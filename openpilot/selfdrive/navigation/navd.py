@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-import os
-
 import numpy as np
-import requests
 
 import openpilot.cereal.messaging as messaging
-from openpilot.common.api import API_HOST, Api
+from openpilot.common.api import Api
 from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
+from openpilot.selfdrive.navigation.providers import (RouteRequest, RoutingError, device_registered, make_providers, mapbox_token,
+                                                      param_str)
 from openpilot.selfdrive.navigation.route import along_path, local_meters
 
 REROUTE_DISTANCE = 25
@@ -17,6 +16,12 @@ MANEUVER_TRANSITION_THRESHOLD = 10
 REROUTE_COUNTER_MIN = 3
 ROUTE_RESEND_PERIOD = 10  # updates (seconds); a restarted mapsd gets the route within this
 RECOMPUTE_HOLD = 10  # updates (seconds) between route requests
+POSITION_SAVE_PERIOD = 30  # updates (seconds) between writes of the last position, used to bias searches while parked
+
+
+LANE_DIRECTIONS = {'left': 'left', 'sharp left': 'left', 'right': 'right', 'sharp right': 'right', 'straight': 'straight',
+                   'slight left': 'slightLeft', 'slight right': 'slightRight'}
+MAX_MANEUVERS = 10
 
 
 def set_banner(instruction, banners, distance_to_maneuver):
@@ -31,6 +36,23 @@ def set_banner(instruction, banners, distance_to_maneuver):
   instruction.maneuverModifier = primary.get('modifier') or ''
   if banner.get('secondary') is not None:
     instruction.maneuverSecondaryText = banner['secondary']['text']
+  set_lanes(instruction, banner)
+
+
+def set_lanes(instruction, banner):
+  """WhiskersPilot: lane guidance from the banner's sub components (Mapbox and Valhalla both provide them)."""
+  sub = banner.get('sub') or {}
+  lanes = [c for c in sub.get('components', []) if c.get('type') == 'lane']
+  if not lanes:
+    return
+  out = instruction.init('lanes', len(lanes))
+  for lane, component in zip(out, lanes, strict=True):
+    directions = [LANE_DIRECTIONS[d] for d in component.get('directions', []) if d in LANE_DIRECTIONS]
+    lane.directions = directions
+    lane.active = bool(component.get('active'))
+    active_direction = LANE_DIRECTIONS.get(component.get('active_direction') or '')
+    if active_direction is not None:
+      lane.activeDirection = active_direction
 
 
 class RouteEngine:
@@ -50,9 +72,11 @@ class RouteEngine:
     self.recompute_hold = 0
     self.reroute_counter = 0
 
-    self.mapbox_token = os.environ.get("MAPBOX_TOKEN")
+    # WhiskersPilot: routing providers (mapbox / comma / valhalla) with fallback, see providers.py
+    self.mapbox_token = mapbox_token(self.params)
     self.api = Api(self.params.get("DongleId")) if self.mapbox_token is None else None
-    self.mapbox_host = "https://api.mapbox.com" if self.mapbox_token is not None else API_HOST.rstrip('/') + '/v1/nav'
+    self.provider: str | None = None
+    self.status: dict | None = None
 
   def update(self):
     self.sm.update(0)
@@ -61,6 +85,8 @@ class RouteEngine:
     if source is not None:
       gps = self.sm[source]
       self.last_position, self.last_bearing = (gps.longitude, gps.latitude), gps.bearingDeg
+      if self.sm.frame % POSITION_SAVE_PERIOD == 0:
+        self.params.put("NavLastPosition", {'latitude': gps.latitude, 'longitude': gps.longitude})
     route = self.route
     try:
       self.recompute_route(gps_ok=source is not None)
@@ -101,42 +127,42 @@ class RouteEngine:
     if lang is not None:
       lang = lang.replace('main_', '')
 
-    token = self.mapbox_token
-    if self.api is not None:
-      token = self.api.get_token()
+    request = RouteRequest(self.last_position, destination, self.last_bearing, lang)
+    comma_token = self.api.get_token if self.api is not None and device_registered(self.params) else None
+    providers = make_providers(param_str(self.params, "NavRoutingProvider") or "auto", self.mapbox_token, comma_token,
+                               param_str(self.params, "NavValhallaUrl"))
+    errors = []
+    for provider in providers:
+      try:
+        steps = provider.route(request)
+      except RoutingError as e:
+        cloudlog.event("route request failed", provider=provider.name, error=str(e))
+        errors.append(str(e))
+        continue
+      except Exception:
+        cloudlog.exception(f"route request failed ({provider.name})")
+        errors.append(f"{provider.name}: unexpected error")
+        continue
+      self.route = steps
+      self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
+      self.step_idx = 0
+      self.provider = provider.name
+      self.set_status("routing", errors)
+      return
 
-    params = {
-      'access_token': token,
-      'geometries': 'geojson',
-      'overview': 'full',
-      'steps': 'true',
-      'banner_instructions': 'true',
-      'alternatives': 'false',
-      'language': lang,
-    }
-    if self.last_bearing is not None:
-      params['bearings'] = f"{(self.last_bearing + 360) % 360:.0f},90;"
+    cloudlog.warning("failed to get route")
+    self.clear_route()
+    self.set_status("error", errors or ["no routing provider available"])
 
-    coords_str = ';'.join(f'{lon},{lat}' for lon, lat in (self.last_position, destination))
-    url = self.mapbox_host + '/directions/v5/mapbox/driving-traffic/' + coords_str
-    try:
-      resp = requests.get(url, params=params, timeout=10)
-      if resp.status_code != 200:
-        cloudlog.event("API request failed", status_code=resp.status_code, text=resp.text, error=True)
-      resp.raise_for_status()
-
-      r = resp.json()
-      if len(r['routes']):
-        self.route = r['routes'][0]['legs'][0]['steps']
-        self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
-        self.step_idx = 0
-      else:
-        cloudlog.warning("Got empty route response")
-        self.clear_route()
-
-    except requests.exceptions.RequestException:
-      cloudlog.exception("failed to get route")
-      self.clear_route()
+  def set_status(self, state: str, errors: list[str]):
+    """NavStatus for the UI and the phone page, written only on change."""
+    status = {"state": state, "provider": self.provider if state == "routing" else None, "errors": errors[-3:]}
+    if status != self.status:
+      self.status = status
+      try:
+        self.params.put("NavStatus", status)
+      except Exception:
+        cloudlog.exception("failed to write NavStatus")
 
   def send_instruction(self):
     msg = messaging.new_message('navInstruction', valid=True)
@@ -166,6 +192,15 @@ class RouteEngine:
     msg.navInstruction.distanceRemaining = step['distance'] * remaining + sum(s['distance'] for s in future)
     msg.navInstruction.timeRemaining = step['duration'] * remaining + sum(s['duration'] for s in future)
 
+    # WhiskersPilot: the upcoming maneuvers, for the UI's preview of what comes after the next one
+    maneuvers = []
+    ahead = distance_to_maneuver_along_geometry
+    for s in future[:MAX_MANEUVERS]:
+      maneuver = s.get('maneuver') or {}
+      maneuvers.append({'distance': max(float(ahead), 0.0), 'type': maneuver.get('type') or '', 'modifier': maneuver.get('modifier') or ''})
+      ahead += s['distance']
+    msg.navInstruction.allManeuvers = maneuvers
+
     self.pm.send('navInstruction', msg)
 
     # Transition to next route segment
@@ -188,6 +223,7 @@ class RouteEngine:
     self.pm.send('navRoute', msg)
 
   def clear_route(self):
+    self.provider = None
     self.route = None
     self.route_geometry = None
     self.step_idx = None

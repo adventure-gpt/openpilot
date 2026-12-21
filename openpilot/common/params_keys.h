@@ -147,10 +147,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // ***** WhiskersPilot *****
     {"WhiskersDriverMonitoring", {PERSISTENT, BOOL, "0"}},  // opt back in to driver monitoring; off in this fork
     {"WhiskersDrivingModel", {PERSISTENT, STRING, "auto"}},  // auto | stock | knav
-    {"WhiskersModelStatus", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, JSON}},
+    {"WhiskersModelStatus", {CLEAR_ON_MANAGER_START, JSON}},  // last modeld model selection, for settings
     {"MapboxToken", {PERSISTENT | DONT_LOG, STRING}},
     {"NavFavorites", {PERSISTENT, JSON}},
     {"NavGeocoder", {PERSISTENT, STRING, "auto"}},  // auto | mapbox | photon | nominatim
+    {"NavLastPosition", {PERSISTENT | DONT_LOG, JSON}},
     {"NavRecents", {PERSISTENT, JSON}},
     {"NavRoutingProvider", {PERSISTENT, STRING, "auto"}},  // auto | mapbox | comma | valhalla
     {"NavStatus", {CLEAR_ON_MANAGER_START, JSON}},

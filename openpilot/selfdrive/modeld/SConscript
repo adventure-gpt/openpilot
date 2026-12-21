@@ -52,6 +52,17 @@ def compile_model(onnx_path, pkl_path):
 compile_model('models/dmonitoring_model.onnx', 'models/dmonitoring_model_tinygrad.pkl')
 compile_model('models/driving_supercombo.onnx', 'models/driving_tinygrad.pkl')
 
+# WhiskersPilot: the route-conditioned k-model (nav_map + Odin navigation inputs) from comma's k-model branch.
+# Only compiled when the LFS object is present, so a failed download can never break the build: modeld then
+# reports the k-model as unavailable and drives on the stock model.
+def lfs_materialized(path):
+  with open(File(path).abspath, 'rb') as f:
+    return not f.read(40).startswith(b'version https://git-lfs')
+if lfs_materialized('models/driving_knav.onnx'):
+  compile_model('models/driving_knav.onnx', 'models/driving_knav_tinygrad.pkl')
+else:
+  print("\033[93mmodeld: driving_knav.onnx is an LFS pointer, skipping the k-model (route-conditioned driving unavailable)\033[0m")
+
 model_w, model_h = MEDMODEL_INPUT_SIZE
 for cam_w, cam_h in camera_configs:
   warp_pkl_path = File(f"models/driving_warp_{cam_w}x{cam_h}_tinygrad.pkl").abspath

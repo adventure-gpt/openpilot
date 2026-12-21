@@ -1,0 +1,150 @@
+"""Model selection policy and the k-model's navigation inputs."""
+import math
+import unittest
+from types import SimpleNamespace
+
+import numpy as np
+
+from openpilot.selfdrive.modeld.nav_inputs import MAP_STALE_SECONDS, NavInputs
+from openpilot.selfdrive.navigation.odin import NAV_VECTOR_LEN, encode_nav_instruction, mapbox_to_odin
+from openpilot.whiskers.models import KNAV, ROUTE_OFF_SECONDS, ROUTE_ON_SECONDS, STOCK, ModelSelector, normalize_mode
+
+
+class TestSelector(unittest.TestCase):
+  def test_modes(self):
+    assert ModelSelector("stock", True, True).active == STOCK
+    assert ModelSelector("knav", True, False).active == KNAV
+    assert ModelSelector("auto", True, True).active == KNAV
+    assert ModelSelector("auto", True, False).active == STOCK
+    assert normalize_mode("nonsense") == normalize_mode(None) == "auto"
+
+  def test_unavailable_knav_is_never_selected(self):
+    for mode in ("auto", "knav"):
+      s = ModelSelector(mode, False, True)
+      for t in range(100):
+        assert s.update(True, False, float(t)).active == STOCK
+
+  def test_never_switches_while_engaged(self):
+    s = ModelSelector("auto", True)
+    for t in range(1000):
+      r = s.update(True, True, float(t))
+      assert r.active == STOCK and not r.switched
+    assert r.pending == KNAV
+    r = s.update(True, False, 1000.)
+    assert r.switched and r.active == KNAV and r.pending == ""
+
+  def test_short_route_dropouts_do_not_switch(self):
+    s = ModelSelector("auto", True, True)
+    for t in np.arange(0, ROUTE_OFF_SECONDS - 0.1, 0.05):
+      assert s.update(False, False, t).active == KNAV
+    assert s.update(True, False, ROUTE_OFF_SECONDS).active == KNAV
+    t0 = ROUTE_OFF_SECONDS + 1
+    assert s.update(False, False, t0).active == KNAV
+    assert s.update(False, False, t0 + ROUTE_OFF_SECONDS).active == STOCK
+
+  def test_route_must_settle(self):
+    s = ModelSelector("auto", True)
+    assert s.update(True, False, 0.).active == STOCK
+    assert s.update(True, False, ROUTE_ON_SECONDS - 0.1).active == STOCK
+    assert s.update(True, False, ROUTE_ON_SECONDS).active == KNAV
+
+  def test_runtime_failure_is_permanent(self):
+    s = ModelSelector("knav", True)
+    s.mark_knav_failed()
+    assert s.update(True, False, 100.).active == STOCK
+
+
+class FakeClient:
+  def __init__(self):
+    self.connected, self.frame, self.timestamp_sof, self.connects = False, None, 0, 0
+
+  def is_connected(self):
+    return self.connected
+
+  def connect(self, _blocking):
+    self.connects += 1
+
+  def recv(self, timeout_ms):
+    frame, self.frame = self.frame, None
+    return None if frame is None else SimpleNamespace(data=frame)
+
+  def push(self, value, sof=1):
+    self.frame, self.timestamp_sof = np.full(256 * 256, value, dtype=np.uint8).tobytes(), sof
+
+
+class FakeSM(dict):
+  def __init__(self, valid=True, alive=True, mtype='turn', modifier='right', distance=100.):
+    super().__init__(navInstruction=SimpleNamespace(maneuverType=mtype, maneuverModifier=modifier, maneuverDistance=distance))
+    self.valid, self.alive = {'navInstruction': valid}, {'navInstruction': alive}
+
+
+class TestNavInputs(unittest.TestCase):
+  def setUp(self):
+    self.now, self.client = 100., FakeClient()
+    shapes = {'nav_map': ((1, 1, 256, 256), np.float32), 'navigation': ((1, 47), np.float32)}
+    self.nav = NavInputs(shapes, {'nav_distance_mode': 'log1p', 'nav_include_destination': '1'}, lambda: self.client, lambda: self.now)
+
+  def update(self, sm=None):
+    inputs, desire = {}, np.ones(8, dtype=np.float32)
+    return self.nav.update(sm or FakeSM(), inputs, desire), inputs, desire
+
+  def test_map_frame_reaches_the_model(self):
+    self.client.connected = True
+    self.client.push(128)
+    ok, inputs, desire = self.update()
+    assert ok and self.nav.map_valid
+    assert inputs['nav_map'].shape == (1, 1, 256, 256) and np.all(inputs['nav_map'] == 128.)
+    np.testing.assert_array_equal(desire, [1, 0, 0, 1, 1, 0, 0, 1])  # lane change desires are untouched
+
+  def test_stale_map_is_zeroed(self):
+    self.client.connected = True
+    self.client.push(128)
+    self.update()
+    self.now += MAP_STALE_SECONDS + 0.1
+    _, inputs, desire = self.update()
+    assert not self.nav.map_valid and not inputs['nav_map'].any() and desire.all()
+
+  def test_mapsd_without_a_map(self):
+    self.client.connected = True
+    self.client.push(128)
+    self.update()
+    self.client.push(0, sof=0)
+    _, inputs, _ = self.update()
+    assert not self.nav.map_valid and not inputs['nav_map'].any()
+
+  def test_invalid_instruction_is_zeroed(self):
+    for sm in (FakeSM(valid=False), FakeSM(alive=False), FakeSM(distance=math.nan)):
+      _, inputs, _ = self.update(sm)
+      assert not inputs['navigation'].any()
+      assert self.nav.odin_type == -1
+
+  def test_instruction_encoding(self):
+    self.update(FakeSM(distance=100.))
+    assert self.nav.odin_type == 10
+    self.assertAlmostEqual(self.nav.distance_input, math.log1p(1.), places=5)
+
+  def test_reconnect_is_rate_limited(self):
+    for _ in range(10):
+      self.update()
+    assert self.client.connects == 1
+
+
+class TestOdin(unittest.TestCase):
+  def test_left_and_right_differ_for_every_steering_maneuver(self):
+    for mtype in ('turn', 'end of road', 'on ramp', 'off ramp', 'fork', 'merge', 'continue', 'new name', 'arrive'):
+      assert mapbox_to_odin(mtype, 'left') != mapbox_to_odin(mtype, 'right'), mtype
+
+  def test_vector_shape_and_bounds(self):
+    v = encode_nav_instruction('fork', 'slight left', 250.)
+    assert v.shape == (1, NAV_VECTOR_LEN) and v[0, :-1].sum() == 1 and v[0, 24] == 1 and v[0, -1] == 2.5
+
+  def test_unknown_maneuver_is_zeros(self):
+    assert not encode_nav_instruction('teleport', 'left', 10.).any()
+
+  def test_destination_only_when_the_model_wants_it(self):
+    assert not encode_nav_instruction('arrive', '', 10., include_destination=False).any()
+    assert encode_nav_instruction('arrive', '', 10., include_destination=True)[0, 4] == 1
+
+
+if __name__ == "__main__":
+  unittest.main()

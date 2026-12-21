@@ -1,0 +1,295 @@
+"""WhiskersPilot navigation backends: routing fallback, tile sources, destination search and the phone page."""
+import json
+import os
+import re
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import numpy as np
+import requests
+
+import openpilot.cereal.messaging as messaging
+from openpilot.common.params import Params
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.navigation import destinations, geocode, tile_sources
+from openpilot.selfdrive.navigation.navd import RouteEngine, set_banner
+from openpilot.selfdrive.navigation.providers import MapboxDirections, RouteRequest, RoutingError, ValhallaRouting, make_providers
+from openpilot.selfdrive.navigation.tests.test_navigation import make_archive
+from openpilot.whiskers.navweb import NavServer, get_token, private_address
+
+DISTANCE = 111.195
+
+
+def steps():
+  banner = {'distanceAlongGeometry': 100, 'primary': {'text': 'Main St', 'type': 'turn', 'modifier': 'right'},
+            'sub': {'text': '', 'components': [{'type': 'lane', 'active': False, 'directions': ['left', 'straight']},
+                                               {'type': 'lane', 'active': True, 'directions': ['slight right'], 'active_direction': 'slight right'}]}}
+  return [
+    {'geometry': {'coordinates': [[0, 0], [0.001, 0]]}, 'distance': DISTANCE, 'duration': 10, 'maneuver': {'type': 'depart', 'modifier': ''},
+     'bannerInstructions': [banner]},
+    {'geometry': {'coordinates': [[0.001, 0], [0.002, 0]]}, 'distance': DISTANCE, 'duration': 10,
+     'maneuver': {'type': 'turn', 'modifier': 'right'}, 'bannerInstructions': []},
+    {'geometry': {'coordinates': [[0.002, 0], [0.002, 0]]}, 'distance': 0, 'duration': 0,
+     'maneuver': {'type': 'arrive', 'modifier': 'left'}, 'bannerInstructions': []},
+  ]
+
+
+def response(value, status=200):
+  r = MagicMock(status_code=status)
+  r.json.return_value = value
+  return r
+
+
+def route_response(status=200):
+  return response({'code': 'Ok', 'routes': [{'legs': [{'steps': steps()}]}]}, status)
+
+
+class TestProviders(OpenpilotTestCase):
+  request = RouteRequest((1., 2.), (3., 4.), bearing=-90., language='en')
+
+  def test_auto_order(self):
+    names = lambda *args: [p.name for p in make_providers(*args)]  # noqa: E731
+    assert names("auto", "tok", None, None) == ["mapbox", "valhalla"]
+    assert names("auto", None, lambda: "jwt", None) == ["comma", "valhalla"]
+    assert names("auto", None, None, None) == ["valhalla"]
+    assert names("mapbox", None, None, None) == []
+    assert names("comma", "tok", lambda: "jwt", None) == ["comma"]
+
+  def test_valhalla_request(self):
+    session = MagicMock()
+    session.post.return_value = route_response()
+    out = ValhallaRouting("https://example.invalid/", session).route(self.request)
+    assert len(out) == 3
+    assert session.post.call_args.args[0] == "https://example.invalid/route"
+    body = session.post.call_args.kwargs['json']
+    assert body['format'] == 'osrm' and body['banner_instructions'] and body['shape_format'] == 'geojson'
+    assert body['locations'][0] == {'lon': 1., 'lat': 2., 'heading': 270, 'heading_tolerance': 60}
+
+  def test_failures_raise_without_leaking_the_token(self):
+    provider = MapboxDirections("mapbox", "https://example.invalid", lambda: "s3cret")
+    for kwargs in ({'return_value': route_response(500)}, {'return_value': response({'routes': []})},
+                   {'side_effect': requests.ConnectionError("https://example.invalid?access_token=s3cret")}):
+      with patch('requests.get', **kwargs), self.assertRaises(RoutingError) as e:
+        provider.route(self.request)
+      assert "s3cret" not in str(e.exception)
+
+  def test_malformed_routes(self):
+    for bad in ([], [{'distance': 1}], [{'distance': 1, 'duration': 1, 'geometry': 'polyline'}]):
+      session = MagicMock()
+      session.post.return_value = response({'code': 'Ok', 'routes': [{'legs': [{'steps': bad}]}]})
+      with self.assertRaises(RoutingError):
+        ValhallaRouting("https://example.invalid", session).route(self.request)
+
+
+class TestRouteEngineFallback(OpenpilotTestCase):
+  def engine(self):
+    params = Params()
+    params.put("DongleId", "UnregisteredDevice", block=True)
+    sm = MagicMock()
+    sm.frame = 1
+    engine = RouteEngine(sm, MagicMock(), params=params)
+    engine.last_position, engine.last_bearing = (0., 0.), 90.
+    return engine, params
+
+  def test_falls_back_to_valhalla(self):
+    os.environ["MAPBOX_TOKEN"] = "tok"
+    engine, _ = self.engine()
+    with patch('requests.get', return_value=route_response(401)), patch('requests.Session.post', return_value=route_response()):
+      engine.calculate_route((0.002, 0.))
+    assert engine.provider == "valhalla" and engine.status["state"] == "routing"
+    assert engine.status["errors"] == ["mapbox: HTTP 401"]
+
+  def test_total_failure_is_reported(self):
+    engine, _ = self.engine()
+    with patch('requests.Session.post', side_effect=requests.ConnectionError):
+      engine.calculate_route((0.002, 0.))
+    assert engine.route is None and engine.status["state"] == "error" and "valhalla: ConnectionError" in engine.status["errors"]
+    engine.send_instruction()
+    assert not engine.pm.send.call_args.args[1].valid
+
+  def test_upcoming_maneuvers_and_lanes(self):
+    engine, _ = self.engine()
+    with patch('requests.Session.post', return_value=route_response()):
+      engine.calculate_route((0.002, 0.))
+    engine.send_instruction()
+    ni = engine.pm.send.call_args.args[1].navInstruction
+    assert [(m.type, m.modifier) for m in ni.allManeuvers] == [('turn', 'right'), ('arrive', 'left')]
+    self.assertAlmostEqual(ni.allManeuvers[1].distance, 2 * DISTANCE, delta=0.5)
+    assert [lane.active for lane in ni.lanes] == [False, True]
+    assert [str(d) for d in ni.lanes[0].directions] == ['left', 'straight'] and str(ni.lanes[1].activeDirection) == 'slightRight'
+
+  def test_banner_without_lanes(self):
+    ni = messaging.new_message('navInstruction').navInstruction
+    set_banner(ni, [{'distanceAlongGeometry': 10, 'primary': {'text': 'x'}}], 5)
+    assert len(ni.lanes) == 0
+
+
+class RangeHandler(BaseHTTPRequestHandler):
+  """A self-hosted server: byte ranges, but no ETag."""
+  archive = make_archive()
+
+  def do_GET(self):
+    assert 'If-Match' not in self.headers
+    start, end = map(int, re.fullmatch(r'bytes=(\d+)-(\d+)', self.headers['Range']).groups())
+    body = self.archive[start:end + 1]
+    self.send_response(206)
+    self.send_header('Content-Range', f'bytes {start}-{start + len(body) - 1}/{len(self.archive)}')
+    self.send_header('Content-Length', str(len(body)))
+    self.end_headers()
+    self.wfile.write(body)
+
+  def log_message(self, *args):
+    pass
+
+
+class TestTileSources(OpenpilotTestCase):
+  def setUp(self):
+    super().setUp()
+    folder = tempfile.TemporaryDirectory()
+    self.addCleanup(folder.cleanup)
+    self.folder = Path(folder.name)
+    self.enterContext(patch.object(tile_sources, 'media_dir', return_value=self.folder))
+    self.enterContext(patch('openpilot.selfdrive.navigation.tiles.Paths.comma_home', return_value=folder.name))
+    self.params = Params()
+    self.params.put("DongleId", "UnregisteredDevice", block=True)
+
+  def test_nothing_available_says_why(self):
+    with self.assertRaisesRegex(OSError, "no map tile source available"):
+      tile_sources.open_tiles(self.params)
+
+  def test_local_archive(self):
+    (self.folder / "home.pmtiles").write_bytes(make_archive())
+    archive, name = tile_sources.open_tiles(self.params)
+    self.addCleanup(archive.close)
+    assert name == f"local:{self.folder / 'home.pmtiles'}"
+    assert archive.get(0, 0, 0)
+    archive.prefetch([(0, 0, 0)])
+
+  def test_http_archive_without_etag(self):
+    server = ThreadingHTTPServer(('127.0.0.1', 0), RangeHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    self.addCleanup(server.server_close)
+    self.addCleanup(server.shutdown)
+    self.params.put("NavTilesUrl", f"http://127.0.0.1:{server.server_port}/map.pmtiles", block=True)
+    archive, name = tile_sources.open_tiles(self.params)
+    self.addCleanup(archive.close)
+    assert name.startswith("http:") and archive.get(0, 0, 0)
+
+  def test_corrupt_local_archive_falls_through(self):
+    (self.folder / "bad.pmtiles").write_bytes(b"not a map")
+    with self.assertRaisesRegex(OSError, "bad.pmtiles"):
+      tile_sources.open_tiles(self.params)
+
+
+class TestDestinations(OpenpilotTestCase):
+  def test_recents_are_deduplicated_and_bounded(self):
+    params = Params()
+    for i in range(30):
+      destinations.set_destination(params, {'latitude': i, 'longitude': 0, 'place_name': str(i)})
+    destinations.set_destination(params, {'latitude': 25, 'longitude': 0, 'place_name': 'again'})
+    recents = destinations.recents(params)
+    assert len(recents) == destinations.MAX_RECENTS and recents[0]['place_name'] == 'again'
+    assert sum(r['latitude'] == 25 for r in recents) == 1
+    assert destinations.current(params)['latitude'] == 25
+    destinations.clear_destination(params)
+    assert destinations.current(params) is None
+
+  def test_invalid_coordinates(self):
+    for place in ({'latitude': 91, 'longitude': 0}, {'latitude': float('nan'), 'longitude': 0}, {'latitude': 'x', 'longitude': 0}):
+      with self.assertRaises(ValueError):
+        destinations.set_destination(Params(), place)
+
+  def test_coordinates_never_leave_the_device(self):
+    with patch('requests.get') as get:
+      places = geocode.search("32.75, -117.17", near=(32.75, -117.18), params=Params())
+      get.assert_not_called()
+    assert (places[0].latitude, places[0].longitude) == (32.75, -117.17)
+    self.assertAlmostEqual(places[0].distance, 935, delta=5)
+
+  def test_geocoder_fallback(self):
+    nominatim = response([{'lat': '1.5', 'lon': '2.5', 'name': 'Cafe', 'display_name': 'Cafe, Road, Town'}])
+    with patch('requests.get', side_effect=[requests.ConnectionError, nominatim]):
+      place = geocode.search("cafe", params=Params())[0]
+    assert (place.name, place.details, place.latitude) == ('Cafe', 'Road, Town', 1.5)
+    with patch('requests.get', side_effect=requests.ConnectionError), self.assertRaises(geocode.GeocodeError):
+      geocode.search("cafe", params=Params())
+
+
+class TestPhonePage(OpenpilotTestCase):
+  def setUp(self):
+    super().setUp()
+    self.params = Params()
+    self.server = NavServer(('127.0.0.1', 0), self.params)
+    threading.Thread(target=self.server.serve_forever, daemon=True).start()
+    self.addCleanup(self.server.server_close)
+    self.addCleanup(self.server.shutdown)
+    self.url = f"http://127.0.0.1:{self.server.server_port}"
+    self.headers = {'X-Nav-Token': get_token(self.params)}
+
+  def post(self, path, body, headers=None):
+    return requests.post(self.url + path, json=body, headers=self.headers if headers is None else headers, timeout=5)
+
+  def test_page_loads_but_api_needs_the_token(self):
+    page = requests.get(self.url, timeout=5)
+    assert page.status_code == 200 and "WhiskersPilot" in page.text and self.server.token not in page.text
+    for headers in ({}, {'X-Nav-Token': 'wrong'}):
+      assert requests.get(self.url + '/api/status', headers=headers, timeout=5).status_code == 401
+      assert self.post('/api/destination', {'latitude': 1, 'longitude': 2}, headers).status_code == 401
+    assert self.params.get("NavDestination") is None
+
+  def test_set_favorite_and_clear(self):
+    place = {'latitude': 32.75, 'longitude': -117.17, 'place_name': 'Test <b>place</b>'}
+    status = self.post('/api/destination', place).json()
+    assert status['destination']['place_name'] == place['place_name'] and len(status['recents']) == 1
+    assert self.params.get("NavDestination")['latitude'] == 32.75
+    assert self.post('/api/favorite', {'slot': 'home', 'place': place}).json()['favorites']['home']['longitude'] == -117.17
+    assert self.post('/api/destination/clear', {'clear': True}).json()['destination'] is None
+
+  def test_bad_requests(self):
+    for path, body in (('/api/destination', {}), ('/api/destination', {'latitude': 1000, 'longitude': 0}),
+                       ('/api/favorite', {'slot': 'garage', 'place': None}), ('/api/destination', [1])):
+      assert self.post(path, body).status_code == 400, (path, body)
+    assert self.post('/api/nope', {'a': 1}).status_code == 404
+    try:  # refused without reading it, so the client sees either the 400 or a closed connection
+      assert self.post('/api/destination', {'latitude': 1, 'longitude': 2, 'place_name': 'y' * 20000}).status_code == 400
+    except requests.ConnectionError:
+      pass
+    assert self.params.get("NavDestination") is None
+
+  def test_search(self):
+    photon = response({'features': [{'properties': {'name': 'Park', 'city': 'Town'}, 'geometry': {'coordinates': [2., 1.]}}]})
+    with patch('openpilot.selfdrive.navigation.geocode._get', return_value=photon.json()):
+      places = requests.get(self.url + '/api/search', params={'q': 'park'}, headers=self.headers, timeout=5).json()['places']
+    assert places[0]['place_name'] == 'Park' and places[0]['latitude'] == 1.
+
+  def test_only_private_clients(self):
+    assert all(private_address(a) for a in ('127.0.0.1', '192.168.1.5', '10.0.0.2', '172.20.10.3', '::ffff:192.168.1.5', 'fe80::1%wlan0'))
+    assert not any(private_address(a) for a in ('8.8.8.8', '100.64.1.1', '::ffff:8.8.8.8', '2001:4860:4860::8888', '0.0.0.0', 'x'))
+
+  def test_token_is_stable(self):
+    assert get_token(self.params) == get_token(self.params) and len(self.server.token) >= 16
+
+
+class TestLiveStatus(OpenpilotTestCase):
+  def test_instruction_reaches_the_page(self):
+    from openpilot.whiskers.navweb import LiveStatus
+    pm = messaging.PubMaster(['navInstruction'])
+    live = LiveStatus()
+    thread = threading.Thread(target=live.run, daemon=True)
+    thread.start()
+    time.sleep(0.3)
+    msg = messaging.new_message('navInstruction', valid=True)
+    msg.navInstruction.maneuverPrimaryText = 'Main St'
+    pm.send('navInstruction', msg)
+    deadline = time.monotonic() + 5
+    while live.instruction is None and time.monotonic() < deadline:
+      time.sleep(0.05)
+    live.stop.set()
+    thread.join()
+    assert live.instruction is not None and live.instruction['text'] == 'Main St'
+    json.dumps(live.instruction)
+    assert np.isfinite(live.instruction['distance'])

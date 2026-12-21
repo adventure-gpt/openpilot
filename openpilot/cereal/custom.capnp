@@ -10,7 +10,19 @@ $Cxx.namespace("cereal");
 # DO rename the structs
 # DON'T change the identifier (e.g. @0x81c2f05a394cf4af)
 
-struct CustomReserved0 @0x81c2f05a394cf4af {
+# WhiskersPilot: which driving model is running and whether it is actually route-conditioned.
+struct WhiskersModelState @0x81c2f05a394cf4af {
+  activeModel @0 :Text;          # "stock" | "knav"
+  requestedMode @1 :Text;        # WhiskersDrivingModel param: "auto" | "stock" | "knav"
+  knavAvailable @2 :Bool;        # the k-model is compiled and loaded
+  knavError @3 :Text;            # why the k-model is unavailable, if it is
+  routeConditioned @4 :Bool;     # k-model active and fed a valid map frame and route instruction
+  navMapValid @5 :Bool;          # a fresh, valid mapsd frame is being fed
+  navInstructionValid @6 :Bool;  # a valid navInstruction is being fed
+  pendingModel @7 :Text;         # model to switch to at the next disengaged moment, "" if none
+  navOdinType @8 :Int8;          # Valhalla Odin maneuver id fed to the model, -1 if none
+  navDistanceInput @9 :Float32;  # the scaled distance fed to the model
+  switchCount @10 :UInt16;       # model switches this drive
 }
 
 struct CustomReserved1 @0xaedffd8f31e7b55d {

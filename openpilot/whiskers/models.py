@@ -1,0 +1,86 @@
+"""Driving model selection for WhiskersPilot.
+
+Two on-device models can be compiled:
+
+* stock: upstream's small model (Scarab line, driving_supercombo.onnx -> driving_tinygrad.pkl)
+* knav:  comma's experimental route-conditioned k-model (driving_knav.onnx -> driving_knav_tinygrad.pkl), which
+         takes the mapsd route map (nav_map) and a Valhalla-Odin maneuver vector (navigation) as inputs
+
+WhiskersDrivingModel selects the policy:
+
+* "stock": never use the k-model
+* "knav":  always use the k-model when it is available
+* "auto":  use the k-model while a route is active, the stock model otherwise (default)
+
+Switching between models drops the recurrent temporal context, so a switch only ever happens while openpilot is
+not engaged; until then the wanted model is reported as pending. A route has to be active (or inactive) for a
+while before "auto" acts on it, so GPS dropouts and reroutes do not cause churn.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+STOCK = "stock"
+KNAV = "knav"
+MODES = ("auto", STOCK, KNAV)
+
+ROUTE_ON_SECONDS = 2.0    # a route must be active this long before auto wants the k-model
+ROUTE_OFF_SECONDS = 15.0  # and inactive this long before auto wants the stock model back
+
+
+def normalize_mode(mode: str | bytes | None) -> str:
+  if isinstance(mode, bytes):
+    mode = mode.decode(errors="ignore")
+  mode = (mode or "auto").strip().lower()
+  return mode if mode in MODES else "auto"
+
+
+@dataclass
+class Selection:
+  active: str
+  pending: str  # "" when nothing is waiting
+  switched: bool
+
+
+class ModelSelector:
+  def __init__(self, mode: str, knav_available: bool, initial_route_active: bool = False):
+    self.mode = normalize_mode(mode)
+    self.knav_available = knav_available
+    self._route_since: float | None = None
+    self._no_route_since: float | None = None
+    self.active = self._policy(initial_route_active)  # at startup nothing is engaged, so start on the right model
+    self.switch_count = 0
+
+  def _policy(self, route_on: bool) -> str:
+    if not self.knav_available or self.mode == STOCK:
+      return STOCK
+    if self.mode == KNAV:
+      return KNAV
+    return KNAV if route_on else STOCK
+
+  def _route_on(self, route_active: bool, now: float) -> bool:
+    """Debounced route state: on after ROUTE_ON_SECONDS of route, off after ROUTE_OFF_SECONDS without one."""
+    if route_active:
+      self._no_route_since = None
+      self._route_since = now if self._route_since is None else self._route_since
+    else:
+      self._route_since = None
+      self._no_route_since = now if self._no_route_since is None else self._no_route_since
+    if self.active == KNAV:
+      return self._no_route_since is None or now - self._no_route_since < ROUTE_OFF_SECONDS
+    return self._route_since is not None and now - self._route_since >= ROUTE_ON_SECONDS
+
+  def wanted(self, route_active: bool, now: float) -> str:
+    return self._policy(self._route_on(route_active, now))
+
+  def update(self, route_active: bool, engaged: bool, now: float) -> Selection:
+    want = self.wanted(route_active, now)
+    if want != self.active and not engaged:
+      self.active = want
+      self.switch_count += 1
+      return Selection(self.active, "", True)
+    return Selection(self.active, want if want != self.active else "", False)
+
+  def mark_knav_failed(self) -> None:
+    """The k-model failed at runtime: never select it again this drive."""
+    self.knav_available = False

@@ -1,0 +1,74 @@
+"""Setting, clearing and remembering destinations (WhiskersPilot).
+
+One implementation for every entry point (3X screen, phone page); comma connect keeps writing NavDestination
+through athena as upstream does. NavDestination stays upstream's {latitude, longitude}, plus optional
+place_name/place_details that navd ignores.
+"""
+from __future__ import annotations
+
+from openpilot.common.params import Params
+from openpilot.selfdrive.navigation.geocode import valid_coordinates
+
+MAX_RECENTS = 20
+FAVORITE_SLOTS = ('home', 'work')
+MAX_TEXT = 200
+
+
+def make_place(latitude, longitude, name: str = '', details: str = '') -> dict:
+  if not valid_coordinates(latitude, longitude):
+    raise ValueError("invalid coordinates")
+  return {'latitude': float(latitude), 'longitude': float(longitude),
+          'place_name': str(name or '')[:MAX_TEXT], 'place_details': str(details or '')[:MAX_TEXT]}
+
+
+def same_place(a: dict, b: dict) -> bool:
+  return abs(a['latitude'] - b['latitude']) < 1e-4 and abs(a['longitude'] - b['longitude']) < 1e-4  # ~10 m
+
+
+def label(place: dict | None) -> str:
+  if not place:
+    return ''
+  return place.get('place_name') or f"{place['latitude']:.5f}, {place['longitude']:.5f}"
+
+
+def current(params: Params) -> dict | None:
+  return params.get("NavDestination")
+
+
+def set_destination(params: Params, place: dict) -> None:
+  place = make_place(place['latitude'], place['longitude'], place.get('place_name', ''), place.get('place_details', ''))
+  params.put("NavDestination", place, block=True)
+  params.put("NavRecents", ([place] + [r for r in recents(params) if not same_place(r, place)])[:MAX_RECENTS], block=True)
+
+
+def clear_destination(params: Params) -> None:
+  params.remove("NavDestination")
+
+
+def recents(params: Params) -> list[dict]:
+  value = params.get("NavRecents")
+  return value if isinstance(value, list) else []
+
+
+def favorites(params: Params) -> dict[str, dict]:
+  value = params.get("NavFavorites")
+  return {k: v for k, v in value.items() if k in FAVORITE_SLOTS} if isinstance(value, dict) else {}
+
+
+def set_favorite(params: Params, slot: str, place: dict | None) -> None:
+  if slot not in FAVORITE_SLOTS:
+    raise ValueError(f"unknown favorite {slot!r}")
+  saved = favorites(params)
+  if place is None:
+    saved.pop(slot, None)
+  else:
+    saved[slot] = make_place(place['latitude'], place['longitude'], place.get('place_name', ''), place.get('place_details', ''))
+  params.put("NavFavorites", saved, block=True)
+
+
+def last_position(params: Params) -> tuple[float, float] | None:
+  """(latitude, longitude) navd last saw, for biasing searches while parked."""
+  value = params.get("NavLastPosition")
+  if not isinstance(value, dict) or not valid_coordinates(value.get('latitude'), value.get('longitude')):
+    return None
+  return value['latitude'], value['longitude']

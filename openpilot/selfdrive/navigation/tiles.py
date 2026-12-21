@@ -1,4 +1,5 @@
 """Byte ranges of the hosted PMTiles basemap, cached on disk."""
+import hashlib
 import re
 import time
 from pathlib import Path
@@ -16,13 +17,17 @@ MERGE_GAP = 256 * 1024  # tiles this close together in the archive are fetched i
 
 
 class RemoteTiles:
-  def __init__(self):
-    self.cache = Path(Paths.comma_home() if PC else '/data') / 'navigation' / 'tiles'
+  def __init__(self, url: str | None = None):
+    # WhiskersPilot: with a url, any HTTP(S) PMTiles archive that serves byte ranges (self-hosted, Protomaps builds),
+    # cached separately from comma's basemap; without one, comma's hosted basemap through the comma API.
+    name = 'tiles' if url is None else f"tiles-{hashlib.sha1(url.encode()).hexdigest()[:12]}"
+    self.cache = Path(Paths.comma_home() if PC else '/data') / 'navigation' / name
     self.cache.mkdir(parents=True, exist_ok=True, mode=0o700)
     self.session = requests.Session()
-    self.api = Api(Params().get('DongleId'))
-    self.url = ''
-    self.expires = 0
+    self.api = Api(Params().get('DongleId')) if url is None else None
+    self.url = url or ''
+    self.expires = float('inf') if url is not None else 0
+    self.weak_identity = False
     self.etag = None
     self.size = 0
     version = self.cache / 'version'
@@ -45,7 +50,7 @@ class RemoteTiles:
         metadata = response.json()
         self.url, self.expires = metadata['url'], metadata['expires']
       headers = {'Range': f'bytes={offset}-{offset + length - 1}', 'Accept-Encoding': 'identity'}
-      if self.etag is not None:
+      if self.etag is not None and not self.weak_identity:
         headers['If-Match'] = self.etag
       with self.session.get(self.url, headers=headers, timeout=10, stream=True) as response:
         if response.status_code != 206:
@@ -55,6 +60,9 @@ class RemoteTiles:
           raise OSError('Invalid map tile range response')
         size = int(match[3])
         etag = response.headers.get('ETag')
+        if not etag and self.api is None:  # WhiskersPilot: a self-hosted server may only send Last-Modified
+          etag = response.headers.get('Last-Modified') or f'size-{size}'
+          self.weak_identity = True  # not usable for If-Match
         if not etag or (self.etag is not None and (etag != self.etag or size != self.size)):
           raise OSError('Map archive changed during read')
         data = bytearray()

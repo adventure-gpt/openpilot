@@ -44,6 +44,9 @@ from openpilot.selfdrive.modeld.parse_model_outputs import Parser
 from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_driving_model_data, fill_pose_msg, PublishState
 from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, chestnut_compiled, modeld_pkl_path, load_oob, wait_for_chestnut
+from openpilot.selfdrive.modeld.helpers import knav_pkl_path
+from openpilot.selfdrive.modeld.nav_inputs import NavInputs
+from openpilot.whiskers.models import KNAV, STOCK, ModelSelector, normalize_mode
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 
@@ -151,13 +154,18 @@ def compile_copy(tensor: Tensor) -> Callable[[], Tensor]:
 class ModelState:
   prev_desire: np.ndarray  # for tracking the rising edge of the pulse
 
-  def __init__(self, cam_w: int, cam_h: int, chestnut: bool):
-    jits = load_oob(modeld_pkl_path(chestnut), chestnut)
+  def __init__(self, cam_w: int, cam_h: int, chestnut: bool, pkl_path=None, name: str | None = None):
+    jits = load_oob(pkl_path or modeld_pkl_path(chestnut), chestnut)
+    self.name = name or ('big' if chestnut else STOCK)
     self.model_device = jits['input_specs']['new_img'][2]
     self.input_shapes = {name: (shape, np.dtype(dtype)) for name, (shape, dtype, _) in jits['input_specs'].items()}
     self.state_pairs = {name: f'next_{name}' for name in self.input_shapes if f'next_{name}' in jits['metadata']['output_shapes']}
     self.vision_input_names = ('img', 'big_img')
     self.output_slices = pickle.loads(base64.b64decode(jits['metadata']['metadata']['output_slices']))
+    self.metadata = dict(jits['metadata']['metadata'])
+    # WhiskersPilot: route-conditioned models (k-model) take the mapsd map frame and an Odin maneuver vector
+    nav_inputs = NavInputs(self.input_shapes, self.metadata) if {'nav_map', 'navigation'} & set(self.input_shapes) else None
+    self.nav: NavInputs | None = nav_inputs
 
     self.prev_desire = np.zeros(ModelConstants.DESIRE_LEN, dtype=np.float32)
     self.chestnut = chestnut
@@ -211,6 +219,13 @@ class ModelState:
     self.prev_desire[:] = inputs['desire_pulse']
     self.npy['traffic_convention'][:] = inputs['traffic_convention']
     self.npy['action_t'][:] = inputs['action_t']
+    for name in ('nav_map', 'navigation'):
+      if name in self.npy:
+        value = inputs.get(name)
+        if value is None:
+          self.npy[name].fill(0.0)
+        else:
+          self.npy[name][:] = value
 
     self.copy_inputs()
     self.input_queues['new_img'] = self.run_warp(**self.warp_inputs)
@@ -235,10 +250,52 @@ class ModelState:
     eye = np.eye(3, dtype=np.float32)
     dims = {'desire_pulse': ModelConstants.DESIRE_LEN, 'traffic_convention': 2, 'action_t': 2}
     self.run(dummy_frames, dict.fromkeys(self.vision_input_names, eye), {k: np.zeros(v, dtype=np.float32) for k, v in dims.items()})
+    self.reset()
+
+  def reset(self) -> None:
+    """Drop all temporal context, as at startup. Required whenever this model takes over from another one."""
     self.packed_input[:] = 0
     for key in self.state_pairs:
       self.input_queues[key].assign(0).realize()
     self.prev_desire[:] = 0
+    if self.nav is not None:
+      self.nav.reset()
+
+
+def load_knav(cam_w: int, cam_h: int, mode: str) -> tuple[ModelState | None, str]:
+  """The route-conditioned k-model, or None and why it is unavailable."""
+  if mode == STOCK:
+    return None, "disabled (driving model set to stock)"
+  path = knav_pkl_path()
+  if not path.is_file() or path.stat().st_size < 1024:
+    return None, "not compiled on this device (driving_knav_tinygrad.pkl missing)"
+  try:
+    knav = ModelState(cam_w, cam_h, False, pkl_path=path, name=KNAV)
+  except Exception as e:
+    cloudlog.exception("k-model load failed")
+    return None, f"load failed: {e}"[:200]
+  if knav.nav is None:
+    return None, "model has no navigation inputs"
+  return knav, ""
+
+
+def send_model_state(pm: PubMaster, model: ModelState, selector: ModelSelector, mode: str, knav_error: str,
+                     pending: str, instruction_valid: bool) -> None:
+  msg = messaging.new_message('whiskersModelState', valid=True)
+  st = msg.whiskersModelState
+  st.activeModel = model.name
+  st.requestedMode = mode
+  st.knavAvailable = selector.knav_available
+  st.knavError = knav_error
+  st.pendingModel = pending
+  st.switchCount = selector.switch_count
+  nav = model.nav
+  st.navMapValid = bool(nav is not None and nav.map_valid)
+  st.navInstructionValid = bool(instruction_valid)
+  st.routeConditioned = bool(nav is not None and nav.map_valid and instruction_valid)
+  st.navOdinType = nav.odin_type if nav is not None else -1
+  st.navDistanceInput = nav.distance_input if nav is not None else 0.0
+  pm.send('whiskersModelState', msg)
 
 
 def main(demo=False):
@@ -311,15 +368,28 @@ def main(demo=False):
     model = small_model
   assert model is not None
   params.put_bool("ChestnutLoading", False)
-  cloudlog.warning(f"models loaded in {time.monotonic() - st:.1f}s, modeld starting")
+
+  # WhiskersPilot: route-conditioned driving with comma's k-model, chosen by WhiskersDrivingModel
+  driving_mode = normalize_mode(params.get("WhiskersDrivingModel"))
+  knav_model, knav_error = (None, "big model active") if model.chestnut else load_knav(cam_w, cam_h, driving_mode)
+  selector = ModelSelector(driving_mode, knav_model is not None, initial_route_active=params.get("NavDestination") is not None)
+  local_models = {STOCK: small_model, KNAV: knav_model}
+  if not model.chestnut:
+    model = local_models[selector.active]
+    assert model is not None
+  params.put("WhiskersModelStatus", {"mode": driving_mode, "knav_available": knav_model is not None, "knav_error": knav_error,
+                                     "initial_model": model.name}, block=True)
+  knav_note = 'available' if knav_model is not None else 'unavailable: ' + knav_error
+  cloudlog.warning(f"models loaded in {time.monotonic() - st:.1f}s, modeld starting with {model.name} (mode {driving_mode}, k-model {knav_note})")
 
   config_realtime_process(7, 54)
 
   # messaging
-  pub_socks = ["modelV2", "drivingModelData", "cameraOdometry"] + (["chestnutGpuState"] if CHESTNUT else [])
+  pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "whiskersModelState"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay"])
+                  "carControl", "controlsState", "lateralDelay", "navInstruction"],
+                 ignore_alive=["navInstruction"], ignore_avg_freq=["navInstruction"], ignore_valid=["navInstruction"])
 
   publish_state = PublishState()
   params = Params()
@@ -429,23 +499,52 @@ def main(demo=False):
       'action_t': np.array([lat_action_t, long_action_t], dtype=np.float32),
     }
 
+    # WhiskersPilot: pick the driving model (switches only while disengaged) and feed route inputs to the k-model
+    route_active = bool(sm.valid['navInstruction'] and sm.alive['navInstruction'])
+    selection = None
+    if not model.chestnut:
+      selection = selector.update(route_active, sm['carControl'].enabled, time.monotonic())
+      if selection.switched:
+        new_model = local_models[selection.active]
+        assert new_model is not None
+        new_model.reset()
+        cloudlog.warning(f"switching driving model {model.name} -> {new_model.name} (route active: {route_active})")
+        model = new_model
+        run_count = 0
+        bufs = {name: buf_extra if 'big' in name else buf_main for name in model.vision_input_names}
+        transforms = {name: model_transform_extra if 'big' in name else model_transform_main for name in model.vision_input_names}
+    instruction_valid = model.nav.update(sm, inputs, vec_desire) if model.nav is not None else False
+    if run_count % 10 == 0:
+      send_model_state(pm, model, selector, driving_mode, knav_error, selection.pending if selection is not None else "", instruction_valid)
+
     mt1 = time.perf_counter()
     try:
       send_chestnut = (chestnut_state is not None and
                        run_count % round(ModelConstants.MODEL_RUN_FREQ / SERVICE_LIST['chestnutGpuState'].frequency) == 0)
       model_output = model.run(bufs, transforms, inputs, chestnut_state.send if send_chestnut else None)
     except Exception:
-      if not model.chestnut:
+      if model.name == KNAV and small_model is not None:
+        # WhiskersPilot: a failing k-model falls back to the stock model for the rest of the drive
+        cloudlog.exception("k-model failed, falling back to the stock model")
+        knav_error = "runtime failure, fell back to stock"
+        selector.mark_knav_failed()
+        selector.active = STOCK
+        small_model.reset()
+        model = small_model
+        run_count = 0
+        model_output = None
+      elif not model.chestnut:
         raise
-      # fallback to small model
-      cloudlog.exception("big model failed, fall back to small")
-      params.put_bool("ChestnutActive", False)
-      model = small_model
-      assert model is not None
-      if chestnut_state is not None:
-        chestnut_state.big = False
-      run_count = 0
-      model_output = None
+      else:
+        # fallback to small model
+        cloudlog.exception("big model failed, fall back to small")
+        params.put_bool("ChestnutActive", False)
+        model = small_model
+        assert model is not None
+        if chestnut_state is not None:
+          chestnut_state.big = False
+        run_count = 0
+        model_output = None
     mt2 = time.perf_counter()
     model_execution_time = mt2 - mt1
 
