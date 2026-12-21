@@ -32,6 +32,7 @@ from msgq.visionipc import VisionIpcClient, VisionBuf
 from opendbc.car.car_helpers import get_demo_car_params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
+from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.common.hardware.usb import cable_connected, usb_host_connected
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import config_realtime_process, DT_MDL
@@ -547,6 +548,9 @@ def main(demo=False):
         model_output = None
     mt2 = time.perf_counter()
     model_execution_time = mt2 - mt1
+    if COMMA_HARDWARE and model_output is not None and run_count > 20 and selector.note_execution_time(model_execution_time):
+      knav_error = "too slow on this device"
+      cloudlog.error(f"k-model can't hold the frame rate ({model_execution_time * 1e3:.0f} ms), returning to the stock model")
 
     if model_output is not None:
       modelv2_send = messaging.new_message('modelV2')

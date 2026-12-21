@@ -72,6 +72,8 @@ class UIState:
         "gpsLocationExternal",
         "gpsLocation",
         "navInstruction",
+        "navRoute",
+        "whiskersModelState",
         "carOutput",
         "carControl",
         "vehicleParameters",
@@ -98,6 +100,7 @@ class UIState:
     self.dm_enabled: bool = driver_monitoring_enabled(self.params)  # WhiskersPilot: DM off unless opted back in
     self.navigation_enabled: bool = self.params.get_bool("NavigationEnabled")
     self.nav_destination_set: bool = self.params.get("NavDestination") is not None
+    self.nav_status: dict | None = self.params.get("NavStatus")  # WhiskersPilot: what navd last did
     self.chestnut_present: bool = False
     self.chestnut_compiled: bool = chestnut_compiled()
     self.chestnut_active: bool | None = None
@@ -268,6 +271,7 @@ class UIState:
     self.personality_param = self.params.get("LongitudinalPersonality", return_default=True)
     self.navigation_enabled = self.params.get_bool("NavigationEnabled")
     self.nav_destination_set = self.params.get("NavDestination") is not None
+    self.nav_status = self.params.get("NavStatus")
     self.chestnut_active = self.params.get("ChestnutActive")
     self.chestnut_loading = self.params.get_bool("ChestnutLoading")
     self.chestnut_alert = any(self.params.get(k) is not None for k, a in OFFROAD_ALERTS.items() if k.startswith("Offroad_Chestnut") and a["severity"] >= 0)

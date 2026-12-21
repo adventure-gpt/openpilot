@@ -1,0 +1,235 @@
+"""Turn-by-turn navigation next to the camera view on the 3X (WhiskersPilot)."""
+from __future__ import annotations
+
+import math
+import time
+
+import numpy as np
+import raylib_nb as rl
+
+from openpilot.selfdrive.navigation.helpers import latest_gps_source
+from openpilot.selfdrive.navigation.route import METERS_PER_DEGREE, RouteTracker, nearest_segment, local_meters
+from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.whiskers.map_view import MapView, disc_triangles, pack, stroke_triangles
+from openpilot.selfdrive.ui.whiskers.nav_text import (display_text, format_arrival, format_distance, format_duration, instruction_title,
+                                                      route_use_status)
+from openpilot.system.ui.lib.application import FontWeight, TextAlignment, TextAlignmentVertical, gui_app
+from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.text_measure import measure_text_cached
+from openpilot.system.ui.lib.wrap_text import wrap_text
+from openpilot.system.ui.widgets import Widget
+from openpilot.system.ui.widgets.label import gui_label
+
+BANNER = rl.Color(14, 58, 36, 255)
+BANNER_IDLE = rl.Color(33, 39, 46, 255)
+FOOTER = rl.Color(15, 19, 24, 255)
+WHITE = rl.Color(255, 255, 255, 255)
+SOFT = rl.Color(196, 208, 200, 255)
+GREEN = rl.Color(62, 226, 122, 255)
+AMBER = rl.Color(255, 196, 84, 255)
+LANE_OFF = rl.Color(120, 146, 130, 255)
+
+MARGIN = 36
+FOOTER_HEIGHT = 176
+ICON_SIZE = 130
+MAX_EXTRAPOLATION = 1.5  # seconds past the last fix the marker keeps moving
+SNAP_DISTANCE = 30.0  # meters from the route within which the marker sits on it, as in the model's map
+MIN_BEARING_SPEED = 1.5  # m/s; the GPS heading is noise below this
+
+
+def _arrow(points: list[tuple[float, float]]) -> tuple[np.ndarray, np.ndarray]:
+  """A stroke path and its arrow head, in a unit box with y down."""
+  path = np.array(points, dtype=np.float64)
+  direction = path[-1] - path[-2]
+  direction /= np.linalg.norm(direction)
+  normal = np.array([-direction[1], direction[0]])
+  tip = path[-1] + direction * 0.16
+  head = np.array([tip, path[-1] - direction * 0.10 + normal * 0.22, path[-1] - direction * 0.10 - normal * 0.22])
+  return path, head
+
+
+# drawn for a right-hand maneuver; left ones are mirrored
+SHAPES = {
+  'straight': _arrow([(0.5, 0.95), (0.5, 0.2)]),
+  'slight right': _arrow([(0.38, 0.95), (0.38, 0.6), (0.68, 0.26)]),
+  'right': _arrow([(0.28, 0.95), (0.28, 0.45), (0.33, 0.36), (0.42, 0.32), (0.74, 0.32)]),
+  'sharp right': _arrow([(0.3, 0.95), (0.3, 0.24), (0.36, 0.2), (0.68, 0.62)]),
+  'uturn': _arrow([(0.72, 0.95), (0.72, 0.36), (0.66, 0.24), (0.5, 0.18), (0.34, 0.24), (0.28, 0.36), (0.28, 0.66)]),
+}
+
+
+def draw_maneuver(rect: rl.Rectangle, mtype: str, modifier: str, color: rl.Color) -> None:
+  size, origin = min(rect.width, rect.height), np.array([rect.x, rect.y])
+  packed = pack((color.r, color.g, color.b))
+
+  def fill(points):
+    points = np.ascontiguousarray(points, dtype=np.float32)
+    rl.cpu.target_raylib()
+    rl.cpu.triangles(points, np.full(len(points), packed, dtype=np.uint32), rl.cpu.TRIANGLE_LIST)
+
+  if mtype == 'arrive':
+    center = origin + np.array([0.5, 0.38]) * size
+    fill(disc_triangles(center[None], size * 0.3, 28))
+    fill(np.array([center + (-0.24 * size, 0.18 * size), center + (0.24 * size, 0.18 * size), center + (0, 0.58 * size)]))
+    rl.draw_circle_v(rl.Vector2(*center), size * 0.12, BANNER)
+    return
+  key = modifier.replace('left', 'right') if modifier.replace('left', 'right') in SHAPES else 'straight'
+  path, head = (part.copy() for part in SHAPES[key])
+  if 'left' in modifier:
+    path[:, 0], head[:, 0] = 1 - path[:, 0], 1 - head[:, 0]
+  path, head = origin + path * size, origin + head * size
+  stroke = size * 0.13
+  fill(stroke_triangles(path[:-1], path[1:], stroke))
+  fill(disc_triangles(path[:-1], stroke / 2, 16))
+  fill(head)
+
+
+class Pose:
+  """The car's place on the map between GPS fixes: on the route when near it, as in the model's map."""
+
+  def __init__(self):
+    self.fix: tuple[float, float, float, float] | None = None  # longitude, latitude, bearing, speed
+    self.fix_time = 0.0
+    self.bearing: float | None = None
+    self.tracker: RouteTracker | None = None
+
+  def set_route(self, coordinates: np.ndarray) -> None:
+    self.tracker = RouteTracker(coordinates) if len(coordinates) >= 2 else None
+
+  def update_fix(self, longitude: float, latitude: float, bearing: float, speed: float, now: float) -> None:
+    if speed < MIN_BEARING_SPEED and self.fix is not None:
+      bearing = self.fix[2]
+    self.fix, self.fix_time = (longitude, latitude, bearing, speed), now
+
+  def at(self, now: float) -> tuple[float, float, float, float] | None:
+    """(longitude, latitude, bearing, speed), or None before the first fix."""
+    if self.fix is None:
+      return None
+    longitude, latitude, bearing, speed = self.fix
+    travelled = speed * min(max(now - self.fix_time, 0.0), MAX_EXTRAPOLATION)
+    longitude += travelled * math.sin(math.radians(bearing)) / (METERS_PER_DEGREE * math.cos(math.radians(latitude)))
+    latitude += travelled * math.cos(math.radians(bearing)) / METERS_PER_DEGREE
+    if self.tracker is not None:
+      point = local_meters([longitude, latitude], self.tracker.route[0])
+      if nearest_segment(self.tracker.path[:-1], self.tracker.path[1:], point)[2] < SNAP_DISTANCE:
+        longitude, latitude, bearing = self.tracker.snap(longitude, latitude)
+    if self.bearing is None:
+      self.bearing = bearing
+    self.bearing = (self.bearing + 0.25 * ((bearing - self.bearing + 180) % 360 - 180)) % 360
+    return longitude, latitude, self.bearing, speed
+
+
+class NavigationPanel(Widget):
+  def __init__(self, map_view: MapView | None = None):
+    super().__init__()
+    self.map_view = map_view or MapView()
+    self.pose = Pose()
+    self._route = np.empty((0, 2))
+
+  @property
+  def routing(self) -> bool:
+    sm = ui_state.sm
+    return bool(sm.valid['navInstruction'] and sm.alive['navInstruction'])
+
+  def _update_state(self):
+    sm = ui_state.sm
+    if sm.updated['navRoute']:
+      route = np.array([(c.longitude, c.latitude) for c in sm['navRoute'].coordinates], dtype=np.float64).reshape((-1, 2))
+      if not np.array_equal(route, self._route):
+        self._route = route
+        self.pose.set_route(route)
+        self.map_view.set_route(route)
+    source = latest_gps_source(sm)
+    if source is not None and sm.updated[source]:
+      gps = sm[source]
+      self.pose.update_fix(gps.longitude, gps.latitude, gps.bearingDeg, gps.speed, time.monotonic())
+
+  def _render(self, rect: rl.Rectangle):
+    banner_height = self._banner_height(rect)
+    map_rect = rl.Rectangle(rect.x, rect.y + banner_height, rect.width, rect.height - banner_height - FOOTER_HEIGHT)
+    self._draw_map(map_rect)
+    self._draw_banner(rl.Rectangle(rect.x, rect.y, rect.width, banner_height))
+    self._draw_footer(rl.Rectangle(rect.x, rect.y + rect.height - FOOTER_HEIGHT, rect.width, FOOTER_HEIGHT))
+
+  def _banner_height(self, rect) -> int:
+    if not self.routing:
+      return 190
+    return 250 + (84 if len(ui_state.sm['navInstruction'].lanes) else 0)
+
+  def _draw_map(self, rect: rl.Rectangle):
+    pose = self.pose.at(time.monotonic())
+    if pose is None:
+      rl.draw_rectangle_rec(rect, FOOTER)
+      gui_label(rect, tr("Waiting for GPS"), 50, SOFT, alignment=TextAlignment.CENTER)
+      return
+    longitude, latitude, bearing, speed = pose
+    self.map_view.draw(rect, longitude, latitude, bearing, speed)
+    if not self.map_view.has_roads:
+      message = tr("No map tiles") if self.map_view.loader.error else tr("Loading map")
+      gui_label(rl.Rectangle(rect.x, rect.y + 20, rect.width, 60), message, 42, SOFT, alignment=TextAlignment.CENTER)
+
+  def _draw_banner(self, rect: rl.Rectangle):
+    ni = ui_state.sm['navInstruction']
+    rl.draw_rectangle_rec(rect, BANNER if self.routing else BANNER_IDLE)
+    if not self.routing:
+      title, detail = self._idle_text()
+      gui_label(rl.Rectangle(rect.x + MARGIN, rect.y + 30, rect.width - 2 * MARGIN, 70), title, 58, WHITE, FontWeight.BOLD)
+      gui_label(rl.Rectangle(rect.x + MARGIN, rect.y + 106, rect.width - 2 * MARGIN, 50), detail, 40, SOFT)
+      return
+    draw_maneuver(rl.Rectangle(rect.x + MARGIN, rect.y + 42, ICON_SIZE, ICON_SIZE), ni.maneuverType, ni.maneuverModifier, WHITE)
+    x = rect.x + MARGIN + ICON_SIZE + 30
+    width = rect.x + rect.width - MARGIN - x
+    gui_label(rl.Rectangle(x, rect.y + 26, width, 100), format_distance(ni.maneuverDistance, ui_state.is_metric), 92, WHITE, FontWeight.BOLD)
+    font = gui_app.font(FontWeight.SEMI_BOLD)
+    title = instruction_title(ni.maneuverType, ni.maneuverModifier, ni.maneuverPrimaryText)
+    lines = wrap_text(font, title, 50, int(width))
+    if len(lines) > 2:
+      lines = [lines[0], ' '.join(lines[1:])]
+    for i, line in enumerate(lines):
+      gui_label(rl.Rectangle(x, rect.y + 126 + i * 54, width, 54), line, 50, WHITE, FontWeight.SEMI_BOLD)
+    if len(lines) == 1 and ni.maneuverSecondaryText:
+      gui_label(rl.Rectangle(x, rect.y + 182, width, 48), display_text(ni.maneuverSecondaryText), 40, SOFT)
+    if len(ni.lanes):
+      self._draw_lanes(rl.Rectangle(x, rect.y + 246, width, 72), ni.lanes)
+
+  def _idle_text(self) -> tuple[str, str]:
+    status = ui_state.nav_status
+    if not ui_state.nav_destination_set:
+      return tr("No destination"), tr("Set one in Settings, Navigation, or from your phone")
+    if latest_gps_source(ui_state.sm) is None:
+      return tr("Waiting for GPS"), tr("The route starts with the first fix")
+    if status and status.get('state') == 'error':
+      return tr("No route"), display_text('; '.join(status.get('errors') or []))
+    return tr("Finding a route"), ""
+
+  def _draw_lanes(self, rect: rl.Rectangle, lanes):
+    size = min(rect.height, rect.width / len(lanes) - 10)
+    for i, lane in enumerate(lanes):
+      directions = [str(d) for d in lane.directions]
+      active = str(lane.activeDirection)
+      shown = active if lane.active and active != 'none' else directions[0] if directions else 'straight'
+      modifier = {'slightLeft': 'slight left', 'slightRight': 'slight right', 'none': 'straight'}.get(shown, shown)
+      draw_maneuver(rl.Rectangle(rect.x + i * (size + 10), rect.y, size, size), 'turn', modifier, WHITE if lane.active else LANE_OFF)
+
+  def _draw_footer(self, rect: rl.Rectangle):
+    sm = ui_state.sm
+    rl.draw_rectangle_rec(rect, FOOTER)
+    inner = rect.width - 2 * MARGIN
+    if self.routing:
+      ni = sm['navInstruction']
+      arrival = format_arrival(ni.timeRemaining, ui_state.is_metric)
+      font = gui_app.font(FontWeight.BOLD)
+      gui_label(rl.Rectangle(rect.x + MARGIN, rect.y + 14, inner, 76), arrival, 66, WHITE, FontWeight.BOLD)
+      x = measure_text_cached(font, arrival, 66).x + 34
+      rest = f"{format_duration(ni.timeRemaining)}  •  {format_distance(ni.distanceRemaining, ui_state.is_metric)}"
+      gui_label(rl.Rectangle(rect.x + MARGIN + x, rect.y + 22, inner - x, 66), rest, 48, SOFT)
+    text, following = route_use_status(sm['whiskersModelState'], sm.alive['whiskersModelState'])
+    if not self.routing:
+      return
+    y = rect.y + 98
+    rl.draw_circle_v(rl.Vector2(rect.x + MARGIN + 10, y + 30), 10, GREEN if following else AMBER)
+    gui_label(rl.Rectangle(rect.x + MARGIN + 36, y, inner - 36, 60), text, 38, GREEN if following else AMBER, FontWeight.MEDIUM,
+              alignment_vertical=TextAlignmentVertical.MIDDLE)
+
+  def close(self):
+    self.map_view.close()

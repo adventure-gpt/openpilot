@@ -104,6 +104,7 @@ class RouteEngine:
     destination = self.params.get("NavDestination")
     if destination is None:
       self.clear_route()
+      self.set_status("idle", [])
       self.recompute_hold = 0
       return
     new_destination = (destination['longitude'], destination['latitude'])

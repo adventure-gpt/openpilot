@@ -1,0 +1,68 @@
+"""The 3X onroad view with the navigation panel beside the camera (WhiskersPilot)."""
+from __future__ import annotations
+
+import raylib_nb as rl
+
+from openpilot.selfdrive.ui.onroad.augmented_road_view import AugmentedRoadView
+from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.whiskers.nav_panel import NavigationPanel, draw_maneuver
+from openpilot.system.ui.lib.application import MousePos
+
+PANEL_FRACTION = 0.42
+MIN_CAMERA_WIDTH = 900
+BUTTON_SIZE = 132
+BUTTON_MARGIN = 60
+
+
+class WhiskersRoadView(AugmentedRoadView):
+  """Shows the panel while there is a destination. Tapping the map hides it; the round button brings it back."""
+
+  def __init__(self):
+    super().__init__()
+    self.navigation = NavigationPanel()
+    self.hidden = False
+    self._had_destination = False
+    self._panel_rect: rl.Rectangle | None = None
+    self._button_rect: rl.Rectangle | None = None
+
+  @property
+  def available(self) -> bool:
+    return ui_state.navigation_enabled and (ui_state.nav_destination_set or self.navigation.routing)
+
+  def _render(self, rect: rl.Rectangle):
+    if self.available and not self._had_destination:
+      self.hidden = False  # a new destination always shows itself
+    self._had_destination = self.available
+
+    self._panel_rect = self._button_rect = None
+    camera = rect
+    if self.available and not self.hidden:
+      width = min(rect.width * PANEL_FRACTION, rect.width - MIN_CAMERA_WIDTH)
+      camera = rl.Rectangle(rect.x, rect.y, rect.width - width, rect.height)
+      self._panel_rect = rl.Rectangle(camera.x + camera.width, rect.y, width, rect.height)
+    super()._render(camera)
+    if self._panel_rect is not None:
+      p = self._panel_rect
+      rl.begin_scissor_mode(int(p.x), int(p.y), int(p.width), int(p.height))
+      self.navigation.render(p)
+      rl.end_scissor_mode()
+    else:
+      self.navigation._update_state()  # keep the route and pose current while hidden
+      if self.available and ui_state.started:
+        self._draw_button(rect)
+
+  def _draw_button(self, rect: rl.Rectangle):
+    r = rl.Rectangle(rect.x + rect.width - BUTTON_SIZE - BUTTON_MARGIN, rect.y + rect.height - BUTTON_SIZE - BUTTON_MARGIN, BUTTON_SIZE, BUTTON_SIZE)
+    rl.draw_circle_v(rl.Vector2(r.x + r.width / 2, r.y + r.height / 2), BUTTON_SIZE / 2, rl.Color(14, 58, 36, 235))
+    ni = ui_state.sm['navInstruction']
+    draw_maneuver(rl.Rectangle(r.x + 34, r.y + 34, r.width - 68, r.height - 68), ni.maneuverType, ni.maneuverModifier, rl.WHITE)
+    self._button_rect = r
+
+  def _handle_mouse_press(self, mouse_pos: MousePos):
+    point = rl.Vector2(mouse_pos.x, mouse_pos.y)
+    if self._panel_rect is not None and rl.check_collision_point_rec(point, self._panel_rect):
+      self.hidden = True
+    elif self._button_rect is not None and rl.check_collision_point_rec(point, self._button_rect):
+      self.hidden = False
+    else:
+      super()._handle_mouse_press(mouse_pos)

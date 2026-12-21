@@ -7,7 +7,7 @@ import numpy as np
 
 from openpilot.selfdrive.modeld.nav_inputs import MAP_STALE_SECONDS, NavInputs
 from openpilot.selfdrive.navigation.odin import NAV_VECTOR_LEN, encode_nav_instruction, mapbox_to_odin
-from openpilot.whiskers.models import KNAV, ROUTE_OFF_SECONDS, ROUTE_ON_SECONDS, STOCK, ModelSelector, normalize_mode
+from openpilot.whiskers.models import KNAV, ROUTE_OFF_SECONDS, ROUTE_ON_SECONDS, SLOW_FRAMES, STOCK, ModelSelector, normalize_mode
 
 
 class TestSelector(unittest.TestCase):
@@ -47,6 +47,17 @@ class TestSelector(unittest.TestCase):
     assert s.update(True, False, 0.).active == STOCK
     assert s.update(True, False, ROUTE_ON_SECONDS - 0.1).active == STOCK
     assert s.update(True, False, ROUTE_ON_SECONDS).active == KNAV
+
+  def test_too_slow_returns_to_stock_when_disengaged(self):
+    s = ModelSelector("knav", True)
+    for _ in range(10 * SLOW_FRAMES):  # occasional slow frames are fine
+      assert not s.note_execution_time(0.06)
+      assert not s.note_execution_time(0.03)
+    assert [s.note_execution_time(0.06) for _ in range(SLOW_FRAMES)].index(True) == SLOW_FRAMES - 1
+    r = s.update(True, True, 1.)
+    assert r.active == KNAV and r.pending == STOCK
+    assert s.update(True, False, 2.).active == STOCK
+    assert not s.note_execution_time(0.06)
 
   def test_runtime_failure_is_permanent(self):
     s = ModelSelector("knav", True)

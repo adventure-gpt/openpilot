@@ -27,6 +27,11 @@ MODES = ("auto", STOCK, KNAV)
 ROUTE_ON_SECONDS = 2.0    # a route must be active this long before auto wants the k-model
 ROUTE_OFF_SECONDS = 15.0  # and inactive this long before auto wants the stock model back
 
+# The k-model is about 1.4x the compute of the stock model. If a device cannot run it inside a 20 Hz frame, dropped
+# frames would degrade the whole drive, so it is given up for the drive after this many slow frames in a row.
+SLOW_FRAME_SECONDS = 0.048
+SLOW_FRAMES = 60
+
 
 def normalize_mode(mode: str | bytes | None) -> str:
   if isinstance(mode, bytes):
@@ -50,6 +55,7 @@ class ModelSelector:
     self._no_route_since: float | None = None
     self.active = self._policy(initial_route_active)  # at startup nothing is engaged, so start on the right model
     self.switch_count = 0
+    self.slow_frames = 0
 
   def _policy(self, route_on: bool) -> str:
     if not self.knav_available or self.mode == STOCK:
@@ -80,6 +86,17 @@ class ModelSelector:
       self.switch_count += 1
       return Selection(self.active, "", True)
     return Selection(self.active, want if want != self.active else "", False)
+
+  def note_execution_time(self, seconds: float) -> bool:
+    """Track the active model's frame time; True when the k-model has just been given up as too slow."""
+    if self.active != KNAV or not self.knav_available:
+      self.slow_frames = 0
+      return False
+    self.slow_frames = self.slow_frames + 1 if seconds > SLOW_FRAME_SECONDS else 0
+    if self.slow_frames < SLOW_FRAMES:
+      return False
+    self.mark_knav_failed()  # the switch itself still waits for a disengaged moment
+    return True
 
   def mark_knav_failed(self) -> None:
     """The k-model failed at runtime: never select it again this drive."""

@@ -1,0 +1,115 @@
+"""The 3X navigation UI: text, what it claims about route following, geometry, and a headless render of every screen."""
+import datetime
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+
+from openpilot.common.basedir import BASEDIR
+from openpilot.selfdrive.ui.whiskers import nav_text as t
+
+
+def model(**kwargs):
+  base = {'routeConditioned': False, 'activeModel': 'stock', 'pendingModel': '', 'requestedMode': 'auto', 'knavAvailable': True, 'knavError': '',
+          'navMapValid': False, 'navInstructionValid': False}
+  return SimpleNamespace(**(base | kwargs))
+
+
+class TestText(unittest.TestCase):
+  def test_distance(self):
+    assert [t.format_distance(m, False) for m in (-5, 30, 200, 400, 1609, 40000)] == ['0 ft', '100 ft', '650 ft', '0.2 mi', '1.0 mi', '25 mi']
+    assert [t.format_distance(m, True) for m in (4, 994, 996, 1500, 40000)] == ['0 m', '990 m', '1.0 km', '1.5 km', '40 km']
+
+  def test_time(self):
+    assert [t.format_duration(s) for s in (5, 600, 3600, 3900)] == ['1 min', '10 min', '1 h 00 min', '1 h 05 min']
+    now = datetime.datetime(2026, 12, 21, 12, 30)
+    assert t.format_arrival(3600, False, now) == '1:30 PM' and t.format_arrival(3600, True, now) == '13:30'
+
+  def test_only_drawable_characters(self):
+    assert t.display_text('Café São Paulo → Łódź') == 'Cafe Sao Paulo  odz'
+    assert t.display_text('東京') == ''
+
+  def test_titles_for_unnamed_maneuvers(self):
+    assert t.instruction_title('turn', 'sharp left', '') == 'Turn left'
+    assert t.instruction_title('off ramp', 'slight right', '') == 'Keep right'
+    assert t.instruction_title('arrive', '', '') == 'Arrive at your destination'
+    assert t.instruction_title('turn', 'left', 'Main St') == 'Main St'
+
+  def test_route_following_is_only_claimed_when_true(self):
+    assert t.route_use_status(model(routeConditioned=True, activeModel='knav'), True)[1]
+    not_following = [model(), model(activeModel='knav'), model(activeModel='knav', navMapValid=True), model(pendingModel='knav'),
+                     model(requestedMode='stock'), model(knavAvailable=False, knavError='too slow on this device')]
+    for m in not_following:
+      text, following = t.route_use_status(m, True)
+      assert not following and 'is following' not in text, text
+    assert not t.route_use_status(model(routeConditioned=True), False)[1], "a dead modeld follows nothing"
+    assert 'too slow' in t.route_use_status(not_following[-1], True)[0]
+    assert 'Disengage' in t.route_use_status(not_following[3], True)[0]
+
+
+class TestPose(unittest.TestCase):
+  def test_extrapolates_then_stops(self):
+    from openpilot.selfdrive.ui.whiskers.nav_panel import MAX_EXTRAPOLATION, Pose
+    pose = Pose()
+    assert pose.at(0.) is None
+    pose.update_fix(0., 0., 90., 10., 0.)
+    self.assertAlmostEqual(pose.at(1.)[0] * 111195, 10., delta=0.1)
+    self.assertAlmostEqual(pose.at(60.)[0] * 111195, 10. * MAX_EXTRAPOLATION, delta=0.1)
+
+  def test_snaps_to_the_route_only_nearby(self):
+    from openpilot.selfdrive.ui.whiskers.nav_panel import Pose
+    pose = Pose()
+    pose.set_route(np.array([[0., 0.], [0.01, 0.]]))
+    pose.update_fix(0.001, 10 / 111195, 45., 5., 0.)  # 10 m off
+    self.assertAlmostEqual(pose.at(0.)[1], 0., places=7)
+    pose.update_fix(0.002, 80 / 111195, 45., 5., 0.)
+    self.assertAlmostEqual(pose.at(0.)[1] * 111195, 80, delta=0.1)
+
+  def test_heading_is_held_when_stopped_and_wraps(self):
+    from openpilot.selfdrive.ui.whiskers.nav_panel import Pose
+    pose = Pose()
+    pose.update_fix(0., 0., 359., 10., 0.)
+    pose.at(0.)
+    pose.update_fix(0., 0., 180., 0.2, 1.)  # noise at a standstill
+    assert pose.fix[2] == 359.
+    pose.update_fix(0., 0., 3., 10., 2.)
+    assert pose.at(2.)[2] in (0., 360.) or pose.at(2.)[2] < 10 or pose.at(2.)[2] > 350
+
+
+class TestTileLoader(unittest.TestCase):
+  def test_failure_is_reported_and_never_blocks(self):
+    from openpilot.selfdrive.ui.whiskers.map_view import TileLoader
+
+    def broken():
+      raise OSError("no tiles here")
+    loader = TileLoader(broken)
+    start = time.monotonic()
+    assert loader.get([(1, 1)]) == []
+    assert time.monotonic() - start < 0.1
+    deadline = time.monotonic() + 3
+    while not loader.error and time.monotonic() < deadline:
+      time.sleep(0.01)
+    assert loader.error == "no tiles here"
+    loader.close()
+    loader._thread.join(2)
+    assert not loader._thread.is_alive()
+
+
+class TestScreens(unittest.TestCase):
+  def test_every_screen_renders(self):
+    with tempfile.TemporaryDirectory() as out:
+      env = os.environ | {"RAYLIB_BACKEND": "headless"}
+      run = subprocess.run([sys.executable, os.path.join(BASEDIR, "openpilot/tools/whiskers/ui_shots.py"), out], env=env, capture_output=True, text=True,
+                           timeout=120)
+      assert run.returncode == 0, run.stderr[-3000:]
+      assert len(list(Path(out).glob("*.png"))) >= 11
+
+
+if __name__ == "__main__":
+  unittest.main()
