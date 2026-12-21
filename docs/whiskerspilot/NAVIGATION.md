@@ -1,0 +1,80 @@
+# Navigation
+
+## Setting a destination
+
+- **Home screen**: Search, Home, Work, or Use Phone.
+- **Phone**: Settings, Navigation, Set From Your Phone shows a QR code. The phone has to be on the same network as the
+  3X. No app and no account. The page only answers private-network addresses that have the code's token.
+- **comma connect** still works if the device is paired.
+
+Typing on the 3X is only possible while the car is stopped. The destination is forgotten when the car is turned off.
+
+## What needs the internet
+
+| Part | Default | Alternatives |
+|---|---|---|
+| Search | Photon, then Nominatim (OpenStreetMap, no account) | Mapbox token; typed coordinates need nothing |
+| Routes | Mapbox if a token is set, comma if the device is registered, then Valhalla (OpenStreetMap, no account) | Your own Valhalla server |
+| Map | A `.pmtiles` file on the device, a URL, then comma's map | See below |
+
+Your position and destination are sent to whichever route and search service is used. The public OpenStreetMap
+servers are free and fair-use. They have no live traffic; Mapbox does.
+
+**Without a map source there is no route following**: the route model needs the map. An unregistered device with no
+offline map file has directions but no map.
+
+## Offline maps (recommended)
+
+On the PC, once, with the [go-pmtiles](https://github.com/protomaps/go-pmtiles/releases) program installed:
+
+```
+python openpilot/tools/whiskers/maps.py extract --center <latitude>,<longitude> --radius-km 150 --out home.pmtiles
+python openpilot/tools/whiskers/maps.py install home.pmtiles --host <3X address>
+```
+
+A 60 km radius around a city is about 95 MB and 150 km about 340 MB. The newest file in
+`/data/media/0/navigation` is used automatically. Routes still need the internet.
+
+## Settings without a screen
+
+Over SSH, for example `echo -n "pk.abc" > /data/params/d/MapboxToken`:
+
+| Param | Values |
+|---|---|
+| `MapboxToken` | A Mapbox public token |
+| `NavRoutingProvider` | `auto`, `mapbox`, `comma`, `valhalla` |
+| `NavValhallaUrl` | Your server, default `https://valhalla1.openstreetmap.de` |
+| `NavTilesSource` | `auto`, `local`, `http`, `comma` |
+| `NavTilesUrl`, `NavTilesPath` | A PMTiles URL or file |
+| `NavGeocoder` | `auto`, `mapbox`, `photon`, `nominatim` |
+| `WhiskersDrivingModel` | `auto`, `stock`, `knav` |
+
+## How route following works
+
+Two driving models are on the device: upstream's stock model, and the **k-model**, comma's experimental model from its
+public `k-model` branch (`intact_10c_s5q_winner`). The k-model has two extra inputs: a 256 m picture of the roads with
+the route drawn on it, and the next maneuver with its distance.
+
+- `navd` gets the route and publishes the next maneuver. `mapsd` draws the map picture, 20 times a second.
+- `modeld` feeds both to the k-model. If either is missing or older than 1.5 seconds it is blanked, never guessed.
+- In **Auto**, modeld uses the k-model while there is a route and the stock model otherwise. It only ever changes models
+  while openpilot is disengaged, because a model starts with no memory of the last few seconds.
+- If the k-model fails, or can't keep up with the camera, modeld returns to the stock model for the rest of the drive.
+- The panel says "openpilot is following the route" only when the k-model is running **and** has a live map and a live
+  instruction. Everything else says "Directions only" and why.
+
+Steering limits, panda safety and your override are the same with either model.
+
+## Testing it without the car
+
+```
+# A whole trip through the real navd, mapsd and 3X screen
+RAYLIB_BACKEND=headless python openpilot/tools/whiskers/nav_sim.py --start 32.7498,-117.1722 --end 32.7470,-117.1660 \
+  --tiles sandiego.pmtiles --screenshots out/
+# Every navigation screen
+python openpilot/tools/whiskers/ui_shots.py out/
+# Model switching in the real modeld
+python openpilot/tools/whiskers/switch_check.py
+# Does the model follow routes at real intersections? (needs the lab, see LAB.md)
+python -m openpilot.tools.whiskers.lab.route_eval --turns 60
+```

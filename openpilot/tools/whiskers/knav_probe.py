@@ -9,8 +9,10 @@ Runs modeld (process replay harness, real CI camera frames) under several condit
   knav-right     map + instruction: turn right at a cross street ahead
   knav-left      map + instruction: turn left at a cross street ahead
 
-and compares the planned path. A route-conditioned model must bend its plan toward the instructed side; a model
-that ignores its navigation inputs (or broken wiring) shows no difference between right and left.
+and compares the planned path. This checks the wiring: the right model runs, the inputs arrive and are valid, and the
+plan changes at all. It is NOT a test of route following. The CI drive has no intersection where the synthetic map
+puts one, and the k-model (rightly) doesn't turn into a road it can't see, so right and left come out nearly equal.
+lab/route_eval.py tests route following at real intersections on the real map.
 
   python openpilot/tools/whiskers/knav_probe.py [--frames 200] [--distance 30] [--json out.json]
 """
@@ -163,11 +165,13 @@ def main():
     offsets = " ".join(f"{v:8.3f}" for v in r['plan_y_m'].values())
     print(f"{r['condition']:15s} {r['active_model']!s:6s} {flags} {r['odin']:4d} {offsets}   {r['desired_curvature']:+.5f}")
   by = {r['condition']: r for r in results}
-  # device frame (common/transformations/README.md): x forward, y right, z down, so +y and +curvature are to the right
-  right_minus_left = by['knav-right']['plan_y_m']['3s'] - by['knav-left']['plan_y_m']['3s']
+  # device frame (common/transformations/README.md): x forward, y right, z down
+  navigated = [by[f'knav-{k}'] for k in ('straight', 'right', 'left')]
+  plans = [tuple(r['plan_y_m'].values()) for r in (by['knav-none'], *navigated)]
   verdict = {
-    "right_vs_left_y3s_m": right_minus_left,
-    "conditioned": bool(right_minus_left > 0.25 and by['knav-right']['route_conditioned'] and by['knav-left']['route_conditioned']),
+    "right_minus_left_y3s_m": by['knav-right']['plan_y_m']['3s'] - by['knav-left']['plan_y_m']['3s'],
+    "inputs_reach_the_model": bool(all(r['route_conditioned'] for r in navigated) and len(set(plans)) == len(plans) and
+                                   [r['odin'] for r in navigated] == [8, 10, 15]),
   }
   print(json.dumps(verdict))
   if args.json:
