@@ -7,6 +7,7 @@ from openpilot.cereal import messaging, log
 from opendbc.car.structs import car
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params
+from openpilot.whiskers.policy import developer_features_locked, driver_monitoring_enabled
 from openpilot.common.realtime import drop_realtime
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.lib.prime_state import PrimeState
@@ -92,8 +93,9 @@ class UIState:
     # Core state variables
     self.is_metric: bool = self.params.get_bool("IsMetric")
     self.initial_cruise_speed: int = self.params.get("InitialCruiseSpeedKph", return_default=True)
-    self.is_release = self.params.get_bool("IsReleaseBranch")
+    self.is_release = developer_features_locked(self.params.get_bool("IsReleaseBranch"))  # WhiskersPilot: never locked
     self.always_on_dm: bool = self.params.get_bool("AlwaysOnDM")
+    self.dm_enabled: bool = driver_monitoring_enabled(self.params)  # WhiskersPilot: DM off unless opted back in
     self.navigation_enabled: bool = self.params.get_bool("NavigationEnabled")
     self.nav_destination_set: bool = self.params.get("NavDestination") is not None
     self.chestnut_present: bool = False
@@ -262,6 +264,7 @@ class UIState:
     self.is_metric = self.params.get_bool("IsMetric")
     self.initial_cruise_speed = self.params.get("InitialCruiseSpeedKph", return_default=True)
     self.always_on_dm = self.params.get_bool("AlwaysOnDM")
+    self.dm_enabled = driver_monitoring_enabled(self.params)
     self.personality_param = self.params.get("LongitudinalPersonality", return_default=True)
     self.navigation_enabled = self.params.get_bool("NavigationEnabled")
     self.nav_destination_set = self.params.get("NavDestination") is not None

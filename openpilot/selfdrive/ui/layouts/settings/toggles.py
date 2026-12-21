@@ -135,6 +135,9 @@ class TogglesLayout(Widget):
         self._toggles["LongitudinalPersonality"] = self._long_personality_setting
         self._toggles["InitialCruiseSpeedKph"] = self._initial_cruise_speed
 
+    # WhiskersPilot: always-on DM only means something when DM is opted back in
+    self._toggles["AlwaysOnDM"].set_visible(lambda: ui_state.dm_enabled)
+
     self._scroller = Scroller(list(self._toggles.values()), line_separator=True, spacing=0)
 
     ui_state.add_engaged_transition_callback(self._update_toggles)

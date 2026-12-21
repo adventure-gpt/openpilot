@@ -1,4 +1,5 @@
 from openpilot.common.params import Params
+from openpilot.whiskers.policy import developer_features_locked
 from openpilot.selfdrive.ui.widgets.ssh_key import ssh_key_item
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.widgets import Widget
@@ -32,7 +33,7 @@ class DeveloperLayout(Widget):
   def __init__(self):
     super().__init__()
     self._params = Params()
-    self._is_release = self._params.get_bool("IsReleaseBranch")
+    self._is_release = developer_features_locked(self._params.get_bool("IsReleaseBranch"))  # WhiskersPilot: never locked
 
     # Build items and keep references for callbacks/state updates
     self._adb_toggle = toggle_item(

@@ -5,6 +5,7 @@ import openpilot.cereal.messaging as messaging
 
 from openpilot.common.realtime import DT_DMON
 from openpilot.tools.sim.lib.camerad import Camerad
+from openpilot.whiskers.policy import driver_monitoring_enabled
 
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -15,7 +16,10 @@ class SimulatedSensors:
   """Simulates the C3 sensors (acc, gyro, gps, peripherals, dm state, cameras) to OpenPilot"""
 
   def __init__(self, dual_camera=False):
-    self.pm = messaging.PubMaster(['accelerometer', 'gyroscope', 'gpsLocationExternal', 'driverStateV2', 'driverMonitoringState', 'peripheralState'])
+    # WhiskersPilot: with DM off the real (neutral) dmonitoringd publishes driverMonitoringState, so don't fake it
+    self.fake_dm = driver_monitoring_enabled()
+    dm_socks = ['driverStateV2', 'driverMonitoringState'] if self.fake_dm else []
+    self.pm = messaging.PubMaster(['accelerometer', 'gyroscope', 'gpsLocationExternal', 'peripheralState'] + dm_socks)
     self.camerad = Camerad(dual_camera=dual_camera)
     self.last_perp_update = 0
     self.last_dmon_update = 0
@@ -110,7 +114,8 @@ class SimulatedSensors:
     self.send_gps_message(simulator_state)
 
     if (now - self.last_dmon_update) > DT_DMON/2:
-      self.send_fake_driver_monitoring()
+      if self.fake_dm:
+        self.send_fake_driver_monitoring()
       self.last_dmon_update = now
 
     if (now - self.last_perp_update) > 0.25:

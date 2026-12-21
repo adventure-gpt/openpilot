@@ -9,6 +9,7 @@ from openpilot.cereal import log
 from opendbc.car.structs import car
 
 from openpilot.common.params import Params
+from openpilot.whiskers.policy import developer_features_locked
 from openpilot.common.realtime import config_realtime_process, Priority, Ratekeeper
 from openpilot.common.swaglog import cloudlog, ForwardingHandler
 
@@ -80,7 +81,7 @@ class Car:
 
     self.can_callbacks = can_comm_callbacks(self.can_sock, self.pm.sock['sendcan'])
 
-    is_release = self.params.get_bool("IsReleaseBranch")
+    is_release = developer_features_locked(self.params.get_bool("IsReleaseBranch"))  # WhiskersPilot: never locked
 
     if CI is None:
       # wait for one pandaState and one CAN packet

@@ -24,6 +24,7 @@ from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
 
 from openpilot.common.version import get_build_metadata
+from openpilot.whiskers.policy import driver_monitoring_enabled
 from openpilot.common.hardware import HARDWARE
 
 REPLAY = "REPLAY" in os.environ
@@ -83,6 +84,10 @@ class SelfdriveD:
     self.car_state_sock = messaging.sub_sock('carState', timeout=20)
 
     ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'lateralManeuverPlan']
+    # WhiskersPilot: with driver monitoring off, the cabin camera is not a safety input
+    self.dm_enabled = driver_monitoring_enabled(self.params)
+    if not self.dm_enabled:
+      ignore += ['cabinCameraState']
     if SIMULATION:
       ignore += ['cabinCameraState', 'managerState']
     if REPLAY:
@@ -214,8 +219,8 @@ class SelfdriveD:
     if not self.CP.pcmCruise and CS.vCruise > 250 and resume_pressed:
       self.events.add(EventName.resumeBlocked)
 
-    # Handle DM
-    if not self.CP.notCar:
+    # Handle DM (WhiskersPilot: skipped entirely when DM is off; dmonitoringd also publishes a neutral state)
+    if not self.CP.notCar and self.dm_enabled:
       # Block engaging until lockout times out or ignition reset
       if self.sm['driverMonitoringState'].lockout and not self.dm_lockout_set:
         self.params.put_bool("DriverTooDistracted", True)

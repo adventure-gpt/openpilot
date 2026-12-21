@@ -78,7 +78,8 @@ class DriverStateRenderer(Widget):
     self.engaged_color = rl.Color(26, 242, 66, 255)
     self.disengaged_color = rl.Color(139, 139, 139, 255)
 
-    self.set_visible(lambda: (ui_state.sm["selfdriveState"].alertSize == AlertSize.none and
+    self.set_visible(lambda: (ui_state.dm_enabled and  # WhiskersPilot: no DM face when DM is off
+                              ui_state.sm["selfdriveState"].alertSize == AlertSize.none and
                               ui_state.received_since_started("driverStateV2")))
 
   def _render(self, rect):

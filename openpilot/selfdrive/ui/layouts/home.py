@@ -2,6 +2,7 @@ import time
 import raylib_nb as rl
 from enum import IntEnum
 from openpilot.common.params import Params
+from openpilot.whiskers.policy import FORK_NAME
 from openpilot.selfdrive.ui.widgets.offroad_alerts import UpdateAlert, OffroadAlert
 from openpilot.selfdrive.ui.widgets.prime import PrimeWidget
 from openpilot.selfdrive.ui.widgets.setup import SetupWidget
@@ -211,6 +212,6 @@ class HomeLayout(Widget):
     self._notification_image = notifications[0]["image"] if notifications else None
 
   def _get_version_text(self) -> str:
-    brand = "openpilot"
+    brand = FORK_NAME  # WhiskersPilot
     description = self.params.get("UpdaterCurrentDescription")
     return f"{brand} {description}" if description else brand

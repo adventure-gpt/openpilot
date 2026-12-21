@@ -3,12 +3,19 @@ import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process
 from openpilot.selfdrive.monitoring.policy import DriverMonitoring
+from openpilot.whiskers.dm import neutral_dmonitoringd_thread
+from openpilot.whiskers.policy import driver_monitoring_enabled
 
 
 def dmonitoringd_thread():
   config_realtime_process([0, 1, 2, 3], 5)
 
   params = Params()
+  if not driver_monitoring_enabled(params):
+    # WhiskersPilot: DM is off; publish a neutral, valid driverMonitoringState instead of running the policy
+    neutral_dmonitoringd_thread(params)
+    return
+
   pm = messaging.PubMaster(['driverMonitoringState'])
   sm = messaging.SubMaster(['driverStateV2', 'extrinsicsCalibration', 'carState', 'selfdriveState', 'modelV2'], poll='driverStateV2')
 

@@ -39,7 +39,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"DoUninstall", {CLEAR_ON_MANAGER_START, BOOL}},
     {"DriverTooDistracted", {CLEAR_ON_MANAGER_START | CLEAR_ON_IGNITION_ON, BOOL}},
     {"DriverLockoutCount", {CLEAR_ON_MANAGER_START | CLEAR_ON_IGNITION_ON, INT, "0"}},
-    {"AlphaLongitudinalEnabled", {PERSISTENT | DEVELOPMENT_ONLY, BOOL}},
+    {"AlphaLongitudinalEnabled", {PERSISTENT | DEVELOPMENT_ONLY, BOOL, "1"}},  // WhiskersPilot: on by default
     {"FirmwareQueryDone", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},
     {"ForcePowerDown", {PERSISTENT, BOOL}},
     {"GitBranch", {PERSISTENT, STRING}},
@@ -87,7 +87,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LateralManeuverMode", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},
     {"LongitudinalManeuverMode", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},
     {"LongitudinalPersonality", {PERSISTENT, INT, std::to_string(static_cast<int>(cereal::LongitudinalPersonality::STANDARD))}},
-    {"NavigationEnabled", {PERSISTENT, BOOL, "0"}},
+    {"NavigationEnabled", {PERSISTENT, BOOL, "1"}},  // WhiskersPilot: on by default
     {"NavDestination", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, JSON}},
     {"NetworkMetered", {PERSISTENT, BOOL}},
     {"ObdMultiplexingChanged", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},
@@ -143,4 +143,21 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"ChestnutLoading", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION | CLEAR_ON_IGNITION_ON, BOOL}},
     {"ChestnutRetry", {CLEAR_ON_MANAGER_START | CLEAR_ON_IGNITION_ON, BOOL}},
     {"Version", {PERSISTENT, STRING}},
+
+    // ***** WhiskersPilot *****
+    {"WhiskersDriverMonitoring", {PERSISTENT, BOOL, "0"}},  // opt back in to driver monitoring; off in this fork
+    {"WhiskersDrivingModel", {PERSISTENT, STRING, "auto"}},  // auto | stock | knav
+    {"WhiskersModelStatus", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, JSON}},
+    {"MapboxToken", {PERSISTENT | DONT_LOG, STRING}},
+    {"NavFavorites", {PERSISTENT, JSON}},
+    {"NavGeocoder", {PERSISTENT, STRING, "auto"}},  // auto | mapbox | photon | nominatim
+    {"NavRecents", {PERSISTENT, JSON}},
+    {"NavRoutingProvider", {PERSISTENT, STRING, "auto"}},  // auto | mapbox | comma | valhalla
+    {"NavStatus", {CLEAR_ON_MANAGER_START, JSON}},
+    {"NavTilesPath", {PERSISTENT, STRING}},
+    {"NavTilesSource", {PERSISTENT, STRING, "auto"}},  // auto | local | http | comma
+    {"NavTilesUrl", {PERSISTENT, STRING}},
+    {"NavValhallaUrl", {PERSISTENT, STRING, "https://valhalla1.openstreetmap.de"}},
+    {"NavWebEnabled", {PERSISTENT, BOOL, "1"}},
+    {"NavWebToken", {PERSISTENT | DONT_LOG, STRING}},
 };
