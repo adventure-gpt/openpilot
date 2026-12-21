@@ -28,6 +28,7 @@ from openpilot.selfdrive.navigation.providers import param_str
 
 PORT = 8082
 MAX_BODY = 16 * 1024
+DRAIN_LIMIT = 256 * 1024
 PAGE = Path(__file__).with_name("navweb.html")
 SERVICES = ['navInstruction', 'whiskersModelState', 'gpsLocation', 'gpsLocationExternal']
 
@@ -158,11 +159,23 @@ class Handler(BaseHTTPRequestHandler):
       return False
     return True
 
-  def _body(self) -> dict:
-    length = int(self.headers.get('Content-Length') or 0)
-    if not 0 < length <= MAX_BODY:
+  def _read_body(self) -> bytes | None:
+    """The request body, or None if it is missing or too big. Read before any answer: closing a connection with
+    unread data resets it, and the phone would report a network failure instead of the real error."""
+    try:
+      length = int(self.headers.get('Content-Length') or 0)
+    except ValueError:
+      return None
+    if not 0 < length <= DRAIN_LIMIT:
+      return None
+    data = self.rfile.read(length)
+    return data if length <= MAX_BODY else None
+
+  @staticmethod
+  def _parse(data: bytes | None) -> dict:
+    if data is None:
       raise ValueError('invalid request size')
-    value = json.loads(self.rfile.read(length))
+    value = json.loads(data)
     if not isinstance(value, dict):
       raise ValueError('expected an object')
     return value
@@ -199,11 +212,12 @@ class Handler(BaseHTTPRequestHandler):
       self._error(HTTPStatus.NOT_FOUND, 'not found')
 
   def do_POST(self):
+    data = self._read_body()
     if not self._allowed(api=True):
       return
     params = self.server.params
     try:
-      body = self._body()
+      body = self._parse(data)
       if self.path == '/api/destination':
         destinations.set_destination(params, body)
       elif self.path == '/api/destination/clear':

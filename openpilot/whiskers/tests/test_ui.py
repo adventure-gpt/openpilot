@@ -9,6 +9,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+os.environ.setdefault("RAYLIB_BACKEND", "headless")  # before raylib is imported: without a display it would crash the worker
+
 import numpy as np
 
 from openpilot.common.basedir import BASEDIR

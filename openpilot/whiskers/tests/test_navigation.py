@@ -254,10 +254,7 @@ class TestPhonePage(OpenpilotTestCase):
                        ('/api/favorite', {'slot': 'garage', 'place': None}), ('/api/destination', [1])):
       assert self.post(path, body).status_code == 400, (path, body)
     assert self.post('/api/nope', {'a': 1}).status_code == 404
-    try:  # refused without reading it, so the client sees either the 400 or a closed connection
-      assert self.post('/api/destination', {'latitude': 1, 'longitude': 2, 'place_name': 'y' * 20000}).status_code == 400
-    except requests.ConnectionError:
-      pass
+    assert self.post('/api/destination', {'latitude': 1, 'longitude': 2, 'place_name': 'y' * 20000}).status_code == 400
     assert self.params.get("NavDestination") is None
 
   def test_search(self):
