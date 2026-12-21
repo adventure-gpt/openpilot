@@ -1,4 +1,3 @@
-import os
 import sys
 import time
 from pathlib import Path
@@ -6,9 +5,7 @@ from pathlib import Path
 from openpilot.common.hardware import AGNOS
 from openpilot.common.hardware.usb import CHESTNUT_USB_PRODUCT, USB_DEVICES_PATH, is_chestnut_usb_id
 
-# WhiskersPilot: tools/whiskers/gpu_models.py builds models for a PC GPU, so the whole stack runs in real time off-car
-PC_MODELS_DIR = os.getenv('WHISKERS_PC_MODELS') if not AGNOS else None
-MODELS_DIR = Path(PC_MODELS_DIR) if PC_MODELS_DIR else Path(__file__).resolve().parent / 'models'
+MODELS_DIR = Path(__file__).resolve().parent / 'models'
 
 
 def modeld_pkl_path(chestnut: bool):
@@ -22,8 +19,6 @@ def knav_pkl_path():
 def load_oob(path, chestnut=False):
   from tinygrad import Context
   device = 'USB+AMD:LLVM' if chestnut else 'QCOM' if AGNOS else 'METAL' if sys.platform == 'darwin' else 'CPU:LLVM'
-  if PC_MODELS_DIR:
-    device = 'CUDA'
   with Context(DEV=device):
     from tinygrad_repo.examples.openpilot.helpers import load_pickle
     return load_pickle(path, out_of_band=True)

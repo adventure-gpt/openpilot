@@ -85,10 +85,10 @@ class OnnxDriver:
     self.state = {n: np.zeros(shape, dtype) for n, (shape, dtype) in self.inputs.items() if f"next_{n}" in self.output_names}
 
   def step(self, new_img: np.ndarray, action_t: tuple[float, float], traffic: tuple[float, float] = (1., 0.),
-           nav_map: np.ndarray | None = None, navigation: np.ndarray | None = None) -> dict[str, np.ndarray]:
+           nav_map: np.ndarray | None = None, navigation: np.ndarray | None = None, desire: np.ndarray | None = None) -> dict[str, np.ndarray]:
     feed = dict(self.state)
     feed["new_img"] = new_img
-    feed["desire"] = np.zeros(self.inputs["desire"][0], np.float32)
+    feed["desire"] = np.zeros(self.inputs["desire"][0], np.float32) if desire is None else np.asarray(desire, np.float32)
     feed["traffic_convention"] = np.array([traffic], np.float32)
     feed["action_t"] = np.array([action_t], np.float32)
     for name, value in (("nav_map", nav_map), ("navigation", navigation)):

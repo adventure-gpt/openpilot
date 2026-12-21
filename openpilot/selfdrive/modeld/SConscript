@@ -1,6 +1,7 @@
 import ctypes.util
 import glob
 import os
+import subprocess
 from SCons.Script import Action, Value
 from openpilot.common.transformations.camera import _ar_ox_fisheye, _os_fisheye
 from openpilot.common.transformations.model import MEDMODEL_INPUT_SIZE, DM_INPUT_SIZE
@@ -53,15 +54,32 @@ compile_model('models/dmonitoring_model.onnx', 'models/dmonitoring_model_tinygra
 compile_model('models/driving_supercombo.onnx', 'models/driving_tinygrad.pkl')
 
 # WhiskersPilot: the route-conditioned k-model (nav_map + Odin navigation inputs) from comma's k-model branch.
-# Only compiled when the LFS object is present, so a failed download can never break the build: modeld then
-# reports the k-model as unavailable and drives on the stock model.
-def lfs_materialized(path):
-  with open(File(path).abspath, 'rb') as f:
-    return not f.read(40).startswith(b'version https://git-lfs')
-if lfs_materialized('models/driving_knav.onnx'):
-  compile_model('models/driving_knav.onnx', 'models/driving_knav_tinygrad.pkl')
-else:
-  print("\033[93mmodeld: driving_knav.onnx is an LFS pointer, skipping the k-model (route-conditioned driving unavailable)\033[0m")
+# It is optional, so nothing about it may break or hang the build: a missing LFS object, a failed compile or a timeout
+# leaves a short note where the compiled model would be. modeld reports that note and drives on the stock model.
+KNAV_TIMEOUT = 45 * 60
+
+def compile_optional(target, source, env):
+  onnx_path, pkl_path = source[0].abspath, target[0].abspath
+  with open(onnx_path, 'rb') as f:
+    missing = f.read(40).startswith(b'version https://git-lfs')
+  note = 'model file was not downloaded' if missing else None
+  if not missing:
+    cmd = (f'{tg_flags} {mac_brew_string} {taskset}timeout -k 10 {KNAV_TIMEOUT} python3 "{compiler}/compile_onnx.py" '
+           f'"{onnx_path}" "{pkl_path}.tmp" --out-of-band --benchmark-runs 1')
+    code = subprocess.run(cmd, shell=True, env=env['ENV']).returncode
+    if code == 0:
+      os.replace(f'{pkl_path}.tmp', pkl_path)
+    else:
+      note = 'compile timed out' if code in (124, 137) else f'compile failed ({code})'
+  if note is not None:
+    print(f'\033[93mmodeld: route model unavailable: {note}\033[0m')
+    with open(pkl_path, 'w') as f:
+      f.write(note)
+  return 0
+
+knav = lenv.Command(File('models/driving_knav_tinygrad.pkl').abspath, [File('models/driving_knav.onnx').abspath] + tinygrad_files + [Value(tg_flags)],
+                    Action(compile_optional, "  [ONNX, optional] $TARGET"))
+lenv.Depends(knav, File('models/driving_tinygrad.pkl').abspath)  # one big compile at a time, the stock model first
 
 model_w, model_h = MEDMODEL_INPUT_SIZE
 for cam_w, cam_h in camera_configs:

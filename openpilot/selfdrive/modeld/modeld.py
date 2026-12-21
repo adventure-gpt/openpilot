@@ -263,13 +263,20 @@ class ModelState:
       self.nav.reset()
 
 
+if not COMMA_HARDWARE and os.getenv("WHISKERS_PC_ONNX"):
+  # WhiskersPilot: real-time inference on a PC GPU for simulation and replay
+  from openpilot.tools.whiskers.lab.ort_model import OrtModelState as ModelState  # type: ignore[no-redef]
+
+
 def load_knav(cam_w: int, cam_h: int, mode: str) -> tuple[ModelState | None, str]:
   """The route-conditioned k-model, or None and why it is unavailable."""
   if mode == STOCK:
     return None, "disabled (driving model set to stock)"
   path = knav_pkl_path()
-  if not path.is_file() or path.stat().st_size < 1024:
-    return None, "not compiled on this device (driving_knav_tinygrad.pkl missing)"
+  if not path.is_file():
+    return None, "not built"
+  if path.stat().st_size < 1024:  # the build leaves a note instead of the model when it can't compile it
+    return None, path.read_text(errors="replace").strip() or "not built"
   try:
     knav = ModelState(cam_w, cam_h, False, pkl_path=path, name=KNAV)
   except Exception as e:
