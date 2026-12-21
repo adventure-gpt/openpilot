@@ -1,0 +1,96 @@
+# WhiskersPilot — pre-device mission (approved 2026-12-21)
+
+## Mission
+
+Build **WhiskersPilot** as Bryan's own openpilot fork for his 2020 Hyundai Sonata SEL Plus and
+his comma 3X. The device and harness are ordered but not present. Complete the pre-device
+program now: a fork that is installable and ready for real testing the day the 3X arrives,
+plus the navigation and training/test infrastructure behind it. Everything that can be built,
+implemented, tested off-car and staged is in scope. Stop only at genuine hardware-only gates.
+
+The full operator context and research are in `docs/whiskerspilot/` and `CLAUDE.md`.
+
+## Outcomes — all in scope in this pass, in priority order
+
+1. **Fork, identity, build and test environment**
+   - Fork of official openpilot on branch `whiskerspilot` (GitHub `adventure-gpt/openpilot`),
+     upstream remote kept, MIT attribution kept. Base is official openpilot's newest
+     3X-compatible line; verify 3X support, pin the exact commit, record it.
+   - WhiskersPilot identity in the fork (version strings, UI where appropriate, docs).
+   - A working Linux development and test environment on the PC (WSL Ubuntu-24.04 is
+     available) able to build and run what the fork changes.
+   - Installable by a comma 3X on day zero (installer URL/branch and/or prebuilt as the
+     upstream tooling allows). No step should be left that requires the operator to debug a
+     build on device day unless it is truly hardware-only; state anything that is.
+
+2. **Core behavior the operator has approved**
+   - Driver monitoring disabled for this fork, robustly and deliberately (see
+     `RESEARCH-DM.md`). It must not rely on one fragile symptom patch; design it properly for
+     this fork. Keep panda safety limits intact.
+   - The release-channel gate that hides alpha longitudinal / navigation developer toggles is
+     removed in the fork; WhiskersPilot exposes them.
+   - openpilot longitudinal is enabled/available for the 2020 Sonata SEL Plus (Hyundai A
+     harness) without the operator needing to fake release status. Factory AEB being disabled
+     when openpilot longitudinal is on is accepted.
+   - Onboarding/training gates that would block a DM-off or dev-fork device are handled.
+
+3. **Navigation — make it real on the 3X**
+   - 3X big-UI navigation: turn-by-turn instructions, rendered map, and a practical way to set
+     a destination/route. The hidden comma-four-only alpha map panel is not enough. Use
+     whatever route/map source is appropriate (comma connect, on-device/phone, configurable
+     Mapbox or self-hosted); document online/account dependencies.
+   - Route-conditioned driving: wire the public upstream `nav_map` + Odin/navigation-vector
+     work (`nav-model-integration`, `k-model`) into the fork's model path so the 3X can follow
+     a route. CarrotPilot's K-model Nav/NOO work is the reference implementation; upstream
+     k-model commits are experimental and may need hardening. Cover model selection/fallback
+     and make unavailability explicit instead of silently pretending to navigate.
+   - The old 0.9 "Navigate on openpilot" behavior (map/instructions as model input, keep
+     left/right at forks/exits, lane changes still driver-initiated) is the baseline. Add the
+     modern equivalents the model supports (ATS/ATC-style lane and turn assistance if
+     appropriate). Real route-following on the 3X is the target; a map display alone is a
+     partial result and should be labelled as such.
+
+4. **Testing, replay, simulation and training infrastructure**
+   - Off-car verification for every change: upstream tests, process replay, model replay,
+     MetaDrive or equivalent PC-in-the-loop simulation, and any offline evaluation you can
+     stand up. Add tests for DM-off, alpha-long release-gate removal, navigation inputs and
+     stopped/slow-lead scenarios.
+   - Stand up the training/fine-tuning/evaluation loop with the public assets
+     (`openpilot.distill`, `worldmodel-4B`, `commavq`, `comma5k`, openpilot weights) and the
+     data path for the operator's own 3X logs. Build the environment and at least demonstrate
+     model loading/evaluation; do not try to reproduce comma's 2M-segment pretraining from
+     scratch. Sensors/LiDAR remain later-tier unless you can make real progress.
+
+5. **Day-zero package**
+   - Install instructions for the 3X, first-boot and road-test checklist, and a rollback path
+     to stock openpilot. Include the hardware facts: harness kit has no OBD-C cable; the
+     correct 3X cable is the "comma 3/3X OBD-C standard right-angle" (or long 9.5 ft for kits
+     that call for it), not the comma-four cable or a regular USB-C; seller's cable is
+     unverified.
+   - Clear list of what is verified off-car and what can only be checked once the 3X and
+     harness arrive (camera/DM behaviour, car fingerprint, CAN, steering/ACC, road behaviour).
+
+## Ground rules
+
+- The device is a 3X (tizi) on stock 0.11.1. PC platform is Windows with WSL Ubuntu-24.04
+  (root); project path `C:\Users\brobb\Documents\WhiskersPilot`; WSL path
+  `/mnt/c/Users/brobb/Documents/WhiskersPilot`. GitHub CLI is authenticated as
+  `adventure-gpt`.
+- Base branch is `master` from the fork (`9633d1b`, 2026-12-20) unless 3X support requires
+  `release-tizi`; the fork has all upstream branches (`release-tizi`, `origin/k-model`,
+  `origin/nav-model-integration`). Upstream is `commaai/openpilot`; keep it for sync.
+- Read `CLAUDE.md` standing: frontier model, machine pace, ambitious architectural work,
+  one-shot big items, bypass permissions, no need to ask the operator permission; he tests
+  the car, not the code.
+- The operator's approved positions are settled: DM off, openpilot longitudinal with AEB
+  alert disabled by the car, comma server ban risk accepted, panda safety limits kept,
+  TC/insurance/road-safety responsibility is the operator's and he will supervise.
+- Never claim road validation without the device. Distinguish verified, tested off-car,
+  unverified-but-staged, and blocked.
+
+## Definition of done for this pass
+
+The fork can be installed on a stock comma 3X with one documented action; the three core
+behaviours (DM off, openpilot longitudinal, real navigation/route-following) have code and
+off-car tests; the test/training loop and the day-zero checklist exist; STATUS.md is accurate
+and the branch is pushed. Anything not done is a real external blocker, written down precisely.

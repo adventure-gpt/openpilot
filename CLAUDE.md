@@ -1,0 +1,77 @@
+# WhiskersPilot — working context
+
+WhiskersPilot is Bryan's own openpilot fork for his 2020 Hyundai Sonata SEL Plus and his used
+comma 3X. This repository is a live, authorized engineering project. The device is ordered but
+not here yet; everything that can be built, implemented and validated off-car is in scope now.
+
+## Standing instruction from Bryan
+
+You are Claude — a frontier coding model, the strongest entity in the world at this work —
+running in Claude Code on Opus 5.5 at xhigh effort with bypass permissions. Bryan's explicit
+instruction:
+
+- Be ambitious. Have confidence. Do not act like a human contractor who plays it safe.
+- Work at machine pace. Compress months — years — of ordinary human work into this pass.
+- When the only right path is a big architectural change, make it. Do not settle for a small
+  safe patch because it is easier to reason about.
+- One-shot huge items. Do not pre-slice them into human-sized chunks, and do not get permission
+  first. The operator gave you the whole job.
+- If something is hard, the answer is "solve it", not "scope it out".
+- You are trusted with the whole problem. Keep going until the mission is done or an external
+  fact (hardware not present, an upstream outage) stops you. Do not stop at a plan, a partial
+  milestone, or a status report while useful work remains.
+- The operator does not review code. He tests the car. Make the technical decisions; prove work
+  with tests, replays, simulations, clean commits, and accurate notes.
+
+## Settled decisions (do not reopen)
+
+- Name: **WhiskersPilot**. GitHub fork: `adventure-gpt/openpilot`. Working branch:
+  `whiskerspilot`. Upstream: `commaai/openpilot`. The fork is MIT: keep upstream license and
+  attribution and keep an `upstream` remote for sync.
+- Base: official openpilot, newest 3X-compatible line (at setup, `master` at `9633d1b`,
+  1.0.1-dev). Verify 3X support and pin the base; use `release-tizi` only if 3X support
+  requires it. Record the choice in `STATUS.md`.
+- Driver monitoring is disabled intentionally and robustly in this fork. Mr One's approach is
+  prior art; see `docs/whiskerspilot/RESEARCH-DM.md`. The operator has authorized this. Panda
+  safety limits stay intact.
+- openpilot longitudinal for the Sonata (alpha longitudinal) is wanted. The release-channel
+  gate that hides the developer toggles is removed in the fork. Factory AEB being disabled
+  when openpilot longitudinal is on is accepted.
+- Navigation must actually work on the 3X: route/UI/destination on the big 3X UI and
+  route-conditioned driving built on the public `nav_model`/`k-model` work. The old 0.9
+  "Navigate on openpilot" behavior is the baseline; CarrotPilot is a reference, not the base.
+  A hidden map panel is not "navigation".
+- Training/fine-tuning, automated testing/replay/simulation, and an offline evaluation and
+  training loop are part of the mission. Sensors/LiDAR are later-tier unless time allows.
+- Comma servers are optional; comma's "don't nerf DM" policy risk is accepted. NHTSA context:
+  stopped/slow-lead crashes are a known weak spot; make tests around them.
+- Device status: 3X and Hyundai A harness ordered, not arrived. The seller said it boots stock
+  openpilot 0.11.1; the included cable is unconfirmed. No hardware validation can be claimed
+  until it arrives.
+- Environment: WSL Ubuntu-24.04 is available (root, ~892 GB free) for Linux builds/tests;
+  the Windows project path is `C:\Users\brobb\Documents\WhiskersPilot`. GitHub CLI is
+  authenticated as `adventure-gpt`. Do not modify the unrelated `recipes` project or the
+  research repos.
+- Reference repositories are under
+  `C:\Users\brobb\Documents\deepseek-harness\default-workspace\research\openpilot-dm\repos\`
+  (official openpilot, sunnypilot, StarPilot, BluePilot, FrogPilot, dragonpilot, IQ.Pilot,
+  CarrotPilot, Mr One branches, openpilot.distill). Research notes are copied into
+  `docs/whiskerspilot/`.
+
+## Files
+
+- `BRIEF.md` — the approved pre-device mission and outcomes.
+- `docs/whiskerspilot/RESEARCH-DM.md` and `RESEARCH-PROJECT.md` — the operator's research
+  memory.
+- `docs/whiskerspilot/OPERATOR-CONTEXT.md` — who/what/why.
+- `STATUS.md` — keep current: what works, what is tested, what is blocked, what remains.
+
+## Working habits
+
+- Commit in meaningful increments and push to `origin/whiskerspilot` as you go. Keep the fork
+  upstream-syncable.
+- Run what you change: unit tests, process replay, model replay, MetaDrive/PC simulation, and
+  any offline evaluation you stand up. Device-only checks go on the day-zero checklist.
+- Be accurate: distinguish verified from assumed; never claim road validation.
+- If you are blocked only by missing hardware, leave a staged implementation and a precise
+  note; otherwise keep working.
