@@ -6,7 +6,7 @@ from openpilot.common.api import Api
 from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
-from openpilot.selfdrive.navigation.helpers import latest_gps_source
+from openpilot.selfdrive.navigation.helpers import latest_gps_source, traveled_since_fix
 from openpilot.selfdrive.navigation.providers import (RouteRequest, RoutingError, device_registered, make_providers, mapbox_token,
                                                       param_str)
 from openpilot.selfdrive.navigation.route import along_path, local_meters
@@ -63,6 +63,7 @@ class RouteEngine:
 
     self.last_position = None  # (longitude, latitude)
     self.last_bearing = None
+    self.traveled = 0.0  # WhiskersPilot: meters driven since the last fix
 
     self.nav_destination = None
     self.step_idx = None
@@ -82,6 +83,7 @@ class RouteEngine:
     self.sm.update(0)
 
     source = latest_gps_source(self.sm)
+    self.traveled = traveled_since_fix(self.sm, source) if source is not None else 0.0
     if source is not None:
       gps = self.sm[source]
       self.last_position, self.last_bearing = (gps.longitude, gps.latitude), gps.bearingDeg
@@ -184,7 +186,7 @@ class RouteEngine:
       banner_step = self.route[max(self.step_idx - 1, 0)]
 
     # Current instruction
-    msg.navInstruction.maneuverDistance = distance_to_maneuver_along_geometry
+    msg.navInstruction.maneuverDistance = distance_to_maneuver_along_geometry - self.traveled
     set_banner(msg.navInstruction, banner_step['bannerInstructions'], distance_to_maneuver_along_geometry)
 
     # Total remaining distance and time: the rest of this step, then every step after it

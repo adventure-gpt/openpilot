@@ -9,7 +9,7 @@ from msgq.visionipc import VisionIpcServer
 from openpilot.cereal.visionipc import VisionStreamType
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
-from openpilot.selfdrive.navigation.helpers import latest_gps_source
+from openpilot.selfdrive.navigation.helpers import latest_gps_source, traveled_since_fix
 from openpilot.selfdrive.navigation.renderer import SIZE, MapRenderer
 from openpilot.selfdrive.navigation.route import HEADING_HALF_WINDOW, RouteTracker
 from openpilot.selfdrive.navigation.tile_sources import open_tiles
@@ -59,7 +59,8 @@ class MapsD:
           if self.tracker.distance_from(gps.longitude, gps.latitude) > MAX_ROUTE_DISTANCE:
             return np.zeros((SIZE, SIZE), dtype=np.uint8), 0
           # As in training, the map is centered on the route and headed along it, not at the GPS fix.
-          image, valid = self.renderer.render(*self.tracker.snap(gps.longitude, gps.latitude), self.route)
+          progress = self.tracker.project(gps.longitude, gps.latitude) + traveled_since_fix(sm, source)
+          image, valid = self.renderer.render(*self.tracker.pose(progress), self.route)
           if valid:
             return image, sm.logMonoTime[source]
     except Exception:  # a failed fetch, or a corrupt cached tile

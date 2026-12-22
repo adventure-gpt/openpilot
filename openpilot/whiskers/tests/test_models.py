@@ -8,6 +8,7 @@ import numpy as np
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.modeld.nav_inputs import MAP_STALE_SECONDS, NavInputs
+from openpilot.selfdrive.navigation.helpers import MAX_ADVANCE_SECONDS
 from openpilot.selfdrive.navigation.odin import NAV_VECTOR_LEN, encode_nav_instruction, mapbox_to_odin
 from openpilot.whiskers.model_guard import MAX_CRASHES, SETTLED_FRAMES, ModelGuard
 from openpilot.whiskers.models import KNAV, ROUTE_OFF_SECONDS, ROUTE_ON_SECONDS, SLOW_FRAMES, STOCK, ModelSelector, RouteModelFailure, normalize_mode
@@ -172,8 +173,10 @@ class FakeClient:
 
 
 class FakeSM(dict):
-  def __init__(self, valid=True, alive=True, mtype='turn', modifier='right', distance=100.):
-    super().__init__(navInstruction=SimpleNamespace(maneuverType=mtype, maneuverModifier=modifier, maneuverDistance=distance))
+  def __init__(self, valid=True, alive=True, mtype='turn', modifier='right', distance=100., speed=0., age=0.):
+    super().__init__(navInstruction=SimpleNamespace(maneuverType=mtype, maneuverModifier=modifier, maneuverDistance=distance),
+                     carState=SimpleNamespace(vEgo=speed))
+    self.logMonoTime = {'navInstruction': int(5e9), 'carState': int((5 + age) * 1e9)}
     self.valid, self.alive = {'navInstruction': valid}, {'navInstruction': alive}
 
 
@@ -230,6 +233,13 @@ class TestNavInputs(unittest.TestCase):
     self.update(FakeSM(distance=100.))
     assert self.nav.odin_type == 10
     self.assertAlmostEqual(self.nav.distance_input, math.log1p(1.), places=5)
+
+  def test_distance_counts_down_between_instructions(self):
+    self.client.connected = True
+    self.client.push(128)
+    for age, distance in ((-1., 100.), (0., 100.), (0.5, 90.), (60., 100. - 20. * MAX_ADVANCE_SECONDS)):
+      self.update(FakeSM(distance=100., speed=20., age=age))
+      self.assertAlmostEqual(self.nav.distance_input, math.log1p(distance / 100.), places=5)
 
   def test_reconnect_is_rate_limited(self):
     for _ in range(10):

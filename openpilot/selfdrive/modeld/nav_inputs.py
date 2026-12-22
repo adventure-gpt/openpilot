@@ -13,6 +13,7 @@ from collections.abc import Callable
 import numpy as np
 
 from openpilot.cereal.visionipc import VisionStreamType
+from openpilot.selfdrive.navigation.helpers import MAX_ADVANCE_SECONDS
 from openpilot.selfdrive.navigation.odin import NAV_VECTOR_LEN, encode_nav_instruction
 
 MAP_STALE_SECONDS = 1.5   # a map frame older than this is dropped (mapsd runs at 20 Hz)
@@ -83,7 +84,10 @@ class NavInputs:
       instruction_valid = bool(sm.valid['navInstruction'] and sm.alive['navInstruction'])
       if self.has_map and not self.map_valid:
         instruction_valid = False  # both or neither: mapsd withholds the map when the car is off the route
-      encode_nav_instruction(ni.maneuverType, ni.maneuverModifier, float(ni.maneuverDistance),
+      # navd publishes once a second; in between, the maneuver gets closer at the car's speed
+      age = (sm.logMonoTime['carState'] - sm.logMonoTime['navInstruction']) * 1e-9
+      traveled = max(sm['carState'].vEgo, 0.0) * min(max(age, 0.0), MAX_ADVANCE_SECONDS)
+      encode_nav_instruction(ni.maneuverType, ni.maneuverModifier, float(ni.maneuverDistance) - traveled,
                              valid=instruction_valid, distance_mode=self.distance_mode,
                              include_destination=self.include_destination, out=self.navigation)
       inputs['navigation'] = self.navigation

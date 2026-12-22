@@ -16,6 +16,7 @@ import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.navigation import destinations, geocode, tile_sources
+from openpilot.selfdrive.navigation.helpers import MAX_ADVANCE_SECONDS
 from openpilot.selfdrive.navigation.mapsd import MAX_ROUTE_DISTANCE, MapsD
 from openpilot.selfdrive.navigation.navd import RouteEngine, set_banner
 from openpilot.selfdrive.navigation.providers import MapboxDirections, RouteRequest, RoutingError, ValhallaRouting, make_providers
@@ -186,7 +187,7 @@ class TestTileSources(OpenpilotTestCase):
       tile_sources.open_tiles(self.params)
 
 
-class TestOffRoute(OpenpilotTestCase):
+class TestMapPosition(OpenpilotTestCase):
   def test_no_map_once_off_the_route(self):
     """A map drawn from a route the car has left must not reach the model."""
     d = MapsD()
@@ -195,20 +196,31 @@ class TestOffRoute(OpenpilotTestCase):
     route = messaging.new_message('navRoute').navRoute
     route.coordinates = [{'longitude': i * 1e-3, 'latitude': 0.} for i in range(5)]
 
-    def frame(meters_off, updated):
+    def frame(meters_off, updated, speed=0., age=0.):
       gps = messaging.new_message('gpsLocation').gpsLocation
-      gps.longitude, gps.latitude, gps.hasFix = 1e-3, meters_off / 111195, True
+      gps.longitude, gps.latitude, gps.hasFix, gps.speed = 1e-3, meters_off / 111195, True, speed
       sm = MagicMock()
       sm.updated = {'navRoute': updated}
       sm.logMonoTime = {'gpsLocation': 123}
+      sm.recv_time = {'gpsLocation': 100. - age}
       sm.__getitem__.side_effect = {'navRoute': route, 'gpsLocation': gps}.get
-      with patch('openpilot.selfdrive.navigation.mapsd.latest_gps_source', return_value='gpsLocation'):
+      with patch('openpilot.selfdrive.navigation.mapsd.latest_gps_source', return_value='gpsLocation'), \
+           patch('openpilot.selfdrive.navigation.helpers.time.monotonic', return_value=100.):
         return d.update(sm)
     image, timestamp = frame(10., True)
     assert timestamp == 123 and image.any()
     image, timestamp = frame(MAX_ROUTE_DISTANCE + 5, False)
     assert timestamp == 0 and not image.any()
     assert frame(0., False)[1] == 123, "back on the route"
+
+    # between fixes the map moves on at the car's speed, for a bounded time
+    def longitude():
+      return d.renderer.render.call_args.args[0]
+    for age, meters in ((0., 0.), (0.5, 10.), (60., 20. * MAX_ADVANCE_SECONDS)):
+      frame(0., False, speed=20., age=age)
+      self.assertAlmostEqual((longitude() - 1e-3) * 111195, meters, delta=0.1)
+    frame(0., False)
+    self.assertAlmostEqual(longitude(), 1e-3, places=5)  # the advance never becomes progress along the route
 
 
 class TestDestinations(OpenpilotTestCase):
