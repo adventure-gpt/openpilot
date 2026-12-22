@@ -1,6 +1,6 @@
 # WhiskersPilot status
 
-Last updated: 2026-12-21. Nothing here has been on a device or in a car yet.
+Last updated: 2026-12-22. Nothing here has been on a device or in a car yet.
 
 **Ready to install.** When the 3X arrives, follow [docs/whiskerspilot/DAY-ZERO.md](docs/whiskerspilot/DAY-ZERO.md).
 Install URL: `installer.comma.ai/adventure-gpt/whiskerspilot`
@@ -21,7 +21,11 @@ and `openpilot/tools/whiskers`; upstream files carry small hooks marked "Whisker
 | openpilot longitudinal | On by default | Available and enabled for the Sonata's CarParams. Factory AEB is off while it is on. |
 | Everything else unchanged | Verified | Process replay: car interface, controls and planner on 16 recorded cars, and all the other processes on two of them, one a Sonata. Identical to upstream except the startup alert's text. modeld with the stock model: identical, zero tolerance. |
 | Navigation | Done | Search on the 3X or a phone, routes without an account, offline maps, turn-by-turn panel, rerouting. Whole trips through the real navd, mapsd and screen, with a simulated GPS and a missed turn. |
-| Route following | Works off-car, experimental | comma's k-model runs in the real modeld. Tested on recorded real intersections with right, wrong and no routes: the route changes what it plans, and a wrong route can lead it the wrong way. Results are private, see LAB.md. |
+| Route following | Works off-car, experimental | comma's k-model runs in the real modeld. Between GPS fixes the map and the distance to the turn move on with the car, which makes up for most of a late GPS. Tested on recorded real intersections with right, wrong and no routes: the route changes what it plans, and a wrong route can lead it the wrong way. Results are private, see LAB.md. |
+| Lane change on the turn signal alone | Done, off by default | Needs working blind spot sensors, an empty blind spot, a visible lane, 40 mph and one second of signal; one lane per signal; steering or signaling the other way cancels. Unit tests with real messages, including hundreds of thousands of random frames in which no lane change may start without the car's own signal. Closed loop: the car changes lanes on a signal and stays put with the setting off. On real highway video both driving models plan a lane change to the asked side. |
+| Lane changes for the route | Done, off by default | From the lanes Mapbox and Valhalla say stay on the route. Asks the driver for the signal, waits out earlier exits, moves left only on highways. Unit tests, live routes from both services, closed loop. |
+| Turn signals for the route | Reminders work; real signals staged | No known way to work the Sonata's lamps, so it reminds the driver. The path that would work them is tested up to controlsd's request, for a car with upstream's (unused) support. `signal_finder.py` looks for a way in drive logs, without sending anything. |
+| Mapbox | Works | With the operator's token, live: search with businesses, routes with traffic, rerouting, lanes. Entered on the phone page and checked before it is saved. |
 | Model switching | Done | Only while disengaged. Falls back to the stock model if the k-model is missing, fails to build, errors, crashes modeld, or can't hold the frame rate. |
 | Stopped and slow cars | Characterized | The planner stops within about 1 m of what the allowed 3.5 m/s² permits. Harder braking ahead than that needs the driver. |
 | Whole stack, closed loop | Passes | Straight, curves, following, a stopping car and a stopped car in a simple simulator: stays engaged throughout. |
@@ -39,12 +43,18 @@ and `openpilot/tools/whiskers`; upstream files carry small hooks marked "Whisker
 5. The Sonata itself: fingerprint, harness, steering, longitudinal feel, and the dash after AEB is disabled.
 6. Any real driving, above all the k-model's. comma calls it an experiment.
 7. The seller's cable, and whether the mount can be reused.
+8. Lane changes in traffic: how the blind spot sensors behave, and what the car reports when its blind spot system is off.
+   The settings trust them only while it reports "working", which was read from public logs of two Sonatas.
+9. Whether any CAN message works the Sonata's turn signals. If there is one, panda's safety list would also have to change, which
+   this fork doesn't do. See [LANE-CHANGES.md](docs/whiskerspilot/LANE-CHANGES.md).
 
 ## Known limits
 
 - The k-model does not know a route is wrong. Bad directions, new one-way streets or closed roads are the driver's to catch.
-- Lane changes stay driver-initiated, as in the old Navigate on openpilot. There is no automatic lane change or blinker for
-  upcoming turns.
+- openpilot can't tell a lane for oncoming traffic from any other, or a solid line from a dashed one, and doesn't see fast cars
+  coming from far behind. The lane change settings leave all three to the driver.
+- If the route model fails while driving, openpilot says so, hands control back, and continues on the stock model.
+- openpilot can't put the Sonata's turn signals on.
 - The free OpenStreetMap routing has no live traffic. Mapbox does, with a token.
 - Navigation text is English only.
 - comma may refuse uploads or connect features from a build without driver monitoring. Driving doesn't depend on them.
@@ -56,5 +66,6 @@ and `openpilot/tools/whiskers`; upstream files carry small hooks marked "Whisker
 1. Day zero, in the order of DAY-ZERO.md, and send the logs back.
 2. With his own drives: re-run the route evaluation on roads he uses, and measure the Sonata's real brake delay for
    `lead_scenarios.py`.
-3. Connect the fine-tuning to comma's public world model for closed-loop training.
-4. Surround cameras and LiDAR: not started.
+3. Look in his first logs for how the Sonata's turn signals and blind spot status work.
+4. Later: connect the fine-tuning to comma's public world model for closed-loop training. A far-out goal, not a current one.
+5. Surround cameras and LiDAR: not started.

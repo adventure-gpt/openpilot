@@ -130,7 +130,7 @@ Only after the others have gone well. What each setting does and when it holds b
 4. **Turn Signals for Your Route** reminds you to signal before turns. It can't work the Sonata's signals itself.
 
 It can't tell a lane for oncoming traffic from any other: on a two-way road, never signal left with the first setting on unless
-the left lane is yours. It also doesn't see fast cars coming from far behind.
+the left lane is yours. It can't tell solid lines from dashed ones either, and doesn't see fast cars coming from far behind.
 
 Two things to record for Claude, parked, engine on:
 - Signal left five times, then right five times, a few seconds each, ten seconds apart. Claude looks for how the signals work.

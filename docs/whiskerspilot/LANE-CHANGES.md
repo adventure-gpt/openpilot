@@ -34,6 +34,8 @@ One signal moves one lane. For another one, signal again.
 - **It can't tell a lane for oncoming traffic.** On a two-way road, the lane to your left may be oncoming. For the route it only moves
   left on highways. With *Lane Change on Turn Signal*, your left signal moves you left on any road above 40 mph.
 - **Blind spot sensors look beside and a little behind the car.** They don't see a fast car coming up from far behind. Look.
+- **It can't tell a solid line from a dashed one.** Next to an exit lane or a carpool lane behind a solid line, your signal would take
+  you across it.
 - It doesn't plan around traffic, speed up for a gap, or change lanes to pass someone.
 - It doesn't take exits by itself. That is the route model's job, see [NAVIGATION.md](NAVIGATION.md).
 - If the car's blind spot system is switched off in its menu, or reports a fault, these settings fall back to the nudge.
