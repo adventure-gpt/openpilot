@@ -18,6 +18,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from collections import Counter
 from multiprocessing import Queue
@@ -91,6 +92,7 @@ def drive(name: str, startup: float, log: Path) -> dict:
   process = bridge.run(queue)
   sm = messaging.SubMaster(SERVICES)
   before, during, dm_levels, model_ms = Counter(), Counter(), Counter(), []
+  model_t: list[float] = []
   alerts: list[tuple[float, str]] = []
   lanes_left: list[tuple[float, int, str]] = []  # when it changed: (seconds, lanes seen to the left, what holds the change)
   engaged_frames = frames = lead_frames = 0
@@ -106,6 +108,7 @@ def drive(name: str, startup: float, log: Path) -> dict:
         dm_levels[str(sm['driverMonitoringState'].alertLevel)] += 1
       if sm.updated['modelV2'] and engaged_at is not None:
         model_ms.append(sm['modelV2'].modelExecutionTime * 1e3)
+        model_t.append(sm.logMonoTime['modelV2'] * 1e-9)
       if sm.updated['managerState']:
         down = sorted(p.name for p in sm['managerState'].processes if p.shouldBeRunning and not p.running)
       if sm.updated['onroadEvents']:
@@ -147,9 +150,22 @@ def drive(name: str, startup: float, log: Path) -> dict:
     "scenario": name, "engaged_after_s": round(engaged_at, 1) if engaged_at else None, "engaged_share": round(engaged_frames / frames, 3) if frames else 0.0,
     "drive": ended, "lead_seen_share": round(lead_frames / frames, 2) if frames else 0.0,
     "model_ms_median": round(float(np.median(model_ms)), 1) if model_ms else None, "model_hz": round(len(model_ms) / max(frames / 100, 1e-6), 1),
+    # the longest the car drove on an old plan, and how much of the time it did for over 0.15 s: what a busy PC does to a run
+    "model_gap_max_s": round(float(np.diff(model_t).max()), 2) if len(model_t) > 1 else None,
+    "model_late_share": round(float(sum(g for g in np.diff(model_t) if g > 0.15) / max(model_t[-1] - model_t[0], 1e-6)), 3) if len(model_t) > 1 else None,
     "dm_messages_by_alert_level": dict(dm_levels), "events_before_engaging": dict(before.most_common(8)), "events_while_driving": dict(during.most_common(6)),
     "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "processes_down": down,
   }
+
+
+def slow_down(rate: float) -> None:
+  """Start over with every clock and wait, in every process, at a fraction of real time: 20 Hz by those clocks also on a busy PC."""
+  library = Path(tempfile.mkdtemp()) / "slow_clock.so"
+  subprocess.run(["gcc", "-O2", "-shared", "-fPIC", "-o", library, Path(__file__).with_name("slow_clock.c"), "-ldl"], check=True)
+  clocks = {"REAL": time.CLOCK_REALTIME, "MONO": time.CLOCK_MONOTONIC, "BOOT": time.CLOCK_BOOTTIME}
+  env = os.environ | {"LD_PRELOAD": str(library), "SLOW_CLOCK_RATE": str(rate)}
+  env |= {f"SLOW_CLOCK_{name}": str(time.clock_gettime_ns(clock)) for name, clock in clocks.items()}
+  os.execve(sys.executable, [sys.executable, *sys.argv], env)
 
 
 def main() -> int:
@@ -157,7 +173,10 @@ def main() -> int:
   p.add_argument("scenario", choices=list(SCENARIOS))
   p.add_argument("--startup", type=float, default=120)
   p.add_argument("--log", type=Path, default=Path("/tmp/whiskers_sim.log"))
+  p.add_argument("--rate", type=float, default=1.0, help="slow motion for a busy PC, such as 0.4: see model_hz, which should be 20")
   args = p.parse_args()
+  if args.rate < 1.0 and "SLOW_CLOCK_RATE" not in os.environ:
+    slow_down(args.rate)
   with OpenpilotPrefix():
     result = drive(args.scenario, args.startup, args.log)
   print(json.dumps(result, indent=2))
