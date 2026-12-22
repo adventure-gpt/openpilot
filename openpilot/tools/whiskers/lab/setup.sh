@@ -9,7 +9,7 @@ mkdir -p "$LAB"
 source "$LAB/venv/bin/activate"
 uv pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cu130
 uv pip install -q onnx onnxruntime-gpu safetensors huggingface_hub av opencv-python-headless scipy pillow tqdm \
-  "pycapnp==2.1.0" zstandard requests setproctitle sympy pycryptodome "pyjwt[crypto]"
+  "pycapnp==2.1.0" zstandard requests setproctitle sympy pycryptodome "pyjwt[crypto]" einops torchao dill "spmd-types==0.2.1"
 SITE="$(python -c 'import site; print(site.getsitepackages()[0])')"
 printf '%s\n' "$ROOT" "$ROOT/opendbc_repo" "$ROOT/msgq_repo" "$ROOT/rednose_repo" "$ROOT/tinygrad_repo" > "$SITE/openpilot_src.pth"
 cat > "$LAB/gpu.env" <<ENV
