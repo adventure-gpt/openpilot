@@ -19,9 +19,9 @@ and `openpilot/tools/whiskers`; upstream files carry small hooks marked "Whisker
 | Driver monitoring off | Done | dmonitoringd publishes a neutral, valid state; the DM model doesn't run while driving; the cabin camera isn't required. Unit, live-process and closed-loop tests: no DM alert, lockout or slowdown. Settings, Whiskers turns it back on. |
 | Release gate removed | Done | Developer toggles never hidden or cleared. The test fails against upstream's logic. |
 | openpilot longitudinal | On by default | Available and enabled for the Sonata's CarParams. Factory AEB is off while it is on. |
-| Everything else unchanged | Verified | 16 recorded cars, including a Sonata, through every control process: identical to upstream except the startup alert's text. modeld with the stock model: identical, zero tolerance. |
+| Everything else unchanged | Verified | Process replay: car interface, controls and planner on 16 recorded cars, and all the other processes on two of them, one a Sonata. Identical to upstream except the startup alert's text. modeld with the stock model: identical, zero tolerance. |
 | Navigation | Done | Search on the 3X or a phone, routes without an account, offline maps, turn-by-turn panel, rerouting. Whole trips through the real navd, mapsd and screen, with a simulated GPS and a missed turn. |
-| Route following | Works off-car, experimental | comma's k-model runs in the real modeld. At 60 recorded real intersections its plan follows the given route far more often than without one, and never planned the opposite of a correct route. It also follows a wrong route. |
+| Route following | Works off-car, experimental | comma's k-model runs in the real modeld. Tested on recorded real intersections with right, wrong and no routes: the route changes what it plans, and a wrong route can lead it the wrong way. Results are private, see LAB.md. |
 | Model switching | Done | Only while disengaged. Falls back to the stock model if the k-model is missing, fails to build, errors, crashes modeld, or can't hold the frame rate. |
 | Stopped and slow cars | Characterized | The planner stops within about 1 m of what the allowed 3.5 m/s² permits. Harder braking ahead than that needs the driver. |
 | Whole stack, closed loop | Passes | Straight, curves, following, a stopping car and a stopped car in a simple simulator: stays engaged throughout. |
