@@ -27,7 +27,9 @@ The car never changes lanes without its own turn signal on. You are responsible 
 a half a car appearing in the blind spot stops it too. Stopping one, or signaling away from what the route wants, also stops the
 route from asking again until its next turn or exit.
 
-One signal moves one lane. For another one, signal again.
+One signal moves one lane, also when you nudged the wheel for it. For another one, signal again. Only when the route needs several
+lanes does a signal you leave on keep going, one lane at a time with a pause in between. A signal that was already on when you engaged
+openpilot doesn't count: it still takes a nudge, or a new signal.
 
 ## What it can't do
 

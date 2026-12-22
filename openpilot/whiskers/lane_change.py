@@ -230,7 +230,8 @@ class LaneChangeAssist(DesireHelper):
     # the turn signal now on
     self.signal = NONE
     self.signal_time = 0.0
-    self.used_signal = NONE      # the one that started the last lane change without a nudge: the next one needs a new signal
+    self.used_signal = NONE      # the one that started the last lane change, nudged or not: the driver's next one needs a new signal
+    self.early_signal = False    # it was on while openpilot wasn't steering, so it wasn't meant for openpilot
     self.signal_ours = False     # it came on because openpilot asked the car to
     self.braked = False
     self.clear_time = 0.0
@@ -261,14 +262,15 @@ class LaneChangeAssist(DesireHelper):
 
   # what the driver and the car are doing
 
-  def _track_signal(self, CS) -> None:
+  def _track_signal(self, CS, lateral_active: bool) -> None:
     signal = LEFT if CS.leftBlinker and not CS.rightBlinker else RIGHT if CS.rightBlinker and not CS.leftBlinker else NONE
     if signal != self.signal:
       self.signal_ours = signal != NONE and self.controls_signals and signal == self.wanted_signal[0]
       self.signal, self.signal_time = signal, 0.0
-      self.braked = False
+      self.braked = self.early_signal = False
     else:
       self.signal_time += DT_MDL
+    self.early_signal |= signal != NONE and not lateral_active
     if not (CS.leftBlinker or CS.rightBlinker) or self.signal == other(self.used_signal):
       self.used_signal = NONE  # hazard lights in between don't make it a new one
     self.braked |= bool(CS.brakePressed)
@@ -325,6 +327,8 @@ class LaneChangeAssist(DesireHelper):
 
   def _waiting_for(self, CS, guidance: Guidance) -> str | None:
     """What keeps the signaled lane change from starting without a nudge. None when a nudge is simply how it is done."""
+    if self.early_signal:
+      return None
     by_route = self.request == self.signal and self.request_time >= REQUEST_STEADY
     if not (by_route or (self.settings.auto and self.signal != self.used_signal)):
       return None
@@ -369,7 +373,7 @@ class LaneChangeAssist(DesireHelper):
                                                             sm['whiskersCarState'].blindSpotsWatched)
     self.lanes.update(model)
     self.since_change += DT_MDL
-    self._track_signal(carstate)
+    self._track_signal(carstate, lateral_active)
     if lateral_active:
       self._track_route(guidance, carstate.vEgo)
       if self.request != NONE and self.signal == other(self.request):
@@ -403,8 +407,7 @@ class LaneChangeAssist(DesireHelper):
 
     if self.changing and was_pending:
       self.assisted, self.assisted_time = go, 0.0
-      if go:
-        self.used_signal = self.signal
+      self.used_signal = self.signal
     elif self.changing:
       self.assisted_time += DT_MDL
     elif was_changing:

@@ -143,6 +143,33 @@ class TestBlinkerOnly(Case):
     assert self.run_for(a, 60.0, car(LEFT), prob=0.0) == [PENDING] and not self.message(a).armed
     assert self.run_for(a, 0.1, car(LEFT, torque=1.0))[-1] == CHANGING
 
+  def test_a_nudged_lane_change_uses_up_the_signal_too(self):
+    a = self.assist("WhiskersAutoLaneChange")
+    self.run_for(a, 2.0, car())
+    self.run_for(a, 0.3, car(RIGHT))
+    assert self.run_for(a, 0.5, car(RIGHT, torque=-1.0))[-1] == CHANGING
+    assert not self.message(a).assisted
+    self.run_for(a, 1.0, car(RIGHT), prob=0.0)
+    assert self.run_for(a, 4 * SETTLE_SECONDS, car(RIGHT)) == [PENDING]
+    self.run_for(a, 0.5, car())
+    assert self.run_for(a, 2.0, car(RIGHT))[-1] == CHANGING  # a new signal is a new request
+
+  def test_a_signal_from_before_engaging_does_not_count(self):
+    # such as when the driver engages while finishing a lane change by hand
+    a = self.assist("WhiskersAutoLaneChange")
+    self.run_for(a, 5.0, car(LEFT), active=False)
+    assert self.run_for(a, 4 * SETTLE_SECONDS, car(LEFT)) == [PENDING]
+    self.run_for(a, 0.5, car())
+    assert self.run_for(a, 2.0, car(LEFT))[-1] == CHANGING
+    # nor one that was on while steering was interrupted
+    a = self.assist("WhiskersAutoLaneChange")
+    self.run_for(a, 2.0, car())
+    self.run_for(a, 0.5, car(LEFT))
+    self.run_for(a, 0.5, car(LEFT), active=False)
+    assert self.run_for(a, 4 * SETTLE_SECONDS, car(LEFT)) == [PENDING]
+    # the nudge still works
+    assert self.run_for(a, 0.5, car(LEFT, torque=1.0))[-1] == CHANGING
+
   def test_off_means_a_nudge(self):
     a = self.assist("WhiskersRouteLaneChange", "WhiskersTurnSignals")
     self.run_for(a, 2.0, car())
@@ -411,10 +438,12 @@ class TestMessages(Case):
 class TestInvariants(Case):
   def sequence(self, rng: random.Random, frames: int):
     """Hours of random driving, held for random times."""
-    out = []
+    out, signal = [], NONE
     while len(out) < frames:
+      if rng.random() < 0.5:  # a signal outlasts other things, also a whole lane change
+        signal = rng.choice([NONE, NONE, LEFT, RIGHT, "hazard"])
       speed = rng.choice([5.0, 12.0, AUTO_SPEED_MIN - 1, AUTO_SPEED_MIN + 2, FAST])
-      carstate = car(rng.choice([NONE, NONE, LEFT, RIGHT, "hazard"]), speed, rng.choice([0.0, 0.0, 0.0, 1.0, -1.0]),
+      carstate = car(signal, speed, rng.choice([0.0, 0.0, 0.0, 1.0, -1.0]),
                      rng.choice([(), (), (LEFT,), (RIGHT,), (LEFT, RIGHT)]), rng.random() < 0.05, rng.choice([0.0, 0.0, -2.0]))
       nav = rng.choice([Nav(), Nav("off ramp", rng.choice(["slight left", "slight right"]), rng.uniform(-20, 1500), rng.random() < 0.5,
                                    [(rng.uniform(0, 1500), [rng.random() < 0.5 for _ in range(4)])], speed),
@@ -438,9 +467,18 @@ class TestInvariants(Case):
     starts = assisted = 0
     for seed, CP in enumerate((SONATA, CAN_SIGNAL, SONATA_NO_SENSORS, CIVIC)):
       a = self.assist(*SETTINGS, CP=CP)
+      signal, meant, spent = NONE, False, NONE
       for carstate, active, prob, view, nav in self.sequence(random.Random(seed), 100000):
+        lamps = (carstate.leftBlinker, carstate.rightBlinker)
+        now = {(True, False): LEFT, (False, True): RIGHT}.get(lamps, NONE)
+        meant = active and (meant or now != signal)  # openpilot has been steering ever since this signal came on
+        if not any(lamps) or (now != NONE and now != spent):
+          spent = NONE
+        signal, spent_before = now, spent
         before = a.lane_change_state
         a.update(carstate, active, prob, view, nav)
+        if a.lane_change_state == CHANGING and before != CHANGING:
+          spent = signal
         if a.lane_change_state != CHANGING or before == CHANGING:
           assert a.lane_change_state == CHANGING or a.desire == log.Desire.none
           continue
@@ -452,6 +490,8 @@ class TestInvariants(Case):
         nudged = carstate.steeringPressed and (carstate.steeringTorque > 0) == (side == LEFT)
         if a.assisted:
           assisted += 1
+          assert meant, "not for a signal from before engaging"
+          assert spent_before == NONE or a.request == side, "one signal, one lane, unless the route needs more"
           assert nav['whiskersCarState'].blindSpotsWatched and nav.alive['whiskersCarState']
           assert a.lanes.adjacent(side) and not carstate.brakePressed and not a._steers_against(carstate, side)
           if carstate.vEgo < AUTO_SPEED_MIN:  # only for the route, and to the left only where nothing can be oncoming
