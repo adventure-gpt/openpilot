@@ -13,7 +13,7 @@ Typing on the 3X is only possible while the car is stopped. The destination is f
 
 | Part | Default | Alternatives |
 |---|---|---|
-| Search | Photon, then Nominatim (OpenStreetMap, no account) | Mapbox token; typed coordinates need nothing |
+| Search | Mapbox if a token is set, then Photon, then Nominatim (OpenStreetMap, no account) | Typed coordinates need nothing |
 | Routes | Mapbox if a token is set, comma if the device is registered, then Valhalla (OpenStreetMap, no account) | Your own Valhalla server |
 | Map | A `.pmtiles` file on the device, a URL, then comma's map | See below |
 
@@ -34,6 +34,12 @@ python openpilot/tools/whiskers/maps.py install home.pmtiles --host <3X address>
 
 A 60 km radius around a city is about 95 MB and 150 km about 340 MB. The newest file in
 `/data/media/0/navigation` is used automatically. Routes still need the internet.
+
+## Mapbox (optional)
+
+With a Mapbox public token, routes know about traffic, search finds businesses, and lanes come from Mapbox. On the phone page, open
+**Mapbox** at the bottom, paste the token and save: the 3X checks it with Mapbox first. The page never shows a saved token
+again, and it is left out of the logs.
 
 ## Settings without a screen
 
@@ -66,7 +72,12 @@ the route drawn on it, and the next maneuver with its distance.
 - The panel says "openpilot is following the route" only when the k-model is running **and** has a live map and a live
   instruction. Everything else says "Directions only" and why.
 
+Between GPS fixes, the map and the distance to the next turn move on with the car, for at most 1.5 seconds. GPS is always a little
+late, and without this the model would see the turn a few meters too far away.
+
 Steering limits, panda safety and your override are the same with either model.
+
+Lane changes for the route are separate from the model and off by default: see [LANE-CHANGES.md](LANE-CHANGES.md).
 
 ## Testing it without the car
 

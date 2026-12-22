@@ -94,3 +94,23 @@ The fork can be installed on a stock comma 3X with one documented action; the th
 behaviours (DM off, openpilot longitudinal, real navigation/route-following) have code and
 off-car tests; the test/training loop and the day-zero checklist exist; STATUS.md is accurate
 and the branch is pushed. Anything not done is a real external blocker, written down precisely.
+
+## Scope update (2026-12-22)
+
+- Keep working off-car: the 3X, the harness and his own drive logs are a few days away and block
+  nothing here.
+- **Lane-change assistance, approved now, all opt-in and off by default**, with the usual
+  driver-override and safety semantics and off-car tests:
+  1. A lane change on the turn signal alone, without the nudge, keeping the engagement, speed,
+     blind-spot and cancellation conditions.
+  2. Lane changes for the route, from the route's lane guidance, properly gated.
+  3. Turn signals for an upcoming route turn or lane change where the car supports it, staged and
+     tested off-car. What the Sonata's CAN allows is a device-only question.
+  This replaces "lane changes still driver-initiated" above. The driver's turn signal, or on cars
+  that allow it openpilot's own, is still needed for every lane change.
+- Mapbox: use the operator's public token to validate Mapbox routing, search and lane guidance. It
+  is stored outside the repository, at `C:\Users\brobb\.config\whiskerspilot\mapbox.token` and
+  `/root/.config/whiskerspilot/mapbox.token`, and is never committed. On the device it goes in the
+  `MapboxToken` param.
+- Training and fine-tuning are a far-out goal. The lab stays working; no long training runs. The
+  order is: installable fork, navigation, next features.

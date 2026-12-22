@@ -44,6 +44,9 @@ If the build fails, the error stays on screen. Take a photo of it; that is what 
 - Settings, Whiskers: Driving Model is **Auto**, Driver Monitoring is off.
 - Settings, Developer: turn on SSH and add your GitHub username, so logs can be copied off later.
 - Settings, Navigation, **Set From Your Phone**: scan the code and search for an address.
+- On the same phone page, open **Mapbox** at the bottom and paste your token (it starts with `pk.`). It should then say
+  "token saved". Routes will know about traffic and search will find businesses.
+- Leave the three lane change settings in Settings, Whiskers **off** for now. They come last, in step 9.
 - Optional, offline maps: see [NAVIGATION.md](NAVIGATION.md).
 
 ## 4. Install in the car
@@ -54,7 +57,7 @@ through the windshield.
 Ignition on, parked, brake held:
 
 - [ ] The 3X wakes and shows the road.
-- [ ] No "Car Unrecognized" message. If there is one, stop here and copy the logs (step 9).
+- [ ] No "Car Unrecognized" message. If there is one, stop here and copy the logs (step 10).
 - [ ] No warning lights on the dash that weren't there before. A warning about forward safety is **expected** while
       openpilot longitudinal is on.
 - [ ] Settings, Whiskers, Route Model says **Ready**. Anything else is the reason it isn't; the car still drives on the
@@ -109,9 +112,31 @@ This uses comma's own experimental route model ("experiment", not a release). It
 - [ ] It doesn't turn where the route goes straight.
 
 It follows the route it is given, **including a wrong one**. It doesn't know about closed roads, new one-way streets
-or a bad GPS position. Lane changes are still yours: use the turn signal.
+or a bad GPS position. Lane changes are still yours: signal, then nudge the wheel.
 
-## 9. Getting data back to Claude
+## 9. Drive 5: lane changes
+
+Only after the others have gone well. What each setting does and when it holds back: [LANE-CHANGES.md](LANE-CHANGES.md).
+
+1. First, on a highway with little traffic, a normal one: signal, then nudge the wheel.
+   - [ ] With a car beside you and your signal on, the screen says "Car Detected in Blindspot" and it stays in the lane.
+2. Settings, Whiskers, turn on **Lane Change on Turn Signal**. On the same highway, check your mirrors, then only signal.
+   - [ ] "Changing Lanes Left Once Clear", then it moves over by itself and settles in the next lane.
+   - [ ] With a car in the blind spot it waits.
+   - [ ] Steering the other way stops it at once. Try this early in a lane change, with the lane beside you empty.
+   - [ ] It doesn't move toward a shoulder when you signal right in the right lane.
+3. Turn on **Lane Changes for Your Route**, with a route that leaves the highway.
+   - [ ] It asks for your signal well before the exit, if you aren't in the exit lane yet, and changes lanes when you signal.
+4. **Turn Signals for Your Route** reminds you to signal before turns. It can't work the Sonata's signals itself.
+
+It can't tell a lane for oncoming traffic from any other: on a two-way road, never signal left with the first setting on unless
+the left lane is yours. It also doesn't see fast cars coming from far behind.
+
+Two things to record for Claude, parked, engine on:
+- Signal left five times, then right five times, a few seconds each, ten seconds apart. Claude looks for how the signals work.
+- Switch the blind spot system off in the car's own menu, drive a block, and switch it back on. Claude checks that openpilot notices.
+
+## 10. Getting data back to Claude
 
 On the PC, with the 3X on the same Wi-Fi and SSH on (Settings, Network shows its address):
 
@@ -136,6 +161,7 @@ From simulation of this car's planner, control loop and limits (`openpilot/tools
   | 55 mph | 113 m | 4.6 s |
   | 65 mph | 152 m | 5.2 s |
 
+- The Sonata's steering motor is limited, and so is what panda lets openpilot ask of it. Sharp turns may need your hands.
 - Seeing stopped cars late is a known weak spot of these systems. Comma's own number for its small model on
   stopped cars was low.
 - If the car ahead brakes hard from 45 mph (5 m/s²) at a normal following distance, openpilot hits it at about 20 mph

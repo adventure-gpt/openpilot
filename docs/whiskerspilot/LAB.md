@@ -23,6 +23,7 @@ From the openpilot environment (`source .venv/bin/activate`):
 | Navigation, end to end | `python openpilot/tools/whiskers/nav_sim.py ...` | A trip through the real navd, mapsd and screen |
 | Model switching | `python openpilot/tools/whiskers/switch_check.py` | Switches only while disengaged |
 | Whole stack, closed loop | `. $WHISKERS_LAB/gpu.env; python openpilot/tools/whiskers/sim_drive.py curves` | All processes together; engages and stays engaged |
+| Lane changes, closed loop | `sim_drive.py signal`, `signal_off`, `route` | The car changes lanes on a signal alone and for the route, and not with the settings off |
 | Install | `openpilot/tools/whiskers/install_rehearsal.sh /tmp/rehearsal` | The device's own install steps against GitHub, then a clean build |
 
 In process replay the startup alert's text is the only expected difference. Run it with `WHISKERS_DM=1` to include
@@ -38,6 +39,17 @@ python -m openpilot.tools.whiskers.lab.route_eval --turns 60
 Shows the model the same video of a real intersection four ways: no route, the right route, the opposite turn, straight on. A
 model that follows routes changes its plan; one that doesn't, plans the same thing every time. It is open loop, so it measures
 what the model intends, not how a whole turn would go.
+
+`closed_loop.py` goes a step further: the model steers a simulated car through the same video, shifted to where the car would be.
+
+## Does it know which lanes are there?
+
+```
+python -m openpilot.tools.whiskers.lab.lane_check --segments 20 --sheet
+```
+
+On real highway video: whether the lanes `lane_change.py` relies on were seen before drivers moved into them, and whether both
+driving models plan a lane change, to the right side, when asked.
 
 **comma5k results are confidential.** Its license allows development use, and treats benchmark results as comma's confidential
 information. This repository is public: results stay in `$WHISKERS_LAB/results` and never get committed.

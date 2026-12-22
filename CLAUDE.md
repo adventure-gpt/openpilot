@@ -45,6 +45,13 @@ instruction:
   training loop are part of the mission. Sensors/LiDAR are later-tier unless time allows.
 - Comma servers are optional; comma's "don't nerf DM" policy risk is accepted. NHTSA context:
   stopped/slow-lead crashes are a known weak spot; make tests around them.
+- Lane-change assistance is approved and opt-in (all off by default): lane changes on the turn
+  signal alone, lane changes for the route, and turn signals for the route where the car supports
+  it. Usual driver-override and safety semantics; no lane change without the car's own signal on.
+  Off-car tests now; anything about the Sonata's CAN is validated on the device only. See
+  `docs/whiskerspilot/LANE-CHANGES.md`.
+- Focus until the device arrives: an installable fork, navigation, then the next features.
+  Training and fine-tuning are a far-out goal: keep the lab working, no long training runs.
 - Device status: 3X and Hyundai A harness ordered, not arrived. The seller said it boots stock
   openpilot 0.11.1; the included cable is unconfirmed. No hardware validation can be claimed
   until it arrives.
@@ -52,6 +59,10 @@ instruction:
   the Windows project path is `C:\Users\brobb\Documents\WhiskersPilot`. GitHub CLI is
   authenticated as `adventure-gpt`. Do not modify the unrelated `recipes` project or the
   research repos.
+- Mapbox: Bryan's public token is outside the repository, at
+  `C:\Users\brobb\.config\whiskerspilot\mapbox.token` and `/root/.config/whiskerspilot/mapbox.token`
+  (WSL shells export it as `MAPBOX_TOKEN`). Use it to test Mapbox routing, search and lanes. Never
+  commit, print or log it. On the 3X it goes in the `MapboxToken` param, set from the phone page.
 - Reference repositories are under
   `C:\Users\brobb\Documents\deepseek-harness\default-workspace\research\openpilot-dm\repos\`
   (official openpilot, sunnypilot, StarPilot, BluePilot, FrogPilot, dragonpilot, IQ.Pilot,
@@ -64,6 +75,8 @@ instruction:
 - `docs/whiskerspilot/RESEARCH-DM.md` and `RESEARCH-PROJECT.md` — the operator's research
   memory.
 - `docs/whiskerspilot/OPERATOR-CONTEXT.md` — who/what/why.
+- `docs/whiskerspilot/DAY-ZERO.md`, `NAVIGATION.md`, `LANE-CHANGES.md`, `LAB.md` — the guides:
+  install and first drives, navigation, lane changes and turn signals, testing and training.
 - `STATUS.md` — keep current: what works, what is tested, what is blocked, what remains.
 
 ## Working habits
@@ -72,6 +85,9 @@ instruction:
   upstream-syncable.
 - Run what you change: unit tests, process replay, model replay, MetaDrive/PC simulation, and
   any offline evaluation you stand up. Device-only checks go on the day-zero checklist.
+- Test with real cereal messages and real `CarParams`, not stand-in objects, and run the closed
+  loop (`sim_drive.py`) after touching modeld, card, controlsd or selfdrived: stand-ins have
+  hidden crashes that would have kept modeld from starting.
 - Be accurate: distinguish verified from assumed; never claim road validation.
 - If you are blocked only by missing hardware, leave a staged implementation and a precise
   note; otherwise keep working.
