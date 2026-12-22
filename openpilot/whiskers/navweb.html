@@ -17,6 +17,7 @@ h1 { font-size: 17px; margin: 0; } h2 { font-size: 15px; color: var(--dim); font
 form { display: flex; gap: 8px; }
 input { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
 button { font: inherit; font-weight: 600; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: inherit; padding: 12px 16px; min-height: 48px; cursor: pointer; }
+button:disabled { opacity: .6; }
 button.go { background: var(--go); border-color: var(--go); color: var(--on-go); }
 :focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
 ul { list-style: none; margin: 0; padding: 0; } li { border-top: 1px solid var(--line); } li:first-child { border-top: 0; }
@@ -37,7 +38,7 @@ li b { display: block; font-weight: 600; overflow-wrap: anywhere; }
     <span id="detail" class="dim"></span>
     <div class="row" id="actions" hidden><button id="clear">End route</button><button id="home-save">Save as home</button><button id="work-save">Save as work</button></div>
   </section>
-  <form id="search" role="search"><input id="q" type="search" placeholder="Address, place or coordinates" aria-label="Destination" autocomplete="off" enterkeyhint="search"><button class="go">Search</button></form>
+  <form id="search" role="search"><input id="q" type="search" placeholder="Address or place" aria-label="Destination" autocomplete="off" enterkeyhint="search"><button class="go" id="search-button">Search</button></form>
   <section id="results-box" hidden><h2>Results</h2><ul id="results" class="card"></ul></section>
   <section class="places" id="favorites"></section>
   <section id="recents-box" hidden><h2>Recent</h2><ul id="recents" class="card"></ul></section>
@@ -87,7 +88,7 @@ function render() {
     $('detail').textContent = route && route.state === 'error' ? `No route: ${route.errors.join('; ')}` : 'The route starts when the car is on and has a GPS fix.';
   }
   $('favorites').replaceChildren(...['home', 'work'].filter(s => favorites[s]).map(s => {
-    const b = document.createElement('button'); b.textContent = `${s === 'home' ? 'Home' : 'Work'}: ${label(favorites[s])}`; b.onclick = () => go(favorites[s]); return b;
+    const b = document.createElement('button'); b.textContent = s === 'home' ? 'Home' : 'Work'; b.title = label(favorites[s]); b.onclick = () => go(favorites[s]); return b;
   }));
   $('recents-box').hidden = !recents.length; list($('recents'), recents.slice(0, 8));
 }
@@ -99,11 +100,15 @@ $('home-save').onclick = () => update('/api/favorite', { slot: 'home', place: st
 $('work-save').onclick = () => update('/api/favorite', { slot: 'work', place: state.destination });
 $('search').onsubmit = async event => {
   event.preventDefault();
+  const button = $('search-button');
+  if (button.disabled || !$('q').value.trim()) return;
+  button.disabled = true; button.textContent = 'Searching'; fail();
   try {
     const { places } = await call(`/api/search?q=${encodeURIComponent($('q').value)}`);
     fail(places.length ? null : new Error('Nothing found. Try adding a city.'));
     $('results-box').hidden = !places.length; list($('results'), places);
   } catch (e) { fail(e); }
+  button.disabled = false; button.textContent = 'Search';
 };
 update('/api/status');
 setInterval(() => { if (!document.hidden) update('/api/status'); }, 2000);
