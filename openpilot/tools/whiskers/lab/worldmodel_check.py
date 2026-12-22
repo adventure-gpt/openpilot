@@ -19,6 +19,7 @@ from huggingface_hub import hf_hub_download
 from torch.package import PackageImporter
 
 from openpilot.common.transformations.model import get_warp_matrix
+from openpilot.common.transformations.orientation import rot_from_euler
 from openpilot.tools.whiskers.lab.segments import LAB, fetch, load
 
 FUTURE, FPS, SKIP = 5, 5, 4  # as in openpilot.distill/rl
@@ -80,7 +81,9 @@ def main():
     for n in range(args.frames):
       f = start + n * SKIP
       dx, dy, _ = seg.future(f - SKIP, np.array([SKIP / 20]))[0]  # the motion the car really made
-      yaw = 2 * np.arctan2(dy, max(dx, 1e-3)) if dx > 0.05 else 0.0
+      calib = rot_from_euler(seg.rpy)
+      turned = calib.T @ seg.ecef_from_device[f - SKIP].T @ seg.ecef_from_device[f] @ calib
+      yaw = np.arctan2(turned[1, 0], turned[0, 0])
       x = torch.cat((future, past, torch.randn_like(past[:1])))[None]
       position, euler = x.new_zeros((1, slots, 3)), x.new_zeros((1, slots, 3))
       position[0, -1, 0], position[0, -1, 1], euler[0, -1, 2] = float(dx), float(dy), float(yaw)

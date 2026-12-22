@@ -66,5 +66,19 @@ everything except the plan in place.
 
 **Do not drive a fine-tuned model because these numbers improved.** It learns from recordings in which the car was always
 where a human put it, so it never learns to recover from its own small errors. comma solves that by training in a simulator
-afterwards. The public pieces for that step are `commaai/worldmodel-4B` and the `rl/` folder of
-[openpilot.distill](https://github.com/YassineYousfi/openpilot.distill); connecting them to this model is the next project.
+afterwards.
+
+## The world model: closed-loop training, next
+
+```
+python -m openpilot.tools.whiskers.lab.worldmodel_check
+```
+
+comma's public world model (`commaai/worldmodel-4B`) predicts what the cameras would see next, given how the car moves. That is
+the simulator the step above needs. It runs on the RTX 5070 Ti in 4.3 GB, 7 to 10 times slower than real time, and what it
+predicts follows the real recording closely when given the car's real motion. The first run spends several minutes tuning
+itself to the GPU.
+
+What is missing is the training loop around it. The world model works at 5 pictures a second and the car's model needs 20, so
+the two have to be bridged, and the route map has to follow the simulated car. The `rl/` folder of
+[openpilot.distill](https://github.com/YassineYousfi/openpilot.distill) shows the method for a different, smaller model.

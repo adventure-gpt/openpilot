@@ -26,7 +26,7 @@ and `openpilot/tools/whiskers`; upstream files carry small hooks marked "Whisker
 | Stopped and slow cars | Characterized | The planner stops within about 1 m of what the allowed 3.5 m/s² permits. Harder braking ahead than that needs the driver. |
 | Whole stack, closed loop | Passes | Straight, curves, following, a stopping car and a stopped car in a simple simulator: stays engaged throughout. |
 | Installation | Rehearsed | The installer's own steps against GitHub, then a clean build and tests. |
-| Evaluation and training | Working | Route-following evaluation, drive import and labelling, and fine-tuning of the device's own model file. See [LAB.md](docs/whiskerspilot/LAB.md). |
+| Evaluation and training | Working | Route-following evaluation, drive import and labelling, fine-tuning of the device's own model file, and comma's world model running on the desktop GPU. Closed-loop training isn't connected yet. See [LAB.md](docs/whiskerspilot/LAB.md). |
 
 ## Only the device or car can answer
 
