@@ -21,6 +21,7 @@ from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
+from openpilot.whiskers.lane_change import route_signals
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -109,9 +110,8 @@ class Controls:
       CC.leftBlinker = model_v2.meta.laneChangeDirection == LaneChangeDirection.left
       CC.rightBlinker = model_v2.meta.laneChangeDirection == LaneChangeDirection.right
     # WhiskersPilot: turn signals for the route. Only ever requested for a car whose signals openpilot can work
-    elif CC.latActive and self.sm.alive['whiskersLaneChange']:
-      CC.leftBlinker = self.sm['whiskersLaneChange'].signalRequest == 'left'
-      CC.rightBlinker = self.sm['whiskersLaneChange'].signalRequest == 'right'
+    elif CC.latActive:
+      CC.leftBlinker, CC.rightBlinker = route_signals(self.sm)
 
     if not CC.latActive:
       self.LaC.reset()

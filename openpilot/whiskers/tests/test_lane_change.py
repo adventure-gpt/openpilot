@@ -14,9 +14,10 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.desire_helper import LANE_CHANGE_SPEED_MIN, DesireHelper
+from openpilot.selfdrive.selfdrived.events import ET, EVENTS
 from openpilot.whiskers.car_state import LCA_WATCHING, blind_spots_watched, has_blind_spot_sensors
 from openpilot.whiskers.lane_change import (AUTO_SPEED_MIN, CLEAR_STEADY, LEFT, NONE, RIGHT, SETTLE_SECONDS, SIGNAL_STEADY, Guidance, LaneChangeAssist,
-                                            LaneView, turn_signals_supported)
+                                            LaneView, route_signals, turn_signals_supported)
 
 State = log.LaneChangeState
 OFF, PENDING, CHANGING = State.off, State.preLaneChange, State.laneChangeStarting
@@ -370,6 +371,34 @@ class TestTurnSignals(Case):
     assert str(self.message(a).signalRequest) == RIGHT
     self.run_for(a, 0.2, car(LEFT))
     assert str(self.message(a).signalRequest) == NONE
+
+
+class TestMessages(Case):
+  class SM(dict):
+    def __init__(self, alive=True, **fields):
+      msg = messaging.new_message('whiskersLaneChange', valid=True)
+      msg.whiskersLaneChange = fields
+      super().__init__(whiskersLaneChange=msg.as_reader().whiskersLaneChange)
+      self.data, self.alive, self.valid = self, {'whiskersLaneChange': alive}, {'whiskersLaneChange': True}
+
+  def test_alerts(self):
+    def alert(side, *args, **kwargs):
+      name = {LEFT: log.OnroadEvent.EventName.preLaneChangeLeft, RIGHT: log.OnroadEvent.EventName.preLaneChangeRight}[side]
+      a = EVENTS[name][ET.WARNING](SONATA, car(), self.SM(*args, **kwargs), False, 0, None)
+      return a.alert_text_1, a.audible_alert
+    prompt, silent = structs.CarControl.HUDControl.AudibleAlert.prompt, structs.CarControl.HUDControl.AudibleAlert.none
+    upstream = "Steer Left to Start Lane Change Once Safe", silent
+    assert alert(LEFT) == alert(LEFT, False, armed=True) == alert(LEFT, waitingFor="blindSpot") == upstream
+    assert alert(LEFT, armed=True) == ("Changing Lanes Left Once Clear", silent)
+    assert alert(RIGHT, signalPrompt=RIGHT) == ("Signal Right to Change Lanes", prompt)
+    assert alert(RIGHT, signalPrompt=RIGHT, forTurn=True) == ("Signal Right for Your Turn", prompt)
+    # openpilot's own idea, with its own signal: the driver should hear about it
+    assert alert(RIGHT, armed=True, routeRequest=RIGHT, signalRequest=RIGHT) == ("Changing Lanes Right Once Clear", prompt)
+
+  def test_signals_for_controlsd(self):
+    assert route_signals(self.SM(signalRequest=LEFT)) == (True, False)
+    assert route_signals(self.SM(signalRequest=RIGHT)) == (False, True)
+    assert route_signals(self.SM()) == route_signals(self.SM(alive=False, signalRequest=LEFT)) == (False, False)
 
 
 class TestInvariants(Case):

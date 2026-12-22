@@ -50,6 +50,11 @@ def route_response(status=200):
   return response({'code': 'Ok', 'routes': [{'legs': [{'steps': steps()}]}]}, status)
 
 
+def sent(engine: RouteEngine, service: str):
+  """What the engine sent last on a service."""
+  return getattr([c.args[1] for c in engine.pm.send.call_args_list if c.args[0] == service][-1], service)
+
+
 class TestProviders(OpenpilotTestCase):
   request = RouteRequest((1., 2.), (3., 4.), bearing=-90., language='en')
 
@@ -118,11 +123,38 @@ class TestRouteEngineFallback(OpenpilotTestCase):
     with patch('requests.Session.post', return_value=route_response()):
       engine.calculate_route((0.002, 0.))
     engine.send_instruction()
-    ni = engine.pm.send.call_args.args[1].navInstruction
+    ni = sent(engine, 'navInstruction')
     assert [(m.type, m.modifier) for m in ni.allManeuvers] == [('turn', 'right'), ('arrive', 'left')]
     self.assertAlmostEqual(ni.allManeuvers[1].distance, 2 * DISTANCE, delta=0.5)
     assert [lane.active for lane in ni.lanes] == [False, True]
     assert [str(d) for d in ni.lanes[0].directions] == ['left', 'straight'] and str(ni.lanes[1].activeDirection) == 'slightRight'
+
+  def test_lanes_that_stay_on_the_route(self):
+    """The shape both providers use: an exit we pass on the way, then ours, whose lanes come with the step after it."""
+    def intersection(lon, classes, lanes):
+      return {'location': [lon, 0.], 'classes': classes, **({'lanes': [{'valid': v, 'indications': ['straight']} for v in lanes]} if lanes else {})}
+    route = steps()
+    route[0] |= {'geometry': {'coordinates': [[0., 0.], [0.01, 0.]]}, 'distance': 10 * DISTANCE, 'intersections': [
+      intersection(0., [], []), intersection(0.001, ['motorway'], []), intersection(0.004, ['motorway'], [True, True, True, False])]}
+    route[1] |= {'geometry': {'coordinates': [[0.01, 0.], [0.02, 0.]]}, 'distance': 10 * DISTANCE, 'intersections': [
+      intersection(0.01, ['motorway'], [False, False, False, True]), intersection(0.0102, ['motorway_link'], [])]}
+    engine, _ = self.engine()
+    with patch('requests.Session.post', return_value=response({'code': 'Ok', 'routes': [{'legs': [{'steps': route}]}]})):
+      engine.calculate_route((0.02, 0.))
+    engine.send_instruction()
+    state = sent(engine, 'whiskersNavState')
+    assert not state.motorway, "still on the street before it"
+    assert [list(g.valid) for g in state.laneGuides] == [[True, True, True, False], [False, False, False, True]]
+    for guide, expected in zip(state.laneGuides, (4 * DISTANCE, 10 * DISTANCE), strict=True):
+      self.assertAlmostEqual(guide.distance, expected, delta=1.)
+    engine.last_position = (0.005, 0.)
+    engine.send_instruction()
+    state = sent(engine, 'whiskersNavState')
+    assert state.motorway and [list(g.valid) for g in state.laneGuides] == [[False, False, False, True]], "past the first exit"
+    engine.clear_route()
+    engine.pm.send.reset_mock()
+    engine.send_instruction()
+    assert 'whiskersNavState' not in [c.args[0] for c in engine.pm.send.call_args_list]
 
   def test_banner_without_lanes(self):
     ni = messaging.new_message('navInstruction').navInstruction

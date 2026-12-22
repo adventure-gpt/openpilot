@@ -251,7 +251,7 @@ def lane_change_alert(side: str) -> AlertCallbackType:
     if 'whiskersLaneChange' in sm.data and sm.alive['whiskersLaneChange']:
       state = sm['whiskersLaneChange']
       if state.signalPrompt == side.lower():
-        text, sound = f"Signal {side} for Your Turn" if state.forTurn else f"Signal {side} to Change Lanes for Your Route", AudibleAlert.prompt
+        text, sound = f"Signal {side} for Your Turn" if state.forTurn else f"Signal {side} to Change Lanes", AudibleAlert.prompt
       elif state.armed:
         text = f"Changing Lanes {side} Once Clear"
         if state.routeRequest == side.lower() and state.signalRequest == side.lower():

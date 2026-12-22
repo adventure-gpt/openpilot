@@ -79,6 +79,12 @@ def turn_signals_supported(CP) -> bool:
   return CP.brand == "hyundai" and bool(CP.flags & HyundaiFlags.CANFD_ENABLE_BLINKERS)
 
 
+def route_signals(sm) -> tuple[bool, bool]:
+  """(left, right) turn signals openpilot wants on for the route, for controlsd."""
+  side = str(sm['whiskersLaneChange'].signalRequest) if sm.alive['whiskersLaneChange'] and sm.valid['whiskersLaneChange'] else NONE
+  return side == LEFT, side == RIGHT
+
+
 def other(side: str) -> str:
   return {LEFT: RIGHT, RIGHT: LEFT}.get(side, NONE)
 
