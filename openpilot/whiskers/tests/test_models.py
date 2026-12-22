@@ -162,13 +162,22 @@ class TestNavInputs(unittest.TestCase):
     _, inputs, _ = self.update()
     assert not self.nav.map_valid and not inputs['nav_map'].any()
 
+  def test_no_instruction_without_a_map(self):
+    """Off route, mapsd sends no map; "turn right in 40 m" must not reach the model on its own."""
+    ok, inputs, _ = self.update()
+    assert not ok and not inputs['navigation'].any()
+
   def test_invalid_instruction_is_zeroed(self):
+    self.client.connected = True
+    self.client.push(128)
     for sm in (FakeSM(valid=False), FakeSM(alive=False), FakeSM(distance=math.nan)):
       _, inputs, _ = self.update(sm)
       assert not inputs['navigation'].any()
       assert self.nav.odin_type == -1
 
   def test_instruction_encoding(self):
+    self.client.connected = True
+    self.client.push(128)
     self.update(FakeSM(distance=100.))
     assert self.nav.odin_type == 10
     self.assertAlmostEqual(self.nav.distance_input, math.log1p(1.), places=5)

@@ -81,6 +81,8 @@ class NavInputs:
     if self.has_navigation:
       ni = sm['navInstruction']
       instruction_valid = bool(sm.valid['navInstruction'] and sm.alive['navInstruction'])
+      if self.has_map and not self.map_valid:
+        instruction_valid = False  # both or neither: mapsd withholds the map when the car is off the route
       encode_nav_instruction(ni.maneuverType, ni.maneuverModifier, float(ni.maneuverDistance),
                              valid=instruction_valid, distance_mode=self.distance_mode,
                              include_destination=self.include_destination, out=self.navigation)

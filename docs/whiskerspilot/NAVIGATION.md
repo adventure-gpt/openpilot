@@ -57,6 +57,8 @@ the route drawn on it, and the next maneuver with its distance.
 
 - `navd` gets the route and publishes the next maneuver. `mapsd` draws the map picture, 20 times a second.
 - `modeld` feeds both to the k-model. If either is missing or older than 1.5 seconds it is blanked, never guessed.
+- More than 40 m from the route, both are withheld until there is a new one, so a missed turn never shows the model a map of
+  somewhere it isn't.
 - In **Auto**, modeld uses the k-model while there is a route and the stock model otherwise. It only ever changes models
   while openpilot is disengaged, because a model starts with no memory of the last few seconds.
 - If the k-model fails, or can't keep up with the camera, modeld returns to the stock model for the rest of the drive.

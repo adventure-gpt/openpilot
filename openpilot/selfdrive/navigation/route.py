@@ -61,6 +61,10 @@ class RouteTracker:
     self.progress = max(self.progress, self.distance[segment] + along * (self.distance[segment + 1] - self.distance[segment]))
     return self.progress
 
+  def distance_from(self, longitude: float, latitude: float) -> float:
+    """WhiskersPilot: meters from a point to the closest spot anywhere on the route."""
+    return nearest_segment(self.path[:-1], self.path[1:], local_meters([longitude, latitude], self.route[0]))[2]
+
   def pose(self, progress: float) -> tuple[float, float, float]:
     """(longitude, latitude, bearing) on the route at a progress, headed along the +-window chord."""
     w = self.heading_half_window

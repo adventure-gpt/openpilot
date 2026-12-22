@@ -15,6 +15,9 @@ from openpilot.selfdrive.navigation.route import HEADING_HALF_WINDOW, RouteTrack
 from openpilot.selfdrive.navigation.tile_sources import open_tiles
 
 RETRY_SECONDS = 10
+# WhiskersPilot: the map is drawn from the route, not from the GPS position. Farther from it than a wide road plus GPS
+# error, the car has left the route, and that map would show the model a place it isn't in until navd reroutes.
+MAX_ROUTE_DISTANCE = 40.0
 
 
 class MapsD:
@@ -53,6 +56,8 @@ class MapsD:
           self.prefetched = True
         if source is not None:
           gps = sm[source]
+          if self.tracker.distance_from(gps.longitude, gps.latitude) > MAX_ROUTE_DISTANCE:
+            return np.zeros((SIZE, SIZE), dtype=np.uint8), 0
           # As in training, the map is centered on the route and headed along it, not at the GPS fix.
           image, valid = self.renderer.render(*self.tracker.snap(gps.longitude, gps.latitude), self.route)
           if valid:

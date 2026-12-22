@@ -16,6 +16,7 @@ import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.navigation import destinations, geocode, tile_sources
+from openpilot.selfdrive.navigation.mapsd import MAX_ROUTE_DISTANCE, MapsD
 from openpilot.selfdrive.navigation.navd import RouteEngine, set_banner
 from openpilot.selfdrive.navigation.providers import MapboxDirections, RouteRequest, RoutingError, ValhallaRouting, make_providers
 from openpilot.selfdrive.navigation.tests.test_navigation import make_archive
@@ -183,6 +184,31 @@ class TestTileSources(OpenpilotTestCase):
     (self.folder / "bad.pmtiles").write_bytes(b"not a map")
     with self.assertRaisesRegex(OSError, "bad.pmtiles"):
       tile_sources.open_tiles(self.params)
+
+
+class TestOffRoute(OpenpilotTestCase):
+  def test_no_map_once_off_the_route(self):
+    """A map drawn from a route the car has left must not reach the model."""
+    d = MapsD()
+    d.renderer = MagicMock()
+    d.renderer.render.return_value = (np.full((256, 256), 255, dtype=np.uint8), True)
+    route = messaging.new_message('navRoute').navRoute
+    route.coordinates = [{'longitude': i * 1e-3, 'latitude': 0.} for i in range(5)]
+
+    def frame(meters_off, updated):
+      gps = messaging.new_message('gpsLocation').gpsLocation
+      gps.longitude, gps.latitude, gps.hasFix = 1e-3, meters_off / 111195, True
+      sm = MagicMock()
+      sm.updated = {'navRoute': updated}
+      sm.logMonoTime = {'gpsLocation': 123}
+      sm.__getitem__.side_effect = {'navRoute': route, 'gpsLocation': gps}.get
+      with patch('openpilot.selfdrive.navigation.mapsd.latest_gps_source', return_value='gpsLocation'):
+        return d.update(sm)
+    image, timestamp = frame(10., True)
+    assert timestamp == 123 and image.any()
+    image, timestamp = frame(MAX_ROUTE_DISTANCE + 5, False)
+    assert timestamp == 0 and not image.any()
+    assert frame(0., False)[1] == 123, "back on the route"
 
 
 class TestDestinations(OpenpilotTestCase):
