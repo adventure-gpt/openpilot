@@ -35,7 +35,7 @@ class RemoteTiles:
       header = self._fetch(0, HEADER_LENGTH)  # learns the archive's ETag and size
       if not version.exists() or version.read_text() != f'{self.etag} {self.size}':
         for cached in self.cache.iterdir():  # a new archive has new offsets
-          cached.unlink()
+          cached.unlink(missing_ok=True)  # WhiskersPilot: mapsd, roadd and the UI share the cache
         version.write_text(f'{self.etag} {self.size}')
       self._store(0, header)
     except Exception:
@@ -82,7 +82,14 @@ class RemoteTiles:
     (self.cache / f'{offset}-{len(data)}').write_bytes(data)
 
   def _trim(self):
-    files = [(cached.stat().st_mtime, cached.stat().st_size, cached) for cached in self.cache.iterdir() if re.fullmatch(r'\d+-\d+', cached.name)]
+    files = []
+    for cached in self.cache.iterdir():
+      if re.fullmatch(r'\d+-\d+', cached.name):
+        try:
+          stat = cached.stat()
+        except FileNotFoundError:  # WhiskersPilot: another process trimmed it
+          continue
+        files.append((stat.st_mtime, stat.st_size, cached))
     size = sum(cached_size for _, cached_size, _ in files)
     for _, cached_size, cached in sorted(files):
       if size <= CACHE_LIMIT:

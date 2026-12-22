@@ -231,6 +231,27 @@ class TestRemoteTiles(TileServerCase):
       source.read(1, 2)  # an uncached range is downloaded, then the cache is trimmed to the limit
     self.assertEqual([p.name for p in self.cache.iterdir()], ['version'])
 
+  def test_cache_shared_by_several_processes(self):
+    """WhiskersPilot: mapsd, roadd and the UI trim the same folder; a file another one just deleted is not an error."""
+    errors = []
+
+    def reader(source, seed):
+      try:
+        for offset in np.random.default_rng(seed).integers(0, 60, 150).tolist():
+          assert source.read(offset, 10) == self.server.archive[offset:offset + 10]
+      except Exception as e:
+        errors.append(repr(e))
+    with patch('openpilot.selfdrive.navigation.tiles.CACHE_LIMIT', 40):
+      sources = [RemoteTiles() for _ in range(4)]
+      threads = [threading.Thread(target=reader, args=(source, i)) for i, source in enumerate(sources)]
+      for thread in threads:
+        thread.start()
+      for thread in threads:
+        thread.join()
+      for source in sources:
+        source.close()
+    self.assertEqual(errors, [])
+
   def test_prefetch_merges_nearby_ranges(self):
     with patch('openpilot.selfdrive.navigation.tiles.MERGE_GAP', 16), closing(RemoteTiles()) as source:
       count = len(self.server.requests)
