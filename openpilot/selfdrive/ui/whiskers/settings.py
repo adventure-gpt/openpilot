@@ -164,6 +164,7 @@ class WhiskersLayout(Widget):
     def apply(result: DialogResult):
       if result == DialogResult.CONFIRM:
         self._params.put("WhiskersDrivingModel", mode, block=True)
+        self._params.remove("WhiskersRouteModelGuard")  # choosing a model gives one that crashed another try
       self._model.action_item.set_selected_button(MODES.index(self._mode()))
 
     if mode == KNAV:

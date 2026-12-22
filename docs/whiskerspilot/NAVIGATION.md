@@ -61,7 +61,8 @@ the route drawn on it, and the next maneuver with its distance.
   somewhere it isn't.
 - In **Auto**, modeld uses the k-model while there is a route and the stock model otherwise. It only ever changes models
   while openpilot is disengaged, because a model starts with no memory of the last few seconds.
-- If the k-model fails, or can't keep up with the camera, modeld returns to the stock model for the rest of the drive.
+- If the k-model fails while driving, the stock model takes over at the next frame, and openpilot says "Driving Model Failed"
+  and hands control back to you. If it can't keep up with the camera, or crashed before, modeld uses the stock model instead.
 - The panel says "openpilot is following the route" only when the k-model is running **and** has a live map and a live
   instruction. Everything else says "Directions only" and why.
 

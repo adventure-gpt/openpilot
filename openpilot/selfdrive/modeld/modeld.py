@@ -554,7 +554,7 @@ def run_modeld(demo=False):
         selector.active = STOCK
         small_model.reset()
         model = small_model
-        run_count = 0
+        run_count = -1  # report it with the very next frame, so selfdrived can alert the driver
         model_output = None
       elif not model.chestnut:
         raise

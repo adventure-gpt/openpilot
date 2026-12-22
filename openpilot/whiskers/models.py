@@ -47,6 +47,29 @@ class Selection:
   switched: bool
 
 
+class RouteModelFailure:
+  """Spots, from whiskersModelState, that the k-model was dropped because it failed (WhiskersPilot).
+
+  modeld then carries on with the stock model, which has no memory of the last seconds. If openpilot was driving, the
+  driver has to be told and take over. An intended switch raises switchCount; a failure doesn't.
+  """
+
+  def __init__(self):
+    self._last: tuple[str, int] | None = None
+    self.failed = False
+
+  def update(self, active_model: str, switch_count: int, enabled: bool) -> bool:
+    """Call with every message; True from the failure until openpilot is disengaged."""
+    now = (active_model, switch_count)
+    if self._last is not None and self._last[0] == KNAV and active_model != KNAV and switch_count == self._last[1] and enabled:
+      self.failed = True
+    self._last = now
+    return self.failed
+
+  def disengaged(self) -> None:
+    self.failed = False
+
+
 class ModelSelector:
   def __init__(self, mode: str, knav_available: bool, initial_route_active: bool = False):
     self.mode = normalize_mode(mode)

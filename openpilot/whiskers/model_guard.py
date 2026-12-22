@@ -65,4 +65,6 @@ class ModelGuard:
       self.frames += 1
       if self.frames >= SETTLED_FRAMES:
         self.settled = True
-        self.disarm(block=False)  # possibly while engaged: never wait for the disk here
+        self.state["crashes"] = 0  # it works here; old crashes don't add up over months
+        self.state["armed"] = False
+        self._write(block=False)  # possibly while engaged: never wait for the disk here

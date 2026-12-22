@@ -10,7 +10,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.modeld.nav_inputs import MAP_STALE_SECONDS, NavInputs
 from openpilot.selfdrive.navigation.odin import NAV_VECTOR_LEN, encode_nav_instruction, mapbox_to_odin
 from openpilot.whiskers.model_guard import MAX_CRASHES, SETTLED_FRAMES, ModelGuard
-from openpilot.whiskers.models import KNAV, ROUTE_OFF_SECONDS, ROUTE_ON_SECONDS, SLOW_FRAMES, STOCK, ModelSelector, normalize_mode
+from openpilot.whiskers.models import KNAV, ROUTE_OFF_SECONDS, ROUTE_ON_SECONDS, SLOW_FRAMES, STOCK, ModelSelector, RouteModelFailure, normalize_mode
 
 
 class TestSelector(unittest.TestCase):
@@ -68,6 +68,45 @@ class TestSelector(unittest.TestCase):
     assert s.update(True, False, 100.).active == STOCK
 
 
+class TestRouteModelFailure(OpenpilotTestCase):
+  def test_failure_while_driving(self):
+    f = RouteModelFailure()
+    assert not f.update(KNAV, 1, True)
+    assert f.update(STOCK, 1, True) and f.update(STOCK, 1, True), "stays until disengaged"
+    f.disengaged()
+    assert not f.update(STOCK, 1, True)
+
+  def test_intended_switches_are_quiet(self):
+    f = RouteModelFailure()
+    for model, count in ((STOCK, 0), (KNAV, 1), (KNAV, 1), (STOCK, 2), (KNAV, 3)):
+      assert not f.update(model, count, True), "even if the driver engages before the status arrives"
+    f = RouteModelFailure()
+    f.update(KNAV, 0, False)
+    assert not f.update(STOCK, 0, False), "nobody was relying on it"
+
+  def test_selfdrived_soft_disables(self):
+    """The real selfdrived: k-model running, engaged, then gone."""
+    from openpilot.cereal import messaging
+    from openpilot.selfdrive.selfdrived.events import ET, EventName
+    from openpilot.selfdrive.selfdrived.selfdrived import SelfdriveD
+    from openpilot.whiskers.tests.test_dm_off import sonata_cp
+    sd = SelfdriveD(CP=sonata_cp())
+    sd.initialized = sd.enabled = True
+
+    def events(model):
+      msg = messaging.new_message('whiskersModelState')
+      msg.whiskersModelState.activeModel = model
+      sd.sm.data['whiskersModelState'], sd.sm.updated['whiskersModelState'] = msg.whiskersModelState, True
+      sd.update_events(messaging.new_message('carState').carState)
+      return sd.events
+    assert EventName.bigModelFailed not in events(KNAV).names
+    after = events(STOCK)
+    assert EventName.bigModelFailed in after.names and after.contains(ET.SOFT_DISABLE)
+    sd.enabled = False
+    events(STOCK)
+    assert EventName.bigModelFailed not in events(STOCK).names
+
+
 class TestModelGuard(OpenpilotTestCase):
   def start(self, commit="a"):
     return ModelGuard(Params(), commit)
@@ -83,6 +122,16 @@ class TestModelGuard(OpenpilotTestCase):
     for _ in range(3):
       assert "until the next update" in self.start().blocked
     assert not self.start("b").blocked, "new software gets a new chance"
+
+  def test_old_crashes_are_forgotten_once_it_works(self):
+    self.start().arm()
+    self.start()
+    guard = self.start()
+    assert guard.state["crashes"] == 1
+    guard.arm()
+    for _ in range(SETTLED_FRAMES):
+      guard.ran()
+    assert guard.state["crashes"] == 0 and not guard.state["armed"]
 
   def test_one_crash_is_forgiven_next_time(self):
     self.start().arm()

@@ -2,7 +2,8 @@
 """Check model switching in the real modeld process on recorded frames: "auto" with a route that is already running.
 
 Engaged: modeld must keep the stock model and report the k-model as pending. Disengaged: it must switch, once, and
-report route-conditioned driving only after that.
+report route-conditioned driving only after that. Failing: when the k-model raises in the middle of a drive, modeld
+must carry on with the stock model without missing more than that frame, and say so without counting a switch.
 """
 import dataclasses
 import sys
@@ -14,7 +15,22 @@ from openpilot.tools.whiskers.synthetic_map import straight_frame
 FRAMES = 60
 
 
-def run(lr, frs, engaged: bool):
+def fail_after(frames: int):
+  """Make the k-model raise after some frames. modeld is forked from this process, so it inherits the patch."""
+  from openpilot.selfdrive.modeld import modeld
+  original, count = modeld.ModelState.run, [0]
+
+  def run_and_fail(self, *args, **kwargs):
+    if self.name == "knav":
+      count[0] += 1
+      if count[0] > frames:
+        raise RuntimeError("injected failure")
+    return original(self, *args, **kwargs)
+  modeld.ModelState.run = run_and_fail
+  return lambda: setattr(modeld.ModelState, "run", original)
+
+
+def run(lr, frs, engaged: bool, mode: str = "auto"):
   server = MapServer(straight_frame())
   base = get_process_config("modeld")
   cfg = dataclasses.replace(base, pubs=base.pubs + ["navInstruction"], subs=base.subs + ["whiskersModelState"], config_callback=server.config_callback)
@@ -28,7 +44,7 @@ def run(lr, frs, engaged: bool):
       m = m.as_reader()
     out.append(m)
   try:
-    msgs = replay_process(cfg, out, frs, custom_params={"WhiskersDrivingModel": "auto"}, disable_progress=True)
+    msgs = replay_process(cfg, out, frs, custom_params={"WhiskersDrivingModel": mode}, disable_progress=True)
   finally:
     server.stop.set()
   states = [m.whiskersModelState for m in msgs if m.which() == "whiskersModelState"]
@@ -41,7 +57,13 @@ def main() -> int:
   print("engaged:   ", engaged, n)
   disengaged, m = run(lr, frs, False)
   print("disengaged:", disengaged, m)
-  ok = (all(s[0] == "stock" and not s[2] and s[3] == 0 for s in engaged) and engaged[-1][1] == "knav" and
+  restore = fail_after(25)
+  failing, k = run(lr, frs, True, "knav")
+  restore()
+  print("failing:   ", failing, k)
+  before, after = [s for s in failing if s[0] == "knav"], [s for s in failing if s[0] == "stock"]
+  survived = bool(before and after) and {s[3] for s in failing} == {0} and k >= FRAMES - 1 and failing == before + after
+  ok = survived and (all(s[0] == "stock" and not s[2] and s[3] == 0 for s in engaged) and engaged[-1][1] == "knav" and
         # one switch counted means it started on the stock model; the first status can come after the switch on a slow PC
         disengaged[-1][0] == "knav" and disengaged[-1][2] and disengaged[-1][3] == 1 and n == m == FRAMES)
   print("PASS" if ok else "FAIL")
