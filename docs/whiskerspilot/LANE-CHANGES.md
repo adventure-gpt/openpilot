@@ -20,7 +20,8 @@ The car never changes lanes without its own turn signal on. You are responsible 
 | A lane it can see on that side: a line on both sides of it, and no road edge | Same |
 | 40 mph for a change you asked for; 20 mph for a route's | Same |
 | You not braking, and the car not slowing | Same |
-| For the route: the next exit isn't before yours, or it waits until that is passed | It waits |
+| For the route, on ordinary streets: the route also knows of more than one lane there, so a parking lane doesn't count | It doesn't ask |
+| For the route: no earlier exit that the outer lane would take | It waits until that is passed |
 
 **To stop a lane change:** turn the wheel the other way, signal the other way, or brake or cancel as always. In the first second and
 a half a car appearing in the blind spot stops it too. Stopping one, or signaling away from what the route wants, also stops the

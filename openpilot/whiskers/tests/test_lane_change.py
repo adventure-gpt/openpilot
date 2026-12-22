@@ -265,6 +265,13 @@ class TestForTheRoute(Case):
       self.run_for(a, 3.0, car())
       assert str(self.message(a).routeRequest) == wanted
 
+  def test_on_streets_the_route_has_to_know_the_lane_too(self):
+    for guides, wanted in (((), NONE), ([(300.0, [True])], NONE), ([(300.0, [False, True])], RIGHT)):
+      a = self.assist("WhiskersRouteLaneChange")
+      self.nav = Nav("turn", "right", 300.0, motorway=False, guides=guides, speed=CITY)
+      self.run_for(a, 2.0, car(speed=CITY))
+      assert str(self.message(a).routeRequest) == wanted, guides
+
   def test_waits_for_an_earlier_exit(self):
     a = self.assist("WhiskersRouteLaneChange")
     ours = (900.0, [False, False, False, True])

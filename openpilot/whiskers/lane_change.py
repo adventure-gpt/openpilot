@@ -173,9 +173,11 @@ class Guidance:
     def from_side(valid: list[bool]) -> list[bool]:
       return valid if side == LEFT else valid[::-1]
 
-    here = min(self.guides, key=lambda g: abs(g[0] - self.distance), default=None)
-    if here is not None and abs(here[0] - self.distance) < SAME_PLACE:
-      allowed = [i for i, valid in enumerate(from_side(here[1])) if valid]
+    here = [valid for distance, valid in self.guides if abs(distance - self.distance) < SAME_PLACE]
+    if not self.motorway and not any(len(valid) > 1 for valid in here):
+      return NONE, False  # off the highway a wide parking lane looks like a lane; the route has to know of a second one too
+    if here:
+      allowed = [i for i, valid in enumerate(from_side(here[0])) if valid]
     elif self.type in OUTER_LANE_MANEUVERS:
       allowed = [0]
     else:
