@@ -66,6 +66,8 @@ seats. openpilot doesn't look at the road for obstacles in this mode.
    python openpilot/tools/whiskers/hard_brake_check.py <the log files>
    ```
 
+In the simulator the test runs through every step and the simulated car reaches each value; that says nothing about yours.
+
 It prints one line per stop: what openpilot asked for, what the car did, how fast it responded, and any fault from the brake controller.
 
 - The car does about 6 when asked for 6: the setting works, and I can measure the real delay and tune it.
