@@ -18,6 +18,7 @@ import numpy as np
 from opendbc.car.honda.interface import CarInterface
 from opendbc.car.honda.values import CAR
 from opendbc.car.vehicle_model import VehicleModel
+from openpilot.cereal import messaging
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.tools.sim.bridge.common import QueueMessage, QueueMessageType, SimulatorBridge
@@ -65,8 +66,10 @@ class Road:
 
 class SimpleWorld(World):
   def __init__(self, status_q, road: Road, speed: float, lead: list[tuple[float, float]] | None, lead_gap: float, seconds: float,
-               trace: str | None = None):
-    """lead: (seconds after engaging, speed) breakpoints for the car ahead, or None."""
+               trace: str | None = None, signals: list[tuple[float, float, str]] | None = None, route: dict | None = None):
+    """lead: (seconds after engaging, speed) breakpoints for the car ahead, or None. signals: when the driver holds the turn
+    signal, (from, to, side) in seconds after engaging. route: the next maneuver as navd would describe it, with a driver who
+    signals when asked to."""
     super().__init__(True)
     self.status_q, self.road, self.seconds, self.trace = status_q, road, seconds, trace
     self.VM = VehicleModel(CarInterface.get_non_essential_params(CAR.HONDA_CIVIC_2022))
@@ -80,6 +83,14 @@ class SimpleWorld(World):
     self.last = time.monotonic()
     self.history: list[tuple[float, ...]] = []
     self.done = False
+    self.signals = signals or []
+    self.route = route
+    self.may_change_lanes = bool(signals or route)
+    if route is not None:
+      self.nav_pm = messaging.PubMaster(['navInstruction', 'whiskersNavState'])
+      self.nav_sm = messaging.SubMaster(['whiskersLaneChange'])
+      self.asked_at: float | None = None
+      self.nav_sent = -math.inf
     camera = DEVICE_CAMERAS[("pc", "unknown")]
     half = np.array([[0.5], [0.5], [1.0]])
     self.intrinsics = {"narrow": camera.narrow_road.intrinsics * half, "wide": camera.wide_road.intrinsics * half}
@@ -133,7 +144,8 @@ class SimpleWorld(World):
       return
     t = time.monotonic() - self.engaged_at
     self.history.append((t, self.v, self.offset, self.gap, self.a, self.steer, self._road_curvature(), self.yaw_rate / max(self.v, 0.1)))
-    reason = ("collision" if self.gap <= 0 else "left_lane" if abs(self.offset) > LANE / 2 else "timeout" if t > self.seconds else None)
+    left_lane = self.offset > LANE / 2 or self.offset < -LANE / 2 - LANE * self.may_change_lanes
+    reason = "collision" if self.gap <= 0 else "left_lane" if left_lane else "timeout" if t > self.seconds else None
     if reason is not None:
       self.done = True
       h = np.array(self.history)
@@ -141,13 +153,17 @@ class SimpleWorld(World):
         np.savetxt(self.trace, h, header="t speed offset gap accel steer_deg road_curvature car_curvature", fmt="%.5g")
       self.status_q.put(QueueMessage(QueueMessageType.TERMINATION_INFO, {
         "reason": reason, "seconds": round(t, 1), "distance_m": round(float(np.trapezoid(h[:, 1], h[:, 0]))), "speed_min": round(float(h[:, 1].min()), 1),
-        "speed_max": round(float(h[:, 1].max()), 1), "speed_end": round(self.v, 1), "lane_offset_max_m": round(float(np.abs(h[:, 2]).max()), 2),
-        "gap_min_m": round(float(h[:, 3].min()), 1) if self.lead is not None else None, "hardest_brake": round(float(h[:, 4].min()), 1)}))
+        "speed_max": round(float(h[:, 1].max()), 1), "speed_end": round(self.v, 1),
+        "lane_offset_max_m": round(float(np.abs(h[:, 2]).max()), 2),
+        "lane_offset_end_m": round(self.offset, 2), "gap_min_m": round(float(h[:, 3].min()), 1) if self.lead is not None else None,
+        "hardest_brake": round(float(h[:, 4].min()), 1)}))
       self.exit_event.set()
 
   def read_sensors(self, state: SimulatorState):
     if state.is_engaged and self.engaged_at is None:
       self.engaged_at = time.monotonic()
+    side = self._signal()
+    state.left_blinker, state.right_blinker = side == "left", side == "right"
     state.velocity = vec3(self.v * math.cos(self.yaw), self.v * math.sin(self.yaw), 0.0)
     state.bearing = state.imu.bearing = math.degrees(self.yaw) % 360
     state.steering_angle = self.steer
@@ -156,6 +172,32 @@ class SimpleWorld(World):
     state.imu.gyroscope = vec3(-self.yaw_rate, 0.0, 0.0)
     state.imu.accelerometer = vec3(9.81, -self.v * self.yaw_rate, -self.a)
     state.valid = True
+
+  def _signal(self) -> str:
+    if self.engaged_at is None:
+      return ""
+    now = time.monotonic()
+    t = now - self.engaged_at
+    if self.route is not None:
+      if now - self.nav_sent >= 1.0:  # as navd, once a second
+        self._send_route(self.route["distance"] - float(np.trapezoid([h[1] for h in self.history], [h[0] for h in self.history])))
+        self.nav_sent = now
+      self.nav_sm.update(0)
+      asked = str(self.nav_sm['whiskersLaneChange'].signalPrompt)
+      if asked != "none" and self.asked_at is None:
+        self.asked_at, self.asked_side = now, asked
+      # a driver takes a moment to react, then taps the stalk
+      return self.asked_side if self.asked_at is not None and 1.0 < now - self.asked_at < 4.0 else ""
+    return next((side for start, end, side in self.signals if start <= t < end), "")
+
+  def _send_route(self, distance: float) -> None:
+    instruction = messaging.new_message('navInstruction', valid=True)
+    instruction.navInstruction = {"maneuverPrimaryText": "Exit 1", "maneuverDistance": max(distance, 0.0), "maneuverType": self.route["type"],
+                                  "maneuverModifier": self.route["modifier"]}
+    state = messaging.new_message('whiskersNavState', valid=True)
+    state.whiskersNavState = {"motorway": True, "laneGuides": [{"distance": distance, "valid": self.route["lanes"]}]}
+    self.nav_pm.send('navInstruction', instruction)
+    self.nav_pm.send('whiskersNavState', state)
 
   def tick(self):
     pass

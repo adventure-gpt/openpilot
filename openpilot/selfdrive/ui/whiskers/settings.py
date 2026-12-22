@@ -17,6 +17,8 @@ from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.widgets.list_view import button_item, multiple_button_item, text_item, toggle_item
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
+from openpilot.whiskers.car_state import has_blind_spot_sensors
+from openpilot.whiskers.lane_change import turn_signals_supported
 from openpilot.whiskers.models import KNAV, MODES, STOCK, normalize_mode
 from openpilot.whiskers.policy import FORK_NAME, FORK_VERSION
 
@@ -138,10 +140,17 @@ class WhiskersLayout(Widget):
       "Off in WhiskersPilot: no distraction alerts, lockout, or slowing for an unresponsive driver. You are the only monitor. " +
       "Turn on to use openpilot's driver monitoring.") + " " + tr(RESTART),
       self._params.get_bool("WhiskersDriverMonitoring"), callback=self._on_dm, enabled=ui_state.is_offroad)
+    self._lane_changes = {param: toggle_item(title, description, self._params.get_bool(param),
+                                             callback=lambda state, param=param: self._params.put_bool(param, state, block=True))
+                          for param, title, description in (
+      ("WhiskersAutoLaneChange", lambda: tr("Lane Change on Turn Signal"), self._auto_lane_change_description),
+      ("WhiskersRouteLaneChange", lambda: tr("Lane Changes for Your Route"), self._route_lane_change_description),
+      ("WhiskersTurnSignals", lambda: tr("Turn Signals for Your Route"), self._turn_signals_description))}
     self._scroller = Scroller([
       text_item(lambda: FORK_NAME, lambda: FORK_VERSION),
       self._model,
       text_item(lambda: tr("Route Model"), self._model_status, lambda: tr("Whether the route-following model is ready, as of the last drive.")),
+      *self._lane_changes.values(),
       self._dm,
     ], line_separator=True, spacing=0)
 
@@ -172,6 +181,26 @@ class WhiskersLayout(Widget):
     else:
       apply(DialogResult.CONFIRM)
 
+  @staticmethod
+  def _needs_blind_spot_sensors() -> str:
+    if ui_state.CP is not None and not has_blind_spot_sensors(ui_state.CP):
+      return " " + tr("openpilot can't read blind spot sensors on your car, so it still needs a nudge of the wheel.")
+    return ""
+
+  def _auto_lane_change_description(self) -> str:
+    return tr("Above 40 mph, your turn signal alone starts a lane change, without a nudge of the wheel. It waits for an empty blind spot and " +
+              "a lane it can see, and moves one lane per signal. Steer the other way to cancel. Blind spot sensors don't see fast cars coming " +
+              "from far behind, and openpilot can't tell a lane for oncoming traffic: signal only when it is safe.") + self._needs_blind_spot_sensors()
+
+  def _route_lane_change_description(self) -> str:
+    return tr("When your route needs another lane, openpilot asks for your turn signal and then changes lanes by itself, one lane at a time. " +
+              "Signal the other way to decline. It moves left for the route only on highways.") + self._needs_blind_spot_sensors()
+
+  def _turn_signals_description(self) -> str:
+    if ui_state.CP is not None and turn_signals_supported(ui_state.CP):
+      return tr("openpilot puts your turn signal on for the route's turns and lane changes.")
+    return tr("Reminds you to signal for the route's turns. openpilot has no known way to work your car's turn signals by itself.")
+
   def _on_dm(self, state: bool):
     self._params.put_bool("WhiskersDriverMonitoring", state, block=True)
     ui_state.update_params()
@@ -181,6 +210,8 @@ class WhiskersLayout(Widget):
     self._status = self._params.get("WhiskersModelStatus")
     self._model.action_item.set_selected_button(MODES.index(self._mode()))
     self._dm.action_item.set_state(self._params.get_bool("WhiskersDriverMonitoring"))
+    for param, item in self._lane_changes.items():
+      item.action_item.set_state(self._params.get_bool(param))
     self._scroller.show_event()
 
   def _render(self, rect: rl.Rectangle):

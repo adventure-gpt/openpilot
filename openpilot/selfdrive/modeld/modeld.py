@@ -53,7 +53,7 @@ from openpilot.whiskers.models import KNAV, STOCK, ModelSelector, normalize_mode
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 
-NAV_SERVICES = ["navInstruction", "whiskersNavState"]  # WhiskersPilot: optional
+NAV_SERVICES = ["navInstruction", "whiskersNavState", "whiskersCarState"]  # WhiskersPilot: optional
 LAT_SMOOTH_SECONDS = 0.0
 LONG_SMOOTH_SECONDS = 0.3
 MIN_LAT_CONTROL_SPEED = 0.3
@@ -601,13 +601,13 @@ def run_modeld(demo=False):
 
       fill_driving_model_data(drivingdata_send, modelv2_send)
       fill_pose_msg(posenet_send, model_output, meta_main.frame_id, vipc_dropped_frames, meta_main.timestamp_eof, extrinsics_calibration_seen)
-      pm.send('modelV2', modelv2_send)
-      pm.send('drivingModelData', drivingdata_send)
-      pm.send('cameraOdometry', posenet_send)
-      if DH.settings.any:
+      if DH.settings.any:  # before modelV2, which selfdrived shows it with
         lane_change_send = messaging.new_message('whiskersLaneChange', valid=True)
         DH.fill(lane_change_send.whiskersLaneChange)
         pm.send('whiskersLaneChange', lane_change_send)
+      pm.send('modelV2', modelv2_send)
+      pm.send('drivingModelData', drivingdata_send)
+      pm.send('cameraOdometry', posenet_send)
     last_vipc_frame_id = meta_main.frame_id
 
 def main(demo=False):

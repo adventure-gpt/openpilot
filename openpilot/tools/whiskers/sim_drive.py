@@ -31,10 +31,13 @@ import numpy as np
 
 from openpilot.cereal import messaging
 from openpilot.common.basedir import BASEDIR
+from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
 
 SIM_DIR = Path(BASEDIR) / "openpilot/tools/sim"
-SERVICES = ['selfdriveState', 'onroadEvents', 'managerState', 'driverMonitoringState', 'carState', 'modelV2', 'whiskersModelState', 'radarState']
+SERVICES = ['selfdriveState', 'onroadEvents', 'managerState', 'driverMonitoringState', 'carState', 'modelV2', 'whiskersModelState', 'radarState',
+            'whiskersLaneChange']
+LANE = 3.6
 STRAIGHT = [(1000, 0)]
 SCENARIOS = {
   "straight": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 25.},
@@ -42,13 +45,28 @@ SCENARIOS = {
   "follow": {"road": STRAIGHT, "speed": 20., "lead": [(0, 20.), (8, 20.), (14, 12.), (22, 12.), (28, 20.)], "lead_gap": 35., "seconds": 40.},
   "stopping": {"road": STRAIGHT, "speed": 15., "lead": [(0, 15.), (6, 15.), (14, 0.)], "lead_gap": 30., "seconds": 30.},
   "stopped": {"road": STRAIGHT, "speed": 15., "lead": [(0, 15.), (0.1, 0.)], "lead_gap": 170., "seconds": 30.},
+  # the driver signals and never touches the wheel: with the setting on the car changes lanes, with it off it stays
+  "signal": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 35., "signals": [(12., 14., "left")]},
+  "signal_off": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 35., "signals": [(12., 14., "left")]},
+  # the exit is on the left: openpilot asks for the signal, the driver taps it, the car changes lanes
+  "route": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 40.,
+            "route": {"type": "off ramp", "modifier": "slight left", "distance": 1300., "lanes": [True, False]}},
 }
+LANE_CHANGE_PARAMS = {"signal": ["WhiskersAutoLaneChange"], "route": ["WhiskersRouteLaneChange"]}
+LANES_MOVED = {"signal": -1, "route": -1}  # where the car should be at the end; 0 for the others
 
 
 def drive(name: str, startup: float, log: Path) -> dict:
   from openpilot.tools.sim.bridge.common import QueueMessageType
   from openpilot.tools.whiskers.simple_world import Road, SimpleBridge
   scenario = SCENARIOS[name]
+  params = Params()
+  for param in LANE_CHANGE_PARAMS.get(name, []):
+    params.put_bool(param, True, block=True)
+  if name in LANE_CHANGE_PARAMS:
+    os.environ["WHISKERS_SIM_BSM"] = "1"
+  if "route" in scenario:
+    os.environ["BLOCK"] += ",navd,mapsd"  # simple_world.py speaks for navd
   out = open(log, "wb")
   bridge = SimpleBridge(**(scenario | {"road": Road(scenario["road"]), "trace": str(log.with_suffix(".trace"))}))
   manager = subprocess.Popen(["./launch_openpilot.sh"], cwd=SIM_DIR, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
@@ -56,6 +74,8 @@ def drive(name: str, startup: float, log: Path) -> dict:
   process = bridge.run(queue)
   sm = messaging.SubMaster(SERVICES)
   before, during, dm_levels, model_ms = Counter(), Counter(), Counter(), []
+  alerts: list[tuple[float, str]] = []
+  lanes_left: list[tuple[float, int, str]] = []  # when it changed: (seconds, lanes seen to the left, what holds the change)
   engaged_frames = frames = lead_frames = 0
   engaged_at, down = None, []
   begin = time.monotonic()
@@ -75,6 +95,14 @@ def drive(name: str, startup: float, log: Path) -> dict:
         for e in sm['onroadEvents']:
           if e.noEntry or e.softDisable or e.immediateDisable:
             (before if engaged_at is None else during)[str(e.name)] += 1
+      if sm.updated['whiskersLaneChange'] and engaged_at is not None:
+        state = (sm['whiskersLaneChange'].lanesLeft, str(sm['whiskersLaneChange'].waitingFor))
+        if not lanes_left or lanes_left[-1][1:] != state:
+          lanes_left.append((round(now - engaged_at, 1), *state))
+      if sm.updated['selfdriveState'] and engaged_at is not None:
+        text = sm['selfdriveState'].alertText1
+        if not alerts or alerts[-1][1] != text:
+          alerts.append((round(now - engaged_at, 1), text))
       if sm.updated['selfdriveState']:
         if sm['selfdriveState'].active and engaged_at is None:
           engaged_at = now
@@ -103,7 +131,7 @@ def drive(name: str, startup: float, log: Path) -> dict:
     "drive": ended, "lead_seen_share": round(lead_frames / frames, 2) if frames else 0.0,
     "model_ms_median": round(float(np.median(model_ms)), 1) if model_ms else None, "model_hz": round(len(model_ms) / max(frames / 100, 1e-6), 1),
     "dm_messages_by_alert_level": dict(dm_levels), "events_before_engaging": dict(before.most_common(8)), "events_while_driving": dict(during.most_common(6)),
-    "processes_down": down,
+    "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "processes_down": down,
   }
 
 
@@ -117,7 +145,7 @@ def main() -> int:
     result = drive(args.scenario, args.startup, args.log)
   print(json.dumps(result, indent=2))
   ok = (result["engaged_after_s"] is not None and result["engaged_share"] > 0.95 and set(result["dm_messages_by_alert_level"]) == {"none"} and
-        result["drive"].get("reason") == "timeout")
+        result["drive"].get("reason") == "timeout" and abs(result["drive"]["lane_offset_end_m"] - LANE * LANES_MOVED.get(args.scenario, 0)) < 1.0)
   print("PASS" if ok else f"FAIL (manager log: {args.log})")
   return 0 if ok else 1
 

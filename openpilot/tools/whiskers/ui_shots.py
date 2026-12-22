@@ -29,7 +29,7 @@ def main(out: Path) -> None:
   params.put_bool("NavigationEnabled", True, block=True)
   params.put("WhiskersModelStatus", {"mode": "auto", "knav_available": True, "knav_error": "", "initial_model": "stock"}, block=True)
 
-  from openpilot.selfdrive.ui.layouts.main import MainLayout
+  from openpilot.selfdrive.ui.layouts.main import MainLayout, MainState
   from openpilot.selfdrive.ui.layouts.settings.settings import PanelType
   from openpilot.selfdrive.ui.ui_state import device, ui_state
   from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, ResultsDialog, open_search
@@ -55,6 +55,9 @@ def main(out: Path) -> None:
   shot("settings_navigation_empty")
   layout.open_settings(PanelType.WHISKERS)
   shot("settings_whiskers")
+  for item in layout._layouts[MainState.SETTINGS]._panels[PanelType.WHISKERS].instance._lane_changes.values():
+    item._set_description_visible(True)
+  shot("settings_lane_changes")
 
   open_search(lambda place: None)
   shot("search_keyboard")

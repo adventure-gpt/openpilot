@@ -1,48 +1,75 @@
 """Lane changes without a nudge and for the route: what starts one, what holds it, and what must never happen."""
 import random
 import unittest
-from types import SimpleNamespace
 
-from opendbc.car.hyundai.values import HyundaiFlags
+from opendbc.can.packer import CANPacker
+from opendbc.car import Bus, structs
+from opendbc.car.can_definitions import CanData
+from opendbc.car.car_helpers import interfaces
+from opendbc.car.honda.values import CAR as HONDA
+from opendbc.car.hyundai.values import CAR as HYUNDAI, DBC, HyundaiFlags
 from openpilot.cereal import log, messaging
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.desire_helper import LANE_CHANGE_SPEED_MIN, DesireHelper
+from openpilot.whiskers.car_state import LCA_WATCHING, blind_spots_watched, has_blind_spot_sensors
 from openpilot.whiskers.lane_change import (AUTO_SPEED_MIN, CLEAR_STEADY, LEFT, NONE, RIGHT, SETTLE_SECONDS, SIGNAL_STEADY, Guidance, LaneChangeAssist,
-                                            LaneView)
+                                            LaneView, turn_signals_supported)
 
 State = log.LaneChangeState
 OFF, PENDING, CHANGING = State.off, State.preLaneChange, State.laneChangeStarting
 FAST, CITY = 65 * CV.MPH_TO_MS, 30 * CV.MPH_TO_MS
 SETTINGS = ("WhiskersAutoLaneChange", "WhiskersRouteLaneChange", "WhiskersTurnSignals")
-SONATA = SimpleNamespace(brand="hyundai", flags=0, enableBsm=True)
-CAN_SIGNAL = SimpleNamespace(brand="hyundai", flags=int(HyundaiFlags.CANFD_ENABLE_BLINKERS), enableBsm=True)
+
+
+
+def car_params(name: str, fingerprint: dict[int, dict[int, int]], flags: int = 0):
+  """CarParams as modeld reads them: made by the car's own interface, and through a message."""
+  CP = interfaces[name].get_params(name, {bus: fingerprint.get(bus, {}) for bus in range(8)}, [], alpha_long=True, is_release=False, docs=False)
+  CP.flags |= int(flags)
+  return messaging.log_from_bytes(CP.to_bytes(), structs.CarParams)
+
+
+SONATA = car_params(HYUNDAI.HYUNDAI_SONATA, {0: {0x58b: 8}})
+SONATA_NO_SENSORS = car_params(HYUNDAI.HYUNDAI_SONATA, {})
+# LKA steering, blinkers over CAN FD, blind spot sensors
+CAN_SIGNAL = car_params(HYUNDAI.HYUNDAI_IONIQ_6, {0: {0x1ba: 32}, 1: {0x1ba: 32, 0x1cf: 8}, 2: {0x50: 16}, 5: {0x1ba: 32}, 6: {0x50: 16}},
+                        HyundaiFlags.CANFD_ENABLE_BLINKERS)  # which upstream has code for, but sets for no car
+CIVIC = car_params(HONDA.HONDA_CIVIC_2022, {})
 EXIT = [True, True, True, False]  # lanes from left to right at a place where the outer one leaves the route
 
 
 def model(left=True, right=True, left_edge=9.0, right_edge=9.0):
   """What the driving model sees: lines on both sides of the car's lane, and of the lanes beside it if there are any."""
-  line = lambda y: SimpleNamespace(y=[y] * 33)  # noqa: E731
-  return SimpleNamespace(laneLines=[line(-5.4), line(-1.8), line(1.8), line(5.4)], laneLineProbs=[0.9 * left, 0.95, 0.95, 0.9 * right],
-                         roadEdges=[line(-left_edge), line(right_edge)], roadEdgeStds=[0.3, 0.3])
+  msg = messaging.new_message('modelV2').modelV2  # a builder, as modeld passes it
+  msg.laneLines = [{'y': [y] * 33} for y in (-5.4, -1.8, 1.8, 5.4)]
+  msg.laneLineProbs = [0.9 * left, 0.95, 0.95, 0.9 * right]
+  msg.roadEdges = [{'y': [y] * 33} for y in (-left_edge, right_edge)]
+  msg.roadEdgeStds = [0.3, 0.3]
+  return msg
 
 
 def car(signal=NONE, speed=FAST, torque=0.0, blind=(), brake=False, accel=0.0):
-  return SimpleNamespace(vEgo=speed, aEgo=accel, leftBlinker=signal in (LEFT, "hazard"), rightBlinker=signal in (RIGHT, "hazard"), brakePressed=brake,
-                         steeringPressed=torque != 0.0, steeringTorque=torque, leftBlindspot=LEFT in blind, rightBlindspot=RIGHT in blind)
+  return structs.CarState(vEgo=speed, aEgo=accel, leftBlinker=signal in (LEFT, "hazard"), rightBlinker=signal in (RIGHT, "hazard"),
+                          brakePressed=brake, steeringPressed=torque != 0.0, steeringTorque=torque, leftBlindspot=LEFT in blind,
+                          rightBlindspot=RIGHT in blind).as_reader()
 
 
 class Nav:
   """The SubMaster modeld would pass, with an optional route."""
-  def __init__(self, mtype="", modifier="", distance=0.0, motorway=True, guides=(), speed=FAST, text="Exit 12"):
-    names = ('navInstruction', 'whiskersNavState', 'carState')
-    self.valid = dict.fromkeys(names, bool(mtype))
+  def __init__(self, mtype="", modifier="", distance=0.0, motorway=True, guides=(), speed=FAST, text="Exit 12", watched=True):
+    names = ('navInstruction', 'whiskersNavState', 'carState', 'whiskersCarState')
+    self.valid = dict.fromkeys(names, bool(mtype)) | {'whiskersCarState': True}
     self.alive, self.logMonoTime = dict(self.valid), dict.fromkeys(names, 0)
-    self.data = {'navInstruction': SimpleNamespace(maneuverType=mtype, maneuverModifier=modifier, maneuverDistance=distance, maneuverPrimaryText=text),
-                 'whiskersNavState': SimpleNamespace(motorway=motorway, laneGuides=[SimpleNamespace(distance=d, valid=v) for d, v in guides]),
-                 'carState': SimpleNamespace(vEgo=speed)}
+    self.data = {'carState': car(speed=speed)}
+    for name, values in (('navInstruction', {'maneuverType': mtype, 'maneuverModifier': modifier, 'maneuverDistance': distance, 'maneuverPrimaryText': text}),
+                         ('whiskersNavState', {'motorway': motorway, 'laneGuides': [{'distance': d, 'valid': v} for d, v in guides]}),
+                         ('whiskersCarState', {'blindSpotsWatched': watched})):
+      msg = messaging.new_message(name)
+      setattr(msg, name, values)
+      self.data[name] = getattr(msg.as_reader(), name)
 
   def __getitem__(self, name):
     return self.data[name]
@@ -70,6 +97,24 @@ class Case(OpenpilotTestCase):
     msg = messaging.new_message('whiskersLaneChange').whiskersLaneChange
     a.fill(msg)
     return msg
+
+
+class TestCars(unittest.TestCase):
+  def test_what_each_car_can_do(self):
+    can = {name: (has_blind_spot_sensors(CP), turn_signals_supported(CP))
+           for name, CP in (("sonata", SONATA), ("no sensors", SONATA_NO_SENSORS), ("lka steering", CAN_SIGNAL), ("civic", CIVIC))}
+    assert can == {"sonata": (True, False), "no sensors": (False, False), "lka steering": (True, True), "civic": (False, False)}
+
+  def test_sonata_sensors_are_only_trusted_while_they_watch(self):
+    CI = interfaces[SONATA.carFingerprint](SONATA)
+    packer = CANPacker(DBC[SONATA.carFingerprint][Bus.pt])
+    for status in (0, 1, LCA_WATCHING, 3, 1, LCA_WATCHING):
+      for i in range(5):
+        address, dat, bus = packer.make_can_msg("LCA11", 0, {"CF_Lca_Stat": status})
+        CI.update([(i * 20_000_000, [CanData(address, dat, bus)])])
+      assert blind_spots_watched(CI) == (status == LCA_WATCHING), status
+    civic = interfaces[CIVIC.carFingerprint](CIVIC)
+    assert not blind_spots_watched(civic)
 
 
 class TestBlinkerOnly(Case):
@@ -136,14 +181,15 @@ class TestBlinkerOnly(Case):
       assert self.run_for(a, 20.0, car(RIGHT)) == [PENDING]
       assert self.run_for(a, 0.1, car(RIGHT, torque=-1.0))[-1] == CHANGING, "a nudge works as in upstream"
 
-  def test_car_without_blind_spot_sensors_needs_the_nudge(self):
-    a = self.assist("WhiskersAutoLaneChange", CP=SimpleNamespace(brand="hyundai", flags=0, enableBsm=False))
+  def test_blind_spot_sensors_that_do_not_watch_need_the_nudge(self):
+    a = self.assist("WhiskersAutoLaneChange")
+    self.nav = Nav(watched=False)
     self.run_for(a, 2.0, car())
     assert self.run_for(a, 20.0, car(LEFT)) == [PENDING] and str(self.message(a).waitingFor) == "blindSpotSensors"
     assert self.run_for(a, 0.1, car(LEFT, torque=1.0))[-1] == CHANGING
 
   def test_driver_cancels(self):
-    for against in (car(LEFT, torque=-1.0), car(RIGHT), car(torque=-1.0)):
+    for against in (car(LEFT, torque=-1.0), car(RIGHT), car("hazard"), car(torque=-1.0)):
       a = self.assist("WhiskersAutoLaneChange")
       self.run_for(a, 2.0, car())
       assert self.run_for(a, 2.5, car(LEFT))[-1] == CHANGING
@@ -338,6 +384,9 @@ class TestInvariants(Case):
                                    [(rng.uniform(0, 1500), [rng.random() < 0.5 for _ in range(4)])], speed),
                         Nav("turn", rng.choice(["left", "right"]), rng.uniform(-20, 300), False, (), speed)])
       view = model(rng.random() < 0.8, rng.random() < 0.8, rng.choice([2.5, 9.0, 9.0]), rng.choice([2.5, 9.0, 9.0]))
+      watched = rng.random() < 0.8
+      nav.data['whiskersCarState'] = Nav(watched=watched)['whiskersCarState']
+      nav.alive['whiskersCarState'] = watched or rng.random() < 0.5
       active, prob = rng.random() < 0.9, rng.choice([0.0, 0.5, 1.0])
       out += [(carstate, active, prob, view, nav)] * rng.randint(1, 100)
     return out
@@ -351,7 +400,7 @@ class TestInvariants(Case):
 
   def test_what_never_happens(self):
     starts = assisted = 0
-    for seed, CP in enumerate((SONATA, CAN_SIGNAL, SimpleNamespace(brand="honda", flags=0, enableBsm=False))):
+    for seed, CP in enumerate((SONATA, CAN_SIGNAL, SONATA_NO_SENSORS, CIVIC)):
       a = self.assist(*SETTINGS, CP=CP)
       for carstate, active, prob, view, nav in self.sequence(random.Random(seed), 100000):
         before = a.lane_change_state
@@ -367,7 +416,8 @@ class TestInvariants(Case):
         nudged = carstate.steeringPressed and (carstate.steeringTorque > 0) == (side == LEFT)
         if a.assisted:
           assisted += 1
-          assert CP.enableBsm and a.lanes.adjacent(side) and not carstate.brakePressed and not a._steers_against(carstate, side)
+          assert nav['whiskersCarState'].blindSpotsWatched and nav.alive['whiskersCarState']
+          assert a.lanes.adjacent(side) and not carstate.brakePressed and not a._steers_against(carstate, side)
           if carstate.vEgo < AUTO_SPEED_MIN:  # only for the route, and to the left only where nothing can be oncoming
             assert nav['navInstruction'].maneuverType and Guidance.from_messages(nav).side == side
             assert side == RIGHT or nav['whiskersNavState'].motorway
@@ -380,7 +430,7 @@ class TestLaneView(unittest.TestCase):
   def test_counts(self):
     view = LaneView()
     for m, expected in ((model(), (1, 1)), (model(left=False, left_edge=2.5), (0, 1)), (model(right=False), (1, -1)),
-                        (SimpleNamespace(laneLines=[], roadEdges=[], laneLineProbs=[], roadEdgeStds=[]), (-1, -1))):
+                        (messaging.new_message('modelV2').modelV2, (-1, -1))):
       view.update(m)
       assert (view.count[LEFT], view.count[RIGHT]) == expected
 

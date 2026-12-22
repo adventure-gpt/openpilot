@@ -24,8 +24,6 @@ import os
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
-import numpy as np
-
 from opendbc.car.hyundai.values import HyundaiFlags
 from openpilot.cereal import custom, log
 from openpilot.common.constants import CV
@@ -71,17 +69,23 @@ SIGNAL_MANEUVERS = (*OUTER_LANE_MANEUVERS, 'exit roundabout', 'exit rotary')
 LINE_PROB = 0.5
 LANE_WIDTH = (2.6, 4.8)
 EDGE_STD = 1.0
-NEAR_POINTS = slice(5, 11)  # model points about 5 to 20 m ahead
+NEAR_POINTS = range(5, 11)  # model points about 5 to 20 m ahead
 
 
 def turn_signals_supported(CP) -> bool:
-  """Whether openpilot can work this car's turn signals. Upstream has one way to: impersonating the parking-assist computer of
-  some CAN FD Hyundais. The 2020 Sonata isn't one; see docs/whiskerspilot/LANE-CHANGES.md."""
+  """Whether openpilot can work this car's turn signals. Upstream has the code for it on CAN FD Hyundais, by impersonating their
+  parking-assist computer, but turns it on for no car, and there is no known way on the 2020 Sonata: it gets reminders to signal.
+  See docs/whiskerspilot/LANE-CHANGES.md."""
   return CP.brand == "hyundai" and bool(CP.flags & HyundaiFlags.CANFD_ENABLE_BLINKERS)
 
 
 def other(side: str) -> str:
   return {LEFT: RIGHT, RIGHT: LEFT}.get(side, NONE)
+
+
+def near_offset(line) -> float:
+  """How far right of the car a lane line or road edge is, a little ahead."""
+  return sum(line.y[i] for i in NEAR_POINTS) / len(NEAR_POINTS) if len(line.y) > NEAR_POINTS[-1] else math.nan
 
 
 class LaneView:
@@ -91,8 +95,7 @@ class LaneView:
     self.count = {LEFT: -1, RIGHT: -1}  # at least this many; -1 when it can't be told
 
   def update(self, model) -> None:
-    lines = [float(np.mean(line.y[NEAR_POINTS])) if len(line.y) else math.nan for line in model.laneLines]
-    edges = [float(np.mean(edge.y[NEAR_POINTS])) if len(edge.y) else math.nan for edge in model.roadEdges]
+    lines, edges = [near_offset(line) for line in model.laneLines], [near_offset(edge) for edge in model.roadEdges]
     if len(lines) != 4 or len(edges) != 2:
       self.count = {LEFT: -1, RIGHT: -1}
       return
@@ -205,7 +208,8 @@ class Settings:
 class LaneChangeAssist(DesireHelper):
   def __init__(self, CP, params: Params | None = None):
     super().__init__()
-    self.has_blind_spot_sensors = bool(CP.enableBsm) or (PC and bool(os.environ.get("WHISKERS_SIM_BSM")))  # the simulated car has none
+    self.sim_blind_spots = PC and bool(os.environ.get("WHISKERS_SIM_BSM"))  # the simulated car has no sensors
+    self.blind_spots_watched = False
     self.signals_supported = turn_signals_supported(CP)
     self.params = params if params is not None else Params()
     self.settings = Settings()
@@ -218,7 +222,7 @@ class LaneChangeAssist(DesireHelper):
     # the turn signal now on
     self.signal = NONE
     self.signal_time = 0.0
-    self.signal_used = False     # it has started a lane change without a nudge: the next one needs a new signal
+    self.used_signal = NONE      # the one that started the last lane change without a nudge: the next one needs a new signal
     self.signal_ours = False     # it came on because openpilot asked the car to
     self.braked = False
     self.clear_time = 0.0
@@ -254,9 +258,11 @@ class LaneChangeAssist(DesireHelper):
     if signal != self.signal:
       self.signal_ours = signal != NONE and self.controls_signals and signal == self.wanted_signal[0]
       self.signal, self.signal_time = signal, 0.0
-      self.signal_used = self.braked = False
+      self.braked = False
     else:
       self.signal_time += DT_MDL
+    if not (CS.leftBlinker or CS.rightBlinker) or self.signal == other(self.used_signal):
+      self.used_signal = NONE  # hazard lights in between don't make it a new one
     self.braked |= bool(CS.brakePressed)
 
   @staticmethod
@@ -312,13 +318,13 @@ class LaneChangeAssist(DesireHelper):
   def _waiting_for(self, CS, guidance: Guidance) -> str | None:
     """What keeps the signaled lane change from starting without a nudge. None when a nudge is simply how it is done."""
     by_route = self.request == self.signal and self.request_time >= REQUEST_STEADY
-    if not (by_route or (self.settings.auto and not self.signal_used)):
+    if not (by_route or (self.settings.auto and self.signal != self.used_signal)):
       return None
     if by_route and self.request_waits:
       return "exit"
     if not by_route and guidance.signaled_turn(TURN_AHEAD_SECONDS, TURN_AHEAD_DISTANCE, CS.vEgo) == self.signal:
       return "turn"
-    if not self.has_blind_spot_sensors:
+    if not self.blind_spots_watched:
       return "blindSpotSensors"
     if CS.vEgo < (LANE_CHANGE_SPEED_MIN if by_route else AUTO_SPEED_MIN):
       return "speed"
@@ -332,7 +338,9 @@ class LaneChangeAssist(DesireHelper):
 
   def _cancelled(self, CS) -> bool:
     """Whether an assisted lane change has to stop."""
-    if self._steers_against(CS, self.change_side) or self.signal == other(self.change_side):
+    # when the driver switches sides, some cars report both signals for a moment
+    other_signal = CS.rightBlinker if self.change_side == LEFT else CS.leftBlinker
+    if self._steers_against(CS, self.change_side) or other_signal:
       self.declined = True
       return True
     return self.assisted_time < CANCEL_FOR_CAR and self._blind_spot(CS, self.change_side)
@@ -349,6 +357,8 @@ class LaneChangeAssist(DesireHelper):
       return
 
     guidance = Guidance.from_messages(sm)
+    self.blind_spots_watched = self.sim_blind_spots or bool(sm.alive['whiskersCarState'] and sm.valid['whiskersCarState'] and
+                                                            sm['whiskersCarState'].blindSpotsWatched)
     self.lanes.update(model)
     self.since_change += DT_MDL
     self._track_signal(carstate)
@@ -361,12 +371,12 @@ class LaneChangeAssist(DesireHelper):
       self._forget_route()
 
     waiting = self._waiting_for(carstate, guidance) if self.signal != NONE and lateral_active else None
-    clear = self.lanes.adjacent(self.signal) and not self._blind_spot(carstate, self.signal)
+    clear = self.blind_spots_watched and self.lanes.adjacent(self.signal) and not self._blind_spot(carstate, self.signal)
     self.clear_time = self.clear_time + DT_MDL if clear else 0.0
     self.waiting = waiting or "nothing"
-    self.armed = (waiting == "nothing" and self.lane_change_state == LaneChangeState.preLaneChange and
-                  not self._steers_against(carstate, self.signal))
-    go = self.armed and self.signal_time >= SIGNAL_STEADY and self.clear_time >= CLEAR_STEADY and self.since_change >= SETTLE_SECONDS
+    ready = waiting == "nothing" and not self._steers_against(carstate, self.signal)
+    go = (ready and self.lane_change_state == LaneChangeState.preLaneChange and self.signal_time >= SIGNAL_STEADY and
+          self.clear_time >= CLEAR_STEADY and self.since_change >= SETTLE_SECONDS)
 
     CS = SimpleNamespace(vEgo=carstate.vEgo, leftBlinker=carstate.leftBlinker, rightBlinker=carstate.rightBlinker,
                          leftBlindspot=carstate.leftBlindspot, rightBlindspot=carstate.rightBlindspot,
@@ -384,12 +394,14 @@ class LaneChangeAssist(DesireHelper):
     super().update(CS, lateral_active and not cancel, lane_change_prob)
 
     if self.changing and was_pending:
-      self.assisted, self.assisted_time, self.armed = go, 0.0, False
-      self.signal_used |= go
+      self.assisted, self.assisted_time = go, 0.0
+      if go:
+        self.used_signal = self.signal
     elif self.changing:
       self.assisted_time += DT_MDL
     elif was_changing:
       self.assisted, self.since_change = False, 0.0
+    self.armed = ready and self.lane_change_state == LaneChangeState.preLaneChange
 
   def fill(self, message) -> None:
     """The WhiskersLaneChange message, for controlsd (lamps), selfdrived (alerts) and the UI."""

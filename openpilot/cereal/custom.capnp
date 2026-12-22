@@ -66,7 +66,9 @@ struct WhiskersLaneChange @0xf35cc4560bbf6ec2 {
   }
 }
 
-struct CustomReserved3 @0xda96579883444c35 {
+# WhiskersPilot: what the car reports that carState leaves out, from card.
+struct WhiskersCarState @0xda96579883444c35 {
+  blindSpotsWatched @0 :Bool;    # the blind spot sensors are on and working, so no warning means an empty blind spot
 }
 
 struct CustomReserved4 @0x80ae746ee2596b11 {

@@ -21,6 +21,7 @@ from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
+from openpilot.whiskers.car_state import blind_spots_watched
 
 REPLAY = "REPLAY" in os.environ
 
@@ -67,7 +68,7 @@ class Car:
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
     self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents'])
-    self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks'])
+    self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'whiskersCarState'])
 
     self.can_rcv_cum_timeout_counter = 0
 
@@ -216,6 +217,12 @@ class Car:
     cs_send.carState.canErrorCounter = self.can_rcv_cum_timeout_counter
     cs_send.carState.cumLagMs = -self.rk.remaining * 1000.
     self.pm.send('carState', cs_send)
+
+    # WhiskersPilot
+    if self.sm.frame % 10 == 0:
+      whiskers_send = messaging.new_message('whiskersCarState', valid=CS.canValid)
+      whiskers_send.whiskersCarState.blindSpotsWatched = blind_spots_watched(self.CI)
+      self.pm.send('whiskersCarState', whiskers_send)
 
     if RD is not None:
       tracks_msg = messaging.new_message('radarTracks')
