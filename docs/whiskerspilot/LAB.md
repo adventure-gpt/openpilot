@@ -19,12 +19,17 @@ From the openpilot environment (`source .venv/bin/activate`):
 |---|---|---|
 | Unit tests | `python tools/test_runner.py openpilot/whiskers openpilot/selfdrive/navigation` | Fork behavior: DM off, release gate, model selection, routes, phone page, screens |
 | Upstream regression | `python openpilot/selfdrive/test/process_replay/test_processes.py` | Every control process on 16 recorded cars, including a Sonata, against upstream's own output |
-| Stopped and slow cars | `python openpilot/tools/whiskers/lead_scenarios.py` | Whether the planner avoids everything that braking can avoid |
+| Stopped and slow cars | `python openpilot/tools/whiskers/lead_scenarios.py` | Whether the planner avoids everything that braking can avoid, with the usual limit and with Stronger Emergency Braking |
+| panda's safety code | `bash opendbc_repo/opendbc/safety/tests/test.sh` | Every car's limits, with 100% of the lines and branches covered. Run it after any change in `opendbc_repo` |
 | Navigation, end to end | `python openpilot/tools/whiskers/nav_sim.py ...` | A trip through the real navd, mapsd and screen |
 | Model switching | `python openpilot/tools/whiskers/switch_check.py` | Switches only while disengaged |
 | Whole stack, closed loop | `. $WHISKERS_LAB/gpu.env; python openpilot/tools/whiskers/sim_drive.py curves` | All processes together; engages and stays engaged. A result only counts near `model_hz` 20 and `model_late_share` 0: a busy PC (a game, say) starves the model of pictures and the car leaves its lane. Then add `--rate 0.25`: slow motion, every clock in every process alike |
 | Lane changes, closed loop | `sim_drive.py signal`, `signal_two_way`, `signal_off`, `route` | The car changes lanes on a signal alone and for the route, and not on a two-way road or with the settings off |
+| Emergencies, closed loop | `sim_drive.py revealed`, `panic`, each with `--strong-braking` or `--radar gateway` | How hard the Sonata hits a stopped car it sees late, and how openpilot behaves while the car's own emergency braking acts |
 | Install | `openpilot/tools/whiskers/install_rehearsal.sh /tmp/rehearsal` | The device's own install steps against GitHub, then a clean build |
+
+`sim_drive.py` drives a simulated Sonata: real Hyundai CAN messages, with panda's real safety code between openpilot and the car. A run
+fails if panda blocks anything or sees two senders. `--honda` is upstream's simulated Civic, without panda.
 
 In process replay the startup alert's text is the only expected difference. Run it with `WHISKERS_DM=1` to include
 dmonitoringd, whose upstream logic is unchanged when DM is turned back on.
@@ -60,6 +65,10 @@ information. This repository is public: results stay in `$WHISKERS_LAB/results` 
 python openpilot/tools/whiskers/lab/pull_drives.py --host <3X address> --drives 3
 python -m openpilot.tools.whiskers.lab.label_drives
 ```
+
+Two checks that need only the logs, for any Hyundai: `hard_brake_check.py` lists when Stronger Emergency Braking would have stepped in and what
+the car did with firm requests ([BRAKING.md](BRAKING.md)); `aeb_check.py` says whether the car's own emergency braking is on
+([AEB.md](AEB.md)).
 
 `label_drives` works out where the car went at every camera frame from the logs. On a test drive its paths agree with GPS to
 about 0.7 m five seconds ahead, GPS error included. openpilot.distill's localizer needs a comma four; this one works on a 3X.

@@ -114,3 +114,9 @@ and the branch is pushed. Anything not done is a real external blocker, written 
   `MapboxToken` param.
 - Training and fine-tuning are a far-out goal. The lab stays working; no long training runs. The
   order is: installable fork, navigation, next features.
+- **Stronger braking, approved later the same day.** openpilot, opendbc and panda may allow the Sonata more than 3.5 m/s² if it clearly
+  improves stopped cars and changes no other drive; opt-in if it is a tradeoff. This is the one exception to "keep panda safety
+  limits intact". Every other panda limit stays.
+- **The Sonata's own AEB while openpilot controls the speed**, also approved: study it, prototype what can be done off-car, and write down
+  what the operator has to supply. It isn't claimed to work until it has been tested on the car. This replaces "Factory AEB being
+  disabled is accepted" as the goal, not as today's fact.

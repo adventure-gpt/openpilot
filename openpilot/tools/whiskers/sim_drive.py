@@ -52,7 +52,7 @@ SCENARIOS = {
   # emergencies: traffic ahead changes lanes and there is a stopped car, and a car ahead that brakes as hard as it can
   "revealed": {"road": STRAIGHT, "speed": 20., "lead": [(0, 0.)], "lead_gap": 260., "reveal": 65., "seconds": 25.},
   "panic": {"road": STRAIGHT, "speed": 20., "lead": [(0, 20.), (7, 20.), (10, 0.)], "lead_gap": 32., "seconds": 25.},
-  # the brake test of docs/whiskerspilot/BRAKING.md, with --strong-braking
+  # the brake test of docs/whiskerspilot/BRAKING.md. It needs --strong-braking
   "brake_test": {"road": [(4000, 0)], "speed": 11., "lead": None, "lead_gap": 0., "seconds": 125.},
   # the driver signals and never touches the wheel: with the setting on the car changes lanes, with it off it stays
   "signal": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 35., "signals": [(12., 14., "left")]},
@@ -89,7 +89,6 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     params.put_bool(param, True, block=True)
   params.put_bool("WhiskersStrongBraking", strong_braking, block=True)
   params.put_bool("WhiskersRadarOnCameraSide", radar == "camera", block=True)
-  params.put_bool("LongitudinalManeuverMode", name == "brake_test", block=True)
   if name in LANE_CHANGE_PARAMS and honda:
     os.environ["WHISKERS_SIM_BSM"] = "1"
   if name in ("signal", "signal_two_way"):
@@ -110,7 +109,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   alerts: list[tuple[float, str]] = []
   lanes_left: list[tuple[float, int, str]] = []  # when it changed: (seconds, lanes seen to the left, what holds the change)
   engaged_frames = frames = lead_frames = 0
-  engaged_at, down = None, []
+  engaged_at, down, manager_up = None, [], False
   brakes_for: Counter = Counter()  # what the planner braked for
   begin = time.monotonic()
   try:
@@ -128,6 +127,9 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
         plan = sm['longitudinalPlan']
         brakes_for["hard braking" if plan.aTarget < ACCEL_MIN - 1e-3 else str(plan.longitudinalPlanSource)] += 1
       if sm.updated['managerState']:
+        if name == "brake_test" and not manager_up:  # the manager clears it when it starts
+          params.put_bool("LongitudinalManeuverMode", True, block=True)
+        manager_up = True
         down = sorted(p.name for p in sm['managerState'].processes if p.shouldBeRunning and not p.running)
       if sm.updated['onroadEvents']:
         for e in sm['onroadEvents']:
@@ -204,7 +206,8 @@ def main() -> int:
   print(json.dumps(result, indent=2))
   end = result["drive"]
   panda = end.get("car") or {}
-  ok = (result["engaged_after_s"] is not None and result["engaged_share"] > 0.95 and set(result["dm_messages_by_alert_level"]) == {"none"} and
+  braked = args.scenario != "brake_test" or panda.get("hardest_request", 0.0) < -5.9
+  ok = (braked and result["engaged_after_s"] is not None and result["engaged_share"] > 0.95 and set(result["dm_messages_by_alert_level"]) == {"none"} and
         end.get("reason") in (("timeout", "collision") if args.scenario in EMERGENCIES else ("timeout",)) and
         abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(args.scenario, 0)) < 1.0 and not panda.get("blocked") and not panda.get("relay_malfunction"))
   print("PASS" if ok else f"FAIL (manager log: {args.log})")

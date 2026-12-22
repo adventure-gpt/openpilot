@@ -8,9 +8,11 @@ Install URL: `installer.comma.ai/adventure-gpt/whiskerspilot`
 ## Base
 
 Official openpilot `master` at `9633d1b` (2026-12-20, 1.0.1-dev). `release-tizi` is not needed: master runs on the 3X, targets
-the same AGNOS 20.8, and its only hardware differences from `release-tizi` are prebuilt binaries. `panda`, `opendbc` and every
-other submodule are upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openpilot/selfdrive/ui/whiskers`
-and `openpilot/tools/whiskers`; upstream files carry small hooks marked "WhiskersPilot".
+the same AGNOS 20.8, and its only hardware differences from `release-tizi` are prebuilt binaries. `opendbc` is our own public fork,
+[adventure-gpt/opendbc](https://github.com/adventure-gpt/opendbc/tree/whiskerspilot): upstream's `66b4002` plus the Hyundai changes for
+stronger braking and for keeping the radar on. panda's firmware takes its safety code from there. `panda` and every other submodule are
+upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openpilot/selfdrive/ui/whiskers` and
+`openpilot/tools/whiskers`; upstream files carry small hooks marked "WhiskersPilot".
 
 ## What works, and how it was checked
 
@@ -18,7 +20,9 @@ and `openpilot/tools/whiskers`; upstream files carry small hooks marked "Whisker
 |---|---|---|
 | Driver monitoring off | Done | dmonitoringd publishes a neutral, valid state; the DM model doesn't run while driving; the cabin camera isn't required. Unit, live-process and closed-loop tests: no DM alert, lockout or slowdown. Settings, Whiskers turns it back on. |
 | Release gate removed | Done | Developer toggles never hidden or cleared. The test fails against upstream's logic. |
-| openpilot longitudinal | On by default | Available and enabled for the Sonata's CarParams. Factory AEB is off while it is on. |
+| openpilot longitudinal | On by default | Available and enabled for the Sonata's CarParams. Factory AEB is off while it is on, until the hardware of the next row is in. |
+| Factory AEB with openpilot longitudinal | Prototype, **needs hardware, not working in the car** | The radar has to stay on with only its cruise messages held back: by a gateway in its wires, or by panda if its wires move to the camera side. openpilot, panda and the simulated car handle both; the gateway's logic passed on 124 minutes of real Sonata messages, and its red panda firmware builds. No hardware has run it. What is needed from the operator, in order: [AEB.md](docs/whiskerspilot/AEB.md). |
+| Stronger Emergency Braking | Done, off by default | Up to 6 m/s² instead of 3.5, only when 3.5 doesn't avoid the car ahead. In 60 simulated late sightings of a stopped car it avoids 10 of 29 hits; whole-stack, a stopped car that appears 65 m ahead at 45 mph is hit at 4 to 7 mph instead of 27. Every ordinary drive is the same with it on and off. panda's 4,089 safety tests pass with full coverage, and it never blocked anything. Off by default because no log shows this car's brake controller following more than about 4 m/s². The brake test that settles it: [BRAKING.md](docs/whiskerspilot/BRAKING.md). |
 | Everything else unchanged | Verified | Process replay: car interface, controls and planner on 16 recorded cars, and all the other processes on two of them, one a Sonata. Identical to upstream except the startup alert's text. modeld with the stock model: identical, zero tolerance. |
 | Navigation | Done | Search on the 3X or a phone, routes without an account, offline maps, turn-by-turn panel, rerouting. Whole trips through the real navd, mapsd and screen, with a simulated GPS and a missed turn. |
 | Route following | Works off-car, experimental | comma's k-model runs in the real modeld. Between GPS fixes the map and the distance to the turn move on with the car, which makes up for most of a late GPS. Tested on recorded real intersections with right, wrong and no routes: the route changes what it plans, and a wrong route can lead it the wrong way. Results are private, see LAB.md. |
@@ -28,8 +32,8 @@ and `openpilot/tools/whiskers`; upstream files carry small hooks marked "Whisker
 | Turn signals for the route | Reminders work; real signals staged | No known way to work the Sonata's lamps, so it reminds the driver. The path that would work them is tested up to controlsd's request, for a car with upstream's (unused) support. `signal_finder.py` looks for a way in drive logs, without sending anything. |
 | Mapbox | Works | With the operator's token, live: search with businesses, routes with traffic, rerouting, lanes. Entered on the phone page and checked before it is saved, in the `MapboxToken` param. For tests on the PC it is in `C:\Users\brobb\.config\whiskerspilot\mapbox.token` and, in WSL, `/root/.config/whiskerspilot/mapbox.token`: never in git. |
 | Model switching | Done | Only while disengaged. Falls back to the stock model if the k-model is missing, fails to build, errors, crashes modeld, or can't hold the frame rate. |
-| Stopped and slow cars | Characterized | The planner stops within about 1 m of what the allowed 3.5 m/s² permits. Harder braking ahead than that needs the driver. |
-| Whole stack, closed loop | Passes | Straight, curves, following, a stopping car, a stopped car and the lane changes, re-run on 2026-12-22 after the lane change work with the model at 19.4 to 20 Hz: stays engaged, within 0.31 m of the lane's middle in curves, and stops 3.7 to 7 m short. Earlier failures that night came from a busy PC: the same code, starved of pictures (9 Hz), leaves the lane. The simulator now reports late pictures, and `--rate 0.25` runs it in slow motion so that a busy PC doesn't matter. In runs where the PC still dropped single pictures, openpilot briefly said "TAKE CONTROL IMMEDIATELY", up to five or so times in a drive; upstream's code does that for one dropped picture. Runs without drops had no such alert. Whether the 3X drops any is for the device to show. |
+| Stopped and slow cars | Characterized | The planner stops within about 1 m of what the allowed 3.5 m/s² permits, now with the brake delay measured on public logs of nine Sonatas. Harder braking ahead than that needs the driver, or the setting above. Seeing a stopped car in time remains the weak spot; neither changes that. |
+| Whole stack, closed loop | Passes | A simulated Sonata over real Hyundai CAN messages, with panda's real safety code in between. Straight, curves, following, a stopping car, a stopped car, lane changes on a signal and for the route, re-run on 2026-12-22 on the final braking and AEB code, with Stronger Emergency Braking off and on: stays engaged, within 0.3 m of the lane's middle in curves, stops 5 to 7 m short, panda blocks nothing. A busy PC starves the model of pictures and breaks any run, so most of these ran in slow motion (`--rate 0.25`: every clock slowed alike, 19 to 20 pictures a second by those clocks). At full speed: the stopped car and the late-sighted one, off and on, at 19.3 to 20 Hz. In runs where the PC still dropped single pictures, openpilot briefly said "TAKE CONTROL IMMEDIATELY"; upstream's code does that for one dropped picture. Runs without drops had no such alert. Whether the 3X drops any is for the device to show. |
 | Installation | Rehearsed | The installer's own steps against GitHub, then a clean build and tests. |
 | Evaluation and training | Working | Route-following evaluation, drive import and labelling, fine-tuning of the device's own model file, and comma's world model running on the desktop GPU. Closed-loop training isn't connected yet. See [LAB.md](docs/whiskerspilot/LAB.md). |
 
@@ -42,6 +46,7 @@ and `openpilot/tools/whiskers`; upstream files carry small hooks marked "Whisker
 3. GPS quality, and how fast the first fix comes.
 4. Screen smoothness with the map open. On the PC a map redraw takes about 10 ms, ten times a second at most.
 5. The Sonata itself: fingerprint, harness, steering, longitudinal feel, and the dash after AEB is disabled.
+   Whether it brakes harder than 4 m/s² when asked, and whether its emergency braking works with the radar kept on.
 6. Any real driving, above all the k-model's. comma calls it an experiment.
 7. The seller's cable, and whether the mount can be reused.
 8. Lane changes in traffic: how the blind spot sensors behave, and what the car reports when its blind spot system is off.
@@ -57,6 +62,7 @@ and `openpilot/tools/whiskers`; upstream files carry small hooks marked "Whisker
   from far behind. The lane change settings leave those to the driver.
 - If the route model fails while driving, openpilot says so, hands control back, and continues on the stock model.
 - openpilot can't put the Sonata's turn signals on.
+- Stronger Emergency Braking doesn't look behind the car.
 - The free OpenStreetMap routing has no live traffic. Mapbox does, with a token.
 - Navigation text is English only.
 - comma may refuse uploads or connect features from a build without driver monitoring. Driving doesn't depend on them.
@@ -66,8 +72,9 @@ and `openpilot/tools/whiskers`; upstream files carry small hooks marked "Whisker
 ## Next
 
 1. Day zero, in the order of DAY-ZERO.md, and send the logs back.
-2. With his own drives: re-run the route evaluation on roads he uses, and measure the Sonata's real brake delay for
-   `lead_scenarios.py`.
-3. Look in his first logs for how the Sonata's turn signals and blind spot status work.
-4. Later: connect the fine-tuning to comma's public world model for closed-loop training. A far-out goal, not a current one.
-5. Surround cameras and LiDAR: not started.
+2. With his own drives: `aeb_check.py` and `hard_brake_check.py` first, then the brake test. Re-run the route evaluation on roads he uses,
+   and put his car's own brake delay into `lead_scenarios.py`.
+3. AEB: the radar's part number, plug and wiring diagram decide which hardware to buy. The list is in AEB.md.
+4. Look in his first logs for how the Sonata's turn signals and blind spot status work.
+5. Later: connect the fine-tuning to comma's public world model for closed-loop training. A far-out goal, not a current one.
+6. Surround cameras and LiDAR: not started.

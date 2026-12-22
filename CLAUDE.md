@@ -33,10 +33,15 @@ instruction:
   requires it. Record the choice in `STATUS.md`.
 - Driver monitoring is disabled intentionally and robustly in this fork. Mr One's approach is
   prior art; see `docs/whiskerspilot/RESEARCH-DM.md`. The operator has authorized this. Panda
-  safety limits stay intact.
+  safety limits stay intact, with one approved exception: up to 6 m/s² of braking for the Sonata,
+  opt-in ("Stronger Emergency Braking", see `docs/whiskerspilot/BRAKING.md`).
 - openpilot longitudinal for the Sonata (alpha longitudinal) is wanted. The release-channel
   gate that hides the developer toggles is removed in the fork. Factory AEB being disabled
-  when openpilot longitudinal is on is accepted.
+  when openpilot longitudinal is on is accepted for now, but the operator wants it kept: that takes
+  hardware at the radar, see `docs/whiskerspilot/AEB.md`. Never claim it works before a car test.
+- `opendbc_repo` is our public fork `adventure-gpt/opendbc`, branch `whiskerspilot`. Push it before
+  the commit in this repository that points to it, and run `opendbc/safety/tests/test.sh` after any
+  change there: panda's firmware is built from it.
 - Navigation must actually work on the 3X: route/UI/destination on the big 3X UI and
   route-conditioned driving built on the public `nav_model`/`k-model` work. The old 0.9
   "Navigate on openpilot" behavior is the baseline; CarrotPilot is a reference, not the base.

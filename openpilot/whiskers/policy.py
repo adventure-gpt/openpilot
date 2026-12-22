@@ -8,10 +8,12 @@ Departures (all approved by the operator, see BRIEF.md / docs/whiskerspilot/):
 
 * Driver monitoring is off. dmonitoringd publishes a neutral, valid driverMonitoringState instead of running the
   policy, dmonitoringmodeld does not run, and the cabin camera is not a safety-relevant input. It can be turned
-  back on with the WhiskersDriverMonitoring param. Panda safety limits are untouched.
+  back on with the WhiskersDriverMonitoring param. No panda safety limit depends on it.
 * The release-channel gate is gone: developer features (openpilot longitudinal alpha, maneuver modes, navigation)
   are never hidden and DEVELOPMENT_ONLY params are never cleared, whatever the branch is called.
 * openpilot longitudinal (alpha) and navigation default to on (params_keys.h defaults).
+* Opt-in, off by default: braking up to 6 m/s^2 when 3.5 doesn't avoid the car ahead (hard_brake.py). It is the one panda limit that
+  differs from upstream's, in our opendbc fork, and only while the setting is on.
 """
 from __future__ import annotations
 

@@ -46,7 +46,7 @@ If the build fails, the error stays on screen. Take a photo of it; that is what 
 - Settings, Navigation, **Set From Your Phone**: scan the code and search for an address.
 - On the same phone page, open **Mapbox** at the bottom and paste your token (it starts with `pk.`). It should then say
   "token saved". Routes will know about traffic and search will find businesses.
-- Leave the three lane change settings in Settings, Whiskers **off** for now. They come last, in step 9.
+- Leave the three lane change settings and Stronger Emergency Braking in Settings, Whiskers **off** for now. They come last, in steps 9 and 10.
 - Offline maps: see [NAVIGATION.md](NAVIGATION.md). Optional if the 3X is registered with comma, whose map it then uses. Without any map,
   a lane change to the left always takes a nudge.
 
@@ -58,7 +58,7 @@ through the windshield.
 Ignition on, parked, brake held:
 
 - [ ] The 3X wakes and shows the road.
-- [ ] No "Car Unrecognized" message. If there is one, stop here and copy the logs (step 10).
+- [ ] No "Car Unrecognized" message. If there is one, stop here and copy the logs (step 11).
 - [ ] No warning lights on the dash that weren't there before. A warning about forward safety is **expected** while
       openpilot longitudinal is on.
 - [ ] Settings, Whiskers, Route Model says **Ready**. Anything else is the reason it isn't; the car still drives on the
@@ -76,6 +76,9 @@ Purpose: prove the harness, camera calibration and steering, with the car's own 
 - [ ] Turning the wheel yourself always wins, easily.
 - [ ] Brake and cancel both disengage immediately.
 - [ ] No driver-monitoring alerts at any point.
+
+This drive is also what Claude needs to work on keeping the car's emergency braking on later: make it at least 20 minutes, and while parked
+with the engine on switch Forward Safety off and on once in the car's Driver Assistance settings. The rest of that list is in [AEB.md](AEB.md).
 
 ## 6. Drive 2: openpilot gas and brake
 
@@ -139,7 +142,12 @@ Two things to record for Claude, parked, engine on:
 - Signal left five times, then right five times, a few seconds each, ten seconds apart. Claude looks for how the signals work.
 - Switch the blind spot system off in the car's own menu, drive a block, and switch it back on. Claude checks that openpilot notices.
 
-## 10. Getting data back to Claude
+## 10. The brake test, if you want Stronger Emergency Braking
+
+It lets openpilot brake almost twice as hard when nothing less avoids the car ahead. Nobody knows yet whether the Sonata follows. The test on an
+empty road that answers it, and what to look for: [BRAKING.md](BRAKING.md#the-brake-test). Leave the setting off until it has been done.
+
+## 11. Getting data back to Claude
 
 On the PC, with the 3X on the same Wi-Fi and SSH on (Settings, Network shows its address):
 
@@ -153,21 +161,22 @@ Tell Claude the time something happened and what you expected.
 
 From simulation of this car's planner, control loop and limits (`openpilot/tools/whiskers/lead_scenarios.py`):
 
-- openpilot may brake at 3.5 m/s² at most. That is firm braking, not an emergency stop, which is about twice as hard.
+- openpilot may brake at 3.5 m/s² at most. That is firm braking, not an emergency stop, which is about twice as hard. (6 with
+  Stronger Emergency Braking, once your car has shown it follows.)
 - To stop for a stopped car it has to **see it** this far ahead:
 
   | Speed | Distance | Time |
   |---|---|---|
-  | 25 mph | 31 m | 2.8 s |
-  | 35 mph | 53 m | 3.4 s |
-  | 45 mph | 80 m | 4.0 s |
-  | 55 mph | 113 m | 4.6 s |
-  | 65 mph | 152 m | 5.2 s |
+  | 25 mph | 28 m | 2.5 s |
+  | 35 mph | 49 m | 3.1 s |
+  | 45 mph | 75 m | 3.7 s |
+  | 55 mph | 108 m | 4.4 s |
+  | 65 mph | 145 m | 5.0 s |
 
 - The Sonata's steering motor is limited, and so is what panda lets openpilot ask of it. Sharp turns may need your hands.
 - Seeing stopped cars late is a known weak spot of these systems. Comma's own number for its small model on
   stopped cars was low.
-- If the car ahead brakes hard from 45 mph (5 m/s²) at a normal following distance, openpilot hits it at about 20 mph
+- If the car ahead brakes hard from 45 mph (5 m/s²) at a normal following distance, openpilot hits it at about 19 mph
   unless **you** brake. Full braking at the allowed limit would hit it too; only you can brake harder.
 
 ## Going back to stock
