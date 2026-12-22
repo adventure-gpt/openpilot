@@ -2,12 +2,14 @@
 """Drive the whole stack in a closed loop on the desk and report what happened.
 
 Real processes: manager, modeld (on the PC's GPU), radard, plannerd, controlsd, card, selfdrived, locationd,
-calibrationd and WhiskersPilot's dmonitoringd. Simulated: the cameras, the car (a Honda, as in upstream's simulator) and
-the road (simple_world.py).
+calibrationd and WhiskersPilot's dmonitoringd. Simulated: the cameras, the road (simple_world.py) and the car: a Sonata with
+panda's real safety code between it and openpilot (sonata_car.py), or upstream's Honda.
 
   . $WHISKERS_LAB/gpu.env       # LD_LIBRARY_PATH for CUDA, see docs/whiskerspilot/LAB.md
   python openpilot/tools/whiskers/sim_drive.py curves
   python openpilot/tools/whiskers/sim_drive.py stopped --log /tmp/sim.log
+  python openpilot/tools/whiskers/sim_drive.py revealed --strong-braking   # Stronger Emergency Braking on
+  python openpilot/tools/whiskers/sim_drive.py revealed --radar gateway    # the radar and its AEB stay on
 
 This shows that the pieces work together, engage and stay engaged with driver monitoring off. It is not evidence of how
 the Sonata drives: the pictures are drawings, and the driving model learned from real video.
@@ -30,6 +32,7 @@ os.environ["BLOCK"] = "soundd"  # no audio device
 
 import numpy as np
 
+from opendbc.car.interfaces import ACCEL_MIN
 from openpilot.cereal import messaging
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
@@ -37,7 +40,7 @@ from openpilot.common.prefix import OpenpilotPrefix
 
 SIM_DIR = Path(BASEDIR) / "openpilot/tools/sim"
 SERVICES = ['selfdriveState', 'onroadEvents', 'managerState', 'driverMonitoringState', 'carState', 'modelV2', 'whiskersModelState', 'radarState',
-            'whiskersLaneChange']
+            'whiskersLaneChange', 'longitudinalPlan']
 LANE = 3.6
 STRAIGHT = [(1000, 0)]
 SCENARIOS = {
@@ -46,6 +49,11 @@ SCENARIOS = {
   "follow": {"road": STRAIGHT, "speed": 20., "lead": [(0, 20.), (8, 20.), (14, 12.), (22, 12.), (28, 20.)], "lead_gap": 35., "seconds": 40.},
   "stopping": {"road": STRAIGHT, "speed": 15., "lead": [(0, 15.), (6, 15.), (14, 0.)], "lead_gap": 30., "seconds": 30.},
   "stopped": {"road": STRAIGHT, "speed": 15., "lead": [(0, 15.), (0.1, 0.)], "lead_gap": 170., "seconds": 30.},
+  # emergencies: traffic ahead changes lanes and there is a stopped car, and a car ahead that brakes as hard as it can
+  "revealed": {"road": STRAIGHT, "speed": 20., "lead": [(0, 0.)], "lead_gap": 260., "reveal": 65., "seconds": 25.},
+  "panic": {"road": STRAIGHT, "speed": 20., "lead": [(0, 20.), (7, 20.), (10, 0.)], "lead_gap": 32., "seconds": 25.},
+  # the brake test of docs/whiskerspilot/BRAKING.md, with --strong-braking
+  "brake_test": {"road": [(4000, 0)], "speed": 11., "lead": None, "lead_gap": 0., "seconds": 125.},
   # the driver signals and never touches the wheel: with the setting on the car changes lanes, with it off it stays
   "signal": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 35., "signals": [(12., 14., "left")]},
   "signal_off": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 35., "signals": [(12., 14., "left")]},
@@ -57,6 +65,7 @@ SCENARIOS = {
 }
 LANE_CHANGE_PARAMS = {"signal": ["WhiskersAutoLaneChange"], "signal_two_way": ["WhiskersAutoLaneChange"], "route": ["WhiskersRouteLaneChange"]}
 LANES_MOVED = {"signal": -1, "route": -1}  # where the car should be at the end; 0 for the others
+EMERGENCIES = ("revealed", "panic")  # the usual limit can't avoid these, so a collision is a result and not a failure
 
 
 def write_sim_map(path: Path, one_way: bool) -> None:
@@ -71,14 +80,17 @@ def write_sim_map(path: Path, one_way: bool) -> None:
   write_map(path, [(np.array(points), {"kind": "highway", "kind_detail": "trunk"} | ({"oneway": "yes"} if one_way else {}))])
 
 
-def drive(name: str, startup: float, log: Path) -> dict:
+def drive(name: str, startup: float, log: Path, honda: bool = False, strong_braking: bool = False, radar: str = "stock") -> dict:
   from openpilot.tools.sim.bridge.common import QueueMessageType
   from openpilot.tools.whiskers.simple_world import Road, SimpleBridge
   scenario = SCENARIOS[name]
   params = Params()
   for param in LANE_CHANGE_PARAMS.get(name, []):
     params.put_bool(param, True, block=True)
-  if name in LANE_CHANGE_PARAMS:
+  params.put_bool("WhiskersStrongBraking", strong_braking, block=True)
+  params.put_bool("WhiskersRadarOnCameraSide", radar == "camera", block=True)
+  params.put_bool("LongitudinalManeuverMode", name == "brake_test", block=True)
+  if name in LANE_CHANGE_PARAMS and honda:
     os.environ["WHISKERS_SIM_BSM"] = "1"
   if name in ("signal", "signal_two_way"):
     write_sim_map(log.with_suffix(".pmtiles"), one_way=name == "signal")
@@ -86,8 +98,10 @@ def drive(name: str, startup: float, log: Path) -> dict:
   if "route" in scenario:
     os.environ["BLOCK"] += ",navd,mapsd"  # simple_world.py speaks for navd
   out = open(log, "wb")
-  bridge = SimpleBridge(**(scenario | {"road": Road(scenario["road"]), "trace": str(log.with_suffix(".trace"))}))
-  manager = subprocess.Popen(["./launch_openpilot.sh"], cwd=SIM_DIR, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+  bridge = SimpleBridge(sonata=not honda, radar_wiring=radar,
+                        **(scenario | {"road": Road(scenario["road"]), "trace": str(log.with_suffix(".trace"))}))
+  manager = subprocess.Popen(["./launch_openpilot.sh"], cwd=SIM_DIR, stdout=out, stderr=subprocess.STDOUT, start_new_session=True,
+                             env=os.environ | {"FINGERPRINT": "HONDA_CIVIC_2022" if honda else "HYUNDAI_SONATA"})
   queue = Queue()
   process = bridge.run(queue)
   sm = messaging.SubMaster(SERVICES)
@@ -97,6 +111,7 @@ def drive(name: str, startup: float, log: Path) -> dict:
   lanes_left: list[tuple[float, int, str]] = []  # when it changed: (seconds, lanes seen to the left, what holds the change)
   engaged_frames = frames = lead_frames = 0
   engaged_at, down = None, []
+  brakes_for: Counter = Counter()  # what the planner braked for
   begin = time.monotonic()
   try:
     while process.is_alive():
@@ -109,6 +124,9 @@ def drive(name: str, startup: float, log: Path) -> dict:
       if sm.updated['modelV2'] and engaged_at is not None:
         model_ms.append(sm['modelV2'].modelExecutionTime * 1e3)
         model_t.append(sm.logMonoTime['modelV2'] * 1e-9)
+      if sm.updated['longitudinalPlan'] and engaged_at is not None and sm['longitudinalPlan'].aTarget < -0.5 and sm['carState'].vEgo > 0.5:
+        plan = sm['longitudinalPlan']
+        brakes_for["hard braking" if plan.aTarget < ACCEL_MIN - 1e-3 else str(plan.longitudinalPlanSource)] += 1
       if sm.updated['managerState']:
         down = sorted(p.name for p in sm['managerState'].processes if p.shouldBeRunning and not p.running)
       if sm.updated['onroadEvents']:
@@ -154,7 +172,7 @@ def drive(name: str, startup: float, log: Path) -> dict:
     "model_gap_max_s": round(float(np.diff(model_t).max()), 2) if len(model_t) > 1 else None,
     "model_late_share": round(float(sum(g for g in np.diff(model_t) if g > 0.15) / max(model_t[-1] - model_t[0], 1e-6)), 3) if len(model_t) > 1 else None,
     "dm_messages_by_alert_level": dict(dm_levels), "events_before_engaging": dict(before.most_common(8)), "events_while_driving": dict(during.most_common(6)),
-    "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "processes_down": down,
+    "braked_for": dict(brakes_for.most_common()), "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "processes_down": down,
   }
 
 
@@ -173,15 +191,22 @@ def main() -> int:
   p.add_argument("scenario", choices=list(SCENARIOS))
   p.add_argument("--startup", type=float, default=120)
   p.add_argument("--log", type=Path, default=Path("/tmp/whiskers_sim.log"))
+  p.add_argument("--honda", action="store_true", help="upstream's simulated Honda, without panda's safety code")
+  p.add_argument("--strong-braking", action="store_true", help="Stronger Emergency Braking on")
+  p.add_argument("--radar", choices=("stock", "gateway", "camera"), default="stock",
+                 help="how the radar is wired: with a gateway or on the camera side of the harness it and its emergency braking stay on")
   p.add_argument("--rate", type=float, default=1.0, help="slow motion for a busy PC, such as 0.4: see model_hz, which should be 20")
   args = p.parse_args()
   if args.rate < 1.0 and "SLOW_CLOCK_RATE" not in os.environ:
     slow_down(args.rate)
   with OpenpilotPrefix():
-    result = drive(args.scenario, args.startup, args.log)
+    result = drive(args.scenario, args.startup, args.log, args.honda, args.strong_braking, args.radar)
   print(json.dumps(result, indent=2))
+  end = result["drive"]
+  panda = end.get("car") or {}
   ok = (result["engaged_after_s"] is not None and result["engaged_share"] > 0.95 and set(result["dm_messages_by_alert_level"]) == {"none"} and
-        result["drive"].get("reason") == "timeout" and abs(result["drive"]["lane_offset_end_m"] - LANE * LANES_MOVED.get(args.scenario, 0)) < 1.0)
+        end.get("reason") in (("timeout", "collision") if args.scenario in EMERGENCIES else ("timeout",)) and
+        abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(args.scenario, 0)) < 1.0 and not panda.get("blocked") and not panda.get("relay_malfunction"))
   print("PASS" if ok else f"FAIL (manager log: {args.log})")
   return 0 if ok else 1
 

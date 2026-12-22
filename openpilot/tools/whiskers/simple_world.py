@@ -17,6 +17,8 @@ import numpy as np
 
 from opendbc.car.honda.interface import CarInterface
 from opendbc.car.honda.values import CAR
+from opendbc.car.hyundai.interface import CarInterface as HyundaiInterface
+from opendbc.car.hyundai.values import CAR as HYUNDAI
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.cereal import messaging
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
@@ -29,6 +31,7 @@ LANE = 3.6
 CAR_WIDTH, CAR_HEIGHT, CAR_LENGTH = 1.85, 1.45, 4.7
 FRONT = 1.7  # camera to front bumper
 STEER_LAG, ACCEL_LAG = 0.12, 0.25
+SONATA_ACCEL_LAG = 0.4  # measured, see lead_scenarios.py
 FAR = 260.0
 DRAW_W, DRAW_H = W // 2, H // 2  # drawn at half size and enlarged, to keep up with 20 Hz on a CPU
 
@@ -66,13 +69,19 @@ class Road:
 
 class SimpleWorld(World):
   def __init__(self, status_q, road: Road, speed: float, lead: list[tuple[float, float]] | None, lead_gap: float, seconds: float,
-               trace: str | None = None, signals: list[tuple[float, float, str]] | None = None, route: dict | None = None):
+               trace: str | None = None, signals: list[tuple[float, float, str]] | None = None, route: dict | None = None,
+               reveal: float | None = None, sonata: bool = False):
     """lead: (seconds after engaging, speed) breakpoints for the car ahead, or None. signals: when the driver holds the turn
     signal, (from, to, side) in seconds after engaging. route: the next maneuver as navd would describe it, with a driver who
-    signals when asked to."""
+    signals when asked to. reveal: the car ahead can't be seen until it is this close, as when traffic in between changes lanes."""
     super().__init__(True)
     self.status_q, self.road, self.seconds, self.trace = status_q, road, seconds, trace
-    self.VM = VehicleModel(CarInterface.get_non_essential_params(CAR.HONDA_CIVIC_2022))
+    self.car = None  # a SonataCar, when the bridge uses one
+    self.reveal = reveal
+    self.VM = VehicleModel(HyundaiInterface.get_non_essential_params(HYUNDAI.HYUNDAI_SONATA) if sonata else
+                           CarInterface.get_non_essential_params(CAR.HONDA_CIVIC_2022))
+    self.accel_lag = SONATA_ACCEL_LAG if sonata else ACCEL_LAG
+    self.lead_v = 0.0
     self.lead, self.lead_s = lead, 20.0 + FRONT + lead_gap
     self.s, self.offset = 20.0, 0.0
     self.xy, self.yaw = road.at(self.s), float(road.heading[20])
@@ -117,9 +126,11 @@ class SimpleWorld(World):
       wanted_accel = 0.0
       wanted_steer = math.degrees(self.VM.get_steer_from_curvature(-self._road_curvature(), max(self.v, 1.0), 0.0))
       wanted_steer += 6.0 * self.offset + 60.0 * (self.yaw - float(np.interp(self.s, np.arange(len(self.road.heading)), self.road.heading)))
+    elif self.car is not None:
+      wanted_accel, wanted_steer = self.car.accel, self.car.steering_angle(self.v)
     else:
       wanted_accel, wanted_steer = float(throttle_out) * 1.6 - float(brake_out) * 4.0, float(steer_angle)  # the bridge's scaling
-    self.a += (wanted_accel - self.a) * min(dt / ACCEL_LAG, 1.0)
+    self.a += (wanted_accel - self.a) * min(dt / self.accel_lag, 1.0)
     self.steer += (wanted_steer - self.steer) * min(dt / STEER_LAG, 1.0)
     self.v = max(0.0, self.v + self.a * dt)
     self.yaw_rate = float(-self.VM.calc_curvature(math.radians(self.steer), self.v, 0.0) * self.v)  # clockwise; steering left is positive
@@ -139,6 +150,10 @@ class SimpleWorld(World):
   def gap(self) -> float:
     return self.lead_s - self.s - FRONT if self.lead is not None else math.inf
 
+  @property
+  def visible_gap(self) -> float:
+    return self.gap if self.reveal is None or self.gap <= self.reveal else math.inf
+
   def read_state(self):
     if self.engaged_at is None or self.done:
       return
@@ -156,7 +171,8 @@ class SimpleWorld(World):
         "speed_max": round(float(h[:, 1].max()), 1), "speed_end": round(self.v, 1),
         "lane_offset_max_m": round(float(np.abs(h[:, 2]).max()), 2),
         "lane_offset_end_m": round(self.offset, 2), "gap_min_m": round(float(h[:, 3].min()), 1) if self.lead is not None else None,
-        "hardest_brake": round(float(h[:, 4].min()), 1)}))
+        "hardest_brake": round(float(h[:, 4].min()), 1), "impact_mph": round(max(self.v - self.lead_v, 0.0) * 2.237, 1) if reason == "collision" else None,
+        "car": self.car.report() if self.car is not None else None}))
       self.exit_event.set()
 
   def read_sensors(self, state: SimulatorState):
@@ -256,7 +272,7 @@ class SimpleWorld(World):
       high, _ = self._project(base, height, k)
       if forward.min() > 2:
         self._fill(image, np.vstack((low, high[::-1])), (int(60 * shade), int(84 * shade), int(48 * shade)))
-    if self.lead is not None and self.gap < FAR:
+    if self.lead is not None and self.visible_gap < FAR:
       self._draw_car(image, k)
     return image
 
@@ -298,15 +314,22 @@ def fast_nv12(rgb: np.ndarray) -> bytes:
 
 
 class SimpleBridge(SimulatorBridge):
-  def __init__(self, **world):
+  def __init__(self, sonata: bool = False, radar_wiring: str = "stock", **world):
     super().__init__(True, False)
-    self.world_args = world
+    self.world_args = world | {"sonata": sonata}
+    self.sonata, self.radar_wiring = sonata, radar_wiring
     self.test_run = True
 
   def spawn_world(self, q):
     from openpilot.tools.sim.lib.camerad import Camerad
     Camerad.rgb_to_yuv = lambda _self, rgb: fast_nv12(rgb)
-    return SimpleWorld(q, **self.world_args)
+    world = SimpleWorld(q, **self.world_args)
+    if self.sonata:
+      from openpilot.tools.sim.bridge import common
+      from openpilot.tools.whiskers.sonata_car import SonataCar
+      world.car = SonataCar(world, self.radar_wiring)
+      common.SimulatedCar = lambda: world.car
+    return world
 
 
 assert ModelConstants.MODEL_RUN_FREQ == 20

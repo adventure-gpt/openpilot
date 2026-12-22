@@ -2,12 +2,15 @@
 import numpy as np
 from dataclasses import dataclass
 
+from opendbc.car.interfaces import ACCEL_MIN
+from opendbc.car.structs import car
 from openpilot.cereal import messaging
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.controls.lib.drive_helpers import should_stop
+from openpilot.whiskers.hard_brake import braking_limit
 
 
 @dataclass
@@ -136,16 +139,28 @@ MANEUVERS = [
   ),
 ]
 
+# WhiskersPilot: run instead of the others when Stronger Emergency Braking is on, to see what the brakes do with it. Factory cruise
+# brakes less hard at speed than when slow, so the brakes may have a limit that depends on speed: hence two speeds.
+STRONG_BRAKING_MANEUVERS = [
+  Maneuver(
+    f"brake step response: {accel}m/s^2 from {mph}mph",
+    [Action([accel], [4])],
+    repeat=1,
+    initial_speed=mph * CV.MPH_TO_MS,
+  )
+  for mph, accel in ((25, -3.5), (25, -4.5), (25, -6.0), (45, -4.5), (45, -6.0))
+]
+
 
 def main():
   params = Params()
   cloudlog.info("maneuversd is waiting for CarParams")
-  params.get("CarParams", block=True)
+  CP = messaging.log_from_bytes(params.get("CarParams", block=True), car.CarParams)
 
   sm = messaging.SubMaster(['carState', 'carControl', 'controlsState', 'selfdriveState', 'modelV2'], poll='modelV2')
   pm = messaging.PubMaster(['longitudinalPlan', 'driverAssistance', 'alertDebug'])
 
-  maneuvers = iter(MANEUVERS)
+  maneuvers = iter(STRONG_BRAKING_MANEUVERS if braking_limit(CP) < ACCEL_MIN else MANEUVERS)
   maneuver = None
 
   while True:

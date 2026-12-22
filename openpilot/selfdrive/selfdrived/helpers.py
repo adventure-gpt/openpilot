@@ -19,7 +19,8 @@ class ExcessiveActuationType(StrEnum):
 
 
 class ExcessiveActuationCheck:
-  def __init__(self):
+  def __init__(self, brake_limit: float = ACCEL_MIN):
+    self._min_accel = ACCEL_MIN + brake_limit  # WhiskersPilot: a car set up to brake harder isn't misbehaving when it does
     self._excessive_counter = 0
     self._long_engaged_counter = 0
     self._lat_engaged_counter = 0
@@ -29,7 +30,9 @@ class ExcessiveActuationCheck:
     # longitudinal
     accel_calibrated = calibrated_pose.acceleration.x
     self._long_engaged_counter = self._long_engaged_counter + 1 if sm['carControl'].longActive else 0
-    excessive_long_actuation = self._long_engaged_counter > MIN_ENGAGE_BUFFER and (accel_calibrated > ACCEL_MAX * 2 or accel_calibrated < ACCEL_MIN * 2)
+    # WhiskersPilot: the car's own emergency braking is stronger than anything openpilot asks for, and isn't openpilot's doing
+    excessive_long_actuation = self._long_engaged_counter > MIN_ENGAGE_BUFFER and not CS.stockAeb and \
+                               (accel_calibrated > ACCEL_MAX * 2 or accel_calibrated < self._min_accel)
 
     # lateral
     yaw_rate = calibrated_pose.angular_velocity.yaw

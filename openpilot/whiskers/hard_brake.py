@@ -1,0 +1,104 @@
+"""Braking harder than openpilot's usual 3.5 m/s^2, only when nothing less avoids the car ahead (WhiskersPilot).
+
+Upstream's planner is left alone: it still plans every ordinary drive, with the same 3.5 m/s^2 limit and the same
+result. Next to it, HardBrake works out how hard the car has to brake to stay clear of each lead, from the distance,
+both speeds, how the lead is braking, and the time the brakes need to respond. While 3.5 m/s^2 is enough it says
+nothing. When it is not, it asks for what is needed and no more, up to the limit the car was set up with.
+
+The limit comes from CarParams, the same safety parameter panda enforces (min_accel in opendbc), so the planner, the car
+controller and panda can't disagree about it.
+
+One bad radar or camera frame must not slam the brakes, so every one of the last CONFIRM_FRAMES frames has to agree,
+and the camera has to see the vehicle too: a radar echo alone, from a bridge or a manhole cover, never counts.
+"""
+from collections import deque
+
+from opendbc.car.hyundai.values import HyundaiFlags, HyundaiSafetyFlags, min_accel
+from opendbc.car.interfaces import ACCEL_MIN
+from openpilot.common.realtime import DT_MDL
+
+CONFIRM_FRAMES = 4      # 0.2 s of agreement
+MIN_LEAD_PROB = 0.8     # the camera model's certainty that there is a vehicle
+MIN_SPEED = 3.0         # m/s, below this the usual limit stops the car within its own length
+MIN_CLOSING = 1.5       # m/s
+STOP_MARGIN = 2.0       # m, the gap to keep; the usual planner aims for 6 m, this only cares about not hitting
+LEAD_BRAKE_MAX = 9.0    # m/s^2, about what tires allow
+RESERVE = 1.1           # ask for slightly more than needed, for grade and brake temperature
+
+
+def can_brake_harder(CP) -> bool:
+  """Whether this car has a stronger limit to choose. openpilot has to control the speed, and only this fork's car is prepared."""
+  return CP.brand == "hyundai" and CP.openpilotLongitudinalControl and not CP.flags & HyundaiFlags.CANFD
+
+
+def allow_hard_braking(CP) -> None:
+  """Move the limit for the car controller, the planner and panda together. card calls this before anything reads CarParams."""
+  if can_brake_harder(CP):
+    CP.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.STRONG_BRAKING.value
+
+
+def braking_limit(CP) -> float:
+  """The hardest braking openpilot may ask of this car, negative m/s^2."""
+  return min_accel(CP) if CP.brand == "hyundai" else ACCEL_MIN
+
+
+def required_decel(v_ego: float, a_ego: float, d_rel: float, v_lead: float, a_lead: float, delay: float) -> float:
+  """The constant deceleration (positive, m/s^2) that just keeps STOP_MARGIN to the lead, starting after the delay.
+  Assumes the lead keeps braking as it does now, and never that it speeds up. Infinite when it is too late."""
+  brake_lead = min(max(-a_lead, 0.0), LEAD_BRAKE_MAX)
+
+  # where both are when the brakes start to answer
+  v = max(v_ego + a_ego * delay, 0.0)
+  gap = d_rel - (v_ego + v) / 2 * delay - STOP_MARGIN
+  lead_moves = min(delay, v_lead / brake_lead) if brake_lead > 0 else delay
+  gap += v_lead * lead_moves - brake_lead * lead_moves ** 2 / 2
+  v_lead = max(v_lead - brake_lead * delay, 0.0)
+
+  if v <= 0.0:
+    return 0.0
+  if gap <= 0.0:
+    return float('inf') if v > v_lead else 0.0
+
+  # match the lead's speed before the gap is used up
+  closing = v - v_lead
+  matching = brake_lead + closing ** 2 / (2 * gap) if closing > 0 else 0.0
+  if brake_lead == 0.0:
+    return matching
+  # when the lead stops first, stop behind where it ends up
+  stopping = v ** 2 / (2 * (gap + v_lead ** 2 / (2 * brake_lead)))
+  lead_stops_first = closing <= 0 or closing / max(matching - brake_lead, 1e-6) >= v_lead / brake_lead
+  return stopping if lead_stops_first else matching
+
+
+class HardBrake:
+  def __init__(self, CP, limit: float, dt: float = DT_MDL):
+    """limit: the hardest braking allowed on this car, negative m/s^2. At ACCEL_MIN this never does anything."""
+    self.limit = limit
+    self.delay = CP.longitudinalActuatorDelay + dt
+    self.needs: list[deque[float]] = [deque(maxlen=CONFIRM_FRAMES), deque(maxlen=CONFIRM_FRAMES)]
+    self.active = False
+
+  @property
+  def enabled(self) -> bool:
+    return self.limit < ACCEL_MIN
+
+  def reset(self) -> None:
+    for need in self.needs:
+      need.clear()
+    self.active = False
+
+  def update(self, v_ego: float, a_ego: float, radar_state) -> float | None:
+    """The acceleration to ask for, below ACCEL_MIN, or None while the usual limit is enough."""
+    if not self.enabled:
+      return None
+
+    for need, lead in zip(self.needs, (radar_state.leadOne, radar_state.leadTwo), strict=True):
+      if lead.present and lead.modelProb >= MIN_LEAD_PROB and v_ego > MIN_SPEED and v_ego - lead.vLead > MIN_CLOSING:
+        need.append(required_decel(v_ego, a_ego, lead.dRel, max(lead.vLead, 0.0), lead.aLeadK, self.delay))
+      else:
+        need.clear()
+
+    # the mildest of the last frames has to call for it, so no single frame can
+    need = max((min(n) for n in self.needs if len(n) == CONFIRM_FRAMES), default=0.0)
+    self.active = need > -ACCEL_MIN
+    return max(-need * RESERVE, self.limit) if self.active else None

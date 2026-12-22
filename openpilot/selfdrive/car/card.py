@@ -17,11 +17,13 @@ from opendbc.car import DT_CTRL, structs
 from opendbc.car.can_definitions import CanData, CanRecvCallable, CanSendCallable
 from opendbc.car.carlog import carlog
 from opendbc.car.fw_versions import ObdCallback
+from opendbc.car.hyundai.values import radar_moved_to_camera_side
 from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
 from openpilot.whiskers.car_state import blind_spots_watched
+from openpilot.whiskers.hard_brake import allow_hard_braking
 
 REPLAY = "REPLAY" in os.environ
 
@@ -101,6 +103,8 @@ class Car:
           cached_params = _cached_params
 
       self.CI = get_car(*self.can_callbacks, obd_callback(self.params), alpha_long_allowed, is_release, cached_params)
+      if self.params.get_bool("WhiskersRadarOnCameraSide") and radar_moved_to_camera_side(self.CI.CP):
+        self.CI = interfaces[self.CI.CP.carFingerprint](self.CI.CP)  # reads other buses now
       self.RI = interfaces[self.CI.CP.carFingerprint].RadarInterface(self.CI.CP)
       self.CP = self.CI.CP
 
@@ -110,6 +114,9 @@ class Car:
       assert RI is not None
       self.CI, self.CP = CI, CI.CP
       self.RI = RI
+
+    if self.params.get_bool("WhiskersStrongBraking"):
+      allow_hard_braking(self.CP)
 
     self.CP.alternativeExperience = 0
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")

@@ -1,0 +1,107 @@
+// Which messages pass between the radar and the car. WhiskersPilot, MIT license.
+//
+// The front radar of a 2020 Sonata sends two things: SCC, the factory cruise, and FCA, the emergency braking. openpilot
+// sends SCC itself, and two senders of one message can't share a wire, so openpilot normally turns the whole radar off and
+// FCA goes with it. This gateway sits in the radar's CAN wires and holds back only the radar's SCC, only while openpilot's
+// SCC is on the car's side. FCA always passes. The idea is sunnypilot's ESCC; this is a new implementation of it.
+//
+// It never sends anything of its own but the "I am here" message below, and it never changes a message.
+//
+// No hardware here, so it runs in the firmware (main.c) and in tests on a PC (gateway.py).
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define GATEWAY_BUS_CAR 0
+#define GATEWAY_BUS_RADAR 2
+#define GATEWAY_DROP (-1)
+
+// How long openpilot's SCC12 (every 20 ms) may be missing before the radar's SCC is let through again. The brakes have to
+// hear SCC from someone. 150 ms is what ESCC uses on real Sonatas
+#define GATEWAY_HOLD_US 150000U
+
+#define GATEWAY_HELLO_ADDR 0x2ABU       // the ID ESCC uses, which openpilot looks for when it identifies the car
+#define GATEWAY_HELLO_PERIOD_US 20000U  // 50 Hz
+
+typedef struct {
+  bool openpilot_seen;        // openpilot's SCC12 is recent
+  uint32_t openpilot_ts;      // when it was last heard, us
+  bool radar_seen;            // the radar's FCA11 is recent
+  uint32_t radar_ts;
+  uint32_t hello_ts;
+  uint32_t held_back;         // counters, for debugging over USB
+  uint32_t passed_to_car;
+} gateway_state;
+
+static inline void gateway_init(gateway_state *s, uint32_t now) {
+  s->openpilot_seen = false;
+  s->openpilot_ts = now;
+  s->radar_seen = false;
+  s->radar_ts = now;
+  s->hello_ts = now;
+  s->held_back = 0U;
+  s->passed_to_car = 0U;
+}
+
+static inline bool gateway_is_scc(uint32_t addr) {
+  return (addr == 0x420U) || (addr == 0x421U) || (addr == 0x50AU) || (addr == 0x389U);  // SCC11, SCC12, SCC13, SCC14
+}
+
+// Call often. Without it, an old timestamp could look recent again when the clock wraps after 71 minutes
+static inline void gateway_tick(gateway_state *s, uint32_t now) {
+  if (s->openpilot_seen && ((uint32_t)(now - s->openpilot_ts) > GATEWAY_HOLD_US)) {
+    s->openpilot_seen = false;
+  }
+  if (s->radar_seen && ((uint32_t)(now - s->radar_ts) > GATEWAY_HOLD_US)) {
+    s->radar_seen = false;
+  }
+}
+
+// The bus a message goes on to, or GATEWAY_DROP. extended: 29 bit address, which the car doesn't use here
+static inline int gateway_forward(gateway_state *s, int bus, uint32_t addr, bool extended, uint32_t now) {
+  int to = GATEWAY_DROP;
+  const bool scc = !extended && gateway_is_scc(addr);
+  gateway_tick(s, now);
+
+  if (bus == GATEWAY_BUS_CAR) {
+    if (scc) {
+      // SCC on the car's side can only be openpilot's. The radar never hears its own messages from someone else in a stock car,
+      // so it doesn't here either
+      if (addr == 0x421U) {
+        s->openpilot_seen = true;
+        s->openpilot_ts = now;
+      }
+    } else {
+      to = GATEWAY_BUS_RADAR;
+    }
+  } else if (bus == GATEWAY_BUS_RADAR) {
+    if (!extended && (addr == 0x38DU)) {  // FCA11
+      s->radar_seen = true;
+      s->radar_ts = now;
+    }
+    if (scc && s->openpilot_seen) {
+      s->held_back += 1U;
+    } else {
+      to = GATEWAY_BUS_CAR;
+      s->passed_to_car += 1U;
+    }
+  } else {
+    // not connected
+  }
+  return to;
+}
+
+// Whether it is time to send GATEWAY_HELLO_ADDR to the car: 8 zero bytes. ESCC puts copies of the emergency braking signals in
+// there and forks act on them, but some of its frames are garbled. Here they stay zero: FCA11 itself is on the wire.
+// Only while the radar sends FCA11: openpilot must not leave the radar on when there is no emergency braking to keep, and a
+// parked car's wires have to stay quiet or its battery runs down
+static inline bool gateway_hello_due(gateway_state *s, uint32_t now) {
+  bool due = false;
+  gateway_tick(s, now);
+  if ((uint32_t)(now - s->hello_ts) >= GATEWAY_HELLO_PERIOD_US) {
+    s->hello_ts = now;
+    due = s->radar_seen;
+  }
+  return due;
+}

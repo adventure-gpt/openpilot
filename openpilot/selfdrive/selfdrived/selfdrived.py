@@ -24,6 +24,7 @@ from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
 
 from openpilot.common.version import get_build_metadata
+from openpilot.whiskers.hard_brake import braking_limit
 from openpilot.whiskers.models import RouteModelFailure
 from openpilot.whiskers.policy import driver_monitoring_enabled
 from openpilot.common.hardware import HARDWARE
@@ -66,7 +67,7 @@ class SelfdriveD:
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
-    self.excessive_actuation_check = ExcessiveActuationCheck()
+    self.excessive_actuation_check = ExcessiveActuationCheck(braking_limit(self.CP))
     self.excessive_actuation = self.params.get("Offroad_ExcessiveActuation") is not None
     self.big_model_loading = False
     self.big_model_active = False

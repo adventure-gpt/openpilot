@@ -150,6 +150,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersAutoLaneChange", {PERSISTENT, BOOL, "0"}},  // the turn signal alone starts a lane change
     {"WhiskersRouteLaneChange", {PERSISTENT, BOOL, "0"}},  // lane changes for the route
     {"WhiskersTurnSignals", {PERSISTENT, BOOL, "0"}},  // turn signals for the route, or a reminder on cars that don't allow it
+    {"WhiskersStrongBraking", {PERSISTENT, BOOL, "0"}},  // up to 6 m/s^2 instead of 3.5 when nothing less avoids the car ahead
+    {"WhiskersRadarOnCameraSide", {PERSISTENT, BOOL, "0"}},  // only for a rewired radar, see docs/whiskerspilot/AEB.md
     {"WhiskersRouteModelGuard", {PERSISTENT, JSON}},
     {"WhiskersModelStatus", {CLEAR_ON_MANAGER_START, JSON}},  // last modeld model selection, for settings
     {"MapboxToken", {PERSISTENT | DONT_LOG, STRING}},

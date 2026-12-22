@@ -18,6 +18,7 @@ from openpilot.system.ui.widgets.list_view import button_item, multiple_button_i
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.whiskers.car_state import has_blind_spot_sensors
+from openpilot.whiskers.hard_brake import can_brake_harder
 from openpilot.whiskers.lane_change import turn_signals_supported
 from openpilot.whiskers.models import KNAV, MODES, STOCK, normalize_mode
 from openpilot.whiskers.policy import FORK_NAME, FORK_VERSION
@@ -147,11 +148,16 @@ class WhiskersLayout(Widget):
       ("WhiskersAutoLaneChange", lambda: tr("Lane Change on Turn Signal"), self._auto_lane_change_description),
       ("WhiskersRouteLaneChange", lambda: tr("Lane Changes for Your Route"), self._route_lane_change_description),
       ("WhiskersTurnSignals", lambda: tr("Turn Signals for Your Route"), self._turn_signals_description))}
+    self._strong_braking = toggle_item(lambda: tr("Stronger Emergency Braking"), self._strong_braking_description,
+                                       self._params.get_bool("WhiskersStrongBraking"),
+                                       callback=lambda state: self._params.put_bool("WhiskersStrongBraking", state, block=True),
+                                       enabled=ui_state.is_offroad)
     self._scroller = Scroller([
       text_item(lambda: FORK_NAME, lambda: FORK_VERSION),
       self._model,
       text_item(lambda: tr("Route Model"), self._model_status, lambda: tr("Whether the route-following model is ready, as of the last drive.")),
       *self._lane_changes.values(),
+      self._strong_braking,
       self._dm,
     ], line_separator=True, spacing=0)
 
@@ -181,6 +187,15 @@ class WhiskersLayout(Widget):
       gui_app.push_widget(ConfirmDialog(tr("Use the experimental route model for all driving, even without a route?"), tr("Use It"), callback=apply))
     else:
       apply(DialogResult.CONFIRM)
+
+  @staticmethod
+  def _strong_braking_description() -> str:
+    text = tr("openpilot brakes at up to 3.5 m/s², a firm stop. With this on it may brake at up to 6 m/s², close to a panic stop, but only when " +
+              "nothing less avoids the car ahead; everything else drives as before. How your brakes answer to it has not been checked on a car: " +
+              "try it on an empty lot first.") + " " + tr(RESTART)
+    if ui_state.CP is not None and not can_brake_harder(ui_state.CP):
+      text += " " + tr("It does nothing on your car as it is set up now: openpilot has to control the speed.")
+    return text
 
   @staticmethod
   def _needs_blind_spot_sensors() -> str:
@@ -215,6 +230,7 @@ class WhiskersLayout(Widget):
     self._has_map = bool(candidates(self._params))
     self._model.action_item.set_selected_button(MODES.index(self._mode()))
     self._dm.action_item.set_state(self._params.get_bool("WhiskersDriverMonitoring"))
+    self._strong_braking.action_item.set_state(self._params.get_bool("WhiskersStrongBraking"))
     for param, item in self._lane_changes.items():
       item.action_item.set_state(self._params.get_bool(param))
     self._scroller.show_event()

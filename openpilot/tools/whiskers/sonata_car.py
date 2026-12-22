@@ -1,0 +1,293 @@
+"""A 2020 Sonata for the closed-loop simulator, in place of upstream's Honda.
+
+It speaks the Sonata's CAN messages at the rates seen in public logs, so openpilot's own Hyundai code reads and drives it.
+Everything openpilot sends goes through panda's real safety code first (libsafety, set up from CarParams as pandad does),
+and only what panda lets out reaches the simulated brakes, steering and radar. The brakes answer with the delay and lag
+measured on nine public Sonatas.
+
+The radar sends SCC (cruise) and FCA (emergency braking), as the real one does. How it is wired:
+* stock: openpilot turns it off over diagnostics and it goes quiet,
+* gateway: behind the radar gateway's own C code (radar_gateway/gateway.h), which holds back its SCC and nothing else,
+* camera: on the camera side of the harness, where panda does the same.
+When it decides to brake is made up: enough to see how openpilot behaves while the car brakes by itself, not how the
+real system acts.
+"""
+import math
+import time
+import traceback
+from collections import Counter, deque
+
+from opendbc.can.dbc import DBC
+from opendbc.can.packer import CANPacker
+from opendbc.car.honda.values import CruiseButtons
+from opendbc.car.hyundai.values import Buttons, CarControllerParams
+from opendbc.car.structs import CarParams, car
+from opendbc.safety.tests.libsafety import libsafety_py
+from openpilot.cereal import messaging
+from openpilot.common.params import Params
+from openpilot.selfdrive.pandad.pandad_api_impl import can_list_to_can_capnp
+from openpilot.tools.whiskers.radar_gateway.gateway import CAR, RADAR, Gateway
+
+LAT_ACCEL_FACTOR = 2.96  # m/s^2 at full torque, opendbc's measured value for this car
+BRAKE_DELAY = 0.1        # s. With the world's lag, the best fit to 101 braking episodes
+BRAKE_JERK = 5.0         # m/s^3; openpilot asks for more while braking harder than usual, but that is unproven on the car
+G = 9.81
+SCC12, LKAS11, FCA11, RADAR_UDS = 0x421, 0x340, 0x38D, 0x7D0
+RADAR_WIRING = ("stock", "gateway", "camera")
+MESSAGES = {m.address: m for m in DBC("hyundai_can_generated").msgs.values()}
+
+
+def decode(addr: int, dat: bytes, *signals: str) -> list[float]:
+  raw = int.from_bytes(dat, "little")
+  sigs = [MESSAGES[addr].sigs[s] for s in signals]
+  return [((raw >> s.lsb) & ((1 << s.size) - 1)) * s.factor + s.offset for s in sigs]
+
+
+def with_checksum(addr: int, dat: bytes) -> bytes:
+  """The checksums panda verifies, as the car's own computers send them"""
+  d = bytearray(dat)
+  if addr == 0x386:  # WHL_SPD11: the number of ones, without the counter and checksum bits
+    ones = sum((b & (0xFF if i % 2 == 0 else 0x3F)).bit_count() for i, b in enumerate(d))
+    checksum = (ones ^ 9) & 0xF
+    d[5], d[7] = d[5] & 0x3F | (checksum & 3) << 6, d[7] & 0x3F | (checksum >> 2) << 6
+  elif addr in (0x260, 0x394, SCC12):  # EMS16, TCS13, SCC12: a sum of half bytes
+    at, mask = {0x260: (7, 0xF0), 0x394: (6, 0xF0), SCC12: (7, 0x0F)}[addr]
+    d[at] &= mask
+    checksum = -sum((b >> 4) + (b & 0xF) for i, b in enumerate(d) if not (addr == 0x394 and i == 7)) % 16
+    d[at] |= checksum if mask == 0xF0 else checksum << 4
+  elif addr == FCA11:
+    d[7] = -sum((b >> 4) + (b & 0xF) for b in d[:7]) % 16
+  return bytes(d)
+
+
+class Panda:
+  """panda's safety code, in the modes pandad would choose"""
+
+  def __init__(self):
+    self.safety = libsafety_py.libsafety
+    self.params = Params()
+    self.CP: car.CarParams | None = None
+    self.model, self.param = CarParams.SafetyModel.elm327, 1  # for diagnostics, before the car is known
+    self.safety.set_safety_hooks(self.model, self.param)
+    self.safety.init_tests()
+    self.sent, self.blocked, self.last_tick = Counter(), Counter(), 0.0
+    self.ever_malfunctioned = False
+
+  def tick(self, now: float) -> None:
+    self.safety.set_timer(int(now * 1e6) & 0xFFFFFFFF)
+    if now - self.last_tick < 1.0:
+      return
+    self.last_tick = now
+    self.safety.safety_tick()
+    if self.CP is None and self.params.get_bool("FirmwareQueryDone") and self.params.get_bool("ControlsReady"):
+      self.CP = messaging.log_from_bytes(self.params.get("CarParams"), car.CarParams)
+      config = self.CP.safetyConfigs[0]
+      self.model, self.param = config.safetyModel.raw, config.safetyParam
+      self.safety.set_safety_hooks(self.model, self.param)
+
+  def receive(self, msgs: list[tuple[int, bytes, int]]) -> list[tuple[int, bytes, int]]:
+    """Returns what the car side hears: its own messages, and what panda forwards from the camera side"""
+    out = []
+    for addr, dat, bus in msgs:
+      forward = self.safety.safety_fwd_hook(bus, addr) if self.CP is not None else 2 - bus if bus != 1 else -1  # a closed relay is a wire
+      self.safety.safety_rx_hook(libsafety_py.make_CANPacket(addr, bus, dat))
+      if bus == 0 or forward == 0:
+        out.append((addr, dat, bus))
+    self.ever_malfunctioned |= self.safety.get_relay_malfunction()
+    return out
+
+  def send(self, addr: int, dat: bytes, bus: int) -> bool:
+    allowed = bool(self.safety.safety_tx_hook(libsafety_py.make_CANPacket(addr, bus, dat)))
+    if self.CP is not None:
+      (self.sent if allowed else self.blocked)[hex(addr)] += 1
+    return allowed
+
+
+class Radar:
+  """SCC and FCA from the front radar"""
+
+  def __init__(self, wiring: str, aeb: bool):
+    assert wiring in RADAR_WIRING
+    self.wiring, self.aeb = wiring, aeb
+    self.gateway = Gateway(time.monotonic())
+    self.packer = CANPacker("hyundai_can_generated")
+    self.tracks = CANPacker("hyundai_kia_mando_front_radar_generated")
+    self.quiet_until = -math.inf
+    self.reply: list[tuple[int, bytes, int]] = []
+    self.braking = self.warning = False
+
+  def hear(self, now: float, addr: int, dat: bytes) -> None:
+    """A message from openpilot, on the car's wires"""
+    if self.wiring == "camera" or (self.wiring == "gateway" and self.gateway.forward(CAR, addr, now) != RADAR):
+      return  # panda doesn't forward what it sends
+    if addr == RADAR_UDS:
+      if dat[1:3] == b"\x10\x03":  # extended diagnostics
+        self.reply.append((RADAR_UDS + 8, bytes.fromhex("065003003201f400"), 0))
+      elif dat[1:4] == b"\x28\x83\x01":  # stop sending
+        self.quiet_until = now + 5.0
+      elif dat[1:3] == b"\x3e\x80" and now < self.quiet_until:  # tester present
+        self.quiet_until = now + 5.0
+
+  def decide(self, v: float, gap: float, v_lead: float) -> None:
+    closing = v - v_lead
+    needed = closing ** 2 / (2 * max(gap - 0.5, 0.1)) if closing > 1.0 else 0.0
+    self.warning = needed > 4.0 or self.braking
+    if self.aeb and needed > 7.0:
+      self.braking = True
+    elif closing <= 0.0:
+      self.braking = False
+
+  def send(self, now: float, frame: int, v: float, gap: float, v_lead: float) -> list[tuple[int, bytes, int]]:
+    reply, self.reply = self.reply, []
+    seen = gap < 150.0
+    msgs = []
+    if frame % 5 == 0:  # these stay on when the radar is told to be quiet, as in public logs
+      for i in range(32):
+        track = {"STATE": 3, "LONG_DIST": gap, "REL_SPEED": v_lead - v} if i == 0 and seen else {}
+        msgs.append(self.tracks.make_can_msg(f"RADAR_TRACK_{0x500 + i:x}", 1, track))
+    if now < self.quiet_until:
+      self.braking = self.warning = False
+      return reply + msgs
+
+    self.decide(v, gap if seen else math.inf, v_lead)
+    if frame % 2 == 0:
+      count = frame // 2
+      out = [self.packer.make_can_msg("SCC11", 0, {"MainMode_ACC": 1, "AliveCounterACC": count % 16, "ObjValid": seen, "ACC_ObjStatus": seen,
+                                                       "ACC_ObjDist": min(gap, 204.6) if seen else 0, "ACC_ObjRelSpd": v_lead - v if seen else 0}),
+             self.packer.make_can_msg("SCC12", 0, {"CR_VSM_Alive": count % 15}), self.packer.make_can_msg("SCC14", 0, {"ACCMode": 4})]
+      if count % 10 == 0:
+        out.append(self.packer.make_can_msg("SCC13", 0, {"SCCDrvModeRValue": 2, "SCC_Equip": 1}))
+      out.append(self.packer.make_can_msg("FCA11", 0, {
+        "CR_FCA_Alive": count % 15, "PAINT1_Status": 1, "FCA_DrvSetStatus": 1, "FCA_Status": 2, "CF_VSM_Warn": 2 if self.braking else int(self.warning),
+        "CF_VSM_Prefill": self.warning, "FCA_CmdAct": self.braking, "CF_VSM_DecCmdAct": self.braking, "CR_VSM_DecCmd": 1.0 if self.braking else 0.0}))
+      if count % 10 == 0:
+        out.append(self.packer.make_can_msg("FCA12", 0, {"FCA_DrvSetState": 2, "FCA_USM": 3}))
+      if self.wiring == "gateway":
+        out = [m for m in out if self.gateway.forward(RADAR, m[0], now) == CAR]
+        if self.gateway.hello_due(now):
+          out.append(Gateway.HELLO)
+      elif self.wiring == "camera":
+        out = [(addr, dat, 2) for addr, dat, _ in out]
+      msgs += [(addr, with_checksum(addr, dat), bus) for addr, dat, bus in out]
+    return reply + msgs
+
+
+class SonataCar:
+  """Takes the place of upstream's SimulatedCar in the simulator bridge"""
+
+  def __init__(self, world, radar_wiring: str = "stock", aeb: bool = True):
+    self.world = world
+    self.pm = messaging.PubMaster(['can', 'pandaStates'])
+    self.sm = messaging.SubMaster(['carControl', 'controlsState', 'carParams', 'selfdriveState'])  # the bridge reads these
+    self.sendcan = messaging.sub_sock('sendcan', conflate=False)
+    self.packer = CANPacker("hyundai_can_generated")
+    self.panda, self.radar = Panda(), Radar(radar_wiring, aeb)
+    self.params, self.obd_multiplexing = Params(), False
+    self.frame = 0
+    self.pressed_at = -math.inf
+    self.requests: deque[float] = deque([0.0] * round(BRAKE_DELAY * 100), maxlen=round(BRAKE_DELAY * 100))
+    self.accel_request = self.accel_limited = self.torque = 0.0
+    self.scc_at = -math.inf
+    self.hardest_request = 0.0
+    self.aeb_frames = 0
+    self.brakes_hear_aeb = False
+
+  # what the car does with openpilot's messages
+
+  def _receive(self, now: float) -> None:
+    for event in messaging.drain_sock(self.sendcan):
+      for m in event.sendcan:
+        addr, dat = m.address, bytes(m.dat)
+        if not self.panda.send(addr, dat, m.src) or m.src != 0:
+          continue
+        self.radar.hear(now, addr, dat)
+        if addr == SCC12:
+          accel, mode = decode(addr, dat, "aReqValue", "ACCMode")
+          self.accel_request, self.scc_at = accel if mode == 1 else 0.0, now
+          self.hardest_request = min(self.hardest_request, self.accel_request)
+        elif addr == LKAS11:
+          torque, active = decode(addr, dat, "CR_Lkas_StrToqReq", "CF_Lkas_ActToi")
+          self.torque = torque / CarControllerParams(self.panda.CP).STEER_MAX if active else 0.0
+    request = self.accel_request if now - self.scc_at < 0.2 else 0.0
+    self.accel_limited += min(max(request - self.accel_limited, -BRAKE_JERK * 0.01), 3.0 * 0.01)
+    self.requests.append(self.accel_limited)
+
+  @property
+  def accel(self) -> float:
+    """What the brakes and engine are told to do, m/s^2"""
+    return min(self.requests[0], -G) if self.brakes_hear_aeb else self.requests[0]
+
+  def steering_angle(self, v: float) -> float:
+    """Where the torque turns the wheel in the end, degrees, left positive. The world adds the lag"""
+    curvature = self.torque * LAT_ACCEL_FACTOR / max(v, 5.0) ** 2
+    return math.degrees(self.world.VM.get_steer_from_curvature(curvature, max(v, 5.0), 0.0))
+
+  # what the car says
+
+  def _messages(self, state, now: float) -> list[tuple[int, bytes, int]]:
+    f, v = self.frame, state.speed
+    kph = v * 3.6
+    if state.cruise_button and now - self.pressed_at > 0.7:
+      self.pressed_at, self.button = now, {CruiseButtons.CANCEL: Buttons.CANCEL, CruiseButtons.RES_ACCEL: Buttons.RES_ACCEL}.get(state.cruise_button,
+                                                                                                                              Buttons.SET_DECEL)
+    button = self.button if now - self.pressed_at < 0.2 else Buttons.NONE
+    out = [("TCS11", 0, {}), ("SAS11", 0, {"SAS_Angle": state.steering_angle}), ("LVR12", 0, {"CF_Lvr_Gear": 5}),
+           ("MDPS12", 0, {"CR_Mdps_StrColTq": state.user_torque / 100, "CR_Mdps_OutTq": self.torque * 38, "CF_Mdps_ToiActive": self.torque != 0}),
+           ("EMS16", 0, {"CF_Ems_AclAct": state.user_gas > 0, "AliveCounter": f % 4}), ("LKAS11", 2, {"CF_Lkas_MsgCount": f % 16})]
+    if f % 2 == 0:
+      n = f // 2
+      out += [("WHL_SPD11", 0, {f"WHL_SPD_{w}": kph for w in ("FL", "FR", "RL", "RR")} |
+               {"WHL_SPD_AliveCounter_LSB": n % 16 & 3, "WHL_SPD_AliveCounter_MSB": n % 16 >> 2}),
+              ("TCS13", 0, {"AliveCounterTCS": n % 8, "DriverOverride": 2 if state.user_brake > 0 else 0, "StandStill": v < 0.1, "ACC_EQUIP": 1,
+                            "ACC_REQ": self.accel_request != 0}),
+              ("CLU11", 0, {"CF_Clu_CruiseSwState": button, "CF_Clu_SPEED_UNIT": 1, "CF_Clu_Vanz": v * 2.237, "CF_Clu_AliveCnt1": n % 16})]
+    if f % 5 == 0:
+      out += [("LCA11", 0, {"CF_Lca_Stat": 2 if v > 8 else 1}), ("LFAHDA_MFC", 2, {})]
+    if f % 10 == 0:
+      out += [("CGW1", 0, {"CF_Gway_DrvSeatBeltSw": 1, "CF_Gway_TurnSigLh": state.left_blinker, "CF_Gway_TurnSigRh": state.right_blinker}),
+              ("CLU15", 0, {"CF_Clu_VehicleSpeed": kph}), ("TCS15", 0, {})]
+    if f % 20 == 0:
+      out += [("CGW2", 0, {})]
+    msgs = [(addr, with_checksum(addr, dat) if bus == 0 else dat, bus) for addr, dat, bus in (self.packer.make_can_msg(*m) for m in out)]
+    has_lead = math.isfinite(self.world.visible_gap)
+    msgs += self.radar.send(now, f, v, self.world.visible_gap, self.world.lead_v if has_lead else 0.0)
+    return msgs
+
+  def _send_panda_state(self, state) -> None:
+    if self.params.get_bool("ObdMultiplexingEnabled") != self.obd_multiplexing:
+      self.obd_multiplexing = not self.obd_multiplexing
+      self.params.put_bool("ObdMultiplexingChanged", True, block=True)
+    dat = messaging.new_message('pandaStates', 1, valid=True)
+    safety = self.panda.safety
+    dat.pandaStates[0] = {
+      'ignitionLine': state.ignition, 'pandaType': "tres", 'controlsAllowed': bool(safety.get_controls_allowed()),
+      'safetyModel': self.panda.model, 'safetyParam': self.panda.param, 'safetyTxBlocked': sum(self.panda.blocked.values()),
+      'faults': ['relayMalfunction'] if safety.get_relay_malfunction() else [],
+      'safetyRxChecksInvalid': self.panda.CP is not None and self.frame > 1000 and not safety.safety_config_valid(),
+      'alternativeExperience': self.panda.CP.alternativeExperience if self.panda.CP is not None else 0,
+    }
+    self.pm.send('pandaStates', dat)
+
+  def update(self, state) -> None:
+    try:
+      now = time.monotonic()
+      self.panda.tick(now)
+      self._receive(now)
+      if state.valid:
+        msgs = self._messages(state, now)
+        for addr, dat, _ in self.panda.receive(msgs):
+          if addr == FCA11:
+            self.brakes_hear_aeb = bool(decode(addr, dat, "FCA_CmdAct")[0])
+        self.pm.send('can', can_list_to_can_capnp(msgs))
+      self.aeb_frames += self.brakes_hear_aeb
+      if self.frame % 10 == 0:
+        self._send_panda_state(state)
+      self.frame += 1
+    except Exception:
+      traceback.print_exc()
+      raise
+
+  def report(self) -> dict:
+    return {"safety_param": self.panda.param, "hardest_request": round(self.hardest_request, 2), "sent": sum(self.panda.sent.values()),
+            "blocked": dict(self.panda.blocked), "relay_malfunction": self.panda.ever_malfunctioned, "radar_quiet": time.monotonic() < self.radar.quiet_until,
+            "aeb_braked_s": round(self.aeb_frames / 100, 2)}
