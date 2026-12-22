@@ -1,0 +1,69 @@
+# Lane changes and turn signals
+
+Three settings in Settings, Whiskers. All are **off** until you turn them on, and with all of them off, lane changes work exactly
+as in upstream openpilot: signal, then nudge the wheel.
+
+| Setting | What it does |
+|---|---|
+| **Lane Change on Turn Signal** | Above 40 mph, your turn signal alone starts the lane change. No nudge. |
+| **Lane Changes for Your Route** | When the route needs another lane, openpilot asks for your turn signal ("Signal Right to Change Lanes"), then changes lanes by itself once it's clear, one lane at a time. |
+| **Turn Signals for Your Route** | Reminds you to signal for the route's turns. It can't put the Sonata's signals on by itself: see below. |
+
+The car never changes lanes without its own turn signal on. You are responsible for looking first, every time.
+
+## What it waits for
+
+| It needs | Otherwise |
+|---|---|
+| The turn signal on for one second | |
+| The car's blind spot sensors working, and nothing in the blind spot for a second | You can still nudge the wheel, as in upstream |
+| A lane it can see on that side: a line on both sides of it, and no road edge | Same |
+| 40 mph for a change you asked for; 20 mph for a route's | Same |
+| You not braking, and the car not slowing | Same |
+| For the route: the next exit isn't before yours, or it waits until that is passed | It waits |
+
+**To stop a lane change:** turn the wheel the other way, signal the other way, or brake or cancel as always. In the first second and
+a half a car appearing in the blind spot stops it too. Stopping one, or signaling away from what the route wants, also stops the
+route from asking again until its next turn or exit.
+
+One signal moves one lane. For another one, signal again.
+
+## What it can't do
+
+- **It can't tell a lane for oncoming traffic.** On a two-way road, the lane to your left may be oncoming. For the route it only moves
+  left on highways. With *Lane Change on Turn Signal*, your left signal moves you left on any road above 40 mph.
+- **Blind spot sensors look beside and a little behind the car.** They don't see a fast car coming up from far behind. Look.
+- It doesn't plan around traffic, speed up for a gap, or change lanes to pass someone.
+- It doesn't take exits by itself. That is the route model's job, see [NAVIGATION.md](NAVIGATION.md).
+- If the car's blind spot system is switched off in its menu, or reports a fault, these settings fall back to the nudge.
+
+## Turn signals on the 2020 Sonata
+
+openpilot can read the Sonata's turn signals but not work them. Its CAN messages for them (`CGW1`) are reports from the body computer:
+nothing is known to answer to them. panda, the safety chip, also only lets openpilot send a short list of messages, and none of
+them is about signals. Changing that list is not something this fork does.
+
+Upstream has code to work the signals of some newer Hyundais, by standing in for their parking-assist computer. It is on for
+no car. This fork's logic is wired to it, so if a way to signal the Sonata is ever found, the route's signals work without further
+change; the tests cover that path.
+
+What the first drives can find out, without sending anything: whether some message carries the signal stalk or a request to the lamps.
+With the car parked and openpilot's logging on, signal left five times and right five times, a few seconds each and ten
+seconds apart, copy the drive to the PC and run:
+
+```
+python openpilot/tools/whiskers/signal_finder.py <the drive's rlog.zst>
+```
+
+A message that changes before the lamp does is a candidate. Trying it means sending it with the car parked and panda in its test
+mode, and then a change to panda's list, which is a separate decision.
+
+## How it works
+
+`navd` publishes the lanes that stay on the route (Mapbox and Valhalla both give them) in `whiskersNavState`. `card` publishes whether
+the car's blind spot sensors are working (`LCA11.CF_Lca_Stat`), which upstream ignores: without it, sensors that are off look
+like an empty lane. `openpilot/whiskers/lane_change.py`, inside `modeld`, decides, and stands in for the driver's nudge to upstream's
+unmodified lane-change logic. Upstream's own checks still apply. `controlsd` works the signals where the car supports it, and
+`selfdrived` shows the alerts.
+
+`python -m openpilot.tools.whiskers.lab.lane_check` checks it against real highway video.
