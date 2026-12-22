@@ -25,6 +25,7 @@ li > button { width: 100%; text-align: left; border: 0; border-radius: 0; backgr
 li b { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .places { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .places button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+summary { cursor: pointer; font-weight: 600; } summary span { font-weight: 400; color: var(--dim); }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -42,6 +43,10 @@ li b { display: block; font-weight: 600; overflow-wrap: anywhere; }
   <section id="results-box" hidden><h2>Results</h2><ul id="results" class="card"></ul></section>
   <section class="places" id="favorites"></section>
   <section id="recents-box" hidden><h2>Recent</h2><ul id="recents" class="card"></ul></section>
+  <details class="card"><summary>Mapbox: <span id="mapbox-state"></span></summary>
+    <p class="dim">With a Mapbox public token, routes account for traffic and search finds more businesses. Without one, free OpenStreetMap services are used.</p>
+    <form id="mapbox"><input id="mapbox-token" placeholder="pk." aria-label="Mapbox public token" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="mapbox-save">Save</button></form>
+  </details>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -74,7 +79,8 @@ function list(node, places) {
   }));
 }
 function render() {
-  const { destination, instruction, route, favorites, recents, enabled, model } = state;
+  const { destination, instruction, route, favorites, recents, enabled, model, mapbox } = state;
+  $('mapbox-state').textContent = mapbox ? 'token saved' : 'no token';
   $('actions').hidden = !destination;
   if (!destination) { $('state').textContent = 'No destination'; $('title').textContent = 'Where to?'; $('detail').textContent = enabled ? '' : 'Navigation is turned off on the device.'; }
   else if (instruction) {
@@ -98,6 +104,14 @@ const go = async p => { if (await update('/api/destination', p)) { $('results-bo
 $('clear').onclick = () => update('/api/destination/clear', { clear: true });
 $('home-save').onclick = () => update('/api/favorite', { slot: 'home', place: state.destination });
 $('work-save').onclick = () => update('/api/favorite', { slot: 'work', place: state.destination });
+$('mapbox').onsubmit = async event => {
+  event.preventDefault();
+  const button = $('mapbox-save'), saving = $('mapbox-token').value.trim();
+  if (button.disabled || !saving) return;
+  button.disabled = true; button.textContent = 'Checking';
+  if (await update('/api/mapbox', { token: saving })) $('mapbox-token').value = '';
+  button.disabled = false; button.textContent = 'Save';
+};
 $('search').onsubmit = async event => {
   event.preventDefault();
   const button = $('search-button');

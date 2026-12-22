@@ -81,6 +81,17 @@ def search_mapbox(query: str, near, token: str) -> list[Place]:
   return places
 
 
+def check_mapbox_token(token: str) -> str | None:
+  """Why Mapbox wouldn't accept this token, or None if it does."""
+  if not token.startswith('pk.'):
+    return "a Mapbox public token starts with pk."
+  try:
+    code = requests.get("https://api.mapbox.com/tokens/v2", params={'access_token': token}, timeout=TIMEOUT).json().get('code')
+  except (requests.RequestException, ValueError, AttributeError) as e:  # never the exception's text: it has the token in it
+    return f"Mapbox can't be reached ({type(e).__name__})"
+  return None if code == 'TokenValid' else f"Mapbox says {code}"
+
+
 def search_photon(query: str, near) -> list[Place]:
   params = {'q': query, 'limit': MAX_RESULTS}
   if near is not None:

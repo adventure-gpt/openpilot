@@ -346,6 +346,21 @@ class TestPhonePage(OpenpilotTestCase):
       places = requests.get(self.url + '/api/search', params={'q': 'park'}, headers=self.headers, timeout=5).json()['places']
     assert places[0]['place_name'] == 'Park' and places[0]['latitude'] == 1.
 
+  def test_mapbox_token(self):
+    real_get = requests.get
+    codes = {'pk.good': 'TokenValid', 'pk.old': 'TokenRevoked'}
+    with patch('openpilot.selfdrive.navigation.geocode.requests.get', side_effect=lambda url, params=None, **kw: (
+        response({'code': codes[params['access_token']]}) if 'tokens' in url else real_get(url, params=params, **kw))):
+      assert not self.post('/api/mapbox', {'token': 'sk.secret'}).ok and not self.post('/api/mapbox', {'token': 'pk.old'}).ok
+      assert self.params.get("MapboxToken") is None
+      saved = self.post('/api/mapbox', {'token': ' pk.good '})
+    assert saved.json()['mapbox'] and 'pk.good' not in saved.text and self.params.get("MapboxToken") == 'pk.good'
+    assert not self.post('/api/mapbox', {'token': ''}).json()['mapbox'] and self.params.get("MapboxToken") is None
+
+  def test_mapbox_check_never_shows_the_token(self):
+    with patch('openpilot.selfdrive.navigation.geocode.requests.get', side_effect=requests.ConnectionError("...?access_token=pk.abc")):
+      assert 'pk.abc' not in geocode.check_mapbox_token('pk.abc')
+
   def test_only_private_clients(self):
     assert all(private_address(a) for a in ('127.0.0.1', '192.168.1.5', '10.0.0.2', '172.20.10.3', '::ffff:192.168.1.5', 'fe80::1%wlan0'))
     assert not any(private_address(a) for a in ('8.8.8.8', '100.64.1.1', '::ffff:8.8.8.8', '2001:4860:4860::8888', '0.0.0.0', 'x'))

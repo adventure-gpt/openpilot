@@ -23,8 +23,8 @@ import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation import destinations
-from openpilot.selfdrive.navigation.geocode import GeocodeError, search
-from openpilot.selfdrive.navigation.providers import param_str
+from openpilot.selfdrive.navigation.geocode import GeocodeError, check_mapbox_token, search
+from openpilot.selfdrive.navigation.providers import mapbox_token, param_str
 
 PORT = 8082
 MAX_BODY = 16 * 1024
@@ -187,7 +187,7 @@ class Handler(BaseHTTPRequestHandler):
     return {'enabled': params.get_bool("NavigationEnabled"), 'destination': destinations.current(params),
             'favorites': destinations.favorites(params), 'recents': destinations.recents(params),
             'route': params.get("NavStatus"), 'instruction': instruction, 'model': model,
-            'metric': params.get_bool("IsMetric")}
+            'metric': params.get_bool("IsMetric"), 'mapbox': mapbox_token(params) is not None}  # never the token itself
 
   def do_GET(self):
     url = urlsplit(self.path)
@@ -224,6 +224,12 @@ class Handler(BaseHTTPRequestHandler):
         destinations.clear_destination(params)
       elif self.path == '/api/favorite':
         destinations.set_favorite(params, body['slot'], body.get('place'))
+      elif self.path == '/api/mapbox':
+        token = str(body['token']).strip()
+        if token and (problem := check_mapbox_token(token)):
+          self._error(HTTPStatus.BAD_REQUEST, f'token not saved: {problem}')
+          return
+        params.put("MapboxToken", token, block=True) if token else params.remove("MapboxToken")
       else:
         self._error(HTTPStatus.NOT_FOUND, 'not found')
         return
