@@ -288,6 +288,19 @@ class TestDestinations(OpenpilotTestCase):
     with patch('requests.get', side_effect=requests.ConnectionError), self.assertRaises(geocode.GeocodeError):
       geocode.search("cafe", params=Params())
 
+  def test_mapbox_places_and_addresses(self):
+    def feature(**properties):
+      return {'properties': properties, 'geometry': {'coordinates': [-117.1, 32.7]}}
+    found = response({'features': [
+      feature(name='Target', feature_type='poi', full_address='1 Main St, Town, CA', place_formatted='Town, CA'),
+      feature(name='9 Oak St', feature_type='address', full_address='9 Oak St, Town, CA', place_formatted='Town, CA'),
+      feature(name='Town', feature_type='place', place_formatted='CA')]})
+    os.environ["MAPBOX_TOKEN"] = "tok"
+    with patch('requests.get', return_value=found) as get:
+      places = geocode.search("target", (32.75, -117.17), Params())
+    assert [(p.name, p.details) for p in places] == [('Target', '1 Main St, Town, CA'), ('9 Oak St', 'Town, CA'), ('Town', 'CA')]
+    assert (places[0].latitude, places[0].longitude) == (32.7, -117.1) and get.call_args.kwargs['params']['proximity'] == "-117.17,32.75"
+
 
 class TestPhonePage(OpenpilotTestCase):
   def setUp(self):

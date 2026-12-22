@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass
-from urllib.parse import quote
 
 import numpy as np
 import requests
@@ -68,18 +67,17 @@ def _get(url: str, params: dict):
 
 
 def search_mapbox(query: str, near, token: str) -> list[Place]:
-  params = {'access_token': token, 'limit': MAX_RESULTS, 'autocomplete': 'true'}
+  """Mapbox's Search Box: addresses and businesses. Its older geocoder (v5) knows no businesses."""
+  params = {'q': query, 'access_token': token, 'limit': MAX_RESULTS}
   if near is not None:
     params['proximity'] = f"{near[1]},{near[0]}"
-  data = _get(f"https://api.mapbox.com/geocoding/v5/mapbox.places/{quote(query, safe='')}.json", params)
   places = []
-  for f in data.get('features', []):
-    longitude, latitude = f['center']
-    name = f.get('text') or f.get('place_name') or query
-    if f.get('address'):
-      name = f"{f['address']} {name}"
-    details = (f.get('place_name') or '').removeprefix(name).lstrip(', ')
-    places.append(Place(name, details, latitude, longitude))
+  for f in _get("https://api.mapbox.com/search/searchbox/v1/forward", params).get('features', []):
+    p = f['properties']
+    longitude, latitude = f['geometry']['coordinates'][:2]
+    # an address is named by its own street line; for a business the street is what tells two of them apart
+    details = p.get('place_formatted') if p.get('feature_type') == 'address' else p.get('full_address') or p.get('place_formatted')
+    places.append(Place(p.get('name') or query, details or '', latitude, longitude))
   return places
 
 
