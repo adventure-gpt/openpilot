@@ -1,0 +1,270 @@
+"""A small driving world for closed-loop runs of the whole stack, with no game engine and no OpenGL.
+
+A two-lane road with curves, roadside objects and one optional car ahead is projected through openpilot's own camera
+intrinsics into the narrow and wide views, and the car moves by openpilot's own vehicle model with actuator lag. It
+plugs into upstream's simulator bridge (tools/sim) in place of MetaDrive.
+
+The pictures are crude and the driving model was trained on real video, so what it does here shows that the pieces work
+together, not how it drives.
+"""
+from __future__ import annotations
+
+import math
+import time
+
+import cv2
+import numpy as np
+
+from opendbc.car.honda.interface import CarInterface
+from opendbc.car.honda.values import CAR
+from opendbc.car.vehicle_model import VehicleModel
+from openpilot.common.transformations.camera import DEVICE_CAMERAS
+from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.tools.sim.bridge.common import QueueMessage, QueueMessageType, SimulatorBridge
+from openpilot.tools.sim.lib.common import H, SimulatorState, W, World, vec3
+
+CAMERA_HEIGHT = 1.22
+LANE = 3.6
+CAR_WIDTH, CAR_HEIGHT, CAR_LENGTH = 1.85, 1.45, 4.7
+FRONT = 1.7  # camera to front bumper
+STEER_LAG, ACCEL_LAG = 0.12, 0.25
+FAR = 260.0
+DRAW_W, DRAW_H = W // 2, H // 2  # drawn at half size and enlarged, to keep up with 20 Hz on a CPU
+
+
+class Road:
+  """The center of the car's lane: 1 m samples of position and heading along a curvature profile."""
+
+  def __init__(self, curves: list[tuple[float, float]], length: float = 6000.0):
+    """curves: (length in m, radius in m or 0 for straight; positive curves right), repeated to fill the length."""
+    curvature = []
+    while len(curvature) < length:
+      for distance, radius in curves:
+        target = 1 / radius if radius else 0.0
+        start = curvature[-1] if curvature else 0.0
+        ramp = np.linspace(start, target, 40)  # an easement, as on real roads
+        curvature += [*ramp, *np.full(max(int(distance) - 40, 0), target)]
+    self.heading = np.cumsum(np.r_[0.0, curvature])[:-1]
+    self.points = np.cumsum(np.stack((np.cos(self.heading), np.sin(self.heading)), axis=1), axis=0)
+
+  def at(self, s: np.ndarray, right: np.ndarray | float = 0.0) -> np.ndarray:
+    s = np.asarray(s, dtype=np.float64)
+    index = np.arange(len(self.points))
+    x, y, h = (np.interp(s, index, v) for v in (self.points[:, 0], self.points[:, 1], self.heading))
+    return np.stack((x - np.sin(h) * right, y + np.cos(h) * right), axis=-1)
+
+  def locate(self, xy: np.ndarray, near: float) -> tuple[float, float]:
+    """(distance along, offset to the right) of a point, searching around a previous distance."""
+    low = max(int(near) - 30, 0)
+    window = self.points[low:int(near) + 60]
+    i = low + int(np.argmin(((window - xy) ** 2).sum(axis=1)))
+    h = self.heading[i]
+    d = xy - self.points[i]
+    return i + float(d @ (math.cos(h), math.sin(h))), float(d @ (-math.sin(h), math.cos(h)))
+
+
+class SimpleWorld(World):
+  def __init__(self, status_q, road: Road, speed: float, lead: list[tuple[float, float]] | None, lead_gap: float, seconds: float,
+               trace: str | None = None):
+    """lead: (seconds after engaging, speed) breakpoints for the car ahead, or None."""
+    super().__init__(True)
+    self.status_q, self.road, self.seconds, self.trace = status_q, road, seconds, trace
+    self.VM = VehicleModel(CarInterface.get_non_essential_params(CAR.HONDA_CIVIC_2022))
+    self.lead, self.lead_s = lead, 20.0 + FRONT + lead_gap
+    self.s, self.offset = 20.0, 0.0
+    self.xy, self.yaw = road.at(self.s), float(road.heading[20])
+    self.v, self.a, self.steer = speed, 0.0, 0.0
+    self.initial_speed = speed
+    self.yaw_rate = 0.0
+    self.engaged_at: float | None = None
+    self.last = time.monotonic()
+    self.history: list[tuple[float, ...]] = []
+    self.done = False
+    camera = DEVICE_CAMERAS[("pc", "unknown")]
+    half = np.array([[0.5], [0.5], [1.0]])
+    self.intrinsics = {"narrow": camera.narrow_road.intrinsics * half, "wide": camera.wide_road.intrinsics * half}
+    self.backgrounds = {name: self._background(k) for name, k in self.intrinsics.items()}
+    rng = np.random.default_rng(1)
+    n = 2600  # posts, bushes and patches give the model something to see motion by
+    self.props = np.stack((rng.uniform(0, len(road.points), n), rng.choice([-1, 1], n) * rng.uniform(4.2, 26, n) - LANE / 2,
+                           rng.uniform(0.2, 2.2, n), rng.uniform(0.5, 5.0, n), rng.uniform(0.5, 1.2, n)), axis=1)
+    self.patches = np.stack((rng.uniform(0, len(road.points), n), rng.uniform(-LANE * 1.4, LANE * 0.4, n), rng.uniform(0.1, 0.7, n),
+                             rng.uniform(0.5, 6.0, n), rng.uniform(0.86, 1.1, n)), axis=1)
+    self.image_lock = self  # the camera thread "acquires" a new picture
+
+  # bridge interface
+
+  def acquire(self):
+    self.road_image, self.wide_road_image = self.render("narrow"), self.render("wide")
+
+  def apply_controls(self, steer_angle, throttle_out, brake_out):
+    now = time.monotonic()
+    dt = min(now - self.last, 0.05)
+    self.last = now
+    if self.engaged_at is None:  # hold speed and lane until openpilot takes over
+      self.v = self.initial_speed
+      wanted_accel = 0.0
+      wanted_steer = math.degrees(self.VM.get_steer_from_curvature(-self._road_curvature(), max(self.v, 1.0), 0.0))
+      wanted_steer += 6.0 * self.offset + 60.0 * (self.yaw - float(np.interp(self.s, np.arange(len(self.road.heading)), self.road.heading)))
+    else:
+      wanted_accel, wanted_steer = float(throttle_out) * 1.6 - float(brake_out) * 4.0, float(steer_angle)  # the bridge's scaling
+    self.a += (wanted_accel - self.a) * min(dt / ACCEL_LAG, 1.0)
+    self.steer += (wanted_steer - self.steer) * min(dt / STEER_LAG, 1.0)
+    self.v = max(0.0, self.v + self.a * dt)
+    self.yaw_rate = float(-self.VM.calc_curvature(math.radians(self.steer), self.v, 0.0) * self.v)  # clockwise; steering left is positive
+    self.yaw += self.yaw_rate * dt
+    self.xy = self.xy + self.v * dt * np.array([math.cos(self.yaw), math.sin(self.yaw)])
+    self.s, self.offset = self.road.locate(self.xy, self.s)
+    if self.lead is not None:
+      t = now - self.engaged_at if self.engaged_at is not None else 0.0
+      self.lead_v = float(np.interp(t, *zip(*self.lead, strict=True))) if self.engaged_at is not None else self.v
+      self.lead_s += self.lead_v * dt
+
+  def _road_curvature(self) -> float:
+    i = int(np.clip(self.s, 1, len(self.road.heading) - 2))
+    return float(self.road.heading[i + 1] - self.road.heading[i])
+
+  @property
+  def gap(self) -> float:
+    return self.lead_s - self.s - FRONT if self.lead is not None else math.inf
+
+  def read_state(self):
+    if self.engaged_at is None or self.done:
+      return
+    t = time.monotonic() - self.engaged_at
+    self.history.append((t, self.v, self.offset, self.gap, self.a, self.steer, self._road_curvature(), self.yaw_rate / max(self.v, 0.1)))
+    reason = ("collision" if self.gap <= 0 else "left_lane" if abs(self.offset) > LANE / 2 else "timeout" if t > self.seconds else None)
+    if reason is not None:
+      self.done = True
+      h = np.array(self.history)
+      if self.trace is not None:
+        np.savetxt(self.trace, h, header="t speed offset gap accel steer_deg road_curvature car_curvature", fmt="%.5g")
+      self.status_q.put(QueueMessage(QueueMessageType.TERMINATION_INFO, {
+        "reason": reason, "seconds": round(t, 1), "distance_m": round(float(np.trapezoid(h[:, 1], h[:, 0]))), "speed_min": round(float(h[:, 1].min()), 1),
+        "speed_max": round(float(h[:, 1].max()), 1), "speed_end": round(self.v, 1), "lane_offset_max_m": round(float(np.abs(h[:, 2]).max()), 2),
+        "gap_min_m": round(float(h[:, 3].min()), 1) if self.lead is not None else None, "hardest_brake": round(float(h[:, 4].min()), 1)}))
+      self.exit_event.set()
+
+  def read_sensors(self, state: SimulatorState):
+    if state.is_engaged and self.engaged_at is None:
+      self.engaged_at = time.monotonic()
+    state.velocity = vec3(self.v * math.cos(self.yaw), self.v * math.sin(self.yaw), 0.0)
+    state.bearing = state.imu.bearing = math.degrees(self.yaw) % 360
+    state.steering_angle = self.steer
+    state.gps.from_xy(self.xy)
+    # sensor axes, as locationd reads them: device (forward, right, down) is (-z, -y, -x)
+    state.imu.gyroscope = vec3(-self.yaw_rate, 0.0, 0.0)
+    state.imu.accelerometer = vec3(9.81, -self.v * self.yaw_rate, -self.a)
+    state.valid = True
+
+  def tick(self):
+    pass
+
+  def read_cameras(self):
+    pass
+
+  def reset(self):
+    pass
+
+  def close(self, reason: str):
+    self.exit_event.set()
+
+  # pictures
+
+  def _project(self, xy: np.ndarray, up: np.ndarray | float, k: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    d = xy - self.xy
+    c, s = math.cos(self.yaw), math.sin(self.yaw)
+    forward, right = d[..., 0] * c + d[..., 1] * s, -d[..., 0] * s + d[..., 1] * c
+    z = np.maximum(forward, 0.4)
+    return np.stack((k[0, 2] + k[0, 0] * right / z, k[1, 2] + k[1, 1] * (CAMERA_HEIGHT - up) / z), axis=-1), forward
+
+  def _strip(self, image, k, s, left, right, color):
+    a, _ = self._project(self.road.at(s, left), 0.0, k)
+    b, _ = self._project(self.road.at(s, right), 0.0, k)
+    self._fill(image, np.vstack((a, b[::-1])), color)
+
+  @staticmethod
+  def _fill(image, points, color):
+    cv2.fillPoly(image, [np.round(np.clip(points, -20000, 20000) * 16).astype(np.int32)], color, cv2.LINE_AA, 4)
+
+  @staticmethod
+  def _background(k: np.ndarray) -> np.ndarray:
+    horizon = int(k[1, 2])
+    image = np.empty((DRAW_H, DRAW_W, 3), dtype=np.uint8)
+    image[:horizon] = np.linspace((120, 160, 210), (205, 215, 225), horizon)[:, None]
+    image[horizon:] = np.linspace((112, 122, 84), (88, 100, 62), DRAW_H - horizon)[:, None]
+    return image
+
+  def render(self, camera: str) -> np.ndarray:
+    k, image = self.intrinsics[camera], self.backgrounds[camera].copy()
+    s = self.s + np.r_[np.linspace(0.5, 40, 40), np.geomspace(42, FAR, 60)]
+    self._strip(image, k, s, -LANE * 1.5 - 1.2, LANE / 2 + 1.2, (92, 92, 95))
+    for at, side, width, length, shade in self.patches[(self.patches[:, 0] > self.s + 1) & (self.patches[:, 0] < self.s + 70)]:
+      self._strip(image, k, np.array([at, at + length]), side, side + width, tuple(int(92 * shade) for _ in range(3)))
+    self._strip(image, k, s, LANE / 2 - 0.08, LANE / 2 + 0.08, (235, 235, 235))
+    self._strip(image, k, s, -LANE * 1.5 - 0.08, -LANE * 1.5 + 0.08, (235, 200, 60))
+    for dash in np.arange(math.ceil(self.s / 12.2) * 12.2 - 12.2, self.s + 150, 12.2):
+      a, b = max(dash, self.s + 0.5), dash + 3.05
+      if b > a:
+        self._strip(image, k, np.linspace(a, b, 5), -LANE / 2 - 0.07, -LANE / 2 + 0.07, (235, 235, 235))
+    near = self.props[(self.props[:, 0] > self.s + 3) & (self.props[:, 0] < self.s + 160)]
+    for at, side, width, height, shade in near[np.argsort(-near[:, 0])]:
+      base = self.road.at(np.array([at, at]), np.array([side, side + width]))
+      low, forward = self._project(base, 0.0, k)
+      high, _ = self._project(base, height, k)
+      if forward.min() > 2:
+        self._fill(image, np.vstack((low, high[::-1])), (int(60 * shade), int(84 * shade), int(48 * shade)))
+    if self.lead is not None and self.gap < FAR:
+      self._draw_car(image, k)
+    return image
+
+  def _draw_car(self, image, k):
+    def quad(s, left, right, low, high, color):
+      ground = self.road.at(np.array([s, s]), np.array([left, right]))
+      a, forward = self._project(ground, low, k)
+      b, _ = self._project(ground, high, k)
+      if forward.min() > 0.8:
+        self._fill(image, np.vstack((a, b[::-1])), color)
+
+    back, half = self.lead_s, CAR_WIDTH / 2
+    self._strip(image, k, np.array([back - 0.1, back + CAR_LENGTH]), -half - 0.1, half + 0.1, (35, 35, 38))  # shadow
+    quad(back + CAR_LENGTH, -half, half, 0.25, 0.9, (70, 74, 82))
+    quad(back + 1.2, -half * 0.8, half * 0.8, 0.8, CAR_HEIGHT, (40, 46, 56))
+    quad(back, -half, half, 0.28, 1.0, (150, 154, 162))
+    quad(back + 0.4, -half * 0.8, half * 0.8, 1.0, CAR_HEIGHT, (52, 60, 72))
+    quad(back, -half, half, 0.22, 0.36, (40, 40, 44))
+    lit = (255, 40, 30) if self.lead_v < 0.5 else (170, 22, 22)
+    for side in (-1, 1):
+      quad(back - 0.02, *sorted((side * half * 0.98, side * half * 0.62)), 0.68, 0.86, lit)
+      quad(back - 0.02, *sorted((side * half * 0.95, side * half * 0.7)), 0.0, 0.3, (18, 18, 20))
+    quad(back - 0.02, -0.26, 0.26, 0.5, 0.63, (225, 225, 220))
+
+
+def fast_nv12(rgb: np.ndarray) -> bytes:
+  """A half-size RGB picture to a full-size frame in the NV12 layout camerad uses."""
+  from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
+  h, w = rgb.shape[:2]
+  i420 = cv2.cvtColor(rgb, cv2.COLOR_RGB2YUV_I420)
+  stride, y_height, _, size = get_nv12_info(W, H)
+  out = np.zeros(size, dtype=np.uint8)
+  out[:stride * H].reshape(H, stride)[:, :W] = cv2.resize(i420[:h], (W, H), interpolation=cv2.INTER_LINEAR)
+  chroma = i420[h:].reshape(2, h // 2, w // 2)
+  uv = out[stride * y_height:stride * (y_height + H // 2)].reshape(H // 2, stride)
+  for c in range(2):
+    uv[:, c:W:2] = cv2.resize(chroma[c], (W // 2, H // 2), interpolation=cv2.INTER_NEAREST)
+  return out.tobytes()
+
+
+class SimpleBridge(SimulatorBridge):
+  def __init__(self, **world):
+    super().__init__(True, False)
+    self.world_args = world
+    self.test_run = True
+
+  def spawn_world(self, q):
+    from openpilot.tools.sim.lib.camerad import Camerad
+    Camerad.rgb_to_yuv = lambda _self, rgb: fast_nv12(rgb)
+    return SimpleWorld(q, **self.world_args)
+
+
+assert ModelConstants.MODEL_RUN_FREQ == 20

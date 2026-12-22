@@ -1,0 +1,70 @@
+# The lab: testing and training without the car
+
+Everything runs on the desktop (WSL Ubuntu, RTX 5070 Ti). openpilot itself has to be built first (`tools/op.sh setup`, then
+`scons`).
+
+```
+openpilot/tools/whiskers/lab/setup.sh ~/whiskers-lab
+export WHISKERS_LAB=~/whiskers-lab; source ~/whiskers-lab/venv/bin/activate
+```
+
+On Bryan's PC the build is `/root/wp/openpilot` in WSL, the environment is `/root/wp/lab/venv`, and the data and results are
+in `/root/wp/lab/data`.
+
+## Before any change goes on the car
+
+From the openpilot environment (`source .venv/bin/activate`):
+
+| Check | Command | Shows |
+|---|---|---|
+| Unit tests | `python tools/test_runner.py openpilot/whiskers openpilot/selfdrive/navigation` | Fork behavior: DM off, release gate, model selection, routes, phone page, screens |
+| Upstream regression | `python openpilot/selfdrive/test/process_replay/test_processes.py` | Every control process on 16 recorded cars, including a Sonata, against upstream's own output |
+| Stopped and slow cars | `python openpilot/tools/whiskers/lead_scenarios.py` | Whether the planner avoids everything that braking can avoid |
+| Navigation, end to end | `python openpilot/tools/whiskers/nav_sim.py ...` | A trip through the real navd, mapsd and screen |
+| Model switching | `python openpilot/tools/whiskers/switch_check.py` | Switches only while disengaged |
+| Whole stack, closed loop | `. $WHISKERS_LAB/gpu.env; python openpilot/tools/whiskers/sim_drive.py curves` | All processes together; engages and stays engaged |
+| Install | `openpilot/tools/whiskers/install_rehearsal.sh /tmp/rehearsal` | The device's own install steps against GitHub, then a clean build |
+
+In process replay the startup alert's text is the only expected difference. Run it with `WHISKERS_DM=1` to include
+dmonitoringd, whose upstream logic is unchanged when DM is turned back on.
+
+## Does the model follow routes?
+
+```
+python -m openpilot.tools.whiskers.lab.find_turns --segments 1500   # real intersection turns in comma5k
+python -m openpilot.tools.whiskers.lab.route_eval --turns 60
+```
+
+Shows the model the same video of a real intersection four ways: no route, the right route, the opposite turn, straight on. A
+model that follows routes changes its plan; one that doesn't, plans the same thing every time. It is open loop, so it measures
+what the model intends, not how a whole turn would go.
+
+**comma5k results are confidential.** Its license allows development use, and treats benchmark results as comma's confidential
+information. This repository is public: results stay in `$WHISKERS_LAB/results` and never get committed.
+
+## Your own drives
+
+```
+python openpilot/tools/whiskers/lab/pull_drives.py --host <3X address> --drives 3
+python -m openpilot.tools.whiskers.lab.label_drives
+```
+
+`label_drives` works out where the car went at every camera frame from the logs. On a test drive its paths agree with GPS to
+about 0.7 m five seconds ahead, GPS error included. openpilot.distill's localizer needs a comma four; this one works on a 3X.
+
+## Fine-tuning
+
+```
+python -m openpilot.tools.whiskers.lab.finetune --turns 100 --out tuned.onnx
+python -m openpilot.tools.whiskers.lab.route_eval --turns 60 --out compare \
+  --models before=openpilot/selfdrive/modeld/models/driving_knav.onnx after=$WHISKERS_LAB/models/tuned.onnx
+```
+
+This trains the actual model file the 3X runs (`onnx_torch.py` runs the ONNX graph in PyTorch) and writes only the weights back,
+so the result builds and runs exactly like the original. The vision part stays frozen, and distillation from the original holds
+everything except the plan in place.
+
+**Do not drive a fine-tuned model because these numbers improved.** It learns from recordings in which the car was always
+where a human put it, so it never learns to recover from its own small errors. comma solves that by training in a simulator
+afterwards. The public pieces for that step are `commaai/worldmodel-4B` and the `rl/` folder of
+[openpilot.distill](https://github.com/YassineYousfi/openpilot.distill); connecting them to this model is the next project.

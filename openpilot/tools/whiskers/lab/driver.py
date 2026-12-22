@@ -22,6 +22,8 @@ UV_SCALE = np.array([[1.0, 1.0, 0.5], [1.0, 1.0, 0.5], [2.0, 2.0, 1.0]])
 def _sample_index(matrix: np.ndarray, out_w: int, out_h: int, src_w: int, src_h: int) -> np.ndarray:
   x, y = np.meshgrid(np.arange(out_w), np.arange(out_h))
   p = matrix @ np.stack((x.ravel(), y.ravel(), np.ones(x.size)))
+  if not matrix.any():  # modeld runs with an all-zero transform until the first calibration message
+    return np.zeros((out_h, out_w), dtype=np.int64)
   sx = np.clip(np.round(p[0] / p[2]), 0, src_w - 1).astype(np.int64)
   sy = np.clip(np.round(p[1] / p[2]), 0, src_h - 1).astype(np.int64)
   return (sy * src_w + sx).reshape(out_h, out_w)
@@ -64,7 +66,9 @@ class OnnxDriver:
     import onnxruntime as ort
     if hasattr(ort, "preload_dlls"):
       ort.preload_dlls()
-    self.session = ort.InferenceSession(path, providers=providers or ["CUDAExecutionProvider", "CPUExecutionProvider"])
+    # grow memory as needed instead of doubling: the GPU is usually shared with training or another model
+    cuda = ("CUDAExecutionProvider", {"arena_extend_strategy": "kSameAsRequested", "cudnn_conv_algo_search": "HEURISTIC"})
+    self.session = ort.InferenceSession(path, providers=providers or [cuda, "CPUExecutionProvider"])
     self.metadata = dict(self.session.get_modelmeta().custom_metadata_map)
     self.slices = pickle.loads(base64.b64decode(self.metadata["output_slices"]))
     types = {"tensor(float)": np.float32, "tensor(float16)": np.float16, "tensor(uint8)": np.uint8}

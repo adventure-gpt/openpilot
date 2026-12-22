@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Drive the whole stack in a closed loop on the desk and report what happened.
+
+Real processes: manager, modeld (on the PC's GPU), radard, plannerd, controlsd, card, selfdrived, locationd,
+calibrationd and WhiskersPilot's dmonitoringd. Simulated: the cameras, the car (a Honda, as in upstream's simulator) and
+the road (simple_world.py).
+
+  . $WHISKERS_LAB/gpu.env       # LD_LIBRARY_PATH for CUDA, see docs/whiskerspilot/LAB.md
+  python openpilot/tools/whiskers/sim_drive.py curves
+  python openpilot/tools/whiskers/sim_drive.py stopped --log /tmp/sim.log
+
+This shows that the pieces work together, engage and stay engaged with driver monitoring off. It is not evidence of how
+the Sonata drives: the pictures are drawings, and the driving model learned from real video.
+"""
+import argparse
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from collections import Counter
+from multiprocessing import Queue
+from pathlib import Path
+
+os.environ["WHISKERS_PC_ONNX"] = "1"
+os.environ["CI"] = "1"  # no UI process
+os.environ["BLOCK"] = "soundd"  # no audio device
+
+import numpy as np
+
+from openpilot.cereal import messaging
+from openpilot.common.basedir import BASEDIR
+from openpilot.common.prefix import OpenpilotPrefix
+
+SIM_DIR = Path(BASEDIR) / "openpilot/tools/sim"
+SERVICES = ['selfdriveState', 'onroadEvents', 'managerState', 'driverMonitoringState', 'carState', 'modelV2', 'whiskersModelState', 'radarState']
+STRAIGHT = [(1000, 0)]
+SCENARIOS = {
+  "straight": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 25.},
+  "curves": {"road": [(300, 0), (250, 600), (200, 0), (250, -700)], "speed": 20., "lead": None, "lead_gap": 0., "seconds": 45.},
+  "follow": {"road": STRAIGHT, "speed": 20., "lead": [(0, 20.), (8, 20.), (14, 12.), (22, 12.), (28, 20.)], "lead_gap": 35., "seconds": 40.},
+  "stopping": {"road": STRAIGHT, "speed": 15., "lead": [(0, 15.), (6, 15.), (14, 0.)], "lead_gap": 30., "seconds": 30.},
+  "stopped": {"road": STRAIGHT, "speed": 15., "lead": [(0, 15.), (0.1, 0.)], "lead_gap": 170., "seconds": 30.},
+}
+
+
+def drive(name: str, startup: float, log: Path) -> dict:
+  from openpilot.tools.sim.bridge.common import QueueMessageType
+  from openpilot.tools.whiskers.simple_world import Road, SimpleBridge
+  scenario = SCENARIOS[name]
+  out = open(log, "wb")
+  bridge = SimpleBridge(**(scenario | {"road": Road(scenario["road"]), "trace": str(log.with_suffix(".trace"))}))
+  manager = subprocess.Popen(["./launch_openpilot.sh"], cwd=SIM_DIR, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+  queue = Queue()
+  process = bridge.run(queue)
+  sm = messaging.SubMaster(SERVICES)
+  before, during, dm_levels, model_ms = Counter(), Counter(), Counter(), []
+  engaged_frames = frames = lead_frames = 0
+  engaged_at, down = None, []
+  begin = time.monotonic()
+  try:
+    while process.is_alive():
+      sm.update(50)
+      now = time.monotonic() - begin
+      if (engaged_at is None and now > startup) or (engaged_at is not None and now - engaged_at > scenario["seconds"] + 20):
+        break
+      if sm.updated['driverMonitoringState']:
+        dm_levels[str(sm['driverMonitoringState'].alertLevel)] += 1
+      if sm.updated['modelV2'] and engaged_at is not None:
+        model_ms.append(sm['modelV2'].modelExecutionTime * 1e3)
+      if sm.updated['managerState']:
+        down = sorted(p.name for p in sm['managerState'].processes if p.shouldBeRunning and not p.running)
+      if sm.updated['onroadEvents']:
+        for e in sm['onroadEvents']:
+          if e.noEntry or e.softDisable or e.immediateDisable:
+            (before if engaged_at is None else during)[str(e.name)] += 1
+      if sm.updated['selfdriveState']:
+        if sm['selfdriveState'].active and engaged_at is None:
+          engaged_at = now
+        if engaged_at is not None and process.is_alive():
+          frames += 1
+          engaged_frames += sm['selfdriveState'].active
+          lead_frames += sm['radarState'].leadOne.present
+  finally:
+    process.terminate()
+    os.killpg(manager.pid, signal.SIGINT)
+    try:
+      manager.wait(15)
+    except subprocess.TimeoutExpired:
+      os.killpg(manager.pid, signal.SIGKILL)
+    process.join(10)
+    if process.is_alive():
+      process.kill()
+    out.close()
+  ended = {}
+  while not queue.empty():
+    m = queue.get()
+    if m.type == QueueMessageType.TERMINATION_INFO:
+      ended = m.info
+  return {
+    "scenario": name, "engaged_after_s": round(engaged_at, 1) if engaged_at else None, "engaged_share": round(engaged_frames / frames, 3) if frames else 0.0,
+    "drive": ended, "lead_seen_share": round(lead_frames / frames, 2) if frames else 0.0,
+    "model_ms_median": round(float(np.median(model_ms)), 1) if model_ms else None, "model_hz": round(len(model_ms) / max(frames / 100, 1e-6), 1),
+    "dm_messages_by_alert_level": dict(dm_levels), "events_before_engaging": dict(before.most_common(8)), "events_while_driving": dict(during.most_common(6)),
+    "processes_down": down,
+  }
+
+
+def main() -> int:
+  p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+  p.add_argument("scenario", choices=list(SCENARIOS))
+  p.add_argument("--startup", type=float, default=120)
+  p.add_argument("--log", type=Path, default=Path("/tmp/whiskers_sim.log"))
+  args = p.parse_args()
+  with OpenpilotPrefix():
+    result = drive(args.scenario, args.startup, args.log)
+  print(json.dumps(result, indent=2))
+  ok = (result["engaged_after_s"] is not None and result["engaged_share"] > 0.95 and set(result["dm_messages_by_alert_level"]) == {"none"} and
+        result["drive"].get("reason") == "timeout")
+  print("PASS" if ok else f"FAIL (manager log: {args.log})")
+  return 0 if ok else 1
+
+
+if __name__ == "__main__":
+  sys.exit(main())
