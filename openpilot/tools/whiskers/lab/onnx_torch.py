@@ -20,7 +20,8 @@ INTS = {onnx.TensorProto.INT64: torch.int64, onnx.TensorProto.INT32: torch.int32
 
 
 def _ints(x) -> list[int]:
-  return [int(v) for v in x.reshape(-1).tolist()]
+  """Shapes, axes and the like. Constants carry their values, so reading them doesn't wait for the GPU."""
+  return x.ints if hasattr(x, "ints") else [int(v) for v in x.reshape(-1).tolist()]
 
 
 class OnnxModule(nn.Module):
@@ -65,6 +66,13 @@ class OnnxModule(nn.Module):
   def _value(self, name: str):
     key = self.names[name]
     return self.weights[key] if key in self.weights else getattr(self, key)
+
+  def _apply(self, fn, recurse=True):
+    super()._apply(fn, recurse)
+    for _, buffer in self.named_buffers():  # .cuda() makes new tensors
+      if not buffer.is_floating_point() and buffer.numel() <= 64:
+        buffer.ints = [int(v) for v in buffer.reshape(-1).tolist()]
+    return self
 
   def forward(self, **inputs) -> dict[str, torch.Tensor]:
     env = {k: v.float() if v.is_floating_point() else v for k, v in inputs.items()}
