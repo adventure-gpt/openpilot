@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import raylib_nb as rl
 
+from openpilot.cereal import log
 from openpilot.selfdrive.ui.onroad.augmented_road_view import AugmentedRoadView
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers.nav_panel import NavigationPanel, draw_maneuver
@@ -15,7 +16,8 @@ BUTTON_MARGIN = 60
 
 
 class WhiskersRoadView(AugmentedRoadView):
-  """Shows the panel while there is a destination. Tapping the map hides it; the round button brings it back."""
+  """Shows the panel while there is a destination. Tapping the map hides it; the round button brings it back.
+  A critical alert always gets the whole screen."""
 
   def __init__(self):
     super().__init__()
@@ -36,7 +38,7 @@ class WhiskersRoadView(AugmentedRoadView):
 
     self._panel_rect = self._button_rect = None
     camera = rect
-    if self.available and not self.hidden:
+    if self.available and not self.hidden and not self._critical_alert():
       width = min(rect.width * PANEL_FRACTION, rect.width - MIN_CAMERA_WIDTH)
       camera = rl.Rectangle(rect.x, rect.y, rect.width - width, rect.height)
       self._panel_rect = rl.Rectangle(camera.x + camera.width, rect.y, width, rect.height)
@@ -48,8 +50,13 @@ class WhiskersRoadView(AugmentedRoadView):
       rl.end_scissor_mode()
     else:
       self.navigation._update_state()  # keep the route and pose current while hidden
-      if self.available and ui_state.started:
-        self._draw_button(rect)
+      if self.available and ui_state.started and ui_state.sm['selfdriveState'].alertSize == log.SelfdriveState.AlertSize.none:
+        self._draw_button(rect)  # never on top of an alert
+
+  @staticmethod
+  def _critical_alert() -> bool:
+    state = ui_state.sm['selfdriveState']
+    return state.alertStatus == log.SelfdriveState.AlertStatus.critical and state.alertSize != log.SelfdriveState.AlertSize.none
 
   def _draw_button(self, rect: rl.Rectangle):
     r = rl.Rectangle(rect.x + rect.width - BUTTON_SIZE - BUTTON_MARGIN, rect.y + rect.height - BUTTON_SIZE - BUTTON_MARGIN, BUTTON_SIZE, BUTTON_SIZE)

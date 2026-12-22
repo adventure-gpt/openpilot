@@ -60,16 +60,16 @@ def instruction_title(mtype: str, modifier: str, text: str) -> str:
 def route_use_status(model, model_alive: bool) -> tuple[str, bool]:
   """(what openpilot is doing with the route, whether it is actually using it), from whiskersModelState."""
   if not model_alive:
-    return "Directions only: driving model not running", False
+    return "Directions only: model not running", False
   if model.routeConditioned:
     return "openpilot is following the route", True
   if model.activeModel == 'knav':
     missing = "map" if not model.navMapValid else "directions"
-    return f"Directions only: route model is waiting for the {missing}", False
+    return f"Directions only: waiting for the {missing}", False
   if model.pendingModel == 'knav':
-    return "Disengage once to start following the route", False
+    return "Disengage once to follow the route", False
   if model.requestedMode == 'stock':
-    return "Directions only: stock driving model selected", False
+    return "Directions only: stock model selected", False
   if not model.knavAvailable:
-    return f"Directions only: route model {display_text(model.knavError) or 'unavailable'}", False
+    return f"Directions only: {display_text(model.knavError) or 'no route model'}", False
   return "Directions only", False

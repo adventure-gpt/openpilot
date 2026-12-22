@@ -250,8 +250,8 @@ def startup_master_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubM
     branch = "replay"
 
   # WhiskersPilot: say what this build is, and that the driver is the monitor
-  dm_note = "" if driver_monitoring_enabled() else " · driver monitoring off"
-  return StartupAlert(f"{FORK_NAME}: be ready to take over at any time", f"{branch}{dm_note}", alert_status=AlertStatus.userPrompt)
+  dm_note = "" if driver_monitoring_enabled() else ", driver monitoring is off"
+  return StartupAlert("Be ready to take over at any time", f"{FORK_NAME} ({branch}){dm_note}", alert_status=AlertStatus.userPrompt)
 
 def below_engage_speed_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   return NoEntryAlert(f"Drive above {get_display_speed(CP.minEnableSpeed, metric)} to engage")
