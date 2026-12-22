@@ -14,8 +14,8 @@ What always holds:
   stands in for the driver's nudge, and only when all of `_waiting_for` is satisfied. When it isn't, a nudge still works.
 * The driver ends an assisted lane change by steering against it or signaling the other way. After that, or after signaling
   against the route, the route asks for nothing more until its next maneuver.
-* For the route, openpilot moves left only on motorways: on other roads the lane to the left may be for oncoming traffic, and
-  neither the camera model nor the route can rule that out.
+* openpilot moves left by itself only where nothing can be oncoming, which the driving model can't tell: for the route on
+  motorways, on the turn signal alone also where the map shows a one-way road (roadd).
 """
 from __future__ import annotations
 
@@ -69,6 +69,7 @@ SIGNAL_MANEUVERS = (*OUTER_LANE_MANEUVERS, 'exit roundabout', 'exit rotary')
 LINE_PROB = 0.5
 LANE_WIDTH = (2.6, 4.8)
 EDGE_STD = 1.0
+LANE_HOLD = 0.3            # seconds; the model loses sight of a line for a frame or a few about ten times a minute
 NEAR_POINTS = range(5, 11)  # model points about 5 to 20 m ahead
 
 
@@ -98,16 +99,24 @@ class LaneView:
   """The lanes beside the car, from the model's lane lines and road edges."""
 
   def __init__(self):
-    self.count = {LEFT: -1, RIGHT: -1}  # at least this many; -1 when it can't be told
+    self.now = {LEFT: -1, RIGHT: -1}    # in this frame: at least this many; -1 when it can't be told
+    self.count = {LEFT: -1, RIGHT: -1}  # the same, bridging moments in which it can't be told
+    self.unsure = {LEFT: 0.0, RIGHT: 0.0}
 
   def update(self, model) -> None:
+    self.now = self._look(model)
+    for side, count in self.now.items():
+      self.unsure[side] = self.unsure[side] + DT_MDL if count < 0 else 0.0
+      if count >= 0 or self.unsure[side] > LANE_HOLD:
+        self.count[side] = count
+
+  def _look(self, model) -> dict[str, int]:
     lines, edges = [near_offset(line) for line in model.laneLines], [near_offset(edge) for edge in model.roadEdges]
     if len(lines) != 4 or len(edges) != 2:
-      self.count = {LEFT: -1, RIGHT: -1}
-      return
+      return {LEFT: -1, RIGHT: -1}
     probs, stds = list(model.laneLineProbs), list(model.roadEdgeStds)
-    self.count = {LEFT: self._lanes(-lines[1], -lines[0], -edges[0], probs[1], probs[0], stds[0]),
-                  RIGHT: self._lanes(lines[2], lines[3], edges[1], probs[2], probs[3], stds[1])}
+    return {LEFT: self._lanes(-lines[1], -lines[0], -edges[0], probs[1], probs[0], stds[0]),
+            RIGHT: self._lanes(lines[2], lines[3], edges[1], probs[2], probs[3], stds[1])}
 
   @staticmethod
   def _lanes(inner: float, outer: float, edge: float, inner_prob: float, outer_prob: float, edge_std: float) -> int:
@@ -218,6 +227,7 @@ class LaneChangeAssist(DesireHelper):
     super().__init__()
     self.sim_blind_spots = PC and bool(os.environ.get("WHISKERS_SIM_BSM"))  # the simulated car has no sensors
     self.blind_spots_watched = False
+    self.one_way = False         # the map shows a road without oncoming traffic
     self.signals_supported = turn_signals_supported(CP)
     self.params = params if params is not None else Params()
     self.settings = Settings()
@@ -338,6 +348,8 @@ class LaneChangeAssist(DesireHelper):
       return "turn"
     if not self.blind_spots_watched:
       return "blindSpotSensors"
+    if self.signal == LEFT and not (self.one_way or guidance.motorway):
+      return "oncoming"
     if CS.vEgo < (LANE_CHANGE_SPEED_MIN if by_route else AUTO_SPEED_MIN):
       return "speed"
     if self.braked or CS.aEgo < SLOWING:
@@ -371,6 +383,7 @@ class LaneChangeAssist(DesireHelper):
     guidance = Guidance.from_messages(sm)
     self.blind_spots_watched = self.sim_blind_spots or bool(sm.alive['whiskersCarState'] and sm.valid['whiskersCarState'] and
                                                             sm['whiskersCarState'].blindSpotsWatched)
+    self.one_way = bool(sm.alive['whiskersRoad'] and sm.valid['whiskersRoad'] and sm['whiskersRoad'].oneWay)
     self.lanes.update(model)
     self.since_change += DT_MDL
     self._track_signal(carstate, lateral_active)
@@ -388,7 +401,7 @@ class LaneChangeAssist(DesireHelper):
     self.waiting = waiting or "nothing"
     ready = waiting == "nothing" and not self._steers_against(carstate, self.signal)
     go = (ready and self.lane_change_state == LaneChangeState.preLaneChange and self.signal_time >= SIGNAL_STEADY and
-          self.clear_time >= CLEAR_STEADY and self.since_change >= SETTLE_SECONDS)
+          self.clear_time >= CLEAR_STEADY and self.since_change >= SETTLE_SECONDS and self.lanes.now[self.signal] >= 1)
 
     CS = SimpleNamespace(vEgo=carstate.vEgo, leftBlinker=carstate.leftBlinker, rightBlinker=carstate.rightBlinker,
                          leftBlindspot=carstate.leftBlindspot, rightBlindspot=carstate.rightBlindspot,

@@ -18,6 +18,7 @@ The car never changes lanes without its own turn signal on. You are responsible 
 | The turn signal on for one second | |
 | The car's blind spot sensors working, and nothing in the blind spot for a second | You can still nudge the wheel, as in upstream |
 | A lane it can see on that side: a line on both sides of it, and no road edge | Same |
+| To the left: a road that goes one way, by the map or the route, such as a highway. Otherwise that lane may be for oncoming traffic | Same |
 | 40 mph for a change you asked for; 20 mph for a route's | Same |
 | You not braking, and the car not slowing | Same |
 | For the route, on ordinary streets: the route also knows of more than one lane there, so a parking lane doesn't count | It doesn't ask |
@@ -33,8 +34,9 @@ openpilot doesn't count: it still takes a nudge, or a new signal.
 
 ## What it can't do
 
-- **It can't tell a lane for oncoming traffic.** On a two-way road, the lane to your left may be oncoming. For the route it only moves
-  left on highways. With *Lane Change on Turn Signal*, your left signal moves you left on any road above 40 mph.
+- **It can't see which lanes are for oncoming traffic.** It relies on the map for that: on a two-way road, on a road the map isn't sure
+  about, without a map, or without a good GPS fix, going left takes the nudge. The map doesn't know about roadworks that put both
+  directions on one side of a highway. And a nudge is a nudge: on a two-way road it moves you into the oncoming lane, as in upstream.
 - **Blind spot sensors look beside and a little behind the car.** They don't see a fast car coming up from far behind. Look.
 - **It can't tell a solid line from a dashed one.** Next to an exit lane or a carpool lane behind a solid line, your signal would take
   you across it.
@@ -68,7 +70,8 @@ mode, and then a change to panda's list, which is a separate decision.
 `navd` publishes the lanes that stay on the route (Mapbox and Valhalla both give them) in `whiskersNavState`. `card` publishes whether
 the car's blind spot sensors are working (`LCA11.CF_Lca_Stat`), which upstream ignores: without it, sensors that are off look
 like an empty lane. `openpilot/whiskers/lane_change.py`, inside `modeld`, decides, and stands in for the driver's nudge to upstream's
-unmodified lane-change logic. Upstream's own checks still apply. `controlsd` works the signals where the car supports it, and
+unmodified lane-change logic. `roadd` looks up the road under the car in the map, with or without a route, and says whether every
+road the car could be on there goes one way (`whiskersRoad`). It runs only with *Lane Change on Turn Signal* on. Upstream's own checks still apply. `controlsd` works the signals where the car supports it, and
 `selfdrived` shows the alerts.
 
 `python -m openpilot.tools.whiskers.lab.lane_check` checks it against real highway video.

@@ -23,7 +23,7 @@ From the openpilot environment (`source .venv/bin/activate`):
 | Navigation, end to end | `python openpilot/tools/whiskers/nav_sim.py ...` | A trip through the real navd, mapsd and screen |
 | Model switching | `python openpilot/tools/whiskers/switch_check.py` | Switches only while disengaged |
 | Whole stack, closed loop | `. $WHISKERS_LAB/gpu.env; python openpilot/tools/whiskers/sim_drive.py curves` | All processes together; engages and stays engaged |
-| Lane changes, closed loop | `sim_drive.py signal`, `signal_off`, `route` | The car changes lanes on a signal alone and for the route, and not with the settings off |
+| Lane changes, closed loop | `sim_drive.py signal`, `signal_two_way`, `signal_off`, `route` | The car changes lanes on a signal alone and for the route, and not on a two-way road or with the settings off |
 | Install | `openpilot/tools/whiskers/install_rehearsal.sh /tmp/rehearsal` | The device's own install steps against GitHub, then a clean build |
 
 In process replay the startup alert's text is the only expected difference. Run it with `WHISKERS_DM=1` to include

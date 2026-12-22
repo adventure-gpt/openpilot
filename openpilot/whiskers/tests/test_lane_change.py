@@ -60,14 +60,15 @@ def car(signal=NONE, speed=FAST, torque=0.0, blind=(), brake=False, accel=0.0):
 
 class Nav:
   """The SubMaster modeld would pass, with an optional route."""
-  def __init__(self, mtype="", modifier="", distance=0.0, motorway=True, guides=(), speed=FAST, text="Exit 12", watched=True):
-    names = ('navInstruction', 'whiskersNavState', 'carState', 'whiskersCarState')
-    self.valid = dict.fromkeys(names, bool(mtype)) | {'whiskersCarState': True}
+  def __init__(self, mtype="", modifier="", distance=0.0, motorway=True, guides=(), speed=FAST, text="Exit 12", watched=True,
+               one_way=True):
+    names = ('navInstruction', 'whiskersNavState', 'carState', 'whiskersCarState', 'whiskersRoad')
+    self.valid = dict.fromkeys(names, bool(mtype)) | {'whiskersCarState': True, 'whiskersRoad': True}
     self.alive, self.logMonoTime = dict(self.valid), dict.fromkeys(names, 0)
     self.data = {'carState': car(speed=speed)}
     for name, values in (('navInstruction', {'maneuverType': mtype, 'maneuverModifier': modifier, 'maneuverDistance': distance, 'maneuverPrimaryText': text}),
                          ('whiskersNavState', {'motorway': motorway, 'laneGuides': [{'distance': d, 'valid': v} for d, v in guides]}),
-                         ('whiskersCarState', {'blindSpotsWatched': watched})):
+                         ('whiskersCarState', {'blindSpotsWatched': watched}), ('whiskersRoad', {'oneWay': one_way})):
       msg = messaging.new_message(name)
       setattr(msg, name, values)
       self.data[name] = getattr(msg.as_reader(), name)
@@ -201,6 +202,23 @@ class TestBlinkerOnly(Case):
     assert self.run_for(a, CLEAR_STEADY - 0.1, car(LEFT)) == [PENDING]
     assert self.run_for(a, 0.3, car(LEFT))[-1] == CHANGING
 
+  def test_a_blink_of_the_lane_line_does_not_start_over(self):
+    a = self.assist("WhiskersAutoLaneChange")
+    self.run_for(a, 2.0, car())
+    seen, lost, edge = model(), model(left=False), model(left=False, left_edge=2.5)
+    for _ in range(3):  # a line that comes and goes
+      self.model = seen
+      self.run_for(a, 0.1, car(LEFT))
+      self.model = lost
+      assert self.run_for(a, 0.2, car(LEFT)) == [PENDING] and self.message(a).armed
+    self.run_for(a, 3.0, car(LEFT))
+    assert a.lane_change_state == PENDING and str(self.message(a).waitingFor) == "lane", "gone for good, and never started without it"
+    self.model = seen
+    self.run_for(a, 0.5, car(LEFT))
+    self.model = edge  # the end of the road counts at once
+    self.run_for(a, DT_MDL, car(LEFT))
+    assert str(self.message(a).waitingFor) == "lane"
+
   def test_shoulder_is_not_a_lane(self):
     for view in (model(right=False, right_edge=5.0), model(right=False, right_edge=2.4), model(right=True, right_edge=3.6)):
       a = self.assist("WhiskersAutoLaneChange")
@@ -215,6 +233,26 @@ class TestBlinkerOnly(Case):
     self.run_for(a, 2.0, car())
     assert self.run_for(a, 20.0, car(LEFT)) == [PENDING] and str(self.message(a).waitingFor) == "blindSpotSensors"
     assert self.run_for(a, 0.1, car(LEFT, torque=1.0))[-1] == CHANGING
+
+  def test_left_only_where_nothing_can_be_oncoming(self):
+    # signaling left on a country road to turn into a driveway must not move the car into the oncoming lane
+    nav_two_way, silent, invalid = Nav(one_way=False), Nav(), Nav()
+    silent.alive['whiskersRoad'] = invalid.valid['whiskersRoad'] = False
+    for nav in (nav_two_way, silent, invalid):
+      a = self.assist("WhiskersAutoLaneChange")
+      self.nav = nav
+      self.run_for(a, 2.0, car())
+      assert self.run_for(a, 20.0, car(LEFT)) == [PENDING]
+      assert str(self.message(a).waitingFor) == "oncoming" and not self.message(a).armed
+      assert self.run_for(a, 0.1, car(LEFT, torque=1.0))[-1] == CHANGING, "the nudge still works"
+      a = self.assist("WhiskersAutoLaneChange")
+      self.nav = nav
+      self.run_for(a, 2.0, car())
+      assert self.run_for(a, 2.0, car(RIGHT))[-1] == CHANGING, "to the right nothing is oncoming"
+    a = self.assist("WhiskersAutoLaneChange")
+    self.nav = Nav("off ramp", "slight right", 5000.0, one_way=False)  # the route knows the highway too
+    self.run_for(a, 2.0, car())
+    assert self.run_for(a, 2.0, car(LEFT))[-1] == CHANGING
 
   def test_driver_cancels(self):
     for against in (car(LEFT, torque=-1.0), car(RIGHT), car("hazard"), car(torque=-1.0)):
@@ -452,6 +490,9 @@ class TestInvariants(Case):
       watched = rng.random() < 0.8
       nav.data['whiskersCarState'] = Nav(watched=watched)['whiskersCarState']
       nav.alive['whiskersCarState'] = watched or rng.random() < 0.5
+      one_way = rng.random() < 0.7
+      nav.data['whiskersRoad'] = Nav(one_way=one_way)['whiskersRoad']
+      nav.valid['whiskersRoad'] = one_way or rng.random() < 0.5
       active, prob = rng.random() < 0.9, rng.choice([0.0, 0.5, 1.0])
       out += [(carstate, active, prob, view, nav)] * rng.randint(1, 100)
     return out
@@ -491,9 +532,11 @@ class TestInvariants(Case):
         if a.assisted:
           assisted += 1
           assert meant, "not for a signal from before engaging"
+          known = nav.valid['whiskersRoad'] and nav['whiskersRoad'].oneWay
+          assert side == RIGHT or known or (nav['navInstruction'].maneuverType and nav['whiskersNavState'].motorway), "never into an oncoming lane"
           assert spent_before == NONE or a.request == side, "one signal, one lane, unless the route needs more"
           assert nav['whiskersCarState'].blindSpotsWatched and nav.alive['whiskersCarState']
-          assert a.lanes.adjacent(side) and not carstate.brakePressed and not a._steers_against(carstate, side)
+          assert a.lanes.adjacent(side) and a.lanes.now[side] >= 1 and not carstate.brakePressed and not a._steers_against(carstate, side)
           if carstate.vEgo < AUTO_SPEED_MIN:  # only for the route, and to the left only where nothing can be oncoming
             assert nav['navInstruction'].maneuverType and Guidance.from_messages(nav).side == side
             assert side == RIGHT or nav['whiskersNavState'].motorway
@@ -508,7 +551,7 @@ class TestLaneView(unittest.TestCase):
     for m, expected in ((model(), (1, 1)), (model(left=False, left_edge=2.5), (0, 1)), (model(right=False), (1, -1)),
                         (messaging.new_message('modelV2').modelV2, (-1, -1))):
       view.update(m)
-      assert (view.count[LEFT], view.count[RIGHT]) == expected
+      assert (view.now[LEFT], view.now[RIGHT]) == expected
 
 
 if __name__ == "__main__":

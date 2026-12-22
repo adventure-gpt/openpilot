@@ -2658,7 +2658,7 @@ struct Event {
     whiskersNavState @108 :Custom.WhiskersNavState;
     whiskersLaneChange @109 :Custom.WhiskersLaneChange;
     whiskersCarState @110 :Custom.WhiskersCarState;
-    customReserved4 @111 :Custom.CustomReserved4;
+    whiskersRoad @111 :Custom.WhiskersRoad;
     customReserved5 @112 :Custom.CustomReserved5;
     customReserved6 @113 :Custom.CustomReserved6;
     customReserved7 @114 :Custom.CustomReserved7;

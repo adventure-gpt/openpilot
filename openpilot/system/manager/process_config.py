@@ -67,6 +67,10 @@ def navweb(started: bool, params: Params, CP: car.CarParams) -> bool:
   # WhiskersPilot: the phone page for setting destinations, also while parked
   return params.get_bool("NavigationEnabled") and params.get_bool("NavWebEnabled")
 
+def signal_lane_changes(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # WhiskersPilot: the only use of roadd
+  return started and params.get_bool("WhiskersAutoLaneChange")
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -97,6 +101,7 @@ procs = [
   PythonProcess("modeld", "openpilot.selfdrive.modeld.modeld", only_onroad),
   PythonProcess("navd", "openpilot.selfdrive.navigation.navd", navigation),
   PythonProcess("mapsd", "openpilot.selfdrive.navigation.mapsd", navigation),
+  PythonProcess("roadd", "openpilot.selfdrive.navigation.roadd", signal_lane_changes),
   PythonProcess("navweb", "openpilot.whiskers.navweb", navweb, enabled=not PC),
   PythonProcess("dmonitoringmodeld", "openpilot.selfdrive.modeld.dmonitoringmodeld", dm_model, enabled=(WEBCAM or not PC)),
 

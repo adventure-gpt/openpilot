@@ -47,7 +47,9 @@ instruction:
   stopped/slow-lead crashes are a known weak spot; make tests around them.
 - Lane-change assistance is approved and opt-in (all off by default): lane changes on the turn
   signal alone, lane changes for the route, and turn signals for the route where the car supports
-  it. Usual driver-override and safety semantics; no lane change without the car's own signal on.
+  it. Usual driver-override and safety semantics; no lane change without the car's own signal on,
+  and none to the left without a nudge unless the map or route shows a one-way road (`roadd`): the
+  driving model reports an oncoming lane as a lane.
   Off-car tests now; anything about the Sonata's CAN is validated on the device only. See
   `docs/whiskerspilot/LANE-CHANGES.md`.
 - Focus until the device arrives: an installable fork, navigation, then the next features.

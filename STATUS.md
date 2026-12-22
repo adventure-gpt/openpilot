@@ -22,7 +22,8 @@ and `openpilot/tools/whiskers`; upstream files carry small hooks marked "Whisker
 | Everything else unchanged | Verified | Process replay: car interface, controls and planner on 16 recorded cars, and all the other processes on two of them, one a Sonata. Identical to upstream except the startup alert's text. modeld with the stock model: identical, zero tolerance. |
 | Navigation | Done | Search on the 3X or a phone, routes without an account, offline maps, turn-by-turn panel, rerouting. Whole trips through the real navd, mapsd and screen, with a simulated GPS and a missed turn. |
 | Route following | Works off-car, experimental | comma's k-model runs in the real modeld. Between GPS fixes the map and the distance to the turn move on with the car, which makes up for most of a late GPS. Tested on recorded real intersections with right, wrong and no routes: the route changes what it plans, and a wrong route can lead it the wrong way. Results are private, see LAB.md. |
-| Lane change on the turn signal alone | Done, off by default | Needs working blind spot sensors, an empty blind spot, a visible lane, 40 mph and one second of signal; one lane per signal; steering or signaling the other way cancels. Unit tests with real messages, including hundreds of thousands of random frames in which no lane change may start without the car's own signal. Closed loop: the car changes lanes on a signal and stays put with the setting off. On real highway video both driving models plan a lane change to the asked side. |
+| Lane change on the turn signal alone | Done, off by default | Needs working blind spot sensors, an empty blind spot, a visible lane, 40 mph and one second of signal; one lane per signal, and a signal from before engaging doesn't count; steering or signaling the other way cancels. To the left also needs a one-way road by the map, since the camera takes an oncoming lane for a lane. Unit tests with real messages, including hundreds of thousands of random frames checked against all of these rules. Closed loop: the car changes lanes on a signal, and stays put on a two-way road and with the setting off. On real highway video both driving models plan a lane change to the asked side. |
+| One-way roads from the map | Done | `roadd` finds the road under the car, with or without a route. Driven over every road of a city map with GPS errors of 2, 5 and 10 m: no two-way road was ever taken for a one-way one. On real drives it was right about every two-way road looked at. |
 | Lane changes for the route | Done, off by default | From the lanes Mapbox and Valhalla say stay on the route. Asks the driver for the signal, waits out earlier exits, moves left only on highways. Unit tests, live routes from both services, closed loop. |
 | Turn signals for the route | Reminders work; real signals staged | No known way to work the Sonata's lamps, so it reminds the driver. The path that would work them is tested up to controlsd's request, for a car with upstream's (unused) support. `signal_finder.py` looks for a way in drive logs, without sending anything. |
 | Mapbox | Works | With the operator's token, live: search with businesses, routes with traffic, rerouting, lanes. Entered on the phone page and checked before it is saved. |
@@ -51,8 +52,9 @@ and `openpilot/tools/whiskers`; upstream files carry small hooks marked "Whisker
 ## Known limits
 
 - The k-model does not know a route is wrong. Bad directions, new one-way streets or closed roads are the driver's to catch.
-- openpilot can't tell a lane for oncoming traffic from any other, or a solid line from a dashed one, and doesn't see fast cars
-  coming from far behind. The lane change settings leave all three to the driver.
+- openpilot can't see which lanes are for oncoming traffic. Without a nudge it goes left only where the map or the route shows a one-way
+  road; the map doesn't know about roadworks. It also can't tell a solid line from a dashed one, and doesn't see fast cars coming
+  from far behind. The lane change settings leave those to the driver.
 - If the route model fails while driving, openpilot says so, hands control back, and continues on the stock model.
 - openpilot can't put the Sonata's turn signals on.
 - The free OpenStreetMap routing has no live traffic. Mapbox does, with a token.

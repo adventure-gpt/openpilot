@@ -48,12 +48,26 @@ SCENARIOS = {
   # the driver signals and never touches the wheel: with the setting on the car changes lanes, with it off it stays
   "signal": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 35., "signals": [(12., 14., "left")]},
   "signal_off": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 35., "signals": [(12., 14., "left")]},
+  # the same on a two-way road, where the lane to the left is for oncoming traffic: nothing happens without a nudge
+  "signal_two_way": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 35., "signals": [(12., 14., "left")]},
   # the exit is on the left: openpilot asks for the signal, the driver taps it, the car changes lanes
   "route": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 40.,
             "route": {"type": "off ramp", "modifier": "slight left", "distance": 1300., "lanes": [True, False]}},
 }
-LANE_CHANGE_PARAMS = {"signal": ["WhiskersAutoLaneChange"], "route": ["WhiskersRouteLaneChange"]}
+LANE_CHANGE_PARAMS = {"signal": ["WhiskersAutoLaneChange"], "signal_two_way": ["WhiskersAutoLaneChange"], "route": ["WhiskersRouteLaneChange"]}
 LANES_MOVED = {"signal": -1, "route": -1}  # where the car should be at the end; 0 for the others
+
+
+def write_sim_map(path: Path, one_way: bool) -> None:
+  """The straight test road, for roadd."""
+  from openpilot.tools.sim.lib.common import GPSState
+  from openpilot.tools.whiskers.small_map import write_map
+  points = []
+  for x in (-500, 5000):
+    gps = GPSState()
+    gps.from_xy((x, 0.0))
+    points.append((gps.longitude, gps.latitude))
+  write_map(path, [(np.array(points), {"kind": "highway", "kind_detail": "trunk"} | ({"oneway": "yes"} if one_way else {}))])
 
 
 def drive(name: str, startup: float, log: Path) -> dict:
@@ -65,6 +79,9 @@ def drive(name: str, startup: float, log: Path) -> dict:
     params.put_bool(param, True, block=True)
   if name in LANE_CHANGE_PARAMS:
     os.environ["WHISKERS_SIM_BSM"] = "1"
+  if name in ("signal", "signal_two_way"):
+    write_sim_map(log.with_suffix(".pmtiles"), one_way=name == "signal")
+    params.put("NavTilesPath", str(log.with_suffix(".pmtiles")), block=True)
   if "route" in scenario:
     os.environ["BLOCK"] += ",navd,mapsd"  # simple_world.py speaks for navd
   out = open(log, "wb")

@@ -133,6 +133,7 @@ class WhiskersLayout(Widget):
     super().__init__()
     self._params = Params()
     self._status: dict | None = None
+    self._has_map = True
     self._model = multiple_button_item(
       lambda: tr("Driving Model"), self._model_description, [lambda label=label: tr(label) for label in self.MODEL_LABELS],
       MODES.index(self._mode()), button_width=255, callback=self._on_model)
@@ -188,9 +189,12 @@ class WhiskersLayout(Widget):
     return ""
 
   def _auto_lane_change_description(self) -> str:
-    return tr("Above 40 mph, your turn signal alone starts a lane change, without a nudge of the wheel. It waits for an empty blind spot and " +
-              "a lane it can see, and moves one lane per signal. Steer the other way to cancel. Blind spot sensors don't see fast cars coming " +
-              "from far behind, and openpilot can't tell a lane for oncoming traffic: signal only when it is safe.") + self._needs_blind_spot_sensors()
+    text = tr("Above 40 mph, your turn signal alone starts a lane change, without a nudge of the wheel. It waits for an empty blind spot and " +
+              "a lane it can see, and moves one lane per signal. Steer the other way to cancel. To the left it still takes a nudge unless the map " +
+              "shows a one-way road, such as a highway. Blind spot sensors don't see fast cars coming from far behind: signal only when it is safe.")
+    if not self._has_map:
+      text += " " + tr("No map is installed yet.")
+    return text + self._needs_blind_spot_sensors()
 
   def _route_lane_change_description(self) -> str:
     return tr("When your route needs another lane, openpilot asks for your turn signal and then changes lanes by itself, one lane at a time. " +
@@ -208,6 +212,7 @@ class WhiskersLayout(Widget):
   def show_event(self):
     super().show_event()
     self._status = self._params.get("WhiskersModelStatus")
+    self._has_map = bool(candidates(self._params))
     self._model.action_item.set_selected_button(MODES.index(self._mode()))
     self._dm.action_item.set_state(self._params.get_bool("WhiskersDriverMonitoring"))
     for param, item in self._lane_changes.items():

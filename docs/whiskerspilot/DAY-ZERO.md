@@ -47,7 +47,8 @@ If the build fails, the error stays on screen. Take a photo of it; that is what 
 - On the same phone page, open **Mapbox** at the bottom and paste your token (it starts with `pk.`). It should then say
   "token saved". Routes will know about traffic and search will find businesses.
 - Leave the three lane change settings in Settings, Whiskers **off** for now. They come last, in step 9.
-- Optional, offline maps: see [NAVIGATION.md](NAVIGATION.md).
+- Offline maps: see [NAVIGATION.md](NAVIGATION.md). Optional if the 3X is registered with comma, whose map it then uses. Without any map,
+  a lane change to the left always takes a nudge.
 
 ## 4. Install in the car
 
@@ -125,12 +126,14 @@ Only after the others have gone well. What each setting does and when it holds b
    - [ ] With a car in the blind spot it waits.
    - [ ] Steering the other way stops it at once. Try this early in a lane change, with the lane beside you empty.
    - [ ] It doesn't move toward a shoulder when you signal right in the right lane.
+   - [ ] On a two-way road above 40 mph, with nobody around, signal left: it must stay in its lane and say "Steer Left to Start Lane Change
+         Once Safe". Don't nudge the wheel. If it says "Changing Lanes Left Once Clear", cancel, turn the setting off and tell Claude where.
 3. Turn on **Lane Changes for Your Route**, with a route that leaves the highway.
    - [ ] It asks for your signal well before the exit, if you aren't in the exit lane yet, and changes lanes when you signal.
 4. **Turn Signals for Your Route** reminds you to signal before turns. It can't work the Sonata's signals itself.
 
-It can't tell a lane for oncoming traffic from any other: on a two-way road, never signal left with the first setting on unless
-the left lane is yours. It can't tell solid lines from dashed ones either, and doesn't see fast cars coming from far behind.
+Going left by itself relies on the map to know a one-way road. The map doesn't know about roadworks with oncoming traffic on your side:
+turn the setting off there. openpilot also can't tell solid lines from dashed ones, and doesn't see fast cars coming from far behind.
 
 Two things to record for Claude, parked, engine on:
 - Signal left five times, then right five times, a few seconds each, ten seconds apart. Claude looks for how the signals work.

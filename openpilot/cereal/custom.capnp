@@ -63,6 +63,7 @@ struct WhiskersLaneChange @0xf35cc4560bbf6ec2 {
     slowing @5;
     exit @6;                     # the outer lane leaves the route at an exit before ours
     turn @7;                     # the signal is for the route's next turn
+    oncoming @8;                 # the lane may be for oncoming traffic: the map doesn't show a one-way road
   }
 }
 
@@ -71,7 +72,9 @@ struct WhiskersCarState @0xda96579883444c35 {
   blindSpotsWatched @0 :Bool;    # the blind spot sensors are on and working, so no warning means an empty blind spot
 }
 
-struct CustomReserved4 @0x80ae746ee2596b11 {
+# WhiskersPilot: the road the car is on, from the map, from roadd. Not valid without a map or a good GPS fix.
+struct WhiskersRoad @0x80ae746ee2596b11 {
+  oneWay @0 :Bool;               # every road the car can be on here goes one way, so no lane is for oncoming traffic
 }
 
 struct CustomReserved5 @0xa5cd762cd951a455 {
