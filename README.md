@@ -1,3 +1,13 @@
+> ## WhiskersPilot
+>
+> A personal fork of [openpilot](https://github.com/commaai/openpilot) for one car: a 2020 Hyundai Sonata with a comma 3X. It adds
+> on-screen navigation, experimental route following, and openpilot longitudinal by default, and **turns driver monitoring off**.
+> It is not supported or endorsed by comma, and it isn't meant for anyone else's car.
+>
+> [Status](STATUS.md) · [Installing and first drives](docs/whiskerspilot/DAY-ZERO.md) · [Navigation](docs/whiskerspilot/NAVIGATION.md) · [Testing and training](docs/whiskerspilot/LAB.md)
+>
+> Everything below is upstream openpilot's README. openpilot is MIT licensed; see [LICENSE](LICENSE).
+
 <div align="center" style="text-align: center;">
 
 <h1>openpilot</h1>
