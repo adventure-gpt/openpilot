@@ -25,10 +25,45 @@ struct WhiskersModelState @0x81c2f05a394cf4af {
   switchCount @10 :UInt16;       # model switches this drive
 }
 
-struct CustomReserved1 @0xaedffd8f31e7b55d {
+# WhiskersPilot: what the route says about lanes, from navd once a second.
+struct WhiskersNavState @0xaedffd8f31e7b55d {
+  motorway @0 :Bool;             # the car is on a motorway: every lane goes its way
+  laneGuides @1 :List(LaneGuide);  # nearest first
+
+  struct LaneGuide {
+    distance @0 :Float32;        # meters ahead along the route
+    valid @1 :List(Bool);        # left to right, the lanes going the car's way: whether each stays on the route
+  }
 }
 
-struct CustomReserved2 @0xf35cc4560bbf6ec2 {
+# WhiskersPilot: lane changes without a nudge and for the route, from modeld with every frame while one of them is on.
+struct WhiskersLaneChange @0xf35cc4560bbf6ec2 {
+  routeRequest @0 :Side;         # the route needs a lane change this way
+  signalRequest @1 :Side;        # openpilot wants this turn signal on, where the car lets it
+  signalPrompt @2 :Side;         # the driver is asked to put this turn signal on
+  forTurn @3 :Bool;              # signalRequest or signalPrompt is for a turn, not a lane change
+  armed @4 :Bool;                # the pending lane change will start by itself, without a nudge
+  waitingFor @5 :Waiting;        # what holds a lane change that would otherwise start by itself
+  assisted @6 :Bool;             # the lane change under way was started without a nudge
+  lanesLeft @7 :Int8;            # lanes seen on each side of the car's, at least; -1 if unknown
+  lanesRight @8 :Int8;
+
+  enum Side {
+    none @0;
+    left @1;
+    right @2;
+  }
+
+  enum Waiting {
+    nothing @0;
+    blindSpotSensors @1;         # the car has none that openpilot can read
+    blindSpot @2;                # a car is there
+    lane @3;                     # no lane to be seen on that side
+    speed @4;
+    slowing @5;
+    exit @6;                     # the outer lane leaves the route at an exit before ours
+    turn @7;                     # the signal is for the route's next turn
+  }
 }
 
 struct CustomReserved3 @0xda96579883444c35 {

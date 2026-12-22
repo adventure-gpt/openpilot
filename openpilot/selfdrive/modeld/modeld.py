@@ -39,7 +39,6 @@ from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 from openpilot.common.transformations.model import get_warp_matrix
-from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, should_stop, smooth_value, get_curvature_from_plan
 from openpilot.selfdrive.modeld.parse_model_outputs import Parser
 from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_driving_model_data, fill_pose_msg, PublishState
@@ -48,11 +47,13 @@ from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, che
 from openpilot.selfdrive.modeld.helpers import knav_pkl_path
 from openpilot.selfdrive.modeld.nav_inputs import NavInputs
 from openpilot.common.git import get_commit
+from openpilot.whiskers.lane_change import LaneChangeAssist
 from openpilot.whiskers.model_guard import ModelGuard
 from openpilot.whiskers.models import KNAV, STOCK, ModelSelector, normalize_mode
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 
+NAV_SERVICES = ["navInstruction", "whiskersNavState"]  # WhiskersPilot: optional
 LAT_SMOOTH_SECONDS = 0.0
 LONG_SMOOTH_SECONDS = 0.3
 MIN_LAT_CONTROL_SPEED = 0.3
@@ -403,11 +404,11 @@ def run_modeld(demo=False):
   config_realtime_process(7, 54)
 
   # messaging
-  pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "whiskersModelState"] + (["chestnutGpuState"] if CHESTNUT else [])
+  pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "whiskersModelState", "whiskersLaneChange"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay", "navInstruction"],
-                 ignore_alive=["navInstruction"], ignore_avg_freq=["navInstruction"], ignore_valid=["navInstruction"])
+                  "carControl", "controlsState", "lateralDelay", *NAV_SERVICES],
+                 ignore_alive=NAV_SERVICES, ignore_avg_freq=NAV_SERVICES, ignore_valid=NAV_SERVICES)
 
   publish_state = PublishState()
   params = Params()
@@ -437,7 +438,7 @@ def run_modeld(demo=False):
   long_delay = CP.longitudinalActuatorDelay + LONG_SMOOTH_SECONDS
   prev_action = log.ModelDataV2.Action()
 
-  DH = DesireHelper()
+  DH = LaneChangeAssist(CP, params)  # WhiskersPilot: upstream's DesireHelper, unless one of the lane change settings is on
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -594,7 +595,7 @@ def run_modeld(demo=False):
       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
-      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob)
+      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, modelv2_send.modelV2, sm)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
 
@@ -603,6 +604,10 @@ def run_modeld(demo=False):
       pm.send('modelV2', modelv2_send)
       pm.send('drivingModelData', drivingdata_send)
       pm.send('cameraOdometry', posenet_send)
+      if DH.settings.any:
+        lane_change_send = messaging.new_message('whiskersLaneChange', valid=True)
+        DH.fill(lane_change_send.whiskersLaneChange)
+        pm.send('whiskersLaneChange', lane_change_send)
     last_vipc_frame_id = meta_main.frame_id
 
 def main(demo=False):

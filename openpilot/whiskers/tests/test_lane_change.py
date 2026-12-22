@@ -1,0 +1,389 @@
+"""Lane changes without a nudge and for the route: what starts one, what holds it, and what must never happen."""
+import random
+import unittest
+from types import SimpleNamespace
+
+from opendbc.car.hyundai.values import HyundaiFlags
+from openpilot.cereal import log, messaging
+from openpilot.common.constants import CV
+from openpilot.common.params import Params
+from openpilot.common.realtime import DT_MDL
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.controls.lib.desire_helper import LANE_CHANGE_SPEED_MIN, DesireHelper
+from openpilot.whiskers.lane_change import (AUTO_SPEED_MIN, CLEAR_STEADY, LEFT, NONE, RIGHT, SETTLE_SECONDS, SIGNAL_STEADY, Guidance, LaneChangeAssist,
+                                            LaneView)
+
+State = log.LaneChangeState
+OFF, PENDING, CHANGING = State.off, State.preLaneChange, State.laneChangeStarting
+FAST, CITY = 65 * CV.MPH_TO_MS, 30 * CV.MPH_TO_MS
+SETTINGS = ("WhiskersAutoLaneChange", "WhiskersRouteLaneChange", "WhiskersTurnSignals")
+SONATA = SimpleNamespace(brand="hyundai", flags=0, enableBsm=True)
+CAN_SIGNAL = SimpleNamespace(brand="hyundai", flags=int(HyundaiFlags.CANFD_ENABLE_BLINKERS), enableBsm=True)
+EXIT = [True, True, True, False]  # lanes from left to right at a place where the outer one leaves the route
+
+
+def model(left=True, right=True, left_edge=9.0, right_edge=9.0):
+  """What the driving model sees: lines on both sides of the car's lane, and of the lanes beside it if there are any."""
+  line = lambda y: SimpleNamespace(y=[y] * 33)  # noqa: E731
+  return SimpleNamespace(laneLines=[line(-5.4), line(-1.8), line(1.8), line(5.4)], laneLineProbs=[0.9 * left, 0.95, 0.95, 0.9 * right],
+                         roadEdges=[line(-left_edge), line(right_edge)], roadEdgeStds=[0.3, 0.3])
+
+
+def car(signal=NONE, speed=FAST, torque=0.0, blind=(), brake=False, accel=0.0):
+  return SimpleNamespace(vEgo=speed, aEgo=accel, leftBlinker=signal in (LEFT, "hazard"), rightBlinker=signal in (RIGHT, "hazard"), brakePressed=brake,
+                         steeringPressed=torque != 0.0, steeringTorque=torque, leftBlindspot=LEFT in blind, rightBlindspot=RIGHT in blind)
+
+
+class Nav:
+  """The SubMaster modeld would pass, with an optional route."""
+  def __init__(self, mtype="", modifier="", distance=0.0, motorway=True, guides=(), speed=FAST, text="Exit 12"):
+    names = ('navInstruction', 'whiskersNavState', 'carState')
+    self.valid = dict.fromkeys(names, bool(mtype))
+    self.alive, self.logMonoTime = dict(self.valid), dict.fromkeys(names, 0)
+    self.data = {'navInstruction': SimpleNamespace(maneuverType=mtype, maneuverModifier=modifier, maneuverDistance=distance, maneuverPrimaryText=text),
+                 'whiskersNavState': SimpleNamespace(motorway=motorway, laneGuides=[SimpleNamespace(distance=d, valid=v) for d, v in guides]),
+                 'carState': SimpleNamespace(vEgo=speed)}
+
+  def __getitem__(self, name):
+    return self.data[name]
+
+
+class Case(OpenpilotTestCase):
+  def assist(self, *settings, CP=SONATA) -> LaneChangeAssist:
+    params = Params()
+    for name in SETTINGS:
+      params.put_bool(name, name in settings, block=True)
+    self.nav, self.model = Nav(), model()
+    return LaneChangeAssist(CP, params)
+
+  def run_for(self, a: LaneChangeAssist, seconds: float, carstate, active=True, prob=0.5):
+    """Same inputs for a while; the states passed through."""
+    states = []
+    for _ in range(round(seconds / DT_MDL)):
+      a.update(carstate, active, prob, self.model, self.nav)
+      if not states or states[-1] != a.lane_change_state:
+        states.append(a.lane_change_state)
+    return states
+
+  @staticmethod
+  def message(a: LaneChangeAssist):
+    msg = messaging.new_message('whiskersLaneChange').whiskersLaneChange
+    a.fill(msg)
+    return msg
+
+
+class TestBlinkerOnly(Case):
+  def test_signal_alone_changes_lanes(self):
+    for side, desire in ((LEFT, log.Desire.laneChangeLeft), (RIGHT, log.Desire.laneChangeRight)):
+      a = self.assist("WhiskersAutoLaneChange")
+      self.run_for(a, 2.0, car())
+      assert self.run_for(a, SIGNAL_STEADY - 0.1, car(side)) == [PENDING]
+      assert self.message(a).armed and str(self.message(a).waitingFor) == "nothing"
+      assert self.run_for(a, 0.3, car(side))[-1] == CHANGING
+      assert a.desire == desire and self.message(a).assisted
+
+  def test_a_tap_is_enough_and_one_signal_is_one_lane(self):
+    a = self.assist("WhiskersAutoLaneChange")
+    self.run_for(a, 2.0, car())
+    self.run_for(a, 1.5, car(LEFT))
+    assert self.run_for(a, 2.0, car())[-1] == CHANGING  # the lamp goes out by itself after three flashes
+    self.run_for(a, 1.0, car(), prob=0.0)
+    assert a.lane_change_state == OFF
+    a = self.assist("WhiskersAutoLaneChange")
+    self.run_for(a, 2.0, car())
+    self.run_for(a, 4.0, car(LEFT))
+    # still signaling after the change: upstream offers another one for a nudge, and nothing happens without it
+    assert CHANGING not in self.run_for(a, 0.1, car(LEFT), prob=0.0)[1:]
+    assert self.run_for(a, 60.0, car(LEFT), prob=0.0) == [PENDING] and not self.message(a).armed
+    assert self.run_for(a, 0.1, car(LEFT, torque=1.0))[-1] == CHANGING
+
+  def test_off_means_a_nudge(self):
+    a = self.assist("WhiskersRouteLaneChange", "WhiskersTurnSignals")
+    self.run_for(a, 2.0, car())
+    assert self.run_for(a, 30.0, car(LEFT)) == [PENDING] and not self.message(a).armed
+
+  def test_what_holds_it(self):
+    held = {
+      "blindSpot": (car(LEFT, blind=(LEFT,)), model()),
+      "lane": (car(LEFT), model(left=False)),
+      "speed": (car(LEFT, speed=AUTO_SPEED_MIN - 0.5), model()),
+      "slowing": (car(LEFT, accel=-1.5), model()),
+    }
+    for reason, (carstate, view) in held.items():
+      a = self.assist("WhiskersAutoLaneChange")
+      self.run_for(a, 2.0, car())
+      self.model = view
+      assert self.run_for(a, 20.0, carstate) == [PENDING], reason
+      msg = self.message(a)
+      assert str(msg.waitingFor) == reason and not msg.armed
+    # a blind spot on the other side holds nothing
+    a = self.assist("WhiskersAutoLaneChange")
+    self.run_for(a, 2.0, car(blind=(RIGHT,)))
+    assert self.run_for(a, 2.0, car(LEFT, blind=(RIGHT,)))[-1] == CHANGING
+
+  def test_it_goes_once_the_lane_has_been_clear_for_a_while(self):
+    a = self.assist("WhiskersAutoLaneChange")
+    self.run_for(a, 2.0, car())
+    self.run_for(a, 5.0, car(LEFT, blind=(LEFT,)))
+    assert self.run_for(a, CLEAR_STEADY - 0.1, car(LEFT)) == [PENDING]
+    assert self.run_for(a, 0.3, car(LEFT))[-1] == CHANGING
+
+  def test_shoulder_is_not_a_lane(self):
+    for view in (model(right=False, right_edge=5.0), model(right=False, right_edge=2.4), model(right=True, right_edge=3.6)):
+      a = self.assist("WhiskersAutoLaneChange")
+      self.model = view
+      self.run_for(a, 2.0, car())
+      assert self.run_for(a, 20.0, car(RIGHT)) == [PENDING]
+      assert self.run_for(a, 0.1, car(RIGHT, torque=-1.0))[-1] == CHANGING, "a nudge works as in upstream"
+
+  def test_car_without_blind_spot_sensors_needs_the_nudge(self):
+    a = self.assist("WhiskersAutoLaneChange", CP=SimpleNamespace(brand="hyundai", flags=0, enableBsm=False))
+    self.run_for(a, 2.0, car())
+    assert self.run_for(a, 20.0, car(LEFT)) == [PENDING] and str(self.message(a).waitingFor) == "blindSpotSensors"
+    assert self.run_for(a, 0.1, car(LEFT, torque=1.0))[-1] == CHANGING
+
+  def test_driver_cancels(self):
+    for against in (car(LEFT, torque=-1.0), car(RIGHT), car(torque=-1.0)):
+      a = self.assist("WhiskersAutoLaneChange")
+      self.run_for(a, 2.0, car())
+      assert self.run_for(a, 2.5, car(LEFT))[-1] == CHANGING
+      self.run_for(a, DT_MDL, against)
+      assert a.lane_change_state != CHANGING and a.desire == log.Desire.none
+      assert CHANGING not in self.run_for(a, 30.0, car(LEFT if against.leftBlinker else NONE)), "it doesn't try again"
+
+  def test_steering_against_it_beforehand_holds_it(self):
+    a = self.assist("WhiskersAutoLaneChange")
+    self.run_for(a, 2.0, car())
+    assert self.run_for(a, 20.0, car(LEFT, torque=-1.0)) == [PENDING]
+
+  def test_car_appearing_in_the_blind_spot(self):
+    a = self.assist("WhiskersAutoLaneChange")
+    self.run_for(a, 2.0, car())
+    self.run_for(a, SIGNAL_STEADY + 0.5, car(LEFT))
+    assert a.lane_change_state == CHANGING
+    self.run_for(a, DT_MDL, car(LEFT, blind=(LEFT,)))
+    assert a.lane_change_state != CHANGING
+    # once it is well under way, going back is no safer: as upstream, it finishes
+    a = self.assist("WhiskersAutoLaneChange")
+    self.run_for(a, 2.0, car())
+    self.run_for(a, SIGNAL_STEADY + 3.0, car(LEFT))
+    assert self.run_for(a, 1.0, car(LEFT, blind=(LEFT,))) == [CHANGING]
+
+  def test_nothing_without_steering_and_nothing_left_over(self):
+    a = self.assist("WhiskersAutoLaneChange")
+    assert self.run_for(a, 10.0, car(LEFT), active=False) == [OFF]
+    a = self.assist("WhiskersAutoLaneChange")
+    self.run_for(a, 2.0, car())
+    self.run_for(a, 2.0, car(LEFT))
+    assert self.run_for(a, DT_MDL, car(LEFT), active=False) == [OFF] and not a.assisted
+
+  def test_signal_for_the_routes_turn_is_not_a_lane_change(self):
+    a = self.assist("WhiskersAutoLaneChange")
+    speed = AUTO_SPEED_MIN + 1
+    self.nav = Nav("turn", "right", 180.0, motorway=False, speed=speed)
+    self.run_for(a, 2.0, car(speed=speed))
+    assert self.run_for(a, 10.0, car(RIGHT, speed=speed)) == [PENDING] and str(self.message(a).waitingFor) == "turn"
+    a = self.assist("WhiskersAutoLaneChange")
+    self.nav = Nav("turn", "right", 180.0, motorway=False, speed=speed)
+    self.run_for(a, 2.0, car(speed=speed))
+    assert self.run_for(a, 2.0, car(LEFT, speed=speed))[-1] == CHANGING, "the other way is a lane change"
+
+
+class TestForTheRoute(Case):
+  def test_asks_for_the_signal_and_goes(self):
+    a = self.assist("WhiskersRouteLaneChange")
+    self.nav = Nav("off ramp", "slight right", 900.0, guides=[(900.0, [False, False, False, True])])
+    self.run_for(a, 2.0, car())
+    msg = self.message(a)
+    assert (str(msg.routeRequest), str(msg.signalPrompt), str(msg.signalRequest), msg.forTurn) == (RIGHT, RIGHT, NONE, False)
+    assert self.run_for(a, 20.0, car()) == [OFF], "never without the turn signal"
+    assert self.run_for(a, SIGNAL_STEADY + 0.3, car(RIGHT))[-1] == CHANGING
+    assert str(self.message(a).signalPrompt) == NONE
+
+  def test_only_when_the_route_needs_it(self):
+    lanes = [False, False, True, True]
+    for nav in (Nav(), Nav("off ramp", "slight right", 3000.0), Nav("off ramp", "slight right", 100.0),  # too early, too late
+                Nav("continue", "straight", 900.0), Nav("arrive", "right", 900.0), Nav("fork", "slight right", 900.0),
+                Nav("off ramp", "slight right", 900.0, guides=[(900.0, lanes)])):  # already in a lane that works
+      a = self.assist("WhiskersRouteLaneChange")
+      self.nav = nav
+      self.run_for(a, 3.0, car())
+      assert str(self.message(a).routeRequest) == NONE, nav.data
+      assert self.run_for(a, 10.0, car(RIGHT)) == [PENDING]
+
+  def test_left_only_on_motorways(self):
+    for motorway, wanted in ((True, LEFT), (False, NONE)):
+      a = self.assist("WhiskersRouteLaneChange")
+      self.nav = Nav("off ramp", "slight left", 900.0, motorway=motorway)
+      self.run_for(a, 3.0, car())
+      assert str(self.message(a).routeRequest) == wanted
+
+  def test_waits_for_an_earlier_exit(self):
+    a = self.assist("WhiskersRouteLaneChange")
+    ours = (900.0, [False, False, False, True])
+    self.nav = Nav("off ramp", "slight right", 900.0, guides=[(200.0, EXIT), ours])
+    self.run_for(a, 3.0, car())
+    assert str(self.message(a).signalPrompt) == NONE
+    assert self.run_for(a, 10.0, car(RIGHT)) == [PENDING] and str(self.message(a).waitingFor) == "exit"
+    self.nav = Nav("off ramp", "slight right", 690.0, guides=[(690.0, ours[1])])  # past it
+    assert self.run_for(a, 1.5, car(RIGHT))[-1] == CHANGING
+
+  def test_several_lanes_one_at_a_time(self):
+    a = self.assist("WhiskersRouteLaneChange")
+    self.nav = Nav("off ramp", "slight right", 1000.0)
+    self.run_for(a, 2.0, car())
+    assert self.run_for(a, 2.0, car(RIGHT))[-1] == CHANGING
+    self.run_for(a, 0.1, car(RIGHT), prob=0.0)
+    assert a.lane_change_state == PENDING
+    assert CHANGING not in self.run_for(a, SETTLE_SECONDS - 0.5, car(RIGHT), prob=0.0)
+    assert CHANGING in self.run_for(a, 3.0, car(RIGHT))
+    self.run_for(a, 0.1, car(RIGHT), prob=0.0)
+    self.model = model(right=False, right_edge=5.0)  # in the outer lane now
+    assert self.run_for(a, 20.0, car(RIGHT), prob=0.0)[-1] == PENDING and str(self.message(a).routeRequest) == NONE
+
+  def test_driver_declines_until_the_next_maneuver(self):
+    a = self.assist("WhiskersRouteLaneChange")
+    self.nav = Nav("off ramp", "slight right", 900.0)
+    self.run_for(a, 2.0, car())
+    assert str(self.message(a).routeRequest) == RIGHT
+    self.run_for(a, 1.0, car(LEFT))
+    self.run_for(a, 10.0, car())
+    assert str(self.message(a).routeRequest) == NONE
+    self.nav = Nav("off ramp", "slight right", 1000.0, text="Exit 13")
+    self.run_for(a, 2.0, car())
+    assert str(self.message(a).routeRequest) == RIGHT
+
+  def test_a_missing_line_does_not_drop_the_request(self):
+    a = self.assist("WhiskersRouteLaneChange")
+    self.nav = Nav("off ramp", "slight right", 900.0)
+    self.run_for(a, 2.0, car())
+    self.model = model(right=False)
+    self.run_for(a, 0.2, car())
+    assert str(self.message(a).signalPrompt) == RIGHT or a.request == RIGHT
+    self.run_for(a, 1.0, car())
+    assert a.request == NONE
+
+
+class TestTurnSignals(Case):
+  def drive_past_turn(self, a, distance=200.0, speed=CITY, lamp_works=True):
+    """openpilot's request works the lamp, as on a car that supports it. Returns [(distance, request, prompt, lamp)]."""
+    log_, lamp = [], NONE
+    while distance > -40.0:
+      self.nav = (Nav("turn", "right", distance, motorway=False, speed=speed, text="Main St") if distance > -20 else
+                  Nav("continue", "straight", 900., text="Main St"))
+      a.update(car(lamp, speed=speed), True, 0.0, self.model, self.nav)
+      msg = self.message(a)
+      log_.append((distance, str(msg.signalRequest), str(msg.signalPrompt), lamp, a.lane_change_state))
+      # controlsd: a pending lane change keeps its lamp on, otherwise openpilot's request does
+      wanted = NONE if not lamp_works else str(msg.signalRequest) if a.lane_change_state == OFF else a.change_side
+      lamp = wanted
+      distance -= speed * DT_MDL
+    return log_
+
+  def test_signals_for_a_turn_and_stops_after_it(self):
+    a = self.assist("WhiskersAutoLaneChange", "WhiskersRouteLaneChange", "WhiskersTurnSignals", CP=CAN_SIGNAL)
+    self.model = model(right=False, right_edge=4.0)
+    for speed in (CITY, 15.0, AUTO_SPEED_MIN + 3):
+      history = self.drive_past_turn(a, 400.0, speed)
+      on = [d for d, _, _, lamp, _ in history if lamp == RIGHT]
+      assert 60 < max(on) < 110 and min(on) > -25, (speed, max(on), min(on))
+      assert history[-1][3] == NONE, "the lamp goes out"
+      assert {state for *_, state in history} == {OFF}, "a turn's signal never becomes a lane change"
+      assert {prompt for _, _, prompt, _, _ in history} == {NONE}
+
+  def test_other_cars_get_a_reminder(self):
+    a = self.assist("WhiskersTurnSignals")
+    history = self.drive_past_turn(a, lamp_works=False)
+    assert {request for _, request, *_ in history} == {NONE}
+    asked = [d for d, _, prompt, *_ in history if prompt == RIGHT]
+    assert asked and max(asked) < 110
+    self.nav = Nav("turn", "right", 50.0, motorway=False, speed=CITY)
+    self.run_for(a, 0.5, car(RIGHT, speed=CITY))
+    assert str(self.message(a).signalPrompt) == NONE, "no reminder once the signal is on"
+
+  def test_openpilots_own_lane_change_signal(self):
+    a = self.assist("WhiskersRouteLaneChange", "WhiskersTurnSignals", CP=CAN_SIGNAL)
+    self.nav = Nav("off ramp", "slight right", 900.0)
+    lamp, states, lamps = NONE, [], []
+    for i in range(round(30 / DT_MDL)):
+      since = i * DT_MDL
+      if since > 8.0:
+        self.model = model(right=False, right_edge=5.0)  # it is in the exit lane from here on
+      a.update(car(lamp), True, 0.5 if since < 8.0 else 0.0, self.model, self.nav)
+      lamp = str(self.message(a).signalRequest) if a.lane_change_state == OFF else a.change_side
+      if not states or states[-1] != a.lane_change_state:
+        states.append(a.lane_change_state)
+      if not lamps or lamps[-1] != lamp:
+        lamps.append(lamp)
+    assert states == [OFF, PENDING, CHANGING, OFF] and lamps == [NONE, RIGHT, NONE], (states, lamps)
+
+  def test_driver_signals_the_other_way(self):
+    a = self.assist("WhiskersRouteLaneChange", "WhiskersTurnSignals", CP=CAN_SIGNAL)
+    self.nav = Nav("off ramp", "slight right", 900.0)
+    self.run_for(a, 1.5, car())
+    assert str(self.message(a).signalRequest) == RIGHT
+    self.run_for(a, 0.2, car(LEFT))
+    assert str(self.message(a).signalRequest) == NONE
+
+
+class TestInvariants(Case):
+  def sequence(self, rng: random.Random, frames: int):
+    """Hours of random driving, held for random times."""
+    out = []
+    while len(out) < frames:
+      speed = rng.choice([5.0, 12.0, AUTO_SPEED_MIN - 1, AUTO_SPEED_MIN + 2, FAST])
+      carstate = car(rng.choice([NONE, NONE, LEFT, RIGHT, "hazard"]), speed, rng.choice([0.0, 0.0, 0.0, 1.0, -1.0]),
+                     rng.choice([(), (), (LEFT,), (RIGHT,), (LEFT, RIGHT)]), rng.random() < 0.05, rng.choice([0.0, 0.0, -2.0]))
+      nav = rng.choice([Nav(), Nav("off ramp", rng.choice(["slight left", "slight right"]), rng.uniform(-20, 1500), rng.random() < 0.5,
+                                   [(rng.uniform(0, 1500), [rng.random() < 0.5 for _ in range(4)])], speed),
+                        Nav("turn", rng.choice(["left", "right"]), rng.uniform(-20, 300), False, (), speed)])
+      view = model(rng.random() < 0.8, rng.random() < 0.8, rng.choice([2.5, 9.0, 9.0]), rng.choice([2.5, 9.0, 9.0]))
+      active, prob = rng.random() < 0.9, rng.choice([0.0, 0.5, 1.0])
+      out += [(carstate, active, prob, view, nav)] * rng.randint(1, 100)
+    return out
+
+  def test_all_off_is_exactly_upstream(self):
+    a, upstream = self.assist(), DesireHelper()
+    for carstate, active, prob, view, nav in self.sequence(random.Random(1), 40000):
+      a.update(carstate, active, prob, view, nav)
+      upstream.update(carstate, active, prob)
+      assert (a.lane_change_state, a.lane_change_direction, a.desire) == (upstream.lane_change_state, upstream.lane_change_direction, upstream.desire)
+
+  def test_what_never_happens(self):
+    starts = assisted = 0
+    for seed, CP in enumerate((SONATA, CAN_SIGNAL, SimpleNamespace(brand="honda", flags=0, enableBsm=False))):
+      a = self.assist(*SETTINGS, CP=CP)
+      for carstate, active, prob, view, nav in self.sequence(random.Random(seed), 100000):
+        before = a.lane_change_state
+        a.update(carstate, active, prob, view, nav)
+        if a.lane_change_state != CHANGING or before == CHANGING:
+          assert a.lane_change_state == CHANGING or a.desire == log.Desire.none
+          continue
+        starts += 1
+        side = a.change_side
+        assert active and carstate.vEgo >= LANE_CHANGE_SPEED_MIN
+        assert (carstate.leftBlinker, carstate.rightBlinker) == (side == LEFT, side == RIGHT), "only with the car's signal on"
+        assert not (carstate.leftBlindspot if side == LEFT else carstate.rightBlindspot)
+        nudged = carstate.steeringPressed and (carstate.steeringTorque > 0) == (side == LEFT)
+        if a.assisted:
+          assisted += 1
+          assert CP.enableBsm and a.lanes.adjacent(side) and not carstate.brakePressed and not a._steers_against(carstate, side)
+          if carstate.vEgo < AUTO_SPEED_MIN:  # only for the route, and to the left only where nothing can be oncoming
+            assert nav['navInstruction'].maneuverType and Guidance.from_messages(nav).side == side
+            assert side == RIGHT or nav['whiskersNavState'].motorway
+        else:
+          assert nudged
+    assert starts > 100 and assisted > 30, (starts, assisted)
+
+
+class TestLaneView(unittest.TestCase):
+  def test_counts(self):
+    view = LaneView()
+    for m, expected in ((model(), (1, 1)), (model(left=False, left_edge=2.5), (0, 1)), (model(right=False), (1, -1)),
+                        (SimpleNamespace(laneLines=[], roadEdges=[], laneLineProbs=[], roadEdgeStds=[]), (-1, -1))):
+      view.update(m)
+      assert (view.count[LEFT], view.count[RIGHT]) == expected
+
+
+if __name__ == "__main__":
+  unittest.main()

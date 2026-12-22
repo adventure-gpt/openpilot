@@ -40,7 +40,7 @@ class Controls:
 
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance'], poll='selfdriveState')
+                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'whiskersLaneChange'], poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'])
 
     self.steer_limited_by_safety = False
@@ -108,6 +108,10 @@ class Controls:
     if model_v2.meta.laneChangeState != LaneChangeState.off:
       CC.leftBlinker = model_v2.meta.laneChangeDirection == LaneChangeDirection.left
       CC.rightBlinker = model_v2.meta.laneChangeDirection == LaneChangeDirection.right
+    # WhiskersPilot: turn signals for the route. Only ever requested for a car whose signals openpilot can work
+    elif CC.latActive and self.sm.alive['whiskersLaneChange']:
+      CC.leftBlinker = self.sm['whiskersLaneChange'].signalRequest == 'left'
+      CC.rightBlinker = self.sm['whiskersLaneChange'].signalRequest == 'right'
 
     if not CC.latActive:
       self.LaC.reset()

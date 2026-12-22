@@ -96,6 +96,8 @@ _services: dict[str, tuple] = {
   "livestreamCabinEncodeData": (False, 20., None, QueueSize.MEDIUM),
   "customReservedRawData0": (True, 0.),
   "whiskersModelState": (True, 2.),  # WhiskersPilot
+  "whiskersNavState": (True, 1.),  # WhiskersPilot
+  "whiskersLaneChange": (True, 20., 5),  # WhiskersPilot
 }
 SERVICE_LIST = {name: Service(*vals) for
                 idx, (name, vals) in enumerate(_services.items())}

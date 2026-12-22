@@ -84,7 +84,7 @@ class SelfdriveD:
     # TODO: de-couple selfdrived with card/conflate on carState without introducing controls mismatches
     self.car_state_sock = messaging.sub_sock('carState', timeout=20)
 
-    ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'lateralManeuverPlan', 'whiskersModelState']
+    ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'lateralManeuverPlan', 'whiskersModelState', 'whiskersLaneChange']
     # WhiskersPilot: with driver monitoring off, the cabin camera is not a safety input
     self.dm_enabled = driver_monitoring_enabled(self.params)
     if not self.dm_enabled:
@@ -98,7 +98,7 @@ class SelfdriveD:
                                    'carOutput', 'driverMonitoringState', 'longitudinalPlan', 'deviceMotion', 'lateralDelay',
                                    'managerState', 'vehicleParameters', 'radarState', 'lateralTorqueParameters',
                                    'controlsState', 'carControl', 'driverAssistance', 'alertDebug', 'userBookmark',
-                                   'lateralManeuverPlan', 'whiskersModelState'] + \
+                                   'lateralManeuverPlan', 'whiskersModelState', 'whiskersLaneChange'] + \
                                    self.camera_packets + self.sensor_packets + self.gps_packets,
                                   ignore_alive=ignore, ignore_avg_freq=ignore,
                                   ignore_valid=ignore, frequency=int(1/DT_CTRL))
@@ -341,6 +341,9 @@ class SelfdriveD:
     elif self.sm['modelV2'].meta.laneChangeState in (LaneChangeState.laneChangeStarting,
                                                     LaneChangeState.laneChangeFinishing):
       self.events.add(EventName.laneChange)
+    elif self.sm.alive['whiskersLaneChange'] and self.sm['whiskersLaneChange'].signalPrompt != 'none':
+      # WhiskersPilot: the route needs a turn signal, and only the driver can put it on
+      self.events.add(EventName.preLaneChangeLeft if self.sm['whiskersLaneChange'].signalPrompt == 'left' else EventName.preLaneChangeRight)
 
     for i, pandaState in enumerate(self.sm['pandaStates']):
       # All pandas must match the list of safetyConfigs, and if outside this list, must be silent or noOutput

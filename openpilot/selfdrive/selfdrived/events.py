@@ -244,6 +244,22 @@ def user_soft_disable_alert(alert_text_2: str) -> AlertCallbackType:
     return UserSoftDisableAlert(alert_text_2)
   return func
 
+def lane_change_alert(side: str) -> AlertCallbackType:
+  """Upstream's lane change prompt, or WhiskersPilot's while one of its lane change settings is on (whiskers/lane_change.py)."""
+  def func(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+    text, sound = f"Steer {side} to Start Lane Change Once Safe", AudibleAlert.none
+    if 'whiskersLaneChange' in sm.data and sm.alive['whiskersLaneChange']:
+      state = sm['whiskersLaneChange']
+      if state.signalPrompt == side.lower():
+        text, sound = f"Signal {side} for Your Turn" if state.forTurn else f"Signal {side} to Change Lanes for Your Route", AudibleAlert.prompt
+      elif state.armed:
+        text = f"Changing Lanes {side} Once Clear"
+        if state.routeRequest == side.lower() and state.signalRequest == side.lower():
+          sound = AudibleAlert.prompt  # openpilot's own idea, signal and all
+    return Alert(text, "", AlertStatus.normal, AlertSize.small, Priority.LOW, VisualAlert.none, sound, .1)
+  return func
+
+
 def startup_master_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   branch = get_short_branch()  # Ensure get_short_branch is cached to avoid lags on startup
   if "REPLAY" in os.environ:
@@ -605,19 +621,11 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   },
 
   EventName.preLaneChangeLeft: {
-    ET.WARNING: Alert(
-      "Steer Left to Start Lane Change Once Safe",
-      "",
-      AlertStatus.normal, AlertSize.small,
-      Priority.LOW, VisualAlert.none, AudibleAlert.none, .1),
+    ET.WARNING: lane_change_alert("Left"),
   },
 
   EventName.preLaneChangeRight: {
-    ET.WARNING: Alert(
-      "Steer Right to Start Lane Change Once Safe",
-      "",
-      AlertStatus.normal, AlertSize.small,
-      Priority.LOW, VisualAlert.none, AudibleAlert.none, .1),
+    ET.WARNING: lane_change_alert("Right"),
   },
 
   EventName.laneChangeBlocked: {

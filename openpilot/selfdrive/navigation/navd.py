@@ -7,6 +7,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source, traveled_since_fix
+from openpilot.selfdrive.navigation.lane_guides import RouteLanes
 from openpilot.selfdrive.navigation.providers import (RouteRequest, RoutingError, device_registered, make_providers, mapbox_token,
                                                       param_str)
 from openpilot.selfdrive.navigation.route import along_path, local_meters
@@ -69,6 +70,7 @@ class RouteEngine:
     self.step_idx = None
     self.route = None
     self.route_geometry = None  # an (n, 2) array of (longitude, latitude) per step
+    self.route_lanes: RouteLanes | None = None  # WhiskersPilot
 
     self.recompute_hold = 0
     self.reroute_counter = 0
@@ -148,6 +150,7 @@ class RouteEngine:
         continue
       self.route = steps
       self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
+      self.route_lanes = RouteLanes(self.route, self.route_geometry)
       self.step_idx = 0
       self.provider = provider.name
       self.set_status("routing", errors)
@@ -205,6 +208,7 @@ class RouteEngine:
     msg.navInstruction.allManeuvers = maneuvers
 
     self.pm.send('navInstruction', msg)
+    self.send_nav_state(along_geometry + self.traveled)
 
     # Transition to next route segment
     if distance_to_maneuver_along_geometry < -MANEUVER_TRANSITION_THRESHOLD:
@@ -219,6 +223,16 @@ class RouteEngine:
           self.params.remove("NavDestination")
           self.clear_route()
 
+  def send_nav_state(self, along: float):
+    """WhiskersPilot: the lanes that stay on the route, for lane changes."""
+    if self.route_lanes is None or self.step_idx is None:
+      return
+    msg = messaging.new_message('whiskersNavState', valid=True)
+    state = msg.whiskersNavState
+    state.motorway = self.route_lanes.motorway(self.step_idx, along)
+    state.laneGuides = [{'distance': distance, 'valid': valid} for distance, valid in self.route_lanes.ahead(self.step_idx, along)]
+    self.pm.send('whiskersNavState', msg)
+
   def send_route(self):
     coords = np.concatenate(self.route_geometry) if self.route_geometry is not None else np.empty((0, 2))
     msg = messaging.new_message('navRoute', valid=True)
@@ -229,6 +243,7 @@ class RouteEngine:
     self.provider = None
     self.route = None
     self.route_geometry = None
+    self.route_lanes = None
     self.step_idx = None
     self.nav_destination = None
 
@@ -250,7 +265,7 @@ class RouteEngine:
 
 
 def main():
-  pm = messaging.PubMaster(['navInstruction', 'navRoute'])
+  pm = messaging.PubMaster(['navInstruction', 'navRoute', 'whiskersNavState'])
   sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal'])
 
   rk = Ratekeeper(1.0)
