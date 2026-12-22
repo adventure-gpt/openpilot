@@ -90,8 +90,7 @@ class OnnxDriver:
 
   def step(self, new_img: np.ndarray, action_t: tuple[float, float], traffic: tuple[float, float] = (1., 0.),
            nav_map: np.ndarray | None = None, navigation: np.ndarray | None = None, desire: np.ndarray | None = None) -> dict[str, np.ndarray]:
-    feed = dict(self.state)
-    feed["new_img"] = new_img
+    feed = {"new_img": np.ascontiguousarray(new_img)}
     feed["desire"] = np.zeros(self.inputs["desire"][0], np.float32) if desire is None else np.asarray(desire, np.float32)
     feed["traffic_convention"] = np.array([traffic], np.float32)
     feed["action_t"] = np.array([action_t], np.float32)
@@ -99,9 +98,22 @@ class OnnxDriver:
       if name in self.inputs:
         shape, dtype = self.inputs[name]
         feed[name] = np.zeros(shape, dtype) if value is None else np.asarray(value, dtype).reshape(shape)
-    out = dict(zip(self.output_names, self.session.run(None, feed), strict=True))
+    # the recurrent state (several MB) stays on the GPU between frames
+    binding = self.session.io_binding()
+    for name, value in feed.items():
+      binding.bind_cpu_input(name, value)
+    for name, value in self.state.items():
+      if isinstance(value, np.ndarray):
+        binding.bind_cpu_input(name, value)
+      else:
+        binding.bind_ortvalue_input(name, value)
+    device = "cuda" if self.provider == "CUDAExecutionProvider" else "cpu"
+    for name in self.output_names:
+      binding.bind_output(name, "cpu" if name == "outputs" else device)
+    self.session.run_with_iobinding(binding)
+    out = dict(zip(self.output_names, binding.get_outputs(), strict=True))
     self.state = {n: out[f"next_{n}"] for n in self.state}
-    raw = out["outputs"][0]
+    raw = out["outputs"].numpy()[0]
     return self.parser.parse_outputs({k: raw[np.newaxis, v].copy() for k, v in self.slices.items()})
 
 

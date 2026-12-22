@@ -113,19 +113,29 @@ def routes_for(seg: Segment, turn: dict, renderer: MapRenderer) -> tuple[dict, f
     found = branch_heading(renderer, at, h)
     if found is not None:
       routes[name] = np.vstack((approach, offset(at, found, BRANCH)))
-  return {"routes": routes, "corner_m": float(cumulative_distance(approach)[-1]), "lonlat": lonlat}, change
+  return {"routes": routes, "corner_m": float(cumulative_distance(approach)[-1]), "lonlat": lonlat, "speed": seg.speed}, change
 
 
-def nav_frames(renderer: MapRenderer, info: dict, name: str, change: float, frames: range, distance_mode: str, include_destination: bool):
-  """The model's (nav_map, navigation) per frame, as mapsd and navd would produce them."""
+def nav_frames(renderer: MapRenderer, info: dict, name: str, change: float, frames: range, distance_mode: str, include_destination: bool,
+               gps_hz: float = 20.0, gps_delay: float = 0.0, navd_hz: float = 20.0, advance: bool = False):
+  """The model's (nav_map, navigation) per frame, as mapsd and navd would produce them.
+
+  gps_hz and gps_delay (seconds) degrade the position the way a real receiver does: held between fixes, and late. navd_hz is
+  how often the distance to the maneuver is refreshed. advance moves both on by the car's speed in between, as the fork does."""
+  hold, navd_hold = max(round(20 / gps_hz), 1), max(round(20 / navd_hz), 1)
+  published = None  # (frame, distance) of navd's last message
   route = info["routes"][name]
   tracker = RouteTracker(route)
   side = {"correct": change, "mirrored": -change}.get(name)
   for f in frames:
-    longitude, latitude = info["lonlat"][f]
-    pose = tracker.snap(longitude, latitude)
-    image, valid = renderer.render(*pose, route)
-    remaining = info["corner_m"] - tracker.progress
+    received = f - f % hold
+    fix = max(received - round(gps_delay * 20), 0)
+    progress = tracker.project(*info["lonlat"][fix])
+    ahead = info["speed"][fix] * (f - received) / 20 if advance else 0.0
+    image, valid = renderer.render(*tracker.pose(progress + ahead), route)
+    if published is None or f % navd_hold == 0:
+      published = (f, info["corner_m"] - progress)
+    remaining = published[1] - (info["speed"][f] * (f - published[0]) / 20 if advance else 0.0)
     if side is None:
       maneuver = ("arrive", "", remaining + BRANCH)
     else:
@@ -181,6 +191,11 @@ def main():
   p.add_argument("--turns", type=int, default=40)
   p.add_argument("--models", nargs="+", default=[f"stock={MODELS / 'driving_supercombo.onnx'}", f"knav={MODELS / 'driving_knav.onnx'}"])
   p.add_argument("--out", default="route_eval")
+  p.add_argument("--conditions", nargs="+", default=list(CONDITIONS), choices=CONDITIONS)
+  p.add_argument("--gps-hz", type=float, default=20.0, help="how often the position updates")
+  p.add_argument("--gps-delay", type=float, default=0.0, help="seconds the position is late")
+  p.add_argument("--navd-hz", type=float, default=20.0, help="how often the distance to the turn updates (navd: 1)")
+  p.add_argument("--advance", action="store_true", help="move both on by the car's speed between updates")
   p.add_argument("--dump", type=int, default=0, help="save the inputs of the first N turns as PNGs")
   args = p.parse_args()
 
@@ -223,15 +238,21 @@ def main():
         continue
       used += 1
       wanted = {turn["frame"] + e: e for e in EVAL_AT}
+      rendered = {}  # models with the same input conventions see the same maps
       for name, model in models.items():
-        for condition in CONDITIONS if model.takes_route else ("none",):
+        convention = (model.metadata.get("nav_distance_mode", "linear"), model.metadata.get("nav_include_destination") == "1")
+        for condition in args.conditions if model.takes_route else ("none",):
           if condition != "none" and condition not in info["routes"]:
             continue
-          nav = (nav_frames(renderer, info, condition, change, range(first, last), model.metadata.get("nav_distance_mode", "linear"),
-                            model.metadata.get("nav_include_destination") == "1") if condition != "none" else None)
+          nav = None
+          if condition != "none":
+            if (condition, convention) not in rendered:
+              rendered[condition, convention] = [(m, v.copy()) for m, v in nav_frames(
+                renderer, info, condition, change, range(first, last), *convention, args.gps_hz, args.gps_delay, args.navd_hz, args.advance)]
+            nav = rendered[condition, convention]
           model.reset()
           for k, image in enumerate(frames):
-            nav_map, vector = next(nav) if nav is not None else (None, None)
+            nav_map, vector = nav[k] if nav is not None else (None, None)
             outputs = model.step(image, DEFAULT_ACTION_T, nav_map=nav_map, navigation=vector)
             if (at := wanted.get(first + k)) is not None:
               rows.append({"model": name, "condition": condition, "at": at, "segment": turn["segment"], "change": change,
