@@ -147,6 +147,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // ***** WhiskersPilot *****
     {"WhiskersDriverMonitoring", {PERSISTENT, BOOL, "0"}},  // opt back in to driver monitoring; off in this fork
     {"WhiskersDrivingModel", {PERSISTENT, STRING, "auto"}},  // auto | stock | knav
+    {"WhiskersRouteModelGuard", {PERSISTENT, JSON}},
     {"WhiskersModelStatus", {CLEAR_ON_MANAGER_START, JSON}},  // last modeld model selection, for settings
     {"MapboxToken", {PERSISTENT | DONT_LOG, STRING}},
     {"NavFavorites", {PERSISTENT, JSON}},

@@ -47,6 +47,8 @@ from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, chestnut_compiled, modeld_pkl_path, load_oob, wait_for_chestnut
 from openpilot.selfdrive.modeld.helpers import knav_pkl_path
 from openpilot.selfdrive.modeld.nav_inputs import NavInputs
+from openpilot.common.git import get_commit
+from openpilot.whiskers.model_guard import ModelGuard
 from openpilot.whiskers.models import KNAV, STOCK, ModelSelector, normalize_mode
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
@@ -306,7 +308,7 @@ def send_model_state(pm: PubMaster, model: ModelState, selector: ModelSelector, 
   pm.send('whiskersModelState', msg)
 
 
-def main(demo=False):
+def run_modeld(demo=False):
   cloudlog.warning("modeld init")
 
   # a cable is a chestnut on its way, unless a USB host is on it
@@ -379,7 +381,15 @@ def main(demo=False):
 
   # WhiskersPilot: route-conditioned driving with comma's k-model, chosen by WhiskersDrivingModel
   driving_mode = normalize_mode(params.get("WhiskersDrivingModel"))
-  knav_model, knav_error = (None, "big model active") if model.chestnut else load_knav(cam_w, cam_h, driving_mode)
+  guard = ModelGuard(params, get_commit())  # a k-model that takes modeld down with it doesn't get to do it twice
+  if model.chestnut:
+    knav_model, knav_error = None, "big model active"
+  elif guard.blocked and driving_mode != STOCK:
+    knav_model, knav_error = None, guard.blocked
+  else:
+    guard.arm()
+    knav_model, knav_error = load_knav(cam_w, cam_h, driving_mode)
+    guard.disarm()
   selector = ModelSelector(driving_mode, knav_model is not None, initial_route_active=params.get("NavDestination") is not None)
   local_models = {STOCK: small_model, KNAV: knav_model}
   if not model.chestnut:
@@ -515,6 +525,8 @@ def main(demo=False):
       if selection.switched:
         new_model = local_models[selection.active]
         assert new_model is not None
+        if new_model.name != KNAV:
+          guard.disarm()
         new_model.reset()
         cloudlog.warning(f"switching driving model {model.name} -> {new_model.name} (route active: {route_active})")
         model = new_model
@@ -525,6 +537,8 @@ def main(demo=False):
     if run_count % 10 == 0:
       send_model_state(pm, model, selector, driving_mode, knav_error, selection.pending if selection is not None else "", instruction_valid)
 
+    if model.name == KNAV:
+      guard.arm()
     mt1 = time.perf_counter()
     try:
       send_chestnut = (chestnut_state is not None and
@@ -536,6 +550,7 @@ def main(demo=False):
         cloudlog.exception("k-model failed, falling back to the stock model")
         knav_error = "runtime failure, fell back to stock"
         selector.mark_knav_failed()
+        guard.disarm()
         selector.active = STOCK
         small_model.reset()
         model = small_model
@@ -555,6 +570,8 @@ def main(demo=False):
         model_output = None
     mt2 = time.perf_counter()
     model_execution_time = mt2 - mt1
+    if model.name == KNAV and model_output is not None:
+      guard.ran()
     if COMMA_HARDWARE and model_output is not None and run_count > 20 and selector.note_execution_time(model_execution_time):
       knav_error = "too slow on this device"
       cloudlog.error(f"k-model can't hold the frame rate ({model_execution_time * 1e3:.0f} ms), returning to the stock model")
@@ -587,6 +604,14 @@ def main(demo=False):
       pm.send('drivingModelData', drivingdata_send)
       pm.send('cameraOdometry', posenet_send)
     last_vipc_frame_id = meta_main.frame_id
+
+def main(demo=False):
+  try:
+    run_modeld(demo)
+  except KeyboardInterrupt:
+    ModelGuard.release(Params())  # a normal shutdown is not a crash
+    raise
+
 
 if __name__ == "__main__":
   try:

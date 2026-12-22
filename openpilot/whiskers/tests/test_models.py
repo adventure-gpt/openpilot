@@ -5,8 +5,11 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from openpilot.common.params import Params
+from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.modeld.nav_inputs import MAP_STALE_SECONDS, NavInputs
 from openpilot.selfdrive.navigation.odin import NAV_VECTOR_LEN, encode_nav_instruction, mapbox_to_odin
+from openpilot.whiskers.model_guard import MAX_CRASHES, SETTLED_FRAMES, ModelGuard
 from openpilot.whiskers.models import KNAV, ROUTE_OFF_SECONDS, ROUTE_ON_SECONDS, SLOW_FRAMES, STOCK, ModelSelector, normalize_mode
 
 
@@ -63,6 +66,42 @@ class TestSelector(unittest.TestCase):
     s = ModelSelector("knav", True)
     s.mark_knav_failed()
     assert s.update(True, False, 100.).active == STOCK
+
+
+class TestModelGuard(OpenpilotTestCase):
+  def start(self, commit="a"):
+    return ModelGuard(Params(), commit)
+
+  def test_crash_loop_ends_on_the_stock_model(self):
+    """modeld dies in the k-model, is restarted, dies again: from then on it isn't tried."""
+    for _ in range(MAX_CRASHES):
+      guard = self.start()
+      assert not guard.blocked
+      guard.arm()  # and the process dies here
+      guard = self.start()
+      assert guard.blocked, "the restart in the same drive must use the stock model"
+    for _ in range(3):
+      assert "until the next update" in self.start().blocked
+    assert not self.start("b").blocked, "new software gets a new chance"
+
+  def test_one_crash_is_forgiven_next_time(self):
+    self.start().arm()
+    assert self.start().blocked
+    assert not self.start().blocked
+
+  def test_running_fine_or_shutting_down_is_not_a_crash(self):
+    guard = self.start()
+    guard.arm()
+    for _ in range(SETTLED_FRAMES):
+      guard.ran()
+    guard.arm()  # once settled, the marker isn't written every frame
+    self.assertFalse(guard.state["armed"])
+    Params().put("WhiskersRouteModelGuard", guard.state, block=True)
+    assert not self.start().blocked
+    guard = self.start()
+    guard.arm()
+    ModelGuard.release(Params())  # car turned off a second later
+    assert not self.start().blocked and self.start().state["crashes"] == 0
 
 
 class FakeClient:
