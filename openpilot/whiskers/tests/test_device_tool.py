@@ -24,7 +24,7 @@ STAND_INS = {
   "reboot": 'echo reboot >> "$WHISKERS_ROOT/calls"',
   "systemd-run": 'echo "systemd-run $*" >> "$WHISKERS_ROOT/calls"',
   # fails as mount does if one of the folders isn't there
-  "unshare": '[ -d "$8" ] && [ -d "$9" ] || exit 32; echo build >> "$WHISKERS_ROOT/calls"; exit "$(cat "$WHISKERS_ROOT/build_result")"',
+  "unshare": '[ -d "$8" ] && [ -d "$9" ] || exit 32\necho build >> "$WHISKERS_ROOT/calls"\nexit "$(cat "$WHISKERS_ROOT/build_result")"',
   # one line for each health check, the other scripts do nothing
   "python": 'grep -q STEADY || exit 0; read -r result < "$WHISKERS_ROOT/health"; sed -i 1d "$WHISKERS_ROOT/health"; exit "$result"',
   "tmux": "echo the screen",
