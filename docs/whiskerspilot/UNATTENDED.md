@@ -17,8 +17,8 @@ python openpilot/tools/whiskers/device.py deploy                    # the newest
 python openpilot/tools/whiskers/device.py deploy --ref my-branch    # another branch, or a commit
 python openpilot/tools/whiskers/device.py deploy --clean            # download and build everything from nothing
 python openpilot/tools/whiskers/device.py rollback                  # back to the version before; again: forward
-python openpilot/tools/whiskers/device.py logs --problems           # the last job, the screen's text, openpilot's warnings and errors
-python openpilot/tools/whiskers/device.py restart                   # openpilot only
+python openpilot/tools/whiskers/device.py logs --problems           # the last job, the screen's text, WhiskersPilot's warnings and errors
+python openpilot/tools/whiskers/device.py restart                   # WhiskersPilot only
 python openpilot/tools/whiskers/device.py reboot                    # the whole device
 python openpilot/tools/whiskers/device.py run "df -h /data"         # any command; without one, a shell
 python openpilot/tools/whiskers/device.py reset                     # clean reinstall
@@ -34,10 +34,10 @@ the key `.ssh\whiskerspilot_3x` in the Windows user folder. Address and host key
 ## What a deploy does
 
 1. It copies the installed version to `/data/whiskers_dev/next`, brings that to the new commit, and builds what changed, driving models
-   included. **The installed version keeps running meanwhile.** Then it loads every openpilot process once, to find mistakes that would only
+   included. **The installed version keeps running meanwhile.** Then it loads every WhiskersPilot process once, to find mistakes that would only
    show while driving.
 2. If any of this fails, nothing has changed on the device.
-3. It stops openpilot, puts the new version in place, keeps the old one in `/data/whiskers_dev/previous`, and starts it.
+3. It stops WhiskersPilot, puts the new version in place, keeps the old one in `/data/whiskers_dev/previous`, and starts it.
 4. The new version is **on trial** until all its processes have run for 30 seconds without a restart. If they don't, the device goes back to
    the old version and its settings **by itself**, also when the connection to the PC is gone, when the new version keeps restarting the device
    (after three starts), or after a power cut in the middle of the swap.
@@ -50,7 +50,7 @@ another version of the operating system (AGNOS), because that download exists on
 commit, they are held (the `DisableUpdates` setting), or the updater would bring back the version that was just left. The next `deploy` of a
 branch releases them. `status` shows which it is.
 
-How long it takes on the 3X: about 70 seconds for a small change, half of it the trial. 7 minutes with `--clean` or `provision`, 8.5 for a `reset`. openpilot is
+How long it takes on the 3X: about 70 seconds for a small change, half of it the trial. 7 minutes with `--clean` or `provision`, 8.5 for a `reset`. WhiskersPilot is
 gone for a few seconds, or half a minute with a reboot. Right after a cold start a deploy first waits for the network to set the clock.
 
 ## Rollback
@@ -71,7 +71,7 @@ rm -f /data/whiskers_dev/trial /data/openpilot/.overlay_init   # the second one:
 sudo systemctl start comma
 ```
 
-SSH belongs to the operating system, not to openpilot. It works while openpilot is stopped, broken or being replaced.
+SSH belongs to the operating system, not to WhiskersPilot. It works while WhiskersPilot is stopped, broken or being replaced.
 
 ## Clean reinstall
 
@@ -122,6 +122,6 @@ you have read openpilot's terms and accept them; without it the device asks.
 | First ever installation | The normal setup, once, and SSH in the settings. Or Wi-Fi by hand and `provision`. |
 | After the real reset screen or flash.comma.ai | Joining Wi-Fi. The reset screen itself asks twice, and that stays: it is comma's, in the operating system. |
 | New Wi-Fi network or password | Joining it, in Settings, Network |
-| The operating system needs an update | Settings, Whiskers, Operating System Downloads |
+| The operating system needs an update | Settings, Whiskers, Setup, Operating System Downloads |
 | No power, or no Wi-Fi in reach | Power and Wi-Fi |
 | A new version that runs steadily but is wrong | You notice, then `rollback`. The trial can't judge how it drives. |

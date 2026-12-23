@@ -47,10 +47,12 @@ def main(out: Path, map_file: Path) -> None:
   from openpilot.selfdrive.ui.layouts.settings.settings import PanelType
   from openpilot.selfdrive.ui.ui_state import device, ui_state
   from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, ResultsDialog, open_search
+  from openpilot.selfdrive.ui.whiskers import setup_card
   from openpilot.selfdrive.ui.whiskers.settings import WhiskersTab
   from openpilot.system.ui.lib.application import gui_app
   from openpilot.system.ui.spinner import Spinner
   from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
+  from openpilot.whiskers.setup_status import State, Step
   rl.set_config_flags(rl.ConfigFlags.FLAG_WINDOW_HIDDEN)
   gui_app.init_window("whiskers ui shots", fps=20)
   layout = MainLayout()
@@ -77,6 +79,10 @@ def main(out: Path, map_file: Path) -> None:
     Image.fromarray(screen).save(out / f"{name}.png", compress_level=1)
 
   out.mkdir(parents=True, exist_ok=True)
+  data = {"car": "Hyundai Sonata Hybrid", "percent": 58, "name": "san-diego", "error": "RuntimeError"}
+  for reason in setup_card.DETAILS:
+    lines = setup_card.detail_lines(Step("car", State.TODO, reason, data), setup_card.STEPS_WIDTH)
+    assert len(lines) <= 2, f"cut off on the setup card: {lines}"
   # setup, from a new device to a finished one
   def shot_home(name: str):
     shot(name, 3)
@@ -85,6 +91,8 @@ def main(out: Path, map_file: Path) -> None:
 
   shot_home("home_setup_new")
   assert home._setup_card.rect.width > home._navigation_card.rect.width > 0, "setup comes first, and navigation is still there"
+  vehicle = layout._sidebar._panda_status
+  assert vehicle.value == "HARNESS", "nothing is plugged in"
   harness = "normal"
   params.put("CalibrationParams", calibration("uncalibrated", 58), block=True)
   CP = car.CarParams(brand="hyundai", carFingerprint="HYUNDAI_SONATA", openpilotLongitudinalControl=True, alphaLongitudinalAvailable=True)
@@ -94,6 +102,7 @@ def main(out: Path, map_file: Path) -> None:
   home._refresh()
   home._set_state(HomeLayoutState.HOME)
   shot_home("home_setup_calibrating")
+  assert vehicle.value == "ONLINE"
   params.remove("UpdateAvailable")
   params.put("CalibrationParams", calibration("calibrated", 100), block=True)
   params.put("WhiskersModelStatus", {"mode": "auto", "knav_available": True, "knav_error": "", "initial_model": "stock"}, block=True)

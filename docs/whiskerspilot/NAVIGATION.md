@@ -3,7 +3,7 @@
 ## Setting a destination
 
 - **Home screen**: Search, Home, Work, or Use Phone.
-- **Phone**: Settings, Navigation, Set From Your Phone shows a QR code. The phone has to be on the same network as the
+- **Phone**: Use Phone on the home screen, or Settings, Whiskers, Navigation, Set From Your Phone, shows a QR code. The phone has to be on the same network as the
   3X. No app and no account. The page only answers private-network addresses that have the code's token.
 - comma connect doesn't work with this build, see [NO-COMMA-SERVERS.md](NO-COMMA-SERVERS.md).
 
@@ -66,10 +66,10 @@ the route drawn on it, and the next maneuver with its distance.
 - More than 40 m from the route, both are withheld until there is a new one, so a missed turn never shows the model a map of
   somewhere it isn't.
 - In **Auto**, modeld uses the k-model while there is a route and the stock model otherwise. It only ever changes models
-  while openpilot is disengaged, because a model starts with no memory of the last few seconds.
-- If the k-model fails while driving, the stock model takes over at the next frame, and openpilot says "Driving Model Failed"
+  while WhiskersPilot is disengaged, because a model starts with no memory of the last few seconds.
+- If the k-model fails while driving, the stock model takes over at the next frame, and WhiskersPilot says "Driving Model Failed"
   and hands control back to you. If it can't keep up with the camera, or crashed before, modeld uses the stock model instead.
-- The panel says "openpilot is following the route" only when the k-model is running **and** has a live map and a live
+- The panel says "WhiskersPilot is following the route" only when the k-model is running **and** has a live map and a live
   instruction. Everything else says "Directions only" and why.
 
 Between GPS fixes, the map and the distance to the next turn move on with the car, for at most 1.5 seconds. GPS is always a little

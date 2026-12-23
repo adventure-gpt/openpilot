@@ -1,47 +1,47 @@
-# The Sonata's own emergency braking with openpilot's gas and brake
+# The Sonata's own emergency braking with WhiskersPilot's gas and brake
 
 **Where it stands: not working in your car yet, and nothing here has been tried on a car.** The Sonata's emergency braking (AEB) can only
-stay on while openpilot controls the speed if its radar stays on, and that takes a small hardware change behind the front bumper. The
+stay on while WhiskersPilot controls the speed if its radar stays on, and that takes a small hardware change behind the front bumper. The
 software for it is in this branch and passes its tests in simulation. Two Sonatas in public logs already drive with their radar kept
 on this way.
 
-Until then you have two choices, in Settings, Developer, "openpilot Longitudinal Control (Alpha)":
+Until then you have two choices, in Settings, Developer, "WhiskersPilot Longitudinal Control (Alpha)":
 
 | Setting | Speed | Steering | The car's AEB |
 |---|---|---|---|
-| Off | The car's own cruise | openpilot | **On** |
-| On | openpilot | openpilot | **Off** |
+| Off | The car's own cruise | WhiskersPilot | **On** |
+| On | WhiskersPilot | WhiskersPilot | **Off** |
 
 ## Why it goes off
 
-One radar, behind the front bumper, sends both the factory cruise commands (SCC) and the emergency braking commands (FCA). openpilot has
-to send the cruise commands itself. Two senders of the same message break each other's messages, so openpilot turns the whole radar
-off, and the emergency braking goes with it. openpilot then tells the car "AEB is off", which is the warning on the dash.
+One radar, behind the front bumper, sends both the factory cruise commands (SCC) and the emergency braking commands (FCA). WhiskersPilot has
+to send the cruise commands itself. Two senders of the same message break each other's messages, so WhiskersPilot turns the whole radar
+off, and the emergency braking goes with it. WhiskersPilot then tells the car "AEB is off", which is the warning on the dash.
 
 So the job is to hold back only the radar's cruise messages. In 1,465 minutes of public logs from 40 Sonatas like yours, everything the
-emergency braking needs is in the radar's own message (FCA11), separate from the cruise. openpilot never has to send or copy it:
-it goes from the radar straight to the brakes. panda's rules against openpilot sending emergency braking commands stay as they are.
+emergency braking needs is in the radar's own message (FCA11), separate from the cruise. WhiskersPilot never has to send or copy it:
+it goes from the radar straight to the brakes. panda's rules against WhiskersPilot sending emergency braking commands stay as they are.
 
 ## Three ways to keep it
 
 **A. A gateway in the radar's wires. This is the one to aim for.** A small box between the radar and its plug holds back the cruise
-messages while openpilot sends its own, and passes everything else. Without power, or if it fails, the radar is connected as from the
-factory. openpilot notices the box by itself.
+messages while WhiskersPilot sends its own, and passes everything else. Without power, or if it fails, the radar is connected as from the
+factory. WhiskersPilot notices the box by itself.
 
 - Those two Sonatas use sunnypilot's version of the box (ESCC). Their radar reports
-  emergency braking as on and without faults while openpilot drives, and the brake controller reports no cruise fault in nearly all of
+  emergency braking as on and without faults while WhiskersPilot drives, and the brake controller reports no cruise fault in nearly all of
   their logs. None of those logs contains a real emergency stop.
 - This branch has its own version in `openpilot/tools/whiskers/radar_gateway`, for a comma red panda with a harness box. It is
   a prototype: it builds, and its decisions were tested with two hours of real Sonata messages, but it has never run on hardware.
 - Why not simply use the ESCC software: 14 of about 102,000 of its status messages were garbled so that they read as an emergency braking
   command. This branch ignores them. Its Sonata variant also reports a false speed to the car, which this one doesn't.
 
-**B. Move the radar's wires to the camera side of the comma harness.** Newer Hyundais are built like that, and openpilot already
+**B. Move the radar's wires to the camera side of the comma harness.** Newer Hyundais are built like that, and WhiskersPilot already
 supports them: the 3X does the gateway's job. It needs no extra electronics, but two wires from the front bumper to the
 windshield. It can't be detected, so it has a hidden setting, `WhiskersRadarOnCameraSide`. If the setting doesn't match the wiring, panda
-stops openpilot instead of letting two senders fight. Simulated only; I know of no Sonata wired like this.
+stops WhiskersPilot instead of letting two senders fight. Simulated only; I know of no Sonata wired like this.
 
-**C. No hardware.** Turn openpilot's gas and brake off and use the factory cruise. The emergency braking stays, but so does the factory
+**C. No hardware.** Turn WhiskersPilot's gas and brake off and use the factory cruise. The emergency braking stays, but so does the factory
 cruise's weak spot with stopped cars. sunnypilot can also press the car's set-speed buttons for you; that isn't built here.
 
 Ruled out: leaving the radar on without holding anything back (two senders), and asking the radar over diagnostics to stop only its cruise
@@ -65,7 +65,7 @@ Prices from comma's shop on 2026-12-22:
 
 In this order. The first needs nothing but the 3X.
 
-1. **A drive with openpilot's gas and brake off.** That is drive 1 of [DAY-ZERO.md](DAY-ZERO.md), 20 minutes or more. While parked with the
+1. **A drive with WhiskersPilot's gas and brake off.** That is drive 1 of [DAY-ZERO.md](DAY-ZERO.md), 20 minutes or more. While parked with the
    engine on, also go into the car's settings, Driver Assistance, and switch Forward Safety off and on once. Then:
 
    ```
@@ -96,31 +96,31 @@ In this order. The first needs nothing but the 3X.
 ## When the hardware is in
 
 Flash the box on a computer with `openpilot/tools/whiskers/radar_gateway/flash.py`, whose text explains the first-time step. Never plug its USB
-into the 3X: openpilot would overwrite its software.
+into the 3X: WhiskersPilot would overwrite its software.
 
 1. Parked, 3X unplugged, engine on: no new warnings, and the factory cruise works on a short drive. The box is now only a wire.
-2. 3X plugged in, openpilot's gas and brake on, engine on: the forward safety warning that openpilot normally causes should **not** appear.
+2. 3X plugged in, WhiskersPilot's gas and brake on, engine on: the forward safety warning that WhiskersPilot normally causes should **not** appear.
 3. A short engaged drive on an empty road, then `aeb_check.py` on the log. It must say **ON**, with no cruise messages from the radar on the
    car's side.
-4. Parked, engine on, unplug the red panda from its harness box: openpilot must stop with an error. With openpilot unplugged and the car
+4. Parked, engine on, unplug the red panda from its harness box: WhiskersPilot must stop with an error. With WhiskersPilot unplugged and the car
    restarted, the factory cruise must work.
 
-Even then "on" means the radar says it is armed. Whether the brakes obey it while openpilot is asking for something else can only be shown
+Even then "on" means the radar says it is armed. Whether the brakes obey it while WhiskersPilot is asking for something else can only be shown
 by a real event. **Don't try that with a car or a wall.** A soft car-shaped target on an empty lot at 10 to 15 mph is the only sensible
 test. The system wants to recognize a car, so a cardboard box that it ignores proves nothing.
 
 ## What the tests show
 
-- **openpilot and panda:** with the box, or with the wires moved, the radar isn't turned off, openpilot sends no emergency braking messages,
-  and panda blocks it if it tried. If the radar's cruise messages do get through, panda stops openpilot. If the radar goes quiet,
-  openpilot disengages with a CAN error. While the car brakes by itself openpilot doesn't press the gas.
+- **WhiskersPilot and panda:** with the box, or with the wires moved, the radar isn't turned off, WhiskersPilot sends no emergency braking messages,
+  and panda blocks it if it tried. If the radar's cruise messages do get through, panda stops WhiskersPilot. If the radar goes quiet,
+  WhiskersPilot disengages with a CAN error. While the car brakes by itself WhiskersPilot doesn't press the gas.
 - **The box's decisions,** on 124 real one-minute logs: all 424,228 other radar messages passed, including 85 real collision warnings; none of
-  575,867 cruise messages leaked while openpilot was sending; when openpilot stops, the factory cruise is back within 0.17 s.
-- **Closed loop,** the whole of openpilot driving a simulated Sonata, both ways of wiring. A stopped car that appears 65 m ahead at 45 mph is hit at
+  575,867 cruise messages leaked while WhiskersPilot was sending; when WhiskersPilot stops, the factory cruise is back within 0.17 s.
+- **Closed loop,** the whole of WhiskersPilot driving a simulated Sonata, both ways of wiring. A stopped car that appears 65 m ahead at 45 mph is hit at
   27 mph without AEB; with it the car stops 1.6 to 2.7 m short. A car ahead that brakes hard: 25 to 27 mph without, 13 to 14 with.
-  openpilot stays engaged and shows "BRAKE!". Following, curves and stopping behind a stopped car: no false step-in, nothing blocked
+  WhiskersPilot stays engaged and shows "BRAKE!". Following, curves and stopping behind a stopped car: no false step-in, nothing blocked
   by panda, no two senders.
-  The simulated radar decides to brake by a rule I made up, so this shows that openpilot and the emergency braking get along, not
+  The simulated radar decides to brake by a rule I made up, so this shows that WhiskersPilot and the emergency braking get along, not
   how well the Sonata's system stops.
 
 ## Notes for whoever continues this
@@ -132,7 +132,7 @@ test. The system wants to recognize a car, so a cardboard box that it ignores pr
 - No public Sonata log shows `FCA_CmdAct` set. One shows a warning with the brakes made ready (`CF_VSM_Prefill`, `CF_VSM_HBACmd` 3).
 - 0x2AB, as ESCC sends it: 0 FCA_CmdAct, 1-2 FCA11 warning, 3 AEB_CmdAct, 4-5 SCC12 warning, 6 and 7 DecCmdAct from SCC12 and FCA11, 8-15 DecCmd from SCC12,
   16-18 object valid and status, 24-32 lateral position, 33-43 distance, 44-55 relative speed, 56-63 DecCmd from FCA11. This box sends zeros.
-- Forks with ESCC support copy those fields into openpilot's SCC12. Cars whose AEB is in SCC12 need that; the Sonata doesn't, so this
+- Forks with ESCC support copy those fields into WhiskersPilot's SCC12. Cars whose AEB is in SCC12 need that; the Sonata doesn't, so this
   fork only accepts a box on cars with FCA11.
 - Code: `HyundaiFlags.KEEP_RADAR`, `HyundaiSafetyFlags.RADAR_INTERCEPTOR` and `radar_moved_to_camera_side` in
   [our opendbc fork](https://github.com/adventure-gpt/opendbc/tree/whiskerspilot); `sim_drive.py --radar gateway` or `--radar camera`.

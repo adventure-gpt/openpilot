@@ -1,3 +1,5 @@
+> <img src="openpilot/selfdrive/assets/whiskers/logo.png" width="128" alt="">
+>
 > ## WhiskersPilot
 >
 > A personal fork of [openpilot](https://github.com/commaai/openpilot) for one car: a 2020 Hyundai Sonata with a comma 3X. It adds
@@ -8,7 +10,7 @@
 > [our opendbc fork](https://github.com/adventure-gpt/opendbc/tree/whiskerspilot). None of it has been tried on a car yet.
 > It is not supported or endorsed by comma, and it isn't meant for anyone else's car.
 >
-> [Status](STATUS.md) · [Installing and first drives](docs/whiskerspilot/DAY-ZERO.md) · [Navigation](docs/whiskerspilot/NAVIGATION.md) · [No comma servers](docs/whiskerspilot/NO-COMMA-SERVERS.md) · [Stronger braking](docs/whiskerspilot/BRAKING.md) · [Factory AEB](docs/whiskerspilot/AEB.md) · [Testing and training](docs/whiskerspilot/LAB.md) · [Updating the 3X from the PC](docs/whiskerspilot/UNATTENDED.md)
+> [Status](STATUS.md) · [Installing and first drives](docs/whiskerspilot/DAY-ZERO.md) · [The screen](docs/whiskerspilot/INTERFACE.md) · [Navigation](docs/whiskerspilot/NAVIGATION.md) · [No comma servers](docs/whiskerspilot/NO-COMMA-SERVERS.md) · [Stronger braking](docs/whiskerspilot/BRAKING.md) · [Factory AEB](docs/whiskerspilot/AEB.md) · [Testing and training](docs/whiskerspilot/LAB.md) · [Updating the 3X from the PC](docs/whiskerspilot/UNATTENDED.md)
 >
 > Everything below is upstream openpilot's README. openpilot is MIT licensed; see [LICENSE](LICENSE).
 

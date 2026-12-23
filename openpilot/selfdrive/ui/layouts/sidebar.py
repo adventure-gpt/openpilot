@@ -10,6 +10,7 @@ from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 from openpilot.whiskers import theme
 from openpilot.whiskers.policy import comma_servers_allowed
+from openpilot.whiskers.setup_status import harness_seen
 
 SIDEBAR_WIDTH = 300
 METRIC_HEIGHT = 126
@@ -148,6 +149,8 @@ class Sidebar(Widget):
   def _update_panda_status(self):
     if ui_state.panda_type == log.PandaState.PandaType.unknown:
       self._panda_status.update(tr_noop("NO"), tr_noop("PANDA"), Colors.DANGER)
+    elif not harness_seen(ui_state.sm["pandaStates"]):  # WhiskersPilot: upstream says online as soon as the device itself answers
+      self._panda_status.update(tr_noop("NO"), tr_noop("HARNESS"), Colors.WARNING)
     else:
       self._panda_status.update(tr_noop("VEHICLE"), tr_noop("ONLINE"), Colors.GOOD)
 

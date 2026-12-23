@@ -4,6 +4,8 @@ import math
 import os
 import subprocess
 
+IN_GIT = "openpilot/selfdrive/assets/whiskers/"  # WhiskersPilot: not in LFS, see .gitattributes
+
 
 def lfs_files(filenames: list[str]) -> set[str]:
   if not filenames:
@@ -24,7 +26,7 @@ def check_added_large_files(filenames: list[str], max_kb: int) -> int:
   failed = False
   ignored = lfs_files(filenames)
   for filename in filenames:
-    if filename in ignored:
+    if filename in ignored or filename.startswith(IN_GIT):
       continue
 
     size_kb = math.ceil(os.stat(filename).st_size / 1024)

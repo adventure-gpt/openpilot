@@ -1,12 +1,12 @@
 # Lane changes and turn signals
 
-Three settings in Settings, Whiskers. All are **off** until you turn them on, and with all of them off, lane changes work exactly
+Three settings in Settings, Whiskers, Driving. All are **off** until you turn them on, and with all of them off, lane changes work exactly
 as in upstream openpilot: signal, then nudge the wheel.
 
 | Setting | What it does |
 |---|---|
 | **Lane Change on Turn Signal** | Above 40 mph, your turn signal alone starts the lane change. No nudge. |
-| **Lane Changes for Your Route** | When the route needs another lane, openpilot asks for your turn signal ("Signal Right to Change Lanes"), then changes lanes by itself once it's clear, one lane at a time. |
+| **Lane Changes for Your Route** | When the route needs another lane, WhiskersPilot asks for your turn signal ("Signal Right to Change Lanes"), then changes lanes by itself once it's clear, one lane at a time. |
 | **Turn Signals for Your Route** | Reminds you to signal for the route's turns. It can't put the Sonata's signals on by itself: see below. |
 
 The car never changes lanes without its own turn signal on. You are responsible for looking first, every time.
@@ -30,7 +30,7 @@ route from asking again until its next turn or exit.
 
 One signal moves one lane, also when you nudged the wheel for it. For another one, signal again. Only when the route needs several
 lanes does a signal you leave on keep going, one lane at a time with a pause in between. A signal that was already on when you engaged
-openpilot doesn't count: it still takes a nudge, or a new signal.
+WhiskersPilot doesn't count: it still takes a nudge, or a new signal.
 
 ## What it can't do
 
@@ -46,8 +46,8 @@ openpilot doesn't count: it still takes a nudge, or a new signal.
 
 ## Turn signals on the 2020 Sonata
 
-openpilot can read the Sonata's turn signals but not work them. Its CAN messages for them (`CGW1`) are reports from the body computer:
-nothing is known to answer to them. panda, the safety chip, also only lets openpilot send a short list of messages, and none of
+WhiskersPilot can read the Sonata's turn signals but not work them. Its CAN messages for them (`CGW1`) are reports from the body computer:
+nothing is known to answer to them. panda, the safety chip, also only lets WhiskersPilot send a short list of messages, and none of
 them is about signals. Changing that list is not something this fork does.
 
 Upstream has code to work the signals of some newer Hyundais, by standing in for their parking-assist computer. It is on for
@@ -55,7 +55,7 @@ no car. This fork's logic is wired to it, so if a way to signal the Sonata is ev
 change; the tests cover that path.
 
 What the first drives can find out, without sending anything: whether some message carries the signal stalk or a request to the lamps.
-With the car parked and openpilot's logging on, signal left five times and right five times, a few seconds each and ten
+With the car parked and WhiskersPilot's logging on, signal left five times and right five times, a few seconds each and ten
 seconds apart, copy the drive to the PC and run:
 
 ```

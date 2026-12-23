@@ -1,0 +1,55 @@
+# The screen
+
+## Home
+
+Setup comes first. Until it is done, the large card is **Let's get set up**, with navigation and the drives beside it. Then navigation gets the
+large place. The card shows only what the device itself knows, and says so when it knows nothing:
+
+| Line | Done when | Comes from |
+|---|---|---|
+| Car | A car was recognized, on the last drive or now. Before that: "No harness seen", or "Harness connected. Start the car to identify it" | pandad's `pandaStates`, and the `CarParamsPersistent` that card saves |
+| Camera Calibration | calibrationd says calibrated. Before that: not started, how many percent, or that the mount is at a wrong angle | `CalibrationParams` |
+| Route Model | It is built, and the last drive had no error with it. Not needed with Driving Model on Stock | The built file, and modeld's `WhiskersModelStatus` |
+| Map | There is a map file, or an address for one. Not needed with Navigation off | The same check as mapsd |
+
+Nothing is claimed that hasn't happened: a route model that was built but never drove reads "Installed. Tried on the next drive."
+WhiskersPilot can't drive without the first two, so those can't be put off. Once they are done, **Finish Later** leaves the route model and the map for another day. If the
+calibration is reset or the car isn't recognized, the card is back. The same list is always in Settings, Whiskers, Setup.
+
+The status at the left says **NO HARNESS** while the device isn't plugged into a car. Upstream says "Vehicle online" there as soon as the device's own
+panda answers.
+
+## Settings
+
+Six entries: Device, Network, Toggles, Software, Developer and Whiskers. Whiskers has three tabs:
+
+- **Driving**: driving model, lane changes, turn signals, stronger braking, driver monitoring.
+- **Navigation**: destination, phone, home and work, recent places, navigation on and off, directions service, map.
+- **Setup**: the list above, operating system downloads, comma's servers.
+
+## Colors and artwork
+
+`openpilot/whiskers/theme.py` has every color and the names of the pictures. Buttons, switches, lists and dialogs are upstream's and take their
+colors from there. Cyan is for what can be pressed or is on. Magenta appears only next to it, in thin lines. Green, orange and red keep
+upstream's meaning while driving: engaged, warning, take over. While the car is on there is no picture behind the road, the alerts or the speed.
+
+The pictures in `openpilot/selfdrive/assets/whiskers` are made from the original artwork, which isn't in git:
+
+```
+python openpilot/tools/whiskers/brand_assets.py <folder with the originals>
+```
+
+They are drawn at the size they are saved in, since the 3X scales pictures on its processor. They are ordinary files in git, not LFS, because LFS
+objects would have to be in comma's storage.
+
+## The name
+
+It says WhiskersPilot wherever someone reads the name of what is running. "openpilot" stays in paths, packages, settings' internal names, addresses, the
+license, comma's terms, and where upstream or stock openpilot is meant. `openpilot/whiskers/tests/test_branding.py` fails when a new text has
+the old name, for example after an upstream sync, and has the list of exceptions with their reasons. comma's own setup and reset screens
+belong to the operating system and still say openpilot.
+
+## Checking it
+
+`python openpilot/tools/whiskers/ui_shots.py out/` renders all screens on the PC. On the 3X, on 2026-12-23, a frame of the home screen took 31 ms of the 50 there
+are (at most 34), and one of any settings page 8 to 12.

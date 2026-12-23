@@ -81,10 +81,14 @@ def car_name(fingerprint: str) -> str:
   return " ".join(word if any(c.isdigit() for c in word) else word.capitalize() for word in fingerprint.split("_"))
 
 
+def harness_seen(panda_states) -> bool:
+  return any(p.harnessStatus in (HarnessStatus.normal, HarnessStatus.flipped) for p in panda_states)
+
+
 def car_step(params: Params, panda_states=None) -> Step:
   """panda_states: pandaStates, or None while nothing is heard from the panda."""
   pandas = [p for p in panda_states or () if p.pandaType != log.PandaState.PandaType.unknown]
-  connected = any(p.harnessStatus in (HarnessStatus.normal, HarnessStatus.flipped) for p in pandas)
+  connected = harness_seen(pandas)
   CP = saved_car(params)
   if CP is not None and CP.brand != "mock":
     return Step("car", State.DONE, "recognized" if connected else "recognized_unplugged", {"car": car_name(CP.carFingerprint)})

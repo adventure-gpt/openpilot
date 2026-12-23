@@ -1,6 +1,6 @@
 # The lab: testing and training without the car
 
-Everything runs on the desktop (WSL Ubuntu, RTX 5070 Ti). openpilot itself has to be built first (`tools/op.sh setup`, then
+Everything runs on the desktop (WSL Ubuntu, RTX 5070 Ti). WhiskersPilot itself has to be built first (`tools/op.sh setup`, then
 `scons`).
 
 ```
@@ -13,7 +13,7 @@ in `/root/wp/lab/data`.
 
 ## Before any change goes on the car
 
-From the openpilot environment (`source .venv/bin/activate`):
+From the WhiskersPilot environment (`source .venv/bin/activate`):
 
 | Check | Command | Shows |
 |---|---|---|
@@ -25,10 +25,10 @@ From the openpilot environment (`source .venv/bin/activate`):
 | Model switching | `python openpilot/tools/whiskers/switch_check.py` | Switches only while disengaged |
 | Whole stack, closed loop | `. $WHISKERS_LAB/gpu.env; python openpilot/tools/whiskers/sim_drive.py curves` | All processes together; engages and stays engaged. A result only counts near `model_hz` 20 and `model_late_share` 0: a busy PC (a game, say) starves the model of pictures and the car leaves its lane. Then add `--rate 0.25`: slow motion, every clock in every process alike |
 | Lane changes, closed loop | `sim_drive.py signal`, `signal_two_way`, `signal_off`, `route` | The car changes lanes on a signal alone and for the route, and not on a two-way road or with the settings off |
-| Emergencies, closed loop | `sim_drive.py revealed`, `panic`, each with `--strong-braking` or `--radar gateway` | How hard the Sonata hits a stopped car it sees late, and how openpilot behaves while the car's own emergency braking acts |
+| Emergencies, closed loop | `sim_drive.py revealed`, `panic`, each with `--strong-braking` or `--radar gateway` | How hard the Sonata hits a stopped car it sees late, and how WhiskersPilot behaves while the car's own emergency braking acts |
 | Install | `openpilot/tools/whiskers/install_rehearsal.sh /tmp/rehearsal` | The device's own install steps against GitHub, then a clean build |
 
-`sim_drive.py` drives a simulated Sonata: real Hyundai CAN messages, with panda's real safety code between openpilot and the car. A run
+`sim_drive.py` drives a simulated Sonata: real Hyundai CAN messages, with panda's real safety code between WhiskersPilot and the car. A run
 fails if panda blocks anything or sees two senders. `--honda` is upstream's simulated Civic, without panda.
 
 In process replay the startup alert's text is the only expected difference. Run it with `WHISKERS_DM=1` to include

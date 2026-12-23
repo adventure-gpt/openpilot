@@ -1,6 +1,6 @@
 # Stronger Emergency Braking
 
-Settings, Whiskers, **Stronger Emergency Braking**. Off by default. It lets openpilot brake at up to 6 m/s² instead of 3.5, but only when
+Settings, Whiskers, Driving, **Stronger Emergency Braking**. Off by default. It lets WhiskersPilot brake at up to 6 m/s² instead of 3.5, but only when
 3.5 would not be enough to avoid the car ahead. For comparison, a full emergency stop on dry road is 8 to 9.
 
 **It hasn't been tried on a car.** What nobody knows yet is whether the Sonata's brake controller obeys more than about 4 m/s² over this
@@ -21,9 +21,9 @@ In simulation of this car's planner, control loop and measured brake delay (`lea
 | Distance at which a stopped car must be seen, 45 mph | 75 m | 56 m |
 | The same at 65 mph | 145 m | 102 m |
 
-It doesn't make openpilot **see** a stopped car any earlier. That is the bigger weakness, and it is still yours to cover.
+It doesn't make WhiskersPilot **see** a stopped car any earlier. That is the bigger weakness, and it is still yours to cover.
 
-In the whole-stack simulation, with panda's real safety code between openpilot and the car, at 45 mph:
+In the whole-stack simulation, with panda's real safety code between WhiskersPilot and the car, at 45 mph:
 
 | | Usual limit | With the setting |
 |---|---|---|
@@ -32,7 +32,7 @@ In the whole-stack simulation, with panda's real safety code between openpilot a
 
 ## What it doesn't change
 
-- **Ordinary driving.** openpilot's planner is untouched and still plans with 3.5. The stronger braking is a separate check beside it that says
+- **Ordinary driving.** WhiskersPilot's planner is untouched and still plans with 3.5. The stronger braking is a separate check beside it that says
   nothing while 3.5 is enough. In the whole-stack simulation, straight road, curves,
   following, stopping behind a car, a stopped car and lane changes went the same with the setting on and off, and it never stepped in.
   With it off, all of comma's recorded-drive comparisons are unchanged.
@@ -44,7 +44,7 @@ In the whole-stack simulation, with panda's real safety code between openpilot a
 - **panda's other limits.** Only the Hyundai braking limit moves, only with this setting, and panda refuses anything beyond 6. With the
   setting off, every safety check is comma's own.
 
-One real disadvantage: a car close behind you has less time. openpilot doesn't look back.
+One real disadvantage: a car close behind you has less time. WhiskersPilot doesn't look back.
 
 6 was chosen because more brings little: from 3.5 to 6 every step avoids clearly more, 7 only one more of the 60 cases, and it is further from
 what the car has been seen to do.
@@ -52,12 +52,12 @@ what the car has been seen to do.
 ## The brake test
 
 An empty, straight, flat, dry road or lot, about 3/4 of a mile if you do it in one go, with **nobody behind you**. Everything loose out of the
-seats. openpilot doesn't look at the road for obstacles in this mode.
+seats. WhiskersPilot doesn't look at the road for obstacles in this mode.
 
 1. Do drives 1 and 2 of [DAY-ZERO.md](DAY-ZERO.md) first.
 2. Parked, **with the car switched off** and the 3X still on: turn on Stronger Emergency Braking, and Settings, Developer, "Longitudinal
    Maneuver Mode". Now start the car. The maneuver mode lasts until the car is switched off again; then it turns itself off.
-3. Press Set above 20 mph. openpilot goes to 25 mph, holds it for three seconds and brakes to a stop: at 3.5, then 4.5, then 6, twice
+3. Press Set above 20 mph. WhiskersPilot goes to 25 mph, holds it for three seconds and brakes to a stop: at 3.5, then 4.5, then 6, twice
    each. Then from 45 mph at 4.5 and 6. The screen shows each step. Cancel pauses and Resume continues, so you can turn around in between.
 4. **Stop the test** if a warning light comes on, the car pulls to a side, or the braking doesn't end when you press the gas.
 5. Switch the car off. Turn Stronger Emergency Braking off until the results are in. Copy the logs and run:
@@ -68,7 +68,7 @@ seats. openpilot doesn't look at the road for obstacles in this mode.
 
 In the simulator the test runs through every step and the simulated car reaches each value; that says nothing about yours.
 
-It prints one line per stop: what openpilot asked for, what the car did, how fast it responded, and any fault from the brake controller.
+It prints one line per stop: what WhiskersPilot asked for, what the car did, how fast it responded, and any fault from the brake controller.
 
 - The car does about 6 when asked for 6: the setting works, and I can measure the real delay and tune it.
 - It stays at 3.5 to 4: the Sonata limits it. The setting brings nothing and should stay off.

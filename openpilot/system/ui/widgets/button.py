@@ -40,7 +40,7 @@ BUTTON_TEXT_COLOR = {
   ButtonStyle.LIST_ACTION: theme.TEXT,
   ButtonStyle.NO_EFFECT: theme.TEXT,
   ButtonStyle.KEYBOARD: theme.TEXT,
-  ButtonStyle.FORGET_WIFI: rl.Color(51, 51, 51, 255),
+  ButtonStyle.FORGET_WIFI: theme.TEXT,
   ButtonStyle.PILL: theme.TEXT,
 }
 
@@ -60,7 +60,7 @@ BUTTON_BACKGROUND_COLORS = {
   ButtonStyle.LIST_ACTION: theme.RAISED,
   ButtonStyle.NO_EFFECT: theme.RAISED,
   ButtonStyle.KEYBOARD: theme.RAISED,
-  ButtonStyle.FORGET_WIFI: rl.Color(189, 189, 189, 255),
+  ButtonStyle.FORGET_WIFI: theme.RAISED,
   ButtonStyle.PILL: theme.RAISED,
 }
 
@@ -75,7 +75,7 @@ BUTTON_PRESSED_BACKGROUND_COLORS = {
   ButtonStyle.LIST_ACTION: theme.RAISED_PRESSED,
   ButtonStyle.NO_EFFECT: theme.RAISED,
   ButtonStyle.KEYBOARD: theme.RAISED_PRESSED,
-  ButtonStyle.FORGET_WIFI: rl.Color(130, 130, 130, 255),
+  ButtonStyle.FORGET_WIFI: theme.RAISED_PRESSED,
   ButtonStyle.PILL: theme.RAISED_PRESSED,
 }
 

@@ -19,6 +19,8 @@ from openpilot.whiskers.setup_status import LATER_PARAM, SetupStatus, State, Ste
 
 PADDING = 60
 LATER_BUTTON = (380, 110)
+STEPS_WIDTH = 650  # up to the picture
+INDENT = 84
 
 TITLES = {
   "car": tr_noop("Car"),
@@ -38,7 +40,7 @@ DETAILS = {
   "not_started": tr_noop("Not started. It runs by itself while you drive above {speed}."),
   "calibrating": tr_noop("{percent}% done. Drive above {speed}."),
   "recalibrating": tr_noop("The device was moved. {percent}% done, drive above {speed}."),
-  "bad_mount": tr_noop("The device points too far to one side. Mount it straight, then reset calibration in Settings, Device."),
+  "bad_mount": tr_noop("Not pointing straight. Remount it, then reset calibration."),
   "stock_only": tr_noop("Not used. Driving Model is set to Stock."),
   "not_built": tr_noop("Not on this device. Driving uses the stock model."),
   "crashed": tr_noop("Crashed on this device. Driving uses the stock model."),
@@ -46,7 +48,7 @@ DETAILS = {
   "not_tried": tr_noop("Installed. Tried on the next drive."),
   "works": tr_noop("Ready. It loaded on the last drive."),
   "navigation_off": tr_noop("Not needed: Navigation is off."),
-  "no_map": tr_noop("No map yet, so no route following. Copy one over from your computer."),
+  "no_map": tr_noop("None yet. Copy one from your computer to follow routes."),
   "offline_map": tr_noop("Offline map: {name}"),
   "map_server": tr_noop("From your map server."),
 }
@@ -86,18 +88,21 @@ def draw_mark(x: float, y: float, radius: float, state: State) -> None:
     rl.draw_circle_v(center, radius * 0.4, color)
 
 
+def detail_lines(step: Step, width: float) -> list[str]:
+  return wrap_text(gui_app.font(FontWeight.NORMAL), step_detail(step), 35, int(width - INDENT))
+
+
 def draw_steps(steps: tuple[Step, ...], x: float, y: float, width: float, height: float) -> None:
   """The checklist, spread over the height."""
-  radius, indent = 26, 84
+  radius = 26
   row = height / len(steps)
   for i, step in enumerate(steps):
     top = y + i * row
     draw_mark(x + radius, top + 32, radius, step.state)
-    gui_label(rl.Rectangle(x + indent, top, width - indent, 62), tr(TITLES[step.key]), 46, theme.TEXT, FontWeight.SEMI_BOLD)
+    gui_label(rl.Rectangle(x + INDENT, top, width - INDENT, 62), tr(TITLES[step.key]), 46, theme.TEXT, FontWeight.SEMI_BOLD)
     font = gui_app.font(FontWeight.NORMAL)
-    lines = wrap_text(font, step_detail(step), 35, int(width - indent))
-    for j, line in enumerate(lines[:2]):
-      rl.draw_text_ex(font, line, rl.Vector2(x + indent, top + 62 + j * 35 * FONT_SCALE), 35, 0, theme.SOFT)
+    for j, line in enumerate(detail_lines(step, width)[:2]):
+      rl.draw_text_ex(font, line, rl.Vector2(x + INDENT, top + 62 + j * 35 * FONT_SCALE), 35, 0, theme.SOFT)
 
 
 class SetupCard(Widget):
@@ -126,7 +131,7 @@ class SetupCard(Widget):
               alignment=TextAlignment.RIGHT)
     theme.brand_line(x, rect.y + 164, 170, 6)
     top = 214
-    draw_steps(self.status.steps, x, rect.y + top, min(width, 690), rect.height - top - 20)
+    draw_steps(self.status.steps, x, rect.y + top, min(width, STEPS_WIDTH), rect.height - top - 20)
     if self.status.can_drive:
       w, h = LATER_BUTTON
       self._later.render(rl.Rectangle(rect.x + rect.width - PADDING - w, rect.y + top, w, h))
