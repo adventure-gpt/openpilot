@@ -2,6 +2,7 @@ import contextlib
 import gc
 import inspect
 import os
+import socket
 import subprocess
 import unittest
 from collections.abc import Callable
@@ -69,9 +70,11 @@ class OpenpilotTestCase(unittest.TestCase):
     test_env.__enter__()
     prefix = OpenpilotPrefix(shared_download_cache=self.SHARED_DOWNLOAD_CACHE)
     prefix.__enter__()
+    lookup = socket.getaddrinfo
     try:
       return super().run(result)
     finally:
+      socket.getaddrinfo = lookup  # WhiskersPilot: manager_init() blocks comma's hosts in its process, here the test runner's
       prefix.__exit__(None, None, None)
       manager.manager_cleanup()
       if not gc.isenabled():

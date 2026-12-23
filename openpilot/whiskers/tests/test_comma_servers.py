@@ -222,6 +222,16 @@ class TestGuard(OpenpilotTestCase):
       block.assert_called_once()
 
 
+  def test_does_not_outlive_a_test(self):
+    class Test(OpenpilotTestCase):
+      def test(self):
+        guard.block_comma_hosts()
+        assert hasattr(socket.getaddrinfo, "whiskers")
+    with mock.patch.object(socket, "getaddrinfo", socket.create_connection):
+      assert Test("test").run().wasSuccessful()
+      assert not hasattr(socket.getaddrinfo, "whiskers")
+
+
 class TestLeftoverConnection(OpenpilotTestCase):
   def test_stopped(self):
     """athenad outlives a restart of openpilot on purpose, so one started by stock openpilot could still run."""
@@ -446,7 +456,7 @@ NETWORK = {
 USES_NETWORK = re.compile(r"""
   ^\s*(import|from)\ +(requests|urllib|http|websocket|websockets|aiohttp|aiortc|httpx|socket|smtplib|ftplib|openpilot\.common\.api)\b
   |^from\ openpilot\.common\ import\ .*\bapi\b|\b(curl|wget)\b|<sys/socket|<curl|<websocket""", re.MULTILINE | re.VERBOSE)
-NOT_ON_THE_DEVICE = re.compile(r"/tests?/|^openpilot/tools/|^tools/|^scripts/|^docs/|^\.github/")
+NOT_ON_THE_DEVICE = re.compile(r"/tests?/|^openpilot/common/test\.py$|^openpilot/tools/|^tools/|^scripts/|^docs/|^\.github/")
 
 
 class TestNothingNew(unittest.TestCase):
