@@ -12,7 +12,7 @@ WhiskersDrivingModel selects the policy:
 * "knav":  always use the k-model when it is available
 * "auto":  use the k-model while a route is active, the stock model otherwise (default)
 
-Switching between models drops the recurrent temporal context, so a switch only ever happens while openpilot is
+Switching between models drops the recurrent temporal context, so a switch only ever happens while WhiskersPilot is
 not engaged; until then the wanted model is reported as pending. A route has to be active (or inactive) for a
 while before "auto" acts on it, so GPS dropouts and reroutes do not cause churn.
 """
@@ -50,7 +50,7 @@ class Selection:
 class RouteModelFailure:
   """Spots, from whiskersModelState, that the k-model was dropped because it failed (WhiskersPilot).
 
-  modeld then carries on with the stock model, which has no memory of the last seconds. If openpilot was driving, the
+  modeld then carries on with the stock model, which has no memory of the last seconds. If WhiskersPilot was driving, the
   driver has to be told and take over. An intended switch raises switchCount; a failure doesn't.
   """
 
@@ -59,7 +59,7 @@ class RouteModelFailure:
     self.failed = False
 
   def update(self, active_model: str, switch_count: int, enabled: bool) -> bool:
-    """Call with every message; True from the failure until openpilot is disengaged."""
+    """Call with every message; True from the failure until WhiskersPilot is disengaged."""
     now = (active_model, switch_count)
     if self._last is not None and self._last[0] == KNAV and active_model != KNAV and switch_count == self._last[1] and enabled:
       self.failed = True

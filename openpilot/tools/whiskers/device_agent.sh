@@ -104,12 +104,12 @@ begin() {  # <command> [arguments], called over SSH
 }
 
 
-# *** openpilot itself ***
+# *** WhiskersPilot itself ***
 
 parked() { [ "$(get IsOffroad)" != 0 ]; }
 
 stop_openpilot() {
-  say "stopping openpilot"
+  say "stopping WhiskersPilot"
   sudo systemctl stop comma
   # the updater's copy belongs to the version that is about to move. It makes a new one
   sudo umount -l "$DATA/safe_staging/merged" 2>/dev/null || true
@@ -269,7 +269,7 @@ ACTIVATING=0
 
 place() {  # <version>
   mv "$1" "$INSTALL"
-  rm -f "$INSTALL/.overlay_init"  # without it, openpilot's start doesn't replace this version with one that the updater staged before
+  rm -f "$INSTALL/.overlay_init"  # without it, WhiskersPilot's start doesn't replace this version with one that the updater staged before
 }
 
 activate() {  # <reset> <keep settings> <erase recordings and maps> <reboot>
@@ -339,7 +339,7 @@ restore_params() {
   done
 }
 
-boot() {  # at every start, from continue.sh, before openpilot
+boot() {  # at every start, from continue.sh, before WhiskersPilot
   if [ ! -f "$INSTALL/launch_openpilot.sh" ] && [ -d "$PREVIOUS" ]; then
     say "the swap was interrupted, going back"
     swap_back "$FAILED"
@@ -399,7 +399,7 @@ while True:
       print(f"{len(pids)} processes, steady for {STEADY} s: {' '.join(sorted(pids))}")
       sys.exit()
   elif not sm.alive["managerState"]:
-    problem, since = problem if sm.seen["managerState"] else "openpilot doesn't start", None
+    problem, since = problem if sm.seen["managerState"] else "WhiskersPilot doesn't start", None
     if subprocess.run(["pgrep", "-f", "bin/scons"], stdout=subprocess.DEVNULL).returncode == 0:  # it builds first
       waiting = now
   if now - waiting > GRACE + STEADY:
@@ -474,7 +474,7 @@ rollback() {  # <with the settings from before>
 
 restart() {
   parked || die "the car is on"
-  say "restarting openpilot"
+  say "restarting WhiskersPilot"
   git -C "$INSTALL" rev-parse HEAD > "$DEV/version"
   sudo systemctl stop comma
   start_openpilot
@@ -518,7 +518,7 @@ deadline = time.monotonic() + 5
 while time.monotonic() < deadline and not all(sm.seen.values()):
   sm.update(200)
 if not sm.seen["managerState"]:
-  print("processes: openpilot isn't running")
+  print("processes: WhiskersPilot isn't running")
 else:
   held = params.get_bool("DisableUpdates")
   processes = [p for p in sm["managerState"].processes if p.shouldBeRunning and not (p.name == "updated" and held)]
@@ -538,13 +538,13 @@ logs() {  # <lines> <only warnings and errors>
   openpilot_log "$1" "$2"
 }
 
-screen() {  # <lines>: the terminal that openpilot runs in. The list of processes is in there twice a second
-  echo "--- openpilot's output"
+screen() {  # <lines>: the terminal that WhiskersPilot runs in. The list of processes is in there twice a second
+  echo "--- WhiskersPilot's output"
   tmux capture-pane -t comma -pq -S-2000 | grep -v '^$' | uniq | tail -n "$1" || true
 }
 
 openpilot_log() {  # <lines> <only warnings and errors>
-  echo "--- openpilot's log"
+  echo "--- WhiskersPilot's log"
   ( environment; python - "$1" "$2" ) <<'EOF'
 import json
 import sys

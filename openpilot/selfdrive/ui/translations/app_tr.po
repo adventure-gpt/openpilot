@@ -142,8 +142,8 @@ msgid "Change Language"
 msgstr "Dili Değiştir"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Changing this setting will restart openpilot if the car is powered on."
-msgstr " Bu ayarı değiştirmek, araç çalışıyorsa openpilot'u yeniden başlatacaktır."
+msgid "Changing this setting will restart WhiskersPilot if the car is powered on."
+msgstr " Bu ayarı değiştirmek, araç çalışıyorsa WhiskersPilot'u yeniden başlatacaktır."
 
 #: openpilot/selfdrive/ui/widgets/pairing_dialog.py
 msgid "Click \"add new device\" and scan the QR code on the right"
@@ -166,8 +166,8 @@ msgid "Decline"
 msgstr "Reddet"
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
-msgid "Decline, uninstall openpilot"
-msgstr "Reddet, openpilot'u kaldır"
+msgid "Decline, uninstall WhiskersPilot"
+msgstr "Reddet, WhiskersPilot'u kaldır"
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
 msgid "Developer"
@@ -246,12 +246,12 @@ msgid "Enable Tethering"
 msgstr "İnternet Paylaşımını Etkinleştir"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Enable driver monitoring even when openpilot is not engaged."
-msgstr "openpilot devrede değilken bile sürücü izlemesini etkinleştir."
+msgid "Enable driver monitoring even when WhiskersPilot is not engaged."
+msgstr "WhiskersPilot devrede değilken bile sürücü izlemesini etkinleştir."
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Enable openpilot"
-msgstr "openpilot'u etkinleştir"
+msgid "Enable WhiskersPilot"
+msgstr "WhiskersPilot'u etkinleştir"
 
 #: openpilot/system/ui/widgets/network.py
 msgid "Enter APN"
@@ -525,8 +525,8 @@ msgid "Review Training Guide"
 msgstr "Eğitim Kılavuzunu İncele"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
-msgid "Review the rules, features, and limitations of openpilot"
-msgstr "openpilot'un kurallarını, özelliklerini ve sınırlamalarını gözden geçirin"
+msgid "Review the rules, features, and limitations of WhiskersPilot"
+msgstr "WhiskersPilot'un kurallarını, özelliklerini ve sınırlamalarını gözden geçirin"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "SELECT"
@@ -641,12 +641,12 @@ msgid "Waiting to start"
 msgstr "Başlatma bekleniyor"
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
-msgid "Welcome to openpilot"
-msgstr "openpilot'a hoş geldiniz"
+msgid "Welcome to WhiskersPilot"
+msgstr "WhiskersPilot'a hoş geldiniz"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "When enabled, pressing the accelerator pedal will disengage openpilot."
-msgstr "Etkinleştirildiğinde, gaz pedalına basmak openpilot'u devreden çıkarır."
+msgid "When enabled, pressing the accelerator pedal will disengage WhiskersPilot."
+msgstr "Etkinleştirildiğinde, gaz pedalına basmak WhiskersPilot'u devreden çıkarır."
 
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "Wi-Fi"
@@ -661,12 +661,12 @@ msgid "Wrong password"
 msgstr "Yanlış şifre"
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
-msgid "You must accept the Terms and Conditions in order to use openpilot."
-msgstr "openpilot'u kullanmak için Şartlar ve Koşulları kabul etmelisiniz."
+msgid "You must accept the Terms and Conditions in order to use WhiskersPilot."
+msgstr "WhiskersPilot'u kullanmak için Şartlar ve Koşulları kabul etmelisiniz."
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
-msgid "You must accept the Terms and Conditions to use openpilot. Read the latest terms at https://comma.ai/terms before continuing."
-msgstr "openpilot'u kullanmak için Şartlar ve Koşulları kabul etmelisiniz. Devam etmeden önce en güncel şartları https://comma.ai/terms adresinde okuyun."
+msgid "You must accept the Terms and Conditions to use WhiskersPilot. Read the latest terms at https://comma.ai/terms before continuing."
+msgstr "WhiskersPilot'u kullanmak için Şartlar ve Koşulları kabul etmelisiniz. Devam etmeden önce en güncel şartları https://comma.ai/terms adresinde okuyun."
 
 #: openpilot/selfdrive/ui/onroad/cabin_camera_dialog.py
 msgid "camera starting"
@@ -735,16 +735,16 @@ msgid "now"
 msgstr "şimdi"
 
 #: openpilot/selfdrive/ui/layouts/settings/developer.py
-msgid "openpilot Longitudinal Control (Alpha)"
-msgstr "openpilot Boylamsal Kontrol (Alfa)"
+msgid "WhiskersPilot Longitudinal Control (Alpha)"
+msgstr "WhiskersPilot Boylamsal Kontrol (Alfa)"
 
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
-msgid "openpilot Unavailable"
-msgstr "openpilot Kullanılamıyor"
+msgid "WhiskersPilot Unavailable"
+msgstr "WhiskersPilot Kullanılamıyor"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
-msgid "openpilot requires the device to be mounted within 4° left or right and within 5° up or 9° down."
-msgstr "openpilot, cihazın sağa/sola 4° ve yukarı 5° veya aşağı 9° içinde monte edilmesini gerektirir."
+msgid "WhiskersPilot requires the device to be mounted within 4° left or right and within 5° up or 9° down."
+msgstr "WhiskersPilot, cihazın sağa/sola 4° ve yukarı 5° veya aşağı 9° içinde monte edilmesini gerektirir."
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "right"

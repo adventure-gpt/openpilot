@@ -1,7 +1,7 @@
 """A small driving world for closed-loop runs of the whole stack, with no game engine and no OpenGL.
 
-A two-lane road with curves, roadside objects and one optional car ahead is projected through openpilot's own camera
-intrinsics into the narrow and wide views, and the car moves by openpilot's own vehicle model with actuator lag. It
+A two-lane road with curves, roadside objects and one optional car ahead is projected through WhiskersPilot's own camera
+intrinsics into the narrow and wide views, and the car moves by WhiskersPilot's own vehicle model with actuator lag. It
 plugs into upstream's simulator bridge (tools/sim) in place of MetaDrive.
 
 The pictures are crude and the driving model was trained on real video, so what it does here shows that the pieces work
@@ -121,7 +121,7 @@ class SimpleWorld(World):
     now = time.monotonic()
     dt = min(now - self.last, 0.05)
     self.last = now
-    if self.engaged_at is None:  # hold speed and lane until openpilot takes over
+    if self.engaged_at is None:  # hold speed and lane until WhiskersPilot takes over
       self.v = self.initial_speed
       wanted_accel = 0.0
       wanted_steer = math.degrees(self.VM.get_steer_from_curvature(-self._road_curvature(), max(self.v, 1.0), 0.0))

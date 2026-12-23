@@ -3,8 +3,8 @@
 Three settings, all off by default. With all of them off, lane changes are exactly upstream's.
 
 * WhiskersAutoLaneChange: the turn signal alone starts a lane change; upstream also wants a nudge of the steering wheel.
-* WhiskersRouteLaneChange: when the route needs another lane, openpilot asks for the turn signal and then changes lanes.
-* WhiskersTurnSignals: openpilot puts the turn signal on itself for the route's lane changes and turns, on cars whose lamps it
+* WhiskersRouteLaneChange: when the route needs another lane, WhiskersPilot asks for the turn signal and then changes lanes.
+* WhiskersTurnSignals: WhiskersPilot puts the turn signal on itself for the route's lane changes and turns, on cars whose lamps it
   can work. On the others, the Sonata among them, it asks the driver to.
 
 What always holds:
@@ -14,7 +14,7 @@ What always holds:
   stands in for the driver's nudge, and only when all of `_waiting_for` is satisfied. When it isn't, a nudge still works.
 * The driver ends an assisted lane change by steering against it or signaling the other way. After that, or after signaling
   against the route, the route asks for nothing more until its next maneuver.
-* openpilot moves left by itself only where nothing can be oncoming, which the driving model can't tell: for the route on
+* WhiskersPilot moves left by itself only where nothing can be oncoming, which the driving model can't tell: for the route on
   motorways, on the turn signal alone also where the map shows a one-way road (roadd).
 """
 from __future__ import annotations
@@ -74,14 +74,14 @@ NEAR_POINTS = range(5, 11)  # model points about 5 to 20 m ahead
 
 
 def turn_signals_supported(CP) -> bool:
-  """Whether openpilot can work this car's turn signals. Upstream has the code for it on CAN FD Hyundais, by impersonating their
+  """Whether WhiskersPilot can work this car's turn signals. Upstream has the code for it on CAN FD Hyundais, by impersonating their
   parking-assist computer, but turns it on for no car, and there is no known way on the 2020 Sonata: it gets reminders to signal.
   See docs/whiskerspilot/LANE-CHANGES.md."""
   return CP.brand == "hyundai" and bool(CP.flags & HyundaiFlags.CANFD_ENABLE_BLINKERS)
 
 
 def route_signals(sm) -> tuple[bool, bool]:
-  """(left, right) turn signals openpilot wants on for the route, for controlsd."""
+  """(left, right) turn signals WhiskersPilot wants on for the route, for controlsd."""
   side = str(sm['whiskersLaneChange'].signalRequest) if sm.alive['whiskersLaneChange'] and sm.valid['whiskersLaneChange'] else NONE
   return side == LEFT, side == RIGHT
 
@@ -241,8 +241,8 @@ class LaneChangeAssist(DesireHelper):
     self.signal = NONE
     self.signal_time = 0.0
     self.used_signal = NONE      # the one that started the last lane change, nudged or not: the driver's next one needs a new signal
-    self.early_signal = False    # it was on while openpilot wasn't steering, so it wasn't meant for openpilot
-    self.signal_ours = False     # it came on because openpilot asked the car to
+    self.early_signal = False    # it was on while WhiskersPilot wasn't steering, so it wasn't meant for WhiskersPilot
+    self.signal_ours = False     # it came on because WhiskersPilot asked the car to
     self.braked = False
     self.clear_time = 0.0
     # the lane change under way
@@ -326,7 +326,7 @@ class LaneChangeAssist(DesireHelper):
 
   @property
   def wanted_signal(self) -> tuple[str, bool]:
-    """(the turn signal openpilot needs, whether it is for a turn)."""
+    """(the turn signal WhiskersPilot needs, whether it is for a turn)."""
     if self.changing and self.signal_ours:
       return self.change_side, False  # until the lane change is done
     if self.requested != NONE:
@@ -407,7 +407,7 @@ class LaneChangeAssist(DesireHelper):
                          leftBlindspot=carstate.leftBlindspot, rightBlindspot=carstate.rightBlindspot,
                          steeringPressed=carstate.steeringPressed, steeringTorque=carstate.steeringTorque)
     if self.signal_ours and (self.changing or self.wanted_signal != (self.signal, False)):
-      # openpilot's own signal, for a turn, no longer needed, or for the lane change under way. Upstream must not take it for
+      # WhiskersPilot's own signal, for a turn, no longer needed, or for the lane change under way. Upstream must not take it for
       # the driver asking for another lane change, least of all because a pending one keeps the lamp on.
       CS.leftBlinker = CS.rightBlinker = False
     elif go:

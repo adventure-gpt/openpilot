@@ -6,7 +6,7 @@ LCA_WATCHING = 2  # LCA11.CF_Lca_Stat
 
 
 def has_blind_spot_sensors(CP) -> bool:
-  """Whether openpilot reads this car's blind spot sensors. Each brand has its own flag for it; this fork is for a Hyundai."""
+  """Whether WhiskersPilot reads this car's blind spot sensors. Each brand has its own flag for it; this fork is for a Hyundai."""
   return CP.brand == "hyundai" and bool(CP.flags & HyundaiFlags.HAS_BSM)
 
 

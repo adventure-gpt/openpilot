@@ -1,7 +1,7 @@
 """Keeps this build's recordings off comma's servers after other software is installed (WhiskersPilot).
 
 Stock openpilot uploads every drive it finds on the device that isn't marked as uploaded, whoever recorded it, and forwards the system
-logs. So everything recorded here is marked, with openpilot's own marks, as soon as it exists.
+logs. So everything recorded here is marked, with WhiskersPilot's own marks, as soon as it exists.
 """
 from __future__ import annotations
 

@@ -3,7 +3,7 @@
 
   sudo python3 openpilot/tools/whiskers/comma_check.py --minutes 10
 
-It reads the names from the outgoing DNS lookups and TLS handshakes of every process, openpilot's or not, and changes nothing. Uses only
+It reads the names from the outgoing DNS lookups and TLS handshakes of every process, WhiskersPilot's or not, and changes nothing. Uses only
 Python's standard library, so it also works with stock openpilot, where it does find comma's servers.
 """
 import argparse

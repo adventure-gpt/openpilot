@@ -1,15 +1,15 @@
 """A 2020 Sonata for the closed-loop simulator, in place of upstream's Honda.
 
-It speaks the Sonata's CAN messages at the rates seen in public logs, so openpilot's own Hyundai code reads and drives it.
-Everything openpilot sends goes through panda's real safety code first (libsafety, set up from CarParams as pandad does),
+It speaks the Sonata's CAN messages at the rates seen in public logs, so WhiskersPilot's own Hyundai code reads and drives it.
+Everything WhiskersPilot sends goes through panda's real safety code first (libsafety, set up from CarParams as pandad does),
 and only what panda lets out reaches the simulated brakes, steering and radar. The brakes answer with the delay and lag
 measured on nine public Sonatas.
 
 The radar sends SCC (cruise) and FCA (emergency braking), as the real one does. How it is wired:
-* stock: openpilot turns it off over diagnostics and it goes quiet,
+* stock: WhiskersPilot turns it off over diagnostics and it goes quiet,
 * gateway: behind the radar gateway's own C code (radar_gateway/gateway.h), which holds back its SCC and nothing else,
 * camera: on the camera side of the harness, where panda does the same.
-When it decides to brake is made up: enough to see how openpilot behaves while the car brakes by itself, not how the
+When it decides to brake is made up: enough to see how WhiskersPilot behaves while the car brakes by itself, not how the
 real system acts.
 """
 import math
@@ -30,7 +30,7 @@ from openpilot.tools.whiskers.radar_gateway.gateway import CAR, RADAR, Gateway
 
 LAT_ACCEL_FACTOR = 2.96  # m/s^2 at full torque, opendbc's measured value for this car
 BRAKE_DELAY = 0.1        # s. With the world's lag, the best fit to 101 braking episodes
-BRAKE_JERK = 5.0         # m/s^3; openpilot asks for more while braking harder than usual, but that is unproven on the car
+BRAKE_JERK = 5.0         # m/s^3; WhiskersPilot asks for more while braking harder than usual, but that is unproven on the car
 G = 9.81
 SCC12, LKAS11, FCA11, RADAR_UDS = 0x421, 0x340, 0x38D, 0x7D0
 RADAR_WIRING = ("stock", "gateway", "camera")
@@ -117,7 +117,7 @@ class Radar:
     self.braking = self.warning = False
 
   def hear(self, now: float, addr: int, dat: bytes) -> None:
-    """A message from openpilot, on the car's wires"""
+    """A message from WhiskersPilot, on the car's wires"""
     if self.wiring == "camera" or (self.wiring == "gateway" and self.gateway.forward(CAR, addr, now) != RADAR):
       return  # panda doesn't forward what it sends
     if addr == RADAR_UDS:
@@ -192,7 +192,7 @@ class SonataCar:
     self.aeb_frames = 0
     self.brakes_hear_aeb = False
 
-  # what the car does with openpilot's messages
+  # what the car does with WhiskersPilot's messages
 
   def _receive(self, now: float) -> None:
     for event in messaging.drain_sock(self.sendcan):

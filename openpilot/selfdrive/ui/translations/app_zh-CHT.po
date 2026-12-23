@@ -142,8 +142,8 @@ msgid "Change Language"
 msgstr "變更語言"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Changing this setting will restart openpilot if the car is powered on."
-msgstr "若車輛通電，變更此設定將重新啟動 openpilot。"
+msgid "Changing this setting will restart WhiskersPilot if the car is powered on."
+msgstr "若車輛通電，變更此設定將重新啟動 WhiskersPilot。"
 
 #: openpilot/selfdrive/ui/widgets/pairing_dialog.py
 msgid "Click \"add new device\" and scan the QR code on the right"
@@ -166,8 +166,8 @@ msgid "Decline"
 msgstr "拒絕"
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
-msgid "Decline, uninstall openpilot"
-msgstr "拒絕並解除安裝 openpilot"
+msgid "Decline, uninstall WhiskersPilot"
+msgstr "拒絕並解除安裝 WhiskersPilot"
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
 msgid "Developer"
@@ -246,12 +246,12 @@ msgid "Enable Tethering"
 msgstr "啟用網路共享"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Enable driver monitoring even when openpilot is not engaged."
-msgstr "即使未啟動 openpilot 亦啟用駕駛監控。"
+msgid "Enable driver monitoring even when WhiskersPilot is not engaged."
+msgstr "即使未啟動 WhiskersPilot 亦啟用駕駛監控。"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Enable openpilot"
-msgstr "啟用 openpilot"
+msgid "Enable WhiskersPilot"
+msgstr "啟用 WhiskersPilot"
 
 #: openpilot/system/ui/widgets/network.py
 msgid "Enter APN"
@@ -525,8 +525,8 @@ msgid "Review Training Guide"
 msgstr "檢視訓練指南"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
-msgid "Review the rules, features, and limitations of openpilot"
-msgstr "檢視 openpilot 的規則、功能與限制"
+msgid "Review the rules, features, and limitations of WhiskersPilot"
+msgstr "檢視 WhiskersPilot 的規則、功能與限制"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "SELECT"
@@ -641,12 +641,12 @@ msgid "Waiting to start"
 msgstr "等待開始"
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
-msgid "Welcome to openpilot"
-msgstr "歡迎使用 openpilot"
+msgid "Welcome to WhiskersPilot"
+msgstr "歡迎使用 WhiskersPilot"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "When enabled, pressing the accelerator pedal will disengage openpilot."
-msgstr "啟用後，踩下加速踏板將會脫離 openpilot。"
+msgid "When enabled, pressing the accelerator pedal will disengage WhiskersPilot."
+msgstr "啟用後，踩下加速踏板將會脫離 WhiskersPilot。"
 
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "Wi-Fi"
@@ -661,12 +661,12 @@ msgid "Wrong password"
 msgstr "密碼錯誤"
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
-msgid "You must accept the Terms and Conditions in order to use openpilot."
-msgstr "您必須接受條款與細則才能使用 openpilot。"
+msgid "You must accept the Terms and Conditions in order to use WhiskersPilot."
+msgstr "您必須接受條款與細則才能使用 WhiskersPilot。"
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
-msgid "You must accept the Terms and Conditions to use openpilot. Read the latest terms at https://comma.ai/terms before continuing."
-msgstr "您必須接受條款與細則才能使用 openpilot。繼續前請閱讀 https://comma.ai/terms 上的最新條款。"
+msgid "You must accept the Terms and Conditions to use WhiskersPilot. Read the latest terms at https://comma.ai/terms before continuing."
+msgstr "您必須接受條款與細則才能使用 WhiskersPilot。繼續前請閱讀 https://comma.ai/terms 上的最新條款。"
 
 #: openpilot/selfdrive/ui/onroad/cabin_camera_dialog.py
 msgid "camera starting"
@@ -735,16 +735,16 @@ msgid "now"
 msgstr "現在"
 
 #: openpilot/selfdrive/ui/layouts/settings/developer.py
-msgid "openpilot Longitudinal Control (Alpha)"
-msgstr "openpilot 縱向控制（Alpha）"
+msgid "WhiskersPilot Longitudinal Control (Alpha)"
+msgstr "WhiskersPilot 縱向控制（Alpha）"
 
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
-msgid "openpilot Unavailable"
-msgstr "openpilot 無法使用"
+msgid "WhiskersPilot Unavailable"
+msgstr "WhiskersPilot 無法使用"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
-msgid "openpilot requires the device to be mounted within 4° left or right and within 5° up or 9° down."
-msgstr "openpilot 要求裝置安裝在左右 4°、上 5° 或下 9° 以內。"
+msgid "WhiskersPilot requires the device to be mounted within 4° left or right and within 5° up or 9° down."
+msgstr "WhiskersPilot 要求裝置安裝在左右 4°、上 5° 或下 9° 以內。"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "right"

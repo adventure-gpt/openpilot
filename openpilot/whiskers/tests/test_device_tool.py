@@ -106,7 +106,7 @@ class Agent(unittest.TestCase):
     self.job("deploy", ref, *(str(v) for v in (fresh, reset, keep_settings, erase_media, reboot)), ok=ok)
 
   def start(self):
-    """What happens when openpilot is started: continue.sh calls boot, and that starts the watch."""
+    """What happens when WhiskersPilot is started: continue.sh calls boot, and that starts the watch."""
     (self.root / "calls").write_text("")
     p = self.agent("boot")
     assert p.returncode == 0, self.log()
@@ -139,7 +139,7 @@ class TestDeploy(Agent):
     assert (self.runs(), self.runs(self.previous)) == (second, self.first)
     assert self.calls().splitlines()[-3:] == ["build", "systemctl stop comma", "systemctl start comma"], "it runs until the new one is built"
     assert self.state() == "trial"
-    assert self.start(), "the trial starts with openpilot"
+    assert self.start(), "the trial starts with WhiskersPilot"
     assert self.watch() == 0
     assert self.state() == "ok"
     assert not self.start(), "the trial is over"
@@ -183,7 +183,7 @@ class TestDeploy(Agent):
     self.build_result(1)
     self.deploy(ok=False)
     assert self.runs() == self.first
-    assert "systemctl" not in self.calls().replace("systemctl reset-failed", ""), "openpilot was never stopped"
+    assert "systemctl" not in self.calls().replace("systemctl reset-failed", ""), "WhiskersPilot was never stopped"
     assert self.state().startswith("failed: it doesn't build")
 
   def test_waits_for_the_clock(self):
@@ -439,7 +439,7 @@ class TestHealthCheck(OpenpilotTestCase):
 
   def test_nothing_runs(self):
     p = subprocess.run([sys.executable, "-", "abc"], input=self.code, capture_output=True, text=True, timeout=30)
-    assert p.returncode != 0 and "openpilot doesn't start" in p.stderr
+    assert p.returncode != 0 and "WhiskersPilot doesn't start" in p.stderr
 
 
 class TestPC(unittest.TestCase):
@@ -506,7 +506,7 @@ esac""")
     assert find.call_args.args == ("comma-abc",)
 
   def test_runs_anywhere(self):
-    """The PC's side needs only Python, not openpilot's own packages."""
+    """The PC's side needs only Python, not WhiskersPilot's own packages."""
     p = subprocess.run([sys.executable, "-S", "-I", device.__file__, "--help"], capture_output=True, text=True, timeout=30)
     assert p.returncode == 0 and "rollback" in p.stdout, p.stderr
 
@@ -515,7 +515,8 @@ class TestDevelopmentOnly(unittest.TestCase):
   def test_nothing_in_the_install_uses_it(self):
     search = ["git", "grep", "--untracked", "-lE", "device_agent|whiskers_dev|tools[./]whiskers[./]device|whiskers import device"]
     files = set(subprocess.check_output(search, cwd=BASEDIR, text=True).splitlines())
-    own = {"openpilot/tools/whiskers/device.py", "openpilot/tools/whiskers/device_agent.sh", "openpilot/whiskers/tests/test_device_tool.py"}
+    own = {"openpilot/tools/whiskers/device.py", "openpilot/tools/whiskers/device_agent.sh", "openpilot/whiskers/tests/test_device_tool.py",
+           "openpilot/whiskers/tests/test_branding.py"}  # only reads what the tool says
     assert own <= files, "the search works"
     assert not {f for f in files - own if not f.endswith(".md")}
 

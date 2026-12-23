@@ -9,9 +9,9 @@ Departures (all approved by the operator, see BRIEF.md / docs/whiskerspilot/):
 * Driver monitoring is off. dmonitoringd publishes a neutral, valid driverMonitoringState instead of running the
   policy, dmonitoringmodeld does not run, and the cabin camera is not a safety-relevant input. It can be turned
   back on with the WhiskersDriverMonitoring param. No panda safety limit depends on it.
-* The release-channel gate is gone: developer features (openpilot longitudinal alpha, maneuver modes, navigation)
+* The release-channel gate is gone: developer features (WhiskersPilot longitudinal alpha, maneuver modes, navigation)
   are never hidden and DEVELOPMENT_ONLY params are never cleared, whatever the branch is called.
-* openpilot longitudinal (alpha) and navigation default to on (params_keys.h defaults).
+* WhiskersPilot longitudinal (alpha) and navigation default to on (params_keys.h defaults).
 * comma's servers are not used: no registration, sign-in, uploads, remote access, prime or pairing, and no map, directions or GPS
   assistance through comma's API. There is no setting for it. The code stays, for upstream syncs, behind comma_servers_allowed().
 * The training guide is gone: never shown, never waited for, whatever happened to the device's storage. The terms are still asked once.

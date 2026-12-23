@@ -64,7 +64,7 @@ class TestAebCheck(unittest.TestCase):
       "against the radar's": lambda t: [on, (FCA11, OFF_BY_OPENPILOT, 128)],
       "doesn't say it is on": lambda t: [(FCA11, OFF_BY_OPENPILOT, 0)],
       "times a second": lambda t: [on if t < 5 else None],
-      "while openpilot sends its own": lambda t: [on, ours, (SCC12, bytes(8), 0)],
+      "while WhiskersPilot sends its own": lambda t: [on, ours, (SCC12, bytes(8), 0)],
       "cruise fault": lambda t: [on, (TCS13, bytes(fault), 0)],
     }.items():
       verdict = self.check(lambda t, can=can: can(t) + [(TCS13, bytes(8), 0)]).verdict()

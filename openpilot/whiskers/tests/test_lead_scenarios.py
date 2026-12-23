@@ -1,4 +1,4 @@
-"""Stopped and slow leads with openpilot longitudinal on the Sonata: no collision that braking could have avoided."""
+"""Stopped and slow leads with WhiskersPilot longitudinal on the Sonata: no collision that braking could have avoided."""
 import unittest
 
 from openpilot.common.parameterized import parameterized

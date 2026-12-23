@@ -142,8 +142,8 @@ msgid "Change Language"
 msgstr "言語を変更"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Changing this setting will restart openpilot if the car is powered on."
-msgstr "車が起動中の場合、この設定を変更するとopenpilotが再起動します。"
+msgid "Changing this setting will restart WhiskersPilot if the car is powered on."
+msgstr "車が起動中の場合、この設定を変更するとWhiskersPilotが再起動します。"
 
 #: openpilot/selfdrive/ui/widgets/pairing_dialog.py
 msgid "Click \"add new device\" and scan the QR code on the right"
@@ -166,8 +166,8 @@ msgid "Decline"
 msgstr "拒否する"
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
-msgid "Decline, uninstall openpilot"
-msgstr "拒否してopenpilotをアンインストール"
+msgid "Decline, uninstall WhiskersPilot"
+msgstr "拒否してWhiskersPilotをアンインストール"
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
 msgid "Developer"
@@ -246,12 +246,12 @@ msgid "Enable Tethering"
 msgstr "テザリングを有効化"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Enable driver monitoring even when openpilot is not engaged."
-msgstr "openpilotが未作動でもドライバーモニタリングを有効にします。"
+msgid "Enable driver monitoring even when WhiskersPilot is not engaged."
+msgstr "WhiskersPilotが未作動でもドライバーモニタリングを有効にします。"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Enable openpilot"
-msgstr "openpilotを有効化"
+msgid "Enable WhiskersPilot"
+msgstr "WhiskersPilotを有効化"
 
 #: openpilot/system/ui/widgets/network.py
 msgid "Enter APN"
@@ -525,8 +525,8 @@ msgid "Review Training Guide"
 msgstr "トレーニングガイドを確認"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
-msgid "Review the rules, features, and limitations of openpilot"
-msgstr "openpilotのルール、機能、制限を確認"
+msgid "Review the rules, features, and limitations of WhiskersPilot"
+msgstr "WhiskersPilotのルール、機能、制限を確認"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "SELECT"
@@ -641,12 +641,12 @@ msgid "Waiting to start"
 msgstr "開始待機中"
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
-msgid "Welcome to openpilot"
-msgstr "openpilotへようこそ"
+msgid "Welcome to WhiskersPilot"
+msgstr "WhiskersPilotへようこそ"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "When enabled, pressing the accelerator pedal will disengage openpilot."
-msgstr "有効にすると、アクセルを踏むとopenpilotが解除されます。"
+msgid "When enabled, pressing the accelerator pedal will disengage WhiskersPilot."
+msgstr "有効にすると、アクセルを踏むとWhiskersPilotが解除されます。"
 
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "Wi-Fi"
@@ -661,12 +661,12 @@ msgid "Wrong password"
 msgstr "パスワードが違います"
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
-msgid "You must accept the Terms and Conditions in order to use openpilot."
-msgstr "openpilotを使用するには、利用規約に同意する必要があります。"
+msgid "You must accept the Terms and Conditions in order to use WhiskersPilot."
+msgstr "WhiskersPilotを使用するには、利用規約に同意する必要があります。"
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
-msgid "You must accept the Terms and Conditions to use openpilot. Read the latest terms at https://comma.ai/terms before continuing."
-msgstr "openpilotを使用するには利用規約に同意する必要があります。続行する前に https://comma.ai/terms の最新の規約をお読みください。"
+msgid "You must accept the Terms and Conditions to use WhiskersPilot. Read the latest terms at https://comma.ai/terms before continuing."
+msgstr "WhiskersPilotを使用するには利用規約に同意する必要があります。続行する前に https://comma.ai/terms の最新の規約をお読みください。"
 
 #: openpilot/selfdrive/ui/onroad/cabin_camera_dialog.py
 msgid "camera starting"
@@ -735,16 +735,16 @@ msgid "now"
 msgstr "今"
 
 #: openpilot/selfdrive/ui/layouts/settings/developer.py
-msgid "openpilot Longitudinal Control (Alpha)"
-msgstr "openpilot 縦制御（アルファ）"
+msgid "WhiskersPilot Longitudinal Control (Alpha)"
+msgstr "WhiskersPilot 縦制御（アルファ）"
 
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
-msgid "openpilot Unavailable"
-msgstr "openpilotは利用できません"
+msgid "WhiskersPilot Unavailable"
+msgstr "WhiskersPilotは利用できません"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
-msgid "openpilot requires the device to be mounted within 4° left or right and within 5° up or 9° down."
-msgstr "openpilotでは、デバイスの取り付け角度が左右±4°、上方向5°以内、下方向9°以内である必要があります。"
+msgid "WhiskersPilot requires the device to be mounted within 4° left or right and within 5° up or 9° down."
+msgstr "WhiskersPilotでは、デバイスの取り付け角度が左右±4°、上方向5°以内、下方向9°以内である必要があります。"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "right"

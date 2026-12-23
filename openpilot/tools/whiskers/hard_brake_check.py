@@ -3,11 +3,11 @@
 
   python openpilot/tools/whiskers/hard_brake_check.py <route or log files>
 
-It runs the same code as the car (openpilot/whiskers/hard_brake.py) over openpilot's own logs. On logs of a Hyundai that
+It runs the same code as the car (openpilot/whiskers/hard_brake.py) over WhiskersPilot's own logs. On logs of a Hyundai that
 drove with its factory cruise it uses the factory radar's target instead. Nothing here says the car would have obeyed.
 Every line where the car did not have to brake hard is a false alarm to look at before turning the setting on.
 
-Where openpilot really asked for firm braking, as in the brake test of docs/whiskerspilot/BRAKING.md, it also shows what the car
+Where WhiskersPilot really asked for firm braking, as in the brake test of docs/whiskerspilot/BRAKING.md, it also shows what the car
 did with it.
 """
 import argparse
@@ -91,7 +91,7 @@ def frames(path: str) -> list[Frame]:
 
 
 def firm_requests(path: str) -> list[str]:
-  """Each time openpilot asked a Hyundai for firm braking: what it asked for, and what the wheels did"""
+  """Each time WhiskersPilot asked a Hyundai for firm braking: what it asked for, and what the wheels did"""
   sent, can = [], []
   for m in LogReader(path, sort_by_time=True):
     if m.which() == "can":
@@ -153,7 +153,7 @@ def main() -> int:
     for path, m, e, lines, firm in pool.map(check, args.logs):
       moving, engaged, moments = moving + m, engaged + e, moments + len(lines)
       if lines or firm:
-        print(path, *lines, *(["  firm braking by openpilot:", *firm] if firm else []), sep="\n", flush=True)
+        print(path, *lines, *(["  firm braking by WhiskersPilot:", *firm] if firm else []), sep="\n", flush=True)
   print(f"{moments} moments for the stronger braking in {moving:.1f} hours of driving, {engaged:.1f} of them engaged")
   return 0
 

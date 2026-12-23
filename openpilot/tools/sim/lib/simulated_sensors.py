@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 
 class SimulatedSensors:
-  """Simulates the C3 sensors (acc, gyro, gps, peripherals, dm state, cameras) to OpenPilot"""
+  """Simulates the C3 sensors (acc, gyro, gps, peripherals, dm state, cameras) to WhiskersPilot"""
 
   def __init__(self, dual_camera=False):
     # WhiskersPilot: with DM off the real (neutral) dmonitoringd publishes driverMonitoringState, so don't fake it

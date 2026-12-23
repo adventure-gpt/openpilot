@@ -3,7 +3,7 @@
 
 Real processes: manager, modeld (on the PC's GPU), radard, plannerd, controlsd, card, selfdrived, locationd,
 calibrationd and WhiskersPilot's dmonitoringd. Simulated: the cameras, the road (simple_world.py) and the car: a Sonata with
-panda's real safety code between it and openpilot (sonata_car.py), or upstream's Honda.
+panda's real safety code between it and WhiskersPilot (sonata_car.py), or upstream's Honda.
 
   . $WHISKERS_LAB/gpu.env       # LD_LIBRARY_PATH for CUDA, see docs/whiskerspilot/LAB.md
   python openpilot/tools/whiskers/sim_drive.py curves
@@ -59,7 +59,7 @@ SCENARIOS = {
   "signal_off": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 35., "signals": [(12., 14., "left")]},
   # the same on a two-way road, where the lane to the left is for oncoming traffic: nothing happens without a nudge
   "signal_two_way": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 35., "signals": [(12., 14., "left")]},
-  # the exit is on the left: openpilot asks for the signal, the driver taps it, the car changes lanes
+  # the exit is on the left: WhiskersPilot asks for the signal, the driver taps it, the car changes lanes
   "route": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 40.,
             "route": {"type": "off ramp", "modifier": "slight left", "distance": 1300., "lanes": [True, False]}},
 }

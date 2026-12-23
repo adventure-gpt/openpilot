@@ -46,7 +46,7 @@ def block_comma_hosts() -> None:
 
 
 def stop_leftover_athenad(params: Params) -> None:
-  """Stop comma's connection if other software left it running: it is made to survive a restart of openpilot."""
+  """Stop comma's connection if other software left it running: it is made to survive a restart of WhiskersPilot."""
   if comma_servers_allowed(params):
     return
   for process in Path("/proc").glob("[0-9]*"):

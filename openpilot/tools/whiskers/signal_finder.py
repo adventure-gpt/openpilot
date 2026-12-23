@@ -5,7 +5,7 @@
 
 For every time a turn signal lamp came on, it lists the CAN bits that changed around then and not otherwise, and how long
 before (-) or after (+) the lamp. A bit that changes first is the stalk or a command; one that changes with the lamp is a
-report. Whether anything answers to a message openpilot could send is a separate question, one for a parked car, and needs a
+report. Whether anything answers to a message WhiskersPilot could send is a separate question, one for a parked car, and needs a
 change to panda's whitelist, which this fork does not make. See docs/whiskerspilot/LANE-CHANGES.md.
 """
 import argparse
@@ -31,7 +31,7 @@ def bit_changes(logs) -> tuple[dict, dict, float]:
     t = msg.logMonoTime * 1e-9
     which = msg.which()
     if which == "carState":
-      # the car's own report, without openpilot's hold time: it goes on the moment the lamp does
+      # the car's own report, without WhiskersPilot's hold time: it goes on the moment the lamp does
       for side, on in (("left", msg.carState.leftBlinker), ("right", msg.carState.rightBlinker)):
         if on:
           if t - lamp_seen[side] > QUIET:
@@ -41,7 +41,7 @@ def bit_changes(logs) -> tuple[dict, dict, float]:
       start, end = start or t, t
       for m in msg.can:
         if m.src > 2:
-          continue  # what openpilot sent
+          continue  # what WhiskersPilot sent
         key, dat = (m.src, m.address), m.dat
         old = last.get(key)
         if old is not None and old != dat and len(old) == len(dat):

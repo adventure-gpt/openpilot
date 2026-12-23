@@ -10,7 +10,7 @@ from openpilot.tools.sim.lib.common import SimulatorState
 
 
 class SimulatedCar:
-  """Simulates a honda civic 2022 (panda state + can messages) to OpenPilot"""
+  """Simulates a honda civic 2022 (panda state + can messages) to WhiskersPilot"""
   packer = CANPacker("honda_bosch_radarless_generated")
 
   def __init__(self):

@@ -40,7 +40,7 @@ class TestRadarGateway(unittest.TestCase):
     g.forward(CAR, SCC12, 1.0)
     self.assertEqual(g.forward(RADAR, SCC12, 1.0 + HOLD), DROP)
     self.assertEqual(g.forward(RADAR, SCC12, 1.0 + HOLD + 1e-5), CAR)
-    # and stays that way until openpilot is back
+    # and stays that way until WhiskersPilot is back
     self.assertEqual(g.forward(RADAR, SCC12, 5.0), CAR)
     g.forward(CAR, SCC12, 6.0)
     self.assertEqual(g.forward(RADAR, SCC12, 6.0), DROP)

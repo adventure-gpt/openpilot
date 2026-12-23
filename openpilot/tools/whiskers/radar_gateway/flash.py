@@ -4,7 +4,7 @@
   python openpilot/tools/whiskers/radar_gateway/flash.py            # build and flash the one red panda on this computer's USB
   python openpilot/tools/whiskers/radar_gateway/flash.py --status   # what the gateway is doing
 
-Run it on a computer, not on the comma: openpilot puts its own firmware on every panda it finds, so never plug the gateway's
+Run it on a computer, not on the comma: WhiskersPilot puts its own firmware on every panda it finds, so never plug the gateway's
 USB into the comma. A panda fresh from the shop takes only comma's firmware until panda/board/recover.py has been run on it once.
 """
 import argparse
@@ -19,12 +19,12 @@ from panda import Panda
 def status(p: Panda) -> str:
   flags, held_back, passed, faults = struct.unpack("<IIII", p._handle.controlRead(Panda.REQUEST_IN, 0xba, 0, 0, 16))
   return "\n".join([
-    f"firmware           {p.get_version()}",
-    f"in the wires       {'yes' if flags & 1 else 'NO: the relay joins the car and the radar'}",
-    f"radar's FCA11      {'heard' if flags & 4 else 'NOT heard'}",
-    f"openpilot's SCC12  {'heard, holding back the radar' + chr(39) + 's' if flags & 2 else 'not heard, everything passes'}",
-    f"held back          {held_back} messages, passed to the car {passed}",
-    f"faults             {faults:#x}",
+    f"firmware               {p.get_version()}",
+    f"in the wires           {'yes' if flags & 1 else 'NO: the relay joins the car and the radar'}",
+    f"radar's FCA11          {'heard' if flags & 4 else 'NOT heard'}",
+    f"WhiskersPilot's SCC12  {'heard, holding back the radar' + chr(39) + 's' if flags & 2 else 'not heard, everything passes'}",
+    f"held back              {held_back} messages, passed to the car {passed}",
+    f"faults                 {faults:#x}",
   ])
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the radar gateway's firmware for a red panda: build.sh <folder>. Flash it with flash.py. Needs a built openpilot (scons).
+# Builds the radar gateway's firmware for a red panda: build.sh <folder>. Flash it with flash.py. Needs a built WhiskersPilot (scons).
 set -e
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../../.." && pwd)"

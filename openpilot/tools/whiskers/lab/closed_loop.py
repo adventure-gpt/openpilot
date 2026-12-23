@@ -2,7 +2,7 @@
 """Does the model make the turn when it does the steering? Closed loop, on recorded video of real intersections.
 
 route_eval.py asks what the model plans while the car goes where a human drove it. Here the model's own steering output
-moves a simulated car, through openpilot's curvature limits and a steering delay, and every recorded picture is
+moves a simulated car, through WhiskersPilot's curvature limits and a steering delay, and every recorded picture is
 reprojected to where that car really is. So the model has to live with its own errors, turn after turn:
 
   correct   the route the driver took
@@ -110,7 +110,7 @@ class Track:
 
 
 class Car:
-  """The rear axle follows the commanded curvature, through openpilot's limits and the steering delay."""
+  """The rear axle follows the commanded curvature, through WhiskersPilot's limits and the steering delay."""
 
   def __init__(self, xy: np.ndarray, yaw: float, curvature: float):
     self.yaw, self.curvature = yaw, curvature

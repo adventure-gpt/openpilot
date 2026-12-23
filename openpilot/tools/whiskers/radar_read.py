@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reads the Sonata's radar settings over diagnostics. It only reads: nothing in the radar or the car is changed.
 
-On the comma, over SSH, parked, ignition on, engine off, openpilot stopped (tmux kill-session -t comma):
+On the comma, over SSH, parked, ignition on, engine off, WhiskersPilot stopped (tmux kill-session -t comma):
 
   python openpilot/tools/whiskers/radar_read.py
 
@@ -48,7 +48,7 @@ def main():
   args = parser.parse_args()
 
   if subprocess.run(["pidof", "pandad"], capture_output=True).returncode == 0:
-    sys.exit("openpilot is running. Stop it first: tmux kill-session -t comma")
+    sys.exit("WhiskersPilot is running. Stop it first: tmux kill-session -t comma")
 
   from panda import Panda
   with Panda() as panda:

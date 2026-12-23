@@ -385,7 +385,7 @@ class TestForTheRoute(Case):
 
 class TestTurnSignals(Case):
   def drive_past_turn(self, a, distance=200.0, speed=CITY, lamp_works=True):
-    """openpilot's request works the lamp, as on a car that supports it. Returns [(distance, request, prompt, lamp)]."""
+    """WhiskersPilot's request works the lamp, as on a car that supports it. Returns [(distance, request, prompt, lamp)]."""
     log_, lamp = [], NONE
     while distance > -40.0:
       self.nav = (Nav("turn", "right", distance, motorway=False, speed=speed, text="Main St") if distance > -20 else
@@ -393,7 +393,7 @@ class TestTurnSignals(Case):
       a.update(car(lamp, speed=speed), True, 0.0, self.model, self.nav)
       msg = self.message(a)
       log_.append((distance, str(msg.signalRequest), str(msg.signalPrompt), lamp, a.lane_change_state))
-      # controlsd: a pending lane change keeps its lamp on, otherwise openpilot's request does
+      # controlsd: a pending lane change keeps its lamp on, otherwise WhiskersPilot's request does
       wanted = NONE if not lamp_works else str(msg.signalRequest) if a.lane_change_state == OFF else a.change_side
       lamp = wanted
       distance -= speed * DT_MDL
@@ -464,7 +464,7 @@ class TestMessages(Case):
     assert alert(LEFT, armed=True) == ("Changing Lanes Left Once Clear", silent)
     assert alert(RIGHT, signalPrompt=RIGHT) == ("Signal Right to Change Lanes", prompt)
     assert alert(RIGHT, signalPrompt=RIGHT, forTurn=True) == ("Signal Right for Your Turn", prompt)
-    # openpilot's own idea, with its own signal: the driver should hear about it
+    # WhiskersPilot's own idea, with its own signal: the driver should hear about it
     assert alert(RIGHT, armed=True, routeRequest=RIGHT, signalRequest=RIGHT) == ("Changing Lanes Right Once Clear", prompt)
 
   def test_signals_for_controlsd(self):
@@ -512,7 +512,7 @@ class TestInvariants(Case):
       for carstate, active, prob, view, nav in self.sequence(random.Random(seed), 100000):
         lamps = (carstate.leftBlinker, carstate.rightBlinker)
         now = {(True, False): LEFT, (False, True): RIGHT}.get(lamps, NONE)
-        meant = active and (meant or now != signal)  # openpilot has been steering ever since this signal came on
+        meant = active and (meant or now != signal)  # WhiskersPilot has been steering ever since this signal came on
         if not any(lamps) or (now != NONE and now != spent):
           spent = NONE
         signal, spent_before = now, spent

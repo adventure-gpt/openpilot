@@ -142,8 +142,8 @@ msgid "Change Language"
 msgstr "Змінити мову"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Changing this setting will restart openpilot if the car is powered on."
-msgstr "Зміна цього параметра призведе до перезапуску openpilot, якщо автомобіль увімкнено."
+msgid "Changing this setting will restart WhiskersPilot if the car is powered on."
+msgstr "Зміна цього параметра призведе до перезапуску WhiskersPilot, якщо автомобіль увімкнено."
 
 #: openpilot/selfdrive/ui/widgets/pairing_dialog.py
 msgid "Click \"add new device\" and scan the QR code on the right"
@@ -166,8 +166,8 @@ msgid "Decline"
 msgstr "Відхилити"
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
-msgid "Decline, uninstall openpilot"
-msgstr "Відхилити, видалити openpilot"
+msgid "Decline, uninstall WhiskersPilot"
+msgstr "Відхилити, видалити WhiskersPilot"
 
 #: openpilot/selfdrive/ui/layouts/settings/settings.py
 msgid "Developer"
@@ -183,11 +183,11 @@ msgstr "Вимкнення при натисканні на педаль газ�
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Disengage to Power Off"
-msgstr "Вимкніть openpilot, щоб вимкнути пристрій"
+msgstr "Вимкніть WhiskersPilot, щоб вимкнути пристрій"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Disengage to Reboot"
-msgstr "Вимкніть openpilot, щоб перезавантажити"
+msgstr "Вимкніть WhiskersPilot, щоб перезавантажити"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "Disengage to Reset Calibration"
@@ -246,12 +246,12 @@ msgid "Enable Tethering"
 msgstr "Увімкнути точку доступу"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Enable driver monitoring even when openpilot is not engaged."
-msgstr "Увімкнути моніторинг водія, навіть коли openpilot не ввімкнено."
+msgid "Enable driver monitoring even when WhiskersPilot is not engaged."
+msgstr "Увімкнути моніторинг водія, навіть коли WhiskersPilot не ввімкнено."
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "Enable openpilot"
-msgstr "Увімкнути openpilot"
+msgid "Enable WhiskersPilot"
+msgstr "Увімкнути WhiskersPilot"
 
 #: openpilot/system/ui/widgets/network.py
 msgid "Enter APN"
@@ -525,8 +525,8 @@ msgid "Review Training Guide"
 msgstr "Переглянути посібник з навчання"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
-msgid "Review the rules, features, and limitations of openpilot"
-msgstr "Перегляньте правила, функції та обмеження openpilot"
+msgid "Review the rules, features, and limitations of WhiskersPilot"
+msgstr "Перегляньте правила, функції та обмеження WhiskersPilot"
 
 #: openpilot/selfdrive/ui/layouts/settings/software.py
 msgid "SELECT"
@@ -641,12 +641,12 @@ msgid "Waiting to start"
 msgstr "Очікування початку"
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
-msgid "Welcome to openpilot"
-msgstr "Ласкаво просимо до openpilot"
+msgid "Welcome to WhiskersPilot"
+msgstr "Ласкаво просимо до WhiskersPilot"
 
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
-msgid "When enabled, pressing the accelerator pedal will disengage openpilot."
-msgstr "Якщо увімкнено, натискання на педаль акселератора вимкне openpilot."
+msgid "When enabled, pressing the accelerator pedal will disengage WhiskersPilot."
+msgstr "Якщо увімкнено, натискання на педаль акселератора вимкне WhiskersPilot."
 
 #: openpilot/selfdrive/ui/layouts/sidebar.py
 msgid "Wi-Fi"
@@ -661,12 +661,12 @@ msgid "Wrong password"
 msgstr "Невірний пароль"
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
-msgid "You must accept the Terms and Conditions in order to use openpilot."
-msgstr "Ви повинні прийняти Умови та положення, щоб користуватися openpilot."
+msgid "You must accept the Terms and Conditions in order to use WhiskersPilot."
+msgstr "Ви повинні прийняти Умови та положення, щоб користуватися WhiskersPilot."
 
 #: openpilot/selfdrive/ui/layouts/onboarding.py
-msgid "You must accept the Terms and Conditions to use openpilot. Read the latest terms at https://comma.ai/terms before continuing."
-msgstr "Ви повинні прийняти Умови використання, щоб користуватися openpilot. Перед тим, як продовжити, ознайомтеся з останніми умовами на сайті https://comma.ai/terms."
+msgid "You must accept the Terms and Conditions to use WhiskersPilot. Read the latest terms at https://comma.ai/terms before continuing."
+msgstr "Ви повинні прийняти Умови використання, щоб користуватися WhiskersPilot. Перед тим, як продовжити, ознайомтеся з останніми умовами на сайті https://comma.ai/terms."
 
 #: openpilot/selfdrive/ui/onroad/cabin_camera_dialog.py
 msgid "camera starting"
@@ -735,16 +735,16 @@ msgid "now"
 msgstr "зараз"
 
 #: openpilot/selfdrive/ui/layouts/settings/developer.py
-msgid "openpilot Longitudinal Control (Alpha)"
-msgstr "Поздовжнє керування openpilot (Альфа)"
+msgid "WhiskersPilot Longitudinal Control (Alpha)"
+msgstr "Поздовжнє керування WhiskersPilot (Альфа)"
 
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
-msgid "openpilot Unavailable"
-msgstr "openpilot Недоступний"
+msgid "WhiskersPilot Unavailable"
+msgstr "WhiskersPilot Недоступний"
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
-msgid "openpilot requires the device to be mounted within 4° left or right and within 5° up or 9° down."
-msgstr "Для роботи openpilot потрібно, щоб пристрій був встановлений з нахилом не більше 4° вліво або вправо та не більше 5° вгору або 9° вниз. openpilot постійно калібрується, тому скидання калібрування потрібне рідко."
+msgid "WhiskersPilot requires the device to be mounted within 4° left or right and within 5° up or 9° down."
+msgstr "Для роботи WhiskersPilot потрібно, щоб пристрій був встановлений з нахилом не більше 4° вліво або вправо та не більше 5° вгору або 9° вниз. WhiskersPilot постійно калібрується, тому скидання калібрування потрібне рідко."
 
 #: openpilot/selfdrive/ui/layouts/settings/device.py
 msgid "right"

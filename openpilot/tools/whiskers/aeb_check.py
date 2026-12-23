@@ -3,7 +3,7 @@
 
   python openpilot/tools/whiskers/aeb_check.py <route or log files>
 
-It reads the car's messages in openpilot's logs. "On" means the radar says so and nothing on the bus contradicts it. Only an
+It reads the car's messages in WhiskersPilot's logs. "On" means the radar says so and nothing on the bus contradicts it. Only an
 event in which the car really brakes shows that the brakes obey; those are listed. See docs/whiskerspilot/AEB.md.
 """
 import argparse
@@ -18,8 +18,8 @@ from opendbc.car.hyundai.values import HyundaiFlags, HyundaiSafetyFlags
 from openpilot.tools.lib.logreader import LogReader
 
 FCA11, FCA12, SCC12, TCS13, INTERCEPTOR = 0x38D, 0x483, 0x421, 0x394, 0x2AB
-CAR, CAMERA, SENT = 0, 2, 128  # bus numbers in the log; what openpilot sent comes back as 128
-SOURCE = {CAR: "the car", CAMERA: "the camera side", SENT: "openpilot"}
+CAR, CAMERA, SENT = 0, 2, 128  # bus numbers in the log; what WhiskersPilot sent comes back as 128
+SOURCE = {CAR: "the car", CAMERA: "the camera side", SENT: "WhiskersPilot"}
 STATUS = {0: "nothing", 1: "off", 2: "on", 3: "3"}
 ACC_ENABLE = {0: "ready", 1: "temporary fault", 2: "permanent fault", 3: "permanent fault, no communication"}
 
@@ -52,11 +52,11 @@ class Report:
     from_radar = self.frames[FCA11, CAR] + self.frames[FCA11, CAMERA]
     if not from_radar:
       if self.frames[FCA11, SENT]:
-        return "OFF: openpilot turned the radar off and tells the car so. This is normal with openpilot's gas and brake on the usual wiring."
+        return "OFF: WhiskersPilot turned the radar off and tells the car so. This is normal with WhiskersPilot's gas and brake on the usual wiring."
       return "UNKNOWN: no FCA11 message in this log"
     problems = []
     if self.frames[FCA11, SENT]:
-      problems.append("openpilot sends FCA11 too, against the radar's")
+      problems.append("WhiskersPilot sends FCA11 too, against the radar's")
     if self.values["FCA_Status"].most_common(1)[0][0] != 2:
       problems.append("the radar doesn't say it is on. Is it switched on in the car's settings?")
     if any(self.values["FCA_Failinfo"][v] for v in range(1, 8)):
@@ -64,7 +64,7 @@ class Report:
     if from_radar < 0.95 * 50 * self.seconds:
       problems.append(f"the radar's FCA11 comes {from_radar / max(self.seconds, 1):.0f} times a second instead of 50")
     if self.frames[SCC12, SENT] and self.frames[SCC12, CAR] > 25:
-      problems.append("the radar's cruise messages reach the car while openpilot sends its own")
+      problems.append("the radar's cruise messages reach the car while WhiskersPilot sends its own")
     if any(self.values["ACCEnable"][v] for v in (1, 2, 3)):
       problems.append("the brake controller reports a cruise fault")
     return "PROBLEM: " + "; ".join(problems) if problems else "ON, as far as the messages show"
@@ -120,7 +120,7 @@ def text(r: Report) -> str:
                      for v, n in r.values[name].most_common()) or "not seen"
   lines = [r.path, f"  AEB {r.verdict()}",
            f"  car {r.car}, radar {r.radar_fw}" + (f", radar wired {r.wiring}" if r.wiring else ""),
-           f"  gas and brake by {'openpilot' if r.openpilot_speed else 'the car or the driver'}, {r.seconds:.0f} s",
+           f"  gas and brake by {'WhiskersPilot' if r.openpilot_speed else 'the car or the driver'}, {r.seconds:.0f} s",
            f"  FCA11: status {seen('FCA_Status', STATUS)}, driver's setting {seen('FCA_DrvSetStatus')}, fault {seen('FCA_Failinfo')}",
            f"  FCA12: setting {seen('FCA_USM')}, state {seen('FCA_DrvSetState')}",
            f"  TCS13: cruise {seen('ACCEnable', ACC_ENABLE)}, AEB equipped {seen('AEB_EQUIP')}",

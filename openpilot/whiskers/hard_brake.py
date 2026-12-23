@@ -1,4 +1,4 @@
-"""Braking harder than openpilot's usual 3.5 m/s^2, only when nothing less avoids the car ahead (WhiskersPilot).
+"""Braking harder than WhiskersPilot's usual 3.5 m/s^2, only when nothing less avoids the car ahead (WhiskersPilot).
 
 Upstream's planner is left alone: it still plans every ordinary drive, with the same 3.5 m/s^2 limit and the same
 result. Next to it, HardBrake works out how hard the car has to brake to stay clear of each lead, from the distance,
@@ -27,7 +27,7 @@ RESERVE = 1.1           # ask for slightly more than needed, for grade and brake
 
 
 def can_brake_harder(CP) -> bool:
-  """Whether this car has a stronger limit to choose. openpilot has to control the speed, and only this fork's car is prepared."""
+  """Whether this car has a stronger limit to choose. WhiskersPilot has to control the speed, and only this fork's car is prepared."""
   return CP.brand == "hyundai" and CP.openpilotLongitudinalControl and not CP.flags & HyundaiFlags.CANFD
 
 
@@ -38,7 +38,7 @@ def allow_hard_braking(CP) -> None:
 
 
 def braking_limit(CP) -> float:
-  """The hardest braking openpilot may ask of this car, negative m/s^2."""
+  """The hardest braking WhiskersPilot may ask of this car, negative m/s^2."""
   return min_accel(CP) if CP.brand == "hyundai" else ACCEL_MIN
 
 

@@ -19,7 +19,7 @@ def main():
   simulator_process.join()
 
 def parse_args(add_args=None):
-  parser = argparse.ArgumentParser(description='Bridge between the simulator and openpilot.')
+  parser = argparse.ArgumentParser(description='Bridge between the simulator and WhiskersPilot.')
   parser.add_argument('--joystick', action='store_true')
   parser.add_argument('--high_quality', action='store_true')
   parser.add_argument('--dual_camera', action='store_true')

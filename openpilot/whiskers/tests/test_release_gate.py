@@ -1,4 +1,4 @@
-"""The release-channel gate is removed: developer features and openpilot longitudinal are never locked."""
+"""The release-channel gate is removed: developer features and WhiskersPilot longitudinal are never locked."""
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.hyundai.values import CAR as HYUNDAI
 from openpilot.common.params import Params, ParamKeyFlag
@@ -47,7 +47,7 @@ class TestReleaseGate(OpenpilotTestCase):
     assert params.get_bool("IsReleaseBranch"), "IsReleaseBranch still reports the truth; only the gate is gone"
 
   def test_sonata_openpilot_longitudinal_on_release(self):
-    """With the toggle on, the 2020 Sonata gets openpilot longitudinal even on a release-named branch."""
+    """With the toggle on, the 2020 Sonata gets WhiskersPilot longitudinal even on a release-named branch."""
     CarInterface = interfaces[HYUNDAI.HYUNDAI_SONATA]
     fingerprint = {i: {} for i in range(8)}
     for release in (False, True):

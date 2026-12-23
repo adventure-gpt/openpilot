@@ -13,7 +13,7 @@ uv pip install -q onnx onnxruntime-gpu safetensors huggingface_hub av opencv-pyt
 SITE="$(python -c 'import site; print(site.getsitepackages()[0])')"
 printf '%s\n' "$ROOT" "$ROOT/opendbc_repo" "$ROOT/msgq_repo" "$ROOT/rednose_repo" "$ROOT/tinygrad_repo" > "$SITE/openpilot_src.pth"
 cat > "$LAB/gpu.env" <<ENV
-# . this file to run openpilot's own processes on the GPU with ONNX Runtime
+# . this file to run WhiskersPilot's own processes on the GPU with ONNX Runtime
 export WHISKERS_LAB="$LAB"
 export LD_LIBRARY_PATH="$SITE/nvidia/cu13/lib:$SITE/nvidia/cudnn/lib:/usr/lib/wsl/lib:\${LD_LIBRARY_PATH:-}"
 ENV
