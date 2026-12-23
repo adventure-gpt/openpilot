@@ -63,8 +63,9 @@ class Device:
     self.key = key
 
   def command(self, remote: str) -> list[str]:
+    # ssh fills in the ~ itself: a path with spaces would need quotes, and ssh on Windows refuses those
     options = {"BatchMode": "yes", "IdentitiesOnly": "yes", "ConnectTimeout": "8", "ServerAliveInterval": "5", "ServerAliveCountMax": "3",
-               "StrictHostKeyChecking": "accept-new", "HostKeyAlias": ALIAS, "UserKnownHostsFile": f'"{(CONFIG / "known_hosts").as_posix()}"',
+               "StrictHostKeyChecking": "accept-new", "HostKeyAlias": ALIAS, "UserKnownHostsFile": "~/.config/whiskerspilot/known_hosts",
                "LogLevel": "ERROR"}
     return ["ssh", "-i", str(self.key), "-p", str(self.port), *(f"-o{k}={v}" for k, v in options.items()), f"{self.user}@{self.host}", remote]
 
@@ -249,8 +250,9 @@ def main() -> int:
       device.install_agent()
       print(device.agent("logs", str(args.n), str(int(args.problems))), end="")
     case "run":
-      command = device.command(" ".join(args.remote))
-      return subprocess.run(command if args.remote else command[:-1]).returncode
+      if args.remote:  # without input, or it would take the rest of a script that calls this
+        return subprocess.run(device.command(" ".join(args.remote)), stdin=subprocess.DEVNULL).returncode
+      return subprocess.run(device.command("")[:-1]).returncode
   return 0
 
 

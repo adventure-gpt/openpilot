@@ -274,6 +274,12 @@ class Updater:
       return hash_mismatch or branch_mismatch
     return False
 
+  @property
+  def newest_is_installed(self) -> bool:
+    """WhiskersPilot: then nothing is staged. The staged copy comes without build products, so the next start would build everything again."""
+    newest = (self.target_branch, self.branches[self.target_branch])
+    return all((self.get_branch(path), self.get_commit_hash(path)) == newest for path in (BASEDIR, OVERLAY_MERGED))
+
   def get_branch(self, path: str) -> str:
     return run(["git", "rev-parse", "--abbrev-ref", "HEAD"], path).rstrip()
 
@@ -497,7 +503,11 @@ def main() -> None:
         elif wait_helper.user_request == UserRequest.CHECK:
           cloudlog.info("skipping fetch, only checking")
         else:
-          updater.fetch_update()
+          if updater.newest_is_installed:
+            cloudlog.info("skipping fetch, the newest version is installed")
+            set_offroad_alert("Offroad_WhiskersOsUpdate", False)
+          else:
+            updater.fetch_update()
           write_time_to_param(params, "UpdaterLastFetchTime")
         update_failed_count = 0
       except subprocess.CalledProcessError as e:

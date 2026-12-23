@@ -42,8 +42,8 @@ class Agent(unittest.TestCase):
     self.data, self.dev = self.root / "data", self.root / "data/whiskers_dev"
     self.origin, self.install, self.previous = self.root / "origin", self.data / "openpilot", self.dev / "previous"
 
-    for path in ("bin", "etc", "data/etc/netplan", "data/params/d_first", "data/log", "data/media/0/realdata/drive--0", "data/safe_staging", "origin",
-                 "run/systemd/timesync"):
+    for path in ("bin", "etc", "data/etc/netplan", "data/scons_cache", "data/params/d_first", "data/log", "data/media/0/realdata/drive--0",
+                 "data/safe_staging", "origin", "run/systemd/timesync"):
       (self.root / path).mkdir(parents=True)
     for name, body in STAND_INS.items():
       (self.root / "bin" / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
@@ -281,10 +281,13 @@ class TestTrial(Agent):
 class TestRollback(Agent):
   def test_back_and_forth(self):
     second = self.commit("second")
+    (self.install / ".overlay_init").touch()
     self.deploy()
     self.param("MapboxToken").write_text("new")
+    (self.dev / "back/old").mkdir(parents=True)  # from one that was interrupted
     self.job("rollback", "0")
     assert (self.runs(), self.runs(self.previous)) == (self.first, second)
+    assert not (self.install / ".overlay_init").exists(), "or the next start would install what the updater staged before"
     assert self.param("MapboxToken").read_text() == "new", "settings aren't part of it"
     assert self.param("DisableUpdates").read_text() == "1"
     self.job("rollback", "0")
@@ -300,7 +303,7 @@ class TestRollback(Agent):
 class TestReset(Agent):
   def test_reset(self):
     self.deploy(fresh=1, reset=1, keep_settings=0, reboot=1)
-    assert {p.name for p in self.data.iterdir()} == {"openpilot", "params", "etc", "media", "whiskers_dev", "continue.sh"}
+    assert {p.name for p in self.data.iterdir()} == {"openpilot", "params", "etc", "media", "whiskers_dev", "continue.sh", "scons_cache"}
     assert self.settings() == SECRETS | {"HasAcceptedTerms": b"2"}
     assert (self.data / "etc/netplan/90-NM-home.yaml").read_text() == "the Wi-Fi password"
     assert (self.data / "media/0/realdata/drive--0").exists()
@@ -479,16 +482,13 @@ esac""")
         assert not device.follow(device.Device("host", self.key), False)
       assert "==> why" in str(out.call_args_list) and result in str(out.call_args_list)
 
-  def test_follow_does_not_eat_the_callers_input(self):
+  def test_does_not_eat_the_callers_input(self):
+    """In a script that a shell reads from its input, ssh would take the lines after it."""
     self._ssh('cat > /dev/null; printf "ok\\n"')
-    script = self.root / "script.py"
-    script.write_text(f"""import sys; sys.path.insert(0, {BASEDIR!r})
-from pathlib import Path
-from openpilot.tools.whiskers import device
-device.follow(device.Device('host', Path({str(self.key)!r})), False)
-""")
-    p = subprocess.run(["bash"], input=f"{sys.executable} {script}\necho next\n", capture_output=True, text=True, timeout=30)
-    assert p.stdout.endswith("next\n"), p.stderr
+    for command in ("restart", "run uptime", "status", "logs"):
+      line = f"HOME={self.root} {sys.executable} {device.__file__} --host h --key {self.key} {command}"
+      p = subprocess.run(["bash"], input=f"{line}\necho next\n", capture_output=True, text=True, timeout=30)
+      assert p.stdout.endswith("next\n") and "ok" in p.stdout, (command, p.stdout, p.stderr)
 
   def test_address(self):
     args = mock.Mock(host=None, key=str(self.key), port=22)

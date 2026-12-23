@@ -68,6 +68,8 @@ upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openp
 - Stronger Emergency Braking doesn't look behind the car.
 - The free OpenStreetMap routing has no live traffic. Mapbox does, with a token.
 - Navigation text is English only.
+- An update from GitHub comes without its build. The 3X builds it at the next start: seconds to a few minutes with "Building" on the screen,
+  depending on how much changed. An update installed by `device.py` is built beforehand.
 - After the 3X was without power, search and directions work only once the network has set its clock, half a minute to a minute after it
   starts. Seen on the 3X; until then the phone page says "SSLError".
 - No comma connect: drives exist only on the device until they are copied, and the oldest are deleted when it fills up.

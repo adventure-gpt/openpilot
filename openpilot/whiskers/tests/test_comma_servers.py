@@ -360,6 +360,51 @@ class TestUpdates(OpenpilotTestCase):
     self.finalize.assert_called_once()
     assert self.params.get("Offroad_WhiskersOsUpdate") is None
 
+  def _update_loop(self) -> int:
+    """One round of the real loop. Returns how many versions it staged for the next start."""
+    self.finalize.reset_mock()
+    waits = iter((None, SystemExit))  # it waits once before the first round, and after it
+
+    def sleep(helper, t):
+      if (end := next(waits)) is not None:
+        raise end
+    with mock.patch.object(updated, "init_overlay"), mock.patch.object(updated.WaitTimeHelper, "sleep", sleep), \
+         mock.patch.object(updated, "LOCK_FILE", str(self.root / "lock")), mock.patch.object(updated, "STAGING_ROOT", str(self.root)), \
+         mock.patch.object(updated, "BASEDIR", str(self.installed)), mock.patch.object(updated.os, "setpgrp"), \
+         mock.patch.object(updated.signal, "signal"), self.assertRaises(SystemExit):
+      updated.main()
+    assert self.params.get("LastUpdateException") is None and self.params.get("UpdaterLastFetchTime") is not None
+    return self.finalize.call_count
+
+  def test_installed_version_is_not_staged_again(self):
+    """It would come without its build, and the next start would build all of it again. Seen on the 3X."""
+    self.installed = self.root / "installed"
+    self._git("clone", "-q", str(self.origin), str(self.installed), cwd=self.root)
+    assert self._update_loop() == 0
+    assert not self.params.get_bool("UpdaterFetchAvailable") and self.params.get("UpdateFailedCount") == 0
+
+    self._commit("18.3")
+    assert self._update_loop() == 1
+    assert self._head(self.merged) == self._head(self.origin)
+    assert self._update_loop() == 1, "fetched but not installed yet, and a restarted updater has thrown the staged one away"
+
+    self._git("branch", "whiskerspilot-test")
+    self._git("fetch", "-q", cwd=self.installed)
+    self._git("reset", "-q", "--hard", "origin/whiskerspilot", cwd=self.installed)
+    assert self._update_loop() == 0
+    self.params.put("UpdaterTargetBranch", "whiskerspilot-test", block=True)
+    assert self._update_loop() == 1, "another branch, even with the same commit"
+
+  def test_held_update_that_was_withdrawn(self):
+    self.installed = self.root / "installed"
+    self._git("clone", "-q", str(self.origin), str(self.installed), cwd=self.root)
+    self._commit("20.8")
+    self._update_loop()
+    assert self.params.get("Offroad_WhiskersOsUpdate") is not None
+    self._git("reset", "-q", "--hard", "HEAD~1")
+    self._update_loop()
+    assert self.params.get("Offroad_WhiskersOsUpdate") is None
+
   def test_branches(self):
     self._git("branch", "release-tizi")
     self._git("branch", "whiskerspilot-test")

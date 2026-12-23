@@ -229,10 +229,10 @@ build_inside() {  # <fresh>
   source <(grep -E '^ *ln -sfn [a-z]+_repo/' launch_chffrplus.sh)  # the package links that the launch script makes before it builds
   python -c "from openpilot.common.hardware import HARDWARE; HARDWARE.set_power_save(False)"
 
-  local options=() built=0
-  if [ "$1" = 1 ]; then options=(--no-cache); fi
+  local built=0
+  if [ "$1" = 1 ]; then rm -rf "$DATA/scons_cache"; fi  # this build fills it again
   for jobs in "" -j4 -j1; do  # as build.py: all cores can take too much memory
-    if scons ${jobs:+$jobs} "${options[@]}" 2>&1 | progress; then built=1; break; fi
+    if scons ${jobs:+$jobs} 2>&1 | progress; then built=1; break; fi
     say "the build failed${jobs:+ with $jobs}, trying with fewer jobs"
   done
   [ "$built" = 1 ] || { say "the build failed"; exit 1; }
@@ -267,6 +267,11 @@ progress() {
 
 ACTIVATING=0
 
+place() {  # <version>
+  mv "$1" "$INSTALL"
+  rm -f "$INSTALL/.overlay_init"  # without it, openpilot's start doesn't replace this version with one that the updater staged before
+}
+
 activate() {  # <reset> <keep settings> <erase recordings and maps> <reboot>
   parked || die "the car is on"
   save_access
@@ -281,7 +286,7 @@ activate() {  # <reset> <keep settings> <erase recordings and maps> <reboot>
   echo 0 > "$TRIAL"
   echo "$COMMIT" > "$DEV/version"
   if [ -f "$INSTALL/launch_openpilot.sh" ]; then mv "$INSTALL" "$PREVIOUS"; else rm -rf "$INSTALL"; fi
-  mv "$NEXT" "$INSTALL"
+  place "$NEXT"
   if [ "$1" = 1 ]; then reset_data "$2" "$3"; fi
   if [ "$PINNED" = 1 ]; then hold_updates; else release_updates; fi
   sync
@@ -301,7 +306,8 @@ reset_data() {  # <keep settings> <erase recordings and maps>
   say "erasing everything but Wi-Fi, SSH access and the way back"
   # etc: Wi-Fi profiles and this device's SSH identity. data, misc, persist and ssh are the operating system's own, and it is using them
   find "$DATA" -mindepth 1 -maxdepth 1 ! -name "$(basename "$DEV")" ! -name openpilot ! -name "$(basename "$CONTINUE")" ! -name params ! -name media \
-    ! -name etc ! -name data ! -name misc ! -name persist ! -name ssh ! -name tmp ! -name lost+found -exec sudo rm -rf {} +
+    ! -name etc ! -name data ! -name misc ! -name persist ! -name ssh ! -name tmp ! -name lost+found \
+    ! -name scons_cache -exec sudo rm -rf {} +
   sudo find "$DATA/tmp" -mindepth 1 -delete 2>/dev/null || true
   if [ "$2" = 1 ]; then sudo rm -rf "$DATA/media/0"; fi
   if [ "$1" = 1 ]; then return; fi
@@ -321,7 +327,7 @@ reset_data() {  # <keep settings> <erase recordings and maps>
 swap_back() {  # <where the current version goes>
   rm -rf "$1"
   if [ -d "$INSTALL" ]; then mv "$INSTALL" "$1"; fi
-  mv "$PREVIOUS" "$INSTALL"
+  place "$PREVIOUS"
   rm -f "$TRIAL"
   git -C "$INSTALL" rev-parse HEAD > "$DEV/version"
   hold_updates  # or the updater would bring the version we just left right back
@@ -449,9 +455,10 @@ rollback() {  # <with the settings from before>
   ACTIVATING=1
   stop_openpilot
   if [ "$1" = 1 ]; then restore_params; fi
+  rm -rf "$DEV/back"  # from an interrupted one
   mv "$PREVIOUS" "$DEV/back"
   mv "$INSTALL" "$PREVIOUS"
-  mv "$DEV/back" "$INSTALL"
+  place "$DEV/back"
   ACTIVATING=0
   rm -f "$TRIAL"
   git -C "$INSTALL" rev-parse HEAD > "$DEV/version"
