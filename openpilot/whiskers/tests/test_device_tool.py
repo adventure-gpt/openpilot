@@ -42,7 +42,8 @@ class Agent(unittest.TestCase):
     self.data, self.dev = self.root / "data", self.root / "data/whiskers_dev"
     self.origin, self.install, self.previous = self.root / "origin", self.data / "openpilot", self.dev / "previous"
 
-    for path in ("bin", "etc", "data/etc/netplan", "data/params/d_first", "data/log", "data/media/0/realdata/drive--0", "data/safe_staging", "origin", "run/systemd/timesync"):
+    for path in ("bin", "etc", "data/etc/netplan", "data/params/d_first", "data/log", "data/media/0/realdata/drive--0", "data/safe_staging", "origin",
+                 "run/systemd/timesync"):
       (self.root / path).mkdir(parents=True)
     for name, body in STAND_INS.items():
       (self.root / "bin" / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
