@@ -19,7 +19,7 @@ from openpilot.system.athena.registration import register, UNREGISTERED_DONGLE_I
 from openpilot.common.swaglog import cloudlog, add_file_handler
 from openpilot.common.version import get_build_metadata
 from openpilot.whiskers.comma_servers import block_comma_hosts, stop_leftover_athenad
-from openpilot.whiskers.policy import developer_features_locked
+from openpilot.whiskers.policy import complete_training, developer_features_locked
 from openpilot.common.hardware.hw import Paths
 
 
@@ -43,6 +43,8 @@ def manager_init() -> None:
 
   if params.get_bool("AlwaysOnDMLock"):
     params.put_bool("AlwaysOnDM", True, block=True)
+
+  complete_training(params)  # WhiskersPilot: no training guide
 
   # set unset params to their default value
   for k in params.all_keys():

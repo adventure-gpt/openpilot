@@ -13,6 +13,7 @@ from openpilot.selfdrive.ui.mici.widgets.button import GreyBigButton, BigPillBut
 from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.common.version import terms_version, training_version
+from openpilot.whiskers.policy import training_completed
 from openpilot.selfdrive.ui.ui_state import ui_state, device
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationCircleButton
 from openpilot.selfdrive.ui.mici.onroad.driver_state import DriverStateRenderer
@@ -370,20 +371,24 @@ class OnboardingWindow(Widget):
     super().__init__()
     self._completed_callback = completed_callback
     self._accepted_terms: bool = ui_state.params.get("HasAcceptedTerms") == terms_version
-    self._training_done: bool = ui_state.params.get("CompletedTrainingVersion") == training_version
+    self._training_done: bool = training_completed(ui_state.params)  # WhiskersPilot: always
 
     self.set_rect(rl.Rectangle(0, 0, gui_app.width, gui_app.height))
 
     # Windows
     self._terms = TermsPage(on_accept=self._on_terms_accepted, on_decline=self._on_uninstall)
     self._terms.set_enabled(lambda: self.enabled)  # for nav stack
-    # the driver monitoring setup didn't change, so skip it if any previous version of the guide was completed
-    skip_dm = ui_state.params.get("CompletedTrainingVersion") not in (None, "0")
-    self._training_guide = TrainingGuide(completed_callback=self._on_completed_training, skip_dm=skip_dm)
-    self._training_guide.set_enabled(lambda: self.enabled)  # for nav stack
+    self._first_page: Widget = self._terms
+    self._training_guide: TrainingGuide | None = None
+    if not self._training_done:
+      # the driver monitoring setup didn't change, so skip it if any previous version of the guide was completed
+      skip_dm = ui_state.params.get("CompletedTrainingVersion") not in (None, "0")
+      self._training_guide = TrainingGuide(completed_callback=self._on_completed_training, skip_dm=skip_dm)
+      self._training_guide.set_enabled(lambda: self.enabled)  # for nav stack
 
-    # skip terms if they're already accepted, e.g. when only the training guide was updated
-    self._first_page = self._training_guide.first_step if self._accepted_terms else self._terms
+      # skip terms if they're already accepted, e.g. when only the training guide was updated
+      if self._accepted_terms:
+        self._first_page = self._training_guide.first_step
 
   def _on_uninstall(self):
     ui_state.params.put_bool("DoUninstall", True, block=True)
@@ -409,7 +414,10 @@ class OnboardingWindow(Widget):
 
   def _on_terms_accepted(self):
     ui_state.params.put("HasAcceptedTerms", terms_version, block=True)
-    gui_app.push_widget(self._training_guide)
+    if self._training_guide is not None:
+      gui_app.push_widget(self._training_guide)
+    else:
+      self.close()
 
   def _on_completed_training(self):
     ui_state.params.put("CompletedTrainingVersion", training_version, block=True)

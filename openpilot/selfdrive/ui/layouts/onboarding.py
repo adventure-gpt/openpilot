@@ -9,6 +9,7 @@ from openpilot.system.ui.widgets.label import Label
 from openpilot.selfdrive.ui.layouts.training_guide import TrainingGuide
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.common.version import terms_version, training_version
+from openpilot.whiskers.policy import training_completed
 
 DEBUG = False
 
@@ -87,7 +88,7 @@ class OnboardingWindow(Widget):
   def __init__(self):
     super().__init__()
     self._accepted_terms: bool = ui_state.params.get("HasAcceptedTerms") == terms_version
-    self._training_done: bool = ui_state.params.get("CompletedTrainingVersion") == training_version
+    self._training_done: bool = training_completed(ui_state.params)  # WhiskersPilot: always
 
     self._state = OnboardingState.TERMS if not self._accepted_terms else OnboardingState.ONBOARDING
 
@@ -116,13 +117,14 @@ class OnboardingWindow(Widget):
     ui_state.params.put("CompletedTrainingVersion", training_version, block=True)
 
   def _render(self, _):
-    if self._training_guide is None:
+    if self._training_guide is None and not self._training_done:
       self._training_guide = TrainingGuide(completed_callback=self._on_completed_training)
 
     if self._state == OnboardingState.TERMS:
       self._terms.render(self._rect)
     if self._state == OnboardingState.ONBOARDING:
-      self._training_guide.render(self._rect)
+      if self._training_guide is not None:
+        self._training_guide.render(self._rect)
     elif self._state == OnboardingState.DECLINE:
       self._decline_page.render(self._rect)
     return -1

@@ -19,7 +19,7 @@ from openpilot.system.ui.lib.multilang import tr
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.system.ui.widgets.html_render import HtmlRenderer
 from openpilot.system.athena.registration import UNREGISTERED_DONGLE_ID
-from openpilot.whiskers.policy import comma_servers_allowed
+from openpilot.whiskers.policy import TRAINING_GUIDE, comma_servers_allowed
 
 
 class ReviewTermsPage(TermsPage, NavScroller):
@@ -204,6 +204,7 @@ class DeviceLayoutMici(NavScroller):
     review_training_guide_btn.set_click_callback(lambda: gui_app.push_widget(
       ReviewTrainingGuide(completed_callback=lambda: gui_app.pop_widgets_to(self, self._update_toggles))))
     review_training_guide_btn.set_enabled(lambda: ui_state.is_offroad())
+    review_training_guide_btn.set_visible(TRAINING_GUIDE)  # WhiskersPilot
 
     terms_btn = BigButton("terms &\nconditions", "", gui_app.texture("icons_mici/settings/device/info.png", 64, 64))
     terms_btn.set_click_callback(lambda: gui_app.push_widget(ReviewTermsPage()))

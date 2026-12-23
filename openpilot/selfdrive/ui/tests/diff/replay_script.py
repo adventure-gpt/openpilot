@@ -315,13 +315,7 @@ def build_mici_script(pm: PubMaster, main_layout, script: Script) -> None:
   device_cases: Cases = [
     None,
     click,  # update
-    explore_setting,  # pairing (just open and close)
-    None, None, None,  # metric, record cabin camera, record mic
-    lambda: explore_setting(
-      # training guide
-      lambda: swipe_left(width * 2), click,  # first page, click next
-      lambda: swipe_left(width * 2), swipe_down  # second page, go back (TODO: make driver cam preview work)
-    ),
+    None, None, None,  # metric, record cabin camera, record mic (WhiskersPilot: no pairing or training guide buttons)
     None,  # TODO: preview cabin camera; enabling this causes MultiplePublishersError later in onroad alert tests
     lambda: explore_setting(swipe_left),  # terms & conditions (swipe to view QR code)
     lambda: explore_setting(lambda: swipe_up(height * 3), lambda: swipe_down(height * 3)),  # regulatory info
@@ -346,7 +340,6 @@ def build_mici_script(pm: PubMaster, main_layout, script: Script) -> None:
     lambda: scroll_through_cases(network_cases),
     lambda: scroll_through_cases(device_cases),
     lambda: script.wait(WAIT_SHORT),  # pairing
-    lambda: run_actions(lambda: swipe_left(width * 3), lambda: swipe_right(width * 3)),  # firehose (scroll through cards and back)
     lambda: scroll_through_cases(developer_cases),
   ]
 
@@ -400,12 +393,6 @@ def build_tizi_script(pm: PubMaster, main_layout, script: Script) -> None:
   def add_prime_state_setup(prime_type: PrimeType) -> None:
     script.set_send(lambda: set_prime_state(prime_type))
 
-  def do_onboarding() -> None:
-    """Click through the training guide and close."""
-    from openpilot.selfdrive.ui.layouts.training_guide import STEP_RECTS
-    for r in STEP_RECTS:
-      script.click(int(r.x + r.width / 2), int(r.y + r.height / 2), wait_after=FAST_CLICK)
-
   def type_keyboard() -> None:
     """Types 8 characters using the big keyboard to test different layouts and interactions."""
     KEY = (150, 430)  # e.g. 'Q' key
@@ -450,11 +437,8 @@ def build_tizi_script(pm: PubMaster, main_layout, script: Script) -> None:
   script.click(2000, 620)  # reset calibration confirmation
   script.click(1500, 750)  # confirm reset
   script.click(1000, 620)  # collapse calibration description
-  # training guide
-  script.click(2000, 800)  # open training guide
-  do_onboarding()
-  # regulatory info
-  script.click(2000, 970)  # regulatory button
+  # regulatory info (WhiskersPilot: no training guide button above it)
+  script.click(2000, 800)  # regulatory button
   script.click(2000, 970)  # OK
 
   # === Settings - Network ===

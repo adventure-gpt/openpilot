@@ -14,6 +14,7 @@ Departures (all approved by the operator, see BRIEF.md / docs/whiskerspilot/):
 * openpilot longitudinal (alpha) and navigation default to on (params_keys.h defaults).
 * comma's servers are not used: no registration, sign-in, uploads, remote access, prime or pairing, and no map, directions or GPS
   assistance through comma's API. There is no setting for it. The code stays, for upstream syncs, behind comma_servers_allowed().
+* The training guide is gone: never shown, never waited for, whatever happened to the device's storage. The terms are still asked once.
 * Opt-in, off by default: braking up to 6 m/s^2 when 3.5 doesn't avoid the car ahead (hard_brake.py). It is the one panda limit that
   differs from upstream's, in our opendbc fork, and only while the setting is on.
 """
@@ -22,6 +23,7 @@ from __future__ import annotations
 import os
 
 from openpilot.common.params import Params
+from openpilot.common.version import training_version
 
 FORK_NAME = "WhiskersPilot"
 FORK_VERSION = "0.1.0"
@@ -75,6 +77,22 @@ def os_download_allowed(params: Params | None = None) -> bool:
 def own_branch(name: str) -> bool:
   """Branches offered on the device. The GitHub fork also has comma's, and those use comma's servers."""
   return name == FORK_BRANCH or name.startswith(FORK_BRANCH + "-")
+
+
+# Upstream shows its training guide on every new installation, after every reset and when the guide changes, and doesn't drive before it's
+# completed. The operator knows it, and half of it is about the driver monitoring and data sharing that this build doesn't have.
+TRAINING_GUIDE = False
+
+
+def training_completed(params: Params) -> bool:
+  """Whether the training guide is out of the way. A constant, so that no lost, reset or outdated param can bring it back."""
+  return not TRAINING_GUIDE or params.get("CompletedTrainingVersion") == training_version
+
+
+def complete_training(params: Params) -> None:
+  """Record it as completed too, for anything else that reads the param, such as stock openpilot after a branch switch."""
+  if not TRAINING_GUIDE:
+    params.put("CompletedTrainingVersion", training_version, block=True)
 
 
 def version_string(openpilot_version: str) -> str:

@@ -28,9 +28,9 @@ from openpilot.system.hardware.power_monitoring import PowerMonitoring
 from openpilot.system.hardware.fan_controller import FanController
 from openpilot.system.hardware.chestnut.monitoring import chestnut_state_thread
 from openpilot.system.hardware.chestnut.status import ChestnutStatus
-from openpilot.common.version import terms_version, training_version
+from openpilot.common.version import terms_version
 from openpilot.system.athena.registration import UNREGISTERED_DONGLE_ID
-from openpilot.whiskers.policy import comma_servers_allowed
+from openpilot.whiskers.policy import comma_servers_allowed, training_completed
 
 ThermalStatus = log.DeviceState.ThermalStatus
 NetworkType = log.DeviceState.NetworkType
@@ -359,7 +359,7 @@ def hardware_thread(end_event, hw_queue) -> None:
 
     # with 2% left, we killall, otherwise the phone will take a long time to boot
     startup_conditions["free_space"] = msg.deviceState.freeSpacePercent > 2
-    startup_conditions["completed_training"] = params.get("CompletedTrainingVersion") == training_version
+    startup_conditions["completed_training"] = training_completed(params)  # WhiskersPilot: always
     startup_conditions["not_driver_view"] = not params.get_bool("IsDriverViewEnabled")
 
     # must be at an engageable thermal band to go onroad

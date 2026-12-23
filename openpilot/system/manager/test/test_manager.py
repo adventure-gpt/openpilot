@@ -34,7 +34,7 @@ class TestManager(OpenpilotTestCase):
     manager.main()
     for k in params.all_keys():
       default_value = params.get_default_value(k)
-      if default_value is not None:
+      if default_value is not None and k != b"CompletedTrainingVersion":  # WhiskersPilot: completed from the start
         assert params.get(k) == default_value
     assert params.get("OpenpilotEnabledToggle")
     assert params.get("RouteCount") == 0
