@@ -7,25 +7,27 @@ from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.text import wrap_text
 from openpilot.system.ui.widgets import Widget
+from openpilot.whiskers import theme
 
 # Constants
 if gui_app.big_ui():
   PROGRESS_BAR_WIDTH = 1000
   PROGRESS_BAR_HEIGHT = 20
   TEXTURE_SIZE = 360
+  LOGO_SIZE = 256
   WRAPPED_SPACING = 50
   CENTERED_SPACING = 150
 else:
   PROGRESS_BAR_WIDTH = 268
   PROGRESS_BAR_HEIGHT = 10
   TEXTURE_SIZE = 140
+  LOGO_SIZE = 100
   WRAPPED_SPACING = 10
   CENTERED_SPACING = 20
 DEGREES_PER_SECOND = 360.0  # one full rotation per second
 MARGIN_H = 100
 FONT_SIZE = 96
 LINE_HEIGHT = 104
-DARKGRAY = rl.Color(55, 55, 55, 255)
 
 
 def clamp(value, min_value, max_value):
@@ -35,8 +37,8 @@ def clamp(value, min_value, max_value):
 class Spinner(Widget):
   def __init__(self):
     super().__init__()
-    self._comma_texture = gui_app.texture("images/spinner_comma.png", TEXTURE_SIZE, TEXTURE_SIZE)
-    self._spinner_texture = gui_app.texture("images/spinner_track.png", TEXTURE_SIZE, TEXTURE_SIZE, alpha_premultiply=True)
+    self._logo_texture = gui_app.texture(theme.LOGO, LOGO_SIZE, LOGO_SIZE)  # WhiskersPilot
+    self._spinner_texture = gui_app.texture(theme.RING, TEXTURE_SIZE, TEXTURE_SIZE)
     self._rotation = 0.0
     self._progress: int | None = None
     self._wrapped_lines: list[str] = []
@@ -63,29 +65,32 @@ class Spinner(Widget):
 
     center = rl.Vector2(rect.width / 2.0, center_y)
     spinner_origin = rl.Vector2(TEXTURE_SIZE / 2.0, TEXTURE_SIZE / 2.0)
-    comma_position = rl.Vector2(center.x - TEXTURE_SIZE / 2.0, center.y - TEXTURE_SIZE / 2.0)
+    logo_position = rl.Vector2(center.x - LOGO_SIZE / 2.0, center.y - LOGO_SIZE / 2.0)
 
     delta_time = rl.get_frame_time()
     self._rotation = (self._rotation + DEGREES_PER_SECOND * delta_time) % 360.0
 
-    # Draw rotating spinner and static comma logo
+    # Draw rotating spinner and static logo
     rl.draw_texture_pro(self._spinner_texture, rl.Rectangle(0, 0, TEXTURE_SIZE, TEXTURE_SIZE),
                         rl.Rectangle(center.x, center.y, TEXTURE_SIZE, TEXTURE_SIZE),
                         spinner_origin, self._rotation, rl.WHITE)
-    rl.draw_texture_v(self._comma_texture, comma_position, rl.WHITE)
+    rl.draw_texture_v(self._logo_texture, logo_position, rl.WHITE)
 
     # Display the progress bar or text based on user input
     if self._progress is not None:
       bar = rl.Rectangle(center.x - PROGRESS_BAR_WIDTH / 2.0, y_pos, PROGRESS_BAR_WIDTH, PROGRESS_BAR_HEIGHT)
-      rl.draw_rectangle_rounded(bar, 1, 10, DARKGRAY)
+      rl.draw_rectangle_rounded(bar, 1, 10, theme.RAISED)
 
       bar.width *= self._progress / 100.0
-      rl.draw_rectangle_rounded(bar, 1, 10, rl.WHITE)
+      if bar.width > bar.height:  # WhiskersPilot: the ring's colors
+        radius = bar.height / 2
+        rl.draw_circle_v(rl.Vector2(bar.x + radius, bar.y + radius), radius, theme.CYAN)
+        theme.brand_line(bar.x + radius, bar.y, bar.width - radius, bar.height)
     elif self._wrapped_lines:
       for i, line in enumerate(self._wrapped_lines):
         text_size = measure_text_cached(gui_app.font(), line, FONT_SIZE)
         rl.draw_text_ex(gui_app.font(), line, rl.Vector2(center.x - text_size.x / 2, y_pos + i * LINE_HEIGHT),
-                        FONT_SIZE, 0.0, rl.WHITE)
+                        FONT_SIZE, 0.0, theme.TEXT)
 
 
 def _read_stdin():

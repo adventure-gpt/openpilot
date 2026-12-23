@@ -477,16 +477,18 @@ def build_tizi_script(pm: PubMaster, main_layout, script: Script) -> None:
   script.click(2000, 800)  # uninstall
   script.click(650, 750)  # cancel uninstall
 
-  # === Settings - Firehose ===
-  script.click(278, 845)
-
   # === Settings - Developer (set CarParamsPersistent first) ===
   script.setup(setup_developer_params, wait_after=0)
-  script.click(278, 950)
+  script.click(278, 795)  # WhiskersPilot: no Firehose above it
   script.click(1930, 470)  # SSH keys (keyboard)
   script.click(1930, 115)  # click cancel on keyboard
   script.click(2000, 960)  # toggle alpha long
   script.click(1500, 875)  # confirm
+
+  # === Settings - Whiskers ===
+  script.click(278, 905)
+  script.click(1660, 110)  # navigation tab
+  script.click(1960, 110)  # setup tab
 
   # === Close settings ===
   script.click(250, 160)

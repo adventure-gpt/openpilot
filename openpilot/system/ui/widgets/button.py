@@ -7,6 +7,7 @@ from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos, T
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import Label
 from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.whiskers import theme
 
 
 class ButtonStyle(IntEnum):
@@ -29,58 +30,58 @@ DEFAULT_BUTTON_FONT_SIZE = 60
 ACTION_BUTTON_FONT_SIZE = 48
 
 BUTTON_TEXT_COLOR = {
-  ButtonStyle.NORMAL: rl.Color(228, 228, 228, 255),
-  ButtonStyle.PRIMARY: rl.Color(228, 228, 228, 255),
-  ButtonStyle.DANGER: rl.Color(228, 228, 228, 255),
+  ButtonStyle.NORMAL: theme.TEXT,
+  ButtonStyle.PRIMARY: theme.ON_CYAN,
+  ButtonStyle.DANGER: theme.TEXT,
   ButtonStyle.TRANSPARENT: rl.BLACK,
   ButtonStyle.TRANSPARENT_WHITE_TEXT: rl.WHITE,
-  ButtonStyle.TRANSPARENT_WHITE_BORDER: rl.Color(228, 228, 228, 255),
+  ButtonStyle.TRANSPARENT_WHITE_BORDER: theme.TEXT,
   ButtonStyle.ACTION: rl.BLACK,
-  ButtonStyle.LIST_ACTION: rl.Color(228, 228, 228, 255),
-  ButtonStyle.NO_EFFECT: rl.Color(228, 228, 228, 255),
-  ButtonStyle.KEYBOARD: rl.Color(221, 221, 221, 255),
+  ButtonStyle.LIST_ACTION: theme.TEXT,
+  ButtonStyle.NO_EFFECT: theme.TEXT,
+  ButtonStyle.KEYBOARD: theme.TEXT,
   ButtonStyle.FORGET_WIFI: rl.Color(51, 51, 51, 255),
-  ButtonStyle.PILL: rl.Color(228, 228, 228, 255),
+  ButtonStyle.PILL: theme.TEXT,
 }
 
 BUTTON_DISABLED_TEXT_COLORS = {
   ButtonStyle.TRANSPARENT_WHITE_TEXT: rl.WHITE,
-  ButtonStyle.PILL: rl.Color(150, 150, 150, 255),
+  ButtonStyle.PILL: theme.MUTED,
 }
 
 BUTTON_BACKGROUND_COLORS = {
-  ButtonStyle.NORMAL: rl.Color(51, 51, 51, 255),
-  ButtonStyle.PRIMARY: rl.Color(70, 91, 234, 255),
-  ButtonStyle.DANGER: rl.Color(226, 44, 44, 255),
+  ButtonStyle.NORMAL: theme.RAISED,
+  ButtonStyle.PRIMARY: theme.CYAN,
+  ButtonStyle.DANGER: theme.RED,
   ButtonStyle.TRANSPARENT: rl.BLACK,
   ButtonStyle.TRANSPARENT_WHITE_TEXT: rl.BLANK,
   ButtonStyle.TRANSPARENT_WHITE_BORDER: rl.BLACK,
   ButtonStyle.ACTION: rl.Color(189, 189, 189, 255),
-  ButtonStyle.LIST_ACTION: rl.Color(57, 57, 57, 255),
-  ButtonStyle.NO_EFFECT: rl.Color(51, 51, 51, 255),
-  ButtonStyle.KEYBOARD: rl.Color(68, 68, 68, 255),
+  ButtonStyle.LIST_ACTION: theme.RAISED,
+  ButtonStyle.NO_EFFECT: theme.RAISED,
+  ButtonStyle.KEYBOARD: theme.RAISED,
   ButtonStyle.FORGET_WIFI: rl.Color(189, 189, 189, 255),
-  ButtonStyle.PILL: rl.Color(57, 57, 57, 255),
+  ButtonStyle.PILL: theme.RAISED,
 }
 
 BUTTON_PRESSED_BACKGROUND_COLORS = {
-  ButtonStyle.NORMAL: rl.Color(74, 74, 74, 255),
-  ButtonStyle.PRIMARY: rl.Color(48, 73, 244, 255),
-  ButtonStyle.DANGER: rl.Color(255, 36, 36, 255),
+  ButtonStyle.NORMAL: theme.RAISED_PRESSED,
+  ButtonStyle.PRIMARY: theme.CYAN_PRESSED,
+  ButtonStyle.DANGER: theme.RED_PRESSED,
   ButtonStyle.TRANSPARENT: rl.BLACK,
   ButtonStyle.TRANSPARENT_WHITE_TEXT: rl.BLANK,
   ButtonStyle.TRANSPARENT_WHITE_BORDER: rl.BLANK,
   ButtonStyle.ACTION: rl.Color(130, 130, 130, 255),
-  ButtonStyle.LIST_ACTION: rl.Color(74, 74, 74, 74),
-  ButtonStyle.NO_EFFECT: rl.Color(51, 51, 51, 255),
-  ButtonStyle.KEYBOARD: rl.Color(51, 51, 51, 255),
+  ButtonStyle.LIST_ACTION: theme.RAISED_PRESSED,
+  ButtonStyle.NO_EFFECT: theme.RAISED,
+  ButtonStyle.KEYBOARD: theme.RAISED_PRESSED,
   ButtonStyle.FORGET_WIFI: rl.Color(130, 130, 130, 255),
-  ButtonStyle.PILL: rl.Color(74, 74, 74, 255),
+  ButtonStyle.PILL: theme.RAISED_PRESSED,
 }
 
 BUTTON_DISABLED_BACKGROUND_COLORS = {
   ButtonStyle.TRANSPARENT_WHITE_TEXT: rl.BLANK,
-  ButtonStyle.PILL: rl.Color(57, 57, 57, 150),
+  ButtonStyle.PILL: rl.Color(theme.RAISED.r, theme.RAISED.g, theme.RAISED.b, 150),
 }
 
 
@@ -91,7 +92,7 @@ class Button(Widget):
                font_size: int = DEFAULT_BUTTON_FONT_SIZE,
                font_weight: FontWeight = FontWeight.MEDIUM,
                button_style: ButtonStyle = ButtonStyle.NORMAL,
-               border_radius: int = 10,
+               border_radius: int = 24,
                text_alignment: int = TextAlignment.CENTER,
                text_padding: int = 20,
                icon=None,
@@ -126,7 +127,7 @@ class Button(Widget):
       else:
         self._background_color = BUTTON_BACKGROUND_COLORS[self._button_style]
     elif self._button_style != ButtonStyle.NO_EFFECT:
-      self._background_color = BUTTON_DISABLED_BACKGROUND_COLORS.get(self._button_style, rl.Color(51, 51, 51, 255))
+      self._background_color = BUTTON_DISABLED_BACKGROUND_COLORS.get(self._button_style, theme.RAISED)
       self._label.set_text_color(BUTTON_DISABLED_TEXT_COLORS.get(self._button_style, rl.Color(228, 228, 228, 51)))
 
   def _render(self, _):
@@ -146,7 +147,7 @@ class ButtonRadio(Button):
                click_callback: Callable[[], None] | None = None,
                font_size: int = DEFAULT_BUTTON_FONT_SIZE,
                text_alignment: int = TextAlignment.LEFT,
-               border_radius: int = 10,
+               border_radius: int = 24,
                text_padding: int = 20,
                ):
 

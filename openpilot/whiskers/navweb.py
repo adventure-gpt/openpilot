@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Phone page for navigation: search, set and clear destinations from a browser on the same network.
 
-Needs no app or comma account: the 3X shows a QR code (Settings -> Navigation) with this server's address and a
+Needs no app or comma account: the 3X shows a QR code (Use Phone on the home screen) with this server's address and a
 token. The API only answers clients on private networks that present the token.
 """
 from __future__ import annotations
 
+import base64
 import hmac
 import ipaddress
 import json
@@ -14,12 +15,14 @@ import socket
 import struct
 import threading
 import time
+from functools import cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import openpilot.cereal.messaging as messaging
+from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation import destinations
@@ -30,7 +33,14 @@ PORT = 8082
 MAX_BODY = 16 * 1024
 DRAIN_LIMIT = 256 * 1024
 PAGE = Path(__file__).with_name("navweb.html")
+ICON = Path(BASEDIR) / "openpilot/selfdrive/assets/whiskers/icon.png"
 SERVICES = ['navInstruction', 'whiskersModelState', 'gpsLocation', 'gpsLocationExternal']
+
+
+@cache
+def page() -> bytes:
+  """One file with the icon in it: the page may not load anything else."""
+  return PAGE.read_bytes().replace(b"{{icon}}", base64.b64encode(ICON.read_bytes()))
 
 
 def get_token(params: Params) -> str:
@@ -194,7 +204,7 @@ class Handler(BaseHTTPRequestHandler):
     if not self._allowed(api=url.path.startswith('/api/')):
       return
     if url.path == '/':
-      self._send(HTTPStatus.OK, PAGE.read_bytes(), 'text/html; charset=utf-8')
+      self._send(HTTPStatus.OK, page(), 'text/html; charset=utf-8')
     elif url.path == '/api/status':
       self._json(self._status())
     elif url.path == '/api/search':

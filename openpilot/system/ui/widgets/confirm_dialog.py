@@ -8,13 +8,14 @@ from openpilot.system.ui.widgets.label import Label
 from openpilot.system.ui.widgets.html_render import HtmlRenderer, ElementType
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.scroller_tici import Scroller
+from openpilot.whiskers import theme
 
 OUTER_MARGIN = 200
 RICH_OUTER_MARGIN = 100
 BUTTON_HEIGHT = 160
 MARGIN = 50
 TEXT_PADDING = 10
-BACKGROUND_COLOR = rl.Color(27, 27, 27, 255)
+BACKGROUND_COLOR = theme.PANEL
 
 
 class ConfirmDialog(Widget):
@@ -22,7 +23,7 @@ class ConfirmDialog(Widget):
     super().__init__()
     if cancel_text is None:
       cancel_text = tr("Cancel")
-    self._label = Label(text, 70, FontWeight.BOLD, text_color=rl.Color(201, 201, 201, 255))
+    self._label = Label(text, 70, FontWeight.BOLD, text_color=theme.TEXT)
     self._html_renderer = HtmlRenderer(text=text, text_size={ElementType.P: 50}, center_text=True)
     self._cancel_button = Button(cancel_text, self._cancel_button_callback)
     self._confirm_button = Button(confirm_text, self._confirm_button_callback, button_style=ButtonStyle.PRIMARY)
@@ -62,7 +63,7 @@ class ConfirmDialog(Widget):
     cancel_button = rl.Rectangle(cancel_button_x, button_y, button_width, BUTTON_HEIGHT)
     confirm_button = rl.Rectangle(confirm_button_x, button_y, button_width, BUTTON_HEIGHT)
 
-    rl.draw_rectangle_rec(dialog_rect, BACKGROUND_COLOR)
+    theme.card(dialog_rect, BACKGROUND_COLOR)
 
     text_rect = rl.Rectangle(dialog_rect.x + MARGIN, dialog_rect.y + TEXT_PADDING,
                              dialog_rect.width - 2 * MARGIN, dialog_rect.height - BUTTON_HEIGHT - MARGIN - TEXT_PADDING * 2)

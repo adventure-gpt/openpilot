@@ -7,13 +7,14 @@ from openpilot.selfdrive.ui.layouts.settings.device import DeviceLayout
 from openpilot.selfdrive.ui.layouts.settings.firehose import FirehoseLayout
 from openpilot.selfdrive.ui.layouts.settings.software import SoftwareLayout
 from openpilot.selfdrive.ui.layouts.settings.toggles import TogglesLayout
-from openpilot.selfdrive.ui.whiskers.settings import NavigationLayout, WhiskersLayout
+from openpilot.selfdrive.ui.whiskers.settings import WhiskersLayout
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.lib.wifi_manager import WifiManager
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.network import NetworkUI
+from openpilot.whiskers import theme
 from openpilot.whiskers.policy import comma_servers_allowed
 
 # Constants
@@ -24,12 +25,12 @@ NAV_BTN_HEIGHT = 110
 PANEL_MARGIN = 50
 
 # Colors
-SIDEBAR_COLOR = rl.BLACK
-PANEL_COLOR = rl.Color(41, 41, 41, 255)
-CLOSE_BTN_COLOR = rl.Color(41, 41, 41, 255)
-CLOSE_BTN_PRESSED = rl.Color(59, 59, 59, 255)
-TEXT_NORMAL = rl.Color(128, 128, 128, 255)
-TEXT_SELECTED = rl.WHITE
+SIDEBAR_COLOR = theme.INK
+PANEL_COLOR = theme.PANEL
+CLOSE_BTN_COLOR = theme.RAISED
+CLOSE_BTN_PRESSED = theme.RAISED_PRESSED
+TEXT_NORMAL = theme.MUTED
+TEXT_SELECTED = theme.TEXT
 
 
 class PanelType(IntEnum):
@@ -39,8 +40,7 @@ class PanelType(IntEnum):
   SOFTWARE = 3
   FIREHOSE = 4
   DEVELOPER = 5
-  NAVIGATION = 6  # WhiskersPilot
-  WHISKERS = 7
+  WHISKERS = 6  # WhiskersPilot; navigation is a tab in it
 
 
 @dataclass
@@ -66,7 +66,6 @@ class SettingsLayout(Widget):
       PanelType.SOFTWARE: PanelInfo(tr_noop("Software"), SoftwareLayout()),
       **({PanelType.FIREHOSE: PanelInfo(tr_noop("Firehose"), FirehoseLayout())} if comma_servers_allowed() else {}),  # WhiskersPilot
       PanelType.DEVELOPER: PanelInfo(tr_noop("Developer"), DeveloperLayout()),
-      PanelType.NAVIGATION: PanelInfo(tr_noop("Navigation"), NavigationLayout()),
       PanelType.WHISKERS: PanelInfo("Whiskers", WhiskersLayout()),
     }
 
@@ -85,6 +84,7 @@ class SettingsLayout(Widget):
     panel_rect = rl.Rectangle(rect.x + SIDEBAR_WIDTH, rect.y, rect.width - SIDEBAR_WIDTH, rect.height)
 
     # Draw components
+    rl.draw_rectangle_rec(rect, SIDEBAR_COLOR)  # WhiskersPilot: also around the panel
     self._draw_sidebar(sidebar_rect)
     self._draw_current_panel(panel_rect)
 
@@ -122,13 +122,14 @@ class SettingsLayout(Widget):
 
     # Navigation buttons
     y = rect.y + 300
-    button_height = min(NAV_BTN_HEIGHT, (rect.height - 300 - 10) / len(self._panels))  # WhiskersPilot: two more panels
     for panel_type, panel_info in self._panels.items():
-      button_rect = rl.Rectangle(rect.x + 50, y, rect.width - 150, button_height)
+      button_rect = rl.Rectangle(rect.x + 50, y, rect.width - 150, NAV_BTN_HEIGHT)
 
       # Button styling
       is_selected = panel_type == self._current_panel
       text_color = TEXT_SELECTED if is_selected else TEXT_NORMAL
+      if is_selected:  # WhiskersPilot
+        theme.brand_line(button_rect.x + button_rect.width + 28, button_rect.y + 22, 6, button_rect.height - 44)
       # Draw button text (right-aligned)
       panel_name = tr(panel_info.name)
       text_size = measure_text_cached(self._font_medium, panel_name, 65)
@@ -140,7 +141,7 @@ class SettingsLayout(Widget):
       # Store button rect for click detection
       panel_info.button_rect = button_rect
 
-      y += button_height
+      y += NAV_BTN_HEIGHT
 
   def _draw_current_panel(self, rect: rl.Rectangle):
     rl.draw_rectangle_rounded(

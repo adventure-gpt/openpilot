@@ -319,6 +319,7 @@ class TestPhonePage(OpenpilotTestCase):
   def test_page_loads_but_api_needs_the_token(self):
     page = requests.get(self.url, timeout=5)
     assert page.status_code == 200 and "WhiskersPilot" in page.text and self.server.token not in page.text
+    assert "{{" not in page.text and page.text.count("data:image/png;base64,iVBOR") == 2 and len(page.content) < 150_000
     for headers in ({}, {'X-Nav-Token': 'wrong'}):
       assert requests.get(self.url + '/api/status', headers=headers, timeout=5).status_code == 401
       assert self.post('/api/destination', {'latitude': 1, 'longitude': 2}, headers).status_code == 401

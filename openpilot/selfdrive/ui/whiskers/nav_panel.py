@@ -19,15 +19,16 @@ from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import gui_label
+from openpilot.whiskers import theme
 
-BANNER = rl.Color(14, 58, 36, 255)
-BANNER_IDLE = rl.Color(33, 39, 46, 255)
-FOOTER = rl.Color(15, 19, 24, 255)
+BANNER = rl.Color(8, 62, 86, 255)
+BANNER_IDLE = rl.Color(22, 31, 56, 255)
+FOOTER = rl.Color(9, 14, 30, 255)
 WHITE = rl.Color(255, 255, 255, 255)
-SOFT = rl.Color(196, 208, 200, 255)
-GREEN = rl.Color(62, 226, 122, 255)
-AMBER = rl.Color(255, 196, 84, 255)
-LANE_OFF = rl.Color(120, 146, 130, 255)
+SOFT = rl.Color(198, 212, 226, 255)
+GREEN = theme.GREEN
+AMBER = theme.AMBER
+LANE_OFF = rl.Color(110, 144, 164, 255)
 
 MARGIN = 36
 FOOTER_HEIGHT = 176
@@ -195,7 +196,7 @@ class NavigationPanel(Widget):
   def _idle_text(self) -> tuple[str, str]:
     status = ui_state.nav_status
     if not ui_state.nav_destination_set:
-      return tr("No destination"), tr("Set one in Settings, Navigation, or from your phone")
+      return tr("No destination"), tr("Set one in Settings, Whiskers, or from your phone")
     if latest_gps_source(ui_state.sm) is None:
       return tr("Waiting for GPS"), tr("The route starts with the first fix")
     if status and status.get('state') == 'error':

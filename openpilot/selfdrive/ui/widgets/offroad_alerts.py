@@ -13,16 +13,17 @@ from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.html_render import HtmlRenderer
 from openpilot.selfdrive.selfdrived.alertmanager import OFFROAD_ALERTS
+from openpilot.whiskers import theme
 
 
 class AlertColors:
-  HIGH_SEVERITY = rl.Color(226, 44, 44, 255)
-  LOW_SEVERITY = rl.Color(41, 41, 41, 255)
-  BACKGROUND = rl.Color(57, 57, 57, 255)
+  HIGH_SEVERITY = theme.RED
+  LOW_SEVERITY = theme.RAISED
+  BACKGROUND = theme.PANEL
   BUTTON = rl.WHITE
   BUTTON_PRESSED = rl.Color(200, 200, 200, 255)
-  SNOOZE_BG = rl.Color(79, 79, 79, 255)
-  SNOOZE_BG_PRESSED = rl.Color(100, 100, 100, 255)
+  SNOOZE_BG = theme.RAISED
+  SNOOZE_BG_PRESSED = theme.RAISED_PRESSED
   TEXT = rl.WHITE
 
 

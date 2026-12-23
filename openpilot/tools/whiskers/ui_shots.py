@@ -5,8 +5,10 @@
 """
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault("RAYLIB_BACKEND", "headless")
 os.environ.update(BIG="1", OFFSCREEN="1", SCALE="1")
@@ -17,8 +19,18 @@ from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
 
 
-def main(out: Path) -> None:
+def calibration(status: str, percent: int) -> bytes:
+  from openpilot.cereal import messaging
+  msg = messaging.new_message('extrinsicsCalibration', valid=True)
+  msg.extrinsicsCalibration.calStatus = status
+  msg.extrinsicsCalibration.calPerc = percent
+  return msg.to_bytes()
+
+
+def main(out: Path, map_file: Path) -> None:
   import raylib_nb as rl
+  from opendbc.car.structs import car
+  from openpilot.cereal import messaging
   from openpilot.common.version import terms_version, training_version
   from openpilot.selfdrive.navigation import destinations
   from openpilot.selfdrive.navigation.geocode import GeocodeError, Place
@@ -27,37 +39,89 @@ def main(out: Path) -> None:
                      ("UpdaterCurrentDescription", "1.0.1 / whiskerspilot / abc1234 / Dec 21")):
     params.put(key, value, block=True)
   params.put_bool("NavigationEnabled", True, block=True)
-  params.put("WhiskersModelStatus", {"mode": "auto", "knav_available": True, "knav_error": "", "initial_model": "stock"}, block=True)
 
+  from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
+  from openpilot.selfdrive.ui.layouts.home import HomeLayoutState
   from openpilot.selfdrive.ui.layouts.main import MainLayout, MainState
+  from openpilot.selfdrive.ui.layouts.onboarding import OnboardingWindow
   from openpilot.selfdrive.ui.layouts.settings.settings import PanelType
   from openpilot.selfdrive.ui.ui_state import device, ui_state
   from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, ResultsDialog, open_search
+  from openpilot.selfdrive.ui.whiskers.settings import WhiskersTab
   from openpilot.system.ui.lib.application import gui_app
+  from openpilot.system.ui.spinner import Spinner
+  from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
   rl.set_config_flags(rl.ConfigFlags.FLAG_WINDOW_HIDDEN)
   gui_app.init_window("whiskers ui shots", fps=20)
   layout = MainLayout()
+  home = layout._home_layout
+  settings = layout._layouts[MainState.SETTINGS]
+  whiskers = settings._panels[PanelType.WHISKERS].instance
+  pm = messaging.PubMaster(["deviceState", "pandaStates"])
+  harness = "notConnected"
   device.set_override_interactive_timeout(99999)
   frames = gui_app.render()
 
-  def shot(name: str, count: int = 8):
+  def shot(name: str, count: int = 4):
     for _ in range(count):
+      device_state, panda_states = messaging.new_message("deviceState", valid=True), messaging.new_message("pandaStates", 1, valid=True)
+      device_state.deviceState.networkType, device_state.deviceState.networkStrength = "wifi", "good"
+      panda_states.pandaStates[0].pandaType, panda_states.pandaStates[0].harnessStatus = "tres", harness
+      pm.send("deviceState", device_state)
+      pm.send("pandaStates", panda_states)
       next(frames)
       ui_state.update()
     from PIL import Image
     screen = np.asarray(rl.cpu.screen())[::-1, :, :3]
     assert screen.std() > 5, f"{name} is blank"
-    Image.fromarray(screen).save(out / f"{name}.png")
+    Image.fromarray(screen).save(out / f"{name}.png", compress_level=1)
 
   out.mkdir(parents=True, exist_ok=True)
-  shot("home")
-  layout.open_settings(PanelType.NAVIGATION)
-  shot("settings_navigation_empty")
+  # setup, from a new device to a finished one
+  def shot_home(name: str):
+    shot(name, 3)
+    home._refresh()
+    shot(name)
+
+  shot_home("home_setup_new")
+  assert home._setup_card.rect.width > home._navigation_card.rect.width > 0, "setup comes first, and navigation is still there"
+  harness = "normal"
+  params.put("CalibrationParams", calibration("uncalibrated", 58), block=True)
+  CP = car.CarParams(brand="hyundai", carFingerprint="HYUNDAI_SONATA", openpilotLongitudinalControl=True, alphaLongitudinalAvailable=True)
+  params.put("CarParamsPersistent", CP.to_bytes(), block=True)
+  ui_state.update_params()
+  params.put("UpdateAvailable", True, block=True)
+  home._refresh()
+  home._set_state(HomeLayoutState.HOME)
+  shot_home("home_setup_calibrating")
+  params.remove("UpdateAvailable")
+  params.put("CalibrationParams", calibration("calibrated", 100), block=True)
+  params.put("WhiskersModelStatus", {"mode": "auto", "knav_available": True, "knav_error": "", "initial_model": "stock"}, block=True)
+  shot_home("home_setup_no_map")
+  assert home._setup_card.status.shown
+  home._setup_card._on_later()
+  shot("home_later")
+  assert not home._setup_card.status.shown and home._navigation_card.rect.width > home._drives_card.rect.width, "navigation comes first after setup"
+  params.remove("WhiskersSetupLater")
   layout.open_settings(PanelType.WHISKERS)
-  shot("settings_whiskers")
-  for item in layout._layouts[MainState.SETTINGS]._panels[PanelType.WHISKERS].instance._lane_changes.values():
+  whiskers.set_tab(WhiskersTab.SETUP)
+  shot("settings_setup")
+  layout._set_mode_for_state()
+  params.put("NavTilesPath", str(map_file), block=True)
+  shot_home("home")
+
+  for panel in PanelType:
+    if panel in settings._panels:
+      layout.open_settings(panel)
+      whiskers.set_tab(WhiskersTab.DRIVING)
+      shot(f"settings_{panel.name.lower()}")
+  buttons = [info.button_rect for info in settings._panels.values()]
+  assert len(buttons) == 6 and all(b.height >= 100 and b.y + b.height <= gui_app.height - 60 for b in buttons), "the settings list is cramped"
+  for item in whiskers.tabs[WhiskersTab.DRIVING]._lane_changes.values():
     item._set_description_visible(True)
   shot("settings_lane_changes")
+  whiskers.set_tab(WhiskersTab.NAVIGATION)
+  shot("settings_navigation_empty")
 
   open_search(lambda place: None)
   shot("search_keyboard")
@@ -83,17 +147,37 @@ def main(out: Path) -> None:
 
   destinations.set_favorite(params, 'home', destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego"))
   destinations.set_destination(params, destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego"))
-  layout.open_settings(PanelType.NAVIGATION)
+  layout.open_settings(PanelType.WHISKERS)
   shot("settings_navigation_set")
   layout._set_mode_for_state()
-  layout._home_layout._refresh()
-  shot("home_destination")
+  shot_home("home_destination")
   destinations.clear_destination(params)
-  layout._home_layout._refresh()
-  shot("home_favorite")
+  shot_home("home_favorite")
+
+  set_offroad_alert("Offroad_ExcessiveActuation", True, extra_text="longitudinal")
+  home._refresh()
+  shot("home_alert")
+  set_offroad_alert("Offroad_ExcessiveActuation", False)
+
+  gui_app.push_widget(ConfirmDialog("Are you sure you want to reset calibration?", "Reset"))
+  shot("dialog")
+  gui_app.pop_widget()
+
+  params.remove("HasAcceptedTerms")
+  gui_app.push_widget(OnboardingWindow())
+  shot("terms")
+  gui_app.pop_widget()
+
+  spinner = Spinner()
+  for name, text in (("loading", "64"), ("loading_text", "Taking a snapshot of your settings")):
+    spinner.set_text(text)
+    gui_app.push_widget(spinner)
+    shot(name)
+    gui_app.pop_widget()
   gui_app.close()
 
 
 if __name__ == "__main__":
-  with OpenpilotPrefix():
-    main(Path(sys.argv[1] if len(sys.argv) > 1 else "whiskers_ui"))
+  with OpenpilotPrefix(), tempfile.TemporaryDirectory() as folder, patch("openpilot.whiskers.setup_status.model_built", lambda: True):
+    (map_file := Path(folder) / "san-diego.pmtiles").touch()
+    main(Path(sys.argv[1] if len(sys.argv) > 1 else "whiskers_ui"), map_file)

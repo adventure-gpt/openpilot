@@ -6,7 +6,7 @@ import raylib_nb as rl
 from openpilot.cereal import log
 from openpilot.selfdrive.ui.onroad.augmented_road_view import AugmentedRoadView
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.selfdrive.ui.whiskers.nav_panel import NavigationPanel, draw_maneuver
+from openpilot.selfdrive.ui.whiskers.nav_panel import BANNER, NavigationPanel, draw_maneuver
 from openpilot.system.ui.lib.application import MousePos
 
 PANEL_FRACTION = 0.42
@@ -60,7 +60,7 @@ class WhiskersRoadView(AugmentedRoadView):
 
   def _draw_button(self, rect: rl.Rectangle):
     r = rl.Rectangle(rect.x + rect.width - BUTTON_SIZE - BUTTON_MARGIN, rect.y + rect.height - BUTTON_SIZE - BUTTON_MARGIN, BUTTON_SIZE, BUTTON_SIZE)
-    rl.draw_circle_v(rl.Vector2(r.x + r.width / 2, r.y + r.height / 2), BUTTON_SIZE / 2, rl.Color(14, 58, 36, 235))
+    rl.draw_circle_v(rl.Vector2(r.x + r.width / 2, r.y + r.height / 2), BUTTON_SIZE / 2, BANNER)
     ni = ui_state.sm['navInstruction']
     draw_maneuver(rl.Rectangle(r.x + 34, r.y + 34, r.width - 68, r.height - 68), ni.maneuverType, ni.maneuverModifier, rl.WHITE)
     self._button_rect = r

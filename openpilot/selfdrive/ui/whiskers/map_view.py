@@ -16,6 +16,8 @@ import raylib_nb as rl
 
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.renderer import EARTH_CIRCUMFERENCE, MAJOR, MEDIUM, MINOR, STREET, TRACK, MapRenderer, mercator
+from openpilot.system.ui.lib.application import gui_app
+from openpilot.whiskers import theme
 
 REDRAW_HZ = 10
 RETRY_SECONDS = 10
@@ -25,12 +27,13 @@ EGO_FRACTION = 0.72  # how far down the view the car sits
 METERS_PER_PIXEL = (0.45, 1.6)  # city, highway
 SPEED_RANGE = (8.0, 33.0)  # m/s over which the scale changes
 
-BACKGROUND = (15, 19, 24)
-CASING = (15, 19, 24)
+BACKGROUND = (11, 16, 32)
+CASING = (11, 16, 32)
 ROAD_COLORS = {MAJOR: (118, 130, 145), MEDIUM: (88, 98, 111), STREET: (62, 70, 81), MINOR: (45, 52, 61), TRACK: (45, 52, 61)}
 ROAD_METERS = {MAJOR: 15.0, MEDIUM: 11.0, STREET: 8.0, MINOR: 4.5, TRACK: 3.5}
-ROUTE_COLOR = (62, 226, 122)
-ROUTE_CASING = (11, 74, 40)
+ROUTE_COLOR = (34, 211, 238)
+PIN_SIZE = (100, 134)
+ROUTE_CASING = (6, 66, 84)
 ROUTE_METERS = 9.0
 
 
@@ -140,6 +143,7 @@ class MapView:
     self._drawn_at = -math.inf
     self._drawn_key: tuple | None = None
     self._scale = METERS_PER_PIXEL[0]
+    self._pin_at: tuple[float, float] | None = None  # the end of the route, in the last drawn map
 
   def set_route(self, coordinates: np.ndarray) -> None:
     """(longitude, latitude) rows."""
@@ -170,6 +174,9 @@ class MapView:
     rl.cpu.target_raylib()
     rl.cpu.blit(self._buffer, width, height, width * 4, False, rl.Rectangle(0, 0, width, height),
                 rl.Rectangle(rect.x, rect.y, width, height), rl.Vector2(0, 0), 0.0, rl.WHITE, False)
+    if self._pin_at is not None:
+      pin = gui_app.texture(theme.PIN, *PIN_SIZE)
+      rl.draw_texture_v(pin, rl.Vector2(rect.x + self._pin_at[0] - pin.width / 2, rect.y + self._pin_at[1] - pin.height), rl.WHITE)
 
   def rasterize(self, buffer: np.ndarray, longitude: float, latitude: float, bearing: float, speed: float) -> None:
     height, width = buffer.shape[:2]
@@ -190,6 +197,7 @@ class MapView:
       low, high = np.minimum(a, b), np.maximum(a, b)
       return (high[:, 0] > -margin) & (low[:, 0] < width + margin) & (high[:, 1] > -margin) & (low[:, 1] < height + margin)
 
+    self._pin_at = None
     buffer[:] = (*BACKGROUND, 255)
     rl.cpu.target(buffer, width, height, width * 4)
     try:
@@ -214,6 +222,8 @@ class MapView:
                 self._triangles(stroke_triangles(starts[chosen], ends[chosen], stroke, stroke * 0.3), ROAD_COLORS[style])
       if len(self.route) >= 2:
         route = to_pixels(self.route)
+        if on_screen(route[-1:], route[-1:], PIN_SIZE[1])[0]:
+          self._pin_at = (float(route[-1, 0]), float(route[-1, 1]))
         keep = on_screen(route[:-1], route[1:], 40)
         a, b = route[:-1][keep], route[1:][keep]
         if len(a):

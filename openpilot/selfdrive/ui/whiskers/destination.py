@@ -21,6 +21,7 @@ from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.keyboard import Keyboard
 from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.widgets.scroller_tici import Scroller
+from openpilot.whiskers import theme
 
 MARGIN = 60
 ROW_HEIGHT = 170
@@ -44,17 +45,17 @@ class PlaceRow(Widget):
 
   def _render(self, rect: rl.Rectangle):
     if self.is_pressed:
-      rl.draw_rectangle_rounded(rect, 0.15, 10, rl.Color(58, 66, 74, 255))
+      rl.draw_rectangle_rounded(rect, 0.15, 10, theme.RAISED)
     right = 260 if self.distance is not None else 0
     width = rect.width - 60 - right
     details = display_text(self.place.get('place_details') or '')
     gui_label(rl.Rectangle(rect.x + 30, rect.y + (22 if details else 50), width, 70), display_text(destinations.label(self.place)), 56, rl.WHITE,
               FontWeight.SEMI_BOLD)
     if details:
-      gui_label(rl.Rectangle(rect.x + 30, rect.y + 94, width, 54), details, 42, rl.Color(170, 180, 188, 255))
+      gui_label(rl.Rectangle(rect.x + 30, rect.y + 94, width, 54), details, 42, theme.SOFT)
     if self.distance is not None:
       gui_label(rl.Rectangle(rect.x + rect.width - right - 30, rect.y, right, rect.height), format_distance(self.distance, ui_state.is_metric), 46,
-                rl.Color(170, 180, 188, 255), alignment=TextAlignment.RIGHT)
+                theme.SOFT, alignment=TextAlignment.RIGHT)
 
 
 class ResultsDialog(Widget):
@@ -90,7 +91,7 @@ class ResultsDialog(Widget):
     if self._scroller is None and self._found:
       rows = [PlaceRow(destinations.make_place(p.latitude, p.longitude, p.name, p.details), p.distance, self._select) for p in self._found]
       self._scroller = Scroller(rows, line_separator=True, spacing=0)
-    rl.draw_rectangle_rec(rect, rl.Color(24, 28, 33, 255))
+    rl.draw_rectangle_rec(rect, theme.PANEL)
     x, width = rect.x + MARGIN, rect.width - 2 * MARGIN
     gui_label(rl.Rectangle(x, rect.y + 40, width - 440, 120), display_text(self.query), 76, rl.WHITE, FontWeight.BOLD)
     self._cancel.render(rl.Rectangle(x + width - 400, rect.y + 40, 400, 120))
@@ -100,7 +101,7 @@ class ResultsDialog(Widget):
     else:
       font = gui_app.font(FontWeight.NORMAL)
       for i, line in enumerate(wrap_text(font, display_text(self.message), 56, int(width))):
-        gui_label(rl.Rectangle(x, body.y + i * 70, width, 70), line, 56, rl.Color(200, 208, 214, 255))
+        gui_label(rl.Rectangle(x, body.y + i * 70, width, 70), line, 56, theme.SOFT)
 
 
 class PhoneDialog(Widget):
@@ -114,7 +115,7 @@ class PhoneDialog(Widget):
     self._close = Button(lambda: tr("Done"), click_callback=gui_app.pop_widget, button_style=ButtonStyle.PRIMARY)
 
   def _render(self, rect: rl.Rectangle):
-    rl.draw_rectangle_rec(rect, rl.Color(24, 28, 33, 255))
+    rl.draw_rectangle_rec(rect, theme.PANEL)
     size = rect.height - 2 * 110
     left = rl.Rectangle(rect.x + 110, rect.y + 110, rect.width - size - 330, rect.height - 220)
     font = gui_app.font(FontWeight.NORMAL)
@@ -122,7 +123,7 @@ class PhoneDialog(Widget):
     text = (tr("Join the same Wi-Fi network as this device, or its hotspot, then scan the code to search and set destinations from your phone.")
             if self.url else tr("Connect this device to Wi-Fi first (Settings, Network), then open this page again."))
     for i, line in enumerate(wrap_text(font, text, 54, int(left.width))):
-      gui_label(rl.Rectangle(left.x, left.y + 140 + i * 72, left.width, 72), line, 54, rl.Color(200, 208, 214, 255))
+      gui_label(rl.Rectangle(left.x, left.y + 140 + i * 72, left.width, 72), line, 54, theme.SOFT)
     self._close.render(rl.Rectangle(left.x, left.y + left.height - 150, 420, 150))
     if self._texture is not None:
       box = rl.Rectangle(rect.x + rect.width - size - 110, rect.y + 110, size, size)

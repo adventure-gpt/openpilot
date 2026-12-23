@@ -9,6 +9,7 @@ from openpilot.system.ui.widgets.label import Label
 from openpilot.selfdrive.ui.layouts.training_guide import TrainingGuide
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.common.version import terms_version, training_version
+from openpilot.whiskers import theme
 from openpilot.whiskers.policy import training_completed
 
 DEBUG = False
@@ -26,23 +27,23 @@ class TermsPage(Widget):
     self._on_accept = on_accept
     self._on_decline = on_decline
 
-    self._title = Label(tr("Welcome to openpilot"), font_size=90, font_weight=FontWeight.BOLD, text_alignment=TextAlignment.LEFT)
-    self._desc = Label(tr("You must accept the Terms and Conditions to use openpilot. Read the latest terms at https://comma.ai/terms before continuing."),
-                       font_size=90, font_weight=FontWeight.MEDIUM, text_alignment=TextAlignment.LEFT)
+    self._logo = gui_app.texture(theme.LOGO, 220, 220)  # WhiskersPilot
+    self._title = Label(tr("Welcome to WhiskersPilot"), font_size=110, font_weight=FontWeight.BOLD, text_alignment=TextAlignment.LEFT)
+    self._desc = Label(tr("You must accept the Terms and Conditions to use WhiskersPilot. Read the latest terms at https://comma.ai/terms before continuing."),
+                       font_size=70, font_weight=FontWeight.NORMAL, text_alignment=TextAlignment.LEFT, text_color=theme.SOFT)
 
     self._decline_btn = Button(tr("Decline"), click_callback=on_decline)
     self._accept_btn = Button(tr("Agree"), button_style=ButtonStyle.PRIMARY, click_callback=on_accept)
 
   def _render(self, _):
-    welcome_x = self._rect.x + 165
-    welcome_y = self._rect.y + 165
-    welcome_rect = rl.Rectangle(welcome_x, welcome_y, self._rect.width - welcome_x, 90)
+    # WhiskersPilot: with the logo
+    left = self._rect.x + 165
+    rl.draw_texture_v(self._logo, rl.Vector2(left, self._rect.y + 120), rl.WHITE)
+    welcome_rect = rl.Rectangle(left + 280, self._rect.y + 120, self._rect.width - left - 280, 220)
     self._title.render(welcome_rect)
+    theme.brand_line(left, self._rect.y + 400, 240, 6)
 
-    desc_x = welcome_x
-    # TODO: Label doesn't top align when wrapping
-    desc_y = welcome_y - 100
-    desc_rect = rl.Rectangle(desc_x, desc_y, self._rect.width - desc_x, self._rect.height - desc_y - 250)
+    desc_rect = rl.Rectangle(left, self._rect.y + 440, self._rect.width - 2 * left, 380)
     self._desc.render(desc_rect)
 
     btn_y = self._rect.y + self._rect.height - 160 - 45
@@ -60,10 +61,10 @@ class TermsPage(Widget):
 class DeclinePage(Widget):
   def __init__(self, back_callback=None):
     super().__init__()
-    self._text = Label(tr("You must accept the Terms and Conditions in order to use openpilot."),
+    self._text = Label(tr("You must accept the Terms and Conditions in order to use WhiskersPilot."),
                        font_size=90, font_weight=FontWeight.MEDIUM, text_alignment=TextAlignment.LEFT)
     self._back_btn = Button(tr("Back"), click_callback=back_callback)
-    self._uninstall_btn = Button(tr("Decline, uninstall openpilot"), button_style=ButtonStyle.DANGER,
+    self._uninstall_btn = Button(tr("Decline, uninstall WhiskersPilot"), button_style=ButtonStyle.DANGER,
                                  click_callback=self._on_uninstall_clicked)
 
   def _on_uninstall_clicked(self):

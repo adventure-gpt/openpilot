@@ -20,6 +20,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware import HARDWARE, PC
 from openpilot.system.ui.lib.multilang import FONT_FALLBACK_LANGUAGES, TRANSLATIONS_DIR, multilang
 from openpilot.common.realtime import Ratekeeper
+from openpilot.whiskers import theme
 
 if TYPE_CHECKING:
   from openpilot.system.ui.widgets import Widget
@@ -604,7 +605,7 @@ class GuiApplication:
           continue
 
         rl.begin_drawing()
-        rl.clear_background(rl.BLACK)
+        rl.clear_background(theme.INK if self.big_ui() else rl.BLACK)  # WhiskersPilot
 
         if self._scale != 1.0:
           rl.rl_push_matrix()

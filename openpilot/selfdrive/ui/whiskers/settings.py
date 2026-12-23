@@ -1,5 +1,7 @@
-"""The Navigation and WhiskersPilot settings panels on the 3X."""
+"""The Whiskers settings panel on the 3X: everything this fork adds, in three tabs."""
 from __future__ import annotations
+
+from enum import IntEnum
 
 import raylib_nb as rl
 
@@ -10,13 +12,17 @@ from openpilot.selfdrive.navigation.tile_sources import candidates
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, may_type, open_search
 from openpilot.selfdrive.ui.whiskers.nav_text import display_text
-from openpilot.system.ui.lib.application import gui_app
+from openpilot.selfdrive.ui.whiskers.setup_card import current_status, draw_steps
+from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets import DialogResult, Widget
+from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
+from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.widgets.list_view import button_item, multiple_button_item, text_item, toggle_item
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
+from openpilot.whiskers import theme
 from openpilot.whiskers.car_state import has_blind_spot_sensors
 from openpilot.whiskers.hard_brake import can_brake_harder
 from openpilot.whiskers.lane_change import turn_signals_supported
@@ -44,14 +50,14 @@ class NavigationLayout(Widget):
                                          lambda s=slot: self._favorite_description(s), callback=lambda s=slot: self._on_favorite(s),
                                          enabled=lambda s=slot: ui_state.navigation_enabled and (bool(self._favorite(s)) or may_type()))
                        for slot in destinations.FAVORITE_SLOTS}
-    self._enabled = toggle_item(lambda: tr("Navigation"), lambda: tr("Turn-by-turn directions and the route map."),
+    self._navigation = toggle_item(lambda: tr("Navigation"), lambda: tr("Turn-by-turn directions and the route map."),
                                 self._params.get_bool("NavigationEnabled"), callback=self._on_enabled)
     self._provider = button_item(lambda: tr("Route Provider"), lambda: param_str(self._params, "NavRoutingProvider").upper() or "AUTO",
                                  lambda: tr("Auto uses Mapbox if a token is set, otherwise the public OpenStreetMap router (Valhalla). " +
                                             "Your position and destination are sent to the provider."), callback=self._on_provider)
     self._maps = text_item(lambda: tr("Map Tiles"), lambda: self._map_source,
                            lambda: tr("Offline maps are used when a .pmtiles file is in /data/media/0/navigation. See docs/whiskerspilot/NAVIGATION.md."))
-    self._scroller = Scroller([self._destination, self._phone, *self._favorites.values(), self._recent, self._enabled, self._provider, self._maps],
+    self._scroller = Scroller([self._destination, self._phone, *self._favorites.values(), self._recent, self._navigation, self._provider, self._maps],
                               line_separator=True, spacing=0)
 
   # destination
@@ -116,7 +122,7 @@ class NavigationLayout(Widget):
   def show_event(self):
     super().show_event()
     ui_state.update_params()
-    self._enabled.action_item.set_state(self._params.get_bool("NavigationEnabled"))
+    self._navigation.action_item.set_state(self._params.get_bool("NavigationEnabled"))
     sources = [name for name, _ in candidates(self._params)]
     first = sources[0] if sources else ""
     self._map_source = tr("Offline") if first.startswith("local:") else tr("Your server") if first else tr("None")
@@ -126,7 +132,7 @@ class NavigationLayout(Widget):
     self._scroller.render(rect)
 
 
-class WhiskersLayout(Widget):
+class DrivingLayout(Widget):
   MODEL_LABELS = (tr_noop("Auto"), tr_noop("Stock"), tr_noop("Route"))
 
   def __init__(self):
@@ -139,7 +145,7 @@ class WhiskersLayout(Widget):
       MODES.index(self._mode()), button_width=255, callback=self._on_model)
     self._dm = toggle_item(lambda: tr("Driver Monitoring"), lambda: tr(
       "Off in WhiskersPilot: no distraction alerts, lockout, or slowing for an unresponsive driver. You are the only monitor. " +
-      "Turn on to use openpilot's driver monitoring.") + " " + tr(RESTART),
+      "Turn on to use the standard driver monitoring.") + " " + tr(RESTART),
       self._params.get_bool("WhiskersDriverMonitoring"), callback=self._on_dm, enabled=ui_state.is_offroad)
     self._lane_changes = {param: toggle_item(title, description, self._params.get_bool(param),
                                              callback=lambda state, param=param: self._params.put_bool(param, state, block=True))
@@ -151,21 +157,12 @@ class WhiskersLayout(Widget):
                                        self._params.get_bool("WhiskersStrongBraking"),
                                        callback=lambda state: self._params.put_bool("WhiskersStrongBraking", state, block=True),
                                        enabled=ui_state.is_offroad)
-    self._os_download = toggle_item(lambda: tr("Operating System Downloads"), lambda: tr(
-      "WhiskersPilot updates come from GitHub. Now and then one needs a newer version of comma's operating system, which only comma's file " +
-      "server has. Off: such an update waits and you get a message. On: the device downloads it. Nothing about you or the device is sent along."),
-      self._params.get_bool("WhiskersOsDownload"), callback=lambda state: self._params.put_bool("WhiskersOsDownload", state, block=True))
     self._scroller = Scroller([
-      text_item(lambda: FORK_NAME, lambda: FORK_VERSION),
       self._model,
       text_item(lambda: tr("Route Model"), self._model_status, lambda: tr("Whether the route-following model is ready, as of the last drive.")),
       *self._lane_changes.values(),
       self._strong_braking,
       self._dm,
-      text_item(lambda: tr("comma's Servers"), lambda: tr("Off"), lambda: tr(
-        "This device doesn't register with comma, sign in, or send it anything, so comma connect and prime don't work with it. " +
-        "There is no setting that turns this on.")),
-      self._os_download,
     ], line_separator=True, spacing=0)
 
   def _mode(self) -> str:
@@ -174,7 +171,7 @@ class WhiskersLayout(Widget):
   def _model_description(self) -> str:
     return tr("Auto follows the route with comma's experimental route model while a destination is set, and uses the stock model otherwise. " +
               "The route model can steer into turns and exits, including wrong ones: watch every maneuver. " +
-              "Switching models only happens while openpilot is disengaged.") + " " + tr(RESTART)
+              "Switching models only happens while WhiskersPilot is disengaged.") + " " + tr(RESTART)
 
   def _model_status(self) -> str:
     if self._status is None:
@@ -197,17 +194,17 @@ class WhiskersLayout(Widget):
 
   @staticmethod
   def _strong_braking_description() -> str:
-    text = tr("openpilot brakes at up to 3.5 m/s², a firm stop. With this on it may brake at up to 6 m/s², close to a panic stop, but only when " +
+    text = tr("WhiskersPilot brakes at up to 3.5 m/s², a firm stop. With this on it may brake at up to 6 m/s², close to a panic stop, but only when " +
               "nothing less avoids the car ahead; everything else drives as before. How your brakes answer to it has not been checked on a car: " +
               "try it on an empty lot first.") + " " + tr(RESTART)
     if ui_state.CP is not None and not can_brake_harder(ui_state.CP):
-      text += " " + tr("It does nothing on your car as it is set up now: openpilot has to control the speed.")
+      text += " " + tr("It does nothing on your car as it is set up now: WhiskersPilot has to control the speed.")
     return text
 
   @staticmethod
   def _needs_blind_spot_sensors() -> str:
     if ui_state.CP is not None and not has_blind_spot_sensors(ui_state.CP):
-      return " " + tr("openpilot can't read blind spot sensors on your car, so it still needs a nudge of the wheel.")
+      return " " + tr("WhiskersPilot can't read blind spot sensors on your car, so it still needs a nudge of the wheel.")
     return ""
 
   def _auto_lane_change_description(self) -> str:
@@ -219,13 +216,13 @@ class WhiskersLayout(Widget):
     return text + self._needs_blind_spot_sensors()
 
   def _route_lane_change_description(self) -> str:
-    return tr("When your route needs another lane, openpilot asks for your turn signal and then changes lanes by itself, one lane at a time. " +
+    return tr("When your route needs another lane, WhiskersPilot asks for your turn signal and then changes lanes by itself, one lane at a time. " +
               "Signal the other way to decline. It moves left for the route only on highways.") + self._needs_blind_spot_sensors()
 
   def _turn_signals_description(self) -> str:
     if ui_state.CP is not None and turn_signals_supported(ui_state.CP):
-      return tr("openpilot puts your turn signal on for the route's turns and lane changes.")
-    return tr("Reminds you to signal for the route's turns. openpilot has no known way to work your car's turn signals by itself.")
+      return tr("WhiskersPilot puts your turn signal on for the route's turns and lane changes.")
+    return tr("Reminds you to signal for the route's turns. WhiskersPilot has no known way to work your car's turn signals by itself.")
 
   def _on_dm(self, state: bool):
     self._params.put_bool("WhiskersDriverMonitoring", state, block=True)
@@ -237,7 +234,6 @@ class WhiskersLayout(Widget):
     self._has_map = bool(candidates(self._params))
     self._model.action_item.set_selected_button(MODES.index(self._mode()))
     self._dm.action_item.set_state(self._params.get_bool("WhiskersDriverMonitoring"))
-    self._os_download.action_item.set_state(self._params.get_bool("WhiskersOsDownload"))
     self._strong_braking.action_item.set_state(self._params.get_bool("WhiskersStrongBraking"))
     for param, item in self._lane_changes.items():
       item.action_item.set_state(self._params.get_bool(param))
@@ -245,6 +241,101 @@ class WhiskersLayout(Widget):
 
   def _render(self, rect: rl.Rectangle):
     self._scroller.render(rect)
+
+
+class SetupSteps(Widget):
+  """The setup card's checklist, which leaves the home screen once it is done."""
+
+  def __init__(self):
+    super().__init__()
+    self._params = Params()
+    self.status = current_status(self._params)
+    self.set_rect(rl.Rectangle(0, 0, 0, 660))
+
+  def set_parent_rect(self, parent_rect: rl.Rectangle):
+    super().set_parent_rect(parent_rect)
+    self._rect.width = parent_rect.width
+
+  def show_event(self):
+    super().show_event()
+    self.status = current_status(self._params)
+
+  def _render(self, rect: rl.Rectangle):
+    draw_steps(self.status.steps, rect.x + 20, rect.y + 40, rect.width - 40, rect.height - 60)
+
+
+class SetupLayout(Widget):
+  def __init__(self):
+    super().__init__()
+    self._params = Params()
+    self._os_download = toggle_item(lambda: tr("Operating System Downloads"), lambda: tr(
+      "WhiskersPilot updates come from GitHub. Now and then one needs a newer version of comma's operating system, which only comma's file " +
+      "server has. Off: such an update waits and you get a message. On: the device downloads it. Nothing about you or the device is sent along."),
+      self._params.get_bool("WhiskersOsDownload"), callback=lambda state: self._params.put_bool("WhiskersOsDownload", state, block=True))
+    self._steps = SetupSteps()
+    self._scroller = Scroller([
+      self._steps,
+      self._os_download,
+      text_item(lambda: tr("comma's Servers"), lambda: tr("Off"), lambda: tr(
+        "This device doesn't register with comma, sign in, or send it anything, so comma connect and prime don't work with it. " +
+        "There is no setting that turns this on.")),
+    ], line_separator=True, spacing=0)
+
+  def show_event(self):
+    super().show_event()
+    self._os_download.action_item.set_state(self._params.get_bool("WhiskersOsDownload"))
+    self._scroller.show_event()
+
+  def _render(self, rect: rl.Rectangle):
+    self._scroller.render(rect)
+
+
+class WhiskersTab(IntEnum):
+  DRIVING = 0
+  NAVIGATION = 1
+  SETUP = 2
+
+
+class WhiskersLayout(Widget):
+  """The logo and the tabs, then the chosen tab."""
+  LOGO_SIZE = 130
+  HEADER_HEIGHT = 180
+  TAB_WIDTH, TAB_HEIGHT, TAB_GAP = 290, 100, 16
+  LABELS = {WhiskersTab.DRIVING: tr_noop("Driving"), WhiskersTab.NAVIGATION: tr_noop("Navigation"), WhiskersTab.SETUP: tr_noop("Setup")}
+
+  def __init__(self):
+    super().__init__()
+    self.tab = WhiskersTab.DRIVING
+    self.tabs: dict[WhiskersTab, Widget] = {WhiskersTab.DRIVING: DrivingLayout(), WhiskersTab.NAVIGATION: NavigationLayout(), WhiskersTab.SETUP: SetupLayout()}
+    self._logo = gui_app.texture(theme.LOGO, self.LOGO_SIZE, self.LOGO_SIZE)
+    self._buttons = {tab: self._child(Button(lambda label=label: tr(label), lambda tab=tab: self.set_tab(tab), font_size=46, border_radius=50))
+                     for tab, label in self.LABELS.items()}
+
+  def set_tab(self, tab: WhiskersTab) -> None:
+    if tab != self.tab:
+      self.tabs[self.tab].hide_event()
+      self.tab = tab
+      self.tabs[tab].show_event()
+
+  def show_event(self):
+    super().show_event()
+    self.tabs[self.tab].show_event()
+
+  def hide_event(self):
+    super().hide_event()
+    self.tabs[self.tab].hide_event()
+
+  def _render(self, rect: rl.Rectangle):
+    rl.draw_texture_v(self._logo, rl.Vector2(rect.x + 20, rect.y + 20), rl.WHITE)
+    x = rect.x + 20 + self.LOGO_SIZE + 30
+    tabs_width = len(self._buttons) * (self.TAB_WIDTH + self.TAB_GAP) - self.TAB_GAP
+    gui_label(rl.Rectangle(x, rect.y + 28, rect.width - tabs_width - (x - rect.x) - 20, 70), FORK_NAME, 50, theme.TEXT, FontWeight.BOLD)
+    gui_label(rl.Rectangle(x, rect.y + 94, 400, 50), FORK_VERSION, 38, theme.SOFT)
+    left = rect.x + rect.width - tabs_width
+    for i, (tab, button) in enumerate(self._buttons.items()):
+      button.set_button_style(ButtonStyle.PRIMARY if tab == self.tab else ButtonStyle.NORMAL)
+      button.render(rl.Rectangle(left + i * (self.TAB_WIDTH + self.TAB_GAP), rect.y + 35, self.TAB_WIDTH, self.TAB_HEIGHT))
+    self.tabs[self.tab].render(rl.Rectangle(rect.x, rect.y + self.HEADER_HEIGHT, rect.width, rect.height - self.HEADER_HEIGHT))
 
 
 assert MODES == ("auto", STOCK, KNAV)

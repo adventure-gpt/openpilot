@@ -2,24 +2,28 @@ import time
 import raylib_nb as rl
 from enum import IntEnum
 from openpilot.common.params import Params
-from openpilot.whiskers.policy import FORK_NAME, comma_servers_allowed
+from openpilot.whiskers import theme
+from openpilot.whiskers.policy import FORK_NAME, FORK_VERSION, comma_servers_allowed
 from openpilot.selfdrive.ui.widgets.offroad_alerts import UpdateAlert, OffroadAlert
 from openpilot.selfdrive.ui.widgets.prime import PrimeWidget
 from openpilot.selfdrive.ui.widgets.setup import SetupWidget
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers.home_card import DrivesCard, NavigationCard
+from openpilot.selfdrive.ui.whiskers.setup_card import SetupCard
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos, TextAlignment
 from openpilot.system.ui.lib.multilang import tr, trn
 from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.widgets import Widget
 
-HEADER_HEIGHT = 80
+HEADER_HEIGHT = 110  # WhiskersPilot: room for the logo
+LOGO_SIZE = 110
 HEAD_BUTTON_FONT_SIZE = 40
 CONTENT_MARGIN = 40
 SPACING = 25
-RIGHT_COLUMN_WIDTH = 750
+RIGHT_COLUMN_WIDTH = 640  # WhiskersPilot: 750
 REFRESH_INTERVAL = 10.0
+SETUP_REFRESH_INTERVAL = 2.0  # WhiskersPilot: it answers to plugging the device in
 
 
 class HomeLayoutState(IntEnum):
@@ -53,13 +57,18 @@ class HomeLayout(Widget):
     self.left_column_rect = rl.Rectangle(0, 0, 0, 0)
     self.right_column_rect = rl.Rectangle(0, 0, 0, 0)
 
-    self.update_notif_rect = rl.Rectangle(0, 0, 200, HEADER_HEIGHT - 10)
-    self.alert_notif_rect = rl.Rectangle(0, 0, 220, HEADER_HEIGHT - 10)
+    self.update_notif_rect = rl.Rectangle(0, 0, 200, 80)
+    self.alert_notif_rect = rl.Rectangle(0, 0, 220, 80)
 
     self._prime_widget = PrimeWidget()
     self._navigation_card = NavigationCard()  # WhiskersPilot
     self._setup_widget = SetupWidget()
     self._drives_card = DrivesCard()  # WhiskersPilot
+    self._setup_card = SetupCard()
+    self._last_setup_refresh = 0.0
+    self._logo = gui_app.texture(theme.LOGO, LOGO_SIZE, LOGO_SIZE)
+    self._background = gui_app.texture(theme.BACKGROUND)
+    self._brand_width = 0.0
 
     self._setup_callbacks()
 
@@ -87,7 +96,11 @@ class HomeLayout(Widget):
     if current_time - self.last_refresh >= REFRESH_INTERVAL:
       self._refresh()
       self.last_refresh = current_time
+    if self._setup_card.status.shown and current_time - self._last_setup_refresh >= SETUP_REFRESH_INTERVAL:
+      self._setup_card.refresh()
+      self._last_setup_refresh = current_time
 
+    rl.draw_texture_pro(self._background, rect, rect, rl.Vector2(0, 0), 0, rl.WHITE)  # WhiskersPilot: as large as the screen
     self._render_header()
 
     # Render content based on current state
@@ -118,12 +131,14 @@ class HomeLayout(Widget):
       self.content_rect.x + left_width + SPACING, self.content_rect.y, RIGHT_COLUMN_WIDTH, self.content_rect.height
     )
 
-    self.update_notif_rect.x = self.header_rect.x
-    self.update_notif_rect.y = self.header_rect.y + (self.header_rect.height - 60) // 2
+    # WhiskersPilot: after the logo and the name
+    self._brand_width = LOGO_SIZE + 28 + measure_text_cached(gui_app.font(FontWeight.BOLD), FORK_NAME, 64).x + 44
+    self.update_notif_rect.x = self.header_rect.x + self._brand_width
+    self.update_notif_rect.y = self.header_rect.y + (self.header_rect.height - self.update_notif_rect.height) // 2
 
-    notif_x = self.header_rect.x + (220 if self.update_available else 0)
+    notif_x = self.update_notif_rect.x + (220 if self.update_available else 0)
     self.alert_notif_rect.x = notif_x
-    self.alert_notif_rect.y = self.header_rect.y + (self.header_rect.height - 60) // 2
+    self.alert_notif_rect.y = self.header_rect.y + (self.header_rect.height - self.alert_notif_rect.height) // 2
 
   def _handle_mouse_release(self, mouse_pos: MousePos):
     super()._handle_mouse_release(mouse_pos)
@@ -136,28 +151,33 @@ class HomeLayout(Widget):
   def _render_header(self):
     font = gui_app.font(FontWeight.MEDIUM)
 
-    version_text_width = self.header_rect.width
+    # WhiskersPilot
+    rl.draw_texture_v(self._logo, rl.Vector2(self.header_rect.x, self.header_rect.y), rl.WHITE)
+    name_rect = rl.Rectangle(self.header_rect.x + LOGO_SIZE + 28, self.header_rect.y, self._brand_width, self.header_rect.height)
+    gui_label(name_rect, FORK_NAME, 64, theme.TEXT, FontWeight.BOLD)
+
+    version_text_width = self.header_rect.width - self._brand_width
 
     # Update notification button
     if self.update_available:
       version_text_width -= self.update_notif_rect.width
 
       # Highlight if currently viewing updates
-      highlight_color = rl.Color(75, 95, 255, 255) if self.current_state == HomeLayoutState.UPDATE else rl.Color(54, 77, 239, 255)
+      highlight_color = theme.CYAN_PRESSED if self.current_state == HomeLayoutState.UPDATE else theme.CYAN
       rl.draw_rectangle_rounded(self.update_notif_rect, 0.3, 10, highlight_color)
 
       text = tr("UPDATE")
       text_size = measure_text_cached(font, text, HEAD_BUTTON_FONT_SIZE)
       text_x = self.update_notif_rect.x + (self.update_notif_rect.width - text_size.x) // 2
       text_y = self.update_notif_rect.y + (self.update_notif_rect.height - text_size.y) // 2
-      rl.draw_text_ex(font, text, rl.Vector2(int(text_x), int(text_y)), HEAD_BUTTON_FONT_SIZE, 0, rl.WHITE)
+      rl.draw_text_ex(font, text, rl.Vector2(int(text_x), int(text_y)), HEAD_BUTTON_FONT_SIZE, 0, theme.ON_CYAN)
 
     # Alert notification button
     if self.alert_count > 0:
       version_text_width -= self.alert_notif_rect.width
 
       # Highlight if currently viewing alerts
-      highlight_color = rl.Color(255, 70, 70, 255) if self.current_state == HomeLayoutState.ALERTS else rl.Color(226, 44, 44, 255)
+      highlight_color = theme.RED_PRESSED if self.current_state == HomeLayoutState.ALERTS else theme.RED
       rl.draw_rectangle_rounded(self.alert_notif_rect, 0.3, 10, highlight_color)
 
       alert_text = trn("{} ALERT", "{} ALERTS", self.alert_count).format(self.alert_count)
@@ -172,11 +192,23 @@ class HomeLayout(Widget):
 
     version_rect = rl.Rectangle(self.header_rect.x + self.header_rect.width - version_text_width, self.header_rect.y,
                                 version_text_width, self.header_rect.height)
-    gui_label(version_rect, self._version_text, 48, rl.WHITE, alignment=TextAlignment.RIGHT)
+    gui_label(version_rect, self._version_text, 36, theme.SOFT, alignment=TextAlignment.RIGHT)
 
   def _render_home_content(self):
+    if self._setup_card.status.shown and self._notification_image is None:  # WhiskersPilot
+      self._render_setup()
+      return
     self._render_left_column()
     self._render_right_column()
+
+  def _render_setup(self):
+    """WhiskersPilot: setup comes first until it is done, with navigation and the drives beside it."""
+    self._setup_card.render(self.left_column_rect)
+    right = self.right_column_rect
+    cards = [self._navigation_card, self._drives_card] if ui_state.navigation_enabled else [self._drives_card]
+    height = (right.height - (len(cards) - 1) * SPACING) / len(cards)
+    for i, card in enumerate(cards):
+      card.render(rl.Rectangle(right.x, right.y + i * (height + SPACING), right.width, height))
 
   def _render_update_view(self):
     self.update_alert.render(self.content_rect)
@@ -202,6 +234,7 @@ class HomeLayout(Widget):
     self._version_text = self._get_version_text()
     self._navigation_card.refresh()
     self._drives_card.refresh()
+    self._setup_card.refresh()
     update_available = self.update_alert.refresh()
     alert_count = self.offroad_alert.refresh()
     alerts_present = alert_count > 0
@@ -223,6 +256,4 @@ class HomeLayout(Widget):
     self._notification_image = notifications[0]["image"] if notifications and comma_servers_allowed() else None  # WhiskersPilot
 
   def _get_version_text(self) -> str:
-    brand = FORK_NAME  # WhiskersPilot
-    description = self.params.get("UpdaterCurrentDescription")
-    return f"{brand} {description}" if description else brand
+    return self.params.get("UpdaterCurrentDescription") or FORK_VERSION  # WhiskersPilot: the name is next to the logo

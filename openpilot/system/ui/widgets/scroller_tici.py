@@ -2,9 +2,10 @@ import raylib_nb as rl
 from collections.abc import Sequence
 from openpilot.system.ui.lib.scroll_panel import GuiScrollPanel
 from openpilot.system.ui.widgets import Widget
+from openpilot.whiskers import theme
 
 ITEM_SPACING = 40
-LINE_COLOR = rl.GRAY
+LINE_COLOR = theme.LINE
 LINE_PADDING = 40
 
 

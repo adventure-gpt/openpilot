@@ -8,6 +8,7 @@ from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos, F
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
+from openpilot.whiskers import theme
 from openpilot.whiskers.policy import comma_servers_allowed
 
 SIDEBAR_WIDTH = 300
@@ -25,16 +26,16 @@ NetworkType = log.DeviceState.NetworkType
 
 # Color scheme
 class Colors:
-  WHITE = rl.WHITE
-  GRAY = rl.Color(84, 84, 84, 255)
+  WHITE = theme.TEXT
+  GRAY = theme.LINE
 
   # Status colors
-  GOOD = rl.WHITE
-  WARNING = rl.Color(218, 202, 37, 255)
-  DANGER = rl.Color(201, 34, 49, 255)
+  GOOD = theme.CYAN
+  WARNING = theme.AMBER
+  DANGER = theme.RED
 
   # UI elements
-  METRIC_BORDER = rl.Color(255, 255, 255, 85)
+  METRIC_BORDER = theme.LINE
   BUTTON_NORMAL = rl.WHITE
   BUTTON_PRESSED = rl.Color(255, 255, 255, 166)
 
@@ -75,9 +76,10 @@ class Sidebar(Widget):
       self._connect_status = MetricData(tr_noop("COMMA"), tr_noop("OFF"), Colors.GOOD)
     self._recording_audio = False
 
-    self._home_img = gui_app.texture("images/button_home.png", HOME_BTN.width, HOME_BTN.height)
+    self._home_img = gui_app.texture(theme.OFF_BADGE)  # WhiskersPilot: parked, in the place of comma's logo
+    self._background = gui_app.texture(theme.BACKGROUND)
     self._flag_img = gui_app.texture("images/button_flag.png", HOME_BTN.width, HOME_BTN.height)
-    self._settings_img = gui_app.texture("images/button_settings.png", SETTINGS_BTN.width, SETTINGS_BTN.height)
+    self._settings_img = gui_app.texture("icons/settings.png", 70, 70)  # WhiskersPilot: on a button of its own color
     self._mic_img = gui_app.texture("icons/microphone.png", 30, 30)
     self._mic_indicator_rect = rl.Rectangle(0, 0, 0, 0)
     self._font_regular = gui_app.font(FontWeight.NORMAL)
@@ -96,7 +98,11 @@ class Sidebar(Widget):
 
   def _render(self, rect: rl.Rectangle):
     # Background
-    rl.draw_rectangle_rec(rect, rl.BLACK)
+    if ui_state.started:
+      rl.draw_rectangle_rec(rect, rl.BLACK)
+    else:  # WhiskersPilot: the home screen's picture goes on behind it
+      rl.draw_texture_pro(self._background, rect, rect, rl.Vector2(0, 0), 0, rl.WHITE)
+      rl.draw_rectangle_rec(rect, rl.Color(theme.INK.r, theme.INK.g, theme.INK.b, 120))
 
     self._draw_buttons(rect)
     self._draw_network_indicator(rect)
@@ -162,15 +168,17 @@ class Sidebar(Widget):
 
     # Settings button
     settings_down = mouse_down and rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), SETTINGS_BTN)
-    tint = Colors.BUTTON_PRESSED if settings_down else Colors.BUTTON_NORMAL
-    rl.draw_texture_ex(self._settings_img, rl.Vector2(SETTINGS_BTN.x, SETTINGS_BTN.y), 0.0, 1.0, tint)
+    theme.card(SETTINGS_BTN, theme.RAISED_PRESSED if settings_down else theme.RAISED)
+    rl.draw_texture_v(self._settings_img, rl.Vector2(SETTINGS_BTN.x + (SETTINGS_BTN.width - self._settings_img.width) / 2,
+                                                     SETTINGS_BTN.y + (SETTINGS_BTN.height - self._settings_img.height) / 2), Colors.WHITE)
 
     # Home/Flag button
     flag_pressed = mouse_down and rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), HOME_BTN)
     button_img = self._flag_img if ui_state.started else self._home_img
 
     tint = Colors.BUTTON_PRESSED if (ui_state.started and flag_pressed) else Colors.BUTTON_NORMAL
-    rl.draw_texture_ex(button_img, rl.Vector2(HOME_BTN.x, HOME_BTN.y), 0.0, 1.0, tint)
+    x, y = HOME_BTN.x + (HOME_BTN.width - button_img.width) / 2, HOME_BTN.y + (HOME_BTN.height - button_img.height) / 2
+    rl.draw_texture_ex(button_img, rl.Vector2(x, y), 0.0, 1.0, tint)
 
     # Microphone button
     if self._recording_audio:

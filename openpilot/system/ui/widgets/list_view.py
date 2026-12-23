@@ -12,14 +12,15 @@ from openpilot.system.ui.widgets.button import (Button, ButtonStyle, BUTTON_TEXT
 from openpilot.system.ui.widgets.toggle import Toggle, WIDTH as TOGGLE_WIDTH, HEIGHT as TOGGLE_HEIGHT
 from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.widgets.html_render import HtmlRenderer, ElementType
+from openpilot.whiskers import theme
 
 ITEM_BASE_WIDTH = 600
 ITEM_BASE_HEIGHT = 170
 ITEM_PADDING = 20
 ITEM_TEXT_FONT_SIZE = 50
-ITEM_TEXT_COLOR = rl.WHITE
-ITEM_TEXT_VALUE_COLOR = rl.Color(170, 170, 170, 255)
-ITEM_DESC_TEXT_COLOR = rl.Color(128, 128, 128, 255)
+ITEM_TEXT_COLOR = theme.TEXT
+ITEM_TEXT_VALUE_COLOR = theme.SOFT
+ITEM_DESC_TEXT_COLOR = theme.SOFT
 ITEM_DESC_FONT_SIZE = 40
 ITEM_DESC_V_OFFSET = 140
 RIGHT_ITEM_PADDING = 20
@@ -238,14 +239,14 @@ class MultipleButtonAction(ItemAction):
 
       # Button colors
       if is_selected:
-        bg_color = rl.Color(51, 171, 76, 255)  # Green
+        bg_color = theme.CYAN
       elif is_pressed:
         bg_color = BUTTON_PRESSED_BACKGROUND_COLORS[ButtonStyle.PILL]
       else:
         bg_color = BUTTON_BACKGROUND_COLORS[ButtonStyle.PILL]
 
       if not self.enabled:
-        bg_color = rl.Color(bg_color.r, bg_color.g, bg_color.b, BUTTON_DISABLED_BACKGROUND_COLORS[ButtonStyle.PILL].a)
+        bg_color = theme.CYAN_OFF if is_selected else rl.Color(bg_color.r, bg_color.g, bg_color.b, BUTTON_DISABLED_BACKGROUND_COLORS[ButtonStyle.PILL].a)
 
       # Draw button
       rl.draw_rectangle_rounded(button_rect, 1.0, 20, bg_color)
@@ -255,7 +256,10 @@ class MultipleButtonAction(ItemAction):
       text_size = measure_text_cached(self._font, text, 40)
       text_x = button_x + (self.button_width - text_size.x) / 2
       text_y = button_y + (BUTTON_HEIGHT - text_size.y) / 2
-      text_color = BUTTON_TEXT_COLOR[ButtonStyle.PILL] if self.enabled else BUTTON_DISABLED_TEXT_COLORS[ButtonStyle.PILL]
+      if self.enabled:
+        text_color = BUTTON_TEXT_COLOR[ButtonStyle.PRIMARY if is_selected else ButtonStyle.PILL]
+      else:
+        text_color = theme.SOFT if is_selected else BUTTON_DISABLED_TEXT_COLORS[ButtonStyle.PILL]
       rl.draw_text_ex(self._font, text, rl.Vector2(text_x, text_y), 40, 0, text_color)
 
   def _handle_mouse_release(self, mouse_pos: MousePos):

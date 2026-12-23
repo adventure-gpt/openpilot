@@ -1,4 +1,4 @@
-"""The cards on the 3X home screen (WhiskersPilot): navigation, and where the drives are."""
+"""The cards on the 3X home screen (WhiskersPilot): navigation, and where the drives are. Setup has its own, setup_card.py."""
 from __future__ import annotations
 
 import raylib_nb as rl
@@ -15,21 +15,40 @@ from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.label import gui_label
+from openpilot.whiskers import theme
 
-PADDING = 70
+PADDING = 60
+SMALL_PADDING = 44
 BUTTON_HEIGHT = 150
 GAP = 30
 
 
+def draw_paragraphs(paragraphs, x: float, y: float, width: float, size: int, bottom: float) -> None:
+  """As many lines as fit above the bottom."""
+  font = gui_app.font(FontWeight.NORMAL)
+  for text in paragraphs:
+    for line in wrap_text(font, text, size, int(width)):
+      if y + size * FONT_SCALE > bottom:
+        return
+      rl.draw_text_ex(font, line, rl.Vector2(x, y), size, 0, theme.SOFT)
+      y += size * FONT_SCALE
+    y += size * 0.7
+
+
 class NavigationCard(Widget):
+  """Large once setup is done, and small beside the setup card until then."""
+
   def __init__(self):
     super().__init__()
     self._params = Params()
     self._places: dict[str, dict] = {}
     self._current: dict | None = None
-    self._search = self._child(Button(lambda: tr("End Route") if self._current else tr("Search"), self._on_search, button_style=ButtonStyle.PRIMARY))
-    self._phone = self._child(Button(lambda: tr("Use Phone"), lambda: gui_app.push_widget(PhoneDialog(self._params))))
-    self._favorites = {slot: self._child(Button(label, lambda s=slot: self._go(self._places[s]))) for slot, label in
+    self._pin = gui_app.texture(theme.PIN)
+    self._small_pin = gui_app.texture(theme.PIN, 82, 110)
+    self._search = self._child(Button(lambda: tr("End Route") if self._current else tr("Search"), self._on_search, button_style=ButtonStyle.PRIMARY,
+                                      font_size=50))
+    self._phone = self._child(Button(lambda: tr("Use Phone"), lambda: gui_app.push_widget(PhoneDialog(self._params)), font_size=50))
+    self._favorites = {slot: self._child(Button(label, lambda s=slot: self._go(self._places[s]), font_size=50)) for slot, label in
                        (('home', lambda: tr("Home")), ('work', lambda: tr("Work")))}
     self.refresh()
 
@@ -51,22 +70,36 @@ class NavigationCard(Widget):
       open_search(self._go)
 
   def _render(self, rect: rl.Rectangle):
-    rl.draw_rectangle_rounded(rect, 0.025, 10, rl.Color(24, 30, 35, 255))
-    x, width = rect.x + PADDING, rect.width - 2 * PADDING
+    theme.card(rect)
+    small = rect.height < 600
+    padding, height, gap = (SMALL_PADDING, 112, 20) if small else (PADDING, BUTTON_HEIGHT, GAP)
+    x, width = rect.x + padding, rect.width - 2 * padding
+    pin = self._small_pin if small else self._pin
+    rl.draw_texture_v(pin, rl.Vector2(rect.x + rect.width - padding - pin.width, rect.y + padding - 8), rl.WHITE)
     title = display_text(destinations.label(self._current)) if self._current else tr("Where to?")
     detail = tr("Starts when you drive off") if self._current else tr("Directions and route following")
-    gui_label(rl.Rectangle(x, rect.y + 60, width, 110), title, 96, rl.WHITE, FontWeight.BOLD)
-    gui_label(rl.Rectangle(x, rect.y + 180, width, 70), detail, 50, rl.Color(190, 198, 204, 255))
+    text_width = width - pin.width - 30
+    if small:
+      gui_label(rl.Rectangle(x, rect.y + padding, text_width, 80), title, 60, theme.TEXT, FontWeight.BOLD)
+      draw_paragraphs((detail,), x, rect.y + padding + 88, text_width, 36, rect.y + padding + 190)
+    else:
+      gui_label(rl.Rectangle(x, rect.y + 48, text_width, 110), title, 96, theme.TEXT, FontWeight.BOLD)
+      theme.brand_line(x, rect.y + 174, 170, 6)
+      gui_label(rl.Rectangle(x, rect.y + 204, text_width, 70), detail, 48, theme.SOFT)
+      if not self._places and not self._current:
+        hint = tr("Save Home and Work in Settings, Whiskers, and one tap starts the route.")
+        draw_paragraphs((hint,), x, rect.y + 400, width, 40, rect.y + rect.height - 260)
     rows = [[self._search, self._phone]]
     favorites = [self._favorites[slot] for slot in destinations.FAVORITE_SLOTS if slot in self._places]
     if favorites and not self._current:
       rows.append(favorites)
-    y = rect.y + rect.height - PADDING - len(rows) * BUTTON_HEIGHT - (len(rows) - 1) * GAP
+    y = rect.y + rect.height - padding - len(rows) * height - (len(rows) - 1) * gap
     for row in rows:
-      w = (width - GAP) / 2
+      w = (width - (len(row) - 1) * gap) / len(row)
       for i, button in enumerate(row):
-        button.render(rl.Rectangle(x + i * (w + GAP), y, w, BUTTON_HEIGHT))
-      y += BUTTON_HEIGHT + GAP
+        button._label.set_font_size(42 if small else 50)
+        button.render(rl.Rectangle(x + i * (w + gap), y, w, height))
+      y += height + gap
 
 
 class DrivesCard(Widget):
@@ -81,14 +114,14 @@ class DrivesCard(Widget):
     self._free = get_available_bytes(default=0)
 
   def _render(self, rect: rl.Rectangle):
-    rl.draw_rectangle_rounded(rect, 0.03, 10, rl.Color(24, 30, 35, 255))
-    x, width = rect.x + PADDING, rect.width - 2 * PADDING
-    gui_label(rl.Rectangle(x, rect.y + 60, width, 90), tr("Your Drives"), 75, rl.WHITE, FontWeight.BOLD)
-    y = rect.y + 180
-    font = gui_app.font(FontWeight.NORMAL)
-    for text in (tr("They stay on this device until you copy them to a computer. Nothing is sent to comma."),
-                 tr("{} GB free. When it runs low, the oldest drives are deleted.").format(round(self._free / 1e9))):
-      for line in wrap_text(font, text, 50, int(width)):
-        rl.draw_text_ex(font, line, rl.Vector2(x, y), 50, 0, rl.Color(190, 198, 204, 255))
-        y += 50 * FONT_SCALE
-      y += 40
+    theme.card(rect)
+    small = rect.height < 600
+    padding = SMALL_PADDING if small else PADDING
+    x, width = rect.x + padding, rect.width - 2 * padding
+    free = tr("{} GB free").format(round(self._free / 1e9))
+    gui_label(rl.Rectangle(x, rect.y + padding - 8, width, 80), tr("Your Drives"), 60 if small else 72, theme.TEXT, FontWeight.BOLD)
+    gui_label(rl.Rectangle(x, rect.y + padding + 76, width, 60), free, 40 if small else 48, theme.CYAN, FontWeight.MEDIUM)
+    paragraphs = [tr("They stay on this device until you copy them to a computer. Nothing is sent to comma.")]
+    if not small:
+      paragraphs.append(tr("When space runs low, the oldest drives are deleted."))
+    draw_paragraphs(paragraphs, x, rect.y + padding + (150 if small else 170), width, 36 if small else 46, rect.y + rect.height - 20)

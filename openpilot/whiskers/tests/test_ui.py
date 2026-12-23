@@ -103,6 +103,27 @@ class TestTileLoader(unittest.TestCase):
     assert not loader._thread.is_alive()
 
 
+class TestSettings(unittest.TestCase):
+  def test_every_setting_has_a_place(self):
+    """Each param of this fork that is meant to be chosen on the screen."""
+    source = (Path(BASEDIR) / "openpilot/selfdrive/ui/whiskers/settings.py").read_text()
+    for param in ("WhiskersDrivingModel", "WhiskersAutoLaneChange", "WhiskersRouteLaneChange", "WhiskersTurnSignals", "WhiskersStrongBraking",
+                  "WhiskersDriverMonitoring", "WhiskersOsDownload", "NavigationEnabled", "NavRoutingProvider"):
+      assert f'"{param}"' in source, param
+    shell = (Path(BASEDIR) / "openpilot/selfdrive/ui/layouts/settings/settings.py").read_text()
+    assert "PanelType.WHISKERS: PanelInfo(" in shell and "NAVIGATION" not in shell
+
+
+class TestArtwork(unittest.TestCase):
+  def test_images_are_images(self):
+    """Not LFS pointers: the objects would have to be in comma's bucket, and the screen would stay black on the device."""
+    from openpilot.whiskers import theme
+    names = [value for name, value in vars(theme).items() if name.isupper() and isinstance(value, str)]
+    assert len(names) >= 7
+    for name in names:
+      assert (Path(BASEDIR) / "openpilot/selfdrive/assets" / name).read_bytes().startswith(b"\x89PNG"), name
+
+
 class TestScreens(unittest.TestCase):
   def test_every_screen_renders(self):
     with tempfile.TemporaryDirectory() as out:
@@ -110,7 +131,7 @@ class TestScreens(unittest.TestCase):
       run = subprocess.run([sys.executable, os.path.join(BASEDIR, "openpilot/tools/whiskers/ui_shots.py"), out], env=env, capture_output=True, text=True,
                            timeout=120)
       assert run.returncode == 0, run.stderr[-3000:]
-      assert len(list(Path(out).glob("*.png"))) >= 11
+      assert len(list(Path(out).glob("*.png"))) >= 25
 
 
 if __name__ == "__main__":

@@ -21,10 +21,10 @@ DESCRIPTIONS = {
     "other than your own. A comma employee will NEVER ask you to add their GitHub username."
   ),
   'alpha_longitudinal': tr_noop(
-    "<b>WARNING: openpilot longitudinal control is in alpha for this car and may disable Automatic Emergency Braking (AEB).</b><br><br>" +
-    "On this car, openpilot defaults to the car's built-in ACC instead of openpilot's longitudinal control. " +
-    "Enable this to switch to openpilot longitudinal control. " +
-    "Changing this setting will restart openpilot if the car is powered on."
+    "<b>WARNING: WhiskersPilot longitudinal control is in alpha for this car and may disable Automatic Emergency Braking (AEB).</b><br><br>" +
+    "On this car, WhiskersPilot defaults to the car's built-in ACC instead of WhiskersPilot's longitudinal control. " +
+    "Enable this to switch to WhiskersPilot longitudinal control. " +
+    "Changing this setting will restart WhiskersPilot if the car is powered on."
   ),
 }
 
@@ -76,7 +76,7 @@ class DeveloperLayout(Widget):
     )
 
     self._alpha_long_toggle = toggle_item(
-      lambda: tr("openpilot Longitudinal Control (Alpha)"),
+      lambda: tr("WhiskersPilot Longitudinal Control (Alpha)"),
       description=lambda: tr(DESCRIPTIONS["alpha_longitudinal"]),
       initial_state=self._params.get_bool("AlphaLongitudinalEnabled"),
       callback=self._on_alpha_long_enabled,

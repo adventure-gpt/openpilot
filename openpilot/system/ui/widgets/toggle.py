@@ -2,13 +2,14 @@ import raylib_nb as rl
 from collections.abc import Callable
 from openpilot.system.ui.lib.application import MousePos
 from openpilot.system.ui.widgets import Widget
+from openpilot.whiskers import theme
 
-ON_COLOR = rl.Color(51, 171, 76, 255)
-OFF_COLOR = rl.Color(0x39, 0x39, 0x39, 255)
+ON_COLOR = theme.CYAN
+OFF_COLOR = theme.RAISED
 KNOB_COLOR = rl.WHITE
-DISABLED_ON_COLOR = rl.Color(0x22, 0x77, 0x22, 255)  # Dark green when disabled + on
-DISABLED_OFF_COLOR = rl.Color(0x39, 0x39, 0x39, 255)
-DISABLED_KNOB_COLOR = rl.Color(0x88, 0x88, 0x88, 255)
+DISABLED_ON_COLOR = theme.CYAN_OFF
+DISABLED_OFF_COLOR = theme.RAISED
+DISABLED_KNOB_COLOR = theme.MUTED
 WIDTH, HEIGHT = 160, 80
 BG_HEIGHT = 60
 ANIMATION_SPEED = 8.0
