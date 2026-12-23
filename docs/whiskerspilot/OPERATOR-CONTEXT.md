@@ -52,7 +52,10 @@ context for the project, not a replacement for `BRIEF.md` or the research files.
 
 - Driver monitoring is disabled in this fork, deliberately, in the way Mr One's builds do it
   (see `RESEARCH-DM.md`). He wants no DM alerts/lockout. He understands the safety/legal/
-  insurance implications and the risk of comma-server bans; comma servers are optional.
+  insurance implications and the risk of comma-server bans.
+- He doesn't use comma connect and wants to be sure this build can't get him banned from it. So it has no contact with comma's servers
+  (2026-12-23, [NO-COMMA-SERVERS.md](NO-COMMA-SERVERS.md)).
+- He never wants to go through openpilot's training guide again, also not after a reinstall or factory reset (2026-12-23).
 - Panda safety limits are kept, except that he approved stronger braking on 2026-12-22, if it helps with stopped cars and changes nothing
   else ([BRAKING.md](BRAKING.md)).
 - He wants the Sonata's own AEB on while openpilot controls the speed, and accepts a large custom integration for it ([AEB.md](AEB.md)). Until then:

@@ -19,36 +19,45 @@ Power the 3X on at your desk with USB-C and check, on its stock software: the sc
 Wi-Fi, and Settings, Device, Driver Camera shows a picture. If something is broken, you want to know before you
 change the software.
 
+Then let the stock software bring itself up to date: Settings, Software, check, download and install, until it says it is up to date. That
+also updates the device's operating system (AGNOS, to 20.8 as of December 2026), and WhiskersPilot then doesn't have to fetch it from comma.
+
 ## 2. Install
 
 On the 3X, connected to Wi-Fi:
 
 1. Settings, Software, **Uninstall**. It reboots into setup.
-2. Choose **Custom Software**, scroll through the warning, and enter:
+2. Choose **Custom Software**, scroll through the warning, and enter, exactly like this:
 
    ```
-   installer.comma.ai/adventure-gpt/whiskerspilot
+   github.com/adventure-gpt/openpilot/raw/installer/w
    ```
 
-3. Leave it on Wi-Fi and power. It downloads about 650 MB, may update its operating system and reboot, then builds
-   itself. The build happens once and can take a long time, because two driving models are compiled on the device. A
-   progress bar means it is working.
-4. Accept the terms and go through the training guide.
+   This is comma's own installer, kept on your GitHub. `installer.comma.ai/adventure-gpt/whiskerspilot` installs the same thing, but tells
+   comma your device's serial number along with the name WhiskersPilot. Use it only if the GitHub address doesn't work.
+3. If the screen says **Update Required**, the operating system is older than 20.8. Tap Install: it fetches it from comma's file server,
+   without any ID, and reboots.
+4. Leave it on Wi-Fi and power. It downloads about 650 MB, then builds itself. The build happens once and can take a long time, because
+   two driving models are compiled on the device. A progress bar means it is working.
+5. Accept the terms. **There is no training guide**: not now, not after an update, a reinstall or a factory reset. The terms come up once per
+   installation. The guide also used to ask about recording the cabin camera. That stays off; it is in Settings, Toggles.
 
-It worked if the home screen says **WhiskersPilot** at the top and shows a "Where to?" card.
+It worked if the home screen says **WhiskersPilot** at the top and shows a "Where to?" card. On the left it says **COMMA OFF**: this build has
+no contact with comma's servers. What that means, and what you lose: [NO-COMMA-SERVERS.md](NO-COMMA-SERVERS.md).
 
 If the build fails, the error stays on screen. Take a photo of it; that is what Claude needs.
 
 ## 3. Check settings while parked
 
-- Settings, Whiskers: Driving Model is **Auto**, Driver Monitoring is off.
-- Settings, Developer: turn on SSH and add your GitHub username, so logs can be copied off later.
+- Settings, Whiskers: Driving Model is **Auto**, Driver Monitoring is off, comma's Servers says **Off**.
+- Settings, Developer: turn on SSH and add your GitHub username, `adventure-gpt`. The map and your drives are copied this way. The key for it is on
+  your PC (`.ssh\whiskerspilot_3x`) and on your GitHub account, and the commands below use it by themselves.
 - Settings, Navigation, **Set From Your Phone**: scan the code and search for an address.
 - On the same phone page, open **Mapbox** at the bottom and paste your token (it starts with `pk.`). It should then say
   "token saved". Routes will know about traffic and search will find businesses.
 - Leave the three lane change settings and Stronger Emergency Braking in Settings, Whiskers **off** for now. They come last, in steps 9 and 10.
-- Offline maps: see [NAVIGATION.md](NAVIGATION.md). Optional if the 3X is registered with comma, whose map it then uses. Without any map,
-  a lane change to the left always takes a nudge.
+- **Put the map on it.** Without one there are directions, but no map on the screen and no route following, and a lane change to the left always
+  takes a nudge. Two commands on the PC: [NAVIGATION.md](NAVIGATION.md#offline-maps).
 
 ## 4. Install in the car
 
@@ -58,7 +67,7 @@ through the windshield.
 Ignition on, parked, brake held:
 
 - [ ] The 3X wakes and shows the road.
-- [ ] No "Car Unrecognized" message. If there is one, stop here and copy the logs (step 11).
+- [ ] No "Car Unrecognized" message. If there is one, stop here and copy the logs (step 12).
 - [ ] No warning lights on the dash that weren't there before. A warning about forward safety is **expected** while
       openpilot longitudinal is on.
 - [ ] Settings, Whiskers, Route Model says **Ready**. Anything else is the reason it isn't; the car still drives on the
@@ -147,7 +156,20 @@ Two things to record for Claude, parked, engine on:
 It lets openpilot brake almost twice as hard when nothing less avoids the car ahead. Nobody knows yet whether the Sonata follows. The test on an
 empty road that answers it, and what to look for: [BRAKING.md](BRAKING.md#the-brake-test). Leave the setting off until it has been done.
 
-## 11. Getting data back to Claude
+## 11. Check that it leaves comma alone
+
+Once, any time after the installation, with the 3X on Wi-Fi:
+
+```
+ssh -i C:\Users\brobb\.ssh\whiskerspilot_3x comma@<address>
+cd /data/openpilot && sudo python3 openpilot/tools/whiskers/comma_check.py --minutes 10
+```
+
+Meanwhile use the 3X: search for a place, open the settings, check for updates. It lists every server the device contacts.
+
+- [ ] It ends with "no contact with comma's servers". If it names one, send Claude the list.
+
+## 12. Getting data back to Claude
 
 On the PC, with the 3X on the same Wi-Fi and SSH on (Settings, Network shows its address):
 
@@ -181,7 +203,8 @@ From simulation of this car's planner, control loop and limits (`openpilot/tools
 
 ## Going back to stock
 
-- Settings, Software, Uninstall, then enter `openpilot.comma.ai` as the custom software URL.
+- Settings, Software, Uninstall, then choose openpilot. Uninstall erases the device, including WhiskersPilot's drives, so there is nothing for
+  stock openpilot to upload. Copy the drives you want first. Stock openpilot registers with comma and shows its training guide.
 - If the device won't boot: https://flash.comma.ai on a computer restores it completely.
 - To drive the car without any of this, unplug the cable from the 3X with the ignition off. The factory systems come
   back on the next start. Check that the forward safety warning is gone.

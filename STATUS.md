@@ -1,9 +1,9 @@
 # WhiskersPilot status
 
-Last updated: 2026-12-22. Nothing here has been on a device or in a car yet.
+Last updated: 2026-12-23. Nothing here has been on a device or in a car yet.
 
 **Ready to install.** When the 3X arrives, follow [docs/whiskerspilot/DAY-ZERO.md](docs/whiskerspilot/DAY-ZERO.md).
-Install URL: `installer.comma.ai/adventure-gpt/whiskerspilot`
+Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`
 
 ## Base
 
@@ -19,12 +19,14 @@ upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openp
 | | State | Evidence, all off-car |
 |---|---|---|
 | Driver monitoring off | Done | dmonitoringd publishes a neutral, valid state; the DM model doesn't run while driving; the cabin camera isn't required. Unit, live-process and closed-loop tests: no DM alert, lockout or slowdown. Settings, Whiskers turns it back on. |
+| No contact with comma's servers | Done, no setting for it | No registration, sign-in, remote access, uploads, prime, pairing, notifications, or map, directions and GPS assistance through comma. The whole manager ran in a sealed network that records every server anything looks up, on a device that is registered, has prime and a file to upload: none of comma's, while upstream's behavior is caught with the same check. A second lock in every process refuses comma's host names, and a test fails when an upstream sync brings new network code. Recordings are marked so that stock openpilot, installed later, doesn't upload them. It drives without being registered. What is lost, what is outside the fork's control, and whether it can get the device banned: [NO-COMMA-SERVERS.md](docs/whiskerspilot/NO-COMMA-SERVERS.md). |
+| No training guide | Done | Never shown or waited for, whatever the device's storage says: after an installation, a factory reset (both start from empty storage), a lost or old setting, or a new version of the guide. The real 3X screens were clicked through from empty storage: the terms, once, then home. hardwared starts driving with only the terms accepted, and not without them. With upstream's behavior turned back on, the same tests see the guide and don't drive. The button to review it is gone from Settings, Device too. |
 | Release gate removed | Done | Developer toggles never hidden or cleared. The test fails against upstream's logic. |
 | openpilot longitudinal | On by default | Available and enabled for the Sonata's CarParams. Factory AEB is off while it is on, until the hardware of the next row is in. |
 | Factory AEB with openpilot longitudinal | Prototype, **needs hardware, not working in the car** | The radar has to stay on with only its cruise messages held back: by a gateway in its wires, or by panda if its wires move to the camera side. openpilot, panda and the simulated car handle both; the gateway's logic passed on 124 minutes of real Sonata messages, and its red panda firmware builds. No hardware has run it. What is needed from the operator, in order: [AEB.md](docs/whiskerspilot/AEB.md). |
 | Stronger Emergency Braking | Done, off by default | Up to 6 m/s² instead of 3.5, only when 3.5 doesn't avoid the car ahead. In 60 simulated late sightings of a stopped car it avoids 10 of 29 hits; whole-stack, a stopped car that appears 65 m ahead at 45 mph is hit at 4 to 7 mph instead of 27. Every ordinary drive is the same with it on and off. panda's 4,089 safety tests pass with full coverage, and it never blocked anything. Off by default because no log shows this car's brake controller following more than about 4 m/s². The brake test that settles it: [BRAKING.md](docs/whiskerspilot/BRAKING.md). |
 | Everything else unchanged | Verified | Process replay: car interface, controls and planner on 16 recorded cars, and all the other processes on two of them, one a Sonata. Identical to upstream except the startup alert's text. modeld with the stock model: identical, zero tolerance. |
-| Navigation | Done | Search on the 3X or a phone, routes without an account, offline maps, turn-by-turn panel, rerouting. Whole trips through the real navd, mapsd and screen, with a simulated GPS and a missed turn. |
+| Navigation | Done | Search on the 3X or a phone, routes without an account, offline maps (the only map now, since comma's isn't used), turn-by-turn panel, rerouting. Whole trips through the real navd, mapsd and screen, with a simulated GPS and a missed turn. |
 | Route following | Works off-car, experimental | comma's k-model runs in the real modeld. Between GPS fixes the map and the distance to the turn move on with the car, which makes up for most of a late GPS. Tested on recorded real intersections with right, wrong and no routes: the route changes what it plans, and a wrong route can lead it the wrong way. Results are private, see LAB.md. |
 | Lane change on the turn signal alone | Done, off by default | Needs working blind spot sensors, an empty blind spot, a visible lane, 40 mph and one second of signal; one lane per signal, and a signal from before engaging doesn't count; steering or signaling the other way cancels. To the left also needs a one-way road by the map, since the camera takes an oncoming lane for a lane. Unit tests with real messages, including hundreds of thousands of random frames checked against all of these rules. Closed loop, at full speed and with the real `roadd`: the car changes lanes on a signal and stays put on a two-way road; with the setting off it stays put too. On real highway video both driving models plan a lane change to the asked side. |
 | One-way roads from the map | Done | `roadd` finds the road under the car, with or without a route. Driven over every road of a city map with GPS errors of 2, 5 and 10 m: no two-way road was ever taken for a one-way one. On real drives it was right about every two-way road looked at. |
@@ -65,7 +67,10 @@ upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openp
 - Stronger Emergency Braking doesn't look behind the car.
 - The free OpenStreetMap routing has no live traffic. Mapbox does, with a token.
 - Navigation text is English only.
-- comma may refuse uploads or connect features from a build without driver monitoring. Driving doesn't depend on them.
+- No comma connect: drives exist only on the device until they are copied, and the oldest are deleted when it fills up.
+- No map and no route following until an offline map file is on the device. Directions work without.
+- An update that needs a newer version of comma's operating system waits until Settings, Whiskers, Operating System Downloads allows
+  fetching it from comma's file server.
 - MetaDrive doesn't start headless in this WSL. Upstream's own MetaDrive test is disabled too. `sim_drive.py` replaces it.
 - A fine-tuned model has not been through closed-loop training and is not for the car.
 

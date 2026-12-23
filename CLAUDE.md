@@ -48,7 +48,12 @@ instruction:
   A hidden map panel is not "navigation".
 - Training/fine-tuning, automated testing/replay/simulation, and an offline evaluation and
   training loop are part of the mission. Sensors/LiDAR are later-tier unless time allows.
-- Comma servers are optional; comma's "don't nerf DM" policy risk is accepted. NHTSA context:
+- **No comma servers** (2026-12-23): DM stays off, and a DM-off build never registers with, signs in to, uploads to or downloads through
+  comma's servers. `COMMA_SERVERS = False` in `openpilot/whiskers/policy.py` is a constant on purpose: no toggle, param or
+  environment variable. Don't re-enable DM or any of it. See `docs/whiskerspilot/NO-COMMA-SERVERS.md`; after an upstream sync, look at
+  whatever `test_comma_servers.py` flags.
+- **No training guide** (2026-12-23): never shown or required, also after a reinstall or factory reset. The terms stay.
+- comma's "don't nerf DM" policy risk is accepted. NHTSA context:
   stopped/slow-lead crashes are a known weak spot; make tests around them.
 - Lane-change assistance is approved and opt-in (all off by default): lane changes on the turn
   signal alone, lane changes for the route, and turn signals for the route where the car supports

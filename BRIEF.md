@@ -32,13 +32,15 @@ The full operator context and research are in `docs/whiskerspilot/` and `CLAUDE.
    - openpilot longitudinal is enabled/available for the 2020 Sonata SEL Plus (Hyundai A
      harness) without the operator needing to fake release status. Factory AEB being disabled
      when openpilot longitudinal is on is accepted.
-   - Onboarding/training gates that would block a DM-off or dev-fork device are handled.
+   - Onboarding/training gates that would block a DM-off or dev-fork device are handled. Later decision (2026-12-23): the training guide is
+     never shown or required, also after a reinstall or factory reset. The terms stay.
+   - Later decision (2026-12-23): no contact with comma's servers at all. See `docs/whiskerspilot/NO-COMMA-SERVERS.md`.
 
 3. **Navigation — make it real on the 3X**
    - 3X big-UI navigation: turn-by-turn instructions, rendered map, and a practical way to set
      a destination/route. The hidden comma-four-only alpha map panel is not enough. Use
-     whatever route/map source is appropriate (comma connect, on-device/phone, configurable
-     Mapbox or self-hosted); document online/account dependencies.
+     whatever route/map source is appropriate (on-device/phone, configurable
+     Mapbox or self-hosted; not comma's servers); document online/account dependencies.
    - Route-conditioned driving: wire the public upstream `nav_map` + Odin/navigation-vector
      work (`nav-model-integration`, `k-model`) into the fork's model path so the 3X can follow
      a route. CarrotPilot's K-model Nav/NOO work is the reference implementation; upstream
@@ -83,7 +85,7 @@ The full operator context and research are in `docs/whiskerspilot/` and `CLAUDE.
   one-shot big items, bypass permissions, no need to ask the operator permission; he tests
   the car, not the code.
 - The operator's approved positions are settled: DM off, openpilot longitudinal with AEB
-  alert disabled by the car, comma server ban risk accepted, panda safety limits kept,
+  alert disabled by the car, no use of comma's servers, panda safety limits kept,
   TC/insurance/road-safety responsibility is the operator's and he will supervise.
 - Never claim road validation without the device. Distinguish verified, tested off-car,
   unverified-but-staged, and blocked.

@@ -5,7 +5,7 @@
 - **Home screen**: Search, Home, Work, or Use Phone.
 - **Phone**: Settings, Navigation, Set From Your Phone shows a QR code. The phone has to be on the same network as the
   3X. No app and no account. The page only answers private-network addresses that have the code's token.
-- **comma connect** still works if the device is paired.
+- comma connect doesn't work with this build, see [NO-COMMA-SERVERS.md](NO-COMMA-SERVERS.md).
 
 Typing on the 3X is only possible while the car is stopped. The destination is forgotten when the car is turned off.
 
@@ -14,18 +14,18 @@ Typing on the 3X is only possible while the car is stopped. The destination is f
 | Part | Default | Alternatives |
 |---|---|---|
 | Search | Mapbox if a token is set, then Photon, then Nominatim (OpenStreetMap, no account) | Typed coordinates need nothing |
-| Routes | Mapbox if a token is set, comma if the device is registered, then Valhalla (OpenStreetMap, no account) | Your own Valhalla server |
-| Map | A `.pmtiles` file on the device, a URL, then comma's map | See below |
+| Routes | Mapbox if a token is set, then Valhalla (OpenStreetMap, no account) | Your own Valhalla server |
+| Map | A `.pmtiles` file on the device, then a URL if one is set | See below |
 
 Your position and destination are sent to whichever route and search service is used. The public OpenStreetMap
 servers are free and fair-use. They have no live traffic; Mapbox does.
 
-**Without a map source there is no route following**: the route model needs the map. An unregistered device with no
-offline map file has directions but no map.
+**Without a map file there is no route following**: the route model needs the map. Until you put one on the device there are
+directions, but no map. Upstream's source, comma's hosted map, isn't used.
 
-## Offline maps (recommended)
+## Offline maps
 
-On the PC, once, with the [go-pmtiles](https://github.com/protomaps/go-pmtiles/releases) program installed:
+On the PC, once, with SSH turned on in the 3X's Settings, Developer, and the [go-pmtiles](https://github.com/protomaps/go-pmtiles/releases) program installed:
 
 ```
 python openpilot/tools/whiskers/maps.py extract --center <latitude>,<longitude> --radius-km 150 --out home.pmtiles
@@ -48,9 +48,9 @@ Over SSH, for example `echo -n "pk.abc" > /data/params/d/MapboxToken`:
 | Param | Values |
 |---|---|
 | `MapboxToken` | A Mapbox public token |
-| `NavRoutingProvider` | `auto`, `mapbox`, `comma`, `valhalla` |
+| `NavRoutingProvider` | `auto`, `mapbox`, `valhalla` |
 | `NavValhallaUrl` | Your server, default `https://valhalla1.openstreetmap.de` |
-| `NavTilesSource` | `auto`, `local`, `http`, `comma` |
+| `NavTilesSource` | `auto`, `local`, `http` |
 | `NavTilesUrl`, `NavTilesPath` | A PMTiles URL or file |
 | `NavGeocoder` | `auto`, `mapbox`, `photon`, `nominatim` |
 | `WhiskersDrivingModel` | `auto`, `stock`, `knav` |
