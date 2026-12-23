@@ -5,6 +5,9 @@ Everything here can be done without touching code. Work top to bottom; each driv
 **You are the only safety monitor.** Driver monitoring is off, and with openpilot longitudinal on, the Sonata's own
 emergency braking is off too. Read [What it can't do](#what-it-cant-do) before the second drive.
 
+**Steps 1 and 2 are done** on your 3X (2026-12-23), and so is step 11 at the desk. Updates from now on don't need you: Claude does them from the PC, see
+[UNATTENDED.md](UNATTENDED.md). Start at step 3.
+
 ## 1. Before the car
 
 Hardware to have in hand:

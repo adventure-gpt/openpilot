@@ -26,8 +26,8 @@ context for the project, not a replacement for `BRIEF.md` or the research files.
   the "comma 3/3X OBD-C standard right-angle" ($20; the "comma OBD-C long" 9.5 ft variant is
   for kits that call for it). The comma-four OBD-C is a different part; a regular USB-C cable
   is not a substitute.
-- No hardware has arrived yet; the device will be tested hands-on the day it arrives. Install
-  and baseline stock testing before wholesale changes was suggested; the operator will decide.
+- The 3X arrived on 2026-12-23. The operator installed WhiskersPilot on it and turned on SSH; it is on
+  the desk, not in the car. He wants to be hands-off from here on, see UNATTENDED.md.
 
 ## Goals / vision
 

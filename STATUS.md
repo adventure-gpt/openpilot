@@ -1,9 +1,10 @@
 # WhiskersPilot status
 
-Last updated: 2026-12-23. Nothing here has been on a device or in a car yet.
+Last updated: 2026-12-23. The 3X has arrived, runs WhiskersPilot on the desk, and is updated from the PC. Nothing here has been in a car yet.
 
-**Ready to install.** When the 3X arrives, follow [docs/whiskerspilot/DAY-ZERO.md](docs/whiskerspilot/DAY-ZERO.md).
-Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`
+**Next: the car.** Follow [docs/whiskerspilot/DAY-ZERO.md](docs/whiskerspilot/DAY-ZERO.md) from step 3.
+Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
+[docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
 ## Base
 
@@ -16,7 +17,7 @@ upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openp
 
 ## What works, and how it was checked
 
-| | State | Evidence, all off-car |
+| | State | Evidence, all outside the car, on the PC unless it says 3X |
 |---|---|---|
 | Driver monitoring off | Done | dmonitoringd publishes a neutral, valid state; the DM model doesn't run while driving; the cabin camera isn't required. Unit, live-process and closed-loop tests: no DM alert, lockout or slowdown. Settings, Whiskers turns it back on. |
 | No contact with comma's servers | Done, no setting for it | No registration, sign-in, remote access, uploads, prime, pairing, notifications, or map, directions and GPS assistance through comma. The whole manager ran in a sealed network that records every server anything looks up, on a device that is registered, has prime and a file to upload: none of comma's, while upstream's behavior is caught with the same check. A second lock in every process refuses comma's host names, and a test fails when an upstream sync brings new network code. Recordings are marked so that stock openpilot, installed later, doesn't upload them. It drives without being registered. What is lost, what is outside the fork's control, and whether it can get the device banned: [NO-COMMA-SERVERS.md](docs/whiskerspilot/NO-COMMA-SERVERS.md). |
@@ -37,12 +38,12 @@ upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openp
 | Stopped and slow cars | Characterized | The planner stops within about 1 m of what the allowed 3.5 m/s² permits, now with the brake delay measured on public logs of nine Sonatas. Harder braking ahead than that needs the driver, or the setting above. Seeing a stopped car in time remains the weak spot; neither changes that. |
 | Whole stack, closed loop | Passes | A simulated Sonata over real Hyundai CAN messages, with panda's real safety code in between. Straight, curves, following, a stopping car, a stopped car, lane changes on a signal and for the route, re-run on 2026-12-22 on the final braking and AEB code, with Stronger Emergency Braking off and on: stays engaged, within 0.3 m of the lane's middle in curves, stops 5 to 7 m short, panda blocks nothing. At full speed, with the model at 19 to 20 Hz: curves, following, a stopping car, a stopped car and one seen late, each with the setting off and on, and the straight road with it on. Only in slow motion (`--rate 0.25` to `0.4`: every clock slowed alike), because a game had the PC: the lane changes, the hard stop ahead with the setting on, the brake test, and the runs with the radar kept on. A busy PC starves the model of pictures and breaks any run; such runs were thrown away and repeated. In runs where the PC still dropped single pictures, openpilot briefly said "TAKE CONTROL IMMEDIATELY"; upstream's code does that for one dropped picture. Runs without drops had no such alert. Whether the 3X drops any is for the device to show. After the no-comma and training guide changes of 2026-12-23, curves and the route were driven again, in slow motion because a game had the PC: both pass, the same as the day before's code under the same load. |
 | Installation | Rehearsed | The installer's own steps against GitHub, with our opendbc fork, then a clean build and tests. Last done on 2026-12-23 at `c6b4322`, from the GitHub install address; only tests and documents changed since. |
+| Working on the 3X from the PC | Done, for development only | `device.py` updates, checks, rolls back and cleanly reinstalls the 3X over SSH, with nothing to tap. A new version is built while the installed one runs, goes on trial, and the device goes back by itself if it doesn't run. **Tested on the 3X on 2026-12-23**: updates (about 70 s, or 7 min with everything built from nothing), a version that doesn't compile (never installed), one that crashes at the start (back after 89 s), one that reboots the device at every start (back after three tries, without the PC), rollback both ways, a clean reinstall (8.5 min; Wi-Fi, SSH, accepted terms, drives and maps kept, the rest erased), and an installation from comma's setup screen with only Wi-Fi joined. A device erased by comma's own reset still needs Wi-Fi joined by hand; avoiding that would take a changed operating system image. [UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md) |
 | Evaluation and training | Working | Route-following evaluation, drive import and labelling, fine-tuning of the device's own model file, and comma's world model running on the desktop GPU. Closed-loop training isn't connected yet. See [LAB.md](docs/whiskerspilot/LAB.md). |
 
 ## Only the device or car can answer
 
-1. Does it build on the 3X? The stock model is upstream's path. The k-model's compile for the 3X's GPU is untested here; if it
-   fails, the rest still works.
+1. ~~Does it build on the 3X?~~ Yes, on 2026-12-23: everything from nothing in six to eight minutes, both driving models included.
 2. Does the k-model hold 20 Hz on the 3X? It is 1.4 times the stock model's computation. The DM model no longer runs, which
    frees some time.
 3. GPS quality, and how fast the first fix comes.

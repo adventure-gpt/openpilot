@@ -23,13 +23,13 @@ STAND_INS = {
   "umount": "exit 1",
   "reboot": 'echo reboot >> "$WHISKERS_ROOT/calls"',
   "systemd-run": 'echo "systemd-run $*" >> "$WHISKERS_ROOT/calls"',
-  "unshare": 'echo build >> "$WHISKERS_ROOT/calls"; exit "$(cat "$WHISKERS_ROOT/build_result")"',
+  "unshare": '[ -d "$8" ] && [ -d "$9" ] || exit 32; echo build >> "$WHISKERS_ROOT/calls"; exit "$(cat "$WHISKERS_ROOT/build_result")"',  # as mount
   # one line for each health check, the other scripts do nothing
   "python": 'grep -q STEADY || exit 0; read -r result < "$WHISKERS_ROOT/health"; sed -i 1d "$WHISKERS_ROOT/health"; exit "$result"',
   "tmux": "echo the screen",
 }
 SECRETS = {"GithubSshKeys": b"ssh-ed25519 AAAAtest", "SshEnabled": b"1", "GithubUsername": b"adventure-gpt", "AdbEnabled": b"1"}
-SETTINGS = {"HasAcceptedTerms": b"2", "IsOffroad": b"1", "MapboxToken": b"pk.test", "WhiskersStrongBraking": b"1", "UpdaterTargetBranch": b"whiskerspilot",
+SETTINGS = {"HasAcceptedTerms": b"2", "IsOffroad": b"1", "MapboxToken": b"pk.test", "WhiskersStrongBraking": b"1",
             "LiveTorqueParameters": b"\x00\x01binary\x00\n\n"}
 
 
@@ -156,8 +156,7 @@ class TestDeploy(Agent):
     other = self.commit("other")
     self.deploy("try-this")
     assert self.runs() == other
-    assert self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.install) == "try-this"
-    assert self.param("UpdaterTargetBranch").read_text() == "try-this", "or the updater would go back to the old branch"
+    assert self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.install) == "try-this", "the updater follows the branch that is installed"
 
   def test_older_commit_holds_updates(self):
     self.commit("second")
@@ -292,7 +291,7 @@ class TestReset(Agent):
   def test_reset(self):
     self.deploy(fresh=1, reset=1, keep_settings=0, reboot=1)
     assert {p.name for p in self.data.iterdir()} == {"openpilot", "params", "etc", "media", "whiskers_dev", "continue.sh"}
-    assert self.settings() == SECRETS | {"HasAcceptedTerms": b"2", "UpdaterTargetBranch": b"whiskerspilot"}
+    assert self.settings() == SECRETS | {"HasAcceptedTerms": b"2"}
     assert (self.data / "etc/netplan/90-NM-home.yaml").read_text() == "the Wi-Fi password"
     assert (self.data / "media/0/realdata/drive--0").exists()
     assert self.calls().splitlines()[-1] == "reboot"
@@ -339,7 +338,17 @@ class TestSetup(Agent):
     self.deploy(fresh=1)
     assert self.runs() == self.first and self.param("GithubSshKeys").read_bytes() == SECRETS["GithubSshKeys"]
     assert self.param("HasAcceptedTerms").read_text() == "2"
+    assert not self.previous.exists(), "there is nothing to go back to"
     assert self.start() and self.watch() == 0 and self.state() == "ok"
+
+  def test_second_try(self):
+    self.agent("give_access", "ssh-ed25519 AAAAtest", "adventure-gpt", "2")
+    self.build_result(1)
+    self.deploy(fresh=1, ok=False)
+    assert not (self.data / "continue.sh").exists(), "or the setup would end without anything installed"
+    self.build_result(0)
+    self.deploy(fresh=1)
+    assert self.runs() == self.first and not self.previous.exists()
 
   def test_first_version_does_not_run(self):
     self.agent("give_access", "ssh-ed25519 AAAAtest", "adventure-gpt", "")

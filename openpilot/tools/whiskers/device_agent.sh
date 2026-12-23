@@ -207,6 +207,7 @@ build() {  # <fresh>
   say "building"
   # For these processes only, the new version is mounted in the place it will have. SCons and the driving models then find everything unchanged
   # after the swap, while the installed version keeps running.
+  mkdir -p "$INSTALL"  # nothing is installed during the setup
   sudo unshare --mount --propagation private bash -c 'mount --bind "$1" "$2" && exec runuser -u comma -- "$3" build_inside "$4"' \
     _ "$NEXT" "$INSTALL" "$AGENT" "$1"
 }
@@ -267,10 +268,9 @@ activate() {  # <reset> <keep settings> <erase recordings and maps> <reboot>
   stop_openpilot
   echo 0 > "$TRIAL"
   echo "$COMMIT" > "$DEV/version"
-  if [ -d "$INSTALL" ]; then mv "$INSTALL" "$PREVIOUS"; fi
+  if [ -f "$INSTALL/launch_openpilot.sh" ]; then mv "$INSTALL" "$PREVIOUS"; else rm -rf "$INSTALL"; fi
   mv "$NEXT" "$INSTALL"
   if [ "$1" = 1 ]; then reset_data "$2" "$3"; fi
-  put UpdaterTargetBranch "$BRANCH"
   if [ "$PINNED" = 1 ]; then hold_updates; else release_updates; fi
   sync
   ACTIVATING=0
@@ -312,7 +312,6 @@ swap_back() {  # <where the current version goes>
   mv "$PREVIOUS" "$INSTALL"
   rm -f "$TRIAL"
   git -C "$INSTALL" rev-parse HEAD > "$DEV/version"
-  put UpdaterTargetBranch "$(git -C "$INSTALL" rev-parse --abbrev-ref HEAD)"
   hold_updates  # or the updater would bring the version we just left right back
 }
 
@@ -443,7 +442,6 @@ rollback() {  # <with the settings from before>
   ACTIVATING=0
   rm -f "$TRIAL"
   git -C "$INSTALL" rev-parse HEAD > "$DEV/version"
-  put UpdaterTargetBranch "$(git -C "$INSTALL" rev-parse --abbrev-ref HEAD)"
   hold_updates
   sync
   say "starting $(version_of "$INSTALL")"
@@ -483,7 +481,7 @@ status() {
   echo "version:   $(version_of "$INSTALL") ($(git -C "$INSTALL" rev-parse --abbrev-ref HEAD))"
   echo "previous:  $([ -d "$PREVIOUS" ] && version_of "$PREVIOUS" || echo "none")"
   echo "last job:  $(cat "$DEV/state" 2>/dev/null || echo "none")$([ -e "$TRIAL" ] && echo ", on trial")"
-  echo "updates:   $([ "$(get DisableUpdates)" = 1 ] && echo "held" || echo "automatic, from $(get UpdaterTargetBranch)")"
+  echo "updates:   $([ "$(get DisableUpdates)" = 1 ] && echo "held" || echo "automatic, from $(git -C "$INSTALL" rev-parse --abbrev-ref HEAD)")"
   echo "system:    AGNOS $(< "$ROOT/VERSION"), $(uptime -p), $(df -h --output=avail "$DATA" | tail -n 1 | tr -d ' ') free, $(hostname) at $(hostname -I | cut -d' ' -f1)"
   ( environment; python - ) <<'EOF'
 import time

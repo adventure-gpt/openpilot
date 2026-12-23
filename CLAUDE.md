@@ -1,8 +1,9 @@
 # WhiskersPilot — working context
 
 WhiskersPilot is Bryan's own openpilot fork for his 2020 Hyundai Sonata SEL Plus and his used
-comma 3X. This repository is a live, authorized engineering project. The device is ordered but
-not here yet; everything that can be built, implemented and validated off-car is in scope now.
+comma 3X. This repository is a live, authorized engineering project. The device arrived on
+2026-12-23 and is on the desk, not in the car yet; everything that can be built, implemented and
+validated off-car is in scope now.
 
 ## Standing instruction from Bryan
 
@@ -64,9 +65,13 @@ instruction:
   `docs/whiskerspilot/LANE-CHANGES.md`.
 - Focus until the device arrives: an installable fork, navigation, then the next features.
   Training and fine-tuning are a far-out goal: keep the lab working, no long training runs.
-- Device status: 3X and Hyundai A harness ordered, not arrived. The seller said it boots stock
-  openpilot 0.11.1; the included cable is unconfirmed. No hardware validation can be claimed
-  until it arrives.
+- Device status: the 3X is on Bryan's desk since 2026-12-23, runs WhiskersPilot on AGNOS 20.8, and
+  is reached over SSH. He wants to stay hands-off: update, check, roll back and reinstall it with
+  `openpilot/tools/whiskers/device.py` (`docs/whiskerspilot/UNATTENDED.md`), never by asking him to
+  tap through screens. The harness and the right cable are unconfirmed; no validation in the car
+  can be claimed yet.
+- That tooling is development only. The normal install, its setup, terms and reset screens stay
+  safe for other users, and nothing in the install may depend on it.
 - Environment: WSL Ubuntu-24.04 is available (root, ~892 GB free) for Linux builds/tests;
   the Windows project path is `C:\Users\brobb\Documents\WhiskersPilot`. GitHub CLI is
   authenticated as `adventure-gpt`. Do not modify the unrelated `recipes` project or the
@@ -89,6 +94,7 @@ instruction:
 - `docs/whiskerspilot/OPERATOR-CONTEXT.md` — who/what/why.
 - `docs/whiskerspilot/DAY-ZERO.md`, `NAVIGATION.md`, `LANE-CHANGES.md`, `LAB.md` — the guides:
   install and first drives, navigation, lane changes and turn signals, testing and training.
+- `docs/whiskerspilot/UNATTENDED.md` — working on the 3X from the PC: deploy, rollback, logs, reset.
 - `STATUS.md` — keep current: what works, what is tested, what is blocked, what remains.
 
 ## Working habits
@@ -96,7 +102,8 @@ instruction:
 - Commit in meaningful increments and push to `origin/whiskerspilot` as you go. Keep the fork
   upstream-syncable.
 - Run what you change: unit tests, process replay, model replay, MetaDrive/PC simulation, and
-  any offline evaluation you stand up. Device-only checks go on the day-zero checklist.
+  any offline evaluation you stand up. Then push, `device.py deploy`, and look at `device.py logs
+  --problems`. Checks that need the car go on the day-zero checklist.
 - Test with real cereal messages and real `CarParams`, not stand-in objects, and run the closed
   loop (`sim_drive.py`) after touching modeld, card, controlsd or selfdrived: stand-ins have
   hidden crashes that would have kept modeld from starting.
