@@ -1,0 +1,582 @@
+#!/usr/bin/env bash
+# The half of device.py that runs on the 3X. Development only: device.py copies it to /data/whiskers_dev over SSH, and nothing in WhiskersPilot
+# itself installs or runs it.
+#
+#   /data/openpilot                      the version that runs
+#   /data/whiskers_dev/next              a new version, fetched and built while the other one runs
+#   /data/whiskers_dev/previous          the version before this one, for a rollback
+#   /data/whiskers_dev/failed            the last version that was rolled back by itself, to look into
+#   /data/whiskers_dev/previous_params   the settings from before the last change
+#   /data/whiskers_dev/trial             there while a new version is on trial. Holds the number of times it was started
+#
+# A new version is on trial until all of its processes have run steadily for a while. If they don't, or if it keeps restarting the device, the
+# previous version comes back without any help from the PC. SSH is a service of the operating system and doesn't depend on any of this.
+set -Eeuo pipefail
+
+ROOT="${WHISKERS_ROOT:-}"  # only the tests set it
+DATA="$ROOT/data"
+INSTALL="$DATA/openpilot"
+PARAMS="$DATA/params"
+CONTINUE="$DATA/continue.sh"
+DEV="$DATA/whiskers_dev"
+AGENT="$DEV/agent"
+NEXT="$DEV/next"
+PREVIOUS="$DEV/previous"
+FAILED="$DEV/failed"
+TRIAL="$DEV/trial"
+LOG="$DEV/log"
+
+URL="${WHISKERS_URL:-https://github.com/adventure-gpt/openpilot.git}"
+MAIN_BRANCH="whiskerspilot"
+MAX_STARTS=3
+ACCESS=(SshEnabled GithubSshKeys GithubUsername AdbEnabled)
+
+say() { echo "==> $*"; }
+state() { echo "$*" > "$DEV/state.new" && mv "$DEV/state.new" "$DEV/state"; }
+get() { cat "$PARAMS/d/$1" 2>/dev/null || true; }
+version_of() { git -C "$1" log -1 --format='%h %s' 2>/dev/null || true; }
+
+put() {  # <setting> <value>
+  # in one step, so that nothing ever sees a missing or half-written setting. The system stops SSH if it does
+  printf %s "$2" > "$PARAMS/.whiskers_dev" && mv -f "$PARAMS/.whiskers_dev" "$PARAMS/d/$1"
+}
+
+put_file() {  # <setting> <file with its value>, for settings that aren't text
+  cp "$2" "$PARAMS/.whiskers_dev" && mv -f "$PARAMS/.whiskers_dev" "$PARAMS/d/$1"
+}
+
+die() {
+  say "$*"
+  state "failed: $*"
+  trap - ERR
+  exit 1
+}
+
+
+# *** access: SSH and the account it belongs to ***
+
+save_access() {
+  rm -rf "$DEV/access" && mkdir -p "$DEV/access"
+  for name in "${ACCESS[@]}"; do
+    if [ -s "$PARAMS/d/$name" ]; then cp "$PARAMS/d/$name" "$DEV/access/$name"; fi
+  done
+  [ -s "$DEV/access/GithubSshKeys" ] || die "no SSH key in this device's settings, so there would be no way back in"
+}
+
+restore_access() {
+  for name in "${ACCESS[@]}"; do
+    if [ -s "$DEV/access/$name" ] && ! cmp -s "$DEV/access/$name" "$PARAMS/d/$name"; then
+      say "putting $name back"
+      put_file "$name" "$DEV/access/$name"
+    fi
+  done
+}
+
+
+# *** jobs: they go on if the connection drops ***
+
+start_job() {  # <unit> <command> [arguments]
+  local unit="whiskers-dev-$1"; shift
+  # AGNOS limits every service but the app's to 128 MB, and lifts it for the app in this way
+  sudo mkdir -p "/run/systemd/system/$unit.service.d"
+  sudo touch "/run/systemd/system/$unit.service.d/background.conf"
+  sudo systemctl reset-failed "$unit" 2>/dev/null || true
+  sudo systemd-run -q --collect --unit="$unit" --uid=comma --slice=app.slice --setenv=WHISKERS_URL="$URL" \
+    "$ROOT/usr/comma/run_in_app_group.sh" "$AGENT" "$@"
+}
+
+only_one() {  # [seconds to wait for the other one]
+  exec 9> "$DEV/lock"
+  flock -w "${1:-0}" 9 || { echo "another job is still running on the device"; exit 1; }
+}
+
+begin() {  # <command> [arguments], called over SSH
+  only_one
+  mkdir -p "$LOG"
+  find "$LOG" -name '*.log' -mtime +30 -delete
+  local log; log="$LOG/$(date -u +%Y%m%d-%H%M%S)-$1.log"
+  : > "$log"
+  ln -sfn "$log" "$DEV/current.log"
+  state "working"
+  flock -u 9
+  start_job job "$@"
+}
+
+
+# *** openpilot itself ***
+
+parked() { [ "$(get IsOffroad)" != 0 ]; }
+
+stop_openpilot() {
+  say "stopping openpilot"
+  sudo systemctl stop comma
+  # the updater's copy belongs to the version that is about to move. It makes a new one
+  sudo umount -l "$DATA/safe_staging/merged" 2>/dev/null || true
+  sudo rm -rf "$DATA/safe_staging"
+}
+
+start_openpilot() { sudo systemctl start comma; }
+
+hold_updates() {
+  if [ "$(get DisableUpdates)" != 1 ]; then
+    put DisableUpdates 1
+    touch "$DEV/updates_held"
+  fi
+}
+
+release_updates() {
+  if [ -e "$DEV/updates_held" ]; then rm -f "$PARAMS/d/DisableUpdates" "$DEV/updates_held"; fi
+}
+
+write_continue() {
+  # what the installer writes, plus one line. It does nothing once whiskers_dev is gone
+  cat > "$CONTINUE.new" <<EOF
+#!/usr/bin/env bash
+
+[ -x $AGENT ] && timeout 60 $AGENT boot
+cd $INSTALL
+exec ./launch_openpilot.sh
+EOF
+  chmod +x "$CONTINUE.new"
+  mv "$CONTINUE.new" "$CONTINUE"
+}
+
+
+# *** fetch and build ***
+
+fetch() {  # <ref> <fresh>
+  local ref=$1 fresh=$2 source nolfs=(-c filter.lfs.process= -c filter.lfs.required=false -c core.hooksPath=/dev/null)
+  export GIT_LFS_SKIP_SMUDGE=1 GIT_TERMINAL_PROMPT=0
+
+  if [ -n "$(git ls-remote "$URL" "refs/heads/$ref")" ]; then
+    BRANCH=$ref source="+refs/heads/$ref:refs/remotes/origin/$ref" PINNED=0
+  elif [[ $ref =~ ^[0-9a-f]{40}$ ]]; then
+    BRANCH=$MAIN_BRANCH source=$ref PINNED=1
+  else
+    die "there is no branch $ref on $URL"
+  fi
+
+  rm -rf "$NEXT"
+  if [ "$fresh" = 0 ] && [ -d "$INSTALL/.git" ]; then
+    say "copying the installed version"
+    cp -a "$INSTALL" "$NEXT"
+  else
+    say "starting from an empty folder"
+    git init -q -b "$BRANCH" "$NEXT"
+  fi
+  cd "$NEXT"
+  rm -f .overlay_init .overlay_consistent .git/index.lock
+  git remote get-url origin > /dev/null 2>&1 || git remote add origin "$URL"
+  git remote set-url origin "$URL"
+  git config --replace-all remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"
+
+  say "fetching $ref"
+  git fetch -q --depth=1 origin "$source"
+  git "${nolfs[@]}" checkout -q --force --no-recurse-submodules -B "$BRANCH" FETCH_HEAD
+  git config "branch.$BRANCH.remote" origin
+  git config "branch.$BRANCH.merge" "refs/heads/$BRANCH"
+  git "${nolfs[@]}" reset -q --hard
+  git clean -qffd
+  git submodule -q sync --recursive
+  git submodule -q update --init --recursive --force --depth=1
+  git submodule -q foreach --recursive git reset -q --hard
+  if [ -n "$(git ls-files ':(attr:filter=lfs)')" ]; then
+    if [ -f tools/lfs.sh ]; then ./tools/lfs.sh pull; else git lfs pull; fi
+  fi
+  COMMIT=$(git rev-parse HEAD)
+  say "got $(version_of .)"
+
+  local os; os=$(sed -n 's/.*AGNOS_VERSION="\([^"]*\)".*/\1/p' launch_env.sh)
+  if [ "$os" != "$(< "$ROOT/VERSION")" ]; then
+    die "this version needs AGNOS $os and the device has $(< "$ROOT/VERSION"). That download is only on comma's server, so it takes the operator: NO-COMMA-SERVERS.md"
+  fi
+  cd "$DEV"
+}
+
+environment() {  # as comma.sh and launch_chffrplus.sh set it up
+  set +eu
+  trap - ERR
+  source "$ROOT/etc/profile"
+  cd "$INSTALL" || exit 1
+  source ./launch_env.sh
+  export PYTHONPATH="$INSTALL"
+  set -eu
+}
+
+build() {  # <fresh>
+  say "building"
+  # For these processes only, the new version is mounted in the place it will have. SCons and the driving models then find everything unchanged
+  # after the swap, while the installed version keeps running.
+  sudo unshare --mount --propagation private bash -c 'mount --bind "$1" "$2" && exec runuser -u comma -- "$3" build_inside "$4"' \
+    _ "$NEXT" "$INSTALL" "$AGENT" "$1"
+}
+
+build_inside() {  # <fresh>
+  environment
+  source <(grep -E '^ *ln -sfn [a-z]+_repo/' launch_chffrplus.sh)  # the package links that the launch script makes before it builds
+  python -c "from openpilot.common.hardware import HARDWARE; HARDWARE.set_power_save(False)"
+
+  local options=() built=0
+  if [ "$1" = 1 ]; then options=(--no-cache); fi
+  for jobs in "" -j4 -j1; do  # as build.py: all cores can take too much memory
+    if scons ${jobs:+$jobs} "${options[@]}" 2>&1 | progress; then built=1; break; fi
+    say "the build failed${jobs:+ with $jobs}, trying with fewer jobs"
+  done
+  [ "$built" = 1 ] || { say "the build failed"; exit 1; }
+
+  say "loading every process once"
+  python - <<'EOF'
+import importlib
+from openpilot.system.manager.process import PythonProcess
+from openpilot.system.manager.process_config import managed_processes
+modules = [p.module for p in managed_processes.values() if isinstance(p, PythonProcess) and p.enabled]  # the others are for a PC
+for module in modules:
+  importlib.import_module(module)
+print(f"{len(modules)} load")
+EOF
+  sync
+}
+
+progress() {
+  local line last=-1 now
+  while IFS= read -r line; do
+    if [[ $line =~ ^progress:\ ([0-9]+) ]]; then
+      now=$(( BASH_REMATCH[1] / 10 ))
+      if [ "$now" != "$last" ]; then echo "    $(( now * 10 ))%"; last=$now; fi
+    else
+      echo "$line"
+    fi
+  done
+}
+
+
+# *** swap, trial and rollback ***
+
+ACTIVATING=0
+
+activate() {  # <reset> <keep settings> <erase recordings and maps> <reboot>
+  parked || die "the car is on"
+  save_access
+  rm -rf "$PREVIOUS" "$DEV/previous_params" "$FAILED"
+  cp -aL "$PARAMS/d" "$DEV/previous_params"
+  write_continue
+  sync
+
+  ACTIVATING=1
+  stop_openpilot
+  echo 0 > "$TRIAL"
+  echo "$COMMIT" > "$DEV/version"
+  if [ -d "$INSTALL" ]; then mv "$INSTALL" "$PREVIOUS"; fi
+  mv "$NEXT" "$INSTALL"
+  if [ "$1" = 1 ]; then reset_data "$2" "$3"; fi
+  put UpdaterTargetBranch "$BRANCH"
+  if [ "$PINNED" = 1 ]; then hold_updates; else release_updates; fi
+  sync
+  ACTIVATING=0
+
+  state "trial"
+  if [ "$4" = 1 ]; then
+    say "rebooting into $(version_of "$INSTALL")"
+    sudo reboot
+  else
+    say "starting $(version_of "$INSTALL")"
+    start_openpilot
+  fi
+}
+
+reset_data() {  # <keep settings> <erase recordings and maps>
+  say "erasing everything but Wi-Fi, SSH access and the way back"
+  # etc: Wi-Fi profiles and this device's SSH identity. data, misc, persist and ssh are the operating system's own, and it is using them
+  find "$DATA" -mindepth 1 -maxdepth 1 ! -name "$(basename "$DEV")" ! -name openpilot ! -name "$(basename "$CONTINUE")" ! -name params ! -name media \
+    ! -name etc ! -name data ! -name misc ! -name persist ! -name ssh ! -name tmp ! -name lost+found -exec sudo rm -rf {} +
+  sudo find "$DATA/tmp" -mindepth 1 -delete 2>/dev/null || true
+  if [ "$2" = 1 ]; then sudo rm -rf "$DATA/media/0"; fi
+  if [ "$1" = 1 ]; then return; fi
+
+  # The new settings take the place of the old in one step, SSH access included
+  local fresh; fresh=$(mktemp -d "$PARAMS/d_XXXXXX")
+  chmod 755 "$fresh"
+  for name in "${ACCESS[@]}" HasAcceptedTerms; do  # the terms stay accepted if they were
+    if [ -s "$PARAMS/d/$name" ]; then cp "$PARAMS/d/$name" "$fresh/$name"; fi
+  done
+  ln -s "$fresh" "$PARAMS/d.new"
+  if [ -d "$PARAMS/d" ] && [ ! -L "$PARAMS/d" ]; then mv "$PARAMS/d" "$PARAMS/d.old"; fi
+  mv -fT "$PARAMS/d.new" "$PARAMS/d"
+  find "$PARAMS" -mindepth 1 -maxdepth 1 ! -name d ! -name "$(basename "$fresh")" -exec rm -rf {} +
+}
+
+swap_back() {  # <where the current version goes>
+  rm -rf "$1"
+  if [ -d "$INSTALL" ]; then mv "$INSTALL" "$1"; fi
+  mv "$PREVIOUS" "$INSTALL"
+  rm -f "$TRIAL"
+  git -C "$INSTALL" rev-parse HEAD > "$DEV/version"
+  put UpdaterTargetBranch "$(git -C "$INSTALL" rev-parse --abbrev-ref HEAD)"
+  hold_updates  # or the updater would bring the version we just left right back
+}
+
+restore_params() {
+  for file in "$DEV/previous_params"/*; do
+    if [ -f "$file" ]; then put_file "$(basename "$file")" "$file"; fi
+  done
+}
+
+boot() {  # at every start, from continue.sh, before openpilot
+  if [ ! -f "$INSTALL/launch_openpilot.sh" ] && [ -d "$PREVIOUS" ]; then
+    say "the swap was interrupted, going back"
+    swap_back "$FAILED"
+    state "rolled back: the swap was interrupted"
+  fi
+  [ -f "$TRIAL" ] || return 0
+
+  local starts=$(( $(< "$TRIAL") + 1 ))
+  echo "$starts" > "$TRIAL"
+  sync
+  if [ "$starts" -gt "$MAX_STARTS" ] && [ -d "$PREVIOUS" ]; then
+    say "the new version was started $starts times without ever running steadily, going back"
+    restore_params
+    swap_back "$FAILED"
+    state "rolled back: it kept restarting"
+  else
+    start_job watch watch
+  fi
+}
+
+healthy() {  # waits until every process has run without a restart for a while
+  ( environment; timeout 1800 python - "$(< "$DEV/version")" ) <<'EOF'
+import subprocess
+import sys
+import time
+
+import openpilot.cereal.messaging as messaging
+from openpilot.common.params import Params
+
+STEADY, GRACE, DEAD = 30, 90, 20
+params = Params()
+sm = messaging.SubMaster(["managerState"])
+pids, since, problem, waiting, started = {}, None, None, time.monotonic(), False
+dead, dead_since = [], 0.
+while True:
+  sm.update(1000)
+  now = time.monotonic()
+  if sm.updated["managerState"]:
+    if not started:
+      started, waiting = True, now
+    # updated ends by itself while updates are held
+    wanted = [p for p in sm["managerState"].processes if p.shouldBeRunning and not (p.name == "updated" and params.get_bool("DisableUpdates"))]
+    stopped = [p.name for p in wanted if not p.running]
+    current = {p.name: p.pid for p in wanted}
+    if stopped != dead:
+      dead, dead_since = stopped, now
+    if stopped:
+      problem, since = f"not running: {', '.join(stopped)}", None
+      if now - dead_since > DEAD:  # manager doesn't start it again
+        sys.exit(problem)
+    elif not current or params.get("GitCommit") != sys.argv[1]:
+      problem, since = f"commit {params.get('GitCommit')} is running", None
+    elif current != pids:
+      problem, since = f"restarted: {', '.join(n for n in current if current[n] != pids.get(n))}", now
+    pids = current
+    if since is not None and now - since > STEADY:
+      print(f"{len(pids)} processes, steady for {STEADY} s: {' '.join(sorted(pids))}")
+      sys.exit()
+  elif not sm.alive["managerState"]:
+    problem, since = problem if sm.seen["managerState"] else "openpilot doesn't start", None
+    if subprocess.run(["pgrep", "-f", "bin/scons"], stdout=subprocess.DEVNULL).returncode == 0:  # it builds first
+      waiting = now
+  if now - waiting > GRACE + STEADY:
+    sys.exit(problem)
+EOF
+}
+
+watch() {
+  say "start $(< "$TRIAL"): waiting until it runs steadily"
+  if healthy; then
+    restore_access
+    rm -f "$TRIAL"
+    say "$(version_of "$INSTALL") runs"
+    state "ok"
+    return
+  fi
+  if [ ! -d "$PREVIOUS" ]; then
+    rm -f "$TRIAL"
+    die "it doesn't run, and there is no earlier version to go back to"
+  fi
+  say "it doesn't run, going back to the version before"
+  { screen 25; openpilot_log 5 1; } || true
+  stop_openpilot
+  restore_params
+  swap_back "$FAILED"
+  sync
+  start_openpilot
+  if healthy; then
+    restore_access
+    state "rolled back: the new version didn't run. $(version_of "$INSTALL") is back and runs"
+  else
+    state "rolled back: neither version runs"
+  fi
+}
+
+
+# *** commands ***
+
+deploy() {  # <ref> <fresh> <reset> <keep settings> <erase recordings and maps> <reboot>
+  parked || die "the car is on"
+  [ "$(df --output=avail -k "$DATA" | tail -n 1)" -gt $(( 5 * 1024 * 1024 )) ] || die "less than 5 GB free"
+  fetch "$1" "$2"
+  build "$2" || die "it doesn't build or doesn't load. The installed version keeps running"
+  activate "$3" "$4" "$5" "$6"
+}
+
+rollback() {  # <with the settings from before>
+  parked || die "the car is on"
+  [ -d "$PREVIOUS" ] || die "there is no previous version"
+  save_access
+  write_continue
+  ACTIVATING=1
+  stop_openpilot
+  if [ "$1" = 1 ]; then restore_params; fi
+  mv "$PREVIOUS" "$DEV/back"
+  mv "$INSTALL" "$PREVIOUS"
+  mv "$DEV/back" "$INSTALL"
+  ACTIVATING=0
+  rm -f "$TRIAL"
+  git -C "$INSTALL" rev-parse HEAD > "$DEV/version"
+  put UpdaterTargetBranch "$(git -C "$INSTALL" rev-parse --abbrev-ref HEAD)"
+  hold_updates
+  sync
+  say "starting $(version_of "$INSTALL")"
+  start_openpilot
+  healthy || die "the previous version doesn't run steadily either"
+  restore_access
+  say "$(version_of "$INSTALL") runs"
+  state "ok"
+}
+
+restart() {
+  parked || die "the car is on"
+  say "restarting openpilot"
+  git -C "$INSTALL" rev-parse HEAD > "$DEV/version"
+  sudo systemctl stop comma
+  start_openpilot
+  healthy || die "it doesn't run steadily"
+  say "$(version_of "$INSTALL") runs"
+  state "ok"
+}
+
+give_access() {  # <public key> <GitHub username> <accepted terms version or empty>, on a device that is still in setup
+  [ ! -e "$CONTINUE" ] || { echo "this device already has software installed, use deploy or reset"; exit 1; }
+  if [ ! -e "$PARAMS/d" ]; then mkdir -p "$PARAMS/d_tmp"; ln -s "$PARAMS/d_tmp" "$PARAMS/d"; fi
+  put GithubUsername "$2"
+  if [ -n "$3" ]; then put HasAcceptedTerms "$3"; fi
+  put GithubSshKeys "$1"  # last: from here on only this key gets in
+  sync
+}
+
+follow() {  # <bytes already seen>: the state, then what is new in the log
+  cat "$DEV/state"
+  [ ! -e "$DEV/current.log" ] || tail -c "+$(( $1 + 1 ))" "$DEV/current.log"
+}
+
+status() {
+  echo "version:   $(version_of "$INSTALL") ($(git -C "$INSTALL" rev-parse --abbrev-ref HEAD))"
+  echo "previous:  $([ -d "$PREVIOUS" ] && version_of "$PREVIOUS" || echo "none")"
+  echo "last job:  $(cat "$DEV/state" 2>/dev/null || echo "none")$([ -e "$TRIAL" ] && echo ", on trial")"
+  echo "updates:   $([ "$(get DisableUpdates)" = 1 ] && echo "held" || echo "automatic, from $(get UpdaterTargetBranch)")"
+  echo "system:    AGNOS $(< "$ROOT/VERSION"), $(uptime -p), $(df -h --output=avail "$DATA" | tail -n 1 | tr -d ' ') free, $(hostname) at $(hostname -I | cut -d' ' -f1)"
+  ( environment; python - ) <<'EOF'
+import time
+import openpilot.cereal.messaging as messaging
+from openpilot.common.params import Params
+from openpilot.whiskers import policy
+params = Params()
+print("settings:  driver monitoring", "ON" if policy.driver_monitoring_enabled(params) else "off", "| comma's servers",
+      "ON" if policy.comma_servers_allowed(params) else "off", "| SSH", "on" if params.get_bool("SshEnabled") else "OFF")
+alerts = [k for k in (k.decode() if isinstance(k, bytes) else k for k in params.all_keys()) if k.startswith("Offroad_") and params.get(k) is not None]
+print("alerts:   ", ", ".join(alerts) or "none")
+sm = messaging.SubMaster(["managerState", "deviceState"])
+deadline = time.monotonic() + 5
+while time.monotonic() < deadline and not all(sm.seen.values()):
+  sm.update(200)
+if not sm.seen["managerState"]:
+  print("processes: openpilot isn't running")
+else:
+  held = params.get_bool("DisableUpdates")
+  processes = [p for p in sm["managerState"].processes if p.shouldBeRunning and not (p.name == "updated" and held)]
+  print("processes:", " ".join(p.name + ("" if p.running else f"(STOPPED, exit {p.exitCode})") for p in processes))
+if sm.seen["deviceState"]:
+  d = sm["deviceState"]
+  print(f"device:    {'driving' if d.started else 'parked'}, {max(d.cpuTempC):.0f} C, memory {d.memoryUsagePercent}%, network {d.networkType}")
+EOF
+}
+
+logs() {  # <lines> <only warnings and errors>
+  if [ -e "$DEV/current.log" ]; then
+    echo "--- last job: $(cat "$DEV/state")"
+    tail -n "$1" "$DEV/current.log"
+  fi
+  screen "$1"
+  openpilot_log "$1" "$2"
+}
+
+screen() {  # <lines>: the terminal that openpilot runs in. The list of processes is in there twice a second
+  echo "--- openpilot's output"
+  tmux capture-pane -t comma -pq -S-2000 | grep -v '^$' | uniq | tail -n "$1" || true
+}
+
+openpilot_log() {  # <lines> <only warnings and errors>
+  echo "--- openpilot's log"
+  ( environment; python - "$1" "$2" ) <<'EOF'
+import json
+import sys
+from datetime import datetime
+from pathlib import Path
+lines, only_problems = int(sys.argv[1]), sys.argv[2] == "1"
+out = []
+for path in sorted(Path("/data/log").glob("swaglog.*"), reverse=True):
+  entries = []
+  for line in path.read_text(errors="replace").splitlines():
+    try:
+      e = json.loads(line)
+    except ValueError:
+      continue
+    if only_problems and e.get("levelnum", 0) < 30:
+      continue
+    msg = e.get("msg", e.get("msg$s", ""))
+    entries.append(f"{datetime.fromtimestamp(e.get('created', 0)):%m-%d %H:%M:%S} {e.get('level', '?'):<8}{e.get('ctx', {}).get('daemon', '?')}: " +
+                   (msg if isinstance(msg, str) else json.dumps(msg)) + ("\n" + e["exc_info"] if e.get("exc_info") else ""))
+  out = entries + out
+  if len(out) >= lines:
+    break
+print("\n".join(out[-lines:]))
+EOF
+}
+
+on_error() {
+  local line=$1
+  trap - ERR
+  if [ "$ACTIVATING" = 1 ]; then  # half-way through the swap: put everything back as it was
+    if [ ! -f "$INSTALL/launch_openpilot.sh" ] && [ -d "$PREVIOUS" ]; then rm -rf "$INSTALL"; mv "$PREVIOUS" "$INSTALL"; fi
+    rm -f "$TRIAL"
+    restore_access
+    start_openpilot
+  fi
+  state "failed: line $line of the agent, see the log. The installed version wasn't changed"
+  exit 1
+}
+
+command=${1:?}; shift
+case "$command" in
+  deploy|rollback|restart)  # as a job, see begin
+    exec >> "$DEV/current.log" 2>&1
+    only_one 10
+    trap 'on_error $LINENO' ERR
+    "$command" "$@" ;;
+  watch)
+    exec >> "$DEV/current.log" 2>&1
+    only_one 60
+    watch ;;
+  boot) boot >> "$DEV/current.log" 2>&1 ;;
+  begin|build_inside|give_access|follow|status|logs) "$command" "$@" ;;
+  *) echo "unknown command $command"; exit 1 ;;
+esac
