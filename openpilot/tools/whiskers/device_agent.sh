@@ -29,6 +29,7 @@ LOG="$DEV/log"
 URL="${WHISKERS_URL:-https://github.com/adventure-gpt/openpilot.git}"
 MAIN_BRANCH="whiskerspilot"
 MAX_STARTS=3
+CLOCK_TIMEOUT="${WHISKERS_CLOCK_TIMEOUT:-120}"
 ACCESS=(SshEnabled GithubSshKeys GithubUsername AdbEnabled)
 
 say() { echo "==> $*"; }
@@ -143,6 +144,17 @@ EOF
 
 
 # *** fetch and build ***
+
+wait_for_clock() {
+  # after a start without power the date is months old until the network has set it, and no secure connection works
+  local tries=0
+  until [ -e "$ROOT/run/systemd/timesync/synchronized" ]; do
+    if [ "$tries" = 0 ]; then say "waiting for the right time"; fi
+    tries=$(( tries + 1 ))
+    if [ "$tries" -gt "$CLOCK_TIMEOUT" ]; then say "still no time from the network, trying anyway"; return; fi
+    sleep 1
+  done
+}
 
 fetch() {  # <ref> <fresh>
   local ref=$1 fresh=$2 source nolfs=(-c filter.lfs.process= -c filter.lfs.required=false -c core.hooksPath=/dev/null)
@@ -423,6 +435,7 @@ watch() {
 deploy() {  # <ref> <fresh> <reset> <keep settings> <erase recordings and maps> <reboot>
   parked || die "the car is on"
   [ "$(df --output=avail -k "$DATA" | tail -n 1)" -gt $(( 5 * 1024 * 1024 )) ] || die "less than 5 GB free"
+  wait_for_clock
   fetch "$1" "$2"
   build "$2" || die "it doesn't build or doesn't load. The installed version keeps running"
   activate "$3" "$4" "$5" "$6"

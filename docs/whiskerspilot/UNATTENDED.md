@@ -51,7 +51,7 @@ commit, they are held (the `DisableUpdates` setting), or the updater would bring
 branch releases them. `status` shows which it is.
 
 How long it takes on the 3X: about 70 seconds for a small change, half of it the trial. 7 minutes with `--clean`, 8.5 for a `reset`. openpilot is
-gone for a few seconds, or half a minute with a reboot.
+gone for a few seconds, or half a minute with a reboot. Right after a cold start a deploy first waits for the network to set the clock.
 
 ## Rollback
 

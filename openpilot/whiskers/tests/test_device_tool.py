@@ -23,7 +23,8 @@ STAND_INS = {
   "umount": "exit 1",
   "reboot": 'echo reboot >> "$WHISKERS_ROOT/calls"',
   "systemd-run": 'echo "systemd-run $*" >> "$WHISKERS_ROOT/calls"',
-  "unshare": '[ -d "$8" ] && [ -d "$9" ] || exit 32; echo build >> "$WHISKERS_ROOT/calls"; exit "$(cat "$WHISKERS_ROOT/build_result")"',  # as mount
+  # fails as mount does if one of the folders isn't there
+  "unshare": '[ -d "$8" ] && [ -d "$9" ] || exit 32; echo build >> "$WHISKERS_ROOT/calls"; exit "$(cat "$WHISKERS_ROOT/build_result")"',
   # one line for each health check, the other scripts do nothing
   "python": 'grep -q STEADY || exit 0; read -r result < "$WHISKERS_ROOT/health"; sed -i 1d "$WHISKERS_ROOT/health"; exit "$result"',
   "tmux": "echo the screen",
@@ -41,13 +42,14 @@ class Agent(unittest.TestCase):
     self.data, self.dev = self.root / "data", self.root / "data/whiskers_dev"
     self.origin, self.install, self.previous = self.root / "origin", self.data / "openpilot", self.dev / "previous"
 
-    for path in ("bin", "etc", "data/etc/netplan", "data/params/d_first", "data/log", "data/media/0/realdata/drive--0", "data/safe_staging", "origin"):
+    for path in ("bin", "etc", "data/etc/netplan", "data/params/d_first", "data/log", "data/media/0/realdata/drive--0", "data/safe_staging", "origin", "run/systemd/timesync"):
       (self.root / path).mkdir(parents=True)
     for name, body in STAND_INS.items():
       (self.root / "bin" / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
       (self.root / "bin" / name).chmod(0o755)
     (self.root / "etc/profile").touch()
     (self.root / "calls").touch()
+    (self.root / "run/systemd/timesync/synchronized").touch()
     (self.root / "VERSION").write_text("20.8\n")
     self.build_result(0)
     self.health(0, 0, 0)
@@ -85,6 +87,7 @@ class Agent(unittest.TestCase):
 
   def agent(self, *args):
     env = {**os.environ, "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}", "WHISKERS_ROOT": str(self.root), "WHISKERS_URL": f"file://{self.origin}",
+           "WHISKERS_CLOCK_TIMEOUT": "2",
            "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*"}
     return subprocess.run([str(device.AGENT), *args], env=env, cwd=self.root, capture_output=True, text=True)
 
@@ -180,6 +183,12 @@ class TestDeploy(Agent):
     assert self.runs() == self.first
     assert "systemctl" not in self.calls().replace("systemctl reset-failed", ""), "openpilot was never stopped"
     assert self.state().startswith("failed: it doesn't build")
+
+  def test_waits_for_the_clock(self):
+    (self.root / "run/systemd/timesync/synchronized").unlink()
+    self.commit("second")
+    self.deploy()
+    assert "waiting for the right time" in self.log() and "trying anyway" in self.log() and self.state() == "trial"
 
   def test_no_such_branch(self):
     self.deploy("nothing", ok=False)
