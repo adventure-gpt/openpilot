@@ -60,11 +60,11 @@ class TestProviders(OpenpilotTestCase):
 
   def test_auto_order(self):
     names = lambda *args: [p.name for p in make_providers(*args)]  # noqa: E731
-    assert names("auto", "tok", None, None) == ["mapbox", "valhalla"]
-    assert names("auto", None, lambda: "jwt", None) == ["comma", "valhalla"]
-    assert names("auto", None, None, None) == ["valhalla"]
-    assert names("mapbox", None, None, None) == []
-    assert names("comma", "tok", lambda: "jwt", None) == ["comma"]
+    assert names("auto", "tok", None) == names("", "tok", None) == ["mapbox", "valhalla"]
+    assert names("auto", None, None) == ["valhalla"]
+    assert names("mapbox", "tok", None) == ["mapbox"]
+    assert names("mapbox", None, None) == []
+    assert names("comma", None, None) == ["valhalla"]  # a choice from before this build stopped using comma's servers
 
   def test_valhalla_request(self):
     session = MagicMock()
@@ -77,7 +77,7 @@ class TestProviders(OpenpilotTestCase):
     assert body['locations'][0] == {'lon': 1., 'lat': 2., 'heading': 270, 'heading_tolerance': 60}
 
   def test_failures_raise_without_leaking_the_token(self):
-    provider = MapboxDirections("mapbox", "https://example.invalid", lambda: "s3cret")
+    provider = MapboxDirections("s3cret")
     for kwargs in ({'return_value': route_response(500)}, {'return_value': response({'routes': []})},
                    {'side_effect': requests.ConnectionError("https://example.invalid?access_token=s3cret")}):
       with patch('requests.get', **kwargs), self.assertRaises(RoutingError) as e:

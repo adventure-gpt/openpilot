@@ -7,6 +7,7 @@ from openpilot.selfdrive.ui.mici.layouts.settings.device.device_layout import De
 from openpilot.selfdrive.ui.mici.layouts.settings.developer import DeveloperLayoutMici
 from openpilot.selfdrive.ui.mici.layouts.settings.software import SoftwareLayoutMici
 from openpilot.selfdrive.ui.mici.layouts.settings.firehose import FirehoseLayout
+from openpilot.whiskers.policy import comma_servers_allowed
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 
 
@@ -40,16 +41,19 @@ class SettingsLayout(NavScroller):
     developer_btn = SettingsBigButton("developer", "", gui_app.texture("icons_mici/settings/developer_icon.png", 64, 60))
     developer_btn.set_click_callback(lambda: gui_app.push_widget(developer_panel))
 
-    firehose_panel = FirehoseLayout()
-    firehose_btn = SettingsBigButton("firehose", "", gui_app.texture("icons_mici/settings/firehose.png", 52, 62))
-    firehose_btn.set_click_callback(lambda: gui_app.push_widget(firehose_panel))
+    firehose_btns = []
+    if comma_servers_allowed():  # WhiskersPilot
+      firehose_panel = FirehoseLayout()
+      firehose_btn = SettingsBigButton("firehose", "", gui_app.texture("icons_mici/settings/firehose.png", 52, 62))
+      firehose_btn.set_click_callback(lambda: gui_app.push_widget(firehose_panel))
+      firehose_btns.append(firehose_btn)
 
     self._scroller.add_widgets([
       driving_btn,
       network_btn,
       self._device_button,
       software_btn,
-      firehose_btn,
+      *firehose_btns,
       developer_btn,
     ])
 

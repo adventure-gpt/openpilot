@@ -18,16 +18,19 @@ from openpilot.system.manager.process_config import managed_processes
 from openpilot.system.athena.registration import register, UNREGISTERED_DONGLE_ID
 from openpilot.common.swaglog import cloudlog, add_file_handler
 from openpilot.common.version import get_build_metadata
+from openpilot.whiskers.comma_servers import block_comma_hosts, stop_leftover_athenad
 from openpilot.whiskers.policy import developer_features_locked
 from openpilot.common.hardware.hw import Paths
 
 
 def manager_init() -> None:
+  block_comma_hosts()  # WhiskersPilot
   save_bootlog()
 
   build_metadata = get_build_metadata()
 
   params = Params()
+  stop_leftover_athenad(params)  # WhiskersPilot
   params.clear_all(ParamKeyFlag.CLEAR_ON_MANAGER_START)
   params.clear_all(ParamKeyFlag.CLEAR_ON_ONROAD_TRANSITION)
   params.clear_all(ParamKeyFlag.CLEAR_ON_OFFROAD_TRANSITION)

@@ -23,6 +23,7 @@ import requests
 
 BUILDS = "https://build.protomaps.com"
 DEVICE_DIR = "/data/media/0/navigation"
+KEY = Path.home() / ".ssh" / "whiskerspilot_3x"  # used if it exists, else ssh's own choice
 MIN_ZOOM, MAX_ZOOM = 12, 15  # the renderers read zoom 15; the overview levels are nearly free
 
 
@@ -92,9 +93,10 @@ def install(args) -> None:
     raise SystemExit(f"{args.file} does not exist")
   target = f"comma@{args.host}"
   partial = f"{DEVICE_DIR}/.{args.file.name}.partial"
-  subprocess.run(["ssh", target, f"mkdir -p {DEVICE_DIR}"], check=True)
-  subprocess.run(["scp", str(args.file), f"{target}:{partial}"], check=True)
-  subprocess.run(["ssh", target, f"mv '{partial}' '{DEVICE_DIR}/{args.file.name}' && ls -la {DEVICE_DIR}"], check=True)
+  key = ["-i", str(KEY)] if KEY.is_file() else []
+  subprocess.run(["ssh", *key, target, f"mkdir -p {DEVICE_DIR}"], check=True)
+  subprocess.run(["scp", *key, str(args.file), f"{target}:{partial}"], check=True)
+  subprocess.run(["ssh", *key, target, f"mv '{partial}' '{DEVICE_DIR}/{args.file.name}' && ls -la {DEVICE_DIR}"], check=True)
   print("installed; used from the next drive")
 
 

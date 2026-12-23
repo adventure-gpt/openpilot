@@ -8,9 +8,10 @@ URL="https://github.com/adventure-gpt/openpilot.git"
 [ -e "$DEST" ] && { echo "$DEST exists"; exit 1; }
 MODELS=openpilot/selfdrive/modeld/models
 
-echo "== installer: does installer.comma.ai serve this branch?"
-curl -sfL -A "AGNOSSetup-rehearsal" "https://installer.comma.ai/adventure-gpt/$BRANCH" -o /tmp/whiskers_installer
-grep -aq "$URL" /tmp/whiskers_installer && grep -aq "$BRANCH?" /tmp/whiskers_installer && echo "yes: $URL $BRANCH"
+echo "== installer: the file from GitHub, as the 3X's setup screen fetches it"
+curl -sfL -A "AGNOSSetup-rehearsal" "https://github.com/adventure-gpt/openpilot/raw/installer/w" -o /tmp/whiskers_installer
+[ "$(head -c 4 /tmp/whiskers_installer | tail -c 3)" = ELF ] || { echo "not a program"; exit 1; }
+grep -aq "$URL?" /tmp/whiskers_installer && grep -aq "whiskerspilot?" /tmp/whiskers_installer && echo "yes: $URL whiskerspilot"
 
 echo "== clone, as installer.cc does"
 export GIT_LFS_SKIP_SMUDGE=1 WHISKERS_INSTALL_REHEARSAL=1

@@ -11,6 +11,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.system.athena.registration import UNREGISTERED_DONGLE_ID
 from openpilot.selfdrive.ui.lib.api_helpers import get_token
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
+from openpilot.whiskers.policy import comma_servers_allowed
 
 
 class PrimeType(IntEnum):
@@ -52,6 +53,8 @@ class PrimeState:
     self._thread = None
 
   def _load_initial_state(self) -> PrimeType:
+    if not comma_servers_allowed():
+      return PrimeType.NONE  # WhiskersPilot: nothing to pair with or subscribe to. Keeps the settings for your own SIM available
     prime_type_str = os.getenv("PRIME_TYPE") or self._params.get("PrimeType")
     try:
       if prime_type_str is not None:
@@ -174,6 +177,8 @@ class PrimeState:
         time.sleep(self.SLEEP_INTERVAL)
 
   def start(self) -> None:
+    if not comma_servers_allowed():
+      return  # WhiskersPilot
     if self._thread and self._thread.is_alive():
       return
     self._running = True

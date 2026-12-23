@@ -2,12 +2,12 @@ import time
 import raylib_nb as rl
 from enum import IntEnum
 from openpilot.common.params import Params
-from openpilot.whiskers.policy import FORK_NAME
+from openpilot.whiskers.policy import FORK_NAME, comma_servers_allowed
 from openpilot.selfdrive.ui.widgets.offroad_alerts import UpdateAlert, OffroadAlert
 from openpilot.selfdrive.ui.widgets.prime import PrimeWidget
 from openpilot.selfdrive.ui.widgets.setup import SetupWidget
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.selfdrive.ui.whiskers.home_card import NavigationCard
+from openpilot.selfdrive.ui.whiskers.home_card import DrivesCard, NavigationCard
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos, TextAlignment
 from openpilot.system.ui.lib.multilang import tr, trn
@@ -59,6 +59,7 @@ class HomeLayout(Widget):
     self._prime_widget = PrimeWidget()
     self._navigation_card = NavigationCard()  # WhiskersPilot
     self._setup_widget = SetupWidget()
+    self._drives_card = DrivesCard()  # WhiskersPilot
 
     self._setup_callbacks()
 
@@ -188,15 +189,19 @@ class HomeLayout(Widget):
       rl.draw_texture_ex(gui_app.texture(self._notification_image), rl.Vector2(self.left_column_rect.x, self.left_column_rect.y), 0.0, 1.0, rl.WHITE)
     elif ui_state.navigation_enabled:
       self._navigation_card.render(self.left_column_rect)
-    else:
+    elif comma_servers_allowed():  # WhiskersPilot
       self._prime_widget.render(self.left_column_rect)
 
   def _render_right_column(self):
-    self._setup_widget.render(self.right_column_rect)
+    if comma_servers_allowed():
+      self._setup_widget.render(self.right_column_rect)
+    else:  # WhiskersPilot
+      self._drives_card.render(self.right_column_rect if ui_state.navigation_enabled else self.content_rect)
 
   def _refresh(self):
     self._version_text = self._get_version_text()
     self._navigation_card.refresh()
+    self._drives_card.refresh()
     update_available = self.update_alert.refresh()
     alert_count = self.offroad_alert.refresh()
     alerts_present = alert_count > 0
@@ -215,7 +220,7 @@ class HomeLayout(Widget):
     self._prev_alerts_present = alerts_present
 
     notifications = self.params.get("Notifications")
-    self._notification_image = notifications[0]["image"] if notifications else None
+    self._notification_image = notifications[0]["image"] if notifications and comma_servers_allowed() else None  # WhiskersPilot
 
   def _get_version_text(self) -> str:
     brand = FORK_NAME  # WhiskersPilot

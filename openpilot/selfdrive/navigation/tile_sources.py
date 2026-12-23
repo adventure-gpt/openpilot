@@ -1,14 +1,14 @@
 """Where mapsd (and the 3X map view) get Protomaps PMTiles from (WhiskersPilot).
 
-NavTilesSource = auto | local | http | comma
+NavTilesSource = auto | local | http
 
 * local: a PMTiles file on the device. NavTilesPath, else the newest *.pmtiles in the navigation media folder
          (/data/media/0/navigation on the device, ~/.comma/navigation on PC). Fully offline. Make one with
          `openpilot/tools/whiskers/maps.py extract` (a region of the Protomaps planet build).
 * http:  NavTilesUrl, any HTTP(S) server that serves byte ranges (Caddy/nginx/S3/R2...). Cached on disk.
-* comma: comma's hosted basemap through the comma API (needs a registered device and comma's servers).
 
-auto tries local, then http (if a URL is set), then comma.
+auto tries local, then http (if a URL is set). Upstream's source, comma's hosted basemap, is not used: see
+policy.comma_servers_allowed().
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from openpilot.common.hardware import PC
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
 from openpilot.selfdrive.navigation.pmtiles import PMTiles
-from openpilot.selfdrive.navigation.providers import device_registered, param_str
+from openpilot.selfdrive.navigation.providers import param_str
 
 
 def media_dir() -> Path:
@@ -63,23 +63,18 @@ def local_archive(params: Params) -> Path | None:
 
 def candidates(params: Params) -> list[tuple[str, object]]:
   """(description, factory) of the tile sources to try, in order."""
-  choice = (param_str(params, "NavTilesSource") or "auto").lower()
+  choice = param_str(params, "NavTilesSource").lower()
   url = param_str(params, "NavTilesUrl")
   out: list[tuple[str, object]] = []
-  if choice in ("auto", "local"):
+  if choice != "http":
     path = local_archive(params)
     if path is not None:
       out.append((f"local:{path}", lambda p=path: LocalTiles(p)))
-  if choice in ("auto", "http") and url:
+  if choice != "local" and url:
     def http(u=url):
       from openpilot.selfdrive.navigation.tiles import RemoteTiles
       return RemoteTiles(u)
     out.append((f"http:{url}", http))
-  if choice == "comma" or (choice == "auto" and device_registered(params)):
-    def comma():
-      from openpilot.selfdrive.navigation.tiles import RemoteTiles
-      return RemoteTiles()
-    out.append(("comma", comma))
   return out
 
 
@@ -93,4 +88,4 @@ def open_tiles(params: Params | None = None) -> tuple[PMTiles, str]:
     except Exception as e:
       errors.append(f"{name}: {type(e).__name__}: {e}"[:160])
   raise OSError("no map tile source available" + (f" ({'; '.join(errors)})" if errors else
-                                                   " (no local .pmtiles, no NavTilesUrl, device not registered)"))
+                                                   " (no .pmtiles file, no NavTilesUrl)"))

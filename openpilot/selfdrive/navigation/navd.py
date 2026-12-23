@@ -2,13 +2,12 @@
 import numpy as np
 
 import openpilot.cereal.messaging as messaging
-from openpilot.common.api import Api
 from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source, traveled_since_fix
 from openpilot.selfdrive.navigation.lane_guides import RouteLanes
-from openpilot.selfdrive.navigation.providers import (RouteRequest, RoutingError, device_registered, make_providers, mapbox_token,
+from openpilot.selfdrive.navigation.providers import (RouteRequest, RoutingError, make_providers, mapbox_token,
                                                       param_str)
 from openpilot.selfdrive.navigation.route import along_path, local_meters
 
@@ -75,9 +74,8 @@ class RouteEngine:
     self.recompute_hold = 0
     self.reroute_counter = 0
 
-    # WhiskersPilot: routing providers (mapbox / comma / valhalla) with fallback, see providers.py
+    # WhiskersPilot: routing providers (mapbox / valhalla) with fallback instead of comma's proxy, see providers.py
     self.mapbox_token = mapbox_token(self.params)
-    self.api = Api(self.params.get("DongleId")) if self.mapbox_token is None else None
     self.provider: str | None = None
     self.status: dict | None = None
 
@@ -133,9 +131,7 @@ class RouteEngine:
       lang = lang.replace('main_', '')
 
     request = RouteRequest(self.last_position, destination, self.last_bearing, lang)
-    comma_token = self.api.get_token if self.api is not None and device_registered(self.params) else None
-    providers = make_providers(param_str(self.params, "NavRoutingProvider") or "auto", self.mapbox_token, comma_token,
-                               param_str(self.params, "NavValhallaUrl"))
+    providers = make_providers(param_str(self.params, "NavRoutingProvider"), self.mapbox_token, param_str(self.params, "NavValhallaUrl"))
     errors = []
     for provider in providers:
       try:

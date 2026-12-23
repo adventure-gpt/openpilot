@@ -6,6 +6,7 @@ from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import InitialCruiseSpeedControl
+from openpilot.whiskers.policy import comma_servers_allowed
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
 
@@ -82,6 +83,12 @@ class TogglesLayout(Widget):
         False,
       ),
     }
+
+    if not comma_servers_allowed():  # WhiskersPilot
+      self._toggle_defs["RecordFront"] = (lambda: tr("Record Cabin Camera"),
+                                          tr_noop("Save the cabin camera's video with your drives, on this device."), "monitoring.png", True)
+      self._toggle_defs["RecordAudio"] = (lambda: tr("Record Microphone Audio"),
+                                          tr_noop("Save the sound in the car with your drives, on this device."), "microphone.png", True)
 
     self._long_personality_setting = multiple_button_item(
       lambda: tr("Driving Personality"),

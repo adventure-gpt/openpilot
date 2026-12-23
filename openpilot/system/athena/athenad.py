@@ -49,6 +49,7 @@ from openpilot.tools.lib.helpers import RE
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.version import get_build_metadata
 from openpilot.common.hardware.hw import Paths
+from openpilot.whiskers.policy import comma_servers_allowed
 from openpilot.system.athena.rpc import (boolean, dict_of, dispatcher, dumps_call, either, handle, integer, is_call, is_response,
                                          list_of, loads, number, one_of, regex, struct)
 
@@ -1078,6 +1079,8 @@ def backoff(retries: int) -> int:
 
 
 def main(exit_event: threading.Event | None = None):
+  if not comma_servers_allowed():
+    return  # WhiskersPilot
   exit_event = exit_event or threading.Event()
   try:
     set_core_affinity([0, 1, 2, 3])

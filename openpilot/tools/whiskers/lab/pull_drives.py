@@ -16,6 +16,7 @@ import tarfile
 from collections import defaultdict
 from pathlib import Path
 
+KEY = Path.home() / ".ssh" / "whiskerspilot_3x"  # used if it exists, else ssh's own choice
 LAB = Path(os.environ.get("WHISKERS_LAB", Path.home() / "whiskers-lab"))
 REMOTE = "/data/media/0/realdata"
 LOGS = ("rlog.zst", "qlog.zst")
@@ -23,7 +24,8 @@ VIDEO = ("fcamera.hevc", "ecamera.hevc")
 
 
 def ssh(args) -> list[str]:
-  return ["ssh", "-o", "ConnectTimeout=10", "-p", str(args.port), f"{args.user}@{args.host}"]
+  key = ["-i", str(KEY)] if KEY.is_file() else []
+  return ["ssh", *key, "-o", "ConnectTimeout=10", "-p", str(args.port), f"{args.user}@{args.host}"]
 
 
 def parse_listing(text: str) -> dict[str, dict[str, int]]:

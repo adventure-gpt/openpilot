@@ -18,6 +18,7 @@ from openpilot.common.realtime import set_core_affinity
 from openpilot.common.hardware.hw import Paths
 from openpilot.system.loggerd.xattr_cache import getxattr, setxattr
 from openpilot.common.swaglog import cloudlog
+from openpilot.whiskers.policy import comma_servers_allowed
 
 NetworkType = log.DeviceState.NetworkType
 UPLOAD_ATTR_NAME = 'user.upload'
@@ -225,6 +226,8 @@ class Uploader:
 
 
 def main(exit_event: threading.Event | None = None) -> None:
+  if not comma_servers_allowed():
+    return  # WhiskersPilot
   if exit_event is None:
     exit_event = threading.Event()
 

@@ -23,7 +23,7 @@ from openpilot.whiskers.lane_change import turn_signals_supported
 from openpilot.whiskers.models import KNAV, MODES, STOCK, normalize_mode
 from openpilot.whiskers.policy import FORK_NAME, FORK_VERSION
 
-PROVIDERS = ("auto", "valhalla", "mapbox", "comma")
+PROVIDERS = ("auto", "valhalla", "mapbox")
 RESTART = tr_noop("Applies from the next drive.")
 
 
@@ -47,7 +47,7 @@ class NavigationLayout(Widget):
     self._enabled = toggle_item(lambda: tr("Navigation"), lambda: tr("Turn-by-turn directions and the route map."),
                                 self._params.get_bool("NavigationEnabled"), callback=self._on_enabled)
     self._provider = button_item(lambda: tr("Route Provider"), lambda: param_str(self._params, "NavRoutingProvider").upper() or "AUTO",
-                                 lambda: tr("Auto uses Mapbox if a token is set, then comma, then the public OpenStreetMap router (Valhalla). " +
+                                 lambda: tr("Auto uses Mapbox if a token is set, otherwise the public OpenStreetMap router (Valhalla). " +
                                             "Your position and destination are sent to the provider."), callback=self._on_provider)
     self._maps = text_item(lambda: tr("Map Tiles"), lambda: self._map_source,
                            lambda: tr("Offline maps are used when a .pmtiles file is in /data/media/0/navigation. See docs/whiskerspilot/NAVIGATION.md."))
@@ -119,8 +119,7 @@ class NavigationLayout(Widget):
     self._enabled.action_item.set_state(self._params.get_bool("NavigationEnabled"))
     sources = [name for name, _ in candidates(self._params)]
     first = sources[0] if sources else ""
-    self._map_source = (tr("Offline") if first.startswith("local:") else tr("Your server") if first.startswith("http:") else
-                        "comma" if first else tr("None"))
+    self._map_source = tr("Offline") if first.startswith("local:") else tr("Your server") if first else tr("None")
     self._scroller.show_event()
 
   def _render(self, rect: rl.Rectangle):
@@ -152,6 +151,10 @@ class WhiskersLayout(Widget):
                                        self._params.get_bool("WhiskersStrongBraking"),
                                        callback=lambda state: self._params.put_bool("WhiskersStrongBraking", state, block=True),
                                        enabled=ui_state.is_offroad)
+    self._os_download = toggle_item(lambda: tr("Operating System Downloads"), lambda: tr(
+      "WhiskersPilot updates come from GitHub. Now and then one needs a newer version of comma's operating system, which only comma's file " +
+      "server has. Off: such an update waits and you get a message. On: the device downloads it. Nothing about you or the device is sent along."),
+      self._params.get_bool("WhiskersOsDownload"), callback=lambda state: self._params.put_bool("WhiskersOsDownload", state, block=True))
     self._scroller = Scroller([
       text_item(lambda: FORK_NAME, lambda: FORK_VERSION),
       self._model,
@@ -159,6 +162,10 @@ class WhiskersLayout(Widget):
       *self._lane_changes.values(),
       self._strong_braking,
       self._dm,
+      text_item(lambda: tr("comma's Servers"), lambda: tr("Off"), lambda: tr(
+        "This device doesn't register with comma, sign in, or send it anything, so comma connect and prime don't work with it. " +
+        "There is no setting that turns this on.")),
+      self._os_download,
     ], line_separator=True, spacing=0)
 
   def _mode(self) -> str:
@@ -230,6 +237,7 @@ class WhiskersLayout(Widget):
     self._has_map = bool(candidates(self._params))
     self._model.action_item.set_selected_button(MODES.index(self._mode()))
     self._dm.action_item.set_state(self._params.get_bool("WhiskersDriverMonitoring"))
+    self._os_download.action_item.set_state(self._params.get_bool("WhiskersOsDownload"))
     self._strong_braking.action_item.set_state(self._params.get_bool("WhiskersStrongBraking"))
     for param, item in self._lane_changes.items():
       item.action_item.set_state(self._params.get_bool(param))

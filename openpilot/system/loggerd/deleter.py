@@ -7,6 +7,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.system.loggerd.config import get_available_bytes, get_available_percent
 from openpilot.system.loggerd.uploader import listdir_by_creation
 from openpilot.system.loggerd.xattr_cache import getxattr
+from openpilot.whiskers.recordings import NeverUpload
 
 MIN_BYTES = 5 * 1024 * 1024 * 1024
 MIN_PERCENT = 10
@@ -72,7 +73,9 @@ def deleter_step() -> tuple[bool, str | None]:
 
 
 def deleter_thread(exit_event: threading.Event):
+  never_upload = NeverUpload()
   while not exit_event.is_set():
+    never_upload.step()  # WhiskersPilot
     out_of_space, _ = deleter_step()
     exit_event.wait(.1 if out_of_space else 30)
 

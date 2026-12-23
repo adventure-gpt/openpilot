@@ -10,6 +10,7 @@ import openpilot.system.loggerd.uploader as uploader
 from openpilot.common.params import Params
 from openpilot.common.hardware.hw import Paths
 from openpilot.system.loggerd.xattr_cache import setxattr
+from openpilot.whiskers.tests.helpers import comma_servers
 
 
 def create_random_file(file_path: Path, size_mb: float, lock: bool = False, upload_xattr: bytes | None = None) -> None:
@@ -69,6 +70,7 @@ class UploaderTestCase(OpenpilotTestCase):
 
   def setup_method(self):
     self.enterContext(mock.patch.object(uploader, "Api", MockApi))
+    self.enterContext(comma_servers())  # WhiskersPilot
     uploader.fake_upload = True
     uploader.force_wifi = True
     uploader.allow_sleep = False

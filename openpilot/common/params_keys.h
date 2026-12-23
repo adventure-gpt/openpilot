@@ -109,6 +109,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"Offroad_UnregisteredHardware", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_UploadsIgnored", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_UpdateFailed", {CLEAR_ON_MANAGER_START, JSON}},
+    {"Offroad_WhiskersOsUpdate", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_DriverMonitoringUncertain", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, JSON}},
     {"OnroadCycleRequested", {CLEAR_ON_MANAGER_START, BOOL}},
     {"OpenpilotEnabledToggle", {PERSISTENT, BOOL, "1"}},
@@ -151,6 +152,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersRouteLaneChange", {PERSISTENT, BOOL, "0"}},  // lane changes for the route
     {"WhiskersTurnSignals", {PERSISTENT, BOOL, "0"}},  // turn signals for the route, or a reminder on cars that don't allow it
     {"WhiskersStrongBraking", {PERSISTENT, BOOL, "0"}},  // up to 6 m/s^2 instead of 3.5 when nothing less avoids the car ahead
+    {"WhiskersOsDownload", {PERSISTENT, BOOL, "0"}},  // updates may download AGNOS from comma's file server
     {"WhiskersRadarOnCameraSide", {PERSISTENT, BOOL, "0"}},  // only for a rewired radar, see docs/whiskerspilot/AEB.md
     {"WhiskersRouteModelGuard", {PERSISTENT, JSON}},
     {"WhiskersModelStatus", {CLEAR_ON_MANAGER_START, JSON}},  // last modeld model selection, for settings
@@ -159,10 +161,10 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"NavGeocoder", {PERSISTENT, STRING, "auto"}},  // auto | mapbox | photon | nominatim
     {"NavLastPosition", {PERSISTENT | DONT_LOG, JSON}},
     {"NavRecents", {PERSISTENT, JSON}},
-    {"NavRoutingProvider", {PERSISTENT, STRING, "auto"}},  // auto | mapbox | comma | valhalla
+    {"NavRoutingProvider", {PERSISTENT, STRING, "auto"}},  // auto | mapbox | valhalla
     {"NavStatus", {CLEAR_ON_MANAGER_START, JSON}},
     {"NavTilesPath", {PERSISTENT, STRING}},
-    {"NavTilesSource", {PERSISTENT, STRING, "auto"}},  // auto | local | http | comma
+    {"NavTilesSource", {PERSISTENT, STRING, "auto"}},  // auto | local | http
     {"NavTilesUrl", {PERSISTENT, STRING}},
     {"NavValhallaUrl", {PERSISTENT, STRING, "https://valhalla1.openstreetmap.de"}},
     {"NavWebEnabled", {PERSISTENT, BOOL, "1"}},

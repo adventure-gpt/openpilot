@@ -8,11 +8,13 @@ from openpilot.common.params import Params
 from openpilot.system.athena.registration import register, UNREGISTERED_DONGLE_ID
 from openpilot.system.athena.tests.helpers import MockResponse
 from openpilot.common.hardware.hw import Paths
+from openpilot.whiskers.tests.helpers import comma_servers
 
 
 class TestRegistration(OpenpilotTestCase):
 
   def setup_method(self):
+    self.enterContext(comma_servers())  # WhiskersPilot
     # clear params and setup key paths
     self.params = Params()
 

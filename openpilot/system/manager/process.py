@@ -14,9 +14,11 @@ from opendbc.car.structs import car
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
+from openpilot.whiskers.comma_servers import block_comma_hosts
 
 
 def launcher(proc: str, name: str) -> None:
+  block_comma_hosts()  # WhiskersPilot
   try:
     # import the process
     mod = importlib.import_module(proc)

@@ -93,9 +93,7 @@ def route_engine(sm, pm, values):
   params = MagicMock()
   params.get.side_effect = values.get
   params.remove.side_effect = lambda key: values.pop(key, None)
-  with patch('openpilot.selfdrive.navigation.navd.Api') as api:
-    api.return_value.get_token.return_value = 'test-token'
-    return RouteEngine(sm, pm, params=params)
+  return RouteEngine(sm, pm, params=params)
 
 
 class RangeServer(ThreadingHTTPServer):
@@ -164,8 +162,10 @@ class TestEndToEnd(TileServerCase):
     with OpenpilotPrefix():
       pm = messaging.PubMaster(['navInstruction', 'navRoute', 'gpsLocationExternal'])
       sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute'])
-      values = {'NavDestination': dict(destination)}
+      values = {'NavDestination': dict(destination), 'MapboxToken': 'pk.test'}  # WhiskersPilot: not comma's directions
       navd = route_engine(messaging.SubMaster(['gpsLocation', 'gpsLocationExternal']), pm, values)
+      # WhiskersPilot: this archive comes from the stubbed comma API, which open_tiles() doesn't use
+      self.enterContext(patch('openpilot.selfdrive.navigation.mapsd.open_tiles', lambda: (PMTiles(RemoteTiles()), 'test')))
       mapsd = MapsD()
       self.addCleanup(mapsd.close)
 
@@ -281,7 +281,7 @@ class TestRouteEngine(unittest.TestCase):
   def setUp(self):
     self.pm = MagicMock()
     self.values = {'NavDestination': {'latitude': 0, 'longitude': 0.002}, 'LanguageSetting': 'main_en',
-                   'NavRoutingProvider': 'comma'}  # WhiskersPilot: no Valhalla fallback in these hermetic tests
+                   'NavRoutingProvider': 'mapbox', 'MapboxToken': 'test-token'}  # WhiskersPilot: Mapbox instead of comma's proxy
     self.sm = MagicMock()
     self.sm.valid = dict.fromkeys(('gpsLocation', 'gpsLocationExternal'), True)
     self.sm.logMonoTime = dict.fromkeys(self.sm.valid, time.monotonic_ns())
@@ -307,7 +307,7 @@ class TestRouteEngine(unittest.TestCase):
 
   def test_request_and_instruction(self):
     get = self.load_route()
-    self.assertEqual(get.call_args.args[0], 'https://api.commadotai.com/v1/nav/directions/v5/mapbox/driving-traffic/0,0;0.002,0')
+    self.assertEqual(get.call_args.args[0], 'https://api.mapbox.com/directions/v5/mapbox/driving-traffic/0,0;0.002,0')
     options = get.call_args.kwargs['params']
     self.assertEqual((options['access_token'], options['bearings'], options['language']), ('test-token', '90,90;', 'en'))
     self.assertEqual(len(self.last_message('navRoute').navRoute.coordinates), 5)

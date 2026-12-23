@@ -12,6 +12,8 @@ Departures (all approved by the operator, see BRIEF.md / docs/whiskerspilot/):
 * The release-channel gate is gone: developer features (openpilot longitudinal alpha, maneuver modes, navigation)
   are never hidden and DEVELOPMENT_ONLY params are never cleared, whatever the branch is called.
 * openpilot longitudinal (alpha) and navigation default to on (params_keys.h defaults).
+* comma's servers are not used: no registration, sign-in, uploads, remote access, prime or pairing, and no map, directions or GPS
+  assistance through comma's API. There is no setting for it. The code stays, for upstream syncs, behind comma_servers_allowed().
 * Opt-in, off by default: braking up to 6 m/s^2 when 3.5 doesn't avoid the car ahead (hard_brake.py). It is the one panda limit that
   differs from upstream's, in our opendbc fork, and only while the setting is on.
 """
@@ -25,7 +27,6 @@ FORK_NAME = "WhiskersPilot"
 FORK_VERSION = "0.1.0"
 FORK_REPO = "adventure-gpt/openpilot"
 FORK_BRANCH = "whiskerspilot"
-INSTALLER_URL = f"installer.comma.ai/{FORK_REPO.split('/', maxsplit=1)[0]}/{FORK_BRANCH}"
 
 # Upstream locks developer features on release channels. WhiskersPilot never does.
 DEVELOPER_FEATURES_LOCKABLE = False
@@ -49,6 +50,31 @@ def driver_monitoring_enabled(params: Params | None = None) -> bool:
     return env.strip().lower() in ("1", "true", "yes", "on")
   params = params if params is not None else Params()
   return params.get_bool("WhiskersDriverMonitoring")
+
+
+# Upstream registers the device with comma, stays connected to comma's servers and uploads every drive. This build does none of it.
+# Deliberately a constant and not a param or an environment variable: nothing that happens on the device can turn it on.
+# Before ever changing it, delete the drives on the device: they were recorded without driver monitoring.
+COMMA_SERVERS = False
+
+
+def comma_servers_allowed(params: Params | None = None) -> bool:
+  """Whether anything may talk to comma's servers. Never while driver monitoring is off, whatever COMMA_SERVERS says."""
+  return COMMA_SERVERS and driver_monitoring_enabled(params)
+
+
+def os_download_allowed(params: Params | None = None) -> bool:
+  """Whether an update may fetch a new version of comma's operating system (AGNOS), which only comma's file server has.
+
+  Opt-in. It is a plain download: no sign-in, no device ID, nothing uploaded.
+  """
+  params = params if params is not None else Params()
+  return params.get_bool("WhiskersOsDownload")
+
+
+def own_branch(name: str) -> bool:
+  """Branches offered on the device. The GitHub fork also has comma's, and those use comma's servers."""
+  return name == FORK_BRANCH or name.startswith(FORK_BRANCH + "-")
 
 
 def version_string(openpilot_version: str) -> str:

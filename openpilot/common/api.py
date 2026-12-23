@@ -4,12 +4,22 @@ import requests
 from datetime import datetime, timedelta, UTC
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.version import get_version
+from openpilot.whiskers.policy import comma_servers_allowed
 
 API_HOST = os.getenv('API_HOST', 'https://api.commadotai.com')
 
 # name: jwt signature algorithm
 KEYS = {"id_rsa": "RS256",
         "id_ecdsa": "ES256"}
+
+
+class CommaServersOff(requests.exceptions.ConnectionError):
+  """WhiskersPilot: raised instead of signing in to comma or sending it a request."""
+
+
+def check_comma_servers() -> None:
+  if not comma_servers_allowed():
+    raise CommaServersOff("WhiskersPilot doesn't use comma's servers")
 
 
 class Api:
@@ -27,6 +37,7 @@ class Api:
     return api_get(endpoint, method=method, timeout=timeout, access_token=access_token, **params)
 
   def get_token(self, payload_extra=None, expiry_hours=1):
+    check_comma_servers()
     if self.private_key is None:
       raise RuntimeError("private key is not configured")
     now = datetime.now(UTC).replace(tzinfo=None)
@@ -45,6 +56,7 @@ class Api:
 
 
 def api_get(endpoint, method='GET', timeout=None, access_token=None, session=None, **params):
+  check_comma_servers()
   headers = {}
   if access_token is not None:
     headers['Authorization'] = "JWT " + access_token

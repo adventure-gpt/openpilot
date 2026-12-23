@@ -4,29 +4,24 @@ Every provider returns the first leg's steps in the Mapbox Directions v5 step fo
 (distance, duration, geometry.coordinates, maneuver, bannerInstructions), so the route engine is provider-agnostic.
 
 * mapbox:   Mapbox Directions (driving-traffic). Needs a token: the MapboxToken param or $MAPBOX_TOKEN.
-* comma:    comma's Mapbox proxy (API_HOST/v1/nav), authenticated with the device's comma JWT. Needs a registered
-            device and comma's servers.
 * valhalla: any Valhalla server in OSRM-compatible output with banner instructions. Default: the public FOSSGIS
             instance (valhalla1.openstreetmap.de, OpenStreetMap data, fair use, no account). Self-hostable.
 
-NavRoutingProvider = auto | mapbox | comma | valhalla. "auto" tries, in order: mapbox (if a token is set), comma (if
-the device is registered), valhalla.
+NavRoutingProvider = auto | mapbox | valhalla. "auto" tries mapbox (if a token is set), then valhalla. Upstream's provider, comma's
+Mapbox proxy, is not used: see policy.comma_servers_allowed().
 """
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
 from dataclasses import dataclass
 
 import requests
 
-from openpilot.common.api import API_HOST
 from openpilot.common.params import Params
 
 USER_AGENT = "WhiskersPilot/0.1 (openpilot fork; github.com/adventure-gpt/openpilot)"
 TIMEOUT = 10
 DEFAULT_VALHALLA = "https://valhalla1.openstreetmap.de"
-UNREGISTERED_DONGLE_ID = "UnregisteredDevice"
 
 
 class RoutingError(Exception):
@@ -62,19 +57,15 @@ class RoutingProvider:
 
 
 class MapboxDirections(RoutingProvider):
-  """Mapbox Directions v5, directly or through comma's proxy."""
+  """Mapbox Directions v5."""
+  name = "mapbox"
 
-  def __init__(self, name: str, host: str, token: Callable[[], str | None]):
-    self.name = name
-    self.host = host.rstrip('/')
+  def __init__(self, token: str):
     self.token = token
 
   def route(self, req: RouteRequest) -> list[dict]:
-    token = self.token()
-    if not token:
-      raise RoutingError(f"{self.name}: no access token")
     params = {
-      'access_token': token,
+      'access_token': self.token,
       'geometries': 'geojson',
       'overview': 'full',
       'steps': 'true',
@@ -86,7 +77,7 @@ class MapboxDirections(RoutingProvider):
     if req.bearing is not None:
       params['bearings'] = f"{(req.bearing + 360) % 360:.0f},90;"
     coords = ';'.join(f'{lon},{lat}' for lon, lat in (req.origin, req.destination))
-    url = f"{self.host}/directions/v5/mapbox/driving-traffic/{coords}"
+    url = f"https://api.mapbox.com/directions/v5/mapbox/driving-traffic/{coords}"
     try:
       resp = requests.get(url, params=params, timeout=TIMEOUT, headers={'User-Agent': USER_AGENT})
       if resp.status_code != 200:
@@ -149,22 +140,14 @@ def mapbox_token(params: Params) -> str | None:
   return param_str(params, "MapboxToken") or os.environ.get("MAPBOX_TOKEN", "").strip() or None
 
 
-def device_registered(params: Params) -> bool:
-  dongle_id = param_str(params, "DongleId")
-  return dongle_id != UNREGISTERED_DONGLE_ID
-
-
-def make_providers(choice: str, token: str | None, comma_token: Callable[[], str | None] | None, valhalla_url: str | None,
+def make_providers(choice: str, token: str | None, valhalla_url: str | None,
                    session: requests.Session | None = None) -> list[RoutingProvider]:
   """Providers to try, in order, for a NavRoutingProvider choice."""
   choice = (choice or "auto").strip().lower()
-  mapbox = MapboxDirections("mapbox", "https://api.mapbox.com", lambda: token) if token else None
-  comma = MapboxDirections("comma", API_HOST.rstrip('/') + '/v1/nav', comma_token) if comma_token is not None else None
+  mapbox = MapboxDirections(token) if token else None
   valhalla = ValhallaRouting(valhalla_url or DEFAULT_VALHALLA, session)
   if choice == "mapbox":
     return [mapbox] if mapbox else []
-  if choice == "comma":
-    return [comma] if comma else []
   if choice == "valhalla":
     return [valhalla]
-  return [p for p in (mapbox, comma, valhalla) if p is not None]
+  return [p for p in (mapbox, valhalla) if p is not None]
