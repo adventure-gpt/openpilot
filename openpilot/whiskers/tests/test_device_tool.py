@@ -227,6 +227,16 @@ class TestTrial(Agent):
     assert {**self.settings(), "DisableUpdates": self.param("DisableUpdates").read_bytes()} == {**SECRETS, **SETTINGS, "DisableUpdates": b"1"}
     assert not self.start()
 
+  def test_updates_go_on_after_several_failures(self):
+    for _ in range(3):
+      self.deploy()
+      self.start()
+      self.health(1, 0)
+      self.watch()
+      assert self.param("DisableUpdates").read_text() == "1"
+    self.deploy()
+    assert not self.param("DisableUpdates").exists()
+
   def test_goes_back_if_it_keeps_restarting_the_device(self):
     self.deploy(reboot=1)
     assert self.calls().splitlines()[-1] == "reboot"

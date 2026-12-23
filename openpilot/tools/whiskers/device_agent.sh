@@ -259,6 +259,7 @@ activate() {  # <reset> <keep settings> <erase recordings and maps> <reboot>
   save_access
   rm -rf "$PREVIOUS" "$DEV/previous_params" "$FAILED"
   cp -aL "$PARAMS/d" "$DEV/previous_params"
+  if [ -e "$DEV/updates_held" ]; then rm -f "$DEV/previous_params/DisableUpdates"; fi  # held by this script, not one of the operator's settings
   write_continue
   sync
 
