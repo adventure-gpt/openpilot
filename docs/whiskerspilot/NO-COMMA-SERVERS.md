@@ -4,7 +4,7 @@ WhiskersPilot runs without driver monitoring, and comma's rule for forks that do
 servers" ([SAFETY.md](../SAFETY.md)). So this build has nothing to do with those servers: it doesn't register the device, sign in, connect, upload or download through them. That is the build, not a setting. There
 is no toggle, saved setting or environment variable that turns them on.
 
-Checked off-car only. Step 5 of [DAY-ZERO.md](DAY-ZERO.md) checks it on the device.
+Checked off-car only. Step 11 of [DAY-ZERO.md](DAY-ZERO.md) checks it on the device.
 
 ## Can this get the device banned?
 
