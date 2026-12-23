@@ -50,7 +50,7 @@ another version of the operating system (AGNOS), because that download exists on
 commit, they are held (the `DisableUpdates` setting), or the updater would bring back the version that was just left. The next `deploy` of a
 branch releases them. `status` shows which it is.
 
-How long it takes on the 3X: about 70 seconds for a small change, half of it the trial. 7 minutes with `--clean`, 8.5 for a `reset`. openpilot is
+How long it takes on the 3X: about 70 seconds for a small change, half of it the trial. 7 minutes with `--clean` or `provision`, 8.5 for a `reset`. openpilot is
 gone for a few seconds, or half a minute with a reboot. Right after a cold start a deploy first waits for the network to set the clock.
 
 ## Rollback
@@ -66,7 +66,8 @@ By hand, over SSH, if even the tool is broken:
 
 ```
 sudo systemctl stop comma
-mv /data/openpilot /data/openpilot.bad && mv /data/whiskers_dev/previous /data/openpilot && rm -f /data/whiskers_dev/trial
+mv /data/openpilot /data/openpilot.bad && mv /data/whiskers_dev/previous /data/openpilot
+rm -f /data/whiskers_dev/trial /data/openpilot/.overlay_init   # the second one: or a waiting update could take its place
 sudo systemctl start comma
 ```
 
@@ -111,7 +112,7 @@ What is left by hand is only joining Wi-Fi:
    ```
 
 Every device in setup accepts comma's public key from the local network. `provision` uses that once to put your own key on it, and from then on
-only yours works. It then installs, with the custom address, the warning, SSH, the GitHub user name and the terms done. `--accept-terms` says that
+only yours works. (Tested on the 3X in an imitated setup state, not after a real reset.) It then installs, with the custom address, the warning, SSH, the GitHub user name and the terms done. `--accept-terms` says that
 you have read openpilot's terms and accept them; without it the device asks.
 
 ## What still needs a hand

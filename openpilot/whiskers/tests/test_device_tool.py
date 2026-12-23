@@ -18,6 +18,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.tools.whiskers import device
 
 STAND_INS = {
+  "sync": "",  # the real one makes everything else on the computer wait for the disk
   "sudo": 'exec "$@"',
   "systemctl": 'echo "systemctl $*" >> "$WHISKERS_ROOT/calls"',
   "umount": "exit 1",

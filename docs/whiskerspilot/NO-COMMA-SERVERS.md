@@ -101,4 +101,8 @@ cd /data/openpilot && sudo python3 openpilot/tools/whiskers/comma_check.py --min
 
 It ends with "no contact with comma's servers", or names the ones it saw. With stock openpilot it does find them.
 
+**On the real 3X, 2026-12-23**, at the desk, for ten minutes from just after a restart, with a place search, openpilot restarted and an update
+check: no contact with comma's servers. What it did contact: `ntp.ubuntu.com` (the time), `photon.komoot.io` and `nominatim.openstreetmap.org`
+(search), and `github.com` (updates). Not covered yet: directions, which need a position, and a drive.
+
 The rule is in `openpilot/whiskers/policy.py`: `COMMA_SERVERS = False`, and even if someone changed that, never while driver monitoring is off.

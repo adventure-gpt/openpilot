@@ -161,7 +161,7 @@ empty road that answers it, and what to look for: [BRAKING.md](BRAKING.md#the-br
 
 ## 11. Check that it leaves comma alone
 
-Once, any time after the installation, with the 3X on Wi-Fi:
+Done at the desk on 2026-12-23: no contact. Worth repeating once after the first drives, with the 3X on Wi-Fi:
 
 ```
 ssh -i C:\Users\brobb\.ssh\whiskerspilot_3x comma@<address>
