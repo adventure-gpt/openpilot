@@ -16,8 +16,20 @@ Nothing is claimed that hasn't happened: a route model that was built but never 
 WhiskersPilot can't drive without the first two, so those can't be put off. Once they are done, **Finish Later** leaves the route model and the map for another day. If the
 calibration is reset or the car isn't recognized, the card is back. The same list is always in Settings, Whiskers, Setup.
 
-The status at the left says **NO HARNESS** while the device isn't plugged into a car. Upstream says "Vehicle online" there as soon as the device's own
-panda answers.
+## The status at the left
+
+Four lines, from top to bottom. Upstream has three, and mixes the second and the third: it says "Vehicle online" as soon as the device's own panda
+answers.
+
+| | Says | Comes from |
+|---|---|---|
+| Temperature | **TEMP GOOD**, or **TEMP HIGH** in red | hardwared's `deviceState` |
+| Panda, the part of the device that talks to the car | **PANDA OK**, or **NO PANDA** in red when it isn't heard for a second | `pandaStates` |
+| Car | **VEHICLE ONLINE** when the harness is plugged in, or **NO HARNESS** in orange | The harness status in `pandaStates` |
+| comma | **COMMA OFF**: this build has no contact with comma's servers | Fixed, see [NO-COMMA-SERVERS.md](NO-COMMA-SERVERS.md) |
+
+On a desk that is TEMP GOOD, PANDA OK, NO HARNESS, COMMA OFF. Without a panda nothing can see a harness, so then it says NO PANDA and NO HARNESS,
+whatever the panda's last message was.
 
 ## Settings
 

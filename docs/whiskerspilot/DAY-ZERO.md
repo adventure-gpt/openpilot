@@ -46,8 +46,9 @@ On the 3X, connected to Wi-Fi:
    installation. The guide also used to ask about recording the cabin camera. That stays off; it is in Settings, Toggles.
 
 It worked if the home screen says **WhiskersPilot** at the top and shows the **Let's get set up** card. Until the device is in the car, only Route
-Model has a check mark there; Car, Camera Calibration and Map follow with the steps below. On the left it says **COMMA OFF**: this build has no
-contact with comma's servers. What that means, and what you lose: [NO-COMMA-SERVERS.md](NO-COMMA-SERVERS.md).
+Model has a check mark there; Car, Camera Calibration and Map follow with the steps below. On the left it says
+**TEMP GOOD**, **PANDA OK**, **NO HARNESS** and **COMMA OFF**. NO HARNESS becomes VEHICLE ONLINE in the car. COMMA OFF: this build has no contact with
+comma's servers. What that means, and what you lose: [NO-COMMA-SERVERS.md](NO-COMMA-SERVERS.md).
 
 If the build fails, the error stays on screen. Take a photo of it; that is what Claude needs.
 

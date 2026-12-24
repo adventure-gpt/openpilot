@@ -13,9 +13,11 @@ from openpilot.whiskers.policy import comma_servers_allowed
 from openpilot.whiskers.setup_status import harness_seen
 
 SIDEBAR_WIDTH = 300
-METRIC_HEIGHT = 126
+METRIC_HEIGHT = 112  # WhiskersPilot: four of them; upstream has three, 126 high
 METRIC_WIDTH = 240
 METRIC_MARGIN = 30
+METRIC_GAP = 24
+METRICS_Y = 314  # the last one ends as far above the home button as the first one is below the network's name
 FONT_SIZE = 35
 
 SETTINGS_BTN = rl.Rectangle(50, 35, 200, 117)
@@ -71,10 +73,13 @@ class Sidebar(Widget):
     self._net_strength = 0
 
     self._temp_status = MetricData(tr_noop("TEMP"), tr_noop("GOOD"), Colors.GOOD)
-    self._panda_status = MetricData(tr_noop("VEHICLE"), tr_noop("ONLINE"), Colors.GOOD)
+    # WhiskersPilot: the device's own panda and the car are two metrics. Nothing is claimed before the panda is heard.
+    self._panda_status = MetricData(tr_noop("NO"), tr_noop("PANDA"), Colors.DANGER)
+    self._vehicle_status = MetricData(tr_noop("NO"), tr_noop("HARNESS"), Colors.WARNING)
     self._connect_status = MetricData(tr_noop("CONNECT"), tr_noop("OFFLINE"), Colors.WARNING)
     if not comma_servers_allowed():  # WhiskersPilot
       self._connect_status = MetricData(tr_noop("COMMA"), tr_noop("OFF"), Colors.GOOD)
+    self._metrics = (self._temp_status, self._panda_status, self._vehicle_status, self._connect_status)  # from top to bottom
     self._recording_audio = False
 
     self._home_img = gui_app.texture(theme.OFF_BADGE)  # WhiskersPilot: parked, in the place of comma's logo
@@ -121,6 +126,7 @@ class Sidebar(Widget):
     self._update_temperature_status(device_state)
     self._update_connection_status(device_state)
     self._update_panda_status()
+    self._update_vehicle_status()
 
   def _update_network_status(self, device_state):
     self._net_type = NETWORK_TYPES.get(device_state.networkType.raw, tr_noop("Unknown"))
@@ -149,10 +155,15 @@ class Sidebar(Widget):
   def _update_panda_status(self):
     if ui_state.panda_type == log.PandaState.PandaType.unknown:
       self._panda_status.update(tr_noop("NO"), tr_noop("PANDA"), Colors.DANGER)
-    elif not harness_seen(ui_state.sm["pandaStates"]):  # WhiskersPilot: upstream says online as soon as the device itself answers
-      self._panda_status.update(tr_noop("NO"), tr_noop("HARNESS"), Colors.WARNING)
     else:
-      self._panda_status.update(tr_noop("VEHICLE"), tr_noop("ONLINE"), Colors.GOOD)
+      self._panda_status.update(tr_noop("PANDA"), tr_noop("OK"), Colors.GOOD)
+
+  def _update_vehicle_status(self):
+    # WhiskersPilot: upstream says online as soon as the device's own panda answers. Once it is silent, its last message is still there but no longer true
+    if ui_state.sm.alive["pandaStates"] and harness_seen(ui_state.sm["pandaStates"]):
+      self._vehicle_status.update(tr_noop("VEHICLE"), tr_noop("ONLINE"), Colors.GOOD)
+    else:
+      self._vehicle_status.update(tr_noop("NO"), tr_noop("HARNESS"), Colors.WARNING)
 
   def _handle_mouse_release(self, mouse_pos: MousePos):
     if rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), SETTINGS_BTN):
@@ -213,15 +224,13 @@ class Sidebar(Widget):
     rl.draw_text_ex(self._font_regular, tr(self._net_type), text_pos, FONT_SIZE, 0, Colors.WHITE)
 
   def _draw_metrics(self, rect: rl.Rectangle):
-    metrics = [(self._temp_status, 338), (self._panda_status, 496), (self._connect_status, 654)]
-
-    for metric, y_offset in metrics:
-      self._draw_metric(rect, metric, rect.y + y_offset)
+    for i, metric in enumerate(self._metrics):
+      self._draw_metric(rect, metric, rect.y + METRICS_Y + i * (METRIC_HEIGHT + METRIC_GAP))
 
   def _draw_metric(self, rect: rl.Rectangle, metric: MetricData, y: float):
     metric_rect = rl.Rectangle(rect.x + METRIC_MARGIN, y, METRIC_WIDTH, METRIC_HEIGHT)
     # Draw colored left edge (clipped rounded rectangle)
-    edge_rect = rl.Rectangle(metric_rect.x + 4, metric_rect.y + 4, 100, 118)
+    edge_rect = rl.Rectangle(metric_rect.x + 4, metric_rect.y + 4, 100, metric_rect.height - 8)
     rl.begin_scissor_mode(int(metric_rect.x + 4), int(metric_rect.y), 18, int(metric_rect.height))
     rl.draw_rectangle_rounded(edge_rect, 0.3, 10, metric.color)
     rl.end_scissor_mode()

@@ -64,7 +64,7 @@ def step_detail(step: Step) -> str:
 
 def current_status(params: Params) -> SetupStatus:
   sm = ui_state.sm
-  return setup_status(params, sm['pandaStates'] if sm.recv_frame['pandaStates'] > 0 else None)
+  return setup_status(params, sm['pandaStates'] if sm.alive['pandaStates'] else None)
 
 
 def draw_mark(x: float, y: float, radius: float, state: State) -> None:

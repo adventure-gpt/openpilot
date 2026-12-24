@@ -41,6 +41,7 @@ def main(out: Path, map_file: Path) -> None:
   params.put_bool("NavigationEnabled", True, block=True)
 
   from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
+  from openpilot.selfdrive.ui.layouts import sidebar
   from openpilot.selfdrive.ui.layouts.home import HomeLayoutState
   from openpilot.selfdrive.ui.layouts.main import MainLayout, MainState
   from openpilot.selfdrive.ui.layouts.onboarding import OnboardingWindow
@@ -50,6 +51,7 @@ def main(out: Path, map_file: Path) -> None:
   from openpilot.selfdrive.ui.whiskers import setup_card
   from openpilot.selfdrive.ui.whiskers.settings import WhiskersTab
   from openpilot.system.ui.lib.application import gui_app
+  from openpilot.system.ui.lib.text_measure import measure_text_cached
   from openpilot.system.ui.spinner import Spinner
   from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
   from openpilot.whiskers.setup_status import State, Step
@@ -60,7 +62,7 @@ def main(out: Path, map_file: Path) -> None:
   settings = layout._layouts[MainState.SETTINGS]
   whiskers = settings._panels[PanelType.WHISKERS].instance
   pm = messaging.PubMaster(["deviceState", "pandaStates"])
-  harness = "notConnected"
+  panda, harness, started = "tres", "notConnected", False
   device.set_override_interactive_timeout(99999)
   frames = gui_app.render()
 
@@ -68,15 +70,28 @@ def main(out: Path, map_file: Path) -> None:
     for _ in range(count):
       device_state, panda_states = messaging.new_message("deviceState", valid=True), messaging.new_message("pandaStates", 1, valid=True)
       device_state.deviceState.networkType, device_state.deviceState.networkStrength = "wifi", "good"
-      panda_states.pandaStates[0].pandaType, panda_states.pandaStates[0].harnessStatus = "tres", harness
+      device_state.deviceState.started = panda_states.pandaStates[0].ignitionLine = started
       pm.send("deviceState", device_state)
-      pm.send("pandaStates", panda_states)
+      if panda:  # without one, pandad sends nothing
+        panda_states.pandaStates[0].pandaType, panda_states.pandaStates[0].harnessStatus = panda, harness
+        pm.send("pandaStates", panda_states)
       next(frames)
       ui_state.update()
     from PIL import Image
     screen = np.asarray(rl.cpu.screen())[::-1, :, :3]
     assert screen.std() > 5, f"{name} is blank"
     Image.fromarray(screen).save(out / f"{name}.png", compress_level=1)
+
+  def check_metrics(*expected: str):
+    """What the sidebar says, from top to bottom, and that it fits: between the network's name and the home or flag button, and in its frames."""
+    metrics = layout._sidebar._metrics
+    assert tuple(f"{m.label} {m.value}" for m in metrics) == expected, metrics
+    top, bottom = sidebar.METRICS_Y, sidebar.METRICS_Y + len(metrics) * (sidebar.METRIC_HEIGHT + sidebar.METRIC_GAP) - sidebar.METRIC_GAP
+    network = measure_text_cached(layout._sidebar._font_regular, "Wi-Fi", sidebar.FONT_SIZE)
+    assert top - (247 + network.y) >= 20 and sidebar.HOME_BTN.y - bottom >= 20 and sidebar.METRIC_GAP >= 20, "the sidebar is cramped"
+    for text in " ".join(expected).split():
+      size = measure_text_cached(layout._sidebar._font_bold, text, sidebar.FONT_SIZE)
+      assert size.x <= sidebar.METRIC_WIDTH - 22 - 20 and 2 * size.y <= sidebar.METRIC_HEIGHT - 20, f"{text} doesn't fit in its frame"
 
   out.mkdir(parents=True, exist_ok=True)
   data = {"car": "Hyundai Sonata Hybrid", "percent": 58, "name": "san-diego", "error": "RuntimeError"}
@@ -91,8 +106,7 @@ def main(out: Path, map_file: Path) -> None:
 
   shot_home("home_setup_new")
   assert home._setup_card.rect.width > home._navigation_card.rect.width > 0, "setup comes first, and navigation is still there"
-  vehicle = layout._sidebar._panda_status
-  assert vehicle.value == "HARNESS", "nothing is plugged in"
+  check_metrics("TEMP GOOD", "PANDA OK", "NO HARNESS", "COMMA OFF")  # on the desk
   harness = "normal"
   params.put("CalibrationParams", calibration("uncalibrated", 58), block=True)
   CP = car.CarParams(brand="hyundai", carFingerprint="HYUNDAI_SONATA", openpilotLongitudinalControl=True, alphaLongitudinalAvailable=True)
@@ -102,7 +116,13 @@ def main(out: Path, map_file: Path) -> None:
   home._refresh()
   home._set_state(HomeLayoutState.HOME)
   shot_home("home_setup_calibrating")
-  assert vehicle.value == "ONLINE"
+  check_metrics("TEMP GOOD", "PANDA OK", "VEHICLE ONLINE", "COMMA OFF")
+  panda = None
+  time.sleep(1.1)  # pandaStates counts as gone after a second
+  shot_home("home_no_panda")
+  check_metrics("TEMP GOOD", "NO PANDA", "NO HARNESS", "COMMA OFF")  # and not the harness of the last message
+  assert home._setup_card.status.car.reason == "recognized_unplugged"
+  panda = "tres"
   params.remove("UpdateAvailable")
   params.put("CalibrationParams", calibration("calibrated", 100), block=True)
   params.put("WhiskersModelStatus", {"mode": "auto", "knav_available": True, "knav_error": "", "initial_model": "stock"}, block=True)
@@ -167,6 +187,17 @@ def main(out: Path, map_file: Path) -> None:
   home._refresh()
   shot("home_alert")
   set_offroad_alert("Offroad_ExcessiveActuation", False)
+
+  params.put_bool("RecordAudio", True, block=True)
+  started = True
+  shot("onroad")
+  layout._sidebar.set_visible(True)
+  ui_state.update_params()
+  shot("onroad_sidebar")  # with the flag in the place of the home button, and the microphone
+  assert ui_state.started and layout._sidebar._recording_audio
+  check_metrics("TEMP GOOD", "PANDA OK", "VEHICLE ONLINE", "COMMA OFF")
+  started = False
+  params.put_bool("RecordAudio", False, block=True)
 
   gui_app.push_widget(ConfirmDialog("Are you sure you want to reset calibration?", "Reset"))
   shot("dialog")
