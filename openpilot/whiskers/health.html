@@ -64,7 +64,7 @@ $('make').onclick = async () => {
   $('make').disabled = true;
   try {
     const { files, leftOut, zip } = await call('/api/health/package', { make: true });
-    $('files').replaceChildren(...files.map(f => part('li', `${f.name}: ${f.what} (${Math.max(1, Math.round(f.bytes / 1024))} kB)`)));
+    $('files').replaceChildren(...files.map(f => part('li', `${f.name}: ${f.what} (${Math.max(1, Math.round(f.bytes / 1024))}\u00a0kB)`)));
     $('left').textContent = leftOut.join(', ');
     $('download').href = URL.createObjectURL(new Blob([Uint8Array.from(atob(zip), c => c.charCodeAt(0))], { type: 'application/zip' }));
     $('package').hidden = false; fail();
