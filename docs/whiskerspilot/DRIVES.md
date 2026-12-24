@@ -54,8 +54,9 @@ A drive you want to keep forever: copy it out of `Videos\WhiskersPilot`, since t
 ## Taking it back
 
 - Only the desktop copy: `dashcam_sync.py uninstall`, and delete `Videos\WhiskersPilot` if you don't want the copies.
-- The whole version on the 3X: `python openpilot/tools/whiskers/device.py rollback`. Recordings are not touched by going back or forward: both features
-  only read them, in the format the 3X has always written.
+- The 3X, to the last version without either: `python openpilot/tools/whiskers/device.py deploy --ref 25fd8de36`. It then holds automatic updates until
+  the next `deploy`. `device.py rollback` goes back only one version, which may have both already. Recordings are not touched by going back or
+  forward: both features only read them, in the format the 3X has always written.
 - The time zone: `device.py run "rm /data/params/d/WhiskersTimeZone"`, and uninstall the desktop copy, which would set it again.
 
 ## How it was checked
