@@ -68,7 +68,7 @@ By hand, over SSH, if even the tool is broken:
 sudo systemctl stop comma
 mv /data/openpilot /data/openpilot.bad && mv /data/whiskers_dev/previous /data/openpilot
 rm -f /data/whiskers_dev/trial /data/openpilot/.overlay_init   # the second one: or a waiting update could take its place
-sudo systemctl start comma
+sudo reboot    # not only a restart: a version from before networkd needs NetworkManager back
 ```
 
 SSH belongs to the operating system, not to WhiskersPilot. It works while WhiskersPilot is stopped, broken or being replaced.

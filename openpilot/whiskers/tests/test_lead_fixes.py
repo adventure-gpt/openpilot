@@ -2,7 +2,6 @@
 own tests are next to radard, the planner and the MPC."""
 import math
 import unittest
-from unittest import mock
 
 from openpilot.cereal import log, messaging
 from openpilot.common.realtime import DT_MDL
@@ -101,23 +100,6 @@ class TestSolverRecovery(OpenpilotTestCase):
       with self.subTest(field=field):
         mpc = self.run_mpc(field)
         assert mpc.solution_status == 0 and mpc.a_solution[1] < 0.0
-
-  def test_the_fix_is_needed(self):
-    """The control: with the solver reused and only reset, as before, it stays broken. When this fails, acados has fixed it itself."""
-    status = {}
-    for field in FIELDS:
-      real, made = long_mpc.AcadosOcpSolverCython, []
-
-      def reuse(*args, real=real, made=made):
-        if made:
-          made[0].reset()
-        else:
-          made.append(real(*args))
-        return made[0]
-
-      with mock.patch.object(long_mpc, 'AcadosOcpSolverCython', reuse):
-        status[field] = self.run_mpc(field).solution_status
-    assert any(status.values()), status
 
 
 if __name__ == "__main__":

@@ -22,7 +22,8 @@ Their authors are kept in the history.
 | [#39694](https://github.com/commaai/openpilot/pull/39694) | An invalid number can't leave the lead part of the speed planner failing until a restart | Both |
 
 On top of #39668, both leads are matched against what they were in the frame before: the first one no longer overwrites what the second one needs.
-`test_lead_fixes.py` has a control that shows #39694 is needed. The stopped-car scorecard must stay equal to its reference (`test_lead_scenarios.py`).
+The failure that #39694 describes did not reproduce here: with our solver version the old reset recovered too (checked with an invalid
+number in each field of the lead, on x86 and ARM computers in CI). It is kept as a harmless precaution. The stopped-car scorecard must stay equal to its reference (`test_lead_scenarios.py`).
 
 Left out, as of 2026-12-24: #39695 (steering parameter learning, not braking), #39740 (which alert shows first), opendbc #4190 and #4160 (camera-based
 cruise and CAN FD cars, not this Sonata), opendbc #4158 (a change to the safety code, which is comma's to review).
