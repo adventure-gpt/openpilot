@@ -196,7 +196,9 @@ class TestCurve(unittest.TestCase):
     def both():
       second = {"start": 800 - drive.x, "end": 900 - drive.x, "radius": 60., "heading": 95.}
       return [drive.curve(), second]
-    drive.sm.map_info = (lambda original: lambda curves, on_route=True, valid=True: original(both() if curves else [], on_route, valid))(drive.sm.map_info)
+    drive.sm.map_info = (lambda original: lambda curves, on_route=True, valid=True: original(both(), on_route, valid))(drive.sm.map_info)
+    model = drive.sm.model  # which sees whichever of the two comes next
+    drive.sm.model = lambda v, bend, accel=0.0: model(v, bend if drive.x < 650 else (800 - drive.x, 900 - drive.x, 60.), accel)
     drive.until(x=510)
     assert drive.speed_at(499) <= math.sqrt(LATERAL * 200) + 1.5
     drive.until(x=810)
