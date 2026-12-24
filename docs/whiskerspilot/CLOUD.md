@@ -24,9 +24,9 @@ Settings, Whiskers, Drives. All of them are on the 3X.
 
 | Setting | Default | |
 |---|---|---|
-| Your Own Cloud | Off | Nothing is sent while this is off |
+| Your Own Cloud | On | Nothing is sent while this is off |
 | What the Cloud Gets | Small | Small is about 150 MB an hour of driving. Full is more than 10 GB an hour |
-| Cloud over Cellular | Off | |
+| Cloud over Cellular | On | |
 | Back Up Settings (Setup tab) | On | |
 
 The address and the device's token are set from the computer with `cloud_deploy.py pair`. If Tailscale on the 3X runs without a network interface

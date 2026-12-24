@@ -166,13 +166,13 @@ FEATURES: tuple[Feature, ...] = (
   # *** Drives ***
   Feature("WhiskersCloud", Place.DRIVES, tr_noop("Your Own Cloud"), tr_noop(
     "Copies your drives to your own WhiskersCloud server while the car is parked. Nothing goes to comma. It needs an address and a token, see " +
-    "docs/whiskerspilot/CLOUD.md.")),
+    "docs/whiskerspilot/CLOUD.md."), default=True),
   Feature("WhiskersCloudVideo", Place.DRIVES, tr_noop("What the Cloud Gets"), tr_noop(
     "Small: the short log and the small video of the road, about 150 MB an hour. Full: the full logs and videos too, more than 10 GB an hour, " +
     "of which the server only has room for the newest hour or two."),
     default="small", choices=(("small", tr_noop("Small")), ("full", tr_noop("Full")))),
   Feature("WhiskersCloudCellular", Place.DRIVES, tr_noop("Cloud over Cellular"), tr_noop(
-    "Also copies while the device has no Wi-Fi. This can use a lot of data."), untried=False),
+    "Also copies while the device has no Wi-Fi. This can use a lot of data."), default=True, untried=False),
   Feature("WhiskersBookmarkNotes", Place.DRIVES, tr_noop("Spoken Notes"), tr_noop(
     "After you tap the flag, a tone sounds and the next 20 seconds of sound are kept with the drive as a note, also while microphone recording is " +
     "off. Everybody in the car can be heard on it."), next_drive=True),
