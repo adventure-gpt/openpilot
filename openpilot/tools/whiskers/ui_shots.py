@@ -52,8 +52,8 @@ def check_research(params: Params, whiskers, shot) -> None:
     dialog.selection = title
     dialog._set_result(DialogResult.CONFIRM)
 
-  def settings() -> tuple[bool, bool, bool]:
-    return params.get_bool("WhiskersCommaServers"), params.get_bool("WhiskersDriverMonitoring"), params.get_bool("WhiskersCommaWithoutDm")
+  def settings() -> tuple[bool, bool]:
+    return params.get_bool("WhiskersCommaServers"), params.get_bool("WhiskersDriverMonitoring")
 
   whiskers.set_tab(WhiskersTab.RESEARCH)
   shot("settings_research")
@@ -69,10 +69,10 @@ def check_research(params: Params, whiskers, shot) -> None:
   research._on_comma(True)
   shot("research_comma")
   answer(False)
-  assert settings() == (False, False, False) and not research._comma.action_item.get_state()
+  assert settings() == (False, False) and not research._comma.action_item.get_state()
   research._on_comma(True)
   answer(True)
-  assert settings() == (True, True, False) and not policy.comma_uses_chosen(params), "the main switch alone is for nothing"
+  assert settings() == (True, True) and not policy.comma_uses_chosen(params), "the main switch alone is for nothing"
   shot("settings_research_nothing")
   research._on_use(policy.COMMA_ACCOUNT, True)
   shot("settings_research_restart")
@@ -93,24 +93,19 @@ def check_research(params: Params, whiskers, shot) -> None:
   driving._on_dm(False)
   shot("research_monitoring_off")
   answer(False)
-  assert settings() == (True, True, False)
+  assert settings() == (True, True)
   driving._on_dm(False)
   answer(True)
-  assert settings() == (True, False, False) and not policy.comma_servers_allowed(params), "driver monitoring off, comma off"
+  assert settings() == (True, False) and not policy.comma_servers_allowed(params), "driver monitoring off, comma off"
   research._on_comma(False)
-  assert settings() == (False, False, False)
+  assert settings() == (False, False)
   params.remove(comma_servers.ACTIVE)  # as manager does
 
-  use("comma Without Driver Monitoring")
-  shot("research_risk")
-  answer(False)
-  assert settings() == (False, False, False) and current(params) == "everyday"
-  use("comma Without Driver Monitoring")
-  answer(True)
-  answer(False)
-  assert settings() == (True, False, True) and policy.comma_uses_chosen(params) == set(policy.COMMA_USES)
+  use("Driver Monitoring with comma")
+  assert settings() == (True, True) and policy.comma_uses_chosen(params) == set(policy.COMMA_USES)
+  answer(False)  # to the restart
   use("Factory AEB")
-  assert settings() == (False, False, False) and current(params) == "aeb"
+  assert settings() == (False, False) and current(params) == "aeb"
   drive_records.write("00000001--0123456789", {"mode": {}, "missing": {"3": ["rlog.zst"]}})
   research.show_event()
   research._on_last()

@@ -117,8 +117,6 @@ def list_presets() -> None:
     print(f"{name:17s} {preset.summary}")
     for key, value in preset.settings.items():
       print(f"{'':19s}{key} = {value}")
-    if preset.risk:
-      print(f"{'':19s}Risk: {preset.risk}")
 
 
 def list_drives(as_json: bool) -> None:
@@ -243,7 +241,6 @@ def main() -> int:
   commands.add_parser("list")
   choose = commands.add_parser("set")
   choose.add_argument("preset", choices=list(research_modes.PRESETS))
-  choose.add_argument("--accept-risk", action="store_true")
   commands.add_parser("drives").add_argument("--json", action="store_true")
   commands.add_parser("export").add_argument("--csv")
   for name in ("keep", "release", "withhold", "check", "payload"):
@@ -271,9 +268,7 @@ def main() -> int:
       list_presets()
     case "set":
       try:
-        research_modes.choose(params, args.preset, args.accept_risk)
-      except research_modes.RiskNotAccepted as e:
-        raise SystemExit(f"{e}\nTo do it anyway: --accept-risk") from None
+        research_modes.choose(params, args.preset)
       except research_modes.NotNow as e:
         raise SystemExit(str(e)) from None
       show(params)

@@ -85,8 +85,8 @@ class FakeSim(LPABase):
     active = self.get_active_profile()
     if not self.euicc:  # an ordinary SIM card
       active = HOME
-    state = {"iccid": active.iccid if active else "", "signal_quality": 0, "network_type": "unknown", "operator": "", "registration": "not_registered",
-             "state": "SEARCHING", "connected": False, "ip_address": ""}
+    state = {"iccid": active.iccid if active else "", "imei": "490154203237518", "signal_quality": 0, "network_type": "unknown", "operator": "",
+             "registration": "not_registered", "state": "SEARCHING", "connected": False, "ip_address": ""}
     if self.connected and active is not None and not active.is_comma:
       state |= {"signal_quality": 71, "network_type": "lte", "operator": active.provider, "registration": "home", "state": "CONNECTED", "connected": True,
                 "ip_address": "10.0.0.2"}

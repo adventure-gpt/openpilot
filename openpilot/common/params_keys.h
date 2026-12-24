@@ -168,7 +168,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersCommaAccount", {PERSISTENT, BOOL, "0"}},
     {"WhiskersCommaGps", {PERSISTENT, BOOL, "0"}},
     {"WhiskersCommaActive", {PERSISTENT, STRING, ""}},  // the uses that took effect: only manager turns them on, when it starts
-    {"WhiskersCommaWithoutDm", {PERSISTENT, BOOL, "0"}},  // the risk of using them without driver monitoring was accepted
     {"WhiskersShadowDm", {PERSISTENT, BOOL, "0"}},  // with driver monitoring off, log what it would have seen and done
     {"WhiskersResearch", {PERSISTENT, STRING}},  // the research preset in use; see whiskers/research_modes.py
     {"WhiskersResearchSaved", {PERSISTENT, JSON}},  // what its settings were before
@@ -213,9 +212,9 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersFastGps", {PERSISTENT, BOOL, "0"}},
     {"WhiskersVoiceCommands", {PERSISTENT, BOOL, "0"}},
     {"WhiskersVoiceHeard", {CLEAR_ON_MANAGER_START | DONT_LOG, JSON}},  // the last voice command, from listend to voiced
-    {"WhiskersCloud", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersCloud", {PERSISTENT, BOOL, "1"}},
     {"WhiskersCloudVideo", {PERSISTENT, STRING, "small"}},
-    {"WhiskersCloudCellular", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersCloudCellular", {PERSISTENT, BOOL, "1"}},
     {"WhiskersBookmarkNotes", {PERSISTENT, BOOL, "0"}},
     {"WhiskersDriveSummary", {PERSISTENT, BOOL, "1"}},
     {"WhiskersAutoClip", {PERSISTENT, BOOL, "1"}},

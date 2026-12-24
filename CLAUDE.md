@@ -50,10 +50,12 @@ instruction:
 - Training/fine-tuning, automated testing/replay/simulation, and an offline evaluation and
   training loop are part of the mission. Sensors/LiDAR are later-tier unless time allows.
 - **No comma servers** (2026-12-23): DM stays off, and a DM-off build never registers with, signs in to, uploads to or downloads through
-  comma's servers by default. Decided 2026-12-24: anything that uses them is behind the main switch (Research, comma's Servers) and a switch of its own
-  (`COMMA_USES` in `openpilot/whiskers/policy.py`), all off by default. Besides them, only the two research modes named after comma turn them on. A new use gets a new switch. Don't re-enable DM or
-  any of it by default. See `docs/whiskerspilot/NO-COMMA-SERVERS.md`; after an upstream sync, look at
-  whatever `test_comma_servers.py` flags.
+  comma's servers. Decided 2026-12-24: whatever uses them is behind the main switch (Research, comma's Servers) and a switch of its own
+  (`COMMA_USES` in `openpilot/whiskers/policy.py`), all off by default; besides them only the research mode `comma` turns them on. A new use gets
+  a new switch. Don't re-enable DM or any of it by default. See `docs/whiskerspilot/NO-COMMA-SERVERS.md`; after an upstream sync, look at whatever `test_comma_servers.py` flags.
+- **comma's servers require DM** (2026-12-24): until the DM-off workarounds are proven, comma's servers cannot be on while
+  driver monitoring is off. The UI offers to turn DM on when connecting; `policy.comma_uses_chosen()` requires DM; the
+  `comma-without-dm` research preset and its setting are gone. No bypass flag should make it connect without DM.
 - **No training guide** (2026-12-23): never shown or required, also after a reinstall or factory reset. The terms stay.
 - comma's "don't nerf DM" policy risk is accepted. NHTSA context:
   stopped/slow-lead crashes are a known weak spot; make tests around them.

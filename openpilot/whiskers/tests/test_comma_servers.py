@@ -49,7 +49,7 @@ class TestPolicy(OpenpilotTestCase):
   def test_off(self):
     params = Params()
     assert not policy.comma_servers_allowed()
-    assert not any(params.get_bool(key) for key in ("WhiskersCommaServers", "WhiskersCommaWithoutDm", *policy.COMMA_USES))
+    assert not any(params.get_bool(key) for key in ("WhiskersCommaServers", *policy.COMMA_USES))
 
   def test_nothing_else_turns_it_on(self):
     params = Params()
@@ -110,18 +110,16 @@ class TestPolicy(OpenpilotTestCase):
     assert policy.comma_uses_allowed() == {policy.COMMA_DRIVES, policy.COMMA_GPS} and guard.needs_restart(params)
 
   def test_not_without_driver_monitoring(self):
-    """comma's policy. Whoever wants it anyway has to say so, and the consent doesn't outlive the setting."""
+    """comma's policy, and there is no way around it."""
     params = Params()
-    guard.choose(params, True, uses=policy.COMMA_USES)
+    for key in params.all_keys():
+      if params.get_type(key) == ParamKeyType.BOOL and key != b"WhiskersDriverMonitoring":
+        params.put_bool(key, True, block=True)
     guard.apply_setting(params)
-    assert not policy.comma_servers_allowed()
-    guard.choose(params, True, without_dm=True)
+    assert not policy.comma_uses_chosen() and not policy.comma_servers_allowed()
+    params.put_bool("WhiskersDriverMonitoring", True, block=True)
     guard.apply_setting(params)
-    assert policy.comma_servers_allowed()
-    guard.choose(params, False)
-    guard.choose(params, True, uses=policy.COMMA_USES)
-    guard.apply_setting(params)
-    assert not policy.comma_servers_allowed()
+    assert policy.comma_uses_allowed() == set(policy.COMMA_USES)
 
   def test_turning_driver_monitoring_off_ends_it(self):
     params = Params()

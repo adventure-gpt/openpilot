@@ -189,6 +189,7 @@ class CloudTest(OpenpilotTestCase):
       for why, change in cases:
         with self.subTest(why):
           self.params.put_bool("WhiskersCloud", True, block=True)
+          self.params.put_bool("WhiskersCloudCellular", False, block=True)
           self.params.put_bool("IsOffroad", True, block=True)
           self.params.put("WhiskersCloudToken", DEVICE, block=True)
           self.state = device_state()

@@ -15,8 +15,8 @@ asks before it is turned on, and is for nothing by itself. Since 2026-12-24 each
 | GPS Help from comma | Satellite positions for a faster first GPS fix. Only on older devices with a u-blox chip, so it isn't shown on Bryan's 3X | `WhiskersCommaGps` |
 
 Any of them registers the device with comma: that alone tells comma that it runs WhiskersPilot. They start with the next start of WhiskersPilot and
-end at once when turned off, or when driver monitoring is. What happens then is in [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md#commas-servers). The two
-research modes with comma in their name turn on all of it. No other setting, update or environment variable turns on any. The one download without an ID, comma's operating system, has its own switch, see
+end at once when turned off, or when driver monitoring is. What happens then is in [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md#commas-servers). The research mode
+Driver Monitoring with comma turns on all of it. No other setting, update or environment variable turns on any. The one download without an ID, comma's operating system, has its own switch, see
 [below](#the-operating-system).
 
 Checked off-car only. Step 11 of [DAY-ZERO.md](DAY-ZERO.md) checks it on the device.
@@ -123,4 +123,4 @@ check: no contact with comma's servers. What it did contact: `ntp.ubuntu.com` (t
 (search), and `github.com` (updates). Not covered yet: directions, which need a position, and a drive.
 
 The rule is in `openpilot/whiskers/policy.py`: `comma_allowed(use)` is true only if comma's Servers and that use were on when WhiskersPilot started and still are, and
-driver monitoring is on or its absence was accepted. Registration and signing in ask `comma_servers_allowed()`: whether any use is.
+driver monitoring is on. There is no way around the last one. Registration and signing in ask `comma_servers_allowed()`: whether any use is.

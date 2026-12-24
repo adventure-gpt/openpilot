@@ -128,7 +128,7 @@ struct WhiskersDriveMode @0xa5cd762cd951a455 {
     alwaysOnDriverMonitoring @5 :Bool;
     commaServers @6 :Bool;             # may be connected to right now
     commaServersWanted @7 :Bool;       # the setting
-    commaWithoutDriverMonitoring @8 :Bool;  # that risk was accepted
+    commaWithoutDriverMonitoringDEPRECATED @8 :Bool;
     drivingModel @9 :Text;             # the setting: auto, stock or knav
     strongBraking @10 :Bool;
     autoLaneChange @11 :Bool;

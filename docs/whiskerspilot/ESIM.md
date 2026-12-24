@@ -7,7 +7,7 @@ whose code you give it.
 ## What it shows
 
 At the top, whether mobile data works right now: **Connected** with the carrier, LTE or 5G and the signal, or **Not Connected** with the reason, as
-far as the modem knows one. Below that every eSIM on the chip: its name, the carrier if you gave it another name, its ICCID (the SIM's number, which
+far as the modem knows one. The modem's **IMEI** is shown there too, for a data plan that asks for it. Below that every eSIM on the chip: its name, the carrier if you gave it another name, its ICCID (the SIM's number, which
 a carrier may ask for), and which one is **IN USE**. The chip can hold several. One is used at a time.
 
 A 3X comes with one eSIM from **Webbing**. It is comma's, for comma prime. Without that subscription it found no network on the

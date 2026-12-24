@@ -80,10 +80,10 @@ def comma_use_names(uses: set[str]) -> str:
 
 
 def comma_uses_chosen(params: Params | None = None) -> set[str]:
-  """What comma's servers are to be used for. Nothing without the main setting, and nothing without driver monitoring, which comma's policy
-  asks for. Going without that takes another, explicit consent."""
+  """What comma's servers are to be used for. Nothing without the main setting, and nothing without driver monitoring: comma's policy asks for
+  it, and there is no way around that."""
   params = params if params is not None else Params()
-  if not params.get_bool("WhiskersCommaServers") or not (driver_monitoring_enabled(params) or params.get_bool("WhiskersCommaWithoutDm")):
+  if not params.get_bool("WhiskersCommaServers") or not driver_monitoring_enabled(params):
     return set()
   return {use for use in COMMA_USES if params.get_bool(use)}
 

@@ -47,14 +47,10 @@ COMMA_USE_TEXTS = {
 }
 
 
-def monitoring_missing(params: Params) -> bool:
-  return not driver_monitoring_enabled(params) and not params.get_bool("WhiskersCommaWithoutDm")
-
-
 def comma_state(params: Params) -> str:
   if not params.get_bool("WhiskersCommaServers"):
     return tr("Off")
-  if monitoring_missing(params):
+  if not driver_monitoring_enabled(params):
     return tr("Needs Monitoring")
   if comma_servers.needs_restart(params):
     return tr("After a Restart")
@@ -113,17 +109,13 @@ class ResearchLayout(Widget):
     def chosen(result: DialogResult) -> None:
       if result != DialogResult.CONFIRM or dialog.selection not in titles:
         return
-      name = titles[dialog.selection]
-      if PRESETS[name].risk:
-        ask(tr(PRESETS[name].risk), tr("Accept the Risk"), lambda: self._use(name))
-      else:
-        self._use(name)
+      self._use(titles[dialog.selection])
     dialog._callback = chosen
     gui_app.push_widget(dialog)
 
   def _use(self, name: str) -> None:
     try:
-      choose(self._params, name, accept_risk=True)
+      choose(self._params, name)
     except NotNow:  # the car was started while the dialog was open
       return
     self._refresh()
@@ -135,12 +127,10 @@ class ResearchLayout(Widget):
     text = tr("Off: nothing goes to comma. On: you choose below what its servers are used for, each by itself. Any of it registers the device with " +
               "comma, and takes driver monitoring, as comma requires. Drives from before stay here. What was sent is written down on the device.")
     if self._servers:
-      if monitoring_missing(self._params):
+      if not driver_monitoring_enabled(self._params):
         text += " " + tr("Right now nothing goes to comma, because driver monitoring is off.")
       elif not comma_uses_chosen(self._params):
         text += " " + tr("Right now nothing goes to comma, because nothing is turned on below.")
-      elif not driver_monitoring_enabled(self._params):
-        text += " " + tr("Driver monitoring is off, and comma can see that. This can cost the device its access to comma for good.")
     return text
 
   def _on_use(self, use: str, state: bool) -> None:

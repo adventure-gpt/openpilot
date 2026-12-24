@@ -85,7 +85,7 @@ class TestMode(ResearcherTest):
     """Each setting, changed by itself, changes the mode and nothing else in it."""
     self.params.put("WhiskersDrivingModel", "stock", block=True)  # shadow driver monitoring needs it
     settings = {"WhiskersDriverMonitoring": {"driverMonitoring"}, "WhiskersShadowDm": {"shadowDriverMonitoring"}, "AlwaysOnDM": {"alwaysOnDriverMonitoring"},
-                "WhiskersCommaServers": {"commaServersWanted"}, "WhiskersCommaWithoutDm": {"commaWithoutDriverMonitoring"},
+                "WhiskersCommaServers": {"commaServersWanted"},
                 "AlphaLongitudinalEnabled": {"openpilotLongitudinalWanted"}, "WhiskersStrongBraking": {"strongBraking"},
                 "WhiskersAutoLaneChange": {"autoLaneChange"}, "WhiskersRouteLaneChange": {"routeLaneChange"}, "WhiskersTurnSignals": {"turnSignals"},
                 "NavigationEnabled": {"navigation"}, "OpenpilotEnabledToggle": {"openpilotEnabled"},
@@ -367,7 +367,7 @@ class TestFactoryAeb(OpenpilotTestCase):
 class TestEveryModeRecordsEverything(OpenpilotTestCase):
   RECORDERS = {"loggerd", "encoderd", "logmessaged", "proclogd", "journald", "researchd", "deleter"}
   SETTINGS = ("WhiskersDriverMonitoring", "WhiskersShadowDm", "AlphaLongitudinalEnabled", COMMA_DRIVES, "WhiskersCommaServers",
-              "WhiskersCommaWithoutDm", "NavigationEnabled", "RecordFront")
+              "NavigationEnabled", "RecordFront")
 
   def test_the_same_recorders_run(self):
     os.environ.pop("WHISKERS_DM", None)

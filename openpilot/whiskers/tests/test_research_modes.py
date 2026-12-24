@@ -14,7 +14,7 @@ from openpilot.common.params import Params, ParamKeyType
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.tools.whiskers import research
 from openpilot.whiskers import comma_ledger, comma_servers, drive_records, policy, research_modes, researchd
-from openpilot.whiskers.research_modes import NotNow, PRESETS, RiskNotAccepted, choose, current
+from openpilot.whiskers.research_modes import NotNow, PRESETS, choose, current
 
 A, B = "00000001--0123456789", "00000002--0123456789"
 TOUCHED = sorted({key for preset in PRESETS.values() for key in preset.settings})
@@ -39,10 +39,10 @@ class TestPresets(OpenpilotTestCase):
   def test_what_they_do(self):
     """Driver monitoring, its shadow and comma's servers, after a restart. The gas and brake are the other presets'."""
     expected = {"everyday": (False, False, False), "aeb": (False, False, False), "longitudinal": (False, False, False), "dm": (True, False, False),
-                "comma": (True, False, True), "shadow-dm": (False, True, False), "comma-without-dm": (False, False, True)}
+                "comma": (True, False, True), "shadow-dm": (False, True, False)}
     assert set(expected) == set(PRESETS)
     for name, modes in expected.items():
-      choose(self.params, name, accept_risk=True)
+      choose(self.params, name)
       self._restart()
       assert (policy.driver_monitoring_enabled(), policy.shadow_dm_enabled(), policy.comma_servers_allowed()) == modes, name
       assert current(self.params) == name and not research_modes.changed_since(self.params)
@@ -56,7 +56,7 @@ class TestPresets(OpenpilotTestCase):
     self.params.put_bool("AlphaLongitudinalEnabled", True, block=True)
     before = self.settings()
     for name in PRESETS:
-      choose(self.params, name, accept_risk=True)
+      choose(self.params, name)
     choose(self.params, "everyday")
     assert self.settings() == before
     assert self.params.get(research_modes.SAVED) is None and current(self.params) == "everyday"
@@ -69,15 +69,8 @@ class TestPresets(OpenpilotTestCase):
     choose(self.params, "everyday")
     assert self.params.get("RecordFront") is False and self.params.get_bool("WhiskersStrongBraking")
 
-  def test_risk_has_to_be_accepted(self):
-    before = self.settings()
-    with self.assertRaises(RiskNotAccepted):
-      choose(self.params, "comma-without-dm")
-    assert self.settings() == before
-    assert [name for name, preset in PRESETS.items() if preset.risk] == ["comma-without-dm"]
-    choose(self.params, "comma-without-dm", accept_risk=True)
+  def test_all_uses_of_comma_and_back(self):
     choose(self.params, "comma")
-    assert not self.params.get_bool("WhiskersCommaWithoutDm"), "the consent ends with the preset"
     assert policy.comma_uses_chosen(self.params) == set(policy.COMMA_USES)
     choose(self.params, "everyday")
     assert not any(self.params.get_bool(key) for key in ("WhiskersCommaServers", *policy.COMMA_USES))
@@ -129,11 +122,6 @@ class TestTool(OpenpilotTestCase):
     assert "aeb" in self.run_tool("list") and "everyday" in self.run_tool("show")
     assert "the car's own cruise control" in self.run_tool("set", "aeb")
     assert "Restart" in self.run_tool("set", "comma")
-    with self.assertRaises(SystemExit) as refused:
-      self.run_tool("set", "comma-without-dm")
-    assert "--accept-risk" in str(refused.exception) and current(self.params) == "comma"
-    self.run_tool("set", "comma-without-dm", "--accept-risk")
-    assert current(self.params) == "comma-without-dm"
 
   def test_drives(self):
     text = self.run_tool("drives")

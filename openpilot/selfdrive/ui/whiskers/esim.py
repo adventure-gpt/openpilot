@@ -29,7 +29,7 @@ from openpilot.system.ui.widgets import DialogResult, Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog, alert_dialog
 from openpilot.system.ui.widgets.keyboard import Keyboard
-from openpilot.system.ui.widgets.label import gui_label
+from openpilot.system.ui.widgets.label import TextAlignment, gui_label
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.whiskers import theme
 
@@ -447,6 +447,9 @@ class EsimPanel(Widget):
     x, width = status.x + 180, status.width - 220
     gui_label(rl.Rectangle(x, status.y + 24, width, 68), tr("Mobile Data: ") + word, 54, theme.TEXT, FontWeight.SEMI_BOLD)
     gui_label(rl.Rectangle(x, status.y + 98, width, 56), details, 40, theme.SOFT)
+    imei = str(modem.get("imei") or "").strip()
+    if imei:  # a data plan may ask for it
+      gui_label(rl.Rectangle(x, status.y + 24, width, 68), f"IMEI {imei}", 38, theme.SOFT, alignment=TextAlignment.RIGHT)
 
     bottom = rl.Rectangle(rect.x, rect.y + rect.height - BUTTONS_HEIGHT - 10, rect.width, BUTTONS_HEIGHT)
     top = status.y + STATUS_HEIGHT + GAP

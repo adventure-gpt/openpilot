@@ -74,7 +74,6 @@ def fill_mode(m, params: Params, CP) -> None:
   m.commaServers = bool(uses)
   m.commaUses = " ".join(sorted(uses))
   m.commaServersWanted = params.get_bool("WhiskersCommaServers")
-  m.commaWithoutDriverMonitoring = params.get_bool("WhiskersCommaWithoutDm")
   m.drivingModel = normalize_mode(params.get("WhiskersDrivingModel"))
   m.strongBraking = params.get_bool("WhiskersStrongBraking")
   m.autoLaneChange = params.get_bool("WhiskersAutoLaneChange")
