@@ -42,9 +42,10 @@ SIGNALS = {
   "lat_accel": (0x220, 0, 11, 0.01, -10.23, False), "long_accel": (0x220, 13, 11, 0.01, -10.23, False),
   "yaw_rate": (0x220, 40, 13, 0.01, -40.95, False),
 }
-# Who sent it: the car's side of panda, the camera's, or openpilot (panda echoes what it sends with 128 added to the bus).
+# Who sent it: the car's side of panda, the camera's, or openpilot. panda echoes what goes out with 128 added to the bus, and that
+# includes what it only passes on: 130 is the car's own messages passed to the camera, so only 128 (sent to the car) is openpilot's.
 SOURCES = {0x421: ("car", "cam", "op"), 0x420: ("car", "cam"), 0x340: ("cam", "op")}
-BUSES = {"car": (0,), "cam": (2,), "op": (128, 129, 130)}
+BUSES = {"car": (0,), "cam": (2,), "op": (128,)}
 
 
 def columns() -> list[tuple[str, str]]:

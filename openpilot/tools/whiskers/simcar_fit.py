@@ -368,7 +368,7 @@ def stop_shapes(segments: list[Segment]) -> dict:
 # steering response
 
 STEER_DELAYS = np.arange(0, 26, 2)
-STEER_TAUS = (0.02, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.7)
+STEER_TAUS = (0.02, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.7, 0.9, 1.2)
 FRICTIONS = (0.0, 0.02, 0.04, 0.06, 0.08, 0.11, 0.15)  # half the backlash, in torque
 STEER_SPEEDS = (2.0, 5.0, 10.0, 20.0, 30.0, 60.0)
 
@@ -434,6 +434,39 @@ def steer_spread(stats: Stats, cars: list[int], fit: dict) -> dict:
     per["delay"].append(STEER_DELAYS[di] * DT)
     per["tau"].append(STEER_TAUS[ti])
   return {k: spread(v) for k, v in per.items()} | {"cars": len(per["factor"])}
+
+
+SIMPLE_STEER = {"delay": 0.0, "tau": 0.12, "friction": 0.0, "factor": [2.96] * 5}  # sonata_car.py and simple_world.py before this fit
+
+
+def steer_predict(s: Segment, fit: dict) -> np.ndarray:
+  """Lat accel from the torque alone, as the simulator would turn: no road slope"""
+  felt = delayed(lag(play(s.torque, fit["friction"]), fit["tau"]), int(round(fit["delay"] / DT)))
+  factor = np.array([f if f is not None else 2.96 for f in fit["factor"]])
+  return felt * factor[np.clip(np.digitize(s.v, STEER_SPEEDS) - 1, 0, len(factor) - 1)]
+
+
+def validate_steer(segments: list[Segment], fits_without: dict[int, dict]) -> dict:
+  errors: dict = {name: [[] for _ in STEER_SPEEDS[1:]] for name in ("simple", "fitted")}
+  by_car: dict[int, list] = {}
+  for s in segments:
+    mask = steer_mask(s) if len(s.v) > 200 else np.zeros(1, dtype=bool)
+    if mask.sum() < 100:
+      continue
+    bins = np.digitize(s.v, STEER_SPEEDS) - 1
+    squared = {}
+    for name, fit in (("simple", SIMPLE_STEER), ("fitted", fits_without[s.car % FOLDS])):
+      error = (steer_predict(s, fit) - s.lat)[mask]
+      squared[name] = float(np.mean(error ** 2))
+      for b in range(len(STEER_SPEEDS) - 1):
+        errors[name][b].extend(error[bins[mask] == b][::5] ** 2)
+    by_car.setdefault(s.car, []).append(np.sqrt(squared["simple"]) - np.sqrt(squared["fitted"]))
+  rng = np.random.default_rng(0)
+  keys = list(by_car)
+  boots = [np.mean(np.concatenate([by_car[keys[i]] for i in rng.integers(0, len(keys), len(keys))])) for _ in range(2000)]
+  return {"cars": len(keys), "rmse_by_speed": {name: [r3(np.sqrt(np.mean(e))) if len(e) > 100 else None for e in v] for name, v in errors.items()},
+          "rmse": {name: r3(np.sqrt(np.mean(np.concatenate([np.array(e) for e in v if e])))) for name, v in errors.items()},
+          "improvement_95": [r3(v) for v in np.percentile(boots, (2.5, 97.5))]}
 
 
 def large_angles(segments: list[Segment]) -> dict:
@@ -506,7 +539,8 @@ def load_steering(data: Path):
   order = np.argsort(file, kind="stable")
   d, file = d[order], file[order]
   v, torque, lat, roll = (d[:, i].astype(np.float32) for i in (0, 1, 2, 4))
-  good = (d[:, 6] > 0.5) & (d[:, 7] < 0.5) & (v > 1) & np.isfinite(d[:, :5]).all(axis=1)
+  good = (d[:, 6] > 0.5) & (d[:, 7] < 0.5) & (v > 1) & np.isfinite(d[:, [0, 1, 2, 4]]).all(axis=1)  # the localizer's column is often empty
+  print(f"steering rows {len(d)}, engaged {np.mean(d[:, 6] > 0.5):.0%}, hands off {np.mean(d[:, 7] < 0.5):.0%}, usable {good.mean():.0%}")
   lat, roll = np.nan_to_num(lat), np.nan_to_num(roll)
   return v, np.nan_to_num(torque), lat, roll, good, file, int(parts[0]["files"])
 
@@ -526,6 +560,22 @@ def fit_linear(r: Steering) -> dict:
     keep = np.abs(x @ beta - r.torque) < 0.3
   factor = 1 / beta[0]
   return {"factor": float(factor), "friction_lat": float(beta[1] * factor), "roll": float(beta[2] * factor), "offset": float(-beta[3] * factor)}
+
+
+def fit_total(r: Steering, roll_sign: float) -> dict:
+  """As torqued learns it from a drive: the slope by total least squares, which doesn't flatten when both sides are noisy"""
+  y = r.lat - roll_sign * G * r.roll
+  keep = np.abs(r.torque) > 0.02
+  points = np.stack((r.torque[keep], y[keep]), 1).astype(float)
+  for _ in range(3):
+    mean = points.mean(0)
+    _, _, vt = np.linalg.svd(points - mean, full_matrices=False)
+    factor = vt[0, 1] / vt[0, 0]
+    far = np.abs((points - mean) @ vt[1]) > 0.6
+    if not far.any():
+      break
+    points = points[~far]
+  return {"factor": float(factor), "friction_lat": OP_FRICTION * float(factor), "roll": roll_sign, "offset": float(mean[1] - factor * mean[0])}
 
 
 class Sunny:
@@ -567,7 +617,13 @@ class Residual:
       x = np.tanh(x @ w + b)
     return (x @ self.w[-1] + self.b[-1])[:, 0]
 
+  def odd(self, v, lat, jerk, roll) -> np.ndarray:
+    """A left turn mirrors a right turn: nothing on a straight road, and no matter which way round the data counts"""
+    return (self(v, lat, jerk, roll) - self(v, -lat, -jerk, -roll)) / 2
+
   def train(self, x: np.ndarray, y: np.ndarray, epochs: int = 12, batch: int = 1024) -> None:
+    x = np.concatenate((x, x * np.array([1, -1, -1, -1])))  # and every turn mirrored
+    y = np.concatenate((y, -y))
     x = (x.astype(np.float32) - self.SHIFT) / self.SCALE
     y = y.astype(np.float32)
     params = self.w + self.b
@@ -646,7 +702,8 @@ def steering_models(data: Path, out_dir: Path, segments: list[Segment]) -> dict:
   linear = fit_linear(train)
 
   # the proportional model as this tree starts with it, its roll the way the controller applies it
-  stock = {"factor": OP_FACTOR, "friction_lat": OP_FRICTION * OP_FACTOR, "roll": 1.0, "offset": 0.0}
+  roll_sign = 1.0 if linear["roll"] > 0 else -1.0  # which way round this data counts roll, next to lat accel
+  stock = {"factor": OP_FACTOR, "friction_lat": OP_FRICTION * OP_FACTOR, "roll": roll_sign, "offset": 0.0}
   with urllib.request.urlopen(SUNNY_URL, timeout=60) as response:
     sunny = Sunny(json.load(response))
   sample = train.take(slice(0, 100_000))
@@ -659,28 +716,31 @@ def steering_models(data: Path, out_dir: Path, segments: list[Segment]) -> dict:
   got = way * sunny(sample, jerk_share)
   scale, shift = np.linalg.lstsq(np.stack((got, np.ones(len(got))), 1), sample.torque, rcond=None)[0]
 
+  learned_live = fit_total(train, roll_sign)
   # ours: the fitted proportional model plus what a small net finds on top of it
   net = Residual()
   base = train.lat - linear["roll"] * G * train.roll + np.clip(JERK_GAIN * train.jerk / FRICTION_THRESHOLD, -1, 1) * linear["friction_lat"] - linear["offset"]
-  net.train(np.column_stack((train.v, train.lat, train.jerk, train.roll)), linear["factor"] * train.torque - base)
+  net.train(np.column_stack((train.v, train.lat, train.jerk, roll_sign * train.roll)), linear["factor"] * train.torque - base)
 
   def ours(r: Steering, bound: float = 10.0, params: dict = linear) -> np.ndarray:
-    extra = np.clip(net(r.v, r.lat, r.jerk, r.roll), -bound, bound)
+    extra = np.clip(net.odd(r.v, r.lat, r.jerk, roll_sign * r.roll), -bound, bound)
     return proportional(r, params) + extra / params["factor"]
 
   # how far from the proportional model it ever needs to go: the bound is the largest correction nearly all driving calls for
-  extra = np.abs(net(test.v, test.lat, test.jerk, test.roll))
+  extra = np.abs(net.odd(test.v, test.lat, test.jerk, roll_sign * test.roll))
   bound = float(min(np.ceil(np.percentile(extra, 98) * 20) / 20, 0.6))
   models = {
     "openpilot, opendbc's values": lambda r: proportional(r, stock),
-    "openpilot, values fitted to this data": lambda r: proportional(r, linear),
+    "openpilot, factor and offset learned as torqued does": lambda r: proportional(r, learned_live),
+    "proportional, least squares on torque": lambda r: proportional(r, linear),
     "sunnypilot, as shipped": lambda r: way * sunny(r, jerk_share),
     "sunnypilot, rescaled": lambda r: scale * way * sunny(r, jerk_share) + shift,
     "WhiskersPilot net, bounded": lambda r: ours(r, bound),
     "WhiskersPilot net on opendbc's values, bounded": lambda r: ours(r, bound, stock),
   }
   result = {"files": files, "test_rows": len(test), "train_rows": len(train), "torque_lead_seconds": best / 10, "bins": BINS,
-            "fitted_linear": {k: r3(val) for k, val in linear.items()}, "bound_lat_accel": bound,
+            "fitted_linear": {k: r3(val) for k, val in linear.items()}, "learned_as_torqued": {k: r3(val) for k, val in learned_live.items()},
+            "bound_lat_accel": bound,
             "correction_percentiles": [r3(x) for x in np.percentile(extra, (50, 90, 98, 99.9))],
             "commaSteeringControl": score(models, test)}
   # a second look, at other logs: commaCarSegments, where openpilot was steering. No roll there, only what the accelerometer says
@@ -690,7 +750,7 @@ def steering_models(data: Path, out_dir: Path, segments: list[Segment]) -> dict:
     result["commaCarSegments_rows"] = len(other)
   (out_dir / "learned_steering.json").write_text(json.dumps({
     "about": "Correction to the proportional torque model, in m/s^2, from (speed m/s, lat accel, lat jerk, roll rad). Fitted by simcar_fit.py.",
-    "source": SOURCES[1], "date": datetime.date.today().isoformat(), "car": "HYUNDAI_SONATA", "bound": bound,
+    "source": SOURCES[1], "date": datetime.date.today().isoformat(), "car": "HYUNDAI_SONATA", "bound": bound, "roll_sign": roll_sign,
     "shift": net.SHIFT.tolist(), "scale": [round(float(x), 4) for x in net.SCALE],
     "weights": [[[round(float(x), 6) for x in row] for row in w] for w in net.w],
     "biases": [[round(float(x), 6) for x in b] for b in net.b]}))
@@ -737,6 +797,14 @@ def main(data: Path, out: Path) -> None:
   stats = long_stats(segments, total)
   fit = long_fit(stats, everyone)
   results["long"] = {"fit": fit, "spread": long_spread(stats, cars, fit)}
+  # the same fit from aReqRaw, to see which of the two the car follows
+  smoothed = [s.request for s in segments]
+  for s in segments:
+    s.request = s.raw_request
+  raw = long_fit(long_stats(segments, total), everyone)
+  for s, request in zip(segments, smoothed, strict=True):
+    s.request = request
+  results["long"]["from_areq_raw"] = {r: {k: raw[r][k] for k in ("delay", "tau", "rmse")} for r in REGIMES}
   for source in ("factory", "openpilot"):
     part = [s for s in segments if s.source == source]
     results["long"][source] = long_fit(long_stats(part, total), everyone)
@@ -749,7 +817,8 @@ def main(data: Path, out: Path) -> None:
   st = steer_stats(segments, total)
   steer = steer_fit(st, everyone)
   results["steer"] = {"fit": steer, "spread": steer_spread(st, cars, steer), "speed_bins": STEER_SPEEDS,
-                      "large_angles": large_angles(segments)}
+                      "large_angles": large_angles(segments),
+                      "held_out": validate_steer(segments, {k: steer_fit(st, [c for c in everyone if c % FOLDS != k]) for k in range(FOLDS)})}
   (out / "results.json").write_text(json.dumps(results, indent=1))
   results["learned"] = steering_models(data, out, segments)
   (out / "results.json").write_text(json.dumps(results, indent=1))
