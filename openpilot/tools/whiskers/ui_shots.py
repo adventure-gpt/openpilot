@@ -119,6 +119,15 @@ def check_brake_test(params: Params, developer, shot) -> None:
     developer._update_toggles()
     return toggle.action_item.enabled
 
+  def shot_below(name: str) -> None:
+    """Scrolled so that the end of the description shows: what is missing, or the last result."""
+    developer._scroller.scroll_panel.set_offset(0)
+    shot(name)  # the row gets its height when it is drawn
+    bottom = developer._scroller.rect.y + developer._scroller.rect.height
+    developer._scroller.scroll_panel.set_offset(min(0.0, bottom - (toggle.rect.y + toggle.rect.height) - 20))
+    shot(name)
+    developer._scroller.scroll_panel.set_offset(0)
+
   def answer(yes: bool) -> None:
     dialog = gui_app.get_active_widget()
     assert isinstance(dialog, ConfirmDialog), "nobody asked"
@@ -132,7 +141,7 @@ def check_brake_test(params: Params, developer, shot) -> None:
   ui_state.update_params()
   assert not usable() and "Turn on Stronger Emergency Braking first" in toggle.description
   toggle._set_description_visible(True)
-  shot("settings_brake_test_missing")
+  shot_below("settings_brake_test_missing")
   params.put_bool("WhiskersStrongBraking", True, block=True)
   assert usable() and "Turn on Stronger" not in toggle.description
   with patch.object(ui_state, "CP", None), patch.object(ui_state, "update_params"):
@@ -159,7 +168,7 @@ def check_brake_test(params: Params, developer, shot) -> None:
   params.put("WhiskersBrakeTestResult", {"asked": 6.0, "braked": 5.8, "stopped": True}, block=True)
   developer._update_toggles()
   assert toggle.action_item.get_state() and "the car braked at 5.8" in toggle.description and "Keep Stronger" in toggle.description
-  shot("settings_brake_test")
+  shot_below("settings_brake_test")
   developer._on_brake_test(False)
   assert not params.get_bool("WhiskersBrakeTest")
   params.put("WhiskersBrakeTestResult", {"asked": "?"}, block=True)  # a damaged result is left out
