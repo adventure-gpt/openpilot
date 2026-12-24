@@ -24,7 +24,8 @@ from openpilot.tools.whiskers.lab import library
 from openpilot.tools.whiskers.lab.modelrun import camera_of
 
 # Apache-2.0, pinned. r101vd for the desktop card, r18vd for a try on a processor
-MODELS = {"large": ("PekingU/rtdetr_v2_r101vd", None, "310 MB"), "small": ("PekingU/rtdetr_v2_r18vd", "5650961749fa93567c0d46fc7f43ea4f9e914107", "81 MB")}
+MODELS = {"large": ("PekingU/rtdetr_v2_r101vd", "2c5dbbd2d4d8c8814827a3b42737ba1afce3cf2a", "310 MB"),
+          "small": ("PekingU/rtdetr_v2_r18vd", "5650961749fa93567c0d46fc7f43ea4f9e914107", "81 MB")}
 CLASSES = ("stop sign", "traffic light")
 # meters: a 30 inch stop sign, and a three lamp head with 12 inch lenses
 HEIGHT = {"stop sign": 0.75, "traffic light": 1.07}
