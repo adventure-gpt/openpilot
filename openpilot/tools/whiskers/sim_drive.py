@@ -58,9 +58,9 @@ SCENARIOS = {
   # emergencies: traffic ahead changes lanes and there is a stopped car, and a car ahead that brakes as hard as it can
   "revealed": {"road": STRAIGHT, "speed": 20., "lead": [(0, 0.)], "lead_gap": 260., "reveal": 65., "seconds": 25.},
   "panic": {"road": STRAIGHT, "speed": 20., "lead": [(0, 20.), (7, 20.), (10, 0.)], "lead_gap": 32., "seconds": 25.},
-  # the brake test of docs/whiskerspilot/BRAKING.md. It needs --strong-braking
+  # the brake test of docs/whiskerspilot/BRAKING.md. It turns Stronger Emergency Braking on by itself
   "brake_test": {"road": [(4000, 0)], "speed": 11., "lead": None, "lead_gap": 0., "seconds": 125.},
-  # the same document's short version, one stop: engaging with Set starts it, and the gas drives on afterwards. It needs --strong-braking too
+  # the same document's short version, one stop: engaging with Set starts it, and the gas drives on afterwards
   "one_stop": {"road": [(4000, 0)], "speed": 10., "lead": None, "lead_gap": 0., "seconds": 40., "gas": (17., 20.)},
   # the driver signals and never touches the wheel: with the setting on the car changes lanes, with it off it stays
   "signal": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 35., "signals": [(12., 14., "left")]},
@@ -250,7 +250,7 @@ def main() -> int:
   if points == "both":
     return max(both_ways(args.log))
   with OpenpilotPrefix():
-    result = drive(args.scenario, args.startup, args.log, args.honda, args.strong_braking, args.radar, points == "on")
+    result = drive(args.scenario, args.startup, args.log, args.honda, args.strong_braking or args.scenario in BRAKE_TESTS, args.radar, points == "on")
   print(json.dumps(result, indent=2))
   end = result["drive"]
   panda = end.get("car") or {}

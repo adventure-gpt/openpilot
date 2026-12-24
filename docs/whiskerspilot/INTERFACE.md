@@ -45,6 +45,9 @@ Six entries: Device, Network, Toggles, Software, Developer and Whiskers. Whisker
   Anything that involves comma asks first. See [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md).
 - **Setup**: the list above, operating system downloads, whether comma's servers are used.
 
+Network has a page of its own for **eSIMs**: the data plans on the SIM chip, adding one with the carrier's QR code, switching, and whether mobile data
+works. Upstream has that only on the comma four. See [ESIM.md](ESIM.md).
+
 ## Tight turns
 
 "You Steer: Tight Turn in 600 ft", in orange at the bottom of the road, with one chime: a turn on the route may be tighter than the car can make by itself.

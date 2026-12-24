@@ -155,8 +155,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersTurnSignals", {PERSISTENT, BOOL, "0"}},  // turn signals for the route, or a reminder on cars that don't allow it
     {"WhiskersTightTurnAngle", {PERSISTENT, INT, "90"}},  // degrees at the steering wheel; tighter turns on the route are announced. 0: off
     {"WhiskersStrongBraking", {PERSISTENT, BOOL, "1"}},  // on by default (untested on the car); up to 6 m/s^2 instead of 3.5 when nothing less avoids the car ahead
-    {"WhiskersBrakeTest", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},  // the one-stop brake test, for one drive
-    {"WhiskersBrakeTestResult", {PERSISTENT, JSON}},  // of the last one; see whiskers/brake_test.py
     {"WhiskersOsDownload", {PERSISTENT, BOOL, "0"}},  // updates may download AGNOS from comma's file server
     {"WhiskersRadarOnCameraSide", {PERSISTENT, BOOL, "0"}},  // only for a rewired radar, see docs/whiskerspilot/AEB.md
     {"WhiskersRouteModelGuard", {PERSISTENT, JSON}},
@@ -169,6 +167,73 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersResearch", {PERSISTENT, STRING}},  // the research preset in use; see whiskers/research_modes.py
     {"WhiskersResearchSaved", {PERSISTENT, JSON}},  // what its settings were before
     {"WhiskersModelStatus", {CLEAR_ON_MANAGER_START, JSON}},  // last modeld model selection, for settings
+    // *** the settings in whiskers/features.py, with the same defaults ***
+    {"WhiskersMapCurves", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersEarlySlowdown", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersSmoothStops", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLearnedSteering", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersUnansweredStop", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersDashDistance", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLongFollow", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersSteerLimitSlowdown", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersSignalPause", {PERSISTENT, INT, "0"}},  // mph
+    {"WhiskersSetSpeedButtons", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersSteerWhileBraking", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersStopAhead", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersGreenLight", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLeadDeparture", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersRainIce", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersAttentionCheck", {PERSISTENT, INT, "0"}},
+    {"WhiskersSpeedChime", {PERSISTENT, INT, "0"}},  // mph over the limit
+    {"WhiskersChimeVolume", {PERSISTENT, STRING, "normal"}},  // normal | quiet | off_only
+    {"WhiskersBlindSpotMarks", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersLeadMarker", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersSpeedLimitSign", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersOutsideTemp", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersTirePressure", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersStopColors", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersSteeringBar", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersStoppedTimer", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersSideView", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersNightScreen", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLargeText", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersMapInfo", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersSpokenDirections", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersPhoneShare", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersTailnetPage", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersRoadConditions", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersUsualRoutes", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersOfflineSearch", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersFastGps", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersVoiceCommands", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersCloud", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersCloudVideo", {PERSISTENT, STRING, "small"}},
+    {"WhiskersCloudCellular", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersBookmarkNotes", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersDriveSummary", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersAutoClip", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersWheelBookmark", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersBlindTest", {PERSISTENT, STRING, ""}},
+    {"WhiskersSettingsBackup", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersSafeStart", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersPhoneSettings", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersShutdownHours", {PERSISTENT, INT, "30"}},
+    {"WhiskersHealthPage", {PERSISTENT, BOOL, "1"}},
+    // *** what belongs to them ***
+    {"WhiskersBrakeTest", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},  // the one-stop brake test, for one drive
+    {"WhiskersBrakeTestResult", {PERSISTENT, JSON}},  // of the last one; see whiskers/brake_test.py
+    {"WhiskersBlindTestState", {PERSISTENT, JSON}},  // which of the two is on now, and the marks so far
+    {"WhiskersCalendarNext", {CLEAR_ON_MANAGER_START | DONT_LOG, JSON}},  // the next appointment with a place
+    {"WhiskersCalendarUrl", {PERSISTENT | DONT_LOG, STRING}},  // a private calendar address
+    {"WhiskersCloudProxy", {PERSISTENT, STRING}},  // host:port of Tailscale's proxy, if it runs without a network interface
+    {"WhiskersCloudStatus", {CLEAR_ON_MANAGER_START, JSON}},
+    {"WhiskersCloudToken", {PERSISTENT | DONT_LOG, STRING}},
+    {"WhiskersCloudUrl", {PERSISTENT | DONT_LOG, STRING}},
+    {"WhiskersFailedStarts", {PERSISTENT, INT, "0"}},  // in a row; see whiskers/safe_start.py
+    {"WhiskersGpsAid", {PERSISTENT, JSON}},  // the age of the orbit data, and how long the last first fix took
+    {"WhiskersLastDrive", {PERSISTENT | DONT_LOG, JSON}},  // the summary of the last drive
+    {"WhiskersSettingsAside", {PERSISTENT | DONT_LOG, JSON}},  // what the settings were before the standard ones were put back
+    {"WhiskersShareToken", {PERSISTENT | DONT_LOG, STRING}},  // can only share a place
     {"MapboxToken", {PERSISTENT | DONT_LOG, STRING}},
     {"NavFavorites", {PERSISTENT | DONT_LOG, JSON}},  // home and work: not in every log, which may go to comma
     {"NavGeocoder", {PERSISTENT, STRING, "auto"}},  // auto | mapbox | photon | nominatim

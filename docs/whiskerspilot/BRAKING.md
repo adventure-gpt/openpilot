@@ -100,6 +100,11 @@ WhiskersPilot. It is then over for this drive: to try again, switch the car off 
 brakes (a car ahead, a curve, a turn signal, the speed doesn't settle, WhiskersPilot hands back control), it says so and waits for you to press
 Set again. Once it brakes it goes through to the stop unless you end it.
 
+It also doesn't override your ordinary driving plan on the way to 25 mph. If the planner or the driving model wants to slow down or stop for
+anything (a person, a sign, a light, something crossing), the test stops at once, shows "Brake Test: Not Clear Ahead", and WhiskersPilot slows as
+it normally would. A set speed under 25 mph alone doesn't count. While it brakes, whichever asks for more braking wins. The model can miss
+things: the road still has to be empty.
+
 Because it turns itself off the moment it starts, a restart or a crash can't bring a second one.
 
 Stop testing if a warning light comes on or the car pulls to a side.

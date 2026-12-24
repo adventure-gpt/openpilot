@@ -103,6 +103,7 @@ class AugmentedRoadView(CameraView):
     # Draw all UI overlays
     self.model_renderer.render(self._content_rect)
     self._hud_renderer.render(self._content_rect)
+    self._render_overlays(self._content_rect)  # WhiskersPilot
     self.alert_renderer.render(self._content_rect)
     self.driver_state_renderer.render(self._content_rect)
 
@@ -114,6 +115,9 @@ class AugmentedRoadView(CameraView):
 
     # Draw colored border based on driving state
     self._draw_border(rect)
+
+  def _render_overlays(self, rect: rl.Rectangle):
+    """WhiskersPilot: what ui/whiskers/onroad.py adds to the camera's picture, under the alerts."""
 
   def _handle_mouse_press(self, _):
     if self._click_callback is not None:

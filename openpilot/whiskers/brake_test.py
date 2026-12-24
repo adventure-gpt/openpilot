@@ -36,6 +36,7 @@ TEST_SPEED = 25 * CV.MPH_TO_MS
 START_SPEEDS = (19 * CV.MPH_TO_MS, 31 * CV.MPH_TO_MS)  # "20 to 30 mph" on a speedometer that reads a little high
 
 LEAD_CLEAR = 100.0      # m, the test covers about 85 from Set to the stop
+PLANNER_BRAKES = -1.0   # m/s^2, the planner or the model asking for this is slowing for something
 MAX_LATERAL_ACCEL = 1.0 # m/s^2, a radius of 125 m at 25 mph: braking this hard is for straight roads
 MAX_STEERING_ANGLE = 20.0  # degrees at the steering wheel, more than a straight road needs
 STEERING_TIME = 0.3     # s of firm steering before it counts as taking over
@@ -78,9 +79,9 @@ class BrakeTest:
   def should_stop(self) -> bool:
     return self.step == "done" or should_stop(self.v_ego, self.accel)
 
-  def update(self, sm, states: list, fresh: bool = True) -> float | None:
+  def update(self, sm, states: list, fresh: bool = True, slowing: bool = False) -> float | None:
     """The acceleration to ask for, or None while the planner or the driver decides. states: every carState since the last frame, since
-    a button shows in only one of them. fresh: what it looks at is still arriving."""
+    a button shows in only one of them. fresh: what it looks at is still arriving. slowing: see planner_slows."""
     CS = sm['carState']
     self.v_ego = max(CS.vEgo, 0.0)
     self.accel = 0.0
@@ -97,19 +98,19 @@ class BrakeTest:
       ("disengaged", not sm['carControl'].longActive)) if pressed), None)
 
     if self.step == "ready":
-      self._wait_for_set(sm, any(b in SET for b in buttons), override, fresh)
+      self._wait_for_set(sm, any(b in SET for b in buttons), override, fresh, slowing)
     elif self.step == "done" and (override is not None or any(b in GO_ON for b in buttons)):
       self._end("finished")
     elif self.step in ("finished", "ended") and self.notice_timer == 0:
       self.step = "off"
 
     if self.step in RUNNING:
-      self._run(sm, override, fresh)
+      self._run(sm, override, fresh, slowing)
     if self.step == "done":
       self.accel = self.stop_accel
     return self.accel if self.step in RUNNING or self.step == "done" else None
 
-  def _wait_for_set(self, sm, set_pressed: bool, override: str | None, fresh: bool) -> None:
+  def _wait_for_set(self, sm, set_pressed: bool, override: str | None, fresh: bool, slowing: bool) -> None:
     if set_pressed:
       self.set_timer = frames(ENGAGE_TIME)
       self.reason = "none"
@@ -128,7 +129,7 @@ class BrakeTest:
       self._not_now("tooSlow" if self.v_ego < START_SPEEDS[0] else "tooFast")
     elif override is not None:
       self.reason = "gas" if override == "gas" else "none"  # the foot is often still on it, or WhiskersPilot is about to engage
-    elif (blocked := self._blocked(sm, fresh)) is not None:
+    elif (blocked := self._blocked(sm, fresh, slowing)) is not None:
       self._not_now(blocked)
     else:
       self.step, self.reason, self.set_timer = "speedUp", "none", 0
@@ -136,7 +137,7 @@ class BrakeTest:
       self.maneuver = Maneuver("one stop", [Action([ACCEL], [BRAKE_TIME])], initial_speed=TEST_SPEED)
 
   @staticmethod
-  def _blocked(sm, fresh: bool) -> str | None:
+  def _blocked(sm, fresh: bool, slowing: bool) -> str | None:
     """What has to be right until it brakes"""
     CS = sm['carState']
     if not fresh:
@@ -149,9 +150,11 @@ class BrakeTest:
       return "signal"
     if sm['controlsState'].forceDecel:
       return "handingBack"
+    if slowing:  # last, so that the reasons above say what it is when they can
+      return "wouldSlow"
     return None
 
-  def _run(self, sm, override: str | None, fresh: bool) -> None:
+  def _run(self, sm, override: str | None, fresh: bool, slowing: bool) -> None:
     CS = sm['carState']
     self.steering_timer = self.steering_timer + 1 if CS.steeringPressed else 0
     steered = self.steering_timer >= frames(STEERING_TIME)
@@ -162,7 +165,7 @@ class BrakeTest:
       return
     if self.step in BEFORE_BRAKING:
       self.run_timer += 1
-      if (blocked := self._blocked(sm, fresh) or ("speedNotReached" if self.run_timer > frames(APPROACH_TIME) else None)) is not None:
+      if (blocked := self._blocked(sm, fresh, slowing) or ("speedNotReached" if self.run_timer > frames(APPROACH_TIME) else None)) is not None:
         self._not_now(blocked)
         return
 
@@ -191,9 +194,20 @@ class BrakeTest:
     self.accel = 0.0
 
 
-def take_over(planner, CS, accel: float, stop: bool) -> None:
+def planner_slows(planner, model) -> bool:
+  """Whether the planner, or the model by itself, wants to slow down or stop for something: a person, a sign, a light, crossing traffic.
+  Call it between the planner's update and take_over. Slowing for the set speed alone doesn't count: the set speed is often under the
+  test's, and every other reason asks for less than the cruise control does."""
+  target = float(planner.output_a_target)
+  return bool(planner.output_should_stop or model.action.shouldStop or model.action.desiredAcceleration <= PLANNER_BRAKES or
+              (target <= PLANNER_BRAKES and target < float(planner.a_cruise) - 0.05))
+
+
+def take_over(planner, CS, accel: float, stop: bool, braking: bool) -> None:
   """Puts the test in the planner's place for this frame. The planner does what it does whenever somebody else has the car: it keeps up with
-  the car, and goes on from there."""
+  the car, and goes on from there. braking: the stop has begun, and whichever of the two asks for more braking gets it."""
+  if braking:
+    accel, stop = min(accel, float(planner.output_a_target)), stop or bool(planner.output_should_stop)
   planner.output_a_target, planner.output_should_stop = accel, stop
   planner.v_desired_filter.x = max(CS.vEgo, 0.0)
   planner.a_cruise = float(np.clip(CS.aEgo, ACCEL_MIN, ACCEL_MAX))
@@ -222,14 +236,15 @@ class BrakeTestPlanner:
   def _update(self, sm, planner) -> None:
     before = self.test.step
     states = [m.carState for m in messaging.drain_sock(self.sock)]
-    accel = self.test.update(sm, states, sm.all_alive(['carState', 'carControl', 'controlsState', 'radarState']))
+    accel = self.test.update(sm, states, sm.all_alive(['carState', 'carControl', 'controlsState', 'radarState']), planner_slows(planner, sm['modelV2']))
 
     # off before the first frame it takes over, so that nothing that goes wrong later can bring a second test
     if self.test.step not in ("ready", "unavailable") and not self.turned_off:
       self.params.put_bool("WhiskersBrakeTest", False, block=True)
       self.turned_off = True
     if accel is not None:
-      take_over(planner, sm['carState'], accel, self.test.should_stop)
+      take_over(planner, sm['carState'], accel, self.test.should_stop, self.test.step in ("brake", "done"))
+      accel = float(planner.output_a_target)
 
     if self.test.step != before:
       cloudlog.event("brake_test", step=self.test.step, reason=self.test.reason, braked=self.test.braked, speed=self.test.v_ego)

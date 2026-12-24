@@ -28,6 +28,7 @@ NOT_NOW = {
   "signal": ("Brake Test: Turn Signal On", AGAIN),
   "speedNotReached": ("Brake Test: Speed Not Steady", AGAIN),
   "handingBack": ("Brake Test Stopped", AGAIN),
+  "wouldSlow": ("Brake Test: Not Clear Ahead", AGAIN),
 }
 ENDED = {
   "gas": "Gas pressed",

@@ -81,6 +81,27 @@ struct WhiskersLaneChange @0xf35cc4560bbf6ec2 {
 # WhiskersPilot: what the car reports that carState leaves out, from card.
 struct WhiskersCarState @0xda96579883444c35 {
   blindSpotsWatched @0 :Bool;    # the blind spot sensors are on and working, so no warning means an empty blind spot
+  wipers @1 :Wipers;
+  headlights @2 :Lights;
+  outsideTempValid @3 :Bool;
+  outsideTemp @4 :Float32;       # degrees Celsius
+  tirePressures @5 :List(Float32);  # kPa: front left, front right, rear left, rear right. Empty if the car doesn't say
+  tireLow @6 :List(Bool);        # the car's own warning, in the same order. Empty if the car doesn't say
+  dashSpeedLimit @7 :Float32;    # m/s, from the car's own navigation. 0 if there is none
+
+  enum Wipers {
+    unknown @0;
+    off @1;
+    intermittent @2;
+    low @3;
+    high @4;
+  }
+
+  enum Lights {
+    unknown @0;
+    off @1;
+    on @2;                       # low or high beams: it is dark, or somebody thinks so
+  }
 }
 
 # WhiskersPilot: the road the car is on, from the map, from roadd. Not valid without a map or a good GPS fix.
@@ -119,6 +140,7 @@ struct WhiskersDriveMode @0xa5cd762cd951a455 {
     recordCabin @19 :Bool;             # the cabin camera's video
     recordAudio @20 :Bool;
     tightTurnAngle @21 :UInt16;        # degrees at the steering wheel above which turns are announced, 0 for never
+    features @22 :Text;                # everything in whiskers/features.py, as JSON
   }
 
   struct State {
@@ -206,13 +228,66 @@ struct CustomReserved8 @0xf416ec09499d9d19 {
 struct CustomReserved9 @0xa1680744031fdb2d {
 }
 
-struct CustomReserved10 @0xcb9fd56c7057593a {
+# WhiskersPilot: what the map knows about the road ahead, from mapinfod, once a second. Not valid without a map with these details or a good GPS
+# fix. Everything here is only as good as the map: something missing means nothing.
+struct WhiskersMapInfo @0xcb9fd56c7057593a {
+  speedLimit @0 :Float32;        # m/s, 0 if unknown
+  nextSpeedLimit @1 :Float32;    # m/s, the next different one, 0 if unknown
+  nextSpeedLimitDistance @2 :Float32;  # m
+  stops @3 :List(Stop);          # nearest first, along the route, or along this road as far as there is only one way to go
+  curves @4 :List(Curve);        # nearest first, the same way
+  onRoute @5 :Bool;              # distances are along the active route
+  roadName @6 :Text;
+  source @7 :Text;               # the map file, for the log
+
+  struct Stop {
+    distance @0 :Float32;        # m to where the car has to stand, negative once it is past
+    kind @1 :Kind;
+    facesUs @2 :Bool;            # the map says that it is for our direction. If false, it may be for the crossing road
+  }
+
+  struct Curve {
+    start @0 :Float32;           # m
+    end @1 :Float32;             # m
+    radius @2 :Float32;          # m, where it is tightest
+    heading @3 :Float32;         # degrees the road turns by, to the right positive
+    advisorySpeed @4 :Float32;   # m/s, if the map has a sign for it, else 0
+  }
+
+  enum Kind {
+    stopSign @0;
+    signal @1;
+    yield @2;
+    railroad @3;
+  }
 }
 
-struct CustomReserved11 @0xc2243c65e0340384 {
+# WhiskersPilot: why the car drives slower than upstream would have it, from plannerd with every plan, while one of these settings is on.
+struct WhiskersSpeedPlan @0xc2243c65e0340384 {
+  slowedBy @0 :Reason;           # what decided the acceleration
+  planned @1 :Float32;           # m/s^2, before
+  accel @2 :Float32;             # m/s^2, after
+  mapCurve @3 :Wish;
+  earlySlowdown @4 :Wish;
+  unansweredStop @5 :Wish;
+
+  struct Wish {
+    active @0 :Bool;
+    accel @1 :Float32;           # m/s^2
+    speed @2 :Float32;           # m/s it is slowing down to
+    distance @3 :Float32;        # m to where that speed is wanted
+    why @4 :Text;                # for the log: why it began, or ended
+  }
+
+  enum Reason {
+    nothing @0;
+    mapCurve @1;
+    earlySlowdown @2;
+    unansweredStop @3;
+  }
 }
 
-# WhiskersPilot: the one-stop brake test, from plannerd with every plan while the test is turned on. See whiskers/brake_test.py.
+# WhiskersPilot: the one-stop brake test, from plannerd while it is on for this drive. See whiskers/brake_test.py.
 struct WhiskersBrakeTest @0x9ccdc8676701b412 {
   step @0 :Step;
   reason @1 :Reason;             # why it can't run, didn't start, or ended early
@@ -252,16 +327,50 @@ struct WhiskersBrakeTest @0x9ccdc8676701b412 {
     signal @16;                  # a turn signal was on
     button @17;                  # the driver pressed another button
     fault @18;                   # the car reported a cruise fault
+    wouldSlow @19;               # the planner or the model wants to slow down or stop for something
   }
 }
 
-struct CustomReserved13 @0xcd96dafb67a082d0 {
+# WhiskersPilot: whether somebody is there, going by the wheel, the pedals and the buttons, from selfdrived. No camera is involved.
+struct WhiskersAttention @0xcd96dafb67a082d0 {
+  sinceInput @0 :Float32;        # s since the driver last touched the wheel, a pedal or a button
+  state @1 :State;
+  sinceAlert @2 :Float32;        # s that a take-over alert has gone unanswered, 0 without one
+
+  enum State {
+    fine @0;
+    asking @1;                   # "Are You There?" is on the screen
+    unanswered @2;               # a take-over alert, and no answer yet
+    stopping @3;                 # nobody answered: plannerd brings the car to a stop
+    stopped @4;
+  }
 }
 
-struct CustomReserved14 @0xb057204d7deadf3f {
+# WhiskersPilot: something to say out loud, from voiced to soundd. An alert always goes first.
+struct WhiskersSpeech @0xb057204d7deadf3f {
+  id @0 :UInt32;                 # a new one for each sentence. 0: nothing to say, and stop what is being said
+  clips @1 :List(Text);          # names of the recordings in selfdrive/assets/whiskers/voice, in order, without the extension
+  text @2 :Text;                 # the same sentence, for the log
 }
 
-struct CustomReserved15 @0xbd443b539493bc68 {
+# WhiskersPilot: roadwork and weather on the way, from roadinfod.
+struct WhiskersRoadConditions @0xbd443b539493bc68 {
+  notices @0 :List(Notice);      # the most important first
+
+  struct Notice {
+    kind @0 :Kind;
+    distance @1 :Float32;        # m along the route, 0 if it is here, -1 if it isn't known
+    title @2 :Text;              # short, for the screen
+    severe @3 :Bool;
+    source @4 :Text;
+    id @5 :Text;                 # the same for as long as it is the same notice
+  }
+
+  enum Kind {
+    roadwork @0;
+    closure @1;
+    weather @2;
+  }
 }
 
 struct CustomReserved16 @0xfc6241ed8877b611 {

@@ -88,7 +88,6 @@ _services: dict[str, tuple] = {
   "uiDebug": (True, 0., 1),
   "testJoystick": (True, 0.),
   "alertDebug": (True, 20., 5),
-  "whiskersBrakeTest": (True, 20., 5),  # WhiskersPilot
   "livestreamWideRoadEncodeIdx": (False, 20.),
   "livestreamNarrowRoadEncodeIdx": (False, 20.),
   "livestreamCabinEncodeIdx": (False, 20.),
@@ -106,6 +105,12 @@ _services: dict[str, tuple] = {
   "whiskersMark": (True, 0., 1),  # WhiskersPilot
   "whiskersShadowDriverState": (True, 20.),  # WhiskersPilot
   "whiskersShadowMonitoringState": (True, 20.),  # WhiskersPilot
+  "whiskersMapInfo": (True, 1., 1),  # WhiskersPilot
+  "whiskersSpeedPlan": (True, 20., 5),  # WhiskersPilot
+  "whiskersBrakeTest": (True, 20., 5),  # WhiskersPilot
+  "whiskersAttention": (True, 10., 10),  # WhiskersPilot
+  "whiskersSpeech": (True, 0., 1),  # WhiskersPilot
+  "whiskersRoadConditions": (True, 0.1, 1),  # WhiskersPilot
 }
 SERVICE_LIST = {name: Service(*vals) for
                 idx, (name, vals) in enumerate(_services.items())}

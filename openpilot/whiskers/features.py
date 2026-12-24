@@ -1,0 +1,215 @@
+"""Every optional feature of this fork that is a plain setting, in one list (WhiskersPilot).
+
+Settings draws its switches from here (ui/whiskers/feature_items.py), researchd writes them into every drive's record, and tests/test_features.py
+checks that each one is in params_keys.h with the same default, has its place in Settings, and is described in docs/whiskerspilot/FEATURES.md.
+Settings with more than a switch to them (the driving model, driver monitoring, lane changes, comma) are in ui/whiskers/settings.py and research.py.
+
+Defaults: on for what only tells or shows something, or only makes driving gentler. Off for what steers, brakes or listens in a new way, as long as
+nobody has tried it in the car, and for what contacts a new service.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+  from openpilot.common.params import Params
+
+Value = bool | int | str
+
+
+def tr_noop(text: str) -> str:
+  """Marks a text for translation, as the one in multilang.py does. No import from there: tools/whiskers/feature_table.py runs anywhere."""
+  return text
+
+
+class Place(StrEnum):
+  """The tab in Settings, Whiskers."""
+  DRIVING = "driving"
+  ALERTS = "alerts"
+  SCREEN = "screen"
+  NAVIGATION = "navigation"
+  DRIVES = "drives"
+  SETUP = "setup"
+
+
+@dataclass(frozen=True)
+class Feature:
+  param: str
+  place: Place
+  title: str
+  description: str
+  default: Value = False
+  choices: tuple[tuple[Value, str], ...] = ()  # more than on and off: each value and its button
+  parked: bool = False      # can only be changed while the car is off
+  next_drive: bool = False  # read once, when the drive starts
+  untried: bool = True      # nobody has used it in the car yet, and Settings says so
+  waits_for: str = ""       # not usable yet, and why. The switch is there but can't be turned on
+
+
+FEATURES: tuple[Feature, ...] = (
+  # *** Driving ***
+  Feature("WhiskersMapCurves", Place.DRIVING, tr_noop("Slow Down for Curves on the Map"), tr_noop(
+    "Starts to slow down for ramps and sharp curves on your route before the camera can see them. It only acts when the map and the camera agree " +
+    "that the road bends, and it never speeds up."), next_drive=True),
+  Feature("WhiskersEarlySlowdown", Place.DRIVING, tr_noop("Early Slowdown for Stopped Cars"), tr_noop(
+    "Lifts off gently when the radar sees something standing in your lane and the camera is not sure about it yet. The radar alone never brakes. " +
+    "Needs a radar that reports objects."), next_drive=True),
+  Feature("WhiskersSmoothStops", Place.DRIVING, tr_noop("Smoother Stops"), tr_noop(
+    "Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened."), next_drive=True),
+  Feature("WhiskersLearnedSteering", Place.DRIVING, tr_noop("Learned Steering"), tr_noop(
+    "Uses a steering model learned from other Sonatas instead of a simple proportion. It stays close to the standard one."), next_drive=True),
+  Feature("WhiskersUnansweredStop", Place.DRIVING, tr_noop("Stop if Nobody Answers"), tr_noop(
+    "When WhiskersPilot asks you to take over and nobody touches the wheel, the pedals or a button for several seconds, it stays in the lane and brakes " +
+    "gently to a stop. Any touch ends it. It can't switch on the hazard lights."), next_drive=True),
+  Feature("WhiskersDashDistance", Place.DRIVING, tr_noop("Real Distance on the Dash"), tr_noop(
+    "Tells the car's own display the real distance to the car ahead. Other systems of the car read the same messages, so leave it off until the " +
+    "emergency braking check is done."), next_drive=True, parked=True),
+  Feature("WhiskersLongFollow", Place.DRIVING, tr_noop("Relaxed Follows Farther"), tr_noop(
+    "The Relaxed driving personality keeps 1.75 seconds to the car ahead. Without this it keeps the same 1.45 seconds as Standard."), next_drive=True),
+  Feature("WhiskersSteerLimitSlowdown", Place.DRIVING, tr_noop("Ease Off When Steering Is at Its Limit"), tr_noop(
+    "In a curve where the car's steering motor already gives all it can and that isn't enough, WhiskersPilot slows down a little. It still asks you to " +
+    "take over."), next_drive=True),
+  Feature("WhiskersSignalPause", Place.DRIVING, tr_noop("Pause Steering for Your Turn Signal"), tr_noop(
+    "Below this speed your own turn signal pauses the steering, for turning at a corner. It comes back a second after the signal ends."),
+    default=0, choices=((0, tr_noop("Off")), (20, tr_noop("20 mph")), (25, tr_noop("25 mph")), (30, tr_noop("30 mph")))),
+  Feature("WhiskersSetSpeedButtons", Place.DRIVING, tr_noop("Work the Car's Own Cruise Control"), tr_noop(
+    "With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves and limits."),
+    next_drive=True, parked=True, waits_for=tr_noop("It needs a change to the panda's safety code, which isn't part of this version.")),
+  Feature("WhiskersSteerWhileBraking", Place.DRIVING, tr_noop("Keep Steering After Braking"), tr_noop(
+    "Touching the brake only ends the speed control. Steering pauses while you brake and comes back afterwards."),
+    next_drive=True, parked=True, waits_for=tr_noop("It needs a change to the panda's safety code, which isn't part of this version.")),
+
+  # *** Alerts ***
+  Feature("WhiskersStopAhead", Place.ALERTS, tr_noop("Stop Ahead Warning"), tr_noop(
+    "Warns you when the map shows a stop sign ahead and the car isn't slowing down for it. Traffic lights are only shown, because the map doesn't know " +
+    "their color. It never brakes. A missing sign on the map means nothing."), default=True),
+  Feature("WhiskersGreenLight", Place.ALERTS, tr_noop("Green Light Chime"), tr_noop(
+    "A quiet chime when you stand at a light and the driving model sees that it may go. Look before you drive: it can be wrong.")),
+  Feature("WhiskersLeadDeparture", Place.ALERTS, tr_noop("Car Ahead Has Left"), tr_noop(
+    "A quiet chime when you stand still and the car in front of you has driven off."), default=True),
+  Feature("WhiskersRainIce", Place.ALERTS, tr_noop("Rain and Ice"), tr_noop(
+    "Reminds you once to leave more room when the wipers have run for a while, and warns once when it is close to freezing outside. It changes nothing " +
+    "about the driving."), default=True),
+  Feature("WhiskersAttentionCheck", Place.ALERTS, tr_noop("Are You There?"), tr_noop(
+    "Asks after a long time in which you haven't touched the wheel, a pedal or a button. Touch the wheel to answer. No camera is involved."),
+    default=0, choices=((0, tr_noop("Off")), (30, tr_noop("30 min")), (60, tr_noop("1 h")), (120, tr_noop("2 h")))),
+
+  Feature("WhiskersSpeedChime", Place.ALERTS, tr_noop("Chime Over the Speed Limit"), tr_noop(
+    "One chime when you have been this much over the speed limit for a few seconds. The limit comes from the map or the car, and either can be wrong."),
+    default=0, choices=((0, tr_noop("Off")), (5, tr_noop("5 mph")), (10, tr_noop("10 mph")))),
+  Feature("WhiskersChimeVolume", Place.ALERTS, tr_noop("Engage and Disengage Chimes"), tr_noop(
+    "How loud WhiskersPilot tells you that it is on or off. Turning off always makes a sound, and warnings always keep their full volume."),
+    default="normal", choices=(("normal", tr_noop("Normal")), ("quiet", tr_noop("Quiet")), ("off_only", tr_noop("Off Only")))),
+  # *** Screen ***
+  Feature("WhiskersBlindSpotMarks", Place.SCREEN, tr_noop("Blind Spot Marks"), tr_noop(
+    "A mark at the edge of the screen while a car is in your blind spot, stronger when you signal that way."), default=True),
+  Feature("WhiskersLeadMarker", Place.SCREEN, tr_noop("Distance to the Car Ahead"), tr_noop(
+    "Shows the distance to the car that WhiskersPilot follows, and whether the radar measured it or the camera estimated it."), default=True),
+  Feature("WhiskersSpeedLimitSign", Place.SCREEN, tr_noop("Speed Limit"), tr_noop(
+    "Shows the speed limit from the map or from the car's own navigation. It is only shown: WhiskersPilot doesn't change its speed for it. The map can be " +
+    "wrong or out of date."), default=True),
+  Feature("WhiskersOutsideTemp", Place.SCREEN, tr_noop("Outside Temperature"), tr_noop(
+    "Shows the temperature that the car measures, in blue when it is close to freezing."), default=True),
+  Feature("WhiskersTirePressure", Place.SCREEN, tr_noop("Tire Pressure"), tr_noop(
+    "Shows which tire is low, and nothing while all four are fine."), default=True),
+  Feature("WhiskersStopColors", Place.SCREEN, tr_noop("Path Shows Slowing and Stopping"), tr_noop(
+    "The path on the road turns amber while WhiskersPilot slows down, and striped red when it is going to stop."), default=True),
+  Feature("WhiskersSteeringBar", Place.SCREEN, tr_noop("Steering Effort"), tr_noop(
+    "A bar at the bottom shows how much of the car's steering WhiskersPilot is using. When it is full, be ready to steer.")),
+  Feature("WhiskersStoppedTimer", Place.SCREEN, tr_noop("Time at a Stop"), tr_noop("Counts how long the car has been standing.")),
+  Feature("WhiskersSideView", Place.SCREEN, tr_noop("Side Window on Your Turn Signal"), tr_noop(
+    "Shows the side window as the cabin camera sees it while your turn signal is on. It does not replace looking over your shoulder.")),
+  Feature("WhiskersNightScreen", Place.SCREEN, tr_noop("Calm Night Screen"), tr_noop(
+    "In the dark, the screen dims to the speed and the outline after a while without a touch. Every alert, turn or touch brings it back at once.")),
+  Feature("WhiskersLargeText", Place.SCREEN, tr_noop("Larger Text While Driving"), tr_noop(
+    "Bigger speeds, distances and directions on the driving screen.")),
+
+  # *** Navigation ***
+  Feature("WhiskersMapInfo", Place.NAVIGATION, tr_noop("Road Details from the Map"), tr_noop(
+    "Reads speed limits, stop signs, traffic lights and curves from the map on this device. The speed limit, the stop warning and the curve slowdown need " +
+    "it. Without a map file with these details it does nothing."), default=True),
+  Feature("WhiskersSpokenDirections", Place.NAVIGATION, tr_noop("Spoken Directions"), tr_noop(
+    "Says the next turn out loud. An alert always goes first."), default=True),
+  Feature("WhiskersPhoneShare", Place.NAVIGATION, tr_noop("Places Shared from Your Phone"), tr_noop(
+    "Accepts a place that you share from Google Maps, Apple Maps or another app. The link is opened on this device to find out where it leads."),
+    default=True),
+  Feature("WhiskersTailnetPage", Place.NAVIGATION, tr_noop("Phone Page Away from Home"), tr_noop(
+    "Also answers your own devices on your Tailscale network, not only those on the same Wi-Fi.")),
+  Feature("WhiskersRoadConditions", Place.NAVIGATION, tr_noop("Roadwork and Weather"), tr_noop(
+    "Shows roadwork and severe weather on the way. Your rough position goes to the National Weather Service, and the roadwork list comes from your " +
+    "state's public feed.")),
+  Feature("WhiskersUsualRoutes", Place.NAVIGATION, tr_noop("Prefer Roads You Really Take"), tr_noop(
+    "Uses your own recorded way to a place you often drive to, instead of the router's. The routes stay on your devices.")),
+  Feature("WhiskersOfflineSearch", Place.NAVIGATION, tr_noop("Search Without a Connection"), tr_noop(
+    "Finds addresses in the search file on this device when there is no connection. Without such a file it does nothing."), default=True),
+  Feature("WhiskersFastGps", Place.NAVIGATION, tr_noop("Faster GPS Start"), tr_noop(
+    "Downloads the public orbit data of the GPS satellites over Wi-Fi, so that the first position comes sooner. Nothing about you is sent along.")),
+  Feature("WhiskersVoiceCommands", Place.NAVIGATION, tr_noop("Voice Commands"), tr_noop(
+    "Listens for \"Whiskers\" and a few commands, such as \"take me home\". Everything is understood on this device, and nothing is kept or sent."),
+    next_drive=True),
+
+  # *** Drives ***
+  Feature("WhiskersCloud", Place.DRIVES, tr_noop("Your Own Cloud"), tr_noop(
+    "Copies your drives to your own WhiskersCloud server while the car is parked. Nothing goes to comma. It needs an address and a token, see " +
+    "docs/whiskerspilot/CLOUD.md.")),
+  Feature("WhiskersCloudVideo", Place.DRIVES, tr_noop("What the Cloud Gets"), tr_noop(
+    "Small: the short log and the small video of the road, about 100 MB per hour. Full: everything, about 40 times as much."),
+    default="small", choices=(("small", tr_noop("Small")), ("full", tr_noop("Full")))),
+  Feature("WhiskersCloudCellular", Place.DRIVES, tr_noop("Cloud over Cellular"), tr_noop(
+    "Also copies while the device has no Wi-Fi. This can use a lot of data."), untried=False),
+  Feature("WhiskersBookmarkNotes", Place.DRIVES, tr_noop("Spoken Notes"), tr_noop(
+    "After you tap the flag, the next 15 seconds of sound are kept with the drive as a note. Everybody in the car can be heard on it.")),
+  Feature("WhiskersDriveSummary", Place.DRIVES, tr_noop("Summary After Each Drive"), tr_noop(
+    "Shows how the last drive went on the home screen: time, distance, how much of it WhiskersPilot drove, and every take-over."), default=True),
+  Feature("WhiskersAutoClip", Place.DRIVES, tr_noop("Keep Hard Moments"), tr_noop(
+    "Keeps the drive's video when the device feels a hard jolt or the car brakes very hard, so that it isn't deleted when the storage is full."), default=True),
+  Feature("WhiskersWheelBookmark", Place.DRIVES, tr_noop("Bookmark with the Wheel"), tr_noop(
+    "The lane-keeping button on the steering wheel marks the moment and keeps that part of the drive, like the flag on the screen. The car may also " +
+    "switch its own lane keeping with it."), default=True),
+  Feature("WhiskersBlindTest", Place.DRIVES, tr_noop("Blind Comparison"), tr_noop(
+    "Picks one of two comfort settings for each drive without telling you, and asks for a mark at the end. Only for comfort, never for safety."),
+    default="", choices=(("", tr_noop("Off")), ("gap", tr_noop("Distance")), ("stops", tr_noop("Stops"))), parked=True),
+
+  # *** Setup ***
+  Feature("WhiskersSettingsBackup", Place.SETUP, tr_noop("Back Up Settings"), tr_noop(
+    "Includes your settings, favorites and calibration in the copies on your computer and in your own cloud. Keys and tokens are left out."), default=True),
+  Feature("WhiskersSafeStart", Place.SETUP, tr_noop("Standard Settings After Failed Starts"), tr_noop(
+    "If WhiskersPilot fails to start three times in a row, it starts with the standard settings, keeps yours aside and tells you."), default=True),
+  Feature("WhiskersPhoneSettings", Place.SETUP, tr_noop("Settings on the Phone Page"), tr_noop(
+    "Lets a paired phone change the switches in these tabs. Tokens, driver monitoring, Stronger Emergency Braking and comma's servers stay here."),
+    default=True, untried=False),
+  Feature("WhiskersShutdownHours", Place.SETUP, tr_noop("Shut Down When Parked"), tr_noop(
+    "How long the 3X stays on after you park. It always shuts down before the car's battery gets low. A short time also ends copying drives to your " +
+    "computer or cloud."), default=30, untried=False,
+    choices=((1, tr_noop("1 h")), (3, tr_noop("3 h")), (8, tr_noop("8 h")), (30, tr_noop("30 h")))),
+  Feature("WhiskersHealthPage", Place.SETUP, tr_noop("Health Page"), tr_noop(
+    "One page on your phone that says whether all is well: storage, temperature, version, errors, GPS and the last copy."), default=True),
+)
+BY_PARAM = {feature.param: feature for feature in FEATURES}
+
+
+def of(place: Place) -> list[Feature]:
+  return [feature for feature in FEATURES if feature.place == place]
+
+
+def value(params: Params, param: str) -> Value:
+  """The setting in use: what was chosen, if it is one of the choices, and the default otherwise. Never on while it waits for something."""
+  feature = BY_PARAM[param]
+  if feature.waits_for:
+    return feature.default
+  if isinstance(feature.default, bool):
+    chosen = params.get(param)
+    return feature.default if chosen is None else bool(chosen)
+  chosen = params.get(param)
+  return chosen if chosen in [choice for choice, _ in feature.choices] else feature.default
+
+
+def on(params: Params, param: str) -> bool:
+  return bool(value(params, param))
+
+
+def settings(params: Params) -> dict[str, Value]:
+  """All of them, for the drive's record."""
+  return {feature.param: value(params, feature.param) for feature in FEATURES}

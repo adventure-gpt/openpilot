@@ -52,6 +52,8 @@ class Drive:
     self.engaged, self.set_speed = engaged, max(speed, 25 * MPH)
     self.gas = self.brake = self.steering = self.soft_disabling = self.fault = self.stale = False
     self.blinker, self.angle = False, 0.0
+    self.model_accel, self.model_stop = 1.0, False  # it alone would speed up
+    self.other: float | None = None  # what something else in the planner asks for, such as a slowdown or hard braking
     self.lead: float | None = None  # m ahead, standing or not
     self.curvature = 0.0
     self.hardest = hardest
@@ -83,16 +85,20 @@ class Drive:
     if self.lead is not None:
       radar.leadOne = log.RadarState.LeadData(present=True, dRel=self.lead, vLead=self.v, vLeadK=self.v, modelProb=0.99)
     empty_road(model)
+    model.action.desiredAcceleration, model.action.shouldStop = self.model_accel, self.model_stop
     sm = {
       'radarState': radar, 'modelV2': model, 'carState': states[-1], 'carControl': car.CarControl(enabled=self.engaged, longActive=long_active),
       'controlsState': log.ControlsState(longControlState=self.control.long_control_state, curvature=self.curvature, forceDecel=self.soft_disabling),
       'selfdriveState': log.SelfdriveState(enabled=self.engaged), 'vehicleParameters': log.VehicleParameters()}
     self.planner.update(sm)
+    if self.other is not None:
+      self.planner.output_a_target = self.other
     asked = None
     if self.test is not None:
-      asked = self.test.update(sm, states, not self.stale)
+      asked = self.test.update(sm, states, not self.stale, brake_test.planner_slows(self.planner, model))
       if asked is not None:
-        brake_test.take_over(self.planner, sm['carState'], asked, self.test.should_stop)
+        brake_test.take_over(self.planner, sm['carState'], asked, self.test.should_stop, self.test.step in ("brake", "done"))
+        asked = float(self.planner.output_a_target)
 
     limits = min_accel(self.CP), CarControllerParams.ACCEL_MAX
     for _ in range(SUBSTEPS):
@@ -307,6 +313,61 @@ class TestDoesNotStart(unittest.TestCase):
     CP = sonata(strong=True)
     CP.openpilotLongitudinalControl = False
     self.assertEqual(("unavailable", "noSpeedControl"), (BrakeTest(CP).step, BrakeTest(CP).reason))
+
+
+class TestSomethingElseWantsToStop(unittest.TestCase):
+  """Until it brakes, the test never drives past what the planner or the model would slow down for"""
+
+  CASES = {"the model slows": {"model_accel": -1.5}, "the model stops": {"model_stop": True}, "a slowdown": {"other": -1.2},
+           "hard braking": {"other": -5.0}}
+
+  def test_not_started(self):
+    for name, change in self.CASES.items():
+      with self.subTest(name):
+        d = pressed_set(engaged=True)
+        vars(d).update(change)
+        f = d.run(0.5)
+        self.assertEqual(("ready", "wouldSlow", None), (f.step, f.reason, f.asked))
+        self.assertNotIn("speedUp", d.steps())
+
+  def test_ends_the_approach(self):
+    for step in ("speedUp", "hold"):
+      for name, change in self.CASES.items():
+        with self.subTest(step=step, case=name):
+          d = pressed_set()
+          d.until(step)
+          vars(d).update(change)
+          f = d.frame()
+          self.assertEqual(("ready", "wouldSlow", None), (f.step, f.reason, f.asked))
+          if "other" in change:
+            self.assertEqual(change["other"], f.target)  # the planner's own, in the same frame
+          if "model_accel" in change:
+            self.assertLess(d.run(0.5).target, -1.0)
+          if "model_stop" in change:
+            self.assertTrue(f.stop)
+          d.run(5.0)
+          self.assertNotIn("brake", d.steps())
+
+  def test_a_low_set_speed_is_not_a_reason(self):
+    d = pressed_set(22 * MPH)
+    d.set_speed = 20 * MPH
+    d.until("done")
+    self.assertNotIn("wouldSlow", [f.reason for f in d.log])
+    d = pressed_set(30 * MPH, engaged=True)
+    d.set_speed = 15 * MPH
+    d.until("done")
+
+  def test_the_lower_of_the_two_while_it_brakes(self):
+    d = pressed_set()
+    d.until("brake")
+    d.run(0.3)
+    d.other = -6.4
+    self.assertEqual(-6.4, d.frame().target)
+    d.other = -1.0
+    f = d.frame()
+    self.assertEqual(("brake", ACCEL), (f.step, f.target))
+    d.other, d.model_stop = None, True
+    d.until("done")
 
 
 class TestTakingOver(unittest.TestCase):
@@ -603,7 +664,7 @@ class TestPlannerd(OpenpilotTestCase):
     params = Params()
     params.put_bool("WhiskersBrakeTest", True, block=True)
     one_stop = brake_test.create(sonata(strong=True), params)
-    with mock.patch.object(one_stop.test, "update", side_effect=ValueError) as update:
+    with mock.patch.object(one_stop.test, "update", side_effect=ValueError) as update, mock.patch.object(brake_test, "planner_slows", return_value=False):
       for _ in range(3):
         one_stop.update(mock.MagicMock(), None)  # the planner is never touched
     assert update.call_count == 1

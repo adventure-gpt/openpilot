@@ -2666,12 +2666,12 @@ struct Event {
     # Programs that don't know this fork see two empty structs, as with any other use of the reserved fields.
     whiskersShadowDriverState @115 :DriverStateV2;
     whiskersShadowMonitoringState @116 :DriverMonitoringState;
-    customReserved10 @136 :Custom.CustomReserved10;
-    customReserved11 @137 :Custom.CustomReserved11;
+    whiskersMapInfo @136 :Custom.WhiskersMapInfo;
+    whiskersSpeedPlan @137 :Custom.WhiskersSpeedPlan;
     whiskersBrakeTest @138 :Custom.WhiskersBrakeTest;
-    customReserved13 @139 :Custom.CustomReserved13;
-    customReserved14 @140 :Custom.CustomReserved14;
-    customReserved15 @141 :Custom.CustomReserved15;
+    whiskersAttention @139 :Custom.WhiskersAttention;
+    whiskersSpeech @140 :Custom.WhiskersSpeech;
+    whiskersRoadConditions @141 :Custom.WhiskersRoadConditions;
     customReserved16 @142 :Custom.CustomReserved16;
     customReserved17 @143 :Custom.CustomReserved17;
     customReserved18 @144 :Custom.CustomReserved18;
