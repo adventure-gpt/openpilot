@@ -238,7 +238,7 @@ S each · now, then car · small, independent pieces
 outside temperature. WhiskersPilot shows none of it. In order of value:
 
 1. **Blind spot marks** at the screen's edges, stronger when the signal is on. The lane change code uses the data already.
-2. **A quiet chime when the light turns green or the car ahead leaves** while you stand still. sunnypilot has one in 170 lines (MIT).
+2. **A quiet chime when the light turns green or the car ahead leaves** while you stand still. sunnypilot has one in 170 lines (not under a license that lets us copy it: ours is written new).
 3. **What it is following**: a mark on the car ahead with distance, in one color for "radar" and another for "camera only". It makes idea 1
    visible.
 4. **Outside temperature** with a warning near freezing, and a **tire pressure** line when one is low.
@@ -284,8 +284,8 @@ M · now, then car · decision 3 · an alternative to the AEB gateway that needs
 for ramps, for the limit. WhiskersPilot could get that by pressing the wheel's set-speed buttons, as sunnypilot does. panda already allows
 the button that raises the speed and the one that cancels; only "set speed down" is blocked.
 
-**How.** Allow button 2 on CLU11 in `opendbc/safety/modes/hyundai.h` while controls are allowed, port the button timing from sunnypilot, and
-feed it the curve and map speeds. **Risk.** A change to safety code, though in the direction of slower. The factory cruise brakes gently and
+**How.** Allow button 2 on CLU11 in `opendbc/safety/modes/hyundai.h` while controls are allowed, write the button timing ourselves
+(sunnypilot's code may not be copied), and feed it the curve and map speeds. **Risk.** A change to safety code, though in the direction of slower. The factory cruise brakes gently and
 doesn't stop for signs or lights. **Next.** The panda change with its test suite and mutation tests, off by default, and a run in
 `sim_drive.py`.
 
@@ -303,9 +303,9 @@ model agrees that the road bends. **Next.** Compare the map's curvature with the
 M · now for the comparison, then car
 
 **What and why.** openpilot asks every Hyundai for speed changes with the same fixed limits on how abruptly they may start, and only
-sharpens them in an emergency. sunnypilot shapes them by speed and situation, and its users report softer stops. **How.** Port that shaping
-behind a setting (`sunnypilot/car/hyundai/longitudinal`, MIT), with a test that every CAN message is identical while it is off. Emergencies
-bypass it completely. **Risk.** It works on the same messages as Stronger Emergency Braking and must never soften that. "Smoother" is taste,
+sharpens them in an emergency. sunnypilot shapes them by speed and situation, and its users report softer stops. **How.** Write our own shaping
+behind a setting (sunnypilot's, in `sunnypilot/car/hyundai/longitudinal`, may not be copied), with a test that every CAN message is identical
+while it is off. Emergencies bypass it completely. **Risk.** It works on the same messages as Stronger Emergency Braking and must never soften that. "Smoother" is taste,
 so judge it with idea 35. **Next.** Your own first stop-and-go drive. If the stops feel fine, drop this.
 
 ### 14. Rain and ice
