@@ -44,10 +44,10 @@ FADE = 0.008
 TEST_PHRASES = [("home", "Whiskers, take me home."), ("work", "Whiskers, take me to work."), ("cancel", "Whiskers, cancel the route."),
                 ("bookmark", "Whiskers, bookmark this."), ("how_far", "Whiskers, how far?"), ("mute", "Whiskers, mute directions."),
                 ("unmute", "Whiskers, directions on."), ("no_wake", "Take me home."), ("talk", "My cat's whiskers are very long today."),
-                ("talk2", "I will take you home after work, and then we can cancel the other plan."),
-                ("talk3", "How far is it to the next town? Turn the music down, please."),
+                ("talk2", "I can take you home, or we cancel the plan."),
+                ("talk3", "How far is the next town from here?"),
                 ("talk4", "I think Whiskers is a good name for a cat."),
-                ("talk5", "He said whiskers would never take me home from there.")]
+                ("talk5", "He said whiskers would not take me home.")]
 TEST_VOICES = ("norman-medium", "kristin-medium", "bryce-medium")
 
 

@@ -803,6 +803,7 @@ def main(out: Path, map_file: Path) -> list[str]:
   shot("route_server_keyboard")
   gui_app.pop_widget()
   navigation._server._set_description_visible(False)
+  navigation._scroller.scroll_panel.set_offset(0)
   navigation._voice_model.item._set_description_visible(True)
   navigation._scroller.scroll_panel.set_offset(-3000)  # the end of the list, where the voice recognizer is
   shot("settings_voice_recognizer", 30)

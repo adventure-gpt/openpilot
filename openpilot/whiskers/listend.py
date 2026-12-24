@@ -2,9 +2,11 @@
 """Listens for "Whiskers" and a few commands, on this device only (WhiskersPilot).
 
 The sound micd publishes goes through a small speech recognizer that only knows the phrases below (voice_model.py downloads it). A command counts
-when the wake word and the command are both heard clearly, the command ending within four seconds of the wake word. Sound and words are not kept,
-logged or sent. No command does anything to the driving: they set or end a destination, mark a moment, ask how far it is, or mute the directions.
-voiced.py says the answer. See docs/whiskerspilot/VOICE.md.
+when the wake word and the command are both heard clearly, the command ending within four seconds of the wake word, and "Whiskers" starts what is
+said: the recognizer forces other talk into its few words, so "he said Whiskers would not take me home" sounds to it much like a command.
+
+Sound and words are not kept, logged or sent. No command does anything to the driving: they set or end a destination, mark a moment, ask how far it
+is, or mute the directions. voiced.py says the answer. See docs/whiskerspilot/VOICE.md.
 """
 from __future__ import annotations
 
@@ -30,6 +32,7 @@ COMMANDS = {
 }
 UNKNOWN = "[unk]"
 GRAMMAR = [WAKE, *(f"{WAKE} {phrase}" for phrase in COMMANDS), *COMMANDS, UNKNOWN]
+PAUSE_BEFORE_WAKE = 0.4  # s of quiet: a "whiskers" in the middle of a sentence is talk about something else
 WINDOW = 4.0         # s from the end of the wake word to the end of the command
 WAKE_CONFIDENCE = 0.9
 WORD_CONFIDENCE = 0.6  # the least sure word of a command
@@ -55,7 +58,12 @@ class WakeWord:
     """The words of one utterance. Returns the command, if this completes one."""
     for i in range(len(words) - 1, -1, -1):
       if words[i].word == WAKE and words[i].confidence >= WAKE_CONFIDENCE:
+        if i > 0 and words[i - 1].word != WAKE and words[i].start - words[i - 1].end < PAUSE_BEFORE_WAKE:
+          self.woken = None
+          return None
         self.woken, words = words[i].end, words[i + 1:]
+        if words and all(w.word == UNKNOWN for w in words):
+          self.woken = None  # it went on with something else
         break
     if self.woken is None or all(w.word == UNKNOWN for w in words):
       return None

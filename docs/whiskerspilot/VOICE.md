@@ -36,13 +36,13 @@ Recognizer** below it downloads about 44 MB (the [Vosk](https://alphacephei.com/
 alphacephei.com, both Apache 2.0, pinned by hash). Over SSH: `python -m openpilot.whiskers.voice_model`. It is kept in
 `/data/whiskers/voice_model`, so updates keep it; a factory reset doesn't.
 
-Say "Whiskers" and, within four seconds:
+Say "Whiskers" after a short pause and, within four seconds:
 
 | Say | What happens |
 |---|---|
 | take me home / take me to work | the saved destination is set |
 | cancel the route | the route ends |
-| bookmark this | like the flag on the screen |
+| bookmark this | like the flag on the screen (with a spoken note, if Spoken Notes is on) |
 | how far | the distance and time left are said |
 | mute directions, or directions off | no directions until "directions on" or the next drive |
 
@@ -58,6 +58,8 @@ included.
 - Tests: `test_voice.py` (simulated city and highway approaches, two quick turns, reroutes, settings), `test_speech.py` (without speech the
   sound output is unchanged; alerts interrupt), `test_listen.py` (wake word, commands, other voices with synthetic car noise at 15 and 5 dB),
   `test_voice_files.py` (the recordings by numbers and by recognizer).
+- A false alarm found this way: the recognizer only knows the phrases above and forces other talk into them ("he said Whiskers would not take me
+  home" was heard as "Whiskers take me home"). "Whiskers" therefore has to start what is said. Expect to have to pause before it while people talk.
 - On the PC the recognizer took about 4 % of one core of a desktop processor and about 180 MB of memory. Neither is measured on the 3X.
 - Open, for the 3X: that the download works there and the library loads on AGNOS, processor load and memory, and the loudness.
 - Open, for the car: whether the speech is easy to hear and well timed, how often commands are missed in real road noise, with the radio on and

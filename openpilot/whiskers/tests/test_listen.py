@@ -32,6 +32,14 @@ class TestWakeWord(OpenpilotTestCase):
     assert wake.feed(words("take me home", 2.5)) == "home"
     assert wake.feed(words("take me home", 6.0)) is None, "once"
 
+  def test_wake_word_starts_what_is_said(self):
+    assert WakeWord().feed(words(f"{UNKNOWN} whiskers take me home")) is None, "in the middle of a sentence"
+    assert WakeWord().feed(words("is whiskers take me home")) is None
+    after_a_pause = [Word(UNKNOWN, 1.0, 0.0, 0.5), *words("whiskers take me home", 1.0)]
+    assert WakeWord().feed(after_a_pause) == "home"
+    wake = WakeWord()
+    assert wake.feed(words(f"whiskers {UNKNOWN}")) is None and wake.feed(words("take me home", 2.0)) is None, "the sentence went on"
+
   def test_too_late(self):
     wake = WakeWord()
     wake.feed(words("whiskers", 1.0))
