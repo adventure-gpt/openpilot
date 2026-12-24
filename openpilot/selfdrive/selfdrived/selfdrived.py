@@ -87,7 +87,8 @@ class SelfdriveD:
     # TODO: de-couple selfdrived with card/conflate on carState without introducing controls mismatches
     self.car_state_sock = messaging.sub_sock('carState', timeout=20)
 
-    ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'lateralManeuverPlan', 'whiskersModelState', 'whiskersLaneChange', *notices.SERVICES, 'whiskersBrakeTest']
+    ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'lateralManeuverPlan', 'whiskersModelState', 'whiskersLaneChange', *notices.SERVICES,
+                                                         'whiskersBrakeTest']
     # WhiskersPilot: with driver monitoring off, the cabin camera is not a safety input
     self.dm_enabled = driver_monitoring_enabled(self.params)
     if not self.dm_enabled:
