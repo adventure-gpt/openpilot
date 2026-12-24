@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""WhiskersCloud: the operator's own place for drives, reachable only over Tailscale. docs/whiskerspilot/CLOUD.md
+"""WhiskersCloud: the operator's own place for drives. docs/whiskerspilot/CLOUD.md
 
-It listens on the machine's Tailscale address and nowhere else, and every request needs a token: one for the device, which only uploads, and
-one for looking, keeping and deleting. Only the standard library, and Python 3.8. cloud_deploy.py installs it.
+It listens on the machine's Tailscale address, where every request needs a token: one for the device, which only uploads, and one for looking,
+keeping and deleting. With --public-host it also listens on the machine itself, for Tailscale Funnel to bring in requests from the internet over
+HTTPS. There no token counts and nothing can be uploaded: only signing in with the password or a passkey (account.py) gets anywhere.
+Python 3.8 and the standard library; passkeys need python3-cryptography. cloud_deploy.py installs it.
 """
 from __future__ import annotations
 
@@ -26,13 +28,21 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 try:
+  from openpilot.tools.whiskers.cloud import passkey
+  from openpilot.tools.whiskers.cloud.account import FRESH, SESSION_LIFE, Account, Limiter
   from openpilot.tools.whiskers.cloud.store import GB, Refused, Store, check_drive, now, read_json
 except ImportError:  # on the server, where this folder is all there is
+  import passkey  # ty: ignore[import-not-found]
+  from account import FRESH, SESSION_LIFE, Account, Limiter  # ty: ignore[import-not-found]
   from store import GB, Refused, Store, check_drive, now, read_json  # ty: ignore[import-not-found]
 
 WEB = Path(__file__).with_name("web")
 PAGES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
          "/style.css": ("style.css", "text/css; charset=utf-8")}
+SIGN_IN_PAGES = {"/login": ("login.html", "text/html; charset=utf-8"), "/login.js": ("login.js", "text/javascript; charset=utf-8"),
+                 "/style.css": PAGES["/style.css"]}
+COOKIE = "__Host-whiskers"  # browsers take this name only over HTTPS, for this very site
+PUBLIC_AT_ONCE = 64
 TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 CSP = "default-src 'self'; img-src 'self' data:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 # a report is a page that the device made. It may look like anything, but not run or load anything
@@ -152,7 +162,10 @@ class Handler(BaseHTTPRequestHandler):
 
   def log_message(self, format, *args):  # noqa: A002
     if not self.app.quiet:
-      sys.stderr.write(f"{self.address_string()} {self.command} {urlsplit(self.path).path} {args[1] if len(args) > 1 else ''}\n")  # no query: tokens
+      sys.stderr.write(f"{self.client()} {self.command} {ascii(urlsplit(self.path).path)[1:-1]} {args[1] if len(args) > 1 else ''}\n")  # no query: tokens
+
+  def client(self) -> str:
+    return str(self.client_address[0])
 
   # *** who is asking ***
 
@@ -255,24 +268,19 @@ class Handler(BaseHTTPRequestHandler):
   def handle_request(self, method: str):
     self.body_left = int(self.headers.get("Content-Length") or 0) if (self.headers.get("Content-Length") or "0").isdigit() else 0
     try:
+      if self.headers.get("Transfer-Encoding"):  # its body would be taken for the next request
+        self.close_connection = True
+        self.connection.settimeout(0.5)
+        try:
+          self.rfile.read1(1 << 16)  # what came along with it, or closing would cut off the answer
+        except socket.timeout:  # noqa: UP041
+          pass
+        raise Refused(411, "a length is needed")
       url = urlsplit(self.path)
       path, query = unquote(url.path), {k: v[-1] for k, v in parse_qs(url.query).items()}
-      if method == "GET" and path == "/" and "token" in query and same(query["token"], self.app.tokens["viewer"]):
-        # the link for a new phone: it becomes a cookie, so that the token isn't left in the address bar
-        cookie = f"whiskers={self.app.cookie}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"
-        return self.reply(303, headers={"Location": "/", "Set-Cookie": cookie})
-      role = self.role()
-      if role is None:
-        self.close_connection = True
-        return self.reply(401, b'{"error": "a token is needed"}', headers={"WWW-Authenticate": 'Basic realm="WhiskersCloud", charset="UTF-8"'})
-      if path.startswith("/api/device/"):
-        if role != "device":
-          raise Refused(403, "only for the device")
-        self.device_request(method, path[len("/api/device/"):], query)
-      else:
-        if role != "viewer":
-          raise Refused(403, "the device's token only uploads")
-        self.viewer_request(method, path, query)
+      self.answer(method, path, query)
+      if 0 < self.body_left <= 1 << 16:  # nobody wanted it, but closing over an unread body can cut off the answer
+        self.read_body(self.body_left)
     except Refused as e:
       # take what was sent: answering over an unread body makes the sender see a broken connection instead of the answer
       while 0 < self.body_left <= BODY_LIMIT and self.read_body(1 << 16):
@@ -288,6 +296,24 @@ class Handler(BaseHTTPRequestHandler):
         self.json({"error": "the server failed"}, 500)
       except OSError:
         pass
+
+  def answer(self, method: str, path: str, query: dict):
+    if method == "GET" and path == "/" and "token" in query and same(query["token"], self.app.tokens["viewer"]):
+      # the link for a new phone: it becomes a cookie, so that the token isn't left in the address bar
+      cookie = f"whiskers={self.app.cookie}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"
+      return self.reply(303, headers={"Location": "/", "Set-Cookie": cookie})
+    role = self.role()
+    if role is None:
+      self.close_connection = True
+      return self.reply(401, b'{"error": "a token is needed"}', headers={"WWW-Authenticate": 'Basic realm="WhiskersCloud", charset="UTF-8"'})
+    if path.startswith("/api/device/"):
+      if role != "device":
+        raise Refused(403, "only for the device")
+      self.device_request(method, path[len("/api/device/"):], query)
+    else:
+      if role != "viewer":
+        raise Refused(403, "the device's token only uploads")
+      self.viewer_request(method, path, query)
 
   def read_body(self, n: int) -> bytes:
     data = self.rfile.read(min(n, self.body_left))
@@ -338,6 +364,8 @@ class Handler(BaseHTTPRequestHandler):
   def viewer_request(self, method: str, path: str, query: dict):
     store = self.app.store
     parts = path.strip("/").split("/")
+    if method == "GET" and path == "/api/session":
+      return self.json({"public": False})
     if method == "POST":
       # another website in the same browser could send the password or cookie along, but not this header
       if self.headers.get("X-Whiskers") != "1":
@@ -393,14 +421,151 @@ class Handler(BaseHTTPRequestHandler):
     raise Refused(404, "no such thing")
 
 
+class PublicHandler(Handler):
+  """For requests from the internet. Tailscale has taken off the HTTPS and says in X-Forwarded-For who it was."""
+  timeout = 20
+
+  @property
+  def app(self) -> PublicServer:
+    return self.server  # type: ignore[return-value]
+
+  def client(self) -> str:
+    return self.headers.get("X-Forwarded-For", "?").split(",")[-1].strip()[:45] if hasattr(self, "headers") else "?"
+
+  def security(self, csp: str = CSP):
+    self.close_connection = True  # Tailscale would send different people's requests over one connection
+    super().security(csp)
+    self.send_header("Strict-Transport-Security", "max-age=31536000")
+    self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+    self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+    self.send_header("X-Robots-Tag", "noindex, nofollow")
+
+  def signed_in(self, how: str):
+    cookie = f"{COOKIE}={self.app.account.sign_in(how)}; Path=/; Max-Age={SESSION_LIFE}; Secure; HttpOnly; SameSite=Strict"
+    self.reply(200, b"{}", headers={"Cache-Control": "no-store", "Set-Cookie": cookie})
+
+  def fields(self) -> dict:
+    try:
+      value = json.loads(self.body(65536))
+    except (ValueError, RecursionError) as e:
+      raise Refused(400, "not understood") from e
+    if not isinstance(value, dict):
+      raise Refused(400, "not understood")
+    return value
+
+  def text(self, fields: dict, name: str) -> str:
+    value = fields.get(name)
+    if not isinstance(value, str) or len(value) > 1000 or not value.isprintable():
+      raise Refused(400, "not understood")
+    return value
+
+  def answer(self, method: str, path: str, query: dict):
+    self.close_connection = True
+    app, account = self.app, self.app.account
+    if self.headers.get("Host", "").lower() not in (app.host, f"{app.host}:443"):
+      raise Refused(421, "not this site")
+    if method not in ("GET", "POST"):
+      raise Refused(405, "not here")
+    if method == "POST" and (self.headers.get("Origin") != f"https://{app.host}" or self.headers.get("X-Whiskers") != "1"):
+      raise Refused(403, "not from this site")
+    if method == "GET" and path in SIGN_IN_PAGES:
+      file, kind = SIGN_IN_PAGES[path]
+      return self.send_file(WEB / file, kind)
+
+    cookie = re.search(rf"(?:^|;\s*){COOKIE}=([\w-]{{43}})(?:;|$)", self.headers.get("Cookie", ""))
+    session = account.session(cookie[1]) if cookie else None
+    if method == "GET" and path == "/api/session":
+      if session is None:
+        return self.json({"public": True, "signedIn": False, "passkeys": passkey.AVAILABLE})
+      return self.json({"public": True, "signedIn": True, "name": account.load()["name"], "csrf": session["csrf"], "passkeys": passkey.AVAILABLE})
+    if method == "POST" and path in ("/api/login", "/api/login/passkey/options", "/api/login/passkey"):
+      return self.sign_in(path)
+    if session is None:
+      if method == "GET" and path == "/":
+        return self.reply(303, headers={"Location": "/login", "Cache-Control": "no-store"})
+      raise Refused(401, "sign in first")
+    self.connection.settimeout(60)  # a paused video
+    if method == "POST" and not same(self.headers.get("X-CSRF", ""), session["csrf"]):
+      raise Refused(403, "not from this site")
+    if path == "/api/logout" or path.startswith("/api/account"):
+      return self.account_request(method, path, session)
+    self.viewer_request(method, path, query)
+
+  def sign_in(self, path: str):
+    app, account = self.app, self.app.account
+    fields = self.fields()
+    if path == "/api/login/passkey/options":
+      return self.json(account.request_options(app.host))
+    if path == "/api/login/passkey":
+      try:
+        account.check_passkey(fields, app.host)
+      except passkey.Bad as e:
+        self.note(f"passkey refused: {e}")
+        raise Refused(401, "That passkey didn't work.") from None
+      self.note("signed in with a passkey")
+      return self.signed_in(f"passkey {fields['id']}")
+    name, password = self.text(fields, "name"), self.text(fields, "password")
+    app.limiter.attempt(self.client())
+    if not account.right(name, password):
+      self.note("wrong name or password")
+      raise Refused(401, "Wrong email or password.")
+    app.limiter.success(self.client())
+    self.note("signed in with the password")
+    return self.signed_in("password")
+
+  def note(self, what: str):
+    if not self.app.quiet:
+      sys.stderr.write(f"{ascii(self.client())[1:-1]} {what}\n")
+
+  def account_request(self, method: str, path: str, session: dict):
+    account, host = self.app.account, self.app.host
+    if method == "GET" and path == "/api/account":
+      return self.json({"passkeys": account.passkeys()})
+    if method != "POST":
+      raise Refused(404, "no such thing")
+    if path in ("/api/logout", "/api/account/logout-all"):
+      account.sign_out(session["key"] if path == "/api/logout" else None)
+      return self.reply(200, b"{}", headers={"Cache-Control": "no-store", "Clear-Site-Data": '"cache"',
+                                            "Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict"})
+    fields = self.fields()
+    if path == "/api/account/password":
+      self.app.limiter.attempt(self.client())
+      if not account.right(account.load()["name"], self.text(fields, "current")):
+        raise Refused(403, "The current password is wrong.")
+      self.app.limiter.success(self.client())
+      account.set_password(self.text(fields, "new"))
+      self.note("password changed")
+      return self.signed_in("password")
+    # whoever finds an unlocked phone shouldn't be able to give themselves a key
+    if now() - session["made"] > FRESH:
+      raise Refused(403, "Sign in again first.", again=True)
+    if path == "/api/account/passkeys/options":
+      if not passkey.AVAILABLE:
+        raise Refused(501, "The server has no python3-cryptography.")
+      return self.json(account.creation_options(host, session["key"]))
+    if path == "/api/account/passkeys/add":
+      try:
+        account.add_passkey(fields, fields.get("title", ""), host, session["key"])
+      except passkey.Bad as e:
+        self.note(f"new passkey refused: {e}")
+        raise Refused(400, "That passkey couldn't be added.") from None
+      self.note("passkey added")
+    elif path in ("/api/account/passkeys/rename", "/api/account/passkeys/remove"):
+      account.change_passkey(self.text(fields, "id"), self.text(fields, "title") if path.endswith("rename") else None)
+      self.note("passkey changed")
+    else:
+      raise Refused(404, "no such thing")
+    return self.json({"passkeys": account.passkeys()})
+
+
 class Server(ThreadingHTTPServer):
   daemon_threads = True
   quiet = False
 
-  def __init__(self, address: str, port: int, store: Store, tokens: dict):
+  def __init__(self, address: str, port: int, store: Store, tokens: dict, handler=Handler):
     if ":" in address:
       self.address_family = socket.AF_INET6
-    super().__init__((address, port), Handler)
+    super().__init__((address, port), handler)
     self.store, self.tokens, self.videos = store, tokens, Videos(store)
     self.cookie = hmac.new(tokens["viewer"].encode(), b"cookie", hashlib.sha256).hexdigest()
 
@@ -409,15 +574,44 @@ class Server(ThreadingHTTPServer):
       super().handle_error(request, client_address)
 
 
+class PublicServer(Server):
+  """A server of its own, so that nothing from the internet can take the device's place in line."""
+
+  def __init__(self, port: int, store: Store, tokens: dict, host: str, account: Account, videos: Videos | None = None):
+    super().__init__("127.0.0.1", port, store, tokens, PublicHandler)
+    self.host, self.account, self.limiter = host.lower(), account, Limiter()
+    self.videos = videos or self.videos
+    self.room = threading.BoundedSemaphore(PUBLIC_AT_ONCE)
+
+  def process_request(self, request, client_address):
+    if not self.room.acquire(blocking=False):
+      return self.shutdown_request(request)
+    try:
+      super().process_request(request, client_address)
+    except BaseException:
+      self.room.release()
+      raise
+
+  def process_request_thread(self, request, client_address):
+    try:
+      super().process_request_thread(request, client_address)
+    finally:
+      self.room.release()
+
+
 def main() -> None:
   parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   parser.add_argument("--data", type=Path, default=Path(os.environ.get("STATE_DIRECTORY", "/var/lib/whiskers-cloud")))
   parser.add_argument("--tokens", type=Path, help="default: tokens.json in the data folder")
   parser.add_argument("--address", default="auto", help="this machine's Tailscale address")
   parser.add_argument("--port", type=int, default=8321)
+  parser.add_argument("--public-host", help="the name under which Tailscale Funnel offers this on the internet. Without it there is no such door")
+  parser.add_argument("--public-port", type=int, default=8322, help="where Funnel finds it on this machine")
   parser.add_argument("--quota-gb", type=float, default=25.0)
   parser.add_argument("--floor-gb", type=float, default=10.0)
   args = parser.parse_args()
+  if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(line_buffering=True)  # Python 3.8 keeps it to itself for a long time when it goes to the journal
   address = tailnet_address(find_tailnet_address() if args.address == "auto" else args.address)
   args.data.mkdir(parents=True, exist_ok=True, mode=0o700)
   tokens = make_tokens(args.tokens or args.data / "tokens.json")
@@ -431,6 +625,10 @@ def main() -> None:
   stop = threading.Event()
   threading.Thread(target=tidy, daemon=True).start()
   print(f"WhiskersCloud on {address}:{args.port}", flush=True)
+  if args.public_host:
+    public = PublicServer(args.public_port, store, tokens, args.public_host, Account(args.data), server.videos)
+    threading.Thread(target=public.serve_forever, daemon=True).start()
+    print(f"https://{args.public_host} is answered on 127.0.0.1:{args.public_port}", flush=True)
   try:
     server.serve_forever()
   finally:
