@@ -2,7 +2,8 @@
 """Phone page for navigation: search, set and clear destinations from a browser on the same network.
 
 Needs no app or comma account: the 3X shows a QR code (Use Phone on the home screen) with this server's address and a
-token. The API only answers clients on private networks that present the token.
+token. The API only answers clients on private networks that present the token. Sharing a place from a phone's map app
+has a second token that can do nothing else (share.py).
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation import destinations
 from openpilot.selfdrive.navigation.geocode import GeocodeError, check_mapbox_token, search
 from openpilot.selfdrive.navigation.providers import mapbox_token, param_str
-from openpilot.whiskers import health, share
+from openpilot.whiskers import appointments, health, share
 
 PORT = 8082
 MAX_BODY = 16 * 1024
@@ -163,14 +164,23 @@ class Handler(BaseHTTPRequestHandler):
   def _error(self, status: int, message: str) -> None:
     self._json({'error': message}, status)
 
-  def _allowed(self, api: bool) -> bool:
-    if not private_address(self.client_address[0]):
+  def _allowed(self, api: bool, sharing: bool = False) -> bool:
+    """sharing: the share token is good enough for this request, and self.share_only says that it is all there was."""
+    self.share_only = False
+    client = self.client_address[0]
+    if not share.may_connect(self.server.params, client, self.connection.getsockname()[0], private_address(client)):
       self._error(HTTPStatus.FORBIDDEN, 'only reachable from a private network')
       return False
     # a custom header cannot be sent cross-site without CORS, which this server never grants
-    if api and not hmac.compare_digest((self.headers.get('X-Nav-Token') or '').encode(), self.server.token.encode()):
-      self._error(HTTPStatus.UNAUTHORIZED, 'scan the QR code on the device again')
-      return False
+    offered = self.headers.get('X-Nav-Token') or ''
+    if api and not hmac.compare_digest(offered.encode(), self.server.token.encode()):
+      self.share_only = sharing and share.token_matches(self.server.params, offered)
+      if not self.share_only:
+        if sharing:
+          share.reply(self, HTTPStatus.UNAUTHORIZED, "Not sent: the token is wrong. Copy it again from the WhiskersPilot page.")
+        else:
+          self._error(HTTPStatus.UNAUTHORIZED, 'scan the QR code on the device again')
+        return False
     return True
 
   def _read_body(self) -> bytes | None:
@@ -229,11 +239,17 @@ class Handler(BaseHTTPRequestHandler):
 
   def do_POST(self):
     data = self._read_body()
-    if not self._allowed(api=True):
+    sharing = self.path in share.PATHS
+    if not self._allowed(api=True, sharing=sharing):
       return
     params = self.server.params
     try:
-      body = self._parse(data)
+      # a Shortcut may send what was shared as it is, without JSON around it
+      plain = sharing and data is not None and not data.lstrip().startswith((b'{', b'['))
+      body = {'text': data.decode('utf-8', 'replace')} if plain else self._parse(data)
+      if sharing and (self.share_only or self.path == '/api/share' or {'text', 'url'} & body.keys()):
+        share.post_share(self, body)
+        return
       if self.path == '/api/destination':
         destinations.set_destination(params, body)
       elif self.path == '/api/destination/clear':
@@ -253,7 +269,10 @@ class Handler(BaseHTTPRequestHandler):
         self._error(HTTPStatus.NOT_FOUND, 'not found')
         return
     except (ValueError, KeyError, TypeError, AttributeError) as e:
-      self._error(HTTPStatus.BAD_REQUEST, f'bad request ({type(e).__name__})')
+      if sharing and self.share_only:
+        share.reply(self, HTTPStatus.BAD_REQUEST, "Not sent: there was no place in the request.")
+      else:
+        self._error(HTTPStatus.BAD_REQUEST, f'bad request ({type(e).__name__})')
       return
     self._json(self._status())
 
@@ -262,6 +281,7 @@ def main():
   params = Params()
   server = NavServer(('0.0.0.0', PORT), params)
   threading.Thread(target=server.live.run, daemon=True).start()
+  threading.Thread(target=appointments.run, args=(params, server.live.stop), daemon=True).start()
   cloudlog.warning(f"navweb listening on port {PORT}")
   server.serve_forever()
 

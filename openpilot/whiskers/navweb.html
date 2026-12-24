@@ -6,8 +6,8 @@
 <title>WhiskersPilot navigation</title>
 <link rel="icon" href="data:image/png;base64,{{icon}}">
 <style>
-:root { color-scheme: light dark; --bg: #eef2fa; --card: #ffffff; --line: #d3dbec; --text: #0b1226; --dim: #56627f; --go: #0b6f86; --on-go: #ffffff; --bad: #b3261e; }
-@media (prefers-color-scheme: dark) { :root { --bg: #050916; --card: #0e1428; --line: #2a3657; --text: #f0f4fc; --dim: #acb8d2; --go: #22d3ee; --on-go: #031622; --bad: #ff8a80; } }
+:root { color-scheme: light dark; --bg: #eef2fa; --card: #ffffff; --line: #d3dbec; --text: #0b1226; --dim: #56627f; --go: #0b6f86; --on-go: #ffffff; --bad: #b3261e; --warn: #8a5300; }
+@media (prefers-color-scheme: dark) { :root { --bg: #050916; --card: #0e1428; --line: #2a3657; --text: #f0f4fc; --dim: #acb8d2; --go: #22d3ee; --on-go: #031622; --bad: #ff8a80; --warn: #ffc454; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.4 system-ui, sans-serif; padding: env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 32px); }
 main { max-width: 560px; margin: 0 auto; padding: 16px; display: grid; gap: 20px; }
@@ -24,10 +24,16 @@ button.go { background: var(--go); border-color: var(--go); color: var(--on-go);
 :focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
 ul { list-style: none; margin: 0; padding: 0; } li { border-top: 1px solid var(--line); } li:first-child { border-top: 0; }
 li > button { width: 100%; text-align: left; border: 0; border-radius: 0; background: none; padding: 14px 0; font-weight: 400; display: flex; gap: 12px; justify-content: space-between; }
-li b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+ul li b { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .places { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .places button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 summary { cursor: pointer; font-weight: 600; } summary span { font-weight: 400; color: var(--dim); }
+.warn { color: var(--warn); } .far { white-space: nowrap; }
+#message { white-space: pre-line; margin: 0; }
+details ol { padding-left: 22px; margin: 8px 0 16px; } details li { border: 0; margin-bottom: 6px; } details h3 { font-size: 17px; margin: 16px 0 4px; }
+details form, .copy { display: flex; gap: 8px; margin-top: 8px; }
+.copy input { font-size: 15px; }
+.copy button { min-width: 84px; }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -41,10 +47,49 @@ summary { cursor: pointer; font-weight: 600; } summary span { font-weight: 400; 
     <span id="detail" class="dim"></span>
     <div class="row" id="actions" hidden><button id="clear">End route</button><button id="home-save">Save as home</button><button id="work-save">Save as work</button></div>
   </section>
-  <form id="search" role="search"><input id="q" type="search" placeholder="Address or place" aria-label="Destination" autocomplete="off" enterkeyhint="search"><button class="go" id="search-button">Search</button></form>
+  <form id="search" role="search"><input id="q" type="search" placeholder="Address, place or link" aria-label="Destination" autocomplete="off" enterkeyhint="search"><button class="go" id="search-button">Search</button></form>
+  <p id="message" class="card" role="status" hidden></p>
+  <section id="shared-box" hidden><h2>Shared from your phone. Which one?</h2><ul id="shared" class="card"></ul></section>
+  <section id="suggestion-box" hidden><h2>Next in your calendar</h2><ul id="suggestion" class="card"></ul></section>
   <section id="results-box" hidden><h2>Results</h2><ul id="results" class="card"></ul></section>
   <section class="places" id="favorites"></section>
   <section id="recents-box" hidden><h2>Recent</h2><ul id="recents" class="card"></ul></section>
+  <details class="card" id="sharing"><summary>Set up sharing</summary>
+    <p class="dim">Send a place to the car with the Share button in Google Maps, Apple Maps and other apps. Your phone has to be on the same Wi-Fi as the car, or on its hotspot.</p>
+    <p class="warn" id="sharing-off" hidden>Turned off. To use it, turn on Places Shared from Your Phone in Settings, Whiskers on the device.</p>
+    <h3>1. Copy these two</h3>
+    <div class="copy"><input id="share-url" readonly aria-label="Address for sharing"><button type="button" data-copy="share-url">Copy</button></div>
+    <div class="copy"><input id="share-token" readonly aria-label="Token for sharing"><button type="button" data-copy="share-token">Copy</button></div>
+    <p class="dim" id="share-other" hidden></p>
+    <h3>2. On an iPhone</h3>
+    <ol>
+      <li>Open <b>Shortcuts</b>, tap <b>+</b>, and name it <b>Send to car</b>.</li>
+      <li>Add the action <b>Get Contents of URL</b>. Paste the address as its URL.</li>
+      <li>Open the action's arrow. Method: <b>POST</b>.</li>
+      <li>Headers, add one: <b>X-Nav-Token</b>, value: paste the token.</li>
+      <li>Request Body <b>JSON</b>, add a Text field: <b>text</b>, value: <b>Shortcut Input</b>.</li>
+      <li>Add the action <b>Show Notification</b> (it shows the Contents of URL).</li>
+      <li>Open the shortcut's details (i) and turn on <b>Show in Share Sheet</b>.</li>
+    </ol>
+    <p class="dim">Then in a map app: Share, Send to car. The first time, allow it to connect.</p>
+    <h3>Or on Android</h3>
+    <ol>
+      <li>Install <b>HTTP Shortcuts</b> (free, open source).</li>
+      <li>Global Variables: add a <b>Static Variable</b> named <b>shared</b>, and turn on <b>Allow Receiving Value from Share Dialog</b>.</li>
+      <li>Add a <b>Regular HTTP Shortcut</b> named <b>Send to car</b>. Method <b>POST</b>, URL: paste the address.</li>
+      <li>Request Headers: <b>X-Nav-Token</b>, value: paste the token.</li>
+      <li>Request Body: <b>Custom Text</b>, Content-Type <b>text/plain</b>, and insert <b>shared</b> with the {&nbsp;} button.</li>
+      <li>Response Display: <b>Toast Popup</b>.</li>
+    </ol>
+    <p class="dim">The token can only send places. If someone else has it, make a new one and update your shortcut.</p>
+    <button type="button" id="new-token">New token</button>
+  </details>
+  <details class="card"><summary>Calendar: <span id="calendar-state">off</span></summary>
+    <p class="dim">Offers your next appointment as a destination, up to 3 hours ahead. Paste your calendar's private iCal address (Google: calendar settings, "Secret address in iCal format". iCloud: share as Public Calendar). The device reads it while parked, and looks up the event's location with the same search as above.</p>
+    <p class="dim">Anyone who has that address can read your calendar. It stays on this device.</p>
+    <form id="calendar"><input id="calendar-url" type="password" placeholder="https:// or webcal://" aria-label="Private calendar address" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="calendar-save">Save</button></form>
+    <div class="row"><button type="button" id="calendar-remove" hidden>Remove calendar</button></div>
+  </details>
   <details class="card"><summary>Mapbox: <span id="mapbox-state"></span></summary>
     <p class="dim">With a Mapbox public token, routes account for traffic and search finds more businesses. Without one, free OpenStreetMap services are used.</p>
     <form id="mapbox"><input id="mapbox-token" placeholder="pk." aria-label="Mapbox public token" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="mapbox-save">Save</button></form>
@@ -57,12 +102,12 @@ const token = localStorage.getItem('navToken') || '';
 let state = null;
 
 async function call(path, body) {
-  const options = { headers: { 'X-Nav-Token': token } };
+  const options = { headers: { 'X-Nav-Token': token, 'Accept': 'application/json' } };
   if (body) { options.method = 'POST'; options.headers['Content-Type'] = 'application/json'; options.body = JSON.stringify(body); }
   let response;
   try { response = await fetch(path, options); } catch { throw new Error("Can't reach the device. Join the same Wi-Fi network and try again."); }
   const value = await response.json();
-  if (!response.ok) throw new Error(value.error);
+  if (!response.ok) throw new Error(value.error || value.message);
   return value;
 }
 const fail = e => { $('error').textContent = e ? e.message : ''; $('error').hidden = !e; };
@@ -75,8 +120,9 @@ function list(node, places) {
     const li = document.createElement('li'), button = document.createElement('button'), text = document.createElement('span'), name = document.createElement('b');
     name.textContent = label(p); text.append(name);
     if (p.place_details) { const d = document.createElement('span'); d.className = 'dim'; d.textContent = p.place_details; text.append(d); }
+    if (p.note) { const d = document.createElement('span'); d.className = 'warn'; d.style.display = 'block'; d.textContent = p.note; text.append(d); }
     button.append(text);
-    if (p.distance != null) { const d = document.createElement('span'); d.className = 'dim'; d.textContent = distance(p.distance); button.append(d); }
+    if (p.distance != null) { const d = document.createElement('span'); d.className = 'dim far'; d.textContent = distance(p.distance); button.append(d); }
     button.onclick = () => go(p); li.append(button); return li;
   }));
 }
@@ -98,11 +144,53 @@ function render() {
   $('favorites').replaceChildren(...['home', 'work'].filter(s => favorites[s]).map(s => {
     const b = document.createElement('button'); b.textContent = s === 'home' ? 'Home' : 'Work'; b.title = label(favorites[s]); b.onclick = () => go(favorites[s]); return b;
   }));
-  $('recents-box').hidden = !recents.length; list($('recents'), recents.slice(0, 8));
+  const been = recents.filter(r => !(r.place_details || '').startsWith('From your calendar'));  // the suggestion has its own card
+  $('recents-box').hidden = !been.length; list($('recents'), been.slice(0, 8));
 }
 let pollFailed = false;
 const update = async (path, body) => { try { state = await call(path, body); render(); if (body || pollFailed) fail(); pollFailed = false; return true; } catch (e) { fail(e); pollFailed = !body; return false; } };
-const go = async p => { if (await update('/api/destination', p)) { $('results-box').hidden = true; $('q').value = ''; scrollTo({ top: 0 }); } };
+const go = async p => {
+  const place = { latitude: p.latitude, longitude: p.longitude, place_name: p.place_name, place_details: p.place_details };
+  if (await update('/api/destination', place)) { $('results-box').hidden = true; $('message').hidden = true; $('q').value = ''; scrollTo({ top: 0 }); extras(); }
+};
+
+// shared places to pick from and the calendar's suggestion
+let shown = '';
+async function extras() {
+  let value;
+  try { value = await call('/api/share'); } catch { return; }
+  const next = JSON.stringify(value) + (state && state.metric);
+  if (next === shown) return;  // keep the buttons still while nothing changes
+  shown = next;
+  $('shared-box').hidden = !value.candidates.length; list($('shared'), value.candidates);
+  $('suggestion-box').hidden = !value.suggestion; list($('suggestion'), value.suggestion ? [value.suggestion] : []);
+  $('sharing-off').hidden = value.enabled;
+  $('calendar-state').textContent = value.calendar ? 'on' : 'off';
+  $('calendar-remove').hidden = !value.calendar;
+}
+function showSetup(setup) {
+  $('share-url').value = setup.urls[0]; $('share-token').value = setup.token;
+  $('share-other').hidden = setup.urls.length < 2;
+  if (setup.urls.length > 1) $('share-other').textContent = `Away from home, with Tailscale on your phone, use ${setup.urls[1]} as the address.`;
+}
+$('sharing').ontoggle = async () => { if ($('sharing').open) { try { showSetup(await call('/api/share/setup')); } catch (e) { fail(e); } } };
+$('new-token').onclick = async () => {
+  if (!confirm('Make a new token? Shortcuts with the old one stop working.')) return;
+  try { showSetup(await call('/api/share/token', {})); } catch (e) { fail(e); }
+};
+for (const button of document.querySelectorAll('[data-copy]')) button.onclick = () => {
+  const input = $(button.dataset.copy);
+  input.select(); input.setSelectionRange(0, 999);
+  if (document.execCommand('copy')) { button.textContent = 'Copied'; setTimeout(() => { button.textContent = 'Copy'; }, 1500); }
+};
+async function saveCalendar(url) {
+  $('calendar-save').disabled = true; fail();
+  try { const { message } = await call('/api/calendar', { url }); $('calendar-url').value = ''; say(message); await extras(); } catch (e) { fail(e); }
+  $('calendar-save').disabled = false;
+}
+const say = text => { $('message').textContent = text; $('message').hidden = !text; if (text) scrollTo({ top: 0 }); };
+$('calendar').onsubmit = event => { event.preventDefault(); if ($('calendar-url').value.trim()) saveCalendar($('calendar-url').value.trim()); };
+$('calendar-remove').onclick = () => saveCalendar('');
 $('clear').onclick = () => update('/api/destination/clear', { clear: true });
 $('home-save').onclick = () => update('/api/favorite', { slot: 'home', place: state.destination });
 $('work-save').onclick = () => update('/api/favorite', { slot: 'work', place: state.destination });
@@ -118,16 +206,22 @@ $('search').onsubmit = async event => {
   event.preventDefault();
   const button = $('search-button');
   if (button.disabled || !$('q').value.trim()) return;
-  button.disabled = true; button.textContent = 'Searching'; fail();
+  button.disabled = true; button.textContent = 'Searching'; fail(); say('');
   try {
+    if (/(https?:\/\/|geo:)\S/i.test($('q').value)) {  // a map link, pasted
+      const { message } = await call('/api/share', { text: $('q').value });
+      $('results-box').hidden = true; $('q').value = ''; say(message); await update('/api/status'); await extras();
+      button.disabled = false; button.textContent = 'Search';
+      return;
+    }
     const { places } = await call(`/api/search?q=${encodeURIComponent($('q').value)}`);
     fail(places.length ? null : new Error('Nothing found. Try adding a city.'));
     $('results-box').hidden = !places.length; list($('results'), places);
   } catch (e) { fail(e); }
   button.disabled = false; button.textContent = 'Search';
 };
-update('/api/status');
-setInterval(() => { if (!document.hidden) update('/api/status'); }, 2000);
+update('/api/status').then(extras);
+setInterval(() => { if (!document.hidden) update('/api/status').then(extras); }, 2000);
 </script>
 </body>
 </html>
