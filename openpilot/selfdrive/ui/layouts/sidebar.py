@@ -9,7 +9,7 @@ from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 from openpilot.whiskers import theme
-from openpilot.whiskers.policy import comma_servers_allowed
+from openpilot.whiskers.policy import COMMA_REMOTE, comma_uses_allowed
 from openpilot.whiskers.setup_status import harness_seen
 
 SIDEBAR_WIDTH = 300
@@ -140,8 +140,9 @@ class Sidebar(Widget):
       self._temp_status.update(tr_noop("TEMP"), tr_noop("HIGH"), Colors.DANGER)
 
   def _update_connection_status(self, device_state):
-    if not comma_servers_allowed(ui_state.params):  # WhiskersPilot
-      self._connect_status.update(tr_noop("COMMA"), tr_noop("OFF"), Colors.GOOD)
+    uses = comma_uses_allowed(ui_state.params)
+    if COMMA_REMOTE not in uses:  # WhiskersPilot: only remote access has a connection that can be watched
+      self._connect_status.update(tr_noop("COMMA"), tr_noop("ON") if uses else tr_noop("OFF"), Colors.GOOD)
       return
     last_ping = device_state.lastAthenaPingTime
     if last_ping == 0:

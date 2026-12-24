@@ -47,7 +47,9 @@ OTHERS = ("github.com", "raw.githubusercontent.com", "huggingface.co", "api.mapb
 
 class TestPolicy(OpenpilotTestCase):
   def test_off(self):
+    params = Params()
     assert not policy.comma_servers_allowed()
+    assert not any(params.get_bool(key) for key in ("WhiskersCommaServers", "WhiskersCommaWithoutDm", *policy.COMMA_USES))
 
   def test_nothing_else_turns_it_on(self):
     params = Params()
@@ -58,38 +60,73 @@ class TestPolicy(OpenpilotTestCase):
       guard.apply_setting(params)
       assert not policy.comma_servers_allowed()
 
-  def test_on_from_the_next_start_and_off_at_once(self):
+  def test_the_main_setting_is_for_nothing(self):
     params = Params()
     params.put_bool("WhiskersDriverMonitoring", True, block=True)
     guard.choose(params, True)
-    guard.follow_setting(params)
-    assert policy.comma_servers_chosen() and not policy.comma_servers_allowed(), "not in the middle of a run"
+    assert not guard.needs_restart(params)
     guard.apply_setting(params)
-    assert policy.comma_servers_allowed()
+    assert not policy.comma_servers_allowed() and guard.blocked("api.commadotai.com")
+
+  def test_each_use_by_itself(self):
+    params = Params()
+    params.put_bool("WhiskersDriverMonitoring", True, block=True)
+    for use in policy.COMMA_USES:
+      guard.choose(params, True, uses=[use])
+      guard.apply_setting(params)
+      assert policy.comma_servers_allowed() and [u for u in policy.COMMA_USES if policy.comma_allowed(u)] == [use]
+      guard.choose(params, False)
+      assert not any(params.get_bool(u) for u in policy.COMMA_USES), "the uses end with the main setting"
+      guard.follow_setting(params)
+
+  def test_on_from_the_next_start_and_off_at_once(self):
+    params = Params()
+    params.put_bool("WhiskersDriverMonitoring", True, block=True)
+    guard.choose(params, True, uses=policy.COMMA_USES)
+    guard.follow_setting(params)
+    assert guard.needs_restart(params) and not policy.comma_servers_allowed(), "not in the middle of a run"
+    guard.apply_setting(params)
+    assert policy.comma_uses_allowed() == set(policy.COMMA_USES) and not guard.needs_restart(params)
     guard.choose(params, False)
     assert not policy.comma_servers_allowed()
     guard.follow_setting(params)
-    guard.choose(params, True)
+    guard.choose(params, True, uses=policy.COMMA_USES)
     assert not policy.comma_servers_allowed(), "on again: also from the next start"
+
+  def test_one_use_ends(self):
+    """The others go on, and it takes a start to have it back."""
+    params = Params()
+    params.put_bool("WhiskersDriverMonitoring", True, block=True)
+    guard.choose(params, True, uses=policy.COMMA_USES)
+    guard.apply_setting(params)
+    with mock.patch.object(guard, "stop_leftover_athenad") as stop:
+      params.put_bool(policy.COMMA_ACCOUNT, False, block=True)
+      guard.follow_setting(params)
+      stop.assert_not_called()
+      params.put_bool(policy.COMMA_REMOTE, False, block=True)
+      guard.follow_setting(params)
+      stop.assert_called_once()
+    params.put_bool(policy.COMMA_REMOTE, True, block=True)
+    assert policy.comma_uses_allowed() == {policy.COMMA_DRIVES, policy.COMMA_GPS} and guard.needs_restart(params)
 
   def test_not_without_driver_monitoring(self):
     """comma's policy. Whoever wants it anyway has to say so, and the consent doesn't outlive the setting."""
     params = Params()
-    guard.choose(params, True)
+    guard.choose(params, True, uses=policy.COMMA_USES)
     guard.apply_setting(params)
     assert not policy.comma_servers_allowed()
     guard.choose(params, True, without_dm=True)
     guard.apply_setting(params)
     assert policy.comma_servers_allowed()
     guard.choose(params, False)
-    guard.choose(params, True)
+    guard.choose(params, True, uses=policy.COMMA_USES)
     guard.apply_setting(params)
     assert not policy.comma_servers_allowed()
 
   def test_turning_driver_monitoring_off_ends_it(self):
     params = Params()
     params.put_bool("WhiskersDriverMonitoring", True, block=True)
-    guard.choose(params, True)
+    guard.choose(params, True, uses=policy.COMMA_USES)
     guard.apply_setting(params)
     params.put_bool("WhiskersDriverMonitoring", False, block=True)
     assert not policy.comma_servers_allowed()
@@ -98,15 +135,15 @@ class TestPolicy(OpenpilotTestCase):
       stop.assert_called_once()
       guard.follow_setting(params)
       stop.assert_called_once()
-    assert not params.get_bool("WhiskersCommaServersActive")
+    assert not policy.comma_uses_active()
 
-  def test_stays_off_if_older_drives_cannot_be_protected(self):
+  def test_no_drives_if_older_ones_cannot_be_protected(self):
     params = Params()
     params.put_bool("WhiskersDriverMonitoring", True, block=True)
-    guard.choose(params, True)
+    guard.choose(params, True, uses=policy.COMMA_USES)
     with mock.patch.object(NeverUpload, "step", return_value=False):
       guard.apply_setting(params)
-    assert not policy.comma_servers_allowed()
+    assert not policy.comma_allowed(policy.COMMA_DRIVES) and policy.comma_allowed(policy.COMMA_REMOTE)
 
   def test_only_our_branches_are_offered(self):
     assert [b for b in ("whiskerspilot", "whiskerspilot-test", "whiskerspilot2", "master", "release-tizi", "installer") if policy.own_branch(b)] == \
@@ -168,6 +205,9 @@ class TestRequests(OpenpilotTestCase):
       assert not running(started) & {"manage_athenad", "uploader", "webrtcd", "stream_encoderd"}
     with comma_servers():
       assert {"manage_athenad", "uploader"} <= running(False)
+    for use, own in ((policy.COMMA_DRIVES, {"uploader"}), (policy.COMMA_REMOTE, {"manage_athenad"}), (policy.COMMA_ACCOUNT, set()), (policy.COMMA_GPS, set())):
+      with comma_servers(use):
+        assert running(False) & {"manage_athenad", "uploader"} == own
 
   def test_gps_assistance(self):
     def starts_download():
@@ -176,8 +216,10 @@ class TestRequests(OpenpilotTestCase):
         pigeond.run_receiving(duration=0.01)
         return thread.called
     assert not starts_download()
-    with comma_servers():
+    with comma_servers(policy.COMMA_GPS):
       assert starts_download()
+    with comma_servers(policy.COMMA_DRIVES, policy.COMMA_REMOTE, policy.COMMA_ACCOUNT):
+      assert not starts_download()
     Params().put("AssistNowToken", "from u-blox", block=True)
     assert starts_download(), "u-blox's own service still works"
 
@@ -190,12 +232,19 @@ class TestScreen(OpenpilotTestCase):
     params.put("DongleId", DONGLE_ID, block=True)
     params.put("PrimeType", int(PrimeType.UNPAIRED), block=True)
     params.put("Notifications", [{"id": "1", "dismissed": False}], block=True)
-    prime, notifications = PrimeState(), Notifications()
-    prime.start()
-    notifications.start()
-    assert prime.get_type() == PrimeType.NONE and prime._thread is None
-    assert not notifications.active and notifications._thread is None
-    assert params.get("Offroad_Pairing") is None, "no reminder to pair the device"
+
+    def nothing() -> None:
+      prime, notifications = PrimeState(), Notifications()
+      prime.start()
+      notifications.start()
+      assert prime.get_type() == PrimeType.NONE and prime._thread is None
+      assert not notifications.active and notifications._thread is None
+      assert params.get("Offroad_Pairing") is None, "no reminder to pair the device"
+    nothing()
+    with comma_servers(policy.COMMA_DRIVES, policy.COMMA_REMOTE, policy.COMMA_GPS):
+      nothing()
+    with comma_servers(policy.COMMA_ACCOUNT):
+      assert PrimeState().get_type() == PrimeType.UNPAIRED
 
 
 class TestDriving(OpenpilotTestCase):
@@ -355,7 +404,7 @@ class TestWithComma(OpenpilotTestCase):
     self.params = Params()
     self._record(self.BEFORE)
     self.params.put_bool("WhiskersDriverMonitoring", True, block=True)
-    guard.choose(self.params, True)
+    guard.choose(self.params, True, uses=policy.COMMA_USES)
     guard.apply_setting(self.params)
     assert policy.comma_servers_allowed()
     self._record(self.ALLOWED)
@@ -393,7 +442,7 @@ class TestWithComma(OpenpilotTestCase):
     guard.follow_setting(self.params)
     NeverUpload().step()
     assert self._never(self.ALLOWED)
-    guard.choose(self.params, True)
+    guard.choose(self.params, True, uses=policy.COMMA_USES)
     guard.apply_setting(self.params)
     xattr_cache._cached_attributes.clear()
     assert not self._uploads(), "what wasn't uploaded by then stays here"
@@ -411,6 +460,21 @@ class TestWithComma(OpenpilotTestCase):
     guard.choose(self.params, False)
     guard.follow_setting(self.params)
     assert drive_records.may_go_to_comma(f"{self.ALLOWED}--0"), "all of it was driven with comma"
+
+  def test_only_uploads_turned_off(self):
+    """Still connected, but no recording can be listed, cut or fetched, and what wasn't uploaded stays here for good."""
+    (Path(Paths.log_root()) / "clips").mkdir()
+    (Path(Paths.log_root()) / "clips" / "clip.mp4").touch()
+    assert athenad.listDataDirectory()
+    self.params.put_bool(policy.COMMA_DRIVES, False, block=True)
+    guard.follow_setting(self.params)
+    assert policy.comma_allowed(policy.COMMA_REMOTE) and not athenad.listDataDirectory()
+    asked = [{"fn": f"{self.ALLOWED}--0/rlog.zst", "url": "https://example.com/x", "headers": {}, "allow_cellular": False}]
+    assert athenad.uploadFilesToUrls(asked)["enqueued"] == 0
+    with self.assertRaises(AssertionError):
+      athenad.VideoClips().getClipChunk("clip.mp4", 0)
+    NeverUpload().step()
+    assert self._never(self.ALLOWED)
 
   def test_requests(self):
     """What comma's servers can see and ask for."""

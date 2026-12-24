@@ -19,6 +19,7 @@ from openpilot.selfdrive.pandad import can_list_to_can_capnp
 from openpilot.system.manager.process_config import managed_processes
 from openpilot.tools.lib.logreader import LogReader
 from openpilot.whiskers import drive_records, factory_aeb, research_modes, researchd
+from openpilot.whiskers.policy import COMMA_ACCOUNT, COMMA_DRIVES, COMMA_REMOTE, COMMA_USES
 
 DRIVE = "00000001--0123456789"
 FCA11_ON, FCA11_WARNS = bytes.fromhex("00004900a07ffe29"), bytes.fromhex("0f004900008a1c8e")  # from a public log of a Sonata
@@ -197,9 +198,10 @@ class TestMode(ResearcherTest):
 class TestComma(ResearcherTest):
   """Which drives may go to comma's servers."""
 
-  def _comma(self, on: bool) -> None:
-    for key in ("WhiskersDriverMonitoring", "WhiskersCommaServers", "WhiskersCommaServersActive"):
+  def _comma(self, on: bool, uses: tuple[str, ...] = COMMA_USES) -> None:
+    for key in ("WhiskersDriverMonitoring", "WhiskersCommaServers", *uses):
       self.params.put_bool(key, on, block=True)
+    self.params.put("WhiskersCommaActive", " ".join(uses) if on else "", block=True)
 
   def test_with_comma(self):
     self._comma(True)
@@ -208,6 +210,16 @@ class TestComma(ResearcherTest):
     drive_records.allow_comma(DRIVE, False)
     self.step(3)
     assert not drive_records.may_go_to_comma(f"{DRIVE}--0"), "withheld stays withheld"
+
+  def test_with_everything_but_uploads(self):
+    """Connected to comma, but not for drives: what is recorded can't be uploaded later either."""
+    self._comma(True, (COMMA_REMOTE, COMMA_ACCOUNT))
+    self.start()
+    mode = drive_records.read(DRIVE)["mode"]
+    assert mode["commaServers"] and mode["commaUses"].split() == sorted((COMMA_REMOTE, COMMA_ACCOUNT))
+    self._comma(True)
+    self.step(3)
+    assert not drive_records.may_go_to_comma(f"{DRIVE}--0")
 
   def test_turned_on_on_the_way(self):
     self.start()
@@ -354,13 +366,14 @@ class TestFactoryAeb(OpenpilotTestCase):
 
 class TestEveryModeRecordsEverything(OpenpilotTestCase):
   RECORDERS = {"loggerd", "encoderd", "logmessaged", "proclogd", "journald", "researchd", "deleter"}
-  SETTINGS = ("WhiskersDriverMonitoring", "WhiskersShadowDm", "AlphaLongitudinalEnabled", "WhiskersCommaServersActive", "WhiskersCommaServers",
+  SETTINGS = ("WhiskersDriverMonitoring", "WhiskersShadowDm", "AlphaLongitudinalEnabled", COMMA_DRIVES, "WhiskersCommaServers",
               "WhiskersCommaWithoutDm", "NavigationEnabled", "RecordFront")
 
   def test_the_same_recorders_run(self):
     os.environ.pop("WHISKERS_DM", None)
     params, CP = Params(), sonata()
     params.put("WhiskersDrivingModel", "stock", block=True)
+    params.put("WhiskersCommaActive", " ".join(COMMA_USES), block=True)
     recorders = {name for name in self.RECORDERS if managed_processes[name].enabled}
     assert {"loggerd", "encoderd", "researchd", "deleter"} <= recorders
     assert not params.get_bool("DisableLogging")

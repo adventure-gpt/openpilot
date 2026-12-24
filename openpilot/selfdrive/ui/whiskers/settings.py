@@ -37,7 +37,7 @@ from openpilot.whiskers.hard_brake import can_brake_harder
 from openpilot.whiskers.lane_change import turn_signals_supported
 from openpilot.whiskers.model_guard import ModelGuard
 from openpilot.whiskers.models import KNAV, KNAV_MEMORY, KNAV_STEER, MODES, STOCK, normalize_mode
-from openpilot.whiskers.policy import FORK_NAME, FORK_VERSION, comma_servers_chosen
+from openpilot.whiskers.policy import FORK_NAME, FORK_VERSION, comma_uses_chosen
 
 PROVIDERS = ("auto", "valhalla", "mapbox")
 RESTART = tr_noop("Applies from the next drive.")
@@ -332,7 +332,7 @@ class DrivingLayout(Widget):
     def apply():
       self._params.put_bool("WhiskersDriverMonitoring", state, block=True)
       ui_state.update_params()
-    if not state and comma_servers_chosen(self._params) and not self._params.get_bool("WhiskersCommaWithoutDm"):
+    if not state and comma_uses_chosen(self._params) and not self._params.get_bool("WhiskersCommaWithoutDm"):
       ask(tr("comma requires driver monitoring. Without it, this device stops using comma's servers at once. Turn it off?"), tr("Turn Off"), apply,
           lambda: self._dm.action_item.set_state(True))
     else:
@@ -393,7 +393,7 @@ class SetupLayout(Widget):
       *self._features.items.values(),
       text_item(lambda: tr("comma's Servers"), lambda: comma_state(self._params), lambda: tr(
         "While this is off, the device doesn't register with comma, sign in, or send it anything, so comma connect and prime don't work with it. " +
-        "The Research tab can turn it on.")),
+        "The Research tab can turn it on, with a switch for each thing it is used for.")),
     ], line_separator=True, spacing=0)
 
   def show_event(self):

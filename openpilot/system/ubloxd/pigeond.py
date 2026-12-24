@@ -17,7 +17,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.common.gpio import gpio_init, gpio_set
 from openpilot.common.hardware.comma.pins import GPIO
-from openpilot.whiskers.policy import comma_servers_allowed
+from openpilot.whiskers.policy import COMMA_GPS, comma_allowed
 
 UBLOX_TTY = "/dev/ttyHS0"
 
@@ -304,7 +304,7 @@ def run_receiving(duration: int = 0):
           cloudlog.warning("failed to get AssistNow messages")
       time.sleep(10.)
   # WhiskersPilot: without a u-blox token the only source is comma's proxy. GPS then finds its satellites by itself.
-  if Params().get('AssistNowToken') or comma_servers_allowed():
+  if Params().get('AssistNowToken') or comma_allowed(COMMA_GPS):
     threading.Thread(target=download_assistnow, daemon=True).start()
 
   while (duration == 0) or (time.monotonic() - start_time < duration):

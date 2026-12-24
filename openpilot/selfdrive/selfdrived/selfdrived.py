@@ -28,7 +28,7 @@ from openpilot.whiskers.hard_brake import braking_limit
 from openpilot.whiskers import notices
 from openpilot.whiskers.attention import Attention
 from openpilot.whiskers.models import RouteModelFailure
-from openpilot.whiskers.policy import comma_servers_allowed, driver_monitoring_enabled
+from openpilot.whiskers.policy import COMMA_ACCOUNT, comma_allowed, driver_monitoring_enabled
 from openpilot.whiskers.processes import NOT_NEEDED_TO_DRIVE
 from openpilot.common.hardware import HARDWARE
 
@@ -223,7 +223,7 @@ class SelfdriveD:
     # Check for user bookmark press
     if self.sm.updated['userBookmark']:
       prime_type = self.params.get("PrimeType")
-      paired = (prime_type is not None and int(prime_type) >= 0) or not comma_servers_allowed()  # WhiskersPilot: nothing to pair with
+      paired = (prime_type is not None and int(prime_type) >= 0) or not comma_allowed(COMMA_ACCOUNT)  # WhiskersPilot: nothing to pair with
       self.events.add(EventName.userBookmark if paired else EventName.userBookmarkNotPaired)
 
     # Don't add any more events while in dashcam mode

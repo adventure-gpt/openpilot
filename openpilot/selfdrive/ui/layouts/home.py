@@ -4,7 +4,7 @@ from enum import IntEnum
 from openpilot.common.params import Params
 from openpilot.whiskers import theme
 from openpilot.whiskers.drives import apply_time_zone
-from openpilot.whiskers.policy import FORK_NAME, FORK_VERSION, comma_servers_allowed
+from openpilot.whiskers.policy import COMMA_ACCOUNT, FORK_NAME, FORK_VERSION, comma_allowed
 from openpilot.selfdrive.ui.widgets.offroad_alerts import UpdateAlert, OffroadAlert
 from openpilot.selfdrive.ui.widgets.prime import PrimeWidget
 from openpilot.selfdrive.ui.widgets.setup import SetupWidget
@@ -226,11 +226,11 @@ class HomeLayout(Widget):
       rl.draw_texture_ex(gui_app.texture(self._notification_image), rl.Vector2(self.left_column_rect.x, self.left_column_rect.y), 0.0, 1.0, rl.WHITE)
     elif ui_state.navigation_enabled:
       self._navigation_card.render(self.left_column_rect)
-    elif comma_servers_allowed():  # WhiskersPilot
+    elif comma_allowed(COMMA_ACCOUNT):  # WhiskersPilot
       self._prime_widget.render(self.left_column_rect)
 
   def _render_right_column(self):
-    if comma_servers_allowed():
+    if comma_allowed(COMMA_ACCOUNT):
       self._setup_widget.render(self.right_column_rect)
     else:  # WhiskersPilot
       beside = ui_state.navigation_enabled or self._drive_card.shown
@@ -261,7 +261,7 @@ class HomeLayout(Widget):
     self._prev_alerts_present = alerts_present
 
     notifications = self.params.get("Notifications")
-    self._notification_image = notifications[0]["image"] if notifications and comma_servers_allowed() else None  # WhiskersPilot
+    self._notification_image = notifications[0]["image"] if notifications and comma_allowed(COMMA_ACCOUNT) else None  # WhiskersPilot
 
   def _get_version_text(self) -> str:
     return self.params.get("UpdaterCurrentDescription") or FORK_VERSION  # WhiskersPilot: the name is next to the logo

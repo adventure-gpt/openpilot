@@ -43,11 +43,11 @@ def prepare(comma: bool) -> None:
   from openpilot.common.hardware.hw import Paths
   from openpilot.common.params import Params
   from openpilot.common.version import terms_version
-  from openpilot.whiskers import comma_servers
+  from openpilot.whiskers import comma_servers, policy
   params = Params()
   if comma:
     params.put_bool("WhiskersDriverMonitoring", True, block=True)
-    comma_servers.choose(params, True)
+    comma_servers.choose(params, True, uses=policy.COMMA_USES)
   params.put("DongleId", "0123456789abcdef", block=True)
   params.put("HasAcceptedTerms", terms_version, block=True)
   params.put("PrimeType", 1, block=True)

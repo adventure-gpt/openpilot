@@ -50,7 +50,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.common.version import get_build_metadata
 from openpilot.common.hardware.hw import Paths
 from openpilot.whiskers import comma_ledger, drive_records
-from openpilot.whiskers.policy import comma_servers_allowed
+from openpilot.whiskers.policy import COMMA_DRIVES, COMMA_REMOTE, comma_allowed
 from openpilot.system.athena.rpc import (boolean, dict_of, dispatcher, dumps_call, either, handle, integer, is_call, is_response,
                                          list_of, loads, number, one_of, regex, struct)
 
@@ -432,6 +432,8 @@ def getVersion() -> dict[str, str]:
 
 def on_offer(path: str) -> bool:
   """WhiskersPilot: whether a recording may be seen, cut or fetched from outside. Clips are only made of drives that are on offer."""
+  if not comma_allowed(COMMA_DRIVES):
+    return False
   relative = os.path.relpath(os.path.join(Paths.log_root(), path), Paths.log_root())
   return relative.startswith("clips" + os.sep) or drive_records.may_go_to_comma(relative)
 
@@ -674,6 +676,7 @@ class VideoClips:
     assert filename == os.path.basename(filename) and not filename.startswith("."), "invalid filename"
     assert isinstance(offset, int) and offset >= 0, "invalid offset"
     path = os.path.join(self.clip_path, filename)
+    assert on_offer(path), "not on offer"  # WhiskersPilot
     size = os.path.getsize(path)
     assert offset <= size, "offset past end of file"
     with open(path, "rb") as f:
@@ -927,6 +930,9 @@ def log_handler(end_event: threading.Event) -> None:
   log_files = []
   last_scan = 0.
   while not end_event.is_set():
+    if not comma_allowed(COMMA_DRIVES):  # WhiskersPilot: the logs go with the drives
+      end_event.wait(10)
+      continue
     try:
       curr_scan = time.monotonic()
       if curr_scan - last_scan > 10:
@@ -1095,7 +1101,7 @@ def backoff(retries: int) -> int:
 
 
 def main(exit_event: threading.Event | None = None):
-  if not comma_servers_allowed():
+  if not comma_allowed(COMMA_REMOTE):
     return  # WhiskersPilot
   exit_event = exit_event or threading.Event()
   try:

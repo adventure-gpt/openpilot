@@ -8,13 +8,13 @@ from openpilot.system.manager.process import launcher
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware import HARDWARE
 from openpilot.common.version import get_build_metadata
-from openpilot.whiskers.policy import comma_servers_allowed
+from openpilot.whiskers.policy import COMMA_REMOTE, comma_allowed
 
 ATHENA_MGR_PID_PARAM = "AthenadPid"
 
 
 def main():
-  if not comma_servers_allowed():
+  if not comma_allowed(COMMA_REMOTE):
     return  # WhiskersPilot
   params = Params()
   dongle_id = params.get("DongleId")

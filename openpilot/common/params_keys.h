@@ -162,7 +162,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersTimeZone", {PERSISTENT, STRING}},  // such as America/New_York, from the operator's computer; see tools/whiskers/dashcam_sync.py
     {"WhiskersSetupLater", {PERSISTENT, BOOL, "0"}},  // the optional part of the setup was put off; see whiskers/setup_status.py
     {"WhiskersCommaServers", {PERSISTENT, BOOL, "0"}},  // the choice to connect to comma's servers; see whiskers/comma_servers.py
-    {"WhiskersCommaServersActive", {PERSISTENT, BOOL, "0"}},  // the choice took effect: only manager sets it, when it starts
+    {"WhiskersCommaDrives", {PERSISTENT, BOOL, "0"}},  // what comma's servers are used for, see COMMA_USES in whiskers/policy.py
+    {"WhiskersCommaRemote", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersCommaAccount", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersCommaGps", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersCommaActive", {PERSISTENT, STRING, ""}},  // the uses that took effect: only manager turns them on, when it starts
     {"WhiskersCommaWithoutDm", {PERSISTENT, BOOL, "0"}},  // the risk of using them without driver monitoring was accepted
     {"WhiskersShadowDm", {PERSISTENT, BOOL, "0"}},  // with driver monitoring off, log what it would have seen and done
     {"WhiskersResearch", {PERSISTENT, STRING}},  // the research preset in use; see whiskers/research_modes.py

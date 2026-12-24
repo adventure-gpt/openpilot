@@ -143,6 +143,7 @@ struct WhiskersDriveMode @0xa5cd762cd951a455 {
     recordAudio @20 :Bool;
     tightTurnAngle @21 :UInt16;        # degrees at the steering wheel above which turns are announced, 0 for never
     features @22 :Text;                # everything in whiskers/features.py, as JSON
+    commaUses @23 :Text;               # what comma's servers may be used for right now: names of settings, with spaces between
   }
 
   struct State {

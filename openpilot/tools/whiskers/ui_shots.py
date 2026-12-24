@@ -32,6 +32,7 @@ def calibration(status: str, percent: int) -> bytes:
 
 def check_research(params: Params, whiskers, shot) -> None:
   """The Research tab: its modes, and every way to and from comma's servers."""
+  from openpilot.selfdrive.ui.whiskers.research import offer_restart
   from openpilot.selfdrive.ui.whiskers.settings import WhiskersTab
   from openpilot.system.ui.lib.application import gui_app
   from openpilot.system.ui.widgets import DialogResult
@@ -71,10 +72,23 @@ def check_research(params: Params, whiskers, shot) -> None:
   assert settings() == (False, False, False) and not research._comma.action_item.get_state()
   research._on_comma(True)
   answer(True)
-  assert settings() == (True, True, False) and not policy.comma_servers_allowed(params)
-  answer(False)  # to the restart
+  assert settings() == (True, True, False) and not policy.comma_uses_chosen(params), "the main switch alone is for nothing"
+  shot("settings_research_nothing")
+  research._on_use(policy.COMMA_ACCOUNT, True)
+  shot("settings_research_restart")
+  for item in research._uses.values():
+    item._set_description_visible(True)
+  research._scroller.scroll_panel.set_offset(-500)
+  shot("settings_research_uses")
+  for item in research._uses.values():
+    item._set_description_visible(False)
+  research._scroller.scroll_panel.set_offset(0)
+  offer_restart(params)
+  shot("research_restart")
+  answer(False)
   comma_servers.apply_setting(params)  # as after one
-  assert policy.comma_servers_allowed(params)
+  research.show_event()
+  assert policy.comma_uses_allowed(params) == {policy.COMMA_ACCOUNT} and not research._waiting
   shot("settings_research_comma")
   driving._on_dm(False)
   shot("research_monitoring_off")
@@ -94,7 +108,7 @@ def check_research(params: Params, whiskers, shot) -> None:
   use("comma Without Driver Monitoring")
   answer(True)
   answer(False)
-  assert settings() == (True, False, True)
+  assert settings() == (True, False, True) and policy.comma_uses_chosen(params) == set(policy.COMMA_USES)
   use("Factory AEB")
   assert settings() == (False, False, False) and current(params) == "aeb"
   drive_records.write("00000001--0123456789", {"mode": {}, "missing": {"3": ["rlog.zst"]}})

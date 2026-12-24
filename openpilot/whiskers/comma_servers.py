@@ -1,11 +1,11 @@
 """comma's servers: off, unless the operator turns them on (WhiskersPilot).
 
-Everything that would contact comma asks policy.comma_servers_allowed() first. block_comma_hosts() is the backstop for what that misses, such
+Everything that would contact comma asks policy.comma_allowed() for its use first. block_comma_hosts() is the backstop for what that misses, such
 as a new request in an upstream sync: every Python process the manager starts refuses to look up comma's host names. Native processes don't
 use the network.
 
-Turned on, WhiskersPilot does what upstream does: it registers, stays connected, and uploads. The difference is what may be uploaded. That is
-decided drive by drive in drive_records.py, and everything that was recorded before is marked as never to be uploaded.
+The main setting alone connects to nothing. Each use has its own: with all of them, WhiskersPilot does what upstream does. The difference is what
+may be uploaded. That is decided drive by drive in drive_records.py, and everything that was recorded before is marked as never to be uploaded.
 """
 from __future__ import annotations
 
@@ -13,43 +13,55 @@ import os
 import re
 import signal
 import socket
+from collections.abc import Iterable
 from pathlib import Path
 
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import drive_records
-from openpilot.whiskers.policy import comma_servers_allowed, comma_servers_chosen, os_download_allowed
+from openpilot.whiskers.policy import (COMMA_DRIVES, COMMA_REMOTE, COMMA_USES, comma_allowed, comma_servers_allowed, comma_uses_active, comma_uses_allowed,
+                                       comma_uses_chosen, os_download_allowed)
 
 OS_HOST = "commadist.azureedge.net"  # AGNOS images, see agnos.json
 COMMA_HOSTS = re.compile(r"(^|\.)(comma\.ai|commadotai\.com)$|^comma[^.]*\.(azureedge|blob\.core\.windows)\.net$")
-ACTIVE = "WhiskersCommaServersActive"
+ACTIVE = "WhiskersCommaActive"
 ATHENA_MODULES = ("openpilot.system.athena.", "system.athena.", "selfdrive.athena.")  # also its names in older openpilot
 
 
-def choose(params: Params, on: bool, without_dm: bool = False) -> None:
-  """Change the setting. On works from the next start of WhiskersPilot, off at once. The consent to go without driver monitoring ends with it."""
+def choose(params: Params, on: bool, without_dm: bool = False, uses: Iterable[str] = ()) -> None:
+  """Change the main setting, and what for. On works from the next start of WhiskersPilot, off at once. The uses and the consent to go without
+  driver monitoring end with it."""
   params.put_bool("WhiskersCommaWithoutDm", on and without_dm, block=True)
+  for use in uses if on else COMMA_USES:
+    params.put_bool(use, on, block=True)
   params.put_bool("WhiskersCommaServers", on, block=True)
+
+
+def needs_restart(params: Params) -> bool:
+  return bool(comma_uses_chosen(params) - comma_uses_active(params))
 
 
 def apply_setting(params: Params) -> None:
   """Once, when manager starts and before anything else does."""
   from openpilot.whiskers.recordings import NeverUpload
-  chosen = comma_servers_chosen(params)
-  if chosen and not params.get_bool(ACTIVE) and not NeverUpload().step():
-    cloudlog.error("not using comma's servers: couldn't mark the recordings from before as never to be uploaded")
-    chosen = False
-  params.put_bool(ACTIVE, chosen, block=True)
+  chosen = comma_uses_chosen(params)
+  if COMMA_DRIVES in chosen - comma_uses_active(params) and not NeverUpload().step():
+    cloudlog.error("comma doesn't get drives: couldn't mark the recordings from before as never to be uploaded")
+    chosen.remove(COMMA_DRIVES)
+  params.put(ACTIVE, " ".join(sorted(chosen)), block=True)
 
 
 def follow_setting(params: Params) -> None:
-  """While manager runs: nothing turns comma's servers on, and turning them off ends the connection that manager can't end by itself."""
-  if params.get_bool(ACTIVE) and not comma_servers_chosen(params):
-    cloudlog.warning("comma's servers were turned off")
-    params.put_bool(ACTIVE, False, block=True)
+  """While manager runs: nothing turns a use of comma's servers on, and turning one off ends what manager can't end by itself."""
+  allowed = comma_uses_allowed(params)
+  if not (ended := comma_uses_active(params) - allowed):
+    return
+  cloudlog.warning(f"comma's servers aren't used any more for {sorted(ended)}")
+  params.put(ACTIVE, " ".join(sorted(allowed)), block=True)
+  if COMMA_DRIVES in ended and params.get("IsOffroad") is False and (drive := params.get("CurrentRoute")):
+    drive_records.allow_comma(drive, False)  # it went on without
+  if COMMA_REMOTE in ended:
     params.put_bool("IsLiveStreaming", False)
-    if params.get("IsOffroad") is False and (drive := params.get("CurrentRoute")):
-      drive_records.allow_comma(drive, False)  # it went on without
     stop_leftover_athenad(params)
 
 
@@ -80,7 +92,7 @@ def block_comma_hosts() -> None:
 
 def stop_leftover_athenad(params: Params) -> None:
   """Stop comma's connection if other software left it running: it is made to survive a restart of WhiskersPilot."""
-  if comma_servers_allowed(params):
+  if comma_allowed(COMMA_REMOTE, params):
     return
   for process in Path("/proc").glob("[0-9]*"):
     try:

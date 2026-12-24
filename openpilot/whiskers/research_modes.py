@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers.models import STOCK
+from openpilot.whiskers.policy import COMMA_USES
 
 PRESET, SAVED = "WhiskersResearch", "WhiskersResearchSaved"
 EVERYDAY = "everyday"
@@ -24,6 +25,7 @@ class Preset:
   risk: str = ""  # what the operator has to accept first
 
 
+EVERY_USE: dict[str, bool | str] = dict.fromkeys(COMMA_USES, True)  # of comma's servers, as stock openpilot does
 PRESETS: dict[str, Preset] = {
   EVERYDAY: Preset("Everyday", "Your own settings. Everything is recorded, and the oldest drives make room for new ones."),
   "aeb": Preset("Factory AEB", "The car keeps its own cruise control, radar and emergency braking. WhiskersPilot only steers.",
@@ -34,12 +36,12 @@ PRESETS: dict[str, Preset] = {
                {"WhiskersDriverMonitoring": True, "RecordFront": True, "WhiskersShadowDm": False, "WhiskersCommaServers": False,
                 "WhiskersCommaWithoutDm": False}),
   "comma": Preset("Driver Monitoring with comma", "The standard driver monitoring, connected to comma's servers. Drives made with it are uploaded to comma.",
-                  {"WhiskersDriverMonitoring": True, "WhiskersShadowDm": False, "WhiskersCommaServers": True, "WhiskersCommaWithoutDm": False}),
+                  {"WhiskersDriverMonitoring": True, "WhiskersShadowDm": False, "WhiskersCommaServers": True, "WhiskersCommaWithoutDm": False} | EVERY_USE),
   "shadow-dm": Preset("Shadow Driver Monitoring", "Driver monitoring stays off. What it would have seen and done is only logged, on this device.",
                       {"WhiskersDriverMonitoring": False, "WhiskersShadowDm": True, "RecordFront": True, "WhiskersDrivingModel": STOCK,
                        "WhiskersCommaServers": False, "WhiskersCommaWithoutDm": False}),
   "comma-without-dm": Preset("comma Without Driver Monitoring", "Connected to comma's servers with driver monitoring off.",
-                             {"WhiskersDriverMonitoring": False, "WhiskersCommaServers": True, "WhiskersCommaWithoutDm": True},
+                             {"WhiskersDriverMonitoring": False, "WhiskersCommaServers": True, "WhiskersCommaWithoutDm": True} | EVERY_USE,
                              "comma's policy is to ban devices without driver monitoring from its servers. The drives it gets show that it is off. " +
                              "It can cost this device its access for good."),
 }
@@ -105,5 +107,5 @@ def changed_since(params: Params) -> list[str]:
 
 def needs_restart(params: Params) -> bool:
   """Connecting to comma's servers starts with WhiskersPilot. Everything else applies from the next drive."""
-  from openpilot.whiskers.policy import comma_servers_chosen
-  return comma_servers_chosen(params) and not params.get_bool("WhiskersCommaServersActive")
+  from openpilot.whiskers import comma_servers
+  return comma_servers.needs_restart(params)

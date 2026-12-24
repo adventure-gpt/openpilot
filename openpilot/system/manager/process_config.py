@@ -7,7 +7,7 @@ from openpilot.common.params import Params
 from openpilot.common.hardware import PC, COMMA_HARDWARE
 from openpilot.system.manager.process import PythonProcess, NativeProcess, DaemonProcess
 from openpilot.whiskers import processes as whiskers
-from openpilot.whiskers.policy import comma_servers_allowed, driver_monitoring_enabled, shadow_dm_enabled
+from openpilot.whiskers.policy import COMMA_DRIVES, COMMA_REMOTE, comma_allowed, driver_monitoring_enabled, shadow_dm_enabled
 
 WEBCAM = os.getenv("USE_WEBCAM") is not None
 
@@ -72,8 +72,11 @@ def signal_lane_changes(started: bool, params: Params, CP: car.CarParams) -> boo
   # WhiskersPilot: the only use of roadd
   return started and params.get_bool("WhiskersAutoLaneChange")
 
-def comma_servers(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return comma_servers_allowed(params)  # WhiskersPilot: only if the operator turned them on
+def comma_remote(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return comma_allowed(COMMA_REMOTE, params)  # WhiskersPilot: only if the operator turned it on
+
+def comma_drives(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return comma_allowed(COMMA_DRIVES, params)
 
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
@@ -88,7 +91,7 @@ def and_(*fns):
   return lambda *args: operator.and_(*(fn(*args) for fn in fns))
 
 procs = [
-  DaemonProcess("manage_athenad", "openpilot.system.athena.manage_athenad", "AthenadPid", comma_servers),
+  DaemonProcess("manage_athenad", "openpilot.system.athena.manage_athenad", "AthenadPid", comma_remote),
 
   NativeProcess("loggerd", "openpilot/system/loggerd", ["./loggerd"], logging),
   NativeProcess("encoderd", "openpilot/system/loggerd", ["./encoderd"], only_onroad),
@@ -135,7 +138,7 @@ procs = [
   PythonProcess("hardwared", "openpilot.system.hardware.hardwared", always_run),
   PythonProcess("tombstoned", "openpilot.system.tombstoned", always_run, enabled=not PC),
   PythonProcess("updated", "openpilot.system.updated.updated", only_offroad, enabled=not PC),
-  PythonProcess("uploader", "openpilot.system.loggerd.uploader", comma_servers),
+  PythonProcess("uploader", "openpilot.system.loggerd.uploader", comma_drives),
   PythonProcess("researchd", "openpilot.whiskers.researchd", iscar),  # WhiskersPilot: what mode a drive was driven in, in every mode
   # WhiskersPilot: none of these is needed to drive, see whiskers/processes.py
   PythonProcess("mapinfod", "openpilot.selfdrive.navigation.mapinfod", whiskers.map_info),

@@ -549,7 +549,7 @@ from openpilot.common.params import Params
 from openpilot.whiskers import policy
 params = Params()
 print("settings:  driver monitoring", "ON" if policy.driver_monitoring_enabled(params) else "off", "| comma's servers",
-      "ON" if policy.comma_servers_allowed(params) else "off", "| SSH", "on" if params.get_bool("SshEnabled") else "OFF")
+      "ON: " + policy.comma_use_names(uses) if (uses := policy.comma_uses_allowed(params)) else "off", "| SSH", "on" if params.get_bool("SshEnabled") else "OFF")
 alerts = [k for k in (k.decode() if isinstance(k, bytes) else k for k in params.all_keys()) if k.startswith("Offroad_") and params.get(k) is not None]
 print("alerts:   ", ", ".join(alerts) or "none")
 sm = messaging.SubMaster(["managerState", "deviceState"])

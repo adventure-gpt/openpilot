@@ -26,7 +26,7 @@ answers.
 | Temperature | **TEMP GOOD**, or **TEMP HIGH** in red | hardwared's `deviceState` |
 | Panda, the part of the device that talks to the car | **PANDA OK**, or **NO PANDA** in red when it isn't heard for a second | `pandaStates` |
 | Car | **VEHICLE ONLINE** when the harness is plugged in, or **NO HARNESS** in orange | The harness status in `pandaStates` |
-| comma | **COMMA OFF**: no contact with comma's servers, the default. Turned on, it says **ONLINE**, **OFFLINE** in orange before the first contact, or **ERROR** in red | The setting, then the last answer from comma. See [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md#commas-servers) |
+| comma | **COMMA OFF**: no contact with comma's servers, the default. With remote access through comma turned on, it says **ONLINE**, **OFFLINE** in orange before the first contact, or **ERROR** in red. **ON** means that only something else of comma's is turned on | The setting, then the last answer from comma. See [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md#commas-servers) |
 
 On a desk that is TEMP GOOD, PANDA OK, NO HARNESS, COMMA OFF. Without a panda nothing can see a harness, so then it says NO PANDA and NO HARNESS,
 whatever the panda's last message was.
@@ -41,7 +41,7 @@ Six entries: Device, Network, Toggles, Software, Developer and Whiskers. Whisker
 
 - **Driving**: driving model, lane changes, turn signals, tight turn warning, stronger braking, driver monitoring.
 - **Navigation**: destination, phone, home and work, recent places, navigation on and off, directions service, map.
-- **Research**: the mode of the next drives, comma's servers, shadow driver monitoring, keeping the last drive, and whether it was recorded completely.
+- **Research**: the mode of the next drives, comma's servers and what for, shadow driver monitoring, keeping the last drive, and whether it was recorded completely.
   Anything that involves comma asks first. See [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md).
 - **Setup**: the list above, operating system downloads, whether comma's servers are used.
 

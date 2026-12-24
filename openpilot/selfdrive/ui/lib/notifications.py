@@ -12,7 +12,7 @@ from openpilot.common.realtime import drop_realtime
 from openpilot.common.swaglog import cloudlog
 from openpilot.system.athena.registration import UNREGISTERED_DONGLE_ID
 from openpilot.selfdrive.ui.lib.api_helpers import get_token
-from openpilot.whiskers.policy import comma_servers_allowed
+from openpilot.whiskers.policy import COMMA_ACCOUNT, comma_allowed
 
 ASSETS_ROOT = os.path.join(Paths.comma_home() if PC else "/data", "notifications")
 ASSET_KEYS = ("icon", "image")  # sha256 of a png, replaced with the path of the saved file
@@ -27,7 +27,7 @@ class Notifications:
     self._params = Params()
     self._session = requests.Session()
     self._lock = threading.Lock()
-    self._notifications: list[dict] = (self._params.get("Notifications") or []) if comma_servers_allowed() else []  # WhiskersPilot
+    self._notifications: list[dict] = (self._params.get("Notifications") or []) if comma_allowed(COMMA_ACCOUNT) else []  # WhiskersPilot
 
     self._thread = None
 
@@ -87,7 +87,7 @@ class Notifications:
         time.sleep(self.SLEEP_INTERVAL)
 
   def start(self) -> None:
-    if not comma_servers_allowed():
+    if not comma_allowed(COMMA_ACCOUNT):
       return  # WhiskersPilot
     if self._thread and self._thread.is_alive():
       return

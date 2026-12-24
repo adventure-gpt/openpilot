@@ -13,8 +13,8 @@ Departures (all approved by the operator, see BRIEF.md / docs/whiskerspilot/):
   are never hidden and DEVELOPMENT_ONLY params are never cleared, whatever the branch is called.
 * WhiskersPilot longitudinal (alpha) and navigation default to on (params_keys.h defaults).
 * comma's servers are not used: no registration, sign-in, uploads, remote access, prime or pairing, and no map, directions or GPS
-  assistance through comma's API. All of it is behind comma_servers_allowed(). It can be turned on, for research drives with driver
-  monitoring to compare with, see comma_servers.py. Off by default, and drives from before never go along.
+  assistance through comma's API. They can be turned on, for research drives with driver monitoring to compare with, see comma_servers.py.
+  Each use has its own setting (COMMA_USES) behind the main one. All off by default, and drives from before never go along.
 * The training guide is gone: never shown, never waited for, whatever happened to the device's storage. The terms are still asked once.
 * Opt-in, off by default: braking up to 6 m/s^2 when 3.5 doesn't avoid the car ahead (hard_brake.py). It is the one panda limit that
   differs from upstream's, in our opendbc fork, and only while the setting is on.
@@ -66,17 +66,48 @@ def shadow_dm_enabled(params: Params | None = None) -> bool:
 
 
 # Upstream registers the device with comma, stays connected to comma's servers and uploads every drive. This build does none of it, unless
-# the operator turns it on. That takes effect when WhiskersPilot starts, and ends at once when it is turned off.
-def comma_servers_chosen(params: Params | None = None) -> bool:
-  """The setting is on, and so is driver monitoring, which comma's policy asks for. Going without it takes another, explicit consent."""
+# the operator turns it on, each use by itself. That takes effect when WhiskersPilot starts, and ends at once when it is turned off.
+COMMA_DRIVES = "WhiskersCommaDrives"    # uploads, what comma connect can list and fetch, and the system logs
+COMMA_REMOTE = "WhiskersCommaRemote"    # the lasting connection: status, live video, snapshots, SSH from anywhere
+COMMA_ACCOUNT = "WhiskersCommaAccount"  # pairing, prime, notifications, Firehose's page
+COMMA_GPS = "WhiskersCommaGps"          # where the satellites are, for the u-blox chip of older devices
+COMMA_USES = (COMMA_DRIVES, COMMA_REMOTE, COMMA_ACCOUNT, COMMA_GPS)
+
+
+def comma_use_names(uses: set[str]) -> str:
+  """For people: "account, drives"."""
+  return ", ".join(sorted(use.removeprefix("WhiskersComma").lower() for use in uses))
+
+
+def comma_uses_chosen(params: Params | None = None) -> set[str]:
+  """What comma's servers are to be used for. Nothing without the main setting, and nothing without driver monitoring, which comma's policy
+  asks for. Going without that takes another, explicit consent."""
   params = params if params is not None else Params()
-  return params.get_bool("WhiskersCommaServers") and (driver_monitoring_enabled(params) or params.get_bool("WhiskersCommaWithoutDm"))
+  if not params.get_bool("WhiskersCommaServers") or not (driver_monitoring_enabled(params) or params.get_bool("WhiskersCommaWithoutDm")):
+    return set()
+  return {use for use in COMMA_USES if params.get_bool(use)}
+
+
+def comma_uses_active(params: Params | None = None) -> set[str]:
+  """What was chosen when WhiskersPilot started, set in comma_servers.apply_setting(), less what was turned off since."""
+  params = params if params is not None else Params()
+  return set((params.get("WhiskersCommaActive") or "").split()) & set(COMMA_USES)
+
+
+def comma_uses_allowed(params: Params | None = None) -> set[str]:
+  params = params if params is not None else Params()
+  active = comma_uses_active(params)
+  return active & comma_uses_chosen(params) if active else active
+
+
+def comma_allowed(use: str, params: Params | None = None) -> bool:
+  """Whether comma's servers may be used for this, one of COMMA_USES."""
+  return use in comma_uses_allowed(params)
 
 
 def comma_servers_allowed(params: Params | None = None) -> bool:
-  """Whether anything may talk to comma's servers. WhiskersCommaServersActive is only set when manager starts, in comma_servers.apply_setting()."""
-  params = params if params is not None else Params()
-  return params.get_bool("WhiskersCommaServersActive") and comma_servers_chosen(params)
+  """Whether anything may talk to comma's servers. Only for what every use needs, such as registration. A use asks comma_allowed()."""
+  return bool(comma_uses_allowed(params))
 
 
 def os_download_allowed(params: Params | None = None) -> bool:

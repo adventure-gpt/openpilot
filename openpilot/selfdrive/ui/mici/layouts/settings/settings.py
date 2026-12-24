@@ -7,7 +7,7 @@ from openpilot.selfdrive.ui.mici.layouts.settings.device.device_layout import De
 from openpilot.selfdrive.ui.mici.layouts.settings.developer import DeveloperLayoutMici
 from openpilot.selfdrive.ui.mici.layouts.settings.software import SoftwareLayoutMici
 from openpilot.selfdrive.ui.mici.layouts.settings.firehose import FirehoseLayout
-from openpilot.whiskers.policy import comma_servers_allowed
+from openpilot.whiskers.policy import COMMA_ACCOUNT, comma_allowed
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 
 
@@ -42,7 +42,7 @@ class SettingsLayout(NavScroller):
     developer_btn.set_click_callback(lambda: gui_app.push_widget(developer_panel))
 
     firehose_btns = []
-    if comma_servers_allowed():  # WhiskersPilot
+    if comma_allowed(COMMA_ACCOUNT):  # WhiskersPilot
       firehose_panel = FirehoseLayout()
       firehose_btn = SettingsBigButton("firehose", "", gui_app.texture("icons_mici/settings/firehose.png", 52, 62))
       firehose_btn.set_click_callback(lambda: gui_app.push_widget(firehose_panel))

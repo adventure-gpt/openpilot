@@ -31,7 +31,7 @@ from pathlib import Path
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
 from openpilot.whiskers import comma_ledger, drive_records, research_modes
-from openpilot.whiskers.policy import comma_servers_allowed, comma_servers_chosen, driver_monitoring_enabled, shadow_dm_enabled
+from openpilot.whiskers.policy import comma_use_names, comma_uses_allowed, comma_uses_chosen, driver_monitoring_enabled, shadow_dm_enabled
 from openpilot.whiskers.researchd import FILES
 
 AUTOMATIC = ("qlog.zst", "qcamera.ts")  # what uploader sends by itself; the rest only goes when comma's servers ask for it
@@ -101,11 +101,13 @@ def show(params: Params) -> None:
   print(f"{name}: {research_modes.PRESETS[name].summary}")
   if changed := research_modes.changed_since(params):
     print(f"  changed by hand since: {', '.join(changed)}")
-  chosen, allowed = comma_servers_chosen(params), comma_servers_allowed(params)
+  allowed = comma_uses_allowed(params)
+  waiting = comma_uses_chosen(params) - allowed
   print("  gas and brake: " + ("WhiskersPilot, where the car allows it" if params.get_bool("AlphaLongitudinalEnabled") else "the car's own cruise control"))
   print("  driver monitoring: " + ("on" if driver_monitoring_enabled(params) else "off, logged only" if shadow_dm_enabled(params) else "off"))
-  print("  comma's servers: " + ("on" if allowed else "on after a restart" if chosen else
-                                 "off until driver monitoring is on" if params.get_bool("WhiskersCommaServers") else "off"))
+  states = [f"on for {comma_use_names(allowed)}"] * bool(allowed) + [f"after a restart for {comma_use_names(waiting)}"] * bool(waiting)
+  idle = "on, but nothing is chosen or driver monitoring is off" if params.get_bool("WhiskersCommaServers") else "off"
+  print("  comma's servers: " + (", ".join(states) or idle))
   if params.get_bool("WhiskersShadowDm") and not shadow_dm_enabled(params):
     print("  shadow driver monitoring is chosen, but only works with driver monitoring off and the driving model on stock")
 

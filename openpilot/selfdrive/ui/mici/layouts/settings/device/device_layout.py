@@ -19,7 +19,7 @@ from openpilot.system.ui.lib.multilang import tr
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.system.ui.widgets.html_render import HtmlRenderer
 from openpilot.system.athena.registration import UNREGISTERED_DONGLE_ID
-from openpilot.whiskers.policy import TRAINING_GUIDE, comma_servers_allowed
+from openpilot.whiskers.policy import COMMA_ACCOUNT, TRAINING_GUIDE, comma_allowed
 
 
 class ReviewTermsPage(TermsPage, NavScroller):
@@ -151,7 +151,7 @@ class DeviceLayoutMici(NavScroller):
 
     self._fcc_dialog: MiciFccModal | None = None
     self._pairing_button = PairBigButton()
-    self._pairing_button.set_visible(comma_servers_allowed())  # WhiskersPilot
+    self._pairing_button.set_visible(comma_allowed(COMMA_ACCOUNT))  # WhiskersPilot
     self._pending_pairing_grow_animation = False
 
     def power_off_callback():

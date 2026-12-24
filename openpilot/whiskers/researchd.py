@@ -33,7 +33,7 @@ from openpilot.whiskers import drive_records, features
 from openpilot.whiskers.drive_extras import Extras
 from openpilot.whiskers.factory_aeb import FactoryAeb, understood
 from openpilot.whiskers.models import normalize_mode
-from openpilot.whiskers.policy import FORK_VERSION, comma_servers_allowed, driver_monitoring_enabled, shadow_dm_enabled
+from openpilot.whiskers.policy import COMMA_DRIVES, FORK_VERSION, comma_allowed, comma_uses_allowed, driver_monitoring_enabled, shadow_dm_enabled
 
 RATE = 10  # Hz
 SETTLING_SECONDS = 30  # how long to wait for the car to be recognized before calling the mode known
@@ -70,7 +70,9 @@ def fill_mode(m, params: Params, CP) -> None:
   m.driverMonitoring = driver_monitoring_enabled(params)
   m.shadowDriverMonitoring = shadow_dm_enabled(params)
   m.alwaysOnDriverMonitoring = params.get_bool("AlwaysOnDM")
-  m.commaServers = comma_servers_allowed(params)
+  uses = comma_uses_allowed(params)
+  m.commaServers = bool(uses)
+  m.commaUses = " ".join(sorted(uses))
   m.commaServersWanted = params.get_bool("WhiskersCommaServers")
   m.commaWithoutDriverMonitoring = params.get_bool("WhiskersCommaWithoutDm")
   m.drivingModel = normalize_mode(params.get("WhiskersDrivingModel"))
@@ -211,7 +213,7 @@ class Researcher:
     self.record = Record(now)
     self.moments = Moments()
     self.minutes = Minutes(params.get_bool("RecordFront"))
-    self.comma = comma_servers_allowed(params)  # so far
+    self.comma = comma_allowed(COMMA_DRIVES, params)  # so far
     self.braking_frames = 0
     self.frame = 0
     self.saved = 0.0
@@ -318,8 +320,8 @@ class Researcher:
         self.aeb = FactoryAeb(self.CP, now)
 
   def _find_drive(self) -> None:
-    """comma may get a drive if they were allowed all the time. This is the start; if that ends on the way, manager withdraws it."""
-    self.comma = self.comma and comma_servers_allowed(self.params)
+    """comma may get a drive if that was allowed all the time. This is the start; if that ends on the way, manager withdraws it."""
+    self.comma = self.comma and comma_allowed(COMMA_DRIVES, self.params)
     drive = self.params.get("CurrentRoute")
     if not drive:  # loggerd has just started
       return

@@ -4,15 +4,26 @@ WhiskersPilot runs without driver monitoring, and comma's rule for forks that do
 servers" ([SAFETY.md](../SAFETY.md)). So by default it has nothing to do with those servers: it doesn't register the device, sign in, connect, upload or
 download through them.
 
-**This page describes that default.** Since 2026-12-23 there is one setting that changes it, for research drives with driver monitoring on: Settings,
-Whiskers, Research, comma's Servers. It is off, asks before it is turned on, and works from the next start. What happens then is in
-[RESEARCH-LOGGING.md](RESEARCH-LOGGING.md#commas-servers). No other setting, update or environment variable turns it on.
+**This page describes that default.** Settings, Whiskers, Research, **comma's Servers** changes it, for research drives with driver monitoring on. It is off,
+asks before it is turned on, and is for nothing by itself. Since 2026-12-24 each use has a switch of its own below it, all off too:
+
+| Switch | What it is for | Param |
+|---|---|---|
+| Upload Drives to comma | Drives made from then on, and the system logs. comma connect shows them | `WhiskersCommaDrives` |
+| Remote Access through comma | A lasting connection: online or not, live video, pictures, SSH with comma prime | `WhiskersCommaRemote` |
+| comma Account and Prime | Pairing, prime, notifications and the Firehose page on the 3X | `WhiskersCommaAccount` |
+| GPS Help from comma | Satellite positions for a faster first GPS fix. Only on older devices with a u-blox chip, so it isn't shown on Bryan's 3X | `WhiskersCommaGps` |
+
+Any of them registers the device with comma: that alone tells comma that it runs WhiskersPilot. They start with the next start of WhiskersPilot and
+end at once when turned off, or when driver monitoring is. What happens then is in [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md#commas-servers). The two
+research modes with comma in their name turn on all of it. No other setting, update or environment variable turns on any. The one download without an ID, comma's operating system, has its own switch, see
+[below](#the-operating-system).
 
 Checked off-car only. Step 11 of [DAY-ZERO.md](DAY-ZERO.md) checks it on the device.
 
 ## Can this get the device banned?
 
-**Not by anything WhiskersPilot sends, as long as the setting is off, because then it sends comma nothing.** To ban this device, comma would have to
+**Not by anything WhiskersPilot sends, as long as comma's Servers is off, because then it sends comma nothing.** To ban this device, comma would have to
 know that it runs this software, and only turning the setting on tells it. A ban also only concerns comma's own services: comma connect, uploads, prime. This build uses
 none of them, so it would drive, navigate and update the same on a banned device.
 
@@ -111,5 +122,5 @@ It ends with "no contact with comma's servers", or names the ones it saw. With s
 check: no contact with comma's servers. What it did contact: `ntp.ubuntu.com` (the time), `photon.komoot.io` and `nominatim.openstreetmap.org`
 (search), and `github.com` (updates). Not covered yet: directions, which need a position, and a drive.
 
-The rule is in `openpilot/whiskers/policy.py`: `comma_servers_allowed()` is true only if the setting was on when WhiskersPilot started and still is, and driver monitoring is on
-or its absence was accepted.
+The rule is in `openpilot/whiskers/policy.py`: `comma_allowed(use)` is true only if comma's Servers and that use were on when WhiskersPilot started and still are, and
+driver monitoring is on or its absence was accepted. Registration and signing in ask `comma_servers_allowed()`: whether any use is.

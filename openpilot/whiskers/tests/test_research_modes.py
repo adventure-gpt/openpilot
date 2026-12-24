@@ -78,6 +78,9 @@ class TestPresets(OpenpilotTestCase):
     choose(self.params, "comma-without-dm", accept_risk=True)
     choose(self.params, "comma")
     assert not self.params.get_bool("WhiskersCommaWithoutDm"), "the consent ends with the preset"
+    assert policy.comma_uses_chosen(self.params) == set(policy.COMMA_USES)
+    choose(self.params, "everyday")
+    assert not any(self.params.get_bool(key) for key in ("WhiskersCommaServers", *policy.COMMA_USES))
 
   def test_not_while_driving(self):
     self.params.put_bool("IsOffroad", False, block=True)
