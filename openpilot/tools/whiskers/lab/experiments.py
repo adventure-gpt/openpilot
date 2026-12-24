@@ -116,13 +116,15 @@ def gpu_total() -> float | None:
 
 # *** idea 38 ***
 
-def fetch_comma5k(folder: Path, count: int = RL_SEGMENTS) -> None:
-  from huggingface_hub import HfApi, hf_hub_download
-  names = HfApi().list_repo_files("commaai/comma5k", repo_type="dataset")
-  have = sorted({n.split("/")[1] for n in names if n.startswith("data/") and n.endswith("localizer.safetensors")})
-  for segment in [RL_SEGMENT] + [s for s in have if s != RL_SEGMENT][:count - 1]:
-    for file in ("fcamera.hevc", "ecamera.hevc", "frame_info.safetensors", "localizer.safetensors"):
-      hf_hub_download("commaai/comma5k", f"data/{segment}/{file}", repo_type="dataset", local_dir=folder)
+# run by distill's own Python, in distill's folder, which has its data/ there
+FETCH_COMMA5K = """
+from huggingface_hub import HfApi, hf_hub_download
+names = HfApi().list_repo_files("commaai/comma5k", repo_type="dataset")
+have = sorted({{n.split("/")[1] for n in names if n.startswith("data/") and n.endswith("localizer.safetensors")}})
+for segment in ["{segment}"] + [s for s in have if s != "{segment}"][:{count} - 1]:
+  for file in ("fcamera.hevc", "ecamera.hevc", "frame_info.safetensors", "localizer.safetensors"):
+    hf_hub_download("commaai/comma5k", f"data/{{segment}}/{{file}}", repo_type="dataset", local_dir=".")
+"""
 
 
 def rl_loss(text: str) -> tuple[float, float] | None:
@@ -160,9 +162,7 @@ def rl_steps(folder: Path) -> list[Step]:
     Step("environment", ["uv", "sync"], str(repo)),
     Step("world model", [*uv, "hf", "download", "commaai/worldmodel-4B", "model.fp8_nvfp4.torchpackage", "--local-dir", "models"], str(repo)),
     Step("teacher model, 1.8 GB", run=teacher),
-    Step(f"{RL_SEGMENTS} comma5k segments", [*uv, "python", "-c",
-         f"import sys; sys.path.insert(0, {str(ROOT)!r}); from openpilot.tools.whiskers.lab.experiments import fetch_comma5k; " +
-         "from pathlib import Path; fetch_comma5k(Path('.'))"], str(repo)),
+    Step(f"{RL_SEGMENTS} comma5k segments", [*uv, "python", "-c", FETCH_COMMA5K.format(segment=RL_SEGMENT, count=RL_SEGMENTS)], str(repo)),
     Step("supervised training of its small model", [*uv, "torchrun", "--standalone", "--nproc-per-node=1", "-m", "supervised.train",
          "--steps", str(RL_SUPERVISED_STEPS), "--batch-size", "8", "--workers", "1"], str(repo), env={"WANDB_MODE": "offline"}),
     Step("world model server", [*uv, "python", "-m", "rl.server"], str(repo), background=True),
@@ -352,7 +352,7 @@ def main(argv: list[str] | None = None) -> int:
   print(f"idea {experiment.idea}: {experiment.title}\nin {folder}")
   print(f"needs {experiment.disk_gb:.0f} GB of disk and {experiment.gpu_gb:.0f} GB of graphics memory, takes {experiment.hours}")
   for i, step in enumerate(steps, 1):
-    print(f"  {i}. {step.name}" + (f"\n       {step.text()}" if step.command else ""))
+    print(f"  {i}. {step.name}" + (f"\n       {step.text().splitlines()[0]}" if step.command else ""))
   print(f"the first run shows: {experiment.shows}\nstop rule: {experiment.stop}")
   for problem in problems:
     print(f"not now: {problem}")

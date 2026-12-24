@@ -433,6 +433,11 @@ class TestExperiments(Folder):
     assert len(problems) == 2 and "GB free" in problems[0] and "graphics memory" in problems[1]
     assert "no NVIDIA" in experiments.checks(rl, self.folder, free_gb=500, card=None)[0]
 
+  def test_the_download_script_compiles(self):
+    code = experiments.FETCH_COMMA5K.format(segment=experiments.RL_SEGMENT, count=experiments.RL_SEGMENTS)
+    compile(code, "fetch", "exec")
+    assert experiments.RL_SEGMENT in code and 'f"data/{segment}/{file}"' in code
+
   def test_loss_verdict(self):
     text = "\n".join(f"step {i}/40: loss={1.0 / (1 + i / 4):.6g} frames=0:1 time=1s" for i in range(40))
     start, end = experiments.rl_loss(text)
