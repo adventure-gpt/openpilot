@@ -74,6 +74,7 @@ class UIState:
         "navInstruction",
         "navRoute",
         "whiskersModelState",
+        "whiskersNavState",
         "carOutput",
         "carControl",
         "vehicleParameters",

@@ -12,7 +12,7 @@ from openpilot.selfdrive.navigation.route import METERS_PER_DEGREE, RouteTracker
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers.map_view import MapView, disc_triangles, pack, stroke_triangles
 from openpilot.selfdrive.ui.whiskers.nav_text import (display_text, format_arrival, format_distance, format_duration, instruction_title,
-                                                      route_use_status)
+                                                      route_use_status, turn_note)
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment, TextAlignmentVertical, gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -32,6 +32,7 @@ LANE_OFF = rl.Color(110, 144, 164, 255)
 
 MARGIN = 36
 FOOTER_HEIGHT = 176
+NOTE_HEIGHT = 62
 ICON_SIZE = 130
 MAX_EXTRAPOLATION = 1.5  # seconds past the last fix the marker keeps moving
 SNAP_DISTANCE = 30.0  # meters from the route within which the marker sits on it, as in the model's map
@@ -155,7 +156,12 @@ class NavigationPanel(Widget):
   def _banner_height(self, rect) -> int:
     if not self.routing:
       return 190
-    return 250 + (84 if len(ui_state.sm['navInstruction'].lanes) else 0)
+    return 250 + (84 if len(ui_state.sm['navInstruction'].lanes) else 0) + (NOTE_HEIGHT if self._turn_note() else 0)
+
+  @staticmethod
+  def _turn_note() -> str:
+    sm = ui_state.sm
+    return turn_note(sm['whiskersNavState'], sm.alive['whiskersNavState'] and sm.valid['whiskersNavState'], sm['navInstruction'].maneuverDistance)
 
   def _draw_map(self, rect: rl.Rectangle):
     pose = self.pose.at(time.monotonic())
@@ -192,6 +198,10 @@ class NavigationPanel(Widget):
       gui_label(rl.Rectangle(x, rect.y + 182, width, 48), display_text(ni.maneuverSecondaryText), 40, SOFT)
     if len(ni.lanes):
       self._draw_lanes(rl.Rectangle(x, rect.y + 246, width, 72), ni.lanes)
+    if note := self._turn_note():
+      y = rect.y + rect.height - NOTE_HEIGHT - 10
+      rl.draw_circle_v(rl.Vector2(x + 10, y + NOTE_HEIGHT / 2), 10, AMBER)
+      gui_label(rl.Rectangle(x + 36, y, width - 36, NOTE_HEIGHT), note, 42, AMBER, FontWeight.SEMI_BOLD)
 
   def _idle_text(self) -> tuple[str, str]:
     status = ui_state.nav_status

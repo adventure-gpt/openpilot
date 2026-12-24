@@ -211,7 +211,12 @@ class SimpleWorld(World):
     instruction.navInstruction = {"maneuverPrimaryText": "Exit 1", "maneuverDistance": max(distance, 0.0), "maneuverType": self.route["type"],
                                   "maneuverModifier": self.route["modifier"]}
     state = messaging.new_message('whiskersNavState', valid=True)
-    state.whiskersNavState = {"motorway": True, "laneGuides": [{"distance": distance, "valid": self.route["lanes"]}]}
+    if self.route["type"] == "turn":  # one that is too tight for the car
+      if distance > -11:
+        state.whiskersNavState = {"steeringAngleLimit": 90., "turns": [{"start": distance - 11, "end": distance + 11, "radius": 11.5, "heading": 90.,
+                                                                        "steeringAngle": 213., "tight": True}]}
+    else:
+      state.whiskersNavState = {"motorway": True, "laneGuides": [{"distance": distance, "valid": self.route["lanes"]}]}
     self.nav_pm.send('navInstruction', instruction)
     self.nav_pm.send('whiskersNavState', state)
 

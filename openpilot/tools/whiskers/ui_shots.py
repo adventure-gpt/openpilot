@@ -209,6 +209,50 @@ def main(out: Path, map_file: Path) -> None:
       for side, point in points.items():
         assert np.abs(screen[point] - colors[side]).max() <= 6, f"{name}: {screen[point]} instead of {colors[side]} at the {side}, {distance} px in"
 
+  def check_tight_turn():
+    """The warning that selfdrived sends, and the note next to the maneuver, with everything that can be around them."""
+    from openpilot.selfdrive.ui.onroad import alert_renderer
+    from openpilot.whiskers.tight_turn import ALERT_TYPE, TightTurnWarning
+    nav = messaging.PubMaster(["navInstruction", "whiskersNavState", "carState"])
+    sm = messaging.SubMaster(["whiskersNavState"])
+    camera = layout._layouts[MainState.ONROAD]._content_rect
+    room = camera.width - 2 * (alert_renderer.ALERT_MARGIN + alert_renderer.ALERT_PADDING)
+    distance = 185.0
+    for name, lanes, metric in (("onroad_tight_turn", 0, False), ("onroad_tight_turn_lanes", 4, True), ("onroad_no_tight_turn", 4, False)):
+      for _ in range(3):  # a reader misses what was sent before it noticed the new publisher
+        instruction = messaging.new_message("navInstruction", valid=True)
+        ni = instruction.navInstruction
+        ni.maneuverType, ni.maneuverModifier, ni.maneuverPrimaryText, ni.maneuverSecondaryText = "turn", "right", "West University Avenue", "toward Downtown"
+        ni.maneuverDistance, ni.distanceRemaining, ni.timeRemaining = distance, 5200., 610.
+        for lane in ni.init("lanes", lanes):
+          lane.directions, lane.active, lane.activeDirection = ["right"], True, "right"
+        state = messaging.new_message("whiskersNavState", valid=True)
+        state.whiskersNavState = {"steeringAngleLimit": 90., "turns": [{"start": distance - 11, "end": distance + 11, "radius": 11.5, "heading": 90.,
+                                                                        "steeringAngle": 213., "tight": name != "onroad_no_tight_turn"}]}
+        nav.send("navInstruction", instruction)
+        nav.send("whiskersNavState", state)
+        nav.send("carState", messaging.new_message("carState", valid=True))
+        ui_state.update()
+        sm.update(100)
+      warning = TightTurnWarning()
+      alert = warning.update(sm, messaging.new_message("carState", valid=True).carState, True, "", metric)
+      assert (alert is None) == (name == "onroad_no_tight_turn")
+      msg = messaging.new_message("selfdriveState", valid=True)
+      ss = msg.selfdriveState
+      ss.state, ss.enabled, ss.active = "enabled", True, True
+      if alert is not None:
+        assert alert.alert_type == ALERT_TYPE
+        ss.alertText1, ss.alertText2, ss.alertSize, ss.alertStatus = alert.alert_text_1, alert.alert_text_2, alert.alert_size, alert.alert_status
+        for text, font, size in ((alert.alert_text_1, FontWeight.BOLD, alert_renderer.ALERT_FONT_BIG),
+                                 (alert.alert_text_2, FontWeight.NORMAL, alert_renderer.ALERT_FONT_SMALL)):
+          assert measure_text_cached(gui_app.font(font), text, size).x <= room, f"cut off beside the navigation: {text}"
+      selfdrive.send("selfdriveState", msg)
+      ui_state.is_metric = metric
+      shot(name)
+      panel = layout._layouts[MainState.ONROAD].navigation
+      assert panel.routing and bool(panel._turn_note()) == (alert is not None), name
+    ui_state.is_metric = False
+
   out.mkdir(parents=True, exist_ok=True)
   data = {"car": "Hyundai Sonata Hybrid", "percent": 58, "name": "san-diego", "error": "RuntimeError"}
   for reason in setup_card.DETAILS:
@@ -267,6 +311,19 @@ def main(out: Path, map_file: Path) -> None:
   for item in whiskers.tabs[WhiskersTab.DRIVING]._lane_changes.values():
     item._set_description_visible(True)
   shot("settings_lane_changes")
+  driving = whiskers.tabs[WhiskersTab.DRIVING]
+  for item in driving._lane_changes.values():
+    item._set_description_visible(False)
+  driving._tight_turns._set_description_visible(True)
+  driving._scroller.scroll_panel.set_offset(-640)
+  shot("settings_tight_turns")
+  for index, limit in enumerate(driving.TURN_LIMITS):
+    driving._tight_turns.action_item.callback(index)
+    assert params.get("WhiskersTightTurnAngle") == limit and driving._turn_limit() == index
+  params.put("WhiskersTightTurnAngle", 110, block=True)  # over SSH
+  assert driving.TURN_LIMITS[driving._turn_limit()] == 90
+  params.put("WhiskersTightTurnAngle", 90, block=True)
+  driving._tight_turns._set_description_visible(False)
   check_research(params, whiskers, shot)
   whiskers.set_tab(WhiskersTab.NAVIGATION)
   shot("settings_navigation_empty")
@@ -351,6 +408,7 @@ def main(out: Path, map_file: Path) -> None:
   ui_state.update_params()
   for state, name in states.items():
     check_border(f"onroad_{name}_navigation", state, round(gui_app.width * (1 - PANEL_FRACTION)))
+  check_tight_turn()
   destinations.clear_destination(params)
   layout._sidebar.set_visible(True)
   ui_state.update_params()
