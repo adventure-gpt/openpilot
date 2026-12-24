@@ -7,6 +7,9 @@
   python openpilot/tools/whiskers/dashcam_sync.py list             what is on the 3X, and what of it is here
   python openpilot/tools/whiskers/dashcam_sync.py full last 3 4    the road camera's full resolution, for minutes 3 and 4 of the last drive
 
+Each time it also takes a copy of the 3X's settings, favorites and calibration into ~/.config/whiskerspilot/settings, for
+`device.py settings restore` after a reset.
+
 It copies the small recording of the road camera, about 2 MB a minute, newest drives first, to Videos/WhiskersPilot. Never while the car is on. A
 copy that was interrupted goes on where it stopped. It takes at most 10 GB here, and makes room by deleting the oldest copies on this computer. It
 never deletes anything on the 3X. docs/whiskerspilot/DRIVES.md has the details. Needs only Python and ssh, like device.py, whose settings it shares.
@@ -29,8 +32,10 @@ from contextlib import contextmanager
 from pathlib import Path
 
 try:
+  from openpilot.tools.whiskers import settings_store
   from openpilot.tools.whiskers.device import CONFIG, NO_WINDOW, Device, Unreachable, connect
 except ImportError:  # run as a file, or installed without the rest
+  import settings_store  # ty: ignore[import-not-found]
   from device import CONFIG, NO_WINDOW, Device, Unreachable, connect  # ty: ignore[import-not-found]
 
 SERVER = Path(__file__).with_name("dashcam_server.py")
@@ -51,7 +56,7 @@ LONGEST_BREAK = 160  # minutes
 STATE = CONFIG / "dashcam_sync.json"
 LOG = CONFIG / "dashcam_sync.log"
 TASK = "WhiskersPilot dashcam sync"
-PROGRAM = ("dashcam_sync.py", "dashcam_server.py", "device.py")
+PROGRAM = ("dashcam_sync.py", "dashcam_server.py", "device.py", "settings_store.py")
 DEFAULT_ARCHIVE = Path.home() / "Videos" / "WhiskersPilot"
 FULL_FOLDER = "Full resolution"
 
@@ -293,6 +298,9 @@ def sync(link: Link, root: Path, say: Callable[[str], None], limit: int = LIMIT,
   """How many minutes were copied."""
   if zone := time_zone():
     link.ask("time zone", zone=zone)
+  if settings := link.ask("settings")[1]:
+    if saved := settings_store.save(settings):
+      say(f"settings copied to {saved.name}")
   remote = link.drives(VIDEO)
   root.mkdir(parents=True, exist_ok=True)
   archive, pace, count = Archive(root), pace or Pace(), 0
@@ -319,6 +327,7 @@ def sync(link: Link, root: Path, say: Callable[[str], None], limit: int = LIMIT,
     finally:
       archive.write_playlist(drive)
   archive.make_room(0, limit, keep, say)
+  link.ask("copied")
   return count
 
 

@@ -1,0 +1,435 @@
+"""Safe start, the settings backup and the faster GPS start (whiskers/safe_start.py, cloud_settings.py, settings_store.py, gps_aid.py, upkeep.py)."""
+import base64
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from openpilot.common.hardware.hw import Paths
+from openpilot.common.params import Params
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.tools.whiskers import settings_store
+from openpilot.whiskers import cloud_settings, features, gps_aid, safe_start, upkeep
+from openpilot.whiskers.features import FEATURES
+
+CHANGED = {"WhiskersSmoothStops": True, "WhiskersAttentionCheck": 60, "WhiskersChimeVolume": "quiet", "WhiskersDrivingModel": "knav",
+           "WhiskersAutoLaneChange": True}
+BASICS = {"WhiskersDriverMonitoring": True, "NavigationEnabled": False, "MapboxToken": "pk.example", "WhiskersStrongBraking": False}
+
+
+class Clock:
+  def __init__(self):
+    self.t = 1000.0
+
+  def __call__(self) -> float:
+    return self.t
+
+
+def process(name: str, exitcode=None):
+  p = MagicMock(shutting_down=False)
+  p.name, p.proc.exitcode = name, exitcode
+  return p
+
+
+def set_all(params: Params, values: dict) -> None:
+  for key, value in values.items():
+    params.put(key, value, block=True)
+
+
+class TestSafeStart(OpenpilotTestCase):
+  def setUp(self):
+    super().setUp()
+    self.params = Params()
+    set_all(self.params, CHANGED | BASICS)
+
+  def assert_changed(self):
+    assert {key: self.params.get(key) for key in CHANGED} == CHANGED
+    assert self.params.get("Offroad_WhiskersSafeStart") is None
+
+  def assert_standard(self):
+    for key in CHANGED:
+      assert self.params.get(key) in (None, self.params.get_default_value(key)), key
+    assert {key: self.params.get(key) for key in BASICS} == BASICS, "the basics, tokens and navigation are not touched"
+
+  def test_three_failed_starts(self):
+    for _ in range(3):
+      safe_start.boot(self.params)
+      self.assert_changed()
+    assert self.params.get("WhiskersFailedStarts") == 3
+    safe_start.boot(self.params)  # the fourth
+    self.assert_standard()
+    assert "3 times" in self.params.get("Offroad_WhiskersSafeStart")["text"]
+    assert self.params.get("WhiskersFailedStarts") == 1
+    assert safe_start.restore(self.params) == sorted(CHANGED)
+    self.assert_changed()
+    assert self.params.get("WhiskersSettingsAside") is None and self.params.get("WhiskersFailedStarts") == 0
+
+  def test_keep(self):
+    for _ in range(4):
+      safe_start.boot(self.params)
+    safe_start.keep(self.params)
+    self.assert_standard()
+    assert self.params.get("WhiskersSettingsAside") is None and self.params.get("Offroad_WhiskersSafeStart") is None
+
+  def test_off(self):
+    self.params.put_bool("WhiskersSafeStart", False, block=True)
+    for _ in range(6):
+      safe_start.boot(self.params)
+    watch = safe_start.Watch(self.params, Clock())
+    watch.step(True, [process("modeld", 1)])
+    watch.stopping()
+    self.assert_changed()
+    assert self.params.get("WhiskersFailedStarts") in (None, 0) and not safe_start.state_file(self.params).exists()
+
+  def test_nonsense_in_the_switch_leaves_it_on(self):
+    Path(self.params.get_param_path("WhiskersSafeStart")).write_bytes(b"\xffgarbage")
+    assert safe_start.enabled(self.params)
+
+  def test_healthy_starts_dont_add_up(self):
+    clock = Clock()
+    for _ in range(8):
+      safe_start.boot(self.params)
+      watch = safe_start.Watch(self.params, clock)
+      watch.step(False, [process("ui")])
+      clock.t += safe_start.BOOT_HEALTHY + 1
+      watch.step(False, [process("ui")])
+    self.assert_changed()
+    assert self.params.get("WhiskersFailedStarts") == 0
+
+  def test_asked_restarts_dont_count(self):
+    for _ in range(8):
+      safe_start.boot(self.params)
+      watch = safe_start.Watch(self.params, Clock())
+      watch.step(False, [process("ui")])
+      watch.stopping()
+    self.assert_changed()
+
+  def test_a_dead_process_counts_even_with_a_restart(self):
+    clock = Clock()
+    for _ in range(3):
+      safe_start.boot(self.params)
+      watch = safe_start.Watch(self.params, clock)
+      watch.step(False, [process("ui", 1)])
+      clock.t += safe_start.BOOT_HEALTHY + 1
+      watch.step(False, [process("ui", 1)])
+      watch.stopping()
+    safe_start.boot(self.params)
+    self.assert_standard()
+
+  def test_drives(self):
+    clock = Clock()
+    safe_start.boot(self.params)
+    watch = safe_start.Watch(self.params, clock)
+    clock.t += safe_start.BOOT_HEALTHY + 1
+    watch.step(False, [])
+    for _ in range(5):  # short drives without trouble say nothing
+      watch.step(True, [process("modeld")])
+      clock.t += 10
+      watch.step(False, [])
+    self.assert_changed()
+    for _ in range(3):
+      watch.step(True, [process("modeld")])
+      watch.step(True, [process("modeld", -11)])
+      clock.t += 500
+      watch.step(False, [])
+    self.assert_changed()
+    watch.step(True, [])  # the fourth drive starts with the standard ones
+    self.assert_standard()
+
+  def test_a_good_drive_clears(self):
+    clock = Clock()
+    watch = safe_start.Watch(self.params, clock)
+    for good in (False, False, True, False, False):
+      watch.step(True, [])
+      watch.step(True, [process("modeld", None if good else 1)])
+      clock.t += safe_start.DRIVE_HEALTHY + 1
+      watch.step(True, [process("modeld", None if good else 1)])
+      watch.step(False, [])
+    self.assert_changed()
+
+  def test_what_driving_doesnt_need_doesnt_count(self):
+    assert safe_start.dead([process("voiced", 1), process("researchd", 1), process("modeld", 0), process("card")], {"voiced", "researchd"}) == []
+
+  def test_power_cut_between_writes(self):
+    """Every write of the reset fails in turn, as if the power went there. The next start finishes the job, and nothing set aside is lost."""
+    for cut in range(1, 9):
+      set_all(self.params, CHANGED)
+      safe_start.keep(self.params)
+      safe_start.write_counts(self.params, {"boot": 3, "drive": 0})
+      params, writes = MagicMock(wraps=self.params), []
+
+      def write(name, writes=writes, cut=cut):
+        def call(*args, **kwargs):
+          writes.append(name)
+          if len(writes) >= cut:
+            raise KeyboardInterrupt  # not an error that anything catches
+          return getattr(self.params, name)(*args, **kwargs)
+        return call
+      params.put.side_effect, params.remove.side_effect = write("put"), write("remove")
+      try:
+        safe_start.boot(params)
+      except KeyboardInterrupt:
+        pass
+      safe_start.boot(self.params)
+      for _ in range(3):
+        safe_start.boot(self.params)
+      self.assert_standard()
+      assert safe_start.restore(self.params) == sorted(CHANGED), cut
+      self.assert_changed()
+
+  def test_spoiled_count_file(self):
+    safe_start.write_counts(self.params, {"boot": 2, "drive": 0})
+    safe_start.state_file(self.params).write_bytes(b"{\"boo")
+    assert safe_start.read_counts(self.params)["boot"] == 2, "from the setting"
+    Path(self.params.get_param_path("WhiskersFailedStarts")).write_bytes(b"many")
+    assert safe_start.read_counts(self.params) == {"boot": 0, "drive": 0}
+
+  def test_never_raises(self):
+    broken = MagicMock()
+    broken.get_param_path.side_effect = OSError
+    broken.get.side_effect = broken.put.side_effect = RuntimeError
+    safe_start.boot(broken)
+    safe_start.Watch(broken).step(True, [process("modeld", 1)])
+
+  def test_nonsense_in_every_setting(self):
+    """Idea 40's next step: one setting at a time gets garbage. Everything that reads it falls back to its default."""
+    params = Params()
+    for feature in FEATURES:
+      for garbage in (b"\xff\xfe\x00", b"-99999999999999999999", b"{\"a\":", b""):
+        Path(params.get_param_path(feature.param)).write_bytes(garbage)
+        value = features.value(params, feature.param)
+        assert value == feature.default or (isinstance(feature.default, bool) and value is False), (feature.param, garbage, value)
+      params.remove(feature.param)
+    safe_start.standard_settings(params, 3)
+
+
+class TestSettingsBackup(OpenpilotTestCase):
+  def setUp(self):
+    super().setUp()
+    self.params, self.clock = Params(), Clock()
+    self.params.put("MapboxToken", "pk.planted", block=True)
+    self.params.put("NavFavorites", {"home": {"place_name": "Balboa Park"}}, block=True)
+    self.params.put_bool("IsMetric", True, block=True)
+
+  def keeper(self):
+    return upkeep.Upkeep(self.params, self.clock, spawn=MagicMock())
+
+  def step(self, keeper, seconds=upkeep.BACKUP_EVERY):
+    self.clock.t += seconds
+    keeper.tick(False, [])
+
+  def test_parts(self):
+    plain = cloud_settings.backup(self.params)
+    assert plain["settings"]["IsMetric"] is True and "NavFavorites" not in json.dumps(plain) and "pk." not in json.dumps(plain)
+    private = cloud_settings.backup(self.params, private=True)
+    assert private["private"]["NavFavorites"] and "pk." not in json.dumps(private)
+    assert cloud_settings.backup(self.params, secrets=True)["secrets"]["MapboxToken"] == "pk.planted"
+
+  def test_file_follows_changes(self):
+    keeper, path = self.keeper(), cloud_settings.backup_file()
+    assert Path(self.params.get_param_path()) not in path.parents
+    self.step(keeper, 1)
+    assert not path.exists(), "not before its time"
+    self.step(keeper)
+    saved = json.loads(path.read_bytes())
+    assert saved["settings"]["IsMetric"] is True and "planted" not in path.read_text()
+    before = path.stat().st_mtime_ns
+    self.step(keeper)
+    assert path.stat().st_mtime_ns == before, "only when something changed"
+    self.params.put_bool("IsMetric", False, block=True)
+    self.step(keeper)
+    assert json.loads(path.read_bytes())["settings"]["IsMetric"] is False
+
+  def test_off(self):
+    self.params.put_bool("WhiskersSettingsBackup", False, block=True)
+    keeper = self.keeper()
+    self.step(keeper)
+    assert not cloud_settings.backup_file().exists()
+
+  def test_restore_after_reset(self):
+    saved = cloud_settings.backup(self.params, private=True, secrets=True)
+    for key in ("MapboxToken", "NavFavorites", "IsMetric"):
+      self.params.remove(key)
+    changed, failed = cloud_settings.restore(self.params, saved)
+    assert not failed and {"MapboxToken", "NavFavorites", "IsMetric"} <= set(changed)
+    assert cloud_settings.restore(self.params, {"settings": {}, "private": "nonsense", "secrets": {"GithubSshKeys": "x"}}) == ([], [])
+
+
+class TestCopiesOnTheComputer(unittest.TestCase):
+  def setUp(self):
+    folder = tempfile.TemporaryDirectory()
+    self.addCleanup(folder.cleanup)
+    self.folder = Path(folder.name)
+
+  def save(self, install: str, value: int, day: int, **kwargs):
+    import datetime
+    data = {"format": 1, "settings": {"a": value}, "private": {}, "install": install}
+    return settings_store.save(json.dumps(data).encode(), self.folder, now=datetime.datetime(2026, 12, day), **kwargs)
+
+  def test_save_and_choose(self):
+    old, new = "2026-12-01T00:00:00", "2026-12-20T00:00:00"
+    first = self.save(old, 1, 2)
+    assert first and self.save(old, 1, 3) is None, "nothing new"
+    assert settings_store.save(b"not json", self.folder) is None and settings_store.save(b"[1]", self.folder) is None
+    fresh = self.save(new, 0, 20)
+    reset = 1797724800  # 2026-12-20
+    assert settings_store.choose(new, self.folder, now=reset + 3600) == first, "right after a reset, the copy from before it"
+    assert settings_store.choose(new, self.folder, now=reset + 30 * 86400) == fresh
+    assert settings_store.choose(old, self.folder, now=reset) == fresh
+
+  def test_the_copy_from_before_a_reset_stays(self):
+    first = self.save("2026-12-01T00:00:00", 1, 1)
+    with patch.object(settings_store, "KEPT", 3):
+      for i in range(6):
+        self.save("2026-12-10T00:00:00", i, 10 + i)
+    assert first.exists() and len(settings_store.copies(self.folder)) == 4
+
+  def test_secrets_are_their_own_file(self):
+    path = self.save("x", 1, 1, secrets=True)
+    assert path.name.startswith("secret") and settings_store.copies(self.folder) == []
+
+  def test_differences(self):
+    lines = settings_store.differences({"settings": {"a": 1, "CalibrationParams": "x"}, "private": {"NavFavorites": "Balboa"}}, {"settings": {"a": 2}})
+    assert lines == ["CalibrationParams: differs", "a: 1 in the copy, 2 on the 3X", "NavFavorites: differs"]
+
+  def test_over_ssh(self):
+    device = MagicMock()
+    device.run.return_value = json.dumps({"settings": {"IsMetric": True, "CalibrationParams": {"base64": base64.b64encode(b"x").decode()}}})
+    assert settings_store.run(device, "save", folder=self.folder) == 0
+    assert settings_store.run(device, "restore", folder=self.folder) == 0
+    command = device.run.call_args
+    assert command.args[2].endswith("cloud_settings restore") and b"IsMetric" in command.kwargs["stdin"]
+    assert settings_store.run(device, "diff", folder=self.folder) == 0
+
+
+def response(data: bytes):
+  r = MagicMock()
+  r.__enter__.return_value = r
+  r.iter_content.return_value = [data]
+  return r
+
+
+class TestGpsAid(OpenpilotTestCase):
+  def setUp(self):
+    super().setUp()
+    self.params = Params()
+    self.commands: list[str] = []
+    self.answers = {"AT+QGPSXTRA?": "+QGPSXTRA: 1", "AT+QGPSXTRADATA?": "+QGPSXTRADATA: 10080,\"2026/12/24,10:00:00\""}
+
+  def at(self, command: str) -> str:
+    self.commands.append(command)
+    return self.answers.get(command, "")
+
+  def on(self):
+    self.params.put_bool("WhiskersFastGps", True, block=True)
+
+  def test_off_does_nothing(self):
+    assert not features.on(self.params, "WhiskersFastGps")
+    get, send = MagicMock(), MagicMock()
+    assert not gps_aid.wanted(self.params, False) and not gps_aid.fetch(self.params, get, lambda: True)
+    gps_aid.inject(self.params, self.at, send)
+    assert not get.called and not send.called and not self.commands and self.params.get("WhiskersGpsAid") is None
+
+  def test_fetch(self):
+    self.on()
+    assert gps_aid.wanted(self.params, False) and not gps_aid.wanted(self.params, True)
+    get = MagicMock(return_value=response(b"x" * 30000))
+    assert not gps_aid.fetch(self.params, get, lambda: False), "only on Wi-Fi"
+    assert gps_aid.fetch(self.params, get, lambda: True)
+    assert get.call_args.args[0].startswith("https://xtrapath") and (gps_aid.folder() / gps_aid.FILE).stat().st_size == 30000
+    assert not gps_aid.wanted(self.params, False), "fresh"
+
+  def test_bad_downloads(self):
+    self.on()
+    for data in (b"", b"<html>", b"x" * 500_000):
+      assert not gps_aid.fetch(self.params, MagicMock(return_value=response(data)), lambda: True)
+    assert not gps_aid.fetch(self.params, MagicMock(side_effect=OSError), lambda: True)
+    assert "failed" in self.params.get("WhiskersGpsAid")["error"] and not (gps_aid.folder() / gps_aid.FILE).exists()
+    assert not gps_aid.wanted(self.params, False), "not again for an hour"
+
+  def test_inject(self):
+    self.on()
+    gps_aid.fetch(self.params, MagicMock(return_value=response(b"x" * 30000)), lambda: True)
+    send = MagicMock()
+    gps_aid.inject(self.params, self.at, send)
+    assert send.call_args.args == (b"x" * 30000, "xtra2.bin")
+    assert 'AT+QGPSXTRADATA="UFS:xtra2.bin"' in self.commands and self.commands[-1] == 'AT+QFDEL="UFS:xtra2.bin"'
+    assert self.params.get("WhiskersGpsAid")["injected"]
+
+  def test_inject_stale_refused_or_broken(self):
+    self.on()
+    send = MagicMock()
+    gps_aid.inject(self.params, self.at, send)
+    assert not send.called and "no orbit data" in self.params.get("WhiskersGpsAid")["error"]
+    gps_aid.fetch(self.params, MagicMock(return_value=response(b"x" * 30000)), lambda: True)
+    gps_aid.inject(self.params, self.at, send, now=2e9)
+    assert not send.called and "old" in self.params.get("WhiskersGpsAid")["error"]
+    send.side_effect = TimeoutError("no CONNECT")
+    gps_aid.inject(self.params, self.at, send)  # does not raise
+    assert not self.params.get("WhiskersGpsAid")["injected"]
+
+  def test_turned_on_and_off_again(self):
+    self.on()
+    self.answers["AT+QGPSXTRA?"] = "+QGPSXTRA: 0"
+    gps_aid.inject(self.params, self.at, MagicMock())
+    assert "AT+QGPSXTRA=1" in self.commands
+    self.params.put_bool("WhiskersFastGps", False, block=True)
+    self.commands.clear()
+    gps_aid.inject(self.params, self.at, MagicMock())
+    gps_aid.inject(self.params, self.at, MagicMock())
+    assert self.commands == ["AT+QGPSXTRA=0"], "once"
+
+  def test_upload(self):
+    lines = iter([b"AT+QFUPL\r\n", b"CONNECT\r\n", b"+QFUPL: 3,1a\r\n", b"OK\r\n"])
+    port = MagicMock()
+    port.__enter__.return_value = port
+    port.readline.side_effect = lambda: next(lines, b"")
+    with tempfile.TemporaryDirectory() as folder:
+      gps_aid.upload(b"abc", "xtra2.bin", lock=f"{folder}/lock", serial=lambda *a, **k: port)
+      assert [c.args[0] for c in port.write.call_args_list] == [b'AT+QFUPL="UFS:xtra2.bin",3,10\r', b"abc"]
+      lines = iter([b"+CME ERROR: 407\r\n"])
+      with self.assertRaisesRegex(RuntimeError, "407"):
+        gps_aid.upload(b"abc", "xtra2.bin", lock=f"{folder}/lock", serial=lambda *a, **k: port)
+      with self.assertRaises(TimeoutError):
+        gps_aid.upload(b"abc", "xtra2.bin", lock=f"{folder}/lock", serial=lambda *a, **k: port)
+
+  def test_first_fix_is_noted_with_or_without(self):
+    clock = Clock()
+    first = gps_aid.FirstFix(clock)
+    first.update(self.params, False)
+    assert self.params.get("WhiskersGpsAid") is None
+    clock.t += 42
+    first.update(self.params, True)
+    clock.t += 100
+    first.update(self.params, True)
+    note = self.params.get("WhiskersGpsAid")
+    assert note["firstFixSeconds"] == 42 and note["aided"] is False and "latitude" not in json.dumps(note)
+
+  def test_manager_starts_the_download(self):
+    self.on()
+    clock, spawn = Clock(), MagicMock()
+    spawn.return_value.poll.return_value = None
+    keeper = upkeep.Upkeep(self.params, clock, spawn)
+    for _ in range(5):
+      clock.t += upkeep.AID_EVERY + 1
+      keeper.tick(False, [])
+    assert spawn.call_count == 1 and spawn.call_args.args[0][1:] == ["-m", "openpilot.whiskers.gps_aid", "fetch"]
+    spawn.side_effect = OSError
+    spawn.return_value.poll.return_value = 0
+    clock.t += upkeep.AID_EVERY + 1
+    keeper.tick(False, [])  # does not raise
+
+
+class TestPlaces(unittest.TestCase):
+  def test_hooks(self):
+    from openpilot.common.basedir import BASEDIR
+    launch = (Path(BASEDIR) / "launch_chffrplus.sh").read_text()
+    assert launch.index("openpilot.whiskers.safe_start") < launch.index("./manager.py")
+    qcom = (Path(BASEDIR) / "openpilot/system/qcomgpsd/qcomgpsd.py").read_text()
+    assert qcom.index("AT+QGPSXTRATIME") < qcom.index("gps_aid.inject") < qcom.index('AT+QGPS=1')
+    assert Paths.log_root()
+
+
+if __name__ == "__main__":
+  unittest.main()

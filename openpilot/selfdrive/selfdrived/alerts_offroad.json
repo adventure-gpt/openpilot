@@ -62,6 +62,11 @@
     "severity": 0,
     "_comment": "WhiskersPilot. Set extra field to the minutes and files"
   },
+  "Offroad_WhiskersSafeStart": {
+    "text": "WhiskersPilot failed to start several times in a row, so it is using the standard settings for the extra features. Your settings are kept.",
+    "severity": 0,
+    "_comment": "WhiskersPilot. The text on the screen is the one that whiskers/safe_start.py writes"
+  },
   "Offroad_WhiskersStorage": {
     "text": "The storage is full of drives kept for research. The oldest ones are losing their full-size video. Copy them to your computer, then release them.",
     "severity": 0,

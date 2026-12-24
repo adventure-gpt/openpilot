@@ -64,6 +64,23 @@ def write(drive: str, record: dict) -> None:
   path.parent.mkdir(parents=True, exist_ok=True)
   with atomic_write(str(path), overwrite=True) as f:
     json.dump(record, f, indent=1)
+    f.flush()
+    os.fsync(f.fileno())  # or a power cut can leave an empty file in the place of the old one
+  _sync_folder()
+
+
+def _sync_folder() -> None:
+  """So that a new name in it is still there after a power cut."""
+  if os.name != "posix":
+    return
+  try:
+    handle = os.open(folder(), os.O_RDONLY)
+    try:
+      os.fsync(handle)
+    finally:
+      os.close(handle)
+  except OSError:
+    cloudlog.exception("couldn't sync the drive records")
 
 
 def read(drive: str) -> dict:
@@ -89,6 +106,7 @@ def _set(drive: str, kind: str, on: bool) -> None:
     path.touch()
   else:
     path.unlink(missing_ok=True)
+  _sync_folder()
 
 
 def keep(drive: str, on: bool = True) -> None:

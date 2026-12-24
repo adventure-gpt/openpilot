@@ -129,6 +129,7 @@ class Record:
     self.history: list[list] = []  # seconds, what, from, to
     self.marks: list[dict] = []
     self.missing: dict[str, list[str]] = {}
+    self.radar_points = 0  # the most that the radar reported at once, for the health page
     self.changed = True
 
   def update(self, mode: dict, state: dict, now: float, settled: bool) -> list[str]:
@@ -152,7 +153,8 @@ class Record:
   def as_dict(self, now: float) -> dict:
     start = (datetime.now(UTC) - timedelta(seconds=now - self.began)).isoformat(timespec="seconds") if system_time_valid() else None
     return {"format": 1, "drive": self.drive, "started": start, "seconds": round(now - self.began), "modeChanges": self.mode_changes,
-            "mode": self.mode or {}, "state": self.state, "history": self.history, "marks": self.marks, "missing": self.missing}
+            "mode": self.mode or {}, "state": self.state, "history": self.history, "marks": self.marks, "missing": self.missing,
+            "radarPoints": self.radar_points}
 
 
 class Moments:
@@ -281,6 +283,8 @@ class Researcher:
   def step(self, sm, now: float) -> None:
     """Ten times a second. Once a second it looks at everything that seldom changes."""
     self.frame += 1
+    if sm.seen.get("radarTracks") and (points := len(sm["radarTracks"].points)) > self.record.radar_points:
+      self.record.radar_points, self.record.changed = points, True
     if self.frame % RATE == 1:
       if self.CP is None:
         self._find_car(now)
@@ -357,7 +361,7 @@ def main() -> None:
   except Exception:
     cloudlog.exception("failed to set core affinity")
 
-  sm = messaging.SubMaster(["pandaStates", "extrinsicsCalibration", "whiskersModelState"])
+  sm = messaging.SubMaster(["pandaStates", "extrinsicsCalibration", "whiskersModelState", "radarTracks"])
   pm = messaging.PubMaster(["whiskersDriveMode", "whiskersFactoryAeb", "whiskersMark"])
   # every message of these, not only the newest one
   car_state, events, bookmarks = (messaging.sub_sock(service) for service in ("carState", "onroadEvents", "userBookmark"))

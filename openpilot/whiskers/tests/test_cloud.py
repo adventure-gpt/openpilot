@@ -246,13 +246,12 @@ class CloudTest(OpenpilotTestCase):
     name = self.store.settings_versions()[0]
     saved = self.store.get_settings(name)
     text = json.dumps(saved)
-    for secret in ("pk.secret", DEVICE, "CloudToken", "CloudUrl", "Mapbox", "Ssh", "Comma", "DriverMonitoring"):
+    for secret in ("pk.secret", DEVICE, "CloudToken", "CloudUrl", "Mapbox", "Ssh", "Comma", "DriverMonitoring", "NavFavorites", "Example"):  # no places
       assert secret not in text, secret
     self.params.put("WhiskersTightTurnAngle", 90, block=True)
-    self.params.remove("NavFavorites")
     self.params.put("CalibrationParams", b"new", block=True)
     changed, failed = cloud_settings.restore(self.params, saved)
-    assert changed == ["NavFavorites", "WhiskersTightTurnAngle"] and failed == []
+    assert changed == ["WhiskersTightTurnAngle"] and failed == []
     assert self.params.get("WhiskersTightTurnAngle") == 135
     assert self.params.get("CalibrationParams") == b"new"  # only if asked for
     assert cloud_settings.restore(self.params, saved, calibration=True)[0] == ["CalibrationParams"]

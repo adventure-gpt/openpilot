@@ -20,6 +20,7 @@ from openpilot.common.swaglog import cloudlog, add_file_handler
 from openpilot.common.version import get_build_metadata
 from openpilot.whiskers.comma_servers import apply_setting, block_comma_hosts, follow_setting, stop_leftover_athenad
 from openpilot.whiskers.policy import complete_training, developer_features_locked
+from openpilot.whiskers.upkeep import Upkeep
 from openpilot.common.hardware.hw import Paths
 
 
@@ -129,6 +130,7 @@ def manager_thread() -> None:
 
   started_prev = False
   ignition_prev = False
+  upkeep = Upkeep(params)  # WhiskersPilot
 
   while True:
     sm.update(1000)
@@ -152,6 +154,7 @@ def manager_thread() -> None:
     ignition_prev = ignition
 
     follow_setting(params)  # WhiskersPilot
+    upkeep.tick(started, managed_processes.values())  # WhiskersPilot
     ensure_running(managed_processes.values(), started, params=params, CP=sm['carParams'], not_run=ignore)
 
     running = ' '.join("{}{}\u001b[0m".format("\u001b[32m" if p.proc.is_alive() else "\u001b[31m", p.name)
@@ -181,6 +184,7 @@ def manager_thread() -> None:
         cloudlog.warning(f"Shutting down manager - {param} set")
 
     if shutdown:
+      upkeep.stopping()  # WhiskersPilot
       break
 
 

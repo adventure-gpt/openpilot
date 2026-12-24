@@ -232,6 +232,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersFailedStarts", {PERSISTENT, INT, "0"}},  // in a row; see whiskers/safe_start.py
     {"WhiskersGpsAid", {PERSISTENT, JSON}},  // the age of the orbit data, and how long the last first fix took
     {"WhiskersLastDrive", {PERSISTENT | DONT_LOG, JSON}},  // the summary of the last drive
+    {"Offroad_WhiskersSafeStart", {PERSISTENT, JSON}},  // the standard settings were put back, with a button to undo it
     {"WhiskersSettingsAside", {PERSISTENT | DONT_LOG, JSON}},  // what the settings were before the standard ones were put back
     {"WhiskersShareToken", {PERSISTENT | DONT_LOG, STRING}},  // can only share a place
     {"MapboxToken", {PERSISTENT | DONT_LOG, STRING}},
