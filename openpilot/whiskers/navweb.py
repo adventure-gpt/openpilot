@@ -29,15 +29,16 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation import destinations
 from openpilot.selfdrive.navigation.geocode import GeocodeError, check_mapbox_token, search
 from openpilot.selfdrive.navigation.providers import mapbox_token, param_str
-from openpilot.whiskers import appointments, health, share
+from openpilot.whiskers import appointments, health, navpreview, share
 
 PORT = 8082
 MAX_BODY = 16 * 1024
 DRAIN_LIMIT = 256 * 1024
 PAGE = Path(__file__).with_name("navweb.html")
+PREVIEW = Path(__file__).with_name("navpreview.html")
 # more of the page's API, from other modules. Each gets the handler, and the query or the body, and sends the answer itself
-EXTRA_GET = {**health.GET, **share.GET}
-EXTRA_POST = {**health.POST, **share.POST}
+EXTRA_GET = {**health.GET, **share.GET, **navpreview.GET}
+EXTRA_POST = {**health.POST, **share.POST, **navpreview.POST}
 ICON = Path(BASEDIR) / "openpilot/selfdrive/assets/whiskers/icon.png"
 SERVICES = ['navInstruction', 'whiskersModelState', 'gpsLocation', 'gpsLocationExternal']
 
@@ -45,7 +46,7 @@ SERVICES = ['navInstruction', 'whiskersModelState', 'gpsLocation', 'gpsLocationE
 @cache
 def page() -> bytes:
   """One file with the icon in it: the page may not load anything else."""
-  return PAGE.read_bytes().replace(b"{{icon}}", base64.b64encode(ICON.read_bytes()))
+  return PAGE.read_bytes().replace(b"{{preview}}", PREVIEW.read_bytes()).replace(b"{{icon}}", base64.b64encode(ICON.read_bytes()))
 
 
 def get_token(params: Params) -> str:
