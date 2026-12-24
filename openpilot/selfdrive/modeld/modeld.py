@@ -49,7 +49,7 @@ from openpilot.selfdrive.modeld.nav_inputs import NavInputs
 from openpilot.common.git import get_commit
 from openpilot.whiskers.lane_change import LaneChangeAssist
 from openpilot.whiskers.model_guard import ModelGuard
-from openpilot.whiskers.models import KNAV, STOCK, ModelSelector, normalize_mode
+from openpilot.whiskers.models import KNAV, ROUTE_MODELS, STOCK, ModelSelector, normalize_mode, route_model_for
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 
@@ -271,11 +271,11 @@ if not COMMA_HARDWARE and os.getenv("WHISKERS_PC_ONNX"):
   from openpilot.tools.whiskers.lab.ort_model import OrtModelState as ModelState  # type: ignore[no-redef]
 
 
-def load_knav(cam_w: int, cam_h: int, mode: str) -> tuple[ModelState | None, str]:
-  """The route-conditioned k-model, or None and why it is unavailable."""
+def load_knav(cam_w: int, cam_h: int, mode: str, route_model: str = KNAV) -> tuple[ModelState | None, str]:
+  """A route-conditioned k-model, or None and why it is unavailable."""
   if mode == STOCK:
     return None, "disabled (driving model set to stock)"
-  path = knav_pkl_path()
+  path = knav_pkl_path(route_model)
   if not path.is_file():
     return None, "not built"
   if path.stat().st_size < 1024:  # the build leaves a note instead of the model when it can't compile it
@@ -288,6 +288,27 @@ def load_knav(cam_w: int, cam_h: int, mode: str) -> tuple[ModelState | None, str
   if knav.nav is None:
     return None, "model has no navigation inputs"
   return knav, ""
+
+
+def load_route_model(cam_w: int, cam_h: int, mode: str, params: Params) -> tuple[ModelState | None, str, ModelGuard, str, str]:
+  """The route model the mode wants, or else the standard one. Returns it (or None), why there is none, its crash guard,
+  which one it is and why it isn't the wanted one."""
+  commit, choice_error = get_commit(), ""
+  wanted = route_model_for(mode)
+  for name in dict.fromkeys((wanted, KNAV)):
+    guard = ModelGuard(params, commit, name)  # a k-model that takes modeld down with it doesn't get to do it twice
+    if guard.blocked and mode != STOCK:
+      model, error = None, guard.blocked
+    else:
+      guard.arm()
+      model, error = load_knav(cam_w, cam_h, mode, name)
+      guard.disarm()
+    if model is not None or mode == STOCK:
+      break
+    if name == wanted != KNAV:
+      choice_error = error
+      cloudlog.error(f"{name} unavailable, using the standard route model: {error}")
+  return model, error, guard, name, choice_error
 
 
 def send_model_state(pm: PubMaster, model: ModelState, selector: ModelSelector, mode: str, knav_error: str,
@@ -382,22 +403,22 @@ def run_modeld(demo=False):
 
   # WhiskersPilot: route-conditioned driving with comma's k-model, chosen by WhiskersDrivingModel
   driving_mode = normalize_mode(params.get("WhiskersDrivingModel"))
-  guard = ModelGuard(params, get_commit())  # a k-model that takes modeld down with it doesn't get to do it twice
   if model.chestnut:
-    knav_model, knav_error = None, "big model active"
-  elif guard.blocked and driving_mode != STOCK:
-    knav_model, knav_error = None, guard.blocked
+    knav_model, knav_error, guard, route_model, choice_error = None, "big model active", ModelGuard(params, get_commit()), KNAV, ""
   else:
-    guard.arm()
-    knav_model, knav_error = load_knav(cam_w, cam_h, driving_mode)
-    guard.disarm()
+    knav_model, knav_error, guard, route_model, choice_error = load_route_model(cam_w, cam_h, driving_mode, params)
+  # mapsd draws the map headed as this model was trained with
+  heading_window = ROUTE_MODELS[route_model].heading_window
+  if knav_model is not None:
+    heading_window = float(knav_model.metadata.get("nav_heading_half_window", heading_window))
   selector = ModelSelector(driving_mode, knav_model is not None, initial_route_active=params.get("NavDestination") is not None)
   local_models = {STOCK: small_model, KNAV: knav_model}
   if not model.chestnut:
     model = local_models[selector.active]
     assert model is not None
   params.put("WhiskersModelStatus", {"mode": driving_mode, "knav_available": knav_model is not None, "knav_error": knav_error,
-                                     "initial_model": model.name}, block=True)
+                                     "initial_model": model.name, "route_model": route_model, "choice_error": choice_error,
+                                     "heading_window": heading_window}, block=True)
   knav_note = 'available' if knav_model is not None else 'unavailable: ' + knav_error
   cloudlog.warning(f"models loaded in {time.monotonic() - st:.1f}s, modeld starting with {model.name} (mode {driving_mode}, k-model {knav_note})")
 

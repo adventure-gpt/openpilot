@@ -4,6 +4,7 @@ from pathlib import Path
 
 from openpilot.common.hardware import AGNOS
 from openpilot.common.hardware.usb import CHESTNUT_USB_PRODUCT, USB_DEVICES_PATH, is_chestnut_usb_id
+from openpilot.whiskers.models import KNAV, ROUTE_MODELS
 
 MODELS_DIR = Path(__file__).resolve().parent / 'models'
 
@@ -12,9 +13,9 @@ def modeld_pkl_path(chestnut: bool):
   prefix = 'big_' if chestnut else ''
   return MODELS_DIR / f'{prefix}driving_tinygrad.pkl'
 
-def knav_pkl_path():
-  # WhiskersPilot: comma's route-conditioned k-model, compiled from driving_knav.onnx
-  return MODELS_DIR / 'driving_knav_tinygrad.pkl'
+def knav_pkl_path(model: str = KNAV):
+  # WhiskersPilot: one of comma's route-conditioned k-models, compiled from its .onnx
+  return MODELS_DIR / f'{ROUTE_MODELS[model].file}_tinygrad.pkl'
 
 def load_oob(path, chestnut=False):
   from tinygrad import Context

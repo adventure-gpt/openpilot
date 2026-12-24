@@ -358,6 +358,16 @@ def main(out: Path, map_file: Path) -> None:
   driving = whiskers.tabs[WhiskersTab.DRIVING]
   for item in driving._lane_changes.values():
     item._set_description_visible(False)
+  driving._scroller.scroll_panel.set_offset(0)
+  driving._model._set_description_visible(True)
+  shot("settings_driving_model")
+  driving._on_model()
+  shot("settings_model_choices")
+  gui_app.pop_widget()
+  driving._shown_mode = "knav_memory"  # the longest name in the row
+  shot("settings_driving_model_newer")
+  driving._shown_mode = driving._mode()
+  driving._model._set_description_visible(False)
   driving._tight_turns._set_description_visible(True)
   driving._scroller.scroll_panel.set_offset(-640)
   shot("settings_tight_turns")

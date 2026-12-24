@@ -6,6 +6,8 @@ which reproduces the compiled warps; outputs agree with the tinygrad build to a 
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 
 from openpilot.common.transformations.model import MEDMODEL_INPUT_SIZE
@@ -24,7 +26,8 @@ class OrtModelState:
   def __init__(self, cam_w: int, cam_h: int, chestnut: bool, pkl_path=None, name: str | None = None):
     assert not chestnut
     self.name = name or STOCK
-    self.driver = OnnxDriver(str(MODELS_DIR / ('driving_knav.onnx' if self.name == KNAV else 'driving_supercombo.onnx')))
+    onnx = Path(pkl_path).name.replace('_tinygrad.pkl', '.onnx') if pkl_path and self.name == KNAV else 'driving_supercombo.onnx'
+    self.driver = OnnxDriver(str(MODELS_DIR / onnx))
     self.width, self.height = cam_w, cam_h
     self.stride, self.y_height, _, _ = get_nv12_info(cam_w, cam_h)
     self.nav: NavInputs | None = NavInputs(self.driver.inputs, self.driver.metadata) if self.driver.takes_route else None
