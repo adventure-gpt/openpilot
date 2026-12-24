@@ -28,6 +28,7 @@ class FakeSim(LPABase):
     self.error: Exception | None = None  # of the next thing that is asked for
     self.silent = False
     self.connected = True
+    self.modem: dict | None = {}  # what its modem says differently, and None if it says nothing
     self.done: list[tuple[str, ...]] = []  # every change, in order
     self.notified = 0
     self.free = threading.Event()  # cleared, it is as slow as the real one
@@ -82,6 +83,8 @@ class FakeSim(LPABase):
 
   def modem_state(self) -> dict:
     """What AGNOS's modem.py writes down, for the eSIM that is in use."""
+    if self.modem is None:
+      return {}
     active = self.get_active_profile()
     if not self.euicc:  # an ordinary SIM card
       active = HOME
@@ -90,7 +93,7 @@ class FakeSim(LPABase):
     if self.connected and active is not None and not active.is_comma:
       state |= {"signal_quality": 71, "network_type": "lte", "operator": active.provider, "registration": "home", "state": "CONNECTED", "connected": True,
                 "ip_address": "10.0.0.2"}
-    return state
+    return state | self.modem
 
 
 @contextmanager

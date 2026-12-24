@@ -235,9 +235,11 @@ def run(layout, shot, checker) -> None:
   for name, beside in (("screen_large", False), ("screen_large_navigation", True)):
     navigate(beside)
     picture(name)
-  ui_state.is_metric = True
+  params.put_bool("IsMetric", True, block=True)
+  ui_state.update_params()
   picture("screen_large_navigation_metric")
-  ui_state.is_metric = False
+  params.put_bool("IsMetric", False, block=True)
+  ui_state.update_params()
   navigate(False)
 
   sizes = {log.SelfdriveState.AlertSize.small: "small", log.SelfdriveState.AlertSize.mid: "mid", log.SelfdriveState.AlertSize.full: "full"}

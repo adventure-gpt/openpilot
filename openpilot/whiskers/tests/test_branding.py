@@ -28,6 +28,7 @@ ALLOWED: dict[str, tuple[str, tuple[str, ...] | None]] = {
   "openpilot/common/version.py": ("the package's folder, and a key of the build's metadata", ("openpilot",)),
   "openpilot/system/updated/updated.py": ("the package's folder", ("openpilot",)),
   "openpilot/tools/whiskers/simcar_fit.py": ("who drove the cars in other people's recordings: stock openpilot", ("openpilot",)),
+  "openpilot/tools/whiskers/state_shots.py": ("a key of the drive summary", ("openpilot",)),
   "openpilot/tools/whiskers/ui_shots.py": ("a key of the drive summary", ("openpilot",)),
   "openpilot/whiskers/drive_summary.py": ("a key of the drive summary", ("openpilot",)),
   "openpilot/whiskers/health.py": ("a key of the health package: upstream's version", ("openpilot",)),
