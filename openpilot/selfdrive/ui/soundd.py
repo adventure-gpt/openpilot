@@ -143,7 +143,8 @@ class Soundd:
 
   def alert_audible(self) -> bool:
     """WhiskersPilot: whether an alert makes a sound right now. Speech gives way to it."""
-    if self.current_alert == AudibleAlert.none:
+    # a chime that is turned off in Settings makes no sound, and cuts nothing off
+    if self.current_alert == AudibleAlert.none or getattr(self, "chime_gain", 1.0) == 0:
       return False
     loops = sound_list[self.current_alert][1]
     return loops is None or self.current_sound_frame < loops * len(self.loaded_sounds[self.current_sound])
