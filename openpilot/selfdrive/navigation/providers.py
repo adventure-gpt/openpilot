@@ -7,13 +7,15 @@ Every provider returns the first leg's steps in the Mapbox Directions v5 step fo
 * valhalla: any Valhalla server in OSRM-compatible output with banner instructions. Default: the public FOSSGIS
             instance (valhalla1.openstreetmap.de, OpenStreetMap data, fair use, no account). Self-hostable.
 
-NavRoutingProvider = auto | mapbox | valhalla. "auto" tries mapbox (if a token is set), then valhalla. Upstream's provider, comma's
-Mapbox proxy, is not used: see policy.comma_servers_allowed().
+NavRoutingProvider = auto | mapbox | valhalla. "auto" and "mapbox" try mapbox (if a token is set), then the Valhalla server of NavValhallaUrl,
+then the public one, so there is a route without a token and when Mapbox or one's own server fails. "valhalla" asks only the server of
+NavValhallaUrl. Upstream's provider, comma's Mapbox proxy, is not used: see policy.comma_servers_allowed().
 """
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 import requests
 
@@ -144,10 +146,26 @@ def make_providers(choice: str, token: str | None, valhalla_url: str | None,
                    session: requests.Session | None = None) -> list[RoutingProvider]:
   """Providers to try, in order, for a NavRoutingProvider choice."""
   choice = (choice or "auto").strip().lower()
-  mapbox = MapboxDirections(token) if token else None
-  valhalla = ValhallaRouting(valhalla_url or DEFAULT_VALHALLA, session)
-  if choice == "mapbox":
-    return [mapbox] if mapbox else []
+  url = (valhalla_url or DEFAULT_VALHALLA).rstrip('/')
+  own = ValhallaRouting(url, session)
   if choice == "valhalla":
-    return [valhalla]
-  return [p for p in (mapbox, valhalla) if p is not None]
+    return [own]  # someone who chose their own server may not want the trip told to another
+  providers: list[RoutingProvider] = [MapboxDirections(token)] if token else []
+  providers.append(own)
+  if url != DEFAULT_VALHALLA:
+    providers.append(ValhallaRouting(DEFAULT_VALHALLA, session))
+  return providers
+
+
+def valhalla_address(text: str) -> str:
+  """A typed server address as NavValhallaUrl takes it: with a scheme, "" for none. Raises ValueError if it can't be one."""
+  text = text.strip().rstrip('/')
+  if not text:
+    return ""
+  if "://" not in text:
+    text = "https://" + text
+  parts = urlsplit(text)
+  if parts.scheme not in ("http", "https") or not parts.hostname or any(c.isspace() for c in text) or parts.query or parts.username:
+    raise ValueError("not a server address")
+  parts.port  # noqa: B018, raises ValueError for one that is no number
+  return text

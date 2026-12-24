@@ -371,6 +371,15 @@ def main(out: Path, map_file: Path) -> None:
   check_research(params, whiskers, shot)
   whiskers.set_tab(WhiskersTab.NAVIGATION)
   shot("settings_navigation_empty")
+  navigation = whiskers.tabs[WhiskersTab.NAVIGATION]
+  navigation._server._set_description_visible(True)
+  navigation._scroller.scroll_panel.set_offset(-720)
+  shot("settings_route_server")
+  navigation._server.callback()
+  shot("route_server_keyboard")
+  gui_app.pop_widget()
+  navigation._server._set_description_visible(False)
+  navigation._scroller.scroll_panel.set_offset(0)
 
   open_search(lambda place: None)
   shot("search_keyboard")

@@ -7,7 +7,7 @@ import raylib_nb as rl
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.navigation import destinations
-from openpilot.selfdrive.navigation.providers import param_str
+from openpilot.selfdrive.navigation.providers import DEFAULT_VALHALLA, param_str, valhalla_address
 from openpilot.selfdrive.navigation.tight_turns import LIMIT_PARAM, angle_limit
 from openpilot.selfdrive.navigation.tile_sources import candidates
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -22,6 +22,7 @@ from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import DialogResult, Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
+from openpilot.system.ui.widgets.keyboard import Keyboard
 from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.widgets.list_view import button_item, multiple_button_item, text_item, toggle_item
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
@@ -58,12 +59,17 @@ class NavigationLayout(Widget):
     self._navigation = toggle_item(lambda: tr("Navigation"), lambda: tr("Turn-by-turn directions and the route map."),
                                 self._params.get_bool("NavigationEnabled"), callback=self._on_enabled)
     self._provider = button_item(lambda: tr("Route Provider"), lambda: param_str(self._params, "NavRoutingProvider").upper() or "AUTO",
-                                 lambda: tr("Auto uses Mapbox if a token is set, otherwise the public OpenStreetMap router (Valhalla). " +
-                                            "Your position and destination are sent to the provider."), callback=self._on_provider)
+                                 lambda: tr("Auto and Mapbox use Mapbox, with live traffic, if a token is set, and the free OpenStreetMap router " +
+                                            "(Valhalla) if there is none or it fails. Valhalla asks only the route server below. Your position and " +
+                                            "destination are sent to the provider."), callback=self._on_provider)
+    self._server = button_item(lambda: tr("Route Server"), lambda: tr("CHANGE"), self._server_description, callback=self._on_server,
+                               enabled=lambda: may_type())
     self._maps = text_item(lambda: tr("Map Tiles"), lambda: self._map_source,
-                           lambda: tr("Offline maps are used when a .pmtiles file is in /data/media/0/navigation. See docs/whiskerspilot/NAVIGATION.md."))
+                           lambda: tr("Offline maps are used when a .pmtiles file is in /data/media/0/navigation. Speed limits, stops and offline address " +
+                                      "search need a .details.sqlite file beside it, see docs/whiskerspilot/MAP-DETAILS.md."))
     self._features = FeatureItems(Place.NAVIGATION, self._params)
-    self._scroller = Scroller([self._destination, self._phone, *self._favorites.values(), self._recent, self._navigation, self._provider, self._maps,
+    self._scroller = Scroller([self._destination, self._phone, *self._favorites.values(), self._recent, self._navigation, self._provider, self._server,
+                               self._maps,
                                *self._features.items.values()], line_separator=True, spacing=0)
 
   # destination
@@ -124,6 +130,32 @@ class NavigationLayout(Widget):
     dialog = MultiOptionDialog(tr("Route provider"), list(PROVIDERS), param_str(self._params, "NavRoutingProvider") or "auto")
     dialog._callback = lambda result: self._params.put("NavRoutingProvider", dialog.selection, block=True) if result == DialogResult.CONFIRM else None
     gui_app.push_widget(dialog)
+
+  def _server_description(self) -> str:
+    current = param_str(self._params, "NavValhallaUrl")
+    public = not current or current.rstrip('/') == DEFAULT_VALHALLA
+    return (tr("The free public OpenStreetMap server is used: {}.").format(DEFAULT_VALHALLA.removeprefix("https://")) if public
+            else tr("Your server: {}").format(display_text(current))) + " " + tr(
+      "You can run your own Valhalla server, see docs/whiskerspilot/MAP-DETAILS.md. Leave it empty for the public one.")
+
+  def _on_server(self):
+    keyboard = Keyboard(max_text_size=100, min_text_size=0)
+    keyboard.set_title(tr("Route server"), tr("Address of a Valhalla server, empty for the public one"))
+    current = param_str(self._params, "NavValhallaUrl")
+    keyboard.set_text("" if current.rstrip('/') == DEFAULT_VALHALLA else current)
+
+    def done(result: DialogResult):
+      if result != DialogResult.CONFIRM:
+        return
+      try:
+        url = valhalla_address(keyboard.text)
+      except ValueError:
+        gui_app.push_widget(ConfirmDialog(tr("That is not a server address. Nothing was changed."), tr("OK"), callback=lambda _: None))
+        return
+      self._params.put("NavValhallaUrl", url, block=True) if url else self._params.remove("NavValhallaUrl")
+
+    keyboard.set_callback(done)
+    gui_app.push_widget(keyboard)
 
   def show_event(self):
     super().show_event()

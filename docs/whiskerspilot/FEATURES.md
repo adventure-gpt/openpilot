@@ -54,13 +54,13 @@ comma's servers have rows of their own there.
 
 | Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
-| Road Details from the Map | Reads speed limits, stop signs, traffic lights and curves from the map on this device. The speed limit, the stop warning and the curve slowdown need it. Without a map file with these details it does nothing. | On | No | `WhiskersMapInfo` |
+| Road Details from the Map | Reads speed limits, stop signs, traffic lights and curves from the map on this device. The speed limit, the stop warning and the curve slowdown need it. It needs a map details file, see docs/whiskerspilot/MAP-DETAILS.md, and does nothing without one. The map can be wrong or incomplete. | On | No | `WhiskersMapInfo` |
 | Spoken Directions | Says the next turn out loud. An alert always goes first. | On | No | `WhiskersSpokenDirections` |
 | Places Shared from Your Phone | Accepts a place that you share from Google Maps, Apple Maps or another app. The link is opened on this device to find out where it leads. | On | No | `WhiskersPhoneShare` |
 | Phone Page Away from Home | Also answers your own devices on your Tailscale network, not only those on the same Wi-Fi. | Off | No | `WhiskersTailnetPage` |
 | Roadwork and Weather | Shows roadwork and severe weather on the way. Your rough position goes to the National Weather Service, and the roadwork list comes from your state's public feed. | Off | No | `WhiskersRoadConditions` |
 | Prefer Roads You Really Take | Uses your own recorded way to a place you often drive to, instead of the router's. The routes stay on your devices. | Off | No | `WhiskersUsualRoutes` |
-| Search Without a Connection | Finds addresses in the search file on this device when there is no connection. Without such a file it does nothing. | On | No | `WhiskersOfflineSearch` |
+| Search Without a Connection | Finds addresses in the map details file on this device when there is no connection or the online search finds nothing. It only knows the houses that OpenStreetMap has. Without such a file it does nothing. | On | No | `WhiskersOfflineSearch` |
 | Faster GPS Start | Downloads the public orbit data of the GPS satellites over Wi-Fi, so that the first position comes sooner. Nothing about you is sent along. | Off | No | `WhiskersFastGps` |
 | Voice Commands | Listens for "Whiskers" and a few commands, such as "take me home". Everything is understood on this device, and nothing is kept or sent. | Off | No | `WhiskersVoiceCommands` |
 

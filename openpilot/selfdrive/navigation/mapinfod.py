@@ -1,11 +1,204 @@
 #!/usr/bin/env python3
-"""Reads speed limits, stops and curves on the road ahead from the map (WhiskersPilot). Sends whiskersMapInfo."""
+"""Reads speed limits, stops and curves on the road ahead from the map (WhiskersPilot). Sends whiskersMapInfo, once a second.
+
+The map is a details file beside the offline map, see map_details.py. Which road the car is on and what is ahead: road_ahead.py. With a
+route the distances are along it; without one, or away from it, along the road. The message is not valid without a details file for this
+place, a good GPS fix, or a road under the car that goes its way. Information only: nothing here steers or brakes.
+"""
+from __future__ import annotations
+
 import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+import openpilot.cereal.messaging as messaging
+from openpilot.common.realtime import Ratekeeper
+from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.navigation import map_details as md
+from openpilot.selfdrive.navigation import road_ahead
+from openpilot.selfdrive.navigation.helpers import latest_gps_source, traveled_since_fix
+from openpilot.selfdrive.navigation.route import RouteTracker
+from openpilot.selfdrive.navigation.tile_sources import media_dir
+
+RATE = 1.0
+RESCAN_SECONDS = 30.0       # to notice a file copied over, or driving out of one into another
+MAX_POSITION_ERROR = 20.0   # meters
+TYPICAL_POSITION_ERROR = 5.0
+MIN_COURSE_SPEED = 3.0      # m/s; slower, the GPS course says nothing, and the last one stands
+MAX_COURSE_ERROR = 30.0     # degrees
+ON_ROUTE = 40.0             # meters from the route's line
+ROUTE_WINDOW = road_ahead.HORIZON + 500.0   # meters of route looked up at once
+ROUTE_REFRESH = 300.0       # meters driven before it is looked up again
+ROUTE_TIMEOUT = 25.0        # s; navd repeats the route every 10
+
+
+@dataclass
+class Ahead:
+  speed_limit: float
+  next_limit: float
+  next_distance: float
+  stops: list
+  curves: list
+  on_route: bool
+  road_name: str
+  source: str
+
+
+class RouteAhead:
+  """What lies along the route, looked up in stretches and counted down as the car moves."""
+
+  def __init__(self, coordinates: np.ndarray):
+    self.tracker = RouteTracker(coordinates)
+    self.since: float | None = None
+    self.details: md.MapDetails | None = None
+    self.pieces: list = []
+    self.curves: list = []
+
+  def update(self, details: md.MapDetails, progress: float) -> None:
+    if details is self.details and self.since is not None and 0.0 <= progress - self.since < ROUTE_REFRESH:
+      return
+    route, distance = self.tracker.route, self.tracker.distance
+    first, last = progress - 60.0, progress + ROUTE_WINDOW
+    self.pieces = road_ahead.along_route(details, route, distance, first, last)
+    inside = (distance > first) & (distance < last)
+    at = np.r_[max(first, 0.0), distance[inside], min(last, distance[-1])]
+    line = np.column_stack([np.interp(at, distance, route[:, axis]) for axis in (0, 1)])
+    self.curves = road_ahead.with_advisories(road_ahead.find_curves(line, at), self.pieces)
+    self.since, self.details = progress, details
+
+
+class MapInfo:
+  def __init__(self, folder: Path | None = None):
+    self.folder = folder
+    self.details: md.MapDetails | None = None
+    self.bad: set[Path] = set()
+    self.scan_at = 0.0
+    self.heading: float | None = None
+    self.previous: tuple | None = None
+    self.route: RouteAhead | None = None
+    self.route_key: bytes | None = None
+
+  def open_details(self, latitude: float, longitude: float) -> md.MapDetails | None:
+    """The newest details file that covers a place."""
+    now = time.monotonic()
+    if self.details is not None and now < self.scan_at and self.details.covers(latitude, longitude):
+      return self.details
+    if now < self.scan_at and self.details is None:
+      return None
+    self.scan_at = now + RESCAN_SECONDS
+    for path in md.files_in(self.folder if self.folder is not None else media_dir()):
+      if path in self.bad:
+        continue
+      if self.details is not None and self.details.path == path and self.details.covers(latitude, longitude):
+        return self.details
+      try:
+        details = md.MapDetails(path)
+      except Exception:
+        cloudlog.exception(f"mapinfod: unreadable map details {path.name}")
+        self.bad.add(path)
+        continue
+      if details.covers(latitude, longitude):
+        self.close()
+        self.details = details
+        cloudlog.warning(f"mapinfod: map details from {path.name}")
+        return details
+      details.close()
+    self.close()
+    return None
+
+  def set_route(self, sm) -> None:
+    if sm.updated['navRoute']:
+      coordinates = np.array([(c.longitude, c.latitude) for c in sm['navRoute'].coordinates], dtype=np.float64).reshape((-1, 2))
+      key = coordinates.tobytes()
+      if key != self.route_key:  # navd repeats it: keep what was looked up
+        self.route_key = key
+        self.route = RouteAhead(coordinates) if len(coordinates) >= 2 and np.isfinite(coordinates).all() else None
+    if self.route is not None and time.monotonic() - sm.recv_time['navRoute'] > ROUTE_TIMEOUT:
+      self.route, self.route_key = None, None  # navd is gone
+
+  def update(self, sm) -> Ahead | None:
+    """What is ahead, or None when there is no telling."""
+    source = latest_gps_source(sm)
+    if source is None:
+      self.previous = self.heading = None
+      return None
+    gps = sm[source]
+    error = gps.horizontalAccuracy or TYPICAL_POSITION_ERROR  # for a receiver that doesn't say
+    if error > MAX_POSITION_ERROR or not np.isfinite((gps.latitude, gps.longitude)).all():
+      return None
+    if gps.speed >= MIN_COURSE_SPEED and gps.bearingAccuracyDeg <= MAX_COURSE_ERROR:
+      self.heading = gps.bearingDeg
+    if self.heading is None:
+      return None
+    details = self.open_details(gps.latitude, gps.longitude)
+    if details is None:
+      return None
+    self.set_route(sm)
+
+    radius = min(max(2.0 * error, 20.0), 35.0)
+    at = road_ahead.match(details, gps.longitude, gps.latitude, self.heading, radius, self.previous)
+    self.previous = (at.edge, at.direction) if at is not None else None
+    moved = traveled_since_fix(sm, source)
+    name = (at.edge.name or at.edge.ref) if at is not None else ""
+
+    if self.route is not None:
+      tracker = self.route.tracker
+      progress = tracker.project(gps.longitude, gps.latitude)
+      course = tracker.pose(progress)[2]
+      if tracker.distance_from(gps.longitude, gps.latitude) <= ON_ROUTE and abs(road_ahead.turn_between(self.heading, course)) < 75.0:
+        self.route.update(details, progress)
+        here = progress + moved
+        limit, following, distance = road_ahead.speed_limits(self.route.pieces, here)
+        curves = [road_ahead.Curve(c.start - here, c.end - here, c.radius, c.heading, c.advisory) for c in self.route.curves
+                  if c.end > here and c.start < here + road_ahead.HORIZON]
+        return Ahead(limit, following, distance, road_ahead.stops_on(self.route.pieces, here), curves[:road_ahead.MAX_CURVES], True, name,
+                     details.path.name)
+
+    if at is None:
+      return None
+    pieces = road_ahead.follow(details, at)
+    limit, following, distance = road_ahead.speed_limits(pieces, moved)
+    line, distances = road_ahead.line_of(pieces)
+    found = road_ahead.with_advisories(road_ahead.find_curves(line, distances), pieces)
+    curves = [road_ahead.Curve(c.start - moved, c.end - moved, c.radius, c.heading, c.advisory) for c in found if c.end > moved]
+    return Ahead(limit, following, distance, road_ahead.stops_on(pieces, moved), curves[:road_ahead.MAX_CURVES], False, name, details.path.name)
+
+  def close(self) -> None:
+    if self.details is not None:
+      self.details.close()
+    self.details = None
+    self.previous = None
+
+
+def message(ahead: Ahead | None):
+  msg = messaging.new_message('whiskersMapInfo', valid=ahead is not None)
+  if ahead is None:
+    return msg
+  info = msg.whiskersMapInfo
+  info.speedLimit, info.nextSpeedLimit, info.nextSpeedLimitDistance = ahead.speed_limit, ahead.next_limit, ahead.next_distance
+  info.stops = [{'distance': s.distance, 'kind': md.KINDS[s.kind], 'facesUs': s.faces_us} for s in ahead.stops]
+  info.curves = [{'start': c.start, 'end': c.end, 'radius': c.radius, 'heading': c.heading, 'advisorySpeed': c.advisory} for c in ahead.curves]
+  info.onRoute, info.roadName, info.source = ahead.on_route, ahead.road_name, ahead.source
+  return msg
 
 
 def main():
-  while True:  # not built yet
-    time.sleep(1)
+  sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute'])
+  pm = messaging.PubMaster(['whiskersMapInfo'])
+  mapinfo, rk = MapInfo(), Ratekeeper(RATE)
+  while True:
+    sm.update(0)
+    try:
+      ahead = mapinfo.update(sm)
+    except Exception:  # a damaged file: say nothing, and try again with a fresh look
+      cloudlog.exception("mapinfod.failed")
+      mapinfo.close()
+      mapinfo.scan_at = time.monotonic() + RESCAN_SECONDS
+      ahead = None
+    pm.send('whiskersMapInfo', message(ahead))
+    rk.keep_time()
 
 
 if __name__ == "__main__":
