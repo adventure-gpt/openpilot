@@ -79,8 +79,8 @@ restore_access() {
 start_job() {  # <unit> <command> [arguments]
   local unit="whiskers-dev-$1"; shift
   # AGNOS limits every service but the app's to 128 MB, and lifts it for the app in this way
-  sudo mkdir -p "/run/systemd/system/$unit.service.d"
-  sudo touch "/run/systemd/system/$unit.service.d/background.conf"
+  sudo mkdir -p "$ROOT/run/systemd/system/$unit.service.d"
+  sudo touch "$ROOT/run/systemd/system/$unit.service.d/background.conf"
   sudo systemctl reset-failed "$unit" 2>/dev/null || true
   sudo systemd-run -q --collect --unit="$unit" --uid=comma --slice=app.slice --setenv=WHISKERS_URL="$URL" \
     "$ROOT/usr/comma/run_in_app_group.sh" "$AGENT" "$@"
@@ -231,9 +231,11 @@ build_inside() {  # <fresh>
 
   local built=0
   if [ "$1" = 1 ]; then rm -rf "$DATA/scons_cache"; fi  # this build fills it again
-  for jobs in "" -j4 -j1; do  # as build.py: all cores can take too much memory
-    if scons ${jobs:+"$jobs"} 2>&1 | progress; then built=1; break; fi
-    say "the build failed${jobs:+ with $jobs}, trying with fewer jobs"
+  local -a options=()  # as build.py: all cores can take too much memory
+  for jobs in default -j4 -j1; do
+    if [ "$jobs" != default ]; then options=("$jobs"); fi
+    if scons "${options[@]}" 2>&1 | progress; then built=1; break; fi
+    say "the build failed ($jobs), trying with fewer jobs"
   done
   [ "$built" = 1 ] || { say "the build failed"; exit 1; }
 
