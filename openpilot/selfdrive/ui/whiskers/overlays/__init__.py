@@ -93,7 +93,8 @@ class Overlays:
     from openpilot.selfdrive.ui.whiskers.overlays.voice import VoiceAnswer
     self._params = Params()
     self._frame = 0
-    self.overlays: list[Overlay] = [kind(view) for kind in (VoiceAnswer, SideView, SteeringBar, BlindSpotMarks, LeadMarker, SpeedLimitSign, CarInfo, StopAheadSign,
+    self.overlays: list[Overlay] = [kind(view) for kind in (VoiceAnswer,
+                                                             SideView, SteeringBar, BlindSpotMarks, LeadMarker, SpeedLimitSign, CarInfo, StopAheadSign,
                                                               StoppedTimer)]
 
   def render(self, picture: rl.Rectangle) -> None:
