@@ -166,12 +166,14 @@ class TestChecks(unittest.TestCase):
     assert checks.contrast(box("a"), half) < 3
     assert checks.contrast(box("a", x=500), dark) is None
 
-  def test_an_edge_does_not_have_to_stand_out(self):
-    dark = np.zeros((200, 200, 3), dtype=np.uint8)
-    edge, text = box("mph", x=13, color=(0, 0, 0, 90)), box("mph")
-    assert checks.edges([edge, text]) == {0}
-    assert not checks.check_texts([edge, text], (200, 200), "on", dark)
-    assert [f.kind for f in checks.check_texts([edge], (200, 200), "on", dark)] == ["contrast"], "nothing over it"
+  def test_an_edged_text_is_one_text(self):
+    edge = [box("46", x=x, y=y, color=(0, 0, 0, 90)) for x, y in ((7, 10), (13, 10), (10, 7), (10, 14))]
+    sky = np.full((100, 200, 3), 200, dtype=np.uint8)
+    assert [f.kind for f in checks.check_texts([box("46")], (200, 100), "here", sky)] == ["contrast"]
+    assert not checks.check_texts([*edge, box("46")], (200, 100), "here", sky), "readable on its edge, and the edge itself is not read"
+    white = np.full((100, 200, 3), 240, dtype=np.uint8)
+    found = checks.check_texts([*edge, box("46")], (200, 100), "here", white)
+    assert [f.kind for f in found] == ["contrast"], "still too faint, and said once"
 
   def test_findings_and_verdict(self):
     screen = np.zeros((100, 200, 3), dtype=np.uint8)
