@@ -6,6 +6,8 @@
   python openpilot/tools/whiskers/device.py deploy --ref my-branch    or another branch or commit that is on GitHub
   python openpilot/tools/whiskers/device.py rollback                  back to the version before
   python openpilot/tools/whiskers/device.py logs --problems
+  python openpilot/tools/whiskers/device.py settings save     a copy of its settings, favorites and calibration to this computer
+  python openpilot/tools/whiskers/device.py settings restore  put the newest copy back, after a reset
   python openpilot/tools/whiskers/device.py reset                     clean reinstall with fresh settings, keeping Wi-Fi and SSH
   python openpilot/tools/whiskers/device.py provision                 install on a device that is still in setup, once it is on Wi-Fi
 
@@ -22,6 +24,11 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+try:
+  from openpilot.tools.whiskers import settings_store
+except ImportError:  # run as a file, or installed without the rest
+  import settings_store  # ty: ignore[import-not-found]
 
 AGENT = Path(__file__).with_name("device_agent.sh")
 REPO = AGENT.parents[3]
@@ -211,6 +218,11 @@ def main() -> int:
   logs = add("logs", "what the last job, WhiskersPilot's screen and WhiskersPilot's log say")
   logs.add_argument("-n", type=int, default=60, help="lines of each")
   logs.add_argument("--problems", action="store_true", help="only warnings and errors from WhiskersPilot's log")
+  settings = add("settings", "copy the settings to this computer, put them back, or compare")
+  settings.add_argument("action", choices=("save", "restore", "diff", "list"))
+  settings.add_argument("file", nargs="?", type=Path, help="a copy, as `list` names it. Without one, the one that fits")
+  settings.add_argument("--calibration", action="store_true", help="also restore the camera calibration. Only if the mount hasn't moved")
+  settings.add_argument("--with-secrets", action="store_true", help="save: keys and tokens too, into a file that stays on this computer")
   run = add("run", "run a command on the 3X, or open a shell without one")
   run.add_argument("remote", nargs=argparse.REMAINDER)
 
@@ -222,6 +234,9 @@ def main() -> int:
 
   if args.command == "provision":
     return provision_device(args)
+  if args.command == "settings" and args.action == "list":
+    settings_store.show()
+    return 0
 
   device = connect(args)
   match args.command:
@@ -252,6 +267,8 @@ def main() -> int:
     case "logs":
       device.install_agent()
       print(device.agent("logs", str(args.n), str(int(args.problems))), end="")
+    case "settings":
+      return settings_store.run(device, args.action, args.file, args.calibration, args.with_secrets)
     case "run":
       if args.remote:  # without input, or it would take the rest of a script that calls this
         return subprocess.run(device.command(" ".join(args.remote)), stdin=subprocess.DEVNULL).returncode

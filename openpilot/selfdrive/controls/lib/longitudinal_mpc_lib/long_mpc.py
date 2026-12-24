@@ -62,6 +62,8 @@ RADAR_RESIDUAL_W = np.exp(-T_IDXS / RADAR_RESIDUAL_DECAY_T)
 CLIP_MODEL_LEAD_ACCEL = 2.0
 LEAD_FALLBACK_RANGE = [2.5, 3.5]
 
+T_FOLLOW_LONG = 1.75  # WhiskersPilot: Relaxed with WhiskersLongFollow. Only the lead planner's gap, never shorter than Standard's
+
 def get_jerk_factor(personality=log.LongitudinalPersonality.standard):
   if personality==log.LongitudinalPersonality.relaxed:
     return 1.0
@@ -73,7 +75,9 @@ def get_jerk_factor(personality=log.LongitudinalPersonality.standard):
     raise NotImplementedError("Longitudinal personality not supported")
 
 
-def get_T_FOLLOW(personality=log.LongitudinalPersonality.standard):
+def get_T_FOLLOW(personality=log.LongitudinalPersonality.standard, long_follow=False):
+  if long_follow and personality == log.LongitudinalPersonality.relaxed:
+    return T_FOLLOW_LONG  # WhiskersPilot: WhiskersLongFollow
   if personality in (log.LongitudinalPersonality.relaxed, log.LongitudinalPersonality.standard):
     return 1.45
   elif personality==log.LongitudinalPersonality.aggressive:
@@ -217,12 +221,11 @@ def gen_long_ocp():
 class LongitudinalMpc:
   def __init__(self, dt=DT_MDL):
     self.dt = dt
-    self.solver = AcadosOcpSolverCython(MODEL_NAME, ACADOS_SOLVER_TYPE, N)
     self.reset()
     self.source = LongitudinalPlanSource.cruise
 
   def reset(self):
-    self.solver.reset()
+    self.solver = AcadosOcpSolverCython(MODEL_NAME, ACADOS_SOLVER_TYPE, N)
 
     self.x_sol = np.zeros((N+1, X_DIM))
     self.u_sol = np.zeros((N, 1))
@@ -330,8 +333,8 @@ class LongitudinalMpc:
 
     return radar_xv
 
-  def update(self, modelV2, radarstate, personality=log.LongitudinalPersonality.standard):
-    t_follow = get_T_FOLLOW(personality)
+  def update(self, modelV2, radarstate, personality=log.LongitudinalPersonality.standard, long_follow=False):
+    t_follow = get_T_FOLLOW(personality, long_follow)
 
     lead_xv_0 = self.process_lead(modelV2.leadsV3[0] if modelV2 is not None else None, radarstate.leadOne)
     lead_xv_1 = self.process_lead(modelV2.leadsV3[1] if modelV2 is not None else None, radarstate.leadTwo)

@@ -2,10 +2,14 @@
 """Keeps a copy of the 3X's dashcam on this computer, over the home network and nothing else.
 
   python openpilot/tools/whiskers/dashcam_sync.py                  copy what is new
+  python openpilot/tools/whiskers/dashcam_sync.py --report         also the small logs, and make a page about each drive (report.py)
   python openpilot/tools/whiskers/dashcam_sync.py install          do that by itself, every ten minutes (Windows)
   python openpilot/tools/whiskers/dashcam_sync.py uninstall
   python openpilot/tools/whiskers/dashcam_sync.py list             what is on the 3X, and what of it is here
   python openpilot/tools/whiskers/dashcam_sync.py full last 3 4    the road camera's full resolution, for minutes 3 and 4 of the last drive
+
+Each time it also takes a copy of the 3X's settings, favorites and calibration into ~/.config/whiskerspilot/settings, for
+`device.py settings restore` after a reset.
 
 It copies the small recording of the road camera, about 2 MB a minute, newest drives first, to Videos/WhiskersPilot. Never while the car is on. A
 copy that was interrupted goes on where it stopped. It takes at most 10 GB here, and makes room by deleting the oldest copies on this computer. It
@@ -29,8 +33,10 @@ from contextlib import contextmanager
 from pathlib import Path
 
 try:
+  from openpilot.tools.whiskers import settings_store
   from openpilot.tools.whiskers.device import CONFIG, NO_WINDOW, Device, Unreachable, connect
 except ImportError:  # run as a file, or installed without the rest
+  import settings_store  # ty: ignore[import-not-found]
   from device import CONFIG, NO_WINDOW, Device, Unreachable, connect  # ty: ignore[import-not-found]
 
 SERVER = Path(__file__).with_name("dashcam_server.py")
@@ -51,13 +57,15 @@ LONGEST_BREAK = 160  # minutes
 STATE = CONFIG / "dashcam_sync.json"
 LOG = CONFIG / "dashcam_sync.log"
 TASK = "WhiskersPilot dashcam sync"
-PROGRAM = ("dashcam_sync.py", "dashcam_server.py", "device.py")
+PROGRAM = ("dashcam_sync.py", "dashcam_server.py", "device.py", "settings_store.py")
 DEFAULT_ARCHIVE = Path.home() / "Videos" / "WhiskersPilot"
 FULL_FOLDER = "Full resolution"
 
 FOLDER = re.compile(r"([\w-]+--[\w-]+)--(\d+)")  # on the 3X: a drive and its minute
 COPY = re.compile(r"(\d{3,})\.ts")
 PART = re.compile(r"(\d{3,})\.ts\.\d+-\d+\.part")
+EXTRA = re.compile(r"\d{3,}\.qlog\.zst(\.\d+-\d+\.part)?|record\.json|[\w-]+--[\w-]+\.note-\d+\.wav")  # for report.py
+REPORT = Path(__file__).with_name("report.py")
 DRIVE_FOLDER = re.compile(r".+ \(([\w-]+--[\w-]+)\)")
 
 # Windows has its own names for time zones, and the 3X the usual ones
@@ -175,6 +183,7 @@ class Archive:
     self.folders: dict[str, Path] = {}
     self.drives: dict[str, Minutes] = {}
     self._parts: dict[Path, int] = {}
+    self._extras: dict[str, dict[Path, int]] = {}
     for folder in root.iterdir() if root.is_dir() else ():
       if not (m := DRIVE_FOLDER.fullmatch(folder.name)) or not folder.is_dir():
         continue
@@ -186,10 +195,13 @@ class Archive:
           minutes[int(copy[1])] = (stat.st_size, stat.st_mtime_ns)
         elif PART.fullmatch(file.name):
           self._parts[file] = stat.st_size
+        elif EXTRA.fullmatch(file.name):
+          self._extras.setdefault(m[1], {})[file] = stat.st_size
 
   @property
   def used(self) -> int:
-    return sum(size for minutes in self.drives.values() for size, _ in minutes.values()) + sum(self._parts.values())
+    return (sum(size for minutes in self.drives.values() for size, _ in minutes.values()) + sum(self._parts.values())
+            + sum(size for files in self._extras.values() for size in files.values()))
 
   def has(self, drive: str, minute: int, size: int) -> bool:
     return self.drives.get(drive, {}).get(minute, (None,))[0] == size
@@ -236,6 +248,8 @@ class Archive:
     for minute in sorted(self.drives[drive]):
       (folder / f"{minute:03d}.ts").unlink(missing_ok=True)
       del self.drives[drive][minute]
+    for extra in self._extras.pop(drive, {}):
+      extra.unlink(missing_ok=True)
     (folder / "play.m3u").unlink(missing_ok=True)
     if not any(folder.iterdir()):
       folder.rmdir()
@@ -293,6 +307,9 @@ def sync(link: Link, root: Path, say: Callable[[str], None], limit: int = LIMIT,
   """How many minutes were copied."""
   if zone := time_zone():
     link.ask("time zone", zone=zone)
+  if settings := link.ask("settings")[1]:
+    if saved := settings_store.save(settings):
+      say(f"settings copied to {saved.name}")
   remote = link.drives(VIDEO)
   root.mkdir(parents=True, exist_ok=True)
   archive, pace, count = Archive(root), pace or Pace(), 0
@@ -319,7 +336,44 @@ def sync(link: Link, root: Path, say: Callable[[str], None], limit: int = LIMIT,
     finally:
       archive.write_playlist(drive)
   archive.make_room(0, limit, keep, say)
+  link.ask("copied")
   return count
+
+
+def copy_extras(link: Link, root: Path, say: Callable[[str], None], pace: Pace) -> int:
+  """The thinned-out logs, records and spoken notes of the drives that are here, for report.py. They stay on this computer like the video."""
+  logs, archive, count = link.drives("qlog.zst"), Archive(root), 0
+  for drive, folder in archive.folders.items():
+    for minute, (size, changed) in sorted(logs.get(drive, {}).items()):
+      target = folder / f"{minute:03d}.qlog.zst"
+      if target.is_file() and target.stat().st_size == size:
+        continue
+      if shutil.disk_usage(root).free - size < KEEP_FREE:
+        raise Stopped(f"this computer's disk has less than {KEEP_FREE / 1e9:.0f} GB free")
+      try:
+        copy(link, f"{drive}--{minute}", "qlog.zst", target, size, changed, pace)
+        count += 1
+      except Gone:
+        continue
+    for name, size in json.loads(link.ask("records", drive=drive)[1]):
+      target = folder / ("record.json" if name == f"{drive}.json" else name)
+      if not EXTRA.fullmatch(target.name) or (target.is_file() and target.stat().st_size == size and name.endswith(".wav")):
+        continue
+      try:
+        target.write_bytes(link.ask("record", name=name)[1])
+      except Gone:
+        continue
+  if count:
+    say(f"copied {count} minutes of logs")
+  return count
+
+
+def report(tool: Path, root: Path, say: Callable[[str], None]) -> None:
+  """Runs report.py on the copies. It needs openpilot's Python; without it, the copies are there anyway."""
+  run = subprocess.run([sys.executable, str(tool), "--drives", str(root), "--out", str(root / "Reports"), "--new"], capture_output=True, text=True,
+                       timeout=1800, creationflags=NO_WINDOW, cwd=tool.parents[3], env=os.environ | {"PYTHONPATH": str(tool.parents[3])})
+  if run.returncode:
+    say(f"no report: {(run.stderr.strip() or run.stdout.strip()).splitlines()[-1:]}. report.py needs openpilot's Python")
 
 
 def choose(drives: dict[str, Minutes], wanted: str) -> str:
@@ -424,7 +478,7 @@ def in_background(run: Callable[[], int], now: Callable[[], float] = time.time) 
   STATE.write_text(json.dumps({"text": text, "slow": slow, "not_before": now() + pause * 60}))
 
 
-def install(archive: Path) -> None:
+def install(archive: Path, with_report: bool = False) -> None:
   if sys.platform != "win32":
     raise SystemExit("this sets up a Windows task, so run it with Windows' own Python")
   program = Path(os.environ["LOCALAPPDATA"]) / "WhiskersPilot"  # its own copy, so that it works whatever the source folder has checked out
@@ -433,6 +487,8 @@ def install(archive: Path) -> None:
     shutil.copyfile(Path(__file__).with_name(file), program / file)
   windowless = Path(sys.executable).with_name("pythonw.exe")
   command = f'"{windowless}" "{program / "dashcam_sync.py"}" --background --to "{archive}"'
+  if with_report:  # the report stays with the source: it imports openpilot
+    command += f' --report --report-tool "{REPORT.resolve()}"'
   subprocess.run(["schtasks", "/Create", "/F", "/TN", TASK, "/SC", "MINUTE", "/MO", str(EVERY), "/TR", command], check=True)
   subprocess.run(["schtasks", "/Run", "/TN", TASK], check=True)
   print(f"It copies to {archive}, and its log is {LOG}")
@@ -453,6 +509,8 @@ def main() -> int:
   parser.add_argument("--key", help="private SSH key, normally ~/.ssh/whiskerspilot_3x")
   parser.add_argument("--to", type=Path, default=DEFAULT_ARCHIVE, help=f"the folder for the copies, normally {DEFAULT_ARCHIVE}")
   parser.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
+  parser.add_argument("--report", action="store_true", help="also copy the small logs and make a page about each drive")
+  parser.add_argument("--report-tool", type=Path, default=REPORT, help=argparse.SUPPRESS)
   commands = parser.add_subparsers(dest="command")
   for name in ("sync", "install", "uninstall", "list"):
     commands.add_parser(name)
@@ -469,13 +527,20 @@ def main() -> int:
     finally:
       link.close()
 
+  def run_sync(link: Link, say: Callable[[str], None]) -> int:
+    count = sync(link, args.to, say)
+    if args.report:
+      copy_extras(link, args.to, say, Pace())
+      report(args.report_tool, args.to, say)
+    return count
+
   if args.command == "install":
-    install(args.to)
+    install(args.to, args.report)
   elif args.command == "uninstall":
     uninstall()
   elif args.background:
     with only_one():
-      in_background(lambda: with_link(lambda link: sync(link, args.to, log)))
+      in_background(lambda: with_link(lambda link: run_sync(link, log)))
   else:
     try:
       if args.command == "list":
@@ -484,7 +549,7 @@ def main() -> int:
         with_link(lambda link: fetch_full(link, args.to, args.drive, args.minutes, args.camera, print))
       else:
         with only_one():
-          print(f"{with_link(lambda link: sync(link, args.to, print))} minutes copied to {args.to}")
+          print(f"{with_link(lambda link: run_sync(link, print))} minutes copied to {args.to}")
     except Stopped as e:
       raise SystemExit(f"{e}. What is copied stays, and the next time goes on from there") from None
   return 0

@@ -17,7 +17,7 @@ from openpilot.common.params import Params
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.common.markdown import parse_markdown
 from openpilot.common.swaglog import cloudlog
-from openpilot.whiskers.policy import os_download_allowed, own_branch
+from openpilot.whiskers.policy import TESTED_AGNOS, os_download_allowed, own_branch
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.common.hardware import AGNOS, HARDWARE
 
@@ -214,6 +214,8 @@ def handle_agnos_update() -> None:
   cloudlog.info(f"AGNOS version check: {cur_version} vs {updated_version}")
   if cur_version == updated_version:
     return
+  if updated_version not in TESTED_AGNOS:  # WhiskersPilot: fetch_update holds these back before the checkout, this is the second lock
+    raise RuntimeError(f"AGNOS {updated_version} isn't tested on a comma 3X")
 
   # prevent an openpilot getting swapped in with a mismatched or partially downloaded agnos
   set_consistent_flag(False)
@@ -231,6 +233,12 @@ def new_os_version(path: str) -> str | None:
   """WhiskersPilot: the AGNOS version the fetched update needs, if this device doesn't have it."""
   found = re.search(r'AGNOS_VERSION="([^"]+)"', run(["git", "show", "FETCH_HEAD:launch_env.sh"], path))
   return found[1] if found is not None and found[1] != HARDWARE.get_os_version() else None
+
+
+def set_os_alerts(untested: str | None = None, held: str | None = None) -> None:
+  """WhiskersPilot: why an update that needs another AGNOS waits, or nothing to clear both."""
+  set_offroad_alert("Offroad_WhiskersOsUntested", untested is not None, extra_text=untested)
+  set_offroad_alert("Offroad_WhiskersOsUpdate", held is not None, extra_text=held)
 
 
 class Updater:
@@ -398,12 +406,14 @@ class Updater:
     git_fetch_output = run(["git", "fetch", "origin", branch], OVERLAY_MERGED)
     cloudlog.info("git fetch success: %s", git_fetch_output)
 
-    # WhiskersPilot: a new AGNOS is only on comma's file server, so such an update waits until the operator allows that download
+    # WhiskersPilot: an AGNOS that isn't tested on a 3X is never offered. A tested one is only on comma's file server, so it waits for the
+    # operator to allow that download
     os_version = new_os_version(OVERLAY_MERGED) if AGNOS else None
-    held = os_version is not None and not os_download_allowed(self.params)
-    set_offroad_alert("Offroad_WhiskersOsUpdate", held, extra_text=os_version)
-    if held:
-      cloudlog.warning(f"update held, it needs AGNOS {os_version}")
+    untested = os_version is not None and os_version not in TESTED_AGNOS
+    held = os_version is not None and not untested and not os_download_allowed(self.params)
+    set_os_alerts(untested=os_version if untested else None, held=os_version if held else None)
+    if untested or held:
+      cloudlog.warning(f"update held, it needs AGNOS {os_version}" + (", which isn't tested on a 3X" if untested else ""))
       return
 
     cloudlog.info("git reset in progress")
@@ -505,7 +515,7 @@ def main() -> None:
         else:
           if updater.newest_is_installed:
             cloudlog.info("skipping fetch, the newest version is installed")
-            set_offroad_alert("Offroad_WhiskersOsUpdate", False)
+            set_os_alerts()
           else:
             updater.fetch_update()
           write_time_to_param(params, "UpdaterLastFetchTime")

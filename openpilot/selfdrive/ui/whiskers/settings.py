@@ -6,8 +6,9 @@ from enum import IntEnum
 import raylib_nb as rl
 
 from openpilot.common.params import Params
-from openpilot.selfdrive.navigation import destinations
-from openpilot.selfdrive.navigation.providers import param_str
+from openpilot.selfdrive.modeld.helpers import knav_path
+from openpilot.selfdrive.navigation import destinations, usual_routes
+from openpilot.selfdrive.navigation.providers import DEFAULT_VALHALLA, param_str, valhalla_address
 from openpilot.selfdrive.navigation.tight_turns import LIMIT_PARAM, angle_limit
 from openpilot.selfdrive.navigation.tile_sources import candidates
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -17,12 +18,14 @@ from openpilot.selfdrive.ui.whiskers.voice_row import VoiceModelRow
 from openpilot.selfdrive.ui.whiskers.nav_text import display_text
 from openpilot.selfdrive.ui.whiskers.research import ResearchLayout, ask, comma_state
 from openpilot.selfdrive.ui.whiskers.setup_card import current_status, draw_steps
+from openpilot.selfdrive.ui.whiskers.trip_preview import PreviewDialog
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import DialogResult, Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
+from openpilot.system.ui.widgets.keyboard import Keyboard
 from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.widgets.list_view import button_item, multiple_button_item, text_item, toggle_item
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
@@ -32,7 +35,8 @@ from openpilot.whiskers.car_state import has_blind_spot_sensors
 from openpilot.whiskers.features import Place
 from openpilot.whiskers.hard_brake import can_brake_harder
 from openpilot.whiskers.lane_change import turn_signals_supported
-from openpilot.whiskers.models import KNAV, MODES, STOCK, normalize_mode
+from openpilot.whiskers.model_guard import ModelGuard
+from openpilot.whiskers.models import KNAV, KNAV_MEMORY, KNAV_STEER, MODES, STOCK, normalize_mode
 from openpilot.whiskers.policy import FORK_NAME, FORK_VERSION, comma_servers_chosen
 
 PROVIDERS = ("auto", "valhalla", "mapbox")
@@ -59,14 +63,25 @@ class NavigationLayout(Widget):
     self._navigation = toggle_item(lambda: tr("Navigation"), lambda: tr("Turn-by-turn directions and the route map."),
                                 self._params.get_bool("NavigationEnabled"), callback=self._on_enabled)
     self._provider = button_item(lambda: tr("Route Provider"), lambda: param_str(self._params, "NavRoutingProvider").upper() or "AUTO",
-                                 lambda: tr("Auto uses Mapbox if a token is set, otherwise the public OpenStreetMap router (Valhalla). " +
-                                            "Your position and destination are sent to the provider."), callback=self._on_provider)
+                                 lambda: tr("Auto and Mapbox use Mapbox, with live traffic, if a token is set, and the free OpenStreetMap router " +
+                                            "(Valhalla) if there is none or it fails. Valhalla asks only the route server below. Your position and " +
+                                            "destination are sent to the provider."), callback=self._on_provider)
+    self._server = button_item(lambda: tr("Route Server"), lambda: tr("CHANGE"), self._server_description, callback=self._on_server,
+                               enabled=lambda: may_type())
     self._maps = text_item(lambda: tr("Map Tiles"), lambda: self._map_source,
-                           lambda: tr("Offline maps are used when a .pmtiles file is in /data/media/0/navigation. See docs/whiskerspilot/NAVIGATION.md."))
+                           lambda: tr("Offline maps are used when a .pmtiles file is in /data/media/0/navigation. Speed limits, stops and offline address " +
+                                      "search need a .details.sqlite file beside it, see docs/whiskerspilot/MAP-DETAILS.md."))
+    self._preview = button_item(lambda: tr("Preview the Trip"), lambda: tr("SHOW"), lambda: tr(
+      "The whole way on a map before you drive it: distance, arrival, turns the car may not make, tolls, other ways, and roadwork and weather " +
+      "if that is on. Only while the car is stopped."), callback=lambda: gui_app.push_widget(PreviewDialog(self._params)),
+      enabled=lambda: ui_state.navigation_enabled and ui_state.nav_destination_set and may_type())
+    self._forget = button_item(lambda: tr("Usual Routes"), lambda: tr("FORGET"),
+                               lambda: tr("Deletes the ways that were learned from your drives. Nothing else is deleted."), callback=self._on_forget)
     self._features = FeatureItems(Place.NAVIGATION, self._params)
     self._voice_model = VoiceModelRow()
-    self._scroller = Scroller([self._destination, self._phone, *self._favorites.values(), self._recent, self._navigation, self._provider, self._maps,
-                               *self._features.items.values(), self._voice_model.item], line_separator=True, spacing=0)
+    self._scroller = Scroller([self._destination, self._preview, self._phone, *self._favorites.values(), self._recent, self._navigation, self._provider,
+                               self._server, self._maps,
+                               *self._features.items.values(), self._voice_model.item, self._forget], line_separator=True, spacing=0)
 
   # destination
   def _destination_title(self) -> str:
@@ -117,6 +132,9 @@ class NavigationLayout(Widget):
     else:
       open_search(lambda p: destinations.set_favorite(self._params, slot, p), self._favorite_title(slot))
 
+  def _on_forget(self):
+    ask(tr("Forget the ways learned from your drives?"), tr("Forget"), usual_routes.forget)
+
   # setup
   def _on_enabled(self, state: bool):
     self._params.put_bool("NavigationEnabled", state, block=True)
@@ -126,6 +144,32 @@ class NavigationLayout(Widget):
     dialog = MultiOptionDialog(tr("Route provider"), list(PROVIDERS), param_str(self._params, "NavRoutingProvider") or "auto")
     dialog._callback = lambda result: self._params.put("NavRoutingProvider", dialog.selection, block=True) if result == DialogResult.CONFIRM else None
     gui_app.push_widget(dialog)
+
+  def _server_description(self) -> str:
+    current = param_str(self._params, "NavValhallaUrl")
+    public = not current or current.rstrip('/') == DEFAULT_VALHALLA
+    return (tr("The free public OpenStreetMap server is used: {}.").format(DEFAULT_VALHALLA.removeprefix("https://")) if public
+            else tr("Your server: {}").format(display_text(current))) + " " + tr(
+      "You can run your own Valhalla server, see docs/whiskerspilot/MAP-DETAILS.md. Leave it empty for the public one.")
+
+  def _on_server(self):
+    keyboard = Keyboard(max_text_size=100, min_text_size=0)
+    keyboard.set_title(tr("Route server"), tr("Address of a Valhalla server, empty for the public one"))
+    current = param_str(self._params, "NavValhallaUrl")
+    keyboard.set_text("" if current.rstrip('/') == DEFAULT_VALHALLA else current)
+
+    def done(result: DialogResult):
+      if result != DialogResult.CONFIRM:
+        return
+      try:
+        url = valhalla_address(keyboard.text)
+      except ValueError:
+        gui_app.push_widget(ConfirmDialog(tr("That is not a server address. Nothing was changed."), tr("OK"), callback=lambda _: None))
+        return
+      self._params.put("NavValhallaUrl", url, block=True) if url else self._params.remove("NavValhallaUrl")
+
+    keyboard.set_callback(done)
+    gui_app.push_widget(keyboard)
 
   def show_event(self):
     super().show_event()
@@ -142,7 +186,13 @@ class NavigationLayout(Widget):
 
 
 class DrivingLayout(Widget):
-  MODEL_LABELS = (tr_noop("Auto"), tr_noop("Stock"), tr_noop("Route"))
+  # each model's name in the row's title, and in the list to choose from
+  MODEL_NAMES = {"auto": (tr_noop("Auto"), tr_noop("Auto: route model while you have a destination")),
+                 STOCK: (tr_noop("Stock"), tr_noop("Stock: never a route model")),
+                 KNAV: (tr_noop("Route Always"), tr_noop("Route model for all driving")),
+                 KNAV_MEMORY: (tr_noop("Newer, Longer Memory"), tr_noop("Auto with comma's newer route model: longer memory")),
+                 KNAV_STEER: (tr_noop("Newer, Steering Only"), tr_noop("Auto with comma's newer route model: route changes steering only"))}
+  NEWER_MODELS = (KNAV_MEMORY, KNAV_STEER)
   TURN_LIMITS = (0, 90, 135, 180)  # degrees at the steering wheel
 
   def __init__(self):
@@ -150,9 +200,9 @@ class DrivingLayout(Widget):
     self._params = Params()
     self._status: dict | None = None
     self._has_map = True
-    self._model = multiple_button_item(
-      lambda: tr("Driving Model"), self._model_description, [lambda label=label: tr(label) for label in self.MODEL_LABELS],
-      MODES.index(self._mode()), button_width=255, callback=self._on_model)
+    self._shown_mode = self._mode()
+    self._model = button_item(lambda: tr("Driving Model") + ": " + tr(self.MODEL_NAMES[self._shown_mode][0]), lambda: tr("CHOOSE"),
+                              self._model_description, callback=self._on_model)
     self._dm = toggle_item(lambda: tr("Driver Monitoring"), lambda: tr(
       "Off in WhiskersPilot: no distraction alerts, lockout, or slowing for an unresponsive driver. You are the only monitor. " +
       "Turn on to use the standard driver monitoring.") + " " + tr(RESTART),
@@ -186,27 +236,54 @@ class DrivingLayout(Widget):
 
   def _model_description(self) -> str:
     return tr("Auto follows the route with comma's experimental route model while a destination is set, and uses the stock model otherwise. " +
-              "The route model can steer into turns and exits, including wrong ones: watch every maneuver. " +
+              "A route model can steer into turns and exits, including wrong ones: watch every maneuver. " +
+              "The newer ones are listed once they are built. Nobody has driven any of them in this car. " +
               "Switching models only happens while WhiskersPilot is disengaged.") + " " + tr(RESTART)
 
   def _model_status(self) -> str:
     if self._status is None:
       return tr("Not run yet")
-    return tr("Ready") if self._status.get("knav_available") else display_text(self._status.get("knav_error") or tr("Unavailable"))
+    if not self._status.get("knav_available"):
+      return display_text(self._status.get("knav_error") or tr("Unavailable"))
+    if self._status.get("choice_error"):
+      return tr("Using the standard one: ") + display_text(self._status["choice_error"])
+    return tr("Ready")
 
-  def _on_model(self, index: int):
-    mode = MODES[index]
+  def _offered(self) -> list[str]:
+    """A newer model is only a choice once it was built on this device (so it runs here), unless it crashed modeld too often."""
+    def usable(model: str) -> bool:
+      try:
+        built = knav_path(model).stat().st_size >= 1024  # smaller: the build's note about why it couldn't
+      except OSError:
+        return False
+      return built and not ModelGuard.gave_up(self._params, model)
+    return [mode for mode in MODES if mode not in self.NEWER_MODELS or mode == self._mode() or usable(mode)]
 
+  def _set_model(self, mode: str):
     def apply(result: DialogResult):
       if result == DialogResult.CONFIRM:
         self._params.put("WhiskersDrivingModel", mode, block=True)
         self._params.remove("WhiskersRouteModelGuard")  # choosing a model gives one that crashed another try
-      self._model.action_item.set_selected_button(MODES.index(self._mode()))
+      self._shown_mode = self._mode()
 
     if mode == KNAV:
       gui_app.push_widget(ConfirmDialog(tr("Use the experimental route model for all driving, even without a route?"), tr("Use It"), callback=apply))
+    elif mode in self.NEWER_MODELS:
+      gui_app.push_widget(ConfirmDialog(tr("Use comma's newer route model on routes? It is an experiment that nobody has driven in this car."),
+                                        tr("Use It"), callback=apply))
     else:
       apply(DialogResult.CONFIRM)
+
+  def _on_model(self):
+    modes = self._offered()
+    names = [tr(self.MODEL_NAMES[mode][1]) for mode in modes]
+    dialog = MultiOptionDialog(tr("Driving model"), names, names[modes.index(self._mode())])
+
+    def chosen(result: DialogResult):
+      if result == DialogResult.CONFIRM:
+        self._set_model(modes[names.index(dialog.selection)])
+    dialog._callback = chosen
+    gui_app.push_widget(dialog)
 
   @staticmethod
   def _strong_braking_description() -> str:
@@ -265,7 +342,7 @@ class DrivingLayout(Widget):
     super().show_event()
     self._status = self._params.get("WhiskersModelStatus")
     self._has_map = bool(candidates(self._params))
-    self._model.action_item.set_selected_button(MODES.index(self._mode()))
+    self._shown_mode = self._mode()
     self._dm.action_item.set_state(self._params.get_bool("WhiskersDriverMonitoring"))
     self._strong_braking.action_item.set_state(self._params.get_bool("WhiskersStrongBraking"))
     self._tight_turns.action_item.set_selected_button(self._turn_limit())
@@ -305,7 +382,8 @@ class SetupLayout(Widget):
     self._params = Params()
     self._os_download = toggle_item(lambda: tr("Operating System Downloads"), lambda: tr(
       "WhiskersPilot updates come from GitHub. Now and then one needs a newer version of comma's operating system, which only comma's file " +
-      "server has. Off: such an update waits and you get a message. On: the device downloads it. Nothing about you or the device is sent along."),
+      "server has. Off: such an update waits and you get a message. On: the device downloads it. Nothing about you or the device is sent along. " +
+      "A version that hasn't been tested on a comma 3X isn't downloaded either way."),
       self._params.get_bool("WhiskersOsDownload"), callback=lambda state: self._params.put_bool("WhiskersOsDownload", state, block=True))
     self._steps = SetupSteps()
     self._features = FeatureItems(Place.SETUP, self._params)
@@ -395,4 +473,4 @@ class WhiskersLayout(Widget):
     self.tabs[self.tab].render(rl.Rectangle(rect.x, rect.y + self.HEADER_HEIGHT, rect.width, rect.height - self.HEADER_HEIGHT))
 
 
-assert MODES == ("auto", STOCK, KNAV)
+assert tuple(DrivingLayout.MODEL_NAMES) == MODES

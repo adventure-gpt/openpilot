@@ -61,8 +61,9 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersLearnedSteering", Place.DRIVING, tr_noop("Learned Steering"), tr_noop(
     "Uses a steering model learned from other Sonatas instead of a simple proportion. It stays close to the standard one."), next_drive=True),
   Feature("WhiskersUnansweredStop", Place.DRIVING, tr_noop("Stop if Nobody Answers"), tr_noop(
-    "When WhiskersPilot asks you to take over and nobody touches the wheel, the pedals or a button for several seconds, it stays in the lane and brakes " +
-    "gently to a stop. Any touch ends it. It can't switch on the hazard lights."), next_drive=True),
+    "If nobody touches the wheel, a pedal or a button for several seconds while \"Are You There?\" or the steering limit warning asks you to take over, " +
+    "WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. Needs openpilot speed control."),
+    next_drive=True),
   Feature("WhiskersDashDistance", Place.DRIVING, tr_noop("Real Distance on the Dash"), tr_noop(
     "Tells the car's own display the real distance to the car ahead. Other systems of the car read the same messages, so leave it off until the " +
     "emergency braking check is done."), next_drive=True, parked=True),
@@ -71,9 +72,10 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersSteerLimitSlowdown", Place.DRIVING, tr_noop("Ease Off When Steering Is at Its Limit"), tr_noop(
     "In a curve where the car's steering motor already gives all it can and that isn't enough, WhiskersPilot slows down a little. It still asks you to " +
     "take over."), next_drive=True),
-  Feature("WhiskersSignalPause", Place.DRIVING, tr_noop("Pause Steering for Your Turn Signal"), tr_noop(
-    "Below this speed your own turn signal pauses the steering, for turning at a corner. It comes back a second after the signal ends."),
-    default=0, choices=((0, tr_noop("Off")), (20, tr_noop("20 mph")), (25, tr_noop("25 mph")), (30, tr_noop("30 mph")))),
+  Feature("WhiskersSignalPause", Place.DRIVING, tr_noop("Pause Steering on Signal"), tr_noop(
+    "Below this speed your own turn signal pauses the steering, for turning at a corner, also at a turn on your route: you steer. Speed control " +
+    "stays on. Steering comes back a second after the signal ends. Below this speed a signal does not start a lane change."),
+    default=0, choices=((0, tr_noop("Off")), (20, tr_noop("20 mph")), (25, tr_noop("25 mph")), (30, tr_noop("30 mph"))), next_drive=True),
   Feature("WhiskersSetSpeedButtons", Place.DRIVING, tr_noop("Work the Car's Own Cruise Control"), tr_noop(
     "With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves and limits."),
     next_drive=True, parked=True, waits_for=tr_noop("It needs a change to the panda's safety code, which isn't part of this version.")),
@@ -83,8 +85,8 @@ FEATURES: tuple[Feature, ...] = (
 
   # *** Alerts ***
   Feature("WhiskersStopAhead", Place.ALERTS, tr_noop("Stop Ahead Warning"), tr_noop(
-    "Warns you when the map shows a stop sign ahead and the car isn't slowing down for it. Traffic lights are only shown, because the map doesn't know " +
-    "their color. It never brakes. A missing sign on the map means nothing."), default=True),
+    "Warns you when the map shows a stop sign ahead and the car isn't slowing down for it, also while you drive by hand. Traffic lights are only shown, " +
+    "because the map doesn't know their color. It never brakes. A missing sign on the map means nothing."), default=True),
   Feature("WhiskersGreenLight", Place.ALERTS, tr_noop("Green Light Chime"), tr_noop(
     "A quiet chime when you stand at a light and the driving model sees that it may go. Look before you drive: it can be wrong.")),
   Feature("WhiskersLeadDeparture", Place.ALERTS, tr_noop("Car Ahead Has Left"), tr_noop(
@@ -93,14 +95,16 @@ FEATURES: tuple[Feature, ...] = (
     "Reminds you once to leave more room when the wipers have run for a while, and warns once when it is close to freezing outside. It changes nothing " +
     "about the driving."), default=True),
   Feature("WhiskersAttentionCheck", Place.ALERTS, tr_noop("Are You There?"), tr_noop(
-    "Asks after a long time in which you haven't touched the wheel, a pedal or a button. Touch the wheel to answer. No camera is involved."),
+    "Asks after a long time engaged in which you haven't touched the wheel, a pedal or a button, and then asks you to take over. Touch the wheel to " +
+    "answer. No camera is involved."),
     default=0, choices=((0, tr_noop("Off")), (30, tr_noop("30 min")), (60, tr_noop("1 h")), (120, tr_noop("2 h")))),
 
   Feature("WhiskersSpeedChime", Place.ALERTS, tr_noop("Chime Over the Speed Limit"), tr_noop(
     "One chime when you have been this much over the speed limit for a few seconds. The limit comes from the map or the car, and either can be wrong."),
     default=0, choices=((0, tr_noop("Off")), (5, tr_noop("5 mph")), (10, tr_noop("10 mph")))),
   Feature("WhiskersChimeVolume", Place.ALERTS, tr_noop("Engage and Disengage Chimes"), tr_noop(
-    "How loud WhiskersPilot tells you that it is on or off. Turning off always makes a sound, and warnings always keep their full volume."),
+    "How loud WhiskersPilot tells you that it is on or off. Off Only drops the sound for turning on. Turning off always makes a sound, and warnings " +
+    "always keep their full volume."),
     default="normal", choices=(("normal", tr_noop("Normal")), ("quiet", tr_noop("Quiet")), ("off_only", tr_noop("Off Only")))),
   # *** Screen ***
   Feature("WhiskersBlindSpotMarks", Place.SCREEN, tr_noop("Blind Spot Marks"), tr_noop(
@@ -115,21 +119,25 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersTirePressure", Place.SCREEN, tr_noop("Tire Pressure"), tr_noop(
     "Shows which tire is low, and nothing while all four are fine."), default=True),
   Feature("WhiskersStopColors", Place.SCREEN, tr_noop("Path Shows Slowing and Stopping"), tr_noop(
-    "The path on the road turns amber while WhiskersPilot slows down, and striped red when it is going to stop."), default=True),
+    "The path on the road turns amber while WhiskersPilot slows down, and striped red when it is going to stop or brakes hard. It shows only when " +
+    "WhiskersPilot controls the speed."), default=True),
   Feature("WhiskersSteeringBar", Place.SCREEN, tr_noop("Steering Effort"), tr_noop(
     "A bar at the bottom shows how much of the car's steering WhiskersPilot is using. When it is full, be ready to steer.")),
-  Feature("WhiskersStoppedTimer", Place.SCREEN, tr_noop("Time at a Stop"), tr_noop("Counts how long the car has been standing.")),
+  Feature("WhiskersStoppedTimer", Place.SCREEN, tr_noop("Time at a Stop"), tr_noop(
+    "Shows under your speed how long you have been standing, after five seconds. Not in park or reverse, and not in the first minute of a drive.")),
   Feature("WhiskersSideView", Place.SCREEN, tr_noop("Side Window on Your Turn Signal"), tr_noop(
-    "Shows the side window as the cabin camera sees it while your turn signal is on. It does not replace looking over your shoulder.")),
+    "Shows the side window as the cabin camera sees it while your turn signal is on. It is no blind spot check: look over your shoulder.")),
   Feature("WhiskersNightScreen", Place.SCREEN, tr_noop("Calm Night Screen"), tr_noop(
-    "In the dark, the screen dims to the speed and the outline after a while without a touch. Every alert, turn or touch brings it back at once.")),
+    "When it is dark, the camera picture fades to a dark screen with the path, the car ahead, your speed and directions. Alerts stay as bright as " +
+    "ever and bring the picture back at once, and so do your turn signal, a turn on your route and a tap on the screen.")),
   Feature("WhiskersLargeText", Place.SCREEN, tr_noop("Larger Text While Driving"), tr_noop(
-    "Bigger speeds, distances and directions on the driving screen.")),
+    "Speeds, distances, directions and alerts on the driving screen are about a quarter larger, where they fit.")),
 
   # *** Navigation ***
   Feature("WhiskersMapInfo", Place.NAVIGATION, tr_noop("Road Details from the Map"), tr_noop(
     "Reads speed limits, stop signs, traffic lights and curves from the map on this device. The speed limit, the stop warning and the curve slowdown need " +
-    "it. Without a map file with these details it does nothing."), default=True),
+    "it. It needs a map details file, see docs/whiskerspilot/MAP-DETAILS.md, and does nothing without one. The map can be wrong or incomplete."),
+    default=True),
   Feature("WhiskersSpokenDirections", Place.NAVIGATION, tr_noop("Spoken Directions"), tr_noop(
     "Says the next turn out loud. An alert always goes first."), default=True),
   Feature("WhiskersPhoneShare", Place.NAVIGATION, tr_noop("Places Shared from Your Phone"), tr_noop(
@@ -143,9 +151,11 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersUsualRoutes", Place.NAVIGATION, tr_noop("Prefer Roads You Really Take"), tr_noop(
     "Uses your own recorded way to a place you often drive to, instead of the router's. The routes stay on your devices.")),
   Feature("WhiskersOfflineSearch", Place.NAVIGATION, tr_noop("Search Without a Connection"), tr_noop(
-    "Finds addresses in the search file on this device when there is no connection. Without such a file it does nothing."), default=True),
+    "Finds addresses in the map details file on this device when there is no connection or the online search finds nothing. It only knows the " +
+    "houses that OpenStreetMap has. Without such a file it does nothing."), default=True),
   Feature("WhiskersFastGps", Place.NAVIGATION, tr_noop("Faster GPS Start"), tr_noop(
-    "Downloads the public orbit data of the GPS satellites over Wi-Fi, so that the first position comes sooner. Nothing about you is sent along.")),
+    "While parked on Wi-Fi, downloads the orbit data of the GPS satellites from Qualcomm, whose chip is in the 3X, so that the first position comes " +
+    "sooner. Qualcomm sees your internet address, and nothing else is sent. The first time it needs a restart of the device.")),
   Feature("WhiskersVoiceCommands", Place.NAVIGATION, tr_noop("Voice Commands"), tr_noop(
     "Listens for \"Whiskers\" and a few commands, such as \"take me home\", once the recognizer below is downloaded. Everything is understood " +
     "on this device, and listening keeps and sends nothing."),
@@ -156,34 +166,42 @@ FEATURES: tuple[Feature, ...] = (
     "Copies your drives to your own WhiskersCloud server while the car is parked. Nothing goes to comma. It needs an address and a token, see " +
     "docs/whiskerspilot/CLOUD.md.")),
   Feature("WhiskersCloudVideo", Place.DRIVES, tr_noop("What the Cloud Gets"), tr_noop(
-    "Small: the short log and the small video of the road, about 100 MB per hour. Full: everything, about 40 times as much."),
+    "Small: the short log and the small video of the road, about 150 MB an hour. Full: the full logs and videos too, more than 10 GB an hour, " +
+    "of which the server only has room for the newest hour or two."),
     default="small", choices=(("small", tr_noop("Small")), ("full", tr_noop("Full")))),
   Feature("WhiskersCloudCellular", Place.DRIVES, tr_noop("Cloud over Cellular"), tr_noop(
     "Also copies while the device has no Wi-Fi. This can use a lot of data."), untried=False),
   Feature("WhiskersBookmarkNotes", Place.DRIVES, tr_noop("Spoken Notes"), tr_noop(
-    "After you tap the flag, the next 15 seconds of sound are kept with the drive as a note. Everybody in the car can be heard on it.")),
+    "After you tap the flag, a tone sounds and the next 20 seconds of sound are kept with the drive as a note, also while microphone recording is " +
+    "off. Everybody in the car can be heard on it."), next_drive=True),
   Feature("WhiskersDriveSummary", Place.DRIVES, tr_noop("Summary After Each Drive"), tr_noop(
-    "Shows how the last drive went on the home screen: time, distance, how much of it WhiskersPilot drove, and every take-over."), default=True),
+    "Shows how the last drive went on the home screen: time, distance, how much of it WhiskersPilot drove, take-overs, hard braking and warnings."),
+    default=True, next_drive=True),
   Feature("WhiskersAutoClip", Place.DRIVES, tr_noop("Keep Hard Moments"), tr_noop(
-    "Keeps the drive's video when the device feels a hard jolt or the car brakes very hard, so that it isn't deleted when the storage is full."), default=True),
+    "Keeps the video around a hard jolt, very hard braking, a warning or a sudden take-over for longer when the storage is full: up to an hour of " +
+    "it. What you bookmarked or kept yourself always comes first."), default=True, next_drive=True),
   Feature("WhiskersWheelBookmark", Place.DRIVES, tr_noop("Bookmark with the Wheel"), tr_noop(
     "The lane-keeping button on the steering wheel marks the moment and keeps that part of the drive, like the flag on the screen. The car may also " +
     "switch its own lane keeping with it."), default=True),
   Feature("WhiskersBlindTest", Place.DRIVES, tr_noop("Blind Comparison"), tr_noop(
-    "Picks one of two comfort settings for each drive without telling you, and asks for a mark at the end. Only for comfort, never for safety."),
+    "Picks one of two comfort settings for each drive without telling you, and asks for a thumb up or down afterwards. The result shows after every " +
+    "ten rated drives. Distance compares the Relaxed personality's two following distances and only counts drives made in Relaxed " +
+    "from start to end, Stops compares Smoother Stops off and on. Both need WhiskersPilot's gas and brake."),
     default="", choices=(("", tr_noop("Off")), ("gap", tr_noop("Distance")), ("stops", tr_noop("Stops"))), parked=True),
 
   # *** Setup ***
   Feature("WhiskersSettingsBackup", Place.SETUP, tr_noop("Back Up Settings"), tr_noop(
-    "Includes your settings, favorites and calibration in the copies on your computer and in your own cloud. Keys and tokens are left out."), default=True),
+    "Includes your settings and calibration in the copies on your computer and in your own cloud. Favorites and places only go to your computer. Keys " +
+    "and tokens are left out."), default=True, untried=False),
   Feature("WhiskersSafeStart", Place.SETUP, tr_noop("Standard Settings After Failed Starts"), tr_noop(
     "If WhiskersPilot fails to start three times in a row, it starts with the standard settings, keeps yours aside and tells you."), default=True),
   Feature("WhiskersPhoneSettings", Place.SETUP, tr_noop("Settings on the Phone Page"), tr_noop(
-    "Lets a paired phone change the switches in these tabs. Tokens, driver monitoring, Stronger Emergency Braking and comma's servers stay here."),
+    "Lets a paired phone change the switches in these tabs, those under Driving only while the car is off. Tokens, the microphone, access from " +
+    "other networks, lane changes, driver monitoring, Stronger Emergency Braking and comma's servers stay here."),
     default=True, untried=False),
   Feature("WhiskersShutdownHours", Place.SETUP, tr_noop("Shut Down When Parked"), tr_noop(
-    "How long the 3X stays on after you park. It always shuts down before the car's battery gets low. A short time also ends copying drives to your " +
-    "computer or cloud."), default=30, untried=False,
+    "How long the 3X stays on after you park. It always shuts down before the car's battery gets low. A copy of your drives that is running keeps it " +
+    "on, but a short time leaves less room to start one."), default=30, untried=False,
     choices=((1, tr_noop("1 h")), (3, tr_noop("3 h")), (8, tr_noop("8 h")), (30, tr_noop("30 h")))),
   Feature("WhiskersHealthPage", Place.SETUP, tr_noop("Health Page"), tr_noop(
     "One page on your phone that says whether all is well: storage, temperature, version, errors, GPS and the last copy."), default=True),

@@ -1,0 +1,206 @@
+"""The calm night screen, the larger text and the colors: the decisions, without a screen. The drawing is checked by ui_shots.py."""
+import importlib.util
+import unittest
+
+import numpy as np
+
+from openpilot.cereal import messaging
+from openpilot.common.params import Params
+from openpilot.common.prefix import OpenpilotPrefix
+from openpilot.selfdrive.ui.whiskers import large_text, night
+from openpilot.tools.whiskers import color_check
+
+FRAME = 0.05  # 20 frames a second
+
+
+class Messages:
+  """What read_inputs looks at, as a SubMaster gives it."""
+
+  def __init__(self, stale=(), invalid=()):
+    self.data = {name: getattr(messaging.new_message(name), name) for name in ('whiskersCarState', 'carState', 'navInstruction')}
+    self.alive = {name: name not in stale for name in self.data}
+    self.valid = {name: name not in invalid for name in self.data}
+
+  def __getitem__(self, name):
+    return self.data[name]
+
+
+class TestDarkness(unittest.TestCase):
+  def run_for(self, darkness, seconds, lights='unknown', light=0.0, start=0.0):
+    steps = round(seconds / FRAME)
+    for i in range(steps):
+      darkness.update(lights, light, start + i * FRAME)
+    return start + steps * FRAME
+
+  def test_the_headlights_come_first(self):
+    assert night.Darkness.evidence('on', 40.) is True and night.Darkness.evidence('on', -1.) is True
+    assert night.Darkness.evidence('off', 0.) is False
+    assert night.Darkness.evidence('on', 90.) is False, "lights on in the rain by day"
+    assert night.Darkness.evidence('unknown', 0.) is True and night.Darkness.evidence('unknown', 90.) is False
+    assert night.Darkness.evidence('unknown', 15.) is None and night.Darkness.evidence('unknown', -1.) is None
+
+  def test_it_takes_a_while_and_an_underpass_does_not_count(self):
+    d = night.Darkness()
+    t = self.run_for(d, 3., light=90.)
+    t = self.run_for(d, night.ENTER_AFTER - 1, light=0., start=t)  # under a bridge
+    t = self.run_for(d, 1., light=90., start=t)
+    t = self.run_for(d, night.ENTER_AFTER - 1, light=0., start=t)
+    assert not d.dark
+    t = self.run_for(d, 2., light=0., start=t)
+    assert d.dark
+    t = self.run_for(d, night.LEAVE_AFTER - 1, light=90., start=t)  # a lit junction
+    assert d.dark
+    self.run_for(d, 2., light=90., start=t)
+    assert not d.dark
+
+  def test_in_between_changes_nothing(self):
+    d = night.Darkness()
+    t = self.run_for(d, 20., light=15.)
+    assert not d.dark
+    t = self.run_for(d, 20., light=0., start=t)
+    self.run_for(d, 20., light=15., start=t)
+    assert d.dark
+
+  def test_nothing_to_go_by_shows_the_picture(self):
+    d = night.Darkness()
+    t = self.run_for(d, 20., light=0.)
+    self.run_for(d, FRAME, light=-1., start=t)
+    assert not d.dark
+
+  def test_a_gap_starts_the_waiting_again(self):
+    d = night.Darkness()
+    d.update('on', 0., 0.)
+    d.update('on', 0., 100.)  # the settings were open
+    assert not d.dark
+
+
+class TestNightScreen(unittest.TestCase):
+  def setUp(self):
+    self.prefix = OpenpilotPrefix()
+    self.prefix.__enter__()
+    self.addCleanup(self.prefix.__exit__, None, None, None)
+    self.params = Params()
+    self.screen = night.NightScreen(self.params)
+    self.t = 0.0
+
+  def run_for(self, seconds, lights='on', light=0.0, alert=False, signal=False, turn=False):
+    for _ in range(max(round(seconds / FRAME), 1)):
+      self.t += FRAME
+      self.screen.update(lights, light, alert, signal, turn, self.t)
+    return self.screen.level
+
+  def turn_on(self):
+    self.params.put_bool("WhiskersNightScreen", True, block=True)
+
+  def test_off_by_default(self):
+    assert self.run_for(60.) == 0.0
+
+  def test_fades_in_the_dark(self):
+    self.turn_on()
+    assert self.run_for(night.ENTER_AFTER - 1) == 0.0
+    assert 0 < self.run_for(2.) < 1
+    assert self.run_for(3.) == 1.0
+
+  def test_off_again_at_once(self):
+    self.turn_on()
+    self.run_for(20.)
+    self.params.put_bool("WhiskersNightScreen", False, block=True)
+    assert self.run_for(1.1) == 0.0
+
+  def test_an_alert_is_on_the_picture_in_the_same_frame(self):
+    self.turn_on()
+    assert self.run_for(20.) == 1.0
+    assert self.run_for(FRAME, alert=True) == 0.0
+    assert self.run_for(night.ALERT_HOLD - 0.5) == 0.0
+    assert self.run_for(5.) == 1.0
+
+  def test_signal_turn_and_tap_bring_the_picture_back(self):
+    self.turn_on()
+    for how in ('signal', 'turn', 'tap'):
+      assert self.run_for(30.) == 1.0, how
+      if how == 'tap':
+        assert self.screen.tap(self.t), "the first touch only wakes"
+        assert self.run_for(1.) == 0.0
+        assert not self.screen.tap(self.t), "the next one does what a touch does"
+        assert self.run_for(night.TAP_HOLD - 1) == 0.0
+      else:
+        assert self.run_for(1., **{how: True}) == 0.0, how
+
+  def test_a_new_drive_starts_with_the_picture(self):
+    self.turn_on()
+    self.run_for(20.)
+    self.screen.reset()
+    assert self.screen.level == 0.0 and self.run_for(1.) == 0.0
+
+
+class TestInputs(unittest.TestCase):
+  def test_from_messages(self):
+    sm = Messages()
+    sm['whiskersCarState'].headlights = 'on'
+    sm['carState'].leftBlinker = True
+    sm['navInstruction'].maneuverDistance, sm['navInstruction'].maneuverType = 120., 'turn'
+    assert night.read_inputs(sm) == ('on', True, True)
+    sm['navInstruction'].maneuverDistance = 3000.
+    assert night.read_inputs(sm) == ('on', True, False)
+
+  def test_stale_or_invalid_says_nothing(self):
+    for kind in ('stale', 'invalid'):
+      sm = Messages(**{kind: ('whiskersCarState', 'carState', 'navInstruction')})
+      sm['whiskersCarState'].headlights, sm['carState'].rightBlinker, sm['navInstruction'].maneuverDistance = 'on', True, 50.
+      assert night.read_inputs(sm) == ('unknown', False, False), kind
+
+
+class TestCameraColor(unittest.TestCase):
+  def test_darkens_by_level(self):
+    curve = np.arange(1280, dtype=np.int64).clip(0, 255).astype(np.uint8)
+    same, saturation = night.camera_color(curve, 1.0, 0.0)
+    assert same is curve and saturation == 1.0
+    half, calm = night.camera_color(curve, 1.0, 0.5)[0], night.camera_color(curve, 1.0, 1.0)[0]
+    assert half.dtype == np.uint8 and curve.mean() > half.mean() > calm.mean() > 0
+
+
+class TestLargeText(unittest.TestCase):
+  def test_setting(self):
+    with OpenpilotPrefix():
+      large_text.refresh()
+      assert not large_text.on() and large_text.size(80) == 80
+      Params().put_bool("WhiskersLargeText", True, block=True)
+      large_text.refresh()
+      assert large_text.on() and large_text.size(80) == 100
+    large_text.refresh()
+
+  def test_fit(self):
+    assert large_text.fit(100, 300, 400) == 100
+    assert large_text.fit(100, 500, 400) == 80
+
+
+class TestColors(unittest.TestCase):
+  def test_every_pair_is_readable_and_states_differ(self):
+    table, failures = color_check.check(color_check.load())
+    assert not failures, "\n".join(failures)
+    assert len(table) > 40
+
+  def test_the_check_notices(self):
+    colors = color_check.load()
+    colors["theme.TEXT"] = colors["theme.PANEL"]
+    assert color_check.check(colors)[1]
+    self.assertAlmostEqual(color_check.contrast((0, 0, 0, 255), (255, 255, 255, 255)), 21., places=3)
+
+
+@unittest.skipUnless(importlib.util.find_spec("raylib_nb"), "needs the built UI")
+class TestLayoutCheck(unittest.TestCase):
+  def test_finds_what_does_not_fit(self):
+    from openpilot.tools.whiskers.layout_check import Box, LayoutCheck, Text
+    check = LayoutCheck(1000, 500)
+    check._on_rect(100, 100, 200, 80, 255)
+    box = Box(90, 120, 300, 40)
+    check._texts.append(Text("too wide for the button", box, box, check._rects[0]))
+    check._texts.append(Text("on top of it", box, box, None))
+    check._on_rect(350, 100, 100, 80, 255)
+    found = " ".join(check.check("screen"))
+    assert "sticks out" in found and "overlaps" in found and "drawn over" in found
+    assert not LayoutCheck(1000, 500).check("empty")
+
+
+if __name__ == "__main__":
+  unittest.main()

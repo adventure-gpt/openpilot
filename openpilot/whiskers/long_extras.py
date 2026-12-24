@@ -1,0 +1,50 @@
+"""What controlsd adds for Smoother Stops and Real Distance on the Dash (WhiskersPilot).
+
+Both need radarState, which controlsd only subscribes to when one of them is on. With both off nothing here runs and the messages controlsd and card
+send are the same as before. A part that fails is left out for the rest of the drive.
+"""
+from __future__ import annotations
+
+from openpilot.common.params import Params
+from openpilot.common.swaglog import cloudlog
+from openpilot.whiskers import dash_distance, features
+from openpilot.whiskers.smooth_stops import SmoothStops, lead_is_close
+
+
+class LongExtras:
+  def __init__(self, CP, params: Params):
+    ours = CP.brand == "hyundai" and CP.openpilotLongitudinalControl
+    self.smooth = SmoothStops() if ours and features.on(params, "WhiskersSmoothStops") else None
+    self.dash = ours and features.on(params, "WhiskersDashDistance")
+
+  @property
+  def services(self) -> list[str]:
+    return ["radarState"] if self.smooth is not None or self.dash else []
+
+  def accel(self, sm, CS, wanted: float, active: bool) -> float:
+    """active: openpilot controls the speed now."""
+    if self.smooth is None:
+      return wanted
+    try:
+      if not active:
+        self.smooth.reset()
+        return wanted
+      known = sm.alive['radarState'] and sm.valid['radarState'] and sm.alive['longitudinalPlan']
+      lead = sm['radarState'].leadOne
+      close = not known or (lead.present and lead_is_close(lead.dRel, -lead.vRel))
+      plan = sm['longitudinalPlan']
+      return self.smooth.update(CS.vEgo, wanted, plan.aTarget, plan.fcw, close)
+    except Exception:
+      cloudlog.exception("smooth stops failed, and are off for this drive")
+      self.smooth = None
+      return wanted
+
+  def hud(self, sm, hud) -> None:
+    if not self.dash:
+      return
+    try:
+      if sm.alive['radarState'] and sm.valid['radarState']:
+        dash_distance.fill(hud, sm['radarState'])
+    except Exception:
+      cloudlog.exception("the dash distance failed, and is off for this drive")
+      self.dash = False

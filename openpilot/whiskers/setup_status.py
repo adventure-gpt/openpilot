@@ -136,9 +136,9 @@ def calibration_step(params: Params) -> Step:
 
 
 def model_built() -> bool:
-  from openpilot.selfdrive.modeld.helpers import knav_pkl_path
+  from openpilot.selfdrive.modeld.helpers import knav_path
   try:
-    return knav_pkl_path().stat().st_size >= 1024  # smaller: the build's note about why it couldn't
+    return knav_path().stat().st_size >= 1024  # smaller: the build's note about why it couldn't
   except OSError:
     return False
 

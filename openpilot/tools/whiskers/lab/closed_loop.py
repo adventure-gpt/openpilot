@@ -35,7 +35,7 @@ from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
 from openpilot.selfdrive.navigation.odin import encode_nav_instruction
 from openpilot.selfdrive.navigation.pmtiles import PMTiles
 from openpilot.selfdrive.navigation.renderer import MapRenderer
-from openpilot.selfdrive.navigation.route import METERS_PER_DEGREE, RouteTracker
+from openpilot.selfdrive.navigation.route import HEADING_HALF_WINDOW, METERS_PER_DEGREE, RouteTracker
 from openpilot.selfdrive.navigation.tiles import RemoteTiles
 from openpilot.tools.whiskers.lab.driver import DEFAULT_ACTION_T, OnnxDriver, video_planes, wrap_degrees
 from openpilot.tools.whiskers.lab.route_eval import CONTEXT, MODELS, routes_for, video
@@ -158,7 +158,7 @@ def drive(model: OnnxDriver, renderer: MapRenderer, prepared, route: np.ndarray 
   seg, track, begin, start, end, context, raw = prepared
   cameras = [Reproject(seg.rpy, seg.cameras.narrow_road.intrinsics, False, *seg.size),
              Reproject(seg.rpy, (seg.cameras.wide_road if seg.has_wide else seg.cameras.narrow_road).intrinsics, True, *seg.size)]
-  tracker = RouteTracker(route) if route is not None else None
+  tracker = RouteTracker(route, float(model.metadata.get("nav_heading_half_window", HEADING_HALF_WINDOW))) if route is not None else None
   mode, include_destination = model.metadata.get("nav_distance_mode", "linear"), model.metadata.get("nav_include_destination") == "1"
 
   def nav(position):

@@ -11,6 +11,8 @@ from openpilot.selfdrive.navigation.providers import (RouteRequest, RoutingError
                                                       param_str)
 from openpilot.selfdrive.navigation.route import along_path, local_meters
 from openpilot.selfdrive.navigation.tight_turns import CarShape, RouteTurns, angle_limit
+from openpilot.selfdrive.navigation import usual_routes
+from openpilot.whiskers import features
 
 REROUTE_DISTANCE = 25
 MANEUVER_TRANSITION_THRESHOLD = 10
@@ -67,6 +69,9 @@ class RouteEngine:
     self.traveled = 0.0  # WhiskersPilot: meters driven since the last fix
 
     self.nav_destination = None
+    self.via = None  # WhiskersPilot: of the destination, a way chosen in the trip preview
+    self.routed_for = None  # WhiskersPilot: the destination that has had its first route
+    self.recorder: usual_routes.TripRecorder | None = None  # WhiskersPilot: only while the usual routes setting is on
     self.step_idx = None
     self.route = None
     self.route_geometry = None  # an (n, 2) array of (longitude, latitude) per step
@@ -91,6 +96,7 @@ class RouteEngine:
       self.last_position, self.last_bearing = (gps.longitude, gps.latitude), gps.bearingDeg
       if self.sm.frame % POSITION_SAVE_PERIOD == 0:
         self.params.put("NavLastPosition", {'latitude': gps.latitude, 'longitude': gps.longitude})
+      self.record_drive(gps)
     route = self.route
     try:
       self.recompute_route(gps_ok=source is not None)
@@ -101,6 +107,19 @@ class RouteEngine:
     if self.route is not route or self.sm.frame % ROUTE_RESEND_PERIOD == 0:
       self.send_route()
 
+  def record_drive(self, gps):
+    """WhiskersPilot: for the usual routes. Nothing that goes wrong with it may reach the route."""
+    try:
+      # while there is none, every second, so that the last drive is filed before the first route asks for it
+      if self.recorder is None or self.sm.frame % POSITION_SAVE_PERIOD == 0:
+        on = features.on(self.params, "WhiskersUsualRoutes")
+        self.recorder = (self.recorder or usual_routes.TripRecorder()) if on else None
+      if self.recorder is not None:
+        self.recorder.add(gps.latitude, gps.longitude)
+    except Exception as e:
+      cloudlog.error(f"usual routes: recording failed ({type(e).__name__})")
+      self.recorder = None
+
   def recompute_route(self, gps_ok: bool):
     if self.last_position is None:
       return
@@ -108,9 +127,11 @@ class RouteEngine:
     destination = self.params.get("NavDestination")
     if destination is None:
       self.clear_route()
+      self.routed_for = None
       self.set_status("idle", [])
       self.recompute_hold = 0
       return
+    via = destination.get('via')
     new_destination = (destination['longitude'], destination['latitude'])
 
     # Don't recompute when GPS drifts in tunnels
@@ -118,8 +139,9 @@ class RouteEngine:
       return
 
     self.recompute_hold -= 1
-    if (self.should_recompute() or new_destination != self.nav_destination) and self.recompute_hold <= 0:
+    if (self.should_recompute() or new_destination != self.nav_destination or (via != self.via and self.step_idx is not None)) and self.recompute_hold <= 0:
       self.recompute_hold = RECOMPUTE_HOLD
+      self.via = via
       self.calculate_route(new_destination)
       self.reroute_counter = 0
 
@@ -133,11 +155,21 @@ class RouteEngine:
       lang = lang.replace('main_', '')
 
     request = RouteRequest(self.last_position, destination, self.last_bearing, lang)
+    # WhiskersPilot: a chosen or usual way is for the first route to a destination only. After a missed turn, the router's own
+    first = self.routed_for != (destination, str(self.via))
+    chosen = usual_routes.chosen_via(self.via) if first else ()
     providers = make_providers(param_str(self.params, "NavRoutingProvider"), self.mapbox_token, param_str(self.params, "NavValhallaUrl"))
     errors = []
     for provider in providers:
       try:
-        steps = provider.route(request)
+        try:
+          steps = provider.route(RouteRequest(request.origin, request.destination, request.bearing, request.language, via=chosen) if chosen else request)
+        except RoutingError:
+          if not chosen:
+            raise
+          steps = provider.route(request)
+        if first and self.via is None and features.on(self.params, "WhiskersUsualRoutes"):  # an empty list: the router's own was chosen
+          steps = usual_routes.prefer(provider, request, steps)
       except RoutingError as e:
         cloudlog.event("route request failed", provider=provider.name, error=str(e))
         errors.append(str(e))
@@ -151,6 +183,7 @@ class RouteEngine:
       self.route_lanes = RouteLanes(self.route, self.route_geometry)
       self.route_turns = RouteTurns(self.route, self.route_geometry, CarShape.read(self.params))
       self.step_idx = 0
+      self.routed_for = (destination, str(self.via))
       self.provider = provider.name
       self.set_status("routing", errors)
       return

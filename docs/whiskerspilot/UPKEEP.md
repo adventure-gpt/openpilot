@@ -1,0 +1,82 @@
+# Upkeep: safe start, health page, settings copies, memory, power cuts, GPS
+
+Ideas 26, 30, 31, 40, 41 and 43 of [IDEAS.md](IDEAS.md). Checked off the car with tests; none of it has been driven. Every switch is in
+Settings, Whiskers.
+
+## Standard settings after three failed starts (Setup, on)
+
+`whiskers/safe_start.py`. Counted, each in a row: starts after which a process died within 90 seconds or WhiskersPilot didn't get that far, and
+drives in whose first two minutes a process that driving needs died. A restart or shutdown that you asked for doesn't count, and neither does a
+short drive without trouble. A power cut in the first 90 seconds does count, so three of those in a row also lead here.
+
+After three, at the next start or drive, the switches of the Whiskers tabs, the driving model choice and the lane change options go back to their
+defaults. Driver monitoring, longitudinal control, navigation, braking, tokens and destinations stay as they are. The home screen says so, with
+**Put My Settings Back** and **Keep Standard Settings**. It runs from `launch_chffrplus.sh`, before manager. It never restarts anything, so it
+can't loop.
+
+It can't help if the fault isn't a setting, or if a process hangs instead of dying.
+
+## Health page (Setup, on)
+
+`http://<the 3X>:8082/health`, linked from the navigation page; the same pairing code. It needs the phone page, so navigation and Settings on the
+phone have to be on. Twelve lines in green, amber or red. **Make a package for the agent** builds a zip: versions, the page's lines, settings,
+the last warnings and errors, and the records of the last five drives. It lists what is in it and what is left out. Keys, places, Wi-Fi names,
+network addresses, the VIN and the serial number are removed, and tests plant each of them to check. Messages of the parts that handle places
+(navigation, the screen, voice) are left out entirely; only where they happened stays. Look at the zip before you send it anywhere public.
+
+The radar line counts objects from the next recorded drive on.
+
+## Copies of your settings (Setup, on)
+
+The 3X writes `/data/whiskers_settings_backup.json` within ten seconds of a change. The desktop sync (`dashcam_sync.py`, install it again to get
+this) takes a copy with every run into `~/.config/whiskerspilot/settings`. By hand, from the PC:
+
+```
+python openpilot/tools/whiskers/device.py settings save               # --with-secrets: keys and tokens too, in a file of its own
+python openpilot/tools/whiskers/device.py settings list
+python openpilot/tools/whiskers/device.py settings diff
+python openpilot/tools/whiskers/device.py settings restore            # --calibration only if the mount hasn't moved
+python openpilot/tools/whiskers/device.py settings restore "secret settings 2026-12-24 18.00.00.json"
+```
+
+Within three days of a new installation, `restore` takes the newest copy from before it, so that the fresh settings copied since don't win.
+Favorites and places are only in the copies on your computer, never in the cloud or the health package. What is read and filtered is decided in one
+place, `whiskers/cloud_settings.py`. Driver monitoring and everything about comma's servers is never restored.
+
+## Memory
+
+[MEMORY.md](MEMORY.md) has the table of what runs on the 3X. `memory_report.py` makes it again (it only reads); `test_memory.py` limits what each of
+this fork's processes adds by being started.
+
+## Power cuts
+
+Drive records, the settings copy and the failed-start count are written with fsync before the rename. `test_power_cut.py` kills the writers at random
+moments and gives every reader half files. That found two faults, both fixed: drive records weren't synced before they replaced the old one, and a
+spoiled `comma.jsonl` could not be read at all.
+
+What a test can't show is what the storage does. At the desk, with the plug in hand:
+
+```
+python openpilot/tools/whiskers/power_cut_check.py           # says what it would do
+python openpilot/tools/whiskers/power_cut_check.py --run
+```
+
+It needs the 3X to be recording for the video part. Not yet run on the 3X.
+
+One weakness is left, in comma's update swap (`launch_chffrplus.sh`): power lost between its two renames would leave no `/data/openpilot`. The window
+is a fraction of a second, only at a start that installs an update.
+
+## Faster GPS start (Navigation, off)
+
+The 3X has no u-blox: there is no `/dev/ttyHS0`, and the receiver is the one in its Quectel EG25-G modem (firmware `EG25GGBR07A08M2G`). Upstream
+handed it Qualcomm's assistance data until April 2026, and dropped that together with ModemManager. With the switch on:
+
+* parked on Wi-Fi (not metered), `xtra2.bin` (about 35 kB) is downloaded from `xtrapath1.izatcloud.net`, at most daily. Qualcomm sees your
+  internet address.
+* before the GPS starts, it is uploaded to the modem and injected with `AT+QGPSXTRADATA`. The first time, the assistance has to be switched on,
+  which the modem takes over after a restart.
+
+**Not tried on the modem**: the 3X was only read. The Health page's GPS line and the `WhiskersGpsAid` setting show what the modem answered and how long
+the last first fix took, which is noted with the switch off too. Compare a few cold starts with and without; if it is under 30 seconds without, leave
+it off. The receiver keeps its last position itself, and its commands have no way to give it one; the time is already set by openpilot when the clock
+is right.

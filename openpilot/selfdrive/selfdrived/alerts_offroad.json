@@ -52,6 +52,11 @@
     "text": "Uploads ignored. Uploads are being ignored due to a potential safety policy violation. Contact comma.ai/support if you believe this was made in error.",
     "severity": 1
   },
+  "Offroad_WhiskersOsUntested": {
+    "text": "Update not offered. It needs version %1 of comma's operating system, which hasn't been tested on a comma 3X. Keep using the version you have.",
+    "severity": 0,
+    "_comment": "WhiskersPilot. Set extra field to the AGNOS version"
+  },
   "Offroad_WhiskersOsUpdate": {
     "text": "Update waiting. It needs version %1 of comma's operating system, which only comma's file server has. To allow the download, turn on Operating System Downloads in Settings, Whiskers. Then check for updates in Settings, Software.",
     "severity": 0,
@@ -61,6 +66,11 @@
     "text": "Your last drive wasn't recorded completely. Missing: %1.",
     "severity": 0,
     "_comment": "WhiskersPilot. Set extra field to the minutes and files"
+  },
+  "Offroad_WhiskersSafeStart": {
+    "text": "WhiskersPilot failed to start several times in a row, so it is using the standard settings for the extra features. Your settings are kept.",
+    "severity": 0,
+    "_comment": "WhiskersPilot. The text on the screen is the one that whiskers/safe_start.py writes"
   },
   "Offroad_WhiskersStorage": {
     "text": "The storage is full of drives kept for research. The oldest ones are losing their full-size video. Copy them to your computer, then release them.",

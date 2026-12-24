@@ -88,6 +88,11 @@ def os_download_allowed(params: Params | None = None) -> bool:
   return params.get_bool("WhiskersOsDownload")
 
 
+# The versions of comma's operating system that were seen to run this fork on a comma 3X. The updater offers no other, also with the download allowed:
+# a new system is built for the comma four first, and a 3X that can't run it has to be reflashed by hand. Add a version once it has run on the 3X.
+TESTED_AGNOS = ("20.8",)
+
+
 def own_branch(name: str) -> bool:
   """Branches offered on the device. The GitHub fork also has comma's, and those use comma's servers."""
   return name == FORK_BRANCH or name.startswith(FORK_BRANCH + "-")

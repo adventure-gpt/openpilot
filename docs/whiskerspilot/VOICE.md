@@ -42,7 +42,7 @@ Say "Whiskers" and, within four seconds:
 |---|---|
 | take me home / take me to work | the saved destination is set |
 | cancel the route | the route ends |
-| bookmark this | like the flag on the screen |
+| bookmark this | like the flag on the screen (with a spoken note, if Spoken Notes is on) |
 | how far | the distance and time left are said |
 | mute directions, or directions off | no directions until "directions on" or the next drive |
 

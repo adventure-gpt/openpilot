@@ -12,6 +12,7 @@ from openpilot.selfdrive.ui.layouts.onboarding import OnboardingWindow
 from openpilot.selfdrive.ui.body.layouts.onroad import BodyLayout
 from openpilot.selfdrive.ui.whiskers.drives import DrivesLayout
 from openpilot.selfdrive.ui.whiskers.onroad import WhiskersRoadView
+from openpilot.selfdrive.ui.whiskers.wheel_button import WheelButton
 
 
 class MainState(IntEnum):
@@ -48,6 +49,8 @@ class MainLayout(Widget):
 
     # Set callbacks
     self._setup_callbacks()
+    # WhiskersPilot: the wheel's lane-keeping button does what the flag does, also while something covers this screen
+    gui_app.add_nav_stack_tick(WheelButton(self._on_bookmark_clicked).update)
 
     gui_app.push_widget(self)
 
