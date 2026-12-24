@@ -23,7 +23,7 @@ from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.selfdrive.navigation.odin import encode_nav_instruction
 from openpilot.selfdrive.navigation.pmtiles import PMTiles
 from openpilot.selfdrive.navigation.renderer import MapRenderer
-from openpilot.selfdrive.navigation.route import RouteTracker, cumulative_distance
+from openpilot.selfdrive.navigation.route import HEADING_HALF_WINDOW, RouteTracker, cumulative_distance
 from openpilot.selfdrive.navigation.tiles import RemoteTiles
 from openpilot.tools.lib.framereader import FrameReader
 from openpilot.tools.lib.logreader import LogReader
@@ -125,12 +125,12 @@ def renderer() -> MapRenderer:
   return MapRenderer(PMTiles(RemoteTiles(latest_build())))
 
 
-def along_route(seg: CiSegment, mapper: MapRenderer, convention: tuple[str, bool], first: int, last: int):
+def along_route(seg: CiSegment, mapper: MapRenderer, convention: tuple[str, bool, float], first: int, last: int):
   """(nav_map, navigation) per frame for a route that is simply the road driven, with nothing to turn at."""
   route = route_eval.simplify(seg.lonlat[first::4], 3.0)
   end = route_eval.offset(route[-1], headings(seg.lonlat, seg.speed, seg.t)[last - 1], route_eval.BRANCH)
   route = np.vstack((route, end))
-  tracker, length = RouteTracker(route), float(cumulative_distance(route)[-1])
+  tracker, length = RouteTracker(route, convention[2]), float(cumulative_distance(route)[-1])
   out = []
   for f in range(first, last):
     progress = tracker.project(*seg.lonlat[f])
@@ -141,8 +141,10 @@ def along_route(seg: CiSegment, mapper: MapRenderer, convention: tuple[str, bool
   return out
 
 
-def convention(model: OnnxDriver) -> tuple[str, bool]:
-  return model.metadata.get("nav_distance_mode", "linear"), model.metadata.get("nav_include_destination") == "1"
+def convention(model: OnnxDriver) -> tuple[str, bool, float]:
+  """How the model wants its route: distance scale, whether the destination counts, and the map's heading window."""
+  return (model.metadata.get("nav_distance_mode", "linear"), model.metadata.get("nav_include_destination") == "1",
+          float(model.metadata.get("nav_heading_half_window", HEADING_HALF_WINDOW)))
 
 
 def frame_errors(seg: CiSegment, frame: int, outputs: dict) -> dict:
@@ -248,7 +250,8 @@ def turns(models: dict[str, OnnxDriver], out: Path) -> dict:
             key = (condition, *convention(model))
             if key not in rendered:
               rendered[key] = [(m, v.copy()) for m, v in route_eval.nav_frames(
-                mapper, info, condition, change, range(first, last), *convention(model), gps_hz=10.0, advance=True)]
+                mapper, info, condition, change, range(first, last), *convention(model)[:2], gps_hz=10.0, advance=True,
+                heading_window=convention(model)[2])]
             nav = rendered[key]
           outputs, _ = run_model(model, video, nav, set(wanted))
           for k, result in outputs.items():

@@ -1,0 +1,86 @@
+# Route models
+
+comma's newer route models, selectable next to the standard one. Nobody has driven any of them in this car.
+
+## The setting
+
+Settings, Whiskers, Driving, **Driving Model** (param `WhiskersDrivingModel`, default `auto`, applies from the next drive):
+
+| Choice | Value | What drives |
+|---|---|---|
+| Auto | `auto` | The standard route model while there is a route, the stock model otherwise |
+| Stock | `stock` | The stock model only |
+| Route Always | `knav` | The standard route model for all driving |
+| Newer, Longer Memory | `knav_memory` | As Auto, with the newer model below |
+| Newer, Steering Only | `knav_steer` | As Auto, with the newest model below |
+
+A newer one is listed only once it has been built on the device. One that is missing gives way to the standard route model, one that
+crashes modeld does too, and after two crashes it is no longer offered until the software changes. Each model has its own count.
+
+## The models
+
+All from [`k-model`](https://github.com/commaai/openpilot/tree/k-model) of commaai/openpilot, `driving_supercombo.onnx` at that commit,
+MIT like the rest of that repository. The files are Git LFS objects in the same public Hugging Face bucket (`commaai/openpilot-lfs`) as
+every other model here; the device pulls them with its updates, as before. No comma server is contacted.
+
+| Here | Commit, date | comma's name | Size |
+|---|---|---|---|
+| `driving_knav.onnx` (standard) | 986a43c, 2026-12-20 | `intact_10c_s5q_winner` | 65 MB |
+| `driving_knav_memory.onnx` | b49e100, 2026-12-22 | `stage6b_sprintB_final` | 71 MB |
+| `driving_knav_steer.onnx` | 456c968, 2026-12-23 | `stage9_step5_steer_only_ribbon_mici` | 69 MB |
+
+Inputs, the same as the standard route model's: two camera pictures (`new_img`), `desire`, `traffic_convention`, `action_t`, `nav_map`
+(1x1x256x256), `navigation` (47 values), and recurrent state; the memory model keeps one more state (`long_mem`). Outputs: the same
+2196 values, including `plan` and `action`. So modeld feeds all of them the same way. The distance is given as `log1p`, with
+destinations included, to all three.
+
+The one difference outside modeld: the steering-only model was trained with the map headed by 20 m of route behind and ahead instead
+of 50 m. modeld reports the loaded model's window and `mapsd` draws with it.
+
+Its metadata also names two fields of view for the wide camera (`dual_fov_sbig 455,260`) and ends in `mici`, the comma four.
+comma's own branch feeds it the usual 455 picture, and so does this fork. Whether it was meant for the 3X's cameras is not known.
+
+Not taken: the `k-model` commits of 2026-12-15 to 19 (older), and `nav-model-integration`, `behavior-cond-big-model` and
+`newsyncrl-model`, which are for the big model on comma's external GPU, not for the 3X's own.
+
+## Not ported from the k-model branch
+
+- QCOM compiler options (`qcom_opt/`, `QCOM:IR3`): they need upstream's newer tinygrad and model format. They may make every model faster
+  on the 3X; that comes with an upstream sync.
+- A turn request to the model below 20 mph with the signal on, no extra acceleration in turns, and `navd`'s 10 Hz and 15 m timing.
+  These change how the car drives with any model, so each needs its own decision.
+
+## Build and space
+
+scons compiles each on the device after the stock model, one at a time. A failed or missing one leaves a note instead of the model and
+never stops the build. Each newer model is about 70 MB to download and, with its compiled form and git's copy, roughly 200 MB on `/data`.
+
+## Time per frame on the 3X (open)
+
+Parked, with the car off:
+
+```
+ssh -i ~/.ssh/whiskerspilot_3x comma@<3X address> 'cd /data/openpilot && PYTHONPATH=$PWD python openpilot/tools/whiskers/model_timing.py'
+```
+
+It runs every built model through modeld's own code and prints median, 99th percentile and worst time per frame, memory, and the time
+relative to the stock model. It writes nothing. If the screen is off it switches the big CPU cores on for the run and off afterwards.
+Driving adds load it can't see. A route model that takes more than 48 ms for 60 frames in a row is given up for that drive.
+
+## What was measured
+
+@@RESULTS@@
+
+## Still open
+
+- **On the 3X**: that each model compiles for its GPU (CI only compiles them for a CPU), and the time per frame.
+- **On a GPU**, the route-following comparison over many real intersections (comma5k; results stay private, see [LAB.md](LAB.md)):
+
+```
+M=openpilot/selfdrive/modeld/models
+MODELS="knav=$M/driving_knav.onnx memory=$M/driving_knav_memory.onnx steer=$M/driving_knav_steer.onnx"
+python -m openpilot.tools.whiskers.lab.route_eval --turns 60 --out newer --models stock=$M/driving_supercombo.onnx $MODELS
+python -m openpilot.tools.whiskers.lab.closed_loop --turns 40 --models $MODELS
+python -m openpilot.tools.whiskers.lab.lane_check --segments 20 --models stock=$M/driving_supercombo.onnx $MODELS
+```
+- **In the car**: everything about how they drive.
