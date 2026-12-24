@@ -103,6 +103,10 @@ upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openp
 **Master goal (2026-12-24):** finish every idea in the list, plus WhiskersCloud, the eSIM settings UI and the fork survey. Every
 feature gets its own user-facing toggle with a sensible default; car-only checks are staged, not skipped. No partial batches.
 
+**Repository move:** after the active pass, make a proper standalone `adventure-gpt/WhiskersPilot` repository with full git
+history, `main` as default, the installer branch, Actions, issues and a proper README. Keep `upstream` for commaai sync and the old
+fork as an archive/redirect. Do not change remotes while agents are still pushing branches.
+
 1. Day zero, in the order of DAY-ZERO.md, and send the logs back. The modes in RESEARCH-LOGGING.md set up its first two drives.
 2. **Private WhiskersCloud** on the Oracle Always Free instance: our own cloud for drive uploads, a web viewer and remote access, with no comma-ban concern. Custom cloud first; comma-connect compatibility an optional later addition. A free Tailscale sign-in is needed for private access.
 3. **Fork survey:** look through the other openpilot forks and plugins (sunnypilot, frogpilot, and any others worth checking) for features worth borrowing. Rank each by value, code cost, license/attribution, interaction with the no-comma rule and panda safety, and whether it needs the car. Do not blindly adopt the items already rejected in IDEAS.md. Produce a candidates report and shortlist.
