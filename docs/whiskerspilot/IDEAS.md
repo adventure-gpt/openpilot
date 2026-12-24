@@ -27,11 +27,11 @@ the car later; the tag then says both. Nothing here needs new hardware. Everythi
 | 6 | Newer route models | Measured on the 3X: both take 52 to 53 ms of the 50 a frame has, so it doesn't build or offer them. The standard one takes 45 and keeps up | [ROUTE-MODELS](ROUTE-MODELS.md) |
 | 7 | Trial merge with upstream | Built; upstream's `be1122d0c` of 2026-12-23 is merged | [UPSTREAM](UPSTREAM.md) |
 | 8 | Report after every drive, spoken notes | Built. The summary is on, the notes are off | [REPORT](REPORT.md) |
-| 9 | What the car knows, on the screen | Built, on. The green light chime is off | [CAR-INFO](CAR-INFO.md) |
+| 9 | What the car knows, on the screen | Built, on | [CAR-INFO](CAR-INFO.md) |
 | 10 | The phone's share button | Built, on | [SHARING](SHARING.md) |
 | 11 | Factory cruise with button presses | **Staged, your decision**: needs a panda change | [PANDA-OPTIONS](PANDA-OPTIONS.md) |
 | 12 | Slow down for curves on the map | Built, off | [STOP-AHEAD](STOP-AHEAD.md) |
-| 13 | Smoother stops | Built, off | [SMOOTH-STOPS](SMOOTH-STOPS.md) |
+| 13 | Smoother stops | Built, on | [SMOOTH-STOPS](SMOOTH-STOPS.md) |
 | 14 | Rain and ice | Built, on. It only reminds | [CAR-INFO](CAR-INFO.md) |
 | 15 | Steering stays on while you brake | **Staged, your decision**: needs a panda change | [PANDA-OPTIONS](PANDA-OPTIONS.md) |
 | 16 | A steering model for the Sonata | Built, off | [SIMULATED-CAR](SIMULATED-CAR.md) |
@@ -46,8 +46,8 @@ the car later; the tag then says both. Nothing here needs new hardware. Everythi
 | 25 | Roadwork and weather | Built, off | [ROAD-INFO](ROAD-INFO.md) |
 | 26 | Faster first GPS fix | Built, off. It uses Qualcomm's public file | [UPKEEP](UPKEEP.md) |
 | 27 | Addresses without a connection | Built, on. It needs the details file | [MAP-DETAILS](MAP-DETAILS.md) |
-| 28 | Night screen | Built, off | [SCREEN](SCREEN.md) |
-| 29 | Readable for everyone | Colors are checked by a test; larger text is built, off | [SCREEN](SCREEN.md) |
+| 28 | Night screen | Built, on | [SCREEN](SCREEN.md) |
+| 29 | Readable for everyone | Colors are checked by a test; larger text is built, on | [SCREEN](SCREEN.md) |
 | 30 | Settings that survive the 3X | Built, on | [UPKEEP](UPKEEP.md) |
 | 31 | Pull the plug | Power cuts are tested in software. Pulling the real plug is left | [UPKEEP](UPKEEP.md) |
 | 32 | A clip for the insurance | Built, a desktop tool | [REPORT](REPORT.md) |

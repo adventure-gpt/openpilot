@@ -1,6 +1,6 @@
 # Smoother stops
 
-Settings, Whiskers, Driving, **Smoother Stops**. Off by default. Only for the Sonata with WhiskersPilot's gas and brake. **Never tried on a car.**
+Settings, Whiskers, Driving, **Smoother Stops**. On by default since 2026-12-24. Only for the Sonata with WhiskersPilot's gas and brake. **Never tried on a car.**
 
 ## What it does
 

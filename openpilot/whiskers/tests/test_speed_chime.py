@@ -6,7 +6,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.selfdrived.events import ET
-from openpilot.whiskers import notices
+from openpilot.whiskers import features, notices
 from openpilot.whiskers.speed_chime import ALERT_TYPE, SpeedChime
 from openpilot.whiskers.tests.test_stop_ahead import FakeSM, car_state
 
@@ -94,11 +94,12 @@ class TestChime(unittest.TestCase):
 
 
 class TestSetting(OpenpilotTestCase):
-  def test_default_off_and_choices(self):
+  def test_choices(self):
     board = notices.Notices(Params())
     chime = next(source for _, source in board.sources if isinstance(source, SpeedChime))
-    assert chime.margin == 0 and not board.on["WhiskersSpeedChime"]
-    for chosen, margin in ((5, 5), (10, 10), (7, 0), (0, 0)):
+    default = features.BY_PARAM["WhiskersSpeedChime"].default
+    assert abs(chime.margin - default * MPH) < 1e-6
+    for chosen, margin in ((5, 5), (10, 10), (7, default), (0, 0)):
       Params().put("WhiskersSpeedChime", chosen, block=True)
       board.read_settings(Params())
       assert abs(chime.margin - margin * MPH) < 1e-6 and board.on["WhiskersSpeedChime"] == bool(margin), chosen

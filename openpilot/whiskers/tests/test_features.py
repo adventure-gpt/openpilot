@@ -1,6 +1,7 @@
 """The list of features: its defaults, its settings, and the places where the features are plugged in."""
 import json
 import unittest
+from dataclasses import replace
 from unittest.mock import MagicMock, patch
 
 import openpilot.cereal.messaging as messaging
@@ -11,9 +12,10 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.selfdrived.events import Alert, AlertSize, AlertStatus, AudibleAlert, Priority, VisualAlert
+from openpilot.system.manager import manager
 from openpilot.system.manager.process_config import managed_processes
 from openpilot.tools.whiskers import feature_table
-from openpilot.whiskers import features, notices, processes, slowdowns
+from openpilot.whiskers import features, new_defaults, notices, processes, slowdowns
 from openpilot.whiskers.features import FEATURES, Place
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
 
@@ -31,8 +33,8 @@ class TestList(OpenpilotTestCase):
       assert params.get_default_value(feature.param) == feature.default, f"{feature.param}: params_keys.h and features.py don't agree"
       assert features.value(params, feature.param) == feature.default, feature.param
     assert OFF <= {feature.param for feature in FEATURES if not feature.default}, "something that isn't tried is on by default"
-    gentler = {"WhiskersSmoothStops", "WhiskersLongFollow"}
-    assert all(feature.place != Place.DRIVING or feature.param in gentler or not feature.default for feature in FEATURES), "what drives differently is off until it was tried in the car"
+    gentler = {"WhiskersSmoothStops", "WhiskersLongFollow"}  # the operator's choice, 2026-12-24
+    assert {feature.param for feature in features.of(Place.DRIVING) if feature.default} == gentler, "what drives differently is off until it was tried"
 
   def test_complete(self):
     assert len({feature.param for feature in FEATURES}) == len(FEATURES) == sum(len(features.of(place)) for place in Place)
@@ -49,8 +51,10 @@ class TestList(OpenpilotTestCase):
     assert not features.on(params, "WhiskersStopAhead")
     params.put("WhiskersAttentionCheck", 60, block=True)
     assert features.value(params, "WhiskersAttentionCheck") == 60
-    params.put("WhiskersAttentionCheck", 61, block=True)  # over SSH
+    params.put("WhiskersAttentionCheck", 0, block=True)
     assert features.value(params, "WhiskersAttentionCheck") == 0
+    params.put("WhiskersAttentionCheck", 61, block=True)  # over SSH
+    assert features.value(params, "WhiskersAttentionCheck") == features.BY_PARAM["WhiskersAttentionCheck"].default
     for feature in FEATURES:
       if feature.waits_for:
         params.put_bool(feature.param, True, block=True)
@@ -59,6 +63,37 @@ class TestList(OpenpilotTestCase):
 
   def test_guide(self):
     assert feature_table.DOC.read_text(encoding="utf-8") == feature_table.text(), "run openpilot/tools/whiskers/feature_table.py"
+
+
+class TestNewDefaults(OpenpilotTestCase):
+  def test_an_installed_device_follows(self):
+    params = Params()
+    for param, before in new_defaults.BEFORE.items():
+      params.put(param, before, block=True)
+    params.put("WhiskersSpeedChime", 10, block=True)  # chosen
+    assert set(new_defaults.follow(params)) == set(new_defaults.BEFORE) - {"WhiskersSpeedChime"}
+    assert params.get("WhiskersSpeedChime") == 10
+    assert all(params.get(param) == features.BY_PARAM[param].default for param in new_defaults.BEFORE if param != "WhiskersSpeedChime")
+    params.put_bool("WhiskersNightScreen", False, block=True)
+    assert not new_defaults.follow(params) and params.get("WhiskersNightScreen") is False, "turned off since, so it stays off"
+
+  def test_the_next_change(self):
+    params = Params()
+    assert not new_defaults.follow(params), "a new installation has them already"
+    params.put_bool("WhiskersMapCurves", False, block=True)
+    params.put_bool("WhiskersStopAhead", False, block=True)
+    turned = ("WhiskersMapCurves", "WhiskersStopAhead")
+    changed = [replace(feature, default=not feature.default) if feature.param in turned else feature for feature in FEATURES]
+    with patch.object(new_defaults, "FEATURES", changed):
+      assert new_defaults.follow(params) == ["WhiskersMapCurves"]
+      assert params.get("WhiskersMapCurves") is True and params.get("WhiskersStopAhead") is False
+      assert not new_defaults.follow(params)
+
+  def test_manager_does_it(self):
+    params = Params()
+    params.put_bool("WhiskersLargeText", False, block=True)
+    manager.manager_init()
+    assert params.get("WhiskersLargeText") is True and set(params.get(new_defaults.PARAM)) == set(features.BY_PARAM)
 
 
 class TestProcesses(OpenpilotTestCase):

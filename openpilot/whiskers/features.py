@@ -70,7 +70,8 @@ FEATURES: tuple[Feature, ...] = (
     "Tells the car's own display the real distance to the car ahead. Other systems of the car read the same messages, so leave it off until the " +
     "emergency braking check is done."), next_drive=True, parked=True),
   Feature("WhiskersLongFollow", Place.DRIVING, tr_noop("Relaxed Follows Farther"), tr_noop(
-    "The Relaxed driving personality keeps 1.75 seconds to the car ahead. Without this it keeps the same 1.45 seconds as Standard."), default=True, next_drive=True),
+    "The Relaxed driving personality keeps 1.75 seconds to the car ahead. Without this it keeps the same 1.45 seconds as Standard."),
+    default=True, next_drive=True),
   Feature("WhiskersSteerLimitSlowdown", Place.DRIVING, tr_noop("Ease Off When Steering Is at Its Limit"), tr_noop(
     "In a curve where the car's steering motor already gives all it can and that isn't enough, WhiskersPilot slows down a little. It still asks you to " +
     "take over."), next_drive=True),
@@ -126,7 +127,8 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersSteeringBar", Place.SCREEN, tr_noop("Steering Effort"), tr_noop(
     "A bar at the bottom shows how much of the car's steering WhiskersPilot is using. When it is full, be ready to steer."), default=True),
   Feature("WhiskersStoppedTimer", Place.SCREEN, tr_noop("Time at a Stop"), tr_noop(
-    "Shows under your speed how long you have been standing, after five seconds. Not in park or reverse, and not in the first minute of a drive."), default=True),
+    "Shows under your speed how long you have been standing, after five seconds. Not in park or reverse, and not in the first minute of a drive."),
+    default=True),
   Feature("WhiskersSideView", Place.SCREEN, tr_noop("Side Window on Your Turn Signal"), tr_noop(
     "Shows the side window as the cabin camera sees it while your turn signal is on. It is no blind spot check: look over your shoulder."), default=True),
   Feature("WhiskersNightScreen", Place.SCREEN, tr_noop("Calm Night Screen"), tr_noop(

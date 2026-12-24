@@ -55,6 +55,7 @@ class TestLongFollow(OpenpilotTestCase):
     assert get_T_FOLLOW(Personality.standard, True) == 1.45 and get_T_FOLLOW(Personality.aggressive, True) == 1.25
 
   def test_planner_reads_it_at_the_start(self):
+    Params().put_bool("WhiskersLongFollow", False, block=True)
     assert not LongitudinalPlanner(sonata_cp()).long_follow
     Params().put_bool("WhiskersLongFollow", True, block=True)
     planner = LongitudinalPlanner(sonata_cp())
@@ -72,6 +73,7 @@ class TestLongFollow(OpenpilotTestCase):
   def test_stopped_and_slow_leads_do_not_get_worse(self):
     chosen = [replace(s, personality=Personality.relaxed) for s in scenarios() if s.name.startswith(("stopped car ahead", "slow car ahead", "cut-in"))]
     assert chosen
+    Params().put_bool("WhiskersLongFollow", False, block=True)
     without = [simulate(s, sonata()) for s in chosen]
     Params().put_bool("WhiskersLongFollow", True, block=True)
     for s, before in zip(chosen, without, strict=True):

@@ -16,7 +16,7 @@ from openpilot.tools.whiskers import settings_store
 from openpilot.whiskers import cloud_settings, features, gps_aid, safe_start, upkeep
 from openpilot.whiskers.features import FEATURES
 
-CHANGED = {"WhiskersSmoothStops": True, "WhiskersAttentionCheck": 60, "WhiskersChimeVolume": "quiet", "WhiskersDrivingModel": "knav",
+CHANGED = {"WhiskersSmoothStops": False, "WhiskersAttentionCheck": 30, "WhiskersChimeVolume": "quiet", "WhiskersDrivingModel": "knav",
            "WhiskersAutoLaneChange": True}
 BASICS = {"WhiskersDriverMonitoring": True, "NavigationEnabled": False, "MapboxToken": "pk.example", "WhiskersStrongBraking": False}
 

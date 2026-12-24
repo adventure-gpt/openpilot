@@ -161,6 +161,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersRouteModelGuard", {PERSISTENT, JSON}},
     {"WhiskersTimeZone", {PERSISTENT, STRING}},  // such as America/New_York, from the operator's computer; see tools/whiskers/dashcam_sync.py
     {"WhiskersSetupLater", {PERSISTENT, BOOL, "0"}},  // the optional part of the setup was put off; see whiskers/setup_status.py
+    {"WhiskersDefaults", {PERSISTENT, JSON}},  // the features' defaults that this device has followed, see whiskers/new_defaults.py
     {"WhiskersCommaServers", {PERSISTENT, BOOL, "0"}},  // the choice to connect to comma's servers; see whiskers/comma_servers.py
     {"WhiskersCommaDrives", {PERSISTENT, BOOL, "0"}},  // what comma's servers are used for, see COMMA_USES in whiskers/policy.py
     {"WhiskersCommaRemote", {PERSISTENT, BOOL, "0"}},

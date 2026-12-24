@@ -122,7 +122,8 @@ class TestController(OpenpilotTestCase):
     sm.receive(radarState=state, longitudinalPlan=log.LongitudinalPlan(aTarget=a_target))
     return sm
 
-  def test_off_by_default(self):
+  def test_off(self):
+    Params().put_bool("WhiskersSmoothStops", False, block=True)
     extras = LongExtras(sonata(), Params())
     self.assertEqual(extras.services, [])
     self.assertEqual(extras.accel(None, None, -0.8, True), -0.8)

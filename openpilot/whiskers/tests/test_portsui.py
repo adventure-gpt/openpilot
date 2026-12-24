@@ -151,9 +151,6 @@ class TestStoppedTimer(OpenpilotTestCase):
     assert clock.update(received(sm, now=1040.0), 1040.0, 0.0) is None
     assert self.run_clock(clock, 10, start=1100.0) == 10, "what was not watched is not counted"
 
-  def test_off_by_default(self):
-    assert not features.on(Params(), "WhiskersStoppedTimer")
-
 
 class TestSteeringBar(OpenpilotTestCase):
   def sm(self, lat_active: bool, valid: bool = True, now: float = 100.0):
@@ -167,7 +164,6 @@ class TestSteeringBar(OpenpilotTestCase):
     assert not steering_bar.steering(self.sm(False))
     assert not steering_bar.steering(self.sm(True, valid=False))
     assert not steering_bar.steering(received(self.sm(True), now=200.0))
-    assert not features.on(Params(), "WhiskersSteeringBar")
 
 
 class TestSideView(OpenpilotTestCase):
@@ -203,9 +199,9 @@ class TestSideView(OpenpilotTestCase):
       assert crops["left"][0] > width / 2 > crops["right"][0], "the car's left window is on the picture's right"
     assert side_view.crop(1928, 1208, "left") == (1280, 248, 580)
 
-  def test_off_by_default_and_needs_no_driver_monitoring(self):
+  def test_needs_no_driver_monitoring(self):
     params, CP = Params(), sonata_cp()
-    assert not features.on(params, "WhiskersSideView")
+    params.put_bool("WhiskersSideView", False, block=True)
     before = {name for name, p in managed_processes.items() if p.should_run(True, params, CP)}
     params.put_bool("WhiskersSideView", True, block=True)
     assert before == {name for name, p in managed_processes.items() if p.should_run(True, params, CP)}

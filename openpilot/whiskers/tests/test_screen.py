@@ -92,7 +92,8 @@ class TestNightScreen(unittest.TestCase):
   def turn_on(self):
     self.params.put_bool("WhiskersNightScreen", True, block=True)
 
-  def test_off_by_default(self):
+  def test_off(self):
+    self.params.put_bool("WhiskersNightScreen", False, block=True)
     assert self.run_for(60.) == 0.0
 
   def test_fades_in_the_dark(self):
@@ -162,6 +163,7 @@ class TestCameraColor(unittest.TestCase):
 class TestLargeText(unittest.TestCase):
   def test_setting(self):
     with OpenpilotPrefix():
+      Params().put_bool("WhiskersLargeText", False, block=True)
       large_text.refresh()
       assert not large_text.on() and large_text.size(80) == 80
       Params().put_bool("WhiskersLargeText", True, block=True)

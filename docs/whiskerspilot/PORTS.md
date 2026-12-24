@@ -3,7 +3,7 @@
 Five of the ports in [FORK-SURVEY.md](FORK-SURVEY.md). The screen ports are in [PORTS-SCREEN.md](PORTS-SCREEN.md). All settings are in Settings, Whiskers.
 Tests: `openpilot/whiskers/tests/test_ports_drive.py`. **None of this has been tried in a car.**
 
-## Relaxed follows farther (`WhiskersLongFollow`, off)
+## Relaxed follows farther (`WhiskersLongFollow`, on)
 
 Upstream keeps 1.45 s for both Relaxed and Standard. With this on, Relaxed keeps 1.75 s, so the wheel's distance button cycles through 1.25, 1.45 and
 1.75 s. Standard and Aggressive don't change, and with Relaxed not chosen the setting does nothing. Needs openpilot longitudinal. Read when the drive

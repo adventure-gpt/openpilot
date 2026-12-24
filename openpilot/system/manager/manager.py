@@ -18,7 +18,7 @@ from openpilot.system.manager.process_config import managed_processes
 from openpilot.system.athena.registration import register, UNREGISTERED_DONGLE_ID
 from openpilot.common.swaglog import cloudlog, add_file_handler
 from openpilot.common.version import get_build_metadata
-from openpilot.whiskers import blind_test
+from openpilot.whiskers import blind_test, new_defaults
 from openpilot.whiskers.comma_servers import apply_setting, block_comma_hosts, follow_setting, stop_leftover_athenad
 from openpilot.whiskers.policy import complete_training, developer_features_locked
 from openpilot.whiskers.upkeep import Upkeep
@@ -48,6 +48,8 @@ def manager_init() -> None:
     params.put_bool("AlwaysOnDM", True, block=True)
 
   complete_training(params)  # WhiskersPilot: no training guide
+
+  new_defaults.follow(params)  # WhiskersPilot
 
   # set unset params to their default value
   for k in params.all_keys():

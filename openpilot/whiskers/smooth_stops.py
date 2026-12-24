@@ -1,4 +1,4 @@
-"""Smoother last meters of a stop, and a gentler start behind a car (WhiskersPilot). Setting WhiskersSmoothStops, off by default.
+"""Smoother last meters of a stop, and a gentler start behind a car (WhiskersPilot). Setting WhiskersSmoothStops, on by default.
 
 It changes only the acceleration that openpilot asks of the car (controlsd, after LongControl), and only in three places:
 

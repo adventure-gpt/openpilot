@@ -5,9 +5,9 @@ Each has its switch in Settings, Whiskers. With the switch off, the screen and t
 | Setting | Default | What it does |
 |---|---|---|
 | Path Shows Slowing and Stopping (`WhiskersStopColors`) | on | Amber path while slowing, striped red when the plan stops or brakes hard |
-| Steering Effort (`WhiskersSteeringBar`) | off | A bar at the bottom: how much of the car's steering is in use |
-| Time at a Stop (`WhiskersStoppedTimer`) | off | "1:23" under the speed after 5 s of standing |
-| Side Window on Your Turn Signal (`WhiskersSideView`) | off | The cabin camera's view of the side window |
+| Steering Effort (`WhiskersSteeringBar`) | on | A bar at the bottom: how much of the car's steering is in use |
+| Time at a Stop (`WhiskersStoppedTimer`) | on | "1:23" under the speed after 5 s of standing |
+| Side Window on Your Turn Signal (`WhiskersSideView`) | on | The cabin camera's view of the side window |
 | Bookmark with the Wheel (`WhiskersWheelBookmark`) | on | The lane-keeping button does what the flag does |
 | Settings on the Phone Page (`WhiskersPhoneSettings`) | on | The switches, from a paired phone |
 

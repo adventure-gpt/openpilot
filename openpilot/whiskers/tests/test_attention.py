@@ -78,7 +78,8 @@ class Drive:
 
 
 class TestAskAndStop(OpenpilotTestCase):
-  def test_off_by_default(self):
+  def test_off(self):
+    Params().put("WhiskersAttentionCheck", 0, block=True)
     att = Attention(long_cp(), Params())
     assert att.ask_after == 0 and not att.may_stop
     sm, events = SM(), Events()
@@ -388,6 +389,7 @@ class TestGreenLight(OpenpilotTestCase):
 
 class TestNotices(OpenpilotTestCase):
   def test_settings(self):
+    Params().put_bool("WhiskersGreenLight", False, block=True)
     board = notices.Notices(Params())
     assert board.on["WhiskersLeadDeparture"] and not board.on["WhiskersGreenLight"]
     for param, on in (("WhiskersLeadDeparture", False), ("WhiskersGreenLight", True)):

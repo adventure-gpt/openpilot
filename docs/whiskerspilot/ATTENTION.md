@@ -7,9 +7,9 @@ None of this has been tried in a car.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Are You There? (`WhiskersAttentionCheck`) | Off; 30 min, 1 h, 2 h | Asks after that long engaged without any input |
+| Are You There? (`WhiskersAttentionCheck`) | 1 h; or Off, 30 min, 2 h | Asks after that long engaged without any input |
 | Stop if Nobody Answers (`WhiskersUnansweredStop`) | Off | Brings the car to a stop when a take-over alert goes unanswered. Needs openpilot's speed control. Read when the drive starts |
-| Green Light Chime (`WhiskersGreenLight`) | Off | One quiet chime, "Light May Be Green" |
+| Green Light Chime (`WhiskersGreenLight`) | On | One quiet chime, "Light May Be Green" |
 | Car Ahead Has Left (`WhiskersLeadDeparture`) | On | One quiet chime, "Car Ahead Has Left" |
 
 ## What counts as an answer

@@ -1,6 +1,6 @@
 # The screen: night, larger text, readability
 
-## Calm Night Screen (Settings, Whiskers, Screen; off by default)
+## Calm Night Screen (Settings, Whiskers, Screen; on by default)
 
 In the dark the camera picture fades to about an eighth of its brightness over two seconds. The path, the lane lines, the car ahead, the speed,
 the outline and navigation stay, a little dimmer. Alerts keep their colors.
@@ -15,7 +15,7 @@ the outline and navigation stay, a little dimmer. Alerts keep their colors.
 
 The decisions are in `selfdrive/ui/whiskers/night.py`. The darkening goes through the camera's color curve, so it costs nothing to draw.
 
-## Larger Text While Driving (same tab; off by default)
+## Larger Text While Driving (same tab; on by default)
 
 Speed, set speed, the navigation panel's distances, street names and times, and alerts are about a quarter larger. Where the bigger size doesn't
 fit, the text is only as large as fits. Full-screen alert titles were already very large and stay. Overlays can ask with `large_text.size()`.
