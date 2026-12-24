@@ -36,6 +36,7 @@ class SignalPause:
     self.params = params
     self.frame = 0
     self.speed = 0.0  # m/s; 0 is off
+    self.failed = False
     self._forget()
 
   def _forget(self) -> None:
@@ -50,6 +51,8 @@ class SignalPause:
 
   def update(self, sm) -> bool:
     """Whether steering is paused. Called with every step of controlsd, engaged or not."""
+    if self.failed:
+      return False
     try:
       if self.frame % SETTINGS_EVERY == 0:
         self._read()
@@ -60,8 +63,7 @@ class SignalPause:
       return self._update(sm)
     except Exception:
       cloudlog.exception("signal pause failed, and is off for this drive")
-      self.speed, self.frame = 0.0, 1
-      self.update = lambda sm: False
+      self.failed = True
       return False
 
   def _update(self, sm) -> bool:

@@ -471,6 +471,8 @@ def main(out: Path, map_file: Path) -> None:
   states = {"disabled": "disengaged", "enabled": "engaged", "overriding": "override"}
   for state, name in states.items():
     check_border(f"onroad_{name}", state, gui_app.width)
+  check_signal_pause("onroad_signal_pause", gui_app.width, True)
+  check_signal_pause("onroad_signal_steering", gui_app.width, False)
   destinations.set_destination(params, destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego"))
   ui_state.update_params()
   for state, name in states.items():
@@ -478,9 +480,6 @@ def main(out: Path, map_file: Path) -> None:
   check_tight_turn()
   check_signal_pause("onroad_signal_pause_navigation", round(gui_app.width * (1 - PANEL_FRACTION)), True)
   destinations.clear_destination(params)
-  ui_state.update_params()
-  check_signal_pause("onroad_signal_pause", gui_app.width, True)
-  check_signal_pause("onroad_signal_steering", gui_app.width, False)
   layout._sidebar.set_visible(True)
   ui_state.update_params()
   shot("onroad_sidebar")  # with the flag in the place of the home button, and the microphone
