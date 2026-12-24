@@ -1,39 +1,220 @@
 name: whiskers-ci
 
+# The fork's own tests, on every push to whiskerspilot and on demand for a branch:
+#   gh workflow run whiskers-ci.yml --ref <branch> -f shots=true -f sim="straight follow" -f replay=true
 on:
   workflow_dispatch:
+    inputs:
+      tests:
+        description: 'test modules, such as "test_features test_ui". Empty: all of them'
+        default: ''
+      shots:
+        description: 'render every screen, as the artifact "screens"'
+        type: boolean
+        default: false
+      sim:
+        description: 'closed-loop drives with sim_drive.py, such as "straight follow"'
+        default: ''
+      replay:
+        description: 'process replay against upstream'
+        type: boolean
+        default: false
+      lint:
+        type: boolean
+        default: true
+      opendbc:
+        description: "opendbc's Hyundai and safety tests"
+        type: boolean
+        default: false
+      upstream_tests:
+        description: "upstream's own unit tests"
+        type: boolean
+        default: false
   push:
     branches:
       - whiskerspilot
 
+concurrency:
+  group: whiskers-ci-${{ github.ref }}-${{ github.event_name }}-${{ inputs.tests }}-${{ inputs.sim }}-${{ inputs.shots }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+
 env:
   CI: 1
   PYTHONPATH: ${{ github.workspace }}
+  RAYLIB_BACKEND: headless
 
 jobs:
-  whiskers_tests:
-    name: build + Whiskers tests
+  build:
+    name: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      sims: ${{ steps.lists.outputs.sims }}
+      shards: ${{ steps.lists.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: lists
+        env:
+          SIM: ${{ inputs.sim }}
+          TESTS: ${{ inputs.tests }}
+        run: |
+          echo "sims=$(jq -cn --arg s "$SIM" '$s | split(" ") | map(select(length > 0))')" >> $GITHUB_OUTPUT
+          # a few named modules need one machine, all of them are shared out
+          if [ -n "$TESTS" ]; then echo 'shards=[0]' >> $GITHUB_OUTPUT; else echo 'shards=[0,1,2,3]' >> $GITHUB_OUTPUT; fi
+      - run: ./tools/op.sh setup
+      - uses: actions/cache@v5
+        with:
+          path: /tmp/scons_cache
+          key: scons-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            scons-${{ github.ref_name }}-
+            scons-whiskerspilot-
+            scons-
+      - name: Build openpilot
+        run: tools/op.sh build
+
+  tests:
+    name: tests ${{ matrix.shard }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.build.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./tools/op.sh setup
+      - uses: actions/cache/restore@v5
+        with:
+          path: /tmp/scons_cache
+          key: scons-${{ github.ref_name }}-${{ github.sha }}
+      - run: tools/op.sh build
+      - name: Run the tests
+        env:
+          TESTS: ${{ inputs.tests }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: python openpilot/tools/whiskers/run_tests.py
+
+  screens:
+    name: screens
+    if: inputs.shots
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - run: ./tools/op.sh setup
-      - name: Build openpilot
-        run: tools/op.sh build
-      - name: Run Whiskers tests
+      - uses: actions/cache/restore@v5
+        with:
+          path: /tmp/scons_cache
+          key: scons-${{ github.ref_name }}-${{ github.sha }}
+      - run: tools/op.sh build
+      - run: python openpilot/tools/whiskers/ui_shots.py screens
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screens
+          path: screens
+
+  sim:
+    name: sim ${{ matrix.scenario }}
+    if: needs.build.outputs.sims != '[]'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: ${{ fromJSON(needs.build.outputs.sims) }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./tools/op.sh setup
+      - uses: actions/cache/restore@v5
+        with:
+          path: /tmp/scons_cache
+          key: scons-${{ github.ref_name }}-${{ github.sha }}
+      - run: tools/op.sh build
+      # the simulated camera, and the driving model on the CPU. Neither is part of openpilot's own environment
+      - run: uv pip install opencv-python-headless onnxruntime onnx
+      - name: Drive
         env:
-          RAYLIB_BACKEND: headless
-        run: |
-          python -m unittest \
-            openpilot.whiskers.tests.test_branding \
-            openpilot.whiskers.tests.test_drives \
-            openpilot.whiskers.tests.test_dashcam_sync \
-            openpilot.whiskers.tests.test_research_modes \
-            openpilot.whiskers.tests.test_researchd \
-            openpilot.whiskers.tests.test_shadow_dm \
-            openpilot.whiskers.tests.test_setup_status \
-            openpilot.whiskers.tests.test_ui \
-            openpilot.whiskers.tests.test_aeb_tools \
-            openpilot.whiskers.tests.test_lead_scenarios \
-            openpilot.whiskers.tests.test_radar_points \
-            openpilot.whiskers.tests.test_tight_turns
+          SCENARIO: ${{ matrix.scenario }}
+        run: python openpilot/tools/whiskers/sim_drive.py "$SCENARIO" --rate 0.25 --log sim.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: sim-${{ matrix.scenario }}
+          path: sim*.log
+
+  replay:
+    name: process replay
+    if: inputs.replay
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./tools/op.sh setup
+      - uses: actions/cache/restore@v5
+        with:
+          path: /tmp/scons_cache
+          key: scons-${{ github.ref_name }}-${{ github.sha }}
+      - run: tools/op.sh build
+      - run: openpilot/selfdrive/test/process_replay/test_processes.py -j$(nproc)
+      - if: always()
+        run: cat openpilot/selfdrive/test/process_replay/diff.txt || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: replay-diff
+          path: openpilot/selfdrive/test/process_replay/diff.txt
+
+  opendbc:
+    name: opendbc
+    if: inputs.opendbc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [car, safety]
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./tools/op.sh setup
+      - run: tools/op.sh build
+      - if: matrix.part == 'car'
+        run: python -m unittest discover -s opendbc_repo/opendbc/car/hyundai/tests -t opendbc_repo
+      - if: matrix.part == 'safety'
+        run: opendbc_repo/opendbc/safety/tests/test.sh
+
+  lint:
+    name: lint
+    if: github.event_name == 'push' || inputs.lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./tools/op.sh setup
+      - run: scripts/lint/lint.sh --skip ty
+      - name: Types, only to read  # the lab's packages aren't installed here, and older code has findings
+        if: always()
+        continue-on-error: true
+        run: ty check openpilot --output-format concise | tail -150
+
+  upstream_tests:
+    name: upstream's unit tests
+    if: inputs.upstream_tests
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./tools/op.sh setup
+      - uses: actions/cache/restore@v5
+        with:
+          path: /tmp/scons_cache
+          key: scons-${{ github.ref_name }}-${{ github.sha }}
+      - run: tools/op.sh build
+      - run: tools/op.sh test

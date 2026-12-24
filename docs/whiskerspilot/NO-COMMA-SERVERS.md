@@ -24,7 +24,7 @@ What is outside this build, and what to do about it:
 | The setup screen after Uninstall or a factory reset | It checks for internet by opening `openpilot.comma.ai`, without an ID | Nothing |
 | comma's installer service, `installer.comma.ai` | **The device's serial number, together with the name of the software** | Install from the GitHub address in DAY-ZERO.md instead. Then the serial number goes to GitHub. |
 | A new operating system version | A plain download from comma's file server, without an ID | See "The operating system" below. Letting stock openpilot update first avoids it. |
-| A comma prime SIM card | The mobile connection runs over comma's contract with the carrier | Use Wi-Fi, a phone hotspot or your own SIM |
+| A comma prime SIM card | The mobile connection runs over comma's contract with the carrier | Use Wi-Fi, a phone hotspot, or an eSIM of your own: [ESIM.md](ESIM.md) |
 | The fork on GitHub | It is public, and nothing in it names the device | Don't post the device's ID or serial number next to it, for example on comma's Discord |
 
 This can't be an absolute guarantee: whom comma bans is comma's decision, and it could learn about the device in another way than from the
@@ -70,7 +70,7 @@ Unchanged: driving, search, directions from Mapbox or OpenStreetMap, the phone p
 | Hugging Face | The driving model files, as part of an installation or update. It is where comma publishes them; no account. |
 | Mapbox, or OpenStreetMap's Valhalla, Photon and Nominatim | Searches and routes: your position and destination |
 | Time servers | Setting the clock (operating system) |
-| Your SIM's carrier | Adding or deleting an eSIM profile |
+| Your SIM's carrier | Adding, switching or deleting an eSIM, only when you do that in Settings, Network, eSIM |
 
 ## The operating system
 

@@ -33,6 +33,7 @@ STRENGTH_ICONS = [
 class PanelType(IntEnum):
   WIFI = 0
   ADVANCED = 1
+  ESIM = 2  # WhiskersPilot
 
 
 class UIState(IntEnum):
@@ -57,6 +58,7 @@ class NavButton(Widget):
 
 class NetworkUI(Widget):
   def __init__(self, wifi_manager: WifiManager):
+    from openpilot.selfdrive.ui.whiskers.esim import EsimPanel  # like AdvancedNetworkSettings, not for standalone apps
     super().__init__()
     self._wifi_manager = wifi_manager
     self._current_panel: PanelType = PanelType.WIFI
@@ -64,9 +66,17 @@ class NetworkUI(Widget):
     self._advanced_panel = self._child(AdvancedNetworkSettings(wifi_manager))
     self._nav_button = self._child(NavButton(tr("Advanced")))
     self._nav_button.set_click_callback(self._cycle_panel)
+    # WhiskersPilot: not a child, because it asks the SIM chip and may use the camera while it is shown
+    self._esim_panel = EsimPanel()
+    self._esim_button = self._child(NavButton("eSIM"))
+    self._esim_button.set_click_callback(lambda: self._set_current_panel(PanelType.ESIM))
 
   def show_event(self):
     super().show_event()
+    self._set_current_panel(PanelType.WIFI)
+
+  def hide_event(self):
+    super().hide_event()
     self._set_current_panel(PanelType.WIFI)
 
   def _cycle_panel(self):
@@ -82,16 +92,22 @@ class NetworkUI(Widget):
     if self._current_panel == PanelType.WIFI:
       self._nav_button.text = tr("Advanced")
       self._nav_button.set_position(self._rect.x + self._rect.width - self._nav_button.rect.width, self._rect.y + 20)
+      self._esim_button.set_position(self._nav_button.rect.x - self._esim_button.rect.width - 30, self._rect.y + 20)
       self._wifi_panel.render(content_rect)
+      self._esim_button.render()
     else:
       self._nav_button.text = tr("Back")
       self._nav_button.set_position(self._rect.x, self._rect.y + 20)
-      self._advanced_panel.render(content_rect)
+      (self._esim_panel if self._current_panel == PanelType.ESIM else self._advanced_panel).render(content_rect)
 
     self._nav_button.render()
 
   def _set_current_panel(self, panel: PanelType):
-    self._current_panel = panel
+    before, self._current_panel = self._current_panel, panel
+    if panel == PanelType.ESIM and before != panel:
+      self._esim_panel.show_event()
+    elif before == PanelType.ESIM and before != panel:
+      self._esim_panel.hide_event()
 
 
 class AdvancedNetworkSettings(Widget):

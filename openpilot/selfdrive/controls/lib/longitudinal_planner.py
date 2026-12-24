@@ -16,6 +16,7 @@ from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers.hard_brake import HardBrake, braking_limit
+from openpilot.whiskers.slowdowns import Slowdowns
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -45,6 +46,7 @@ class LongitudinalPlanner:
     self.accel_boost = AccelBoost()
     self.curve_speed = CurveSpeed(dt)
     self.hard_brake = HardBrake(CP, braking_limit(CP), dt)  # WhiskersPilot
+    self.slowdowns = Slowdowns(CP, dt)  # WhiskersPilot
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
     self.a_cruise = init_a
@@ -80,6 +82,7 @@ class LongitudinalPlanner:
       self.accel_boost.reset()
       self.curve_speed.reset()
       self.hard_brake.reset()
+      self.slowdowns.reset()
 
     # Prevent divergence, smooth in current v_ego
     self.v_desired_filter.x = max(0.0, self.v_desired_filter.update(v_ego))
@@ -130,6 +133,11 @@ class LongitudinalPlanner:
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
 
+    # WhiskersPilot: reasons to go slower, each with its own setting. Without any the plan stays as it is
+    if self.slowdowns.sources and not reset_state:
+      self.output_a_target = self.slowdowns.update(sm, v_ego, sm['carState'].aEgo, self.output_a_target)
+      self.output_should_stop = self.output_should_stop or self.slowdowns.hold
+
     # WhiskersPilot: only when ACCEL_MIN doesn't stop the car in time, and only on a car set up for it
     hard_brake = self.hard_brake.update(v_ego, sm['carState'].aEgo, sm['radarState']) if not reset_state else None
     if hard_brake is not None:
@@ -161,3 +169,8 @@ class LongitudinalPlanner:
     longitudinalPlan.allowBrake = True
 
     pm.send('longitudinalPlan', plan_send)
+
+    if self.slowdowns.sources:  # WhiskersPilot
+      msg = messaging.new_message('whiskersSpeedPlan', valid=plan_send.valid)
+      self.slowdowns.fill(msg.whiskersSpeedPlan)
+      pm.send('whiskersSpeedPlan', msg)
