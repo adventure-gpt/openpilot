@@ -27,6 +27,7 @@ class CellularManager:
 
     self.on_profiles_updated: Callable[[], None] | None = None
     self.on_operation_error: Callable[[str], None] | None = None
+    self.operation_error: Exception | None = None  # WhiskersPilot: the last one itself, set before on_operation_error gets its text
 
     self._last_profile_poll: float = 0.0
     self._polling: bool = False
@@ -110,6 +111,7 @@ class CellularManager:
         self._enqueue(lambda: self._finish(profiles=profiles))
       except Exception as e:
         cloudlog.exception(error_msg)
+        self.operation_error = e
         err = str(e)
         self._enqueue(lambda: self._finish(error=err))
 
@@ -160,7 +162,11 @@ class CellularManager:
     self._run_operation(delete, "Failed to delete eSIM profile")
 
   def download_profile(self, qr: str, nickname: str | None = None):
-    self._run_operation(lambda lpa: lpa.download_profile(qr, nickname), "Failed to download eSIM profile")
+    def download(lpa: LPABase):
+      # WhiskersPilot: like esim.py, also tells the carrier that it is installed
+      execute_and_process_notifications(lpa, lambda: lpa.download_profile(qr, nickname))
+
+    self._run_operation(download, "Failed to download eSIM profile")
 
   def nickname_profile(self, iccid: str, nickname: str):
     self._run_operation(lambda lpa: lpa.nickname_profile(iccid, nickname), "Failed to update eSIM profile nickname")
