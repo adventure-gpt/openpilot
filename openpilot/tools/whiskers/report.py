@@ -140,7 +140,7 @@ def describe(latest: dict) -> list[str]:
     found.append(f"{CS.vEgo * MPH:.0f} mph, {CS.aEgo:+.1f} m/s², driver: {', '.join(pressed) or 'hands and feet off'}")
   if (plan := latest.get("longitudinalPlan")) is not None:
     found.append(f"plan: {plan.aTarget:+.1f} m/s²" + (", wants to stop" if plan.shouldStop else ""))
-  if (radar := latest.get("radarState")) is not None and radar.leadOne.status:
+  if (radar := latest.get("radarState")) is not None and radar.leadOne.present:
     found.append(f"car ahead: {radar.leadOne.dRel:.0f} m, {max(radar.leadOne.vLead, 0) * MPH:.0f} mph")
   if (model := latest.get("modelV2")) is not None:
     found.append(f"model: {model.action.desiredAcceleration:+.1f} m/s², curvature {model.action.desiredCurvature:+.4f}"

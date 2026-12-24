@@ -123,7 +123,7 @@ class Summary:
   def radar_state(self, radar) -> None:
     """The closest it got to the car ahead, in seconds at its own speed and in seconds until they would have met."""
     lead = radar.leadOne
-    if not lead.status or lead.dRel <= 0 or self._v < 5.0:
+    if not lead.present or lead.dRel <= 0 or self._v < 5.0:
       self._gaps.clear()
       return
     self._gaps.append(lead.dRel / self._v)

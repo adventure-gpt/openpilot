@@ -43,7 +43,7 @@ def selfdrive(t: float, enabled: bool = True, **fields):
 def radar(t: float, distance: float, closing: float = 0.0, lead_speed: float = 20.0):
   msg = messaging.new_message("radarState", valid=True)
   msg.logMonoTime = MONO + int(t * 1e9)
-  msg.radarState.leadOne.status = True
+  msg.radarState.leadOne.present = True
   msg.radarState.leadOne.dRel, msg.radarState.leadOne.vRel, msg.radarState.leadOne.vLead = distance, -closing, lead_speed
   return msg.as_reader()
 
@@ -433,9 +433,9 @@ class DesktopTest(OpenpilotTestCase):
         builder.logMonoTime = msg.logMonoTime + minute * 60_000_000_000
         shifted.append(builder.as_reader())
       for i in range(1200):
-        idx = messaging.new_message("qRoadEncodeIdx", valid=True)
+        idx = messaging.new_message("qNarrowRoadEncodeIdx", valid=True)
         idx.logMonoTime = MONO + minute * 60_000_000_000 + i * 50_000_000
-        idx.qRoadEncodeIdx.segmentNum, idx.qRoadEncodeIdx.segmentId = minute, i
+        idx.qNarrowRoadEncodeIdx.segmentNum, idx.qNarrowRoadEncodeIdx.segmentId = minute, i
         shifted.append(idx.as_reader())
       gps = messaging.new_message("gpsLocationExternal", valid=True)
       gps.logMonoTime = MONO + minute * 60_000_000_000

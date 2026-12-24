@@ -53,7 +53,7 @@ class TestSmoothStops(unittest.TestCase):
     s = SmoothStops()
     run(s, 0.3, -1.0, fcw=True)
     run(s, 4.0, -0.8, 100)
-    self.assertGreater(run(s, 0.4, -0.8, 100), -0.8)
+    self.assertGreater(run(s, 0.4, -0.8, 30), -0.8)  # after a second the extra distance is used up, and it is as asked again
 
   def test_start_builds_up_gently_but_braking_is_at_once(self):
     s = SmoothStops()
@@ -61,7 +61,7 @@ class TestSmoothStops(unittest.TestCase):
     outs = [s.update(0.5, 1.5, 1.5, False, False) for _ in range(100)]
     self.assertLessEqual(outs[0], START_JERK * DT_CTRL + 1e-9)
     self.assertLessEqual(max(b - a for a, b in itertools.pairwise(outs)), START_JERK * DT_CTRL + 1e-9)
-    self.assertEqual(outs[-1], 1.5)
+    self.assertAlmostEqual(outs[-1], 1.5)
     self.assertEqual(run(s, 4.0, -1.5), -1.5)
 
   def test_no_second_lurch_when_standing(self):

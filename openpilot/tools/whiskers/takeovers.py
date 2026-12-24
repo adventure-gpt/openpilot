@@ -32,7 +32,7 @@ STOPPED_LEAD = 3.0          # m/s
 CURVE = 1 / 150             # 1/m: a turn, not a lane
 ONCE = ("initData", "carParams", "deviceState", "extrinsicsCalibration", "narrowRoadCameraState", "wideRoadCameraState", "vehicleParameters",
         "driverMonitoringState", "lateralTorqueParameters", "liveDelay")  # the last of each before the cut is what was true at its start
-ENCODE = {"road": "narrowRoadEncodeIdx", "wide": "wideRoadEncodeIdx", "small": "qRoadEncodeIdx"}
+ENCODE = {"road": "narrowRoadEncodeIdx", "wide": "wideRoadEncodeIdx", "small": "qNarrowRoadEncodeIdx"}
 
 
 def classify(latest: dict, kind: str) -> str:
@@ -41,7 +41,7 @@ def classify(latest: dict, kind: str) -> str:
   if CS is None:
     return "unknown"
   lead = radar.leadOne if radar is not None else None
-  if lead is not None and lead.status and lead.vLead < STOPPED_LEAD and lead.dRel < 80 and CS.vEgo > 3 and kind != "steering":
+  if lead is not None and lead.present and lead.vLead < STOPPED_LEAD and lead.dRel < 80 and CS.vEgo > 3 and kind != "steering":
     return "stopped car"
   curvature = max(abs(model.action.desiredCurvature) if model is not None else 0.0, abs(latest.get("curvature", 0.0)))
   blinker = CS.leftBlinker or CS.rightBlinker
@@ -49,7 +49,7 @@ def classify(latest: dict, kind: str) -> str:
     return "turn"
   if kind == "steering" or blinker:
     return "lane"
-  if kind == "brake" and model is not None and model.action.shouldStop and not (lead is not None and lead.status and lead.dRel < 40):
+  if kind == "brake" and model is not None and model.action.shouldStop and not (lead is not None and lead.present and lead.dRel < 40):
     return "light"
   return "unknown"
 

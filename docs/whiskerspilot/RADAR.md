@@ -102,14 +102,17 @@ distance fits, and the camera also sees something slow. It is left out when the 
 **The radar alone never brakes.** A false alarm is limited: at most 1 m/s² for 1.5 s (under 3.5 mph), once per object, and after one that the camera never
 confirmed, nothing new for 20 s. After that the camera has to be sure.
 
-What it would bring depends on how slowly the camera becomes sure, and that is known from one real approach only. These 32 tests were run with the
-earlier, stronger version (1.5 m/s²). **They have not been repeated at 1 m/s²**, so expect less than this:
+What it would bring depends on how slowly the camera becomes sure, and that is known from one real approach only. The 32 tests of the scorecard, with
+the setting off and on (whiskers-ci run 51608963622, 2026-12-24):
 
 | Certainty from 0 to 100% in | Hits, usual limit | Mean impact | Hits, stronger | Mean impact |
 |---|---|---|---|---|
-| 1 s | 11 to 11 | 6.7 to 6.3 mph | 5 to 4 | 3.4 to 3.0 mph |
-| 2 s | 11 to 9 | 6.7 to 5.4 mph | 5 to 4 | 3.4 to 2.8 mph |
-| 3.5 s | 11 to 8 | 6.7 to 4.5 mph | 6 to 4 | 4.3 to 2.8 mph |
+| at once | 10 to 10 | 6.3 to 6.3 mph | 5 to 5 | 3.2 to 3.2 mph |
+| 1 s | 14 to 13 | 9.9 to 9.4 mph | 9 to 9 | 6.7 to 6.2 mph |
+| 2 s | 18 to 16 | 13.1 to 11.6 mph | 12 to 11 | 9.8 to 8.9 mph |
+| 3.5 s | 22 to 20 | 18.1 to 16.0 mph | 18 to 17 | 15.8 to 14.2 mph |
+
+It was never worse, and **it helps only a little**: a slight slowdown can't do more. An earlier version with 1.5 m/s² did somewhat better.
 
 **False objects.** In 3.8 hours of public Sonata driving above 8 m/s, the radar had 324 standing objects in the car's path for a second or more. The car
 stopped behind 19, slowed a lot for 23, and drove past 282: **74 an hour**. Braking for the radar alone would be unusable.
@@ -117,9 +120,10 @@ In drives of two other cars, the radar also had a standing object in the path wh
 prototype requires the camera to see something slow too.
 
 **Why it is off.** Over the 20 public drives that have both camera and radar (14 minutes above 8 m/s, 14 standing objects) it never
-stepped in: no false alarm, but no true one either. That is far too little to know its false alarms. How often it would slow the car for the 282 objects
-that were driven past depends on how often the camera hints at them, which hasn't been measured; if it hinted at every one, the 20 s pause and the
-once-per-object rule are all that limit it.
+stepped in: no false alarm, but no true one either. That is far too little to know its false alarms. What can be said is the worst case, as if the
+camera hinted at every standing object: over 4.6 hours of public Sonata driving above 8 m/s it slowed down 137 times, and 109 times the driver drove on
+without braking, **at most 23 an hour**. Each cost about 1 mph, 3 mph at most. Without the 20 s pause it would be 38 an hour. How much of that is left with
+a real camera, only drives can show.
 
 ## What only the car can answer
 
