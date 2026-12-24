@@ -18,6 +18,7 @@ from openpilot.system.manager.process_config import managed_processes
 from openpilot.system.athena.registration import register, UNREGISTERED_DONGLE_ID
 from openpilot.common.swaglog import cloudlog, add_file_handler
 from openpilot.common.version import get_build_metadata
+from openpilot.whiskers import blind_test
 from openpilot.whiskers.comma_servers import apply_setting, block_comma_hosts, follow_setting, stop_leftover_athenad
 from openpilot.whiskers.policy import complete_training, developer_features_locked
 from openpilot.common.hardware.hw import Paths
@@ -127,6 +128,7 @@ def manager_thread() -> None:
   params.put_bool("IsOffroad", True, block=True)
   ensure_running(managed_processes.values(), False, params=params, CP=sm['carParams'], not_run=ignore)
 
+  blind_test.restore(params)  # WhiskersPilot: a drive that a power cut ended
   started_prev = False
   ignition_prev = False
 
@@ -137,6 +139,7 @@ def manager_thread() -> None:
 
     if started and not started_prev:
       params.clear_all(ParamKeyFlag.CLEAR_ON_ONROAD_TRANSITION)
+      blind_test.start_drive(params)  # WhiskersPilot: before anything reads the setting it picks
     elif not started and started_prev:
       params.clear_all(ParamKeyFlag.CLEAR_ON_OFFROAD_TRANSITION)
 
@@ -148,11 +151,14 @@ def manager_thread() -> None:
     if started != started_prev:
       params.put_bool("IsOffroad", not started, block=True)
 
+    ended = started_prev and not started
     started_prev = started
     ignition_prev = ignition
 
     follow_setting(params)  # WhiskersPilot
     ensure_running(managed_processes.values(), started, params=params, CP=sm['carParams'], not_run=ignore)
+    if ended:
+      blind_test.restore(params)  # WhiskersPilot: the driver's own setting is back
 
     running = ' '.join("{}{}\u001b[0m".format("\u001b[32m" if p.proc.is_alive() else "\u001b[31m", p.name)
                        for p in managed_processes.values() if p.proc)

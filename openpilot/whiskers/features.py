@@ -170,16 +170,21 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersCloudCellular", Place.DRIVES, tr_noop("Cloud over Cellular"), tr_noop(
     "Also copies while the device has no Wi-Fi. This can use a lot of data."), untried=False),
   Feature("WhiskersBookmarkNotes", Place.DRIVES, tr_noop("Spoken Notes"), tr_noop(
-    "After you tap the flag, the next 15 seconds of sound are kept with the drive as a note. Everybody in the car can be heard on it.")),
+    "After you tap the flag, a tone sounds and the next 20 seconds of sound are kept with the drive as a note, also while microphone recording is " +
+    "off. Everybody in the car can be heard on it."), next_drive=True),
   Feature("WhiskersDriveSummary", Place.DRIVES, tr_noop("Summary After Each Drive"), tr_noop(
-    "Shows how the last drive went on the home screen: time, distance, how much of it WhiskersPilot drove, and every take-over."), default=True),
+    "Shows how the last drive went on the home screen: time, distance, how much of it WhiskersPilot drove, take-overs, hard braking and warnings."),
+    default=True, next_drive=True),
   Feature("WhiskersAutoClip", Place.DRIVES, tr_noop("Keep Hard Moments"), tr_noop(
-    "Keeps the drive's video when the device feels a hard jolt or the car brakes very hard, so that it isn't deleted when the storage is full."), default=True),
+    "Keeps the video around a hard jolt, very hard braking, a warning or a sudden take-over for longer when the storage is full: up to an hour of " +
+    "it. What you bookmarked or kept yourself always comes first."), default=True, next_drive=True),
   Feature("WhiskersWheelBookmark", Place.DRIVES, tr_noop("Bookmark with the Wheel"), tr_noop(
     "The lane-keeping button on the steering wheel marks the moment and keeps that part of the drive, like the flag on the screen. The car may also " +
     "switch its own lane keeping with it."), default=True),
   Feature("WhiskersBlindTest", Place.DRIVES, tr_noop("Blind Comparison"), tr_noop(
-    "Picks one of two comfort settings for each drive without telling you, and asks for a mark at the end. Only for comfort, never for safety."),
+    "Picks one of two comfort settings for each drive without telling you, and asks for a thumb up or down afterwards. The result shows after every " +
+    "ten rated drives. Distance compares the Relaxed personality's two following distances and only counts drives made in Relaxed " +
+    "from start to end, Stops compares Smoother Stops off and on. Both need WhiskersPilot's gas and brake."),
     default="", choices=(("", tr_noop("Off")), ("gap", tr_noop("Distance")), ("stops", tr_noop("Stops"))), parked=True),
 
   # *** Setup ***

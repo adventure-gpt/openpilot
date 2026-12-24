@@ -1,5 +1,6 @@
 """The half of dashcam_sync.py that runs on the 3X. It is sent there over SSH for every sync, runs from memory at the lowest priority, and is gone
-afterwards. It reads recordings and never writes or deletes one. It writes one setting, the time zone, and in memory a note that it is copying.
+afterwards. It reads recordings, logs and drive records, and never writes or deletes one. It writes one setting, the time zone, and in memory a note
+that it is copying.
 
 Each request is a line of JSON. Each answer is a line of JSON, and then as many bytes as that says. While the car is on there is only one answer.
 """
@@ -12,9 +13,11 @@ import time
 
 ROOT = os.environ.get("WHISKERS_ROOT", "")  # only the tests set it
 RECORDINGS = ROOT + "/data/media/0/realdata"
+RECORDS = ROOT + "/data/media/0/realdata_records"
 PARAMS = ROOT + "/data/params"
 COPYING = ROOT + "/dev/shm/whiskers_pc_copy"  # see openpilot/whiskers/shutdown_time.py
-FILES = ("qcamera.ts", "fcamera.hevc", "ecamera.hevc")
+FILES = ("qcamera.ts", "fcamera.hevc", "ecamera.hevc", "qlog.zst")
+RECORD = re.compile(r"[\w-]+--[\w-]+(\.json|\.note-\d+\.wav)")
 FOLDER = re.compile(r"[\w-]+--[\w-]+--\d+")
 STILL_WRITTEN = 120  # seconds since the last change: a lock older than that is left over from a power cut
 
@@ -75,6 +78,18 @@ def note_copying():
     pass
 
 
+def records(drive):
+  """[name, size] of the record and the spoken notes of a drive."""
+  found = []
+  for name in sorted(os.listdir(RECORDS)) if os.path.isdir(RECORDS) else ():
+    if RECORD.fullmatch(name) and name.startswith(drive + "."):
+      try:
+        found.append([name, os.stat(os.path.join(RECORDS, name)).st_size])
+      except OSError:
+        pass
+  return found
+
+
 def answer(request):
   note_copying()
   if not parked():
@@ -91,6 +106,13 @@ def answer(request):
     if request["do"] == "sha256":
       with open(path_of(request), "rb") as f:
         return {"sha256": hashlib.file_digest(f, "sha256").hexdigest()}, b""
+    if request["do"] == "records":
+      return {}, json.dumps(records(request["drive"])).encode()
+    if request["do"] == "record":
+      if not RECORD.fullmatch(request["name"]):
+        raise ValueError("not a record")
+      with open(os.path.join(RECORDS, request["name"]), "rb") as f:
+        return {}, f.read()
     if request["do"] == "time zone":
       set_time_zone(request["zone"])
       return {}, b""

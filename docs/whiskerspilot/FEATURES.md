@@ -71,11 +71,11 @@ comma's servers have rows of their own there.
 | Your Own Cloud | Copies your drives to your own WhiskersCloud server while the car is parked. Nothing goes to comma. It needs an address and a token, see docs/whiskerspilot/CLOUD.md. | Off | No | `WhiskersCloud` |
 | What the Cloud Gets | Small: the short log and the small video of the road, about 150 MB an hour. Full: the full logs and videos too, more than 10 GB an hour, of which the server only has room for the newest hour or two. | Small | No | `WhiskersCloudVideo` |
 | Cloud over Cellular | Also copies while the device has no Wi-Fi. This can use a lot of data. | Off | Doesn't matter | `WhiskersCloudCellular` |
-| Spoken Notes | After you tap the flag, the next 15 seconds of sound are kept with the drive as a note. Everybody in the car can be heard on it. | Off | No | `WhiskersBookmarkNotes` |
-| Summary After Each Drive | Shows how the last drive went on the home screen: time, distance, how much of it WhiskersPilot drove, and every take-over. | On | No | `WhiskersDriveSummary` |
-| Keep Hard Moments | Keeps the drive's video when the device feels a hard jolt or the car brakes very hard, so that it isn't deleted when the storage is full. | On | No | `WhiskersAutoClip` |
+| Spoken Notes | After you tap the flag, a tone sounds and the next 20 seconds of sound are kept with the drive as a note, also while microphone recording is off. Everybody in the car can be heard on it. | Off | No | `WhiskersBookmarkNotes` |
+| Summary After Each Drive | Shows how the last drive went on the home screen: time, distance, how much of it WhiskersPilot drove, take-overs, hard braking and warnings. | On | No | `WhiskersDriveSummary` |
+| Keep Hard Moments | Keeps the video around a hard jolt, very hard braking, a warning or a sudden take-over for longer when the storage is full: up to an hour of it. What you bookmarked or kept yourself always comes first. | On | No | `WhiskersAutoClip` |
 | Bookmark with the Wheel | The lane-keeping button on the steering wheel marks the moment and keeps that part of the drive, like the flag on the screen. The car may also switch its own lane keeping with it. | On | No | `WhiskersWheelBookmark` |
-| Blind Comparison | Picks one of two comfort settings for each drive without telling you, and asks for a mark at the end. Only for comfort, never for safety. | Off | No | `WhiskersBlindTest` |
+| Blind Comparison | Picks one of two comfort settings for each drive without telling you, and asks for a thumb up or down afterwards. The result shows after every ten rated drives. Distance compares the Relaxed personality's two following distances and only counts drives made in Relaxed from start to end, Stops compares Smoother Stops off and on. Both need WhiskersPilot's gas and brake. | Off | No | `WhiskersBlindTest` |
 
 ## Setup
 

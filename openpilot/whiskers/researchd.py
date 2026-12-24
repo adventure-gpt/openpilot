@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, UTC
 from pathlib import Path
 
 import openpilot.cereal.messaging as messaging
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.car.structs import car
 from openpilot.common.hardware import HARDWARE, PC
@@ -30,6 +30,7 @@ from openpilot.selfdrive.navigation.tight_turns import angle_limit
 from openpilot.selfdrive.pandad import can_capnp_to_list
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.whiskers import drive_records, features
+from openpilot.whiskers.drive_extras import Extras
 from openpilot.whiskers.factory_aeb import FactoryAeb, understood
 from openpilot.whiskers.models import normalize_mode
 from openpilot.whiskers.policy import FORK_VERSION, comma_servers_allowed, driver_monitoring_enabled, shadow_dm_enabled
@@ -50,6 +51,7 @@ NOT_KNOWN_YET = (None, "", "unknown")
 # the brake test turns itself off when it brakes, so that is a change of mode too
 MANEUVERS = {"LongitudinalManeuverMode": "longitudinal", "LateralManeuverMode": "lateral", "JoystickDebugMode": "joystick", "WhiskersBrakeTest": "brakeTest"}
 PERSONALITIES = {number: name for name, number in log.LongitudinalPersonality.schema.enumerants.items()}
+MARK_KINDS = frozenset(custom.WhiskersMark.Kind.schema.enumerants)
 EVENT_MARKS = {"fcw": "openpilotWarning", "stockAeb": "factoryBraking", "stockFcw": "factoryWarning"}
 
 
@@ -130,6 +132,7 @@ class Record:
     self.history: list[list] = []  # seconds, what, from, to
     self.marks: list[dict] = []
     self.missing: dict[str, list[str]] = {}
+    self.extra: dict = {}  # drive_extras.py: the summary, spoken notes, the blind comparison
     self.changed = True
 
   def update(self, mode: dict, state: dict, now: float, settled: bool) -> list[str]:
@@ -153,7 +156,7 @@ class Record:
   def as_dict(self, now: float) -> dict:
     start = (datetime.now(UTC) - timedelta(seconds=now - self.began)).isoformat(timespec="seconds") if system_time_valid() else None
     return {"format": 1, "drive": self.drive, "started": start, "seconds": round(now - self.began), "modeChanges": self.mode_changes,
-            "mode": self.mode or {}, "state": self.state, "history": self.history, "marks": self.marks, "missing": self.missing}
+            "mode": self.mode or {}, "state": self.state, "history": self.history, "marks": self.marks, "missing": self.missing, **self.extra}
 
 
 class Moments:
@@ -213,6 +216,7 @@ class Researcher:
     self.outbox: list[tuple[str, object]] = []
     self.troubles: list[str] = []
     set_offroad_alert("Offroad_WhiskersRecording", False)
+    self.extras = Extras(params)
 
   # *** input ***
 
@@ -258,6 +262,10 @@ class Researcher:
 
   def bookmark(self, now: float) -> None:
     self.mark("bookmark", now)
+    self.extras.bookmark(self.record.drive, now - self.began, now)
+
+  def extra_messages(self, car_states: list, selfdrive_states: list, now: float) -> None:
+    self.extras.messages(car_states, selfdrive_states, lambda kind: self.mark(kind, now))
 
   # *** output ***
 
@@ -269,11 +277,14 @@ class Researcher:
         self.record.changed = True
       return
     minute = self.minutes.current if minute is None else minute
+    self.extras.marked(kind, self.record.drive, minute)
     cloudlog.event("whiskers_mark", kind=kind, minute=minute, detail=detail, value=value)
     if len(self.record.marks) < MAX_MARKS:
       self.record.marks.append({"kind": kind, "segment": minute, "seconds": round(now - self.began, 1),
                                 **({"detail": detail} if detail else {}), **({"value": round(value, 2)} if value else {})})
       self.record.changed = True
+    if kind not in MARK_KINDS:  # only in the record: the message has no word for it
+      return
     msg = messaging.new_message("whiskersMark", valid=True)
     mark = msg.whiskersMark
     mark.kind, mark.segment, mark.detail, mark.value = kind, minute, detail, float(value)
@@ -282,6 +293,9 @@ class Researcher:
   def step(self, sm, now: float) -> None:
     """Ten times a second. Once a second it looks at everything that seldom changes."""
     self.frame += 1
+    self.extras.step(now, lambda kind: self.mark(kind, now))
+    if sm.seen.get("radarState") and sm.updated.get("radarState"):
+      self.extras.radar(sm["radarState"])
     if self.frame % RATE == 1:
       if self.CP is None:
         self._find_car(now)
@@ -345,6 +359,8 @@ class Researcher:
     if not self.record.drive:
       return
     try:
+      self.record.extra = self.extras.record()
+      self.extras.save(self.record.drive, self.record.as_dict(now)["started"])
       drive_records.write(self.record.drive, self.record.as_dict(now))
       self.record.changed = False
     except (OSError, ValueError):  # a full storage, for example. The logs have it too
@@ -358,10 +374,10 @@ def main() -> None:
   except Exception:
     cloudlog.exception("failed to set core affinity")
 
-  sm = messaging.SubMaster(["pandaStates", "extrinsicsCalibration", "whiskersModelState"])
+  sm = messaging.SubMaster(["pandaStates", "extrinsicsCalibration", "whiskersModelState", "radarState"])
   pm = messaging.PubMaster(["whiskersDriveMode", "whiskersFactoryAeb", "whiskersMark"])
   # every message of these, not only the newest one
-  car_state, events, bookmarks = (messaging.sub_sock(service) for service in ("carState", "onroadEvents", "userBookmark"))
+  car_state, events, bookmarks, selfdrive = (messaging.sub_sock(service) for service in ("carState", "onroadEvents", "userBookmark", "selfdriveState"))
   can = None
 
   researcher = Researcher(Params(), time.monotonic())
@@ -371,7 +387,9 @@ def main() -> None:
       now = time.monotonic()
       sm.update(0)
       try:
-        researcher.car_states((msg.carState for msg in messaging.drain_sock(car_state)), now)
+        car_states = messaging.drain_sock(car_state)
+        researcher.extra_messages(car_states, messaging.drain_sock(selfdrive), now)
+        researcher.car_states((msg.carState for msg in car_states), now)
         researcher.events((str(event.name) for msg in messaging.drain_sock(events) for event in msg.onroadEvents), now)
         if messaging.drain_sock(bookmarks):
           researcher.bookmark(now)
@@ -387,6 +405,7 @@ def main() -> None:
       researcher.outbox.clear()
       rk.keep_time()
   finally:
+    researcher.extras.close(time.monotonic())
     researcher.save(time.monotonic())
 
 
