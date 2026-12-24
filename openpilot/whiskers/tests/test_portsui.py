@@ -192,7 +192,7 @@ class TestSideView(OpenpilotTestCase):
 
   def test_not_for_a_signal_of_our_own(self):
     assert self.side(left=True, ours=(True, False)) is None, "for the route"
-    assert self.side(left=True, ours=(True, False), lane_change='laneChangeStarting') == "left", "the lane change the driver signalled"
+    assert self.side(left=True, ours=(True, False), lane_change='laneChangeStarting') == "left", "the lane change the driver signaled"
 
   def test_crop(self):
     for width, height in ((1928, 1208), (1344, 760)):
