@@ -94,7 +94,8 @@ full storage. **Copy research drives to the PC**, then `research.py release all`
 ## comma's servers
 
 Off, as before: [NO-COMMA-SERVERS.md](NO-COMMA-SERVERS.md). comma's Servers in the Research tab allows them, and the switches below it say what for:
-uploading drives, remote access, the account, GPS help. Each is off until you turn it on. The mode with comma turns on all of them, as stock openpilot
+uploading drives, remote access, the account, GPS help. Turning on the main switch turns on driver monitoring and the first three and turns WhiskersCloud off;
+turning it off undoes all of that, driver monitoring too. Each can be switched by itself. The mode with comma turns on all of them, as stock openpilot
 does, and Everyday puts them back. If you turn any on:
 
 - It starts with the next start of WhiskersPilot, and Connect to comma offers one. Turning it off works at once.

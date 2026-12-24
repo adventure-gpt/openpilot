@@ -9,14 +9,18 @@ It has been tried with simulated drives, on 2026-12-24 also from the 3X itself. 
 
 - While the car is parked, the 3X sends what is new: newest drive first, each drive's record, report, short log (`qlog`) and small road video
   (`qcamera`). With **What the Cloud Gets** on Full, the full logs (`rlog`) and full-size videos, the cabin camera's too, follow after everything small.
-- Only over Wi-Fi, unless **Cloud over Cellular** is on. A Wi-Fi network marked as metered counts as cellular.
+- With **Auto**, the full files only go over a network without a data limit: Wi-Fi at home, or a cable. On cellular the small ones go, and the full
+  ones wait until the 3X is home.
+- Only over Wi-Fi, unless **Cloud over Cellular** is on. A Wi-Fi network marked as metered counts as cellular, and so does a phone's hotspot: an iPhone's
+  is recognized by its addresses, an Android phone's by what it says when the 3X connects. Marking it as unmetered in Settings, Network overrules
+  that. Tested with both kinds of answers, not yet with a real phone.
 - It stops when the car is started and goes on later where it was. It never deletes or changes anything on the 3X.
 - With **Back Up Settings** on (the default), your settings and camera calibration go along. Favorites, places, keys, tokens, SSH access, and the
   choices about comma's servers and driver monitoring don't; favorites and places are in the copies on your computer, see [UPKEEP.md](UPKEEP.md).
 
 The viewer, on a phone or computer: the drives with date, length and a picture; a player with the bookmarks, warnings and hard braking on its timeline;
-the drive's track, if the record or report has one (no map behind it: nothing is loaded from anywhere); the drive report; downloads; **Keep** and
-**Delete**; when the 3X was last heard from, its free space and version; the newest settings backup.
+the drive's track, if the record or report has one (no map behind it: nothing is loaded from anywhere); how far it was and how much of it WhiskersPilot
+drove; every setting it was driven with; the drive report; downloads; **Keep** and **Delete**; when the 3X was last heard from, its free space and version; the newest settings backup.
 
 ## Settings
 

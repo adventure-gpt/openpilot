@@ -37,10 +37,13 @@ The drives card opens the list of recorded drives, and a tap plays one. Not whil
 
 ## Settings
 
-Six entries: Device, Network, Toggles, Software, Developer and Whiskers. Whiskers has four tabs:
+Six entries: Device, Network, Toggles, Software, Developer and Whiskers, and Firehose as a seventh while comma's account is allowed. Whiskers has seven tabs:
 
 - **Driving**: driving model, lane changes, turn signals, tight turn warning, stronger braking, driver monitoring.
+- **Alerts**: stop ahead, green light, car ahead left, rain and ice, Are You There?, the chimes.
+- **Screen**: what the driving screen shows, the night screen, larger text.
 - **Navigation**: destination, phone, home and work, recent places, navigation on and off, directions service, map.
+- **Drives**: your own cloud, the summary after a drive, spoken notes, kept moments, the blind comparison.
 - **Research**: the mode of the next drives, comma's servers and what for, shadow driver monitoring, keeping the last drive, and whether it was recorded completely.
   Anything that involves comma asks first. See [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md).
 - **Setup**: the list above, operating system downloads, whether comma's servers are used.
@@ -83,8 +86,11 @@ belong to the operating system and still say openpilot.
 
 ## Checking it
 
-`python openpilot/tools/whiskers/ui_shots.py out/` renders all screens on the PC, and fails if the status at the left says something else than it should
-on the desk, in the car, without a panda or while driving, or if it doesn't fit, or if the border around the camera has the wrong colors.
+`python openpilot/tools/whiskers/ui_shots.py out/` renders all screens on the PC in under a minute, more than 350 pictures: every page and feature, on and
+off, and the states that are rarely seen (`state_shots.py`: the modem's, the cloud's, comma connected, no navigation). It fails if the status at the left says something else than it
+should on the desk, in the car, without a panda or while driving, or if it doesn't fit, or if the border around the camera has the wrong colors.
+`python openpilot/tools/whiskers/web_shots.py out/` does the same in Chrome for the pages that open in a browser: the phone page, the health page and
+WhiskersCloud's viewer. It fails if one scrolls sideways on a small phone, has a script error or shows raw data.
 `python openpilot/tools/whiskers/onroad_shots.py <recorded drive> out/ --tiles map.pmtiles` renders the driving view with a real road, without and
 with navigation. On the 3X, on 2026-12-23, a frame of the home screen took 31 ms of the 50 there
 are (at most 34), and one of any settings page 8 to 12.

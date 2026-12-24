@@ -54,7 +54,7 @@ If the build fails, the error stays on screen. Take a photo of it; that is what 
 
 ## 3. Check settings while parked
 
-- Settings, Whiskers has four tabs. Driving: Driving Model is **Auto**, Driver Monitoring is off. Research: Mode is **Everyday**, comma's Servers is off.
+- Settings, Whiskers has seven tabs. Driving: Driving Model is **Auto**, Driver Monitoring is off. Research: Mode is **Everyday**, comma's Servers is off.
 - Settings, Developer: turn on SSH and add your GitHub username, `adventure-gpt`. The map and your drives are copied this way. The key for it is on
   your PC (`.ssh\whiskerspilot_3x`) and on your GitHub account, and the commands below use it by themselves.
 - Your drives can be watched on the 3X, and the PC keeps a small copy of them: [DRIVES.md](DRIVES.md).

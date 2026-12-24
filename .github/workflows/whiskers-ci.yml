@@ -122,6 +122,8 @@ jobs:
       - run: python openpilot/tools/whiskers/ui_shots.py screens
       - run: python openpilot/tools/whiskers/portsui_shots.py screens
         if: always()
+      - run: python openpilot/tools/whiskers/web_shots.py screens/web
+        if: always()
       - uses: actions/upload-artifact@v7
         if: always()
         with:
