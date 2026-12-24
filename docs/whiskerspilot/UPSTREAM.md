@@ -23,7 +23,7 @@ Their authors are kept in the history.
 
 On top of #39668, both leads are matched against what they were in the frame before: the first one no longer overwrites what the second one needs.
 The failure that #39694 describes did not reproduce here: with our solver version the old reset recovered too (checked with an invalid
-number in each field of the lead, on x86 and ARM computers in CI). It is kept as a harmless precaution. The stopped-car scorecard must stay equal to its reference (`test_lead_scenarios.py`).
+number in each field of the lead, on x86 and ARM computers in CI). It is kept as a harmless precaution. These fixes left the whole stopped-car scorecard unchanged; `test_radar_points.py` keeps checking a sample of it.
 
 Left out, as of 2026-12-24: #39695 (steering parameter learning, not braking), #39740 (which alert shows first), opendbc #4190 and #4160 (camera-based
 cruise and CAN FD cars, not this Sonata), opendbc #4158 (a change to the safety code, which is comma's to review).
