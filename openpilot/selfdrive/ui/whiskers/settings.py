@@ -1,4 +1,4 @@
-"""The Whiskers settings panel on the 3X: everything this fork adds, in four tabs."""
+"""The Whiskers settings panel on the 3X: everything this fork adds, in tabs. Plain switches come from whiskers/features.py."""
 from __future__ import annotations
 
 from enum import IntEnum
@@ -12,6 +12,7 @@ from openpilot.selfdrive.navigation.tight_turns import LIMIT_PARAM, angle_limit
 from openpilot.selfdrive.navigation.tile_sources import candidates
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, may_type, open_search
+from openpilot.selfdrive.ui.whiskers.feature_items import FeatureItems, FeaturesLayout
 from openpilot.selfdrive.ui.whiskers.nav_text import display_text
 from openpilot.selfdrive.ui.whiskers.research import ResearchLayout, ask, comma_state
 from openpilot.selfdrive.ui.whiskers.setup_card import current_status, draw_steps
@@ -27,6 +28,7 @@ from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.whiskers import theme
 from openpilot.whiskers.car_state import has_blind_spot_sensors
+from openpilot.whiskers.features import Place
 from openpilot.whiskers.hard_brake import can_brake_harder
 from openpilot.whiskers.lane_change import turn_signals_supported
 from openpilot.whiskers.models import KNAV, MODES, STOCK, normalize_mode
@@ -60,8 +62,9 @@ class NavigationLayout(Widget):
                                             "Your position and destination are sent to the provider."), callback=self._on_provider)
     self._maps = text_item(lambda: tr("Map Tiles"), lambda: self._map_source,
                            lambda: tr("Offline maps are used when a .pmtiles file is in /data/media/0/navigation. See docs/whiskerspilot/NAVIGATION.md."))
-    self._scroller = Scroller([self._destination, self._phone, *self._favorites.values(), self._recent, self._navigation, self._provider, self._maps],
-                              line_separator=True, spacing=0)
+    self._features = FeatureItems(Place.NAVIGATION, self._params)
+    self._scroller = Scroller([self._destination, self._phone, *self._favorites.values(), self._recent, self._navigation, self._provider, self._maps,
+                               *self._features.items.values()], line_separator=True, spacing=0)
 
   # destination
   def _destination_title(self) -> str:
@@ -129,6 +132,7 @@ class NavigationLayout(Widget):
     sources = [name for name, _ in candidates(self._params)]
     first = sources[0] if sources else ""
     self._map_source = tr("Offline") if first.startswith("local:") else tr("Your server") if first else tr("None")
+    self._features.refresh()
     self._scroller.show_event()
 
   def _render(self, rect: rl.Rectangle):
@@ -164,12 +168,14 @@ class DrivingLayout(Widget):
                                        self._params.get_bool("WhiskersStrongBraking"),
                                        callback=lambda state: self._params.put_bool("WhiskersStrongBraking", state, block=True),
                                        enabled=ui_state.is_offroad)
+    self._features = FeatureItems(Place.DRIVING, self._params)
     self._scroller = Scroller([
       self._model,
       text_item(lambda: tr("Route Model"), self._model_status, lambda: tr("Whether the route-following model is ready, as of the last drive.")),
       *self._lane_changes.values(),
       self._tight_turns,
       self._strong_braking,
+      *self._features.items.values(),
       self._dm,
     ], line_separator=True, spacing=0)
 
@@ -263,6 +269,7 @@ class DrivingLayout(Widget):
     self._tight_turns.action_item.set_selected_button(self._turn_limit())
     for param, item in self._lane_changes.items():
       item.action_item.set_state(self._params.get_bool(param))
+    self._features.refresh()
     self._scroller.show_event()
 
   def _render(self, rect: rl.Rectangle):
@@ -299,9 +306,11 @@ class SetupLayout(Widget):
       "server has. Off: such an update waits and you get a message. On: the device downloads it. Nothing about you or the device is sent along."),
       self._params.get_bool("WhiskersOsDownload"), callback=lambda state: self._params.put_bool("WhiskersOsDownload", state, block=True))
     self._steps = SetupSteps()
+    self._features = FeatureItems(Place.SETUP, self._params)
     self._scroller = Scroller([
       self._steps,
       self._os_download,
+      *self._features.items.values(),
       text_item(lambda: tr("comma's Servers"), lambda: comma_state(self._params), lambda: tr(
         "While this is off, the device doesn't register with comma, sign in, or send it anything, so comma connect and prime don't work with it. " +
         "The Research tab can turn it on.")),
@@ -310,6 +319,7 @@ class SetupLayout(Widget):
   def show_event(self):
     super().show_event()
     self._os_download.action_item.set_state(self._params.get_bool("WhiskersOsDownload"))
+    self._features.refresh()
     self._scroller.show_event()
 
   def _render(self, rect: rl.Rectangle):
@@ -318,25 +328,31 @@ class SetupLayout(Widget):
 
 class WhiskersTab(IntEnum):
   DRIVING = 0
-  NAVIGATION = 1
-  RESEARCH = 2
-  SETUP = 3
+  ALERTS = 1
+  SCREEN = 2
+  NAVIGATION = 3
+  DRIVES = 4
+  RESEARCH = 5
+  SETUP = 6
 
 
 class WhiskersLayout(Widget):
-  """The logo and the tabs, then the chosen tab."""
-  LOGO_SIZE = 130
-  HEADER_HEIGHT = 180
-  TAB_HEIGHT, TAB_GAP, TAB_PADDING, TAB_FONT_SIZE = 100, 14, 32, 42
+  """The logo and the name, the tabs below them, then the chosen tab."""
+  LOGO_SIZE = 90
+  HEADER_HEIGHT = 230
+  TABS_TOP, TAB_HEIGHT, TAB_GAP, TAB_PADDING, TAB_FONT_SIZE = 118, 96, 12, 24, 40
   NAME_FONT_SIZE = 50
-  LABELS = {WhiskersTab.DRIVING: tr_noop("Driving"), WhiskersTab.NAVIGATION: tr_noop("Navigation"), WhiskersTab.RESEARCH: tr_noop("Research"),
+  LABELS = {WhiskersTab.DRIVING: tr_noop("Driving"), WhiskersTab.ALERTS: tr_noop("Alerts"), WhiskersTab.SCREEN: tr_noop("Screen"),
+            WhiskersTab.NAVIGATION: tr_noop("Navigation"), WhiskersTab.DRIVES: tr_noop("Drives"), WhiskersTab.RESEARCH: tr_noop("Research"),
             WhiskersTab.SETUP: tr_noop("Setup")}
 
   def __init__(self):
     super().__init__()
     self.tab = WhiskersTab.DRIVING
-    self.tabs: dict[WhiskersTab, Widget] = {WhiskersTab.DRIVING: DrivingLayout(), WhiskersTab.NAVIGATION: NavigationLayout(),
-                                            WhiskersTab.RESEARCH: ResearchLayout(), WhiskersTab.SETUP: SetupLayout()}
+    self.tabs: dict[WhiskersTab, Widget] = {WhiskersTab.DRIVING: DrivingLayout(), WhiskersTab.ALERTS: FeaturesLayout(Place.ALERTS),
+                                            WhiskersTab.SCREEN: FeaturesLayout(Place.SCREEN), WhiskersTab.NAVIGATION: NavigationLayout(),
+                                            WhiskersTab.DRIVES: FeaturesLayout(Place.DRIVES), WhiskersTab.RESEARCH: ResearchLayout(),
+                                            WhiskersTab.SETUP: SetupLayout()}
     self._logo = gui_app.texture(theme.LOGO, self.LOGO_SIZE, self.LOGO_SIZE)
     self._buttons = {tab: self._child(Button(lambda label=label: tr(label), lambda tab=tab: self.set_tab(tab), font_size=self.TAB_FONT_SIZE,
                                              text_padding=0, border_radius=50))
@@ -346,9 +362,8 @@ class WhiskersLayout(Widget):
     font = gui_app.font(FontWeight.MEDIUM)
     return [measure_text_cached(font, tr(label), self.TAB_FONT_SIZE).x + 2 * self.TAB_PADDING for label in self.LABELS.values()]
 
-  def name_width(self, width: float) -> float:
-    """What the tabs leave for the name, which starts beside the logo."""
-    return width - 20 - self.LOGO_SIZE - 30 - 20 - sum(self.tab_widths()) - self.TAB_GAP * (len(self.LABELS) - 1)
+  def tabs_width(self) -> float:
+    return sum(self.tab_widths()) + self.TAB_GAP * (len(self.LABELS) - 1)
 
   def set_tab(self, tab: WhiskersTab) -> None:
     if tab != self.tab:
@@ -365,15 +380,15 @@ class WhiskersLayout(Widget):
     self.tabs[self.tab].hide_event()
 
   def _render(self, rect: rl.Rectangle):
-    rl.draw_texture_v(self._logo, rl.Vector2(rect.x + 20, rect.y + 20), rl.WHITE)
-    x = rect.x + 20 + self.LOGO_SIZE + 30
-    name_width = self.name_width(rect.width)
-    gui_label(rl.Rectangle(x, rect.y + 28, name_width, 70), FORK_NAME, self.NAME_FONT_SIZE, theme.TEXT, FontWeight.BOLD)
-    gui_label(rl.Rectangle(x, rect.y + 94, 400, 50), FORK_VERSION, 38, theme.SOFT)
-    left = x + name_width + 20
+    rl.draw_texture_v(self._logo, rl.Vector2(rect.x + 20, rect.y + 8), rl.WHITE)
+    x = rect.x + 20 + self.LOGO_SIZE + 26
+    name_width = measure_text_cached(gui_app.font(FontWeight.BOLD), FORK_NAME, self.NAME_FONT_SIZE).x
+    gui_label(rl.Rectangle(x, rect.y + 18, name_width + 10, 70), FORK_NAME, self.NAME_FONT_SIZE, theme.TEXT, FontWeight.BOLD)
+    gui_label(rl.Rectangle(x + name_width + 28, rect.y + 24, 400, 64), FORK_VERSION, 38, theme.SOFT)
+    left = rect.x + 20
     for (tab, button), width in zip(self._buttons.items(), self.tab_widths(), strict=True):
       button.set_button_style(ButtonStyle.PRIMARY if tab == self.tab else ButtonStyle.NORMAL)
-      button.render(rl.Rectangle(left, rect.y + 35, width, self.TAB_HEIGHT))
+      button.render(rl.Rectangle(left, rect.y + self.TABS_TOP, width, self.TAB_HEIGHT))
       left += width + self.TAB_GAP
     self.tabs[self.tab].render(rl.Rectangle(rect.x, rect.y + self.HEADER_HEIGHT, rect.width, rect.height - self.HEADER_HEIGHT))
 

@@ -1,0 +1,64 @@
+"""Messages for the driver that nothing about the driving depends on (WhiskersPilot).
+
+Each source looks at the messages and may return an alert for the screen and the speaker. They aren't events: they can't disengage, keep from engaging
+or slow the car. Only the first source that has something to say is heard, and every alert of openpilot's own goes before it (Priority.LOWER).
+A source that fails is left out for the rest of the drive, so a mistake in one can't stop selfdrived.
+"""
+from __future__ import annotations
+
+from typing import Protocol
+
+from openpilot.common.params import Params
+from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.selfdrived.events import Alert
+from openpilot.whiskers import features
+from openpilot.whiskers.departures import GreenLight, LeadDeparture
+from openpilot.whiskers.rain_ice import RainIce
+from openpilot.whiskers.road_notices import RoadNotices
+from openpilot.whiskers.speed_chime import SpeedChime
+from openpilot.whiskers.stop_ahead import StopAhead
+from openpilot.whiskers.tight_turn import TightTurnWarning
+
+SERVICES = ['whiskersNavState', 'whiskersMapInfo', 'whiskersCarState', 'whiskersRoadConditions']  # what selfdrived has to receive for them
+
+
+class Source(Protocol):
+  def update(self, sm, CS, engaged: bool, shown: str, metric: bool) -> Alert | None:
+    """The alert to show now, if any. engaged: WhiskersPilot is steering. shown: the type of the alert that is on the screen."""
+
+
+# the most urgent first. Without a setting here, the source has its own
+SOURCES: tuple[tuple[str, type[Source]], ...] = (
+  ("WhiskersStopAhead", StopAhead),
+  ("", TightTurnWarning),
+  ("WhiskersRainIce", RainIce),
+  ("WhiskersRoadConditions", RoadNotices),
+  ("WhiskersSpeedChime", SpeedChime),
+  ("WhiskersLeadDeparture", LeadDeparture),
+  ("WhiskersGreenLight", GreenLight),
+)
+
+
+class Notices:
+  def __init__(self, params: Params):
+    self.sources = [(param, source()) for param, source in SOURCES]
+    self.on: dict[str, bool] = {}
+    self.read_settings(params)
+
+  def read_settings(self, params: Params) -> None:
+    """Not in selfdrived's own loop: it reads files."""
+    self.on = {param: not param or features.on(params, param) for param, _ in self.sources}
+
+  def update(self, sm, CS, engaged: bool, shown: str, metric: bool) -> Alert | None:
+    first = None
+    for param, source in list(self.sources):
+      if not self.on.get(param):
+        continue
+      try:
+        alert = source.update(sm, CS, engaged, shown, metric)
+      except Exception:
+        cloudlog.exception(f"{type(source).__name__} failed, and is off for this drive")
+        self.sources.remove((param, source))
+        continue
+      first = first or alert
+    return first

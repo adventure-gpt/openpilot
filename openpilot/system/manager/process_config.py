@@ -6,6 +6,7 @@ from opendbc.car.structs import car
 from openpilot.common.params import Params
 from openpilot.common.hardware import PC, COMMA_HARDWARE
 from openpilot.system.manager.process import PythonProcess, NativeProcess, DaemonProcess
+from openpilot.whiskers import processes as whiskers
 from openpilot.whiskers.policy import comma_servers_allowed, driver_monitoring_enabled, shadow_dm_enabled
 
 WEBCAM = os.getenv("USE_WEBCAM") is not None
@@ -136,6 +137,12 @@ procs = [
   PythonProcess("updated", "openpilot.system.updated.updated", only_offroad, enabled=not PC),
   PythonProcess("uploader", "openpilot.system.loggerd.uploader", comma_servers),
   PythonProcess("researchd", "openpilot.whiskers.researchd", iscar),  # WhiskersPilot: what mode a drive was driven in, in every mode
+  # WhiskersPilot: none of these is needed to drive, see whiskers/processes.py
+  PythonProcess("mapinfod", "openpilot.selfdrive.navigation.mapinfod", whiskers.map_info),
+  PythonProcess("voiced", "openpilot.whiskers.voiced", whiskers.voice),
+  PythonProcess("listend", "openpilot.whiskers.listend", whiskers.listening),
+  PythonProcess("roadinfod", "openpilot.whiskers.roadinfod", whiskers.road_conditions, enabled=not PC),
+  PythonProcess("cloudd", "openpilot.whiskers.cloud", whiskers.cloud, enabled=not PC),
 
   # debug procs
   PythonProcess("webrtcd", "openpilot.system.webrtc.webrtcd", or_(livestream, notcar)),
