@@ -297,6 +297,36 @@ def main(out: Path, map_file: Path) -> None:
       assert panel.routing and bool(panel._turn_note()) == (alert is not None), name
     ui_state.is_metric = False
 
+  def check_stop_ahead(suffix: str, kinds: tuple[str, ...] = ("stopSign", "signal"), metric: bool = False, warn: bool = False):
+    """The next stop on the map at the right edge, and the warning for a stop sign with it."""
+    road = messaging.PubMaster(["whiskersMapInfo", "carState"])
+    ui_state.is_metric = metric
+    for kind in kinds:
+      msg = messaging.new_message("selfdriveState", valid=True)
+      ss = msg.selfdriveState
+      ss.state, ss.enabled, ss.active = "enabled", True, True
+      if warn:
+        ss.alertText1, ss.alertText2, ss.alertSize, ss.alertStatus = "Stop Sign Ahead", "In 200 ft", "mid", "userPrompt"
+      selfdrive.send("selfdriveState", msg)
+      for _ in range(8):  # also for the overlays to read their settings, and for a reader that joined late
+        info = messaging.new_message("whiskersMapInfo", valid=True)
+        info.whiskersMapInfo.stops = [{"distance": 64., "kind": kind, "facesUs": True}]
+        road.send("whiskersMapInfo", info)
+        road.send("carState", messaging.new_message("carState", valid=True))
+        next(frames)
+        ui_state.update()
+      info = messaging.new_message("whiskersMapInfo", valid=True)
+      info.whiskersMapInfo.stops = [{"distance": 64., "kind": kind, "facesUs": True}]
+      road.send("whiskersMapInfo", info)
+      name = f"onroad_{kind}_ahead{suffix}"
+      plain = shot(name, 2).copy()
+      camera = layout._layouts[MainState.ONROAD]._content_rect
+      x, y = int(camera.x + camera.width - 60 - 100), int(camera.y + 273 + 20)
+      assert warn or np.abs(plain[y:y + 124, x - 62:x + 62].astype(int) - plain[y:y + 124, x - 62:x + 62].mean((0, 1))).max() > 60, f"{name}: no symbol"
+    empty = messaging.new_message("whiskersMapInfo", valid=True)
+    road.send("whiskersMapInfo", empty)
+    ui_state.is_metric = False
+
   out.mkdir(parents=True, exist_ok=True)
   data = {"car": "Hyundai Sonata Hybrid", "percent": 58, "name": "san-diego", "error": "RuntimeError"}
   for reason in setup_card.DETAILS:
@@ -453,7 +483,12 @@ def main(out: Path, map_file: Path) -> None:
   for state, name in states.items():
     check_border(f"onroad_{name}_navigation", state, round(gui_app.width * (1 - PANEL_FRACTION)))
   check_tight_turn()
+  check_stop_ahead("_navigation")
   destinations.clear_destination(params)
+  ui_state.update_params()
+  check_stop_ahead("", ("stopSign", "signal", "yield", "railroad"))
+  check_stop_ahead("_metric", ("stopSign",), metric=True)
+  check_stop_ahead("_warning", ("stopSign",), warn=True)
   layout._sidebar.set_visible(True)
   ui_state.update_params()
   shot("onroad_sidebar")  # with the flag in the place of the home button, and the microphone

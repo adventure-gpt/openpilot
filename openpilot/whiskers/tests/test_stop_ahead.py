@@ -1,0 +1,300 @@
+"""The warning for a stop sign that nobody slows down for: simulated approaches in selfdrived's 100 Hz loop, with real messages."""
+import math
+import random
+import unittest
+from unittest.mock import MagicMock
+
+import openpilot.cereal.messaging as messaging
+from openpilot.cereal import log
+from openpilot.common.params import Params
+from openpilot.common.realtime import DT_CTRL
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.selfdrived.alertmanager import AlertManager
+from openpilot.selfdrive.selfdrived.events import ET
+from openpilot.whiskers import notices
+from openpilot.whiskers.stop_ahead import ALERT_TYPE, COMFORT, EARTH, REACTION, StopAhead
+from openpilot.whiskers.tests.test_dm_off import sonata_cp
+
+AudibleAlert = log.SelfdriveState.AudibleAlert
+SPEEDS = (7., 11., 15.6, 20., 25., 31.)  # m/s, 16 to 70 mph
+
+
+class FakeSM(dict):
+  """What the warning reads, as real messages."""
+  SERVICES = ('whiskersMapInfo', 'whiskersNavState', 'whiskersCarState', 'carControl', 'longitudinalPlan', 'gpsLocation', 'gpsLocationExternal')
+
+  def __init__(self):
+    super().__init__()
+    self.updated = dict.fromkeys(self.SERVICES, False)
+    self.valid = dict.fromkeys(self.SERVICES, True)
+    for name in self.SERVICES:
+      self.send(name)
+    self.updated = dict.fromkeys(self.SERVICES, False)
+
+  def send(self, name: str, valid: bool = True, **fields):
+    msg = messaging.new_message(name, valid=valid)
+    body = getattr(msg, name)
+    for key, value in fields.items():
+      setattr(body, key, value)
+    self[name], self.updated[name], self.valid[name] = getattr(msg.as_reader(), name), True, valid
+
+
+def car_state(**fields):
+  CS = messaging.new_message('carState').carState
+  for key, value in fields.items():
+    setattr(CS, key, value)
+  return CS
+
+
+class Drive:
+  """A car on a straight road north, with stops on it. The map says where they are once a second."""
+
+  def __init__(self, stops, speed, warner=None, noise=0.0, seed=0, **map_info):
+    self.stops = [{"at": at, "kind": "stopSign", "facesUs": True} if isinstance(at, float | int) else dict(at) for at in stops]
+    self.v, self.a, self.brake, self.gas, self.engaged = speed, 0.0, False, False, False
+    self.map_info, self.noise, self.rng = map_info, noise, random.Random(seed)
+    self.warner, self.manager, self.sm = warner or StopAhead(), AlertManager(), FakeSM()
+    self.x, self.frame, self.mapd, self.latitude = 0.0, 0, True, 32.0
+    self.warnings: list[tuple[float, float]] = []  # (position, speed) where each began
+    self.showing = False
+    self.sound_frames = 0
+    self.texts: list[str] = []
+
+  def step(self):
+    self.sm.updated = dict.fromkeys(self.sm.updated, False)
+    if self.frame % 10 == 0:
+      self.sm.send('gpsLocation', hasFix=True, latitude=self.latitude + math.degrees(self.x / EARTH), longitude=-117.0, bearingDeg=0.0)
+    if self.mapd and self.frame % 100 == 0:
+      ahead = [{"distance": s["at"] - self.x + self.rng.uniform(-self.noise, self.noise), "kind": s["kind"], "facesUs": s["facesUs"]}
+               for s in self.stops if -10 < s["at"] - self.x < 500]
+      self.sm.send('whiskersMapInfo', stops=ahead, **self.map_info)
+    CS = car_state(vEgo=self.v, aEgo=self.a, standstill=self.v < 0.1, brakePressed=self.brake, gasPressed=self.gas)
+    alert = self.warner.update(self.sm, CS, self.engaged, self.manager.current_alert.alert_type, False)
+    self.manager.add_many(self.frame, [alert] if alert is not None else [])
+    self.manager.process_alerts(self.frame, set() if self.engaged else {ET.WARNING})
+    current = self.manager.current_alert
+    showing = current.alert_type == ALERT_TYPE
+    if showing and not self.showing and alert is not None:
+      self.warnings.append((self.x, self.v))
+    if showing:
+      self.texts.append(current.alert_text_2)
+      self.sound_frames += current.audible_alert == AudibleAlert.prompt
+    self.showing = showing
+    self.v = max(self.v + self.a * DT_CTRL, 0.0)
+    self.x += self.v * DT_CTRL
+    self.frame += 1
+
+  def until(self, x=math.inf, seconds=60.0, driver=None):
+    end = self.frame + round(seconds / DT_CTRL)
+    while self.frame < end and self.x < x:
+      if driver is not None:
+        driver(self)
+      self.step()
+    return self
+
+
+def comfortable(stop_at, decel, pedal=True, margin=0.0):
+  """A driver who sees the sign: brakes at this rate so as to stand at the line, and waits there."""
+  def driver(d):
+    left = stop_at - margin - d.x
+    if d.v > 0 and left <= d.v ** 2 / (2 * decel) + 0.3:
+      d.a, d.brake = -min(d.v ** 2 / (2 * max(left, 0.5)), 4.0), pedal
+    elif d.v == 0:
+      d.a, d.brake = 0.0, True
+  return driver
+
+
+class TestApproach(unittest.TestCase):
+  def test_nobody_brakes(self):
+    for speed in SPEEDS:
+      drive = Drive([400], speed).until(x=420)
+      assert len(drive.warnings) == 1, (speed, drive.warnings)
+      at, _ = drive.warnings[0]
+      left, window = 400 - at, speed * REACTION + speed ** 2 / (2 * COMFORT)
+      assert window - speed * 0.5 - 1 <= left <= window + 1, (speed, left, window)
+      # still time to react and stop comfortably
+      assert speed ** 2 / (2 * (left - speed * REACTION)) <= COMFORT + 0.35, (speed, left)
+      assert abs(drive.sound_frames - 1.0 / DT_CTRL) <= 3, drive.sound_frames
+
+  def test_braking_after_the_warning_stops_in_time(self):
+    for speed in SPEEDS:
+      drive = Drive([400], speed)
+      drive.until(x=420, driver=lambda d: d.warnings and self._react(d))
+      assert len(drive.warnings) == 1 and drive.v == 0 and drive.x <= 401, (speed, drive.x)
+
+  @staticmethod
+  def _react(d):
+    if not hasattr(d, 'seen'):
+      d.seen, d.hardest = d.frame + round(REACTION / DT_CTRL), 0.0
+    if d.frame >= d.seen and d.v > 0:
+      d.a, d.brake = -min(d.v ** 2 / (2 * max(400 - d.x, 0.5)), 6.0), True
+      assert d.a > -COMFORT - 0.6, d.a
+    elif d.v == 0:
+      d.a = 0.0
+
+  def test_a_comfortable_stop_says_nothing(self):
+    for speed in SPEEDS:
+      for decel in (0.8, 1.2, 1.8, 2.2):
+        drive = Drive([400], speed, noise=3.0).until(x=420, seconds=90, driver=comfortable(400, decel))
+        assert not drive.warnings and drive.v == 0, (speed, decel, drive.warnings)
+
+  def test_openpilot_stopping_says_nothing(self):
+    """WhiskersPilot's own stop, with no pedal: its plan says it is braking."""
+    for speed in SPEEDS:
+      drive = Drive([400], speed)
+      drive.engaged = True
+      drive.sm.send('carControl', longActive=True)
+      drive.sm.send('longitudinalPlan', aTarget=-1.4, shouldStop=False)
+      drive.until(x=420, seconds=90, driver=comfortable(400, 1.4, pedal=False))
+      assert not drive.warnings, speed
+
+  def test_openpilot_not_stopping_warns(self):
+    drive = Drive([400], 15.0)
+    drive.engaged = True
+    drive.sm.send('carControl', longActive=True)
+    drive.sm.send('longitudinalPlan', aTarget=0.1)
+    assert len(drive.until(x=420).warnings) == 1
+
+  def test_plan_counts_only_when_it_drives(self):
+    drive = Drive([400], 15.0)
+    drive.sm.send('longitudinalPlan', aTarget=-2.0, shouldStop=True)  # by hand, or with the car's own cruise control
+    assert len(drive.until(x=420).warnings) == 1
+
+  def test_once_however_the_map_jitters(self):
+    for seed in range(20):
+      drive = Drive([400], 12.0, noise=12.0, seed=seed).until(x=450)
+      assert len(drive.warnings) == 1, (seed, drive.warnings)
+
+  def test_one_for_each_stop(self):
+    drive = Drive([300, 600, 900], 15.0).until(x=950)
+    assert len(drive.warnings) == 3, drive.warnings
+
+  def test_text(self):
+    drive = Drive([400], 15.6).until(x=420)
+    assert drive.texts[0] == "In 200 ft" and drive.texts[-1] == "", drive.texts[:1]
+
+  def test_only_stop_signs_that_face_us(self):
+    for stop in ({"kind": "signal", "facesUs": True}, {"kind": "yield", "facesUs": True}, {"kind": "railroad", "facesUs": True},
+                 {"kind": "stopSign", "facesUs": False}):
+      assert not Drive([{"at": 300} | stop], 15.0).until(x=320).warnings, stop
+
+  def test_quiet_reasons(self):
+    for name, change in (("braking", {"brake": True, "a": -1.5}), ("on the brake", {"brake": True}), ("slowing", {"a": -1.3}),
+                         ("speeding up", {"gas": True, "a": 1.0})):
+      drive = Drive([200], 12.0)
+      drive.until(x=100)
+      for key, value in change.items():
+        setattr(drive, key, value)
+      drive.until(x=195, driver=lambda d: setattr(d, 'v', 12.0))  # held, so that the reason stays all the way
+      assert not drive.warnings, name
+
+  def test_holding_the_gas_is_not_on_purpose(self):
+    drive = Drive([300], 12.0)
+    drive.gas = True
+    assert len(drive.until(x=320).warnings) == 1
+
+  def test_too_slow(self):
+    assert not Drive([100], 4.0).until(x=120).warnings
+
+  def test_no_second_warning_after_letting_go(self):
+    """Braked in answer, then off the pedal before the line: it has been said."""
+    drive = Drive([400], 15.0)
+    drive.until(x=420, driver=lambda d: d.warnings and (setattr(d, 'brake', d.v > 8), setattr(d, 'a', -2.0 if d.v > 8 else 0.0)))
+    assert len(drive.warnings) == 1 and drive.sound_frames < 120
+
+  def test_turn_first(self):
+    """A sharp turn comes before the sign: the car slows for it anyway."""
+    drive = Drive([300], 12.0)
+    original = drive.sm.send
+
+    def with_turn(name, **fields):
+      if name == 'whiskersMapInfo':
+        fields['curves'] = [{"start": 250 - drive.x, "end": 270 - drive.x, "radius": 15., "heading": 90.}]
+      original(name, **fields)
+    drive.sm.send = with_turn
+    drive.until(x=245)
+    assert not drive.warnings
+    drive.until(x=320)  # past the turn it is said
+    assert len(drive.warnings) == 1
+
+  def test_stale_and_invalid(self):
+    drive = Drive([400], 15.0)
+    drive.until(x=100)
+    drive.mapd = False
+    assert not drive.until(x=420).warnings
+    drive = Drive([400], 15.0)
+    original = drive.sm.send
+    drive.sm.send = lambda name, **fields: original(name, **(fields | ({"valid": False} if name == 'whiskersMapInfo' else {})))
+    assert not drive.until(x=420).warnings
+
+  def test_bad_numbers(self):
+    for distance in (math.nan, math.inf, -50.0):
+      drive = Drive([], 15.0)
+      drive.mapd = False
+      drive.sm.send('whiskersMapInfo', stops=[{"distance": distance, "kind": "stopSign", "facesUs": True}])
+      drive.step()
+      assert not drive.until(seconds=2.0).warnings, distance
+
+  def test_a_wrong_sign_is_remembered(self):
+    """Warned about, then driven through: the map is wrong there, and the next time past it nothing is said."""
+    warner = StopAhead()
+    first = Drive([300], 15.0, warner=warner).until(x=360)
+    assert len(first.warnings) == 1 and len(warner.rejected) == 1
+    again = Drive([300], 15.0, warner=warner)
+    assert not again.until(x=360).warnings
+    elsewhere = Drive([300], 15.0, warner=warner)
+    elsewhere.latitude = 32.1
+    assert len(elsewhere.until(x=360).warnings) == 1
+
+  def test_a_rolling_stop_is_not_a_wrong_sign(self):
+    warner = StopAhead()
+    drive = Drive([300], 15.0, warner=warner)
+    drive.until(x=360, driver=lambda d: d.warnings and (setattr(d, 'a', -3.0 if d.v > 2 else 0.0), setattr(d, 'brake', d.v > 2)))
+    assert len(drive.warnings) == 1 and not warner.rejected
+
+  def test_random_drives(self):
+    rng = random.Random(1)
+    for _ in range(40):
+      drive = Drive([rng.uniform(100, 400)], rng.uniform(0, 30), noise=rng.uniform(0, 8), seed=rng.randrange(1000))
+      def driver(d):
+        if rng.random() < 0.01:
+          d.a, d.brake, d.gas = rng.uniform(-3, 2), rng.random() < 0.2, rng.random() < 0.3
+      drive.until(seconds=40, driver=driver)
+      assert len(drive.warnings) <= 1, drive.warnings
+
+
+class TestSelfdrived(OpenpilotTestCase):
+  """The real selfdrived, while driving by hand: the warning reaches the screen and the speaker, and nothing else."""
+
+  def run_one(self, on: bool):
+    from openpilot.selfdrive.selfdrived.selfdrived import SelfdriveD, State
+    Params().put_bool("WhiskersStopAhead", on, block=True)
+    sd = SelfdriveD(CP=sonata_cp())
+    sd.initialized = True
+    sd.pm = MagicMock()
+    sd.state_machine.state = State.disabled
+    fake = FakeSM()
+    CS = car_state(vEgo=15.0, canValid=True)
+    for frame in range(150):
+      sd.sm.frame = frame
+      fake.send('whiskersMapInfo', stops=[{"distance": 60.0 - 0.15 * frame, "kind": "stopSign", "facesUs": True}])
+      sd.sm.data['whiskersMapInfo'] = fake['whiskersMapInfo']
+      sd.sm.updated['whiskersMapInfo'], sd.sm.valid['whiskersMapInfo'] = frame % 100 == 0 or frame == 0, True
+      sd.events.clear()
+      sd.update_alerts(CS)
+      sd.publish_selfdriveState(CS)
+    states = [c.args[1].as_reader().selfdriveState.to_dict() for c in sd.pm.send.call_args_list if c.args[0] == 'selfdriveState']
+    return sd, states
+
+  def test_default_on_and_off(self):
+    assert Params().get_bool("WhiskersStopAhead")
+    sd, warned = self.run_one(True)
+    assert warned[60]['alertText1'] == "Stop Sign Ahead" and warned[60]['alertType'] == ALERT_TYPE and warned[60]['alertSound'] == 'prompt'
+    assert not sd.events.names and 'whiskersMapInfo' in sd.sm.ignore_alive and 'whiskersMapInfo' in sd.sm.ignore_valid
+    _, plain = self.run_one(False)
+    assert all(state['alertType'] != ALERT_TYPE for state in plain)
+    assert [name for name, _ in notices.SOURCES][0] == "WhiskersStopAhead"
+
+
+if __name__ == "__main__":
+  unittest.main()

@@ -1,9 +1,180 @@
-"""Warns when the map shows a stop ahead and the car isn't slowing down for it (WhiskersPilot)."""
+"""Warns when the map shows a stop sign ahead and the car isn't slowing down for it (WhiskersPilot).
+
+mapinfod says where the stops are (whiskersMapInfo). This class, in selfdrived, only decides when to say so. It returns an alert for the screen and
+the speaker; it never brakes, and nothing about the driving depends on it. It works with WhiskersPilot on and while driving by hand.
+
+* Stop signs that face us only. The map doesn't know a light's color: a warning at every green light would teach the driver to ignore the one that
+  matters. Lights, yields and railroad crossings are only drawn (ui/whiskers/overlays/stop_ahead.py).
+* At the last moment from which stopping is still comfortable (COMFORT), with time to react (REACTION).
+* Quiet while the driver brakes or speeds up on purpose, while the car already slows enough, while WhiskersPilot's plan stops, below walking-fast
+  speeds, and while a sharp turn comes first.
+* One warning for each sign. A sign that was warned about and then driven through without slowing is taken to be a mistake of the map, and is not
+  warned about again this drive.
+"""
 from __future__ import annotations
 
-from openpilot.selfdrive.selfdrived.events import Alert
+import math
+
+from openpilot.common.realtime import DT_CTRL
+from openpilot.selfdrive.selfdrived.events import ET, Alert, AlertSize, AlertStatus, AudibleAlert, Priority, VisualAlert
+from openpilot.whiskers.tight_turn import HERE, distance_text
+
+ALERT_TYPE = f"stopAhead/{ET.PERMANENT}"  # not ET.WARNING: selfdrived drops those while WhiskersPilot is off, and this is for driving by hand too
+
+COMFORT = 2.25             # m/s^2, the braking that is still comfortable
+REACTION = 1.2             # s until the driver brakes
+MIN_SPEED = 5.0            # m/s, about 11 mph. Below it nobody needs to be told
+LATE = 3.0                 # m before the line, closer than which a new warning is no use
+CONFIRM_SECONDS = 0.3      # the reason has to last, so that a jump of the GPS says nothing
+SHOW_SECONDS = 6.0
+CHIME_SECONDS = 1.0
+SEEN_WINDOW = 1.4          # times the warning distance: braking this close to the sign is braking for it
+BRAKING = 1.2              # m/s^2, this much slowing answers the warning, or...
+BRAKING_SHARE = 0.7        # ...this share of what stopping at the line takes, if that is less
+ON_PURPOSE = 0.6           # m/s^2 with the gas pedal down
+STALE_SECONDS = 3.0        # mapinfod sends once a second
+SAME_STOP = 40.0           # m, reports this close together are one sign
+FORGET = 100.0             # m behind the car
+TURN_HEADING = 60.0        # degrees, and...
+TURN_RADIUS = 40.0         # m: a turn the car slows for anyway
+PASSED_CLOSE = 30.0        # m, the map listed it this close before it was passed, so the car did drive past it
+REJECTED_NEAR = 40.0       # m, plus a part of the distance, for where the sign would be along the car's heading
+REJECTED_HEADING = 45.0    # degrees
+EARTH = 6371000.0
+
+
+class Sign:
+  def __init__(self, position: float):
+    self.position = position          # on the odometer
+    self.reported = math.inf          # m, the last distance from the map
+    self.listed = False               # in the map's last message
+    self.confirm = 0.0
+    self.shown: float | None = None   # seconds since the warning began
+    self.heard = 0.0
+    self.done = False                 # answered or over: nothing more is said about it
+    self.warned = False
+    self.slowest = math.inf           # m/s, near the line
+    self.judged = False
 
 
 class StopAhead:
+  def __init__(self):
+    self.signs: list[Sign] = []
+    self.turns: list[float] = []      # where sharp turns start, on the odometer
+    self.odometer = 0.0
+    self.age = math.inf
+    self.fix: tuple[float, float, float] | None = None  # latitude, longitude, heading
+    self.fix_age = math.inf
+    self.rejected: list[tuple[float, float, float]] = []
+
+  def _track(self, sm, CS) -> None:
+    self.odometer += max(CS.vEgo, 0.0) * DT_CTRL
+    self.age += DT_CTRL
+    self.fix_age += DT_CTRL
+    self._locate(sm)
+    if sm.updated['whiskersMapInfo']:
+      self.age = 0.0
+      self._read(sm)
+    if self.age > STALE_SECONDS or not sm.valid['whiskersMapInfo']:
+      for sign in self.signs:
+        sign.listed = False
+      self.turns = []
+
+  def _locate(self, sm) -> None:
+    for name in ('gpsLocationExternal', 'gpsLocation'):
+      if sm.updated.get(name):
+        gps = sm[name]
+        if gps.hasFix and all(map(math.isfinite, (gps.latitude, gps.longitude, gps.bearingDeg))):
+          self.fix, self.fix_age = (gps.latitude, gps.longitude, gps.bearingDeg), 0.0
+
+  def _read(self, sm) -> None:
+    info = sm['whiskersMapInfo']
+    for sign in self.signs:
+      sign.listed = False
+    for stop in info.stops:
+      if stop.kind != 'stopSign' or not stop.facesUs or not math.isfinite(stop.distance):
+        continue
+      position = self.odometer + stop.distance
+      near = [s for s in self.signs if not s.listed and abs(s.position - position) < SAME_STOP]
+      sign = min(near, key=lambda s: abs(s.position - position)) if near else Sign(position)
+      if not near:
+        self.signs.append(sign)
+      sign.position, sign.reported, sign.listed = position, stop.distance, True
+    self.turns = [self.odometer + c.start for c in info.curves
+                  if abs(c.heading) >= TURN_HEADING and 0 < c.radius <= TURN_RADIUS and math.isfinite(c.start)]
+    if sm.valid.get('whiskersNavState'):
+      self.turns += [self.odometer + t.start for t in sm['whiskersNavState'].turns if t.tight and math.isfinite(t.start)]
+
+  def _spot(self, ahead: float) -> tuple[float, float, float] | None:
+    """Where something this far ahead is, going straight on."""
+    if self.fix is None or self.fix_age > STALE_SECONDS:
+      return None
+    latitude, longitude, heading = self.fix
+    north, east = ahead * math.cos(math.radians(heading)), ahead * math.sin(math.radians(heading))
+    return (latitude + math.degrees(north / EARTH), longitude + math.degrees(east / EARTH / max(math.cos(math.radians(latitude)), 0.1)), heading)
+
+  def _was_wrong(self, ahead: float) -> bool:
+    spot = self._spot(ahead)
+    if spot is None:
+      return False
+    for latitude, longitude, heading in self.rejected:
+      north = math.radians(spot[0] - latitude) * EARTH
+      east = math.radians(spot[1] - longitude) * EARTH * math.cos(math.radians(latitude))
+      turned = abs((spot[2] - heading + 180) % 360 - 180)
+      if math.hypot(north, east) < REJECTED_NEAR + 0.2 * abs(ahead) and turned < REJECTED_HEADING:
+        return True
+    return False
+
+  def _judge(self, sign: Sign, v_ego: float) -> None:
+    """Passed: was the warning about something that isn't there?"""
+    if abs(sign.position - self.odometer) < PASSED_CLOSE:
+      sign.slowest = min(sign.slowest, v_ego)
+    if not sign.judged and self.odometer > sign.position + PASSED_CLOSE / 2:
+      sign.judged = sign.done = True
+      if sign.warned and sign.reported < PASSED_CLOSE and MIN_SPEED < sign.slowest < math.inf:
+        spot = self._spot(sign.position - self.odometer)
+        if spot is not None:
+          self.rejected.append(spot)
+
   def update(self, sm, CS, engaged: bool, shown: str, metric: bool) -> Alert | None:
-    return None  # not built yet
+    """The alert to show now, if any, given the type of the one that is on the screen."""
+    self._track(sm, CS)
+    v = max(CS.vEgo, 0.0)
+    for sign in self.signs:
+      self._judge(sign, v)
+    self.signs = [s for s in self.signs if s.position > self.odometer - FORGET]
+
+    ahead = [s for s in self.signs if s.listed and not s.done and s.position > self.odometer]
+    if not ahead:
+      return None
+    sign = min(ahead, key=lambda s: s.position)
+    distance = sign.position - self.odometer
+    window = v * REACTION + v ** 2 / (2 * COMFORT)
+
+    need = v ** 2 / (2 * max(distance, 1.0))
+    slowing = CS.aEgo <= -max(min(BRAKING, BRAKING_SHARE * need), 0.5) or (CS.brakePressed and CS.aEgo < -0.5)
+    stops_itself = sm['carControl'].longActive and sm.valid['longitudinalPlan'] and (
+      sm['longitudinalPlan'].shouldStop or sm['longitudinalPlan'].aTarget <= -BRAKING)
+    if distance <= window * SEEN_WINDOW and slowing:
+      sign.done = True
+    quiet = (sign.done or v < MIN_SPEED or CS.brakePressed or (CS.gasPressed and CS.aEgo > ON_PURPOSE) or stops_itself
+             or any(self.odometer - 5 < turn < sign.position - 15 for turn in self.turns))
+
+    if sign.shown is None:
+      sign.confirm = sign.confirm + DT_CTRL if not quiet and LATE < distance <= window and not self._was_wrong(distance) else 0.0
+      if sign.confirm < CONFIRM_SECONDS:
+        return None
+      sign.shown, sign.warned = 0.0, True
+    elif quiet or sign.shown > SHOW_SECONDS:
+      sign.done = True
+      return None
+
+    sign.shown += DT_CTRL
+    if shown == ALERT_TYPE:
+      sign.heard += DT_CTRL
+    chime = sign.heard < CHIME_SECONDS
+    text = f"In {distance_text(distance, metric)}" if distance > HERE else ""
+    alert = Alert("Stop Sign Ahead", text, AlertStatus.userPrompt, AlertSize.mid, Priority.LOWER, VisualAlert.none,
+                  AudibleAlert.prompt if chime else AudibleAlert.none, .2)
+    alert.alert_type, alert.event_type = ALERT_TYPE, ET.PERMANENT
+    return alert

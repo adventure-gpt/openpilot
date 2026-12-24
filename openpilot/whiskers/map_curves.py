@@ -1,5 +1,49 @@
-"""Slows down for curves and ramps on the route that the camera can't see yet (WhiskersPilot)."""
+"""Slows down for curves and ramps on the route that the camera can't see yet (WhiskersPilot). One of the sources in slowdowns.py.
+
+From 65 mph to a 35 mph ramp takes some 300 m of gentle braking, and the driving model looks about 100 m ahead. The map knows the curve before that.
+
+* Only on the active route, and only for a curve that asks for less than the current speed.
+* The speed for a curve is what LATERAL gives in its radius, below what openpilot's own curve_speed.py tolerates, or what the advisory sign says.
+* Braking begins when it takes START, is never more than MAX_DECEL, and comes and goes at JERK. It can only make the plan slower.
+* Once the model can see the curve, a path that is clearly straight ends it: the map is wrong, or the car isn't going that way.
+* It ends behind the curve, when the plan brakes by itself for a curve the model sees, when the map is silent, and after MAX_SECONDS at the latest.
+"""
 from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from openpilot.common.constants import CV
+
+LATERAL = 2.0              # m/s^2 sideways in a curve. curve_speed.py steps in at 2.8
+ADVISORY_OVER = 1.1        # the signed advisory speed, and this much of it, is also enough to slow down to
+MIN_TARGET = 7.0           # m/s, the map's lines can't be trusted to ask for less
+MIN_OVER = 1.5             # m/s, don't start for less
+MAX_RADIUS = 500.0         # m, wider curves need no help...
+MIN_HEADING = 20.0         # degrees, ...and neither do slight bends, which are often just how the road is drawn
+START = 0.8                # m/s^2, begin when slowing down in time takes this much...
+MAX_DECEL = 1.5            # ...and never ask for more
+JERK = 1.0                 # m/s^3, on and off
+MARGIN = 15.0              # m before the curve, where the speed should be reached
+STALE_SECONDS = 3.0        # mapinfod sends once a second
+MAX_SECONDS = 40.0         # longer than any honest slowdown
+SAME_CURVE = 60.0          # m, reports with starts this close together are one curve
+SEEN_DISTANCE = 100.0      # m, how far the model's path is taken to mean something...
+SURE_DISTANCE = 60.0       # ...and how close a curve has to start before a straight path counts against the map
+SEEN_LENGTH = 30.0         # m of the curve that have to be in view
+BENDS, STRAIGHT = 0.5, 0.2  # shares of the map's curvature
+STRAIGHT_SECONDS = 0.5
+TAKEN_SECONDS = 1.0        # the plan brakes at least as hard for this long
+
+
+class Curve:
+  def __init__(self):
+    self.start = self.end = 0.0  # on the odometer
+    self.radius = self.heading = self.target = 0.0
+    self.listed = False
+    self.begun = self.done = False
+    self.seconds = self.straight = self.taken = 0.0
 
 
 class MapCurves:
@@ -7,12 +51,130 @@ class MapCurves:
 
   def __init__(self, CP, dt: float):
     self.dt = dt
+    self.why = ""
+    self.reset()
 
   def reset(self) -> None:
-    pass
+    self.curves: list[Curve] = []
+    self.active: Curve | None = None
+    self.accel: float | None = None  # what is asked for, also while it eases off
+    self.odometer = 0.0
+    self.age = math.inf
+
+  def _read(self, info) -> None:
+    for curve in self.curves:
+      curve.listed = False
+    if not info.onRoute:
+      return
+    for c in info.curves:
+      values = (c.start, c.end, c.radius, c.heading, c.advisorySpeed)
+      if not all(map(math.isfinite, values)) or not (0 < c.radius <= MAX_RADIUS and abs(c.heading) >= MIN_HEADING and c.end > max(c.start, 0)):
+        continue
+      start = self.odometer + c.start
+      near = [k for k in self.curves if not k.listed and abs(k.start - start) < SAME_CURVE]
+      curve = min(near, key=lambda k: abs(k.start - start)) if near else Curve()
+      if not near:
+        self.curves.append(curve)
+      target = math.sqrt(LATERAL * c.radius)
+      if c.advisorySpeed > 0:
+        target = min(target, ADVISORY_OVER * c.advisorySpeed)
+      curve.start, curve.end, curve.radius, curve.heading = start, self.odometer + c.end, c.radius, abs(c.heading)
+      curve.target, curve.listed = max(target, MIN_TARGET), True
+
+  def _required(self, curve: Curve, v_ego: float) -> float:
+    """The braking, positive, that brings the car to the curve's speed in time."""
+    return max(v_ego ** 2 - curve.target ** 2, 0.0) / (2 * max(curve.start - self.odometer - MARGIN, 10.0))
+
+  def _model_view(self, sm, curve: Curve) -> str:
+    """What the model's path says where the map has the curve: "bends", "straight" or "" for nothing."""
+    if not sm.valid['modelV2']:
+      return ""
+    x = np.asarray(sm['modelV2'].position.x)
+    heading = np.asarray(sm['modelV2'].orientation.z)
+    if len(x) < 2 or len(heading) != len(x):
+      return ""
+    near, far = curve.start - self.odometer, curve.end - self.odometer
+    low, high = max(near, 0.0), min(far, float(x[-1]), SEEN_DISTANCE)
+    if high - low < min(SEEN_LENGTH, max(far - low, 15.0)):
+      return ""
+    seen = abs(float(np.interp(high, x, heading) - np.interp(low, x, heading))) / (high - low)
+    expected = math.radians(curve.heading) / max(curve.end - curve.start, 1.0)
+    if seen >= BENDS * expected:
+      return "bends"
+    return "straight" if seen < STRAIGHT * expected and near <= SURE_DISTANCE else ""
+
+  def _end(self, curve: Curve, why: str) -> None:
+    curve.done, self.why = True, why
+
+  def _check(self, sm, curve: Curve, v_ego: float) -> None:
+    """Whether a slowdown that has begun is still wanted."""
+    curve.seconds += self.dt
+    view = self._model_view(sm, curve)
+    curve.straight = curve.straight + self.dt if view == "straight" else 0.0
+    # the model's own wish, not the plan: the plan carries on with whatever was braked a moment ago, also with what was asked for here
+    camera = sm['modelV2'].action.desiredAcceleration
+    curve.taken = curve.taken + self.dt if view == "bends" and camera <= -max(self._required(curve, v_ego), 0.3) else 0.0
+    if not curve.listed:
+      self._end(curve, "the map no longer says so")
+    elif self.odometer > curve.end:
+      self._end(curve, "passed")
+    elif curve.straight >= STRAIGHT_SECONDS:
+      self._end(curve, "the model sees a straight road")
+    elif curve.taken >= TAKEN_SECONDS:
+      self._end(curve, "the camera slows for it")
+    elif curve.seconds > MAX_SECONDS:
+      self._end(curve, "timed out")
+
+  def _wanted(self, curve: Curve, v_ego: float) -> float:
+    ahead = max(curve.start - self.odometer - MARGIN, 0.0)
+    allowed = math.sqrt(curve.target ** 2 + 2 * START * ahead)  # this fast, slowing down in time takes START
+    if ahead > 0 and v_ego > allowed - 0.5:
+      return -min(self._required(curve, v_ego), MAX_DECEL)
+    return float(np.clip((allowed - v_ego) * 0.5, -MAX_DECEL, 1.0))
 
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float | None:
-    return None  # not built yet
+    self.odometer += max(v_ego, 0.0) * self.dt
+    self.age += self.dt
+    if sm.updated['whiskersMapInfo']:
+      self.age = 0.0
+      self._read(sm['whiskersMapInfo'])
+    if self.age > STALE_SECONDS or not sm.valid['whiskersMapInfo']:
+      for curve in self.curves:
+        curve.listed = False
+    self.curves = [c for c in self.curves if c.end > self.odometer - SAME_CURVE]
+
+    for curve in self.curves:
+      if curve.done:
+        continue
+      if not curve.begun:
+        if not (curve.listed and curve.start - self.odometer > MARGIN and v_ego > curve.target + MIN_OVER and self._required(curve, v_ego) >= START):
+          continue
+        curve.begun = True
+        self.why = f"{round(curve.target * CV.MS_TO_MPH)} mph curve in {round(curve.start - self.odometer)} m"
+      self._check(sm, curve, v_ego)
+
+    begun = [c for c in self.curves if c.begun and not c.done]
+    self.active = min(begun, key=lambda c: self._wanted(c, v_ego), default=None)
+    if self.active is None:
+      if self.accel is None:
+        return None
+      self.accel += JERK * self.dt  # ease off
+      if self.accel >= planned:
+        self.accel = None
+      return self.accel
+
+    wanted = self._wanted(self.active, v_ego)
+    if self.accel is None:
+      self.accel = min(planned, max(a_ego, 0.0))
+    # never further above the plan than it takes to matter, so that it can't come on late
+    step = JERK * self.dt
+    self.accel = float(np.clip(wanted, min(self.accel, max(planned, wanted)) - step, self.accel + step))
+    return self.accel
 
   def fill(self, wish) -> None:
-    pass
+    curve = self.active
+    wish.active = curve is not None
+    wish.why = self.why
+    wish.accel = self.accel if self.accel is not None else 0.0
+    if curve is not None:
+      wish.speed, wish.distance = curve.target, max(curve.start - self.odometer, 0.0)
