@@ -5,6 +5,7 @@ from openpilot.common.realtime import Priority, config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.controls.lib.ldw import LaneDepartureWarning
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
+from openpilot.whiskers import slowdowns
 import openpilot.cereal.messaging as messaging
 
 
@@ -18,9 +19,10 @@ def main():
 
   ldw = LaneDepartureWarning()
   longitudinal_planner = LongitudinalPlanner(CP)
-  pm = messaging.PubMaster(['longitudinalPlan', 'driverAssistance'])
-  sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'radarState', 'modelV2', 'selfdriveState', 'vehicleParameters'],
-                           poll='modelV2')
+  pm = messaging.PubMaster(['longitudinalPlan', 'driverAssistance', 'whiskersSpeedPlan'])
+  extra = slowdowns.SERVICES if longitudinal_planner.slowdowns.sources else []  # WhiskersPilot
+  sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'radarState', 'modelV2', 'selfdriveState', 'vehicleParameters', *extra],
+                           poll='modelV2', ignore_alive=extra, ignore_avg_freq=extra, ignore_valid=extra)
 
   while True:
     sm.update()
