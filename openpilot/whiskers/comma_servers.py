@@ -36,6 +36,20 @@ def choose(params: Params, on: bool, uses: Iterable[str] = ()) -> None:
   params.put_bool("WhiskersCommaServers", on, block=True)
 
 
+def connect(params: Params) -> None:
+  """One touch for comma connect: comma's main uses on, driver monitoring on, WhiskersCloud off."""
+  params.put_bool("WhiskersCloud", False, block=True)
+  params.put_bool("WhiskersDriverMonitoring", True, block=True)
+  choose(params, True, uses=(COMMA_DRIVES, COMMA_REMOTE, COMMA_ACCOUNT))
+
+
+def disconnect(params: Params) -> None:
+  """Back to the default: comma off, driver monitoring off, WhiskersCloud on."""
+  choose(params, False)
+  params.put_bool("WhiskersCloud", True, block=True)
+  params.put_bool("WhiskersDriverMonitoring", False, block=True)
+
+
 def needs_restart(params: Params) -> bool:
   return bool(comma_uses_chosen(params) - comma_uses_active(params))
 

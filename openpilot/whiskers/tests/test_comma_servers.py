@@ -109,6 +109,18 @@ class TestPolicy(OpenpilotTestCase):
     params.put_bool(policy.COMMA_REMOTE, True, block=True)
     assert policy.comma_uses_allowed() == {policy.COMMA_DRIVES, policy.COMMA_GPS} and guard.needs_restart(params)
 
+  def test_connect_switches_modes(self):
+    params = Params()
+    params.put_bool("WhiskersCloud", True, block=True)
+    params.put_bool("WhiskersDriverMonitoring", False, block=True)
+    guard.connect(params)
+    assert params.get_bool("WhiskersCommaServers") and not params.get_bool("WhiskersCloud")
+    assert params.get_bool("WhiskersDriverMonitoring")
+    assert all(params.get_bool(use) for use in ("WhiskersCommaDrives", "WhiskersCommaRemote", "WhiskersCommaAccount"))
+    guard.disconnect(params)
+    assert not params.get_bool("WhiskersCommaServers") and params.get_bool("WhiskersCloud")
+    assert not params.get_bool("WhiskersDriverMonitoring")
+
   def test_not_without_driver_monitoring(self):
     """comma's policy, and there is no way around it."""
     params = Params()

@@ -139,7 +139,7 @@ class ResearchLayout(Widget):
 
   def _on_comma(self, state: bool) -> None:
     if not state:
-      comma_servers.choose(self._params, False)
+      comma_servers.disconnect(self._params)
       self._refresh()
     elif driver_monitoring_enabled(self._params):
       ask(tr("Allow comma's servers? Then choose what they are used for. The first of them registers this device with comma."), tr("Allow"),
@@ -150,8 +150,7 @@ class ResearchLayout(Widget):
 
   def _connect(self) -> None:
     if ui_state.is_offroad():
-      self._params.put_bool("WhiskersDriverMonitoring", True, block=True)
-      comma_servers.choose(self._params, True)
+      comma_servers.connect(self._params)
     self._refresh()
 
   # *** driver monitoring, for the log ***
