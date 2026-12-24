@@ -68,6 +68,10 @@ class LeadMarker(Overlay):
     self.position = (x, y)
     left = min(max(x - width / 2, picture.x + 60), picture.x + picture.width - 60 - width)
     top = min(max(y, picture.y + TOP), lowest)
+    for square in zones.side_views:
+      if top < square.y + square.height and top + height > square.y:
+        at_left = square.x + square.width / 2 < picture.x + picture.width / 2
+        left = max(left, square.x + square.width + 10) if at_left else min(left, square.x - 10 - width)
 
     plate(rl.Rectangle(left, top, width, height))
     first = left + (width - text_size(distance, 46).x - 20 - text_size(source, 36).x) / 2

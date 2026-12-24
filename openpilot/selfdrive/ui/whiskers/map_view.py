@@ -2,7 +2,8 @@
 
 Draws the same Protomaps roads mapsd renders for the model, but for people: larger, colored, at a scale that follows
 the speed. Tiles are read on a background thread; each redraw is a handful of numpy transforms and one rl.cpu call
-per color, into a buffer that is only redrawn when the pose changes or REDRAW_HZ allows.
+per color, into a second buffer, and only when the pose changes or REDRAW_HZ allows. A whole redraw takes 17 ms on the 3X, too much
+for one frame of the screen, so there it is spread over a few, and shown when it is complete.
 """
 from __future__ import annotations
 
@@ -10,16 +11,19 @@ import math
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Iterator
 
 import numpy as np
 import raylib_nb as rl
 
+from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.renderer import EARTH_CIRCUMFERENCE, MAJOR, MEDIUM, MINOR, STREET, TRACK, MapRenderer, mercator
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.whiskers import theme
 
 REDRAW_HZ = 10
+STEP_SECONDS = 0.005 if COMMA_HARDWARE else math.inf  # of a redraw in one frame of the screen
 RETRY_SECONDS = 10
 CACHED_TILES = 48
 MAX_VIEW_TILES = 30
@@ -139,11 +143,14 @@ class MapView:
     self.loader = loader or TileLoader()
     self.route = np.empty((0, 2))  # Web Mercator
     self.has_roads = False
-    self._buffer: np.ndarray | None = None
+    self._buffer: np.ndarray | None = None  # what is shown
+    self._next: np.ndarray | None = None  # what is being drawn
+    self._redraw: Iterator[None] | None = None
     self._drawn_at = -math.inf
     self._drawn_key: tuple | None = None
     self._scale = METERS_PER_PIXEL[0]
-    self._pin_at: tuple[float, float] | None = None  # the end of the route, in the last drawn map
+    self._pin_at: tuple[float, float] | None = None  # the end of the route, in the shown map
+    self._next_pin: tuple[float, float] | None = None
 
   def set_route(self, coordinates: np.ndarray) -> None:
     """(longitude, latitude) rows."""
@@ -166,11 +173,15 @@ class MapView:
       return
     key = (round(longitude, 6), round(latitude, 6), round(bearing, 1), width, height)
     due = now - self._drawn_at >= 1 / REDRAW_HZ
-    if self._buffer is None or self._buffer.shape[:2] != (height, width) or (due and (key != self._drawn_key or not self.has_roads)):
-      if self._buffer is None or self._buffer.shape[:2] != (height, width):
-        self._buffer = np.empty((height, width, 4), dtype=np.uint8)
-      self.rasterize(self._buffer, longitude, latitude, bearing, speed)
+    fresh = self._buffer is None or self._buffer.shape[:2] != (height, width)
+    if fresh:
+      self._buffer, self._next = np.empty((height, width, 4), dtype=np.uint8), np.empty((height, width, 4), dtype=np.uint8)
+    if fresh or (self._redraw is None and due and (key != self._drawn_key or not self.has_roads)):
+      assert self._next is not None
+      self._redraw = self._steps(self._next, longitude, latitude, bearing, speed)
       self._drawn_at, self._drawn_key = now, key
+    if self._redraw is not None:
+      self._advance(math.inf if fresh else STEP_SECONDS)
     rl.cpu.target_raylib()
     rl.cpu.blit(self._buffer, width, height, width * 4, False, rl.Rectangle(0, 0, width, height),
                 rl.Rectangle(rect.x, rect.y, width, height), rl.Vector2(0, 0), 0.0, rl.WHITE, False)
@@ -178,7 +189,26 @@ class MapView:
       pin = gui_app.texture(theme.PIN, *PIN_SIZE)
       rl.draw_texture_v(pin, rl.Vector2(rect.x + self._pin_at[0] - pin.width / 2, rect.y + self._pin_at[1] - pin.height), rl.WHITE)
 
-  def rasterize(self, buffer: np.ndarray, longitude: float, latitude: float, bearing: float, speed: float) -> None:
+  def _advance(self, seconds: float) -> None:
+    """Goes on with the redraw for about that long. When it is complete, it is what is shown."""
+    assert self._next is not None and self._redraw is not None
+    height, width = self._next.shape[:2]
+    rl.cpu.target(self._next, width, height, width * 4)
+    try:
+      until = time.perf_counter() + seconds
+      for _ in self._redraw:
+        if time.perf_counter() >= until:
+          return
+    except Exception:
+      self._redraw = None
+      raise
+    finally:
+      rl.cpu.target_raylib()
+    self._redraw = None
+    self._buffer, self._next, self._pin_at = self._next, self._buffer, self._next_pin
+
+  def _steps(self, buffer: np.ndarray, longitude: float, latitude: float, bearing: float, speed: float) -> Iterator[None]:
+    """Draws the map into the current target, a piece at a time."""
     height, width = buffer.shape[:2]
     wanted_scale = float(np.interp(speed, SPEED_RANGE, METERS_PER_PIXEL))
     self._scale += 0.15 * (wanted_scale - self._scale)
@@ -197,45 +227,44 @@ class MapView:
       low, high = np.minimum(a, b), np.maximum(a, b)
       return (high[:, 0] > -margin) & (low[:, 0] < width + margin) & (high[:, 1] > -margin) & (low[:, 1] < height + margin)
 
-    self._pin_at = None
+    self._next_pin = None
     buffer[:] = (*BACKGROUND, 255)
-    rl.cpu.target(buffer, width, height, width * 4)
-    try:
-      reach = math.hypot(width / 2, height * EGO_FRACTION) / pixels_per_unit
-      tiles = self.loader.get(self.visible_tiles(x, y, reach))
-      self.has_roads = bool(tiles)
-      if tiles:
-        starts, ends, styles, levels = (np.concatenate(column) for column in list(zip(*tiles, strict=True))[:4])
-        starts, ends = to_pixels(starts), to_pixels(ends)
-        keep = on_screen(starts, ends, 40)
-        starts, ends, styles, levels = starts[keep], ends[keep], styles[keep], levels[keep]
-        for level in np.unique(levels):
-          for casing in (True, False):  # every casing below every fill, so intersections stay open
-            for style in (TRACK, MINOR, STREET, MEDIUM, MAJOR):
-              chosen = (levels == level) & (styles == style)
-              if not chosen.any():
-                continue
-              stroke = max(ROAD_METERS[style] / self._scale, 1.5)
-              if casing:
-                self._triangles(stroke_triangles(starts[chosen], ends[chosen], stroke + 4), CASING)
-              else:
-                self._triangles(stroke_triangles(starts[chosen], ends[chosen], stroke, stroke * 0.3), ROAD_COLORS[style])
-      if len(self.route) >= 2:
-        route = to_pixels(self.route)
-        if on_screen(route[-1:], route[-1:], PIN_SIZE[1])[0]:
-          self._pin_at = (float(route[-1, 0]), float(route[-1, 1]))
-        keep = on_screen(route[:-1], route[1:], 40)
-        a, b = route[:-1][keep], route[1:][keep]
-        if len(a):
-          stroke = max(ROUTE_METERS / self._scale, 12)
-          for extra, color in ((8, ROUTE_CASING), (0, ROUTE_COLOR)):
-            self._triangles(stroke_triangles(a, b, stroke + extra), color)
-            self._triangles(disc_triangles(np.vstack((a, b[-1:])), (stroke + extra) / 2), color)
-      for size, color in ((1.25, (0, 0, 0)), (1.0, (255, 255, 255))):
-        arrow = np.array([(0, -30), (22, 24), (0, 12), (0, -30), (0, 12), (-22, 24)]) * size + ego
-        self._triangles(np.ascontiguousarray(arrow, dtype=np.float32), color)
-    finally:
-      rl.cpu.target_raylib()
+    reach = math.hypot(width / 2, height * EGO_FRACTION) / pixels_per_unit
+    tiles = self.loader.get(self.visible_tiles(x, y, reach))
+    self.has_roads = bool(tiles)
+    if tiles:
+      starts, ends, styles, levels = (np.concatenate(column) for column in list(zip(*tiles, strict=True))[:4])
+      starts, ends = to_pixels(starts), to_pixels(ends)
+      keep = on_screen(starts, ends, 40)
+      starts, ends, styles, levels = starts[keep], ends[keep], styles[keep], levels[keep]
+      yield
+      for level in np.unique(levels):
+        for casing in (True, False):  # every casing below every fill, so intersections stay open
+          for style in (TRACK, MINOR, STREET, MEDIUM, MAJOR):
+            chosen = (levels == level) & (styles == style)
+            if not chosen.any():
+              continue
+            stroke = max(ROAD_METERS[style] / self._scale, 1.5)
+            if casing:
+              self._triangles(stroke_triangles(starts[chosen], ends[chosen], stroke + 4), CASING)
+            else:
+              self._triangles(stroke_triangles(starts[chosen], ends[chosen], stroke, stroke * 0.3), ROAD_COLORS[style])
+            yield
+    if len(self.route) >= 2:
+      route = to_pixels(self.route)
+      if on_screen(route[-1:], route[-1:], PIN_SIZE[1])[0]:
+        self._next_pin = (float(route[-1, 0]), float(route[-1, 1]))
+      keep = on_screen(route[:-1], route[1:], 40)
+      a, b = route[:-1][keep], route[1:][keep]
+      if len(a):
+        stroke = max(ROUTE_METERS / self._scale, 12)
+        for extra, color in ((8, ROUTE_CASING), (0, ROUTE_COLOR)):
+          self._triangles(stroke_triangles(a, b, stroke + extra), color)
+          self._triangles(disc_triangles(np.vstack((a, b[-1:])), (stroke + extra) / 2), color)
+          yield
+    for size, color in ((1.25, (0, 0, 0)), (1.0, (255, 255, 255))):
+      arrow = np.array([(0, -30), (22, 24), (0, 12), (0, -30), (0, 12), (-22, 24)]) * size + ego
+      self._triangles(np.ascontiguousarray(arrow, dtype=np.float32), color)
 
   @staticmethod
   def _triangles(points: np.ndarray, color: tuple[int, int, int]) -> None:

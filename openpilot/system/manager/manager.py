@@ -133,6 +133,7 @@ def manager_thread() -> None:
   started_prev = False
   ignition_prev = False
   upkeep = Upkeep(params)  # WhiskersPilot
+  upkeep.mind_hangups()
 
   while True:
     sm.update(1000)

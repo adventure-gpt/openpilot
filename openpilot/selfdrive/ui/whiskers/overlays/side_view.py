@@ -106,6 +106,7 @@ class SideView(Overlay):
       square = rl.Rectangle(2 * zones.picture.x + zones.picture.width - square.x - square.width, square.y, square.width, square.height)
     draw_crop(self.frame, which, square)
     self._caption(square)
+    zones.side_views.append(square)
 
   def _caption(self, square: rl.Rectangle) -> None:
     if self._font is None:

@@ -4,6 +4,8 @@ tick() is called once a round of manager's loop. It reads a few files now and th
 """
 from __future__ import annotations
 
+import os
+import signal
 import subprocess
 import sys
 import time
@@ -58,3 +60,17 @@ class Upkeep:
 
   def stopping(self) -> None:
     self.watch.stopping()
+
+  def mind_hangups(self) -> None:
+    """`systemctl stop comma`, which device.py uses too, closes the terminal that manager runs in: a stop that was asked for, not a failure."""
+    manager = os.getpid()
+
+    def hangup(signum, frame) -> None:
+      if os.getpid() == manager:  # the processes that manager starts inherit this
+        self.stopping()
+      signal.signal(signum, signal.SIG_DFL)
+      os.kill(os.getpid(), signum)
+    try:
+      signal.signal(signal.SIGHUP, hangup)
+    except (ValueError, OSError):  # not in the main thread
+      cloudlog.exception("can't mind hangups")

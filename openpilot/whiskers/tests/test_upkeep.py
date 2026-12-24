@@ -1,6 +1,9 @@
 """Safe start, the settings backup and the faster GPS start (whiskers/safe_start.py, cloud_settings.py, settings_store.py, gps_aid.py, upkeep.py)."""
 import base64
 import json
+import signal
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -104,6 +107,39 @@ class TestSafeStart(OpenpilotTestCase):
       watch.step(False, [process("ui")])
       watch.stopping()
     self.assert_changed()
+
+  def test_stopping_the_service_doesnt_count(self):
+    """`systemctl stop comma`, as device.py does it, hangs up on manager. It still ends by it, and a process that manager started keeps out of it."""
+    program = """
+import os, signal, time
+from openpilot.common.params import Params
+from openpilot.whiskers import upkeep
+keeper = upkeep.Upkeep(Params())
+keeper.mind_hangups()
+keeper.tick(False, [])
+if child := os.fork():
+  os.kill(child, signal.SIGHUP)
+  assert os.waitpid(child, 0)[1] == signal.SIGHUP
+  assert Params().get("WhiskersFailedStarts") == 1, "a child counted"
+  os.kill(os.getpid(), signal.SIGHUP)
+time.sleep(5)
+"""
+    for _ in range(4):
+      safe_start.boot(self.params)
+      assert self.params.get("WhiskersFailedStarts") == 1
+      run = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True, timeout=30)
+      assert run.returncode == -signal.SIGHUP, run.stderr
+      assert self.params.get("WhiskersFailedStarts") == 0
+    self.assert_changed()
+
+  def test_empty_defaults_are_no_change(self):
+    """manager writes the default of a setting that is a text without one as an empty file. That isn't a choice anybody made."""
+    for key in CHANGED:
+      self.params.remove(key)
+    Path(self.params.get_param_path("WhiskersBlindTest")).write_bytes(b"")
+    for _ in range(4):
+      safe_start.boot(self.params)
+    assert self.params.get("Offroad_WhiskersSafeStart") is None and not safe_start.aside(self.params)
 
   def test_a_dead_process_counts_even_with_a_restart(self):
     clock = Clock()

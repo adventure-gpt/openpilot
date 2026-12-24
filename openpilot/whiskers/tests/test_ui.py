@@ -1,6 +1,7 @@
 """The 3X navigation UI: text, what it claims about route following, geometry, and a headless render of every screen."""
 import ast
 import datetime
+import math
 import os
 import subprocess
 import sys
@@ -103,6 +104,38 @@ class TestTileLoader(unittest.TestCase):
     loader.close()
     loader._thread.join(2)
     assert not loader._thread.is_alive()
+
+
+class TestMapInPieces(unittest.TestCase):
+  """On the 3X a redraw of the map is spread over several frames of the screen."""
+  PLACE = (-71.0655, 42.3550, 30.0, 12.0)
+
+  def view(self):
+    from openpilot.selfdrive.navigation.renderer import MAJOR, STREET, mercator
+    from openpilot.selfdrive.ui.whiskers.map_view import MapView
+    longitude, latitude = self.PLACE[:2]
+    starts = mercator(np.array([[longitude - 0.002, latitude], [longitude, latitude - 0.002], [longitude + 0.001, latitude - 0.002]]))
+    ends = mercator(np.array([[longitude + 0.002, latitude], [longitude, latitude + 0.002], [longitude + 0.001, latitude + 0.002]]))
+    tile = (starts, ends, np.array([MAJOR, STREET, STREET]), np.zeros(3, dtype=int))
+    view = MapView(SimpleNamespace(zoom=15, get=lambda tiles: [tile]))
+    view.set_route(np.array([[longitude, latitude - 0.001], [longitude, latitude + 0.0005]]))
+    view._buffer, view._next = np.zeros((400, 500, 4), dtype=np.uint8), np.zeros((400, 500, 4), dtype=np.uint8)
+    return view
+
+  def test_the_same_picture_and_only_when_complete(self):
+    whole, pieces = self.view(), self.view()
+    whole._redraw = whole._steps(whole._next, *self.PLACE)
+    whole._advance(math.inf)
+    assert whole._redraw is None and whole._buffer.std() > 5 and whole._pin_at is not None
+    pieces._redraw = pieces._steps(pieces._next, *self.PLACE)
+    steps = 0
+    while pieces._redraw is not None:
+      assert not pieces._buffer.any() and pieces._pin_at is None, "an unfinished map is shown"
+      pieces._advance(0.0)
+      steps += 1
+    assert steps > 4
+    np.testing.assert_array_equal(pieces._buffer, whole._buffer)
+    assert pieces._pin_at == whole._pin_at
 
 
 class TestSettings(unittest.TestCase):

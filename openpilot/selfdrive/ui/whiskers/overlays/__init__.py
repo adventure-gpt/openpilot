@@ -5,7 +5,7 @@ Zones, so that none covers another, also in the narrow picture beside the map. O
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import raylib_nb as rl
 
@@ -22,6 +22,7 @@ SETTINGS_EVERY = 20  # frames between two looks at the settings, a second
 class Zones:
   """Where things go in the camera's picture. The set speed is at the top left (172 x 204), the speed in the middle of the top 300 pixels."""
   picture: rl.Rectangle
+  side_views: list[rl.Rectangle] = field(default_factory=list)  # where one is shown in this frame. The car ahead's label stays beside it
 
   @property
   def speed_limit(self) -> rl.Rectangle:

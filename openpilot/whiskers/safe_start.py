@@ -113,7 +113,7 @@ def standard_settings(params: Params, failures: int) -> list[str]:
       default = params.get_default_value(key)
       path = Path(params.get_param_path(key))
       raw = path.read_bytes() if path.is_file() else None
-      if raw is None or params.get(key) == default:
+      if not raw or params.get(key) == default:  # manager writes empty defaults as empty files
         continue
       changed[key] = default
       kept.setdefault(key, base64.b64encode(raw).decode())  # what was kept first stays
