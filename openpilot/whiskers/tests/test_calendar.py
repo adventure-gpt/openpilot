@@ -62,7 +62,7 @@ class TestFeed(unittest.TestCase):
   def test_weekly_keeps_its_time_of_day_across_the_clock_change(self):
     feed = calendar(event(";TZID=America/New_York:20260302T090000", more="RRULE:FREQ=WEEKLY"))
     starts = occurrences(parse(feed)[0], local(2026, 3, 1), local(2026, 3, 17))
-    self.assertEqual([(s.day, s.hour, s.utcoffset().total_seconds() / 3600) for s in starts], [(2, 9, -5), (9, 9, -4), (16, 9, -4)])
+    self.assertEqual([(s.day, s.hour, s.tzname()) for s in starts], [(2, 9, 'EST'), (9, 9, 'EDT'), (16, 9, 'EDT')])
 
   def test_byday_interval_until_and_exdate(self):
     feed = calendar(event(";TZID=America/New_York:20260105T090000",
@@ -84,7 +84,8 @@ class TestFeed(unittest.TestCase):
   def test_moved_and_cancelled_repeats(self):
     master = event(";TZID=America/New_York:20260105T090000", "Office", more="RRULE:FREQ=DAILY")
     moved = event(";TZID=America/New_York:20260106T100000", "Library", more="RECURRENCE-ID;TZID=America/New_York:20260106T090000")
-    gone = event(";TZID=America/New_York:20260107T090000", "Office", more="RECURRENCE-ID;TZID=America/New_York:20260107T090000\r\nSTATUS:CANCELLED")
+    status = "RECURRENCE-ID;TZID=America/New_York:20260107T090000\r\nSTATUS:CANCELLED"  # codespell:ignore cancelled
+    gone = event(";TZID=America/New_York:20260107T090000", "Office", more=status)
     events = parse(calendar(master, moved, gone))
     self.assertEqual([(s.hour, where) for s, where in upcoming(events, local(2026, 1, 6, 8))], [(10, "Library")])
     self.assertEqual(upcoming(events, local(2026, 1, 7, 8)), [])

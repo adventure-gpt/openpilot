@@ -120,8 +120,8 @@ class TestLinks(unittest.TestCase):
       self.assertEqual(at(share_links.read_link(url))[:2], (LAT, LON), url)
     self.assertEqual(share_links.read_link("geo:0,0?q=700+Boylston+St,+Boston").address, "700 Boylston St, Boston")
     hashed = share_links.read_link("https://waze.com/ul/hdrt2yzr")
-    self.assertAlmostEqual(hashed.latitude, 42.35, delta=0.05)
-    self.assertAlmostEqual(hashed.longitude, -71.07, delta=0.05)
+    self.assertAlmostEqual(hashed.latitude or 0.0, 42.35, delta=0.05)
+    self.assertAlmostEqual(hashed.longitude or 0.0, -71.07, delta=0.05)
 
   def test_nonsense_reads_as_nothing(self):
     for url in ("https://example.com/maps/@42.3,-71.0", "https://maps.google.com.evil.example/?q=1,2", "geo:91,200", "geo:0,0",
@@ -205,8 +205,10 @@ class TestFinding(OpenpilotTestCase):
     with patch.object(geocode, '_get', side_effect=AssertionError("no search")):
       result = self.find("Boston Public Library\nhttps://maps.apple.com/?ll=42.3493,-71.0781")
       self.assertEqual(result.message, "Sent to your car: Boston Public Library")
+      assert result.place
       self.assertEqual((result.place['latitude'], result.place['longitude']), (LAT, LON))
-      self.assertEqual(self.find("Trailhead\n42.3493, -71.0781").place['place_name'], "Trailhead")
+      typed = self.find("Trailhead\n42.3493, -71.0781").place
+      self.assertEqual((typed or {}).get('place_name'), "Trailhead")
 
   def test_a_name_and_address_in_plain_text(self):
     with found(LIBRARY):

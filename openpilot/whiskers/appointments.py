@@ -13,6 +13,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from typing import Any
 from urllib.parse import urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
@@ -53,7 +54,7 @@ class Event:
   rule: tuple[tuple[str, str], ...] = ()
   excluded: frozenset = frozenset()  # instants (UTC) and dates that don't happen
   replaces: datetime | None = None   # RECURRENCE-ID: the repeat this one stands in for
-  cancelled: bool = False
+  canceled: bool = False
 
 
 def _zone(name: str) -> tzinfo | None:
@@ -96,10 +97,13 @@ def parse(feed: str) -> list[Event]:
   if 'BEGIN:VCALENDAR' not in feed[:2000]:
     raise CalendarError("that address doesn't give a calendar")
   lines = re.sub(r'\r?\n[ \t]', '', feed).splitlines()  # long lines are folded
-  events, event, nested = [], None, 0
+  events: list[Event] = []
+  event: dict[str, Any] | None = None
+  excluded: list = []
+  nested = 0
   for line in lines:
     if line == 'BEGIN:VEVENT':
-      event, nested = {'EXDATE': []}, 0
+      event, excluded, nested = {}, [], 0
     elif event is None:
       continue
     elif line.startswith('BEGIN:'):
@@ -109,8 +113,8 @@ def parse(feed: str) -> list[Event]:
       if isinstance(start, datetime):
         rule = tuple(tuple(part.upper().split('=', 1)) for part in event.get('RRULE', '').split(';') if '=' in part)
         replaces = event.get('RECURRENCE-ID')
-        events.append(Event(start, event.get('LOCATION', ''), event.get('UID', ''), rule, frozenset(event['EXDATE']),
-                            replaces if isinstance(replaces, datetime) else None, event.get('STATUS') == 'CANCELLED'))
+        events.append(Event(start, event.get('LOCATION', ''), event.get('UID', ''), rule, frozenset(excluded),
+                            replaces if isinstance(replaces, datetime) else None, event.get('STATUS') == 'CANCELLED'))  # codespell:ignore cancelled
       event = None
     elif line.startswith('END:'):
       nested = max(0, nested - 1)
@@ -120,7 +124,7 @@ def parse(feed: str) -> list[Event]:
         event[name] = _when(value, parameters.get('TZID', ''))
       elif name == 'EXDATE':
         times = (_when(v, parameters.get('TZID', '')) for v in value.split(','))
-        event['EXDATE'] += [t.astimezone(UTC) if isinstance(t, datetime) else t for t in times if t is not None]
+        excluded += [t.astimezone(UTC) if isinstance(t, datetime) else t for t in times if t is not None]
       elif name == 'LOCATION':
         event[name] = _text(value)
       elif name in ('UID', 'RRULE', 'STATUS'):
@@ -176,7 +180,7 @@ def upcoming(events: list[Event], now: datetime) -> list[tuple[datetime, str]]:
   replaced = {(e.uid, e.replaces.astimezone(UTC)) for e in events if e.replaces is not None}
   found = []
   for event in events:
-    if event.cancelled or not event.location:
+    if event.canceled or not event.location:
       continue
     for moment in occurrences(event, now - BEHIND, now + AHEAD):
       if event.replaces is None and event.rule and (event.uid, moment.astimezone(UTC)) in replaced:

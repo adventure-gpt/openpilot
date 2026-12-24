@@ -98,7 +98,7 @@ def search_mapbox(query: str, near, token: str) -> list[Place]:
     street = part.get('address', {}).get('street_name') or part.get('street', {}).get('name') or ''
     town = _join(*(part.get(key, {}).get('name') for key in ('place', 'locality', 'neighborhood', 'district')))
     region = part.get('region', {})
-    state = address.state_code(region.get('region_code') or region.get('name'), part.get('country', {}).get('country_code'))
+    state = address.state_code(region.get('region_code') or region.get('name') or '', part.get('country', {}).get('country_code') or '')
     places.append(Place(p.get('name') or query, details or '', latitude, longitude, house=house, street=street,
                         town=town or p.get('place_formatted') or '', state=state, postcode=part.get('postcode', {}).get('name') or ''))
   return places

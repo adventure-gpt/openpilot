@@ -231,7 +231,7 @@ def public_host(host: str) -> bool:
   """Every address of this name is on the public internet: no request may be sent into a private network."""
   try:
     addresses = {info[4][0] for info in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
-    return bool(addresses) and all(ipaddress.ip_address(a.split('%')[0]).is_global for a in addresses)
+    return bool(addresses) and all(ipaddress.ip_address(str(a).split('%')[0]).is_global for a in addresses)
   except (OSError, ValueError):
     return False
 

@@ -11,7 +11,15 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-US_STATES = dict(x.strip().split(':') for x in """
+
+
+def _table(text: str, separator: str | None = None) -> dict[str, str]:
+  """A dictionary written as "key:value" entries."""
+  pairs = (entry.strip().partition(':') for entry in text.split(separator))
+  return {key: value for key, _, value in pairs}
+
+
+US_STATES = _table("""
   al:Alabama | ak:Alaska | az:Arizona | ar:Arkansas | ca:California | co:Colorado | ct:Connecticut |
   de:Delaware | dc:District of Columbia | fl:Florida | ga:Georgia | hi:Hawaii | id:Idaho | il:Illinois |
   in:Indiana | ia:Iowa | ks:Kansas | ky:Kentucky | la:Louisiana | me:Maine | md:Maryland |
@@ -19,23 +27,23 @@ US_STATES = dict(x.strip().split(':') for x in """
   nv:Nevada | nh:New Hampshire | nj:New Jersey | nm:New Mexico | ny:New York | nc:North Carolina | nd:North Dakota |
   oh:Ohio | ok:Oklahoma | or:Oregon | pa:Pennsylvania | pr:Puerto Rico | ri:Rhode Island | sc:South Carolina |
   sd:South Dakota | tn:Tennessee | tx:Texas | ut:Utah | vt:Vermont | va:Virginia | wa:Washington |
-  wv:West Virginia | wi:Wisconsin | wy:Wyoming""".split('|'))
+  wv:West Virginia | wi:Wisconsin | wy:Wyoming""", '|')
 STATE_NAMES = {name.lower(): code for code, name in US_STATES.items()}
 STATE_NAMES |= {name.replace(' ', ''): code for name, code in STATE_NAMES.items() if ' ' in name}
 # the older, longer abbreviations people still type
-STATE_ABBREVIATIONS = {code: code for code in US_STATES} | dict(x.split(':') for x in """
+STATE_ABBREVIATIONS = {code: code for code in US_STATES} | _table("""
   ala:al ariz:az ark:ar calif:ca cali:ca colo:co conn:ct del:de fla:fl ill:il
   ind:in kan:ks kans:ks mass:ma mich:mi minn:mn miss:ms mont:mt neb:ne nebr:ne
-  nev:nv okla:ok ore:or oreg:or penn:pa penna:pa tenn:tn tex:tx vir:va wash:wa
-  wis:wi wisc:wi wyo:wy wva:wv""".split())
+  nev:nv okla:ok oreg:or penn:pa penna:pa tenn:tn tex:tx vir:va wash:wa
+  wis:wi wisc:wi wyo:wy wva:wv""")
 
 # spellings of the same word, so that "Lane" matches "Ln"
-SAME_WORD = dict(x.split(':') for x in """
+SAME_WORD = _table("""
   street:st str:st saint:st avenue:ave av:ave road:rd drive:dr drv:dr lane:ln court:ct
   place:pl boulevard:blvd boul:blvd highway:hwy parkway:pkwy pky:pkwy circle:cir terrace:ter terr:ter trail:trl
   square:sq turnpike:tpke route:rt rte:rt mount:mt mountain:mtn fort:ft point:pt heights:hts center:ctr
-  centre:ctr north:n south:s east:e west:w northeast:ne northwest:nw southeast:se southwest:sw first:1st
-  second:2nd third:3rd fourth:4th fifth:5th sixth:6th seventh:7th eighth:8th ninth:9th tenth:10th""".split())
+  north:n south:s east:e west:w northeast:ne northwest:nw southeast:se southwest:sw first:1st
+  second:2nd third:3rd fourth:4th fifth:5th sixth:6th seventh:7th eighth:8th ninth:9th tenth:10th""")
 SUFFIXES = {'st', 'ave', 'rd', 'dr', 'ln', 'ct', 'pl', 'blvd', 'hwy', 'pkwy', 'cir', 'ter', 'trl', 'sq', 'tpke', 'rt', 'way'}
 FILLER = {'the', 'of', 'at', 'and', '&'}
 BEFORE_A_NAME = {'port', 'fort', 'ft', 'mount', 'mt', 'lake', 'new', 'george', 'north', 'south', 'east', 'west'}  # "Port Washington"
