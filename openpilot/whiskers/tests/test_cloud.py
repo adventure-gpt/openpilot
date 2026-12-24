@@ -175,6 +175,38 @@ class CloudTest(OpenpilotTestCase):
     self.loop.step()  # at once, without waiting
     assert self.there(NEW) == self.small(1)
 
+  def test_auto_leaves_the_full_files_for_home(self):
+    self.params.put("WhiskersCloudVideo", "auto", block=True)
+    self.record(OLD, 1)
+    self.record(NEW, 1, size=2 * cloud.PIECE)
+    sent = []
+
+    def poll():
+      if not sent and "0/rlog.zst" in self.there(NEW):  # the first of the full ones is there: now it leaves the Wi-Fi
+        sent.append(self.there(NEW))
+        self.state = device_state(NetworkType.cell4G, metered=True)
+      self.conditions.device_state(self.state)
+    self.conditions.poll = poll
+    self.loop.step()
+    assert self.state_of() == "waiting" and self.params.get("WhiskersCloudStatus")["detail"] == cloud.FULL_WAITS
+    self.record("00000003--cccccccccc", 1)  # what is small still goes, at once
+    self.loop.step()
+    assert self.there("00000003--cccccccccc") == self.small(1) and self.there(OLD) == self.small(1)
+    assert self.state_of() == "done" and self.params.get("WhiskersCloudStatus")["detail"] == cloud.FULL_WAITS
+    self.state = device_state(metered=True)  # a phone's Wi-Fi
+    self.now += cloud.AGAIN
+    self.loop.step()
+    assert self.there(NEW) == sent[0]
+    self.state = device_state()  # home, and it doesn't wait for its next look
+    self.loop.step()
+    for drive in (OLD, NEW, "00000003--cccccccccc"):
+      assert self.there(drive) == sorted(["record.json", *(f"0/{name}" for name in FILES)])
+    assert self.state_of() == "done" and self.params.get("WhiskersCloudStatus")["detail"] == "everything is there"
+    self.state = device_state(NetworkType.cell4G, metered=True)
+    self.now += cloud.AGAIN
+    self.loop.step()
+    assert self.params.get("WhiskersCloudStatus")["detail"] == "everything is there"
+
   def test_offline_backs_off(self):
     self.record(NEW, 1)
     with socket.socket() as unused:

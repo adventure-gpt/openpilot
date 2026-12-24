@@ -244,6 +244,11 @@ def attach_filter(sock: socket.socket, mac: bytes):
   sock.setsockopt(socket.SOL_SOCKET, SO_ATTACH_FILTER, struct.pack("HP", len(ops), ctypes.addressof(prog)))
 
 
+def phone_hotspot(ip: str, opts: dict[int, bytes]) -> bool:
+  """WhiskersPilot: whether a phone shares its data plan here. Android says it in its answers, for other phones. An iPhone always has these addresses."""
+  return b"ANDROID_METERED" in opts.get(43, b"") or ipaddress.ip_address(ip) in ipaddress.ip_network("172.20.10.0/28")
+
+
 class Dhcp:
   """A DHCP client (RFC 2131) for one association. On packet sockets, since the kernel has no address to send from yet."""
   def __init__(self, iface: str, ip: str):
@@ -253,6 +258,7 @@ class Dhcp:
     attach_filter(self.sock, self.mac)
     self.sock.bind((iface, 0x0800))
     self.bound, self.expires = "", 0.
+    self.phone = False  # WhiskersPilot
     self.start(ip)
 
   def start(self, ip: str):
@@ -322,6 +328,7 @@ class Dhcp:
     elif kind == bytes([ACK]) and any(p[16:20]) and options.get(50, p[16:20]) == p[16:20]:
       lease = max(10, int.from_bytes(opts.get(51, b"\0\0\x0e\x10")[:4], "big"))
       self.apply(ip, opts)
+      self.phone = phone_hotspot(ip, opts)
       self.expires = time.monotonic() + lease
       self.server = opts.get(54, b"\xff" * 4), sender[4]
       self.ask(REQUEST, {}, ip, delay=lease / 2)  # renews it
@@ -551,6 +558,9 @@ class Networkd:
 
     self.ip = HOTSPOT_IP if self.dnsmasq is not None else dhcp.bound if dhcp is not None else ""
     self.metered = int(status.get("id_str") or 0)
+    if dhcp is not None and dhcp.phone and not self.metered:  # WhiskersPilot: unless it was marked as unmetered in Settings, Network
+      ctrl.request(f'SET_NETWORK {network} id_str "1"')  # for hardware.py. Not saved: the next network of this name may not be a phone
+      self.metered = 1
     if self.ip:
       self.no_address_since = now
     attempt = self.attempt

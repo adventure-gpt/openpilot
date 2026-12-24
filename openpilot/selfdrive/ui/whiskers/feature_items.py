@@ -9,7 +9,7 @@ from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.list_view import ListItem, multiple_button_item, toggle_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
-from openpilot.whiskers.features import Feature, Place, of, value
+from openpilot.whiskers.features import Feature, Place, of, on, value
 
 BUTTON_WIDTHS = {2: 255, 3: 220, 4: 180}
 
@@ -25,11 +25,25 @@ def description(feature: Feature) -> str:
   return text
 
 
+def cloud_note(params: Params) -> str:
+  """What WhiskersCloud is doing, or what it still needs."""
+  if not on(params, "WhiskersCloud"):
+    return ""
+  if not (params.get("WhiskersCloudUrl") and params.get("WhiskersCloudToken")):
+    return tr("Nothing is sent yet: it has no address and token.")
+  status = params.get("WhiskersCloudStatus")
+  if not isinstance(status, dict) or not status.get("detail"):
+    return ""
+  text = tr("Right now: {}").format(tr(status["detail"]))
+  return text if text.endswith(("?", ".", "!")) else text + "."
+
+
 class FeatureItems:
   """One row for each feature of a tab, by its param."""
 
   def __init__(self, place: Place, params: Params):
     self._params = params
+    self._cloud = ""  # as it was when the page was opened: a row that is open can't change its height
     self.features = {feature.param: feature for feature in of(place)}
     self.items: dict[str, ListItem] = {param: self._item(feature) for param, feature in self.features.items()}
 
@@ -41,18 +55,25 @@ class FeatureItems:
     def enabled() -> bool:
       return not feature.waits_for and (not feature.parked or ui_state.is_offroad())
     if feature.choices:
-      item = multiple_button_item(lambda: tr(feature.title), lambda: description(feature), [lambda label=label: tr(label) for _, label in feature.choices],
-                                  self._index(feature), button_width=BUTTON_WIDTHS[len(feature.choices)],
+      item = multiple_button_item(lambda: tr(feature.title), lambda: self._description(feature),
+                                  [lambda label=label: tr(label) for _, label in feature.choices], self._index(feature),
+                                  button_width=BUTTON_WIDTHS[len(feature.choices)],
                                   callback=lambda index: set_value(feature.choices[index][0]))
       item.action_item.set_enabled(enabled)
       return item
-    return toggle_item(lambda: tr(feature.title), lambda: description(feature), bool(value(self._params, feature.param)), callback=set_value, enabled=enabled)
+    return toggle_item(lambda: tr(feature.title), lambda: self._description(feature), bool(value(self._params, feature.param)),
+                       callback=set_value, enabled=enabled)
+
+  def _description(self, feature: Feature) -> str:
+    text = description(feature)
+    return f"{text} {self._cloud}" if feature.param == "WhiskersCloud" and self._cloud else text
 
   def _index(self, feature: Feature) -> int:
     return [choice for choice, _ in feature.choices].index(value(self._params, feature.param))
 
   def refresh(self) -> None:
     """From the params: they can change on the phone page, over SSH or with a research mode."""
+    self._cloud = cloud_note(self._params)
     for param, item in self.items.items():
       feature = self.features[param]
       if feature.choices:

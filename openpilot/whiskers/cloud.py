@@ -6,8 +6,8 @@ Wi-Fi unless cellular was allowed. It stops as soon as the car is started, goes 
 that was recorded. What the server has is noted next to the drives, in <drive>.cloud. stock openpilot's own upload marks are left alone:
 recordings.py uses them to keep the drives off comma's servers.
 
-The newest drive goes first: what it was (record, report), its short log and small video. With "full", the full logs and videos follow, when
-every drive's small files are there.
+The newest drive goes first: what it was (record, report), its short log and small video. With "full", and with "auto" at home, the full logs and
+videos follow, when every drive's small files are there.
 """
 from __future__ import annotations
 
@@ -47,6 +47,7 @@ STILL_WRITTEN = 120  # seconds since the last change: a lock older than that is 
 RETRY = (60, 3600)  # seconds after something failed, doubling from the first to the second
 AGAIN = 300  # seconds between looks for new drives
 FULL_WAIT = 3600  # before asking again about a drive that the server has no room for
+FULL_WAITS = "the full videos wait for your home Wi-Fi"
 TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 
 
@@ -103,6 +104,12 @@ class Conditions:
   def check(self) -> None:
     if why := self.why_not():
       raise Stopped(why)
+
+  def check_full(self) -> None:
+    """For a full log or video: with Auto, the network can also have become one that only the small files are for."""
+    self.check()
+    if not self.full_quality():
+      raise Stopped(FULL_WAITS)
 
 
 def on_tailnet(host: str) -> bool:
@@ -196,6 +203,7 @@ class Item:
   size: int
   when: float | None  # when the drive began
   keep: bool
+  full: bool = False  # one of the large ones
 
 
 def drive_began(drive: str, parts: dict[int, Path]) -> float | None:
@@ -279,7 +287,7 @@ def plan(full: bool, index: dict) -> list[Item]:
       stored = have.get(rel)
       if stored and stored[0] == size and (not compare or stored[1] == sha256_of(path)):
         return
-      into.append(Item(drive, rel, path, size, when, keep))
+      into.append(Item(drive, rel, path, size, when, keep, into is large))
 
     record = drive_records.folder() / f"{drive}.json"
     add(small, "record.json", record, compare=True)
@@ -330,7 +338,7 @@ class Uploader:
 
   def send(self, client: Client, item: Item) -> bool:
     """Whether the server has it now. Goes on where an earlier try stopped."""
-    check = self.conditions.check
+    check = self.conditions.check_full if item.full else self.conditions.check
     sha = sha256_of(item.path, check)
     query = f"?size={item.size}&sha256={sha}" + (f"&time={item.when:.0f}" if item.when else "") + ("&keep=1" if item.keep else "")
     url = f"/api/device/upload/{quote(item.drive)}/{quote(item.rel)}{query}"
@@ -383,7 +391,8 @@ class Uploader:
         raise Failed(f"the server said {status}")
       now = self.clock()
       self._no_room = {drive: until for drive, until in self._no_room.items() if until > now}
-      items = plan(self.conditions.full_quality(), index)
+      full = self.conditions.full_quality()
+      items = plan(full, index)
       self.waiting = len(items)
       self.report_device(client)
       self.send_settings(client)
@@ -391,7 +400,7 @@ class Uploader:
         self.conditions.check()
         if item.drive in self._no_room:
           continue
-        self.say("uploading", f"{self.waiting} files to go")
+        self.say("uploading", f"{self.waiting} files to go" if self.waiting != 1 else "one file to go")
         try:
           sent = self.send(client, item)
         except OSError:  # the recording made room for a new one
@@ -403,7 +412,8 @@ class Uploader:
       if self._no_room:
         self.say("waiting", "the server is full of newer and kept drives")
       else:
-        self.say("done", "everything is there")
+        later = not full and features.value(params, "WhiskersCloudVideo") == "auto" and any(item.full for item in plan(True, index))
+        self.say("done", FULL_WAITS if later else "everything is there")
     finally:
       client.close()
 
@@ -421,6 +431,7 @@ class Cloud:
     self.next = 0.0
     self.retry = RETRY[0]
     self._blocked = ""
+    self._full = False
 
   def step(self) -> None:
     uploader = self.uploader
@@ -429,7 +440,8 @@ class Cloud:
       self._blocked = why
       uploader.say("off" if why == "off" else "waiting", why)
       return
-    if self._blocked:  # parked again, or back on Wi-Fi: try at once
+    full, self._full = self._full, uploader.conditions.full_quality()
+    if self._blocked or (self._full and not full):  # parked again, or back on Wi-Fi: try at once
       self._blocked, self.next, self.retry = "", 0.0, RETRY[0]
     if self.clock() < self.next:
       return
