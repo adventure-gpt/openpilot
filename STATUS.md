@@ -20,7 +20,8 @@ upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openp
 Every idea in [IDEAS.md](docs/whiskerspilot/IDEAS.md#what-became-of-each-idea), WhiskersCloud, the eSIM page, the fork survey and its ports, and upstream of
 2026-12-23. Six ideas are not finished: two need a change to panda that is the operator's to decide, and four need his drives or long training runs and are
 only prepared. **None of it has been in a car.** Every feature has its own switch; [FEATURES.md](docs/whiskerspilot/FEATURES.md) has all 51 with their defaults. What
-only shows or says something is mostly on. What newly changes how the car drives, sends anything to anybody, or listens is off.
+only shows or says something is mostly on. What newly changes how the car drives or listens is off, except for the operator's choices of 2026-12-24: Stronger
+Emergency Braking, Smoother Stops and Relaxed Follows Farther are on, and drives go to his own cloud.
 
 How it was checked: all of the fork's tests, the screens (rendered in GitHub Actions and looked at, with and without the new parts), every closed-loop drive
 of `sim_drive.py`, upstream's process replay, and panda's safety tests, all on the merged code. On the 3X at the desk: it was installed from Windows, has run
@@ -34,6 +35,18 @@ driving screen over real footage, the replay demo, and for the first time the ph
 switch failed with an error; texts cut off or saying what wasn't so ("following the route" before anything steers, "the route starts" with
 navigation off, Relaxed's distance, where drives are sent); Auto sent full videos over a phone's hotspot; the cloud's viewer
 showed a drive's settings as raw data; both web pages were wider than a small phone.
+
+**Once more from scratch, after everything was merged**, on the PC only: the 3X and the cloud's server were left alone. All tests, process replay with driver
+monitoring off and on, panda's safety tests, every closed-loop drive, all 356 pictures and 44 of the web pages, now with the cloud's sign-in in a real
+browser: password, passkeys, signing out, too many tries. A drive was sent to a server on the PC over each kind of network with each setting. What that found, all fixed:
+
+- Drives could go to both comma and WhiskersCloud, or to neither, when a research mode, the driver monitoring switch, a settings copy or the standard settings
+  after failed starts changed the mode. Only the switch in Research did it right. Turning driver monitoring off now asks, and turns both around.
+- Stronger Emergency Braking was on by default only for new installations. A 3X that was installed before turns it on too, once; turned off after that, it stays off.
+- The cloud's account page cut off the email on a small phone and pulled a passkey's buttons apart. A drive's changed settings were raw data.
+- The tight turn warning said 150 m beside a panel that said 180 m. Small things: the stop sign's text, the setup list's spacing, the phone page at 320 px.
+- Guides that still said Stronger Emergency Braking is off, that driver monitoring can be off with comma on, or that comma prime's LTE is to be avoided. It is
+  the carrier, and nothing goes to comma over it.
 
 | | State | Only the 3X or the car can answer |
 |---|---|---|
@@ -78,7 +91,7 @@ FrogPilot, StarPilot, CarrotPilot). sunnypilot, BluePilot, dragonpilot and IQ.Pi
 | Release gate removed | Done | Developer toggles never hidden or cleared. The test fails against upstream's logic. |
 | WhiskersPilot longitudinal | On by default | Available and enabled for the Sonata's CarParams. Factory AEB is off while it is on, until the hardware of the next row is in. |
 | Factory AEB with WhiskersPilot longitudinal | Prototype, **needs hardware, not working in the car** | The radar has to stay on with only its cruise messages held back: by a gateway in its wires, or by panda if its wires move to the camera side. WhiskersPilot, panda and the simulated car handle both; the gateway's logic passed on 124 minutes of real Sonata messages, and its red panda firmware builds. No hardware has run it. What is needed from the operator, in order: [AEB.md](docs/whiskerspilot/AEB.md). |
-| Stronger Emergency Braking | Done, on by default (untested) | Up to 6 m/s² instead of 3.5, only when 3.5 doesn't avoid the car ahead. **How much it helps depends on the radar's object reports, which are off on most such Sonatas.** In 60 simulated late sightings of a stopped car it avoids 3 of 31 hits with the camera alone and 10 of 29 with radar reports. Whole-stack, a stopped car that appears 65 m ahead at 45 mph is hit at 27 mph instead of 28 with the camera alone, and at 9 to 11 instead of 26 with radar reports. Every ordinary drive is the same with it on and off. panda's 4,089 safety tests pass with full coverage, and it never blocked anything. On by default at the operator's request, even though no log shows this car's brake controller following more than about 4 m/s²; turn it off if it faults. The brake test that settles it: [BRAKING.md](docs/whiskerspilot/BRAKING.md). |
+| Stronger Emergency Braking | Done, on by default (untested) | Up to 6 m/s² instead of 3.5, only when 3.5 doesn't avoid the car ahead. **How much it helps depends on the radar's object reports, which are off on most such Sonatas.** In 60 simulated late sightings of a stopped car it avoids 3 of 31 hits with the camera alone and 10 of 29 with radar reports. Whole-stack, a stopped car that appears 65 m ahead at 45 mph is hit at 27 mph instead of 28 with the camera alone, and at 9 to 11 instead of 26 with radar reports. Every ordinary drive is the same with it on and off. panda's 4,134 safety tests pass with full coverage, and it never blocked anything. On by default at the operator's request, even though no log shows this car's brake controller following more than about 4 m/s²; turn it off if it faults. The brake test that settles it: [BRAKING.md](docs/whiskerspilot/BRAKING.md). |
 | Everything else unchanged | Verified, last on 2026-12-24 | Process replay: car interface, controls and planner on 16 recorded cars, and all the other processes on two of them, one a Sonata. Identical to upstream except the driver monitoring that is off and the startup alert's text. modeld with the stock model: identical, zero tolerance. |
 | Navigation | Done | Search on the 3X or a phone, routes without an account, offline maps (the only map now, since comma's isn't used), turn-by-turn panel, rerouting. Whole trips through the real navd, mapsd and screen, with a simulated GPS and a missed turn. |
 | Route following | Works off-car, experimental | comma's k-model runs in the real modeld. Between GPS fixes the map and the distance to the turn move on with the car, which makes up for most of a late GPS. Tested on recorded real intersections with right, wrong and no routes: the route changes what it plans, and a wrong route can lead it the wrong way. Results are private, see LAB.md. |
