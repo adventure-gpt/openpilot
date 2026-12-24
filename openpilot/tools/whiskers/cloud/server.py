@@ -610,6 +610,8 @@ def main() -> None:
   parser.add_argument("--quota-gb", type=float, default=25.0)
   parser.add_argument("--floor-gb", type=float, default=10.0)
   args = parser.parse_args()
+  if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(line_buffering=True)  # Python 3.8 keeps it to itself for a long time when it goes to the journal
   address = tailnet_address(find_tailnet_address() if args.address == "auto" else args.address)
   args.data.mkdir(parents=True, exist_ok=True, mode=0o700)
   tokens = make_tokens(args.tokens or args.data / "tokens.json")
