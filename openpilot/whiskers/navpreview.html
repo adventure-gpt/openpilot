@@ -1,0 +1,74 @@
+<!-- WhiskersPilot: the trip preview of navweb.html. navweb.py puts this file into the page, which may not load anything else. -->
+<section id="preview-box" class="card" hidden aria-live="polite">
+  <div class="row" style="margin-top:0"><button class="go" id="preview-button">Preview the trip</button><button id="preview-close" hidden>Close preview</button></div>
+  <div id="preview" hidden>
+    <svg id="preview-map" viewBox="0 0 1000 1000" role="img" aria-label="The way, north up" style="width:100%;display:block;margin:12px 0"></svg>
+    <div class="row" id="preview-ways"></div>
+    <p id="preview-facts"></p>
+    <ul id="preview-marks"></ul>
+    <p id="preview-note" class="dim"></p>
+    <div class="row"><button class="go" id="preview-use">Use this way</button></div>
+  </div>
+</section>
+<script>
+(() => {
+  let trip = null, chosen = 0;
+  const asked = location.search === '?preview';  // read before the page tidies its address
+  const el = id => document.getElementById(id);
+  const svg = (tag, attributes) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attributes) n.setAttribute(k, attributes[k]); return n; };
+  const minutes = s => { const m = Math.max(1, Math.round(s / 60)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`; };
+  function draw() {
+    const option = trip.options[chosen], map = el('preview-map');
+    map.replaceChildren();
+    const order = trip.options.map((_, i) => i).filter(i => i !== chosen).concat(chosen);
+    for (const i of order) {
+      map.append(svg('polyline', { points: trip.options[i].line.map(p => p.join(',')).join(' '), fill: 'none', 'stroke-width': i === chosen ? 14 : 9,
+                                   'stroke-linejoin': 'round', 'stroke-linecap': 'round', style: `stroke: var(${i === chosen ? '--go' : '--line'})` }));
+    }
+    const line = option.line;
+    map.append(svg('circle', { cx: line[0][0], cy: line[0][1], r: 17, style: 'fill: var(--text); stroke: var(--card)', 'stroke-width': 6 }));
+    map.append(svg('rect', { x: line[line.length - 1][0] - 18, y: line[line.length - 1][1] - 18, width: 36, height: 36, style: 'fill: var(--bad); stroke: var(--card)', 'stroke-width': 6 }));
+    for (const mark of option.marks) if (mark.at) map.append(svg('circle', { cx: mark.at[0], cy: mark.at[1], r: 14, 'stroke-width': 6, fill: mark.severe ? '#e5484d' : '#f5a623', style: 'stroke: var(--card)' }));
+    el('preview-ways').replaceChildren(...trip.options.length > 1 ? trip.options.map((o, i) => {
+      const b = document.createElement('button'); b.textContent = `${o.label}: ${minutes(o.duration)}`; if (i === chosen) b.className = 'go';
+      b.setAttribute('aria-pressed', i === chosen); b.onclick = () => { chosen = i; draw(); }; return b;
+    }) : []);
+    const arrive = new Date(Date.now() + option.duration * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const extra = [option.toll ? 'Tolls' : '', option.ferry ? 'Ferry' : ''].filter(Boolean).join(', ');
+    el('preview-facts').textContent = `${distance(option.distance)}, ${minutes(option.duration)}, arrive ${arrive}` +
+      (option.summary ? `. Via ${option.summary}` : '') + (extra ? `. ${extra}` : '') + '.';
+    el('preview-marks').replaceChildren(...option.marks.map(mark => {
+      const li = document.createElement('li'); li.style.padding = '10px 0';
+      const b = document.createElement('b'); b.textContent = mark.title; if (mark.severe) b.className = 'bad'; li.append(b);
+      const d = document.createElement('span'); d.className = 'dim';
+      d.textContent = (mark.distance == null ? '' : `in ${distance(mark.distance)}`) + (mark.source ? `, ${mark.source}` : ''); li.append(d); return li;
+    }));
+    const notes = [];
+    if (!option.marks.length) notes.push(trip.conditions === 'ok' ? 'No tight turns, severe weather or roadwork found.' : trip.steers ? 'No tight turns found.' : '');
+    if (trip.conditions === 'off') notes.push('Roadwork and weather are off (Settings, Whiskers, Navigation).');
+    if (trip.conditions === 'unavailable') notes.push("Couldn't look up all roadwork and weather.");
+    if (trip.forecast) notes.push(`At the destination then: ${Math.round(state && state.metric ? (trip.forecast.fahrenheit - 32) / 1.8 : trip.forecast.fahrenheit)}°, ${trip.forecast.text}.`);
+    notes.push('A missing warning is no promise: maps and feeds can be wrong or late.');
+    el('preview-note').textContent = notes.filter(Boolean).join(' ');
+    el('preview-use').hidden = trip.options.length < 2;
+  }
+  function close() { trip = null; el('preview').hidden = true; el('preview-close').hidden = true; el('preview-button').hidden = false; }
+  async function open() {
+    const button = el('preview-button');
+    button.disabled = true; button.textContent = 'Looking'; fail();
+    try { trip = await call('/api/preview'); chosen = 0; el('preview').hidden = false; el('preview-close').hidden = false; button.hidden = true; draw(); }
+    catch (e) { fail(e); }
+    button.disabled = false; button.textContent = 'Preview the trip';
+  }
+  el('preview-button').onclick = open;
+  el('preview-close').onclick = close;
+  el('preview-use').onclick = async () => { const via = trip.options[chosen].via; if (await update('/api/preview/choose', { via })) close(); };
+  // there is something to preview while there is a destination; a new one closes the old preview
+  let shownFor = '';
+  setInterval(() => {
+    const d = state && state.destination, key = d ? `${d.latitude},${d.longitude}` : '';
+    el('preview-box').hidden = !d;
+    if (key !== shownFor) { shownFor = key; close(); if (d && asked) open(); }
+  }, 500);
+})();
+</script>

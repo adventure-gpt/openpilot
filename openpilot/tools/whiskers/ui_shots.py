@@ -18,6 +18,7 @@ import numpy as np
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
+import itertools
 
 
 def calibration(status: str, percent: int) -> bytes:
@@ -176,6 +177,133 @@ def check_brake_test(params: Params, developer, shot) -> None:
   toggle._set_description_visible(False)
 
 
+def example_trip(params: Params, folder: Path):
+  """A made-up trip with everything a preview can say, over a small street grid: (the preview, the grid's map file)."""
+  from openpilot.selfdrive.navigation import trip_preview
+  from openpilot.selfdrive.navigation.route import METERS_PER_DEGREE
+  from openpilot.tools.whiskers.small_map import write_map
+  from openpilot.whiskers.roadinfo import Item
+
+  def at(east: float, north: float) -> list[float]:
+    return [-117.165 + east / (METERS_PER_DEGREE * np.cos(np.radians(32.73))), 32.73 + north / METERS_PER_DEGREE]
+
+  def line(*corners) -> np.ndarray:
+    return np.concatenate([np.linspace(at(*a), at(*b), 40) for a, b in itertools.pairwise(corners)])
+
+  roads = [(line((x, -600), (x, 2600)), {"kind": "minor_road", "kind_detail": "residential"}) for x in range(-400, 3700, 400)]
+  roads += [(line((-600, y), (3800, y)), {"kind": "minor_road", "kind_detail": "residential"}) for y in range(-400, 2500, 400)]
+  roads += [(line((-600, 800), (3800, 800)), {"kind": "major_road", "kind_detail": "primary"})]
+  map_file = folder / "grid.pmtiles"
+  write_map(map_file, roads)
+
+  fast, other = line((0, 0), (0, 800), (3200, 800), (3200, 2000)), line((0, 0), (1600, 0), (1600, 2000), (3200, 2000))
+  first = trip_preview.Option("Your usual way", 8300.0, 840.0, "West University Avenue, 6th Avenue", True, False, fast, None,
+                              tight_turns=[(800.0, tuple(at(0, 800))), (4000.0, tuple(at(3200, 800)))],
+                              road=[Item("closure", "Road Closed", True, "Example DOT", "a", 2600.0, position=tuple(at(1800, 800)), road="University Ave"),
+                                    Item("weather", "Dense Fog Advisory", True, "National Weather Service", "b", 0.0, position=tuple(at(0, 0))),
+                                    Item("roadwork", "Roadwork", False, "Example DOT", "c", 5100.0, position=tuple(at(3200, 1600)), road="I-5"),
+                                    Item("weather", "Wind Advisory", False, "National Weather Service", "d", 0.0),
+                                    Item("roadwork", "Roadwork", False, "Example DOT", "e", 6500.0, road="Robinson Avenue")])
+  second = trip_preview.Option("Fastest", 8900.0, 780.0, "Park Boulevard", False, False, other, [])  # [] as next to a usual way
+  return trip_preview.Preview("Balboa Park Visitors Center and Gardens", [first, second], "ok", (38.0, "Light Rain and Patchy Fog")), map_file
+
+
+def check_preview(params: Params, folder: Path, shot, out: Path) -> None:
+  """The trip preview on the 3X: with problems, without, with the services off and when it fails. And the phone page's."""
+  from openpilot.selfdrive.navigation import trip_preview
+  from openpilot.selfdrive.navigation.tile_sources import open_tiles
+  from openpilot.selfdrive.ui.ui_state import ui_state
+  from openpilot.selfdrive.ui.whiskers.trip_preview import PreviewDialog
+  from openpilot.system.ui.lib.application import gui_app
+  trip, map_file = example_trip(params, folder)
+  clear = trip_preview.Preview("Balboa Park", [trip_preview.Option("Fastest", 8900.0, 780.0, "Park Boulevard", False, False, trip.options[1].line, None)],
+                               "ok", (64.0, "Sunny"))
+  off = trip_preview.Preview("Balboa Park", clear.options, "off")
+
+  def failing(*args):
+    raise trip_preview.PreviewError("No route: valhalla: ConnectTimeout")
+
+  def opened():
+    params.put("NavTilesPath", str(map_file), block=True)
+    return open_tiles(params)
+
+  before = params.get("NavTilesPath")
+  for name, preview_fn, metric in (("preview_problems", lambda *a: trip, False), ("preview_other_way", lambda *a: trip, False),
+                                   ("preview_clear", lambda *a: clear, True), ("preview_off", lambda *a: off, False), ("preview_failed", failing, False)):
+    ui_state.is_metric = metric
+    dialog = PreviewDialog(params, preview_fn, opened)
+    gui_app.push_widget(dialog)
+    dialog.thread.join(10)
+    time.sleep(0.5)  # the roads load on a thread of their own
+    if name == "preview_other_way":
+      dialog.select(1)
+    shot(name)
+    if name == "preview_other_way":
+      dialog.use()
+      assert params.get("NavDestination")["via"] == [], "the other way was chosen"
+    else:
+      gui_app.pop_widget()
+  ui_state.is_metric = False
+  params.put("NavTilesPath", before, block=True)
+  check_phone_preview(params, trip, out)
+
+
+def check_phone_preview(params: Params, trip, out: Path) -> None:
+  """A picture of the phone page with the preview open, from a headless browser. CI's machines have one."""
+  import shutil
+  import subprocess
+  import threading
+  from openpilot.selfdrive.navigation import trip_preview
+  from openpilot.whiskers.navweb import NavServer
+  browser = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
+  if browser is None:
+    print("no browser: the phone page isn't pictured")
+    return
+  server = NavServer(("127.0.0.1", 0), params)
+  threading.Thread(target=server.serve_forever, daemon=True).start()
+  try:
+    with patch.object(trip_preview, "preview", lambda *a, **kw: trip), tempfile.TemporaryDirectory() as profile:
+      for name, height, scheme in (("phone_preview", 1900, []), ("phone_preview_dark", 1900, ["--force-dark-mode"])):
+        url = f"http://127.0.0.1:{server.server_port}/?preview#{server.token}"
+        subprocess.run([browser, "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", f"--user-data-dir={profile}",
+                        f"--window-size=430,{height}", "--virtual-time-budget=10000", "--timeout=15000", *scheme,
+                        f"--screenshot={out.resolve() / f'{name}.png'}", url], check=True, timeout=90)
+  finally:
+    server.shutdown()
+    server.server_close()
+
+
+def check_road_notice(selfdrive, shot) -> None:
+  """The notice that selfdrived sends about the road ahead, and the line in the navigation panel."""
+  from openpilot.cereal import messaging
+  from openpilot.selfdrive.ui.ui_state import ui_state
+  from openpilot.whiskers.road_notices import RoadNotices
+  pm = messaging.PubMaster(["navInstruction", "whiskersRoadConditions"])
+  sm = messaging.SubMaster(["whiskersRoadConditions"])
+  for name, notice, navigating in (("onroad_road_closed", ("closure", 3700.0, "Road Closed on West University Avenue", True), True),
+                                   ("onroad_road_weather", ("weather", 0.0, "Winter Weather Advisory", True), True),
+                                   ("onroad_roadwork_no_navigation", ("roadwork", 1500.0, "Roadwork on I-8", False), False)):
+    for _ in range(3):
+      instruction = messaging.new_message("navInstruction", valid=navigating)
+      ni = instruction.navInstruction
+      ni.maneuverType, ni.maneuverModifier, ni.maneuverPrimaryText = "turn", "right", "West University Avenue"
+      ni.maneuverDistance, ni.distanceRemaining, ni.timeRemaining = 640.0, 5200.0, 610.0
+      road = messaging.new_message("whiskersRoadConditions", valid=True)
+      road.whiskersRoadConditions.notices = [{"kind": notice[0], "distance": notice[1], "title": notice[2], "severe": notice[3], "id": name}]
+      pm.send("navInstruction", instruction)
+      pm.send("whiskersRoadConditions", road)
+      ui_state.update()
+      sm.update(100)
+    alert = RoadNotices().update(sm, messaging.new_message("carState").carState, True, "", False)
+    assert alert is not None, name
+    msg = messaging.new_message("selfdriveState", valid=True)
+    ss = msg.selfdriveState
+    ss.state, ss.enabled, ss.active = "enabled", True, True
+    ss.alertText1, ss.alertText2, ss.alertSize, ss.alertStatus = alert.alert_text_1, alert.alert_text_2, alert.alert_size, alert.alert_status
+    selfdrive.send("selfdriveState", msg)
+    shot(name)  # the alert renderer makes a long text smaller rather than cutting it off
+
+
 def check_features(params: Params, whiskers, shot) -> None:
   """Every switch from whiskers/features.py: it is in its tab, shows what is set, sets what it shows, and its texts fit."""
   from openpilot.selfdrive.ui.whiskers.settings import WhiskersTab
@@ -320,6 +448,7 @@ def main(out: Path, map_file: Path) -> None:
   from openpilot.system.ui.spinner import Spinner
   from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
   from openpilot.tools.whiskers import fake_drives
+  from openpilot.tools.whiskers.car_info_shots import check_car_info
   from openpilot.whiskers import theme
   from openpilot.whiskers.setup_status import State, Step
   rl.set_config_flags(rl.ConfigFlags.FLAG_WINDOW_HIDDEN)
@@ -333,8 +462,10 @@ def main(out: Path, map_file: Path) -> None:
   device.set_override_interactive_timeout(99999)
   frames = gui_app.render()
 
-  def shot(name: str, count: int = 4):
+  def shot(name: str, count: int = 4, feed=None):
     for _ in range(count):
+      if feed is not None:
+        feed()  # before each frame
       device_state, panda_states = messaging.new_message("deviceState", valid=True), messaging.new_message("pandaStates", 1, valid=True)
       device_state.deviceState.networkType, device_state.deviceState.networkStrength = "wifi", "good"
       device_state.deviceState.started = panda_states.pandaStates[0].ignitionLine = started
@@ -582,6 +713,9 @@ def main(out: Path, map_file: Path) -> None:
   destinations.set_destination(params, destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego"))
   layout.open_settings(PanelType.WHISKERS)
   shot("settings_navigation_set")
+  with tempfile.TemporaryDirectory() as folder:
+    check_preview(params, Path(folder), shot, out)
+  destinations.set_destination(params, destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego"))
   layout._set_mode_for_state()
   shot_home("home_destination")
   destinations.clear_destination(params)
@@ -662,9 +796,11 @@ def main(out: Path, map_file: Path) -> None:
   check_tight_turn()
   check_attention("_navigation")
   check_signal_pause("onroad_signal_pause_navigation", round(gui_app.width * (1 - PANEL_FRACTION)), True)
+  check_road_notice(selfdrive, shot)
   destinations.clear_destination(params)
   ui_state.update_params()
   check_attention("")
+  check_car_info(params, layout._layouts[MainState.ONROAD], shot, selfdrive)
   layout._sidebar.set_visible(True)
   ui_state.update_params()
   shot("onroad_sidebar")  # with the flag in the place of the home button, and the microphone

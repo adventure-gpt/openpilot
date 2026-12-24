@@ -34,6 +34,20 @@ class RouteRequest:
   destination: tuple[float, float]  # (longitude, latitude)
   bearing: float | None = None      # degrees clockwise from north
   language: str | None = None
+  # WhiskersPilot: (longitude, latitude, heading) to pass through, for a usual or a chosen way, and whether other ways are wanted too
+  via: tuple[tuple[float, float, float], ...] = ()
+  alternatives: bool = False
+
+
+def _check_routes(data) -> list[list[dict]]:
+  """The first leg's steps of each route. Via points don't start a new leg."""
+  routes = [_check_steps(data['routes'][0]['legs'][0]['steps'])]
+  for route in data['routes'][1:3]:
+    try:
+      routes.append(_check_steps(route['legs'][0]['steps']))
+    except (RoutingError, KeyError, IndexError, TypeError):
+      continue  # an unusable alternative is just not offered
+  return routes
 
 
 def _check_steps(steps) -> list[dict]:
@@ -53,6 +67,10 @@ class RoutingProvider:
   name = "base"
 
   def route(self, req: RouteRequest) -> list[dict]:
+    return self.routes(req)[0]
+
+  def routes(self, req: RouteRequest) -> list[list[dict]]:
+    """The best route first, then others if they were asked for and there are any."""
     raise NotImplementedError
 
 
@@ -63,20 +81,23 @@ class MapboxDirections(RoutingProvider):
   def __init__(self, token: str):
     self.token = token
 
-  def route(self, req: RouteRequest) -> list[dict]:
+  def routes(self, req: RouteRequest) -> list[list[dict]]:
     params = {
       'access_token': self.token,
       'geometries': 'geojson',
       'overview': 'full',
       'steps': 'true',
       'banner_instructions': 'true',
-      'alternatives': 'false',
+      'alternatives': 'true' if req.alternatives else 'false',
     }
     if req.language:
       params['language'] = req.language
-    if req.bearing is not None:
-      params['bearings'] = f"{(req.bearing + 360) % 360:.0f},90;"
-    coords = ';'.join(f'{lon},{lat}' for lon, lat in (req.origin, req.destination))
+    bearing = "" if req.bearing is None else f"{(req.bearing + 360) % 360:.0f},90"
+    if bearing or req.via:
+      params['bearings'] = ';'.join([bearing, *(f"{heading % 360:.0f},60" for _, _, heading in req.via), ""])
+    if req.via:
+      params['waypoints'] = f"0;{len(req.via) + 1}"  # the points between are passed through, without an arrival
+    coords = ';'.join(f'{lon},{lat}' for lon, lat in (req.origin, *((v[0], v[1]) for v in req.via), req.destination))
     url = f"https://api.mapbox.com/directions/v5/mapbox/driving-traffic/{coords}"
     try:
       resp = requests.get(url, params=params, timeout=TIMEOUT, headers={'User-Agent': USER_AGENT})
@@ -88,7 +109,7 @@ class MapboxDirections(RoutingProvider):
     data = resp.json()
     if not data.get('routes'):
       raise RoutingError(f"{self.name}: {data.get('code', 'no route')}")
-    return _check_steps(data['routes'][0]['legs'][0]['steps'])
+    return _check_routes(data)
 
 
 class ValhallaRouting(RoutingProvider):
@@ -98,12 +119,13 @@ class ValhallaRouting(RoutingProvider):
     self.url = (url or DEFAULT_VALHALLA).rstrip('/')
     self.session = session or requests.Session()
 
-  def route(self, req: RouteRequest) -> list[dict]:
+  def routes(self, req: RouteRequest) -> list[list[dict]]:
     origin = {'lon': req.origin[0], 'lat': req.origin[1]}
     if req.bearing is not None:
       origin.update(heading=round((req.bearing + 360) % 360), heading_tolerance=60)
+    through = [{'lon': lon, 'lat': lat, 'type': 'through', 'heading': round(heading % 360), 'heading_tolerance': 60} for lon, lat, heading in req.via]
     body = {
-      'locations': [origin, {'lon': req.destination[0], 'lat': req.destination[1]}],
+      'locations': [origin, *through, {'lon': req.destination[0], 'lat': req.destination[1]}],
       'costing': 'auto',
       'format': 'osrm',
       'shape_format': 'geojson',
@@ -113,6 +135,8 @@ class ValhallaRouting(RoutingProvider):
     }
     if req.language:
       body['language'] = req.language
+    if req.alternatives and not req.via:
+      body['alternates'] = 2
     try:
       resp = self.session.post(f"{self.url}/route", json=body, timeout=TIMEOUT, headers={'User-Agent': USER_AGENT})
     except requests.RequestException as e:
@@ -126,7 +150,7 @@ class ValhallaRouting(RoutingProvider):
     data = resp.json()
     if data.get('code', 'Ok') != 'Ok' or not data.get('routes'):
       raise RoutingError(f"valhalla: {data.get('code', 'no route')}")
-    return _check_steps(data['routes'][0]['legs'][0]['steps'])
+    return _check_routes(data)
 
 
 def param_str(params: Params, key: str) -> str:
