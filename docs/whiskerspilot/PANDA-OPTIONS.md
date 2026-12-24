@@ -66,4 +66,15 @@ Cancel: steering must stop.
 
 ## How far the set-speed option is tested
 
-The cloud run for this version is under way.
+Off the car, on 2026-12-24, opendbc `5e330d2`:
+
+| What | Result | Cloud run |
+|---|---|---|
+| panda's safety tests, every line and branch of the safety code covered | Passed | 51656971973, 51657823606 |
+| panda's mutation tests: every small deliberate bug put into the safety code was caught | Passed | 51657823606 |
+| Hyundai car tests, with the presses through panda's real check | Passed | both |
+| All WhiskersPilot tests, and three simulated drives with the option off | Passed | 51656971973 |
+| Recorded drives with the option off | The same as before | 51656971973 |
+
+**What this does not show:** the option was never on in a simulated drive, and never in a car. Unknown until then: whether the car takes the presses, and
+whether it steps by 1 or by 5.
