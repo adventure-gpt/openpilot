@@ -679,7 +679,7 @@ def score(models: dict, test: Steering) -> dict:
   return out
 
 
-def steering_models(data: Path, out_dir: Path, segments: list[Segment]) -> dict:
+def steering_models(data: Path, segments: list[Segment]) -> dict:
   v, torque, lat, roll, good, file, files = load_steering(data)
   rng = np.random.default_rng(2)
   test_file = (file // 200) % 5 == 4  # whole blocks of files, so that neighbours of one drive stay together
@@ -729,7 +729,20 @@ def steering_models(data: Path, out_dir: Path, segments: list[Segment]) -> dict:
   # how far from the proportional model it ever needs to go: the bound is the largest correction nearly all driving calls for
   extra = np.abs(net.odd(test.v, test.lat, test.jerk, roll_sign * test.roll))
   bound = float(min(np.ceil(np.percentile(extra, 98) * 20) / 20, 0.6))
+  def hooked(r: Steering, params: dict, limit: float) -> np.ndarray:
+    """sunnypilot's model as openpilot/whiskers/learned_steering.py can feed it: no past or future, made odd, bounded"""
+    def sunny_now(way_round: float) -> np.ndarray:
+      lat, roll = way_round * r.lat, way_round * r.roll
+      flat = Steering(r.v, r.torque, lat, way_round * r.jerk, roll, np.repeat(lat[:, None], 7, 1), np.repeat(roll[:, None], 7, 1))
+      return way * sunny(flat, jerk_share)
+    odd = (sunny_now(1.0) - sunny_now(-1.0)) / 2
+    straight = proportional(r, params | {"offset": 0.0})
+    extra = np.clip((odd - straight) * params["factor"], -limit, limit)
+    return proportional(r, params) + extra / params["factor"]
+
   models = {
+    **{f"sunnypilot as hooked, {name}, bound {limit}": lambda r, p=params, b=limit: hooked(r, p, b)
+       for name, params in (("opendbc", stock), ("torqued", learned_live)) for limit in (0.25, 0.5)},
     "openpilot, opendbc's values": lambda r: proportional(r, stock),
     "openpilot, factor and offset learned as torqued does": lambda r: proportional(r, learned_live),
     "proportional, least squares on torque": lambda r: proportional(r, linear),
@@ -738,7 +751,8 @@ def steering_models(data: Path, out_dir: Path, segments: list[Segment]) -> dict:
     "WhiskersPilot net, bounded": lambda r: ours(r, bound),
     "WhiskersPilot net on opendbc's values, bounded": lambda r: ours(r, bound, stock),
   }
-  result = {"files": files, "test_rows": len(test), "train_rows": len(train), "torque_lead_seconds": best / 10, "bins": BINS,
+  result = {"jerk_share": jerk_share, "torque_way": way, "roll_sign": roll_sign,
+            "files": files, "test_rows": len(test), "train_rows": len(train), "torque_lead_seconds": best / 10, "bins": BINS,
             "fitted_linear": {k: r3(val) for k, val in linear.items()}, "learned_as_torqued": {k: r3(val) for k, val in learned_live.items()},
             "bound_lat_accel": bound,
             "correction_percentiles": [r3(x) for x in np.percentile(extra, (50, 90, 98, 99.9))],
@@ -748,12 +762,6 @@ def steering_models(data: Path, out_dir: Path, segments: list[Segment]) -> dict:
   if other is not None:
     result["commaCarSegments"] = score(models, other)
     result["commaCarSegments_rows"] = len(other)
-  (out_dir / "learned_steering.json").write_text(json.dumps({
-    "about": "Correction to the proportional torque model, in m/s^2, from (speed m/s, lat accel, lat jerk, roll rad). Fitted by simcar_fit.py.",
-    "source": SOURCES[1], "date": datetime.date.today().isoformat(), "car": "HYUNDAI_SONATA", "bound": bound, "roll_sign": roll_sign,
-    "shift": net.SHIFT.tolist(), "scale": [round(float(x), 4) for x in net.SCALE],
-    "weights": [[[round(float(x), 6) for x in row] for row in w] for w in net.w],
-    "biases": [[round(float(x), 6) for x in b] for b in net.b]}))
   return result
 
 
@@ -820,7 +828,7 @@ def main(data: Path, out: Path) -> None:
                       "large_angles": large_angles(segments),
                       "held_out": validate_steer(segments, {k: steer_fit(st, [c for c in everyone if c % FOLDS != k]) for k in range(FOLDS)})}
   (out / "results.json").write_text(json.dumps(results, indent=1))
-  results["learned"] = steering_models(data, out, segments)
+  results["learned"] = steering_models(data, segments)
   (out / "results.json").write_text(json.dumps(results, indent=1))
   print(json.dumps(results))
 
