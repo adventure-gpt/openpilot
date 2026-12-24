@@ -188,7 +188,7 @@ def main(out: Path, map_file: Path) -> None:
   from openpilot.whiskers.setup_status import State, Step
   rl.set_config_flags(rl.ConfigFlags.FLAG_WINDOW_HIDDEN)
   gui_app.init_window("whiskers ui shots", fps=20)
-  checker = LayoutCheck(gui_app.width, gui_app.height)
+  checker = LayoutCheck(gui_app.width, gui_app.height, out / "layout.txt")
   checker.install()  # every shot() is also a check of its layout
   layout = MainLayout()
   home, drives = layout._home_layout, layout._drives_layout
@@ -360,6 +360,7 @@ def main(out: Path, map_file: Path) -> None:
   assert len(buttons) == 6 and all(b.height >= 100 and b.y + b.height <= gui_app.height - 60 for b in buttons), "the settings list is cramped"
   assert whiskers.tabs_width() <= whiskers.rect.width - 40, "the tabs don't fit"
   check_features(params, whiskers, shot)
+  whiskers.set_tab(WhiskersTab.DRIVING)
   for item in whiskers.tabs[WhiskersTab.DRIVING]._lane_changes.values():
     item._set_description_visible(True)
   shot("settings_lane_changes")

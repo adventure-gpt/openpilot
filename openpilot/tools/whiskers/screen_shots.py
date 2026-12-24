@@ -155,7 +155,8 @@ def run(layout, shot, checker) -> None:
   ui_state.is_metric = False
   scene = Scene(layout)
   view = scene.view
-  night.ENTER_AFTER, night.FADE_DOWN, night.ALERT_HOLD, night.SIGNAL_HOLD = 0.05, 0.1, 0.05, 0.05  # not the minutes of a drive
+  # not the seconds of a drive: a shot's frames follow each other as fast as they can be drawn
+  night.ENTER_AFTER, night.FADE_DOWN, night.FADE_UP, night.ALERT_HOLD, night.SIGNAL_HOLD = 0.05, 0.1, 0.001, 0.05, 0.05
 
   def setting(param: str, on: bool) -> None:
     params.put_bool(param, on, block=True)

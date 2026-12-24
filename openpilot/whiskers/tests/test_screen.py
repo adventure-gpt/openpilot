@@ -198,7 +198,7 @@ class TestLayoutCheck(unittest.TestCase):
     check._texts.append(Text("on top of it", box, box, None))
     check._on_rect(350, 100, 100, 80, 255)
     found = " ".join(check.check("screen"))
-    assert "sticks out" in found and "under or over" in found and "drawn over" in found
+    assert "sticks out" in found and "overlaps" in found and "drawn over" in found
     assert not LayoutCheck(1000, 500).check("empty")
 
 

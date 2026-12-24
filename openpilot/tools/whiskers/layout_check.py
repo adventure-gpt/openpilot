@@ -19,7 +19,9 @@ a third of the screen, starts a new layer: what it covers on purpose is not repo
 """
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 import raylib_nb as rl
 
@@ -60,7 +62,11 @@ class Text:
 
 
 class LayoutCheck:
-  def __init__(self, width: int, height: int):
+  def __init__(self, width: int, height: int, log: Path | None = None):
+    self._log = log  # each problem goes there when it is found, so a later crash doesn't lose it
+    if log is not None:
+      log.parent.mkdir(parents=True, exist_ok=True)
+      log.write_text("")
     self.screen = Box(0, 0, width, height)
     self.problems: list[str] = []
     self.elided: set[str] = set()
@@ -165,9 +171,10 @@ class LayoutCheck:
         found.append((t.text, "leaves the screen at the side"))
       elif t.seen.w < t.box.w - TOLERANCE:
         found.append((t.text, "is cut off at the side"))
-      c = t.container
-      if c is not None and (t.box.x < c.x - TOLERANCE or t.box.x + t.box.w > c.x + c.w + TOLERANCE or
-                            t.box.y < c.y - TOLERANCE or t.box.y + t.box.h > c.y + c.h + TOLERANCE):
+      # what can be seen of the text against what can be seen of its box: a row half scrolled out of its list is fine
+      c, s = t.container, t.seen
+      if c is not None and s.area > 0 and (s.x < c.x - TOLERANCE or s.x + s.w > c.x + c.w + TOLERANCE or
+                                           s.y < c.y - TOLERANCE or s.y + s.h > c.y + c.h + TOLERANCE):
         found.append((t.text, f"sticks out of its box at {round(c.x)},{round(c.y)} {round(c.w)}x{round(c.h)}, " +
                               f"it is at {round(t.box.x)},{round(t.box.y)} {round(t.box.w)}x{round(t.box.h)}"))
     for i, a in enumerate(self._texts):
@@ -175,7 +182,7 @@ class LayoutCheck:
         both = a.seen.clip(b.seen)
         same = a.text == b.text and abs(a.box.x - b.box.x) < 8 and abs(a.box.y - b.box.y) < 8  # a shadow
         if both.w > 2 * TOLERANCE and both.h > 2 * TOLERANCE and not same:
-          found.append((a.text, f"is under or over the text \"{b.text[:40]}\""))
+          found.append((a.text, f"overlaps the text \"{b.text[:40]}\" in {round(both.w)}x{round(both.h)} pixels at {round(both.x)},{round(both.y)}"))
     new = []
     for text, why in found:
       if not any(name.startswith(screen) and part in text for screen, part in ALLOWED):
@@ -183,6 +190,11 @@ class LayoutCheck:
         if line not in new and line not in self.problems:
           new.append(line)
     self.problems += new
+    if new:
+      print(*new, sep="\n", file=sys.stderr, flush=True)
+      if self._log is not None:
+        with self._log.open("a") as f:
+          f.write("\n".join(new) + "\n")
     return new
 
   def report(self) -> str:
