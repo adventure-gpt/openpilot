@@ -2,6 +2,7 @@
 import json
 import os
 import tempfile
+import unittest
 import wave
 from pathlib import Path
 from unittest import mock
@@ -517,6 +518,7 @@ class TestTakeovers(DesktopTest):
     assert takeovers.classify({"carState": car(0).carState, "modelV2": model.modelV2}, "brake") == "light"
     assert takeovers.classify({}, "brake") == "unknown"
 
+  @unittest.skipIf(drive_files.ffmpeg() is None, "no complete ffmpeg")
   def test_cases_and_table(self):
     self.make_drive()
     cases = self.lab / "cases"
@@ -541,6 +543,7 @@ class TestTakeovers(DesktopTest):
 
 
 class TestClip(DesktopTest):
+  @unittest.skipIf(drive_files.ffmpeg() is None, "no complete ffmpeg")
   def test_a_clip(self):
     self.make_drive(video=False)
     for minute in range(2):

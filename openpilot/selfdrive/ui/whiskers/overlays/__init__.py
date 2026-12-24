@@ -106,6 +106,7 @@ class Overlays:
     self.overlays: list[Overlay] = [kind(view) for kind in (VoiceAnswer,
                                                              SideView, SteeringBar, BlindSpotMarks, LeadMarker, SpeedLimitSign, CarInfo, StopAheadSign,
                                                               StoppedTimer)]
+    self.failed: list[str] = []
     self.signal_pause = SignalPauseBadge(view)
     self.overlays.append(self.signal_pause)
 
@@ -124,3 +125,4 @@ class Overlays:
         except Exception:
           cloudlog.exception(f"{type(overlay).__name__} failed, and is off until the next start")
           self.overlays.remove(overlay)
+          self.failed.append(type(overlay).__name__)

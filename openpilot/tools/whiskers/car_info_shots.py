@@ -114,7 +114,7 @@ def check_car_info(params, view, shot, selfdrive) -> None:
       selfdrive.send('selfdriveState', state)
 
     screen = shot(name, 14, feed)
-    assert len(view.overlays.overlays) == 8, f"{name}: an overlay failed"
+    assert not view.overlays.failed, f"{name}: {view.overlays.failed}"
     return screen.copy()
 
   def units(metric: bool) -> None:

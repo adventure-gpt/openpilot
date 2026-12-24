@@ -1,16 +1,16 @@
 # Two options that need a change to panda's safety code
 
-**Not approved, not in your WhiskersPilot.** Both are built on separate branches, and their tests do not pass yet. In this version their switches are visible
+**Not approved, not in your WhiskersPilot.** Both are built on separate branches, and their tests pass there. In this version their switches are visible
 in Settings and can't be turned on. Nothing here has been tried on a car.
 
 ## The one decision
 
 **May WhiskersPilot's safety code (panda) be changed for these two options, each off unless you turn it on?** You can answer for one and not the
-other. My recommendation: yes to "set speed down" after a parked check that the car takes the button presses; wait with "steering after braking"
-until you have ten ordinary drives behind you.
+other. Recommended: yes to "set speed down", after a parked check that the car takes the button presses. Wait with "steering after braking" until
+there are ten ordinary drives behind you.
 
 - Branches: `whiskerspilot-panda-options` in `adventure-gpt/opendbc` and in `adventure-gpt/openpilot`.
-- To accept: merge both, and update the panda's firmware (it happens by itself on the 3X).
+- To accept: merge both. The 3X then updates the panda's firmware by itself.
 
 ## 1. Work the car's own cruise control
 
@@ -24,7 +24,7 @@ engaged, and never together with the main button. The bit does nothing when Whis
 **What could go wrong**
 
 - The cruise control slows more than wanted, for example if the car reads the repeated presses as one long press and steps down by 5 mph.
-- A slow car in traffic behind you gets surprised by a slowdown for a curve.
+- Somebody behind you is surprised by a slowdown for a curve.
 - WhiskersPilot presses "speed up" (which panda already allows today) to return to your set speed. It only does so to undo its own lowering, never
   above what you set, and forgets everything when you press a speed button yourself.
 - The factory cruise brakes gently and does not stop for signs or lights. This option does not change that.
@@ -33,7 +33,7 @@ engaged, and never together with the main button. The bit does nothing when Whis
 
 Today any touch of the brake switches everything off. With this, the brake ends only the speed control. The steering pauses while your foot is on
 the brake and comes back when you let go. Set (the speed now) or Resume (the speed from before) brings the speed control back. The screen says
-"Steering Only", and the engaged outline shows the same as when you press the gas.
+"Steering Only", and the outline is the one you see when you press the gas.
 
 **What changes in panda** (`safety/safety.h`, `safety/lateral.h`): with bit 32768, and only where WhiskersPilot controls the speed, a brake press
 that ends controls leaves a "steering only" state. Steering commands are accepted in that state while the brake is **not** pressed, with all the usual
@@ -53,16 +53,27 @@ The car's own emergency braking is unaffected either way: panda still blocks eve
 
 ## How far it is tested
 
-**Not proven yet. Don't decide "yes" before these pass.** Tests are written for both options: panda's safety tests with every way out of "steering only"
-(`safety/tests/test_hyundai.py`), the button presses through panda's real check (`car/hyundai/tests/test_panda_options.py`), and WhiskersPilot's side
-(`openpilot/whiskers/tests/test_panda_options.py`).
+**Off the car, on 2026-12-24.** Three sets of tests cover both options, all on those branches: panda's safety tests with the ways out of "steering
+only", the button presses through panda's real check, and WhiskersPilot's side. Tested code: opendbc `e8fb2199`.
 
-One cloud run on 2026-12-24 (whiskers-ci run 51609608756):
+| What | Result | Cloud run (whiskers-ci) |
+|---|---|---|
+| Build and lint | Passed | 51617344702 |
+| panda's safety tests, every line and branch of the safety code covered | Passed | 51617344702 |
+| panda's mutation tests (small deliberate bugs put into the safety code): 1924 of 1924 caught | Passed | 51617344702 |
+| Hyundai car tests, with the button presses | Passed | 51617344702 |
+| WhiskersPilot's tests for the two options (11) and for the feature list (12) | Passed | 51617344702 |
+| The same 11 tests again, after a simulator fix | Passed | 51620357464 |
+| Simulated drives with "steering after braking" switched on: a straight road, and a car ahead that stops | Passed, engaged the whole drive | 51620357464 |
 
-- Passed: the build, and comparison of recorded drives with both options off (process replay).
-- **Failed, causes not yet read:** panda's safety tests, the Hyundai car tests and WhiskersPilot's own tests. The lint check also failed.
-- Failed to start: the simulated drive with steering after braking, because that branch's simulator can't yet take settings.
-- Not done: any test on the car, and no run of panda's firmware on the 3X's panda.
+**What this does not show**
+
+- Nobody touches the brake in the simulated drives, so they never reach the new state. They only show that nothing else breaks with the setting on.
+- "Set speed down" was never driven in the simulator.
+- The comparison of recorded drives with both options off (process replay) passed in run 51609608756, before the branch took in the newer
+  WhiskersPilot. It was not repeated.
+- No test on the car, and no run of this firmware on the 3X's panda.
+- Unknown until the car: whether the car takes the button presses, whether it steps by 1 or 5, and whether it objects to the override while braking.
 
 ## Before turning either on in the car
 

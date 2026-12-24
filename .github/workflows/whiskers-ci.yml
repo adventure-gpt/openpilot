@@ -90,6 +90,7 @@ jobs:
           path: /tmp/scons_cache
           key: scons-${{ github.ref_name }}-${{ github.sha }}
       - run: tools/op.sh build
+      - run: sudo apt-get install -y --no-install-recommends ffmpeg  # a complete one, for the drive reports' clips
       - name: Run the tests
         env:
           TESTS: ${{ inputs.tests }}

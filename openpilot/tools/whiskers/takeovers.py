@@ -227,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
   if args.command == "make":
     exe = drive_files.ffmpeg()
     if exe is None:
-      raise SystemExit("ffmpeg isn't installed")
+      raise SystemExit("no complete ffmpeg here: install it from ffmpeg.org")
     print(f"{make(drive_files.find(args.drives, args.records), args.cases, exe)} new cases in {args.cases}")
   elif args.command == "list":
     for name, case in all_cases(args.cases).items():

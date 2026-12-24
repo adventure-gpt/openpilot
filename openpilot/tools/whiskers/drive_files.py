@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -103,10 +104,15 @@ def messages(path: Path) -> list:
 
 
 def ffmpeg() -> str | None:
-  if exe := shutil.which("ffmpeg"):
-    return exe
-  try:
-    import ffmpeg as package  # openpilot's own
-    return os.path.join(package.BIN_DIR, "ffmpeg")
-  except (ImportError, AttributeError):
-    return None
+  """A complete one, or None. The small one that comes first in WhiskersPilot's own Python environment can't cut a video or write on it."""
+  for folder in os.get_exec_path():
+    exe = shutil.which("ffmpeg", path=folder)
+    if exe is None:
+      continue
+    try:
+      filters = subprocess.run([exe, "-hide_banner", "-filters"], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+      continue
+    if {"setpts", "ass"} <= set(filters.split()):
+      return exe
+  return None

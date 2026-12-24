@@ -52,6 +52,7 @@ class TestEveryBuiltModel(OpenpilotTestCase):
     models = model_timing.installed_models()
     if not {STOCK, KNAV} <= set(models) or model_timing.camera_size() is None:
       self.skipTest("models not built here")
+    Params().put_bool("IsOffroad", True, block=True)
     results = model_timing.run(Params(), 5)
     print(model_timing.report(results))
     assert [r["model"] for r in results] == list(models) and not [r for r in results if "error" in r], results

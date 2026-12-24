@@ -249,7 +249,7 @@ class SonataCar:
   def _messages(self, state, now: float) -> list[tuple[int, bytes, int]]:
     f, v = self.frame, state.speed
     kph = v * 3.6
-    if state.cruise_button and now - self.pressed_at > 0.7:
+    if state.cruise_button and self.panda.CP is not None and now - self.pressed_at > 0.7:  # one that panda misses would be a mismatch for the whole drive
       self.pressed_at, self.button = now, {CruiseButtons.CANCEL: Buttons.CANCEL, CruiseButtons.RES_ACCEL: Buttons.RES_ACCEL}.get(state.cruise_button,
                                                                                                                               Buttons.SET_DECEL)
     button = self.button if now - self.pressed_at < 0.2 else Buttons.NONE

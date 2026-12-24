@@ -238,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
     raise SystemExit("say --mark, or --start and --end")
   exe = drive_files.ffmpeg()
   if exe is None:
-    raise SystemExit("ffmpeg isn't installed")
+    raise SystemExit("no complete ffmpeg here: install it from ffmpeg.org")
   out = args.output or drive_files.LAB / "clips" / f"{name}_{int(max(start, 0))}s.mp4"
   print(make(drive, start, end, out, exe, args.cabin, args.metric, args.places))
   print(out.with_suffix(".txt"))
