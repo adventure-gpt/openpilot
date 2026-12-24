@@ -1,11 +1,11 @@
 # Stronger Emergency Braking
 
-Settings, Whiskers, Driving, **Stronger Emergency Braking**. Off by default. It lets WhiskersPilot brake at up to 6 m/s² instead of 3.5, but only when
+Settings, Whiskers, Driving, **Stronger Emergency Braking**. On by default (untested on the car). It lets WhiskersPilot brake at up to 6 m/s² instead of 3.5, but only when
 3.5 would not be enough to avoid the car ahead. For comparison, a full emergency stop on dry road is 8 to 9.
 
 **It hasn't been tried on a car.** What nobody knows yet is whether the Sonata's brake controller obeys more than about 4 m/s² over this
 path: that is the hardest any public log shows openpilot or the factory cruise getting. If it doesn't obey, the setting does no harm and
-no good. If it reports a fault, turn it off. So it stays off until the brake test below has been done.
+no good. If it reports a fault, turn it off. It is on by default and has not been tried on the car yet; the brake test below is still how to measure it.
 
 ## What it changes
 
@@ -55,12 +55,12 @@ An empty, straight, flat, dry road or lot, about 3/4 of a mile if you do it in o
 seats. WhiskersPilot doesn't look at the road for obstacles in this mode.
 
 1. Do drives 1 and 2 of [DAY-ZERO.md](DAY-ZERO.md) first.
-2. Parked, **with the car switched off** and the 3X still on: turn on Stronger Emergency Braking, and Settings, Developer, "Longitudinal
+2. Parked, **with the car switched off** and the 3X still on: make sure Stronger Emergency Braking is on, and turn on Settings, Developer, "Longitudinal
    Maneuver Mode". Now start the car. The maneuver mode lasts until the car is switched off again; then it turns itself off.
 3. Press Set above 20 mph. WhiskersPilot goes to 25 mph, holds it for three seconds and brakes to a stop: at 3.5, then 4.5, then 6, twice
    each. Then from 45 mph at 4.5 and 6. The screen shows each step. Cancel pauses and Resume continues, so you can turn around in between.
 4. **Stop the test** if a warning light comes on, the car pulls to a side, or the braking doesn't end when you press the gas.
-5. Switch the car off. Turn Stronger Emergency Braking off until the results are in. Copy the logs and run:
+5. Switch the car off. If the car reported a fault, turn Stronger Emergency Braking off. Copy the logs and run:
 
    ```
    python openpilot/tools/whiskers/hard_brake_check.py <the log files>

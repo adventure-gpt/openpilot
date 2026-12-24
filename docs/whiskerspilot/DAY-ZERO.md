@@ -61,7 +61,7 @@ If the build fails, the error stays on screen. Take a photo of it; that is what 
 - Settings, Whiskers, Navigation, **Set From Your Phone**: scan the code and search for an address.
 - On the same phone page, open **Mapbox** at the bottom and paste your token (it starts with `pk.`). It should then say
   "token saved". Routes will know about traffic and search will find businesses.
-- Leave the three lane change settings and Stronger Emergency Braking in Settings, Whiskers, Driving **off** for now. They come last, in steps 9 and 10.
+- Leave the three lane change settings in Settings, Whiskers, Driving **off** for now; they come last in step 9. Stronger Emergency Braking is on by default (untested): run the brake test in step 10 when you can, and turn it off if it faults.
 - **Put the map on it.** Without one there are directions, but no map on the screen and no route following, and a lane change to the left always
   takes a nudge. Two commands on the PC: [NAVIGATION.md](NAVIGATION.md#offline-maps).
 
@@ -160,8 +160,8 @@ Two things to record for Claude, parked, engine on:
 
 ## 10. The brake test, if you want Stronger Emergency Braking
 
-It lets WhiskersPilot brake almost twice as hard when nothing less avoids the car ahead. Nobody knows yet whether the Sonata follows. The test on an
-empty road that answers it, and what to look for: [BRAKING.md](BRAKING.md#the-brake-test). Leave the setting off until it has been done.
+It lets WhiskersPilot brake almost twice as hard when nothing less avoids the car ahead. Nobody knows yet whether the Sonata follows. It is on by
+default; the test on an empty road answers it, and what to look for is in [BRAKING.md](BRAKING.md#the-brake-test). Leave it off if you prefer to wait for the test.
 
 ## 11. Check that it leaves comma alone
 

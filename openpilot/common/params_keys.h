@@ -119,8 +119,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"PairingEmail", {PERSISTENT, STRING}},
     {"PairingProvider", {PERSISTENT, STRING}},
     {"PrimeType", {PERSISTENT, INT}},
-    {"RecordAudio", {PERSISTENT, BOOL}},
-    {"RecordFront", {PERSISTENT, BOOL}},
+    {"RecordAudio", {PERSISTENT, BOOL, "1"}},  // WhiskersPilot: record cabin audio by default
+    {"RecordFront", {PERSISTENT, BOOL, "1"}},  // WhiskersPilot: record the cabin camera by default
     {"RecordFrontLock", {PERSISTENT, BOOL}},  // for the internal fleet
     {"SecOCKey", {PERSISTENT | DONT_LOG, STRING}},
     {"Notifications", {PERSISTENT, JSON}},
@@ -153,7 +153,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersAutoLaneChange", {PERSISTENT, BOOL, "0"}},  // the turn signal alone starts a lane change
     {"WhiskersRouteLaneChange", {PERSISTENT, BOOL, "0"}},  // lane changes for the route
     {"WhiskersTurnSignals", {PERSISTENT, BOOL, "0"}},  // turn signals for the route, or a reminder on cars that don't allow it
-    {"WhiskersStrongBraking", {PERSISTENT, BOOL, "0"}},  // up to 6 m/s^2 instead of 3.5 when nothing less avoids the car ahead
+    {"WhiskersStrongBraking", {PERSISTENT, BOOL, "1"}},  // on by default (untested on the car); up to 6 m/s^2 instead of 3.5 when nothing less avoids the car ahead
     {"WhiskersOsDownload", {PERSISTENT, BOOL, "0"}},  // updates may download AGNOS from comma's file server
     {"WhiskersRadarOnCameraSide", {PERSISTENT, BOOL, "0"}},  // only for a rewired radar, see docs/whiskerspilot/AEB.md
     {"WhiskersRouteModelGuard", {PERSISTENT, JSON}},
