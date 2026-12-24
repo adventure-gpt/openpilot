@@ -38,16 +38,26 @@ def current(params: Params) -> dict | None:
 def set_destination(params: Params, place: dict) -> None:
   place = make_place(place['latitude'], place['longitude'], place.get('place_name', ''), place.get('place_details', ''))
   params.put("NavDestination", place, block=True)
-  params.put("NavRecents", ([place] + [r for r in recents(params) if not same_place(r, place)])[:MAX_RECENTS], block=True)
+  params.put("NavRecents", ([place] + [r for r in _stored_recents(params) if not same_place(r, place)])[:MAX_RECENTS], block=True)
 
 
 def clear_destination(params: Params) -> None:
   params.remove("NavDestination")
 
 
-def recents(params: Params) -> list[dict]:
+def _stored_recents(params: Params) -> list[dict]:
   value = params.get("NavRecents")
   return value if isinstance(value, list) else []
+
+
+def recents(params: Params) -> list[dict]:
+  """Where one has been, behind the next calendar appointment while there is one (it is never saved in the list)."""
+  from openpilot.whiskers import appointments
+  stored = _stored_recents(params)
+  if (upcoming := appointments.suggestion(params)) is None:
+    return stored
+  place = make_place(upcoming['latitude'], upcoming['longitude'], upcoming['place_name'], upcoming['place_details'])
+  return [place] + [r for r in stored if not same_place(r, place)]
 
 
 def favorites(params: Params) -> dict[str, dict]:

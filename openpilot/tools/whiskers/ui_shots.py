@@ -473,10 +473,14 @@ def main(out: Path, map_file: Path) -> None:
             Place("A very long place name that has to be cut off before it runs into the distance on the right side of the row",
                   "An equally long address line that goes on and on past anything reasonable, Some City, Some State", 32.8, -117.2, 41000.)]
 
+  def closest(query, near, p):
+    return [Place("Balboa Drive", "San Diego, California", 32.74, -117.16, 1900., "Closest match: the map has no number 1549 here"),
+            Place("1549 El Prado", "San Diego, California", 32.7317, -117.1465, 2900.)]
+
   def failing(query, near, p):
     raise GeocodeError("photon: ConnectTimeout; nominatim: ConnectTimeout")
 
-  for name, fn in (("search_results", found), ("search_none", lambda *a: []), ("search_failed", failing)):
+  for name, fn in (("search_results", found), ("search_closest", closest), ("search_none", lambda *a: []), ("search_failed", failing)):
     gui_app.push_widget(ResultsDialog("balboa park", lambda place: None, params, fn))
     time.sleep(0.2)
     shot(name)

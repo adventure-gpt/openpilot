@@ -33,9 +33,9 @@ def may_type() -> bool:
 
 
 class PlaceRow(Widget):
-  def __init__(self, place: dict, distance: float | None, on_select: Callable[[dict], None]):
+  def __init__(self, place: dict, distance: float | None, on_select: Callable[[dict], None], note: str = ''):
     super().__init__()
-    self.place, self.distance = place, distance
+    self.place, self.distance, self.note = place, distance, note
     self.set_rect(rl.Rectangle(0, 0, 0, ROW_HEIGHT))
     self.set_click_callback(lambda: on_select(place))
 
@@ -48,11 +48,11 @@ class PlaceRow(Widget):
       rl.draw_rectangle_rounded(rect, 0.15, 10, theme.RAISED)
     right = 260 if self.distance is not None else 0
     width = rect.width - 60 - right
-    details = display_text(self.place.get('place_details') or '')
+    details = display_text(self.note or self.place.get('place_details') or '')  # the note is shown, not saved with the place
     gui_label(rl.Rectangle(rect.x + 30, rect.y + (22 if details else 50), width, 70), display_text(destinations.label(self.place)), 56, rl.WHITE,
               FontWeight.SEMI_BOLD)
     if details:
-      gui_label(rl.Rectangle(rect.x + 30, rect.y + 94, width, 54), details, 42, theme.SOFT)
+      gui_label(rl.Rectangle(rect.x + 30, rect.y + 94, width, 54), details, 42, theme.AMBER if self.note else theme.SOFT)
     if self.distance is not None:
       gui_label(rl.Rectangle(rect.x + rect.width - right - 30, rect.y, right, rect.height), format_distance(self.distance, ui_state.is_metric), 46,
                 theme.SOFT, alignment=TextAlignment.RIGHT)
@@ -89,7 +89,7 @@ class ResultsDialog(Widget):
 
   def _render(self, rect: rl.Rectangle):
     if self._scroller is None and self._found:
-      rows = [PlaceRow(destinations.make_place(p.latitude, p.longitude, p.name, p.details), p.distance, self._select) for p in self._found]
+      rows = [PlaceRow(destinations.make_place(p.latitude, p.longitude, p.name, p.details), p.distance, self._select, p.note) for p in self._found]
       self._scroller = Scroller(rows, line_separator=True, spacing=0)
     rl.draw_rectangle_rec(rect, theme.PANEL)
     x, width = rect.x + MARGIN, rect.width - 2 * MARGIN
