@@ -466,6 +466,19 @@ class TestReport(DesktopTest):
     assert A in (self.lab / "out" / "index.html").read_text(encoding="utf-8")
     assert "32.73141" in self.page("--places") and "hidden (blind comparison)" not in self.page("--unblind")
 
+  def test_what_the_lab_found(self):
+    self.make_drive(minutes=1, video=False)
+    assert "Stop signs" not in self.page("--new") and "bigger model" not in self.page()
+    folder = self.drives / f"{A}--0"
+    (folder / "signs.json").write_text(json.dumps({"version": 1, "approaches": [
+      {"label": "stop sign", "first": 12.0, "first_distance": 61.4, "speed_mph": 31.0, "verdict": "ignored by the <model>"}]}))
+    (folder / "big_model.json").write_text(json.dumps({"version": 1, "moments": [{"text": "At 0:40, 45 mph: the big model sees a stopped car ahead"}]}))
+    page = self.page("--new")  # new findings are a reason to make the page again
+    assert "Stop signs and red lights (1)" in page and "first seen at 61 m, 31 mph: ignored by the &lt;model&gt;" in page
+    assert "saw it differently (1)" in page and "sees a stopped car ahead" in page
+    (folder / "signs.json").write_text("{cut off")
+    assert "Stop signs and red lights (0)" in self.page()
+
   def test_without_video_or_with_nonsense(self):
     self.make_drive(video=False)
     (self.drives / f"{A}--1" / "qlog.zst").write_bytes(b"not a log")

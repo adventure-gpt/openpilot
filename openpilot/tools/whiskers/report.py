@@ -257,6 +257,29 @@ def transcribe(notes: list[Path], model: str, download: bool) -> dict[str, str]:
   return found
 
 
+def lab_files(drive: drive_files.Drive) -> list[Path]:
+  """What lab/sign_check.py and lab/big_model_check.py found on this drive. They put it next to the drive, or in its first minute's folder."""
+  folders = {path.parent for m in drive.minutes.values() for path in (m.qlog, m.rlog, *m.videos.values()) if path}
+  return [path for name in ("signs.json", "big_model.json") for folder in sorted(folders) if (path := folder / name).is_file()]
+
+
+def lab_findings(drive: drive_files.Drive) -> str:
+  """Nothing for a drive that neither has looked at. What they found is a hint to look at the video, not a verdict on the drive."""
+  e, body = html.escape, ""
+  for path in lab_files(drive):
+    found = drive_files.read_json(path)
+    if path.name == "signs.json":
+      approaches = [a for a in found.get("approaches", []) if isinstance(a, dict)]
+      body += f"<h2>Stop signs and red lights ({len(approaches)})</h2>" + "".join(
+        f'<div class="card">{clock(a.get("first", 0))} {e(str(a.get("label", "")))}, first seen at {a.get("first_distance", 0):.0f} m, ' +
+        f'{a.get("speed_mph", 0):.0f} mph: {e(str(a.get("verdict", "")))}</div>' for a in approaches)
+    else:
+      moments = [m for m in found.get("moments", []) if isinstance(m, dict)]
+      body += f"<h2>Where a bigger model saw it differently ({len(moments)})</h2>" + "".join(
+        f'<div class="card">{e(str(m.get("text", "")))}</div>' for m in moments)
+  return body
+
+
 def checks(drive: drive_files.Drive) -> str:
   """What aeb_check.py and hard_brake_check.py say about the full logs."""
   logs = [str(minute.rlog) for minute in drive.minutes.values() if minute.rlog]
@@ -308,6 +331,7 @@ def build(drive: drive_files.Drive, data: Data, args, exe: str | None, texts: di
     detail = f": {e(moment.detail)}" if moment.detail else ""
     body.append(f'<div class="card" id="m{i}"><h3>{clock(moment.t)} {e(KINDS.get(moment.kind, moment.kind))}{detail}</h3>'
                 + "".join(f"<div>{e(line)}</div>" for line in moment.state) + where + shown + "</div>")
+  body.append(lab_findings(drive))
   if args.checks:
     body.append(f"<h2>Checks</h2><pre>{e(checks(drive))}</pre>")
   body.append('<h2>Settings in force</h2><table>' +
@@ -349,6 +373,7 @@ def main(argv: list[str] | None = None) -> int:
   for name, drive in drives.items():
     target = out / f"{name}.html"
     size = sum(path.stat().st_size for m in drive.minutes.values() for path in (m.qlog, m.rlog) if path) + len(drive.notes)
+    size += sum(path.stat().st_size for path in lab_files(drive))
     if not any(m.qlog or m.rlog for m in drive.minutes.values()):  # only video: nothing to say about it
       continue
     skip = (args.drive and name != args.drive) or (args.new and target.is_file() and cache.get(name, {}).get("size") == size)
