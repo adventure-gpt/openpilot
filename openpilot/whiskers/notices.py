@@ -12,6 +12,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.selfdrived.events import Alert
 from openpilot.whiskers import features
+from openpilot.whiskers.bookmark_notes import ListeningNotice
 from openpilot.whiskers.departures import GreenLight, LeadDeparture
 from openpilot.whiskers.rain_ice import RainIce
 from openpilot.whiskers.road_notices import RoadNotices
@@ -38,6 +39,7 @@ SOURCES: tuple[tuple[str, type[Source]], ...] = (
   ("WhiskersSpeedChime", SpeedChime),
   ("WhiskersLeadDeparture", LeadDeparture),
   ("WhiskersGreenLight", GreenLight),
+  ("WhiskersBookmarkNotes", ListeningNotice),
 )
 
 
@@ -50,6 +52,9 @@ class Notices:
   def read_settings(self, params: Params) -> None:
     """Not in selfdrived's own loop: it reads files."""
     self.on = {param: not param or features.on(params, param) for param, _ in self.sources}
+    for _, source in self.sources:
+      if hasattr(source, "read_settings"):  # for a setting that is more than on and off
+        source.read_settings(params)
 
   def update(self, sm, CS, engaged: bool, shown: str, metric: bool) -> Alert | None:
     first = None

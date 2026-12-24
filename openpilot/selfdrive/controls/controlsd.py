@@ -22,6 +22,8 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.whiskers.lane_change import route_signals
+from openpilot.whiskers.long_extras import LongExtras
+from openpilot.whiskers.signal_pause import SignalPause
 from openpilot.whiskers.panda_options import SetSpeed, presses_set_speed, steers_while_braking
 
 State = log.SelfdriveState.OpenpilotState
@@ -40,10 +42,14 @@ class Controls:
 
     self.CI = interfaces[self.CP.carFingerprint](self.CP)
 
+    self.long_extras = LongExtras(self.CP, self.params)  # WhiskersPilot
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'whiskersLaneChange'], poll='selfdriveState')
+                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'whiskersLaneChange', 'whiskersAttention',
+                                   *self.long_extras.services], poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'])
+
+    self.signal_pause = SignalPause(self.params)  # WhiskersPilot
 
     # WhiskersPilot: the two panda options, both off unless chosen
     self.set_speed = SetSpeed() if presses_set_speed(self.CP) else None
@@ -103,7 +109,8 @@ class Controls:
 
     # Check which actuators can be enabled
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
-    CC.latActive = self.sm['selfdriveState'].active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
+    paused_for_signal = self.signal_pause.update(self.sm)  # WhiskersPilot: every time, to follow the signal also while not engaged
+    CC.latActive = not paused_for_signal and self.sm['selfdriveState'].active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                    (not standstill or self.CP.steerAtStandstill)
     if self.pause_steering_on_brake and CS.brakePressed:  # WhiskersPilot: panda doesn't let it steer now either
       CC.latActive = False
@@ -128,6 +135,7 @@ class Controls:
     # accel PID loop
     pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, CS.vEgo, CS.vCruise * CV.KPH_TO_MS)
     actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits))
+    actuators.accel = float(self.long_extras.accel(self.sm, CS, actuators.accel, CC.longActive))  # WhiskersPilot: Smoother Stops
 
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage
@@ -183,6 +191,7 @@ class Controls:
     hudControl.leadVisible = self.sm['longitudinalPlan'].hasLead
     hudControl.leadDistanceBars = self.sm['selfdriveState'].personality.raw + 1
     hudControl.visualAlert = self.sm['selfdriveState'].alertHudVisual
+    self.long_extras.hud(self.sm, hudControl)  # WhiskersPilot: Real Distance on the Dash
 
     hudControl.rightLaneVisible = True
     hudControl.leftLaneVisible = True

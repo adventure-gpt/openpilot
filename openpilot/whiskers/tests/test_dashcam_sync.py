@@ -35,6 +35,8 @@ class SyncTest(unittest.TestCase):
       self.enterContext(mock.patch.object(dashcam_sync, name, Path(folder.name) / {"CONFIG": "", "STATE": "state", "LOG": "log"}[name]))
     self.enterContext(mock.patch.dict(os.environ, {"WHISKERS_ROOT": str(self.device)}))
     self.enterContext(mock.patch.object(dashcam_sync, "time_zone", lambda: None))
+    self.saved_settings = Path(folder.name) / "settings"
+    self.enterContext(mock.patch.object(dashcam_sync.settings_store, "FOLDER", self.saved_settings))
     self.said: list[str] = []
 
   def parked(self, value: bool) -> None:
@@ -62,7 +64,8 @@ class SyncTest(unittest.TestCase):
     return {folder.name: sorted(f.name for f in folder.iterdir()) for folder in self.pc.iterdir()} if self.pc.is_dir() else {}
 
   def on_device(self) -> dict[str, tuple[int, str]]:
-    return {str(f.relative_to(self.device)): (f.stat().st_mtime_ns, hashlib.sha256(f.read_bytes()).hexdigest()) for f in self.device.rglob("*") if f.is_file()}
+    return {str(f.relative_to(self.device)): (f.stat().st_mtime_ns, hashlib.sha256(f.read_bytes()).hexdigest()) for f in self.device.rglob("*")
+            if f.is_file() and f.name != "last_pc_copy"}  # the one note that a sync leaves
 
 
 class TestSync(SyncTest):
@@ -193,7 +196,16 @@ class TestSync(SyncTest):
   def test_server_cannot_change_recordings(self):
     code = dashcam_sync.SERVER.read_text()
     assert not [word for word in ("unlink", "remove", "rmtree", "rmdir", "truncate", "subprocess", "system(") if word in code]
-    assert code.count('"w"') == 1 and code.count("os.replace") == 1  # the time zone
+    assert code.count('"w"') == 2 and code.count("os.replace") == 1  # the time zone, and the note that the copy is complete
+
+  def test_settings_go_along(self):
+    (self.device / "data/whiskers_settings_backup.json").write_text('{"format": 1, "settings": {"IsMetric": true}}')
+    self.record(NEW, 1, END)
+    assert self.sync() == 1
+    copy, = self.saved_settings.glob("settings *.json")
+    assert b"IsMetric" in copy.read_bytes() and (self.device / "data/media/0/realdata_records/last_pc_copy").is_file()
+    self.sync()
+    assert len(list(self.saved_settings.glob("*"))) == 1, "only what changed"
 
   def test_time_zone(self):
     self.record(NEW, 1, END)
@@ -202,6 +214,34 @@ class TestSync(SyncTest):
     assert (self.params / "WhiskersTimeZone").read_text() == "America/New_York"
     with self.assertRaises(Lost):
       self.link().ask("time zone", zone="../x")
+
+
+class TestExtras(SyncTest):
+  """What --report copies besides the video, for report.py."""
+
+  def test_logs_records_and_notes(self):
+    self.record(NEW, 2, END)
+    self.record(NEW, 2, END, size=5000, file="qlog.zst")
+    records = self.device / "data/media/0/realdata_records"
+    records.mkdir(parents=True)
+    (records / f"{NEW}.json").write_text('{"drive": "x"}')
+    (records / f"{NEW}.note-5.wav").write_bytes(b"RIFF")
+    (records / f"{NEW}.keep").write_bytes(b"")
+    link = self.link()
+    self.sync(link)
+    pace = Pace(lambda seconds: None)
+    assert dashcam_sync.copy_extras(link, self.pc, self.said.append, pace) == 2
+    assert next(iter(self.copies().values())) == sorted(["000.ts", "000.qlog.zst", "001.ts", "001.qlog.zst", "play.m3u", "record.json", f"{NEW}.note-5.wav"])
+    assert dashcam_sync.copy_extras(link, self.pc, self.said.append, pace) == 0, "nothing twice"
+    archive = Archive(self.pc)
+    assert archive.used == 2 * 300_000 + 2 * 5000 + len('{"drive": "x"}') + 4
+    archive.make_room(archive.used, archive.used, [], self.said.append)
+    assert not self.copies(), "they go with their drive"
+
+  def test_only_records(self):
+    link = self.link()
+    with self.assertRaises(Lost):
+      link.ask("record", name="../params/d/GithubSshKeys")
 
 
 class TestLimit(SyncTest):

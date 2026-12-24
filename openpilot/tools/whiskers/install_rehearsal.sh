@@ -24,7 +24,7 @@ echo "cloned in ${SECONDS}s, $(du -sh . | cut -f1): $(git log -1 --format='%h %s
 for f in driving_supercombo.onnx driving_knav.onnx dmonitoring_model.onnx ../../../common/hardware/comma/updater; do
   [ "$(stat -c %s "$MODELS/$f")" -gt 100000 ] || { echo "missing LFS file $f"; exit 1; }
 done
-[ "$(stat -c %s "$MODELS/big_driving_tinygrad.pkl")" -lt 1024 ] && echo "big model skipped"
+[ "$(stat -c %s "$MODELS/big_driving_tinygrad.safetensors")" -lt 1024 ] && echo "big model skipped"
 [ -z "$(git status --porcelain)" ] || { echo "checkout is dirty:"; git status --short; exit 1; }
 
 echo "== build, without the compile cache a new device would not have"
@@ -34,7 +34,7 @@ UV_PROJECT_ENVIRONMENT=.venv uv sync --frozen --all-extras -q
 SECONDS=0
 scons --cache-disable -j"$(nproc)" > build.log 2>&1 || { tail -40 build.log; exit 1; }
 echo "built in ${SECONDS}s"
-ls -la "$MODELS"/driving_tinygrad.pkl "$MODELS"/driving_knav_tinygrad.pkl
+ls -la "$MODELS"/driving_tinygrad.safetensors "$MODELS"/driving_knav_tinygrad.safetensors
 echo "== test"
 RAYLIB_BACKEND=headless python tools/test_runner.py openpilot/whiskers openpilot/selfdrive/navigation openpilot/selfdrive/selfdrived openpilot/system/manager 2>&1 | tail -1
 echo "REHEARSAL OK"

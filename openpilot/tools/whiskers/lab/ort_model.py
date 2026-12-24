@@ -14,17 +14,17 @@ from openpilot.selfdrive.modeld.helpers import MODELS_DIR
 from openpilot.selfdrive.modeld.nav_inputs import NavInputs
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 from openpilot.tools.whiskers.lab.driver import UV_SCALE, OnnxDriver, _sample_index
-from openpilot.whiskers.models import KNAV, STOCK
+from openpilot.whiskers.models import KNAV, ROUTE_MODELS, STOCK
 
 
 class OrtModelState:
   vision_input_names = ('img', 'big_img')
   chestnut = False
 
-  def __init__(self, cam_w: int, cam_h: int, chestnut: bool, pkl_path=None, name: str | None = None):
+  def __init__(self, cam_w: int, cam_h: int, chestnut: bool, route_model: str | None = None):
     assert not chestnut
-    self.name = name or STOCK
-    self.driver = OnnxDriver(str(MODELS_DIR / ('driving_knav.onnx' if self.name == KNAV else 'driving_supercombo.onnx')))
+    self.name = KNAV if route_model in ROUTE_MODELS else STOCK
+    self.driver = OnnxDriver(str(MODELS_DIR / f"{ROUTE_MODELS[route_model].file if route_model in ROUTE_MODELS else 'driving_supercombo'}.onnx"))
     self.width, self.height = cam_w, cam_h
     self.stride, self.y_height, _, _ = get_nv12_info(cam_w, cam_h)
     self.nav: NavInputs | None = NavInputs(self.driver.inputs, self.driver.metadata) if self.driver.takes_route else None

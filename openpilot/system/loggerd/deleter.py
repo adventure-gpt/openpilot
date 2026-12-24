@@ -63,7 +63,8 @@ def deleter_step() -> tuple[bool, str | None]:
 
   # WhiskersPilot: drives kept for research go last
   order = retention.Order(dirs, records)
-  ranks = {d: order.rank(d) for d in dirs}
+  # what upstream holds on to (a bookmark) never goes before a hard moment that was kept by itself
+  ranks = {d: max(order.rank(d), retention.AUTO) if d in preserved_dirs else order.rank(d) for d in dirs}
 
   # remove the earliest directory we can
   for delete_dir in sorted(dirs, key=lambda d: (d in DELETE_LAST, ranks[d], d in preserved_dirs)):

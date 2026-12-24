@@ -7,6 +7,7 @@ import numpy as np
 import openpilot.cereal.messaging as messaging
 from msgq.visionipc import VisionIpcServer
 from openpilot.cereal.visionipc import VisionStreamType
+from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source, traveled_since_fix
@@ -29,6 +30,8 @@ class MapsD:
     self.retry_at = 0.0
     self.tile_source = ''
     env_w = os.getenv('MAPSD_HEADING_HALF_WINDOW')
+    # WhiskersPilot: otherwise the window the loaded route model was trained with, which modeld reports
+    self.follow_model, self.params, self.model_check_at = heading_half_window is None and not env_w, Params(), 0.0
     self.heading_half_window = float(env_w) if heading_half_window is None and env_w else (
       HEADING_HALF_WINDOW if heading_half_window is None else float(heading_half_window)
     )
@@ -42,6 +45,9 @@ class MapsD:
         self.tracker = RouteTracker(route, self.heading_half_window) if len(route) >= 2 else None  # progress along the route starts over
         self.prefetched = False
     now = time.monotonic()
+    if self.follow_model and now >= self.model_check_at:
+      self.model_check_at = now + 1.0
+      self._follow_model()
     source = latest_gps_source(sm)
     try:
       if self.tracker is not None and now >= self.retry_at:
@@ -68,6 +74,13 @@ class MapsD:
       self.close()  # a changed archive needs a fresh reader
       self.retry_at = now + RETRY_SECONDS
     return np.zeros((SIZE, SIZE), dtype=np.uint8), 0
+
+  def _follow_model(self):
+    status = self.params.get("WhiskersModelStatus")
+    window = status.get("heading_window") if isinstance(status, dict) else None
+    self.heading_half_window = float(window) if isinstance(window, (int, float)) and window > 0 else HEADING_HALF_WINDOW
+    if self.tracker is not None:
+      self.tracker.heading_half_window = self.heading_half_window
 
   def close(self):
     if self.renderer is not None:

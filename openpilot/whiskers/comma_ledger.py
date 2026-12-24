@@ -60,7 +60,7 @@ def asked(method: str, params) -> None:
 def entries(file: Path | None = None) -> list[dict]:
   found = []
   try:
-    with open(file or path()) as f:
+    with open(file or path(), errors="replace") as f:  # a power cut can leave anything
       for line in f:
         try:
           entry = json.loads(line)

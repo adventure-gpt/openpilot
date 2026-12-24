@@ -31,6 +31,7 @@ from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.selfdrive.pandad.pandad_api_impl import can_list_to_can_capnp
 from openpilot.tools.whiskers.radar_gateway.gateway import CAR, RADAR, Gateway
+from openpilot.tools.whiskers.sonata_model import KINDS, Brakes, fitted
 
 LAT_ACCEL_FACTOR = 2.96  # m/s^2 at full torque, opendbc's measured value for this car
 BRAKE_DELAY = 0.1        # s. With the world's lag, the best fit to 101 braking episodes
@@ -75,6 +76,7 @@ class Panda:
     self.safety.set_safety_hooks(self.model, self.param)
     self.safety.init_tests()
     self.sent, self.blocked, self.last_tick = Counter(), Counter(), 0.0
+    self.blocked_by_gas = 0
     self.ever_malfunctioned = False
 
   def tick(self, now: float) -> None:
@@ -102,7 +104,9 @@ class Panda:
 
   def send(self, addr: int, dat: bytes, bus: int) -> bool:
     allowed = bool(self.safety.safety_tx_hook(libsafety_py.make_CANPacket(addr, bus, dat)))
-    if self.CP is not None:
+    if not allowed and addr == SCC12 and self.safety.get_gas_pressed_prev():
+      self.blocked_by_gas += 1  # panda feels the driver's foot a moment before WhiskersPilot does, on every drive
+    elif self.CP is not None:
       (self.sent if allowed else self.blocked)[hex(addr)] += 1
     return allowed
 
@@ -179,8 +183,17 @@ class Radar:
 class SonataCar:
   """Takes the place of upstream's SimulatedCar in the simulator bridge"""
 
-  def __init__(self, world, radar_wiring: str = "stock", aeb: bool = True, radar_points: bool = True):
+  def __init__(self, world, radar_wiring: str = "stock", aeb: bool = True, radar_points: bool = True, car_model: str = "simple",
+               seed: int | None = None):
+    assert car_model in KINDS
     self.world = world
+    self.brakes = self.steering = None
+    if car_model == "fitted":  # see sonata_model.py. The pauses above 90 degrees are WhiskersPilot's own, and panda's
+      longitudinal, self.steering = fitted(seed)
+      self.brakes = Brakes(longitudinal, 0.01)
+      self.torques: deque[float] = deque([0.0] * (round(self.steering.delay * 100) + 1), maxlen=round(self.steering.delay * 100) + 1)
+      world.steer_lag = self.steering.tau
+    self.target = 0.0
     self.pm = messaging.PubMaster(['can', 'pandaStates'])
     self.sm = messaging.SubMaster(['carControl', 'controlsState', 'carParams', 'selfdriveState'])  # the bridge reads these
     self.sendcan = messaging.sub_sock('sendcan', conflate=False)
@@ -215,15 +228,20 @@ class SonataCar:
     request = self.accel_request if now - self.scc_at < 0.2 else 0.0
     self.accel_limited += min(max(request - self.accel_limited, -BRAKE_JERK * 0.01), 3.0 * 0.01)
     self.requests.append(self.accel_limited)
+    if self.brakes is not None:
+      self.target, self.world.accel_lag = self.brakes.step(self.accel_limited, self.world.v)
+      self.torques.append(self.torque)
 
   @property
   def accel(self) -> float:
     """What the brakes and engine are told to do, m/s^2"""
-    return min(self.requests[0], -G) if self.brakes_hear_aeb else self.requests[0]
+    asked = self.requests[0] if self.brakes is None else self.target
+    return min(asked, -G) if self.brakes_hear_aeb else asked
 
   def steering_angle(self, v: float) -> float:
     """Where the torque turns the wheel in the end, degrees, left positive. The world adds the lag"""
-    curvature = self.torque * LAT_ACCEL_FACTOR / max(v, 5.0) ** 2
+    lat_accel = self.torque * LAT_ACCEL_FACTOR if self.steering is None else self.steering.lat_accel(self.torques[0], v)
+    curvature = lat_accel / max(v, 5.0) ** 2
     return math.degrees(self.world.VM.get_steer_from_curvature(curvature, max(v, 5.0), 0.0))
 
   # what the car says
@@ -293,5 +311,5 @@ class SonataCar:
 
   def report(self) -> dict:
     return {"safety_param": self.panda.param, "hardest_request": round(self.hardest_request, 2), "sent": sum(self.panda.sent.values()),
-            "blocked": dict(self.panda.blocked), "relay_malfunction": self.panda.ever_malfunctioned, "radar_quiet": time.monotonic() < self.radar.quiet_until,
-            "aeb_braked_s": round(self.aeb_frames / 100, 2)}
+            "blocked": dict(self.panda.blocked), "blocked_by_gas": self.panda.blocked_by_gas, "relay_malfunction": self.panda.ever_malfunctioned,
+            "radar_quiet": time.monotonic() < self.radar.quiet_until, "aeb_braked_s": round(self.aeb_frames / 100, 2)}

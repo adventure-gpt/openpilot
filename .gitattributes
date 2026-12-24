@@ -3,7 +3,7 @@
 # to move existing files into LFS:
 # git add --renormalize .
 *.onnx filter=lfs diff=lfs merge=lfs -text
-openpilot/selfdrive/modeld/models/big_*_tinygrad.pkl filter=lfs diff=lfs merge=lfs -text
+openpilot/selfdrive/modeld/models/big_*_tinygrad.safetensors filter=lfs diff=lfs merge=lfs -text
 *.svg filter=lfs diff=lfs merge=lfs -text
 *.png filter=lfs diff=lfs merge=lfs -text
 *.gif filter=lfs diff=lfs merge=lfs -text
@@ -19,3 +19,6 @@ openpilot/common/hardware/comma/updater filter=lfs diff=lfs merge=lfs -text
 openpilot/selfdrive/assets/whiskers/*.png -filter -diff -merge -text
 # upstream committed these as ordinary files, so with the *.npz rule above git calls them changed
 openpilot/common/tests/fixtures/qrcode_*.npz -filter -diff -merge -text
+# WhiskersPilot: the spoken directions and the test recordings of the voice commands, ordinary files too
+openpilot/selfdrive/assets/whiskers/voice/*.wav -filter -diff -merge -text
+openpilot/whiskers/tests/voice_data/*.wav -filter -diff -merge -text

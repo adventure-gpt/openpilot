@@ -31,6 +31,8 @@ struct WhiskersNavState @0xaedffd8f31e7b55d {
   laneGuides @1 :List(LaneGuide);  # nearest first
   turns @2 :List(Turn);          # that need a good part of the steering wheel, nearest first. Estimated from the map's lines
   steeringAngleLimit @3 :Float32;  # degrees at the steering wheel, above which a turn is tight. 0 when the warning is off
+  offRoute @4 :Bool;             # the car is away from the route's line: no directions are said until there is a new route
+  roundaboutExit @5 :UInt8;      # which exit the next maneuver takes, if it is a roundabout; 0 if it isn't known
 
   struct LaneGuide {
     distance @0 :Float32;        # meters ahead along the route
@@ -324,6 +326,10 @@ struct WhiskersBrakeTest @0x9ccdc8676701b412 {
     steering @13;
     disengaged @14;
     notStopped @15;              # the car didn't stop in time
+    signal @16;                  # a turn signal was on
+    button @17;                  # the driver pressed another button
+    fault @18;                   # the car reported a cruise fault
+    wouldSlow @19;               # the planner or the model wants to slow down or stop for something
   }
 }
 

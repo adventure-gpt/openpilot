@@ -27,6 +27,7 @@ From the WhiskersPilot environment (`source .venv/bin/activate`):
 | Whole stack, closed loop | `. $WHISKERS_LAB/gpu.env; python openpilot/tools/whiskers/sim_drive.py curves` | All processes together; engages and stays engaged. A result only counts near `model_hz` 20 and `model_late_share` 0: a busy PC (a game, say) starves the model of pictures and the car leaves its lane. Then add `--rate 0.25`: slow motion, every clock in every process alike |
 | Lane changes, closed loop | `sim_drive.py signal`, `signal_two_way`, `signal_off`, `route` | The car changes lanes on a signal alone and for the route, and not on a two-way road or with the settings off |
 | Emergencies, closed loop | `sim_drive.py revealed`, `panic`, each with `--strong-braking` or `--radar gateway` | Each runs twice, with the radar's object reports off and on (`--radar-points off`, `on` or `both`; every other scenario has them off unless told). How hard the Sonata hits a stopped car it sees late, and how WhiskersPilot behaves while the car's own emergency braking acts |
+| One-stop brake test | `sim_drive.py one_stop` | That it goes through its steps once, brakes at 6 m/s² and hands back, with panda's safety code in between |
 | Install | `openpilot/tools/whiskers/install_rehearsal.sh /tmp/rehearsal` | The device's own install steps against GitHub, then a clean build |
 
 `sim_drive.py` drives a simulated Sonata: real Hyundai CAN messages, with panda's real safety code between WhiskersPilot and the car. A run
@@ -106,3 +107,106 @@ itself to the GPU.
 What is missing is the training loop around it. The world model works at 5 pictures a second and the car's model needs 20, so
 the two have to be bridged, and the route map has to follow the simulated car. The `rl/` folder of
 [openpilot.distill](https://github.com/YassineYousfi/openpilot.distill) shows the method for a different, smaller model.
+
+## The desktop tools
+
+Seven things to run on the PC over drives copied from the 3X. They are not on the device and have no setting: nothing runs until you run it.
+Everything they write stays next to your drives, and nothing about a drive is sent anywhere. Run them in the lab environment on WSL, from the
+checkout (`setup.sh` installs what they need; the video ones also need `ffmpeg`). Get drives with `lab/pull_drives.py`, then:
+
+```
+export WHISKERS_LAB=~/whiskers-lab; source $WHISKERS_LAB/venv/bin/activate; . $WHISKERS_LAB/gpu.env
+```
+
+How they were checked: unit tests with real cereal messages and the real planner (`test_labtools.py`), and the real models on the processor over
+upstream's public test recording (`test_labtools_heavy.py`, `test_labtools_bigmodel.py`, run by name in CI). **None has run on your drives or on
+the graphics card yet**, so the times given here are estimates.
+
+### Would driver monitoring have complained? (idea 19)
+
+```
+python -m openpilot.tools.whiskers.lab.dm_review $WHISKERS_LAB/drives
+```
+
+Turn on Shadow Driver Monitoring first, or drive with monitoring on: the drive needs the camera model's view of you. It runs the real policy
+(`selfdrive/monitoring/policy.py`) with upstream's timings and two more patient ones (`--timing mine:vision=7/11/17,wheel=20/35/50` adds yours),
+and prints alerts, lockouts and likely wrong complaints per hour, by reason: glasses, a mirror or shoulder check, one hand on the wheel. "Likely"
+is a rule of thumb from the signals (`why()` in the tool), not the truth. A drive where openpilot was never on is judged as if it had steered the
+whole way (`--engaged logged` to count only the real engagement). The report is `dm_review.json`.
+
+### Search your drives by words (idea 33)
+
+```
+python -m openpilot.tools.whiskers.lab.drive_search index ~/Videos/WhiskersPilot        # or $WHISKERS_LAB/drives
+python -m openpilot.tools.whiskers.lab.drive_search search ~/Videos/WhiskersPilot "a truck beside me" "heavy rain"
+```
+
+SigLIP 2 (Apache-2.0), one picture a second. The first run asks before downloading the model (4.5 GB with a graphics card, 1.5 GB for the small one
+without). Indexing waits while the computer is in use (processor, graphics card and, under WSL, Windows' own processor load) and can be stopped at
+any time. The dashcam sync has no such check, so this is its own (`lab/idle.py`). The index is `.whiskers_search` next to the drives; `search` writes
+`search.html` there, with a picture and the time of each match. The camera that looks into the car is never read. It is worth it after some 20
+hours of drives; at one picture a second that is 72,000 pictures, minutes of work on the card (estimate).
+
+### Ask the big model (idea 37)
+
+```
+python -m openpilot.tools.whiskers.lab.big_model_check $WHISKERS_LAB/drives
+```
+
+Runs comma's big model next to the 3X's stock model over each new drive and lists the moments where only one of them sees a stopped car, a slower
+car or a stop, hardest braking first: `big_model.json` next to the drive, for the drive report. The big model is the newest one comma published as
+ONNX (766 MB, 2026-09-14, downloaded once after asking). Newer ones only come compiled for comma's external graphics unit and can't run on a
+desktop card, so this compares an older big model with today's small one. A moment is something to watch, not a verdict. It compares what the
+models say about the recorded video (open loop); it doesn't use the route model.
+
+### A second pair of eyes for signs and lights (idea 47)
+
+```
+python -m openpilot.tools.whiskers.lab.sign_check $WHISKERS_LAB/drives
+```
+
+RT-DETRv2 (Apache-2.0, not the AGPL detectors) over the road video. For every approach to a stop sign or light: the estimated distance, what the
+car did, and what the driving model planned (its `modelV2` in the log), ending in a verdict such as "ignored by the model". `signs.json` next to
+the drive. Distances come from the size in the picture and are rough; whether a light is red is guessed from the lit lamp's color. Sideways and
+far-off signs are left out, so a missing one isn't proof.
+
+### Every take-over as a test (idea 36)
+
+```
+python -m openpilot.tools.whiskers.lab.takeover_suite $WHISKERS_LAB/cases
+python -m openpilot.tools.whiskers.lab.takeover_suite $WHISKERS_LAB/cases --model tuned.onnx --compare $WHISKERS_LAB/cases/results/driving_supercombo.json
+```
+
+A case is a folder `cases/<id>/`: `rlog.zst` of 20 seconds (with `carParams`, which may be stamped at the start), the road video whose first frame
+is the log's first (`qcamera.ts`, or `fcamera.hevc` and `ecamera.hevc`), and `case.json`: `{"kind": ..., "moment": seconds from the log's start,
+"driver": "braked" | "steered" | "gas"}`. `tools/whiskers/takeovers.py make` (REPORT.md) cuts them from your drives, and its `run` and `table` use this suite. The model, radard and the longitudinal planner run over it with openpilot
+in charge and without the set speed limiting it; only what happens up to the moment counts. The table says whether it would have slowed or stopped
+(and how long before you), not slowed where you pushed on, or steered at least half as much as your correction. It is open loop: what the model
+and planner meant to do, not how it would have ended. The small video is below the model's own resolution, so a verdict from it is weaker than one
+from the full one.
+
+### Staged research runs (ideas 38, 39, 44, 45, 48)
+
+```
+python -m openpilot.tools.whiskers.lab.experiments list
+python -m openpilot.tools.whiskers.lab.experiments rl --dry-run    # steps, disk and graphics memory, what it shows, when to stop
+python -m openpilot.tools.whiskers.lab.experiments rl --start      # nothing starts without this
+```
+
+**Nothing has been started.** Each was written from the repository's own code at a pinned commit, and none has run on this PC. A step that finished is
+not done again. The times and sizes are estimates.
+
+| Run | What the first run does | Needs | Stop here if |
+|---|---|---|---|
+| `rl` (38) | comma's [openpilot.distill](https://github.com/YassineYousfi/openpilot.distill) `rl` loop, unchanged: its own small model distilled from 200 comma5k segments, then trained in the world model | 40 GB of disk, 12 GB of graphics memory, about a night | the loss of the last fifth of 200 steps isn't below 70% of the first fifth's. Its loss is noisy and it trains on one segment, so it shows that the machinery runs and learns, nothing about driving |
+| `stops` (39) | collects the approaches `big_model_check` and `sign_check` flagged into `stops.json`. **The training on them isn't written**: it depends on how `rl` turns out with the route model | minutes | fewer than a few hundred approaches, or `rl` didn't pass |
+| `dream` (44) `--minute <drive folder> --at <s>` | paints a stopped car into ten seconds of your drive and lets the world model continue (`dream_car.py`); `dream_car.jpg` and `.json` | 6 GB of disk, 8 GB of graphics memory, minutes | the model paints the car away (`car_kept_to_the_end` false) |
+| `hugsim` (45) | [HUGSIM](https://github.com/hyzhou404/HUGSIM)'s ready-made nuScenes scene 0383, which has no other cars and needs no map, driven in its closed loop by a driver that only goes straight | 25 GB of disk, 8 GB of graphics memory, an evening | it doesn't compile on the card |
+| `sonata` (48) | nothing yet: it waits for `rl` and for the learned Sonata (idea 34) | | |
+
+Two things found while staging them. HUGSIM pins torch 2.4 with CUDA 11.8, which has no code for an RTX 50 series card, so the runner changes it to
+torch 2.7.1 with CUDA 12.8 before installing; whether HUGSIM's compiled parts build with that is exactly what the first run finds out. And distill's
+`rl` teacher is the 1.8 GB big model of August 2026 its README names, not the newer one `big_model_check` uses.
+
+`dream_car.py --dry-run` only paints the car in, without the world model, on any computer: a quick look at whether it sits on the road.
+comma5k results stay private, as everywhere in the lab.

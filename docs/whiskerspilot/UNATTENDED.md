@@ -22,6 +22,7 @@ python openpilot/tools/whiskers/device.py restart                   # WhiskersPi
 python openpilot/tools/whiskers/device.py reboot                    # the whole device
 python openpilot/tools/whiskers/device.py run "df -h /data"         # any command; without one, a shell
 python openpilot/tools/whiskers/device.py reset                     # clean reinstall
+python openpilot/tools/whiskers/device.py settings save             # or restore, diff, list: see UPKEEP.md
 python openpilot/tools/whiskers/device.py provision ...             # a device that is still in setup
 ```
 
@@ -68,10 +69,15 @@ By hand, over SSH, if even the tool is broken:
 sudo systemctl stop comma
 mv /data/openpilot /data/openpilot.bad && mv /data/whiskers_dev/previous /data/openpilot
 rm -f /data/whiskers_dev/trial /data/openpilot/.overlay_init   # the second one: or a waiting update could take its place
-sudo systemctl start comma
+sudo reboot    # not only a restart: a version from before networkd needs NetworkManager back
 ```
 
 SSH belongs to the operating system, not to WhiskersPilot. It works while WhiskersPilot is stopped, broken or being replaced.
+
+**Wi-Fi does not.** Since the upstream merge of 2026-12-23, WhiskersPilot's `networkd` handles Wi-Fi and Ethernet, and NetworkManager is off until the
+next boot. So the trial also watches the network: if the 3X was on Wi-Fi before a deploy and isn't 90 seconds after the new version runs, it goes back
+and restarts the device, which brings NetworkManager back. Going back to a version without `networkd` restarts the device for the same reason. Tested
+with stand-ins only. **Watch the first deploy of this merge**: the Wi-Fi drops while `networkd` takes over, and the address may change.
 
 ## Clean reinstall
 

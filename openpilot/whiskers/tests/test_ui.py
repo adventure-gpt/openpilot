@@ -113,6 +113,7 @@ class TestSettings(unittest.TestCase):
                   "WhiskersDriverMonitoring", "WhiskersOsDownload", "NavigationEnabled", "NavRoutingProvider"):
       assert f'"{param}"' in source, param
     assert LIMIT_PARAM == "WhiskersTightTurnAngle" and "put(LIMIT_PARAM" in source
+    assert '"WhiskersBrakeTest"' in (Path(BASEDIR) / "openpilot/selfdrive/ui/layouts/settings/developer.py").read_text()
     shell = (Path(BASEDIR) / "openpilot/selfdrive/ui/layouts/settings/settings.py").read_text()
     assert "PanelType.WHISKERS: PanelInfo(" in shell and "NAVIGATION" not in shell
 
@@ -124,7 +125,8 @@ class TestCharacters(unittest.TestCase):
     from openpilot.system.ui.lib.multilang import FONT_FALLBACK_LANGUAGES, TRANSLATIONS_DIR, multilang
     loaded = set(EXTRA_FONT_CHARS).union(*(TRANSLATIONS_DIR.joinpath(f"app_{code}.po").read_text(encoding="utf-8")
                                            for code in multilang.languages.values() if code not in FONT_FALLBACK_LANGUAGES))
-    for file in (Path(BASEDIR) / "openpilot/selfdrive/ui/whiskers").glob("*.py"):
+    base = Path(BASEDIR) / "openpilot"
+    for file in (*(base / "selfdrive/ui/whiskers").glob("*.py"), base / "selfdrive/ui/layouts/settings/developer.py", base / "whiskers/brake_test_text.py"):
       said = {c for node in ast.walk(ast.parse(file.read_text())) if isinstance(node, ast.Constant) and isinstance(node.value, str) for c in node.value}
       assert not {c for c in said - loaded if not c.isascii()}, file.name
 
@@ -141,12 +143,13 @@ class TestArtwork(unittest.TestCase):
 
 class TestScreens(unittest.TestCase):
   def test_every_screen_renders(self):
-    with tempfile.TemporaryDirectory() as out:
+    with tempfile.TemporaryDirectory() as folder:
+      out = os.environ.get("WHISKERS_UI_SHOTS", folder)  # to look at them afterwards
       env = os.environ | {"RAYLIB_BACKEND": "headless"}
       run = subprocess.run([sys.executable, os.path.join(BASEDIR, "openpilot/tools/whiskers/ui_shots.py"), out], env=env, capture_output=True, text=True,
-                           timeout=120)
-      assert run.returncode == 0, run.stderr[-3000:]
-      assert len(list(Path(out).glob("*.png"))) >= 39
+                           timeout=600)
+      assert run.returncode == 0, run.stderr[-6000:]  # also what the layout check found
+      assert len(list(Path(out).glob("*.png"))) >= 50
 
 
 if __name__ == "__main__":

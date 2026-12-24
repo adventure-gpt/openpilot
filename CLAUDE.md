@@ -62,6 +62,11 @@ instruction:
   own user-facing setting/toggle, with a sensible default for daily driving and safety; keep the
   existing approved defaults unless the operator says otherwise. Car-only limits are marked, not
   used as a reason to skip the off-car work.
+- **Merge first, then test (2026-12-24):** subagents write the code and push their branch; do not
+  run per-branch CI as a default. The architect merges the code into the integration branch first,
+  then runs one cloud CI pass and fixes failures there. Run branch CI only for a specific
+  exceptional need (e.g. a change that cannot be merged yet or a single risky test); fewer builds
+  and fewer test runs are wanted.
 - Lane-change assistance is approved and opt-in (all off by default): lane changes on the turn
   signal alone, lane changes for the route, and turn signals for the route where the car supports
   it. Usual driver-override and safety semantics; no lane change without the car's own signal on,

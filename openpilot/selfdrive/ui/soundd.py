@@ -12,7 +12,9 @@ from openpilot.common.utils import retry
 from openpilot.common.swaglog import cloudlog
 
 from openpilot.system import micd
+from openpilot.whiskers import chime_volume
 from openpilot.common.hardware import HARDWARE
+from openpilot.whiskers.speech_player import SpeechPlayer  # WhiskersPilot
 
 SAMPLE_RATE = 48000
 SAMPLE_BUFFER = 4096 # (approx 100ms)
@@ -76,11 +78,13 @@ def check_selfdrive_timeout_alert(sm):
 class Soundd:
   def __init__(self):
     self.load_sounds()
+    self.speech = SpeechPlayer()  # WhiskersPilot
 
     self.current_alert = AudibleAlert.none
     self.current_sound = AudibleAlert.none
     self.current_volume = MIN_VOLUME
     self.current_sound_frame = 0
+    self.chime_gain = 1.0  # WhiskersPilot
 
     self.ramp_start_volume = MIN_VOLUME
     self.ramp_start_time = 0.
@@ -130,12 +134,31 @@ class Soundd:
           self.pending_stop = False
           break
 
-    return ret * self.current_volume
+    return ret * (self.current_volume * self.chime_gain)
 
   def callback(self, data_out: np.ndarray, frames: int, time, status) -> None:
     if status:
       cloudlog.warning(f"soundd stream over/underflow: {status}")
+    alert = self.alert_audible()  # WhiskersPilot: before get_sound_data moves on, so that an alert's last block stays its own
     data_out[:frames, 0] = self.get_sound_data(frames)
+    self.speech.mix(data_out[:frames, 0], self.current_volume, alert)  # WhiskersPilot
+
+  def alert_audible(self) -> bool:
+    """WhiskersPilot: whether an alert makes a sound right now. Speech gives way to it."""
+    # a chime that is turned off in Settings makes no sound, and cuts nothing off
+    if self.current_alert == AudibleAlert.none or getattr(self, "chime_gain", 1.0) == 0:
+      return False
+    loops = sound_list[self.current_alert][1]
+    return loops is None or self.current_sound_frame < loops * len(self.loaded_sounds[self.current_sound])
+
+  def update_speech(self, sm):
+    """WhiskersPilot: a new sentence from voiced. id 0 ends the one being said."""
+    if sm.updated['whiskersSpeech']:
+      speech = sm['whiskersSpeech']
+      if speech.id == 0:
+        self.speech.stop()
+      else:
+        self.speech.say(list(speech.clips))
 
   def update_alert(self, new_alert):
     current_alert_played_once = self.current_alert == AudibleAlert.none or self.current_sound_frame >= len(self.loaded_sounds[self.current_sound])
@@ -154,6 +177,7 @@ class Soundd:
         self.ramp_start_time = time.monotonic()
       self.current_alert = new_alert
       self.current_sound = new_alert
+      self.chime_gain = chime_volume.gain(new_alert)  # WhiskersPilot
       self.current_sound_frame = 0
 
   def get_audible_alert(self, sm):
@@ -183,7 +207,7 @@ class Soundd:
     import sounddevice as sd
     micd.patch_sounddevice(sd)
 
-    sm = messaging.SubMaster(['selfdriveState', 'soundPressure'])
+    sm = messaging.SubMaster(['selfdriveState', 'soundPressure', 'whiskersSpeech'])
 
     with self.get_stream(sd) as stream:
       rk = Ratekeeper(20)
@@ -193,12 +217,13 @@ class Soundd:
         sm.update(0)
 
         # freeze volume during alerts to avoid mic feedback increasing volume
-        if sm.updated['soundPressure']:
+        if sm.updated['soundPressure'] and not self.speech.playing:  # WhiskersPilot: the mic hears our own voice
           self.spl_filter_weighted.update(sm["soundPressure"].soundPressureWeightedDb)
           if self.current_alert == AudibleAlert.none:
             self.current_volume = self.calculate_volume(float(self.spl_filter_weighted.x))
 
         self.get_audible_alert(sm)
+        self.update_speech(sm)  # WhiskersPilot
 
         if self.current_alert in critical_max_sounds:
           elapsed = time.monotonic() - self.ramp_start_time

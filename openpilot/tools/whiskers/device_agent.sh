@@ -10,7 +10,8 @@
 #   /data/whiskers_dev/trial             there while a new version is on trial. Holds the number of times it was started
 #
 # A new version is on trial until all of its processes have run steadily for a while. If they don't, or if it keeps restarting the device, the
-# previous version comes back without any help from the PC. SSH is a service of the operating system and doesn't depend on any of this.
+# previous version comes back without any help from the PC. SSH is a service of the operating system. Wi-Fi is not: since upstream's networkd it is
+# part of WhiskersPilot, so a version that loses the Wi-Fi the device had is rolled back too.
 set -Eeuo pipefail
 
 ROOT="${WHISKERS_ROOT:-}"  # only the tests set it
@@ -30,6 +31,7 @@ URL="${WHISKERS_URL:-https://github.com/adventure-gpt/openpilot.git}"
 MAIN_BRANCH="whiskerspilot"
 MAX_STARTS=3
 CLOCK_TIMEOUT="${WHISKERS_CLOCK_TIMEOUT:-120}"
+NETWORK_TIMEOUT="${WHISKERS_NETWORK_TIMEOUT:-90}"
 ACCESS=(SshEnabled GithubSshKeys GithubUsername AdbEnabled)
 
 say() { echo "==> $*"; }
@@ -74,13 +76,31 @@ restore_access() {
 }
 
 
+# *** the network ***
+
+online() { [ -n "$(ip -4 route show default dev wlan0 2>/dev/null)" ]; }
+
+still_online() {  # after a new version starts: the Wi-Fi it had before is back
+  [ -e "$DEV/was_online" ] || return 0
+  local tries=0
+  until online; do
+    tries=$(( tries + 1 ))
+    if [ "$tries" -gt "$NETWORK_TIMEOUT" ]; then say "the Wi-Fi didn't come back"; return 1; fi
+    sleep 1
+  done
+}
+
+# networkd keeps NetworkManager off until the next boot, and a version from before it needs NetworkManager
+needs_reboot_for_network() { [ -e "$ROOT/run/networkd/lock" ] && [ ! -f "$INSTALL/openpilot/system/networkd.py" ]; }
+
+
 # *** jobs: they go on if the connection drops ***
 
 start_job() {  # <unit> <command> [arguments]
   local unit="whiskers-dev-$1"; shift
   # AGNOS limits every service but the app's to 128 MB, and lifts it for the app in this way
-  sudo mkdir -p "/run/systemd/system/$unit.service.d"
-  sudo touch "/run/systemd/system/$unit.service.d/background.conf"
+  sudo mkdir -p "$ROOT/run/systemd/system/$unit.service.d"
+  sudo touch "$ROOT/run/systemd/system/$unit.service.d/background.conf"
   sudo systemctl reset-failed "$unit" 2>/dev/null || true
   sudo systemd-run -q --collect --unit="$unit" --uid=comma --slice=app.slice --setenv=WHISKERS_URL="$URL" \
     "$ROOT/usr/comma/run_in_app_group.sh" "$AGENT" "$@"
@@ -226,14 +246,17 @@ build() {  # <fresh>
 
 build_inside() {  # <fresh>
   environment
-  source <(grep -E '^ *ln -sfn [a-z]+_repo/' launch_chffrplus.sh)  # the package links that the launch script makes before it builds
+  # shellcheck disable=SC1090  # the package links that the launch script makes before it builds
+  source <(grep -E '^ *ln -sfn [a-z]+_repo/' launch_chffrplus.sh)
   python -c "from openpilot.common.hardware import HARDWARE; HARDWARE.set_power_save(False)"
 
   local built=0
   if [ "$1" = 1 ]; then rm -rf "$DATA/scons_cache"; fi  # this build fills it again
-  for jobs in "" -j4 -j1; do  # as build.py: all cores can take too much memory
-    if scons ${jobs:+"$jobs"} 2>&1 | progress; then built=1; break; fi
-    say "the build failed${jobs:+ with $jobs}, trying with fewer jobs"
+  local -a options=()  # as build.py: all cores can take too much memory
+  for jobs in default -j4 -j1; do
+    if [ "$jobs" != default ]; then options=("$jobs"); fi
+    if scons "${options[@]}" 2>&1 | progress; then built=1; break; fi
+    say "the build failed ($jobs), trying with fewer jobs"
   done
   [ "$built" = 1 ] || { say "the build failed"; exit 1; }
 
@@ -279,6 +302,7 @@ activate() {  # <reset> <keep settings> <erase recordings and maps> <reboot>
   cp -aL "$PARAMS/d" "$DEV/previous_params"
   if [ -e "$DEV/updates_held" ]; then rm -f "$DEV/previous_params/DisableUpdates"; fi  # held by this script, not one of the operator's settings
   write_continue
+  if online; then touch "$DEV/was_online"; else rm -f "$DEV/was_online"; fi
   sync
 
   ACTIVATING=1
@@ -411,7 +435,7 @@ EOF
 
 watch() {
   say "start $(< "$TRIAL"): waiting until it runs steadily"
-  if healthy; then
+  if healthy && still_online; then
     restore_access
     rm -f "$TRIAL"
     say "$(version_of "$INSTALL") runs"
@@ -428,6 +452,12 @@ watch() {
   restore_params
   swap_back "$FAILED"
   sync
+  if needs_reboot_for_network; then
+    restore_access
+    state "rolled back: the new version didn't run. Restarting the device, so the version before gets its Wi-Fi back"
+    sudo reboot
+    return
+  fi
   start_openpilot
   if healthy; then
     restore_access
@@ -466,6 +496,13 @@ rollback() {  # <with the settings from before>
   git -C "$INSTALL" rev-parse HEAD > "$DEV/version"
   hold_updates
   sync
+  if needs_reboot_for_network; then
+    restore_access
+    say "restarting the device into $(version_of "$INSTALL"), so it gets its Wi-Fi back"
+    state "ok"
+    sudo reboot
+    return
+  fi
   say "starting $(version_of "$INSTALL")"
   start_openpilot
   healthy || die "the previous version doesn't run steadily either"

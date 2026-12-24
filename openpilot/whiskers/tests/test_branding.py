@@ -31,7 +31,7 @@ ALLOWED: dict[str, tuple[str, tuple[str, ...] | None]] = {
   "openpilot/selfdrive/navigation/providers.py": (
     "tells the map services whose software this is", ("WhiskersPilot/0.1 (openpilot fork; github.com/adventure-gpt/openpilot)",)),
   "openpilot/whiskers/policy.py": ("the version of openpilot it is built on", (" (openpilot ",)),
-  "openpilot/system/ui/lib/wifi_manager.py": ("the names of the Wi-Fi connections saved on the device", ("openpilot connection ",)),
+  "openpilot/system/networkd.py": ("the names of the Wi-Fi connections saved on the device", ("openpilot connection ",)),
   "openpilot/system/ui/tici_setup.py": ("comma's installer, which does install upstream openpilot", None),
   "openpilot/system/ui/mici_setup.py": ("comma's installer, which does install upstream openpilot", None),
   "openpilot/selfdrive/ui/layouts/settings/firehose.py": ("about training upstream openpilot, never shown without comma's servers", None),

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Render WhiskersPilot's 3X screens headlessly to PNGs. Also the UI smoke test (openpilot/whiskers/tests/test_ui.py).
+"""Render WhiskersPilot's 3X screens headlessly to PNGs, and check their layout. Also the UI smoke test (openpilot/whiskers/tests/test_ui.py).
 
-  python openpilot/tools/whiskers/ui_shots.py out/
+  python openpilot/tools/whiskers/ui_shots.py out/            fails at the end if a text is clipped, covered or out of its box (layout_check.py)
+  python openpilot/tools/whiskers/ui_shots.py out/ --report   only writes what it found to out/layout.txt
 """
 import os
 import sys
@@ -18,6 +19,7 @@ import numpy as np
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
+import itertools
 
 
 def calibration(status: str, percent: int) -> bytes:
@@ -106,6 +108,203 @@ def check_research(params: Params, whiskers, shot) -> None:
   (drive_records.folder() / "00000001--0123456789.json").unlink()
 
 
+def check_brake_test(params: Params, developer, shot) -> None:
+  """The one-stop brake test's switch: what it needs, that it asks first, and that no other test mode is on with it."""
+  from openpilot.selfdrive.ui.ui_state import ui_state
+  from openpilot.system.ui.lib.application import gui_app
+  from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
+  toggle = developer._brake_test_toggle
+  others = {"JoystickDebugMode": developer._on_joystick_debug_mode, "LongitudinalManeuverMode": developer._on_long_maneuver_mode,
+            "LateralManeuverMode": developer._on_lat_maneuver_mode}
+
+  def usable() -> bool:
+    developer._update_toggles()
+    return toggle.action_item.enabled
+
+  def shot_below(name: str) -> None:
+    """Scrolled so that the end of the description shows: what is missing, or the last result."""
+    developer._scroller.scroll_panel.set_offset(0)
+    shot(name)  # the row gets its height when it is drawn
+    bottom = developer._scroller.rect.y + developer._scroller.rect.height
+    developer._scroller.scroll_panel.set_offset(min(0.0, bottom - (toggle.rect.y + toggle.rect.height) - 20))
+    shot(name)
+    developer._scroller.scroll_panel.set_offset(0)
+
+  def answer(yes: bool) -> None:
+    dialog = gui_app.get_active_widget()
+    assert isinstance(dialog, ConfirmDialog), "nobody asked"
+    (dialog._confirm_button_callback if yes else dialog._cancel_button_callback)()
+
+  params.put_bool("AlphaLongitudinalEnabled", False, block=True)
+  ui_state.update_params()
+  assert not usable() and "Not available yet" in toggle.description
+  params.put_bool("AlphaLongitudinalEnabled", True, block=True)
+  params.put_bool("WhiskersStrongBraking", False, block=True)
+  ui_state.update_params()
+  assert not usable() and "Turn on Stronger Emergency Braking first" in toggle.description
+  toggle._set_description_visible(True)
+  shot_below("settings_brake_test_missing")
+  params.put_bool("WhiskersStrongBraking", True, block=True)
+  assert usable() and "Turn on Stronger" not in toggle.description
+  with patch.object(ui_state, "CP", None), patch.object(ui_state, "update_params"):
+    assert not usable() and "Not available yet" in toggle.description
+  with patch.object(ui_state, "is_offroad", lambda: False):
+    assert not usable(), "only while parked"
+
+  assert usable()
+  others["LongitudinalManeuverMode"](True)
+  developer._on_brake_test(True)
+  shot("brake_test_confirm")
+  answer(False)
+  assert not params.get_bool("WhiskersBrakeTest") and params.get_bool("LongitudinalManeuverMode") and not toggle.action_item.get_state()
+  for key, turn in others.items():
+    turn(True)
+    developer._on_brake_test(True)
+    answer(True)
+    assert params.get_bool("WhiskersBrakeTest") and not any(params.get_bool(other) for other in others), key
+    turn(True)
+    assert params.get_bool(key) and not params.get_bool("WhiskersBrakeTest"), key
+    turn(False)
+  developer._on_brake_test(True)
+  answer(True)
+  params.put("WhiskersBrakeTestResult", {"asked": 6.0, "braked": 5.8, "stopped": True}, block=True)
+  developer._update_toggles()
+  assert toggle.action_item.get_state() and "the car braked at 5.8" in toggle.description and "Keep Stronger" in toggle.description
+  shot_below("settings_brake_test")
+  developer._on_brake_test(False)
+  assert not params.get_bool("WhiskersBrakeTest")
+  params.put("WhiskersBrakeTestResult", {"asked": "?"}, block=True)  # a damaged result is left out
+  assert usable() and "Last test" not in toggle.description
+  toggle._set_description_visible(False)
+
+
+def example_trip(params: Params, folder: Path):
+  """A made-up trip with everything a preview can say, over a small street grid: (the preview, the grid's map file)."""
+  from openpilot.selfdrive.navigation import trip_preview
+  from openpilot.selfdrive.navigation.route import METERS_PER_DEGREE
+  from openpilot.tools.whiskers.small_map import write_map
+  from openpilot.whiskers.roadinfo import Item
+
+  def at(east: float, north: float) -> list[float]:
+    return [-117.165 + east / (METERS_PER_DEGREE * np.cos(np.radians(32.73))), 32.73 + north / METERS_PER_DEGREE]
+
+  def line(*corners) -> np.ndarray:
+    return np.concatenate([np.linspace(at(*a), at(*b), 40) for a, b in itertools.pairwise(corners)])
+
+  roads = [(line((x, -600), (x, 2600)), {"kind": "minor_road", "kind_detail": "residential"}) for x in range(-400, 3700, 400)]
+  roads += [(line((-600, y), (3800, y)), {"kind": "minor_road", "kind_detail": "residential"}) for y in range(-400, 2500, 400)]
+  roads += [(line((-600, 800), (3800, 800)), {"kind": "major_road", "kind_detail": "primary"})]
+  map_file = folder / "grid.pmtiles"
+  write_map(map_file, roads)
+
+  fast, other = line((0, 0), (0, 800), (3200, 800), (3200, 2000)), line((0, 0), (1600, 0), (1600, 2000), (3200, 2000))
+  first = trip_preview.Option("Your usual way", 8300.0, 840.0, "West University Avenue, 6th Avenue", True, False, fast, None,
+                              tight_turns=[(800.0, tuple(at(0, 800))), (4000.0, tuple(at(3200, 800)))],
+                              road=[Item("closure", "Road Closed", True, "Example DOT", "a", 2600.0, position=tuple(at(1800, 800)), road="University Ave"),
+                                    Item("weather", "Dense Fog Advisory", True, "National Weather Service", "b", 0.0, position=tuple(at(0, 0))),
+                                    Item("roadwork", "Roadwork", False, "Example DOT", "c", 5100.0, position=tuple(at(3200, 1600)), road="I-5"),
+                                    Item("weather", "Wind Advisory", False, "National Weather Service", "d", 0.0),
+                                    Item("roadwork", "Roadwork", False, "Example DOT", "e", 6500.0, road="Robinson Avenue")])
+  second = trip_preview.Option("Fastest", 8900.0, 780.0, "Park Boulevard", False, False, other, [])  # [] as next to a usual way
+  return trip_preview.Preview("Balboa Park Visitors Center and Gardens", [first, second], "ok", (38.0, "Light Rain and Patchy Fog")), map_file
+
+
+def check_preview(params: Params, folder: Path, shot, out: Path) -> None:
+  """The trip preview on the 3X: with problems, without, with the services off and when it fails. And the phone page's."""
+  from openpilot.selfdrive.navigation import trip_preview
+  from openpilot.selfdrive.navigation.tile_sources import open_tiles
+  from openpilot.selfdrive.ui.ui_state import ui_state
+  from openpilot.selfdrive.ui.whiskers.trip_preview import PreviewDialog
+  from openpilot.system.ui.lib.application import gui_app
+  trip, map_file = example_trip(params, folder)
+  clear = trip_preview.Preview("Balboa Park", [trip_preview.Option("Fastest", 8900.0, 780.0, "Park Boulevard", False, False, trip.options[1].line, None)],
+                               "ok", (64.0, "Sunny"))
+  off = trip_preview.Preview("Balboa Park", clear.options, "off")
+
+  def failing(*args):
+    raise trip_preview.PreviewError("No route: valhalla: ConnectTimeout")
+
+  def opened():
+    params.put("NavTilesPath", str(map_file), block=True)
+    return open_tiles(params)
+
+  before = params.get("NavTilesPath")
+  for name, preview_fn, metric in (("preview_problems", lambda *a: trip, False), ("preview_other_way", lambda *a: trip, False),
+                                   ("preview_clear", lambda *a: clear, True), ("preview_off", lambda *a: off, False), ("preview_failed", failing, False)):
+    ui_state.is_metric = metric
+    dialog = PreviewDialog(params, preview_fn, opened)
+    gui_app.push_widget(dialog)
+    dialog.thread.join(10)
+    time.sleep(0.5)  # the roads load on a thread of their own
+    if name == "preview_other_way":
+      dialog.select(1)
+    shot(name)
+    if name == "preview_other_way":
+      dialog.use()
+      assert params.get("NavDestination")["via"] == [], "the other way was chosen"
+    else:
+      gui_app.pop_widget()
+  ui_state.is_metric = False
+  params.put("NavTilesPath", before, block=True)
+  check_phone_preview(params, trip, out)
+
+
+def check_phone_preview(params: Params, trip, out: Path) -> None:
+  """A picture of the phone page with the preview open, from a headless browser. CI's machines have one."""
+  import shutil
+  import subprocess
+  import threading
+  from openpilot.selfdrive.navigation import trip_preview
+  from openpilot.whiskers.navweb import NavServer
+  browser = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
+  if browser is None:
+    print("no browser: the phone page isn't pictured")
+    return
+  server = NavServer(("127.0.0.1", 0), params)
+  threading.Thread(target=server.serve_forever, daemon=True).start()
+  try:
+    with patch.object(trip_preview, "preview", lambda *a, **kw: trip), tempfile.TemporaryDirectory() as profile:
+      for name, height, scheme in (("phone_preview", 1900, []), ("phone_preview_dark", 1900, ["--force-dark-mode"])):
+        url = f"http://127.0.0.1:{server.server_port}/?preview#{server.token}"
+        subprocess.run([browser, "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", f"--user-data-dir={profile}",
+                        f"--window-size=430,{height}", "--virtual-time-budget=10000", "--timeout=15000", *scheme,
+                        f"--screenshot={out.resolve() / f'{name}.png'}", url], check=True, timeout=90)
+  finally:
+    server.shutdown()
+    server.server_close()
+
+
+def check_road_notice(selfdrive, shot) -> None:
+  """The notice that selfdrived sends about the road ahead, and the line in the navigation panel."""
+  from openpilot.cereal import messaging
+  from openpilot.selfdrive.ui.ui_state import ui_state
+  from openpilot.whiskers.road_notices import RoadNotices
+  pm = messaging.PubMaster(["navInstruction", "whiskersRoadConditions"])
+  sm = messaging.SubMaster(["whiskersRoadConditions"])
+  for name, notice, navigating in (("onroad_road_closed", ("closure", 3700.0, "Road Closed on West University Avenue", True), True),
+                                   ("onroad_road_weather", ("weather", 0.0, "Winter Weather Advisory", True), True),
+                                   ("onroad_roadwork_no_navigation", ("roadwork", 1500.0, "Roadwork on I-8", False), False)):
+    for _ in range(3):
+      instruction = messaging.new_message("navInstruction", valid=navigating)
+      ni = instruction.navInstruction
+      ni.maneuverType, ni.maneuverModifier, ni.maneuverPrimaryText = "turn", "right", "West University Avenue"
+      ni.maneuverDistance, ni.distanceRemaining, ni.timeRemaining = 640.0, 5200.0, 610.0
+      road = messaging.new_message("whiskersRoadConditions", valid=True)
+      road.whiskersRoadConditions.notices = [{"kind": notice[0], "distance": notice[1], "title": notice[2], "severe": notice[3], "id": name}]
+      pm.send("navInstruction", instruction)
+      pm.send("whiskersRoadConditions", road)
+      ui_state.update()
+      sm.update(100)
+    alert = RoadNotices().update(sm, messaging.new_message("carState").carState, True, "", False)
+    assert alert is not None, name
+    msg = messaging.new_message("selfdriveState", valid=True)
+    ss = msg.selfdriveState
+    ss.state, ss.enabled, ss.active = "enabled", True, True
+    ss.alertText1, ss.alertText2, ss.alertSize, ss.alertStatus = alert.alert_text_1, alert.alert_text_2, alert.alert_size, alert.alert_status
+    selfdrive.send("selfdriveState", msg)
+    shot(name)  # the alert renderer makes a long text smaller rather than cutting it off
+
+
 def check_features(params: Params, whiskers, shot) -> None:
   """Every switch from whiskers/features.py: it is in its tab, shows what is set, sets what it shows, and its texts fit."""
   from openpilot.selfdrive.ui.whiskers.settings import WhiskersTab
@@ -132,6 +331,7 @@ def check_features(params: Params, whiskers, shot) -> None:
           assert params.get_bool(feature.param) == state
       params.put(feature.param, before, block=True)
     tab._features.refresh()
+    shot(f"features_{place}")  # the rows get their width when they are drawn, and the height of a description depends on it
     for item in items.values():
       item._set_description_visible(True)
     rows, bottom = list(items.values()), whiskers.rect.y + whiskers.rect.height
@@ -151,10 +351,75 @@ def check_features(params: Params, whiskers, shot) -> None:
     tab._scroller.scroll_panel.set_offset(0)
 
 
-def main(out: Path, map_file: Path) -> None:
+def check_esim(layout, shot, wait_for) -> None:
+  """The eSIM page with a made-up SIM chip. What its buttons do is tested in openpilot/whiskers/tests/esim_page.py."""
+  from openpilot.common.tests.test_qrcode import LPA, make
+  from openpilot.selfdrive.ui.layouts.main import MainState
+  from openpilot.selfdrive.ui.layouts.settings.settings import PanelType
+  from openpilot.selfdrive.ui.whiskers.esim import EsimPanel
+  from openpilot.system.ui.lib.application import gui_app
+  from openpilot.system.ui.widgets.network import PanelType as NetworkPanel
+  from openpilot.tools.whiskers.fake_esim import HOME, NEW, TRAVEL, WEBBING, FakeCamera, FakeSim, installed
+  network = layout._layouts[MainState.SETTINGS]._panels[PanelType.NETWORK].instance
+
+  def open_page(sim: FakeSim) -> EsimPanel:
+    layout.open_settings(PanelType.NETWORK)
+    network._set_current_panel(NetworkPanel.WIFI)
+    network._esim_panel = EsimPanel()  # with a CellularManager that hasn't seen another chip
+    network._set_current_panel(NetworkPanel.ESIM)
+    wait_for("the SIM chip", lambda: network._esim_panel._manager.is_euicc is not None)
+    return network._esim_panel
+
+  with installed(FakeSim(WEBBING)) as sim:  # as a 3X comes
+    open_page(sim)
+    shot("esim_new_device")
+  with installed(FakeSim(euicc=False)) as sim:
+    open_page(sim)
+    shot("esim_other_sim_card")
+  with installed(FakeSim(WEBBING, HOME, TRAVEL, offers={LPA: NEW})) as sim:
+    sim.switch_profile(HOME.iccid)
+    page = open_page(sim)
+    shot("esim")
+    page._on_delete(page._manager.profiles[2])
+    shot("esim_delete")
+    gui_app.pop_widget()
+    page._type_code()
+    shot("esim_type")
+    gui_app.pop_widget()
+
+    camera, code = FakeCamera(), make(LPA, box=5)[1]
+    page._on_scan()
+    scan = gui_app.get_active_widget()
+    shot("esim_scan_starting")
+    scan._read("https://example.com")  # what it says about any other code
+    scan._last_scan = time.monotonic() + 60  # only look, for the picture
+    wait_for("the camera", lambda: camera.show(code) or scan._camera.frame is not None)
+    shot("esim_scan_other_code")
+    scan._message_until = 0.
+    shot("esim_scan")
+    scan._last_scan = 0.
+    wait_for("the code", lambda: camera.show(code) or gui_app.get_active_widget() is not scan)
+    shot("esim_install")
+    sim.free.clear()
+    gui_app.get_active_widget()._confirm_button_callback()
+    shot("esim_installing")
+    sim.free.set()
+    wait_for("the installation", lambda: gui_app.get_active_widget() is not layout)
+    shot("esim_installed")
+    gui_app.get_active_widget()._cancel_button_callback()
+    shot("esim_four")
+    sim.error = RuntimeError("This eSIM profile is already installed on another device. Please use a new QR code.")
+    page._add(LPA)
+    wait_for("the error", lambda: gui_app.get_active_widget() is not layout)
+    shot("esim_error")
+    gui_app.pop_widget()
+    layout._set_mode_for_state()
+
+
+def main(out: Path, map_file: Path) -> list[str]:
   import raylib_nb as rl
   from opendbc.car.structs import car
-  from openpilot.cereal import messaging
+  from openpilot.cereal import custom, messaging
   from openpilot.common.version import terms_version, training_version
   from openpilot.selfdrive.navigation import destinations
   from openpilot.selfdrive.navigation.geocode import GeocodeError, Place
@@ -165,12 +430,14 @@ def main(out: Path, map_file: Path) -> None:
   params.put_bool("NavigationEnabled", True, block=True)
 
   from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
+  from openpilot.selfdrive.selfdrived.events import Priority, brake_test_alert
   from openpilot.selfdrive.ui import UI_BORDER_SIZE
   from openpilot.selfdrive.ui.layouts import sidebar
   from openpilot.selfdrive.ui.layouts.home import HomeLayoutState
   from openpilot.selfdrive.ui.layouts.main import MainLayout, MainState
   from openpilot.selfdrive.ui.layouts.onboarding import OnboardingWindow
   from openpilot.selfdrive.ui.layouts.settings.settings import PanelType
+  from openpilot.selfdrive.ui.onroad.alert_renderer import ALERT_FONT_BIG, ALERT_FONT_SMALL, ALERT_MARGIN, ALERT_PADDING
   from openpilot.selfdrive.ui.onroad.augmented_road_view import BORDER_COLORS, ENGAGED_LINE_WIDTH
   from openpilot.selfdrive.ui.ui_state import UIStatus, device, ui_state
   from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, ResultsDialog, open_search
@@ -181,11 +448,15 @@ def main(out: Path, map_file: Path) -> None:
   from openpilot.system.ui.lib.text_measure import measure_text_cached
   from openpilot.system.ui.spinner import Spinner
   from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
-  from openpilot.tools.whiskers import fake_drives
+  from openpilot.tools.whiskers import fake_drives, screen_shots
+  from openpilot.tools.whiskers.car_info_shots import check_car_info
+  from openpilot.tools.whiskers.layout_check import LayoutCheck
   from openpilot.whiskers import theme
   from openpilot.whiskers.setup_status import State, Step
   rl.set_config_flags(rl.ConfigFlags.FLAG_WINDOW_HIDDEN)
   gui_app.init_window("whiskers ui shots", fps=20)
+  checker = LayoutCheck(gui_app.width, gui_app.height, out / "layout.txt")
+  checker.install()  # every shot() is also a check of its layout
   layout = MainLayout()
   home, drives = layout._home_layout, layout._drives_layout
   settings = layout._layouts[MainState.SETTINGS]
@@ -195,8 +466,10 @@ def main(out: Path, map_file: Path) -> None:
   device.set_override_interactive_timeout(99999)
   frames = gui_app.render()
 
-  def shot(name: str, count: int = 4):
+  def shot(name: str, count: int = 4, each=None, save: bool = True):
     for _ in range(count):
+      if each is not None:
+        each()  # before each frame
       device_state, panda_states = messaging.new_message("deviceState", valid=True), messaging.new_message("pandaStates", 1, valid=True)
       device_state.deviceState.networkType, device_state.deviceState.networkStrength = "wifi", "good"
       device_state.deviceState.started = panda_states.pandaStates[0].ignitionLine = started
@@ -207,9 +480,11 @@ def main(out: Path, map_file: Path) -> None:
       next(frames)
       ui_state.update()
     from PIL import Image
+    checker.check(name)
     screen = np.asarray(rl.cpu.screen())[::-1, :, :3]
-    assert screen.std() > 5, f"{name} is blank"
-    Image.fromarray(screen).save(out / f"{name}.png", compress_level=1)
+    if save:
+      assert screen.std() > 5, f"{name} is blank"
+      Image.fromarray(screen).save(out / f"{name}.png", compress_level=1)
     return screen
 
   def wait_for(what: str, condition):
@@ -252,6 +527,23 @@ def main(out: Path, map_file: Path) -> None:
                 "bottom": (height - 1 - distance, camera_width // 2)}
       for side, point in points.items():
         assert np.abs(screen[point] - colors[side]).max() <= 6, f"{name}: {screen[point]} instead of {colors[side]} at the {side}, {distance} px in"
+
+  def check_voice_answer():
+    """The answer to a voice command, beside the map and on the whole screen."""
+    from openpilot.whiskers.voiced import speech_message
+    speech = messaging.PubMaster(["whiskersSpeech"])
+    params.put_bool("WhiskersVoiceCommands", True, block=True)
+    for i, (name, clips) in enumerate((("navigation", ["heard", "n_1", "n_2", "miles", "to_go", "about", "n_20", "n_5", "minutes"]),
+                                       ("wide", ["heard", "going_home"]))):
+      if name == "wide":
+        destinations.clear_destination(params)
+        ui_state.update_params()
+      shot(f"onroad_voice_{name}", 30)  # the overlays read their settings once a second
+      speech.send("whiskersSpeech", speech_message(i + 1, clips))
+      shot(f"onroad_voice_{name}", 4)
+    params.put_bool("WhiskersVoiceCommands", False, block=True)
+    destinations.set_destination(params, destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego"))
+    ui_state.update_params()
 
   def check_tight_turn():
     """The warning that selfdrived sends, and the note next to the maneuver, with everything that can be around them."""
@@ -296,6 +588,109 @@ def main(out: Path, map_file: Path) -> None:
       panel = layout._layouts[MainState.ONROAD].navigation
       assert panel.routing and bool(panel._turn_note()) == (alert is not None), name
     ui_state.is_metric = False
+
+  def check_attention(suffix: str):
+    """"Are You There?", the stop when nobody answers and the two chimes at a stop, as selfdrived sends them."""
+    from openpilot.whiskers import attention, departures
+    for name, alert in (("ask", attention.ASK), ("again", attention.ASK_AGAIN), ("unanswered", attention.UNANSWERED), ("stopping", attention.STOPPING),
+                        ("stopped", attention.STOPPED), ("held", attention.HELD), ("green_light", departures.GREEN), ("car_left", departures.LEFT)):
+      msg = messaging.new_message("selfdriveState", valid=True)
+      ss = msg.selfdriveState
+      ss.state, ss.enabled, ss.active = "enabled", True, True
+      ss.alertText1, ss.alertText2, ss.alertSize, ss.alertStatus = alert.alert_text_1, alert.alert_text_2, alert.alert_size, alert.alert_status
+      selfdrive.send("selfdriveState", msg)
+      shot(f"attention_{name}{suffix}")
+    selfdrive.send("selfdriveState", messaging.new_message("selfdriveState", valid=True))
+
+  def check_signal_pause(name: str, camera_width: int, paused: bool):
+    """The turn signal has paused the steering: a gray outline and a badge, and neither when controlsd steers."""
+    car_pm = messaging.PubMaster(["carState", "carControl"])
+    params.put("WhiskersSignalPause", 25, block=True)
+    for _ in range(25):  # the overlays look at the settings once a second
+      state = messaging.new_message("selfdriveState", valid=True)
+      state.selfdriveState.state, state.selfdriveState.enabled, state.selfdriveState.active = "enabled", True, True
+      selfdrive.send("selfdriveState", state)
+      cs = messaging.new_message("carState", valid=True)
+      cs.carState.leftBlinker, cs.carState.vEgo = True, 6.0
+      car_pm.send("carState", cs)
+      cc = messaging.new_message("carControl", valid=True)
+      cc.carControl.enabled, cc.carControl.latActive = True, not paused
+      car_pm.send("carControl", cc)
+      screen = shot(name, 1).astype(int)
+    camera = layout._layouts[MainState.ONROAD]._content_rect
+    assert abs(camera.x + camera.width + UI_BORDER_SIZE - camera_width) <= 1, f"{name}: {camera.width}"
+    assert layout._layouts[MainState.ONROAD].overlays.signal_pause.paused == paused, name
+    gray = BORDER_COLORS[UIStatus.OVERRIDE]
+    edge = screen[gui_app.height // 2, UI_BORDER_SIZE - ENGAGED_LINE_WIDTH // 2]
+    assert (np.abs(edge - np.array([gray.r, gray.g, gray.b])).max() <= 6) == paused, f"{name}: {edge}"
+    params.remove("WhiskersSignalPause")
+
+  def check_stop_ahead(suffix: str, kinds: tuple[str, ...] = ("stopSign", "signal"), metric: bool = False, warn: bool = False):
+    """The next stop on the map at the right edge, and the warning for a stop sign with it."""
+    road = messaging.PubMaster(["whiskersMapInfo", "carState"])
+    ui_state.is_metric = metric
+    for kind in kinds:
+      msg = messaging.new_message("selfdriveState", valid=True)
+      ss = msg.selfdriveState
+      ss.state, ss.enabled, ss.active = "enabled", True, True
+      if warn:
+        ss.alertText1, ss.alertText2, ss.alertSize, ss.alertStatus = "Stop Sign Ahead", "In 200 ft", "mid", "userPrompt"
+      selfdrive.send("selfdriveState", msg)
+      for _ in range(8):  # also for the overlays to read their settings, and for a reader that joined late
+        info = messaging.new_message("whiskersMapInfo", valid=True)
+        info.whiskersMapInfo.stops = [{"distance": 64., "kind": kind, "facesUs": True}]
+        road.send("whiskersMapInfo", info)
+        road.send("carState", messaging.new_message("carState", valid=True))
+        next(frames)
+        ui_state.update()
+      info = messaging.new_message("whiskersMapInfo", valid=True)
+      info.whiskersMapInfo.stops = [{"distance": 64., "kind": kind, "facesUs": True}]
+      road.send("whiskersMapInfo", info)
+      name = f"onroad_{kind}_ahead{suffix}"
+      plain = shot(name, 2).copy()
+      camera = layout._layouts[MainState.ONROAD]._content_rect
+      x, y = int(camera.x + camera.width - 60 - 100), int(camera.y + 273 + 20)
+      assert warn or np.abs(plain[y:y + 124, x - 62:x + 62].astype(int) - plain[y:y + 124, x - 62:x + 62].mean((0, 1))).max() > 60, f"{name}: no symbol"
+    empty = messaging.new_message("whiskersMapInfo", valid=True)
+    road.send("whiskersMapInfo", empty)
+    ui_state.is_metric = False
+
+  def check_last_drive():
+    """The card about the last drive: the summary, the mark for a blind comparison, and its result."""
+    from openpilot.whiskers import blind_test, drive_summary
+    card = home._drive_card
+    summary = {"format": 1, "seconds": 2280, "meters": 30400, "engagedSeconds": 1900, "engagedMeters": 24600, "stops": 7, "minTimeGap": 1.2,
+               "takeovers": {"brake": 3, "steering": 2, "gas": 0, "alert": 1}, "hardBraking": {"openpilot": 1, "driver": 2},
+               "warnings": {"fcw": 1, "steerSaturated": 3}, "notes": 2, "momentsKept": 4}
+    params.put(drive_summary.PARAM, summary, block=True)
+    shot_home("home_last_drive")
+    assert card.shown and card._lines and not card._ask
+    params.put("WhiskersBlindTest", "stops", block=True)
+    params.put(drive_summary.PARAM, summary | {"blind": "stops", "blindId": "shot"}, block=True)
+    params.put(blind_test.STATE, {"pending": {"id": "shot", "kind": "stops", "value": True},
+                                  "results": {"stops": [[i % 2 == 0, i % 3 > 0] for i in range(9)]}}, block=True)
+    shot_home("home_last_drive_rating")
+    assert card._ask == "stops"
+    card._rate(True)
+    shot("home_last_drive_result")
+    assert card._thanks and not card._ask and len(blind_test.ratings(params, "stops")) == 10
+    card._on_done()
+    shot_home("home_last_drive_done")
+    assert not card.shown and drive_summary.read(params)["dismissed"]
+    params.remove("WhiskersBlindTest")
+    params.remove(blind_test.STATE)
+    params.remove(drive_summary.PARAM)
+
+  def check_listening():
+    """What selfdrived shows while a spoken note is recorded."""
+    from openpilot.whiskers.bookmark_notes import ListeningNotice
+    alert = ListeningNotice().update(type("SM", (), {"updated": {"userBookmark": True}})(), None, True, "", False)
+    msg = messaging.new_message("selfdriveState", valid=True)
+    ss = msg.selfdriveState
+    ss.state, ss.enabled, ss.active = "enabled", True, True
+    ss.alertText1, ss.alertText2, ss.alertSize, ss.alertStatus = alert.alert_text_1, alert.alert_text_2, alert.alert_size, alert.alert_status
+    selfdrive.send("selfdriveState", msg)
+    shot("onroad_listening_for_note")
 
   out.mkdir(parents=True, exist_ok=True)
   data = {"car": "Hyundai Sonata Hybrid", "percent": 58, "name": "san-diego", "error": "RuntimeError"}
@@ -343,6 +738,19 @@ def main(out: Path, map_file: Path) -> None:
   params.put("NavTilesPath", str(map_file), block=True)
   shot_home("home")
 
+  from openpilot.whiskers import safe_start
+  params.put("WhiskersSettingsAside", {"WhiskersSmoothStops": "MQ=="}, block=True)
+  safe_start.show_alert(params, 3)
+  home._refresh()
+  shot("home_safe_start")
+  assert home.offroad_alert.restore_btn.is_visible, "no way back to the settings"
+  home.offroad_alert.restore_btn._click_callback()
+  assert params.get_bool("WhiskersSmoothStops") and params.get("Offroad_WhiskersSafeStart") is None
+  params.put_bool("WhiskersSmoothStops", False, block=True)
+  home._refresh()
+  assert not home.offroad_alert.restore_btn.is_visible
+  home._set_state(HomeLayoutState.HOME)
+
   for panel in PanelType:
     if panel in settings._panels:
       layout.open_settings(panel)
@@ -352,12 +760,25 @@ def main(out: Path, map_file: Path) -> None:
   assert len(buttons) == 6 and all(b.height >= 100 and b.y + b.height <= gui_app.height - 60 for b in buttons), "the settings list is cramped"
   assert whiskers.tabs_width() <= whiskers.rect.width - 40, "the tabs don't fit"
   check_features(params, whiskers, shot)
+  check_esim(layout, shot, wait_for)
+  layout.open_settings(PanelType.WHISKERS)
+  whiskers.set_tab(WhiskersTab.DRIVING)
   for item in whiskers.tabs[WhiskersTab.DRIVING]._lane_changes.values():
     item._set_description_visible(True)
   shot("settings_lane_changes")
   driving = whiskers.tabs[WhiskersTab.DRIVING]
   for item in driving._lane_changes.values():
     item._set_description_visible(False)
+  driving._scroller.scroll_panel.set_offset(0)
+  driving._model._set_description_visible(True)
+  shot("settings_driving_model")
+  driving._on_model()
+  shot("settings_model_choices")
+  gui_app.pop_widget()
+  driving._shown_mode = "knav_memory"  # the longest name in the row
+  shot("settings_driving_model_newer")
+  driving._shown_mode = driving._mode()
+  driving._model._set_description_visible(False)
   driving._tight_turns._set_description_visible(True)
   driving._scroller.scroll_panel.set_offset(-640)
   shot("settings_tight_turns")
@@ -369,8 +790,25 @@ def main(out: Path, map_file: Path) -> None:
   params.put("WhiskersTightTurnAngle", 90, block=True)
   driving._tight_turns._set_description_visible(False)
   check_research(params, whiskers, shot)
+  layout.open_settings(PanelType.DEVELOPER)
+  check_brake_test(params, settings._panels[PanelType.DEVELOPER].instance, shot)
+  layout.open_settings(PanelType.WHISKERS)
   whiskers.set_tab(WhiskersTab.NAVIGATION)
   shot("settings_navigation_empty")
+  navigation = whiskers.tabs[WhiskersTab.NAVIGATION]
+  navigation._server._set_description_visible(True)
+  navigation._scroller.scroll_panel.set_offset(-720)
+  shot("settings_route_server")
+  navigation._server.callback()
+  shot("route_server_keyboard")
+  gui_app.pop_widget()
+  navigation._server._set_description_visible(False)
+  navigation._scroller.scroll_panel.set_offset(0)
+  navigation._voice_model.item._set_description_visible(True)
+  navigation._scroller.scroll_panel.set_offset(-3000)  # the end of the list, where the voice recognizer is
+  shot("settings_voice_recognizer", 30)
+  navigation._voice_model.item._set_description_visible(False)
+  navigation._scroller.scroll_panel.set_offset(0)
 
   open_search(lambda place: None)
   shot("search_keyboard")
@@ -381,10 +819,14 @@ def main(out: Path, map_file: Path) -> None:
             Place("A very long place name that has to be cut off before it runs into the distance on the right side of the row",
                   "An equally long address line that goes on and on past anything reasonable, Some City, Some State", 32.8, -117.2, 41000.)]
 
+  def closest(query, near, p):
+    return [Place("Balboa Drive", "San Diego, California", 32.74, -117.16, 1900., "Closest match: the map has no number 1549 here"),
+            Place("1549 El Prado", "San Diego, California", 32.7317, -117.1465, 2900.)]
+
   def failing(query, near, p):
     raise GeocodeError("photon: ConnectTimeout; nominatim: ConnectTimeout")
 
-  for name, fn in (("search_results", found), ("search_none", lambda *a: []), ("search_failed", failing)):
+  for name, fn in (("search_results", found), ("search_closest", closest), ("search_none", lambda *a: []), ("search_failed", failing)):
     gui_app.push_widget(ResultsDialog("balboa park", lambda place: None, params, fn))
     time.sleep(0.2)
     shot(name)
@@ -398,6 +840,9 @@ def main(out: Path, map_file: Path) -> None:
   destinations.set_destination(params, destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego"))
   layout.open_settings(PanelType.WHISKERS)
   shot("settings_navigation_set")
+  with tempfile.TemporaryDirectory() as folder:
+    check_preview(params, Path(folder), shot, out)
+  destinations.set_destination(params, destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego"))
   layout._set_mode_for_state()
   shot_home("home_destination")
   destinations.clear_destination(params)
@@ -409,6 +854,7 @@ def main(out: Path, map_file: Path) -> None:
   layout._set_mode_for_state()
   fake_drives.add(Path(Paths.log_root()))
   shot_home("home_drives")
+  check_last_drive()
   layout.open_drives()
   wait_for("the thumbnails", lambda: drives._drives and len(drives._grid._thumbnails._textures) >= 8)
   shot("drives")
@@ -448,12 +894,47 @@ def main(out: Path, map_file: Path) -> None:
   states = {"disabled": "disengaged", "enabled": "engaged", "overriding": "override"}
   for state, name in states.items():
     check_border(f"onroad_{name}", state, gui_app.width)
+  check_signal_pause("onroad_signal_pause", gui_app.width, True)
+  check_signal_pause("onroad_signal_steering", gui_app.width, False)
+
+  def check_brake_test_alerts(where: str):
+    """Every step's alert, readable also beside the map, where a line that doesn't fit is drawn smaller."""
+    room = round(gui_app.width * (1 - PANEL_FRACTION)) - 2 * (UI_BORDER_SIZE + ALERT_MARGIN) - 3 * ALERT_PADDING
+    for name, state in (("unavailable", {"step": "unavailable", "reason": "strongBrakingOff"}), ("ready", {"step": "ready"}),
+                        ("car_ahead", {"step": "ready", "reason": "carAhead"}), ("speedup", {"step": "speedUp"}),
+                        ("hold", {"step": "hold", "countdown": 2.4}), ("brake", {"step": "brake"}), ("done", {"step": "done", "braked": 5.84}),
+                        ("finished", {"step": "finished", "braked": 4.0}), ("ended", {"step": "ended", "reason": "gas", "braked": 3.1}),
+                        ("fault", {"step": "ended", "reason": "fault"})):
+      alert = brake_test_alert({"whiskersBrakeTest": custom.WhiskersBrakeTest(**state)}, False, Priority.LOW)
+      engaged = state["step"] not in ("unavailable", "ready")
+      msg = messaging.new_message("selfdriveState", valid=True)
+      msg.selfdriveState = {"state": "enabled" if engaged else "disabled", "enabled": engaged, "alertText1": alert.alert_text_1,
+                            "alertText2": alert.alert_text_2, "alertSize": alert.alert_size, "alertStatus": alert.alert_status}
+      for text, font, size in ((alert.alert_text_1, FontWeight.BOLD, ALERT_FONT_BIG), (alert.alert_text_2, FontWeight.NORMAL, ALERT_FONT_SMALL)):
+        assert measure_text_cached(gui_app.font(font), text, size).x <= room / 0.7, f"{text} is too long to read beside the map"
+      selfdrive.send("selfdriveState", msg)
+      shot(f"onroad_brake_test_{name}{where}")
+
+  check_brake_test_alerts("")
   destinations.set_destination(params, destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego"))
   ui_state.update_params()
   for state, name in states.items():
     check_border(f"onroad_{name}_navigation", state, round(gui_app.width * (1 - PANEL_FRACTION)))
+  check_brake_test_alerts("_navigation")
+  check_voice_answer()
   check_tight_turn()
+  check_attention("_navigation")
+  check_signal_pause("onroad_signal_pause_navigation", round(gui_app.width * (1 - PANEL_FRACTION)), True)
+  check_road_notice(selfdrive, shot)
+  check_stop_ahead("_navigation")
+  check_listening()
   destinations.clear_destination(params)
+  ui_state.update_params()
+  check_attention("")
+  check_stop_ahead("", ("stopSign", "signal", "yield", "railroad"))
+  check_stop_ahead("_metric", ("stopSign",), metric=True)
+  check_stop_ahead("_warning", ("stopSign",), warn=True)
+  check_car_info(params, layout._layouts[MainState.ONROAD], shot, selfdrive)
   layout._sidebar.set_visible(True)
   ui_state.update_params()
   shot("onroad_sidebar")  # with the flag in the place of the home button, and the microphone
@@ -477,10 +958,25 @@ def main(out: Path, map_file: Path) -> None:
     gui_app.push_widget(spinner)
     shot(name)
     gui_app.pop_widget()
+
+  started, panda = True, "tres"
+  layout._set_mode_for_state()
+  layout._sidebar.set_visible(False)
+  shot("onroad_again")
+  screen_shots.run(layout, shot, checker)
+  checker.uninstall()
   gui_app.close()
+  (out / "layout.txt").write_text(checker.report())
+  return checker.problems
 
 
 if __name__ == "__main__":
+  args = [a for a in sys.argv[1:] if a != "--report"]
   with OpenpilotPrefix(), tempfile.TemporaryDirectory() as folder, patch("openpilot.whiskers.setup_status.model_built", lambda: True):
     (map_file := Path(folder) / "san-diego.pmtiles").touch()
-    main(Path(sys.argv[1] if len(sys.argv) > 1 else "whiskers_ui"), map_file)
+    problems = main(Path(args[0] if args else "whiskers_ui"), map_file)
+  if os.environ.get("GITHUB_JOB") == "screens":  # the driving screen's additions, with a camera. In the tests, test_portsui.py runs it
+    import subprocess
+    subprocess.run([sys.executable, str(Path(__file__).with_name("portsui_shots.py")), *args[:1]], check=True)
+  print(f"{len(problems)} layout problems", *problems, sep="\n", file=sys.stderr)
+  sys.exit(1 if problems and "--report" not in sys.argv else 0)

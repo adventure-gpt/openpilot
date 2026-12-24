@@ -4,6 +4,7 @@ import raylib_nb as rl
 from dataclasses import dataclass, field
 from openpilot.selfdrive.locationd.calibrationd import HEIGHT_INIT
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.whiskers.stop_colors import StopColors  # WhiskersPilot
 from openpilot.system.ui.lib.polygon import draw_polygon, Gradient
 from openpilot.system.ui.widgets import Widget
 
@@ -42,12 +43,14 @@ class ModelRenderer(Widget):
     self._road_edge_stds = np.zeros(2, dtype=np.float32)
     self._lead_vehicles = [LeadVehicle(), LeadVehicle()]
     self._path_offset_z = HEIGHT_INIT[0]
+    self.calm = 0.0  # WhiskersPilot: the night screen, see ui/whiskers/night.py
 
     # Initialize ModelPoints objects
     self._path = ModelPoints()
     self._lane_lines = [ModelPoints() for _ in range(4)]
     self._road_edges = [ModelPoints() for _ in range(2)]
     self._acceleration_x = np.empty((0,), dtype=np.float32)
+    self._stop_colors = StopColors()  # WhiskersPilot
 
     # Transform matrix (3x3 for car space to screen space)
     self._car_space_transform = np.zeros((3, 3), dtype=np.float32)
@@ -87,13 +90,15 @@ class ModelRenderer(Widget):
     model = sm['modelV2']
     radar_state = sm['radarState'] if sm.valid['radarState'] else None
     lead_one = radar_state.leadOne if radar_state else None
-    render_lead_indicator = ui_state.has_longitudinal_control and radar_state is not None
+    # WhiskersPilot: without the camera picture the car ahead is shown also while the car's own cruise control drives
+    render_lead_indicator = (ui_state.has_longitudinal_control or self.calm > 0.5) and radar_state is not None
 
     # Update model data when needed
     model_updated = sm.updated['modelV2']
     if model_updated or sm.updated['radarState'] or self._transform_dirty:
       if model_updated:
         self._update_raw_points(model)
+        self._stop_colors.update(sm)  # WhiskersPilot
 
       path_x_array = self._path.raw_points[:, 0]
       if path_x_array.size == 0:
@@ -172,6 +177,13 @@ class ModelRenderer(Widget):
     if not ui_state.has_longitudinal_control:
       return
 
+    # WhiskersPilot: amber and striped red, if that setting is on
+    gradient = self._stop_colors.gradient(self._path.raw_points, self._acceleration_x, self._car_space_transform, self._path_offset_z,
+                                          float(self._draw_offset()[1]), self._rect)
+    if gradient is not None:
+      self._path_gradient = gradient
+      return
+
     path_pts = self._path.projected_points + self._draw_offset()
     max_len = min(len(path_pts) // 2, len(self._acceleration_x))
 
@@ -243,7 +255,7 @@ class ModelRenderer(Widget):
       if lane_line.projected_points.size == 0:
         continue
 
-      alpha = np.clip(self._lane_line_probs[i], 0.0, 0.7)
+      alpha = np.clip(self._lane_line_probs[i], 0.0, 0.7) * (1 - 0.4 * self.calm)  # WhiskersPilot: calm
       color = rl.Color(255, 255, 255, int(alpha * 255))
       draw_polygon(self._rect, lane_line.projected_points, color)
 
@@ -251,7 +263,7 @@ class ModelRenderer(Widget):
       if road_edge.projected_points.size == 0:
         continue
 
-      alpha = np.clip(1.0 - self._road_edge_stds[i], 0.0, 1.0)
+      alpha = np.clip(1.0 - self._road_edge_stds[i], 0.0, 1.0) * (1 - 0.4 * self.calm)
       color = rl.Color(255, 0, 0, int(alpha * 255))
       draw_polygon(self._rect, road_edge.projected_points, color)
 

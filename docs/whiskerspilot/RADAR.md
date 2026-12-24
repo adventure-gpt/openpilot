@@ -90,39 +90,50 @@ Bryan's drives have to show. A stopped car seen from far away, a stopping car, f
 "Typical" is 0% on distance, 15% too little closing speed and 40% of the braking; "poor" is 10%, 20% and 40%. The braking share rests on two drives,
 and results in which the car ahead brakes depend on it. The simulator assumes that the driving model's own plan doesn't help.
 
-## Camera and radar together: a prototype, not in the car
+## Camera and radar together: Early Slowdown
 
-`openpilot/whiskers/early_slowdown.py`. radard ignores a radar object until the camera is more than 50% sure of a car. The prototype lets a
-standing object start a slight slowdown from 25%, if the radar has had it in the path for a second, the camera's distance fits, and the camera
-also sees something slow.
+Settings, Whiskers, Driving, **Early Slowdown for Stopped Cars**. Off by default. **Never tried on a car**, and it does nothing unless the radar reports
+objects.
 
-**The radar alone never brakes.** A false alarm is limited: at most 1.5 m/s² for 1.5 s (under 5 mph), once per object. After that the camera has to be sure.
+`openpilot/whiskers/early_slowdown.py`, run by plannerd as one of its slowdowns. radard ignores a radar object until the camera is more than 50% sure
+of a car. With the setting on, a standing object starts a slight slowdown from 25%, if the radar has had it in the path for a second, the camera's
+distance fits, and the camera also sees something slow. It is left out when the radar's report is more than 0.3 s old or invalid.
 
-What it would bring depends on how slowly the camera becomes sure, and that is known from one real approach only. In the 32 tests:
+**The radar alone never brakes.** A false alarm is limited: at most 1 m/s² for 1.5 s (under 3.5 mph), once per object, and after one that the camera never
+confirmed, nothing new for 20 s. After that the camera has to be sure.
+
+What it would bring depends on how slowly the camera becomes sure, and that is known from one real approach only. The 32 tests of the scorecard, with
+the setting off and on (whiskers-ci run 51608963622, 2026-12-24):
 
 | Certainty from 0 to 100% in | Hits, usual limit | Mean impact | Hits, stronger | Mean impact |
 |---|---|---|---|---|
-| 1 s | 11 to 11 | 6.7 to 6.3 mph | 5 to 4 | 3.4 to 3.0 mph |
-| 2 s | 11 to 9 | 6.7 to 5.4 mph | 5 to 4 | 3.4 to 2.8 mph |
-| 3.5 s | 11 to 8 | 6.7 to 4.5 mph | 6 to 4 | 4.3 to 2.8 mph |
+| at once | 10 to 10 | 6.3 to 6.3 mph | 5 to 5 | 3.2 to 3.2 mph |
+| 1 s | 14 to 13 | 9.9 to 9.4 mph | 9 to 9 | 6.7 to 6.2 mph |
+| 2 s | 18 to 16 | 13.1 to 11.6 mph | 12 to 11 | 9.8 to 8.9 mph |
+| 3.5 s | 22 to 20 | 18.1 to 16.0 mph | 18 to 17 | 15.8 to 14.2 mph |
+
+It was never worse, and **it helps only a little**: a slight slowdown can't do more. An earlier version with 1.5 m/s² did somewhat better.
 
 **False objects.** In 3.8 hours of public Sonata driving above 8 m/s, the radar had 324 standing objects in the car's path for a second or more. The car
 stopped behind 19, slowed a lot for 23, and drove past 282: **74 an hour**. Braking for the radar alone would be unusable.
 In drives of two other cars, the radar also had a standing object in the path while the camera was sure of a car driving further on. That is why the
 prototype requires the camera to see something slow too.
 
-**Why it isn't in the car.** Over the 20 public drives that have both camera and radar (14 minutes above 8 m/s, 14 standing objects) it never
-stepped in: no false alarm, but no true one either. That is far too little to know its false alarms. A test makes sure no car process uses it.
+**Why it is off.** Over the 20 public drives that have both camera and radar (14 minutes above 8 m/s, 14 standing objects) it never
+stepped in: no false alarm, but no true one either. That is far too little to know its false alarms. What can be said is the worst case, as if the
+camera hinted at every standing object: over 4.6 hours of public Sonata driving above 8 m/s it slowed down 137 times, and 109 times the driver drove on
+without braking, **at most 23 an hour**. Each cost about 1 mph, 3 mph at most. Without the 20 s pause it would be 38 an hour. How much of that is left with
+a real camera, only drives can show.
 
 ## What only the car can answer
 
 1. Whether its radar reports objects, and whether upstream's script knows it.
 2. Whether switching them on leaves the car's own emergency braking alone.
 3. How early the camera is sure of a real stopped car, and how well it judges closing speed and braking.
-4. The prototype's false alarms. With points on, a few hours of ordinary driving answer 3 and 4 (full logs, `rlog`):
+4. Early Slowdown's false alarms. With points on, a few hours of ordinary driving answer 3 and 4 (full logs, `rlog`):
 
    ```
    python openpilot/tools/whiskers/radar_check.py <the log files>
    ```
 
-   Worth putting in the car only if it has practically no false alarms in ten hours or more, and gains half a second or so when it is right.
+   Worth leaving on only if it has practically no false alarms in ten hours or more, and gains half a second or so when it is right.

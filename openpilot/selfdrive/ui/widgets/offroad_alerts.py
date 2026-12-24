@@ -13,7 +13,7 @@ from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.html_render import HtmlRenderer
 from openpilot.selfdrive.selfdrived.alertmanager import OFFROAD_ALERTS
-from openpilot.whiskers import theme
+from openpilot.whiskers import safe_start, theme
 
 
 class AlertColors:
@@ -109,6 +109,23 @@ class AbstractAlert(Widget, ABC):
     self.excessive_actuation_btn = ActionButton(lambda: tr("Acknowledge Excessive Actuation"), style=ButtonStyle.DARK, min_width=800)
     self.excessive_actuation_btn.set_click_callback(excessive_actuation_callback)
 
+    # WhiskersPilot: the two ways out of the standard settings after failed starts
+    def restore_callback():
+      safe_start.restore(self.params)
+      if self.dismiss_callback:
+        self.dismiss_callback()
+
+    def keep_callback():
+      safe_start.keep(self.params)
+      if self.dismiss_callback:
+        self.dismiss_callback()
+
+    self.restore_btn = ActionButton(lambda: tr("Put My Settings Back"), min_width=640)
+    self.restore_btn.set_click_callback(restore_callback)
+    self.keep_btn = ActionButton(lambda: tr("Keep Standard Settings"), style=ButtonStyle.DARK, min_width=640)
+    self.keep_btn.set_click_callback(keep_callback)
+    self.restore_btn.set_visible(False)
+
     self.reboot_btn = ActionButton(lambda: tr("Reboot and Update"), min_width=600)
     self.reboot_btn.set_click_callback(lambda: HARDWARE.reboot())
 
@@ -185,7 +202,15 @@ class AbstractAlert(Widget, ABC):
     self.dismiss_btn.set_position(dismiss_x, footer_y)
     self.dismiss_btn.render()
 
-    if self.has_reboot_btn:
+    if self.restore_btn.is_visible:  # WhiskersPilot
+      right = rect.x + rect.width - AlertConstants.MARGIN
+      for button in (self.restore_btn, self.keep_btn):
+        right -= max(button.rect.width, 640)
+        button.set_position(right, footer_y)
+        button.render()
+        right -= AlertConstants.SPACING
+
+    elif self.has_reboot_btn:
       reboot_x = rect.x + rect.width - AlertConstants.MARGIN - self.reboot_btn.rect.width
       self.reboot_btn.set_position(reboot_x, footer_y)
       self.reboot_btn.render()
@@ -213,6 +238,7 @@ class OffroadAlert(AbstractAlert):
     active_count = 0
     connectivity_needed = False
     excessive_actuation = False
+    safe_started = False  # WhiskersPilot
 
     for alert_data in self.sorted_alerts:
       text = ""
@@ -230,9 +256,13 @@ class OffroadAlert(AbstractAlert):
       if alert_data.key == "Offroad_ConnectivityNeeded" and alert_data.visible:
         connectivity_needed = True
 
+      if alert_data.key == safe_start.ALERT and alert_data.visible:  # WhiskersPilot
+        safe_started = True
+
       if alert_data.key == "Offroad_ExcessiveActuation" and alert_data.visible:
         excessive_actuation = True
 
+    self.restore_btn.set_visible(safe_started and not excessive_actuation)  # WhiskersPilot
     self.excessive_actuation_btn.set_visible(excessive_actuation)
     self.snooze_btn.set_visible(connectivity_needed and not excessive_actuation)
     return active_count

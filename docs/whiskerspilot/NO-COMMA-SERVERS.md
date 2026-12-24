@@ -24,7 +24,7 @@ What is outside this build, and what to do about it:
 | The setup screen after Uninstall or a factory reset | It checks for internet by opening `openpilot.comma.ai`, without an ID | Nothing |
 | comma's installer service, `installer.comma.ai` | **The device's serial number, together with the name of the software** | Install from the GitHub address in DAY-ZERO.md instead. Then the serial number goes to GitHub. |
 | A new operating system version | A plain download from comma's file server, without an ID | See "The operating system" below. Letting stock openpilot update first avoids it. |
-| A comma prime SIM card | The mobile connection runs over comma's contract with the carrier | Use Wi-Fi, a phone hotspot or your own SIM |
+| A comma prime SIM card | The mobile connection runs over comma's contract with the carrier | Use Wi-Fi, a phone hotspot, or an eSIM of your own: [ESIM.md](ESIM.md) |
 | The fork on GitHub | It is public, and nothing in it names the device | Don't post the device's ID or serial number next to it, for example on comma's Discord |
 
 This can't be an absolute guarantee: whom comma bans is comma's decision, and it could learn about the device in another way than from the
@@ -70,14 +70,16 @@ Unchanged: driving, search, directions from Mapbox or OpenStreetMap, the phone p
 | Hugging Face | The driving model files, as part of an installation or update. It is where comma publishes them; no account. |
 | Mapbox, or OpenStreetMap's Valhalla, Photon and Nominatim | Searches and routes: your position and destination |
 | Time servers | Setting the clock (operating system) |
-| Your SIM's carrier | Adding or deleting an eSIM profile |
+| Your SIM's carrier | Adding, switching or deleting an eSIM, only when you do that in Settings, Network, eSIM |
 
 ## The operating system
 
 The 3X runs comma's operating system, AGNOS, and only comma's file server (`commadist.azureedge.net`) has it. The download carries no
 ID and no account, but it is comma's server, so this build doesn't use it by itself:
 
-- **Updates.** One that needs a newer AGNOS waits, and the home screen says so. Settings, Whiskers, Setup, **Operating System Downloads** allows
+- **Updates.** One that needs an AGNOS that isn't listed as tested on a 3X (`TESTED_AGNOS` in `openpilot/whiskers/policy.py`, today 20.8) is not
+  offered at all, whatever the settings say. One that needs another, listed version waits, and the home screen says so. Settings, Whiskers, Setup,
+  **Operating System Downloads** allows
   it. Off by default.
 - **Installation.** This version needs AGNOS 20.8. If the device has another one, the screen says "Update Required" and waits for your tap
   on Install. Without it WhiskersPilot can't start. If stock openpilot is up to date before you install, the device already has 20.8.

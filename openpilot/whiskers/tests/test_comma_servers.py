@@ -470,6 +470,7 @@ class TestUpdates(OpenpilotTestCase):
     hardware.get_device_type.return_value = "tizi"
     for name, value in (("OVERLAY_MERGED", str(self.merged)), ("FINALIZED", str(final)), ("AGNOS", True), ("HARDWARE", hardware)):
       self.enterContext(mock.patch.object(updated, name, value))
+    self.real_agnos_update = updated.handle_agnos_update
     self.flash = self.enterContext(mock.patch.object(updated, "handle_agnos_update"))
     self.finalize = self.enterContext(mock.patch.object(updated, "finalize_update"))
     self.params = Params()
@@ -514,6 +515,34 @@ class TestUpdates(OpenpilotTestCase):
     self.flash.assert_called_once()
     self.finalize.assert_called_once()
     assert self.params.get("Offroad_WhiskersOsUpdate") is None
+
+  def test_the_system_in_this_version_is_listed(self):
+    """An upstream merge that names a newer AGNOS fails here: try it on the 3X before adding it to the list."""
+    text = (Path(BASEDIR) / "launch_env.sh").read_text()
+    assert re.search(r'AGNOS_VERSION="([^"]+)"', text)[1] in policy.TESTED_AGNOS
+
+  def test_untested_operating_system_is_never_offered(self):
+    before = self._head(self.merged)
+    self._commit("21")
+    for allowed in (False, True):
+      self.params.put_bool("WhiskersOsDownload", allowed, block=True)
+      self.updater.fetch_update()
+      assert self._head(self.merged) == before
+      self.flash.assert_not_called()
+      self.finalize.assert_not_called()
+      assert self.params.get("Offroad_WhiskersOsUntested")["extra"] == "21" and self.params.get("Offroad_WhiskersOsUpdate") is None
+
+    self._commit("18.3")  # a later version that doesn't need it
+    self.updater.fetch_update()
+    assert self._head(self.merged) == self._head(self.origin)
+    assert self.params.get("Offroad_WhiskersOsUntested") is None
+
+  def test_untested_operating_system_is_not_flashed(self):
+    """The second lock, for a check of the new version that was passed by."""
+    with mock.patch.object(updated, "run", return_value="21"), mock.patch("openpilot.common.hardware.comma.agnos.flash_agnos_update") as flash, \
+         self.assertRaises(RuntimeError):
+      self.real_agnos_update()
+    flash.assert_not_called()
 
   def _update_loop(self) -> int:
     """One round of the real loop. Returns how many versions it staged for the next start."""
@@ -639,19 +668,26 @@ NETWORK = {
   "openpilot/selfdrive/ui/lib/notifications.py": "comma's API: never starts",
   "openpilot/selfdrive/ui/lib/prime_state.py": "comma's API: never starts",
   "openpilot/selfdrive/ui/mici/layouts/settings/firehose.py": "comma's API: never created",
+  "openpilot/selfdrive/ui/whiskers/esim_text.py": "no connection: the error types of lpa.py's",
   "openpilot/selfdrive/ui/widgets/ssh_key.py": "GitHub, when an SSH user name is entered",
   "openpilot/system/athena/athenad.py": "comma's remote access: never starts",
   "openpilot/system/athena/registration.py": "comma's API: returns before",
   "openpilot/system/loggerd/uploader.py": "comma's storage: never starts",
   "openpilot/system/logmessaged.py": "no connection: a socket on the device",
   "openpilot/system/ubloxd/pigeond.py": "GPS assistance: u-blox, with a token of your own",
+  "openpilot/system/networkd.py": "no server: Wi-Fi, DHCP and the hotspot on the local link, and a socket on the device for the screen",
+  "openpilot/system/ui/lib/wifi_manager.py": "no connection: talks to networkd over a socket on the device",
   "openpilot/system/ui/mici_setup.py": "the setup screen, before openpilot is installed",
   "openpilot/system/ui/tici_setup.py": "the setup screen, before openpilot is installed",
   "openpilot/system/webrtc/bridge.py": "live video: only started by comma's remote access",
   "openpilot/system/webrtc/helpers.py": "live video: only started by comma's remote access",
   "openpilot/system/webrtc/webrtcd.py": "live video: only started by comma's remote access",
+  "openpilot/whiskers/appointments.py": "the calendar address entered on the phone page, if any",
+  "openpilot/whiskers/cloud.py": "the operator's own WhiskersCloud: Tailscale addresses only, off by default",
   "openpilot/whiskers/comma_servers.py": "the backstop itself",
   "openpilot/whiskers/navweb.py": "the phone page: serves the local network",
+  "openpilot/whiskers/share.py": "no connection of its own: asks the tailscale0 interface its address",
+  "openpilot/whiskers/share_links.py": "a shared map link: Google, Apple, OpenStreetMap or Waze, when it has to be opened",
 }
 USES_NETWORK = re.compile(r"""
   ^\s*(import|from)\ +(requests|urllib|http|websocket|websockets|aiohttp|aiortc|httpx|socket|smtplib|ftplib|openpilot\.common\.api)\b

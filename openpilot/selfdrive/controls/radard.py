@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import copy
 import math
 import numpy as np
 from collections import deque
@@ -179,6 +180,7 @@ def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capn
 class RadarD:
   def __init__(self, delay: float = 0.0):
     self.tracks: dict[int, Track] = {}
+    self.lead_tracks: list[Track | None] = [None, None]
     self.kalman_params = KalmanParams(DT_MDL)
     self.lead_prob_filters = [FirstOrderFilter(0.0, 0.2, DT_MDL) for _ in range(2)]
 
@@ -199,7 +201,9 @@ class RadarD:
       self.v_ego_hist.append(self.v_ego)
       self.last_v_ego_frame = sm.recv_frame['carState']
 
-    ar_pts = {pt.trackId: [pt.dRel, pt.yRel, pt.vRel] for pt in rr.points}
+    radar_stale = sm.seen['radarTracks'] and not sm.alive['radarTracks']
+    radar_error = any(rr.errors.to_dict().values())
+    ar_pts = {} if (radar_stale or radar_error) else {pt.trackId: [pt.dRel, pt.yRel, pt.vRel] for pt in rr.points}
 
     # *** remove missing points from meta data ***
     for ids in list(self.tracks.keys()):
@@ -238,8 +242,39 @@ class RadarD:
         else:
           self.lead_prob_filters[i].update(lead_prob)
 
-      self.radar_state.leadOne = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x, low_speed_override=True)
-      self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False)
+      leads = [get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x, low_speed_override=True),
+               get_lead(self.v_ego, self.ready, self.tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False)]
+      previous = list(self.lead_tracks)  # WhiskersPilot: each lead reads both as they were last frame
+      for i in range(2):
+        self.update_lead_track(i, leads[i], previous)
+      self.radar_state.leadOne = leads[0]
+      self.radar_state.leadTwo = leads[1]
+
+  def same_object(self, lead_track: Track, track: Track) -> bool:
+    d_pred = lead_track.dRel + (lead_track.vLeadK - self.v_ego) * DT_MDL
+    v_pred = lead_track.vLeadK + lead_track.aLeadK * DT_MDL
+    return abs(track.dRel - d_pred) < max(2.5, 0.08 * track.dRel) and abs(track.vLead - v_pred) < 2.0
+
+  def update_lead_track(self, i: int, lead: dict[str, Any], previous: list[Track | None]):
+    # radars can give the lead a new track id at any time (e.g. while it brakes). keep one Kalman per lead,
+    # so aLeadK doesn't restart while the matched track is still the same object
+    if not lead.get('radar', False):
+      self.lead_tracks[i] = None
+      return
+
+    track = self.tracks[lead['radarTrackId']]
+    prev, other = previous[i], previous[1 - i]
+    if prev is not None and self.same_object(prev, track):
+      lead_track = copy.deepcopy(prev)  # WhiskersPilot: not in place, the other lead may still need it
+      lead_track.update(track.dRel, track.yRel, track.vRel, track.vLead)
+    elif other is not None and self.same_object(other, track):
+      # e.g. leadTwo's car becomes leadOne
+      lead_track = copy.deepcopy(other)
+      lead_track.update(track.dRel, track.yRel, track.vRel, track.vLead)
+    else:
+      lead_track = copy.deepcopy(track)
+    self.lead_tracks[i] = lead_track
+    lead.update(vLeadK=lead_track.vLeadK, aLeadK=lead_track.aLeadK, aLeadTau=float(lead_track.aLeadTau.x))
 
   def publish(self, pm: messaging.PubMaster):
     assert self.radar_state is not None

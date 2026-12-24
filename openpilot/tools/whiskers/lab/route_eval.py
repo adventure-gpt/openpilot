@@ -29,7 +29,7 @@ from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.navigation.odin import encode_nav_instruction
 from openpilot.selfdrive.navigation.pmtiles import PMTiles
 from openpilot.selfdrive.navigation.renderer import MapRenderer, mercator, project
-from openpilot.selfdrive.navigation.route import METERS_PER_DEGREE, RouteTracker, cumulative_distance, local_meters
+from openpilot.selfdrive.navigation.route import HEADING_HALF_WINDOW, METERS_PER_DEGREE, RouteTracker, cumulative_distance, local_meters
 from openpilot.selfdrive.navigation.tiles import RemoteTiles
 from openpilot.tools.whiskers.lab.driver import DEFAULT_ACTION_T, OnnxDriver, Warp, at_time, plan_of, video_planes, wrap_degrees
 from openpilot.tools.whiskers.lab.segments import LAB, Segment, fetch, headings, load
@@ -117,7 +117,7 @@ def routes_for(seg: Segment, turn: dict, renderer: MapRenderer) -> tuple[dict, f
 
 
 def nav_frames(renderer: MapRenderer, info: dict, name: str, change: float, frames: range, distance_mode: str, include_destination: bool,
-               gps_hz: float = 20.0, gps_delay: float = 0.0, navd_hz: float = 20.0, advance: bool = False):
+               gps_hz: float = 20.0, gps_delay: float = 0.0, navd_hz: float = 20.0, advance: bool = False, heading_window: float = HEADING_HALF_WINDOW):
   """The model's (nav_map, navigation) per frame, as mapsd and navd would produce them.
 
   gps_hz and gps_delay (seconds) degrade the position the way a real receiver does: held between fixes, and late. navd_hz is
@@ -125,7 +125,7 @@ def nav_frames(renderer: MapRenderer, info: dict, name: str, change: float, fram
   hold, navd_hold = max(round(20 / gps_hz), 1), max(round(20 / navd_hz), 1)
   published = None  # (frame, distance) of navd's last message
   route = info["routes"][name]
-  tracker = RouteTracker(route)
+  tracker = RouteTracker(route, heading_window)
   side = {"correct": change, "mirrored": -change}.get(name)
   for f in frames:
     received = f - f % hold
@@ -241,15 +241,16 @@ def main():
       rendered = {}  # models with the same input conventions see the same maps
       for name, model in models.items():
         convention = (model.metadata.get("nav_distance_mode", "linear"), model.metadata.get("nav_include_destination") == "1")
+        window = float(model.metadata.get("nav_heading_half_window", HEADING_HALF_WINDOW))
         for condition in args.conditions if model.takes_route else ("none",):
           if condition != "none" and condition not in info["routes"]:
             continue
           nav = None
           if condition != "none":
-            if (condition, convention) not in rendered:
-              rendered[condition, convention] = [(m, v.copy()) for m, v in nav_frames(
-                renderer, info, condition, change, range(first, last), *convention, args.gps_hz, args.gps_delay, args.navd_hz, args.advance)]
-            nav = rendered[condition, convention]
+            if (condition, convention, window) not in rendered:
+              rendered[condition, convention, window] = [(m, v.copy()) for m, v in nav_frames(
+                renderer, info, condition, change, range(first, last), *convention, args.gps_hz, args.gps_delay, args.navd_hz, args.advance, window)]
+            nav = rendered[condition, convention, window]
           model.reset()
           for k, image in enumerate(frames):
             nav_map, vector = nav[k] if nav is not None else (None, None)

@@ -33,6 +33,7 @@ STRENGTH_ICONS = [
 class PanelType(IntEnum):
   WIFI = 0
   ADVANCED = 1
+  ESIM = 2  # WhiskersPilot
 
 
 class UIState(IntEnum):
@@ -57,6 +58,7 @@ class NavButton(Widget):
 
 class NetworkUI(Widget):
   def __init__(self, wifi_manager: WifiManager):
+    from openpilot.selfdrive.ui.whiskers.esim import EsimPanel  # like AdvancedNetworkSettings, not for standalone apps
     super().__init__()
     self._wifi_manager = wifi_manager
     self._current_panel: PanelType = PanelType.WIFI
@@ -64,9 +66,17 @@ class NetworkUI(Widget):
     self._advanced_panel = self._child(AdvancedNetworkSettings(wifi_manager))
     self._nav_button = self._child(NavButton(tr("Advanced")))
     self._nav_button.set_click_callback(self._cycle_panel)
+    # WhiskersPilot: not a child, because it asks the SIM chip and may use the camera while it is shown
+    self._esim_panel = EsimPanel()
+    self._esim_button = self._child(NavButton("eSIM"))
+    self._esim_button.set_click_callback(lambda: self._set_current_panel(PanelType.ESIM))
 
   def show_event(self):
     super().show_event()
+    self._set_current_panel(PanelType.WIFI)
+
+  def hide_event(self):
+    super().hide_event()
     self._set_current_panel(PanelType.WIFI)
 
   def _cycle_panel(self):
@@ -82,16 +92,22 @@ class NetworkUI(Widget):
     if self._current_panel == PanelType.WIFI:
       self._nav_button.text = tr("Advanced")
       self._nav_button.set_position(self._rect.x + self._rect.width - self._nav_button.rect.width, self._rect.y + 20)
+      self._esim_button.set_position(self._nav_button.rect.x - self._esim_button.rect.width - 30, self._rect.y + 20)
       self._wifi_panel.render(content_rect)
+      self._esim_button.render()
     else:
       self._nav_button.text = tr("Back")
       self._nav_button.set_position(self._rect.x, self._rect.y + 20)
-      self._advanced_panel.render(content_rect)
+      (self._esim_panel if self._current_panel == PanelType.ESIM else self._advanced_panel).render(content_rect)
 
     self._nav_button.render()
 
   def _set_current_panel(self, panel: PanelType):
-    self._current_panel = panel
+    before, self._current_panel = self._current_panel, panel
+    if panel == PanelType.ESIM and before != panel:
+      self._esim_panel.show_event()
+    elif before == PanelType.ESIM and before != panel:
+      self._esim_panel.hide_event()
 
 
 class AdvancedNetworkSettings(Widget):
@@ -213,10 +229,10 @@ class AdvancedNetworkSettings(Widget):
         if result != DialogResult.CONFIRM:
           return
 
-        password = self._keyboard.text
-        if password == "":
-          # connect without password
-          self._wifi_manager.connect_to_network(ssid, "", hidden=True)
+        password = self._keyboard.text  # none for an open network
+        if 0 < len(password.encode()) < MIN_PASSWORD_LENGTH:
+          self._keyboard.set_title(tr("Enter password"), tr("Too short"))
+          gui_app.push_widget(self._keyboard)
           return
 
         self._wifi_manager.connect_to_network(ssid, password, hidden=True)
@@ -233,10 +249,14 @@ class AdvancedNetworkSettings(Widget):
 
   def _edit_tethering_password(self):
     def update_password(result: DialogResult):
+      password = self._keyboard.text
       if result != DialogResult.CONFIRM:
         return
+      if len(password.encode()) > 63:
+        self._keyboard.set_title(tr("Enter new tethering password"), tr("Too long"))
+        gui_app.push_widget(self._keyboard)
+        return
 
-      password = self._keyboard.text
       self._wifi_manager.set_tethering_password(password)
       self._tethering_password_action.set_enabled(False)
 
@@ -390,11 +410,11 @@ class WifiManagerUI(Widget):
     self._draw_signal_strength_icon(signal_icon_rect, network)
 
   def _networks_buttons_callback(self, network):
-    if not self._wifi_manager.is_connection_saved(network.ssid) and network.security_type != SecurityType.OPEN:
+    if not (self._wifi_manager.is_connection_saved(network.ssid) or network.is_tethering or network.security_type == SecurityType.OPEN):
       self.state = UIState.NEEDS_AUTH
       self._state_network = network
       self._password_retry = False
-    elif self._wifi_manager.wifi_state.ssid != network.ssid:
+    elif not network.is_tethering and self._wifi_manager.wifi_state.ssid != network.ssid:
       self.connect_to_network(network)
 
   def _forget_networks_buttons_callback(self, network):
