@@ -102,7 +102,7 @@ def draw_steps(steps: tuple[Step, ...], x: float, y: float, width: float, height
     gui_label(rl.Rectangle(x + INDENT, top, width - INDENT, 62), tr(TITLES[step.key]), 46, theme.TEXT, FontWeight.SEMI_BOLD)
     font = gui_app.font(FontWeight.NORMAL)
     for j, line in enumerate(detail_lines(step, width)[:2]):
-      rl.draw_text_ex(font, line, rl.Vector2(x + INDENT, top + 62 + j * 35 * FONT_SCALE), 35, 0, theme.SOFT)
+      rl.draw_text_ex(font, line, rl.Vector2(x + INDENT, top + 58 + j * 35 * FONT_SCALE), 35, 0, theme.SOFT)
 
 
 class SetupCard(Widget):
@@ -130,7 +130,7 @@ class SetupCard(Widget):
     gui_label(rl.Rectangle(x + width - 260, rect.y + 48, 260, 100), tr("{} of {}").format(done, len(self.status.steps)), 46, theme.SOFT,
               alignment=TextAlignment.RIGHT)
     theme.brand_line(x, rect.y + 164, 170, 6)
-    top = 214
+    top = 204
     draw_steps(self.status.steps, x, rect.y + top, min(width, STEPS_WIDTH), rect.height - top - 20)
     if self.status.can_drive:
       w, h = LATER_BUTTON

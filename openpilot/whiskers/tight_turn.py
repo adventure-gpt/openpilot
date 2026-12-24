@@ -29,7 +29,7 @@ HERE = 15.0                # meters; closer than this a distance says nothing
 
 def distance_text(meters: float, metric: bool) -> str:
   if metric:
-    return f"{max(round(meters / 50), 1) * 50} m"
+    return f"{max(round(meters / 20), 1) * 20} m"  # the maneuver next to it is shown to 10 m
   return f"{max(round(meters * 3.28084 / 100), 1) * 100} ft"
 
 

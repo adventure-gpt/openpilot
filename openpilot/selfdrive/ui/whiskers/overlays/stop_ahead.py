@@ -76,7 +76,7 @@ class StopAheadSign(Overlay):
   def _stop_sign(self, c) -> None:
     self._octagon(c, SIZE + 4, theme.TEXT)
     self._octagon(c, SIZE - 3, theme.RED)
-    self._text("STOP", c.x, c.y, 40)
+    self._text("STOP", c.x, c.y, 34)
 
   def _light(self, c) -> None:
     body = rl.Rectangle(c.x - 28, c.y - SIZE - 2, 56, 2 * SIZE + 4)

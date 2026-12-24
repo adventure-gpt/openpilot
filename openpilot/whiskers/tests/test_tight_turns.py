@@ -343,7 +343,7 @@ class TestWarning(unittest.TestCase):
     texts = [text for i, (_, text) in enumerate(drive.texts) if not i or text != drive.texts[i - 1][1]]
     assert texts == ["Tight Turn in 600 ft", "Tight Turn in 500 ft", "Tight Turn in 400 ft", "Tight Turn in 300 ft", "Tight Turn in 200 ft",
                      "Tight Turn in 100 ft", "Tight Turn"]
-    assert [distance_text(m, True) for m in (180, 130, 60, 16)] == ["200 m", "150 m", "50 m", "50 m"]
+    assert [distance_text(m, True) for m in (174, 135, 60, 16)] == ["180 m", "140 m", "60 m", "20 m"]
     drive = Drive([(100, 122)])
     alert = drive.step()
     assert alert.alert_text_1 == "You Steer" and alert.audible_alert == AudibleAlert.prompt and alert.event_type == ET.WARNING
