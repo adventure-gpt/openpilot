@@ -19,12 +19,12 @@ from openpilot.whiskers.policy import comma_servers_allowed, comma_servers_chose
 from openpilot.whiskers.research_modes import PRESETS, NotNow, changed_since, choose, current
 
 
-def ask(text: str, button: str, confirmed: Callable[[], None], cancelled: Callable[[], None] | None = None) -> None:
+def ask(text: str, button: str, confirmed: Callable[[], None], canceled: Callable[[], None] | None = None) -> None:
   def answer(result: DialogResult) -> None:
     if result == DialogResult.CONFIRM:
       confirmed()
-    elif cancelled is not None:
-      cancelled()
+    elif canceled is not None:
+      canceled()
   gui_app.push_widget(ConfirmDialog(text, button, callback=answer))
 
 
