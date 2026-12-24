@@ -23,7 +23,7 @@
     const order = trip.options.map((_, i) => i).filter(i => i !== chosen).concat(chosen);
     for (const i of order) {
       map.append(svg('polyline', { points: trip.options[i].line.map(p => p.join(',')).join(' '), fill: 'none', 'stroke-width': i === chosen ? 14 : 9,
-                                   'stroke-linejoin': 'round', 'stroke-linecap': 'round', style: `stroke: var(${i === chosen ? '--go' : '--line'})` }));
+                                   'stroke-linejoin': 'round', 'stroke-linecap': 'round', style: i === chosen ? 'stroke: var(--go)' : 'stroke: var(--dim); stroke-opacity: .6' }));
     }
     const line = option.line;
     map.append(svg('circle', { cx: line[0][0], cy: line[0][1], r: 17, style: 'fill: var(--text); stroke: var(--card)', 'stroke-width': 6 }));
@@ -41,7 +41,8 @@
       const li = document.createElement('li'); li.style.padding = '10px 0';
       const b = document.createElement('b'); b.textContent = mark.title; if (mark.severe) b.className = 'bad'; li.append(b);
       const d = document.createElement('span'); d.className = 'dim';
-      d.textContent = (mark.distance == null ? '' : `in ${distance(mark.distance)}`) + (mark.source ? `, ${mark.source}` : ''); li.append(d); return li;
+      const where = mark.distance == null ? '' : mark.distance < 100 ? 'from the start' : `in ${distance(mark.distance)}`;
+      d.textContent = [where, mark.source].filter(Boolean).join(', '); li.append(d); return li;
     }));
     const notes = [];
     if (!option.marks.length) notes.push(trip.conditions === 'ok' ? 'No tight turns, severe weather or roadwork found.' : trip.steers ? 'No tight turns found.' : '');

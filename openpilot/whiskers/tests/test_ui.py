@@ -110,6 +110,13 @@ class TestMapInPieces(unittest.TestCase):
   """On the 3X a redraw of the map is spread over several frames of the screen."""
   PLACE = (-71.0655, 42.3550, 30.0, 12.0)
 
+  @classmethod
+  def setUpClass(cls):
+    import raylib_nb as rl
+    if not rl.is_window_ready():
+      rl.init_window(500, 400, "")  # going back to drawing on the screen needs one
+      cls.addClassCleanup(rl.close_window)
+
   def view(self):
     from openpilot.selfdrive.navigation.renderer import MAJOR, STREET, mercator
     from openpilot.selfdrive.ui.whiskers.map_view import MapView

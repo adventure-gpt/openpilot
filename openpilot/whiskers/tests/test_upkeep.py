@@ -117,11 +117,15 @@ from openpilot.whiskers import upkeep
 keeper = upkeep.Upkeep(Params())
 keeper.mind_hangups()
 keeper.tick(False, [])
+ready, tell = os.pipe()
 if child := os.fork():
+  assert os.read(ready, 1) == b"1", "a started process has manager's handler"
   os.kill(child, signal.SIGHUP)
   assert os.waitpid(child, 0)[1] == signal.SIGHUP
   assert Params().get("WhiskersFailedStarts") == 1, "a child counted"
   os.kill(os.getpid(), signal.SIGHUP)
+else:
+  os.write(tell, b"1" if signal.getsignal(signal.SIGHUP) == signal.SIG_DFL else b"0")
 time.sleep(5)
 """
     for _ in range(4):

@@ -66,11 +66,13 @@ class Upkeep:
     manager = os.getpid()
 
     def hangup(signum, frame) -> None:
-      if os.getpid() == manager:  # the processes that manager starts inherit this
+      if os.getpid() == manager:
         self.stopping()
       signal.signal(signum, signal.SIG_DFL)
       os.kill(os.getpid(), signum)
     try:
       signal.signal(signal.SIGHUP, hangup)
+      # the processes that manager starts simply end by it, as they always did
+      os.register_at_fork(after_in_child=lambda: signal.signal(signal.SIGHUP, signal.SIG_DFL))
     except (ValueError, OSError):  # not in the main thread
       cloudlog.exception("can't mind hangups")

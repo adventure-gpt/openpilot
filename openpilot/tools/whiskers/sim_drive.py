@@ -282,7 +282,7 @@ def main() -> int:
   p.add_argument("scenario", help=f"one of {', '.join(SCENARIOS)}, with +Param=value for each setting to choose")
   p.add_argument("--set", dest="settings", action="append", default=[], metavar="Param=value", help="choose a setting for the drive")
   p.add_argument("--startup", type=float, default=120)
-  p.add_argument("--log", type=Path, default=Path("/tmp/whiskers_sim.log"))
+  p.add_argument("--log", type=lambda path: Path(path).resolve(), default=Path("/tmp/whiskers_sim.log"))  # manager runs in another folder
   p.add_argument("--car", choices=("simple", "fitted"), default="simple", help="the Sonata's response: see sonata_model.py")
   p.add_argument("--seed", type=int, help="with --car fitted: one car drawn from the spread between cars")
   p.add_argument("--honda", action="store_true", help="upstream's simulated Honda, without panda's safety code")
