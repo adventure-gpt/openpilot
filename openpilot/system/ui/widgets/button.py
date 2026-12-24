@@ -32,7 +32,7 @@ ACTION_BUTTON_FONT_SIZE = 48
 BUTTON_TEXT_COLOR = {
   ButtonStyle.NORMAL: theme.TEXT,
   ButtonStyle.PRIMARY: theme.ON_CYAN,
-  ButtonStyle.DANGER: theme.TEXT,
+  ButtonStyle.DANGER: rl.WHITE,  # WhiskersPilot: readable on red with every kind of sight
   ButtonStyle.TRANSPARENT: rl.BLACK,
   ButtonStyle.TRANSPARENT_WHITE_TEXT: rl.WHITE,
   ButtonStyle.TRANSPARENT_WHITE_BORDER: theme.TEXT,
