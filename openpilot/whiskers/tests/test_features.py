@@ -30,7 +30,8 @@ class TestList(OpenpilotTestCase):
   def test_defaults(self):
     params = Params()
     for feature in FEATURES:
-      assert params.get_default_value(feature.param) == feature.default, f"{feature.param}: params_keys.h and features.py don't agree"
+      default = params.get_default_value(feature.param)  # manager writes "" as an empty file, which reads as none: it has no default instead
+      assert ("" if default is None else default) == feature.default, f"{feature.param}: params_keys.h and features.py don't agree"
       assert features.value(params, feature.param) == feature.default, feature.param
     assert OFF <= {feature.param for feature in FEATURES if not feature.default}, "something that isn't tried is on by default"
     gentler = {"WhiskersSmoothStops", "WhiskersLongFollow"}  # the operator's choice, 2026-12-24

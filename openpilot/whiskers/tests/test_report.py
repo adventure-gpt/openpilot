@@ -461,7 +461,8 @@ class TestReport(DesktopTest):
   def test_a_page(self):
     self.make_drive()
     page = self.page()
-    for expected in ("You braked", "Bookmark", "WhiskersPilot drove", "abc1234", "WhiskersStopAhead", "data:video/mp4;base64,"):
+    pictures = ("data:video/mp4;base64,",) if drive_files.ffmpeg() else ()
+    for expected in ("You braked", "Bookmark", "WhiskersPilot drove", "abc1234", "WhiskersStopAhead", *pictures):
       assert expected in page, expected
     assert "hidden (blind comparison)" in page and "32.73141" not in page and "<svg" in page
     assert A in (self.lab / "out" / "index.html").read_text(encoding="utf-8")

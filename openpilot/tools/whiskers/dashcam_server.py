@@ -141,4 +141,5 @@ def main():
     sys.stdout.buffer.flush()
 
 
-main()
+if __name__ == "__main__":  # also through exec, as dashcam_sync.py starts it
+  main()

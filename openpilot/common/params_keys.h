@@ -167,7 +167,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersCommaRemote", {PERSISTENT, BOOL, "0"}},
     {"WhiskersCommaAccount", {PERSISTENT, BOOL, "0"}},
     {"WhiskersCommaGps", {PERSISTENT, BOOL, "0"}},
-    {"WhiskersCommaActive", {PERSISTENT, STRING, ""}},  // the uses that took effect: only manager turns them on, when it starts
+    {"WhiskersCommaActive", {PERSISTENT, STRING}},  // the uses that took effect: only manager turns them on, when it starts
     {"WhiskersShadowDm", {PERSISTENT, BOOL, "0"}},  // with driver monitoring off, log what it would have seen and done
     {"WhiskersResearch", {PERSISTENT, STRING}},  // the research preset in use; see whiskers/research_modes.py
     {"WhiskersResearchSaved", {PERSISTENT, JSON}},  // what its settings were before
@@ -219,7 +219,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersDriveSummary", {PERSISTENT, BOOL, "1"}},
     {"WhiskersAutoClip", {PERSISTENT, BOOL, "1"}},
     {"WhiskersWheelBookmark", {PERSISTENT, BOOL, "1"}},
-    {"WhiskersBlindTest", {PERSISTENT, STRING, ""}},
+    {"WhiskersBlindTest", {PERSISTENT, STRING}},
     {"WhiskersSettingsBackup", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSafeStart", {PERSISTENT, BOOL, "1"}},
     {"WhiskersPhoneSettings", {PERSISTENT, BOOL, "1"}},
