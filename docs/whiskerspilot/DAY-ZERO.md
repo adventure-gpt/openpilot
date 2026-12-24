@@ -261,6 +261,40 @@ python openpilot/tools/whiskers/lab/pull_drives.py --host <address>
 Tell Claude the time something happened and what you expected. How the device was set up is in the recording. To see that yourself, or to make
 drives for comparisons: [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md).
 
+## 13. The other features, one at a time
+
+None of these has been in a car. Every one has its own switch in Settings, Whiskers, and all of them are listed in [FEATURES.md](FEATURES.md). Change one
+thing per drive, or nobody can tell what did it.
+
+**Already on in your first drives.** They only show or say something. If one is wrong or annoying, turn it off and tell Claude the time:
+
+- [ ] Distance to the car ahead: is it about right, and does it say radar or camera?
+- [ ] Blind spot marks appear with a car beside you, and on the correct side.
+- [ ] Outside temperature is the same as on the dash. The tire line appears only for a low tire.
+- [ ] The path turns amber when WhiskersPilot slows down, striped red when it stops.
+- [ ] The lane-keeping button on the wheel sets a bookmark. Does the car also switch its own lane keeping?
+- [ ] "Car ahead has left" chimes once when the car in front drives off, and not when it creeps.
+- [ ] Spoken directions come early enough, are clear, and aren't too loud. An alert cuts them off.
+- [ ] The summary on the home screen after a drive fits what happened.
+- [ ] With a map details file ([MAP-DETAILS.md](MAP-DETAILS.md)): the speed limit fits the signs, and "Stop Ahead" comes when you approach a stop sign too
+      fast. It is silent where the map has no sign: never wait for it.
+
+**Then, if you want them, in this order.** Each needs the ones before it to have gone well:
+
+1. Comfort, after drive 2: **Relaxed Follows Farther**, then **Smoother Stops**. Follow a car through slow traffic, foot over the brake. It must still
+   stop at the usual distance. **Blind Comparison** then lets you judge them without knowing which one is on.
+2. **Slow Down for Curves on the Map**, on a ramp you know, with a destination set. It must slow before the ramp, and not on the straight road beside it.
+3. **Ease Off When Steering Is at Its Limit**, and **Pause Steering on Signal**: at a corner, signal, steer yourself, and check that the steering comes
+   back a second after the signal ends.
+4. **Learned Steering**: the same quiet curves with it off and on, at 20 to 40 mph. If it weaves, turn it off.
+5. **Are You There?**, then on an empty road **Stop if Nobody Answers**, with somebody watching the traffic behind. Don't answer the question: it asks, asks
+   you to take over, then brakes gently to a stop in its lane. Any touch has to end it. The hazard lights stay off, so do this only where nobody follows.
+6. **Early Slowdown for Stopped Cars**, only once the radar is known to report objects. Note every slowdown that had no reason.
+7. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
+
+**Work the Car's Own Cruise Control** and **Keep Steering After Braking** can't be turned on. They need a change to panda's safety code that you haven't
+approved: [PANDA-OPTIONS.md](PANDA-OPTIONS.md).
+
 ## What it can't do
 
 From simulation of this car's planner, control loop and limits (`openpilot/tools/whiskers/lead_scenarios.py`):
