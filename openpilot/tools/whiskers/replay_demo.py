@@ -107,7 +107,7 @@ def ui_messages(drive: Drive, longitudinal: bool, state: str) -> list[tuple[floa
   if engagement is not None:
     for at in drive.times:
       out.append((at, "selfdriveState", selfdrive_state(engagement).to_bytes()))
-  return out
+  return inputs.from_the_start(out)
 
 
 def selfdrive_state(engagement: inputs.Engagement, alert: tuple[str, str] | None = None):
@@ -608,6 +608,7 @@ def render(job: dict) -> dict:
       step(first, still=True)
       time.sleep(0.05)
 
+  assert ui_state.started, "the screen never went to driving"
   lines = inputs.caption(variant, engagement_choice=job["state"], inferred=job["inferred"], longitudinal=longitudinal, sample=job["sample"])
   banner = caption_strip(gui_app.width, lines)
   findings: list[checks.Finding] = []

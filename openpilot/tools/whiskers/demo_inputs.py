@@ -87,6 +87,16 @@ def frame_times(stamps: dict[int, float], count: int, fps: int = FPS) -> list[fl
   return out
 
 
+def from_the_start(messages: list[tuple[float, str, bytes]]) -> list[tuple[float, str, bytes]]:
+  """With each service's first message also at the start. A log's first deviceState can come after the first picture,
+  and until then the screen would still be the parked one."""
+  first: dict[str, tuple[float, bytes]] = {}
+  for at, service, dat in messages:
+    if service not in first or at < first[service][0]:
+      first[service] = (at, dat)
+  return messages + [(0.0, service, dat) for service, (at, dat) in first.items() if at > 0]
+
+
 class Timeline:
   """Messages of some services in time order, asked for by moment: a service's latest, and whether it is new since the last asking."""
 

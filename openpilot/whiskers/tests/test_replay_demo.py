@@ -60,6 +60,12 @@ class TestSelection(unittest.TestCase):
     with self.assertRaises(ValueError):
       inputs.frame_times({1500: 1.0}, 1200)
 
+  def test_every_service_is_there_at_the_first_picture(self):
+    messages = [(-0.1, "carState", b"a"), (0.4, "deviceState", b"b"), (0.9, "deviceState", b"c")]
+    timeline = inputs.Timeline(inputs.from_the_start(messages))
+    assert (timeline.at("carState", 0.0), timeline.at("deviceState", 0.0), timeline.at("deviceState", 1.0)) == (b"a", b"b", b"c")
+    assert len(inputs.from_the_start(messages)) == 4, "only what came late is repeated"
+
   def test_timeline_gives_the_latest_and_new_once(self):
     timeline = inputs.Timeline([(2.0, "gps", b"b"), (1.0, "gps", b"a"), (1.5, "car", b"c")])
     assert timeline.services == ["car", "gps"]
