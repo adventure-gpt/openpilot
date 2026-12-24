@@ -61,7 +61,7 @@ class TestMerge(unittest.TestCase):
     self.assertEqual(self.git(self.upstream, "rev-parse", "HEAD"), before, "nothing is pushed")
     text, ok = trial.page(self.out, GREEN)
     self.assertTrue(ok, text)
-    self.assertIn("AGNOS stays 20.8", text)
+    assert "AGNOS stays 20.8" in text
     self.assertFalse(trial.page(self.out, {**GREEN, "tests": "failure"})[1])
     self.assertFalse(trial.page(self.out, {**GREEN, "replay": ""})[1], "a step that didn't run isn't a pass")
 
@@ -74,11 +74,11 @@ class TestMerge(unittest.TestCase):
     self.commit(self.fork, "ours")
     r = self.merge()
     self.assertEqual(r["conflicts"], ["a.py"])
-    self.assertIn("openpilot/system/new.py", r["new_network"])
+    assert "openpilot/system/new.py" in r["new_network"]
     text, ok = trial.page(self.out, {})
     self.assertFalse(ok)
     for words in ("1 conflicts", "a.py", "20.8 -> 21", "NOT tested on a 3X", "openpilot/system/new.py", "api.commadotai.com", "Build: skipped"):
-      self.assertIn(words, text)
+      assert words in text, words
 
   def test_opendbc(self):
     """Our opendbc is a fork: upstream's new pointer is merged into ours, inside the submodule."""
@@ -123,12 +123,12 @@ class TestPC(unittest.TestCase):
     with mock.patch.object(trial, "gh", gh):
       text, ok = trial.run("whiskerspilot", "master", sleep=lambda _: None)
     self.assertTrue(ok and "all good" in text and "the run" in text)
-    self.assertIn("123", calls[-1])
+    assert "123" in calls[-1]
 
   def test_the_workflow_never_pushes(self):
     text = (Path(BASEDIR) / ".github/workflows/upstream-trial.yml").read_text()
-    self.assertIn("contents: read", text)
-    self.assertIn("persist-credentials: false", text)
+    assert "contents: read" in text
+    assert "persist-credentials: false" in text
     self.assertIsNone(re.search(r"git .*\bpush\b|contents: write|secrets\.", text))
 
 
