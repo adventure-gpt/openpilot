@@ -188,10 +188,12 @@ def main() -> int:
     with running(NavServer(("127.0.0.1", 0), params)) as phone:
       signed_in = f"{phone}/#{get_token(params)}"
       shot("phone_not_paired", phone, "Not connected")
-      shot("phone_no_route", signed_in, "Where to?")
+      shot("phone_navigation_off", signed_in, "Where to?")
       for i, name in enumerate(("San Diego Zoo", "A Place with a Name That Goes On and On, Longer than Any Line", "Balboa Park")):
         destinations.set_destination(params, destinations.make_place(32.73 + i / 50, -117.14, name, "2920 Zoo Drive, San Diego, California"))
       destinations.set_favorite(params, "home", destinations.make_place(32.75, -117.17, "Home", ""))
+      shot("phone_navigation_off_with_destination", signed_in, "Navigation is turned off on the device")
+      params.put_bool("NavigationEnabled", True, block=True)
       trip, _ = example_trip(params, Path(folder))
       with patch.object(trip_preview, "preview", lambda *a, **kw: trip):
         for width, dark in ((SMALL, False), (PHONE, True)):

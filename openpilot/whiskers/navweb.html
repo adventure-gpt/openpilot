@@ -141,7 +141,7 @@ function render() {
       (!(model && model.routeConditioned) ? 'Map and directions only.' : model.steering ? 'WhiskersPilot is following the route.' : 'Ready to follow the route.');
   } else {
     $('state').textContent = 'Destination set'; $('title').textContent = label(destination);
-    $('detail').textContent = route && route.state === 'error' ? `No route: ${route.errors.join('; ')}` : 'The route starts when the car is on and has a GPS fix.';
+    $('detail').textContent = !enabled ? 'Navigation is turned off on the device.' : route && route.state === 'error' ? `No route: ${route.errors.join('; ')}` : 'The route starts when the car is on and has a GPS fix.';
   }
   $('favorites').replaceChildren(...['home', 'work'].filter(s => favorites[s]).map(s => {
     const b = document.createElement('button'); b.textContent = s === 'home' ? 'Home' : 'Work'; b.title = label(favorites[s]); b.onclick = () => go(favorites[s]); return b;

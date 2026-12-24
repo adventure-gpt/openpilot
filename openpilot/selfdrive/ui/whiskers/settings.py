@@ -89,6 +89,8 @@ class NavigationLayout(Widget):
     return display_text(destinations.label(current)) if current else tr("No Destination")
 
   def _destination_description(self) -> str:
+    if not ui_state.navigation_enabled:
+      return tr("Navigation is off. Its switch is further down on this page.")
     status = ui_state.nav_status
     if ui_state.nav_destination_set and status and status.get('state') == 'error':
       return tr("No route: ") + display_text('; '.join(status.get('errors') or []))

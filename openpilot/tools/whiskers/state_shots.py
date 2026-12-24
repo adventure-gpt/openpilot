@@ -170,13 +170,27 @@ def check_modem(stage) -> None:
 
 def check_without_navigation(stage) -> None:
   """The home screen of someone who turned the navigation off, and the summary of a drive with one of everything."""
+  from openpilot.selfdrive.navigation import destinations
+  from openpilot.selfdrive.ui.layouts.settings.settings import PanelType
   from openpilot.selfdrive.ui.ui_state import ui_state
+  from openpilot.selfdrive.ui.whiskers.settings import WhiskersTab
   from openpilot.whiskers import drive_summary
   params = stage.params
   params.put_bool("NavigationEnabled", False, block=True)
   ui_state.update_params()
   stage.shot_home("home_no_navigation")
   assert stage.home._drives_card.rect.width > 1500, "the drives alone fill the screen"
+  destinations.set_destination(params, destinations.make_place(32.73, -117.15, "Balboa Park", "San Diego, California"))
+  ui_state.update_params()
+  stage.layout.open_settings(PanelType.WHISKERS)
+  stage.whiskers.set_tab(WhiskersTab.NAVIGATION)
+  tab = stage.whiskers.tabs[WhiskersTab.NAVIGATION]
+  tab._destination._set_description_visible(True)
+  stage.shot("settings_navigation_off")
+  tab._destination._set_description_visible(False)
+  assert "Navigation is off" in tab._destination.description, "a route wouldn't start"
+  destinations.clear_destination(params)
+  stage.layout._set_mode_for_state()
   params.put(drive_summary.PARAM, SUMMARY | {"stops": 1, "takeovers": {"brake": 1}, "hardBraking": {"driver": 1}, "warnings": {"fcw": 1}, "notes": 1,
                                              "momentsKept": 1}, block=True)
   stage.shot_home("home_no_navigation_last_drive")
