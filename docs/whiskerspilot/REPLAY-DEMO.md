@@ -9,8 +9,8 @@ GitHub builds openpilot and runs the demo; you download the result. It takes abo
 With `-f demo_args="--no-infer"` it takes about 15 minutes and shows the model output the car logged, which never saw a route.
 
 ```
-gh workflow run whiskers-ci.yml -R adventure-gpt/openpilot --ref whiskerspilot-replay -f demo=true -f tests=test_replay_demo
-gh run list -R adventure-gpt/openpilot --workflow whiskers-ci.yml --branch whiskerspilot-replay -L 1
+gh workflow run whiskers-ci.yml -R adventure-gpt/openpilot --ref whiskerspilot -f demo=true -f tests=test_replay_demo
+gh run list -R adventure-gpt/openpilot --workflow whiskers-ci.yml --branch whiskerspilot -L 1
 gh run download <run id> -R adventure-gpt/openpilot -n replay-demo -D replay-demo
 ```
 

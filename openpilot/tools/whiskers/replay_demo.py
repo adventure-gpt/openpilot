@@ -864,7 +864,7 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
   p.add_argument("--navigation", action=argparse.BooleanOptionalAction, default=None, help="only with, or only without (default: both)")
   p.add_argument("--state", choices=inputs.STATES, default="engaged", help="what selfdriveState says; 'recorded' keeps the drive's own")
   p.add_argument("--setting", action="append", default=[], metavar="NAME=on|off", help="switch a setting, such as WhiskersNightScreen=on")
-  p.add_argument("--longitudinal", action=argparse.BooleanOptionalAction, default=True, help="show the screen as with openpilot longitudinal")
+  p.add_argument("--longitudinal", action=argparse.BooleanOptionalAction, default=True, help="show the screen as with WhiskersPilot longitudinal")
   p.add_argument("--infer", action=argparse.BooleanOptionalAction, default=True,
                  help="run modeld on the frames; --no-infer shows the recorded model output, which never saw a route")
   p.add_argument("--drive", type=Path, help="a segment folder with rlog.zst, fcamera.hevc and ecamera.hevc (default: the public sample)")
@@ -976,7 +976,7 @@ def main(argv: list[str] | None = None) -> int:
   report = {"verdict": "FAIL" if any(not c["ok"] for c in result["checks"]) else checks.verdict(findings),
             "inputs": {"drive": inputs.SAMPLE_URL if sample else str(folder), "frames shown": f"{frames.start} to {frames.stop} at {inputs.FPS} fps",
                        "destination": str(destination) if "on" in wanted else "none", "route": route_source, "map": tiles or "none",
-                       "selfdriveState": args.state, "openpilot longitudinal": args.longitudinal,
+                       "selfdriveState": args.state, "WhiskersPilot longitudinal": args.longitudinal,
                        "settings changed": ", ".join(f"{name} {'on' if value else 'off'}" for name, value in settings.items()),
                        "model output": "modeld run on the frames" if args.infer else "recorded"},
             "checks": result["checks"], "findings": [dict(f.as_dict(), frames=n) for f, n in findings],

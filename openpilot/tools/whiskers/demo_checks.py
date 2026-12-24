@@ -76,6 +76,11 @@ def overlaps(boxes: list[TextBox]) -> list[tuple[TextBox, TextBox]]:
   return found
 
 
+def edges(boxes: list[TextBox]) -> set[int]:
+  """The indexes of outlines and shadows: the same text is drawn over them afterwards. Only the text on top has to stand out."""
+  return {i for i, a in enumerate(boxes) if any(a.text == b.text and overlap_share(a, b) > OVERLAP_SHARE for b in boxes[i + 1:])}
+
+
 def luminance(rgb) -> float:
   c = np.asarray(rgb, dtype=np.float64) / 255
   linear = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
@@ -103,13 +108,14 @@ def contrast(box: TextBox, background: np.ndarray) -> float | None:
 def check_texts(boxes: list[TextBox], size: tuple[int, int], where: str, background: np.ndarray | None = None) -> list[Finding]:
   width, height = size
   out = []
-  for box in boxes:
+  behind = edges(boxes)
+  for i, box in enumerate(boxes):
     if clipped(box, (width, height)):
       place = f"x={box.x:.0f}, y={box.y:.0f}, {box.width:.0f}x{box.height:.0f}"
       out.append(Finding("clipped", "fail", f"{where}: '{box.text}' reaches past its area at {place}"))
     if shortened(box):
       out.append(Finding("shortened", "note", f"{where}: '{box.text}' is shortened to fit"))
-    value = None if background is None else contrast(box, background)
+    value = None if background is None or i in behind else contrast(box, background)
     needed = MIN_LARGE_CONTRAST if box.height >= LARGE_TEXT else MIN_SMALL_CONTRAST
     if value is not None and value < needed and box.text.strip():
       out.append(Finding("contrast", "note", f"{where}: '{box.text}' has {value:.1f}:1 against its background in places (want {needed}:1)"))

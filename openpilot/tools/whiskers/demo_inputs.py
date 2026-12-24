@@ -205,8 +205,8 @@ def caption(variant: str, *, engagement_choice: str, inferred: bool, longitudina
     first = "NAVIGATION ON: route and map only, the model did not see them (recorded model output)"
   pretend = []
   if engagement_choice != "recorded":
-    pretend.append({"engaged": "openpilot engaged", "disengaged": "openpilot disengaged", "override": "a driver override"}[engagement_choice])
+    pretend.append({"engaged": "WhiskersPilot engaged", "disengaged": "WhiskersPilot disengaged", "override": "a driver override"}[engagement_choice])
   if longitudinal:
-    pretend.append("openpilot longitudinal")
+    pretend.append("WhiskersPilot longitudinal")
   second = f"Footage: {footage}. " + (("Simulated: " + ", ".join(pretend) + ". ") if pretend else "") + "Not a WhiskersPilot road test."
   return first, second
