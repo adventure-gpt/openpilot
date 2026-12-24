@@ -1,9 +1,9 @@
 """WhiskersPilot's look, in one place.
 
 The colors come from the artwork: a night-blue scene lit in cyan from the left and in magenta from the right. Cyan marks what can be touched or
-is chosen. Magenta is only the brand's accent, in the artwork and in brand_line(). Green, amber and red keep their meaning from upstream
-(driving, attention, danger) and are used for nothing else. Upstream's widgets take their colors from here, so an upstream sync only has to
-keep a few constants.
+is chosen. Magenta is only the brand's accent, in the artwork, in brand_line() and in ENGAGED_LINE. Green, amber and red keep their meaning from
+upstream (driving, attention, danger) and are used for nothing else. Upstream's widgets take their colors from here, so an upstream sync only has
+to keep a few constants.
 """
 from __future__ import annotations
 
@@ -30,6 +30,8 @@ GREEN = rl.Color(62, 226, 122, 255)
 AMBER = rl.Color(255, 196, 84, 255)
 RED = rl.Color(222, 48, 66, 255)
 RED_PRESSED = rl.Color(244, 78, 94, 255)
+
+ENGAGED_LINE = (CYAN, MAGENTA)  # around the camera while engaged, from left to right; for green to cyan: (GREEN, CYAN)
 
 RADIUS = 32
 

@@ -1,3 +1,4 @@
+import functools
 import numpy as np
 import raylib_nb as rl
 from openpilot.cereal import log
@@ -10,8 +11,10 @@ from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer
 from openpilot.selfdrive.ui.onroad.model_renderer import ModelRenderer
 from openpilot.selfdrive.ui.onroad.cameraview import CameraView
 from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.lib.polygon import Gradient, draw_polygon
 from openpilot.common.transformations.camera import DEVICE_CAMERAS, DeviceCameraConfig, view_frame_from_device_frame
 from openpilot.common.transformations.orientation import rot_from_euler
+from openpilot.whiskers import theme
 
 OpState = log.SelfdriveState.OpenpilotState
 CALIBRATED = log.ExtrinsicsCalibration.Status.calibrated
@@ -22,12 +25,31 @@ DEFAULT_DEVICE_CAMERA = DEVICE_CAMERAS["tici", "ar0231"]
 BORDER_COLORS = {
   UIStatus.DISENGAGED: rl.Color(0x12, 0x28, 0x39, 0xFF),  # Blue for disengaged state
   UIStatus.OVERRIDE: rl.Color(0x89, 0x92, 0x8D, 0xFF),  # Gray for override state
-  UIStatus.ENGAGED: rl.Color(0x16, 0x7F, 0x40, 0xFF),  # Green for engaged state
+  UIStatus.ENGAGED: rl.Color(0x16, 0x7F, 0x40, 0xFF),  # Green for engaged state, but not here: see ENGAGED_GRADIENT
 }
+
+BORDER_ROUNDNESS = 0.12
+# WhiskersPilot: engaged is a line from the first color at the left to the second at the right. draw_polygon's start is where the last color goes
+ENGAGED_GRADIENT = Gradient(start=(1.0, 0.0), end=(0.0, 0.0), colors=list(theme.ENGAGED_LINE), stops=[])
+ENGAGED_LINE_WIDTH = 16  # of the border's UI_BORDER_SIZE, next to the camera; the rest stays black
 
 WIDE_CAM_MAX_SPEED = 5.0  # m/s (11 mph)
 ROAD_CAM_MIN_SPEED = 10.0  # m/s (22 mph)
 INF_POINT = np.array([1000.0, 0.0, 0.0])
+
+
+@functools.lru_cache(maxsize=4)
+def rounded_outline(x: float, y: float, width: float, height: float, radius: float, thickness: float) -> np.ndarray:
+  """One polygon for a line of this thickness around a rounded rectangle: around the outside, and back along the inside."""
+  angles = np.radians(np.arange(180, 541, 5))  # from the left side over the top, clockwise on the screen
+  directions = np.stack([np.cos(angles), np.sin(angles)], axis=1)
+  # every corner has its own center, and the angle between two corners belongs to both
+  corners = np.array([(x + radius, y + radius), (x + width - radius, y + radius),
+                      (x + width - radius, y + height - radius), (x + radius, y + height - radius)])
+  directions = np.concatenate([directions[i * 18:i * 18 + 19] for i in range(4)])
+  centers = np.repeat(corners, 19, axis=0)
+  directions, centers = np.concatenate([directions, directions[:1]]), np.concatenate([centers, centers[:1]])
+  return np.concatenate([centers + (radius + thickness) * directions, (centers + radius * directions)[::-1]]).astype(np.float32)
 
 
 class AugmentedRoadView(CameraView):
@@ -103,11 +125,22 @@ class AugmentedRoadView(CameraView):
 
   def _draw_border(self, rect: rl.Rectangle):
     rl.draw_rectangle_lines_ex(rect, UI_BORDER_SIZE, rl.BLACK)
-    border_roundness = 0.12
-    border_color = BORDER_COLORS.get(ui_state.status, BORDER_COLORS[UIStatus.DISENGAGED])
     border_rect = rl.Rectangle(rect.x + UI_BORDER_SIZE, rect.y + UI_BORDER_SIZE,
                                rect.width - 2 * UI_BORDER_SIZE, rect.height - 2 * UI_BORDER_SIZE)
-    rl.draw_rectangle_rounded_lines_ex(border_rect, border_roundness, 10, UI_BORDER_SIZE, border_color)
+    if ui_state.status == UIStatus.ENGAGED:
+      self._draw_engaged_line(rect, border_rect)
+      return
+    border_color = BORDER_COLORS.get(ui_state.status, BORDER_COLORS[UIStatus.DISENGAGED])
+    rl.draw_rectangle_rounded_lines_ex(border_rect, BORDER_ROUNDNESS, 10, UI_BORDER_SIZE, border_color)
+
+  @staticmethod
+  def _draw_engaged_line(rect: rl.Rectangle, camera: rl.Rectangle):
+    # black behind it in the shape of the other states' border, so the camera's square corners don't stick out
+    rl.draw_rectangle_rounded_lines_ex(camera, BORDER_ROUNDNESS, 10, UI_BORDER_SIZE, rl.BLACK)
+    radius = BORDER_ROUNDNESS * min(camera.width, camera.height) / 2
+    # from one pixel inside: the black covers that much of the camera at the right and the bottom, and would show as a gap
+    outline = rounded_outline(camera.x + 1, camera.y + 1, camera.width - 2, camera.height - 2, radius - 1, ENGAGED_LINE_WIDTH + 1)
+    draw_polygon(rect, outline, gradient=ENGAGED_GRADIENT)
 
   def _switch_stream_if_needed(self, sm):
     if sm['carParams'].openpilotLongitudinalControl and WIDE_CAM in self.available_streams:
