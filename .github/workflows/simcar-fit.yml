@@ -1,0 +1,85 @@
+name: simcar-fit
+
+# Fits the simulated Sonata and compares steering models on public data (openpilot/tools/whiskers/simcar_*.py).
+# The data is downloaded and decoded here, never on a developer's PC. Only this branch starts it.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - whiskerspilot-simcar
+    paths:
+      - .github/workflows/simcar-fit.yml
+      - openpilot/tools/whiskers/simcar_*
+
+permissions:
+  contents: read
+
+jobs:
+  segments:
+    name: segments ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v5
+        id: cache
+        with:
+          path: simcar-out
+          key: simcar-segments-${{ matrix.shard }}-${{ hashFiles('openpilot/tools/whiskers/simcar_data.py') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git submodule update --init --depth 1 opendbc_repo
+          pip install -q numpy pycapnp zstandard
+          python openpilot/tools/whiskers/simcar_data.py segments simcar-out ${{ matrix.shard }} 10
+      - uses: actions/upload-artifact@v7
+        with:
+          name: segments-${{ matrix.shard }}
+          path: simcar-out
+          retention-days: 3
+
+  steering:
+    name: steering ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v5
+        id: cache
+        with:
+          path: simcar-out
+          key: simcar-steering-${{ matrix.shard }}-${{ hashFiles('openpilot/tools/whiskers/simcar_data.py') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          pip install -q numpy pandas
+          python openpilot/tools/whiskers/simcar_data.py steering simcar-out ${{ matrix.shard }} 4
+      - uses: actions/upload-artifact@v7
+        with:
+          name: steering-${{ matrix.shard }}
+          path: simcar-out
+          retention-days: 3
+
+  fit:
+    needs: [segments, steering]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: data
+          merge-multiple: true
+      - run: |
+          pip install -q numpy scipy
+          python openpilot/tools/whiskers/simcar_fit.py data results
+      - uses: actions/upload-artifact@v7
+        with:
+          name: simcar-results
+          path: results

@@ -112,7 +112,7 @@ def put_setting(params: Params, setting: str) -> None:
 
 
 def drive(name: str, startup: float, log: Path, honda: bool = False, strong_braking: bool = False, radar: str = "stock", points: bool = True,
-          settings: tuple[str, ...] = ()) -> dict:
+          settings: tuple[str, ...] = (), car_model: str = "simple", seed: int | None = None) -> dict:
   from openpilot.tools.sim.bridge.common import QueueMessageType
   from openpilot.tools.whiskers.simple_world import Road, SimpleBridge
   scenario = SCENARIOS[name]
@@ -138,7 +138,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   if "route" in scenario:
     os.environ["BLOCK"] += ",navd,mapsd"  # simple_world.py speaks for navd
   out = open(log, "wb")
-  bridge = SimpleBridge(sonata=not honda, radar_wiring=radar, radar_points=points,
+  bridge = SimpleBridge(sonata=not honda, radar_wiring=radar, radar_points=points, car_model=car_model, seed=seed,
                         **(scenario | {"road": Road(scenario["road"]), "trace": str(log.with_suffix(".trace"))}))
   manager = subprocess.Popen(["./launch_openpilot.sh"], cwd=SIM_DIR, stdout=out, stderr=subprocess.STDOUT, start_new_session=True,
                              env=os.environ | {"FINGERPRINT": "HONDA_CIVIC_2022" if honda else "HYUNDAI_SONATA"})
@@ -283,6 +283,8 @@ def main() -> int:
   p.add_argument("--set", dest="settings", action="append", default=[], metavar="Param=value", help="choose a setting for the drive")
   p.add_argument("--startup", type=float, default=120)
   p.add_argument("--log", type=Path, default=Path("/tmp/whiskers_sim.log"))
+  p.add_argument("--car", choices=("simple", "fitted"), default="simple", help="the Sonata's response: see sonata_model.py")
+  p.add_argument("--seed", type=int, help="with --car fitted: one car drawn from the spread between cars")
   p.add_argument("--honda", action="store_true", help="upstream's simulated Honda, without panda's safety code")
   p.add_argument("--strong-braking", action="store_true", help="Stronger Emergency Braking on")
   p.add_argument("--radar", choices=("stock", "gateway", "camera"), default="stock",
@@ -301,7 +303,7 @@ def main() -> int:
     return max(both_ways(args.log))
   with OpenpilotPrefix():
     result = drive(name, args.startup, args.log, args.honda, args.strong_braking or name in BRAKE_TESTS, args.radar, points == "on",
-                   (*chosen, *args.settings))
+                   (*chosen, *args.settings), args.car, args.seed)
   print(json.dumps(result, indent=2))
   end = result["drive"]
   panda = end.get("car") or {}
