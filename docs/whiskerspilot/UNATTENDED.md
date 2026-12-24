@@ -73,6 +73,11 @@ sudo systemctl start comma
 
 SSH belongs to the operating system, not to WhiskersPilot. It works while WhiskersPilot is stopped, broken or being replaced.
 
+**Wi-Fi does not.** Since the upstream merge of 2026-12-23, WhiskersPilot's `networkd` handles Wi-Fi and Ethernet, and NetworkManager is off until the
+next boot. So the trial also watches the network: if the 3X was on Wi-Fi before a deploy and isn't 90 seconds after the new version runs, it goes back
+and restarts the device, which brings NetworkManager back. Going back to a version without `networkd` restarts the device for the same reason. Tested
+with stand-ins only. **Watch the first deploy of this merge**: the Wi-Fi drops while `networkd` takes over, and the address may change.
+
 ## Clean reinstall
 
 `reset` gives the result of a factory reset and a new installation, without the reset screen, the setup or the terms:
