@@ -141,12 +141,13 @@ class TestArtwork(unittest.TestCase):
 
 class TestScreens(unittest.TestCase):
   def test_every_screen_renders(self):
-    with tempfile.TemporaryDirectory() as out:
+    with tempfile.TemporaryDirectory() as folder:
+      out = os.environ.get("WHISKERS_UI_SHOTS", folder)  # to look at them afterwards
       env = os.environ | {"RAYLIB_BACKEND": "headless"}
       run = subprocess.run([sys.executable, os.path.join(BASEDIR, "openpilot/tools/whiskers/ui_shots.py"), out], env=env, capture_output=True, text=True,
-                           timeout=120)
+                           timeout=300)
       assert run.returncode == 0, run.stderr[-3000:]
-      assert len(list(Path(out).glob("*.png"))) >= 39
+      assert len(list(Path(out).glob("*.png"))) >= 50
 
 
 if __name__ == "__main__":

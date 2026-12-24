@@ -136,6 +136,7 @@ jobs:
           path: /tmp/scons_cache
           key: scons-${{ github.ref_name }}-${{ github.sha }}
       - run: tools/op.sh build
+      - run: uv pip install opencv-python-headless  # only the simulated camera needs it
       - name: Drive
         env:
           SCENARIO: ${{ matrix.scenario }}
@@ -196,17 +197,10 @@ jobs:
       - uses: actions/checkout@v7
       - run: ./tools/op.sh setup
       - run: scripts/lint/lint.sh --skip ty
-
-  types:
-    name: types (report only)
-    if: github.event_name == 'push' || inputs.lint
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    continue-on-error: true  # the lab's packages aren't installed here, and older code has findings
-    steps:
-      - uses: actions/checkout@v7
-      - run: ./tools/op.sh setup
-      - run: ty check openpilot --output-format concise | tail -150
+      - name: Types, only to read  # the lab's packages aren't installed here, and older code has findings
+        if: always()
+        continue-on-error: true
+        run: ty check openpilot --output-format concise | tail -150
 
   upstream_tests:
     name: upstream's unit tests
