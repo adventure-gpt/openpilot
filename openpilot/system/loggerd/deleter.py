@@ -5,7 +5,7 @@ import threading
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.swaglog import cloudlog
 from openpilot.system.loggerd.config import get_available_bytes, get_available_percent
-from openpilot.system.loggerd.uploader import listdir_by_creation
+from openpilot.system.loggerd.uploader import clear_locks, listdir_by_creation
 from openpilot.system.loggerd.xattr_cache import getxattr
 from openpilot.whiskers.recordings import NeverUpload
 
@@ -81,6 +81,8 @@ def deleter_thread(exit_event: threading.Event):
 
 
 def main():
+  if os.path.isdir(Paths.log_root()):
+    clear_locks(Paths.log_root())  # WhiskersPilot: left by a power cut. The uploader, which never runs here, did it
   deleter_thread(threading.Event())
 
 

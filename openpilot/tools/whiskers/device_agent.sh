@@ -318,6 +318,8 @@ reset_data() {  # <keep settings> <erase recordings and maps>
   for name in "${ACCESS[@]}" HasAcceptedTerms; do  # the terms stay accepted if they were
     if [ -s "$PARAMS/d/$name" ]; then cp "$PARAMS/d/$name" "$fresh/$name"; fi
   done
+  # Drives are numbered, and the lowest numbers are deleted first when space runs low. Starting over would make the new drives the oldest
+  if [ "$2" != 1 ] && [ -s "$PARAMS/d/RouteCount" ]; then cp "$PARAMS/d/RouteCount" "$fresh/RouteCount"; fi
   ln -s "$fresh" "$PARAMS/d.new"
   if [ -d "$PARAMS/d" ] && [ ! -L "$PARAMS/d" ]; then mv "$PARAMS/d" "$PARAMS/d.old"; fi
   mv -fT "$PARAMS/d.new" "$PARAMS/d"
