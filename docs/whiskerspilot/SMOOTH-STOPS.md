@@ -1,0 +1,38 @@
+# Smoother stops
+
+Settings, Whiskers, Driving, **Smoother Stops**. Off by default. Only for the Sonata with WhiskersPilot's gas and brake. **Never tried on a car.**
+
+## What it does
+
+openpilot holds about the same braking until the car stands, so the body dips and settles. In public logs of this car, openpilot's stops end at
+a median of 0.6 m/s² of braking, and one in ten at 0.8 or more.
+
+With the setting on, three things change in the request that goes to the car (`openpilot/whiskers/smooth_stops.py`, run by controlsd):
+
+- **Below 2 m/s (4.5 mph)** the braking is let off toward 0.4 m/s² as the car comes to a stop.
+- **Braking builds gradually** in those last meters, so letting off isn't followed by a second lurch. Once standing, the brakes build up to what
+  holds the car.
+- **Starting off** behind a car, the push builds at 1.5 m/s³ at most. This never brakes less, it only accelerates a little later.
+
+The planner is unchanged and sees what the car does.
+
+## When it keeps its hands off
+
+It passes the request through at once, and for the rest of that stop, when the plan or the request is 2 m/s² or more of braking, the forward
+collision warning is up, the car ahead is closer than 4 m or would be reached within 3 s, or nothing fresh is known about the car ahead. It never
+asks for more braking than openpilot does.
+
+## What it costs
+
+Letting off lengthens the stop. The shaper counts what it adds, including what is still to come at the current speed, and stops softening at
+0.25 m. The test (`test_smooth_stops.py`) runs the real planner and control loop against the simulated car in 14 kinds of stop, with and without
+radar reports, and requires under 0.5 m extra and no new or harder hit.
+
+The simulated car's brakes (0.1 s delay, 0.4 s lag) are close to the fit to public Sonata drives made on branch `whiskerspilot-simcar`
+(0.04 s delay, 0.4 s lag while braking).
+
+## What only the car can answer
+
+- Whether it feels better. That is taste: compare it with Settings, Blind Comparison, once that offers stops.
+- Whether the car's brake controller adds its own hold or release at standstill (openpilot also sends it a stop request), which this can't shape.
+- Stops on a slope. The softening ends by itself after 3 s or 0.25 m, so a car that doesn't stop downhill gets the full request again.

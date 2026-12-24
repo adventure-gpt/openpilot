@@ -22,6 +22,7 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.whiskers.lane_change import route_signals
+from openpilot.whiskers.long_extras import LongExtras
 from openpilot.whiskers.signal_pause import SignalPause
 
 State = log.SelfdriveState.OpenpilotState
@@ -40,9 +41,11 @@ class Controls:
 
     self.CI = interfaces[self.CP.carFingerprint](self.CP)
 
+    self.long_extras = LongExtras(self.CP, self.params)  # WhiskersPilot
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'whiskersLaneChange', 'whiskersAttention'], poll='selfdriveState')
+                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'whiskersLaneChange', 'whiskersAttention',
+                                   *self.long_extras.services], poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'])
 
     self.signal_pause = SignalPause(self.params)  # WhiskersPilot
@@ -124,6 +127,7 @@ class Controls:
     # accel PID loop
     pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, CS.vEgo, CS.vCruise * CV.KPH_TO_MS)
     actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits))
+    actuators.accel = float(self.long_extras.accel(self.sm, CS, actuators.accel, CC.longActive))  # WhiskersPilot: Smoother Stops
 
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage
@@ -176,6 +180,7 @@ class Controls:
     hudControl.leadVisible = self.sm['longitudinalPlan'].hasLead
     hudControl.leadDistanceBars = self.sm['selfdriveState'].personality.raw + 1
     hudControl.visualAlert = self.sm['selfdriveState'].alertHudVisual
+    self.long_extras.hud(self.sm, hudControl)  # WhiskersPilot: Real Distance on the Dash
 
     hudControl.rightLaneVisible = True
     hudControl.leftLaneVisible = True

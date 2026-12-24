@@ -44,6 +44,7 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 from openpilot.selfdrive.controls.radard import RADAR_TO_CAMERA, RadarD
 from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.whiskers.smooth_stops import lead_is_close
 
 GAS_JERK = 3.0         # m/s^3, the limits openpilot sends the car in SCC14
 BRAKE_JERK = 5.0       # it sends 10 while braking harder than 3.5 m/s^2; whether the car follows that is unknown, so it isn't assumed
@@ -113,7 +114,7 @@ class Messages(dict):
 
   def __init__(self):
     super().__init__()
-    self.seen, self.alive = defaultdict(lambda: True), defaultdict(lambda: True)
+    self.seen, self.valid, self.alive = (defaultdict(lambda: True) for _ in range(3))
     self.recv_frame, self.logMonoTime = Counter(), Counter()
 
   def all_checks(self) -> bool:
@@ -124,9 +125,11 @@ class Messages(dict):
     self.recv_frame.update(messages.keys())
 
 
-def simulate(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG, points: bool = True, camera: Camera = TYPICAL, early=None) -> Result:
+def simulate(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG, points: bool = True, camera: Camera = TYPICAL, early=None,
+             smooth=None) -> Result:
   """points: whether the radar reports objects. The camera is the same either way: with them radard takes the distance and speed from the radar.
-  early: an EarlySlowdown to try out. It isn't part of WhiskersPilot, see openpilot/whiskers/early_slowdown.py."""
+  early: an EarlySlowdownSource, what the setting WhiskersEarlySlowdown does in plannerd (openpilot/whiskers/early_slowdown.py).
+  smooth: a SmoothStops, what the setting WhiskersSmoothStops does in controlsd (openpilot/whiskers/smooth_stops.py)."""
   CP = CP or sonata()
   planner, control, radard = LongitudinalPlanner(CP, init_v=s.ego), LongControl(CP), RadarD(CP.radarDelay)
   sm: Any = Messages()
@@ -173,10 +176,10 @@ def simulate(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG, points: bool = 
                controlsState=log.ControlsState(longControlState=control.long_control_state),
                selfdriveState=log.SelfdriveState(personality=s.personality), vehicleParameters=log.VehicleParameters())
     radard.update(sm, radar)
-    sm.receive(radarState=radard.radar_state)
+    sm.receive(radarState=radard.radar_state, radarTracks=radar)
     planner.update(sm)
     if early is not None:
-      slowdown = early.update(v, radard.tracks.values(), model)
+      slowdown = early.update(sm, v, a, float(planner.output_a_target))
       if slowdown is not None:
         planner.output_a_target = min(planner.output_a_target, slowdown)
 
@@ -185,6 +188,10 @@ def simulate(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG, points: bool = 
     for _ in range(SUBSTEPS):
       CS = car.CarState(vEgo=v, aEgo=a)
       wanted = float(np.clip(control.update(True, CS, float(planner.output_a_target), bool(planner.output_should_stop), limits), *limits))
+      if smooth is not None:
+        lead = radard.radar_state.leadOne
+        close = lead.present and lead_is_close(lead.dRel, -lead.vRel)
+        wanted = smooth.update(v, wanted, float(planner.output_a_target), bool(planner.fcw), close)
       command += float(np.clip(wanted - command, -BRAKE_JERK * DT_CTRL, GAS_JERK * DT_CTRL))
       delay.append(command)
       a += (delay.popleft() - a) * DT_CTRL / brake_lag
