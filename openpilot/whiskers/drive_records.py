@@ -7,6 +7,8 @@ drive was driven doesn't take reading its logs, and so that it is still known af
   <drive>.keep   exists: the deleter takes this drive last. From the preset, or from tools/whiskers/research.py
   <drive>.comma  exists: comma's servers may get this drive. Only there if they were allowed from its first to its last second
   <drive>.lost   what the deleter took from a kept drive
+  <drive>.auto   the minutes with a hard moment, one number a line, which the deleter holds on to for a while. Written by researchd
+  <drive>.note-<seconds>.wav   a spoken note after a bookmark, see bookmark_notes.py
   comma.jsonl    everything that was sent to comma, see comma_ledger.py
 
 Separate files, so that nothing has to be locked: each has one writer, or is only created and removed.
@@ -116,6 +118,21 @@ def lost(drive: str) -> list[str]:
     return _file(drive, "lost").read_text().splitlines()
   except (OSError, ValueError):
     return []
+
+
+def auto_keep(drive: str, minute: int) -> None:
+  path = _file(drive, "auto")
+  path.parent.mkdir(parents=True, exist_ok=True)
+  with open(path, "a") as f:
+    f.write(f"{int(minute)}\n")
+
+
+def auto_kept(drive: str) -> set[int]:
+  """Lines that a power cut spoiled are left out."""
+  try:
+    return {int(line) for line in _file(drive, "auto").read_text(errors="replace").splitlines() if line.strip().isdigit()}
+  except (OSError, ValueError):
+    return set()
 
 
 # *** comma's servers ***

@@ -5,6 +5,9 @@ something happened go last. When nothing else is left, they still have to make r
 kept drive first loses what takes nearly all of its space, the full-size video; the small video and the logs, with every CAN message, stay.
 Whatever a kept drive loses is written down, and the home screen says that it happens.
 
+Minutes around a hard moment (a jolt, hard braking, a warning, wrenching the wheel back: WhiskersAutoClip) go after everything else that isn't kept,
+up to an hour and 10 GB of them, the newest first. They never outrank anything the driver kept or bookmarked.
+
 The newest hour of everyday drives counts as kept too. Otherwise a storage full of kept drives would lose each new minute right after it was
 recorded, without a word.
 """
@@ -18,9 +21,11 @@ from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
-from openpilot.whiskers import drive_records
+from openpilot.whiskers import drive_records, features
 
-ORDINARY, KEPT, KEPT_WITHOUT_VIDEO, EVIDENCE = range(4)  # in this order
+ORDINARY, AUTO, KEPT, KEPT_WITHOUT_VIDEO, EVIDENCE = range(5)  # in this order
+AUTO_MINUTES = 60
+AUTO_BYTES = 10_000_000_000
 RECENT = 60  # minutes in drives that aren't kept: about 10 GB
 EVIDENCE_LIMIT = {False: 40, True: 120}  # minutes, by whether the drive is kept
 ALERT = "Offroad_WhiskersStorage"
@@ -34,6 +39,20 @@ class Records:
 
   def __init__(self):
     self._marks: dict[str, tuple[int, list]] = {}  # drive -> modification time, (kind, minute)
+    self._sizes: dict[str, tuple[int, int]] = {}  # folder -> modification time, bytes
+
+  def auto(self, drive: str) -> set[int]:
+    return drive_records.auto_kept(drive)
+
+  def size(self, folder: str) -> int:
+    path = Path(Paths.log_root()) / folder
+    try:
+      changed = path.stat().st_mtime_ns
+      if folder not in self._sizes or self._sizes[folder][0] != changed:
+        self._sizes[folder] = changed, sum(file.stat().st_size for file in path.iterdir())
+    except OSError:
+      return 0
+    return self._sizes[folder][1]
 
   def marks(self, drive: str) -> list[tuple[str, int]]:
     try:
@@ -56,6 +75,9 @@ class Order:
     self.kept = drive_records.kept()
     self.evidence: set[str] = set()
     self.recent: set[str] = set()
+    self.auto: set[str] = set()
+    hold = features.on(Params(), "WhiskersAutoClip")
+    held, held_bytes, auto = 0, 0, {}
     parts = [(folder, part) for folder in folders if (part := drive_records.split(folder))]
     left = dict(EVIDENCE_LIMIT)
     for folder, (drive, minute) in reversed(parts):  # the newest first
@@ -66,13 +88,20 @@ class Order:
         left[kept] -= 1
       elif not kept and len(self.recent) < RECENT:
         self.recent.add(folder)
+      if hold and not kept and folder not in self.evidence:
+        moments = auto.setdefault(drive, records.auto(drive))
+        if held < AUTO_MINUTES and any(abs(at - minute) <= 1 for at in moments) and held_bytes + (size := records.size(folder)) <= AUTO_BYTES:
+          self.auto.add(folder)
+          held, held_bytes = held + 1, held_bytes + size
 
   def rank(self, folder: str) -> int:
     part = drive_records.split(folder)
     if folder in self.evidence:
       return EVIDENCE
     if part is None or part[0] not in self.kept:
-      return KEPT if folder in self.recent else ORDINARY  # as old as it is: the video of older kept drives goes before it
+      if folder in self.recent:
+        return KEPT  # as old as it is: the video of older kept drives goes before it
+      return AUTO if folder in self.auto else ORDINARY
     return KEPT if full_video(folder) else KEPT_WITHOUT_VIDEO
 
 

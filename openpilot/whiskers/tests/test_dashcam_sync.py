@@ -204,6 +204,34 @@ class TestSync(SyncTest):
       self.link().ask("time zone", zone="../x")
 
 
+class TestExtras(SyncTest):
+  """What --report copies besides the video, for report.py."""
+
+  def test_logs_records_and_notes(self):
+    self.record(NEW, 2, END)
+    self.record(NEW, 2, END, size=5000, file="qlog.zst")
+    records = self.device / "data/media/0/realdata_records"
+    records.mkdir(parents=True)
+    (records / f"{NEW}.json").write_text('{"drive": "x"}')
+    (records / f"{NEW}.note-5.wav").write_bytes(b"RIFF")
+    (records / f"{NEW}.keep").write_bytes(b"")
+    link = self.link()
+    self.sync(link)
+    pace = Pace(lambda seconds: None)
+    assert dashcam_sync.copy_extras(link, self.pc, self.said.append, pace) == 2
+    assert next(iter(self.copies().values())) == sorted(["000.ts", "000.qlog.zst", "001.ts", "001.qlog.zst", "play.m3u", "record.json", f"{NEW}.note-5.wav"])
+    assert dashcam_sync.copy_extras(link, self.pc, self.said.append, pace) == 0, "nothing twice"
+    archive = Archive(self.pc)
+    assert archive.used == 2 * 300_000 + 2 * 5000 + len('{"drive": "x"}') + 4
+    archive.make_room(archive.used, archive.used, [], self.said.append)
+    assert not self.copies(), "they go with their drive"
+
+  def test_only_records(self):
+    link = self.link()
+    with self.assertRaises(Lost):
+      link.ask("record", name="../params/d/GithubSshKeys")
+
+
 class TestLimit(SyncTest):
   def used(self) -> int:
     return sum(f.stat().st_size for f in self.pc.rglob("*") if f.is_file() and f.suffix != ".m3u")

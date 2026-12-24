@@ -12,6 +12,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.selfdrived.events import Alert
 from openpilot.whiskers import features
+from openpilot.whiskers.bookmark_notes import ListeningNotice
 from openpilot.whiskers.departures import GreenLight, LeadDeparture
 from openpilot.whiskers.rain_ice import RainIce
 from openpilot.whiskers.road_notices import RoadNotices
@@ -36,6 +37,7 @@ SOURCES: tuple[tuple[str, type[Source]], ...] = (
   ("WhiskersSpeedChime", SpeedChime),
   ("WhiskersLeadDeparture", LeadDeparture),
   ("WhiskersGreenLight", GreenLight),
+  ("WhiskersBookmarkNotes", ListeningNotice),
 )
 
 

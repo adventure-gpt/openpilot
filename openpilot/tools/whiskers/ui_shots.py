@@ -297,6 +297,43 @@ def main(out: Path, map_file: Path) -> None:
       assert panel.routing and bool(panel._turn_note()) == (alert is not None), name
     ui_state.is_metric = False
 
+  def check_last_drive():
+    """The card about the last drive: the summary, the mark for a blind comparison, and its result."""
+    from openpilot.whiskers import blind_test, drive_summary
+    card = home._drive_card
+    summary = {"format": 1, "seconds": 2280, "meters": 30400, "engagedSeconds": 1900, "engagedMeters": 24600, "stops": 7, "minTimeGap": 1.2,
+               "takeovers": {"brake": 3, "steering": 2, "gas": 0, "alert": 1}, "hardBraking": {"openpilot": 1, "driver": 2},
+               "warnings": {"fcw": 1, "steerSaturated": 3}, "notes": 2, "momentsKept": 4}
+    params.put(drive_summary.PARAM, summary, block=True)
+    shot_home("home_last_drive")
+    assert card.shown and card._lines and not card._ask
+    params.put("WhiskersBlindTest", "stops", block=True)
+    params.put(drive_summary.PARAM, summary | {"blind": "stops", "blindId": "shot"}, block=True)
+    params.put(blind_test.STATE, {"pending": {"id": "shot", "kind": "stops", "value": True},
+                                  "results": {"stops": [[i % 2 == 0, i % 3 > 0] for i in range(9)]}}, block=True)
+    shot_home("home_last_drive_rating")
+    assert card._ask == "stops"
+    card._rate(True)
+    shot("home_last_drive_result")
+    assert card._thanks and not card._ask and len(blind_test.ratings(params, "stops")) == 10
+    card._on_done()
+    shot_home("home_last_drive_done")
+    assert not card.shown and drive_summary.read(params)["dismissed"]
+    params.remove("WhiskersBlindTest")
+    params.remove(blind_test.STATE)
+    params.remove(drive_summary.PARAM)
+
+  def check_listening():
+    """What selfdrived shows while a spoken note is recorded."""
+    from openpilot.whiskers.bookmark_notes import ListeningNotice
+    alert = ListeningNotice().update(type("SM", (), {"updated": {"userBookmark": True}})(), None, True, "", False)
+    msg = messaging.new_message("selfdriveState", valid=True)
+    ss = msg.selfdriveState
+    ss.state, ss.enabled, ss.active = "enabled", True, True
+    ss.alertText1, ss.alertText2, ss.alertSize, ss.alertStatus = alert.alert_text_1, alert.alert_text_2, alert.alert_size, alert.alert_status
+    selfdrive.send("selfdriveState", msg)
+    shot("onroad_listening_for_note")
+
   out.mkdir(parents=True, exist_ok=True)
   data = {"car": "Hyundai Sonata Hybrid", "percent": 58, "name": "san-diego", "error": "RuntimeError"}
   for reason in setup_card.DETAILS:
@@ -409,6 +446,7 @@ def main(out: Path, map_file: Path) -> None:
   layout._set_mode_for_state()
   fake_drives.add(Path(Paths.log_root()))
   shot_home("home_drives")
+  check_last_drive()
   layout.open_drives()
   wait_for("the thumbnails", lambda: drives._drives and len(drives._grid._thumbnails._textures) >= 8)
   shot("drives")
@@ -453,6 +491,7 @@ def main(out: Path, map_file: Path) -> None:
   for state, name in states.items():
     check_border(f"onroad_{name}_navigation", state, round(gui_app.width * (1 - PANEL_FRACTION)))
   check_tight_turn()
+  check_listening()
   destinations.clear_destination(params)
   layout._sidebar.set_visible(True)
   ui_state.update_params()

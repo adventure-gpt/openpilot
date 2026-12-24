@@ -9,6 +9,7 @@ from openpilot.selfdrive.ui.widgets.offroad_alerts import UpdateAlert, OffroadAl
 from openpilot.selfdrive.ui.widgets.prime import PrimeWidget
 from openpilot.selfdrive.ui.widgets.setup import SetupWidget
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.whiskers.drive_card import DriveCard
 from openpilot.selfdrive.ui.whiskers.home_card import DrivesCard, NavigationCard
 from openpilot.selfdrive.ui.whiskers.setup_card import SetupCard
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -66,6 +67,7 @@ class HomeLayout(Widget):
     self._setup_widget = SetupWidget()
     self._drives_card = DrivesCard()  # WhiskersPilot
     self._setup_card = SetupCard()
+    self._drive_card = DriveCard()  # WhiskersPilot: how the last drive went
     self._last_setup_refresh = 0.0
     self._logo = gui_app.texture(theme.LOGO, LOGO_SIZE, LOGO_SIZE)
     self._background = gui_app.texture(theme.BACKGROUND)
@@ -218,7 +220,9 @@ class HomeLayout(Widget):
     self.offroad_alert.render(self.content_rect)
 
   def _render_left_column(self):
-    if self._notification_image is not None:
+    if self._drive_card.shown and not ui_state.started:  # WhiskersPilot
+      self._drive_card.render(self.left_column_rect)
+    elif self._notification_image is not None:
       rl.draw_texture_ex(gui_app.texture(self._notification_image), rl.Vector2(self.left_column_rect.x, self.left_column_rect.y), 0.0, 1.0, rl.WHITE)
     elif ui_state.navigation_enabled:
       self._navigation_card.render(self.left_column_rect)
@@ -229,7 +233,8 @@ class HomeLayout(Widget):
     if comma_servers_allowed():
       self._setup_widget.render(self.right_column_rect)
     else:  # WhiskersPilot
-      self._drives_card.render(self.right_column_rect if ui_state.navigation_enabled else self.content_rect)
+      beside = ui_state.navigation_enabled or self._drive_card.shown
+      self._drives_card.render(self.right_column_rect if beside else self.content_rect)
 
   def _refresh(self):
     apply_time_zone(self.params)  # WhiskersPilot
@@ -237,6 +242,7 @@ class HomeLayout(Widget):
     self._navigation_card.refresh()
     self._drives_card.refresh()
     self._setup_card.refresh()
+    self._drive_card.refresh()
     update_available = self.update_alert.refresh()
     alert_count = self.offroad_alert.refresh()
     alerts_present = alert_count > 0
