@@ -419,9 +419,17 @@ def model_job(job: dict) -> tuple[dict[int, bytes], list]:
 
 def recorded_model(drive: Drive) -> tuple[dict[int, bytes], list]:
   """Without --infer: the model output the car logged, and a model state that says what it was: not given the route."""
-  from openpilot.cereal import messaging
-  models = {m.modelV2.frameId: m.as_builder().to_bytes() for m in drive.messages if m.which() == "modelV2"}
-  msg = messaging.new_message("whiskersModelState", valid=True)
+  from openpilot.cereal import log
+  # the log has the camera's frame ids, everything here the video's frame numbers
+  number = {m.narrowRoadEncodeIdx.frameId: m.narrowRoadEncodeIdx.segmentId for m in drive.raw if m.which() == "narrowRoadEncodeIdx"}
+  models = {}
+  for m in drive.raw:
+    if m.which() == "modelV2" and m.modelV2.frameId in number:
+      model = m.as_builder()
+      model.modelV2.frameId = number[m.modelV2.frameId]
+      models[model.modelV2.frameId] = model.to_bytes()
+  msg = log.Event.new_message(valid=True)
+  msg.init("whiskersModelState")
   msg.whiskersModelState.activeModel, msg.whiskersModelState.requestedMode = "stock", "stock"
   return models, [(0., "whiskersModelState", msg.to_bytes())]
 
@@ -456,11 +464,11 @@ def model_stats(models: dict[str, tuple[dict[int, bytes], list]], count: int, mo
     difference = np.abs([accelerations["on"][f] - accelerations["off"][f] for f in both])
     stats["planned acceleration difference, with vs. without route (m/s²)"] = f"mean {difference.mean():.2f}, max {difference.max():.2f}"
   for frame, name in moments:
-    said = [f"{'with' if variant == 'on' else 'without'} route {by_frame[frame]:+.2f}" for variant, by_frame in accelerations.items() if frame in by_frame]
+    said = [f"planned {'with' if v == 'on' else 'without'} route {by_frame[frame]:+.2f}" for v, by_frame in accelerations.items() if frame in by_frame]
     if car_acceleration and frame in car_acceleration:
       said.append(f"the car did {car_acceleration[frame]:+.2f}")
     if said:
-      stats[f"acceleration at {frame / inputs.FPS:g} s, {name} (m/s²): the model's plan"] = ", ".join(said)
+      stats[f"acceleration at {frame / inputs.FPS:g} s, {name} (m/s²)"] = ", ".join(said)
   return stats
 
 
@@ -474,9 +482,12 @@ class Recorder:
     from openpilot.system.ui.lib.text_measure import measure_text_cached
     self.boxes: list[checks.TextBox] = []
     self.clip = None
+    self.hide = False  # leave all text out, to see what is behind it
     draw, begin, end = rl.draw_text_ex, rl.begin_scissor_mode, rl.end_scissor_mode
 
     def draw_text_ex(font, text, position, size, spacing, tint):
+      if self.hide:
+        return None
       box = measure_text_cached(font, text, size, spacing)  # scaled and with the fallback font, as drawn
       self.boxes.append(checks.TextBox(str(text), position.x, position.y, box.x, box.y, (tint.r, tint.g, tint.b, tint.a), self.clip))
       return draw(font, text, position, size, spacing, tint)
@@ -635,7 +646,7 @@ def render(job: dict) -> dict:
     msg.logMonoTime = time.monotonic_ns()
     pm.send(service, msg)
 
-  def send(frame: int, override_state=None) -> None:
+  def send(frame: int, override_state=None, still: bool = False) -> None:
     at = times[frame]
     clock[0] = at
     for stream, reader in ((VisionStreamType.VISION_STREAM_NARROW_ROAD, road), (VisionStreamType.VISION_STREAM_WIDE_ROAD, wide)):
@@ -644,7 +655,7 @@ def render(job: dict) -> dict:
     if frame in models:
       publish("modelV2", models[frame])
     for service in timeline.services:
-      only_new = service in ("gpsLocationExternal", "gpsLocation")
+      only_new = service in ("gpsLocationExternal", "gpsLocation") and not still  # a picture standing still: or the fix goes stale
       if service == "selfdriveState" and override_state is not None:
         continue
       dat = timeline.at(service, at, only_new=only_new)
@@ -656,7 +667,7 @@ def render(job: dict) -> dict:
   def step(frame: int, override_state=None, still: bool = False) -> np.ndarray:
     if still:
       ahead[0] += 0.5
-    send(frame, override_state)
+    send(frame, override_state, still)
     ui_state.update()
     recorder.boxes.clear()
     next(frames)
@@ -692,14 +703,21 @@ def render(job: dict) -> dict:
     tally[name][0] += 1
     tally[name][1] += not ok
 
-  def inspect(screen: np.ndarray, where: str, state: inputs.Engagement | None, check_layout: bool = True) -> None:
+  def without_text(frame: int, override_state=None, still: bool = False) -> np.ndarray:
+    recorder.hide = True
+    try:
+      return step(frame, override_state, still).copy()
+    finally:
+      recorder.hide = False
+
+  def inspect(screen: np.ndarray, background: np.ndarray, where: str, state: inputs.Engagement | None, check_layout: bool = True) -> None:
     nonlocal seen_cluster
     texts = [b.text for b in recorder.boxes]
     car = ui_state.sm["carState"]
     seen_cluster = seen_cluster or car.vEgoCluster != 0
     speed = inputs.speed_text(car.vEgoCluster if seen_cluster else car.vEgo)
     status = ui_state.status
-    found = checks.check_texts(recorder.boxes, screen, where)
+    found = checks.check_texts(recorder.boxes, (gui_app.width, gui_app.height), where, background)
     findings.extend(found if check_layout else [f for f in found if f.kind in ("clipped", "shortened")])
     for text in texts:
       if text in ("Waiting for GPS", "Loading map", "No map tiles") or text.startswith("Directions only: waiting"):
@@ -719,8 +737,7 @@ def render(job: dict) -> dict:
     else:
       color = BORDER_COLORS[status]
       expect("border", checks.near(screen[middle, 5], (color.r, color.g, color.b)))
-    ahead_of_car = ui_state.sm["modelV2"].position.x
-    if len(ahead_of_car) and ahead_of_car[-1] > 10:  # a standing car plans no way, and none is drawn
+    if car.vEgo > 2:  # a standing car plans no way, and none is drawn
       expect("path", onroad.model_renderer._path.projected_points.size > 0)
     lead = ui_state.sm["radarState"].leadOne
     if longitudinal and lead.present and lead.dRel < 80:
@@ -744,12 +761,14 @@ def render(job: dict) -> dict:
 
   try:
     for frame in frames_wanted:
+      inspected = frame in stills or (frame - first) % TEXT_CHECK_EVERY == 0
+      background = without_text(frame) if inspected else None
       screen = step(frame)
       full = np.concatenate([banner, screen])
       video.stdin.write(full.tobytes())
       stacked.add(frame, full)
-      if frame in stills or (frame - first) % TEXT_CHECK_EVERY == 0:
-        inspect(screen, f"{variant} at {times[frame]:.1f} s", engagement)
+      if background is not None:
+        inspect(screen, background, f"{variant} at {times[frame]:.1f} s", engagement)
       if frame in stills:
         save_still(full, out / f"{inputs.VARIANTS[variant]}_{stills[frame]}.jpg")
     video.stdin.close()
@@ -768,8 +787,10 @@ def render(job: dict) -> dict:
       state = inputs.engagement(choice)
       message = selfdrive_state(state, alert)
       for _ in range(20):
-        screen = step(frame, message, still=True)
-      inspect(screen, f"{variant}, {name}", state, check_layout=alert is None)
+        step(frame, message, still=True)
+      background = without_text(frame, message, still=True)
+      screen = step(frame, message, still=True)
+      inspect(screen, background, f"{variant}, {name}", state, check_layout=alert is None)
       if alert is not None and navigating:
         results.append({"variant": variant, "check": "a critical alert takes the whole screen", "ok": onroad._panel_rect is None,
                         "detail": "panel gone" if onroad._panel_rect is None else "the panel is still there"})
@@ -952,8 +973,8 @@ def main(argv: list[str] | None = None) -> int:
                        "model output": "modeld run on the frames" if args.infer else "recorded"},
             "checks": result["checks"], "findings": [dict(f.as_dict(), frames=n) for f, n in findings],
             "model": model_stats(models, frames.stop, moments, car_acceleration(drive, moments))}
-  (args.out / "report.json").write_text(json.dumps(report, indent=2))
-  (args.out / "report.md").write_text(checks.report_markdown(report))
+  (args.out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+  (args.out / "report.md").write_text(checks.report_markdown(report), encoding="utf-8")
   print(checks.report_markdown(report))
   print(f"written to {args.out}")
   return 0 if report["verdict"] == "PASS" else 1

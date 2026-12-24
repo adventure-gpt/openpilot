@@ -151,15 +151,16 @@ class TestChecks(unittest.TestCase):
     dark = np.zeros((100, 200, 3), dtype=np.uint8)
     light = np.full((100, 200, 3), 240, dtype=np.uint8)
     assert checks.contrast(box("a"), dark) > 15
-    assert checks.contrast(box("a"), light) is None or checks.contrast(box("a"), light) < 1.5
+    assert checks.contrast(box("a"), light) < 1.5
+    assert checks.contrast(box("mph", color=(255, 255, 255, 200)), dark) > 7, "translucent text on the night sky reads fine"
     half = dark.copy()
     half[:, 60:] = 200  # a number over a bright sky at one side
-    assert checks.contrast(box("a"), half) < 3 < checks.contrast(box("a"), dark)
+    assert checks.contrast(box("a"), half) < 3
     assert checks.contrast(box("a", x=500), dark) is None
 
   def test_findings_and_verdict(self):
     screen = np.zeros((100, 200, 3), dtype=np.uint8)
-    found = checks.check_texts([box("Turn right onto Do...", x=150)], screen, "here")
+    found = checks.check_texts([box("Turn right onto Do...", x=150)], (200, 100), "here", screen)
     assert {f.kind for f in found} == {"clipped", "shortened"}
     same = [checks.Finding("contrast", "note", f"on at {t} s: '{t}' has 2.{t}:1 against its background") for t in range(5)]
     assert [n for _, n in checks.dedupe(same)] == [5]
@@ -187,8 +188,31 @@ class TestModelNumbers(unittest.TestCase):
     stats = replay_demo.model_stats(models, 200, [(160, "following"), (999, "never")], {160: -0.25})
     assert stats["plan's lateral difference at 3 s, with vs. without route (m)"] == "mean 1.00, max 1.50"
     assert stats["planned acceleration difference, with vs. without route (m/s²)"] == "mean 1.25, max 1.50"
-    assert stats["acceleration at 8 s, following (m/s²): the model's plan"] == "without route -1.00, with route +0.50, the car did -0.25"
+    assert stats["acceleration at 8 s, following (m/s²)"] == "planned without route -1.00, planned with route +0.50, the car did -0.25"
     assert not any("never" in name for name in stats)
+
+
+class TestRecordedModel(unittest.TestCase):
+  """--no-infer: the car's own model output, by the video's frame numbers."""
+
+  def message(self, service: str, **fields):
+    from openpilot.cereal import log
+    event = log.Event.new_message()
+    part = event.init(service)
+    for name, value in fields.items():
+      setattr(part, name, value)
+    return event.as_reader()
+
+  def test_camera_frame_ids_become_video_frames(self):
+    raw = [self.message("narrowRoadEncodeIdx", frameId=1202, segmentId=0), self.message("narrowRoadEncodeIdx", frameId=1203, segmentId=1),
+           self.message("modelV2", frameId=1203), self.message("modelV2", frameId=9999)]
+    models, states = replay_demo.recorded_model(replay_demo.Drive(Path("."), raw, raw, 0., [0., .05]))
+    assert list(models) == [1]
+    from openpilot.cereal import log
+    with log.Event.from_bytes(models[1]) as event:
+      assert event.modelV2.frameId == 1
+    with log.Event.from_bytes(states[0][2]) as event:
+      assert event.whiskersModelState.activeModel == "stock" and not event.whiskersModelState.routeConditioned
 
 
 class TestStalledModel(unittest.TestCase):

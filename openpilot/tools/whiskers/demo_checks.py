@@ -14,7 +14,6 @@ OVERLAP_SHARE = 0.25  # of the smaller box
 # WCAG 2.1: 3:1 for large text (from about 24 px on a phone; all of the 3X's driving text is larger), 4.5:1 for small
 LARGE_TEXT = 40.0
 MIN_LARGE_CONTRAST, MIN_SMALL_CONTRAST = 3.0, 4.5
-TEXT_DISTANCE = 70  # per channel sum: pixels farther than this from the text's color count as its background
 
 
 @dataclass(frozen=True)
@@ -87,31 +86,22 @@ def ratio(a: float, b: float) -> float:
   return (max(a, b) + 0.05) / (min(a, b) + 0.05)
 
 
-def contrast(box: TextBox, image: np.ndarray) -> float | None:
-  """Against what is behind it in the drawn picture, the worse tenth of it: a number on the sky may vanish only in part.
-  None if the text is off the picture or covers its box so fully that there is no background to see."""
-  height, width = image.shape[:2]
+def contrast(box: TextBox, background: np.ndarray) -> float | None:
+  """Against what is behind it, the worse tenth of it: a number on the sky may vanish only in part. `background` is the same screen
+  drawn without any text, so nothing has to be guessed. None if the text is off the picture."""
+  height, width = background.shape[:2]
   x0, y0 = max(int(box.x), 0), max(int(box.y), 0)
   x1, y1 = min(int(box.x + box.width + 1), width), min(int(box.y + box.height + 1), height)
   if x1 <= x0 or y1 <= y0:
     return None
-  region = image[y0:y1, x0:x1].reshape(-1, 3).astype(np.int32)
+  region = background[y0:y1, x0:x1].reshape(-1, 3).astype(np.float64)
+  region = region[::max(1, len(region) // 400)]
   color, alpha = np.array(box.color[:3]), box.color[3] / 255
-  # what is not the text: far from its color, as drawn over the background
-  away = np.abs(region - color).sum(axis=1) > TEXT_DISTANCE
-  if away.sum() < max(20, 0.2 * len(region)):
-    return None
-  background = region[away]
-  lum = np.array([luminance(p) for p in background[::max(1, len(background) // 400)]])
-  bg_color = np.median(background, axis=0)
-  drawn = color * alpha + bg_color * (1 - alpha)
-  text_lum = luminance(drawn)
-  ratios = np.array([ratio(text_lum, v) for v in lum])
-  return float(np.percentile(ratios, 10))
+  return float(np.percentile([ratio(luminance(color * alpha + behind * (1 - alpha)), luminance(behind)) for behind in region], 10))
 
 
-def check_texts(boxes: list[TextBox], image: np.ndarray, where: str) -> list[Finding]:
-  height, width = image.shape[:2]
+def check_texts(boxes: list[TextBox], size: tuple[int, int], where: str, background: np.ndarray | None = None) -> list[Finding]:
+  width, height = size
   out = []
   for box in boxes:
     if clipped(box, (width, height)):
@@ -119,7 +109,7 @@ def check_texts(boxes: list[TextBox], image: np.ndarray, where: str) -> list[Fin
       out.append(Finding("clipped", "fail", f"{where}: '{box.text}' reaches past its area at {place}"))
     if shortened(box):
       out.append(Finding("shortened", "note", f"{where}: '{box.text}' is shortened to fit"))
-    value = contrast(box, image)
+    value = None if background is None else contrast(box, background)
     needed = MIN_LARGE_CONTRAST if box.height >= LARGE_TEXT else MIN_SMALL_CONTRAST
     if value is not None and value < needed and box.text.strip():
       out.append(Finding("contrast", "note", f"{where}: '{box.text}' has {value:.1f}:1 against its background in places (want {needed}:1)"))
