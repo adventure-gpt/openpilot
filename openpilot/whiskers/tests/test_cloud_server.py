@@ -325,8 +325,9 @@ class ServerTest(unittest.TestCase):
   @unittest.skipIf(shutil.which("ffmpeg") is None, "no ffmpeg")
   def test_video_and_thumbnail(self):
     video = self.root / "v.ts"
-    subprocess.check_call(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=526x330:rate=20", "-t", "3", "-c:v", "libx264", "-bf", "0",
-                           "-pix_fmt", "yuv420p", "-output_ts_offset", "1000", "-f", "mpegts", str(video)])
+    frames = b"".join(bytes([4 * n % 256]) * (526 * 330 * 3) for n in range(60))  # raw: not every ffmpeg can make up its own pictures
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "526x330", "-r", "20", "-i", "pipe:0", "-c:v", "libx264",
+                    "-bf", "0", "-g", "15", "-pix_fmt", "yuv420p", "-output_ts_offset", "1000", "-f", "mpegts", str(video)], input=frames, check=True)
     self.upload(OLD, "0/qcamera.ts", video.read_bytes(), time=1000)
     self.assertAlmostEqual(self.store.meta(OLD)["durations"]["0"], 3.0, delta=0.2)
     status, body, response = self.request("GET", f"/video/{OLD}/0.mp4")

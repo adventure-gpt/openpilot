@@ -317,7 +317,7 @@ class Uploader:
     status = {"state": state, "detail": detail, "waiting": self.waiting, "lastUpload": self.last_upload}
     if status != self.status:
       self.status = status
-      self.params.put("WhiskersCloudStatus", status)
+      self.params.put("WhiskersCloudStatus", status, block=True)  # seldom, and nothing waits on this process
 
   def send(self, client: Client, item: Item) -> bool:
     """Whether the server has it now. Goes on where an earlier try stopped."""
