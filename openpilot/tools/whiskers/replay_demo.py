@@ -68,13 +68,8 @@ def load_drive(folder: Path) -> Drive:
   for m in messages:
     if m.which() == "narrowRoadCameraState":
       frames[m.narrowRoadCameraState.frameId] = m.logMonoTime / 1e9
-  assert frames, f"{folder} has no road camera messages"
-  video = FrameReader(str(folder / "fcamera.hevc"), pix_fmt="nv12")
-  count = 0
-  while count in frames and count < video.frame_count:
-    count += 1
-  start = frames[0]
-  return Drive(folder, raw, messages, start, [frames[i] - start for i in range(count)])
+  times = inputs.frame_times(frames, FrameReader(str(folder / "fcamera.hevc"), pix_fmt="nv12").frame_count)
+  return Drive(folder, raw, messages, times[0], [t - times[0] for t in times])
 
 
 def read_event(dat: bytes):
@@ -323,7 +318,8 @@ def run_model(drive: Drive, count: int, navigation: list | None, maps, destinati
       return self.server.send(kind, data, frame, sof, eof)
 
   end = int((drive.start + drive.times[count - 1]) * 1e9) + 10_000_000
-  logs = [m for m in drive.raw if m.which() in MODEL_INPUTS and (m.which() in ("carParams", "initData") or m.logMonoTime <= end)]
+  whole = ("carParams", "initData", "narrowRoadEncodeIdx", "wideRoadEncodeIdx")  # a frame's index entry can come after it
+  logs = [m for m in drive.raw if m.which() in MODEL_INPUTS and (m.which() in whole or m.logMonoTime <= end)]
   first = logs[0].logMonoTime
   for service in ("deviceState", "extrinsicsCalibration"):  # modeld needs them before the first frame
     msg = next(m for m in drive.raw if m.which() == service).as_builder()

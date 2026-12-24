@@ -51,6 +51,15 @@ class TestSelection(unittest.TestCase):
     assert inputs.moments(["3", "9:stop"], range(1200)) == [(60, "at_3s"), (180, "stop")]
     assert inputs.moments(None, range(10, 20)) == [(15, "middle")]
 
+  def test_every_video_frame_gets_a_time(self):
+    # the sample drive: no camera message for the video's first frame
+    assert inputs.frame_times({1: 10.05, 2: 10.1, 3: 10.15}, 4) == [10.0, 10.05, 10.1, 10.15]
+    times = inputs.frame_times({0: 5.0, 2: 5.1, 9: 9.9}, 3)
+    assert [round(t, 2) for t in times] == [5.0, 5.05, 5.1], "a hole is filled, and nothing past the video counts"
+    assert len(inputs.frame_times({0: 1.0, 1: 1.05}, 1200)) == 2, "a log that ends before its video"
+    with self.assertRaises(ValueError):
+      inputs.frame_times({1500: 1.0}, 1200)
+
   def test_timeline_gives_the_latest_and_new_once(self):
     timeline = inputs.Timeline([(2.0, "gps", b"b"), (1.0, "gps", b"a"), (1.5, "car", b"c")])
     assert timeline.services == ["car", "gps"]
@@ -154,18 +163,21 @@ class TestChecks(unittest.TestCase):
 
 
 class TestRouteWithNavd(unittest.TestCase):
-  """The stored route through navd's own engine, on a drive along West Washington Street."""
+  """The stored route through navd's own engine, on a car that drives along it."""
 
   def test_instructions_count_down_to_dove_street(self):
     from openpilot.cereal import messaging
     from openpilot.common.prefix import OpenpilotPrefix
-    start, end = (-117.176595, 32.747167), (-117.17115, 32.74981)  # longitude, latitude: the sample drive's first and last fix
+    from openpilot.selfdrive.navigation.route import cumulative_distance
+    # along the street, curve and all: a car that cuts across it is off the route, and navd rightly starts over
+    way = np.concatenate([step["geometry"]["coordinates"] for step in inputs.stored_route()["steps"]])  # longitude, latitude
+    along = cumulative_distance(way)
     messages = []
     for i in range(61):
       msg = messaging.new_message("gpsLocationExternal", valid=True)
       g = msg.gpsLocationExternal
       g.hasFix, g.speed, g.bearingDeg = True, 10., 66.
-      g.longitude, g.latitude = (float(a + (b - a) * i / 60) for a, b in zip(start, end, strict=True))
+      g.longitude, g.latitude = (float(np.interp(10. * i, along, way[:, axis])) for axis in (0, 1))  # at 10 m/s
       msg.logMonoTime = int((100 + i) * 1e9)
       messages.append(msg.as_reader())
     drive = replay_demo.Drive(Path("."), [], messages, 100., [i / inputs.FPS for i in range(1200)])

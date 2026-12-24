@@ -70,6 +70,23 @@ def latest(times: list[float], at: float) -> int | None:
   return index if index >= 0 else None
 
 
+def frame_times(stamps: dict[int, float], count: int, fps: int = FPS) -> list[float]:
+  """The time of every frame of the video, from the camera messages (by their frame id). A log can lack a message for a frame,
+  above all the first one: its time is filled in from its neighbors at the camera's rate."""
+  known = sorted(i for i in stamps if 0 <= i < count)
+  if not known:
+    raise ValueError("no camera message belongs to a frame of the video")
+  out = []
+  for i in range(min(count, known[-1] + 1)):
+    if i in stamps:
+      out.append(stamps[i])
+    elif i < known[0]:
+      out.append(stamps[known[0]] - (known[0] - i) / fps)
+    else:
+      out.append(out[-1] + 1 / fps)
+  return out
+
+
 class Timeline:
   """Messages of some services in time order, asked for by moment: a service's latest, and whether it is new since the last asking."""
 
