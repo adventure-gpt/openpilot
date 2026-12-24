@@ -22,7 +22,7 @@ from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.whiskers.car_state import blind_spots_watched
+from openpilot.whiskers.car_state import CarSignals, blind_spots_watched
 from openpilot.whiskers.hard_brake import allow_hard_braking
 
 REPLAY = "REPLAY" in os.environ
@@ -115,6 +115,8 @@ class Car:
       self.CI, self.CP = CI, CI.CP
       self.RI = RI
 
+    self.car_signals = CarSignals(self.CI)  # WhiskersPilot
+
     if self.params.get_bool("WhiskersStrongBraking"):
       allow_hard_braking(self.CP)
 
@@ -175,6 +177,7 @@ class Car:
 
     # Update carState from CAN
     CS = self.CI.update(can_list)
+    self.car_signals.update(can_list)  # WhiskersPilot
 
     # Update radar tracks from CAN
     RD: structs.RadarDataT | None = self.RI.update(can_list)
@@ -229,6 +232,7 @@ class Car:
     if self.sm.frame % 10 == 0:
       whiskers_send = messaging.new_message('whiskersCarState', valid=CS.canValid)
       whiskers_send.whiskersCarState.blindSpotsWatched = blind_spots_watched(self.CI)
+      self.car_signals.fill(whiskers_send.whiskersCarState)
       self.pm.send('whiskersCarState', whiskers_send)
 
     if RD is not None:

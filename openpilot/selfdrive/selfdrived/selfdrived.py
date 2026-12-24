@@ -26,6 +26,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroa
 from openpilot.common.version import get_build_metadata
 from openpilot.whiskers.hard_brake import braking_limit
 from openpilot.whiskers import notices
+from openpilot.whiskers.attention import Attention
 from openpilot.whiskers.models import RouteModelFailure
 from openpilot.whiskers.policy import comma_servers_allowed, driver_monitoring_enabled
 from openpilot.whiskers.processes import NOT_NEEDED_TO_DRIVE
@@ -77,7 +78,7 @@ class SelfdriveD:
     self.big_model_ready_t = 0.
 
     # Setup sockets
-    self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents'])
+    self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents', 'whiskersAttention'])
 
     self.gps_location_service = get_gps_location_service(self.params)
     self.gps_packets = [self.gps_location_service]
@@ -87,7 +88,8 @@ class SelfdriveD:
     # TODO: de-couple selfdrived with card/conflate on carState without introducing controls mismatches
     self.car_state_sock = messaging.sub_sock('carState', timeout=20)
 
-    ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'lateralManeuverPlan', 'whiskersModelState', 'whiskersLaneChange', *notices.SERVICES]
+    ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'lateralManeuverPlan', 'whiskersModelState', 'whiskersLaneChange', *notices.SERVICES,
+                                                         'whiskersBrakeTest']
     # WhiskersPilot: with driver monitoring off, the cabin camera is not a safety input
     self.dm_enabled = driver_monitoring_enabled(self.params)
     if not self.dm_enabled:
@@ -103,7 +105,7 @@ class SelfdriveD:
                                    'carOutput', 'driverMonitoringState', 'longitudinalPlan', 'deviceMotion', 'lateralDelay',
                                    'managerState', 'vehicleParameters', 'radarState', 'lateralTorqueParameters',
                                    'controlsState', 'carControl', 'driverAssistance', 'alertDebug', 'userBookmark',
-                                   'lateralManeuverPlan', 'whiskersModelState', 'whiskersLaneChange', *notices.SERVICES] + \
+                                   'lateralManeuverPlan', 'whiskersModelState', 'whiskersLaneChange', *notices.SERVICES, 'whiskersBrakeTest'] + \
                                    self.camera_packets + self.sensor_packets + self.gps_packets,
                                   ignore_alive=ignore, ignore_avg_freq=ignore,
                                   ignore_valid=ignore, frequency=int(1/DT_CTRL))
@@ -144,6 +146,7 @@ class SelfdriveD:
     self.dm_uncertain_alerted = False
     self.route_model = RouteModelFailure()
     self.notices = notices.Notices(self.params)
+    self.attention = Attention(self.CP, self.params)  # WhiskersPilot
     self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
@@ -201,6 +204,11 @@ class SelfdriveD:
     elif self.sm.recv_frame['alertDebug'] > 0:
       self.events.add(EventName.longitudinalManeuver)
       self.startup_event = None
+
+    # WhiskersPilot: the one-stop brake test, for as long as it has something to say
+    brake_test = self.sm['whiskersBrakeTest'].step if self.sm.alive['whiskersBrakeTest'] else 'off'
+    if brake_test != 'off':
+      self.events.add(EventName.longitudinalManeuver)
 
     # Add startup event
     if self.startup_event is not None:
@@ -474,7 +482,8 @@ class SelfdriveD:
 
     # Check for FCW
     stock_long_is_braking = self.enabled and not self.CP.openpilotLongitudinalControl and CS.aEgo < -1.25
-    model_fcw = self.sm['modelV2'].meta.hardBrakePredicted and not CS.brakePressed and not stock_long_is_braking
+    model_fcw = self.sm['modelV2'].meta.hardBrakePredicted and not CS.brakePressed and not stock_long_is_braking and \
+                brake_test != 'brake'  # WhiskersPilot: "BRAKE!" would only make the driver end the test
     planner_fcw = self.sm['longitudinalPlan'].fcw and self.enabled
     if (planner_fcw or model_fcw) and not self.CP.notCar:
       self.events.add(EventName.fcw)
@@ -560,6 +569,10 @@ class SelfdriveD:
     notice = self.notices.update(self.sm, CS, ET.WARNING in self.state_machine.current_alert_types, self.AM.current_alert.alert_type, self.is_metric)
     if notice is not None:
       alerts.append(notice)
+    # WhiskersPilot: "Are You There?", and a stop if nobody answers a take-over alert
+    asks = self.attention.update(self.sm, CS, CS is not self.CS_prev, self.state_machine.state, self.events, self.AM.current_alert.alert_type)
+    if asks is not None:
+      alerts.append(asks)
     self.AM.add_many(self.sm.frame, alerts)
     self.AM.process_alerts(self.sm.frame, clear_event_types)
 
@@ -583,6 +596,10 @@ class SelfdriveD:
     ss.alertHudVisual = self.AM.current_alert.visual_alert
 
     self.pm.send('selfdriveState', ss_msg)
+
+    attention = self.attention.message(self.sm.frame, CS.canValid)  # WhiskersPilot
+    if attention is not None:
+      self.pm.send('whiskersAttention', attention)
 
     # onroadEvents - logged every second or on change
     if (self.sm.frame % int(1. / DT_CTRL) == 0) or (self.events.names != self.events_prev):
@@ -615,6 +632,7 @@ class SelfdriveD:
       if personality != self._personality_param:
         self.personality = self._personality_param = personality
       self.notices.read_settings(self.params)  # WhiskersPilot
+      self.attention.read_settings(self.params)  # WhiskersPilot
       time.sleep(0.1)
 
   def run(self):

@@ -3,6 +3,7 @@ from enum import IntEnum
 import openpilot.cereal.messaging as messaging
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.widgets import Widget
+from openpilot.selfdrive.ui.whiskers.overlays.voice import bookmark_asked  # WhiskersPilot
 from openpilot.selfdrive.ui.layouts.sidebar import Sidebar, SIDEBAR_WIDTH
 from openpilot.selfdrive.ui.layouts.home import HomeLayout
 from openpilot.selfdrive.ui.layouts.settings.settings import SettingsLayout, PanelType
@@ -11,6 +12,7 @@ from openpilot.selfdrive.ui.layouts.onboarding import OnboardingWindow
 from openpilot.selfdrive.ui.body.layouts.onroad import BodyLayout
 from openpilot.selfdrive.ui.whiskers.drives import DrivesLayout
 from openpilot.selfdrive.ui.whiskers.onroad import WhiskersRoadView
+from openpilot.selfdrive.ui.whiskers.wheel_button import WheelButton
 
 
 class MainState(IntEnum):
@@ -47,6 +49,8 @@ class MainLayout(Widget):
 
     # Set callbacks
     self._setup_callbacks()
+    # WhiskersPilot: the wheel's lane-keeping button does what the flag does, also while something covers this screen
+    gui_app.add_nav_stack_tick(WheelButton(self._on_bookmark_clicked).update)
 
     gui_app.push_widget(self)
 
@@ -58,6 +62,8 @@ class MainLayout(Widget):
   def _render(self, _):
     self._handle_onroad_transition()
     self._render_main_content()
+    if bookmark_asked(ui_state.sm):  # WhiskersPilot: "Whiskers, bookmark this". Only the UI publishes bookmarks
+      self._on_bookmark_clicked()
 
   def _setup_callbacks(self):
     self._sidebar.set_callbacks(on_settings=self._on_settings_clicked,

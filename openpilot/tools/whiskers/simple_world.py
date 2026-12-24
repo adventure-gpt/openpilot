@@ -57,6 +57,14 @@ class Road:
     x, y, h = (np.interp(s, index, v) for v in (self.points[:, 0], self.points[:, 1], self.heading))
     return np.stack((x - np.sin(h) * right, y + np.cos(h) * right), axis=-1)
 
+  def curves(self) -> list[tuple[float, float, float, float]]:
+    """(start, end, radius, degrees to the right) of every curve tighter than 500 m, as a map would have them."""
+    curvature = np.diff(self.heading)
+    bends = np.r_[False, np.abs(curvature) > 1 / 500, False]
+    edges = np.flatnonzero(bends[1:] != bends[:-1])
+    return [(float(a), float(b), float(1 / np.abs(curvature[a:b]).max()), float(np.degrees(self.heading[b] - self.heading[a])))
+            for a, b in zip(edges[::2], edges[1::2], strict=True)]
+
   def locate(self, xy: np.ndarray, near: float) -> tuple[float, float]:
     """(distance along, offset to the right) of a point, searching around a previous distance."""
     low = max(int(near) - 30, 0)
@@ -70,14 +78,16 @@ class Road:
 class SimpleWorld(World):
   def __init__(self, status_q, road: Road, speed: float, lead: list[tuple[float, float]] | None, lead_gap: float, seconds: float,
                trace: str | None = None, signals: list[tuple[float, float, str]] | None = None, route: dict | None = None,
-               reveal: float | None = None, sonata: bool = False):
+               reveal: float | None = None, sonata: bool = False, gas: tuple[float, float] | None = None, map_info: dict | None = None):
     """lead: (seconds after engaging, speed) breakpoints for the car ahead, or None. signals: when the driver holds the turn
     signal, (from, to, side) in seconds after engaging. route: the next maneuver as navd would describe it, with a driver who
-    signals when asked to. reveal: the car ahead can't be seen until it is this close, as when traffic in between changes lanes."""
+    signals when asked to. reveal: the car ahead can't be seen until it is this close, as when traffic in between changes lanes.
+    gas: when the driver's foot is on the gas, (from, to) in seconds after engaging.
+    map_info: what mapinfod would say: {"stop": m after engaging, to a stop sign} and, with "curves", the road's own curves."""
     super().__init__(True)
     self.status_q, self.road, self.seconds, self.trace = status_q, road, seconds, trace
     self.car = None  # a SonataCar, when the bridge uses one
-    self.reveal = reveal
+    self.reveal, self.gas = reveal, gas
     self.VM = VehicleModel(HyundaiInterface.get_non_essential_params(HYUNDAI.HYUNDAI_SONATA) if sonata else
                            CarInterface.get_non_essential_params(CAR.HONDA_CIVIC_2022))
     self.accel_lag = SONATA_ACCEL_LAG if sonata else ACCEL_LAG  # sonata_car.py changes both lags for the fitted car
@@ -101,6 +111,10 @@ class SimpleWorld(World):
       self.nav_sm = messaging.SubMaster(['whiskersLaneChange'])
       self.asked_at: float | None = None
       self.nav_sent = -math.inf
+    self.map_info = map_info
+    if map_info is not None:
+      self.map_pm = messaging.PubMaster(['whiskersMapInfo'])
+      self.map_sent, self.engaged_s = -math.inf, 0.0
     camera = DEVICE_CAMERAS[("pc", "unknown")]
     half = np.array([[0.5], [0.5], [1.0]])
     self.intrinsics = {"narrow": camera.narrow_road.intrinsics * half, "wide": camera.wide_road.intrinsics * half}
@@ -131,6 +145,8 @@ class SimpleWorld(World):
       wanted_accel, wanted_steer = self.car.accel, self.car.steering_angle(self.v)
     else:
       wanted_accel, wanted_steer = float(throttle_out) * 1.6 - float(brake_out) * 4.0, float(steer_angle)  # the bridge's scaling
+    if self.gas_pressed:
+      wanted_accel = max(wanted_accel, 0.0) + 1.5
     self.a += (wanted_accel - self.a) * min(dt / self.accel_lag, 1.0)
     self.steer += (wanted_steer - self.steer) * min(dt / self.steer_lag, 1.0)
     self.v = max(0.0, self.v + self.a * dt)
@@ -176,9 +192,18 @@ class SimpleWorld(World):
         "car": self.car.report() if self.car is not None else None}))
       self.exit_event.set()
 
+  @property
+  def gas_pressed(self) -> bool:
+    return self.gas is not None and self.engaged_at is not None and self.gas[0] <= time.monotonic() - self.engaged_at < self.gas[1]
+
   def read_sensors(self, state: SimulatorState):
     if state.is_engaged and self.engaged_at is None:
       self.engaged_at = time.monotonic()
+      self.engaged_s = self.s
+    if self.gas_pressed:
+      state.user_gas = 0.3
+    if self.map_info is not None and self.engaged_at is not None and time.monotonic() - self.map_sent >= 1.0:  # as mapinfod, once a second
+      self._send_map()
     side = self._signal()
     state.left_blinker, state.right_blinker = side == "left", side == "right"
     state.velocity = vec3(self.v * math.cos(self.yaw), self.v * math.sin(self.yaw), 0.0)
@@ -220,6 +245,18 @@ class SimpleWorld(World):
       state.whiskersNavState = {"motorway": True, "laneGuides": [{"distance": distance, "valid": self.route["lanes"]}]}
     self.nav_pm.send('navInstruction', instruction)
     self.nav_pm.send('whiskersNavState', state)
+
+  def _send_map(self) -> None:
+    self.map_sent = time.monotonic()
+    message = messaging.new_message('whiskersMapInfo', valid=True)
+    info = message.whiskersMapInfo
+    info.onRoute = True
+    if "stop" in self.map_info:
+      info.stops = [{"distance": self.map_info["stop"] - (self.s - self.engaged_s), "kind": "stopSign", "facesUs": True}]
+    if self.map_info.get("curves"):
+      info.curves = [{"start": start - self.s, "end": end - self.s, "radius": radius, "heading": heading}
+                     for start, end, radius, heading in self.road.curves() if end > self.s and start < self.s + 600]
+    self.map_pm.send('whiskersMapInfo', message)
 
   def tick(self):
     pass

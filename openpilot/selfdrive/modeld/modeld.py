@@ -10,8 +10,7 @@ os.environ['GMMU'] = '0' # for chestnut fast loading, noop for qcom
 os.environ.setdefault('AM_POWER_LIMIT', '100')
 from tinygrad.device import Buffer, Device
 from tinygrad.dtype import DType, dtypes
-from tinygrad.engine.jit import CapturedJit
-from tinygrad.codegen.compile import lower_and_compile
+from tinygrad.engine.realize import run_linear
 from tinygrad.tensor import Tensor
 from tinygrad.helpers import round_up
 from tinygrad.uop.ops import UOp
@@ -43,13 +42,13 @@ from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, 
 from openpilot.selfdrive.modeld.parse_model_outputs import Parser
 from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_driving_model_data, fill_pose_msg, PublishState
 from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
-from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, chestnut_compiled, modeld_pkl_path, load_oob, wait_for_chestnut
-from openpilot.selfdrive.modeld.helpers import knav_pkl_path
+from openpilot.selfdrive.modeld.helpers import chestnut_present, chestnut_compiled, load_model, wait_for_chestnut
+from openpilot.selfdrive.modeld.helpers import knav_path
 from openpilot.selfdrive.modeld.nav_inputs import NavInputs
 from openpilot.common.git import get_commit
 from openpilot.whiskers.lane_change import LaneChangeAssist
 from openpilot.whiskers.model_guard import ModelGuard
-from openpilot.whiskers.models import KNAV, STOCK, ModelSelector, normalize_mode
+from openpilot.whiskers.models import KNAV, ROUTE_MODELS, STOCK, ModelSelector, normalize_mode, route_model_for
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 
@@ -151,16 +150,21 @@ def input_view(buffer: Buffer, shape: tuple[int, ...], dtype: DType, offset: int
 
 def compile_copy(tensor: Tensor) -> Callable[[], Tensor]:
   fn, externs = Tensor.export(tensor)
-  jit = CapturedJit(tensor, Tensor.compile(fn), externs, [], [], {})
-  return lambda: jit([], {})
+  linked = Tensor.link(Tensor.compile(fn), externs)
+
+  def copy():
+    run_linear(linked, input_uops=externs, jit=True)
+    return tensor
+  return copy
 
 
 class ModelState:
   prev_desire: np.ndarray  # for tracking the rising edge of the pulse
 
-  def __init__(self, cam_w: int, cam_h: int, chestnut: bool, pkl_path=None, name: str | None = None):
-    jits = load_oob(pkl_path or modeld_pkl_path(chestnut), chestnut)
-    self.name = name or ('big' if chestnut else STOCK)
+  def __init__(self, cam_w: int, cam_h: int, chestnut: bool, route_model: str | None = None):
+    # WhiskersPilot: route_model is one of ROUTE_MODELS. Whichever it is, everything outside of the loading calls it KNAV
+    self.name = 'big' if chestnut else KNAV if route_model in ROUTE_MODELS else STOCK
+    jits = load_model(ROUTE_MODELS[route_model].file if route_model in ROUTE_MODELS else 'driving', chestnut)
     self.model_device = jits['input_specs']['new_img'][2]
     self.input_shapes = {name: (shape, np.dtype(dtype)) for name, (shape, dtype, _) in jits['input_specs'].items()}
     self.state_pairs = {name: f'next_{name}' for name in self.input_shapes if f'next_{name}' in jits['metadata']['output_shapes']}
@@ -177,11 +181,8 @@ class ModelState:
     stride, y_height, uv_height, _ = get_nv12_info(cam_w, cam_h)
     self.frame_copy_size = stride * (y_height + uv_height)
     self.pack_inputs()
-    with open(MODELS_DIR / f'{"big_" if chestnut else ""}driving_warp_{cam_w}x{cam_h}_tinygrad.pkl', 'rb') as f:
-      self.run_warp = pickle.load(f)['run']
-    self.run_warp.captured._linear = lower_and_compile(self.run_warp.captured._linear)
+    self.run_warp = load_model(f'driving_warp_{cam_w}x{cam_h}', chestnut)['run']
     self.run_model = jits['run']
-    self.run_model.captured._linear = lower_and_compile(self.run_model.captured._linear)
     self.outputs = {name: Tensor(np.zeros(shape, dtype=dtype), device=device).realize() for name, (shape, dtype, device) in jits['output_specs'].items()}
     self.copy_outputs = compile_copy(self.outputs['outputs'].to('CPU'))
     self.parser = Parser()
@@ -260,7 +261,9 @@ class ModelState:
     """Drop all temporal context, as at startup. Required whenever this model takes over from another one."""
     self.packed_input[:] = 0
     for key in self.state_pairs:
-      self.input_queues[key].assign(0).realize()
+      # assign(0) would compile a kernel
+      buf = self.input_queues[key]._buffer()
+      buf.copy_from(Tensor(np.zeros(buf.nbytes, dtype=np.uint8), device='NPY')._buffer())
     self.prev_desire[:] = 0
     if self.nav is not None:
       self.nav.reset()
@@ -271,23 +274,44 @@ if not COMMA_HARDWARE and os.getenv("WHISKERS_PC_ONNX"):
   from openpilot.tools.whiskers.lab.ort_model import OrtModelState as ModelState  # type: ignore[no-redef]
 
 
-def load_knav(cam_w: int, cam_h: int, mode: str) -> tuple[ModelState | None, str]:
-  """The route-conditioned k-model, or None and why it is unavailable."""
+def load_knav(cam_w: int, cam_h: int, mode: str, route_model: str = KNAV) -> tuple[ModelState | None, str]:
+  """A route-conditioned k-model, or None and why it is unavailable."""
   if mode == STOCK:
     return None, "disabled (driving model set to stock)"
-  path = knav_pkl_path()
+  path = knav_path(route_model)
   if not path.is_file():
     return None, "not built"
   if path.stat().st_size < 1024:  # the build leaves a note instead of the model when it can't compile it
     return None, path.read_text(errors="replace").strip() or "not built"
   try:
-    knav = ModelState(cam_w, cam_h, False, pkl_path=path, name=KNAV)
+    knav = ModelState(cam_w, cam_h, False, route_model)
   except Exception as e:
     cloudlog.exception("k-model load failed")
     return None, f"load failed: {e}"[:200]
   if knav.nav is None:
     return None, "model has no navigation inputs"
   return knav, ""
+
+
+def load_route_model(cam_w: int, cam_h: int, mode: str, params: Params) -> tuple[ModelState | None, str, ModelGuard, str, str]:
+  """The route model the mode wants, or else the standard one. Returns it (or None), why there is none, its crash guard,
+  which one it is and why it isn't the wanted one."""
+  commit, choice_error = get_commit(), ""
+  wanted = route_model_for(mode)
+  for name in dict.fromkeys((wanted, KNAV)):
+    guard = ModelGuard(params, commit, name)  # a k-model that takes modeld down with it doesn't get to do it twice
+    if guard.blocked and mode != STOCK:
+      model, error = None, guard.blocked
+    else:
+      guard.arm()
+      model, error = load_knav(cam_w, cam_h, mode, name)
+      guard.disarm()
+    if model is not None or mode == STOCK:
+      break
+    if name == wanted != KNAV:
+      choice_error = error
+      cloudlog.error(f"{name} unavailable, using the standard route model: {error}")
+  return model, error, guard, name, choice_error
 
 
 def send_model_state(pm: PubMaster, model: ModelState, selector: ModelSelector, mode: str, knav_error: str,
@@ -382,22 +406,22 @@ def run_modeld(demo=False):
 
   # WhiskersPilot: route-conditioned driving with comma's k-model, chosen by WhiskersDrivingModel
   driving_mode = normalize_mode(params.get("WhiskersDrivingModel"))
-  guard = ModelGuard(params, get_commit())  # a k-model that takes modeld down with it doesn't get to do it twice
   if model.chestnut:
-    knav_model, knav_error = None, "big model active"
-  elif guard.blocked and driving_mode != STOCK:
-    knav_model, knav_error = None, guard.blocked
+    knav_model, knav_error, guard, route_model, choice_error = None, "big model active", ModelGuard(params, get_commit()), KNAV, ""
   else:
-    guard.arm()
-    knav_model, knav_error = load_knav(cam_w, cam_h, driving_mode)
-    guard.disarm()
+    knav_model, knav_error, guard, route_model, choice_error = load_route_model(cam_w, cam_h, driving_mode, params)
+  # mapsd draws the map headed as this model was trained with
+  heading_window = ROUTE_MODELS[route_model].heading_window
+  if knav_model is not None:
+    heading_window = float(knav_model.metadata.get("nav_heading_half_window", heading_window))
   selector = ModelSelector(driving_mode, knav_model is not None, initial_route_active=params.get("NavDestination") is not None)
   local_models = {STOCK: small_model, KNAV: knav_model}
   if not model.chestnut:
     model = local_models[selector.active]
     assert model is not None
   params.put("WhiskersModelStatus", {"mode": driving_mode, "knav_available": knav_model is not None, "knav_error": knav_error,
-                                     "initial_model": model.name}, block=True)
+                                     "initial_model": model.name, "route_model": route_model, "choice_error": choice_error,
+                                     "heading_window": heading_window}, block=True)
   knav_note = 'available' if knav_model is not None else 'unavailable: ' + knav_error
   cloudlog.warning(f"models loaded in {time.monotonic() - st:.1f}s, modeld starting with {model.name} (mode {driving_mode}, k-model {knav_note})")
 

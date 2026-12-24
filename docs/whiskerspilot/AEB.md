@@ -112,6 +112,23 @@ Even then "on" means the radar says it is armed. Whether the brakes obey it whil
 by a real event. **Don't try that with a car or a wall.** A soft car-shaped target on an empty lot at 10 to 15 mph is the only sensible
 test. The system wants to recognize a car, so a cardboard box that it ignores proves nothing.
 
+## The distance on the car's dash
+
+Settings, Whiskers, Driving, **Real Distance on the Dash**. Off by default. **Never tried on a car. Leave it off until the check above is done.**
+
+WhiskersPilot's messages to the car always report something 1 m ahead, standing still relative to you. That is upstream's choice: the car's brake
+controller answers more tightly to a close object. With the setting, the messages carry what WhiskersPilot sees: the distance, the closing speed, or
+nothing ahead.
+
+- Only while the car brakes less than 1 m/s² and isn't stopping. Braking harder or stopping, the close object is back.
+- If WhiskersPilot's information about the car ahead is old, the usual values are sent.
+- With the setting off, every message is byte for byte as before (tested).
+- panda checks only the address of these two messages (SCC11, SCC14), so its rules are unchanged.
+
+What nobody knows: whether this car draws the distance from these messages at all; whether its brake controller drives differently with a distant
+object (it may answer more slowly in gentle driving); and whether any other system of the car reacts to them. Other forks have seen systems react to
+a close object. To check: one drive on an empty road with it on, watching the dash, then `aeb_check.py` and the logs for warnings.
+
 ## What the tests show
 
 - **WhiskersPilot and panda:** with the box, or with the wires moved, the radar isn't turned off, WhiskersPilot sends no emergency braking messages,

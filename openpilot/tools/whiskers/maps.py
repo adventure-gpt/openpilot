@@ -9,7 +9,8 @@
   python openpilot/tools/whiskers/maps.py install home.pmtiles --host 192.168.1.50
 
 mapsd picks the newest *.pmtiles in /data/media/0/navigation automatically (NavTilesSource=auto). The map data is
-OpenStreetMap (ODbL). Needs the go-pmtiles CLI (https://github.com/protomaps/go-pmtiles/releases) on PATH, or --pmtiles.
+OpenStreetMap (ODbL). Speed limits, stop signs and addresses are not in these files: see map_details.py.
+Needs the go-pmtiles CLI (https://github.com/protomaps/go-pmtiles/releases) on PATH, or --pmtiles.
 """
 import argparse
 import datetime
@@ -89,14 +90,17 @@ def verify(path: Path, center: tuple[float, float]) -> None:
 
 
 def install(args) -> None:
-  if not args.file.is_file():
-    raise SystemExit(f"{args.file} does not exist")
+  for file in args.files:
+    if not file.is_file():
+      raise SystemExit(f"{file} does not exist")
   target = f"comma@{args.host}"
-  partial = f"{DEVICE_DIR}/.{args.file.name}.partial"
   key = ["-i", str(KEY)] if KEY.is_file() else []
   subprocess.run(["ssh", *key, target, f"mkdir -p {DEVICE_DIR}"], check=True)
-  subprocess.run(["scp", *key, str(args.file), f"{target}:{partial}"], check=True)
-  subprocess.run(["ssh", *key, target, f"mv '{partial}' '{DEVICE_DIR}/{args.file.name}' && ls -la {DEVICE_DIR}"], check=True)
+  for file in args.files:
+    partial = f"{DEVICE_DIR}/.{file.name}.partial"
+    subprocess.run(["scp", *key, str(file), f"{target}:{partial}"], check=True)
+    subprocess.run(["ssh", *key, target, f"mv '{partial}' '{DEVICE_DIR}/{file.name}'"], check=True)
+  subprocess.run(["ssh", *key, target, f"ls -la {DEVICE_DIR}"], check=True)
   print("installed; used from the next drive")
 
 
@@ -112,8 +116,8 @@ def main() -> None:
   p.add_argument("--pmtiles", help="path to the go-pmtiles binary")
   p.add_argument("--dry-run", action="store_true", help="only report the size")
   p.set_defaults(run=extract)
-  p = commands.add_parser("install", help="copy an archive to the device over SSH")
-  p.add_argument("file", type=Path)
+  p = commands.add_parser("install", help="copy map and details files to the device over SSH")
+  p.add_argument("files", type=Path, nargs="+")
   p.add_argument("--host", required=True)
   p.set_defaults(run=install)
   args = parser.parse_args()

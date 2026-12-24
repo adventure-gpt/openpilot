@@ -2,8 +2,8 @@
 
 Two on-device models can be compiled:
 
-* stock: upstream's small model (Scarab line, driving_supercombo.onnx -> driving_tinygrad.pkl)
-* knav:  comma's experimental route-conditioned k-model (driving_knav.onnx -> driving_knav_tinygrad.pkl), which
+* stock: upstream's small model (Scarab line, driving_supercombo.onnx -> driving_tinygrad.safetensors)
+* knav:  comma's experimental route-conditioned k-model (driving_knav.onnx -> driving_knav_tinygrad.safetensors), which
          takes the mapsd route map (nav_map) and a Valhalla-Odin maneuver vector (navigation) as inputs
 
 WhiskersDrivingModel selects the policy:
@@ -11,6 +11,10 @@ WhiskersDrivingModel selects the policy:
 * "stock": never use the k-model
 * "knav":  always use the k-model when it is available
 * "auto":  use the k-model while a route is active, the stock model otherwise (default)
+* "knav_memory", "knav_steer": as "auto", with one of comma's two newer route models (ROUTE_MODELS) instead
+
+Only one route model is loaded, so everything outside modeld's loading still calls whichever it is "knav". One that isn't
+built or that crashed gives way to the standard one.
 
 Switching between models drops the recurrent temporal context, so a switch only ever happens while WhiskersPilot is
 not engaged; until then the wanted model is reported as pending. A route has to be active (or inactive) for a
@@ -22,7 +26,19 @@ from dataclasses import dataclass
 
 STOCK = "stock"
 KNAV = "knav"
-MODES = ("auto", STOCK, KNAV)
+KNAV_MEMORY = "knav_memory"  # k-model b49e100, "stage6b_sprintB_final": as the standard one, with a longer memory
+KNAV_STEER = "knav_steer"    # k-model 456c968, "stage9_step5_steer_only_ribbon": the route bends only the steering
+
+
+@dataclass(frozen=True)
+class RouteModel:
+  file: str  # in selfdrive/modeld/models, without .onnx
+  heading_window: float = 50.0  # meters of route behind and ahead that give the map's heading, from the model's metadata
+
+
+ROUTE_MODELS = {KNAV: RouteModel("driving_knav"), KNAV_MEMORY: RouteModel("driving_knav_memory"),
+                KNAV_STEER: RouteModel("driving_knav_steer", heading_window=20.0)}
+MODES = ("auto", STOCK, KNAV, KNAV_MEMORY, KNAV_STEER)
 
 ROUTE_ON_SECONDS = 2.0    # a route must be active this long before auto wants the k-model
 ROUTE_OFF_SECONDS = 15.0  # and inactive this long before auto wants the stock model back
@@ -31,6 +47,11 @@ ROUTE_OFF_SECONDS = 15.0  # and inactive this long before auto wants the stock m
 # frames would degrade the whole drive, so it is given up for the drive after this many slow frames in a row.
 SLOW_FRAME_SECONDS = 0.048
 SLOW_FRAMES = 60
+
+
+def route_model_for(mode: str) -> str:
+  """Which route model a mode wants loaded."""
+  return mode if mode in ROUTE_MODELS else KNAV
 
 
 def normalize_mode(mode: str | bytes | None) -> str:

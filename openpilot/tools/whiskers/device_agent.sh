@@ -10,7 +10,8 @@
 #   /data/whiskers_dev/trial             there while a new version is on trial. Holds the number of times it was started
 #
 # A new version is on trial until all of its processes have run steadily for a while. If they don't, or if it keeps restarting the device, the
-# previous version comes back without any help from the PC. SSH is a service of the operating system and doesn't depend on any of this.
+# previous version comes back without any help from the PC. SSH is a service of the operating system. Wi-Fi is not: since upstream's networkd it is
+# part of WhiskersPilot, so a version that loses the Wi-Fi the device had is rolled back too.
 set -Eeuo pipefail
 
 ROOT="${WHISKERS_ROOT:-}"  # only the tests set it
@@ -30,6 +31,7 @@ URL="${WHISKERS_URL:-https://github.com/adventure-gpt/openpilot.git}"
 MAIN_BRANCH="whiskerspilot"
 MAX_STARTS=3
 CLOCK_TIMEOUT="${WHISKERS_CLOCK_TIMEOUT:-120}"
+NETWORK_TIMEOUT="${WHISKERS_NETWORK_TIMEOUT:-90}"
 ACCESS=(SshEnabled GithubSshKeys GithubUsername AdbEnabled)
 
 say() { echo "==> $*"; }
@@ -72,6 +74,24 @@ restore_access() {
     fi
   done
 }
+
+
+# *** the network ***
+
+online() { [ -n "$(ip -4 route show default dev wlan0 2>/dev/null)" ]; }
+
+still_online() {  # after a new version starts: the Wi-Fi it had before is back
+  [ -e "$DEV/was_online" ] || return 0
+  local tries=0
+  until online; do
+    tries=$(( tries + 1 ))
+    if [ "$tries" -gt "$NETWORK_TIMEOUT" ]; then say "the Wi-Fi didn't come back"; return 1; fi
+    sleep 1
+  done
+}
+
+# networkd keeps NetworkManager off until the next boot, and a version from before it needs NetworkManager
+needs_reboot_for_network() { [ -e "$ROOT/run/networkd/lock" ] && [ ! -f "$INSTALL/openpilot/system/networkd.py" ]; }
 
 
 # *** jobs: they go on if the connection drops ***
@@ -281,6 +301,7 @@ activate() {  # <reset> <keep settings> <erase recordings and maps> <reboot>
   cp -aL "$PARAMS/d" "$DEV/previous_params"
   if [ -e "$DEV/updates_held" ]; then rm -f "$DEV/previous_params/DisableUpdates"; fi  # held by this script, not one of the operator's settings
   write_continue
+  if online; then touch "$DEV/was_online"; else rm -f "$DEV/was_online"; fi
   sync
 
   ACTIVATING=1
@@ -413,7 +434,7 @@ EOF
 
 watch() {
   say "start $(< "$TRIAL"): waiting until it runs steadily"
-  if healthy; then
+  if healthy && still_online; then
     restore_access
     rm -f "$TRIAL"
     say "$(version_of "$INSTALL") runs"
@@ -430,6 +451,12 @@ watch() {
   restore_params
   swap_back "$FAILED"
   sync
+  if needs_reboot_for_network; then
+    restore_access
+    state "rolled back: the new version didn't run. Restarting the device, so the version before gets its Wi-Fi back"
+    sudo reboot
+    return
+  fi
   start_openpilot
   if healthy; then
     restore_access
@@ -468,6 +495,13 @@ rollback() {  # <with the settings from before>
   git -C "$INSTALL" rev-parse HEAD > "$DEV/version"
   hold_updates
   sync
+  if needs_reboot_for_network; then
+    restore_access
+    say "restarting the device into $(version_of "$INSTALL"), so it gets its Wi-Fi back"
+    state "ok"
+    sudo reboot
+    return
+  fi
   say "starting $(version_of "$INSTALL")"
   start_openpilot
   healthy || die "the previous version doesn't run steadily either"

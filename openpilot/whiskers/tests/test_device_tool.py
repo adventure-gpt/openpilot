@@ -30,6 +30,7 @@ STAND_INS = {
   # one line for each health check, the other scripts do nothing
   "python": 'grep -q STEADY || exit 0; read -r result < "$WHISKERS_ROOT/health"; sed -i 1d "$WHISKERS_ROOT/health"; exit "$result"',
   "tmux": "echo the screen",
+  "ip": 'cat "$WHISKERS_ROOT/route" 2>/dev/null || true',  # the default route, if there is one
 }
 SECRETS = {"GithubSshKeys": b"ssh-ed25519 AAAAtest", "SshEnabled": b"1", "GithubUsername": b"adventure-gpt", "AdbEnabled": b"1"}
 SETTINGS = {"HasAcceptedTerms": b"2", "IsOffroad": b"1", "MapboxToken": b"pk.test", "WhiskersStrongBraking": b"1",
@@ -90,7 +91,7 @@ class Agent(unittest.TestCase):
 
   def agent(self, *args):
     env = {**os.environ, "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}", "WHISKERS_ROOT": str(self.root), "WHISKERS_URL": f"file://{self.origin}",
-           "WHISKERS_CLOCK_TIMEOUT": "2",
+           "WHISKERS_CLOCK_TIMEOUT": "2", "WHISKERS_NETWORK_TIMEOUT": "1",
            "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*"}
     return subprocess.run([str(device.AGENT), *args], env=env, cwd=self.root, capture_output=True, text=True)
 
@@ -261,6 +262,42 @@ class TestTrial(Agent):
     self.start()
     assert self.runs() == self.first and self.state().startswith("rolled back")
     assert self.param("DisableUpdates").read_text() == "1"
+
+  def _wifi_before(self):
+    """The device is on Wi-Fi, and the new version brings upstream's networkd, which takes NetworkManager's place until the next boot."""
+    (self.root / "route").write_text("default via 192.168.0.1")
+    (self.origin / "openpilot/system").mkdir(parents=True)
+    (self.origin / "openpilot/system/networkd.py").write_text("")
+    self.second = self.commit("networkd")
+    self.deploy()
+    self.start()
+    (self.root / "run/networkd").mkdir()
+    (self.root / "run/networkd/lock").touch()
+
+  def test_wifi_that_stays_passes(self):
+    self._wifi_before()
+    assert self.watch() == 0 and self.state() == "ok" and self.runs() == self.second
+
+  def test_goes_back_if_the_wifi_is_gone(self):
+    self._wifi_before()
+    (self.root / "route").unlink()
+    (self.root / "calls").write_text("")
+    self.watch()
+    assert self.runs() == self.first and self.state().startswith("rolled back")
+    assert self.calls().splitlines()[-1] == "reboot", "NetworkManager only comes back with a reboot"
+    assert "systemctl start comma" not in self.calls()
+    assert not self.start()
+
+  def test_rollback_across_networkd_restarts_the_device(self):
+    self._wifi_before()
+    assert self.watch() == 0
+    self.job("rollback", "0")
+    assert self.runs() == self.first and self.state() == "ok" and self.calls().splitlines()[-1] == "reboot"
+
+  def test_no_wifi_before_is_not_missed(self):
+    self.deploy()
+    self.start()
+    assert self.watch() == 0 and self.state() == "ok"
 
   def test_access_comes_back(self):
     self.deploy()

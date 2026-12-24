@@ -1,0 +1,345 @@
+"""What the car's own sensors say: from CAN frames to whiskersCarState, the rain and ice notices, and what the screen makes of it."""
+import os
+import time
+import unittest
+
+os.environ.setdefault("RAYLIB_BACKEND", "headless")  # before raylib is imported
+
+import openpilot.cereal.messaging as messaging
+from opendbc.can import CANPacker
+from opendbc.car.car_helpers import interfaces
+from openpilot.common.params import Params
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.pandad import can_list_to_can_capnp
+from openpilot.selfdrive.selfdrived.events import AudibleAlert
+from openpilot.whiskers import notices, rain_ice
+from openpilot.whiskers.car_state import MESSAGES, CarSignals
+from openpilot.whiskers.tests.test_dm_off import sonata_cp
+
+MPH = 0.44704
+PSI = 6.894757
+SECOND = 1_000_000_000
+
+# a Sonata on a dry, mild day, as its messages say it
+CAR = {
+  "CLU11": {"CF_Clu_SPEED_UNIT": 1},  # mph
+  "CGW1": {},
+  "CGW2": {"CF_Gway_WiperParkPosition": 1},
+  "DATC11": {"CR_Datc_OutTempC": 21.5},
+  "TPMS11": {"UNIT": 0, "PRESSURE_FL": 35, "PRESSURE_FR": 36, "PRESSURE_RL": 34, "PRESSURE_RR": 35},
+  "Navi_HU": {"SpeedLim_Nav_Clu": 45},
+}
+
+
+class Bus:
+  """CAN as card receives it: batches of frames with a time, built from the DBC."""
+
+  def __init__(self):
+    self.interface = interfaces[sonata_cp().carFingerprint](sonata_cp())
+    self.signals = CarSignals(self.interface)
+    self.packer = CANPacker("hyundai_can_generated")
+    self.now = 100 * SECOND
+
+  def send(self, car: dict, seconds: float = 0.1, bus: int = 0):
+    for _ in range(max(1, round(seconds * 10))):
+      self.now += SECOND // 10
+      frames = [self.packer.make_can_msg(name, bus, values) for name, values in car.items()]
+      self.signals.update([(self.now, [(address, data, src) for address, data, src in frames])])
+    return self.state()
+
+  def state(self):
+    msg = messaging.new_message('whiskersCarState')
+    self.signals.fill(msg.whiskersCarState)
+    return msg.whiskersCarState.as_reader()
+
+
+def car(**changes) -> dict:
+  return {name: values | changes.get(name, {}) for name, values in CAR.items()}
+
+
+class TestSignals(OpenpilotTestCase):
+  def test_a_normal_day(self):
+    state = Bus().send(CAR, 1.0)
+    assert state.wipers == "off" and state.headlights == "off"
+    assert state.outsideTempValid and state.outsideTemp == 21.5
+    assert [round(p / PSI) for p in state.tirePressures] == [35, 36, 34, 35]
+    assert list(state.tireLow) == [False] * 4
+    self.assertAlmostEqual(state.dashSpeedLimit, 45 * MPH, places=3)
+
+  def test_wiper_switches(self):
+    for signal, expected in (("CF_Gway_WiperIntSw", "intermittent"), ("CF_Gway_WiperLowSw", "low"), ("CF_Gway_WiperHighSw", "high")):
+      assert Bus().send(car(CGW1={signal: 1}), 0.5).wipers == expected, signal
+
+  def test_auto_wipers_count_while_they_move(self):
+    bus = Bus()
+    auto = car(CGW1={"CF_Gway_WiperAutoSw": 1})
+    assert bus.send(auto, 1.0).wipers == "off"
+    away = car(CGW1={"CF_Gway_WiperAutoSw": 1}, CGW2={"CF_Gway_WiperParkPosition": 0})
+    assert bus.send(away, 0.6).wipers == "intermittent"
+    assert bus.send(auto, 8.0).wipers == "intermittent", "a slow interval pauses this long"
+    assert bus.send(auto, 3.0).wipers == "off"
+
+  def test_auto_wipers_are_unknown_without_the_arm(self):
+    bus = Bus()
+    message = car(CGW1={"CF_Gway_WiperAutoSw": 1})
+    del message["CGW2"]
+    assert bus.send(message, 1.0).wipers == "unknown"
+    # and an arm that was never seen at rest says nothing
+    assert Bus().send(car(CGW1={"CF_Gway_WiperAutoSw": 1}, CGW2={"CF_Gway_WiperParkPosition": 0}), 1.0).wipers == "unknown"
+
+  def test_headlights(self):
+    for signal in ("CF_Gway_HeadLampLow", "CF_Gway_HeadLampHigh"):
+      assert Bus().send(car(CGW1={signal: 1}), 0.5).headlights == "on"
+
+  def test_temperature_must_be_plausible(self):
+    for raw, valid in ((-41.0, False), (-40.0, True), (60.0, True), (61.0, False), (86.5, False)):
+      state = Bus().send(car(DATC11={"CR_Datc_OutTempC": raw}), 0.5)
+      assert state.outsideTempValid == valid, raw
+
+  def test_tires(self):
+    state = Bus().send(car(TPMS11={"PRESSURE_FL": 255, "PRESSURE_FR": 0, "PRESSURE_RL": 26, "PRESSURE_RR": 200, "POS_RL_W_LAMP": 1,
+                                   "TREAD_W_LAMP": 1}), 0.5)
+    assert [round(p / PSI) for p in state.tirePressures] == [0, 0, 26, 0], "0, 0xFF and 1379 kPa are no readings"
+    assert list(state.tireLow) == [False, False, True, False]
+    nothing = Bus().send(car(TPMS11={"PRESSURE_FL": 255, "PRESSURE_FR": 255, "PRESSURE_RL": 255, "PRESSURE_RR": 255}), 0.5)
+    assert list(nothing.tirePressures) == []
+    other_unit = Bus().send(car(TPMS11={"UNIT": 1, "POS_FL_W_LAMP": 1}), 0.5)
+    assert list(other_unit.tirePressures) == [] and list(other_unit.tireLow) == [True, False, False, False], "the warning needs no unit"
+
+  def test_speed_limit(self):
+    for value, unit, expected in ((65, 1, 65 * MPH), (100, 0, 100 / 3.6), (0, 1, 0), (255, 1, 0), (110, 1, 0), (110, 0, 110 / 3.6)):
+      state = Bus().send(car(Navi_HU={"SpeedLim_Nav_Clu": value}, CLU11={"CF_Clu_SPEED_UNIT": unit}), 0.5)
+      self.assertAlmostEqual(state.dashSpeedLimit, expected, places=3, msg=f"{value} {unit}")
+    without_unit = car()
+    del without_unit["CLU11"]
+    assert Bus().send(without_unit, 0.5).dashSpeedLimit == 0
+
+  def test_missing_messages_stay_unknown(self):
+    state = Bus().state()
+    assert state.wipers == "unknown" and state.headlights == "unknown" and not state.outsideTempValid
+    assert not state.tirePressures and not state.tireLow and state.dashSpeedLimit == 0
+    for missing in MESSAGES:
+      message = car()
+      del message[missing]
+      Bus().send(message, 1.0)  # nothing fails
+
+  def test_other_buses_are_not_heard(self):
+    assert Bus().send(CAR, 1.0, bus=2).wipers == "unknown"
+
+  def test_a_message_that_stops_is_forgotten(self):
+    bus = Bus()
+    bus.send(CAR, 1.0)
+    rest = car()
+    del rest["DATC11"]
+    assert bus.send(rest, 4.0).outsideTempValid
+    state = bus.send(rest, 2.0)
+    assert not state.outsideTempValid and state.wipers == "off" and state.tirePressures
+
+  def test_all_of_can_stops(self):
+    bus = Bus()
+    bus.send(CAR, 1.0)
+    bus.signals.update([(bus.now + 30 * SECOND, [])])
+    assert bus.state().wipers == "unknown" and not bus.state().tireLow
+
+  def test_the_car_port_is_left_alone(self):
+    """Listening must not add a message that the car port then requires, or CAN would be invalid without it."""
+    bus = Bus()
+    before = {name: set(parser.addresses) for name, parser in bus.interface.can_parsers.items()}
+    bus.send(CAR, 1.0)
+    assert {name: set(parser.addresses) for name, parser in bus.interface.can_parsers.items()} == before
+    assert all(state.ignore_alive for state in bus.signals.parser.message_states.values())
+
+  def test_another_brand(self):
+    from opendbc.car.toyota.values import CAR as TOYOTA
+    interface = interfaces[TOYOTA.TOYOTA_COROLLA_TSS2](interfaces[TOYOTA.TOYOTA_COROLLA_TSS2].get_non_essential_params(TOYOTA.TOYOTA_COROLLA_TSS2))
+    signals = CarSignals(interface)
+    signals.update([(SECOND, [])])
+    msg = messaging.new_message('whiskersCarState')
+    signals.fill(msg.whiskersCarState)
+    assert signals.parser is None and msg.whiskersCarState.wipers == "unknown"
+
+  def test_a_failure_leaves_card_alone(self):
+    bus = Bus()
+    bus.signals.update([(SECOND, "not frames")])
+    assert bus.signals.parser is None and bus.state().wipers == "unknown"
+
+
+class TestCard(OpenpilotTestCase):
+  def test_from_the_can_socket_to_the_message(self):
+    """The real card: CAN in, whiskersCarState out."""
+    from openpilot.selfdrive.car.card import Car
+    CP = sonata_cp()
+    interface = interfaces[CP.carFingerprint](CP)
+    card = Car(CI=interface, RI=interfaces[CP.carFingerprint].RadarInterface(CP))
+    out = messaging.sub_sock('whiskersCarState', timeout=100)
+    pm = messaging.PubMaster(['can'])
+    packer = CANPacker("hyundai_can_generated")
+    received = None
+    for frame in range(100):
+      frames = [packer.make_can_msg(name, 0, values) for name, values in car(DATC11={"CR_Datc_OutTempC": -3.0}).items()]
+      pm.send('can', can_list_to_can_capnp(frames))
+      time.sleep(0.005)
+      CS, RD = card.state_update()
+      card.state_publish(CS, RD)
+      for msg in messaging.drain_sock(out):
+        if msg.whiskersCarState.outsideTempValid:
+          received = msg.whiskersCarState
+      if received is not None and frame > 20:
+        break
+    assert received is not None and received.outsideTemp == -3.0 and len(received.tirePressures) == 4
+
+
+class Drive:
+  """The rain and ice notice on a clock of its own, hearing whiskersCarState as selfdrived does."""
+
+  def __init__(self, source: rain_ice.RainIce | None = None):
+    self.now = 0.0
+    self.source = source or rain_ice.RainIce()
+    self.source.clock = lambda: self.now
+    self.sm = messaging.SubMaster(['whiskersCarState'])
+    self.said: list[tuple[float, str]] = []
+    self.alert_type = ""
+
+  def run(self, seconds: float, wipers="off", temperature: float | None = 20.0, heard=True, valid=True, covered=False, step=0.5, board=None):
+    for _ in range(round(seconds / step)):
+      self.now += step
+      msg = messaging.new_message('whiskersCarState', valid=valid)
+      msg.whiskersCarState.wipers = wipers
+      if temperature is not None:
+        msg.whiskersCarState.outsideTempValid, msg.whiskersCarState.outsideTemp = True, temperature
+      self.sm.update_msgs(self.now, [msg.as_reader()] if heard else [])
+      if board is None:
+        alert = self.source.update(self.sm, None, False, "other" if covered else self.alert_type, False)
+      else:
+        alert = board.update(self.sm, None, False, self.alert_type, False)
+      if alert is not None and (not self.said or self.alert_type != alert.alert_type):
+        self.said.append((self.now, alert.alert_text_1))
+      self.alert_type = "" if alert is None else alert.alert_type
+    return [text for _, text in self.said]
+
+
+class TestRain(OpenpilotTestCase):
+  def test_after_a_minute_of_wiping(self):
+    drive = Drive()
+    assert drive.run(59, wipers="low") == []
+    assert drive.run(2, wipers="low") == ["Rain: Leave More Room"]
+
+  def test_a_wipe_or_washing_says_nothing(self):
+    drive = Drive()
+    for _ in range(5):
+      drive.run(10, wipers="intermittent")
+      drive.run(120)
+    assert drive.said == []
+
+  def test_short_pauses_are_the_same_rain(self):
+    drive = Drive()
+    for _ in range(5):
+      drive.run(12, wipers="intermittent")
+      drive.run(8)
+    assert drive.run(1) == ["Rain: Leave More Room"]
+
+  def test_once_and_again_only_after_a_long_dry_spell(self):
+    drive = Drive()
+    drive.run(300, wipers="high")
+    drive.run(600)
+    assert drive.run(300, wipers="high") == ["Rain: Leave More Room"]
+    drive.run(rain_ice.AGAIN_AFTER + 30)
+    assert drive.run(90, wipers="high") == ["Rain: Leave More Room"] * 2
+
+  def test_it_is_shown_for_a_while_and_waits_for_other_alerts(self):
+    drive = Drive()
+    drive.run(61, wipers="low")
+    drive.run(2, wipers="low", covered=True)
+    assert drive.alert_type == "whiskersRain/warning"
+    drive.run(rain_ice.SHOW_SECONDS + 1, wipers="low")
+    assert drive.alert_type == ""
+    covered = Drive()
+    covered.run(60 + rain_ice.GIVE_UP_SECONDS + 5, wipers="low", covered=True)
+    assert covered.source.rain.due_since is None, "old news isn't kept forever"
+
+  def test_no_message_no_notice(self):
+    drive = Drive()
+    drive.run(200, wipers="unknown", temperature=None)
+    drive.run(200, wipers="high", temperature=-5, heard=False)
+    drive.run(200, wipers="high", temperature=-5, valid=False)
+    assert drive.said == []
+
+  def test_a_stale_message_stops_counting(self):
+    drive = Drive()
+    drive.run(40, wipers="high")
+    drive.run(120, heard=False)
+    assert drive.run(40, wipers="high") == []
+
+
+class TestIce(OpenpilotTestCase):
+  def test_near_freezing(self):
+    drive = Drive()
+    drive.run(60, temperature=3.5)
+    assert drive.said == []
+    assert drive.run(15, temperature=3.0) == ["Ice Possible"]
+
+  def test_one_odd_reading_says_nothing(self):
+    drive = Drive()
+    drive.run(5, temperature=-10)
+    assert drive.run(30) == []
+
+  def test_once_while_it_hovers(self):
+    drive = Drive()
+    for _ in range(100):
+      drive.run(30, temperature=2)
+      drive.run(30, temperature=4)
+    assert [text for _, text in drive.said] == ["Ice Possible"]
+    drive.run(rain_ice.AGAIN_AFTER + 30, temperature=12)
+    assert drive.run(30, temperature=1) == ["Ice Possible"] * 2
+
+  def test_alert_is_quiet_and_small(self):
+    drive = Drive()
+    drive.run(10, temperature=0)
+    alert = None
+    for _ in range(4):
+      drive.run(0.5, temperature=0)
+      alert = drive.source.update(drive.sm, None, False, "", False) or alert
+    assert alert.audible_alert == AudibleAlert.none
+    assert alert.alert_text_2 == "" and alert.event_type is None, "an event type would have it cleared while not engaged"
+
+
+class TestSetting(OpenpilotTestCase):
+  def test_on_by_default_and_can_be_switched_off(self):
+    params = Params()
+    for value, expected in ((None, ["Ice Possible"]), (True, ["Ice Possible"]), (False, [])):
+      if value is None:
+        params.remove("WhiskersRainIce")
+      else:
+        params.put_bool("WhiskersRainIce", value, block=True)
+      board = notices.Notices(params)
+      board.sources = [(name, source) for name, source in board.sources if name == "WhiskersRainIce"]  # the others want other messages
+      drive = Drive(board.sources[0][1])
+      assert drive.run(30, temperature=-2, board=board) == expected, value
+
+
+class TestScreen(OpenpilotTestCase):
+  def test_distance_words_and_colors(self):
+    from openpilot.selfdrive.ui.ui_state import ui_state
+    from openpilot.selfdrive.ui.whiskers.overlays.lead_marker import LeadMarker
+    from openpilot.whiskers import theme
+    ui_state.is_metric = False
+    assert LeadMarker._describe(26.0, 0.0, True)[:2] == ("85 ft", "")
+    distance, closing, radar, color = LeadMarker._describe(40.0, -5.0, False)
+    assert (distance, closing, radar) == ("130 ft", "closing 11 mph", False) and color == theme.TEXT
+    assert LeadMarker._describe(15.0, -5.0, True)[3] == theme.AMBER
+    assert LeadMarker._describe(8.0, -5.0, True)[3] == theme.RED
+    assert LeadMarker._describe(30.0, 3.0, True)[1] == "", "pulling away is no news"
+    ui_state.is_metric = True
+    assert LeadMarker._describe(26.0, -5.0, True)[:2] == ("26 m", "closing 18 km/h")
+    ui_state.is_metric = False
+
+  def test_a_value_is_held_for_a_moment(self):
+    from openpilot.selfdrive.ui.whiskers.overlays.car_data import Held
+    held = Held(0.05)
+    assert held(None) is None and held(5) == 5 and held(None) == 5
+    time.sleep(0.1)
+    assert held(None) is None
+
+
+if __name__ == "__main__":
+  unittest.main()

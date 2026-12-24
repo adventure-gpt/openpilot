@@ -80,6 +80,8 @@ function launch {
   # hardware specific init
   if [ -f /AGNOS ]; then
     agnos_init
+    # after agnos_init, the AGNOS updater needs NetworkManager. systemd-cat: errors go to the journal
+    until setsid -w systemd-cat -t networkd python3 "$DIR/openpilot/system/networkd.py" < /dev/null; do sleep 1; done &
   fi
 
   # write tmux scrollback to a file
@@ -90,6 +92,8 @@ function launch {
   if [ ! -f "$DIR/prebuilt" ]; then
     ./build.py
   fi
+  # WhiskersPilot: after three failed starts, the standard settings. Before manager, so that nothing it imports can be in the way
+  timeout 30 python3 -m openpilot.whiskers.safe_start || true
   ./manager.py
 
   # if broken, keep on screen error

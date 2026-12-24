@@ -224,13 +224,18 @@ class MultipleButtonAction(ItemAction):
     if 0 <= index < len(self.buttons):
       self.selected_button = index
 
+  def _width_in(self, rect: rl.Rectangle) -> float:
+    """WhiskersPilot: each button's width. Narrower beside a long title, instead of running off the panel."""
+    return min(self.button_width, (rect.width - RIGHT_ITEM_PADDING * (len(self.buttons) - 1)) / len(self.buttons))
+
   def _render(self, rect: rl.Rectangle):
     spacing = RIGHT_ITEM_PADDING
     button_y = rect.y + (rect.height - BUTTON_HEIGHT) / 2
+    width = self._width_in(rect)
 
     for i, _text in enumerate(self.buttons):
-      button_x = rect.x + i * (self.button_width + spacing)
-      button_rect = rl.Rectangle(button_x, button_y, self.button_width, BUTTON_HEIGHT)
+      button_x = rect.x + i * (width + spacing)
+      button_rect = rl.Rectangle(button_x, button_y, width, BUTTON_HEIGHT)
 
       # Check button state
       mouse_pos = rl.get_mouse_position()
@@ -254,7 +259,7 @@ class MultipleButtonAction(ItemAction):
       # Draw text
       text = _resolve_value(_text, "")
       text_size = measure_text_cached(self._font, text, 40)
-      text_x = button_x + (self.button_width - text_size.x) / 2
+      text_x = button_x + (width - text_size.x) / 2
       text_y = button_y + (BUTTON_HEIGHT - text_size.y) / 2
       if self.enabled:
         text_color = BUTTON_TEXT_COLOR[ButtonStyle.PRIMARY if is_selected else ButtonStyle.PILL]
@@ -265,9 +270,10 @@ class MultipleButtonAction(ItemAction):
   def _handle_mouse_release(self, mouse_pos: MousePos):
     spacing = RIGHT_ITEM_PADDING
     button_y = self._rect.y + (self._rect.height - BUTTON_HEIGHT) / 2
+    width = self._width_in(self._rect)
     for i, _ in enumerate(self.buttons):
-      button_x = self._rect.x + i * (self.button_width + spacing)
-      button_rect = rl.Rectangle(button_x, button_y, self.button_width, BUTTON_HEIGHT)
+      button_x = self._rect.x + i * (width + spacing)
+      button_rect = rl.Rectangle(button_x, button_y, width, BUTTON_HEIGHT)
       if rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), button_rect):
         self.selected_button = i
         if self.callback:

@@ -105,8 +105,8 @@ class TestSetupStatus(unittest.TestCase):
     self.check(self.status().route_model, State.OFF, "stock_only")
 
   def test_model_file(self):
-    path = self.folder / "model.pkl"
-    with patch("openpilot.selfdrive.modeld.helpers.knav_pkl_path", lambda: path):
+    path = self.folder / "model.safetensors"
+    with patch("openpilot.selfdrive.modeld.helpers.knav_path", lambda: path):
       assert not model_built()
       path.write_text("not compiled: no GPU")  # the note the build leaves in its place
       assert not model_built()
