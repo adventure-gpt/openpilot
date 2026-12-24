@@ -128,7 +128,7 @@ class TestHonesty(unittest.TestCase):
   def test_the_caption_says_what_is_made_up(self):
     first, second = inputs.caption("on", engagement_choice="engaged", inferred=True, longitudinal=True, sample=True)
     assert "k-model run on this footage" in first
-    assert "Simulated: openpilot engaged, openpilot longitudinal." in second and "Not a WhiskersPilot road test" in second
+    assert "Simulated: WhiskersPilot engaged, WhiskersPilot longitudinal." in second and "Not a WhiskersPilot road test" in second
     assert "did not see them" in inputs.caption("on", engagement_choice="recorded", inferred=False, longitudinal=False, sample=True)[0]
     assert "Simulated:" not in inputs.caption("off", engagement_choice="recorded", inferred=True, longitudinal=False, sample=False)[1]
     assert "stock model" in inputs.caption("off", engagement_choice="engaged", inferred=True, longitudinal=True, sample=True)[0]
