@@ -69,6 +69,10 @@ class StopAheadSign(Overlay):
     points = [c] + [rl.Vector2(c.x + radius * math.cos(a), c.y - radius * math.sin(a)) for a in angles]
     rl.draw_triangle_fan(points, len(points), color)
 
+  def _triangle(self, x: float, top: float, half: float, height: float, color) -> None:
+    points = [rl.Vector2(x - half, top), rl.Vector2(x, top + height), rl.Vector2(x + half, top)]  # counterclockwise on the screen
+    rl.draw_triangle_fan(points, len(points), color)
+
   def _stop_sign(self, c) -> None:
     self._octagon(c, SIZE + 4, theme.TEXT)
     self._octagon(c, SIZE - 3, theme.RED)
@@ -83,10 +87,8 @@ class StopAheadSign(Overlay):
 
   def _yield(self, c) -> None:
     top, half = c.y - SIZE * 0.7, SIZE
-    points = rl.Vector2(c.x - half, top), rl.Vector2(c.x + half, top), rl.Vector2(c.x, top + half * 1.7)
-    rl.draw_triangle(points[0], points[2], points[1], theme.RED)
-    inner = rl.Vector2(c.x - half * 0.62, top + 14), rl.Vector2(c.x + half * 0.62, top + 14), rl.Vector2(c.x, top + half * 1.7 - 26)
-    rl.draw_triangle(inner[0], inner[2], inner[1], theme.TEXT)
+    self._triangle(c.x, top, half, half * 1.7, theme.RED)
+    self._triangle(c.x, top + 14, half * 0.62, half * 1.7 - 40, theme.TEXT)
 
   def _railroad(self, c) -> None:
     rl.draw_circle(int(c.x), int(c.y), SIZE, theme.AMBER)

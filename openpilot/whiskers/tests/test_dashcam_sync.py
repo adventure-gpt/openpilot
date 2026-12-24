@@ -6,6 +6,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -196,7 +197,9 @@ class TestSync(SyncTest):
   def test_server_cannot_change_recordings(self):
     code = dashcam_sync.SERVER.read_text()
     assert not [word for word in ("unlink", "remove", "rmtree", "rmdir", "truncate", "subprocess", "system(") if word in code]
-    assert code.count('"w"') == 2 and code.count("os.replace") == 1  # the time zone, and the note that the copy is complete
+    written = sorted(re.findall(r'open\((\w+), "([^r"][^"]*)"', code))
+    assert written == [("COPIED", "w"), ("COPYING", "w"), ("new", "w")], "two notes about the copy, and the time zone"
+    assert code.count("os.replace") == 1  # the time zone's
 
   def test_settings_go_along(self):
     (self.device / "data/whiskers_settings_backup.json").write_text('{"format": 1, "settings": {"IsMetric": true}}')

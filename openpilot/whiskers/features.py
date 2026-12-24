@@ -63,7 +63,7 @@ FEATURES: tuple[Feature, ...] = (
     "steering. Never tried in a car."), next_drive=True),
   Feature("WhiskersUnansweredStop", Place.DRIVING, tr_noop("Stop if Nobody Answers"), tr_noop(
     "If nobody touches the wheel, a pedal or a button for several seconds while \"Are You There?\" or the steering limit warning asks you to take over, " +
-    "WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. Needs openpilot speed control."),
+    "WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. Needs WhiskersPilot to control the gas and brakes."),
     next_drive=True),
   Feature("WhiskersDashDistance", Place.DRIVING, tr_noop("Real Distance on the Dash"), tr_noop(
     "Tells the car's own display the real distance to the car ahead. Other systems of the car read the same messages, so leave it off until the " +

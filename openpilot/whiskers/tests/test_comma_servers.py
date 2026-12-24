@@ -685,9 +685,15 @@ NETWORK = {
   "openpilot/whiskers/appointments.py": "the calendar address entered on the phone page, if any",
   "openpilot/whiskers/cloud.py": "the operator's own WhiskersCloud: Tailscale addresses only, off by default",
   "openpilot/whiskers/comma_servers.py": "the backstop itself",
+  "openpilot/whiskers/gps_aid.py": "satellite predictions from Qualcomm's own server, the ones the phone's chip maker gives everyone",
+  "openpilot/whiskers/health.py": "no connection: the phone page's status codes",
+  "openpilot/whiskers/navpreview.py": "no connection: the phone page's status codes",
   "openpilot/whiskers/navweb.py": "the phone page: serves the local network",
+  "openpilot/whiskers/phone_settings.py": "no connection: the phone page's status codes",
+  "openpilot/whiskers/roadinfo.py": "weather warnings and roadwork: the US weather service, the US transportation department's list and the states' own feeds",
   "openpilot/whiskers/share.py": "no connection of its own: asks the tailscale0 interface its address",
   "openpilot/whiskers/share_links.py": "a shared map link: Google, Apple, OpenStreetMap or Waze, when it has to be opened",
+  "openpilot/whiskers/voice_model.py": "the speech recognizer: Vosk's and PyPI's download servers, when it is asked for, with known checksums",
 }
 USES_NETWORK = re.compile(r"""
   ^\s*(import|from)\ +(requests|urllib|http|websocket|websockets|aiohttp|aiortc|httpx|socket|smtplib|ftplib|openpilot\.common\.api)\b

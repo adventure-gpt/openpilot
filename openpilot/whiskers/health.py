@@ -225,8 +225,8 @@ def temperature(sm) -> tuple[str, str]:
     return AMBER, "Not known right now."
   device = sm['deviceState']
   status = str(device.thermalStatus)
-  state = {"green": GREEN, "yellow": AMBER}.get(status, RED)
-  note = {GREEN: "Fine.", AMBER: "Warm. The fan is working.", RED: "Too hot. It may stop until it has cooled down."}[state]
+  state = {"ok": GREEN, "overheated": AMBER}.get(status, RED)
+  note = {GREEN: "Fine.", AMBER: "Warm: it can't be switched on until it has cooled down.", RED: "Too hot: it stops until it has cooled down."}[state]
   return state, f"{device.maxTempC:.0f} °C ({device.maxTempC * 9 / 5 + 32:.0f} °F). {note}"
 
 

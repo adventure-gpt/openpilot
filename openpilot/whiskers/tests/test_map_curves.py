@@ -241,7 +241,7 @@ class TestInThePlanner(OpenpilotTestCase):
       messages['selfdriveState'].selfdriveState.enabled = True
       model = messages['modelV2'].modelV2
       x = [speed * t for t in ModelConstants.T_IDXS]
-      model.position.x, model.velocity.x = x, [speed] * len(x)
+      model.position.x, model.position.t, model.velocity.x = x, list(ModelConstants.T_IDXS), [speed] * len(x)
       model.acceleration.x = [0.0] * len(x)
       model.init('leadsV3', 3)
       model.orientation.z = model.orientationRate.z = [0.0] * len(x)

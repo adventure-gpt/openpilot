@@ -237,7 +237,7 @@ def review(root: Path, timings: dict[str, dict], engaged: str = "auto", always_o
       results[name].hours += replay.watched / 3600
       results[name].alerts += replay.alerts
       results[name].lockouts += replay.lockouts
-    say(f"{drive}: {len(logs)} minutes, " + ("openpilot as logged" if mode == "logged" else "as if openpilot had steered the whole way"))
+    say(f"{drive}: {len(logs)} minutes, " + ("WhiskersPilot as logged" if mode == "logged" else "as if WhiskersPilot had steered the whole way"))
   if without:
     say(f"{len(without)} drives have nothing of the driver (turn on Shadow Driver Monitoring): {', '.join(without[:5])}")
   return {"drives": len(found) - len(without), "without_driver_data": without, "timings": {n: {k: list(v) for k, v in t.items()} for n, t in timings.items()},
@@ -258,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
   p.add_argument("drives", type=Path, nargs="?", default=library.LAB / "drives")
   p.add_argument("--timing", action="append", default=[], metavar="NAME:vision=a/b/c,wheel=a/b/c", help="another set of timings to try")
   p.add_argument("--engaged", choices=("auto", "logged", "always"), default="auto",
-                 help="when openpilot counts as on: as logged, or always. auto: always for a drive where it never was")
+                 help="when WhiskersPilot counts as on: as logged, or always. auto: always for a drive where it never was")
   p.add_argument("--always-on", action="store_true", help="with the Always-On Driver Monitoring setting")
   p.add_argument("--out", type=Path, help="default: dm_review.json next to the drives")
   args = p.parse_args(argv)

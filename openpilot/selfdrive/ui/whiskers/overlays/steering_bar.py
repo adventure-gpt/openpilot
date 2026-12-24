@@ -63,6 +63,7 @@ class Bar(TorqueBar):
 
 class SteeringBar(Overlay):
   PARAMS = ("WhiskersSteeringBar",)
+  UNDER_ALERTS = True
 
   def __init__(self, view):
     super().__init__(view)

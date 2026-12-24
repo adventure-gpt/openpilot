@@ -743,8 +743,8 @@ def steering_models(data: Path, segments: list[Segment]) -> dict:
   models = {
     **{f"sunnypilot as hooked, {name}, bound {limit}": lambda r, p=params, b=limit: hooked(r, p, b)
        for name, params in (("opendbc", stock), ("torqued", learned_live)) for limit in (0.25, 0.5)},
-    "openpilot, opendbc's values": lambda r: proportional(r, stock),
-    "openpilot, factor and offset learned as torqued does": lambda r: proportional(r, learned_live),
+    "stock openpilot, opendbc's values": lambda r: proportional(r, stock),
+    "stock openpilot, factor and offset learned as torqued does": lambda r: proportional(r, learned_live),
     "proportional, least squares on torque": lambda r: proportional(r, linear),
     "sunnypilot, as shipped": lambda r: way * sunny(r, jerk_share),
     "sunnypilot, rescaled": lambda r: scale * way * sunny(r, jerk_share) + shift,

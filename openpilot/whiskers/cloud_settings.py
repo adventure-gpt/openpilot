@@ -1,5 +1,5 @@
 """The settings, favorites and calibration worth keeping somewhere else (WhiskersPilot, idea 30). The one place that reads and filters them: the
-cloud uploader, the device's own backup file (upkeep.py), tools/whiskers/device.py and the health page's package all use it.
+cloud uploader, the device's own backup file (upkeep.py), the operator's computer and the health page's package all use it.
 
 backup() lists what goes into it by name, so that a setting added later, which may be a secret, stays out until it is added here. There are three
 parts:
@@ -9,7 +9,7 @@ parts:
 * secrets:  keys and tokens. Only on an explicit request, into a file on the operator's computer
 
 On the device, `python -m openpilot.whiskers.cloud_settings export` writes a backup with the private part to its output, and `restore` reads one from
-its input; tools/whiskers/device.py runs both over SSH. Calibration describes how the camera is mounted: an old one is only put back if asked for,
+its input; the operator's computer runs both over SSH. Calibration describes how the camera is mounted: an old one is only put back if asked for,
 with --calibration.
 """
 from __future__ import annotations

@@ -90,7 +90,7 @@ def measure(name: str, path: Path, camera: tuple[int, int], frames: int) -> dict
 
 
 def onroad(params: Params) -> bool:
-  return params.get_bool("IsOnroad")
+  return not params.get_bool("IsOffroad")
 
 
 class Clocks:

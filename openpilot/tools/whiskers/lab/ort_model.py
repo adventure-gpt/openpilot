@@ -25,6 +25,7 @@ class OrtModelState:
     assert not chestnut
     self.name = KNAV if route_model in ROUTE_MODELS else STOCK
     self.driver = OnnxDriver(str(MODELS_DIR / f"{ROUTE_MODELS[route_model].file if route_model in ROUTE_MODELS else 'driving_supercombo'}.onnx"))
+    self.metadata = self.driver.metadata
     self.width, self.height = cam_w, cam_h
     self.stride, self.y_height, _, _ = get_nv12_info(cam_w, cam_h)
     self.nav: NavInputs | None = NavInputs(self.driver.inputs, self.driver.metadata) if self.driver.takes_route else None

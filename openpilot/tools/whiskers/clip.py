@@ -181,7 +181,7 @@ def make(drive: drive_files.Drive, start: float, end: float, out: Path, exe: str
           f"Software on the device: {record.get('forkVersion', 'unknown')}, {record.get('commit', 'unknown')}", "",
           "How it was made: the device's recordings of those minutes were put end to end, cut to the time above at 20 pictures a second, scaled and laid " +
           "over each other, and re-encoded as H.264 with ffmpeg. The sound is left out. The time comes from the device's clock, the speed from the car's " +
-          "own wheel speed sensors as openpilot read them, both once a second" + (", the place from the device's GPS" if places else "") +
+          "own wheel speed sensors as WhiskersPilot read them, both once a second" + (", the place from the device's GPS" if places else "") +
           ". Nothing else was changed. The recordings listed below were not changed by making this.", "",
           "Recordings used (SHA-256):", *[f"  {sha256(path)}  {path.parent.name}/{path.name}" for path in sources], "",
           "ffmpeg command:", "  " + " ".join(f'"{a}"' if " " in a or ";" in a else a for a in args)]

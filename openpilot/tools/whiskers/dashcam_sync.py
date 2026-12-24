@@ -373,7 +373,7 @@ def report(tool: Path, root: Path, say: Callable[[str], None]) -> None:
   run = subprocess.run([sys.executable, str(tool), "--drives", str(root), "--out", str(root / "Reports"), "--new"], capture_output=True, text=True,
                        timeout=1800, creationflags=NO_WINDOW, cwd=tool.parents[3], env=os.environ | {"PYTHONPATH": str(tool.parents[3])})
   if run.returncode:
-    say(f"no report: {(run.stderr.strip() or run.stdout.strip()).splitlines()[-1:]}. report.py needs openpilot's Python")
+    say(f"no report: {(run.stderr.strip() or run.stdout.strip()).splitlines()[-1:]}. report.py needs WhiskersPilot's Python")
 
 
 def choose(drives: dict[str, Minutes], wanted: str) -> str:

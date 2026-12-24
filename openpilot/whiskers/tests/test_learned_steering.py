@@ -21,7 +21,7 @@ from opendbc.car.structs import car
 
 class TestLearnedSteering(OpenpilotTestCase):
   def controller(self, on: bool | None):
-    CP = sonata_cp()
+    CP = sonata_cp().as_reader()
     if on is not None:
       Params().put_bool(PARAM, on, block=True)
     return LatControlTorque(CP, interfaces[CP.carFingerprint](CP), DT_CTRL), VehicleModel(CP)

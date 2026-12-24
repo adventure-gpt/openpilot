@@ -101,7 +101,7 @@ class Planner:
     self.data["selfdriveState"].enabled = True
     self.data["controlsState"].longControlState = LongCtrlState.pid
     self.frame = 0
-    self.seen = {"modelV2": False}
+    self.seen, self.alive = {"modelV2": False, "radarTracks": False}, {"radarTracks": True}
     self.recv_frame = {"carState": 0}
     self.logMonoTime = {"modelV2": 0}
 
@@ -121,6 +121,7 @@ class Planner:
       self.data[kind].personality = msg.selfdriveState.personality
     elif kind in ("vehicleParameters", "radarTracks"):
       self.data[kind] = getattr(msg, kind)
+      self.seen[kind] = True
 
   def update(self, model_msg) -> tuple[object, float, bool, np.ndarray]:
     self.frame += 1

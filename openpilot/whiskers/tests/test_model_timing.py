@@ -30,9 +30,9 @@ class TestPieces(OpenpilotTestCase):
       core = Path(folder) / "online"
       core.write_text(before)
       with self.assertRaises(KeyboardInterrupt), model_timing.Clocks(Params(), core):
-        Params().put_bool("IsOnroad", car_comes_on, block=True)
+        Params().put_bool("IsOffroad", not car_comes_on, block=True)
         raise KeyboardInterrupt  # restored however the run ends
-    Params().put_bool("IsOnroad", False, block=True)
+    Params().put_bool("IsOffroad", True, block=True)
     return calls
 
   def test_clocks_are_put_back(self):
@@ -41,7 +41,7 @@ class TestPieces(OpenpilotTestCase):
     assert self.clocks("0", car_comes_on=True) == [False], "while driving they stay on"
 
   def test_not_while_the_car_is_on(self):
-    Params().put_bool("IsOnroad", True, block=True)
+    Params().put_bool("IsOffroad", False, block=True)
     with mock.patch("sys.argv", ["model_timing.py"]), self.assertRaises(SystemExit) as stop:
       model_timing.main()
     assert "park" in str(stop.exception)

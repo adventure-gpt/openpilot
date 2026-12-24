@@ -29,7 +29,7 @@ SECRETS = {
 }
 
 
-def sm(missing: str = "", used: int = 30, status: str = "green"):
+def sm(missing: str = "", used: int = 30, status: str = "ok"):
   device = messaging.new_message("deviceState", valid=True)
   device.deviceState.memoryUsagePercent, device.deviceState.maxTempC = used, 55.
   device.deviceState.thermalStatus, device.deviceState.cpuUsagePercent = status, [10, 20]
@@ -66,7 +66,7 @@ class TestLines(OpenpilotTestCase):
     assert "Never copied" in lines["Copies"][1] and lines["Map"][0] == "amber"
 
   def test_trouble(self):
-    lines = self.lines(sm(missing="modeld", used=95, status="red"))
+    lines = self.lines(sm(missing="modeld", used=95, status="critical"))
     assert lines["Processes"] == ("red", "Not running: modeld.") and lines["Memory"][0] == lines["Temperature"][0] == "red"
     write_log([record("boom", "modeld")])
     assert self.lines()["Errors"][0] == "amber"

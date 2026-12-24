@@ -28,6 +28,7 @@ from pathlib import Path
 try:
   from openpilot.tools.whiskers import settings_store
 except ImportError:  # run as a file, or installed without the rest
+  sys.path.append(str(Path(__file__).parent))  # python -I leaves it out
   import settings_store  # ty: ignore[import-not-found]
 
 AGENT = Path(__file__).with_name("device_agent.sh")

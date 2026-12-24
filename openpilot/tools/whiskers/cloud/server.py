@@ -124,7 +124,7 @@ class Videos:
     source = self.store.file(drive, f"{minute}/qcamera.ts")
     # -ss after -i: seeking in a transport stream before opening it can end up behind the last keyframe, with no picture at all
     return self._make(self.store.cache / drive / "thumb.jpg",
-                      ["-i", str(source), "-ss", f"{seek:.1f}", "-frames:v", "1", "-vf", "scale=320:-2,format=yuvj420p", "-f", "mjpeg"])
+                      ["-i", str(source), "-ss", f"{seek:.1f}", "-frames:v", "1", "-vf", "scale=320:-2,format=yuvj420p", "-f", "image2", "-update", "1"])
 
 
 def summary(store: Store, drive: str) -> dict:

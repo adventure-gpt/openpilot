@@ -11,6 +11,7 @@ import raylib_nb as rl
 
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.ui.onroad.alert_renderer import get_alert
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.whiskers import features
 
@@ -78,6 +79,7 @@ class Zones:
 
 class Overlay:
   PARAMS: tuple[str, ...] = ()  # on while any of these settings is
+  UNDER_ALERTS = False  # its place is where the alerts are, which let a little of what is below them through: it waits for them to go
 
   def __init__(self, view):
     self.view = view  # the WhiskersRoadView: its model_renderer knows where on the screen something on the road is
@@ -114,9 +116,9 @@ class Overlays:
     self._frame += 1
     if not ui_state.started:
       return
-    zones = Zones(picture)
+    zones, alert = Zones(picture), get_alert(ui_state.sm) is not None
     for overlay in list(self.overlays):
-      if any(overlay.on.values()):
+      if any(overlay.on.values()) and not (alert and overlay.UNDER_ALERTS):
         try:
           overlay.render(zones)
         except Exception:

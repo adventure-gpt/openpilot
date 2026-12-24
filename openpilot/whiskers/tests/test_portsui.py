@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from itertools import pairwise
 from pathlib import Path
 
 os.environ.setdefault("RAYLIB_BACKEND", "headless")  # before raylib is imported: without a display it would crash the worker
@@ -65,7 +66,7 @@ class TestStopColors(OpenpilotTestCase):
   TRANSFORM = np.array([[540., 900., 0.], [300., 0., 900.], [1., 0., 0.]])
 
   def path(self):
-    return np.stack([np.linspace(0, 100, 33) ** 1.0, np.zeros(33), np.zeros(33)], axis=1)
+    return np.stack([100 * np.linspace(0, 1, 33) ** 2, np.zeros(33), np.zeros(33)], axis=1)  # close together near the car, as the model's points are
 
   def gradient(self, colors, speed, decel, plan_message=None):
     import raylib_nb as rl
@@ -88,13 +89,13 @@ class TestStopColors(OpenpilotTestCase):
     stop = self.gradient(stop_colors.StopColors(), 14, 2.2)
     assert len(stop.colors) == stop_colors.STEPS and all(a <= b for a, b in zip(stop.stops, stop.stops[1:], strict=False))
     assert all(0 <= s <= 1 for s in stop.stops)
-    low = [c for c, s in zip(stop.colors, stop.stops, strict=True) if s < 0.35]
-    assert all(c.r > 150 and c.g < 80 for c in low), "red"
-    alphas = [c.a for c in low]
-    assert min(alphas) < 0.6 * max(alphas), "and striped"
+    low = [c for c, s in zip(stop.colors, stop.stops, strict=True) if s < 0.6]
+    assert len(low) > 50 and all(c.r > 150 and c.g < 80 for c in low), "red"
+    edges = sum(max(a.a, b.a) > 1.5 * min(a.a, b.a) for a, b in pairwise(low))
+    assert edges >= 2, "and striped: without stripes it only fades out slowly toward the horizon"
     slow = self.gradient(stop_colors.StopColors(), 25, 1.2)
     near = [c for c, s in zip(slow.colors, slow.stops, strict=True) if s < 0.3]
-    assert len(slow.colors) <= 33 and all(c.r > 200 and 80 < c.g < 230 for c in near), "solid amber"
+    assert len(near) > 3 and len(slow.colors) <= 33 and all(c.r > 200 and 80 < c.g < 230 for c in near), "solid amber"
     assert len({c.a for c in near}) == 1
 
   def test_the_plan_counts_too(self):

@@ -158,10 +158,10 @@ class TestDmReview(Folder):
     assert results["upstream"]["likely_wrong_per_hour_by_reason"]["mirror or shoulder check"] > 100
 
   def test_a_phone_is_a_right_complaint_and_ends_in_a_lockout(self):
-    results = self.review(90, lambda t: {"phone": 0.9} if t > 5 else {})
+    results = self.review(60, lambda t: {"phone": 0.9} if t > 5 else {})  # the first lockout lasts a minute, and ends after this
     upstream = results["upstream"]
     assert upstream["list"][0]["reason"] == "phone" and not upstream["list"][0]["likely_wrong"]
-    assert upstream["list"][0]["level"] == 3 and upstream["lockouts"] == 1 and upstream["list"][0]["lockout"]
+    assert upstream["list"][0]["level"] == 3 and upstream["lockouts"] == 1 and upstream["list"][0]["lockout"], upstream
     assert upstream["by_level"]["3"] == 1
 
   def test_glasses(self):

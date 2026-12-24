@@ -232,8 +232,8 @@ def main(out: Path) -> None:
       assert shown == (which if which == side else None), f"{which}: {side} shows {shown} {middle}"
       if which == side:
         row = screen[int(top + zones_size * 0.35), x:x + int(zones_size)].astype(int)
-        post = np.flatnonzero((row > 200).all(axis=1))
-        post = post[(post > 8) & (post < zones_size - 8)]  # not the frame
+        white = row[9:int(zones_size) - 8].min(axis=1)  # not the frame. The window has a color, so one of its channels is low, and at night all is dimmer
+        post = 9 + np.flatnonzero(white > 0.8 * white.max()) if white.max() > 100 else np.empty(0)
         assert len(post), "no post"
         # the post is toward the car's front, which in a mirror is the inner side: at the right of the left view, and at the left of the right one
         assert (post.mean() > zones_size / 2) == (side == "left"), f"{side}: the post is at {post.mean():.0f}, not mirrored"

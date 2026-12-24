@@ -31,6 +31,7 @@ def bookmark_asked(sm) -> bool:
 
 class VoiceAnswer(Overlay):
   PARAMS = ("WhiskersVoiceCommands",)
+  UNDER_ALERTS = True  # the answer is spoken too
 
   def render(self, zones: Zones) -> None:
     text = answer(ui_state.sm)

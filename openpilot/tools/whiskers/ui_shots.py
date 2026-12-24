@@ -532,6 +532,7 @@ def main(out: Path, map_file: Path) -> list[str]:
     """The answer to a voice command, beside the map and on the whole screen."""
     from openpilot.whiskers.voiced import speech_message
     speech = messaging.PubMaster(["whiskersSpeech"])
+    selfdrive.send("selfdriveState", messaging.new_message("selfdriveState", valid=True))  # an alert would cover it
     params.put_bool("WhiskersVoiceCommands", True, block=True)
     for i, (name, clips) in enumerate((("navigation", ["heard", "n_1", "n_2", "miles", "to_go", "about", "n_20", "n_5", "minutes"]),
                                        ("wide", ["heard", "going_home"]))):

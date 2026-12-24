@@ -565,9 +565,10 @@ class TestDevelopmentOnly(unittest.TestCase):
     files = set(subprocess.check_output(search, cwd=BASEDIR, text=True).splitlines())
     own = {"openpilot/tools/whiskers/device.py", "openpilot/tools/whiskers/device_agent.sh", "openpilot/whiskers/tests/test_device_tool.py",
            "openpilot/whiskers/tests/test_branding.py",  # only reads what the tool says
-           "openpilot/tools/whiskers/dashcam_sync.py"}  # runs on the computer too
+           # these run on the computer too
+           "openpilot/tools/whiskers/dashcam_sync.py", "openpilot/tools/whiskers/memory_report.py", "openpilot/tools/whiskers/power_cut_check.py"}
     assert own <= files, "the search works"
-    assert not {f for f in files - own if not f.endswith(".md")}
+    assert not (rest := {f for f in files - own if not f.endswith(".md")}), rest
 
   def test_no_credentials(self):
     text = device.AGENT.read_text() + Path(device.__file__).read_text().replace("--host 10.0.0.5", "")
