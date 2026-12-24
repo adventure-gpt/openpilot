@@ -42,20 +42,24 @@ def main(out: Path, map_file: Path) -> None:
   params.put_bool("NavigationEnabled", True, block=True)
 
   from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
+  from openpilot.selfdrive.ui import UI_BORDER_SIZE
   from openpilot.selfdrive.ui.layouts import sidebar
   from openpilot.selfdrive.ui.layouts.home import HomeLayoutState
   from openpilot.selfdrive.ui.layouts.main import MainLayout, MainState
   from openpilot.selfdrive.ui.layouts.onboarding import OnboardingWindow
   from openpilot.selfdrive.ui.layouts.settings.settings import PanelType
-  from openpilot.selfdrive.ui.ui_state import device, ui_state
+  from openpilot.selfdrive.ui.onroad.augmented_road_view import BORDER_COLORS, ENGAGED_LINE_WIDTH
+  from openpilot.selfdrive.ui.ui_state import UIStatus, device, ui_state
   from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, ResultsDialog, open_search
   from openpilot.selfdrive.ui.whiskers import setup_card
+  from openpilot.selfdrive.ui.whiskers.onroad import PANEL_FRACTION
   from openpilot.selfdrive.ui.whiskers.settings import WhiskersTab
   from openpilot.system.ui.lib.application import gui_app
   from openpilot.system.ui.lib.text_measure import measure_text_cached
   from openpilot.system.ui.spinner import Spinner
   from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
   from openpilot.tools.whiskers import fake_drives
+  from openpilot.whiskers import theme
   from openpilot.whiskers.setup_status import State, Step
   rl.set_config_flags(rl.ConfigFlags.FLAG_WINDOW_HIDDEN)
   gui_app.init_window("whiskers ui shots", fps=20)
@@ -63,7 +67,7 @@ def main(out: Path, map_file: Path) -> None:
   home, drives = layout._home_layout, layout._drives_layout
   settings = layout._layouts[MainState.SETTINGS]
   whiskers = settings._panels[PanelType.WHISKERS].instance
-  pm = messaging.PubMaster(["deviceState", "pandaStates"])
+  pm, selfdrive = messaging.PubMaster(["deviceState", "pandaStates"]), messaging.PubMaster(["selfdriveState"])
   panda, harness, started = "tres", "notConnected", False
   device.set_override_interactive_timeout(99999)
   frames = gui_app.render()
@@ -83,6 +87,7 @@ def main(out: Path, map_file: Path) -> None:
     screen = np.asarray(rl.cpu.screen())[::-1, :, :3]
     assert screen.std() > 5, f"{name} is blank"
     Image.fromarray(screen).save(out / f"{name}.png", compress_level=1)
+    return screen
 
   def wait_for(what: str, condition):
     deadline = time.monotonic() + 20
@@ -102,6 +107,28 @@ def main(out: Path, map_file: Path) -> None:
     for text in " ".join(expected).split():
       size = measure_text_cached(layout._sidebar._font_bold, text, sidebar.FONT_SIZE)
       assert size.x <= sidebar.METRIC_WIDTH - 22 - 20 and 2 * size.y <= sidebar.METRIC_HEIGHT - 20, f"{text} doesn't fit in its frame"
+
+  def check_border(name: str, state: str, camera_width: int):
+    """The border around the camera says who drives, and it goes around the camera only when the navigation is beside it."""
+    msg = messaging.new_message("selfdriveState", valid=True)
+    msg.selfdriveState.state, msg.selfdriveState.enabled = state, state != "disabled"
+    selfdrive.send("selfdriveState", msg)
+    screen = shot(name).astype(int)
+    height, camera = gui_app.height, layout._layouts[MainState.ONROAD]._content_rect
+    assert abs(camera.x + camera.width + UI_BORDER_SIZE - camera_width) <= 1, f"{name}: {camera.width}"
+    inside, outside = UI_BORDER_SIZE - ENGAGED_LINE_WIDTH // 2, 5  # on the engaged line, and where only the other states have color
+    if state == "enabled":
+      left, right = (np.array([c.r, c.g, c.b]) for c in theme.ENGAGED_LINE)
+      expected = {"left": left, "top": (left + right) / 2, "right": right, "bottom": (left + right) / 2}
+      edge = np.zeros(3)
+    else:
+      c = BORDER_COLORS[UIStatus.OVERRIDE if state == "overriding" else UIStatus.DISENGAGED]
+      expected = dict.fromkeys(("left", "top", "right", "bottom"), edge := np.array([c.r, c.g, c.b]))
+    for distance, colors in ((inside, expected), (outside, dict.fromkeys(expected, edge))):
+      points = {"left": (height // 2, distance), "top": (distance, camera_width // 2), "right": (height // 2, camera_width - 1 - distance),
+                "bottom": (height - 1 - distance, camera_width // 2)}
+      for side, point in points.items():
+        assert np.abs(screen[point] - colors[side]).max() <= 6, f"{name}: {screen[point]} instead of {colors[side]} at the {side}, {distance} px in"
 
   out.mkdir(parents=True, exist_ok=True)
   data = {"car": "Hyundai Sonata Hybrid", "percent": 58, "name": "san-diego", "error": "RuntimeError"}
@@ -235,6 +262,14 @@ def main(out: Path, map_file: Path) -> None:
   params.put_bool("RecordAudio", True, block=True)
   started = True
   shot("onroad")
+  states = {"disabled": "disengaged", "enabled": "engaged", "overriding": "override"}
+  for state, name in states.items():
+    check_border(f"onroad_{name}", state, gui_app.width)
+  destinations.set_destination(params, destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego"))
+  ui_state.update_params()
+  for state, name in states.items():
+    check_border(f"onroad_{name}_navigation", state, round(gui_app.width * (1 - PANEL_FRACTION)))
+  destinations.clear_destination(params)
   layout._sidebar.set_visible(True)
   ui_state.update_params()
   shot("onroad_sidebar")  # with the flag in the place of the home button, and the microphone

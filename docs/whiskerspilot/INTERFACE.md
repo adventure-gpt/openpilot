@@ -47,7 +47,11 @@ Six entries: Device, Network, Toggles, Software, Developer and Whiskers. Whisker
 
 `openpilot/whiskers/theme.py` has every color and the names of the pictures. Buttons, switches, lists and dialogs are upstream's and take their
 colors from there. Cyan is for what can be pressed or is on. Magenta appears only next to it, in thin lines. Green, orange and red keep
-upstream's meaning while driving: engaged, warning, take over. While the car is on there is no picture behind the road, the alerts or the speed.
+upstream's meaning while driving: driving, warning, take over. While the car is on there is no picture behind the road, the alerts or the speed.
+
+The border around the camera says who drives. Engaged is a line from cyan at the left to magenta at the right, in place of upstream's green. The
+other two are upstream's wider border: dark blue when disengaged, gray while you override. It is the same with navigation beside the camera. The
+line's two colors are `ENGAGED_LINE` in the theme; `(GREEN, CYAN)` makes it green to cyan.
 
 The pictures in `openpilot/selfdrive/assets/whiskers` are made from the original artwork, which isn't in git:
 
@@ -68,5 +72,7 @@ belong to the operating system and still say openpilot.
 ## Checking it
 
 `python openpilot/tools/whiskers/ui_shots.py out/` renders all screens on the PC, and fails if the status at the left says something else than it should
-on the desk, in the car, without a panda or while driving, or if it doesn't fit. On the 3X, on 2026-12-23, a frame of the home screen took 31 ms of the 50 there
+on the desk, in the car, without a panda or while driving, or if it doesn't fit, or if the border around the camera has the wrong colors.
+`python openpilot/tools/whiskers/onroad_shots.py <recorded drive> out/ --tiles map.pmtiles` renders the driving view with a real road, without and
+with navigation. On the 3X, on 2026-12-23, a frame of the home screen took 31 ms of the 50 there
 are (at most 34), and one of any settings page 8 to 12.
