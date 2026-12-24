@@ -73,16 +73,12 @@ class TestPolicy(OpenpilotTestCase):
     assert not policy.comma_servers_allowed(), "on again: also from the next start"
 
   def test_not_without_driver_monitoring(self):
-    """comma's policy. Whoever wants it anyway has to say so, and the consent doesn't outlive the setting."""
+    """comma's policy: without driver monitoring nothing connects, even with an old consent flag set."""
     params = Params()
     guard.choose(params, True)
     guard.apply_setting(params)
     assert not policy.comma_servers_allowed()
-    guard.choose(params, True, without_dm=True)
-    guard.apply_setting(params)
-    assert policy.comma_servers_allowed()
-    guard.choose(params, False)
-    guard.choose(params, True)
+    params.put_bool("WhiskersCommaWithoutDm", True, block=True)
     guard.apply_setting(params)
     assert not policy.comma_servers_allowed()
 

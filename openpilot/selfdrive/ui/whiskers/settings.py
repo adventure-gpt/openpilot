@@ -332,7 +332,7 @@ class DrivingLayout(Widget):
     def apply():
       self._params.put_bool("WhiskersDriverMonitoring", state, block=True)
       ui_state.update_params()
-    if not state and comma_servers_chosen(self._params) and not self._params.get_bool("WhiskersCommaWithoutDm"):
+    if not state and comma_servers_chosen(self._params):
       ask(tr("comma requires driver monitoring. Without it, this device stops using comma's servers at once. Turn it off?"), tr("Turn Off"), apply,
           lambda: self._dm.action_item.set_state(True))
     else:

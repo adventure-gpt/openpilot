@@ -68,9 +68,9 @@ def shadow_dm_enabled(params: Params | None = None) -> bool:
 # Upstream registers the device with comma, stays connected to comma's servers and uploads every drive. This build does none of it, unless
 # the operator turns it on. That takes effect when WhiskersPilot starts, and ends at once when it is turned off.
 def comma_servers_chosen(params: Params | None = None) -> bool:
-  """The setting is on, and so is driver monitoring, which comma's policy asks for. Going without it takes another, explicit consent."""
+  """The setting is on and driver monitoring is on. comma's policy asks for it; without it nothing may connect."""
   params = params if params is not None else Params()
-  return params.get_bool("WhiskersCommaServers") and (driver_monitoring_enabled(params) or params.get_bool("WhiskersCommaWithoutDm"))
+  return params.get_bool("WhiskersCommaServers") and driver_monitoring_enabled(params)
 
 
 def comma_servers_allowed(params: Params | None = None) -> bool:

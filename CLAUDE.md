@@ -53,6 +53,9 @@ instruction:
   comma's servers. `COMMA_SERVERS = False` in `openpilot/whiskers/policy.py` is a constant on purpose: no toggle, param or
   environment variable. Don't re-enable DM or any of it. See `docs/whiskerspilot/NO-COMMA-SERVERS.md`; after an upstream sync, look at
   whatever `test_comma_servers.py` flags.
+- **comma's servers require DM** (2026-12-24): until the DM-off workarounds are proven, comma's servers cannot be on while
+  driver monitoring is off. The UI offers to turn DM on when connecting; `policy.comma_servers_chosen()` requires DM; the
+  `comma-without-dm` research preset is gone. No bypass flag should make it connect without DM.
 - **No training guide** (2026-12-23): never shown or required, also after a reinstall or factory reset. The terms stay.
 - comma's "don't nerf DM" policy risk is accepted. NHTSA context:
   stopped/slow-lead crashes are a known weak spot; make tests around them.

@@ -111,5 +111,4 @@ It ends with "no contact with comma's servers", or names the ones it saw. With s
 check: no contact with comma's servers. What it did contact: `ntp.ubuntu.com` (the time), `photon.komoot.io` and `nominatim.openstreetmap.org`
 (search), and `github.com` (updates). Not covered yet: directions, which need a position, and a drive.
 
-The rule is in `openpilot/whiskers/policy.py`: `comma_servers_allowed()` is true only if the setting was on when WhiskersPilot started and still is, and driver monitoring is on
-or its absence was accepted.
+The rule is in `openpilot/whiskers/policy.py`: `comma_servers_allowed()` is true only if the setting was on when WhiskersPilot started and still is, and driver monitoring is on.

@@ -39,7 +39,7 @@ class TestPresets(OpenpilotTestCase):
   def test_what_they_do(self):
     """Driver monitoring, its shadow and comma's servers, after a restart. The gas and brake are the other presets'."""
     expected = {"everyday": (False, False, False), "aeb": (False, False, False), "longitudinal": (False, False, False), "dm": (True, False, False),
-                "comma": (True, False, True), "shadow-dm": (False, True, False), "comma-without-dm": (False, False, True)}
+                "comma": (True, False, True), "shadow-dm": (False, True, False)}
     assert set(expected) == set(PRESETS)
     for name, modes in expected.items():
       choose(self.params, name, accept_risk=True)
@@ -68,16 +68,6 @@ class TestPresets(OpenpilotTestCase):
     assert research_modes.changed_since(self.params) == ["RecordFront"]
     choose(self.params, "everyday")
     assert self.params.get("RecordFront") is False and self.params.get_bool("WhiskersStrongBraking")
-
-  def test_risk_has_to_be_accepted(self):
-    before = self.settings()
-    with self.assertRaises(RiskNotAccepted):
-      choose(self.params, "comma-without-dm")
-    assert self.settings() == before
-    assert [name for name, preset in PRESETS.items() if preset.risk] == ["comma-without-dm"]
-    choose(self.params, "comma-without-dm", accept_risk=True)
-    choose(self.params, "comma")
-    assert not self.params.get_bool("WhiskersCommaWithoutDm"), "the consent ends with the preset"
 
   def test_not_while_driving(self):
     self.params.put_bool("IsOffroad", False, block=True)
@@ -126,11 +116,6 @@ class TestTool(OpenpilotTestCase):
     assert "aeb" in self.run_tool("list") and "everyday" in self.run_tool("show")
     assert "the car's own cruise control" in self.run_tool("set", "aeb")
     assert "Restart" in self.run_tool("set", "comma")
-    with self.assertRaises(SystemExit) as refused:
-      self.run_tool("set", "comma-without-dm")
-    assert "--accept-risk" in str(refused.exception) and current(self.params) == "comma"
-    self.run_tool("set", "comma-without-dm", "--accept-risk")
-    assert current(self.params) == "comma-without-dm"
 
   def test_drives(self):
     text = self.run_tool("drives")

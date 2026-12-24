@@ -38,10 +38,6 @@ PRESETS: dict[str, Preset] = {
   "shadow-dm": Preset("Shadow Driver Monitoring", "Driver monitoring stays off. What it would have seen and done is only logged, on this device.",
                       {"WhiskersDriverMonitoring": False, "WhiskersShadowDm": True, "RecordFront": True, "WhiskersDrivingModel": STOCK,
                        "WhiskersCommaServers": False, "WhiskersCommaWithoutDm": False}),
-  "comma-without-dm": Preset("comma Without Driver Monitoring", "Connected to comma's servers with driver monitoring off.",
-                             {"WhiskersDriverMonitoring": False, "WhiskersCommaServers": True, "WhiskersCommaWithoutDm": True},
-                             "comma's policy is to ban devices without driver monitoring from its servers. The drives it gets show that it is off. " +
-                             "It can cost this device its access for good."),
 }
 
 

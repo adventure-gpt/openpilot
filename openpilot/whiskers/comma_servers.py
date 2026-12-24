@@ -26,9 +26,8 @@ ACTIVE = "WhiskersCommaServersActive"
 ATHENA_MODULES = ("openpilot.system.athena.", "system.athena.", "selfdrive.athena.")  # also its names in older openpilot
 
 
-def choose(params: Params, on: bool, without_dm: bool = False) -> None:
-  """Change the setting. On works from the next start of WhiskersPilot, off at once. The consent to go without driver monitoring ends with it."""
-  params.put_bool("WhiskersCommaWithoutDm", on and without_dm, block=True)
+def choose(params: Params, on: bool) -> None:
+  """Change the setting. On works from the next start of WhiskersPilot, off at once; driver monitoring must also be on."""
   params.put_bool("WhiskersCommaServers", on, block=True)
 
 

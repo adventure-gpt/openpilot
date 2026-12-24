@@ -23,9 +23,8 @@ python openpilot/tools/whiskers/research.py show
 | Driver Monitoring, Local | `dm` | Driver monitoring and cabin video on, comma off | What driver monitoring records, without comma |
 | Driver Monitoring with comma | `comma` | Driver monitoring on, comma on | What a normal device sends to comma |
 | Shadow Driver Monitoring | `shadow-dm` | Driver monitoring off, but logged; cabin video on; the Stock driving model; comma off | What driver monitoring would have done on your real drives |
-| comma Without Driver Monitoring | `comma-without-dm` | Driver monitoring off, comma on. **Can cost the device its access to comma for good** | Only if you want to take that risk. The tool wants `--accept-risk` |
 
-- A mode can only be changed while parked, and applies from the next drive. The two with comma need a restart, which the screen offers.
+- A mode can only be changed while parked, and applies from the next drive. The mode with comma needs a restart, which the screen offers.
 - A mode only touches the settings in its row. Everything else can be combined with it: the recording has what was really set.
 - Everyday puts back what the mode changed, except for what you changed by hand since.
 - Drives made in any mode but Everyday are **kept**, see below.
