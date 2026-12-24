@@ -177,8 +177,8 @@ python -m openpilot.tools.whiskers.lab.takeover_suite $WHISKERS_LAB/cases --mode
 ```
 
 A case is a folder `cases/<id>/`: `rlog.zst` of 20 seconds (with `carParams`, which may be stamped at the start), the road video whose first frame
-is the log's first (`qcamera.ts`, or `fcamera.hevc` and `ecamera.hevc`), and `case.json`: `{"kind": ..., "moment": seconds from the first camera frame,
-"driver": "braked" | "steered" | "gas"}`. The drive report cuts them. The model, radard and the longitudinal planner run over it with openpilot
+is the log's first (`qcamera.ts`, or `fcamera.hevc` and `ecamera.hevc`), and `case.json`: `{"kind": ..., "moment": seconds from the log's start,
+"driver": "braked" | "steered" | "gas"}`. `tools/whiskers/takeovers.py make` (REPORT.md) cuts them from your drives, and its `run` and `table` use this suite. The model, radard and the longitudinal planner run over it with openpilot
 in charge and without the set speed limiting it; only what happens up to the moment counts. The table says whether it would have slowed or stopped
 (and how long before you), not slowed where you pushed on, or steered at least half as much as your correction. It is open loop: what the model
 and planner meant to do, not how it would have ended. The small video is below the model's own resolution, so a verdict from it is weaker than one

@@ -5,7 +5,7 @@
   python -m openpilot.tools.whiskers.lab.takeover_suite cases --model tuned.onnx --name tuned --compare cases/results/stock.json
 
 A case is a folder cases/<id>/ with a 20 second rlog, the road video (qcamera.ts, or fcamera.hevc and ecamera.hevc) whose first frame is the
-log's first, and case.json: {"kind": ..., "moment": seconds from the first camera frame at which the driver stepped in, "driver": what they did}.
+log's first, and case.json: {"kind": ..., "moment": seconds from the log's start at which the driver stepped in, "driver": what they did}.
 The model sees the video, radard and the planner run on its output with openpilot in charge, and only what happens up to the moment counts:
 after it the pictures show what the driver did. It shows what the model and planner intended, not how it would have ended.
 """
@@ -108,10 +108,10 @@ def run_case(folder: Path, model) -> Result:
   if not found or found[0].log is None:
     raise ValueError("no rlog")
   messages = list(LogReader(str(found[0].log), sort_by_time=True))
+  start = library.start_time(messages)  # the replay counts from the first camera frame
   moment = float(case["moment"])
-  if moment > 1e6:  # logMonoTime
-    moment = (moment - library.start_time(messages)) * 1e-9
-  start = library.start_time(messages)
+  # tools/whiskers/takeovers.py counts from the log's first message; a huge number is a logMonoTime
+  moment = ((moment if moment > 1e6 else messages[0].logMonoTime + moment * 1e9) - start) * 1e-9
   after = [((m.logMonoTime - start) * 1e-9, m.controlsState.curvature) for m in messages if m.which() == "controlsState"]
   model.reset()
   steps = []
