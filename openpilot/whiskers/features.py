@@ -75,7 +75,8 @@ FEATURES: tuple[Feature, ...] = (
     "Below this speed your own turn signal pauses the steering, for turning at a corner. It comes back a second after the signal ends."),
     default=0, choices=((0, tr_noop("Off")), (20, tr_noop("20 mph")), (25, tr_noop("25 mph")), (30, tr_noop("30 mph")))),
   Feature("WhiskersSetSpeedButtons", Place.DRIVING, tr_noop("Work the Car's Own Cruise Control"), tr_noop(
-    "With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves. Speed limits are only shown."),
+    "With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves. " +
+    "Speed limits are only shown."),
     next_drive=True, parked=True),
   Feature("WhiskersSteerWhileBraking", Place.DRIVING, tr_noop("Keep Steering After Braking"), tr_noop(
     "Touching the brake only ends the speed control. Steering pauses while you brake and comes back afterwards. Press Set or Resume for the speed."),
