@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fit the simulated Sonata and compare steering models, from what simcar_data.py kept. Runs in GitHub Actions; needs numpy and scipy.
 
-  simcar_fit.py DATA OUT      DATA: segments_*.npz and steering_*.npz. OUT: results.json, report.md, sonata_fit.json, learned_steering.json
+  simcar_fit.py DATA OUT      DATA: segments_*.npz and steering_*.npz. OUT: results.json
 
 Only aggregates come out. Cars are never named; drives and places aren't in the data at all.
 

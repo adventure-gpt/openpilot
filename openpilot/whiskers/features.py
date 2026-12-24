@@ -59,7 +59,8 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersSmoothStops", Place.DRIVING, tr_noop("Smoother Stops"), tr_noop(
     "Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened."), next_drive=True),
   Feature("WhiskersLearnedSteering", Place.DRIVING, tr_noop("Learned Steering"), tr_noop(
-    "Uses a steering model learned from other Sonatas instead of a simple proportion. It stays close to the standard one."), next_drive=True),
+    "Adds a small correction from a steering model learned on other Sonatas, mostly felt at low speed. It stays close to the standard " +
+    "steering. Never tried in a car."), next_drive=True),
   Feature("WhiskersUnansweredStop", Place.DRIVING, tr_noop("Stop if Nobody Answers"), tr_noop(
     "When WhiskersPilot asks you to take over and nobody touches the wheel, the pedals or a button for several seconds, it stays in the lane and brakes " +
     "gently to a stop. Any touch ends it. It can't switch on the hazard lights."), next_drive=True),
