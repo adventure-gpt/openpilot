@@ -27,7 +27,8 @@ python openpilot/tools/whiskers/dashcam_sync.py install
 
 Every ten minutes it looks for the 3X. When the 3X is on the home network and the car is off, it copies what is new to `Videos\WhiskersPilot`, one
 folder a drive, one `.ts` file a minute; `play.m3u` plays the whole drive. It has no window. What it did is in
-`C:\Users\<you>\.config\whiskerspilot\dashcam_sync.log`.
+`C:\Users\<you>\.config\whiskerspilot\dashcam_sync.log`. It runs its own copy of the program, in `%LOCALAPPDATA%\WhiskersPilot`, so run `install` again
+after an update of these tools.
 
 | | |
 |---|---|

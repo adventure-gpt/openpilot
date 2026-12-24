@@ -278,6 +278,7 @@ def copy(link: Link, folder: str, file: str, target: Path, size: int, changed: i
       have += len(data)
       grew(part, have)
       pace.took(len(data), time.monotonic() - start)
+    os.fsync(f.fileno())  # before it counts as done, or a power cut could leave an empty file of the right size
   with open(part, "rb") as f:
     same = hashlib.file_digest(f, "sha256").hexdigest() == link.ask("sha256", folder=folder, file=file)[0]["sha256"]
   if not same:
