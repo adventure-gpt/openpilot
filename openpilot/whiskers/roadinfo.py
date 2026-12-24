@@ -259,8 +259,9 @@ class RouteIndex:
     self.cells: dict[tuple[int, int], list[int]] = {}
     for i, cell in enumerate(map(tuple, np.floor(self.local / self.CELL).astype(int).tolist())):
       self.cells.setdefault(cell, []).append(i)
-    step = np.diff(self.local, axis=0) if len(self.local) > 1 else np.zeros((1, 2))
-    step = np.vstack((step, step[-1:]))
+    # the road's direction over a short stretch: neighboring points can be the same spot, which has none
+    before, after = (np.column_stack([np.interp(self.distance + d, self.distance, self.local[:, axis]) for axis in (0, 1)]) for d in (-20.0, 20.0))
+    step = after - before
     self.bearing = np.degrees(np.arctan2(step[:, 0], step[:, 1])) % 360
 
   @property

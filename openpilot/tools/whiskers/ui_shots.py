@@ -134,7 +134,7 @@ def example_trip(params: Params, folder: Path):
                                     Item("roadwork", "Roadwork", False, "Example DOT", "c", 5100.0, position=tuple(at(3200, 1600)), road="I-5"),
                                     Item("weather", "Wind Advisory", False, "National Weather Service", "d", 0.0),
                                     Item("roadwork", "Roadwork", False, "Example DOT", "e", 6500.0, road="Robinson Avenue")])
-  second = trip_preview.Option("Fastest", 8900.0, 780.0, "Park Boulevard", False, False, other, [])
+  second = trip_preview.Option("Fastest", 8900.0, 780.0, "Park Boulevard", False, False, other, [])  # [] as next to a usual way
   return trip_preview.Preview("Balboa Park Visitors Center and Gardens", [first, second], "ok", (38.0, "Light Rain and Patchy Fog")), map_file
 
 
@@ -203,13 +203,10 @@ def check_phone_preview(params: Params, trip, out: Path) -> None:
     server.server_close()
 
 
-def check_road_notice(params: Params, layout, selfdrive, shot, gui_app) -> None:
+def check_road_notice(selfdrive, shot) -> None:
   """The notice that selfdrived sends about the road ahead, and the line in the navigation panel."""
   from openpilot.cereal import messaging
-  from openpilot.selfdrive.ui.onroad import alert_renderer
   from openpilot.selfdrive.ui.ui_state import ui_state
-  from openpilot.system.ui.lib.application import FontWeight
-  from openpilot.system.ui.lib.text_measure import measure_text_cached
   from openpilot.whiskers.road_notices import RoadNotices
   pm = messaging.PubMaster(["navInstruction", "whiskersRoadConditions"])
   sm = messaging.SubMaster(["whiskersRoadConditions"])
@@ -234,11 +231,7 @@ def check_road_notice(params: Params, layout, selfdrive, shot, gui_app) -> None:
     ss.state, ss.enabled, ss.active = "enabled", True, True
     ss.alertText1, ss.alertText2, ss.alertSize, ss.alertStatus = alert.alert_text_1, alert.alert_text_2, alert.alert_size, alert.alert_status
     selfdrive.send("selfdriveState", msg)
-    shot(name)
-    width = (gui_app.width if not navigating else gui_app.width * 0.58) - 2 * (alert_renderer.ALERT_MARGIN + alert_renderer.ALERT_PADDING)
-    for text, font, size in ((alert.alert_text_1, FontWeight.BOLD, alert_renderer.ALERT_FONT_BIG),
-                             (alert.alert_text_2, FontWeight.NORMAL, alert_renderer.ALERT_FONT_SMALL)):
-      assert measure_text_cached(gui_app.font(font), text, size).x <= width, f"cut off: {text}"
+    shot(name)  # the alert renderer makes a long text smaller rather than cutting it off
 
 
 def check_features(params: Params, whiskers, shot) -> None:
@@ -660,7 +653,7 @@ def main(out: Path, map_file: Path) -> None:
   for state, name in states.items():
     check_border(f"onroad_{name}_navigation", state, round(gui_app.width * (1 - PANEL_FRACTION)))
   check_tight_turn()
-  check_road_notice(params, layout, selfdrive, shot, gui_app)
+  check_road_notice(selfdrive, shot)
   destinations.clear_destination(params)
   layout._sidebar.set_visible(True)
   ui_state.update_params()

@@ -230,6 +230,14 @@ class TestWorkZones(unittest.TestCase):
     self.assertAlmostEqual(items[0].end, 3800, delta=25)
 
 
+  def test_a_point_given_twice(self):
+    """A route's steps end where the next begins: the direction there is the road's, not that of nothing."""
+    doubled = np.repeat(route(), 2, axis=0)
+    parsed, = parse_work_zones({"features": [zone(points=[at(3300), at(3000)], direction="westbound")]}, NOW)
+    assert RouteIndex(doubled).match(parsed) is None
+    assert np.allclose(RouteIndex(doubled).bearing, 90, atol=1)
+
+
 class TestWeather(unittest.TestCase):
   places = [Place(tuple(at(0)), 0.0, frozenset({"COZ001"}), "CO"), Place(tuple(at(20_000)), 20_000.0, frozenset({"COZ002"}), "CO")]
 
@@ -304,6 +312,7 @@ class TestRoadInfo(OpenpilotTestCase):
     self.services.down = True
     assert info.lookup(RouteIndex(route()), tuple(at(0))) == [] and not info.weather_known
     info = self.info(alerts=[alert()], zones=[zone()])
+    self.clock.now += 1200  # the cache on disk still remembers that it just failed
     assert len(info.lookup(RouteIndex(route()), tuple(at(0)))) == 2
     self.services.down = True
     self.clock.now += 600

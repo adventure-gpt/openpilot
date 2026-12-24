@@ -82,6 +82,8 @@ class RoadNotices:
       detail = "On your route"
     elif at - self.odometer < HERE:
       detail = "Here"
+    elif kind == "weather":  # the names are long: the distance goes below
+      detail = f"In {distance_text(at - self.odometer, metric)} on your route"
     else:
       name = f"{name} in {distance_text(at - self.odometer, metric)}"
       detail = ""

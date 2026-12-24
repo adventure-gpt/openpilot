@@ -14,7 +14,7 @@ import numpy as np
 import openpilot.cereal.messaging as messaging
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
-from openpilot.selfdrive.navigation.route import RouteTracker
+from openpilot.selfdrive.navigation.route import RouteTracker, local_meters
 from openpilot.whiskers.roadinfo import MAX_NOTICES, Item, RoadInfo, RouteIndex
 
 PUBLISH_EVERY = 10.0   # seconds, as services.py says
@@ -52,6 +52,10 @@ class RoadInfoDaemon:
       self.on_route = self.tracker.distance_from(*self.position) < OFF_ROUTE
       if self.on_route:
         self.progress = float(self.tracker.project(*self.position))
+        lon, lat, _ = self.tracker.pose(self.progress)
+        if np.hypot(*local_meters([lon, lat], self.position)) > OFF_ROUTE:  # it only looks a little ahead: GPS was gone for a while
+          self.tracker.progress = -np.inf
+          self.progress = float(self.tracker.project(*self.position))
     if first:
       self.wake.set()
 
