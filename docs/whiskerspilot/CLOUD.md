@@ -93,8 +93,8 @@ restores the calibration: that describes how the 3X hung when the backup was mad
 
 ## Tailscale on the 3X
 
-The 3X has to be on your Tailscale network. On Bryan's it was installed by hand in `/data/tailscale` and **does not start by itself after a
-restart**: until it is started again, WhiskersCloud says it can't reach the server, and waits. In the Tailscale admin console, turning off key expiry
+The 3X has to be on your Tailscale network. On Bryan's it was installed by hand in `/data/tailscale`. The launcher
+starts it again after a restart (`openpilot/whiskers/start_tailscale.sh`); on a device without one that does nothing. In the Tailscale admin console, turning off key expiry
 for the 3X and the server avoids having to sign in again after some months.
 
 ## How it was checked
