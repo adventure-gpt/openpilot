@@ -40,7 +40,7 @@ PREVIEW = Path(__file__).with_name("navpreview.html")
 EXTRA_GET = {**health.GET, **share.GET, **navpreview.GET, **phone_settings.GET}
 EXTRA_POST = {**health.POST, **share.POST, **navpreview.POST, **phone_settings.POST}
 ICON = Path(BASEDIR) / "openpilot/selfdrive/assets/whiskers/icon.png"
-SERVICES = ['navInstruction', 'whiskersModelState', 'gpsLocation', 'gpsLocationExternal']
+SERVICES = ['navInstruction', 'whiskersModelState', 'selfdriveState', 'carControl', 'carState', 'gpsLocation', 'gpsLocationExternal']
 
 
 @cache
@@ -104,6 +104,7 @@ class LiveStatus:
 
   def update(self, sm) -> None:
     from openpilot.selfdrive.navigation.helpers import latest_gps_source
+    from openpilot.selfdrive.ui.whiskers.nav_text import steers
     instruction = model = None
     if sm.alive['navInstruction'] and sm.valid['navInstruction']:
       ni = sm['navInstruction']
@@ -112,7 +113,7 @@ class LiveStatus:
                      'distanceRemaining': ni.distanceRemaining, 'timeRemaining': ni.timeRemaining}
     if sm.alive['whiskersModelState']:
       ms = sm['whiskersModelState']
-      model = {'active': ms.activeModel, 'routeConditioned': ms.routeConditioned, 'pending': ms.pendingModel}
+      model = {'active': ms.activeModel, 'routeConditioned': ms.routeConditioned, 'steering': steers(sm), 'pending': ms.pendingModel}
     source = latest_gps_source(sm)
     with self.lock:
       self.instruction, self.model = instruction, model

@@ -19,6 +19,7 @@ UPDATE_SECONDS = 0.25  # how often the numbers change, so they can be read
 CLOSING_SHOWN = 1.5  # m/s. Slower than this is following, and isn't worth a number
 SOON, NOW = 4.0, 2.0  # s until contact at this closing speed: amber, red
 BELOW = 90  # pixels below the point on the road, under openpilot's own triangle
+BELOW_ALONE = 24  # where there is no triangle: the car's own cruise control follows
 ABOVE = 16  # pixels above it, when there is no room below
 # the picture above this is the speed and the set speed, below this the steering bar
 TOP, BOTTOM = 460, 100
@@ -60,9 +61,10 @@ class LeadMarker(Overlay):
     elif answer(ui_state.sm):
       bottom = min(bottom, zones.voice.y - 10)
     lowest = max(bottom - height, picture.y + TOP)
-    self.above = point[1] + BELOW > lowest - (30 if self.above else 0)
+    below = BELOW if ui_state.has_longitudinal_control or self.view.model_renderer.calm > 0.5 else BELOW_ALONE  # as in its render_lead_indicator
+    self.above = point[1] + below > lowest - (30 if self.above else 0)
     # follows the car smoothly
-    x, y = point[0], point[1] - ABOVE - height if self.above else point[1] + BELOW
+    x, y = point[0], point[1] - ABOVE - height if self.above else point[1] + below
     if self.position is not None and abs(x - self.position[0]) < 200:
       x, y = self.position[0] + 0.3 * (x - self.position[0]), self.position[1] + 0.3 * (y - self.position[1])
     self.position = (x, y)

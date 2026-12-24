@@ -12,8 +12,8 @@ from openpilot.selfdrive.navigation.route import METERS_PER_DEGREE, RouteTracker
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers import large_text
 from openpilot.selfdrive.ui.whiskers.map_view import MapView, disc_triangles, pack, stroke_triangles
-from openpilot.selfdrive.ui.whiskers.nav_text import (display_text, format_arrival, format_distance, format_duration, instruction_title,
-                                                      route_use_status, turn_note)
+from openpilot.selfdrive.ui.whiskers.nav_text import (READY_FOR_ROUTE, display_text, format_arrival, format_distance, format_duration,
+                                                      instruction_title, route_use_status, steers, turn_note)
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment, TextAlignmentVertical, gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -261,12 +261,13 @@ class NavigationPanel(Widget):
       gui_label(rl.Rectangle(rect.x + MARGIN, rect.y + 14, inner, 94 if big else 76), arrival, size, WHITE, FontWeight.BOLD)
       x = measure_text_cached(font, arrival, size).x + 34
       _label(rl.Rectangle(rect.x + MARGIN + x, rect.y + (28 if big else 22), inner - x, 76 if big else 66), rest, 48, SOFT)
-    text, following = route_use_status(sm['whiskersModelState'], sm.alive['whiskersModelState'])
+    text, following = route_use_status(sm['whiskersModelState'], sm.alive['whiskersModelState'], steers(sm))
     if not self.routing:
       return
     y = rect.y + (124 if big else 98)
-    rl.draw_circle_v(rl.Vector2(rect.x + MARGIN + 10, y + 30), 10, GREEN if following else AMBER)
-    _label(rl.Rectangle(rect.x + MARGIN + 36, y, inner - 36, 60), text, 38, GREEN if following else AMBER, FontWeight.MEDIUM,
+    color = GREEN if following else SOFT if text == READY_FOR_ROUTE else AMBER
+    rl.draw_circle_v(rl.Vector2(rect.x + MARGIN + 10, y + 30), 10, color)
+    _label(rl.Rectangle(rect.x + MARGIN + 36, y, inner - 36, 60), text, 38, color, FontWeight.MEDIUM,
            alignment_vertical=TextAlignmentVertical.MIDDLE)
 
   def close(self):

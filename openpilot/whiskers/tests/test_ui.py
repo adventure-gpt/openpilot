@@ -47,15 +47,30 @@ class TestText(unittest.TestCase):
     assert t.instruction_title('turn', 'left', 'Main St') == 'Main St'
 
   def test_route_following_is_only_claimed_when_true(self):
-    assert t.route_use_status(model(routeConditioned=True, activeModel='knav'), True)[1]
+    following_model = model(routeConditioned=True, activeModel='knav')
+    assert t.route_use_status(following_model, True, True) == ("WhiskersPilot is following the route", True)
+    assert t.route_use_status(following_model, True, False) == ("Ready to follow the route", False), "nobody has engaged it"
     not_following = [model(), model(activeModel='knav'), model(activeModel='knav', navMapValid=True), model(pendingModel='knav'),
                      model(requestedMode='stock'), model(knavAvailable=False, knavError='too slow on this device')]
     for m in not_following:
-      text, following = t.route_use_status(m, True)
+      text, following = t.route_use_status(m, True, True)
       assert not following and 'is following' not in text, text
-    assert not t.route_use_status(model(routeConditioned=True), False)[1], "a dead modeld follows nothing"
-    assert 'too slow' in t.route_use_status(not_following[-1], True)[0]
-    assert 'Disengage' in t.route_use_status(not_following[3], True)[0]
+    assert not t.route_use_status(model(routeConditioned=True), False, True)[1], "a dead modeld follows nothing"
+    assert 'too slow' in t.route_use_status(not_following[-1], True, True)[0]
+    assert 'Disengage' in t.route_use_status(not_following[3], True, True)[0]
+
+  def test_who_steers(self):
+    class SM(dict):
+      alive = {'selfdriveState': True, 'carControl': True, 'carState': True}
+
+    def steers(active=True, lat_active=True, standstill=False, **alive):
+      sm = SM(selfdriveState=SimpleNamespace(active=active), carControl=SimpleNamespace(latActive=lat_active), carState=SimpleNamespace(standstill=standstill))
+      sm.alive = SM.alive | alive
+      return t.steers(sm)
+    assert steers() and steers(lat_active=False, standstill=True), "it goes on when the light turns green"
+    assert not steers(active=False) and not steers(active=False, standstill=True), "disengaged"
+    assert not steers(lat_active=False), "paused by the turn signal, or a steering fault"
+    assert not steers(selfdriveState=False) and not steers(carControl=False), "nothing is claimed without the messages"
 
 
 class TestPose(unittest.TestCase):
@@ -113,6 +128,8 @@ class TestMapInPieces(unittest.TestCase):
   @classmethod
   def setUpClass(cls):
     import raylib_nb as rl
+
+    import openpilot.system.ui.lib.application  # noqa: F401 - as on the device, before there is a window. After it, target_raylib() fails
     if not rl.is_window_ready():
       rl.init_window(500, 400, "")  # going back to drawing on the screen needs one
       cls.addClassCleanup(rl.close_window)

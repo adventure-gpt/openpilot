@@ -392,3 +392,15 @@ class TestLiveStatus(OpenpilotTestCase):
     assert live.instruction is not None and live.instruction['text'] == 'Main St'
     json.dumps(live.instruction)
     assert np.isfinite(live.instruction['distance'])
+
+  def test_the_page_knows_who_steers(self):
+    from openpilot.whiskers.navweb import SERVICES, LiveStatus
+    live, sm = LiveStatus(), messaging.SubMaster(SERVICES)
+    for active in (True, False):
+      for service, name, value in (('whiskersModelState', 'routeConditioned', True), ('selfdriveState', 'active', active), ('carControl', 'latActive', active)):
+        msg = messaging.new_message(service, valid=True)
+        setattr(getattr(msg, service), name, value)
+        sm.update_msgs(time.monotonic(), [msg.as_reader()])
+      live.update(sm)
+      assert live.model is not None and live.model['routeConditioned'] and live.model['steering'] == active
+      json.dumps(live.model)

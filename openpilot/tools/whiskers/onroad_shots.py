@@ -73,7 +73,7 @@ def main(args) -> None:
   device.set_override_interactive_timeout(99999)
   frames = gui_app.render()
   pm = messaging.PubMaster(list(REPLAYED) + ['deviceState', 'pandaStates', 'selfdriveState', 'gpsLocationExternal', 'navInstruction', 'navRoute',
-                                              'whiskersModelState'])
+                                              'whiskersModelState', 'carControl'])
   route = np.array([(g.longitude, g.latitude) for g in way])
   frame_id = 0
 
@@ -94,6 +94,9 @@ def main(args) -> None:
     m.selfdriveState.state, m.selfdriveState.enabled = state, state != 'disabled'
     m.selfdriveState.active = state != 'disabled'
     pm.send('selfdriveState', m)
+    m = messaging.new_message('carControl', valid=True)
+    m.carControl.enabled = m.carControl.latActive = state == 'enabled'  # overriding is the driver's hands here, as with the turn signal's pause
+    pm.send('carControl', m)
     m = messaging.new_message('gpsLocationExternal', valid=True)
     m.gpsLocationExternal = way[0]
     pm.send('gpsLocationExternal', m)

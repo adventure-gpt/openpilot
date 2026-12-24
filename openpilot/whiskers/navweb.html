@@ -138,7 +138,7 @@ function render() {
     $('state').textContent = `To ${label(destination)}`;
     $('title').textContent = `${distance(Math.max(0, instruction.distance))}: ${instruction.text || instruction.type}`;
     $('detail').textContent = `${Math.max(1, Math.round(instruction.timeRemaining / 60))} min, ${distance(instruction.distanceRemaining)}, arrive ${eta}. ` +
-      (model && model.routeConditioned ? 'WhiskersPilot is following the route.' : 'Map and directions only.');
+      (!(model && model.routeConditioned) ? 'Map and directions only.' : model.steering ? 'WhiskersPilot is following the route.' : 'Ready to follow the route.');
   } else {
     $('state').textContent = 'Destination set'; $('title').textContent = label(destination);
     $('detail').textContent = route && route.state === 'error' ? `No route: ${route.errors.join('; ')}` : 'The route starts when the car is on and has a GPS fix.';

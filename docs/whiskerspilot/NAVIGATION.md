@@ -70,8 +70,9 @@ the route drawn on it, and the next maneuver with its distance.
   while WhiskersPilot is disengaged, because a model starts with no memory of the last few seconds.
 - If the k-model fails while driving, the stock model takes over at the next frame, and WhiskersPilot says "Driving Model Failed"
   and hands control back to you. If it can't keep up with the camera, or crashed before, modeld uses the stock model instead.
-- The panel says "WhiskersPilot is following the route" only when the k-model is running **and** has a live map and a live
-  instruction. Everything else says "Directions only" and why.
+- The panel says "WhiskersPilot is following the route" only when the k-model is running, has a live map and a live
+  instruction, **and** WhiskersPilot is steering. Until you engage, and while your turn signal pauses the steering, it says "Ready to
+  follow the route". Everything else says "Directions only" and why.
 
 Between GPS fixes, the map and the distance to the next turn move on with the car, for at most 1.5 seconds. GPS is always a little
 late, and without this the model would see the turn a few meters too far away.

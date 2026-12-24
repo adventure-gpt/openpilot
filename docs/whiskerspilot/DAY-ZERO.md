@@ -193,7 +193,8 @@ Take those turns yourself. What it means: [NAVIGATION.md](NAVIGATION.md#tight-tu
 
 1. Driving Model back to **Auto**. Set a destination **before** driving off, somewhere with a few simple turns on
    quiet, low-speed streets you know.
-2. Check the status line is green: **WhiskersPilot is following the route**. If it says "Disengage once", do that.
+2. Check the status line: **Ready to follow the route** before you engage, and green, **WhiskersPilot is following the route**, once you have.
+   If it says "Disengage once", do that.
 3. For every turn: hands on the wheel, foot over the brake, and decide early whether you're taking over.
 
 - [ ] It keeps the frame rate: no "driving model lagging" alert. If the device can't keep up it goes back to the stock

@@ -65,12 +65,22 @@ def turn_note(state, state_alive: bool, maneuver_distance: float) -> str:
   return ""
 
 
-def route_use_status(model, model_alive: bool) -> tuple[str, bool]:
-  """(what WhiskersPilot is doing with the route, whether it is actually using it), from whiskersModelState."""
+READY_FOR_ROUTE = "Ready to follow the route"
+
+
+def steers(sm) -> bool:
+  """Whether WhiskersPilot has the steering now, or has it again as soon as the car rolls. Not while the turn signal pauses it."""
+  if not (sm.alive['selfdriveState'] and sm.alive['carControl'] and sm['selfdriveState'].active):
+    return False
+  return bool(sm['carControl'].latActive or (sm.alive['carState'] and sm['carState'].standstill))
+
+
+def route_use_status(model, model_alive: bool, steering: bool) -> tuple[str, bool]:
+  """(what WhiskersPilot is doing with the route, whether it is really steering by it), from whiskersModelState and steers()."""
   if not model_alive:
     return "Directions only: model not running", False
   if model.routeConditioned:
-    return "WhiskersPilot is following the route", True
+    return ("WhiskersPilot is following the route", True) if steering else (READY_FOR_ROUTE, False)
   if model.activeModel == 'knav':
     missing = "map" if not model.navMapValid else "directions"
     return f"Directions only: waiting for the {missing}", False

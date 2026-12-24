@@ -98,6 +98,10 @@ def ui_messages(drive: Drive, longitudinal: bool, state: str) -> list[tuple[floa
       if longitudinal:
         event.carParams.openpilotLongitudinalControl = True
       out.append((0., which, event.to_bytes()))  # it is logged late in the segment, the screen needs it from the start
+    elif which == "carControl" and engagement is not None:
+      event = m.as_builder()
+      event.carControl.latActive = engagement.enabled
+      out.append((m.logMonoTime / 1e9 - drive.start, which, event.to_bytes()))
     elif which in ("deviceState", "pandaStates"):
       event = m.as_builder()
       if which == "deviceState":
@@ -649,9 +653,11 @@ def render(job: dict) -> dict:
   pm = messaging.PubMaster(services)
   onroad = layout._layouts[MainState.ONROAD]
 
-  def publish(service: str, dat: bytes) -> None:
+  def publish(service: str, dat: bytes, steering: bool | None = None) -> None:
     with log.Event.from_bytes(dat) as event:
       msg = event.as_builder()
+    if steering is not None:
+      msg.carControl.latActive = steering
     msg.logMonoTime = time.monotonic_ns()
     pm.send(service, msg)
 
@@ -669,7 +675,7 @@ def render(job: dict) -> dict:
         continue
       dat = timeline.at(service, at, only_new=only_new)
       if dat is not None:
-        publish(service, dat)
+        publish(service, dat, override_state.selfdriveState.active if service == "carControl" and override_state is not None else None)
     if override_state is not None:
       publish("selfdriveState", override_state.to_bytes())
 
@@ -768,7 +774,8 @@ def render(job: dict) -> dict:
     expect("panel", abs(camera_width + panel.width - gui_app.width) <= 2)
     instruction = ui_state.sm["navInstruction"]
     expect("banner", nav_text.format_distance(instruction.maneuverDistance, False) in texts)
-    expected, _ = nav_text.route_use_status(ui_state.sm["whiskersModelState"], ui_state.sm.alive["whiskersModelState"])
+    sm = ui_state.sm
+    expected, _ = nav_text.route_use_status(sm["whiskersModelState"], sm.alive["whiskersModelState"], nav_text.steers(sm))
     expect("status", expected in texts)
     expect("map", onroad.navigation.map_view.has_roads)
     expect("map place", map_in_place())
