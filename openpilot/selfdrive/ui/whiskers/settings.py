@@ -1,4 +1,4 @@
-"""The Whiskers settings panel on the 3X: everything this fork adds, in three tabs."""
+"""The Whiskers settings panel on the 3X: everything this fork adds, in four tabs."""
 from __future__ import annotations
 
 from enum import IntEnum
@@ -12,9 +12,11 @@ from openpilot.selfdrive.navigation.tile_sources import candidates
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, may_type, open_search
 from openpilot.selfdrive.ui.whiskers.nav_text import display_text
+from openpilot.selfdrive.ui.whiskers.research import ResearchLayout, ask, comma_state
 from openpilot.selfdrive.ui.whiskers.setup_card import current_status, draw_steps
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr, tr_noop
+from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import DialogResult, Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
@@ -27,7 +29,7 @@ from openpilot.whiskers.car_state import has_blind_spot_sensors
 from openpilot.whiskers.hard_brake import can_brake_harder
 from openpilot.whiskers.lane_change import turn_signals_supported
 from openpilot.whiskers.models import KNAV, MODES, STOCK, normalize_mode
-from openpilot.whiskers.policy import FORK_NAME, FORK_VERSION
+from openpilot.whiskers.policy import FORK_NAME, FORK_VERSION, comma_servers_chosen
 
 PROVIDERS = ("auto", "valhalla", "mapbox")
 RESTART = tr_noop("Applies from the next drive.")
@@ -225,8 +227,14 @@ class DrivingLayout(Widget):
     return tr("Reminds you to signal for the route's turns. WhiskersPilot has no known way to work your car's turn signals by itself.")
 
   def _on_dm(self, state: bool):
-    self._params.put_bool("WhiskersDriverMonitoring", state, block=True)
-    ui_state.update_params()
+    def apply():
+      self._params.put_bool("WhiskersDriverMonitoring", state, block=True)
+      ui_state.update_params()
+    if not state and comma_servers_chosen(self._params) and not self._params.get_bool("WhiskersCommaWithoutDm"):
+      ask(tr("comma requires driver monitoring. Without it, this device stops using comma's servers at once. Turn it off?"), tr("Turn Off"), apply,
+          lambda: self._dm.action_item.set_state(True))
+    else:
+      apply()
 
   def show_event(self):
     super().show_event()
@@ -276,9 +284,9 @@ class SetupLayout(Widget):
     self._scroller = Scroller([
       self._steps,
       self._os_download,
-      text_item(lambda: tr("comma's Servers"), lambda: tr("Off"), lambda: tr(
-        "This device doesn't register with comma, sign in, or send it anything, so comma connect and prime don't work with it. " +
-        "There is no setting that turns this on.")),
+      text_item(lambda: tr("comma's Servers"), lambda: comma_state(self._params), lambda: tr(
+        "While this is off, the device doesn't register with comma, sign in, or send it anything, so comma connect and prime don't work with it. " +
+        "The Research tab can turn it on.")),
     ], line_separator=True, spacing=0)
 
   def show_event(self):
@@ -293,23 +301,36 @@ class SetupLayout(Widget):
 class WhiskersTab(IntEnum):
   DRIVING = 0
   NAVIGATION = 1
-  SETUP = 2
+  RESEARCH = 2
+  SETUP = 3
 
 
 class WhiskersLayout(Widget):
   """The logo and the tabs, then the chosen tab."""
   LOGO_SIZE = 130
   HEADER_HEIGHT = 180
-  TAB_WIDTH, TAB_HEIGHT, TAB_GAP = 290, 100, 16
-  LABELS = {WhiskersTab.DRIVING: tr_noop("Driving"), WhiskersTab.NAVIGATION: tr_noop("Navigation"), WhiskersTab.SETUP: tr_noop("Setup")}
+  TAB_HEIGHT, TAB_GAP, TAB_PADDING, TAB_FONT_SIZE = 100, 14, 32, 42
+  NAME_FONT_SIZE = 50
+  LABELS = {WhiskersTab.DRIVING: tr_noop("Driving"), WhiskersTab.NAVIGATION: tr_noop("Navigation"), WhiskersTab.RESEARCH: tr_noop("Research"),
+            WhiskersTab.SETUP: tr_noop("Setup")}
 
   def __init__(self):
     super().__init__()
     self.tab = WhiskersTab.DRIVING
-    self.tabs: dict[WhiskersTab, Widget] = {WhiskersTab.DRIVING: DrivingLayout(), WhiskersTab.NAVIGATION: NavigationLayout(), WhiskersTab.SETUP: SetupLayout()}
+    self.tabs: dict[WhiskersTab, Widget] = {WhiskersTab.DRIVING: DrivingLayout(), WhiskersTab.NAVIGATION: NavigationLayout(),
+                                            WhiskersTab.RESEARCH: ResearchLayout(), WhiskersTab.SETUP: SetupLayout()}
     self._logo = gui_app.texture(theme.LOGO, self.LOGO_SIZE, self.LOGO_SIZE)
-    self._buttons = {tab: self._child(Button(lambda label=label: tr(label), lambda tab=tab: self.set_tab(tab), font_size=46, border_radius=50))
+    self._buttons = {tab: self._child(Button(lambda label=label: tr(label), lambda tab=tab: self.set_tab(tab), font_size=self.TAB_FONT_SIZE,
+                                             text_padding=0, border_radius=50))
                      for tab, label in self.LABELS.items()}
+
+  def tab_widths(self) -> list[float]:
+    font = gui_app.font(FontWeight.MEDIUM)
+    return [measure_text_cached(font, tr(label), self.TAB_FONT_SIZE).x + 2 * self.TAB_PADDING for label in self.LABELS.values()]
+
+  def name_width(self, width: float) -> float:
+    """What the tabs leave for the name, which starts beside the logo."""
+    return width - 20 - self.LOGO_SIZE - 30 - 20 - sum(self.tab_widths()) - self.TAB_GAP * (len(self.LABELS) - 1)
 
   def set_tab(self, tab: WhiskersTab) -> None:
     if tab != self.tab:
@@ -328,13 +349,14 @@ class WhiskersLayout(Widget):
   def _render(self, rect: rl.Rectangle):
     rl.draw_texture_v(self._logo, rl.Vector2(rect.x + 20, rect.y + 20), rl.WHITE)
     x = rect.x + 20 + self.LOGO_SIZE + 30
-    tabs_width = len(self._buttons) * (self.TAB_WIDTH + self.TAB_GAP) - self.TAB_GAP
-    gui_label(rl.Rectangle(x, rect.y + 28, rect.width - tabs_width - (x - rect.x) - 20, 70), FORK_NAME, 50, theme.TEXT, FontWeight.BOLD)
+    name_width = self.name_width(rect.width)
+    gui_label(rl.Rectangle(x, rect.y + 28, name_width, 70), FORK_NAME, self.NAME_FONT_SIZE, theme.TEXT, FontWeight.BOLD)
     gui_label(rl.Rectangle(x, rect.y + 94, 400, 50), FORK_VERSION, 38, theme.SOFT)
-    left = rect.x + rect.width - tabs_width
-    for i, (tab, button) in enumerate(self._buttons.items()):
+    left = x + name_width + 20
+    for (tab, button), width in zip(self._buttons.items(), self.tab_widths(), strict=True):
       button.set_button_style(ButtonStyle.PRIMARY if tab == self.tab else ButtonStyle.NORMAL)
-      button.render(rl.Rectangle(left + i * (self.TAB_WIDTH + self.TAB_GAP), rect.y + 35, self.TAB_WIDTH, self.TAB_HEIGHT))
+      button.render(rl.Rectangle(left, rect.y + 35, width, self.TAB_HEIGHT))
+      left += width + self.TAB_GAP
     self.tabs[self.tab].render(rl.Rectangle(rect.x, rect.y + self.HEADER_HEIGHT, rect.width, rect.height - self.HEADER_HEIGHT))
 
 
