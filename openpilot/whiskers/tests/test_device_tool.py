@@ -311,6 +311,13 @@ class TestReset(Agent):
     assert self.calls().splitlines()[-1] == "reboot"
     assert self.param("SshEnabled").stat().st_mode & 0o777 == 0o644 or os.umask(0) != 0o022
 
+  def test_new_drives_stay_newer_than_the_kept_ones(self):
+    self.param("RouteCount").write_text("42")
+    self.deploy(fresh=1, reset=1, keep_settings=0)
+    assert self.param("RouteCount").read_text() == "42", "or the deleter would take the new ones first"
+    self.deploy(fresh=1, reset=1, keep_settings=0, erase_media=1)
+    assert not self.param("RouteCount").exists()
+
   def test_terms_are_not_accepted_for_you(self):
     self.param("HasAcceptedTerms").unlink()
     self.deploy(fresh=1, reset=1, keep_settings=0)
@@ -516,7 +523,8 @@ class TestDevelopmentOnly(unittest.TestCase):
     search = ["git", "grep", "--untracked", "-lE", "device_agent|whiskers_dev|tools[./]whiskers[./]device|whiskers import device"]
     files = set(subprocess.check_output(search, cwd=BASEDIR, text=True).splitlines())
     own = {"openpilot/tools/whiskers/device.py", "openpilot/tools/whiskers/device_agent.sh", "openpilot/whiskers/tests/test_device_tool.py",
-           "openpilot/whiskers/tests/test_branding.py"}  # only reads what the tool says
+           "openpilot/whiskers/tests/test_branding.py",  # only reads what the tool says
+           "openpilot/tools/whiskers/dashcam_sync.py"}  # runs on the computer too
     assert own <= files, "the search works"
     assert not {f for f in files - own if not f.endswith(".md")}
 

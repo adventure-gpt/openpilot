@@ -29,13 +29,15 @@ REMOTE = "/data/whiskers_dev"
 
 CONFIG = Path.home() / ".config" / "whiskerspilot"
 ADDRESS = CONFIG / "3x"  # its address, and its name on the network for when the address has changed
-KEYS = [home / ".ssh" / "whiskerspilot_3x" for home in (Path.home(), *sorted(Path("/mnt/c/Users").glob("*")))]
+HOMES = [Path.home(), *(sorted(Path("/mnt/c/Users").glob("*")) if os.name == "posix" else [])]  # in WSL, Windows' too
+KEYS = [home / ".ssh" / "whiskerspilot_3x" for home in HOMES]
 SETUP_KEY = REPO / "openpilot/common/hardware/comma/id_rsa"  # no secret: comma publishes it, and it works only during the setup
 ALIAS = "whiskerspilot-3x"
 
 DONE = ("ok", "failed", "rolled back")
 JOB_TIMEOUT = 60 * 60
 CONNECTION_TIMEOUT = 6 * 60  # a reboot takes about one minute
+NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # or Windows opens a console for each ssh of a program without one
 
 
 class Unreachable(Exception):
@@ -70,7 +72,7 @@ class Device:
     return ["ssh", "-i", str(self.key), "-p", str(self.port), *(f"-o{k}={v}" for k, v in options.items()), f"{self.user}@{self.host}", remote]
 
   def run(self, *remote: str, stdin: bytes = b"") -> str:
-    p = subprocess.run(self.command(shlex.join(remote)), input=stdin, capture_output=True)
+    p = subprocess.run(self.command(shlex.join(remote)), input=stdin, capture_output=True, creationflags=NO_WINDOW)
     out, err = p.stdout.decode(errors="replace"), p.stderr.decode(errors="replace").strip()
     if p.returncode == 255:  # ssh's own errors
       raise Unreachable(err or f"no connection to {self.host}")
@@ -92,7 +94,8 @@ def find_again(name: str) -> str | None:
   ping = shutil.which("ping.exe")
   if not name or ping is None:
     return None
-  out = subprocess.run([ping, "-4", "-n", "1", "-w", "2000", f"{name}.local"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+  command = [ping, "-4", "-n", "1", "-w", "2000", f"{name}.local"]
+  out = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW).stdout
   found = re.search(rb"\[(\d+\.\d+\.\d+\.\d+)\]", out)
   return found[1].decode() if found else None
 
