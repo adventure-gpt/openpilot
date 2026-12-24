@@ -155,7 +155,8 @@ FEATURES: tuple[Feature, ...] = (
     "Copies your drives to your own WhiskersCloud server while the car is parked. Nothing goes to comma. It needs an address and a token, see " +
     "docs/whiskerspilot/CLOUD.md.")),
   Feature("WhiskersCloudVideo", Place.DRIVES, tr_noop("What the Cloud Gets"), tr_noop(
-    "Small: the short log and the small video of the road, about 100 MB per hour. Full: everything, about 40 times as much."),
+    "Small: the short log and the small video of the road, about 150 MB an hour. Full: the full logs and videos too, more than 10 GB an hour, " +
+    "of which the server only has room for the newest hour or two."),
     default="small", choices=(("small", tr_noop("Small")), ("full", tr_noop("Full")))),
   Feature("WhiskersCloudCellular", Place.DRIVES, tr_noop("Cloud over Cellular"), tr_noop(
     "Also copies while the device has no Wi-Fi. This can use a lot of data."), untried=False),

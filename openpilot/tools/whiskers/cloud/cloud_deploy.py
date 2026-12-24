@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""Installs and looks after WhiskersCloud on a server of your own, over SSH. docs/whiskerspilot/CLOUD.md
+
+  python openpilot/tools/whiskers/cloud/cloud_deploy.py deploy     install, or update to what is checked out here
+  python openpilot/tools/whiskers/cloud/cloud_deploy.py status
+  python openpilot/tools/whiskers/cloud/cloud_deploy.py link       the address for a phone or computer, with the viewer's token in it
+  python openpilot/tools/whiskers/cloud/cloud_deploy.py pair       give the 3X the address and the device's token
+  python openpilot/tools/whiskers/cloud/cloud_deploy.py settings   the backups of the 3X's settings; `settings restore` puts one back
+  python openpilot/tools/whiskers/cloud/cloud_deploy.py rollback   the version before this one
+  python openpilot/tools/whiskers/cloud/cloud_deploy.py remove     take it off the server again; --data also deletes what it stored
+
+Where the server is comes from ~/.config/whiskerspilot/cloud.json, which is not part of this repository:
+
+  {"ssh": "user@host", "key": "~/.ssh/key", "address": "the server's Tailscale address", "port": 8321, "quota_gb": 25, "floor_gb": 10}
+
+Needs Python and ssh. It touches its own service, user and folders, and nothing else on the server.
+"""
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import subprocess
+import sys
+import tarfile
+import urllib.error
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+CONFIG = Path.home() / ".config" / "whiskerspilot" / "cloud.json"
+HERE = Path(__file__).parent
+FILES = ("server.py", "store.py", "web/index.html", "web/app.js", "web/style.css")
+NAME = "whiskers-cloud"
+USER = "whiskerscloud"
+CODE, DATA = f"/opt/{NAME}", f"/var/lib/{NAME}"
+UNIT = f"/etc/systemd/system/{NAME}.service"
+NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def unit(config: dict) -> str:
+  return f"""[Unit]
+Description=WhiskersCloud: private storage for drives, on Tailscale only
+After=network-online.target tailscaled.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User={USER}
+Group={USER}
+StateDirectory={NAME}
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -B -E -s {CODE}/server.py --address {config['address']} --port {config['port']} \\
+  --quota-gb {config['quota_gb']} --floor-gb {config['floor_gb']}
+Restart=always
+RestartSec=15
+# whatever else this machine does goes first
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=50%
+MemoryMax=512M
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+# a second wall around the choice of address: only Tailscale's addresses can connect at all
+IPAddressDeny=any
+IPAddressAllow=100.64.0.0/10 fd7a:115c:a1e0::/48 localhost
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+# runs as root on the server, from the folder the files were unpacked into
+INSTALL = f"""set -eu
+id {USER} >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin {USER}
+chmod -R u=rwX,go=rX "$1/code"
+chown -R root:root "$1/code"
+if [ -d {CODE} ]; then rm -rf {CODE}.previous && mv {CODE} {CODE}.previous; fi
+mv "$1/code" {CODE}
+install -m 644 "$1/{NAME}.service" {UNIT}
+systemctl daemon-reload
+systemctl enable --quiet {NAME}
+systemctl restart {NAME}
+"""
+
+# is it up, with its tokens, and did anything else on the machine notice?
+CHECK = """set -u
+for i in $(seq 20); do
+  token=$(python3 -c 'import json; print(json.load(open("{data}/tokens.json"))["viewer"])' 2>/dev/null) &&
+    printf 'header = "Authorization: Bearer %s"\\n' "$token" | curl -fsS -m 5 -K - -o /dev/null http://{address}:{port}/api/drives 2>/dev/null &&
+    {{ echo "answers: yes"; exit 0; }}
+  sleep 1
+done
+echo "answers: no"
+journalctl -u {name} -n 30 --no-pager
+exit 1
+"""
+
+
+class Server:
+  def __init__(self, config: dict):
+    self.config = config
+
+  def run(self, command: str, stdin: bytes = b"") -> str:
+    ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "LogLevel=ERROR"]
+    if self.config.get("key"):
+      ssh += ["-i", str(Path(self.config["key"]).expanduser())]
+    done = subprocess.run([*ssh, self.config["ssh"], command], input=stdin, capture_output=True, creationflags=NO_WINDOW)
+    out = done.stdout.decode(errors="replace")
+    if done.returncode != 0:
+      raise SystemExit(f"{out}{done.stderr.decode(errors='replace')}\nthe server said {done.returncode}".strip())
+    return out
+
+  def neighbors(self) -> str:
+    """What else runs there: only asked whether it is active, never for details."""
+    return self.run("echo \"stream: $(systemctl is-active whiskers-stream)\"; echo \"load: $(cut -d' ' -f1-3 /proc/loadavg)\"").strip()
+
+  def tokens(self) -> dict:
+    return json.loads(self.run(f"sudo -n cat {DATA}/tokens.json"))
+
+  def check(self) -> str:
+    script = CHECK.format(data=DATA, name=NAME, address=self.config["address"], port=self.config["port"])
+    return self.run("sudo -n bash -s", script.encode()).strip()
+
+
+def load_config() -> dict:
+  try:
+    config = json.loads(CONFIG.read_text())
+  except (OSError, ValueError) as e:
+    raise SystemExit(f"{CONFIG} is needed, see this file's description ({e})") from e
+  missing = [key for key in ("ssh", "address") if not config.get(key)]
+  if missing:
+    raise SystemExit(f"{CONFIG} lacks {', '.join(missing)}")
+  return {"port": 8321, "quota_gb": 25, "floor_gb": 10, **config}
+
+
+def version() -> str:
+  try:
+    out = subprocess.check_output(["git", "-C", str(HERE), "log", "-1", "--format=%h %s"], creationflags=NO_WINDOW, timeout=20)
+    changed = subprocess.check_output(["git", "-C", str(HERE), "status", "--porcelain", "."], creationflags=NO_WINDOW, timeout=60)
+    return out.decode().strip() + (" (with local changes)" if changed.strip() else "")
+  except (OSError, subprocess.SubprocessError):
+    return "unknown"
+
+
+def bundle(config: dict) -> bytes:
+  data = io.BytesIO()
+  with tarfile.open(fileobj=data, mode="w:gz") as tar:
+    def add(name: str, content: bytes):
+      info = tarfile.TarInfo(name)
+      info.size, info.mode = len(content), 0o644
+      tar.addfile(info, io.BytesIO(content))
+    for name in FILES:
+      add(f"code/{name}", (HERE / name).read_bytes().replace(b"\r\n", b"\n"))
+    add("code/VERSION", (version() + "\n").encode())
+    add(f"{NAME}.service", unit(config).encode())
+    add("install.sh", INSTALL.encode())
+  return data.getvalue()
+
+
+def deploy(server: Server) -> None:
+  print("before:", server.neighbors(), sep="\n")
+  server.run('d=$(mktemp -d) && tar xzf - -C "$d" && sudo -n bash "$d/install.sh" "$d"; status=$?; rm -rf "$d"; exit $status', bundle(server.config))
+  try:
+    print(server.check())
+  except SystemExit:
+    if server.run(f"test -d {CODE}.previous && echo yes || true").strip() == "yes":
+      print("it doesn't answer, putting the version before back")
+      rollback(server)
+    raise
+  print("after:", server.neighbors(), sep="\n")
+
+
+def rollback(server: Server) -> None:
+  server.run("sudo -n bash -s", f"""set -eu
+test -d {CODE}.previous || {{ echo "there is no version before this one"; exit 1; }}
+mv {CODE} {CODE}.undone && mv {CODE}.previous {CODE} && mv {CODE}.undone {CODE}.previous
+systemctl restart {NAME}
+""".encode())
+  print(server.check())
+  print("running:", server.run(f"cat {CODE}/VERSION").strip())
+
+
+def status(server: Server) -> None:
+  print(server.run(f"""echo "service: $(systemctl is-active {NAME})"
+echo "version: $(cat {CODE}/VERSION 2>/dev/null || echo not installed)"
+echo "stored: $(sudo -n du -sh {DATA} 2>/dev/null | cut -f1)"
+df -h --output=avail / | tail -1 | sed 's/^ */free: /'""").strip())
+  print(server.neighbors())
+  try:
+    print(server.check())
+  except SystemExit as e:
+    print(e)
+
+
+def remove(server: Server, data: bool) -> None:
+  server.run("sudo -n bash -s", f"""set -u
+systemctl disable --now --quiet {NAME} 2>/dev/null || true
+rm -rf {UNIT} {CODE} {CODE}.previous
+systemctl daemon-reload
+{f'rm -rf {DATA}; userdel {USER} 2>/dev/null || true' if data else 'true'}
+""".encode())
+  print("removed" + ("" if data else f"; what it stored is still in {DATA}"))
+
+
+# *** the 3X ***
+
+def connect_3x(args):
+  sys.path.insert(0, str(HERE.parent))
+  from device import connect  # ty: ignore[import-not-found]
+  return connect(args)
+
+
+DEVICE_PYTHON = "cd /data/openpilot && PYTHONPATH=/data/openpilot python3"
+
+
+def pair(server: Server, device, enable: bool) -> None:
+  url = f"http://{server.config['address']}:{server.config['port']}"
+  # over the input, so that the token isn't in any list of processes
+  code = "import json,sys; from openpilot.common.params import Params; p=Params(); [p.put(k, x, block=True) for k, x in json.load(sys.stdin).items()]"
+  values = {"WhiskersCloudUrl": url, "WhiskersCloudToken": server.tokens()["device"], **({"WhiskersCloud": True} if enable else {})}
+  device.run("bash", "-c", f"{DEVICE_PYTHON} -c '{code}'", stdin=json.dumps(values).encode())
+  print("the 3X has the address and its token" + (", and WhiskersCloud is on" if enable else ". Turn on Your Own Cloud in Settings, Whiskers, Drives"))
+
+
+def api(server: Server, path: str, token: str) -> dict:
+  request = urllib.request.Request(f"http://{server.config['address']}:{server.config['port']}{path}", headers={"Authorization": f"Bearer {token}"})
+  try:
+    with urllib.request.urlopen(request, timeout=20) as response:
+      return json.load(response)
+  except (OSError, urllib.error.URLError, ValueError) as e:
+    raise SystemExit(f"can't read from WhiskersCloud (is Tailscale on here?): {e}") from e
+
+
+def when(version: str) -> str:
+  return datetime.fromtimestamp(int(version) / 1000).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def restore(server: Server, args) -> None:
+  token = server.tokens()["viewer"]
+  versions = api(server, "/api/settings", token)["versions"]
+  if not versions or not 0 <= args.back < len(versions):
+    raise SystemExit("there is no such backup")
+  backup = api(server, f"/api/settings/{versions[args.back]}", token)
+  print(f"backup of {when(versions[args.back])}: {len(backup['settings'])} settings")
+  calibration = args.calibration
+  if calibration is None and "CalibrationParams" in backup["settings"]:
+    print("It has a camera calibration. Restoring one is only right if the 3X still hangs where it did then: otherwise let it calibrate again.")
+    calibration = input("Restore the calibration too? [y/N] ").strip().lower() in ("y", "yes")
+  device = connect_3x(args)
+  flag = " --calibration" if calibration else ""
+  result = json.loads(device.run("bash", "-c", f"{DEVICE_PYTHON} -m openpilot.whiskers.cloud_settings restore{flag}",
+                                 stdin=json.dumps(backup).encode()).strip().splitlines()[-1])
+  print("changed:", ", ".join(result["changed"]) or "nothing, it was all as in the backup")
+  if result["failed"]:
+    print("couldn't restore:", ", ".join(result["failed"]))
+
+
+def main() -> int:
+  parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+  parser.add_argument("command", choices=("deploy", "status", "link", "pair", "settings", "rollback", "remove"))
+  parser.add_argument("action", nargs="?", choices=("list", "restore"), default="list", help="for settings")
+  parser.add_argument("--data", action="store_true", help="remove: also delete the stored drives, settings and tokens")
+  parser.add_argument("--enable", action="store_true", help="pair: also turn WhiskersCloud on")
+  parser.add_argument("--back", type=int, default=0, help="settings restore: how many backups before the newest")
+  calibration = parser.add_mutually_exclusive_group()
+  calibration.add_argument("--calibration", action="store_true", default=None, help="settings restore: the camera calibration too, without asking")
+  calibration.add_argument("--no-calibration", dest="calibration", action="store_false")
+  parser.add_argument("--host", help="the 3X's address, as for device.py")
+  parser.add_argument("--key", help="the 3X's SSH key, as for device.py")
+  parser.add_argument("--port", type=int, default=22, help="the 3X's SSH port")
+  args = parser.parse_args()
+  server = Server(load_config())
+
+  if args.command == "deploy":
+    deploy(server)
+  elif args.command == "status":
+    status(server)
+  elif args.command == "rollback":
+    rollback(server)
+  elif args.command == "remove":
+    remove(server, args.data)
+  elif args.command == "link":
+    print(f"http://{server.config['address']}:{server.config['port']}/?token={server.tokens()['viewer']}")
+    print("Open it once on each phone or computer that is on your Tailscale network. It lets whoever has it see and delete the drives.")
+  elif args.command == "pair":
+    pair(server, connect_3x(args), args.enable)
+  elif args.action == "restore":
+    restore(server, args)
+  else:
+    token = server.tokens()["viewer"]
+    for i, saved in enumerate(api(server, "/api/settings", token)["versions"]):
+      print(f"--back {i}: {when(saved)}")
+  return 0
+
+
+if __name__ == "__main__":
+  sys.exit(main())

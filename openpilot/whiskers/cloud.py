@@ -253,7 +253,7 @@ def sha256_of(path: Path, check: Callable[[], None] | None = None) -> str:
 
 def plan(full: bool, index: dict) -> list[Item]:
   """What the server doesn't have yet, in the order to send it."""
-  there, gone = index.get("drives", {}), index.get("gone", {})
+  there, gone, stripped = index.get("drives", {}), index.get("gone", {}), set(index.get("stripped", []))
   kept = drive_records.kept()
   small: list[Item] = []
   large: list[Item] = []
@@ -282,7 +282,7 @@ def plan(full: bool, index: dict) -> list[Item]:
         continue
       for name in SMALL:
         add(small, f"{minute}/{name}", folder / name)
-      for name in FULL if full else ():
+      for name in FULL if full and drive not in stripped else ():  # stripped: the server needed their room
         add(large, f"{minute}/{name}", folder / name)
   return small + large
 
