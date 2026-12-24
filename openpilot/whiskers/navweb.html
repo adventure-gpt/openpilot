@@ -165,10 +165,10 @@ setInterval(() => { if (!document.hidden) update('/api/status'); }, 2000);
     }));
   }
   async function load(body) {
-    try { show(await call('/api/settings', body)); fail(); }
+    try { show(await call('/api/settings', body)); if (body) fail(); }
     catch (e) {
       if (!body) { rows.replaceChildren(); note.textContent = e.message; }
-      else { fail(e); load(); }  // show what is really set
+      else { fail(e); load(); }  // show what is really set; the reason stays on the page
     }
   }
   const set = (param, value) => load({ param, value });
