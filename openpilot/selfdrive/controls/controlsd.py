@@ -22,6 +22,7 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.whiskers.lane_change import route_signals
+from openpilot.whiskers.signal_pause import SignalPause
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -44,6 +45,7 @@ class Controls:
                                    'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'whiskersLaneChange'], poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'])
 
+    self.signal_pause = SignalPause(self.params)  # WhiskersPilot
     self.steer_limited_by_safety = False
     self.curvature = 0.0
     self.desired_curvature = 0.0
@@ -98,7 +100,8 @@ class Controls:
 
     # Check which actuators can be enabled
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
-    CC.latActive = self.sm['selfdriveState'].active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
+    paused_for_signal = self.signal_pause.update(self.sm)  # WhiskersPilot: every time, to follow the signal also while not engaged
+    CC.latActive = not paused_for_signal and self.sm['selfdriveState'].active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                    (not standstill or self.CP.steerAtStandstill)
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and self.CP.openpilotLongitudinalControl
 

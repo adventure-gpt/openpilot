@@ -5,7 +5,7 @@ import raylib_nb as rl
 
 from openpilot.cereal import log
 from openpilot.selfdrive.ui.onroad.augmented_road_view import AugmentedRoadView
-from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.ui_state import UIStatus, ui_state
 from openpilot.selfdrive.ui.whiskers.nav_panel import BANNER, NavigationPanel, draw_maneuver
 from openpilot.selfdrive.ui.whiskers.overlays import Overlays
 from openpilot.system.ui.lib.application import MousePos
@@ -57,6 +57,11 @@ class WhiskersRoadView(AugmentedRoadView):
 
   def _render_overlays(self, rect: rl.Rectangle):
     self.overlays.render(rect)
+
+  def _border_status(self) -> UIStatus:
+    # gray while the turn signal has paused the steering: the outline must not say that WhiskersPilot steers
+    status = super()._border_status()
+    return UIStatus.OVERRIDE if status == UIStatus.ENGAGED and self.overlays.signal_pause.paused else status
 
   @staticmethod
   def _critical_alert() -> bool:

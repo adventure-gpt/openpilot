@@ -57,6 +57,12 @@ class Zones:
     return rl.Rectangle(self.picture.x + 60, self.picture.y + self.picture.height - size - 60, size, size)
 
   @property
+  def signal_pause(self) -> rl.Rectangle:
+    """Below the stopped timer, in the middle, above where the small and middle alerts are."""
+    width = min(760, self.picture.width * 0.56)
+    return rl.Rectangle(self.picture.x + (self.picture.width - width) / 2, self.picture.y + 452, width, 150)
+
+  @property
   def steering_bar(self) -> rl.Rectangle:
     """The bottom edge, in the middle."""
     width = min(900, self.picture.width * 0.6)
@@ -80,6 +86,7 @@ class Overlays:
     from openpilot.selfdrive.ui.whiskers.overlays.car_info import CarInfo
     from openpilot.selfdrive.ui.whiskers.overlays.lead_marker import LeadMarker
     from openpilot.selfdrive.ui.whiskers.overlays.side_view import SideView
+    from openpilot.selfdrive.ui.whiskers.overlays.signal_pause import SignalPauseBadge
     from openpilot.selfdrive.ui.whiskers.overlays.speed_limit import SpeedLimitSign
     from openpilot.selfdrive.ui.whiskers.overlays.steering_bar import SteeringBar
     from openpilot.selfdrive.ui.whiskers.overlays.stop_ahead import StopAheadSign
@@ -88,6 +95,8 @@ class Overlays:
     self._frame = 0
     self.overlays: list[Overlay] = [kind(view) for kind in (SideView, SteeringBar, BlindSpotMarks, LeadMarker, SpeedLimitSign, CarInfo, StopAheadSign,
                                                               StoppedTimer)]
+    self.signal_pause = SignalPauseBadge(view)
+    self.overlays.append(self.signal_pause)
 
   def render(self, picture: rl.Rectangle) -> None:
     if self._frame % SETTINGS_EVERY == 0:
