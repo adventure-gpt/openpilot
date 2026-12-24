@@ -71,8 +71,9 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersSteerLimitSlowdown", Place.DRIVING, tr_noop("Ease Off When Steering Is at Its Limit"), tr_noop(
     "In a curve where the car's steering motor already gives all it can and that isn't enough, WhiskersPilot slows down a little. It still asks you to " +
     "take over."), next_drive=True),
-  Feature("WhiskersSignalPause", Place.DRIVING, tr_noop("Pause Steering for Your Turn Signal"), tr_noop(
-    "Below this speed your own turn signal pauses the steering, for turning at a corner. It comes back a second after the signal ends."),
+  Feature("WhiskersSignalPause", Place.DRIVING, tr_noop("Pause Steering on Signal"), tr_noop(
+    "Below this speed your own turn signal pauses the steering, for turning at a corner, also at a turn on your route: you steer. Speed control " +
+    "stays on. Steering comes back a second after the signal ends. Below this speed a signal does not start a lane change."),
     default=0, choices=((0, tr_noop("Off")), (20, tr_noop("20 mph")), (25, tr_noop("25 mph")), (30, tr_noop("30 mph")))),
   Feature("WhiskersSetSpeedButtons", Place.DRIVING, tr_noop("Work the Car's Own Cruise Control"), tr_noop(
     "With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves and limits."),
@@ -100,7 +101,8 @@ FEATURES: tuple[Feature, ...] = (
     "One chime when you have been this much over the speed limit for a few seconds. The limit comes from the map or the car, and either can be wrong."),
     default=0, choices=((0, tr_noop("Off")), (5, tr_noop("5 mph")), (10, tr_noop("10 mph")))),
   Feature("WhiskersChimeVolume", Place.ALERTS, tr_noop("Engage and Disengage Chimes"), tr_noop(
-    "How loud WhiskersPilot tells you that it is on or off. Turning off always makes a sound, and warnings always keep their full volume."),
+    "How loud WhiskersPilot tells you that it is on or off. Off Only drops the sound for turning on. Turning off always makes a sound, and warnings " +
+    "always keep their full volume."),
     default="normal", choices=(("normal", tr_noop("Normal")), ("quiet", tr_noop("Quiet")), ("off_only", tr_noop("Off Only")))),
   # *** Screen ***
   Feature("WhiskersBlindSpotMarks", Place.SCREEN, tr_noop("Blind Spot Marks"), tr_noop(
@@ -181,8 +183,8 @@ FEATURES: tuple[Feature, ...] = (
     "Lets a paired phone change the switches in these tabs. Tokens, driver monitoring, Stronger Emergency Braking and comma's servers stay here."),
     default=True, untried=False),
   Feature("WhiskersShutdownHours", Place.SETUP, tr_noop("Shut Down When Parked"), tr_noop(
-    "How long the 3X stays on after you park. It always shuts down before the car's battery gets low. A short time also ends copying drives to your " +
-    "computer or cloud."), default=30, untried=False,
+    "How long the 3X stays on after you park. It always shuts down before the car's battery gets low. A copy of your drives that is running keeps it " +
+    "on, but a short time leaves less room to start one."), default=30, untried=False,
     choices=((1, tr_noop("1 h")), (3, tr_noop("3 h")), (8, tr_noop("8 h")), (30, tr_noop("30 h")))),
   Feature("WhiskersHealthPage", Place.SETUP, tr_noop("Health Page"), tr_noop(
     "One page on your phone that says whether all is well: storage, temperature, version, errors, GPS and the last copy."), default=True),

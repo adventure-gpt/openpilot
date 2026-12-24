@@ -1,5 +1,5 @@
 """The half of dashcam_sync.py that runs on the 3X. It is sent there over SSH for every sync, runs from memory at the lowest priority, and is gone
-afterwards. It reads recordings and never writes or deletes one. The only thing it writes is one setting, the time zone.
+afterwards. It reads recordings and never writes or deletes one. It writes one setting, the time zone, and in memory a note that it is copying.
 
 Each request is a line of JSON. Each answer is a line of JSON, and then as many bytes as that says. While the car is on there is only one answer.
 """
@@ -13,6 +13,7 @@ import time
 ROOT = os.environ.get("WHISKERS_ROOT", "")  # only the tests set it
 RECORDINGS = ROOT + "/data/media/0/realdata"
 PARAMS = ROOT + "/data/params"
+COPYING = ROOT + "/dev/shm/whiskers_pc_copy"  # see openpilot/whiskers/shutdown_time.py
 FILES = ("qcamera.ts", "fcamera.hevc", "ecamera.hevc")
 FOLDER = re.compile(r"[\w-]+--[\w-]+--\d+")
 STILL_WRITTEN = 120  # seconds since the last change: a lock older than that is left over from a power cut
@@ -65,7 +66,17 @@ def set_time_zone(zone):
   os.replace(new, target)  # in one step, as every setting is written
 
 
+def note_copying():
+  """A copy is under way: the device doesn't shut down sooner than usual while it is."""
+  try:
+    with open(COPYING, "w") as f:
+      f.write(str(time.monotonic()))
+  except OSError:
+    pass
+
+
 def answer(request):
+  note_copying()
   if not parked():
     return {"error": "driving"}, b""
   try:

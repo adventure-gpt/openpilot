@@ -12,6 +12,7 @@ from openpilot.common.utils import retry
 from openpilot.common.swaglog import cloudlog
 
 from openpilot.system import micd
+from openpilot.whiskers import chime_volume
 from openpilot.common.hardware import HARDWARE
 
 SAMPLE_RATE = 48000
@@ -81,6 +82,7 @@ class Soundd:
     self.current_sound = AudibleAlert.none
     self.current_volume = MIN_VOLUME
     self.current_sound_frame = 0
+    self.chime_gain = 1.0  # WhiskersPilot
 
     self.ramp_start_volume = MIN_VOLUME
     self.ramp_start_time = 0.
@@ -130,7 +132,7 @@ class Soundd:
           self.pending_stop = False
           break
 
-    return ret * self.current_volume
+    return ret * (self.current_volume * self.chime_gain)
 
   def callback(self, data_out: np.ndarray, frames: int, time, status) -> None:
     if status:
@@ -154,6 +156,7 @@ class Soundd:
         self.ramp_start_time = time.monotonic()
       self.current_alert = new_alert
       self.current_sound = new_alert
+      self.chime_gain = chime_volume.gain(new_alert)  # WhiskersPilot
       self.current_sound_frame = 0
 
   def get_audible_alert(self, sm):

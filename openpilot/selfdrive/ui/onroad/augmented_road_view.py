@@ -127,14 +127,19 @@ class AugmentedRoadView(CameraView):
     # We only call click callback on press
     pass
 
+  def _border_status(self) -> UIStatus:
+    """WhiskersPilot: ui/whiskers/onroad.py changes it while steering is paused."""
+    return ui_state.status
+
   def _draw_border(self, rect: rl.Rectangle):
     rl.draw_rectangle_lines_ex(rect, UI_BORDER_SIZE, rl.BLACK)
     border_rect = rl.Rectangle(rect.x + UI_BORDER_SIZE, rect.y + UI_BORDER_SIZE,
                                rect.width - 2 * UI_BORDER_SIZE, rect.height - 2 * UI_BORDER_SIZE)
-    if ui_state.status == UIStatus.ENGAGED:
+    status = self._border_status()
+    if status == UIStatus.ENGAGED:
       self._draw_engaged_line(rect, border_rect)
       return
-    border_color = BORDER_COLORS.get(ui_state.status, BORDER_COLORS[UIStatus.DISENGAGED])
+    border_color = BORDER_COLORS.get(status, BORDER_COLORS[UIStatus.DISENGAGED])
     rl.draw_rectangle_rounded_lines_ex(border_rect, BORDER_ROUNDNESS, 10, UI_BORDER_SIZE, border_color)
 
   @staticmethod

@@ -18,7 +18,7 @@ comma's servers have rows of their own there.
 | Real Distance on the Dash | Tells the car's own display the real distance to the car ahead. Other systems of the car read the same messages, so leave it off until the emergency braking check is done. | Off | No | `WhiskersDashDistance` |
 | Relaxed Follows Farther | The Relaxed driving personality keeps 1.75 seconds to the car ahead. Without this it keeps the same 1.45 seconds as Standard. | Off | No | `WhiskersLongFollow` |
 | Ease Off When Steering Is at Its Limit | In a curve where the car's steering motor already gives all it can and that isn't enough, WhiskersPilot slows down a little. It still asks you to take over. | Off | No | `WhiskersSteerLimitSlowdown` |
-| Pause Steering for Your Turn Signal | Below this speed your own turn signal pauses the steering, for turning at a corner. It comes back a second after the signal ends. | Off | No | `WhiskersSignalPause` |
+| Pause Steering on Signal | Below this speed your own turn signal pauses the steering, for turning at a corner, also at a turn on your route: you steer. Speed control stays on. Steering comes back a second after the signal ends. Below this speed a signal does not start a lane change. | Off | No | `WhiskersSignalPause` |
 | Work the Car's Own Cruise Control | With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves and limits. | Off | Waiting: It needs a change to the panda's safety code, which isn't part of this version. | `WhiskersSetSpeedButtons` |
 | Keep Steering After Braking | Touching the brake only ends the speed control. Steering pauses while you brake and comes back afterwards. | Off | Waiting: It needs a change to the panda's safety code, which isn't part of this version. | `WhiskersSteerWhileBraking` |
 
@@ -32,7 +32,7 @@ comma's servers have rows of their own there.
 | Rain and Ice | Reminds you once to leave more room when the wipers have run for a while, and warns once when it is close to freezing outside. It changes nothing about the driving. | On | No | `WhiskersRainIce` |
 | Are You There? | Asks after a long time in which you haven't touched the wheel, a pedal or a button. Touch the wheel to answer. No camera is involved. | Off | No | `WhiskersAttentionCheck` |
 | Chime Over the Speed Limit | One chime when you have been this much over the speed limit for a few seconds. The limit comes from the map or the car, and either can be wrong. | Off | No | `WhiskersSpeedChime` |
-| Engage and Disengage Chimes | How loud WhiskersPilot tells you that it is on or off. Turning off always makes a sound, and warnings always keep their full volume. | Normal | No | `WhiskersChimeVolume` |
+| Engage and Disengage Chimes | How loud WhiskersPilot tells you that it is on or off. Off Only drops the sound for turning on. Turning off always makes a sound, and warnings always keep their full volume. | Normal | No | `WhiskersChimeVolume` |
 
 ## Screen
 
@@ -84,5 +84,5 @@ comma's servers have rows of their own there.
 | Back Up Settings | Includes your settings, favorites and calibration in the copies on your computer and in your own cloud. Keys and tokens are left out. | On | No | `WhiskersSettingsBackup` |
 | Standard Settings After Failed Starts | If WhiskersPilot fails to start three times in a row, it starts with the standard settings, keeps yours aside and tells you. | On | No | `WhiskersSafeStart` |
 | Settings on the Phone Page | Lets a paired phone change the switches in these tabs. Tokens, driver monitoring, Stronger Emergency Braking and comma's servers stay here. | On | Doesn't matter | `WhiskersPhoneSettings` |
-| Shut Down When Parked | How long the 3X stays on after you park. It always shuts down before the car's battery gets low. A short time also ends copying drives to your computer or cloud. | 30 h | Doesn't matter | `WhiskersShutdownHours` |
+| Shut Down When Parked | How long the 3X stays on after you park. It always shuts down before the car's battery gets low. A copy of your drives that is running keeps it on, but a short time leaves less room to start one. | 30 h | Doesn't matter | `WhiskersShutdownHours` |
 | Health Page | One page on your phone that says whether all is well: storage, temperature, version, errors, GPS and the last copy. | On | No | `WhiskersHealthPage` |

@@ -363,6 +363,29 @@ def main(out: Path, map_file: Path) -> None:
       assert panel.routing and bool(panel._turn_note()) == (alert is not None), name
     ui_state.is_metric = False
 
+  def check_signal_pause(name: str, camera_width: int, paused: bool):
+    """The turn signal has paused the steering: a gray outline and a badge, and neither when controlsd steers."""
+    car_pm = messaging.PubMaster(["carState", "carControl"])
+    params.put("WhiskersSignalPause", 25, block=True)
+    for _ in range(25):  # the overlays look at the settings once a second
+      state = messaging.new_message("selfdriveState", valid=True)
+      state.selfdriveState.state, state.selfdriveState.enabled, state.selfdriveState.active = "enabled", True, True
+      selfdrive.send("selfdriveState", state)
+      cs = messaging.new_message("carState", valid=True)
+      cs.carState.leftBlinker, cs.carState.vEgo = True, 6.0
+      car_pm.send("carState", cs)
+      cc = messaging.new_message("carControl", valid=True)
+      cc.carControl.enabled, cc.carControl.latActive = True, not paused
+      car_pm.send("carControl", cc)
+      screen = shot(name, 1).astype(int)
+    camera = layout._layouts[MainState.ONROAD]._content_rect
+    assert abs(camera.x + camera.width + UI_BORDER_SIZE - camera_width) <= 1, f"{name}: {camera.width}"
+    assert layout._layouts[MainState.ONROAD].overlays.signal_pause.paused == paused, name
+    gray = BORDER_COLORS[UIStatus.OVERRIDE]
+    edge = screen[gui_app.height // 2, UI_BORDER_SIZE - ENGAGED_LINE_WIDTH // 2]
+    assert (np.abs(edge - np.array([gray.r, gray.g, gray.b])).max() <= 6) == paused, f"{name}: {edge}"
+    params.remove("WhiskersSignalPause")
+
   out.mkdir(parents=True, exist_ok=True)
   data = {"car": "Hyundai Sonata Hybrid", "percent": 58, "name": "san-diego", "error": "RuntimeError"}
   for reason in setup_card.DETAILS:
@@ -517,11 +540,14 @@ def main(out: Path, map_file: Path) -> None:
   states = {"disabled": "disengaged", "enabled": "engaged", "overriding": "override"}
   for state, name in states.items():
     check_border(f"onroad_{name}", state, gui_app.width)
+  check_signal_pause("onroad_signal_pause", gui_app.width, True)
+  check_signal_pause("onroad_signal_steering", gui_app.width, False)
   destinations.set_destination(params, destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego"))
   ui_state.update_params()
   for state, name in states.items():
     check_border(f"onroad_{name}_navigation", state, round(gui_app.width * (1 - PANEL_FRACTION)))
   check_tight_turn()
+  check_signal_pause("onroad_signal_pause_navigation", round(gui_app.width * (1 - PANEL_FRACTION)), True)
   destinations.clear_destination(params)
   layout._sidebar.set_visible(True)
   ui_state.update_params()

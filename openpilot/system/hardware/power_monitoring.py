@@ -2,6 +2,7 @@ import time
 import threading
 
 from openpilot.common.params import Params
+from openpilot.whiskers.shutdown_time import ShutdownTime
 from openpilot.common.hardware import HARDWARE
 from openpilot.common.swaglog import cloudlog
 
@@ -27,6 +28,7 @@ class PowerMonitoring:
     self.car_voltage_mV = 12e3                  # Low-passed version of peripheralState voltage
     self.car_voltage_instant_mV = 12e3          # Last value of peripheralState voltage
     self.integration_lock = threading.Lock()
+    self.shutdown_time = ShutdownTime(self.params)  # WhiskersPilot
 
     car_battery_capacity_uWh = self.params.get("CarBatteryCapacity") or 0
 
@@ -112,7 +114,7 @@ class PowerMonitoring:
     offroad_time = (now - offroad_timestamp)
     low_voltage_shutdown = (self.car_voltage_mV < (VBATT_PAUSE_CHARGING * 1e3) and
                             offroad_time > VOLTAGE_SHUTDOWN_MIN_OFFROAD_TIME_S)
-    should_shutdown |= offroad_time > MAX_TIME_OFFROAD_S
+    should_shutdown |= offroad_time > self.shutdown_time.seconds(now, MAX_TIME_OFFROAD_S)  # WhiskersPilot
     should_shutdown |= low_voltage_shutdown
     should_shutdown |= (self.car_battery_capacity_uWh <= 0)
     should_shutdown &= not ignition
