@@ -1,5 +1,7 @@
 """The replay demo (tools/whiskers/replay_demo.py): what it chooses from its flags, what it says is made up, and how it judges a screen."""
 import io
+import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -187,6 +189,29 @@ class TestModelNumbers(unittest.TestCase):
     assert stats["planned acceleration difference, with vs. without route (m/s²)"] == "mean 1.25, max 1.50"
     assert stats["acceleration at 8 s, following (m/s²): the model's plan"] == "without route -1.00, with route +0.50, the car did -0.25"
     assert not any("never" in name for name in stats)
+
+
+class TestStalledModel(unittest.TestCase):
+  def run_apart(self, script: str, **kwargs):
+    with mock.patch.object(replay_demo, "child_environment", return_value=dict(os.environ)):
+      replay_demo.run_apart([sys.executable, "-c", script], **kwargs)
+
+  def test_tries_again_until_it_works(self):
+    with tempfile.TemporaryDirectory() as folder:
+      mark = Path(folder) / "tried"
+      script = f"import pathlib, sys; p = pathlib.Path({str(mark)!r}); seen = p.exists(); p.touch(); sys.exit(0 if seen else 3)"
+      self.run_apart(script, timeout=30, tries=2)
+
+  def test_gives_up_on_one_that_hangs(self):
+    with self.assertRaises(SystemExit):
+      self.run_apart("import time; time.sleep(30)", timeout=1, tries=2)
+
+  def test_each_frame_puts_the_watchdog_off(self):
+    reader = mock.Mock(**{"get.return_value": "picture"})
+    with mock.patch.object(replay_demo.faulthandler, "dump_traceback_later") as later:
+      replay_demo.watch_frames(reader, 1200)
+      assert [reader.get(1), reader.get(2)] == ["picture", "picture"]
+    assert later.call_count == 2 and later.call_args.kwargs == {"exit": True}
 
 
 class TestSideBySide(unittest.TestCase):

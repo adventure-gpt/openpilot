@@ -74,6 +74,9 @@ The lead marker comes from the recorded radar output, which was made by the driv
 The route turns onto Dove Street, past where the drive ends, so the turn is never taken: the demo shows the countdown, not the turn. The screen is
 rendered on a PC's CPU; how smooth it is, and whether the k-model keeps 20 Hz on the 3X, only the device can tell.
 
+openpilot's replay harness sometimes stalls while running a model: a pass that takes no frame for 5 minutes is stopped, says where it stood, and is
+run again, three times at most.
+
 ## How the checks work
 
 Every piece of text the UI draws is recorded with its box and clip region. A tenth of a second apart, and in every still, the tool looks for text cut

@@ -15,9 +15,11 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import datetime
+import faulthandler
 import json
 import os
 import pickle
+import signal
 import subprocess
 import sys
 import tempfile
@@ -38,6 +40,8 @@ CAPTION_HEIGHT = 112
 VIDEO_WIDTH = 1440
 TEXT_CHECK_EVERY = 10  # frames
 NAV_PERIOD = 1.0  # s, navd's rate
+MODEL_STARTS_WITHIN, MODEL_STALLS_AFTER = 900, 300  # s until modeld takes the first frame, and between two frames
+MODEL_TRIES = 3
 UI_SERVICES = ("carState", "carControl", "carOutput", "controlsState", "longitudinalPlan", "radarState", "extrinsicsCalibration", "carParams",
                "selfdriveState", "onroadEvents", "deviceState", "pandaStates", "narrowRoadCameraState", "wideRoadCameraState",
                "gpsLocationExternal", "gpsLocation", "vehicleParameters")
@@ -334,10 +338,15 @@ def run_model(drive: Drive, count: int, navigation: list | None, maps, destinati
     params["NavDestination"] = {"latitude": destination[0], "longitude": destination[1]}
   frs = {"narrowRoadCameraState": FrameReader(str(drive.folder / "fcamera.hevc"), pix_fmt="nv12"),
          "wideRoadCameraState": FrameReader(str(drive.folder / "ecamera.hevc"), pix_fmt="nv12")}
+  watch_frames(frs["narrowRoadCameraState"], count)
   print(f"running modeld on {count} frames {'with' if navigation is not None else 'without'} a route ...", flush=True)
   started = time.monotonic()
-  with mock.patch.object(pr, "VisionIpcServer", CameraServer):
-    out = pr.replay_process(cfg, logs, frs, custom_params=params, disable_progress=True)
+  faulthandler.dump_traceback_later(MODEL_STARTS_WITHIN, exit=True)
+  try:
+    with mock.patch.object(pr, "VisionIpcServer", CameraServer):
+      out = pr.replay_process(cfg, logs, frs, custom_params=params, disable_progress=True)
+  finally:
+    faulthandler.cancel_dump_traceback_later()
   print(f"  {len(out)} messages in {time.monotonic() - started:.0f} s", flush=True)
   models, states = {}, []
   for m in out:
@@ -347,6 +356,65 @@ def run_model(drive: Drive, count: int, navigation: list | None, maps, destinati
       states.append(serialize(drive, m))
   assert len(models) > 0.9 * count, f"modeld answered {len(models)} of {count} frames"
   return models, states
+
+
+def watch_frames(reader, count: int) -> None:
+  """The replay harness can deadlock in a way its own alarm never interrupts. Each frame it takes puts off a watchdog on
+  another thread, which otherwise writes where everything stands and ends this process."""
+  get, started = reader.get, time.monotonic()
+
+  def watched(frame: int):
+    faulthandler.dump_traceback_later(MODEL_STALLS_AFTER, exit=True)
+    if frame % 100 == 0:
+      print(f"  frame {frame} of {count} after {time.monotonic() - started:.0f} s", flush=True)
+    return get(frame)
+
+  reader.get = watched
+
+
+def run_apart(command: list[str], timeout: float, tries: int = MODEL_TRIES) -> None:
+  """Run a command in a process group of its own, again if it fails or stalls; nothing it started is left behind."""
+  for attempt in range(1, tries + 1):
+    child = subprocess.Popen(command, env=child_environment(), start_new_session=True)
+    try:
+      code = child.wait(timeout)
+    except subprocess.TimeoutExpired:
+      code = None
+    finally:
+      if hasattr(os, "killpg"):
+        try:
+          os.killpg(child.pid, signal.SIGKILL)  # modeld, started by the harness, outlives a killed parent
+        except ProcessLookupError:
+          pass
+      child.kill()
+      child.wait()
+    if code == 0:
+      return
+    print(f"try {attempt} of {tries} " + ("took too long" if code is None else f"ended with {code}"), flush=True)
+  raise SystemExit(f"failed {tries} times: {' '.join(command)}")
+
+
+def child_environment() -> dict[str, str]:
+  from openpilot.common.basedir import BASEDIR
+  return os.environ | {"PYTHONPATH": os.pathsep.join(filter(None, (BASEDIR, os.environ.get("PYTHONPATH"))))}
+
+
+def child_command(option: str, job: Path, result: Path) -> list[str]:
+  return [sys.executable, "-m", "openpilot.tools.whiskers.replay_demo", option, str(job), str(result)]
+
+
+def model_in_child(job: dict, work: Path) -> tuple[dict[int, bytes], list]:
+  path, result = work / "model_job.pkl", work / "model.pkl"
+  path.write_bytes(pickle.dumps(job))
+  result.unlink(missing_ok=True)
+  run_apart(child_command("--model-job", path, result), timeout=3 * 3600)
+  return pickle.loads(result.read_bytes())
+
+
+def model_job(job: dict) -> tuple[dict[int, bytes], list]:
+  drive, count = load_drive(job["folder"]), job["count"]
+  navigation = None if job["nav"] is None else instruction_for_frames(drive, job["nav"], count)
+  return run_model(drive, count, navigation, job["maps"], job["destination"])
 
 
 def recorded_model(drive: Drive) -> tuple[dict[int, bytes], list]:
@@ -753,12 +821,9 @@ def car_acceleration(drive: Drive, moments: list[tuple[int, str]]) -> dict[int, 
 
 def render_in_child(job: dict, work: Path) -> dict:
   """Each variant in its own process: the UI keeps its state in module singletons."""
-  from openpilot.common.basedir import BASEDIR
   path, result = work / f"{job['variant']}.pkl", work / f"{job['variant']}.json"
   path.write_bytes(pickle.dumps(job))
-  env = os.environ | {"PYTHONPATH": os.pathsep.join(filter(None, (BASEDIR, os.environ.get("PYTHONPATH"))))}
-  command = [sys.executable, "-m", "openpilot.tools.whiskers.replay_demo", "--render-job", str(path), str(result)]
-  subprocess.run(command, check=True, timeout=1800, env=env)
+  subprocess.run(child_command("--render-job", path, result), check=True, timeout=1800, env=child_environment())
   return json.loads(result.read_text())
 
 
@@ -786,6 +851,7 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
   p.add_argument("--moments", nargs="+", help="stills, such as 8 42:stopped (seconds, or seconds:name)")
   p.add_argument("--cache", type=Path, default=Path.home() / ".cache" / "whiskers_replay_demo", help="where the sample drive is kept")
   p.add_argument("--render-job", nargs=2, type=Path, help=argparse.SUPPRESS)
+  p.add_argument("--model-job", nargs=2, type=Path, help=argparse.SUPPRESS)
   return p.parse_args(argv)
 
 
@@ -795,6 +861,10 @@ def main(argv: list[str] | None = None) -> int:
   if not PC:
     raise SystemExit("replay_demo.py is a computer's tool: it downloads and replays drives, which the device must not do")
   from openpilot.common.prefix import OpenpilotPrefix
+  if args.model_job:
+    job_path, result_path = args.model_job
+    result_path.write_bytes(pickle.dumps(model_job(pickle.loads(job_path.read_bytes()))))
+    return 0
   if args.render_job:
     job_path, result_path = args.render_job
     with OpenpilotPrefix():
@@ -832,13 +902,14 @@ def main(argv: list[str] | None = None) -> int:
           raise SystemExit(f"mapsd could not draw the map from {tiles}")
 
   models = {}
-  for variant in wanted:
-    if not args.infer:
-      models[variant] = recorded_model(drive)
-    elif variant == "off":
-      models[variant] = run_model(drive, frames.stop, None, None, None)
-    else:
-      models[variant] = run_model(drive, frames.stop, instruction_for_frames(drive, nav, frames.stop), maps, destination)
+  with tempfile.TemporaryDirectory() as temporary:
+    for variant in wanted:
+      if not args.infer:
+        models[variant] = recorded_model(drive)
+        continue
+      job = {"folder": drive.folder, "count": frames.stop, "nav": nav if variant == "on" else None,
+             "maps": maps if variant == "on" else None, "destination": destination}
+      models[variant] = model_in_child(job, Path(temporary))
 
   messages = ui_messages(drive, args.longitudinal, args.state)
   unix, offset = drive_clock(drive)
