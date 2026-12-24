@@ -58,8 +58,8 @@ If the build fails, the error stays on screen. Take a photo of it; that is what 
 - Settings, Developer: turn on SSH and add your GitHub username, `adventure-gpt`. The map and your drives are copied this way. The key for it is on
   your PC (`.ssh\whiskerspilot_3x`) and on your GitHub account, and the commands below use it by themselves.
 - Your drives can be watched on the 3X, and the PC keeps a small copy of them: [DRIVES.md](DRIVES.md).
-- Optional, for internet in the car without your phone's hotspot: a data plan of your own as an eSIM. Settings, Network, **eSIM**, Scan a QR Code. The
-  Webbing eSIM that is on it is comma's and has no network without comma prime. See [ESIM.md](ESIM.md).
+- Internet in the car without your phone's hotspot comes over the Webbing eSIM that is on the 3X, if you have comma prime. Settings, Network, **eSIM** says
+  whether it is connected. Instead of prime you can add a data plan of your own there: Scan a QR Code. See [ESIM.md](ESIM.md).
 - Settings, Whiskers, Navigation, **Set From Your Phone**: scan the code and search for an address.
 - On the same phone page, open **Mapbox** at the bottom and paste your token (it starts with `pk.`). It should then say
   "token saved". Routes will know about traffic and search will find businesses.
@@ -301,7 +301,7 @@ Braking** can't be turned on yet: it waits until there are ten ordinary drives.
 From simulation of this car's planner, control loop and limits (`openpilot/tools/whiskers/lead_scenarios.py`):
 
 - WhiskersPilot may brake at 3.5 m/s² at most. That is firm braking, not an emergency stop, which is about twice as hard. (6 with
-  Stronger Emergency Braking, once your car has shown it follows.)
+  Stronger Emergency Braking, which is on, if your car follows. Until the brake test has shown that, count on 3.5.)
 - To stop for a stopped car it has to be **sure of it** this far ahead. Count on the first column until your radar is known to report objects:
 
   | Speed | Camera only | Time | With radar reports |

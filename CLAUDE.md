@@ -35,7 +35,7 @@ instruction:
 - Driver monitoring is disabled intentionally and robustly in this fork. Mr One's approach is
   prior art; see `docs/whiskerspilot/RESEARCH-DM.md`. The operator has authorized this. Panda
   safety limits stay intact, with one approved exception: up to 6 m/s² of braking for the Sonata,
-  opt-in ("Stronger Emergency Braking", see `docs/whiskerspilot/BRAKING.md`). Approved 2026-12-24 as well: pressing "set speed down" of the
+  a setting that is on by default since 2026-12-24 ("Stronger Emergency Braking", see `docs/whiskerspilot/BRAKING.md`). Approved 2026-12-24 as well: pressing "set speed down" of the
   car's own cruise, opt-in (`docs/whiskerspilot/PANDA-OPTIONS.md`).
 - openpilot longitudinal for the Sonata (alpha longitudinal) is wanted. The release-channel
   gate that hides the developer toggles is removed in the fork. Factory AEB being disabled

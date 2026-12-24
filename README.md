@@ -6,7 +6,7 @@
 > on-screen navigation, experimental route following, and openpilot longitudinal by default, and **turns driver monitoring off**. It doesn't use
 > [comma's servers](docs/whiskerspilot/NO-COMMA-SERVERS.md) unless a setting is turned on: no registration, uploads or comma connect, whatever the text below says. The training
 > guide is gone too.
-> A setting, off by default, lets it brake harder than comma's safety code allows (6 instead of 3.5 m/s²), through
+> In an emergency it may brake harder than comma's safety code allows (6 instead of 3.5 m/s²), a setting that is on by default, through
 > [our opendbc fork](https://github.com/adventure-gpt/opendbc/tree/whiskerspilot). None of it has been tried on a car yet.
 > It is not supported or endorsed by comma, and it isn't meant for anyone else's car.
 >

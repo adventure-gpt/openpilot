@@ -16,8 +16,8 @@ Departures (all approved by the operator, see BRIEF.md / docs/whiskerspilot/):
   assistance through comma's API. They can be turned on, for research drives with driver monitoring to compare with, see comma_servers.py.
   Each use has its own setting (COMMA_USES) behind the main one. All off by default, and drives from before never go along.
 * The training guide is gone: never shown, never waited for, whatever happened to the device's storage. The terms are still asked once.
-* Opt-in, off by default: braking up to 6 m/s^2 when 3.5 doesn't avoid the car ahead (hard_brake.py). It is the one panda limit that
-  differs from upstream's, in our opendbc fork, and only while the setting is on.
+* Braking up to 6 m/s^2 when 3.5 doesn't avoid the car ahead (hard_brake.py). It is the one panda limit that differs from upstream's, in our
+  opendbc fork, and only while its setting is on, which it is by default.
 """
 from __future__ import annotations
 

@@ -37,7 +37,7 @@ What is outside this build, and what to do about it:
 | The setup screen after Uninstall or a factory reset | It checks for internet by opening `openpilot.comma.ai`, without an ID | Nothing |
 | comma's installer service, `installer.comma.ai` | **The device's serial number, together with the name of the software** | Install from the GitHub address in DAY-ZERO.md instead. Then the serial number goes to GitHub. |
 | A new operating system version | A plain download from comma's file server, without an ID | See "The operating system" below. Letting stock openpilot update first avoids it. |
-| A comma prime SIM card | The mobile connection runs over comma's contract with the carrier | Use Wi-Fi, a phone hotspot, or an eSIM of your own: [ESIM.md](ESIM.md) |
+| comma prime's LTE, over the Webbing eSIM the 3X comes with | It only carries the data, as any carrier does. WhiskersPilot sends nothing to comma over it: what goes to WhiskersCloud is inside Tailscale's encryption. But the plan is comma's, so comma may see that it is used, and how much | Nothing, if that is all right with you. Otherwise Wi-Fi, a phone hotspot, or an eSIM of your own: [ESIM.md](ESIM.md) |
 | The fork on GitHub | It is public, and nothing in it names the device | Don't post the device's ID or serial number next to it, for example on comma's Discord |
 
 This can't be an absolute guarantee: whom comma bans is comma's decision, and it could learn about the device in another way than from the

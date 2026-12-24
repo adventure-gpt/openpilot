@@ -10,8 +10,8 @@ At the top, whether mobile data works right now: **Connected** with the carrier,
 far as the modem knows one. The modem's **IMEI** is shown there too, for a data plan that asks for it. Below that every eSIM on the chip: its name, the carrier if you gave it another name, its ICCID (the SIM's number, which
 a carrier may ask for), and which one is **IN USE**. The chip can hold several. One is used at a time.
 
-A 3X comes with one eSIM from **Webbing**. It is comma's, for comma prime. Without that subscription it found no network on the
-desk. It stays on the chip: the page
+A 3X comes with one eSIM from **Webbing**. It is comma's, for comma prime. With that subscription it is the 3X's internet away from Wi-Fi: only the
+carrier, nothing goes to comma over it ([NO-COMMA-SERVERS.md](NO-COMMA-SERVERS.md)). Without it, it found no network on the desk. It stays on the chip: the page
 has no Rename or Delete for it, and the code below the page refuses to delete it too. You can always switch back to it.
 
 ## Add one
