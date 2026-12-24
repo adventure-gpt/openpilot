@@ -166,6 +166,14 @@ class TestChecks(unittest.TestCase):
     assert checks.contrast(box("a"), half) < 3
     assert checks.contrast(box("a", x=500), dark) is None
 
+  def test_an_edged_text_is_one_text(self):
+    sky = np.full((100, 200, 3), 200, dtype=np.uint8)
+    edge = [box("46", x=x, y=y, color=(0, 0, 0, 90)) for x, y in ((7, 10), (13, 10), (10, 7), (10, 14))]
+    alone = checks.contrast(box("46"), sky)
+    assert checks.contrast(box("46"), sky, edge[0].color) > alone, "the edge is what it stands on"
+    found = checks.check_texts([*edge, box("46")], (200, 100), "here", sky)
+    assert [f.kind for f in found] == ["contrast"] and f"{checks.contrast(box('46'), sky, edge[0].color):.1f}:1" in found[0].detail
+
   def test_findings_and_verdict(self):
     screen = np.zeros((100, 200, 3), dtype=np.uint8)
     found = checks.check_texts([box("Turn right onto Do...", x=150)], (200, 100), "here", screen)

@@ -11,6 +11,7 @@ import numpy as np
 
 CLIP_SLACK = 3.0  # px a box may reach past its clip region before it counts
 OVERLAP_SHARE = 0.25  # of the smaller box
+EDGE_OFFSET = 6  # px
 # WCAG 2.1: 3:1 for large text (from about 24 px on a phone; all of the 3X's driving text is larger), 4.5:1 for small
 LARGE_TEXT = 40.0
 MIN_LARGE_CONTRAST, MIN_SMALL_CONTRAST = 3.0, 4.5
@@ -86,9 +87,9 @@ def ratio(a: float, b: float) -> float:
   return (max(a, b) + 0.05) / (min(a, b) + 0.05)
 
 
-def contrast(box: TextBox, background: np.ndarray) -> float | None:
+def contrast(box: TextBox, background: np.ndarray, edge: tuple[int, int, int, int] | None = None) -> float | None:
   """Against what is behind it, the worse tenth of it: a number on the sky may vanish only in part. `background` is the same screen
-  drawn without any text, so nothing has to be guessed. None if the text is off the picture."""
+  drawn without any text, so nothing has to be guessed. `edge` is the color of an outline under the text. None if it is off the picture."""
   height, width = background.shape[:2]
   x0, y0 = max(int(box.x), 0), max(int(box.y), 0)
   x1, y1 = min(int(box.x + box.width + 1), width), min(int(box.y + box.height + 1), height)
@@ -96,8 +97,15 @@ def contrast(box: TextBox, background: np.ndarray) -> float | None:
     return None
   region = background[y0:y1, x0:x1].reshape(-1, 3).astype(np.float64)
   region = region[::max(1, len(region) // 400)]
+  if edge is not None:
+    region = region * (1 - edge[3] / 255) + np.array(edge[:3]) * edge[3] / 255
   color, alpha = np.array(box.color[:3]), box.color[3] / 255
   return float(np.percentile([ratio(luminance(color * alpha + behind * (1 - alpha)), luminance(behind)) for behind in region], 10))
+
+
+def copies(box: TextBox, boxes: list[TextBox]) -> list[TextBox]:
+  """The same text a few pixels away: a soft edge or a shadow is drawn that way."""
+  return [b for b in boxes if b is not box and b.text == box.text and abs(b.x - box.x) <= EDGE_OFFSET and abs(b.y - box.y) <= EDGE_OFFSET]
 
 
 def check_texts(boxes: list[TextBox], size: tuple[int, int], where: str, background: np.ndarray | None = None) -> list[Finding]:
@@ -109,7 +117,11 @@ def check_texts(boxes: list[TextBox], size: tuple[int, int], where: str, backgro
       out.append(Finding("clipped", "fail", f"{where}: '{box.text}' reaches past its area at {place}"))
     if shortened(box):
       out.append(Finding("shortened", "note", f"{where}: '{box.text}' is shortened to fit"))
-    value = None if background is None else contrast(box, background)
+    others = copies(box, boxes)
+    under = [b for b in others if luminance(b.color[:3]) < luminance(box.color[:3])]
+    value = None  # an edge is not there to be read itself
+    if background is not None and len(under) == len(others):
+      value = contrast(box, background, under[0].color if under else None)
     needed = MIN_LARGE_CONTRAST if box.height >= LARGE_TEXT else MIN_SMALL_CONTRAST
     if value is not None and value < needed and box.text.strip():
       out.append(Finding("contrast", "note", f"{where}: '{box.text}' has {value:.1f}:1 against its background in places (want {needed}:1)"))
