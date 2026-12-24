@@ -47,7 +47,8 @@ CHECK_AFTER = 5.0  # seconds that loggerd and encoderd get to finish a minute's 
 FILES = ("rlog.zst", "qlog.zst", "qcamera.ts", "fcamera.hevc", "ecamera.hevc")
 WANDERS = {"calibrationPercent", "calibrationRpy"}  # not worth a line in the history
 NOT_KNOWN_YET = (None, "", "unknown")
-MANEUVERS = {"LongitudinalManeuverMode": "longitudinal", "LateralManeuverMode": "lateral", "JoystickDebugMode": "joystick"}
+# the brake test turns itself off when it brakes, so that is a change of mode too
+MANEUVERS = {"LongitudinalManeuverMode": "longitudinal", "LateralManeuverMode": "lateral", "JoystickDebugMode": "joystick", "WhiskersBrakeTest": "brakeTest"}
 PERSONALITIES = {number: name for name, number in log.LongitudinalPersonality.schema.enumerants.items()}
 EVENT_MARKS = {"fcw": "openpilotWarning", "stockAeb": "factoryBraking", "stockFcw": "factoryWarning"}
 

@@ -46,7 +46,7 @@ from openpilot.whiskers.tight_turn import ALERT_TYPE
 
 SIM_DIR = Path(BASEDIR) / "openpilot/tools/sim"
 SERVICES = ['selfdriveState', 'onroadEvents', 'managerState', 'driverMonitoringState', 'carState', 'modelV2', 'whiskersModelState', 'radarState',
-            'whiskersLaneChange', 'longitudinalPlan']
+            'whiskersLaneChange', 'longitudinalPlan', 'whiskersBrakeTest']
 LANE = 3.6
 STRAIGHT = [(1000, 0)]
 SCENARIOS = {
@@ -58,8 +58,10 @@ SCENARIOS = {
   # emergencies: traffic ahead changes lanes and there is a stopped car, and a car ahead that brakes as hard as it can
   "revealed": {"road": STRAIGHT, "speed": 20., "lead": [(0, 0.)], "lead_gap": 260., "reveal": 65., "seconds": 25.},
   "panic": {"road": STRAIGHT, "speed": 20., "lead": [(0, 20.), (7, 20.), (10, 0.)], "lead_gap": 32., "seconds": 25.},
-  # the brake test of docs/whiskerspilot/BRAKING.md. It needs --strong-braking
+  # the brake test of docs/whiskerspilot/BRAKING.md. It turns Stronger Emergency Braking on by itself
   "brake_test": {"road": [(4000, 0)], "speed": 11., "lead": None, "lead_gap": 0., "seconds": 125.},
+  # the same document's short version, one stop: engaging with Set starts it, and the gas drives on afterwards
+  "one_stop": {"road": [(4000, 0)], "speed": 10., "lead": None, "lead_gap": 0., "seconds": 40., "gas": (17., 20.)},
   # the driver signals and never touches the wheel: with the setting on the car changes lanes, with it off it stays
   "signal": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 35., "signals": [(12., 14., "left")]},
   "signal_off": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 35., "signals": [(12., 14., "left")]},
@@ -76,6 +78,7 @@ SCENARIOS = {
 }
 LANE_CHANGE_PARAMS = {"signal": ["WhiskersAutoLaneChange"], "signal_two_way": ["WhiskersAutoLaneChange"], "route": ["WhiskersRouteLaneChange"]}
 LANES_MOVED = {"signal": -1, "route": -1}  # where the car should be at the end; 0 for the others
+BRAKE_TESTS = {"brake_test": "LongitudinalManeuverMode", "one_stop": "WhiskersBrakeTest"}
 EMERGENCIES = ("revealed", "panic")  # the usual limit can't avoid these, so a collision is a result and not a failure
 
 
@@ -130,6 +133,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   engaged_at, down, manager_up = None, [], False
   speed_end, hardest, stop_began = 0.0, 0.0, None
   brakes_for: Counter = Counter()  # what the planner braked for
+  test_steps: list[tuple[float, str]] = []  # of the one-stop brake test: (seconds, step)
+  test_braked, model_warned = 0.0, 0
   begin = time.monotonic()
   try:
     while process.is_alive():
@@ -146,8 +151,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
         plan = sm['longitudinalPlan']
         brakes_for["hard braking" if plan.aTarget < ACCEL_MIN - 1e-3 else str(plan.longitudinalPlanSource)] += 1
       if sm.updated['managerState']:
-        if name == "brake_test" and not manager_up:  # the manager clears it when it starts
-          params.put_bool("LongitudinalManeuverMode", True, block=True)
+        if name in BRAKE_TESTS and not manager_up:  # the manager clears it when it starts
+          params.put_bool(BRAKE_TESTS[name], True, block=True)
         manager_up = True
         down = sorted(p.name for p in sm['managerState'].processes if p.shouldBeRunning and not p.running)
       if sm.updated['carState'] and engaged_at is not None:
@@ -160,6 +165,11 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
         for e in sm['onroadEvents']:
           if e.noEntry or e.softDisable or e.immediateDisable:
             (before if engaged_at is None else during)[str(e.name)] += 1
+      if sm.updated['whiskersBrakeTest'] and engaged_at is not None:
+        step, test_braked = str(sm['whiskersBrakeTest'].step), round(sm['whiskersBrakeTest'].braked, 2)
+        model_warned += step == "brake" and sm['modelV2'].meta.hardBrakePredicted
+        if not test_steps or test_steps[-1][1] != step:
+          test_steps.append((round(now - engaged_at, 1), step))
       if sm.updated['whiskersLaneChange'] and engaged_at is not None:
         state = (sm['whiskersLaneChange'].lanesLeft, str(sm['whiskersLaneChange'].waitingFor))
         if not lanes_left or lanes_left[-1][1:] != state:
@@ -211,6 +221,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     "tight_turn_shown": [(at, alerts[i + 1][0] if i + 1 < len(alerts) else None) for i, (at, text) in enumerate(alerts) if text == "You Steer"],
     "processes_down": down,
     "speed_end": round(speed_end, 2), "stop_began_s": stop_began, "hardest_after_stop_began": round(hardest, 2),
+    "one_stop": {"steps": test_steps, "braked": test_braked, "result": params.get("WhiskersBrakeTestResult"), "still_on": params.get_bool("WhiskersBrakeTest"),
+                 "frames_model_would_warn": model_warned} if test_steps else None,
   }
 
 
@@ -252,11 +264,15 @@ def main() -> int:
   if points == "both":
     return max(both_ways(args.log))
   with OpenpilotPrefix():
-    result = drive(args.scenario, args.startup, args.log, args.honda, args.strong_braking, args.radar, points == "on")
+    result = drive(args.scenario, args.startup, args.log, args.honda, args.strong_braking or args.scenario in BRAKE_TESTS, args.radar, points == "on")
   print(json.dumps(result, indent=2))
   end = result["drive"]
   panda = end.get("car") or {}
-  braked = args.scenario != "brake_test" or panda.get("hardest_request", 0.0) < -5.9
+  braked = args.scenario not in BRAKE_TESTS or panda.get("hardest_request", 0.0) < -5.9
+  if args.scenario == "one_stop":
+    steps = [step for _, step in result["one_stop"]["steps"]] if result["one_stop"] else []
+    braked = (braked and steps == ["speedUp", "hold", "brake", "done", "finished", "off"] and end["speed_min"] == 0.0 and end["speed_end"] > 5.0 and
+              panda["blocked_by_gas"] < 6)
   shown = result["tight_turn_shown"]  # in two parts if a more urgent alert came in between
   told = len(result["tight_turn_chimes"]) == 1 and shown[-1][1] is not None if args.scenario == "tight_turn" else not shown
   answered = args.scenario != "nobody" or (result["stop_began_s"] is not None and result["speed_end"] < 0.3 and
