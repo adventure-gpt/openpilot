@@ -74,7 +74,7 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersSignalPause", Place.DRIVING, tr_noop("Pause Steering on Signal"), tr_noop(
     "Below this speed your own turn signal pauses the steering, for turning at a corner, also at a turn on your route: you steer. Speed control " +
     "stays on. Steering comes back a second after the signal ends. Below this speed a signal does not start a lane change."),
-    default=0, choices=((0, tr_noop("Off")), (20, tr_noop("20 mph")), (25, tr_noop("25 mph")), (30, tr_noop("30 mph")))),
+    default=0, choices=((0, tr_noop("Off")), (20, tr_noop("20 mph")), (25, tr_noop("25 mph")), (30, tr_noop("30 mph"))), next_drive=True),
   Feature("WhiskersSetSpeedButtons", Place.DRIVING, tr_noop("Work the Car's Own Cruise Control"), tr_noop(
     "With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves and limits."),
     next_drive=True, parked=True, waits_for=tr_noop("It needs a change to the panda's safety code, which isn't part of this version.")),
