@@ -57,6 +57,10 @@ class TestLibrary(VideoTest):
     self.assertAlmostEqual(drive.duration, 3 * SECONDS, places=3)
     self.assertAlmostEqual(drive.began or 0, self.ended - 3 * SECONDS, places=2)
     assert drive.size == 1_000_000 + sum(v.stat().st_size for v in self.videos)
+    assert not drive.full, "two minutes of it are missing"
+    for i in (1, 2):
+      (self.root / f"{NAME}--{i}/fcamera.hevc").touch()
+    assert Library().scan()[0].full
     assert count_drives() == 1
 
   def test_newest_first(self):
@@ -278,6 +282,7 @@ class TestText(OpenpilotTestCase):
       assert format_start(None, False, now) == ("Unknown date", "")
     with mock.patch.object(time, "tzname", ("UTC", "UTC")):
       assert format_start(datetime.datetime(2026, 12, 23, 1, 27).timestamp(), False, now) == ("Today", "1:27 AM UTC")
+      assert format_start(datetime.datetime(2026, 12, 23, 1, 27).timestamp(), False, now, short=True) == ("Today", "1:27 AM")
 
   def test_numbers(self):
     from openpilot.selfdrive.ui.whiskers.drives import format_position, format_size

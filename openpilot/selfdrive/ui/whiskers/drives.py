@@ -49,14 +49,19 @@ SKIP = 10  # seconds
 UNATTENDED = 15 * 60  # seconds without a touch until the screen may turn off during a drive: it lives on the car's battery
 
 
+def in_utc() -> bool:
+  """Nothing has told the device where it is."""
+  return time.tzname[0] == "UTC"
+
+
 def format_start(began: float | None, metric: bool, now: datetime.datetime | None = None, short: bool = False) -> tuple[str, str]:
-  """Day and time of day. Short is for a tile: the last days by their names only."""
+  """Day and time of day. Short is for a tile: the last days by their names only, and UTC is said once above all tiles."""
   if began is None:
     return tr("Unknown date"), ""
   start = datetime.datetime.fromtimestamp(began)
   now = now or datetime.datetime.now()
   clock = f"{start:%H:%M}" if metric else f"{start:%I:%M %p}".lstrip("0")
-  if time.tzname[0] == "UTC":  # nothing has told the device where it is
+  if in_utc() and not short:
     clock += " UTC"
   days = (now.date() - start.date()).days
   if days in (0, 1):
@@ -341,8 +346,9 @@ class Player(Widget):
     theme.brand_line(rect.x, y + 160, 170, 6)
     gui_label(rl.Rectangle(rect.x, y + 196, rect.width, 56), format_duration(self.drive.duration), 42, theme.TEXT, FontWeight.MEDIUM)
     gui_label(rl.Rectangle(rect.x, y + 252, rect.width, 56), format_size(self.drive.size), 42, theme.TEXT, FontWeight.MEDIUM)
-    draw_paragraphs((tr("This is the small copy of the road camera. The full resolution is on this device too."),), rect.x, y + 336, rect.width, 34,
-                    rect.y + rect.height - 160)
+    about = tr("This is the small copy of the road camera. The full resolution is on this device too.") if self.drive.full else \
+            tr("This is the small copy of the road camera.")
+    draw_paragraphs((about,), rect.x, y + 336, rect.width, 34, rect.y + rect.height - 160)
     width = (rect.width - 20) / 2
     for i, button in enumerate(self._skips):
       button.render(rl.Rectangle(rect.x + i * (width + 20), rect.y + rect.height - 120, width, 120))
@@ -399,7 +405,8 @@ class DrivesLayout(Widget):
     self._close.render(rl.Rectangle(rect.x + MARGIN, rect.y + 36, CLOSE_SIZE, CLOSE_SIZE))
     title = rl.Rectangle(rect.x + MARGIN + CLOSE_SIZE + 40, rect.y + 36, 900, CLOSE_SIZE)
     gui_label(title, tr("Your Drives"), 80, theme.TEXT, FontWeight.BOLD)
-    gui_label(rl.Rectangle(rect.x + rect.width - MARGIN - 700, title.y, 700, title.height), tr("{} GB free").format(round(self._free / 1e9)), 44,
+    facts = ([tr("Times in UTC")] if self._drives and in_utc() else []) + [tr("{} GB free").format(round(self._free / 1e9))]
+    gui_label(rl.Rectangle(rect.x + rect.width - MARGIN - 900, title.y, 900, title.height), "  •  ".join(facts), 44,
               theme.SOFT, alignment=TextAlignment.RIGHT)
     body = rl.Rectangle(rect.x + MARGIN, rect.y + GRID_TOP, rect.width - 2 * MARGIN, rect.height - GRID_TOP)
     if self._drives:

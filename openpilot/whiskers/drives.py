@@ -17,7 +17,7 @@ from openpilot.common.params import Params
 from openpilot.common.time_helpers import min_date
 from openpilot.system.loggerd.config import CAMERA_FPS, SEGMENT_LENGTH
 
-VIDEO = "qcamera.ts"
+VIDEO, FULL_VIDEO = "qcamera.ts", "fcamera.hevc"
 SEGMENT_NAME = re.compile(r"(.+--.+)--(\d+)")
 
 PACKET = 188  # bytes, of an MPEG transport stream
@@ -43,6 +43,7 @@ class Drive:
   segments: tuple[Segment, ...]  # those with a video, which may not be all
   size: int  # everything recorded, the full resolution included
   began: float | None  # None if the device's clock wasn't set during the drive
+  full: bool  # every minute still has the road camera's full resolution
 
   @property
   def duration(self) -> float:
@@ -101,7 +102,7 @@ class Library:
     return [drive for _, drive in found]
 
   def _drive(self, name: str, parts: list[tuple[int, str]], known: dict[str, tuple[int, int, float]]) -> tuple[float, Drive]:
-    segments, size, position, last_change, began = [], 0, 0.0, 0.0, None
+    segments, size, position, last_change, began, full = [], 0, 0.0, 0.0, None, True
     for _, folder in parts:
       video = os.path.join(folder, VIDEO)
       try:
@@ -109,6 +110,7 @@ class Library:
           stats = {file.path: file.stat() for file in files if file.is_file()}
       except OSError:  # the deleter got there first
         continue
+      full &= os.path.join(folder, FULL_VIDEO) in stats
       size += sum(s.st_size for s in stats.values())
       last_change = max([last_change, *(s.st_mtime for s in stats.values())])
       if (stat := stats.get(video)) is None:
@@ -125,7 +127,7 @@ class Library:
         position = segments[-1].end
         # a video is last written when it ends. The clock may only have been set in the middle of the drive, so the last one counts
         began = stat.st_mtime - position if stat.st_mtime > min_date().timestamp() else began
-    return last_change, Drive(name, tuple(segments), size, began)
+    return last_change, Drive(name, tuple(segments), size, began, full)
 
 
 def apply_time_zone(params: Params) -> None:
