@@ -82,6 +82,7 @@ class TestNewDefaults(OpenpilotTestCase):
     assert not new_defaults.follow(params), "a new installation has them already"
     params.put_bool("WhiskersMapCurves", False, block=True)
     params.put_bool("WhiskersStopAhead", False, block=True)
+    params.put_bool("WhiskersStopColors", True, block=True)  # as manager writes it
     turned = ("WhiskersMapCurves", "WhiskersStopAhead", "WhiskersStopColors")
     changed = [replace(feature, default=not feature.default) if feature.param in turned else feature for feature in FEATURES]
     with patch.object(new_defaults, "FEATURES", changed):
