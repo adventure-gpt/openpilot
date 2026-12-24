@@ -183,6 +183,7 @@ def main(out: Path, map_file: Path) -> None:
   from openpilot.system.ui.spinner import Spinner
   from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
   from openpilot.tools.whiskers import fake_drives
+  from openpilot.tools.whiskers.car_info_shots import check_car_info
   from openpilot.whiskers import theme
   from openpilot.whiskers.setup_status import State, Step
   rl.set_config_flags(rl.ConfigFlags.FLAG_WINDOW_HIDDEN)
@@ -196,8 +197,10 @@ def main(out: Path, map_file: Path) -> None:
   device.set_override_interactive_timeout(99999)
   frames = gui_app.render()
 
-  def shot(name: str, count: int = 4):
+  def shot(name: str, count: int = 4, feed=None):
     for _ in range(count):
+      if feed is not None:
+        feed()  # before each frame
       device_state, panda_states = messaging.new_message("deviceState", valid=True), messaging.new_message("pandaStates", 1, valid=True)
       device_state.deviceState.networkType, device_state.deviceState.networkStrength = "wifi", "good"
       device_state.deviceState.started = panda_states.pandaStates[0].ignitionLine = started
@@ -455,6 +458,7 @@ def main(out: Path, map_file: Path) -> None:
     check_border(f"onroad_{name}_navigation", state, round(gui_app.width * (1 - PANEL_FRACTION)))
   check_tight_turn()
   destinations.clear_destination(params)
+  check_car_info(params, layout._layouts[MainState.ONROAD], shot, selfdrive)
   layout._sidebar.set_visible(True)
   ui_state.update_params()
   shot("onroad_sidebar")  # with the flag in the place of the home button, and the microphone
