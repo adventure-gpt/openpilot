@@ -36,6 +36,12 @@ class TestFlags(unittest.TestCase):
       with self.assertRaises(ValueError):
         inputs.settings([wrong])
 
+  def test_model_output_has_to_be_there(self):
+    assert inputs.model_coverage(range(1200), set(range(1, 1200)))["ok"], "modeld has nothing for the sample's first frame"
+    missing = inputs.model_coverage(range(1200), {})
+    assert not missing["ok"] and missing["detail"] == "0 of 1200 frames"
+    assert not inputs.model_coverage(range(200, 300), set(range(250)))["ok"]
+
   def test_engagement(self):
     assert inputs.engagement("recorded") is None
     assert inputs.engagement("engaged") == inputs.Engagement("enabled", True, True)

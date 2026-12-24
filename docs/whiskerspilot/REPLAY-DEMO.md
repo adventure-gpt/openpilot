@@ -84,4 +84,5 @@ Every piece of text the UI draws is recorded with its box and clip region. A ten
 off at its area's edge, shortened with `...`, drawn over other text, or too faint against what is behind it (WCAG contrast, the worst tenth of the
 background); and checks the screen against the messages: the speed, the border color for the state, the model's path, the lead marker, the panel
 beside the camera only with navigation, the countdown, the line that says whether the model follows the route, and the route drawn on the map.
-It can't judge whether something looks good: look at the stills.
+The path and the lead marker are only looked for once the model has sent something (the sample's first frame has no output), and a check of its
+own fails if the model's output is missing for the frames shown. It can't judge whether something looks good: look at the stills.

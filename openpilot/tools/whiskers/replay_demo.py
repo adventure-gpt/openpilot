@@ -697,7 +697,7 @@ def render(job: dict) -> dict:
   lines = inputs.caption(variant, engagement_choice=job["state"], inferred=job["inferred"], longitudinal=longitudinal, sample=job["sample"])
   banner = caption_strip(gui_app.width, lines)
   findings: list[checks.Finding] = []
-  results: list[dict] = []
+  results: list[dict] = [{"variant": variant, **inputs.model_coverage(frames_wanted, models)}]
   stills = dict(job["moments"])
   video = encoder(out / f"{inputs.VARIANTS[variant]}.mp4", gui_app.width, gui_app.height + CAPTION_HEIGHT, inputs.FPS)
   assert video.stdin is not None
@@ -743,10 +743,11 @@ def render(job: dict) -> dict:
     else:
       color = BORDER_COLORS[status]
       expect("border", checks.near(screen[middle, 5], (color.r, color.g, color.b)))
-    if car.vEgo > 2:  # a standing car plans no way, and none is drawn
+    modelled = ui_state.sm.recv_frame["modelV2"] > 0  # nothing of the model can be drawn before its first message
+    if modelled and car.vEgo > 2:  # a standing car plans no way, and none is drawn
       expect("path", onroad.model_renderer._path.projected_points.size > 0)
     lead = ui_state.sm["radarState"].leadOne
-    if longitudinal and lead.present and lead.dRel < 80:
+    if modelled and longitudinal and lead.present and lead.dRel < 80:
       expect("lead", any(len(v.glow) for v in onroad.model_renderer._lead_vehicles))
     if not navigating:
       expect("panel", onroad._panel_rect is None and onroad._button_rect is None)
