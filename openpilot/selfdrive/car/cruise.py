@@ -3,6 +3,7 @@ import numpy as np
 
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
+from openpilot.whiskers.panda_options import BrakePause
 
 
 # WARNING: this value was determined based on the model's training distribution,
@@ -35,6 +36,7 @@ class VCruiseHelper:
     self.v_cruise_kph_last = 0
     self.button_timers = {ButtonType.decelCruise: 0, ButtonType.accelCruise: 0}
     self.button_change_states = {btn: {"standstill": False, "enabled": False} for btn in self.button_timers}
+    self.brake_pause = BrakePause(CP)  # WhiskersPilot
 
   @property
   def v_cruise_initialized(self):
@@ -62,10 +64,24 @@ class VCruiseHelper:
       self.v_cruise_kph = V_CRUISE_UNSET
       self.v_cruise_cluster_kph = V_CRUISE_UNSET
 
+  def resume_speed(self, CS) -> bool:
+    """WhiskersPilot, "steer while braking": the press that brings the speed control back sets a speed as an engagement does (Set: the speed now,
+    Resume: the one from before) instead of adding or taking off a step. Returns whether this frame's buttons were used up that way."""
+    was_paused = self.brake_pause.paused
+    if self.brake_pause.update(CS, True) or not was_paused:
+      return was_paused
+    if any(b.type == ButtonType.decelCruise and not b.pressed for b in CS.buttonEvents):
+      self.v_cruise_kph = int(round(np.clip(CS.vEgo * CV.MS_TO_KPH, V_CRUISE_INITIAL, V_CRUISE_MAX)))
+    return True
+
   def _update_v_cruise_non_pcm(self, CS, enabled, is_metric):
     # handle button presses. TODO: this should be in state_control, but a decelCruise press
     # would have the effect of both enabling and changing speed is checked after the state transition
     if not enabled:
+      self.brake_pause.update(CS, False)  # WhiskersPilot
+      return
+
+    if self.resume_speed(CS):  # WhiskersPilot
       return
 
     long_press = False

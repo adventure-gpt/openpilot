@@ -24,6 +24,7 @@ from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
 
 from openpilot.common.version import get_build_metadata
+from openpilot.whiskers.panda_options import BrakePause
 from openpilot.whiskers.hard_brake import braking_limit
 from openpilot.whiskers import notices
 from openpilot.whiskers.models import RouteModelFailure
@@ -131,6 +132,7 @@ class SelfdriveD:
     self.active = False
     self.mismatch_counter = 0
     self.cruise_mismatch_counter = 0
+    self.brake_pause = BrakePause(self.CP)  # WhiskersPilot
     self.last_steering_pressed_frame = 0
     self.distance_traveled = 0
     self.last_functional_fan_frame = 0
@@ -267,8 +269,12 @@ class SelfdriveD:
           self.events.add(EventName.pcmEnable)
 
       # Disable on rising edge of accelerator or brake. Also disable on brake when speed > 0
+      # WhiskersPilot, "steer while braking" (off unless chosen): the brake pauses the speed control instead of turning everything off
+      paused = self.brake_pause.update(CS, self.enabled)
+      if paused:
+        self.events.add(EventName.gasPressedOverride)  # ends the speed control, without a word
       if (CS.gasPressed and not self.CS_prev.gasPressed and self.disengage_on_accelerator) or \
-        (CS.brakePressed and (not self.CS_prev.brakePressed or not CS.standstill)) or \
+        (CS.brakePressed and not paused and (not self.CS_prev.brakePressed or not CS.standstill)) or \
         (CS.regenBraking and (not self.CS_prev.regenBraking or not CS.standstill)):
         self.events.add(EventName.pedalPressed)
 
@@ -540,7 +546,8 @@ class SelfdriveD:
       self.mismatch_counter = 0
 
     # All pandas not in silent mode must have controlsAllowed when openpilot is enabled
-    if self.enabled and any(not ps.controlsAllowed for ps in self.sm['pandaStates']
+    # WhiskersPilot: while only steering, panda rightly says that the speed control isn't allowed
+    if self.enabled and not self.brake_pause.paused and any(not ps.controlsAllowed for ps in self.sm['pandaStates']
            if ps.safetyModel not in IGNORED_SAFETY_MODES):
       self.mismatch_counter += 1
 

@@ -16,6 +16,7 @@ from openpilot.whiskers.departures import GreenLight, LeadDeparture
 from openpilot.whiskers.rain_ice import RainIce
 from openpilot.whiskers.road_notices import RoadNotices
 from openpilot.whiskers.speed_chime import SpeedChime
+from openpilot.whiskers.steering_only import SteeringOnly
 from openpilot.whiskers.stop_ahead import StopAhead
 from openpilot.whiskers.tight_turn import TightTurnWarning
 
@@ -30,6 +31,7 @@ class Source(Protocol):
 # the most urgent first. Without a setting here, the source has its own
 SOURCES: tuple[tuple[str, type[Source]], ...] = (
   ("WhiskersStopAhead", StopAhead),
+  ("", SteeringOnly),
   ("", TightTurnWarning),
   ("WhiskersRainIce", RainIce),
   ("WhiskersRoadConditions", RoadNotices),

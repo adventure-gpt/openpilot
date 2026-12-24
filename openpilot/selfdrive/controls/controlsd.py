@@ -22,6 +22,7 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.whiskers.lane_change import route_signals
+from openpilot.whiskers.panda_options import SetSpeed, presses_set_speed, steers_while_braking
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -43,6 +44,10 @@ class Controls:
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
                                    'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'whiskersLaneChange'], poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'])
+
+    # WhiskersPilot: the two panda options, both off unless chosen
+    self.set_speed = SetSpeed() if presses_set_speed(self.CP) else None
+    self.pause_steering_on_brake = steers_while_braking(self.CP)
 
     self.steer_limited_by_safety = False
     self.curvature = 0.0
@@ -100,6 +105,8 @@ class Controls:
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
     CC.latActive = self.sm['selfdriveState'].active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                    (not standstill or self.CP.steerAtStandstill)
+    if self.pause_steering_on_brake and CS.brakePressed:  # WhiskersPilot: panda doesn't let it steer now either
+      CC.latActive = False
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and self.CP.openpilotLongitudinalControl
 
     actuators = CC.actuators
@@ -165,6 +172,9 @@ class Controls:
     CC.cruiseControl.override = CC.enabled and not CC.longActive and self.CP.openpilotLongitudinalControl
     CC.cruiseControl.cancel = CS.cruiseState.enabled and (not CC.enabled or not self.CP.pcmCruise)
     CC.cruiseControl.resume = CC.enabled and CS.cruiseState.standstill and not self.sm['longitudinalPlan'].shouldStop
+
+    if self.set_speed is not None:  # WhiskersPilot
+      CC.cruiseControl.setSpeedTarget = self.set_speed.update(CS, self.sm['modelV2']) if self.sm.valid['modelV2'] else 0.0
 
     hudControl = CC.hudControl
     hudControl.setSpeed = float(CS.vCruiseCluster * CV.KPH_TO_MS)

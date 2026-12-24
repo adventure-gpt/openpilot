@@ -24,6 +24,7 @@ from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
 from openpilot.whiskers.car_state import blind_spots_watched
 from openpilot.whiskers.hard_brake import allow_hard_braking
+from openpilot.whiskers.panda_options import allow as allow_panda_options
 
 REPLAY = "REPLAY" in os.environ
 
@@ -117,6 +118,7 @@ class Car:
 
     if self.params.get_bool("WhiskersStrongBraking"):
       allow_hard_braking(self.CP)
+    allow_panda_options(self.CP, self.params)  # WhiskersPilot
 
     self.CP.alternativeExperience = 0
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
