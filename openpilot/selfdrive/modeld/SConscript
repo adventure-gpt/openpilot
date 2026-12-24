@@ -77,9 +77,13 @@ def compile_optional(target, source, env):
       f.write(note)
   return 0
 
-knav = lenv.Command(File('models/driving_knav_tinygrad.safetensors').abspath, [File('models/driving_knav.onnx').abspath] + tinygrad_files + [Value(tg_flags)],
-                    Action(compile_optional, "  [ONNX, optional] $TARGET"))
-lenv.Depends(knav, File('models/driving_tinygrad.safetensors').abspath)  # one big compile at a time, the stock model first
+previous = File('models/driving_tinygrad.safetensors').abspath  # one big compile at a time, the stock model first
+for name in ('driving_knav', 'driving_knav_memory', 'driving_knav_steer'):  # whiskers/models.py ROUTE_MODELS
+  target = File(f'models/{name}_tinygrad.safetensors').abspath
+  knav = lenv.Command(target, [File(f'models/{name}.onnx').abspath] + tinygrad_files + [Value(tg_flags)],
+                      Action(compile_optional, "  [ONNX, optional] $TARGET"))
+  lenv.Depends(knav, previous)
+  previous = target
 
 model_w, model_h = MEDMODEL_INPUT_SIZE
 for cam_w, cam_h in camera_configs:

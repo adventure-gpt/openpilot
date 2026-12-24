@@ -6,6 +6,7 @@ from enum import IntEnum
 import raylib_nb as rl
 
 from openpilot.common.params import Params
+from openpilot.selfdrive.modeld.helpers import knav_path
 from openpilot.selfdrive.navigation import destinations, usual_routes
 from openpilot.selfdrive.navigation.providers import DEFAULT_VALHALLA, param_str, valhalla_address
 from openpilot.selfdrive.navigation.tight_turns import LIMIT_PARAM, angle_limit
@@ -33,7 +34,8 @@ from openpilot.whiskers.car_state import has_blind_spot_sensors
 from openpilot.whiskers.features import Place
 from openpilot.whiskers.hard_brake import can_brake_harder
 from openpilot.whiskers.lane_change import turn_signals_supported
-from openpilot.whiskers.models import KNAV, MODES, STOCK, normalize_mode
+from openpilot.whiskers.model_guard import ModelGuard
+from openpilot.whiskers.models import KNAV, KNAV_MEMORY, KNAV_STEER, MODES, STOCK, normalize_mode
 from openpilot.whiskers.policy import FORK_NAME, FORK_VERSION, comma_servers_chosen
 
 PROVIDERS = ("auto", "valhalla", "mapbox")
@@ -182,7 +184,13 @@ class NavigationLayout(Widget):
 
 
 class DrivingLayout(Widget):
-  MODEL_LABELS = (tr_noop("Auto"), tr_noop("Stock"), tr_noop("Route"))
+  # each model's name in the row's title, and in the list to choose from
+  MODEL_NAMES = {"auto": (tr_noop("Auto"), tr_noop("Auto: route model while you have a destination")),
+                 STOCK: (tr_noop("Stock"), tr_noop("Stock: never a route model")),
+                 KNAV: (tr_noop("Route Always"), tr_noop("Route model for all driving")),
+                 KNAV_MEMORY: (tr_noop("Newer, Longer Memory"), tr_noop("Auto with comma's newer route model: longer memory")),
+                 KNAV_STEER: (tr_noop("Newer, Steering Only"), tr_noop("Auto with comma's newer route model: route changes steering only"))}
+  NEWER_MODELS = (KNAV_MEMORY, KNAV_STEER)
   TURN_LIMITS = (0, 90, 135, 180)  # degrees at the steering wheel
 
   def __init__(self):
@@ -190,9 +198,9 @@ class DrivingLayout(Widget):
     self._params = Params()
     self._status: dict | None = None
     self._has_map = True
-    self._model = multiple_button_item(
-      lambda: tr("Driving Model"), self._model_description, [lambda label=label: tr(label) for label in self.MODEL_LABELS],
-      MODES.index(self._mode()), button_width=255, callback=self._on_model)
+    self._shown_mode = self._mode()
+    self._model = button_item(lambda: tr("Driving Model") + ": " + tr(self.MODEL_NAMES[self._shown_mode][0]), lambda: tr("CHOOSE"),
+                              self._model_description, callback=self._on_model)
     self._dm = toggle_item(lambda: tr("Driver Monitoring"), lambda: tr(
       "Off in WhiskersPilot: no distraction alerts, lockout, or slowing for an unresponsive driver. You are the only monitor. " +
       "Turn on to use the standard driver monitoring.") + " " + tr(RESTART),
@@ -226,27 +234,54 @@ class DrivingLayout(Widget):
 
   def _model_description(self) -> str:
     return tr("Auto follows the route with comma's experimental route model while a destination is set, and uses the stock model otherwise. " +
-              "The route model can steer into turns and exits, including wrong ones: watch every maneuver. " +
+              "A route model can steer into turns and exits, including wrong ones: watch every maneuver. " +
+              "The newer ones are listed once they are built. Nobody has driven any of them in this car. " +
               "Switching models only happens while WhiskersPilot is disengaged.") + " " + tr(RESTART)
 
   def _model_status(self) -> str:
     if self._status is None:
       return tr("Not run yet")
-    return tr("Ready") if self._status.get("knav_available") else display_text(self._status.get("knav_error") or tr("Unavailable"))
+    if not self._status.get("knav_available"):
+      return display_text(self._status.get("knav_error") or tr("Unavailable"))
+    if self._status.get("choice_error"):
+      return tr("Using the standard one: ") + display_text(self._status["choice_error"])
+    return tr("Ready")
 
-  def _on_model(self, index: int):
-    mode = MODES[index]
+  def _offered(self) -> list[str]:
+    """A newer model is only a choice once it was built on this device (so it runs here), unless it crashed modeld too often."""
+    def usable(model: str) -> bool:
+      try:
+        built = knav_path(model).stat().st_size >= 1024  # smaller: the build's note about why it couldn't
+      except OSError:
+        return False
+      return built and not ModelGuard.gave_up(self._params, model)
+    return [mode for mode in MODES if mode not in self.NEWER_MODELS or mode == self._mode() or usable(mode)]
 
+  def _set_model(self, mode: str):
     def apply(result: DialogResult):
       if result == DialogResult.CONFIRM:
         self._params.put("WhiskersDrivingModel", mode, block=True)
         self._params.remove("WhiskersRouteModelGuard")  # choosing a model gives one that crashed another try
-      self._model.action_item.set_selected_button(MODES.index(self._mode()))
+      self._shown_mode = self._mode()
 
     if mode == KNAV:
       gui_app.push_widget(ConfirmDialog(tr("Use the experimental route model for all driving, even without a route?"), tr("Use It"), callback=apply))
+    elif mode in self.NEWER_MODELS:
+      gui_app.push_widget(ConfirmDialog(tr("Use comma's newer route model on routes? It is an experiment that nobody has driven in this car."),
+                                        tr("Use It"), callback=apply))
     else:
       apply(DialogResult.CONFIRM)
+
+  def _on_model(self):
+    modes = self._offered()
+    names = [tr(self.MODEL_NAMES[mode][1]) for mode in modes]
+    dialog = MultiOptionDialog(tr("Driving model"), names, names[modes.index(self._mode())])
+
+    def chosen(result: DialogResult):
+      if result == DialogResult.CONFIRM:
+        self._set_model(modes[names.index(dialog.selection)])
+    dialog._callback = chosen
+    gui_app.push_widget(dialog)
 
   @staticmethod
   def _strong_braking_description() -> str:
@@ -305,7 +340,7 @@ class DrivingLayout(Widget):
     super().show_event()
     self._status = self._params.get("WhiskersModelStatus")
     self._has_map = bool(candidates(self._params))
-    self._model.action_item.set_selected_button(MODES.index(self._mode()))
+    self._shown_mode = self._mode()
     self._dm.action_item.set_state(self._params.get_bool("WhiskersDriverMonitoring"))
     self._strong_braking.action_item.set_state(self._params.get_bool("WhiskersStrongBraking"))
     self._tight_turns.action_item.set_selected_button(self._turn_limit())
@@ -436,4 +471,4 @@ class WhiskersLayout(Widget):
     self.tabs[self.tab].render(rl.Rectangle(rect.x, rect.y + self.HEADER_HEIGHT, rect.width, rect.height - self.HEADER_HEIGHT))
 
 
-assert MODES == ("auto", STOCK, KNAV)
+assert tuple(DrivingLayout.MODEL_NAMES) == MODES
