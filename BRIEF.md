@@ -133,3 +133,6 @@ and the branch is pushed. Anything not done is a real external blocker, written 
   Keep existing decisions, including no comma servers by default and the panda-safety exception.
 - Car-only work (AEB hardware, real Sonata drives, deep driver-monitoring/stealth evidence, sensors) is staged and clearly marked; it is
   not a reason to stop the off-car work.
+- **Test after merging** (2026-12-24): agents write code and push branches; the architect merges into the integration branch first, runs
+  one cloud CI pass, and fixes failures there. Do not run per-branch CI/test loops by default; branch CI only for an exceptional need.
+  The aim is fewer builds and fewer test runs.

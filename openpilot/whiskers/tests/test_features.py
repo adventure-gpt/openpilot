@@ -111,6 +111,13 @@ class TestNotices(OpenpilotTestCase):
     assert all(service in messaging.SERVICE_LIST for service in notices.SERVICES + slowdowns.SERVICES)
 
 
+def long_cp():
+  """With openpilot in charge of the speed."""
+  CP = sonata_cp()
+  CP.openpilotLongitudinalControl = True
+  return CP
+
+
 class Slow:
   hold = False
 
@@ -132,17 +139,16 @@ class Slow:
 class TestSlowdowns(OpenpilotTestCase):
   def make(self):
     with patch.object(slowdowns, "SOURCES", (("WhiskersMapCurves", "mapCurve", Slow), ("WhiskersUnansweredStop", "unansweredStop", Slow))):
-      return slowdowns.Slowdowns(sonata_cp(), DT_MDL)
+      return slowdowns.Slowdowns(long_cp(), DT_MDL)
 
   def test_off(self):
-    assert slowdowns.Slowdowns(sonata_cp(), DT_MDL).sources == {}, "with every setting off the plan isn't touched"
+    assert slowdowns.Slowdowns(long_cp(), DT_MDL).sources == {}, "with every setting off the plan isn't touched"
 
   def test_not_with_the_cars_own_cruise(self):
     params = Params()
     for param, _, _ in slowdowns.SOURCES:
       params.put_bool(param, True, block=True)
-    CP = sonata_cp()
-    CP.openpilotLongitudinalControl = True
+    CP = long_cp()
     assert len(slowdowns.Slowdowns(CP, DT_MDL).sources) == len(slowdowns.SOURCES)
     CP.openpilotLongitudinalControl = False
     assert not slowdowns.Slowdowns(CP, DT_MDL).sources
