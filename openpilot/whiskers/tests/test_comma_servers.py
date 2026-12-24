@@ -639,6 +639,7 @@ NETWORK = {
   "openpilot/selfdrive/ui/lib/notifications.py": "comma's API: never starts",
   "openpilot/selfdrive/ui/lib/prime_state.py": "comma's API: never starts",
   "openpilot/selfdrive/ui/mici/layouts/settings/firehose.py": "comma's API: never created",
+  "openpilot/selfdrive/ui/whiskers/esim_text.py": "no connection: the error types of lpa.py's",
   "openpilot/selfdrive/ui/widgets/ssh_key.py": "GitHub, when an SSH user name is entered",
   "openpilot/system/athena/athenad.py": "comma's remote access: never starts",
   "openpilot/system/athena/registration.py": "comma's API: returns before",
