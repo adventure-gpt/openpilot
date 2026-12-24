@@ -26,7 +26,7 @@ comma's servers have rows of their own there.
 
 | Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
-| Stop Ahead Warning | Warns you when the map shows a stop sign ahead and the car isn't slowing down for it. Traffic lights are only shown, because the map doesn't know their color. It never brakes. A missing sign on the map means nothing. | On | No | `WhiskersStopAhead` |
+| Stop Ahead Warning | Warns you when the map shows a stop sign ahead and the car isn't slowing down for it, also while you drive by hand. Traffic lights are only shown, because the map doesn't know their color. It never brakes. A missing sign on the map means nothing. | On | No | `WhiskersStopAhead` |
 | Green Light Chime | A quiet chime when you stand at a light and the driving model sees that it may go. Look before you drive: it can be wrong. | Off | No | `WhiskersGreenLight` |
 | Car Ahead Has Left | A quiet chime when you stand still and the car in front of you has driven off. | On | No | `WhiskersLeadDeparture` |
 | Rain and Ice | Reminds you once to leave more room when the wipers have run for a while, and warns once when it is close to freezing outside. It changes nothing about the driving. | On | No | `WhiskersRainIce` |

@@ -46,7 +46,7 @@ from openpilot.whiskers.tight_turn import ALERT_TYPE
 
 SIM_DIR = Path(BASEDIR) / "openpilot/tools/sim"
 SERVICES = ['selfdriveState', 'onroadEvents', 'managerState', 'driverMonitoringState', 'carState', 'modelV2', 'whiskersModelState', 'radarState',
-            'whiskersLaneChange', 'longitudinalPlan', 'whiskersBrakeTest']
+            'whiskersLaneChange', 'longitudinalPlan', 'whiskersBrakeTest', 'whiskersSpeedPlan']
 LANE = 3.6
 STRAIGHT = [(1000, 0)]
 SCENARIOS = {
@@ -75,6 +75,11 @@ SCENARIOS = {
                  "route": {"type": "turn", "modifier": "right", "distance": 300., "lanes": []}},
   # nobody answers "Are You There?": the car stops in its lane and stays there. The question comes after seconds instead of half an hour
   "nobody": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 75.},
+  # the map knows curves that are too fast to take at this speed: the car slows down before them and drives on
+  "map_curve": {"road": [(500, 0), (150, 140), (400, 0), (150, -140)], "speed": 25., "lead": None, "lead_gap": 0., "seconds": 45.,
+                "map_info": {"curves": True}},
+  # a stop sign that only the map knows about: one warning, and the car drives on, because the warning never brakes
+  "map_stop": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30., "map_info": {"stop": 300.}},
 }
 LANE_CHANGE_PARAMS = {"signal": ["WhiskersAutoLaneChange"], "signal_two_way": ["WhiskersAutoLaneChange"], "route": ["WhiskersRouteLaneChange"]}
 LANES_MOVED = {"signal": -1, "route": -1}  # where the car should be at the end; 0 for the others
@@ -106,6 +111,9 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     params.put("WhiskersAttentionCheck", 30, block=True)
     params.put_bool("WhiskersUnansweredStop", True, block=True)
     os.environ["WHISKERS_ASK_AFTER"] = "8"
+  if "map_info" in scenario:
+    params.put_bool("WhiskersMapCurves", "curves" in scenario["map_info"], block=True)
+    os.environ["BLOCK"] += ",mapinfod"  # simple_world.py speaks for it
   params.put_bool("WhiskersRadarOnCameraSide", radar == "camera", block=True)
   if name in LANE_CHANGE_PARAMS and honda:
     os.environ["WHISKERS_SIM_BSM"] = "1"
@@ -135,6 +143,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   brakes_for: Counter = Counter()  # what the planner braked for
   test_steps: list[tuple[float, str]] = []  # of the one-stop brake test: (seconds, step)
   test_braked, model_warned = 0.0, 0
+  map_curve: dict = {"frames": 0, "hardest": 0.0, "why": []}
   begin = time.monotonic()
   try:
     while process.is_alive():
@@ -150,6 +159,13 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
       if sm.updated['longitudinalPlan'] and engaged_at is not None and sm['longitudinalPlan'].aTarget < -0.5 and sm['carState'].vEgo > 0.5:
         plan = sm['longitudinalPlan']
         brakes_for["hard braking" if plan.aTarget < ACCEL_MIN - 1e-3 else str(plan.longitudinalPlanSource)] += 1
+      if sm.updated['whiskersSpeedPlan'] and engaged_at is not None:
+        plan = sm['whiskersSpeedPlan']
+        if plan.slowedBy == 'mapCurve':
+          map_curve["frames"] += 1
+          map_curve["hardest"] = round(min(map_curve["hardest"], plan.accel), 2)
+        if plan.mapCurve.why and plan.mapCurve.why not in map_curve["why"]:
+          map_curve["why"].append(str(plan.mapCurve.why))
       if sm.updated['managerState']:
         if name in BRAKE_TESTS and not manager_up:  # the manager clears it when it starts
           params.put_bool(BRAKE_TESTS[name], True, block=True)
@@ -217,7 +233,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     "model_gap_max_s": round(float(np.diff(model_t).max()), 2) if len(model_t) > 1 else None,
     "model_late_share": round(float(sum(g for g in np.diff(model_t) if g > 0.15) / max(model_t[-1] - model_t[0], 1e-6)), 3) if len(model_t) > 1 else None,
     "dm_messages_by_alert_level": dict(dm_levels), "events_before_engaging": dict(before.most_common(8)), "events_while_driving": dict(during.most_common(6)),
-    "braked_for": dict(brakes_for.most_common()), "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "tight_turn_chimes": chimes,
+    "braked_for": dict(brakes_for.most_common()),
+    "map_curve": map_curve, "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "tight_turn_chimes": chimes,
     "tight_turn_shown": [(at, alerts[i + 1][0] if i + 1 < len(alerts) else None) for i, (at, text) in enumerate(alerts) if text == "You Steer"],
     "processes_down": down,
     "speed_end": round(speed_end, 2), "stop_began_s": stop_began, "hardest_after_stop_began": round(hardest, 2),
@@ -277,6 +294,10 @@ def main() -> int:
   told = len(result["tight_turn_chimes"]) == 1 and shown[-1][1] is not None if args.scenario == "tight_turn" else not shown
   answered = args.scenario != "nobody" or (result["stop_began_s"] is not None and result["speed_end"] < 0.3 and
                                            -2.5 < result["hardest_after_stop_began"] < -0.5 and result["alerts"][-1][1].startswith("Stopped"))
+  stop_warnings = [text for _, text in result["alerts"]].count("Stop Sign Ahead")
+  told = told and stop_warnings == (args.scenario == "map_stop")
+  if args.scenario == "map_curve":
+    braked = result["map_curve"]["frames"] > 20 and result["map_curve"]["hardest"] >= -1.6 and end.get("speed_min", 99.) < 21.
   ok = (braked and told and answered and
         result["engaged_after_s"] is not None and result["engaged_share"] > 0.95 and set(result["dm_messages_by_alert_level"]) == {"none"} and
         end.get("reason") in (("timeout", "collision") if args.scenario in EMERGENCIES else ("timeout",)) and

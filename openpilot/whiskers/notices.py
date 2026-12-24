@@ -48,6 +48,9 @@ class Notices:
   def read_settings(self, params: Params) -> None:
     """Not in selfdrived's own loop: it reads files."""
     self.on = {param: not param or features.on(params, param) for param, _ in self.sources}
+    for _, source in self.sources:
+      if hasattr(source, "read_settings"):  # for a setting that is more than on and off
+        source.read_settings(params)
 
   def update(self, sm, CS, engaged: bool, shown: str, metric: bool) -> Alert | None:
     first = None

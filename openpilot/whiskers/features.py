@@ -85,8 +85,8 @@ FEATURES: tuple[Feature, ...] = (
 
   # *** Alerts ***
   Feature("WhiskersStopAhead", Place.ALERTS, tr_noop("Stop Ahead Warning"), tr_noop(
-    "Warns you when the map shows a stop sign ahead and the car isn't slowing down for it. Traffic lights are only shown, because the map doesn't know " +
-    "their color. It never brakes. A missing sign on the map means nothing."), default=True),
+    "Warns you when the map shows a stop sign ahead and the car isn't slowing down for it, also while you drive by hand. Traffic lights are only shown, " +
+    "because the map doesn't know their color. It never brakes. A missing sign on the map means nothing."), default=True),
   Feature("WhiskersGreenLight", Place.ALERTS, tr_noop("Green Light Chime"), tr_noop(
     "A quiet chime when you stand at a light and the driving model sees that it may go. Look before you drive: it can be wrong.")),
   Feature("WhiskersLeadDeparture", Place.ALERTS, tr_noop("Car Ahead Has Left"), tr_noop(
