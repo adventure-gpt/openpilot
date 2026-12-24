@@ -90,7 +90,8 @@ belong to the operating system and still say openpilot.
 off, and the states that are rarely seen (`state_shots.py`: the modem's, the cloud's, comma connected, no navigation). It fails if the status at the left says something else than it
 should on the desk, in the car, without a panda or while driving, or if it doesn't fit, or if the border around the camera has the wrong colors.
 `python openpilot/tools/whiskers/web_shots.py out/` does the same in Chrome for the pages that open in a browser: the phone page, the health page and
-WhiskersCloud's viewer. It fails if one scrolls sideways on a small phone, has a script error or shows raw data.
+WhiskersCloud's viewer. It also signs in to the viewer's public entrance on a server of its own: password, passkeys (Chrome's virtual authenticator), changing and
+removing them, signing out, too many tries. It fails if a page scrolls sideways or has text cut off on a small phone, has a script error or shows raw data.
 `python openpilot/tools/whiskers/onroad_shots.py <recorded drive> out/ --tiles map.pmtiles` renders the driving view with a real road, without and
 with navigation. On the 3X, on 2026-12-23, a frame of the home screen took 31 ms of the 50 there
 are (at most 34), and one of any settings page 8 to 12.

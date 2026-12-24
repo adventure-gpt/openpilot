@@ -55,7 +55,9 @@ const long = (s) => {
 };
 const bytes = (n) => n >= 1e9 ? (n / 1e9).toFixed(n % 1e9 ? 1 : 0) + " GB" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + " MB" : Math.ceil(n / 1e3) + " kB";
 const dated = (t) => t ? new Date(t * 1000).toLocaleString(undefined, {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}) : "Unknown date";
-const words = (key) => String(key).replace(/^Whiskers/, "").replace(/([A-Z])/g, " $1").trim().toLowerCase().replace(/^./, (c) => c.toUpperCase());
+const words = (key) => String(key).replace(/^Whiskers/, "").replace(/([A-Z])/g, " $1").trim().toLowerCase().replace(/^./, (c) => c.toUpperCase())
+  .replace(/\bgps\b/, "GPS").replace(/^Openpilot longitudinal/, "WhiskersPilot's gas and brake");
+const changes = (text) => String(text).replace(/\bWhiskers\w+/g, words).replace(/\bTrue\b/g, "on").replace(/\bFalse\b/g, "off");  // as researchd writes them
 const kindName = (kind) => (KINDS[kind] || [words(kind)])[0];
 const kindColor = (kind) => (KINDS[kind] || ["", ""])[1];
 
@@ -165,7 +167,7 @@ function player(d) {
   }
   const rows = marks.map((m) => el("button", {class: "row", onclick: () => { seek(Math.max(0, m.at - 3), true); window.scrollTo({top: 0, behavior: "smooth"}); }},
     el("span", {class: "dot " + kindColor(m.kind)}),
-    el("span", {class: "grow"}, kindName(m.kind) + (m.kind === "hardBraking" && m.value ? " (" + m.value.toFixed(1) + " m/s²)" : "") + (m.detail ? ": " + m.detail : "")),
+    el("span", {class: "grow"}, kindName(m.kind) + (m.kind === "hardBraking" && m.value ? " (" + m.value.toFixed(1) + " m/s²)" : "") + (m.detail ? ": " + (m.kind === "modeChanged" ? changes(m.detail) : m.detail) : "")),
     el("span", {class: "right"}, clock(m.at))));
   return {video: video || el("div", {class: "novideo"}, "No video of this drive here"), timeline: line,
     times: el("div", {class: "times"}, time, el("span", {}, clock(total))), marks: rows};
@@ -261,7 +263,8 @@ async function account() {
       await work(event);
     } catch (error) {
       problem.textContent = error.name === "InvalidStateError" ? "This device has a passkey already." :
-        error.name === "NotAllowedError" ? "Cancelled, or it took too long." : error.message;
+        error.name === "NotAllowedError" ? "Canceled, or it took too long." : error.message;
+      problem.scrollIntoView({block: "center"});  // the button can be far below it
     }
   };
   const can = session.passkeys && window.PublicKeyCredential;
@@ -270,9 +273,9 @@ async function account() {
   show(el("p", {}, el("a", {href: "#/"}, "‹ All drives")), el("h1", {}, "Account"), el("p", {class: "soft"}, session.name), problem,
     el("h2", {}, "Passkeys"),
     el("p", {class: "soft"}, "Sign in with your face, fingerprint or PIN instead of the password. Add one on each device you use."),
-    passkeys.length ? el("div", {class: "list"}, passkeys.map((p) => el("div", {class: "row"},
+    passkeys.length ? el("div", {class: "list"}, passkeys.map((p) => el("div", {class: "row key"},
       el("span", {class: "grow"}, p.title, el("small", {class: "muted block"}, p.used ? "Last used " + dated(p.used) : "Not used yet")),
-      el("button", {onclick: act(async () => {
+      el("span", {class: "both"}, el("button", {onclick: act(async () => {
         const title = window.prompt("Name of this passkey", p.title);
         if (title && title.trim()) { await post("/api/account/passkeys/rename", {id: p.id, title: title.trim()}); await account(); }
       })}, "Rename"),
@@ -280,7 +283,7 @@ async function account() {
         if (!window.confirm("Remove " + p.title + "? Where it was used to sign in is signed out.")) return;
         await post("/api/account/passkeys/remove", {id: p.id});
         await account();
-      })}, "Remove")))) : null,
+      })}, "Remove"))))) : null,
     el("div", {class: "actions"}, can ? el("button", {class: "on", onclick: act(async () => { await addPasskey(); await account(); })}, "Add a passkey") :
       el("span", {class: "muted"}, "This browser or the server can't use passkeys.")),
     el("h2", {}, "Password"),
@@ -289,6 +292,7 @@ async function account() {
       session = await get("/api/session");
       await account();
       page.prepend(el("p", {class: "good", role: "status"}, "The password is changed. Every other device is signed out."));
+      window.scrollTo(0, 0);
     })}, el("input", {type: "text", autocomplete: "username", value: session.name, hidden: ""}),
       el("label", {for: "current"}, "Current password"), current, el("label", {for: "fresh"}, "New password, at least 12 characters"), fresh,
       el("button", {type: "submit"}, "Change password")),

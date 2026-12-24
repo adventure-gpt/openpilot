@@ -12,6 +12,7 @@ header { padding: max(14px, env(safe-area-inset-top)) 16px 0; max-width: 1100px;
 .name span { color: var(--cyan); }
 #brand { height: 2px; margin-top: 10px; background: linear-gradient(90deg, var(--cyan), var(--magenta)); }
 h1 + p { margin-top: 0; }
+p { overflow-wrap: anywhere; }
 main { max-width: 1100px; margin: 0 auto; padding: 16px 16px calc(40px + env(safe-area-inset-bottom)); }
 h1 { font-size: 22px; margin: 4px 0 2px; }
 h2 { font-size: 17px; margin: 28px 0 10px; }
@@ -64,6 +65,9 @@ button.danger { color: #ff8b97; }
 button.row { background: none; border-radius: 0; }
 button.row:hover { background: var(--raised); }
 .row .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.row.key { flex-wrap: wrap; }
+.row.key .grow { flex: 1 1 130px; }
+.both { display: flex; gap: 10px; }
 .row .right { color: var(--muted); font-size: 14px; white-space: nowrap; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--cyan); flex: none; }
 .dot.amber { background: var(--amber); }
