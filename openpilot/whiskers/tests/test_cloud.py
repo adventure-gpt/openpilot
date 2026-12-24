@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import socket
 import threading
 import time
@@ -252,6 +253,26 @@ class CloudTest(OpenpilotTestCase):
     self.params.put_bool("WhiskersCloudCellular", True, block=True)
     self.loop.step()
     assert self.there(NEW) == self.small(1)
+
+  def test_every_network_as_shipped(self):
+    """On, over cellular too, and Auto: all of it at home, the small files on anything that may cost money. Only the pairing is not a default."""
+    for param in ("WhiskersCloud", "WhiskersCloudCellular", "WhiskersCloudVideo"):
+      self.params.remove(param)
+    full = sorted(["record.json", *(f"0/{name}" for name in FILES)])
+    cases = [(NetworkType.wifi, False, full), (NetworkType.ethernet, False, full), (NetworkType.wifi, True, self.small(1)), (NetworkType.none, False, []),
+             *((kind, metered, self.small(1)) for kind in (NetworkType.cell2G, NetworkType.cell3G, NetworkType.cell4G, NetworkType.cell5G)
+               for metered in (True, False))]
+    for i, (kind, metered, expected) in enumerate(cases):
+      with self.subTest(network=str(kind), metered=metered):
+        drive = f"{i:08x}--dddddddddd"
+        shutil.rmtree(Paths.log_root(), ignore_errors=True)
+        self.record(drive, 1)
+        self.state = device_state(kind, metered=metered)
+        self.now += 2 * cloud.AGAIN
+        self.loop.next = 0.0
+        self.loop.step()
+        self.loop.step()  # the full files come after every small one
+        assert self.there(drive) == expected
 
   def test_stale_state(self):
     self.conditions.device_state(self.state)
