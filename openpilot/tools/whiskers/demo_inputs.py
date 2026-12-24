@@ -67,10 +67,10 @@ def settings(choices: list[str]) -> dict[str, bool]:
   return out
 
 
-def model_coverage(frames: range, modelled) -> dict:
+def model_coverage(frames: range, modeled) -> dict:
   """Whether the model's output is there to be drawn. modeld gives none for a video's first frame when the log has no camera
   message for it (the sample drive's), and may miss one at the end of a window."""
-  there = sum(1 for frame in frames if frame in modelled)
+  there = sum(1 for frame in frames if frame in modeled)
   return {"check": "the model's output is there for the frames", "ok": len(frames) - there <= 2, "detail": f"{there} of {len(frames)} frames"}
 
 

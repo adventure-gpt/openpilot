@@ -746,11 +746,11 @@ def render(job: dict) -> dict:
     else:
       color = BORDER_COLORS[status]
       expect("border", checks.near(screen[middle, 5], (color.r, color.g, color.b)))
-    modelled = ui_state.sm.recv_frame["modelV2"] > 0  # nothing of the model can be drawn before its first message
-    if modelled and car.vEgo > 2:  # a standing car plans no way, and none is drawn
+    modeled = ui_state.sm.recv_frame["modelV2"] > 0  # nothing of the model can be drawn before its first message
+    if modeled and car.vEgo > 2:  # a standing car plans no way, and none is drawn
       expect("path", onroad.model_renderer._path.projected_points.size > 0)
     lead = ui_state.sm["radarState"].leadOne
-    if modelled and longitudinal and lead.present and lead.dRel < 80:
+    if modeled and longitudinal and lead.present and lead.dRel < 80:
       expect("lead", any(len(v.glow) for v in onroad.model_renderer._lead_vehicles))
     if not navigating:
       expect("panel", onroad._panel_rect is None and onroad._button_rect is None)
