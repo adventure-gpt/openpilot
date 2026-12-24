@@ -11,6 +11,8 @@ panda's real safety code between it and WhiskersPilot (sonata_car.py), or upstre
   python openpilot/tools/whiskers/sim_drive.py revealed --strong-braking   # Stronger Emergency Braking on
   python openpilot/tools/whiskers/sim_drive.py revealed --radar gateway    # the radar and its AEB stay on
   python openpilot/tools/whiskers/sim_drive.py revealed --radar-points off # only once: a radar that doesn't report objects
+  python openpilot/tools/whiskers/sim_drive.py follow --set WhiskersSmoothStops=1
+  python openpilot/tools/whiskers/sim_drive.py follow+WhiskersSmoothStops=1  # the same, as one word, for CI's sim input
 
 Most Sonatas of this model have a radar that doesn't report the objects it sees, so WhiskersPilot follows cars by camera alone
 (docs/whiskerspilot/RADAR.md). The emergencies, revealed and panic, therefore run twice, without and with those reports. The
@@ -40,7 +42,7 @@ import numpy as np
 from opendbc.car.interfaces import ACCEL_MIN
 from openpilot.cereal import messaging
 from openpilot.common.basedir import BASEDIR
-from openpilot.common.params import Params
+from openpilot.common.params import Params, ParamKeyType
 from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.whiskers.tight_turn import ALERT_TYPE
 
@@ -89,7 +91,18 @@ def write_sim_map(path: Path, one_way: bool) -> None:
   write_map(path, [(np.array(points), {"kind": "highway", "kind_detail": "trunk"} | ({"oneway": "yes"} if one_way else {}))])
 
 
-def drive(name: str, startup: float, log: Path, honda: bool = False, strong_braking: bool = False, radar: str = "stock", points: bool = True) -> dict:
+def put_setting(params: Params, setting: str) -> None:
+  """setting: Param=value, in the type that params_keys.h gives the param"""
+  key, _, text = setting.partition("=")
+  kind = params.get_type(key)
+  if kind == ParamKeyType.BOOL:
+    params.put_bool(key, text.lower() in ("1", "true", "on"), block=True)
+  else:
+    params.put(key, int(text) if kind == ParamKeyType.INT else float(text) if kind == ParamKeyType.FLOAT else text, block=True)
+
+
+def drive(name: str, startup: float, log: Path, honda: bool = False, strong_braking: bool = False, radar: str = "stock", points: bool = True,
+          settings: tuple[str, ...] = ()) -> dict:
   from openpilot.tools.sim.bridge.common import QueueMessageType
   from openpilot.tools.whiskers.simple_world import Road, SimpleBridge
   scenario = SCENARIOS[name]
@@ -98,6 +111,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     params.put_bool(param, True, block=True)
   params.put_bool("WhiskersStrongBraking", strong_braking, block=True)
   params.put_bool("WhiskersRadarOnCameraSide", radar == "camera", block=True)
+  for setting in settings:
+    put_setting(params, setting)
   if name in LANE_CHANGE_PARAMS and honda:
     os.environ["WHISKERS_SIM_BSM"] = "1"
   if name in ("signal", "signal_two_way"):
@@ -221,7 +236,8 @@ def both_ways(log: Path) -> list[int]:
 
 def main() -> int:
   p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-  p.add_argument("scenario", choices=list(SCENARIOS))
+  p.add_argument("scenario", help=f"one of {', '.join(SCENARIOS)}, with +Param=value for each setting to choose")
+  p.add_argument("--set", dest="settings", action="append", default=[], metavar="Param=value", help="choose a setting for the drive")
   p.add_argument("--startup", type=float, default=120)
   p.add_argument("--log", type=Path, default=Path("/tmp/whiskers_sim.log"))
   p.add_argument("--honda", action="store_true", help="upstream's simulated Honda, without panda's safety code")
@@ -232,23 +248,26 @@ def main() -> int:
                  help="whether the radar reports the objects it sees. If not given: both in turn for the emergencies, and off for the others")
   p.add_argument("--rate", type=float, default=1.0, help="slow motion for a busy PC, such as 0.4: see model_hz, which should be 20")
   args = p.parse_args()
+  name, *chosen = args.scenario.split("+")
+  if name not in SCENARIOS or not all("=" in c for c in [*chosen, *args.settings]):
+    p.error(f"unknown scenario or setting in {args.scenario!r}")
   if args.rate < 1.0 and "SLOW_CLOCK_RATE" not in os.environ:
     slow_down(args.rate)
-  points = args.radar_points or ("both" if args.scenario in EMERGENCIES and not args.honda else "off")
+  points = args.radar_points or ("both" if name in EMERGENCIES and not args.honda else "off")
   if points == "both":
     return max(both_ways(args.log))
   with OpenpilotPrefix():
-    result = drive(args.scenario, args.startup, args.log, args.honda, args.strong_braking, args.radar, points == "on")
+    result = drive(name, args.startup, args.log, args.honda, args.strong_braking, args.radar, points == "on", (*chosen, *args.settings))
   print(json.dumps(result, indent=2))
   end = result["drive"]
   panda = end.get("car") or {}
-  braked = args.scenario != "brake_test" or panda.get("hardest_request", 0.0) < -5.9
+  braked = name != "brake_test" or panda.get("hardest_request", 0.0) < -5.9
   shown = result["tight_turn_shown"]  # in two parts if a more urgent alert came in between
-  told = len(result["tight_turn_chimes"]) == 1 and shown[-1][1] is not None if args.scenario == "tight_turn" else not shown
+  told = len(result["tight_turn_chimes"]) == 1 and shown[-1][1] is not None if name == "tight_turn" else not shown
   ok = (braked and told and
         result["engaged_after_s"] is not None and result["engaged_share"] > 0.95 and set(result["dm_messages_by_alert_level"]) == {"none"} and
-        end.get("reason") in (("timeout", "collision") if args.scenario in EMERGENCIES else ("timeout",)) and
-        abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(args.scenario, 0)) < 1.0 and not panda.get("blocked") and not panda.get("relay_malfunction"))
+        end.get("reason") in (("timeout", "collision") if name in EMERGENCIES else ("timeout",)) and
+        abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0 and not panda.get("blocked") and not panda.get("relay_malfunction"))
   print("PASS" if ok else f"FAIL (manager log: {args.log})")
   return 0 if ok else 1
 

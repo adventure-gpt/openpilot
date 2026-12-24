@@ -1,4 +1,4 @@
-"""The radar's object reports: reading the setting, upstream's script that changes it, the simulated radar, and the camera and radar prototype."""
+"""The radar's object reports: reading the setting, upstream's script that changes it, the simulated radar, and Early Slowdown."""
 import dataclasses
 import itertools
 import json
@@ -10,12 +10,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from openpilot.common.basedir import BASEDIR
 from openpilot.common.realtime import DT_MDL
 from openpilot.tools.whiskers import radar_read
 from openpilot.tools.whiskers.lead_scenarios import CARD_KPH, CARD_SURE, SETUPS, Scenario, _card, load_card, ncap_points, simulate, sonata, SETUP_NAMES, TYPICAL
 from openpilot.tools.whiskers.sonata_car import Radar
-from openpilot.whiskers.early_slowdown import GENTLE, HINT, JERK, PATIENCE, EarlySlowdown
+from openpilot.whiskers.early_slowdown import COOLDOWN, GENTLE, HINT, JERK, PATIENCE, EarlySlowdown, EarlySlowdownSource
 
 SONATA = b"DN8_ SCC FHCUP      1.00 1.00 99110-L0000\x19\x08)\x15T    "
 OFF, ON, OTHER = "000000010000", "000000010001", "000000020000"
@@ -162,14 +161,26 @@ class TestEarlySlowdown(unittest.TestCase):
   def test_in_the_simulator(self):
     s = Scenario("", 22.2, 170., [(0, 0)], detect=22.2 * 5, radar_detect=150.)
     camera = dataclasses.replace(TYPICAL, ramp=3.5)
-    without, with_it = (simulate(s, sonata(), camera=camera, early=e) for e in (None, EarlySlowdown()))
+    without, with_it = (simulate(s, sonata(), camera=camera, early=e) for e in (None, EarlySlowdownSource(sonata(), DT_MDL)))
     self.assertTrue(without.collided)
     self.assertLess(with_it.impact_mph, without.impact_mph)
 
-  def test_not_in_the_car(self):
-    """A prototype. Putting it in the car is a decision, not an accident: see docs/whiskerspilot/RADAR.md"""
-    users = {str(p.relative_to(BASEDIR)) for p in Path(BASEDIR, "openpilot").rglob("*.py") if "early_slowdown import" in p.read_text(errors="ignore")}
-    self.assertEqual(users, {"openpilot/tools/whiskers/radar_check.py", "openpilot/whiskers/tests/test_radar_points.py"})
+  def test_gentle(self):
+    """About a lift off: never more than 1 m/s^2"""
+    self.assertGreaterEqual(GENTLE, -1.0)
+    self.assertLessEqual(GENTLE, -0.5)
+
+  def test_quiet_after_an_unconfirmed_one(self):
+    """A second sign right behind the first can't slow the car again straight away"""
+    early, v, out = EarlySlowdown(), 20.0, []
+    for k in range(int(10 / DT_MDL)):
+      i, d = (1, 100.0 - v * k * DT_MDL) if k < 80 else (2, 180.0 - v * k * DT_MDL)
+      if i == 2 and d < 8.0:
+        break
+      out.append(early.update(v, [track(d, i=i)], model(0.4, d)))
+    self.assertTrue(any(a is not None for a in out[:80]))
+    self.assertEqual(set(out[80:]), {None})
+    self.assertGreater(COOLDOWN, 10.0)
 
 
 if __name__ == "__main__":
