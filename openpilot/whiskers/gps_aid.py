@@ -132,8 +132,15 @@ def upload(data: bytes, name: str, port: str = AT_PORT, lock: str = AT_LOCK, ser
       until(ser, "OK")
 
 
+def loaded(answer: str) -> bool:
+  """Whether AT+QGPSXTRADATA? says that there is data: "+QGPSXTRADATA: <minutes it is good for>,<from when>"."""
+  minutes = answer.partition(":")[2].split(",")[0].strip()
+  return answer.startswith("+QGPSXTRADATA:") and minutes.isdigit() and int(minutes) > 0
+
+
 def inject(params: Params, at_cmd, send=upload, now: float | None = None) -> None:
-  """Called by qcomgpsd after it set the time and before it starts the GPS. at_cmd is its own, for single commands."""
+  """Called by qcomgpsd after it set the time and before it starts the GPS. at_cmd is its own, for single commands. It returns only the lines
+  before the modem's OK or ERROR, so whether something worked is asked for afterwards."""
   try:
     if not features.on(params, FEATURE):
       if state(params).get("enabledByUs"):
@@ -143,8 +150,9 @@ def inject(params: Params, at_cmd, send=upload, now: float | None = None) -> Non
 
     note(params, injected=False)
     if "+QGPSXTRA: 1" not in at_cmd("AT+QGPSXTRA?"):
-      answer = at_cmd("AT+QGPSXTRA=1")
-      note(params, enabledByUs=True, error=f"refused: {answer}" if "ERROR" in answer else "assistance turned on, it works after the next restart")
+      at_cmd("AT+QGPSXTRA=1")
+      took = "+QGPSXTRA: 1" in at_cmd("AT+QGPSXTRA?")
+      note(params, enabledByUs=took, error="assistance turned on, it works after the next restart" if took else "the modem refused to turn assistance on")
       return
     old = age(now)
     if old is None or old > USABLE:
@@ -152,12 +160,12 @@ def inject(params: Params, at_cmd, send=upload, now: float | None = None) -> Non
       return
     send((folder() / FILE).read_bytes(), FILE)
     try:
-      answer = at_cmd(f'AT+QGPSXTRADATA="UFS:{FILE}"')
+      at_cmd(f'AT+QGPSXTRADATA="UFS:{FILE}"')
       valid = at_cmd("AT+QGPSXTRADATA?")
     finally:
       at_cmd(f'AT+QFDEL="UFS:{FILE}"')
-    if "ERROR" in answer:
-      note(params, error=f"the modem didn't take the data: {answer}")
+    if not loaded(valid):
+      note(params, error=f"the modem didn't take the data: {valid[:80] or 'no answer'}")
     else:
       note(params, injected=True, error="", validity=valid[:80])
   except Exception as e:

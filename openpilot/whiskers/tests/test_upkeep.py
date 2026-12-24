@@ -365,6 +365,9 @@ class TestGpsAid(OpenpilotTestCase):
     gps_aid.fetch(self.params, MagicMock(return_value=response(b"x" * 30000)), lambda: True)
     gps_aid.inject(self.params, self.at, send, now=2e9)
     assert not send.called and "old" in self.params.get("WhiskersGpsAid")["error"]
+    self.answers["AT+QGPSXTRADATA?"] = '+QGPSXTRADATA: 0,"1980/01/06,00:00:00"'
+    gps_aid.inject(self.params, self.at, send)
+    assert send.called and not self.params.get("WhiskersGpsAid")["injected"] and "didn't take" in self.params.get("WhiskersGpsAid")["error"]
     send.side_effect = TimeoutError("no CONNECT")
     gps_aid.inject(self.params, self.at, send)  # does not raise
     assert not self.params.get("WhiskersGpsAid")["injected"]
@@ -373,7 +376,15 @@ class TestGpsAid(OpenpilotTestCase):
     self.on()
     self.answers["AT+QGPSXTRA?"] = "+QGPSXTRA: 0"
     gps_aid.inject(self.params, self.at, MagicMock())
-    assert "AT+QGPSXTRA=1" in self.commands
+    assert "AT+QGPSXTRA=1" in self.commands and "refused" in self.params.get("WhiskersGpsAid")["error"]
+    self.commands.clear()
+
+    def takes_it(command: str) -> str:
+      if command == "AT+QGPSXTRA=1":
+        self.answers["AT+QGPSXTRA?"] = "+QGPSXTRA: 1"
+      return self.at(command)
+    gps_aid.inject(self.params, takes_it, MagicMock())
+    assert self.params.get("WhiskersGpsAid")["enabledByUs"] and "restart" in self.params.get("WhiskersGpsAid")["error"]
     self.params.put_bool("WhiskersFastGps", False, block=True)
     self.commands.clear()
     gps_aid.inject(self.params, self.at, MagicMock())
