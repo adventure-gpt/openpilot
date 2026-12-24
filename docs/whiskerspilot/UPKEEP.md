@@ -21,9 +21,9 @@ It can't help if the fault isn't a setting, or if a process hangs instead of dyi
 `whiskers/new_defaults.py`. The first start writes every default into the settings, so a new default alone would only reach new installations. At each
 start, a setting that is still what the default used to be follows the new one, once. One that you changed stays, and so does what you turn off
 afterwards. Off that you chose while off was the default looks the same as the default, so it follows too. The first time was 2026-12-24, when the operator
-had twelve features turned on: Your Own Cloud and Cloud over Cellular (they need the server's address and token, so they do nothing until the 3X is
+had eleven features turned on: Your Own Cloud and Cloud over Cellular (they need the server's address and token, so they do nothing until the 3X is
 paired with one), Smoother Stops, Relaxed Follows Farther, Green Light Chime, Are You There? (1 h), Chime Over Speed Limit (5 mph), Steering
-Effort, Time at a Stop, Side Window on Your Turn Signal, Calm Night Screen and Larger Text While Driving.
+Effort, Time at a Stop, Calm Night Screen and Larger Text While Driving.
 
 ## Health page (Setup, on)
 

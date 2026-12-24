@@ -14,7 +14,7 @@ PARAM = "WhiskersDefaults"  # the defaults that this device has followed so far
 # what changed on 2026-12-24, before anything was written down
 BEFORE: dict[str, Value] = {
   "WhiskersSmoothStops": False, "WhiskersLongFollow": False, "WhiskersGreenLight": False, "WhiskersAttentionCheck": 0, "WhiskersSpeedChime": 0,
-  "WhiskersSteeringBar": False, "WhiskersStoppedTimer": False, "WhiskersSideView": False, "WhiskersNightScreen": False, "WhiskersLargeText": False,
+  "WhiskersSteeringBar": False, "WhiskersStoppedTimer": False, "WhiskersNightScreen": False, "WhiskersLargeText": False,
   "WhiskersCloud": False, "WhiskersCloudCellular": False,
 }
 
