@@ -28,6 +28,13 @@ since, and `desk_drive.py` ran its cameras, encoder, route model, map and screen
 redraw that made half the screen's frames late, two newer models that are too slow for the 3X, a stop over SSH counted as a failed start, an empty
 default setting counted as changed, and pairing with the cloud using the wrong Python.
 
+**Everything again, the same evening, by looking at it.** Every screen, state and switch as a picture (`ui_shots.py`, now with `state_shots.py`), the
+driving screen over real footage, the replay demo, and for the first time the phone page, the health page and the cloud's viewer in a real browser
+(`web_shots.py`). All 17 closed-loop drives, some again with every driving switch on. What that found, all fixed: connecting to comma from the
+switch failed with an error; texts cut off or saying what wasn't so ("following the route" before anything steers, "the route starts" with
+navigation off, Relaxed's distance, where drives are sent); Auto sent full videos over a phone's hotspot; the cloud's viewer
+showed a drive's settings as raw data; both web pages were wider than a small phone.
+
 | | State | Only the 3X or the car can answer |
 |---|---|---|
 | Upstream merged | openpilot `be1122d0c` and opendbc `ce427b03`, with four fixes for braking and radar taken from open pull requests. Process replay: identical on 16 recorded cars, except for the driver monitoring that is off and the startup alert's text. A trial merge can be run any day with `upstream-trial.yml`; only AGNOS 20.8 is offered. [UPSTREAM.md](docs/whiskerspilot/UPSTREAM.md) | Answered on the 3X: the Wi-Fi stays connected, and the route model fits, see below |

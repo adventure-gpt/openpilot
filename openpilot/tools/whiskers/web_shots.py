@@ -19,7 +19,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from pathlib import Path
 from unittest.mock import patch
 
@@ -94,7 +94,7 @@ class Page:
 
 
 @contextlib.contextmanager
-def chrome(program: str) -> Iterator[int]:
+def chrome(program: str) -> Generator[int]:
   """Its debugging port."""
   with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
     process = subprocess.Popen([program, "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--remote-debugging-port=0",
@@ -113,7 +113,7 @@ def chrome(program: str) -> Iterator[int]:
 
 
 @contextlib.contextmanager
-def running(web) -> Iterator[str]:
+def running(web) -> Generator[str]:
   threading.Thread(target=web.serve_forever, daemon=True).start()
   try:
     yield f"http://127.0.0.1:{web.server_address[1]}"
