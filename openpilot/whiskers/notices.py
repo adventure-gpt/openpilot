@@ -15,6 +15,7 @@ from openpilot.whiskers import features
 from openpilot.whiskers.departures import GreenLight, LeadDeparture
 from openpilot.whiskers.rain_ice import RainIce
 from openpilot.whiskers.road_notices import RoadNotices
+from openpilot.whiskers.speed_chime import SpeedChime
 from openpilot.whiskers.stop_ahead import StopAhead
 from openpilot.whiskers.tight_turn import TightTurnWarning
 
@@ -32,6 +33,7 @@ SOURCES: tuple[tuple[str, type[Source]], ...] = (
   ("", TightTurnWarning),
   ("WhiskersRainIce", RainIce),
   ("WhiskersRoadConditions", RoadNotices),
+  ("WhiskersSpeedChime", SpeedChime),
   ("WhiskersLeadDeparture", LeadDeparture),
   ("WhiskersGreenLight", GreenLight),
 )

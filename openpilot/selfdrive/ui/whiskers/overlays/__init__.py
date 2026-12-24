@@ -45,6 +45,24 @@ class Zones:
     return (rl.Rectangle(self.picture.x, top, width, height), rl.Rectangle(self.picture.x + self.picture.width - width, top, width, height))
 
 
+  @property
+  def stopped_timer(self) -> rl.Rectangle:
+    """Below the speed, in the middle. The car stands then, so little else is there."""
+    return rl.Rectangle(self.picture.x + self.picture.width / 2 - 200, self.picture.y + 320, 400, 130)
+
+  @property
+  def side_view(self) -> rl.Rectangle:
+    """A square on the left, or mirrored on the right, below the signs and above the driver's face."""
+    size = min(480, self.picture.width * 0.3)
+    return rl.Rectangle(self.picture.x + 60, self.picture.y + self.picture.height - size - 60, size, size)
+
+  @property
+  def steering_bar(self) -> rl.Rectangle:
+    """The bottom edge, in the middle."""
+    width = min(900, self.picture.width * 0.6)
+    return rl.Rectangle(self.picture.x + (self.picture.width - width) / 2, self.picture.y + self.picture.height - 90, width, 70)
+
+
 class Overlay:
   PARAMS: tuple[str, ...] = ()  # on while any of these settings is
 
@@ -61,11 +79,15 @@ class Overlays:
     from openpilot.selfdrive.ui.whiskers.overlays.blind_spot import BlindSpotMarks
     from openpilot.selfdrive.ui.whiskers.overlays.car_info import CarInfo
     from openpilot.selfdrive.ui.whiskers.overlays.lead_marker import LeadMarker
+    from openpilot.selfdrive.ui.whiskers.overlays.side_view import SideView
     from openpilot.selfdrive.ui.whiskers.overlays.speed_limit import SpeedLimitSign
+    from openpilot.selfdrive.ui.whiskers.overlays.steering_bar import SteeringBar
     from openpilot.selfdrive.ui.whiskers.overlays.stop_ahead import StopAheadSign
+    from openpilot.selfdrive.ui.whiskers.overlays.stopped_timer import StoppedTimer
     self._params = Params()
     self._frame = 0
-    self.overlays: list[Overlay] = [kind(view) for kind in (BlindSpotMarks, LeadMarker, SpeedLimitSign, CarInfo, StopAheadSign)]
+    self.overlays: list[Overlay] = [kind(view) for kind in (SideView, SteeringBar, BlindSpotMarks, LeadMarker, SpeedLimitSign, CarInfo, StopAheadSign,
+                                                              StoppedTimer)]
 
   def render(self, picture: rl.Rectangle) -> None:
     if self._frame % SETTINGS_EVERY == 0:

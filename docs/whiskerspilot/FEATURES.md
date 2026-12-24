@@ -16,6 +16,9 @@ comma's servers have rows of their own there.
 | Learned Steering | Uses a steering model learned from other Sonatas instead of a simple proportion. It stays close to the standard one. | Off | No | `WhiskersLearnedSteering` |
 | Stop if Nobody Answers | When WhiskersPilot asks you to take over and nobody touches the wheel, the pedals or a button for several seconds, it stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. | Off | No | `WhiskersUnansweredStop` |
 | Real Distance on the Dash | Tells the car's own display the real distance to the car ahead. Other systems of the car read the same messages, so leave it off until the emergency braking check is done. | Off | No | `WhiskersDashDistance` |
+| Relaxed Follows Farther | The Relaxed driving personality keeps 1.75 seconds to the car ahead. Without this it keeps the same 1.45 seconds as Standard. | Off | No | `WhiskersLongFollow` |
+| Ease Off When Steering Is at Its Limit | In a curve where the car's steering motor already gives all it can and that isn't enough, WhiskersPilot slows down a little. It still asks you to take over. | Off | No | `WhiskersSteerLimitSlowdown` |
+| Pause Steering for Your Turn Signal | Below this speed your own turn signal pauses the steering, for turning at a corner. It comes back a second after the signal ends. | Off | No | `WhiskersSignalPause` |
 | Work the Car's Own Cruise Control | With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves and limits. | Off | Waiting: It needs a change to the panda's safety code, which isn't part of this version. | `WhiskersSetSpeedButtons` |
 | Keep Steering After Braking | Touching the brake only ends the speed control. Steering pauses while you brake and comes back afterwards. | Off | Waiting: It needs a change to the panda's safety code, which isn't part of this version. | `WhiskersSteerWhileBraking` |
 
@@ -28,6 +31,8 @@ comma's servers have rows of their own there.
 | Car Ahead Has Left | A quiet chime when you stand still and the car in front of you has driven off. | On | No | `WhiskersLeadDeparture` |
 | Rain and Ice | Keeps a longer distance when the wipers have run for a minute, and warns once when it is close to freezing outside. It never makes anything shorter or faster. | On | No | `WhiskersRainIce` |
 | Are You There? | Asks after a long time in which you haven't touched the wheel, a pedal or a button. Touch the wheel to answer. No camera is involved. | Off | No | `WhiskersAttentionCheck` |
+| Chime Over the Speed Limit | One chime when you have been this much over the speed limit for a few seconds. The limit comes from the map or the car, and either can be wrong. | Off | No | `WhiskersSpeedChime` |
+| Engage and Disengage Chimes | How loud WhiskersPilot tells you that it is on or off. Turning off always makes a sound, and warnings always keep their full volume. | Normal | No | `WhiskersChimeVolume` |
 
 ## Screen
 
@@ -38,6 +43,10 @@ comma's servers have rows of their own there.
 | Speed Limit | Shows the speed limit from the map or from the car's own navigation. It is only shown: WhiskersPilot doesn't change its speed for it. The map can be wrong or out of date. | On | No | `WhiskersSpeedLimitSign` |
 | Outside Temperature | Shows the temperature that the car measures, in blue when it is close to freezing. | On | No | `WhiskersOutsideTemp` |
 | Tire Pressure | Shows which tire is low, and nothing while all four are fine. | On | No | `WhiskersTirePressure` |
+| Path Shows Slowing and Stopping | The path on the road turns amber while WhiskersPilot slows down, and striped red when it is going to stop. | On | No | `WhiskersStopColors` |
+| Steering Effort | A bar at the bottom shows how much of the car's steering WhiskersPilot is using. When it is full, be ready to steer. | Off | No | `WhiskersSteeringBar` |
+| Time at a Stop | Counts how long the car has been standing. | Off | No | `WhiskersStoppedTimer` |
+| Side Window on Your Turn Signal | Shows the side window as the cabin camera sees it while your turn signal is on. It does not replace looking over your shoulder. | Off | No | `WhiskersSideView` |
 | Calm Night Screen | In the dark, the screen dims to the speed and the outline after a while without a touch. Every alert, turn or touch brings it back at once. | Off | No | `WhiskersNightScreen` |
 | Larger Text While Driving | Bigger speeds, distances and directions on the driving screen. | Off | No | `WhiskersLargeText` |
 
@@ -65,6 +74,7 @@ comma's servers have rows of their own there.
 | Spoken Notes | After you tap the flag, the next 15 seconds of sound are kept with the drive as a note. Everybody in the car can be heard on it. | Off | No | `WhiskersBookmarkNotes` |
 | Summary After Each Drive | Shows how the last drive went on the home screen: time, distance, how much of it WhiskersPilot drove, and every take-over. | On | No | `WhiskersDriveSummary` |
 | Keep Hard Moments | Keeps the drive's video when the device feels a hard jolt or the car brakes very hard, so that it isn't deleted when the storage is full. | On | No | `WhiskersAutoClip` |
+| Bookmark with the Wheel | The lane-keeping button on the steering wheel marks the moment and keeps that part of the drive, like the flag on the screen. The car may also switch its own lane keeping with it. | On | No | `WhiskersWheelBookmark` |
 | Blind Comparison | Picks one of two comfort settings for each drive without telling you, and asks for a mark at the end. Only for comfort, never for safety. | Off | No | `WhiskersBlindTest` |
 
 ## Setup
@@ -73,4 +83,6 @@ comma's servers have rows of their own there.
 |---|---|---|---|---|
 | Back Up Settings | Includes your settings, favorites and calibration in the copies on your computer and in your own cloud. Keys and tokens are left out. | On | No | `WhiskersSettingsBackup` |
 | Standard Settings After Failed Starts | If WhiskersPilot fails to start three times in a row, it starts with the standard settings, keeps yours aside and tells you. | On | No | `WhiskersSafeStart` |
+| Settings on the Phone Page | Lets a paired phone change the switches in these tabs. Tokens, driver monitoring, Stronger Emergency Braking and comma's servers stay here. | On | Doesn't matter | `WhiskersPhoneSettings` |
+| Shut Down When Parked | How long the 3X stays on after you park. It always shuts down before the car's battery gets low. A short time also ends copying drives to your computer or cloud. | 30 h | Doesn't matter | `WhiskersShutdownHours` |
 | Health Page | One page on your phone that says whether all is well: storage, temperature, version, errors, GPS and the last copy. | On | No | `WhiskersHealthPage` |

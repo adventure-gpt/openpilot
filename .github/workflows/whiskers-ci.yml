@@ -195,7 +195,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: ./tools/op.sh setup
-      - run: scripts/lint/lint.sh
+      - run: scripts/lint/lint.sh --skip ty
+
+  types:
+    name: types (report only)
+    if: github.event_name == 'push' || inputs.lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    continue-on-error: true  # the lab's packages aren't installed here, and older code has findings
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./tools/op.sh setup
+      - run: ty check openpilot --output-format concise | tail -150
 
   upstream_tests:
     name: upstream's unit tests

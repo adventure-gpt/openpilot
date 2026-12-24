@@ -174,6 +174,9 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersLearnedSteering", {PERSISTENT, BOOL, "0"}},
     {"WhiskersUnansweredStop", {PERSISTENT, BOOL, "0"}},
     {"WhiskersDashDistance", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLongFollow", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersSteerLimitSlowdown", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersSignalPause", {PERSISTENT, INT, "0"}},  // mph
     {"WhiskersSetSpeedButtons", {PERSISTENT, BOOL, "0"}},
     {"WhiskersSteerWhileBraking", {PERSISTENT, BOOL, "0"}},
     {"WhiskersStopAhead", {PERSISTENT, BOOL, "1"}},
@@ -181,11 +184,17 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersLeadDeparture", {PERSISTENT, BOOL, "1"}},
     {"WhiskersRainIce", {PERSISTENT, BOOL, "1"}},
     {"WhiskersAttentionCheck", {PERSISTENT, INT, "0"}},
+    {"WhiskersSpeedChime", {PERSISTENT, INT, "0"}},  // mph over the limit
+    {"WhiskersChimeVolume", {PERSISTENT, STRING, "normal"}},  // normal | quiet | off_only
     {"WhiskersBlindSpotMarks", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLeadMarker", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSpeedLimitSign", {PERSISTENT, BOOL, "1"}},
     {"WhiskersOutsideTemp", {PERSISTENT, BOOL, "1"}},
     {"WhiskersTirePressure", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersStopColors", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersSteeringBar", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersStoppedTimer", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersSideView", {PERSISTENT, BOOL, "0"}},
     {"WhiskersNightScreen", {PERSISTENT, BOOL, "0"}},
     {"WhiskersLargeText", {PERSISTENT, BOOL, "0"}},
     {"WhiskersMapInfo", {PERSISTENT, BOOL, "1"}},
@@ -203,9 +212,12 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersBookmarkNotes", {PERSISTENT, BOOL, "0"}},
     {"WhiskersDriveSummary", {PERSISTENT, BOOL, "1"}},
     {"WhiskersAutoClip", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersWheelBookmark", {PERSISTENT, BOOL, "1"}},
     {"WhiskersBlindTest", {PERSISTENT, STRING, ""}},
     {"WhiskersSettingsBackup", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSafeStart", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersPhoneSettings", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersShutdownHours", {PERSISTENT, INT, "30"}},
     {"WhiskersHealthPage", {PERSISTENT, BOOL, "1"}},
     // *** what belongs to them ***
     {"WhiskersBrakeTest", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},  // the one-stop brake test, for one drive
