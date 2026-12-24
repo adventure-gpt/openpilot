@@ -10,12 +10,13 @@ from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, open_search
 from openpilot.selfdrive.ui.whiskers.nav_text import display_text
 from openpilot.system.loggerd.config import get_available_bytes
 from openpilot.system.ui.lib.application import FONT_SCALE, FontWeight, gui_app
-from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.multilang import tr, trn
 from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.label import gui_label
 from openpilot.whiskers import theme
+from openpilot.whiskers.drives import count_drives
 
 PADDING = 60
 SMALL_PADDING = 44
@@ -103,25 +104,30 @@ class NavigationCard(Widget):
 
 
 class DrivesCard(Widget):
-  """In the place of comma connect and prime: this build keeps the drives to itself."""
+  """In the place of comma connect and prime: this build keeps the drives to itself. A tap opens them, see drives.py."""
 
   def __init__(self):
     super().__init__()
-    self._free = 0
+    self._free = self._count = 0
+    self._arrow = gui_app.texture("icons/chevron_right.png", 60, 60)
     self.refresh()
 
   def refresh(self) -> None:
     self._free = get_available_bytes(default=0)
+    self._count = count_drives()
 
   def _render(self, rect: rl.Rectangle):
-    theme.card(rect)
+    theme.card(rect, theme.RAISED if self.is_pressed else theme.CARD)
     small = rect.height < 600
     padding = SMALL_PADDING if small else PADDING
     x, width = rect.x + padding, rect.width - 2 * padding
     free = tr("{} GB free").format(round(self._free / 1e9))
+    if self._count:
+      free = trn("{} drive", "{} drives", self._count).format(self._count) + ", " + free
+    rl.draw_texture_v(self._arrow, rl.Vector2(rect.x + rect.width - padding - self._arrow.width, rect.y + padding + 2), theme.CYAN)
     gui_label(rl.Rectangle(x, rect.y + padding - 8, width, 80), tr("Your Drives"), 60 if small else 72, theme.TEXT, FontWeight.BOLD)
     gui_label(rl.Rectangle(x, rect.y + padding + 76, width, 60), free, 40 if small else 48, theme.CYAN, FontWeight.MEDIUM)
-    paragraphs = [tr("They stay on this device until you copy them to a computer. Nothing is sent to comma.")]
+    paragraphs = [tr("Tap to watch them. They stay on this device and your own computer. Nothing is sent to comma.")]
     if not small:
       paragraphs.append(tr("When space runs low, the oldest drives are deleted."))
     draw_paragraphs(paragraphs, x, rect.y + padding + (150 if small else 170), width, 36 if small else 46, rect.y + rect.height - 20)

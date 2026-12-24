@@ -15,6 +15,7 @@ os.environ.update(BIG="1", OFFSCREEN="1", SCALE="1")
 
 import numpy as np
 
+from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
 
@@ -54,11 +55,12 @@ def main(out: Path, map_file: Path) -> None:
   from openpilot.system.ui.lib.text_measure import measure_text_cached
   from openpilot.system.ui.spinner import Spinner
   from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
+  from openpilot.tools.whiskers import fake_drives
   from openpilot.whiskers.setup_status import State, Step
   rl.set_config_flags(rl.ConfigFlags.FLAG_WINDOW_HIDDEN)
   gui_app.init_window("whiskers ui shots", fps=20)
   layout = MainLayout()
-  home = layout._home_layout
+  home, drives = layout._home_layout, layout._drives_layout
   settings = layout._layouts[MainState.SETTINGS]
   whiskers = settings._panels[PanelType.WHISKERS].instance
   pm = messaging.PubMaster(["deviceState", "pandaStates"])
@@ -81,6 +83,14 @@ def main(out: Path, map_file: Path) -> None:
     screen = np.asarray(rl.cpu.screen())[::-1, :, :3]
     assert screen.std() > 5, f"{name} is blank"
     Image.fromarray(screen).save(out / f"{name}.png", compress_level=1)
+
+  def wait_for(what: str, condition):
+    deadline = time.monotonic() + 20
+    while not condition():
+      assert time.monotonic() < deadline, f"still waiting for {what}"
+      next(frames)
+      ui_state.update()
+      time.sleep(0.01)
 
   def check_metrics(*expected: str):
     """What the sidebar says, from top to bottom, and that it fits: between the network's name and the home or flag button, and in its frames."""
@@ -182,6 +192,40 @@ def main(out: Path, map_file: Path) -> None:
   shot_home("home_destination")
   destinations.clear_destination(params)
   shot_home("home_favorite")
+
+  layout.open_drives()
+  wait_for("the empty list", lambda: drives._drives == [])
+  shot("drives_none")
+  layout._set_mode_for_state()
+  fake_drives.add(Path(Paths.log_root()))
+  shot_home("home_drives")
+  layout.open_drives()
+  wait_for("the thumbnails", lambda: drives._drives and len(drives._grid._thumbnails._textures) >= 8)
+  shot("drives")
+  drives._grid._scroll.set_offset(-460)
+  wait_for("the other thumbnails", lambda: len(drives._grid._thumbnails._textures) == len(drives._drives))
+  shot("drives_scrolled")
+  drives._open(drives._drives[1])
+  wait_for("the first picture", lambda: drives._player.playback.frame is not None)
+  wait_for("the drive to play", lambda: drives._player.playback.position > 0.5)
+  shot("drive_playing")
+  drives._player.playback.toggle()
+  drives._player.playback.seek(754.)
+  wait_for("the picture there", lambda: not drives._player.playback._first)
+  shot("drive_paused")
+  drives._open(drives._drives[5])  # longer than an hour
+  wait_for("the first picture", lambda: drives._player.playback.frame is not None)
+  shot("drive_long")
+  playback, started = drives._player.playback, True
+  shot("drive_ends_with_the_road")
+  assert layout._current_mode == MainState.ONROAD and drives._player is None, "the car was switched on, and the drive is still on the screen"
+  playback._thread.join(3)
+  assert not playback._thread.is_alive()
+  layout.open_drives()
+  assert layout._current_mode == MainState.ONROAD, "the drives aren't for while driving"
+  started = False
+  shot("home_after_the_road")
+  assert layout._current_mode == MainState.HOME
 
   set_offroad_alert("Offroad_ExcessiveActuation", True, extra_text="longitudinal")
   home._refresh()

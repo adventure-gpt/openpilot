@@ -131,7 +131,7 @@ class TestScreens(unittest.TestCase):
       run = subprocess.run([sys.executable, os.path.join(BASEDIR, "openpilot/tools/whiskers/ui_shots.py"), out], env=env, capture_output=True, text=True,
                            timeout=120)
       assert run.returncode == 0, run.stderr[-3000:]
-      assert len(list(Path(out).glob("*.png"))) >= 25
+      assert len(list(Path(out).glob("*.png"))) >= 35
 
 
 if __name__ == "__main__":

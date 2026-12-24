@@ -9,6 +9,7 @@ from openpilot.selfdrive.ui.layouts.settings.settings import SettingsLayout, Pan
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.selfdrive.ui.layouts.onboarding import OnboardingWindow
 from openpilot.selfdrive.ui.body.layouts.onroad import BodyLayout
+from openpilot.selfdrive.ui.whiskers.drives import DrivesLayout
 from openpilot.selfdrive.ui.whiskers.onroad import WhiskersRoadView
 
 
@@ -16,6 +17,7 @@ class MainState(IntEnum):
   HOME = 0
   SETTINGS = 1
   ONROAD = 2
+  DRIVES = 3  # WhiskersPilot
 
 
 class MainLayout(Widget):
@@ -32,10 +34,12 @@ class MainLayout(Widget):
     self._home_layout = HomeLayout()
     self._home_body_layout = BodyLayout()
     self._settings_layout = SettingsLayout()
+    self._drives_layout = DrivesLayout()  # WhiskersPilot
     self._layouts: dict[MainState, Widget] = {
       MainState.HOME: self._home_layout,
       MainState.SETTINGS: self._settings_layout,
       MainState.ONROAD: WhiskersRoadView(),  # AugmentedRoadView with the navigation panel
+      MainState.DRIVES: self._drives_layout,
     }
 
     self._sidebar_rect = rl.Rectangle(0, 0, 0, 0)
@@ -61,6 +65,8 @@ class MainLayout(Widget):
                                 open_settings=lambda: self.open_settings(PanelType.TOGGLES))
     self._home_layout._setup_widget.set_open_settings_callback(lambda: self.open_settings(PanelType.FIREHOSE))
     self._settings_layout.set_callbacks(on_close=self._set_mode_for_state)
+    self._home_layout._drives_card.set_click_callback(self.open_drives)  # WhiskersPilot
+    self._drives_layout.set_close_callback(self._set_mode_for_state)
 
     for layout in (self._layouts[MainState.ONROAD], self._home_body_layout):
       layout.set_click_callback(self._on_onroad_clicked)
@@ -106,6 +112,12 @@ class MainLayout(Widget):
     self._settings_layout.set_current_panel(panel_type)
     self._set_current_layout(MainState.SETTINGS)
     self._sidebar.set_visible(False)
+
+  def open_drives(self):
+    """WhiskersPilot. Only while parked, and _handle_onroad_transition ends it when the car is switched on."""
+    if not ui_state.started:
+      self._set_current_layout(MainState.DRIVES)
+      self._sidebar.set_visible(False)
 
   def _on_settings_clicked(self):
     self.open_settings(PanelType.DEVICE)

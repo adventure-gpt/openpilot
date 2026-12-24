@@ -3,6 +3,7 @@ import raylib_nb as rl
 from enum import IntEnum
 from openpilot.common.params import Params
 from openpilot.whiskers import theme
+from openpilot.whiskers.drives import apply_time_zone
 from openpilot.whiskers.policy import FORK_NAME, FORK_VERSION, comma_servers_allowed
 from openpilot.selfdrive.ui.widgets.offroad_alerts import UpdateAlert, OffroadAlert
 from openpilot.selfdrive.ui.widgets.prime import PrimeWidget
@@ -231,6 +232,7 @@ class HomeLayout(Widget):
       self._drives_card.render(self.right_column_rect if ui_state.navigation_enabled else self.content_rect)
 
   def _refresh(self):
+    apply_time_zone(self.params)  # WhiskersPilot
     self._version_text = self._get_version_text()
     self._navigation_card.refresh()
     self._drives_card.refresh()
