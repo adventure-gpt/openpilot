@@ -150,6 +150,9 @@ class TestTool(OpenpilotTestCase):
     assert drive_records.kept() == {B}
     self.run_tool("release", B)
     assert not drive_records.kept()
+    self.run_tool("keep", A)
+    self.run_tool("keep", B)
+    assert "2 drives" in self.run_tool("release", "all") and not drive_records.kept()
     self.run_tool("withhold", B)
     assert not drive_records.may_go_to_comma(f"{B}--0")
     with self.assertRaises(SystemExit):

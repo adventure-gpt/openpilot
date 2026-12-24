@@ -6,7 +6,8 @@ On the 3X, for example with "device.py run" in front:
   python openpilot/tools/whiskers/research.py list                    the presets
   python openpilot/tools/whiskers/research.py set aeb                 use one from the next drive on. "set everyday" puts everything back
   python openpilot/tools/whiskers/research.py drives                  every drive, its mode, its marks and what is missing
-  python openpilot/tools/whiskers/research.py keep last               don't delete it to make room. release undoes that
+  python openpilot/tools/whiskers/research.py keep last               don't delete it to make room
+  python openpilot/tools/whiskers/research.py release all             delete them when their turn comes, once they are copied. Or one drive
   python openpilot/tools/whiskers/research.py withhold last           comma never gets it, even if it was driven with comma's servers on
   python openpilot/tools/whiskers/research.py payload last            what comma gets of it by itself, could ask for, and got
 
@@ -255,6 +256,11 @@ def main() -> int:
   if args.folder:
     os.environ["LOG_ROOT"] = str(Path(args.folder).resolve())
   params = Params()
+  if args.command == "release" and args.drive == "all":
+    for drive in sorted(kept := drive_records.kept()):
+      drive_records.keep(drive, False)
+    print(f"{len(kept)} drives are deleted when their turn comes")
+    return 0
   drive = pick(args.drive) if hasattr(args, "drive") else ""
   match args.command:
     case "show":

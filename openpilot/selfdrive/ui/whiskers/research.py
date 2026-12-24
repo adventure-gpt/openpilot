@@ -128,7 +128,7 @@ class ResearchLayout(Widget):
 
   def _shadow_description(self) -> str:
     text = tr("Driver monitoring stays off: no alerts, no lockout, no slowing. The device only logs what it would have seen and done, to compare it " +
-              "with drives that have it on. The log stays on this device.")
+              "with drives that have it on.")
     if self._params.get_bool("WhiskersShadowDm") and not shadow_dm_enabled(self._params):
       text += " " + (tr("It does nothing while driver monitoring is on.") if driver_monitoring_enabled(self._params) else
                      tr("It does nothing now: it needs the Stock driving model."))
