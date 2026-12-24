@@ -24,9 +24,9 @@ Settings, Whiskers, Drives. All of them are on the 3X.
 
 | Setting | Default | |
 |---|---|---|
-| Your Own Cloud | On | Nothing is sent while this is off |
+| Your Own Cloud | On | Nothing is sent while this is off, or before `pair` |
 | What the Cloud Gets | Small | Small is about 150 MB an hour of driving. Full is more than 10 GB an hour |
-| Cloud over Cellular | On | |
+| Cloud over Cellular | On | An hour of driving is about 150 MB with Small. Turn it off on a small data plan |
 | Back Up Settings (Setup tab) | On | |
 
 The address and the device's token are set from the computer with `cloud_deploy.py pair`. If Tailscale on the 3X runs without a network interface
@@ -106,8 +106,8 @@ deployed server, `cloud.py` sent two simulated drives from the PC, with stand-in
 and listing, playback, download and backup worked. It answers 401 without a token, and not at all on the server's public address.
 
 On the 3X on 2026-12-24: `pair --enable` set it up, `cloudd` started by itself and within 45 seconds a simulated drive of 2.3 minutes and the settings
-backup were on the server, every file with the same hash as on the 3X. It used 1% of a core and 42 MB. The drive was deleted again on both, and the switch
-is off: Settings, Whiskers, Drives, **Your Own Cloud** turns it on, with nothing else to enter.
+backup were on the server, every file with the same hash as on the 3X. It used 1% of a core and 42 MB. The drive was deleted again on both. The switch
+has been on since then, over cellular too: the 3X's first real drives go there by themselves once it is parked.
 
 Still to check: a real drive, its effect on temperature and power over a long upload, and `settings restore`.
 
