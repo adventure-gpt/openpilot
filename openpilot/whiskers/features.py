@@ -122,9 +122,10 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersSideView", Place.SCREEN, tr_noop("Side Window on Your Turn Signal"), tr_noop(
     "Shows the side window as the cabin camera sees it while your turn signal is on. It does not replace looking over your shoulder.")),
   Feature("WhiskersNightScreen", Place.SCREEN, tr_noop("Calm Night Screen"), tr_noop(
-    "In the dark, the screen dims to the speed and the outline after a while without a touch. Every alert, turn or touch brings it back at once.")),
+    "When it is dark, the camera picture fades to a dark screen with the path, the car ahead, your speed and directions. Alerts stay as bright as " +
+    "ever and bring the picture back at once, and so do your turn signal, a turn on your route and a tap on the screen.")),
   Feature("WhiskersLargeText", Place.SCREEN, tr_noop("Larger Text While Driving"), tr_noop(
-    "Bigger speeds, distances and directions on the driving screen.")),
+    "Speeds, distances, directions and alerts on the driving screen are about a quarter larger, where they fit.")),
 
   # *** Navigation ***
   Feature("WhiskersMapInfo", Place.NAVIGATION, tr_noop("Road Details from the Map"), tr_noop(

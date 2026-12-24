@@ -10,6 +10,7 @@ import raylib_nb as rl
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.selfdrive.navigation.route import METERS_PER_DEGREE, RouteTracker, nearest_segment, local_meters
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.whiskers import large_text
 from openpilot.selfdrive.ui.whiskers.map_view import MapView, disc_triangles, pack, stroke_triangles
 from openpilot.selfdrive.ui.whiskers.nav_text import (display_text, format_arrival, format_distance, format_duration, instruction_title,
                                                       route_use_status, turn_note)
@@ -32,6 +33,7 @@ LANE_OFF = rl.Color(110, 144, 164, 255)
 
 MARGIN = 36
 FOOTER_HEIGHT = 176
+LARGE_FOOTER_HEIGHT = 196  # with larger text
 NOTE_HEIGHT = 62
 ICON_SIZE = 130
 MAX_EXTRAPOLATION = 1.5  # seconds past the last fix the marker keeps moving
@@ -121,6 +123,14 @@ class Pose:
     return longitude, latitude, self.bearing, speed
 
 
+def _label(rect: rl.Rectangle, text: str, normal: int, color: rl.Color, weight: FontWeight = FontWeight.NORMAL, **kwargs) -> None:
+  """A label of the panel. With larger text it is larger where that fits, and never smaller than without."""
+  size = large_text.size(normal)
+  if size != normal:
+    size = max(normal, large_text.fit(size, measure_text_cached(gui_app.font(weight), text, size).x, rect.width - 2))
+  gui_label(rect, text, size, color, weight, **kwargs)
+
+
 class NavigationPanel(Widget):
   def __init__(self, map_view: MapView | None = None):
     super().__init__()
@@ -147,16 +157,17 @@ class NavigationPanel(Widget):
       self.pose.update_fix(gps.longitude, gps.latitude, gps.bearingDeg, gps.speed, time.monotonic())
 
   def _render(self, rect: rl.Rectangle):
-    banner_height = self._banner_height(rect)
-    map_rect = rl.Rectangle(rect.x, rect.y + banner_height, rect.width, rect.height - banner_height - FOOTER_HEIGHT)
+    banner_height, footer_height = self._banner_height(rect), LARGE_FOOTER_HEIGHT if large_text.on() else FOOTER_HEIGHT
+    map_rect = rl.Rectangle(rect.x, rect.y + banner_height, rect.width, rect.height - banner_height - footer_height)
     self._draw_map(map_rect)
     self._draw_banner(rl.Rectangle(rect.x, rect.y, rect.width, banner_height))
-    self._draw_footer(rl.Rectangle(rect.x, rect.y + rect.height - FOOTER_HEIGHT, rect.width, FOOTER_HEIGHT))
+    self._draw_footer(rl.Rectangle(rect.x, rect.y + rect.height - footer_height, rect.width, footer_height))
 
   def _banner_height(self, rect) -> int:
+    big = large_text.on()
     if not self.routing:
-      return 190
-    return 250 + (84 if len(ui_state.sm['navInstruction'].lanes) else 0) + (NOTE_HEIGHT if self._turn_note() else 0)
+      return 220 if big else 190
+    return (310 if big else 250) + (84 if len(ui_state.sm['navInstruction'].lanes) else 0) + (NOTE_HEIGHT if self._turn_note() else 0)
 
   @staticmethod
   def _turn_note() -> str:
@@ -167,41 +178,46 @@ class NavigationPanel(Widget):
     pose = self.pose.at(time.monotonic())
     if pose is None:
       rl.draw_rectangle_rec(rect, FOOTER)
-      gui_label(rect, tr("Waiting for GPS"), 50, SOFT, alignment=TextAlignment.CENTER)
+      _label(rect, tr("Waiting for GPS"), 50, SOFT, alignment=TextAlignment.CENTER)
       return
     longitude, latitude, bearing, speed = pose
     self.map_view.draw(rect, longitude, latitude, bearing, speed)
     if not self.map_view.has_roads:
       message = tr("No map tiles") if self.map_view.loader.error else tr("Loading map")
-      gui_label(rl.Rectangle(rect.x, rect.y + 20, rect.width, 60), message, 42, SOFT, alignment=TextAlignment.CENTER)
+      _label(rl.Rectangle(rect.x, rect.y + 20, rect.width, 60), message, 42, SOFT, alignment=TextAlignment.CENTER)
 
   def _draw_banner(self, rect: rl.Rectangle):
     ni = ui_state.sm['navInstruction']
     rl.draw_rectangle_rec(rect, BANNER if self.routing else BANNER_IDLE)
+    big = large_text.on()
     if not self.routing:
       title, detail = self._idle_text()
-      gui_label(rl.Rectangle(rect.x + MARGIN, rect.y + 30, rect.width - 2 * MARGIN, 70), title, 58, WHITE, FontWeight.BOLD)
-      gui_label(rl.Rectangle(rect.x + MARGIN, rect.y + 106, rect.width - 2 * MARGIN, 50), detail, 40, SOFT)
+      _label(rl.Rectangle(rect.x + MARGIN, rect.y + 30, rect.width - 2 * MARGIN, 80 if big else 70), title, 58, WHITE, FontWeight.BOLD)
+      _label(rl.Rectangle(rect.x + MARGIN, rect.y + (128 if big else 106), rect.width - 2 * MARGIN, 60 if big else 50), detail, 40, SOFT)
       return
     draw_maneuver(rl.Rectangle(rect.x + MARGIN, rect.y + 42, ICON_SIZE, ICON_SIZE), ni.maneuverType, ni.maneuverModifier, WHITE)
     x = rect.x + MARGIN + ICON_SIZE + 30
     width = rect.x + rect.width - MARGIN - x
-    gui_label(rl.Rectangle(x, rect.y + 26, width, 100), format_distance(ni.maneuverDistance, ui_state.is_metric), 92, WHITE, FontWeight.BOLD)
+    _label(rl.Rectangle(x, rect.y + 26, width, 124 if big else 100), format_distance(ni.maneuverDistance, ui_state.is_metric), 92, WHITE, FontWeight.BOLD)
     font = gui_app.font(FontWeight.SEMI_BOLD)
     title = instruction_title(ni.maneuverType, ni.maneuverModifier, ni.maneuverPrimaryText)
-    lines = wrap_text(font, title, 50, int(width))
+    # the street's name in two lines, at the largest size up to the wanted one that needs no more
+    size = large_text.size(50)
+    while len(lines := wrap_text(font, title, size, int(width))) > 2 and size > 50:
+      size -= 4
     if len(lines) > 2:
       lines = [lines[0], ' '.join(lines[1:])]
+    top, line_height = (152, 70) if big else (126, 54)
     for i, line in enumerate(lines):
-      gui_label(rl.Rectangle(x, rect.y + 126 + i * 54, width, 54), line, 50, WHITE, FontWeight.SEMI_BOLD)
+      gui_label(rl.Rectangle(x, rect.y + top + i * line_height, width, line_height), line, size, WHITE, FontWeight.SEMI_BOLD)
     if len(lines) == 1 and ni.maneuverSecondaryText:
-      gui_label(rl.Rectangle(x, rect.y + 182, width, 48), display_text(ni.maneuverSecondaryText), 40, SOFT)
+      _label(rl.Rectangle(x, rect.y + (226 if big else 182), width, 62 if big else 48), display_text(ni.maneuverSecondaryText), 40, SOFT)
     if len(ni.lanes):
-      self._draw_lanes(rl.Rectangle(x, rect.y + 246, width, 72), ni.lanes)
+      self._draw_lanes(rl.Rectangle(x, rect.y + (304 if big else 246), width, 72), ni.lanes)
     if note := self._turn_note():
       y = rect.y + rect.height - NOTE_HEIGHT - 10
       rl.draw_circle_v(rl.Vector2(x + 10, y + NOTE_HEIGHT / 2), 10, AMBER)
-      gui_label(rl.Rectangle(x + 36, y, width - 36, NOTE_HEIGHT), note, 42, AMBER, FontWeight.SEMI_BOLD)
+      _label(rl.Rectangle(x + 36, y, width - 36, NOTE_HEIGHT), note, 42, AMBER, FontWeight.SEMI_BOLD)
 
   def _idle_text(self) -> tuple[str, str]:
     status = ui_state.nav_status
@@ -226,21 +242,23 @@ class NavigationPanel(Widget):
     sm = ui_state.sm
     rl.draw_rectangle_rec(rect, FOOTER)
     inner = rect.width - 2 * MARGIN
+    big = large_text.on()
     if self.routing:
       ni = sm['navInstruction']
       arrival = format_arrival(ni.timeRemaining, ui_state.is_metric)
       font = gui_app.font(FontWeight.BOLD)
-      gui_label(rl.Rectangle(rect.x + MARGIN, rect.y + 14, inner, 76), arrival, 66, WHITE, FontWeight.BOLD)
-      x = measure_text_cached(font, arrival, 66).x + 34
+      size = large_text.size(66)
+      gui_label(rl.Rectangle(rect.x + MARGIN, rect.y + 14, inner, 94 if big else 76), arrival, size, WHITE, FontWeight.BOLD)
+      x = measure_text_cached(font, arrival, size).x + 34
       rest = f"{format_duration(ni.timeRemaining)}  •  {format_distance(ni.distanceRemaining, ui_state.is_metric)}"
-      gui_label(rl.Rectangle(rect.x + MARGIN + x, rect.y + 22, inner - x, 66), rest, 48, SOFT)
+      _label(rl.Rectangle(rect.x + MARGIN + x, rect.y + (28 if big else 22), inner - x, 76 if big else 66), rest, 48, SOFT)
     text, following = route_use_status(sm['whiskersModelState'], sm.alive['whiskersModelState'])
     if not self.routing:
       return
-    y = rect.y + 98
+    y = rect.y + (124 if big else 98)
     rl.draw_circle_v(rl.Vector2(rect.x + MARGIN + 10, y + 30), 10, GREEN if following else AMBER)
-    gui_label(rl.Rectangle(rect.x + MARGIN + 36, y, inner - 36, 60), text, 38, GREEN if following else AMBER, FontWeight.MEDIUM,
-              alignment_vertical=TextAlignmentVertical.MIDDLE)
+    _label(rl.Rectangle(rect.x + MARGIN + 36, y, inner - 36, 60), text, 38, GREEN if following else AMBER, FontWeight.MEDIUM,
+           alignment_vertical=TextAlignmentVertical.MIDDLE)
 
   def close(self):
     self.map_view.close()
