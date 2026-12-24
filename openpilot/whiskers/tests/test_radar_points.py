@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from openpilot.common.basedir import BASEDIR
 from openpilot.common.realtime import DT_MDL
 from openpilot.tools.whiskers import radar_read
 from openpilot.tools.whiskers.lead_scenarios import CARD_KPH, CARD_SURE, SETUPS, Scenario, _card, load_card, ncap_points, simulate, sonata, SETUP_NAMES, TYPICAL
@@ -181,6 +182,12 @@ class TestEarlySlowdown(unittest.TestCase):
     self.assertTrue(any(a is not None for a in out[:80]))
     self.assertEqual(set(out[80:]), {None})
     self.assertGreater(COOLDOWN, 10.0)
+
+  def test_only_through_its_setting(self):
+    """In the car it is one of plannerd's slowdowns, which are off by default and only lift off: see whiskers/slowdowns.py"""
+    users = {str(p.relative_to(BASEDIR)) for p in Path(BASEDIR, "openpilot").rglob("*.py") if "early_slowdown import" in p.read_text(errors="ignore")}
+    self.assertEqual(users, {"openpilot/tools/whiskers/radar_check.py", "openpilot/whiskers/tests/test_radar_points.py", "openpilot/whiskers/slowdowns.py",
+                             "openpilot/whiskers/tests/test_early_slowdown.py"})
 
 
 if __name__ == "__main__":
