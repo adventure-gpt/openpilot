@@ -94,7 +94,7 @@ class ResearchLayout(Widget):
                              callback=self._on_last, enabled=lambda: bool(self._drive))
     self._recordings = text_item(lambda: tr("Recordings"), lambda: tr("Incomplete") if self._missing else tr("Complete") if self._drive else tr("None Yet"),
                                  self._recordings_description)
-    self._scroller = Scroller([self._preset, self._comma, *self._uses.values(), self._restart, self._shadow, self._last, self._recordings],
+    self._scroller = Scroller([self._preset, self._comma, self._restart, *self._uses.values(), self._shadow, self._last, self._recordings],
                               line_separator=True, spacing=0)
 
   # *** the mode ***

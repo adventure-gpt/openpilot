@@ -43,11 +43,19 @@ class Colors:
   BORDER_TRANSLUCENT = rl.Color(255, 255, 255, 75)
   HEADER_GRADIENT_START = rl.Color(0, 0, 0, 114)
   HEADER_GRADIENT_END = rl.BLANK
+  TEXT_EDGE = rl.Color(0, 0, 0, 90)  # WhiskersPilot
 
 
 UI_CONFIG = UIConfig()
 FONT_SIZES = FontSizes()
 COLORS = Colors()
+
+
+def draw_edged_text(font: rl.Font, text: str, position: rl.Vector2, size: float, color: rl.Color) -> None:
+  """WhiskersPilot: with a soft dark edge. The header's shade ends about where the unit is, and a white sky begins."""
+  for dx, dy in ((-3, 0), (3, 0), (0, -3), (0, 4)):
+    rl.draw_text_ex(font, text, rl.Vector2(position.x + dx, position.y + dy), size, 0, COLORS.TEXT_EDGE)
+  rl.draw_text_ex(font, text, position, size, 0, color)
 
 
 class HudRenderer(Widget):
@@ -165,9 +173,9 @@ class HudRenderer(Widget):
     speed_y, unit_y = (168, 300) if big else (180, 290)
     speed_text_size = measure_text_cached(self._font_bold, speed_text, size)
     speed_pos = rl.Vector2(rect.x + rect.width / 2 - speed_text_size.x / 2, speed_y - speed_text_size.y / 2)
-    rl.draw_text_ex(self._font_bold, speed_text, speed_pos, size, 0, night.calm_color(COLORS.WHITE, self.calm))
+    draw_edged_text(self._font_bold, speed_text, speed_pos, size, night.calm_color(COLORS.WHITE, self.calm))
 
     unit_text = tr("km/h") if ui_state.is_metric else tr("mph")
     unit_text_size = measure_text_cached(self._font_medium, unit_text, unit_size)
     unit_pos = rl.Vector2(rect.x + rect.width / 2 - unit_text_size.x / 2, unit_y - unit_text_size.y / 2)
-    rl.draw_text_ex(self._font_medium, unit_text, unit_pos, unit_size, 0, night.calm_color(COLORS.WHITE_TRANSLUCENT, self.calm))
+    draw_edged_text(self._font_medium, unit_text, unit_pos, unit_size, night.calm_color(COLORS.WHITE_TRANSLUCENT, self.calm))
