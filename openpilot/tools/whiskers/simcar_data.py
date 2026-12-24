@@ -209,7 +209,7 @@ def steering(out: Path, shard: int, shards: int) -> None:
         fw_names.append(fw)
       firmware.append(np.full(len(a), fw_names.index(fw), dtype=np.int16))
   os.remove(archive)
-  np.savez_compressed(out / f"steering_{shard}.npz", data=np.concatenate(rows), file=np.concatenate(ids), firmware=np.concatenate(firmware),
+  np.savez_compressed(out / f"steering_{shard}.npz", data=np.concatenate(rows), ids=np.concatenate(ids), firmware=np.concatenate(firmware),
                       files=len(files), firmware_names=len(fw_names))
 
 
