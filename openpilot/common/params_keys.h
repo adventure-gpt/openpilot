@@ -207,6 +207,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersOfflineSearch", {PERSISTENT, BOOL, "1"}},
     {"WhiskersFastGps", {PERSISTENT, BOOL, "0"}},
     {"WhiskersVoiceCommands", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersVoiceHeard", {CLEAR_ON_MANAGER_START | DONT_LOG, JSON}},  // the last voice command, from listend to voiced
     {"WhiskersCloud", {PERSISTENT, BOOL, "0"}},
     {"WhiskersCloudVideo", {PERSISTENT, STRING, "small"}},
     {"WhiskersCloudCellular", {PERSISTENT, BOOL, "0"}},

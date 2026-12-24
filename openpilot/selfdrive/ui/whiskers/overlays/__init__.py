@@ -69,6 +69,12 @@ class Zones:
     width = min(900, self.picture.width * 0.6)
     return rl.Rectangle(self.picture.x + (self.picture.width - width) / 2, self.picture.y + self.picture.height - 90, width, 70)
 
+  @property
+  def voice(self) -> rl.Rectangle:
+    """Above the steering bar, between the side windows: the answer to a voice command, for a few seconds."""
+    width = min(820, self.picture.width - 2 * (min(480, self.picture.width * 0.3) + 80))
+    return rl.Rectangle(self.picture.x + (self.picture.width - width) / 2, self.picture.y + self.picture.height - 220, width, 116)
+
 
 class Overlay:
   PARAMS: tuple[str, ...] = ()  # on while any of these settings is
@@ -92,9 +98,11 @@ class Overlays:
     from openpilot.selfdrive.ui.whiskers.overlays.steering_bar import SteeringBar
     from openpilot.selfdrive.ui.whiskers.overlays.stop_ahead import StopAheadSign
     from openpilot.selfdrive.ui.whiskers.overlays.stopped_timer import StoppedTimer
+    from openpilot.selfdrive.ui.whiskers.overlays.voice import VoiceAnswer
     self._params = Params()
     self._frame = 0
-    self.overlays: list[Overlay] = [kind(view) for kind in (SideView, SteeringBar, BlindSpotMarks, LeadMarker, SpeedLimitSign, CarInfo, StopAheadSign,
+    self.overlays: list[Overlay] = [kind(view) for kind in (VoiceAnswer,
+                                                             SideView, SteeringBar, BlindSpotMarks, LeadMarker, SpeedLimitSign, CarInfo, StopAheadSign,
                                                               StoppedTimer)]
     self.signal_pause = SignalPauseBadge(view)
     self.overlays.append(self.signal_pause)

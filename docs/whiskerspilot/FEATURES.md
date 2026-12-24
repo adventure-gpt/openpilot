@@ -62,7 +62,7 @@ comma's servers have rows of their own there.
 | Prefer Roads You Really Take | Uses your own recorded way to a place you often drive to, instead of the router's. The routes stay on your devices. | Off | No | `WhiskersUsualRoutes` |
 | Search Without a Connection | Finds addresses in the map details file on this device when there is no connection or the online search finds nothing. It only knows the houses that OpenStreetMap has. Without such a file it does nothing. | On | No | `WhiskersOfflineSearch` |
 | Faster GPS Start | While parked on Wi-Fi, downloads the orbit data of the GPS satellites from Qualcomm, whose chip is in the 3X, so that the first position comes sooner. Qualcomm sees your internet address, and nothing else is sent. The first time it needs a restart of the device. | Off | No | `WhiskersFastGps` |
-| Voice Commands | Listens for "Whiskers" and a few commands, such as "take me home". Everything is understood on this device, and nothing is kept or sent. | Off | No | `WhiskersVoiceCommands` |
+| Voice Commands | Listens for "Whiskers" and a few commands, such as "take me home", once the recognizer below is downloaded. Everything is understood on this device, and listening keeps and sends nothing. | Off | No | `WhiskersVoiceCommands` |
 
 ## Drives
 

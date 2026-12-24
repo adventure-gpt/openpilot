@@ -528,6 +528,23 @@ def main(out: Path, map_file: Path) -> None:
       for side, point in points.items():
         assert np.abs(screen[point] - colors[side]).max() <= 6, f"{name}: {screen[point]} instead of {colors[side]} at the {side}, {distance} px in"
 
+  def check_voice_answer():
+    """The answer to a voice command, beside the map and on the whole screen."""
+    from openpilot.whiskers.voiced import speech_message
+    speech = messaging.PubMaster(["whiskersSpeech"])
+    params.put_bool("WhiskersVoiceCommands", True, block=True)
+    for i, (name, clips) in enumerate((("navigation", ["heard", "n_1", "n_2", "miles", "to_go", "about", "n_20", "n_5", "minutes"]),
+                                       ("wide", ["heard", "going_home"]))):
+      if name == "wide":
+        destinations.clear_destination(params)
+        ui_state.update_params()
+      shot(f"onroad_voice_{name}", 30)  # the overlays read their settings once a second
+      speech.send("whiskersSpeech", speech_message(i + 1, clips))
+      shot(f"onroad_voice_{name}", 4)
+    params.put_bool("WhiskersVoiceCommands", False, block=True)
+    destinations.set_destination(params, destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego"))
+    ui_state.update_params()
+
   def check_tight_turn():
     """The warning that selfdrived sends, and the note next to the maneuver, with everything that can be around them."""
     from openpilot.selfdrive.ui.onroad import alert_renderer
@@ -786,6 +803,10 @@ def main(out: Path, map_file: Path) -> None:
   shot("route_server_keyboard")
   gui_app.pop_widget()
   navigation._server._set_description_visible(False)
+  navigation._voice_model.item._set_description_visible(True)
+  navigation._scroller.scroll_panel.set_offset(-3000)  # the end of the list, where the voice recognizer is
+  shot("settings_voice_recognizer", 30)
+  navigation._voice_model.item._set_description_visible(False)
   navigation._scroller.scroll_panel.set_offset(0)
 
   open_search(lambda place: None)
@@ -899,6 +920,7 @@ def main(out: Path, map_file: Path) -> None:
   for state, name in states.items():
     check_border(f"onroad_{name}_navigation", state, round(gui_app.width * (1 - PANEL_FRACTION)))
   check_brake_test_alerts("_navigation")
+  check_voice_answer()
   check_tight_turn()
   check_attention("_navigation")
   check_signal_pause("onroad_signal_pause_navigation", round(gui_app.width * (1 - PANEL_FRACTION)), True)

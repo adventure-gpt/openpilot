@@ -14,6 +14,7 @@ from openpilot.selfdrive.navigation.tile_sources import candidates
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, may_type, open_search
 from openpilot.selfdrive.ui.whiskers.feature_items import FeatureItems, FeaturesLayout
+from openpilot.selfdrive.ui.whiskers.voice_row import VoiceModelRow
 from openpilot.selfdrive.ui.whiskers.nav_text import display_text
 from openpilot.selfdrive.ui.whiskers.research import ResearchLayout, ask, comma_state
 from openpilot.selfdrive.ui.whiskers.setup_card import current_status, draw_steps
@@ -77,9 +78,10 @@ class NavigationLayout(Widget):
     self._forget = button_item(lambda: tr("Usual Routes"), lambda: tr("FORGET"),
                                lambda: tr("Deletes the ways that were learned from your drives. Nothing else is deleted."), callback=self._on_forget)
     self._features = FeatureItems(Place.NAVIGATION, self._params)
+    self._voice_model = VoiceModelRow()
     self._scroller = Scroller([self._destination, self._preview, self._phone, *self._favorites.values(), self._recent, self._navigation, self._provider,
                                self._server, self._maps,
-                               *self._features.items.values(), self._forget], line_separator=True, spacing=0)
+                               *self._features.items.values(), self._voice_model.item, self._forget], line_separator=True, spacing=0)
 
   # destination
   def _destination_title(self) -> str:
