@@ -1,4 +1,5 @@
 """The 3X navigation UI: text, what it claims about route following, geometry, and a headless render of every screen."""
+import ast
 import datetime
 import os
 import subprocess
@@ -112,6 +113,18 @@ class TestSettings(unittest.TestCase):
       assert f'"{param}"' in source, param
     shell = (Path(BASEDIR) / "openpilot/selfdrive/ui/layouts/settings/settings.py").read_text()
     assert "PanelType.WHISKERS: PanelInfo(" in shell and "NAVIGATION" not in shell
+
+
+class TestCharacters(unittest.TestCase):
+  def test_the_font_has_what_the_screens_say(self):
+    """Only listed characters are loaded. Any other one is drawn as a question mark, which nothing else notices."""
+    from openpilot.system.ui.lib.application import EXTRA_FONT_CHARS
+    from openpilot.system.ui.lib.multilang import FONT_FALLBACK_LANGUAGES, TRANSLATIONS_DIR, multilang
+    loaded = set(EXTRA_FONT_CHARS).union(*(TRANSLATIONS_DIR.joinpath(f"app_{code}.po").read_text(encoding="utf-8")
+                                           for code in multilang.languages.values() if code not in FONT_FALLBACK_LANGUAGES))
+    for file in (Path(BASEDIR) / "openpilot/selfdrive/ui/whiskers").glob("*.py"):
+      said = {c for node in ast.walk(ast.parse(file.read_text())) if isinstance(node, ast.Constant) and isinstance(node.value, str) for c in node.value}
+      assert not {c for c in said - loaded if not c.isascii()}, file.name
 
 
 class TestArtwork(unittest.TestCase):
