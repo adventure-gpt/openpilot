@@ -79,6 +79,8 @@ class Recorder:
     self.feed((msg.rawAudioData for msg in messaging.drain_sock(self.sock)), now)
 
   def feed(self, chunks, now: float) -> None:
+    if self.sock is None:  # finished: more sound mustn't start the file over
+      return
     try:
       for chunk in chunks:
         if self.file is None:
