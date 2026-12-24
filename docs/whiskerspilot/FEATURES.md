@@ -14,7 +14,7 @@ comma's servers have rows of their own there.
 | Early Slowdown for Stopped Cars | Lifts off gently when the radar sees something standing in your lane and the camera is not sure about it yet. The radar alone never brakes. Needs a radar that reports objects. | Off | No | `WhiskersEarlySlowdown` |
 | Smoother Stops | Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened. | Off | No | `WhiskersSmoothStops` |
 | Learned Steering | Uses a steering model learned from other Sonatas instead of a simple proportion. It stays close to the standard one. | Off | No | `WhiskersLearnedSteering` |
-| Stop if Nobody Answers | When WhiskersPilot asks you to take over and nobody touches the wheel, the pedals or a button for several seconds, it stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. | Off | No | `WhiskersUnansweredStop` |
+| Stop if Nobody Answers | If nobody touches the wheel, a pedal or a button for several seconds while "Are You There?" or the turn too sharp warning asks you to take over, WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. Needs openpilot speed control. | Off | No | `WhiskersUnansweredStop` |
 | Real Distance on the Dash | Tells the car's own display the real distance to the car ahead. Other systems of the car read the same messages, so leave it off until the emergency braking check is done. | Off | No | `WhiskersDashDistance` |
 | Relaxed Follows Farther | The Relaxed driving personality keeps 1.75 seconds to the car ahead. Without this it keeps the same 1.45 seconds as Standard. | Off | No | `WhiskersLongFollow` |
 | Ease Off When Steering Is at Its Limit | In a curve where the car's steering motor already gives all it can and that isn't enough, WhiskersPilot slows down a little. It still asks you to take over. | Off | No | `WhiskersSteerLimitSlowdown` |
@@ -30,7 +30,7 @@ comma's servers have rows of their own there.
 | Green Light Chime | A quiet chime when you stand at a light and the driving model sees that it may go. Look before you drive: it can be wrong. | Off | No | `WhiskersGreenLight` |
 | Car Ahead Has Left | A quiet chime when you stand still and the car in front of you has driven off. | On | No | `WhiskersLeadDeparture` |
 | Rain and Ice | Keeps a longer distance when the wipers have run for a minute, and warns once when it is close to freezing outside. It never makes anything shorter or faster. | On | No | `WhiskersRainIce` |
-| Are You There? | Asks after a long time in which you haven't touched the wheel, a pedal or a button. Touch the wheel to answer. No camera is involved. | Off | No | `WhiskersAttentionCheck` |
+| Are You There? | Asks after a long time engaged in which you haven't touched the wheel, a pedal or a button, and then asks you to take over. Touch the wheel to answer. No camera is involved. | Off | No | `WhiskersAttentionCheck` |
 | Chime Over the Speed Limit | One chime when you have been this much over the speed limit for a few seconds. The limit comes from the map or the car, and either can be wrong. | Off | No | `WhiskersSpeedChime` |
 | Engage and Disengage Chimes | How loud WhiskersPilot tells you that it is on or off. Turning off always makes a sound, and warnings always keep their full volume. | Normal | No | `WhiskersChimeVolume` |
 

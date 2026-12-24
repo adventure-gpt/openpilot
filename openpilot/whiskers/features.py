@@ -61,8 +61,9 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersLearnedSteering", Place.DRIVING, tr_noop("Learned Steering"), tr_noop(
     "Uses a steering model learned from other Sonatas instead of a simple proportion. It stays close to the standard one."), next_drive=True),
   Feature("WhiskersUnansweredStop", Place.DRIVING, tr_noop("Stop if Nobody Answers"), tr_noop(
-    "When WhiskersPilot asks you to take over and nobody touches the wheel, the pedals or a button for several seconds, it stays in the lane and brakes " +
-    "gently to a stop. Any touch ends it. It can't switch on the hazard lights."), next_drive=True),
+    "If nobody touches the wheel, a pedal or a button for several seconds while \"Are You There?\" or the turn too sharp warning asks you to take over, " +
+    "WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. Needs openpilot speed control."),
+    next_drive=True),
   Feature("WhiskersDashDistance", Place.DRIVING, tr_noop("Real Distance on the Dash"), tr_noop(
     "Tells the car's own display the real distance to the car ahead. Other systems of the car read the same messages, so leave it off until the " +
     "emergency braking check is done."), next_drive=True, parked=True),
@@ -93,7 +94,8 @@ FEATURES: tuple[Feature, ...] = (
     "Keeps a longer distance when the wipers have run for a minute, and warns once when it is close to freezing outside. It never makes anything " +
     "shorter or faster."), default=True),
   Feature("WhiskersAttentionCheck", Place.ALERTS, tr_noop("Are You There?"), tr_noop(
-    "Asks after a long time in which you haven't touched the wheel, a pedal or a button. Touch the wheel to answer. No camera is involved."),
+    "Asks after a long time engaged in which you haven't touched the wheel, a pedal or a button, and then asks you to take over. Touch the wheel to " +
+    "answer. No camera is involved."),
     default=0, choices=((0, tr_noop("Off")), (30, tr_noop("30 min")), (60, tr_noop("1 h")), (120, tr_noop("2 h")))),
 
   Feature("WhiskersSpeedChime", Place.ALERTS, tr_noop("Chime Over the Speed Limit"), tr_noop(
