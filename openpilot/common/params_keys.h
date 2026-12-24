@@ -11,7 +11,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"AlwaysOnDM", {PERSISTENT, BOOL}},
     {"AlwaysOnDMLock", {PERSISTENT, BOOL}},
     {"ApiCache_FirehoseStats", {PERSISTENT, JSON}},
-    {"AssistNowToken", {PERSISTENT, STRING}},
+    {"AssistNowToken", {PERSISTENT | DONT_LOG, STRING}},
     {"AthenadPid", {PERSISTENT, INT}},
     {"AthenadUploadQueue", {PERSISTENT, JSON}},
     {"AthenadRecentlyViewedRoutes", {PERSISTENT, STRING}},
@@ -167,15 +167,15 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersResearchSaved", {PERSISTENT, JSON}},  // what its settings were before
     {"WhiskersModelStatus", {CLEAR_ON_MANAGER_START, JSON}},  // last modeld model selection, for settings
     {"MapboxToken", {PERSISTENT | DONT_LOG, STRING}},
-    {"NavFavorites", {PERSISTENT, JSON}},
+    {"NavFavorites", {PERSISTENT | DONT_LOG, JSON}},  // home and work: not in every log, which may go to comma
     {"NavGeocoder", {PERSISTENT, STRING, "auto"}},  // auto | mapbox | photon | nominatim
     {"NavLastPosition", {PERSISTENT | DONT_LOG, JSON}},
-    {"NavRecents", {PERSISTENT, JSON}},
+    {"NavRecents", {PERSISTENT | DONT_LOG, JSON}},
     {"NavRoutingProvider", {PERSISTENT, STRING, "auto"}},  // auto | mapbox | valhalla
     {"NavStatus", {CLEAR_ON_MANAGER_START, JSON}},
     {"NavTilesPath", {PERSISTENT, STRING}},
     {"NavTilesSource", {PERSISTENT, STRING, "auto"}},  // auto | local | http
-    {"NavTilesUrl", {PERSISTENT, STRING}},
+    {"NavTilesUrl", {PERSISTENT | DONT_LOG, STRING}},  // may have a key in it
     {"NavValhallaUrl", {PERSISTENT, STRING, "https://valhalla1.openstreetmap.de"}},
     {"NavWebEnabled", {PERSISTENT, BOOL, "1"}},
     {"NavWebToken", {PERSISTENT | DONT_LOG, STRING}},

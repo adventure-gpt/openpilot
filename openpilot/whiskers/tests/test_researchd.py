@@ -377,6 +377,10 @@ class TestEveryModeRecordsEverything(OpenpilotTestCase):
     params = Params()
     params.put("CarParams", sonata().to_bytes(), block=True)
     params.put_bool("WhiskersDriverMonitoring", True, block=True)
+    private = {"NavFavorites": {"home": {"name": "private"}}, "NavRecents": [{"name": "private"}], "MapboxToken": "private", "AssistNowToken": "private",
+               "NavTilesUrl": "https://example.com/?key=private", "NavWebToken": "private"}
+    for key, value in private.items():
+      params.put(key, value, block=True)
     services = ["can", "sendcan", "carState", "driverStateV2", "driverMonitoringState", "whiskersShadowDriverState", "userBookmark"]
     pm = messaging.PubMaster(services)
     buses = (0, 1, 2, 128, 129, 130, 192)
@@ -405,6 +409,9 @@ class TestEveryModeRecordsEverything(OpenpilotTestCase):
     folder = drive_records.segments(drive)[0]
     rlog = list(LogReader(str(folder / "rlog.zst")))
     kinds = [msg.which() for msg in rlog]
+    settings = {entry.key: bytes(entry.value) for entry in rlog[0].initData.params.entries}
+    assert settings["WhiskersDriverMonitoring"] == b"1", "every setting is in the log"
+    assert {key: settings[key] for key in private} == dict.fromkeys(private, b""), "but no addresses and keys, since comma may get it"
     for service in services[:-1]:
       assert kinds.count(service) == count, service
     logged = {(frame.address, bytes(frame.dat), frame.src) for msg in rlog if msg.which() == "can" for frame in msg.can}
