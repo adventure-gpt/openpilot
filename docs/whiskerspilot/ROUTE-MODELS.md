@@ -69,7 +69,27 @@ Driving adds load it can't see. A route model that takes more than 48 ms for 60 
 
 ## What was measured
 
-@@RESULTS@@
+**No comparison of how the models drive has been run yet**, so nothing here says a newer one is better, and Auto stays as it is.
+
+What is known, from 2026-12-24:
+
+- All three route models and the stock model load and run in ONNX Runtime 1.24.1, with the inputs and outputs above.
+- One rough timing of that, on a desktop CPU with 4 threads, blank pictures, 10 frames, the PC busy with other things: stock 44 ms, standard
+  route model 110 ms, longer memory 81 ms, steering only 87 ms. It says little about the 3X's GPU and should not decide anything.
+- The build finished on a CI machine with the two newer models added. An optional model that fails to compile does not stop a build, so this
+  does not show that they compiled.
+- openpilot's public CI drives have real intersection turns with both cameras (`d545129f3ca90f28`, `376bf99325883932`,
+  `17fc16d840fe9d21`), so route following can be compared without comma5k.
+
+Missing, and how to get it (each is one CI run; they run only when named, so a run of all tests skips them):
+
+| Missing | Run `whiskers-ci.yml` with | Or, on a built checkout |
+|---|---|---|
+| The built models in modeld's own code against their ONNX, time per frame relative to stock | `-f tests="test_model_eval_tinygrad test_model_eval_drive"` | `model_eval.py tinygrad` |
+| Path and speed against what was driven, and against the standard route model | the same run | `model_eval.py drive` |
+| No route, the right route and wrong ones at real turns | `-f tests="test_model_eval_turns"` | `model_eval.py turns` |
+
+The script is `openpilot/tools/whiskers/model_eval.py`; results are printed in the run's log. None of it has run, so it may need fixes.
 
 ## Still open
 
