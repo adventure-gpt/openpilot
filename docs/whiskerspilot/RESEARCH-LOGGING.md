@@ -21,12 +21,13 @@ python openpilot/tools/whiskers/research.py show
 | Factory AEB | `aeb` | WhiskersPilot's gas and brake off. The car's cruise control, radar and emergency braking work | What the healthy system looks like |
 | WhiskersPilot Gas and Brake | `longitudinal` | WhiskersPilot's gas and brake on. On the usual wiring the radar, and with it the emergency braking, is off | The other half of the comparison |
 | Driver Monitoring, Local | `dm` | Driver monitoring and cabin video on, comma off | What driver monitoring records, without comma |
-| Driver Monitoring with comma | `comma` | Driver monitoring on, comma on | What a normal device sends to comma |
+| Driver Monitoring with comma | `comma` | Driver monitoring on, comma on, WhiskersCloud off | What a normal device sends to comma |
 | Shadow Driver Monitoring | `shadow-dm` | Driver monitoring off, but logged; cabin video on; the Stock driving model; comma off | What driver monitoring would have done on your real drives |
 
 - A mode can only be changed while parked, and applies from the next drive. The mode with comma needs a restart, which the screen offers.
 - A mode only touches the settings in its row. Everything else can be combined with it: the recording has what was really set.
 - Everyday puts back what the mode changed, except for what you changed by hand since.
+- Drives go to one place, comma or [WhiskersCloud](CLOUD.md). A mode that turns comma off when it was on turns WhiskersCloud on again.
 - Drives made in any mode but Everyday are **kept**, see below.
 
 ## What each drive records
@@ -99,7 +100,7 @@ turning it off undoes all of that, driver monitoring too. Each can be switched b
 does, and Everyday puts them back. If you turn any on:
 
 - It starts with the next start of WhiskersPilot, and Connect to comma offers one. Turning it off works at once.
-- It needs driver monitoring. If you turn that off, the connection ends too. There is no way around that.
+- It needs driver monitoring. Turning that off in Settings asks first, then turns off both, and new drives go to WhiskersCloud again. There is no way around that.
 - The device registers with comma. comma then knows that it runs WhiskersPilot.
 - **comma gets only drives during which Upload Drives was on from the first to the last second.** Everything from before is marked as never to be uploaded, for good.
   Their servers can't list or fetch the other drives either. `research.py withhold <drive>` takes one back that hasn't been uploaded yet.
@@ -124,10 +125,10 @@ only been tested with a folder in the place of comma's servers (`--copy`).
 
 ### Driver monitoring off, comma on
 
-This connects a device that says openly that driver monitoring is off: the settings, the mode and the missing driver monitoring output are all in the
-logs comma gets. comma's rule is to ban such devices, see [SAFETY.md](../SAFETY.md). A ban would presumably stay when the device runs stock openpilot again.
+This can't be chosen: without driver monitoring WhiskersPilot doesn't connect to comma. comma's rule is to ban devices that do, see
+[SAFETY.md](../SAFETY.md).
 
-**WhiskersPilot doesn't pretend otherwise.** It has no code that invents driver monitoring output or edits what is uploaded, and shadow
+**WhiskersPilot doesn't pretend either.** It has no code that invents driver monitoring output or edits what is uploaded, and shadow
 output goes under its own names, never as the real thing. To see how the two differ, compare a `dm` or `comma` drive with a
 `shadow-dm` one. Nothing has to be sent to comma for that.
 

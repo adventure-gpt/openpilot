@@ -75,6 +75,31 @@ class TestPresets(OpenpilotTestCase):
     choose(self.params, "everyday")
     assert not any(self.params.get_bool(key) for key in ("WhiskersCommaServers", *policy.COMMA_USES))
 
+  def test_the_drives_go_to_one_place(self):
+    """comma or WhiskersCloud, also when a mode begins or ends what the switch under Research does."""
+    def places() -> tuple[bool, bool]:
+      return self.params.get_bool("WhiskersCommaServers"), self.params.get_bool("WhiskersCloud")
+    self.params.put_bool("WhiskersCloud", True, block=True)
+    choose(self.params, "comma")
+    assert places() == (True, False)
+    choose(self.params, "dm")
+    assert places() == (False, True) and self.params.get_bool("WhiskersDriverMonitoring")
+    choose(self.params, "everyday")
+    assert places() == (False, True) and not self.params.get_bool("WhiskersDriverMonitoring")
+
+    comma_servers.connect(self.params)
+    before = self.settings()
+    for name in ("dm", "shadow-dm"):  # which end what the switch began
+      choose(self.params, name)
+      assert places() == (False, True), name
+    choose(self.params, "everyday")
+    assert places() == (True, False) and self.settings() == before
+    comma_servers.disconnect(self.params)
+
+    self.params.put_bool("WhiskersCloud", False, block=True)  # by hand: a mode that has nothing to do with it leaves it off
+    choose(self.params, "shadow-dm")
+    assert places() == (False, False)
+
   def test_not_while_driving(self):
     self.params.put_bool("IsOffroad", False, block=True)
     with self.assertRaises(NotNow):

@@ -307,6 +307,13 @@ class CloudTest(OpenpilotTestCase):
     assert cloud_settings.restore(self.params, saved, calibration=True)[0] == ["CalibrationParams"]
     assert self.params.get("CalibrationParams") == b"\x01\x02\x00\xff"
 
+  def test_settings_backup_in_commas_mode(self):
+    """The cloud is off then because comma gets the drives. A backup that said so would turn it off on a device that isn't with comma."""
+    self.params.put_bool("WhiskersCloud", False, block=True)
+    assert cloud_settings.backup(self.params)["settings"]["WhiskersCloud"] is False
+    self.params.put_bool("WhiskersCommaServers", True, block=True)
+    assert "WhiskersCloud" not in cloud_settings.backup(self.params)["settings"]
+
   def test_restore_writes_only_what_is_listed(self):
     changed, failed = cloud_settings.restore(self.params, {"settings": {"GithubSshKeys": "x", "WhiskersCommaServers": True, "NoSuchSetting": 1,
                                                                        "WhiskersTightTurnAngle": "wrong"}}, calibration=True)

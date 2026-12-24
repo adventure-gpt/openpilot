@@ -28,7 +28,7 @@ def description(feature: Feature) -> str:
 def cloud_note(params: Params) -> str:
   """What WhiskersCloud is doing, or what it still needs."""
   if not on(params, "WhiskersCloud"):
-    return ""
+    return tr("Off because comma's servers are on, in Research.") if params.get_bool("WhiskersCommaServers") else ""
   if not (params.get("WhiskersCloudUrl") and params.get("WhiskersCloudToken")):
     return tr("Nothing is sent yet: it has no address and token.")
   status = params.get("WhiskersCloudStatus")

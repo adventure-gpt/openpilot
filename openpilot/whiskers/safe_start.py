@@ -110,6 +110,8 @@ def standard_settings(params: Params, failures: int) -> list[str]:
   kept, changed = aside(params), {}
   for key in resettable():
     try:
+      if key == "WhiskersCloud" and params.get_bool("WhiskersCommaServers"):
+        continue  # off because comma gets the drives, and comma's servers stay as they are
       default = params.get_default_value(key)
       path = Path(params.get_param_path(key))
       raw = path.read_bytes() if path.is_file() else None

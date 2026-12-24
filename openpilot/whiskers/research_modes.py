@@ -25,17 +25,19 @@ class Preset:
 
 
 EVERY_USE: dict[str, bool | str] = dict.fromkeys(COMMA_USES, True)  # of comma's servers, as stock openpilot does
+CLOUD_BACK: dict[str, bool | str] = {"WhiskersCloud": True}  # also set by a preset that ends comma's servers, as their switch does
 PRESETS: dict[str, Preset] = {
   EVERYDAY: Preset("Everyday", "Your own settings. Everything is recorded, and the oldest drives make room for new ones."),
   "aeb": Preset("Factory AEB", "The car keeps its own cruise control, radar and emergency braking. WhiskersPilot only steers.",
                 {"AlphaLongitudinalEnabled": False}),
   "longitudinal": Preset("WhiskersPilot Gas and Brake", "WhiskersPilot controls the speed. On the usual wiring the car's own emergency braking is off.",
                          {"AlphaLongitudinalEnabled": True}),
-  "dm": Preset("Driver Monitoring, Local", "The standard driver monitoring, with the cabin camera's video. Nothing leaves the device.",
+  "dm": Preset("Driver Monitoring, Local", "The standard driver monitoring, with the cabin camera's video. Nothing goes to comma.",
                {"WhiskersDriverMonitoring": True, "RecordFront": True, "WhiskersShadowDm": False, "WhiskersCommaServers": False}),
-  "comma": Preset("Driver Monitoring with comma", "The standard driver monitoring, connected to comma's servers. Drives made with it are uploaded to comma.",
-                  {"WhiskersDriverMonitoring": True, "WhiskersShadowDm": False, "WhiskersCommaServers": True} | EVERY_USE),
-  "shadow-dm": Preset("Shadow Driver Monitoring", "Driver monitoring stays off. What it would have seen and done is only logged, on this device.",
+  "comma": Preset("Driver Monitoring with comma",
+                  "The standard driver monitoring, connected to comma's servers. Drives go to comma instead of WhiskersCloud.",
+                  {"WhiskersDriverMonitoring": True, "WhiskersShadowDm": False, "WhiskersCommaServers": True, "WhiskersCloud": False} | EVERY_USE),
+  "shadow-dm": Preset("Shadow Driver Monitoring", "Driver monitoring stays off. What it would have seen and done is only logged.",
                       {"WhiskersDriverMonitoring": False, "WhiskersShadowDm": True, "RecordFront": True, "WhiskersDrivingModel": STOCK,
                        "WhiskersCommaServers": False}),
 }
@@ -64,7 +66,7 @@ def _put(params: Params, key: str, value) -> None:
 def _put_back(params: Params) -> None:
   """Undo the preset in use, except for what was changed by hand since."""
   saved = params.get(SAVED)
-  settings = PRESETS[current(params)].settings
+  settings = CLOUD_BACK | PRESETS[current(params)].settings
   for key, before in (saved if isinstance(saved, dict) else {}).items():
     if key in settings and params.get(key) == settings[key]:
       _put(params, key, before)
@@ -81,9 +83,12 @@ def choose(params: Params, name: str) -> None:
   preset = PRESETS[name]
   _put_back(params)
   if name != EVERYDAY:
-    params.put(SAVED, {key: params.get(key) for key in preset.settings}, block=True)  # first, so that a power cut can't lose them
+    settings = preset.settings
+    if settings.get("WhiskersCommaServers") is False and params.get_bool("WhiskersCommaServers"):
+      settings = CLOUD_BACK | settings
+    params.put(SAVED, {key: params.get(key) for key in settings}, block=True)  # first, so that a power cut can't lose them
     params.put(PRESET, name, block=True)
-    for key, value in preset.settings.items():
+    for key, value in settings.items():
       _put(params, key, value)
   cloudlog.event("whiskers_research_preset", preset=name)
 

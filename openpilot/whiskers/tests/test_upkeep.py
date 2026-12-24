@@ -136,6 +136,14 @@ time.sleep(5)
       assert self.params.get("WhiskersFailedStarts") == 0
     self.assert_changed()
 
+  def test_the_drives_still_go_to_one_place(self):
+    params = Params()
+    params.put_bool("WhiskersCloud", False, block=True)
+    params.put_bool("WhiskersCommaServers", True, block=True)
+    assert "WhiskersCloud" not in safe_start.standard_settings(params, 3) and params.get("WhiskersCloud") is False
+    params.put_bool("WhiskersCommaServers", False, block=True)
+    assert "WhiskersCloud" in safe_start.standard_settings(params, 3) and params.get("WhiskersCloud") is True
+
   def test_empty_defaults_are_no_change(self):
     """manager writes the default of a setting that is a text without one as an empty file. That isn't a choice anybody made."""
     for key in CHANGED:

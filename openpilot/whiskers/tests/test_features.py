@@ -29,6 +29,8 @@ OFF = {"WhiskersMapCurves", "WhiskersEarlySlowdown", "WhiskersLearnedSteering", 
 class TestList(OpenpilotTestCase):
   def test_defaults(self):
     params = Params()
+    for param, default in new_defaults.ALSO.items():
+      assert params.get_default_value(param) == default, param
     for feature in FEATURES:
       default = params.get_default_value(feature.param)  # manager writes "" as an empty file, which reads as none: it has no default instead
       assert ("" if default is None else default) == feature.default, f"{feature.param}: params_keys.h and features.py don't agree"
@@ -74,9 +76,26 @@ class TestNewDefaults(OpenpilotTestCase):
     params.put("WhiskersSpeedChime", 10, block=True)  # chosen
     assert set(new_defaults.follow(params)) == set(new_defaults.BEFORE) - {"WhiskersSpeedChime"}
     assert params.get("WhiskersSpeedChime") == 10
-    assert all(params.get(param) == features.BY_PARAM[param].default for param in new_defaults.BEFORE if param != "WhiskersSpeedChime")
+    now = {feature.param: feature.default for feature in FEATURES} | new_defaults.ALSO
+    assert all(params.get(param) == now[param] for param in new_defaults.BEFORE if param != "WhiskersSpeedChime")
     params.put_bool("WhiskersNightScreen", False, block=True)
     assert not new_defaults.follow(params) and params.get("WhiskersNightScreen") is False, "turned off since, so it stays off"
+
+  def test_one_that_was_left_out_at_first(self):
+    """Stronger Emergency Braking is on by default since the day before the others, and devices had written down the others already."""
+    params = Params()
+    params.put(new_defaults.PARAM, {feature.param: feature.default for feature in FEATURES}, block=True)
+    params.put_bool("WhiskersStrongBraking", False, block=True)
+    params.put_bool("WhiskersNightScreen", False, block=True)
+    assert new_defaults.follow(params) == ["WhiskersStrongBraking"] and params.get("WhiskersStrongBraking") is True
+    params.put_bool("WhiskersStrongBraking", False, block=True)
+    assert not new_defaults.follow(params) and params.get("WhiskersStrongBraking") is False, "turned off since, so it stays off"
+
+  def test_the_cloud_stays_off_while_comma_gets_the_drives(self):
+    params = Params()
+    params.put_bool("WhiskersCloud", False, block=True)
+    params.put_bool("WhiskersCommaServers", True, block=True)
+    assert not new_defaults.follow(params) and params.get("WhiskersCloud") is False
 
   def test_the_next_change(self):
     params = Params()
@@ -96,7 +115,7 @@ class TestNewDefaults(OpenpilotTestCase):
     params = Params()
     params.put_bool("WhiskersLargeText", False, block=True)
     manager.manager_init()
-    assert params.get("WhiskersLargeText") is True and set(params.get(new_defaults.PARAM)) == set(features.BY_PARAM)
+    assert params.get("WhiskersLargeText") is True and set(params.get(new_defaults.PARAM)) == {*features.BY_PARAM, *new_defaults.ALSO}
 
 
 class TestProcesses(OpenpilotTestCase):

@@ -30,14 +30,14 @@ from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.widgets.list_view import button_item, multiple_button_item, text_item, toggle_item
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
-from openpilot.whiskers import theme
+from openpilot.whiskers import comma_servers, theme
 from openpilot.whiskers.car_state import has_blind_spot_sensors
 from openpilot.whiskers.features import Place
 from openpilot.whiskers.hard_brake import can_brake_harder
 from openpilot.whiskers.lane_change import turn_signals_supported
 from openpilot.whiskers.model_guard import ModelGuard
 from openpilot.whiskers.models import KNAV, KNAV_MEMORY, KNAV_STEER, MODES, STOCK, normalize_mode
-from openpilot.whiskers.policy import FORK_NAME, FORK_VERSION, comma_uses_chosen
+from openpilot.whiskers.policy import FORK_NAME, FORK_VERSION
 
 PROVIDERS = ("auto", "valhalla", "mapbox")
 RESTART = tr_noop("Applies from the next drive.")
@@ -332,10 +332,13 @@ class DrivingLayout(Widget):
 
   def _on_dm(self, state: bool):
     def apply():
-      self._params.put_bool("WhiskersDriverMonitoring", state, block=True)
+      if state or not self._params.get_bool("WhiskersCommaServers"):
+        self._params.put_bool("WhiskersDriverMonitoring", state, block=True)
+      else:
+        comma_servers.disconnect(self._params)
       ui_state.update_params()
-    if not state and comma_uses_chosen(self._params):
-      ask(tr("comma requires driver monitoring. Without it, this device stops using comma's servers at once. Turn it off?"), tr("Turn Off"), apply,
+    if not state and self._params.get_bool("WhiskersCommaServers"):
+      ask(tr("comma requires driver monitoring. Turn both off? Your new drives then go to WhiskersCloud again."), tr("Turn Off Both"), apply,
           lambda: self._dm.action_item.set_state(True))
     else:
       apply()

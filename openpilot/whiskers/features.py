@@ -169,13 +169,14 @@ FEATURES: tuple[Feature, ...] = (
   # *** Drives ***
   Feature("WhiskersCloud", Place.DRIVES, tr_noop("Your Own Cloud"), tr_noop(
     "Copies your drives to your own WhiskersCloud server while the car is parked. Nothing goes to comma. It needs an address and a token, see " +
-    "docs/whiskerspilot/CLOUD.md."), default=True),
+    "docs/whiskerspilot/CLOUD.md."), default=True, untried=False),
   Feature("WhiskersCloudVideo", Place.DRIVES, tr_noop("What the Cloud Gets"), tr_noop(
-    "Auto: full on an unmetered home network, small on cellular or a metered/phone hotspot. Small is the short log and the small road video, " +
-    "about 150 MB an hour. Full adds the full logs and videos, more than 10 GB an hour; the server only has room for the newest hour or two."),
-    default="auto", choices=(("auto", tr_noop("Auto")), ("small", tr_noop("Small")), ("full", tr_noop("Full")))),
+    "Auto: full on unmetered Wi-Fi, such as at home, and small on cellular, metered Wi-Fi or a phone's hotspot. Small is the short log and the " +
+    "small road video, about 150 MB an hour. Full adds the full logs and videos, over 10 GB an hour; the server only has room for the newest hour or two."),
+    default="auto", choices=(("auto", tr_noop("Auto")), ("small", tr_noop("Small")), ("full", tr_noop("Full"))), untried=False),
   Feature("WhiskersCloudCellular", Place.DRIVES, tr_noop("Cloud over Cellular"), tr_noop(
-    "Also copies while the device has no Wi-Fi. This can use a lot of data."), default=True, untried=False),
+    "Also copies while the device has no Wi-Fi: about 150 MB for each hour of driving. If you choose Full above, it is more than 10 GB."),
+    default=True, untried=False),
   Feature("WhiskersBookmarkNotes", Place.DRIVES, tr_noop("Spoken Notes"), tr_noop(
     "After you tap the flag, a tone sounds and the next 20 seconds of sound are kept with the drive as a note, also while microphone recording is " +
     "off. Everybody in the car can be heard on it."), next_drive=True),

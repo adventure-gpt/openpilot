@@ -11,24 +11,27 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers.features import FEATURES, Value
 
 PARAM = "WhiskersDefaults"  # the defaults that this device has followed so far
-# what changed on 2026-12-24, before anything was written down
+ALSO: dict[str, Value] = {"WhiskersStrongBraking": True}  # those that aren't in features.py
+# what changed on 2026-12-23 and 24, before anything was written down
 BEFORE: dict[str, Value] = {
   "WhiskersSmoothStops": False, "WhiskersLongFollow": False, "WhiskersGreenLight": False, "WhiskersAttentionCheck": 0, "WhiskersSpeedChime": 0,
   "WhiskersSteeringBar": False, "WhiskersStoppedTimer": False, "WhiskersNightScreen": False, "WhiskersLargeText": False,
-  "WhiskersCloud": False, "WhiskersCloudCellular": False, "WhiskersCloudVideo": "small",
+  "WhiskersCloud": False, "WhiskersCloudCellular": False, "WhiskersCloudVideo": "small", "WhiskersStrongBraking": False,
 }
 
 
 def follow(params: Params) -> list[str]:
   """The settings that were changed."""
   known = params.get(PARAM)
-  known = known if isinstance(known, dict) else BEFORE
-  defaults = {feature.param: feature.default for feature in FEATURES}
+  known = BEFORE | (known if isinstance(known, dict) else {})
+  defaults = {feature.param: feature.default for feature in FEATURES} | ALSO
   changed = [param for param, default in defaults.items() if known.get(param, default) != default and params.get(param) == known[param]]
+  if "WhiskersCloud" in changed and params.get_bool("WhiskersCommaServers"):
+    changed.remove("WhiskersCloud")  # off because comma gets the drives: it comes back on with comma's switch
   for param in changed:
     params.put(param, defaults[param], block=True)
   if changed:
     cloudlog.event("whiskers_new_defaults", settings=changed)
-  if known != defaults:
+  if params.get(PARAM) != defaults:
     params.put(PARAM, defaults, block=True)
   return changed

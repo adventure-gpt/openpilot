@@ -65,7 +65,10 @@ def install_of(params: Params) -> str | None:
 
 
 def backup(params: Params, private: bool = False, secrets: bool = False) -> dict:
-  data: dict = {"format": 1, "settings": _read(params, (*names(), CALIBRATION))}
+  keys = [*names(), CALIBRATION]
+  if params.get_bool("WhiskersCommaServers"):
+    keys.remove("WhiskersCloud")  # off because comma gets the drives, and that isn't in a backup
+  data: dict = {"format": 1, "settings": _read(params, keys)}
   if private:
     data["private"] = _read(params, PRIVATE)
     data["install"] = install_of(params)

@@ -120,10 +120,9 @@ def check_research(params: Params, whiskers, shot) -> None:
   assert settings() == (True, True)
   driving._on_dm(False)
   answer(True)
-  assert settings() == (True, False) and not policy.comma_servers_allowed(params), "driver monitoring off, comma off"
-  research._on_comma(True)  # with driver monitoring already on it asks something else
-  answer(False)
-  params.put_bool("WhiskersDriverMonitoring", True, block=True)
+  assert settings() == (False, False) and not policy.comma_servers_allowed(params), "driver monitoring off, comma off"
+  assert params.get_bool("WhiskersCloud"), "and the drives go to WhiskersCloud again"
+  params.put_bool("WhiskersDriverMonitoring", True, block=True)  # already on, it asks something else
   research._on_comma(True)
   shot("research_comma_monitoring_on")
   answer(True)
@@ -133,10 +132,10 @@ def check_research(params: Params, whiskers, shot) -> None:
   params.remove(comma_servers.ACTIVE)  # as manager does
 
   use("Driver Monitoring with comma")
-  assert settings() == (True, True) and policy.comma_uses_chosen(params) == set(policy.COMMA_USES)
+  assert settings() == (True, True) and policy.comma_uses_chosen(params) == set(policy.COMMA_USES) and not params.get_bool("WhiskersCloud")
   answer(False)  # to the restart
   use("Factory AEB")
-  assert settings() == (False, False) and current(params) == "aeb"
+  assert settings() == (False, False) and current(params) == "aeb" and params.get_bool("WhiskersCloud")
   drive_records.write("00000001--0123456789", {"mode": {}, "missing": {"3": ["rlog.zst"]}})
   research.show_event()
   research._on_last()

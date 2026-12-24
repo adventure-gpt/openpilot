@@ -285,6 +285,12 @@ def check_comma(stage) -> None:
     shot(f"comma_whiskers_{tab.name.lower()}")
     if hasattr(layout, "_scroller"):
       pages(stage, f"comma_whiskers_{tab.name.lower()}", layout, tab in (WhiskersTab.RESEARCH, WhiskersTab.SETUP))
+  stage.whiskers.set_tab(WhiskersTab.DRIVES)
+  cloud = stage.whiskers.tabs[WhiskersTab.DRIVES]._features.items["WhiskersCloud"]
+  cloud._set_description_visible(True)
+  assert "Off because comma's servers are on" in cloud.description and not params.get_bool("WhiskersCloud")
+  shot("comma_whiskers_drives_cloud", 12)
+  cloud._set_description_visible(False)
   buttons = [info.button_rect for info in stage.settings._panels.values()]
   assert len(buttons) == 7 and all(b.height >= 90 and b.y + b.height <= gui_app.height - 40 for b in buttons), "the settings list is cramped"
   from openpilot.selfdrive.ui.layouts.settings.device import DeviceLayout
