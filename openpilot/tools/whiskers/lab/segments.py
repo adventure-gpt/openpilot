@@ -1,4 +1,4 @@
-"""Segments for the lab: comma5k (Hugging Face) or your own drives labelled by openpilot.distill's localizer.
+"""Segments for the lab: comma5k (Hugging Face) or your own drives labeled by openpilot.distill's localizer.
 
 Both have the same layout: <segment>/{fcamera.hevc,ecamera.hevc,rlog.zst,frame_info.safetensors,localizer.safetensors}.
 comma5k is under the "comma-av-dataset" license: development use only, and results computed on it are confidential.

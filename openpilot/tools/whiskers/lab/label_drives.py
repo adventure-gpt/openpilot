@@ -199,7 +199,7 @@ def main() -> int:
     except ValueError as e:
       failed += 1
       print(f"{rlog.parent.name}: {e}")
-  print(f"{done} labelled, {failed} skipped")
+  print(f"{done} labeled, {failed} skipped")
   return 0
 
 

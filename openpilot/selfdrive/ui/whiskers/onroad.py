@@ -7,6 +7,7 @@ from openpilot.cereal import log
 from openpilot.selfdrive.ui.onroad.augmented_road_view import AugmentedRoadView
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers.nav_panel import BANNER, NavigationPanel, draw_maneuver
+from openpilot.selfdrive.ui.whiskers.overlays import Overlays
 from openpilot.system.ui.lib.application import MousePos
 
 PANEL_FRACTION = 0.42
@@ -22,6 +23,7 @@ class WhiskersRoadView(AugmentedRoadView):
   def __init__(self):
     super().__init__()
     self.navigation = NavigationPanel()
+    self.overlays = Overlays(self)
     self.hidden = False
     self._had_destination = False
     self._panel_rect: rl.Rectangle | None = None
@@ -52,6 +54,9 @@ class WhiskersRoadView(AugmentedRoadView):
       self.navigation._update_state()  # keep the route and pose current while hidden
       if self.available and ui_state.started and ui_state.sm['selfdriveState'].alertSize == log.SelfdriveState.AlertSize.none:
         self._draw_button(rect)  # never on top of an alert
+
+  def _render_overlays(self, rect: rl.Rectangle):
+    self.overlays.render(rect)
 
   @staticmethod
   def _critical_alert() -> bool:

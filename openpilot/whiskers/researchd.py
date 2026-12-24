@@ -9,6 +9,7 @@ It only listens. Nothing that drives reads what it publishes, and selfdrived goe
 """
 from __future__ import annotations
 
+import json
 import os
 import time
 from collections.abc import Iterable
@@ -28,7 +29,7 @@ from openpilot.common.time_helpers import system_time_valid
 from openpilot.selfdrive.navigation.tight_turns import angle_limit
 from openpilot.selfdrive.pandad import can_capnp_to_list
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
-from openpilot.whiskers import drive_records
+from openpilot.whiskers import drive_records, features
 from openpilot.whiskers.factory_aeb import FactoryAeb, understood
 from openpilot.whiskers.models import normalize_mode
 from openpilot.whiskers.policy import FORK_VERSION, comma_servers_allowed, driver_monitoring_enabled, shadow_dm_enabled
@@ -82,6 +83,7 @@ def fill_mode(m, params: Params, CP) -> None:
   m.recordCabin = params.get_bool("RecordFront")
   m.recordAudio = params.get_bool("RecordAudio")
   m.tightTurnAngle = round(angle_limit(params))
+  m.features = json.dumps(features.settings(params), sort_keys=True)
 
 
 def fill_state(s, params: Params, CP, sm, factory_aeb: str) -> None:
@@ -110,6 +112,11 @@ def fill_state(s, params: Params, CP, sm, factory_aeb: str) -> None:
   s.clockSet = system_time_valid()
 
 
+def one_by_one(mode: dict) -> dict:
+  """With each feature as an entry of its own, so that the history says which one was changed."""
+  return {key: value for key, value in mode.items() if key != "features"} | json.loads(mode.get("features") or "{}")
+
+
 class Record:
   """The JSON next to the drive."""
 
@@ -128,7 +135,7 @@ class Record:
     """What changed in the mode. Until the car is recognized it isn't known yet, so that isn't a change."""
     changes = []
     if self.mode is not None:
-      for kind, before, after in (("mode", self.mode, mode), ("state", self.state, state)):
+      for kind, before, after in (("mode", one_by_one(self.mode), one_by_one(mode)), ("state", self.state, state)):
         for key in sorted(before.keys() | after.keys()):
           if before.get(key) != after.get(key) and key not in WANDERS and not (kind == "state" and before.get(key) in NOT_KNOWN_YET):
             self.changed = True
