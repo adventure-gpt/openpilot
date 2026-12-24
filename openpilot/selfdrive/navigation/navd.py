@@ -110,7 +110,8 @@ class RouteEngine:
   def record_drive(self, gps):
     """WhiskersPilot: for the usual routes. Nothing that goes wrong with it may reach the route."""
     try:
-      if self.sm.frame % POSITION_SAVE_PERIOD == 0 or self.sm.frame <= 1:
+      # while there is none, every second, so that the last drive is filed before the first route asks for it
+      if self.recorder is None or self.sm.frame % POSITION_SAVE_PERIOD == 0:
         on = features.on(self.params, "WhiskersUsualRoutes")
         self.recorder = (self.recorder or usual_routes.TripRecorder()) if on else None
       if self.recorder is not None:

@@ -32,6 +32,7 @@ class RoadInfoDaemon:
     self.on_route = False
     self.result: tuple[int, list[Item]] = (0, [])  # (the route it is about, what was found)
     self.generation = 0
+    self.index: tuple[int, RouteIndex | None] = (0, None)  # the worker's, made once for each route
     self.wake = threading.Event()
 
   def update(self, sm) -> None:
@@ -57,7 +58,9 @@ class RoadInfoDaemon:
   def look(self) -> None:
     """One round of the worker."""
     generation, route, position, progress = self.generation, self.route, self.position, self.progress
-    index = RouteIndex(route) if len(route) >= 2 else None
+    if self.index[0] != generation:
+      self.index = (generation, RouteIndex(route) if len(route) >= 2 else None)
+    index = self.index[1]
     if position is None and index is None:
       return
     self.result = (generation, self.info.lookup(index, position, progress))

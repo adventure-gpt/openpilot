@@ -255,6 +255,7 @@ class RouteIndex:
     self.points, self.distance = densify(route, 20.0)
     self.origin = self.points[0]
     self.local = local_meters(self.points, self.origin)
+    self.low, self.high = self.points.min(axis=0) - 0.01, self.points.max(axis=0) + 0.01  # about 1 km around the route
     self.cells: dict[tuple[int, int], list[int]] = {}
     for i, cell in enumerate(map(tuple, np.floor(self.local / self.CELL).astype(int).tolist())):
       self.cells.setdefault(cell, []).append(i)
@@ -280,6 +281,8 @@ class RouteIndex:
 
   def match(self, zone: WorkZone) -> tuple[float, float, int] | None:
     """(start, end, index) of a work zone on the route, or None when it is on another road or for the other direction."""
+    if (zone.path.max(axis=0) < self.low).any() or (zone.path.min(axis=0) > self.high).any():
+      return None  # most of a state's work zones are nowhere near
     path, at = densify(zone.path, 25.0)
     hits = self.nearest(path)
     if not hits:
