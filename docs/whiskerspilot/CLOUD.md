@@ -11,8 +11,8 @@ It has been tried with simulated drives. Nothing from a real drive has gone to i
   (`qcamera`). With **What the Cloud Gets** on Full, the full logs (`rlog`) and full-size videos, the cabin camera's too, follow after everything small.
 - Only over Wi-Fi, unless **Cloud over Cellular** is on. A Wi-Fi network marked as metered counts as cellular.
 - It stops when the car is started and goes on later where it was. It never deletes or changes anything on the 3X.
-- With **Back Up Settings** on (the default), your settings, favorites and camera calibration go along. Keys, tokens, SSH access, and the choices
-  about comma's servers and driver monitoring don't.
+- With **Back Up Settings** on (the default), your settings and camera calibration go along. Favorites, places, keys, tokens, SSH access, and the
+  choices about comma's servers and driver monitoring don't; favorites and places are in the copies on your computer, see [UPKEEP.md](UPKEEP.md).
 
 The viewer, on a phone or computer: the drives with date, length and a picture; a player with the bookmarks, warnings and hard braking on its timeline;
 the drive's track, if the record or report has one (no map behind it: nothing is loaded from anywhere); the drive report; downloads; **Keep** and
