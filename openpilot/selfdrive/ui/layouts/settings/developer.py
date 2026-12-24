@@ -24,8 +24,7 @@ DESCRIPTIONS = {
   ),
   'alpha_longitudinal': tr_noop(
     "<b>WARNING: WhiskersPilot longitudinal control is in alpha for this car and may disable Automatic Emergency Braking (AEB).</b><br><br>" +
-    "On this car, WhiskersPilot defaults to the car's built-in ACC instead of WhiskersPilot's longitudinal control. " +
-    "Enable this to switch to WhiskersPilot longitudinal control. " +
+    "On, as it is by default: WhiskersPilot works the gas and brakes. Off: the car's built-in ACC does, and WhiskersPilot only steers. " +
     "Changing this setting will restart WhiskersPilot if the car is powered on."
   ),
   # WhiskersPilot

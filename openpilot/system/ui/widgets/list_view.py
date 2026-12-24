@@ -109,9 +109,13 @@ class ButtonAction(ItemAction):
       text_width = measure_text_cached(self._font, value_text, ITEM_TEXT_FONT_SIZE).x
       # round up so the width survives float32 storage in rl.Rectangle, otherwise the
       # value label can come out a fraction of a pixel too narrow and get elided
-      return math.ceil(text_width) + BUTTON_WIDTH + TEXT_PADDING
+      return math.ceil(text_width) + self._button_width() + TEXT_PADDING
     else:
-      return BUTTON_WIDTH
+      return self._button_width()
+
+  def _button_width(self) -> float:
+    """WhiskersPilot: wider for a longer word, which would touch the button's ends."""
+    return max(BUTTON_WIDTH, math.ceil(measure_text_cached(gui_app.font(BUTTON_FONT_WEIGHT), self.text, BUTTON_FONT_SIZE).x) + 80)
 
   def set_touch_valid_callback(self, touch_callback: Callable[[], bool]) -> None:
     super().set_touch_valid_callback(touch_callback)
@@ -134,12 +138,13 @@ class ButtonAction(ItemAction):
   def _render(self, rect: rl.Rectangle) -> bool:
     self._button.set_text(self.text)
     self._button.set_enabled(_resolve_value(self.enabled))
-    button_rect = rl.Rectangle(rect.x + rect.width - BUTTON_WIDTH, rect.y + (rect.height - BUTTON_HEIGHT) / 2, BUTTON_WIDTH, BUTTON_HEIGHT)
+    button_width = self._button_width()
+    button_rect = rl.Rectangle(rect.x + rect.width - button_width, rect.y + (rect.height - BUTTON_HEIGHT) / 2, button_width, BUTTON_HEIGHT)
     self._button.render(button_rect)
 
     value_text = self.value
     if value_text:
-      value_rect = rl.Rectangle(rect.x, rect.y, rect.width - BUTTON_WIDTH - TEXT_PADDING, rect.height)
+      value_rect = rl.Rectangle(rect.x, rect.y, rect.width - button_width - TEXT_PADDING, rect.height)
       gui_label(value_rect, value_text, font_size=ITEM_TEXT_FONT_SIZE, color=ITEM_TEXT_VALUE_COLOR,
                 font_weight=FontWeight.NORMAL, alignment=TextAlignment.LEFT,
                 alignment_vertical=TextAlignmentVertical.MIDDLE)

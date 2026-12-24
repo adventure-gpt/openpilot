@@ -48,7 +48,7 @@ class CarInfo(Overlay):
     wide = text_size(value, 48).x
     box = rl.Rectangle(zone.x + zone.width - wide - 36, y, wide + 36, 54)
     plate(box)
-    text(value, box.x + 18, y + 3, 48, ICE if celsius <= FREEZING else theme.TEXT)
+    text(value, box.x + 18, y - 3, 48, ICE if celsius <= FREEZING else theme.TEXT)
 
   def _draw_tires(self, zone: rl.Rectangle, y: float, low: list[bool], pressures: list[float]) -> None:
     """The car seen from above, each wheel with its pressure, the low ones in color. pressures may be empty."""

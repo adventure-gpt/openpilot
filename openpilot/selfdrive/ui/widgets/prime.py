@@ -7,12 +7,11 @@ from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import gui_label
+from openpilot.whiskers import theme
 
 
 class PrimeWidget(Widget):
   """Widget for displaying comma prime subscription status"""
-
-  PRIME_BG_COLOR = rl.Color(51, 51, 51, 255)
 
   def _render(self, rect):
     if ui_state.prime_state.is_prime():
@@ -23,7 +22,7 @@ class PrimeWidget(Widget):
   def _render_for_non_prime_users(self, rect: rl.Rectangle):
     """Renders the advertisement for non-Prime users."""
 
-    rl.draw_rectangle_rounded(rect, 0.025, 10, self.PRIME_BG_COLOR)
+    theme.card(rect)  # WhiskersPilot
 
     # Layout
     x, y = rect.x + 80, rect.y + 90
@@ -53,7 +52,7 @@ class PrimeWidget(Widget):
   def _render_for_prime_user(self, rect: rl.Rectangle):
     """Renders the prime user widget with subscription status."""
 
-    rl.draw_rectangle_rounded(rl.Rectangle(rect.x, rect.y, rect.width, 230), 0.1, 10, self.PRIME_BG_COLOR)
+    theme.card(rl.Rectangle(rect.x, rect.y, rect.width, 230))  # WhiskersPilot
 
     x = rect.x + 56
     y = rect.y + 40

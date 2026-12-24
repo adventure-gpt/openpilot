@@ -10,7 +10,7 @@ from openpilot.selfdrive.ui.widgets.prime import PrimeWidget
 from openpilot.selfdrive.ui.widgets.setup import SetupWidget
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers.drive_card import DriveCard
-from openpilot.selfdrive.ui.whiskers.home_card import DrivesCard, NavigationCard
+from openpilot.selfdrive.ui.whiskers.home_card import DrivesCard, NavigationCard, PairCard
 from openpilot.selfdrive.ui.whiskers.setup_card import SetupCard
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos, TextAlignment
@@ -65,7 +65,8 @@ class HomeLayout(Widget):
     self._prime_widget = PrimeWidget()
     self._navigation_card = NavigationCard()  # WhiskersPilot
     self._setup_widget = SetupWidget()
-    self._drives_card = DrivesCard()  # WhiskersPilot
+    self._pair_card = PairCard(self._setup_widget._show_pairing)  # WhiskersPilot
+    self._drives_card = DrivesCard()
     self._setup_card = SetupCard()
     self._drive_card = DriveCard()  # WhiskersPilot: how the last drive went
     self._last_setup_refresh = 0.0
@@ -230,11 +231,15 @@ class HomeLayout(Widget):
       self._prime_widget.render(self.left_column_rect)
 
   def _render_right_column(self):
-    if comma_allowed(COMMA_ACCOUNT):
-      self._setup_widget.render(self.right_column_rect)
-    else:  # WhiskersPilot
-      beside = ui_state.navigation_enabled or self._drive_card.shown
-      self._drives_card.render(self.right_column_rect if beside else self.content_rect)
+    # WhiskersPilot: the drives are always there, with comma's account below what it still needs. Firehose has its page in the settings
+    right, account = self.right_column_rect, comma_allowed(COMMA_ACCOUNT)
+    if account and not ui_state.prime_state.is_paired():
+      height = (right.height - SPACING) / 2
+      self._pair_card.render(rl.Rectangle(right.x, right.y, right.width, height))
+      self._drives_card.render(rl.Rectangle(right.x, right.y + height + SPACING, right.width, height))
+    else:
+      beside = ui_state.navigation_enabled or self._drive_card.shown or self._notification_image is not None or account
+      self._drives_card.render(right if beside else self.content_rect)
 
   def _refresh(self):
     apply_time_zone(self.params)  # WhiskersPilot

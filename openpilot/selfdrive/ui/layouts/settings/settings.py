@@ -122,8 +122,9 @@ class SettingsLayout(Widget):
 
     # Navigation buttons
     y = rect.y + 300
+    button_height = min(NAV_BTN_HEIGHT, (rect.height - 300 - 40) // len(self._panels))  # WhiskersPilot: one more than upstream has
     for panel_type, panel_info in self._panels.items():
-      button_rect = rl.Rectangle(rect.x + 50, y, rect.width - 150, NAV_BTN_HEIGHT)
+      button_rect = rl.Rectangle(rect.x + 50, y, rect.width - 150, button_height)
 
       # Button styling
       is_selected = panel_type == self._current_panel
@@ -141,7 +142,7 @@ class SettingsLayout(Widget):
       # Store button rect for click detection
       panel_info.button_rect = button_rect
 
-      y += NAV_BTN_HEIGHT
+      y += button_height
 
   def _draw_current_panel(self, rect: rl.Rectangle):
     rl.draw_rectangle_rounded(

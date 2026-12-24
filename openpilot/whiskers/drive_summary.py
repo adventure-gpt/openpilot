@@ -196,8 +196,8 @@ def lines(summary: dict, metric: bool) -> list[str]:
       named: dict[str, int] = {}
       for kind, count in warnings:
         named[WARNINGS.get(kind, "other")] = named.get(WARNINGS.get(kind, "other"), 0) + count
-      found.append("Warnings: " + ", ".join(f"{count} {name}" for name, count in list(named.items())[:3]))
-    extra = [f"{summary['stops']} stops"] if summary.get("stops") else []
+      found.append("Warnings: " + ", ".join(f"{name} {count}" for name, count in list(named.items())[:3]))
+    extra = [f"{summary['stops']} {'stop' if summary['stops'] == 1 else 'stops'}"] if summary.get("stops") else []
     if summary.get("minTimeGap") is not None:
       extra.append(f"closest following {summary['minTimeGap']:.1f} s")
     if extra:

@@ -19,7 +19,7 @@ from openpilot.whiskers.setup_status import LATER_PARAM, SetupStatus, State, Ste
 
 PADDING = 60
 LATER_BUTTON = (380, 110)
-STEPS_WIDTH = 650  # up to the picture
+STEPS_WIDTH = 620  # up to the picture, and the cat's whiskers reach far
 INDENT = 84
 
 TITLES = {
@@ -32,7 +32,7 @@ TITLES = {
 DETAILS = {
   "recognized": tr_noop("{car}, connected."),
   "recognized_unplugged": tr_noop("{car}. Not plugged in right now."),
-  "no_panda": tr_noop("No answer from the device's car interface. Restart the device."),
+  "no_panda": tr_noop("The car interface doesn't answer. Restart the device."),
   "no_harness": tr_noop("No harness seen. Plug the device into the car."),
   "not_recognized": tr_noop("Harness connected, but the car was not recognized."),
   "harness_only": tr_noop("Harness connected. Start the car to identify it."),
@@ -40,13 +40,13 @@ DETAILS = {
   "not_started": tr_noop("Not started. It runs by itself while you drive above {speed}."),
   "calibrating": tr_noop("{percent}% done. Drive above {speed}."),
   "recalibrating": tr_noop("The device was moved. {percent}% done, drive above {speed}."),
-  "bad_mount": tr_noop("Not pointing straight. Remount it, then reset calibration."),
+  "bad_mount": tr_noop("Not straight. Remount it, then reset the calibration."),
   "stock_only": tr_noop("Not used. Driving Model is set to Stock."),
   "not_built": tr_noop("Not on this device. Driving uses the stock model."),
   "crashed": tr_noop("Crashed on this device. Driving uses the stock model."),
   "failed": tr_noop("Didn't start on the last drive: {error}"),
-  "not_tried": tr_noop("Installed. Tried on the next drive."),
-  "works": tr_noop("Ready. It loaded on the last drive."),
+  "not_tried": tr_noop("Installed, for the next drive."),
+  "works": tr_noop("Loaded on the last drive."),
   "navigation_off": tr_noop("Not needed: Navigation is off."),
   "no_map": tr_noop("None yet. Copy one from your computer to follow routes."),
   "offline_map": tr_noop("Offline map: {name}"),

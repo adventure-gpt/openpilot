@@ -440,19 +440,21 @@ class EsimPanel(Widget):
   def _render(self, rect: rl.Rectangle):
     modem = self._manager.modem_state
     word, details = modem_status(modem, self._manager.active_profile, self._params.get_bool("GsmRoaming"))
-    status = rl.Rectangle(rect.x, rect.y, rect.width, STATUS_HEIGHT)
+    lines = wrap_text(gui_app.font(FontWeight.NORMAL), details, 40, int(rect.width - 220))
+    status = rl.Rectangle(rect.x, rect.y, rect.width, STATUS_HEIGHT + 50 * (len(lines) - 1))
     theme.card(status, theme.INK)
     icon = self._icons[min(4, 1 + int(modem.get("signal_quality") or 0) // 25) if modem.get("connected") else 0]
-    rl.draw_texture_v(icon, rl.Vector2(status.x + 40, status.y + (STATUS_HEIGHT - icon.height) / 2), rl.WHITE)
+    rl.draw_texture_v(icon, rl.Vector2(status.x + 40, status.y + (status.height - icon.height) / 2), rl.WHITE)
     x, width = status.x + 180, status.width - 220
     gui_label(rl.Rectangle(x, status.y + 24, width, 68), tr("Mobile Data: ") + word, 54, theme.TEXT, FontWeight.SEMI_BOLD)
-    gui_label(rl.Rectangle(x, status.y + 98, width, 56), details, 40, theme.SOFT)
+    for i, line in enumerate(lines):
+      gui_label(rl.Rectangle(x, status.y + 98 + 50 * i, width, 56), line, 40, theme.SOFT)
     imei = str(modem.get("imei") or "").strip()
     if imei:  # a data plan may ask for it
       gui_label(rl.Rectangle(x, status.y + 24, width, 68), f"IMEI {imei}", 38, theme.SOFT, alignment=TextAlignment.RIGHT)
 
     bottom = rl.Rectangle(rect.x, rect.y + rect.height - BUTTONS_HEIGHT - 10, rect.width, BUTTONS_HEIGHT)
-    top = status.y + STATUS_HEIGHT + GAP
+    top = status.y + status.height + GAP
     body = rl.Rectangle(rect.x, top, rect.width, bottom.y - GAP - top)
     if self._rows:
       self._scroller.render(body)

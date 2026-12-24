@@ -13,6 +13,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.onroad.alert_renderer import get_alert
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.whiskers import large_text
 from openpilot.whiskers import features
 
 SETTINGS_EVERY = 20  # frames between two looks at the settings, a second
@@ -26,7 +27,9 @@ class Zones:
 
   @property
   def speed_limit(self) -> rl.Rectangle:
-    """Below the set speed, and as wide."""
+    """Below the set speed, and as wide as it is with larger text or metric. In metric without larger text that box starts further left."""
+    if large_text.on():
+      return rl.Rectangle(self.picture.x + 60, self.picture.y + 276, 200, 216)
     return rl.Rectangle(self.picture.x + 60, self.picture.y + 273, 172, 204)
 
   @property

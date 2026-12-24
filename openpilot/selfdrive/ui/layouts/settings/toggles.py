@@ -22,6 +22,12 @@ DESCRIPTIONS = {
     "Relaxed follows at the same distance as Standard, with gentler acceleration. " +
     "On supported cars, you can cycle through these personalities with your steering wheel distance button."
   ),
+  # WhiskersPilot: with Relaxed Follows Farther
+  "LongitudinalPersonalityFarther": tr_noop(
+    "Standard is recommended. Aggressive follows closer, with firmer gas and braking. " +
+    "Relaxed follows farther behind than Standard, with gentler acceleration. " +
+    "On supported cars, you can cycle through these personalities with your steering wheel distance button."
+  ),
   "IsLdwEnabled": tr_noop(
     "Receive alerts to steer back into the lane when your vehicle drifts over a detected lane line " +
     "without a turn signal activated while driving over 31 mph (50 km/h)."
@@ -85,14 +91,16 @@ class TogglesLayout(Widget):
     }
 
     if not comma_allowed(COMMA_DRIVES):  # WhiskersPilot
-      self._toggle_defs["RecordFront"] = (lambda: tr("Record Cabin Camera"),
-                                          tr_noop("Save the cabin camera's video with your drives, on this device."), "monitoring.png", True)
-      self._toggle_defs["RecordAudio"] = (lambda: tr("Record Microphone Audio"),
-                                          tr_noop("Save the sound in the car with your drives, on this device."), "microphone.png", True)
+      self._toggle_defs["RecordFront"] = (
+        lambda: tr("Record Cabin Camera"),
+        tr_noop("Save the cabin camera's video with your drives, on this device and in your own copies of them."), "monitoring.png", True)
+      self._toggle_defs["RecordAudio"] = (
+        lambda: tr("Record Microphone Audio"),
+        tr_noop("Save the sound in the car with your drives, on this device and in your own copies of them."), "microphone.png", True)
 
     self._long_personality_setting = multiple_button_item(
       lambda: tr("Driving Personality"),
-      lambda: tr(DESCRIPTIONS["LongitudinalPersonality"]),
+      lambda: tr(DESCRIPTIONS["LongitudinalPersonalityFarther" if self._params.get_bool("WhiskersLongFollow") else "LongitudinalPersonality"]),
       buttons=[lambda: tr("Aggressive"), lambda: tr("Standard"), lambda: tr("Relaxed")],
       button_width=255,
       callback=self._set_longitudinal_personality,

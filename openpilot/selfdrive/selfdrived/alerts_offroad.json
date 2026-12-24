@@ -90,7 +90,7 @@
     "severity": 0
   },
   "Offroad_ExcessiveActuation": {
-    "text": "Excessive %1 actuation. This was detected on your last drive. Please contact comma.ai/support and share your device's Dongle ID for troubleshooting.",
+    "text": "Excessive %1 actuation. On your last drive the car moved harder than WhiskersPilot may make it. Look at that drive before you go on: WhiskersPilot doesn't engage until you acknowledge this.",
     "severity": 1,
     "_comment": "Set extra field to lateral or longitudinal."
   },

@@ -12,7 +12,7 @@ large place. The card shows only what the device itself knows, and says so when 
 | Route Model | It is built, and the last drive had no error with it. Not needed with Driving Model on Stock | The built file, and modeld's `WhiskersModelStatus` |
 | Map | There is a map file, or an address for one. Not needed with Navigation off | The same check as mapsd |
 
-Nothing is claimed that hasn't happened: a route model that was built but never drove reads "Installed. Tried on the next drive."
+Nothing is claimed that hasn't happened: a route model that was built but never drove reads "Installed, for the next drive."
 WhiskersPilot can't drive without the first two, so those can't be put off. Once they are done, **Finish Later** leaves the route model and the map for another day. If the
 calibration is reset or the car isn't recognized, the card is back. The same list is always in Settings, Whiskers, Setup.
 

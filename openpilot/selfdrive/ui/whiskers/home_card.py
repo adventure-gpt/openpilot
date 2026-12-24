@@ -1,5 +1,7 @@
-"""The cards on the 3X home screen (WhiskersPilot): navigation, and where the drives are. Setup has its own, setup_card.py."""
+"""The cards on the 3X home screen (WhiskersPilot): navigation, where the drives are, and pairing with comma. Setup has its own, setup_card.py."""
 from __future__ import annotations
+
+from collections.abc import Callable
 
 import raylib_nb as rl
 
@@ -15,8 +17,9 @@ from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.label import gui_label
-from openpilot.whiskers import theme
+from openpilot.whiskers import features, theme
 from openpilot.whiskers.drives import count_drives
+from openpilot.whiskers.policy import COMMA_DRIVES, comma_uses_allowed
 
 PADDING = 60
 SMALL_PADDING = 44
@@ -103,18 +106,49 @@ class NavigationCard(Widget):
       y += height + gap
 
 
+class PairCard(Widget):
+  """Above the drives while this device uses comma's account but isn't paired with one yet."""
+
+  def __init__(self, pair: Callable[[], None]):
+    super().__init__()
+    self._button = self._child(Button(lambda: tr("Pair device"), pair, button_style=ButtonStyle.PRIMARY, font_size=46))
+
+  def _render(self, rect: rl.Rectangle):
+    theme.card(rect)
+    x, width = rect.x + SMALL_PADDING, rect.width - 2 * SMALL_PADDING
+    gui_label(rl.Rectangle(x, rect.y + SMALL_PADDING - 8, width, 80), tr("comma connect"), 60, theme.TEXT, FontWeight.BOLD)
+    button = rl.Rectangle(x, rect.y + rect.height - SMALL_PADDING - 112, width, 112)
+    draw_paragraphs((tr("Pair this device to use comma connect and prime."),), x, rect.y + SMALL_PADDING + 92, width, 40, button.y)
+    self._button.render(button)
+
+
+def where_drives_go(params: Params) -> str:
+  """What becomes of a drive, for the card about them: only what the settings in use really do."""
+  uses = comma_uses_allowed(params)
+  if COMMA_DRIVES in uses:
+    return tr("Tap to watch them. New ones also go to comma connect.")
+  if features.on(params, "WhiskersCloud") and params.get("WhiskersCloudUrl") and params.get("WhiskersCloudToken"):
+    text = tr("Tap to watch them. They are copied to your own cloud while the car is parked.")
+  else:
+    text = tr("Tap to watch them. They stay on this device and your own computer.")
+  return text if uses else text + " " + tr("Nothing is sent to comma.")
+
+
 class DrivesCard(Widget):
-  """In the place of comma connect and prime: this build keeps the drives to itself. A tap opens them, see drives.py."""
+  """What is recorded, and where it goes. A tap opens the drives, see drives.py."""
 
   def __init__(self):
     super().__init__()
+    self._params = Params()
     self._free = self._count = 0
+    self._where = ""
     self._arrow = gui_app.texture("icons/chevron_right.png", 60, 60)
     self.refresh()
 
   def refresh(self) -> None:
     self._free = get_available_bytes(default=0)
     self._count = count_drives()
+    self._where = where_drives_go(self._params)
 
   def _render(self, rect: rl.Rectangle):
     theme.card(rect, theme.RAISED if self.is_pressed else theme.CARD)
@@ -127,7 +161,7 @@ class DrivesCard(Widget):
     rl.draw_texture_v(self._arrow, rl.Vector2(rect.x + rect.width - padding - self._arrow.width, rect.y + padding + 2), theme.CYAN)
     gui_label(rl.Rectangle(x, rect.y + padding - 8, width, 80), tr("Your Drives"), 60 if small else 72, theme.TEXT, FontWeight.BOLD)
     gui_label(rl.Rectangle(x, rect.y + padding + 76, width, 60), free, 40 if small else 48, theme.CYAN, FontWeight.MEDIUM)
-    paragraphs = [tr("Tap to watch them. They stay on this device and your own computer. Nothing is sent to comma.")]
+    paragraphs = [self._where]
     if not small:
       paragraphs.append(tr("When space runs low, the oldest drives are deleted."))
     draw_paragraphs(paragraphs, x, rect.y + padding + (150 if small else 170), width, 36 if small else 46, rect.y + rect.height - 20)

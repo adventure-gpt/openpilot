@@ -5,6 +5,7 @@ import raylib_nb as rl
 
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.whiskers import large_text
 from openpilot.selfdrive.ui.whiskers.overlays import Overlay, Zones
 from openpilot.selfdrive.ui.whiskers.overlays.car_data import Held, centered, current, plate
 from openpilot.system.ui.lib.application import FontWeight
@@ -12,7 +13,7 @@ from openpilot.whiskers import theme
 
 HOLD_SECONDS = 3.0  # a limit that drops out for a moment stays up
 NEXT_NEAR = 350.0  # m before the next limit, when it shows
-SIGN_HEIGHT = 150
+SIGN_WIDTH, SIGN_HEIGHT = 136, 150
 BLACK = rl.Color(12, 12, 12, 255)
 SIGN_WHITE = rl.Color(250, 250, 250, 255)
 SIGN_RED = rl.Color(200, 20, 40, 255)
@@ -54,7 +55,7 @@ class SpeedLimitSign(Overlay):
 
   @staticmethod
   def _draw_us(zone: rl.Rectangle, number: str) -> None:
-    sign = rl.Rectangle(zone.x + 18, zone.y, zone.width - 36, SIGN_HEIGHT)
+    sign = rl.Rectangle(zone.x + (zone.width - SIGN_WIDTH) / 2, zone.y, SIGN_WIDTH, SIGN_HEIGHT)
     rl.draw_rectangle_rounded(sign, 0.2, 10, SIGN_WHITE)
     inner = rl.Rectangle(sign.x + 8, sign.y + 8, sign.width - 16, sign.height - 16)
     rl.draw_rectangle_rounded_lines_ex(inner, 0.15, 10, 5, BLACK)
@@ -79,4 +80,5 @@ class SpeedLimitSign(Overlay):
       away = f"{max(1, round(distance * 3.28084 / 100)) * 100} ft"
     box = rl.Rectangle(zone.x, zone.y + SIGN_HEIGHT + 8, zone.width, zone.height - SIGN_HEIGHT - 8)
     plate(box)
-    centered(f"{number} in {away}", box.x + 8, box.width - 16, box.y + 8, 32, theme.TEXT, FontWeight.SEMI_BOLD)
+    size = large_text.size(32)
+    centered(f"{number} in {away}", box.x + 8, box.width - 16, box.y + (box.height - size) / 2 + 1, size, theme.TEXT, FontWeight.SEMI_BOLD)

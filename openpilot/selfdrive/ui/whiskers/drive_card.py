@@ -19,7 +19,8 @@ from openpilot.whiskers import blind_test, drive_summary, features, theme
 PADDING = 60
 BUTTON_HEIGHT = 130
 GAP = 30
-TEXT_SIZE = 44
+TEXT_SIZES = (44, 40, 36)  # the largest in which everything fits
+LINE_GAP = 14
 
 
 class DriveCard(Widget):
@@ -76,13 +77,17 @@ class DriveCard(Widget):
       bottom -= BUTTON_HEIGHT + 110
     font = gui_app.font(FontWeight.NORMAL)
     y = rect.y + 196
-    for text in self._thanks or self._lines:
-      for line in wrap_text(font, text, TEXT_SIZE, int(width)):
-        if y + TEXT_SIZE * FONT_SCALE > bottom:
+    for size in TEXT_SIZES:
+      texts = [wrap_text(font, text, size, int(width)) for text in self._thanks or self._lines]
+      if y + sum(len(lines) for lines in texts) * size * FONT_SCALE + LINE_GAP * (len(texts) - 1) <= bottom:
+        break
+    for lines in texts:
+      for line in lines:
+        if y + size * FONT_SCALE > bottom:
           break
-        rl.draw_text_ex(font, line, rl.Vector2(x, y), TEXT_SIZE, 0, theme.TEXT)
-        y += TEXT_SIZE * FONT_SCALE
-      y += 14
+        rl.draw_text_ex(font, line, rl.Vector2(x, y), size, 0, theme.TEXT)
+        y += size * FONT_SCALE
+      y += LINE_GAP
 
     if asking:
       top = rect.y + rect.height - PADDING - 2 * BUTTON_HEIGHT - GAP - 80
