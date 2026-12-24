@@ -71,7 +71,7 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersSteerLimitSlowdown", Place.DRIVING, tr_noop("Ease Off When Steering Is at Its Limit"), tr_noop(
     "In a curve where the car's steering motor already gives all it can and that isn't enough, WhiskersPilot slows down a little. It still asks you to " +
     "take over."), next_drive=True),
-  Feature("WhiskersSignalPause", Place.DRIVING, tr_noop("Pause Steering for Your Turn Signal"), tr_noop(
+  Feature("WhiskersSignalPause", Place.DRIVING, tr_noop("Pause Steering on Signal"), tr_noop(
     "Below this speed your own turn signal pauses the steering, for turning at a corner, also at a turn on your route: you steer. Speed control " +
     "stays on. Steering comes back a second after the signal ends. Below this speed a signal does not start a lane change."),
     default=0, choices=((0, tr_noop("Off")), (20, tr_noop("20 mph")), (25, tr_noop("25 mph")), (30, tr_noop("30 mph")))),

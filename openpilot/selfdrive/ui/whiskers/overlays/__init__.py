@@ -60,7 +60,7 @@ class Zones:
   def signal_pause(self) -> rl.Rectangle:
     """Below the stopped timer, in the middle, above where the small and middle alerts are."""
     width = min(760, self.picture.width * 0.56)
-    return rl.Rectangle(self.picture.x + (self.picture.width - width) / 2, self.picture.y + 455, width, 140)
+    return rl.Rectangle(self.picture.x + (self.picture.width - width) / 2, self.picture.y + 452, width, 150)
 
   @property
   def steering_bar(self) -> rl.Rectangle:

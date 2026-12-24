@@ -114,7 +114,9 @@ class TestSteerLimitSlowdown(OpenpilotTestCase):
     sm.alive = {'controlsState': True}
     sm.valid = {'controlsState': valid}
     controls_state.longControlState = 'pid'
-    sm.receive(modelV2=log.ModelDataV2(), radarState=log.RadarState(), carState=car.CarState(vEgo=20.0, vCruise=130.0),
+    model = log.ModelDataV2.new_message()
+    model.init('leadsV3', 2)
+    sm.receive(modelV2=model, radarState=log.RadarState(), carState=car.CarState(vEgo=20.0, vCruise=130.0),
                controlsState=controls_state, selfdriveState=log.SelfdriveState(personality=Personality.standard, enabled=True),
                vehicleParameters=log.VehicleParameters())
     for _ in range(frames):

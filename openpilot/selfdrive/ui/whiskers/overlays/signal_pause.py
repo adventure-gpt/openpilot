@@ -16,7 +16,7 @@ from openpilot.system.ui.lib.text_measure import measure_text_cached
 SIGNAL_TAIL = 1.6  # seconds after the signal in which steering may still be paused for it: 1 s, and some room for late messages
 AMBER = rl.Color(0xDA, 0x6F, 0x25, 0xFF)
 BACKGROUND = rl.Color(0x15, 0x15, 0x15, 0xE6)
-TITLE_SIZE, DETAIL_SIZE, PADDING = 72, 44, 30
+TITLE_SIZE, DETAIL_SIZE, PADDING = 64, 40, 30
 
 
 class SignalPauseBadge(Overlay):
@@ -59,5 +59,5 @@ class SignalPauseBadge(Overlay):
     rl.draw_rectangle_rounded(zone, 0.3, 10, BACKGROUND)
     rl.draw_rectangle_rounded_lines_ex(zone, 0.3, 10, 8, AMBER)
     middle = zone.x + zone.width / 2
-    rl.draw_text_ex(bold, title, rl.Vector2(middle - title_extent.x / 2, zone.y + 16), title_size, 0, AMBER)
-    rl.draw_text_ex(regular, detail, rl.Vector2(middle - detail_extent.x / 2, zone.y + zone.height - detail_extent.y - 14), detail_size, 0, rl.WHITE)
+    rl.draw_text_ex(bold, title, rl.Vector2(middle - title_extent.x / 2, zone.y + 14), title_size, 0, AMBER)
+    rl.draw_text_ex(regular, detail, rl.Vector2(middle - detail_extent.x / 2, zone.y + zone.height - detail_extent.y - 12), detail_size, 0, rl.WHITE)

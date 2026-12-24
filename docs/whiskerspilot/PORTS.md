@@ -22,7 +22,7 @@ openpilot longitudinal, and can't help in a corner the car can't make at all. Re
 
 Car: whether it saves any curve at all.
 
-## Pause steering for your turn signal (`WhiskersSignalPause`, off; 20, 25 or 30 mph)
+## Pause Steering on Signal (`WhiskersSignalPause`, off; 20, 25 or 30 mph)
 
 Below the chosen speed, your own turn signal pauses the steering. Speed control goes on. The screen shows "Steering Paused" and the outline turns gray.
 Steering comes back a second after the signal ends.
