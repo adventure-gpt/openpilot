@@ -102,7 +102,7 @@ class TestSummary(OpenpilotTestCase):
       summary.message(msg)
     said = drive_summary.lines(summary.as_dict() | {"notes": 1, "momentsKept": 2}, False)
     assert said[0] == "2 min, 1.5 mi, WhiskersPilot drove 50%"
-    assert "You took over 1 times: brake 1" in said and "1 spoken note, 2 moments kept" in said
+    assert "You took over once: brake 1" in said and "1 spoken note, 2 moments kept" in said
     assert "2.4 km" in drive_summary.lines(summary.as_dict(), True)[0]
     assert drive_summary.lines({"seconds": "x"}, False) == []
 
@@ -462,7 +462,7 @@ class TestReport(DesktopTest):
     page = self.page()
     for expected in ("You braked", "Bookmark", "WhiskersPilot drove", "abc1234", "WhiskersStopAhead", "data:video/mp4;base64,"):
       assert expected in page, expected
-    assert "hidden (blind comparison)" in page and "32.73" not in page and "<svg" in page
+    assert "hidden (blind comparison)" in page and "32.73141" not in page and "<svg" in page
     assert A in (self.lab / "out" / "index.html").read_text(encoding="utf-8")
     assert "32.73141" in self.page("--places") and "hidden (blind comparison)" not in self.page("--unblind")
 

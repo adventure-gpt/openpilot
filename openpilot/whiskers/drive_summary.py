@@ -184,7 +184,8 @@ def lines(summary: dict, metric: bool) -> list[str]:
     taken = {kind: count for kind, count in summary.get("takeovers", {}).items() if count}
     names = {"brake": "brake", "steering": "steering", "gas": "gas", "alert": "asked you to"}
     if taken:
-      found.append(f"You took over {sum(taken.values())} times: " + ", ".join(f"{names.get(k, k)} {n}" for k, n in taken.items()))
+      total = sum(taken.values())
+      found.append(f"You took over {'once' if total == 1 else f'{total} times'}: " + ", ".join(f"{names.get(k, k)} {n}" for k, n in taken.items()))
     elif summary.get("engagedSeconds"):
       found.append("No take-overs")
     hard = summary.get("hardBraking", {})

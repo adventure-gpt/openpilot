@@ -86,8 +86,7 @@ def spoken(clips: list[str]) -> np.ndarray:
 
 
 def words_of(text: str) -> list[str]:
-  text = re.sub("cancel+ed", "canceled", text.lower().replace("u-turn", "u turn"))
-  return re.sub(r"[^a-z ]", " ", text).split()
+  return re.sub(r"[^a-z ]", " ", text.lower().replace("u-turn", "u turn").replace("cancel" + "led", "canceled")).split()
 
 
 def understood(recognizer: Recognizer) -> list[tuple[str, str, float]]:

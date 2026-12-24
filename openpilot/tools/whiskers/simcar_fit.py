@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fit the simulated Sonata and compare steering models, from what simcar_data.py kept. Runs in GitHub Actions; needs numpy and scipy.
 
-  simcar_fit.py DATA OUT      DATA: segments_*.npz and steering_*.npz. OUT: results.json, report.md, sonata_fit.json, learned_steering.json
+  simcar_fit.py DATA OUT      DATA: segments_*.npz and steering_*.npz. OUT: results.json
 
 Only aggregates come out. Cars are never named; drives and places aren't in the data at all.
 
@@ -682,7 +682,7 @@ def score(models: dict, test: Steering) -> dict:
 def steering_models(data: Path, segments: list[Segment]) -> dict:
   v, torque, lat, roll, good, file, files = load_steering(data)
   rng = np.random.default_rng(2)
-  test_file = (file // 200) % 5 == 4  # whole blocks of files, so that neighbours of one drive stay together
+  test_file = (file // 200) % 5 == 4  # whole blocks of files, so that neighbors of one drive stay together
   # which way round the torque is, and how long it takes to act
   lags = {}
   for samples in range(6):

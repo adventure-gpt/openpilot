@@ -300,7 +300,7 @@ def tinygrad(frames: int, out: Path) -> dict:
                 (("img", seg.cameras.narrow_road, False), ("big_img", seg.cameras.wide_road, True))}
   video = seg.video(0, frames)
   results = {}
-  for name, path in installed_models().items():
+  for name in installed_models():
     model = ModelState(w, h, False, name)
     onnx = OnnxDriver(str(ONNX[name]))
     lateral, times = [], []

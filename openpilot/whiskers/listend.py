@@ -3,9 +3,10 @@
 
 The sound micd publishes goes through a small speech recognizer that only knows the phrases below (voice_model.py downloads it). A command counts
 when the wake word and the command are both heard clearly, the command ending within four seconds of the wake word, and "Whiskers" starts what is
-said: the recognizer forces other talk into its few words, so "he said Whiskers would not take me home" sounds to it much like a command. Sound and words are not kept,
-logged or sent. No command does anything to the driving: they set or end a destination, mark a moment, ask how far it is, or mute the directions.
-voiced.py says the answer. See docs/whiskerspilot/VOICE.md.
+said: the recognizer forces other talk into its few words, so "he said Whiskers would not take me home" sounds to it much like a command.
+
+Sound and words are not kept, logged or sent. No command does anything to the driving: they set or end a destination, mark a moment, ask how far it
+is, or mute the directions. voiced.py says the answer. See docs/whiskerspilot/VOICE.md.
 """
 from __future__ import annotations
 
