@@ -33,7 +33,7 @@ from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.whiskers import theme
 
-STATUS_HEIGHT = 180
+STATUS_HEIGHT = 230
 ROW_HEIGHT = 200
 BUTTONS_HEIGHT = 130
 GAP = 20
@@ -447,6 +447,8 @@ class EsimPanel(Widget):
     x, width = status.x + 180, status.width - 220
     gui_label(rl.Rectangle(x, status.y + 24, width, 68), tr("Mobile Data: ") + word, 54, theme.TEXT, FontWeight.SEMI_BOLD)
     gui_label(rl.Rectangle(x, status.y + 98, width, 56), details, 40, theme.SOFT)
+    imei = str(modem.get("imei") or "").strip()
+    gui_label(rl.Rectangle(x, status.y + 158, width, 46), (tr("IMEI ") + imei) if imei else tr("IMEI not available"), 38, theme.SOFT)
 
     bottom = rl.Rectangle(rect.x, rect.y + rect.height - BUTTONS_HEIGHT - 10, rect.width, BUTTONS_HEIGHT)
     top = status.y + STATUS_HEIGHT + GAP
