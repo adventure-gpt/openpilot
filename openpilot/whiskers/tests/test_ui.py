@@ -144,8 +144,8 @@ class TestScreens(unittest.TestCase):
     with tempfile.TemporaryDirectory() as out:
       env = os.environ | {"RAYLIB_BACKEND": "headless"}
       run = subprocess.run([sys.executable, os.path.join(BASEDIR, "openpilot/tools/whiskers/ui_shots.py"), out], env=env, capture_output=True, text=True,
-                           timeout=120)
-      assert run.returncode == 0, run.stderr[-3000:]
+                           timeout=600)
+      assert run.returncode == 0, run.stderr[-6000:]  # also what the layout check found
       assert len(list(Path(out).glob("*.png"))) >= 39
 
 

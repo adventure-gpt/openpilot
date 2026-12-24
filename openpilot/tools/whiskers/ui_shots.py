@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Render WhiskersPilot's 3X screens headlessly to PNGs. Also the UI smoke test (openpilot/whiskers/tests/test_ui.py).
+"""Render WhiskersPilot's 3X screens headlessly to PNGs, and check their layout. Also the UI smoke test (openpilot/whiskers/tests/test_ui.py).
 
-  python openpilot/tools/whiskers/ui_shots.py out/
+  python openpilot/tools/whiskers/ui_shots.py out/            fails at the end if a text is clipped, covered or out of its box (layout_check.py)
+  python openpilot/tools/whiskers/ui_shots.py out/ --report   only writes what it found to out/layout.txt
 """
 import os
 import sys
@@ -181,11 +182,14 @@ def main(out: Path, map_file: Path) -> None:
   from openpilot.system.ui.lib.text_measure import measure_text_cached
   from openpilot.system.ui.spinner import Spinner
   from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
-  from openpilot.tools.whiskers import fake_drives
+  from openpilot.tools.whiskers import fake_drives, screen_shots
+  from openpilot.tools.whiskers.layout_check import LayoutCheck
   from openpilot.whiskers import theme
   from openpilot.whiskers.setup_status import State, Step
   rl.set_config_flags(rl.ConfigFlags.FLAG_WINDOW_HIDDEN)
   gui_app.init_window("whiskers ui shots", fps=20)
+  checker = LayoutCheck(gui_app.width, gui_app.height)
+  checker.install()  # every shot() is also a check of its layout
   layout = MainLayout()
   home, drives = layout._home_layout, layout._drives_layout
   settings = layout._layouts[MainState.SETTINGS]
@@ -195,8 +199,10 @@ def main(out: Path, map_file: Path) -> None:
   device.set_override_interactive_timeout(99999)
   frames = gui_app.render()
 
-  def shot(name: str, count: int = 4):
+  def shot(name: str, count: int = 4, each=None, save: bool = True):
     for _ in range(count):
+      if each is not None:
+        each()
       device_state, panda_states = messaging.new_message("deviceState", valid=True), messaging.new_message("pandaStates", 1, valid=True)
       device_state.deviceState.networkType, device_state.deviceState.networkStrength = "wifi", "good"
       device_state.deviceState.started = panda_states.pandaStates[0].ignitionLine = started
@@ -207,9 +213,11 @@ def main(out: Path, map_file: Path) -> None:
       next(frames)
       ui_state.update()
     from PIL import Image
+    checker.check(name)
     screen = np.asarray(rl.cpu.screen())[::-1, :, :3]
-    assert screen.std() > 5, f"{name} is blank"
-    Image.fromarray(screen).save(out / f"{name}.png", compress_level=1)
+    if save:
+      assert screen.std() > 5, f"{name} is blank"
+      Image.fromarray(screen).save(out / f"{name}.png", compress_level=1)
     return screen
 
   def wait_for(what: str, condition):
@@ -477,10 +485,22 @@ def main(out: Path, map_file: Path) -> None:
     gui_app.push_widget(spinner)
     shot(name)
     gui_app.pop_widget()
+
+  started, panda = True, "tres"
+  layout._set_mode_for_state()
+  layout._sidebar.set_visible(False)
+  shot("onroad_again")
+  screen_shots.run(layout, shot, checker)
+  checker.uninstall()
   gui_app.close()
+  (out / "layout.txt").write_text(checker.report())
+  return checker.problems
 
 
 if __name__ == "__main__":
+  args = [a for a in sys.argv[1:] if a != "--report"]
   with OpenpilotPrefix(), tempfile.TemporaryDirectory() as folder, patch("openpilot.whiskers.setup_status.model_built", lambda: True):
     (map_file := Path(folder) / "san-diego.pmtiles").touch()
-    main(Path(sys.argv[1] if len(sys.argv) > 1 else "whiskers_ui"), map_file)
+    problems = main(Path(args[0] if args else "whiskers_ui"), map_file)
+  print(f"{len(problems)} layout problems", *problems, sep="\n", file=sys.stderr)
+  sys.exit(1 if problems and "--report" not in sys.argv else 0)
