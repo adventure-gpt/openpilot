@@ -61,7 +61,7 @@ comma's servers have rows of their own there.
 | Roadwork and Weather | Shows roadwork and severe weather on the way. Your rough position goes to the National Weather Service, and the roadwork list comes from your state's public feed. | Off | No | `WhiskersRoadConditions` |
 | Prefer Roads You Really Take | Uses your own recorded way to a place you often drive to, instead of the router's. The routes stay on your devices. | Off | No | `WhiskersUsualRoutes` |
 | Search Without a Connection | Finds addresses in the map details file on this device when there is no connection or the online search finds nothing. It only knows the houses that OpenStreetMap has. Without such a file it does nothing. | On | No | `WhiskersOfflineSearch` |
-| Faster GPS Start | Downloads the public orbit data of the GPS satellites over Wi-Fi, so that the first position comes sooner. Nothing about you is sent along. | Off | No | `WhiskersFastGps` |
+| Faster GPS Start | While parked on Wi-Fi, downloads the orbit data of the GPS satellites from Qualcomm, whose chip is in the 3X, so that the first position comes sooner. Qualcomm sees your internet address, and nothing else is sent. The first time it needs a restart of the device. | Off | No | `WhiskersFastGps` |
 | Voice Commands | Listens for "Whiskers" and a few commands, such as "take me home". Everything is understood on this device, and nothing is kept or sent. | Off | No | `WhiskersVoiceCommands` |
 
 ## Drives
@@ -81,7 +81,7 @@ comma's servers have rows of their own there.
 
 | Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
-| Back Up Settings | Includes your settings, favorites and calibration in the copies on your computer and in your own cloud. Keys and tokens are left out. | On | No | `WhiskersSettingsBackup` |
+| Back Up Settings | Includes your settings and calibration in the copies on your computer and in your own cloud. Favorites and places only go to your computer. Keys and tokens are left out. | On | Doesn't matter | `WhiskersSettingsBackup` |
 | Standard Settings After Failed Starts | If WhiskersPilot fails to start three times in a row, it starts with the standard settings, keeps yours aside and tells you. | On | No | `WhiskersSafeStart` |
 | Settings on the Phone Page | Lets a paired phone change the switches in these tabs, those under Driving only while the car is off. Tokens, the microphone, access from other networks, lane changes, driver monitoring, Stronger Emergency Braking and comma's servers stay here. | On | Doesn't matter | `WhiskersPhoneSettings` |
 | Shut Down When Parked | How long the 3X stays on after you park. It always shuts down before the car's battery gets low. A copy of your drives that is running keeps it on, but a short time leaves less room to start one. | 30 h | Doesn't matter | `WhiskersShutdownHours` |

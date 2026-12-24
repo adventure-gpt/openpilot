@@ -22,6 +22,7 @@ python openpilot/tools/whiskers/device.py restart                   # WhiskersPi
 python openpilot/tools/whiskers/device.py reboot                    # the whole device
 python openpilot/tools/whiskers/device.py run "df -h /data"         # any command; without one, a shell
 python openpilot/tools/whiskers/device.py reset                     # clean reinstall
+python openpilot/tools/whiskers/device.py settings save             # or restore, diff, list: see UPKEEP.md
 python openpilot/tools/whiskers/device.py provision ...             # a device that is still in setup
 ```
 

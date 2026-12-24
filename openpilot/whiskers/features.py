@@ -154,7 +154,8 @@ FEATURES: tuple[Feature, ...] = (
     "Finds addresses in the map details file on this device when there is no connection or the online search finds nothing. It only knows the " +
     "houses that OpenStreetMap has. Without such a file it does nothing."), default=True),
   Feature("WhiskersFastGps", Place.NAVIGATION, tr_noop("Faster GPS Start"), tr_noop(
-    "Downloads the public orbit data of the GPS satellites over Wi-Fi, so that the first position comes sooner. Nothing about you is sent along.")),
+    "While parked on Wi-Fi, downloads the orbit data of the GPS satellites from Qualcomm, whose chip is in the 3X, so that the first position comes " +
+    "sooner. Qualcomm sees your internet address, and nothing else is sent. The first time it needs a restart of the device.")),
   Feature("WhiskersVoiceCommands", Place.NAVIGATION, tr_noop("Voice Commands"), tr_noop(
     "Listens for \"Whiskers\" and a few commands, such as \"take me home\". Everything is understood on this device, and nothing is kept or sent."),
     next_drive=True),
@@ -189,7 +190,8 @@ FEATURES: tuple[Feature, ...] = (
 
   # *** Setup ***
   Feature("WhiskersSettingsBackup", Place.SETUP, tr_noop("Back Up Settings"), tr_noop(
-    "Includes your settings, favorites and calibration in the copies on your computer and in your own cloud. Keys and tokens are left out."), default=True),
+    "Includes your settings and calibration in the copies on your computer and in your own cloud. Favorites and places only go to your computer. Keys " +
+    "and tokens are left out."), default=True, untried=False),
   Feature("WhiskersSafeStart", Place.SETUP, tr_noop("Standard Settings After Failed Starts"), tr_noop(
     "If WhiskersPilot fails to start three times in a row, it starts with the standard settings, keeps yours aside and tells you."), default=True),
   Feature("WhiskersPhoneSettings", Place.SETUP, tr_noop("Settings on the Phone Page"), tr_noop(

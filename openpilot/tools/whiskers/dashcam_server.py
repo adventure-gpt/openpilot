@@ -1,6 +1,6 @@
 """The half of dashcam_sync.py that runs on the 3X. It is sent there over SSH for every sync, runs from memory at the lowest priority, and is gone
-afterwards. It reads recordings, logs and drive records, and never writes or deletes one. It writes one setting, the time zone, and in memory a note
-that it is copying.
+afterwards. It reads recordings, logs and drive records, and never writes or deletes one. It writes one setting, the time zone, a note of when the copy
+was complete, and in memory a note that it is copying.
 
 Each request is a line of JSON. Each answer is a line of JSON, and then as many bytes as that says. While the car is on there is only one answer.
 """
@@ -18,6 +18,8 @@ PARAMS = ROOT + "/data/params"
 COPYING = ROOT + "/dev/shm/whiskers_pc_copy"  # see openpilot/whiskers/shutdown_time.py
 FILES = ("qcamera.ts", "fcamera.hevc", "ecamera.hevc", "qlog.zst")
 RECORD = re.compile(r"[\w-]+--[\w-]+(\.json|\.note-\d+\.wav)")
+SETTINGS = ROOT + "/data/whiskers_settings_backup.json"  # see openpilot/whiskers/cloud_settings.py
+COPIED = ROOT + "/data/media/0/realdata_records/last_pc_copy"  # for the health page
 FOLDER = re.compile(r"[\w-]+--[\w-]+--\d+")
 STILL_WRITTEN = 120  # seconds since the last change: a lock older than that is left over from a power cut
 
@@ -113,6 +115,16 @@ def answer(request):
         raise ValueError("not a record")
       with open(os.path.join(RECORDS, request["name"]), "rb") as f:
         return {}, f.read()
+    if request["do"] == "settings":
+      if not os.path.isfile(SETTINGS):
+        return {}, b""
+      with open(SETTINGS, "rb") as f:
+        return {}, f.read()
+    if request["do"] == "copied":
+      os.makedirs(os.path.dirname(COPIED), exist_ok=True)
+      with open(COPIED, "w") as f:
+        f.write(str(int(time.time())))  # noqa: TID251
+      return {}, b""
     if request["do"] == "time zone":
       set_time_zone(request["zone"])
       return {}, b""

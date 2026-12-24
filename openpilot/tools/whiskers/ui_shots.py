@@ -721,6 +721,19 @@ def main(out: Path, map_file: Path) -> None:
   params.put("NavTilesPath", str(map_file), block=True)
   shot_home("home")
 
+  from openpilot.whiskers import safe_start
+  params.put("WhiskersSettingsAside", {"WhiskersSmoothStops": "MQ=="}, block=True)
+  safe_start.show_alert(params, 3)
+  home._refresh()
+  shot("home_safe_start")
+  assert home.offroad_alert.restore_btn.is_visible, "no way back to the settings"
+  home.offroad_alert.restore_btn._click_callback()
+  assert params.get_bool("WhiskersSmoothStops") and params.get("Offroad_WhiskersSafeStart") is None
+  params.put_bool("WhiskersSmoothStops", False, block=True)
+  home._refresh()
+  assert not home.offroad_alert.restore_btn.is_visible
+  home._set_state(HomeLayoutState.HOME)
+
   for panel in PanelType:
     if panel in settings._panels:
       layout.open_settings(panel)

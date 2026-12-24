@@ -92,6 +92,8 @@ function launch {
   if [ ! -f "$DIR/prebuilt" ]; then
     ./build.py
   fi
+  # WhiskersPilot: after three failed starts, the standard settings. Before manager, so that nothing it imports can be in the way
+  timeout 30 python3 -m openpilot.whiskers.safe_start || true
   ./manager.py
 
   # if broken, keep on screen error
