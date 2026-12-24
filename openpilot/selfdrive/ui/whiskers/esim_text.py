@@ -79,7 +79,7 @@ def profile_lines(profile: Profile) -> list[str]:
   name, provider = profile_name(profile), display_text(profile.provider).strip()
   lines = [name]
   if profile.is_comma:
-    lines.append(tr("Came with the device, for comma prime"))
+    lines.append(tr("comma's own, for comma prime"))
   elif provider and provider != name:
     lines.append(provider)
   return [*lines, f"ICCID {profile.iccid}"]

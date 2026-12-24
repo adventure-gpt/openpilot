@@ -2,6 +2,7 @@
 the 3X. test_esim.py runs this in a process of its own."""
 import time
 import unittest
+from unittest import mock
 
 import raylib_nb as rl
 import requests
@@ -21,12 +22,21 @@ from openpilot.selfdrive.ui.layouts.main import MainLayout, MainState
 from openpilot.selfdrive.ui.layouts.settings.settings import PanelType
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.selfdrive.ui.whiskers import esim
-from openpilot.system.ui.lib.application import MouseEvent, MousePos, gui_app
+from openpilot.system.ui.lib.application import FontWeight, MouseEvent, MousePos, gui_app
 from openpilot.system.ui.lib.cellular_manager import CellularManager
+from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.widgets.keyboard import ENTER_KEY, Keyboard
+from openpilot.system.ui.widgets.label import gui_label
 
 CODE = "LPA:1$rsp.example.com$ABC-123"
+
+
+def fitting_label(rect, text, size=50, color=rl.WHITE, weight=FontWeight.NORMAL, **kwargs):
+  """gui_label cuts off what doesn't fit. On this page nothing should be."""
+  width = measure_text_cached(gui_app.font(weight), text, size).x
+  assert width <= rect.width, f"cut off, {width:.0f} px in {rect.width:.0f}: {text}"
+  gui_label(rect, text, size, color, weight, **kwargs)
 
 
 def setUpModule():
@@ -40,6 +50,7 @@ def setUpModule():
 class TestPage(unittest.TestCase):
   def setUp(self):
     self.network, self.ignition = "wifi", False
+    self.enterContext(mock.patch.object(esim, "gui_label", fitting_label))
     self.sim = self.enterContext(installed(FakeSim(WEBBING, HOME, TRAVEL, offers={CODE: NEW, LPA: NEW})))
     self.settings = layout._layouts[MainState.SETTINGS]
     network = self.settings._panels[PanelType.NETWORK].instance

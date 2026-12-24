@@ -23,7 +23,15 @@ jobs:
       - name: Run Whiskers tests
         env:
           RAYLIB_BACKEND: headless
+          WHISKERS_UI_SHOTS: ${{ github.workspace }}/whiskers_ui
         run: |
+          # two halves at the same time, each with its own output
+          python -m unittest -v \
+            openpilot.whiskers.tests.test_esim \
+            openpilot.whiskers.tests.test_comma_servers \
+            openpilot.common.tests.test_qrcode > second_half.txt 2>&1 &
+          second=$!
+          first=0
           python -m unittest \
             openpilot.whiskers.tests.test_branding \
             openpilot.whiskers.tests.test_drives \
@@ -36,15 +44,10 @@ jobs:
             openpilot.whiskers.tests.test_aeb_tools \
             openpilot.whiskers.tests.test_lead_scenarios \
             openpilot.whiskers.tests.test_radar_points \
-            openpilot.whiskers.tests.test_tight_turns \
-            openpilot.whiskers.tests.test_esim \
-            openpilot.whiskers.tests.test_comma_servers \
-            openpilot.common.tests.test_qrcode
-      - name: Render the screens
-        if: always()
-        env:
-          RAYLIB_BACKEND: headless
-        run: python openpilot/tools/whiskers/ui_shots.py whiskers_ui
+            openpilot.whiskers.tests.test_tight_turns || first=$?
+          wait $second && second=0 || second=$?
+          cat second_half.txt
+          exit $(( first || second ))
       - uses: actions/upload-artifact@v7
         if: always()
         with:

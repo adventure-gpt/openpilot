@@ -82,7 +82,7 @@ class TestErrors(unittest.TestCase):
 
 class TestNames(unittest.TestCase):
   def test_profiles(self):
-    assert t.profile_lines(WEBBING) == ["Webbing", "Came with the device, for comma prime", f"ICCID {WEBBING.iccid}"]
+    assert t.profile_lines(WEBBING) == ["Webbing", "comma's own, for comma prime", f"ICCID {WEBBING.iccid}"]
     assert t.profile_lines(HOME) == ["Home Plan", "Example Mobile", f"ICCID {HOME.iccid}"]
     assert t.profile_lines(TRAVEL) == ["Example Travel", f"ICCID {TRAVEL.iccid}"]
     assert t.profile_lines(Profile("89", "東京", False, "")) == ["eSIM without a name", "ICCID 89"], "characters that the screen can't draw"

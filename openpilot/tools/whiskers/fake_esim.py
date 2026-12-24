@@ -83,6 +83,8 @@ class FakeSim(LPABase):
   def modem_state(self) -> dict:
     """What AGNOS's modem.py writes down, for the eSIM that is in use."""
     active = self.get_active_profile()
+    if not self.euicc:  # an ordinary SIM card
+      active = HOME
     state = {"iccid": active.iccid if active else "", "signal_quality": 0, "network_type": "unknown", "operator": "", "registration": "not_registered",
              "state": "SEARCHING", "connected": False, "ip_address": ""}
     if self.connected and active is not None and not active.is_comma:

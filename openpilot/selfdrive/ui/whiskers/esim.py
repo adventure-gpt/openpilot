@@ -202,7 +202,7 @@ class ScanDialog(Widget):
 
     x = view.x + view.width + 60
     side = rl.Rectangle(x, view.y, rect.x + rect.width - 70 - x, view.height)
-    gui_label(rl.Rectangle(side.x, side.y, side.width, 90), tr("Scan the QR Code"), 64, theme.TEXT, FontWeight.BOLD)
+    gui_label(rl.Rectangle(side.x, side.y, side.width, 90), tr("Scan the QR Code"), 54, theme.TEXT, FontWeight.BOLD)
     body = rl.Rectangle(side.x, side.y + 120, side.width, side.height)
     if time.monotonic() < self._message_until:
       paragraph(body, self._message, 46, theme.AMBER)
