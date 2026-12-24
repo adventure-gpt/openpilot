@@ -1,0 +1,35 @@
+name: whiskers-ci
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - whiskerspilot
+
+env:
+  CI: 1
+  PYTHONPATH: ${{ github.workspace }}
+
+jobs:
+  whiskers_tests:
+    name: build + Whiskers tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./tools/op.sh setup
+      - name: Build openpilot
+        run: tools/op.sh build
+      - name: Run Whiskers tests
+        env:
+          RAYLIB_BACKEND: headless
+        run: |
+          python -m unittest \
+            openpilot.whiskers.tests.test_branding \
+            openpilot.whiskers.tests.test_drives \
+            openpilot.whiskers.tests.test_dashcam_sync \
+            openpilot.whiskers.tests.test_research_modes \
+            openpilot.whiskers.tests.test_researchd \
+            openpilot.whiskers.tests.test_shadow_dm \
+            openpilot.whiskers.tests.test_setup_status \
+            openpilot.whiskers.tests.test_ui
