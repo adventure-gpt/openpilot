@@ -136,7 +136,8 @@ jobs:
           path: /tmp/scons_cache
           key: scons-${{ github.ref_name }}-${{ github.sha }}
       - run: tools/op.sh build
-      - run: uv pip install opencv-python-headless  # only the simulated camera needs it
+      # the simulated camera, and the driving model on the CPU. Neither is part of openpilot's own environment
+      - run: uv pip install opencv-python-headless onnxruntime onnx
       - name: Drive
         env:
           SCENARIO: ${{ matrix.scenario }}
