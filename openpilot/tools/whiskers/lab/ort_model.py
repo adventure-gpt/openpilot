@@ -21,7 +21,7 @@ class OrtModelState:
   vision_input_names = ('img', 'big_img')
   chestnut = False
 
-  def __init__(self, cam_w: int, cam_h: int, chestnut: bool, pkl_path=None, name: str | None = None):
+  def __init__(self, cam_w: int, cam_h: int, chestnut: bool, name: str | None = None):
     assert not chestnut
     self.name = name or STOCK
     self.driver = OnnxDriver(str(MODELS_DIR / ('driving_knav.onnx' if self.name == KNAV else 'driving_supercombo.onnx')))

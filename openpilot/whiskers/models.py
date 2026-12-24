@@ -2,8 +2,8 @@
 
 Two on-device models can be compiled:
 
-* stock: upstream's small model (Scarab line, driving_supercombo.onnx -> driving_tinygrad.pkl)
-* knav:  comma's experimental route-conditioned k-model (driving_knav.onnx -> driving_knav_tinygrad.pkl), which
+* stock: upstream's small model (Scarab line, driving_supercombo.onnx -> driving_tinygrad.safetensors)
+* knav:  comma's experimental route-conditioned k-model (driving_knav.onnx -> driving_knav_tinygrad.safetensors), which
          takes the mapsd route map (nav_map) and a Valhalla-Odin maneuver vector (navigation) as inputs
 
 WhiskersDrivingModel selects the policy:
