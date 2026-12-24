@@ -296,7 +296,8 @@ class SetupLayout(Widget):
     self._params = Params()
     self._os_download = toggle_item(lambda: tr("Operating System Downloads"), lambda: tr(
       "WhiskersPilot updates come from GitHub. Now and then one needs a newer version of comma's operating system, which only comma's file " +
-      "server has. Off: such an update waits and you get a message. On: the device downloads it. Nothing about you or the device is sent along."),
+      "server has. Off: such an update waits and you get a message. On: the device downloads it. Nothing about you or the device is sent along. " +
+      "A version that hasn't been tested on a comma 3X isn't downloaded either way."),
       self._params.get_bool("WhiskersOsDownload"), callback=lambda state: self._params.put_bool("WhiskersOsDownload", state, block=True))
     self._steps = SetupSteps()
     self._scroller = Scroller([
