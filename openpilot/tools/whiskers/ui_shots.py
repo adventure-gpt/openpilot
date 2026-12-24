@@ -464,6 +464,7 @@ def main(out: Path, map_file: Path) -> list[str]:
   pm, selfdrive = messaging.PubMaster(["deviceState", "pandaStates"]), messaging.PubMaster(["selfdriveState"])
   panda, harness, started = "tres", "notConnected", False
   device.set_override_interactive_timeout(99999)
+  device.set_override_interactive_timeout = lambda timeout: None  # the eSIM page and the player start the 30 seconds again, which end in a later step
   frames = gui_app.render()
 
   def shot(name: str, count: int = 4, each=None, save: bool = True):
