@@ -9,7 +9,7 @@ screen isn't needed again, except in the [cases below](#what-still-needs-a-hand)
 
 ## The commands
 
-In WSL, in `/root/wp/openpilot`:
+On Windows in the project folder, with `PYTHONUTF8=1` set, or in WSL in `/root/wp/openpilot`:
 
 ```
 python openpilot/tools/whiskers/device.py --host <address> status   # the first time; the address is remembered
@@ -54,6 +54,23 @@ branch releases them. `status` shows which it is.
 How long it takes on the 3X: about 70 seconds for a small change, half of it the trial. 7 minutes with `--clean` or `provision`, 8.5 for a `reset`. WhiskersPilot is
 gone for a few seconds, or half a minute with a reboot. Right after a cold start a deploy first waits for the network to set the clock.
 
+## A drive on the desk
+
+`desk_drive.py` runs the 3X's own cameras, video encoder, driving model, map and driving screen together, with a made-up car, and prints how long
+each frame took and what was late. It doesn't need the car and doesn't touch the settings or the panda. It has to be the only thing running:
+
+```
+sudo systemctl stop comma
+cd /data/openpilot && PYTHONPATH=$PWD /usr/local/venv/bin/python openpilot/tools/whiskers/desk_drive.py --seconds 45
+sudo systemctl start comma
+```
+
+`--stock` is the stock model, `--plain` the screen without the extras, `--light` only cameras and screen, `--pictures DIR` saves the screen; the cabin
+camera's view of your room may be in those. On a 5 volt desk supply the full load is close to too much: on 2026-12-24 the 3X lost power twice. It now
+stops by itself when the supply sags. What it measured: [the models](ROUTE-MODELS.md#on-the-3x) and [the screen](PORTS-SCREEN.md#the-screens-time-on-the-3x).
+
+`python` over SSH isn't the 3X's own Python: always use `/usr/local/venv/bin/python`.
+
 ## Rollback
 
 | | |
@@ -76,8 +93,8 @@ SSH belongs to the operating system, not to WhiskersPilot. It works while Whiske
 
 **Wi-Fi does not.** Since the upstream merge of 2026-12-23, WhiskersPilot's `networkd` handles Wi-Fi and Ethernet, and NetworkManager is off until the
 next boot. So the trial also watches the network: if the 3X was on Wi-Fi before a deploy and isn't 90 seconds after the new version runs, it goes back
-and restarts the device, which brings NetworkManager back. Going back to a version without `networkd` restarts the device for the same reason. Tested
-with stand-ins only. **Watch the first deploy of this merge**: the Wi-Fi drops while `networkd` takes over, and the address may change.
+and restarts the device, which brings NetworkManager back. Going back to a version without `networkd` restarts the device for the same reason. The way
+back is tested with stand-ins only. The way there worked on the 3X on 2026-12-24: the Wi-Fi stayed connected, with the same address.
 
 ## Clean reinstall
 

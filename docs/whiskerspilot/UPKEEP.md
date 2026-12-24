@@ -6,8 +6,8 @@ Settings, Whiskers.
 ## Standard settings after three failed starts (Setup, on)
 
 `whiskers/safe_start.py`. Counted, each in a row: starts after which a process died within 90 seconds or WhiskersPilot didn't get that far, and
-drives in whose first two minutes a process that driving needs died. A restart or shutdown that you asked for doesn't count, and neither does a
-short drive without trouble. A power cut in the first 90 seconds does count, so three of those in a row also lead here.
+drives in whose first two minutes a process that driving needs died. A restart, stop or shutdown that you asked for doesn't count, also one
+over SSH, and neither does a short drive without trouble. A power cut in the first 90 seconds does count, so three of those in a row also lead here.
 
 After three, at the next start or drive, the switches of the Whiskers tabs, the driving model choice and the lane change options go back to their
 defaults. Driver monitoring, longitudinal control, navigation, braking, tokens and destinations stay as they are. The home screen says so, with
@@ -61,7 +61,8 @@ python openpilot/tools/whiskers/power_cut_check.py           # says what it woul
 python openpilot/tools/whiskers/power_cut_check.py --run
 ```
 
-It needs the 3X to be recording for the video part. Not yet run on the 3X.
+It needs the 3X to be recording for the video part. Not yet run on the 3X. But on 2026-12-24 the 3X lost power twice on the desk, under full load on a
+weak supply. Both times WhiskersPilot, its settings, Wi-Fi, SSH and Tailscale came back by themselves. Nothing was being recorded.
 
 One weakness is left, in comma's update swap (`launch_chffrplus.sh`): power lost between its two renames would leave no `/data/openpilot`. The window
 is a fraction of a second, only at a start that installs an update.

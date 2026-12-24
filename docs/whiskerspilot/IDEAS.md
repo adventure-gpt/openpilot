@@ -24,7 +24,7 @@ the car later; the tag then says both. Nothing here needs new hardware. Everythi
 | 3 | Own the map data | Built: a details file with limits, stops, lights and curves; a route server of your own can be set | [MAP-DETAILS](MAP-DETAILS.md) |
 | 4 | Stop ahead | Built, on. It warns and never brakes | [STOP-AHEAD](STOP-AHEAD.md) |
 | 5 | Turns the car can't make | Built, on at 90° | [NAVIGATION](NAVIGATION.md) |
-| 6 | Newer route models | Both can be chosen. No comparison has been run, so Auto uses the same one as before | [ROUTE-MODELS](ROUTE-MODELS.md) |
+| 6 | Newer route models | Measured on the 3X: both take 52 to 53 ms of the 50 a frame has, so it doesn't build or offer them. The standard one takes 45 and keeps up | [ROUTE-MODELS](ROUTE-MODELS.md) |
 | 7 | Trial merge with upstream | Built; upstream's `be1122d0c` of 2026-12-23 is merged | [UPSTREAM](UPSTREAM.md) |
 | 8 | Report after every drive, spoken notes | Built. The summary is on, the notes are off | [REPORT](REPORT.md) |
 | 9 | What the car knows, on the screen | Built, on. The green light chime is off | [CAR-INFO](CAR-INFO.md) |

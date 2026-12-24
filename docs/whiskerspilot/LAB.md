@@ -33,7 +33,7 @@ From the WhiskersPilot environment (`source .venv/bin/activate`):
 `sim_drive.py` drives a simulated Sonata: real Hyundai CAN messages, with panda's real safety code between WhiskersPilot and the car. A run
 fails if panda blocks anything or sees two senders. `--honda` is upstream's simulated Civic, without panda.
 
-In process replay the startup alert's text is the only expected difference. Run it with `WHISKERS_DM=1` to include
+In process replay the startup alert's text and driver monitoring are the only expected differences; `replay_check.py` fails on any other. Run it with `WHISKERS_DM=1` to include
 dmonitoringd, whose upstream logic is unchanged when DM is turned back on.
 
 ## Does the model follow routes?

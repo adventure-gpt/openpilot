@@ -1,6 +1,6 @@
 # WhiskersPilot status
 
-Last updated: 2026-12-23. The 3X has arrived, runs WhiskersPilot on the desk, and is updated from the PC. Nothing here has been in a car yet.
+Last updated: 2026-12-24. The 3X has arrived, runs WhiskersPilot on the desk, and is updated from the PC. Nothing here has been in a car yet.
 
 **Next: the car.** Follow [docs/whiskerspilot/DAY-ZERO.md](docs/whiskerspilot/DAY-ZERO.md) from step 3.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
@@ -8,14 +8,49 @@ Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rol
 
 ## Base
 
-Official openpilot `master` at `9633d1b` (2026-12-20, 1.0.1-dev). `release-tizi` is not needed: master runs on the 3X, targets
+Official openpilot `master` at `be1122d0c` (2026-12-23, 1.0.1-dev). `release-tizi` is not needed: master runs on the 3X, targets
 the same AGNOS 20.8, and its only hardware differences from `release-tizi` are prebuilt binaries. `opendbc` is our own public fork,
-[adventure-gpt/opendbc](https://github.com/adventure-gpt/opendbc/tree/whiskerspilot): upstream's `66b4002` plus the Hyundai changes for
+[adventure-gpt/opendbc](https://github.com/adventure-gpt/opendbc/tree/whiskerspilot): upstream's `ce427b03` plus the Hyundai changes for
 stronger braking and for keeping the radar on. panda's firmware takes its safety code from there. `panda` and every other submodule are
 upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openpilot/selfdrive/ui/whiskers` and
 `openpilot/tools/whiskers`; upstream files carry small hooks marked "WhiskersPilot".
 
-## What works, and how it was checked
+## New on 2026-12-24
+
+Every idea in [IDEAS.md](docs/whiskerspilot/IDEAS.md#what-became-of-each-idea), WhiskersCloud, the eSIM page, the fork survey and its ports, and upstream of
+2026-12-23. Six ideas are not finished: two need a change to panda that is the operator's to decide, and four need his drives or long training runs and are
+only prepared. **None of it has been in a car.** Every feature has its own switch; [FEATURES.md](docs/whiskerspilot/FEATURES.md) has all 51 with their defaults. What
+only shows or says something is mostly on. What newly changes how the car drives, sends anything to anybody, or listens is off.
+
+How it was checked: all of the fork's tests, the screens (rendered in GitHub Actions and looked at, with and without the new parts), every closed-loop drive
+of `sim_drive.py`, upstream's process replay, and panda's safety tests, all on the merged code. On the 3X at the desk: it was installed from Windows, has run
+since, and `desk_drive.py` ran its cameras, encoder, route model, map and screen together. That found five faults that no test had shown, all fixed: a map
+redraw that made half the screen's frames late, two newer models that are too slow for the 3X, a stop over SSH counted as a failed start, an empty
+default setting counted as changed, and pairing with the cloud using the wrong Python.
+
+| | State | Only the 3X or the car can answer |
+|---|---|---|
+| Upstream merged | openpilot `be1122d0c` and opendbc `ce427b03`, with four fixes for braking and radar taken from open pull requests. Process replay: identical on 16 recorded cars, except for the driver monitoring that is off and the startup alert's text. A trial merge can be run any day with `upstream-trial.yml`; only AGNOS 20.8 is offered. [UPSTREAM.md](docs/whiskerspilot/UPSTREAM.md) | Answered on the 3X: the Wi-Fi stays connected, and the route model fits, see below |
+| WhiskersCloud | Runs on the operator's Oracle server, reachable only over Tailscale, with a web page for drives, video and settings copies. The 3X uploads while parked on Wi-Fi, stops when the car starts, and never deletes. Off; the 3X is paired, so the switch is all it takes. [CLOUD.md](docs/whiskerspilot/CLOUD.md) | On the 3X a simulated drive arrived complete, and was deleted again. Still open: a real drive |
+| One-Stop Brake Test | One stop at up to 6 m/s² and its result on the screen. Off, turns itself off as it starts, any touch ends it. [BRAKING.md](docs/whiskerspilot/BRAKING.md#the-brake-test) | Whether the Sonata brakes harder than 4 m/s² |
+| The map's own data | Speed limits, stop signs, lights, curves and addresses from OpenStreetMap, in one file beside the map. Limits are only shown. [MAP-DETAILS.md](docs/whiskerspilot/MAP-DETAILS.md) | How often the map is wrong on the operator's roads |
+| Stop Ahead, curves on the map, limit chime | The warning is on and never brakes. Slowing for curves on the map is off, and acts only where map and camera agree. [STOP-AHEAD.md](docs/whiskerspilot/STOP-AHEAD.md) | False warnings, and whether it is early enough |
+| What the car knows, on the screen | Blind spot, distance ahead, temperature, tires, limit, rain and ice, car ahead left: on. Green light chime: off. [CAR-INFO.md](docs/whiskerspilot/CAR-INFO.md) | Whether this Sonata sends all of them |
+| Are You There?, Stop if Nobody Answers | Off. Asks after a long time without a touch; the second brakes gently to a stop in the lane. [ATTENTION.md](docs/whiskerspilot/ATTENTION.md) | The empty-lot test. The hazard lights can't be switched on |
+| Softer driving | Smoother Stops, Early Slowdown, Real Distance on the Dash, Learned Steering, Relaxed Follows Farther, easing off at the steering limit, pausing the steering on a signal: all off. Early Slowdown gains little in simulation and, at worst, slows for nothing 23 times an hour. [SMOOTH-STOPS.md](docs/whiskerspilot/SMOOTH-STOPS.md), [RADAR.md](docs/whiskerspilot/RADAR.md), [SIMULATED-CAR.md](docs/whiskerspilot/SIMULATED-CAR.md), [PORTS.md](docs/whiskerspilot/PORTS.md) | How any of it feels |
+| Two options that need a panda change | **Not in this version; the operator's decision.** Factory cruise worked by button presses, and steering that stays on after braking. Their switches are shown and can't be turned on. [PANDA-OPTIONS.md](docs/whiskerspilot/PANDA-OPTIONS.md) | Parked checks first. Tested off the car on their own branches |
+| Spoken directions, voice commands | Directions are on, with recordings made on the PC. Commands are off, and need a download of 44 MB; nothing is kept or sent. [VOICE.md](docs/whiskerspilot/VOICE.md) | Loudness, and road noise |
+| Places from the phone, trip preview | Sharing from Google Maps or Apple Maps is on. The trip can be seen before driving it. Usual roads, roadwork and weather are off. The address search that failed now checks number, street and town, and asks the next service. [SHARING.md](docs/whiskerspilot/SHARING.md), [ROAD-INFO.md](docs/whiskerspilot/ROAD-INFO.md) | |
+| After a drive | A summary on the home screen and kept hard moments: on. Spoken notes and the blind comparison: off. On the PC: a report page, clips, and take-overs as test cases. [REPORT.md](docs/whiskerspilot/REPORT.md) | The thresholds |
+| The driving screen | From the survey: the path's stop colors and the wheel's bookmark button are on; steering bar, stopped timer and side window are off. Night screen and larger text are off. [SCREEN.md](docs/whiskerspilot/SCREEN.md), [PORTS-SCREEN.md](docs/whiskerspilot/PORTS-SCREEN.md) | On the 3X a frame takes 38 of 50 ms with navigation and the route model, 99 of 100 within 46. The extras cost about 1.5 |
+| Upkeep | Standard settings after three failed starts, a health page on the phone, settings copies on the PC, changing settings from the phone. [UPKEEP.md](docs/whiskerspilot/UPKEEP.md), [MEMORY.md](docs/whiskerspilot/MEMORY.md) | The 3X lost power twice on the desk and came back by itself, nothing lost. Not yet while recording |
+| Newer route models | comma's two newer ones take 52 to 53 ms on the 3X, more than the 50 a frame has, so it doesn't build or offer them. The standard one takes 45 ms with everything else running, and missed no picture of the camera. [ROUTE-MODELS.md](docs/whiskerspilot/ROUTE-MODELS.md) | The same in a real drive, with the controls and the logger running too |
+| Desktop lab | Searching drives by words, checking stop signs, asking a big model, replaying monitoring. Training, the world model and 3D roads are prepared and were not run. [LAB.md](docs/whiskerspilot/LAB.md) | They need the operator's drives |
+
+**From other forks** ([FORK-SURVEY.md](docs/whiskerspilot/FORK-SURVEY.md)): twelve were worth having, all are built. Code was only taken from MIT projects (comma,
+FrogPilot, StarPilot, CarrotPilot). sunnypilot, BluePilot, dragonpilot and IQ.Pilot don't allow it; what they inspired is written new.
+
+## What worked before that, and how it was checked
 
 | | State | Evidence, all outside the car, on the PC unless it says 3X |
 |---|---|---|
@@ -35,7 +70,7 @@ upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openp
 | WhiskersPilot longitudinal | On by default | Available and enabled for the Sonata's CarParams. Factory AEB is off while it is on, until the hardware of the next row is in. |
 | Factory AEB with WhiskersPilot longitudinal | Prototype, **needs hardware, not working in the car** | The radar has to stay on with only its cruise messages held back: by a gateway in its wires, or by panda if its wires move to the camera side. WhiskersPilot, panda and the simulated car handle both; the gateway's logic passed on 124 minutes of real Sonata messages, and its red panda firmware builds. No hardware has run it. What is needed from the operator, in order: [AEB.md](docs/whiskerspilot/AEB.md). |
 | Stronger Emergency Braking | Done, on by default (untested) | Up to 6 m/s² instead of 3.5, only when 3.5 doesn't avoid the car ahead. **How much it helps depends on the radar's object reports, which are off on most such Sonatas.** In 60 simulated late sightings of a stopped car it avoids 3 of 31 hits with the camera alone and 10 of 29 with radar reports. Whole-stack, a stopped car that appears 65 m ahead at 45 mph is hit at 27 mph instead of 28 with the camera alone, and at 9 to 11 instead of 26 with radar reports. Every ordinary drive is the same with it on and off. panda's 4,089 safety tests pass with full coverage, and it never blocked anything. On by default at the operator's request, even though no log shows this car's brake controller following more than about 4 m/s²; turn it off if it faults. The brake test that settles it: [BRAKING.md](docs/whiskerspilot/BRAKING.md). |
-| Everything else unchanged | Verified, last on 2026-12-23 | Process replay: car interface, controls and planner on 16 recorded cars, and all the other processes on two of them, one a Sonata. Identical to upstream except the startup alert's text, and still so with the new name in the alerts. modeld with the stock model: identical, zero tolerance. |
+| Everything else unchanged | Verified, last on 2026-12-24 | Process replay: car interface, controls and planner on 16 recorded cars, and all the other processes on two of them, one a Sonata. Identical to upstream except the driver monitoring that is off and the startup alert's text. modeld with the stock model: identical, zero tolerance. |
 | Navigation | Done | Search on the 3X or a phone, routes without an account, offline maps (the only map now, since comma's isn't used), turn-by-turn panel, rerouting. Whole trips through the real navd, mapsd and screen, with a simulated GPS and a missed turn. |
 | Route following | Works off-car, experimental | comma's k-model runs in the real modeld. Between GPS fixes the map and the distance to the turn move on with the car, which makes up for most of a late GPS. Tested on recorded real intersections with right, wrong and no routes: the route changes what it plans, and a wrong route can lead it the wrong way. Results are private, see LAB.md. |
 | Lane change on the turn signal alone | Done, off by default | Needs working blind spot sensors, an empty blind spot, a visible lane, 40 mph and one second of signal; one lane per signal, and a signal from before engaging doesn't count; steering or signaling the other way cancels. To the left also needs a one-way road by the map, since the camera takes an oncoming lane for a lane. Unit tests with real messages, including hundreds of thousands of random frames checked against all of these rules. Closed loop, at full speed and with the real `roadd`: the car changes lanes on a signal and stays put on a two-way road; with the setting off it stays put too. On real highway video both driving models plan a lane change to the asked side. |
@@ -47,7 +82,7 @@ upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openp
 | Model switching | Done | Only while disengaged. Falls back to the stock model if the k-model is missing, fails to build, errors, crashes modeld, or can't hold the frame rate. |
 | Stopped and slow cars | Characterized | The planner stops within about 1 m of what the allowed 3.5 m/s² permits, now with the brake delay measured on public logs of nine Sonatas. Harder braking ahead than that needs the driver, or the setting above. Seeing a stopped car in time remains the weak spot; neither changes that. Since 2026-12-24 every emergency scenario runs with and without the radar's object reports, and a fixed scorecard at Euro NCAP and IIHS speeds shows what a change does. Of its 32 tests, camera only hits 12 (7 with stronger braking), with radar reports 10 (5). With the camera alone, traffic stopping at 3 m/s² from 45 mph is hit at 10 mph, which braking could avoid. [RADAR.md](docs/whiskerspilot/RADAR.md) |
 | Radar object reports | Ready for day one, **nothing changed on a car** | `radar_read.py` reads the setting, keeps the original and says whether upstream's script may be used; `aeb_check.py` says whether a drive had reports. Steps in DAY-ZERO.md. |
-| Camera and radar together | Prototype, **not in the car** | A slight early slowdown when both hint at a standing car; the radar alone never brakes. It helps in simulation, but only 14 minutes of public driving could test it for false alarms, and it never stepped in. |
+| Camera and radar together | Off by default, as **Early Slowdown**, **not tried in the car** | A slight early slowdown when both hint at a standing car; the radar alone never brakes. It helps in simulation, but only 14 minutes of public driving could test it for false alarms, and it never stepped in. |
 | Whole stack, closed loop | Passes | A simulated Sonata over real Hyundai CAN messages, with panda's real safety code in between. Straight, curves, following, a stopping car, a stopped car, lane changes on a signal and for the route, re-run on 2026-12-22 on the final braking and AEB code, with Stronger Emergency Braking off and on: stays engaged, within 0.3 m of the lane's middle in curves, stops 5 to 7 m short, panda blocks nothing. At full speed, with the model at 19 to 20 Hz: curves, following, a stopping car, a stopped car and one seen late, each with the setting off and on, and the straight road with it on. Only in slow motion (`--rate 0.25` to `0.4`: every clock slowed alike), because a game had the PC: the lane changes, the hard stop ahead with the setting on, the brake test, and the runs with the radar kept on. A busy PC starves the model of pictures and breaks any run; such runs were thrown away and repeated. In runs where the PC still dropped single pictures, WhiskersPilot briefly said "TAKE CONTROL IMMEDIATELY"; upstream's code does that for one dropped picture. Runs without drops had no such alert. Whether the 3X drops any is for the device to show. After the no-comma and training guide changes of 2026-12-23, curves and the route were driven again, in slow motion because a game had the PC: both pass, the same as the day before's code under the same load. |
 | Installation | Rehearsed | The installer's own steps against GitHub, with our opendbc fork, then a clean build and tests. Last done on 2026-12-23 at `c6b4322`, from the GitHub install address; only tests and documents changed since. |
 | Working on the 3X from the PC | Done, for development only | `device.py` updates, checks, rolls back and cleanly reinstalls the 3X over SSH, with nothing to tap. A new version is built while the installed one runs, goes on trial, and the device goes back by itself if it doesn't run. **Tested on the 3X on 2026-12-23**: updates (about 70 s, or 7 min with everything built from nothing), a version that doesn't compile (never installed), one that crashes at the start (back after 89 s), one that reboots the device at every start (back after three tries, without the PC), rollback both ways, a clean reinstall (8.5 min; Wi-Fi, SSH, accepted terms, drives and maps kept, the rest erased), and an installation from the state of comma's setup screen with only Wi-Fi joined (7 min; that state was imitated, comma's own reset wasn't run). A device erased by comma's own reset still needs Wi-Fi joined by hand; avoiding that would take a changed operating system image. [UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md) |
@@ -56,10 +91,10 @@ upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openp
 ## Only the device or car can answer
 
 1. ~~Does it build on the 3X?~~ Yes, on 2026-12-23: everything from nothing in six to eight minutes, both driving models included.
-2. Does the k-model hold 20 Hz on the 3X? It is 1.4 times the stock model's computation. The DM model no longer runs, which
-   frees some time.
+2. ~~Does the k-model hold 20 Hz on the 3X?~~ Yes, on the desk, on 2026-12-24: 45 of 50 ms, 46.2 at most, with the cameras, the encoder, the map and the
+   screen running, and no camera picture missed. In a real drive the controls and the logger run too.
 3. GPS quality, and how fast the first fix comes.
-4. Screen smoothness while driving with the map open; parked, the screens are well within time. On the PC a map redraw takes about 10 ms, ten times a second at most.
+4. ~~Screen smoothness while driving with the map open.~~ 20 frames a second on the desk, 38 of 50 ms, once the map's redraw was spread over frames.
 5. The Sonata itself: fingerprint, harness, steering, longitudinal feel, and the dash after AEB is disabled.
    Whether its radar reports objects. Whether it brakes harder than 4 m/s² when asked, and whether its emergency braking works with the radar kept on.
 6. Any real driving, above all the k-model's. comma calls it an experiment.
@@ -100,16 +135,17 @@ upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openp
 
 ## Next
 
-**Master goal (2026-12-24):** finish every idea in the list, plus WhiskersCloud, the eSIM settings UI and the fork survey. Every
-feature gets its own user-facing toggle with a sensible default; car-only checks are staged, not skipped. No partial batches.
+Every idea in the list has been worked through: built, or prepared as far as it goes without the car, his drives or long training runs. So have WhiskersCloud,
+the eSIM page and the fork survey. What is left needs one of those, or a decision:
 
-**Repository move:** after the active pass, make a proper standalone `adventure-gpt/WhiskersPilot` repository with full git
+**Repository move:** make a proper standalone `adventure-gpt/WhiskersPilot` repository with full git
 history, `main` as default, the installer branch, Actions, issues and a proper README. Keep `upstream` for commaai sync and the old
-fork as an archive/redirect. Do not change remotes while agents are still pushing branches.
+fork as an archive/redirect.
 
 1. Day zero, in the order of DAY-ZERO.md, and send the logs back. The modes in RESEARCH-LOGGING.md set up its first two drives.
-2. **Private WhiskersCloud** on the Oracle Always Free instance: our own cloud for drive uploads, a web viewer and remote access, with no comma-ban concern. Custom cloud first; comma-connect compatibility an optional later addition. A free Tailscale sign-in is needed for private access.
-3. **Fork survey:** look through the other openpilot forks and plugins (sunnypilot, frogpilot, and any others worth checking) for features worth borrowing. Rank each by value, code cost, license/attribution, interaction with the no-comma rule and panda safety, and whether it needs the car. Do not blindly adopt the items already rejected in IDEAS.md. Produce a candidates report and shortlist.
+2. WhiskersCloud: turn on Settings, Whiskers, Drives, **Your Own Cloud** when drives may go to the server. Then look at the first real one.
+3. Decide on the two panda options, [PANDA-OPTIONS.md](docs/whiskerspilot/PANDA-OPTIONS.md): the set speed by button presses (recommended, after a parked
+   check), and steering that stays on after braking (recommended only after ten ordinary drives).
 4. With his own drives: `aeb_check.py` and `hard_brake_check.py` first, then the brake test. Re-run the route evaluation on roads he uses,
    and put his car's own brake delay into `lead_scenarios.py`.
 5. AEB: the radar's part number, plug and wiring diagram decide which hardware to buy. The list is in AEB.md.

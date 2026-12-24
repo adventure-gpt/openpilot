@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Whether process replay found only the differences that WhiskersPilot makes on purpose.
+
+  python openpilot/tools/whiskers/replay_check.py [openpilot/selfdrive/test/process_replay/diff.txt]
+
+Upstream's test_processes.py only fails when a process crashes. A difference from upstream is written to diff.txt, for somebody to read.
+Here two things are supposed to differ: driver monitoring, which is off, and the startup alert, which says what this is.
+"""
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+DIFF = Path(__file__).parents[2] / "selfdrive/test/process_replay/diff.txt"
+STARTUP = r"\('(WARNING: This branch is not tested|replay)', '(Be ready to take over|WhiskersPilot)"
+ON_PURPOSE = {"dmonitoringd": re.compile(r"\('change', '(driverMonitoringState\..+|valid)', "),
+              "selfdrived": re.compile(r"\('change', 'selfdriveState\.alertText[12]', " + STARTUP)}
+MUST_RUN = {"controlsd", "card", "plannerd", "selfdrived"}
+
+
+def check(text: str) -> tuple[list[str], int, int]:
+  """What nobody asked for, one line each, how many differences are on purpose, and on how many recorded drives."""
+  segment = process = ""
+  drives, ran, expected, wrong = set(), set(), 0, Counter()
+  for line in text.splitlines():
+    if found := re.match(r"\*{5} differences for segment (\S+)", line):
+      segment = found[1]
+      drives.add(segment)
+    elif found := re.match(r"\*{3} process: (\S+) ", line):
+      process = found[1]
+      ran.add(process)
+    elif not process or not line.strip() or line.startswith(("\tref: ", "\tnew: ")):
+      continue
+    elif process in ON_PURPOSE and ON_PURPOSE[process].match(line.strip()):
+      expected += 1
+    else:
+      field = re.match(r"\s*\('(?:change|add|remove)', '([^']*)'", line)
+      wrong[process, re.sub(r"\d+", "N", field[1]) if field else line.strip()[:160]] += 1
+  problems = [f"{process}: {what} ({n} times)" for (process, what), n in sorted(wrong.items())]
+  if missing := MUST_RUN - ran:
+    problems.append(f"not compared at all: {', '.join(sorted(missing))}")
+  return problems, expected, len(drives)
+
+
+def main() -> int:
+  problems, expected, drives = check(Path(sys.argv[1] if len(sys.argv) > 1 else DIFF).read_text(encoding="utf-8"))
+  print(f"{drives} recorded drives, {expected} differences on purpose (driver monitoring off, the startup alert)")
+  for problem in problems:
+    print("DIFFERENT FROM UPSTREAM", problem)
+  if not problems:
+    print("everything else is identical to upstream")
+  return bool(problems)
+
+
+if __name__ == "__main__":
+  sys.exit(main())

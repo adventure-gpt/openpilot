@@ -76,6 +76,7 @@ jobs:
           set -o pipefail
           source .venv/bin/activate
           openpilot/selfdrive/test/process_replay/test_processes.py -j$(nproc) 2>&1 | tee "$RUNNER_TEMP/trial/replay.log"
+          python openpilot/tools/whiskers/replay_check.py 2>&1 | tee -a "$RUNNER_TEMP/trial/replay.log"
       - name: Panda safety tests, with the merged opendbc
         id: safety
         if: steps.setup.outcome == 'success'

@@ -3,12 +3,12 @@
 ## What is merged
 
 commaai/openpilot `be1122d0c` (2026-12-23), with opendbc `ce427b03` merged into our `adventure-gpt/opendbc`. The operating system stays AGNOS 20.8.
-Checked in GitHub Actions only. Nothing of it has run on the 3X or in the car.
+Checked in GitHub Actions, and since 2026-12-24 on the 3X at the desk. Not in the car.
 
 - **Wi-Fi** is now handled by upstream's `openpilot/system/networkd.py`; NetworkManager is off until the next boot. The saved networks are read from the
-  same files. It opens no connection to any server. The first deploy to the 3X is the thing to watch: see [UNATTENDED.md](UNATTENDED.md).
-- **Models** compile to `.safetensors` with upstream's tinygrad and the IR3 compiler. The route model goes through the same loader. How fast it runs on
-  the 3X with the new compiler can only be measured on the 3X.
+  same files. It opens no connection to any server. On the 3X the Wi-Fi stayed connected through the first deploy, and came back by itself after each restart.
+- **Models** compile to `.safetensors` with upstream's tinygrad and the IR3 compiler. The route model goes through the same loader. On
+  the 3X it takes 45 of 50 ms with the cameras, the video encoder, the map and the screen running: [ROUTE-MODELS.md](ROUTE-MODELS.md).
 
 ## Fixes taken from open upstream pull requests
 
@@ -36,6 +36,10 @@ that can reach the network. It never pushes. The page is also the run's summary 
 
 `install` does this every night at 04:30 as a Windows task and leaves the page in `%LOCALAPPDATA%\WhiskersPilotUpstream\last.md`. It is not
 installed unless you run that. It needs the GitHub CLI, signed in.
+
+Upstream's process replay only fails when a process crashes; it writes differences down and passes. `replay_check.py` reads them, here and in
+whiskers-ci, and fails on every one that isn't ours on purpose: driver monitoring, which is off, and the startup alert's text. Added on
+2026-12-24; on that day's replay of 16 recorded cars there was no other.
 
 A clean page is not a tested merge: the closed-loop drives, the screens and the 3X are not part of it.
 

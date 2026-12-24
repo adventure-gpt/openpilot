@@ -168,6 +168,8 @@ jobs:
       - run: openpilot/selfdrive/test/process_replay/test_processes.py -j$(nproc)
       - if: always()
         run: cat openpilot/selfdrive/test/process_replay/diff.txt || true
+      # the test itself only fails when a process crashes
+      - run: python3 openpilot/tools/whiskers/replay_check.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:
