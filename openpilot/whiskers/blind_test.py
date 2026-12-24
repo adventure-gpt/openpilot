@@ -84,6 +84,14 @@ def start_drive(params: Params, pick=secrets.randbelow) -> None:
     cloudlog.exception("the blind comparison couldn't start")
 
 
+def spoil(params: Params) -> None:
+  """The two didn't differ for part of this drive, as when the personality was changed on the way: it isn't rated."""
+  value = state(params)
+  if isinstance(value.get("active"), dict) and not value["active"].get("spoiled"):
+    value["active"]["spoiled"] = True
+    _save(params, value)
+
+
 def restore(params: Params) -> None:
   """The drive is over: the driver's own setting comes back, and the drive waits for its mark."""
   try:
@@ -101,7 +109,9 @@ def restore(params: Params) -> None:
         params.remove(param)
       else:
         params.put_bool(param, bool(drive["saved"]), block=True)
-      value["pending"] = {key: drive.get(key) for key in ("id", "kind", "value")}
+      spoiled = drive.get("spoiled") or (drive.get("kind") == "gap" and params.get("LongitudinalPersonality", return_default=True) != RELAXED)
+      if not spoiled:
+        value["pending"] = {key: drive.get(key) for key in ("id", "kind", "value")}
     # else it was changed by hand, or never set: it stays, and the drive doesn't count
     _save(params, value)
   except Exception:

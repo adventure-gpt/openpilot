@@ -96,7 +96,8 @@ def subtitles(data: Telemetry, start: float, end: float, metric: bool, places: b
     text = f"{when}   {speed}"
     if places and (where := at(data.places, t + 0.5, 5.0)) is not None:
       text += f"\\N{where[1]:.5f}, {where[2]:.5f}"
-    events.append(f"Dialogue: {stamp(second)},{stamp(second + 1)},Default,{text}")
+    # the word that starts a line in this format
+    events.append(f"Dialogue: {stamp(second)},{stamp(second + 1)},Default,{text}")  # codespell:ignore dialogue
   return "\n".join(head + events) + "\n"
 
 

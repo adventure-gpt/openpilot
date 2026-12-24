@@ -29,6 +29,7 @@ class DriveCard(Widget):
     self._lines: list[str] = []
     self._ask: str = ""  # the kind of blind comparison that waits for a mark
     self._thanks: list[str] = []
+    self._drive: str | None = None
     self.shown = False
     self._done = self._child(Button(lambda: tr("Done"), self._on_done, font_size=48))
     self._up = self._child(Button(lambda: tr("Thumbs Up"), lambda: self._rate(True), button_style=ButtonStyle.PRIMARY, font_size=48))
@@ -36,6 +37,9 @@ class DriveCard(Widget):
 
   def refresh(self) -> None:
     summary = drive_summary.read(self._params)
+    drive = summary.get("drive") if summary is not None else None
+    if drive != self._drive:  # another drive since: what was said about the last mark is over
+      self._drive, self._thanks = drive, []
     state = blind_test.state(self._params)
     pending = state.get("pending") if isinstance(state.get("pending"), dict) else None
     ask = (features.value(self._params, blind_test.SETTING) != "" and summary is not None and pending is not None

@@ -75,7 +75,7 @@ comma's servers have rows of their own there.
 | Summary After Each Drive | Shows how the last drive went on the home screen: time, distance, how much of it WhiskersPilot drove, take-overs, hard braking and warnings. | On | No | `WhiskersDriveSummary` |
 | Keep Hard Moments | Keeps the video around a hard jolt, very hard braking, a warning or a sudden take-over for longer when the storage is full: up to an hour of it. What you bookmarked or kept yourself always comes first. | On | No | `WhiskersAutoClip` |
 | Bookmark with the Wheel | The lane-keeping button on the steering wheel marks the moment and keeps that part of the drive, like the flag on the screen. The car may also switch its own lane keeping with it. | On | No | `WhiskersWheelBookmark` |
-| Blind Comparison | Picks one of two comfort settings for each drive without telling you, and asks for a thumb up or down afterwards. The result shows after every ten rated drives. Distance compares the Relaxed personality's two following distances, Stops compares Smoother Stops off and on. Both need WhiskersPilot's gas and brake. | Off | No | `WhiskersBlindTest` |
+| Blind Comparison | Picks one of two comfort settings for each drive without telling you, and asks for a thumb up or down afterwards. The result shows after every ten rated drives. Distance compares the Relaxed personality's two following distances and only counts drives made in Relaxed from start to end, Stops compares Smoother Stops off and on. Both need WhiskersPilot's gas and brake. | Off | No | `WhiskersBlindTest` |
 
 ## Setup
 

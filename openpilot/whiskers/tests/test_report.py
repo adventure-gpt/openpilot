@@ -358,6 +358,19 @@ class TestBlind(OpenpilotTestCase):
     blind_test.start_drive(self.params)
     assert blind_test.active(self.params) is None
 
+  def test_distance_only_counts_drives_that_stay_relaxed(self):
+    self.params.put("WhiskersBlindTest", "gap", block=True)
+    self.params.put("LongitudinalPersonality", blind_test.RELAXED, block=True)
+    for personality, counts in (("relaxed", True), ("standard", False)):
+      blind_test.start_drive(self.params, lambda n: 1)
+      Extras(self.params).messages([], [selfdrive(0.0, personality=personality)], lambda kind: None)
+      blind_test.restore(self.params)
+      assert ("pending" in blind_test.state(self.params)) is counts and self.params.get("WhiskersLongFollow") is None
+    blind_test.start_drive(self.params, lambda n: 1)
+    self.params.put("LongitudinalPersonality", 1, block=True)  # changed, and the drive ended
+    blind_test.restore(self.params)
+    assert "pending" not in blind_test.state(self.params)
+
   def test_nonsense_state(self):
     for value in ([], {"active": 3, "results": "x", "pending": []}, {"active": {"param": "OpenpilotEnabledToggle", "value": True}}):
       self.params.put("WhiskersBlindTestState", value, block=True)

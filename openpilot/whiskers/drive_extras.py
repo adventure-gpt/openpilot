@@ -73,6 +73,12 @@ class Extras:
       if any(str(m.selfdriveState.alertStatus) == "critical" and m.selfdriveState.enabled for m in selfdrive_states):
         mark("takeControl")
 
+    def personality() -> None:
+      if self.blind and self.blind["kind"] == "gap" and any(str(m.selfdriveState.personality) != "relaxed" for m in selfdrive_states):
+        blind_test.spoil(self.params)
+        self.blind = None  # and the summary asks for no mark
+
+    self._safely("the blind comparison", personality)
     self._safely("the drive's summary", summarize)
     self._safely("keeping take-overs", steering)
 

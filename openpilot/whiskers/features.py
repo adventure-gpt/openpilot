@@ -173,8 +173,8 @@ FEATURES: tuple[Feature, ...] = (
     "switch its own lane keeping with it."), default=True),
   Feature("WhiskersBlindTest", Place.DRIVES, tr_noop("Blind Comparison"), tr_noop(
     "Picks one of two comfort settings for each drive without telling you, and asks for a thumb up or down afterwards. The result shows after every " +
-    "ten rated drives. Distance compares the Relaxed personality's two following distances, Stops compares Smoother Stops off and on. Both need " +
-    "WhiskersPilot's gas and brake."),
+    "ten rated drives. Distance compares the Relaxed personality's two following distances and only counts drives made in Relaxed " +
+    "from start to end, Stops compares Smoother Stops off and on. Both need WhiskersPilot's gas and brake."),
     default="", choices=(("", tr_noop("Off")), ("gap", tr_noop("Distance")), ("stops", tr_noop("Stops"))), parked=True),
 
   # *** Setup ***

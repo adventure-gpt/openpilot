@@ -18,7 +18,8 @@ They don't set upstream's preserve attribute: that only holds the five newest, a
 
 **Blind comparison.** manager picks before the driving processes start and puts your own setting back when the drive ends, or at the next start
 after a power cut. Changing the setting by hand during such a drive makes it not count. It only runs with WhiskersPilot's gas and brake, and
-Distance only with the Relaxed personality. The result (Fisher's exact test) appears after every ten rated drives and not in between, so that a
+Distance only with the Relaxed personality: on
+Standard or Aggressive both would be the same, so such a drive isn't picked, and one that leaves Relaxed on the way isn't rated. The result (Fisher's exact test) appears after every ten rated drives and not in between, so that a
 changing count can't give away the last drive. Opening Settings during the drive would show the switch: don't.
 
 ## On the computer
