@@ -165,6 +165,19 @@ On the 3X on 2026-12-24: `pair --enable` set it up, `cloudd` started by itself a
 backup were on the server, every file with the same hash as on the 3X. It used 1% of a core and 42 MB. The drive was deleted again on both. The switch
 has been on since then, over cellular too: the 3X's first real drives go there by themselves once it is parked.
 
+The sign-in: `test_cloud_login.py` tries every way around it that we could think of, wrong and stale passkeys, and W3C's own WebAuthn test vectors, also on
+the server's Python 3.8. On 2026-12-24 a real Chrome, at phone size and with a virtual authenticator, used the public address through Tailscale's public
+entrance: wrong password, password, list, picture, video, download, adding, using, renaming and removing a passkey. No real phone's passkey has been tried
+yet. `rollback` and `deploy` were run on the live server too.
+
+Both networks, on the 3X on 2026-12-24, with simulated drives and everything on its default (Auto, cellular on):
+
+- Home Wi-Fi: it chose Full. Two minutes, 12 files and 55 MB, were there in 20 seconds, with the same hashes.
+- Only LTE, with Wi-Fi disconnected: it chose Small. The server was made unreachable in the middle of a video, and another drive was added. It said "can't
+  reach the server", tried again after a minute, sent the new drive first and finished the video from where it had stopped. LTE manages roughly 70 kB/s
+  here, so an hour of driving with Small takes about 35 minutes. Back on Wi-Fi, the full files followed by themselves.
+- Nothing it sent anywhere went to comma, on either: every connection and name was written down, and they were Tailscale's, the server's and DNS.
+
 Still to check: a real drive, its effect on temperature and power over a long upload, and `settings restore`.
 
 ## Later
