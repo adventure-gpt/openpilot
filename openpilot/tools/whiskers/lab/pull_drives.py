@@ -6,9 +6,11 @@
   python openpilot/tools/whiskers/lab/pull_drives.py --host 192.168.1.50 --list
 
 Drives land in $WHISKERS_LAB/drives/<drive>--<segment>/ (default ~/whiskers-lab). Nothing is deleted from the device,
-and files that are already here are skipped, so it can be stopped and run again.
+and files that are already here are skipped, so it can be stopped and run again. What the device wrote down about each drive, such as the mode
+it was driven in, lands in drives_records/, where tools/whiskers/research.py --folder finds it.
 """
 import argparse
+import io
 import os
 import subprocess
 import sys
@@ -20,7 +22,7 @@ KEY = Path.home() / ".ssh" / "whiskerspilot_3x"  # used if it exists, else ssh's
 LAB = Path(os.environ.get("WHISKERS_LAB", Path.home() / "whiskers-lab"))
 REMOTE = "/data/media/0/realdata"
 LOGS = ("rlog.zst", "qlog.zst")
-VIDEO = ("fcamera.hevc", "ecamera.hevc")
+VIDEO = ("fcamera.hevc", "ecamera.hevc", "dcamera.hevc")
 
 
 def ssh(args) -> list[str]:
@@ -84,6 +86,19 @@ def receive(stream, folder: Path, total: int) -> int:
   return done
 
 
+def receive_records(archive: bytes, folder: Path) -> int:
+  """The small files about the drives. They change, so they are always copied anew."""
+  count = 0
+  with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+    for member in tar:
+      parts = Path(member.name).parts
+      if member.isfile() and len(parts) == 2 and ".." not in parts:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / parts[1]).write_bytes(tar.extractfile(member).read())
+        count += 1
+  return count
+
+
 def main() -> int:
   p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   p.add_argument("--host", required=True, help="the 3X's address (Settings, Network)")
@@ -107,6 +122,10 @@ def main() -> int:
     return 0
 
   folder = LAB / "drives"
+  parent, name = REMOTE.rsplit("/", 1)
+  records = subprocess.run([*ssh(args), f"cd {parent} && tar cf - {name}_records"], capture_output=True)
+  if records.returncode == 0:  # there are none before the first drive with this version
+    receive_records(records.stdout, folder.with_name("drives_records"))
   wanted = missing(segments, newest_drives(segments, args.drives), LOGS if args.logs_only else LOGS + VIDEO, folder)
   if not wanted:
     print("nothing new")
