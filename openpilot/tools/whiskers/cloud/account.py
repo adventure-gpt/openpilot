@@ -137,7 +137,7 @@ class Account:
     account = self.load()
     how = account.get("password") or self.nobody
     with self.hashing:  # also for a wrong name, which would otherwise be answered sooner
-      same = hmac.compare_digest(scrypt(password[:PASSWORD_LENGTH[1]], bytes.fromhex(how["salt"]), how), bytes.fromhex(how["hash"]))
+      same = hmac.compare_digest(scrypt(password[:PASSWORD_LENGTH[1]], bytes.fromhex(str(how["salt"])), how), bytes.fromhex(str(how["hash"])))
     known = hmac.compare_digest(digest(name.strip().lower()), digest(account.get("name", "").lower()))
     return same and known and "password" in account
 

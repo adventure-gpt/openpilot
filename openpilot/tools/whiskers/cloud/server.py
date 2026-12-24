@@ -270,10 +270,17 @@ class Handler(BaseHTTPRequestHandler):
     try:
       if self.headers.get("Transfer-Encoding"):  # its body would be taken for the next request
         self.close_connection = True
+        self.connection.settimeout(0.5)
+        try:
+          self.rfile.read1(1 << 16)  # what came along with it, or closing would cut off the answer
+        except socket.timeout:  # noqa: UP041
+          pass
         raise Refused(411, "a length is needed")
       url = urlsplit(self.path)
       path, query = unquote(url.path), {k: v[-1] for k, v in parse_qs(url.query).items()}
       self.answer(method, path, query)
+      if 0 < self.body_left <= 1 << 16:  # nobody wanted it, but closing over an unread body can cut off the answer
+        self.read_body(self.body_left)
     except Refused as e:
       # take what was sent: answering over an unread body makes the sender see a broken connection instead of the answer
       while 0 < self.body_left <= BODY_LIMIT and self.read_body(1 << 16):
