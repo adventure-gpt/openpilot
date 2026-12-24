@@ -106,6 +106,117 @@ def check_research(params: Params, whiskers, shot) -> None:
   (drive_records.folder() / "00000001--0123456789.json").unlink()
 
 
+def check_features(params: Params, whiskers, shot) -> None:
+  """Every switch from whiskers/features.py: it is in its tab, shows what is set, sets what it shows, and its texts fit."""
+  from openpilot.selfdrive.ui.whiskers.settings import WhiskersTab
+  from openpilot.whiskers.features import Place, of, value
+  for place in Place:
+    tab = whiskers.tabs[WhiskersTab[place.name]]
+    whiskers.set_tab(WhiskersTab[place.name])
+    items = tab._features.items
+    assert list(items) == [feature.param for feature in of(place)]
+    for feature in of(place):
+      item, before = items[feature.param], value(params, feature.param)
+      if feature.waits_for:
+        assert not item.action_item.enabled and not item.action_item.get_state(), feature.param
+        continue
+      if feature.choices:
+        assert feature.choices[item.action_item.selected_button][0] == before == feature.default, feature.param
+        for index, (choice, _) in enumerate(feature.choices):
+          item.action_item.callback(index)
+          assert value(params, feature.param) == choice
+      else:
+        assert item.action_item.get_state() == before == feature.default, feature.param
+        for state in (not before, before):
+          item.action_item.toggle._callback(state)
+          assert params.get_bool(feature.param) == state
+      params.put(feature.param, before, block=True)
+    tab._features.refresh()
+    shot(f"features_{place}")  # the rows get their width when they are drawn, and the height of a description depends on it
+    for item in items.values():
+      item._set_description_visible(True)
+    rows, bottom = list(items.values()), whiskers.rect.y + whiskers.rect.height
+    offset = 0.0
+    for page in range(12):  # one screen after the other, with every description open
+      tab._scroller.scroll_panel.set_offset(offset)
+      shot(f"features_{place}_{page}")
+      if page == 0:  # other rows can come before them
+        offset -= max(rows[0].rect.y - whiskers.rect.y - whiskers.HEADER_HEIGHT, 0) if rows[0].rect.y > bottom - 200 else 0
+      if rows[-1].rect.y + rows[-1].rect.height <= bottom:
+        break
+      offset -= 700
+    else:
+      raise AssertionError(f"{place}: the end of the list is never shown")
+    for item in rows:
+      item._set_description_visible(False)
+    tab._scroller.scroll_panel.set_offset(0)
+
+
+def check_esim(layout, shot, wait_for) -> None:
+  """The eSIM page with a made-up SIM chip. What its buttons do is tested in openpilot/whiskers/tests/esim_page.py."""
+  from openpilot.common.tests.test_qrcode import LPA, make
+  from openpilot.selfdrive.ui.layouts.main import MainState
+  from openpilot.selfdrive.ui.layouts.settings.settings import PanelType
+  from openpilot.selfdrive.ui.whiskers.esim import EsimPanel
+  from openpilot.system.ui.lib.application import gui_app
+  from openpilot.system.ui.widgets.network import PanelType as NetworkPanel
+  from openpilot.tools.whiskers.fake_esim import HOME, NEW, TRAVEL, WEBBING, FakeCamera, FakeSim, installed
+  network = layout._layouts[MainState.SETTINGS]._panels[PanelType.NETWORK].instance
+
+  def open_page(sim: FakeSim) -> EsimPanel:
+    layout.open_settings(PanelType.NETWORK)
+    network._set_current_panel(NetworkPanel.WIFI)
+    network._esim_panel = EsimPanel()  # with a CellularManager that hasn't seen another chip
+    network._set_current_panel(NetworkPanel.ESIM)
+    wait_for("the SIM chip", lambda: network._esim_panel._manager.is_euicc is not None)
+    return network._esim_panel
+
+  with installed(FakeSim(WEBBING)) as sim:  # as a 3X comes
+    open_page(sim)
+    shot("esim_new_device")
+  with installed(FakeSim(euicc=False)) as sim:
+    open_page(sim)
+    shot("esim_other_sim_card")
+  with installed(FakeSim(WEBBING, HOME, TRAVEL, offers={LPA: NEW})) as sim:
+    sim.switch_profile(HOME.iccid)
+    page = open_page(sim)
+    shot("esim")
+    page._on_delete(page._manager.profiles[2])
+    shot("esim_delete")
+    gui_app.pop_widget()
+    page._type_code()
+    shot("esim_type")
+    gui_app.pop_widget()
+
+    camera, code = FakeCamera(), make(LPA, box=5)[1]
+    page._on_scan()
+    scan = gui_app.get_active_widget()
+    shot("esim_scan_starting")
+    scan._read("https://example.com")  # what it says about any other code
+    scan._last_scan = time.monotonic() + 60  # only look, for the picture
+    wait_for("the camera", lambda: camera.show(code) or scan._camera.frame is not None)
+    shot("esim_scan_other_code")
+    scan._message_until = 0.
+    shot("esim_scan")
+    scan._last_scan = 0.
+    wait_for("the code", lambda: camera.show(code) or gui_app.get_active_widget() is not scan)
+    shot("esim_install")
+    sim.free.clear()
+    gui_app.get_active_widget()._confirm_button_callback()
+    shot("esim_installing")
+    sim.free.set()
+    wait_for("the installation", lambda: gui_app.get_active_widget() is not layout)
+    shot("esim_installed")
+    gui_app.get_active_widget()._cancel_button_callback()
+    shot("esim_four")
+    sim.error = RuntimeError("This eSIM profile is already installed on another device. Please use a new QR code.")
+    page._add(LPA)
+    wait_for("the error", lambda: gui_app.get_active_widget() is not layout)
+    shot("esim_error")
+    gui_app.pop_widget()
+    layout._set_mode_for_state()
+
+
 def main(out: Path, map_file: Path) -> None:
   import raylib_nb as rl
   from opendbc.car.structs import car
@@ -138,7 +249,6 @@ def main(out: Path, map_file: Path) -> None:
   from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
   from openpilot.tools.whiskers import fake_drives
   from openpilot.whiskers import theme
-  from openpilot.whiskers.policy import FORK_NAME
   from openpilot.whiskers.setup_status import State, Step
   rl.set_config_flags(rl.ConfigFlags.FLAG_WINDOW_HIDDEN)
   gui_app.init_window("whiskers ui shots", fps=20)
@@ -306,8 +416,11 @@ def main(out: Path, map_file: Path) -> None:
       shot(f"settings_{panel.name.lower()}")
   buttons = [info.button_rect for info in settings._panels.values()]
   assert len(buttons) == 6 and all(b.height >= 100 and b.y + b.height <= gui_app.height - 60 for b in buttons), "the settings list is cramped"
-  name = measure_text_cached(gui_app.font(FontWeight.BOLD), FORK_NAME, whiskers.NAME_FONT_SIZE)
-  assert name.x <= whiskers.name_width(whiskers.rect.width), "the tabs leave no room for the name"
+  assert whiskers.tabs_width() <= whiskers.rect.width - 40, "the tabs don't fit"
+  check_features(params, whiskers, shot)
+  check_esim(layout, shot, wait_for)
+  layout.open_settings(PanelType.WHISKERS)
+  whiskers.set_tab(WhiskersTab.DRIVING)
   for item in whiskers.tabs[WhiskersTab.DRIVING]._lane_changes.values():
     item._set_description_visible(True)
   shot("settings_lane_changes")

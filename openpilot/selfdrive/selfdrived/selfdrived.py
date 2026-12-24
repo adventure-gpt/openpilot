@@ -25,9 +25,10 @@ from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroa
 
 from openpilot.common.version import get_build_metadata
 from openpilot.whiskers.hard_brake import braking_limit
+from openpilot.whiskers import notices
 from openpilot.whiskers.models import RouteModelFailure
 from openpilot.whiskers.policy import comma_servers_allowed, driver_monitoring_enabled
-from openpilot.whiskers.tight_turn import TightTurnWarning
+from openpilot.whiskers.processes import NOT_NEEDED_TO_DRIVE
 from openpilot.common.hardware import HARDWARE
 
 REPLAY = "REPLAY" in os.environ
@@ -86,13 +87,13 @@ class SelfdriveD:
     # TODO: de-couple selfdrived with card/conflate on carState without introducing controls mismatches
     self.car_state_sock = messaging.sub_sock('carState', timeout=20)
 
-    ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'lateralManeuverPlan', 'whiskersModelState', 'whiskersLaneChange', 'whiskersNavState']
+    ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'lateralManeuverPlan', 'whiskersModelState', 'whiskersLaneChange', *notices.SERVICES]
     # WhiskersPilot: with driver monitoring off, the cabin camera is not a safety input
     self.dm_enabled = driver_monitoring_enabled(self.params)
     if not self.dm_enabled:
       ignore += ['cabinCameraState']
-    # and these only write to the log, so the drive goes on without them
-    self.logging_only = {"researchd"} | (set() if self.dm_enabled else {"dmonitoringmodeld"})
+    # and the drive goes on without these
+    self.not_needed = NOT_NEEDED_TO_DRIVE | (set() if self.dm_enabled else {"dmonitoringmodeld"})
     if SIMULATION:
       ignore += ['cabinCameraState', 'managerState']
     if REPLAY:
@@ -102,7 +103,7 @@ class SelfdriveD:
                                    'carOutput', 'driverMonitoringState', 'longitudinalPlan', 'deviceMotion', 'lateralDelay',
                                    'managerState', 'vehicleParameters', 'radarState', 'lateralTorqueParameters',
                                    'controlsState', 'carControl', 'driverAssistance', 'alertDebug', 'userBookmark',
-                                   'lateralManeuverPlan', 'whiskersModelState', 'whiskersLaneChange', 'whiskersNavState'] + \
+                                   'lateralManeuverPlan', 'whiskersModelState', 'whiskersLaneChange', *notices.SERVICES] + \
                                    self.camera_packets + self.sensor_packets + self.gps_packets,
                                   ignore_alive=ignore, ignore_avg_freq=ignore,
                                   ignore_valid=ignore, frequency=int(1/DT_CTRL))
@@ -142,7 +143,7 @@ class SelfdriveD:
     self.dm_lockout_set = False
     self.dm_uncertain_alerted = False
     self.route_model = RouteModelFailure()
-    self.tight_turn = TightTurnWarning()
+    self.notices = notices.Notices(self.params)
     self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
@@ -383,7 +384,7 @@ class SelfdriveD:
       if not self.enabled:
         self.route_model.disengaged()
 
-    not_running = {p.name for p in self.sm['managerState'].processes if not p.running and p.shouldBeRunning} - self.logging_only
+    not_running = {p.name for p in self.sm['managerState'].processes if not p.running and p.shouldBeRunning} - self.not_needed
     if self.sm.recv_frame['managerState'] and len(not_running):
       if not_running != self.not_running_prev:
         cloudlog.event("process_not_running", not_running=not_running, error=True)
@@ -555,10 +556,10 @@ class SelfdriveD:
     pers = LONGITUDINAL_PERSONALITY_MAP[self.personality]
     alerts = self.events.create_alerts(self.state_machine.current_alert_types, [self.CP, CS, self.sm, self.is_metric,
                                                                                 self.state_machine.soft_disable_timer, pers])
-    # WhiskersPilot: a turn on the route may be too tight for the car. This only tells the driver
-    tight_turn = self.tight_turn.update(self.sm, CS, ET.WARNING in self.state_machine.current_alert_types, self.AM.current_alert.alert_type, self.is_metric)
-    if tight_turn is not None:
-      alerts.append(tight_turn)
+    # WhiskersPilot: a tight turn, a stop ahead, rain and so on. These only tell the driver
+    notice = self.notices.update(self.sm, CS, ET.WARNING in self.state_machine.current_alert_types, self.AM.current_alert.alert_type, self.is_metric)
+    if notice is not None:
+      alerts.append(notice)
     self.AM.add_many(self.sm.frame, alerts)
     self.AM.process_alerts(self.sm.frame, clear_event_types)
 
@@ -613,6 +614,7 @@ class SelfdriveD:
       personality = self.params.get("LongitudinalPersonality", return_default=True)
       if personality != self._personality_param:
         self.personality = self._personality_param = personality
+      self.notices.read_settings(self.params)  # WhiskersPilot
       time.sleep(0.1)
 
   def run(self):
