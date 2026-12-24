@@ -1,6 +1,9 @@
 # Route models
 
-comma's newer route models, selectable next to the standard one. Nobody has driven any of them in this car.
+The route model that Auto uses, and comma's two newer ones. Nobody has driven any of them in this car.
+
+**The two newer ones are too slow for the comma 3X** (measured on it on 2026-12-24, see [below](#on-the-3x)). The 3X doesn't build them or list
+them. They stay selectable on a PC, for the simulator and for comparisons.
 
 ## The setting
 
@@ -14,7 +17,7 @@ Settings, Whiskers, Driving, **Driving Model** (param `WhiskersDrivingModel`, de
 | Newer, Longer Memory | `knav_memory` | As Auto, with the newer model below |
 | Newer, Steering Only | `knav_steer` | As Auto, with the newest model below |
 
-A newer one is listed only once it has been built on the device. One that is missing gives way to the standard route model, one that
+A newer one is listed only where it has been built, so not on a 3X. One that is missing gives way to the standard route model, one that
 crashes modeld does too, and after two crashes it is no longer offered until the software changes. Each model has its own count.
 
 ## The models
@@ -67,7 +70,23 @@ It runs every built model through modeld's own code and prints median, 99th perc
 relative to the stock model. It writes nothing. If the screen is off it switches the big CPU cores on for the run and off afterwards.
 Driving adds load it can't see. A route model that takes more than 48 ms for 60 frames in a row is given up for that drive.
 
-## What was measured
+### On the 3X
+
+Measured on 2026-12-24, parked on the desk, at the clocks it drives with, 400 frames each. modeld has 50 ms for a frame and gives a route model up at 48.
+
+| Model | Typical | Slowest | Relative to stock | Verdict |
+|---|---|---|---|---|
+| Stock | 32.3 ms | 33.3 ms | 1 | Fits |
+| Standard route model | 43.8 ms | 44.5 ms, with the screen drawing too | 1.36 | Fits, with about 4 ms to spare |
+| Newer, longer memory | 52.8 ms | 53.1 ms | 1.63 | Never fits |
+| Newer, steering only | 52.3 ms | 52.6 ms | 1.62 | Never fits |
+
+The cameras and the video encoder were not running. Whether the 4 ms are enough with them is for the first drive to show; if not, WhiskersPilot
+says "too slow on this device" and drives on with the stock model.
+
+After an upstream change to the compiler, time them again: `ROUTE_MODELS=all scons` in `/data/openpilot`, then the command above.
+
+## What was measured elsewhere
 
 **No comparison of how the models drive has been run yet**, so nothing here says a newer one is better, and Auto stays as it is.
 
@@ -93,7 +112,7 @@ The script is `openpilot/tools/whiskers/model_eval.py`; results are printed in t
 
 ## Still open
 
-- **On the 3X**: that each model compiles for its GPU (CI only compiles them for a CPU), and the time per frame.
+- **On the 3X**: the standard route model's time per frame with the cameras and the encoder running.
 - **On a GPU**, the route-following comparison over many real intersections (comma5k; results stay private, see [LAB.md](LAB.md)):
 
 ```

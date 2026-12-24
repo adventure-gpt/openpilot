@@ -237,7 +237,7 @@ class DrivingLayout(Widget):
   def _model_description(self) -> str:
     return tr("Auto follows the route with comma's experimental route model while a destination is set, and uses the stock model otherwise. " +
               "A route model can steer into turns and exits, including wrong ones: watch every maneuver. " +
-              "The newer ones are listed once they are built. Nobody has driven any of them in this car. " +
+              "comma's newer route models are too slow for the comma 3X, so they aren't listed on one. Nobody has driven any of them in this car. " +
               "Switching models only happens while WhiskersPilot is disengaged.") + " " + tr(RESTART)
 
   def _model_status(self) -> str:
@@ -250,7 +250,7 @@ class DrivingLayout(Widget):
     return tr("Ready")
 
   def _offered(self) -> list[str]:
-    """A newer model is only a choice once it was built on this device (so it runs here), unless it crashed modeld too often."""
+    """A newer model is only a choice where it was built, which it isn't on a 3X (see modeld's SConscript), and unless it crashed modeld too often."""
     def usable(model: str) -> bool:
       try:
         built = knav_path(model).stat().st_size >= 1024  # smaller: the build's note about why it couldn't

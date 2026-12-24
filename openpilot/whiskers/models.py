@@ -11,7 +11,8 @@ WhiskersDrivingModel selects the policy:
 * "stock": never use the k-model
 * "knav":  always use the k-model when it is available
 * "auto":  use the k-model while a route is active, the stock model otherwise (default)
-* "knav_memory", "knav_steer": as "auto", with one of comma's two newer route models (ROUTE_MODELS) instead
+* "knav_memory", "knav_steer": as "auto", with one of comma's two newer route models (ROUTE_MODELS) instead.
+  Too slow for the 3X, which therefore doesn't build or offer them
 
 Only one route model is loaded, so everything outside modeld's loading still calls whichever it is "knav". One that isn't
 built or that crashed gives way to the standard one.

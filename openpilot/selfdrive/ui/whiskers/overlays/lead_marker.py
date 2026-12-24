@@ -6,7 +6,7 @@ import time
 import raylib_nb as rl
 
 from openpilot.common.constants import CV
-from openpilot.selfdrive.ui.onroad.alert_renderer import get_alert
+from openpilot.selfdrive.ui.onroad.alert_renderer import AlertSize, get_alert
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers.overlays import Overlay, Zones
 from openpilot.selfdrive.ui.whiskers.overlays.car_data import LIGHT_RED, Held, centered, current, plate, text_size
@@ -36,8 +36,8 @@ class LeadMarker(Overlay):
     self.above = False
 
   def render(self, zones: Zones) -> None:
-    lead = self.lead(self._lead())
-    if lead is None:
+    lead, alert = self.lead(self._lead()), get_alert(ui_state.sm)
+    if lead is None or (alert is not None and alert.size == AlertSize.full):
       self.shown = self.position = None
       return
     d_rel, y_rel, v_rel, radar = lead
@@ -53,7 +53,7 @@ class LeadMarker(Overlay):
     source = "Radar" if radar else "Camera"
     width = max(text_size(distance, 46).x + text_size(source, 36).x + 20, text_size(closing, 34).x if closing else 0) + 40
     height = 104 if closing else 66
-    picture, alert = zones.picture, get_alert(ui_state.sm)
+    picture = zones.picture
     bottom = picture.y + picture.height - BOTTOM
     if alert is not None:
       bottom = min(bottom, self.view.alert_renderer._get_alert_rect(picture, alert.size).y - 10)

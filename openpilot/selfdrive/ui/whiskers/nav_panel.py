@@ -253,11 +253,13 @@ class NavigationPanel(Widget):
     if self.routing:
       ni = sm['navInstruction']
       arrival = format_arrival(ni.timeRemaining, ui_state.is_metric)
+      rest = f"{format_duration(ni.timeRemaining)}  •  {format_distance(ni.distanceRemaining, ui_state.is_metric)}"
       font = gui_app.font(FontWeight.BOLD)
       size = large_text.size(66)
+      if measure_text_cached(font, arrival, size).x + 34 + measure_text_cached(gui_app.font(FontWeight.NORMAL), rest, 48).x > inner - 2:
+        size = 66  # a long way to go: all of it matters more than the larger time
       gui_label(rl.Rectangle(rect.x + MARGIN, rect.y + 14, inner, 94 if big else 76), arrival, size, WHITE, FontWeight.BOLD)
       x = measure_text_cached(font, arrival, size).x + 34
-      rest = f"{format_duration(ni.timeRemaining)}  •  {format_distance(ni.distanceRemaining, ui_state.is_metric)}"
       _label(rl.Rectangle(rect.x + MARGIN + x, rect.y + (28 if big else 22), inner - x, 76 if big else 66), rest, 48, SOFT)
     text, following = route_use_status(sm['whiskersModelState'], sm.alive['whiskersModelState'])
     if not self.routing:

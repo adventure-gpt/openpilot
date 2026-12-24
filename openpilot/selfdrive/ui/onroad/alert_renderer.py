@@ -9,6 +9,7 @@ from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.system.ui.lib.application import gui_app, FontWeight, TextAlignment, TextAlignmentVertical
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
+from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import Label
 
@@ -161,11 +162,15 @@ class AlertRenderer(Widget):
     elif alert.size == AlertSize.mid:
       big = large_text.size(ALERT_FONT_BIG)  # WhiskersPilot: larger text, shrunk again by _draw_centered where it doesn't fit
       self._draw_centered(alert.text1, rect, self.font_bold, big, center_y=False)
-      rect.y += big + ALERT_LINE_SPACING
-      self._draw_centered(alert.text2, rect, self.font_regular, large_text.size(ALERT_FONT_SMALL), center_y=False)
+      size, lines = self._second_lines(alert.text2, rect.width - ALERT_PADDING)  # WhiskersPilot
+      rect.y += big + (ALERT_LINE_SPACING if len(lines) == 1 else 15)
+      for line in lines:
+        self._draw_centered(line, rect, self.font_regular, size, center_y=False)
+        rect.y += size
 
     else:
-      is_long = len(alert.text1) > 15
+      # WhiskersPilot: beside the navigation panel a shorter one is too wide for the big size too
+      is_long = len(alert.text1) > 15 or measure_text_cached(self.font_bold, alert.text1, 177).x > rect.width - 40
       font_size1 = 132 if is_long else 177
 
       top_offset = 200 if is_long or '\n' in alert.text1 else 270
@@ -179,6 +184,15 @@ class AlertRenderer(Widget):
       self._full_text2_label.set_font_size(large_text.size(ALERT_FONT_BIG))  # WhiskersPilot
       self._full_text2_label.set_text(alert.text2)
       self._full_text2_label.render(subtitle_rect)
+
+  def _second_lines(self, text: str, width: float) -> tuple[int, list[str]]:
+    """WhiskersPilot: the size and the lines of a middle alert's second text: two lines rather than one in small print."""
+    size = large_text.size(ALERT_FONT_SMALL)
+    if '\n' not in text and measure_text_cached(self.font_regular, text, size).x * 0.8 <= width:
+      return size, [text]
+    while len(lines := wrap_text(self.font_regular, text, size, width)) > 2 and size > 40:
+      size -= 2
+    return size, lines[:2]
 
   def _draw_centered(self, text, rect, font, font_size, center_y=True, color=rl.WHITE) -> None:
     text_size = measure_text_cached(font, text, font_size)

@@ -57,13 +57,17 @@ compile_model('models/driving_supercombo.onnx', 'models/driving_tinygrad.safeten
 # It is optional, so nothing about it may break or hang the build: a missing LFS object, a failed compile or a timeout
 # leaves a short note where the compiled model would be. modeld reports that note and drives on the stock model.
 KNAV_TIMEOUT = 45 * 60
+# Measured on the 3X on 2026-12-24: 53 ms for each frame, and modeld gives up a route model that takes more than 48. To build and
+# time them again, for example after an upstream change to the compiler: ROUTE_MODELS=all scons, then tools/whiskers/model_timing.py
+TOO_SLOW = ('driving_knav_memory', 'driving_knav_steer') if arch == 'comma_arm64' and os.environ.get('ROUTE_MODELS') != 'all' else ()
 
 def compile_optional(target, source, env):
   onnx_path, output_path = source[0].abspath, target[0].abspath
   with open(onnx_path, 'rb') as f:
     missing = f.read(40).startswith(b'version https://git-lfs')
-  note = 'model file was not downloaded' if missing else None
-  if not missing:
+  too_slow = os.path.basename(onnx_path).removesuffix('.onnx') in TOO_SLOW
+  note = 'too slow for this device' if too_slow else 'model file was not downloaded' if missing else None
+  if note is None:
     cmd = (f'{tg_flags} {mac_brew_string} {taskset}timeout -k 10 {KNAV_TIMEOUT} python3 "{compiler}/compile_onnx.py" '
            f'"{onnx_path}" "{output_path}.tmp" --benchmark-runs 1')
     code = subprocess.run(cmd, shell=True, env=env['ENV']).returncode
@@ -80,7 +84,7 @@ def compile_optional(target, source, env):
 previous = File('models/driving_tinygrad.safetensors').abspath  # one big compile at a time, the stock model first
 for name in ('driving_knav', 'driving_knav_memory', 'driving_knav_steer'):  # whiskers/models.py ROUTE_MODELS
   target = File(f'models/{name}_tinygrad.safetensors').abspath
-  knav = lenv.Command(target, [File(f'models/{name}.onnx').abspath] + tinygrad_files + [Value(tg_flags)],
+  knav = lenv.Command(target, [File(f'models/{name}.onnx').abspath] + tinygrad_files + [Value(tg_flags), Value(name in TOO_SLOW)],
                       Action(compile_optional, "  [ONNX, optional] $TARGET"))
   lenv.Depends(knav, previous)
   previous = target
