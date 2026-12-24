@@ -25,6 +25,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper, set_core_affinity
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.time_helpers import system_time_valid
+from openpilot.selfdrive.navigation.tight_turns import angle_limit
 from openpilot.selfdrive.pandad import can_capnp_to_list
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.whiskers import drive_records
@@ -80,6 +81,7 @@ def fill_mode(m, params: Params, CP) -> None:
   m.maneuver = next((name for key, name in MANEUVERS.items() if params.get_bool(key)), "")
   m.recordCabin = params.get_bool("RecordFront")
   m.recordAudio = params.get_bool("RecordAudio")
+  m.tightTurnAngle = round(angle_limit(params))
 
 
 def fill_state(s, params: Params, CP, sm, factory_aeb: str) -> None:

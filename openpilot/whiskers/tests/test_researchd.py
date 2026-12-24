@@ -105,6 +105,10 @@ class TestMode(ResearcherTest):
     assert mode()["drivingModel"] == "knav"
     self.params.put("LongitudinalPersonality", int(log.LongitudinalPersonality.relaxed), block=True)
     assert mode()["personality"] == "relaxed"
+    assert mode()["tightTurnAngle"] == 90
+    for limit in (180, 0):
+      self.params.put("WhiskersTightTurnAngle", limit, block=True)
+      assert mode()["tightTurnAngle"] == limit
 
   def test_defaults(self):
     """What this build does without any setting: no driver monitoring, no comma, its own gas and brake."""

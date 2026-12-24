@@ -8,6 +8,7 @@ import raylib_nb as rl
 from openpilot.common.params import Params
 from openpilot.selfdrive.navigation import destinations
 from openpilot.selfdrive.navigation.providers import param_str
+from openpilot.selfdrive.navigation.tight_turns import LIMIT_PARAM, angle_limit
 from openpilot.selfdrive.navigation.tile_sources import candidates
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, may_type, open_search
@@ -136,6 +137,7 @@ class NavigationLayout(Widget):
 
 class DrivingLayout(Widget):
   MODEL_LABELS = (tr_noop("Auto"), tr_noop("Stock"), tr_noop("Route"))
+  TURN_LIMITS = (0, 90, 135, 180)  # degrees at the steering wheel
 
   def __init__(self):
     super().__init__()
@@ -155,6 +157,9 @@ class DrivingLayout(Widget):
       ("WhiskersAutoLaneChange", lambda: tr("Lane Change on Turn Signal"), self._auto_lane_change_description),
       ("WhiskersRouteLaneChange", lambda: tr("Lane Changes for Your Route"), self._route_lane_change_description),
       ("WhiskersTurnSignals", lambda: tr("Turn Signals for Your Route"), self._turn_signals_description))}
+    self._tight_turns = multiple_button_item(
+      lambda: tr("Tight Turn Warning"), self._tight_turns_description, [lambda limit=limit: f"{limit}°" if limit else tr("Off") for limit in self.TURN_LIMITS],
+      self._turn_limit(), button_width=180, callback=lambda index: self._params.put(LIMIT_PARAM, self.TURN_LIMITS[index], block=True))
     self._strong_braking = toggle_item(lambda: tr("Stronger Emergency Braking"), self._strong_braking_description,
                                        self._params.get_bool("WhiskersStrongBraking"),
                                        callback=lambda state: self._params.put_bool("WhiskersStrongBraking", state, block=True),
@@ -163,6 +168,7 @@ class DrivingLayout(Widget):
       self._model,
       text_item(lambda: tr("Route Model"), self._model_status, lambda: tr("Whether the route-following model is ready, as of the last drive.")),
       *self._lane_changes.values(),
+      self._tight_turns,
       self._strong_braking,
       self._dm,
     ], line_separator=True, spacing=0)
@@ -226,6 +232,17 @@ class DrivingLayout(Widget):
       return tr("WhiskersPilot puts your turn signal on for the route's turns and lane changes.")
     return tr("Reminds you to signal for the route's turns. WhiskersPilot has no known way to work your car's turn signals by itself.")
 
+  def _turn_limit(self) -> int:
+    """The button for the limit in use, or the closest one: over SSH it can be any number."""
+    limit = angle_limit(self._params)
+    return min(range(1, len(self.TURN_LIMITS)), key=lambda i: abs(self.TURN_LIMITS[i] - limit)) if limit else 0
+
+  @staticmethod
+  def _tight_turns_description() -> str:
+    return tr("While WhiskersPilot steers, it tells you about 600 feet ahead of a turn on your route that it may not be able to make: you steer that one. " +
+              "The number is how far the steering wheel has to turn. 90° is the careful choice and includes most corners in town; 180° leaves mostly " +
+              "right turns. It only tells you, and never steers or brakes because of it. A turn without a warning can still be too tight.")
+
   def _on_dm(self, state: bool):
     def apply():
       self._params.put_bool("WhiskersDriverMonitoring", state, block=True)
@@ -243,6 +260,7 @@ class DrivingLayout(Widget):
     self._model.action_item.set_selected_button(MODES.index(self._mode()))
     self._dm.action_item.set_state(self._params.get_bool("WhiskersDriverMonitoring"))
     self._strong_braking.action_item.set_state(self._params.get_bool("WhiskersStrongBraking"))
+    self._tight_turns.action_item.set_selected_button(self._turn_limit())
     for param, item in self._lane_changes.items():
       item.action_item.set_state(self._params.get_bool(param))
     self._scroller.show_event()

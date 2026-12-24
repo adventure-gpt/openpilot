@@ -54,6 +54,7 @@ Over SSH, for example `echo -n "pk.abc" > /data/params/d/MapboxToken`:
 | `NavTilesUrl`, `NavTilesPath` | A PMTiles URL or file |
 | `NavGeocoder` | `auto`, `mapbox`, `photon`, `nominatim` |
 | `WhiskersDrivingModel` | `auto`, `stock`, `knav` |
+| `WhiskersTightTurnAngle` | Degrees at the steering wheel, 45 to 450, default 90. 0 is off. See [Tight turns](#tight-turns) |
 
 ## How route following works
 
@@ -79,6 +80,42 @@ Steering limits, panda safety and your override are the same with either model.
 
 Lane changes for the route are separate from the model and off by default: see [LANE-CHANGES.md](LANE-CHANGES.md).
 
+## Tight turns
+
+The route model draws a turn; whether the car's power steering can turn the wheel that far is another question. So `navd` looks for the turns on
+the route that need a lot of steering wheel, and WhiskersPilot says so early: "You Steer: Tight Turn in 600 ft", with one chime. **It is only a
+message. It doesn't steer, brake, slow down or disengage, and WhiskersPilot goes on trying to make the turn.**
+
+- While WhiskersPilot steers, 10 seconds ahead, but at least 600 feet and at most a quarter mile. The text stays until the turn is done, except while
+  the car stands or once you steer.
+- One chime for each turn. Turns within 50 m of each other share one.
+- Every other warning goes first, such as "Take Control: Turn Exceeds Steering Limit", which still comes when the steering really gives up.
+- The navigation panel says "Tight turn: you steer" under the next maneuver, also while you drive yourself.
+- Without a route, after a missed turn until there is a new route, or when `navd` stops, it says nothing.
+
+**The limit** is in Settings, Whiskers, Driving, Tight Turn Warning, as an angle at the steering wheel. Nobody has measured what this Sonata can do, so
+it starts at 90°: the Sonata's steering reports a fault when it is asked for torque beyond that for longer. How many turns that is, by the estimate, on
+14 routes of about 250 km together through cities, suburbs, mountains and highways:
+
+| Limit | Radius | Turns announced on the 14 routes |
+|---|---|---|
+| 90° | 28 m | 81: nearly every corner in town. Two were no turns, only a kink in the map's lines |
+| 135° | 18 m | 67 |
+| 180° | 14 m | 30: most right turns at ordinary corners, few left ones |
+
+After the test in an empty lot (step 8 of [DAY-ZERO.md](DAY-ZERO.md)), set it a little below the angle at which the steering gave up.
+
+**How good the estimate is.** Maps draw a corner as two lines that meet, without a radius. On 1,415 public one-minute recordings of 40 Sonatas, an
+ordinary corner was driven as if its angle were spread over 18 m for a right turn and 23 m for a left one, so that is what `tight_turns.py` does; a curve
+that the map does draw keeps its own radius. Radius to wheel angle is this car's wheelbase and steering ratio, from its CarParams. On 310 of those
+turns, half the drivers turned the wheel to within about 35° of the estimate, one in ten about 90° further, and one in ten 70° less. Of the turns
+that needed more than 90°, a limit of 90° announces 99%; for 135° it is 95%, and for 180° only 64%. Those are the same turns that the 18 and 23 m come
+from, and their angles are the driven ones instead of a map's, so real routes will be less exact. **A turn without a warning can still be too
+tight**: parking lots and driveways are often missing from the map, and the map can be wrong.
+
+Every turn that needs more than 45° is in the recording with its estimate (`whiskersNavState`), whatever the limit, next to the steering angle that was
+really driven. That is what the limit and the estimate can be improved with.
+
 ## Testing it without the car
 
 ```
@@ -87,6 +124,8 @@ RAYLIB_BACKEND=headless python openpilot/tools/whiskers/nav_sim.py --start 32.74
   --tiles sandiego.pmtiles --screenshots out/
 # Every navigation screen
 python openpilot/tools/whiskers/ui_shots.py out/
+# A turn that is too tight, in the closed loop
+python openpilot/tools/whiskers/sim_drive.py tight_turn
 # Model switching in the real modeld
 python openpilot/tools/whiskers/switch_check.py
 # Does the model follow routes at real intersections? (needs the lab, see LAB.md)

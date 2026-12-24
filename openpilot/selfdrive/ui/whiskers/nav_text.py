@@ -6,6 +6,7 @@ import unicodedata
 
 METER_TO_FOOT = 3.28084
 METER_TO_MILE = 1 / 1609.344
+SAME_PLACE = 30.0  # meters; a turn this close to the maneuver is the maneuver
 
 # what the UI fonts have glyphs for; anything else is transliterated or dropped instead of drawn as "?"
 GLYPHS = {chr(c) for c in range(32, 127)} | set("–‑×°•çêüñ€£¥")
@@ -55,6 +56,13 @@ def instruction_title(mtype: str, modifier: str, text: str) -> str:
     return "Continue straight"
   side = 'left' if 'left' in modifier else 'right'
   return f"Keep {side}" if mtype in ('fork', 'merge', 'off ramp', 'on ramp') or 'slight' in modifier else f"Turn {side}"
+
+
+def turn_note(state, state_alive: bool, maneuver_distance: float) -> str:
+  """What to say next to the next maneuver when the car may not be able to make it, from whiskersNavState."""
+  if state_alive and any(t.tight and t.start - SAME_PLACE < maneuver_distance < t.end + SAME_PLACE for t in state.turns):
+    return "Tight turn: you steer"
+  return ""
 
 
 def route_use_status(model, model_alive: bool) -> tuple[str, bool]:

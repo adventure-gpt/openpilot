@@ -42,6 +42,7 @@ from openpilot.cereal import messaging
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
+from openpilot.whiskers.tight_turn import ALERT_TYPE
 
 SIM_DIR = Path(BASEDIR) / "openpilot/tools/sim"
 SERVICES = ['selfdriveState', 'onroadEvents', 'managerState', 'driverMonitoringState', 'carState', 'modelV2', 'whiskersModelState', 'radarState',
@@ -67,6 +68,9 @@ SCENARIOS = {
   # the exit is on the left: WhiskersPilot asks for the signal, the driver taps it, the car changes lanes
   "route": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 40.,
             "route": {"type": "off ramp", "modifier": "slight left", "distance": 1300., "lanes": [True, False]}},
+  # a turn that is too tight for the car: it says so once, goes on driving as if nothing had been said, and is quiet after it. Nobody takes the turn
+  "tight_turn": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30.,
+                 "route": {"type": "turn", "modifier": "right", "distance": 300., "lanes": []}},
 }
 LANE_CHANGE_PARAMS = {"signal": ["WhiskersAutoLaneChange"], "signal_two_way": ["WhiskersAutoLaneChange"], "route": ["WhiskersRouteLaneChange"]}
 LANES_MOVED = {"signal": -1, "route": -1}  # where the car should be at the end; 0 for the others
@@ -112,6 +116,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   before, during, dm_levels, model_ms = Counter(), Counter(), Counter(), []
   model_t: list[float] = []
   alerts: list[tuple[float, str]] = []
+  chimes: list[float] = []  # of the tight turn warning
+  sound = ""
   lanes_left: list[tuple[float, int, str]] = []  # when it changed: (seconds, lanes seen to the left, what holds the change)
   engaged_frames = frames = lead_frames = radar_lead_frames = 0
   first_lead: dict | None = None
@@ -149,6 +155,9 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
         text = sm['selfdriveState'].alertText1
         if not alerts or alerts[-1][1] != text:
           alerts.append((round(now - engaged_at, 1), text))
+        before_this, sound = sound, f"{sm['selfdriveState'].alertSound} {sm['selfdriveState'].alertType}"
+        if sound != before_this and sound == f"prompt {ALERT_TYPE}":
+          chimes.append(round(now - engaged_at, 1))
       if sm.updated['selfdriveState']:
         if sm['selfdriveState'].active and engaged_at is None:
           engaged_at = now
@@ -185,7 +194,9 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     "model_gap_max_s": round(float(np.diff(model_t).max()), 2) if len(model_t) > 1 else None,
     "model_late_share": round(float(sum(g for g in np.diff(model_t) if g > 0.15) / max(model_t[-1] - model_t[0], 1e-6)), 3) if len(model_t) > 1 else None,
     "dm_messages_by_alert_level": dict(dm_levels), "events_before_engaging": dict(before.most_common(8)), "events_while_driving": dict(during.most_common(6)),
-    "braked_for": dict(brakes_for.most_common()), "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "processes_down": down,
+    "braked_for": dict(brakes_for.most_common()), "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "tight_turn_chimes": chimes,
+    "tight_turn_shown": [(at, alerts[i + 1][0] if i + 1 < len(alerts) else None) for i, (at, text) in enumerate(alerts) if text == "You Steer"],
+    "processes_down": down,
   }
 
 
@@ -232,7 +243,10 @@ def main() -> int:
   end = result["drive"]
   panda = end.get("car") or {}
   braked = args.scenario != "brake_test" or panda.get("hardest_request", 0.0) < -5.9
-  ok = (braked and result["engaged_after_s"] is not None and result["engaged_share"] > 0.95 and set(result["dm_messages_by_alert_level"]) == {"none"} and
+  shown = result["tight_turn_shown"]  # in two parts if a more urgent alert came in between
+  told = len(result["tight_turn_chimes"]) == 1 and shown[-1][1] is not None if args.scenario == "tight_turn" else not shown
+  ok = (braked and told and
+        result["engaged_after_s"] is not None and result["engaged_share"] > 0.95 and set(result["dm_messages_by_alert_level"]) == {"none"} and
         end.get("reason") in (("timeout", "collision") if args.scenario in EMERGENCIES else ("timeout",)) and
         abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(args.scenario, 0)) < 1.0 and not panda.get("blocked") and not panda.get("relay_malfunction"))
   print("PASS" if ok else f"FAIL (manager log: {args.log})")

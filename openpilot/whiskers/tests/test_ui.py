@@ -15,6 +15,7 @@ os.environ.setdefault("RAYLIB_BACKEND", "headless")  # before raylib is imported
 import numpy as np
 
 from openpilot.common.basedir import BASEDIR
+from openpilot.selfdrive.navigation.tight_turns import LIMIT_PARAM
 from openpilot.selfdrive.ui.whiskers import nav_text as t
 
 
@@ -111,6 +112,7 @@ class TestSettings(unittest.TestCase):
     for param in ("WhiskersDrivingModel", "WhiskersAutoLaneChange", "WhiskersRouteLaneChange", "WhiskersTurnSignals", "WhiskersStrongBraking",
                   "WhiskersDriverMonitoring", "WhiskersOsDownload", "NavigationEnabled", "NavRoutingProvider"):
       assert f'"{param}"' in source, param
+    assert LIMIT_PARAM == "WhiskersTightTurnAngle" and "put(LIMIT_PARAM" in source
     shell = (Path(BASEDIR) / "openpilot/selfdrive/ui/layouts/settings/settings.py").read_text()
     assert "PanelType.WHISKERS: PanelInfo(" in shell and "NAVIGATION" not in shell
 
@@ -144,7 +146,7 @@ class TestScreens(unittest.TestCase):
       run = subprocess.run([sys.executable, os.path.join(BASEDIR, "openpilot/tools/whiskers/ui_shots.py"), out], env=env, capture_output=True, text=True,
                            timeout=120)
       assert run.returncode == 0, run.stderr[-3000:]
-      assert len(list(Path(out).glob("*.png"))) >= 35
+      assert len(list(Path(out).glob("*.png"))) >= 39
 
 
 if __name__ == "__main__":
