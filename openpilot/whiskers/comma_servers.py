@@ -19,8 +19,8 @@ from pathlib import Path
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import drive_records
-from openpilot.whiskers.policy import (COMMA_DRIVES, COMMA_REMOTE, COMMA_USES, comma_allowed, comma_servers_allowed, comma_uses_active, comma_uses_allowed,
-                                       comma_uses_chosen, os_download_allowed)
+from openpilot.whiskers.policy import (COMMA_ACCOUNT, COMMA_DRIVES, COMMA_REMOTE, COMMA_USES, comma_allowed, comma_servers_allowed, comma_uses_active,
+                                       comma_uses_allowed, comma_uses_chosen, os_download_allowed)
 
 OS_HOST = "commadist.azureedge.net"  # AGNOS images, see agnos.json
 COMMA_HOSTS = re.compile(r"(^|\.)(comma\.ai|commadotai\.com)$|^comma[^.]*\.(azureedge|blob\.core\.windows)\.net$")

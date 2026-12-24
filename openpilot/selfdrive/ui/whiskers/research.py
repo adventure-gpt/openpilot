@@ -124,8 +124,9 @@ class ResearchLayout(Widget):
   # *** comma's servers ***
 
   def _comma_description(self) -> str:
-    text = tr("Off: nothing goes to comma. On: you choose below what its servers are used for, each by itself. Any of it registers the device with " +
-              "comma, and takes driver monitoring, as comma requires. Drives from before stay here. What was sent is written down on the device.")
+    text = tr("Off: nothing goes to comma. On: your new drives go to comma instead of WhiskersCloud, with remote access and your comma account. Choose " +
+              "below what to keep. It registers the device with comma and takes driver monitoring, as comma requires. Turning it off also turns driver " +
+              "monitoring off and WhiskersCloud back on. What was sent is written down on the device.")
     if self._servers:
       if not driver_monitoring_enabled(self._params):
         text += " " + tr("Right now nothing goes to comma, because driver monitoring is off.")
@@ -142,11 +143,10 @@ class ResearchLayout(Widget):
       comma_servers.disconnect(self._params)
       self._refresh()
     elif driver_monitoring_enabled(self._params):
-      ask(tr("Allow comma's servers? Then choose what they are used for. The first of them registers this device with comma."), tr("Allow"),
-          self._connect, self._refresh)
+      ask(tr("Connect to comma? It registers this device and gets your new drives, instead of WhiskersCloud."), tr("Connect"), self._connect, self._refresh)
     else:
-      ask(tr("comma bans devices that drive without driver monitoring. Turn on driver monitoring too, and allow comma's servers?"), tr("Turn On Both"),
-          self._connect, self._refresh)
+      ask(tr("comma bans devices that drive without driver monitoring. Turn it on and connect? comma then gets your new drives, instead of WhiskersCloud."),
+          tr("Turn On Both"), self._connect, self._refresh)
 
   def _connect(self) -> None:
     if ui_state.is_offroad():

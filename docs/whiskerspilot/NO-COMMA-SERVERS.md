@@ -5,7 +5,9 @@ servers" ([SAFETY.md](../SAFETY.md)). So by default it has nothing to do with th
 download through them.
 
 **This page describes that default.** Settings, Whiskers, Research, **comma's Servers** changes it, for research drives with driver monitoring on. It is off,
-asks before it is turned on, and is for nothing by itself. Since 2026-12-24 each use has a switch of its own below it, all off too:
+and asks before it is turned on. Turning it on is one touch to comma connect: driver monitoring and the first three uses below go on, and
+[WhiskersCloud](CLOUD.md) goes off, so drives go to one place. Turning it off is the way back: every use and driver monitoring off, WhiskersCloud on. Each use has a
+switch of its own below it, and with none of them the main switch is for nothing:
 
 | Switch | What it is for | Param |
 |---|---|---|

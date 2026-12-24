@@ -70,9 +70,15 @@ def check_research(params: Params, whiskers, shot) -> None:
   shot("research_comma")
   answer(False)
   assert settings() == (False, False) and not research._comma.action_item.get_state()
+  params.put_bool("WhiskersCloud", True, block=True)
   research._on_comma(True)
   answer(True)
-  assert settings() == (True, True) and not policy.comma_uses_chosen(params), "the main switch alone is for nothing"
+  assert settings() == (True, True) and not params.get_bool("WhiskersCloud"), "drives go to one place"
+  assert policy.comma_uses_chosen(params) == {policy.COMMA_DRIVES, policy.COMMA_REMOTE, policy.COMMA_ACCOUNT}
+  shot("settings_research_connected")
+  for chosen in (policy.COMMA_DRIVES, policy.COMMA_REMOTE, policy.COMMA_ACCOUNT):
+    research._on_use(chosen, False)
+  assert not policy.comma_uses_chosen(params), "the main switch alone is for nothing"
   shot("settings_research_nothing")
   research._on_use(policy.COMMA_ACCOUNT, True)
   shot("settings_research_restart")
@@ -97,8 +103,15 @@ def check_research(params: Params, whiskers, shot) -> None:
   driving._on_dm(False)
   answer(True)
   assert settings() == (True, False) and not policy.comma_servers_allowed(params), "driver monitoring off, comma off"
+  research._on_comma(True)  # with driver monitoring already on it asks something else
+  answer(False)
+  params.put_bool("WhiskersDriverMonitoring", True, block=True)
+  research._on_comma(True)
+  shot("research_comma_monitoring_on")
+  answer(True)
+  assert settings() == (True, True)
   research._on_comma(False)
-  assert settings() == (False, False)
+  assert settings() == (False, False) and params.get_bool("WhiskersCloud"), "back to WhiskersCloud, without driver monitoring"
   params.remove(comma_servers.ACTIVE)  # as manager does
 
   use("Driver Monitoring with comma")
