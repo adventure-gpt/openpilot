@@ -122,7 +122,7 @@ class TestCurve(unittest.TestCase):
       self.check_gentle(drive)
 
   def test_advisory_sign(self):
-    drive = Drive(advisory=25 * MPH).until(x=500)
+    drive = Drive(advisory=25 * MPH).until(x=510)
     assert drive.speed_at(500) <= 25 * MPH * 1.1 + 1.0
 
   def test_a_curve_that_appears_late(self):
@@ -197,9 +197,9 @@ class TestCurve(unittest.TestCase):
       second = {"start": 800 - drive.x, "end": 900 - drive.x, "radius": 60., "heading": 95.}
       return [drive.curve(), second]
     drive.sm.map_info = (lambda original: lambda curves, on_route=True, valid=True: original(both() if curves else [], on_route, valid))(drive.sm.map_info)
-    drive.until(x=500)
+    drive.until(x=510)
     assert drive.speed_at(499) <= math.sqrt(LATERAL * 200) + 1.5
-    drive.until(x=800)
+    drive.until(x=810)
     assert drive.speed_at(799) <= math.sqrt(LATERAL * 60) + 1.5
 
   def test_bad_numbers(self):
@@ -241,6 +241,7 @@ class TestInThePlanner(OpenpilotTestCase):
       x = [speed * t for t in ModelConstants.T_IDXS]
       model.position.x, model.velocity.x = x, [speed] * len(x)
       model.acceleration.x = [0.0] * len(x)
+      model.init('leadsV3', 3)
       model.orientation.z = model.orientationRate.z = [0.0] * len(x)
       model.action.desiredAcceleration = 0.5
       info = messages['whiskersMapInfo'].whiskersMapInfo

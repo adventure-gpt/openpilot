@@ -21,9 +21,9 @@ from openpilot.whiskers.tight_turn import HERE, distance_text
 
 ALERT_TYPE = f"stopAhead/{ET.PERMANENT}"  # not ET.WARNING: selfdrived drops those while WhiskersPilot is off, and this is for driving by hand too
 
-COMFORT = 2.25             # m/s^2, the braking that is still comfortable
-REACTION = 1.2             # s until the driver brakes
-MIN_SPEED = 5.0            # m/s, about 11 mph. Below it nobody needs to be told
+COMFORT = 2.5              # m/s^2, the braking that is still comfortable
+REACTION = 1.0             # s until the driver brakes
+MIN_SPEED = 8.0            # m/s, about 18 mph. Below it stopping takes a few meters, and a warning would come with every ordinary stop
 LATE = 3.0                 # m before the line, closer than which a new warning is no use
 CONFIRM_SECONDS = 0.3      # the reason has to last, so that a jump of the GPS says nothing
 SHOW_SECONDS = 6.0
@@ -144,12 +144,13 @@ class StopAhead:
       self._judge(sign, v)
     self.signs = [s for s in self.signs if s.position > self.odometer - FORGET]
 
-    ahead = [s for s in self.signs if s.listed and not s.done and s.position > self.odometer]
+    # one that is being shown stays while the map's jitter puts it just behind the car
+    ahead = [s for s in self.signs if s.listed and not s.done and s.position > self.odometer - (0.0 if s.shown is None else HERE)]
     if not ahead:
       return None
     sign = min(ahead, key=lambda s: s.position)
     distance = sign.position - self.odometer
-    window = v * REACTION + v ** 2 / (2 * COMFORT)
+    window = v * (REACTION + CONFIRM_SECONDS) + v ** 2 / (2 * COMFORT)
 
     need = v ** 2 / (2 * max(distance, 1.0))
     slowing = CS.aEgo <= -max(min(BRAKING, BRAKING_SHARE * need), 0.5) or (CS.brakePressed and CS.aEgo < -0.5)

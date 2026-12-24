@@ -64,9 +64,14 @@ class StopAheadSign(Overlay):
     measured = measure_text_cached(self.font, text, size)
     rl.draw_text_ex(self.font, text, rl.Vector2(x - measured.x / 2, y - measured.y / 2), size, 0, color)
 
+  def _octagon(self, c, radius: float, color) -> None:
+    angles = [math.radians(22.5 + 45 * i) for i in range(9)]  # counterclockwise on the screen, and closed
+    points = [c] + [rl.Vector2(c.x + radius * math.cos(a), c.y - radius * math.sin(a)) for a in angles]
+    rl.draw_triangle_fan(points, len(points), color)
+
   def _stop_sign(self, c) -> None:
-    rl.draw_poly(c, 8, SIZE + 4, 22.5, theme.TEXT)
-    rl.draw_poly(c, 8, SIZE - 3, 22.5, theme.RED)
+    self._octagon(c, SIZE + 4, theme.TEXT)
+    self._octagon(c, SIZE - 3, theme.RED)
     self._text("STOP", c.x, c.y, 40)
 
   def _light(self, c) -> None:

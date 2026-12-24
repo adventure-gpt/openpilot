@@ -11,13 +11,13 @@ Three features that use what the map knows about the road ahead (`whiskersMapInf
 
 ## Stop ahead
 
-The warning ("Stop Sign Ahead", one chime) comes at the last point from which stopping is still comfortable: 1.2 s to react and then 2.25 m/s^2,
-about 240 ft at 35 mph. It works with WhiskersPilot on and while driving by hand. It never brakes.
+The warning ("Stop Sign Ahead", one chime) comes at the last point from which stopping is still comfortable: 1 s to react and then 2.5 m/s^2,
+about 210 ft at 35 mph. A driver who begins to brake later than that, even gently, hears it first. It works with WhiskersPilot on and while driving by hand. It never brakes.
 
 * Only stop signs that the map says face you. Lights are only drawn on the screen: the map doesn't know their color. So are yields and crossings.
-* Nothing while you brake or speed up, while the car already slows enough, while WhiskersPilot itself is stopping, below 11 mph, or while a sharp
+* Nothing while you brake or speed up, while the car already slows enough, while WhiskersPilot itself is stopping, below 18 mph, or while a sharp
   turn on the way comes first.
-* One warning for each sign. A sign that was warned about and then driven past at more than 11 mph counts as a mistake of the map and is not warned
+* One warning for each sign. A sign that was warned about and then driven past at more than 18 mph counts as a mistake of the map and is not warned
   about again until the car is restarted.
 
 A missing sign on the map means nothing. A sign that the map places for the wrong road or direction will warn falsely.
