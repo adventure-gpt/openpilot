@@ -1,7 +1,7 @@
 # WhiskersCloud
 
-Your own place for your drives: what comma connect offers for looking at them, on a server of yours, with nothing going to comma. It is reachable
-over [Tailscale](https://tailscale.com) only, so only your own devices can open it.
+Your own place for your drives: what comma connect offers for looking at them, on a server of yours, with nothing going to comma. The 3X
+sends to it over [Tailscale](https://tailscale.com). You open it in any browser, anywhere, after signing in with a password or a passkey.
 
 It has been tried with simulated drives, on 2026-12-24 also from the 3X itself. Nothing from a real drive has gone to it yet.
 
@@ -17,6 +17,28 @@ It has been tried with simulated drives, on 2026-12-24 also from the 3X itself. 
 The viewer, on a phone or computer: the drives with date, length and a picture; a player with the bookmarks, warnings and hard braking on its timeline;
 the drive's track, if the record or report has one (no map behind it: nothing is loaded from anywhere); the drive report; downloads; **Keep** and
 **Delete**; when the 3X was last heard from, its free space and version; the newest settings backup.
+
+## Signing in
+
+Bryan's is at **https://whiskers-cloud.tail1159f8.ts.net**, from any network, with or without Tailscale on the phone or computer. There is one account.
+
+1. Sign in with the email and password.
+2. **Account**, at the top right, **Add a passkey**, and confirm with your face, fingerprint or PIN. Do this on each device you use; a passkey that your
+   phone or password manager syncs works on all of its devices.
+3. From then on, **Sign in with a passkey**. The password goes on working.
+
+Under Account you can also rename and remove passkeys, change the password, and sign out here or everywhere. Changing passkeys needs a sign-in from the
+last ten minutes, and asks for one otherwise. Removing a passkey signs out where it was used. A sign-in lasts 30 days, or 7 without a visit.
+
+**Lost the password or a device?** A passkey still gets you in, and the password still does without a passkey. If neither works, from the computer that has the
+server's SSH key:
+
+```
+python openpilot/tools/whiskers/cloud/cloud_deploy.py account                   # asks for the email and a new password; signs everyone out
+python openpilot/tools/whiskers/cloud/cloud_deploy.py account show              # the name, and the names of the passkeys
+python openpilot/tools/whiskers/cloud/cloud_deploy.py account sign-out          # everywhere
+python openpilot/tools/whiskers/cloud/cloud_deploy.py account remove-passkeys   # all of them, and signs out everywhere
+```
 
 ## Settings
 
@@ -40,8 +62,12 @@ The server needs Linux with systemd, Python 3.8 or later, `ffmpeg` for the video
 On the computer, `~/.config/whiskerspilot/cloud.json` says where it is. This file stays out of the repository:
 
 ```
-{"ssh": "user@server", "key": "~/.ssh/the-key", "address": "the server's Tailscale address", "port": 8321, "quota_gb": 25, "floor_gb": 10}
+{"ssh": "user@server", "key": "~/.ssh/the-key", "address": "the server's Tailscale address", "port": 8321, "quota_gb": 25, "floor_gb": 10,
+ "public_host": "server.tailnet-name.ts.net"}
 ```
+
+`public_host` is the server's full name in Tailscale. Leave it out if the internet has no business there. Passkeys need the package `python3-cryptography` on the
+server; without it there is only the password.
 
 The user needs `sudo` without a password. Then:
 
@@ -58,7 +84,21 @@ python openpilot/tools/whiskers/cloud/cloud_deploy.py remove          # --data a
 `whiskers-cloud`. It changes nothing else: no packages, no firewall, no restart of the machine. If the new version doesn't answer, the one before
 comes back.
 
-Open the `link` once on each device. It sets a cookie, good for a year. A browser that asks for a password instead takes the viewer's token, with
+To reach it from the internet, set the account and then open the door. The account comes first, and `public on` insists on it:
+
+```
+python openpilot/tools/whiskers/cloud/cloud_deploy.py account
+python openpilot/tools/whiskers/cloud/cloud_deploy.py public on       # `public off` closes it at once; the 3X's uploads don't notice
+```
+
+This uses [Tailscale Funnel](https://tailscale.com/kb/1223/funnel), which is free and needs no domain, open port or certificate of your own. If the tailnet
+doesn't allow it yet, Tailscale prints a link to click. The name can take ten minutes to be known everywhere. It stays on after a restart. Keep the
+server's name in Tailscale: passkeys belong to that name and are of no use under another.
+
+`rollback` puts back the program together with its service file. To a version from before the sign-in existed, run `public off` first: that version
+doesn't answer there. The account and passkeys stay in `/var/lib/whiskers-cloud` and work again after the next `deploy`.
+
+The `link` is the way in without an account, over Tailscale only. Open it once on each device. It sets a cookie, good for a year. A browser that asks for a password instead takes the viewer's token, with
 any name.
 
 ## Settings backups
@@ -82,7 +122,23 @@ restores the calibration: that describes how the 3X hung when the backup was mad
 
 ## Who can get in
 
-- The server listens on its Tailscale address only, and refuses to start on any other. systemd also lets only Tailscale's addresses connect.
+There are two doors, and neither opens with the other's key.
+
+**From the internet** (`public_host`, port 443, HTTPS only):
+
+- Tailscale takes the connection and hands it to `127.0.0.1:8322` on the server. No port of the server itself is open.
+- Without signing in there is the sign-in page and nothing else. Tokens aren't accepted, and there is no upload.
+- The password is stored as a salted scrypt hash. Five wrong ones from one place, and it waits a minute, then two, up to an hour. After 50 wrong ones an hour
+  from everywhere, passwords wait for everyone; passkeys go on working, so nobody can lock you out by guessing.
+- Passkeys (WebAuthn) have to recognize you, not only be touched. The server has only their public keys. Each challenge counts once, for five minutes.
+- The cookie is `__Host-`, Secure, HttpOnly and SameSite=Strict, and the server stores only its hash. Every change also needs the right Origin and a
+  token of that session, so that another website can't do anything in your name.
+- Sign-ins and failed ones are in the log, with the address they came from: `journalctl -u whiskers-cloud`. Passwords, cookies and tokens never are.
+- Tailscale's certificate puts the server's name into the public certificate logs, as every HTTPS certificate does. Expect strangers to find the sign-in page.
+
+**Over Tailscale** (port 8321):
+
+- The server listens on its Tailscale address, and refuses to start on any other. systemd also lets only Tailscale's addresses and the server itself connect.
 - Every request needs a token. The device's token can upload and nothing else; the viewer's can look, keep and delete. Both are made on the server,
   in `/var/lib/whiskers-cloud/tokens.json`, readable only by the service. For new ones: delete that file, restart the service, `pair` and `link` again.
 - The connection is plain HTTP inside Tailscale's encryption. The 3X sends to Tailscale addresses only.
