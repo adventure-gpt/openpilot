@@ -416,7 +416,7 @@ def check_esim(layout, shot, wait_for) -> None:
     layout._set_mode_for_state()
 
 
-def main(out: Path, map_file: Path) -> None:
+def main(out: Path, map_file: Path) -> list[str]:
   import raylib_nb as rl
   from opendbc.car.structs import car
   from openpilot.cereal import custom, messaging

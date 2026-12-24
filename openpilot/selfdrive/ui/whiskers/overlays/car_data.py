@@ -31,8 +31,8 @@ class Held:
 
   def __call__(self, value):
     now = time.monotonic()
-    if self.drive != ui_state.started_frame:
-      self.drive, self.value = ui_state.started_frame, None
+    if self.drive != ui_state.started_time:
+      self.drive, self.value = ui_state.started_time, None
     if value is not None:
       self.value, self.at = value, now
     elif self.value is not None and now - self.at > self.seconds:

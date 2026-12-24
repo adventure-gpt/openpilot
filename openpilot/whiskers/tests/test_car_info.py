@@ -339,6 +339,9 @@ class TestScreen(OpenpilotTestCase):
     assert held(None) is None and held(5) == 5 and held(None) == 5
     time.sleep(0.1)
     assert held(None) is None
+    assert held(5) == 5
+    ui_state.started_time += 1
+    assert held(None) is None, "nothing is left from the drive before"
 
 
 if __name__ == "__main__":

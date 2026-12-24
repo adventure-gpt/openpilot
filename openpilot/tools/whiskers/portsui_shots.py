@@ -60,7 +60,7 @@ def cabin() -> bytes:
 def main(out: Path) -> None:
   import raylib_nb as rl
   from msgq.visionipc import VisionIpcServer
-  from opendbc.car.interfaces import interfaces
+  from opendbc.car.car_helpers import interfaces
   from opendbc.car.hyundai.values import CAR
   from openpilot.cereal import log, messaging
   from openpilot.cereal.visionipc import VisionStreamType

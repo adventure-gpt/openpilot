@@ -246,7 +246,8 @@ build() {  # <fresh>
 
 build_inside() {  # <fresh>
   environment
-  source <(grep -E '^ *ln -sfn [a-z]+_repo/' launch_chffrplus.sh)  # the package links that the launch script makes before it builds
+  # shellcheck disable=SC1090  # the package links that the launch script makes before it builds
+  source <(grep -E '^ *ln -sfn [a-z]+_repo/' launch_chffrplus.sh)
   python -c "from openpilot.common.hardware import HARDWARE; HARDWARE.set_power_save(False)"
 
   local built=0
