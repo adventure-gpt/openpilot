@@ -333,6 +333,8 @@ def main(out: Path, map_file: Path) -> None:
       speech.send("whiskersSpeech", speech_message(i + 1, clips))
       shot(f"onroad_voice_{name}", 4)
     params.put_bool("WhiskersVoiceCommands", False, block=True)
+    destinations.set_destination(params, destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego"))
+    ui_state.update_params()
 
   def check_tight_turn():
     """The warning that selfdrived sends, and the note next to the maneuver, with everything that can be around them."""
@@ -542,8 +544,8 @@ def main(out: Path, map_file: Path) -> None:
   ui_state.update_params()
   for state, name in states.items():
     check_border(f"onroad_{name}_navigation", state, round(gui_app.width * (1 - PANEL_FRACTION)))
-  check_tight_turn()
   check_voice_answer()
+  check_tight_turn()
   destinations.clear_destination(params)
   layout._sidebar.set_visible(True)
   ui_state.update_params()

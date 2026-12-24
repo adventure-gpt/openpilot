@@ -57,16 +57,16 @@ class Zones:
     return rl.Rectangle(self.picture.x + 60, self.picture.y + self.picture.height - size - 60, size, size)
 
   @property
-  def voice(self) -> rl.Rectangle:
-    """Above the steering bar, between the side windows: the answer to a voice command, for a few seconds."""
-    width = min(820, self.picture.width - 2 * (min(480, self.picture.width * 0.3) + 80))
-    return rl.Rectangle(self.picture.x + (self.picture.width - width) / 2, self.picture.y + self.picture.height - 220, width, 116)
-
-  @property
   def steering_bar(self) -> rl.Rectangle:
     """The bottom edge, in the middle."""
     width = min(900, self.picture.width * 0.6)
     return rl.Rectangle(self.picture.x + (self.picture.width - width) / 2, self.picture.y + self.picture.height - 90, width, 70)
+
+  @property
+  def voice(self) -> rl.Rectangle:
+    """Above the steering bar, between the side windows: the answer to a voice command, for a few seconds."""
+    width = min(820, self.picture.width - 2 * (min(480, self.picture.width * 0.3) + 80))
+    return rl.Rectangle(self.picture.x + (self.picture.width - width) / 2, self.picture.y + self.picture.height - 220, width, 116)
 
 
 class Overlay:
@@ -93,8 +93,8 @@ class Overlays:
     from openpilot.selfdrive.ui.whiskers.overlays.voice import VoiceAnswer
     self._params = Params()
     self._frame = 0
-    self.overlays: list[Overlay] = [kind(view) for kind in (SideView, SteeringBar, BlindSpotMarks, LeadMarker, SpeedLimitSign, CarInfo, StopAheadSign,
-                                                              StoppedTimer, VoiceAnswer)]
+    self.overlays: list[Overlay] = [kind(view) for kind in (VoiceAnswer, SideView, SteeringBar, BlindSpotMarks, LeadMarker, SpeedLimitSign, CarInfo, StopAheadSign,
+                                                              StoppedTimer)]
 
   def render(self, picture: rl.Rectangle) -> None:
     if self._frame % SETTINGS_EVERY == 0:
