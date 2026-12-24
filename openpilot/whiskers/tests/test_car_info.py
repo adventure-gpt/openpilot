@@ -334,6 +334,7 @@ class TestScreen(OpenpilotTestCase):
     ui_state.is_metric = False
 
   def test_a_value_is_held_for_a_moment(self):
+    from openpilot.selfdrive.ui.ui_state import ui_state
     from openpilot.selfdrive.ui.whiskers.overlays.car_data import Held
     held = Held(0.05)
     assert held(None) is None and held(5) == 5 and held(None) == 5
