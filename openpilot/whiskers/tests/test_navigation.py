@@ -62,8 +62,11 @@ class TestProviders(OpenpilotTestCase):
     names = lambda *args: [p.name for p in make_providers(*args)]  # noqa: E731
     assert names("auto", "tok", None) == names("", "tok", None) == ["mapbox", "valhalla"]
     assert names("auto", None, None) == ["valhalla"]
-    assert names("mapbox", "tok", None) == ["mapbox"]
-    assert names("mapbox", None, None) == []
+    assert names("mapbox", "tok", None) == ["mapbox", "valhalla"]
+    assert names("mapbox", None, None) == ["valhalla"]  # a chosen Mapbox without a token still gives a route
+    own = "http://router.example:8002/"
+    assert [p.url for p in make_providers("auto", None, own)] == ["http://router.example:8002", "https://valhalla1.openstreetmap.de"]
+    assert [p.url for p in make_providers("valhalla", "tok", own)] == ["http://router.example:8002"]
     assert names("comma", None, None) == ["valhalla"]  # a choice from before this build stopped using comma's servers
 
   def test_valhalla_request(self):

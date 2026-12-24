@@ -2,7 +2,8 @@
 
 NavGeocoder = auto | mapbox | photon | nominatim. "auto" uses Mapbox when a token is set, then Photon
 (photon.komoot.io) and Nominatim, both OpenStreetMap based, account-free, fair-use services.
-A "latitude, longitude" query is parsed locally and never leaves the device. An address is checked against what was
+A "latitude, longitude" query is parsed locally and never leaves the device. Without a connection, or when no service finds
+anything, addresses come from the map on the device (offline_search.py). An address is checked against what was
 asked for (address.py): a service that answers with something else close by is not the last one asked.
 """
 from __future__ import annotations
@@ -16,9 +17,10 @@ import requests
 
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
-from openpilot.selfdrive.navigation import address
+from openpilot.selfdrive.navigation import address, offline_search
 from openpilot.selfdrive.navigation.providers import USER_AGENT, mapbox_token, param_str
 from openpilot.selfdrive.navigation.route import local_meters
+from openpilot.whiskers import features
 
 TIMEOUT = 8
 MAX_RESULTS = 8
@@ -202,6 +204,18 @@ def _ask(query: str, providers: list) -> list[tuple[address.Fit, Place]]:
   return sorted(found, key=lambda x: (not x[0].exact, -x[0].score))  # stable: the services' own order breaks ties
 
 
+def _offline(query: str, near, params: Params) -> list[Place]:
+  """WhiskersPilot: the addresses in the map on this device, if the setting is on. Never in the way of the online search."""
+  try:
+    if not features.on(params, "WhiskersOfflineSearch"):
+      return []
+    found = offline_search.search(query, near)
+  except Exception:
+    cloudlog.exception("offline search failed")
+    return []
+  return [Place(f.name, f.details, f.latitude, f.longitude, note=f"Closest match: {f.note}" if f.note else '') for f in found]
+
+
 def search(query: str, near: tuple[float, float] | None = None, params: Params | None = None) -> list[Place]:
   """Places matching a query, biased to near = (latitude, longitude). Raises GeocodeError if every provider fails.
 
@@ -212,17 +226,26 @@ def search(query: str, near: tuple[float, float] | None = None, params: Params |
   if (place := parse_coordinates(query)) is not None:
     places = [place]
   else:
-    ranked = _ask(query, _providers(near, params if params is not None else Params()))
-    places = []
-    for _, p in ranked:
-      if len(places) >= MAX_RESULTS:
-        break
-      # two services (or two spellings) know the same place: list it once
-      if not any(abs(p.latitude - q.latitude) < 3e-4 and abs(p.longitude - q.longitude) < 3e-4 and
-                 address.words(p.name) == address.words(q.name) for q in places):
-        places.append(p)
-    if ranked and not ranked[0][0].exact:
-      places[0].note = ranked[0][0].note
+    params = params if params is not None else Params()
+    try:
+      ranked = _ask(query, _providers(near, params))
+    except GeocodeError:
+      ranked, places = [], _offline(query, near, params)  # no connection: what the map on the device knows
+      if not places:
+        raise
+    else:
+      places = []
+      for _, p in ranked:
+        if len(places) >= MAX_RESULTS:
+          break
+        # two services (or two spellings) know the same place: list it once
+        if not any(abs(p.latitude - q.latitude) < 3e-4 and abs(p.longitude - q.longitude) < 3e-4 and
+                   address.words(p.name) == address.words(q.name) for q in places):
+          places.append(p)
+      if ranked and not ranked[0][0].exact:
+        places[0].note = ranked[0][0].note
+      if not places:
+        places = _offline(query, near, params)
   if near is not None:
     for p in places:
       p.distance = float(np.linalg.norm(local_meters((p.longitude, p.latitude), (near[1], near[0]))))

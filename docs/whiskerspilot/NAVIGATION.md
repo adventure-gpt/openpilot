@@ -13,8 +13,8 @@ Typing on the 3X is only possible while the car is stopped. The destination is f
 
 | Part | Default | Alternatives |
 |---|---|---|
-| Search | Mapbox if a token is set, then Photon, then Nominatim (OpenStreetMap, no account) | Typed coordinates need nothing |
-| Routes | Mapbox if a token is set, then Valhalla (OpenStreetMap, no account) | Your own Valhalla server |
+| Search | Mapbox if a token is set, then Photon, then Nominatim (OpenStreetMap, no account) | Typed coordinates need nothing; addresses in the [map details file](MAP-DETAILS.md) |
+| Routes | Mapbox if a token is set, then Valhalla (OpenStreetMap, no account) | Your own Valhalla server, set as **Route Server** |
 | Map | A `.pmtiles` file on the device, then a URL if one is set | See below |
 
 Your position and destination are sent to whichever route and search service is used. The public OpenStreetMap
@@ -33,7 +33,7 @@ python openpilot/tools/whiskers/maps.py install home.pmtiles --host <3X address>
 ```
 
 A 60 km radius around a city is about 95 MB and 150 km about 340 MB. The newest file in
-`/data/media/0/navigation` is used automatically. Routes still need the internet.
+`/data/media/0/navigation` is used automatically. Routes still need the internet. Speed limits, stop signs and address search need a second file, see [MAP-DETAILS.md](MAP-DETAILS.md).
 
 ## Mapbox (optional)
 

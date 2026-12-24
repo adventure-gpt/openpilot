@@ -1,0 +1,310 @@
+"""Which road of the map the car is on, where it leads, and what is on it (WhiskersPilot).
+
+With a route, what is ahead is what lies along the route. Without one it is the road the car is on, followed only as long as it is clear
+which way it goes on: through side streets and past ramps the same road carries on, and at a fork, a turn or an end nothing more is said.
+Distances are in meters from the car. Everything is only as good as the map.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from openpilot.selfdrive.navigation import map_details as md
+
+HORIZON = 1500.0        # meters ahead worth knowing
+BEHIND = 20.0           # meters: a stop just passed is still told, with a distance below zero
+MATCH_ANGLE = 40.0      # degrees between the car's heading and the road's
+MAX_STOPS = 8
+MAX_CURVES = 8
+MERGE = 30.0            # meters: two of a kind this close are one (the signals of a wide intersection)
+
+SAME_ROAD_ANGLE = 35.0  # degrees: the road carries on if it bends no more than this at a junction
+FORK_ANGLE = 30.0       # degrees: another road as important as this one, leaving within this, makes it a fork
+U_TURN = 135.0
+
+SAMPLE = 8.0            # meters between the looks along a route
+ROUTE_LATERAL = 15.0    # meters from the route's line to the road it means
+
+CURVE_RADIUS = 600.0    # meters: gentler than this needs no slowing at any legal speed
+CURVE_HEADING = 15.0    # degrees: less than this in all is a kink, not a curve
+CURVE_WINDOW = 10.0     # meters either side of a point of the line over which its bend is taken
+CURVE_GAP = 30.0        # meters of straight that still belong to one curve
+TIGHTEST = 5.0          # meters
+
+
+def turn_between(first: float, second: float) -> float:
+  """Degrees from one heading to another, to the right positive."""
+  return (second - first + 180.0) % 360.0 - 180.0
+
+
+@dataclass(frozen=True)
+class Match:
+  edge: md.Edge
+  direction: int      # 1 driving from the edge's node a to b, -1 the other way
+  position: float     # meters from node a
+  lateral: float
+
+
+@dataclass(frozen=True)
+class Piece:
+  """A stretch of one edge on the way ahead."""
+  edge: md.Edge
+  direction: int
+  entry: float        # meters from node a, where the way comes onto it
+  exit: float
+  start: float        # meters from the car to the entry
+
+  def distance(self, position: float) -> float:
+    return self.start + (position - self.entry) * self.direction
+
+  @property
+  def end(self) -> float:
+    return self.distance(self.exit)
+
+
+@dataclass(frozen=True)
+class Stop:
+  distance: float
+  kind: int
+  faces_us: bool
+
+
+@dataclass(frozen=True)
+class Curve:
+  start: float
+  end: float
+  radius: float
+  heading: float          # degrees, to the right positive
+  advisory: float = 0.0   # m/s
+
+
+def match(details: md.MapDetails, longitude: float, latitude: float, heading: float, radius: float,
+          previous: tuple[md.Edge, int] | None = None) -> Match | None:
+  """The road at a place that goes the car's way. previous: where the car was a moment ago, to stay on it rather than jump to its neighbor."""
+  near = details.near(latitude, longitude, radius)
+  if not len(near.edge):
+    return None
+  scale = np.array([md.METERS_PER_DEGREE * math.cos(math.radians(latitude)), md.METERS_PER_DEGREE])
+  starts, ends = (near.start - (longitude, latitude)) * scale, (near.end - (longitude, latitude)) * scale
+  along = ends - starts
+  t = np.clip(-(starts * along).sum(axis=1) / np.maximum((along * along).sum(axis=1), 1e-9), 0.0, 1.0)
+  lateral = np.linalg.norm(starts + t[:, None] * along, axis=1)
+  off = np.abs((near.bearing - heading + 180.0) % 360.0 - 180.0)
+  backward = (off > 90.0) & ~near.one_way
+  off = np.where(backward, 180.0 - off, off)
+  possible = np.flatnonzero((lateral <= radius) & (off <= MATCH_ANGLE))
+  if not len(possible):
+    return None
+  score = lateral[possible] + off[possible] / 6.0 + np.where(near.service[possible], 6.0, 0.0)
+  if previous is not None:
+    edge, direction = previous
+    end = edge.b if direction > 0 else edge.a
+    same = (near.edge[possible] == edge.id) & (backward[possible] == (direction < 0))
+    score -= np.where(same, 8.0, 0.0)
+    score -= np.where(np.isin(near.edge[possible], details.at(end)) & ~same, 5.0, 0.0)
+  best = int(possible[int(score.argmin())])
+  return Match(details.edge(int(near.edge[best])), -1 if backward[best] else 1, float(near.along[best] + t[best] * near.length[best]),
+               float(lateral[best]))
+
+
+def heading_at_end(edge: md.Edge, direction: int, leaving: bool) -> float:
+  """Degrees, of the first (leaving a node) or last 15 m of an edge as driven in a direction."""
+  points, along = (edge.points, edge.along) if direction > 0 else (edge.points[::-1], edge.length - edge.along[::-1])
+  a, b = (0.0, min(15.0, edge.length)) if leaving else (max(edge.length - 15.0, 0.0), edge.length)
+  (lon0, lon1), (lat0, lat1) = (np.interp((a, b), along, points[:, axis]) for axis in (0, 1))
+  return math.degrees(math.atan2((lon1 - lon0) * math.cos(math.radians(lat0)), lat1 - lat0))
+
+
+def same_road(first: md.Edge, second: md.Edge) -> bool:
+  return bool((first.name and first.name == second.name) or (first.ref and set(first.ref.split(", ")) & set(second.ref.split(", "))))
+
+
+def continuation(details: md.MapDetails, edge: md.Edge, direction: int) -> tuple[md.Edge, int] | None:
+  """Where the road goes on after this edge, or None when it isn't clear."""
+  node = edge.b if direction > 0 else edge.a
+  arriving = heading_at_end(edge, direction, leaving=False)
+  ways = []  # (edge, direction, degrees turned)
+  for ident in details.at(node):
+    other = details.edge(ident)
+    for d in (1, -1):
+      if (d > 0 and other.a != node) or (d < 0 and (other.b != node or other.one_way)) or (other.id == edge.id and d != direction):
+        continue
+      if other.rank == md.SERVICE and edge.rank != md.SERVICE:
+        continue  # driveways and parking lots don't make a fork
+      turn = turn_between(arriving, heading_at_end(other, d, leaving=True))
+      if abs(turn) <= U_TURN:
+        ways.append((other, d, turn))
+  if len(ways) == 1:
+    return ways[0][0], ways[0][1]
+  ahead = [w for w in ways if abs(w[2]) <= SAME_ROAD_ANGLE and same_road(edge, w[0])]
+  if len(ahead) != 1:
+    return None
+  chosen = ahead[0]
+  fork = any(w is not chosen and abs(w[2]) < FORK_ANGLE and not w[0].flags & md.LINK and w[0].rank >= edge.rank for w in ways)
+  return None if fork else (chosen[0], chosen[1])
+
+
+def follow(details: md.MapDetails, at: Match, horizon: float = HORIZON) -> list[Piece]:
+  """The road from where the car is."""
+  edge, direction = at.edge, at.direction
+  entry = min(max(at.position - direction * BEHIND, 0.0), edge.length)
+  piece = Piece(edge, direction, entry, edge.length if direction > 0 else 0.0, -abs(at.position - entry))
+  pieces, seen = [piece], {(edge.id, direction)}
+  while piece.end < horizon:
+    key = (piece.edge.id, piece.direction)
+    if key not in details.onward:  # the same every second: work it out once
+      if len(details.onward) > 4096:
+        details.onward.clear()
+      details.onward[key] = continuation(details, piece.edge, piece.direction)
+    onward = details.onward[key]
+    if onward is None or (onward[0].id, onward[1]) in seen:
+      break
+    edge, direction = onward
+    seen.add((edge.id, direction))
+    piece = Piece(edge, direction, 0.0 if direction > 0 else edge.length, edge.length if direction > 0 else 0.0, piece.end)
+    pieces.append(piece)
+  return pieces
+
+
+def along_route(details: md.MapDetails, route: np.ndarray, distance: np.ndarray, first: float, last: float) -> list[Piece]:
+  """The roads under a (longitude, latitude) route between two distances along it. `start` is then a distance along the route."""
+  at = np.arange(max(first, 0.0), min(last, distance[-1]) + SAMPLE, SAMPLE).clip(max=distance[-1])
+  lon, lat = (np.interp(at, distance, route[:, axis]) for axis in (0, 1))
+  lon0, lat0, lon1, lat1 = (np.interp(np.clip(at + step, 0, distance[-1]), distance, route[:, axis])
+                            for step, axis in ((-6.0, 0), (-6.0, 1), (6.0, 0), (6.0, 1)))
+  headings = np.degrees(np.arctan2((lon1 - lon0) * np.cos(np.radians(lat)), lat1 - lat0))
+
+  runs: list[list] = []  # [edge, direction, first position, last position, route distance of the first]
+  previous = None
+  for i in range(len(at)):
+    found = match(details, float(lon[i]), float(lat[i]), float(headings[i]), ROUTE_LATERAL, previous)
+    if found is None:
+      previous = None
+      continue
+    previous = (found.edge, found.direction)
+    if runs and runs[-1][0].id == found.edge.id and runs[-1][1] == found.direction:
+      runs[-1][3] = found.position
+    else:
+      runs.append([found.edge, found.direction, found.position, found.position, float(at[i])])
+
+  pieces = []
+  for edge, direction, entry, end, start in runs:
+    # the samples stop short of the ends of an edge: reach them
+    near, far = (0.0, edge.length) if direction > 0 else (edge.length, 0.0)
+    if abs(entry - near) <= SAMPLE + 2.0:
+      start -= abs(entry - near)
+      entry = near
+    if abs(end - far) <= SAMPLE + 2.0:
+      end = far
+    pieces.append(Piece(edge, direction, entry, end, start))
+  return pieces
+
+
+def stops_on(pieces: list[Piece], here: float = 0.0, horizon: float = HORIZON) -> list[Stop]:
+  """Nearest first. here: what `start` of the pieces is at the car."""
+  found = []
+  for piece in pieces:
+    facing = md.FORWARD if piece.direction > 0 else md.BACKWARD
+    sure = md.FORWARD_SURE if piece.direction > 0 else md.BACKWARD_SURE
+    low, high = sorted((piece.entry, piece.exit))
+    for control in piece.edge.controls:
+      if control.facing & facing and low - 0.5 <= control.position <= high + 0.5:
+        distance = piece.distance(control.position) - here
+        if -BEHIND <= distance <= horizon:
+          found.append(Stop(distance, control.kind, bool(control.facing & sure)))
+  merged: list[Stop] = []
+  for stop in sorted(found, key=lambda s: s.distance):
+    for i, other in enumerate(merged):
+      if other.kind == stop.kind and stop.distance - other.distance <= MERGE:
+        merged[i] = Stop(other.distance, other.kind, other.faces_us or stop.faces_us)
+        break
+    else:
+      merged.append(stop)
+  return merged[:MAX_STOPS]
+
+
+def speed_limits(pieces: list[Piece], here: float = 0.0, horizon: float = HORIZON) -> tuple[float, float, float]:
+  """(the limit here, the next different one, its distance) in m/s and meters, 0 where the map says nothing."""
+  ahead = [p for p in pieces if p.end - here > 0.0]
+  if not ahead:
+    return 0.0, 0.0, 0.0
+  limits = [(p.edge.speed[0 if p.direction > 0 else 1], p.start - here) for p in ahead]
+  current = limits[0][0] if limits[0][1] <= BEHIND else 0.0
+  for limit, distance in limits[1 if current else 0:]:
+    if limit and abs(limit - current) > 0.1 and distance <= horizon:
+      return current, limit, max(distance, 0.0)
+  return current, 0.0, 0.0
+
+
+def line_of(pieces: list[Piece]) -> tuple[np.ndarray, np.ndarray]:
+  """The (longitude, latitude) line of a road followed piece by piece, and each point's distance from the car."""
+  points, distances = [], []
+  for piece in pieces:
+    edge = piece.edge
+    low, high = sorted((piece.entry, piece.exit))
+    at = np.r_[low, edge.along[(edge.along > low) & (edge.along < high)], high]
+    if piece.direction < 0:
+      at = at[::-1]
+    points.append(np.column_stack([np.interp(at, edge.along, edge.points[:, axis]) for axis in (0, 1)]))
+    distances.append(piece.start + np.abs(at - piece.entry))
+  return np.concatenate(points), np.concatenate(distances)
+
+
+def find_curves(points: np.ndarray, distances: np.ndarray) -> list[Curve]:
+  """The curves of a (longitude, latitude) line. distances: what to call each point; the curves' start and end are in the same.
+
+  A map draws a curve as straight stretches between points. The bend at a point is taken to be spread over half of each stretch beside it,
+  so that evenly spaced points on a circle give its radius exactly, and a lone corner a tight one."""
+  if len(points) < 3:
+    return []
+  steps = np.diff(points, axis=0) * md.METERS_PER_DEGREE
+  steps[:, 0] *= np.cos(np.radians(points[:-1, 1]))
+  length = np.linalg.norm(steps, axis=1)
+  keep = length > 0.5
+  steps, length, at = steps[keep], length[keep], distances[1:][keep] - length[keep]  # where each stretch starts
+  if len(length) < 2:
+    return []
+  headings = np.degrees(np.arctan2(steps[:, 0], steps[:, 1]))
+  bend = (np.diff(headings) + 180.0) % 360.0 - 180.0
+  corner = at[1:]
+  cap = np.where(np.abs(bend) < 25.0, 40.0, 10.0)  # a long straight before a slight bend isn't part of it; a sharp corner is short
+  before, after = np.minimum(length[:-1] / 2, cap), np.minimum(length[1:] / 2, cap)
+  spread = before + after
+
+  total_bend, total_spread = np.r_[0.0, np.cumsum(bend)], np.r_[0.0, np.cumsum(spread)]
+  low, high = np.searchsorted(corner, corner - CURVE_WINDOW), np.searchsorted(corner, corner + CURVE_WINDOW, side='right')
+  curvature = np.radians(total_bend[high] - total_bend[low]) / (total_spread[high] - total_spread[low])
+
+  groups: list[list[int]] = []
+  for i in np.flatnonzero((np.abs(curvature) > 1.0 / CURVE_RADIUS) & (np.abs(bend) > 0.5)):
+    last = groups[-1][-1] if groups else None
+    if last is not None and np.sign(curvature[i]) == np.sign(curvature[last]) and (corner[i] - before[i]) - (corner[last] + after[last]) <= CURVE_GAP:
+      groups[-1].append(int(i))
+    else:
+      groups.append([int(i)])
+
+  curves = []
+  for group in groups:
+    # where a curve begins and ends it bends half as much, over a long reach: that bend still belongs to it
+    for end, step in ((0, -1), (-1, 1)):
+      i = group[end] + step
+      if 0 <= i < len(bend) and abs(bend[i]) > 0.5 and np.sign(bend[i]) == np.sign(bend[group].sum()) and \
+         abs(corner[i] - corner[group[end]]) - spread[i] / 2 - spread[group[end]] / 2 <= CURVE_GAP:
+        group.insert(0, i) if step < 0 else group.append(i)
+    heading = float(bend[group].sum())
+    if abs(heading) >= CURVE_HEADING:
+      radius = max(float(1.0 / np.abs(curvature[group]).max()), TIGHTEST)
+      curves.append(Curve(float(corner[group[0]] - before[group[0]]), float(corner[group[-1]] + after[group[-1]]), radius, heading))
+  return curves
+
+
+def with_advisories(curves: list[Curve], pieces: list[Piece]) -> list[Curve]:
+  """The advisory speed signed where each curve is, if the map has one."""
+  out = []
+  for curve in curves:
+    signed = [p.edge.advisory[0 if p.direction > 0 else 1] for p in pieces if p.start < curve.end and p.end > curve.start]
+    advisory = min((v for v in signed if v), default=0.0)
+    out.append(Curve(curve.start, curve.end, curve.radius, curve.heading, advisory))
+  return out

@@ -136,7 +136,8 @@ FEATURES: tuple[Feature, ...] = (
   # *** Navigation ***
   Feature("WhiskersMapInfo", Place.NAVIGATION, tr_noop("Road Details from the Map"), tr_noop(
     "Reads speed limits, stop signs, traffic lights and curves from the map on this device. The speed limit, the stop warning and the curve slowdown need " +
-    "it. Without a map file with these details it does nothing."), default=True),
+    "it. It needs a map details file, see docs/whiskerspilot/MAP-DETAILS.md, and does nothing without one. The map can be wrong or incomplete."),
+    default=True),
   Feature("WhiskersSpokenDirections", Place.NAVIGATION, tr_noop("Spoken Directions"), tr_noop(
     "Says the next turn out loud. An alert always goes first."), default=True),
   Feature("WhiskersPhoneShare", Place.NAVIGATION, tr_noop("Places Shared from Your Phone"), tr_noop(
@@ -150,7 +151,8 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersUsualRoutes", Place.NAVIGATION, tr_noop("Prefer Roads You Really Take"), tr_noop(
     "Uses your own recorded way to a place you often drive to, instead of the router's. The routes stay on your devices.")),
   Feature("WhiskersOfflineSearch", Place.NAVIGATION, tr_noop("Search Without a Connection"), tr_noop(
-    "Finds addresses in the search file on this device when there is no connection. Without such a file it does nothing."), default=True),
+    "Finds addresses in the map details file on this device when there is no connection or the online search finds nothing. It only knows the " +
+    "houses that OpenStreetMap has. Without such a file it does nothing."), default=True),
   Feature("WhiskersFastGps", Place.NAVIGATION, tr_noop("Faster GPS Start"), tr_noop(
     "Downloads the public orbit data of the GPS satellites over Wi-Fi, so that the first position comes sooner. Nothing about you is sent along.")),
   Feature("WhiskersVoiceCommands", Place.NAVIGATION, tr_noop("Voice Commands"), tr_noop(
