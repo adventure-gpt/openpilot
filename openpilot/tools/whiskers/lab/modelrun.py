@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
+from opendbc.car.structs import car as car_structs
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
@@ -158,7 +159,7 @@ class Replay:
     planner = Planner(CP) if self.plan else None
     previous = log.ModelDataV2.Action()
     publish = PublishState()
-    car, curvature, traffic, start = log.CarState.new_message(), 0.0, (1.0, 0.0), messages[0].logMonoTime
+    car, curvature, traffic, start = car_structs.CarState.new_message(), 0.0, (1.0, 0.0), frame_times[0]
     pending = 0
     for msg in messages:
       kind = msg.which()

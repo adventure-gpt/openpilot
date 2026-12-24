@@ -169,7 +169,7 @@ def check_drive(parts: list[library.Minute], detector: Callable, say=print) -> l
       continue
     offset = 60.0 * minute.number
     messages = list(LogReader(str(minute.log), sort_by_time=True)) if minute.log else []
-    start = messages[0].logMonoTime if messages else 0
+    start = library.start_time(messages)
     for m in messages:
       t = offset + (m.logMonoTime - start) * 1e-9
       if m.which() == "carState":

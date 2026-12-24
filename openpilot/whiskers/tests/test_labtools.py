@@ -2,7 +2,6 @@
 import json
 import os
 import pickle
-import subprocess
 import sys
 import tempfile
 import threading
@@ -76,11 +75,16 @@ class Folder(unittest.TestCase):
     self.folder = Path(folder.name)
 
 
-def make_video(path: Path, seconds: int = 3, size: str = "526x330", source: str = "testsrc") -> None:
-  path.parent.mkdir(parents=True, exist_ok=True)
-  codec = ["-c:v", "libx265", "-x265-params", "log-level=error"] if path.suffix == ".hevc" else ["-c:v", "libx264", "-pix_fmt", "yuv420p"]
-  subprocess.run([library.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", f"{source}=size={size}:rate=20", "-t", str(seconds), *codec, str(path)],
-                 check=True)
+def make_video(path: Path, seconds: int = 3, color: str = "") -> None:
+  """A small road video: one color, or bars that move."""
+  def frame(i: int) -> np.ndarray:
+    out = np.zeros((330, 526, 3), np.uint8)
+    if color:
+      out[..., ("red", "green", "blue").index(color)] = 230
+    else:
+      out[:] = ((np.arange(526) + 4 * i) % 256)[None, :, None]
+    return out
+  library.encode((frame(i) for i in range(20 * seconds)), path)
 
 
 class TestLibrary(Folder):
@@ -208,8 +212,8 @@ class FakeSiglip:
 
 class TestDriveSearch(Folder):
   def test_index_is_incremental_and_search_finds_the_moment(self):
-    make_video(self.folder / "a--b--0" / "qcamera.ts", source="color=c=blue")
-    make_video(self.folder / "a--b--1" / "qcamera.ts", source="color=c=red")
+    make_video(self.folder / "a--b--0" / "qcamera.ts", color="blue")
+    make_video(self.folder / "a--b--1" / "qcamera.ts", color="red")
     model = FakeSiglip()
     assert drive_search.index_drives(self.folder, model, "fake", say=lambda *_: None, limit=1) == (1, 1), "stopped half way"
     assert drive_search.index_drives(self.folder, model, "fake", say=lambda *_: None) == (1, 0), "goes on where it was"

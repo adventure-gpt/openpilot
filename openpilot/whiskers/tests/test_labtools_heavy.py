@@ -81,44 +81,52 @@ class TestOnThePublicRecording(unittest.TestCase):
     folder = self.folder / "glasses" / "a--b--0"
     folder.mkdir(parents=True)
     save_log(str(folder / "rlog.zst"), changed)
-    tool("dm_review", self.folder / "glasses")
-    glasses = json.loads((self.folder / "glasses" / "dm_review.json").read_text())["results"]["upstream"]
+    # the recording's driver holds the wheel often, so upstream's timings stay quiet; quicker ones must speak up
+    tool("dm_review", self.folder / "glasses", "--timing", "quick:vision=1/2/3,wheel=2/4/6")
+    glasses = json.loads((self.folder / "glasses" / "dm_review.json").read_text())["results"]["quick"]
     assert glasses["alerts"] > 0 and glasses["list"][0]["reason"] == "glasses", glasses
 
   def cut(self, name: str, kind: str, moment: float, video: str) -> None:
-    """A case as the drive report cuts it: the 20 seconds around a moment, rlog and video."""
-    start = self.log[0].logMonoTime
-    begin = max(moment - 15.0, 0.0)
-    end = min(begin + 20.0, 60.0)
-    keep = {"carParams", "deviceState", "initData"}
-    messages = [m for m in self.log if begin <= (m.logMonoTime - start) * 1e-9 < end or (m.which() in keep and (m.logMonoTime - start) * 1e-9 < begin)]
-    # the once-only messages from before the window are moved up to its start
+    """A case as the drive report cuts it: the 20 seconds around a moment, rlog and video. "full" starts at the minute's start, with the
+    recording's own HEVC files, which can't be cut here: openpilot's ffmpeg has no HEVC encoder."""
+    start = library.start_time(self.log)
+    begin = max(moment - 15.0, 0.0) if video == "small" else 0.0
+    end = min(moment + 5.0, 60.0)
+    once = {"carParams", "deviceState", "initData"}
     first_time = int(start + begin * 1e9)
-    for i, m in enumerate(messages):
-      if m.logMonoTime < first_time:
+    messages = []
+    for m in self.log:
+      t = (m.logMonoTime - start) * 1e-9
+      if begin <= t < end:
+        messages.append(m)
+      elif m.which() in once:
+        # said once, maybe outside the window: moved up to its start
         copy = m.as_builder()
         copy.logMonoTime = first_time
-        messages[i] = copy.as_reader()
-    frames = [m for m in self.log if m.which() == "narrowRoadEncodeIdx"]
-    first = sum((m.logMonoTime - start) * 1e-9 < begin for m in frames)
-    count = sum(begin <= (m.logMonoTime - start) * 1e-9 < end for m in frames)
+        messages.append(copy.as_reader())
+    frames = [(m.logMonoTime - start) * 1e-9 for m in self.log if m.which() == "narrowRoadEncodeIdx"]
+    first = sum(t < begin for t in frames)
+    count = sum(begin <= t < end for t in frames)
     folder = self.folder / "cases" / name
     folder.mkdir(parents=True)
-    save_log(str(folder / "rlog.zst"), messages)
+    save_log(str(folder / "rlog.zst"), sorted(messages, key=lambda m: m.logMonoTime))
     if video == "small":
-      sources = (("fcamera.hevc", "qcamera.ts", "526:330"),)
+      pictures = (p for _, p in library.pictures(self.minute / "fcamera.hevc", 0.05))
+      library.encode((self.shrink(p) for i, p in enumerate(pictures) if first <= i < first + count), folder / "qcamera.ts")
     else:
-      sources = (("fcamera.hevc", "fcamera.hevc", None), ("ecamera.hevc", "ecamera.hevc", None))
-    for source, target, size in sources:
-      select = f"select='between(n,{first},{first + count - 1})'" + (f",scale={size}" if size else "")
-      codec = ["-c:v", "libx264", "-pix_fmt", "yuv420p"] if size else ["-c:v", "libx265", "-x265-params", "log-level=error"]
-      subprocess.run([library.ffmpeg(), "-v", "error", "-framerate", "20", "-i", str(self.minute / source), "-vf", select, "-fps_mode", "passthrough",
-                      *codec, str(folder / target)], check=True)
+      for source in ("fcamera.hevc", "ecamera.hevc"):
+        shutil.copyfile(self.minute / source, folder / source)
     (folder / "case.json").write_text(json.dumps({"kind": kind, "moment": round(moment - begin, 2), "driver": kind}))
+
+  @staticmethod
+  def shrink(picture: np.ndarray) -> np.ndarray:
+    """To qcamera.ts's size."""
+    h, w = picture.shape[:2]
+    return picture[(np.arange(330) * h / 330).astype(int)][:, (np.arange(526) * w / 526).astype(int)]
 
   def moments(self) -> list[tuple[str, float]]:
     """Two moments at which the driver did something: brake and then whatever else comes."""
-    start = self.log[0].logMonoTime
+    start = library.start_time(self.log)
     found: dict[str, float] = {}
     was = {"brake": True, "steer": True, "gas": True}
     for m in self.log:
@@ -177,15 +185,10 @@ class TestOnThePublicRecording(unittest.TestCase):
 
   def test_4_search(self):
     sign = self.folder / "search" / "0000002c--sign--0"
-    sign.mkdir(parents=True)
-    picture = self.sign_picture()
-    h, w = picture.shape[:2]
-    subprocess.run([library.ffmpeg(), "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", "1", "-i", "-", "-r", "20",
-                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(sign / "qcamera.ts")], input=picture.tobytes() * 3, check=True)
+    library.encode([self.sign_picture()] * 60, sign / "qcamera.ts")
     road = self.folder / "search" / f"{DRIVE}--1"
-    road.mkdir(parents=True)
-    subprocess.run([library.ffmpeg(), "-v", "error", "-framerate", "20", "-t", "12", "-i", str(self.minute / "fcamera.hevc"), "-vf", "scale=526:330",
-                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(road / "qcamera.ts")], check=True)
+    minute = library.pictures(self.minute / "fcamera.hevc", 0.05)
+    library.encode((self.shrink(next(minute)[1]) for _ in range(240)), road / "qcamera.ts")
     root = self.folder / "search"
     assert "2 minutes indexed, 0 left" in tool("drive_search", "index", root, "--size", "small", "--yes", "--now")
     assert "0 minutes indexed" in tool("drive_search", "index", root, "--size", "small", "--yes", "--now")

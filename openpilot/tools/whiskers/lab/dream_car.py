@@ -89,7 +89,7 @@ def views(minute: library.Minute, start: float, count: int) -> tuple[np.ndarray,
     if len(seen) < count:
       raise ValueError(f"the minute is too short: {len(seen)} of {count} pictures from {start} s")
     both.append(np.stack(seen))
-  zero = messages[0].logMonoTime
+  zero = library.start_time(messages)
   speed = [((m.logMonoTime - zero) * 1e-9, m.carState.vEgo) for m in messages if m.which() == "carState"]
   turn = [((m.logMonoTime - zero) * 1e-9, m.deviceMotion.angularVelocityDevice.z) for m in messages if m.which() == "deviceMotion"]
   if not speed:

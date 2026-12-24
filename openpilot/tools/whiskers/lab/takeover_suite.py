@@ -5,7 +5,7 @@
   python -m openpilot.tools.whiskers.lab.takeover_suite cases --model tuned.onnx --name tuned --compare cases/results/stock.json
 
 A case is a folder cases/<id>/ with a 20 second rlog, the road video (qcamera.ts, or fcamera.hevc and ecamera.hevc) whose first frame is the
-log's first, and case.json: {"kind": ..., "moment": seconds from the log's start at which the driver stepped in, "driver": what they did}.
+log's first, and case.json: {"kind": ..., "moment": seconds from the first camera frame at which the driver stepped in, "driver": what they did}.
 The model sees the video, radard and the planner run on its output with openpilot in charge, and only what happens up to the moment counts:
 after it the pictures show what the driver did. It shows what the model and planner intended, not how it would have ended.
 """
@@ -53,7 +53,7 @@ def what_the_driver_did(case: dict, messages: list, moment: float) -> str:
   for word, does in (("brak", "brake"), ("steer", "steer"), ("gas", "gas"), ("accel", "gas")):
     if word in text:
       return does
-  start = messages[0].logMonoTime
+  start = library.start_time(messages)
   near = [m.carState for m in messages if m.which() == "carState" and moment - 0.5 <= (m.logMonoTime - start) * 1e-9 <= moment + 1.0]
   for does, pressed in (("brake", "brakePressed"), ("steer", "steeringPressed"), ("gas", "gasPressed")):
     if any(getattr(c, pressed) for c in near):
@@ -110,8 +110,8 @@ def run_case(folder: Path, model) -> Result:
   messages = list(LogReader(str(found[0].log), sort_by_time=True))
   moment = float(case["moment"])
   if moment > 1e6:  # logMonoTime
-    moment = (moment - messages[0].logMonoTime) * 1e-9
-  start = messages[0].logMonoTime
+    moment = (moment - library.start_time(messages)) * 1e-9
+  start = library.start_time(messages)
   after = [((m.logMonoTime - start) * 1e-9, m.controlsState.curvature) for m in messages if m.which() == "controlsState"]
   model.reset()
   steps = []

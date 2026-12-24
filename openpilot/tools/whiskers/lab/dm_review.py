@@ -90,7 +90,7 @@ def why(before: list[Frame], during: list[Frame], seconds: float) -> str:
   """The most likely reason for an alert, from the five seconds that led to it and the alert itself."""
   frames = before + during[:int(2 / DT_DMON)]
   glasses = np.mean([f.sunglasses for f in frames]) > 0.5
-  if frames[len(before) - 1 if before else 0].wheel_policy:
+  if during[0].wheel_policy:
     if glasses:
       return "glasses"
     torque = np.array([f.torque for f in frames])
@@ -128,6 +128,7 @@ class Replay:
     self.start: float | None = None
     self.before: deque[Frame] = deque(maxlen=WINDOW)
     self.during: list[Frame] = []
+    self.lead_up: list[Frame] = []
     self.alert: Alert | None = None
 
   def update(self, msg) -> None:
@@ -160,7 +161,7 @@ class Replay:
                   bool(car.leftBlinker or car.rightBlinker), policy.active_policy == MonitoringPolicy.wheeltouch)
     level = int(policy.alert_level.raw if hasattr(policy.alert_level, "raw") else policy.alert_level)
     if level and self.alert is None:
-      self.alert, self.during = Alert(self.drive, round(t, 1), level), []
+      self.alert, self.during, self.lead_up = Alert(self.drive, round(t, 1), level), [], list(self.before)
     if self.alert is not None:
       self.alert.level = max(self.alert.level, level)
       self.during.append(frame)
@@ -178,8 +179,7 @@ class Replay:
     if self.alert is None:
       return
     self.alert.seconds = round(len(self.during) * DT_DMON, 1)
-    before = list(self.before)[:-len(self.during)] if len(self.during) < len(self.before) else []
-    self.alert.reason = why(before, self.during, self.alert.seconds)
+    self.alert.reason = why(self.lead_up, self.during, self.alert.seconds)
     self.alert.likely_wrong = self.alert.reason in LIKELY_WRONG
     self.alerts.append(self.alert)
     self.alert = None
@@ -222,6 +222,9 @@ def review(root: Path, timings: dict[str, dict], engaged: str = "auto", always_o
           mode = "logged" if logged_engaged(messages) else "always"
         rhd = next((m.driverMonitoringState.isRHD for m in messages if m.which() == "driverMonitoringState"), False)
         replays = {name: Replay(drive, timing, rhd, always_on, mode) for name, timing in timings.items()}
+      for replay in replays.values():
+        if replay.start is None:
+          replay.start = library.start_time(messages) * 1e-9
       for msg in messages:
         seen = seen or msg.which() in STATES
         for replay in replays.values():

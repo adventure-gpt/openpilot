@@ -106,7 +106,7 @@ def video_size(path: Path) -> tuple[int, int]:
 
 def _decode(path: Path, pix_fmt: str, size: int, before: tuple[str, ...] = (), after: tuple[str, ...] = ()) -> Iterator[bytes]:
   rate = ("-framerate", str(RAW_FPS)) if path.suffix == ".hevc" else ()
-  command = [ffmpeg(), "-v", "error", *before, *rate, "-i", str(path), *after, "-f", "rawvideo", "-pix_fmt", pix_fmt, "-"]
+  command = [ffmpeg(), "-v", "error", *before, *rate, "-i", str(path), *after, "-f", "rawvideo", "-pix_fmt", pix_fmt, "pipe:1"]
   process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
   assert process.stdout is not None
   try:
@@ -129,10 +129,13 @@ def planes(path: Path) -> Iterator[tuple[np.ndarray, np.ndarray, np.ndarray]]:
 
 
 def pictures(path: Path, every: float = 1.0) -> Iterator[tuple[float, np.ndarray]]:
-  """(seconds into the file, RGB picture), one every `every` seconds."""
+  """(seconds into the file, RGB picture), one every `every` seconds. Every recording here has 20 frames a second."""
   w, h = video_size(path)
-  for i, data in enumerate(_decode(path, "rgb24", w * h * 3, after=("-vf", f"fps={1 / every}:round=up"))):
-    yield i * every, np.frombuffer(data, dtype=np.uint8).reshape(h, w, 3)
+  step = max(round(every * RAW_FPS), 1)
+  # picked here and not by ffmpeg: the one that comes with openpilot has hardly any filters
+  for i, data in enumerate(_decode(path, "rgb24", w * h * 3, after=("-fps_mode", "passthrough"))):
+    if i % step == 0:
+      yield i / RAW_FPS, np.frombuffer(data, dtype=np.uint8).reshape(h, w, 3)
 
 
 def picture_at(path: Path, seconds: float) -> np.ndarray | None:
@@ -150,8 +153,35 @@ def pictures_from(path: Path, seconds: float) -> Iterator[tuple[float, np.ndarra
 def jpeg(rgb: np.ndarray, width: int = 320) -> bytes:
   """A small JPEG of a picture, for the pages the tools write."""
   h, w = rgb.shape[:2]
-  return subprocess.run([ffmpeg(), "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-i", "-", "-vf", f"scale={width}:-2",
-                         "-frames:v", "1", "-f", "image2", "-c:v", "mjpeg", "-q:v", "5", "-"], input=rgb.tobytes(), capture_output=True, check=True).stdout
+  return subprocess.run([ffmpeg(), "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-i", "pipe:0", "-vf",
+                         f"scale={width}:-2,format=yuvj420p", "-frames:v", "1", "-f", "image2", "-c:v", "mjpeg", "-q:v", "5", "pipe:1"],
+                        input=rgb.tobytes(), capture_output=True, check=True).stdout
+
+
+def encode(frames: Iterator[np.ndarray], path: Path) -> None:
+  """RGB pictures to a 20 frames a second H.264 video, as qcamera.ts is."""
+  frames = iter(frames)
+  first = next(frames)
+  h, w = first.shape[:2]
+  command = [ffmpeg(), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(RAW_FPS), "-i", "pipe:0",
+             "-fps_mode", "passthrough", "-vf", "format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", str(path)]
+  path.parent.mkdir(parents=True, exist_ok=True)
+  process = subprocess.Popen(command, stdin=subprocess.PIPE)
+  assert process.stdin is not None
+  for frame in (first, *frames):
+    process.stdin.write(np.ascontiguousarray(frame).tobytes())
+  process.stdin.close()
+  if process.wait():
+    raise OSError(f"ffmpeg couldn't write {path}")
+
+
+def start_time(messages: list) -> int:
+  """logMonoTime of the recording's first camera frame. The log's first message, initData, can be a minute older."""
+  for kinds in (("narrowRoadEncodeIdx", "narrowRoadCameraState"), ("carState",)):
+    for m in messages:
+      if m.which() in kinds:
+        return m.logMonoTime
+  return messages[0].logMonoTime if messages else 0
 
 
 def write_json(path: Path, value) -> None:
