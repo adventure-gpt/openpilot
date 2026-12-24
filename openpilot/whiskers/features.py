@@ -147,7 +147,8 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersFastGps", Place.NAVIGATION, tr_noop("Faster GPS Start"), tr_noop(
     "Downloads the public orbit data of the GPS satellites over Wi-Fi, so that the first position comes sooner. Nothing about you is sent along.")),
   Feature("WhiskersVoiceCommands", Place.NAVIGATION, tr_noop("Voice Commands"), tr_noop(
-    "Listens for \"Whiskers\" and a few commands, such as \"take me home\". Everything is understood on this device, and nothing is kept or sent."),
+    "Listens for \"Whiskers\" and a few commands, such as \"take me home\", once the recognizer below is downloaded. Everything is understood " +
+    "on this device, and listening keeps and sends nothing."),
     next_drive=True),
 
   # *** Drives ***

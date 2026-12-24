@@ -62,7 +62,7 @@ comma's servers have rows of their own there.
 | Prefer Roads You Really Take | Uses your own recorded way to a place you often drive to, instead of the router's. The routes stay on your devices. | Off | No | `WhiskersUsualRoutes` |
 | Search Without a Connection | Finds addresses in the search file on this device when there is no connection. Without such a file it does nothing. | On | No | `WhiskersOfflineSearch` |
 | Faster GPS Start | Downloads the public orbit data of the GPS satellites over Wi-Fi, so that the first position comes sooner. Nothing about you is sent along. | Off | No | `WhiskersFastGps` |
-| Voice Commands | Listens for "Whiskers" and a few commands, such as "take me home". Everything is understood on this device, and nothing is kept or sent. | Off | No | `WhiskersVoiceCommands` |
+| Voice Commands | Listens for "Whiskers" and a few commands, such as "take me home", once the recognizer below is downloaded. Everything is understood on this device, and listening keeps and sends nothing. | Off | No | `WhiskersVoiceCommands` |
 
 ## Drives
 

@@ -3,6 +3,7 @@ from enum import IntEnum
 import openpilot.cereal.messaging as messaging
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.widgets import Widget
+from openpilot.selfdrive.ui.whiskers.overlays.voice import bookmark_asked  # WhiskersPilot
 from openpilot.selfdrive.ui.layouts.sidebar import Sidebar, SIDEBAR_WIDTH
 from openpilot.selfdrive.ui.layouts.home import HomeLayout
 from openpilot.selfdrive.ui.layouts.settings.settings import SettingsLayout, PanelType
@@ -58,6 +59,8 @@ class MainLayout(Widget):
   def _render(self, _):
     self._handle_onroad_transition()
     self._render_main_content()
+    if bookmark_asked(ui_state.sm):  # WhiskersPilot: "Whiskers, bookmark this". Only the UI publishes bookmarks
+      self._on_bookmark_clicked()
 
   def _setup_callbacks(self):
     self._sidebar.set_callbacks(on_settings=self._on_settings_clicked,

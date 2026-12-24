@@ -31,6 +31,8 @@ struct WhiskersNavState @0xaedffd8f31e7b55d {
   laneGuides @1 :List(LaneGuide);  # nearest first
   turns @2 :List(Turn);          # that need a good part of the steering wheel, nearest first. Estimated from the map's lines
   steeringAngleLimit @3 :Float32;  # degrees at the steering wheel, above which a turn is tight. 0 when the warning is off
+  offRoute @4 :Bool;             # the car is away from the route's line: no directions are said until there is a new route
+  roundaboutExit @5 :UInt8;      # which exit the next maneuver takes, if it is a roundabout; 0 if it isn't known
 
   struct LaneGuide {
     distance @0 :Float32;        # meters ahead along the route

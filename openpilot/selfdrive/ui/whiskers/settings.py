@@ -13,6 +13,7 @@ from openpilot.selfdrive.navigation.tile_sources import candidates
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, may_type, open_search
 from openpilot.selfdrive.ui.whiskers.feature_items import FeatureItems, FeaturesLayout
+from openpilot.selfdrive.ui.whiskers.voice_row import VoiceModelRow
 from openpilot.selfdrive.ui.whiskers.nav_text import display_text
 from openpilot.selfdrive.ui.whiskers.research import ResearchLayout, ask, comma_state
 from openpilot.selfdrive.ui.whiskers.setup_card import current_status, draw_steps
@@ -63,8 +64,9 @@ class NavigationLayout(Widget):
     self._maps = text_item(lambda: tr("Map Tiles"), lambda: self._map_source,
                            lambda: tr("Offline maps are used when a .pmtiles file is in /data/media/0/navigation. See docs/whiskerspilot/NAVIGATION.md."))
     self._features = FeatureItems(Place.NAVIGATION, self._params)
+    self._voice_model = VoiceModelRow()
     self._scroller = Scroller([self._destination, self._phone, *self._favorites.values(), self._recent, self._navigation, self._provider, self._maps,
-                               *self._features.items.values()], line_separator=True, spacing=0)
+                               *self._features.items.values(), self._voice_model.item], line_separator=True, spacing=0)
 
   # destination
   def _destination_title(self) -> str:

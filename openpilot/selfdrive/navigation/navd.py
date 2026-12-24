@@ -230,6 +230,9 @@ class RouteEngine:
     state = msg.whiskersNavState
     state.motorway = self.route_lanes.motorway(self.step_idx, along)
     state.laneGuides = [{'distance': distance, 'valid': valid} for distance, valid in self.route_lanes.ahead(self.step_idx, along)]
+    state.offRoute = not on_route
+    if self.step_idx + 1 < len(self.route):
+      state.roundaboutExit = min(max(int((self.route[self.step_idx + 1].get('maneuver') or {}).get('exit') or 0), 0), 255)
     limit = state.steeringAngleLimit = angle_limit(self.params)
     if on_route:
       state.turns = [{'start': turn.start, 'end': turn.end, 'radius': turn.radius, 'heading': turn.heading, 'steeringAngle': turn.angle,
