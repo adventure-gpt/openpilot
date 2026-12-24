@@ -76,6 +76,14 @@ jobs:
           set -o pipefail
           source .venv/bin/activate
           openpilot/selfdrive/test/process_replay/test_processes.py -j$(nproc) 2>&1 | tee "$RUNNER_TEMP/trial/replay.log"
+      - name: Panda safety tests, with the merged opendbc
+        id: safety
+        if: steps.setup.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          env -u PYTHONPATH ./opendbc_repo/opendbc/safety/tests/test.sh 2>&1 | tee "$RUNNER_TEMP/trial/safety.log"
       - name: Write the page
         if: always() && steps.merge.outcome == 'success'
         env:
@@ -83,6 +91,7 @@ jobs:
           OUTCOME_BUILD: ${{ steps.build.outcome }}
           OUTCOME_TESTS: ${{ steps.tests.outcome }}
           OUTCOME_REPLAY: ${{ steps.replay.outcome }}
+          OUTCOME_SAFETY: ${{ steps.safety.outcome }}
         run: python3 "$RUNNER_TEMP/upstream_trial.py" page --out "$RUNNER_TEMP/trial"
       - uses: actions/upload-artifact@v7
         if: always()

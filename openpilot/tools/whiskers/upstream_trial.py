@@ -31,7 +31,7 @@ AT = "04:30"
 WAIT_MINUTES = 90
 NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # or Windows opens a console for each gh of a program without one
 COMMA_HOSTS = re.compile(r"commadotai|comma\.ai|commadist|commadata")
-STEPS = ("setup", "build", "tests", "replay")
+STEPS = ("setup", "build", "tests", "replay", "safety")
 
 
 def git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
