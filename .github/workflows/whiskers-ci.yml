@@ -225,7 +225,7 @@ jobs:
       - if: matrix.part == 'safety'
         run: opendbc_repo/opendbc/safety/tests/test.sh
       - if: matrix.part == 'mutation'  # small deliberate bugs in the safety code, which its tests have to catch
-        run: python opendbc_repo/opendbc/safety/tests/mutation.py
+        run: cd opendbc_repo && source setup.sh && python opendbc/safety/tests/mutation.py
 
   lint:
     name: lint
