@@ -18,7 +18,7 @@ LINE = rl.Color(42, 54, 87, 255)
 
 TEXT = rl.Color(240, 244, 252, 255)
 SOFT = rl.Color(172, 184, 210, 255)
-MUTED = rl.Color(120, 134, 167, 255)
+MUTED = rl.Color(134, 148, 181, 255)
 
 CYAN = rl.Color(34, 211, 238, 255)
 CYAN_PRESSED = rl.Color(103, 232, 249, 255)
@@ -28,8 +28,8 @@ MAGENTA = rl.Color(236, 60, 196, 255)
 
 GREEN = rl.Color(62, 226, 122, 255)
 AMBER = rl.Color(255, 196, 84, 255)
-RED = rl.Color(222, 48, 66, 255)
-RED_PRESSED = rl.Color(244, 78, 94, 255)
+RED = rl.Color(203, 40, 62, 255)  # white text on it, also as seen without the green cones
+RED_PRESSED = rl.Color(188, 34, 52, 255)  # darker when pressed, so its text stays readable
 
 ENGAGED_LINE = (CYAN, MAGENTA)  # around the camera while engaged, from left to right; for green to cyan: (GREEN, CYAN)
 

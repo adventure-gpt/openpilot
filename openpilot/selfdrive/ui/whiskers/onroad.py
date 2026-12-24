@@ -1,11 +1,16 @@
 """The 3X onroad view with the navigation panel beside the camera (WhiskersPilot)."""
 from __future__ import annotations
 
+import time
+
 import raylib_nb as rl
 
 from openpilot.cereal import log
+from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.ui.onroad.alert_renderer import get_alert
 from openpilot.selfdrive.ui.onroad.augmented_road_view import AugmentedRoadView
 from openpilot.selfdrive.ui.ui_state import UIStatus, ui_state
+from openpilot.selfdrive.ui.whiskers import night
 from openpilot.selfdrive.ui.whiskers.nav_panel import BANNER, NavigationPanel, draw_maneuver
 from openpilot.selfdrive.ui.whiskers.overlays import Overlays
 from openpilot.system.ui.lib.application import MousePos
@@ -24,6 +29,8 @@ class WhiskersRoadView(AugmentedRoadView):
     super().__init__()
     self.navigation = NavigationPanel()
     self.overlays = Overlays(self)
+    self.night = night.NightScreen()  # the calm screen in the dark
+    self._night_drive = 0.0
     self.hidden = False
     self._had_destination = False
     self._panel_rect: rl.Rectangle | None = None
@@ -44,6 +51,7 @@ class WhiskersRoadView(AugmentedRoadView):
       width = min(rect.width * PANEL_FRACTION, rect.width - MIN_CAMERA_WIDTH)
       camera = rl.Rectangle(rect.x, rect.y, rect.width - width, rect.height)
       self._panel_rect = rl.Rectangle(camera.x + camera.width, rect.y, width, rect.height)
+    self._update_night()
     super()._render(camera)
     if self._panel_rect is not None:
       p = self._panel_rect
@@ -54,6 +62,22 @@ class WhiskersRoadView(AugmentedRoadView):
       self.navigation._update_state()  # keep the route and pose current while hidden
       if self.available and ui_state.started and ui_state.sm['selfdriveState'].alertSize == log.SelfdriveState.AlertSize.none:
         self._draw_button(rect)  # never on top of an alert
+
+  def _update_night(self):
+    """How calm the screen is in this frame. The camera, the path and the speed follow it; alerts and the outline don't."""
+    if ui_state.started_time != self._night_drive:
+      self._night_drive = ui_state.started_time
+      self.night.reset()
+    try:
+      lights, signal, turn_near = night.read_inputs(ui_state.sm)
+      level = self.night.update(lights, ui_state.light_sensor, get_alert(ui_state.sm) is not None, signal, turn_near, time.monotonic())
+    except Exception:
+      cloudlog.exception("the night screen failed")
+      level = 0.0
+    self._hud_renderer.calm = self.model_renderer.calm = level
+
+  def _frame_color(self):
+    return night.camera_color(*super()._frame_color(), self._hud_renderer.calm)
 
   def _render_overlays(self, rect: rl.Rectangle):
     self.overlays.render(rect)
@@ -77,9 +101,10 @@ class WhiskersRoadView(AugmentedRoadView):
 
   def _handle_mouse_press(self, mouse_pos: MousePos):
     point = rl.Vector2(mouse_pos.x, mouse_pos.y)
+    only_woke = self.night.tap(time.monotonic())
     if self._panel_rect is not None and rl.check_collision_point_rec(point, self._panel_rect):
       self.hidden = True
     elif self._button_rect is not None and rl.check_collision_point_rec(point, self._button_rect):
       self.hidden = False
-    else:
+    elif not only_woke:  # the first touch of a calm screen only brings the picture back
       super()._handle_mouse_press(mouse_pos)

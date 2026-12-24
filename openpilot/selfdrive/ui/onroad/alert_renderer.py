@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from openpilot.cereal import messaging, log
 from opendbc.car.structs import car
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.whiskers import large_text
 from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.system.ui.lib.application import gui_app, FontWeight, TextAlignment, TextAlignmentVertical
 from openpilot.system.ui.lib.multilang import tr
@@ -139,6 +140,8 @@ class AlertRenderer(Widget):
       return rect
 
     h = ALERT_HEIGHTS.get(size, rect.height)
+    if size == AlertSize.mid and large_text.on():
+      h += 40  # WhiskersPilot: room for the bigger second line
     return rl.Rectangle(rect.x + ALERT_MARGIN, rect.y + rect.height - h + ALERT_MARGIN,
                         rect.width - ALERT_MARGIN * 2, h - ALERT_MARGIN * 2)
 
@@ -153,12 +156,13 @@ class AlertRenderer(Widget):
 
   def _draw_text(self, rect: rl.Rectangle, alert: Alert) -> None:
     if alert.size == AlertSize.small:
-      self._draw_centered(alert.text1, rect, self.font_bold, ALERT_FONT_MEDIUM)
+      self._draw_centered(alert.text1, rect, self.font_bold, large_text.size(ALERT_FONT_MEDIUM))
 
     elif alert.size == AlertSize.mid:
-      self._draw_centered(alert.text1, rect, self.font_bold, ALERT_FONT_BIG, center_y=False)
-      rect.y += ALERT_FONT_BIG + ALERT_LINE_SPACING
-      self._draw_centered(alert.text2, rect, self.font_regular, ALERT_FONT_SMALL, center_y=False)
+      big = large_text.size(ALERT_FONT_BIG)  # WhiskersPilot: larger text, shrunk again by _draw_centered where it doesn't fit
+      self._draw_centered(alert.text1, rect, self.font_bold, big, center_y=False)
+      rect.y += big + ALERT_LINE_SPACING
+      self._draw_centered(alert.text2, rect, self.font_regular, large_text.size(ALERT_FONT_SMALL), center_y=False)
 
     else:
       is_long = len(alert.text1) > 15
@@ -172,6 +176,7 @@ class AlertRenderer(Widget):
 
       bottom_offset = 361 if is_long else 420
       subtitle_rect = rl.Rectangle(rect.x, rect.y + rect.height - bottom_offset, rect.width, 300)
+      self._full_text2_label.set_font_size(large_text.size(ALERT_FONT_BIG))  # WhiskersPilot
       self._full_text2_label.set_text(alert.text2)
       self._full_text2_label.render(subtitle_rect)
 

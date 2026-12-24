@@ -47,8 +47,8 @@ comma's servers have rows of their own there.
 | Steering Effort | A bar at the bottom shows how much of the car's steering WhiskersPilot is using. When it is full, be ready to steer. | Off | No | `WhiskersSteeringBar` |
 | Time at a Stop | Counts how long the car has been standing. | Off | No | `WhiskersStoppedTimer` |
 | Side Window on Your Turn Signal | Shows the side window as the cabin camera sees it while your turn signal is on. It does not replace looking over your shoulder. | Off | No | `WhiskersSideView` |
-| Calm Night Screen | In the dark, the screen dims to the speed and the outline after a while without a touch. Every alert, turn or touch brings it back at once. | Off | No | `WhiskersNightScreen` |
-| Larger Text While Driving | Bigger speeds, distances and directions on the driving screen. | Off | No | `WhiskersLargeText` |
+| Calm Night Screen | When it is dark, the camera picture fades to a dark screen with the path, the car ahead, your speed and directions. Alerts stay as bright as ever and bring the picture back at once, and so do your turn signal, a turn on your route and a tap on the screen. | Off | No | `WhiskersNightScreen` |
+| Larger Text While Driving | Speeds, distances, directions and alerts on the driving screen are about a quarter larger, where they fit. | Off | No | `WhiskersLargeText` |
 
 ## Navigation
 

@@ -86,7 +86,7 @@ def messages(data: dict):
 
 
 def check_car_info(params, view, shot, selfdrive) -> None:
-  """view: the onroad view. shot(name, count, feed) renders and returns the screen. selfdrive: the publisher of selfdriveState."""
+  """view: the onroad view. shot(name, count, each) renders and returns the screen. selfdrive: the publisher of selfdriveState."""
   from msgq.visionipc import VisionIpcServer
   from openpilot.cereal.visionipc import VisionStreamType
   from openpilot.selfdrive.navigation import destinations
