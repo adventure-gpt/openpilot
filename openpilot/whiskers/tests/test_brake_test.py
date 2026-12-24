@@ -366,8 +366,13 @@ class TestSomethingElseWantsToStop(unittest.TestCase):
     d.other = -1.0
     f = d.frame()
     self.assertEqual(("brake", ACCEL), (f.step, f.target))
-    d.other, d.model_stop = None, True
+
+  def test_the_model_saying_stop_does_not_soften_its_stop(self):
+    d = pressed_set()
+    d.until("brake")
+    d.model_stop = True  # as it may, seeing the car slow down
     d.until("done")
+    self.assertGreater(d.test.braked, 5.3)
 
 
 class TestTakingOver(unittest.TestCase):

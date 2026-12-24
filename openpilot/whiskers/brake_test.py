@@ -205,9 +205,10 @@ def planner_slows(planner, model) -> bool:
 
 def take_over(planner, CS, accel: float, stop: bool, braking: bool) -> None:
   """Puts the test in the planner's place for this frame. The planner does what it does whenever somebody else has the car: it keeps up with
-  the car, and goes on from there. braking: the stop has begun, and whichever of the two asks for more braking gets it."""
+  the car, and goes on from there. braking: the stop has begun, and whichever of the two asks for more braking gets it. The planner's
+  should_stop is not taken over: it brakes no harder, and longcontrol would ramp gently to stopAccel instead of doing what is asked."""
   if braking:
-    accel, stop = min(accel, float(planner.output_a_target)), stop or bool(planner.output_should_stop)
+    accel = min(accel, float(planner.output_a_target))
   planner.output_a_target, planner.output_should_stop = accel, stop
   planner.v_desired_filter.x = max(CS.vEgo, 0.0)
   planner.a_cruise = float(np.clip(CS.aEgo, ACCEL_MIN, ACCEL_MAX))
