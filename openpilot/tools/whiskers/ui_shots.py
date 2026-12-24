@@ -297,6 +297,19 @@ def main(out: Path, map_file: Path) -> None:
       assert panel.routing and bool(panel._turn_note()) == (alert is not None), name
     ui_state.is_metric = False
 
+  def check_attention(suffix: str):
+    """"Are You There?", the stop when nobody answers and the two chimes at a stop, as selfdrived sends them."""
+    from openpilot.whiskers import attention, departures
+    for name, alert in (("ask", attention.ASK), ("again", attention.ASK_AGAIN), ("unanswered", attention.UNANSWERED), ("stopping", attention.STOPPING),
+                        ("stopped", attention.STOPPED), ("held", attention.HELD), ("green_light", departures.GREEN), ("car_left", departures.LEFT)):
+      msg = messaging.new_message("selfdriveState", valid=True)
+      ss = msg.selfdriveState
+      ss.state, ss.enabled, ss.active = "enabled", True, True
+      ss.alertText1, ss.alertText2, ss.alertSize, ss.alertStatus = alert.alert_text_1, alert.alert_text_2, alert.alert_size, alert.alert_status
+      selfdrive.send("selfdriveState", msg)
+      shot(f"attention_{name}{suffix}")
+    selfdrive.send("selfdriveState", messaging.new_message("selfdriveState", valid=True))
+
   out.mkdir(parents=True, exist_ok=True)
   data = {"car": "Hyundai Sonata Hybrid", "percent": 58, "name": "san-diego", "error": "RuntimeError"}
   for reason in setup_card.DETAILS:
@@ -453,7 +466,10 @@ def main(out: Path, map_file: Path) -> None:
   for state, name in states.items():
     check_border(f"onroad_{name}_navigation", state, round(gui_app.width * (1 - PANEL_FRACTION)))
   check_tight_turn()
+  check_attention("_navigation")
   destinations.clear_destination(params)
+  ui_state.update_params()
+  check_attention("")
   layout._sidebar.set_visible(True)
   ui_state.update_params()
   shot("onroad_sidebar")  # with the flag in the place of the home button, and the microphone
