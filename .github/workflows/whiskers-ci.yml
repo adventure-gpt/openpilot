@@ -136,6 +136,7 @@ jobs:
           path: /tmp/scons_cache
           key: scons-${{ github.ref_name }}-${{ github.sha }}
       - run: tools/op.sh build
+      - run: uv pip install opencv-python-headless  # only the simulated camera needs it
       - name: Drive
         env:
           SCENARIO: ${{ matrix.scenario }}

@@ -231,9 +231,11 @@ build_inside() {  # <fresh>
 
   local built=0
   if [ "$1" = 1 ]; then rm -rf "$DATA/scons_cache"; fi  # this build fills it again
-  for jobs in "" -j4 -j1; do  # as build.py: all cores can take too much memory
-    if scons ${jobs:+"$jobs"} 2>&1 | progress; then built=1; break; fi
-    say "the build failed${jobs:+ with $jobs}, trying with fewer jobs"
+  local -a options=()  # as build.py: all cores can take too much memory
+  for jobs in default -j4 -j1; do
+    if [ "$jobs" != default ]; then options=("$jobs"); fi
+    if scons "${options[@]}" 2>&1 | progress; then built=1; break; fi
+    say "the build failed ($jobs), trying with fewer jobs"
   done
   [ "$built" = 1 ] || { say "the build failed"; exit 1; }
 
