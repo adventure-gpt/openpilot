@@ -28,6 +28,14 @@ class TestFlags(unittest.TestCase):
     args = replay_demo.parse(["--no-infer", "--no-longitudinal", "--state", "recorded", "--destination", "32.7,-117.2"])
     assert (args.infer, args.longitudinal, args.state, args.destination) == (False, False, "recorded", (32.7, -117.2))
 
+  def test_settings(self):
+    assert inputs.settings([]) == {"WhiskersNightScreen": False}, "the road has to be seen"
+    assert inputs.settings(["WhiskersNightScreen=on", "Other=off"]) == {"WhiskersNightScreen": True, "Other": False}
+    assert replay_demo.parse(["--setting", "A=on", "--setting", "B=0"]).setting == ["A=on", "B=0"]
+    for wrong in ("WhiskersNightScreen", "=on", "A=maybe"):
+      with self.assertRaises(ValueError):
+        inputs.settings([wrong])
+
   def test_engagement(self):
     assert inputs.engagement("recorded") is None
     assert inputs.engagement("engaged") == inputs.Engagement("enabled", True, True)

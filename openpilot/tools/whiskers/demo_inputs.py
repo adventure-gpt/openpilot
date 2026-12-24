@@ -27,6 +27,9 @@ STATES = ("engaged", "disengaged", "override", "recorded")
 # moments of the sample drive worth a still, in seconds: following a car, braking behind it, after the curve, stopped, pulling away
 SAMPLE_MOMENTS = ((8.0, "following"), (22.0, "braking"), (29.0, "curve"), (42.0, "stopped"), (58.5, "leaving"))
 MPH_PER_MS = 2.2369362920544
+# The night screen fades the camera's picture away in the dark, and the sample drive is at night: off, so that the road can be seen.
+# Everything else is as the version that is run has it by default.
+DEMO_SETTINGS = {"WhiskersNightScreen": False}
 
 
 def variants(navigation: bool | None) -> tuple[str, ...]:
@@ -51,6 +54,17 @@ def engagement(choice: str) -> Engagement | None:
   if choice not in STATES:
     raise ValueError(f"unknown state {choice!r}: one of {', '.join(STATES)}")
   return Engagement(*{"engaged": ("enabled", True), "disengaged": ("disabled", False), "override": ("overriding", True)}[choice], synthetic=True)
+
+
+def settings(choices: list[str]) -> dict[str, bool]:
+  """The settings to change for the demo: its own, and "--setting NAME=on|off" over them."""
+  out = dict(DEMO_SETTINGS)
+  for choice in choices:
+    name, _, value = choice.partition("=")
+    if not name or value.lower() not in ("on", "off", "1", "0"):
+      raise ValueError(f"--setting {choice}: NAME=on or NAME=off")
+    out[name] = value.lower() in ("on", "1")
+  return out
 
 
 def frame_range(count: int, start: float, seconds: float | None, fps: int = FPS) -> range:

@@ -581,7 +581,7 @@ def render(job: dict) -> dict:
   from msgq.visionipc import VisionIpcServer
   from openpilot.cereal import log, messaging
   from openpilot.cereal.visionipc import VisionStreamType
-  from openpilot.common.params import Params
+  from openpilot.common.params import Params, UnknownKeyName
   from openpilot.common.version import terms_version, training_version
   from openpilot.selfdrive.navigation import destinations
   from openpilot.selfdrive.ui.whiskers import nav_text
@@ -598,6 +598,11 @@ def render(job: dict) -> dict:
   for key, value in (("HasAcceptedTerms", terms_version), ("CompletedTrainingVersion", training_version), ("DongleId", "UnregisteredDevice")):
     params.put(key, value, block=True)
   params.put_bool("NavigationEnabled", True, block=True)
+  for name, value in job["settings"].items():
+    try:
+      params.put_bool(name, value, block=True)
+    except UnknownKeyName:
+      print(f"  this version has no setting {name}", flush=True)
   CP = next(read_event(dat) for _, s, dat in job["messages"] if s == "carParams").carParams.as_builder()
   CP.alphaLongitudinalAvailable = False
   params.put("CarParamsPersistent", CP.to_bytes(), block=True)
@@ -858,6 +863,7 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
   p.add_argument("out", type=Path, nargs="?", default=Path("replay_demo_out"))
   p.add_argument("--navigation", action=argparse.BooleanOptionalAction, default=None, help="only with, or only without (default: both)")
   p.add_argument("--state", choices=inputs.STATES, default="engaged", help="what selfdriveState says; 'recorded' keeps the drive's own")
+  p.add_argument("--setting", action="append", default=[], metavar="NAME=on|off", help="switch a setting, such as WhiskersNightScreen=on")
   p.add_argument("--longitudinal", action=argparse.BooleanOptionalAction, default=True, help="show the screen as with openpilot longitudinal")
   p.add_argument("--infer", action=argparse.BooleanOptionalAction, default=True,
                  help="run modeld on the frames; --no-infer shows the recorded model output, which never saw a route")
@@ -893,6 +899,7 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
   wanted = inputs.variants(args.navigation)
+  settings = inputs.settings(args.setting)
   sample = inputs.is_sample(args.drive)
   folder = args.drive or inputs.fetch(args.cache / "sample")
   args.out.mkdir(parents=True, exist_ok=True)
@@ -944,7 +951,7 @@ def main(argv: list[str] | None = None) -> int:
              "frames": (frames.start, frames.stop), "state": args.state, "longitudinal": args.longitudinal, "inferred": args.infer,
              "sample": sample, "tiles": tiles if variant == "on" else None, "destination": destination,
              "destination_name": "Dove Street" if sample and args.destination is None else args.destination_name,
-             "drive_unix": unix, "utc_offset": offset,
+             "drive_unix": unix, "utc_offset": offset, "settings": settings,
              "messages": messages + models[variant][1] + (nav if variant == "on" else []), "models": models[variant][0]}
       print(f"rendering the screen, {inputs.VARIANTS[variant].replace('_', ' ')} ...", flush=True)
       started = time.monotonic()
@@ -970,6 +977,7 @@ def main(argv: list[str] | None = None) -> int:
             "inputs": {"drive": inputs.SAMPLE_URL if sample else str(folder), "frames shown": f"{frames.start} to {frames.stop} at {inputs.FPS} fps",
                        "destination": str(destination) if "on" in wanted else "none", "route": route_source, "map": tiles or "none",
                        "selfdriveState": args.state, "openpilot longitudinal": args.longitudinal,
+                       "settings changed": ", ".join(f"{name} {'on' if value else 'off'}" for name, value in settings.items()),
                        "model output": "modeld run on the frames" if args.infer else "recorded"},
             "checks": result["checks"], "findings": [dict(f.as_dict(), frames=n) for f, n in findings],
             "model": model_stats(models, frames.stop, moments, car_acceleration(drive, moments))}

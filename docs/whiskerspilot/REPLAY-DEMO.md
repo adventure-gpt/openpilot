@@ -27,6 +27,7 @@ python openpilot/tools/whiskers/replay_demo.py out/ --no-navigation
 | Option | Default | |
 |---|---|---|
 | `--state` | `engaged` | `disengaged`, `override`, or `recorded` to keep what the drive said |
+| `--setting NAME=on` or `=off` | night screen off | switch a feature; repeat it for more. The night screen would fade the road away, this drive being at night |
 | `--no-longitudinal` | on | the screen as without openpilot longitudinal: no lead marker |
 | `--no-infer` | runs the models | show the recorded model output instead; much faster, but it never saw a route |
 | `--start`, `--seconds` | all 60 s | a part of the drive |
