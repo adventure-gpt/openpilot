@@ -150,6 +150,10 @@ class FakeSM:
     self.valid[service], self.updated[service] = msg.valid, True
     self.recv_time[service], self.logMonoTime[service] = time.monotonic(), msg.logMonoTime
 
+  def age(self, service: str, seconds: float) -> None:
+    """Both of them dead-reckon from how old a fix is: that age is the drive's, not this computer's."""
+    self.recv_time[service] -= max(seconds, 0.0)
+
 
 class CapturePM:
   def __init__(self):
@@ -196,6 +200,7 @@ def plan_route(drive: Drive, destination: tuple[float, float], stored: dict | No
       sm.updated = dict.fromkeys(sm.updated, False)
       fix = inputs.latest(times, at)
       sm.put(service, fixes[fix or 0][1])  # the first fix is a moment after the first picture
+      sm.age(service, at - times[fix or 0])
       sm.frame, pm.at = tick, at
       engine.update()
   finally:
@@ -241,6 +246,7 @@ def render_maps(drive: Drive, nav: list, count: int) -> tuple[np.ndarray, np.nda
       fix = inputs.latest(fix_times, at)
       if fix is not None:
         sm.put(service, fixes[fix][1])
+        sm.age(service, at - fix_times[fix])
       image, stamp = mapsd.update(sm)
       maps[i], stamps[i] = image, int((drive.start + at) * 1e9) if stamp else 0
   finally:
