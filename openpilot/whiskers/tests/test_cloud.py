@@ -43,6 +43,7 @@ class CloudTest(OpenpilotTestCase):
     self.params.put_bool("IsOffroad", True, block=True)
     self.params.put("WhiskersCloudUrl", f"http://127.0.0.1:{self.server.server_address[1]}", block=True)
     self.params.put("WhiskersCloudToken", DEVICE, block=True)
+    self.params.put("WhiskersCloudVideo", "small", block=True)  # tests below use explicit quality
     self.now = 1000.0
     self.state = device_state()
     self.conditions = cloud.Conditions(self.params, lambda: self.now)
@@ -94,6 +95,17 @@ class CloudTest(OpenpilotTestCase):
     assert order[:3] == [(NEW, "record.json"), (NEW, "0/qlog.zst"), (NEW, "0/qcamera.ts")]
     assert order[6:] == [(drive, f"0/{name}") for drive in (NEW, OLD) for name in ("rlog.zst", "fcamera.hevc", "ecamera.hevc")]
     assert all(item.rel.endswith(("json", "qlog.zst", "qcamera.ts")) for item in cloud.plan(False, {}))
+
+  def test_auto_quality(self):
+    self.params.put("WhiskersCloudVideo", "auto", block=True)
+    for network, metered, expected in ((NetworkType.wifi, False, True), (NetworkType.ethernet, False, True),
+                                       (NetworkType.cell4G, False, False), (NetworkType.wifi, True, False)):
+      self.conditions.device_state(device_state(network, metered=metered))
+      assert self.conditions.full_quality() is expected, (network, metered)
+    self.params.put("WhiskersCloudVideo", "full", block=True)
+    assert self.conditions.full_quality()
+    self.params.put("WhiskersCloudVideo", "small", block=True)
+    assert not self.conditions.full_quality()
 
   def test_full(self):
     self.params.put("WhiskersCloudVideo", "full", block=True)

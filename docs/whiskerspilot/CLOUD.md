@@ -25,7 +25,7 @@ Settings, Whiskers, Drives. All of them are on the 3X.
 | Setting | Default | |
 |---|---|---|
 | Your Own Cloud | On | Nothing is sent while this is off, or before `pair` |
-| What the Cloud Gets | Small | Small is about 150 MB an hour of driving. Full is more than 10 GB an hour |
+| What the Cloud Gets | Auto | Auto: full on an unmetered home network, small on cellular/phone hotspots. Small is about 150 MB an hour of driving. Full is more than 10 GB an hour |
 | Cloud over Cellular | On | An hour of driving is about 150 MB with Small. Turn it off on a small data plan |
 | Back Up Settings (Setup tab) | On | |
 

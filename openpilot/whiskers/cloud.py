@@ -91,6 +91,15 @@ class Conditions:
       return "waiting for Wi-Fi"
     return ""
 
+  def full_quality(self) -> bool:
+    """Full on an unmetered local network, small on cellular, phone hotspots and other metered links; explicit choices win."""
+    choice = features.value(self.params, "WhiskersCloudVideo")
+    if choice in ("small", "full"):
+      return choice == "full"
+    if self._device is None:
+      return False
+    return self._device.networkType in (NetworkType.wifi, NetworkType.ethernet) and not self._device.networkMetered
+
   def check(self) -> None:
     if why := self.why_not():
       raise Stopped(why)
@@ -374,7 +383,7 @@ class Uploader:
         raise Failed(f"the server said {status}")
       now = self.clock()
       self._no_room = {drive: until for drive, until in self._no_room.items() if until > now}
-      items = plan(features.value(params, "WhiskersCloudVideo") == "full", index)
+      items = plan(self.conditions.full_quality(), index)
       self.waiting = len(items)
       self.report_device(client)
       self.send_settings(client)
