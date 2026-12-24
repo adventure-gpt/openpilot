@@ -19,7 +19,7 @@ ON_DEVICE = ("WhiskersVoiceCommands", "WhiskersBookmarkNotes", "WhiskersTailnetP
 PATH = "/api/settings"
 TABS = {Place.DRIVING: "Driving", Place.ALERTS: "Alerts", Place.SCREEN: "Screen", Place.NAVIGATION: "Navigation", Place.DRIVES: "Drives",
         Place.SETUP: "Setup"}
-OFF_MESSAGE = "changing settings from the phone is turned off on the device (Settings, Whiskers, Setup)"
+OFF_MESSAGE = "Changing settings from the phone is turned off on the device (Settings, Whiskers, Setup)."
 
 
 def car_on(params) -> bool:
@@ -62,11 +62,11 @@ def change(params, body: dict) -> tuple[HTTPStatus, str]:
   param, value = body.get('param'), body.get('value')
   feature = BY_PARAM.get(param) if isinstance(param, str) else None
   if feature is None or param == SWITCH:
-    return HTTPStatus.BAD_REQUEST, "not a setting that can be changed here"
+    return HTTPStatus.BAD_REQUEST, "That isn't a setting that can be changed here."
   # by type too: True is not 1 and "20" is not 20
   allowed = [choice for choice, _ in feature.choices] if feature.choices else [False, True]
   if type(value) is not type(feature.default) or value not in allowed:
-    return HTTPStatus.BAD_REQUEST, "not one of the values of this setting"
+    return HTTPStatus.BAD_REQUEST, "That isn't one of the values of this setting."
   if reason := locked(feature, car_on(params)):
     return HTTPStatus.CONFLICT, reason
   if feature.choices:

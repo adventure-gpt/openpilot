@@ -171,7 +171,7 @@ class Handler(BaseHTTPRequestHandler):
     self.share_only = False
     client = self.client_address[0]
     if not share.may_connect(self.server.params, client, self.connection.getsockname()[0], private_address(client)):
-      self._error(HTTPStatus.FORBIDDEN, 'only reachable from a private network')
+      self._error(HTTPStatus.FORBIDDEN, 'This page can only be reached from a private network.')
       return False
     # a custom header cannot be sent cross-site without CORS, which this server never grants
     offered = self.headers.get('X-Nav-Token') or ''
@@ -181,7 +181,7 @@ class Handler(BaseHTTPRequestHandler):
         if sharing:
           share.reply(self, HTTPStatus.UNAUTHORIZED, "Not sent: the token is wrong. Copy it again from the WhiskersPilot page.")
         else:
-          self._error(HTTPStatus.UNAUTHORIZED, 'scan the QR code on the device again')
+          self._error(HTTPStatus.UNAUTHORIZED, 'Scan the QR code on the device again.')
         return False
     return True
 
@@ -230,7 +230,7 @@ class Handler(BaseHTTPRequestHandler):
       try:
         places = search(query, near or destinations.last_position(self.server.params), self.server.params)
       except GeocodeError as e:
-        self._error(HTTPStatus.BAD_GATEWAY, f'search failed ({e})')
+        self._error(HTTPStatus.BAD_GATEWAY, f'The search failed ({e}).')
         return
       self._json({'places': [{'place_name': p.name, 'place_details': p.details, 'latitude': p.latitude,
                               'longitude': p.longitude, 'distance': p.distance, 'note': p.note} for p in places]})
@@ -261,7 +261,7 @@ class Handler(BaseHTTPRequestHandler):
       elif self.path == '/api/mapbox':
         token = str(body['token']).strip()
         if token and (problem := check_mapbox_token(token)):
-          self._error(HTTPStatus.BAD_REQUEST, f'token not saved: {problem}')
+          self._error(HTTPStatus.BAD_REQUEST, f'Token not saved: {problem}')
           return
         params.put("MapboxToken", token, block=True) if token else params.remove("MapboxToken")
       elif self.path in EXTRA_POST:
@@ -274,7 +274,7 @@ class Handler(BaseHTTPRequestHandler):
       if sharing and self.share_only:
         share.reply(self, HTTPStatus.BAD_REQUEST, "Not sent: there was no place in the request.")
       else:
-        self._error(HTTPStatus.BAD_REQUEST, f'bad request ({type(e).__name__})')
+        self._error(HTTPStatus.BAD_REQUEST, f'That request was not understood ({type(e).__name__}).')
       return
     self._json(self._status())
 

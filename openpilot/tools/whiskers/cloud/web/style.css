@@ -27,7 +27,7 @@ a { color: var(--cyan); }
 .meter { height: 4px; background: var(--raised); border-radius: 2px; margin-top: 6px; overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--cyan); }
 
-.drives { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.drives { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 10px; }
 .drive { display: flex; gap: 12px; background: var(--panel); border-radius: 14px; padding: 10px; color: var(--text); text-decoration: none; min-width: 0; }
 .drive:hover, .drive:focus-visible { background: var(--raised); }
 .thumb { width: 116px; height: 73px; border-radius: 8px; background: var(--raised); object-fit: cover; flex: none; }
@@ -68,7 +68,11 @@ button.row:hover { background: var(--raised); }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--cyan); flex: none; }
 .dot.amber { background: var(--amber); }
 .dot.red { background: var(--red); }
+details.list { margin-top: 10px; }
+summary { padding: 10px 14px; min-height: 44px; cursor: pointer; color: var(--soft); }
+details .row { padding: 7px 14px; font-size: 14px; }
+details .row .right { white-space: normal; text-align: right; }
 .files a { margin-right: 12px; display: inline-block; padding: 4px 0; }
 .track { width: 100%; height: 260px; background: var(--panel); border-radius: 14px; display: block; }
-iframe { width: 100%; height: 70vh; border: 0; border-radius: 14px; background: #fff; }
+iframe { width: 100%; height: 70vh; border: 0; border-radius: 14px; background: var(--panel); }
 pre { background: var(--panel); border-radius: 14px; padding: 12px; overflow: auto; font-size: 13px; }

@@ -216,7 +216,7 @@ def post_share(handler, body: dict) -> None:
   server = handler.server
   params = server.params
   if not features.on(params, "WhiskersPhoneShare"):
-    reply(handler, HTTPStatus.FORBIDDEN, "Sharing to the car is turned off in Settings, Whiskers.")
+    reply(handler, HTTPStatus.FORBIDDEN, "Sharing to the car is turned off in Settings, Whiskers, Navigation.")
     return
   if 'latitude' in body:  # the share token on /api/destination with coordinates
     destinations.set_destination(params, body)

@@ -10,7 +10,7 @@
 @media (prefers-color-scheme: dark) { :root { --bg: #050916; --card: #0e1428; --line: #2a3657; --text: #f0f4fc; --dim: #acb8d2; --go: #22d3ee; --on-go: #031622; --bad: #ff8a80; --warn: #ffc454; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.4 system-ui, sans-serif; padding: env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 32px); }
-main { max-width: 560px; margin: 0 auto; padding: 16px; display: grid; gap: 20px; }
+main { max-width: 560px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 h1 { font-size: 21px; margin: 0; display: flex; align-items: center; gap: 12px; } h1 img { width: 48px; height: 48px; } h1 a { margin-left: auto; font-size: 17px; color: var(--go); } h2 { font-size: 15px; color: var(--dim); font-weight: 600; margin: 0 0 8px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
 .now strong { display: block; font-size: 26px; line-height: 1.2; overflow-wrap: anywhere; }
@@ -57,7 +57,7 @@ details form, .copy { display: flex; gap: 8px; margin-top: 8px; }
   <section id="recents-box" hidden><h2>Recent</h2><ul id="recents" class="card"></ul></section>
   <details class="card" id="sharing"><summary>Set up sharing</summary>
     <p class="dim">Send a place to the car with the Share button in Google Maps, Apple Maps and other apps. Your phone has to be on the same Wi-Fi as the car, or on its hotspot.</p>
-    <p class="warn" id="sharing-off" hidden>Turned off. To use it, turn on Places Shared from Your Phone in Settings, Whiskers on the device.</p>
+    <p class="warn" id="sharing-off" hidden>Turned off. To use it, turn on Places Shared from Your Phone in Settings, Whiskers, Navigation on the device.</p>
     <h3>1. Copy these two</h3>
     <div class="copy"><input id="share-url" readonly aria-label="Address for sharing"><button type="button" data-copy="share-url">Copy</button></div>
     <div class="copy"><input id="share-token" readonly aria-label="Token for sharing"><button type="button" data-copy="share-token">Copy</button></div>
@@ -112,7 +112,7 @@ async function call(path, body) {
   if (!response.ok) throw new Error(value.error || value.message);
   return value;
 }
-const fail = e => { $('error').textContent = e ? e.message : ''; $('error').hidden = !e; };
+const fail = e => { $('error').textContent = e ? e.message : ''; $('error').hidden = !e; if (e && !state) $('state').textContent = 'Not connected'; };
 const distance = m => state && state.metric ? (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`)
                                             : (m < 300 ? `${Math.round(m * 3.28084 / 50) * 50} ft` : `${(m / 1609.344).toFixed(1)} mi`);
 const label = p => p.place_name || `${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)}`;

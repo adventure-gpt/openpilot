@@ -1,6 +1,7 @@
 """WhiskersCloud on the device: cloud.py against the real server, which runs here in the test."""
 import json
 import os
+import re
 import socket
 import threading
 import time
@@ -12,7 +13,7 @@ from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.tools.whiskers.cloud import server, store
-from openpilot.whiskers import cloud, cloud_settings, drive_records, processes
+from openpilot.whiskers import cloud, cloud_settings, drive_extras, drive_records, processes, researchd
 from openpilot.whiskers.recordings import marked
 
 NetworkType = log.DeviceState.NetworkType
@@ -70,6 +71,10 @@ class CloudTest(OpenpilotTestCase):
 
   def small(self, minutes: int = 2) -> list[str]:
     return sorted(["record.json", *(f"{m}/{name}" for m in range(minutes) for name in SENT)])
+
+  def test_the_viewer_has_a_name_for_every_mark(self):
+    names = re.search(r"const KINDS = \{(.*?)\n\};", (server.WEB / "app.js").read_text(encoding="utf-8"), re.DOTALL)
+    assert names and set(re.findall(r"(\w+): \[", names[1])) == researchd.MARK_KINDS | drive_extras.KEEP_KINDS
 
   # *** what goes, and in which order ***
 

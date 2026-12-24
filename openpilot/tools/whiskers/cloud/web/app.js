@@ -2,10 +2,11 @@
 // The viewer. Everything from the server is put in with textContent, never as HTML.
 
 const page = document.getElementById("page");
-const KINDS = {
-  bookmark: ["Bookmark", ""], openpilotWarning: ["openpilot: collision warning", "amber"], factoryWarning: ["Car's collision warning", "amber"],
+const KINDS = {  // everything that researchd marks
+  bookmark: ["Bookmark", ""], openpilotWarning: ["WhiskersPilot's collision warning", "amber"], factoryWarning: ["Car's collision warning", "amber"],
   factoryBraking: ["Car braked by itself", "red"], factoryAebLost: ["Car's emergency braking was lost", "red"], hardBraking: ["Hard braking", "amber"],
-  takeover: ["Take over", "amber"],
+  takeControl: ["Asked you to take over", "amber"], strongTakeover: ["Sudden take-over", "amber"], jolt: ["Hard jolt", "amber"],
+  modeChanged: ["A setting changed", ""], recordingIncomplete: ["Part of the recording is missing", ""],
 };
 
 function el(tag, attributes, ...children) {
@@ -36,10 +37,14 @@ async function post(path, body) {
 
 const pad = (n) => String(n).padStart(2, "0");
 const clock = (s) => (s >= 3600 ? Math.floor(s / 3600) + ":" + pad(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ":" + pad(Math.floor(s % 60));
-const long = (s) => s < 60 ? Math.round(s) + " sec" : s < 3600 ? Math.round(s / 60) + " min" : Math.floor(s / 3600) + " h " + Math.round(s % 3600 / 60) + " min";
+const long = (s) => {
+  const m = Math.round(s / 60);
+  return s < 59.5 ? Math.round(s) + " sec" : m < 60 ? m + " min" : Math.floor(m / 60) + " h " + m % 60 + " min";
+};
 const bytes = (n) => n >= 1e9 ? (n / 1e9).toFixed(n % 1e9 ? 1 : 0) + " GB" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + " MB" : Math.ceil(n / 1e3) + " kB";
 const dated = (t) => t ? new Date(t * 1000).toLocaleString(undefined, {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}) : "Unknown date";
-const kindName = (kind) => (KINDS[kind] || [String(kind).replace(/([A-Z])/g, " $1").toLowerCase().replace(/^./, (c) => c.toUpperCase())])[0];
+const words = (key) => String(key).replace(/^Whiskers/, "").replace(/([A-Z])/g, " $1").trim().toLowerCase().replace(/^./, (c) => c.toUpperCase());
+const kindName = (kind) => (KINDS[kind] || [words(kind)])[0];
 const kindColor = (kind) => (KINDS[kind] || ["", ""])[1];
 
 function ago(t, now) {
@@ -73,7 +78,7 @@ async function home() {
       d.report ? el("em", {class: "tag"}, "Report") : null)));
   show(status, el("h2", {}, data.drives.length ? data.drives.length + (data.drives.length === 1 ? " drive" : " drives") : "No drives yet"),
     el("div", {class: "drives"}, cards),
-    data.drives.length ? null : el("p", {class: "muted"}, "The 3X sends them while parked, when WhiskersCloud is on in Settings, Whiskers."));
+    data.drives.length ? null : el("p", {class: "muted"}, "The 3X sends them while parked, when Your Own Cloud is on in Settings, Whiskers, Drives."));
 }
 
 // the drive's own track, if the record or report has one: a line on a plain card, no map service involved
@@ -168,6 +173,24 @@ function files(d) {
       el("span", {class: "grow"}, minutes.get(m)))));
 }
 
+function shareDriven(summary) {
+  const {seconds, meters, engagedMeters} = summary || {};
+  if (!(meters > 0)) return null;
+  const miles = /^en-(US|GB)$/i.test(navigator.language), distance = meters / (miles ? 1609.344 : 1000);
+  return distance.toFixed(1) + (miles ? " mi" : " km") + " in " + long(seconds) + ", " + Math.round(100 * (engagedMeters || 0) / meters) + "% by WhiskersPilot";
+}
+
+// every setting that the drive was made with, folded away
+function settings(mode) {
+  let features = {};
+  try { features = JSON.parse(mode.features || "{}"); } catch (error) { /* an older or damaged record */ }
+  const value = (v) => v === true ? "on" : v === false ? "off" : v === "" || v === null ? "none" : String(v);
+  const all = Object.entries({...mode, ...features}).filter(([key]) => key !== "features" && !key.endsWith("DEPRECATED"));
+  if (!all.length) return null;
+  return el("details", {class: "list"}, el("summary", {}, "Settings on this drive (" + all.length + ")"),
+    all.map(([key, v]) => el("div", {class: "row"}, el("span", {class: "grow"}, words(key)), el("span", {class: "right"}, value(v)))));
+}
+
 async function drive(name) {
   const d = await get("/api/drives/" + name);
   const p = player(d);
@@ -180,9 +203,11 @@ async function drive(name) {
     await post("/api/drives/" + name + "/delete");
     location.hash = "#/";
   }}, "Delete");
-  const record = d.record, mode = record.mode || {};
-  const facts = [["Recorded", Object.keys(mode).length ? Object.entries(mode).map(([k, v]) => k + ": " + v).join(", ") : null],
-    ["Car", (record.state || {}).carFingerprint || (record.state || {}).car], ["Size here", bytes(d.size)], ["Drive", d.drive]].filter((f) => f[1]);
+  const record = d.record, mode = record.mode || {}, about = record.state || {};
+  const facts = [["Driven", shareDriven(record.summary)],
+    ["Gas and brake", mode.openpilotLongitudinal === undefined ? null : mode.openpilotLongitudinal ? "WhiskersPilot" : "The car's own cruise control"],
+    ["Car", about.car], ["Version", [about.forkVersion, (about.commit || "").slice(0, 9)].filter(Boolean).join(", ")],
+    ["Size here", bytes(d.size)], ["Drive", d.drive]].filter((f) => f[1]);
   const map = track(record.track || (d.reportData || {}).track);
   show(
     el("p", {}, el("a", {href: "#/"}, "‹ All drives")),
@@ -192,7 +217,7 @@ async function drive(name) {
       el("div", {},
         el("h2", {}, p.marks.length ? "Marks" : "No marks"), p.marks.length ? el("div", {class: "list"}, p.marks) : null,
         map ? [el("h2", {}, "Track"), map] : null,
-        el("h2", {}, "About"), el("div", {class: "list"}, facts.map(([k, v]) => el("div", {class: "row"}, el("span", {class: "right"}, k), el("span", {class: "grow"}, String(v))))))),
+        el("h2", {}, "About"), el("div", {class: "list"}, facts.map(([k, v]) => el("div", {class: "row"}, el("span", {class: "right"}, k), el("span", {class: "grow"}, String(v))))), settings(mode))),
     d.files["report.html"] ? [el("h2", {}, "Drive report"), el("iframe", {src: "/report/" + name, sandbox: "", title: "Drive report"})] :
       d.files["report.json"] ? [el("h2", {}, "Drive report"), el("pre", {}, JSON.stringify(d.reportData, null, 1))] : null,
     el("h2", {}, "Files"), files(d));
