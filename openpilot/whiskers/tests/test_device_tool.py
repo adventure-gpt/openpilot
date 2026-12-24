@@ -2,6 +2,7 @@
 stand-ins for the operating system's services, the build and the health check. Those were tried on the 3X, see docs/whiskerspilot/UNATTENDED.md."""
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -445,7 +446,10 @@ class TestHealthCheck(OpenpilotTestCase):
     assert self._check(lambda n: {"ui": 1, "updated": None}).returncode == 0
 
   def test_nothing_runs(self):
-    p = subprocess.run([sys.executable, "-", "abc"], input=self.code, capture_output=True, text=True, timeout=30)
+    with tempfile.TemporaryDirectory() as stubs:  # it waits for a build, and this computer may be building something else
+      (Path(stubs) / "pgrep").symlink_to(shutil.which("false") or "/bin/false")
+      env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}"}
+      p = subprocess.run([sys.executable, "-", "abc"], input=self.code, capture_output=True, text=True, timeout=30, env=env)
     assert p.returncode != 0 and "WhiskersPilot doesn't start" in p.stderr
 
 
