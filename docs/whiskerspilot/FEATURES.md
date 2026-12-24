@@ -43,10 +43,10 @@ comma's servers have rows of their own there.
 | Speed Limit | Shows the speed limit from the map or from the car's own navigation. It is only shown: WhiskersPilot doesn't change its speed for it. The map can be wrong or out of date. | On | No | `WhiskersSpeedLimitSign` |
 | Outside Temperature | Shows the temperature that the car measures, in blue when it is close to freezing. | On | No | `WhiskersOutsideTemp` |
 | Tire Pressure | Shows which tire is low, and nothing while all four are fine. | On | No | `WhiskersTirePressure` |
-| Path Shows Slowing and Stopping | The path on the road turns amber while WhiskersPilot slows down, and striped red when it is going to stop. | On | No | `WhiskersStopColors` |
+| Path Shows Slowing and Stopping | The path on the road turns amber while WhiskersPilot slows down, and striped red when it is going to stop or brakes hard. It shows only when WhiskersPilot controls the speed. | On | No | `WhiskersStopColors` |
 | Steering Effort | A bar at the bottom shows how much of the car's steering WhiskersPilot is using. When it is full, be ready to steer. | Off | No | `WhiskersSteeringBar` |
-| Time at a Stop | Counts how long the car has been standing. | Off | No | `WhiskersStoppedTimer` |
-| Side Window on Your Turn Signal | Shows the side window as the cabin camera sees it while your turn signal is on. It does not replace looking over your shoulder. | Off | No | `WhiskersSideView` |
+| Time at a Stop | Shows under your speed how long you have been standing, after five seconds. Not in park or reverse, and not in the first minute of a drive. | Off | No | `WhiskersStoppedTimer` |
+| Side Window on Your Turn Signal | Shows the side window as the cabin camera sees it while your turn signal is on. It is no blind spot check: look over your shoulder. | Off | No | `WhiskersSideView` |
 | Calm Night Screen | In the dark, the screen dims to the speed and the outline after a while without a touch. Every alert, turn or touch brings it back at once. | Off | No | `WhiskersNightScreen` |
 | Larger Text While Driving | Bigger speeds, distances and directions on the driving screen. | Off | No | `WhiskersLargeText` |
 
@@ -83,6 +83,6 @@ comma's servers have rows of their own there.
 |---|---|---|---|---|
 | Back Up Settings | Includes your settings, favorites and calibration in the copies on your computer and in your own cloud. Keys and tokens are left out. | On | No | `WhiskersSettingsBackup` |
 | Standard Settings After Failed Starts | If WhiskersPilot fails to start three times in a row, it starts with the standard settings, keeps yours aside and tells you. | On | No | `WhiskersSafeStart` |
-| Settings on the Phone Page | Lets a paired phone change the switches in these tabs. Tokens, driver monitoring, Stronger Emergency Braking and comma's servers stay here. | On | Doesn't matter | `WhiskersPhoneSettings` |
+| Settings on the Phone Page | Lets a paired phone change the switches in these tabs, those under Driving only while the car is off. Tokens, lane changes, driver monitoring, Stronger Emergency Braking and comma's servers stay here. | On | Doesn't matter | `WhiskersPhoneSettings` |
 | Shut Down When Parked | How long the 3X stays on after you park. It always shuts down before the car's battery gets low. A short time also ends copying drives to your computer or cloud. | 30 h | Doesn't matter | `WhiskersShutdownHours` |
 | Health Page | One page on your phone that says whether all is well: storage, temperature, version, errors, GPS and the last copy. | On | No | `WhiskersHealthPage` |

@@ -49,6 +49,7 @@ summary { cursor: pointer; font-weight: 600; } summary span { font-weight: 400; 
     <p class="dim">With a Mapbox public token, routes account for traffic and search finds more businesses. Without one, free OpenStreetMap services are used.</p>
     <form id="mapbox"><input id="mapbox-token" placeholder="pk." aria-label="Mapbox public token" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="mapbox-save">Save</button></form>
   </details>
+  <details class="card" id="settings-box"><summary>Settings</summary><p id="settings-note" class="dim" aria-live="polite"></p><div id="settings"></div></details>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -128,6 +129,51 @@ $('search').onsubmit = async event => {
 };
 update('/api/status');
 setInterval(() => { if (!document.hidden) update('/api/status'); }, 2000);
+</script>
+<script>
+// Settings (whiskers/phone_settings.py). Everything it needs is in this block, the line above and the rules below.
+(() => {
+  const style = document.createElement('style');
+  style.textContent = `#settings h2 { margin: 18px 0 0; } .setting { border-top: 1px solid var(--line); padding: 12px 0; }
+    .setting b { display: block; } .setting p { margin: 4px 0 10px; font-size: 15px; } .setting .options { display: flex; flex-wrap: wrap; gap: 8px; }
+    .setting button[aria-pressed="true"] { background: var(--go); border-color: var(--go); color: var(--on-go); }`;
+  document.head.append(style);
+  const box = $('settings-box'), rows = $('settings'), note = $('settings-note');
+  const element = (tag, text, className) => { const e = document.createElement(tag); if (text) e.textContent = text; if (className) e.className = className; return e; };
+
+  function show({ settings, onroad }) {
+    note.textContent = onroad ? 'The car is on: some of these can only be changed while it is off.' : '';
+    let tab = '';
+    rows.replaceChildren(...settings.flatMap(s => {
+      const row = element('div', '', 'setting'), options = element('div', '', 'options');
+      row.append(element('b', s.title), element('p', s.description, 'dim'));
+      const choices = s.choices.length ? s.choices : [{ value: false, label: 'Off' }, { value: true, label: 'On' }];
+      for (const choice of choices) {
+        const button = element('button', choice.label);
+        button.type = 'button';
+        button.setAttribute('aria-pressed', String(choice.value === s.value));
+        button.setAttribute('aria-label', `${s.title}: ${choice.label}`);
+        button.disabled = !!s.locked;
+        button.onclick = () => set(s.param, choice.value);
+        options.append(button);
+      }
+      row.append(options);
+      if (s.locked) row.append(element('p', s.locked, 'dim'));
+      const heading = s.tab === tab ? [] : [element('h2', s.tab)];
+      tab = s.tab;
+      return [...heading, row];
+    }));
+  }
+  async function load(body) {
+    try { show(await call('/api/settings', body)); fail(); }
+    catch (e) {
+      if (!body) { rows.replaceChildren(); note.textContent = e.message; }
+      else { fail(e); load(); }  // show what is really set
+    }
+  }
+  const set = (param, value) => load({ param, value });
+  box.addEventListener('toggle', () => { if (box.open) load(); });
+})();
 </script>
 </body>
 </html>

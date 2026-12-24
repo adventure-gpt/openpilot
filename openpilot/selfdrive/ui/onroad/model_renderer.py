@@ -4,6 +4,7 @@ import raylib_nb as rl
 from dataclasses import dataclass, field
 from openpilot.selfdrive.locationd.calibrationd import HEIGHT_INIT
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.whiskers.stop_colors import StopColors  # WhiskersPilot
 from openpilot.system.ui.lib.polygon import draw_polygon, Gradient
 from openpilot.system.ui.widgets import Widget
 
@@ -48,6 +49,7 @@ class ModelRenderer(Widget):
     self._lane_lines = [ModelPoints() for _ in range(4)]
     self._road_edges = [ModelPoints() for _ in range(2)]
     self._acceleration_x = np.empty((0,), dtype=np.float32)
+    self._stop_colors = StopColors()  # WhiskersPilot
 
     # Transform matrix (3x3 for car space to screen space)
     self._car_space_transform = np.zeros((3, 3), dtype=np.float32)
@@ -94,6 +96,7 @@ class ModelRenderer(Widget):
     if model_updated or sm.updated['radarState'] or self._transform_dirty:
       if model_updated:
         self._update_raw_points(model)
+        self._stop_colors.update(sm)  # WhiskersPilot
 
       path_x_array = self._path.raw_points[:, 0]
       if path_x_array.size == 0:
@@ -170,6 +173,13 @@ class ModelRenderer(Widget):
 
   def _update_path_gradient(self):
     if not ui_state.has_longitudinal_control:
+      return
+
+    # WhiskersPilot: amber and striped red, if that setting is on
+    gradient = self._stop_colors.gradient(self._path.raw_points, self._acceleration_x, self._car_space_transform, self._path_offset_z,
+                                          float(self._draw_offset()[1]), self._rect)
+    if gradient is not None:
+      self._path_gradient = gradient
       return
 
     path_pts = self._path.projected_points + self._draw_offset()

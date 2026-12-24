@@ -484,3 +484,6 @@ if __name__ == "__main__":
   with OpenpilotPrefix(), tempfile.TemporaryDirectory() as folder, patch("openpilot.whiskers.setup_status.model_built", lambda: True):
     (map_file := Path(folder) / "san-diego.pmtiles").touch()
     main(Path(sys.argv[1] if len(sys.argv) > 1 else "whiskers_ui"), map_file)
+  if os.environ.get("GITHUB_JOB") == "screens":  # the driving screen's additions, with a camera. In the tests, test_portsui.py runs it
+    import subprocess
+    subprocess.run([sys.executable, str(Path(__file__).with_name("portsui_shots.py")), *sys.argv[1:2]], check=True)

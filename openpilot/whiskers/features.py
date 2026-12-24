@@ -115,12 +115,14 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersTirePressure", Place.SCREEN, tr_noop("Tire Pressure"), tr_noop(
     "Shows which tire is low, and nothing while all four are fine."), default=True),
   Feature("WhiskersStopColors", Place.SCREEN, tr_noop("Path Shows Slowing and Stopping"), tr_noop(
-    "The path on the road turns amber while WhiskersPilot slows down, and striped red when it is going to stop."), default=True),
+    "The path on the road turns amber while WhiskersPilot slows down, and striped red when it is going to stop or brakes hard. It shows only when " +
+    "WhiskersPilot controls the speed."), default=True),
   Feature("WhiskersSteeringBar", Place.SCREEN, tr_noop("Steering Effort"), tr_noop(
     "A bar at the bottom shows how much of the car's steering WhiskersPilot is using. When it is full, be ready to steer.")),
-  Feature("WhiskersStoppedTimer", Place.SCREEN, tr_noop("Time at a Stop"), tr_noop("Counts how long the car has been standing.")),
+  Feature("WhiskersStoppedTimer", Place.SCREEN, tr_noop("Time at a Stop"), tr_noop(
+    "Shows under your speed how long you have been standing, after five seconds. Not in park or reverse, and not in the first minute of a drive.")),
   Feature("WhiskersSideView", Place.SCREEN, tr_noop("Side Window on Your Turn Signal"), tr_noop(
-    "Shows the side window as the cabin camera sees it while your turn signal is on. It does not replace looking over your shoulder.")),
+    "Shows the side window as the cabin camera sees it while your turn signal is on. It is no blind spot check: look over your shoulder.")),
   Feature("WhiskersNightScreen", Place.SCREEN, tr_noop("Calm Night Screen"), tr_noop(
     "In the dark, the screen dims to the speed and the outline after a while without a touch. Every alert, turn or touch brings it back at once.")),
   Feature("WhiskersLargeText", Place.SCREEN, tr_noop("Larger Text While Driving"), tr_noop(
@@ -178,7 +180,8 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersSafeStart", Place.SETUP, tr_noop("Standard Settings After Failed Starts"), tr_noop(
     "If WhiskersPilot fails to start three times in a row, it starts with the standard settings, keeps yours aside and tells you."), default=True),
   Feature("WhiskersPhoneSettings", Place.SETUP, tr_noop("Settings on the Phone Page"), tr_noop(
-    "Lets a paired phone change the switches in these tabs. Tokens, driver monitoring, Stronger Emergency Braking and comma's servers stay here."),
+    "Lets a paired phone change the switches in these tabs, those under Driving only while the car is off. Tokens, lane changes, driver " +
+    "monitoring, Stronger Emergency Braking and comma's servers stay here."),
     default=True, untried=False),
   Feature("WhiskersShutdownHours", Place.SETUP, tr_noop("Shut Down When Parked"), tr_noop(
     "How long the 3X stays on after you park. It always shuts down before the car's battery gets low. A short time also ends copying drives to your " +
