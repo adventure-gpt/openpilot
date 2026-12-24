@@ -31,6 +31,10 @@ answers.
 On a desk that is TEMP GOOD, PANDA OK, NO HARNESS, COMMA OFF. Without a panda nothing can see a harness, so then it says NO PANDA and NO HARNESS,
 whatever the panda's last message was.
 
+## Your drives
+
+The drives card opens the list of recorded drives, and a tap plays one. Not while the car is on. See [DRIVES.md](DRIVES.md).
+
 ## Settings
 
 Six entries: Device, Network, Toggles, Software, Developer and Whiskers. Whiskers has three tabs:

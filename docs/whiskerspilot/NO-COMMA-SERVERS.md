@@ -43,13 +43,13 @@ Behind that is a second lock: every Python process of WhiskersPilot refuses to l
 as something new in an update from upstream. The tests also fail when an update brings a file that uses the network and isn't on the
 reviewed list.
 
-**Drives stay on the device**, until its storage is nearly full and the oldest are deleted. Copy them with `pull_drives.py`. Each recorded file gets
+**Drives stay on the device**, until its storage is nearly full and the oldest are deleted. Watch them on the 3X, and let the desktop keep a copy: [DRIVES.md](DRIVES.md). `pull_drives.py` copies the logs for analysis. Each recorded file gets
 stock openpilot's own "already uploaded" mark within half a minute. If stock openpilot is installed later without erasing the device, it
 leaves them alone.
 
 ## What you lose
 
-- comma connect: watching drives, the map of them, and storage in the cloud. A drive you don't copy will be deleted one day.
+- comma connect: the map of your drives and storage in the cloud. Watching them works without it, see [DRIVES.md](DRIVES.md).
 - comma prime: remote snapshots, remote SSH and live video, and comma's SIM service as something this software knows about.
 - comma's own map and directions. **The map, and with it route following, needs an offline map file.** Directions don't.
 - Notifications from comma, and comma's support, which asks for uploaded drives.
