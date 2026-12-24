@@ -312,8 +312,8 @@ class TestSetting(OpenpilotTestCase):
       else:
         params.put_bool("WhiskersRainIce", value, block=True)
       board = notices.Notices(params)
-      source = next(source for name, source in board.sources if name == "WhiskersRainIce")
-      drive = Drive(source)
+      board.sources = [(name, source) for name, source in board.sources if name == "WhiskersRainIce"]  # the others want other messages
+      drive = Drive(board.sources[0][1])
       assert drive.run(30, temperature=-2, board=board) == expected, value
 
 
