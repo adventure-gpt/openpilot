@@ -32,4 +32,8 @@ jobs:
             openpilot.whiskers.tests.test_researchd \
             openpilot.whiskers.tests.test_shadow_dm \
             openpilot.whiskers.tests.test_setup_status \
-            openpilot.whiskers.tests.test_ui
+            openpilot.whiskers.tests.test_ui \
+            openpilot.whiskers.tests.test_aeb_tools \
+            openpilot.whiskers.tests.test_lead_scenarios \
+            openpilot.whiskers.tests.test_radar_points \
+            openpilot.whiskers.tests.test_tight_turns
