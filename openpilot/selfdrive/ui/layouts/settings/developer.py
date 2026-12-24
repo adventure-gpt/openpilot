@@ -1,4 +1,6 @@
 from openpilot.common.params import Params
+from openpilot.whiskers.brake_test_text import VERDICTS, verdict
+from openpilot.whiskers.hard_brake import can_brake_harder
 from openpilot.whiskers.policy import developer_features_locked
 from openpilot.selfdrive.ui.widgets.ssh_key import ssh_key_item
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -25,6 +27,13 @@ DESCRIPTIONS = {
     "On this car, WhiskersPilot defaults to the car's built-in ACC instead of WhiskersPilot's longitudinal control. " +
     "Enable this to switch to WhiskersPilot longitudinal control. " +
     "Changing this setting will restart WhiskersPilot if the car is powered on."
+  ),
+  # WhiskersPilot
+  'brake_test': tr_noop(
+    "One stop at 6 m/s², close to a panic stop, to see whether your brakes follow. It needs an empty, straight, flat, dry road with nobody " +
+    "behind you: WhiskersPilot doesn't look for that. With the car off, turn this on and start the car. Press Set at 20 to 30 mph. It goes to 25 mph, " +
+    "holds it for three seconds, stops once, and waits for you. Gas, brake, any button or a hand steering ends it. It turns itself off as it " +
+    "starts, or when you turn the car off. Never tried in a car."
   ),
 }
 
@@ -68,6 +77,14 @@ class DeveloperLayout(Widget):
       callback=self._on_long_maneuver_mode,
     )
 
+    self._brake_test_note = ""  # what Settings says below the description, read when the switches are
+    self._brake_test_toggle = toggle_item(
+      lambda: tr("One-Stop Brake Test"),
+      description=self._brake_test_description,
+      initial_state=self._params.get_bool("WhiskersBrakeTest"),
+      callback=self._on_brake_test,
+    )
+
     self._lat_maneuver_toggle = toggle_item(
       lambda: tr("Lateral Maneuver Mode"),
       description="",
@@ -96,6 +113,7 @@ class DeveloperLayout(Widget):
       self._ssh_toggle,
       self._ssh_keys,
       self._joystick_toggle,
+      self._brake_test_toggle,
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
       self._alpha_long_toggle,
@@ -118,7 +136,7 @@ class DeveloperLayout(Widget):
 
     # Hide non-release toggles on release builds
     # TODO: we can do an onroad cycle, but alpha long toggle requires a deinit function to re-enable radar and not fault
-    for item in (self._joystick_toggle, self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle):
+    for item in (self._joystick_toggle, self._brake_test_toggle, self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle):
       item.set_visible(not self._is_release)
 
     # CP gating
@@ -138,12 +156,18 @@ class DeveloperLayout(Widget):
       self._lat_maneuver_toggle.action_item.set_enabled(False)
       self._alpha_long_toggle.set_visible(False)
 
+    # WhiskersPilot: the brake test needs what moves the braking limit, and never moves it itself
+    missing = self._brake_test_missing()
+    self._brake_test_toggle.action_item.set_enabled(ui_state.is_offroad() and missing is None)
+    self._brake_test_note = self._brake_test_result() + (f"<br><br><b>{missing}</b>" if missing is not None else "")
+
     # TODO: make a param control list item so we don't need to manage internal state as much here
     # refresh toggles from params to mirror external changes
     for key, item in (
       ("AdbEnabled", self._adb_toggle),
       ("SshEnabled", self._ssh_toggle),
       ("JoystickDebugMode", self._joystick_toggle),
+      ("WhiskersBrakeTest", self._brake_test_toggle),
       ("LongitudinalManeuverMode", self._long_maneuver_toggle),
       ("LateralManeuverMode", self._lat_maneuver_toggle),
       ("AlphaLongitudinalEnabled", self._alpha_long_toggle),
@@ -162,7 +186,51 @@ class DeveloperLayout(Widget):
   def _on_enable_ssh(self, state: bool):
     self._params.put_bool("SshEnabled", state, block=True)
 
+  def _brake_test_missing(self) -> str | None:
+    if ui_state.CP is None or not ui_state.has_longitudinal_control or not can_brake_harder(ui_state.CP):
+      return tr("Not available yet: WhiskersPilot has to have seen your car on a drive, with WhiskersPilot Longitudinal Control on.")
+    if not self._params.get_bool("WhiskersStrongBraking"):
+      return tr("Turn on Stronger Emergency Braking first, in Whiskers, Driving. Without it 6 m/s² would never reach your brakes.")
+    return None
+
+  def _brake_test_result(self) -> str:
+    """The last test in words. Nothing for one that is missing or damaged."""
+    try:
+      result = self._params.get("WhiskersBrakeTestResult")
+      if result is None:
+        return ""
+      braked, asked = float(result["braked"]), float(result["asked"])
+      line = VERDICTS[verdict(braked, bool(result["stopped"]), bool(result.get("fault")))][1]
+    except (KeyError, TypeError, ValueError, AttributeError):
+      return ""
+    return "<br><br>" + tr("Last test: it asked for {:.0f} m/s² and the car braked at {:.1f}.").format(asked, braked) + " " + tr(line)
+
+  def _brake_test_description(self) -> str:
+    return tr(DESCRIPTIONS["brake_test"]) + self._brake_test_note
+
+  def _on_brake_test(self, state: bool):
+    def turn_on(result: DialogResult):
+      if result != DialogResult.CONFIRM:
+        self._brake_test_toggle.action_item.set_state(False)
+        return
+      self._params.put_bool("WhiskersBrakeTest", True, block=True)
+      for key, item in (("JoystickDebugMode", self._joystick_toggle), ("LongitudinalManeuverMode", self._long_maneuver_toggle),
+                        ("LateralManeuverMode", self._lat_maneuver_toggle)):
+        self._params.put_bool(key, False, block=True)
+        item.action_item.set_state(False)
+
+    if state:
+      gui_app.push_widget(ConfirmDialog(f"<h1>{self._brake_test_toggle.title}</h1><br><p>{tr(DESCRIPTIONS['brake_test'])}</p>", tr("Turn On"), rich=True,
+                                        callback=turn_on))
+    else:
+      self._params.put_bool("WhiskersBrakeTest", False, block=True)
+
+  def _brake_test_off(self):
+    self._params.put_bool("WhiskersBrakeTest", False, block=True)
+    self._brake_test_toggle.action_item.set_state(False)
+
   def _on_joystick_debug_mode(self, state: bool):
+    self._brake_test_off()
     self._params.put_bool("JoystickDebugMode", state, block=True)
     self._params.put_bool("LongitudinalManeuverMode", False, block=True)
     self._long_maneuver_toggle.action_item.set_state(False)
@@ -170,6 +238,7 @@ class DeveloperLayout(Widget):
     self._lat_maneuver_toggle.action_item.set_state(False)
 
   def _on_long_maneuver_mode(self, state: bool):
+    self._brake_test_off()
     self._params.put_bool("LongitudinalManeuverMode", state, block=True)
     self._params.put_bool("JoystickDebugMode", False, block=True)
     self._joystick_toggle.action_item.set_state(False)
@@ -177,6 +246,7 @@ class DeveloperLayout(Widget):
     self._lat_maneuver_toggle.action_item.set_state(False)
 
   def _on_lat_maneuver_mode(self, state: bool):
+    self._brake_test_off()
     self._params.put_bool("LateralManeuverMode", state, block=True)
     self._params.put_bool("JoystickDebugMode", False, block=True)
     self._joystick_toggle.action_item.set_state(False)

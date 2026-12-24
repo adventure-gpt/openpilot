@@ -106,6 +106,76 @@ def check_research(params: Params, whiskers, shot) -> None:
   (drive_records.folder() / "00000001--0123456789.json").unlink()
 
 
+def check_brake_test(params: Params, developer, shot) -> None:
+  """The one-stop brake test's switch: what it needs, that it asks first, and that no other test mode is on with it."""
+  from openpilot.selfdrive.ui.ui_state import ui_state
+  from openpilot.system.ui.lib.application import gui_app
+  from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
+  toggle = developer._brake_test_toggle
+  others = {"JoystickDebugMode": developer._on_joystick_debug_mode, "LongitudinalManeuverMode": developer._on_long_maneuver_mode,
+            "LateralManeuverMode": developer._on_lat_maneuver_mode}
+
+  def usable() -> bool:
+    developer._update_toggles()
+    return toggle.action_item.enabled
+
+  def shot_below(name: str) -> None:
+    """Scrolled so that the end of the description shows: what is missing, or the last result."""
+    developer._scroller.scroll_panel.set_offset(0)
+    shot(name)  # the row gets its height when it is drawn
+    bottom = developer._scroller.rect.y + developer._scroller.rect.height
+    developer._scroller.scroll_panel.set_offset(min(0.0, bottom - (toggle.rect.y + toggle.rect.height) - 20))
+    shot(name)
+    developer._scroller.scroll_panel.set_offset(0)
+
+  def answer(yes: bool) -> None:
+    dialog = gui_app.get_active_widget()
+    assert isinstance(dialog, ConfirmDialog), "nobody asked"
+    (dialog._confirm_button_callback if yes else dialog._cancel_button_callback)()
+
+  params.put_bool("AlphaLongitudinalEnabled", False, block=True)
+  ui_state.update_params()
+  assert not usable() and "Not available yet" in toggle.description
+  params.put_bool("AlphaLongitudinalEnabled", True, block=True)
+  params.put_bool("WhiskersStrongBraking", False, block=True)
+  ui_state.update_params()
+  assert not usable() and "Turn on Stronger Emergency Braking first" in toggle.description
+  toggle._set_description_visible(True)
+  shot_below("settings_brake_test_missing")
+  params.put_bool("WhiskersStrongBraking", True, block=True)
+  assert usable() and "Turn on Stronger" not in toggle.description
+  with patch.object(ui_state, "CP", None), patch.object(ui_state, "update_params"):
+    assert not usable() and "Not available yet" in toggle.description
+  with patch.object(ui_state, "is_offroad", lambda: False):
+    assert not usable(), "only while parked"
+
+  assert usable()
+  others["LongitudinalManeuverMode"](True)
+  developer._on_brake_test(True)
+  shot("brake_test_confirm")
+  answer(False)
+  assert not params.get_bool("WhiskersBrakeTest") and params.get_bool("LongitudinalManeuverMode") and not toggle.action_item.get_state()
+  for key, turn in others.items():
+    turn(True)
+    developer._on_brake_test(True)
+    answer(True)
+    assert params.get_bool("WhiskersBrakeTest") and not any(params.get_bool(other) for other in others), key
+    turn(True)
+    assert params.get_bool(key) and not params.get_bool("WhiskersBrakeTest"), key
+    turn(False)
+  developer._on_brake_test(True)
+  answer(True)
+  params.put("WhiskersBrakeTestResult", {"asked": 6.0, "braked": 5.8, "stopped": True}, block=True)
+  developer._update_toggles()
+  assert toggle.action_item.get_state() and "the car braked at 5.8" in toggle.description and "Keep Stronger" in toggle.description
+  shot_below("settings_brake_test")
+  developer._on_brake_test(False)
+  assert not params.get_bool("WhiskersBrakeTest")
+  params.put("WhiskersBrakeTestResult", {"asked": "?"}, block=True)  # a damaged result is left out
+  assert usable() and "Last test" not in toggle.description
+  toggle._set_description_visible(False)
+
+
 def check_features(params: Params, whiskers, shot) -> None:
   """Every switch from whiskers/features.py: it is in its tab, shows what is set, sets what it shows, and its texts fit."""
   from openpilot.selfdrive.ui.whiskers.settings import WhiskersTab
@@ -220,7 +290,7 @@ def check_esim(layout, shot, wait_for) -> None:
 def main(out: Path, map_file: Path) -> None:
   import raylib_nb as rl
   from opendbc.car.structs import car
-  from openpilot.cereal import messaging
+  from openpilot.cereal import custom, messaging
   from openpilot.common.version import terms_version, training_version
   from openpilot.selfdrive.navigation import destinations
   from openpilot.selfdrive.navigation.geocode import GeocodeError, Place
@@ -231,12 +301,14 @@ def main(out: Path, map_file: Path) -> None:
   params.put_bool("NavigationEnabled", True, block=True)
 
   from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
+  from openpilot.selfdrive.selfdrived.events import Priority, brake_test_alert
   from openpilot.selfdrive.ui import UI_BORDER_SIZE
   from openpilot.selfdrive.ui.layouts import sidebar
   from openpilot.selfdrive.ui.layouts.home import HomeLayoutState
   from openpilot.selfdrive.ui.layouts.main import MainLayout, MainState
   from openpilot.selfdrive.ui.layouts.onboarding import OnboardingWindow
   from openpilot.selfdrive.ui.layouts.settings.settings import PanelType
+  from openpilot.selfdrive.ui.onroad.alert_renderer import ALERT_FONT_BIG, ALERT_FONT_SMALL, ALERT_MARGIN, ALERT_PADDING
   from openpilot.selfdrive.ui.onroad.augmented_road_view import BORDER_COLORS, ENGAGED_LINE_WIDTH
   from openpilot.selfdrive.ui.ui_state import UIStatus, device, ui_state
   from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, ResultsDialog, open_search
@@ -461,6 +533,9 @@ def main(out: Path, map_file: Path) -> None:
   params.put("WhiskersTightTurnAngle", 90, block=True)
   driving._tight_turns._set_description_visible(False)
   check_research(params, whiskers, shot)
+  layout.open_settings(PanelType.DEVELOPER)
+  check_brake_test(params, settings._panels[PanelType.DEVELOPER].instance, shot)
+  layout.open_settings(PanelType.WHISKERS)
   whiskers.set_tab(WhiskersTab.NAVIGATION)
   shot("settings_navigation_empty")
 
@@ -546,10 +621,31 @@ def main(out: Path, map_file: Path) -> None:
     check_border(f"onroad_{name}", state, gui_app.width)
   check_signal_pause("onroad_signal_pause", gui_app.width, True)
   check_signal_pause("onroad_signal_steering", gui_app.width, False)
+
+  def check_brake_test_alerts(where: str):
+    """Every step's alert, readable also beside the map, where a line that doesn't fit is drawn smaller."""
+    room = round(gui_app.width * (1 - PANEL_FRACTION)) - 2 * (UI_BORDER_SIZE + ALERT_MARGIN) - 3 * ALERT_PADDING
+    for name, state in (("unavailable", {"step": "unavailable", "reason": "strongBrakingOff"}), ("ready", {"step": "ready"}),
+                        ("car_ahead", {"step": "ready", "reason": "carAhead"}), ("speedup", {"step": "speedUp"}),
+                        ("hold", {"step": "hold", "countdown": 2.4}), ("brake", {"step": "brake"}), ("done", {"step": "done", "braked": 5.84}),
+                        ("finished", {"step": "finished", "braked": 4.0}), ("ended", {"step": "ended", "reason": "gas", "braked": 3.1}),
+                        ("fault", {"step": "ended", "reason": "fault"})):
+      alert = brake_test_alert({"whiskersBrakeTest": custom.WhiskersBrakeTest(**state)}, False, Priority.LOW)
+      engaged = state["step"] not in ("unavailable", "ready")
+      msg = messaging.new_message("selfdriveState", valid=True)
+      msg.selfdriveState = {"state": "enabled" if engaged else "disabled", "enabled": engaged, "alertText1": alert.alert_text_1,
+                            "alertText2": alert.alert_text_2, "alertSize": alert.alert_size, "alertStatus": alert.alert_status}
+      for text, font, size in ((alert.alert_text_1, FontWeight.BOLD, ALERT_FONT_BIG), (alert.alert_text_2, FontWeight.NORMAL, ALERT_FONT_SMALL)):
+        assert measure_text_cached(gui_app.font(font), text, size).x <= room / 0.7, f"{text} is too long to read beside the map"
+      selfdrive.send("selfdriveState", msg)
+      shot(f"onroad_brake_test_{name}{where}")
+
+  check_brake_test_alerts("")
   destinations.set_destination(params, destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego"))
   ui_state.update_params()
   for state, name in states.items():
     check_border(f"onroad_{name}_navigation", state, round(gui_app.width * (1 - PANEL_FRACTION)))
+  check_brake_test_alerts("_navigation")
   check_tight_turn()
   check_signal_pause("onroad_signal_pause_navigation", round(gui_app.width * (1 - PANEL_FRACTION)), True)
   destinations.clear_destination(params)

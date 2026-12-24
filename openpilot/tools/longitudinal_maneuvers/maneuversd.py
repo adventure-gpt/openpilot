@@ -37,6 +37,8 @@ class Maneuver:
   _ready_cnt: int = 0
   _repeated: int = 0
 
+  READY_TIME = 3.  # seconds at the initial speed before the first action
+
   def _step(self) -> float:
     self._run_completed = False
     action = self.actions[self._action_index]
@@ -68,7 +70,7 @@ class Maneuver:
       ready = ready and standstill
     self._ready_cnt = (self._ready_cnt + 1) if ready else 0
 
-    if self._ready_cnt > (3. / DT_MDL):
+    if self._ready_cnt > (self.READY_TIME / DT_MDL):
       self._active = True
 
     if not self._active:
@@ -88,6 +90,10 @@ class Maneuver:
   @property
   def active(self):
     return self._active
+
+  @property
+  def ready_time(self) -> float:
+    return self._ready_cnt * DT_MDL
 
 
 MANEUVERS = [

@@ -70,14 +70,15 @@ class Road:
 class SimpleWorld(World):
   def __init__(self, status_q, road: Road, speed: float, lead: list[tuple[float, float]] | None, lead_gap: float, seconds: float,
                trace: str | None = None, signals: list[tuple[float, float, str]] | None = None, route: dict | None = None,
-               reveal: float | None = None, sonata: bool = False):
+               reveal: float | None = None, sonata: bool = False, gas: tuple[float, float] | None = None):
     """lead: (seconds after engaging, speed) breakpoints for the car ahead, or None. signals: when the driver holds the turn
     signal, (from, to, side) in seconds after engaging. route: the next maneuver as navd would describe it, with a driver who
-    signals when asked to. reveal: the car ahead can't be seen until it is this close, as when traffic in between changes lanes."""
+    signals when asked to. reveal: the car ahead can't be seen until it is this close, as when traffic in between changes lanes.
+    gas: when the driver's foot is on the gas, (from, to) in seconds after engaging."""
     super().__init__(True)
     self.status_q, self.road, self.seconds, self.trace = status_q, road, seconds, trace
     self.car = None  # a SonataCar, when the bridge uses one
-    self.reveal = reveal
+    self.reveal, self.gas = reveal, gas
     self.VM = VehicleModel(HyundaiInterface.get_non_essential_params(HYUNDAI.HYUNDAI_SONATA) if sonata else
                            CarInterface.get_non_essential_params(CAR.HONDA_CIVIC_2022))
     self.accel_lag = SONATA_ACCEL_LAG if sonata else ACCEL_LAG
@@ -130,6 +131,8 @@ class SimpleWorld(World):
       wanted_accel, wanted_steer = self.car.accel, self.car.steering_angle(self.v)
     else:
       wanted_accel, wanted_steer = float(throttle_out) * 1.6 - float(brake_out) * 4.0, float(steer_angle)  # the bridge's scaling
+    if self.gas_pressed:
+      wanted_accel = max(wanted_accel, 0.0) + 1.5
     self.a += (wanted_accel - self.a) * min(dt / self.accel_lag, 1.0)
     self.steer += (wanted_steer - self.steer) * min(dt / STEER_LAG, 1.0)
     self.v = max(0.0, self.v + self.a * dt)
@@ -175,9 +178,15 @@ class SimpleWorld(World):
         "car": self.car.report() if self.car is not None else None}))
       self.exit_event.set()
 
+  @property
+  def gas_pressed(self) -> bool:
+    return self.gas is not None and self.engaged_at is not None and self.gas[0] <= time.monotonic() - self.engaged_at < self.gas[1]
+
   def read_sensors(self, state: SimulatorState):
     if state.is_engaged and self.engaged_at is None:
       self.engaged_at = time.monotonic()
+    if self.gas_pressed:
+      state.user_gas = 0.3
     side = self._signal()
     state.left_blinker, state.right_blinker = side == "left", side == "right"
     state.velocity = vec3(self.v * math.cos(self.yaw), self.v * math.sin(self.yaw), 0.0)

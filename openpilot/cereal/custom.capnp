@@ -324,6 +324,10 @@ struct WhiskersBrakeTest @0x9ccdc8676701b412 {
     steering @13;
     disengaged @14;
     notStopped @15;              # the car didn't stop in time
+    signal @16;                  # a turn signal was on
+    button @17;                  # the driver pressed another button
+    fault @18;                   # the car reported a cruise fault
+    wouldSlow @19;               # the planner or the model wants to slow down or stop for something
   }
 }
 
