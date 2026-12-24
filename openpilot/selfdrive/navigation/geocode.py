@@ -18,7 +18,7 @@ import requests
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation import address, offline_search
-from openpilot.selfdrive.navigation.providers import USER_AGENT, mapbox_token, param_str
+from openpilot.selfdrive.navigation.providers import USER_AGENT, mapbox_token, param_str, why
 from openpilot.selfdrive.navigation.route import local_meters
 from openpilot.whiskers import features
 
@@ -74,7 +74,7 @@ def _get(url: str, params: dict):
       raise GeocodeError(f"HTTP {response.status_code}")
     return response.json()
   except requests.RequestException as e:
-    raise GeocodeError(type(e).__name__) from None  # the exception text can contain a token
+    raise GeocodeError(why(e)) from None  # the exception text can contain a token
   except ValueError:
     raise GeocodeError("invalid response") from None
 

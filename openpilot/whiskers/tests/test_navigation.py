@@ -117,7 +117,7 @@ class TestRouteEngineFallback(OpenpilotTestCase):
     engine, _ = self.engine()
     with patch('requests.Session.post', side_effect=requests.ConnectionError):
       engine.calculate_route((0.002, 0.))
-    assert engine.route is None and engine.status["state"] == "error" and "valhalla: ConnectionError" in engine.status["errors"]
+    assert engine.route is None and engine.status["state"] == "error" and "valhalla: no answer" in engine.status["errors"]
     engine.send_instruction()
     assert not engine.pm.send.call_args.args[1].valid
 

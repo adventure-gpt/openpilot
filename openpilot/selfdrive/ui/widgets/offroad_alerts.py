@@ -27,6 +27,9 @@ class AlertColors:
   TEXT = rl.WHITE
 
 
+RESTORE_WIDTH = 520  # WhiskersPilot: two of these and "Close" fit next to each other
+
+
 class AlertConstants:
   MIN_BUTTON_WIDTH = 400
   BUTTON_HEIGHT = 125
@@ -120,9 +123,9 @@ class AbstractAlert(Widget, ABC):
       if self.dismiss_callback:
         self.dismiss_callback()
 
-    self.restore_btn = ActionButton(lambda: tr("Put My Settings Back"), min_width=640)
+    self.restore_btn = ActionButton(lambda: tr("Put Mine Back"), min_width=RESTORE_WIDTH)
     self.restore_btn.set_click_callback(restore_callback)
-    self.keep_btn = ActionButton(lambda: tr("Keep Standard Settings"), style=ButtonStyle.DARK, min_width=640)
+    self.keep_btn = ActionButton(lambda: tr("Keep Standard"), style=ButtonStyle.DARK, min_width=RESTORE_WIDTH)
     self.keep_btn.set_click_callback(keep_callback)
     self.restore_btn.set_visible(False)
 
@@ -205,7 +208,7 @@ class AbstractAlert(Widget, ABC):
     if self.restore_btn.is_visible:  # WhiskersPilot
       right = rect.x + rect.width - AlertConstants.MARGIN
       for button in (self.restore_btn, self.keep_btn):
-        right -= max(button.rect.width, 640)
+        right -= max(button.rect.width, RESTORE_WIDTH)
         button.set_position(right, footer_y)
         button.render()
         right -= AlertConstants.SPACING

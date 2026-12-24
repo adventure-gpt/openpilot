@@ -112,6 +112,8 @@ jobs:
           key: scons-${{ github.ref_name }}-${{ github.sha }}
       - run: tools/op.sh build
       - run: python openpilot/tools/whiskers/ui_shots.py screens
+      - run: python openpilot/tools/whiskers/portsui_shots.py screens
+        if: ${{ !cancelled() }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -182,7 +182,7 @@ def lines(summary: dict, metric: bool) -> list[str]:
     share = round(100 * summary.get("engagedMeters", 0) / meters) if meters > 0 else 0
     found.append(f"{duration_text(summary['seconds'])}, {distance}, WhiskersPilot drove {min(share, 100)}%")
     taken = {kind: count for kind, count in summary.get("takeovers", {}).items() if count}
-    names = {"brake": "brake", "steering": "steering", "gas": "gas", "alert": "asked you to"}
+    names = {"brake": "brake", "steering": "steering", "gas": "gas", "alert": "after a warning"}
     if taken:
       total = sum(taken.values())
       found.append(f"You took over {'once' if total == 1 else f'{total} times'}: " + ", ".join(f"{names.get(k, k)} {n}" for k, n in taken.items()))

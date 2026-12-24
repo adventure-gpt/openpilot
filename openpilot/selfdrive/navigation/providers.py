@@ -26,6 +26,11 @@ TIMEOUT = 10
 DEFAULT_VALHALLA = "https://valhalla1.openstreetmap.de"
 
 
+def why(error: requests.RequestException) -> str:
+  """For the screen. Never the exception's text, which can contain a token."""
+  return "no answer" if isinstance(error, (requests.ConnectionError, requests.Timeout)) else type(error).__name__
+
+
 class RoutingError(Exception):
   pass
 
@@ -107,7 +112,7 @@ class MapboxDirections(RoutingProvider):
         raise RoutingError(f"{self.name}: HTTP {resp.status_code}")
       resp.raise_for_status()
     except requests.RequestException as e:
-      raise RoutingError(f"{self.name}: {type(e).__name__}") from None  # exception text would contain the token
+      raise RoutingError(f"{self.name}: {why(e)}") from None  # exception text would contain the token
     data = resp.json()
     if not data.get('routes'):
       raise RoutingError(f"{self.name}: {data.get('code', 'no route')}")
@@ -142,7 +147,7 @@ class ValhallaRouting(RoutingProvider):
     try:
       resp = self.session.post(f"{self.url}/route", json=body, timeout=TIMEOUT, headers={'User-Agent': USER_AGENT})
     except requests.RequestException as e:
-      raise RoutingError(f"valhalla: {type(e).__name__}") from None
+      raise RoutingError(f"valhalla: {why(e)}") from None
     if resp.status_code != 200:
       try:
         detail = resp.json().get('error', '')

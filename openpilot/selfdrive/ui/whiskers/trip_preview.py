@@ -118,7 +118,7 @@ class PreviewDialog(Widget):
     self._buffer: np.ndarray | None = None
     self._drawn: tuple | None = None
     self._close = self._child(Button(lambda: tr("Close"), click_callback=gui_app.pop_widget))
-    self._use = self._child(Button(lambda: tr("Use This Way"), click_callback=self.use, button_style=ButtonStyle.PRIMARY))
+    self._use = self._child(Button(lambda: tr("Use This"), click_callback=self.use, button_style=ButtonStyle.PRIMARY))
     self._ways: list[Button] = []
     self.thread = threading.Thread(target=self._run, daemon=True)
     self.thread.start()

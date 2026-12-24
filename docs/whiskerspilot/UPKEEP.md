@@ -11,7 +11,7 @@ short drive without trouble. A power cut in the first 90 seconds does count, so 
 
 After three, at the next start or drive, the switches of the Whiskers tabs, the driving model choice and the lane change options go back to their
 defaults. Driver monitoring, longitudinal control, navigation, braking, tokens and destinations stay as they are. The home screen says so, with
-**Put My Settings Back** and **Keep Standard Settings**. It runs from `launch_chffrplus.sh`, before manager. It never restarts anything, so it
+**Put Mine Back** and **Keep Standard**. It runs from `launch_chffrplus.sh`, before manager. It never restarts anything, so it
 can't loop.
 
 It can't help if the fault isn't a setting, or if a process hangs instead of dying.
