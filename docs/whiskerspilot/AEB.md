@@ -65,7 +65,8 @@ Prices from comma's shop on 2026-12-22:
 
 In this order. The first needs nothing but the 3X.
 
-1. **A drive with WhiskersPilot's gas and brake off.** That is drive 1 of [DAY-ZERO.md](DAY-ZERO.md), 20 minutes or more. While parked with the
+1. **A drive with WhiskersPilot's gas and brake off.** That is drive 1 of [DAY-ZERO.md](DAY-ZERO.md), 20 minutes or more, in the mode
+   Factory AEB of [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md). While parked with the
    engine on, also go into the car's settings, Driver Assistance, and switch Forward Safety off and on once. Then:
 
    ```

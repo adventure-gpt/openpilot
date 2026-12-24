@@ -1,15 +1,19 @@
 # No comma servers
 
 WhiskersPilot runs without driver monitoring, and comma's rule for forks that do is that it will "get you and your users banned from comma.ai
-servers" ([SAFETY.md](../SAFETY.md)). So this build has nothing to do with those servers: it doesn't register the device, sign in, connect, upload or download through them. That is the build, not a setting. There
-is no toggle, saved setting or environment variable that turns them on.
+servers" ([SAFETY.md](../SAFETY.md)). So by default it has nothing to do with those servers: it doesn't register the device, sign in, connect, upload or
+download through them.
+
+**This page describes that default.** Since 2026-12-23 there is one setting that changes it, for research drives with driver monitoring on: Settings,
+Whiskers, Research, comma's Servers. It is off, asks before it is turned on, and works from the next start. What happens then is in
+[RESEARCH-LOGGING.md](RESEARCH-LOGGING.md#commas-servers). No other setting, update or environment variable turns it on.
 
 Checked off-car only. Step 11 of [DAY-ZERO.md](DAY-ZERO.md) checks it on the device.
 
 ## Can this get the device banned?
 
-**Not by anything WhiskersPilot sends, because it sends comma nothing.** To ban this device, comma would have to know that it runs this
-software, and this build never tells it. A ban also only concerns comma's own services: comma connect, uploads, prime. This build uses
+**Not by anything WhiskersPilot sends, as long as the setting is off, because then it sends comma nothing.** To ban this device, comma would have to
+know that it runs this software, and only turning the setting on tells it. A ban also only concerns comma's own services: comma connect, uploads, prime. This build uses
 none of them, so it would drive, navigate and update the same on a banned device.
 
 What is outside this build, and what to do about it:
@@ -43,7 +47,7 @@ Behind that is a second lock: every Python process of WhiskersPilot refuses to l
 as something new in an update from upstream. The tests also fail when an update brings a file that uses the network and isn't on the
 reviewed list.
 
-**Drives stay on the device**, until its storage is nearly full and the oldest are deleted. Copy them with `pull_drives.py`. Each recorded file gets
+**Drives stay on the device**, until its storage is nearly full and the oldest are deleted, drives kept for research last. Copy them with `pull_drives.py`. Each recorded file gets
 stock openpilot's own "already uploaded" mark within half a minute. If stock openpilot is installed later without erasing the device, it
 leaves them alone.
 
@@ -105,4 +109,5 @@ It ends with "no contact with comma's servers", or names the ones it saw. With s
 check: no contact with comma's servers. What it did contact: `ntp.ubuntu.com` (the time), `photon.komoot.io` and `nominatim.openstreetmap.org`
 (search), and `github.com` (updates). Not covered yet: directions, which need a position, and a drive.
 
-The rule is in `openpilot/whiskers/policy.py`: `COMMA_SERVERS = False`, and even if someone changed that, never while driver monitoring is off.
+The rule is in `openpilot/whiskers/policy.py`: `comma_servers_allowed()` is true only if the setting was on when WhiskersPilot started and still is, and driver monitoring is on
+or its absence was accepted.

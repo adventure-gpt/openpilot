@@ -4,13 +4,13 @@
 >
 > A personal fork of [openpilot](https://github.com/commaai/openpilot) for one car: a 2020 Hyundai Sonata with a comma 3X. It adds
 > on-screen navigation, experimental route following, and openpilot longitudinal by default, and **turns driver monitoring off**. It doesn't use
-> [comma's servers](docs/whiskerspilot/NO-COMMA-SERVERS.md): no registration, uploads or comma connect, whatever the text below says. The training
+> [comma's servers](docs/whiskerspilot/NO-COMMA-SERVERS.md) unless a setting is turned on: no registration, uploads or comma connect, whatever the text below says. The training
 > guide is gone too.
 > A setting, off by default, lets it brake harder than comma's safety code allows (6 instead of 3.5 m/s²), through
 > [our opendbc fork](https://github.com/adventure-gpt/opendbc/tree/whiskerspilot). None of it has been tried on a car yet.
 > It is not supported or endorsed by comma, and it isn't meant for anyone else's car.
 >
-> [Status](STATUS.md) · [Installing and first drives](docs/whiskerspilot/DAY-ZERO.md) · [The screen](docs/whiskerspilot/INTERFACE.md) · [Navigation](docs/whiskerspilot/NAVIGATION.md) · [No comma servers](docs/whiskerspilot/NO-COMMA-SERVERS.md) · [Stronger braking](docs/whiskerspilot/BRAKING.md) · [Factory AEB](docs/whiskerspilot/AEB.md) · [Testing and training](docs/whiskerspilot/LAB.md) · [Updating the 3X from the PC](docs/whiskerspilot/UNATTENDED.md)
+> [Status](STATUS.md) · [Installing and first drives](docs/whiskerspilot/DAY-ZERO.md) · [The screen](docs/whiskerspilot/INTERFACE.md) · [Navigation](docs/whiskerspilot/NAVIGATION.md) · [No comma servers](docs/whiskerspilot/NO-COMMA-SERVERS.md) · [Stronger braking](docs/whiskerspilot/BRAKING.md) · [Factory AEB](docs/whiskerspilot/AEB.md) · [Research drives](docs/whiskerspilot/RESEARCH-LOGGING.md) · [Testing and training](docs/whiskerspilot/LAB.md) · [Updating the 3X from the PC](docs/whiskerspilot/UNATTENDED.md)
 >
 > Everything below is upstream openpilot's README. openpilot is MIT licensed; see [LICENSE](LICENSE).
 
