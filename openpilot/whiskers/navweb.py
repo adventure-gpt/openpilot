@@ -28,11 +28,15 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation import destinations
 from openpilot.selfdrive.navigation.geocode import GeocodeError, check_mapbox_token, search
 from openpilot.selfdrive.navigation.providers import mapbox_token, param_str
+from openpilot.whiskers import health, share
 
 PORT = 8082
 MAX_BODY = 16 * 1024
 DRAIN_LIMIT = 256 * 1024
 PAGE = Path(__file__).with_name("navweb.html")
+# more of the page's API, from other modules. Each gets the handler, and the query or the body, and sends the answer itself
+EXTRA_GET = {**health.GET, **share.GET}
+EXTRA_POST = {**health.POST, **share.POST}
 ICON = Path(BASEDIR) / "openpilot/selfdrive/assets/whiskers/icon.png"
 SERVICES = ['navInstruction', 'whiskersModelState', 'gpsLocation', 'gpsLocationExternal']
 
@@ -218,6 +222,8 @@ class Handler(BaseHTTPRequestHandler):
         return
       self._json({'places': [{'place_name': p.name, 'place_details': p.details, 'latitude': p.latitude,
                               'longitude': p.longitude, 'distance': p.distance, 'note': p.note} for p in places]})
+    elif url.path in EXTRA_GET:
+      EXTRA_GET[url.path](self, parse_qs(url.query))
     else:
       self._error(HTTPStatus.NOT_FOUND, 'not found')
 
@@ -240,6 +246,9 @@ class Handler(BaseHTTPRequestHandler):
           self._error(HTTPStatus.BAD_REQUEST, f'token not saved: {problem}')
           return
         params.put("MapboxToken", token, block=True) if token else params.remove("MapboxToken")
+      elif self.path in EXTRA_POST:
+        EXTRA_POST[self.path](self, body)
+        return
       else:
         self._error(HTTPStatus.NOT_FOUND, 'not found')
         return

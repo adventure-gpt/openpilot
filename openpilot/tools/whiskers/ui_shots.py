@@ -106,6 +106,51 @@ def check_research(params: Params, whiskers, shot) -> None:
   (drive_records.folder() / "00000001--0123456789.json").unlink()
 
 
+def check_features(params: Params, whiskers, shot) -> None:
+  """Every switch from whiskers/features.py: it is in its tab, shows what is set, sets what it shows, and its texts fit."""
+  from openpilot.selfdrive.ui.whiskers.settings import WhiskersTab
+  from openpilot.whiskers.features import Place, of, value
+  for place in Place:
+    tab = whiskers.tabs[WhiskersTab[place.name]]
+    whiskers.set_tab(WhiskersTab[place.name])
+    items = tab._features.items
+    assert list(items) == [feature.param for feature in of(place)]
+    for feature in of(place):
+      item, before = items[feature.param], value(params, feature.param)
+      if feature.waits_for:
+        assert not item.action_item.enabled and not item.action_item.get_state(), feature.param
+        continue
+      if feature.choices:
+        assert feature.choices[item.action_item.selected_button][0] == before == feature.default, feature.param
+        for index, (choice, _) in enumerate(feature.choices):
+          item.action_item.callback(index)
+          assert value(params, feature.param) == choice
+      else:
+        assert item.action_item.get_state() == before == feature.default, feature.param
+        for state in (not before, before):
+          item.action_item.toggle._callback(state)
+          assert params.get_bool(feature.param) == state
+      params.put(feature.param, before, block=True)
+    tab._features.refresh()
+    for item in items.values():
+      item._set_description_visible(True)
+    rows, bottom = list(items.values()), whiskers.rect.y + whiskers.rect.height
+    offset = 0.0
+    for page in range(12):  # one screen after the other, with every description open
+      tab._scroller.scroll_panel.set_offset(offset)
+      shot(f"features_{place}_{page}")
+      if page == 0:  # other rows can come before them
+        offset -= max(rows[0].rect.y - whiskers.rect.y - whiskers.HEADER_HEIGHT, 0) if rows[0].rect.y > bottom - 200 else 0
+      if rows[-1].rect.y + rows[-1].rect.height <= bottom:
+        break
+      offset -= 700
+    else:
+      raise AssertionError(f"{place}: the end of the list is never shown")
+    for item in rows:
+      item._set_description_visible(False)
+    tab._scroller.scroll_panel.set_offset(0)
+
+
 def main(out: Path, map_file: Path) -> None:
   import raylib_nb as rl
   from opendbc.car.structs import car
@@ -138,7 +183,6 @@ def main(out: Path, map_file: Path) -> None:
   from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
   from openpilot.tools.whiskers import fake_drives
   from openpilot.whiskers import theme
-  from openpilot.whiskers.policy import FORK_NAME
   from openpilot.whiskers.setup_status import State, Step
   rl.set_config_flags(rl.ConfigFlags.FLAG_WINDOW_HIDDEN)
   gui_app.init_window("whiskers ui shots", fps=20)
@@ -306,8 +350,8 @@ def main(out: Path, map_file: Path) -> None:
       shot(f"settings_{panel.name.lower()}")
   buttons = [info.button_rect for info in settings._panels.values()]
   assert len(buttons) == 6 and all(b.height >= 100 and b.y + b.height <= gui_app.height - 60 for b in buttons), "the settings list is cramped"
-  name = measure_text_cached(gui_app.font(FontWeight.BOLD), FORK_NAME, whiskers.NAME_FONT_SIZE)
-  assert name.x <= whiskers.name_width(whiskers.rect.width), "the tabs leave no room for the name"
+  assert whiskers.tabs_width() <= whiskers.rect.width - 40, "the tabs don't fit"
+  check_features(params, whiskers, shot)
   for item in whiskers.tabs[WhiskersTab.DRIVING]._lane_changes.values():
     item._set_description_visible(True)
   shot("settings_lane_changes")
