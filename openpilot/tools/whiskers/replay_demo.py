@@ -706,11 +706,16 @@ def render(job: dict) -> dict:
   assert video.stdin is not None
   stacked = Stacked(job.get("keep"), job.get("above"), out / "side_by_side.mp4")
   seen_cluster = False
-  tally = {name: [0, 0] for name in ("speed", "border", "path", "lead", "panel", "banner", "status", "map", "route drawn")}
+  tally = {name: [0, 0] for name in ("speed", "border", "path", "lead", "panel", "banner", "status", "map", "map place", "route drawn")}
 
   def expect(name: str, ok: bool) -> None:
     tally[name][0] += 1
     tally[name][1] += not ok
+
+  def map_in_place() -> bool:
+    source = nav_panel.latest_gps_source(ui_state.sm)
+    fix = ui_state.sm[source] if source is not None else None
+    return fix is None or checks.map_in_place(onroad.navigation.pose.tracker, fix.longitude, fix.latitude)
 
   def without_text(frame: int, override_state=None, still: bool = False) -> np.ndarray:
     recorder.hide = True
@@ -766,6 +771,7 @@ def render(job: dict) -> dict:
     expected, _ = nav_text.route_use_status(ui_state.sm["whiskersModelState"], ui_state.sm.alive["whiskersModelState"])
     expect("status", expected in texts)
     expect("map", onroad.navigation.map_view.has_roads)
+    expect("map place", map_in_place())
     area = screen[int(panel.y):int(panel.y + panel.height), int(panel.x):int(panel.x + panel.width)]
     expect("route drawn", checks.count_color(area, map_view.ROUTE_COLOR) > 400)
 
@@ -792,6 +798,9 @@ def render(job: dict) -> dict:
     if navigating:
       variations.append(("panel_hidden", "engaged", None, True))
     ahead[0] += times[frames_wanted[-1]] - times[frame]  # the picture goes back in time, the map's clock must not
+    if navigating:  # nor does the panel's progress along the route go back: it gets a fresh one, which finds the car anywhere on it
+      onroad.navigation.pose = nav_panel.Pose()
+      onroad.navigation.pose.set_route(onroad.navigation._route)
     for name, choice, alert, hidden in variations:
       onroad.hidden = hidden
       state = inputs.engagement(choice)
@@ -804,6 +813,9 @@ def render(job: dict) -> dict:
       if alert is not None and navigating:
         results.append({"variant": variant, "check": "a critical alert takes the whole screen", "ok": onroad._panel_rect is None,
                         "detail": "panel gone" if onroad._panel_rect is None else "the panel is still there"})
+      elif navigating and not hidden:
+        results.append({"variant": variant, "check": f"the map in the {name} still is where the car is", "ok": map_in_place(),
+                        "detail": "at the car" if map_in_place() else "somewhere else along the route"})
       if hidden:
         results.append({"variant": variant, "check": "a tap hides the panel and leaves the button",
                         "ok": onroad._panel_rect is None and onroad._button_rect is not None,
@@ -822,7 +834,8 @@ def render(job: dict) -> dict:
   labels = {"speed": "the speed shown is the car's", "border": "the border's color says the state", "path": "the model's path is drawn",
             "lead": "the lead marker is on the lead car", "panel": "the panel is there only with navigation, beside the camera",
             "banner": "the banner counts down navd's distance", "status": "the footer says what the model really does with the route",
-            "route drawn": "the route is drawn on the map", "map": "the map has roads"}
+            "route drawn": "the route is drawn on the map", "map": "the map has roads",
+            "map place": "the map is where the car is"}
   for name, (count, bad) in tally.items():
     if count:
       results.append({"variant": variant, "check": labels[name], "ok": bad == 0, "detail": f"{count - bad} of {count} samples"})

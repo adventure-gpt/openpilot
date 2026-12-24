@@ -9,12 +9,24 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
+from openpilot.selfdrive.navigation.route import RouteTracker, local_meters
+
 CLIP_SLACK = 3.0  # px a box may reach past its clip region before it counts
 OVERLAP_SHARE = 0.25  # of the smaller box
 EDGE_OFFSET = 6  # px
+MAP_PLACE_SLACK = 75.0  # m between the panel's place on the route and the GPS fix: it goes on by the speed between fixes
 # WCAG 2.1: 3:1 for large text (from about 24 px on a phone; all of the 3X's driving text is larger), 4.5:1 for small
 LARGE_TEXT = 40.0
 MIN_LARGE_CONTRAST, MIN_SMALL_CONTRAST = 3.0, 4.5
+
+
+def map_in_place(tracker: RouteTracker | None, longitude: float, latitude: float) -> bool:
+  """Whether the navigation panel's map is where the car is. Near the route it draws at the car's progress along it, which only
+  goes forward; off the route, or before it has a progress, it goes by the fix."""
+  if tracker is None or not np.isfinite(tracker.progress) or tracker.distance_from(longitude, latitude) > MAP_PLACE_SLACK:
+    return True
+  shown = tracker.pose(tracker.progress)[:2]
+  return bool(np.linalg.norm(local_meters(shown, (longitude, latitude))) <= MAP_PLACE_SLACK)
 
 
 @dataclass(frozen=True)

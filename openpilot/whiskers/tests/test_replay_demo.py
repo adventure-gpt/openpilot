@@ -9,6 +9,7 @@ from unittest import mock
 
 import numpy as np
 
+from openpilot.selfdrive.navigation.route import RouteTracker
 from openpilot.tools.whiskers import demo_checks as checks
 from openpilot.tools.whiskers import demo_inputs as inputs
 from openpilot.tools.whiskers import replay_demo
@@ -171,6 +172,19 @@ class TestChecks(unittest.TestCase):
     half[:, 60:] = 200  # a number over a bright sky at one side
     assert checks.contrast(box("a"), half) < 3
     assert checks.contrast(box("a", x=500), dark) is None
+
+  def test_map_is_where_the_car_is(self):
+    north = np.array([(-117.17, 32.74 + i * 0.001) for i in range(11)])  # about 1.1 km
+    tracker = RouteTracker(north)
+    assert checks.map_in_place(tracker, -117.17, 32.741), "no progress yet: the map goes by the fix"
+    tracker.project(-117.17, 32.749)
+    assert checks.map_in_place(tracker, -117.17, 32.749)
+    tracker.project(-117.17, 32.741)  # the picture goes back in time; the progress does not
+    assert not checks.map_in_place(tracker, -117.17, 32.741)
+    fresh = RouteTracker(north)
+    fresh.project(-117.17, 32.741)
+    assert checks.map_in_place(fresh, -117.17, 32.741)
+    assert checks.map_in_place(tracker, -117.16, 32.741), "off the route it goes by the fix"
 
   def test_an_edged_text_is_one_text(self):
     edge = [box("46", x=x, y=y, color=(0, 0, 0, 90)) for x, y in ((7, 10), (13, 10), (10, 7), (10, 14))]
