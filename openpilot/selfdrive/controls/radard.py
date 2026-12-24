@@ -244,8 +244,9 @@ class RadarD:
 
       leads = [get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x, low_speed_override=True),
                get_lead(self.v_ego, self.ready, self.tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False)]
+      previous = list(self.lead_tracks)  # WhiskersPilot: each lead reads both as they were last frame
       for i in range(2):
-        self.update_lead_track(i, leads[i])
+        self.update_lead_track(i, leads[i], previous)
       self.radar_state.leadOne = leads[0]
       self.radar_state.leadTwo = leads[1]
 
@@ -254,7 +255,7 @@ class RadarD:
     v_pred = lead_track.vLeadK + lead_track.aLeadK * DT_MDL
     return abs(track.dRel - d_pred) < max(2.5, 0.08 * track.dRel) and abs(track.vLead - v_pred) < 2.0
 
-  def update_lead_track(self, i: int, lead: dict[str, Any]):
+  def update_lead_track(self, i: int, lead: dict[str, Any], previous: list[Track | None]):
     # radars can give the lead a new track id at any time (e.g. while it brakes). keep one Kalman per lead,
     # so aLeadK doesn't restart while the matched track is still the same object
     if not lead.get('radar', False):
@@ -262,9 +263,9 @@ class RadarD:
       return
 
     track = self.tracks[lead['radarTrackId']]
-    prev, other = self.lead_tracks[i], self.lead_tracks[1 - i]
+    prev, other = previous[i], previous[1 - i]
     if prev is not None and self.same_object(prev, track):
-      lead_track = prev
+      lead_track = copy.deepcopy(prev)  # WhiskersPilot: not in place, the other lead may still need it
       lead_track.update(track.dRel, track.yRel, track.vRel, track.vLead)
     elif other is not None and self.same_object(other, track):
       # e.g. leadTwo's car becomes leadOne

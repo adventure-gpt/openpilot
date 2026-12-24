@@ -1,8 +1,9 @@
 """Stopped and slow leads with WhiskersPilot longitudinal on the Sonata: no collision that braking could have avoided."""
 import unittest
+from concurrent.futures import ProcessPoolExecutor
 
 from openpilot.common.parameterized import parameterized
-from openpilot.tools.whiskers.lead_scenarios import MPH, Scenario, avoidable, scenarios, simulate, sonata
+from openpilot.tools.whiskers.lead_scenarios import MPH, Scenario, avoidable, compare_cards, load_card, print_scorecard, scenarios, scorecard, simulate, sonata
 
 
 class TestLeadScenarios(unittest.TestCase):
@@ -19,6 +20,14 @@ class TestLeadScenarios(unittest.TestCase):
         r = simulate(s, sonata(strong), points=False)
         assert not r.collided, (s.name, strong)
         assert r.min_gap < simulate(s, sonata(strong)).min_gap, s.name
+
+  def test_scorecard_matches_the_reference(self):
+    """A change to radard, the planner or the MPC that moves an impact speed has to be looked at, and saved with --save-reference."""
+    with ProcessPoolExecutor(4) as pool:
+      card = scorecard(pool.map)
+    print_scorecard(card)
+    changes = compare_cards(load_card(), card)
+    assert not changes, "\n".join(f"{name}: {test} s: {before:.1f} -> {now:.1f} mph" for name, test, before, now in changes)
 
   def test_stopped_leads_are_really_exercised(self):
     """Most scenarios must be avoidable, or the test above would pass by excusing everything."""
