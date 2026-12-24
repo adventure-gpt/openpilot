@@ -69,7 +69,7 @@ comma's servers have rows of their own there.
 | Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
 | Your Own Cloud | Copies your drives to your own WhiskersCloud server while the car is parked. Nothing goes to comma. It needs an address and a token, see docs/whiskerspilot/CLOUD.md. | Off | No | `WhiskersCloud` |
-| What the Cloud Gets | Small: the short log and the small video of the road, about 100 MB per hour. Full: everything, about 40 times as much. | Small | No | `WhiskersCloudVideo` |
+| What the Cloud Gets | Small: the short log and the small video of the road, about 150 MB an hour. Full: the full logs and videos too, more than 10 GB an hour, of which the server only has room for the newest hour or two. | Small | No | `WhiskersCloudVideo` |
 | Cloud over Cellular | Also copies while the device has no Wi-Fi. This can use a lot of data. | Off | Doesn't matter | `WhiskersCloudCellular` |
 | Spoken Notes | After you tap the flag, the next 15 seconds of sound are kept with the drive as a note. Everybody in the car can be heard on it. | Off | No | `WhiskersBookmarkNotes` |
 | Summary After Each Drive | Shows how the last drive went on the home screen: time, distance, how much of it WhiskersPilot drove, and every take-over. | On | No | `WhiskersDriveSummary` |
