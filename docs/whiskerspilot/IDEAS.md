@@ -1,7 +1,7 @@
 # Ideas for WhiskersPilot
 
-Written 2026-12-23. This is a proposal, ranked, with the evidence behind it. Since then: the desk part of ideas 1 and 2 is done, see
-[RADAR.md](RADAR.md). Nothing else here is implemented.
+Written 2026-12-23 as a proposal, ranked, with the evidence behind it. **On 2026-12-24 all of it was built as far as it can be without the car:
+[what became of each idea](#what-became-of-each-idea).** The text of each idea below is the proposal as it was.
 
 The best find is about seeing stopped cars. Upstream's code expects the Sonata's radar to report every object it sees, and in public logs
 most Sonatas of this model don't, apparently because a setting in the radar is off when the car is sold. Without it WhiskersPilot follows
@@ -11,6 +11,62 @@ on the first day with the car.
 **How to read the tags.** Effort is an agent's work with tests, not calendar time: **S** under an hour, **M** a few hours, **L** a day or
 more. When: **now** (desktop only), **3X** (the 3X on the desk), **car** (harness and driving). Most ideas can be built now and proven in
 the car later; the tag then says both. Nothing here needs new hardware. Everything is free and without a signup unless it says so.
+
+## What became of each idea
+
+"Built" means written and tested as far as that is possible without the car. Nothing here has been in one. Every switch and its default:
+[FEATURES.md](FEATURES.md).
+
+| # | Idea | State on 2026-12-24 | More |
+|---|---|---|---|
+| 1 | Radar's object reports | Steps and checks ready, waits for the car | [DAY-ZERO](DAY-ZERO.md) |
+| 2 | Scorecard, camera and radar together | Built. Early Slowdown is off | [RADAR](RADAR.md) |
+| 3 | Own the map data | Built: a details file with limits, stops, lights and curves; a route server of your own can be set | [MAP-DETAILS](MAP-DETAILS.md) |
+| 4 | Stop ahead | Built, on. It warns and never brakes | [STOP-AHEAD](STOP-AHEAD.md) |
+| 5 | Turns the car can't make | Built, on at 90° | [NAVIGATION](NAVIGATION.md) |
+| 6 | Newer route models | Both can be chosen. No comparison has been run, so Auto uses the same one as before | [ROUTE-MODELS](ROUTE-MODELS.md) |
+| 7 | Trial merge with upstream | Built; upstream's `be1122d0c` of 2026-12-23 is merged | [UPSTREAM](UPSTREAM.md) |
+| 8 | Report after every drive, spoken notes | Built. The summary is on, the notes are off | [REPORT](REPORT.md) |
+| 9 | What the car knows, on the screen | Built, on. The green light chime is off | [CAR-INFO](CAR-INFO.md) |
+| 10 | The phone's share button | Built, on | [SHARING](SHARING.md) |
+| 11 | Factory cruise with button presses | **Staged, your decision**: needs a panda change | [PANDA-OPTIONS](PANDA-OPTIONS.md) |
+| 12 | Slow down for curves on the map | Built, off | [STOP-AHEAD](STOP-AHEAD.md) |
+| 13 | Smoother stops | Built, off | [SMOOTH-STOPS](SMOOTH-STOPS.md) |
+| 14 | Rain and ice | Built, on. It only reminds | [CAR-INFO](CAR-INFO.md) |
+| 15 | Steering stays on while you brake | **Staged, your decision**: needs a panda change | [PANDA-OPTIONS](PANDA-OPTIONS.md) |
+| 16 | A steering model for the Sonata | Built, off | [SIMULATED-CAR](SIMULATED-CAR.md) |
+| 17 | The distance on the dash | Built, off, last to try | [AEB](AEB.md) |
+| 18 | Stop if nobody answers | Built, off | [ATTENTION](ATTENTION.md) |
+| 19 | Could driver monitoring be bearable | A desktop tool that replays it on your drives. Needs your drives | [LAB](LAB.md) |
+| 20 | One hour without input | Built, off | [ATTENTION](ATTENTION.md) |
+| 21 | Connect's features without comma | Built: WhiskersCloud on your own server, off until it is linked | [CLOUD](CLOUD.md) |
+| 22 | Spoken directions | Built, on | [VOICE](VOICE.md) |
+| 23 | Look at a trip first | Built | [ROAD-INFO](ROAD-INFO.md) |
+| 24 | Roads you really take | Built, off | [ROAD-INFO](ROAD-INFO.md) |
+| 25 | Roadwork and weather | Built, off | [ROAD-INFO](ROAD-INFO.md) |
+| 26 | Faster first GPS fix | Built, off. It uses Qualcomm's public file | [UPKEEP](UPKEEP.md) |
+| 27 | Addresses without a connection | Built, on. It needs the details file | [MAP-DETAILS](MAP-DETAILS.md) |
+| 28 | Night screen | Built, off | [SCREEN](SCREEN.md) |
+| 29 | Readable for everyone | Colors are checked by a test; larger text is built, off | [SCREEN](SCREEN.md) |
+| 30 | Settings that survive the 3X | Built, on | [UPKEEP](UPKEEP.md) |
+| 31 | Pull the plug | Power cuts are tested in software. Pulling the real plug is left | [UPKEEP](UPKEEP.md) |
+| 32 | A clip for the insurance | Built, a desktop tool | [REPORT](REPORT.md) |
+| 33 | Search drives by words | Built, a desktop tool. Needs your drives | [LAB](LAB.md) |
+| 34 | A simulated Sonata like the real one | Built as an option. At stopping it isn't better than the simple one | [SIMULATED-CAR](SIMULATED-CAR.md) |
+| 35 | Not knowing which version | Built, off | [REPORT](REPORT.md) |
+| 36 | Every take-over becomes a test | Built, a desktop tool. Needs your drives | [LAB](LAB.md) |
+| 37 | Ask the big model | Built, a desktop tool | [LAB](LAB.md) |
+| 38 | Training in a loop | **Prepared, not run**: no long training for now | [LAB](LAB.md) |
+| 39 | Teach it the stops it misses | **Prepared, not run**: the same | [LAB](LAB.md) |
+| 40 | Three failed starts | Built, on | [UPKEEP](UPKEEP.md) |
+| 41 | Count the memory | Measured on the 3X, with limits in a test | [MEMORY](MEMORY.md) |
+| 42 | Hold on to the operating system | Built: only AGNOS 20.8 is offered | [UPSTREAM](UPSTREAM.md) |
+| 43 | One page that says all well | Built, on | [UPKEEP](UPKEEP.md) |
+| 44 | Rehearse your commute | **Prepared, not run**: needs your drives and the PC's graphics card | [LAB](LAB.md) |
+| 45 | Your roads in 3D | **Prepared, not run**: the same | [LAB](LAB.md) |
+| 46 | "Whiskers, take me home" | Built, off. The recognizer is a download of 44 MB | [VOICE](VOICE.md) |
+| 47 | A second detector for signs | Built as a check on the desktop, not on the 3X | [LAB](LAB.md) |
+| 48 | A model that knows the Sonata | **Prepared, not run**: needs 38 first | [LAB](LAB.md) |
 
 ## Decisions for Bryan
 
