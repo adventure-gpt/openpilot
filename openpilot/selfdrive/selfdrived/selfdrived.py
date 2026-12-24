@@ -26,6 +26,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroa
 from openpilot.common.version import get_build_metadata
 from openpilot.whiskers.hard_brake import braking_limit
 from openpilot.whiskers import notices
+from openpilot.whiskers.attention import Attention
 from openpilot.whiskers.models import RouteModelFailure
 from openpilot.whiskers.policy import comma_servers_allowed, driver_monitoring_enabled
 from openpilot.whiskers.processes import NOT_NEEDED_TO_DRIVE
@@ -77,7 +78,7 @@ class SelfdriveD:
     self.big_model_ready_t = 0.
 
     # Setup sockets
-    self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents'])
+    self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents', 'whiskersAttention'])
 
     self.gps_location_service = get_gps_location_service(self.params)
     self.gps_packets = [self.gps_location_service]
@@ -145,6 +146,7 @@ class SelfdriveD:
     self.dm_uncertain_alerted = False
     self.route_model = RouteModelFailure()
     self.notices = notices.Notices(self.params)
+    self.attention = Attention(self.CP, self.params)  # WhiskersPilot
     self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
@@ -567,6 +569,10 @@ class SelfdriveD:
     notice = self.notices.update(self.sm, CS, ET.WARNING in self.state_machine.current_alert_types, self.AM.current_alert.alert_type, self.is_metric)
     if notice is not None:
       alerts.append(notice)
+    # WhiskersPilot: "Are You There?", and a stop if nobody answers a take-over alert
+    asks = self.attention.update(self.sm, CS, CS is not self.CS_prev, self.state_machine.state, self.events, self.AM.current_alert.alert_type)
+    if asks is not None:
+      alerts.append(asks)
     self.AM.add_many(self.sm.frame, alerts)
     self.AM.process_alerts(self.sm.frame, clear_event_types)
 
@@ -590,6 +596,10 @@ class SelfdriveD:
     ss.alertHudVisual = self.AM.current_alert.visual_alert
 
     self.pm.send('selfdriveState', ss_msg)
+
+    attention = self.attention.message(self.sm.frame, CS.canValid)  # WhiskersPilot
+    if attention is not None:
+      self.pm.send('whiskersAttention', attention)
 
     # onroadEvents - logged every second or on change
     if (self.sm.frame % int(1. / DT_CTRL) == 0) or (self.events.names != self.events_prev):
@@ -622,6 +632,7 @@ class SelfdriveD:
       if personality != self._personality_param:
         self.personality = self._personality_param = personality
       self.notices.read_settings(self.params)  # WhiskersPilot
+      self.attention.read_settings(self.params)  # WhiskersPilot
       time.sleep(0.1)
 
   def run(self):

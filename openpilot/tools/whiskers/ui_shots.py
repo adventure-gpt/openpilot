@@ -572,6 +572,19 @@ def main(out: Path, map_file: Path) -> None:
       assert panel.routing and bool(panel._turn_note()) == (alert is not None), name
     ui_state.is_metric = False
 
+  def check_attention(suffix: str):
+    """"Are You There?", the stop when nobody answers and the two chimes at a stop, as selfdrived sends them."""
+    from openpilot.whiskers import attention, departures
+    for name, alert in (("ask", attention.ASK), ("again", attention.ASK_AGAIN), ("unanswered", attention.UNANSWERED), ("stopping", attention.STOPPING),
+                        ("stopped", attention.STOPPED), ("held", attention.HELD), ("green_light", departures.GREEN), ("car_left", departures.LEFT)):
+      msg = messaging.new_message("selfdriveState", valid=True)
+      ss = msg.selfdriveState
+      ss.state, ss.enabled, ss.active = "enabled", True, True
+      ss.alertText1, ss.alertText2, ss.alertSize, ss.alertStatus = alert.alert_text_1, alert.alert_text_2, alert.alert_size, alert.alert_status
+      selfdrive.send("selfdriveState", msg)
+      shot(f"attention_{name}{suffix}")
+    selfdrive.send("selfdriveState", messaging.new_message("selfdriveState", valid=True))
+
   def check_signal_pause(name: str, camera_width: int, paused: bool):
     """The turn signal has paused the steering: a gray outline and a badge, and neither when controlsd steers."""
     car_pm = messaging.PubMaster(["carState", "carControl"])
@@ -787,9 +800,12 @@ def main(out: Path, map_file: Path) -> None:
     check_border(f"onroad_{name}_navigation", state, round(gui_app.width * (1 - PANEL_FRACTION)))
   check_brake_test_alerts("_navigation")
   check_tight_turn()
+  check_attention("_navigation")
   check_signal_pause("onroad_signal_pause_navigation", round(gui_app.width * (1 - PANEL_FRACTION)), True)
   check_road_notice(selfdrive, shot)
   destinations.clear_destination(params)
+  ui_state.update_params()
+  check_attention("")
   check_car_info(params, layout._layouts[MainState.ONROAD], shot, selfdrive)
   layout._sidebar.set_visible(True)
   ui_state.update_params()
