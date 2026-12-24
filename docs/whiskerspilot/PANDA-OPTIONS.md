@@ -1,6 +1,6 @@
 # Two options that need a change to panda's safety code
 
-**Not approved, not in your WhiskersPilot.** Both are built on separate branches, and their tests do not pass yet. In this version their switches are visible
+**Not approved, not in your WhiskersPilot.** Both are built on separate branches, and their tests pass there. In this version their switches are visible
 in Settings and can't be turned on. Nothing here has been tried on a car.
 
 ## The one decision
@@ -53,16 +53,28 @@ The car's own emergency braking is unaffected either way: panda still blocks eve
 
 ## How far it is tested
 
-**Not proven yet. Don't decide "yes" before these pass.** Tests are written for both options: panda's safety tests with every way out of "steering only"
+**Off the car, on 2026-12-24.** The tests cover both options: panda's safety tests with the ways out of "steering only"
 (`safety/tests/test_hyundai.py`), the button presses through panda's real check (`car/hyundai/tests/test_panda_options.py`), and WhiskersPilot's side
-(`openpilot/whiskers/tests/test_panda_options.py`).
+(`openpilot/whiskers/tests/test_panda_options.py`). Tested code: opendbc `e8fb2199`.
 
-One cloud run on 2026-12-24 (whiskers-ci run 51609608756):
+| What | Result | Cloud run (whiskers-ci) |
+|---|---|---|
+| Build and lint | Passed | 51617344702 |
+| panda's safety tests, every line and branch of the safety code covered | Passed | 51617344702 |
+| panda's mutation tests (small deliberate bugs put into the safety code): 1924 of 1924 caught | Passed | 51617344702 |
+| Hyundai car tests, with the button presses | Passed | 51617344702 |
+| WhiskersPilot's panda-option tests (11) and feature list tests (12) | Passed | 51617344702 |
+| The same 11 tests again, after a simulator fix | Passed | 51620357464 |
+| Simulated drives with "steering after braking" switched on: a straight road, and a car ahead that stops | Passed, engaged the whole drive | 51620357464 |
 
-- Passed: the build, and comparison of recorded drives with both options off (process replay).
-- **Failed, causes not yet read:** panda's safety tests, the Hyundai car tests and WhiskersPilot's own tests. The lint check also failed.
-- Failed to start: the simulated drive with steering after braking, because that branch's simulator can't yet take settings.
-- Not done: any test on the car, and no run of panda's firmware on the 3X's panda.
+**What this does not show**
+
+- The simulated drives never touch the brake and don't run panda's code. They only show that nothing else breaks with the setting on.
+- "Set speed down" was never driven in the simulator.
+- The comparison of recorded drives with both options off (process replay) passed in run 51609608756, before the branch took in the newer
+  WhiskersPilot. It was not repeated.
+- No test on the car, and no run of this firmware on the 3X's panda.
+- Unknown until the car: whether the car takes the button presses, whether it steps by 1 or 5, and whether it objects to the override while braking.
 
 ## Before turning either on in the car
 
