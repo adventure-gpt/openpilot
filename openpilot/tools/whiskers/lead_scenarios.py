@@ -113,7 +113,8 @@ class Messages(dict):
 
   def __init__(self):
     super().__init__()
-    self.seen, self.recv_frame, self.logMonoTime = defaultdict(lambda: True), Counter(), Counter()
+    self.seen, self.alive = defaultdict(lambda: True), defaultdict(lambda: True)
+    self.recv_frame, self.logMonoTime = Counter(), Counter()
 
   def all_checks(self) -> bool:
     return True
