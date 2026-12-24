@@ -90,15 +90,20 @@ Bryan's drives have to show. A stopped car seen from far away, a stopping car, f
 "Typical" is 0% on distance, 15% too little closing speed and 40% of the braking; "poor" is 10%, 20% and 40%. The braking share rests on two drives,
 and results in which the car ahead brakes depend on it. The simulator assumes that the driving model's own plan doesn't help.
 
-## Camera and radar together: a prototype, not in the car
+## Camera and radar together: Early Slowdown
 
-`openpilot/whiskers/early_slowdown.py`. radard ignores a radar object until the camera is more than 50% sure of a car. The prototype lets a
-standing object start a slight slowdown from 25%, if the radar has had it in the path for a second, the camera's distance fits, and the camera
-also sees something slow.
+Settings, Whiskers, Driving, **Early Slowdown for Stopped Cars**. Off by default. **Never tried on a car**, and it does nothing unless the radar reports
+objects.
 
-**The radar alone never brakes.** A false alarm is limited: at most 1.5 m/s² for 1.5 s (under 5 mph), once per object. After that the camera has to be sure.
+`openpilot/whiskers/early_slowdown.py`, run by plannerd as one of its slowdowns. radard ignores a radar object until the camera is more than 50% sure
+of a car. With the setting on, a standing object starts a slight slowdown from 25%, if the radar has had it in the path for a second, the camera's
+distance fits, and the camera also sees something slow. It is left out when the radar's report is more than 0.3 s old or invalid.
 
-What it would bring depends on how slowly the camera becomes sure, and that is known from one real approach only. In the 32 tests:
+**The radar alone never brakes.** A false alarm is limited: at most 1 m/s² for 1.5 s (under 3.5 mph), once per object, and after one that the camera never
+confirmed, nothing new for 20 s. After that the camera has to be sure.
+
+What it would bring depends on how slowly the camera becomes sure, and that is known from one real approach only. These 32 tests were run with the
+earlier, stronger version (1.5 m/s²). **They have not been repeated at 1 m/s²**, so expect less than this:
 
 | Certainty from 0 to 100% in | Hits, usual limit | Mean impact | Hits, stronger | Mean impact |
 |---|---|---|---|---|
@@ -111,18 +116,20 @@ stopped behind 19, slowed a lot for 23, and drove past 282: **74 an hour**. Brak
 In drives of two other cars, the radar also had a standing object in the path while the camera was sure of a car driving further on. That is why the
 prototype requires the camera to see something slow too.
 
-**Why it isn't in the car.** Over the 20 public drives that have both camera and radar (14 minutes above 8 m/s, 14 standing objects) it never
-stepped in: no false alarm, but no true one either. That is far too little to know its false alarms. A test makes sure no car process uses it.
+**Why it is off.** Over the 20 public drives that have both camera and radar (14 minutes above 8 m/s, 14 standing objects) it never
+stepped in: no false alarm, but no true one either. That is far too little to know its false alarms. How often it would slow the car for the 282 objects
+that were driven past depends on how often the camera hints at them, which hasn't been measured; if it hinted at every one, the 20 s pause and the
+once-per-object rule are all that limit it.
 
 ## What only the car can answer
 
 1. Whether its radar reports objects, and whether upstream's script knows it.
 2. Whether switching them on leaves the car's own emergency braking alone.
 3. How early the camera is sure of a real stopped car, and how well it judges closing speed and braking.
-4. The prototype's false alarms. With points on, a few hours of ordinary driving answer 3 and 4 (full logs, `rlog`):
+4. Early Slowdown's false alarms. With points on, a few hours of ordinary driving answer 3 and 4 (full logs, `rlog`):
 
    ```
    python openpilot/tools/whiskers/radar_check.py <the log files>
    ```
 
-   Worth putting in the car only if it has practically no false alarms in ten hours or more, and gains half a second or so when it is right.
+   Worth leaving on only if it has practically no false alarms in ten hours or more, and gains half a second or so when it is right.
