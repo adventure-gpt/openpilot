@@ -18,7 +18,7 @@ MPH = 0.44704
 
 
 def at(east: float, north: float) -> tuple[float, float]:
-  return tuple(HOME + np.array([east, north]) / (md.METERS_PER_DEGREE * np.array([np.cos(np.radians(HOME[1])), 1.0])))
+  return tuple((HOME + np.array([east, north]) / (md.METERS_PER_DEGREE * np.array([np.cos(np.radians(HOME[1])), 1.0]))).tolist())
 
 
 class Town:
