@@ -27,6 +27,7 @@ class OrtModelState:
     self.driver = OnnxDriver(str(MODELS_DIR / f"{ROUTE_MODELS[route_model].file if route_model in ROUTE_MODELS else 'driving_supercombo'}.onnx"))
     self.width, self.height = cam_w, cam_h
     self.stride, self.y_height, _, _ = get_nv12_info(cam_w, cam_h)
+    self.metadata = self.driver.metadata  # modeld reads it from the route model
     self.nav: NavInputs | None = NavInputs(self.driver.inputs, self.driver.metadata) if self.driver.takes_route else None
     self.prev_desire = np.zeros(ModelConstants.DESIRE_LEN, dtype=np.float32)
     self._maps: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
