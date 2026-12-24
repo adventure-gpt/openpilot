@@ -1,0 +1,93 @@
+"""Below a chosen speed, the driver's own turn signal pauses the steering (WhiskersPilot): WhiskersSignalPause, for controlsd.
+
+For turning at a corner: WhiskersPilot lets go of the wheel instead of holding the lane against the driver. Speed control goes on as before.
+
+The rule, so that it can be predicted from the driver's seat: below the speed, your own signal always means you steer, also at a turn on the
+route. It comes back a second after the signal ends. These don't pause anything:
+
+* hazard lights (both signals);
+* a lane change that is already under way;
+* a signal that WhiskersPilot switched on itself, and one it asked you for to change lanes on the route. It is going to do that change.
+  One it asked for ahead of a turn is not excepted: at the turn you steer.
+
+Once paused it stays paused until the signal ends, or until the car is clearly faster than the setting, so that it doesn't come and go around
+the chosen speed. The idea is StarPilot's and FrogPilot's "pause lateral on signal" (both MIT); the code is this fork's.
+"""
+from __future__ import annotations
+
+from openpilot.cereal import log
+from openpilot.common.constants import CV
+from openpilot.common.params import Params
+from openpilot.common.realtime import DT_CTRL
+from openpilot.common.swaglog import cloudlog
+from openpilot.whiskers import features
+
+LaneChangeState = log.LaneChangeState
+
+NONE, LEFT, RIGHT = "none", "left", "right"
+
+RESUME_DELAY = 1.0                 # seconds after the signal ends
+SPEED_HYSTERESIS = 5 * CV.MPH_TO_MS
+SETTINGS_EVERY = round(1 / DT_CTRL)  # updates between two looks at the setting
+
+
+class SignalPause:
+  def __init__(self, params: Params):
+    self.params = params
+    self.frame = 0
+    self.speed = 0.0  # m/s; 0 is off
+    self._forget()
+
+  def _forget(self) -> None:
+    self.signal = NONE
+    self.ours = False   # the signal now on is for something WhiskersPilot does
+    self.paused = False
+    self.ended = 0.0    # seconds since the signal that paused it ended
+
+  def _read(self) -> None:
+    mph = features.value(self.params, "WhiskersSignalPause")
+    self.speed = float(mph) * CV.MPH_TO_MS
+
+  def update(self, sm) -> bool:
+    """Whether steering is paused. Called with every step of controlsd, engaged or not."""
+    try:
+      if self.frame % SETTINGS_EVERY == 0:
+        self._read()
+      self.frame += 1
+      if not self.speed:
+        self._forget()
+        return False
+      return self._update(sm)
+    except Exception:
+      cloudlog.exception("signal pause failed, and is off for this drive")
+      self.speed, self.frame = 0.0, 1
+      self.update = lambda sm: False
+      return False
+
+  def _update(self, sm) -> bool:
+    CS = sm['carState']
+    signal = LEFT if CS.leftBlinker and not CS.rightBlinker else RIGHT if CS.rightBlinker and not CS.leftBlinker else NONE
+    if signal != self.signal:
+      self.signal, self.ours = signal, False
+    if signal == NONE:
+      if self.paused:
+        self.ended += DT_CTRL
+        self.paused = self.ended < RESUME_DELAY - DT_CTRL / 2
+      return self.paused
+
+    self.ended = 0.0
+    if self.paused:
+      self.paused = CS.vEgo < self.speed + SPEED_HYSTERESIS
+    else:
+      self.ours |= self._asked_for(sm, signal)
+      changing = sm['modelV2'].meta.laneChangeState in (LaneChangeState.laneChangeStarting, LaneChangeState.laneChangeFinishing)
+      self.paused = not self.ours and not changing and CS.vEgo < self.speed
+    return self.paused
+
+  @staticmethod
+  def _asked_for(sm, signal: str) -> bool:
+    """Whether this signal is WhiskersPilot's: switched on by it, or asked for to change lanes."""
+    if not (sm.alive['whiskersLaneChange'] and sm.valid['whiskersLaneChange']):
+      return False
+    state = sm['whiskersLaneChange']
+    return str(state.signalRequest) == signal or str(state.routeRequest) == signal
