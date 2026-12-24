@@ -130,7 +130,7 @@ FEATURES: tuple[Feature, ...] = (
     "Shows under your speed how long you have been standing, after five seconds. Not in park or reverse, and not in the first minute of a drive."),
     default=True),
   Feature("WhiskersSideView", Place.SCREEN, tr_noop("Side Window on Your Turn Signal"), tr_noop(
-    "Shows the side window as the cabin camera sees it while your turn signal is on. It is no blind spot check: look over your shoulder."), default=True),
+    "Shows the side window as the cabin camera sees it while your turn signal is on. It is no blind spot check: look over your shoulder.")),
   Feature("WhiskersNightScreen", Place.SCREEN, tr_noop("Calm Night Screen"), tr_noop(
     "When it is dark, the camera picture fades to a dark screen with the path, the car ahead, your speed and directions. Alerts stay as bright as " +
     "ever and bring the picture back at once, and so do your turn signal, a turn on your route and a tap on the screen."), default=True),
