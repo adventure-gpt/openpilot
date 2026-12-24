@@ -1,0 +1,791 @@
+{
+ "520 Spruce Street Rapid City, South Dakota": {
+  "photon": {
+   "features": [
+    {
+     "geometry": {
+      "coordinates": [
+       -103.19842,
+       44.08936
+      ]
+     },
+     "properties": {
+      "name": "North Spruce Street",
+      "type": "street",
+      "city": "Rapid City",
+      "county": "Pennington",
+      "state": "South Dakota",
+      "countrycode": "US",
+      "postcode": "57701"
+     }
+    },
+    {
+     "geometry": {
+      "coordinates": [
+       -103.20566,
+       44.07395
+      ]
+     },
+     "properties": {
+      "name": "South Dakota School of Mines & Technology",
+      "type": "house",
+      "housenumber": "501",
+      "street": "East Saint Joseph Street",
+      "city": "Rapid City",
+      "county": "Pennington",
+      "state": "SD",
+      "countrycode": "US",
+      "postcode": "57701"
+     }
+    },
+    {
+     "geometry": {
+      "coordinates": [
+       -103.20277,
+       44.08794
+      ]
+     },
+     "properties": {
+      "name": "Stardust Motel",
+      "type": "house",
+      "housenumber": "520",
+      "street": "East North Street",
+      "city": "Rapid City",
+      "county": "Pennington",
+      "state": "South Dakota",
+      "countrycode": "US",
+      "postcode": "57701"
+     }
+    }
+   ]
+  },
+  "nominatim": [
+   {
+    "lat": "44.0868983",
+    "lon": "-103.1983037",
+    "name": "",
+    "display_name": "520, North Spruce Street, Rapid City, Pennington County, South Dakota, 57701, United States",
+    "address": {
+     "house_number": "520",
+     "road": "North Spruce Street",
+     "city": "Rapid City",
+     "county": "Pennington County",
+     "state": "South Dakota",
+     "ISO3166-2-lvl4": "US-SD",
+     "postcode": "57701",
+     "country_code": "us"
+    }
+   }
+  ]
+ },
+ "318 Delaware Street Leavenworth, Kansas": {
+  "photon": {
+   "features": [
+    {
+     "geometry": {
+      "coordinates": [
+       -94.92638,
+       39.31707
+      ]
+     },
+     "properties": {
+      "name": "Delaware Street",
+      "type": "street",
+      "city": "Leavenworth",
+      "district": "Fort Leavenworth",
+      "county": "Leavenworth",
+      "state": "Kansas",
+      "countrycode": "US",
+      "postcode": "66048"
+     }
+    },
+    {
+     "geometry": {
+      "coordinates": [
+       -94.91164,
+       39.31842
+      ]
+     },
+     "properties": {
+      "name": "Delaware Street",
+      "type": "street",
+      "city": "Leavenworth",
+      "district": "Fort Leavenworth",
+      "county": "Leavenworth",
+      "state": "Kansas",
+      "countrycode": "US",
+      "postcode": "66027"
+     }
+    },
+    {
+     "geometry": {
+      "coordinates": [
+       -94.91566,
+       39.31777
+      ]
+     },
+     "properties": {
+      "name": "Leavenworth Antique Mall",
+      "type": "house",
+      "street": "Delaware Street",
+      "city": "Leavenworth",
+      "district": "Fort Leavenworth",
+      "county": "Leavenworth",
+      "state": "Kansas",
+      "countrycode": "US",
+      "postcode": "66027"
+     }
+    }
+   ]
+  },
+  "nominatim": [
+   {
+    "lat": "39.1099361",
+    "lon": "-95.0863970",
+    "name": "",
+    "display_name": "318, Delaware Street, Tonganoxie, Leavenworth County, Kansas, 66086, United States",
+    "address": {
+     "house_number": "318",
+     "road": "Delaware Street",
+     "town": "Tonganoxie",
+     "county": "Leavenworth County",
+     "state": "Kansas",
+     "ISO3166-2-lvl4": "US-KS",
+     "postcode": "66086",
+     "country_code": "us"
+    }
+   },
+   {
+    "lat": "39.3183746",
+    "lon": "-94.9126164",
+    "name": "",
+    "display_name": "318, Delaware Street, Fort Leavenworth, Leavenworth, Leavenworth County, Kansas, 66048, United States",
+    "address": {
+     "house_number": "318",
+     "road": "Delaware Street",
+     "town": "Fort Leavenworth",
+     "city": "Leavenworth",
+     "county": "Leavenworth County",
+     "state": "Kansas",
+     "ISO3166-2-lvl4": "US-KS",
+     "postcode": "66048",
+     "country_code": "us"
+    }
+   }
+  ]
+ },
+ "230 Cedar Street Bozeman, Montana": {
+  "photon": {
+   "features": [
+    {
+     "geometry": {
+      "coordinates": [
+       -111.02094,
+       45.68827
+      ]
+     },
+     "properties": {
+      "name": "Cedar Street",
+      "type": "street",
+      "city": "Bozeman",
+      "locality": "Brewery District",
+      "county": "Gallatin",
+      "state": "Montana",
+      "countrycode": "US",
+      "postcode": "59715"
+     }
+    }
+   ]
+  },
+  "nominatim": [
+   {
+    "lat": "45.6856997",
+    "lon": "-111.0171634",
+    "name": "",
+    "display_name": "230, Cedar Street, Brewery District, Bozeman, Gallatin County, Montana, 59715, United States",
+    "address": {
+     "house_number": "230",
+     "road": "Cedar Street",
+     "neighbourhood": "Brewery District",
+     "city": "Bozeman",
+     "county": "Gallatin County",
+     "state": "Montana",
+     "ISO3166-2-lvl4": "US-MT",
+     "postcode": "59715",
+     "country_code": "us"
+    }
+   }
+  ]
+ },
+ "901 G Street NW Washington, District of Columbia": {
+  "photon": {
+   "features": [
+    {
+     "geometry": {
+      "coordinates": [
+       -77.02477,
+       38.89869
+      ]
+     },
+     "properties": {
+      "name": "Martin Luther King Jr. Memorial Library",
+      "type": "house",
+      "housenumber": "901",
+      "street": "G Street Northwest",
+      "city": "Washington",
+      "district": "Downtown",
+      "state": "DC",
+      "countrycode": "US",
+      "postcode": "20001"
+     }
+    },
+    {
+     "geometry": {
+      "coordinates": [
+       -77.02435,
+       38.89777
+      ]
+     },
+     "properties": {
+      "name": "The Gallup Building",
+      "type": "house",
+      "housenumber": "901",
+      "street": "F Street Northwest",
+      "city": "Washington",
+      "district": "Penn Quarter",
+      "state": "District of Columbia",
+      "countrycode": "US",
+      "postcode": "20004"
+     }
+    },
+    {
+     "geometry": {
+      "coordinates": [
+       -77.02594,
+       38.95432
+      ]
+     },
+     "properties": {
+      "name": "Gideon Baptist Church",
+      "type": "house",
+      "housenumber": "901",
+      "street": "Ingraham Street Northwest",
+      "city": "Washington",
+      "district": "Ward 4",
+      "locality": "Brightwood Park",
+      "state": "District of Columbia",
+      "countrycode": "US",
+      "postcode": "20011"
+     }
+    }
+   ]
+  },
+  "nominatim": [
+   {
+    "lat": "38.8986914",
+    "lon": "-77.0247662",
+    "name": "Martin Luther King Jr. Memorial Library",
+    "display_name": "Martin Luther King Jr. Memorial Library, 901, G Street Northwest, Downtown, Ward 2, Washington, District of Columbia, 20001, United States",
+    "address": {
+     "house_number": "901",
+     "road": "G Street Northwest",
+     "suburb": "Downtown",
+     "city": "Washington",
+     "state": "District of Columbia",
+     "ISO3166-2-lvl4": "US-DC",
+     "postcode": "20001",
+     "country_code": "us"
+    }
+   }
+  ]
+ },
+ "476 5th Avenue New York, New York": {
+  "photon": {
+   "features": [
+    {
+     "geometry": {
+      "coordinates": [
+       -73.98215,
+       40.75334
+      ]
+     },
+     "properties": {
+      "name": "Stephen A. Schwarzman Building",
+      "type": "house",
+      "housenumber": "476",
+      "street": "5th Avenue",
+      "city": "New York",
+      "district": "Manhattan",
+      "locality": "Midtown South",
+      "state": "NY",
+      "countrycode": "US",
+      "postcode": "10018"
+     }
+    },
+    {
+     "geometry": {
+      "coordinates": [
+       -73.98236,
+       40.75343
+      ]
+     },
+     "properties": {
+      "name": "Croton Reservoir",
+      "type": "house",
+      "housenumber": "476",
+      "street": "5th Avenue",
+      "city": "New York",
+      "district": "Manhattan",
+      "locality": "Midtown South",
+      "state": "NY",
+      "countrycode": "US",
+      "postcode": "10018"
+     }
+    },
+    {
+     "geometry": {
+      "coordinates": [
+       -73.98743,
+       40.66827
+      ]
+     },
+     "properties": {
+      "type": "house",
+      "housenumber": "476",
+      "street": "5th Avenue",
+      "city": "New York",
+      "district": "Brooklyn",
+      "locality": "Park Slope",
+      "state": "New York",
+      "countrycode": "US",
+      "postcode": "11215"
+     }
+    }
+   ]
+  },
+  "nominatim": [
+   {
+    "lat": "40.7533445",
+    "lon": "-73.9821524",
+    "name": "Stephen A. Schwarzman Building",
+    "display_name": "Stephen A. Schwarzman Building, 476, 5th Avenue, Midtown South, Manhattan Community Board 5, Manhattan, New York County, New York, 10018, United States",
+    "address": {
+     "house_number": "476",
+     "road": "5th Avenue",
+     "neighbourhood": "Midtown South",
+     "suburb": "Manhattan",
+     "county": "New York County",
+     "city": "New York",
+     "state": "New York",
+     "ISO3166-2-lvl4": "US-NY",
+     "postcode": "10018",
+     "country_code": "us"
+    }
+   },
+   {
+    "lat": "40.7534349",
+    "lon": "-73.9823612",
+    "name": "Croton Reservoir",
+    "display_name": "Croton Reservoir, 476, 5th Avenue, Midtown South, Manhattan Community Board 5, Manhattan, New York County, New York, 10018, United States",
+    "address": {
+     "house_number": "476",
+     "road": "5th Avenue",
+     "neighbourhood": "Midtown South",
+     "suburb": "Manhattan",
+     "county": "New York County",
+     "city": "New York",
+     "state": "New York",
+     "ISO3166-2-lvl4": "US-NY",
+     "postcode": "10018",
+     "country_code": "us"
+    }
+   },
+   {
+    "lat": "40.6682656",
+    "lon": "-73.9874346",
+    "name": "",
+    "display_name": "476, 5th Avenue, Park Slope, Brooklyn, Kings County, New York, 11215, United States",
+    "address": {
+     "house_number": "476",
+     "road": "5th Avenue",
+     "neighbourhood": "Park Slope",
+     "suburb": "Brooklyn",
+     "county": "Kings County",
+     "city": "New York",
+     "state": "New York",
+     "ISO3166-2-lvl4": "US-NY",
+     "postcode": "11215",
+     "country_code": "us"
+    }
+   }
+  ]
+ },
+ "1000 4th Avenue Seattle, Washington": {
+  "photon": {
+   "features": [
+    {
+     "geometry": {
+      "coordinates": [
+       -122.3327,
+       47.60671
+      ]
+     },
+     "properties": {
+      "name": "The Seattle Public Library - Central Library",
+      "type": "house",
+      "housenumber": "1000",
+      "street": "4th Avenue",
+      "city": "Seattle",
+      "district": "First Hill",
+      "locality": "Central Business District",
+      "county": "King",
+      "state": "WA",
+      "countrycode": "US",
+      "postcode": "98104"
+     }
+    },
+    {
+     "geometry": {
+      "coordinates": [
+       -122.33281,
+       47.60695
+      ]
+     },
+     "properties": {
+      "name": "FLO",
+      "type": "house",
+      "housenumber": "1000",
+      "street": "4th Avenue",
+      "city": "Seattle",
+      "district": "First Hill",
+      "locality": "Central Business District",
+      "county": "King",
+      "state": "WA",
+      "countrycode": "US",
+      "postcode": "98104"
+     }
+    },
+    {
+     "geometry": {
+      "coordinates": [
+       -122.3321,
+       47.6066
+      ]
+     },
+     "properties": {
+      "name": "FriendShop",
+      "type": "house",
+      "housenumber": "1000",
+      "street": "4th Avenue",
+      "city": "Seattle",
+      "district": "First Hill",
+      "locality": "West Edge",
+      "county": "King",
+      "state": "WA",
+      "countrycode": "US",
+      "postcode": "98104"
+     }
+    }
+   ]
+  },
+  "nominatim": [
+   {
+    "lat": "47.6067142",
+    "lon": "-122.3326983",
+    "name": "The Seattle Public Library - Central Library",
+    "display_name": "The Seattle Public Library - Central Library, 1000, 4th Avenue, Central Business District, First Hill, Seattle, King County, Washington, 98104, United States",
+    "address": {
+     "house_number": "1000",
+     "road": "4th Avenue",
+     "neighbourhood": "Central Business District",
+     "suburb": "First Hill",
+     "city": "Seattle",
+     "county": "King County",
+     "state": "Washington",
+     "ISO3166-2-lvl4": "US-WA",
+     "postcode": "98104",
+     "country_code": "us"
+    }
+   },
+   {
+    "lat": "47.6065451",
+    "lon": "-122.3322194",
+    "name": "Howdy Y'all Coffee",
+    "display_name": "Howdy Y'all Coffee, 1000, 4th Avenue, West Edge, First Hill, Seattle, King County, Washington, 98164, United States",
+    "address": {
+     "house_number": "1000",
+     "road": "4th Avenue",
+     "neighbourhood": "West Edge",
+     "suburb": "First Hill",
+     "city": "Seattle",
+     "county": "King County",
+     "state": "Washington",
+     "ISO3166-2-lvl4": "US-WA",
+     "postcode": "98164",
+     "country_code": "us"
+    }
+   },
+   {
+    "lat": "47.6065973",
+    "lon": "-122.3320527",
+    "name": "",
+    "display_name": "1000, 4th Avenue, West Edge, First Hill, Seattle, King County, Washington, 98104, United States",
+    "address": {
+     "house_number": "1000",
+     "road": "4th Avenue",
+     "neighbourhood": "West Edge",
+     "suburb": "First Hill",
+     "city": "Seattle",
+     "county": "King County",
+     "state": "Washington",
+     "ISO3166-2-lvl4": "US-WA",
+     "postcode": "98104",
+     "country_code": "us"
+    }
+   }
+  ]
+ },
+ "300 West Virginia Avenue Morgantown, West Virginia": {
+  "photon": {
+   "features": [
+    {
+     "geometry": {
+      "coordinates": [
+       -79.95882,
+       39.63928
+      ]
+     },
+     "properties": {
+      "name": "Ashebrooke Liquor Outlet",
+      "type": "house",
+      "housenumber": "300",
+      "street": "Beechurst Avenue",
+      "city": "Morgantown",
+      "locality": "Seneca",
+      "county": "Monongalia",
+      "state": "West Virginia",
+      "countrycode": "US",
+      "postcode": "26505"
+     }
+    },
+    {
+     "geometry": {
+      "coordinates": [
+       -79.95897,
+       39.63961
+      ]
+     },
+     "properties": {
+      "name": "Ashebrooke Liquor Outlet and Apartments",
+      "type": "house",
+      "housenumber": "300",
+      "street": "Beechurst Avenue",
+      "city": "Morgantown",
+      "locality": "Seneca",
+      "county": "Monongalia",
+      "state": "WV",
+      "countrycode": "US",
+      "postcode": "26505"
+     }
+    }
+   ]
+  },
+  "nominatim": [
+   {
+    "lat": "39.6161680",
+    "lon": "-79.9654318",
+    "name": "West Virginia Avenue",
+    "display_name": "West Virginia Avenue, First Ward, Morgantown, Monongalia County, West Virginia, 26501, United States",
+    "address": {
+     "road": "West Virginia Avenue",
+     "neighbourhood": "First Ward",
+     "city": "Morgantown",
+     "county": "Monongalia County",
+     "state": "West Virginia",
+     "ISO3166-2-lvl4": "US-WV",
+     "postcode": "26501",
+     "country_code": "us"
+    }
+   },
+   {
+    "lat": "39.6429219",
+    "lon": "-79.9536278",
+    "name": "Virginia Avenue",
+    "display_name": "Virginia Avenue, Wiles Hill, Evansdale, Morgantown, Monongalia County, West Virginia, 26505, United States",
+    "address": {
+     "road": "Virginia Avenue",
+     "neighbourhood": "Wiles Hill",
+     "hamlet": "Evansdale",
+     "city": "Morgantown",
+     "county": "Monongalia County",
+     "state": "West Virginia",
+     "ISO3166-2-lvl4": "US-WV",
+     "postcode": "26505",
+     "country_code": "us"
+    }
+   }
+  ]
+ },
+ "77 Birch Drive Fargo, North Dakota": {
+  "photon": {
+   "features": [
+    {
+     "geometry": {
+      "coordinates": [
+       -96.88194,
+       46.85705
+      ]
+     },
+     "properties": {
+      "name": "Birchwood Drive",
+      "type": "street",
+      "city": "West Fargo",
+      "locality": "Tintes",
+      "county": "Cass",
+      "state": "North Dakota",
+      "countrycode": "US",
+      "postcode": "58122"
+     }
+    },
+    {
+     "geometry": {
+      "coordinates": [
+       -96.79694,
+       46.82849
+      ]
+     },
+     "properties": {
+      "name": "Birchwood Court",
+      "type": "street",
+      "city": "Fargo",
+      "locality": "River Drive",
+      "county": "Cass",
+      "state": "North Dakota",
+      "countrycode": "US",
+      "postcode": "56560"
+     }
+    }
+   ]
+  },
+  "nominatim": []
+ },
+ "700 Boylston Street Boston, Massachusetts": {
+  "photon": {
+   "features": [
+    {
+     "geometry": {
+      "coordinates": [
+       -71.07865,
+       42.34933
+      ]
+     },
+     "properties": {
+      "name": "Boston Public Library",
+      "type": "house",
+      "housenumber": "700",
+      "street": "Boylston Street",
+      "city": "Boston",
+      "district": "Back Bay",
+      "county": "Suffolk",
+      "state": "MA",
+      "countrycode": "US",
+      "postcode": "02116"
+     }
+    },
+    {
+     "geometry": {
+      "coordinates": [
+       -71.07865,
+       42.34933
+      ]
+     },
+     "properties": {
+      "name": "Boston Public Library",
+      "type": "house",
+      "housenumber": "700",
+      "street": "Boylston Street",
+      "city": "Boston",
+      "district": "Back Bay",
+      "county": "Suffolk",
+      "state": "MA",
+      "countrycode": "US",
+      "postcode": "02116"
+     }
+    },
+    {
+     "geometry": {
+      "coordinates": [
+       -71.07816,
+       42.34944
+      ]
+     },
+     "properties": {
+      "name": "Norman B. Leventhal Map Center",
+      "type": "house",
+      "housenumber": "700",
+      "street": "Boylston Street",
+      "city": "Boston",
+      "district": "Back Bay",
+      "county": "Suffolk",
+      "state": "MA",
+      "countrycode": "US",
+      "postcode": "02176"
+     }
+    }
+   ]
+  },
+  "nominatim": [
+   {
+    "lat": "42.3493298",
+    "lon": "-71.0786547",
+    "name": "Boston Public Library",
+    "display_name": "Boston Public Library, 700, Boylston Street, Back Bay, Boston, Suffolk County, Massachusetts, 02116, United States",
+    "address": {
+     "house_number": "700",
+     "road": "Boylston Street",
+     "suburb": "Back Bay",
+     "city": "Boston",
+     "county": "Suffolk County",
+     "state": "Massachusetts",
+     "ISO3166-2-lvl4": "US-MA",
+     "postcode": "02116",
+     "country_code": "us"
+    }
+   },
+   {
+    "lat": "42.3494397",
+    "lon": "-71.0781642",
+    "name": "Norman B. Leventhal Map Center",
+    "display_name": "Norman B. Leventhal Map Center, 700, Boylston Street, Back Bay, Boston, Suffolk County, Massachusetts, 02176, United States",
+    "address": {
+     "house_number": "700",
+     "road": "Boylston Street",
+     "suburb": "Back Bay",
+     "city": "Boston",
+     "county": "Suffolk County",
+     "state": "Massachusetts",
+     "ISO3166-2-lvl4": "US-MA",
+     "postcode": "02176",
+     "country_code": "us"
+    }
+   },
+   {
+    "lat": "42.3490723",
+    "lon": "-71.0781662",
+    "name": "",
+    "display_name": "700, Boylston Street, Back Bay, Boston, Suffolk County, Massachusetts, 02116, United States",
+    "address": {
+     "house_number": "700",
+     "road": "Boylston Street",
+     "suburb": "Back Bay",
+     "city": "Boston",
+     "county": "Suffolk County",
+     "state": "Massachusetts",
+     "ISO3166-2-lvl4": "US-MA",
+     "postcode": "02116",
+     "country_code": "us"
+    }
+   }
+  ]
+ }
+}

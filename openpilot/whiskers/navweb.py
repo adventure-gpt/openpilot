@@ -221,7 +221,7 @@ class Handler(BaseHTTPRequestHandler):
         self._error(HTTPStatus.BAD_GATEWAY, f'search failed ({e})')
         return
       self._json({'places': [{'place_name': p.name, 'place_details': p.details, 'latitude': p.latitude,
-                              'longitude': p.longitude, 'distance': p.distance} for p in places]})
+                              'longitude': p.longitude, 'distance': p.distance, 'note': p.note} for p in places]})
     elif url.path in EXTRA_GET:
       EXTRA_GET[url.path](self, parse_qs(url.query))
     else:
