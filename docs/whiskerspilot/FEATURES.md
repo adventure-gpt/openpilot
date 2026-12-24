@@ -29,7 +29,7 @@ comma's servers have rows of their own there.
 | Stop Ahead Warning | Warns you when the map shows a stop sign ahead and the car isn't slowing down for it. Traffic lights are only shown, because the map doesn't know their color. It never brakes. A missing sign on the map means nothing. | On | No | `WhiskersStopAhead` |
 | Green Light Chime | A quiet chime when you stand at a light and the driving model sees that it may go. Look before you drive: it can be wrong. | Off | No | `WhiskersGreenLight` |
 | Car Ahead Has Left | A quiet chime when you stand still and the car in front of you has driven off. | On | No | `WhiskersLeadDeparture` |
-| Rain and Ice | Keeps a longer distance when the wipers have run for a minute, and warns once when it is close to freezing outside. It never makes anything shorter or faster. | On | No | `WhiskersRainIce` |
+| Rain and Ice | Reminds you once to leave more room when the wipers have run for a while, and warns once when it is close to freezing outside. It changes nothing about the driving. | On | No | `WhiskersRainIce` |
 | Are You There? | Asks after a long time engaged in which you haven't touched the wheel, a pedal or a button, and then asks you to take over. Touch the wheel to answer. No camera is involved. | Off | No | `WhiskersAttentionCheck` |
 | Chime Over the Speed Limit | One chime when you have been this much over the speed limit for a few seconds. The limit comes from the map or the car, and either can be wrong. | Off | No | `WhiskersSpeedChime` |
 | Engage and Disengage Chimes | How loud WhiskersPilot tells you that it is on or off. Turning off always makes a sound, and warnings always keep their full volume. | Normal | No | `WhiskersChimeVolume` |
