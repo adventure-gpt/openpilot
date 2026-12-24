@@ -651,8 +651,11 @@ NETWORK = {
   "openpilot/system/webrtc/bridge.py": "live video: only started by comma's remote access",
   "openpilot/system/webrtc/helpers.py": "live video: only started by comma's remote access",
   "openpilot/system/webrtc/webrtcd.py": "live video: only started by comma's remote access",
+  "openpilot/whiskers/appointments.py": "the calendar address entered on the phone page, if any",
   "openpilot/whiskers/comma_servers.py": "the backstop itself",
   "openpilot/whiskers/navweb.py": "the phone page: serves the local network",
+  "openpilot/whiskers/share.py": "no connection of its own: asks the tailscale0 interface its address",
+  "openpilot/whiskers/share_links.py": "a shared map link: Google, Apple, OpenStreetMap or Waze, when it has to be opened",
 }
 USES_NETWORK = re.compile(r"""
   ^\s*(import|from)\ +(requests|urllib|http|websocket|websockets|aiohttp|aiortc|httpx|socket|smtplib|ftplib|openpilot\.common\.api)\b

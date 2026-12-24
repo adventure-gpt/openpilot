@@ -234,10 +234,12 @@ class TestSignalPause(OpenpilotTestCase):
   def test_odd_setting_is_off(self):
     assert not Drive(27).step(left=True) and not Drive(-1).step(left=True)
 
-  def test_setting_changes_during_the_drive(self):
+  def test_read_once_when_the_drive_starts(self):
     drive = Drive(0)
-    drive.step(left=True)
     Params().put("WhiskersSignalPause", 25, block=True)
+    assert not drive.step(1.1, left=True)
+    drive = Drive(25)
+    Params().put("WhiskersSignalPause", 0, block=True)
     assert drive.step(1.1, left=True)
 
 

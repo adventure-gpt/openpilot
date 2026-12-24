@@ -28,15 +28,16 @@ NONE, LEFT, RIGHT = "none", "left", "right"
 
 RESUME_DELAY = 1.0                 # seconds after the signal ends
 SPEED_HYSTERESIS = 5 * CV.MPH_TO_MS
-SETTINGS_EVERY = round(1 / DT_CTRL)  # updates between two looks at the setting
 
 
 class SignalPause:
   def __init__(self, params: Params):
-    self.params = params
-    self.frame = 0
-    self.speed = 0.0  # m/s; 0 is off
     self.failed = False
+    self.speed = 0.0  # m/s; 0 is off. Read once, when the drive starts: controlsd reads no settings while it steers
+    try:
+      self.speed = float(features.value(params, "WhiskersSignalPause")) * CV.MPH_TO_MS
+    except Exception:
+      cloudlog.exception("signal pause has no setting, and is off for this drive")
     self._forget()
 
   def _forget(self) -> None:
@@ -45,21 +46,11 @@ class SignalPause:
     self.paused = False
     self.ended = 0.0    # seconds since the signal that paused it ended
 
-  def _read(self) -> None:
-    mph = features.value(self.params, "WhiskersSignalPause")
-    self.speed = float(mph) * CV.MPH_TO_MS
-
   def update(self, sm) -> bool:
     """Whether steering is paused. Called with every step of controlsd, engaged or not."""
-    if self.failed:
+    if self.failed or not self.speed:
       return False
     try:
-      if self.frame % SETTINGS_EVERY == 0:
-        self._read()
-      self.frame += 1
-      if not self.speed:
-        self._forget()
-        return False
       return self._update(sm)
     except Exception:
       cloudlog.exception("signal pause failed, and is off for this drive")

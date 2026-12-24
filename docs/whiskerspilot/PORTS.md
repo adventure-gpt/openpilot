@@ -36,6 +36,7 @@ route (it is going to do that change).
 
 Things to know:
 
+* The setting is read when the drive starts.
 * Below the chosen speed a signal no longer starts a lane change. With 25 or 30 mph that includes the 20 mph and up where lane changes used to work.
 * Once paused, it stays paused while the signal is on, until the car is 5 mph faster than the setting. So a forgotten signal doesn't leave you without
   steering on the highway. If it comes back with the signal still on, that signal starts no lane change by itself (a nudge still does).
