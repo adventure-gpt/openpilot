@@ -617,6 +617,7 @@ def render(job: dict) -> dict:
   from openpilot.selfdrive.ui.onroad.augmented_road_view import BORDER_COLORS, ENGAGED_LINE_WIDTH
   from openpilot.selfdrive.ui.ui_state import UIStatus, device, ui_state
   from openpilot.selfdrive.ui.whiskers import map_view, nav_panel
+  from openpilot.selfdrive.ui.whiskers.overlays import stopped_timer
   from openpilot.system.ui.lib.application import gui_app
   from openpilot.whiskers import theme
 
@@ -627,6 +628,8 @@ def render(job: dict) -> dict:
   ahead = [0.0]  # the map only redraws when its clock moves on: this moves it while the picture stands still, and keeps it from going back
   # on the 3X a redraw of the map is spread over frames by perf_counter; standing still, it is done at once, however slow this computer is
   nav_panel.time = map_view.time = SimpleNamespace(monotonic=lambda: clock[0] + ahead[0], perf_counter=lambda: 0.0)
+  # so does the time at a stop; the sample is the second minute of its drive, and the first shows none
+  stopped_timer.time = SimpleNamespace(monotonic=lambda: ui_state.started_time + stopped_timer.NOT_BEFORE + clock[0])
   format_arrival = nav_panel.format_arrival
   nav_panel.format_arrival = lambda seconds, metric: format_arrival(seconds, metric, datetime.datetime.fromtimestamp(wall + clock[0], zone))
 
