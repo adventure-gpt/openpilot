@@ -18,6 +18,11 @@ function el(tag, attributes, ...children) {
   return node;
 }
 
+// el() takes nested lists and leaves out what isn't there, but the browser's own replaceChildren would write "null"
+function show(...children) {
+  page.replaceChildren(...children.flat(3).filter((c) => c !== null && c !== undefined && c !== false));
+}
+
 async function get(path) {
   const response = await fetch(path, {cache: "no-store"});
   if (!response.ok) throw new Error(response.status === 404 ? "That isn't here (anymore)." : "The server said " + response.status + ".");
@@ -32,7 +37,7 @@ async function post(path, body) {
 const pad = (n) => String(n).padStart(2, "0");
 const clock = (s) => (s >= 3600 ? Math.floor(s / 3600) + ":" + pad(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ":" + pad(Math.floor(s % 60));
 const long = (s) => s < 60 ? Math.round(s) + " sec" : s < 3600 ? Math.round(s / 60) + " min" : Math.floor(s / 3600) + " h " + Math.round(s % 3600 / 60) + " min";
-const bytes = (n) => n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + " MB" : Math.ceil(n / 1e3) + " kB";
+const bytes = (n) => n >= 1e9 ? (n / 1e9).toFixed(n % 1e9 ? 1 : 0) + " GB" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + " MB" : Math.ceil(n / 1e3) + " kB";
 const dated = (t) => t ? new Date(t * 1000).toLocaleString(undefined, {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}) : "Unknown date";
 const kindName = (kind) => (KINDS[kind] || [String(kind).replace(/([A-Z])/g, " $1").toLowerCase().replace(/^./, (c) => c.toUpperCase())])[0];
 const kindColor = (kind) => (KINDS[kind] || ["", ""])[1];
@@ -66,7 +71,7 @@ async function home() {
       d.keep ? el("em", {class: "tag keep"}, "Kept") : null,
       d.marks ? el("em", {class: "tag"}, d.marks + (d.marks === 1 ? " mark" : " marks")) : null,
       d.report ? el("em", {class: "tag"}, "Report") : null)));
-  page.replaceChildren(status, el("h2", {}, data.drives.length ? data.drives.length + (data.drives.length === 1 ? " drive" : " drives") : "No drives yet"),
+  show(status, el("h2", {}, data.drives.length ? data.drives.length + (data.drives.length === 1 ? " drive" : " drives") : "No drives yet"),
     el("div", {class: "drives"}, cards),
     data.drives.length ? null : el("p", {class: "muted"}, "The 3X sends them while parked, when WhiskersCloud is on in Settings, Whiskers."));
 }
@@ -97,7 +102,7 @@ function player(d) {
   const now = el("div", {class: "now"}), time = el("span", {}, "0:00");
   let current = null;
 
-  function show(minute, offset, play) {
+  function load(minute, offset, play) {
     if (current !== minute) {
       current = minute;
       video.src = "/video/" + d.drive + "/" + minute + ".mp4";
@@ -116,12 +121,12 @@ function player(d) {
     place(s);
     if (!video) return;
     const minute = minutes.filter((m) => m * 60 <= s).pop() ?? minutes[0];
-    show(minute, Math.min(Math.max(0, s - minute * 60), Math.max(0, d.durations[minute] - 0.1)), play);
+    load(minute, Math.min(Math.max(0, s - minute * 60), Math.max(0, d.durations[minute] - 0.1)), play);
   }
   if (video) {
     video.addEventListener("timeupdate", () => place(current * 60 + video.currentTime));
-    video.addEventListener("ended", () => { const next = minutes.find((m) => m > current); if (next !== undefined) show(next, 0, true); });
-    show(minutes[0], 0, false);
+    video.addEventListener("ended", () => { const next = minutes.find((m) => m > current); if (next !== undefined) load(next, 0, true); });
+    load(minutes[0], 0, false);
   }
 
   const line = el("div", {class: "timeline", onclick: (e) => {
@@ -179,7 +184,7 @@ async function drive(name) {
   const facts = [["Recorded", Object.keys(mode).length ? Object.entries(mode).map(([k, v]) => k + ": " + v).join(", ") : null],
     ["Car", (record.state || {}).carFingerprint || (record.state || {}).car], ["Size here", bytes(d.size)], ["Drive", d.drive]].filter((f) => f[1]);
   const map = track(record.track || (d.reportData || {}).track);
-  page.replaceChildren(
+  show(
     el("p", {}, el("a", {href: "#/"}, "‹ All drives")),
     el("h1", {}, dated(d.time)), el("p", {class: "soft"}, long(d.seconds) + (d.keep ? " · kept" : "")),
     el("div", {class: "columns"},
@@ -198,7 +203,7 @@ async function route() {
   try {
     await (match ? drive(match[1]) : home());
   } catch (error) {
-    page.replaceChildren(el("p", {class: "warn"}, error.message || "The server can't be reached."), el("p", {}, el("a", {href: "#/", onclick: route}, "Try again")));
+    show(el("p", {class: "warn"}, error.message || "The server can't be reached."), el("p", {}, el("a", {href: "#/", onclick: route}, "Try again")));
   }
 }
 

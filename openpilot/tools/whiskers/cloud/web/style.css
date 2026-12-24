@@ -11,6 +11,7 @@ header { padding: max(14px, env(safe-area-inset-top)) 16px 0; max-width: 1100px;
 .name { color: var(--text); text-decoration: none; font-size: 22px; font-weight: 700; }
 .name span { color: var(--cyan); }
 #brand { height: 2px; margin-top: 10px; background: linear-gradient(90deg, var(--cyan), var(--magenta)); }
+h1 + p { margin-top: 0; }
 main { max-width: 1100px; margin: 0 auto; padding: 16px 16px calc(40px + env(safe-area-inset-bottom)); }
 h1 { font-size: 22px; margin: 4px 0 2px; }
 h2 { font-size: 17px; margin: 28px 0 10px; }
@@ -33,7 +34,7 @@ a { color: var(--cyan); }
 .drive div { min-width: 0; }
 .drive b { display: block; }
 .drive span { display: block; color: var(--soft); font-size: 14px; }
-.tag { display: inline-block; font-size: 12px; border: 1px solid var(--line); border-radius: 20px; padding: 0 8px; margin: 4px 4px 0 0; color: var(--soft); }
+.tag { display: inline-block; font-style: normal; font-size: 12px; border: 1px solid var(--line); border-radius: 20px; padding: 0 8px; margin: 4px 4px 0 0; color: var(--soft); }
 .tag.keep { border-color: var(--cyan); color: var(--cyan); }
 
 .columns { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
@@ -45,7 +46,7 @@ video { width: 100%; aspect-ratio: 526 / 330; background: #000; border-radius: 1
 .timeline .bar { left: 0; right: 0; background: var(--raised); }
 .timeline .have { background: var(--pressed); border-radius: 0; }
 .timeline .now { top: 6px; height: 22px; width: 3px; margin-left: -1px; background: var(--text); }
-.timeline .mark { position: absolute; top: 8px; width: 18px; height: 18px; margin-left: -9px; padding: 0; border-radius: 50%; border: 3px solid var(--ink); background: var(--cyan); }
+.timeline .mark { position: absolute; top: 8px; width: 18px; height: 18px; min-height: 0; margin-left: -9px; padding: 0; border-radius: 50%; border: 3px solid var(--ink); background: var(--cyan); }
 .mark.amber { background: var(--amber); }
 .mark.red { background: var(--red); }
 .times { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
