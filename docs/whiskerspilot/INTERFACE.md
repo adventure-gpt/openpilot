@@ -63,5 +63,6 @@ belong to the operating system and still say openpilot.
 
 ## Checking it
 
-`python openpilot/tools/whiskers/ui_shots.py out/` renders all screens on the PC. On the 3X, on 2026-12-23, a frame of the home screen took 31 ms of the 50 there
+`python openpilot/tools/whiskers/ui_shots.py out/` renders all screens on the PC, and fails if the status at the left says something else than it should
+on the desk, in the car, without a panda or while driving, or if it doesn't fit. On the 3X, on 2026-12-23, a frame of the home screen took 31 ms of the 50 there
 are (at most 34), and one of any settings page 8 to 12.
