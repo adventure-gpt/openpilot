@@ -39,11 +39,18 @@ The drives card opens the list of recorded drives, and a tap plays one. Not whil
 
 Six entries: Device, Network, Toggles, Software, Developer and Whiskers. Whiskers has four tabs:
 
-- **Driving**: driving model, lane changes, turn signals, stronger braking, driver monitoring.
+- **Driving**: driving model, lane changes, turn signals, tight turn warning, stronger braking, driver monitoring.
 - **Navigation**: destination, phone, home and work, recent places, navigation on and off, directions service, map.
 - **Research**: the mode of the next drives, comma's servers, shadow driver monitoring, keeping the last drive, and whether it was recorded completely.
   Anything that involves comma asks first. See [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md).
 - **Setup**: the list above, operating system downloads, whether comma's servers are used.
+
+## Tight turns
+
+"You Steer: Tight Turn in 600 ft", in orange at the bottom of the road, with one chime: a turn on the route may be tighter than the car can make by itself.
+Next to it, or by itself while you drive, the navigation panel says "Tight turn: you steer" under the maneuver. It is a message and changes nothing about
+the driving. Any other alert takes its place while there is one. Off, 90°, 135° or 180° in Settings, Whiskers, Driving. See
+[NAVIGATION.md](NAVIGATION.md#tight-turns).
 
 ## Colors and artwork
 

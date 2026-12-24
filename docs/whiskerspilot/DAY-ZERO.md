@@ -121,6 +121,16 @@ Do not test it against a stopped car at speed. If you see stopped traffic, brake
 
 This uses comma's own experimental route model ("experiment", not a release). It has never driven this car.
 
+**First, in a large empty lot, without a destination:** how far can the steering turn the wheel? At walking pace, with WhiskersPilot steering, let it
+follow a curve, or drive a circle yourself and let go of the wheel, foot over the brake. Start wide and make the circles smaller.
+
+- [ ] Note about how far the wheel was turned when it gave up ("Take Control: Turn Exceeds Steering Limit"), left and right. Claude reads the exact
+      angles from the recording. A quarter turn is 90°.
+- [ ] No steering warning on the dash that stays.
+
+Until then Tight Turn Warning (Settings, Whiskers, Driving) stays at **90°**. It announces nearly every corner in town: "You Steer: Tight Turn in 600 ft".
+Take those turns yourself. What it means: [NAVIGATION.md](NAVIGATION.md#tight-turns).
+
 1. Driving Model back to **Auto**. Set a destination **before** driving off, somewhere with a few simple turns on
    quiet, low-speed streets you know.
 2. Check the status line is green: **WhiskersPilot is following the route**. If it says "Disengage once", do that.
@@ -130,6 +140,7 @@ This uses comma's own experimental route model ("experiment", not a release). It
       model by itself and the status line says so.
 - [ ] It slows for the turn, and turns the way the route says.
 - [ ] It doesn't turn where the route goes straight.
+- [ ] "You Steer" comes once per tight turn, early enough, and not where the road only bends. Note the ones it missed or made up.
 
 It follows the route it is given, **including a wrong one**. It doesn't know about closed roads, new one-way streets
 or a bad GPS position. Lane changes are still yours: signal, then nudge the wheel.

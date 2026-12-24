@@ -146,6 +146,8 @@ hour, and how many are wrong.
 
 ### 5. Know which turns the car can't make
 
+**Built on 2026-12-24**, not yet tried in the car: [NAVIGATION.md](NAVIGATION.md#tight-turns). The test in the empty lot is still to be done.
+
 S · now, then car · overlaps with nothing planned
 
 **What and why.** The route model draws the turn. Whether the Sonata's power steering can turn the wheel that far is another question, and
