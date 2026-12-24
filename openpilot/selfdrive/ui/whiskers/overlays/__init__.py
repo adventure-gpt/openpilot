@@ -52,9 +52,10 @@ class Zones:
 
   @property
   def side_view(self) -> rl.Rectangle:
-    """A square on the left, or mirrored on the right, below the signs and above the driver's face."""
+    """A square on the left, or mirrored on the right, inside the signs' column and above a small alert: "Steer Left to Start Lane Change" is on
+    the screen while the signal is."""
     size = min(480, self.picture.width * 0.3)
-    return rl.Rectangle(self.picture.x + 60, self.picture.y + self.picture.height - size - 60, size, size)
+    return rl.Rectangle(self.picture.x + 260, self.picture.y + self.picture.height - size - 260, size, size)
 
   @property
   def signal_pause(self) -> rl.Rectangle:

@@ -29,7 +29,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation import destinations
 from openpilot.selfdrive.navigation.geocode import GeocodeError, check_mapbox_token, search
 from openpilot.selfdrive.navigation.providers import mapbox_token, param_str
-from openpilot.whiskers import appointments, health, navpreview, share
+from openpilot.whiskers import appointments, health, navpreview, phone_settings, share
 
 PORT = 8082
 MAX_BODY = 16 * 1024
@@ -37,8 +37,8 @@ DRAIN_LIMIT = 256 * 1024
 PAGE = Path(__file__).with_name("navweb.html")
 PREVIEW = Path(__file__).with_name("navpreview.html")
 # more of the page's API, from other modules. Each gets the handler, and the query or the body, and sends the answer itself
-EXTRA_GET = {**health.GET, **share.GET, **navpreview.GET}
-EXTRA_POST = {**health.POST, **share.POST, **navpreview.POST}
+EXTRA_GET = {**health.GET, **share.GET, **navpreview.GET, **phone_settings.GET}
+EXTRA_POST = {**health.POST, **share.POST, **navpreview.POST, **phone_settings.POST}
 ICON = Path(BASEDIR) / "openpilot/selfdrive/assets/whiskers/icon.png"
 SERVICES = ['navInstruction', 'whiskersModelState', 'gpsLocation', 'gpsLocationExternal']
 
