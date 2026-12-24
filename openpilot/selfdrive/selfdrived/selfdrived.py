@@ -86,7 +86,8 @@ class SelfdriveD:
     # TODO: de-couple selfdrived with card/conflate on carState without introducing controls mismatches
     self.car_state_sock = messaging.sub_sock('carState', timeout=20)
 
-    ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'lateralManeuverPlan', 'whiskersModelState', 'whiskersLaneChange', 'whiskersNavState']
+    ignore = self.sensor_packets + self.gps_packets + ['alertDebug', 'lateralManeuverPlan', 'whiskersModelState', 'whiskersLaneChange', 'whiskersNavState',
+                                                         'whiskersBrakeTest']
     # WhiskersPilot: with driver monitoring off, the cabin camera is not a safety input
     self.dm_enabled = driver_monitoring_enabled(self.params)
     if not self.dm_enabled:
@@ -102,7 +103,8 @@ class SelfdriveD:
                                    'carOutput', 'driverMonitoringState', 'longitudinalPlan', 'deviceMotion', 'lateralDelay',
                                    'managerState', 'vehicleParameters', 'radarState', 'lateralTorqueParameters',
                                    'controlsState', 'carControl', 'driverAssistance', 'alertDebug', 'userBookmark',
-                                   'lateralManeuverPlan', 'whiskersModelState', 'whiskersLaneChange', 'whiskersNavState'] + \
+                                   'lateralManeuverPlan', 'whiskersModelState', 'whiskersLaneChange', 'whiskersNavState',
+                                   'whiskersBrakeTest'] + \
                                    self.camera_packets + self.sensor_packets + self.gps_packets,
                                   ignore_alive=ignore, ignore_avg_freq=ignore,
                                   ignore_valid=ignore, frequency=int(1/DT_CTRL))
@@ -200,6 +202,11 @@ class SelfdriveD:
     elif self.sm.recv_frame['alertDebug'] > 0:
       self.events.add(EventName.longitudinalManeuver)
       self.startup_event = None
+
+    # WhiskersPilot: the one-stop brake test, for as long as it has something to say
+    brake_test = self.sm['whiskersBrakeTest'].step if self.sm.alive['whiskersBrakeTest'] else 'off'
+    if brake_test != 'off':
+      self.events.add(EventName.longitudinalManeuver)
 
     # Add startup event
     if self.startup_event is not None:
@@ -473,7 +480,8 @@ class SelfdriveD:
 
     # Check for FCW
     stock_long_is_braking = self.enabled and not self.CP.openpilotLongitudinalControl and CS.aEgo < -1.25
-    model_fcw = self.sm['modelV2'].meta.hardBrakePredicted and not CS.brakePressed and not stock_long_is_braking
+    model_fcw = self.sm['modelV2'].meta.hardBrakePredicted and not CS.brakePressed and not stock_long_is_braking and \
+                brake_test != 'brake'  # WhiskersPilot: "BRAKE!" would only make the driver end the test
     planner_fcw = self.sm['longitudinalPlan'].fcw and self.enabled
     if (planner_fcw or model_fcw) and not self.CP.notCar:
       self.events.add(EventName.fcw)

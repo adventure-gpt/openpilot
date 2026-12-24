@@ -8,6 +8,7 @@ from collections.abc import Callable
 from openpilot.cereal import log
 from opendbc.car.structs import car
 import openpilot.cereal.messaging as messaging
+from openpilot.whiskers.brake_test_text import brake_test_text
 from openpilot.whiskers.policy import FORK_NAME, driver_monitoring_enabled
 from openpilot.common.constants import CV
 from openpilot.common.git import get_short_branch
@@ -387,6 +388,8 @@ def joystick_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster,
 
 
 def longitudinal_maneuver_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  if 'whiskersBrakeTest' in sm.data and sm.alive['whiskersBrakeTest']:
+    return brake_test_alert(sm, metric, Priority.LOW)
   ad = sm['alertDebug']
   audible_alert = AudibleAlert.prompt if 'Active' in ad.alertText1 else AudibleAlert.none
   alert_status = AlertStatus.userPrompt if 'Active' in ad.alertText1 else AlertStatus.normal
@@ -394,6 +397,19 @@ def longitudinal_maneuver_alert(CP: car.CarParams, CS: car.CarState, sm: messagi
   return Alert(ad.alertText1, ad.alertText2,
                alert_status, alert_size,
                Priority.LOW, VisualAlert.none, audible_alert, 0.2)
+
+
+def longitudinal_maneuver_ready_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  if 'whiskersBrakeTest' in sm.data and sm.alive['whiskersBrakeTest']:
+    return brake_test_alert(sm, metric, Priority.LOWER)
+  return NormalPermanentAlert("Longitudinal Maneuver Mode", "Ensure road ahead is clear")
+
+
+def brake_test_alert(sm: messaging.SubMaster, metric: bool, priority: Priority) -> Alert:
+  """WhiskersPilot: the step of the one-stop brake test, engaged or not (whiskers/brake_test.py)"""
+  text_1, text_2, urgent, sound = brake_test_text(sm['whiskersBrakeTest'], metric)
+  return Alert(text_1, text_2, AlertStatus.userPrompt if urgent else AlertStatus.normal, AlertSize.mid,
+               priority, VisualAlert.none, AudibleAlert.prompt if sound else AudibleAlert.none, 0.2)
 
 
 def personality_changed_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
@@ -428,8 +444,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   EventName.longitudinalManeuver: {
     ET.WARNING: longitudinal_maneuver_alert,
-    ET.PERMANENT: NormalPermanentAlert("Longitudinal Maneuver Mode",
-                                       "Ensure road ahead is clear"),
+    ET.PERMANENT: longitudinal_maneuver_ready_alert,
   },
 
   EventName.bigModelLoading: {

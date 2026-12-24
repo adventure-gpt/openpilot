@@ -88,6 +88,7 @@ _services: dict[str, tuple] = {
   "uiDebug": (True, 0., 1),
   "testJoystick": (True, 0.),
   "alertDebug": (True, 20., 5),
+  "whiskersBrakeTest": (True, 20., 5),  # WhiskersPilot
   "livestreamWideRoadEncodeIdx": (False, 20.),
   "livestreamNarrowRoadEncodeIdx": (False, 20.),
   "livestreamCabinEncodeIdx": (False, 20.),

@@ -75,6 +75,7 @@ class Panda:
     self.safety.set_safety_hooks(self.model, self.param)
     self.safety.init_tests()
     self.sent, self.blocked, self.last_tick = Counter(), Counter(), 0.0
+    self.blocked_by_gas = 0
     self.ever_malfunctioned = False
 
   def tick(self, now: float) -> None:
@@ -102,7 +103,9 @@ class Panda:
 
   def send(self, addr: int, dat: bytes, bus: int) -> bool:
     allowed = bool(self.safety.safety_tx_hook(libsafety_py.make_CANPacket(addr, bus, dat)))
-    if self.CP is not None:
+    if not allowed and addr == SCC12 and self.safety.get_gas_pressed_prev():
+      self.blocked_by_gas += 1  # panda feels the driver's foot a moment before WhiskersPilot does, on every drive
+    elif self.CP is not None:
       (self.sent if allowed else self.blocked)[hex(addr)] += 1
     return allowed
 
@@ -293,5 +296,5 @@ class SonataCar:
 
   def report(self) -> dict:
     return {"safety_param": self.panda.param, "hardest_request": round(self.hardest_request, 2), "sent": sum(self.panda.sent.values()),
-            "blocked": dict(self.panda.blocked), "relay_malfunction": self.panda.ever_malfunctioned, "radar_quiet": time.monotonic() < self.radar.quiet_until,
-            "aeb_braked_s": round(self.aeb_frames / 100, 2)}
+            "blocked": dict(self.panda.blocked), "blocked_by_gas": self.panda.blocked_by_gas, "relay_malfunction": self.panda.ever_malfunctioned,
+            "radar_quiet": time.monotonic() < self.radar.quiet_until, "aeb_braked_s": round(self.aeb_frames / 100, 2)}

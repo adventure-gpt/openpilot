@@ -212,7 +212,47 @@ struct CustomReserved10 @0xcb9fd56c7057593a {
 struct CustomReserved11 @0xc2243c65e0340384 {
 }
 
-struct CustomReserved12 @0x9ccdc8676701b412 {
+# WhiskersPilot: the one-stop brake test, from plannerd with every plan while the test is turned on. See whiskers/brake_test.py.
+struct WhiskersBrakeTest @0x9ccdc8676701b412 {
+  step @0 :Step;
+  reason @1 :Reason;             # why it can't run, didn't start, or ended early
+  accel @2 :Float32;             # m/s^2, what the test asks for while it controls the speed, 0 otherwise
+  braked @3 :Float32;            # m/s^2, positive: the hardest braking the car has held for 0.3 s in this test
+  countdown @4 :Float32;         # s until it brakes, while holding the speed
+
+  enum Step {
+    off @0;                      # over, and nothing left to say
+    unavailable @1;              # it can't run on this drive: see reason
+    ready @2;                    # waiting for Set. With a reason: why the last try didn't start or stopped before braking
+    speedUp @3;                  # going to the test's speed
+    hold @4;                     # at that speed, about to brake
+    brake @5;
+    done @6;                     # the car stands, and is held until the driver goes on
+    finished @7;                 # the driver has gone on after a stop: normal driving, with the result still on the screen
+    ended @8;                    # the driver or a disengagement ended it early: normal driving
+  }
+
+  enum Reason {
+    none @0;
+    strongBrakingOff @1;         # Stronger Emergency Braking is off, so 6 m/s^2 would never reach the brakes
+    noSpeedControl @2;           # the car's own cruise control has the gas and brake
+    tooSlow @3;                  # Set was pressed below the test's range of speeds
+    tooFast @4;
+    notEngaged @5;               # Set was pressed, but WhiskersPilot didn't take the speed
+    carAhead @6;
+    curve @7;
+    speedNotReached @8;
+    handingBack @9;              # WhiskersPilot was giving up control for another reason
+    gas @10;                     # the driver pressed it, and so on
+    brake @11;
+    cancel @12;
+    steering @13;
+    disengaged @14;
+    notStopped @15;              # the car didn't stop in time
+    signal @16;                  # a turn signal was on
+    button @17;                  # the driver pressed another button
+    fault @18;                   # the car reported a cruise fault
+  }
 }
 
 struct CustomReserved13 @0xcd96dafb67a082d0 {

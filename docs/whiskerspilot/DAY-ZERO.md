@@ -230,7 +230,10 @@ Two things to record for Claude, parked, engine on:
 ## 10. The brake test, if you want Stronger Emergency Braking
 
 It lets WhiskersPilot brake almost twice as hard when nothing less avoids the car ahead. Nobody knows yet whether the Sonata follows. It is on by
-default; the test on an empty road answers it, and what to look for is in [BRAKING.md](BRAKING.md#the-brake-test). Leave it off if you prefer to wait for the test.
+default. One stop on an empty, straight road with nobody behind you answers it: with the car off, turn on Settings, Developer, **One-Stop Brake Test**, start
+the car, and press Set at 20 to 30 mph. The screen shows each step, then how hard the car braked and whether that is more than 4 m/s² (keep the
+setting on) or not (it adds little). Gas, brake or any button on the wheel ends it. If the car reports a fault, turn the setting off. It turns itself
+off as it starts, and has never run in a car. Read [BRAKING.md](BRAKING.md#the-brake-test) first.
 
 ## 11. Check that it leaves comma alone
 
