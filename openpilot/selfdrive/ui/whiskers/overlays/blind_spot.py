@@ -30,13 +30,13 @@ class BlindSpotMarks(Overlay):
         self._draw(rect, side == 0, blinker)
 
   @staticmethod
-  def _draw(rect: rl.Rectangle, left: bool, signalling: bool) -> None:
-    color = theme.RED if signalling else theme.AMBER
-    solid = 30 if signalling else 16
+  def _draw(rect: rl.Rectangle, left: bool, signaling: bool) -> None:
+    color = theme.RED if signaling else theme.AMBER
+    solid = 30 if signaling else 16
     x = rect.x if left else rect.x + rect.width - solid
     glow_x = rect.x + solid if left else rect.x
     faded = rl.Color(color.r, color.g, color.b, 0)
-    strong = rl.Color(color.r, color.g, color.b, 190 if signalling else 110)
+    strong = rl.Color(color.r, color.g, color.b, 190 if signaling else 110)
     rl.draw_rectangle_gradient_h(int(glow_x), int(rect.y), int(rect.width - solid), int(rect.height),
                                  strong if left else faded, faded if left else strong)
     # a dark edge inside, so that amber also shows against a bright sky or snow
