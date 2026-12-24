@@ -198,11 +198,13 @@ def steering(out: Path, shard: int, shards: int) -> None:
     print(f"{len(files)} one-minute files, this is shard {shard} of {shards}")
     for i in range(shard, len(files), shards):
       d = pd.read_csv(io.BytesIO(z.read(files[i])))
-      # engaged, and the driver's hands off the wheel for a second
-      pressed = d["steeringPressed"].astype(float).rolling(100, min_periods=1).max()
-      d["latActive"] = d["latActive"].astype(float).rolling(50, min_periods=1).min()
+      # The files are already 10 Hz (checked here, not assumed). Engaged, and the driver's hands off the wheel for a second
+      step = max(int(round(0.1 / float(np.median(np.diff(d["t"]))))), 1)
+      second = 10 * step
+      pressed = d["steeringPressed"].astype(float).rolling(second, min_periods=1).max()
+      d["latActive"] = d["latActive"].astype(float).rolling(second // 2, min_periods=1).min()
       d["steeringPressed"] = pressed
-      a = d[STEER_COLUMNS].to_numpy(dtype=np.float32)[::10]
+      a = d[STEER_COLUMNS].to_numpy(dtype=np.float32)[::step]
       rows.append(a)
       ids.append(np.full(len(a), i, dtype=np.int32))
       fw = str(d["epsFwVersion"].iloc[0]) if "epsFwVersion" in d else ""

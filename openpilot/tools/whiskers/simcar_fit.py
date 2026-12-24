@@ -698,7 +698,7 @@ def steering_models(data: Path, out_dir: Path, segments: list[Segment]) -> dict:
   train, _ = make_rows(v, torque, lat, roll, good & ~test_file, file, best)
   train = train.take(rng.choice(len(train), min(len(train), 1_500_000), replace=False))
   test, _ = make_rows(v, torque, lat, roll, good & test_file, file, best)
-  test = test.take(rng.choice(len(test), min(len(test), 300_000), replace=False))
+  test = test.take(rng.choice(len(test), min(len(test), 200_000), replace=False))
   linear = fit_linear(train)
 
   # the proportional model as this tree starts with it, its roll the way the controller applies it
