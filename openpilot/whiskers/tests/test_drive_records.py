@@ -72,6 +72,7 @@ class TestRetention(OpenpilotTestCase):
     full = namedtuple("Stats", ["f_bavail", "f_blocks", "f_frsize"])(0, 10, 4096)
     self.enterContext(mock.patch.object(deleter.os, "statvfs", return_value=full))
     self.enterContext(mock.patch.object(deleter, "records", retention.Records()))
+    self.enterContext(mock.patch.object(retention, "RECENT", 0))
 
   def _delete(self) -> str:
     """What the next step of the deleter changed."""
@@ -118,13 +119,27 @@ class TestRetention(OpenpilotTestCase):
 
   def test_marks_do_not_fill_the_storage(self):
     """With a mark in every minute, everyday drives still make room before kept ones."""
-    record_minutes(A, retention.EVIDENCE_LIMIT + 3)
-    drive_records.write(A, marks(*(("bookmark", minute) for minute in range(retention.EVIDENCE_LIMIT + 3))))
+    record_minutes(A, 43)
+    assert retention.EVIDENCE_LIMIT[False] == 40
+    drive_records.write(A, marks(*(("bookmark", minute) for minute in range(43))))
     assert [self._delete() for _ in range(3)] == [f"{A}--{n}" for n in range(3)]
     record_minutes(B, 1)
     drive_records.keep(B)
     ranks = retention.Order([f"{A}--{n}" for n in range(3, 43)] + [f"{B}--0"], retention.Records())
     assert ranks.rank(f"{A}--3") == retention.EVIDENCE and ranks.rank(f"{B}--0") == retention.KEPT
+
+  def test_new_drives_survive_a_storage_full_of_kept_ones(self):
+    record_minutes(A, 3)
+    record_minutes(B, 3)
+    drive_records.keep(A)
+    with mock.patch.object(retention, "RECENT", 2):
+      order = [self._delete() for _ in range(4)]
+    assert order[0] == f"{B}--0", "older than the newest hour"
+    assert order[1:] == [f"{A}--{n}/ecamera.hevc, {A}--{n}/fcamera.hevc" for n in range(3)]
+    assert Params().get(retention.ALERT) is not None
+    with mock.patch.object(retention, "RECENT", 2):
+      assert self._delete() == f"{B}--1", "but the logs of a kept drive are worth more than an everyday drive"
+    assert not drive_records.lost(B)
 
   def test_everything_goes_in_the_end(self):
     """WhiskersPilot doesn't start with a full storage, so nothing may be impossible to delete."""
