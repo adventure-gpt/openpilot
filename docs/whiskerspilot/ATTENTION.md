@@ -69,8 +69,10 @@ openpilot is never kept engaged past a soft-disable timeout. So for a fault, thi
 
 ## How it was checked
 
-`test_attention.py`: each input and choice over fake clocks, the stop's start, end and hold, missing and stale messages, settings off, and the real
-`SelfdriveD`. `sim_drive.py nobody` (closed loop, the question after 8 s instead of 30 min). `ui_shots.py` draws each alert.
+`test_attention.py` passed in CI on this package's own branch, before it was merged with the rest: each input and choice over fake clocks, the stop's
+start, end and hold, missing and stale messages, settings off, and the real `SelfdriveD`. The closed loop (`sim_drive.py nobody`, with the question after
+8 s instead of 30 min) and the pictures of the alerts (`ui_shots.py`) were written and had not been run when this was written. The stop after the turn
+alert has no closed-loop drive.
 
 ## What only the car can answer
 
