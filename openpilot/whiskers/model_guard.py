@@ -55,7 +55,7 @@ class ModelGuard:
     if self.state["crashes"] >= MAX_CRASHES:
       return "crashed on this device, off until the next update"
     if self.crashed_last_time:
-      return "crashed, using the stock model for now"
+      return "crashed, using the stock model for now" if self.model == KNAV else "crashed last time"
     return ""
 
   @staticmethod
