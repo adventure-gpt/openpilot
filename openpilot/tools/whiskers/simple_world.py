@@ -80,7 +80,8 @@ class SimpleWorld(World):
     self.reveal = reveal
     self.VM = VehicleModel(HyundaiInterface.get_non_essential_params(HYUNDAI.HYUNDAI_SONATA) if sonata else
                            CarInterface.get_non_essential_params(CAR.HONDA_CIVIC_2022))
-    self.accel_lag = SONATA_ACCEL_LAG if sonata else ACCEL_LAG
+    self.accel_lag = SONATA_ACCEL_LAG if sonata else ACCEL_LAG  # sonata_car.py changes both lags for the fitted car
+    self.steer_lag = STEER_LAG
     self.lead_v = 0.0
     self.lead, self.lead_s = lead, 20.0 + FRONT + lead_gap
     self.s, self.offset = 20.0, 0.0
@@ -131,7 +132,7 @@ class SimpleWorld(World):
     else:
       wanted_accel, wanted_steer = float(throttle_out) * 1.6 - float(brake_out) * 4.0, float(steer_angle)  # the bridge's scaling
     self.a += (wanted_accel - self.a) * min(dt / self.accel_lag, 1.0)
-    self.steer += (wanted_steer - self.steer) * min(dt / STEER_LAG, 1.0)
+    self.steer += (wanted_steer - self.steer) * min(dt / self.steer_lag, 1.0)
     self.v = max(0.0, self.v + self.a * dt)
     self.yaw_rate = float(-self.VM.calc_curvature(math.radians(self.steer), self.v, 0.0) * self.v)  # clockwise; steering left is positive
     self.yaw += self.yaw_rate * dt
@@ -319,10 +320,12 @@ def fast_nv12(rgb: np.ndarray) -> bytes:
 
 
 class SimpleBridge(SimulatorBridge):
-  def __init__(self, sonata: bool = False, radar_wiring: str = "stock", radar_points: bool = True, **world):
+  def __init__(self, sonata: bool = False, radar_wiring: str = "stock", radar_points: bool = True, car_model: str = "simple",
+               seed: int | None = None, **world):
     super().__init__(True, False)
     self.world_args = world | {"sonata": sonata}
     self.sonata, self.radar_wiring, self.radar_points = sonata, radar_wiring, radar_points
+    self.car_model, self.seed = car_model, seed
     self.test_run = True
 
   def spawn_world(self, q):
@@ -332,7 +335,7 @@ class SimpleBridge(SimulatorBridge):
     if self.sonata:
       from openpilot.tools.sim.bridge import common
       from openpilot.tools.whiskers.sonata_car import SonataCar
-      world.car = SonataCar(world, self.radar_wiring, radar_points=self.radar_points)
+      world.car = SonataCar(world, self.radar_wiring, radar_points=self.radar_points, car_model=self.car_model, seed=self.seed)
       common.SimulatedCar = lambda: world.car
     return world
 
