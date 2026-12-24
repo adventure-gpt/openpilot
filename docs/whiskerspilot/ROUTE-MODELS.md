@@ -63,7 +63,7 @@ never stops the build. Each newer model is about 70 MB to download and, with its
 Parked, with the car off:
 
 ```
-ssh -i ~/.ssh/whiskerspilot_3x comma@<3X address> 'cd /data/openpilot && PYTHONPATH=$PWD python openpilot/tools/whiskers/model_timing.py'
+ssh -i ~/.ssh/whiskerspilot_3x comma@<3X address> 'cd /data/openpilot && PYTHONPATH=$PWD /usr/local/venv/bin/python openpilot/tools/whiskers/model_timing.py'
 ```
 
 It runs every built model through modeld's own code and prints median, 99th percentile and worst time per frame, memory, and the time
@@ -81,8 +81,10 @@ Measured on 2026-12-24, parked on the desk, at the clocks it drives with, 400 fr
 | Newer, longer memory | 52.8 ms | 53.1 ms | 1.63 | Never fits |
 | Newer, steering only | 52.3 ms | 52.6 ms | 1.62 | Never fits |
 
-The cameras and the video encoder were not running. Whether the 4 ms are enough with them is for the first drive to show; if not, WhiskersPilot
-says "too slow on this device" and drives on with the stock model.
+With the cameras, the video encoder, the map and the driving screen running too (`desk_drive.py`, the same day), the standard route model took 45.0 ms,
+46.2 at most, over 45 seconds, and missed no camera frame. The stock model took 33.0, 34.1 at most. What was missing is the rest of openpilot: the
+controls, the logger and the car's messages, which use the processor, not the graphics chip. If the time is ever not enough, WhiskersPilot says "too
+slow on this device" and drives on with the stock model.
 
 After an upstream change to the compiler, time them again: `ROUTE_MODELS=all scons` in `/data/openpilot`, then the command above.
 
@@ -112,7 +114,6 @@ The script is `openpilot/tools/whiskers/model_eval.py`; results are printed in t
 
 ## Still open
 
-- **On the 3X**: the standard route model's time per frame with the cameras and the encoder running.
 - **On a GPU**, the route-following comparison over many real intersections (comma5k; results stay private, see [LAB.md](LAB.md)):
 
 ```

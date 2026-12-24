@@ -3,7 +3,7 @@
 Your own place for your drives: what comma connect offers for looking at them, on a server of yours, with nothing going to comma. It is reachable
 over [Tailscale](https://tailscale.com) only, so only your own devices can open it.
 
-It has been tried with simulated drives. Nothing from a real drive has gone to it yet, and the 3X's part (`cloudd`) has run in tests, not on the 3X.
+It has been tried with simulated drives, on 2026-12-24 also from the 3X itself. Nothing from a real drive has gone to it yet.
 
 ## What it does
 
@@ -105,8 +105,11 @@ mid-upload, no connection, each reason not to send, the settings backup and rest
 deployed server, `cloud.py` sent two simulated drives from the PC, with stand-ins for openpilot's compiled parts: it was stopped mid-upload, went on,
 and listing, playback, download and backup worked. It answers 401 without a token, and not at all on the server's public address.
 
-Still to check on the 3X: that `cloudd` runs and sends a real drive, its effect on temperature and power while parked, `pair` and
-`settings restore`.
+On the 3X on 2026-12-24: `pair --enable` set it up, `cloudd` started by itself and within 45 seconds a simulated drive of 2.3 minutes and the settings
+backup were on the server, every file with the same hash as on the 3X. It used 1% of a core and 42 MB. The drive was deleted again on both, and the switch
+is off: Settings, Whiskers, Drives, **Your Own Cloud** turns it on, with nothing else to enter.
+
+Still to check: a real drive, its effect on temperature and power over a long upload, and `settings restore`.
 
 ## Later
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Time per frame and memory of every driving model that is built on this device. Run it over SSH while parked:
 
-  cd /data/openpilot && PYTHONPATH=$PWD python openpilot/tools/whiskers/model_timing.py
+  cd /data/openpilot && PYTHONPATH=$PWD /usr/local/venv/bin/python openpilot/tools/whiskers/model_timing.py
 
 Each model runs in its own process through modeld's own ModelState, on made-up pictures at 20 Hz. Nothing is written: no
 params, no files, no tinygrad cache. If the screen was off, the big CPU cores are switched on for the run, as they are

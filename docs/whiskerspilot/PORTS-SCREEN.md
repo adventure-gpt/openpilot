@@ -33,7 +33,7 @@ publishes the cabin camera whenever the car is on, whether or not it is recorded
 no driver monitoring is started or needed. The connection to the camera is made only once the setting is on.
 
 While the view is up, the screen converts the camera's main picture again for every frame instead of reusing it (the drawing code keeps one picture).
-Watch the screen's frame time on the 3X.
+On the 3X that is well within a frame's time: see [the screen's time](#the-screens-time-on-the-3x).
 
 ## Wheel button
 
@@ -57,3 +57,19 @@ looked at in a desktop browser.
   reach far outside), and does the view cost frames?
 - Does this Sonata have the button on 0x391, and what does the car's cluster do on a press (it may switch the factory lane keeping)?
 - Are the stripes readable in sunlight, and is the bar clutter?
+
+## The screen's time on the 3X
+
+Measured on 2026-12-24 with [`desk_drive.py`](../../openpilot/tools/whiskers/desk_drive.py): the 3X's own cameras, video encoder, route model, map and
+driving screen, with a made-up car. A frame may take 50 ms.
+
+| | Processor time, typical | 99 of 100 within |
+|---|---|---|
+| Defaults, stock model, no navigation | 37 ms | 42 ms |
+| Defaults, navigation and route model, as it was | 48 ms | 54 ms, and half the frames came late |
+| Defaults, navigation and route model, map redrawn in pieces | 38 ms | 46 ms |
+| Only cameras and screen: defaults | 31 ms | 40 ms |
+| Only cameras and screen: every extra on | 33 ms | 41 ms |
+
+The map was the problem: each redraw took 17 ms at once, every second frame. On the 3X it is now spread over a few frames and shown when it is complete.
+All the extras together cost about 1.5 ms.

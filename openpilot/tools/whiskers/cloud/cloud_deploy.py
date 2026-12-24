@@ -224,7 +224,7 @@ def connect_3x(args):
   return connect(args)
 
 
-DEVICE_PYTHON = "cd /data/openpilot && PYTHONPATH=/data/openpilot python3"
+DEVICE_PYTHON = "cd /data/openpilot && PYTHONPATH=/data/openpilot /usr/local/venv/bin/python"  # the one that a command over SSH finds has no numpy
 
 
 def pair(server: Server, device, enable: bool) -> None:
