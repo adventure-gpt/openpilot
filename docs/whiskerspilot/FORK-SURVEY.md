@@ -166,7 +166,7 @@ entry in `whiskers/features.py` and Settings, which the architect owns. "Place" 
 
 - **For the driver.** While you signal, a small picture of that side window. With monitoring off the cabin camera has no other job while driving.
 - **Source.** StarPilot `openpilot/starpilot/ui/pip_sidecam.py` (306 lines), `pip_preferences.py`, `pip_render.py` (MIT): its crop for the 3X is a
-  centre of (315, 548) and (1571, 539) with size 580 in the 1928x1208 frame, and image sides are mirrored.
+  center of (315, 548) and (1571, 539) with size 580 in the 1928x1208 frame, and image sides are mirrored.
 - **Port.** `selfdrive/ui/whiskers/side_view.py` with `CameraView('camerad', VisionStreamType.VISION_STREAM_DRIVER)` and a crop; follow
   `onroad/cabin_camera_dialog.py`. Only the driver's own signal (not ours), hidden during any alert.
 - **Test.** Crop and side selection; a shot from a recorded cabin frame.
@@ -209,7 +209,7 @@ Value for this driver against cost. "Short 3" is number 3 above.
 | 28 | Parked watch: record on a knock | StarPilot `sentry_mode/` (MIT, about 1,800 lines) | L | no | Cool; needs parked power and cameras, drain unknown |
 | 29 | See the lead car's brake lights | CarrotPilot `lead_brake_lights.py` | L | no | Display only, its own vision work |
 | 30 | Camera-based blind spot check | CarrotPilot ONNX detection | L | no | The car has radar sensors for this |
-| 31 | Loud blind spot warning while signalling | StarPilot `audio/blindspot_alert.py` (37 lines) | S | no | Add to blind spot marks as an option |
+| 31 | Loud blind spot warning while signaling | StarPilot `audio/blindspot_alert.py` (37 lines) | S | no | Add to blind spot marks as an option |
 | 32 | Cruise buttons that engage or cancel differently | CarrotPilot `CruiseButtonMode` | M | maybe | No |
 | 33 | Steering on without cruise ("always on lateral") | FrogPilot, StarPilot, sunnypilot MADS; comma `mads` (`048661da1`) | M | **yes** | Listed only; idea 15 covers it |
 | 34 | Set speed down on the factory cruise | sunnypilot `icbm.py` | M | **yes** | Listed only; idea 11 |
