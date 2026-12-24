@@ -79,8 +79,8 @@ restore_access() {
 start_job() {  # <unit> <command> [arguments]
   local unit="whiskers-dev-$1"; shift
   # AGNOS limits every service but the app's to 128 MB, and lifts it for the app in this way
-  sudo mkdir -p "/run/systemd/system/$unit.service.d"
-  sudo touch "/run/systemd/system/$unit.service.d/background.conf"
+  sudo mkdir -p "$ROOT/run/systemd/system/$unit.service.d"
+  sudo touch "$ROOT/run/systemd/system/$unit.service.d/background.conf"
   sudo systemctl reset-failed "$unit" 2>/dev/null || true
   sudo systemd-run -q --collect --unit="$unit" --uid=comma --slice=app.slice --setenv=WHISKERS_URL="$URL" \
     "$ROOT/usr/comma/run_in_app_group.sh" "$AGENT" "$@"
