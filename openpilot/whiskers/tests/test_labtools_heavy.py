@@ -5,6 +5,7 @@
 The big driving model has its own module, test_labtools_bigmodel.py. Nothing here comes from comma5k, so its output may be in CI's log.
 """
 import base64
+import importlib.util
 import json
 import os
 import shutil
@@ -28,6 +29,10 @@ ROOT = Path(__file__).parents[3]
 
 
 def install(*packages: str) -> None:
+  if importlib.util.find_spec("onnxruntime") is not None:  # it would replace the one for the graphics card, which the simulated drives need
+    packages = tuple(p for p in packages if p != "onnxruntime")
+  if not packages:
+    return
   subprocess.run(["uv", "pip", "install", "-q", "--python", sys.executable, *packages], check=True)
 
 
