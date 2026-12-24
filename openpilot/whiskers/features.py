@@ -185,8 +185,8 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersSafeStart", Place.SETUP, tr_noop("Standard Settings After Failed Starts"), tr_noop(
     "If WhiskersPilot fails to start three times in a row, it starts with the standard settings, keeps yours aside and tells you."), default=True),
   Feature("WhiskersPhoneSettings", Place.SETUP, tr_noop("Settings on the Phone Page"), tr_noop(
-    "Lets a paired phone change the switches in these tabs, those under Driving only while the car is off. Tokens, lane changes, driver " +
-    "monitoring, Stronger Emergency Braking and comma's servers stay here."),
+    "Lets a paired phone change the switches in these tabs, those under Driving only while the car is off. Tokens, the microphone, access from " +
+    "other networks, lane changes, driver monitoring, Stronger Emergency Braking and comma's servers stay here."),
     default=True, untried=False),
   Feature("WhiskersShutdownHours", Place.SETUP, tr_noop("Shut Down When Parked"), tr_noop(
     "How long the 3X stays on after you park. It always shuts down before the car's battery gets low. A copy of your drives that is running keeps it " +

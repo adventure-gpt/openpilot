@@ -8,7 +8,8 @@ route. It comes back a second after the signal ends. These don't pause anything:
 * hazard lights (both signals);
 * a lane change that is already under way;
 * a signal that WhiskersPilot switched on itself, and one it asked you for to change lanes on the route. It is going to do that change.
-  One it asked for ahead of a turn is not excepted: at the turn you steer.
+  One it asked for ahead of a turn is not excepted: at the turn you steer;
+* a stop because nobody answered (attention.py): with nobody there, a signal that was left on must not take the steering away.
 
 Once paused it stays paused until the signal ends, or until the car is clearly faster than the setting, so that it doesn't come and go around
 the chosen speed. The idea is StarPilot's and FrogPilot's "pause lateral on signal" (both MIT); the code is this fork's.
@@ -59,6 +60,9 @@ class SignalPause:
 
   def _update(self, sm) -> bool:
     CS = sm['carState']
+    if self._stopping_alone(sm):
+      self._forget()
+      return False
     signal = LEFT if CS.leftBlinker and not CS.rightBlinker else RIGHT if CS.rightBlinker and not CS.leftBlinker else NONE
     if signal != self.signal:
       self.signal, self.ours = signal, False
@@ -76,6 +80,10 @@ class SignalPause:
       changing = sm['modelV2'].meta.laneChangeState in (LaneChangeState.laneChangeStarting, LaneChangeState.laneChangeFinishing)
       self.paused = not self.ours and not changing and CS.vEgo < self.speed
     return self.paused
+
+  @staticmethod
+  def _stopping_alone(sm) -> bool:
+    return sm.alive['whiskersAttention'] and sm.valid['whiskersAttention'] and str(sm['whiskersAttention'].state) in ("stopping", "stopped")
 
   @staticmethod
   def _asked_for(sm, signal: str) -> bool:

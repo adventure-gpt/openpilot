@@ -1,7 +1,8 @@
 """The switches of features.py on the phone page (WhiskersPilot). navweb.py serves these paths, behind its token.
 
 Only what is in features.FEATURES, and only the values listed there. Not the setting that allows this: it is chosen on the 3X. While that is off,
-everything here is refused. What is for parked cars, and everything under Driving, can only be changed while the car is off.
+everything here is refused. ON_DEVICE is shown, and changed only on the 3X. What is for parked cars, and everything under Driving, can only be
+changed while the car is off.
 """
 from __future__ import annotations
 
@@ -13,6 +14,8 @@ from openpilot.whiskers import features
 from openpilot.whiskers.features import BY_PARAM, FEATURES, Feature, Place
 
 SWITCH = "WhiskersPhoneSettings"
+# what records or listens to everybody in the car, and what opens this page to more networks: whoever sits in front of the 3X decides
+ON_DEVICE = ("WhiskersVoiceCommands", "WhiskersBookmarkNotes", "WhiskersTailnetPage")
 PATH = "/api/settings"
 TABS = {Place.DRIVING: "Driving", Place.ALERTS: "Alerts", Place.SCREEN: "Screen", Place.NAVIGATION: "Navigation", Place.DRIVES: "Drives",
         Place.SETUP: "Setup"}
@@ -28,6 +31,8 @@ def locked(feature: Feature, on: bool) -> str:
   """Why this can't be changed now, or nothing."""
   if feature.waits_for:
     return "Not available yet. " + feature.waits_for
+  if feature.param in ON_DEVICE:
+    return "Choose this on the 3X itself."
   if on and (feature.parked or feature.place == Place.DRIVING):
     return "Can only be changed while the car is off."
   return ""

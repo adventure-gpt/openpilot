@@ -142,7 +142,8 @@ class Drive:
   def __init__(self, setting=25):
     Params().put("WhiskersSignalPause", setting, block=True)
     self.pause = SignalPause(Params())
-    self.sm = SM(carState=blinking(), modelV2=log.ModelDataV2.new_message(), whiskersLaneChange=custom.WhiskersLaneChange.new_message())
+    self.sm = SM(carState=blinking(), modelV2=log.ModelDataV2.new_message(), whiskersLaneChange=custom.WhiskersLaneChange.new_message(),
+                 whiskersAttention=custom.WhiskersAttention.new_message())
 
   def step(self, seconds=DT_CTRL, **signal) -> bool:
     self.sm['carState'] = blinking(**signal)
@@ -234,6 +235,19 @@ class TestSignalPause(OpenpilotTestCase):
   def test_odd_setting_is_off(self):
     assert not Drive(27).step(left=True) and not Drive(-1).step(left=True)
 
+  def test_a_stop_because_nobody_answered(self):
+    """With the signal left on, the car has to keep its lane while it stops."""
+    drive = Drive()
+    assert drive.step(1.0, left=True)
+    for state in ('stopping', 'stopped'):
+      drive.sm['whiskersAttention'].state = state
+      assert not drive.step(1.0, left=True, mph=10), state
+    drive.sm['whiskersAttention'].state = 'fine'
+    assert drive.step(left=True), "somebody is there again"
+    drive.sm['whiskersAttention'].state = 'stopping'
+    drive.sm.alive['whiskersAttention'] = False
+    assert drive.step(left=True), "an old message says nothing"
+
   def test_read_once_when_the_drive_starts(self):
     drive = Drive(0)
     Params().put("WhiskersSignalPause", 25, block=True)
@@ -256,7 +270,8 @@ class TestControls(OpenpilotTestCase):
                      lateralTorqueParameters=log.LateralTorqueParameters.new_message(), longitudinalPlan=log.LongitudinalPlan.new_message(),
                      modelV2=log.ModelDataV2.new_message(), selfdriveState=log.SelfdriveState.new_message(enabled=True, active=True),
                      onroadEvents=messaging.new_message('onroadEvents', 0).onroadEvents, lateralManeuverPlan=log.LateralManeuverPlan.new_message(),
-                     lateralDelay=log.LateralDelay.new_message(), whiskersLaneChange=custom.WhiskersLaneChange.new_message())
+                     lateralDelay=log.LateralDelay.new_message(), whiskersLaneChange=custom.WhiskersLaneChange.new_message(),
+                     whiskersAttention=custom.WhiskersAttention.new_message())
     controls.sm.valid['lateralManeuverPlan'] = False
     CC, _ = controls.state_control()
     assert CC.enabled and CC.longActive, "speed control goes on"

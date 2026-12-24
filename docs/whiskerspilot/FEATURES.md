@@ -83,6 +83,6 @@ comma's servers have rows of their own there.
 |---|---|---|---|---|
 | Back Up Settings | Includes your settings, favorites and calibration in the copies on your computer and in your own cloud. Keys and tokens are left out. | On | No | `WhiskersSettingsBackup` |
 | Standard Settings After Failed Starts | If WhiskersPilot fails to start three times in a row, it starts with the standard settings, keeps yours aside and tells you. | On | No | `WhiskersSafeStart` |
-| Settings on the Phone Page | Lets a paired phone change the switches in these tabs, those under Driving only while the car is off. Tokens, lane changes, driver monitoring, Stronger Emergency Braking and comma's servers stay here. | On | Doesn't matter | `WhiskersPhoneSettings` |
+| Settings on the Phone Page | Lets a paired phone change the switches in these tabs, those under Driving only while the car is off. Tokens, the microphone, access from other networks, lane changes, driver monitoring, Stronger Emergency Braking and comma's servers stay here. | On | Doesn't matter | `WhiskersPhoneSettings` |
 | Shut Down When Parked | How long the 3X stays on after you park. It always shuts down before the car's battery gets low. A copy of your drives that is running keeps it on, but a short time leaves less room to start one. | 30 h | Doesn't matter | `WhiskersShutdownHours` |
 | Health Page | One page on your phone that says whether all is well: storage, temperature, version, errors, GPS and the last copy. | On | No | `WhiskersHealthPage` |

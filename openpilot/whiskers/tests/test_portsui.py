@@ -338,11 +338,18 @@ class TestPhoneSettings(OpenpilotTestCase):
     for offroad in (False, None):  # driving, or not known
       self.params.put_bool("IsOffroad", False, block=True) if offroad is False else self.params.remove("IsOffroad")
       for feature in FEATURES:
-        if feature.param == "WhiskersPhoneSettings" or feature.waits_for:
+        if feature.param == "WhiskersPhoneSettings" or feature.param in phone_settings.ON_DEVICE or feature.waits_for:
           continue
         value = feature.choices[-1][0] if feature.choices else not feature.default
         status = phone_settings.change(self.params, {'param': feature.param, 'value': value})[0]
         assert status == (409 if feature.parked or feature.place == Place.DRIVING else 200), (feature.param, offroad)
+
+  def test_microphone_and_network_only_on_the_device(self):
+    self.params.put_bool("IsOffroad", True, block=True)
+    listed = {s['param']: s for s in self.get().json()['settings']}
+    for param in phone_settings.ON_DEVICE:
+      assert self.post(param, True).status_code == 409 and not self.params.get_bool(param), param
+      assert listed[param]['locked'], "the page says why"
 
   def test_waits_for(self):
     for feature in FEATURES:
