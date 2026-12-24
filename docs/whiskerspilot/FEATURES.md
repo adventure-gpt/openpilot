@@ -12,11 +12,11 @@ comma's servers have rows of their own there.
 |---|---|---|---|---|
 | Slow Down for Curves on the Map | Starts to slow down for ramps and sharp curves on your route before the camera can see them. It only acts when the map and the camera agree that the road bends, and it never speeds up. | Off | No | `WhiskersMapCurves` |
 | Early Slowdown for Stopped Cars | Lifts off gently when the radar sees something standing in your lane and the camera is not sure about it yet. The radar alone never brakes. Needs a radar that reports objects. | Off | No | `WhiskersEarlySlowdown` |
-| Smoother Stops | Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened. | Off | No | `WhiskersSmoothStops` |
+| Smoother Stops | Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened. | On | No | `WhiskersSmoothStops` |
 | Learned Steering | Adds a small correction from a steering model learned on other Sonatas, mostly felt at low speed. It stays close to the standard steering. | Off | No | `WhiskersLearnedSteering` |
 | Stop if Nobody Answers | If nobody touches the wheel, a pedal or a button for several seconds while "Are You There?" or the steering limit warning asks you to take over, WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. Needs WhiskersPilot to control the gas and brakes. | Off | No | `WhiskersUnansweredStop` |
 | Real Distance on the Dash | Tells the car's own display the real distance to the car ahead. Other systems of the car read the same messages, so leave it off until the emergency braking check is done. | Off | No | `WhiskersDashDistance` |
-| Relaxed Follows Farther | The Relaxed driving personality keeps 1.75 seconds to the car ahead. Without this it keeps the same 1.45 seconds as Standard. | Off | No | `WhiskersLongFollow` |
+| Relaxed Follows Farther | The Relaxed driving personality keeps 1.75 seconds to the car ahead. Without this it keeps the same 1.45 seconds as Standard. | On | No | `WhiskersLongFollow` |
 | Ease Off When Steering Is at Its Limit | In a curve where the car's steering motor already gives all it can and that isn't enough, WhiskersPilot slows down a little. It still asks you to take over. | Off | No | `WhiskersSteerLimitSlowdown` |
 | Pause Steering on Signal | Below this speed your own turn signal pauses the steering, for turning at a corner, also at a turn on your route: you steer. Speed control stays on. Steering comes back a second after the signal ends. Below this speed a signal does not start a lane change. | Off | No | `WhiskersSignalPause` |
 | Work the Car's Own Cruise Control | With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves and limits. | Off | Waiting: It needs a change to the panda's safety code, which isn't part of this version. | `WhiskersSetSpeedButtons` |
@@ -27,11 +27,11 @@ comma's servers have rows of their own there.
 | Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
 | Stop Ahead Warning | Warns you when the map shows a stop sign ahead and the car isn't slowing down for it, also while you drive by hand. Traffic lights are only shown, because the map doesn't know their color. It never brakes. A missing sign on the map means nothing. | On | No | `WhiskersStopAhead` |
-| Green Light Chime | A quiet chime when you stand at a light and the driving model sees that it may go. Look before you drive: it can be wrong. | Off | No | `WhiskersGreenLight` |
+| Green Light Chime | A quiet chime when you stand at a light and the driving model sees that it may go. Look before you drive: it can be wrong. | On | No | `WhiskersGreenLight` |
 | Car Ahead Has Left | A quiet chime when you stand still and the car in front of you has driven off. | On | No | `WhiskersLeadDeparture` |
 | Rain and Ice | Reminds you once to leave more room when the wipers have run for a while, and warns once when it is close to freezing outside. It changes nothing about the driving. | On | No | `WhiskersRainIce` |
-| Are You There? | Asks after a long time engaged in which you haven't touched the wheel, a pedal or a button, and then asks you to take over. Touch the wheel to answer. No camera is involved. | Off | No | `WhiskersAttentionCheck` |
-| Chime Over the Speed Limit | One chime when you have been this much over the speed limit for a few seconds. The limit comes from the map or the car, and either can be wrong. | Off | No | `WhiskersSpeedChime` |
+| Are You There? | Asks after a long time engaged in which you haven't touched the wheel, a pedal or a button, and then asks you to take over. Touch the wheel to answer. No camera is involved. | 1 h | No | `WhiskersAttentionCheck` |
+| Chime Over the Speed Limit | One chime when you have been this much over the speed limit for a few seconds. The limit comes from the map or the car, and either can be wrong. | 5 mph | No | `WhiskersSpeedChime` |
 | Engage and Disengage Chimes | How loud WhiskersPilot tells you that it is on or off. Off Only drops the sound for turning on. Turning off always makes a sound, and warnings always keep their full volume. | Normal | No | `WhiskersChimeVolume` |
 
 ## Screen
@@ -44,11 +44,11 @@ comma's servers have rows of their own there.
 | Outside Temperature | Shows the temperature that the car measures, in blue when it is close to freezing. | On | No | `WhiskersOutsideTemp` |
 | Tire Pressure | Shows which tire is low, and nothing while all four are fine. | On | No | `WhiskersTirePressure` |
 | Path Shows Slowing and Stopping | The path on the road turns amber while WhiskersPilot slows down, and striped red when it is going to stop or brakes hard. It shows only when WhiskersPilot controls the speed. | On | No | `WhiskersStopColors` |
-| Steering Effort | A bar at the bottom shows how much of the car's steering WhiskersPilot is using. When it is full, be ready to steer. | Off | No | `WhiskersSteeringBar` |
-| Time at a Stop | Shows under your speed how long you have been standing, after five seconds. Not in park or reverse, and not in the first minute of a drive. | Off | No | `WhiskersStoppedTimer` |
-| Side Window on Your Turn Signal | Shows the side window as the cabin camera sees it while your turn signal is on. It is no blind spot check: look over your shoulder. | Off | No | `WhiskersSideView` |
-| Calm Night Screen | When it is dark, the camera picture fades to a dark screen with the path, the car ahead, your speed and directions. Alerts stay as bright as ever and bring the picture back at once, and so do your turn signal, a turn on your route and a tap on the screen. | Off | No | `WhiskersNightScreen` |
-| Larger Text While Driving | Speeds, distances, directions and alerts on the driving screen are about a quarter larger, where they fit. | Off | No | `WhiskersLargeText` |
+| Steering Effort | A bar at the bottom shows how much of the car's steering WhiskersPilot is using. When it is full, be ready to steer. | On | No | `WhiskersSteeringBar` |
+| Time at a Stop | Shows under your speed how long you have been standing, after five seconds. Not in park or reverse, and not in the first minute of a drive. | On | No | `WhiskersStoppedTimer` |
+| Side Window on Your Turn Signal | Shows the side window as the cabin camera sees it while your turn signal is on. It is no blind spot check: look over your shoulder. | On | No | `WhiskersSideView` |
+| Calm Night Screen | When it is dark, the camera picture fades to a dark screen with the path, the car ahead, your speed and directions. Alerts stay as bright as ever and bring the picture back at once, and so do your turn signal, a turn on your route and a tap on the screen. | On | No | `WhiskersNightScreen` |
+| Larger Text While Driving | Speeds, distances, directions and alerts on the driving screen are about a quarter larger, where they fit. | On | No | `WhiskersLargeText` |
 
 ## Navigation
 

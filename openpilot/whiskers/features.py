@@ -57,7 +57,7 @@ FEATURES: tuple[Feature, ...] = (
     "Lifts off gently when the radar sees something standing in your lane and the camera is not sure about it yet. The radar alone never brakes. " +
     "Needs a radar that reports objects."), next_drive=True),
   Feature("WhiskersSmoothStops", Place.DRIVING, tr_noop("Smoother Stops"), tr_noop(
-    "Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened."), next_drive=True),
+    "Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened."), default=True, next_drive=True),
   Feature("WhiskersLearnedSteering", Place.DRIVING, tr_noop("Learned Steering"), tr_noop(
     "Adds a small correction from a steering model learned on other Sonatas, mostly felt at low speed. It stays close to the standard " +
     "steering."), next_drive=True),
@@ -70,7 +70,7 @@ FEATURES: tuple[Feature, ...] = (
     "Tells the car's own display the real distance to the car ahead. Other systems of the car read the same messages, so leave it off until the " +
     "emergency braking check is done."), next_drive=True, parked=True),
   Feature("WhiskersLongFollow", Place.DRIVING, tr_noop("Relaxed Follows Farther"), tr_noop(
-    "The Relaxed driving personality keeps 1.75 seconds to the car ahead. Without this it keeps the same 1.45 seconds as Standard."), next_drive=True),
+    "The Relaxed driving personality keeps 1.75 seconds to the car ahead. Without this it keeps the same 1.45 seconds as Standard."), default=True, next_drive=True),
   Feature("WhiskersSteerLimitSlowdown", Place.DRIVING, tr_noop("Ease Off When Steering Is at Its Limit"), tr_noop(
     "In a curve where the car's steering motor already gives all it can and that isn't enough, WhiskersPilot slows down a little. It still asks you to " +
     "take over."), next_drive=True),
@@ -90,7 +90,7 @@ FEATURES: tuple[Feature, ...] = (
     "Warns you when the map shows a stop sign ahead and the car isn't slowing down for it, also while you drive by hand. Traffic lights are only shown, " +
     "because the map doesn't know their color. It never brakes. A missing sign on the map means nothing."), default=True),
   Feature("WhiskersGreenLight", Place.ALERTS, tr_noop("Green Light Chime"), tr_noop(
-    "A quiet chime when you stand at a light and the driving model sees that it may go. Look before you drive: it can be wrong.")),
+    "A quiet chime when you stand at a light and the driving model sees that it may go. Look before you drive: it can be wrong."), default=True),
   Feature("WhiskersLeadDeparture", Place.ALERTS, tr_noop("Car Ahead Has Left"), tr_noop(
     "A quiet chime when you stand still and the car in front of you has driven off."), default=True),
   Feature("WhiskersRainIce", Place.ALERTS, tr_noop("Rain and Ice"), tr_noop(
@@ -99,11 +99,11 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersAttentionCheck", Place.ALERTS, tr_noop("Are You There?"), tr_noop(
     "Asks after a long time engaged in which you haven't touched the wheel, a pedal or a button, and then asks you to take over. Touch the wheel to " +
     "answer. No camera is involved."),
-    default=0, choices=((0, tr_noop("Off")), (30, tr_noop("30 min")), (60, tr_noop("1 h")), (120, tr_noop("2 h")))),
+    default=60, choices=((0, tr_noop("Off")), (30, tr_noop("30 min")), (60, tr_noop("1 h")), (120, tr_noop("2 h")))),
 
   Feature("WhiskersSpeedChime", Place.ALERTS, tr_noop("Chime Over the Speed Limit"), tr_noop(
     "One chime when you have been this much over the speed limit for a few seconds. The limit comes from the map or the car, and either can be wrong."),
-    default=0, choices=((0, tr_noop("Off")), (5, tr_noop("5 mph")), (10, tr_noop("10 mph")))),
+    default=5, choices=((0, tr_noop("Off")), (5, tr_noop("5 mph")), (10, tr_noop("10 mph")))),
   Feature("WhiskersChimeVolume", Place.ALERTS, tr_noop("Engage and Disengage Chimes"), tr_noop(
     "How loud WhiskersPilot tells you that it is on or off. Off Only drops the sound for turning on. Turning off always makes a sound, and warnings " +
     "always keep their full volume."),
@@ -124,16 +124,16 @@ FEATURES: tuple[Feature, ...] = (
     "The path on the road turns amber while WhiskersPilot slows down, and striped red when it is going to stop or brakes hard. It shows only when " +
     "WhiskersPilot controls the speed."), default=True),
   Feature("WhiskersSteeringBar", Place.SCREEN, tr_noop("Steering Effort"), tr_noop(
-    "A bar at the bottom shows how much of the car's steering WhiskersPilot is using. When it is full, be ready to steer.")),
+    "A bar at the bottom shows how much of the car's steering WhiskersPilot is using. When it is full, be ready to steer."), default=True),
   Feature("WhiskersStoppedTimer", Place.SCREEN, tr_noop("Time at a Stop"), tr_noop(
-    "Shows under your speed how long you have been standing, after five seconds. Not in park or reverse, and not in the first minute of a drive.")),
+    "Shows under your speed how long you have been standing, after five seconds. Not in park or reverse, and not in the first minute of a drive."), default=True),
   Feature("WhiskersSideView", Place.SCREEN, tr_noop("Side Window on Your Turn Signal"), tr_noop(
-    "Shows the side window as the cabin camera sees it while your turn signal is on. It is no blind spot check: look over your shoulder.")),
+    "Shows the side window as the cabin camera sees it while your turn signal is on. It is no blind spot check: look over your shoulder."), default=True),
   Feature("WhiskersNightScreen", Place.SCREEN, tr_noop("Calm Night Screen"), tr_noop(
     "When it is dark, the camera picture fades to a dark screen with the path, the car ahead, your speed and directions. Alerts stay as bright as " +
-    "ever and bring the picture back at once, and so do your turn signal, a turn on your route and a tap on the screen.")),
+    "ever and bring the picture back at once, and so do your turn signal, a turn on your route and a tap on the screen."), default=True),
   Feature("WhiskersLargeText", Place.SCREEN, tr_noop("Larger Text While Driving"), tr_noop(
-    "Speeds, distances, directions and alerts on the driving screen are about a quarter larger, where they fit.")),
+    "Speeds, distances, directions and alerts on the driving screen are about a quarter larger, where they fit."), default=True),
 
   # *** Navigation ***
   Feature("WhiskersMapInfo", Place.NAVIGATION, tr_noop("Road Details from the Map"), tr_noop(

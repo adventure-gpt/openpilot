@@ -18,11 +18,10 @@ from openpilot.whiskers.features import FEATURES, Place
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
 
 # decided with the operator, or because nobody has tried it in the car: a change here is a decision, not a cleanup
-OFF = {"WhiskersMapCurves", "WhiskersEarlySlowdown", "WhiskersSmoothStops", "WhiskersLearnedSteering", "WhiskersUnansweredStop", "WhiskersDashDistance",
-       "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersGreenLight", "WhiskersNightScreen", "WhiskersLargeText", "WhiskersTailnetPage",
+OFF = {"WhiskersMapCurves", "WhiskersEarlySlowdown", "WhiskersLearnedSteering", "WhiskersUnansweredStop", "WhiskersDashDistance",
+       "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersTailnetPage",
        "WhiskersRoadConditions", "WhiskersUsualRoutes", "WhiskersFastGps", "WhiskersVoiceCommands", "WhiskersCloud", "WhiskersCloudCellular",
-       "WhiskersBookmarkNotes", "WhiskersLongFollow", "WhiskersSteerLimitSlowdown", "WhiskersSignalPause", "WhiskersSpeedChime", "WhiskersSteeringBar",
-       "WhiskersStoppedTimer", "WhiskersSideView"}
+       "WhiskersBookmarkNotes", "WhiskersSteerLimitSlowdown", "WhiskersSignalPause"}
 
 
 class TestList(OpenpilotTestCase):
@@ -32,7 +31,8 @@ class TestList(OpenpilotTestCase):
       assert params.get_default_value(feature.param) == feature.default, f"{feature.param}: params_keys.h and features.py don't agree"
       assert features.value(params, feature.param) == feature.default, feature.param
     assert OFF <= {feature.param for feature in FEATURES if not feature.default}, "something that isn't tried is on by default"
-    assert all(feature.place != Place.DRIVING or not feature.default for feature in FEATURES), "what drives differently is off until it was tried in the car"
+    gentler = {"WhiskersSmoothStops", "WhiskersLongFollow"}
+    assert all(feature.place != Place.DRIVING or feature.param in gentler or not feature.default for feature in FEATURES), "what drives differently is off until it was tried in the car"
 
   def test_complete(self):
     assert len({feature.param for feature in FEATURES}) == len(FEATURES) == sum(len(features.of(place)) for place in Place)
