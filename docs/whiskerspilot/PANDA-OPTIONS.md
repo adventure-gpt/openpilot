@@ -1,6 +1,6 @@
 # Two options that need a change to panda's safety code
 
-**Not approved, not in your WhiskersPilot.** Both are built and tested off the car on separate branches. In this version their switches are visible
+**Not approved, not in your WhiskersPilot.** Both are built on separate branches, and their tests do not pass yet. In this version their switches are visible
 in Settings and can't be turned on. Nothing here has been tried on a car.
 
 ## The one decision
@@ -51,13 +51,17 @@ the car's messages and changing safety mode all end it.
 
 The car's own emergency braking is unaffected either way: panda still blocks every braking command of that kind from WhiskersPilot.
 
-## How it was tested
+## How far it is tested
 
-- panda's full safety test suite with its 100% line and branch coverage requirement, plus new tests for both options: what is allowed, what stays
-  blocked, every way out of "steering only", and that without the bit everything is as before (`safety/tests/test_hyundai.py`).
-- The presses WhiskersPilot sends go through panda's real check in a test (`car/hyundai/tests/test_panda_options.py`).
-- WhiskersPilot's side with real messages and car parameters (`openpilot/whiskers/tests/test_panda_options.py`), process replay with both off, and a
-  simulated drive with steering after braking on.
+**Not proven yet. Don't decide "yes" before these pass.** Tests are written for both options: panda's safety tests with every way out of "steering only"
+(`safety/tests/test_hyundai.py`), the button presses through panda's real check (`car/hyundai/tests/test_panda_options.py`), and WhiskersPilot's side
+(`openpilot/whiskers/tests/test_panda_options.py`).
+
+One cloud run on 2026-12-24 (whiskers-ci run 51609608756):
+
+- Passed: the build, and comparison of recorded drives with both options off (process replay).
+- **Failed, causes not yet read:** panda's safety tests, the Hyundai car tests and WhiskersPilot's own tests. The lint check also failed.
+- Failed to start: the simulated drive with steering after braking, because that branch's simulator can't yet take settings.
 - Not done: any test on the car, and no run of panda's firmware on the 3X's panda.
 
 ## Before turning either on in the car
