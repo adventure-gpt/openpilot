@@ -571,7 +571,9 @@ class TestSelfdrived(OpenpilotTestCase):
       for file in (Path(BASEDIR) / "openpilot/selfdrive" / folder).rglob("*.py"):
         if "tests" not in file.parts and "whiskersNavState" in file.read_text():
           readers.add(file.name)
-    assert readers == {"modeld.py", "selfdrived.py"}
+    assert readers == {"modeld.py"}
+    from openpilot.whiskers import notices, slowdowns
+    assert "whiskersNavState" in notices.SERVICES and "whiskersNavState" not in slowdowns.SERVICES, "selfdrived has it for its messages, plannerd doesn't"
     source = (Path(BASEDIR) / "openpilot/whiskers/lane_change.py").read_text()
     assert ".turns" not in source and "steeringAngleLimit" not in source
 
