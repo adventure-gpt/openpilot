@@ -109,6 +109,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"Offroad_UnregisteredHardware", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_UploadsIgnored", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_UpdateFailed", {CLEAR_ON_MANAGER_START, JSON}},
+    {"Offroad_WhiskersOsUntested", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_WhiskersOsUpdate", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_WhiskersRecording", {PERSISTENT, JSON}},
     {"Offroad_WhiskersStorage", {CLEAR_ON_MANAGER_START, JSON}},

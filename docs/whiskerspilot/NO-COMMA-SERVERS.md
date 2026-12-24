@@ -77,7 +77,9 @@ Unchanged: driving, search, directions from Mapbox or OpenStreetMap, the phone p
 The 3X runs comma's operating system, AGNOS, and only comma's file server (`commadist.azureedge.net`) has it. The download carries no
 ID and no account, but it is comma's server, so this build doesn't use it by itself:
 
-- **Updates.** One that needs a newer AGNOS waits, and the home screen says so. Settings, Whiskers, Setup, **Operating System Downloads** allows
+- **Updates.** One that needs an AGNOS that isn't listed as tested on a 3X (`TESTED_AGNOS` in `openpilot/whiskers/policy.py`, today 20.8) is not
+  offered at all, whatever the settings say. One that needs another, listed version waits, and the home screen says so. Settings, Whiskers, Setup,
+  **Operating System Downloads** allows
   it. Off by default.
 - **Installation.** This version needs AGNOS 20.8. If the device has another one, the screen says "Update Required" and waits for your tap
   on Install. Without it WhiskersPilot can't start. If stock openpilot is up to date before you install, the device already has 20.8.
