@@ -1,0 +1,91 @@
+name: upstream-trial
+
+# Would today's upstream openpilot still merge, build and pass? Merges in the runner and never pushes (WhiskersPilot, IDEAS.md idea 7).
+# Started by openpilot/tools/whiskers/upstream_trial.py. The push trigger only tells GitHub that this workflow exists on a branch other than master.
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: commaai/openpilot branch or commit to try
+        default: master
+  push:
+    branches: [whiskerspilot, whiskerspilot-upstream]
+    paths: [.github/workflows/upstream-trial.yml]
+
+permissions:
+  contents: read
+
+env:
+  CI: 1
+  PYTHONPATH: ${{ github.workspace }}
+  UPSTREAM_REF: ${{ inputs.upstream_ref || 'master' }}
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: lfs.fetchexclude
+  GIT_CONFIG_VALUE_0: openpilot/selfdrive/modeld/models/big_*
+
+jobs:
+  trial:
+    name: merge, build and test upstream
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Merge upstream
+        id: merge
+        run: |
+          git config user.name upstream-trial
+          git config user.email upstream-trial@invalid
+          cp openpilot/tools/whiskers/upstream_trial.py "$RUNNER_TEMP/"  # or the merge could change what is running
+          python3 "$RUNNER_TEMP/upstream_trial.py" --upstream-ref "$UPSTREAM_REF" merge --out "$RUNNER_TEMP/trial"
+      - name: Setup
+        id: setup
+        if: steps.merge.outputs.merged == 'true'
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          ./tools/op.sh setup 2>&1 | tee "$RUNNER_TEMP/trial/setup.log"
+      - name: Build
+        id: build
+        if: steps.setup.outcome == 'success'
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          tools/op.sh build 2>&1 | tee "$RUNNER_TEMP/trial/build.log"
+      - name: Whiskers, controls and navigation tests
+        id: tests
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          RAYLIB_BACKEND: headless
+        run: |
+          set -o pipefail
+          source .venv/bin/activate
+          python tools/test_runner.py openpilot/whiskers openpilot/selfdrive/controls openpilot/selfdrive/navigation openpilot/system/updated \
+            2>&1 | tee "$RUNNER_TEMP/trial/tests.log"
+      - name: Process replay
+        id: replay
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          source .venv/bin/activate
+          openpilot/selfdrive/test/process_replay/test_processes.py -j$(nproc) 2>&1 | tee "$RUNNER_TEMP/trial/replay.log"
+      - name: Write the page
+        if: always() && steps.merge.outcome == 'success'
+        env:
+          OUTCOME_SETUP: ${{ steps.setup.outcome }}
+          OUTCOME_BUILD: ${{ steps.build.outcome }}
+          OUTCOME_TESTS: ${{ steps.tests.outcome }}
+          OUTCOME_REPLAY: ${{ steps.replay.outcome }}
+        run: python3 "$RUNNER_TEMP/upstream_trial.py" page --out "$RUNNER_TEMP/trial"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: upstream-trial
+          path: ${{ runner.temp }}/trial
