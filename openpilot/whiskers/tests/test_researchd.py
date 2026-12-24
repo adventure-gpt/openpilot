@@ -238,6 +238,15 @@ class TestMarks(ResearcherTest):
       self.researcher.events(["stockAeb", "fcw"], self.now)
     assert sorted(self.marks()) == [("factoryBraking", 0), ("hardBraking", 0), ("openpilotWarning", 0)]
 
+  def test_strongest_of_a_moment(self):
+    """The car's own flag comes before the message that says how hard."""
+    self.start()
+    self.researcher.events(["stockAeb"], self.now)
+    self.step(1, [(FCA11, FCA11_BRAKES, 0)])
+    self.step(1, [(FCA11, bytes([0x0F, 20, 0x59]) + FCA11_WARNS[3:], 0)])
+    mark, = self.researcher.record.marks
+    assert mark["value"] == round(0.8 * 9.81, 2)
+
   def test_a_second_moment_is_a_second_mark(self):
     self.start()
     for _ in range(2):

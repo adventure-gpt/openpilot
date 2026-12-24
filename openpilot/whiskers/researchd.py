@@ -253,6 +253,10 @@ class Researcher:
 
   def mark(self, kind: str, now: float, detail: str = "", value: float = 0.0, minute: int | None = None) -> None:
     if not self.moments.new(kind if minute is None else f"{kind} {minute}", now):
+      last = next((mark for mark in reversed(self.record.marks) if mark["kind"] == kind), None)
+      if last is not None and round(value, 2) > last.get("value", 0.0):  # the strongest of the moment
+        last["value"] = round(value, 2)
+        self.record.changed = True
       return
     minute = self.minutes.current if minute is None else minute
     cloudlog.event("whiskers_mark", kind=kind, minute=minute, detail=detail, value=value)
