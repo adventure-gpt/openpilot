@@ -9,26 +9,34 @@ no good. If it reports a fault, turn it off. It is on by default and has not bee
 
 ## What it changes
 
+**How much it helps depends on the radar.** Most Sonatas like ours have the radar's object reports switched off, and then distance and speed
+come from the camera alone. Until yours is known ([RADAR.md](RADAR.md)), count on the camera-only columns. Before 2026-12-24 this page showed only the
+numbers with radar reports.
+
 In simulation of this car's planner, control loop and measured brake delay (`lead_scenarios.py`):
 
-| | Usual limit | With the setting |
-|---|---|---|
-| Stopped car appears 70 m ahead at 45 mph | Hits it at 12 mph | Stops 1.8 m short |
-| Car ahead brakes hard (5 m/s²) from 45 mph | Hits it at 19 mph | Stops 2.1 m short |
-| Car ahead brakes as hard as it can from 65 mph | Hits it at 44 mph | Hits it at 27 mph |
-| Stopped car appears 40 m ahead at 45 mph | Hits it at 35 mph | Hits it at 30 mph |
-| 60 stopped cars, appearing 1 to 7 s ahead | 29 hits, 17 mph on average over all | 19 hits, 11 mph |
-| Distance at which a stopped car must be seen, 45 mph | 75 m | 56 m |
-| The same at 65 mph | 145 m | 102 m |
+| | Camera only, usual limit | Camera only, with the setting | Radar reports, usual limit | Radar reports, with the setting |
+|---|---|---|---|---|
+| Stopped car appears 70 m ahead at 45 mph | Hits it at 12 mph | Stops 0.4 m short | Hits it at 12 mph | Stops 1.8 m short |
+| Car ahead stops at 3 m/s² from 45 mph | Hits it at 10 mph | Hits it at 4 mph | Stops | Stops |
+| Car ahead brakes hard (5 m/s²) from 45 mph | Hits it at 19 mph | Hits it at 9 mph | Hits it at 16 mph | Stops 1.8 m short |
+| Car ahead brakes as hard as it can from 65 mph | Hits it at 40 mph | Hits it at 25 mph | Hits it at 41 mph | Hits it at 19 mph |
+| Stopped car appears 40 m ahead at 45 mph | Hits it at 35 mph | Hits it at 30 mph | Hits it at 35 mph | Hits it at 30 mph |
+| 60 stopped cars, appearing 1 to 7 s ahead | 31 hits, 17 mph on average over all | 28 hits, 13 mph | 29 hits, 17 mph | 19 hits, 11 mph |
+| Distance at which it must be sure of a stopped car, 45 mph | 76 m | 70 m | 75 m | 56 m |
+| The same at 65 mph | 146 m | 140 m | 145 m | 102 m |
 
 It doesn't make WhiskersPilot **see** a stopped car any earlier. That is the bigger weakness, and it is still yours to cover.
 
 In the whole-stack simulation, with panda's real safety code between WhiskersPilot and the car, at 45 mph:
 
-| | Usual limit | With the setting |
-|---|---|---|
-| Stopped car appears 65 m ahead | Hit at 27 mph | Hit at 4 and 7 mph (two runs) |
-| Car ahead brakes at 6.7 m/s² | Hit at 25 to 27 mph | Hit at 7 and 11 mph (two runs) |
+| Two runs each, 2026-12-24 | Camera only, usual limit | Camera only, with the setting | Radar reports, usual limit | Radar reports, with the setting |
+|---|---|---|---|---|
+| Stopped car appears 65 m ahead | Hit at 28 mph | **Hit at 27 mph** | Hit at 26 mph | Hit at 11 and 9 mph |
+| Car ahead brakes at 6.7 m/s² | Hit at 31 mph | **Hit at 31 mph** | Hit at 26 mph | Hit at 10 and 6 mph |
+
+With the camera alone the setting brought almost nothing here. The driving model looks at drawn pictures in this simulation and judges the closing
+speed too low; on real roads it may do better, and only your drives can show it.
 
 ## What it doesn't change
 

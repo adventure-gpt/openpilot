@@ -88,6 +88,8 @@ In this order. The first needs nothing but the 3X.
    python openpilot/tools/whiskers/radar_read.py
    ```
 
+   It is part of [DAY-ZERO.md](DAY-ZERO.md#read-the-radar-first), and also says whether the radar reports the cars it sees ([RADAR.md](RADAR.md)).
+
    A long shot: if the radar can be told that the car has no factory cruise, no box would be needed. Nobody seems to have found such a
    setting. The tool only reads.
 4. **Before the box goes in:** with the ignition off for ten minutes, the resistance between those two pins at the plug, once with the

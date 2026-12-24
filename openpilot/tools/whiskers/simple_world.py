@@ -314,10 +314,10 @@ def fast_nv12(rgb: np.ndarray) -> bytes:
 
 
 class SimpleBridge(SimulatorBridge):
-  def __init__(self, sonata: bool = False, radar_wiring: str = "stock", **world):
+  def __init__(self, sonata: bool = False, radar_wiring: str = "stock", radar_points: bool = True, **world):
     super().__init__(True, False)
     self.world_args = world | {"sonata": sonata}
-    self.sonata, self.radar_wiring = sonata, radar_wiring
+    self.sonata, self.radar_wiring, self.radar_points = sonata, radar_wiring, radar_points
     self.test_run = True
 
   def spawn_world(self, q):
@@ -327,7 +327,7 @@ class SimpleBridge(SimulatorBridge):
     if self.sonata:
       from openpilot.tools.sim.bridge import common
       from openpilot.tools.whiskers.sonata_car import SonataCar
-      world.car = SonataCar(world, self.radar_wiring)
+      world.car = SonataCar(world, self.radar_wiring, radar_points=self.radar_points)
       common.SimulatedCar = lambda: world.car
     return world
 

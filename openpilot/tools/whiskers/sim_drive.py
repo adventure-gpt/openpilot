@@ -10,6 +10,11 @@ panda's real safety code between it and WhiskersPilot (sonata_car.py), or upstre
   python openpilot/tools/whiskers/sim_drive.py stopped --log /tmp/sim.log
   python openpilot/tools/whiskers/sim_drive.py revealed --strong-braking   # Stronger Emergency Braking on
   python openpilot/tools/whiskers/sim_drive.py revealed --radar gateway    # the radar and its AEB stay on
+  python openpilot/tools/whiskers/sim_drive.py revealed --radar-points off # only once: a radar that doesn't report objects
+
+Most Sonatas of this model have a radar that doesn't report the objects it sees, so WhiskersPilot follows cars by camera alone
+(docs/whiskerspilot/RADAR.md). The emergencies, revealed and panic, therefore run twice, without and with those reports. The
+other drives run without them, unless --radar-points on.
 
 This shows that the pieces work together, engage and stay engaged with driver monitoring off. It is not evidence of how
 the Sonata drives: the pictures are drawings, and the driving model learned from real video.
@@ -80,7 +85,7 @@ def write_sim_map(path: Path, one_way: bool) -> None:
   write_map(path, [(np.array(points), {"kind": "highway", "kind_detail": "trunk"} | ({"oneway": "yes"} if one_way else {}))])
 
 
-def drive(name: str, startup: float, log: Path, honda: bool = False, strong_braking: bool = False, radar: str = "stock") -> dict:
+def drive(name: str, startup: float, log: Path, honda: bool = False, strong_braking: bool = False, radar: str = "stock", points: bool = True) -> dict:
   from openpilot.tools.sim.bridge.common import QueueMessageType
   from openpilot.tools.whiskers.simple_world import Road, SimpleBridge
   scenario = SCENARIOS[name]
@@ -97,7 +102,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   if "route" in scenario:
     os.environ["BLOCK"] += ",navd,mapsd"  # simple_world.py speaks for navd
   out = open(log, "wb")
-  bridge = SimpleBridge(sonata=not honda, radar_wiring=radar,
+  bridge = SimpleBridge(sonata=not honda, radar_wiring=radar, radar_points=points,
                         **(scenario | {"road": Road(scenario["road"]), "trace": str(log.with_suffix(".trace"))}))
   manager = subprocess.Popen(["./launch_openpilot.sh"], cwd=SIM_DIR, stdout=out, stderr=subprocess.STDOUT, start_new_session=True,
                              env=os.environ | {"FINGERPRINT": "HONDA_CIVIC_2022" if honda else "HYUNDAI_SONATA"})
@@ -108,7 +113,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   model_t: list[float] = []
   alerts: list[tuple[float, str]] = []
   lanes_left: list[tuple[float, int, str]] = []  # when it changed: (seconds, lanes seen to the left, what holds the change)
-  engaged_frames = frames = lead_frames = 0
+  engaged_frames = frames = lead_frames = radar_lead_frames = 0
+  first_lead: dict | None = None
   engaged_at, down, manager_up = None, [], False
   brakes_for: Counter = Counter()  # what the planner braked for
   begin = time.monotonic()
@@ -149,7 +155,11 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
         if engaged_at is not None and process.is_alive():
           frames += 1
           engaged_frames += sm['selfdriveState'].active
-          lead_frames += sm['radarState'].leadOne.present
+          lead = sm['radarState'].leadOne
+          lead_frames += lead.present
+          radar_lead_frames += lead.present and lead.radar
+          if lead.present and first_lead is None:
+            first_lead = {"after_s": round(now - engaged_at, 1), "distance_m": round(lead.dRel, 1), "speed": round(lead.vLead, 1)}
   finally:
     process.terminate()
     os.killpg(manager.pid, signal.SIGINT)
@@ -168,7 +178,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
       ended = m.info
   return {
     "scenario": name, "engaged_after_s": round(engaged_at, 1) if engaged_at else None, "engaged_share": round(engaged_frames / frames, 3) if frames else 0.0,
-    "drive": ended, "lead_seen_share": round(lead_frames / frames, 2) if frames else 0.0,
+    "drive": ended, "lead_seen_share": round(lead_frames / frames, 2) if frames else 0.0, "first_lead": first_lead,
+    "radar_points": points, "lead_by_radar_share": round(radar_lead_frames / lead_frames, 2) if lead_frames else None,
     "model_ms_median": round(float(np.median(model_ms)), 1) if model_ms else None, "model_hz": round(len(model_ms) / max(frames / 100, 1e-6), 1),
     # the longest the car drove on an old plan, and how much of the time it did for over 0.15 s: what a busy PC does to a run
     "model_gap_max_s": round(float(np.diff(model_t).max()), 2) if len(model_t) > 1 else None,
@@ -188,6 +199,15 @@ def slow_down(rate: float) -> None:
   os.execve(sys.executable, [sys.executable, *sys.argv], env)
 
 
+def both_ways(log: Path) -> list[int]:
+  """The same drive without and with radar points, each in a process of its own"""
+  codes = []
+  for points in ("off", "on"):
+    print(f"radar points {points}:", flush=True)
+    codes.append(subprocess.run([sys.executable, *sys.argv, "--radar-points", points, "--log", str(log.with_stem(f"{log.stem}_points_{points}"))]).returncode)
+  return codes
+
+
 def main() -> int:
   p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   p.add_argument("scenario", choices=list(SCENARIOS))
@@ -197,12 +217,17 @@ def main() -> int:
   p.add_argument("--strong-braking", action="store_true", help="Stronger Emergency Braking on")
   p.add_argument("--radar", choices=("stock", "gateway", "camera"), default="stock",
                  help="how the radar is wired: with a gateway or on the camera side of the harness it and its emergency braking stay on")
+  p.add_argument("--radar-points", choices=("on", "off", "both"),
+                 help="whether the radar reports the objects it sees. If not given: both in turn for the emergencies, and off for the others")
   p.add_argument("--rate", type=float, default=1.0, help="slow motion for a busy PC, such as 0.4: see model_hz, which should be 20")
   args = p.parse_args()
   if args.rate < 1.0 and "SLOW_CLOCK_RATE" not in os.environ:
     slow_down(args.rate)
+  points = args.radar_points or ("both" if args.scenario in EMERGENCIES and not args.honda else "off")
+  if points == "both":
+    return max(both_ways(args.log))
   with OpenpilotPrefix():
-    result = drive(args.scenario, args.startup, args.log, args.honda, args.strong_braking, args.radar)
+    result = drive(args.scenario, args.startup, args.log, args.honda, args.strong_braking, args.radar, points == "on")
   print(json.dumps(result, indent=2))
   end = result["drive"]
   panda = end.get("car") or {}

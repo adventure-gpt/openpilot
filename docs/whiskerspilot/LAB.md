@@ -19,13 +19,14 @@ From the WhiskersPilot environment (`source .venv/bin/activate`):
 |---|---|---|
 | Unit tests | `python tools/test_runner.py openpilot/whiskers openpilot/selfdrive/navigation` | Fork behavior: DM off, release gate, model selection, routes, phone page, screens |
 | Upstream regression | `python openpilot/selfdrive/test/process_replay/test_processes.py` | Every control process on 16 recorded cars, including a Sonata, against upstream's own output |
-| Stopped and slow cars | `python openpilot/tools/whiskers/lead_scenarios.py` | Whether the planner avoids everything that braking can avoid, with the usual limit and with Stronger Emergency Braking |
+| Stopped and slow cars | `python openpilot/tools/whiskers/lead_scenarios.py` | Whether the planner avoids everything that braking can avoid, with the usual limit and with Stronger Emergency Braking, and with and without the radar's object reports |
+| Stopped-car scorecard | `lead_scenarios.py --scorecard --compare` | The same 32 tests at Euro NCAP and IIHS speeds every time, and what changed since the committed `scorecard.json`. After a wanted change, add `--save-reference`. See [RADAR.md](RADAR.md) |
 | panda's safety code | `bash opendbc_repo/opendbc/safety/tests/test.sh` | Every car's limits, with 100% of the lines and branches covered. Run it after any change in `opendbc_repo` |
 | Navigation, end to end | `python openpilot/tools/whiskers/nav_sim.py ...` | A trip through the real navd, mapsd and screen |
 | Model switching | `python openpilot/tools/whiskers/switch_check.py` | Switches only while disengaged |
 | Whole stack, closed loop | `. $WHISKERS_LAB/gpu.env; python openpilot/tools/whiskers/sim_drive.py curves` | All processes together; engages and stays engaged. A result only counts near `model_hz` 20 and `model_late_share` 0: a busy PC (a game, say) starves the model of pictures and the car leaves its lane. Then add `--rate 0.25`: slow motion, every clock in every process alike |
 | Lane changes, closed loop | `sim_drive.py signal`, `signal_two_way`, `signal_off`, `route` | The car changes lanes on a signal alone and for the route, and not on a two-way road or with the settings off |
-| Emergencies, closed loop | `sim_drive.py revealed`, `panic`, each with `--strong-braking` or `--radar gateway` | How hard the Sonata hits a stopped car it sees late, and how WhiskersPilot behaves while the car's own emergency braking acts |
+| Emergencies, closed loop | `sim_drive.py revealed`, `panic`, each with `--strong-braking` or `--radar gateway` | Each runs twice, with the radar's object reports off and on (`--radar-points off`, `on` or `both`; every other scenario has them off unless told). How hard the Sonata hits a stopped car it sees late, and how WhiskersPilot behaves while the car's own emergency braking acts |
 | Install | `openpilot/tools/whiskers/install_rehearsal.sh /tmp/rehearsal` | The device's own install steps against GitHub, then a clean build |
 
 `sim_drive.py` drives a simulated Sonata: real Hyundai CAN messages, with panda's real safety code between WhiskersPilot and the car. A run

@@ -1,6 +1,7 @@
 # Ideas for WhiskersPilot
 
-Written 2026-12-23. Nothing here is implemented. This is a proposal, ranked, with the evidence behind it.
+Written 2026-12-23. This is a proposal, ranked, with the evidence behind it. Since then: the desk part of ideas 1 and 2 is done, see
+[RADAR.md](RADAR.md). Nothing else here is implemented.
 
 The best find is about seeing stopped cars. Upstream's code expects the Sonata's radar to report every object it sees, and in public logs
 most Sonatas of this model don't, apparently because a setting in the radar is off when the car is sold. Without it WhiskersPilot follows
@@ -43,7 +44,7 @@ else changes.
 
 ### 1. Switch on the radar's object reports
 
-S · car · decision 1
+S · car · decision 1 · **2026-12-24: the steps are in [DAY-ZERO.md](DAY-ZERO.md#read-the-radar-first), the checks are built and tested. Waiting for the car**
 
 **What and why.** The Sonata's front radar can send up to 32 objects with measured distance and closing speed (CAN 0x500 to 0x51F, bus 1).
 openpilot uses them if they are there; if not, `radarUnavailable` is set and every car ahead is a camera estimate. In public logs, 13 of 40
@@ -67,6 +68,9 @@ the AEB gateway is built later, this has to be settled first, because both conce
 ### 2. A stopped-car scorecard, then camera and radar together
 
 M · now for the scorecard, car for the rest · overlaps with Stronger Emergency Braking, which is about how hard to brake, not how early
+
+**2026-12-24: the simulator option and the scorecard are done. Without the radar's reports the results are worse, so idea 1 is more urgent. Fusion is a
+prototype outside the car, until real drives show its false alarms. All numbers: [RADAR.md](RADAR.md).**
 
 **What and why.** Stopped cars are openpilot's best-known weak spot. In comma's own published test, a 1.0 model [stopped in time in 55 of
 186 cases](https://commaai.github.io/model_reports/c8198a2a-674c-4c0b-af1d-e7c4bb28cbf8/40960/analyse_stoplead.html). A third of those cases

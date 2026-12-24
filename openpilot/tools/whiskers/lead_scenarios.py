@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
 """Stopped and slow lead scenarios for the Sonata with openpilot longitudinal (factory AEB off).
 
-Runs the real planner (LongitudinalPlanner, its MPC and radard's lead tracking) and the real LongControl against a
-plant that brakes like the Sonata: the limit the controller and panda allow, the jerk limit openpilot sends, and the
-delay and lag measured on public logs of nine Sonatas with openpilot longitudinal. Upstream's maneuver tests assume
-perfect, instant actuation. Every scenario runs twice: with the usual 3.5 m/s^2 limit and with Stronger Emergency Braking.
+Runs the real radard, the real planner (LongitudinalPlanner and its MPC) and the real LongControl against a plant that
+brakes like the Sonata: the limit the controller and panda allow, the jerk limit openpilot sends, and the delay and lag
+measured on public logs of nine Sonatas with openpilot longitudinal. Upstream's maneuver tests assume perfect, instant
+actuation, and a radar that reports every object exactly.
 
-The lead only exists for the planner from a chosen detection distance on: noticing a stopped car late is the real
-weak spot (NHTSA PE26007), so the interesting result is how late is too late.
+Every scenario runs four ways: with the radar reporting objects and without, each with the usual 3.5 m/s^2 limit and with
+Stronger Emergency Braking. Most Sonatas of this model don't report objects (docs/whiskerspilot/RADAR.md). Then radard has only
+the camera's estimate, and that is off by as much as in public drives, see TYPICAL and POOR.
 
-  python openpilot/tools/whiskers/lead_scenarios.py            # scenarios, the detection envelope and a grid
+The camera is only sure of the lead from a chosen distance on: noticing a stopped car late is the real weak spot (NHTSA
+PE26007), so the interesting result is how late is too late.
+
+  python openpilot/tools/whiskers/lead_scenarios.py                          # everything: scorecard, scenarios, envelope, grid
+  python openpilot/tools/whiskers/lead_scenarios.py --scorecard              # only the stopped-car scorecard, half a minute
+  python openpilot/tools/whiskers/lead_scenarios.py --scorecard --compare    # and what changed since the committed reference
   python openpilot/tools/whiskers/lead_scenarios.py --json out.json
 
 This is a planner and control simulation. It does not show whether the camera or radar will see a stopped car.
@@ -19,10 +25,12 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import deque
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -34,7 +42,7 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
-from openpilot.selfdrive.controls.radard import RADAR_TO_CAMERA, KalmanParams, Track
+from openpilot.selfdrive.controls.radard import RADAR_TO_CAMERA, RadarD
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
 GAS_JERK = 3.0         # m/s^3, the limits openpilot sends the car in SCC14
@@ -43,6 +51,27 @@ BRAKE_LAG = 0.4        # s, first-order response. With the 0.1 s left of CarPara
 CRASH_GAP = 0.4        # m, as in upstream's maneuver tests
 MPH = CV.MPH_TO_MS
 SUBSTEPS = round(DT_MDL / DT_CTRL)
+RADAR_RANGE = 150.0    # m, as in sonata_car.py. In public Sonata logs the radar first reports a standing car anywhere from 179 m down to 15 m
+STANDS_FOR = 2.0       # s, after which a car behind a parked one isn't going to move again
+
+
+@dataclass(frozen=True)
+class Camera:
+  """What the camera makes of the car ahead, next to the truth."""
+  distance: float = 1.0            # share of the real distance, when closing in fast
+  closing: float = 1.0             # share of the real closing speed, when closing in fast
+  braking: float = 1.0             # share of the other car's real acceleration
+  ramp: float = 0.0                # s, from the first hint to certainty. 0: sure at once
+
+
+EXACT = Camera()
+FAST = 8.0  # m/s. Below this closing speed the errors in distance and speed shrink with it, to nothing at a standstill
+# The camera's estimate against radar, in the 20 of comma's public test drives (opendbc's routes) that have both, with models older than this
+# fork's. Closing in fast, it had the distance right in the middle and one time in ten 10% or more too far. It took the other car to be faster
+# than it was, by 9 to 19% of the closing speed on four drives and 58% on a fifth. Behind a standing car, below 4 m/s, it was right to about
+# 0.3 m and 0.3 m/s. Of a car that braked it saw 33 and 45% of the braking (two drives).
+TYPICAL = Camera(distance=1.00, closing=0.85, braking=0.40)
+POOR = Camera(distance=1.10, closing=0.80, braking=0.40)
 
 
 @dataclass
@@ -51,7 +80,8 @@ class Scenario:
   ego: float                       # m/s
   gap: float                       # m, initial, bumper to bumper
   lead: list[tuple[float, float]]  # (time, speed) breakpoints
-  detect: float = 1e9              # m, the lead is unknown to the planner beyond this gap
+  detect: float = 1e9              # m, the camera isn't sure of the lead beyond this gap
+  radar_detect: float | None = None  # m, nor does the radar report it beyond this one. None: the same, as behind other traffic
   duration: float = 30.0
   personality: int = 1             # log.LongitudinalPersonality: aggressive 0, standard 1, relaxed 2
 
@@ -66,6 +96,7 @@ class Result:
   min_ttc: float
   stopped_gap: float | None = None
   hard_braking: bool = False       # whether braking beyond the usual limit was asked for
+  warning_ttc: float | None = None  # s to the impact when "BRAKE!" came on
   trace: list = field(default_factory=list, repr=False)
 
 
@@ -77,15 +108,34 @@ def sonata(strong: bool = False) -> car.CarParams:
   return CP
 
 
-def simulate(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG) -> Result:
+class Messages(dict):
+  """The parts of a SubMaster that radard and the planner use, with real messages in it"""
+
+  def __init__(self):
+    super().__init__()
+    self.seen, self.recv_frame, self.logMonoTime = defaultdict(lambda: True), Counter(), Counter()
+
+  def all_checks(self) -> bool:
+    return True
+
+  def receive(self, **messages) -> None:
+    self.update(messages)
+    self.recv_frame.update(messages.keys())
+
+
+def simulate(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG, points: bool = True, camera: Camera = TYPICAL, early=None) -> Result:
+  """points: whether the radar reports objects. The camera is the same either way: with them radard takes the distance and speed from the radar.
+  early: an EarlySlowdown to try out. It isn't part of WhiskersPilot, see openpilot/whiskers/early_slowdown.py."""
   CP = CP or sonata()
-  planner, control = LongitudinalPlanner(CP, init_v=s.ego), LongControl(CP)
+  planner, control, radard = LongitudinalPlanner(CP, init_v=s.ego), LongControl(CP), RadarD(CP.radarDelay)
+  sm: Any = Messages()
   lead_t, lead_v = zip(*s.lead, strict=True)
-  track = None
   x, v, a, command = 0.0, s.ego, 0.0, 0.0
   x_lead = s.gap
   delay = deque([0.0] * max(1, round((CP.longitudinalActuatorDelay - brake_lag) / DT_CTRL)))
-  seen = hard_braking = False
+  hinted_at = hard_braking = warning_ttc = None
+  radar_sees, stood = False, 0.0
+  radar_detect = min(s.detect if s.radar_detect is None else s.radar_detect, RADAR_RANGE)
   limits = min_accel(CP), CarControllerParams.ACCEL_MAX
   min_gap, max_brake, min_ttc, trace = s.gap, 0.0, float('inf'), []
   steps_ahead = np.array(ModelConstants.LEAD_T_IDXS)
@@ -94,26 +144,40 @@ def simulate(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG) -> Result:
     t = step * DT_MDL
     v_lead = float(np.interp(t, lead_t, lead_v))
     gap = x_lead - x
-    seen = seen or gap <= s.detect
-    radar, model = log.RadarState(), log.ModelDataV2()
-    if seen:
-      if track is None:
-        track = Track(0, v_lead, KalmanParams(DT_MDL))
-      track.update(max(gap, 0.0), 0.0, v_lead - v, v_lead)
-      lead = log.RadarState.LeadData(**(track.get_RadarState(1.0) | {'present': True}))
-      radar.leadOne = radar.leadTwo = lead
+    if hinted_at is None and gap <= s.detect:
+      hinted_at = t
+    certainty = 0.0 if hinted_at is None else min((t - hinted_at) / camera.ramp, 1.0) if camera.ramp > 0 else 1.0
+
+    model, radar = log.ModelDataV2(), car.RadarData()
+    # what the camera sees
+    fast = min(max(v - v_lead, 0.0) / FAST, 1.0)
+    distance = max(gap, 0.0) * (1 + (camera.distance - 1) * fast)
+    v_seen = v_lead + (1 - camera.closing) * fast * max(v - v_lead, 0.0)
+    a_seen = camera.braking * float(np.interp(t + DT_MDL, lead_t, lead_v) - v_lead) / DT_MDL
+    future_v = np.maximum(v_seen + a_seen * steps_ahead, 0.0)
+    future_x = distance + RADAR_TO_CAMERA + np.concatenate(([0.0], np.cumsum(np.diff(steps_ahead) * (future_v[1:] + future_v[:-1]) / 2)))
     for j, m in enumerate(model.init('leadsV3', len(ModelConstants.LEAD_T_OFFSETS))):
-      m.prob, m.probTime, m.t = (1.0 if seen else 0.0), ModelConstants.LEAD_T_OFFSETS[j], ModelConstants.LEAD_T_IDXS
-      future_v = np.interp(t + steps_ahead, lead_t, lead_v)
-      horizons = [np.linspace(0, h, 20) for h in steps_ahead]
-      m.x = [gap + RADAR_TO_CAMERA + float(np.trapezoid(np.interp(t + h, lead_t, lead_v), h)) for h in horizons]
-      m.v, m.a = future_v.tolist(), [0.0] * len(steps_ahead)
+      m.prob, m.probTime, m.t = certainty, ModelConstants.LEAD_T_OFFSETS[j], ModelConstants.LEAD_T_IDXS
+      m.x, m.y, m.v = future_x.tolist(), [0.0] * len(steps_ahead), future_v.tolist()
+      m.a = np.where(future_v > 0.0, a_seen, 0.0).tolist()
+      m.xStd, m.yStd, m.vStd = [max(0.05 * gap, 0.5)] * len(steps_ahead), [0.5] * len(steps_ahead), [1.0] * len(steps_ahead)
     # the end-to-end model is assumed not to brake for the lead at all: the lead policy alone has to handle it
     model.action.desiredAcceleration = float(a + 0.5)
-    planner.update({
-      'radarState': radar, 'modelV2': model, 'carState': car.CarState(vEgo=v, aEgo=a, standstill=v < 0.01, vCruise=float(s.ego * CV.MS_TO_KPH)),
-      'controlsState': log.ControlsState(longControlState=control.long_control_state), 'selfdriveState': log.SelfdriveState(personality=s.personality),
-      'vehicleParameters': log.VehicleParameters()})
+
+    radar_sees = radar_sees or gap <= radar_detect
+    if points and radar_sees:
+      radar.points = [car.RadarData.RadarPoint(trackId=1, dRel=float(max(gap, 0.0)), yRel=0.0, vRel=float(v_lead - v))]
+
+    sm.receive(modelV2=model, carState=car.CarState(vEgo=v, aEgo=a, standstill=v < 0.01, vCruise=float(s.ego * CV.MS_TO_KPH)),
+               controlsState=log.ControlsState(longControlState=control.long_control_state),
+               selfdriveState=log.SelfdriveState(personality=s.personality), vehicleParameters=log.VehicleParameters())
+    radard.update(sm, radar)
+    sm.receive(radarState=radard.radar_state)
+    planner.update(sm)
+    if early is not None:
+      slowdown = early.update(v, radard.tracks.values(), model)
+      if slowdown is not None:
+        planner.output_a_target = min(planner.output_a_target, slowdown)
 
     hard_braking = hard_braking or planner.hard_brake.active
 
@@ -133,10 +197,15 @@ def simulate(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG) -> Result:
     min_gap, max_brake = min(min_gap, gap), min(max_brake, a)
     if closing > 0.5:
       min_ttc = min(min_ttc, max(gap, 0.0) / closing)
+      if planner.fcw and warning_ttc is None:
+        warning_ttc = max(gap, 0.0) / closing
     trace.append((t, gap, v, v_lead, a, float(planner.output_a_target)))
     if gap < CRASH_GAP:
-      return Result(s.name, True, max(closing, 0.0) / MPH, gap, max_brake, 0.0, None, hard_braking, trace)
-  return Result(s.name, False, 0.0, min_gap, max_brake, min_ttc, gap if v < 0.1 else None, hard_braking, trace)
+      return Result(s.name, True, max(closing, 0.0) / MPH, gap, max_brake, 0.0, None, bool(hard_braking), warning_ttc, trace)
+    stood = stood + DT_MDL if v < 0.01 and v_lead == 0.0 and t >= lead_t[-1] else 0.0
+    if stood > STANDS_FOR:
+      break
+  return Result(s.name, False, 0.0, min_gap, max_brake, min_ttc, gap if v < 0.1 else None, bool(hard_braking), warning_ttc, trace)
 
 
 def scenarios() -> list[Scenario]:
@@ -180,13 +249,13 @@ def avoidable(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG) -> bool:
   return True
 
 
-def required_distance(ego: float, lead: float, CP=None, brake_lag: float = BRAKE_LAG) -> float:
-  """The shortest detection distance (m) that still avoids a collision."""
+def required_distance(ego: float, lead: float, CP=None, brake_lag: float = BRAKE_LAG, points: bool = True) -> float:
+  """The shortest distance (m) at which the camera has to be sure of the car to still avoid a collision."""
   CP = CP or sonata()
   low, high = 2.0, 400.0
   while high - low > 1.0:
     mid = (low + high) / 2
-    if simulate(Scenario("", ego, mid, [(0, lead)]), CP, brake_lag).collided:
+    if simulate(Scenario("", ego, mid, [(0, lead)]), CP, brake_lag, points).collided:
       low = mid
     else:
       high = mid
@@ -208,67 +277,175 @@ def grid() -> list[Scenario]:
           for mph in (25, 35, 45, 55, 65) for gap in range(10, 201, 10) if 1.0 <= gap / (mph * MPH) <= 7.0]
 
 
-def _scenario(job: tuple[Scenario, bool]) -> tuple[Result, bool]:
-  s, strong = job
+# The stopped-car scorecard: the same inputs every time, so that two versions can be compared.
+# Speeds: Euro NCAP's stationary car (CCRs, Crash Avoidance Frontal Collisions v1.2), 10 to 80 km/h, and IIHS's (FCP 2.0), 50, 60 and 70 km/h,
+# all with the car straight ahead. The protocols let the car see the target from far away. When the camera is sure of it isn't known for
+# this car, so it is part of the inputs: IIHS's test run starts 5.4 s ahead of the target.
+CARD_KPH = (10, 20, 30, 40, 50, 60, 70, 80)
+IIHS_KPH = (50, 60, 70)
+IIHS_WARNING = 2.1               # s before the impact, the latest that counts
+CARD_SURE = (5.0, 4.0, 3.0, 2.0)  # s before the impact when the camera becomes sure of the car
+SETUPS = tuple((points, strong) for points in (False, True) for strong in (False, True))  # radar points, Stronger Emergency Braking
+SETUP_NAMES = {(points, strong): f"{'radar points' if points else 'camera only'}, {'stronger' if strong else 'usual limit'}" for points, strong in SETUPS}
+REFERENCE = Path(__file__).with_name("scorecard.json")
+
+
+def card_scenario(kph: int, sure: float) -> Scenario:
+  v = kph * CV.KPH_TO_MS
+  return Scenario(f"{kph} km/h, sure {sure:.0f} s ahead", v, v * (sure + 1.0), [(0, 0)], detect=v * sure, radar_detect=RADAR_RANGE)
+
+
+def ncap_points(kph: int, impact_mph: float) -> float:
+  """The share of the points Euro NCAP gives for an impact at this speed (figure 5-1 and the colors' values)."""
+  worst = 1 if kph <= 20 else 2 if kph == 30 else 3 if kph == 40 else 4  # how many bands of 10 km/h still earn something
+  impact = impact_mph * MPH * CV.MS_TO_KPH
+  if impact <= 0.0:
+    return 1.0
+  band = int(np.ceil(impact / 10.0))
+  return 0.25 * (worst - band) if band < worst else 0.0
+
+
+def _card(job: tuple[int, float, bool, bool, Camera]) -> dict:
+  kph, sure, points, strong, camera = job
+  r = simulate(card_scenario(kph, sure), sonata(strong), points=points, camera=camera)
+  return {"impact_mph": round(r.impact_mph, 1), "closest_m": round(r.min_gap, 1), "hardest": round(-r.max_brake, 1),
+          "warning_s": None if r.warning_ttc is None else round(r.warning_ttc, 1)}
+
+
+def scorecard(run: Callable) -> dict:
+  """run: a map() over jobs. {setup: {"km/h, seconds": result}}, with the typical camera, and the camera-only ones again with a poor one."""
+  setups = [(SETUP_NAMES[p, s], p, s, TYPICAL) for p, s in SETUPS] + [(f"{SETUP_NAMES[p, s]}, poor camera", p, s, POOR) for p, s in SETUPS if not p]
+  jobs = [(name, kph, sure, points, strong, camera) for name, points, strong, camera in setups for kph in CARD_KPH for sure in CARD_SURE]
+  card: dict = defaultdict(dict)
+  for (name, kph, sure, *_), result in zip(jobs, run(_card, [j[1:] for j in jobs]), strict=True):
+    card[name][f"{kph}, {sure:.0f}"] = result
+  return dict(card)
+
+
+def card_totals(cells: dict) -> dict:
+  tests = [(int(k.split(",")[0]), r) for k, r in cells.items()]
+  iihs = [r for kph, r in tests if kph in IIHS_KPH]
+  return {"hits": sum(r["impact_mph"] > 0 for _, r in tests), "tests": len(tests),
+          "mean_impact_mph": round(float(np.mean([r["impact_mph"] for _, r in tests])), 1),
+          "ncap_share": round(float(np.mean([ncap_points(kph, r["impact_mph"]) for kph, r in tests])), 2),
+          "iihs_warned": sum(r["warning_s"] is not None and r["warning_s"] >= IIHS_WARNING for r in iihs), "iihs_tests": len(iihs)}
+
+
+def print_scorecard(card: dict) -> None:
+  names = [SETUP_NAMES[setup] for setup in SETUPS]
+  print("Stopped-car scorecard: impact speed in mph, - when the car stops in time")
+  print(f"In each column, the camera is sure of the stopped car {', '.join(f'{s:.0f}' for s in CARD_SURE)} s before the impact")
+  print(f"{'':20s}" + "".join(f"{n:28s}" for n in names))
+  for kph in CARD_KPH:
+    row = f"{kph} km/h ({kph * CV.KPH_TO_MS / MPH:.0f} mph){' *' if kph in IIHS_KPH else ''}"
+    cells = [[card[n][f"{kph}, {s:.0f}"]["impact_mph"] for s in CARD_SURE] for n in names]
+    print(f"{row:20s}" + "".join(f"{''.join(f'{c:4.0f} ' if c else '   - ' for c in cell):28s}" for cell in cells))
+  print("* also IIHS's speeds\n")
+  for name, cells in card.items():
+    t = card_totals(cells)
+    print(f"{name:40s} hits {t['hits']:2d} of {t['tests']}, mean impact {t['mean_impact_mph']:4.1f} mph, {t['ncap_share']:.0%} of Euro NCAP's points, " +
+          f"warns {IIHS_WARNING} s ahead in {t['iihs_warned']} of {t['iihs_tests']} at IIHS's speeds")
+
+
+def load_card(path: Path = REFERENCE) -> dict:
+  """From the committed reference, one line for each test, or from a --json file"""
+  data = json.loads(path.read_text())
+  if "scorecard" in data:
+    return data["scorecard"]
+  card: dict = defaultdict(dict)
+  for key, r in data.items():
+    name, test = key.split("|")
+    card[name][test] = r
+  return dict(card)
+
+
+def compare_cards(old: dict, new: dict) -> list[tuple[str, str, float, float]]:
+  """(setup, test, impact before, impact now) where the impact speed differs by more than rounding"""
+  return [(name, test, before, now) for name, cells in new.items() for test, r in cells.items()
+          if abs((now := r["impact_mph"]) - (before := old.get(name, {}).get(test, r)["impact_mph"])) > 0.15]
+
+
+def _scenario(job: tuple[Scenario, tuple[bool, bool]]) -> tuple[Result, bool]:
+  s, (points, strong) = job
   CP = sonata(strong)
-  r = simulate(s, CP)
+  r = simulate(s, CP, points=points)
   return r, r.collided and not avoidable(s, CP)
 
 
-def _envelope(job: tuple[int, bool]) -> tuple[float, float]:
-  mph, strong = job
+def _envelope(job: tuple[int, tuple[bool, bool]]) -> tuple[float, float]:
+  mph, (points, strong) = job
   CP = sonata(strong)
-  return required_distance(mph * MPH, 0.0, CP), physical_minimum(mph * MPH, 0.0, CP)
+  return required_distance(mph * MPH, 0.0, CP, points=points), physical_minimum(mph * MPH, 0.0, CP)
 
 
 def main() -> int:
   p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+  p.add_argument("--scorecard", action="store_true", help="only the stopped-car scorecard")
+  p.add_argument("--compare", nargs="?", type=Path, const=REFERENCE, help="show what changed since this --json file, or since the committed reference")
+  p.add_argument("--save-reference", action="store_true", help="make this scorecard the committed reference")
   p.add_argument("--json")
   p.add_argument("--jobs", type=int, default=8)
   args = p.parse_args()
-  limits = [min_accel(sonata(strong)) for strong in (False, True)]
   CP = sonata()
-  print(f"Sonata: usual braking limit {limits[0]} m/s^2, with Stronger Emergency Braking {limits[1]} m/s^2, " +
+  print(f"Sonata: usual braking limit {min_accel(CP)} m/s^2, with Stronger Emergency Braking {min_accel(sonata(True))} m/s^2, " +
         f"{CP.longitudinalActuatorDelay:.2f} s until the brakes answer\n")
+  out: dict = {}
+  failed = 0
 
   with ProcessPoolExecutor(args.jobs) as pool:
-    def both(f: Callable, items: list) -> list[tuple]:
-      out = list(pool.map(f, [(item, strong) for item in items for strong in (False, True)]))
-      return list(zip(out[::2], out[1::2], strict=True))
+    def every_way(f: Callable, items: list) -> list[tuple]:
+      results = list(pool.map(f, [(item, setup) for item in items for setup in SETUPS]))
+      return [tuple(results[i:i + len(SETUPS)]) for i in range(0, len(results), len(SETUPS))]
 
-    results, failed = both(_scenario, scenarios()), 0
-    print(f"{'':66s} {'usual limit':34s} stronger")
-    for pair in results:
-      cells = []
-      for r, unavoidable in pair:
-        failed += r.collided and not unavoidable
-        note = "" if not r.collided else " (unavoidable)" if unavoidable else " <-- AVOIDABLE"
-        cells.append((f"HITS at {r.impact_mph:.0f} mph{note}" if r.collided else f"ok, closest {r.min_gap:.1f} m") + f", {-r.max_brake:.1f}")
-      print(f"{pair[0][0].scenario:66s} {cells[0]:34s} {cells[1]}")
+    card = out["scorecard"] = scorecard(pool.map)
+    print_scorecard(card)
+    if args.compare is not None:
+      changes = compare_cards(load_card(args.compare), card)
+      total = sum(map(len, card.values()))
+      print(f"\nSince {args.compare.name}: " + ("nothing changed" if not changes else f"{len(changes)} of {total} impact speeds changed"))
+      for name, test, before, now in changes:
+        print(f"  {name}: {test} s: {before:.1f} -> {now:.1f} mph")
+    if args.save_reference:
+      lines = [f"  {json.dumps(name + '|' + test)}: {json.dumps(r)}" for name, cells in card.items() for test, r in cells.items()]
+      REFERENCE.write_text("{\n" + ",\n".join(lines) + "\n}\n")
 
-    print("\nHow far away a stopped car has to be seen for the car to stop in time (in brackets: immediate full braking):")
-    envelope, speeds = [], (25, 35, 45, 55, 65, 75)
-    for mph, (usual, strong) in zip(speeds, both(_envelope, list(speeds)), strict=True):
-      envelope.append({"mph": mph, "needed_m": [round(usual[0], 1), round(strong[0], 1)],
-                       "physical_minimum_m": [round(usual[1], 1), round(strong[1], 1)]})
-      print(f"  {mph} mph: {usual[0]:4.0f} m ({usual[1]:.0f})   stronger {strong[0]:4.0f} m ({strong[1]:.0f})")
+    if not args.scorecard:
+      results = every_way(_scenario, scenarios())
+      print(f"\n{'':66s} " + "".join(f"{SETUP_NAMES[setup]:36s}" for setup in SETUPS))
+      for ways in results:
+        cells = []
+        for (points, _), (r, unavoidable) in zip(SETUPS, ways, strict=True):
+          failed += points and r.collided and not unavoidable
+          note = "" if not r.collided else " (unavoidable)" if unavoidable else " <-- AVOIDABLE"
+          cells.append((f"HITS at {r.impact_mph:.0f} mph{note}" if r.collided else f"ok, closest {r.min_gap:.1f} m") + f", {-r.max_brake:.1f}")
+        print(f"{ways[0][0].scenario:66s} " + "".join(f"{c:36s}" for c in cells))
 
-    cells = both(_scenario, grid())
-    totals = [{"hits": sum(c[i][0].collided for c in cells), "mean_impact_mph": round(float(np.mean([c[i][0].impact_mph for c in cells])), 1)}
-              for i in (0, 1)]
-    worse = [c[0][0].scenario for c in cells if c[1][0].impact_mph > c[0][0].impact_mph + 0.5]
-    print(f"\nA stopped car that comes into view 1 to 7 s ahead, {len(cells)} speeds and distances (impact speeds averaged over all):")
-    for t, label in zip(totals, ("the usual limit", "stronger braking"), strict=True):
-      print(f"  {label} hits {t['hits']}, mean impact {t['mean_impact_mph']} mph")
-    print("Worse with stronger braking: " + (", ".join(worse) or "none"))
-    failed += len(worse)
+      print("\nHow far away the camera has to be sure of a stopped car for the car to stop in time (in brackets: immediate full braking):")
+      print(f"{'':10s}" + "".join(f"{SETUP_NAMES[setup]:28s}" for setup in SETUPS))
+      envelope, speeds = [], (25, 35, 45, 55, 65, 75)
+      for mph, ways in zip(speeds, every_way(_envelope, list(speeds)), strict=True):
+        envelope.append({"mph": mph, "needed_m": [round(w[0], 1) for w in ways],
+                         "physical_minimum_m": [round(w[1], 1) for w in ways]})
+        print(f"  {mph} mph  " + "".join(f"{f'{w[0]:4.0f} m ({w[1]:.0f})':28s}" for w in ways))
+
+      cells = every_way(_scenario, grid())
+      totals = [{"hits": sum(c[i][0].collided for c in cells), "mean_impact_mph": round(float(np.mean([c[i][0].impact_mph for c in cells])), 1)}
+                for i in range(len(SETUPS))]
+      print(f"\nA stopped car that comes into view 1 to 7 s ahead, {len(cells)} speeds and distances (impact speeds averaged over all):")
+      for t, setup in zip(totals, SETUPS, strict=True):
+        print(f"  {SETUP_NAMES[setup]}: hits {t['hits']}, mean impact {t['mean_impact_mph']} mph")
+      worse = [f"{c[i][0].scenario} ({'radar points' if SETUPS[i][0] else 'camera only'})" for c in cells for i in (0, 2)
+               if c[i + 1][0].impact_mph > c[i][0].impact_mph + 0.5]
+      print("Worse with stronger braking: " + (", ".join(worse) or "none"))
+      failed += len(worse)
+
+      def plain(r: Result) -> dict:
+        return {k: v for k, v in asdict(r).items() if k != 'trace'}
+      out |= {"setups": [SETUP_NAMES[setup] for setup in SETUPS], "scenarios": [[plain(r) for r, _ in ways] for ways in results], "envelope": envelope,
+              "grid": [[plain(r) for r, _ in ways] for ways in cells], "grid_totals": totals}
 
   if args.json:
-    def plain(r: Result) -> dict:
-      return {k: v for k, v in asdict(r).items() if k != 'trace'}
-    with open(args.json, 'w') as f:
-      json.dump({"scenarios": [[plain(r) for r, _ in pair] for pair in results], "envelope": envelope, "grid": [[plain(r) for r, _ in c] for c in cells],
-                 "grid_totals": totals}, f, indent=2)
+    Path(args.json).write_text(json.dumps(out, indent=2))
   return 1 if failed else 0
 
 

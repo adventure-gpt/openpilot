@@ -70,6 +70,12 @@ class TestAebCheck(unittest.TestCase):
       verdict = self.check(lambda t, can=can: can(t) + [(TCS13, bytes(8), 0)]).verdict()
       self.assertTrue(verdict.startswith("PROBLEM") and what in verdict, verdict)
 
+  def test_radar_points(self):
+    points, on = (0x500, bytes(8), 1), (FCA11, FCA11_ON, 0)
+    for can, words in ((lambda t: [on], "reports objects: no"), (lambda t: [on, points], "reports objects: yes, 50"),
+                       (lambda t: [on, (0x500, bytes(8), 0)], "reports objects: no")):
+      self.assertIn(words, aeb_check.text(self.check(can)))
+
   def test_events_and_garbled_messages(self):
     r = self.check(lambda t: [(FCA11, FCA11_ON if t < 5 else FCA11_WARNS if t < 6 else FCA11_BRAKES if t < 7 else FCA11_ON, 0),
                               (INTERCEPTOR, bytes([0xFF]) + bytes(7) if t in (1.0, 6.5) else bytes(8), 0)])

@@ -1,0 +1,128 @@
+# The radar's object reports, and stopped cars
+
+Written 2026-12-24. Everything here comes from simulation and public logs. Nothing has been tried on Bryan's Sonata.
+
+**In short.** The Sonata's radar can report the cars it sees, but on most cars like ours that is switched off. Then WhiskersPilot judges
+distance by camera alone, and **Stronger Emergency Braking loses most of its value**: it brakes later and less hard than it could. So reading
+that setting is the first thing to do with the car, and until it is known, the "camera only" numbers below are the ones that count.
+
+## Is it on?
+
+- In public logs, 13 of 40 cars of our platform report objects (CAN 0x500 to 0x51F, bus 1). The same part numbers and firmware appear in both
+  groups, so it is most likely a setting and not a different radar.
+- `radar_read.py` reads the setting (0x0142) and says ON, OFF or UNKNOWN. It changes nothing on the car.
+- `aeb_check.py` says for any drive whether objects were reported.
+
+The steps are in [DAY-ZERO.md](DAY-ZERO.md#read-the-radar-first).
+
+## Switching it on
+
+Upstream's script `tools/scripts/car/hyundai_enable_radar_points.py` does it. It knows 11 radars, two of them Sonata 99110-L0000. Three
+things about it, checked in the code and against a simulated radar in `test_radar_points.py`:
+
+- **It writes first and checks afterwards.** If the old value isn't the factory one, it says "aborted", but the new value is already written.
+- `--default` writes the factory value from its own list, not the value that was there before.
+- It refuses a radar that isn't on its list. Don't add ours to the list to get around that.
+
+That is why `radar_read.py` comes first: it says whether the script may be used, and it never overwrites the file with the original values.
+
+What it could do to the car's own emergency braking isn't known; the script itself warns that AEB "might be affected". The setting stays in the
+car, also without the 3X. It also wakes an upstream rule that isn't used without points: below 4 m/s (9 mph), an object within 25 m counts
+even if the camera doesn't see it.
+
+## The scorecard
+
+`python openpilot/tools/whiskers/lead_scenarios.py --scorecard` runs the same 32 tests every time: a stopped car at the speeds of Euro NCAP
+(10 to 80 km/h), with the camera sure of it 5, 4, 3 or 2 seconds before impact. IIHS uses 50, 60 and 70 km/h and wants a warning at least 2.1 s
+ahead. `--compare` shows what a change did, against the committed `scorecard.json`; `--save-reference` replaces that file.
+
+These are not Euro NCAP or IIHS ratings. Their speeds, impact bands and warning time are used; how early the camera is sure is the test's
+input, because nobody has measured it on this car. A dash means it stops.
+
+Impact in mph, with the camera sure 5 / 4 / 3 / 2 s ahead:
+
+| km/h (mph) | Camera only, usual limit | Camera only, stronger | Radar points, usual limit | Radar points, stronger |
+|---|---|---|---|---|
+| 10 (6) | - / - / - / - | - / - / - / - | - / - / - / - | - / - / - / - |
+| 20 (12) | - / - / - / 3 | - / - / - / - | - / - / - / - | - / - / - / - |
+| 30 (19) | - / - / - / 8 | - / - / - / - | - / - / - / 5 | - / - / - / - |
+| 40 (25) | - / - / - / 13 | - / - / - / 3 | - / - / - / 13 | - / - / - / 3 |
+| 50 (31) | - / - / 4 / 21 | - / - / - / 16 | - / - / - / 20 | - / - / - / 15 |
+| 60 (37) | - / - / 12 / 27 | - / - / - / 21 | - / - / 12 / 27 | - / - / - / 21 |
+| 70 (43) | - / - / 21 / 34 | - / - / 8 / 29 | - / - / 21 / 34 | - / - / - / 29 |
+| 80 (50) | - / 7 / 28 / 39 | - / - / 12 / 35 | - / 3 / 28 / 39 | - / - / - / 35 |
+
+| | Hits, of 32 | Mean impact over all | Euro NCAP's points for these impacts | Warned 2.1 s ahead, of 12 |
+|---|---|---|---|---|
+| Camera only, usual limit | 12 | 6.8 mph | 68% | 0 |
+| Camera only, stronger | 7 | 3.9 mph | 84% | 1 |
+| Radar points, usual limit | 10 | 6.3 mph | 73% | 1 |
+| Radar points, stronger | 5 | 3.2 mph | 87% | 3 |
+| Poor camera, usual limit | 23 | 9.1 mph | 51% | 0 |
+| Poor camera, stronger | 14 | 5.9 mph | 70% | 0 |
+
+The warning counted is WhiskersPilot's own. It rarely comes early, because it is made for the moment when braking isn't enough.
+
+## The whole stack, both ways
+
+`sim_drive.py`, 45 mph, the real driving model looking at drawn pictures, panda's safety code in between. Impact speeds, two runs each, all at
+20 Hz with no late frames, and nothing blocked by panda:
+
+| | Camera only | Radar points |
+|---|---|---|
+| Stopped car appears 65 m ahead, usual limit | 28 and 28 mph | 26 and 26 mph |
+| The same, stronger | **27 and 27 mph** | 11 and 9 mph |
+| Car ahead brakes at 6.7 m/s², usual limit | 31 and 31 mph | 26 and 26 mph |
+| The same, stronger | **31 and 31 mph** | 10 and 6 mph |
+
+This is worse for camera only than the scorecard. In these drawn pictures the model judges the closing speed too low, so stronger
+braking steps in late and never asks for more than 4.5 of its 6 m/s². A drawn car isn't a real one: how good the camera is on real roads is what
+Bryan's drives have to show. A stopped car seen from far away, a stopping car, following and curves were run without points and went well.
+
+## How the simulated camera was made
+
+20 public one-minute drives with radar points, camera compared with radar. They are from older driving models:
+
+- Distance: up to about 10% too far in one case of ten.
+- Closing speed: wrong by 9 to 19% on four drives, by 58% on a fifth.
+- How hard the car ahead brakes: 33 and 45% of the real value, on the only two drives that show it.
+
+"Typical" is 0% on distance, 15% too little closing speed and 40% of the braking; "poor" is 10%, 20% and 40%. The braking share rests on two drives,
+and results in which the car ahead brakes depend on it. The simulator assumes that the driving model's own plan doesn't help.
+
+## Camera and radar together: a prototype, not in the car
+
+`openpilot/whiskers/early_slowdown.py`. radard ignores a radar object until the camera is more than 50% sure of a car. The prototype lets a
+standing object start a slight slowdown from 25%, if the radar has had it in the path for a second, the camera's distance fits, and the camera
+also sees something slow.
+
+**The radar alone never brakes.** A false alarm is limited: at most 1.5 m/s² for 1.5 s (under 5 mph), once per object. After that the camera has to be sure.
+
+What it would bring depends on how slowly the camera becomes sure, and that is known from one real approach only. In the 32 tests:
+
+| Certainty from 0 to 100% in | Hits, usual limit | Mean impact | Hits, stronger | Mean impact |
+|---|---|---|---|---|
+| 1 s | 11 to 11 | 6.7 to 6.3 mph | 5 to 4 | 3.4 to 3.0 mph |
+| 2 s | 11 to 9 | 6.7 to 5.4 mph | 5 to 4 | 3.4 to 2.8 mph |
+| 3.5 s | 11 to 8 | 6.7 to 4.5 mph | 6 to 4 | 4.3 to 2.8 mph |
+
+**False objects.** In 3.8 hours of public Sonata driving above 8 m/s, the radar had 324 standing objects in the car's path for a second or more. The car
+stopped behind 19, slowed a lot for 23, and drove past 282: **74 an hour**. Braking for the radar alone would be unusable.
+In drives of two other cars, the radar also had a standing object in the path while the camera was sure of a car driving further on. That is why the
+prototype requires the camera to see something slow too.
+
+**Why it isn't in the car.** Over the 20 public drives that have both camera and radar (14 minutes above 8 m/s, 14 standing objects) it never
+stepped in: no false alarm, but no true one either. That is far too little to know its false alarms. A test makes sure no car process uses it.
+
+## What only the car can answer
+
+1. Whether its radar reports objects, and whether upstream's script knows it.
+2. Whether switching them on leaves the car's own emergency braking alone.
+3. How early the camera is sure of a real stopped car, and how well it judges closing speed and braking.
+4. The prototype's false alarms. With points on, a few hours of ordinary driving answer 3 and 4 (full logs, `rlog`):
+
+   ```
+   python openpilot/tools/whiskers/radar_check.py <the log files>
+   ```
+
+   Worth putting in the car only if it has practically no false alarms in ten hours or more, and gains half a second or so when it is right.

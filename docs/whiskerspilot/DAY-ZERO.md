@@ -80,6 +80,32 @@ Ignition on, parked, brake held:
 - [ ] Settings, Whiskers, Driving, Route Model says **Ready**. Anything else is the reason it isn't; the car still drives on the
       stock model.
 
+### Read the radar first
+
+Five minutes, before the first drive. It changes nothing on the car. Parked, **ignition on, engine off** (press start twice without the brake):
+
+1. On the PC:
+
+   ```
+   ssh -i C:\Users\brobb\.ssh\whiskerspilot_3x comma@<address>
+   tmux kill-session -t comma
+   cd /data/openpilot && python openpilot/tools/whiskers/radar_read.py
+   ```
+
+2. **Save the original values.** They are in `/data/radar_settings.json`, which a factory reset erases. In a second window on the PC:
+
+   ```
+   scp -i C:\Users\brobb\.ssh\whiskerspilot_3x comma@<address>:/data/radar_settings.json C:\Users\brobb\Documents\radar_settings_original.json
+   ```
+
+3. Send Claude the last line. It says whether the radar reports the cars it sees: **ON**, **OFF** or **UNKNOWN**.
+4. Restart the 3X (`sudo reboot`).
+
+- [ ] The file is on the PC.
+- [ ] No new warning light on the dash.
+
+**Don't change the setting now**, whatever it says. Drive 1 comes first.
+
 ## 5. Drive 1: steering only, 30 minutes
 
 Purpose: prove the harness, camera calibration and steering, with the car's own cruise control and AEB still active.
@@ -95,6 +121,38 @@ Purpose: prove the harness, camera calibration and steering, with the car's own 
 
 This drive is also what Claude needs to work on keeping the car's emergency braking on later: make it at least 20 minutes, and while parked
 with the engine on switch Forward Safety off and on once in the car's Driver Assistance settings. The rest of that list is in [AEB.md](AEB.md).
+
+### After drive 1: the radar's object reports
+
+Copy the drive to the PC (step 12) and run this on it. This is the "before":
+
+```
+python openpilot/tools/whiskers/aeb_check.py <the log files>
+```
+
+Only if the radar said **OFF** is there something to decide. Reporting objects makes braking for stopped cars clearly better in simulation
+([RADAR.md](RADAR.md)), but the setting is stored in the car, and nobody knows whether it affects the car's own emergency braking.
+Do it only if **all** of these are true:
+
+- [ ] `radar_read.py` said "OFF" and "Upstream's script knows this radar". With UNKNOWN: stop, and send Claude the file.
+- [ ] The original file is on the PC.
+- [ ] `aeb_check.py` said **AEB ON** for drive 1.
+- [ ] You have decided that you want it.
+
+Then, parked, ignition on, engine off, over SSH as above:
+
+1. `tmux kill-session -t comma`
+2. `cd /data/openpilot && python tools/scripts/car/hyundai_enable_radar_points.py` and type OK.
+3. Switch the car off, open the driver's door, wait a minute, ignition on again. No new warning light?
+4. `python openpilot/tools/whiskers/radar_read.py` again. It writes a new file and lists what changed: only `0x0142`, and it now says **ON**.
+5. Restart the 3X, and drive 20 minutes in the mode **Factory AEB** as in drive 1, with Forward Safety switched off and on once while parked.
+   Run `aeb_check.py` on it. This is the "after".
+
+- [ ] **AEB ON** and fault 0, as before.
+- [ ] "radar reports objects: yes".
+
+These checks show that the system says it works, not that it would brake. **If anything is different or a warning light is on**, go back:
+step 1, then `python tools/scripts/car/hyundai_enable_radar_points.py --default`, restart the car, and check with `radar_read.py` that `0x0142` has its old value.
 
 ## 6. Drive 2: WhiskersPilot gas and brake
 
@@ -193,21 +251,23 @@ From simulation of this car's planner, control loop and limits (`openpilot/tools
 
 - WhiskersPilot may brake at 3.5 m/s² at most. That is firm braking, not an emergency stop, which is about twice as hard. (6 with
   Stronger Emergency Braking, once your car has shown it follows.)
-- To stop for a stopped car it has to **see it** this far ahead:
+- To stop for a stopped car it has to be **sure of it** this far ahead. Count on the first column until your radar is known to report objects:
 
-  | Speed | Distance | Time |
-  |---|---|---|
-  | 25 mph | 28 m | 2.5 s |
-  | 35 mph | 49 m | 3.1 s |
-  | 45 mph | 75 m | 3.7 s |
-  | 55 mph | 108 m | 4.4 s |
-  | 65 mph | 145 m | 5.0 s |
+  | Speed | Camera only | Time | With radar reports |
+  |---|---|---|---|
+  | 25 mph | 32 m | 2.9 s | 28 m |
+  | 35 mph | 51 m | 3.3 s | 49 m |
+  | 45 mph | 76 m | 3.8 s | 75 m |
+  | 55 mph | 108 m | 4.4 s | 108 m |
+  | 65 mph | 146 m | 5.0 s | 145 m |
 
 - The Sonata's steering motor is limited, and so is what panda lets WhiskersPilot ask of it. Sharp turns may need your hands.
 - Seeing stopped cars late is a known weak spot of these systems. Comma's own number for its small model on
   stopped cars was low.
-- If the car ahead brakes hard from 45 mph (5 m/s²) at a normal following distance, WhiskersPilot hits it at about 19 mph
+- If the car ahead brakes hard from 45 mph (5 m/s²) at a normal following distance, WhiskersPilot hits it at about 16 to 19 mph
   unless **you** brake. Full braking at the allowed limit would hit it too; only you can brake harder.
+- With the camera alone, even traffic that stops at 3 m/s² from 45 mph is hit at about 10 mph in simulation. WhiskersPilot could avoid that one, but the
+  camera sees too little of the braking. Be ready whenever brake lights come on.
 
 ## Going back to stock
 

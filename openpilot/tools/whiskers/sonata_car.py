@@ -11,6 +11,10 @@ The radar sends SCC (cruise) and FCA (emergency braking), as the real one does. 
 * camera: on the camera side of the harness, where panda does the same.
 When it decides to brake is made up: enough to see how WhiskersPilot behaves while the car brakes by itself, not how the
 real system acts.
+
+Next to those, a Sonata's radar can report every object it sees on bus 1. In public logs 13 of 40 cars of this model do, and the others'
+bus 1 has none of these messages (docs/whiskerspilot/RADAR.md). Both kinds are here. The ones reported are perfect, up to 150 m: a real radar
+often finds a standing car later than that, and reports standing things that aren't in the way.
 """
 import math
 import time
@@ -106,9 +110,9 @@ class Panda:
 class Radar:
   """SCC and FCA from the front radar"""
 
-  def __init__(self, wiring: str, aeb: bool):
+  def __init__(self, wiring: str, aeb: bool, points: bool):
     assert wiring in RADAR_WIRING
-    self.wiring, self.aeb = wiring, aeb
+    self.wiring, self.aeb, self.points = wiring, aeb, points
     self.gateway = Gateway(time.monotonic())
     self.packer = CANPacker("hyundai_can_generated")
     self.tracks = CANPacker("hyundai_kia_mando_front_radar_generated")
@@ -141,7 +145,7 @@ class Radar:
     reply, self.reply = self.reply, []
     seen = gap < 150.0
     msgs = []
-    if frame % 5 == 0:  # these stay on when the radar is told to be quiet, as in public logs
+    if self.points and frame % 5 == 0:  # these stay on when the radar is told to be quiet, as in public logs
       for i in range(32):
         track = {"STATE": 3, "LONG_DIST": gap, "REL_SPEED": v_lead - v} if i == 0 and seen else {}
         msgs.append(self.tracks.make_can_msg(f"RADAR_TRACK_{0x500 + i:x}", 1, track))
@@ -175,13 +179,13 @@ class Radar:
 class SonataCar:
   """Takes the place of upstream's SimulatedCar in the simulator bridge"""
 
-  def __init__(self, world, radar_wiring: str = "stock", aeb: bool = True):
+  def __init__(self, world, radar_wiring: str = "stock", aeb: bool = True, radar_points: bool = True):
     self.world = world
     self.pm = messaging.PubMaster(['can', 'pandaStates'])
     self.sm = messaging.SubMaster(['carControl', 'controlsState', 'carParams', 'selfdriveState'])  # the bridge reads these
     self.sendcan = messaging.sub_sock('sendcan', conflate=False)
     self.packer = CANPacker("hyundai_can_generated")
-    self.panda, self.radar = Panda(), Radar(radar_wiring, aeb)
+    self.panda, self.radar = Panda(), Radar(radar_wiring, aeb, radar_points)
     self.params, self.obd_multiplexing = Params(), False
     self.frame = 0
     self.pressed_at = -math.inf
