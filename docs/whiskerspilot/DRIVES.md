@@ -62,14 +62,15 @@ A drive you want to keep forever: copy it out of `Videos\WhiskersPilot`, since t
 
 There is no real drive yet, since the 3X hasn't been in a car. On the 3X, on 2026-12-23, with simulated drives (`fake_drives.py`, 11 drives, 255 minutes):
 
-- Tapped through on the real screen: home, list, scrolling, playing, pausing, dragging the bar, jumping, back and close.
+- Tapped through on the real screen: home, list, scrolling, playing, pausing, dragging the bar, jumping, back and close. A drive that plays keeps the
+  screen on; once paused, the screen turns off after the usual 30 seconds and nothing is left running.
 - Playing takes 16 ms of the 50 for a frame, and ffmpeg 15 to 20% of one core. So it plays the whole recording and needs no fallback to single
   pictures.
 - **The 3X's own encoder and recorder** made a drive from generated pictures: 68 jumps in it, across three minutes, all landed on the exact picture, and the
   colors are right.
 - The copy to the desktop: 255 minutes, 594 MB, in 53 seconds, all identical to the 3X's by hash and time. Cut off in the middle of a file and
   continued, a 100 MB limit never exceeded, older copies pruned, one minute in full resolution in 10 seconds. The list of files on the 3X, with
-  sizes and times, was the same before and after.
+  sizes and times, was the same before and after. The Windows task ran it without a window, and is installed on the operator's PC.
 
 Tests: `test_drives.py` and `test_dashcam_sync.py`, with recordings that were cut by a power cut, are empty, or whose clock starts over.
 
