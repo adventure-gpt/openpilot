@@ -94,9 +94,10 @@ upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openp
 
 1. Day zero, in the order of DAY-ZERO.md, and send the logs back. The modes in RESEARCH-LOGGING.md set up its first two drives.
 2. **Private WhiskersCloud** on the Oracle Always Free instance: our own cloud for drive uploads, a web viewer and remote access, with no comma-ban concern. Custom cloud first; comma-connect compatibility an optional later addition. A free Tailscale sign-in is needed for private access.
-3. With his own drives: `aeb_check.py` and `hard_brake_check.py` first, then the brake test. Re-run the route evaluation on roads he uses,
+3. **Fork survey:** look through the other openpilot forks and plugins (sunnypilot, frogpilot, and any others worth checking) for features worth borrowing. Rank each by value, code cost, license/attribution, interaction with the no-comma rule and panda safety, and whether it needs the car. Do not blindly adopt the items already rejected in IDEAS.md. Produce a candidates report and shortlist.
+4. With his own drives: `aeb_check.py` and `hard_brake_check.py` first, then the brake test. Re-run the route evaluation on roads he uses,
    and put his car's own brake delay into `lead_scenarios.py`.
-4. AEB: the radar's part number, plug and wiring diagram decide which hardware to buy. The list is in AEB.md.
-5. Look in his first logs for how the Sonata's turn signals and blind spot status work.
-6. Later: connect the fine-tuning to comma's public world model for closed-loop training. A far-out goal, not a current one.
-7. Surround cameras and LiDAR: not started.
+5. AEB: the radar's part number, plug and wiring diagram decide which hardware to buy. The list is in AEB.md.
+6. Look in his first logs for how the Sonata's turn signals and blind spot status work.
+7. Later: connect the fine-tuning to comma's public world model for closed-loop training. A far-out goal, not a current one.
+8. Surround cameras and LiDAR: not started.
