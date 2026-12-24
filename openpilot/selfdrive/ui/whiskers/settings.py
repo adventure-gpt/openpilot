@@ -6,7 +6,7 @@ from enum import IntEnum
 import raylib_nb as rl
 
 from openpilot.common.params import Params
-from openpilot.selfdrive.navigation import destinations
+from openpilot.selfdrive.navigation import destinations, usual_routes
 from openpilot.selfdrive.navigation.providers import param_str
 from openpilot.selfdrive.navigation.tight_turns import LIMIT_PARAM, angle_limit
 from openpilot.selfdrive.navigation.tile_sources import candidates
@@ -16,6 +16,7 @@ from openpilot.selfdrive.ui.whiskers.feature_items import FeatureItems, Features
 from openpilot.selfdrive.ui.whiskers.nav_text import display_text
 from openpilot.selfdrive.ui.whiskers.research import ResearchLayout, ask, comma_state
 from openpilot.selfdrive.ui.whiskers.setup_card import current_status, draw_steps
+from openpilot.selfdrive.ui.whiskers.trip_preview import PreviewDialog
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -62,9 +63,16 @@ class NavigationLayout(Widget):
                                             "Your position and destination are sent to the provider."), callback=self._on_provider)
     self._maps = text_item(lambda: tr("Map Tiles"), lambda: self._map_source,
                            lambda: tr("Offline maps are used when a .pmtiles file is in /data/media/0/navigation. See docs/whiskerspilot/NAVIGATION.md."))
+    self._preview = button_item(lambda: tr("Preview the Trip"), lambda: tr("SHOW"), lambda: tr(
+      "The whole way on a map before you drive it: distance, arrival, turns the car may not make, tolls, other ways, and roadwork and weather " +
+      "if that is on. Only while the car is stopped."), callback=lambda: gui_app.push_widget(PreviewDialog(self._params)),
+      enabled=lambda: ui_state.navigation_enabled and ui_state.nav_destination_set and may_type())
+    self._forget = button_item(lambda: tr("Usual Routes"), lambda: tr("FORGET"),
+                               lambda: tr("Deletes the ways that were learned from your drives. Nothing else is deleted."), callback=self._on_forget)
     self._features = FeatureItems(Place.NAVIGATION, self._params)
-    self._scroller = Scroller([self._destination, self._phone, *self._favorites.values(), self._recent, self._navigation, self._provider, self._maps,
-                               *self._features.items.values()], line_separator=True, spacing=0)
+    self._scroller = Scroller([self._destination, self._preview, self._phone, *self._favorites.values(), self._recent, self._navigation, self._provider,
+                               self._maps,
+                               *self._features.items.values(), self._forget], line_separator=True, spacing=0)
 
   # destination
   def _destination_title(self) -> str:
@@ -114,6 +122,9 @@ class NavigationLayout(Widget):
       self._go(place)
     else:
       open_search(lambda p: destinations.set_favorite(self._params, slot, p), self._favorite_title(slot))
+
+  def _on_forget(self):
+    ask(tr("Forget the ways learned from your drives?"), tr("Forget"), usual_routes.forget)
 
   # setup
   def _on_enabled(self, state: bool):

@@ -20,6 +20,7 @@ from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import gui_label
 from openpilot.whiskers import theme
+from openpilot.whiskers.road_notices import panel_note
 
 BANNER = rl.Color(8, 62, 86, 255)
 BANNER_IDLE = rl.Color(22, 31, 56, 255)
@@ -156,12 +157,18 @@ class NavigationPanel(Widget):
   def _banner_height(self, rect) -> int:
     if not self.routing:
       return 190
-    return 250 + (84 if len(ui_state.sm['navInstruction'].lanes) else 0) + (NOTE_HEIGHT if self._turn_note() else 0)
+    return 250 + (84 if len(ui_state.sm['navInstruction'].lanes) else 0) + (NOTE_HEIGHT if self._note() else 0)
 
   @staticmethod
   def _turn_note() -> str:
     sm = ui_state.sm
     return turn_note(sm['whiskersNavState'], sm.alive['whiskersNavState'] and sm.valid['whiskersNavState'], sm['navInstruction'].maneuverDistance)
+
+  def _note(self) -> str:
+    """One line under the next maneuver: a turn to steer yourself goes before roadwork and weather."""
+    sm = ui_state.sm
+    return self._turn_note() or panel_note(sm['whiskersRoadConditions'], sm.alive['whiskersRoadConditions'] and sm.valid['whiskersRoadConditions'],
+                                           ui_state.is_metric)
 
   def _draw_map(self, rect: rl.Rectangle):
     pose = self.pose.at(time.monotonic())
@@ -198,10 +205,10 @@ class NavigationPanel(Widget):
       gui_label(rl.Rectangle(x, rect.y + 182, width, 48), display_text(ni.maneuverSecondaryText), 40, SOFT)
     if len(ni.lanes):
       self._draw_lanes(rl.Rectangle(x, rect.y + 246, width, 72), ni.lanes)
-    if note := self._turn_note():
+    if note := self._note():
       y = rect.y + rect.height - NOTE_HEIGHT - 10
       rl.draw_circle_v(rl.Vector2(x + 10, y + NOTE_HEIGHT / 2), 10, AMBER)
-      gui_label(rl.Rectangle(x + 36, y, width - 36, NOTE_HEIGHT), note, 42, AMBER, FontWeight.SEMI_BOLD)
+      gui_label(rl.Rectangle(x + 36, y, width - 36, NOTE_HEIGHT), display_text(note), 42, AMBER, FontWeight.SEMI_BOLD)
 
   def _idle_text(self) -> tuple[str, str]:
     status = ui_state.nav_status

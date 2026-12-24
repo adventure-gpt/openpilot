@@ -41,6 +41,7 @@ summary { cursor: pointer; font-weight: 600; } summary span { font-weight: 400; 
     <span id="detail" class="dim"></span>
     <div class="row" id="actions" hidden><button id="clear">End route</button><button id="home-save">Save as home</button><button id="work-save">Save as work</button></div>
   </section>
+  {{preview}}
   <form id="search" role="search"><input id="q" type="search" placeholder="Address or place" aria-label="Destination" autocomplete="off" enterkeyhint="search"><button class="go" id="search-button">Search</button></form>
   <section id="results-box" hidden><h2>Results</h2><ul id="results" class="card"></ul></section>
   <section class="places" id="favorites"></section>
