@@ -166,10 +166,10 @@ class TestEarlySlowdown(unittest.TestCase):
     self.assertTrue(without.collided)
     self.assertLess(with_it.impact_mph, without.impact_mph)
 
-  def test_not_in_the_car(self):
-    """A prototype. Putting it in the car is a decision, not an accident: see docs/whiskerspilot/RADAR.md"""
+  def test_only_through_its_setting(self):
+    """In the car it is one of plannerd's slowdowns, which are off by default and only lift off: see whiskers/slowdowns.py"""
     users = {str(p.relative_to(BASEDIR)) for p in Path(BASEDIR, "openpilot").rglob("*.py") if "early_slowdown import" in p.read_text(errors="ignore")}
-    self.assertEqual(users, {"openpilot/tools/whiskers/radar_check.py", "openpilot/whiskers/tests/test_radar_points.py"})
+    self.assertEqual(users, {"openpilot/tools/whiskers/radar_check.py", "openpilot/whiskers/tests/test_radar_points.py", "openpilot/whiskers/slowdowns.py"})
 
 
 if __name__ == "__main__":
