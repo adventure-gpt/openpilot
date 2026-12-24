@@ -30,6 +30,7 @@ SHA256 = re.compile(r"[0-9a-f]{64}")
 # the largest of each that is accepted. A minute of full resolution is about 75 MB
 SEGMENT_FILES = {"qlog.zst": 100 * MB, "qlog.bz2": 100 * MB, "qlog": 200 * MB, "rlog.zst": 300 * MB, "rlog.bz2": 300 * MB, "rlog": 600 * MB,
                  "qcamera.ts": 50 * MB, "fcamera.hevc": 300 * MB, "ecamera.hevc": 300 * MB, "dcamera.hevc": 300 * MB}
+LARGE = ("rlog.zst", "rlog.bz2", "rlog", "fcamera.hevc", "ecamera.hevc", "dcamera.hevc")  # the first to go when room is needed
 DRIVE_FILES = {"record.json": 2 * MB, "report.json": 5 * MB, "report.html": 10 * MB}
 SETTINGS_LIMIT = 2 * MB
 SETTINGS_KEPT = 20
@@ -168,7 +169,8 @@ class Store:
     """What is here, so that the device only sends what isn't."""
     with self.lock:
       drives = {d: {rel: [f["size"], f["sha256"]] for rel, f in self.meta(d).get("files", {}).items()} for d in self.names()}
-      return {"drives": drives, "gone": read_json(self.root / "gone.json", {})}
+      stripped = [d for d in drives if self.meta(d).get("stripped")]
+      return {"drives": drives, "gone": read_json(self.root / "gone.json", {}), "stripped": stripped}
 
   def set_keep(self, drive: str, keep: bool) -> None:
     with self.lock:
@@ -237,29 +239,44 @@ class Store:
   def make_room(self, size: int, drive: str, when: float) -> None:
     """Room for size more bytes of this drive: within the quota, and leaving the floor of free space.
 
-    Older drives that aren't kept make room, oldest first. Never newer ones: the device sends the newest first, and would otherwise push out
-    one drive with an older one. Nothing is deleted if that wouldn't be enough either, as when something else has filled the disk.
+    Older drives that aren't kept make room, oldest first: first all their full logs and videos, then whole drives. Never newer ones: the device
+    sends the newest first, and would otherwise push out one drive with an older one. Nothing is deleted if that wouldn't be enough either, as
+    when something else has filled the disk.
     """
     # free space already lacks what partials hold, but not yet what they are still to receive
     pending = sum(max(0, info["size"] - (part.stat().st_size if part.exists() else 0)) for part, info in self._partials())
     over = max(self.used() + size - self.quota, self.floor + pending + size - self.free_space())
     if over <= 0:
       return
-    cache = tree_size(self.cache)
     old = []
     for name in self.names():
       meta = self.meta(name)
       if name != drive and not meta.get("keep") and self.when(name, meta) < when:
         old.append((self.when(name, meta), name))
-    plan, freed = [], cache
-    for _, name in sorted(old):
+    old.sort()
+    freed = tree_size(self.cache)
+    strip: dict[str, dict] = {}  # drive -> its large files and their sizes
+    for _, name in old:
+      large = {rel: f["size"] for rel, f in self.meta(name).get("files", {}).items() if rel.rsplit("/", 1)[-1] in LARGE}
+      if freed < over and large:
+        strip[name] = large
+        freed += sum(large.values())
+    plan = []
+    for _, name in old:
       if freed >= over:
         break
       plan.append(name)
-      freed += tree_size(self.drives / name)
+      freed += tree_size(self.drives / name) - sum(strip.get(name, {}).values())
     if freed < over:
       raise Refused(507, "no room: only newer and kept drives are left, or something else fills the disk")
     self._drop_cache()
+    for name, rels in strip.items():
+      meta = self.meta(name)
+      for rel in rels:
+        (self.drives / name / "files" / rel).unlink(missing_ok=True)
+        del meta["files"][rel]
+      meta["stripped"] = True  # so that the device doesn't send them again
+      self._save_meta(name, meta)
     for name in plan:
       self.remove(name, "pruned")
 

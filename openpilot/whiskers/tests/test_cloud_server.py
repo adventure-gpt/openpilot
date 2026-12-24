@@ -223,6 +223,15 @@ class ServerTest(unittest.TestCase):
     self.assertEqual(self.fill(MIDDLE, 2000)[0], 410)  # and it doesn't come back
     self.assertLessEqual(self.store.used(), self.store.quota)
 
+  def test_full_logs_and_videos_go_before_whole_drives(self):
+    self.upload(OLD, "0/qlog.zst", b"q" * 1_000_000, time=1000)
+    self.upload(OLD, "0/fcamera.hevc", b"f" * 5_000_000, time=1000)
+    self.fill(MIDDLE, 2000, size=2_000_000)
+    self.assertEqual(self.fill(NEW, 3000, size=4_000_000)[1]["done"], True)
+    index = self.json("GET", "/api/device/index", DEVICE)[1]
+    self.assertEqual(sorted(index["drives"][OLD]), ["0/qlog.zst"])
+    self.assertEqual((index["stripped"], index["gone"]), ([OLD], {}))
+
   def test_an_older_drive_never_pushes_out_a_newer_one(self):
     for i, drive in enumerate((MIDDLE, NEW, "00000004--dddddddddd")):
       self.fill(drive, 2000 + i)
