@@ -54,7 +54,7 @@ If the build fails, the error stays on screen. Take a photo of it; that is what 
 
 ## 3. Check settings while parked
 
-- Settings, Whiskers has three tabs. Driving: Driving Model is **Auto**, Driver Monitoring is off. Setup: comma's Servers says **Off**.
+- Settings, Whiskers has four tabs. Driving: Driving Model is **Auto**, Driver Monitoring is off. Research: Mode is **Everyday**, comma's Servers is off.
 - Settings, Developer: turn on SSH and add your GitHub username, `adventure-gpt`. The map and your drives are copied this way. The key for it is on
   your PC (`.ssh\whiskerspilot_3x`) and on your GitHub account, and the commands below use it by themselves.
 - Your drives can be watched on the 3X, and the PC keeps a small copy of them: [DRIVES.md](DRIVES.md).
@@ -84,7 +84,7 @@ Ignition on, parked, brake held:
 
 Purpose: prove the harness, camera calibration and steering, with the car's own cruise control and AEB still active.
 
-1. Parked, Settings, Developer: turn **off** "WhiskersPilot Longitudinal Control (Alpha)". Turn the car off and on.
+1. Parked, car off: Settings, Whiskers, Research, Mode, **Factory AEB**. That turns WhiskersPilot's gas and brake off and keeps this drive's recording.
 2. Drive normally at 20 to 60 mph on straight, marked roads until calibration finishes.
 3. Set cruise. WhiskersPilot steers; the car's own cruise handles speed.
 
@@ -98,7 +98,7 @@ with the engine on switch Forward Safety off and on once in the car's Driver Ass
 
 ## 6. Drive 2: WhiskersPilot gas and brake
 
-1. Parked, turn "WhiskersPilot Longitudinal Control (Alpha)" back **on**. Car off and on. Factory AEB is now off.
+1. Parked, car off: Settings, Whiskers, Research, Mode, **WhiskersPilot Gas and Brake**. Factory AEB is off from the next start of the car.
 2. Empty road first, then light traffic. Foot over the brake.
 
 - [ ] Smooth acceleration to the set speed.
@@ -110,7 +110,7 @@ Do not test it against a stopped car at speed. If you see stopped traffic, brake
 
 ## 7. Drive 3: directions only
 
-1. Settings, Whiskers, Driving, Driving Model: **Stock**.
+1. Mode back to **Everyday**. Then Settings, Whiskers, Driving, Driving Model: **Stock**.
 2. Set a destination and drive to it yourself, or with WhiskersPilot engaged and you doing the turns.
 
 - [ ] The map follows the car and faces the right way.
@@ -184,7 +184,8 @@ On the PC, with the 3X on the same Wi-Fi and SSH on (Settings, Network shows its
 python openpilot/tools/whiskers/lab/pull_drives.py --host <address>
 ```
 
-Tell Claude the time something happened and what you expected.
+Tell Claude the time something happened and what you expected. How the device was set up is in the recording. To see that yourself, or to make
+drives for comparisons: [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md).
 
 ## What it can't do
 

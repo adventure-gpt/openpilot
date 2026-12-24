@@ -28,6 +28,84 @@ def calibration(status: str, percent: int) -> bytes:
   return msg.to_bytes()
 
 
+def check_research(params: Params, whiskers, shot) -> None:
+  """The Research tab: its modes, and every way to and from comma's servers."""
+  from openpilot.selfdrive.ui.whiskers.settings import WhiskersTab
+  from openpilot.system.ui.lib.application import gui_app
+  from openpilot.system.ui.widgets import DialogResult
+  from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
+  from openpilot.whiskers import comma_servers, drive_records, policy
+  from openpilot.whiskers.research_modes import current
+  research, driving = whiskers.tabs[WhiskersTab.RESEARCH], whiskers.tabs[WhiskersTab.DRIVING]
+
+  def answer(yes: bool) -> None:
+    dialog = gui_app.get_active_widget()
+    assert isinstance(dialog, ConfirmDialog), "nobody asked"
+    (dialog._confirm_button_callback if yes else dialog._cancel_button_callback)()
+
+  def use(title: str) -> None:
+    research._on_preset()
+    dialog = gui_app.get_active_widget()
+    dialog.selection = title
+    dialog._set_result(DialogResult.CONFIRM)
+
+  def settings() -> tuple[bool, bool, bool]:
+    return params.get_bool("WhiskersCommaServers"), params.get_bool("WhiskersDriverMonitoring"), params.get_bool("WhiskersCommaWithoutDm")
+
+  whiskers.set_tab(WhiskersTab.RESEARCH)
+  shot("settings_research")
+  for item in (research._preset, research._comma, research._shadow):
+    item._set_description_visible(True)
+  shot("settings_research_details")
+  for item in (research._preset, research._comma, research._shadow):
+    item._set_description_visible(False)
+  research._on_preset()
+  shot("research_modes")
+  gui_app.pop_widget()
+
+  research._on_comma(True)
+  shot("research_comma")
+  answer(False)
+  assert settings() == (False, False, False) and not research._comma.action_item.get_state()
+  research._on_comma(True)
+  answer(True)
+  assert settings() == (True, True, False) and not policy.comma_servers_allowed(params)
+  answer(False)  # to the restart
+  comma_servers.apply_setting(params)  # as after one
+  assert policy.comma_servers_allowed(params)
+  shot("settings_research_comma")
+  driving._on_dm(False)
+  shot("research_monitoring_off")
+  answer(False)
+  assert settings() == (True, True, False)
+  driving._on_dm(False)
+  answer(True)
+  assert settings() == (True, False, False) and not policy.comma_servers_allowed(params), "driver monitoring off, comma off"
+  research._on_comma(False)
+  assert settings() == (False, False, False)
+  params.remove(comma_servers.ACTIVE)  # as manager does
+
+  use("comma Without Driver Monitoring")
+  shot("research_risk")
+  answer(False)
+  assert settings() == (False, False, False) and current(params) == "everyday"
+  use("comma Without Driver Monitoring")
+  answer(True)
+  answer(False)
+  assert settings() == (True, False, True)
+  use("Factory AEB")
+  assert settings() == (False, False, False) and current(params) == "aeb"
+  drive_records.write("00000001--0123456789", {"mode": {}, "missing": {"3": ["rlog.zst"]}})
+  research.show_event()
+  research._on_last()
+  assert drive_records.kept() == {"00000001--0123456789"}
+  research._scroller.scroll_panel.set_offset(-600)
+  shot("settings_research_drive")
+  use("Everyday")
+  drive_records.keep("00000001--0123456789", False)
+  (drive_records.folder() / "00000001--0123456789.json").unlink()
+
+
 def main(out: Path, map_file: Path) -> None:
   import raylib_nb as rl
   from opendbc.car.structs import car
@@ -54,12 +132,13 @@ def main(out: Path, map_file: Path) -> None:
   from openpilot.selfdrive.ui.whiskers import setup_card
   from openpilot.selfdrive.ui.whiskers.onroad import PANEL_FRACTION
   from openpilot.selfdrive.ui.whiskers.settings import WhiskersTab
-  from openpilot.system.ui.lib.application import gui_app
+  from openpilot.system.ui.lib.application import FontWeight, gui_app
   from openpilot.system.ui.lib.text_measure import measure_text_cached
   from openpilot.system.ui.spinner import Spinner
   from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
   from openpilot.tools.whiskers import fake_drives
   from openpilot.whiskers import theme
+  from openpilot.whiskers.policy import FORK_NAME
   from openpilot.whiskers.setup_status import State, Step
   rl.set_config_flags(rl.ConfigFlags.FLAG_WINDOW_HIDDEN)
   gui_app.init_window("whiskers ui shots", fps=20)
@@ -183,9 +262,12 @@ def main(out: Path, map_file: Path) -> None:
       shot(f"settings_{panel.name.lower()}")
   buttons = [info.button_rect for info in settings._panels.values()]
   assert len(buttons) == 6 and all(b.height >= 100 and b.y + b.height <= gui_app.height - 60 for b in buttons), "the settings list is cramped"
+  name = measure_text_cached(gui_app.font(FontWeight.BOLD), FORK_NAME, whiskers.NAME_FONT_SIZE)
+  assert name.x <= whiskers.name_width(whiskers.rect.width), "the tabs leave no room for the name"
   for item in whiskers.tabs[WhiskersTab.DRIVING]._lane_changes.values():
     item._set_description_visible(True)
   shot("settings_lane_changes")
+  check_research(params, whiskers, shot)
   whiskers.set_tab(WhiskersTab.NAVIGATION)
   shot("settings_navigation_empty")
 

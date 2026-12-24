@@ -77,13 +77,115 @@ struct WhiskersRoad @0x80ae746ee2596b11 {
   oneWay @0 :Bool;               # every road the car can be on here goes one way, so no lane is for oncoming traffic
 }
 
-struct CustomReserved5 @0xa5cd762cd951a455 {
+# WhiskersPilot: how this drive is being driven and on what, from researchd, once a second and in every mode. Its JSON copy is kept next to
+# the drives, see whiskers/drive_records.py. New fields go at the end; everything in Mode counts as a change of mode.
+struct WhiskersDriveMode @0xa5cd762cd951a455 {
+  drive @0 :Text;                      # its name: the folders of its minutes are <drive>--0, <drive>--1 and so on
+  modeChanges @1 :UInt16;              # since the drive began. 0: one mode from start to end
+  mode @2 :Mode;
+  state @3 :State;
+
+  struct Mode {
+    preset @0 :Text;                   # the research preset, "" for none. The rest says what was really set
+    openpilotLongitudinal @1 :Bool;    # WhiskersPilot has the gas and brake. Otherwise they are the car's own cruise control's
+    openpilotLongitudinalWanted @2 :Bool;  # the setting
+    driverMonitoring @3 :Bool;
+    shadowDriverMonitoring @4 :Bool;   # off, but what it would have done is logged
+    alwaysOnDriverMonitoring @5 :Bool;
+    commaServers @6 :Bool;             # may be connected to right now
+    commaServersWanted @7 :Bool;       # the setting
+    commaWithoutDriverMonitoring @8 :Bool;  # that risk was accepted
+    drivingModel @9 :Text;             # the setting: auto, stock or knav
+    strongBraking @10 :Bool;
+    autoLaneChange @11 :Bool;
+    routeLaneChange @12 :Bool;
+    turnSignals @13 :Bool;
+    navigation @14 :Bool;
+    personality @15 :Text;
+    openpilotEnabled @16 :Bool;
+    radarOnCameraSide @17 :Bool;
+    maneuver @18 :Text;                # "", longitudinal, lateral or joystick
+    recordCabin @19 :Bool;             # the cabin camera's video
+    recordAudio @20 :Bool;
+  }
+
+  struct State {
+    forkVersion @0 :Text;
+    openpilotVersion @1 :Text;
+    osVersion @2 :Text;
+    commit @3 :Text;
+    branch @4 :Text;
+    dirty @5 :Bool;                    # changed since that commit
+    car @6 :Text;
+    pandaType @7 :Text;
+    harness @8 :Text;
+    safetyModel @9 :Text;
+    safetyParam @10 :UInt16;
+    alternativeExperience @11 :Int16;
+    pandaFaults @12 :List(Text);
+    radarKept @13 :Bool;               # WhiskersPilot has the gas and brake, and the car's radar stays on next to it
+    factoryAeb @14 :FactoryAeb;
+    calibration @15 :Text;
+    calibrationPercent @16 :Int8;
+    calibrationRpy @17 :List(Float32);
+    activeModel @18 :Text;             # the model that drives: stock or knav
+    routeFollowed @19 :Bool;           # by that model
+    destinationSet @20 :Bool;
+    clockSet @21 :Bool;                # the device knows the time of day
+  }
+
+  enum FactoryAeb {
+    unknown @0;                        # not a car whose messages are understood, or not known yet
+    on @1;                             # as far as the messages show
+    off @2;                            # the car says so, for example by its own setting
+    fault @3;                          # the radar or the brakes report one
+    silent @4;                         # nothing from the radar, as when WhiskersPilot has turned it off
+  }
 }
 
-struct CustomReserved6 @0xf98d843bfd7004a3 {
+# WhiskersPilot: the car's own emergency braking (AEB), as it is on the bus, from researchd. The raw messages are in "can", of which the short
+# log has next to nothing. Flags and warnings hold since the last message, so none is too short to be seen.
+struct WhiskersFactoryAeb @0xf98d843bfd7004a3 {
+  state @0 :WhiskersDriveMode.FactoryAeb;
+  status @1 :UInt8;                    # FCA11 FCA_Status: 1 off, 2 on
+  failInfo @2 :UInt8;                  # FCA11 FCA_Failinfo: 0 is no fault
+  driverSetting @3 :UInt8;             # FCA11 FCA_DrvSetStatus
+  warning @4 :UInt8;                   # FCA11 CF_VSM_Warn
+  braking @5 :Bool;                    # FCA11 asks the brakes for it
+  deceleration @6 :Float32;            # m/s^2, what it asks for
+  acknowledged @7 :Bool;               # TCS13 FCA_ACK: the brakes say they do it
+  brakesState @8 :UInt8;               # TCS13 ACCEnable: 0 ready, 1 to 3 faults
+  equipped @9 :Bool;                   # TCS13 AEB_EQUIP
+  timeToCollision @10 :Float32;        # s, FCA11
+  relativeSpeed @11 :Float32;          # m/s, FCA11
+  cruiseMode @12 :UInt8;               # SCC12 ACCMode
+  cruiseAccel @13 :Float32;            # m/s^2, SCC12 aReqRaw: what the car's cruise control asks for
+  leadSeen @14 :Bool;                  # SCC11 ACC_ObjStatus
+  leadDistance @15 :Float32;           # m, SCC11
+  leadSpeed @16 :Float32;              # m/s, relative, SCC11
+  brakePressure @17 :Float32;          # bar, ESP12 CYL_PRES
+  accel @18 :Float32;                  # m/s^2, ESP12 LONG_ACCEL
+  sentByOpenpilot @19 :Bool;           # WhiskersPilot sends FCA11 in the radar's place
+  frames @20 :UInt16;                  # of FCA11 from the radar since the last message, about 5
 }
 
-struct CustomReserved7 @0xb86e6369214c01c8 {
+# WhiskersPilot: something to come back to in this drive, from researchd.
+struct WhiskersMark @0xb86e6369214c01c8 {
+  kind @0 :Kind;
+  segment @1 :UInt16;                  # the minute of the drive
+  detail @2 :Text;
+  value @3 :Float32;
+
+  enum Kind {
+    bookmark @0;
+    factoryBraking @1;                 # the car's own emergency braking. value: m/s^2
+    factoryWarning @2;                 # its warning alone
+    factoryAebLost @3;                 # it was on, and isn't anymore
+    openpilotWarning @4;               # WhiskersPilot's forward collision warning
+    hardBraking @5;                    # whoever braked. value: m/s^2
+    recordingIncomplete @6;            # detail: what is missing
+    modeChanged @7;                    # detail: what changed
+  }
 }
 
 struct CustomReserved8 @0xf416ec09499d9d19 {

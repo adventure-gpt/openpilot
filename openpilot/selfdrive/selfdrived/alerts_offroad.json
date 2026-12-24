@@ -57,6 +57,16 @@
     "severity": 0,
     "_comment": "WhiskersPilot. Set extra field to the AGNOS version"
   },
+  "Offroad_WhiskersRecording": {
+    "text": "Your last drive wasn't recorded completely. Missing: %1.",
+    "severity": 0,
+    "_comment": "WhiskersPilot. Set extra field to the minutes and files"
+  },
+  "Offroad_WhiskersStorage": {
+    "text": "The storage is full of drives kept for research. The oldest ones are losing their full-size video. Copy them to your computer, then release them.",
+    "severity": 0,
+    "_comment": "WhiskersPilot"
+  },
   "Offroad_CarUnrecognized": {
     "text": "Car not recognized. WhiskersPilot was unable to identify your car. It's either unsupported or its ECUs are not recognized. Please submit a pull request to add the firmware versions to the proper vehicle. Need help? Join discord.comma.ai.",
     "severity": 0

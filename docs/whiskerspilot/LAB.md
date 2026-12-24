@@ -66,6 +66,8 @@ python openpilot/tools/whiskers/lab/pull_drives.py --host <3X address> --drives 
 python -m openpilot.tools.whiskers.lab.label_drives
 ```
 
+The mode each drive was made in comes along, see [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md).
+
 Two checks that need only the logs, for any Hyundai: `hard_brake_check.py` lists when Stronger Emergency Braking would have stepped in and what
 the car did with firm requests ([BRAKING.md](BRAKING.md)); `aeb_check.py` says whether the car's own emergency braking is on
 ([AEB.md](AEB.md)).

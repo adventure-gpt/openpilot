@@ -76,9 +76,7 @@ class Sidebar(Widget):
     # WhiskersPilot: the device's own panda and the car are two metrics. Nothing is claimed before the panda is heard.
     self._panda_status = MetricData(tr_noop("NO"), tr_noop("PANDA"), Colors.DANGER)
     self._vehicle_status = MetricData(tr_noop("NO"), tr_noop("HARNESS"), Colors.WARNING)
-    self._connect_status = MetricData(tr_noop("CONNECT"), tr_noop("OFFLINE"), Colors.WARNING)
-    if not comma_servers_allowed():  # WhiskersPilot
-      self._connect_status = MetricData(tr_noop("COMMA"), tr_noop("OFF"), Colors.GOOD)
+    self._connect_status = MetricData(tr_noop("COMMA"), tr_noop("OFF"), Colors.GOOD)
     self._metrics = (self._temp_status, self._panda_status, self._vehicle_status, self._connect_status)  # from top to bottom
     self._recording_audio = False
 
@@ -142,15 +140,16 @@ class Sidebar(Widget):
       self._temp_status.update(tr_noop("TEMP"), tr_noop("HIGH"), Colors.DANGER)
 
   def _update_connection_status(self, device_state):
-    if not comma_servers_allowed():  # WhiskersPilot
+    if not comma_servers_allowed(ui_state.params):  # WhiskersPilot
+      self._connect_status.update(tr_noop("COMMA"), tr_noop("OFF"), Colors.GOOD)
       return
     last_ping = device_state.lastAthenaPingTime
     if last_ping == 0:
-      self._connect_status.update(tr_noop("CONNECT"), tr_noop("OFFLINE"), Colors.WARNING)
+      self._connect_status.update(tr_noop("COMMA"), tr_noop("OFFLINE"), Colors.WARNING)
     elif time.monotonic_ns() - last_ping < 80_000_000_000:  # 80 seconds in nanoseconds
-      self._connect_status.update(tr_noop("CONNECT"), tr_noop("ONLINE"), Colors.GOOD)
+      self._connect_status.update(tr_noop("COMMA"), tr_noop("ONLINE"), Colors.GOOD)
     else:
-      self._connect_status.update(tr_noop("CONNECT"), tr_noop("ERROR"), Colors.DANGER)
+      self._connect_status.update(tr_noop("COMMA"), tr_noop("ERROR"), Colors.DANGER)
 
   def _update_panda_status(self):
     if ui_state.panda_type == log.PandaState.PandaType.unknown:

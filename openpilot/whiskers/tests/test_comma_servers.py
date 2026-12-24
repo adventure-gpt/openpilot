@@ -1,4 +1,5 @@
-"""This build has no contact with comma's servers. Most tests have a control: the same check with comma's services on does find them."""
+"""This build has no contact with comma's servers, unless they are turned on, and then only drives that may go there do. Most tests have a
+control: the same check with comma's services on does find them."""
 import asyncio
 import json
 import os
@@ -33,7 +34,7 @@ from openpilot.system.ubloxd import pigeond
 from openpilot.system.updated import updated
 from openpilot.tools.whiskers import comma_check
 from openpilot.whiskers import comma_servers as guard
-from openpilot.whiskers import policy
+from openpilot.whiskers import comma_ledger, drive_records, policy
 from openpilot.whiskers.recordings import FORWARDED, NeverUpload, marked
 from openpilot.whiskers.tests.helpers import comma_servers, goes_onroad
 
@@ -48,19 +49,64 @@ class TestPolicy(OpenpilotTestCase):
   def test_off(self):
     assert not policy.comma_servers_allowed()
 
-  def test_nothing_on_the_device_turns_it_on(self):
+  def test_nothing_else_turns_it_on(self):
     params = Params()
     for key in params.all_keys():
-      if params.get_type(key) == ParamKeyType.BOOL:
-        params.put_bool(key, True)
+      if params.get_type(key) == ParamKeyType.BOOL and key != b"WhiskersCommaServers":
+        params.put_bool(key, True, block=True)
     with mock.patch.dict(os.environ, {"WHISKERS_DM": "1"}):
+      guard.apply_setting(params)
       assert not policy.comma_servers_allowed()
 
-  def test_never_without_driver_monitoring(self):
-    with mock.patch.object(policy, "COMMA_SERVERS", True):
-      assert not policy.comma_servers_allowed()
-      Params().put_bool("WhiskersDriverMonitoring", True, block=True)
-      assert policy.comma_servers_allowed()
+  def test_on_from_the_next_start_and_off_at_once(self):
+    params = Params()
+    params.put_bool("WhiskersDriverMonitoring", True, block=True)
+    guard.choose(params, True)
+    guard.follow_setting(params)
+    assert policy.comma_servers_chosen() and not policy.comma_servers_allowed(), "not in the middle of a run"
+    guard.apply_setting(params)
+    assert policy.comma_servers_allowed()
+    guard.choose(params, False)
+    assert not policy.comma_servers_allowed()
+    guard.follow_setting(params)
+    guard.choose(params, True)
+    assert not policy.comma_servers_allowed(), "on again: also from the next start"
+
+  def test_not_without_driver_monitoring(self):
+    """comma's policy. Whoever wants it anyway has to say so, and the consent doesn't outlive the setting."""
+    params = Params()
+    guard.choose(params, True)
+    guard.apply_setting(params)
+    assert not policy.comma_servers_allowed()
+    guard.choose(params, True, without_dm=True)
+    guard.apply_setting(params)
+    assert policy.comma_servers_allowed()
+    guard.choose(params, False)
+    guard.choose(params, True)
+    guard.apply_setting(params)
+    assert not policy.comma_servers_allowed()
+
+  def test_turning_driver_monitoring_off_ends_it(self):
+    params = Params()
+    params.put_bool("WhiskersDriverMonitoring", True, block=True)
+    guard.choose(params, True)
+    guard.apply_setting(params)
+    params.put_bool("WhiskersDriverMonitoring", False, block=True)
+    assert not policy.comma_servers_allowed()
+    with mock.patch.object(guard, "stop_leftover_athenad") as stop:
+      guard.follow_setting(params)
+      stop.assert_called_once()
+      guard.follow_setting(params)
+      stop.assert_called_once()
+    assert not params.get_bool("WhiskersCommaServersActive")
+
+  def test_stays_off_if_older_drives_cannot_be_protected(self):
+    params = Params()
+    params.put_bool("WhiskersDriverMonitoring", True, block=True)
+    guard.choose(params, True)
+    with mock.patch.object(NeverUpload, "step", return_value=False):
+      guard.apply_setting(params)
+    assert not policy.comma_servers_allowed()
 
   def test_only_our_branches_are_offered(self):
     assert [b for b in ("whiskerspilot", "whiskerspilot-test", "whiskerspilot2", "master", "release-tizi", "installer") if policy.own_branch(b)] == \
@@ -159,12 +205,13 @@ class TestDriving(OpenpilotTestCase):
     params.put("DongleId", registration.UNREGISTERED_DONGLE_ID, block=True)
     assert goes_onroad()
 
-  def test_control_upstream_does_not(self):
+  def test_with_comma_too(self):
+    """Upstream doesn't. A device that comma doesn't know, or that has no connection, is not a reason to stand still."""
     params = Params()
     params.put("HasAcceptedTerms", terms_version, block=True)
     params.put("DongleId", registration.UNREGISTERED_DONGLE_ID, block=True)
     with comma_servers():
-      assert not goes_onroad()
+      assert goes_onroad()
 
 
 class TestGuard(OpenpilotTestCase):
@@ -298,6 +345,114 @@ class TestRecordings(OpenpilotTestCase):
     with mock.patch.object(deleter, "deleter_step", return_value=(False, None)):
       deleter.deleter_thread(end)
     assert all(marked(str(file), uploader.UPLOAD_ATTR_VALUE) for file in self.files)
+
+
+class TestWithComma(OpenpilotTestCase):
+  """The setting is on, with driver monitoring. comma gets the drives that were driven that way, and no others."""
+  BEFORE, ALLOWED, OTHER = "00000001--0123456789", "00000002--0123456789", "00000003--0123456789"
+
+  def setup_method(self):
+    self.params = Params()
+    self._record(self.BEFORE)
+    self.params.put_bool("WhiskersDriverMonitoring", True, block=True)
+    guard.choose(self.params, True)
+    guard.apply_setting(self.params)
+    assert policy.comma_servers_allowed()
+    self._record(self.ALLOWED)
+    drive_records.allow_comma(self.ALLOWED)
+    self._record(self.OTHER)
+    xattr_cache._cached_attributes.clear()
+
+  def _record(self, drive: str, lock: bool = False) -> Path:
+    folder = Path(Paths.log_root()) / f"{drive}--0"
+    folder.mkdir(parents=True)
+    for name in ("qlog.zst", "rlog.zst", "qcamera.ts", "fcamera.hevc"):
+      (folder / name).write_bytes(name.encode())
+    if lock:
+      (folder / "rlog.lock").touch()
+    return folder
+
+  def _uploads(self) -> set[str]:
+    return {key.split("/")[0] for _, key, _ in uploader.Uploader(DONGLE_ID, Paths.log_root()).list_upload_files(metered=False)}
+
+  def _never(self, drive: str) -> bool:
+    return all(marked(str(file), uploader.UPLOAD_ATTR_VALUE) for file in (Path(Paths.log_root()) / f"{drive}--0").iterdir())
+
+  def test_uploads(self):
+    assert self._uploads() == {f"{self.ALLOWED}--0"}
+
+  def test_marks(self):
+    """What may not go there is marked, for a stock openpilot installed later. What is being recorded waits until that is known."""
+    self._record("00000004--0123456789", lock=True)
+    assert self._never(self.BEFORE), "already when it was turned on"
+    NeverUpload().step()
+    assert self._never(self.OTHER) and not self._never(self.ALLOWED) and not self._never("00000004--0123456789")
+
+  def test_turned_off_and_on_again(self):
+    guard.choose(self.params, False)
+    guard.follow_setting(self.params)
+    NeverUpload().step()
+    assert self._never(self.ALLOWED)
+    guard.choose(self.params, True)
+    guard.apply_setting(self.params)
+    xattr_cache._cached_attributes.clear()
+    assert not self._uploads(), "what wasn't uploaded by then stays here"
+
+  def test_turned_off_on_the_way(self):
+    self.params.put("CurrentRoute", self.ALLOWED, block=True)
+    self.params.put_bool("IsOffroad", False, block=True)
+    guard.choose(self.params, False)
+    guard.follow_setting(self.params)
+    assert not drive_records.may_go_to_comma(f"{self.ALLOWED}--0")
+
+  def test_turned_off_after_the_drive(self):
+    self.params.put("CurrentRoute", self.ALLOWED, block=True)
+    self.params.put_bool("IsOffroad", True, block=True)
+    guard.choose(self.params, False)
+    guard.follow_setting(self.params)
+    assert drive_records.may_go_to_comma(f"{self.ALLOWED}--0"), "all of it was driven with comma"
+
+  def test_requests(self):
+    """What comma's servers can see and ask for."""
+    (Path(Paths.log_root()) / "clips").mkdir()
+    (Path(Paths.log_root()) / "clips" / "clip.mp4").touch()
+    (Path(Paths.log_root()) / "boot").mkdir(exist_ok=True)
+    (Path(Paths.log_root()) / "boot" / "00000001--0123456789.zst").touch()
+    listed = athenad.listDataDirectory()
+    assert {name.split("/")[0] for name in listed} == {f"{self.ALLOWED}--0", "clips"}
+    for name in (f"{self.OTHER}--0/rlog.zst", f"{self.ALLOWED}--0/../{self.OTHER}--0/rlog.zst", f"{self.BEFORE}--0/rlog.zst",
+                 f"clips/../{self.OTHER}--0/rlog.zst", "../params/d/DongleId"):
+      assert not athenad.on_offer(name), name
+      assert athenad.uploadFilesToUrls([{"fn": name, "url": "https://example.com/x", "headers": {}, "allow_cellular": False}])["enqueued"] == 0, name
+    with mock.patch.object(athenad, "upload_queue", athenad.queue.PriorityQueue()), mock.patch.object(athenad, "UploadQueueCache"):
+      result = athenad.uploadFilesToUrls([{"fn": f"{self.ALLOWED}--0/rlog.zst", "url": "https://example.com/x", "headers": {}, "allow_cellular": False}])
+      assert result["enqueued"] == 1
+
+  def test_ledger(self):
+    """The local record of what went there."""
+    up = uploader.Uploader(DONGLE_ID, Paths.log_root())
+    file = Path(Paths.log_root()) / f"{self.ALLOWED}--0" / "qlog.zst"
+    with mock.patch.object(up, "do_upload", return_value=mock.Mock(status_code=200, request=mock.Mock(headers={"Content-Length": "8"}))):
+      assert up.upload("qlog.zst", f"{self.ALLOWED}--0/qlog.zst", str(file), 1, False)
+    comma_ledger.asked("uploadFileToUrl", [{"fn": "a", "url": "https://signed", "headers": {"x-ms-blob-type": "BlockBlob"}}])
+    file_entry, request = comma_ledger.entries()
+    assert file_entry["file"] == f"{self.ALLOWED}--0/qlog.zst" and file_entry["sha256"] == comma_ledger.digest(file)
+    assert (file_entry["status"], file_entry["how"], file_entry["size"]) == (200, "automatic", file.stat().st_size)
+    assert request["params"] == [{"fn": "a", "url": "...", "headers": "..."}]
+
+
+class TestNoConnection(OpenpilotTestCase):
+  def test_start_is_not_held_up(self):
+    """Upstream waits for its server until it answers. Here comma is an extra."""
+    keys = Path(Paths.persist_root()) / "comma"
+    keys.mkdir(parents=True)
+    subprocess.check_call(["ssh-keygen", "-q", "-t", "rsa", "-m", "PEM", "-N", "", "-f", keys / "id_rsa"])
+    with comma_servers(), mock.patch.object(registration, "REGISTRATION_SECONDS", 1), \
+         mock.patch.object(registration, "api_get", side_effect=requests.ConnectionError("test")) as request:
+      started = time.monotonic()
+      assert registration.register() == registration.UNREGISTERED_DONGLE_ID
+      assert request.called and time.monotonic() - started < 10
+      assert Params().get("DongleId") is None, "the next start tries again"
 
 
 class TestUpdates(OpenpilotTestCase):
@@ -461,8 +616,8 @@ class TestWholeSystem(OpenpilotTestCase):
     assert not {"manage_athenad", "uploader"} & set(result["processes"])
     assert "blocked a connection" not in output, "something tried, and only the backstop stopped it"
 
-  def test_control_upstream_does(self):
-    result, _ = self._run("upstream")
+  def test_turned_on(self):
+    result, _ = self._run("comma")
     assert "api.commadotai.com" in result["servers"]
     assert "uploader" in result["processes"]
 

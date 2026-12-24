@@ -6,7 +6,7 @@ from opendbc.car.structs import car
 from openpilot.common.params import Params
 from openpilot.common.hardware import PC, COMMA_HARDWARE
 from openpilot.system.manager.process import PythonProcess, NativeProcess, DaemonProcess
-from openpilot.whiskers.policy import comma_servers_allowed, driver_monitoring_enabled
+from openpilot.whiskers.policy import comma_servers_allowed, driver_monitoring_enabled, shadow_dm_enabled
 
 WEBCAM = os.getenv("USE_WEBCAM") is not None
 
@@ -14,8 +14,8 @@ def driverview(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started or params.get_bool("IsDriverViewEnabled")
 
 def dm_model(started: bool, params: Params, CP: car.CarParams) -> bool:
-  # WhiskersPilot: the DM model only runs for the offroad driver camera preview, unless DM was opted back in
-  return (started and driver_monitoring_enabled(params)) or params.get_bool("IsDriverViewEnabled")
+  # WhiskersPilot: the DM model only runs for the offroad driver camera preview, unless DM was opted back in or is logged only
+  return (started and (driver_monitoring_enabled(params) or shadow_dm_enabled(params))) or params.get_bool("IsDriverViewEnabled")
 
 def notcar(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and CP.notCar
@@ -72,7 +72,7 @@ def signal_lane_changes(started: bool, params: Params, CP: car.CarParams) -> boo
   return started and params.get_bool("WhiskersAutoLaneChange")
 
 def comma_servers(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return comma_servers_allowed(params)  # WhiskersPilot: never
+  return comma_servers_allowed(params)  # WhiskersPilot: only if the operator turned them on
 
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
@@ -135,6 +135,7 @@ procs = [
   PythonProcess("tombstoned", "openpilot.system.tombstoned", always_run, enabled=not PC),
   PythonProcess("updated", "openpilot.system.updated.updated", only_offroad, enabled=not PC),
   PythonProcess("uploader", "openpilot.system.loggerd.uploader", comma_servers),
+  PythonProcess("researchd", "openpilot.whiskers.researchd", iscar),  # WhiskersPilot: what mode a drive was driven in, in every mode
 
   # debug procs
   PythonProcess("webrtcd", "openpilot.system.webrtc.webrtcd", or_(livestream, notcar)),

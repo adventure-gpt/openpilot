@@ -61,6 +61,17 @@ class TestPullDrives(unittest.TestCase):
     pull_drives.receive(stream, self.folder / "drives", 4)
     assert [str(p.relative_to(self.folder)) for p in self.folder.rglob("*") if p.is_file()] == ["drives/seg--0/rlog.zst"]
 
+  def test_records(self):
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w") as tar:
+      for name in ("realdata_records/0000002b--bbbbbbbbbb.json", "realdata_records/../evil", "realdata_records/a/b"):
+        member = tarfile.TarInfo(name)
+        member.size = 2
+        tar.addfile(member, io.BytesIO(b"{}"))
+    target = self.folder / "drives_records"
+    assert pull_drives.receive_records(stream.getvalue(), target) == 1
+    assert [path.name for path in target.iterdir()] == ["0000002b--bbbbbbbbbb.json"] and not (self.folder / "evil").exists()
+
 
 class TestGeometry(unittest.TestCase):
   def test_future_is_forward_right_down(self):
