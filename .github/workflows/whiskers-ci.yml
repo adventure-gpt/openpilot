@@ -215,7 +215,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [car, safety]
+        part: [car, safety, mutation]
     steps:
       - uses: actions/checkout@v7
       - run: ./tools/op.sh setup
@@ -224,6 +224,8 @@ jobs:
         run: python -m unittest discover -s opendbc_repo/opendbc/car/hyundai/tests -t opendbc_repo
       - if: matrix.part == 'safety'
         run: opendbc_repo/opendbc/safety/tests/test.sh
+      - if: matrix.part == 'mutation'  # small deliberate bugs in the safety code, which its tests have to catch
+        run: python opendbc_repo/opendbc/safety/tests/mutation.py
 
   lint:
     name: lint

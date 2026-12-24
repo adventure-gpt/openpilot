@@ -19,8 +19,8 @@ comma's servers have rows of their own there.
 | Relaxed Follows Farther | The Relaxed driving personality keeps 1.75 seconds to the car ahead. Without this it keeps the same 1.45 seconds as Standard. | On | No | `WhiskersLongFollow` |
 | Ease Off When Steering Is at Its Limit | In a curve where the car's steering motor already gives all it can and that isn't enough, WhiskersPilot slows down a little. It still asks you to take over. | Off | No | `WhiskersSteerLimitSlowdown` |
 | Pause Steering on Signal | Below this speed your own turn signal pauses the steering, for turning at a corner, also at a turn on your route: you steer. Speed control stays on. Steering comes back a second after the signal ends. Below this speed a signal does not start a lane change. | Off | No | `WhiskersSignalPause` |
-| Work the Car's Own Cruise Control | With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves and limits. | Off | Waiting: It needs a change to the panda's safety code, which isn't part of this version. | `WhiskersSetSpeedButtons` |
-| Keep Steering After Braking | Touching the brake only ends the speed control. Steering pauses while you brake and comes back afterwards. | Off | Waiting: It needs a change to the panda's safety code, which isn't part of this version. | `WhiskersSteerWhileBraking` |
+| Work the Car's Own Cruise Control | With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves. Speed limits are only shown. It does nothing while WhiskersPilot's own gas and brake are on. Do the parked check in the guide first. | Off | No | `WhiskersSetSpeedButtons` |
+| Keep Steering After Braking | Touching the brake only ends the speed control. Steering pauses while you brake and comes back afterwards. | Off | Waiting: It waits for ten ordinary drives, and needs a change to the panda's safety code. | `WhiskersSteerWhileBraking` |
 
 ## Alerts
 

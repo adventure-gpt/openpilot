@@ -292,8 +292,8 @@ thing per drive, or nobody can tell what did it.
 6. **Early Slowdown for Stopped Cars**, only once the radar is known to report objects. Note every slowdown that had no reason.
 7. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
 
-**Work the Car's Own Cruise Control** and **Keep Steering After Braking** can't be turned on. They need a change to panda's safety code that you haven't
-approved: [PANDA-OPTIONS.md](PANDA-OPTIONS.md).
+**Work the Car's Own Cruise Control** has a [parked check](PANDA-OPTIONS.md#the-parked-check) of its own, before its first curve. **Keep Steering After
+Braking** can't be turned on yet: it waits until there are ten ordinary drives.
 
 ## What it can't do
 

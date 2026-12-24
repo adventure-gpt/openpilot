@@ -80,11 +80,12 @@ FEATURES: tuple[Feature, ...] = (
     "stays on. Steering comes back a second after the signal ends. Below this speed a signal does not start a lane change."),
     default=0, choices=((0, tr_noop("Off")), (20, tr_noop("20 mph")), (25, tr_noop("25 mph")), (30, tr_noop("30 mph"))), next_drive=True),
   Feature("WhiskersSetSpeedButtons", Place.DRIVING, tr_noop("Work the Car's Own Cruise Control"), tr_noop(
-    "With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves and limits."),
-    next_drive=True, parked=True, waits_for=tr_noop("It needs a change to the panda's safety code, which isn't part of this version.")),
+    "With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves. " +
+    "Speed limits are only shown. It does nothing while WhiskersPilot's own gas and brake are on. Do the parked check in the guide first."),
+    next_drive=True, parked=True),
   Feature("WhiskersSteerWhileBraking", Place.DRIVING, tr_noop("Keep Steering After Braking"), tr_noop(
     "Touching the brake only ends the speed control. Steering pauses while you brake and comes back afterwards."),
-    next_drive=True, parked=True, waits_for=tr_noop("It needs a change to the panda's safety code, which isn't part of this version.")),
+    next_drive=True, parked=True, waits_for=tr_noop("It waits for ten ordinary drives, and needs a change to the panda's safety code.")),
 
   # *** Alerts ***
   Feature("WhiskersStopAhead", Place.ALERTS, tr_noop("Stop Ahead Warning"), tr_noop(

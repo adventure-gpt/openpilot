@@ -23,6 +23,7 @@ from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.whiskers.lane_change import route_signals
 from openpilot.whiskers.long_extras import LongExtras
+from openpilot.whiskers.set_speed import SetSpeed, presses_set_speed
 from openpilot.whiskers.signal_pause import SignalPause
 
 State = log.SelfdriveState.OpenpilotState
@@ -49,6 +50,7 @@ class Controls:
     self.pm = messaging.PubMaster(['carControl', 'controlsState'])
 
     self.signal_pause = SignalPause(self.params)  # WhiskersPilot
+    self.set_speed = SetSpeed() if presses_set_speed(self.CP) else None  # WhiskersPilot: off unless chosen
     self.steer_limited_by_safety = False
     self.curvature = 0.0
     self.desired_curvature = 0.0
@@ -172,6 +174,8 @@ class Controls:
     CC.cruiseControl.override = CC.enabled and not CC.longActive and self.CP.openpilotLongitudinalControl
     CC.cruiseControl.cancel = CS.cruiseState.enabled and (not CC.enabled or not self.CP.pcmCruise)
     CC.cruiseControl.resume = CC.enabled and CS.cruiseState.standstill and not self.sm['longitudinalPlan'].shouldStop
+    if self.set_speed is not None:  # WhiskersPilot
+      CC.cruiseControl.setSpeedTarget = self.set_speed.update(CS, self.sm['modelV2']) if CC.enabled and self.sm.valid['modelV2'] else 0.0
 
     hudControl = CC.hudControl
     hudControl.setSpeed = float(CS.vCruiseCluster * CV.KPH_TO_MS)

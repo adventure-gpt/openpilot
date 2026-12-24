@@ -29,11 +29,11 @@ the car later; the tag then says both. Nothing here needs new hardware. Everythi
 | 8 | Report after every drive, spoken notes | Built. The summary is on, the notes are off | [REPORT](REPORT.md) |
 | 9 | What the car knows, on the screen | Built, on | [CAR-INFO](CAR-INFO.md) |
 | 10 | The phone's share button | Built, on | [SHARING](SHARING.md) |
-| 11 | Factory cruise with button presses | **Staged, your decision**: needs a panda change | [PANDA-OPTIONS](PANDA-OPTIONS.md) |
+| 11 | Factory cruise with button presses | Built, off. A parked check first | [PANDA-OPTIONS](PANDA-OPTIONS.md) |
 | 12 | Slow down for curves on the map | Built, off | [STOP-AHEAD](STOP-AHEAD.md) |
 | 13 | Smoother stops | Built, on | [SMOOTH-STOPS](SMOOTH-STOPS.md) |
 | 14 | Rain and ice | Built, on. It only reminds | [CAR-INFO](CAR-INFO.md) |
-| 15 | Steering stays on while you brake | **Staged, your decision**: needs a panda change | [PANDA-OPTIONS](PANDA-OPTIONS.md) |
+| 15 | Steering stays on while you brake | **Held** until ten ordinary drives; on a branch | [PANDA-OPTIONS](PANDA-OPTIONS.md) |
 | 16 | A steering model for the Sonata | Built, off | [SIMULATED-CAR](SIMULATED-CAR.md) |
 | 17 | The distance on the dash | Built, off, last to try | [AEB](AEB.md) |
 | 18 | Stop if nobody answers | Built, off | [ATTENTION](ATTENTION.md) |

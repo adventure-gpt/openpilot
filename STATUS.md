@@ -38,7 +38,8 @@ default setting counted as changed, and pairing with the cloud using the wrong P
 | What the car knows, on the screen | Blind spot, distance ahead, temperature, tires, limit, rain and ice, car ahead left, green light chime: on. [CAR-INFO.md](docs/whiskerspilot/CAR-INFO.md) | Whether this Sonata sends all of them |
 | Are You There?, Stop if Nobody Answers | Asks after an hour without a touch: on. The second brakes gently to a stop in the lane: off. [ATTENTION.md](docs/whiskerspilot/ATTENTION.md) | The empty-lot test. The hazard lights can't be switched on |
 | Softer driving | Smoother Stops and Relaxed Follows Farther: on since 2026-12-24, the operator's choice. Early Slowdown, Real Distance on the Dash, Learned Steering, easing off at the steering limit, pausing the steering on a signal: off. Early Slowdown gains little in simulation and, at worst, slows for nothing 23 times an hour. [SMOOTH-STOPS.md](docs/whiskerspilot/SMOOTH-STOPS.md), [RADAR.md](docs/whiskerspilot/RADAR.md), [SIMULATED-CAR.md](docs/whiskerspilot/SIMULATED-CAR.md), [PORTS.md](docs/whiskerspilot/PORTS.md) | How any of it feels |
-| Two options that need a panda change | **Not in this version; the operator's decision.** Factory cruise worked by button presses, and steering that stays on after braking. Their switches are shown and can't be turned on. [PANDA-OPTIONS.md](docs/whiskerspilot/PANDA-OPTIONS.md) | Parked checks first. Tested off the car on their own branches |
+| The car's own cruise control, worked by button presses | **In this version since 2026-12-24, approved by the operator.** Off. For curves, with the car's own cruise and emergency braking on. panda lets "set speed down" through only with the option on and the cruise engaged. [PANDA-OPTIONS.md](docs/whiskerspilot/PANDA-OPTIONS.md) | The parked check, then one curve |
+| Steering that stays on after braking | **Held by the operator until there are ten ordinary drives.** Its switch can't be turned on and its safety code is not in this version, only on the branch `whiskerspilot-panda-options`. | Ten drives, then his decision |
 | Spoken directions, voice commands | Directions are on, with recordings made on the PC. Commands are off, and need a download of 44 MB; nothing is kept or sent. [VOICE.md](docs/whiskerspilot/VOICE.md) | Loudness, and road noise |
 | Places from the phone, trip preview | Sharing from Google Maps or Apple Maps is on. The trip can be seen before driving it. Usual roads, roadwork and weather are off. The address search that failed now checks number, street and town, and asks the next service. [SHARING.md](docs/whiskerspilot/SHARING.md), [ROAD-INFO.md](docs/whiskerspilot/ROAD-INFO.md) | |
 | After a drive | A summary on the home screen and kept hard moments: on. Spoken notes and the blind comparison: off. On the PC: a report page, clips, and take-overs as test cases. [REPORT.md](docs/whiskerspilot/REPORT.md) | The thresholds |
@@ -145,8 +146,8 @@ fork as an archive/redirect.
 
 1. Day zero, in the order of DAY-ZERO.md, and send the logs back. The modes in RESEARCH-LOGGING.md set up its first two drives.
 2. WhiskersCloud: turn on Settings, Whiskers, Drives, **Your Own Cloud** when drives may go to the server. Then look at the first real one.
-3. Decide on the two panda options, [PANDA-OPTIONS.md](docs/whiskerspilot/PANDA-OPTIONS.md): the set speed by button presses (recommended, after a parked
-   check), and steering that stays on after braking (recommended only after ten ordinary drives).
+3. The [parked check](docs/whiskerspilot/PANDA-OPTIONS.md#the-parked-check) of the set speed by button presses, then one curve. After ten ordinary drives,
+   decide on steering that stays on after braking.
 4. With his own drives: `aeb_check.py` and `hard_brake_check.py` first, then the brake test. Re-run the route evaluation on roads he uses,
    and put his car's own brake delay into `lead_scenarios.py`.
 5. AEB: the radar's part number, plug and wiring diagram decide which hardware to buy. The list is in AEB.md.
