@@ -36,4 +36,18 @@ jobs:
             openpilot.whiskers.tests.test_aeb_tools \
             openpilot.whiskers.tests.test_lead_scenarios \
             openpilot.whiskers.tests.test_radar_points \
-            openpilot.whiskers.tests.test_tight_turns
+            openpilot.whiskers.tests.test_tight_turns \
+            openpilot.whiskers.tests.test_esim \
+            openpilot.whiskers.tests.test_comma_servers \
+            openpilot.common.tests.test_qrcode
+      - name: Render the screens
+        if: always()
+        env:
+          RAYLIB_BACKEND: headless
+        run: python openpilot/tools/whiskers/ui_shots.py whiskers_ui
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: whiskers-ui
+          path: whiskers_ui
+          retention-days: 14
