@@ -122,3 +122,14 @@ and the branch is pushed. Anything not done is a real external blocker, written 
 - **The Sonata's own AEB while openpilot controls the speed**, also approved: study it, prototype what can be done off-car, and write down
   what the operator has to supply. It isn't claimed to work until it has been tested on the car. This replaces "Factory AEB being
   disabled is accepted" as the goal, not as today's fact.
+
+## Scope update (2026-12-24)
+
+- **All ideas are now in scope.** Work through the full `docs/whiskerspilot/IDEAS.md` list, WhiskersCloud, the eSIM settings UI, the fork
+  survey, and the follow-ups already in `STATUS.md` until each is implemented and tested as far as possible without the car. A partial
+  batch is not done.
+- **Every feature has its own toggle.** Each new feature gets a user-facing setting with a sensible default. Safety- and
+  daily-driving-sensitive features default to the operator's approved state; cautious defaults are preferred until a car test proves more.
+  Keep existing decisions, including no comma servers by default and the panda-safety exception.
+- Car-only work (AEB hardware, real Sonata drives, deep driver-monitoring/stealth evidence, sensors) is staged and clearly marked; it is
+  not a reason to stop the off-car work.

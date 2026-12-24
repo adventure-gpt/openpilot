@@ -56,6 +56,12 @@ instruction:
 - **No training guide** (2026-12-23): never shown or required, also after a reinstall or factory reset. The terms stay.
 - comma's "don't nerf DM" policy risk is accepted. NHTSA context:
   stopped/slow-lead crashes are a known weak spot; make tests around them.
+- **Finish the whole list (2026-12-24):** every idea in `docs/whiskerspilot/IDEAS.md`, plus
+  WhiskersCloud, the eSIM settings UI and the fork survey, is in scope until it is implemented
+  and proven as far as the hardware allows. Do not stop at a partial wave. Every feature gets its
+  own user-facing setting/toggle, with a sensible default for daily driving and safety; keep the
+  existing approved defaults unless the operator says otherwise. Car-only limits are marked, not
+  used as a reason to skip the off-car work.
 - Lane-change assistance is approved and opt-in (all off by default): lane changes on the turn
   signal alone, lane changes for the route, and turn signals for the route where the car supports
   it. Usual driver-override and safety semantics; no lane change without the car's own signal on,
