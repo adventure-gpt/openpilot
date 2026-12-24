@@ -19,7 +19,7 @@ Settings > Whiskers > Navigation > **Spoken Directions**, on by default. They ne
 
 ## The recordings
 
-`openpilot/selfdrive/assets/whiskers/voice/`, about 8 MB, 48 kHz mono 16 bit, ordinary git files (LFS objects would have to be in comma's
+`openpilot/selfdrive/assets/whiskers/voice/`, about 8.5 MB, 48 kHz mono 16 bit, ordinary git files (LFS objects would have to be in comma's
 storage). Made with `openpilot/tools/whiskers/make_voice.py`: [Piper](https://github.com/OHF-Voice/piper1-gpl) 1.9.2 with the voice
 `en_US-ljspeech-high` from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices), trained from scratch on the
 [LJ Speech dataset](https://keithito.com/LJ-Speech-Dataset/), which is in the public domain. Piper itself is GPL and is not part of the fork.

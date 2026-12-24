@@ -113,7 +113,7 @@ class TestSentences(OpenpilotTestCase):
     assert drive(announcer, [(800, "turn", "left"), (900, "arrive", "")], CITY, start=0, length=400, t=2) == []
     announcer.route_changed(100.0, 2)
     said = drive(announcer, [(800, "turn", "right"), (900, "arrive", "")], CITY, start=400, t=101)
-    assert said[0][2] == ["recalculating"] and ["turn_right"] in [c for _, _, c in said]
+    assert said[0][2] == ["recalculating"] and any(c[1:2] == ["turn_right"] for _, _, c in said)
 
   def test_flapping_route_is_quiet(self):
     announcer = new_announcer()
@@ -261,7 +261,8 @@ class TestProcess(OpenpilotTestCase):
 
   def test_old_and_bad_commands(self):
     now = time.monotonic()
-    assert self.command(now - 100, "going_home") is None
+    self.params.put("WhiskersVoiceHeard", {"reply": "going_home", "at": now - 100}, block=True)
+    assert self.voiced.update(now) is None
     self.params.put("WhiskersVoiceHeard", {"reply": "../../etc", "at": now + 1}, block=True)
     assert self.voiced.update(now + 1) is None
 

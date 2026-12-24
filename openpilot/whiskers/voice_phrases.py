@@ -21,8 +21,8 @@ PHRASES: dict[str, str] = {
 
   "turn_left": "Turn left.", "turn_right": "Turn right.", "sharp_left": "Make a sharp left.", "sharp_right": "Make a sharp right.",
   "bear_left": "Bear left.", "bear_right": "Bear right.", "keep_left": "Keep left.", "keep_right": "Keep right.",
-  "straight": "Continue straight.", "uturn": "Make a U-turn when possible.", "merge": "Merge.", "merge_left": "Merge left.",
-  "merge_right": "Merge right.", "exit": "Take the exit.", "exit_left": "Take the exit on the left.", "exit_right": "Take the exit on the right.",
+  "straight": "Continue straight.", "uturn": "Make a U-turn when possible.", "merge": "Merge.", "merge_left": "Merge to the left.",
+  "merge_right": "Merge to the right.", "exit": "Take the exit.", "exit_left": "Take the exit on the left.", "exit_right": "Take the exit on the right.",
   "ramp": "Take the ramp.", "ramp_left": "Take the ramp on the left.", "ramp_right": "Take the ramp on the right.",
   "roundabout": "Enter the roundabout.",
   "at_roundabout": "At the roundabout,",
@@ -33,7 +33,7 @@ PHRASES: dict[str, str] = {
   "destination_right": "Your destination is on the right.", "recalculating": "Recalculating.",
 
   # answers to voice commands
-  "going_home": "Going home.", "going_to_work": "Going to work.", "route_canceled": "Route canceled.", "bookmarked": "Bookmarked.",
+  "going_home": "Going home.", "going_to_work": "Going to work.", "route_canceled": "The route is canceled.", "bookmarked": "Bookmarked.",
   "muted": "Directions muted.", "unmuted": "Directions on.", "no_home": "Home is not set.", "no_work": "Work is not set.",
   "no_route": "There is no route.", "navigation_off": "Navigation is off.",
 

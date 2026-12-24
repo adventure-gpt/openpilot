@@ -130,6 +130,7 @@ def main() -> None:
   parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   parser.add_argument("--models", type=Path, required=True, help="where the voice models are downloaded to")
   parser.add_argument("--out", type=Path, default=ROOT / "openpilot/selfdrive/assets/whiskers/voice")
+  parser.add_argument("--only", nargs="+", help="make only these recordings again")
   parser.add_argument("--test-phrases", type=Path, help="make the recordings for the tests here instead")
   args = parser.parse_args()
   args.models.mkdir(parents=True, exist_ok=True)
@@ -148,6 +149,8 @@ def main() -> None:
     voice = model(args.models, "ljspeech-high")
     args.out.mkdir(parents=True, exist_ok=True)
     for name, text in PHRASES.items():
+      if args.only and name not in args.only:
+        continue
       x, rate = speak(voice, text, wav, LENGTH)
       write(args.out / f"{name}.wav", level(trim(resample(x, rate, RATE))))
     for name in TONES:
