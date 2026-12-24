@@ -218,7 +218,7 @@ class CloudTest(OpenpilotTestCase):
     assert "x" * 43 not in json.dumps(self.params.get("WhiskersCloudStatus"))
 
   def test_only_tailscale_addresses(self):
-    for url in ("http://192.168.1.10:8321", "http://8.8.8.8", "ftp://100.64.0.1", "http://"):
+    for url in ("http://192.168.1.10:8321", "http://8.8.8.8", "https://8.8.8.8", "ftp://100.64.0.1", "http://"):
       with self.assertRaises(cloud.Failed, msg=url):
         cloud.Client(url, "t")
     cloud.Client("100.101.102.103:8321", "t")

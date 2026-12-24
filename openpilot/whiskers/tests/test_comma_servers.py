@@ -650,6 +650,7 @@ NETWORK = {
   "openpilot/system/webrtc/bridge.py": "live video: only started by comma's remote access",
   "openpilot/system/webrtc/helpers.py": "live video: only started by comma's remote access",
   "openpilot/system/webrtc/webrtcd.py": "live video: only started by comma's remote access",
+  "openpilot/whiskers/cloud.py": "the operator's own WhiskersCloud: Tailscale addresses only, off by default",
   "openpilot/whiskers/comma_servers.py": "the backstop itself",
   "openpilot/whiskers/navweb.py": "the phone page: serves the local network",
 }

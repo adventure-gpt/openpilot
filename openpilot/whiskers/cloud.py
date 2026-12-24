@@ -116,8 +116,8 @@ class Client:
     self.token = token
     self.proxy = urlsplit(proxy if "//" in proxy else "http://" + proxy) if proxy else None
     self._connection: http.client.HTTPConnection | None = None
-    # without https, only Tailscale's own encryption protects the token and the drives
-    if not self.https and not self._over_tailscale():
+    # nowhere but to the operator's own network, whatever was typed in: never comma, and never in the clear over the internet
+    if not self._over_tailscale():
       raise Failed("the address isn't a Tailscale address")
 
   def _over_tailscale(self) -> bool:
