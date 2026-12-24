@@ -6,18 +6,23 @@
   python openpilot/tools/whiskers/cloud/cloud_deploy.py link       the address for a phone or computer, with the viewer's token in it
   python openpilot/tools/whiskers/cloud/cloud_deploy.py pair       give the 3X the address and the device's token
   python openpilot/tools/whiskers/cloud/cloud_deploy.py settings   the backups of the 3X's settings; `settings restore` puts one back
+  python openpilot/tools/whiskers/cloud/cloud_deploy.py account    name and password for signing in from the internet; asks for them
+  python openpilot/tools/whiskers/cloud/cloud_deploy.py public     whether it is on the internet; `public on` and `public off` change it
   python openpilot/tools/whiskers/cloud/cloud_deploy.py rollback   the version before this one
   python openpilot/tools/whiskers/cloud/cloud_deploy.py remove     take it off the server again; --data also deletes what it stored
 
 Where the server is comes from ~/.config/whiskerspilot/cloud.json, which is not part of this repository:
 
-  {"ssh": "user@host", "key": "~/.ssh/key", "address": "the server's Tailscale address", "port": 8321, "quota_gb": 25, "floor_gb": 10}
+  {"ssh": "user@host", "key": "~/.ssh/key", "address": "the server's Tailscale address", "port": 8321, "quota_gb": 25, "floor_gb": 10,
+   "public_host": "server.tailnet-name.ts.net"}
 
-Needs Python and ssh. It touches its own service, user and folders, and nothing else on the server.
+public_host is only for reaching it from the internet, through Tailscale Funnel. Needs Python and ssh. It touches its own service, user and
+folders, and nothing else on the server.
 """
 from __future__ import annotations
 
 import argparse
+import getpass
 import io
 import json
 import subprocess
@@ -30,7 +35,7 @@ from pathlib import Path
 
 CONFIG = Path.home() / ".config" / "whiskerspilot" / "cloud.json"
 HERE = Path(__file__).parent
-FILES = ("server.py", "store.py", "web/index.html", "web/app.js", "web/style.css")
+FILES = ("server.py", "store.py", "account.py", "passkey.py", "web/index.html", "web/app.js", "web/style.css", "web/login.html", "web/login.js")
 NAME = "whiskers-cloud"
 USER = "whiskerscloud"
 CODE, DATA = f"/opt/{NAME}", f"/var/lib/{NAME}"
@@ -39,8 +44,9 @@ NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def unit(config: dict) -> str:
+  public = f" \\\n  --public-host {config['public_host']} --public-port {config['public_port']}" if config.get("public_host") else ""
   return f"""[Unit]
-Description=WhiskersCloud: private storage for drives, on Tailscale only
+Description=WhiskersCloud: private storage for drives
 After=network-online.target tailscaled.service
 Wants=network-online.target
 StartLimitIntervalSec=0
@@ -51,7 +57,7 @@ Group={USER}
 StateDirectory={NAME}
 StateDirectoryMode=0700
 ExecStart=/usr/bin/python3 -B -E -s {CODE}/server.py --address {config['address']} --port {config['port']} \\
-  --quota-gb {config['quota_gb']} --floor-gb {config['floor_gb']}
+  --quota-gb {config['quota_gb']} --floor-gb {config['floor_gb']}{public}
 Restart=always
 RestartSec=15
 # whatever else this machine does goes first
@@ -74,7 +80,7 @@ RestrictNamespaces=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 SystemCallFilter=@system-service
-# a second wall around the choice of address: only Tailscale's addresses can connect at all
+# a second wall around the choice of address: only Tailscale's addresses and this machine can connect at all
 IPAddressDeny=any
 IPAddressAllow=100.64.0.0/10 fd7a:115c:a1e0::/48 localhost
 
@@ -88,6 +94,8 @@ INSTALL = f"""set -eu
 id {USER} >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin {USER}
 chmod -R u=rwX,go=rX "$1/code"
 chown -R root:root "$1/code"
+if [ -d {CODE} ] && [ ! -f {CODE}/{NAME}.service ]; then cp {UNIT} {CODE}/{NAME}.service; fi  # for going back: a version and its unit belong together
+cp "$1/{NAME}.service" "$1/code/{NAME}.service"
 if [ -d {CODE} ]; then rm -rf {CODE}.previous && mv {CODE} {CODE}.previous; fi
 mv "$1/code" {CODE}
 install -m 644 "$1/{NAME}.service" {UNIT}
@@ -144,7 +152,7 @@ def load_config() -> dict:
   missing = [key for key in ("ssh", "address") if not config.get(key)]
   if missing:
     raise SystemExit(f"{CONFIG} lacks {', '.join(missing)}")
-  return {"port": 8321, "quota_gb": 25, "floor_gb": 10, **config}
+  return {"port": 8321, "public_port": 8322, "quota_gb": 25, "floor_gb": 10, **config}
 
 
 def version() -> str:
@@ -188,6 +196,7 @@ def rollback(server: Server) -> None:
   server.run("sudo -n bash -s", f"""set -eu
 test -d {CODE}.previous || {{ echo "there is no version before this one"; exit 1; }}
 mv {CODE} {CODE}.undone && mv {CODE}.previous {CODE} && mv {CODE}.undone {CODE}.previous
+if [ -f {CODE}/{NAME}.service ]; then install -m 644 {CODE}/{NAME}.service {UNIT}; systemctl daemon-reload; fi
 systemctl restart {NAME}
 """.encode())
   print(server.check())
@@ -208,12 +217,40 @@ df -h --output=avail / | tail -1 | sed 's/^ */free: /'""").strip())
 
 def remove(server: Server, data: bool) -> None:
   server.run("sudo -n bash -s", f"""set -u
+tailscale funnel --https=443 off >/dev/null 2>&1 || true
 systemctl disable --now --quiet {NAME} 2>/dev/null || true
 rm -rf {UNIT} {CODE} {CODE}.previous
 systemctl daemon-reload
 {f'rm -rf {DATA}; userdel {USER} 2>/dev/null || true' if data else 'true'}
 """.encode())
   print("removed" + ("" if data else f"; what it stored is still in {DATA}"))
+
+
+# *** from the internet ***
+
+def account(server: Server, action: str) -> None:
+  """The password goes over the input: a command line can be read by everyone on the machine."""
+  command, given = {"list": "set"}.get(action, action), {}
+  if command == "set":
+    if sys.stdin.isatty():
+      given = {"name": input("Email: ").strip(), "password": getpass.getpass("New password: ")}
+      if getpass.getpass("Again: ") != given["password"]:
+        raise SystemExit("these aren't the same")
+    else:
+      given = json.load(sys.stdin)
+  print(server.run(f"cd / && sudo -n -u {USER} python3 -B -E -s {CODE}/account.py {command} --data {DATA}", json.dumps(given).encode()).strip())
+
+
+def public(server: Server, action: str) -> None:
+  if action == "on":
+    if not server.config.get("public_host"):
+      raise SystemExit(f"{CONFIG} lacks public_host")
+    if not json.loads(server.run(f"cd / && sudo -n -u {USER} python3 -B -E -s {CODE}/account.py show --data {DATA}"))["password"]:
+      raise SystemExit("set the name and password first: account")
+    server.run(f"sudo -n timeout 60 tailscale funnel --bg --https=443 http://127.0.0.1:{server.config['public_port']}")
+  elif action == "off":
+    server.run("sudo -n tailscale funnel --https=443 off")
+  print(server.run("tailscale funnel status").strip())
 
 
 # *** the 3X ***
@@ -271,8 +308,8 @@ def restore(server: Server, args) -> None:
 
 def main() -> int:
   parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-  parser.add_argument("command", choices=("deploy", "status", "link", "pair", "settings", "rollback", "remove"))
-  parser.add_argument("action", nargs="?", choices=("list", "restore"), default="list", help="for settings")
+  parser.add_argument("command", choices=("deploy", "status", "link", "pair", "settings", "account", "public", "rollback", "remove"))
+  parser.add_argument("action", nargs="?", default="list", help="settings: restore. account: show, sign-out, remove-passkeys. public: on, off")
   parser.add_argument("--data", action="store_true", help="remove: also delete the stored drives, settings and tokens")
   parser.add_argument("--enable", action="store_true", help="pair: also turn WhiskersCloud on")
   parser.add_argument("--back", type=int, default=0, help="settings restore: how many backups before the newest")
@@ -283,6 +320,9 @@ def main() -> int:
   parser.add_argument("--key", help="the 3X's SSH key, as for device.py")
   parser.add_argument("--port", type=int, default=22, help="the 3X's SSH port")
   args = parser.parse_args()
+  actions = {"settings": ("list", "restore"), "account": ("list", "show", "sign-out", "remove-passkeys"), "public": ("list", "on", "off")}
+  if args.action not in actions.get(args.command, ("list",)):
+    parser.error(f"{args.command} has no {args.action}")
   server = Server(load_config())
 
   if args.command == "deploy":
@@ -291,6 +331,10 @@ def main() -> int:
     status(server)
   elif args.command == "rollback":
     rollback(server)
+  elif args.command == "account":
+    account(server, args.action)
+  elif args.command == "public":
+    public(server, args.action)
   elif args.command == "remove":
     remove(server, args.data)
   elif args.command == "link":

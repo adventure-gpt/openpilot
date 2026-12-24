@@ -72,3 +72,19 @@ button.row:hover { background: var(--raised); }
 .track { width: 100%; height: 260px; background: var(--panel); border-radius: 14px; display: block; }
 iframe { width: 100%; height: 70vh; border: 0; border-radius: 14px; background: #fff; }
 pre { background: var(--panel); border-radius: 14px; padding: 12px; overflow: auto; font-size: 13px; }
+
+[hidden] { display: none !important; }
+.top { display: flex; align-items: center; justify-content: space-between; }
+.top > a:last-child { padding: 10px 0; }
+.block { display: block; }
+.good { color: var(--cyan); }
+.form { display: grid; gap: 8px; max-width: 420px; }
+.form label { color: var(--soft); font-size: 14px; margin-top: 6px; }
+.form input { font: inherit; width: 100%; min-height: 48px; padding: 10px 14px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.form button { justify-content: center; margin-top: 10px; min-height: 48px; }
+.login { max-width: 420px; padding-top: 8vh; }
+.login h1 { font-size: 26px; margin-bottom: 18px; }
+.login .wide { width: 100%; justify-content: center; min-height: 48px; }
+.or { text-align: center; color: var(--muted); margin: 16px 0 6px; }
+button:disabled { opacity: 0.6; }
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }

@@ -23,15 +23,27 @@ function show(...children) {
   page.replaceChildren(...children.flat(3).filter((c) => c !== null && c !== undefined && c !== false));
 }
 
+let session = {};  // over Tailscale there is a token instead, and no account
+
+function signIn(again) {
+  location.replace("/login" + (again ? "?again" : ""));
+  return new Promise(() => {});  // the page is about to go
+}
+
 async function get(path) {
   const response = await fetch(path, {cache: "no-store"});
+  if (response.status === 401 && session.public) return signIn();
   if (!response.ok) throw new Error(response.status === 404 ? "That isn't here (anymore)." : "The server said " + response.status + ".");
   return response.json();
 }
 
 async function post(path, body) {
-  const response = await fetch(path, {method: "POST", headers: {"X-Whiskers": "1"}, body: JSON.stringify(body || {})});
-  if (!response.ok) throw new Error("The server said " + response.status + ".");
+  const response = await fetch(path, {method: "POST", headers: {"X-Whiskers": "1", "X-CSRF": session.csrf || ""}, body: JSON.stringify(body || {})});
+  if (response.status === 401 && session.public) return signIn();
+  const answer = await response.json().catch(() => ({}));
+  if (answer.again) return signIn(true);
+  if (!response.ok) throw new Error(path.startsWith("/api/account") && answer.error || "The server said " + response.status + ".");
+  return answer;
 }
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -198,14 +210,81 @@ async function drive(name) {
     el("h2", {}, "Files"), files(d));
 }
 
+// *** the account ***
+
+const raw = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const b64 = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+async function addPasskey() {
+  const options = await post("/api/account/passkeys/options");
+  options.challenge = raw(options.challenge);
+  options.user.id = raw(options.user.id);
+  options.excludeCredentials = options.excludeCredentials.map((c) => ({...c, id: raw(c.id)}));
+  const made = await navigator.credentials.create({publicKey: options});
+  const device = /iPhone|iPad|Android|Windows|Mac|Linux/.exec(navigator.userAgent);
+  await post("/api/account/passkeys/add", {title: (device ? device[0] : "Passkey") + ", " + new Date().toLocaleDateString(),
+    clientDataJSON: b64(made.response.clientDataJSON), attestationObject: b64(made.response.attestationObject)});
+}
+
+async function account() {
+  const {passkeys} = await get("/api/account");
+  const problem = el("p", {class: "warn", role: "alert"});
+  const act = (work) => async (event) => {
+    event.preventDefault();
+    problem.textContent = "";
+    try {
+      await work(event);
+    } catch (error) {
+      problem.textContent = error.name === "InvalidStateError" ? "This device has a passkey already." :
+        error.name === "NotAllowedError" ? "Cancelled, or it took too long." : error.message;
+    }
+  };
+  const can = session.passkeys && window.PublicKeyCredential;
+  const current = el("input", {type: "password", autocomplete: "current-password", required: "", id: "current"});
+  const fresh = el("input", {type: "password", autocomplete: "new-password", required: "", minlength: 12, maxlength: 256, id: "fresh"});
+  show(el("p", {}, el("a", {href: "#/"}, "‹ All drives")), el("h1", {}, "Account"), el("p", {class: "soft"}, session.name), problem,
+    el("h2", {}, "Passkeys"),
+    el("p", {class: "soft"}, "Sign in with your face, fingerprint or PIN instead of the password. Add one on each device you use."),
+    passkeys.length ? el("div", {class: "list"}, passkeys.map((p) => el("div", {class: "row"},
+      el("span", {class: "grow"}, p.title, el("small", {class: "muted block"}, p.used ? "Last used " + dated(p.used) : "Not used yet")),
+      el("button", {onclick: act(async () => {
+        const title = window.prompt("Name of this passkey", p.title);
+        if (title && title.trim()) { await post("/api/account/passkeys/rename", {id: p.id, title: title.trim()}); await account(); }
+      })}, "Rename"),
+      el("button", {class: "danger", onclick: act(async () => {
+        if (!window.confirm("Remove " + p.title + "? Where it was used to sign in is signed out.")) return;
+        await post("/api/account/passkeys/remove", {id: p.id});
+        await account();
+      })}, "Remove")))) : null,
+    el("div", {class: "actions"}, can ? el("button", {class: "on", onclick: act(async () => { await addPasskey(); await account(); })}, "Add a passkey") :
+      el("span", {class: "muted"}, "This browser or the server can't use passkeys.")),
+    el("h2", {}, "Password"),
+    el("form", {class: "form", onsubmit: act(async () => {
+      await post("/api/account/password", {current: current.value, new: fresh.value});
+      session = await get("/api/session");
+      await account();
+      page.prepend(el("p", {class: "good", role: "status"}, "The password is changed. Every other device is signed out."));
+    })}, el("input", {type: "text", autocomplete: "username", value: session.name, hidden: ""}),
+      el("label", {for: "current"}, "Current password"), current, el("label", {for: "fresh"}, "New password, at least 12 characters"), fresh,
+      el("button", {type: "submit"}, "Change password")),
+    el("h2", {}, "Sign out"),
+    el("div", {class: "actions"},
+      el("button", {onclick: act(async () => { await post("/api/logout"); await signIn(); })}, "Sign out"),
+      el("button", {onclick: act(async () => { await post("/api/account/logout-all"); await signIn(); })}, "Sign out everywhere")));
+}
+
 async function route() {
   const match = location.hash.match(/^#\/drive\/([\w-]+)$/);
   try {
-    await (match ? drive(match[1]) : home());
+    await (match ? drive(match[1]) : location.hash === "#/account" && session.public ? account() : home());
   } catch (error) {
     show(el("p", {class: "warn"}, error.message || "The server can't be reached."), el("p", {}, el("a", {href: "#/", onclick: route}, "Try again")));
   }
 }
 
 window.addEventListener("hashchange", () => { window.scrollTo(0, 0); route(); });
-route();
+(async () => {
+  session = await get("/api/session").catch(() => ({}));
+  document.getElementById("account").hidden = !session.public;
+  route();
+})();
