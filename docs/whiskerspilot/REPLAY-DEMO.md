@@ -5,7 +5,8 @@ videos, stills and a report of what is wrong on the screen.
 
 ## The easy way: from any computer, no build
 
-GitHub builds openpilot and runs the demo; you download the result (about 15 minutes).
+GitHub builds openpilot and runs the demo; you download the result. It takes about an hour, most of it the two driving models on GitHub's CPU.
+With `-f demo_args="--no-infer"` it takes about 15 minutes and shows the model output the car logged, which never saw a route.
 
 ```
 gh workflow run whiskers-ci.yml -R adventure-gpt/openpilot --ref whiskerspilot-replay -f demo=true -f tests=test_replay_demo
@@ -62,12 +63,13 @@ With the default sample drive:
 
 | | |
 |---|---|
-| **Real** | The road video, the car's speed and set speed, the radar/lead output, the GPS, the calibration: comma's public test drive (`98395b7c5b27882e/0000002b--2686b5a2d0`, segment 1), 60 s on West Washington Street, San Diego |
+| **Real** | The road video, the car's speed and set speed, the radar/lead output, the GPS, the calibration: comma's public test drive (`98395b7c5b27882e/0000002b--2686b5a2d0`, segment 1), 60 s at night (9:20 PM) on West Washington Street, San Diego |
 | **Real, computed by this code** | The route and turn instructions (navd, from an OpenStreetMap routing answer), the map (mapsd's renderer on OpenStreetMap tiles), the driving model output (modeld run on the frames: stock without a route, the route-conditioned k-model with one), and every pixel of the screen |
 | **Made up** | That openpilot is engaged and drives the car's speed (nobody ever engaged it in this drive), and the critical alert in the one still that has it |
 | **Not this car** | A comma four in a Kia EV6, not a comma 3X in your Sonata. The screen is laid out as on the 3X; the camera picture is the comma four's |
 
 The lead marker comes from the recorded radar output, which was made by the drive's own model, not by the one run here.
+`selfdrived` is not run, so its alerts don't appear, the tight turn warning's sound and alert among them. The line under the next turn does.
 
 The route turns onto Dove Street, past where the drive ends, so the turn is never taken: the demo shows the countdown, not the turn. The screen is
 rendered on a PC's CPU; how smooth it is, and whether the k-model keeps 20 Hz on the 3X, only the device can tell.

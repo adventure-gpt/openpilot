@@ -12,8 +12,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-# comma's public CI test drive (openpilot's model_replay uses the same segment): 60 s of daytime city driving on West Washington Street,
-# San Diego, from a comma four in a Kia EV6. openpilot was never engaged during it.
+# comma's public CI test drive (openpilot's model_replay uses the same segment): 60 s of city driving at night (9:20 PM) on West Washington
+# Street, San Diego, from a comma four in a Kia EV6. openpilot was never engaged during it.
 SAMPLE_ROUTE, SAMPLE_SEGMENT = "98395b7c5b27882e/0000002b--2686b5a2d0", 1
 SAMPLE_URL = f"https://commadataci.blob.core.windows.net/openpilotci/{SAMPLE_ROUTE}/{SAMPLE_SEGMENT}"
 DRIVE_FILES = ("rlog.zst", "fcamera.hevc", "ecamera.hevc")
@@ -181,8 +181,8 @@ def caption(variant: str, *, engagement_choice: str, inferred: bool, longitudina
     first = "NAVIGATION ON: route and map only, the model did not see them (recorded model output)"
   pretend = []
   if engagement_choice != "recorded":
-    pretend.append(f"{engagement_choice.upper()} state simulated")
+    pretend.append({"engaged": "openpilot engaged", "disengaged": "openpilot disengaged", "override": "a driver override"}[engagement_choice])
   if longitudinal:
-    pretend.append("openpilot longitudinal simulated")
+    pretend.append("openpilot longitudinal")
   second = f"Footage: {footage}. " + (("Simulated: " + ", ".join(pretend) + ". ") if pretend else "") + "Not a WhiskersPilot road test."
   return first, second

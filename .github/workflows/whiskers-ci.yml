@@ -42,7 +42,7 @@ on:
       - whiskerspilot
 
 concurrency:
-  group: whiskers-ci-${{ github.ref }}-${{ github.event_name }}-${{ inputs.tests }}-${{ inputs.sim }}-${{ inputs.shots }}-${{ inputs.demo }}
+  group: whiskers-ci-${{ github.ref }}-${{ github.event_name }}-${{ inputs.tests }}-${{ inputs.sim }}-${{ inputs.shots }}-${{ inputs.demo }}-${{ inputs.demo_args }}
   cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 env:
@@ -130,7 +130,7 @@ jobs:
     if: inputs.demo
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90  # the two models on 1200 frames take most of 40 minutes on this CPU
     steps:
       - uses: actions/checkout@v7
       - run: ./tools/op.sh setup

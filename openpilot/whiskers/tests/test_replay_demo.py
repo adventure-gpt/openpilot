@@ -112,7 +112,7 @@ class TestHonesty(unittest.TestCase):
   def test_the_caption_says_what_is_made_up(self):
     first, second = inputs.caption("on", engagement_choice="engaged", inferred=True, longitudinal=True, sample=True)
     assert "k-model run on this footage" in first
-    assert "ENGAGED state simulated" in second and "longitudinal simulated" in second and "Not a WhiskersPilot road test" in second
+    assert "Simulated: openpilot engaged, openpilot longitudinal." in second and "Not a WhiskersPilot road test" in second
     assert "did not see them" in inputs.caption("on", engagement_choice="recorded", inferred=False, longitudinal=False, sample=True)[0]
     assert "Simulated:" not in inputs.caption("off", engagement_choice="recorded", inferred=True, longitudinal=False, sample=False)[1]
     assert "stock model" in inputs.caption("off", engagement_choice="engaged", inferred=True, longitudinal=True, sample=True)[0]
@@ -160,6 +160,46 @@ class TestChecks(unittest.TestCase):
     text = checks.report_markdown({"verdict": "PASS", "inputs": {"drive": "x"}, "checks": [{"variant": "on", "check": "c", "ok": True, "detail": "d"}],
                                    "findings": [], "model": {"m": 1}})
     assert "| on | c | ok: d |" in text and "None." in text
+
+
+def model_output(left: float, acceleration: float) -> bytes:
+  from openpilot.cereal import log
+  event = log.Event.new_message()
+  event.init("modelV2")
+  event.modelV2.position.y = [left] * 33
+  event.modelV2.action.desiredAcceleration = acceleration
+  return event.to_bytes()
+
+
+class TestModelNumbers(unittest.TestCase):
+  def test_compares_the_two_models_and_the_car(self):
+    states = []
+    models = {"off": ({0: model_output(0., -1.), 160: model_output(0., -1.)}, states),
+              "on": ({0: model_output(.5, 0.), 160: model_output(1.5, .5)}, states)}
+    stats = replay_demo.model_stats(models, 200, [(160, "following"), (999, "never")], {160: -0.25})
+    assert stats["plan's lateral difference at 3 s, with vs. without route (m)"] == "mean 1.00, max 1.50"
+    assert stats["planned acceleration difference, with vs. without route (m/s²)"] == "mean 1.25, max 1.50"
+    assert stats["acceleration at 8 s, following (m/s²): the model's plan"] == "without route -1.00, with route +0.50, the car did -0.25"
+    assert not any("never" in name for name in stats)
+
+
+class TestSideBySide(unittest.TestCase):
+  def test_second_variant_goes_under_the_first(self):
+    written = []
+    video = mock.Mock(**{"wait.return_value": 0})
+    video.stdin.write.side_effect = written.append
+    screen = np.zeros((1192, 2160, 3), dtype=np.uint8)
+    with tempfile.TemporaryDirectory() as folder, mock.patch.object(replay_demo, "encoder", return_value=video) as encoder:
+      first = replay_demo.Stacked(f"{folder}/frames", None, Path("side.mp4"))
+      first.add(7, screen + 200)
+      first.close()
+      second = replay_demo.Stacked(None, f"{folder}/frames", Path("side.mp4"))
+      second.add(7, screen)
+      second.close()
+    width, height = encoder.call_args.args[1:3]
+    assert (width, height) == (1440, 1588) and encoder.call_count == 1
+    both = np.frombuffer(written[0], dtype=np.uint8).reshape((height, width, 3))
+    assert both[:790].mean() > 190 and both[-790:].mean() < 10, "the first on top"
 
 
 class TestRouteWithNavd(unittest.TestCase):

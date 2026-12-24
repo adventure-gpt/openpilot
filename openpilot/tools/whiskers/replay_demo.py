@@ -358,18 +358,20 @@ def recorded_model(drive: Drive) -> tuple[dict[int, bytes], list]:
   return models, [(0., "whiskersModelState", msg.to_bytes())]
 
 
-def model_stats(models: dict[str, tuple[dict[int, bytes], list]], count: int) -> dict:
+def model_stats(models: dict[str, tuple[dict[int, bytes], list]], count: int, moments: list[tuple[int, str]] = (),
+                car_acceleration: dict[int, float] | None = None) -> dict:
   from openpilot.cereal import log
   from openpilot.selfdrive.modeld.constants import ModelConstants
   stats = {}
-  ys = {}
+  ys, accelerations = {}, {}
   for variant, (by_frame, states) in models.items():
-    values = {}
+    values, planned = {}, {}
     for frame, dat in by_frame.items():
       with log.Event.from_bytes(dat) as event:
         position = event.modelV2.position
         values[frame] = float(np.interp(3.0, ModelConstants.T_IDXS[:len(position.y)], list(position.y)))
-    ys[variant] = values
+        planned[frame] = event.modelV2.action.desiredAcceleration
+    ys[variant], accelerations[variant] = values, planned
     seen = []
     for _, _, dat in states:
       with log.Event.from_bytes(dat) as event:
@@ -383,6 +385,14 @@ def model_stats(models: dict[str, tuple[dict[int, bytes], list]], count: int) ->
     both = sorted(set(ys["off"]) & set(ys["on"]))
     difference = np.abs([ys["on"][f] - ys["off"][f] for f in both])
     stats["plan's lateral difference at 3 s, with vs. without route (m)"] = f"mean {difference.mean():.2f}, max {difference.max():.2f}"
+    difference = np.abs([accelerations["on"][f] - accelerations["off"][f] for f in both])
+    stats["planned acceleration difference, with vs. without route (m/s²)"] = f"mean {difference.mean():.2f}, max {difference.max():.2f}"
+  for frame, name in moments:
+    said = [f"{'with' if variant == 'on' else 'without'} route {by_frame[frame]:+.2f}" for variant, by_frame in accelerations.items() if frame in by_frame]
+    if car_acceleration and frame in car_acceleration:
+      said.append(f"the car did {car_acceleration[frame]:+.2f}")
+    if said:
+      stats[f"acceleration at {frame / inputs.FPS:g} s, {name} (m/s²): the model's plan"] = ", ".join(said)
   return stats
 
 
@@ -432,10 +442,16 @@ def caption_strip(width: int, lines: tuple[str, str]) -> np.ndarray:
   return np.asarray(image)
 
 
-def save_still(frame: np.ndarray, path: Path) -> None:
+def shrink(frame: np.ndarray, resample: str = "BILINEAR"):
+  """The screen with its caption at the videos' width, as an image of even height (H.264 wants that)."""
   from PIL import Image
   image = Image.fromarray(frame)
-  image.resize((VIDEO_WIDTH, round(image.height * VIDEO_WIDTH / image.width)), Image.LANCZOS).save(path, quality=86)
+  height = 2 * round(image.height * VIDEO_WIDTH / image.width / 2)
+  return image.resize((VIDEO_WIDTH, height), getattr(Image, resample))
+
+
+def save_still(frame: np.ndarray, path: Path) -> None:
+  shrink(frame, "LANCZOS").save(path, quality=86)
 
 
 def ffmpeg_path() -> str:
@@ -443,16 +459,41 @@ def ffmpeg_path() -> str:
   return os.path.join(ffmpeg.BIN_DIR, "ffmpeg")
 
 
-def encoder(path: Path, width: int, height: int, fps: int) -> subprocess.Popen:
+def encoder(path: Path, width: int, height: int, fps: int, out_width: int = VIDEO_WIDTH) -> subprocess.Popen:
+  scale = ["-vf", f"scale={out_width}:-2"] if out_width != width else []
   command = [ffmpeg_path(), "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}", "-r", str(fps), "-i", "pipe:0",
-             "-vf", f"scale={VIDEO_WIDTH}:-2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p",
-             "-movflags", "+faststart", "-y", str(path)]
+             *scale, "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-y", str(path)]
   return subprocess.Popen(command, stdin=subprocess.PIPE)
 
 
-def stack_videos(top: Path, bottom: Path, out: Path) -> None:
-  subprocess.run([ffmpeg_path(), "-v", "error", "-i", str(top), "-i", str(bottom), "-filter_complex", "vstack=inputs=2", "-c:v", "libx264",
-                  "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-y", str(out)], check=True)
+class Stacked:
+  """The side by side video. comma's ffmpeg has no filter that stacks, so the first variant keeps its frames on disk and the
+  second puts its own under them as it draws."""
+
+  def __init__(self, keep: str | None, above: str | None, out: Path):
+    self.keep, self.above, self.out = Path(keep) if keep else None, Path(above) if above else None, out
+    self.video: subprocess.Popen | None = None
+    if self.keep:
+      self.keep.mkdir(parents=True, exist_ok=True)
+
+  def add(self, frame: int, screen: np.ndarray) -> None:
+    from PIL import Image
+    if not (self.keep or self.above):
+      return
+    small = shrink(screen)
+    if self.keep:
+      small.save(self.keep / f"{frame}.jpg", quality=95)
+    if self.above:
+      both = np.concatenate([np.asarray(Image.open(self.above / f"{frame}.jpg")), np.asarray(small)])
+      if self.video is None:
+        self.video = encoder(self.out, both.shape[1], both.shape[0], inputs.FPS, out_width=both.shape[1])
+      self.video.stdin.write(both.tobytes())
+
+  def close(self) -> None:
+    if self.video is not None:
+      self.video.stdin.close()
+      assert self.video.wait(300) == 0, "ffmpeg failed on the side by side"
+      self.video = None
 
 
 def render(job: dict) -> dict:
@@ -499,7 +540,8 @@ def render(job: dict) -> dict:
   clock = [0.0]
   wall = job["drive_unix"]
   zone = datetime.timezone(datetime.timedelta(hours=job["utc_offset"]))
-  nav_panel.time = map_view.time = SimpleNamespace(monotonic=lambda: clock[0])
+  ahead = [0.0]  # the map only redraws when its clock moves on: this moves it while the picture stands still, and keeps it from going back
+  nav_panel.time = map_view.time = SimpleNamespace(monotonic=lambda: clock[0] + ahead[0])
   format_arrival = nav_panel.format_arrival
   nav_panel.format_arrival = lambda seconds, metric: format_arrival(seconds, metric, datetime.datetime.fromtimestamp(wall + clock[0], zone))
 
@@ -543,7 +585,9 @@ def render(job: dict) -> dict:
     if override_state is not None:
       publish("selfdriveState", override_state.to_bytes())
 
-  def step(frame: int, override_state=None) -> np.ndarray:
+  def step(frame: int, override_state=None, still: bool = False) -> np.ndarray:
+    if still:
+      ahead[0] += 0.5
     send(frame, override_state)
     ui_state.update()
     recorder.boxes.clear()
@@ -553,15 +597,15 @@ def render(job: dict) -> dict:
   # to the driving screen, with the map's tiles loaded, before the first recorded frame
   first = frames_wanted[0]
   for _ in range(20):
-    step(first)
+    step(first, still=True)
     time.sleep(0.02)
   if navigating:
     deadline = time.monotonic() + 90
     while not onroad.navigation.map_view.has_roads and time.monotonic() < deadline:
-      step(first)
+      step(first, still=True)
       time.sleep(0.05)
-    for _ in range(10):
-      step(first)
+    for _ in range(20):
+      step(first, still=True)
       time.sleep(0.05)
 
   lines = inputs.caption(variant, engagement_choice=job["state"], inferred=job["inferred"], longitudinal=longitudinal, sample=job["sample"])
@@ -571,6 +615,7 @@ def render(job: dict) -> dict:
   stills = dict(job["moments"])
   video = encoder(out / f"{inputs.VARIANTS[variant]}.mp4", gui_app.width, gui_app.height + CAPTION_HEIGHT, inputs.FPS)
   assert video.stdin is not None
+  stacked = Stacked(job.get("keep"), job.get("above"), out / "side_by_side.mp4")
   seen_cluster = False
   tally = {name: [0, 0] for name in ("speed", "border", "path", "lead", "panel", "banner", "status", "map", "route drawn")}
 
@@ -605,7 +650,9 @@ def render(job: dict) -> dict:
     else:
       color = BORDER_COLORS[status]
       expect("border", checks.near(screen[middle, 5], (color.r, color.g, color.b)))
-    expect("path", onroad.model_renderer._path.projected_points.size > 0)
+    ahead_of_car = ui_state.sm["modelV2"].position.x
+    if len(ahead_of_car) and ahead_of_car[-1] > 10:  # a standing car plans no way, and none is drawn
+      expect("path", onroad.model_renderer._path.projected_points.size > 0)
     lead = ui_state.sm["radarState"].leadOne
     if longitudinal and lead.present and lead.dRel < 80:
       expect("lead", any(len(v.glow) for v in onroad.model_renderer._lead_vehicles))
@@ -631,25 +678,28 @@ def render(job: dict) -> dict:
       screen = step(frame)
       full = np.concatenate([banner, screen])
       video.stdin.write(full.tobytes())
+      stacked.add(frame, full)
       if frame in stills or (frame - first) % TEXT_CHECK_EVERY == 0:
         inspect(screen, f"{variant} at {times[frame]:.1f} s", engagement)
       if frame in stills:
         save_still(full, out / f"{inputs.VARIANTS[variant]}_{stills[frame]}.jpg")
     video.stdin.close()
     assert video.wait(300) == 0, "ffmpeg failed"
+    stacked.close()
 
     # the other states and what the panel does, on one moment's picture
     frame = next(iter(stills)) if stills else first
-    engaged = inputs.engagement("engaged")
-    variations = [("disengaged", inputs.engagement("disengaged"), None, False), ("override", inputs.engagement("override"), None, False),
-                  ("alert", engaged, ("TAKE CONTROL IMMEDIATELY", "Demo alert, not from this drive"), False)]
+    variations = [("disengaged", "disengaged", None, False), ("override", "override", None, False),
+                  ("alert", "engaged", ("TAKE CONTROL IMMEDIATELY", "Demo alert, not from this drive"), False)]
     if navigating:
-      variations.append(("panel_hidden", engaged, None, True))
-    for name, state, alert, hidden in variations:
+      variations.append(("panel_hidden", "engaged", None, True))
+    ahead[0] += times[frames_wanted[-1]] - times[frame]  # the picture goes back in time, the map's clock must not
+    for name, choice, alert, hidden in variations:
       onroad.hidden = hidden
+      state = inputs.engagement(choice)
       message = selfdrive_state(state, alert)
-      for _ in range(12):
-        screen = step(frame, message)
+      for _ in range(20):
+        screen = step(frame, message, still=True)
       inspect(screen, f"{variant}, {name}", state, check_layout=alert is None)
       if alert is not None and navigating:
         results.append({"variant": variant, "check": "a critical alert takes the whole screen", "ok": onroad._panel_rect is None,
@@ -658,13 +708,14 @@ def render(job: dict) -> dict:
         results.append({"variant": variant, "check": "a tap hides the panel and leaves the button",
                         "ok": onroad._panel_rect is None and onroad._button_rect is not None,
                         "detail": "button shown" if onroad._button_rect is not None else "no button"})
-      note = inputs.caption(variant, engagement_choice=state.state, inferred=job["inferred"], longitudinal=longitudinal, sample=job["sample"])
+      note = inputs.caption(variant, engagement_choice=choice, inferred=job["inferred"], longitudinal=longitudinal, sample=job["sample"])
       second = f"Made up for this still: {name.replace('_', ' ')}. {note[1]}"
       save_still(np.concatenate([caption_strip(gui_app.width, (note[0], second)), screen]), out / f"{inputs.VARIANTS[variant]}_state_{name}.jpg")
     onroad.hidden = False
   finally:
-    if video.poll() is None:
-      video.kill()
+    for process in (video, stacked.video):
+      if process is not None and process.poll() is None:
+        process.kill()
     layout._layouts.clear()
     gui_app.close()
 
@@ -690,6 +741,13 @@ def drive_clock(drive: Drive) -> tuple[float, int]:
       if g.hasFix and g.unixTimestampMillis:
         return g.unixTimestampMillis / 1000 - (m.logMonoTime / 1e9 - drive.start), round(g.longitude / 15)
   return time.time(), 0  # noqa: TID251 - only for the arrival time shown
+
+
+def car_acceleration(drive: Drive, moments: list[tuple[int, str]]) -> dict[int, float]:
+  """What the car really did at each moment."""
+  car = [(m.logMonoTime / 1e9 - drive.start, m.carState.aEgo) for m in drive.messages if m.which() == "carState"]
+  times = [t for t, _ in car]
+  return {frame: car[inputs.latest(times, drive.times[frame]) or 0][1] for frame, _ in moments}
 
 
 def render_in_child(job: dict, work: Path) -> dict:
@@ -786,7 +844,10 @@ def main(argv: list[str] | None = None) -> int:
   result: dict[str, list] = {"checks": [], "findings": []}
   with tempfile.TemporaryDirectory() as temporary:
     for variant in wanted:
-      job = {"variant": variant, "drive": str(drive.folder), "out": str(args.out.resolve()), "times": drive.times, "moments": moments,
+      pair = {}
+      if len(wanted) == 2:
+        pair = {"keep": str(Path(temporary) / "frames")} if variant == wanted[0] else {"above": str(Path(temporary) / "frames")}
+      job = {**pair, "variant": variant, "drive": str(drive.folder), "out": str(args.out.resolve()), "times": drive.times, "moments": moments,
              "frames": (frames.start, frames.stop), "state": args.state, "longitudinal": args.longitudinal, "inferred": args.infer,
              "sample": sample, "tiles": tiles if variant == "on" else None, "destination": destination,
              "destination_name": "Dove Street" if sample and args.destination is None else args.destination_name,
@@ -801,7 +862,6 @@ def main(argv: list[str] | None = None) -> int:
 
   if len(wanted) == 2:
     from PIL import Image
-    stack_videos(args.out / f"{inputs.VARIANTS['off']}.mp4", args.out / f"{inputs.VARIANTS['on']}.mp4", args.out / "side_by_side.mp4")
     for _, name in moments:
       pair = [Image.open(args.out / f"{inputs.VARIANTS[v]}_{name}.jpg") for v in wanted]
       both = Image.new("RGB", (pair[0].width, sum(i.height for i in pair) + 8), (255, 210, 90))
@@ -819,7 +879,7 @@ def main(argv: list[str] | None = None) -> int:
                        "selfdriveState": args.state, "openpilot longitudinal": args.longitudinal,
                        "model output": "modeld run on the frames" if args.infer else "recorded"},
             "checks": result["checks"], "findings": [dict(f.as_dict(), frames=n) for f, n in findings],
-            "model": model_stats(models, frames.stop)}
+            "model": model_stats(models, frames.stop, moments, car_acceleration(drive, moments))}
   (args.out / "report.json").write_text(json.dumps(report, indent=2))
   (args.out / "report.md").write_text(checks.report_markdown(report))
   print(checks.report_markdown(report))
