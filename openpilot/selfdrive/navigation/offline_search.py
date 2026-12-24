@@ -86,10 +86,12 @@ def search_file(db: sqlite3.Connection, asked: address.Asked) -> list[Found]:
     select = "SELECT number, place, lat, lon FROM address WHERE street = ?"
     if asked.number:
       rows = db.execute(f"{select} AND number = ?", (street, asked.number)).fetchall()
-      if not rows:  # the closest house the map has on this street
-        everyone = db.execute(select, (street,)).fetchall()
-        closest = min(everyone, key=lambda r: abs(house(r[0]) - house(asked.number)), default=None)
-        rows = [closest] if closest else []
+      if not rows:  # the closest house the map has on this street, in each town that has one
+        closest: dict[int, tuple] = {}
+        for row in db.execute(select, (street,)):
+          if row[1] not in closest or abs(house(row[0]) - house(asked.number)) < abs(house(closest[row[1]][0]) - house(asked.number)):
+            closest[row[1]] = row
+        rows = list(closest.values())
         note = f"the map has no number {asked.number} here"
     else:
       rows = db.execute(f"{select} GROUP BY place", (street,)).fetchall()

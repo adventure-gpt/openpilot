@@ -58,6 +58,7 @@ class TestSpelling(SearchTestCase):
     closest = self.find("1204 North Main Street Springfield")[0]
     assert closest.name == "1200 North Main Street" and closest.note == "the map has no number 1204 here"
     assert self.find("300 Elm Court, Riverton, IL")[0].note == "not in Illinois"
+    assert self.find("9999 Main Street, Riverton")[0].details == "Riverton, IL 62561", "the closest house in the town asked for"
 
   def test_a_street_without_a_number(self):
     assert [(f.name, f.details) for f in self.find("elm ct")] == [("Elm Court", "Riverton, MO")]

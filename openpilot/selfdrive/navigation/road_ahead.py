@@ -153,7 +153,12 @@ def follow(details: md.MapDetails, at: Match, horizon: float = HORIZON) -> list[
   piece = Piece(edge, direction, entry, edge.length if direction > 0 else 0.0, -abs(at.position - entry))
   pieces, seen = [piece], {(edge.id, direction)}
   while piece.end < horizon:
-    onward = continuation(details, piece.edge, piece.direction)
+    key = (piece.edge.id, piece.direction)
+    if key not in details.onward:  # the same every second: work it out once
+      if len(details.onward) > 4096:
+        details.onward.clear()
+      details.onward[key] = continuation(details, piece.edge, piece.direction)
+    onward = details.onward[key]
     if onward is None or (onward[0].id, onward[1]) in seen:
       break
     edge, direction = onward

@@ -81,7 +81,10 @@ class MapInfo:
     self.route_key: bytes | None = None
 
   def open_details(self, latitude: float, longitude: float) -> md.MapDetails | None:
-    """The newest details file that covers a place."""
+    """The newest details file with roads at a place. Covering it is not enough: a state's rectangle takes in parts of its neighbors."""
+    def here(details: md.MapDetails) -> bool:
+      return details.covers(latitude, longitude) and len(details.near(latitude, longitude, 50.0).edge) > 0
+
     now = time.monotonic()
     if self.details is not None and now < self.scan_at and self.details.covers(latitude, longitude):
       return self.details
@@ -91,7 +94,7 @@ class MapInfo:
     for path in md.files_in(self.folder if self.folder is not None else media_dir()):
       if path in self.bad:
         continue
-      if self.details is not None and self.details.path == path and self.details.covers(latitude, longitude):
+      if self.details is not None and self.details.path == path and here(self.details):
         return self.details
       try:
         details = md.MapDetails(path)
@@ -99,7 +102,7 @@ class MapInfo:
         cloudlog.exception(f"mapinfod: unreadable map details {path.name}")
         self.bad.add(path)
         continue
-      if details.covers(latitude, longitude):
+      if here(details):
         self.close()
         self.details = details
         cloudlog.warning(f"mapinfod: map details from {path.name}")

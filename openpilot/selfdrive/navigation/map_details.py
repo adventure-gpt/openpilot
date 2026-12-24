@@ -163,6 +163,7 @@ class MapDetails:
     self.cell = lru_cache(maxsize=64)(self._cell)
     self.segments = lru_cache(maxsize=16)(self._segments)
     self.at = lru_cache(maxsize=2048)(self._at)
+    self.onward: dict = {}  # where the road goes after an edge, kept by road_ahead.follow()
 
   def covers(self, latitude: float, longitude: float) -> bool:
     west, south, east, north = self.bounds

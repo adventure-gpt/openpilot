@@ -222,7 +222,7 @@ class TestWhichRoad(MapTestCase):
   def test_nothing_past_a_fork(self):
     town = Town()
     town.road((0, 0), (0, 400), name="Main Street")
-    town.road((0, 400), (-60, 560), (-60, 800), name="Main Street")
+    town.road((0, 400), (-60, 560), (-60, 700), (-60, 800), name="Main Street")
     town.road((0, 400), (60, 560), (60, 800), name="Main Street")
     town.node(-60, 700, highway="stop", direction="forward")
     car = self.car(town)
@@ -245,10 +245,11 @@ class TestWhichRoad(MapTestCase):
   def test_the_end_of_the_road_and_a_turn(self):
     town = Town()
     town.road((0, 0), (0, 400), name="Main Street")
-    town.road((-300, 400), (0, 400), (300, 400), name="Oak Avenue")
+    town.road((-300, 400), (-100, 400), (0, 400), (300, 400), name="Oak Avenue")
     town.node(-100, 400, highway="stop", direction="forward")
     car = self.car(town)
     assert self.stops(car.drive(0, 100)) == [], "which way at the T is up to the driver"
+    assert [s[0] for s in self.stops(car.drive(-200, 400, bearing=90))] == ["stopSign"], "the stop is there once the car is on that road"
 
 
 class TestRoute(MapTestCase):
@@ -342,6 +343,15 @@ class TestNothingToSay(MapTestCase):
     assert car.drive(50000, 100) is None
     car.mapinfo.scan_at = 0.0
     assert car.drive(0, 100) is not None
+
+  def test_a_newer_file_that_only_covers_the_place(self):
+    crossroads().write(self.folder / ("here" + md.SUFFIX))
+    time.sleep(0.05)
+    elsewhere = Town()
+    elsewhere.road((-9000, -9000), (-9000, -8000))
+    elsewhere.road((9000, 9000), (9000, 8000))
+    elsewhere.write(self.folder / ("neighbor" + md.SUFFIX))
+    assert self.car().drive(0, 100).source == "here" + md.SUFFIX
 
   def test_a_new_format_is_left_alone(self):
     path = crossroads().write(self.folder / ("new" + md.SUFFIX))
