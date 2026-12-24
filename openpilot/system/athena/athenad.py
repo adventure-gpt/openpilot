@@ -49,6 +49,7 @@ from openpilot.tools.lib.helpers import RE
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.version import get_build_metadata
 from openpilot.common.hardware.hw import Paths
+from openpilot.whiskers import comma_ledger, drive_records
 from openpilot.whiskers.policy import comma_servers_allowed
 from openpilot.system.athena.rpc import (boolean, dict_of, dispatcher, dumps_call, either, handle, integer, is_call, is_response,
                                          list_of, loads, number, one_of, regex, struct)
@@ -261,6 +262,7 @@ def jsonrpc_handler(end_event: threading.Event) -> None:
       msg = loads(data)
       if is_call(msg):
         cloudlog.event("athena.jsonrpc_handler.call_method", data=data)
+        comma_ledger.asked(str(msg.get("method")), msg.get("params"))  # WhiskersPilot
         send_queue_push(handle(msg, dispatcher), SEND_PRIORITY_HIGH)
       elif is_response(msg):
         log_recv_queue.put_nowait(data)
@@ -333,6 +335,12 @@ def upload_handler(end_event: threading.Event) -> None:
         finish_upload(tid)
         continue
 
+      # WhiskersPilot: asked for before it was withheld, or before WhiskersPilot was installed
+      if not on_offer(item.path):
+        cloudlog.event("athena.upload_handler.withheld", item=item, error=True)
+        finish_upload(tid)
+        continue
+
       # Check if uploading over metered connection is allowed
       sm.update(0)
       metered = network_metered()
@@ -351,6 +359,7 @@ def upload_handler(end_event: threading.Event) -> None:
         cloudlog.event("athena.upload_handler.upload_start", fn=fn, sz=sz, network_type=network_type, metered=metered, retry_count=item.retry_count)
 
         with _do_upload(item, partial(cb, sm, item, tid)) as response:
+          comma_ledger.sent(fn if sz >= 0 else strip_zst_extension(fn), response.status_code, "requested")  # WhiskersPilot
           if response.status_code not in (200, 201, 401, 403, 412):
             cloudlog.event("athena.upload_handler.retry", status_code=response.status_code, fn=fn, sz=sz, network_type=network_type, metered=metered)
             retry_upload(tid, end_event)
@@ -421,6 +430,12 @@ def getVersion() -> dict[str, str]:
   }
 
 
+def on_offer(path: str) -> bool:
+  """WhiskersPilot: whether a recording may be seen, cut or fetched from outside. Clips are only made of drives that are on offer."""
+  relative = os.path.relpath(os.path.join(Paths.log_root(), path), Paths.log_root())
+  return relative.startswith("clips" + os.sep) or drive_records.may_go_to_comma(relative)
+
+
 def scan_dir(path: str, prefix: str) -> list[str]:
   files = []
   # only walk directories that match the prefix
@@ -442,7 +457,7 @@ def scan_dir(path: str, prefix: str) -> list[str]:
 
 @dispatcher.add_method(prefix=either(one_of(''), regex(DATA_PATH)))
 def listDataDirectory(prefix='') -> list[str]:
-  return scan_dir(Paths.log_root(), prefix)
+  return [path for path in scan_dir(Paths.log_root(), prefix) if on_offer(path)]
 
 
 class VideoClips:
@@ -598,7 +613,7 @@ class VideoClips:
       with os.scandir(Paths.log_root()) as entries:
         for entry in entries:
           entry_route, _, segment = entry.name.rpartition("--")
-          if entry_route != route or not segment.isdigit() or not entry.is_dir():
+          if entry_route != route or not segment.isdigit() or not entry.is_dir() or not on_offer(entry.name):
             continue
           with os.scandir(entry.path) as files:
             for camera in files:
@@ -622,6 +637,7 @@ class VideoClips:
     route_match = re.fullmatch(RE.ROUTE_NAME, route)
     assert route_match is not None, "invalid route"
     route_name = route_match.group("log_id")
+    assert on_offer(f"{route_name}--0"), "not on offer"  # WhiskersPilot
     camera = clip["camera"]
     filename = clip["filename"]
     assert camera == os.path.basename(camera) and camera.endswith("camera.hevc"), "invalid camera filename"
@@ -695,7 +711,7 @@ def uploadFilesToUrls(files_data: list[UploadFileDict]) -> UploadFilesToUrlRespo
   failed: list[str] = []
   for file in files:
     path = os.path.join(Paths.log_root(), file.fn)
-    if not os.path.exists(path) and not os.path.exists(strip_zst_extension(path)):
+    if not on_offer(path) or (not os.path.exists(path) and not os.path.exists(strip_zst_extension(path))):
       failed.append(file.fn)
       continue
 

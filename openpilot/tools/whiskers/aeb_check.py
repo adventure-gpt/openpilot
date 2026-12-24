@@ -11,27 +11,15 @@ import sys
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
-from functools import cache
 
-from opendbc.can.dbc import DBC
 from opendbc.car.hyundai.values import HyundaiFlags, HyundaiSafetyFlags
 from openpilot.tools.lib.logreader import LogReader
+from openpilot.whiskers.factory_aeb import CAMERA, CAR, FCA11, FCA12, SCC12, SENT, TCS13, value
 
-FCA11, FCA12, SCC12, TCS13, INTERCEPTOR = 0x38D, 0x483, 0x421, 0x394, 0x2AB
-CAR, CAMERA, SENT = 0, 2, 128  # bus numbers in the log; what WhiskersPilot sent comes back as 128
+INTERCEPTOR = 0x2AB
 SOURCE = {CAR: "the car", CAMERA: "the camera side", SENT: "WhiskersPilot"}
 STATUS = {0: "nothing", 1: "off", 2: "on", 3: "3"}
 ACC_ENABLE = {0: "ready", 1: "temporary fault", 2: "permanent fault", 3: "permanent fault, no communication"}
-
-
-@cache
-def signals(addr: int):
-  return next(m.sigs for m in DBC("hyundai_can_generated").msgs.values() if m.address == addr)
-
-
-def value(addr: int, name: str, dat: bytes) -> int:
-  s = signals(addr)[name]
-  return (int.from_bytes(dat, "little") >> s.lsb) & ((1 << s.size) - 1)
 
 
 @dataclass

@@ -110,6 +110,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"Offroad_UploadsIgnored", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_UpdateFailed", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_WhiskersOsUpdate", {CLEAR_ON_MANAGER_START, JSON}},
+    {"Offroad_WhiskersRecording", {PERSISTENT, JSON}},
+    {"Offroad_WhiskersStorage", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_DriverMonitoringUncertain", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, JSON}},
     {"OnroadCycleRequested", {CLEAR_ON_MANAGER_START, BOOL}},
     {"OpenpilotEnabledToggle", {PERSISTENT, BOOL, "1"}},
@@ -157,6 +159,12 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersRouteModelGuard", {PERSISTENT, JSON}},
     {"WhiskersTimeZone", {PERSISTENT, STRING}},  // such as America/New_York, from the operator's computer; see tools/whiskers/dashcam_sync.py
     {"WhiskersSetupLater", {PERSISTENT, BOOL, "0"}},  // the optional part of the setup was put off; see whiskers/setup_status.py
+    {"WhiskersCommaServers", {PERSISTENT, BOOL, "0"}},  // the choice to connect to comma's servers; see whiskers/comma_servers.py
+    {"WhiskersCommaServersActive", {PERSISTENT, BOOL, "0"}},  // the choice took effect: only manager sets it, when it starts
+    {"WhiskersCommaWithoutDm", {PERSISTENT, BOOL, "0"}},  // the risk of using them without driver monitoring was accepted
+    {"WhiskersShadowDm", {PERSISTENT, BOOL, "0"}},  // with driver monitoring off, log what it would have seen and done
+    {"WhiskersResearch", {PERSISTENT, STRING}},  // the research preset in use; see whiskers/research_modes.py
+    {"WhiskersResearchSaved", {PERSISTENT, JSON}},  // what its settings were before
     {"WhiskersModelStatus", {CLEAR_ON_MANAGER_START, JSON}},  // last modeld model selection, for settings
     {"MapboxToken", {PERSISTENT | DONT_LOG, STRING}},
     {"NavFavorites", {PERSISTENT, JSON}},

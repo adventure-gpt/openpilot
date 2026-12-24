@@ -2659,11 +2659,13 @@ struct Event {
     whiskersLaneChange @109 :Custom.WhiskersLaneChange;
     whiskersCarState @110 :Custom.WhiskersCarState;
     whiskersRoad @111 :Custom.WhiskersRoad;
-    customReserved5 @112 :Custom.CustomReserved5;
-    customReserved6 @113 :Custom.CustomReserved6;
-    customReserved7 @114 :Custom.CustomReserved7;
-    customReserved8 @115 :Custom.CustomReserved8;
-    customReserved9 @116 :Custom.CustomReserved9;
+    whiskersDriveMode @112 :Custom.WhiskersDriveMode;
+    whiskersFactoryAeb @113 :Custom.WhiskersFactoryAeb;
+    whiskersMark @114 :Custom.WhiskersMark;
+    # WhiskersPilot: these two do point to other structs than reserved for them, so that every tool can read them like the real ones.
+    # Programs that don't know this fork see two empty structs, as with any other use of the reserved fields.
+    whiskersShadowDriverState @115 :DriverStateV2;
+    whiskersShadowMonitoringState @116 :DriverMonitoringState;
     customReserved10 @136 :Custom.CustomReserved10;
     customReserved11 @137 :Custom.CustomReserved11;
     customReserved12 @138 :Custom.CustomReserved12;

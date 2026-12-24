@@ -17,7 +17,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_HW
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
-from openpilot.common.hardware import HARDWARE, COMMA_HARDWARE, PC
+from openpilot.common.hardware import HARDWARE, COMMA_HARDWARE
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.git import get_short_branch
 from openpilot.common.hardware.usb import CHESTNUT_FW_VERSION, CHESTNUT_USB_PRODUCT, get_usb_state, get_usb_topology, is_chestnut_usb_id, set_usb_state
@@ -29,8 +29,7 @@ from openpilot.system.hardware.fan_controller import FanController
 from openpilot.system.hardware.chestnut.monitoring import chestnut_state_thread
 from openpilot.system.hardware.chestnut.status import ChestnutStatus
 from openpilot.common.version import terms_version
-from openpilot.system.athena.registration import UNREGISTERED_DONGLE_ID
-from openpilot.whiskers.policy import comma_servers_allowed, training_completed
+from openpilot.whiskers.policy import training_completed
 
 ThermalStatus = log.DeviceState.ThermalStatus
 NetworkType = log.DeviceState.NetworkType
@@ -376,12 +375,7 @@ def hardware_thread(end_event, hw_queue) -> None:
     if show_alert:
       msg.deviceState.fanSpeedPercentDesired = 100
 
-    # *** registration check ***
-    if not PC:
-      # we enforce this for our software, but you are welcome
-      # to make a different decision in your software
-      # WhiskersPilot: this build never registers, so it can't be a condition
-      startup_conditions["registered_device"] = not comma_servers_allowed() or params.get("DongleId") != UNREGISTERED_DONGLE_ID
+    # WhiskersPilot: no registration check. Whether comma knows the device doesn't decide whether it may drive, also with comma's servers on
 
     # Handle offroad/onroad transition
     should_start = all(onroad_conditions.values())

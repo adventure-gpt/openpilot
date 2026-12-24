@@ -90,6 +90,8 @@ class SelfdriveD:
     self.dm_enabled = driver_monitoring_enabled(self.params)
     if not self.dm_enabled:
       ignore += ['cabinCameraState']
+    # and these only write to the log, so the drive goes on without them
+    self.logging_only = {"researchd"} | (set() if self.dm_enabled else {"dmonitoringmodeld"})
     if SIMULATION:
       ignore += ['cabinCameraState', 'managerState']
     if REPLAY:
@@ -379,7 +381,7 @@ class SelfdriveD:
       if not self.enabled:
         self.route_model.disengaged()
 
-    not_running = {p.name for p in self.sm['managerState'].processes if not p.running and p.shouldBeRunning}
+    not_running = {p.name for p in self.sm['managerState'].processes if not p.running and p.shouldBeRunning} - self.logging_only
     if self.sm.recv_frame['managerState'] and len(not_running):
       if not_running != self.not_running_prev:
         cloudlog.event("process_not_running", not_running=not_running, error=True)

@@ -17,6 +17,7 @@ from openpilot.whiskers.policy import comma_servers_allowed
 
 
 UNREGISTERED_DONGLE_ID = "UnregisteredDevice"
+REGISTRATION_SECONDS = 45  # WhiskersPilot: without a connection it goes on without comma, and tries again at the next start
 
 def is_registered_device() -> bool:
   if not comma_servers_allowed():
@@ -60,9 +61,10 @@ def register(show_spinner=False) -> str | None:
 
     # Block until we get the imei
     serial = HARDWARE.get_serial()
-    start_time = time.monotonic()
+    start_time = give_up = time.monotonic()
+    give_up += REGISTRATION_SECONDS
     imei: str | None = None
-    while imei is None:
+    while imei is None and time.monotonic() < give_up:
       try:
         imei = HARDWARE.get_imei()
       except Exception:
@@ -74,7 +76,7 @@ def register(show_spinner=False) -> str | None:
 
     backoff = 0
     start_time = time.monotonic()
-    while True:
+    while time.monotonic() < give_up:
       try:
         register_token = jwt.encode({'register': True, 'exp': datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=1)},
                                     cast(str, private_key), algorithm=jwt_algo)
@@ -102,6 +104,10 @@ def register(show_spinner=False) -> str | None:
 
     if show_spinner:
       spinner.close()
+
+    if dongle_id is None:
+      cloudlog.warning("not registered with comma in time")
+      return UNREGISTERED_DONGLE_ID  # not saved, so that the next start tries again
 
   if dongle_id:
     params.put("DongleId", dongle_id, block=True)

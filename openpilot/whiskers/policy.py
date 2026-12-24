@@ -13,7 +13,8 @@ Departures (all approved by the operator, see BRIEF.md / docs/whiskerspilot/):
   are never hidden and DEVELOPMENT_ONLY params are never cleared, whatever the branch is called.
 * WhiskersPilot longitudinal (alpha) and navigation default to on (params_keys.h defaults).
 * comma's servers are not used: no registration, sign-in, uploads, remote access, prime or pairing, and no map, directions or GPS
-  assistance through comma's API. There is no setting for it. The code stays, for upstream syncs, behind comma_servers_allowed().
+  assistance through comma's API. All of it is behind comma_servers_allowed(). It can be turned on, for research drives with driver
+  monitoring to compare with, see comma_servers.py. Off by default, and drives from before never go along.
 * The training guide is gone: never shown, never waited for, whatever happened to the device's storage. The terms are still asked once.
 * Opt-in, off by default: braking up to 6 m/s^2 when 3.5 doesn't avoid the car ahead (hard_brake.py). It is the one panda limit that
   differs from upstream's, in our opendbc fork, and only while the setting is on.
@@ -24,6 +25,7 @@ import os
 
 from openpilot.common.params import Params
 from openpilot.common.version import training_version
+from openpilot.whiskers.models import STOCK, normalize_mode
 
 FORK_NAME = "WhiskersPilot"
 FORK_VERSION = "0.1.0"
@@ -54,15 +56,27 @@ def driver_monitoring_enabled(params: Params | None = None) -> bool:
   return params.get_bool("WhiskersDriverMonitoring")
 
 
-# Upstream registers the device with comma, stays connected to comma's servers and uploads every drive. This build does none of it.
-# Deliberately a constant and not a param or an environment variable: nothing that happens on the device can turn it on.
-# Before ever changing it, delete the drives on the device: they were recorded without driver monitoring.
-COMMA_SERVERS = False
+def shadow_dm_enabled(params: Params | None = None) -> bool:
+  """Whether the driver monitoring model runs only for the log, while driver monitoring is off. It never reaches the car, see dm.py.
+
+  Only next to the stock driving model: the route model already takes most of the time that the GPU has for a frame.
+  """
+  params = params if params is not None else Params()
+  return params.get_bool("WhiskersShadowDm") and not driver_monitoring_enabled(params) and normalize_mode(params.get("WhiskersDrivingModel")) == STOCK
+
+
+# Upstream registers the device with comma, stays connected to comma's servers and uploads every drive. This build does none of it, unless
+# the operator turns it on. That takes effect when WhiskersPilot starts, and ends at once when it is turned off.
+def comma_servers_chosen(params: Params | None = None) -> bool:
+  """The setting is on, and so is driver monitoring, which comma's policy asks for. Going without it takes another, explicit consent."""
+  params = params if params is not None else Params()
+  return params.get_bool("WhiskersCommaServers") and (driver_monitoring_enabled(params) or params.get_bool("WhiskersCommaWithoutDm"))
 
 
 def comma_servers_allowed(params: Params | None = None) -> bool:
-  """Whether anything may talk to comma's servers. Never while driver monitoring is off, whatever COMMA_SERVERS says."""
-  return COMMA_SERVERS and driver_monitoring_enabled(params)
+  """Whether anything may talk to comma's servers. WhiskersCommaServersActive is only set when manager starts, in comma_servers.apply_setting()."""
+  params = params if params is not None else Params()
+  return params.get_bool("WhiskersCommaServersActive") and comma_servers_chosen(params)
 
 
 def os_download_allowed(params: Params | None = None) -> bool:

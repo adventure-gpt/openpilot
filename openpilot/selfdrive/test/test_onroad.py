@@ -78,6 +78,7 @@ PROCS = {
   "openpilot.system.qcomgpsd.qcomgpsd": 1.0,
   "openpilot.system.ubloxd.ubloxd": 2.0,
   "openpilot.system.ubloxd.pigeond": 5.0,
+  "openpilot.whiskers.researchd": 6.0,  # WhiskersPilot: an estimate, to be measured on the 3X
 }
 
 TIMINGS = {

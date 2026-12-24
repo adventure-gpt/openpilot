@@ -25,6 +25,7 @@ from openpilot.system.athena.athenad import MAX_RETRY_COUNT, UPLOAD_SESS, dispat
 from openpilot.system.athena.tests.helpers import HTTPRequestHandler, MockWebsocket, MockApi, EchoSocket
 from openpilot.selfdrive.test.helpers import http_server_context
 from openpilot.common.hardware.hw import Paths
+from openpilot.whiskers.tests.helpers import comma_servers
 
 
 def seed_athena_server(host, port):
@@ -61,6 +62,7 @@ def host():
 
 class TestAthenadMethods(OpenpilotTestCase):
   def setup_method(self):
+    self.enterContext(comma_servers())  # WhiskersPilot
     self.enterContext(mock.patch.object(athenad, "Api", MockApi))
     self.default_params = {
       "DongleId": "0000000000000000",

@@ -17,6 +17,8 @@ from openpilot.common.transformations.model import dmonitoringmodel_intrinsics
 from openpilot.common.transformations.camera import _ar_ox_fisheye, _os_fisheye
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 from openpilot.selfdrive.modeld.parse_model_outputs import sigmoid, safe_exp
+from openpilot.common.params import Params
+from openpilot.whiskers.dm import DriverStateOutput
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 MODEL_PKL_PATH = MODELS_DIR / 'dmonitoring_model_tinygrad.pkl'
@@ -124,7 +126,8 @@ def main():
   cloudlog.warning("models loaded, dmonitoringmodeld starting")
 
   sm = SubMaster(["extrinsicsCalibration"])
-  pm = PubMaster(["driverStateV2"])
+  pm = PubMaster(["driverStateV2", "whiskersShadowDriverState"])
+  output = DriverStateOutput(Params())  # WhiskersPilot
 
   calib = np.zeros(model.numpy_inputs['calib'].size, dtype=np.float32)
   model_transform = None
@@ -150,7 +153,7 @@ def main():
     model_output = parse_model_output(model_output)
     model_output['raw_pred'] = raw_pred
     msg = get_driverstate_packet(model_output, vipc_client.frame_id, vipc_client.timestamp_sof, t2 - t1, gpu_execution_time)
-    pm.send("driverStateV2", msg)
+    pm.send(*output.route(msg))
 
 
 if __name__ == "__main__":

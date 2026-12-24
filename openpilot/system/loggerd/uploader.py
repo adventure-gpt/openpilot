@@ -18,6 +18,7 @@ from openpilot.common.realtime import set_core_affinity
 from openpilot.common.hardware.hw import Paths
 from openpilot.system.loggerd.xattr_cache import getxattr, setxattr
 from openpilot.common.swaglog import cloudlog
+from openpilot.whiskers import comma_ledger, drive_records
 from openpilot.whiskers.policy import comma_servers_allowed
 
 NetworkType = log.DeviceState.NetworkType
@@ -91,6 +92,8 @@ class Uploader:
     requested_routes = [] if r is None else [route for route in r.split(",") if route]
 
     for logdir in listdir_by_creation(self.root):
+      if drive_records.split(logdir) is not None and not drive_records.may_go_to_comma(logdir):
+        continue  # WhiskersPilot
       path = os.path.join(self.root, logdir)
       try:
         names = os.listdir(path)
@@ -185,6 +188,7 @@ class Uploader:
         stat = self.do_upload(key, fn)
       except Exception as e:
         last_exc = (e, traceback.format_exc())
+      comma_ledger.sent(fn, stat.status_code if stat is not None else None, "automatic")  # WhiskersPilot
 
       if stat is not None and stat.status_code in (200, 201, 401, 403, 412):
         self.last_filename = fn

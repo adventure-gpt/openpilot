@@ -18,13 +18,14 @@ from openpilot.system.manager.process_config import managed_processes
 from openpilot.system.athena.registration import register, UNREGISTERED_DONGLE_ID
 from openpilot.common.swaglog import cloudlog, add_file_handler
 from openpilot.common.version import get_build_metadata
-from openpilot.whiskers.comma_servers import block_comma_hosts, stop_leftover_athenad
+from openpilot.whiskers.comma_servers import apply_setting, block_comma_hosts, follow_setting, stop_leftover_athenad
 from openpilot.whiskers.policy import complete_training, developer_features_locked
 from openpilot.common.hardware.hw import Paths
 
 
 def manager_init() -> None:
   block_comma_hosts()  # WhiskersPilot
+  apply_setting(Params())  # WhiskersPilot
   save_bootlog()
 
   build_metadata = get_build_metadata()
@@ -150,6 +151,7 @@ def manager_thread() -> None:
     started_prev = started
     ignition_prev = ignition
 
+    follow_setting(params)  # WhiskersPilot
     ensure_running(managed_processes.values(), started, params=params, CP=sm['carParams'], not_run=ignore)
 
     running = ' '.join("{}{}\u001b[0m".format("\u001b[32m" if p.proc.is_alive() else "\u001b[31m", p.name)
