@@ -10,6 +10,7 @@ from openpilot.selfdrive.navigation.lane_guides import RouteLanes
 from openpilot.selfdrive.navigation.providers import (RouteRequest, RoutingError, make_providers, mapbox_token,
                                                       param_str)
 from openpilot.selfdrive.navigation.route import along_path, local_meters
+from openpilot.selfdrive.navigation.tight_turns import CarShape, RouteTurns, angle_limit
 
 REROUTE_DISTANCE = 25
 MANEUVER_TRANSITION_THRESHOLD = 10
@@ -70,6 +71,7 @@ class RouteEngine:
     self.route = None
     self.route_geometry = None  # an (n, 2) array of (longitude, latitude) per step
     self.route_lanes: RouteLanes | None = None  # WhiskersPilot
+    self.route_turns: RouteTurns | None = None  # WhiskersPilot
 
     self.recompute_hold = 0
     self.reroute_counter = 0
@@ -147,6 +149,7 @@ class RouteEngine:
       self.route = steps
       self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
       self.route_lanes = RouteLanes(self.route, self.route_geometry)
+      self.route_turns = RouteTurns(self.route, self.route_geometry, CarShape.read(self.params))
       self.step_idx = 0
       self.provider = provider.name
       self.set_status("routing", errors)
@@ -176,7 +179,7 @@ class RouteEngine:
 
     assert self.route is not None and self.route_geometry is not None and self.last_position is not None
     step = self.route[self.step_idx]
-    along_geometry, _ = along_path(self.route_geometry[self.step_idx], self.last_position)
+    along_geometry, off_route = along_path(self.route_geometry[self.step_idx], self.last_position)
     distance_to_maneuver_along_geometry = step['distance'] - along_geometry
 
     # Banner instructions are for the following maneuver step, don't use empty last step
@@ -204,7 +207,7 @@ class RouteEngine:
     msg.navInstruction.allManeuvers = maneuvers
 
     self.pm.send('navInstruction', msg)
-    self.send_nav_state(along_geometry + self.traveled)
+    self.send_nav_state(along_geometry + self.traveled, off_route <= REROUTE_DISTANCE)
 
     # Transition to next route segment
     if distance_to_maneuver_along_geometry < -MANEUVER_TRANSITION_THRESHOLD:
@@ -219,14 +222,18 @@ class RouteEngine:
           self.params.remove("NavDestination")
           self.clear_route()
 
-  def send_nav_state(self, along: float):
-    """WhiskersPilot: the lanes that stay on the route, for lane changes."""
-    if self.route_lanes is None or self.step_idx is None:
+  def send_nav_state(self, along: float, on_route: bool):
+    """WhiskersPilot: the lanes that stay on the route, for lane changes, and the turns that the car may be unable to make."""
+    if self.route_lanes is None or self.route_turns is None or self.step_idx is None:
       return
     msg = messaging.new_message('whiskersNavState', valid=True)
     state = msg.whiskersNavState
     state.motorway = self.route_lanes.motorway(self.step_idx, along)
     state.laneGuides = [{'distance': distance, 'valid': valid} for distance, valid in self.route_lanes.ahead(self.step_idx, along)]
+    limit = state.steeringAngleLimit = angle_limit(self.params)
+    if on_route:
+      state.turns = [{'start': turn.start, 'end': turn.end, 'radius': turn.radius, 'heading': turn.heading, 'steeringAngle': turn.angle,
+                      'tight': 0 < limit < turn.angle} for turn in self.route_turns.ahead(self.step_idx, along)]
     self.pm.send('whiskersNavState', msg)
 
   def send_route(self):
@@ -240,6 +247,7 @@ class RouteEngine:
     self.route = None
     self.route_geometry = None
     self.route_lanes = None
+    self.route_turns = None
     self.step_idx = None
     self.nav_destination = None
 

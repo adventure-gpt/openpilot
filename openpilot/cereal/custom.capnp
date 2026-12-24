@@ -25,14 +25,25 @@ struct WhiskersModelState @0x81c2f05a394cf4af {
   switchCount @10 :UInt16;       # model switches this drive
 }
 
-# WhiskersPilot: what the route says about lanes, from navd once a second.
+# WhiskersPilot: what the route says about lanes and turns, from navd once a second.
 struct WhiskersNavState @0xaedffd8f31e7b55d {
   motorway @0 :Bool;             # the car is on a motorway: every lane goes its way
   laneGuides @1 :List(LaneGuide);  # nearest first
+  turns @2 :List(Turn);          # that need a good part of the steering wheel, nearest first. Estimated from the map's lines
+  steeringAngleLimit @3 :Float32;  # degrees at the steering wheel, above which a turn is tight. 0 when the warning is off
 
   struct LaneGuide {
     distance @0 :Float32;        # meters ahead along the route
     valid @1 :List(Bool);        # left to right, the lanes going the car's way: whether each stays on the route
+  }
+
+  struct Turn {
+    start @0 :Float32;           # meters ahead along the route, negative once the car is in it
+    end @1 :Float32;
+    radius @2 :Float32;          # meters, where it is tightest
+    heading @3 :Float32;         # degrees the road turns by, to the right positive
+    steeringAngle @4 :Float32;   # degrees at the steering wheel
+    tight @5 :Bool;              # more than the limit: the car may not make it by itself
   }
 }
 
@@ -107,6 +118,7 @@ struct WhiskersDriveMode @0xa5cd762cd951a455 {
     maneuver @18 :Text;                # "", longitudinal, lateral or joystick
     recordCabin @19 :Bool;             # the cabin camera's video
     recordAudio @20 :Bool;
+    tightTurnAngle @21 :UInt16;        # degrees at the steering wheel above which turns are announced, 0 for never
   }
 
   struct State {
