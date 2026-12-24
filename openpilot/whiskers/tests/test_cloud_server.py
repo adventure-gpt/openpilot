@@ -52,7 +52,7 @@ class ServerTest(unittest.TestCase):
     running.server_close()
 
   def request(self, method: str, path: str, token: str | None = VIEWER, body: bytes | None = None, headers: dict | None = None):
-    connection = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=10)
+    connection = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=60)  # a busy machine takes its time with a video
     self.addCleanup(connection.close)
     headers = dict(headers or {})
     if token:

@@ -93,7 +93,9 @@ class Videos:
       self.store.trim_cache()
       target.parent.mkdir(parents=True, exist_ok=True)
       new = target.with_name("." + target.name)
-      gently = [*(["nice", "-n", "19"] if shutil.which("nice") else []), *(["ionice", "-c", "3"] if shutil.which("ionice") else [])]
+      gently = []
+      if os.name == "posix":  # elsewhere only tests run it, and another system's "nice" may starve it for minutes
+        gently = [*(["nice", "-n", "19"] if shutil.which("nice") else []), *(["ionice", "-c", "3"] if shutil.which("ionice") else [])]
       command = [*gently, self.ffmpeg, "-nostdin", "-v", "error", "-y", *args, str(new)]
       try:
         subprocess.run(command, check=True, timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
