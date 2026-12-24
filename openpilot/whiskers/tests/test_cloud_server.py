@@ -180,7 +180,13 @@ class ServerTest(unittest.TestCase):
       threading.Event().wait(0.02)
     self.assertEqual(offset, 150_000)
     self.assertEqual(self.store.names(), [])  # nothing shows until it is complete
-    self.assertEqual(self.upload(OLD, "0/qlog.zst", data, offset=offset)[1]["done"], True)
+    status, answer = self.upload(OLD, "0/qlog.zst", data, offset=offset)
+    for _ in range(100):
+      if status != 503:  # the server may not have noticed yet that the first connection is gone
+        break
+      threading.Event().wait(0.02)
+      status, answer = self.upload(OLD, "0/qlog.zst", data, offset=offset)
+    self.assertEqual((status, answer["done"]), (200, True))
     self.assertEqual(self.stored(OLD, "0/qlog.zst"), data)
 
   def test_a_wrong_hash_is_thrown_away(self):

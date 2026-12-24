@@ -6,9 +6,11 @@ import time
 import raylib_nb as rl
 
 from openpilot.common.constants import CV
+from openpilot.selfdrive.ui.onroad.alert_renderer import get_alert
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers.overlays import Overlay, Zones
-from openpilot.selfdrive.ui.whiskers.overlays.car_data import Held, centered, current, plate, text_size
+from openpilot.selfdrive.ui.whiskers.overlays.car_data import LIGHT_RED, Held, centered, current, plate, text_size
+from openpilot.selfdrive.ui.whiskers.overlays.voice import answer
 from openpilot.whiskers import theme
 
 FEET_PER_METER = 3.28084
@@ -17,6 +19,7 @@ UPDATE_SECONDS = 0.25  # how often the numbers change, so they can be read
 CLOSING_SHOWN = 1.5  # m/s. Slower than this is following, and isn't worth a number
 SOON, NOW = 4.0, 2.0  # s until contact at this closing speed: amber, red
 BELOW = 90  # pixels below the point on the road, under openpilot's own triangle
+ABOVE = 16  # pixels above it, when there is no room below
 # the picture above this is the speed and the set speed, below this the steering bar
 TOP, BOTTOM = 460, 100
 
@@ -30,6 +33,7 @@ class LeadMarker(Overlay):
     self.shown: tuple[str, str, bool, rl.Color] | None = None
     self.shown_at = 0.0
     self.position: tuple[float, float] | None = None
+    self.above = False
 
   def render(self, zones: Zones) -> None:
     lead = self.lead(self._lead())
@@ -49,14 +53,21 @@ class LeadMarker(Overlay):
     source = "Radar" if radar else "Camera"
     width = max(text_size(distance, 46).x + text_size(source, 36).x + 20, text_size(closing, 34).x if closing else 0) + 40
     height = 104 if closing else 66
+    picture, alert = zones.picture, get_alert(ui_state.sm)
+    bottom = picture.y + picture.height - BOTTOM
+    if alert is not None:
+      bottom = min(bottom, self.view.alert_renderer._get_alert_rect(picture, alert.size).y - 10)
+    elif answer(ui_state.sm):
+      bottom = min(bottom, zones.voice.y - 10)
+    lowest = max(bottom - height, picture.y + TOP)
+    self.above = point[1] + BELOW > lowest - (30 if self.above else 0)
     # follows the car smoothly
-    x, y = point[0], point[1] + BELOW
+    x, y = point[0], point[1] - ABOVE - height if self.above else point[1] + BELOW
     if self.position is not None and abs(x - self.position[0]) < 200:
       x, y = self.position[0] + 0.3 * (x - self.position[0]), self.position[1] + 0.3 * (y - self.position[1])
     self.position = (x, y)
-    picture = zones.picture
     left = min(max(x - width / 2, picture.x + 60), picture.x + picture.width - 60 - width)
-    top = min(max(y, picture.y + TOP), picture.y + picture.height - BOTTOM - height)
+    top = min(max(y, picture.y + TOP), lowest)
 
     plate(rl.Rectangle(left, top, width, height))
     first = left + (width - text_size(distance, 46).x - 20 - text_size(source, 36).x) / 2
@@ -92,5 +103,5 @@ class LeadMarker(Overlay):
     if closing >= CLOSING_SHOWN:
       words = f"closing {round(closing * (CV.MS_TO_KPH if metric else CV.MS_TO_MPH))} {'km/h' if metric else 'mph'}"
       seconds = meters / closing
-      color = theme.RED if seconds < NOW else theme.AMBER if seconds < SOON else theme.TEXT
+      color = LIGHT_RED if seconds < NOW else theme.AMBER if seconds < SOON else theme.TEXT
     return distance, words, radar, color

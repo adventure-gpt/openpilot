@@ -320,6 +320,7 @@ class TestSetting(OpenpilotTestCase):
 class TestScreen(OpenpilotTestCase):
   def test_distance_words_and_colors(self):
     from openpilot.selfdrive.ui.ui_state import ui_state
+    from openpilot.selfdrive.ui.whiskers.overlays.car_data import LIGHT_RED
     from openpilot.selfdrive.ui.whiskers.overlays.lead_marker import LeadMarker
     from openpilot.whiskers import theme
     ui_state.is_metric = False
@@ -327,7 +328,7 @@ class TestScreen(OpenpilotTestCase):
     distance, closing, radar, color = LeadMarker._describe(40.0, -5.0, False)
     assert (distance, closing, radar) == ("130 ft", "closing 11 mph", False) and color == theme.TEXT
     assert LeadMarker._describe(15.0, -5.0, True)[3] == theme.AMBER
-    assert LeadMarker._describe(8.0, -5.0, True)[3] == theme.RED
+    assert LeadMarker._describe(8.0, -5.0, True)[3] == LIGHT_RED
     assert LeadMarker._describe(30.0, 3.0, True)[1] == "", "pulling away is no news"
     ui_state.is_metric = True
     assert LeadMarker._describe(26.0, -5.0, True)[:2] == ("26 m", "closing 18 km/h")

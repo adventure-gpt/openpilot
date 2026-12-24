@@ -222,7 +222,7 @@ def check_preview(params: Params, folder: Path, shot, out: Path) -> None:
   off = trip_preview.Preview("Balboa Park", clear.options, "off")
 
   def failing(*args):
-    raise trip_preview.PreviewError("No route: valhalla: no answer")
+    raise trip_preview.PreviewError("No route: no answer from the route server")
 
   def opened():
     params.put("NavTilesPath", str(map_file), block=True)
@@ -825,7 +825,7 @@ def main(out: Path, map_file: Path) -> list[str]:
             Place("1549 El Prado", "San Diego, California", 32.7317, -117.1465, 2900.)]
 
   def failing(query, near, p):
-    raise GeocodeError("photon: no answer; nominatim: no answer")
+    raise GeocodeError("no answer from Photon; no answer from Nominatim")
 
   for name, fn in (("search_results", found), ("search_closest", closest), ("search_none", lambda *a: []), ("search_failed", failing)):
     gui_app.push_widget(ResultsDialog("balboa park", lambda place: None, params, fn))

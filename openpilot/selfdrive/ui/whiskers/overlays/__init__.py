@@ -72,8 +72,8 @@ class Zones:
 
   @property
   def voice(self) -> rl.Rectangle:
-    """Above the steering bar, between the side windows: the answer to a voice command, for a few seconds."""
-    width = min(820, self.picture.width - 2 * (min(480, self.picture.width * 0.3) + 80))
+    """Above the steering bar and below the side windows: the answer to a voice command, for a few seconds."""
+    width = min(1100, self.picture.width - 160)
     return rl.Rectangle(self.picture.x + (self.picture.width - width) / 2, self.picture.y + self.picture.height - 220, width, 116)
 
 

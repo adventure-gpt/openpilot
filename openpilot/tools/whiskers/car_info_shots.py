@@ -99,7 +99,6 @@ def check_car_info(params, view, shot, selfdrive) -> None:
   frame = 0
 
   def picture(name: str, data: dict, image: bytes = BRIGHT, alert: str = "") -> np.ndarray:
-    view.overlays = Overlays(view)  # nothing held over from the picture before
     state = messaging.new_message('selfdriveState', valid=True)
     ss = state.selfdriveState
     ss.state, ss.enabled, ss.active = 'enabled', True, True
@@ -113,6 +112,8 @@ def check_car_info(params, view, shot, selfdrive) -> None:
         pm.send(service, m)
       selfdrive.send('selfdriveState', state)
 
+    shot(name, 2, feed, save=False)
+    view.overlays = Overlays(view)  # nothing held over from the picture before
     screen = shot(name, 14, feed)
     assert not view.overlays.failed, f"{name}: {view.overlays.failed}"
     return screen.copy()

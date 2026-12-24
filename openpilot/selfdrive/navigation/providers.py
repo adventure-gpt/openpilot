@@ -109,13 +109,13 @@ class MapboxDirections(RoutingProvider):
     try:
       resp = requests.get(url, params=params, timeout=TIMEOUT, headers={'User-Agent': USER_AGENT})
       if resp.status_code != 200:
-        raise RoutingError(f"{self.name}: HTTP {resp.status_code}")
+        raise RoutingError(f"HTTP {resp.status_code} from Mapbox")
       resp.raise_for_status()
     except requests.RequestException as e:
-      raise RoutingError(f"{self.name}: {why(e)}") from None  # exception text would contain the token
+      raise RoutingError(f"{why(e)} from Mapbox") from None  # exception text would contain the token
     data = resp.json()
     if not data.get('routes'):
-      raise RoutingError(f"{self.name}: {data.get('code', 'no route')}")
+      raise RoutingError(f"{data.get('code', 'no route')} from Mapbox")
     return _check_routes(data)
 
 
@@ -147,16 +147,16 @@ class ValhallaRouting(RoutingProvider):
     try:
       resp = self.session.post(f"{self.url}/route", json=body, timeout=TIMEOUT, headers={'User-Agent': USER_AGENT})
     except requests.RequestException as e:
-      raise RoutingError(f"valhalla: {why(e)}") from None
+      raise RoutingError(f"{why(e)} from the route server") from None
     if resp.status_code != 200:
       try:
         detail = resp.json().get('error', '')
       except ValueError:
         detail = ''
-      raise RoutingError(f"valhalla: HTTP {resp.status_code} {detail}".strip())
+      raise RoutingError(f"HTTP {resp.status_code} from the route server. {detail}".rstrip(". "))
     data = resp.json()
     if data.get('code', 'Ok') != 'Ok' or not data.get('routes'):
-      raise RoutingError(f"valhalla: {data.get('code', 'no route')}")
+      raise RoutingError(f"{data.get('code', 'no route')} from the route server")
     return _check_routes(data)
 
 

@@ -57,5 +57,8 @@ def centered(value: str, x: float, width: float, y: float, size: int, color: rl.
   text(value, x + (width - wide) / 2, y, size, color, weight)
 
 
+LIGHT_RED = rl.Color(255, 125, 125, 255)  # for text on a plate, where theme.RED is too dark to read
+
+
 def plate(rect: rl.Rectangle, color: rl.Color = PLATE) -> None:
   rl.draw_rectangle_rounded(rect, min(1.0, 48 / max(1.0, min(rect.width, rect.height))), 10, color)

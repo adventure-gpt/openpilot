@@ -185,11 +185,11 @@ def _ask(query: str, providers: list) -> list[tuple[address.Fit, Place]]:
       try:
         places = [p for p in provider(text) if valid_coordinates(p.latitude, p.longitude)]
       except GeocodeError as e:
-        errors[name] = f"{name}: {e}"
+        errors[name] = f"{e} from {name.title()}"
         continue
       except (KeyError, TypeError, ValueError, IndexError, AttributeError):
         cloudlog.exception(f"geocode: malformed {name} response")
-        errors[name] = f"{name}: malformed response"
+        errors[name] = f"malformed response from {name.title()}"
         continue
       if not asked.specific and places:
         return [(address.Fit(True, 0.0), p) for p in places]

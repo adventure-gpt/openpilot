@@ -5,7 +5,7 @@ import raylib_nb as rl
 
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers.overlays import Overlay, Zones
-from openpilot.selfdrive.ui.whiskers.overlays.car_data import Held, centered, current, plate, text, text_size
+from openpilot.selfdrive.ui.whiskers.overlays.car_data import LIGHT_RED, Held, centered, current, plate, text, text_size
 from openpilot.system.ui.lib.application import FontWeight
 from openpilot.whiskers import theme
 from openpilot.whiskers.rain_ice import FREEZING
@@ -58,7 +58,7 @@ class CarInfo(Overlay):
     colors = []
     for wheel in range(4):
       kpa = pressures[wheel] if pressures else 0.0
-      colors.append(TIRE_OK if not low[wheel] else theme.RED if 0 < kpa < VERY_LOW_KPA else theme.AMBER)
+      colors.append(TIRE_OK if not low[wheel] else LIGHT_RED if 0 < kpa < VERY_LOW_KPA else theme.AMBER)
     title = "Low tire" if sum(low) == 1 else "Low tires"
     centered(f"{title} ({unit})" if pressures else title, box.x + 8, box.width - 16, y + 6, 32, theme.AMBER)
 

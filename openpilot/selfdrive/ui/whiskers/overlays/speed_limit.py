@@ -60,7 +60,7 @@ class SpeedLimitSign(Overlay):
     rl.draw_rectangle_rounded_lines_ex(inner, 0.15, 10, 5, BLACK)
     centered("SPEED", inner.x + 8, inner.width - 16, inner.y + 9, 29, BLACK)
     centered("LIMIT", inner.x + 8, inner.width - 16, inner.y + 37, 29, BLACK)
-    centered(number, inner.x + 8, inner.width - 16, inner.y + 62, 74, BLACK)
+    centered(number, inner.x + 8, inner.width - 16, inner.y + 58, 68, BLACK)
 
   @staticmethod
   def _draw_round(zone: rl.Rectangle, number: str) -> None:
