@@ -132,6 +132,7 @@ def check_features(params: Params, whiskers, shot) -> None:
           assert params.get_bool(feature.param) == state
       params.put(feature.param, before, block=True)
     tab._features.refresh()
+    shot(f"features_{place}")  # the rows get their width when they are drawn, and the height of a description depends on it
     for item in items.values():
       item._set_description_visible(True)
     rows, bottom = list(items.values()), whiskers.rect.y + whiskers.rect.height
