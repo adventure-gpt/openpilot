@@ -70,6 +70,7 @@ driving screen, with a made-up car. A frame may take 50 ms.
 | Defaults, navigation and route model, map redrawn in pieces | 38 ms | 46 ms |
 | Only cameras and screen: defaults | 31 ms | 40 ms |
 | Only cameras and screen: every extra on | 33 ms | 41 ms |
+| The same with the dark edge around the speed, `dfad6c6` | 34 ms | 41 ms, none late |
 
 The map was the problem: each redraw took 17 ms at once, every second frame. On the 3X it is now spread over a few frames and shown when it is complete.
 All the extras together cost about 1.5 ms.
