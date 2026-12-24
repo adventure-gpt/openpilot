@@ -30,12 +30,19 @@ on:
         description: "upstream's own unit tests"
         type: boolean
         default: false
+      demo:
+        description: 'replay the sample drive on the driving screen, as the artifact "replay-demo"'
+        type: boolean
+        default: false
+      demo_args:
+        description: 'options of replay_demo.py, such as "--no-infer --start 20 --seconds 10"'
+        default: ''
   push:
     branches:
       - whiskerspilot
 
 concurrency:
-  group: whiskers-ci-${{ github.ref }}-${{ github.event_name }}-${{ inputs.tests }}-${{ inputs.sim }}-${{ inputs.shots }}
+  group: whiskers-ci-${{ github.ref }}-${{ github.event_name }}-${{ inputs.tests }}-${{ inputs.sim }}-${{ inputs.shots }}-${{ inputs.demo }}
   cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 env:
@@ -117,6 +124,30 @@ jobs:
         with:
           name: screens
           path: screens
+
+  demo:
+    name: replay demo
+    if: inputs.demo
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./tools/op.sh setup
+      - uses: actions/cache/restore@v5
+        with:
+          path: /tmp/scons_cache
+          key: scons-${{ github.ref_name }}-${{ github.sha }}
+      - run: tools/op.sh build
+      - name: Replay the sample drive
+        env:
+          DEMO_ARGS: ${{ inputs.demo_args }}
+        run: python openpilot/tools/whiskers/replay_demo.py demo_out $DEMO_ARGS
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: replay-demo
+          path: demo_out
 
   sim:
     name: sim ${{ matrix.scenario }}

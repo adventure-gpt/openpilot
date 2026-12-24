@@ -1,0 +1,184 @@
+"""The replay demo (tools/whiskers/replay_demo.py): what it chooses from its flags, what it says is made up, and how it judges a screen."""
+import io
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+from openpilot.tools.whiskers import demo_checks as checks
+from openpilot.tools.whiskers import demo_inputs as inputs
+from openpilot.tools.whiskers import replay_demo
+import itertools
+
+
+class TestFlags(unittest.TestCase):
+  def test_navigation_flags(self):
+    assert replay_demo.parse(["out"]).navigation is None
+    assert inputs.variants(replay_demo.parse(["out"]).navigation) == ("off", "on")
+    assert inputs.variants(replay_demo.parse(["out", "--navigation"]).navigation) == ("on",)
+    assert inputs.variants(replay_demo.parse(["out", "--no-navigation"]).navigation) == ("off",)
+
+  def test_defaults(self):
+    args = replay_demo.parse([])
+    assert (args.state, args.longitudinal, args.infer, args.drive, args.live_routing) == ("engaged", True, True, None, False)
+    args = replay_demo.parse(["--no-infer", "--no-longitudinal", "--state", "recorded", "--destination", "32.7,-117.2"])
+    assert (args.infer, args.longitudinal, args.state, args.destination) == (False, False, "recorded", (32.7, -117.2))
+
+  def test_engagement(self):
+    assert inputs.engagement("recorded") is None
+    assert inputs.engagement("engaged") == inputs.Engagement("enabled", True, True)
+    assert inputs.engagement("disengaged") == inputs.Engagement("disabled", False, True)
+    assert inputs.engagement("override") == inputs.Engagement("overriding", True, True)
+    with self.assertRaises(ValueError):
+      inputs.engagement("asleep")
+
+
+class TestSelection(unittest.TestCase):
+  def test_window(self):
+    assert inputs.frame_range(1200, 0, None) == range(1200)
+    assert inputs.frame_range(1200, 10, 5) == range(200, 300)
+    assert inputs.frame_range(1200, 59, 30) == range(1180, 1200)
+    for start, seconds in ((-1, None), (60, None), (0, 0)):
+      with self.assertRaises(ValueError):
+        inputs.frame_range(1200, start, seconds)
+
+  def test_moments(self):
+    everything = inputs.moments(None, range(1200))
+    assert [name for _, name in everything] == ["following", "braking", "curve", "stopped", "leaving"]
+    assert inputs.moments(None, range(400, 700)) == [(440, "braking"), (580, "curve")]
+    assert inputs.moments(["3", "9:stop"], range(1200)) == [(60, "at_3s"), (180, "stop")]
+    assert inputs.moments(None, range(10, 20)) == [(15, "middle")]
+
+  def test_timeline_gives_the_latest_and_new_once(self):
+    timeline = inputs.Timeline([(2.0, "gps", b"b"), (1.0, "gps", b"a"), (1.5, "car", b"c")])
+    assert timeline.services == ["car", "gps"]
+    assert timeline.at("gps", 0.5) is None and timeline.at("nothing", 1) is None
+    assert timeline.at("gps", 1.2, only_new=True) == b"a"
+    assert timeline.at("gps", 1.9, only_new=True) is None, "already sent"
+    assert timeline.at("gps", 1.9) == b"a", "a message that stays is sent again"
+    assert timeline.at("gps", 2.0, only_new=True) == b"b"
+
+  def test_speed_text_matches_the_hud(self):
+    assert inputs.speed_text(22.35) == "50" and inputs.speed_text(-0.1) == "0" and inputs.speed_text(20, metric=True) == "72"
+
+  def test_stored_route(self):
+    route = inputs.stored_route()
+    assert route["provider"] == "valhalla" and "OpenStreetMap" in route["about"]
+    assert tuple(route["destination"]) == inputs.SAMPLE_DESTINATION
+    first, second = route["steps"][:2]
+    assert 700 < first["distance"] < 900 and second["maneuver"]["type"] == "turn" and second["maneuver"]["modifier"] == "right"
+    assert second["name"] == "Dove Street" and first["bannerInstructions"][0]["primary"]["text"] == "Dove Street"
+
+
+class TestFetch(unittest.TestCase):
+  def response(self, content: bytes, length: int):
+    body = io.BytesIO(content)
+    body.headers = {"Content-Length": str(length)}
+    return body
+
+  def test_downloads_once(self):
+    asked = []
+    def opener(url, timeout):
+      asked.append(url)
+      return self.response(b"data", 4)
+    with tempfile.TemporaryDirectory() as folder:
+      drive = inputs.fetch(Path(folder), "https://host/drive", opener=opener)
+      assert [u.rsplit("/", 1)[1] for u in asked] == list(inputs.DRIVE_FILES)
+      inputs.check_drive(drive)
+      inputs.fetch(Path(folder), "https://host/drive", opener=opener)
+      assert len(asked) == len(inputs.DRIVE_FILES), "kept, not downloaded again"
+
+  def test_a_cut_off_download_is_not_kept(self):
+    with tempfile.TemporaryDirectory() as folder:
+      with self.assertRaises(OSError):
+        inputs.fetch(Path(folder), "https://host", files=("rlog.zst",), opener=lambda url, timeout: self.response(b"da", 4))
+      assert not list(Path(folder).iterdir())
+      with self.assertRaises(SystemExit):
+        inputs.check_drive(Path(folder))
+
+
+class TestHonesty(unittest.TestCase):
+  def test_the_caption_says_what_is_made_up(self):
+    first, second = inputs.caption("on", engagement_choice="engaged", inferred=True, longitudinal=True, sample=True)
+    assert "k-model run on this footage" in first
+    assert "ENGAGED state simulated" in second and "longitudinal simulated" in second and "Not a WhiskersPilot road test" in second
+    assert "did not see them" in inputs.caption("on", engagement_choice="recorded", inferred=False, longitudinal=False, sample=True)[0]
+    assert "Simulated:" not in inputs.caption("off", engagement_choice="recorded", inferred=True, longitudinal=False, sample=False)[1]
+    assert "stock model" in inputs.caption("off", engagement_choice="engaged", inferred=True, longitudinal=True, sample=True)[0]
+
+
+def box(text, x=10., y=10., width=100., height=50., color=(255, 255, 255, 255), clip=None):
+  return checks.TextBox(text, x, y, width, height, color, clip)
+
+
+class TestChecks(unittest.TestCase):
+  def test_clipping(self):
+    screen = (1000, 500)
+    assert not checks.clipped(box("a"), screen)
+    assert checks.clipped(box("a", x=950), screen)
+    assert checks.clipped(box("a", clip=(0, 0, 60, 500)), screen)
+    assert not checks.clipped(box("a", y=-4), screen), "the line's empty padding doesn't count"
+    assert checks.clipped(box("a", y=-30), screen)
+    assert not checks.clipped(box("   ", x=990), screen)
+
+  def test_overlap(self):
+    a, b = box("one"), box("two", x=60)
+    assert checks.overlaps([a, b]) == [(a, b)]
+    assert not checks.overlaps([a, box("two", x=112)])
+    assert not checks.overlaps([a, box("one", x=12)]), "a shadow is not an overlap"
+    assert not checks.overlaps([a, box("two", y=58)]), "lines of a paragraph touch in their padding only"
+
+  def test_contrast(self):
+    dark = np.zeros((100, 200, 3), dtype=np.uint8)
+    light = np.full((100, 200, 3), 240, dtype=np.uint8)
+    assert checks.contrast(box("a"), dark) > 15
+    assert checks.contrast(box("a"), light) is None or checks.contrast(box("a"), light) < 1.5
+    half = dark.copy()
+    half[:, 60:] = 200  # a number over a bright sky at one side
+    assert checks.contrast(box("a"), half) < 3 < checks.contrast(box("a"), dark)
+    assert checks.contrast(box("a", x=500), dark) is None
+
+  def test_findings_and_verdict(self):
+    screen = np.zeros((100, 200, 3), dtype=np.uint8)
+    found = checks.check_texts([box("Turn right onto Do...", x=150)], screen, "here")
+    assert {f.kind for f in found} == {"clipped", "shortened"}
+    same = [checks.Finding("contrast", "note", f"on at {t} s: '{t}' has 2.{t}:1 against its background") for t in range(5)]
+    assert [n for _, n in checks.dedupe(same)] == [5]
+    assert checks.verdict(checks.dedupe(same)) == "PASS"
+    assert checks.verdict(checks.dedupe(found)) == "FAIL"
+    text = checks.report_markdown({"verdict": "PASS", "inputs": {"drive": "x"}, "checks": [{"variant": "on", "check": "c", "ok": True, "detail": "d"}],
+                                   "findings": [], "model": {"m": 1}})
+    assert "| on | c | ok: d |" in text and "None." in text
+
+
+class TestRouteWithNavd(unittest.TestCase):
+  """The stored route through navd's own engine, on a drive along West Washington Street."""
+
+  def test_instructions_count_down_to_dove_street(self):
+    from openpilot.cereal import messaging
+    from openpilot.common.prefix import OpenpilotPrefix
+    start, end = (-117.176595, 32.747167), (-117.17115, 32.74981)  # longitude, latitude: the sample drive's first and last fix
+    messages = []
+    for i in range(61):
+      msg = messaging.new_message("gpsLocationExternal", valid=True)
+      g = msg.gpsLocationExternal
+      g.hasFix, g.speed, g.bearingDeg = True, 10., 66.
+      g.longitude, g.latitude = (float(a + (b - a) * i / 60) for a, b in zip(start, end, strict=True))
+      msg.logMonoTime = int((100 + i) * 1e9)
+      messages.append(msg.as_reader())
+    drive = replay_demo.Drive(Path("."), [], messages, 100., [i / inputs.FPS for i in range(1200)])
+    with OpenpilotPrefix(), mock.patch("openpilot.selfdrive.navigation.providers.requests", None):  # no routing server is asked
+      sent = replay_demo.plan_route(drive, inputs.SAMPLE_DESTINATION, inputs.stored_route(), "valhalla", 59.)
+    instructions = [replay_demo.read_event(d).navInstruction for _, s, d in sent if s == "navInstruction"]
+    distances = [i.maneuverDistance for i in instructions]
+    assert len(instructions) == 60 and distances[0] > 800 and distances[-1] < distances[0] - 500
+    assert all(b <= a + 1 for a, b in itertools.pairwise(distances)), "it only counts down"
+    assert (instructions[-1].maneuverType, instructions[-1].maneuverModifier, instructions[-1].maneuverPrimaryText) == ("turn", "right", "Dove Street")
+    routes = [replay_demo.read_event(d).navRoute for _, s, d in sent if s == "navRoute"]
+    assert routes and len(routes[0].coordinates) > 3
+
+
+if __name__ == "__main__":
+  unittest.main()
