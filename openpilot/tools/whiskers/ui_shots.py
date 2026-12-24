@@ -132,6 +132,7 @@ def check_features(params: Params, whiskers, shot) -> None:
           assert params.get_bool(feature.param) == state
       params.put(feature.param, before, block=True)
     tab._features.refresh()
+    shot(f"features_{place}")  # the rows get their width when they are drawn, and the height of a description depends on it
     for item in items.values():
       item._set_description_visible(True)
     rows, bottom = list(items.values()), whiskers.rect.y + whiskers.rect.height
@@ -149,6 +150,71 @@ def check_features(params: Params, whiskers, shot) -> None:
     for item in rows:
       item._set_description_visible(False)
     tab._scroller.scroll_panel.set_offset(0)
+
+
+def check_esim(layout, shot, wait_for) -> None:
+  """The eSIM page with a made-up SIM chip. What its buttons do is tested in openpilot/whiskers/tests/esim_page.py."""
+  from openpilot.common.tests.test_qrcode import LPA, make
+  from openpilot.selfdrive.ui.layouts.main import MainState
+  from openpilot.selfdrive.ui.layouts.settings.settings import PanelType
+  from openpilot.selfdrive.ui.whiskers.esim import EsimPanel
+  from openpilot.system.ui.lib.application import gui_app
+  from openpilot.system.ui.widgets.network import PanelType as NetworkPanel
+  from openpilot.tools.whiskers.fake_esim import HOME, NEW, TRAVEL, WEBBING, FakeCamera, FakeSim, installed
+  network = layout._layouts[MainState.SETTINGS]._panels[PanelType.NETWORK].instance
+
+  def open_page(sim: FakeSim) -> EsimPanel:
+    layout.open_settings(PanelType.NETWORK)
+    network._set_current_panel(NetworkPanel.WIFI)
+    network._esim_panel = EsimPanel()  # with a CellularManager that hasn't seen another chip
+    network._set_current_panel(NetworkPanel.ESIM)
+    wait_for("the SIM chip", lambda: network._esim_panel._manager.is_euicc is not None)
+    return network._esim_panel
+
+  with installed(FakeSim(WEBBING)) as sim:  # as a 3X comes
+    open_page(sim)
+    shot("esim_new_device")
+  with installed(FakeSim(euicc=False)) as sim:
+    open_page(sim)
+    shot("esim_other_sim_card")
+  with installed(FakeSim(WEBBING, HOME, TRAVEL, offers={LPA: NEW})) as sim:
+    sim.switch_profile(HOME.iccid)
+    page = open_page(sim)
+    shot("esim")
+    page._on_delete(page._manager.profiles[2])
+    shot("esim_delete")
+    gui_app.pop_widget()
+    page._type_code()
+    shot("esim_type")
+    gui_app.pop_widget()
+
+    camera, code = FakeCamera(), make(LPA, box=5)[1]
+    page._on_scan()
+    scan = gui_app.get_active_widget()
+    shot("esim_scan_starting")
+    scan._read("https://example.com")  # what it says about any other code
+    scan._last_scan = time.monotonic() + 60  # only look, for the picture
+    wait_for("the camera", lambda: camera.show(code) or scan._camera.frame is not None)
+    shot("esim_scan_other_code")
+    scan._message_until = 0.
+    shot("esim_scan")
+    scan._last_scan = 0.
+    wait_for("the code", lambda: camera.show(code) or gui_app.get_active_widget() is not scan)
+    shot("esim_install")
+    sim.free.clear()
+    gui_app.get_active_widget()._confirm_button_callback()
+    shot("esim_installing")
+    sim.free.set()
+    wait_for("the installation", lambda: gui_app.get_active_widget() is not layout)
+    shot("esim_installed")
+    gui_app.get_active_widget()._cancel_button_callback()
+    shot("esim_four")
+    sim.error = RuntimeError("This eSIM profile is already installed on another device. Please use a new QR code.")
+    page._add(LPA)
+    wait_for("the error", lambda: gui_app.get_active_widget() is not layout)
+    shot("esim_error")
+    gui_app.pop_widget()
+    layout._set_mode_for_state()
 
 
 def main(out: Path, map_file: Path) -> None:
@@ -352,6 +418,9 @@ def main(out: Path, map_file: Path) -> None:
   assert len(buttons) == 6 and all(b.height >= 100 and b.y + b.height <= gui_app.height - 60 for b in buttons), "the settings list is cramped"
   assert whiskers.tabs_width() <= whiskers.rect.width - 40, "the tabs don't fit"
   check_features(params, whiskers, shot)
+  check_esim(layout, shot, wait_for)
+  layout.open_settings(PanelType.WHISKERS)
+  whiskers.set_tab(WhiskersTab.DRIVING)
   for item in whiskers.tabs[WhiskersTab.DRIVING]._lane_changes.values():
     item._set_description_visible(True)
   shot("settings_lane_changes")
