@@ -35,12 +35,12 @@ message, writes no setting and opens no connection; `preview_page.py` checks eac
 
 ## Measured on the 3X
 
-On the desk, 2026-12-25, tapped through its own screen: 10 seconds of each. A picture has 50 ms.
+On the desk, 2026-12-25, tapped through its own screen, 10 to 20 seconds of each. The work for one picture, which has 50 ms:
 
-| | Median | 99% within | Longest |
-|---|---|---|---|
-| Without navigation | 34 ms | 41 ms | 41 ms |
-| With navigation | 40 ms | 48 ms | 49 ms |
+| | Median | 99% within | Longest | Pictures a second | Longest gap between two |
+|---|---|---|---|---|---|
+| Without navigation | 34 ms | 41 ms | 41 ms | 20.0 | 52 ms |
+| With navigation | 40 ms | 48 ms | 49 ms | 19.7 | 65 ms |
 
 The supply stayed above 4.75 V, no video decoder was left after Close, and the settings were the same before and after. Not tried there: switching the car on
 while it plays, which only the tests do (`test_the_car_comes_first`).
