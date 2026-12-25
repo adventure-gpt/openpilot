@@ -57,6 +57,7 @@ If the build fails, the error stays on screen. Take a photo of it; that is what 
 - Settings, Whiskers has seven tabs. Driving: Driving Model is **Auto**, Driver Monitoring is off. Research: Mode is **Everyday**, comma's Servers is off.
 - Settings, Developer: turn on SSH and add your GitHub username, `adventure-gpt`. The map and your drives are copied this way. The key for it is on
   your PC (`.ssh\whiskerspilot_3x`) and on your GitHub account, and the commands below use it by themselves.
+- To see the driving screen before the first drive: Settings, Whiskers, **Drive Preview**, without and with navigation. [DRIVE-PREVIEW.md](DRIVE-PREVIEW.md).
 - Your drives can be watched on the 3X, and the PC keeps a small copy of them: [DRIVES.md](DRIVES.md).
 - Internet in the car without your phone's hotspot comes over the Webbing eSIM that is on the 3X, if you have comma prime. Settings, Network, **eSIM** says
   whether it is connected. Instead of prime you can add a data plan of your own there: Scan a QR Code. See [ESIM.md](ESIM.md).

@@ -75,8 +75,10 @@ class SettingsLayout(Widget):
     # Callbacks
     self._close_callback: Callable | None = None
 
-  def set_callbacks(self, on_close: Callable):
+  def set_callbacks(self, on_close: Callable, on_drive_preview: Callable | None = None):
     self._close_callback = on_close
+    if isinstance(whiskers := self._panels[PanelType.WHISKERS].instance, WhiskersLayout):  # WhiskersPilot
+      whiskers.set_preview_callback(on_drive_preview)
 
   def _render(self, rect: rl.Rectangle):
     # Calculate layout

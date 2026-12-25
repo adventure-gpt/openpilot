@@ -98,3 +98,6 @@ build/
 .context/
 PLAN.md
 TASK.md
+
+# WhiskersPilot: the recording of the drive preview
+!openpilot/selfdrive/assets/whiskers/drive_preview/*

@@ -10,6 +10,7 @@ from openpilot.selfdrive.ui.layouts.settings.settings import SettingsLayout, Pan
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.selfdrive.ui.layouts.onboarding import OnboardingWindow
 from openpilot.selfdrive.ui.body.layouts.onroad import BodyLayout
+from openpilot.selfdrive.ui.whiskers.drive_preview import DrivePreviewLayout
 from openpilot.selfdrive.ui.whiskers.drives import DrivesLayout
 from openpilot.selfdrive.ui.whiskers.onroad import WhiskersRoadView
 from openpilot.selfdrive.ui.whiskers.wheel_button import WheelButton
@@ -20,6 +21,7 @@ class MainState(IntEnum):
   SETTINGS = 1
   ONROAD = 2
   DRIVES = 3  # WhiskersPilot
+  PREVIEW = 4  # WhiskersPilot
 
 
 class MainLayout(Widget):
@@ -37,11 +39,13 @@ class MainLayout(Widget):
     self._home_body_layout = BodyLayout()
     self._settings_layout = SettingsLayout()
     self._drives_layout = DrivesLayout()  # WhiskersPilot
+    self._preview_layout = DrivePreviewLayout()  # WhiskersPilot
     self._layouts: dict[MainState, Widget] = {
       MainState.HOME: self._home_layout,
       MainState.SETTINGS: self._settings_layout,
       MainState.ONROAD: WhiskersRoadView(),  # AugmentedRoadView with the navigation panel
       MainState.DRIVES: self._drives_layout,
+      MainState.PREVIEW: self._preview_layout,
     }
 
     self._sidebar_rect = rl.Rectangle(0, 0, 0, 0)
@@ -70,9 +74,10 @@ class MainLayout(Widget):
                                 on_flag=self._on_bookmark_clicked,
                                 open_settings=lambda: self.open_settings(PanelType.TOGGLES))
     self._home_layout._setup_widget.set_open_settings_callback(lambda: self.open_settings(PanelType.FIREHOSE))
-    self._settings_layout.set_callbacks(on_close=self._set_mode_for_state)
+    self._settings_layout.set_callbacks(on_close=self._set_mode_for_state, on_drive_preview=self.open_drive_preview)
     self._home_layout._drives_card.set_click_callback(self.open_drives)  # WhiskersPilot
     self._drives_layout.set_close_callback(self._set_mode_for_state)
+    self._preview_layout.set_close_callback(lambda: self.open_settings(PanelType.WHISKERS))  # where it was opened
 
     for layout in (self._layouts[MainState.ONROAD], self._home_body_layout):
       layout.set_click_callback(self._on_onroad_clicked)
@@ -123,6 +128,12 @@ class MainLayout(Widget):
     """WhiskersPilot. Only while parked, and _handle_onroad_transition ends it when the car is switched on."""
     if not ui_state.started:
       self._set_current_layout(MainState.DRIVES)
+      self._sidebar.set_visible(False)
+
+  def open_drive_preview(self):
+    """WhiskersPilot. As with the drives: only while parked, and the car being switched on ends it."""
+    if not ui_state.started:
+      self._set_current_layout(MainState.PREVIEW)
       self._sidebar.set_visible(False)
 
   def _on_settings_clicked(self):

@@ -27,6 +27,7 @@ class WhiskersRoadView(AugmentedRoadView):
 
   def __init__(self):
     super().__init__()
+    self.clock = time.monotonic  # what the time at a stop goes by
     self.navigation = NavigationPanel()
     self.overlays = Overlays(self)
     self.night = night.NightScreen()  # the calm screen in the dark

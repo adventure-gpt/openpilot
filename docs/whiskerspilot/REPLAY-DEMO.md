@@ -3,6 +3,8 @@
 `openpilot/tools/whiskers/replay_demo.py` plays a real drive through the 3X's driving screen, once without navigation and once with it, and writes
 videos, stills and a report of what is wrong on the screen.
 
+**On the 3X itself:** this is a computer's tool. To see both on the 3X, tap Settings, Whiskers, **Drive Preview**: [DRIVE-PREVIEW.md](DRIVE-PREVIEW.md).
+
 ## The easy way: from any computer, no build
 
 GitHub builds openpilot and runs the demo; you download the result. It takes about an hour, most of it the two driving models on GitHub's CPU.

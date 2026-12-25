@@ -33,7 +33,7 @@ class CameraView(Widget):
     super().__init__()
     self._name = name
     # Reuse subscribers: destroying a VisionIpcClient doesn't reclaim its msgq reader slot.
-    self._clients = {stream: VisionIpcClient(name, stream, conflate=True) for stream in VisionStreamType}
+    self._clients = self._make_clients(name)
     self.client = self._clients[stream_type]
     self._stream_type: VisionStreamType = stream_type
     self.available_streams: set[VisionStreamType] = set()
@@ -50,6 +50,10 @@ class CameraView(Widget):
     self._placeholder_color: rl.Color | None = None
 
     ui_state.add_offroad_transition_callback(self._offroad_transition)
+
+  def _make_clients(self, name: str) -> dict[VisionStreamType, VisionIpcClient]:
+    """WhiskersPilot: the drive preview shows a recording instead, see ui/whiskers/drive_preview.py."""
+    return {stream: VisionIpcClient(name, stream, conflate=True) for stream in VisionStreamType}
 
   def _offroad_transition(self):
     # Discard queued frames from the previous drive without recreating subscribers.

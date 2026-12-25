@@ -632,8 +632,6 @@ def render(job: dict) -> dict:
   ahead = [0.0]  # the map only redraws when its clock moves on: this moves it while the picture stands still, and keeps it from going back
   # on the 3X a redraw of the map is spread over frames by perf_counter; standing still, it is done at once, however slow this computer is
   nav_panel.time = map_view.time = SimpleNamespace(monotonic=lambda: clock[0] + ahead[0], perf_counter=lambda: 0.0)
-  # so does the time at a stop; the sample is the second minute of its drive, and the first shows none
-  stopped_timer.time = SimpleNamespace(monotonic=lambda: ui_state.started_time + stopped_timer.NOT_BEFORE + clock[0])
   format_arrival = nav_panel.format_arrival
   nav_panel.format_arrival = lambda seconds, metric: format_arrival(seconds, metric, datetime.datetime.fromtimestamp(wall + clock[0], zone))
 
@@ -652,6 +650,8 @@ def render(job: dict) -> dict:
                     ({"navInstruction", "navRoute", "whiskersNavState"} if navigating else set()))
   pm = messaging.PubMaster(services)
   onroad = layout._layouts[MainState.ONROAD]
+  # so does the time at a stop; the sample is the second minute of its drive, and the first shows none
+  onroad.clock = lambda: ui_state.started_time + stopped_timer.NOT_BEFORE + clock[0]
 
   def publish(service: str, dat: bytes, steering: bool | None = None) -> None:
     with log.Event.from_bytes(dat) as event:
