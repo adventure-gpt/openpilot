@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Pictures of WhiskersCloud, and a walk through everything it does: the viewer, signing in from the internet with a password and with passkeys, and the
-web app on an iPhone's Home Screen, also when the connection goes away. The real server with made-up drives, a small phone, a usual one and a computer.
+web app on an iPhone's Home Screen, also when the connection goes away, and a computer's window with its mouse and keyboard. The real server,
+with made-up drives.
 Chrome plays the phone that keeps the passkey, and nothing outside this computer is asked.
 
   python openpilot/tools/whiskers/cloud_shots.py out/               # needs ffmpeg, openssl and Chrome or Chromium, or CHROME=/path/to/one
-  python openpilot/tools/whiskers/cloud_shots.py out/ app           # only that part: viewer, account or app
+  python openpilot/tools/whiskers/cloud_shots.py out/ app           # only that part: viewer, account, app or desktop
 
 Fails if a page scrolls sideways, has a script error or something too small for a thumb, doesn't say what it should, or loses what was typed or chosen.
 """
@@ -26,7 +27,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from openpilot.tools.whiskers import fake_drives
-from openpilot.tools.whiskers.browser import COMPUTER, PHONE, READY, SMALL, Page, chrome, find_browser, running, shoot
+from openpilot.tools.whiskers.browser import COMPUTER, PHONE, READY, SIDEWAYS, SMALL, Page, chrome, find_browser, running, shoot
 from openpilot.tools.whiskers.cloud import account, server, store
 
 DEVICE, VIEWER = "d" * 43, "v" * 43
@@ -42,6 +43,9 @@ DRIVES = ((1, 17.7, 23, "dusk", 14.2, 0.94, ("bookmark",), True), (1, 8.1, 26, "
 STATUS = {"free": 84_675_137_536, "version": "1.0.1", "branch": "whiskerspilot", "waiting": 3}
 NOTCH = {"top": 59, "bottom": 34}
 IPHONE, IPHONE_SE = (393, 852), (375, 667)
+# what a browser leaves of the usual screens, with the fewest cards next to each other and the smallest width of the video there
+WINDOWS = ((1440, 789, 4, 780), (1920, 969, 5, 1050), (2560, 1329, 6, 1500))
+KEYS = {"Space": (" ", 32), "ArrowRight": ("ArrowRight", 39), "ArrowDown": ("ArrowDown", 40), "Enter": ("Enter", 13)}
 KEPT = """navigator.serviceWorker.ready.then(() => caches.keys()).then(async (all) => {
   for (const name of all) if (name.includes('shell') && await (await caches.open(name)).match('/app.js')) return true;
   return false; })"""
@@ -355,7 +359,8 @@ class App(Part):
       self.expect(not data.meta(MARKED)["keep"], "kept too early?")
       web.down = False
       page.run(press("Try now"))
-      self.until(page, "!document.querySelector('.bar') && localStorage.getItem('whiskers-line') === '[]'", "the change isn't sent when the connection is back", 25)
+      self.until(page, "!document.querySelector('.bar') && localStorage.getItem('whiskers-line') === '[]'",
+                 "the change isn't sent when the connection is back", 25)
       self.expect(data.meta(MARKED)["keep"] is True, "the drive isn't kept on the server")
 
       with patch.object(web.store, "remove", side_effect=OSError("on purpose")), patch.object(sys, "excepthook"):
@@ -415,7 +420,120 @@ class App(Part):
     page.errors.clear()
 
 
-PARTS = {"viewer": Viewer, "account": Account, "app": App}
+class Desktop(Part):
+  """A computer: the window is used, the whole player is in it, and everything goes with a mouse and with the keyboard."""
+
+  def run(self, folder: Path) -> None:
+    data = store.Store(folder, store.GB, 0)
+    web, filling = public_server(folder, data), private_server(data)
+    with running(filling):
+      fill_cloud(filling, self.videos)
+    with running(web), internet(self.program, web) as port:
+      page = Page(port)
+      with_passkeys(page)
+      page.call("Emulation.setFocusEmulationEnabled", enabled=True)
+      for width, height, *_ in WINDOWS:
+        page.size(width, height)
+        page.show_as_is(f"{SITE}/login")
+        self.look(page, f"desktop_login_{width}", "or with your password")
+      page.run(login(PASSWORD))
+      page.wait_for("9 drives")
+      page.show_as_is(f"{SITE}/#/account")
+      page.wait_for("Add a passkey")
+      page.run(press("Add a passkey"))
+      page.wait_for("Not used yet")
+      for width, height, cards, video in WINDOWS:
+        page.size(width, height)
+        page.show_as_is(f"{SITE}/")
+        self.look(page, f"desktop_drives_{width}", "9 drives")
+        across = page.run("(() => { const all = [...document.querySelectorAll('.drive')].map((d) => d.getBoundingClientRect()); " +
+                          "return all.filter((r) => r.top === all[0].top).length; })()")
+        self.expect(across >= cards, f"only {across} cards next to each other at {width}")
+        page.run("document.querySelector('[data-view=list]').click()")
+        self.look(page, f"desktop_list_{width}", "9 drives")
+        page.run("document.querySelector('[data-view=cards]').click()")
+        page.show_as_is(f"{SITE}/#/drive/{MARKED}")
+        self.look(page, f"desktop_drive_{width}", "Hard braking")
+        wide, end = page.run("[document.querySelector('.stage').clientWidth, document.querySelector('.player').getBoundingClientRect().bottom]")
+        self.expect(wide >= video, f"the video is only {wide} wide at {width}")
+        self.expect(end <= height, f"the controls of the player are below the window at {width}")
+        for name, text in (("status", "Settings backups"), ("account", "Sign out everywhere")):
+          page.show_as_is(f"{SITE}/#/{name}")
+          self.look(page, f"desktop_{name}_{width}", text)
+      self.keyboard(page)
+      self.mouse(page)
+
+  def look(self, page: Page, name: str, text: str) -> None:
+    self.expect(page.wait_for(text), f"{name} doesn't say {text!r}")
+    page.run(READY)
+    time.sleep(0.4)
+    page.screen(self.out / f"{name}.png")
+    if page.run("document.documentElement.scrollHeight > innerHeight + 100"):
+      page.run("window.scrollTo(0, document.documentElement.scrollHeight)")
+      time.sleep(0.3)
+      page.screen(self.out / f"{name}_end.png")
+      page.run("window.scrollTo(0, 0)")
+    self.expect(not (wide := page.run(SIDEWAYS)), f"{name} scrolls sideways: {wide}")
+    self.failed += [f"{name}: script error: {error}" for error in page.errors]
+    page.errors.clear()
+
+  @staticmethod
+  def key(page: Page, name: str, shift: bool = False) -> None:
+    key, code = KEYS.get(name, (name, ord(name[0].upper())))
+    about = {"key": key, "code": name, "windowsVirtualKeyCode": code, "modifiers": 8 if shift else 0}
+    page.call("Input.dispatchKeyEvent", type="keyDown", **about, **({"text": "\r" if name == "Enter" else key} if len(key) == 1 or name == "Enter" else {}))
+    page.call("Input.dispatchKeyEvent", type="keyUp", **about)
+
+  def keyboard(self, page: Page) -> None:
+    page.size(*WINDOWS[0][:2])
+    page.show_as_is(f"{SITE}/")
+    page.wait_for("9 drives")
+    at = "[...document.querySelectorAll('.drive')].indexOf(document.activeElement)"
+    self.key(page, "/")
+    self.expect(page.run("document.activeElement.type") == "search", "/ doesn't go to the search")
+    for name, wanted in (("ArrowDown", 0), ("ArrowRight", 1), ("ArrowDown", 5)):
+      self.key(page, name)
+      self.expect(page.run(at) == wanted, f"{name} goes to card {page.run(at)}, not {wanted}")
+    self.look(page, "desktop_keyboard", "9 drives")
+    self.key(page, "Enter")
+    self.until(page, "location.hash.startsWith('#/drive/')", "Enter doesn't open the drive")
+
+    page.show_as_is(f"{SITE}/#/drive/{MARKED}")
+    self.until(page, "document.querySelector('video')?.readyState > 1 && document.querySelector('.beside > *') !== null", "the drive doesn't come")
+    self.key(page, "Space")
+    self.until(page, "!document.querySelector('video').paused && document.querySelector('video').currentTime > 0.2", "Space doesn't play")
+    self.key(page, "k")
+    self.expect(page.run("document.querySelector('video').paused") is True, "K doesn't pause")
+    place = "Number(document.querySelector('.timeline').getAttribute('aria-valuenow'))"
+    before = page.run(place)
+    self.key(page, "l")
+    self.expect(9 <= page.run(place) - before <= 11, "L doesn't go 10 seconds on")
+    self.key(page, "n")
+    self.until(page, "document.querySelector('.row[aria-current]') !== null", "N doesn't go to a mark")
+    self.look(page, "desktop_mark", "Hard braking")
+    self.key(page, "m")
+    self.until(page, "document.querySelector('video').muted === false", "M doesn't turn the sound on")
+    self.key(page, "s")
+    self.until(page, "document.querySelector('.keep').innerText === 'Kept'", "S doesn't keep")
+    self.key(page, "?")
+    self.look(page, "desktop_shortcuts", "Previous or next mark")
+    page.run(press("Close", "dialog"))
+    self.key(page, "N", shift=True)
+    self.until(page, f"location.hash.startsWith('#/drive/') && !location.hash.endsWith('{MARKED}')", "Shift+N doesn't go to the next drive")
+
+  def mouse(self, page: Page) -> None:
+    page.show_as_is(f"{SITE}/#/drive/{MARKED}")
+    self.until(page, "document.querySelector('video')?.readyState > 1", "the drive doesn't come")
+    left, top, width = page.run("(() => { const r = document.querySelector('.timeline').getBoundingClientRect(); return [r.left, r.top + 26, r.width]; })()")
+    where = {"x": left + width * 11 / 80, "y": top}  # on the hard braking, at 11 seconds
+    page.call("Input.dispatchMouseEvent", type="mouseMoved", **where)
+    self.look(page, "desktop_timeline", "0:11  Hard braking")
+    for kind in ("mousePressed", "mouseReleased"):
+      page.call("Input.dispatchMouseEvent", type=kind, button="left", clickCount=1, **where)
+    self.until(page, "document.querySelector('.row[aria-current]')?.innerText.includes('Hard braking')", "a click on a mark doesn't go there")
+
+
+PARTS = {"viewer": Viewer, "account": Account, "app": App, "desktop": Desktop}
 
 
 def main() -> int:

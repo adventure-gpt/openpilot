@@ -586,6 +586,7 @@ class PublicHandler(Handler):
 
 
 class Server(ThreadingHTTPServer):
+  request_queue_size = 64  # a browser asks for a page and all its parts at once, and five would make the others wait a second
   daemon_threads = True
   quiet = False
 

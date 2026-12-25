@@ -16,6 +16,8 @@ const ICONS = {
   down: "M12 4v11M7 11l5 5 5-5M5 20h14", rewind: "M4 5v5h5M4.600 10A8 8 0 1 1 4 13", forward: "M20 5v5h-5M19.400 10A8 8 0 1 0 20 13",
   refresh: "M20 5v5h-5M19.400 10A8 8 0 1 0 20 13", full: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
   sound: "M4 10v4h3l5 4V6L7 10zM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11", mute: "M4 10v4h3l5 4V6L7 10zM16 10l4 4M20 10l-4 4",
+  grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", list: "M4 6h16M4 12h16M4 18h16", next: "M9 5l7 7-7 7",
+  keys: "M3 6h18v12H3zM7 10v0M11 10v0M15 10v0M18 14v0M6 14v0M9 14h6",
   key: "M15 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM3 20c.700-3.400 3.800-5.500 8-5.500M18 12.500a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5zM18 17.500V22M18 20h2",
 };
 const SVG = new Set(["svg", "path", "polyline", "circle", "defs", "linearGradient", "stop"]);
@@ -237,10 +239,45 @@ function question({title, text, action, danger, value}) {
   });
 }
 
+const SHORTCUTS = [["Drives", [["/", "Search"], ["← ↑ ↓ →", "From drive to drive"], ["Enter", "Open"]]],
+  ["One drive", [["Space", "Play or pause"], ["← →", "5 seconds"], ["J L", "10 seconds"], ["P N", "Previous or next mark"], ["Shift+P Shift+N", "Previous or next drive"],
+    ["F", "Full screen"], ["M", "Sound"], ["S", "Keep"]]]];
+
+function shortcuts() {
+  if (document.querySelector("dialog")) return;
+  const box = el("dialog", {class: "help", "aria-labelledby": "help", onclick: (event) => { if (event.target === box) box.close(); }, onclose: () => box.remove()},
+    el("div", {class: "inside"}, el("h2", {id: "help"}, "Keyboard shortcuts"), SHORTCUTS.map(([title, keys]) => [el("h3", {}, title), el("dl", {class: "facts"}, keys.map(([key, what]) =>
+      el("div", {}, el("dt", {}, what), el("dd", {}, key.split(" ").map((k) => el("kbd", {}, k))))))]),
+    el("div", {class: "actions"}, el("button", {class: "main", onclick: () => box.close()}, "Close"))));
+  document.body.append(box);
+  box.showModal();
+}
+
+// a key for the page that is open, unless it is typed somewhere, belongs to the browser, or presses the button that has the focus
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || document.querySelector("dialog")) return;
+  const at = document.activeElement, typing = at?.matches("input, select, textarea");
+  if (typing && !(at.type === "search" && event.key === "ArrowDown")) return;
+  if ((event.key === " " || event.key === "Enter") && at?.matches("a, button, summary")) return;
+  if (event.key === "?") shortcuts();
+  else if (event.key === "/") {
+    const search = page.querySelector("input[type=search]");
+    if (!search) return;
+    search.focus();
+    search.select();
+  } else {
+    const key = event.key.length > 1 || event.shiftKey ? event.key : event.key.toLowerCase();
+    if (!here.keys?.(key)) return;
+  }
+  event.preventDefault();
+});
+
 // *** pages ***
 
-let here = {};  // the page that is open. refresh: ask the server again. redraw: a change of the line shows. leave: it goes
-const looks = {text: "", only: "all", order: "newest"};  // of the drive list
+let here = {};  // the page that is open. refresh: ask the server again. redraw: a change of the line shows. leave: it goes. keys: what a key does there
+const looks = {text: "", only: "all", order: "newest", view: "cards"};  // of the drive list
+try { if (localStorage.getItem("whiskers-view") === "list") looks.view = "list"; } catch (error) { /* then cards */ }
+let opened = null;  // the drive that was looked at last, to go on from there with the keyboard
 const places = new Map();  // address -> how far it was scrolled
 
 const heading = (title, more, ...right) => el("div", {class: "heading"}, el("div", {}, el("h1", {}, title), more ? el("p", {class: "soft"}, more) : null), right);
@@ -303,7 +340,8 @@ function card(d) {
       by === null ? null : [el("span", {class: "by"}, by + "% by WhiskersPilot"), meter(by / 100, by + "% of the way by WhiskersPilot")],
       el("span", {class: "tags"}, going ? tag(job.problem ? "Not deleted" : "Being deleted", "red") : [
         marks.red ? tag(count(marks.red, "alert"), "red") : null, marks.amber ? tag(count(marks.amber, "warning"), "amber") : null,
-        marks[""] ? tag(count(marks[""], "mark")) : null, d.report ? tag("Report") : null])));
+        marks[""] ? tag(count(marks[""], "mark")) : null, d.report ? tag("Report") : null]),
+      el("span", {class: "size muted"}, bytes(d.size))));
 }
 
 const ONLY = {all: ["All", () => true], kept: ["Kept", (d) => waiting(d.drive)?.keep ?? d.keep], marks: ["With marks", (d) => d.marks > 0],
@@ -326,7 +364,13 @@ async function home(alive) {
   const order = el("select", {"aria-label": "Order", onchange: () => { looks.order = order.value; again(); }},
     Object.entries(ORDER).map(([key, [name]]) => el("option", {value: key, selected: key === looks.order ? "" : null}, name)));
   const only = el("div", {class: "chips", role: "group", "aria-label": "Show"});
-  const tools = el("div", {class: "tools"}, el("label", {class: "search"}, icon("search"), search), only, order);
+  const view = el("div", {class: "view", role: "group", "aria-label": "Show as"}, [["cards", "grid", "Cards"], ["list", "list", "List"]].map(([key, picture, name]) =>
+    el("button", {class: "tool", "data-view": key, "aria-label": name, title: name, onclick: () => {
+      looks.view = key;
+      try { localStorage.setItem("whiskers-view", key); } catch (error) { /* then only while it is open */ }
+      again();
+    }}, icon(picture))));
+  const tools = el("div", {class: "tools"}, el("label", {class: "search"}, icon("search"), search, el("kbd", {"aria-hidden": "true"}, "/")), only, order, view);
   let data = null, drawn = "";
 
   function choose(key) {
@@ -336,7 +380,8 @@ async function home(alive) {
   }
 
   function again() {
-    const left = only.scrollLeft;
+    const left = only.scrollLeft, focused = results.contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
+    for (const button of view.children) button.setAttribute("aria-pressed", String(button.dataset.view === looks.view));
     fill(only, Object.entries(ONLY).map(([key, [name]]) => el("button", {class: "chip", "aria-pressed": String(key === looks.only), onclick: () => choose(key)}, name)));
     only.scrollLeft = left;
     const found = chosen(data.drives), groups = new Map();
@@ -344,10 +389,28 @@ async function home(alive) {
       const name = ORDER[looks.order][1] ? "" : d.time ? local(d.time, {month: "long", year: "numeric"}) : "Unknown date";
       groups.set(name, [...(groups.get(name) || []), d]);
     }
-    fill(results, found.length ? [...groups].map(([name, drives]) => el("section", {}, groups.size > 1 ? el("h2", {class: "day"}, name) : null, el("div", {class: "drives"}, drives.map(card)))) :
+    fill(results, found.length ? [...groups].map(([name, drives]) => el("section", {}, groups.size > 1 ? el("h2", {class: "day"}, name) : null, el("div", {class: "drives" + (looks.view === "list" ? " list" : "")}, drives.map(card)))) :
       el("div", {class: "nothing small"}, el("h2", {}, "No drive matches"),
         el("button", {onclick: () => { looks.text = search.value = ""; choose("all"); }}, "Show all drives")));
+    if (focused) results.querySelector('[href="' + focused + '"]')?.focus({preventScroll: true});
   }
+
+  here.keys = (key) => {
+    const cards = [...results.querySelectorAll(".drive")], at = cards.indexOf(document.activeElement);
+    if (key === "ArrowDown" && document.activeElement === search && cards.length) return cards[0].focus() ?? true;
+    if (at < 0 || !/^(Arrow(Up|Down|Left|Right)|Home|End)$/.test(key)) return false;
+    const across = (c) => { const r = c.getBoundingClientRect(); return r.left + r.width / 2; };
+    let to = {ArrowLeft: cards[at - 1], ArrowRight: cards[at + 1], Home: cards[0], End: cards[cards.length - 1]}[key];
+    if (key === "ArrowUp" || key === "ArrowDown") {  // the nearest one in the next row, also across months
+      const down = key === "ArrowDown", top = (c) => Math.round(c.getBoundingClientRect().top), from = top(cards[at]);
+      const beyond = cards.filter((c) => down ? top(c) > from : top(c) < from);
+      const row = beyond.length ? top(down ? beyond[0] : beyond[beyond.length - 1]) : 0;
+      to = beyond.filter((c) => top(c) === row).sort((a, b) => Math.abs(across(a) - across(cards[at])) - Math.abs(across(b) - across(cards[at])))[0];
+      if (!to && !down) to = search;
+    }
+    to?.focus();
+    return true;
+  };
 
   show(heading("Drives"), el("div", {class: "waiting", role: "status", "aria-label": "Loading"}, [1, 2, 3].map(() => el("i", {}))));
   await listed(alive, (fresh) => {
@@ -361,10 +424,13 @@ async function home(alive) {
     if (now === drawn) return;
     drawn = now;
     if (drives.length) {
-      if (!tools.isConnected) show(title, strip, tools, results);
+      const first = !tools.isConnected;
+      if (first) show(el("div", {class: "overview"}, title, strip), tools, results);
       again();
+      if (first && opened) results.querySelector('[href="#/drive/' + opened + '"]')?.focus({preventScroll: true});
+      if (first) opened = null;
     } else {
-      show(title, strip, el("div", {class: "nothing"}, el("img", {class: "wide", src: "/assets/driving.webp", alt: "", width: 1024, height: 774}), el("h2", {}, "No drives yet"),
+      show(el("div", {class: "overview"}, title, strip), el("div", {class: "nothing"}, el("img", {class: "wide", src: "/assets/driving.webp", alt: "", width: 1024, height: 774}), el("h2", {}, "No drives yet"),
         el("p", {class: "soft"}, "The 3X sends each drive once the car is parked. There is nothing to do here."),
         el("p", {class: "muted"}, "If one is missing, look on the 3X: Settings, Whiskers, Drives, Your Own Cloud.")));
     }
@@ -400,7 +466,7 @@ function player(d) {
     kind: m.kind, at: Number.isFinite(m.seconds) ? m.seconds : (m.segment || 0) * 60, value: m.value, detail: m.detail})).sort((a, b) => a.at - b.at);
   const total = Math.max(d.seconds, 1, ...marks.map((m) => m.at));
   const percent = (s) => Math.min(100, Math.max(0, 100 * s / total)) + "%";
-  let current = null, position = 0, dragging = false;
+  let current = null, position = 0, dragging = false, rows = [];
 
   const tool = (name, label, act) => el("button", {class: "tool", "aria-label": label, title: label, onclick: act}, icon(name));
   const video = el("video", {playsinline: "", preload: "metadata", poster: "/thumb/" + d.drive + ".jpg", tabindex: "-1"});
@@ -409,6 +475,7 @@ function player(d) {
   const trouble = el("div", {class: "trouble", hidden: ""}, el("p", {}), el("button", {onclick: () => { const s = position; current = null; seek(s, true); }}, "Try again"));
   const stage = el("div", {class: "stage"}, video, el("i", {class: "spinner"}), big, trouble);
   const play = tool("play", "Play", () => toggle());
+  const bubble = el("span", {class: "bubble", hidden: ""});
   const sound = tool("mute", "Sound on", () => { video.muted = !video.muted; });
   const speed = el("button", {class: "tool text", "aria-label": "Speed, now 1", onclick: () => {
     const all = [1, 2, 4, 0.5];
@@ -441,6 +508,8 @@ function player(d) {
     time.textContent = clock(s) + " / " + clock(total);
     slider.setAttribute("aria-valuenow", Math.round(s));
     slider.setAttribute("aria-valuetext", clock(s));
+    const near = marks.findLastIndex?.((m) => m.at - 3.1 <= s && s < m.at + 10) ?? -1;  // the mark that is being looked at
+    rows.forEach((row, i) => { if (row.hasAttribute("aria-current") !== (i === near)) row.toggleAttribute("aria-current", i === near); });
   }
   function seek(s, start) {
     s = Math.min(total, Math.max(0, s));
@@ -459,6 +528,7 @@ function player(d) {
     stage.classList.toggle("on", on);
     fill(play, icon(on ? "pause" : "play"));
     for (const button of [play, big]) button.setAttribute("aria-label", on ? "Pause" : "Play");
+    play.title = (on ? "Pause" : "Play") + " (Space)";
   }
 
   // a finger on the line: near a mark it means the mark, and the video starts a little before it
@@ -468,13 +538,23 @@ function player(d) {
     const area = slider.getBoundingClientRect();
     return Math.min(total, Math.max(0, total * (event.clientX - area.left) / area.width));
   };
+  const closest = (s) => marks.filter((m) => Math.abs(m.at - s) < total * 7 / slider.clientWidth).sort((a, b) => Math.abs(a.at - s) - Math.abs(b.at - s))[0];
+  slider.addEventListener("pointermove", (event) => {  // a mouse gets told what is there before it clicks
+    if (event.pointerType !== "mouse") return;
+    const s = under(event), near = closest(s);
+    bubble.textContent = clock(near ? near.at : s) + (near ? "  " + kindName(near.kind) : "");
+    bubble.hidden = false;
+    const half = bubble.offsetWidth / 2, x = event.clientX - slider.getBoundingClientRect().left;
+    bubble.style.left = Math.max(half - 12, Math.min(slider.clientWidth - half + 12, x)) + "px";
+  });
+  slider.addEventListener("pointerleave", () => { bubble.hidden = true; });
   slider.addEventListener("pointerdown", (event) => { dragging = true; slider.setPointerCapture(event.pointerId); place(under(event)); });
   slider.addEventListener("pointermove", (event) => { if (dragging) place(under(event)); });
   slider.addEventListener("pointercancel", () => { dragging = false; });
   slider.addEventListener("pointerup", (event) => {
     if (!dragging) return;
     dragging = false;
-    const s = under(event), near = marks.find((m) => Math.abs(m.at - s) < total * 7 / slider.clientWidth);
+    const s = under(event), near = closest(s);
     seek(near ? near.at - 3 : s, true);
   });
   slider.addEventListener("keydown", (event) => {
@@ -491,15 +571,17 @@ function player(d) {
     slider.append(have);
   }
   for (const m of marks) {
-    const tick = el("i", {class: "mark " + kindColor(m.kind), title: kindName(m.kind) + ", " + clock(m.at)});
+    const tick = el("i", {class: "mark " + kindColor(m.kind)});
     tick.style.left = percent(m.at);
     slider.append(tick);
   }
-  slider.append(now);
+  slider.append(now, bubble);
 
   const box = el("div", {class: "player"}, stage, slider, el("div", {class: "controls"}, play, tool("rewind", "Back 10 seconds", () => seek(position - 10, !video.paused)),
-    tool("forward", "Ahead 10 seconds", () => seek(position + 10, !video.paused)), time, speed, sound, full));
+    tool("forward", "Ahead 10 seconds", () => seek(position + 10, !video.paused)), time, speed, sound,
+    el("button", {class: "tool shortcuts", "aria-label": "Keyboard shortcuts", title: "Keyboard shortcuts (?)", onclick: shortcuts}, icon("keys")), full));
   video.addEventListener("click", toggle);
+  video.addEventListener("dblclick", () => full.click());
   for (const event of ["play", "pause", "ended"]) video.addEventListener(event, playing);
   video.addEventListener("waiting", () => stage.classList.add("busy"));
   for (const event of ["playing", "canplay", "loadeddata"]) video.addEventListener(event, () => stage.classList.remove("busy"));
@@ -511,6 +593,7 @@ function player(d) {
   video.addEventListener("volumechange", () => {
     fill(sound, icon(video.muted ? "mute" : "sound"));
     sound.setAttribute("aria-label", video.muted ? "Sound on" : "Sound off");
+    sound.title = (video.muted ? "Sound on" : "Sound off") + " (M)";
   });
   video.addEventListener("ended", () => { const next = minutes.find((m) => m > current); if (next !== undefined) load(next, 0, true); });
   video.addEventListener("error", async () => {
@@ -522,14 +605,28 @@ function player(d) {
     await reach("/api/session").catch(() => { trouble.firstChild.textContent = "The video needs a connection."; });
   });
   place(0);
+  playing();
+  sound.title = "Sound on (M)";
   if (minutes.length) load(minutes[0], 0, false);
 
-  const rows = marks.map((m) => el("button", {class: "row", disabled: minutes.length ? null : "", onclick: () => { seek(m.at - 3, true); box.scrollIntoView({block: "center", behavior: "smooth"}); }},
+  rows = marks.map((m) => el("button", {class: "row", disabled: minutes.length ? null : "", onclick: () => { seek(m.at - 3, true); box.scrollIntoView({block: "center", behavior: "smooth"}); }},
     el("i", {class: "dot " + kindColor(m.kind)}),
     el("span", {class: "grow"}, kindName(m.kind) + (m.kind === "hardBraking" && m.value ? " (" + m.value.toFixed(1) + " m/s²)" : ""),
       m.detail ? el("small", {}, m.kind === "modeChanged" ? changes(m.detail) : m.detail) : null),
     el("span", {class: "muted"}, clock(m.at))));
-  return {box: minutes.length ? box : el("div", {class: "stage"}, el("p", {class: "without"}, "No video of this drive here")), save: minutes.length ? save : null, marks: rows,
+  function keys(key) {
+    if (!minutes.length) return false;
+    const mark = key === "n" ? marks.find((m) => m.at - 3 > position + 0.5) : key === "p" ? marks.findLast?.((m) => m.at - 3 < position - 2) : null;
+    if (key === " " || key === "k") toggle();
+    else if (key === "ArrowLeft" || key === "ArrowRight") seek(position + (key === "ArrowLeft" ? -5 : 5), !video.paused);
+    else if (key === "j" || key === "l") seek(position + (key === "j" ? -10 : 10), !video.paused);
+    else if (key === "m") sound.click();
+    else if (key === "f") full.click();
+    else if (key === "n" || key === "p") { if (mark) seek(mark.at - 3, !video.paused); }
+    else return false;
+    return true;
+  }
+  return {box: minutes.length ? box : el("div", {class: "stage"}, el("p", {class: "without"}, "No video of this drive here")), save: minutes.length ? save : null, marks: rows, keys,
     stop: () => { video.pause(); video.removeAttribute("src"); video.load(); }};
 }
 
@@ -609,18 +706,40 @@ async function drive(alive, name) {
   };
   here.redraw();
 
+  // the drives next to this one, in the order of the list that it was opened from
+  opened = name;
+  const beside = el("div", {class: "beside"}), sides = {};
+  const neighbors = (list) => {
+    const all = chosen(list.drives), at = all.findIndex((other) => other.drive === name);
+    if (at < 0) return;
+    Object.assign(sides, {N: all[at + 1], P: all[at - 1]});
+    fill(beside, [["P", "back", "Previous drive"], ["N", "next", "Next drive"]].map(([key, picture, text]) => sides[key] ?
+      el("a", {class: "button", href: "#/drive/" + sides[key].drive, "aria-label": text + ", " + dated(sides[key].time), title: text + ", " + dated(sides[key].time) + " (Shift+" + key + ")"},
+        icon(picture)) : el("button", {disabled: "", "aria-label": text}, icon(picture))));
+  };
+  (async () => {
+    const list = memory.get("/api/drives")?.answer || (await remembered("/api/drives"))?.answer || await get("/api/drives");
+    if (alive()) neighbors(list);
+  })().catch(() => {});  // then without them
+  here.keys = (key) => {
+    if (sides[key]) location.hash = "#/drive/" + sides[key].drive;
+    else if (key === "s") keep.click();
+    else return p.keys(key);
+    return true;
+  };
+
   const by = share(driven), map = track(record.track || (d.reportData || {}).track);
   const tile = (value, label, more) => el("div", {class: "tile"}, el("b", {}, value), el("span", {}, label), more);
   show(
-    el("a", {class: "back", href: "#/"}, icon("back"), "All drives"),
-    heading(day(d.time), hour(d.time)), undo,
+    undo,
+    el("div", {class: "crumbs"}, el("a", {class: "back", href: "#/"}, icon("back"), "All drives"), beside, heading(day(d.time), hour(d.time))),
     el("div", {class: "columns"},
       el("div", {}, p.box, el("div", {class: "actions"}, keep, p.save, remove),
         el("div", {class: "tiles"}, driven.meters > 0 ? tile(distance(driven.meters), "driven") : null, tile(long(d.seconds), "long"),
           by === null ? null : tile(by + "%", "by WhiskersPilot", meter(by / 100, by + "%")), Number.isFinite(driven.stops) ? tile(driven.stops, driven.stops === 1 ? "stop" : "stops") : null),
         map ? panel("Track", map) : null),
       el("div", {},
-        panel(p.marks.length ? count(p.marks.length, "mark") : "No marks", p.marks.length ? el("div", {class: "rows"}, p.marks) :
+        panel(p.marks.length ? count(p.marks.length, "mark") : "No marks", p.marks.length ? el("div", {class: "rows marks"}, p.marks) :
           el("p", {class: "soft"}, "Bookmarks, warnings and hard braking would be listed here.")),
         panel("About", facts([["Gas and brake", mode.openpilotLongitudinal === undefined ? null : mode.openpilotLongitudinal ? "WhiskersPilot" : "The car's own cruise control"],
           ["Car", carName(about.car)], ["Version", [about.forkVersion, (about.commit || "").slice(0, 9)].filter(Boolean).join(", ")],
@@ -655,8 +774,10 @@ async function statusPage(alive) {
           el("ul", {}, backups.slice(1).map((t) => el("li", {}, dated(t))))) : null,
         el("p", {class: "muted"}, "The 3X saves its settings here whenever they change.")),
       panel("This app", el("p", {class: "large"}, installed() ? "On your Home Screen" : "In a browser"),
-        installed() ? null : el("p", {class: "soft"}, "On an iPhone, tap Share, then Add to Home Screen. It opens in its own window then, and asks you to sign in once."),
-        el("p", {class: "muted"}, window.caches ? "What you have looked at stays readable without a connection. Videos need one." : "At this address nothing is kept for when there is no connection."))));
+        installed() ? null : el("p", {class: "soft"}, "On an iPhone, tap Share, then Add to Home Screen. It opens in its own window then, and asks you to sign in once. " +
+          "On a computer, Chrome and Edge can install it from the address bar."),
+        el("p", {class: "muted"}, window.caches ? "What you have looked at stays readable without a connection. Videos need one." : "At this address nothing is kept for when there is no connection."),
+        el("div", {class: "actions shortcuts"}, el("button", {onclick: shortcuts}, icon("keys"), "Keyboard shortcuts")))));
   });
 }
 

@@ -93,7 +93,8 @@ class Page:
     width, height = self.run("innerWidth"), 0
     while height != (height := self.run("document.documentElement.scrollHeight")):  # while it is still being laid out
       time.sleep(0.1)
-    self.size(width, min(height, PICTURE))  # what is far below the window, a frame for one, isn't always drawn
+    if width < 1100:  # what is far below the window, a frame for one, isn't always drawn. On a computer the height of the window decides how large things are
+      self.size(width, min(height, PICTURE))
     time.sleep(0.2)
     for i, top in enumerate(range(0, height, PICTURE)):
       clip = {"x": 0, "y": top, "width": width, "height": min(PICTURE, height - top), "scale": 1}
