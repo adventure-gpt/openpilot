@@ -1,3 +1,4 @@
 [lfs]
 	locksverify = false
 	fetchexclude = *
+	url = https://github.com/adventure-gpt/openpilot.git/info/lfs
