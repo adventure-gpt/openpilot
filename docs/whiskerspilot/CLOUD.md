@@ -28,6 +28,18 @@ The viewer, on a phone or computer, has these pages:
 - **Status**: when the 3X was last heard from, what it has yet to send, its free space and version; the room here; the settings backups.
 - **Account**: only from the internet, see below.
 
+## On a computer
+
+From 1100 pixels on the pages use the window: four drives next to each other at 1440 pixels, five at 1920 and six at 2560, or a **list** with one drive per line,
+which it remembers. Search and filters stay on top while scrolling. The video is as large as the height of the window allows, with its controls in view and
+the marks beside it. The mouse on the timeline shows the time and the mark that is there. Chrome and Edge can install it from the address bar.
+
+| Where | Keys |
+|---|---|
+| Drives | `/` search, arrows from drive to drive, `Enter` opens |
+| One drive | `Space` or `K` play, `←` `→` 5 seconds, `J` `L` 10 seconds, `P` `N` previous and next mark, `Shift+P` `Shift+N` previous and next drive, `F` full screen, `M` sound, `S` keep |
+| Everywhere | `?` shows them |
+
 ## On the iPhone's Home Screen
 
 In Safari, tap Share, then **Add to Home Screen**. It opens in its own window, without Safari around it, and asks you to sign in once: iOS keeps its sign-in apart from
@@ -195,6 +207,11 @@ The sign-in: `test_cloud_login.py` tries every way around it that we could think
 the server's Python 3.8. On 2026-12-24 a real Chrome, at phone size and with a virtual authenticator, used the public address through Tailscale's public
 entrance: wrong password, password, list, picture, video, download, adding, using, renaming and removing a passkey. No real phone's passkey has been tried
 yet. `rollback` and `deploy` were run on the live server too.
+
+The interface: `cloud_shots.py` goes through all of it in Chrome, about 90 pictures, which were looked at: phones of 320 and 390 pixels, an iPhone's Home Screen
+(393 x 852 and 375 x 667, with the clock and the home bar) while the connection comes and goes, and windows of 1440, 1920 and 2560 pixels with mouse and
+keyboard. It found that pressing Sign in before the page was complete left it dead until it was opened again; that is fixed, and tried each time. Chrome plays
+the iPhone, so Face ID in the app, the launch picture, saving files and full screen are still to be seen on a real one.
 
 Both networks, on the 3X on 2026-12-24, with simulated drives and everything on its default (Auto, cellular on):
 

@@ -244,7 +244,7 @@ const SHORTCUTS = [["Drives", [["/", "Search"], ["← ↑ ↓ →", "From drive 
     ["F", "Full screen"], ["M", "Sound"], ["S", "Keep"]]]];
 
 function shortcuts() {
-  if (document.querySelector("dialog")) return;
+  if (document.querySelector("dialog[open]")) return;
   const box = el("dialog", {class: "help", "aria-labelledby": "help", onclick: (event) => { if (event.target === box) box.close(); }, onclose: () => box.remove()},
     el("div", {class: "inside"}, el("h2", {id: "help"}, "Keyboard shortcuts"), SHORTCUTS.map(([title, keys]) => [el("h3", {}, title), el("dl", {class: "facts"}, keys.map(([key, what]) =>
       el("div", {}, el("dt", {}, what), el("dd", {}, key.split(" ").map((k) => el("kbd", {}, k))))))]),
@@ -255,7 +255,7 @@ function shortcuts() {
 
 // a key for the page that is open, unless it is typed somewhere, belongs to the browser, or presses the button that has the focus
 document.addEventListener("keydown", (event) => {
-  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || document.querySelector("dialog")) return;
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || document.querySelector("dialog[open]")) return;
   const at = document.activeElement, typing = at?.matches("input, select, textarea");
   if (typing && !(at.type === "search" && event.key === "ArrowDown")) return;
   if ((event.key === " " || event.key === "Enter") && at?.matches("a, button, summary")) return;

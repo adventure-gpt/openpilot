@@ -125,8 +125,9 @@ def fill_cloud(web: server.Server, videos: dict) -> None:
 
 
 class PublicServer(server.PublicServer):
-  """The one for the internet, with a certificate that only this browser accepts. Tailscale does that part on the real one. down: as with no signal."""
-  quiet, down = True, False
+  """The one for the internet, with a certificate that only this browser accepts. Tailscale does that part on the real one. down: as with no signal.
+  slow: the path of a file that takes a while."""
+  quiet, down, slow = True, False, ""
 
   def process_request(self, request, client_address):
     if self.down:
@@ -141,6 +142,13 @@ def public_server(folder: Path, data: store.Store) -> PublicServer:
   owner = account.Account(folder)
   owner.set_password(PASSWORD, OWNER)
   web = PublicServer(0, data, {"device": DEVICE, "viewer": VIEWER}, HOST, owner)
+
+  class Handler(web.RequestHandlerClass):
+    def do_GET(self) -> None:
+      if self.path == self.server.slow:
+        time.sleep(1.5)
+      super().do_GET()
+  web.RequestHandlerClass = Handler
   context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
   context.load_cert_chain(certificate, key)
   web.socket = context.wrap_socket(web.socket, server_side=True, do_handshake_on_connect=False)  # in the connection's own thread
@@ -267,9 +275,17 @@ class Account(Part):
       def shot(name: str, url: str, text: str, width: int = PHONE, then: str = "", then_text: str = "") -> None:
         shoot(page, self.out, self.failed, name, url and SITE + url, text, width, False, then, then_text, thumbs=True)
 
+      web.slow = "/login.js"
+      page.show(f"{SITE}/login", PHONE, False)
+      page.wait_for("Password")
+      self.expect(page.run("typeof attempt") == "undefined", "the script of the sign-in page isn't late, so this proves nothing")
+      page.run(login("not this one"))
+      self.until(page, "typeof attempt === 'function'", "pressing Sign in before the page is complete breaks it")
+      self.expect(page.run("document.getElementById('password').value") == "not this one", "what is typed before the page is complete is lost")
+      web.slow = ""
       for width in (SMALL, PHONE, COMPUTER):
         shot("login", "/", "or with your password", width)
-      shot("login_wrong", "/", "Password", PHONE, login("not this one"), "Wrong email or password.")
+      shot("login_wrong", "/", "or with your password", PHONE, login("not this one"), "Wrong email or password.")
       page.run(login(PASSWORD))
       self.expect(page.wait_for("9 drives"), "the password doesn't sign in")
       shot("signed_in", "/", "Account", COMPUTER)

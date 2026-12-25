@@ -171,7 +171,8 @@ dialog button.danger { background: #ff8494; color: #2a0710; }
 .facts > div { display: flex; justify-content: space-between; gap: 20px; padding: 9px 0; border-top: 1px solid var(--line); }
 .facts > div:first-child { border-top: 0; }
 .facts dt { color: var(--soft); }
-.facts dd { text-align: right; font-weight: 550; min-width: 0; }
+.facts dt { min-width: 0; }
+.facts dd { flex: none; max-width: 70%; text-align: right; font-weight: 550; }
 .rows { margin-left: -8px; margin-right: -8px; }
 .row { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; min-height: 48px; padding: 8px; border-radius: 10px; background: none; text-align: left; font-weight: 500; }
 .row .grow { flex: 1; min-width: 0; }
@@ -237,7 +238,8 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
 .tool { min-width: 44px; padding: 8px; background: none; color: var(--soft); }
 .tool.text { font-variant-numeric: tabular-nums; }
 .time { flex: 1; padding-left: 4px; white-space: nowrap; color: var(--soft); font-size: 14px; font-variant-numeric: tabular-nums; }
-@media (max-width: 459px) { .controls { flex-wrap: wrap; justify-content: space-between; } .time { order: -1; flex: 1 0 100%; padding: 0 10px; margin-top: -6px; } .columns .actions > * { padding: 8px 12px; } }
+@media (max-width: 459px) { .controls { flex-wrap: wrap; justify-content: space-between; } .time { order: -1; flex: 1 0 100%; padding: 0 10px; margin-top: -6px; } .columns .actions { gap: 6px; } .columns .actions > * { padding: 8px 9px; } }
+@media (max-width: 339px) { .controls { gap: 0; padding: 0 4px 8px; } .tool { min-width: 42px; } }
 .player:fullscreen { display: flex; flex-direction: column; border-radius: 0; padding-bottom: var(--bottom); }
 .player:fullscreen .stage { flex: 1; aspect-ratio: auto; min-height: 0; }
 .columns .actions { margin-top: 14px; }

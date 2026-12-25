@@ -38,6 +38,8 @@ async function attempt(button, work) {
   }
 }
 
+// off until here: pressed before this script had arrived, the browser would send the form by itself, which isn't allowed and stops the page from loading
+at("submit").disabled = false;
 at("form").addEventListener("submit", (event) => {
   event.preventDefault();
   attempt(at("submit"), () => post("/api/login", {name: at("name").value, password: at("password").value}));
