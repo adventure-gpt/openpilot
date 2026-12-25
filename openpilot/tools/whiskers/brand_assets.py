@@ -2,6 +2,7 @@
 """Fit the operator's WhiskersPilot artwork to the 3X: openpilot/selfdrive/assets/whiskers. Only needed when the artwork changes.
 
   python openpilot/tools/whiskers/brand_assets.py /mnt/c/Users/brobb/Downloads/WhiskersPilotImages
+  python openpilot/tools/whiskers/brand_assets.py /mnt/c/Users/brobb/Downloads/WhiskersPilotImages --web     WhiskersCloud's: tools/whiskers/cloud/web/assets
 
 The 3X draws its screen on the CPU, so everything is brought to the size it is shown at here and not there. The results are ordinary files in
 git and not in LFS (see .gitattributes): LFS objects live in comma's bucket, where this fork can't put any.
@@ -16,6 +17,10 @@ OUT = Path(__file__).parents[2] / "selfdrive/assets/whiskers"
 SCREEN = (2160, 1080)
 INK = np.array([5, 9, 22], dtype=np.float32)  # theme.INK
 CARD_RADIUS = 32  # theme.RADIUS
+WEB = Path(__file__).parent / "cloud/web/assets"
+# every iPhone since the X, and the SE: width and height in points, pixels per point. An iPhone only takes a launch picture of exactly its size
+IPHONES = ((375, 667, 2), (375, 812, 3), (390, 844, 3), (393, 852, 3), (402, 874, 3), (414, 896, 2), (414, 896, 3), (420, 912, 3), (428, 926, 3),
+           (430, 932, 3), (440, 956, 3))
 CYAN, MAGENTA = np.array([34, 211, 238]), np.array([236, 60, 196])
 
 
@@ -97,6 +102,40 @@ def ring(size: int, width: int) -> Image.Image:
   return image.resize((size, size), Image.Resampling.LANCZOS)
 
 
+def app_icon(source: Image.Image, size: int) -> Image.Image:
+  """Square and without see-through parts: phones round off the corners themselves, and make see-through ones black."""
+  edge = round(source.width * 0.03)
+  image = source.convert("RGBA").crop((edge, edge, source.width - edge, source.height - edge))
+  square = Image.new("RGBA", image.size, (*INK.astype(int).tolist(), 255))
+  square.alpha_composite(image)
+  return square.convert("RGB").resize((size, size), Image.Resampling.LANCZOS)
+
+
+def launch(badge: Image.Image, width: int, height: int, scale: int) -> Image.Image:
+  """What an iPhone shows while the web app starts: the badge on the color that the page then has."""
+  image = Image.new("RGB", (width * scale, height * scale), tuple(INK.astype(int).tolist()))
+  cat = trimmed(badge, 132 * scale)
+  image.paste(cat, ((image.width - cat.width) // 2, (image.height - cat.height) // 2), cat)
+  return image.quantize(96, dither=Image.Dither.NONE)
+
+
+def web(folder: Path) -> None:
+  WEB.mkdir(parents=True, exist_ok=True)
+  images = {f.stem: Image.open(f) for f in folder.glob("*.png")}
+
+  def keep(image: Image.Image, name: str, **how) -> None:
+    image.save(WEB / name, **how)
+    print(f"{name:24} {image.width}x{image.height} {(WEB / name).stat().st_size // 1024} kB")
+  keep(trimmed(images["engaged_badge"], 160), "badge.webp", quality=86, method=6)
+  keep(trimmed(images["off_badge"], 240), "asleep.webp", quality=84, method=6)
+  keep(images["cat_driving_illustration"].convert("RGB").crop((0, 250, 1024, 1024)), "driving.webp", quality=74, method=6)
+  keep(images["home_wallpaper"].convert("RGB"), "night.webp", quality=72, method=6)
+  for size in (180, 192, 512):
+    keep(app_icon(images["app_icon"], size).quantize(256), f"icon-{size}.png", optimize=True)
+  for width, height, scale in IPHONES:
+    keep(launch(images["engaged_badge"], width, height, scale), f"launch-{width}x{height}@{scale}.png", optimize=True)
+
+
 def main(folder: Path) -> None:
   OUT.mkdir(exist_ok=True)
   images = {f.stem: Image.open(f) for f in folder.glob("*.png")}
@@ -111,4 +150,4 @@ def main(folder: Path) -> None:
 
 
 if __name__ == "__main__":
-  main(Path(sys.argv[1]))
+  (web if "--web" in sys.argv[2:] else main)(Path(sys.argv[1]))

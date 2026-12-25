@@ -23,6 +23,7 @@ import socket
 import subprocess
 import sys
 import threading
+from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -37,10 +38,14 @@ except ImportError:  # on the server, where this folder is all there is
   from store import GB, Refused, Store, check_drive, now, read_json  # ty: ignore[import-not-found]
 
 WEB = Path(__file__).with_name("web")
-PAGES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
-         "/style.css": ("style.css", "text/css; charset=utf-8")}
-SIGN_IN_PAGES = {"/login": ("login.html", "text/html; charset=utf-8"), "/login.js": ("login.js", "text/javascript; charset=utf-8"),
-                 "/style.css": PAGES["/style.css"]}
+HTML, SCRIPT, STYLE = "text/html; charset=utf-8", "text/javascript; charset=utf-8", "text/css; charset=utf-8"
+ASSET_KINDS = {".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2"}
+# what the pages look like, and what a phone asks for without the cookie when it puts them on its Home Screen. Nothing in it is anybody's
+LOOKS = {"/style.css": ("style.css", STYLE), "/common.js": ("common.js", SCRIPT), "/sw.js": ("sw.js", SCRIPT),
+         "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+         **{f"/assets/{p.name}": (f"assets/{p.name}", ASSET_KINDS[p.suffix]) for p in sorted((WEB / "assets").glob("*")) if p.suffix in ASSET_KINDS}}
+PAGES = {"/": ("index.html", HTML), "/app.js": ("app.js", SCRIPT), **LOOKS}
+SIGN_IN_PAGES = {"/login": ("login.html", HTML), "/login.js": ("login.js", SCRIPT), **LOOKS}
 COOKIE = "__Host-whiskers"  # browsers take this name only over HTTPS, for this very site
 PUBLIC_AT_ONCE = 64
 TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
@@ -80,6 +85,14 @@ def make_tokens(path: Path) -> dict:
       json.dump(tokens, f)
     os.replace(str(path) + ".new", path)
   return tokens
+
+
+def web_version() -> str:
+  """Changes with any of the pages' files. The service worker carries it, so that phones notice a new version."""
+  digest = hashlib.sha256()
+  for file, _ in sorted({*PAGES.values(), *SIGN_IN_PAGES.values()}):
+    digest.update((WEB / file).read_bytes())
+  return digest.hexdigest()[:12]
 
 
 def same(a: str, b: str) -> bool:
@@ -134,7 +147,8 @@ class Videos:
     source = self.store.file(drive, f"{minute}/qcamera.ts")
     # -ss after -i: seeking in a transport stream before opening it can end up behind the last keyframe, with no picture at all
     return self._make(self.store.cache / drive / "thumb.jpg",
-                      ["-i", str(source), "-ss", f"{seek:.1f}", "-frames:v", "1", "-vf", "scale=320:-2,format=yuvj420p", "-f", "image2", "-update", "1"])
+                      ["-i", str(source), "-ss", f"{seek:.1f}", "-frames:v", "1", "-vf", "scale='min(640,iw)':-2,format=yuvj420p", "-f", "image2",
+                       "-update", "1"])
 
 
 def summary(store: Store, drive: str) -> dict:
@@ -145,9 +159,12 @@ def summary(store: Store, drive: str) -> dict:
   minutes = {int(rel.split("/")[0]) for rel in files if "/" in rel}
   seconds = max((int(m) * 60 + d for m, d in durations.items()), default=0.0) or float(record.get("seconds") or 0)
   marks = [m for m in record.get("marks", []) if isinstance(m, dict)] if isinstance(record.get("marks"), list) else []
+  driven = record.get("summary") if isinstance(record.get("summary"), dict) else {}
   return {"drive": drive, "time": meta.get("time"), "added": meta.get("added"), "seconds": round(seconds, 1), "minutes": len(minutes),
           "size": sum(f["size"] for f in files.values()), "keep": bool(meta.get("keep")), "video": bool(durations),
-          "report": "report.html" in files or "report.json" in files, "marks": len(marks)}
+          "report": "report.html" in files or "report.json" in files, "marks": len(marks),
+          "kinds": dict(Counter(str(m.get("kind")) for m in marks)),
+          **{key: driven[key] for key in ("meters", "engagedMeters") if isinstance(driven.get(key), (int, float))}}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -250,6 +267,18 @@ class Handler(BaseHTTPRequestHandler):
           break
         self.wfile.write(block)
         left -= len(block)
+
+  def send_page(self, page: tuple):
+    """One of the viewer's own files, small where the browser can unpack it: a phone may be on a slow connection."""
+    file, kind = page
+    if file.startswith("assets/"):
+      return self.send_file(WEB / file, kind, cache="max-age=86400")
+    body, headers = (WEB / file).read_bytes(), {"Cache-Control": "private, no-cache", "Vary": "Accept-Encoding"}
+    if file == "sw.js":
+      body = body.replace(b"__VERSION__", self.app.web_version.encode())
+    if "gzip" in self.headers.get("Accept-Encoding", ""):
+      body, headers["Content-Encoding"] = gzip.compress(body, 6), "gzip"
+    self.reply(200, body, kind, headers)
 
   # *** requests ***
 
@@ -388,8 +417,7 @@ class Handler(BaseHTTPRequestHandler):
     if method != "GET":
       raise Refused(405, "not here")
     if path in PAGES:
-      file, kind = PAGES[path]
-      return self.send_file(WEB / file, kind)
+      return self.send_page(PAGES[path])
     if path == "/api/drives":
       drives = [summary(store, d) for d in store.names()]
       drives.sort(key=lambda d: (d["time"] or d["added"] or 0, d["drive"]), reverse=True)
@@ -469,8 +497,7 @@ class PublicHandler(Handler):
     if method == "POST" and (self.headers.get("Origin") != f"https://{app.host}" or self.headers.get("X-Whiskers") != "1"):
       raise Refused(403, "not from this site")
     if method == "GET" and path in SIGN_IN_PAGES:
-      file, kind = SIGN_IN_PAGES[path]
-      return self.send_file(WEB / file, kind)
+      return self.send_page(SIGN_IN_PAGES[path])
 
     cookie = re.search(rf"(?:^|;\s*){COOKIE}=([\w-]{{43}})(?:;|$)", self.headers.get("Cookie", ""))
     session = account.session(cookie[1]) if cookie else None
@@ -567,6 +594,7 @@ class Server(ThreadingHTTPServer):
       self.address_family = socket.AF_INET6
     super().__init__((address, port), handler)
     self.store, self.tokens, self.videos = store, tokens, Videos(store)
+    self.web_version = web_version()
     self.cookie = hmac.new(tokens["viewer"].encode(), b"cookie", hashlib.sha256).hexdigest()
 
   def handle_error(self, request, client_address):

@@ -5,16 +5,42 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#050916">
+<meta name="format-detection" content="telephone=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Whiskers">
 <title>WhiskersCloud</title>
-<link rel="icon" href="data:,">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/icon-180.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/assets/launch-375x667@2.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/assets/launch-375x812@3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/assets/launch-390x844@3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/assets/launch-393x852@3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/assets/launch-402x874@3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/assets/launch-414x896@2.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/assets/launch-414x896@3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/assets/launch-420x912@3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/assets/launch-428x926@3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/assets/launch-430x932@3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/assets/launch-440x956@3.png">
+<link rel="preload" as="font" type="font/woff2" href="/assets/inter.woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header>
-  <div class="top"><a href="#/" class="name">Whiskers<span>Cloud</span></a><a href="#/account" id="account" hidden>Account</a></div>
-  <div id="brand"></div>
-</header>
-<main id="page"><p class="muted">Loading...</p></main>
+<a class="skip" href="#page">Skip to the page</a>
+<header class="top"><div class="inside"><a href="#/" class="brand" aria-label="WhiskersCloud, all drives"><img src="/assets/badge.webp" alt="" width="35" height="36"><span>Whiskers<b>Cloud</b></span></a></div></header>
+<nav id="tabs" class="tabs" aria-label="Pages">
+  <a href="#/" data-tab="drives"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17V9l3-4h10l3 4v8M2 13h20M6 17v2M18 17v2M7 13v0M17 13v0"/></svg><span>Drives</span></a>
+  <a href="#/status" data-tab="status"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 16 0M7.5 12a4.5 4.5 0 0 1 9 0M12 12v8M8 20h8"/></svg><span>Status</span></a>
+  <a href="#/account" data-tab="account" id="account" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c.8-3.6 4-5.500 8-5.500s7.200 1.900 8 5.500"/></svg><span>Account</span></a>
+</nav>
+<div id="notice" role="status" aria-live="polite"></div>
+<main id="page" tabindex="-1"><p class="loading"><i class="spinner"></i>Loading</p></main>
+<div id="toasts" role="status" aria-live="polite"></div>
+<noscript><p class="loading">WhiskersCloud needs JavaScript.</p></noscript>
+<script src="/common.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

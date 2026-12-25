@@ -124,6 +124,8 @@ jobs:
         if: always()
       - run: python openpilot/tools/whiskers/web_shots.py screens/web
         if: always()
+      - run: python openpilot/tools/whiskers/cloud_shots.py screens/cloud
+        if: always()
       - uses: actions/upload-artifact@v7
         if: always()
         with:

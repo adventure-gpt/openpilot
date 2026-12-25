@@ -18,20 +18,42 @@ It has been tried with simulated drives, on 2026-12-24 also from the 3X itself. 
 - With **Back Up Settings** on (the default), your settings and camera calibration go along. Favorites, places, keys, tokens, SSH access, and the
   choices about comma's servers and driver monitoring don't; favorites and places are in the copies on your computer, see [UPKEEP.md](UPKEEP.md).
 
-The viewer, on a phone or computer: the drives with date, length and a picture; a player with the bookmarks, warnings and hard braking on its timeline;
-the drive's track, if the record or report has one (no map behind it: nothing is loaded from anywhere); how far it was and how much of it WhiskersPilot
-drove; every setting it was driven with; the drive report; downloads; **Keep** and **Delete**; when the 3X was last heard from, its free space and version; the newest settings backup.
+The viewer, on a phone or computer, has these pages:
+
+- **Drives**: each with a picture, its length, how far it went, how much of it WhiskersPilot drove and what happened. Search by day or event ("tuesday", "hard braking"),
+  show only kept ones or those with marks or a report, and choose the order.
+- A drive: a player with the bookmarks, warnings and hard braking on its timeline (touching one starts three seconds before it), speed, sound and full screen;
+  the drive's track, if the record or report has one (no map behind it: nothing is loaded from anywhere); every setting it was driven with; the drive report; downloads,
+  also as MP4 for a phone; **Keep** and **Delete**.
+- **Status**: when the 3X was last heard from, what it has yet to send, its free space and version; the room here; the settings backups.
+- **Account**: only from the internet, see below.
+
+## On the iPhone's Home Screen
+
+In Safari, tap Share, then **Add to Home Screen**. It opens in its own window, without Safari around it, and asks you to sign in once: iOS keeps its sign-in apart from
+Safari's. The same passkey works in both. An icon that was added before 2026-12-24 goes on working and gets the new pages by itself; only its picture and name stay the
+old ones until it is removed and added again. That signs out nothing but the app, and the passkey stays.
+
+Without a connection, or with a bad one:
+
+- It opens anyway, with the list and the drives you have looked at, and says how old they are. Videos need a connection.
+- Keep and Delete wait in line, also if the app is closed, and are sent when there is a connection. Until then a waiting Delete can be undone. If the server refuses
+  one, it says so and offers to try again.
+- What is typed on the sign-in and account pages stays there.
+
+These copies are on the phone only. Signing out deletes them, and so does the next contact with the server after the phone was signed out from elsewhere. They are only
+kept over HTTPS, so not at the Tailscale address.
 
 ## Signing in
 
 Bryan's is at **https://whiskers-cloud.tail1159f8.ts.net**, from any network, with or without Tailscale on the phone or computer. There is one account.
 
 1. Sign in with the email and password.
-2. **Account**, at the top right, **Add a passkey**, and confirm with your face, fingerprint or PIN. Do this on each device you use; a passkey that your
+2. **Account**, at the bottom on a phone and at the top right elsewhere, **Add a passkey**, and confirm with your face, fingerprint or PIN. Do this on each device you use; a passkey that your
    phone or password manager syncs works on all of its devices.
 3. From then on, **Sign in with a passkey**. The password goes on working.
 
-Under Account you can also rename and remove passkeys, change the password, and sign out here or everywhere. Changing passkeys needs a sign-in from the
+Under **Account** you can also rename and remove passkeys, change the password, and sign out here or everywhere. Changing passkeys needs a sign-in from the
 last ten minutes, and asks for one otherwise. Removing a passkey signs out where it was used. A sign-in lasts 30 days, or 7 without a visit.
 
 **Lost the password or a device?** A passkey still gets you in, and the password still does without a passkey. If neither works, from the computer that has the
@@ -131,7 +153,7 @@ There are two doors, and neither opens with the other's key.
 **From the internet** (`public_host`, port 443, HTTPS only):
 
 - Tailscale takes the connection and hands it to `127.0.0.1:8322` on the server. No port of the server itself is open.
-- Without signing in there is the sign-in page and nothing else. Tokens aren't accepted, and there is no upload.
+- Without signing in there is the sign-in page with its artwork, and nothing else. Tokens aren't accepted, and there is no upload.
 - The password is stored as a salted scrypt hash. Five wrong ones from one place, and it waits a minute, then two, up to an hour. After 50 wrong ones an hour
   from everywhere, passwords wait for everyone; passkeys go on working, so nobody can lock you out by guessing.
 - Passkeys (WebAuthn) have to recognize you, not only be touched. The server has only their public keys. Each challenge counts once, for five minutes.

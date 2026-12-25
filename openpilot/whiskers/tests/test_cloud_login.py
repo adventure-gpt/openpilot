@@ -145,7 +145,7 @@ class LoginTest(unittest.TestCase):
       status, answer, _ = self.ask("GET", path)
       self.assertIn(status, (303, 401), path)
       self.assertNotIn(DRIVE, str(answer))
-    for path in ("/login", "/login.js", "/style.css"):
+    for path in ("/login", "/login.js", "/style.css", "/common.js", "/sw.js", "/manifest.webmanifest", "/assets/icon-180.png"):
       self.assertEqual(self.ask("GET", path)[0], 200)
     for path in (f"/api/drives/{DRIVE}/delete", "/api/account/password", "/api/account/passkeys/options", "/api/logout"):
       self.assertEqual(self.ask("POST", path)[0], 401, path)

@@ -35,7 +35,9 @@ from pathlib import Path
 
 CONFIG = Path.home() / ".config" / "whiskerspilot" / "cloud.json"
 HERE = Path(__file__).parent
-FILES = ("server.py", "store.py", "account.py", "passkey.py", "web/index.html", "web/app.js", "web/style.css", "web/login.html", "web/login.js")
+TEXT = (".py", ".html", ".js", ".css", ".webmanifest", ".txt")
+FILES = ("server.py", "store.py", "account.py", "passkey.py",
+         *sorted(p.relative_to(HERE).as_posix() for p in (HERE / "web").rglob("*") if p.is_file() and p.suffix in (*TEXT, ".png", ".webp", ".woff2")))
 NAME = "whiskers-cloud"
 USER = "whiskerscloud"
 CODE, DATA = f"/opt/{NAME}", f"/var/lib/{NAME}"
@@ -172,7 +174,8 @@ def bundle(config: dict) -> bytes:
       info.size, info.mode = len(content), 0o644
       tar.addfile(info, io.BytesIO(content))
     for name in FILES:
-      add(f"code/{name}", (HERE / name).read_bytes().replace(b"\r\n", b"\n"))
+      content = (HERE / name).read_bytes()
+      add(f"code/{name}", content.replace(b"\r\n", b"\n") if name.endswith(TEXT) else content)
     add("code/VERSION", (version() + "\n").encode())
     add(f"{NAME}.service", unit(config).encode())
     add("install.sh", INSTALL.encode())

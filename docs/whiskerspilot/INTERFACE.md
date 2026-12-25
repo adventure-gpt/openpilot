@@ -89,9 +89,11 @@ belong to the operating system and still say openpilot.
 `python openpilot/tools/whiskers/ui_shots.py out/` renders all screens on the PC in under a minute, more than 350 pictures: every page and feature, on and
 off, and the states that are rarely seen (`state_shots.py`: the modem's, the cloud's, comma connected, no navigation). It fails if the status at the left says something else than it
 should on the desk, in the car, without a panda or while driving, or if it doesn't fit, or if the border around the camera has the wrong colors.
-`python openpilot/tools/whiskers/web_shots.py out/` does the same in Chrome for the pages that open in a browser: the phone page, the health page and
-WhiskersCloud's viewer. It also signs in to the viewer's public entrance on a server of its own: password, passkeys (Chrome's virtual authenticator), changing and
-removing them, signing out, too many tries. It fails if a page scrolls sideways or has text cut off on a small phone, has a script error or shows raw data.
+`python openpilot/tools/whiskers/web_shots.py out/` does the same in Chrome for the pages that the 3X serves to a browser: the phone page and the health page.
+`python openpilot/tools/whiskers/cloud_shots.py out/` does it for WhiskersCloud, on a server of its own and without a built openpilot: the viewer, the public entrance
+with password and passkeys (Chrome's virtual authenticator), and the web app at an iPhone's size with its notch, also without a connection. Both fail if a page scrolls
+sideways on a small phone or has a script error; `cloud_shots.py` also if something is too small for a thumb, lies under the clock or the tabs, shows raw data, or loses
+what was typed or chosen.
 `python openpilot/tools/whiskers/onroad_shots.py <recorded drive> out/ --tiles map.pmtiles` renders the driving view with a real road, without and
 with navigation. On the 3X, on 2026-12-23, a frame of the home screen took 31 ms of the 50 there
 are (at most 34), and one of any settings page 8 to 12.

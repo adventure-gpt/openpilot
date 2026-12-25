@@ -5,11 +5,14 @@ Only the standard library, as the server itself: these also run on the server bo
 from __future__ import annotations
 
 import base64
+import gzip
 import hashlib
 import http.client
 import json
 import os
+import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import threading
@@ -305,10 +308,45 @@ class ServerTest(unittest.TestCase):
     status, _, response = self.request("GET", f"/report/{OLD}")
     self.assertEqual(status, 200)
     self.assertTrue(response.headers["Content-Security-Policy"].startswith("sandbox; default-src 'none'"))
-    for path in (server.WEB / "index.html", server.WEB / "app.js", server.WEB / "style.css"):
+    for path in server.WEB.glob("*.*"):
       text = path.read_text(encoding="utf-8")
       self.assertNotIn("http://", text.replace("http://www.w3.org/2000/svg", ""))
       self.assertNotIn("https://", text)
+
+  def test_the_web_app_has_all_its_parts(self):
+    manifest = json.loads((server.WEB / "manifest.webmanifest").read_text(encoding="utf-8"))
+    self.assertEqual((manifest["id"], manifest["start_url"], manifest["scope"], manifest["display"]), ("/", "/", "/", "standalone"))
+    wanted = [icon["src"] for icon in manifest["icons"]]
+    for icon in manifest["icons"]:
+      head = (server.WEB / icon["src"][1:]).read_bytes()[:24]
+      self.assertEqual(icon["sizes"], "{}x{}".format(*struct.unpack(">II", head[16:])))
+    for page in ("index.html", "login.html"):
+      text = (server.WEB / page).read_text(encoding="utf-8")
+      for needed in ("viewport-fit=cover", 'rel="manifest"', 'rel="apple-touch-icon"', 'name="apple-mobile-web-app-capable"'):
+        self.assertIn(needed, text)
+      launch = r"device-width: (\d+)px\) and \(device-height: (\d+)px\) and \(-webkit-device-pixel-ratio: (\d)\).*?href=\"(.*?)\""
+      self.assertGreater(len(re.findall(launch, text)), 10)
+      for width, height, scale, href in re.findall(launch, text):
+        head = (server.WEB / href[1:]).read_bytes()[:24]  # an iPhone ignores a launch picture of another size
+        self.assertEqual(struct.unpack(">II", head[16:]), (int(width) * int(scale), int(height) * int(scale)), href)
+      wanted += re.findall(r'(?:href|src)="(/[^"#]+)"', text)
+    wanted += re.findall(r'"(/[\w./-]+)"', (server.WEB / "sw.js").read_text(encoding="utf-8").split("const PICTURES")[0])
+    for path in set(wanted):
+      self.assertIn(path, {**server.PAGES, **server.SIGN_IN_PAGES}, path)
+      if path in server.PAGES:
+        self.assertEqual(self.request("GET", path)[0], 200, path)
+    _, body, response = self.request("GET", "/sw.js", headers={"Accept-Encoding": "gzip"})
+    self.assertIn(self.server.web_version.encode(), gzip.decompress(body))
+    self.assertNotIn(b"__VERSION__", gzip.decompress(body))
+    self.assertIn("javascript", response.headers["Content-Type"])
+
+  def test_the_list_says_how_far_and_what_happened(self):
+    record = {"summary": {"meters": 1610, "engagedMeters": 1290}, "marks": [{"kind": "jolt"}, {"kind": "jolt"}, {"kind": "bookmark"}]}
+    self.upload(OLD, "record.json", json.dumps(record).encode(), time=1000)
+    self.upload(NEW, "record.json", b'{"summary": [], "marks": 5}', time=3000)
+    new, old = self.json("GET", "/api/drives")[1]["drives"]
+    self.assertEqual((old["meters"], old["engagedMeters"], old["kinds"]), (1610, 1290, {"jolt": 2, "bookmark": 1}))
+    self.assertNotIn("meters", new)
 
   def test_settings_keep_the_newest_versions(self):
     for i in range(store.SETTINGS_KEPT + 3):

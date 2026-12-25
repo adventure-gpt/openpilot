@@ -1,0 +1,451 @@
+#!/usr/bin/env python3
+"""Pictures of WhiskersCloud, and a walk through everything it does: the viewer, signing in from the internet with a password and with passkeys, and the
+web app on an iPhone's Home Screen, also when the connection goes away. The real server with made-up drives, a small phone, a usual one and a computer.
+Chrome plays the phone that keeps the passkey, and nothing outside this computer is asked.
+
+  python openpilot/tools/whiskers/cloud_shots.py out/               # needs ffmpeg, openssl and Chrome or Chromium, or CHROME=/path/to/one
+  python openpilot/tools/whiskers/cloud_shots.py out/ app           # only that part: viewer, account or app
+
+Fails if a page scrolls sideways, has a script error or something too small for a thumb, doesn't say what it should, or loses what was typed or chosen.
+"""
+from __future__ import annotations
+
+import hashlib
+import http.client
+import json
+import math
+import re
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+from pathlib import Path
+from unittest.mock import patch
+
+from openpilot.tools.whiskers import fake_drives
+from openpilot.tools.whiskers.browser import COMPUTER, PHONE, READY, SMALL, Page, chrome, find_browser, running, shoot
+from openpilot.tools.whiskers.cloud import account, server, store
+
+DEVICE, VIEWER = "d" * 43, "v" * 43
+HOST, OWNER, PASSWORD, NEW_PASSWORD = "whiskers-cloud.example", "someone.with.a.long.name@example.com", "correct horse battery", "a new long password"
+SITE = f"https://{HOST}"
+MARKED, OLDEST = "0000000a--bbbbbbbbbb", "00000001--aaaaaaaaaa"
+KINDS = ("bookmark", "hardBraking", "strongTakeover", "jolt", "takeControl", "factoryWarning", "factoryBraking", "factoryAebLost", "openpilotWarning")
+#         days ago, hour, minutes besides the last 20 seconds, look, miles, share by WhiskersPilot, marks, kept
+DRIVES = ((1, 17.7, 23, "dusk", 14.2, 0.94, ("bookmark",), True), (1, 8.1, 26, "rain", 13.9, 0.71, ("hardBraking", "takeControl", "takeControl"), False),
+          (2, 21.3, 11, "night", 5.3, 1.0, (), False), (4, 13.5, 64, "day", 61.8, 0.97, ("bookmark", "bookmark", "factoryBraking"), True),
+          (4, 9.2, 8, "day", 3.1, 0.0, (), False), (6, 18.0, 27, "dusk", 14.4, 0.89, ("jolt",), False), (9, 22.6, 8, "night", None, 0, (), False),
+          (12, 12.2, 41, "rain", 33.0, 0.83, ("factoryWarning",), False))
+STATUS = {"free": 84_675_137_536, "version": "1.0.1", "branch": "whiskerspilot", "waiting": 3}
+NOTCH = {"top": 59, "bottom": 34}
+IPHONE, IPHONE_SE = (393, 852), (375, 667)
+KEPT = """navigator.serviceWorker.ready.then(() => caches.keys()).then(async (all) => {
+  for (const name of all) if (name.includes('shell') && await (await caches.open(name)).match('/app.js')) return true;
+  return false; })"""
+INSETS = """(() => { const e = document.createElement('i');
+  e.style.cssText = 'position:fixed;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)';
+  document.body.append(e);
+  const style = getComputedStyle(e), found = [parseFloat(style.paddingTop), parseFloat(style.paddingBottom)];
+  e.remove();
+  return found; })()"""
+COVERED = """(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), tab = box('#tabs a'), wrong = [];
+  if (box('.brand').top < TOP) wrong.push('the brand is under the clock');
+  if (tab.bottom > innerHeight - BOTTOM + 0.5) wrong.push('the tabs are under the home bar');
+  if (tab.height < 48) wrong.push('the tabs are too low');
+  const shown = [...document.querySelectorAll('main *')].filter((e) => e.checkVisibility()).map((e) => e.getBoundingClientRect()).filter((r) => r.height);
+  if (Math.max(...shown.map((r) => r.bottom)) > box('#tabs').top) wrong.push('the end of the page is under the tabs');
+  return wrong; })()"""
+
+
+# *** made-up drives, sent as the 3X sends them ***
+
+def record(drive: str) -> dict:
+  """What researchd writes next to a drive, with every kind of mark that it knows."""
+  marks = [{"kind": kind, "segment": 0, "seconds": 5.0 + 6 * i} for i, kind in enumerate(KINDS)]
+  marks[1]["value"] = 5.2
+  marks += [{"kind": "modeChanged", "segment": 1, "seconds": 62.0, "detail": "WhiskersSmoothStops: True to False"},
+            {"kind": "recordingIncomplete", "segment": 1, "seconds": 70.0, "detail": "ecamera.hevc, rlog.zst"}]
+  names = ("WhiskersMapCurves", "WhiskersSmoothStops", "WhiskersLongFollow", "WhiskersStopAhead", "WhiskersGreenLight", "WhiskersRainIce", "WhiskersFastGPS",
+           "WhiskersNightScreen", "WhiskersCloud", "WhiskersVoiceCommands", "WhiskersSetSpeedButtons", "WhiskersBlindTest")
+  features = json.dumps({**{name: i % 4 != 3 for i, name in enumerate(names)}, "WhiskersCloudVideo": "auto"})
+  track = [[32.73 + 0.0003 * i + 0.002 * math.sin(i / 9), -117.165 + 0.0004 * i * math.sin(i / 25)] for i in range(120)]
+  return {"format": 1, "drive": drive, "started": "2026-12-20T17:00:00+00:00", "seconds": 80, "marks": marks, "track": track,
+          "mode": {"preset": "", "openpilotLongitudinal": True, "driverMonitoring": False, "personality": "standard", "features": features, "oldDEPRECATED": 1},
+          "state": {"car": "HYUNDAI_SONATA", "forkVersion": "0.1.0", "commit": "0123456789abcdef"},
+          "summary": {"seconds": 80, "meters": 1610, "engagedMeters": 1290, "stops": 1}}
+
+
+def make_videos(folder: Path) -> dict:
+  """20 seconds of each kind of day, and a whole minute."""
+  folder.mkdir(parents=True, exist_ok=True)
+  wanted = {**{look: (folder / f"{look}.ts", 20, look) for look in fake_drives.LOOKS}, "minute": (folder / "minute.ts", 60, "dusk")}
+  with ThreadPoolExecutor(3) as pool:
+    list(pool.map(lambda v: v[0].exists() or fake_drives.write_video(*v), wanted.values()))
+  return {name: path.read_bytes() for name, (path, _, _) in wanted.items()}
+
+
+def fill_cloud(web: server.Server, videos: dict) -> None:
+  def send(method: str, path: str, body: bytes) -> None:
+    connection = http.client.HTTPConnection("127.0.0.1", web.server_address[1], timeout=60)
+    connection.request(method, "/api/device/" + path, body, {"Authorization": f"Bearer {DEVICE}"})
+    answer = connection.getresponse()
+    assert answer.status == 200, (path, answer.status, answer.read())
+    connection.close()
+
+  def upload(drive: str, rel: str, data: bytes, when: float, keep: bool = False) -> None:
+    sha = hashlib.sha256(data).hexdigest()
+    send("PUT", f"upload/{drive}/{rel}?size={len(data)}&sha256={sha}&time={when}{'&keep=1' if keep else ''}", data)
+
+  now = time.time()  # noqa: TID251
+  midnight = time.mktime((*time.localtime(now)[:3], 0, 0, 0, 0, 0, -1))
+  for i, (days, hour, minutes, look, miles, by, kinds, keep) in enumerate(reversed(DRIVES), 1):
+    drive, when = f"{i:08x}--{'a' * 10}", midnight - days * 86400 + hour * 3600
+    about = {"seconds": minutes * 60 + 20, "marks": [{"kind": kind, "segment": 1, "seconds": 90.0 + 30 * n} for n, kind in enumerate(kinds)]}
+    if miles is not None:
+      about["summary"] = {"seconds": about["seconds"], "meters": miles * 1609.344, "engagedMeters": by * miles * 1609.344}
+    upload(drive, "record.json", json.dumps(about).encode(), when, keep)
+    for minute in (0, minutes):
+      upload(drive, f"{minute}/qcamera.ts", videos[look], when)
+  when = min(midnight + 12 * 3600, now - 900)
+  upload(MARKED, "record.json", json.dumps(record(MARKED)).encode(), when)
+  upload(MARKED, "report.html", b"<!doctype html><style>body{background:#0b1226;color:#fff;font:16px sans-serif}</style><h1>Two minutes</h1>", when)
+  upload(MARKED, "0/qcamera.ts", videos["minute"], when)
+  upload(MARKED, "1/qcamera.ts", videos["dusk"], when)
+  upload(MARKED, "0/qlog.zst", b"log" * 200_000, when)
+  send("POST", "status", json.dumps(STATUS).encode())
+  for angle in range(3):
+    send("POST", "settings", json.dumps({"settings": {"WhiskersTightTurnAngle": angle}}).encode())
+
+
+class PublicServer(server.PublicServer):
+  """The one for the internet, with a certificate that only this browser accepts. Tailscale does that part on the real one. down: as with no signal."""
+  quiet, down = True, False
+
+  def process_request(self, request, client_address):
+    if self.down:
+      return self.shutdown_request(request)
+    return super().process_request(request, client_address)
+
+
+def public_server(folder: Path, data: store.Store) -> PublicServer:
+  certificate, key = folder / "certificate.pem", folder / "key.pem"
+  subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-subj", f"/CN={HOST}",
+                  "-addext", f"subjectAltName=DNS:{HOST}", "-keyout", str(key), "-out", str(certificate)], check=True, capture_output=True)
+  owner = account.Account(folder)
+  owner.set_password(PASSWORD, OWNER)
+  web = PublicServer(0, data, {"device": DEVICE, "viewer": VIEWER}, HOST, owner)
+  context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+  context.load_cert_chain(certificate, key)
+  web.socket = context.wrap_socket(web.socket, server_side=True, do_handshake_on_connect=False)  # in the connection's own thread
+  return web
+
+
+def private_server(data: store.Store) -> server.Server:
+  web = server.Server("127.0.0.1", 0, data, {"device": DEVICE, "viewer": VIEWER})
+  web.quiet = True
+  return web
+
+
+# *** what somebody does ***
+
+def login(password: str) -> str:
+  return f"document.getElementById('name').value = {json.dumps(OWNER)}; document.getElementById('password').value = {json.dumps(password)}; " + \
+         "document.getElementById('submit').click()"
+
+
+def press(text: str, inside: str = "") -> str:
+  return f"[...document.querySelectorAll({json.dumps(inside + ' button')})].find((b) => b.innerText.trim() === {json.dumps(text)}).click()"
+
+
+def change_password(current: str, new: str) -> str:
+  return f"current.value = {json.dumps(current)}; fresh.value = {json.dumps(new)}; " + press("Change password")
+
+
+def answer(text: str, typed: str = "") -> str:
+  """For the question that is on the page."""
+  return (f"document.querySelector('dialog input').value = {json.dumps(typed)}; " if typed else "") + press(text, "dialog")
+
+
+def with_passkeys(page: Page) -> None:
+  page.call("Network.enable")
+  page.call("Network.setExtraHTTPHeaders", headers={"X-Forwarded-For": "203.0.113.5"})  # as Tailscale does
+  page.call("WebAuthn.enable")
+  page.call("WebAuthn.addVirtualAuthenticator", options={"protocol": "ctap2", "transport": "internal", "hasResidentKey": True, "hasUserVerification": True,
+                                                         "isUserVerified": True, "automaticPresenceSimulation": True})
+
+
+def internet(program: str, web: PublicServer):
+  return chrome(program, f"--host-resolver-rules=MAP {HOST}:443 127.0.0.1:{web.server_address[1]}", "--ignore-certificate-errors")
+
+
+class Part:
+  def __init__(self, program: str, out: Path, videos: dict):
+    self.program, self.out, self.videos = program, out, videos
+    self.failed: list[str] = []
+
+  def expect(self, right: bool, what: str) -> None:
+    if not right:
+      self.failed.append(what)
+
+  def until(self, page: Page, script: str, what: str, seconds: float = 15.0) -> None:
+    end = time.monotonic() + seconds
+    while not page.run(script):
+      if time.monotonic() > end:
+        return self.failed.append(what)
+      time.sleep(0.1)
+
+
+class Viewer(Part):
+  """Over Tailscale, with its token: every page and what can be done on it."""
+
+  def run(self, folder: Path) -> None:
+    webs = [private_server(store.Store(folder / name, store.GB, 0)) for name in ("cloud", "empty")]
+    with chrome(self.program) as port, running(webs[0]) as full, running(webs[1]) as empty:
+      fill_cloud(webs[0], self.videos)
+      page = Page(port)
+      shot = partial(shoot, page, self.out, self.failed, thumbs=True)
+      page.show(f"{full}/?token={VIEWER}", PHONE, False)  # sets the cookie
+      page.wait_for("9 drives")
+      for width in (SMALL, PHONE, COMPUTER):
+        shot("drives", full, "9 drives", width)
+        shot("drive", f"{full}/#/drive/{MARKED}", "Part of the recording is missing", width, False,
+             "document.querySelectorAll('details').forEach((d) => { d.open = true; })", "Smooth stops")
+        self.expect(not re.search(r"\{\s*\"|DEPRECATED|undefined|NaN|\bnull\b", page.run("document.body.innerText")), f"drive at {width}: raw data on the page")
+        shot("status", f"{full}/#/status", "Settings backups", width)
+      search = "const s = document.querySelector('input[type=search]'); s.value = %s; s.dispatchEvent(new Event('input'))"
+      shot("drives_search", full, "9 drives", PHONE, False, search % '"braked by itself"', "61.8 mi")
+      self.expect(page.run("document.querySelectorAll('.drive').length") == 2, "the search for an event doesn't find the two drives that have it")
+      shot("drives_no_match", full, "9 drives", PHONE, False, search % '"nothing like this"', "No drive matches")
+      shot("drives_kept", full, "9 drives", COMPUTER, False, press("Kept"), "61.8 mi")
+      self.expect(page.run("document.querySelectorAll('.drive').length") == 2, "Kept doesn't show the two kept drives")
+      page.run("const o = document.querySelector('select'); o.value = 'longest'; o.dispatchEvent(new Event('change'))")
+      self.expect(page.run("document.querySelector('.drive').innerText.includes('61.8 mi')") is True, "the longest drive isn't the first")
+
+      page.show(f"{full}/#/drive/{MARKED}", PHONE, False)
+      page.wait_for("Hard braking")
+      page.run("document.querySelector('.tool[aria-label=Play]').click()")
+      self.until(page, "document.querySelector('video').currentTime > 0.3", "the video doesn't play")
+      shot("drive_playing", "", "Hard braking", PHONE)
+      page.run("[...document.querySelectorAll('.row')].find((r) => r.innerText.includes('A setting changed')).click()")  # at 1:02, so from 0:59
+      self.until(page, "document.querySelector('video').src.endsWith('/1.mp4') && document.querySelector('video').currentTime > 0.1",
+                 "a mark at the end of a minute doesn't go on into the next one", 30)
+      page.run("document.querySelector('.keep').click()")
+      self.until(page, "document.querySelector('.keep').innerText === 'Kept'", "Keep doesn't show")
+      self.expect(page.run("document.querySelector('video').src.endsWith('/1.mp4')") is True, "Keep restarts the video")
+      page.run(press("Delete"))
+      shot("drive_delete", "", "Delete this drive?", PHONE)
+      page.run(answer("Delete"))
+      self.expect(page.wait_for("8 drives"), "a deleted drive is still listed")
+      self.expect(MARKED not in webs[0].store.names(), "Delete doesn't delete")
+      shot("gone", f"{full}/#/drive/00000099--cccccccccc", "That isn't here")
+      page.show(f"{empty}/?token={VIEWER}", PHONE, False)
+      page.wait_for("No drives yet")
+      for width in (SMALL, PHONE, COMPUTER):
+        shot("empty", empty, "Your Own Cloud", width)
+      shot("empty_status", f"{empty}/#/status", "Not heard from yet")
+
+
+class Account(Part):
+  """From the internet: every page and message of the account, in the order in which somebody gets to see them."""
+
+  def run(self, folder: Path) -> None:
+    data = store.Store(folder, store.GB, 0)
+    web, filling = public_server(folder, data), private_server(data)
+    with running(filling):
+      fill_cloud(filling, self.videos)
+    with running(web), internet(self.program, web) as port:
+      page = Page(port)
+      with_passkeys(page)
+
+      def shot(name: str, url: str, text: str, width: int = PHONE, then: str = "", then_text: str = "") -> None:
+        shoot(page, self.out, self.failed, name, url and SITE + url, text, width, False, then, then_text, thumbs=True)
+
+      for width in (SMALL, PHONE, COMPUTER):
+        shot("login", "/", "or with your password", width)
+      shot("login_wrong", "/", "Password", PHONE, login("not this one"), "Wrong email or password.")
+      page.run(login(PASSWORD))
+      self.expect(page.wait_for("9 drives"), "the password doesn't sign in")
+      shot("signed_in", "/", "Account", COMPUTER)
+      shot("account_empty", "/#/account", "Add a passkey")
+      shot("account_passkey_added", "", "Add a passkey", PHONE, press("Add a passkey"), "Not used yet")
+      shot("account_passkey_twice", "", "Add a passkey", PHONE, press("Add a passkey"), "This device has a passkey already.")
+      shot("account_password_wrong", "", "Change password", PHONE, change_password("not this one", NEW_PASSWORD), "The current password is wrong.")
+      shot("account_password_changed", "", "Change password", PHONE, change_password(PASSWORD, NEW_PASSWORD), "Every other device is signed out.")
+      shot("signed_out", "", "Sign out", PHONE, press("Sign out"), "or with your password")
+      self.expect(page.run("caches.has('whiskers-data')") is False, "signing out leaves drives on the device")
+      page.run(press("Sign in with a passkey"))
+      self.expect(page.wait_for("9 drives"), "the passkey doesn't sign in")
+      page.show(f"{SITE}/#/account", SMALL, False)
+      page.wait_for("Last used")
+      shot("account_rename", "", "Rename", SMALL, press("Rename"), "Name of this passkey")
+      page.run(answer("Save", "The phone in my left pocket, not the old one"))
+      for width in (SMALL, COMPUTER):
+        shot("account", "" if width == SMALL else "/#/account", "left pocket", width)
+      shot("login_again", "/login?again", "Sign in again to change passkeys")
+      page.show(f"{SITE}/#/account", PHONE, False)
+      page.wait_for("left pocket")
+      shot("account_remove", "", "Remove", PHONE, press("Remove"), "Remove this passkey?")
+      page.run(answer("Remove it"))  # which signs out what it signed in
+      shot("account_passkey_removed", "", "or with your password")
+      page.call("Network.clearBrowserCookies")
+      page.show(f"{SITE}/login", PHONE, False)
+      page.wait_for("or with your password")
+      for _ in range(account.Limiter.PER_CLIENT):
+        page.run(login("not this one"))
+        page.wait_for("Wrong email or password.")
+        page.run("document.getElementById('problem').textContent = ''")
+      shot("login_too_many", "", "Password", PHONE, login(NEW_PASSWORD), "Too many tries. Wait 1 min, or use a passkey.")
+
+
+class App(Part):
+  """On an iPhone's Home Screen: no browser around it, the clock above and the home bar below it, and a connection that comes and goes."""
+
+  def run(self, folder: Path) -> None:
+    data = store.Store(folder, store.GB, 0)
+    web, filling = public_server(folder, data), private_server(data)
+    with running(filling):
+      fill_cloud(filling, self.videos)
+    with running(web), internet(self.program, web) as port:
+      page = Page(port)
+      with_passkeys(page)
+      page.call("Page.addScriptToEvaluateOnNewDocument", source="Object.defineProperty(navigator, 'standalone', {value: true})")
+      for (width, height), notch in ((IPHONE, NOTCH), (IPHONE_SE, {"top": 20, "bottom": 0})):
+        self.screen(page, width, height, notch)
+        page.show_as_is(f"{SITE}/login" if notch is NOTCH else f"{SITE}/login?again")
+        self.look(page, f"app_login_{width}", "or with your password", tabs=False)
+      self.screen(page, *IPHONE, NOTCH)
+      problems = page.call("Page.getInstallabilityErrors")["installabilityErrors"]
+      problems = [p for p in problems if p["errorId"] != "not-from-secure-origin"]  # that is this test's certificate
+      self.expect(not problems, f"can't be installed: {problems}")
+      manifest = page.call("Page.getAppManifest")
+      self.expect(bool(manifest.get("data")) and not manifest["errors"], f"the manifest: {manifest['errors']}")
+
+      page.show_as_is(f"{SITE}/login")
+      page.wait_for("or with your password")
+      page.run(login(PASSWORD))
+      self.look(page, "app_drives", "9 drives")
+      self.until(page, KEPT, "the app isn't kept for offline")
+      page.show_as_is(f"{SITE}/#/drive/{MARKED}")
+      self.look(page, "app_drive", "Hard braking")
+      page.show_as_is(f"{SITE}/#/status")
+      self.look(page, "app_status", "On your Home Screen")
+      page.show_as_is(f"{SITE}/#/account")
+      page.wait_for("Add a passkey")
+      page.run(press("Add a passkey"))
+      self.look(page, "app_account", "Not used yet")
+
+      web.down = True
+      page.run(change_password(PASSWORD, NEW_PASSWORD))
+      self.look(page, "app_offline_account", "What you typed is still here.")
+      self.expect(page.run("fresh.value") == NEW_PASSWORD, "the typed password is lost without a connection")
+      page.show_as_is(f"{SITE}/")
+      self.look(page, "app_offline_drives", "This is from")
+      self.expect(page.run("document.querySelectorAll('.drive').length") == 9, "the drives aren't there without a connection")
+      page.show_as_is(f"{SITE}/#/drive/{MARKED}")
+      page.wait_for("Hard braking")
+      page.run("document.querySelector('.keep').click()")
+      self.look(page, "app_offline_kept", "1 change will be sent")
+      page.show_as_is(f"{SITE}/#/drive/00000003--aaaaaaaaaa")
+      self.look(page, "app_offline_never_seen", "There is no copy of this page")
+      page.show_as_is(f"{SITE}/")  # closed and opened again
+      self.expect(page.wait_for("1 change will be sent"), "what was chosen without a connection is forgotten")
+      self.expect(not data.meta(MARKED)["keep"], "kept too early?")
+      web.down = False
+      page.run(press("Try now"))
+      self.until(page, "!document.querySelector('.bar') && localStorage.getItem('whiskers-line') === '[]'", "the change isn't sent when the connection is back", 25)
+      self.expect(data.meta(MARKED)["keep"] is True, "the drive isn't kept on the server")
+
+      with patch.object(web.store, "remove", side_effect=OSError("on purpose")), patch.object(sys, "excepthook"):
+        page.show_as_is(f"{SITE}/#/drive/{OLDEST}")
+        page.wait_for("All drives")
+        self.until(page, "document.querySelector('.actions .danger') !== null", "no Delete")
+        page.run(press("Delete"))
+        page.wait_for("Delete this drive?")
+        page.run(answer("Delete"))
+        self.look(page, "app_failed", "didn't go through")
+      page.run(press("Try again"))
+      self.until(page, "!document.querySelector('.bar')", "trying again doesn't help")
+      for _ in range(50):
+        if OLDEST not in data.names():
+          break
+        time.sleep(0.1)
+      self.expect(OLDEST not in data.names(), "trying again doesn't delete")
+
+      page.show_as_is(f"{SITE}/#/account")
+      page.wait_for("Sign out everywhere")
+      page.run(press("Sign out"))
+      page.wait_for("or with your password")
+      web.down = True
+      page.run(login(PASSWORD))
+      self.look(page, "app_offline_login", "What you typed is still here", tabs=False)
+      self.expect(page.run("document.getElementById('password').value") == PASSWORD, "the login's password is lost without a connection")
+      page.show_as_is(f"{SITE}/")
+      self.look(page, "app_offline_signed_out", "No connection", tabs=False)
+      web.down = False
+      self.until(page, "document.getElementById('passkeys')?.hidden === false", "the sign-in page doesn't come when the connection is back", 40)
+      page.run(press("Sign in with a passkey"))
+      self.expect(page.wait_for("8 drives"), "the passkey doesn't sign in on the Home Screen")
+
+  @staticmethod
+  def screen(page: Page, width: int, height: int, notch: dict) -> None:
+    page.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=2, mobile=True)
+    page.call("Emulation.setTouchEmulationEnabled", enabled=True)
+    page.call("Emulation.setSafeAreaInsetsOverride", insets={**notch, "topMax": notch["top"], "bottomMax": notch["bottom"]})
+
+  def look(self, page: Page, name: str, text: str, tabs: bool = True) -> None:
+    """The screen as it is, at the top and at the end of the page. Nothing may be under the clock, the home bar or the tabs."""
+    self.expect(page.wait_for(text), f"{name} doesn't say {text!r}")
+    page.run(READY)
+    notch = page.run(INSETS)
+    self.expect(notch[0] > 0, f"{name}: the notch isn't there, so this proves nothing")
+    time.sleep(0.5)
+    page.screen(self.out / f"{name}.png")
+    if tabs and notch[0] > 0:
+      page.run("window.scrollTo(0, document.documentElement.scrollHeight)")
+      time.sleep(0.3)
+      if page.run("document.documentElement.scrollHeight > innerHeight + 40"):
+        page.screen(self.out / f"{name}_end.png")
+      found = page.run(COVERED.replace("TOP", str(notch[0])).replace("BOTTOM", str(notch[1])))
+      self.failed += [f"{name}: {problem}" for problem in found]
+      page.run("window.scrollTo(0, 0)")
+    self.failed += [f"{name}: script error: {error}" for error in page.errors]
+    page.errors.clear()
+
+
+PARTS = {"viewer": Viewer, "account": Account, "app": App}
+
+
+def main() -> int:
+  out = Path(sys.argv[1] if len(sys.argv) > 1 else "cloud_shots")
+  wanted = sys.argv[2:] or list(PARTS)
+  if set(wanted) - set(PARTS):
+    raise SystemExit(f"parts: {', '.join(PARTS)}")
+  out.mkdir(parents=True, exist_ok=True)
+  program = find_browser()
+  if program is None:
+    print("no Chrome or Chromium here: set CHROME to one")
+    return 2
+  videos = make_videos(out / "videos")
+
+  def run(name: str) -> list[str]:
+    part = PARTS[name](program, out, videos)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+      try:
+        part.run(Path(folder))
+      except Exception as error:
+        part.failed.append(f"{name} stopped: {error!r}")
+    return part.failed
+  loud = sys.excepthook  # but not about a browser that left in the middle
+  quiet = patch.object(sys, "excepthook", lambda kind, *rest: None if issubclass(kind, ssl.SSLError) else loud(kind, *rest))
+  with quiet, ThreadPoolExecutor(len(PARTS)) as pool:
+    failed = [problem for problems in pool.map(run, wanted) for problem in problems]
+  print(f"{len(list(out.glob('*.png')))} pictures in {out}")
+  print("\n".join(failed) or "everything works and fits, without script errors")
+  return 1 if failed else 0
+
+
+if __name__ == "__main__":
+  sys.exit(main())

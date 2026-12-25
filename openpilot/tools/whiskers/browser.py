@@ -1,0 +1,159 @@
+"""Chrome for web_shots.py and cloud_shots.py: opens pages, takes pictures of them and looks for what doesn't fit. Only needs Chrome, requests and
+websocket-client, not a built openpilot.
+"""
+from __future__ import annotations
+
+import base64
+import contextlib
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from collections.abc import Generator
+from pathlib import Path
+
+import requests
+import websocket
+
+BROWSERS = ("google-chrome", "chromium", "chromium-browser", "chrome-headless-shell")
+SMALL, PHONE, COMPUTER = 320, 390, 1280
+PICTURE = 6000  # the most of a page that goes into one picture
+SIDEWAYS = """(() => { const width = document.documentElement.clientWidth, wide = [];
+  if (document.documentElement.scrollWidth > width)
+    for (const e of document.querySelectorAll('body *')) if (e.getBoundingClientRect().right > width + 1) wide.push(e.tagName + '.' + e.className);
+  if (document.documentElement.scrollWidth > width && !wide.length) wide.push('some text');
+  return wide.slice(0, 5); })()"""
+
+READY = """Promise.race([new Promise((done) => setTimeout(done, 8000)), document.fonts.ready.then(() => Promise.all(
+  [...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => 0); })))]).then(() => 0)"""  # fonts and pictures are there
+SMALL_TARGETS = """(() => innerWidth >= 760 ? [] : [...document.querySelectorAll('button, a, select, input, summary')].filter((e) => {
+  const r = e.getBoundingClientRect(), style = getComputedStyle(e);
+  return e.className !== 'skip' && r.width && r.height && style.visibility !== 'hidden' && (r.height < 43.5 || r.width < 39.5);
+}).map((e) => e.tagName + ' ' + (e.innerText || e.id || e.className)).slice(0, 5))()"""
+
+
+class Page:
+  """One tab, over Chrome's DevTools protocol."""
+
+  def __init__(self, port: int):
+    target = requests.put(f"http://127.0.0.1:{port}/json/new?about:blank", timeout=10).json()
+    self.socket = websocket.create_connection(target["webSocketDebuggerUrl"], timeout=30, suppress_origin=True)
+    self.number = 0
+    self.errors: list[str] = []
+    self.call("Page.enable")
+    self.call("Runtime.enable")
+
+  def call(self, method: str, **params) -> dict:
+    self.number += 1
+    self.socket.send(json.dumps({"id": self.number, "method": method, "params": params}))
+    while True:
+      answer = json.loads(self.socket.recv())
+      if answer.get("method") == "Runtime.exceptionThrown":
+        details = answer["params"]["exceptionDetails"]
+        self.errors.append(details.get("exception", {}).get("description") or details["text"])
+      if answer.get("id") == self.number:
+        if "error" in answer:
+          raise RuntimeError(f"{method}: {answer['error']}")
+        return answer["result"]
+
+  def run(self, script: str):
+    return self.call("Runtime.evaluate", expression=script, returnByValue=True, awaitPromise=True)["result"].get("value")
+
+  def size(self, width: int, height: int = 800) -> None:
+    self.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
+
+  def show(self, url: str, width: int, dark: bool) -> None:
+    self.size(width)
+    self.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "dark" if dark else "light"}])
+    self.call("Page.navigate", url="about:blank")  # or a new #address alone wouldn't load the page again
+    self.call("Page.navigate", url=url)
+
+  def show_as_is(self, url: str) -> None:
+    """Without changing the size of the screen."""
+    self.call("Page.navigate", url="about:blank")
+    self.call("Page.navigate", url=url)
+
+  def screen(self, path: Path) -> None:
+    """What is on the screen, not the whole page."""
+    path.write_bytes(base64.b64decode(self.call("Page.captureScreenshot")["data"]))
+
+  def wait_for(self, text: str, seconds: float = 20.0) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+      if text in (self.run("document.body ? document.body.innerText : ''") or ""):
+        return True
+      time.sleep(0.1)
+    return False
+
+  def picture(self, path: Path) -> None:
+    """The whole page, in several pictures if it is very long."""
+    width, height = self.run("innerWidth"), 0
+    while height != (height := self.run("document.documentElement.scrollHeight")):  # while it is still being laid out
+      time.sleep(0.1)
+    self.size(width, min(height, PICTURE))  # what is far below the window, a frame for one, isn't always drawn
+    time.sleep(0.2)
+    for i, top in enumerate(range(0, height, PICTURE)):
+      clip = {"x": 0, "y": top, "width": width, "height": min(PICTURE, height - top), "scale": 1}
+      data = self.call("Page.captureScreenshot", captureBeyondViewport=True, clip=clip)["data"]
+      (path.with_stem(f"{path.stem}_part{i + 1}") if i else path).write_bytes(base64.b64decode(data))
+    self.size(width)
+
+
+@contextlib.contextmanager
+def chrome(program: str, *options: str) -> Generator[int]:
+  """Its debugging port."""
+  with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+    process = subprocess.Popen([program, "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--remote-debugging-port=0",
+                                f"--user-data-dir={profile}", *options, "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+      ready = Path(profile) / "DevToolsActivePort"
+      end = time.monotonic() + 30
+      while not (ready.is_file() and ready.read_text().strip()):
+        if process.poll() is not None or time.monotonic() > end:
+          raise RuntimeError(f"{program} didn't start")
+        time.sleep(0.1)
+      yield int(ready.read_text().split()[0])
+    finally:
+      process.terminate()
+      process.wait(10)
+
+
+@contextlib.contextmanager
+def running(web) -> Generator[str]:
+  threading.Thread(target=web.serve_forever, daemon=True).start()
+  try:
+    yield f"http://127.0.0.1:{web.server_address[1]}"
+  finally:
+    web.shutdown()
+    web.server_close()
+
+
+def shoot(page: Page, out: Path, failed: list[str], name: str, url: str, text: str, width: int = PHONE, dark: bool = False, then: str = "",
+          then_text: str = "", thumbs: bool = False) -> None:
+  """A picture of a page that says text. An empty url: what is there already. then: a script to run on it first, after which it says then_text. thumbs:
+  what can be pressed has to be large enough for one."""
+  if url:
+    page.show(url, width, dark)
+  else:
+    page.size(width)
+  problems = [] if page.wait_for(text) else [f"doesn't say {text!r}"]
+  if then:
+    page.run(then)
+    if not page.wait_for(then_text):
+      problems.append(f"doesn't say {then_text!r}")
+  page.run(READY)
+  if wide := page.run(SIDEWAYS):
+    problems.append(f"scrolls sideways: {', '.join(wide)}")
+  if thumbs and (small := page.run(SMALL_TARGETS)):
+    problems.append(f"too small to press: {', '.join(small)}")
+  problems += [f"script error: {error}" for error in page.errors]
+  page.errors.clear()
+  page.picture(out / f"{name}_{width}{'_dark' if dark else ''}.png")
+  failed.extend(f"{name} at {width}: {problem}" for problem in problems)
+
+
+def find_browser() -> str | None:
+  return os.environ.get("CHROME") or next(filter(None, map(shutil.which, BROWSERS)), None)
