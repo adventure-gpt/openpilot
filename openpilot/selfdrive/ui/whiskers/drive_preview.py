@@ -13,6 +13,7 @@ import contextlib
 import threading
 import time
 from collections.abc import Callable, Generator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -340,14 +341,15 @@ class Controls(Widget):
 class DrivePreviewLayout(Widget):
   """First the two to choose from, then the driving screen."""
 
-  def __init__(self, recording: Callable[[], Recording] = Recording):
+  def __init__(self):
     super().__init__()
-    self._make_recording = recording
+    self._make_recording: Callable[[], Recording] = Recording
     self._recording: Recording | None = None  # once it is loaded
     self._loading: threading.Thread | None = None
     self.failed = False
     self.stage: Stage | None = None
     self.playing = False  # rather than choosing
+    self._map = Path()
     self._view: RecordedRoadView | None = None  # made once and then kept, as the driving screen itself is
     self._controls = self._child(Controls(self.choose, self.close))
     self._touched = self._kept_awake = 0.0
@@ -443,8 +445,9 @@ class DrivePreviewLayout(Widget):
       self._draw_cards(rect)
 
   def _open(self, recording: Recording) -> None:
+    self._map = recording.map
     if self._view is None:
-      self._view = RecordedRoadView(lambda path=recording.map: (PMTiles(LocalTiles(path)), str(path)))
+      self._view = RecordedRoadView(lambda: (PMTiles(LocalTiles(self._map)), str(self._map)))
     self.stage = Stage(recording, self._view)
     self.stage.playback.seek(CARD_MOMENT)
 

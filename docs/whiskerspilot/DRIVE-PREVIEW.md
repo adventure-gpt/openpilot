@@ -35,7 +35,7 @@ message, writes no setting and opens no connection; `preview_page.py` checks eac
 
 ## Where the recording lives
 
-`openpilot/selfdrive/assets/whiskers/drive_preview`, SIZE MB, as ordinary files of the repository (not Git LFS), so every install and update brings it:
+`openpilot/selfdrive/assets/whiskers/drive_preview`, 9 MB, as ordinary files of the repository (not Git LFS), so every install and update brings it:
 
 | File | |
 |---|---|
@@ -45,7 +45,7 @@ message, writes no setting and opens no connection; `preview_page.py` checks eac
 | `map.pmtiles` | the map 900 m around the route |
 | `preview.json` | the length, the size, the camera changes, and where all of it comes from |
 
-To make it again, for example after a new driving model, on Linux with a built openpilot (about 25 minutes, most of it the two models):
+To make it again, for example after a new driving model, on Linux with a built openpilot (about 40 minutes, most of it the two models):
 
 ```
 python openpilot/tools/whiskers/drive_preview_build.py --work ~/preview_work --pmtiles ~/bin/pmtiles

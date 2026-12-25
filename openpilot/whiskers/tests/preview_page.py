@@ -314,6 +314,8 @@ class TestPage(unittest.TestCase):
         self.tap(page._close)
     self.open()
     assert not page.failed, "with the right files it works again"
+    map_view = page.stage.view.navigation.map_view
+    self.wait("the map of the right recording", lambda: map_view.has_roads and map_view.complete and not map_view.loader.error)
 
   def test_an_error_in_the_driving_screen(self):
     self.faults_expected = True
