@@ -16,6 +16,27 @@ REGIMES = ("brake", "accel")
 MEASURED_BRAKING = 4.0  # m/s^2. Public logs have no harder requests, so what the car does beyond is assumed, not measured
 
 
+class FactoryCamera:
+  """What the car's own camera reports about the car ahead, next to the truth: as in public logs, see docs/whiskerspilot/RADAR.md."""
+  STANDING_RANGE = 45.0  # m, from where on it has a standing car. In public drives it was between 34 and 63 m
+  RANGE = 150.0          # m, for one that moves or that it already has
+  LAG = 0.3              # s that its speed is behind
+  DISTANCE_ERROR = (0.0, 30.0, 50.0, 70.0, 100.0), (0.6, 0.5, -0.8, -2.9, -4.6)  # m, at so many m
+
+  def __init__(self, dt: float):
+    self.speeds: deque[float] = deque(maxlen=round(self.LAG / dt) + 1)
+    self.sees = False
+
+  def see(self, gap: float, v_lead: float) -> tuple[float, float] | None:
+    """Its distance and its speed over ground. Call it once every dt"""
+    self.speeds.append(v_lead)
+    self.sees = gap < (self.RANGE if self.sees or v_lead > 0.5 else self.STANDING_RANGE)
+    if not self.sees:
+      self.speeds.clear()
+      return None
+    return max(gap + float(np.interp(gap, *self.DISTANCE_ERROR)), 0.0), self.speeds[0]
+
+
 @dataclass(frozen=True)
 class Response:
   delay: float                 # s
