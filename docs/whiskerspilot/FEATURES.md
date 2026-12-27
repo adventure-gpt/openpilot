@@ -11,7 +11,8 @@ comma's servers have rows of their own there.
 | Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
 | Slow Down for Curves on the Map | Starts to slow down for ramps and sharp curves on your route before the camera can see them. It only acts when the map and the camera agree that the road bends, and it never speeds up. | Off | No | `WhiskersMapCurves` |
-| Early Slowdown for Stopped Cars | Lifts off gently when the radar sees something standing in your lane and the camera is not sure about it yet. The radar alone never brakes. Needs a radar that reports objects. | Off | No | `WhiskersEarlySlowdown` |
+| Follow Cars with the Car's Own Camera | Takes the distance and speed of the car ahead from the Sonata's own front camera when WhiskersPilot's camera sees the same car. Meant to notice sooner that it brakes. It does nothing if the radar reports objects, which is better. | Off | No | `WhiskersFactoryCameraLead` |
+| Early Slowdown for Stopped Cars | Lifts off gently when the radar sees something standing in your lane and the camera is not sure about it yet. The radar alone never brakes. Needs a radar that reports objects, or the setting above. | Off | No | `WhiskersEarlySlowdown` |
 | Smoother Stops | Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened. | On | No | `WhiskersSmoothStops` |
 | Learned Steering | Adds a small correction from a steering model learned on other Sonatas, mostly felt at low speed. It stays close to the standard steering. | Off | No | `WhiskersLearnedSteering` |
 | Stop if Nobody Answers | If nobody touches the wheel, a pedal or a button for several seconds while "Are You There?" or the steering limit warning asks you to take over, WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. Needs WhiskersPilot to control the gas and brakes. | Off | No | `WhiskersUnansweredStop` |

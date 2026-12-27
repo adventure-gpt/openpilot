@@ -20,7 +20,7 @@ the car later; the tag then says both. Nothing here needs new hardware. Everythi
 | # | Idea | State on 2026-12-24 | More |
 |---|---|---|---|
 | 1 | Radar's object reports | Steps and checks ready, waits for the car | [DAY-ZERO](DAY-ZERO.md) |
-| 2 | Scorecard, camera and radar together | Built. Early Slowdown is off | [RADAR](RADAR.md) |
+| 2 | Scorecard, camera and radar together | Built. Early Slowdown is off, and so is the car's own camera as a source | [RADAR](RADAR.md) |
 | 3 | Own the map data | Built: a details file with limits, stops, lights and curves; a route server of your own can be set | [MAP-DETAILS](MAP-DETAILS.md) |
 | 4 | Stop ahead | Built, on. It warns and never brakes | [STOP-AHEAD](STOP-AHEAD.md) |
 | 5 | Turns the car can't make | Built, on at 90° | [NAVIGATION](NAVIGATION.md) |

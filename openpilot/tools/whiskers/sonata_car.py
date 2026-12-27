@@ -194,7 +194,7 @@ class FactoryCameraList:
     if frame % 3 != 0:
       return []
     ahead = self.camera.see(gap, v_lead)
-    empty = {"ABS_SPEED": -100.0, "COUNTER": frame // 3 % 4}
+    empty = {"LAT_DIST": 0.0, "ABS_SPEED": -100.0, "LAT_SPEED": 0.0, "COUNTER": frame // 3 % 4}
     first = empty if ahead is None else empty | {"OBJECT_ID": 1, "CLASS": 2, "LONG_DIST": ahead[0], "ABS_SPEED": ahead[1]}
     return [self.packer.make_can_msg(f"CAMERA_OBJECT_{i}", 1, empty if i else first) for i in range(10)]
 

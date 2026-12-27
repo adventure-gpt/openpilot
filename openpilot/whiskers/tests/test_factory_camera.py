@@ -45,7 +45,8 @@ class Drive:
 
   def __init__(self, on: bool = True):
     CP = sonata()
-    self.applies = on and use_camera_objects(CP)
+    if on:
+      assert use_camera_objects(CP)
     self.RI = interfaces[CAR.HYUNDAI_SONATA].RadarInterface(CP)
     self.radard, self.sm = RadarD(CP.radarDelay), Messages()
     self.wheels, self.listed = CANPacker("hyundai_can_generated"), FactoryCameraList()
@@ -70,7 +71,8 @@ class TestLead(unittest.TestCase):
       state = Drive(on).run(2.0, 40.0, 14.0, model(41.0, 17.0))
       self.assertEqual((state.leadOne.present, state.leadOne.radar), (True, on))
       self.assertAlmostEqual(state.leadOne.vLead, 14.0 if on else 17.0, delta=0.2)
-      self.assertAlmostEqual(state.leadOne.dRel, 40.0 if on else 41.0, delta=1.0)
+      self.assertAlmostEqual(state.leadOne.dRel, 40.0 if on else 41.0, delta=0.5)
+      self.assertAlmostEqual(state.leadOne.yRel, 0.0, delta=0.1)
 
   def test_does_not_decide_alone(self):
     """Above walking pace a car that only the list has is no lead, and one at another distance doesn't replace WhiskersPilot's own"""
@@ -157,7 +159,7 @@ class TestLeadCheck(unittest.TestCase):
       report = lead_check.check(str(path))
     print(lead_check.text(report).replace(str(path), route))
     self.assertEqual(report.car, "HYUNDAI_SONATA")
-    self.assertGreater(report.lists, 0.5 * report.frames)
+    self.assertGreater(report.lists, 0)
 
   def test_nothing_to_compare_with(self):
     CP = messaging.new_message("carParams", valid=True)

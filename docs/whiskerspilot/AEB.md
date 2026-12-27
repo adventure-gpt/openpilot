@@ -47,6 +47,26 @@ cruise's weak spot with stopped cars. sunnypilot can also press the car's set-sp
 Ruled out: leaving the radar on without holding anything back (two senders), and asking the radar over diagnostics to stop only its cruise
 messages (that command silences all of its messages or none).
 
+## What sunnypilot's branch for CAN FD cars does, and why it can't do that here
+
+The branch is `hkg-canfd-radar-tracks` in sunnypilot's opendbc, read at `f8225388`. It keeps the emergency braking on with openpilot's gas and brake, with
+software only.
+
+- On the cars it is for, newer ones with CAN FD and without Highway Driving Assist 2, the **camera** sends the cruise and the emergency braking, as
+  separate messages. The harness sits between that camera and the car, so panda can hold back the cruise and let the emergency braking (0x160) through.
+  That is one entry less in panda's list. Its author writes that it is only for CAN FD, and that a 2021 Kia K5, a CAN car, is not covered.
+- The 2020 Sonata is a CAN car. It has no 0x160, and its **radar** sends both, on wires that don't pass through the harness. There is nothing for panda to
+  let through. Leaving the message out of our list would change nothing: panda already refuses WhiskersPilot's FCA11 when the radar stays on.
+- Way B above is the same idea for this car, and it is built. It takes the two wires.
+- The branch's radar objects (0x210 to 0x21F and 0x3A5 to 0x3C4) are CAN FD messages too, and its lead on the dash is for CAN FD displays. Ours for this car is
+  [below](#the-distance-on-the-cars-dash).
+
+What this fork took from sunnypilot's work is something else, the list of the car's own camera: [RADAR.md](RADAR.md#the-cars-own-camera-follow-cars-with-the-cars-own-camera).
+
+**For later, with the hardware.** Once the radar stays on, its SCC11 also has the distance and speed of the car that the factory cruise would follow. Way B
+gets that for free on bus 2; the box would have to put it into 0x2AB, as ESCC does. sunnypilot's opendbc#485 reports 0.1 m of difference to the radar's own
+objects. It isn't built: it can't be tried without the hardware, and real ESCC messages are garbled now and then, so they would need a filter.
+
 ## What it costs
 
 Prices from comma's shop on 2026-12-22:
@@ -151,7 +171,8 @@ a close object. To check: one drive on an empty road with it on, watching the da
   `ACCEnable` was 3 throughout; the cause isn't known.
 - No public Sonata log shows `FCA_CmdAct` set. One shows a warning with the brakes made ready (`CF_VSM_Prefill`, `CF_VSM_HBACmd` 3).
 - 0x2AB, as ESCC sends it: 0 FCA_CmdAct, 1-2 FCA11 warning, 3 AEB_CmdAct, 4-5 SCC12 warning, 6 and 7 DecCmdAct from SCC12 and FCA11, 8-15 DecCmd from SCC12,
-  16-18 object valid and status, 24-32 lateral position, 33-43 distance, 44-55 relative speed, 56-63 DecCmd from FCA11. This box sends zeros.
+  16-18 object valid and status, 24-32 lateral position (0.1 m, from -20), 33-43 distance (0.1 m), 44-55 relative speed (0.1 m/s, from -170), 56-63 DecCmd from
+  FCA11. This box sends zeros.
 - Forks with ESCC support copy those fields into WhiskersPilot's SCC12. Cars whose AEB is in SCC12 need that; the Sonata doesn't, so this
   fork only accepts a box on cars with FCA11.
 - Code: `HyundaiFlags.KEEP_RADAR`, `HyundaiSafetyFlags.RADAR_INTERCEPTOR` and `radar_moved_to_camera_side` in

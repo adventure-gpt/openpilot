@@ -46,7 +46,6 @@ class Report:
 def check(path: str) -> Report:
   r = Report(path)
   CP = interfaces[CAR.HYUNDAI_SONATA].get_non_essential_params(CAR.HYUNDAI_SONATA)
-  CP.radarUnavailable = True
   use_camera_objects(CP)
   objects = interfaces[CAR.HYUNDAI_SONATA].RadarInterface(CP)
   radars = [CANParser("hyundai_can_generated", [("SCC11", 50)], bus) for bus in (0, 2)]  # 2: on the camera side of the harness
@@ -61,7 +60,8 @@ def check(path: str) -> Report:
       frames = [(m.logMonoTime, [(c.address, bytes(c.dat), c.src) for c in m.can if len(c.dat) <= 8])]
       for radar in radars:
         radar.update(frames)
-      seen = objects.update(frames) or seen
+      if (data := objects.update(frames)) is not None:
+        seen = data
     elif which == "carState":
       car_state = m.carState
     elif which == "modelV2" and car_state is not None and len(m.modelV2.leadsV3) > 1:
