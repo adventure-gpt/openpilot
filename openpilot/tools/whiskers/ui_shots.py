@@ -131,7 +131,7 @@ def check_research(params: Params, whiskers, shot) -> None:
   assert settings() == (False, False) and params.get_bool("WhiskersCloud"), "back to WhiskersCloud, without driver monitoring"
   params.remove(comma_servers.ACTIVE)  # as manager does
 
-  use("Driver Monitoring with comma")
+  use("Comma Connect")
   assert settings() == (True, True) and policy.comma_uses_chosen(params) == set(policy.COMMA_USES) and not params.get_bool("WhiskersCloud")
   answer(False)  # to the restart
   use("Factory AEB")

@@ -18,7 +18,7 @@ switch of its own below it, and with none of them the main switch is for nothing
 
 Any of them registers the device with comma: that alone tells comma that it runs WhiskersPilot. They start with the next start of WhiskersPilot and
 end at once when turned off, or when driver monitoring is. What happens then is in [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md#commas-servers). The research mode
-Driver Monitoring with comma turns on all of it. No other setting, update or environment variable turns on any. The one download without an ID, comma's operating system, has its own switch, see
+The Comma Connect research mode turns on all of it. No other setting, update or environment variable turns on any. The one download without an ID, comma's operating system, has its own switch, see
 [below](#the-operating-system).
 
 Checked off-car only. Step 11 of [DAY-ZERO.md](DAY-ZERO.md) checks it on the device.
