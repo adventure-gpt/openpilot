@@ -175,6 +175,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // *** the settings in whiskers/features.py, with the same defaults ***
     {"WhiskersMapCurves", {PERSISTENT, BOOL, "0"}},
     {"WhiskersEarlySlowdown", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersFullStop", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersEarlyBraking", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersCurveSpeed", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersLeadRoom", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersKeepSpeed", {PERSISTENT, BOOL, "0"}},
     {"WhiskersSmoothStops", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLearnedSteering", {PERSISTENT, BOOL, "1"}},
     {"WhiskersUnansweredStop", {PERSISTENT, BOOL, "0"}},
