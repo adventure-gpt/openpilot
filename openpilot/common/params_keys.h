@@ -154,7 +154,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersAutoLaneChange", {PERSISTENT, BOOL, "0"}},  // the turn signal alone starts a lane change
     {"WhiskersRouteLaneChange", {PERSISTENT, BOOL, "0"}},  // lane changes for the route
     {"WhiskersTurnSignals", {PERSISTENT, BOOL, "0"}},  // turn signals for the route, or a reminder on cars that don't allow it
-    {"WhiskersTightTurnAngle", {PERSISTENT, INT, "90"}},  // degrees at the steering wheel; tighter turns on the route are announced. 0: off
+    {"WhiskersTightTurnAngle", {PERSISTENT, INT, "135"}},  // degrees at the steering wheel; tighter turns on the route are announced. 0: off
     {"WhiskersStrongBraking", {PERSISTENT, BOOL, "1"}},  // on by default (untested on the car); up to 6 m/s^2 instead of 3.5 when nothing less avoids the car ahead
     {"WhiskersOsDownload", {PERSISTENT, BOOL, "0"}},  // updates may download AGNOS from comma's file server
     {"WhiskersRadarOnCameraSide", {PERSISTENT, BOOL, "0"}},  // only for a rewired radar, see docs/whiskerspilot/AEB.md
@@ -176,11 +176,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersMapCurves", {PERSISTENT, BOOL, "0"}},
     {"WhiskersEarlySlowdown", {PERSISTENT, BOOL, "0"}},
     {"WhiskersSmoothStops", {PERSISTENT, BOOL, "1"}},
-    {"WhiskersLearnedSteering", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLearnedSteering", {PERSISTENT, BOOL, "1"}},
     {"WhiskersUnansweredStop", {PERSISTENT, BOOL, "0"}},
     {"WhiskersDashDistance", {PERSISTENT, BOOL, "0"}},
     {"WhiskersLongFollow", {PERSISTENT, BOOL, "1"}},
-    {"WhiskersSteerLimitSlowdown", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersSteerLimitSlowdown", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSignalPause", {PERSISTENT, INT, "0"}},  // mph
     {"WhiskersSetSpeedButtons", {PERSISTENT, BOOL, "0"}},
     {"WhiskersSteerWhileBraking", {PERSISTENT, BOOL, "0"}},

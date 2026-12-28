@@ -15,7 +15,7 @@ The workflow runs on pushes to the `whiskerspilot-simcar` branch that change `si
 - The simulated car's braking numbers hold up: on stops of cars the fit hadn't seen, the old simple car predicted the speed at least as well as
   the fitted one. The default is unchanged, so the committed scorecard is too. `--car fitted` is there, with the spread between cars.
 - A learned steering model (sunnypilot's) predicts the torque for low-speed curves clearly better than the proportional one. It is in the
-  fork as the setting **Learned Steering** (`WhiskersLearnedSteering`), **off**. Never tried in a car.
+  fork as the setting **Learned Steering** (`WhiskersLearnedSteering`), **on**. Never tried in a car.
 
 ## The fitted car (idea 34)
 

@@ -54,7 +54,7 @@ Over SSH, for example `echo -n "pk.abc" > /data/params/d/MapboxToken`:
 | `NavTilesUrl`, `NavTilesPath` | A PMTiles URL or file |
 | `NavGeocoder` | `auto`, `mapbox`, `photon`, `nominatim` |
 | `WhiskersDrivingModel` | `auto`, `stock`, `knav`, `knav_memory`, `knav_steer`: see [ROUTE-MODELS.md](ROUTE-MODELS.md) |
-| `WhiskersTightTurnAngle` | Degrees at the steering wheel, 45 to 450, default 90. 0 is off. See [Tight turns](#tight-turns) |
+| `WhiskersTightTurnAngle` | Degrees at the steering wheel, 45 to 450, default 135. 0 is off. See [Tight turns](#tight-turns) |
 
 ## How route following works
 

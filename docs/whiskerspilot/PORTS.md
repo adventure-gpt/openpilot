@@ -12,7 +12,7 @@ starts. It lengthens the lead planner's gap only; the driving model's own brakin
 Checked: following distance in upstream's maneuver simulation, and the stopped, slow and cut-in scenarios of `lead_scenarios.py` with Relaxed are no
 worse than without. Car: only to judge the taste.
 
-## Ease off when steering is at its limit (`WhiskersSteerLimitSlowdown`, off)
+## Ease off when steering is at its limit (`WhiskersSteerLimitSlowdown`, on)
 
 From comma's experiment branch [`curve-speed-steering-saturation`](https://github.com/commaai/openpilot/tree/curve-speed-steering-saturation) (MIT,
 `48106a093`), not merged upstream. When torque steering has been at its maximum for 0.4 s and is still behind, the plan gets the same gentle offset as

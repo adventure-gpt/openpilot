@@ -31,7 +31,7 @@ entry in `whiskers/features.py` and Settings, which the architect owns. "Place" 
 | 1 | Wheel button saves a bookmark | `WhiskersWheelBookmark` | on | Drives | S |
 | 2 | Relaxed really follows farther | `WhiskersLongFollow` | on | Driving | S |
 | 3 | Time before shutting down when parked | `WhiskersShutdownHours` | 30 (as today) | Setup | S |
-| 4 | Slow down when steering is at its limit | `WhiskersSteerLimitSlowdown` | off | Driving | S |
+| 4 | Slow down when steering is at its limit | `WhiskersSteerLimitSlowdown` | on | Driving | S |
 | 5 | Pause steering on a turn signal at low speed | `WhiskersSignalPause` | 0 (off) | Driving | S |
 | 6 | Amber path while slowing, striped red for a stop | `WhiskersStopColors` | on | Screen | S |
 | 7 | Steering effort bar | `WhiskersSteeringBar` | on | Screen | S |
