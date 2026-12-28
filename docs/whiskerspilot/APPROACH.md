@@ -49,7 +49,21 @@ so what it asks for counts whichever of them is in charge. At most 2.5 m/s²; mo
 
 ## Before and after, on the logs of those drives
 
-`{before_after}`
+| 15 places where the car came near a stop, medians | Before | With the default settings |
+|---|---|---|
+| Braking starts, before the line | 71 m | 106 m |
+| Hardest braking | 2.4 m/s² | 1.6 m/s² |
+| Speed 50 m and 25 m before the line | 25 and 20 mph | 21 and 15 mph |
+| Stops completely and waits for the gas | 0 (8 never came below 1 mph) | 14. The 15th was a van that turned off: not stopping was right |
+
+| Three whole drives, 77 minutes | Before | Default settings | With Keep Up Speed too |
+|---|---|---|---|
+| More than 2.4 m/s² sideways | 34 s | 21 s | 22 s |
+| Most sideways | 4.0 m/s² | 3.1 m/s² | 3.0 m/s² |
+| More than 4 mph under the set speed | 838 s | **952 s** | 492 s |
+
+**The default settings don't cure driving below the set speed.** They make it a little worse, because curves and stops begin earlier. Keep Up Speed is the part that
+helps, and it is off for the reason below.
 
 The model can't be asked again what it would do at another speed, so this is an estimate: good for when the braking starts and how hard it gets, not for the
 last meter.
@@ -68,14 +82,14 @@ it last, on a road you know, and with a map details file on the 3X: then it also
 Stop signs and lights from the map need a details file on the 3X ([MAP-DETAILS.md](MAP-DETAILS.md)); on 2026-12-28 there was none. Everything here works without it. With
 it, a stop sign makes a slow roll a stop, and Keep Up Speed stays off before anything that may stop you.
 
-For the operator's area, on the PC, with the extracts already in `/root/wp/longfix_data/osm`:
+For the area you drive in, on the PC, from an extract of OpenStreetMap that covers it:
 
 ```
-python openpilot/tools/whiskers/map_details.py nh-ma.osm.pbf --center <latitude>,<longitude> --radius-km 60 --out home.details.sqlite
+python openpilot/tools/whiskers/map_details.py area.osm.pbf --center <latitude>,<longitude> --radius-km 60 --out home.details.sqlite
 python openpilot/tools/whiskers/maps.py install home.details.sqlite --host <3X address>
 ```
 
-Both states in full had taken over 3 GB of memory when the build was stopped, unfinished; a part needs much less.
+Two whole states had taken over 3 GB of memory when the build was stopped, unfinished; a part needs much less.
 
 ## In the log
 

@@ -45,7 +45,8 @@ CURVE_POINTS = 28        # of the plan, 7.7 s
 
 # a complete stop
 # m/s, a plan that comes down to this is a stop. The model plans to roll through many: on the first drives every plan this low, some 20 places, was at a
-# stop sign or the end of a road, and one that stops completely (0.7) came only 8 to 17 m before the line. Corners without a stop are taken at 3 and more
+# red light, a stop sign or the end of a road, and one that stops completely (0.7) came only 8 to 17 m before the line. Corners without a stop are
+# taken at 3 and more
 STOP_PLANNED = 2.0
 STOP_SLOWER = 0.7        # and only if it comes down to this share of the speed, or pulling away slowly would be a stop too
 STOP_PLANNED_MAP = 4.5   # m/s, instead of STOP_PLANNED with a stop sign on the map at that place

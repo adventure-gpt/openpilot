@@ -40,8 +40,8 @@ def bend(v: float, radius: float, distance: float, **kwargs) -> World:
 class Car:
   """A car that follows what it is asked with the Sonata's lag."""
 
-  def __init__(self, v: float, settings: Settings = Settings()):
-    self.rule, self.v, self.a, self.x, self.t = Approach(settings, DT_MDL), v, 0.0, 0.0, 0.0
+  def __init__(self, v: float, settings: Settings | None = None):
+    self.rule, self.v, self.a, self.x, self.t = Approach(settings or Settings(), DT_MDL), v, 0.0, 0.0, 0.0
     self.asked: list[float] = []
 
   def step(self, w: World, planned: float) -> float:

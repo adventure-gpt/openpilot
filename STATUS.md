@@ -1,6 +1,7 @@
 # WhiskersPilot status
 
-Last updated: 2026-12-24. The 3X has arrived, runs WhiskersPilot on the desk, and is updated from the PC. Nothing here has been in a car yet.
+Last updated: 2026-12-28. The 3X runs WhiskersPilot and made its first drives in the Sonata on 2026-12-28. What came of them is below; everything else here was
+written before, and says "not in a car yet" where that was so.
 
 **Next: the car.** Follow [docs/whiskerspilot/DAY-ZERO.md](docs/whiskerspilot/DAY-ZERO.md) from step 3.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
@@ -14,6 +15,16 @@ the same AGNOS 20.8, and its only hardware differences from `release-tizi` are p
 stronger braking and for keeping the radar on. panda's firmware takes its safety code from there. `panda` and every other submodule are
 upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openpilot/selfdrive/ui/whiskers` and
 `openpilot/tools/whiskers`; upstream files carry small hooks marked "WhiskersPilot".
+
+## New on 2026-12-28, on the branch `whiskerspilot-longfix`
+
+From the logs of the first drives (53 miles, 86 minutes engaged, in rain): stops came late and hard, the car rolled through stop signs, took curves fast and followed
+closely. One rule in the planner now owns all of it: a complete stop that waits for the gas pedal, braking when the model first plans to slow down, slower
+curves and more room behind cars, on by default; keeping up speed on clear road, off. **The rule itself has not driven yet.** Causes, numbers and what to try in which
+order: [APPROACH.md](docs/whiskerspilot/APPROACH.md).
+
+Checked on the parked 3X only, because the PC was not free: its own tests, the tests of the features next to it, and the recorded messages through the real planner. **Not yet:**
+the build with scons, the whole test suite, process replay, `sim_drive.py` and the screens. They come before it is merged.
 
 ## New on 2026-12-24
 
@@ -133,6 +144,8 @@ FrogPilot, StarPilot, CarrotPilot). sunnypilot, BluePilot, dragonpilot and IQ.Pi
 
 ## Known limits
 
+- The complete stop only completes stops that the driving model plans. It doesn't look for signs or lights, and can miss one.
+- With its default settings WhiskersPilot still drives slower than the set speed where the model does. Keep Up Speed is for that, and is off until it was tried.
 - The tight turn warning goes by the map: a turn without one can still be too tight, and the lines of parking lots and driveways are often missing.
 - The k-model does not know a route is wrong. Bad directions, new one-way streets or closed roads are the driver's to catch.
 - WhiskersPilot can't see which lanes are for oncoming traffic. Without a nudge it goes left only where the map or the route shows a one-way
