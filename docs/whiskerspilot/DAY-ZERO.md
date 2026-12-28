@@ -79,6 +79,7 @@ Ignition on, parked, brake held:
 - [ ] No "Car Unrecognized" message. If there is one, stop here and copy the logs (step 12).
 - [ ] No warning lights on the dash that weren't there before. A warning about forward safety is **expected** while
       WhiskersPilot longitudinal is on.
+- [ ] Before you drive, half of the screen asks **Where to?**. Tapping the camera's half opens the sidebar, tapping the card doesn't.
 - [ ] The setup card on the home screen names your car.
 - [ ] Settings, Whiskers, Driving, Route Model says **Ready**. Anything else is the reason it isn't; the car still drives on the
       stock model.
@@ -277,6 +278,9 @@ thing per drive, or nobody can tell what did it.
 - [ ] The lane-keeping button on the wheel sets a bookmark. Does the car also switch its own lane keeping?
 - [ ] "Car ahead has left" chimes once when the car in front drives off, and not when it creeps.
 - [ ] Spoken directions come early enough, are clear, and aren't too loud. An alert cuts them off.
+- [ ] "Where to?" stays while you back out, makes room for the road as you pull away, and doesn't come back at a light or in Park. Note it if it goes
+      too early or too late.
+- [ ] Before driving off: Search finds a place over the car's own internet, and Use Phone works away from your home Wi-Fi.
 - [ ] The summary on the home screen after a drive fits what happened.
 - [ ] With a map details file ([MAP-DETAILS.md](MAP-DETAILS.md)): the speed limit fits the signs, and "Stop Ahead" comes when you approach a stop sign too
       fast. It is silent where the map has no sign: never wait for it.
