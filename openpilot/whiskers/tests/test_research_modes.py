@@ -39,7 +39,9 @@ class TestPresets(OpenpilotTestCase):
   def test_what_they_do(self):
     """Driver monitoring, its shadow and comma's servers, after a restart. The gas and brake are the other presets'."""
     expected = {"everyday": (False, False, False), "aeb": (False, False, False), "longitudinal": (False, False, False), "dm": (True, False, False),
-                "comma": (True, False, True), "shadow-dm": (False, True, False)}
+                "comma": (True, False, True), "shadow-dm": (False, True, False), "cloud": (False, False, False),
+                "dm-cloud": (True, False, False), "route-model": (False, False, False), "stock-model": (False, False, False),
+                "lane-changes": (False, False, False), "standard-braking": (False, False, False)}
     assert set(expected) == set(PRESETS)
     for name, modes in expected.items():
       choose(self.params, name)
@@ -50,6 +52,18 @@ class TestPresets(OpenpilotTestCase):
     assert not self.params.get_bool("AlphaLongitudinalEnabled")
     choose(self.params, "longitudinal")
     assert self.params.get_bool("AlphaLongitudinalEnabled")
+    choose(self.params, "route-model")
+    assert self.params.get("WhiskersDrivingModel") == "knav" and self.params.get_bool("NavigationEnabled")
+    choose(self.params, "stock-model")
+    assert self.params.get("WhiskersDrivingModel") == "stock"
+    choose(self.params, "lane-changes")
+    assert self.params.get_bool("WhiskersAutoLaneChange") and self.params.get_bool("WhiskersRouteLaneChange")
+    choose(self.params, "standard-braking")
+    assert not self.params.get_bool("WhiskersStrongBraking")
+    choose(self.params, "cloud")
+    assert self.params.get_bool("WhiskersCloud") and not self.params.get_bool("WhiskersDriverMonitoring")
+    choose(self.params, "dm-cloud")
+    assert self.params.get_bool("WhiskersCloud") and self.params.get_bool("WhiskersDriverMonitoring")
 
   def test_everyday_puts_everything_back(self):
     self.params.put("WhiskersDrivingModel", "knav", block=True)

@@ -21,8 +21,14 @@ python openpilot/tools/whiskers/research.py show
 | Factory AEB | `aeb` | WhiskersPilot's gas and brake off. The car's cruise control, radar and emergency braking work | What the healthy system looks like |
 | WhiskersPilot Gas and Brake | `longitudinal` | WhiskersPilot's gas and brake on. On the usual wiring the radar, and with it the emergency braking, is off | The other half of the comparison |
 | Driver Monitoring, Local | `dm` | Driver monitoring and cabin video on, comma off | What driver monitoring records, without comma |
-| Driver Monitoring with comma | `comma` | Driver monitoring on, comma on, WhiskersCloud off | What a normal device sends to comma |
+| Comma Connect | `comma` | Driver monitoring on, comma on, WhiskersCloud off | What a normal device sends to comma |
 | Shadow Driver Monitoring | `shadow-dm` | Driver monitoring off, but logged; cabin video on; the Stock driving model; comma off | What driver monitoring would have done on your real drives |
+| WhiskersCloud | `cloud` | Driver monitoring off, comma off, WhiskersCloud on | The default path, over Wi-Fi or Webbing LTE |
+| Driver Monitoring + WhiskersCloud | `dm-cloud` | Local driver monitoring on, comma off, WhiskersCloud on | Driver monitoring while drives stay on your own cloud |
+| Route Model | `route-model` | Always use the navigation-conditioned k-model; navigation on | Compare route following with the Stock Model |
+| Stock Model | `stock-model` | Always use the stock 1.0 model, even with a destination | Baseline for Route Model |
+| Lane Changes | `lane-changes` | Lane changes on the turn signal and for the route | Test the lane-change features together |
+| Standard Braking | `standard-braking` | Stronger Emergency Braking off | Compare with the default stronger braking |
 
 - A mode can only be changed while parked, and applies from the next drive. The mode with comma needs a restart, which the screen offers.
 - A mode only touches the settings in its row. Everything else can be combined with it: the recording has what was really set.

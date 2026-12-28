@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
-from openpilot.whiskers.models import STOCK
+from openpilot.whiskers.models import KNAV, STOCK
 from openpilot.whiskers.policy import COMMA_USES
 
 PRESET, SAVED = "WhiskersResearch", "WhiskersResearchSaved"
@@ -34,9 +34,28 @@ PRESETS: dict[str, Preset] = {
                          {"AlphaLongitudinalEnabled": True}),
   "dm": Preset("Driver Monitoring, Local", "The standard driver monitoring, with the cabin camera's video. Nothing goes to comma.",
                {"WhiskersDriverMonitoring": True, "RecordFront": True, "WhiskersShadowDm": False, "WhiskersCommaServers": False}),
-  "comma": Preset("Driver Monitoring with comma",
-                  "The standard driver monitoring, connected to comma's servers. Drives go to comma instead of WhiskersCloud.",
+  "comma": Preset("Comma Connect",
+                  "Driver monitoring on and comma's servers on for account, drives and remote. Drives go to comma instead of WhiskersCloud.",
                   {"WhiskersDriverMonitoring": True, "WhiskersShadowDm": False, "WhiskersCommaServers": True, "WhiskersCloud": False} | EVERY_USE),
+  "cloud": Preset("WhiskersCloud",
+                  "Your own cloud, with driver monitoring and comma off. Tests the default path over Wi-Fi or Webbing LTE.",
+                  {"WhiskersDriverMonitoring": False, "WhiskersShadowDm": False, "WhiskersCommaServers": False, "WhiskersCloud": True}),
+  "dm-cloud": Preset("Driver Monitoring + WhiskersCloud",
+                     "Local driver monitoring on, comma off, and drives to WhiskersCloud.",
+                     {"WhiskersDriverMonitoring": True, "RecordFront": True, "WhiskersShadowDm": False, "WhiskersCommaServers": False,
+                      "WhiskersCloud": True}),
+  "route-model": Preset("Route Model",
+                        "Always use the navigation-conditioned k-model. Set a destination to test route following; compare with Stock Model.",
+                        {"WhiskersDrivingModel": KNAV, "NavigationEnabled": True}),
+  "stock-model": Preset("Stock Model",
+                        "Always use the stock 1.0 model, even with a destination; compare with Route Model.",
+                        {"WhiskersDrivingModel": STOCK}),
+  "lane-changes": Preset("Lane Changes",
+                         "Lane changes on the turn signal and for the route.",
+                         {"WhiskersAutoLaneChange": True, "WhiskersRouteLaneChange": True}),
+  "standard-braking": Preset("Standard Braking",
+                             "Stronger Emergency Braking off; compare with the default.",
+                             {"WhiskersStrongBraking": False}),
   "shadow-dm": Preset("Shadow Driver Monitoring", "Driver monitoring stays off. What it would have seen and done is only logged.",
                       {"WhiskersDriverMonitoring": False, "WhiskersShadowDm": True, "RecordFront": True, "WhiskersDrivingModel": STOCK,
                        "WhiskersCommaServers": False}),
