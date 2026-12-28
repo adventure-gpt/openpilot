@@ -17,6 +17,8 @@ const ICONS = {
   refresh: "M20 5v5h-5M19.400 10A8 8 0 1 0 20 13", full: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
   sound: "M4 10v4h3l5 4V6L7 10zM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11", mute: "M4 10v4h3l5 4V6L7 10zM16 10l4 4M20 10l-4 4",
   grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", list: "M4 6h16M4 12h16M4 18h16", next: "M9 5l7 7-7 7",
+  single: "M3 6h18v12H3z", pip: "M3 5h18v14H3zM13 12h6v5h-6z", side: "M3 6h8v12H3zM13 6h8v12h-8z", edit: "M5 19h4L19 9l-4-4L5 15z", check: "M5 12l5 5 9-10", undo: "M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-3",
+  pc: "M3 5h18v11H3zM9 20h6M12 16v4",
   keys: "M3 6h18v12H3zM7 10v0M11 10v0M15 10v0M18 14v0M6 14v0M9 14h6",
   key: "M15 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM3 20c.700-3.400 3.800-5.500 8-5.500M18 12.500a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5zM18 17.500V22M18 20h2",
 };
@@ -50,6 +52,7 @@ const long = (s) => {
 const bytes = (n) => n >= 1e9 ? (n / 1e9).toFixed(n % 1e9 ? 1 : 0) + " GB" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + " MB" : Math.ceil(n / 1e3) + " kB";
 const count = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
 const local = (t, how) => new Date(t * 1000).toLocaleString(undefined, how);
+const named = (d) => d.time ? dated(d.time) : d.added ? "Added " + dated(d.added) : "Unknown date";  // the 3X hadn't got the time yet
 const dated = (t) => t ? local(t, {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}) : "Unknown date";
 const hour = (t) => t ? local(t, {hour: "numeric", minute: "2-digit"}) : "Unknown time";
 const words = (key) => String(key).replace(/^Whiskers/, "").replace(/([a-z\d])([A-Z])/g, "$1 $2").toLowerCase().replace(/^./, (c) => c.toUpperCase())
@@ -241,7 +244,7 @@ function question({title, text, action, danger, value}) {
 
 const SHORTCUTS = [["Drives", [["/", "Search"], ["← ↑ ↓ →", "From drive to drive"], ["Enter", "Open"]]],
   ["One drive", [["Space", "Play or pause"], ["← →", "5 seconds"], ["J L", "10 seconds"], ["P N", "Previous or next mark"], ["Shift+P Shift+N", "Previous or next drive"],
-    ["F", "Full screen"], ["M", "Sound"], ["S", "Keep"]]]];
+    [", .", "One picture back or ahead"], ["1 2 3", "Road, wide or cabin camera"], ["V", "Layout"], ["C", "Save a video"], ["F", "Full screen"], ["M", "Sound"], ["S", "Keep"]]]];
 
 function shortcuts() {
   if (document.querySelector("dialog[open]")) return;
@@ -326,6 +329,7 @@ async function listed(alive, draw) {
 
 function card(d) {
   const job = waiting(d.drive), kept = job && !job.remove ? job.keep : d.keep, going = job && job.remove;
+  const coming = (memory.get("/api/drives")?.answer.arriving || {})[d.drive];
   const by = share(d), marks = {red: 0, amber: 0, "": 0};
   for (const [kind, n] of Object.entries(d.kinds || {})) marks[kindColor(kind)] += n;
   const picture = d.video ? el("img", {src: "/thumb/" + d.drive + ".jpg", alt: "", loading: "lazy", width: 526, height: 330,
@@ -333,13 +337,13 @@ function card(d) {
   const tag = (text, color) => el("em", {class: "tag " + (color || "")}, text);
   return el("a", {class: "drive" + (going ? " going" : ""), href: "#/drive/" + d.drive},
     el("div", {class: "picture"}, picture, el("span", {class: "length"}, clock(d.seconds)),
-      kept ? el("span", {class: "kept"}, icon("star"), el("span", {}, "Kept")) : null),
+      kept ? el("span", {class: "kept", title: d.saved ? "Kept, and saved on your PC" : "Kept"}, icon("star"), el("span", {}, d.saved ? "Kept, on your PC" : "Kept")) : null),
     el("div", {class: "about"},
-      el("span", {class: "when"}, day(d.time, true)), el("b", {}, hour(d.time)),
+      el("span", {class: "when"}, d.time ? day(d.time, true) + (d.title ? ", " + hour(d.time) : "") : "Added " + day(d.added, true)), el("b", {}, d.title || hour(d.time || d.added)),
       el("span", {class: "soft"}, d.meters > 0 ? distance(d.meters) + " · " + long(d.seconds) : long(d.seconds) + " · " + bytes(d.size)),
       by === null ? null : [el("span", {class: "by"}, by + "% by WhiskersPilot"), meter(by / 100, by + "% of the way by WhiskersPilot")],
       el("span", {class: "tags"}, going ? tag(job.problem ? "Not deleted" : "Being deleted", "red") : [
-        marks.red ? tag(count(marks.red, "alert"), "red") : null, marks.amber ? tag(count(marks.amber, "warning"), "amber") : null,
+        coming ? tag("Arriving, " + Math.floor(100 * coming[0] / Math.max(1, coming[1])) + "%") : null, marks.red ? tag(count(marks.red, "alert"), "red") : null, marks.amber ? tag(count(marks.amber, "warning"), "amber") : null,
         marks[""] ? tag(count(marks[""], "mark")) : null, d.report ? tag("Report") : null]),
       el("span", {class: "size muted"}, bytes(d.size))));
 }
@@ -350,7 +354,7 @@ const ORDER = {newest: ["Newest first"], oldest: ["Oldest first"], longest: ["Lo
 
 function chosen(drives) {
   const wanted = looks.text.toLowerCase().split(/\s+/).filter(Boolean);
-  const text = (d) => [d.drive, day(d.time), d.time ? local(d.time, {weekday: "long", month: "long", day: "numeric", year: "numeric"}) : "", dated(d.time),
+  const text = (d) => [d.drive, d.title, d.note, day(d.time), d.time ? local(d.time, {weekday: "long", month: "long", day: "numeric", year: "numeric"}) : "", dated(d.time),
     ...Object.keys(d.kinds || {}).map(kindName)].join(" ").toLowerCase();
   const found = drives.filter(ONLY[looks.only][1]).filter((d) => !wanted.length || wanted.every((w) => text(d).includes(w)));
   const by = ORDER[looks.order][1];
@@ -371,6 +375,7 @@ async function home(alive) {
       again();
     }}, icon(picture))));
   const tools = el("div", {class: "tools"}, el("label", {class: "search"}, icon("search"), search, el("kbd", {"aria-hidden": "true"}, "/")), only, order, view);
+  const opens = new Set();
   let data = null, drawn = "";
 
   function choose(key) {
@@ -389,7 +394,15 @@ async function home(alive) {
       const name = ORDER[looks.order][1] ? "" : d.time ? local(d.time, {month: "long", year: "numeric"}) : "Unknown date";
       groups.set(name, [...(groups.get(name) || []), d]);
     }
-    fill(results, found.length ? [...groups].map(([name, drives]) => el("section", {}, groups.size > 1 ? el("h2", {class: "day"}, name) : null, el("div", {class: "drives" + (looks.view === "list" ? " list" : "")}, drives.map(card)))) :
+    const grid = (drives) => el("div", {class: "drives" + (looks.view === "list" ? " list" : "")}, drives.map(card));
+    const brief = (d) => d.seconds < 200 && d.meters === 0 && !d.keep && !d.marks && !d.title;  // it only stood there with the car on
+    fill(results, found.length ? [...groups].map(([name, drives]) => {
+      const some = found.length > 3 && !looks.text && looks.only === "all" && !ORDER[looks.order][1] ? drives.filter(brief) : [], rest = drives.filter((d) => !some.includes(d));
+      const folded = some.length ? el("details", {class: "parked", open: opens.has(name) || some.some((d) => d.drive === opened) ? "" : null,
+        ontoggle: (event) => { opens[event.target.open ? "add" : "delete"](name); }},
+      el("summary", {}, count(some.length, "short recording") + " without driving"), grid(some)) : null;
+      return el("section", {}, groups.size > 1 ? el("h2", {class: "day"}, name) : null, rest.length ? grid(rest) : null, folded);
+    }) :
       el("div", {class: "nothing small"}, el("h2", {}, "No drive matches"),
         el("button", {onclick: () => { looks.text = search.value = ""; choose("all"); }}, "Show all drives")));
     if (focused) results.querySelector('[href="' + focused + '"]')?.focus({preventScroll: true});
@@ -420,7 +433,7 @@ async function home(alive) {
     fill(strip, el("a", {class: "strip", href: "#/status"}, el("i", {class: "dot" + (device.seen && data.now - device.seen < 86400 ? " green" : " grey")}),
       el("span", {}, device.seen ? "3X seen " + ago(device.seen, data.now) : "The 3X hasn't called yet"),
       el("span", {class: "muted"}, device.waiting ? count(device.waiting, "file") + " waiting" : device.seen ? "All sent" : "")));
-    const now = JSON.stringify([drives, line]);
+    const now = JSON.stringify([drives, line, data.arriving]);
     if (now === drawn) return;
     drawn = now;
     if (drives.length) {
@@ -432,6 +445,7 @@ async function home(alive) {
     } else {
       show(el("div", {class: "overview"}, title, strip), el("div", {class: "nothing"}, el("img", {class: "wide", src: "/assets/driving.webp", alt: "", width: 1024, height: 774}), el("h2", {}, "No drives yet"),
         el("p", {class: "soft"}, "The 3X sends each drive once the car is parked. There is nothing to do here."),
+        data.trash ? el("a", {class: "button", href: "#/status"}, "Recently deleted") : null,
         el("p", {class: "muted"}, "If one is missing, look on the 3X: Settings, Whiskers, Drives, Your Own Cloud.")));
     }
   });
@@ -440,7 +454,7 @@ async function home(alive) {
 // *** one drive ***
 
 // the drive's own track, if the record or report has one: a line on a plain card, no map service involved
-function track(points) {
+function track(points, box) {
   const good = (Array.isArray(points) ? points : []).filter((p) => Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]));
   if (good.length < 2) return null;
   const k = Math.cos(good[0][0] * Math.PI / 180);
@@ -450,184 +464,21 @@ function track(points) {
   const at = xy.map(([x, y]) => [(x - minX) / span * 1000, (y - minY) / span * 1000]);
   const width = (Math.max(...xs) - minX) / span * 1000, height = (Math.max(...ys) - minY) / span * 1000;
   const first = at[0], last = at[at.length - 1];
+  const car = el("circle", {class: "car", r: 26, cx: first[0], cy: first[1]});
+  box?.addEventListener("moved", (event) => {
+    if (!event.detail) return;
+    const [, lat, lon] = event.detail;
+    car.setAttribute("cx", (lon * k - minX) / span * 1000);
+    car.setAttribute("cy", (-lat - minY) / span * 1000);
+  });
   const end = (p, color) => el("circle", {cx: p[0], cy: p[1], r: 22, fill: color});
   return [el("svg", {class: "track", viewBox: [-60, -60, width + 120, height + 120].join(" "), preserveAspectRatio: "xMidYMid meet", role: "img",
     "aria-label": "The way that was driven"},
   el("defs", {}, el("linearGradient", {id: "way", gradientUnits: "userSpaceOnUse", x1: first[0], y1: first[1], x2: last[0], y2: last[1]},
     el("stop", {offset: 0, "stop-color": "#22d3ee"}), el("stop", {offset: 1, "stop-color": "#ec3cc4"}))),
   el("polyline", {points: at.map((p) => p.join(",")).join(" "), fill: "none", stroke: "url(#way)", "stroke-width": 4, "vector-effect": "non-scaling-stroke",
-    "stroke-linejoin": "round", "stroke-linecap": "round"}), end(first, "#22d3ee"), end(last, "#ec3cc4")),
+    "stroke-linejoin": "round", "stroke-linecap": "round"}), end(first, "#22d3ee"), end(last, "#ec3cc4"), car),
   el("p", {class: "ends"}, el("span", {}, el("i", {class: "dot"}), "Start"), el("span", {}, el("i", {class: "dot magenta"}), "End"))];
-}
-
-function player(d) {
-  const minutes = Object.keys(d.durations).map(Number).filter((m) => d.durations[m] > 0).sort((a, b) => a - b);
-  const marks = (Array.isArray(d.record.marks) ? d.record.marks : []).map((m) => ({
-    kind: m.kind, at: Number.isFinite(m.seconds) ? m.seconds : (m.segment || 0) * 60, value: m.value, detail: m.detail})).sort((a, b) => a.at - b.at);
-  const total = Math.max(d.seconds, 1, ...marks.map((m) => m.at));
-  const percent = (s) => Math.min(100, Math.max(0, 100 * s / total)) + "%";
-  let current = null, position = 0, dragging = false, rows = [];
-
-  const tool = (name, label, act) => el("button", {class: "tool", "aria-label": label, title: label, onclick: act}, icon(name));
-  const video = el("video", {playsinline: "", preload: "metadata", poster: "/thumb/" + d.drive + ".jpg", tabindex: "-1"});
-  video.muted = true;
-  const big = el("button", {class: "big", "aria-label": "Play", onclick: () => toggle()}, icon("play"));
-  const trouble = el("div", {class: "trouble", hidden: ""}, el("p", {}), el("button", {onclick: () => { const s = position; current = null; seek(s, true); }}, "Try again"));
-  const stage = el("div", {class: "stage"}, video, el("i", {class: "spinner"}), big, trouble);
-  const play = tool("play", "Play", () => toggle());
-  const bubble = el("span", {class: "bubble", hidden: ""});
-  const sound = tool("mute", "Sound on", () => { video.muted = !video.muted; });
-  const speed = el("button", {class: "tool text", "aria-label": "Speed, now 1", onclick: () => {
-    const all = [1, 2, 4, 0.5];
-    video.playbackRate = video.defaultPlaybackRate = all[(all.indexOf(video.playbackRate) + 1) % all.length];
-  }}, "1×");
-  const full = tool("full", "Full screen", () => {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else if (box.requestFullscreen) box.requestFullscreen().catch(() => {});
-    else video.webkitEnterFullscreen?.();  // an iPhone only does this with the video itself
-  });
-  const time = el("span", {class: "time"}), now = el("div", {class: "now"});
-  const save = el("a", {class: "button", download: ""}, icon("down"), "Save minute");
-
-  function load(minute, offset, start) {
-    trouble.hidden = true;
-    if (current !== minute) {
-      current = minute;
-      stage.classList.add("busy");
-      video.src = save.href = "/video/" + d.drive + "/" + minute + ".mp4";
-      save.download = d.drive + "--" + minute + ".mp4";
-      video.addEventListener("loadedmetadata", () => { if (current === minute && offset) video.currentTime = offset; }, {once: true});
-    } else {
-      video.currentTime = offset;
-    }
-    if (start) video.play().catch(() => {});  // right in the tap: later an iPhone wouldn't allow it
-  }
-  function place(s) {
-    position = s;
-    now.style.left = percent(s);
-    time.textContent = clock(s) + " / " + clock(total);
-    slider.setAttribute("aria-valuenow", Math.round(s));
-    slider.setAttribute("aria-valuetext", clock(s));
-    const near = marks.findLastIndex?.((m) => m.at - 3.1 <= s && s < m.at + 10) ?? -1;  // the mark that is being looked at
-    rows.forEach((row, i) => { if (row.hasAttribute("aria-current") !== (i === near)) row.toggleAttribute("aria-current", i === near); });
-  }
-  function seek(s, start) {
-    s = Math.min(total, Math.max(0, s));
-    place(s);
-    if (!minutes.length) return;
-    const minute = minutes.filter((m) => m * 60 <= s).pop() ?? minutes[0];
-    load(minute, Math.min(Math.max(0, s - minute * 60), Math.max(0, d.durations[minute] - 0.1)), start);
-  }
-  function toggle() {
-    if (!video.paused) video.pause();
-    else if (video.ended) seek(0, true);
-    else video.play().catch(() => {});
-  }
-  function playing() {
-    const on = !video.paused;
-    stage.classList.toggle("on", on);
-    fill(play, icon(on ? "pause" : "play"));
-    for (const button of [play, big]) button.setAttribute("aria-label", on ? "Pause" : "Play");
-    play.title = (on ? "Pause" : "Play") + " (Space)";
-  }
-
-  // a finger on the line: near a mark it means the mark, and the video starts a little before it
-  const slider = el("div", {class: "timeline", role: "slider", tabindex: "0", "aria-label": "Position in the drive", "aria-valuemin": 0, "aria-valuemax": Math.round(total)},
-    el("div", {class: "whole"}));
-  const under = (event) => {
-    const area = slider.getBoundingClientRect();
-    return Math.min(total, Math.max(0, total * (event.clientX - area.left) / area.width));
-  };
-  const closest = (s) => marks.filter((m) => Math.abs(m.at - s) < total * 7 / slider.clientWidth).sort((a, b) => Math.abs(a.at - s) - Math.abs(b.at - s))[0];
-  slider.addEventListener("pointermove", (event) => {  // a mouse gets told what is there before it clicks
-    if (event.pointerType !== "mouse") return;
-    const s = under(event), near = closest(s);
-    bubble.textContent = clock(near ? near.at : s) + (near ? "  " + kindName(near.kind) : "");
-    bubble.hidden = false;
-    const half = bubble.offsetWidth / 2, x = event.clientX - slider.getBoundingClientRect().left;
-    bubble.style.left = Math.max(half - 12, Math.min(slider.clientWidth - half + 12, x)) + "px";
-  });
-  slider.addEventListener("pointerleave", () => { bubble.hidden = true; });
-  slider.addEventListener("pointerdown", (event) => { dragging = true; slider.setPointerCapture(event.pointerId); place(under(event)); });
-  slider.addEventListener("pointermove", (event) => { if (dragging) place(under(event)); });
-  slider.addEventListener("pointercancel", () => { dragging = false; });
-  slider.addEventListener("pointerup", (event) => {
-    if (!dragging) return;
-    dragging = false;
-    const s = under(event), near = closest(s);
-    seek(near ? near.at - 3 : s, true);
-  });
-  slider.addEventListener("keydown", (event) => {
-    const step = {ArrowLeft: -5, ArrowRight: 5, PageDown: -60, PageUp: 60, Home: -total, End: total}[event.key];
-    if (step) seek(position + step, !video.paused);
-    else if (event.key === " " || event.key === "Enter") toggle();
-    else return;
-    event.preventDefault();
-  });
-  for (const m of minutes) {
-    const have = el("div", {class: "have"});
-    have.style.left = percent(m * 60);
-    have.style.width = percent(d.durations[m]);
-    slider.append(have);
-  }
-  for (const m of marks) {
-    const tick = el("i", {class: "mark " + kindColor(m.kind)});
-    tick.style.left = percent(m.at);
-    slider.append(tick);
-  }
-  slider.append(now, bubble);
-
-  const box = el("div", {class: "player"}, stage, slider, el("div", {class: "controls"}, play, tool("rewind", "Back 10 seconds", () => seek(position - 10, !video.paused)),
-    tool("forward", "Ahead 10 seconds", () => seek(position + 10, !video.paused)), time, speed, sound,
-    el("button", {class: "tool shortcuts", "aria-label": "Keyboard shortcuts", title: "Keyboard shortcuts (?)", onclick: shortcuts}, icon("keys")), full));
-  video.addEventListener("click", toggle);
-  video.addEventListener("dblclick", () => full.click());
-  for (const event of ["play", "pause", "ended"]) video.addEventListener(event, playing);
-  video.addEventListener("waiting", () => stage.classList.add("busy"));
-  for (const event of ["playing", "canplay", "loadeddata"]) video.addEventListener(event, () => stage.classList.remove("busy"));
-  video.addEventListener("timeupdate", () => { if (!dragging && !video.seeking && video.readyState > 1) place(current * 60 + video.currentTime); });
-  video.addEventListener("ratechange", () => {
-    speed.textContent = String(video.playbackRate).replace("0.5", "½") + "×";
-    speed.setAttribute("aria-label", "Speed, now " + video.playbackRate);
-  });
-  video.addEventListener("volumechange", () => {
-    fill(sound, icon(video.muted ? "mute" : "sound"));
-    sound.setAttribute("aria-label", video.muted ? "Sound on" : "Sound off");
-    sound.title = (video.muted ? "Sound on" : "Sound off") + " (M)";
-  });
-  video.addEventListener("ended", () => { const next = minutes.find((m) => m > current); if (next !== undefined) load(next, 0, true); });
-  video.addEventListener("error", async () => {
-    if (!video.getAttribute("src")) return;  // the page was left
-    stage.classList.remove("busy");
-    trouble.firstChild.textContent = "The video can't be played right now.";
-    trouble.hidden = false;
-    playing();
-    await reach("/api/session").catch(() => { trouble.firstChild.textContent = "The video needs a connection."; });
-  });
-  place(0);
-  playing();
-  sound.title = "Sound on (M)";
-  if (minutes.length) load(minutes[0], 0, false);
-
-  rows = marks.map((m) => el("button", {class: "row", disabled: minutes.length ? null : "", onclick: () => { seek(m.at - 3, true); box.scrollIntoView({block: "center", behavior: "smooth"}); }},
-    el("i", {class: "dot " + kindColor(m.kind)}),
-    el("span", {class: "grow"}, kindName(m.kind) + (m.kind === "hardBraking" && m.value ? " (" + m.value.toFixed(1) + " m/s²)" : ""),
-      m.detail ? el("small", {}, m.kind === "modeChanged" ? changes(m.detail) : m.detail) : null),
-    el("span", {class: "muted"}, clock(m.at))));
-  function keys(key) {
-    if (!minutes.length) return false;
-    const mark = key === "n" ? marks.find((m) => m.at - 3 > position + 0.5) : key === "p" ? marks.findLast?.((m) => m.at - 3 < position - 2) : null;
-    if (key === " " || key === "k") toggle();
-    else if (key === "ArrowLeft" || key === "ArrowRight") seek(position + (key === "ArrowLeft" ? -5 : 5), !video.paused);
-    else if (key === "j" || key === "l") seek(position + (key === "j" ? -10 : 10), !video.paused);
-    else if (key === "m") sound.click();
-    else if (key === "f") full.click();
-    else if (key === "n" || key === "p") { if (mark) seek(mark.at - 3, !video.paused); }
-    else return false;
-    return true;
-  }
-  return {box: minutes.length ? box : el("div", {class: "stage"}, el("p", {class: "without"}, "No video of this drive here")), save: minutes.length ? save : null, marks: rows, keys,
-    stop: () => { video.pause(); video.removeAttribute("src"); video.load(); }};
 }
 
 function files(d) {
@@ -639,7 +490,7 @@ function files(d) {
     if (second === undefined) whole.push(one);
     else minutes.set(Number(first), [...(minutes.get(Number(first)) || []), one]);
   }
-  for (const [m, links] of minutes) if (d.durations[m] > 0) links.unshift(link("/video/" + d.drive + "/" + m + ".mp4", "Video for a phone", "MP4"));
+  for (const [m, links] of minutes) if (d.durations[m] > 0) links.unshift(link("/save/" + d.drive + ".mp4?download=1&from=" + m * 60 + "&to=" + (m * 60 + 60), "Video for a phone", "MP4"));
   const group = (title, links) => el("details", {class: "fold"}, el("summary", {}, title, el("span", {class: "muted"}, count(links.length, "file"))), el("div", {class: "files"}, links));
   return [whole.length ? el("div", {class: "files"}, whole) : null, [...minutes.keys()].sort((a, b) => a - b).map((m) => group("Minute " + (m + 1), minutes.get(m)))];
 }
@@ -661,6 +512,28 @@ function reportRows(value, name = "", deep = 0) {
   if (Array.isArray(value)) return [[name, value.length && value.length < 12 && value.every((v) => typeof v !== "object") ? value.map(plain).join(", ") : count(value.length, "entry", "entries")]];
   if (value && typeof value === "object") return deep > 2 ? [] : Object.entries(value).flatMap(([k, v]) => reportRows(v, (name ? name + ", " : "") + words(k), deep + 1));
   return [[name, typeof value === "number" ? String(Math.round(value * 100) / 100) : plain(value)]];
+}
+
+// what there is of each camera, in minutes
+function available(d) {
+  const all = Object.keys(d.durations).length, part = (n) => n >= all ? "All" : n ? n + " of " + all + " min" : null;
+  const rows = Object.entries(d.views || {}).map(([view, n]) => [VIEWS[view], [["Original", n.original], ["HD copy", n.hd], [view === "road" ? "Small, with sound" : "Small", n.sd]]
+    .map(([name, minutes]) => part(minutes) && name + ": " + part(minutes).toLowerCase()).filter(Boolean).join(", ") || (d.stripped ? "Not here anymore" : "Not sent")]);
+  return all ? el("details", {class: "panel fold"}, el("summary", {}, "Cameras"), facts(rows),
+    d.originals ? el("p", {class: "muted"}, "HD copies are made after a drive arrives, the newest first. Originals make room when it is needed, those of kept drives only once they are on your PC.") : null) : null;
+}
+
+function about_(d) {
+  return new Promise((done) => {
+    const title = el("input", {id: "title", maxlength: 80, value: d.title || "", autocomplete: "off"}), note = el("textarea", {id: "note", maxlength: 500, rows: 4}, d.note || "");
+    const box = el("dialog", {"aria-labelledby": "about", onclick: (event) => { if (event.target === box) box.close(""); }, onclose: () => {
+      box.remove();
+      done(box.returnValue === "yes" ? {title: title.value.trim(), note: note.value.trim()} : null);
+    }}, el("form", {class: "inside form", onsubmit: (event) => { event.preventDefault(); box.close("yes"); }}, el("h2", {id: "about"}, "Name and note"), el("label", {for: "title"}, "Name"), title,
+      el("label", {for: "note"}, "Note"), note, el("div", {class: "actions"}, el("button", {type: "button", onclick: () => box.close("")}, "Cancel"), el("button", {class: "main", type: "submit"}, "Save"))));
+    document.body.append(box);
+    box.showModal();
+  });
 }
 
 async function drive(alive, name) {
@@ -691,11 +564,29 @@ async function drive(alive, name) {
     if (waiting(name) && !connected) toast("Saved when there is a connection.");
   }});
   const remove = el("button", {class: "danger", onclick: async () => {
-    if (!await question({title: "Delete this drive?", text: "It goes from the cloud for good. The 3X keeps its own copy, and won't send it again.", action: "Delete", danger: true})) return;
+    if (!await question({title: "Delete this drive?", text: "It can be brought back for a week, under Status. The 3X keeps its own copy, and won't send it again." + (d.saved ? " The copy on your PC stays." : ""), action: "Delete", danger: true})) return;
     change({drive: name, remove: true});
     location.hash = "#/";
   }}, icon("trash"), "Delete");
-  const undo = el("div", {});
+  const undo = el("div", {}), title = el("h1", {}), edit = el("button", {class: "tool", "aria-label": "Name and note", title: "Name and note", onclick: async () => {
+    const said = await about_(d);
+    if (!said) return;
+    try {
+      await post("/api/drives/" + name + "/about", said);
+      Object.assign(d, said);
+      const listed_ = memory.get("/api/drives")?.answer.drives.find((other) => other.drive === name);
+      if (listed_) Object.assign(listed_, said);
+      naming();
+    } catch (error) { toast(error instanceof Offline ? "No connection, so the name isn't saved." : error.message); }
+  }}, icon("edit"));
+  const moment = el("p", {class: "soft"}), note = el("p", {class: "note"});
+  const naming = () => {
+    title.textContent = d.title || (d.time ? day(d.time) : "Added " + day(d.added));
+    moment.textContent = d.title ? named(d) : hour(d.time || d.added);
+    note.textContent = d.note || "";
+    note.hidden = !d.note;
+  };
+  naming();
   here.redraw = () => {
     const job = waiting(name), on = job && !job.remove ? job.keep : d.keep;
     fill(keep, icon("star"), on ? "Kept" : "Keep");
@@ -728,23 +619,25 @@ async function drive(alive, name) {
     return true;
   };
 
-  const by = share(driven), map = track(record.track || (d.reportData || {}).track);
+  const by = share(driven), map = el("div", {}), drawMap = (points) => { const drawn = track(points, p.box); if (drawn) fill(map, panel("Track", drawn)); };
+  drawMap(record.track || (d.reportData || {}).track);
+  p.box.addEventListener("story", (event) => { if (event.detail.places.length > 1) drawMap(event.detail.places.map((q) => q.slice(1))); });
   const tile = (value, label, more) => el("div", {class: "tile"}, el("b", {}, value), el("span", {}, label), more);
   show(
     undo,
-    el("div", {class: "crumbs"}, el("a", {class: "back", href: "#/"}, icon("back"), "All drives"), beside, heading(day(d.time), hour(d.time))),
+    el("div", {class: "crumbs"}, el("a", {class: "back", href: "#/"}, icon("back"), "All drives"), beside, el("div", {class: "heading"}, el("div", {}, title, moment), edit)),
     el("div", {class: "columns"},
-      el("div", {}, p.box, el("div", {class: "actions"}, keep, p.save, remove),
+      el("div", {}, p.box, el("div", {class: "actions"}, keep, p.save, remove), note,
         el("div", {class: "tiles"}, driven.meters > 0 ? tile(distance(driven.meters), "driven") : null, tile(long(d.seconds), "long"),
           by === null ? null : tile(by + "%", "by WhiskersPilot", meter(by / 100, by + "%")), Number.isFinite(driven.stops) ? tile(driven.stops, driven.stops === 1 ? "stop" : "stops") : null),
-        map ? panel("Track", map) : null),
+        map),
       el("div", {},
         panel(p.marks.length ? count(p.marks.length, "mark") : "No marks", p.marks.length ? el("div", {class: "rows marks"}, p.marks) :
           el("p", {class: "soft"}, "Bookmarks, warnings and hard braking would be listed here.")),
         panel("About", facts([["Gas and brake", mode.openpilotLongitudinal === undefined ? null : mode.openpilotLongitudinal ? "WhiskersPilot" : "The car's own cruise control"],
           ["Car", carName(about.car)], ["Version", [about.forkVersion, (about.commit || "").slice(0, 9)].filter(Boolean).join(", ")],
-          ["Size here", bytes(d.size)], ["Drive", el("code", {}, d.drive)]])),
-        settings(mode))),
+          ["Size here", bytes(d.size)], ["On your PC", d.saved ? "Yes, checked" : d.keep ? d.saving ? "Being saved" : "Not yet" : null], ["Drive", el("code", {}, d.drive)]])),
+        available(d), settings(mode))),
     d.files["report.html"] ? panel("Drive report", el("iframe", {src: "/report/" + name, sandbox: "", title: "Drive report", loading: "lazy"})) :
       d.files["report.json"] ? panel("Drive report", facts(reportRows(d.reportData).slice(0, 80))) : null,
     panel("Files", files(d)));
@@ -754,13 +647,43 @@ async function drive(alive, name) {
 
 const installed = () => navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
 
+function happened(e) {
+  const which = e.time ? "the drive of " + dated(e.time) : e.drive ? "a drive" : "";
+  const what = {originals: "full-size videos", uncopied: "full-size videos", hd: "HD copies", logs: "full logs"}[e.what];
+  return ({arrived: "Received " + which, kept: "You keep " + which, unkept: "No longer kept: " + which, deleted: "Deleted " + which, restored: "Brought back " + which,
+    pruned: "Made room: " + which + " is gone", emptied: "A deleted drive is gone for good", saved: "Saved on your PC: " + which, damaged: "A damaged file in " + which + " is asked for again",
+    cleaned: "Made room: " + bytes(e.bytes || 0) + " of " + what + " from " + which})[e.kind] || e.kind;
+}
+
 async function statusPage(alive) {
   show(heading("Status"), el("div", {class: "waiting", role: "status", "aria-label": "Loading"}, [1, 2].map(() => el("i", {}))));
+  const room = el("div", {}), doings = panel("Activity", el("p", {class: "muted"}, "Loading")), bin = el("div", {}), health = el("div", {});
+  const more = async () => {
+    const [storage, {events}, {drives}, well] = await Promise.all(["/api/storage", "/api/events", "/api/trash", "/api/health"].map(get));
+    if (!alive()) return;
+    fill(room, facts([["Small videos", storage.small], ["Originals", storage.originals], ["HD copies", storage.copies], ["Logs", storage.logs], ["Recently deleted", storage.trash], ["Of it kept", storage.kept]]
+      .filter(([, n]) => n).map(([name, n]) => [name, bytes(n)])));
+    fill(doings, el("h2", {}, "Activity"), events.length ? el("ul", {class: "events"}, events.slice(0, 40).map((e) => el("li", {}, el("span", {}, happened(e)), el("small", {class: "muted"}, dated(e.at))))) :
+      el("p", {class: "muted"}, "Nothing yet."));
+    fill(health, well.problems.map((text) => el("div", {class: "bar"}, el("span", {}, text))));
+    fill(bin, drives.length ? panel("Recently deleted", el("p", {class: "muted"}, "They go for good after a week, or when their room is needed."), el("div", {class: "rows"}, drives.map((d) => el("div", {class: "row"},
+      el("span", {class: "grow"}, d.title || named(d), el("small", {}, long(d.seconds) + ", " + bytes(d.size) + ", deleted " + ago(d.deleted, well.now))),
+      el("button", {onclick: async (event) => {
+        event.currentTarget.disabled = true;
+        try {
+          await post("/api/drives/" + d.drive + "/restore");
+          toast("It is back in your drives.");
+        } catch (error) { toast(error.message); }
+        wake();
+      }}, icon("undo"), "Restore"))))) : null);
+  };
   await listed(alive, (data) => {
-    const device = data.device || {}, backups = data.settings || [], open = page.querySelector("details[open]");
+    const pc = data.pc || {}, encoder = data.encoder || {}, kept = data.drives.filter(ONLY.kept[1]);
+    const device = data.device || {}, backups = data.settings || [], open = page.querySelector("details.earlier[open]");
     const refresh = el("button", {class: "tool", "aria-label": "Refresh", title: "Refresh", onclick: () => { refresh.classList.add("busy"); wake().finally(() => refresh.classList.remove("busy")); }},
       icon("refresh"));
-    show(heading("Status", null, refresh), el("div", {class: "cards"},
+    more().catch(() => {});
+    show(heading("Status", null, refresh), health, bin, el("div", {class: "cards"},
       panel("Your 3X", el("p", {class: "large"}, el("i", {class: "dot" + (device.seen && data.now - device.seen < 86400 ? " green" : " grey")}),
         device.seen ? "Seen " + ago(device.seen, data.now) : "Not heard from yet"),
       facts([["To be sent", device.waiting ? count(device.waiting, "file") : device.seen ? "Nothing, all sent" : null], ["Free space", typeof device.free === "number" ? bytes(device.free) : null],
@@ -768,9 +691,20 @@ async function statusPage(alive) {
       el("p", {class: "muted"}, "It calls in while the car is parked.")),
       panel("Cloud storage", el("p", {class: "large"}, bytes(data.used) + " of " + bytes(data.quota)), meter(data.used / data.quota, "Storage used"),
         facts([["Drives", String(data.drives.length)], ["Kept", String(data.drives.filter(ONLY.kept[1]).length)], ["Free on the server", bytes(data.free)]]),
-        el("p", {class: "muted"}, "When it is full, the oldest drives that you don't keep make room.")),
+        room, el("p", {class: "muted"}, "When it is full, the oldest full-size videos make room first: their HD copies stay. Whole drives go last, and never one that you keep.")),
+      panel("Your PC", el("p", {class: "large"}, el("i", {class: "dot" + (pc.problem ? " amber" : pc.seen && data.now - pc.seen < 172800 ? " green" : " grey")}),
+        pc.seen ? "Seen " + ago(pc.seen, data.now) : "Not set up"),
+      pc.problem ? el("p", {class: "problem"}, pc.problem) : null,
+      facts([["Kept drives saved", kept.length ? kept.filter((d) => d.saved).length + " of " + kept.length : "None kept yet"], ["Folder", pc.folder], ["Size there", typeof pc.used === "number" ? bytes(pc.used) : null],
+        ["Free there", typeof pc.free === "number" ? bytes(pc.free) : null], ["Now", pc.paused || null]]),
+      el("p", {class: "muted"}, "Every drive that you keep is copied to it, and stays there whatever happens here.")),
+      panel("Video copies", el("p", {class: "large"}, encoder.left ? count(encoder.left, "camera minute") + " to go" : encoder.at ? "All made" : "Not running"),
+        facts([["Now", encoder.at ? data.now - encoder.at > 3600 ? "Stopped" : encoder.state && encoder.state[0].toUpperCase() + encoder.state.slice(1) : null],
+          ["At this pace", encoder.left && encoder.average ? "about " + long(encoder.left * encoder.average / 2) : null]]),
+        el("p", {class: "muted"}, "Smaller HD copies of the full-size videos, for phones and for several cameras at once. The server makes them when it has nothing else to do.")),
+      doings,
       panel("Settings backups", el("p", {class: "large"}, backups.length ? dated(backups[0]) : "None yet"),
-        backups.length > 1 ? el("details", {class: "fold", open: open ? "" : null}, el("summary", {}, "Earlier ones", el("span", {class: "muted"}, String(backups.length - 1))),
+        backups.length > 1 ? el("details", {class: "fold earlier", open: open ? "" : null}, el("summary", {}, "Earlier ones", el("span", {class: "muted"}, String(backups.length - 1))),
           el("ul", {}, backups.slice(1).map((t) => el("li", {}, dated(t))))) : null,
         el("p", {class: "muted"}, "The 3X saves its settings here whenever they change.")),
       panel("This app", el("p", {class: "large"}, installed() ? "On your Home Screen" : "In a browser"),

@@ -5,7 +5,7 @@
 const SHELL = "whiskers-shell-__VERSION__", DATA = "whiskers-data";  // the server puts in the version: it changes with any of these files
 const LOOKS = ["/login", "/login.js", "/common.js", "/style.css", "/manifest.webmanifest", "/assets/inter.woff2", "/assets/badge.webp", "/assets/asleep.webp",
   "/assets/driving.webp", "/assets/night.webp", "/assets/icon-192.png"];
-const INSIDE = ["/", "/app.js"];  // only for who is signed in
+const INSIDE = ["/", "/app.js", "/player.js"];  // only for who is signed in
 const PICTURES = 300;
 
 async function keep(paths) {

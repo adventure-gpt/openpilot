@@ -142,7 +142,7 @@ class ServerTest(unittest.TestCase):
       self.assertIn(self.request("PUT", self.url(drive, "record.json", b"x"), DEVICE, b"x")[0], (400, 404), drive)
       self.assertIn(self.request("GET", f"/files/{drive}/record.json")[0], (400, 404), drive)
     self.assertEqual(self.request("GET", f"/files/{OLD}/..%2fmeta.json")[0], 400)
-    self.assertEqual([p.name for p in self.root.iterdir() if p.name not in ("drives", "partial", "cache", "settings", "device.json")], [])
+    self.assertEqual([p.name for p in self.root.iterdir() if p.name not in ("drives", "partial", "cache", "settings", "trash", "device.json", "events.jsonl")], [])
     self.assertEqual(list(self.store.drives.iterdir()), [])
 
   def test_size_limits(self):
