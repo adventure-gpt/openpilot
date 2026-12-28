@@ -1,6 +1,7 @@
 """One rule for stops, curves, cars ahead and clear road (approach.py), alone and inside the real planner and LongControl."""
 import math
 import unittest
+from unittest import mock
 from dataclasses import replace
 
 import numpy as np
@@ -326,8 +327,19 @@ class TestPlanner(unittest.TestCase):
 
   def test_failure_leaves_the_plan(self):
     planner = PlannerApproach(sonata(), DT_MDL)
-    assert planner.floor({}, 20.0, 1.45, 0.3) == 0.3
+    assert planner.floor({}, 20.0, 1.45, 0.3, False) == 0.3
     assert not planner.enabled and planner.cap(-0.4) == -0.4
+
+  def test_easing_off_is_not_undone(self):
+    """The planner lowers the model's request for a sharp curve or for the steering's limit. Keep Up Speed leaves it there."""
+    self.turn(True)
+    for eased in (False, True):
+      planner = PlannerApproach(sonata(), DT_MDL)
+      with mock.patch.object(planner, "_look", side_effect=lambda *_: world(15.0)):
+        for _ in range(100):
+          asked = planner.floor(None, 20.0, 1.45, -0.3, eased)
+          planner.cap(asked)
+      assert (asked == -0.3) == eased, (eased, asked)
 
   def test_stopped_car_is_approached_softer(self):
     """The whole chain: radard, planner, LongControl, and the Sonata's brakes. The camera only, as in the operator's car."""

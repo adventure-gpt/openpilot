@@ -138,7 +138,7 @@ class LongitudinalPlanner:
 
     # WhiskersPilot: Keep Up Speed. It raises the model's request alone, so cruise, the lead planner and everything below still have their say
     if self.approach.enabled and not reset_state:
-      output_a_target_e2e = self.approach.floor(sm, v_cruise, get_T_FOLLOW(personality, self.long_follow), output_a_target_e2e)
+      output_a_target_e2e = self.approach.floor(sm, v_cruise, get_T_FOLLOW(personality, self.long_follow), output_a_target_e2e, curve_offset < 0.0)
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),

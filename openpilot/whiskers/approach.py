@@ -102,7 +102,7 @@ class World:
   leads: tuple = ()                 # (distance, speed) of the cars that radard is sure of
   hint: float = 0.0                 # the camera's certainty of a car ahead, before radard believes it
   follow: float = 1.45              # s that openpilot keeps to the car ahead
-  busy: bool = False                # the driver signals, steers or uses the gas, or a lane change is under way
+  busy: bool = False                # the driver signals, steers or uses the gas, a lane change is under way, or the planner already eases off
   turn: float = math.inf            # m to the route's next maneuver
   signs: tuple = ()                 # m to the stop signs on the map that face us
   lines: tuple = ()                 # m to anything on the map that may stop us
@@ -388,12 +388,14 @@ class PlannerApproach:
       busy=CS.leftBlinker or CS.rightBlinker or CS.steeringPressed or CS.gasPressed or str(model.meta.laneChangeState) != 'off',
       turn=turn, signs=tuple(d for d, kind, ours in self.stops if kind == 'stopSign' and ours), lines=tuple(d for d, _, _ in self.stops))
 
-  def floor(self, sm, v_set: float, follow: float, a_model: float) -> float:
-    """The model's request, raised on clear road. Comes first in a frame."""
+  def floor(self, sm, v_set: float, follow: float, a_model: float, eased: bool) -> float:
+    """The model's request, raised on clear road. Comes first in a frame.
+    eased: the planner has lowered it for a sharp curve or for the steering's limit, which must not be undone here"""
     if self.rule is None:
       return a_model
     try:
       self.world = self._look(sm, v_set, follow)
+      self.world.busy = self.world.busy or eased
       least = self.rule.floor(self.world)
       return a_model if least is None else max(a_model, least)
     except Exception:
