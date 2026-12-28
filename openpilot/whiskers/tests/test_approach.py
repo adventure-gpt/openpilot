@@ -80,6 +80,34 @@ class TestStop(unittest.TestCase):
     assert abs(car.x - 60.0) < 3.0
     assert min(car.asked) >= -approach.HARDEST
 
+  def test_a_plan_to_roll_through_is_a_stop(self):
+    """As at a stop sign of the first drives: the plan never went below 1.6 m/s, and the car rolled through at 4 mph."""
+    car = Car(7.5, ONLY["stop"])
+    while car.t < 25.0:
+      left = 40.0 - car.x
+      x, speeds = plan_to_stop(car.v, left + 1.7)
+      low = speeds < 1.7
+      speeds = np.where(low, 1.7 + 0.8 * (T - T[low.argmax()]), speeds) if low.any() and left > 0.0 else speeds if left > 0.0 else car.v + 0.8 * T
+      x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+      car.step(world(car.v, x=x, speeds=speeds), -0.6 if car.v > 1.7 and left > 0.0 else 0.6)
+    assert car.v == 0.0 and car.rule.hold and abs(car.x - 40.0) < 4.0, car.x
+
+  def test_creeping_up_to_the_line_doesnt_stop_short(self):
+    """In the first row now, 14 m before the line: the car moves up to it first."""
+    car = Car(1.0, ONLY["stop"])
+    while car.t < 25.0:
+      left = max(14.0 - car.x, 0.0)
+      x, speeds = plan_to_stop(max(car.v, 0.05), left)
+      car.step(world(car.v, x=x, speeds=speeds), float(np.clip(0.4 * (min(3.0, math.sqrt(1.2 * left)) - car.v), -1.0, 0.8)))
+    assert car.v == 0.0 and car.rule.hold and 10.5 < car.x < 15.0, car.x
+
+  def test_pulling_away_slowly_is_no_stop(self):
+    for push in (0.3, 0.8):
+      rule = Approach(ONLY["stop"], DT_MDL)
+      rule.cap(world(3.0), 0.0)
+      for v in np.arange(0.3, 6.0, push * DT_MDL):
+        assert rule.cap(world(float(v), x=v * T + push * T ** 2 / 2, speeds=v + push * T), push) == push, v
+
   def test_only_the_gas_pedal_releases_it(self):
     car, _ = self.roll_through(ONLY["stop"])
     for _ in range(1200):

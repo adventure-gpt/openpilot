@@ -44,8 +44,11 @@ CURVE_MIN = 5.0          # m/s, never slower than this for a curve
 CURVE_POINTS = 28        # of the plan, 7.7 s
 
 # a complete stop
-STOP_PLANNED = 0.7       # m/s, a plan that comes down to this is a stop...
-STOP_PLANNED_MAP = 4.5   # ...and with a stop sign on the map at that place, this is too
+# m/s, a plan that comes down to this is a stop. The model plans to roll through many: on the first drives every plan this low, some 20 places, was at a
+# stop sign or the end of a road, and one that stops completely (0.7) came only 8 to 17 m before the line. Corners without a stop are taken at 3 and more
+STOP_PLANNED = 2.0
+STOP_SLOWER = 0.7        # and only if it comes down to this share of the speed, or pulling away slowly would be a stop too
+STOP_PLANNED_MAP = 4.5   # m/s, instead of STOP_PLANNED with a stop sign on the map at that place
 STOP_WITHIN = 45.0       # m, farther stops can still change
 STOP_FRAMES = 6
 STOP_ENTRY = 13.0        # m/s
@@ -53,7 +56,8 @@ MAP_NEAR = 15.0          # m between the model's stop and the map's
 GIVE_UP_SPEED = 3.0      # m/s, faster than this a stop is called off when the model wants to go...
 GIVE_UP_FRAMES = 10      # ...for this long, as when a light turns green
 GO_PLANNED = 5.0         # m/s, the slowest point of a plan that goes
-LAST_METERS = 0.8        # m/s^2, at least, once the car should stand
+LAST_METERS = 0.8        # m/s^2, at least, once the car should stand, or crawls...
+LAST_DISTANCE = 3.0      # ...this close to where it should
 STANDING = 0.3           # m/s, as openpilot's own should_stop: held only from here on, or the brakes would clamp
 STOOD = 0.5              # s of standing without anybody ahead that is a stop as well
 AFTER_GAS = 12.0         # m that the driver's gas pedal is good for: the same line doesn't stop the car again
@@ -234,7 +238,8 @@ class Approach:
     if behind or self.past_line > 0.0:
       self.stop_at, self.stop_seen = None, 0
     else:
-      stops = slowest < (STOP_PLANNED if sign is None else STOP_PLANNED_MAP) and where < STOP_WITHIN and w.v < STOP_ENTRY
+      low = min(STOP_PLANNED if sign is None else STOP_PLANNED_MAP, STOP_SLOWER * w.v)
+      stops = slowest < low and where < STOP_WITHIN and w.v < STOP_ENTRY
       self.stop_seen = self.stop_seen + 1 if stops else 0
       if stops and self.stop_seen >= STOP_FRAMES:
         self.stop_at = max(where, 0.0) if sign is None else max(sign, 0.0)
@@ -254,7 +259,8 @@ class Approach:
       return 0.0
     even = w.v ** 2 / (2 * max(self.stop_at, 0.5))
     # far from the line this is the same even braking as for any slowdown. The last meters are where a rolling stop is made a full one
-    return min(max(even, LAST_METERS if self.stop_at < 1.0 or w.v < 2.0 else 0.0), HARDEST) if even > EVEN_KEEP or w.v < 4.0 else 0.0
+    last = self.stop_at < 1.0 or (w.v < 2.0 and self.stop_at < LAST_DISTANCE)
+    return min(max(even, LAST_METERS if last else 0.0), HARDEST) if even > EVEN_KEEP or w.v < 4.0 else 0.0
 
   # *** what the planner uses ***
 
