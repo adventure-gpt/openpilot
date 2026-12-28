@@ -20,7 +20,6 @@ from openpilot.whiskers.drives import Segment
 
 # twice loggerd's qcamera, enlarged smoothly by ffmpeg: drawing only repeats pixels, and three times the size of the recording that shows
 WIDTH, HEIGHT = 2 * 526, 2 * 330
-FRAME_BYTES = WIDTH * HEIGHT * 3 // 2  # NV12
 FRAME = 1 / CAMERA_FPS
 AHEAD = 12  # pictures kept ready, of 1 MB each
 KEYFRAMES = 1.0  # seconds, more than loggerd leaves between two
@@ -66,12 +65,14 @@ def still(segment: Segment, at: float, width: int, height: int) -> np.ndarray | 
 
 
 class Playback:
-  def __init__(self, segments: tuple[Segment, ...]):
+  def __init__(self, segments: tuple[Segment, ...], size: tuple[int, int] = (WIDTH, HEIGHT)):
     self.duration = segments[-1].end
     self.position = 0.0
     self.playing = True
     self.failed = False  # there is no picture in it
+    self.size = size  # of the pictures, enlarged or not
     self.frame: np.ndarray | None = None  # NV12
+    self.frame_time = 0.0  # where in the drive that picture is. The position moves on between two pictures
 
     self._segments = segments
     self._changed = threading.Condition()
@@ -138,7 +139,7 @@ class Playback:
       if shown is None:
         return False
       self._changed.notify()
-    self.frame = np.frombuffer(shown[1], np.uint8)
+    self.frame_time, self.frame = shown[0], np.frombuffer(shown[1], np.uint8)
     return True
 
   def _interrupted(self) -> bool:
@@ -166,13 +167,15 @@ class Playback:
 
   def _decode(self, segment: Segment, at: float) -> bool:
     """Whether it got to the end of the segment, and not only to the next jump."""
+    width, height = self.size
+    frame_bytes = width * height * 3 // 2  # NV12
     # at a constant rate, so that the number of a picture says when it is due, whatever the recording left out
-    process = decode(segment.path, at, "-fps_mode", "cfr", "-r", str(CAMERA_FPS), "-s", f"{WIDTH}x{HEIGHT}", "-sws_flags", "bicubic",
+    process = decode(segment.path, at, "-fps_mode", "cfr", "-r", str(CAMERA_FPS), "-s", f"{width}x{height}", "-sws_flags", "bicubic",
                      "-pix_fmt", "nv12")
     try:
       assert process.stdout is not None
       time_in = at
-      while time_in < segment.duration - FRAME / 2 and len(data := process.stdout.read(FRAME_BYTES)) == FRAME_BYTES:
+      while time_in < segment.duration - FRAME / 2 and len(data := process.stdout.read(frame_bytes)) == frame_bytes:
         with self._changed:
           self._changed.wait_for(lambda: self._interrupted() or len(self._frames) < AHEAD)
           if self._interrupted():

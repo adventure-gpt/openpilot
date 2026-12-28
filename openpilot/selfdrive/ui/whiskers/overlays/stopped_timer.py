@@ -5,8 +5,6 @@ The idea and the rules (after a few seconds, not in reverse, not right at the st
 """
 from __future__ import annotations
 
-import time
-
 import raylib_nb as rl
 
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -58,7 +56,7 @@ class StoppedTimer(Overlay):
     self._font = None
 
   def render(self, zones: Zones) -> None:
-    standing = self.clock.update(ui_state.sm, time.monotonic(), ui_state.started_time)
+    standing = self.clock.update(ui_state.sm, self.view.clock(), ui_state.started_time)
     if standing is None:
       return
     if self._font is None:

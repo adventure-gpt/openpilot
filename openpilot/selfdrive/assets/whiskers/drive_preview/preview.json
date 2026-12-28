@@ -1,0 +1,21 @@
+{
+ "version": 1,
+ "frames": 1200,
+ "width": 1344,
+ "height": 760,
+ "camera_changes": [
+  685,
+  1190
+ ],
+ "drive": "https://commadataci.blob.core.windows.net/openpilotci/98395b7c5b27882e/0000002b--2686b5a2d0/1",
+ "map": "https://build.protomaps.com/20261224.pmtiles, OpenStreetMap contributors, ODbL",
+ "route": "Valhalla (FOSSGIS), OpenStreetMap contributors, ODbL",
+ "models": {
+  "off": [
+   "stock"
+  ],
+  "on": [
+   "knav"
+  ]
+ }
+}

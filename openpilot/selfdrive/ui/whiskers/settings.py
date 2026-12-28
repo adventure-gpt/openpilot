@@ -1,6 +1,7 @@
 """The Whiskers settings panel on the 3X: everything this fork adds, in tabs. Plain switches come from whiskers/features.py."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from enum import IntEnum
 
 import raylib_nb as rl
@@ -427,6 +428,7 @@ class WhiskersLayout(Widget):
   HEADER_HEIGHT = 230
   TABS_TOP, TAB_HEIGHT, TAB_GAP, TAB_PADDING, TAB_FONT_SIZE = 118, 96, 12, 24, 40
   NAME_FONT_SIZE = 50
+  PREVIEW_WIDTH = 400
   LABELS = {WhiskersTab.DRIVING: tr_noop("Driving"), WhiskersTab.ALERTS: tr_noop("Alerts"), WhiskersTab.SCREEN: tr_noop("Screen"),
             WhiskersTab.NAVIGATION: tr_noop("Navigation"), WhiskersTab.DRIVES: tr_noop("Drives"), WhiskersTab.RESEARCH: tr_noop("Research"),
             WhiskersTab.SETUP: tr_noop("Setup")}
@@ -442,6 +444,12 @@ class WhiskersLayout(Widget):
     self._buttons = {tab: self._child(Button(lambda label=label: tr(label), lambda tab=tab: self.set_tab(tab), font_size=self.TAB_FONT_SIZE,
                                              text_padding=0, border_radius=50))
                      for tab, label in self.LABELS.items()}
+    # beside the name, so that it is there on every tab
+    self._preview = self._child(Button(lambda: tr("Drive Preview"), font_size=44, button_style=ButtonStyle.PRIMARY, border_radius=45))
+    self._preview.set_enabled(ui_state.is_offroad)
+
+  def set_preview_callback(self, callback: Callable[[], None] | None) -> None:
+    self._preview.set_click_callback(callback)
 
   def tab_widths(self) -> list[float]:
     font = gui_app.font(FontWeight.MEDIUM)
@@ -470,6 +478,7 @@ class WhiskersLayout(Widget):
     name_width = measure_text_cached(gui_app.font(FontWeight.BOLD), FORK_NAME, self.NAME_FONT_SIZE).x
     gui_label(rl.Rectangle(x, rect.y + 18, name_width + 10, 70), FORK_NAME, self.NAME_FONT_SIZE, theme.TEXT, FontWeight.BOLD)
     gui_label(rl.Rectangle(x + name_width + 28, rect.y + 24, 400, 64), FORK_VERSION, 38, theme.SOFT)
+    self._preview.render(rl.Rectangle(rect.x + rect.width - 20 - self.PREVIEW_WIDTH, rect.y + 8, self.PREVIEW_WIDTH, 92))
     left = rect.x + 20
     for (tab, button), width in zip(self._buttons.items(), self.tab_widths(), strict=True):
       button.set_button_style(ButtonStyle.PRIMARY if tab == self.tab else ButtonStyle.NORMAL)

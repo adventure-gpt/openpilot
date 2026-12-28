@@ -48,6 +48,9 @@ Six entries: Device, Network, Toggles, Software, Developer and Whiskers, and Fir
   Anything that involves comma asks first. See [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md).
 - **Setup**: the list above, operating system downloads, whether comma's servers are used.
 
+**Drive Preview**, at the top right on every tab, plays a recorded drive on the driving screen while parked, without and with navigation. See
+[DRIVE-PREVIEW.md](DRIVE-PREVIEW.md).
+
 Network has a page of its own for **eSIMs**: the data plans on the SIM chip, adding one with the carrier's QR code, switching, and whether mobile data
 works. Upstream has that only on the comma four. See [ESIM.md](ESIM.md).
 

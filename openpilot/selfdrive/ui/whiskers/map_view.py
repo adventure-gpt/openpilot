@@ -152,6 +152,11 @@ class MapView:
     self._pin_at: tuple[float, float] | None = None  # the end of the route, in the shown map
     self._next_pin: tuple[float, float] | None = None
 
+  @property
+  def complete(self) -> bool:
+    """Whether what is shown is the last thing that was asked for, and no redraw is under way."""
+    return self._buffer is not None and self._redraw is None
+
   def set_route(self, coordinates: np.ndarray) -> None:
     """(longitude, latitude) rows."""
     self.route = mercator(coordinates) if len(coordinates) else np.empty((0, 2))

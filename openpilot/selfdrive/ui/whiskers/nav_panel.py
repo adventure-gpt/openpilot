@@ -137,6 +137,7 @@ class NavigationPanel(Widget):
     super().__init__()
     self.map_view = map_view or MapView()
     self.pose = Pose()
+    self.clock = time.monotonic  # the drive preview's stands still while it is paused
     self._route = np.empty((0, 2))
 
   @property
@@ -155,7 +156,7 @@ class NavigationPanel(Widget):
     source = latest_gps_source(sm)
     if source is not None and sm.updated[source]:
       gps = sm[source]
-      self.pose.update_fix(gps.longitude, gps.latitude, gps.bearingDeg, gps.speed, time.monotonic())
+      self.pose.update_fix(gps.longitude, gps.latitude, gps.bearingDeg, gps.speed, self.clock())
 
   def _render(self, rect: rl.Rectangle):
     banner_height, footer_height = self._banner_height(rect), LARGE_FOOTER_HEIGHT if large_text.on() else FOOTER_HEIGHT
@@ -182,7 +183,7 @@ class NavigationPanel(Widget):
                                            ui_state.is_metric)
 
   def _draw_map(self, rect: rl.Rectangle):
-    pose = self.pose.at(time.monotonic())
+    pose = self.pose.at(self.clock())
     if pose is None:
       rl.draw_rectangle_rec(rect, FOOTER)
       _label(rect, tr("Waiting for GPS"), 50, SOFT, alignment=TextAlignment.CENTER)

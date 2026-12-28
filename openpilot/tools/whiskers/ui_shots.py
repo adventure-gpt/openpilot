@@ -457,7 +457,7 @@ def check_esim(layout, shot, wait_for) -> None:
     layout._set_mode_for_state()
 
 
-PARTS = ("home", "settings", "tests", "places", "road", "screens", "states", "comma")  # each on its own, so that they can run at the same time
+PARTS = ("home", "settings", "tests", "places", "road", "screens", "states", "comma", "preview")  # each on its own, so that they can run at the same time
 
 
 def main(out: Path, map_file: Path, part: str) -> list[str]:
@@ -1068,10 +1068,16 @@ def main(out: Path, map_file: Path, part: str) -> list[str]:
     finished_setup()
     state_shots.check_comma(stage)
 
+  def part_preview():
+    """The drive preview: choosing, both drives, their controls, and what it says when it can't be shown."""
+    from openpilot.tools.whiskers.preview_shots import check_drive_preview
+    finished_setup()
+    check_drive_preview(stage)
+
   stage = SimpleNamespace(params=params, layout=layout, home=home, settings=settings, whiskers=whiskers, shot=shot, shot_home=shot_home, now=now,
                           wait_for=wait_for, check_metrics=check_metrics, selfdrive=selfdrive, checker=checker)
   {"home": part_home, "settings": part_settings, "tests": part_tests, "places": part_places, "road": part_road, "screens": part_screens,
-   "states": part_states, "comma": part_comma}[part]()
+   "states": part_states, "comma": part_comma, "preview": part_preview}[part]()
   checker.uninstall()
   gui_app.close()
   (out / f"layout-{part}.txt").write_text(checker.report())
