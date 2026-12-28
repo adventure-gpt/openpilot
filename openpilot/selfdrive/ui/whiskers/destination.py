@@ -11,7 +11,9 @@ from openpilot.common.qrcode import make_texture
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation import destinations
 from openpilot.selfdrive.navigation.geocode import GeocodeError, search
+from openpilot.selfdrive.ui.onroad.alert_renderer import critical_alert
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.whiskers import drive_start
 from openpilot.selfdrive.ui.whiskers.nav_text import display_text, format_distance
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment, gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -29,7 +31,19 @@ MAX_TYPING_SPEED = 0.5  # m/s: the keyboard is for when the car is stopped; the 
 
 
 def may_type() -> bool:
-  return ui_state.is_offroad() or ui_state.sm['carState'].vEgo < MAX_TYPING_SPEED
+  if ui_state.is_offroad():
+    return True
+  sm = ui_state.sm
+  if not drive_start.car_tells_speed(sm) and drive_start.gps_speed(sm) >= drive_start.SURE_SPEED:
+    return False
+  return sm['carState'].vEgo < MAX_TYPING_SPEED
+
+
+def uncover_road() -> None:
+  """Every frame, in the screen's main loop: what was opened here closes when the car moves off or an alert needs the whole screen. The search's
+  callback isn't called, so nothing is searched for or set."""
+  if ui_state.started and isinstance(gui_app.get_active_widget(), COVERS) and (critical_alert() or not may_type()):
+    gui_app.pop_widget()
 
 
 class PlaceRow(Widget):
@@ -139,8 +153,15 @@ class PhoneDialog(Widget):
       self._texture = None
 
 
+class SearchKeyboard(Keyboard):
+  """The keyboard for a destination, to tell it from the one for a Wi-Fi password."""
+
+
+COVERS = (SearchKeyboard, ResultsDialog, PhoneDialog)
+
+
 def open_search(on_select: Callable[[dict], None], title: str = "") -> None:
-  keyboard = Keyboard(max_text_size=120, min_text_size=2)
+  keyboard = SearchKeyboard(max_text_size=120, min_text_size=2)
   keyboard.set_title(title or tr("Where to?"), tr("Address, place or coordinates"))
 
   def done(result: DialogResult):
