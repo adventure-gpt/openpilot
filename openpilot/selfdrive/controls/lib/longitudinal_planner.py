@@ -120,8 +120,8 @@ class LongitudinalPlanner:
                                               action_t=action_t)
     output_should_stop_mpc = should_stop(v_ego, output_a_target_mpc)
     # WhiskersPilot: ease off as for a sharp curve while the steering is at its limit, never on an old message
-    saturated = self.ease_at_steering_limit and sm.alive['controlsState'] and sm.valid['controlsState'] and \
-                steering_at_limit(sm['controlsState'].lateralControlState)
+    saturated = self.ease_at_steering_limit and getattr(sm, "alive", {}).get("controlsState", False) and \
+                getattr(sm, "valid", {}).get("controlsState", False) and steering_at_limit(sm['controlsState'].lateralControlState)
     curve_offset = self.curve_speed.update(sm['modelV2'], sm['vehicleParameters'].roll, saturated)
     output_a_target_e2e = sm['modelV2'].action.desiredAcceleration + curve_offset
     output_should_stop_e2e = sm['modelV2'].action.shouldStop

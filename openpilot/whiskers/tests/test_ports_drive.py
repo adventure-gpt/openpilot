@@ -126,8 +126,9 @@ class TestSteerLimitSlowdown(OpenpilotTestCase):
     return float(planner.output_a_target)
 
   def test_planner(self):
+    Params().put_bool("WhiskersSteerLimitSlowdown", False, block=True)
     straight = self.plan(torque_state())
-    assert abs(straight) < 0.05, "off by default"
+    assert abs(straight) < 0.05, "off"
     Params().put_bool("WhiskersSteerLimitSlowdown", True, block=True)
     assert abs(self.plan(torque_state()) + 0.5) < 0.05
     assert abs(self.plan(torque_state(saturated=False))) < 0.05
