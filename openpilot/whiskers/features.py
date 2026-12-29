@@ -95,6 +95,19 @@ FEATURES: tuple[Feature, ...] = (
     "objects, or with Follow Cars with the Car's Own Radar."), next_drive=True),
   Feature("WhiskersSmoothStops", Place.DRIVING, tr_noop("Smoother Stops"), tr_noop(
     "Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened."), default=True, next_drive=True),
+  Feature("WhiskersStopNormal", Place.DRIVING, tr_noop("Stopping in Normal Mode"), tr_noop(
+    "How the car comes to a stop at signs and behind cars while the driving mode is Normal. Gentle begins earliest, Firm latest. The distance to other " +
+    "cars doesn't change. At a red light with nobody ahead it is the same in all three."),
+    default=1, choices=((0, tr_noop("Gentle")), (1, tr_noop("Even")), (2, tr_noop("Firm"))), next_drive=True),
+  Feature("WhiskersStopAggressive", Place.DRIVING, tr_noop("Stopping in Aggressive Mode"), tr_noop(
+    "The same for the Aggressive driving mode. Only Firm still brakes behind cars as quickly as that mode did before."),
+    default=1, choices=((0, tr_noop("Gentle")), (1, tr_noop("Even")), (2, tr_noop("Firm"))), next_drive=True),
+  Feature("WhiskersGoNormal", Place.DRIVING, tr_noop("Pulling Off in Normal Mode"), tr_noop(
+    "How quickly the car pulls off and speeds up on clear road while the driving mode is Normal. Calm is openpilot's own for this mode."),
+    default=1, choices=((0, tr_noop("Calm")), (1, tr_noop("Brisk")), (2, tr_noop("Strong"))), next_drive=True),
+  Feature("WhiskersGoAggressive", Place.DRIVING, tr_noop("Pulling Off in Aggressive Mode"), tr_noop(
+    "The same for the Aggressive driving mode, where Brisk is openpilot's own."),
+    default=2, choices=((0, tr_noop("Calm")), (1, tr_noop("Brisk")), (2, tr_noop("Strong"))), next_drive=True),
   Feature("WhiskersLearnedSteering", Place.DRIVING, tr_noop("Learned Steering"), tr_noop(
     "Adds a small correction from a steering model learned on other Sonatas, mostly felt at low speed. It stays close to the standard " +
     "steering."), default=True, next_drive=True),

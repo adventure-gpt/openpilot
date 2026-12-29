@@ -28,7 +28,7 @@ HARD = 2.0              # m/s^2 of braking from which on nothing is changed
 BUILD = 2.0             # m/s^3, braking builds no faster than this below V_SOFT, and no faster than HOLD_BUILD once standing
 HOLD_BUILD = 1.5        # m/s^3
 RELEASE_BACK = 3.0      # m/s^3 to get back to the request once the softening has to end
-START_JERK = 1.5        # m/s^3
+START_JERK = 1.5        # m/s^3, unless the driving mode's setting for pulling off says otherwise (driving_mode.py)
 START_SPEED = 5.0       # m/s
 MAX_EXTRA = 0.25        # m that the softening may add to the stop, by its own count
 MAX_SOFT_TIME = 3.0     # s of softening in one stop
@@ -69,7 +69,7 @@ class SmoothStops:
       self.off = True
     return out
 
-  def update(self, v_ego: float, wanted: float, planned: float, fcw: bool, close: bool) -> float:
+  def update(self, v_ego: float, wanted: float, planned: float, fcw: bool, close: bool, start_jerk: float = START_JERK) -> float:
     """wanted: LongControl's acceleration. planned: the plan's. close: the car ahead is close, or isn't known."""
     if v_ego > MOVING:
       self._new_stop()
@@ -84,7 +84,7 @@ class SmoothStops:
       self.off = True
 
     if wanted > 0.0 and v_ego < START_SPEED:
-      out = min(wanted, max(last, 0.0) + START_JERK * self.dt)
+      out = min(wanted, max(last, 0.0) + start_jerk * self.dt)
     elif emergency or wanted >= 0.0 or v_ego >= V_SOFT:
       out = wanted
     elif self.held:

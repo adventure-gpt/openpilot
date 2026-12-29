@@ -16,7 +16,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDX
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
-from openpilot.whiskers import features
+from openpilot.whiskers import driving_mode, features
 from openpilot.whiskers.approach import PlannerApproach
 from openpilot.whiskers.hard_brake import HardBrake, braking_limit
 from openpilot.whiskers.second_witness import witnessed
@@ -53,6 +53,7 @@ class LongitudinalPlanner:
     self.slowdowns = Slowdowns(CP, dt)  # WhiskersPilot
     self.approach = PlannerApproach(CP, dt)  # WhiskersPilot
     params = Params()  # WhiskersPilot: all are read once, when the drive starts
+    self.modes = driving_mode.Modes.create(CP, params)
     self.long_follow = features.on(params, "WhiskersLongFollow")
     self.second_witness = features.on(params, "WhiskersSecondWitness")
     self.ease_at_steering_limit = features.on(params, "WhiskersSteerLimitSlowdown")
@@ -100,7 +101,8 @@ class LongitudinalPlanner:
     # No change cost when user is controlling the speed, or when standstill
     prev_accel_constraint = not (reset_state or sm['carState'].standstill)
 
-    self.mpc.set_weights(prev_accel_constraint, personality=personality)
+    # WhiskersPilot: how it stops is a setting of its own
+    self.mpc.set_weights(prev_accel_constraint, personality=self.modes.for_lead(personality, sm['radarState']) if self.modes is not None else personality)
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, max(self.output_a_target, ACCEL_MIN))  # WhiskersPilot: hard braking is outside the MPC's range
       self.mpc.update(sm['modelV2'], sm['radarState'], personality=personality, long_follow=self.long_follow, room=self.approach.lead_room)
@@ -137,7 +139,8 @@ class LongitudinalPlanner:
       self.a_cruise = a_cruise
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
-    output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
+    output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset,
+                                                  self.modes.pulling_off(personality)[:2] if self.modes is not None else None)
 
     # WhiskersPilot: Keep Up Speed. It raises the model's request alone, so cruise, the lead planner and everything below still have their say
     if self.approach.enabled and not reset_state:
