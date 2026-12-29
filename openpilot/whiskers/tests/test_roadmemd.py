@@ -106,19 +106,19 @@ class TestLearning(RoadCase):
       self.ride(f"drive{i}", day, seed=i)
       assert [p.name for p in self.folder.glob("*.drive")] == [f"drive{i}.drive"]
       memory = roadmemd.learn(f"drive{i}")
-      assert len(memory.drives) == i, "not this one, which is still being driven"
+      assert len(memory.drives()) == i, "not this one, which is still being driven"
     memory = roadmemd.learn("drive3")
-    assert len(memory.drives) == 3 and sorted(p.name for p in self.folder.iterdir()) == ["roads.npz"]
+    assert len(memory.drives()) == 3 and sorted(p.name for p in self.folder.iterdir()) == ["roads.npz"]
     stop, = memory.evidence(0).stops
     assert abs(stop.at - STOP) < 8 and stop.always and not stop.sure, "three times is not enough without a sign on the map"
-    assert len(roadmemd.learn("drive4").drives) == 3
+    assert len(roadmemd.learn("drive4").drives()) == 3
 
   def test_forget_the_last_drive(self):
     self.ride("one", 20000)
     self.ride("two", 20001)
     roadmemd.learn("two")
     rm.forget_last_drive()
-    assert roadmemd.learn("three").drives == {"one"}
+    assert roadmemd.learn("three").drives() == {"one"}
 
   def test_forget_everything_while_driving(self):
     self.ride("one", 20000)
@@ -127,7 +127,7 @@ class TestLearning(RoadCase):
     rm.forget()
     recorder.add(roadmemd.row_of(self.sm(), 0.6))
     recorder.save()
-    assert recorder.forgotten and recorder.written == 0 and recorder.path.stat().st_size == 0 and not roadmemd.read_memory().drives
+    assert recorder.forgotten and recorder.written == 0 and recorder.path.stat().st_size == 0 and not roadmemd.read_memory().drives()
     recorder.add(roadmemd.row_of(self.sm(), 0.6))
     recorder.save()
     assert recorder.written == 1
@@ -138,20 +138,20 @@ class TestLearning(RoadCase):
       with patch.object(rm, "passes_of", side_effect=SystemExit), self.assertRaises(SystemExit):
         roadmemd.learn("two")
       assert len(list(self.folder.iterdir())) == 1, tries
-    assert not roadmemd.learn("two").drives and not list(self.folder.iterdir())
+    assert not roadmemd.learn("two").drives() and not list(self.folder.iterdir())
 
   def test_half_a_row_and_a_drive_that_is_none(self):
     _, recorder = self.ride("one", 20000)
     recorder.path.write_bytes(recorder.path.read_bytes() + b"half")
     (self.folder / "empty.drive").touch()
     (self.folder / "noise.drive").write_bytes(np.random.default_rng(0).bytes(roadmemd.ROW.itemsize * 500))
-    assert "one" in roadmemd.learn("two").drives
+    assert "one" in roadmemd.learn("two").drives()
 
   def test_a_memory_that_cannot_be_read_is_set_aside(self):
     self.folder.mkdir()
     roadmemd.roads_file().write_bytes(b"PK not really")
     self.ride("one", 20000)
-    assert roadmemd.learn("two").drives == {"one"}
+    assert roadmemd.learn("two").drives() == {"one"}
     assert (self.folder / "roads.unreadable").exists()
 
   def test_the_computers_file(self):
@@ -162,15 +162,15 @@ class TestLearning(RoadCase):
     theirs = theirs.joined(roadmemd.read_memory()).without({"one"}, forget=True)
     theirs.save(self.folder / "from_pc.npz")
     memory = roadmemd.learn("two")
-    assert memory.drives == {"at_the_computer"} and memory.forgotten == {"one"}, "and what it says to forget is forgotten"
+    assert memory.drives() == {"at_the_computer"} and memory.forgotten == {"one"}, "and what it says to forget is forgotten"
     assert sorted(p.name for p in self.folder.iterdir()) == ["roads.npz"]
     self.ride("one", 20000)
-    assert roadmemd.learn("two").drives == {"at_the_computer"}, "also if it comes back"
+    assert roadmemd.learn("two").drives() == {"at_the_computer"}, "also if it comes back"
     (self.folder / "from_pc.npz").write_bytes(b"PK broken")
-    assert roadmemd.learn("two").drives == {"at_the_computer"}
+    assert roadmemd.learn("two").drives() == {"at_the_computer"}
 
   def test_nothing_is_kept_before_the_first_drive(self):
-    assert not roadmemd.learn("one").drives and not self.folder.exists()
+    assert not roadmemd.learn("one").drives() and not self.folder.exists()
 
   def test_the_folder_is_not_one_that_is_sent(self):
     recordings = Path(Paths.log_root())
@@ -193,7 +193,8 @@ class TestSaying(RoadCase):
   def known(self, times=5):
     memory = rm.Memory()
     for i in range(times):
-      memory.add(rm.passes_of(drive(self.way, day=20000 + i, seed=i, stops=[(STOP, 3.0)], curve_speed=11.0), f"drive{i}"))
+      arrays = drive(self.way, day=20000 + i, seed=i, stops=[(STOP, 3.0)], curve_speed=14.0, speed=17.0, long_on=0.0)
+      memory.add(rm.passes_of(arrays, f"drive{i}"))
     return memory
 
   def test_what_is_ahead(self):
@@ -206,12 +207,37 @@ class TestSaying(RoadCase):
     assert before.stops[0].sure and before.stops[0].always and before.stops[0].seen.learned and before.stops[0].seen.passes == 5
     assert before.here.passes == 5 and before.here.days == 5 and before.drives == 5 and 1.9 < before.roadLength < 2.4 and before.until > 300
     curve = next(m for at, m in valid if at > 250).curves[0]
-    assert abs(curve.radius - 120) < 15 and curve.heading > 50 and 9 < curve.speed < 13, "to the right"
+    assert abs(curve.radius - 120) < 15 and curve.heading > 50 and 13 < curve.speed < 15, "to the right, and as people took it"
 
   def test_never_a_place(self):
-    schema = messaging.new_message('whiskersRoadMemory').whiskersRoadMemory.schema
-    names = str(schema.node).lower()
-    assert not [word for word in ("latitude", "longitude", "address", "route", "name =") if word in names]
+    msg = roadmemd.message(self.last_ahead(), {"drives": 5, "km": 2.2})
+    sent = msg.whiskersRoadMemory.to_dict()
+    assert sent["stops"] and sent["curves"]
+    names, numbers = [], []
+
+    def look(x, name=""):
+      if isinstance(x, dict):
+        for key, value in x.items():
+          names.append(key)
+          look(value, key)
+      elif isinstance(x, list):
+        for value in x:
+          look(value, name)
+      elif isinstance(x, float):
+        numbers.append(x)
+    look(sent)
+    assert not [n for n in names if any(word in n.lower() for word in ("lat", "lon", "place", "address", "name", "date", "key"))], names
+    place = self.way.place(700)
+    assert not [n for n in numbers if min(abs(n - place[0]), abs(n - place[1])) < 0.02], "nor as a number"
+
+  def last_ahead(self):
+    """What the follower says 700 m along the known road."""
+    follower, arrays = rm.Follower(self.known()), drive(self.way, day=20010, seed=50, end=700)
+    for i in range(10, len(arrays["v"]), 10):
+      north, east = (arrays[k][i] - arrays[k][i - 10] for k in ("gps_lat", "gps_lon"))
+      follower.move(float(arrays["v"][i - 10:i].sum()) * rm.DT)
+      follower.fix(arrays["gps_lat"][i], arrays["gps_lon"][i], math.degrees(math.atan2(east * math.cos(math.radians(30)), north)) % 360, 15.0)
+    return follower.look()
 
   def test_an_unknown_road_is_not_valid(self):
     other = Way(STREET, start=(31.0, -41.0))

@@ -128,6 +128,7 @@ class TestStops(unittest.TestCase):
         accels = np.array([a for *_, a in drive.log])
         assert accels.min() >= -STOP_HARDEST - 1e-6 and accels.min() >= -1.6 - wobble / 2, (speed, wobble, accels.min())
         assert np.abs(np.diff(accels)).max() / DT_MDL <= STOP_JERK * 2 + 0.01
+        drive.step()
         assert drive.source.hold
 
   def test_then_openpilot_has_it_again(self):

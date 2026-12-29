@@ -688,10 +688,10 @@ class Memory:
 
   @classmethod
   def load(cls, path: Path) -> Memory:
-    """Raises ValueError for a file that isn't one, or is from a newer version."""
+    """Raises ValueError for a file that isn't one, or is from a newer version, and OSError for none."""
     memory = cls()
     try:
-      with np.load(path, allow_pickle=False) as file:
+      with open(path, "rb") as raw, np.load(raw, allow_pickle=False) as file:
         data = {name: file[name] for name in file.files}
       about = json.loads(data["about"].tobytes())
       if about["format"] != FORMAT:
@@ -719,7 +719,7 @@ class Memory:
             np.clip(p.at[i:j], 0, len(memory.roads[r]) - 1, out=p.at[i:j])
         memory.passes.append(p)
         a, c = a + n, c + k
-    except ValueError:
+    except (ValueError, OSError):
       raise
     except Exception as e:  # what a broken zip, a missing column or a wrong type raise differs
       raise ValueError(f"not a road memory: {type(e).__name__}") from e
