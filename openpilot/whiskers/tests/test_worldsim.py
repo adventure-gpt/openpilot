@@ -316,6 +316,22 @@ class TestClosedLoop(unittest.TestCase):
     self.assertAlmostEqual(s, start - 60, delta=1.0)
     self.assertAlmostEqual(-rates.min() / v, 1 / radius, delta=0.002)
 
+  def test_perfect_sight_knows_that_the_car_ahead_brakes(self):
+    seen = []
+
+    class Watched(PerfectSight):
+      def step(self, *args, **kwargs):
+        out = super().step(*args, **kwargs)
+        seen.append((self.view["t"], *out["lead"][0, 0, 0, 2:], out["lead"][0, 0, -1, 2]))
+        return out
+    scenario = sc.make(name="braking", speed="45mph", seconds=4, things=["car ahead=40 speed=20@0,20@2,14@4"])
+    runner.run(scenario, Watched(), Options(data=self.folder, out=None, model="perfect"))
+    before, during = (min(seen, key=lambda x: abs(x[0] - t)) for t in (1.5, 3.0))
+    self.assertAlmostEqual(before[2], 0.0, delta=0.05)
+    self.assertAlmostEqual(during[2], -3.0, delta=0.1)
+    self.assertAlmostEqual(during[1], 17.0, delta=0.3)
+    self.assertEqual(during[3], 0.0)  # and has stopped at the end of what the model looks ahead
+
   def test_the_message_box_has_what_the_software_asks_of_a_submaster(self):
     # what is missing is no error: rules that ask with getattr() just don't work then, as the stop signs of the map once didn't
     root = Path(messaging.__file__).parents[2]

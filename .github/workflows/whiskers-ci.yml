@@ -205,7 +205,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.worldsim_ref || github.ref }}
+          ref: ${{ inputs.worldsim_ref || github.sha }}
       - name: This branch's simulator on the other branch's software
         if: inputs.worldsim_ref
         run: git fetch --depth 1 origin ${{ github.sha }} && git checkout FETCH_HEAD -- openpilot/tools/whiskers/worldsim openpilot/tools/whiskers/lab/driver.py

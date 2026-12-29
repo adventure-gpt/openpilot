@@ -12,6 +12,7 @@ import math
 import numpy as np
 
 from openpilot.cereal import log
+from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants as M
 from openpilot.selfdrive.modeld.constants import Plan
 from openpilot.tools.whiskers.worldsim.judge import FRONT
@@ -29,6 +30,7 @@ class PerfectSight:
     self.change: tuple[int, float] | None = None  # (-1 left or 1 right, when)
     self.lane = 0
     self.view: dict = {}
+    self.lead: tuple[str, float] = ("", 0.0)  # what was ahead a moment ago, and its speed: how hard it brakes shows from that
 
   def sees(self, scene, pose, s: float, d: float, v: float, t: float) -> None:
     """What is there, as the runner knows it."""
@@ -83,12 +85,15 @@ class PerfectSight:
     out["lane_lines"], out["road_edges"] = lines, edges
     out["lane_lines_prob"] = np.array([[0, 0.3, 0, known, 0, known, 0, 0.3]])
 
-    gap, speed, _ = scene.nearest(s, see["d"], v)
+    gap, speed, name = scene.nearest(s, see["d"], v)
     lead, seconds = np.zeros((1, 3, len(M.LEAD_T_IDXS), 4)), np.array(M.LEAD_T_IDXS)
     there = math.isfinite(gap) and gap < 130
-    distance = gap + FRONT if there else 150.0
-    lead[0, :] = np.stack((distance + (speed if there else v) * seconds, np.zeros(len(seconds)), np.full(len(seconds), speed if there else v),
-                           np.zeros(len(seconds))), axis=1)
+    distance, speed = (gap + FRONT, speed) if there else (150.0, v)
+    gaining = (speed - self.lead[1]) / DT_MDL if there and self.lead[0] == name else 0.0
+    self.lead = (name, speed) if there else ("", 0.0)
+    speeds = np.maximum(speed + gaining * seconds, 0.0)
+    went = np.concatenate(([0.0], np.cumsum((speeds[1:] + speeds[:-1]) / 2 * np.diff(seconds))))
+    lead[0, :] = np.stack((distance + went, np.zeros(len(seconds)), speeds, np.where(speeds > 0, gaining, 0.0)), axis=1)
     out["lead"], out["lead_prob"] = lead, np.full((1, 3), 0.99 if there else 0.0)
     return out
 
