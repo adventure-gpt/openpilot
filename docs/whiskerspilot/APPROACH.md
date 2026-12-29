@@ -273,6 +273,8 @@ braked first, at 39 and 51 mph. The present version isn't earlier there. **Be re
   Braking on it would have caught 1 to 5 real slowdowns, with 1 to 10 needless brakings, about as many or more in most settings.
 - Building up at 3 m/s³ instead of 1.5 for a car that brakes hard: at most 0.13 m/s² less at the peak, the same distance at the end.
 
+Built since, and off by default: light braking when the car's own camera sees such a car slow down first. [RADAR.md](RADAR.md#slow-down-for-cars-far-ahead-the-same-camera-but-not-as-the-lead)
+
 **Not solved:** on the wet lane without lines the driving model itself asked for 1.4 to 1.6 m/s² three times with nothing in the pictures to stop for, and the driver used the gas; this rule doesn't
 overrule a model that brakes that hard. The car that braked with 2 m/s² 1.5 s ahead at 4:31 still ends in hard braking; more distance (Standard or Relaxed) is what helps. A red light
 174 m ahead at 10:57 of the first drive: the driver braked before the model had begun.
