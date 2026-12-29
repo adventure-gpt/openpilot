@@ -120,18 +120,31 @@ class TestKeepRight(unittest.TestCase):
     assert after(keeper=keeper) > 0.1
     after(seconds=0.6, keeper=keeper, drift=-1.5)
     assert keeper.yielding == GIVE_WAY
-    after(seconds=0.1, keeper=keeper, bend=-1 / 100, curvature=-1 / 100)
+    after(seconds=0.1, keeper=keeper, bend=-1 / 250, curvature=-1 / 250)
     assert 0 < keeper.yielding <= IN_A_BEND
-    assert after(seconds=3.5, keeper=keeper, bend=-1 / 100, curvature=-1 / 100) > 0.05
-    after(seconds=2.5, keeper=keeper, bend=-1 / 100, curvature=-1 / 100, drift=-4.0)
+    assert after(seconds=3.5, keeper=keeper, bend=-1 / 250, curvature=-1 / 250) > 0.05
+    after(seconds=2.5, keeper=keeper, bend=-1 / 250, curvature=-1 / 250, drift=-4.0)
     assert keeper.accel == 0.0 and keeper.yielding == GIVE_WAY, "farther to the left than the curve"
 
   def test_curves(self):
-    for bend in (-1 / 150, 1 / 600):
+    for bend in (-1 / 300, 1 / 600):
       assert 0.05 < after(room=1.8, bend=bend, curvature=bend) <= STRONGEST + 1e-6, bend
     assert after(room=1.8, bend=0.06, curvature=0.06) == 0.0   # a turn at a junction
-    assert after(room=1.8, bend=1 / 150, curvature=1 / 150) == 0.0, "the model cuts it by itself, and sees the edge too far out"
-    assert after(room=0.2, bend=1 / 80, curvature=1 / 80) < -0.05, "but away from the edge it still steers"
+    for bend in (1 / 150, -1 / 130):                           # there is less pavement at the right than the model sees
+      assert after(room=2.6, bend=bend, curvature=bend) == 0.0, bend
+      assert after(room=0.0, bend=bend, curvature=bend) < -0.05, "but away from the edge it still steers"
+    for bend in (1 / 150, -1 / 130):                           # nor on the straight before one
+      assert after(room=2.6, bend=bend) == 0.0, bend
+
+  def test_an_unsure_edge_is_nearer(self):
+    """The less sure the model is of the right edge, the more often there is only gravel and leaves in front of it."""
+    sure, unsure, guessing = (after(room=2.0, stds=(0.8, std)) for std in (0.35, 0.8, 1.3))
+    assert sure > unsure + 0.08 and unsure > guessing + 0.08 and guessing < 0.03, (sure, unsure, guessing)
+    keeper = KeepRight()
+    after(keeper=keeper, room=2.0, stds=(0.8, 0.8))
+    assert math.isclose(keeper.room, 2.0 - 0.45 * keep_right.OUT[1], abs_tol=0.01)
+    after(keeper=keeper, room=2.0, stds=(1.3, 0.3))
+    assert math.isclose(keeper.room, 2.0, abs_tol=0.01), "the left one counts where it is seen"
 
   def test_speed(self):
     assert after(v=3.5, room=2.5) == 0.0

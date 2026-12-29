@@ -1,14 +1,14 @@
 """Keeps to the right on two-way roads without lane lines (setting WhiskersKeepRight).
 
-Without lines the driving model drives down the middle of the pavement: on a 7 m wide road it leaves 1.7 m free at the right and has its left side over the
-road's middle half of the time (measured on the operator's drives, docs/whiskerspilot/LANE-GUARD.md). Stay Between the Lines has nothing to go by there. This
-adds a little to the model's steering, by the road's edges as the model reports them, so that the car sits about where it does on a road with a center line.
+Without lines the driving model drives down the middle of the pavement: on the operator's road it has its left side over the middle a third of the time
+outside tight curves (measured, docs/whiskerspilot/LANE-GUARD.md). Stay Between the Lines has nothing to go by there. This adds a little to the model's
+steering, by the road's edges as the model reports them, so that the car sits about where it does on a road with a center line.
 
 * Only where the model sees no line at either side of the car, and both edges well enough, a road's width apart.
 * It is weak: at most 0.3 m/s^2, a third of what the wheel feels in an ordinary curve. That can't take the car much farther than a meter from where the
   model alone would drive, also if the edges are wrong.
 * It lets go for the driver, for a turn signal, next to a car in the right blind spot, in turns at junctions, on a one-way road if the map says so, and
-  when the model's path goes around something. It doesn't push into right curves.
+  when the model's path goes around something. It doesn't push to the right in tight curves.
 """
 from __future__ import annotations
 
@@ -45,6 +45,9 @@ LOOK = (6.0, 9.0, 12.0, 15.0, 18.0, 22.0, 26.0)  # m ahead, where they are taken
 EVERY = 2                   # pictures
 KEEP = 20                   # of those: two seconds
 EDGE_STD = (1.4, 2.4)       # m; right and left, less sure ones are left out
+# The model takes gravel and leaves beside the pavement for road. Against the pavement's real end in the pictures of three drives, the right edge was 0.03 m too
+# far out where the model called itself sure to 0.35 m, 0.3 m at 0.65 and 0.7 m at 1.1 and more, half of the time by more than that. So it counts as nearer:
+OUT = (0.35, 1.2, 1.2)      # by this much for each meter that the model is less sure than this, and at most by so many m
 NEAR = 2.5                  # m along the road: what counts for a place
 FEWEST = 6                  # points for a place
 SPREAD = ((0.35, 0.7), (0.7, 1.4))  # m between them: from in full to not at all, right and left
@@ -58,13 +61,14 @@ WIDEN = 0.1                 # ...and m/s after that: the mouth of a driveway or 
 # should be would go on past the place. This much for each meter that is missing at first ends up there, and can't end up far beyond.
 GAIN = 0.3                  # 1/s^2
 MOST_OFF = 1.0              # m
-TOO_CLOSE = 0.8             # m beside the right edge, as the model sees it, which is often too far out: closer than this it steers back
+TOO_CLOSE = 0.5             # m beside the right edge: closer than this it steers back
 MAX_JERK = 0.3              # m/s^3
 SPEED = (4.0, 6.0, 18.0, 22.0)  # m/s
 CURVATURE = (0.035, 0.05)   # 1/m, turns at junctions
-# 1/m, now or in the next AHEAD seconds. In right curves the model drives closer to the right edge by itself, and reports that edge up to a meter farther out
-# than it is (measured on a drawn road with a radius of 200 m), so there is no push toward it
+# 1/m, now or in the next AHEAD seconds: no push toward the right edge in tight curves. In right ones the model drives closer to it by itself. In left ones it
+# reports that edge up to 1.4 m farther out than the pavement ends, and drives within 0.2 m of that end without being pushed
 RIGHT_CURVE = (0.002, 0.005)
+LEFT_CURVE = (0.004, 0.0075)
 HANDS_OFF = 1.0             # seconds after the driver has steered...
 AFTER_LEFT = 10.0           # ...and to the left: they want more room at the right than this keeps
 RISE, FALL = 1.5, 0.5       # seconds
@@ -160,6 +164,8 @@ class Edges:
     for side, (std, most) in enumerate(zip(stds, EDGE_STD[::-1], strict=True)):  # left and right, as the model has them
       std_ = max(std, 0.25)
       self.y[side, new] = [of(spot, picture.edges[side]) for spot in OUT_THERE]
+      if side:
+        self.y[side, new] -= min(max(std - OUT[0], 0.0) * OUT[1], OUT[2])
       self.weights[side, new] = 1 / (std_ * std_ * FAR) if std < most else 0.0
     self.counts = self.weights[:, None] > 0
     self.each = np.repeat(self.weights, len(TIMES), axis=0).ravel()
@@ -263,8 +269,8 @@ class KeepRight:
       self.right = min(self.right + step, right)
       self.gap = min(max(ROOM_SHARE * (self.width / 2 - 2 * HALF_WIDTH), GAP[0]), GAP[1])
       self.room = room = right - HALF_WIDTH
-      bend_right = max(wanted, of(LATER, picture.heading) / max(v_ego * AHEAD, 1.0))
-      missing = max(room - self.gap, 0.0) * at(bend_right, RIGHT_CURVE, (1.0, 0.0))
+      coming = of(LATER, picture.heading) / max(v_ego * AHEAD, 1.0)
+      missing = max(room - self.gap, 0.0) * at(max(wanted, coming), RIGHT_CURVE, (1.0, 0.0)) * at(max(-wanted, -coming), LEFT_CURVE, (1.0, 0.0))
       push = GAIN * min(max(missing + min(room - TOO_CLOSE, 0.0), -MOST_OFF), MOST_OFF)
       share = at(median(right_spreads), SPREAD[0], (1.0, 0.0)) * at(median(left_spreads), SPREAD[1], (1.0, 0.0))
       share *= at(self.width, ROAD_WIDTH, (0.0, 1.0, 1.0, 0.0))
