@@ -339,6 +339,8 @@ class TestFollower(unittest.TestCase):
     self.assertFalse(any(x.things.stops for s, x in known if s > 1050))
     self.assertTrue(any(x.things.curves for _, x in known))
     self.assertFalse(any(x.fork for _, x in known))
+    self.assertLessEqual(max(x.until for _, x in known), 800)
+    self.assertLessEqual(max(x.things.stops[0][0] for _, x in known if x.things.stops), 810)
 
   def test_a_road_that_was_never_driven(self):
     away = Way(STREET, start=(31.0, -41.0))

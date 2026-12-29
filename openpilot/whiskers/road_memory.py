@@ -469,7 +469,7 @@ class Memory:
         same = near[now[0]]
         if abs(same.at / STEP - now[1] - (i - now[2])) <= 4 and abs(same.side) - abs(best.side) < CLEARLY_CLOSER:
           best = same
-      road[i], at[i], side[i] = best.road, round(best.at / STEP), best.side
+      road[i], at[i], side[i] = best.road, min(max(round(best.at / STEP), 0), len(self.roads[best.road]) - 1), best.side
       now = (best.road, int(at[i]), i)
     self._tidy(road, at)
     self._leave_early(road, at, side)
@@ -599,6 +599,7 @@ class Memory:
           end, onward = e * STEP, choices[0]
           break
       if end > at:
+        end = min(end, at + horizon - done)
         legs.append((road, at, end, done))
         done += end - at
       if onward is None:
