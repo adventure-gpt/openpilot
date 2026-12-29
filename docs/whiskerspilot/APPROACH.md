@@ -46,7 +46,7 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
   late that it would take more than 3.2, it is left to the model. The gas pedal dismisses that sign. Where the road ends without a sign the car comes down to 11 mph. Where the
   look of the roads says that there should be a sign, but no list has one, it only lifts off.
 - **At a stop sign it doesn't creep.** Where the map has a stop sign and no light, and the model plans the stop, the car brakes more lightly than evenly while there is room to spare, and
-  evenly from 1.6 m/s² on. At a light it still brakes early and evenly, because the light may turn green. A sign that the map is sure of already starts at 1 m/s² and stays with that.
+  evenly from 1.6 m/s² on. It plans to stand 1.5 m before the place that the model sees, because the brakes answer late. At a light it still brakes early and evenly, because the light may turn green. A sign that the map is sure of already starts at 1 m/s² and stays with that.
 - **A stop** is a plan that comes down to 2 m/s (4.5 mph) or less within 45 m, or to 4.5 m/s at a stop sign on the map. It is called off above 3 m/s when the
   model wants to go on for half a second, as when a light turns green. Slower than that, the car stops first.
 - **The hold** begins below 0.3 m/s. The screen says "Stopped: Press the Gas to Go". Only the gas releases it; the same line doesn't stop the car again for
@@ -125,23 +125,25 @@ Measured with the real driving model on the recorded video, the car driving at i
 
 | The stop sign, from 20 mph | On the road | `146f568b5`, on video | New, on video |
 |---|---|---|---|
-| Seconds of braking | 12.8 | 13.1 | 10.6 |
-| Average, hardest | 0.68, 1.08 m/s² | 0.67, 0.94 m/s² | 0.75, 1.43 m/s² |
-| Below 10 mph | 6.1 s, 13.8 m | 6.1 s, 14.3 m | 4.4 s, 9.2 m |
-| Most that the braking lets up | 0.49 m/s² | 0.40 | 0.21 |
-| Stands | | 0.1 m further forward than on the road | 2.1 m further forward |
+| Seconds of braking | 12.8 | 13.1 | 11.3 |
+| Average, hardest | 0.68, 1.08 m/s² | 0.67, 0.94 m/s² | 0.69, 1.38 m/s² |
+| Below 10 mph | 6.1 s, 13.8 m | 6.1 s, 14.3 m | 4.3 s, 8.9 m |
+| Most that the braking lets up | 0.49 m/s² | 0.40 | 0.14 |
+| Stands | | 0.1 m further forward than on the road | 1.0 m further forward |
 
 - **The light is the same** in both versions: the same place, 8.4 s, 1.74 m/s² at most. Complete, and held until the gas, at both.
-- **With other brakes** the stop at the sign stays complete. 15% weaker: 1.1 m further forward than the version before would stand with the same brakes. 15% stronger: 3.3 m. Between weak and strong
-  brakes the place now differs by 4.4 m instead of 6.6 m. An answer 0.3 s late changes the place by 0.2 m.
-- **Were that road 3% downhill,** the stop would be complete but 1.3 m further forward than the version before, 2.8 m further than on the level, with 2.45 m/s² at the hardest instead of 2.13. That would
-  leave about 1 m to the crossing lane, less than the estimate's own error. Uphill both versions stop far too early, the new one 4 m less so.
-- **Room to the crossing:** that road has no stop line. By eye on the picture, the bumper stood about 6 m before the crossing lane, give or take 1.5 m. So about 4 m would remain, and about 1.5 m with weak brakes.
+- **One meter was the target.** Bryan: "slow and a little too far back, but just barely", and about a meter was missing. A first version stood 2 m further forward, because the brakes answer late and
+  braking later lets the car slip on. So at a sign it now plans to stand 1.5 m before the place that the model sees, takes only a tenth of each new place of the model, and brakes with no more than 1.5 m/s² below
+  5.6 mph unless the model asks for more.
+- **With other brakes** the stop at the sign stays complete, and the place changes less than before: with 15% weaker brakes 0.6 m further forward (3.2 m in the version before), with 15% stronger 0.9 m further back
+  (3.4 m), with an answer 0.3 s late 0.2 m further forward.
+- **Were that road 3% downhill,** the car would stand 0.9 m further back than the version before, with 2.49 m/s² at the hardest instead of 2.13.
+- **Room to the crossing:** that road has no stop line. By eye on the picture, the bumper stood about 6 m before the crossing lane, give or take 1.5 m. So about 5 m would remain, and about 4.5 m with weak brakes.
 - **Yields:** a plan to roll on at 7 mph counted as a stop there, as it does at a light. At one yield the car went down to 6 mph where the driver passed at 19; now to 11.
 - **Keep Up Speed** helps at once after the driver's gas pedal. Only unit tests show that: nobody presses the gas in the runs on video. Helping from 12 mph on, for the lane with 20 mph set, was tried and taken back: no faster on 50 minutes of video, and it pushed
   just before braking for turns. **So that lane is still slower than set:** the model itself slows down there, for the narrow road and a bend.
 
-**The two older drives, 51.9 minutes and 25 miles, with the version before and this one:** the car's own 11 stops from more than 15 mph let up by 0.20 m/s² instead of 0.32 (median), and take 9.2 m below 10 mph
+**The two older drives, 51.9 minutes and 25 miles, with the version before and this one:** the car's own 11 stops from more than 15 mph let up by 0.20 m/s² instead of 0.32 (median), and take 8.9 m below 10 mph
 instead of 9.8. Everything else stayed: complete at the same 12 of 14 places where the driver came to a stop or nearly (the other two are the turns by hand), 8 brakings without a visible reason (0.5 to
 1.3 m/s²), 2.2 m/s² at the hardest, and 13.6% of clear road more than 4 mph too slow instead of 13.7%. **So neither the slow driving on open road nor those 8 brakings got better with this version.**
 The counts differ from the table above because this run is longer and has other map data.
@@ -207,7 +209,7 @@ python openpilot/tools/whiskers/approach_check.py /data/media/0/realdata/<drive>
 
 ## What only the car can answer
 
-1. **First: the stop sign of 2026-12-29 again, foot over the brake.** Does it come up to it without creeping, stand a little further forward, still before the line, and wait? The complete stop,
+1. **First: the stop sign of 2026-12-29 again, foot over the brake.** Does it come up to it without creeping, stand about 1 m further forward, still before the line, and wait? The complete stop,
    the hold and the release by the gas worked on that drive.
 2. How long the Sonata holds the car. Its own system may let go or set the parking brake after some minutes. **Keep your foot ready at every hold.**
 3. At a light: it also waits after green. Is that right, or only wanted at stop signs?
