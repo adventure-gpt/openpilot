@@ -297,7 +297,7 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
 .layouts .tool[aria-pressed=true] { color: var(--cyan); }
 .as-format { gap: 8px; padding: 8px 12px 8px 8px; font-size: 14px; white-space: nowrap; }
 .as-format .sketch { width: 38px; height: 26px; }
-.as-format span { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+.as-format > span:not(.sketch) { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
 .as-format[aria-pressed=true] { background: #0c3a4a; }
 @media (max-width: 759px) {  /* one row under the cameras and the quality, to be pushed sideways */
   .layouts { order: 3; flex: 1 0 100%; flex-wrap: nowrap; margin: 0 -12px; padding: 3px 12px; overflow-x: auto; scrollbar-width: none; }
@@ -311,7 +311,7 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
   .viewing .layouts::-webkit-scrollbar { display: none; }
   .layouts > * { flex: none; }
   .as-format.known { padding: 8px 6px; }
-  .as-format.known span { display: none; }
+  .as-format.known > span:not(.sketch) { display: none; }
   .as-format:not(.known) { flex: 0 1 auto; min-width: 110px; }
 }
 .viewing select { min-height: 44px; margin-left: auto; }

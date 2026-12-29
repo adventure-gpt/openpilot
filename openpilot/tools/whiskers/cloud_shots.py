@@ -58,6 +58,10 @@ IPHONE, IPHONE_SE = (393, 852), (375, 667)
 # what a browser leaves of the usual screens, with the fewest cards next to each other and the smallest width of the video there
 WINDOWS = ((1440, 789, 4, 740), (1920, 969, 5, 1020), (2560, 1329, 6, 1480))
 KEYS = {"Space": (" ", 32), "ArrowRight": ("ArrowRight", 39), "ArrowDown": ("ArrowDown", 40), "Enter": ("Enter", 13)}
+FORMATS = """(() => {  // the names of the formats next to the layouts that can really be seen there
+  const row = document.querySelector('.layouts'), box = row.getBoundingClientRect(), all = [...row.querySelectorAll('.as-format')];
+  return all.filter((b) => { const r = b.querySelector('.sketch > span').getBoundingClientRect();
+    return r.width > 10 && r.height > 10 && r.left >= box.left - 1 && r.right <= box.right + 1; }).map((b) => b.getAttribute('aria-label')); })()"""
 KEPT = """navigator.serviceWorker.ready.then(() => caches.keys()).then(async (all) => {
   for (const name of all) if (name.includes('shell') && await (await caches.open(name)).match('/app.js')) return true;
   return false; })"""
@@ -742,6 +746,8 @@ class Desktop(Part):
         wide, end = page.run("[document.querySelector('.stage').clientWidth, document.querySelector('.player').getBoundingClientRect().bottom]")
         self.expect(wide >= video, f"the video is only {wide} wide at {width}")
         self.expect(end <= height, f"the controls of the player are below the window at {width}")
+        seen = page.run(FORMATS)
+        self.expect(seen == ["All cameras", "Upright for phones"], f"the formats next to the layouts aren't to be seen at {width}: {seen}")
         page.show_as_is(f"{SITE}/#/drive/{OLDEST}")
         self.look(page, f"desktop_long_name_{width}", LONG_NAME)
         self.expect(page.run("(() => { const h = document.querySelector('.crumbs .heading').getBoundingClientRect(), " +
@@ -1104,6 +1110,15 @@ class Sharing(Archive):
     self.expect(page.run("performance.getEntriesByType('resource').filter((e) => e.name.includes('/cut/')).length") == 0,
                 "a video is made anew only because another layout was chosen")
     self.look(page, "player_format", "Coffee run")
+    for width, height, *_ in WINDOWS[:2]:
+      page.size(width, height)
+      time.sleep(0.5)
+      page.screen(self.out / f"player_format_{width}.png")
+      seen, end = page.run(FORMATS), page.run("document.querySelector('.player').getBoundingClientRect().bottom")
+      self.expect("Cabin small" in seen and page.run(f"{layout}.querySelector(':scope > span:last-child').clientWidth") > 50,
+                  f"one's own format isn't to be seen next to the layouts at {width}: {seen}")
+      self.expect(end <= height, f"with one's own format the player doesn't fit at {width}")
+    self.screen(page, *IPHONE, NOTCH)
     page.show_as_is(f"{SITE}/#/drive/{SMALL_ONLY}")
     self.until(page, f"{layout}?.title.includes('without Wide and Cabin')", "the player doesn't say which cameras a format lacks")
     page.run(f"{layout}.click()")
