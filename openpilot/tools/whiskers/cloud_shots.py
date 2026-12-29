@@ -471,15 +471,23 @@ class App(Part):
   def new_version(self, page: Page, web: PublicServer) -> None:
     """The pages that were kept come once more after an update. Somebody who was here before gets a line about it, and one tap brings the new ones."""
     line, first = "document.getElementById('notice').innerText.includes('New version')", web.RequestHandlerClass
+    asked: list[str] = []
     self.expect(not page.run(line), "the first visit speaks of a new version")
 
     def serve(name: str) -> None:
       class Next(first):  # type: ignore[misc, valid-type]
         def send_page(self, page_):
+          asked.append(page_[0])
           if page_[0] != "app.js":
             return super().send_page(page_)
           self.reply(200, (server.WEB / "app.js").read_bytes() + f"\nwindow.version_ = '{name}';\n".encode(), page_[1], {"Cache-Control": "private, no-cache"})
+      asked.clear()
       web.RequestHandlerClass, web.web_version = Next, name * 12
+
+    def told(what: str) -> None:
+      if not page.wait_for("New version", 40):
+        names = page.run("caches.keys().then((all) => all.join(' '))")
+        self.failed.append(f"{what}: asked for sw.js {asked.count('sw.js')} times, for {len(asked)} files, keeps {names}, runs {page.run('window.version_')}")
 
     def reload(name: str) -> None:
       page.run("[...document.querySelectorAll('#notice button')].find((b) => b.innerText === 'Reload').click()")
@@ -490,7 +498,7 @@ class App(Part):
 
     serve("b")
     page.show_as_is(f"{SITE}/?updated#/")
-    self.until(page, line, "a new version comes without a word", 20)
+    told("a new version comes without a word")
     self.expect(page.run("window.version_ === undefined"), "the page changed by itself")
     self.look(page, "app_new_version", "Reload to use it.")
     for place in (f"#/drive/{MARKED}", f"#/edit/cloud/{MARKED}", "#/formats/new"):
@@ -500,10 +508,20 @@ class App(Part):
     page.run("location.hash = '#/'")
     self.until(page, line, "the line about a new version doesn't come back")
     reload("b")
-    serve("c")  # and in one that was left open for days
-    page.run("awake = 0; document.dispatchEvent(new Event('visibilitychange'))")
-    self.until(page, line, "an app that was left open doesn't notice a new version", 20)
+    serve("c")  # and on a phone so slow that the new version is there before the page's last script has run
+    slow = page.call("Page.addScriptToEvaluateOnNewDocument", source="""const at_once = ServiceWorkerContainer.prototype.register;
+      ServiceWorkerContainer.prototype.register = function (...all) {
+        for (const end = performance.now() + 6000; performance.now() < end;);
+        return at_once.apply(this, all);
+      };""")["identifier"]
+    page.show_as_is(f"{SITE}/?slow#/")
+    told("a slow phone doesn't notice a new version")
+    page.call("Page.removeScriptToEvaluateOnNewDocument", identifier=slow)
     reload("c")
+    serve("d")  # and in one that was left open for days
+    page.run("awake = 0; document.dispatchEvent(new Event('visibilitychange'))")
+    told("an app that was left open doesn't notice a new version")
+    reload("d")
 
   def run(self, folder: Path) -> None:
     data = store.Store(folder, store.GB, 0)
