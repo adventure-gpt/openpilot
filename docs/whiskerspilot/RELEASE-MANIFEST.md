@@ -32,7 +32,8 @@ Two drives with a destination are measured, 37 minutes and 13.8 miles: 10 of 12 
 braked by foot six times at 30 to 53 mph. The control program took 19 to 25% of a core. No dropped frames.
 
 The third drive, 34 minutes and 15.8 miles: four stops complete without the driver's foot, one finished by foot. Keep Right steered for 39 s, at most 0.18 m/s², without a swing; at least 0.40 m of room to the right.
-Twice the car ahead slowed hard and WhiskersPilot asked for no braking yet when the driver braked, at 39 and at 51 mph; not solved, and not known whether `70238cbd3` would have been in time. More than 4 mph too slow for
+Twice the car ahead slowed hard and WhiskersPilot asked for no braking yet when the driver braked, at 39 and at 51 mph; **not solved: calculated from the recording, `70238cbd3` brakes
+just as late there.** For 2 to 4 s the camera takes a slow car far ahead to be much faster than it is (33 instead of about 13 mph). Being worked on in `whiskerspilot-longfix`. More than 4 mph too slow for
 19% of the time on a clear road. The control program took 21 to 26% of a core, no process missing, no dropped frames.
 
 | | |
