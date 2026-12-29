@@ -44,11 +44,11 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
 
 - **Even braking** starts when an even slowdown to what the model plans takes 0.6 m/s², and lasts until it takes less than 0.3. Where the map knows the road and has no reason
   there, and nobody is ahead, only a slowdown that the model has planned for 4 s counts in full.
-- **A stop sign on the map** that faces you is stopped at whether or not the model has seen it: from where the stop takes 1.35 m/s² (1.05 on Gentle, 1.75 on Firm), to 2 m before the map's line. Told so
+- **A stop sign on the map** that faces you is stopped at whether or not the model has seen it: from where the stop takes 1.2 m/s² (1.05 on Gentle, 1.45 on Firm), to 2 m before the map's line. Told so
   late that it would take more than 3.2, it is left to the model. The gas pedal dismisses that sign. Where the road ends without a sign the car comes down to 11 mph. Where the
   look of the roads says that there should be a sign, but no list has one, it only lifts off.
 - **At a stop sign it doesn't creep.** Where the map has a stop sign and no light, and the model plans the stop, the car brakes more lightly than evenly while there is room to spare, and
-  evenly from 1.5 m/s² on (1.2 on Gentle, 1.9 on Firm). Below 25 mph the braking falls off toward the line. It plans to stand 1.5 m before the place that the model sees, because the brakes answer late. At a light it still brakes early and evenly, because the light may turn green.
+  evenly from 1.35 m/s² on (1.2 on Gentle, 1.6 on Firm). Below 25 mph the braking falls off toward the line. It plans to stand 1.5 m before the place that the model sees, because the brakes answer late. At a light it still brakes early and evenly, because the light may turn green.
 - **A stop** is a plan that comes down to 2 m/s (4.5 mph) or less within 45 m, or to 4.5 m/s at a stop sign on the map. Where the map knows the road and shows nothing, it has to be 1 m/s,
   or 2 m/s on a straight road with the speed going up again behind it: a sign that the map lacks. It is called off above 3 m/s when the
   model wants to go on for half a second, as when a light turns green. Slower than that, the car stops first.
@@ -291,7 +291,7 @@ To check any drive: `openpilot/tools/whiskers/approach_check.py` as below.
 | What he said | Why | Now |
 |---|---|---|
 | "It rolled through a stop" (0e, 2:57 and 16:13) | Both signs are missing on the map. The model came down to 2.4 to 5 mph there and drove on, and where the map shows nothing only a plan below 2.2 mph counted as a stop | A plan that comes below 4.5 mph on a straight road, speeds up again after that and goes straight on for 6 m is a stop too. Not where a turn of the route is, or the turn signal is on |
-| "Slowing down way too early", "creeps up to stops way too slowly" | The model's own light braking from about 60 m on (0c, 2:11: 12 mph with 25 m left), and signs of the map were begun at 1.0 m/s² | On the way to a settled sign the model is held back, unless there is a car ahead, a bend, a reason to brake harder, or it brakes with more than 1.2 to 1.7 m/s² itself. Signs of the map begin at 1.35 |
+| "Slowing down way too early", "creeps up to stops way too slowly" | The model's own light braking from about 60 m on (0c, 2:11: 12 mph with 25 m left), and signs of the map were begun at 1.0 m/s² | On the way to a settled sign the model is held back, unless there is a car ahead, a bend, a reason to brake harder, or it brakes with more than 1.2 to 1.7 m/s² itself. Signs of the map begin at 1.2 |
 | "Hates how it comes to a stop" (Aggressive) | The lead planner changes its braking twice as fast in that mode, and stops at signs were hardest at the end | It closes in on a car as smoothly as in Normal. At signs the braking falls off below 25 mph: 0.8 m/s² is left in the last second |
 | Likes how Aggressive pulls off, not how Normal does | One switch for both | The four settings above. The rule against crowding a car ahead held back pulling off too, and now starts at 9 mph |
 | "Slows a lot in turns, then demands takeover" (0e 12:24, 15:43) | The steering runs out at 2.0 to 2.2 m/s² sideways, with full torque, and the slowdown for curves starts at 1.9 | Unchanged: it needs more steering first. Slowing less before that would run wide |
@@ -303,6 +303,16 @@ To check any drive: `openpilot/tools/whiskers/approach_check.py` as below.
   in 10 that the car took without trouble, and Bryan wants less slowing in turns, not more.
 - **Not solved: standing cars at a light that just turned green** (0e 22:46, from 51 mph). The camera took them for moving at 41 to 43 mph until Bryan was braking. The car's own camera may know better:
   "Slow Down for Cars Far Ahead", off until a new drive has been measured.
+
+**What a review of the later braking found the same day**, all in simulation with a simple car and a made-up model:
+
+- When the map said for a moment that it doesn't know (a bad GPS fix, no road matched), a sign ahead was dropped at once. Braking later left no room for that: from 30 mph, lost for 2 s, the car crossed the line at
+  21 mph. Such a message now changes nothing. The last map counts down for 3 s, and then goes.
+- Where the model rolls at a crossing that only should have a sign, a certain sign farther along the road set the line, up to 300 m away. Now only one near where the model is slowest does.
+- A car that crossed in front of ours as it came to a stand ended the stop, and ours could drive off by itself. A car over the line no longer counts; one that stands in the queue before the line still does.
+- With 1.9 m/s² (Firm) the car stood up to 2.7 m past the line, as its brakes give less than asked. Now 1.6. All three stand 2.3 to 2.8 m before it.
+- **Snow:** with 1.5 m/s² of grip the car stood 3 to 4 m past the line. Even, now 1.35, holds it there. With 1.3 only Gentle does. So the car stops as on Gentle for ten minutes after the wipers ran, and
+  begins earlier for the rest of the drive once it braked with at least 0.5 m/s² less than it was asked for. **On snow or ice choose Gentle:** the first stop can't know.
 
 ## What only the car can answer
 

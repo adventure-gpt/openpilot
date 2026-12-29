@@ -56,6 +56,9 @@ the start screen, chimes, pipeline and cloud archive. `146f568b5` of `whiskerspi
 **Driven on 2026-12-29** as `146f568b5`, 20.9 minutes: both stops complete and held until the gas. The light was "perfect", the stop sign "slow and a little too far back, but just barely". No braking
 without a reason. [The measurements](docs/whiskerspilot/APPROACH.md#the-drive-of-2026-12-29).
 
+**On `whiskerspilot-longfix` for Bryan's notes of 2026-12-29, not driven, and the closed loop with the real model still open:** later and quicker stops at signs, two rolled signs that the map lacks settled on
+the recorded pictures, separate settings for stopping and pulling off in Normal and Aggressive, and five fixes from a review: a map lost for a moment, a sign farther on, crossing cars, Firm, and snow. `docs/whiskerspilot/APPROACH.md`.
+
 **On `whiskerspilot-longfix` since then, not driven yet:** at that stop sign 11.3 s of braking instead of 13.1 and 1 m further forward, the light unchanged; the 3X's position corrected for its age of
 0.6 s; no stop at a yield where the model only slows down; Keep Up Speed at once after the gas pedal. Then, not in the car: Keep Up Speed with up to 0.7 m/s² where 10 mph are missing
 (APPROACH.md, "Three questions after that"). **After the two drives of 2026-12-29 with `f4595ebf1`, not driven yet:** firm early and gentle at the end behind stopping cars, a soft
