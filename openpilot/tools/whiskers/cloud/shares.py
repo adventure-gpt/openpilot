@@ -148,7 +148,8 @@ class Shares:
     if source not in ("cloud", "archive"):
       raise Refused(400, "Choose the cloud or the archive.")
     if source == "archive" and drive not in self.desktop.names():
-      if not self.desktop.drives()["available"]:  # it may have come since somebody looked at the list
+      found = self.desktop.drives()  # it may have come since somebody looked at the list
+      if found["set"] and not found["available"]:
         raise Refused(424, "Your PC isn't on, so there can't be a link to its drives right now.")
     if (source == "cloud" and not self.store.meta(drive)) or (source == "archive" and drive not in self.desktop.names()):
       raise Refused(404, "This drive isn't there anymore.")

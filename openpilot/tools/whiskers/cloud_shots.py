@@ -894,7 +894,16 @@ class Sharing(Archive):
     self.expect(page.wait_for("A real sample of 3 seconds", 40), "a new format shows no sample")
     page.run(press("Side by side"))
     self.until(page, "document.querySelectorAll('.board video').length === 2", "the preview doesn't follow the arrangement")
+    page.run("window.scrollTo(0, document.documentElement.scrollHeight)")
+    page.run(press("Save format"))
+    self.expect(page.wait_for("Give the format a name"), "a format without a name is saved")
+    self.until(page, "(() => { const r = document.querySelector('.editing .problem').getBoundingClientRect(), n = document.activeElement; " +
+                     "return n.id === 'format-name' && n.getBoundingClientRect().top > document.querySelector('.try').getBoundingClientRect().bottom && " +
+                     "r.height > 0 && r.bottom < document.querySelector('.saving').getBoundingClientRect().top; })()",
+               "the name that is missing isn't in view", 5)
+    page.screen(self.out / "format_without_name.png")
     page.run("const n = document.querySelector('input[placeholder^=For]'); n.value = 'Both roads'; n.dispatchEvent(new Event('input', {bubbles: true}))")
+    self.expect(not page.run("document.querySelector('.editing .problem').innerText"), "the message about the name stays")
     self.look(page, "format_new", "A real sample of 3 seconds")
     page.run(press("Save format"))
     self.expect(page.wait_for("Used first"), "saving a format doesn't lead back to the list")
