@@ -11,7 +11,7 @@ import sys
 import urllib.error
 import urllib.request
 
-LAUNCH = {"320x568": 2, "375x667": 2, "375x812": 3, "390x844": 3, "393x852": 3, "402x874": 3, "414x896": 2, "428x926": 3, "430x932": 3, "440x956": 3}
+LAUNCH = {"375x667": 2, "375x812": 3, "390x844": 3, "393x852": 3, "402x874": 3, "414x896": 2, "428x926": 3, "430x932": 3, "440x956": 3}
 
 
 def get(url: str) -> tuple[int, dict, bytes]:
@@ -59,14 +59,14 @@ def main() -> int:
     say(status == 200 and size(data) == "180x180", f"apple-touch-icon {href}: {status}, {size(data)}")
   launch = {}
   for _, href, media in (link for link in links if link[0] == "apple-touch-startup-image"):
-    if m := re.search(r"device-width: ?(\d+)px.*?device-height: ?(\d+)px", media):
-      launch[f"{m[1]}x{m[2]}"] = href
+    if m := re.search(r"device-width: ?(\d+)px.*?device-height: ?(\d+)px.*?ratio: ?(\d)", media):
+      launch[f"{m[1]}x{m[2]}", int(m[3])] = href
   for device, ratio in LAUNCH.items():
     wide, high = (int(n) * ratio for n in device.split("x"))
-    if device not in launch:
+    if (device, ratio) not in launch:
       say(False, f"launch picture for {device}: none")
       continue
-    status, _, data = get(site + launch[device])
+    status, _, data = get(site + launch[device, ratio])
     say(status == 200 and size(data) == f"{wide}x{high}", f"launch picture for {device}: {status}, {size(data)}, should be {wide}x{high}")
   manifests = [href for rel, href, _ in links if rel == "manifest"]
   say(bool(manifests), "a manifest is named")

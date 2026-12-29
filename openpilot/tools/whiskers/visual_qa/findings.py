@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 seen: dict = collections.defaultdict(list)
-for path in sorted(Path(sys.argv[1]).glob(f"notes-*{sys.argv[2] if len(sys.argv) > 2 else ''}*.json")):
+for path in sorted(Path(sys.argv[1]).glob("notes-*" + (sys.argv[2] + "*" if len(sys.argv) > 2 else "") + ".json")):
   for look in json.loads(path.read_text(encoding="utf-8")):
     away = "offline" in look["state"] or "pc-off" in look["state"]
     where = f"{look['engine'][:2]}{look['screen']}"

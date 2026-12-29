@@ -36,7 +36,7 @@ SCREENS = {s.name: s for s in (
   Screen("320", 320, 568), Screen("375", 375, 667), Screen("390", 390, 844), Screen("414", 414, 896), Screen("430", 430, 932),
   Screen("app393", 393, 852, top=59, bottom=34, app=True), Screen("app375", 375, 667, top=20, app=True),
   Screen("land844", 844, 390), Screen("appland852", 852, 393, bottom=21, side=59, app=True),
-  Screen("768", 768, 1024), Screen("1280", 1280, 720, touch=False), Screen("1440", 1440, 900, touch=False), Screen("1920", 1920, 969, touch=False))}
+  Screen("768", 768, 1024), Screen("1100", 1100, 720, touch=False), Screen("1280", 1280, 720, touch=False), Screen("1440", 1440, 900, touch=False), Screen("1920", 1920, 969, touch=False))}
 PHONES, DESKS = ("320", "375", "390", "414", "430"), ("1280", "1440")
 
 
@@ -56,14 +56,21 @@ class Memory(ctypes.Structure):
   _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong), *((name, ctypes.c_ulonglong) for name in ("all", "free", "page_all", "page_free", "own", "own_free", "more"))]
 
 
-def wait_for_room(megabytes: int = 1400, seconds: float = 90) -> None:
+def free_memory() -> int:
+  """In megabytes."""
+  if os.name == "nt":
+    state = Memory(size=ctypes.sizeof(Memory))
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(state))  # type: ignore[attr-defined]
+    return state.free >> 20
+  return int(re.search(r"MemAvailable: +(\d+)", Path("/proc/meminfo").read_text())[1]) >> 10  # type: ignore[index]
+
+
+def wait_for_room(megabytes: int = 1400, seconds: float = 60) -> None:
   """A page that crashes because the computer is out of memory looks like a fault of the page, so a browser starts only when there is room."""
-  if os.name != "nt":
-    return
-  end, state = time.monotonic() + seconds, Memory(size=ctypes.sizeof(Memory))
-  while ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(state)) and state.free < megabytes << 20:
+  end = time.monotonic() + seconds
+  while (free := free_memory()) < megabytes:
     if time.monotonic() > end:
-      raise SystemExit(f"only {state.free >> 20} MB of memory is free: nothing was tested")
+      raise SystemExit(f"only {free} MB of memory is free: nothing was tested")
     time.sleep(3)
 
 
@@ -71,7 +78,7 @@ def launch(play: Playwright, engine: str, port: int = 9443) -> Browser:
   wait_for_room()
   if engine == "webkit":
     return play.webkit.launch()
-  options = {"channel": "chrome"} if engine == "chrome" else {}
+  options = {"channel": "chrome" if os.name == "nt" else "chromium"}  # the same engine, where Chrome itself isn't installed
   return play.chromium.launch(args=["--ignore-certificate-errors", f"--host-resolver-rules=MAP {HOST}:443 127.0.0.1:{port}", "--disable-gpu",
                                     "--autoplay-policy=no-user-gesture-required"], **options)
 

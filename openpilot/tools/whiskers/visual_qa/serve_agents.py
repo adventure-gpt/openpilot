@@ -4,6 +4,7 @@
   python serve_agents.py CHECKOUT FOLDER [--port 9545]     https://localhost:9545   control: 9540 /down /up
 
 It only reads the sessions, as the page does. What is on it is private: pictures of it stay out of the repository.
+With --made-up it shows sessions that this script writes into FOLDER, with everything that is hard to lay out, so it can run on any computer.
 """
 from __future__ import annotations
 
@@ -12,8 +13,56 @@ import json
 import ssl
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+
+NOW = time.time()  # noqa: TID251 - the page compares with the real time
+WORDS = "Checks how the page looks when an agent has a lot to say about one small thing, and then a little more. "
+TALK = (
+  "Here is what I found:\n\n## The short version\n- **It works** on a phone, and `openpilot/tools/whiskers/a_rather_long_file_name_that_does_not_break.py` too\n- " + WORDS +
+  "\n\n| Check | Before | After |\n|---|---|---|\n| Longest title on one line | 1592 px | 1280 px |\n| Time to open | 27.0 s | 0.4 s |\n",
+  "```python\nfor drive in sorted(archive.drives(), key=lambda d: d.begin, reverse=True):  # a line that is much wider than any phone\n  print(drive)\n```\n\nAnd one word: " + "x" * 90,
+  WORDS * 6,
+)
+
+
+def made_up(folder: Path) -> tuple[Path, Path]:
+  """Sessions of Claude, as files like the real ones."""
+  import shutil
+  claude, project = folder / "claude", "C--x-Documents-WhiskersPilot"
+  shutil.rmtree(claude, ignore_errors=True)  # made by this script, and only that
+  for name in (f"projects/{project}", "jobs", "sessions", "plans"):
+    (claude / name).mkdir(parents=True)
+
+  def iso(at: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(at))
+  states = [("needs-an-answer", "blocked", "Should I merge both branches and install them, or wait until the car is parked?", 0.1),
+            ("a-session-with-a-name-that-is-much-longer-than-a-phone-is-wide-and-has-no-spaces", "blocked", WORDS * 3, 0.2),
+            ("limited", "blocked", "rate limited — wait and retry · You've hit your weekly limit · resets Dec 29, 2am (America/New_York)", 0.1),
+            *((f"working-{i}", "working", "", 0) for i in range(6)), *((f"done-{i}", "done", "", 0.3 + i / 3) for i in range(30))]
+  for n, (name, state, needs, days) in enumerate(states):
+    session, at, rows = f"aaaaaaaa-0000-4000-8000-{n:012d}", NOW - days * 86400, []
+    for i in range(60):
+      kind, text = ("user", "And on a phone?") if i % 6 == 0 else ("assistant", TALK[i % 3])
+      content: list[dict] = [{"type": "text", "text": text}]
+      if kind == "assistant" and i % 2:
+        content.append({"type": "tool_use", "id": f"t{i}", "name": "Bash", "input": {"command": "python -m unittest " + "openpilot.whiskers.tests " * 6, "description": WORDS}})
+      rows.append({"type": kind, "timestamp": iso(at - (60 - i) * 60), "message": {"role": kind, "content": content}})
+    (claude / "projects" / project / f"{session}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    (claude / "jobs" / name).mkdir()
+    (claude / "jobs" / name / "state.json").write_text(json.dumps({"sessionId": session, "name": name, "state": state, "needs": needs, "updatedAt": iso(at)}))
+    if state == "working":
+      (claude / "sessions" / f"{n}.json").write_text(json.dumps({"pid": 1, "sessionId": session, "status": "busy", "name": name}))
+  (claude / "plans" / "aaaaaaaa-0000-4000-8000-000000000003-drafts").mkdir()
+  (claude / "plans" / "aaaaaaaa-0000-4000-8000-000000000003-drafts" / "a.md").write_text("# A plan about WhiskersPilot with a title that needs two lines on a phone\n\n" + TALK[0])
+  return claude, folder / "none"
+
+
+def made_up_branches() -> list[dict]:
+  return [{"name": f"whiskerspilot-{n}", "commit": f"{i:09x}", "at": int(NOW - i * 9000), "ahead": 130 - i, "behind": i, "pushed": i % 3 > 0, "tree": f"WhiskersPilot-{n}" if i % 2 else "",
+           "subject": WORDS, "link": "https://example.com/compare"} for i, n in enumerate(("release", "a-branch-with-quite-a-long-name", "maps", "cloud", "lanes", "radar", "chimes"))]
 
 
 def main() -> None:
@@ -22,6 +71,7 @@ def main() -> None:
   parser.add_argument("folder", type=Path)
   parser.add_argument("--port", type=int, default=9545)
   parser.add_argument("--certificate", type=Path, required=True, help="a folder with certificate.pem and key.pem for localhost, as serve.py makes them")
+  parser.add_argument("--made-up", action="store_true")
   parser.add_argument("--repository", type=Path, help="the repository whose branches are listed, if CHECKOUT is only an export")
   args = parser.parse_args()
   sys.path.insert(0, str(args.checkout.resolve()))
@@ -32,8 +82,16 @@ def main() -> None:
   account = public.AgentsAccount(args.folder)
   if "password" not in account.load():
     account.set_password("correct horse battery", "someone.with.a.long.name@example.com")
-  ops = server.Ops()
-  ops.sources._notes = args.folder / "told.json"  # not the live page's
+  if args.made_up:
+    from openpilot.tools.whiskers.pipeline.ops import redact, sources
+    sources.alive = lambda pid: pid == 1
+    claude, other = made_up(args.folder)
+    (args.folder / "chosen.json").write_text("{}")
+    ops = server.Ops(sources.Sources(claude, other, redact.Redactor(), chosen=args.folder / "chosen.json"), port=0)
+    ops.branches = made_up_branches
+  else:
+    ops = server.Ops()
+    ops.sources._notes = args.folder / "told.json"  # not the live page's
   state = {"down": False}
   context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
   context.load_cert_chain(args.certificate / "certificate.pem", args.certificate / "key.pem")
