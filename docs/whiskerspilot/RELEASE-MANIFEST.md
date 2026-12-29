@@ -55,8 +55,12 @@ Two sessions measured the version before (`3e827024e`) against this one, each wi
 
 They don't agree on how much is still too slow. Both say that it isn't gone.
 
-**The harder test,** by premium-audit: the real driving model on small pictures, nothing of the driver's braking in it, exactly what is installed. 14 of 15 stops are complete; the
-version before made 2 of the 8 tried so far. **The one that still rolls, at 6 mph, is a stop sign that the map only guesses at** (12 mph before).
+**The audit's verdict:** clearly better than the version before, no reason to go back, and not yet what is asked for. Still failing: speed on clear road (the target is 1 %), the stop sign
+in the harder test, the map (certain and in time at 3 of 14 stop signs, with its guesses 12 of 14), one crossing of a yellow line, needless chimes for tight turns. Unproven: turns at
+junctions, lane changes, and how often the driver has to step in.
+
+**The harder test,** by premium-audit: the real driving model on small pictures, nothing of the driver's braking in it, exactly what is installed. 14 of 15 stops are complete, 4 of 15
+with the version before. **The one that still rolls, at 6 mph, is a stop sign that the map only guesses at** (12 mph before).
 
 Left out on purpose: longfix `1a2f90181` (hold the speed against light requests). With the driving model in the loop it braked later at all three stops whose sign was taken out of
 the map, and made a roll of one complete stop.
