@@ -205,3 +205,5 @@ button { touch-action: manipulation; }
 #keys { list-style: none; padding: 0; }
 #keys li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
 #keys:not(:empty) { margin-bottom: 14px; }
+#health { list-style: none; padding: 0; margin: 6px 0 0; color: var(--soft); }
+#health li { padding: 3px 0; overflow-wrap: anywhere; }

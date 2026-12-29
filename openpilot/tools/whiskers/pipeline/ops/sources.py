@@ -10,6 +10,7 @@ from __future__ import annotations
 import ctypes
 import io
 import json
+import os
 import re
 import sys
 import threading
@@ -33,6 +34,7 @@ MOST = 60  # older transcripts in the list
 MOST_DSH = 30
 # this project's folders: WhiskersPilot and WhiskersPilot-anything, as a path or as Claude writes one in the name of a folder
 OURS = re.compile(r"(?:^|[\\/]|-Documents-)WhiskersPilot(?=$|[\\/-])")
+REPO = Path(os.environ.get("AGENTS_REPO") or hosts.REPO)  # the page runs from a copy of its own (keeper.py); this is where the branches are
 CHOSEN = hosts.CONFIG / "agents-page.json"  # {"dsh": [ids]}: DSH's sessions all share one folder, so a person says which are about this project
 ENOUGH = 40  # entries on a page of the viewer, if a few pages of the file have as many
 AT_ONCE = 20_000_000  # bytes to look through while somebody waits for the list
@@ -309,10 +311,10 @@ class Sources:
     self.redact = (
       redact
       if redact is not None
-      else Redactor([hosts.CONFIG / "mapbox.token"], [hosts.REPO / "STATUS.md", *hosts.REPO.glob("docs/whiskerspilot/*.md"), *hosts.HERE.glob("*.py")])
+      else Redactor([hosts.CONFIG / "mapbox.token"], [REPO / "STATUS.md", *REPO.glob("docs/whiskerspilot/*.md"), *hosts.HERE.glob("*.py")])
     )
     self._lock = threading.RLock()
-    self._chosen = chosen
+    self.chosen = chosen
     self._tails: dict[Path, tuple[tuple, dict]] = {}
     self._learned: dict[Path, int] = {}
     self._notes = notes
@@ -324,7 +326,7 @@ class Sources:
   # *** which are about this project ***
 
   def chosen_dsh(self) -> set[str]:
-    ids = read_json(self._chosen).get("dsh")
+    ids = read_json(self.chosen).get("dsh")
     return {str(i).removeprefix("dsh:") for i in ids} if isinstance(ids, list) else set()
 
   def ours(self, session: str) -> bool:
