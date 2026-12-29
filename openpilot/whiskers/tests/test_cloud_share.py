@@ -456,8 +456,8 @@ class TestLinks(Doors):
     late = [p for p in drive.rglob("*") if p.is_file() and re.match(r"wide|cabin|ecamera|dcamera", p.name)]
     self.assertTrue(late)
 
-    def move(there: bool) -> None:
-      for path in late:
+    def move(there: bool, files=late) -> None:
+      for path in files:
         kept = away / path.relative_to(drive)
         kept.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(path if there else kept), str(kept if there else path))
@@ -481,6 +481,12 @@ class TestLinks(Doors):
     self.assertEqual((told["token"], told["videos"][0]["lacking"], told["videos"][0]["made"]), (old["token"], ["wide", "cabin"], told["videos"][0]["of"]))
     self.assertEqual({p: p.stat().st_mtime_ns for p in folder.rglob("*") if p.is_file()}, files)
     self.assertEqual(self.stranger(f"/s/{old['token']}/0/video.mp4")[0], 200)
+    # they arrive a minute at a time: nothing is offered that would only be there for a moment of the link
+    first = [p for p in late if p.parent.name == "0"]
+    self.assertTrue(0 < len(first) < len(late))
+    move(False, first)
+    self.assertEqual({s["id"]: s["come"] for s in self.owner("/api/shares")["shares"]}, {old["id"]: [], share["id"]: ["wide", "cabin"]})
+    move(True, first)
     self.owner(f"/api/shares/{old['id']}/end", {})
     self.owner(f"/api/shares/{old['id']}/forget", {})
     move(False)
@@ -524,6 +530,12 @@ class TestLinks(Doors):
     video, _ = self.play(share["token"], cookie=cookie)
     self.assertEqual(self.numbers(video, (0, 0, 320, 200)), [("cabin", n) for n in range(20, 100)])
     self.assertEqual(self.tracks(video), ["video"])  # who left the sound out doesn't get it back with another format
+    self.assertEqual(self.stranger(f"/api/shares/{share['id']}/again", {"sound": True})[0], 401)
+    told = self.owner(f"/api/shares/{share['id']}/again", {"sound": True})["share"]  # but when its owner asks for it
+    self.assertEqual([told[k] for k in ("token", "sound", "muted", "start", "end")], [share["token"], True, [[2, 3]], share["start"], share["end"]])
+    self.finish()
+    video, _ = self.play(share["token"], cookie=cookie)
+    self.assertEqual((sorted(self.tracks(video)), self.numbers(video, (0, 0, 320, 200))), (["audio", "video"], [("cabin", n) for n in range(20, 100)]))
     for wrong in ([], "all", [{}], [{"recipe": other}] * 5, [{"recipe": {**other, "layout": "circle"}}]):
       self.owner(f"/api/shares/{share['id']}/again", {"videos": wrong}, 400)
     self.owner("/api/shares/000000000000/again", {}, 404)

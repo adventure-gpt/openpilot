@@ -226,7 +226,8 @@ class Shares:
       return self.told(name, share)
 
   def again(self, name: str, fields: dict) -> dict:
-    """Makes the videos of a link once more, at the same address and of the same part: in another format, or with the cameras that were missing."""
+    """Makes the videos of a link once more, at the same address and of the same part: in another format, with the cameras that were missing, or with
+    or without sound. The sound stays as it was unless its owner says so."""
     with self.lock:
       share = self.shares.get(name)
       if share is None:
@@ -242,8 +243,9 @@ class Shares:
       given = [{"name": v["name"], "recipe": {**v["recipe"], **v.get("wanted", {})}} for v in old]
     else:
       self.formats_in(given)
-    # the same part with the same sound: only who makes a link chooses what can be heard
-    given = [{**v, "recipe": {**v["recipe"], "sound": first["sound"]}} for v in given]
+    # the same part with the same sound: a format never brings sound in by itself
+    sound = fields["sound"] if isinstance(fields.get("sound"), bool) else first["sound"]
+    given = [{**v, "recipe": {**v["recipe"], "sound": sound}} for v in given]
     facts, videos, size = self.worked_out(source, drive, given, {k: first[k] for k in ("start", "end", "muted")})
     with self.lock:
       if self.shares.get(name) is not share or self.ended(share):
@@ -330,15 +332,16 @@ class Shares:
     return sorted((told for told, _ in found), key=lambda s: s["made"], reverse=True)
 
   def come(self, share: dict) -> list:
-    """The cameras that a link into the cloud was meant to show, that weren't there, and that are now."""
+    """The cameras that a link into the cloud was meant to show, that weren't there, and that are now: in every minute of its part that has the
+    others, because they arrive a minute at a time."""
     found: set = set()
     for video in share["videos"]:
       if "wanted" in video:
         try:
-          there = self.cutter.cut(share["drive"], {**video["recipe"], **video["wanted"]}).cameras
+          pieces = self.cutter.cut(share["drive"], {**video["recipe"], **video["wanted"]}).pieces
         except (Refused, media.Bad, OSError):
           continue
-        found |= set(there) - set(video["recipe"]["cameras"])
+        found |= {c for c in video["wanted"]["cameras"] if c not in video["recipe"]["cameras"] and all(c[0] in there for _, _, _, there, _, _ in pieces)}
     return [c for c in ("road", "wide", "cabin") if c in found]
 
   def kept(self, name: str, n: int) -> dict:
