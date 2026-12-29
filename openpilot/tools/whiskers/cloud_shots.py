@@ -963,6 +963,21 @@ class Sharing(Archive):
     self.expect(page.wait_for("Used first"), "saving a format doesn't lead back to the list")
     self.expect("Both roads" in page.run("document.body.innerText"), "the new format isn't in the list")
 
+  def header(self, page: Page) -> None:
+    """The name and all five pages next to each other: a tablet held upright, and phones held sideways with their notch at the side."""
+    for width, height, side in ((760, 1000, 0), (768, 1024, 0), (812, 375, 50), (852, 393, 59), (874, 402, 62), (959, 700, 0), (960, 700, 0), (1024, 768, 0)):
+      self.screen(page, width, height, {"top": 0, "bottom": 0, "left": side, "leftMax": side, "right": side, "rightMax": side})
+      time.sleep(0.4)
+      tabs, gap, notch = page.run("(() => { const all = [...document.querySelectorAll('.tabs a')].filter((a) => a.offsetWidth); " +
+                                  "return [all.length, all[0].querySelector('.icon, svg, img').getBoundingClientRect().left - " +
+                                  "document.querySelector('.top .brand').getBoundingClientRect().right, " +
+                                  "document.querySelector('.top .brand').getBoundingClientRect().left]; })()")
+      self.expect(tabs == 5 and notch >= side, f"the header at {width}: {tabs} pages, begins at {notch:.0f}, so this proves nothing")
+      self.expect(gap >= 16, f"the header at {width} with {side} at the side: only {gap:.0f} pixels between the name and the pages")
+      if width in (768, 812):
+        page.screen(self.out / f"header_{width}.png")
+    self.screen(page, *IPHONE, {**NOTCH, "left": 0, "leftMax": 0, "right": 0, "rightMax": 0})
+
   def sizes(self, page: Page, name: str, text: str) -> None:
     """The page that is open, on other phones and held sideways: all of the picture is in view and large enough, and nothing is wider than the screen."""
     for width, height in ((375, 667), (414, 896), (430, 932), (852, 393)):
@@ -1085,6 +1100,7 @@ class Sharing(Archive):
     page.show_as_is(f"{SITE}/#/links")
     self.look(page, "links", "Opened 1 time")
     self.sizes(page, "links", "Opened 1 time")
+    self.header(page)
     self.no_notch(page)
     for width in (SMALL, COMPUTER):
       self.shot(page, "links", "/#/links", "Opened 1 time", width)
