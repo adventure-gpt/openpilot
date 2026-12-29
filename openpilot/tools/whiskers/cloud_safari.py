@@ -27,9 +27,10 @@ DRIVE, MINUTES, VIEWER = "00000001--aaaaaaaaaa", 3, "v" * 44
 DRIVER = 5555
 WATCH = """window.seen = [...document.querySelectorAll('.stage video')].map((v) => { const log = {view: v.parentNode.dataset.view, frames: [],
     waits: 0, looks: []};
-  // Safari at times says nothing about the pictures of one of several videos, so the corner where the made-up video shows its time is looked at too
+  // Safari at times says nothing about the pictures of one of several videos, so of such a one the corner with the time is looked at.
+  // Not of the others: that takes a slow Mac so long that the videos stop
   const c = Object.assign(document.createElement('canvas'), {width: 96, height: 32}), g = c.getContext('2d', {willReadFrequently: true}); let last = 0;
-  setInterval(() => { if (!v.videoWidth) return; g.drawImage(v, 0, 0, v.videoWidth * 0.2, v.videoHeight * 0.12, 0, 0, 96, 32);
+  setInterval(() => { if (!v.videoWidth || log.frames.length) return; g.drawImage(v, 0, 0, v.videoWidth * 0.2, v.videoHeight * 0.12, 0, 0, 96, 32);
     let h = 0; for (const x of new Uint32Array(g.getImageData(0, 0, 96, 32).data.buffer)) h = (h * 31 + x) | 0;
     if (h !== last) { last = h; log.looks.push([performance.now(), v.currentTime]); } }, 50);
   v.addEventListener('waiting', () => log.waits++);
@@ -132,7 +133,8 @@ class Browser:
     return False
 
   def press(self, selector: str) -> None:
-    """A real press: only that may start a video."""
+    """A real press: only that may start a video. On a small phone the bar at the bottom covers what is under it, so it is brought to the middle first."""
+    self.run(f"document.querySelector({json.dumps(selector)}).scrollIntoView({{block: 'center', behavior: 'instant'}});")
     found = self.call("POST", "/element", {"using": "css selector", "value": selector})
     self.call("POST", f"/element/{next(iter(found.values()))}/click", {})
 
@@ -162,8 +164,9 @@ def serve(folder: Path) -> str:
   return f"http://127.0.0.1:{web.server_address[1]}"
 
 
-def judge(pictures: list, lead: list) -> tuple[str, bool]:
-  """What there is to say about a camera's pictures over the end of the second minute, each with when it was seen and its time in the drive."""
+def judge(pictures: list, lead: list) -> tuple[str, str]:
+  """What there is to say about a camera's pictures over the end of the second minute, each with when it was seen and its time in the drive,
+  and what is wrong with them."""
   gaps = [(b[0] - a[0], a[1] < 121 and b[1] > 119.5) for a, b in itertools.pairwise(pictures)]
   gap, elsewhere = max((g for g, end in gaps if end), default=1e9), max((g for g, end in gaps if not end), default=0)
   jump = max((b[1] - a[1] for a, b in itertools.pairwise(pictures)), default=1e9)
@@ -171,10 +174,12 @@ def judge(pictures: list, lead: list) -> tuple[str, bool]:
   crossed = bool(pictures) and pictures[0][1] < 120 < pictures[-1][1]
   middle = off[len(off) // 2] if off else None
   if not pictures:
-    return "0 pictures", False
+    return "0 pictures", "shows nothing"
+  trouble = "isn't smooth or not in step" if not crossed or gap > max(250, 1.5 * elsewhere) or (middle is not None and middle > 0.25) else ""
+  if not trouble and elsewhere > 500:
+    trouble = "can't be judged: this machine is too slow for it"
   return (f"{len(pictures)} pictures, longest gap {gap:.0f} ms at the end of the minute and {elsewhere:.0f} ms elsewhere, largest step {1000 * jump:.0f} ms, " +
-          f"off by {-1 if middle is None else 1000 * middle:.0f} ms, over the end of a minute: {crossed}",
-          crossed and gap <= max(250, 1.5 * elsewhere) and (middle is None or middle <= 0.25))
+          f"off by {-1 if middle is None else 1000 * middle:.0f} ms, over the end of a minute: {crossed}", trouble)
 
 
 def check(folder: Path, out: Path, iphone: bool) -> int:
@@ -220,13 +225,10 @@ def check(folder: Path, out: Path, iphone: bool) -> int:
       browser.picture(out / f"{name}.png")
       for log in logs:
         silent = not log["frames"] and not log["before"]
-        for told, pictures, lead in ((True, log["frames"], logs[0]["frames"]), (False, log["looks"], logs[0]["looks"])):
-          what, fine = judge(pictures, lead)
-          print(f"{log['view'] if told else '  looked at'}: {what}" + (f", waits {log['waits']}" if told else ""), flush=True)
-          if not fine and told != silent:  # what the browser tells counts, and what was seen if it told nothing at all
-            failed.append(f"{name}: {log['view']} isn't smooth or not in step")
-        if silent:
-          print(f"  the browser told nothing about {log['view']}", flush=True)
+        what, trouble = judge(log["looks"] if silent else log["frames"], logs[0]["frames"])
+        print(f"{log['view']}: {what}, waits {log['waits']}{', looked at, as the browser told nothing' if silent else ''}", flush=True)
+        if trouble:
+          failed.append(f"{name}: {log['view']} {trouble}")
   finally:
     browser.close()
   print("\n".join(failed) or "everything plays")
