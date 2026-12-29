@@ -182,6 +182,8 @@ function notice() {
 function question({title, text, action, danger, value}) {
   return new Promise((done) => {
     const input = value === undefined ? null : el("input", {type: "text", value, maxlength: 60, "aria-label": title, autocomplete: "off"});
+    const most = el("p", {class: "soft", role: "status"});
+    input?.addEventListener("input", () => { most.textContent = input.value.length < 60 ? "" : "60 characters are the most."; });
     const yes = () => {
       if (input && !input.value.trim()) return;
       box.returnValue = "yes";
@@ -190,7 +192,7 @@ function question({title, text, action, danger, value}) {
     const box = el("dialog", {"aria-labelledby": "question", onclick: (event) => { if (event.target === box) box.close(""); }, onclose: () => {
       box.remove();
       done(box.returnValue !== "yes" ? null : input ? input.value.trim() : true);
-    }}, el("div", {class: "inside"}, el("h2", {id: "question"}, title), text ? el("p", {class: "soft"}, text) : null, input,
+    }}, el("div", {class: "inside"}, el("h2", {id: "question"}, title), text ? el("p", {class: "soft"}, text) : null, input, input ? most : null,
       el("div", {class: "actions"}, el("button", {onclick: () => box.close("")}, "Cancel"), el("button", {class: danger ? "danger" : "main", onclick: yes}, action))));
     input?.addEventListener("keydown", (event) => { if (event.key === "Enter") yes(); });
     document.body.append(box);

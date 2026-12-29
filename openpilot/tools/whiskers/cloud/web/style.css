@@ -480,6 +480,10 @@ input[type=checkbox]:checked { border-color: var(--cyan); background: var(--cyan
 .bench:not(.editor) .showing { display: contents; }
 .bench .try { position: sticky; top: calc(58px + var(--top)); z-index: 3; margin: 0 calc(-1 * var(--side)); background: var(--ink); }
 .bench.editor { margin-top: 12px; }
+@media (max-width: 1099px) and (min-height: 481px) {  /* what is jumped to comes into view between the picture that stays and what is at the bottom */
+  html:has(.bench) { scroll-padding: calc(70px + var(--top) + 38dvh) 0 calc(var(--tabs) + var(--bottom) + 80px); }
+  .bench:not(.editor) .try .stage, .bench:not(.editor) .try .cinema .stage { max-height: min(28dvh, 460px); }  /* room for the choices */
+}
 @media (max-width: 759px) { .bench.editor .try .stage { max-height: min(34dvh, 460px); } }  /* so that the line is in view too */
 .try .stage { width: 100%; max-height: min(38dvh, 460px); }
 .try .player { border-radius: 0; }
@@ -500,7 +504,7 @@ input[type=checkbox]:checked { border-color: var(--cyan); background: var(--cyan
 .saving { position: sticky; bottom: calc(var(--tabs) + var(--bottom)); z-index: 2; display: flex; gap: 8px; margin: 0 calc(-1 * var(--side)); padding: 12px var(--side); background: var(--ink); }
 .saving .main { flex: 1; }
 /* scrolling to the name leaves out what lies over the page: the picture above, and the buttons and tabs below, with room for a message */
-#format-name { scroll-margin: calc(74px + var(--top) + min(38dvh, 460px)) 0 calc(var(--tabs) + var(--bottom) + 150px); }
+#format-name { scroll-margin: 8px 0 80px; }  /* with the message below it */
 @media (min-width: 1100px) { #format-name { scroll-margin: 120px 0; } }
 .progress { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 0; color: var(--soft); font-size: 15px; }
 .progress .meter { flex: 1; min-width: 60px; }
@@ -611,10 +615,12 @@ dialog.ready { width: min(560px, calc(100vw - 32px)); }
 
 /* a phone held sideways: the picture takes the height there is, and moves away with the page */
 @media (max-height: 480px) {
-  .top { position: static; }
+  .top { position: relative; }  /* goes away with the page, and with it the menu where that is at the top */
+  @media (min-width: 760px) { .tabs { position: absolute; } }
   .crumbs h1, .watch h1 { font-size: 19px; line-height: 1.3; }
   .watch > * + * { margin-top: 4px; }
   .cinema .stage { max-height: max(180px, calc(100dvh - 96px)); }
+  html:has(.bench) { scroll-padding: 8px 0 calc(var(--tabs) + var(--bottom) + 80px); }
   .bench .try { position: static; }
   .try .stage, .try .cinema .stage, .bench:not(.editor) .try .stage { max-height: max(180px, calc(100dvh - 150px)); min-height: 0; }
 }

@@ -903,6 +903,13 @@ class Sharing(Archive):
     self.expect(page.wait_for("A real sample of 3 seconds", 40), "a new format shows no sample")
     page.run(press("Side by side"))
     self.until(page, "document.querySelectorAll('.board video').length === 2", "the preview doesn't follow the arrangement")
+    page.run(press("Upright, 9:16"))
+    time.sleep(0.6)
+    page.run("window.scrollTo(0, 700)")
+    left = page.run("document.querySelector('.saving').getBoundingClientRect().top - document.querySelector('.try').getBoundingClientRect().bottom")
+    self.expect(left >= 290, f"only {left:.0f} pixels are left for the choices of an upright format")
+    page.screen(self.out / "format_upright.png")
+    page.run(press("As recorded"))
     page.run("window.scrollTo(0, document.documentElement.scrollHeight)")
     page.run(press("Save format"))
     self.expect(page.wait_for("Give the format a name"), "a format without a name is saved")
@@ -929,6 +936,12 @@ class Sharing(Archive):
       page.run("document.querySelector('.stage')?.scrollIntoView({block: 'center'})")
       page.screen(self.out / f"{name}_{width}x{height}.png")
       self.expect(not (wide := page.run(SIDEWAYS)), f"{name} scrolls sideways at {width}: {wide}")
+      if flat:  # the menu and the header's line go away with the page
+        self.expect(page.run("(() => { const box = (q) => document.querySelector(q)?.getBoundingClientRect(); " +
+                             "const a = box('.tabs'), b = box('.crumbs, .watch h1'); " +
+                             "return getComputedStyle(document.querySelector('.top')).position !== 'static' && " +
+                             "!(a && b && a.bottom > b.top && a.top < b.bottom && a.right > b.left && a.left < b.right); })()"),
+                    f"{name} at {width} x {height}: the menu or the header lies over the page")
       tall = page.run("(() => { const r = document.querySelector('.stage')?.getBoundingClientRect(); return r ? [r.height, r.top, r.bottom] : null; })()")
       if tall:
         self.expect(tall[0] >= (180 if flat else 200), f"{name} at {width} x {height}: the picture is only {tall[0]:.0f} high")

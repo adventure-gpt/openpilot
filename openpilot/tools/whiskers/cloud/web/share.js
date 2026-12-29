@@ -66,15 +66,18 @@ async function begin() {
 let poster = "", looked = 0;
 function look() {
   const address = home + "/poster.jpg" + (looked ? "?" + looked : ""), picture = new Image();
-  picture.onload = () => { poster = address; if (film) film.poster = address; };
+  picture.onload = () => { poster = address; if (film) film.poster = before(); };
   picture.onerror = () => { if (++looked < 20) setTimeout(look, 1500); };
   picture.src = address;
 }
 
+// it shows the first format. Another one shows its own first picture, except on an iPhone, where that may only come with Play
+const before = () => chosen > 0 && !IPHONE ? "" : poster;
+
 function watch(at = 0, on = false) {
   if (chosen < 0 || chosen >= about.videos.length) chosen = Math.max(0, about.videos.findIndex(playable));
   film?.stop();
-  film = cinema("", {title: about.title || "Shared video", poster, waits: "Getting this part ready", keys: true});
+  film = cinema("", {title: about.title || "Shared video", poster: before(), waits: "Getting this part ready", keys: true});
   const v = about.videos[chosen], shape = film.box.querySelector(".stage");
   shape.style.aspectRatio = v.width + " / " + v.height;
   film.box.addEventListener("failed", async () => {  // it may have ended meanwhile, or the computer went to sleep
