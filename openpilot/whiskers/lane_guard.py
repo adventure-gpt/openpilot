@@ -93,6 +93,7 @@ class LaneGuard:
   def __init__(self, on: bool = True, room: bool = False):
     """room: ROOM_PARAM, up to the center line on a straight road"""
     self.on = on
+    self.room = room
     self.straight_margin = STRAIGHT_MARGIN if room else (LINE_MARGIN, LINE_MARGIN)
     self.lines, self.edges = (Side(), Side()), (Side(), Side())
     self.extra = (0.0, 0.0)             # m more to keep from the left and the right line, see learned_road.LearnedMargin
@@ -178,7 +179,8 @@ class LaneGuard:
       sure = np.interp(model.laneLineProbs[1 + side], LINE_PROB, (0, 1)) * np.interp(model.laneLineStds[1 + side], LINE_STD, (1, 0))
       self.lines[side].update(line.y[0], float(sure))
       self.edges[side].update(edge.y[0], float(np.interp(model.roadEdgeStds[side], EDGE_STD, (1, 0))))
-    self._see_road(model)
+    if self.room:                       # otherwise the margin is the same on every road
+      self._see_road(model)
 
     self.since_driver = self.since_driver + DT_MDL if hands_off else 0.0
     curvature = abs(model.action.desiredCurvature)
