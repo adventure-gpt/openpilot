@@ -21,7 +21,7 @@ from openpilot.whiskers.tests.test_dm_off import sonata_cp
 
 # decided with the operator, or because nobody has tried it in the car: a change here is a decision, not a cleanup
 OFF = {"WhiskersMapCurves", "WhiskersFactoryCameraLead", "WhiskersRadarLead", "WhiskersSecondWitness", "WhiskersEarlySlowdown",
-       "WhiskersUnansweredStop", "WhiskersDashDistance",
+       "WhiskersIgnoreRadarPoints", "WhiskersUnansweredStop", "WhiskersDashDistance",
        "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersTailnetPage",
        "WhiskersRoadConditions", "WhiskersUsualRoutes", "WhiskersFastGps", "WhiskersVoiceCommands",
        "WhiskersBookmarkNotes", "WhiskersSignalPause", "WhiskersSideView",

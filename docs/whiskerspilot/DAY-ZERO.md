@@ -162,14 +162,14 @@ Copy the drive to the PC (step 12) and run this on it. This is the "before":
 python openpilot/tools/whiskers/aeb_check.py <the log files>
 ```
 
-Only if the radar said **OFF** is there something to decide. Reporting objects makes braking for stopped cars clearly better in simulation
-([RADAR.md](RADAR.md)), but the setting is stored in the car, and nobody knows whether it affects the car's own emergency braking.
+Only if the radar said **OFF** is there something to do. Switching the reports on was decided on 2026-12-29, for the reasons in
+[RADAR.md](RADAR.md#decided-on-2026-12-29-switch-them-on). The setting is stored in the car.
 Do it only if **all** of these are true:
 
 - [ ] `radar_read.py` said "OFF" and "Upstream's script knows this radar". With UNKNOWN: stop, and send Claude the file.
 - [ ] The original file is on the PC.
 - [ ] `aeb_check.py` said **AEB ON** for drive 1.
-- [ ] You have decided that you want it.
+- [ ] Settings, Whiskers, Driving has **Ignore the Radar's Object Reports**. If not, update WhiskersPilot first.
 
 Then, parked, ignition on, engine off, over SSH as above:
 
@@ -183,6 +183,8 @@ Then, parked, ignition on, engine off, over SSH as above:
 
 - [ ] **AEB ON** and fault 0, as before.
 - [ ] "radar reports objects: yes".
+
+**Ignore the Radar's Object Reports** is on now, so WhiskersPilot drives as before. Leave it on until Claude has compared the recorded reports with the camera.
 
 These checks show that the system says it works, not that it would brake. **If anything is different or a warning light is on**, go back:
 step 1, then the command of step 2 with `restore` instead of `on`, restart the car, and check with `radar_read.py` that `0x0142` has its old value.

@@ -107,6 +107,8 @@ class Car:
       self.CI = get_car(*self.can_callbacks, obd_callback(self.params), alpha_long_allowed, is_release, cached_params)
       if self.params.get_bool("WhiskersRadarOnCameraSide") and radar_moved_to_camera_side(self.CI.CP):
         self.CI = interfaces[self.CI.CP.carFingerprint](self.CI.CP)  # reads other buses now
+      if self.params.get_bool(radar_setting.IGNORE):
+        radar_setting.ignore_points(self.CI.CP)
       if self.params.get_bool("WhiskersFactoryCameraLead"):
         use_camera_objects(self.CI.CP)
       if self.params.get_bool("WhiskersRadarLead"):

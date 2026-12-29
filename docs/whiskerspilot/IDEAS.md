@@ -109,7 +109,7 @@ both groups, so it is a setting, and owners of the 13 most likely switched it on
 radar's cruise: seen on 6 cars without extra hardware.
 
 **2026-12-29:** the reports are off in Bryan's radar, as his drives show without touching the car. `radar_points.py` reads the setting at a normal start, and
-changes it with checks and a way back; use it instead of upstream's script. Still waiting for decision 1.
+changes it with checks and a way back; use it instead of upstream's script. Decision 1 is made, yes: [RADAR.md](RADAR.md#decided-on-2026-12-29-switch-them-on).
 
 **How.** Upstream has the script, `tools/scripts/car/hyundai_enable_radar_points.py`. It writes the radar's diagnostic setting 0x0142.
 
