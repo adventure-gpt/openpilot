@@ -109,6 +109,7 @@ DSH's own page is linked, not read: it asks for a sign-in, and its session files
   Older ones are under Earlier as "Never answered". A **usage limit** has its own part and the time it resets: there is nothing to decide, but nothing goes on by itself either.
 - **Waiting** is a session that waits for its own command or alarm. "Failed" also means that a job says it works but its process is gone.
 - **A conversation opens at its newest message**, in the order of time, and follows. Reading further up, nothing moves; a button counts what is new. Tool steps are folded.
+  What the programs write for the model, such as a finished background task or a message from another session, is one plain line with the text below it.
 - **It only reads.** No button changes anything, and the server answers nothing but GET.
 - **An open tab renews itself** when the page's files change, and keeps the conversation open. When the program itself (`ops/*.py`) changed, start it again. What runs with Windows is a copy:
   `pipeline ops start-with-windows` again renews that, its web files included.
@@ -136,6 +137,9 @@ Open the address, sign in, then Share, Add to Home Screen. It works while this c
   port 443 of the same name may lead to DSH, and that must stay without Funnel.
 - **Signing in** is WhiskersCloud's code (`cloud/account.py`): password by scrypt, guessing slowed down, passkeys, sessions of 30 days that end after a week unused. `--from-cloud`
   copies the hash once; a new password there has to be taken over again. Passkeys belong to one address, so WhiskersCloud's don't work here: add one under Account.
+- **However the phone is held** the messages have the screen: a chat's head is one bar, More shows the question, the details and the search in it. On its side, everything
+  of the list's head is in one line.
+- **Passkeys** can be renamed and show when they were last used. Adding, renaming and removing one needs a sign-in of the last ten minutes.
 - **Without signing in** there is only the look of the page. HTTPS ends on this computer, so nobody in between can read along, Tailscale included.
 - **Only this project** gets out, also when somebody asks for a session by its id. `"public_all": true` in `agents-page.json` adds the other projects.
 - **It only reads.** What can be changed from outside is the sign-in itself: passkeys and signing out.

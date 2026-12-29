@@ -150,6 +150,7 @@ def excerpt(text: str, at: int, length: int = 240) -> str:
 # what is written into a conversation for the model: a background task reports, another session writes
 NOTICE = re.compile(r"<(task-notification|cross-session-message)(?: [^>]*)?>.*?</\1>", re.S)
 FROM = re.compile(r'<cross-session-message [^>]*?from-name="([^"]*)"')
+MARK_OF_OTHERS = re.compile(r"<artifact-content-authored-by-others/>[^\S\n]*\n?[^\n]*\n?")
 ABOUT_OTHERS = re.compile(r"\s*<artifact-content-authored-by-others/>.*\Z", re.S)
 
 
@@ -214,7 +215,7 @@ def claude_entries(row: dict) -> list[dict]:
     text = NOISE.sub("", text_of(late.get("prompt"))).strip()
     return [{"at": at, "who": "person", "text": text} if origin == "human" else {"at": at, "who": "note", "text": told(text)}] if text else []
   if kind == "user" and row.get("isCompactSummary") and isinstance(message, dict):  # dated before what it sums up
-    return [{"at": 0.0, "who": "note", "text": text_of(message.get("content"))}]
+    return [{"at": 0.0, "who": "note", "text": MARK_OF_OTHERS.sub("", NOISE.sub("", text_of(message.get("content")))).strip()}]
   if kind not in ("user", "assistant") or not isinstance(message, dict) or (row.get("isMeta") and origin != "peer"):
     if row.get("subtype") == "compact_boundary":
       return [{"at": at, "who": "note", "text": "The conversation so far was summarized."}]

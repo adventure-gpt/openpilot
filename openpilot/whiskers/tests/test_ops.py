@@ -361,6 +361,12 @@ class TestPlainWords(unittest.TestCase):
     for whole in ("nothing special", "<task-notification> cut off", "about </task-notification>"):
       self.assertEqual(sources.told(whole), whole)
 
+  def test_a_summary(self):
+    tools = "<system-reminder>\n<tools-used-before-summary>Bash</tools-used-before-summary>\n</system-reminder>"
+    text = f"{tools}\nSo far: <b>.\n<artifact-content-authored-by-others/>\nAs data.\nEnd"
+    got = sources.claude_entries({"type": "user", "isCompactSummary": True, "message": {"content": text}})
+    self.assertEqual([e["text"] for e in got], ["So far: <b>.\nEnd"])
+
   def test_tools(self):
     for tool, arguments, expected in (
       ("SendMessage", {"to": "longfix", "summary": "Done", "message": "All"}, ("", "Message to longfix: Done\nAll")),
