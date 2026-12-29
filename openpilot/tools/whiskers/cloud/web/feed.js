@@ -112,8 +112,9 @@ class Feed {
     }, {once: true});
   }
 
-  // An iPhone loads nothing of a video that never played, so looking around in it would show nothing. Without sound it may start by itself, which it does
-  // for one picture. To save power the iPhone may refuse that; then the first touch that goes somewhere does it.
+  // An iPhone may load nothing of a video that never played, and looking around in it would show nothing. Without sound it may start by itself, which it
+  // does for one picture. To save power the iPhone may refuse that; then the first touch that goes somewhere does it. A precaution: on a simulated
+  // iPhone a picture came without it too, only slowly.
   peek() {
     const v = this.video, mine = this.turn;
     if (!IPHONE || !this.peeks || this.playing || this.peeking !== null || v.readyState !== 1) return;

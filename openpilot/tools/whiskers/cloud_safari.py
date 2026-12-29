@@ -284,17 +284,19 @@ def links(browser: Browser, site: str, folder: Path, out: Path, iphone: bool) ->
     need(browser.until("(() => { const v = document.querySelector('.stage video'); return v.ended || v.currentTime > 11.7; })()", 40),
          f"link, {name}: doesn't get to its end: {browser.value(state)}")
     print(f"at the end: waits {browser.value('waits')}, {browser.value(state)}", flush=True)
-  # Nobody presses Play from here on. An iPhone loads nothing of a video that never played, so feed.js starts each for one picture, and never with sound.
+  # Nobody presses Play from here on. An iPhone may load nothing of a video that never played, so feed.js starts each for one picture, never with sound.
   resting = "[...document.querySelectorAll('.board video')].every((v) => v.readyState > 1 && v.paused && !v.seeking)"
   listen = ("window.loud = window.starts = 0; for (const name of ['play', 'playing', 'timeupdate', 'volumechange']) document.addEventListener(name, (e) => " +
             "{ const v = e.target; if (!v.closest?.('.board')) return; if (name === 'play') starts++; if (!v.paused && !v.muted) loud++; }, true);")
   if iphone:
-    print("--- editor, as it was without that", flush=True)
-    browser.call("POST", "/url", {"url": f"{site}/?without#/links"})
-    browser.until("document.querySelectorAll('.link').length === 2")
-    browser.run(f"Feed.prototype.peek = () => {{}}; location.hash = '#/edit/cloud/{DRIVE}?at=60';")
-    print("shows a picture there too, so this check proves nothing" if browser.until("document.querySelector('.board video')?.readyState > 1", 60)
-          else f"shows nothing: {browser.value(state)}", flush=True)
+    print("--- editor, in turn without that and with it: only told, as the first video takes a simulator up to a minute either way", flush=True)
+    for i, peeks in enumerate((False, True, False, True)):
+      browser.call("POST", "/url", {"url": f"{site}/?turn{i}#/links"})
+      browser.until("document.querySelectorAll('.link').length === 2")
+      browser.run(("" if peeks else "Feed.prototype.peek = () => {}; ") + f"location.hash = '#/edit/cloud/{DRIVE}?at=60';")
+      began = time.monotonic()
+      came = browser.until("document.querySelector('.board video')?.readyState > 1", 60)
+      print(f"{'with' if peeks else 'without'}: {'a picture' if came else 'nothing'} after {time.monotonic() - began:.1f} s", flush=True)
   print("--- editor", flush=True)
   browser.call("POST", "/url", {"url": f"{site}/?with#/edit/cloud/{DRIVE}?at=60"})
   browser.run(listen)
