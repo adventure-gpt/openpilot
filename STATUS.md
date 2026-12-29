@@ -16,6 +16,15 @@ stronger braking and for keeping the radar on. panda's firmware takes its safety
 upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openpilot/selfdrive/ui/whiskers` and
 `openpilot/tools/whiskers`; upstream files carry small hooks marked "WhiskersPilot".
 
+## New on 2026-12-28, on the branch `whiskerspilot-maps`
+
+More stop signs and lights than OpenStreetMap has, for the planner and the warnings: from the states' and cities' own lists, and marked as only expected where the way
+the roads meet usually comes with one. Of the roads with a stop sign in Vermont the map knew 15%, now 84%; in Boston 29%, now 81%. **It still doesn't know all of them, and
+nothing off the car can make it.** Mapbox has exactly OpenStreetMap's signs and lights, so it can't help there; it is better at routes in traffic and at lanes and stays first
+when there is a token, with the free router behind it. A bug found on a recorded drive is fixed: on a bypass lane that the route didn't take, the stop sign at its end was
+not told. Checked with unit tests and recordings of three drives; the 3X has not run it. Numbers: [MAP-DETAILS.md](docs/whiskerspilot/MAP-DETAILS.md#stop-signs-and-lights-how-many-are-missing),
+[NAVIGATION.md](docs/whiskerspilot/NAVIGATION.md#why-mapbox-comes-first).
+
 ## New on 2026-12-28, on the branch `whiskerspilot-longfix`
 
 From the logs of the first drives (53 miles, 86 minutes engaged, in rain): stops came late and hard, the car rolled through stop signs, took curves fast and followed
@@ -83,7 +92,7 @@ browser: password, passkeys, signing out, too many tries. A drive was sent to a 
 | Upstream merged | openpilot `be1122d0c` and opendbc `ce427b03`, with four fixes for braking and radar taken from open pull requests. Process replay: identical on 16 recorded cars, except for the driver monitoring that is off and the startup alert's text. A trial merge can be run any day with `upstream-trial.yml`; only AGNOS 20.8 is offered. [UPSTREAM.md](docs/whiskerspilot/UPSTREAM.md) | Answered on the 3X: the Wi-Fi stays connected, and the route model fits, see below |
 | WhiskersCloud | Runs on the operator's Oracle server, with a web page for drives, video and settings copies: from anywhere at https://whiskers-cloud.tail1159f8.ts.net behind a password or passkeys, and over Tailscale with a token. The 3X uploads while parked, on Wi-Fi or cellular, stops when the car starts, and never deletes. On by default since 2026-12-24, and does nothing on a device that isn't paired with a server; the operator's is. [CLOUD.md](docs/whiskerspilot/CLOUD.md) | On the 3X simulated drives arrived complete over home Wi-Fi (Full) and over LTE alone (Small, with a break in the middle), and were deleted again. The public sign-in was tried with a real browser. Still open: a real drive, a real phone's passkey |
 | One-Stop Brake Test | One stop at up to 6 m/s² and its result on the screen. Off, turns itself off as it starts, any touch ends it. [BRAKING.md](docs/whiskerspilot/BRAKING.md#the-brake-test) | Whether the Sonata brakes harder than 4 m/s² |
-| The map's own data | Speed limits, stop signs, lights, curves and addresses from OpenStreetMap, in one file beside the map. Limits are only shown. [MAP-DETAILS.md](docs/whiskerspilot/MAP-DETAILS.md) | How often the map is wrong on the operator's roads |
+| The map's own data | Speed limits, stop signs, lights, curves and addresses from OpenStreetMap, in one file beside the map, with stop signs and lights of official lists and expected ones. Limits are only shown. [MAP-DETAILS.md](docs/whiskerspilot/MAP-DETAILS.md) | How often the map is wrong on the operator's roads |
 | Stop Ahead, curves on the map, limit chime | The warning is on and never brakes. Slowing for curves on the map is off, and acts only where map and camera agree. [STOP-AHEAD.md](docs/whiskerspilot/STOP-AHEAD.md) | False warnings, and whether it is early enough |
 | What the car knows, on the screen | Blind spot, distance ahead, temperature, tires, limit, rain and ice, car ahead left, green light chime: on. [CAR-INFO.md](docs/whiskerspilot/CAR-INFO.md) | Whether this Sonata sends all of them |
 | Are You There?, Stop if Nobody Answers | Asks after an hour without a touch: on. The second brakes gently to a stop in the lane: off. [ATTENTION.md](docs/whiskerspilot/ATTENTION.md) | The empty-lot test. The hazard lights can't be switched on |
