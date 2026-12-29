@@ -27,7 +27,8 @@ jobs:
       fail-fast: false
       matrix:
         where: [mac, iphone]
-    runs-on: macos-15
+        runner: [macos-15-intel, macos-15]  # GitHub is often out of one of the kinds
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
@@ -38,4 +39,4 @@ jobs:
       - run: python3 openpilot/tools/whiskers/cloud_safari.py check drive out ${{ matrix.where }}
       - uses: actions/upload-artifact@v7
         if: always()
-        with: {name: "safari-${{ matrix.where }}", path: out, if-no-files-found: ignore}
+        with: {name: "safari-${{ matrix.where }}-${{ matrix.runner }}", path: out, if-no-files-found: ignore}
