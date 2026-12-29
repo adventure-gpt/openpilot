@@ -17,7 +17,7 @@ from unittest import mock
 import numpy as np
 
 from openpilot.tools.whiskers.pipeline import gate, hosts
-from openpilot.tools.whiskers.pipeline.dream import approve, book, commands, moments, profile, replay, runner, score, server, tickets, trial, wheel
+from openpilot.tools.whiskers.pipeline.dream import approve, book, commands, moments, places, profile, replay, runner, score, server, tickets, trial, wheel
 from openpilot.tools.whiskers.pipeline.facts import DT, Signals
 
 DRIVE = "00000001--abc"
@@ -55,7 +55,8 @@ class Temporary(unittest.TestCase):
     self.addCleanup(self.db.close)
     for module, name, value in (
       (profile, "HOME", self.tmp), (wheel, "HOME", self.tmp), (wheel, "REPORTS", self.tmp / "reports"), (wheel, "CHOICES", self.tmp / "c.json"),
-      (wheel, "LOCK", self.tmp / "lock"), (trial, "FOLDER", self.tmp / "trials"), (runner, "KEPT", self.tmp / "kept"), (hosts, "HOME", self.tmp / "pipeline"),
+      (wheel, "LOCK", self.tmp / "lock"),
+      (places, "HOME", self.tmp), (trial, "FOLDER", self.tmp / "trials"), (runner, "KEPT", self.tmp / "kept"), (hosts, "HOME", self.tmp / "pipeline"),
     ):  # fmt: skip
       self.enterContext(mock.patch.object(module, name, value))
 
@@ -118,6 +119,44 @@ class TestMoments(unittest.TestCase):
   def test_words(self):
     said = moments.say({"over_m": 0.29, "side": "right", "road": "straight", "mph": 34.4, "stopped_for": "unknown"})
     self.assertEqual(said, "29 cm over, on the right, straight, at 34 mph")
+
+
+class TestTruth(Temporary):
+  """What somebody saw in the pictures of a drive counts more than the map."""
+
+  def lay(self, s, crossings, *seen):
+    known = places.lay_truth(s, {"source": "map", "crossings": crossings}, [(m, sec, places.TRUTH[kind]) for m, sec, kind in seen], {0: 0, 1: 600})
+    return moments.find(s, known["crossings"]), known["crossings"]
+
+  def test_a_sign_that_the_map_does_not_know(self):
+    s = signals(**stopping(way=40))
+    self.assertEqual([m["facts"]["stopped_for"] for m in moments.find(s) if m["kind"] == "late_brake"], ["unknown"])
+    found, crossings = self.lay(s, [], (1, 5.4, "sign"))
+    self.assertEqual([m["facts"]["stopped_for"] for m in found if m["kind"] == "late_brake"], ["stop sign"])
+    self.assertEqual([c[1:] for c in crossings], [[moments.STOP, True]])
+
+  def test_a_sign_that_is_not_there(self):
+    wrong = [[645, moments.STOP, True]]
+    slow = np.maximum(np.abs(np.arange(1200) - 650) * 0.2, 2.0).clip(max=15.0)  # around a corner, without a sign
+    self.assertIn("rolled_stop", [m["kind"] for m in moments.find(signals(v=slow), wrong)])
+    found, crossings = self.lay(signals(v=slow), wrong, (1, 5.0, "turn"))
+    self.assertEqual((crossings, [m for m in found if m["kind"] in ("ran_stop", "rolled_stop", "late_brake")]), ([], []))
+
+  def test_the_next_one_ahead_counts(self):
+    s = signals(v=np.where(np.isin(np.arange(1200), (400, 500)), 14.0, 15.0))
+    self.lay(s, [], (0, 40.0, "sign"), (0, 50.0, "light"))
+    self.assertAlmostEqual(s.stop_d[380], 30, delta=2)
+    self.assertEqual((s.stop_kind[380], s.stop_kind[460]), (moments.STOP, moments.LIGHT))
+
+  def test_the_file(self):
+    with mock.patch.object(places.hosts, "REPO", self.tmp):
+      self.assertEqual(places.truth(), {})
+      text = json.dumps({"places": [["00000001", "8:08.5", "sign"], ["00000001", "9:00.0", "lot"]]})
+      with mock.patch.object(gate, "git", return_value=text):
+        self.assertTrue(places.fetch_truth("whiskerspilot-x"))
+      with mock.patch.object(gate, "git", side_effect=subprocess.CalledProcessError(128, "git")):
+        self.assertFalse(places.fetch_truth("whiskerspilot-gone"))
+      self.assertEqual(places.truth(), {"00000001": [(8, 8.5, 1), (9, 0.0, 7)]})
 
 
 class TestScore(unittest.TestCase):
@@ -509,6 +548,7 @@ class TestWheel(Temporary):
     self.enterContext(mock.patch.object(book, "look", return_value=[]))
     self.enterContext(mock.patch.object(wheel, "clips", return_value=0))
     self.enterContext(mock.patch.object(wheel, "fetch"))
+    self.enterContext(mock.patch.object(places, "fetch_truth", return_value=False))
     self.enterContext(mock.patch.object(tickets, "import_seeds", return_value=0))
     self.enterContext(mock.patch.object(wheel, "_collect", side_effect=hosts.Unreachable("no connection")))
     return wheel.turn(self.db, say=lambda _: None)

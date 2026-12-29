@@ -28,11 +28,15 @@ dream install 1                a person's, with the car parked
    lines (inside, outside, straight), fast curves, abrupt changes, too slow, too fast, too close, take-overs, steering against it, and what somebody marked in the car.
 3. **Score** (`score.py`): each measure is a number with a unit and two public ends: 100 is what a very good driver does, 0 is where nobody would leave it on. A part without
    enough data has no score, and never counts as fine. Only the time in which WhiskersPilot drove is looked at.
-4. **Tickets** (`tickets.py`): the same problem on all drives is one ticket. One mild moment is none, one missed stop sign is. A ticket is fixed only after 20 km with the
+4. **Tickets** (`tickets.py`): the same problem on all drives is one ticket. One mild moment is none, one missed stop sign is. A ticket is fixed only after 30 km with the
    installed fix at under a third of the moments for each kilometer, and opens again if it comes back.
 5. **Video** (`evidence.py`): a few seconds of the road camera for the worst moments. Never the cabin's.
 6. **Trials** (`trial.py`) of the watched candidates, below.
 7. **Report**: `~/whiskers-lab/dream/reports/`. A part that fails is in it, and doesn't keep the others from running.
+
+**The independent audit is the seed.** Its `truth.json` has every place where the car stood or nearly stood, as the pictures show it. Where it knows a drive, it
+counts more than the map: signs that the map lacks are added, and stops on private ground are left out. Without it the map and the radar said the same as the pictures at
+34 of 42 places; at 4 of the other 8 it was a car that waited at the same light or sign. Each turn takes the file from the audit's branch until that is merged.
 
 `seeds/audit.json`, a list of findings from an audit (`id`, `kind`, `what`, `severity`, `drive`, `at`, `verdict`), is imported once for each id.
 

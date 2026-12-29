@@ -78,7 +78,7 @@ def drivers(pipeline_db: Path | None = None) -> dict[str, str]:
 def look(db: sqlite3.Connection, signals: Path | None = None, everything: bool = False, say=print) -> list[str]:
   """Scores the drives that are new or changed. Returns their names."""
   signals = signals or hosts.HOME / "signals"
-  done = []
+  done, seen = [], places.truth()
   for folder in sorted(p for p in signals.iterdir() if p.is_dir()) if signals.is_dir() else []:
     source = json.dumps(
       [
@@ -89,6 +89,7 @@ def look(db: sqlite3.Connection, signals: Path | None = None, everything: bool =
         max((p.stat().st_mtime_ns for p in folder.glob("*.npz")), default=0),
       ]
     )
+    source += json.dumps(seen.get(folder.name[:8], []))
     old = db.execute("select source from drives where drive=?", (folder.name,)).fetchone()
     if old and old["source"] == source and not everything:
       continue

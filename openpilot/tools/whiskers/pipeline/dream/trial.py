@@ -183,7 +183,6 @@ class Arm:
         out[a:b] = (place >= first) & (place <= last)
     return out & self.where
 
-
   def after(self, drive: str, first: float, last: float) -> np.ndarray:
     """From where the real one was at the first time, to the end of a stretch that has the second one too."""
     for a, b, d in self.drive_of:
@@ -203,7 +202,7 @@ def join(pieces: list[tuple[Recording, dict[str, np.ndarray]]]) -> Arm:
     w = {n: w[n][max(begin - 2 * LEAD_IN, 0) :: 2] for n in names}
     n = len(w["v"])
     index = np.clip(w["rec_slot"].astype(int) - r.first, 0, r.s.n - 1)
-    for name in ("limit", "stop_d", "stop_kind", "stop_ours"):  # by place, so they are the recording's
+    for name in ("limit", "stop_d", "stop_kind", "stop_ours", "seen"):  # by place, so they are the recording's
       w[name] = getattr(r.s, name)[index]
     for name, x in w.items():
       columns.setdefault(name, []).extend([x, np.full(gap, np.nan)])

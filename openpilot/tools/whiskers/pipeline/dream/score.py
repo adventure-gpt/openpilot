@@ -76,6 +76,9 @@ def prepare(folder, drive: str) -> tuple[Signals, dict, list[list], list[dict]] 
     return None
   s = Signals(arrays)
   known = places.add_to(s, drive)
+  if seen := places.truth().get(drive[:8]):
+    first = int(s.slot[0])
+    known = places.lay_truth(s, known, seen, {about["minute"]: about["first"] // 100_000_000 - first for about in abouts})
   changes = [c for about in abouts for c in about["context"]]
   return s, known, changes, abouts
 

@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from openpilot.tools.whiskers.pipeline import gate, hosts
-from openpilot.tools.whiskers.pipeline.dream import HOME, book, evidence, moments, profile, runner, score, tickets, trial
+from openpilot.tools.whiskers.pipeline.dream import HOME, book, evidence, moments, places, profile, runner, score, tickets, trial
 
 REPORTS = HOME / "reports"
 CHOICES = HOME / "candidates.json"
@@ -27,12 +27,12 @@ MOST_TRIALS = 4  # in one turn
 
 
 def candidates() -> dict:
-  """{"watch": [{"ref", "params", "tickets"}], "fix_budget": dollars}: what somebody wants to have tried on every new drive."""
+  """{"watch": [{"ref", "params", "tickets"}], "fix_budget": dollars, "audit": branch}: what somebody wants to have tried on every new drive."""
   try:
     known = json.loads(CHOICES.read_text(encoding="utf-8"))
   except (OSError, ValueError):
     known = {}
-  return {"watch": [], "fix_budget": 0.0} | known
+  return {"watch": [], "fix_budget": 0.0, "audit": "whiskerspilot-premium-audit"} | known
 
 
 def keep(known: dict) -> None:
@@ -107,6 +107,8 @@ def turn(
   with Lock():
     if collect_first:
       part("getting new drives", lambda: _collect(use_3x, say))
+    part("getting the newest branches", fetch)
+    part("what the audit saw", lambda: places.fetch_truth(candidates()["audit"]))
     done["new"] = part("scoring", lambda: book.look(db, say=say)) or []
     done["seeds"] = part("the audit's findings", lambda: tickets.import_seeds(db)) or 0
     done["opened"] = part("tickets", lambda: tickets.update(db)) or []
@@ -114,8 +116,6 @@ def turn(
     done["profile"] = part("comfort profile", lambda: profile.learn(db)) or {}
     if trials:
       known = candidates()
-      if known["watch"]:
-        part("fetching the candidates", fetch)
       for c in known["watch"][:MOST_TRIALS]:
         left = (end - time.monotonic()) / 60
         if left < 10:

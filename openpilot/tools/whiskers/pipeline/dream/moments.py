@@ -12,10 +12,12 @@ from __future__ import annotations
 import numpy as np
 
 from openpilot.tools.whiskers.pipeline import facts
+from openpilot.tools.whiskers.pipeline.dream import places
 from openpilot.tools.whiskers.pipeline.facts import DT, MPH, Signals, best, num, runs
 
-VERSION = 5
+VERSION = 6
 STOP, LIGHT = 0, 1  # WhiskersMapInfo.Kind
+NO_STOP = ("turn", "private ground")  # places.SEEN
 
 # kind: (category, what it is in words)
 KINDS = {
@@ -145,13 +147,15 @@ def say(facts_: dict, most: int = 5) -> str:
 
 
 def what_was_there(s: Signals, i: int, stop: int) -> str:
-  """What the car stopped for."""
+  """What the car stopped for. What somebody saw in the pictures counts more than the map and the radar."""
   w = slice(max(i - 10, 0), stop + 1)
+  if len(seen := np.flatnonzero(np.isfinite(s.seen[w]))):
+    return places.SEEN[int(s.seen[w][seen[-1]])]
   if s.on("lead")[w].mean() > 0.4:
     return "car"
   near = np.flatnonzero(np.isfinite(s.stop_d[w]) & (s.stop_d[w] < 25))
   if len(near):
-    return {STOP: "stop sign", LIGHT: "light"}.get(int(s.stop_kind[w][near[-1]]), "crossing")
+    return {STOP: "stop sign", LIGHT: "light", places.KINDS["yield"]: "yield"}.get(int(s.stop_kind[w][near[-1]]), "crossing")
   return "unknown"
 
 
@@ -187,7 +191,10 @@ def find(s: Signals, crossings: list[list] | None = None, changes: list[list] | 
       case "curve" if f["speed_by"] != "driver" and f["lat_accel"] > CURVE and mine[a:b].mean() > 0.5:
         add("curve_fast", a, b, grade(f["lat_accel"], CURVE, 3.6), **{k: f[k] for k in ("side", "lat_accel", "radius_m", "entry_mph", "mph")})
       case "rolling_stop" if ours:
-        add("rolled_stop", a, b, grade(f["slowest_mph"], 0.7, 5.5), who, **f)
+        what = what_was_there(s, a, min(b, s.n - 1))
+        signaled = (s.on("blinker_l") | s.on("blinker_r"))[a:b].any()
+        if what in ("stop sign", "end of the road") or (what == "unknown" and not signaled):  # elsewhere nobody has to stand
+          add("rolled_stop", a, b, grade(f["slowest_mph"], 0.7, 5.5), who, **f)
       case "under_speed":
         if (s.limit[a:b] < s.v[a:b] + 1).any():
           continue  # it drives the limit, and the set speed is above it
@@ -275,7 +282,7 @@ def find(s: Signals, crossings: list[list] | None = None, changes: list[list] | 
       need, had = v[i] ** 2 / (2 * max(way, 0.5)), float(max(-acc[before], -best(np.min, s.plan_accel[max(i - 8, 0) : i + 1]), 0) if i else 0)
       what = what_was_there(s, i, at)
       # somebody who signals and stops where nothing is wants to turn there, and WhiskersPilot can't know that
-      if need - had > SHORT_BY and not (turning and what == "unknown"):
+      if need - had > SHORT_BY and what not in NO_STOP and not (turning and what == "unknown"):
         add("late_brake", i, at, grade(need - had, SHORT_BY, 2.6), needed=need, had=had, from_m=way, mph=v[i] * MPH, stopped_for=what)
         continue
       add("takeover", i, i + 10, grade(1.5, 1, 5), "driver", by=by, mph=v[i] * MPH, then="stopped", stopped_for=what, needed=need, had=had)
@@ -294,7 +301,7 @@ def find(s: Signals, crossings: list[list] | None = None, changes: list[list] | 
     slowest = v[a : b + 1].min()
     ours = long_on[a : b + 1].mean() > 0.8 and not s.on("gas")[a : at + 1].any()
     if kind == STOP and sure and slowest > 0.5 and v[at] > 0.5:
-      if any(e["kind"] == "rolled_stop" and e["a"] <= b and e["b"] >= a for e in found) and ours:
+      if any(e["kind"] == "rolled_stop" and e["a"] <= b and e["b"] >= a for e in found):
         continue
       add(
         "ran_stop",
