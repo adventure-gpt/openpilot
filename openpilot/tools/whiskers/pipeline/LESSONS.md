@@ -7,6 +7,8 @@
 - While `larp.exe` runs: no WSL, no graphics card, nothing heavy on the PC. Use `pipeline gate`, which runs the Linux tests on Oracle.
 - GitHub Actions refuses to run (HTTP 422). Don't wait for it.
 - Test with real cereal messages and real CarParams, not stand-ins: stand-ins have hidden crashes before.
+- The 3X may be in the car, on its battery. A job there goes through `collect.watched`, which ends it when the car starts or the battery is low.
+- Look at `pipeline ops` for who else is working on the same thing, branch or disk before you change it.
 - A check that didn't run is not a pass. Say which ones waited.
 - Look at the drives before guessing: `pipeline query "select ..."` has every event of every real drive.
 - On Windows there is no fcntl, msgq or raylib. New scripts with a shebang need `git update-index --chmod=+x`. Spelling is American.

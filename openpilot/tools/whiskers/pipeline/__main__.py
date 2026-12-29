@@ -29,13 +29,14 @@ if __package__ in (None, ""):
 from openpilot.tools.whiskers.pipeline import hosts
 
 TASK = "WhiskersPilot pipeline"
-NEEDS_NUMPY = {"update", "habits", "next", "device", "style", "place", "dashboard", "spots", "backlog"}
+NEEDS_NUMPY = {"update", "habits", "next", "device", "style", "place", "dashboard", "spots", "backlog", "ops"}
 
 
 def with_numpy() -> int | None:
   """Runs itself again where numpy is. None if it is here."""
   try:
     import numpy  # noqa: F401
+    import zstandard  # noqa: F401
 
     return None
   except ImportError:
@@ -50,6 +51,8 @@ def with_numpy() -> int | None:
         "3.12",
         "--with",
         "numpy",
+        "--with",
+        "zstandard",
         "python",
         "-W",
         "ignore",
@@ -129,6 +132,7 @@ def main() -> int:
   add("compare", "setting", "kind", least=0.0)
   add("gate", (["check"], {"nargs": "*"}))
   add("guard")
+  add("ops", port=8377)
   add("install")
   add("uninstall")
   add(
@@ -150,6 +154,11 @@ def main() -> int:
   match args.command:
     case "gate":
       return 0 if gate.run(only=args.check or None)["ready"] else 1
+    case "ops":
+      from openpilot.tools.whiskers.pipeline.ops import server
+
+      server.serve(args.port)
+      return 0
     case "guard":
       problems = gate.guard()
       print("\n".join(problems) or "nothing private")

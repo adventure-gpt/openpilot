@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agents</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/ops.css">
+<script src="/ops.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Agents</h1>
+  <nav aria-label="Pages">
+    <button data-page="sessions" aria-pressed="true">Sessions</button>
+    <button data-page="branches" aria-pressed="false">Branches</button>
+    <button data-page="plans" aria-pressed="false">Plans</button>
+  </nav>
+  <form id="search" role="search"><input type="search" name="q" placeholder="Search recent conversations" aria-label="Search recent conversations"></form>
+  <p id="status" role="status">Loading</p>
+</header>
+<ul id="alerts" aria-label="Needs attention"></ul>
+<main>
+  <section id="list" aria-label="List"></section>
+  <section id="detail" aria-label="Details" hidden></section>
+</main>
+</body>
+</html>

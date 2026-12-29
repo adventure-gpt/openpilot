@@ -42,6 +42,7 @@ pipeline archive run                         or wait for the scheduled update
   minutes in which something happened always stay. Nothing is ever deleted on the 3X or the server.
 - A drive takes about 0.23 GB a minute (measured on a 28 minute drive), so 1.9 TB is about 140 hours of full video, and practically endless logs.
 - A copy that breaks off keeps every file that had arrived whole. The scheduled update copies for at most an hour, and not while the game runs.
+- On the 3X every copy ends within seconds when the car is started or its battery falls below 11.9 V.
 - The 3X's Wi-Fi can be very slow (14 to 18 kB/s was seen), and then full video from it takes days.
 
 ## Common drives
@@ -90,6 +91,26 @@ Worktree and branch, implement, push the branch, gate, up to two repairs, review
 Each agent is told `LESSONS.md` first: add a line when a mistake happens twice. It costs money, so nothing starts a task by itself; `--budget` limits one task and all
 tasks together stop at 40 dollars a day. The implementing agent runs with full permissions on the PC: the limits on pushing are in its instructions and in
 the pipeline's own push, not in a sandbox.
+
+## All agents on one page
+
+```
+pipeline ops          http://127.0.0.1:8377, until it is stopped
+```
+
+Every Claude session of this computer (background jobs, the desktop app, helpers) and DeepSeek's (DSH): what each is doing, its steps, a rough time left, its branch, and its
+conversation, live and searchable. Plus branches with their checks, plans, and what needs a person: blocked, failed, a full disk. DSH's own page is linked, not read: it
+asks for a sign-in, and its session files say the same.
+
+- **It only reads.** No button changes anything, and the server answers nothing but GET.
+- **Time left** is the pace of the finished steps times what is left, from three finished steps on. Otherwise it says that it doesn't know.
+- "Failed" also means that a job says it works but its process is gone.
+- **Secrets.** Only named fields leave the files, so the programs' own sign-ins never do, nor does the model's thinking. Keys and passwords are masked by pattern. What a person
+  typed next to a word like "password", or as a message of its own, is masked wherever it appears again, also in commands and in the search. Until a conversation was looked
+  through for that, only its name is shown. After a start with gigabytes of new conversations that takes a minute or two.
+  This can't be perfect: a password typed as ordinary words without saying so stays visible.
+- **Only on this computer.** It listens on 127.0.0.1 and refuses requests from other websites. For the way from outside it would have to go behind WhiskersCloud's sign-in with passkeys
+  (`cloud/account.py`), and conversations would then pass through that server. That is not built, and is a decision for Bryan.
 
 ## What to improve
 

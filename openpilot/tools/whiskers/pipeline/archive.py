@@ -25,7 +25,7 @@ from pathlib import Path
 import subprocess
 
 from openpilot.tools.whiskers.pipeline import hosts
-from openpilot.tools.whiskers.pipeline.collect import PARKED
+from openpilot.tools.whiskers.pipeline.collect import watched
 from openpilot.tools.whiskers.pipeline.hosts import Host, Unreachable
 
 GB = 1_000_000_000
@@ -113,7 +113,7 @@ def copy(host: Host, names: list[str], there: dict[str, tuple[int, str]], where:
   asked = "\0".join(paths).encode()
   command = f"{host.reader}nice -n 19 tar cf - -C {host.drives} --null --verbatim-files-from -T -"
   if host.name == "3x":
-    command = f"{PARKED} && {command}"
+    command = watched(command)
   hashes: dict[str, str] = {}
   broke = ""
   process = subprocess.Popen([*host.ssh, command], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=hosts.NO_WINDOW)

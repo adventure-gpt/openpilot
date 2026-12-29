@@ -1,0 +1,380 @@
+"""The page about all agents: what it says about sessions, and above all what it never says. Every session and secret here is made up."""
+
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from unittest import mock
+
+from openpilot.tools.whiskers.pipeline import collect
+from openpilot.tools.whiskers.pipeline.ops import server, sources
+from openpilot.tools.whiskers.pipeline.ops.redact import MASK, Redactor
+
+try:
+  import zstandard
+except ImportError:
+  zstandard = None
+
+PASTED = "Copper" + "Kettle42!"
+SESSION = "aaaaaaaa-0000-4000-8000-000000000001"
+OTHER = "aaaaaaaa-0000-4000-8000-000000000002"
+
+
+class TestRedact(unittest.TestCase):
+  def test_patterns(self):
+    clean = Redactor()
+    for secret in (
+      "sk-ant-" + "a1B2" * 8, "ghp_" + "a1B2" * 9, "pk.eyJ" + "a1B2" * 9, "eyJhbGciOi" + "J9.eyJzdWIi" + "OiIx.abc", "AKIA" + "ABCDEFGH12345678",
+      "tskey-auth-" + "abc123" * 3, "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\ndef\n-----END OPENSSH PRIVATE KEY-----",
+    ):  # fmt: skip
+      self.assertNotIn(secret[12:], clean(f"use {secret} now"), secret[:6])
+    for text, secret in (
+      ("https://bob:hunter22@example.com/x", "hunter22"), ("Authorization: Bearer abcdef123456789", "abcdef123456789"), ("password: tulips", "tulips"),
+      ('{"password": "tulips"}', "tulips"), ("export DB_PASSWORD=tulips9", "tulips9"), ("https://x.y/z?token=tulips&b=1", "tulips"),
+        ("my password is tulips99", "tulips99"),
+    ):  # fmt: skip
+      self.assertNotIn(secret, clean(text), text)
+
+  def test_ordinary_text_stays(self):
+    clean = Redactor()
+    for text in (
+      "commit 402aa0e6b8254f0c8d1e2a3b4c5d6e7f80912345 on whiskerspilot-pipeline", "openpilot/tools/whiskers/pipeline/ops/server.py:120", SESSION,
+      "the password field is empty", "password = os.environ.get('X')", "Ran 45 tests in 2.6s", "tokens used so far", "WhiskersPilot follows farther",
+    ):  # fmt: skip
+      self.assertEqual(clean(text), text)
+
+  def test_a_pasted_password_is_hidden_everywhere_after(self):
+    for typed in (PASTED, f"the password is {PASTED}", f"Password:\n{PASTED}", f"log in with bob and {PASTED}.", f"`{PASTED}` is my pw"):
+      clean = Redactor()
+      clean.learn(typed)
+      self.assertNotIn(PASTED, clean(f"sshpass -p '{PASTED}' ssh x; echo {PASTED}{PASTED}"), typed)
+      self.assertIn("ssh x", clean(f"sshpass -p '{PASTED}' ssh x"))
+
+  def test_what_is_typed_every_day_is_not_learned(self):
+    clean = Redactor()
+    clean.learn("Fix the login page: **passwords** and read+write, see https://example.com/a1b2 and docs/CLOUD.md, 2026-12-24, whiskerspilot-cloudaaa")
+    self.assertEqual(len(clean), 0)
+
+  def test_words_of_this_project_are_no_secrets(self):
+    with tempfile.TemporaryDirectory() as folder:
+      (Path(folder) / "GUIDE.md").write_text("The pipeline and WhiskersCloud")
+      clean = Redactor(ordinary=[Path(folder) / "GUIDE.md"])
+    clean.learn(f"token = pipeline\npassword: marmalade\npassword: {PASTED}")
+    self.assertEqual(clean(f"the pipeline, marmalade, {PASTED}"), f"the pipeline, {MASK}, {MASK}")
+
+  def test_long_lines_take_no_time(self):
+    clean = Redactor()
+    start = time.monotonic()
+    for piece in ("x", "xY", "a-", "aB3-", "a_", "password", "password ", "a:", "://a:", "a+", "eyJ", "cookie: ", "?key=", " ", "="):
+      clean(piece * (200_000 // len(piece)))
+      clean.learn("password " + piece * (1500 // len(piece)) + "9")
+    for word in ("a-" * 60 + "9", "aA" + "a" * 120 + "9"):
+      clean.learn(word)
+    self.assertLess(time.monotonic() - start, 5)
+
+  def test_token_files(self):
+    with tempfile.TemporaryDirectory() as folder:
+      path = Path(folder) / "x.token"
+      path.write_text("plainlookingvalue\n")
+      self.assertEqual(Redactor([path, Path(folder) / "gone"])("a plainlookingvalue b"), f"a {MASK} b")
+
+
+def row(kind, content, at=0, **more):
+  stamp = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(1.9e9 + at))
+  return {"type": kind, "timestamp": stamp, "message": {"role": kind, "content": content}} | more
+
+
+class Files(unittest.TestCase):
+  def setUp(self):
+    folder = tempfile.TemporaryDirectory()
+    self.addCleanup(folder.cleanup)
+    self.tmp = Path(folder.name)
+    self.claude, self.dsh = self.tmp / "claude", self.tmp / "dsh"
+    for name in ("projects/p", "jobs", "sessions", "tasks", "plans"):
+      (self.claude / name).mkdir(parents=True)
+    self.sources = sources.Sources(self.claude, self.dsh, Redactor(), self.tmp / "notes.json")
+    self.enterContext(mock.patch.object(sources, "alive", side_effect=lambda pid: pid == 1))
+
+  def transcript(self, rows, session=SESSION, mode="w"):
+    path = self.claude / "projects" / "p" / f"{session}.jsonl"
+    with open(path, mode, newline="\n") as f:
+      f.writelines(json.dumps(r, separators=(",", ":")) + "\n" for r in rows)
+    return path
+
+  def job(self, session=SESSION, **state):
+    folder = self.claude / "jobs" / session[:8]
+    folder = folder.with_name(folder.name + session[-1])
+    folder.mkdir(exist_ok=True)
+    known = {
+      "sessionId": session,
+      "name": "a job",
+      "state": "working",
+      "providerEnv": {"CLAUDE_BG_SESSION_CREDENTIAL": "CREDENTIALVALUE"},
+      "updatedAt": "2030-03-17T17:46:40Z",
+    }
+    (folder / "state.json").write_text(json.dumps(known | state))
+
+  def live(self, session=SESSION, status="busy", pid=1):
+    (self.claude / "sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": session, "status": status, "entrypoint": "cli", "name": "n"}))
+
+  def one(self):
+    return self.sources.sessions(1.9e9)[0]
+
+
+class TestSessions(Files):
+  def test_states(self):
+    self.transcript([row("assistant", [{"type": "tool_use", "name": "Bash", "input": {"description": "Run the tests", "command": "x"}}])])
+    self.job()
+    self.assertEqual((self.one()["state"], "process" in self.one()["why"]), ("failed", True))
+    self.live(pid=2)  # its process is gone, the file was left
+    self.assertEqual(self.one()["state"], "failed")
+    self.live()
+    self.assertEqual((self.one()["state"], self.one()["doing"]), ("working", "Bash: Run the tests"))
+    self.live(status="idle")
+    self.job(state="blocked", needs="Which disk?")
+    self.assertEqual((self.one()["state"], self.one()["why"]), ("blocked", "Which disk?"))
+    (self.claude / "sessions" / "1.json").unlink()
+    self.job(state="done")
+    self.assertEqual(self.one()["state"], "done")
+
+  def test_nothing_of_the_programs_sign_ins(self):
+    self.transcript(
+      [row("user", "hi"), {"type": "api-request-blob", "message": {"content": "INTERNAL"}}, row("assistant", [{"type": "thinking", "thinking": "INTERNAL"}])]
+    )
+    self.job()
+    text = json.dumps([self.sources.sessions(1.9e9), self.sources.chat(f"claude:{SESSION}")])
+    self.assertNotIn("CREDENTIALVALUE", text)
+    self.assertNotIn("INTERNAL", text)
+
+  def test_steps_and_time_left(self):
+    folder = self.claude / "tasks" / SESSION
+    folder.mkdir()
+    for i in range(6):
+      (folder / f"{i}.json").write_text(json.dumps({"subject": f"step {i}", "status": "completed" if i < 3 else "pending"}))
+    steps, _ = self.sources.steps(SESSION)
+    self.assertEqual([s["text"] for s in steps][:2], ["step 0", "step 1"])
+    self.assertEqual(sources.pace([0, 100, 200], 3), 300)
+    self.assertIsNone(sources.pace([0, 100], 3))  # too little to say
+    self.assertIsNone(sources.pace([0, 100, 200], 0))
+
+  def test_a_long_transcript_shows_only_its_name_until_it_was_looked_through(self):
+    self.transcript([row("user", f"password {PASTED}"), row("assistant", [{"type": "tool_use", "name": "Bash", "input": {"command": f"login {PASTED}"}}])])
+    self.job()
+    self.live()
+    with mock.patch.object(sources, "AT_ONCE", 1):
+      self.assertNotIn(PASTED, json.dumps(self.one()))
+      self.assertIn("looked through", self.one()["doing"])
+    self.assertEqual(self.one()["doing"], f"Bash: login {MASK}")
+
+  def test_after_a_restart_the_password_is_still_known_but_nowhere_on_disk(self):
+    path = self.transcript([row("user", "hello"), row("user", f"password {PASTED}")])
+    with mock.patch.object(sources.time, "time", return_value=path.stat().st_mtime):
+      self.sources.look_through()
+    notes = (self.tmp / "notes.json").read_text()
+    self.assertNotIn(PASTED, notes)
+    again = sources.Sources(self.claude, self.dsh, Redactor(), self.tmp / "notes.json")
+    self.transcript([row("assistant", [{"type": "text", "text": f"I used {PASTED}"}])], mode="a")
+    self.assertNotIn(PASTED, json.dumps(again.chat(f"claude:{SESSION}")))
+
+  def test_one_broken_file_hides_nothing_else(self):
+    self.transcript([row("user", "hi")])
+    self.job()
+    (self.claude / "jobs" / "x").mkdir()
+    (self.claude / "jobs" / "x" / "state.json").write_text('{"sessionId": ')
+    (self.claude / "sessions" / "3.json").write_text("[]")
+    self.assertEqual(len(self.sources.sessions(1.9e9)), 1)
+
+
+class TestChat(Files):
+  def test_pages_join_without_a_gap(self):
+    self.transcript([row("user", f"message {i} " + "é" * (i % 90)) for i in range(500)])
+    with mock.patch.object(sources, "PAGE", 5000):
+      page = self.sources.chat(f"claude:{SESSION}")
+      texts = [e["text"].split()[1] for e in page["entries"]]
+      while page["first"]:
+        page = self.sources.chat(f"claude:{SESSION}", before=page["first"])
+        texts = [e["text"].split()[1] for e in page["entries"]] + texts
+    self.assertEqual(texts, [str(i) for i in range(500)])
+
+  def test_a_line_longer_than_a_page(self):
+    self.transcript([row("user", "first"), row("user", "x" * 30_000), row("user", "last")])
+    with mock.patch.object(sources, "PAGE", 1000):
+      page = self.sources.chat(f"claude:{SESSION}")
+      count = len(page["entries"])
+      while page["first"]:
+        before = page["first"]
+        page = self.sources.chat(f"claude:{SESSION}", before=before)
+        self.assertLess(page["first"], before)
+        count += len(page["entries"])
+    self.assertEqual(count, 3)
+
+  def test_following(self):
+    path = self.transcript([row("user", "one")])
+    last = self.sources.chat(f"claude:{SESSION}")["last"]
+    with open(path, "a", newline="\n") as f:
+      f.write(json.dumps(row("user", "two"))[:20])  # half a line
+    self.assertEqual(self.sources.chat(f"claude:{SESSION}", after=last), {"entries": [], "first": last, "last": last})
+
+  def test_no_way_out_of_the_folders(self):
+    (self.claude / "secret.md").write_text("INTERNAL")
+    (self.claude / "plans" / "a.md").write_text(f"# A plan\npassword: {PASTED}")
+    for which in ("claude:../../secret", f"claude:{SESSION}/../../x", "claude:*", "x", ""):
+      self.assertIsNone(self.sources.chat(which))
+    for name in ("../secret.md", "..\\secret.md", str(self.claude / "secret.md")):
+      self.assertIsNone(self.sources.plan(name))
+    self.assertNotIn(PASTED, self.sources.plan("a.md"))
+    self.assertEqual(self.sources.plans()[0]["title"], "A plan")
+
+  def test_search_finds_text_but_not_what_is_hidden(self):
+    self.transcript([row("user", f"password {PASTED}"), row("assistant", [{"type": "text", "text": f'He said "stop" and {PASTED}'}])])
+    which = f"claude:{SESSION}"
+    self.assertEqual(len(self.sources.search('said "STOP"', which)["hits"]), 1)
+    self.assertEqual(self.sources.search(PASTED, which)["hits"], [])
+    self.assertEqual(self.sources.search(PASTED[:6], which)["hits"], [])
+
+  def test_search_in_all_leaves_out_what_was_not_looked_through(self):
+    self.transcript([row("user", "a tulip")])
+    self.transcript([row("user", "a tulip")], OTHER)
+    self.sources.looked_through(self.sources.transcript(SESSION))
+    with mock.patch.object(self.sources, "sessions", return_value=[{"id": f"claude:{s}", "name": ""} for s in (SESSION, OTHER)]):
+      got = self.sources.search("tulip")
+    self.assertEqual(([h["id"][-1] for h in got["hits"]], got["whole"]), (["1"], False))
+
+
+@unittest.skipIf(zstandard is None, "needs zstandard")
+class TestDsh(Files):
+  def write(self, rows, mode="wb"):
+    path = self.dsh / "sessions" / "--x--" / f"session-{SESSION}" / "session.v4.jsonl.zstd"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, mode) as f:
+      for r in rows:
+        f.write(zstandard.compress((json.dumps(r) + "\n").encode()))
+    os.utime(path, (1.9e9, 1.9e9))
+    return path
+
+  def event(self, kind, **data):
+    return {"type": kind, "time": 1.9e12, "data": data}
+
+  def state(self):
+    r = self.sources._dsh_rows(1.9e9)[0]
+    return r["state"], r["why"]
+
+  def test_states_and_growing_file(self):
+    path = self.write([{"type": "session", "createdAt": 1.9e12, "cwd": "C:\\a\\work"}, self.event("turn/start", turn=1),
+                       self.event("user/message", content=[{"type": "text", "text": f"password: {PASTED}"}], source={"kind": "user"})])  # fmt: skip
+    self.assertEqual(self.state()[0], "working")
+    self.write([self.event("approval/asked", id="1", toolName="bash")], "ab")
+    self.assertEqual(self.state(), ("blocked", "It waits for you to approve bash."))
+    self.write([self.event("approval/decided", id="1"), self.event("tool/call", name="bash", arguments=json.dumps({"command": f"x {PASTED}"}))], "ab")
+    self.assertEqual(self.sources._dsh_rows(1.9e9)[0]["doing"], f"bash: x {MASK}")
+    with open(path, "ab") as f:
+      f.write(zstandard.compress(b'{"type":"turn/end"')[:9])  # half a frame
+    os.utime(path, (1.9e9, 1.9e9))
+    self.assertEqual(self.state()[0], "working")
+    self.assertNotIn(PASTED, json.dumps(self.sources.chat(f"dsh:{SESSION}")))
+
+  def test_a_turn_that_ended_badly(self):
+    self.write([self.event("turn/start", turn=1), self.event("turn/end", turn=1, reason={"kind": "error"})])
+    self.assertEqual(self.state()[0], "failed")
+
+
+class TestServer(Files):
+  def setUp(self):
+    super().setUp()
+    self.transcript([row("user", "<img src=x onerror=alert(1)>")])
+    ops = server.Ops(self.sources, port=0)
+    ops.branches, ops.results, ops.gaming = (list), (list), (lambda: False)
+    self.http = ThreadingHTTPServer(("127.0.0.1", 0), server.BaseHTTPRequestHandler)
+    ops.port = self.http.server_port
+    self.http.RequestHandlerClass = server.handler(ops)
+    threading.Thread(target=self.http.serve_forever, daemon=True).start()
+    self.addCleanup(self.http.server_close)
+    self.addCleanup(self.http.shutdown)
+
+  def ask(self, path="/", method="GET", **headers):
+    request = urllib.request.Request(
+      f"http://127.0.0.1:{self.http.server_port}{path}", method=method, headers={k.replace("_", "-"): v for k, v in headers.items()}
+    )
+    try:
+      with urllib.request.urlopen(request, timeout=10) as r:
+        return r.status, r.read(), r.headers
+    except urllib.error.HTTPError as e:
+      with e:
+        return e.code, e.read(), e.headers
+
+  def test_pages(self):
+    for path in ("/", "/ops.js", "/ops.css", "/api/overview", "/api/plans", f"/api/chat?id=claude:{SESSION}"):
+      status, _, headers = self.ask(path)
+      self.assertEqual(status, 200, path)
+      self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
+      self.assertIsNone(headers["Access-Control-Allow-Origin"])
+    for path in ("/server.py", "/../server.py", "/api/x", "/api/chat?id=claude:nothing-here", "/api/plan?name=../x"):
+      self.assertEqual(self.ask(path)[0], 404, path)
+
+  def test_only_a_failure_of_the_newest_commit_is_an_alert(self):
+    ops = server.Ops(self.sources)
+    tests = [{"branch": "b", "commit": "abc", "checks": {"lint": {"state": "failed", "why": "x"}}}]
+    said = [[a for a in ops.alerts([], tests, {"b": head}) if a["text"].startswith("b:")] for head in ("abc", "def")]
+    self.assertEqual([len(s) for s in said], [1, 0])
+
+  def test_other_websites_and_changes_are_refused(self):
+    self.assertEqual(self.ask("/api/overview", Host="evil.example")[0], 403)
+    self.assertEqual(self.ask("/api/overview", Sec_Fetch_Site="cross-site")[0], 403)
+    for method in ("POST", "PUT", "DELETE"):
+      self.assertEqual(self.ask("/api/overview", method=method)[0], 501)
+
+  def test_an_error_says_nothing_of_the_content(self):
+    with mock.patch.object(self.sources, "chat", side_effect=ValueError(PASTED)):
+      status, body, _ = self.ask(f"/api/chat?id=claude:{SESSION}")
+    self.assertEqual((status, body), (500, b'{"error": "ValueError"}'))
+
+  def test_only_this_computer(self):
+    with mock.patch.object(server, "ThreadingHTTPServer") as made, mock.patch.object(server.threading, "Thread"):
+      server.serve(1)
+    self.assertEqual(made.call_args.args[0][0], "127.0.0.1")
+
+  def test_the_page_never_makes_html_from_text(self):
+    script = (server.WEB / "ops.js").read_text(encoding="utf-8")
+    for bad in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
+      self.assertNotIn(bad, script)
+
+
+class TestWatched(unittest.TestCase):
+  """The guard around every job on the 3X, with files in place of the car."""
+
+  def run_it(self, folder, command, stdin=b""):
+    guard = f'[ "$(cat {folder.as_posix()}/off)" = 1 ]'
+    with mock.patch.object(collect, "PARKED", guard):
+      return subprocess.run(["bash", "-c", collect.watched(command)], input=stdin, capture_output=True, timeout=30)
+
+  def setUp(self):
+    folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+    self.addCleanup(folder.cleanup)
+    self.tmp = Path(folder.name)
+    (self.tmp / "off").write_text("1")
+
+  def test_passes_input_output_and_the_result(self):
+    p = self.run_it(self.tmp, "cat", b"names")
+    self.assertEqual((p.returncode, p.stdout), (0, b"names"))
+    self.assertEqual(self.run_it(self.tmp, "false").returncode, 1)
+
+  def test_does_not_start_while_driving(self):
+    (self.tmp / "off").write_text("0")
+    self.assertEqual((self.run_it(self.tmp, "echo x").returncode, self.run_it(self.tmp, "echo x").stdout), (75, b""))
+
+  def test_ends_when_the_car_starts(self):
+    threading.Timer(1, lambda: (self.tmp / "off").write_text("0")).start()
+    start = time.monotonic()
+    self.assertNotEqual(self.run_it(self.tmp, "sleep 20").returncode, 0)
+    self.assertLess(time.monotonic() - start, 10)
+
+
+if __name__ == "__main__":
+  unittest.main()

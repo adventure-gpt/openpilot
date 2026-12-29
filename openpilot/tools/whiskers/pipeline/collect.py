@@ -21,7 +21,19 @@ from openpilot.tools.whiskers.pipeline.hosts import Host, Unreachable
 
 SIGNALS = hosts.HOME / "signals"
 RECORDS = hosts.HOME / "records"
-PARKED = "[ \"$(cat /data/params/d/IsOffroad 2>/dev/null)\" = 1 ]"
+VOLTS = "$(cat $(dirname $(grep -lx ina231 /sys/class/hwmon/hwmon*/name))/in1_input)"
+# off, and not a car's battery that is getting low. A supply on the desk gives far less, and may be used
+PARKED = f"{{ [ \"$(cat /data/params/d/IsOffroad 2>/dev/null)\" = 1 ] && v={VOLTS} && {{ [ \"$v\" -lt 10000 ] || [ \"$v\" -ge 11900 ]; }}; }}"
+
+
+def watched(command: str) -> str:
+  """For the 3X: starts only while parked with enough battery, and is ended within seconds when that changes. Bryan can start the car at any moment."""
+  return (
+    f"{PARKED} || exit 75; exec 3<&0; {command} <&3 & p=$!; "
+    + f"while kill -0 $p 2>/dev/null; do {PARKED} || {{ pkill -P $p; kill $p; }}; sleep 2; done; wait $p"
+  )
+
+
 BUSY_LOAD = 5.0  # on the 3X's eight cores, of which only four run while parked
 
 
@@ -41,6 +53,7 @@ def extract(host: Host, drives: list[str] | None = None, jobs: int = 1, limit: i
   command += "" if can else " --no-can"
   if host.name == "3x":
     command += f" --stop-if {shlex.quote('! ' + PARKED)}"
+    command = watched(command)
   return json.loads(host.run(command, timeout=timeout).strip().splitlines()[-1])
 
 
@@ -137,6 +150,8 @@ def threex_free(host: Host) -> str:
   state = host.run("cat /data/params/d/IsOffroad; echo; cut -d' ' -f1 /proc/loadavg; df --output=avail -BG /data | tail -1", timeout=30).split()
   if state[0] != "1":
     return "the car is on"
+  if host.run(f"{PARKED} && echo yes", check=False).strip() != "yes":
+    return "the car's battery is low"
   if float(state[1]) > BUSY_LOAD:
     return f"it is busy (load {state[1]})"
   if int(state[2].rstrip("G")) < 8:
