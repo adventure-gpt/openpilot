@@ -164,6 +164,11 @@ function applied(job) {
 let newer = false;
 if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener("controllerchange", () => { newer = true; notice(); });
 
+// the browser looks for a new version by itself when a page is opened, but sometimes not within a minute, and never in one that was left open
+function lookForNewer() {
+  navigator.serviceWorker?.getRegistration().then((worker) => worker?.update()).catch(() => {});
+}
+
 function notice() {
   const failed = line.filter((job) => job.problem), rest = line.length - failed.length;
   const again = async () => {
@@ -932,7 +937,7 @@ document.addEventListener("visibilitychange", () => {  // a web app has no reloa
   if (document.hidden || Date.now() - awake < 20000) return;
   awake = Date.now();
   wake();
-  navigator.serviceWorker?.getRegistration().then((worker) => worker?.update()).catch(() => {});  // the browser itself only looks when a page is loaded
+  lookForNewer();
 });
 window.addEventListener("online", wake);
 window.addEventListener("offline", () => connection(false));
@@ -952,6 +957,7 @@ setInterval(() => { if (!document.hidden && (!connected || here.away || !sending
   if (await learned) {
     tab();
     navigator.serviceWorker?.ready.then((worker) => worker.active.postMessage("signed in"));
+    lookForNewer();
     if (line.length) sendLine();
   }
 })();

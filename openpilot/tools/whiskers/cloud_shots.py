@@ -509,14 +509,23 @@ class App(Part):
     self.until(page, line, "the line about a new version doesn't come back")
     reload("b")
     serve("c")  # and on a phone so slow that the new version is there before the page's last script has run
-    slow = page.call("Page.addScriptToEvaluateOnNewDocument", source="""const at_once = ServiceWorkerContainer.prototype.register;
+    slow = page.call("Page.addScriptToEvaluateOnNewDocument", source="""if (window.ServiceWorkerContainer) {
+      const at_once = ServiceWorkerContainer.prototype.register;
       ServiceWorkerContainer.prototype.register = function (...all) {
-        for (const end = performance.now() + 6000; performance.now() < end;);
+        for (window.held_ = performance.now() + 8000; performance.now() < window.held_;);
         return at_once.apply(this, all);
-      };""")["identifier"]
+      };
+    }""")["identifier"]
     page.show_as_is(f"{SITE}/?slow#/")
+    time.sleep(1.5)
+    page.call("ServiceWorker.enable")
+    page.call("ServiceWorker.updateRegistration", scopeURL=f"{SITE}/")
+    time.sleep(4)
+    early = asked.count("sw.js")
     told("a slow phone doesn't notice a new version")
+    self.expect(early > 0 and page.run("window.held_ > 0"), f"the slow phone wasn't slow: sw.js {early} times until then, so this proves nothing")
     page.call("Page.removeScriptToEvaluateOnNewDocument", identifier=slow)
+    page.call("ServiceWorker.disable")
     reload("c")
     serve("d")  # and in one that was left open for days
     page.run("awake = 0; document.dispatchEvent(new Event('visibilitychange'))")
