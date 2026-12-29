@@ -1,21 +1,40 @@
 """Trusting a car that two sensors see (setting WhiskersSecondWitness): in radard, in HardBrake, and what it brings in the simulation."""
+import tempfile
 import unittest
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 from unittest import mock
 
+from opendbc.can import CANPacker
 from opendbc.car.interfaces import ACCEL_MIN
 from opendbc.car.structs import car
 from openpilot.cereal import messaging
-from openpilot.common.realtime import DT_MDL
+from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.selfdrive.controls.radard import RADAR_TO_CAMERA, RadarD
+from openpilot.selfdrive.pandad import can_list_to_can_capnp
+from openpilot.tools.lib.logreader import save_log
+from openpilot.tools.whiskers import witness_check
 from openpilot.tools.whiskers.lead_scenarios import MPH, Camera, Messages, Scenario, simulate, sonata
+from openpilot.tools.whiskers.sonata_car import FactoryCameraList
 from openpilot.whiskers import second_witness
 from openpilot.whiskers.hard_brake import CONFIRM_FRAMES, HardBrake
 from openpilot.whiskers.second_witness import FRAMES, HARD_BRAKE_PROB, HINT, OLD_ENOUGH, witnessed
 
 V = 20.0
 Point = tuple[float, float, float]  # distance, side (left positive), speed over ground
+
+
+def model_message(prob: float, seen: Point, v: float, path: float = 0.0):
+  """path: how far to the left the road is at 100 m"""
+  msg = messaging.new_message("modelV2")
+  msg.modelV2.velocity.x = [v]
+  msg.modelV2.position.x, msg.modelV2.position.y = [0.0, 50.0, 100.0], [0.0, -path / 4, -path]
+  for lead in msg.modelV2.init("leadsV3", 3):
+    lead.prob = prob
+    lead.x, lead.y, lead.v, lead.a = [seen[0] + RADAR_TO_CAMERA], [-seen[1]], [seen[2]], [0.0]
+    lead.xStd, lead.yStd, lead.vStd = [3.0], [0.5], [2.0]
+  return msg
 
 
 class Drive:
@@ -25,14 +44,7 @@ class Drive:
     self.radard, self.sm = RadarD(second_witness=on), Messages()
 
   def step(self, prob: float, model: Point, points: dict[int, Point], v: float = V, path: float = 0.0):
-    """path: how far to the left the road is at 100 m"""
-    msg = messaging.new_message("modelV2")
-    msg.modelV2.velocity.x = [v]
-    msg.modelV2.position.x, msg.modelV2.position.y = [0.0, 50.0, 100.0], [0.0, -path / 4, -path]
-    for lead in msg.modelV2.init("leadsV3", 3):
-      lead.prob = prob
-      lead.x, lead.y, lead.v, lead.a = [model[0] + RADAR_TO_CAMERA], [-model[1]], [model[2]], [0.0]
-      lead.xStd, lead.yStd, lead.vStd = [3.0], [0.5], [2.0]
+    msg = model_message(prob, model, v, path)
     state = messaging.new_message("carState")
     state.carState.vEgo = v
     data = car.RadarData(points=[car.RadarData.RadarPoint(trackId=i, dRel=p[0], yRel=p[1], vRel=p[2] - v) for i, p in points.items()])
@@ -179,6 +191,50 @@ class TestSimulation(unittest.TestCase):
         self.assertLessEqual(r.impact_mph, before + 0.1)
         better[strong] += r.impact_mph < before - 1.0
     self.assertGreaterEqual(min(better[False], better[True]), 2, better)
+
+
+class TestWitnessCheck(unittest.TestCase):
+  """The tool that says what the setting would have done on a recorded drive"""
+
+  def check(self, prob, points: bool) -> witness_check.Report:
+    """A made-up minute: a standing car, which the model becomes sure of at 40 m"""
+    listed, wheels = FactoryCameraList(), CANPacker("hyundai_can_generated")
+    msgs, gap = [], 150.0
+    for frame in range(1, 1400):
+      now, gap = frame * DT_CTRL, max(gap - 12.0 * DT_CTRL, 5.0)
+      v = 12.0 if gap > 5.0 else 0.0
+      can = [wheels.make_can_msg("WHL_SPD11", 0, {f"WHL_SPD_{w}": v * 3.6 for w in ("FL", "FR", "RL", "RR")})]
+      can += [] if points else listed.send(frame, gap, 0.0)
+      new = [messaging.log_from_bytes(can_list_to_can_capnp(can)).as_builder()]
+      if frame % 5 == 0:
+        state, radar = messaging.new_message("carState"), messaging.new_message("radarTracks")
+        state.carState.vEgo, state.carState.brakePressed = v, gap < 30.0
+        if points:
+          radar.radarTracks.points = [car.RadarData.RadarPoint(trackId=1, dRel=gap, yRel=0.0, vRel=-v)]
+        new += [state, radar, model_message(prob(gap), (gap, 0.0, 0.0), v)]
+      for msg in new:
+        msg.logMonoTime = round(now * 1e9)
+      msgs += new
+    with tempfile.TemporaryDirectory() as d:
+      path = str(Path(d) / "rlog.zst")
+      save_log(path, [msg.as_reader() for msg in msgs])
+      return witness_check.check(path)
+
+  def test_confirmed_earlier(self):
+    report = self.check(lambda gap: 0.95 if gap < 40.0 else 0.35 if gap < 70.0 else 0.0, points=True)
+    confirmed = [x for x in report.moments if x.kind == "confirm"]
+    self.assertEqual(len(confirmed), 1)
+    self.assertAlmostEqual(confirmed[0].distance, 68.0, delta=3.0)
+    self.assertAlmostEqual(confirmed[0].sure_after, 2.3, delta=0.3)
+    self.assertTrue(confirmed[0].driver_braked)
+    self.assertIn("radar's objects", report.source)
+    self.assertIn("confirm", witness_check.text(report))
+    self.assertIn("confirm  1 times", witness_check.totals([report]))
+
+  def test_nothing_to_confirm(self):
+    for points in (False, True):
+      self.assertEqual(self.check(lambda gap: 0.0, points).moments, [])
+    self.assertIn("own camera", self.check(lambda gap: 0.95, points=False).source)
 
 
 class TestOff(unittest.TestCase):

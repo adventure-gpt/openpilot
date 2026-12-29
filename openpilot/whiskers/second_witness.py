@@ -114,4 +114,4 @@ class SecondWitness:
 
   @staticmethod
   def _nearest(tracks: Iterable[Any]) -> Any | None:
-    return min(tracks, key=lambda t: t.dRel, default=None)
+    return next(iter(sorted(tracks, key=lambda t: t.dRel)), None)
