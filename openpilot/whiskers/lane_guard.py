@@ -1,6 +1,6 @@
 """Keeps the car's sides between the lane lines (setting WhiskersLaneGuard).
 
-The driving model steers like the people it learned from, and they cut corners: on Bryan's first drives it ran along the inner line of a curve, and
+The driving model steers like the people it learned from, and they cut corners: on the first real drives it ran along the inner line of a curve, and
 over it when the road has a wide paved shoulder. See docs/whiskerspilot/LANE-GUARD.md for the measurements.
 
 This adds a small, bounded curvature to the model's, always away from a line that the model's own path gets too close to. It is not a second
@@ -44,11 +44,14 @@ JUMP = 0.35                 # m; a line that moves this much from one frame to t
 LANE_WIDTH = (2.3, 5.0)     # m; two lines closer or farther than this aren't one lane
 
 # where to look: the model's path at these times, and no farther than the lines are precise
-TIMES = (0.5, 1.0, 1.5, 2.0, 2.5)  # not where it is now: the car answers about half a second late
+TIMES = (1.0, 1.5, 2.0, 2.5)  # not sooner: the car answers about half a second late
 REACH = 45.0
 
-GAIN = 1.0                  # m/s^2 for each meter too close
+GAIN = 0.6                  # of the least steady push that keeps the path out of the margin: strong for what is near, weak for what is far
+ENOUGH = (0.6, 0.8)         # m of room now, from which it pushes less, and not at all. Half of the lane's room, if that is less
 MAX_ACCEL = 0.6             # m/s^2, a fifth of what openpilot itself may use
+STRAIGHT = 0.5              # of that on a straight road: there the model may leave the middle for a reason, like somebody on the shoulder
+BEND = (0.001, 0.002)       # 1/m, from straight to a curve: a radius of 1000 m, and 500 m
 MAX_JERK = 0.8              # m/s^3
 SPEED = (5.0, 8.0)          # m/s, from nothing to in full
 CURVATURE = (0.025, 0.04)   # 1/m: a radius of 40 m, and 25 m, where a turn at a junction begins
@@ -100,8 +103,8 @@ class LaneGuard:
       shape, trust, margin = model.roadEdges[side], self.edges[side].trust, EDGE_MARGIN
     return np.interp(x, shape.x, shape.y), trust, margin
 
-  def _shift(self, model) -> float:
-    """How far to the right the car should be of where the model's path takes it, over the next seconds."""
+  def _push(self, model) -> float:
+    """The lateral acceleration, to the right positive, that keeps the model's path out of the margins, within what this road allows."""
     if not any(side.trust for side in (*self.lines, *self.edges)):
       return 0.0
     path = model.position
@@ -113,7 +116,8 @@ class LaneGuard:
     x = x[seen]
     y = np.interp(x, path_x, path.y)
     # sideways to the path, not to the car: the difference matters in a curve
-    across = np.cos(np.interp(np.array(TIMES)[seen], times, model.orientation.z))
+    heading = np.interp((0.0, *np.array(TIMES)[seen]), times, model.orientation.z)
+    across = np.cos(heading[1:])
     left, left_trust, left_margin = self._barrier(LEFT, model, x)
     right, right_trust, right_margin = self._barrier(RIGHT, model, x)
     left_gap, right_gap = (y - left) * across - HALF_WIDTH, (right - y) * across - HALF_WIDTH
@@ -123,8 +127,17 @@ class LaneGuard:
         return 0.0
       room = np.maximum((left_gap + right_gap) / 2, 0.0) * ROOM_SHARE
       left_margin, right_margin = np.minimum(left_margin, room), np.minimum(right_margin, room)
-    too_close = np.maximum(left_margin - left_gap, 0.0) * left_trust - np.maximum(right_margin - right_gap, 0.0) * right_trust
-    return float(np.mean(too_close))
+    need = 2 / np.array(TIMES)[seen] ** 2
+    push = [float(np.max(np.maximum(margin - gap, 0.0) * need)) * trust
+            for margin, gap, trust in ((left_margin, left_gap, left_trust), (right_margin, right_gap, right_trust))]
+    # The model plans its way back to the line for as long as it is pushed, so its path alone would carry the car past the middle
+    half = sum(self.gaps) / 2 if left_trust > 0 and right_trust > 0 else math.inf
+    for side in (LEFT, RIGHT):
+      enough = max(min(ENOUGH[0], half), 0.0)
+      push[side] *= float(np.interp(self.gaps[side], (enough, enough + ENOUGH[1] - ENOUGH[0]), (1, 0)))
+    bend = float(np.max(np.abs(np.diff(heading)) / np.maximum(np.diff(x, prepend=0.0), 1.0)))
+    most = MAX_ACCEL * float(np.interp(bend, BEND, (STRAIGHT, 1)))
+    return float(np.clip(GAIN * (push[LEFT] - push[RIGHT]), -most, most))
 
   def update(self, model, v_ego: float, hands_off: bool) -> float:
     """With every new modelV2. hands_off: WhiskersPilot steers, and the driver neither steers nor signals nor changes lanes.
@@ -151,8 +164,8 @@ class LaneGuard:
     if self.since_driver < HANDS_OFF or share <= 0.0:
       self.wanted = 0.0
     else:
-      shift = self._shift(model)
-      self.wanted = float(np.clip(GAIN * shift, -MAX_ACCEL, MAX_ACCEL)) * share if math.isfinite(shift) else 0.0
+      push = self._push(model)
+      self.wanted = push * share if math.isfinite(push) else 0.0
     # Out of the driver's way quickly. Letting go more slowly than pushing was tried, and it swings more: the model answers a push that comes late
     step = MAX_JERK * DT_MDL * (1.0 if hands_off else 4.0)
     self.accel += float(np.clip(self.wanted - self.accel, -step, step))

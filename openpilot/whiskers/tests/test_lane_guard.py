@@ -16,21 +16,23 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.whiskers import lane_guard
-from openpilot.whiskers.lane_guard import CAR, HALF_WIDTH, LINE_MARGIN, MAX_ACCEL, MAX_JERK, PARAM, LaneGuard, LaneGuardControl
+from openpilot.whiskers.lane_guard import CAR, HALF_WIDTH, MAX_ACCEL, MAX_JERK, PARAM, STRAIGHT, LaneGuard, LaneGuardControl
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
 
 X, T = np.array(ModelConstants.X_IDXS), np.array(ModelConstants.T_IDXS)
 V = 15.0
 LANE = 3.2
+CURVE = 0.008
 
 
 def picture(left=-LANE / 2, right=LANE / 2, probs=(0.95, 0.95), stds=(0.06, 0.06), edges=(-6.0, 6.0), edge_stds=(1.0, 1.0), drift=0.0,
-            bend=0.0, v=V, changing=False):
-  """A modelV2 message. left, right, edges: m from the camera, right positive. drift: m to the right that the path gets in 2 s, in the lane.
-  bend: curvature of the road, which the path follows."""
+            bend=0.0, v=V, changing=False, path=None):
+  """A modelV2 message. left, right, edges: m from the camera, right positive. drift: m to the right that the path gets in 2 s, in the lane;
+  path: the same as m for each of T. bend: curvature of the road, which the path follows."""
   model = log.ModelDataV2.new_message()
   ahead = v * T
-  heading = bend * ahead + drift / 2 / v
+  sideways = drift * T / 2 if path is None else path
+  heading = bend * ahead + np.gradient(sideways, T) / v
 
   def line(y):
     return {"x": X.tolist(), "y": (y + bend * X ** 2 / 2).tolist(), "z": [1.2] * len(X), "t": [0.0] * len(X)}
@@ -39,7 +41,7 @@ def picture(left=-LANE / 2, right=LANE / 2, probs=(0.95, 0.95), stds=(0.06, 0.06
   model.laneLineStds = [0.5, *stds, 0.5]
   model.roadEdges = [line(edge) for edge in edges]
   model.roadEdgeStds = list(edge_stds)
-  model.position = {"x": ahead.tolist(), "y": (drift * T / 2 + bend * ahead ** 2 / 2).tolist(), "z": [0.0] * len(T), "t": T.tolist()}
+  model.position = {"x": ahead.tolist(), "y": (sideways + bend * ahead ** 2 / 2).tolist(), "z": [0.0] * len(T), "t": T.tolist()}
   model.orientation = {"x": [0.0] * len(T), "y": [0.0] * len(T), "z": heading.tolist(), "t": T.tolist()}
   model.action.desiredCurvature = bend
   model.meta.laneChangeState = "laneChangeStarting" if changing else "off"
@@ -64,19 +66,31 @@ class TestLaneGuard(unittest.TestCase):
       self.assertEqual(after(left=-LANE / 2 + off, right=LANE / 2 + off), 0.0)
 
   def test_away_from_the_line_that_is_too_close(self):
-    for bend in (0.0, 0.008, -0.008):
-      right = after(left=-2.2, right=1.0, bend=bend)
-      left = after(left=-1.0, right=2.2, bend=-bend)
-      self.assertLess(right, -0.2, "away from the white line is to the left")
+    for bend in (0.0, CURVE, -CURVE):
+      right = after(left=-1.95, right=1.25, bend=bend)
+      left = after(left=-1.25, right=1.95, bend=-bend)
+      self.assertLess(right, -0.1, "away from the white line is to the left")
       self.assertAlmostEqual(left, -right, places=5, msg="the yellow line counts as much as the white one")
-      self.assertGreater(abs(after(left=-2.4, right=0.8, bend=bend)), abs(right), "over the line it pushes harder")
+      self.assertGreater(abs(after(left=-2.3, right=0.9, bend=bend)), abs(right), "over the line it pushes harder")
+
+  def test_weaker_on_a_straight_road(self):
+    """There the model may have a reason to leave the middle: somebody on the shoulder."""
+    over = {"left": -2.8, "right": 0.4}
+    self.assertAlmostEqual(after(bend=CURVE, **over), -MAX_ACCEL, places=5)
+    self.assertAlmostEqual(after(**over), -MAX_ACCEL * STRAIGHT, places=5)
+    self.assertAlmostEqual(after(bend=0.0005, **over), -MAX_ACCEL * STRAIGHT, places=5)
+
+  def test_not_while_there_is_room(self):
+    """The model plans its way back to the line for as long as it is pushed. That alone must not carry the car across the lane."""
+    self.assertEqual(after(left=-1.6, right=2.0, drift=1.2, bend=CURVE), 0.0)  # 1.07 m of room on the right, and a path that uses it up
+    self.assertLess(after(left=-2.1, right=1.45, drift=1.2, bend=CURVE), -0.2)  # 52 cm
 
   def test_acts_before_the_line_is_reached(self):
-    self.assertLess(after(drift=0.6), -0.05)  # in the middle now, close to the white line in two seconds
-    self.assertGreater(after(drift=-0.6), 0.05)
+    self.assertLess(after(drift=0.7), -0.05)  # in the middle now, at the white line in two seconds
+    self.assertGreater(after(drift=-0.7), 0.05)
 
   def test_lines_that_are_not_clear_do_nothing(self):
-    near = {"left": -2.4, "right": 0.8}
+    near = {"left": -2.2, "right": 1.0}
     self.assertEqual(after(probs=(0.4, 0.4), **near), 0.0)
     self.assertEqual(after(probs=(0.0, 0.0), **near), 0.0)
     self.assertEqual(after(stds=(0.5, 0.5), **near), 0.0)
@@ -84,12 +98,12 @@ class TestLaneGuard(unittest.TestCase):
     self.assertLess(abs(after(probs=(0.65, 0.65), **near)), abs(after(**near)), "half sure is half as much")
 
   def test_one_clear_line_is_enough(self):
-    self.assertLess(after(left=-2.4, right=0.8, probs=(0.0, 0.95)), -0.2)
-    self.assertGreater(after(left=-0.8, right=2.4, probs=(0.95, 0.0)), 0.2)
+    self.assertLess(after(left=-2.4, right=0.8, probs=(0.0, 0.95), bend=CURVE), -0.3)
+    self.assertGreater(after(left=-0.8, right=2.4, probs=(0.95, 0.0), bend=CURVE), 0.3)
 
   def test_wide_shoulder(self):
     # the edge of the pavement is 3 m farther: the white line counts
-    self.assertLess(after(left=-2.4, right=0.8, edges=(-6.0, 3.8), edge_stds=(1.0, 0.1), bend=0.006), -0.2)
+    self.assertLess(after(left=-2.4, right=0.8, edges=(-6.0, 3.8), edge_stds=(1.0, 0.1), bend=CURVE), -0.3)
 
   def test_edge_where_there_is_no_line(self):
     self.assertLess(after(left=-2.4, right=1.0, probs=(0.95, 0.0), edges=(-6.0, 1.0), edge_stds=(1.0, 0.1)), -0.1)
@@ -135,7 +149,7 @@ class TestLaneGuard(unittest.TestCase):
 
   def test_the_driver_is_first(self):
     guard = LaneGuard()
-    road = {"left": -2.4, "right": 0.8}
+    road = {"left": -2.4, "right": 0.8, "bend": CURVE}
     pushed = after(4.0, guard, **road)
     self.assertLess(pushed, -0.3)
     after(0.25, guard, hands_off=False, **road)
@@ -148,10 +162,10 @@ class TestLaneGuard(unittest.TestCase):
     road = {"left": -2.4, "right": 0.8}
     self.assertEqual(after(v=4.0, **road), 0.0)
     self.assertEqual(after(v=6.0, bend=0.05, **road), 0.0, "a turn at a junction")
-    self.assertLess(after(v=9.0, bend=0.01, **road), -0.2)
+    self.assertLess(after(v=9.0, bend=CURVE, **road), -0.3)
 
   def test_bad_input(self):
-    road = {"left": -2.4, "right": 0.8}
+    road = {"left": -2.4, "right": 0.8, "bend": CURVE}
     for bad in (math.nan, math.inf, -math.inf):
       guard = LaneGuard()
       after(2.0, guard, **road)
@@ -166,29 +180,42 @@ class TestLaneGuard(unittest.TestCase):
   def test_off(self):
     self.assertEqual(LaneGuard(on=False).update(picture(left=-2.4, right=0.8), V, True), 0.0)
 
-  def test_stays_calm_in_a_closed_loop(self):
-    """The car answers half a second late, and the model wants to drive 20 cm from the white line: it ends up farther from it, without a swing."""
-    for v, stiff, damp in ((9.0, 0.1, 0.5), (15.0, 0.1, 0.5), (15.0, 0.25, 1.0), (25.0, 0.25, 1.0)):
-      guard, noise = LaneGuard(), np.random.default_rng(1)
-      place, speed, accel, asked = 0.0, 0.0, 0.0, deque([0.0] * 9)
-      places = []
-      for _ in range(round(50 / DT_MDL)):
-        wants = LANE / 2 - HALF_WIDTH - 0.2
-        model = picture(left=-LANE / 2 - place + noise.normal(0, 0.01), right=LANE / 2 - place + noise.normal(0, 0.01), v=v,
-                        drift=float((wants - place) * 0.3))
-        added = guard.update(model, v, True) * v ** 2
-        asked.append(stiff * (wants - place) - damp * speed + added)
-        accel += (asked.popleft() - accel) * DT_MDL / (0.1 + DT_MDL)
-        speed += accel * DT_MDL
-        place += speed * DT_MDL
-        places.append(place)
-      early, settled = np.array(places[200:400]), np.array(places[-200:])
-      gap = LANE / 2 - HALF_WIDTH - settled.mean()
-      self.assertGreater(gap, 0.27, f"{v} m/s")
-      self.assertLess(gap, LINE_MARGIN + 0.1, f"{v} m/s")
-      self.assertLess(np.ptp(settled), 0.05, f"it swings at {v} m/s")
-      self.assertLess(np.ptp(settled), max(np.ptp(early) / 2, 0.02), f"a swing doesn't die out at {v} m/s")
+  def closed_loop(self, stiff: float, wants: float, start: float, v=V, bend=CURVE, on=True, width=LANE, delay=0.35, seconds=40.0,
+                  reads=1.0) -> np.ndarray:
+    """Where the car goes, in m to the right of the middle, with a model that always plans its way back to its own favorite place in the lane and a
+    car that answers late. reads: how much of the room to the white line the model reports."""
+    guard, noise = LaneGuard(on), np.random.default_rng(1)
+    place, speed, accel, asked = start, 0.0, 0.0, deque([0.0] * round(delay / DT_MDL))
+    places = []
+    for _ in range(round(seconds / DT_MDL)):
+      off = place - wants
+      plan = (off + (speed + stiff * off) * T) * np.exp(-stiff * T) - off
+      room = (width / 2 - place - HALF_WIDTH) * reads
+      model = picture(left=-width / 2 - place + noise.normal(0, 0.01), right=HALF_WIDTH + room + noise.normal(0, 0.01), v=v, path=plan, bend=bend)
+      asked.append(-stiff ** 2 * off - 2 * stiff * speed + guard.update(model, v, True) * v ** 2)
+      accel += (asked.popleft() - accel) * DT_MDL / (0.1 + DT_MDL)
+      speed += accel * DT_MDL
+      place += speed * DT_MDL
+      places.append(place)
+    return np.array(places)
 
+  def test_stays_calm_in_a_closed_loop(self):
+    """A model that wants to drive with a wheel on the white line."""
+    line = LANE / 2 - HALF_WIDTH
+    for v, stiff, delay in ((9.0, 0.6, 0.35), (15.0, 0.6, 0.35), (15.0, 0.8, 0.35), (15.0, 0.6, 0.45), (25.0, 0.8, 0.35)):
+      case = f"{v} m/s, stiffness {stiff}, delay {delay}"
+      alone = self.closed_loop(stiff, line, 0.0, v, on=False, delay=delay)
+      self.assertAlmostEqual(line - alone[-200:].mean(), 0.0, places=2)
+      guarded = self.closed_loop(stiff, line, 0.0, v, delay=delay)
+      self.assertGreater(line - guarded[-200:].mean(), 0.1, case)
+      self.assertLess(np.ptp(guarded[-200:]), 0.06, f"it swings: {case}")
+
+  def test_never_past_the_middle(self):
+    """From 70 cm over the white line, as in the worst recorded curve, back into a lane of 3.55 m: to the inside, and not across it."""
+    for stiff in (0.4, 0.6, 0.8):
+      for wants in (0.6, 1.0, 1.5):
+        places = self.closed_loop(stiff, wants, start=3.55 / 2 - HALF_WIDTH + 0.7, width=3.55, seconds=20.0)
+        self.assertGreater(places.min(), -0.1, f"stiffness {stiff}, wants {wants}")
 
 class SM(dict):
   def __init__(self, **messages):
@@ -202,7 +229,7 @@ class SM(dict):
 
 
 class TestInControlsd(OpenpilotTestCase):
-  ROAD = {"left": -2.4, "right": 0.8}
+  ROAD = {"left": -2.4, "right": 0.8, "bend": CURVE}
 
   def guard(self, on: bool | None = True, CP=None) -> LaneGuardControl:
     if on is not None:
@@ -278,7 +305,7 @@ class TestInControlsd(OpenpilotTestCase):
     return asked
 
   def test_controlsd(self):
-    road = {"bend": 0.004, **self.ROAD}
+    road = self.ROAD | {"bend": 0.004}
     off, on = self.drive(self.controls(False, picture(**road))), self.drive(self.controls(True, picture(**road)))
     assert math.isclose(off[-1], 0.004, abs_tol=1e-6), "off: what the model asks for, and nothing else"
     assert on[-1] * V ** 2 < off[-1] * V ** 2 - 0.3, "on: away from the white line"
