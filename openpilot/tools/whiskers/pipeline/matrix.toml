@@ -28,9 +28,9 @@ command = "{uv} python -W ignore -m unittest openpilot.whiskers.tests.test_pipel
 files = ["openpilot/tools/whiskers/pipeline/*", "openpilot/whiskers/tests/test_pipeline.py", "openpilot/whiskers/tests/test_ops.py", "openpilot/cereal/*"]
 
 [cloud-server]
-proves = "WhiskersCloud's server and sign-in, on the server's own kind of machine"
+proves = "WhiskersCloud's server, sign-in, videos and the way to the archive on the PC, on the server's own kind of machine"
 where = "oracle"
-command = "python -m unittest openpilot.whiskers.tests.test_cloud_server openpilot.whiskers.tests.test_cloud_login"
+command = "python -m unittest openpilot.whiskers.tests.test_cloud_server openpilot.whiskers.tests.test_cloud_login openpilot.whiskers.tests.test_cloud_media openpilot.whiskers.tests.test_cloud_archive"
 files = ["openpilot/tools/whiskers/cloud/*", "openpilot/whiskers/tests/test_cloud*"]
 
 [no-comma]
