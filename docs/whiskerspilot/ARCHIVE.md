@@ -80,8 +80,11 @@ the PC, one at a time with idle priority, and not while a game runs; it takes ab
   a 28 minute drive after 1.4 s, played at their own speed without a stop and on the same moment, and were 0.6 s later in the middle of the drive.
 - With the service killed, the cloud's own drives still took 0.08 s, the archive said that the PC is away, and 23 seconds later it was back by itself. With everything of it
   ended, Windows' task started it again at the next five minutes.
-- `cloud_safari.py` plays a drive from an archive in Apple's own player. GitHub had no Mac free for it on 2026-12-28, so this hasn't run.
+- `cloud_safari.py` plays a made-up drive from the cloud and from an archive in Apple's own player, on GitHub's Macs (`gh workflow run cloud-safari.yml`). In Safari on a Mac
+  every layout and the originals (HEVC) play over the end of a minute without a stop, with the cameras about 0.1 s apart. On a simulated iPhone with iOS 26.2 all of them play too.
+  That machine is too slow to tell whether they play smoothly, and the test's taps don't arrive there, so a script starts the videos.
+- Safari at times doesn't report the pictures of one of several videos. The check then looks at the pictures themselves, and calls a Mac that is too slow "can't be judged".
 
-Not seen yet: a real iPhone. Its player is Apple's own, which plays the originals (HEVC); the test's Chrome can't, and says so in the camera's place.
+Not seen yet: a real iPhone, with a real finger on Play. The test's Chrome can't play the originals, and says so in the camera's place.
 
 The disk gives about 40 MB/s, which is what a USB 2 connection gives. Playing needs a tenth of that. Copying and looking through originals would be faster on a USB 3 port.
