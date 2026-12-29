@@ -95,6 +95,10 @@ The icons (`icon-cloud-*.png`), the launch pictures (`splash-*.png`) and the sma
 `brand_assets.py <folder with the originals> --web`. Browsers keep a picture for a day: a changed one needs a new name, or a phone may still add the old one.
 `badge.webp` and `launch-*.png` next to them belong to the Agents page.
 
+After an update the pages that the phone has kept come once more. A quiet line, "New version", then offers to load the new ones; an app that was left open notices it when it
+is opened again. The line isn't shown next to a video, in the editor or while a format is made, and nothing reloads by itself. The version that brings this line can't announce
+itself yet: open WhiskersCloud twice for that one.
+
 Without a connection, or with a bad one:
 
 - It opens anyway, with the list and the drives you have looked at, and says how old they are. Videos need a connection.
