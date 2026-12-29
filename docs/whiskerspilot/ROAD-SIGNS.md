@@ -12,8 +12,12 @@ joined with the map. Two settings, both **off**, and **never tried in the car**:
 
 ## What it does
 
-`signsd` takes a picture of the road camera four times a second, right after the driving model is done with it, and gives it to a small network
-(350,000 weights, made for this). The network says where stop signs and lights are in the picture and which lamp is lit.
+`signsd` takes a picture of the road camera four times a second and gives it to a small network (350,000 weights, made for this). The network says where
+stop signs and lights are in the picture and which lamp is lit.
+
+The graphics chip belongs to the driving model, which needs 30.8 of every 50 ms on the 3X
+([upstream's own measurement](IDEAS.md)). The whole network at once would make it wait. So the network is cut into four pieces of about the same size, and
+one of them runs after each picture that the driving model has finished. What is in a picture is known 0.15 s after it was taken.
 
 `openpilot/whiskers/road_signs.py` follows each thing over many pictures. A real sign stands still on the ground and grows in the picture as the car comes
 closer, at the pace that fits a sign's real size. That gives its distance, and leaves out red octagons that are something else: the small one on a
@@ -41,7 +45,8 @@ seen from above (`stop_line.py`, no network) moves a known stop nearer, never fa
 - For a sign that the map doesn't have, more is asked: it has to face the car, stand within 6 m of its way, be clear, and have grown as a sign of that
   size does. A red light has to have a light's shape and height.
 - Above 60 mph it only stops for what both know.
-- The driving model goes first. If it loses pictures, or a look takes longer than 80 ms, the network looks half as often, then not at all for that drive.
+- The driving model goes first. If it loses pictures, or a piece of the network takes longer than what the driving model leaves free, the network looks
+  half as often, then not at all for that drive.
 
 ## How it was checked
 
@@ -53,7 +58,7 @@ Everything here runs on the PC, and the pictures stay there: they show where you
 
 ```
 python -m openpilot.tools.whiskers.lab.signs.label teacher <drive>/files/*/fcamera.hevc   # a big detector looks at everything
-python -m openpilot.tools.whiskers.lab.signs.watch road_signs.onnx looks/ <drive>/files/*/fcamera.hevc  # and the small one
+python -m openpilot.tools.whiskers.lab.signs.watch new.onnx looks/ <drive>/files/*/fcamera.hevc  # and the small one
 python -m openpilot.tools.whiskers.lab.signs.label todo stopSign      # sheets with only what they disagree on, or neither is sure of
 python -m openpilot.tools.whiskers.lab.signs.label say 3=wrong 4-9=yes 12=red
 python -m openpilot.tools.whiskers.lab.signs.train --out runs/new.pt --without <drive to test on> --export new.onnx
@@ -64,7 +69,8 @@ The most is learned from what only the small network sees (`todo ... --small`): 
 Then the judgment, with the same code that runs on the 3X: `evaluate.py record`, then `draft`, which guesses from the drive what there was, for you to
 correct in `truth.json` with the video beside it, then `judge`. It counts
 stop signs and red lights known in time, and false stops, with the map, without it, and with the map's places moved by 15 m. Before a new network
-goes into `openpilot/selfdrive/modeld/models/road_signs.onnx`, train one without a drive and judge it on that drive. `evaluate.py places` writes
+goes into `openpilot/selfdrive/modeld/models/` (`--export new.onnx` also writes `new_1.onnx` to `new_4.onnx`, they are `road_signs_1.onnx` and so on
+there), train one without a drive and judge it on that drive. `evaluate.py places` writes
 what the camera saw as places for the map. That list names where you drive and stays on the PC.
 
 The big detector is D-FINE-L (Apache-2.0). The network starts from ImageNet's weights of MobileNetV4 (Apache-2.0). It learned from COCO, Open Images
@@ -72,8 +78,9 @@ and [comma10k](https://github.com/commaai/comma10k) (MIT, from GitHub), and from
 
 ## What only the car can answer
 
-- [ ] **Time.** `whiskersRoadSigns.executionTime` and `modelV2.frameDropPerc` on the 3X: on the desk first (`model_timing.py` times "signs" and
-      "stock+signs"). Nothing was measured on the 3X yet.
+- [ ] **Time.** Nothing was measured on the 3X yet. On a PC's processor a piece takes a fifth of what the driving model takes, or less, which would be some
+      6 ms on the 3X, where 19 are free. On the desk first: `model_timing.py` times the pieces as "signs", and the driving model beside them as
+      "stock+signs". Then in drives: `whiskersRoadSigns.slowestPart` and `modelV2.frameDropPerc`.
 - [ ] **Looking only, for at least five drives**, with Look for Signs and Lights on and Stop for Signs off. Every sign and light the car passes is
       a test, in sun, at night and in rain. Then judge those drives as above.
 - [ ] Then **On Map**, with nobody behind, foot over the brake: does it begin early enough, and stand at the line?

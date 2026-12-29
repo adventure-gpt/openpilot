@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from openpilot.whiskers import road_signs as rs, stop_line
+from openpilot.whiskers import road_signs as rs, signsd, stop_line
 from openpilot.whiskers.road_signs import Eye, MapStop, Path, Pose, Seen, Stops
 
 RED, GREEN, OFF = (0.95, 0.02, 0.01, 0.02), (0.01, 0.01, 0.95, 0.03), (0.02, 0.02, 0.02, 0.94)
@@ -223,6 +223,28 @@ class TestLights(unittest.TestCase):
   def test_map_alone(self):
     road = Road([], [(200.0, "signal", True)]).drive(195)
     self.assertEqual(road.actions(), {"nothing"})
+
+
+class TestPace(unittest.TestCase):
+  def looks(self, pace: signsd.Pace, seconds: float, slowest: float, model=0.031, drops=0.0) -> signsd.Pace:
+    for _ in range(round(seconds / 0.25)):
+      pace.update(0.25, slowest, model, drops)
+    return pace
+
+  def test_the_driving_model_goes_first(self):
+    assert self.looks(signsd.Pace(), 60.0, 0.010).every == signsd.EVERY
+    pace = self.looks(signsd.Pace(), 4.0, 0.025)
+    assert pace.every == 2 * signsd.EVERY and not pace.stopped, "31 and 25 ms are more than 50"
+    assert self.looks(pace, 4.0, 0.025).stopped == "a look took too long"
+    assert self.looks(signsd.Pace(), 8.0, 0.010, model=0.043).stopped, "a slower driving model leaves less"
+    assert self.looks(signsd.Pace(), 8.0, 0.010, drops=10.0).stopped == "the driving model lost pictures"
+
+  def test_one_slow_look_is_nothing(self):
+    pace = signsd.Pace()
+    for _ in range(200):
+      self.looks(pace, 0.5, 0.060)
+      self.looks(pace, 5.0, 0.010)
+    assert pace.every == signsd.EVERY and not pace.stopped
 
 
 class TestDraft(unittest.TestCase):

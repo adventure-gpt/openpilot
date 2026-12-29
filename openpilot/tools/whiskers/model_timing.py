@@ -39,7 +39,7 @@ SIGNS, BESIDE = "signs", "stock+signs"
 
 def installed_models() -> dict[str, Path]:
   """The compiled driving models that are really there: an optional one that didn't build is a short note instead."""
-  paths = {STOCK: model_path('driving')} | {name: knav_path(name) for name in ROUTE_MODELS} | {SIGNS: model_path('road_signs')}
+  paths = {STOCK: model_path('driving')} | {name: knav_path(name) for name in ROUTE_MODELS} | {SIGNS: model_path('road_signs_1')}
   if paths[SIGNS].is_file() and paths[SIGNS].stat().st_size >= 1024:
     paths[BESIDE] = paths[STOCK]
   return {name: path for name, path in paths.items() if path.is_file() and path.stat().st_size >= 1024}
@@ -96,9 +96,9 @@ def measure(name: str, path: Path, camera: tuple[int, int], frames: int) -> dict
 
 
 def measure_signs(camera: tuple[int, int], frames: int) -> dict:
-  """signsd's network, as often as signsd runs it"""
+  """signsd's network as signsd runs it: a piece for each picture of the driving model, a new look every fifth. The times are those of the pieces"""
   from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
-  from openpilot.whiskers.road_signs import Eye
+  from openpilot.whiskers.road_signs import PARTS, Eye
   from openpilot.whiskers.signsd import EVERY, Network
   if COMMA_HARDWARE:
     from openpilot.common.realtime import config_realtime_process
@@ -111,15 +111,19 @@ def measure_signs(camera: tuple[int, int], frames: int) -> dict:
   loaded = time.monotonic() - start
   print("ready", flush=True)
   times = []
-  for _ in range(max(frames // EVERY, 5)):
+  for frame in range(max(frames, 2 * EVERY)):
     began = time.perf_counter()
-    network(picture, matrix)
-    times.append(time.perf_counter() - began)
-    time.sleep(max(FRAME * EVERY - times[-1], 0.0))
+    if frame % EVERY == 0:
+      network.start(picture, matrix)
+    if network.busy:
+      network.step()
+      times.append(time.perf_counter() - began)
+    time.sleep(max(began + FRAME - time.perf_counter(), 0.0))
   from tinygrad.helpers import GlobalCounters
+  size = sum(model_path(f'road_signs_{n + 1}').stat().st_size for n in range(PARTS))
   return {"model": SIGNS, "load_s": round(loaded, 1), **summarize(times),
           "peak_ram_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024),
-          "gpu_buffers_mb": round(GlobalCounters.mem_used / 1e6), "file_mb": round(model_path('road_signs').stat().st_size / 1e6)}
+          "gpu_buffers_mb": round(GlobalCounters.mem_used / 1e6), "file_mb": round(size / 1e6)}
 
 
 def beside(command: list[str], env: dict[str, str]) -> subprocess.Popen:

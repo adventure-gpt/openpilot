@@ -6,7 +6,7 @@ from SCons.Script import Action, Value
 from openpilot.common.transformations.camera import _ar_ox_fisheye, _os_fisheye
 from openpilot.common.transformations.model import MEDMODEL_INPUT_SIZE, DM_INPUT_SIZE
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
-from openpilot.whiskers.road_signs import PICTURE_H, PICTURE_W
+from openpilot.whiskers.road_signs import PARTS as SIGN_PARTS, PICTURE_H, PICTURE_W
 
 
 Import('env', 'arch')
@@ -100,11 +100,15 @@ def warp_optional(target, source, env):
       f.write('compile failed')
   return 0
 
-if os.path.isfile(File('models/road_signs.onnx').srcnode().abspath):
-  signs = lenv.Command(File('models/road_signs_tinygrad.safetensors').abspath,
-                       [File('models/road_signs.onnx').abspath] + tinygrad_files + [Value(tg_flags)],
-                       Action(compile_optional, "  [ONNX, optional] $TARGET"))
-  lenv.Depends(signs, previous)
+sign_parts = [f'road_signs_{n + 1}' for n in range(SIGN_PARTS)]
+if all(os.path.isfile(File(f'models/{name}.onnx').srcnode().abspath) for name in sign_parts):
+  signs = previous
+  for name in sign_parts:
+    part = lenv.Command(File(f'models/{name}_tinygrad.safetensors').abspath,
+                        [File(f'models/{name}.onnx').abspath] + tinygrad_files + [Value(tg_flags)],
+                        Action(compile_optional, "  [ONNX, optional] $TARGET"))
+    lenv.Depends(part, signs)
+    signs = part
 
   for cam_w, cam_h in camera_configs:
     signs_warp = File(f"models/signs_warp_{cam_w}x{cam_h}_tinygrad.safetensors").abspath

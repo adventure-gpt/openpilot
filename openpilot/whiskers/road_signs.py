@@ -26,8 +26,11 @@ from dataclasses import dataclass, field
 import numpy as np
 
 # the network's picture and output, lab/signs/net.py
-INPUT_W, INPUT_H = 960, 544      # six planes of this size, made of a picture twice as wide and high
+# Six planes of this size, made of a picture twice as wide and high. The camera's lowest rows are left out, they show the road close by: of 13,000 labeled
+# signs and lights only 22 had their middle there, nearly all from cars with the camera at another angle
+INPUT_W, INPUT_H = 960, 352
 PICTURE_W, PICTURE_H = 2 * INPUT_W, 2 * INPUT_H
+PARTS = 4                        # the network is run in as many pieces, see signsd.py
 CELL = 8                         # pixels of that picture for each cell of the output
 KINDS = ("stopSign", "signal")
 LAMPS = ("red", "yellow", "green", "other")
@@ -106,7 +109,7 @@ class Seen:
   @property
   def cut(self) -> bool:
     """The edge of the picture cuts it off, so its size says nothing."""
-    return self.box[0] < 2 or self.box[1] < 2 or self.box[2] > PICTURE_W - 2
+    return self.box[0] < 2 or self.box[1] < 2 or self.box[2] > PICTURE_W - 2 or self.box[3] > PICTURE_H - 2
 
 
 def read(output: np.ndarray, low: float = LOW) -> list[Seen]:
@@ -147,7 +150,7 @@ class Eye:
   @classmethod
   def of_camera(cls, width: int, height: int, focal: float) -> tuple[Eye, np.ndarray]:
     """For the size of a camera's pictures. Also the matrix from the network's picture to the camera's, for the warp."""
-    if width == PICTURE_W + 8:  # the usual sensor: one pixel for one pixel, without the lowest rows, which show the road close by
+    if width == PICTURE_W + 8:  # the usual sensor: one pixel for one pixel, without the lowest rows
       return cls(focal, width / 2 - 4, height / 2), np.array([[1, 0, 4], [0, 1, 0], [0, 0, 1]], np.float32)
     scale = width / PICTURE_W
     return cls(focal / scale, PICTURE_W / 2, height / 2 / scale), np.array([[scale, 0, 0], [0, scale, 0], [0, 0, 1]], np.float32)
@@ -324,7 +327,7 @@ class Track:
     if ahead < 3.0:
       return None
     (u, v), h = eye.picture(ahead, side, self.up), self.last.seen.height * self.ahead / ahead
-    if not (0 <= u <= PICTURE_W and h / 2 <= v <= PICTURE_H):
+    if not (0 <= u <= PICTURE_W and h / 2 <= v <= PICTURE_H - h / 2):
       return None
     return u, v, h
 

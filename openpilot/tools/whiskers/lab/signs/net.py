@@ -3,6 +3,7 @@
 MobileNetV4-Conv-Small from timm (Apache-2.0, trained on ImageNet) without its last stage, a small feature pyramid, and one output for every 8 x 8
 pixels of the road camera's picture. It takes what the driving model's own warp makes of a camera picture: 6 x 544 x 960, the four brightness
 values of each 2 x 2 pixels and their two color values, so nothing of the full size is lost and nothing new has to be compiled for the camera.
+Its height is free: signsd leaves out the lowest rows (INPUT_H in road_signs.py).
 Only convolutions, batch norm, ReLU, one kind of resize and a max pool: tinygrad runs them all on the 3X.
 
 Output, 1 x 10 x 68 x 120 x 2 x 2 folded to 1 x 10 x 136 x 240:
@@ -12,11 +13,13 @@ Output, 1 x 10 x 68 x 120 x 2 x 2 folded to 1 x 10 x 136 x 240:
 """
 from __future__ import annotations
 
+from itertools import pairwise
+
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from openpilot.whiskers.road_signs import CELL, INPUT_H, INPUT_W, KINDS, LAMPS
+from openpilot.whiskers.road_signs import CELL, INPUT_H, INPUT_W, KINDS, LAMPS, PARTS
 
 BACKBONE = "mobilenetv4_conv_small.e2400_r224_in1k"
 MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)  # of ImageNet
@@ -87,9 +90,42 @@ def to_planes(yuv420: torch.Tensor) -> torch.Tensor:
 
 
 def export(model: SignNet, path: str, note: str) -> None:
+  """The whole network, for this PC, and next to it in PARTS pieces, <name>_1.onnx and so on, for the 3X"""
   import onnx
   model = model.eval().cpu().float()
   torch.onnx.export(model, torch.zeros(1, 6, INPUT_H, INPUT_W), path, input_names=["planes"], output_names=["signs"], opset_version=17, dynamo=False)
   saved = onnx.load(path)
   saved.metadata_props.add(key="whiskers", value=note)
   onnx.save(saved, path)
+  for i, part in enumerate(split(saved, PARTS)):
+    part.metadata_props.add(key="whiskers", value=note)
+    onnx.save(part, f"{path.removesuffix('.onnx')}_{i + 1}.onnx")
+
+
+def split(network, parts: int) -> list:
+  """Pieces that take about as long as each other, cut where little has to be handed on. Each takes and gives the numbers by their names in the whole."""
+  from onnx import shape_inference
+  from onnx.utils import Extractor
+  network = shape_inference.infer_shapes(network)
+  graph = network.graph
+  shapes = {v.name: [d.dim_value for d in v.type.tensor_type.shape.dim] for v in [*graph.input, *graph.value_info, *graph.output]}
+  weights = {w.name: list(w.dims) for w in graph.initializer}
+  constant = set(weights) | {node.output[0] for node in graph.node if node.op_type == "Constant"}
+
+  def size(shape: list[int]) -> int:
+    return int(torch.tensor(shape).prod())
+  # multiplications up to and with each node, and what the nodes after it still need of what was there by then
+  done = torch.tensor([size(shapes[n.output[0]]) * size(weights[n.input[1]][1:]) if n.op_type == "Conv" else 0 for n in graph.node]).cumsum(0)
+  made = [{graph.input[0].name} | {o for n in graph.node[:i + 1] for o in n.output} for i in range(len(graph.node))]
+  needed = [sorted({x for n in graph.node[i + 1:] for x in n.input} & made[i] - constant) for i in range(len(graph.node))]
+  cuts = []
+  for part in range(1, parts):
+    share = done / done[-1] - part / parts
+    cuts.append(min((i for i in range(len(graph.node)) if abs(share[i]) < 0.04),
+                    key=lambda i: (sum(size(shapes[x]) for x in needed[i]), abs(share[i]), -i)))
+  extractor = Extractor(network)
+  ends = [[graph.input[0].name], *(needed[i] for i in cuts), [graph.output[0].name]]
+  out = []
+  for first, last in pairwise(ends):
+    out.append(extractor.extract_model(first, [x for x in last if x not in first]))
+  return out

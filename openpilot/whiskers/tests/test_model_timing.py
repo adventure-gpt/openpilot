@@ -23,7 +23,7 @@ class TestPieces(OpenpilotTestCase):
       note.write_text("compile failed (1)")
       real.write_bytes(b"x" * 4096)
       for signs, names in ((note, [STOCK]), (Path(folder) / "none", [STOCK]), (real, [STOCK, model_timing.SIGNS, model_timing.BESIDE])):
-        with mock.patch.object(model_timing, "model_path", lambda name, signs=signs: signs if name == 'road_signs' else real), \
+        with mock.patch.object(model_timing, "model_path", lambda name, signs=signs: signs if name.startswith('road_signs') else real), \
              mock.patch.object(model_timing, "knav_path", lambda _: note):
           assert list(model_timing.installed_models()) == names
 

@@ -41,7 +41,7 @@ import numpy as np
 
 from openpilot.common.realtime import DT_MDL
 from openpilot.whiskers import seen_stops, signsd, stop_line
-from openpilot.whiskers.road_signs import KINDS, LAMPS, Seen, Stop, overlap
+from openpilot.whiskers.road_signs import KINDS, LAMPS, PARTS, Seen, Stop, overlap
 
 NEAR, NEAR_SHARE = 30.0, 0.35  # m between a place of ours and the true one, or this share of how far away it still is: it is the same light then
 MILE = 1609.344
@@ -206,7 +206,8 @@ def replay(drive: Drive, settings: Settings) -> Iterator[Moment]:
     sm.data['radarState'] = Box(leadOne=Box(present=has_lead, dRel=gap))
     sm.data['modelV2'] = Box(position=Box(x=x, y=y), orientationRate=Box(z=[turning]))
     signs.drive(to_signs, now)
-    look = drive.seen.get(number) if settings.use_camera and number // signsd.EVERY % settings.every == 0 else None
+    looked_at = number - (PARTS - 1)  # the last piece of the network is done that many pictures later
+    look = drive.seen.get(looked_at) if settings.use_camera and looked_at // signsd.EVERY % settings.every == 0 else None
     if look is not None:
       seen = [s for s in look[1] if s.score > settings.low]
       signs.look(to_signs, seen, min(look[0], now))

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Looks for stop signs and traffic lights in the road camera's picture and joins them with the map's (WhiskersPilot). Publishes whiskersRoadSigns.
 
-What it finds and decides is in road_signs.py, the network is lab/signs/net.py, made into models/road_signs.onnx and built with the driving model.
+What it finds and decides is in road_signs.py, the network is lab/signs/net.py, made into models/road_signs_1.onnx and so on, and built with the driving model.
 This process only moves things around, four times a second: picture in, message out.
 
-The graphics unit belongs to the driving model. So a picture is only looked at right after the driving model is done with it, and Pace watches what
-that costs: if the driving model loses pictures or this takes too long, it looks half as often, then not at all for the rest of the drive. Without the
+The graphics unit belongs to the driving model, which leaves some 19 of 50 ms free. So the network is in pieces, and one of them is run right after the
+driving model is done with a picture: a look takes four pictures, and what it finds is known 0.15 s after the picture. Pace watches what that costs: if the
+driving model loses pictures or a piece takes longer than what is free, it looks half as often, then not at all for the rest of the drive. Without the
 network, whether it wasn't built or has paused, the map's stops are still sent.
 """
 from __future__ import annotations
@@ -20,15 +21,16 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features
-from openpilot.whiskers.road_signs import Eye, MapStop, Path, Pose, Seen, Stop, Stops, read
+from openpilot.whiskers.road_signs import PARTS, Eye, MapStop, Path, Pose, Seen, Stop, Stops, read
 from openpilot.whiskers.stop_line import FARTHEST, StopLine, find, from_above
 
 EVERY = 5                # pictures of the camera, 20 a second
-SLOW_LOOK = 0.080        # s, a look longer than this is too long
+FRAME = 0.050            # s between the driving model's pictures. What it leaves of that is for a piece of the network
 DROPS = 4.0              # percent of the driving model's pictures lost, modelV2.frameDropPerc
 TROUBLE = 3.0            # s of either before looking less often
 HOLD_OFF = 60.0          # s after which it may look as often as before again, once
 MAP_STALE = 3.0          # s
+TOO_OLD = 0.5            # s, a picture whose pieces took that long says nothing about now
 LINE_NEAR = 30.0         # m to a stop from where on a painted line is looked for
 SERVICES = ['modelV2', 'carState', 'whiskersMapInfo', 'extrinsicsCalibration', 'radarState']
 
@@ -42,12 +44,13 @@ class Pace:
     self.times_slowed = 0
     self.stopped = ""
 
-  def update(self, dt: float, look_seconds: float, drops: float) -> None:
-    """Once for each look. dt: s since the last one"""
+  def update(self, dt: float, slowest: float, model_seconds: float, drops: float) -> None:
+    """Once for each look. dt: s since the last one, slowest: s for the network's slowest piece, model_seconds: s that the driving model takes"""
     if self.stopped:
       return
     dt = min(dt, 2.0)
-    if look_seconds > SLOW_LOOK or drops > DROPS:
+    too_long = slowest > FRAME - model_seconds
+    if too_long or drops > DROPS:
       self.trouble += dt
       self.since_trouble = 0.0
     else:
@@ -57,7 +60,7 @@ class Pace:
       self.trouble = 0.0
       self.times_slowed += 1
       if self.every > EVERY or self.times_slowed > 2:
-        self.stopped = "a look took too long" if look_seconds > SLOW_LOOK else "the driving model lost pictures"
+        self.stopped = "a look took too long" if too_long else "the driving model lost pictures"
       else:
         self.every = 2 * EVERY
     elif self.every > EVERY and self.since_trouble > HOLD_OFF:
@@ -65,31 +68,59 @@ class Pace:
 
 
 class Network:
-  """The compiled network and the warp that makes its input, as modeld and dmonitoringmodeld use theirs."""
+  """The compiled network and the warp that makes its input, as modeld and dmonitoringmodeld use theirs. In PARTS pieces: the driving model leaves some
+  19 of its 50 ms free on the 3X, and the whole network at once would make it wait."""
   def __init__(self, width: int, height: int):
     from openpilot.common.transformations.camera import DEVICE_CAMERAS  # noqa: F401  a cheap check that the sizes are known
     from openpilot.selfdrive.modeld.helpers import load_model
     from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
     from tinygrad.tensor import Tensor
     self.Tensor = Tensor
-    net = load_model('road_signs')
-    self.run_net, specs = net['run'], net['input_specs']
-    self.shape, _, self.device = specs['planes']
-    self.outputs = {name: Tensor(np.zeros(shape, dtype=dtype), device=device).realize() for name, (shape, dtype, device) in net['output_specs'].items()}
+    self.parts = [load_model(f'road_signs_{n + 1}') for n in range(PARTS)]
+    self.shape, _, self.device = self.parts[0]['input_specs']['planes']
+    self.outputs = [{name: Tensor(np.zeros(shape, dtype=dtype), device=device).realize() for name, (shape, dtype, device) in part['output_specs'].items()}
+                    for part in self.parts]
     self.warp = load_model(f'signs_warp_{width}x{height}')['run']
     self.size = get_nv12_info(width, height)[3]
     self.matrix = np.zeros((3, 3), np.float32)
     self.matrix_host = Tensor(self.matrix, device='NPY')
     self.blobs: dict = {}
+    self.have: dict = {}  # what the pieces so far made of the picture
+    self.next = PARTS
 
-  def __call__(self, data, matrix: np.ndarray) -> np.ndarray:
+  @property
+  def busy(self) -> bool:
+    return self.next < PARTS
+
+  def start(self, data, matrix: np.ndarray) -> None:
+    """A new picture. After this the camera can have its buffer back."""
     address = np.frombuffer(data, dtype=np.uint8).ctypes.data
     if address not in self.blobs:  # the camera has a few buffers and uses them in turn
       self.blobs[address] = self.Tensor.from_blob(address, (self.size,), dtype='uint8', device=self.device)
     self.matrix[:] = matrix
-    planes = self.warp(input_frame=self.blobs[address], M_inv=self.matrix_host).reshape(self.shape).cast('float32').contiguous().realize()
-    self.run_net(output_buffers=self.outputs, planes=planes)
-    return self.outputs['signs'].numpy().astype(np.float32)[0]
+    self.have = {'planes': self.warp(input_frame=self.blobs[address], M_inv=self.matrix_host).reshape(self.shape).cast('float32').contiguous().realize()}
+    self.next = 0
+
+  def step(self) -> np.ndarray | None:
+    """The next piece, waits until it is done. The network's output after the last one"""
+    part, outputs = self.parts[self.next], self.outputs[self.next]
+    part['run'](output_buffers=outputs, **{name: self.have[name] for name in part['input_specs']})
+    self.have |= outputs
+    self.next += 1
+    if not self.busy:
+      return outputs['signs'].numpy().astype(np.float32)[0]
+    self.wait()
+    return None
+
+  def wait(self) -> None:
+    from tinygrad.device import Device
+    Device[self.device].synchronize()
+
+  def __call__(self, data, matrix: np.ndarray) -> np.ndarray:
+    self.start(data, matrix)
+    while (output := self.step()) is None:
+      pass
+    return output
 
 
 class RoadSigns:
@@ -180,10 +211,11 @@ def map_stop(stop) -> MapStop:
   return MapStop(stop.distance, str(stop.kind), stop.facesUs and not expected)
 
 
-def message(signs: RoadSigns, stops: list[Stop], seen: list[Seen], frame: int, looking: bool, seconds: float, why: str):
+def message(signs: RoadSigns, stops: list[Stop], seen: list[Seen], frame: int, looking: bool, took: list[float], why: str):
   msg = messaging.new_message('whiskersRoadSigns', valid=looking or signs.has_map)
   out = msg.whiskersRoadSigns
-  out.frameId, out.looking, out.executionTime, out.why = frame, looking, seconds, why
+  out.frameId, out.looking, out.why = frame, looking, why
+  out.executionTime, out.slowestPart = sum(took), max(took, default=0.0)
   out.stops = [{'id': s.id % 2**32, 'kind': s.kind, 'distance': float(s.place - signs.odometer), 'action': s.action, 'lamp': s.lamp,
                 'camera': s.camera, 'strong': s.strong, 'onMap': s.on_map, 'sure': s.sure, 'clearLooks': min(s.clear_looks, 65535),
                 'side': float(s.side), 'height': float(s.real), 'why': s.why} for s in stops[:12]]
@@ -205,7 +237,9 @@ def main():
   signs, pace, network, matrix, client = RoadSigns(), Pace(), None, np.eye(3, dtype=np.float32), None
   why = "" if camera else "Look for Signs and Lights is off"
   seen: list[Seen] = []
-  frame, seconds, looked_at, sent_at = 0, 0.0, 0.0, 0.0
+  frame, when, looked_at, sent_at = 0, 0.0, 0.0, 0.0
+  took: list[float] = []  # s for each piece of the last look
+  taking: list[float] = []  # and of the one at hand
 
   while True:
     sm.update(100)
@@ -227,31 +261,37 @@ def main():
           signs.stops.eye, matrix = Eye.of_camera(client.width, client.height, focal)
           network = Network(client.width, client.height)
           cloudlog.warning("signsd: looking for signs and lights")
-        if sm['modelV2'].frameId % pace.every == 0:
-          buf = client.recv(20)
-          if buf is not None:
-            start = time.monotonic()
-            seen = read(network(buf.data, matrix))
-            seconds = time.monotonic() - start
-            frame = client.frame_id
-            when = min(client.timestamp_sof * 1e-9, now)
+        # one piece after each of the driving model's pictures, so that it never waits for more than that
+        buf, output, start = None, None, time.monotonic()
+        if network.busy:
+          output = network.step()
+          taking.append(time.monotonic() - start)
+        elif sm['modelV2'].frameId % pace.every == 0 and (buf := client.recv(20)) is not None:
+          start = time.monotonic()
+          network.start(buf.data, matrix)
+          output = network.step()
+          taking = [time.monotonic() - start]
+          frame, when = client.frame_id, min(client.timestamp_sof * 1e-9, now)
+          if signs.wants_line(sm):
+            first = buf.height // 2
+            rows = np.frombuffer(buf.data, np.uint8, buf.stride * buf.height).reshape(buf.height, buf.stride)[first:, :buf.width]
+            signs.look_for_line(sm, rows, first, matrix, when)
+        if output is not None:
+          seen, took = read(output), taking
+          if now - when < TOO_OLD:
             signs.look(sm, seen, when)
-            if signs.wants_line(sm):
-              first = buf.height // 2
-              rows = np.frombuffer(buf.data, np.uint8, buf.stride * buf.height).reshape(buf.height, buf.stride)[first:, :buf.width]
-              signs.look_for_line(sm, rows, first, matrix, when)
-            pace.update(now - looked_at, seconds, sm['modelV2'].frameDropPerc)
-            looked_at = now
+          pace.update(now - looked_at, max(took), sm['modelV2'].modelExecutionTime, sm['modelV2'].frameDropPerc)
+          looked_at = now
+          if pace.stopped:
             why = pace.stopped
-            if why:
-              cloudlog.error(f"signsd: no longer looking, {why}")
+            cloudlog.error(f"signsd: no longer looking, {why}, pieces of {[round(t * 1e3) for t in took]} ms")
       except Exception:
         cloudlog.exception("signsd: the camera part failed, and is off for this drive")
         why, seen = "it failed", []
 
     if now - sent_at > 0.24 or looked_at == now:
       sent_at = now
-      pm.send('whiskersRoadSigns', message(signs, signs.decide(sm, now), seen, frame, not why and network is not None, seconds, why))
+      pm.send('whiskersRoadSigns', message(signs, signs.decide(sm, now), seen, frame, not why and network is not None, took, why))
 
 
 if __name__ == "__main__":

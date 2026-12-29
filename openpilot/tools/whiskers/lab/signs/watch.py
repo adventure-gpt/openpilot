@@ -71,7 +71,7 @@ def rows_of(output: np.ndarray, frame: int, low: float = LOWEST) -> list[list[fl
 
 
 def runner(network: Path, threads: int) -> Callable[[np.ndarray], np.ndarray]:
-  """From the six planes to the 10 x 136 x 240 numbers"""
+  """From the six planes to the 10 numbers for every cell. network: a .pt, a whole .onnx, or the first of the pieces that the 3X has"""
   if network.suffix == ".pt":
     import torch
 
@@ -87,8 +87,15 @@ def runner(network: Path, threads: int) -> Callable[[np.ndarray], np.ndarray]:
   options = ort.SessionOptions()
   options.intra_op_num_threads = threads
   options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-  session = ort.InferenceSession(str(network), options, providers=["CPUExecutionProvider"])
-  return lambda planes: session.run(None, {"planes": planes})[0][0]
+  files = sorted(network.parent.glob(network.name.replace("_1.onnx", "_?.onnx"))) if network.name.endswith("_1.onnx") else [network]
+  parts = [ort.InferenceSession(str(file), options, providers=["CPUExecutionProvider"]) for file in files]
+
+  def on_cpu(planes: np.ndarray) -> np.ndarray:
+    have = {"planes": planes}
+    for part in parts:
+      have |= zip([o.name for o in part.get_outputs()], part.run(None, {i.name: have[i.name] for i in part.get_inputs()}), strict=True)
+    return have["signs"][0]
+  return on_cpu
 
 
 def name_of(video: Path) -> str:

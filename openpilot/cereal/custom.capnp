@@ -389,7 +389,8 @@ struct WhiskersRoadSigns @0xa30662f84033036c {
   stops @1 :List(Stop);          # places where the car may have to stand, nearest first
   seen @2 :List(Seen);           # everything the network found in that picture
   looking @3 :Bool;              # the camera is being looked at. If false, all of this is from the map
-  executionTime @4 :Float32;     # s for one picture
+  executionTime @4 :Float32;     # s for one picture, all pieces of the network together
+  slowestPart @6 :Float32;       # s for the slowest of them. More than the driving model leaves free is too long
   why @5 :Text;                  # why it isn't looking
 
   struct Stop {

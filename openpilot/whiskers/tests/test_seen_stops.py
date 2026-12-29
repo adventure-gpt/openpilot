@@ -57,7 +57,7 @@ class Drive:
       if self.frame % 5 == 0:
         seen = [s for t in self.things if (s := t.seen(self.signs.stops.eye, self.at, self.rng)) is not None]
         self.signs.look(self.sm, seen, self.time)
-        self.sm.send(signsd.message(self.signs, self.signs.decide(self.sm, self.time), seen, self.frame, True, 0.03, ""))
+        self.sm.send(signsd.message(self.signs, self.signs.decide(self.sm, self.time), seen, self.frame, True, [0.008] * 4, ""))
     planned = float(np.clip((self.cruise - self.v) * 0.5, -1.0, 1.0))
     if gas:
       self.source.reset()
