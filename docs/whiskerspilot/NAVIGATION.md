@@ -129,7 +129,8 @@ message. It doesn't steer, brake, slow down or disengage, and WhiskersPilot goes
 - Without a route, after a missed turn until there is a new route, or when `navd` stops, it says nothing.
 
 **The limit** is in Settings, Whiskers, Driving, Tight Turn Warning, as an angle at the steering wheel. Nobody has measured what this Sonata can do, so
-it starts at 90°: the Sonata's steering reports a fault when it is asked for torque beyond that for longer. How many turns that is, by the estimate, on
+it started at 90°: the Sonata's steering reports a fault when it is asked for torque beyond that for longer. Since the first drives it is 135°, the
+operator's choice. How many turns that is, by the estimate, on
 14 routes of about 250 km together through cities, suburbs, mountains and highways:
 
 | Limit | Radius | Turns announced on the 14 routes |

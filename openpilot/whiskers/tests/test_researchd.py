@@ -15,6 +15,7 @@ from openpilot.cereal.services import SERVICE_LIST
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.navigation.tight_turns import DEFAULT_LIMIT
 from openpilot.selfdrive.pandad import can_list_to_can_capnp
 from openpilot.system.manager.process_config import managed_processes
 from openpilot.tools.lib.logreader import LogReader
@@ -106,7 +107,7 @@ class TestMode(ResearcherTest):
     assert mode()["drivingModel"] == "knav"
     self.params.put("LongitudinalPersonality", int(log.LongitudinalPersonality.relaxed), block=True)
     assert mode()["personality"] == "relaxed"
-    assert mode()["tightTurnAngle"] == 90
+    assert mode()["tightTurnAngle"] == DEFAULT_LIMIT
     for limit in (180, 0):
       self.params.put("WhiskersTightTurnAngle", limit, block=True)
       assert mode()["tightTurnAngle"] == limit

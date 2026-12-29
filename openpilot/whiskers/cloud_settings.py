@@ -99,9 +99,15 @@ def restore(params: Params, data: dict, calibration: bool = False) -> tuple[list
 
 # *** the device's own backup file ***
 
+def data_folder() -> Path:
+  """Where the device keeps what has to outlive its settings. With a prefix, as in every test, a folder of its own: run on a real 3X, the tests once
+  wrote over its settings backup and its GPS data."""
+  return Path(Paths.comma_home() if PC or os.environ.get("OPENPILOT_PREFIX") else "/data")
+
+
 def backup_file() -> Path:
   """Outside the folder of the settings, so that what clears or spoils that one leaves this one."""
-  return Path(Paths.comma_home() if PC else "/data") / "whiskers_settings_backup.json"
+  return data_folder() / "whiskers_settings_backup.json"
 
 
 def write_durably(path: Path, data: bytes) -> None:

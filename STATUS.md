@@ -1,6 +1,7 @@
 # WhiskersPilot status
 
-Last updated: 2026-12-24. The 3X has arrived, runs WhiskersPilot on the desk, and is updated from the PC. Nothing here has been in a car yet.
+Last updated: 2026-12-28. The 3X runs WhiskersPilot and made its first drives in the Sonata on 2026-12-28. What came of them is below; everything else here was
+written before, and says "not in a car yet" where that was so.
 
 **Next: the car.** Follow [docs/whiskerspilot/DAY-ZERO.md](docs/whiskerspilot/DAY-ZERO.md) from step 3.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
@@ -14,6 +15,34 @@ the same AGNOS 20.8, and its only hardware differences from `release-tizi` are p
 stronger braking and for keeping the radar on. panda's firmware takes its safety code from there. `panda` and every other submodule are
 upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openpilot/selfdrive/ui/whiskers` and
 `openpilot/tools/whiskers`; upstream files carry small hooks marked "WhiskersPilot".
+
+## New on 2026-12-28, on the branch `whiskerspilot-longfix`
+
+From the logs of the first drives (53 miles, 86 minutes engaged, in rain): stops came late and hard, the car rolled through stop signs, took curves fast and followed
+closely. One rule in the planner now owns all of it: a complete stop that waits for the gas pedal, braking when the model first plans to slow down, slower
+curves and more room behind cars, on by default; keeping up speed on clear road, off. **The rule itself has not driven yet.** Causes, numbers and what to try in which
+order: [APPROACH.md](docs/whiskerspilot/APPROACH.md).
+
+Checked off the car, first on the parked 3X (a sealed copy next to the real install), then on a laptop's Linux together with the branch `whiskerspilot-latfix`,
+merged there only:
+
+- **Built** without errors on both.
+- **Tests:** all 81 modules of WhiskersPilot, 1,455 tests, and 557 of upstream's own for planner, controls, car interfaces and alerts. All pass on the laptop.
+  `test_brake_test` failed once beside other jobs, when plannerd answered too late, and passed twice alone.
+- **Recorded drives:** all 125 minutes through the real planner, on the 3X. With the switches off not one of 150,174 frames differs from the version before.
+- **Process replay** on 16 recorded cars: this branch changes nothing in any of them, and the only Sonata there drives without openpilot's gas and brakes, so its rule
+  isn't tested by it. `replay_check.py` still reports two differences: the lane guard on that Sonata, which is meant, and the planner on the Mazda, up to 0.67 m/s². The
+  Mazda's is Ease Off When Steering Is at Its Limit, on by default since `88f86252d` and before this branch: with it off the difference is gone.
+- **Whole stack with the driving model** (`sim_drive.py`, drawn pictures, quarter speed): 15 different drives, among them following, stopping, curves, a lane change, a route,
+  nobody answering, and both brake tests. All passed at 20 Hz without late frames or false alerts. `narrow` is the other branch's: it fails without the lane guard, as it should.
+  Beside other jobs the same drives showed "TAKE CONTROL IMMEDIATELY" (`commIssue`, `locationdTemporaryError`); alone, none did.
+- **Emergencies, still collisions without radar points.** 45 mph, Stronger Emergency Braking on, one run each, the version before → both branches: a stopped car that appears
+  65 m ahead is hit at 26.3 → 26.0 mph (10.3 → 11.5 with radar points), a car that brakes as hard as it can at 29.7 → 26.8 (9.3 → not hit). `sim_drive.py` had used the
+  stronger braking in every run since it became the default, also without `--strong-braking`: manager follows new defaults at its start. Fixed.
+- **Stopped-car scorecard:** 37 of 192 results better, none worse. **Screens:** 371 pictures, no layout problem; the five switches were looked at.
+- **Types:** 24 new findings of `ty` in this branch's tests, one in `sim_drive.py` like the line above it. None in what drives the car.
+
+**Not yet:** a drive. Merging is one conflict with `whiskerspilot-latfix`, the set `gentler` in `test_features.py`: keep both lists.
 
 ## New on 2026-12-24
 
@@ -101,7 +130,7 @@ FrogPilot, StarPilot, CarrotPilot). sunnypilot, BluePilot, dragonpilot and IQ.Pi
 | Lane change on the turn signal alone | Done, off by default | Needs working blind spot sensors, an empty blind spot, a visible lane, 40 mph and one second of signal; one lane per signal, and a signal from before engaging doesn't count; steering or signaling the other way cancels. To the left also needs a one-way road by the map, since the camera takes an oncoming lane for a lane. Unit tests with real messages, including hundreds of thousands of random frames checked against all of these rules. Closed loop, at full speed and with the real `roadd`: the car changes lanes on a signal and stays put on a two-way road; with the setting off it stays put too. On real highway video both driving models plan a lane change to the asked side. |
 | One-way roads from the map | Done | `roadd` finds the road under the car, with or without a route. Driven over every road of a city map with GPS errors of 2, 5 and 10 m: no two-way road was ever taken for a one-way one. On real drives it was right about every two-way road looked at. |
 | Lane changes for the route | Done, off by default | From the lanes Mapbox and Valhalla say stay on the route. Asks the driver for the signal, waits out earlier exits, moves left only on highways. Unit tests, live routes from both services, closed loop. |
-| Tight turn warning | Done, on at 90°, **not tried in the car** | "You Steer: Tight Turn in 600 ft" before turns on the route that need more steering wheel than the limit (Off, 90°, 135°, 180°). A message only: nothing that steers or brakes reads it. The wheel angle is estimated from the map's lines, with corner lengths measured on public recordings of 40 Sonatas; one turn in ten needs 90° more than estimated. At 90° it announces nearly every corner in town. Unit tests with real messages and three real OpenStreetMap routes, the screens, closed loop. See [NAVIGATION.md](docs/whiskerspilot/NAVIGATION.md#tight-turns). |
+| Tight turn warning | Done, on at 90°, since 2026-12-28 at 135° | "You Steer: Tight Turn in 600 ft" before turns on the route that need more steering wheel than the limit (Off, 90°, 135°, 180°). A message only: nothing that steers or brakes reads it. The wheel angle is estimated from the map's lines, with corner lengths measured on public recordings of 40 Sonatas; one turn in ten needs 90° more than estimated. At 90° it announces nearly every corner in town. Unit tests with real messages and three real OpenStreetMap routes, the screens, closed loop. See [NAVIGATION.md](docs/whiskerspilot/NAVIGATION.md#tight-turns). |
 | Turn signals for the route | Reminders work; real signals staged | No known way to work the Sonata's lamps, so it reminds the driver. The path that would work them is tested up to controlsd's request, for a car with upstream's (unused) support. `signal_finder.py` looks for a way in drive logs, without sending anything. |
 | Mapbox | Works | With the operator's token, live: search with businesses, routes with traffic, rerouting, lanes. Entered on the phone page and checked before it is saved, in the `MapboxToken` param. For tests on the PC it is in `C:\Users\brobb\.config\whiskerspilot\mapbox.token` and, in WSL, `/root/.config/whiskerspilot/mapbox.token`: never in git. |
 | Model switching | Done | Only while disengaged. Falls back to the stock model if the k-model is missing, fails to build, errors, crashes modeld, or can't hold the frame rate. |
@@ -134,6 +163,8 @@ FrogPilot, StarPilot, CarrotPilot). sunnypilot, BluePilot, dragonpilot and IQ.Pi
 
 ## Known limits
 
+- The complete stop only completes stops that the driving model plans. It doesn't look for signs or lights, and can miss one.
+- With its default settings WhiskersPilot still drives slower than the set speed where the model does. Keep Up Speed is for that, and is off until it was tried.
 - The tight turn warning goes by the map: a turn without one can still be too tight, and the lines of parking lots and driveways are often missing.
 - The k-model does not know a route is wrong. Bad directions, new one-way streets or closed roads are the driver's to catch.
 - WhiskersPilot can't see which lanes are for oncoming traffic. Without a nudge it goes left only where the map or the route shows a one-way

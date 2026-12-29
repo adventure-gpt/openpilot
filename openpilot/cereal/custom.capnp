@@ -282,6 +282,20 @@ struct WhiskersSpeedPlan @0xc2243c65e0340384 {
   mapCurve @3 :Wish;
   earlySlowdown @4 :Wish;
   unansweredStop @5 :Wish;
+  approach @6 :Approach;
+
+  struct Approach {              # whiskers/approach.py: one rule for stops, curves and cars ahead
+    reason @0 :Text;             # what decides now: even, curve, lead, stop or nothing
+    holding @1 :Bool;            # standing after a stop, until the driver presses the gas
+    stopping @2 :Bool;           # a complete stop is being made...
+    stopDistance @3 :Float32;    # ...in this many m
+    even @4 :Float32;            # m/s^2 of braking that each part asks for, 0 for none
+    curve @5 :Float32;
+    lead @6 :Float32;
+    stop @7 :Float32;
+    curveSpeed @8 :Float32;      # m/s, the lowest that the bends in the model's plan allow
+    push @9 :Float32;            # m/s^2 of Keep Up Speed, 0 while it is off
+  }
 
   struct Wish {
     active @0 :Bool;

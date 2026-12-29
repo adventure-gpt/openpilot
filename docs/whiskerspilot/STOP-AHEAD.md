@@ -1,7 +1,8 @@
 # Stops and curves from the map, and the speed limit chime
 
 Three features that use what the map knows about the road ahead (`whiskersMapInfo`, from mapinfod) before the camera can. All need
-"Road Details from the Map" and a map file with those details. **None has been tried in the car.**
+"Road Details from the Map" and a map file with those details. **None has been tried in the car.** Stopping at signs and slowing for curves without the map
+is in [APPROACH.md](APPROACH.md).
 
 | Setting | Default | What it does |
 |---|---|---|

@@ -189,7 +189,7 @@ follow a curve, or drive a circle yourself and let go of the wheel, foot over th
       angles from the recording. A quarter turn is 90°.
 - [ ] No steering warning on the dash that stays.
 
-Until then Tight Turn Warning (Settings, Whiskers, Driving) stays at **90°**. It announces nearly every corner in town: "You Steer: Tight Turn in 600 ft".
+Until then Tight Turn Warning (Settings, Whiskers, Driving) is at **135°**, the operator's choice after the first drives. It announces most corners in town: "You Steer: Tight Turn in 600 ft".
 Take those turns yourself. What it means: [NAVIGATION.md](NAVIGATION.md#tight-turns).
 
 1. Driving Model back to **Auto**. Set a destination **before** driving off, somewhere with a few simple turns on
@@ -284,6 +284,15 @@ thing per drive, or nobody can tell what did it.
       not through the middle. **Use Bypass Lanes at Intersections** turns it off.
 - [ ] With a Mapbox token: the arrival time follows the traffic. With the phone's hotspot off, a new destination still gets a route from the 3X's own router.
 
+**New since the first drives, and on: how the car stops, takes curves and follows.** Foot over the brake for all of it. More in [APPROACH.md](APPROACH.md):
+
+- [ ] An empty road with a stop sign: it brakes early and evenly, stops completely before the line, and says "Stopped: Press the Gas to Go".
+- [ ] A touch of the gas releases it, and it drives on instead of stopping again. Until then it holds; keep your foot ready, the car may let go by itself.
+- [ ] A red light: the same, and it also waits after green.
+- [ ] Slow traffic: it goes on by itself behind a car, without "Press the Gas".
+- [ ] Curves without a route: slower than before, and not on a straight road.
+- [ ] Note every sign or light that it did **not** stop for, with the time. It only completes the stops that the driving model plans.
+
 **Then, if you want them, in this order.** Each needs the ones before it to have gone well:
 
 1. Comfort, after drive 2: **Relaxed Follows Farther**, then **Smoother Stops**. Follow a car through slow traffic, foot over the brake. It must still
@@ -295,7 +304,8 @@ thing per drive, or nobody can tell what did it.
 5. **Are You There?**, then on an empty road **Stop if Nobody Answers**, with somebody watching the traffic behind. Don't answer the question: it asks, asks
    you to take over, then brakes gently to a stop in its lane. Any touch has to end it. The hazard lights stay off, so do this only where nobody follows.
 6. **Early Slowdown for Stopped Cars**, only once the radar is known to report objects. Note every slowdown that had no reason.
-7. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
+7. **Keep Up Speed**, on a clear road you know, with a map details file. Hand on the wheel's cancel button: it speeds the car up where the model wouldn't.
+8. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
 
 **Work the Car's Own Cruise Control** has a [parked check](PANDA-OPTIONS.md#the-parked-check) of its own, before its first curve. **Keep Steering After
 Braking** can't be turned on yet: it waits until there are ten ordinary drives.
