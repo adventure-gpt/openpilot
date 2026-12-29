@@ -10,11 +10,13 @@ comma's servers have rows of their own there.
 
 | Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
-| Complete Stop, Then Wait for You | When WhiskersPilot plans to stop and no car ahead is the reason, it stops completely and stays until you press the gas, also when a light turns green. Behind other cars it goes on by itself. It can miss a stop sign or a light: be ready to brake. | On | No | `WhiskersFullStop` |
+| Complete Stop, Then Wait for You | When WhiskersPilot plans to stop and no car ahead is the reason, it stops completely and stays until you press the gas, also when a light turns green. Behind other cars it goes on by itself. Also slows down for stop signs that the map on this device knows and the camera may miss; the gas pedal waves one through. It can still miss a sign or a light: be ready to brake. | On | No | `WhiskersFullStop` |
 | Brake Earlier and Evenly | Starts to slow down as soon as the driving model plans to, at an even pace, instead of late and hard. | On | No | `WhiskersEarlyBraking` |
-| Slow Down for Curves | Slows down gently before curves that the camera sees, with or without a route. | On | No | `WhiskersCurveSpeed` |
+| Slow Down for Curves | Slows down gently before curves that the camera sees, with or without a route. The map on this device helps to tell how sharp they are, and never brakes for a curve alone. | On | No | `WhiskersCurveSpeed` |
 | More Room Behind Cars | Keeps about a third of a second more to the car ahead in every personality, and starts to slow down earlier for a slower or stopped one. | On | No | `WhiskersLeadRoom` |
-| Keep Up Speed | On clear road, speeds up gently toward your set speed when the driving model is content with less. Not with a car, stop, curve or turn ahead. The model may be slow for a reason that this doesn't know: watch the road. | Off | No | `WhiskersKeepSpeed` |
+| Keep Up Speed | On clear road, speeds up gently toward your set speed when the driving model is content with less. Not when there is a car, stop, light, curve or turn ahead that it would have to slow down for again. The model may be slow for a reason that this doesn't know: watch the road. | On | No | `WhiskersKeepSpeed` |
+| Fewer False Slowdowns | When the driving model brakes lightly for something far ahead, and neither the map nor the camera's search for cars knows a reason, the car only lifts off until the model has meant it for two seconds. Firmer braking, and braking for anything near, is never held back. Needs the map on this device. | On | No | `WhiskersCalmModel` |
+| Ease Down to the Set Speed | Coasts down when you lower the set speed or let go of the gas above it, instead of braking for every mph. | On | No | `WhiskersCoastDown` |
 | Slow Down for Curves on the Map | Starts to slow down for ramps and sharp curves on your route before the camera can see them. It only acts when the map and the camera agree that the road bends, and it never speeds up. | Off | No | `WhiskersMapCurves` |
 | Early Slowdown for Stopped Cars | Lifts off gently when the radar sees something standing in your lane and the camera is not sure about it yet. The radar alone never brakes. Needs a radar that reports objects. | Off | No | `WhiskersEarlySlowdown` |
 | Smoother Stops | Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened. | On | No | `WhiskersSmoothStops` |
@@ -49,6 +51,7 @@ comma's servers have rows of their own there.
 | Outside Temperature | Shows the temperature that the car measures, in blue when it is close to freezing. | On | No | `WhiskersOutsideTemp` |
 | Tire Pressure | Shows which tire is low, and nothing while all four are fine. | On | No | `WhiskersTirePressure` |
 | Path Shows Slowing and Stopping | The path on the road turns amber while WhiskersPilot slows down, and striped red when it is going to stop or brakes hard. It shows only when WhiskersPilot controls the speed. | On | No | `WhiskersStopColors` |
+| Why It Slows Down | Says below your speed what WhiskersPilot slows down for: a curve, a stop sign, the car ahead. It says nothing when the driving model brakes by itself, which doesn't tell why. | On | No | `WhiskersSlowingReason` |
 | Steering Effort | A bar at the bottom shows how much of the car's steering WhiskersPilot is using. When it is full, be ready to steer. | On | No | `WhiskersSteeringBar` |
 | Time at a Stop | Shows under your speed how long you have been standing, after five seconds. Not in park or reverse, and not in the first minute of a drive. | On | No | `WhiskersStoppedTimer` |
 | Side Window on Your Turn Signal | Shows the side window as the cabin camera sees it while your turn signal is on. It is no blind spot check: look over your shoulder. | Off | No | `WhiskersSideView` |

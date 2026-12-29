@@ -34,6 +34,7 @@ EVEN_KEEP = 0.3          # ...and go on until it takes less than this
 AGREED = 6               # frames in a row that have to say so. The mildest of them counts
 WORTH = 2.0              # m/s, smaller slowdowns are left to the model
 SURE_AFTER = 4.0         # s, where the map knows the road and has no reason there, and nobody is ahead: only a slowdown planned for this long counts in full
+REASON_BEND = 1.2        # m/s^2 sideways by the map's radius: a bend is a reason for the speed that gives this much, and not for less
 REASON_NEAR = (-40.0, 30.0)   # m from the slowest place of the plan to something on the map that explains it
 
 # curves
@@ -44,6 +45,7 @@ LATERAL = np.interp(T, [1.5, 4.0], [1.9, 1.4])
 # of the two was right on average from 2 to 6 s ahead. Where the map has no bend, the model's own counts, without the allowance above
 LATERAL_MAP = 1.9
 LATERAL_NO_BEND = np.interp(T, [1.5, 4.0], [1.9, 2.1])
+BEND_FROM = np.interp(T, [1.5, 3.0], [0.0, 1.0])  # nearer than this the model has it right by itself
 MODEL_AT_LEAST = 1.6     # times the model's bend, more is not taken from the map
 BEND_REACH = 8.0         # m either side of the map's bend
 CURVE_MARGIN = 1.0       # m/s too fast for a bend is no reason to brake in it
@@ -96,6 +98,17 @@ LEAD_HARDEST = 2.0
 LEAD_HISTORY = 25        # frames of distance, from which the closing speed is checked
 LEAD_NEAR_STOP = 10.0    # m, a car this close to where the car would stop is why it stops
 LEAD_LOST = 3.0          # s that a standing car ahead still counts after the camera lost it. Behind one it did so for up to 1.4 s at a time
+
+# a model that brakes lightly for something far away that nothing else knows of. Of nine brakings for nothing on the first drives four were this: it saw a
+# stop 80 m ahead for 1 to 3 s, and then it didn't. Until it has meant it for a while the car only lifts off
+CALM_LIFT = -0.2         # m/s^2
+CALM_FOR = (1.5, 2.5)    # s, from the first to the second the model gets its way
+CALM_MODEL = (-1.0, -0.7)  # m/s^2, and at once where it asks for more than this
+CALM_NEED = (1.1, 1.5)   # m/s^2, or where what it sees is so near that it takes this much
+CALM_SPEED = 8.0         # m/s, below it the model is never questioned
+
+# down to a lower set speed, or back to it after the gas pedal. The planner takes 0.5 m/s^2 for any 1 mph, of which the car made 0.8 and went below the speed
+COAST = 0.15             # m/s^2 for each m/s too fast, up to the planner's 0.5
 
 # not dawdling
 FLOOR_PUSH = 0.4         # m/s^2 at most
@@ -163,9 +176,11 @@ class Settings:
   curve: bool = True
   lead: bool = True
   floor: bool = True
+  calm: bool = True
+  coast: bool = True
 
   PARAMS = {"stop": "WhiskersFullStop", "even": "WhiskersEarlyBraking", "curve": "WhiskersCurveSpeed", "lead": "WhiskersLeadRoom",
-            "floor": "WhiskersKeepSpeed"}
+            "floor": "WhiskersKeepSpeed", "calm": "WhiskersCalmModel", "coast": "WhiskersCoastDown"}
 
   @classmethod
   def read(cls, params: Params) -> Settings:
@@ -211,7 +226,7 @@ class Approach:
     self.stop_seen = self.go_seen = 0
     self.holding = False
     self.stood = self.clear_for = 0.0
-    self.doubted = 0.0                 # s that a slowdown without a reason on the map has lasted
+    self.doubted = self.questioned = 0.0  # s that a slowdown, or a braking of the model, without a reason on the map has lasted
     self.push = self.feels = 0.0       # feels: the model's request over the last second
     self.lead_left = 0.0               # s that a standing car ahead still counts
     self.out: float | None = None      # what cap() asks for, also while it eases off
@@ -241,25 +256,28 @@ class Approach:
 
   # *** what there is to slow down for: m/s^2 of braking, 0 for nothing ***
 
-  def _even(self, w: World) -> float:
+  @staticmethod
+  def _planned(w: World) -> tuple[float, float, float]:
+    """(m/s^2 that it takes to slow down evenly for what the model plans, m to the farthest place where it takes that, the speed it plans there)"""
     x, planned = w.x[PLAN_FROM:], np.maximum(w.speeds[PLAN_FROM:], 0.0)
-    slower = planned < w.v - WORTH
-    if not slower.any():
-      self.doubted = max(self.doubted - self.dt, 0.0)
-      return 0.0
-    needs = np.where(slower, (w.v ** 2 - planned ** 2) / (2 * np.maximum(x, 3.0)), 0.0)
-    need, where = float(needs.max()), float(x[int(needs.argmax())])
+    needs = np.where(planned < w.v - WORTH, (w.v ** 2 - planned ** 2) / (2 * np.maximum(x, 3.0)), 0.0)
+    most = int(np.flatnonzero(needs >= 0.9 * needs.max())[-1] if needs.any() else planned.argmin())
+    return float(needs.max()), float(x[most]), float(planned[most])
+
+  def _even(self, w: World) -> float:
+    need, where, planned = self._planned(w)
     self.doubted = min(self.doubted + self.dt, SURE_AFTER) if need > EVEN_KEEP else max(self.doubted - self.dt, 0.0)
-    if where > w.reach or self._explained(w, where):
+    if where > w.reach or self._explained(w, where, planned):
       return need
     return need * float(np.interp(self.doubted, [0.5, SURE_AFTER], [0.0, 1.0]))
 
-  def _explained(self, w: World, where: float) -> bool:
-    """Whether anything that is known makes sense of a slowdown at this distance."""
+  def _explained(self, w: World, where: float, planned: float) -> bool:
+    """Whether anything that is known makes sense of slowing down to this speed at this distance."""
     before, after = REASON_NEAR
     return (bool(w.leads) or w.hint > FLOOR_HINT or w.busy or w.turn < where - before
             or any(before < line.distance - where < after for line in w.lines)
-            or any(bend.start < where + after and bend.end > where + before and BEND_LATERAL * bend.radius < w.v ** 2 for bend in w.bends))
+            or any(bend.start < where + after and bend.end > where + before and REASON_BEND * bend.radius < min(planned + WORTH, w.v) ** 2
+                   and BEND_LATERAL * bend.radius < (w.v + CURVE_MARGIN) ** 2 for bend in w.bends))
 
   def _curve(self, w: World) -> float:
     x, planned = w.x[:CURVE_POINTS], np.maximum(w.speeds[:CURVE_POINTS], 3.0)
@@ -282,7 +300,8 @@ class Approach:
       size = np.abs(curvature)
       both = np.minimum(np.sqrt(size * bend), MODEL_AT_LEAST * size)
       known = w.x < w.reach
-      curvature = np.where(known & (bend > 0.0), np.sign(curvature) * np.maximum(both, 0.8 * size), curvature)
+      both = size + BEND_FROM * (np.maximum(both, 0.8 * size) - size)
+      curvature = np.where(known & (bend > 0.0), np.sign(curvature) * both, curvature)
       lateral = np.where(known, np.where(bend > 0.0, LATERAL_MAP, LATERAL_NO_BEND), LATERAL)
     lateral = lateral - less
     banked = np.clip(lateral + np.sign(curvature) * ACCELERATION_DUE_TO_GRAVITY * w.roll, 0.5 * lateral, 1.25 * lateral)
@@ -422,6 +441,17 @@ class Approach:
     speeds += [math.sqrt(2 * EASE_LINE * max(line.distance - LINE_BEFORE, 0.0)) for line in self._ahead(w)]
     return min(speeds)
 
+  def calm(self, w: World) -> float | None:
+    """The least that the model may ask for while it brakes lightly for nothing that anything else knows of, or None"""
+    need, where, planned = self._planned(w)
+    if (not self.on.calm or w.a_model > CALM_LIFT or w.v < CALM_SPEED or where > w.reach or self.stop_at is not None or self.holding
+        or self._explained(w, where, planned) or float(self._curve_speeds(w).min()) < w.v + CURVE_MARGIN):
+      self.questioned = max(self.questioned - self.dt, 0.0)
+      return None
+    self.questioned = min(self.questioned + self.dt, CALM_FOR[1])
+    meant = max(np.interp(self.questioned, CALM_FOR, (0.0, 1.0)), np.interp(w.a_model, CALM_MODEL, (1.0, 0.0)), np.interp(need, CALM_NEED, (0.0, 1.0)))
+    return float(CALM_LIFT + meant * (w.a_model - CALM_LIFT))
+
   def floor(self, w: World) -> float | None:
     """The least that the model may ask for on clear road, or None. Runs after cap() of the frame before: a reason there keeps it off."""
     if not self.on.floor:
@@ -535,11 +565,16 @@ class PlannerApproach:
     try:
       self.world = self._look(sm, v_set, follow)
       self.world.busy = self.world.busy or eased
-      least = self.rule.floor(self.world)
-      return a_model if least is None else max(a_model, least)
+      least = [least for least in (self.rule.floor(self.world), self.rule.calm(self.world)) if least is not None]
+      return max([a_model, *least])
     except Exception:
       self._failed()
       return a_model
+
+  @property
+  def coast(self) -> float:
+    """What the planner makes of 1 m/s too fast for the set speed, in m/s^2"""
+    return COAST if self.rule is not None and self.settings.coast else 1.0
 
   def cap(self, planned: float) -> float:
     if self.rule is None or self.world is None:

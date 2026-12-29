@@ -28,12 +28,12 @@ A_FORCE_DECEL_MIN = -1.2  # unresponsive driver, soft disable
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 
 
-def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, a_min=A_CRUISE_MIN):
+def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, a_min=A_CRUISE_MIN, too_fast=1.0):
   if not np.isfinite(a_cruise_prev):
     a_cruise_prev = a_target_prev if np.isfinite(a_target_prev) else 0.0
   if not np.isfinite(a_target_prev):
     a_target_prev = a_cruise_prev
-  target_accel = np.clip(v_cruise - v_ego, a_min, ACCEL_MAX)
+  target_accel = np.clip((v_cruise - v_ego) * (too_fast if v_cruise < v_ego else 1.0), a_min, ACCEL_MAX)
   j_cruise = np.interp(v_ego, J_CRUISE_BP, J_CRUISE_VALS)
   target_accel = float(np.clip(target_accel, min(a_cruise_prev, a_target_prev) - j_cruise * dt, a_cruise_prev + j_cruise * dt))
 
@@ -129,7 +129,8 @@ class LongitudinalPlanner:
     output_a_target_e2e = sm['modelV2'].action.desiredAcceleration + curve_offset
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
 
-    a_cruise = get_cruise_accel(v_cruise, self.v_desired_filter.x, self.a_cruise, self.output_a_target, self.dt, a_cruise_min)
+    a_cruise = get_cruise_accel(v_cruise, self.v_desired_filter.x, self.a_cruise, self.output_a_target, self.dt, a_cruise_min,
+                                1.0 if sm['controlsState'].forceDecel else self.approach.coast)  # WhiskersPilot
     if np.isfinite(a_cruise):
       self.a_cruise = a_cruise
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
