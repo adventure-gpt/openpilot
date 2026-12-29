@@ -83,7 +83,7 @@ SCENARIOS = {
   # a turn that is too tight for the car: it says so once, goes on driving as if nothing had been said, and is quiet after it. Nobody takes the turn
   "tight_turn": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30.,
                  "route": {"type": "turn", "modifier": "right", "distance": 300., "lanes": []}},
-  # the same with a corner that is there and the driver's signal: the car slows down for it and drives around it. Try Tight Turns must leave the usual model alone
+  # the same with a corner that is there and the driver's signal: the car slows down for it and drives around it. Try Tight Turns leaves the usual model alone
   "corner": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 45., "signals": [(14., 34., "right")], "map_info": {},
              "corner": (300., 12.), "route": {"type": "turn", "modifier": "right", "distance": 300., "lanes": []}},
   # nobody answers "Are You There?": the car stops in its lane and stays there. The question comes after seconds instead of half an hour

@@ -294,7 +294,8 @@ class TurnDesire:
       self.stood = True
     tell = NONE
     asked = signal_side(CS) if not signal_ours else NONE
-    if self.tries and sees_route and lat_active and turn is not None and asked == turn.side and turn.end > 0.0 and turn.start < TELL_DISTANCE and v < TELL_SPEED:
+    tries = self.tries and sees_route and lat_active
+    if tries and turn is not None and asked == turn.side and turn.end > 0.0 and turn.start < TELL_DISTANCE and v < TELL_SPEED:
       # once it is told, it stays told: the model only hears the beginning. Standing ends it, and pulling away tells it again
       moving = v > 2 * STOOD if self.stood else True
       if moving and (self.told == turn.side or (model is not None and self._corner_is_free(sm, turn) and not self._stops(model, turn))):
