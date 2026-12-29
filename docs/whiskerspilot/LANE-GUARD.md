@@ -62,6 +62,9 @@ These stretches were picked because the car crossed or nearly crossed a line in 
   0.8 to 1.0 m from the white line and 1.0 to 1.3 m from the yellow one: in the middle.
 - **A car that steers later than this one** (0.57 s; eleven of the stretches) also stayed inside the lines, except in the hardest curve. There it went 16 cm over, worse than
   without the guard, and swung by half a meter. If the steering ever gets that slow, turn this off.
+- **All 78 minutes of the three drives**, with the car where it was: it adds something (more than 0.05 m/s²) 27% of the time, more than 0.2 m/s² 12% of the time, and is at its
+  limit 0.7% of the time. It changes sides twice a minute. The car went over a line 43 times, 72 seconds in all. Each time the guard was already pushing away when the car
+  reached the line, 40 times for more than a second, and it never pushed toward it. With the route model it acts more often: 39% of the time.
 - **The real `controlsd`**, fed with three recorded minutes: with the setting off it asks for exactly what it asked for before this existed. With it on the gas and brake don't
   change, the steering changes by at most 0.6 m/s², not at all while the driver steers, and it is as smooth as before.
 
