@@ -21,7 +21,8 @@ The two red jobs:
 
 - Screens: the web player's cameras weren't on the same time. A real fault of WhiskersCloud's page, fixed in cloudarchive `4fc23ac73`, which is live. The 442 pictures of the 3X's own
   screens have no layout problem.
-- Upstream's unit tests: 2910 pass, one stops with an error in the test's own setup (`test_lane_guard.test_bad_input`, a numpy warning about infinity). Corrected after this commit.
+- Upstream's unit tests: 2910 pass, one stops with an error in the test's own setup (`test_lane_guard.test_bad_input`, a numpy warning about infinity). Corrected after this commit:
+  all of them pass in [52467203385](https://github.com/adventure-gpt/openpilot/actions/runs/52467203385).
 
 ## What drives differently
 
@@ -83,7 +84,7 @@ the map, and made a roll of one complete stop.
 | radaraeb | Red | `e180ad5ba` | Not final. Off by default. Never tried on a car |
 | visionstops | Red | `a231baaae` | Not final. Off by default |
 | dreamdrive | Red | `22aaaa2f1` | Not final |
-| agentsaccess | Yellow | `e86a965dd` | Final, merged after the build for the car, and in use on the PC: answers in 0.04 s, nothing without a sign-in, only port 8443 is public. Not tried on a real iPhone or on cellular |
+| agentsaccess | Yellow | `e86a965dd` | Final, merged after the build for the car, and in use on the PC: answers in 0.04 s, nothing without a sign-in, only port 8443 is public. **On a phone held sideways a chat shows no messages**; being fixed. Not tried on a real iPhone or on cellular |
 | worldsim, premium-audit, visualqa | Red | | Tools for the PC, still being worked on. Nothing for the car |
 
 The PC's archive disk: 870 files, all with the right checksum. The originals of the longest drive (about 16.7 GB) are only on the 3X; they are copied when it is parked at home.
