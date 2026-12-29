@@ -58,7 +58,7 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
   car is only a little too fast. The slope of the road here counts for the next second, not for a bend farther on.
 - **Cars ahead**: 1.8 s instead of 1.45 with Standard, in the lead planner and here. The speed of the car ahead is checked against how fast the gap shrinks. For the extra
   room alone it brakes with 0.7 m/s² at most.
-- **Keep Up Speed** raises only the model's request, by at most 0.4 m/s². It never passes the set speed and never overrules cruise or the lead planner. **It does nothing unless
+- **Keep Up Speed** raises only the model's request, to 0.4 m/s² at most, and to 0.7 where 10 mph or more are missing. It never passes the set speed and never overrules cruise or the lead planner. **It does nothing unless
   the map knows the next 10 s of road.** Any reason to be slow turns it off: a car or a hint of one, a stop, a curve, a turn within 200 m, a sign, light, yield or crossing that
   the car would have to slow down for, your signal, hand or foot, or a plan that slows down. It fades the more the model objects, so the car settles instead of surging. After you let go of the gas it helps at once instead of after 1.5 s.
 - **Fewer False Slowdowns** also raises only the model's request, to −0.2 m/s², for 1.5 to 2.5 s, and never one below −1.0 or one for something near.
@@ -147,6 +147,35 @@ Measured with the real driving model on the recorded video, the car driving at i
 instead of 9.8. Everything else stayed: complete at the same 12 of 14 places where the driver came to a stop or nearly (the other two are the turns by hand), 8 brakings without a visible reason (0.5 to
 1.3 m/s²), 2.2 m/s² at the hardest, and 13.6% of clear road more than 4 mph too slow instead of 13.7%. **So neither the slow driving on open road nor those 8 brakings got better with this version.**
 The counts differ from the table above because this run is longer and has other map data.
+
+## Three questions after that
+
+**1. Too slow after the stop sign.** From 24 to 30 mph took 16 s with 35 mph set: the model asked for 0.1 to 0.3 m/s² and Keep Up Speed was at its limit of 0.4. Since then the limit is 0.7 where 10 mph or
+more are missing. On the video of that place, with the version before going as the real car did within 0.4 mph: 28.6 instead of 26.9 mph 5 s after the help began, with 0.5 m/s² instead of 0.3. Where the simulated car also sets off from
+the sign by itself, it gains less: 28 mph after 16.9 instead of 17.2 s, and 30 mph after 21.3 s, which the old version hadn't reached by then. On the two older drives,
+51.9 minutes on video, it helps with more than 0.4 for 29 s, never above the set speed. Clear road more than 4 mph too slow: 13.6 to 13.1%, more than 7 mph: 8.0 to 7.4%. All else is the same to the digit: 56 brakings,
+8 of them needless, 12 complete stops of 14, 15 s of help that ended in braking. The sign and the light of 2026-12-29 are the same too. **Not driven.**
+
+**The unmarked lane with 20 mph set stays slow,** 11 to 15 mph. The model itself plans to slow down there. Helping only while the plan keeps 95% of the speed never came to help; helping
+against the plan pushed toward turns.
+
+**The bends at 15:44 to 16:00 and 17:51 to 17:59 need their lower speed:** at the set speed they would pull sideways with 1.5 to 2.4 and 1.4 to 1.9 m/s². Nothing was changed there.
+
+**2. The 8 brakings without a visible reason on the two older drives** were looked at one by one:
+
+| Drive, minute | What it was |
+|---|---|
+| 3 8:51, 7 12:52 | No braking: the car asks for −0.2 to 0 and loses 3 mph where the road gets steeper by 2 to 3° within a few seconds. The Sonata makes up for a slope by itself, but about a second late |
+| 7 8:29 | The same kind of light request, −0.2 to −0.5, that the model makes, with half a second in which it plans to be almost at a stop 60 m ahead. The real car went on at 33 mph |
+| 7 1:34, 5:05, 27:27 | The driver slowed down there too, by 9, 5 and 4 mph |
+| 7 21:07 | The model takes the stop sign of a side road, beside a crosswalk, for ours, for about a second: 1.3 m/s² |
+| 7 27:13 | A parking lot with cars, for half a second: 0.9 m/s² |
+
+They have no common cause that can be taken away. Helping where the road gets steeper was built, tried and taken out: at two of the three places it gave 0.15 m/s² at most and saved 0.1 to 0.2 mph. The last two are the model being careful
+where care isn't wrong, and nothing tells them from a real stop in that second.
+
+**3. The two places of 14 without a complete stop have no stop sign and no light,** by the pictures and by the map. At one (3 4:34) the driver turned off a main road by hand, with the turn signal on; at the other
+(7 27:46) they parked. The camera for signs has nothing to find there.
 
 ## What it can still miss
 

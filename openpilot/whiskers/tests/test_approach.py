@@ -567,7 +567,8 @@ class TestFloor(unittest.TestCase):
 
   def test_clear_road(self):
     assert self.least(known(15.0)) is not None
-    assert 0.0 < self.least(known(15.0)) <= approach.FLOOR_PUSH
+    little, much = self.least(known(18.0)), self.least(known(15.0))
+    assert 0.0 < little <= approach.FLOOR_PUSH[1][0] < much <= approach.FLOOR_PUSH[1][1], "more only where much is missing"
     assert self.least(known(20.0)) is None, "at the set speed there is nothing to do"
     assert self.least(known(15.0), 20) is None, "the road has to be clear for a while"
     assert self.least(known(15.0, leads=((80.0, 15.0),))) is not None, "a car that is far ahead and no slower"

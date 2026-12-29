@@ -330,7 +330,8 @@ thing per drive, or nobody can tell what did it.
 - [ ] Curves without a route: slower than before, and not on a straight road.
 - [ ] Note every sign or light that it did **not** stop for, with the time. It stops at the stop signs that the map has, and otherwise only where the driving model
       plans to. The map doesn't know all signs, and never the color of a light.
-- [ ] Keep Up Speed (on): on a clear road it comes back to the set speed gently, and it never speeds up toward a sign, a curve or a car. Needs the map details file.
+- [ ] Keep Up Speed (on): on a clear road it comes back to the set speed gently, and it never speeds up toward a sign, a curve or a car. After a stop sign with 35 mph set it should pull away from 24 mph
+  more briskly than on 2026-12-29, without a jolt. Needs the map details file.
 - [ ] Braking for nothing: press the lane-keeping button for a bookmark. The screen says below the speed why it slows down; no reason there means the driving model did.
 - [ ] A stop sign that isn't there: the gas pedal dismisses it for this time. Bookmark it, so that it can be taken out of the map.
 
