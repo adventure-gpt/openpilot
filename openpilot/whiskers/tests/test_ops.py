@@ -230,6 +230,7 @@ class TestSessions(Files):
       "Should I merge both branches and install them on the 3X?": False,
       "Should a tap on the gas far from a stop sign only pause the braking, so the car still stops at the sign?": False,
       "point the stop-sign session to the audit file": False,
+      "point the stop-sign session (bryan-stop-sign-feedback) and the longfix session (bryan-drive-feedback-review) to whiskerspilot-premium-audit-drives-c-d.md, or approve the held messages when they arrive": False,
       "approve the held messages when they arrive": False,
       "answer the 7 questions: radar setting, Mapbox default": False,
     }
