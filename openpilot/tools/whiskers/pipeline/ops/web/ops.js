@@ -1,7 +1,7 @@
 "use strict";
 // Everything that comes from a conversation is put in as text, never as HTML.
 const $ = (id) => document.getElementById(id);
-const STATES = {blocked: "Needs you", failed: "Failed", limit: "Usage limit", working: "Working", waiting: "Waiting", idle: "Idle", done: "Done", stopped: "Stopped", passed: "Passed", unknown: "Not finished"};
+const STATES = {blocked: "Blocked", failed: "Failed", limit: "Usage limit", working: "Working", waiting: "Waiting", idle: "Idle", done: "Done", stopped: "Stopped", passed: "Passed", unknown: "Not finished"};
 const WHO = {person: "You", agent: "Agent", tool: "Tool", result: "Result", note: "Note"};
 const PAGES = ["sessions", "branches", "tests", "plans", "search"];
 const VERSION = document.querySelector("meta[name=version]").content;
@@ -42,7 +42,7 @@ const when = (t, text) => el("time", {dateTime: new Date(t * 1000).toISOString()
 
 const NAMES = {claude: "Claude", dsh: "DeepSeek"};
 const inScope = (x) => everything || x.ours;
-const label = (s) => s.state === "blocked" && !s.ours ? "Asks something" : s.state === "blocked" && s.place === "earlier" ? "Never answered" : STATES[s.state] || s.state;
+const label = (s) => s.state === "blocked" && !s.ours ? "Asks something" : s.state === "blocked" && s.place === "earlier" ? "Never answered" : s.state === "blocked" && s.place === "assistant" ? "Needs the assistant" : s.state === "blocked" ? "Needs you" : STATES[s.state] || s.state;
 const tone = (s) => s.place === "earlier" || !s.ours ? "old" : s.state;
 const VERBS = {blocked: "asked", failed: "failed", limit: "stopped", working: "last message", waiting: "last message", done: "finished"};
 const age = (s) => `${VERBS[s.state] || "last active"} ${ago(s.updated)}`;
@@ -103,9 +103,11 @@ function sessionList(words) {
   const chips = el("div", {className: "chips"}, el("div", {className: "choice", role: "group", "aria-label": "Whose sessions"}, ...[["", "Both"], ["claude", "Claude"], ["dsh", "DeepSeek"]].map(([key, name]) =>
     el("button", {"data-source": key, "aria-pressed": String(source === key), onclick: () => { source = key; draw(true); }}, name))), scopeButton());
   const rows = (where) => mine.filter((s) => s.place === where).sort((a, b) => b.updated - a.updated);
-  const out = [chips], attention = rows("attention"), earlier = rows("earlier");
+  const out = [chips], attention = rows("attention"), assistant = rows("assistant"), failed = rows("failed"), earlier = rows("earlier");
   if (attention.length) out.push(part("Needs you", attention.length), ...attention.map(sessionRow));
   else if (!words) out.push(el("p", {className: "calm"}, "Nothing needs you right now."));
+  if (assistant.length) out.push(part("Needs the assistant", assistant.length, "not you"), ...assistant.map(sessionRow));
+  if (failed.length) out.push(part("Failed", failed.length), ...failed.map(sessionRow));
   for (const [where, title, note] of [["working", "Working"], ["limit", "Stopped by a usage limit", "nothing to decide"]])
     if (rows(where).length) out.push(part(title, rows(where).length, note), ...rows(where).map(sessionRow));
   if (earlier.length) out.push(part("Earlier", earlier.length), ...(all || words ? earlier : earlier.slice(0, MANY)).map(sessionRow));
