@@ -295,7 +295,7 @@ class Handler(BaseHTTPRequestHandler):
           left -= len(block)
       except (Refused, media.Bad, OSError) as e:
         self.close_connection = True  # the length was promised already: only a broken connection says that something is missing
-        if not isinstance(e, (ConnectionError, socket.timeout)):  # noqa: UP041
+        if not isinstance(e, (ConnectionError, socket.timeout)):
           self.log_message("%s %s", self.path, f"broke off: {e}")
         return
       if left:

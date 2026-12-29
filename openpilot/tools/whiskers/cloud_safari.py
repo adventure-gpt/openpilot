@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import http.client
+import itertools
 import json
 import shutil
 import subprocess
@@ -165,8 +166,8 @@ def check(folder: Path, out: Path, iphone: bool) -> int:
       lead = logs[0]["frames"]
       for log in logs:
         frames = log["frames"]
-        gap = max((b[0] - a[0] for a, b in zip(frames, frames[1:])), default=1e9)
-        jump = max((b[1] - a[1] for a, b in zip(frames, frames[1:])), default=1e9)
+        gap = max((b[0] - a[0] for a, b in itertools.pairwise(frames)), default=1e9)
+        jump = max((b[1] - a[1] for a, b in itertools.pairwise(frames)), default=1e9)
         off = sorted(abs(t - n[1] - (when - n[0]) / 1000) for when, t in frames for n in [min(lead, key=lambda f, when=when: abs(f[0] - when))])
         crossed = bool(frames) and frames[0][1] < 120 < frames[-1][1]
         print(f"{log['view']}: {len(frames)} pictures, longest gap {gap:.0f} ms, largest step {1000 * jump:.0f} ms, waits {log['waits']}, " +

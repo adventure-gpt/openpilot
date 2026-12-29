@@ -460,7 +460,7 @@ class Store:
       rest = [rel for rel in large if rel not in copied]
       if rest:
         found["uncopied"].append(("uncopied", name, rest, sum(files[rel]["size"] for rel in rest)))
-      hd = [p for p in (self.drives / name / "view").glob("*/*.hd.h264")]
+      hd = list((self.drives / name / "view").glob("*/*.hd.h264"))
       if hd:
         found["hd"].append(("hd", name, [p.relative_to(self.drives / name).as_posix() for p in hd], sum(p.stat().st_size for p in hd)))
       logs = [rel for rel in files if rel.rsplit("/", 1)[-1] in LOGS]
@@ -468,8 +468,8 @@ class Store:
         found["logs"].append(("logs", name, logs, sum(files[rel]["size"] for rel in logs)))
       driven = read_json(self.drives / name / "files" / "record.json", {}).get("summary")
       parked = isinstance(driven, dict) and driven.get("meters") == 0
-      left = tree_size(self.drives / name) - sum(f["size"] for f in large.values()) - sum(p.stat().st_size for p in hd) - sum(files[rel]["size"]
-                                                                                                                              for rel in logs)
+      gone = [*large.values(), *(files[rel] for rel in logs)]
+      left = tree_size(self.drives / name) - sum(f["size"] for f in gone) - sum(p.stat().st_size for p in hd)
       found["drives"].append((not parked, ("drives", name, None, max(0, left))))
     found["drives"] = [d for _, d in sorted(found["drives"], key=lambda d: d[0])]
     return [*found["trash"], *found["originals"], *found["kept"], *found["uncopied"], *found["hd"], *found["logs"], *found["drives"]]

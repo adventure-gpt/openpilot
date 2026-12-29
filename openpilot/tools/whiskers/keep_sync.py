@@ -231,8 +231,8 @@ class Saver:
           missing += 1
       videos = sorted(sha for rel, (_, sha) in files.items() if rel.endswith("qcamera.ts"))
       signature = hashlib.sha256("".join(videos).encode()).hexdigest()
-      if videos and (note.get("whole") != signature or not (place / "drive.mp4").is_file()) and not any(w[0].endswith("qcamera.ts") and w[0] not in files
-                                                                                                        for w in wanted):
+      coming = any(w[0].endswith("qcamera.ts") and w[0] not in files for w in wanted)
+      if videos and (note.get("whole") != signature or not (place / "drive.mp4").is_file()) and not coming:
         self.room(3_000_000 * len(videos))
         self.whole(drive, place / "drive.mp4")
         note["whole"] = signature
@@ -369,8 +369,8 @@ def main() -> int:
   if args.command == "list":
     for about in cloud.ask("/api/archive/index")["drives"]:
       files = about["files"].values()
-      print(f"{about['drive']}  {sum(saved for _, _, saved in files)} of {len(files)} files saved, {sum(size for size, _,
-                                                                                                        _ in files) / 1e9:.1f} GB  {about.get('title', '')}")
+      done, size = sum(saved for _, _, saved in files), sum(size for size, _, _ in files) / 1e9
+      print(f"{about['drive']}  {done} of {len(files)} files saved, {size:.1f} GB  {about.get('title', '')}")
     return 0
   names = config.get("quiet_while") or []
   with only_one():
