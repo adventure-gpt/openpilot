@@ -267,6 +267,9 @@ def handler(dream: Dream) -> type[BaseHTTPRequestHandler]:
 
     def do_POST(self) -> None:
       if not self.mine(changes=True):
+        length = self.headers.get("Content-Length") or "0"
+        if length.isdecimal() and int(length) <= LONGEST:
+          self.rfile.read(int(length))  # unread, Windows breaks the connection before the answer is there
         return self.reply(HTTPStatus.FORBIDDEN, b"no", "text/plain")
       try:
         size = int(self.headers.get("Content-Length") or 0)
