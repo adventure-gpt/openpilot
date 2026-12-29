@@ -58,7 +58,10 @@ ASSET_KINDS = {".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2
 # what the pages look like, and what a phone asks for without the cookie when it puts them on its Home Screen. Nothing in it is anybody's
 LOOKS = {"/style.css": ("style.css", STYLE), "/common.js": ("common.js", SCRIPT), "/sw.js": ("sw.js", SCRIPT),
          "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
-         **{f"/assets/{p.name}": (f"assets/{p.name}", ASSET_KINDS[p.suffix]) for p in sorted((WEB / "assets").glob("*")) if p.suffix in ASSET_KINDS}}
+         **{f"/assets/{p.name}": (f"assets/{p.name}", ASSET_KINDS[p.suffix]) for p in sorted((WEB / "assets").glob("*")) if p.suffix in ASSET_KINDS},
+         # where phones look for a picture of a site when somebody sends its address on. They ask without being signed in, and must not hear "sign in" then
+         **{f"/apple-touch-icon{more}.png": ("assets/icon-cloud-180.png", ASSET_KINDS[".png"]) for more in ("", "-precomposed")},
+         "/favicon.ico": ("assets/icon-cloud-192.png", ASSET_KINDS[".png"])}
 # what somebody who only has a link gets as well
 WATCHING = {f"/{name}": (name, SCRIPT) for name in ("kit.js", "feed.js", "share.js")}
 PAGES = {"/": ("index.html", HTML), **{f"/{name}": (name, SCRIPT) for name in ("app.js", "player.js", "formats.js", "editor.js", "links.js")},

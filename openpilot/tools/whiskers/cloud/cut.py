@@ -4,6 +4,7 @@ media.py only repacks what was recorded. Here ffmpeg makes new pictures, three s
 packs those in the same way. So a format plays wherever a drive plays, can begin and end at any picture, and nothing outside of what was chosen is in it.
 
   recipe   what to make, checked by recipe(). It travels in addresses, as spec_of() writes it, so that the PC with the archive needs no list of formats
+  part     from when to when, checked by part(): start and end, and "then", the parts after that one. What lies between them isn't in the video
   Cut      a recipe for a drive, worked out: its pieces, and when each is due
   Kitchen  runs ffmpeg: in this process, or in the one of encode.py, which Far asks over a socket. The pages' own process has no room for it
   Cutter   what the servers use
@@ -44,7 +45,8 @@ LAYOUTS = ("single", "pip", "side", "stack", "grid")
 CODECS, RATES, FITS, CORNERS = ("h264", "hevc"), (20, 10, 5), ("fill", "fit"), ("bottom-right", "bottom-left", "top-right", "top-left")
 SIDE, AREA = (160, 2560), 1920 * 1200  # the most that every phone plays
 QUALITY, KBPS, INSET = (18, 36), (150, 20000), (15, 45)
-MUTED_PARTS = 40
+MUTED_PARTS = PARTS = 40
+WHEN = ("start", "end", "then", "muted")  # of a recipe: which part of the drive, and what is heard of it. The rest is the format
 SHAPE = (1928, 1208)  # of every camera
 STEP = 3 * FPS  # pictures of a piece. They begin at the same places in every cut of a minute, so that moving an end makes only one piece anew
 # up to which width which recordings are good enough, in the order in which they are taken
@@ -55,6 +57,7 @@ ROUNDED = CLOCK // 1000  # times come in thousandths of a second
 VERSION = 1  # changes when the same recipe gives other pictures
 LONGEST = 180  # seconds that ffmpeg may take for a piece
 CACHE = 600 * MB
+THREADS = 2  # of ffmpeg for a piece, for each camera and for the video. The decoders of an old ffmpeg take turns, so that one alone leaves processors idle
 GENTLY: int = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "IDLE_PRIORITY_CLASS", 0)  # on Windows, where the archive is
 SOCKET = "cut.sock"
 NOW, SOON, LATER = 0, 1, 2  # somebody waits for it, they will in a moment, or it is for a link or a file
@@ -107,24 +110,46 @@ def recipe(value) -> dict:
           "inset": int(number(value.get("inset", 28), *INSET, "The small pictures' width")), "sound": bool(value.get("sound", True))}
 
 
-def part(value: dict) -> dict:
-  """From when to when, in seconds of the drive, and where nothing may be heard."""
-  start, end = (round(float(number(value.get(name) or 0, 0, 1e6, "The time")), 3) for name in ("start", "end"))
-  if end and end - start < 1 / FPS:
-    raise Refused(400, "The end has to come after the start.")
-  muted = value.get("muted") or []
-  if not isinstance(muted, list) or len(muted) > MUTED_PARTS:
-    raise Refused(400, f"At most {MUTED_PARTS} parts can be muted.")
+def ranges(value, most: int, many: str, wrong: str) -> list:
+  """Pairs of seconds, in order and without overlap."""
+  if not isinstance(value, list) or len(value) > most:
+    raise Refused(400, many)
   found: list = []
-  for pair in sorted(p if isinstance(p, list) and len(p) == 2 and all(isinstance(x, (int, float)) for x in p) else [0, 0] for p in muted):
+  for pair in sorted(p if isinstance(p, list) and len(p) == 2 and all(isinstance(x, (int, float)) for x in p) else [0, 0] for p in value):
     a, b = (round(float(number(x, 0, 1e6, "The time")), 3) for x in pair)
     if b <= a:
-      raise Refused(400, "A muted part has to end after it starts.")
+      raise Refused(400, wrong)
     if found and a <= found[-1][1]:
       found[-1][1] = max(b, found[-1][1])
     else:
       found.append([a, b])
-  return {"start": start, "end": end, "muted": found}
+  return found
+
+
+def part(value: dict) -> dict:
+  """From when to when, in seconds of the drive, and where nothing may be heard. "then" are the further parts of a video that leaves something out. A program
+  from before there were any doesn't look at it and shows the first part alone, never what was left out."""
+  start, end = (round(float(number(value.get(name) or 0, 0, 1e6, "The time")), 3) for name in ("start", "end"))
+  if end and end - start < 1 / FPS:
+    raise Refused(400, "The end has to come after the start.")
+  muted = ranges(value.get("muted") or [], MUTED_PARTS, f"At most {MUTED_PARTS} parts can be muted.", "A muted part has to end after it starts.")
+  then = value.get("then") or []
+  if not then:
+    return {"start": start, "end": end, "muted": muted}
+  if not end:
+    raise Refused(400, "The first part needs an end.")
+  if not isinstance(then, list) or len(then) >= PARTS:
+    raise Refused(400, f"A video can have at most {PARTS} parts.")
+  found = ranges([[start, end], *then], PARTS, f"A video can have at most {PARTS} parts.", "Each part has to end after it starts.")
+  if any(b - a < 1 / FPS for a, b in found):
+    raise Refused(400, "Each part has to end after it starts.")
+  first, *rest = found
+  return {"start": first[0], "end": first[1], "muted": muted, **({"then": rest} if rest else {})}
+
+
+def parts_of(value: dict) -> list:
+  """All parts of a recipe. The end is 0 if it goes on to the end of the drive."""
+  return [[value["start"], value["end"]], *value.get("then", [])]
 
 
 def whole_recipe(value) -> dict:
@@ -146,7 +171,7 @@ def from_spec(spec: str) -> dict:
 
 def pictures_of(value: dict) -> dict:
   """The part of a recipe that the pictures depend on."""
-  return {name: v for name, v in value.items() if name not in ("sound", "start", "end", "muted")}
+  return {name: v for name, v in value.items() if name != "sound" and name not in WHEN}
 
 
 def key_of(pictures: dict) -> str:
@@ -204,8 +229,8 @@ def encoder_options(value: dict) -> list:
   if value["codec"] == "hevc":
     options = "bframes=0:keyint=250:scenecut=0:pools=none:frame-threads=1:log-level=error:repeat-headers=1:info=0"
     return ["-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p", *(rate or ["-crf", str(value["quality"])]), "-x265-params", options, "-f", "hevc"]
-  return ["-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p", "-bf", "0", "-g", "250", "-sc_threshold", "0", "-threads", "1",
-          *(rate or ["-crf", str(value["quality"])]), "-x264-params", "stitchable=1", "-f", "h264"]
+  return ["-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p", "-bf", "0", "-g", "250", "-sc_threshold", "0",
+          "-threads", str(THREADS), *(rate or ["-crf", str(value["quality"])]), "-x264-params", "stitchable=1", "-f", "h264"]
 
 
 def chain(value: dict, inputs: list, count: int) -> str:
@@ -236,6 +261,7 @@ class Kitchen:
     self.waiting: list = []  # [level, number] of each that waits for its turn
     self.running = self.number = 0
     self.making: dict = {}  # target -> what went wrong, or None while it is being made
+    self.watching = -1e9  # when somebody last waited for a piece, or was about to
 
   def place(self, drive: str, pictures: dict, minute: int, a: int, b: int, there: str) -> Path:
     return self.media.cache / drive / "cut" / key_of(pictures) / f"{minute}-{a}-{b}-{there}.cut"
@@ -249,7 +275,9 @@ class Kitchen:
       me = [level, self.number]
       self.waiting.append(me)
       while min(self.waiting) != me or self.running >= max(1, self.at_once()):
+        self.watching = time.monotonic() if level < LATER else self.watching
         self.changed.wait(1)
+      self.watching = time.monotonic() if level < LATER else self.watching
       self.waiting.remove(me)
       self.running += 1
       self.changed.notify_all()
@@ -342,7 +370,7 @@ class Kitchen:
           if source is None:
             continue
           before, wanted, size = self.take(drive, minute, source, a, b, folder / f"in{i}")
-          arguments += ["-threads", "1", "-r", str(FPS), "-f", "hevc" if source.endswith("original") else "h264", "-i", f"in{i}"]
+          arguments += ["-threads", str(THREADS), "-r", str(FPS), "-f", "hevc" if source.endswith("original") else "h264", "-i", f"in{i}"]
           inputs.append((tuple(box), size, before, wanted))
         self.run([*arguments, "-filter_complex_threads", "1", "-filter_complex", chain(pictures, inputs, count), "-map", "[out]", "-frames:v", str(count),
                   *encoder_options(pictures), "out"], folder)
@@ -510,42 +538,55 @@ class Cut:
 
   def __init__(self, videos: media.Media, drive: str, value: dict):
     self.media, self.drive, self.recipe = videos, drive, value
-    start, end = value["start"] * CLOCK, (value["end"] or 1e6) * CLOCK
-    have = {(m, source) for source in media.SOURCES for m in videos.minutes(drive, source) if start / CLOCK - 120 <= 60 * m <= end / CLOCK + 60}
+    parts = [(a * CLOCK, (b or 1e6) * CLOCK) for a, b in parts_of(value)]
+    have = {(m, source) for source in media.SOURCES for m in videos.minutes(drive, source)
+            if any(a / CLOCK - 120 <= 60 * m <= b / CLOCK + 60 for a, b in parts)}
     first_ones = {(m, next((s for s in self.sources(c) if (m, s) in have), None)) for m, _ in have for c in value["cameras"]}
     videos.ready(drive, [(drive, m, source) for m, source in sorted(first_ones, key=str) if source])
-    clock = videos.clock(drive)
+    clock = sorted(videos.clock(drive).items())
     found = []
-    for m, (begin, length) in sorted(clock.items()):
-      if min(end, begin + length) - max(start, begin) < media.FRAME // 2:  # not even one picture
-        continue
-      there = "".join(c[0] for c in value["cameras"] if any(videos.playable(drive, m, s) for s in self.sources(c)))
-      if there:
-        found.append((m, begin, length, there))
+    for which, (start, end) in enumerate(parts):
+      for m, (begin, length) in clock:
+        if min(end, begin + length) - max(start, begin) < media.FRAME // 2:  # not even one picture
+          continue
+        there = "".join(c[0] for c in value["cameras"] if any(videos.playable(drive, m, s) for s in self.sources(c)))
+        if there:
+          found.append((which, start, end, m, begin, length, there))
     self.cameras = [c for c in value["cameras"] if any(c[0] in there for *_, there in found)]
     if not self.cameras:
       raise Refused(404, "There is no video from these cameras at that time.")
     self.lacking = [c for c in value["cameras"] if c not in self.cameras]
     self.pictures = {**pictures_of(value), "cameras": self.cameras, "layout": value["layout"] if len(self.cameras) > 1 else "single"}
     self.pieces: list = []  # (minute, first picture, picture after the last, which cameras, when it is due in the cut, how long it takes)
-    self.minutes: list = []
-    self.about: dict = {}  # minute -> (when it begins in the cut, which can be before its start; when it begins in the drive; when its pictures are due)
-    at = 0
-    for m, begin, length, there in found:
+    self.minutes: list = []  # [minute, when it begins in the drive, when in the cut, how long, "cut"]. A minute can be there twice, with something left out
+    self.whole: list = []  # of each part of which there is something: from when to when, in seconds of the drive
+    self.about: list = []  # of each of these: when it begins in the cut, which can be before its start; when in the drive; when its pictures
+    # are due; from when to when it is there
+    self.within: list = []  # which of them a piece belongs to
+    self.joins: set = set()  # which of them begin a further part
+    self.shifts: list = []
+    at, before = 0, None
+    for which, start, end, m, begin, length, there in found:
       main = next(i for c in self.cameras for s in self.sources(c) if (i := videos.playable(drive, m, s)))
       times = videos.times(drive, m, main, length)
       a = min(max(0, bisect.bisect_right(times, start - begin + ROUNDED) - 1), len(times) - 2)  # the one that is seen at that time
       b = max(a + 1, bisect.bisect_left(times, end - begin - ROUNDED, 0, len(times) - 1))
-      self.about[m] = (at - times[a], begin, times)
       edges = [a, *(e for e in range(STEP, b, STEP) if e - a >= SHORTEST and b - e >= SHORTEST), b]
       self.pieces += [(m, x, y, there, at + times[x] - times[a], times[y] - times[x]) for x, y in zip(edges, edges[1:])]
-      self.minutes.append([m, (begin + times[a]) / CLOCK, at / CLOCK, (times[b] - times[a]) / CLOCK, "cut"])
+      self.within += [len(self.about)] * (len(edges) - 1)
+      self.about.append((at - times[a], begin, times, times[a], times[b]))
+      first, last = (begin + times[a]) / CLOCK, (begin + times[b]) / CLOCK
+      self.minutes.append([m, first, at / CLOCK, (times[b] - times[a]) / CLOCK, "cut"])
+      if which != before:
+        if self.whole:
+          self.joins.add(len(self.about) - 1)
+        self.whole.append([first, last])
+      self.whole[-1][1], before = last, which
       at += times[b] - times[a]
     self.length = at
     asc = videos.sound(drive)
     self.has_sound = bool(asc)  # the drive, whatever was chosen
-    first, last = self.minutes[0][1], self.minutes[-1][1] + self.minutes[-1][3]
-    quiet = not value["sound"] or any(a <= first + 0.001 and b >= last - 0.001 for a, b in value["muted"])
+    quiet = not value["sound"] or all(any(a <= first + 0.001 and b >= last - 0.001 for a, b in value["muted"]) for first, last in self.whole)
     self.asc = b"" if quiet else asc  # then there is no sound track at all
     self.version = hashlib.sha256(repr((VERSION, value, self.pictures, self.pieces)).encode()).hexdigest()[:12]
 
@@ -555,17 +596,33 @@ class Cut:
 
   def due(self, n: int) -> list:
     """How long each picture of a piece is shown."""
-    minute, a, b, *_ = self.pieces[n]
-    times, step = self.about[minute][2], FPS // self.pictures["fps"]
+    _, a, b, *_ = self.pieces[n]
+    times, step = self.about[self.within[n]][2], FPS // self.pictures["fps"]
     return [max(1, times[min(i + step, b)] - times[i]) for i in range(a, b, step)]
 
   def sound(self, n: int) -> tuple:
     if not self.asc:
       return [], 0
     minute, a, b, *_ = self.pieces[n]
-    at, begin, times = self.about[minute]
-    muted = tuple((x * CLOCK - begin, y * CLOCK - begin) for x, y in self.recipe["muted"])
-    return self.media.sound_between(self.drive, minute, self.asc, times[a], times[b], at, muted)
+    at, begin, times, *_ = self.about[self.within[n]]
+    parts = parts_of(self.recipe)  # what was left out must not be in the file either
+    muted = tuple((x * CLOCK - begin, y * CLOCK - begin) for x, y in [*self.recipe["muted"], *([p[1], q[0]] for p, q in zip(parts, parts[1:]))])
+    return self.media.sound_between(self.drive, minute, self.asc, times[a], times[b], at, muted, self.shift(self.within[n]))
+
+  def shift(self, which: int) -> int:
+    """How much later than its pictures the sound of one of the minutes is due, at most 512 samples. Where something was left out, the packets after it would
+    begin somewhere within the last one before it. Players go wrong at such an overlap, or wait at a gap; so they keep to the rhythm of those before."""
+    while len(self.shifts) <= which:
+      n, before = len(self.shifts), self.shifts[-1] if self.shifts else 0
+      if n in self.joins:
+        rate = media.sound_of(self.asc)[0]
+        last, first = ([t for t, _ in self.media.taken_apart(self.drive, self.minutes[i][0])["sound"]] for i in (n - 1, n))
+        i, j = bisect.bisect_left(last, self.about[n - 1][4]) - 1, bisect.bisect_left(first, self.about[n][3])
+        if i >= 0 and j < len(first):
+          goes, comes = (self.about[n - 1][0] + last[i] + before) * rate / CLOCK, (self.about[n][0] + first[j]) * rate / CLOCK
+          before = round(((goes - comes + 512) % 1024 - 512) * CLOCK / rate)
+      self.shifts.append(before)
+    return self.shifts[which]
 
 
 class Cutter:
@@ -644,8 +701,8 @@ class Cutter:
       self.ahead(cut, n + 1, ahead)
     return media.fragment(n + 1, pictures, cut.pieces[n][4], sound, sound_start)
 
-  def ahead(self, cut: Cut, first: int, count: int) -> None:
-    """What somebody who watches will ask for next."""
+  def ahead(self, cut: Cut, first: int, count: int, level: int = SOON) -> None:
+    """What somebody who watches will ask for next, or what a link or a file needs next: two at once take less time than one after the other."""
     for n in range(first, min(first + count, len(cut.pieces))):
       path = self.place(cut, n)
       with self.lock:
@@ -655,7 +712,7 @@ class Cutter:
 
       def work(n: int = n, path: Path = path):
         try:
-          self.make(cut, n, SOON)
+          self.make(cut, n, level)
         except (Refused, media.Bad, OSError):
           pass  # whoever asks for it gets to hear it
         finally:
@@ -684,7 +741,7 @@ class Cutter:
     if make and len(ready) < len(said):
       self.go_on(cut)
     problem = self._making.get(cut.version, {}).get("problem", "")
-    return {"of": len(said), "made": len(ready), "seconds": cut.length / CLOCK, "start": cut.minutes[0][1], "end": cut.minutes[-1][1] + cut.minutes[-1][3],
+    return {"of": len(said), "made": len(ready), "seconds": cut.length / CLOCK, "start": cut.whole[0][0], "end": cut.whole[0][1], "then": cut.whole[1:],
             "bitrate": round(rate) + (32000 if cut.asc else 0), "size": round((rate + (32000 if cut.asc else 0)) * cut.length / CLOCK / 8),
             "measured": bool(ready), "pace": round(sum(s["took"] for s in ready) / seconds, 2) if seconds else None, "sound": bool(cut.asc),
             "hasSound": cut.has_sound, "cameras": cut.cameras, "lacking": cut.lacking, "width": cut.pictures["width"], "height": cut.pictures["height"],
@@ -706,6 +763,7 @@ class Cutter:
         for n in range(len(cut.pieces)):
           if time.monotonic() - state["asked"] > ALIVE:
             break
+          self.ahead(cut, n + 1, 1, LATER)
           self.make(cut, n, LATER)
         problem = ""
       except (Refused, media.Bad, OSError) as e:

@@ -670,18 +670,20 @@ class Media:
         self._minutes.popitem(last=False)
     return found
 
-  def sound_between(self, drive: str, minute: int, asc: bytes, begin: int, end: int, at: int, muted: tuple = ()) -> tuple:
+  def sound_between(self, drive: str, minute: int, asc: bytes, begin: int, end: int, at: int, muted: tuple = (),
+                    shift: int = 0) -> tuple:
     """The sound from begin to end of a minute that is at on the timeline: (duration, content) of each packet, and when the first starts, in samples.
     Silence where there is none, or a player would wait for it. muted: from when to when nothing may be heard, in the minute's time. A packet also holds a
-    part of the 1024 samples after its own, so that the one before a muted part goes too: what is muted must not be in the file at all."""
+    part of the 1024 samples after its own, so that the one before a muted part goes too: what is muted must not be in the file at all. shift: how much
+    later the packets are due than their pictures, so that they go on in the same rhythm where a part of the video follows on another."""
     rate = sound_of(asc)[0]
     small = self.playable(drive, minute, "small")
     found = []
     if small and small["asc"] == asc.hex():
       packets = self.taken_apart(drive, minute)["sound"]
       reach, quiet = 2048 * CLOCK // rate, silence(asc)
-      found = [(round((at + t) * rate / CLOCK), quiet if any(t < b and t + reach > a for a, b in muted) else c)
-               for t, c in packets if begin <= max(t, 0) < end and at + t >= 0]
+      found = [(round((at + t + shift) * rate / CLOCK), quiet if any(t < b and t + reach > a for a, b in muted) else c)
+               for t, c in packets if begin <= max(t + shift, 0) < end and at + t + shift >= 0]
     first, last = round((at + begin) * rate / CLOCK), round((at + end) * rate / CLOCK)
     lines, position = [], first
     if found and found[0][0] - first < 2048:
@@ -759,8 +761,9 @@ class Media:
   def views(self, drive: str) -> dict:
     """How many minutes there are of each view, in each quality."""
     have = {source: set(self.minutes(drive, source)) for source in SOURCES}
-    return {view: {"original": len(have[f"{view}-original"]), "hd": len(have[f"{view}-hd"]),
-                   "sd": len(have["small"] if view == "road" else have[f"{view}-sd"])} for view in VIEWS}
+    small = {view: have["small"] if view == "road" else have[f"{view}-sd"] for view in VIEWS}
+    return {view: {"original": len(have[f"{view}-original"]), "hd": len(have[f"{view}-hd"]), "sd": len(small[view]),
+                   "any": len(have[f"{view}-original"] | have[f"{view}-hd"] | small[view])} for view in VIEWS}
 
 
 class Whole:

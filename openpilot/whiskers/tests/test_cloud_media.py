@@ -6,6 +6,7 @@ import http.client
 import json
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import tempfile
@@ -15,10 +16,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 try:
-  from openpilot.tools.whiskers.cloud import encode, media, server, store, story
+  from openpilot.tools.whiskers.cloud import cut, encode, media, server, store, story
   from openpilot.whiskers.tests import cloud_media as made
 except ImportError:  # on the server box
   import cloud_media as made  # ty: ignore[import-not-found]
+  import cut  # ty: ignore[import-not-found]
   import encode  # ty: ignore[import-not-found]
   import media  # ty: ignore[import-not-found]
   import server  # ty: ignore[import-not-found]
@@ -344,6 +346,27 @@ class Copies(unittest.TestCase):
     self.assertAlmostEqual(others(), 3.0)
     stat.unlink()
     self.assertAlmostEqual(others(), 3.0)
+
+  @unittest.skipUnless(hasattr(signal, "SIGSTOP"), "only on the server's system")
+  def test_the_copies_stand_still_while_somebody_watches(self):
+    """A video in a format is made while it is watched. That is slower than it plays, as soon as copies are made at the same time."""
+    with subprocess.Popen(["sleep", "30"]) as process:
+      state = lambda: Path(f"/proc/{process.pid}/stat").read_text().rsplit(")", 1)[1].split()[0]  # noqa: E731
+      self.addCleanup(process.kill)
+      self.encoder.processes.add(process)
+      self.encoder.give_way()
+      self.assertNotEqual(state(), "T")
+      self.encoder.kitchen.turn(cut.NOW)
+      self.encoder.kitchen.running = 0
+      self.encoder.give_way()
+      self.assertEqual((state(), self.encoder.busy()), ("T", True))
+      self.encoder.kitchen.watching -= encode.REST
+      self.encoder.give_way()
+      self.assertEqual((state() != "T", self.encoder.busy()), (True, False))
+      self.encoder.kitchen.turn(cut.LATER)  # a link's video, for which nobody waits
+      self.encoder.give_way()
+      self.assertNotEqual(state(), "T")
+      process.kill()
 
   def test_it_waits_while_others_work_or_the_disk_is_full(self):
     shutil.copy(self.root / "v.hevc", self.files / "fcamera.hevc")

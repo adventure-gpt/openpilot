@@ -56,6 +56,10 @@ class TestRecipes(unittest.TestCase):
     self.refused("muted part", muted=[[3, 3]])
     self.refused("muted part", muted=["all"])
     self.refused("muted", muted=[[i, i + 0.5] for i in range(99)])
+    self.refused("The first part needs an end", start=5, then=[[7, 8]])
+    for then in ([[7, 7]], ["all"], [[8, 7]], [[7, 7.01]]):
+      self.refused("Each part", start=5, end=6, then=then)
+    self.refused("at most 40 parts", start=0, end=0.5, then=[[i, i + 0.5] for i in range(1, 41)])
     for spec in ("", "e30x", "bm8", "W10", "!!", "e" * 5000):
       with self.assertRaises(store.Refused):
         cut.from_spec(spec)
@@ -68,6 +72,19 @@ class TestRecipes(unittest.TestCase):
 
   def test_muted_parts_are_joined(self):
     self.assertEqual(cut.part({"muted": [[5, 6], [1, 3], [2, 4]]})["muted"], [[1, 4], [5, 6]])
+
+  def test_parts_are_in_order_and_joined(self):
+    found = cut.whole_recipe({"start": 20, "end": 30, "then": [[50, 60], [5, 8], [29, 35], [60, 61]]})
+    self.assertEqual((found["start"], found["end"], found["then"]), (5, 8, [[20, 35], [50, 61]]))
+    self.assertEqual(cut.parts_of(found), [[5, 8], [20, 35], [50, 61]])
+    self.assertEqual(cut.from_spec(cut.spec_of(found)), found)
+    for then in ([], None, [[30, 40]], [[22, 25]]):  # one part stays written as it always was, so that nothing that was made before is made again
+      self.assertNotIn("then", cut.whole_recipe({"start": 20, "end": 30, "then": then}))
+    self.assertEqual(cut.whole_recipe({"start": 20, "end": 30, "then": [[30, 40]]})["end"], 40)
+    self.assertEqual(cut.pictures_of(found), cut.pictures_of(cut.whole_recipe({})))
+    longest = cut.whole_recipe({"start": 1000.123, "end": 1001.123, "then": [[1000.123 + 20 * i, 1001.123 + 20 * i] for i in range(1, 40)],
+                                "muted": [[1000.123 + 20 * i, 1001.123 + 20 * i] for i in range(40)], "layout": "pip", "cameras": ["road", "wide", "cabin"]})
+    self.assertLess(len(cut.spec_of(longest)), 3000)  # what the archive's PC takes in an address
 
   def test_tiles_fill_the_picture_and_are_even(self):
     for layout in cut.LAYOUTS:
@@ -130,6 +147,54 @@ class TestCut(CutTest):
     self.assertEqual(pictures, [("road", n) for n in range(1147, 1262)])
     self.assertAlmostEqual(one.length / media.CLOCK, 5.75, places=3)
     self.assertEqual(made.seen(FFMPEG, self.saved(one)), pictures)
+
+  def test_what_was_left_out_is_not_in_it(self):
+    one = self.cut(start=2, end=4.2, then=[[58.5, 61], [10.35, 11]])
+    for video in (self.played(one), self.saved(one)):
+      self.assertEqual(made.seen(FFMPEG, video), [("road", n) for n in (*range(40, 84), *range(207, 220), *range(1170, 1220))])
+    self.assertAlmostEqual(one.length / media.CLOCK, 2.2 + 0.65 + 2.5, places=3)
+    said = self.cutter.state(one)
+    for (a, b), (c, d) in zip([[said["start"], said["end"]], *said["then"]], [[2, 4.2], [10.35, 11], [58.5, 61]]):  # noqa: B905 - Python 3.8
+      self.assertAlmostEqual(a, c, places=2)
+      self.assertAlmostEqual(b, d, places=2)
+    at = 0.0
+    for _, begin, starts, length, _ in one.minutes:  # each second of the drive has its place in the video, and the other way round
+      self.assertAlmostEqual(starts, at, places=4)
+      self.assertTrue(any(a - 0.06 <= begin < b for a, b in ((2, 4.2), (10.35, 11), (58.5, 61))))
+      at += length
+    self.assertEqual([m[0] for m in one.minutes], [0, 0, 0, 1])
+    self.assertEqual([m[:2] for m in self.cutter.stream(one)["minutes"]], [m[:2] for m in one.minutes])
+    with self.assertRaisesRegex(store.Refused, "no video from these cameras"):
+      self.cut(start=500, end=501, then=[[510, 511]])
+    self.assertEqual(len(self.cut(start=2, end=4, then=[[500, 501]]).minutes), 1)
+
+  def test_the_sound_goes_on_where_something_was_left_out(self):
+    one = self.cut(start=2, end=4.2, then=[[10.35, 11], [20.01, 22.3], [58.5, 61]])
+    due, silence, packets = None, media.silence(one.asc), 0
+    for n in range(len(one.pieces)):
+      sound, at = one.sound(n)
+      minute, _, _, _, begins, _ = one.pieces[n]
+      self.assertLess(abs(at / 16000 - begins / media.CLOCK), 0.1)
+      about = one.about[one.within[n]]
+      if due is not None and (one.within[n] in one.joins or one.within[n] == one.within[n - 1]):  # no gap and no overlap, or players wait or stumble
+        self.assertLessEqual(abs(at - due), 2, n)  # each minute of a recording has its own rhythm, and there it was like that before
+      for duration, content in sound:
+        self.assertLessEqual(abs(duration - 1024), 2)
+        t = 60 * minute + at / 16000 - (about[0] + one.shifts[one.within[n]]) / media.CLOCK  # in the drive
+        inside = [(a, b) for a, b in cut.parts_of(one.recipe) if t >= a - 0.001 and t + 2048 / 16000 <= b + 0.001]
+        last = t > 61 - 0.128
+        if not inside and not last:  # a packet that reaches into what was left out
+          self.assertEqual(content, silence, t)
+        packets += content != silence
+        at += duration
+      due = at
+    self.assertGreater(packets, 95)
+    self.played(one)  # so that all of it is made
+    loud = made.loudness(FFMPEG, self.saved(one), 0.25)
+    self.assertGreater(sorted(loud)[len(loud) // 3], 0.05)
+    whole = self.cut(start=2, end=4, then=[[10, 11]], muted=[[1, 5], [9, 12]])
+    self.assertEqual((whole.asc, self.cut(start=2, end=4, then=[[10, 11]], muted=[[1, 11]]).asc), (b"", b""))
+    self.assertTrue(self.cut(start=2, end=4, then=[[10, 11]], muted=[[1, 5]]).asc)
 
   def test_a_single_picture_and_the_whole_drive(self):
     self.assertEqual(made.seen(FFMPEG, self.played(self.cut(start=10, end=10.05))), [("road", 200)])
