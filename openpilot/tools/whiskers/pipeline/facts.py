@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-DETECTORS = 5
+DETECTORS = 6
 DT = 0.1
 MPH = 2.23694
 HALF_WIDTH = 0.93  # m, the Sonata without its mirrors
@@ -107,13 +107,13 @@ def detect(s: Signals, changes: list[list]) -> list[dict]:
     )
 
   def driver(a: int, b: int, axis: np.ndarray) -> str:
-    return "openpilot" if axis[a:b].mean() > 0.8 else "driver" if axis[a:b].mean() < 0.2 else "both"
+    return "WhiskersPilot" if axis[a:b].mean() > 0.8 else "driver" if axis[a:b].mean() < 0.2 else "both"
 
   known = np.isfinite(s.v)
 
   # *** on and off, and taking over ***
   for a, b in runs(s.on("enabled")):
-    add("engaged", a, b, 0, "openpilot", km=v[a:b].sum() * DT / 1000)
+    add("engaged", a, b, 0, "WhiskersPilot", km=v[a:b].sum() * DT / 1000)
     if b < s.n and known[b]:
       w = slice(max(b - 5, 0), b + 3)
       why = "brake" if s.on("brake")[w].any() else "gas" if s.on("gas")[w].any() else "steering" if s.on("steer_pressed")[w].any() else "other"
@@ -225,7 +225,7 @@ def detect(s: Signals, changes: list[list]) -> list[dict]:
   under = np.nan_to_num(s.set_speed - s.v, nan=0)
   clear_road = long_on & (np.nan_to_num(s.lead) < 0.5) & (np.nan_to_num(sideways) < 0.8) & ~s.on("plan_stop") & (v > 8)
   for a, b in runs(clear_road & (under > 1.8), 8, 2):
-    add("under_speed", a, b, under[a:b].mean() * MPH, "openpilot", mph_under=under[a:b].mean() * MPH, set_mph=float(np.nanmedian(s.set_speed[a:b]) * MPH))
+    add("under_speed", a, b, under[a:b].mean() * MPH, "WhiskersPilot", mph_under=under[a:b].mean() * MPH, set_mph=float(np.nanmedian(s.set_speed[a:b]) * MPH))
   over_limit = np.nan_to_num(s.v - s.limit, nan=0)
   for a, b in runs(over_limit > 4.5, 5, 2):
     add("over_limit", a, b, over_limit[a:b].max() * MPH, driver(a, b, long_on), mph_over=over_limit[a:b].max() * MPH)

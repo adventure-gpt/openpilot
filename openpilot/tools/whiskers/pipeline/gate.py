@@ -22,7 +22,7 @@ from openpilot.tools.whiskers.pipeline import hosts, store
 BASE = "origin/whiskerspilot"
 EVIDENCE = hosts.HOME / "evidence"
 GAME = "larp"
-TIMEOUT = {"pc": 600, "oracle": 3000}
+TIMEOUT = {"pc": 600, "oracle": 7200}
 BRANCH = re.compile(r"[A-Za-z0-9._/-]+")
 
 
@@ -98,8 +98,9 @@ def run_oracle(commands: dict[str, str], branch: str, commit: str) -> dict[str, 
   assert host is not None and BRANCH.fullmatch(branch)
   host.put({"ci_host.sh": (hosts.HERE / "ci_host.sh").read_bytes().replace(b"\r\n", b"\n")})
   script = [
-    f"cd {host.folder}; exec 9>ci.lock; flock -w 1800 9 || {{ echo '@@end build 75'; exit; }}",
-    f"echo '@@start build'; ./ci_host.sh build {branch} 2>&1 | tail -40; code=${{PIPESTATUS[0]}}; echo; echo \"@@end build $code\"; [ $code = 0 ] || exit 0",
+    f"cd {host.folder}; exec 9>ci.lock; flock -w 5400 9 || {{ echo '@@start build'; echo busy; echo '@@end build 75'; exit; }}",
+    f"echo '@@start build'; ./ci_host.sh build {branch} {commit} 2>&1 | tail -40; code=${{PIPESTATUS[0]}}",
+    "echo; echo \"@@end build $code\"; [ $code = 0 ] || exit 0",
     f"[ \"$(sudo cat ci/rootfs/openpilot/.built)\" = {commit} ] || {{ echo '@@start build'; echo built another commit; echo '@@end build 1'; exit 0; }}",
   ]
   for name, command in commands.items():
@@ -109,6 +110,8 @@ def run_oracle(commands: dict[str, str], branch: str, commit: str) -> dict[str, 
   text = host.run("bash -s", "\n".join(script).encode(), timeout=TIMEOUT["oracle"], check=False)
   found = {m[1]: (int(m[3]), m[2]) for m in re.finditer(r"@@start (\S+)\n(.*?)\n@@end \1 (\d+)", text, re.S)}
   build = found.pop("build", (1, text[-3000:]))
+  if build[0] == 75:  # nothing about this branch
+    raise hosts.Unreachable("the server is busy with another run")
   return found if build[0] == 0 else dict.fromkeys(commands, (1, "the build failed\n" + build[1]))
 
 

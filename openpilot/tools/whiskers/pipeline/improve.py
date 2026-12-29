@@ -11,13 +11,13 @@ import json
 from math import comb
 
 COUNTS = {  # kind: (weight, what it means, whose doing counts)
-  "closing_fast": (8, "Closed in fast on the car ahead", ("openpilot", "both")),
-  "close_following": (4, "Followed closer than a second", ("openpilot", "both")),
-  "rolling_stop": (6, "Rolled through instead of stopping", ("openpilot", "both")),
-  "over_line": (4, "Crossed a clear line", ("openpilot", "both")),
-  "hard_brake": (5, "Braked hard", ("openpilot", "both")),
-  "curve": (2, "Took a curve at more than 2.5 m/s2 sideways", ("openpilot", "both")),
-  "under_speed": (1, "Drove well under the set speed on a clear road", ("openpilot",)),
+  "closing_fast": (8, "Closed in fast on the car ahead", ("WhiskersPilot", "both")),
+  "close_following": (4, "Followed closer than a second", ("WhiskersPilot", "both")),
+  "rolling_stop": (6, "Rolled through instead of stopping", ("WhiskersPilot", "both")),
+  "over_line": (4, "Crossed a clear line", ("WhiskersPilot", "both")),
+  "hard_brake": (5, "Braked hard", ("WhiskersPilot", "both")),
+  "curve": (2, "Took a curve at more than 2.5 m/s2 sideways", ("WhiskersPilot", "both")),
+  "under_speed": (1, "Drove well under the set speed on a clear road", ("WhiskersPilot",)),
   "override_steer": (1, "The driver had to steer", ("driver",)),
   "override_gas": (1, "The driver had to press the gas", ("driver",)),
   "model_late": (5, "The driving model came late", ("",)),
@@ -114,7 +114,7 @@ def compare(db, setting: str, kind: str, least: float = 0.0) -> list[dict]:
     fact = json.loads(r["facts"])
     if (v := value(r["drive"], r["minute"] * 60 + 30)) is not None:
       km[v] = km.get(v, 0) + (fact.get("km") or 0) * max(fact.get("lat_s", 0), fact.get("long_s", 0)) / 60
-  whose = COUNTS.get(kind, (0, "", ("openpilot", "both", "")))[2]
+  whose = COUNTS.get(kind, (0, "", ("WhiskersPilot", "both", "")))[2]
   marks = ",".join("?" * len(whose))
   for r in db.execute(f"select drive, minute, second from events where kind=? and severity>=? and who in ({marks})", (kind, least, *whose)):
     if (v := value(r["drive"], r["minute"] * 60 + r["second"])) is not None:

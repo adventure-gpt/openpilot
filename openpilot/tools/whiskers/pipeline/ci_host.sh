@@ -62,18 +62,20 @@ setup() {
 build() {
   room
   local branch=$1
+  local commit=${2:-}  # of that branch, which may have moved on since
   [[ $branch =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "not a branch: $branch" >&2; exit 2; }
+  [[ $commit =~ ^[0-9a-f]*$ ]] || { echo "not a commit: $commit" >&2; exit 2; }
   inside bash -euo pipefail -c '
     cd /openpilot
     git fetch -q origin "$1"
-    git checkout -q -f -B "$1" FETCH_HEAD  # a branch: some tests ask git for its name
+    git checkout -q -f -B "$1" "${2:-FETCH_HEAD}"  # a branch: some tests ask git for its name
     git submodule sync -q
     git submodule update -q --init --recursive --depth 1
     uv sync --frozen --all-extras -q
     . .venv/bin/activate
     ./tools/lfs.sh pull
     scons -j3
-    git rev-parse HEAD > /openpilot/.built' _ "$branch"
+    git rev-parse HEAD > /openpilot/.built' _ "$branch" "$commit"
 }
 
 run() {

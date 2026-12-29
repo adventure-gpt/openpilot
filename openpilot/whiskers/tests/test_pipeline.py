@@ -108,7 +108,7 @@ class TestFacts(Temporary):
       c["a_min"] = c["a"]
       found = [e for e in self.events(c) if e["kind"] in ("stop", "rolling_stop")]
       self.assertEqual([e["kind"] for e in found], [kind])
-      self.assertEqual(found[0]["who"], "openpilot")
+      self.assertEqual(found[0]["who"], "WhiskersPilot")
       self.assertAlmostEqual(found[0]["facts"]["hardest"], (15 - lowest) / 5.9, delta=0.1)
       self.assertAlmostEqual(found[0]["facts"]["braking_from_m"], 45, delta=6)
 
@@ -449,6 +449,10 @@ class TestGate(Temporary):
     host = mock.Mock(folder="~/x", run=mock.Mock(return_value=said))
     with mock.patch.object(hosts, "oracle", return_value=host):
       self.assertEqual({n: c for n, (c, _) in gate.run_oracle({"a": "x", "b": "y"}, "z", "c").items()}, {"a": 0, "b": 1})
+      self.assertIn("build z c ", host.run.call_args.args[1].decode())  # the commit, wherever the branch is by now
+      host.run.return_value = "@@start build\nbusy\n@@end build 75\n"
+      with self.assertRaises(hosts.Unreachable):
+        gate.run_oracle({"a": "x"}, "z", "c")
       host.run.return_value = "@@start build\nerror\n\n@@end build 2\n"
       self.assertEqual({n: c for n, (c, _) in gate.run_oracle({"a": "x"}, "z", "c").items()}, {"a": 1})
 
