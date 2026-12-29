@@ -3,8 +3,10 @@
 import gzip
 import http.client
 import json
+import socket
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -156,6 +158,14 @@ class TestPublic(unittest.TestCase):
       self.assertEqual(self.ask("/api/overview", method=method)[0], 501)
     self.assertEqual(self.ask("/api/login", {"name": ["x"], "password": 3})[0], 400)
     self.assertEqual(self.ask("/api/login", {}, Content_Length="70000")[0], 400)
+
+  def test_a_refusal_arrives(self):
+    with socket.create_connection(("127.0.0.1", self.http.server_port), timeout=20) as c:
+      c.sendall(f"POST /api/login HTTP/1.1\r\nHost: {HOST}\r\nContent-Length: 70000\r\n\r\n".encode())
+      time.sleep(0.2)  # what is asked can come after its head
+      c.sendall(b"x" * 100)
+      time.sleep(0.2)
+      self.assertTrue(c.recv(100).startswith(b"HTTP/1.0 400"))
 
   def test_guessing_is_slowed_down(self):
     self.assertEqual([self.sign_in("wrong password x") for _ in range(6)], [401] * 5 + [429])

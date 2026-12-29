@@ -23,7 +23,7 @@ try:
   import zstandard
   from playwright.sync_api import Error, sync_playwright
 except ImportError:
-  sync_playwright = None
+  sync_playwright, Error = None, Exception  # test_ops_phone.py takes both from here
 
 NOW = time.time()  # noqa: TID251 - the page compares with the real time
 ASKS, LIMITED, OLD_LIMIT, OLD_QUESTION, BUSY, DEEP, FOREIGN, FOREIGN_BUSY, FOREIGN_DEEP = (f"aaaaaaaa-0000-4000-8000-00000000000{i}" for i in range(9))
