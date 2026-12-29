@@ -153,6 +153,14 @@ class TestPhone(PageCase):
     self.assertTrue(self.page.url.endswith("/login"))
 
   def test_everything_fits_and_can_be_touched(self):
+    run = self.tmp / "evidence" / "whiskerspilot-a-branch-with-a-rather-long-name" / "0123456789ab"
+    run.mkdir(parents=True)
+    checks = {"lint": {"state": "passed"}, "pipeline": {"state": "failed", "why": "exit 1"},
+              "a-check-with-a-long-name": {"state": "waiting", "why": "needs the car, and nobody has driven with it yet"}}  # fmt: skip
+    result = {"branch": run.parent.name, "at": NOW - 7200, "ready": False, "checks": checks}
+    (run / "result.json").write_text(json.dumps(result), encoding="utf-8")
+    for name in ("lint", "pipeline"):
+      (run / f"{name}.log").write_text("line\n", encoding="utf-8")
     self.sign_in()
     for width, height in ((320, 568), (393, 852), (440, 956), (667, 375), (844, 390), (852, 393)):
       self.page.set_viewport_size({"width": width, "height": height})
@@ -163,6 +171,11 @@ class TestPhone(PageCase):
           self.page.wait_for_selector(there)
           self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth"))
           self.assertEqual(self.page.evaluate(SMALL), [])
+          if place == "#/tests":
+            self.assertEqual(self.page.locator(".check a").count(), 2)
+            self.shot(f"tests-{width}x{height}")
+          if place != "account" and "session/" not in place and height > 500:  # the field has the whole line
+            self.assertGreater(self.page.locator("#search").bounding_box()["width"], width - 40)
           self.assertEqual(self.page.evaluate("[...document.querySelectorAll('input')].filter((i) => parseFloat(getComputedStyle(i).fontSize) < 16).length"), 0)
     self.page.set_viewport_size({"width": 1280, "height": 800})
     self.page.goto(self.url)

@@ -148,10 +148,10 @@ th { color: var(--muted); font-weight: 600; }
   body { font-size: 16px; }
   body > header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; padding: calc(8px + var(--top)) calc(16px + var(--right)) 10px calc(16px + var(--left)); gap: 8px 12px; }
   .account header { display: flex; }
-  #search { grid-column: 1 / -1; order: 5; }
+  #search { grid-column: 1 / -1; order: 5; margin: 0; }
   #status { justify-self: end; max-width: 100%; margin: 0; overflow: hidden; text-overflow: ellipsis; }
   #account { min-width: 44px; margin: -4px -6px -4px 0; }
-  .brand { min-height: 44px; }
+  .brand { min-width: 44px; min-height: 44px; }
   input { min-height: 44px; font-size: 16px; }
   button, .button { min-height: 44px; }
   nav { position: fixed; inset: auto 0 0; z-index: 5; padding: 0 calc(8px + var(--right)) var(--bottom) calc(8px + var(--left)); background: var(--panel); border-top: 1px solid var(--line); }
@@ -174,7 +174,7 @@ th { color: var(--muted); font-weight: 600; }
   .head.open .about[open], .head.open .why { max-height: none; }
   .scroll { padding: 10px calc(16px + var(--right)) calc(24px + var(--bottom)) calc(16px + var(--left)); overscroll-behavior: contain; }
   .about > summary, .steps-done > summary, .entry summary { min-height: 44px; line-height: 44px; }
-  .helpers { gap: 0; } .helpers a, #line a, #alerts a, .check a { display: inline-flex; align-items: center; min-height: 44px; }
+  .helpers { gap: 0; } .helpers a, #line a, #alerts a, .check a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .broad table, .broad tbody, .broad tr, .broad td { display: block; }
   .broad tr:first-child { display: none; }
   .broad tr { padding: 10px; border-bottom: 1px solid var(--line); }
@@ -235,9 +235,9 @@ button { touch-action: manipulation; }
 .account section > p { margin: 6px 0 12px; color: var(--soft); }
 #keys { list-style: none; padding: 0; }
 #keys li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
-#keys .grow { flex: 1 1 170px; min-width: 0; }
+#keys .grow { flex: 1 1 260px; min-width: 0; }
 #keys strong { display: block; font-weight: 620; }
-#who { display: block; font-size: 16px; font-weight: 600; color: var(--soft); letter-spacing: 0; }
+#who { display: block; margin-top: 4px; font-size: 16px; font-weight: 600; color: var(--soft); letter-spacing: 0; }
 #keys:not(:empty) { margin-bottom: 14px; }
 #health { list-style: none; padding: 0; margin: 6px 0 0; color: var(--soft); }
 #health li { padding: 3px 0; overflow-wrap: anywhere; }
