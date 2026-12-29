@@ -11,7 +11,7 @@
 # On a server it runs with the lowest priority, and it doesn't start when little memory is free or, on a laptop, when others need the graphics card.
 set -euo pipefail
 cd "$(dirname "$0")"
-# TREE: the built checkout. ROOTFS: the folder it is in as its own system, or nothing. DATA: the recordings. GPU: 1 or 0. SUDO, CPUS, MEMORY, LEAST_MB.
+# TREE: the built checkout. ROOTFS: the folder it is in as its own system, or nothing. DATA: the recordings (D:\folder is one of Windows). GPU: 1 or 0. SUDO, CPUS, MEMORY, LEAST_MB.
 # LIBS: where the graphics card's libraries are. SITE_FROM: packages to copy instead of downloading them
 . ./host.env
 HERE=$PWD
@@ -73,7 +73,10 @@ inside() {
     mount -t overlay overlay -o "ro,lowerdir=$over" "$tree"
     mount --bind "$keep" "$tree/.venv"
     mount --bind "$here" "$media"
-    mount --bind -o ro "$data" "$rootfs/mnt"
+    case $data in  # a disk of the Windows around this Linux gets a connection of its own: the shared one under /mnt has broken down under load
+      [A-Z]:*) mount -t drvfs "$data" "$rootfs/mnt" -o ro ;;
+      *) mount --bind -o ro "$data" "$rootfs/mnt" ;;
+    esac
     mount -t proc proc "$rootfs/proc"
     [ -z "$rootfs" ] || { mount --rbind /dev "$rootfs/dev"; mount --bind -o ro /sys "$rootfs/sys"; }
     enter=(); [ -z "$rootfs" ] || enter=(chroot "$rootfs")
