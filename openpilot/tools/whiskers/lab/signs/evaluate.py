@@ -171,6 +171,7 @@ class Settings:
   move_map: float = 0.0    # m, the map's stops are this much farther than they are
   drop_map: tuple[str, ...] = ()  # kinds that the map doesn't have
   low: float = 0.25
+  every: int = 1           # of the pictures that the network looked at: 2 is what signsd does when the driving model needs the time
 
 
 def replay(drive: Drive, settings: Settings) -> Iterator[Moment]:
@@ -205,7 +206,7 @@ def replay(drive: Drive, settings: Settings) -> Iterator[Moment]:
     sm.data['radarState'] = Box(leadOne=Box(present=has_lead, dRel=gap))
     sm.data['modelV2'] = Box(position=Box(x=x, y=y), orientationRate=Box(z=[turning]))
     signs.drive(to_signs, now)
-    look = drive.seen.get(number) if settings.use_camera else None
+    look = drive.seen.get(number) if settings.use_camera and number // signsd.EVERY % settings.every == 0 else None
     if look is not None:
       seen = [s for s in look[1] if s.score > settings.low]
       signs.look(to_signs, seen, min(look[0], now))
@@ -587,6 +588,7 @@ SETTINGS = {
   "map alone, without the camera": Settings(use_camera=False),
   "the map's places 15 m too far": Settings(move_map=15.0),
   "the map's places 15 m too near": Settings(move_map=-15.0),
+  "half as many pictures, without any map": Settings(use_map=False, every=2),
 }
 
 
