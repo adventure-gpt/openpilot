@@ -37,7 +37,7 @@ model, planner and steering drive it. Verdicts, films, comparisons of two branch
 ## Installed on 2026-12-29, for the second day of driving
 
 `80384ce00` is on the 3X and on `whiskerspilot`: the stops, curves and speed work of `whiskerspilot-longfix`, the lane guard of `whiskerspilot-latfix`, `whiskerspilot-maps`, and
-the start screen, chimes, pipeline and cloud archive. `146f568b5` of `whiskerspilot-release` followed at 13:27 UTC, with the same driving code. **First drive on 2026-12-29, 21 minutes, not evaluated yet.** Before and after, from recordings: [APPROACH.md](docs/whiskerspilot/APPROACH.md#before-and-after).
+the start screen, chimes, pipeline and cloud archive. `146f568b5` of `whiskerspilot-release` followed at 13:27 UTC, with the same driving code. **First drive on 2026-12-29, 21 minutes: [measured](docs/whiskerspilot/RELEASE-MANIFEST.md#the-first-drive-measured).** Before and after, from recordings: [APPROACH.md](docs/whiskerspilot/APPROACH.md#before-and-after).
 **[RELEASE-MANIFEST.md](docs/whiskerspilot/RELEASE-MANIFEST.md)** has every branch with its state, its evidence and what is missing.
 
 - **Stops:** 13 of 13 complete on the video of two drives, 5 before; hardest braking 1.9 m/s² instead of 4.0. The car now also stops at the map's stop signs.
