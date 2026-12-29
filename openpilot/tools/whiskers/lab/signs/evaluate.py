@@ -266,6 +266,8 @@ def draft(drive: Drive) -> list[dict]:
 
 # *** the judgment ***
 
+EARLY = 220.0   # m ahead of the car, as far as the camera may see a light
+
 @dataclass
 class Found:
   """One place of the truth, and what became of it"""
@@ -294,6 +296,7 @@ class False_:
   hardest: float
   seconds: float
   ids: set[int]
+  early: float | None = None  # the second of a light that wasn't green and lies farther on: it saw that one, but too near. It still counts as false
 
 
 def judge(drive: Drive, truth: list[dict], settings: Settings) -> tuple[list[Found], list[False_], dict]:
@@ -343,7 +346,9 @@ def judge(drive: Drive, truth: list[dict], settings: Settings) -> tuple[list[Fou
           wrong[-1].ids.add(now.stop)
           wrong[-1].hardest, wrong[-1].seconds = min(wrong[-1].hardest, now.want), now.second - wrong[-1].second
         else:
-          wrong.append(False_(now.second, stop.kind if stop else "?", stop.why if stop else "?", now.want, 0.0, {now.stop}))
+          early = next((t.second for t in things if stop is not None and t.kind == "signal" == stop.kind and t.lamp in ("red", "changes") and
+                        stop.place < t.place < now.at + EARLY), None)
+          wrong.append(False_(now.second, stop.kind if stop else "?", stop.why if stop else "?", now.want, 0.0, {now.stop}, early))
   return things, wrong, {"seconds": seconds, "meters": meters}
 
 
@@ -564,7 +569,7 @@ def main() -> int:
         if must:
           totals[t.kind] += 1
           # one that this setting brakes for, and known early enough for how hard it may brake there
-          hardest = seen_stops.HARDEST if t.on_map and t.camera_from is not None else seen_stops.ALONE
+          hardest = seen_stops.HARDEST if t.camera_from is not None else seen_stops.ALONE
           good = t.stop_from is not None and t.need is not None and t.need <= hardest and (SETTINGS[title].level > 1 or t.on_map)
           totals[t.kind + " in time"] += good
           totals[t.kind + " seen"] += t.camera_from is not None
@@ -573,12 +578,15 @@ def main() -> int:
               dict(t.lamps) or "")
       for w in wrong:
         totals["false"] += 1
-        print(f"  {file.name[:8]} {w.second:6.0f} s FALSE for {w.seconds:.1f} s, up to {w.hardest:.1f} m/s^2: {w.kind}, {w.why}")
+        totals["early"] += w.early is not None
+        there = "" if w.early is None else f", too near: the light is at {w.early:.0f} s"
+        print(f"  {file.name[:8]} {w.second:6.0f} s FALSE for {w.seconds:.1f} s, up to {w.hardest:.1f} m/s^2: {w.kind}, {w.why}{there}")
       report[title].append({"drive": file.stem, **driven, "things": [{**vars(t), "lamps": dict(t.lamps)} for t in things],
                             "false": [{**vars(w), "ids": sorted(w.ids)} for w in wrong]})
     hours, miles = totals["seconds"] / 3600, totals["meters"] / MILE
     signs, lights = (f"{totals[kind + ' in time']} of {totals[kind]}" for kind in KINDS)
-    print(f"  {hours:.2f} hours, {miles:.1f} miles. Stop signs in time {signs}, red lights {lights}, false stops {totals['false']}")
+    false = f"false stops {totals['false']}" + (f", {totals['early']} of them for a light that is there but farther on" if totals["early"] else "")
+    print(f"  {hours:.2f} hours, {miles:.1f} miles. Stop signs in time {signs}, red lights {lights}, {false}")
   if args.json:
     args.json.write_text(json.dumps(report, indent=1, default=float))
   return 0
