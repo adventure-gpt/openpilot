@@ -44,6 +44,7 @@ class Ahead:
   on_route: bool
   road_name: str
   source: str
+  reach: float = 0.0
 
 
 class RouteAhead:
@@ -157,7 +158,7 @@ class MapInfo:
         curves = [road_ahead.Curve(c.start - here, c.end - here, c.radius, c.heading, c.advisory) for c in self.route.curves
                   if c.end > here and c.start < here + road_ahead.HORIZON]
         return Ahead(limit, following, distance, road_ahead.stops_on(self.route.pieces, here), curves[:road_ahead.MAX_CURVES], True, name,
-                     details.path.name)
+                     details.path.name, min(max(float(tracker.distance[-1]) - here, 0.0), road_ahead.HORIZON))
 
     if at is None:
       return None
@@ -166,7 +167,8 @@ class MapInfo:
     line, distances = road_ahead.line_of(pieces)
     found = road_ahead.with_advisories(road_ahead.find_curves(line, distances), pieces)
     curves = [road_ahead.Curve(c.start - moved, c.end - moved, c.radius, c.heading, c.advisory) for c in found if c.end > moved]
-    return Ahead(limit, following, distance, road_ahead.stops_on(pieces, moved), curves[:road_ahead.MAX_CURVES], False, name, details.path.name)
+    return Ahead(limit, following, distance, road_ahead.stops_on(pieces, moved), curves[:road_ahead.MAX_CURVES], False, name, details.path.name,
+                 min(max(pieces[-1].end - moved, 0.0), road_ahead.HORIZON))
 
   def close(self) -> None:
     if self.details is not None:
@@ -182,10 +184,11 @@ def message(ahead: Ahead | None):
   info = msg.whiskersMapInfo
   # float(): capnp doesn't take NumPy's numbers
   info.speedLimit, info.nextSpeedLimit, info.nextSpeedLimitDistance = float(ahead.speed_limit), float(ahead.next_limit), float(ahead.next_distance)
-  info.stops = [{'distance': float(s.distance), 'kind': md.KINDS[s.kind], 'facesUs': bool(s.faces_us)} for s in ahead.stops]
+  info.stops = [{'distance': float(s.distance), 'kind': md.KINDS[s.kind], 'facesUs': bool(s.faces_us), 'basis': md.BASES[s.basis],
+                 'roadEnds': bool(s.road_ends)} for s in ahead.stops]
   info.curves = [{'start': float(c.start), 'end': float(c.end), 'radius': float(c.radius), 'heading': float(c.heading),
                   'advisorySpeed': float(c.advisory)} for c in ahead.curves]
-  info.onRoute, info.roadName, info.source = ahead.on_route, ahead.road_name, ahead.source
+  info.onRoute, info.roadName, info.source, info.reach = ahead.on_route, ahead.road_name, ahead.source, float(ahead.reach)
   return msg
 
 

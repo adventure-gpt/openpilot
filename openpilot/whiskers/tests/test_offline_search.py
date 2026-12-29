@@ -22,8 +22,8 @@ def make(folder: Path) -> None:
   build = builder.Builder()
   build.add(("way", [1, 2], [(-89.66, 39.79), (-89.53, 39.85)], {"highway": "residential"}))
   for number, street, city, state, postcode, lat, lon in HOUSES:
-    build.addresses.append((lat, lon, {"addr:housenumber": number, "addr:street": street, "addr:city": city, "addr:state": state,
-                                       "addr:postcode": postcode}))
+    build.add_address(lat, lon, {"addr:housenumber": number, "addr:street": street, "addr:city": city, "addr:state": state,
+                                 "addr:postcode": postcode})
   build.write(folder / ("town" + md.SUFFIX))
 
 

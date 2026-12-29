@@ -280,6 +280,9 @@ thing per drive, or nobody can tell what did it.
 - [ ] The summary on the home screen after a drive fits what happened.
 - [ ] With a map details file ([MAP-DETAILS.md](MAP-DETAILS.md)): the speed limit fits the signs, and "Stop Ahead" comes when you approach a stop sign too
       fast. It is silent where the map has no sign: never wait for it.
+- [ ] A route that takes a road cutting the corner next to an intersection: the map on the screen shows the route on it ("Keep left" or "Keep right"),
+      not through the middle. **Use Bypass Lanes at Intersections** turns it off.
+- [ ] With a Mapbox token: the arrival time follows the traffic. With the phone's hotspot off, a new destination still gets a route from the 3X's own router.
 
 **New since the first drives, and on: how the car stops, takes curves and follows.** Foot over the brake for all of it. More in [APPROACH.md](APPROACH.md):
 

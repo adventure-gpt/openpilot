@@ -115,7 +115,8 @@ class RoadD:
       return None
     try:
       if self.map is None:
-        archive, name = open_tiles()
+        # OpenStreetMap only: a lane change to the left without a nudge rests on this, and how Mapbox marks one-way roads hasn't been checked for it
+        archive, name = open_tiles(osm_only=True)
         self.map = RoadMap(archive)
         cloudlog.warning(f"roadd: map tiles from {name}")
       ahead = traveled_since_fix(sm, source) + LOOK_AHEAD_SECONDS * gps.speed

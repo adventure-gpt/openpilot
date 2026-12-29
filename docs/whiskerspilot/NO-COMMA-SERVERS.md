@@ -82,6 +82,7 @@ Unchanged: driving, search, directions from Mapbox or OpenStreetMap, the phone p
 | GitHub | Checking for and downloading updates; your public SSH key when you enter your user name |
 | Hugging Face | The driving model files, as part of an installation or update. It is where comma publishes them; no account. |
 | Mapbox, or OpenStreetMap's Valhalla, Photon and Nominatim | Searches and routes: your position and destination |
+| Mapbox, with your own token | Live traffic every 4 minutes of a trip: your position and destination. Map tiles where the offline map ends: which part of the map |
 | Time servers | Setting the clock (operating system) |
 | Your SIM's carrier | Adding, switching or deleting an eSIM, only when you do that in Settings, Network, eSIM |
 

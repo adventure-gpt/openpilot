@@ -13,7 +13,7 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers import large_text
 from openpilot.selfdrive.ui.whiskers.map_view import MapView, disc_triangles, pack, stroke_triangles
 from openpilot.selfdrive.ui.whiskers.nav_text import (READY_FOR_ROUTE, display_text, format_arrival, format_distance, format_duration,
-                                                      instruction_title, route_use_status, steers, turn_note)
+                                                      instruction_title, route_use_status, steers, traffic_note, turn_note)
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment, TextAlignmentVertical, gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -177,10 +177,10 @@ class NavigationPanel(Widget):
     return turn_note(sm['whiskersNavState'], sm.alive['whiskersNavState'] and sm.valid['whiskersNavState'], sm['navInstruction'].maneuverDistance)
 
   def _note(self) -> str:
-    """One line under the next maneuver: a turn to steer yourself goes before roadwork and weather."""
+    """One line under the next maneuver: a turn to steer yourself goes before roadwork and weather, and those before traffic."""
     sm = ui_state.sm
     return self._turn_note() or panel_note(sm['whiskersRoadConditions'], sm.alive['whiskersRoadConditions'] and sm.valid['whiskersRoadConditions'],
-                                           ui_state.is_metric)
+                                           ui_state.is_metric) or traffic_note(sm['navInstruction'])
 
   def _draw_map(self, rect: rl.Rectangle):
     pose = self.pose.at(self.clock())

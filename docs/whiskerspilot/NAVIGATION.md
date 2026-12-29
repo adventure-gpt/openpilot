@@ -14,14 +14,45 @@ Typing on the 3X is only possible while the car is stopped. The destination is f
 | Part | Default | Alternatives |
 |---|---|---|
 | Search | Mapbox if a token is set, then Photon, then Nominatim (OpenStreetMap, no account) | Typed coordinates need nothing; addresses in the [map details file](MAP-DETAILS.md) |
-| Routes | Mapbox if a token is set, then Valhalla (OpenStreetMap, no account) | Your own Valhalla server, set as **Route Server** |
-| Map | A `.pmtiles` file on the device, then a URL if one is set | See below |
+| Routes | Mapbox if a token is set, then Valhalla (OpenStreetMap, no account): your server, the 3X itself, the public one | **Route Provider** |
+| Map | A `.pmtiles` file on the device, then a URL if one is set. Where that ends, Mapbox if a token is set | See below |
+| Live traffic | Mapbox if a token is set | **Live Traffic**: Off, On, Reroute |
 
 Your position and destination are sent to whichever route and search service is used. The public OpenStreetMap
 servers are free and fair-use. They have no live traffic; Mapbox does.
 
-**Without a map file there is no route following**: the route model needs the map. Until you put one on the device there are
+**Without a map there is no route following**: the route model needs it. Until there is a map file, a URL or a Mapbox token there are
 directions, but no map. Upstream's source, comma's hosted map, isn't used.
+
+## The free map and Mapbox together
+
+Both are used, each for what it is better at, and either one works without the other:
+
+| | With a connection | Without one |
+|---|---|---|
+| Routes | Mapbox, with traffic. If it fails: your server, the 3X itself, the public Valhalla | The router on the 3X |
+| Map | The file on the 3X. Mapbox where it ends | The file on the 3X, and Mapbox's tiles from the last 30 days |
+| Search | Mapbox: businesses too | Addresses from the details file |
+| Arrival time | Corrected every 4 minutes for today's traffic | From when the route was made |
+
+- **Route Provider** (Settings, Whiskers, Navigation): **Auto** is the order above. **Mapbox** is the same today. **Valhalla** asks only your route server and the 3X.
+  **Offline** asks nobody but the 3X. With Valhalla or Offline, live traffic and Mapbox's map are off too: both would tell Mapbox where the trip goes. Searching for
+  a place still asks the search services.
+- **Live Traffic** (On). Mapbox is asked every 4 minutes, and 45 seconds after a route from elsewhere, how long the rest of the same way takes. The panel
+  and the phone page say when it is at least 3 minutes and a tenth longer than usual. **Reroute** also takes another way that saves that much, but not within
+  500 m of a turn and never instead of a way you chose in the preview or usually take. It is off because a route that changes by itself has not been tried in the car.
+- **Use Bypass Lanes at Intersections** (on). Next to some intersections a short link road takes one of the turns. It is on the map, but routers charge for using a
+  link, so Mapbox and Valhalla can both send the route through the middle, where hardly anybody who turns there drives, and the route model gets a picture of a
+  turn that the road doesn't have. With a [details file](MAP-DETAILS.md), `navd` finds such a link and asks the same router for the same route over it. One-way roads and
+  forbidden turns stay the router's business. The result is only taken when it is no longer, at most 15 seconds slower by the router's own count, and the same
+  everywhere else. It is uncommon: on 40 random trips between towns with Mapbox, 2,672 km with 236 turns, one such link was left out. At a real intersection where
+  every router leaves it out, both of its turns now use it, with Mapbox, the public Valhalla and the 3X's own router, and the other ten ways through stay as they were.
+- **Mapbox's map** is drawn by the same code as the offline one. Along five routes in cities, on highways and in the country, 200 pictures from both had a median 97 to
+  98% of their road surface in common (at worst 76%, where one of them has a driveway more). Tiles are kept for 30 days, at most 64 MB. If one can't be fetched the
+  offline map goes on, and mapsd never waits for the network. **Mapbox's Map Where Yours Ends** (on) turns it off.
+- **The check behind lane changes to the left** (is this road one-way?) uses OpenStreetMap's map only, never Mapbox's.
+- What Mapbox calls 3D Lanes, Autopilot Map and ADAS data is only sold to companies by contract. With an ordinary token there are lanes before turns, speed limits,
+  congestion and closed roads, which is what is used here.
 
 ## Offline maps
 
@@ -33,7 +64,8 @@ python openpilot/tools/whiskers/maps.py install home.pmtiles --host <3X address>
 ```
 
 A 60 km radius around a city is about 95 MB and 150 km about 340 MB. The newest file in
-`/data/media/0/navigation` is used automatically. Routes still need the internet. Speed limits, stop signs and address search need a second file, see [MAP-DETAILS.md](MAP-DETAILS.md).
+`/data/media/0/navigation` is used automatically. Speed limits, stop signs, bypass lanes and address search need a second file, and routes without a connection a
+router: [OFFLINE-MAPS.md](OFFLINE-MAPS.md) makes all three for a whole region.
 
 ## Mapbox (optional)
 
@@ -48,9 +80,11 @@ Over SSH, for example `echo -n "pk.abc" > /data/params/d/MapboxToken`:
 | Param | Values |
 |---|---|
 | `MapboxToken` | A Mapbox public token |
-| `NavRoutingProvider` | `auto`, `mapbox`, `valhalla` |
+| `NavRoutingProvider` | `auto`, `mapbox`, `valhalla`, `offline` |
 | `NavValhallaUrl` | Your server, default `https://valhalla1.openstreetmap.de` |
-| `NavTilesSource` | `auto`, `local`, `http` |
+| `NavTilesSource` | `auto`, `local`, `http`, `mapbox` |
+| `WhiskersLiveTraffic` | `off`, `time`, `reroute` |
+| `WhiskersBypassLanes`, `WhiskersMapboxMap` | `1`, `0` |
 | `NavTilesUrl`, `NavTilesPath` | A PMTiles URL or file |
 | `NavGeocoder` | `auto`, `mapbox`, `photon`, `nominatim` |
 | `WhiskersDrivingModel` | `auto`, `stock`, `knav`, `knav_memory`, `knav_steer`: see [ROUTE-MODELS.md](ROUTE-MODELS.md) |

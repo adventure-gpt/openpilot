@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+import time
+from dataclasses import replace
+
 import numpy as np
 
 import openpilot.cereal.messaging as messaging
@@ -7,11 +10,12 @@ from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source, traveled_since_fix
 from openpilot.selfdrive.navigation.lane_guides import RouteLanes
-from openpilot.selfdrive.navigation.providers import (RouteRequest, RoutingError, make_providers, mapbox_token,
+from openpilot.selfdrive.navigation.live_traffic import CLEAR_OF_TURN, MIN_LEFT, LiveTraffic, Traffic, typical_of
+from openpilot.selfdrive.navigation.providers import (MapboxDirections, RouteRequest, RoutingError, make_providers, mapbox_token,
                                                       param_str)
-from openpilot.selfdrive.navigation.route import along_path, local_meters
+from openpilot.selfdrive.navigation.route import along_path, cumulative_distance, local_meters
 from openpilot.selfdrive.navigation.tight_turns import CarShape, RouteTurns, angle_limit
-from openpilot.selfdrive.navigation import usual_routes
+from openpilot.selfdrive.navigation import bypass, usual_routes
 from openpilot.whiskers import features
 
 REROUTE_DISTANCE = 25
@@ -85,6 +89,9 @@ class RouteEngine:
     self.mapbox_token = mapbox_token(self.params)
     self.provider: str | None = None
     self.status: dict | None = None
+    self.live_traffic = LiveTraffic()
+    self.drivers_way = False  # the route is a way that the driver chose or usually takes: no faster one replaces it
+    self.off_route = 0.0  # meters
 
   def update(self):
     self.sm.update(0)
@@ -101,6 +108,7 @@ class RouteEngine:
     try:
       self.recompute_route(gps_ok=source is not None)
       self.send_instruction()
+      self.update_traffic()
     except Exception:
       cloudlog.exception("navd.failed_to_compute")
     # mapsd dedupes repeats, so a periodic resend is how a restarted mapsd gets the route
@@ -162,14 +170,20 @@ class RouteEngine:
     errors = []
     for provider in providers:
       try:
+        asked = replace(request, via=chosen)
         try:
-          steps = provider.route(RouteRequest(request.origin, request.destination, request.bearing, request.language, via=chosen) if chosen else request)
+          steps = provider.route(asked)
         except RoutingError:
           if not chosen:
             raise
-          steps = provider.route(request)
+          asked = request
+          steps = provider.route(asked)
+        drivers_way, usual = bool(asked.via) or (first and self.via is not None), steps
         if first and self.via is None and features.on(self.params, "WhiskersUsualRoutes"):  # an empty list: the router's own was chosen
-          steps = usual_routes.prefer(provider, request, steps)
+          usual = usual_routes.prefer(provider, request, steps)
+          drivers_way = usual is not steps
+        # a usual way has points of its own that only usual_routes knows
+        steps = self.improve_route(provider, asked, steps) if usual is steps else usual
       except RoutingError as e:
         cloudlog.event("route request failed", provider=provider.name, error=str(e))
         errors.append(str(e))
@@ -178,19 +192,74 @@ class RouteEngine:
         cloudlog.exception(f"route request failed ({provider.name})")
         errors.append(f"{provider.name}: unexpected error")
         continue
-      self.route = steps
-      self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
-      self.route_lanes = RouteLanes(self.route, self.route_geometry)
-      self.route_turns = RouteTurns(self.route, self.route_geometry, CarShape.read(self.params))
-      self.step_idx = 0
       self.routed_for = (destination, str(self.via))
-      self.provider = provider.name
-      self.set_status("routing", errors)
+      self.drivers_way = drivers_way
+      self.use_route(steps, provider.name, errors)
       return
 
     cloudlog.warning("failed to get route")
     self.clear_route()
     self.set_status("error", errors or ["no routing provider available"])
+
+  def improve_route(self, provider, request: RouteRequest, steps: list[dict]) -> list[dict]:
+    return bypass.improve(provider, request, steps) if features.on(self.params, "WhiskersBypassLanes") else steps
+
+  def use_route(self, steps: list[dict], provider: str, errors: list[str]):
+    self.route = steps
+    self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
+    self.route_lanes = RouteLanes(self.route, self.route_geometry)
+    self.route_turns = RouteTurns(self.route, self.route_geometry, CarShape.read(self.params))
+    self.step_idx = 0
+    self.off_route = 0.0
+    self.provider = provider
+    self.live_traffic.new_route(time.monotonic(), live=provider == MapboxDirections.name)
+    self.set_status("routing", errors)
+
+  def remaining(self, along: float) -> tuple[float, float, float]:
+    """(meters, seconds, seconds without today's traffic or 0) from `along` meters into the current step to the destination."""
+    assert self.route is not None and self.step_idx is not None
+    step, future = self.route[self.step_idx], self.route[self.step_idx + 1:]
+    part = 1.0 - along / max(step['distance'], 1)
+    meters, seconds = (step[key] * part + sum(s[key] for s in future) for key in ('distance', 'duration'))
+    return meters, seconds, typical_of([step, *future], part)
+
+  def update_traffic(self):
+    """WhiskersPilot: the arrival time in today's traffic, and a faster way if that is wanted. See live_traffic.py."""
+    wanted = features.value(self.params, "WhiskersLiveTraffic")
+    if self.step_idx is None or not self.mapbox_token or wanted == "off" or self.off_route > REROUTE_DISTANCE:
+      return
+    if (param_str(self.params, "NavRoutingProvider") or "auto") not in ("auto", "mapbox"):
+      return  # Mapbox isn't to be asked about this trip
+    assert self.route is not None and self.route_geometry is not None and self.last_position is not None and self.nav_destination is not None
+    geometry = self.route_geometry[self.step_idx]
+    along = along_path(geometry, self.last_position)[0]
+    if self.remaining(along)[1] < MIN_LEFT:
+      return
+
+    def question():
+      rest = geometry[cumulative_distance(geometry) > along]
+      ahead = np.concatenate([np.array([self.last_position]), rest, *self.route_geometry[self.step_idx + 1:]])
+      language = self.params.get('LanguageSetting')
+      request = RouteRequest(self.last_position, self.nav_destination, self.last_bearing, language.replace('main_', '') if language else None)
+      return MapboxDirections(self.mapbox_token), request, ahead
+
+    traffic = self.live_traffic.update(time.monotonic(), self.route, question, self.improve_route)
+    if traffic is not None:
+      self.use_traffic(traffic, along, wanted == "reroute")
+
+  def use_traffic(self, traffic: Traffic, along: float, reroute: bool):
+    assert self.route is not None and self.step_idx is not None
+    before = self.remaining(along)[1]
+    if before <= 0.0 or traffic.left <= 0.0:
+      return
+    if reroute and traffic.faster and not self.drivers_way and self.route[self.step_idx]['distance'] - along > CLEAR_OF_TURN:
+      cloudlog.event("live traffic: faster way taken", saves=round(traffic.saves))
+      self.use_route(traffic.faster, MapboxDirections.name, [])
+      return
+    for step in self.route[self.step_idx:]:
+      step['duration'] *= traffic.left / before
+      if traffic.typical > 0.0:
+        step['duration_typical'] = step['duration'] * traffic.typical / traffic.left
 
   def set_status(self, state: str, errors: list[str]):
     """NavStatus for the UI and the phone page, written only on change."""
@@ -213,6 +282,7 @@ class RouteEngine:
     assert self.route is not None and self.route_geometry is not None and self.last_position is not None
     step = self.route[self.step_idx]
     along_geometry, off_route = along_path(self.route_geometry[self.step_idx], self.last_position)
+    self.off_route = off_route
     distance_to_maneuver_along_geometry = step['distance'] - along_geometry
 
     # Banner instructions are for the following maneuver step, don't use empty last step
@@ -225,10 +295,8 @@ class RouteEngine:
     set_banner(msg.navInstruction, banner_step['bannerInstructions'], distance_to_maneuver_along_geometry)
 
     # Total remaining distance and time: the rest of this step, then every step after it
-    remaining = 1.0 - along_geometry / max(step['distance'], 1)
     future = self.route[self.step_idx + 1:]
-    msg.navInstruction.distanceRemaining = step['distance'] * remaining + sum(s['distance'] for s in future)
-    msg.navInstruction.timeRemaining = step['duration'] * remaining + sum(s['duration'] for s in future)
+    msg.navInstruction.distanceRemaining, msg.navInstruction.timeRemaining, msg.navInstruction.timeRemainingTypical = self.remaining(along_geometry)
 
     # WhiskersPilot: the upcoming maneuvers, for the UI's preview of what comes after the next one
     maneuvers = []
