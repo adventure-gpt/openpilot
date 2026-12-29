@@ -130,7 +130,7 @@ CALM_SPEED = 8.0         # m/s, below it the model is never questioned
 COAST = 0.15             # m/s^2 for each m/s too fast, up to the planner's 0.5
 
 # not dawdling
-FLOOR_PUSH = 0.4         # m/s^2 at most
+FLOOR_PUSH = ((2.5, 4.5), (0.4, 0.7))  # m/s, m/s^2: at most this, by how much is missing. After a stop sign with 35 mph set, 0.4 took 16 s from 24 to 30 mph
 FLOOR_GAIN = 0.25        # 1/s
 FLOOR_ENOUGH = 0.7       # m/s under it is close enough
 FLOOR_JERK = 0.4         # m/s^3 on, and twice that off. With a reason to be slow it is off at once
@@ -523,7 +523,8 @@ class Approach:
       self.clear_for = self.push = 0.0
       return None
     self.clear_for += self.dt
-    wanted = float(np.clip(FLOOR_GAIN * (min(target, from_here) - FLOOR_ENOUGH - w.v), 0.0, FLOOR_PUSH) * np.interp(self.feels, FLOOR_FADE, (0.0, 1.0)))
+    missing = min(target, from_here) - w.v
+    wanted = float(np.clip(FLOOR_GAIN * (missing - FLOOR_ENOUGH), 0.0, np.interp(missing, *FLOOR_PUSH)) * np.interp(self.feels, FLOOR_FADE, (0.0, 1.0)))
     if self.clear_for < FLOOR_CLEAR:
       return None
     self.push = float(np.clip(wanted, self.push - 2 * FLOOR_JERK * self.dt, self.push + FLOOR_JERK * self.dt))
