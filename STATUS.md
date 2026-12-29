@@ -38,7 +38,7 @@ the start screen, chimes, pipeline and cloud archive. Before and after, from rec
 **Driven on 2026-12-29** as `146f568b5`, 20.9 minutes: both stops complete and held until the gas. The light was "perfect", the stop sign "slow and a little too far back, but just barely". No braking
 without a reason. [The measurements](docs/whiskerspilot/APPROACH.md#the-drive-of-2026-12-29).
 
-**On `whiskerspilot-longfix` since then, not driven yet:** at stop signs 10.6 s of braking instead of 13.1 and 2.0 m further forward, the light unchanged; the 3X's position corrected for its age of
+**On `whiskerspilot-longfix` since then, not driven yet:** at that stop sign 11.3 s of braking instead of 13.1 and 1 m further forward, the light unchanged; the 3X's position corrected for its age of
 0.6 s; no stop at a yield where the model only slows down; Keep Up Speed at once after the gas pedal. **Next:** pushes before bends, and lanes with a low speed set.
 
 ## Links and video formats in WhiskersCloud, 2026-12-29 (live since 07:35 UTC, `233bad938`)
