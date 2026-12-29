@@ -78,6 +78,8 @@ class Row:
   off_yaw: float
   traffic: float
   row: int = -1
+  driver_brakes: float = 0.0   # how sure the model is that a driver would brake within 6 s...
+  driver_steers: float = 0.0   # ...and take the wheel
 
 
 @dataclass

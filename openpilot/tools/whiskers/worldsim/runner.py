@@ -422,7 +422,13 @@ def _row(t, s, d, ego: Ego, stack, thought, scene: Scene, pose: Pose, near: tupl
                float(lead.prob), float(lead.x[0]), float(lead.v[0]),
                bool(one.present), float(one.dRel) if one.present else math.inf, gap, gap_v, name, gap / closing if closing > 0.5 and gap > 0 else 99.0,
                d - j.CAR_WIDTH / 2 + left, right - d - j.CAR_WIDTH / 2, scene.track.lines_known(s), float(np.clip(1 - speeds.min() / max(ego.v, 1.0), 0, 1)),
-               str(model.meta.laneChangeState), off[1], off[2], scene.world.traffic(), getattr(scene.world, "j", frame))
+               str(model.meta.laneChangeState), off[1], off[2], scene.world.traffic(), getattr(scene.world, "j", frame),
+               _soon(model.meta.disengagePredictions.brakeDisengageProbs), _soon(model.meta.disengagePredictions.steerOverrideProbs))
+
+
+def _soon(chances) -> float:
+  """Of the model's chances for 2, 4, 6, 8 and 10 s, the highest of the next 6 s."""
+  return max([float(x) for x in chances][:3], default=0.0)
 
 
 def _moments(rows: list[j.Row]) -> list[j.Event]:
