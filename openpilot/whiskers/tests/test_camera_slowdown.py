@@ -10,8 +10,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.tools.whiskers.lead_scenarios import Messages, sonata
 from openpilot.whiskers import camera_objects, slowdowns
-from openpilot.whiskers.camera_slowdown import AGREED, FAR, GENTLE, CameraSlowdown
-from openpilot.whiskers.early_slowdown import STALE
+from openpilot.whiskers.camera_slowdown import AGREED, FAR, GENTLE, STALE, CameraSlowdown
 
 V = 17.5       # m/s, 39 mph
 STEADY = 13.0  # and the car ahead at 29

@@ -29,7 +29,6 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import get_T
 from openpilot.selfdrive.controls.radard import RADAR_TO_CAMERA, match_vision_to_track
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.whiskers.approach import Approach, Settings, World
-from openpilot.whiskers.early_slowdown import STALE
 
 GENTLE = -1.2          # m/s^2
 FAR = 50.0             # m
@@ -38,6 +37,7 @@ JUMP = 8.0             # m between two frames: another car
 SURE = 0.5             # WhiskersPilot's camera has to be this sure that there is a car, as for radard
 SAME = 0.45, 2.0       # the car it was a frame ago stays it within this share of the distance, and this many m to the side
 SLOWING = 0.5          # m/s^2
+STALE = 0.3            # s, how old the camera's report may be next to the model's
 T = np.array(ModelConstants.T_IDXS)
 
 
