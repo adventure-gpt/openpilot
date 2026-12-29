@@ -22,7 +22,8 @@ model, planner and steering drive it. Verdicts, films, comparisons of two branch
 
 - **Works and is tested:** closed loop on generated roads (GitHub, about 3 minutes for 29 scenarios after the build) and on recorded drives (a Linux PC with the
   recordings), sweeps, comparisons, reports, tests in whiskers-ci. A real scene dreamed by comma's 4B world model on an 8 GB laptop card, 32 times slower than real time.
-- **Checked against reality:** 20 stretches that WhiskersPilot drove alone. Median: 0.8 mph off, 6 cm beside the real path.
+- **Checked against reality:** 20 stretches that WhiskersPilot drove alone. Median: 0.8 mph off, 6 cm beside the real path. With a route the route model steers in it, as
+  in the car: on the drive that had one its place in the lane is 8 cm off in the median, against 11 with the standard model.
 - **Results:** of 29 scenarios the version before passes 14, the installed one 17, and 25 when the driving model is swapped for one that sees everything. What still
   crashes: a stopped car at 55 mph, a car ahead that brakes to a stop, a crossing person. In all of them the driving model sees too late, or takes a standing car
   for a moving one. It does that with real pictures as well, when real approaches are played at twice the speed.

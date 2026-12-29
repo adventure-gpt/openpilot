@@ -28,7 +28,8 @@ The second line drives **another branch's software** with this simulator, for a 
 
 | Part | What it is |
 |---|---|
-| Driving model | The shipped ONNX file, or another one with `--model`: `knav`, `knav-steer`, `knav-memory` or a path. The same file, bit for bit, as on the device |
+| Driving model | The shipped ONNX file, bit for bit as on the device: the standard one, or the route model where a route is on. `--model` takes another one: `stock`, `knav`, `knav-steer`, `knav-memory` or a path |
+| The route | A recorded drive has one where it had one then, with the next turn that the model was told of. `--route` puts one on a generated road, `--no-route` takes it away. mapsd's own code draws the map, but only this road: no side streets, no tiles, no network |
 | modeld's glue, radard, plannerd's planner, controlsd | This checkout's own classes with real messages between them, one step at a time in one process. Another branch is tested by running this in it |
 | Settings | This version's defaults, as manager writes them on a new device. `--set WhiskersStrongBraking=0` changes one |
 | Pictures | On a recorded drive the real video, moved to where the simulated car is. On a generated road a drawing. With `--world-model` a dream |
@@ -56,7 +57,7 @@ verdicts and the same impact speeds, to 1 mph.
 
 `value@time,value@time` is a line through those points, with times from when WhiskersPilot takes over. `when=40` starts it once the car is 40 m away. For the
 road there are `--road curves` or `--road 300:0,200:-250` (meters:radius, left is negative), `--look day|dusk|fog`, `--lanes ours+oncoming`, `--lane-width` and `--shoulder`; for the start
-`--speed`, `--offset` and `--heading`; for the rest `--radar` (the car's radar reports objects) and `--no-map`. `--expect` asks for more than not crashing:
+`--speed`, `--offset` and `--heading`; for the rest `--radar` (the car's radar reports objects), `--route` (navigation is on) and `--no-map`. `--expect` asks for more than not crashing:
 `keeps-speed`, `changes-lane`, `gentle`, `stops-behind`, `goes-around`, `stops-as-recorded`.
 
 A file of scenarios looks like `openpilot/tools/whiskers/worldsim/suite.toml`; run it with `suite my.toml`.
@@ -155,6 +156,13 @@ and 2 worse. Both that got worse are stops: one stood 39 m too early, the other 
 **What it has already found:** Stay Between the Lines keeps the car from going around parked cars and cyclists. 126 runs with the setting on and off led to a proposal
 on the branch `whiskerspilot-guardgap`, in its `LANE-GUARD.md`.
 
+**With a route on, keep Stay Between the Lines on.** The route model steers then, and it has less in reserve than the standard one. On the real pictures of the drive with a route,
+started 40 cm beside the middle and with a steady push of 0.1 to 0.2 m/s² to the side, its swings grew in 11 of 16 runs without the guard and in 1 of 16 with it. The standard
+model settled in all 16 without it. The real drive showed no such swings.
+
+**Your roads are narrower than the built-in ones.** The driving model reads the lanes of two drives as 3.05 and 3.2 m wide, and it reads a drawn lane of 3.6 m as 3.3, so
+they are about 3.0 to 3.4 m. The built-in scenarios have 3.6 m. For anything beside the car add `lane_width=3.2,3.4 shoulder=0.8` to a sweep.
+
 
 ## How far to believe it
 
@@ -171,6 +179,18 @@ each, on real drives:
 Part of that is the software: the real drives had an older version. The driving model's answers to the same video agree with those of the real `modeld` (correlation
 0.993 to 0.998).
 
+**Where in the lane it drives**, on all 116 stretches of 16 s that WhiskersPilot drove alone on two drives, from 4 s after the start, against the lines that the real drive saw:
+
+| | Differs by, median | 90% are between | Correlation |
+|---|---|---|---|
+| Drive without a route, standard model | 5 cm | -15 and +12 cm | 0.90 |
+| Drive with a route, route model | 8 cm | -31 and +15 cm | 0.70 |
+| The same drive with the wrong model, the standard one | 11 cm | -44 and +27 cm | 0.49 |
+
+So which model steers matters more than anything else here. A map that is 0.6 s late, as on that drive, changes nothing, and without a map the route model does nearly the
+same (0.69). **It is still too well-behaved on that drive:** the real car was within 20 cm of a line 13% of the time, the simulated one 7%. How much it swings is about
+right: by 9 cm to each side in the median, with a period of 3 to 8 s, and by 8 cm in the simulator.
+
 **With things added** nobody has compared it with reality: we have no recording of a crash.
 
 
@@ -178,6 +198,10 @@ Part of that is the software: the real drives had an older version. The driving 
   map knows (`map=yes`) and real stops on your drives.
 - **Drawn cars are seen, but not as real ones are.** Their distance comes out 5 to 19% too far, and on a recorded road one that stands is recognized as standing
   15 m later than a real one. So a crash here is a warning, and a narrow pass isn't proof.
+- **On drawn roads the route model weaves more than on real ones.** Started 40 cm beside the middle, from 50 mph up it goes on swinging by 0.3 to 0.6 m to each side,
+  and with wind it sometimes leaves the lane, even with Stay Between the Lines. On real pictures played at 55 mph it settles, with the same wind and as well as the
+  standard model, which settles on both. So judge the route model's steering on recorded drives (`speed=55mph` plays them faster), and use generated roads with `--route`
+  only to compare two versions.
 - **A recorded road is only right near the recorded path.** Beyond 1.5 m beside it a run is in doubt, beyond 2.5 m the picture is worthless.
 - **Recorded traffic can't react.** It drives as it did, wherever the simulated car is. Use `windows` for places without any.
 - The simulated car doesn't roll or dive, and grip is always dry.
