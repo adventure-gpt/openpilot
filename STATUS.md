@@ -84,7 +84,7 @@ merged there only:
 
 Every idea in [IDEAS.md](docs/whiskerspilot/IDEAS.md#what-became-of-each-idea), WhiskersCloud, the eSIM page, the fork survey and its ports, and upstream of
 2026-12-23. Six ideas are not finished: two need a change to panda that is the operator's to decide, and four need his drives or long training runs and are
-only prepared. **None of it has been in a car.** Every feature has its own switch; [FEATURES.md](docs/whiskerspilot/FEATURES.md) has all 62 with their defaults. What
+only prepared. **None of it has been in a car.** Every feature has its own switch; [FEATURES.md](docs/whiskerspilot/FEATURES.md) has all 66 with their defaults. What
 only shows or says something is mostly on. What newly changes how the car drives or listens is off, except for the operator's choices of 2026-12-24: Stronger
 Emergency Braking, Smoother Stops and Relaxed Follows Farther are on, and drives go to his own cloud.
 
