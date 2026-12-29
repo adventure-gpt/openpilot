@@ -623,7 +623,8 @@ class Desktop(Part):
         self.look(page, f"desktop_long_name_{width}", LONG_NAME)
         self.expect(page.run("(() => { const h = document.querySelector('.crumbs .heading').getBoundingClientRect(), " +
                              "a = document.querySelector('.columns .actions').getBoundingClientRect(); " +
-                             "const d = document.querySelector('.crumbs .soft'); return h.right <= a.left && h.height < 60 && d.scrollWidth <= d.clientWidth; })()"),
+                             "const d = document.querySelector('.crumbs .soft'); " +
+                             "return h.right <= a.left && h.height < 60 && d.scrollWidth <= d.clientWidth; })()"),
                     f"a long name runs into the buttons or takes the date's room at {width}")
         for name, text in (("status", "Settings backups"), ("account", "Sign out everywhere")):
           page.show_as_is(f"{SITE}/#/{name}")
