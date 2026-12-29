@@ -74,7 +74,8 @@ class TestSpelling(SearchTestCase):
     for query in ("3 Larkspur Lane", "3 larkspur ln, springfield il"):
       assert self.find(query, near) == []
       road, = offline_search.roads_near(query, near, self.folder)
-      assert road.name == "Larkspur Lane" and road.note.startswith("the map has the road, but no number 3") and ("which town" in road.note) is ("springfield" in query) and abs(road.latitude - 39.705) < 0.006
+      assert road.name == "Larkspur Lane" and road.note.startswith("the map has the road, but no number 3")
+      assert ("which town" in road.note) is ("springfield" in query) and abs(road.latitude - 39.705) < 0.006
     for query, where in (("3 Larkspur Lane", (41.0, -89.70)), ("3 Lark Lane", near), ("3 Lane", near), ("3", near)):
       assert offline_search.roads_near(query, where, self.folder) == [], query
 

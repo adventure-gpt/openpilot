@@ -177,7 +177,8 @@ def roads_near(query: str, near: tuple[float, float], folder: Path | None = None
           more = typed - set(names[key])
           if more and town and not any(alike(w, t) for w in more for t in address.words(town)):
             continue  # a road of that name in another town
-          place = -len(names[key]), bool(more) and not town, away, details.db.execute("SELECT name FROM name WHERE id = ?", (key,)).fetchone()[0], where, float(lat), float(lon)
+          name = details.db.execute("SELECT name FROM name WHERE id = ?", (key,)).fetchone()[0]
+          place = -len(names[key]), bool(more) and not town, away, name, where, float(lat), float(lon)
           index = ' '.join(names[key]), town
           best[index] = min(best.get(index, place), place)
       finally:
