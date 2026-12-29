@@ -149,7 +149,7 @@ def constants(settings: dict[str, Any]):
         continue
       place, _, name = key.rpartition(".")
       try:
-        module = importlib.import_module(f"openpilot.{place}")
+        module = importlib.import_module(f"{__name__.partition('.')[0]}.{place}")
         old = getattr(module, name)
       except (ImportError, AttributeError) as e:
         raise ValueError(f"no constant called {key}") from e
