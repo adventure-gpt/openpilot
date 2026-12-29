@@ -112,7 +112,7 @@ class Browser:
     if iphone:
       wanted |= {"platformName": "iOS", "safari:useSimulator": True, "safari:deviceUDID": self.start_iphone()}
     self.driver = subprocess.Popen(["safaridriver", "-p", str(DRIVER)])
-    self.session = ""
+    self.session, unopened = "", 0
     for i in range(60):  # the driver itself takes minutes on a Mac that is busy with a simulator
       time.sleep(3)
       try:
@@ -120,7 +120,8 @@ class Browser:
         break
       except (OSError, RuntimeError) as e:
         print(f"no browser yet: {e}", flush=True)
-        if i == 59 or self.driver.poll() is not None or (i > 5 and not isinstance(e, ConnectionRefusedError)):
+        unopened += not isinstance(e, ConnectionRefusedError)  # the driver answers, but its Safari doesn't: that has a few tries of its own
+        if i == 59 or self.driver.poll() is not None or unopened > 5:
           raise
 
   @staticmethod
@@ -133,6 +134,7 @@ class Browser:
     print(f"starting {name} with iOS {'.'.join(map(str, system))}", flush=True)
     began = time.monotonic()
     subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=600, stdout=subprocess.DEVNULL)
+    subprocess.run(["open", "-g", "-a", "Simulator", "--args", "-CurrentDeviceUDID", udid], check=False, timeout=120)  # safaridriver waits for its window too
     for _ in range(3):
       try:
         if subprocess.run(["xcrun", "simctl", "launch", udid, "com.apple.mobilesafari"], timeout=120, check=False).returncode == 0:
