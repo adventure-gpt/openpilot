@@ -208,6 +208,14 @@ class TestLights(unittest.TestCase):
     """Red for turning left, green for going on: nobody here can tell which one is ours"""
     self.assertEqual(Road([self.light(GREEN), self.light(RED, side=-3.0)]).drive(175).actions(), {"nothing"})
 
+  def test_red_for_a_turning_lane(self):
+    """The green one over our lane hangs behind the junction, 40 m farther than the turning lane's red: they don't count as one place"""
+    road = Road([Thing("signal", 260.0, side=0.5, up=5.5, height=1.05, lamps=GREEN), self.light(RED, side=-6.0)]).drive(195)
+    self.assertEqual(road.actions(), {"nothing"})
+    # but a red one over our lane does count, whatever the next junction shows
+    road = Road([Thing("signal", 260.0, side=0.5, up=5.5, height=1.05, lamps=GREEN), self.light(RED, side=0.5)]).drive(195)
+    self.assertIn("stop", road.actions())
+
   def test_brake_lights(self):
     self.assertNotIn("stop", Road([Thing("signal", 220.0, side=0.8, up=0.9, height=0.5, lamps=RED)]).drive(200).actions())
 

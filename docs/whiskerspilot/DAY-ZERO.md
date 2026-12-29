@@ -292,7 +292,9 @@ thing per drive, or nobody can tell what did it.
 5. **Are You There?**, then on an empty road **Stop if Nobody Answers**, with somebody watching the traffic behind. Don't answer the question: it asks, asks
    you to take over, then brakes gently to a stop in its lane. Any touch has to end it. The hazard lights stay off, so do this only where nobody follows.
 6. **Early Slowdown for Stopped Cars**, only once the radar is known to report objects. Note every slowdown that had no reason.
-7. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
+7. **Look for Signs and Lights**, for at least five drives by itself: it only shows and warns. **Stop for Signs and Red Lights** comes after that, set to
+   On Map, with nobody behind you: [ROAD-SIGNS.md](ROAD-SIGNS.md#what-only-the-car-can-answer).
+8. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
 
 **Work the Car's Own Cruise Control** has a [parked check](PANDA-OPTIONS.md#the-parked-check) of its own, before its first curve. **Keep Steering After
 Braking** can't be turned on yet: it waits until there are ten ordinary drives.

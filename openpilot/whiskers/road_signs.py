@@ -66,6 +66,8 @@ LIGHT_SHAPE = (0.2, 0.62)        # width to height: a light is a tall box
 LIGHT_SCORE, LIGHT_SCORE_MAP = 0.55, 0.45  # of the network, usually, before a red one counts
 LIGHT_SIDE = 9.0                 # m to either side of the car's path
 LIGHT_TOGETHER = 14.0            # m, lights this close together are for one junction
+OTHER_LANE = 3.0                 # m to the side: a red light may be for a turning lane, if a green one is nearer to our path and not more than
+SAME_JUNCTION = 60.0             # this much farther on. From afar the places of one junction's lights differ by that much
 
 MATCH = 16.0                     # m between the map's place and the camera's, and
 MATCH_SHARE = 0.25               # this much more for each meter ahead
@@ -599,6 +601,11 @@ class Stops:
       if line is not None:  # the lights may hang far behind a wide junction, and the map's point may be its middle: whichever comes first
         stop.place = min(place, line.place)
       self._judge_light(stop, group, at, time)
+      if stop.action == "stop":  # is it a turning lane's, with a green one over ours?
+        side = min(abs(t.beside) for t in group if t.lamp == "red")
+        if side > OTHER_LANE and any(t.lamp == "green" and abs(t.beside) < side and -20.0 < t.place - stop.place - LIGHT_TO_LINE < SAME_JUNCTION
+                                     for t in lights):
+          stop.action, stop.why = "nothing", "red for another lane"
       out.append(stop)
     for line in lines:
       out.append(Stop(self._number(-line.id), "signal", line.place, on_map=True, sure=line.sure, why="no light seen"))

@@ -60,10 +60,10 @@ def lamp_of(crop: np.ndarray) -> int:
 
 
 class Thing:
-  __slots__ = ("box", "ignore", "kind", "lamp")
+  __slots__ = ("box", "hard", "ignore", "kind", "lamp")
 
-  def __init__(self, kind: int, box, lamp: int = UNKNOWN, ignore: bool = False):
-    self.kind, self.box, self.lamp, self.ignore = kind, tuple(map(float, box)), lamp, ignore
+  def __init__(self, kind: int, box, lamp: int = UNKNOWN, ignore: bool = False, hard: bool = False):
+    self.kind, self.box, self.lamp, self.ignore, self.hard = kind, tuple(map(float, box)), lamp, ignore, hard
 
 
 def redness(crop: np.ndarray) -> float:
@@ -114,7 +114,7 @@ def drive_items(folder: Path, review: dict | None = None, without: Sequence[str]
     by_frame: dict[int, list[Thing]] = {int(p.stem): [] for p in (folder / boxes_file.stem).glob("*.jpg")}
     told = [(*row, said.get(str(n), ""), int(lamps[n]), float(reds[n])) for n, row in enumerate(rows.tolist())]
     told += [(frame, kind, 1.0, *box, word, UNKNOWN, 1.0) for frame, kind, word, *box in said.get("more", [])]
-    for frame, kind, score, x0, y0, x1, y1, word, lamp, red in told:
+    for n, (frame, kind, score, x0, y0, x1, y1, word, lamp, red) in enumerate(told):
       if int(frame) not in by_frame:
         continue
       if kind == 1 and red < 0 and not word and score > 0.3:
@@ -122,7 +122,8 @@ def drive_items(folder: Path, review: dict | None = None, without: Sequence[str]
         score = 0.0
       lamp = LAMPS.index(word) if word in LAMPS else lamp
       thing = NOT if word == "wrong" else 1 - int(kind)
-      by_frame[int(frame)].append(Thing(thing, (x0 - 4, y0, x1 - 4, y1), lamp, word == "unclear" or (score < SURE and not word)))  # the pictures start 4 in
+      by_frame[int(frame)].append(Thing(thing, (x0 - 4, y0, x1 - 4, y1), lamp, word == "unclear" or (score < SURE and not word),
+                                         thing == NOT and n >= len(rows)))  # the pictures start 4 in
     items += [(folder / boxes_file.stem / f"{frame:04d}.jpg", things) for frame, things in sorted(by_frame.items())]
   return items
 
@@ -167,11 +168,13 @@ class Pictures(Dataset):
     self.stops = [i for i, (_, b) in enumerate(public) if any(k == 0 and word in ("", "yes") for k, _, word in b)]
     self.nots = [i for i, (_, b) in enumerate(public) if any(word == "not" for _, _, word in b)]
     self.drives, self.own = drives, own_share
-    # for your own drives and for others': all pictures, and those with a stop sign, a light, something else that looks like one
+    # for your own drives and for others': all pictures, and those with a stop sign, a light, something else that looks like one, and
+    # something that an earlier network fell for
     self.pools = []
     for others in (False, True):
       mine = [i for i, (path, _) in enumerate(drives) if path.parent.name.startswith("comma10k") == others]
-      self.pools.append([mine] + [[i for i in mine if any(t.kind == kind and not t.ignore for t in drives[i][1])] for kind in (0, 1, NOT)])
+      self.pools.append([mine] + [[i for i in mine if any(t.kind == kind and not t.ignore for t in drives[i][1])] for kind in (0, 1, NOT)] +
+                        [[i for i in mine if any(t.hard for t in drives[i][1])]])
 
   def __len__(self) -> int:
     return self.length
@@ -276,10 +279,10 @@ class Pictures(Dataset):
   def _drive(self, rng) -> tuple[np.ndarray, list[Thing]] | None:
     own, others = self.pools
     pools = own if own[0] and (not others[0] or rng.random() < self.own) else others
-    kind = int(rng.choice(4, p=(0.3, 0.3, 0.28, 0.12)))  # nothing special, a stop sign, a light, something that looks like one
+    kind = int(rng.choice(5, p=(0.28, 0.28, 0.24, 0.08, 0.12)))  # nothing special, a stop sign, a light, something that looks like one, a hard one
     pool = pools[kind] or pools[0]
     path, things = self.drives[pool[int(rng.integers(len(pool)))]]
-    good = [t for t in things if not t.ignore and t.kind == (0, 0, 1, NOT)[kind]] if kind else []
+    good = [t for t in things if not t.ignore and t.kind == (0, 0, 1, NOT, NOT)[kind] and (kind < 4 or t.hard)] if kind else []
     anchor = good[int(rng.integers(len(good)))].box if good else None
     smaller = path.parent.name.startswith(("comma10ki", "comma10kw"))  # the lens sees wider, so everything is smaller
     scale = rng.uniform(math.log(0.85), math.log(2.4)) if smaller else rng.normal(0, 0.22)

@@ -34,7 +34,7 @@ import cv2
 import numpy as np
 
 from openpilot.tools.whiskers.lab import library
-from openpilot.tools.whiskers.lab.signs.data import SURE, UNKNOWN, lamp_of, redder
+from openpilot.tools.whiskers.lab.signs.data import UNKNOWN, lamp_of, redder
 from openpilot.whiskers.road_signs import KINDS, LAMPS, overlap
 
 TEACHER = "ustc-community/dfine-large-obj2coco-e25"
@@ -44,6 +44,7 @@ KEEP = 0.15               # of its score
 LONGEST = 1024            # pixels of a public picture
 WORDS = ("yes", "wrong", "unclear", *LAMPS)
 CROP, ACROSS, DOWN = 84, 8, 14
+TILE_SEEN = 98
 TEST_SHARE = 6            # one in so many of comma10k's devices is only for testing
 
 
@@ -294,7 +295,7 @@ def doubts(folder: Path, looks: Path | None, kind: int, everything: bool) -> Ite
     if looks is not None and (looks / f"{name}.npz").exists():
       rows = np.load(looks / f"{name}.npz")["rows"]
       mine = np.c_[rows[:, 0], 1 - rows[:, 1], rows[:, 2], rows[:, 7] + 4, rows[:, 8], rows[:, 9] + 4, rows[:, 10]].astype(np.float32)
-      mine = mine[(mine[:, 0] % STEP == 0) & (mine[:, 2] > KEEP)]
+      mine = mine[((mine[:, 0] % STEP == 0) | single) & (mine[:, 2] > KEEP)]
     seen = {(int(b[0]), int(b[1])): [] for b in mine}
     for b in mine:
       seen[(int(b[0]), int(b[1]))].append(b)
@@ -316,8 +317,8 @@ def doubts(folder: Path, looks: Path | None, kind: int, everything: bool) -> Ite
           continue
         met = [max((float(o[2]) for o in others.get((int(b[0]), int(b[1])), []) if overlap(b[3:], o[3:]) > 0.5), default=0.0) for b in mine_rows]
         other = max(met)
-        if source == "small" and (other > 0 or best < SURE):
-          continue  # the big one's turn has it
+        if source == "small" and (other > 0 or any(overlap(b[3:], m[3:]) > 0.5 and int(b[0]) == m[0] for m in said.get("more", []) for b in mine_rows)):
+          continue  # the big one's turn has it, or it was asked before
         agree = min(best, other) > 0.6
         if agree and not everything:
           continue
@@ -326,9 +327,35 @@ def doubts(folder: Path, looks: Path | None, kind: int, everything: bool) -> Ite
                "rows": [int(index[i]) for i in rows] if source == "big" else [], "boxes": [[float(x) for x in b] for b in mine_rows]}
 
 
+def grid(folder: Path, things: list[dict], out: Path) -> int:
+  """Things that were seen only once, 10 x 16 on a picture, each with its number"""
+  tiles = []
+  for number, thing in enumerate(things):
+    frame, _, _, x0, y0, x1, y1 = thing["boxes"][0]
+    picture = cv2.imread(str(folder / "frames" / thing["minute"] / f"{int(frame):04d}.jpg"), cv2.IMREAD_COLOR)
+    scale = TILE_SEEN / (max(x1 - x0, y1 - y0) * 2.2 + 6)
+    move = np.array([[scale, 0, TILE_SEEN / 2 - ((x0 + x1) / 2 - 4) * scale], [0, scale, TILE_SEEN / 2 - (y0 + y1) / 2 * scale]])
+    tile = cv2.warpAffine(picture, move, (TILE_SEEN, TILE_SEEN), flags=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
+    tile = np.clip((tile / 255.0) ** 0.75 * 255, 0, 255).astype(np.uint8)
+    cv2.rectangle(tile, (0, 0), (9 * len(str(number)) + 3, 14), (0, 0, 0), -1)
+    cv2.putText(tile, str(number), (2, 11), 0, 0.42, (0, 255, 255), 1, cv2.LINE_AA)
+    tiles.append(cv2.copyMakeBorder(tile, 0, 2, 0, 2, cv2.BORDER_CONSTANT))
+  per = 10 * 16
+  for n in range(0, len(tiles), per):
+    page = tiles[n:n + per]
+    page += [np.zeros_like(tiles[0])] * (-len(page) % 16)
+    cv2.imwrite(str(out / f"todo_{n // per}.jpg"), np.vstack([np.hstack(page[i:i + 16]) for i in range(0, len(page), 16)]))
+  return math.ceil(len(tiles) / per)
+
+
 def sheets(folder: Path, things: list[dict], out: Path) -> int:
-  """Up to 28 things on each picture, a row each: its number, then what it looked like, from far to near"""
+  """Up to 28 things on each picture, a row each: its number, then what it looked like, from far to near. Many more if they were seen only once"""
   strips, last, picture = [], None, None
+  out.mkdir(parents=True, exist_ok=True)
+  for old in out.glob("todo_*.jpg"):
+    old.unlink()
+  if things and all(len(t["boxes"]) == 1 for t in things):
+    return grid(folder, things, out)
   for number, thing in enumerate(things):
     boxes = thing["boxes"]
     strip = np.zeros((CROP, 150 + ACROSS * CROP, 3), np.uint8)
@@ -349,9 +376,6 @@ def sheets(folder: Path, things: list[dict], out: Path) -> int:
       crop = cv2.warpAffine(picture, move, (CROP, CROP), flags=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
       strip[:, 150 + slot * CROP:150 + (slot + 1) * CROP] = np.clip((crop / 255.0) ** 0.75 * 255, 0, 255)
     strips.append(strip)
-  out.mkdir(parents=True, exist_ok=True)
-  for old in out.glob("todo_*.jpg"):
-    old.unlink()
   per = 2 * DOWN
   for n in range(0, len(strips), per):
     page = strips[n:n + per] + [np.zeros_like(strips[0])] * (per - len(strips[n:n + per]))
@@ -407,6 +431,7 @@ def main() -> int:
   a.add_argument("--looks", type=Path, help="what watch.py found with the network of today")
   a.add_argument("--only", nargs="*", default=[], help="drives, by the start of their name")
   a.add_argument("--most", type=int, default=112)
+  a.add_argument("--small", action="store_true", help="only what the small network sees and the big one doesn't: its false ones, to learn from")
   a.add_argument("--all", action="store_true", help="also what both agree on")
   a = sub.add_parser("say")
   a.add_argument("words", nargs="+")
@@ -427,7 +452,7 @@ def main() -> int:
       print(file.stem, dict(Counter(LAMPS[n] if n != UNKNOWN else "?" for n in kept["lamps"][kept["boxes"][:, 1] == 0].tolist())), flush=True)
   elif args.what == "todo":
     things = [t for t in doubts(args.folder, args.looks, KINDS.index(args.kind), args.all)
-              if not args.only or t["minute"].startswith(tuple(args.only))]
+              if (not args.only or t["minute"].startswith(tuple(args.only))) and (t["source"] == "small" or not args.small)]
     things = sorted(things, key=lambda t: -t["worth"])[:args.most]
     (args.folder / "todo.json").write_text(json.dumps(things))
     pages = sheets(args.folder, things, args.folder / "sheets")
