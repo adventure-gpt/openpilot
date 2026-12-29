@@ -147,6 +147,9 @@ def _collect(use_3x: bool, say) -> None:
 
 def try_one(db: sqlite3.Connection, c: dict, minutes: float, where: str | None, say) -> dict | None:
   after, before = runner.commit_of(c["ref"]), trial.installed(db)
+  if after == before and not c.get("params"):
+    say(f"{c['ref']} is what the car has")
+    return None
   if tried(db, before, after, c.get("params") or {}):
     say(f"{c['ref']} was tried on these drives already")
     return None

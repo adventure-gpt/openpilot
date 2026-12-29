@@ -640,6 +640,27 @@ class TestWheel(Temporary):
     self.assertIn("--ticket late_brake-sign", accept[0])
     self.assertIn(DRIVE, evidence)
 
+  def test_nothing_to_try(self):
+    self.add_drive()
+    with mock.patch.object(runner, "commit_of", return_value=OLD), mock.patch.object(trial, "run", return_value={"id": 1}) as run:
+      self.assertIsNone(wheel.try_one(self.db, {"ref": "whiskerspilot"}, 60, None, lambda _: None))  # the car has it
+      self.assertFalse(run.called)
+      wheel.try_one(self.db, {"ref": "whiskerspilot", "params": {"WhiskersX": True}}, 60, None, lambda _: None)
+      self.assertTrue(run.called)
+
+  def test_every_night(self):
+    with (
+      mock.patch.object(commands.sys, "platform", "win32"),
+      mock.patch.object(commands, "HOME", self.tmp),
+      mock.patch.object(commands.subprocess, "run", return_value=mock.Mock(returncode=0)) as run,
+    ):
+      self.assertEqual(commands.main(["every-night", "--at", "03:15", "--no-3x"]), 0)
+    self.assertIn("-Daily -At '03:15'", run.call_args.args[0][-1])
+    program = (self.tmp / "every-night.pyw").read_text(encoding="utf-8")
+    compile(program, "every-night.pyw", "exec")
+    for word in ('"--wait"', '"--no-3x"', "DREAM_UNATTENDED", "BELOW_NORMAL"):
+      self.assertIn(word, program)
+
   def test_settings_on_the_command_line(self):
     self.assertEqual(commands.settings_of(["WhiskersX=1", "WhiskersY=0", "Z=time"]), {"WhiskersX": True, "WhiskersY": False, "Z": "time"})
     with self.assertRaises(SystemExit):

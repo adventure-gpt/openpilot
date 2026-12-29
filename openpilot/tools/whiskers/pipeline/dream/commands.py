@@ -1,7 +1,7 @@
 """pipeline dream ...: the flywheel's commands. docs/whiskerspilot/DREAM-DRIVE.md is the guide.
 
 run [--no-3x] [--no-trials] [--minutes 300]   one turn now: new drives in, scored, tickets, trials of the watched candidates, a report
-every-night [--at 02:30] | not-every-night    the same by itself (Windows). It waits while the game runs
+every-night [--at 02:30] [--no-3x]            the same by itself (Windows). It waits while the game runs. not-every-night ends it
 score [DRIVE] | drives | tickets | ticket ID  what is known
 rate DRIVE MINUTE:SECOND SAID [--by NAME]     say how a moment was, for the comfort profile
 state ID open|parked                          leave a ticket, or open it again
@@ -40,7 +40,7 @@ def settings_of(given: list[str]) -> dict:
   return out
 
 
-def schedule(at: str | None) -> int:
+def schedule(at: str | None, use_3x: bool = True) -> int:
   """A Windows task, with no administrator's rights. It runs with low priority, also later if the computer slept at that time."""
   if sys.platform != "win32":
     raise SystemExit("only on Windows")
@@ -52,7 +52,7 @@ def schedule(at: str | None) -> int:
   runner_file.write_text(
     f"""import os, subprocess, sys
 with open(r"{HOME / 'every-night.log'}", "w", encoding="utf-8") as log:
-  command = [r"{python / 'python.exe'}", "-W", "ignore", "-m", "openpilot.tools.whiskers.pipeline", "dream", "run", "--wait"]
+  command = [r"{python / 'python.exe'}", "-W", "ignore", "-m", "openpilot.tools.whiskers.pipeline", "dream", "run", "--wait"{"" if use_3x else ', "--no-3x"'}]
   sys.exit(subprocess.run(command, cwd=r"{hosts.REPO}", stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                           env=os.environ | {{"PYTHONPATH": r"{hosts.REPO}", "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1", "DREAM_UNATTENDED": "1"}},
                           creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS).returncode)
@@ -156,6 +156,7 @@ def main(argv: list[str]) -> int:
   c.add_argument("--on")
   c = sub.add_parser("every-night")
   c.add_argument("--at", default="02:30")
+  c.add_argument("--no-3x", action="store_true", help="only drives that the server has, so the 3X isn't asked")
   for name in ("not-every-night", "drives", "tickets", "trials", "profile", "status"):
     sub.add_parser(name)
   sub.add_parser("score").add_argument("drive", nargs="?")
@@ -196,7 +197,7 @@ def main(argv: list[str]) -> int:
   args = p.parse_args(argv)
 
   if args.command in ("every-night", "not-every-night"):
-    return schedule(args.at if args.command == "every-night" else None)
+    return schedule(args.at, not args.no_3x) if args.command == "every-night" else schedule(None)
   db = book.connect()
 
   def keys(given: list[str] | None) -> list[str] | None:
