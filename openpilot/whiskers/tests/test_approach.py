@@ -624,7 +624,7 @@ class TestMissingSign(unittest.TestCase):
 
   LOW = 1.7  # m/s
 
-  def drive(self, turns: float = 0.0, turns_after: float = 1e3, start: float = 9.0, lines: tuple = (), firm: float = 1.5):
+  def drive(self, turns: float = 0.0, turns_after: float = 1e3, start: float = 9.0, lines: tuple = (), firm: float = 1.5, off: float = 0.0):
     """turns: radians/s that the plan turns with, from turns_after m before the slowest place on. Returns the car, and (m to the line, m/s) of each frame"""
     car, path, line = Car(start, ONLY["stop"]), [], 110.0
     while car.t < 45.0 and car.x < line + 20.0 and not car.rule.hold:
@@ -638,7 +638,7 @@ class TestMissingSign(unittest.TestCase):
         speeds, model = car.v + (1.2 * T if left <= 0.0 else 0.0 * T), 1.2 if left <= 0.0 or car.v < self.LOW else 0.0
       x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
       w = replace(known(car.v, x=x, speeds=speeds, yaw_rates=np.where(x > left - turns_after, turns, 0.0)), a_model=model, firm=firm,
-                  lines=tuple(replace(sign, distance=left) for sign in lines))
+                  lines=tuple(replace(sign, distance=left + off) for sign in lines))
       least = car.rule.wait(w)
       car.step(w, max(model, least) if least is not None else model)
       path.append((left, car.v))
@@ -699,7 +699,8 @@ class TestMissingSign(unittest.TestCase):
     for lines in ((), (Line(0.0),)):
       car, path = self.drive(lines=lines)
       assert next(v for left, v in path if left < 25.0) > 6.2, "12 mph with 25 m left was too slow"
-      assert car.rule.hold and sum(v < 4.47 for _, v in path) * DT_MDL < 4.2 and min(car.asked) > -1.9
+      # 4.2 until 2026-12-29: that meant 1.7 to 2.2 m/s^2 at 5 to 7 mph with the real model
+      assert car.rule.hold and sum(v < 4.47 for _, v in path) * DT_MDL < 4.5 and min(car.asked) > -1.9
 
   def test_lets_go_toward_the_end(self):
     """As the driver does: hardest before the last few mph, less than 1.0 m/s^2 in the last second, and no second bite"""
@@ -712,6 +713,33 @@ class TestMissingSign(unittest.TestCase):
         slow = felt[speeds[:-1] < 4.47]
         assert (slow - np.minimum.accumulate(slow)).max() < 0.15, (start, len(lines))
 
+  def test_a_line_that_the_model_puts_too_far_away(self):
+    """2 and 3 m too far until 8 m before it: the place may only come nearer slowly at the end, but it has to"""
+    for sign, too_far, start in itertools.product((True, False), (0.0, 2.0, 3.0), (9.0, 13.0)):
+      car = Car(start, ONLY["stop"])
+      while car.t < 40.0 and car.x < 90.0 and not car.rule.hold:
+        left = 80.0 - car.x
+        x, speeds = plan_to_stop(car.v, max(left + (too_far if left > 8.0 else 0.0), 0.3))
+        w = known(car.v, x=x, speeds=speeds, a=car.a, lines=(Line(left),) if sign else ())
+        car.step(w, -car.v ** 2 / (2 * max(left, 0.5)) if left < 40.0 else 0.0)
+      assert car.rule.hold and 76.0 < car.x < 80.3, (sign, too_far, start, car.x)
+
+  def test_a_sign_that_the_map_has_too_far_away(self):
+    """8 m too far, as tried at 0e 16:13: the place that stays put on the road wins, and nothing else changes"""
+    for off, start in itertools.product((0.0, 8.0, 12.0), (9.0, 11.0)):
+      car, _ = self.drive(start=start, lines=(Line(off),), off=off)
+      assert car.rule.hold and 105.0 < car.x < 111.0, (off, start, car.x)
+
+  def test_missing_braking_is_asked_for_early(self):
+    rule = Approach(ONLY["stop"], DT_MDL)
+    for has, short in ((1.5, 0.0), (1.1, 0.4), (0.2, approach.SHORT_MOST)):
+      rule.asks.clear()
+      rule.short = 0.0
+      for _ in range(60):
+        rule.last = 1.5
+        rule._feel(world(9.0, a=-has))
+      assert abs(rule.short - short) < 0.05, (has, rule.short)
+
   def test_firm_begins_later_than_gentle(self):
     speeds = [next(v for left, v in self.drive(lines=(Line(0.0),), firm=firm)[1] if left < 20.0) for firm in (1.2, 1.5, 1.9)]
     assert speeds == sorted(speeds) and speeds[-1] > speeds[0] + 0.3, speeds
@@ -719,8 +747,8 @@ class TestMissingSign(unittest.TestCase):
   def test_the_model_gets_its_way_for_something_nearer(self):
     """Hard braking, a plan that slows down before the sign, or a car ahead: nothing is held back"""
     rule = Approach(ONLY["stop"], DT_MDL)
-    x, speeds = plan_to_stop(9.0, 40.0)
-    w = replace(known(9.0, x=x, speeds=speeds), a_model=-1.1, lines=(Line(40.0),), firm=1.5)
+    x, speeds = plan_to_stop(9.0, 50.0)
+    w = replace(known(9.0, x=x, speeds=speeds), a_model=-1.1, lines=(Line(50.0),), firm=1.5)
     for _ in range(10):
       rule.cap(w, -1.1)
     held = [rule.wait(w) for _ in range(10)][-1]  # it lets go of the brakes gradually
