@@ -3,7 +3,7 @@
 What was looked at, in which browsers and sizes, what was found and what is still open. Addresses, real drives and pictures stay outside the repository.
 
 **Result.** WhiskersCloud at `233bad938` and the agents page at `5f6413cd4` are in use, and every step works in every size. The four flaws that would have held them back are fixed.
-One in WhiskersCloud's looks was found afterwards: at 768 px, and in the installed app sideways, a menu icon sits on the word "Cloud". A real iPhone hasn't been tried.
+One in WhiskersCloud's looks was found afterwards: at 768 px, and in the installed app sideways, a menu icon sits on the word "Cloud". The next version, `a7d5cc45c`, fixes that and passes. A real iPhone hasn't been tried.
 
 ## How
 
@@ -122,6 +122,28 @@ One in WhiskersCloud's looks was found afterwards: at 768 px, and in the install
 | Account, Chromium |  |  |  |  |  |  | pass (2) |
 | Accessibility (axe), Chromium |  | pass (10) |  |  |  |  |  |
 
+### WhiskersCloud a7d5cc45c, the next version with the fixed header, made-up drives
+
+| | 390 | appland812 | appland852 | 768 | 1280 |
+|---|---|---|---|---|---|
+| Shared links, for the owner, Chromium |  | pass (9) | pass (9) | pass (9) |  |
+| Video editor, Chromium |  | pass (13) | pass (13) | pass (13) |  |
+| Video formats, Chromium |  | pass (12) | pass (12) | pass (12) |  |
+| Sign-in, WebKit |  |  |  | pass (5) |  |
+| Sign-in, Chromium | pass (5) | pass (5) |  | pass (5) | pass (5) |
+| Without a connection, WebKit |  |  |  | pass (8) |  |
+| Without a connection, Chromium |  |  |  | pass (9) |  |
+| Archive, WebKit |  |  |  | pass (7) |  |
+| Archive, Chromium | pass (7) | pass (7) |  | pass (7) | pass (7) |
+| Drive, playing, cameras, WebKit |  |  |  | pass (16) |  |
+| Drive, playing, cameras, Chromium |  |  |  | pass (16) |  |
+| Drives, WebKit |  |  |  | pass (6) |  |
+| Drives, Chromium | pass (6) | pass (6) |  | pass (6) | pass (6) |
+| Status, WebKit |  |  |  | pass (3) |  |
+| Status, Chromium | pass (3) | pass (3) |  | pass (3) | pass (3) |
+| Account, WebKit |  |  |  | pass (2) |  |
+| Account, Chromium | pass (2) | pass (2) |  | pass (2) | pass (2) |
+
 ## Found and fixed
 
 Each was seen again after the fix. "Fixed by" is the first commit in which it was seen fixed.
@@ -139,11 +161,11 @@ Each was seen again after the fix. "Fixed by" is the first commit in which it wa
 
 ## Open
 
-"Next" is `18adaec00`, not in use yet. What it changes was looked at there.
+"Next" is `a7d5cc45c`, not in use yet: `18adaec00`, which was walked completely, and two style rules more, for which the affected sizes were walked again.
 
 | | What | Where | Next |
 |---|---|---|---|
-| Medium | The icon of "Drives" sits on the word "Cloud" or touches it from 760 to 788 px, and in the installed app sideways up to 864: 16 px at 768 wide, 12 to 24 px at 812, 2 px at 852 | WhiskersCloud, header | still there, being fixed |
+| Medium | The icon of "Drives" sits on the word "Cloud" or touches it from 760 to 788 px, and in the installed app sideways up to 864: 16 px at 768 wide, 12 to 24 px at 812, 2 px at 852 | WhiskersCloud, header | fixed: at least 47 px apart without a notch, and 47 px at 812, 69 px at 852 |
 | Medium | After an update the first open still shows the old version, and nothing says so | WhiskersCloud, `sw.js` | a line "New version" with Reload, not at a drive or an editor; works from the update after this one |
 | Medium | A phone held sideways first shows only the upper half of a video | link, editor | fixed: the header scrolls away, the title is smaller |
 | Medium | With an upright shape in the installed app about 250 px are left for the controls | new format | fixed: 338 px |
@@ -152,7 +174,7 @@ Each was seen again after the fix. "Fixed by" is the first commit in which it wa
 | Small | "Save as a file" breaks over two lines at 390 and 430 | editor | fixed |
 | Small | The mute button's label lacks its visible text, the list of events can't be focused, one heading level is skipped | editor, status, new format | fixed, axe-core finds nothing on ten pages |
 | Small | A passkey name over 60 characters is cut without a word | both | fixed in WhiskersCloud |
-| Small | Sideways, after Save without a name, the field is at the very top and its label is out of sight | new format | new there |
+| Small | Sideways, after Save without a name, the field is at the very top and its label is out of sight | new format, only in `18adaec00` | fixed |
 | Small | A chat opened while the PC is busy doesn't try again by itself; "Busy" has a green dot; raw backticks on the empty tests page | agents page | |
 | Small | No `description` in the page's head | WhiskersCloud | |
 

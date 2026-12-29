@@ -2,7 +2,7 @@
 """Whether WhiskersCloud's header fits at every width, not only at the ones the walks use.  python header_sweep.py chrome|webkit
 
 For each width: the gap between the name and the first page's icon, whether all pages are inside the window, and whether each can be hit where it is seen.
-The notches are those of iPhones held sideways, in the app from the Home Screen; WebKit here has no way to pretend one.
+The notches are those of iPhones held sideways, in the app from the Home Screen, and the narrowest of those is 812 wide; WebKit here has no way to pretend one.
 """
 import sys
 from pathlib import Path
@@ -33,7 +33,7 @@ def main() -> int:
       chrome = page.context.new_cdp_session(page) if engine == "chrome" else None
       for notch in (0, 44, 47, 50, 59, 62) if chrome else (0,):
         bad, least = [], {}
-        for wide in range(320 if not notch else 660, 1101, 4):
+        for wide in range(320 if not notch else 800, 1101, 4):
           page.set_viewport_size({"width": wide, "height": 800 if wide < 660 else 393})
           if chrome:
             chrome.send("Emulation.setSafeAreaInsetsOverride", {"insets": {"top": 0, "left": notch, "right": notch, "bottom": 21 if notch else 0}})
