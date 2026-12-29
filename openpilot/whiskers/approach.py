@@ -33,7 +33,7 @@ EVEN_START = 0.6         # m/s^2, begin when an even slowdown takes this much...
 EVEN_KEEP = 0.3          # ...and go on until it takes less than this
 AGREED = 6               # frames in a row that have to say so. The mildest of them counts
 WORTH = 2.0              # m/s, smaller slowdowns are left to the model
-DOUBT, SURE_AFTER = 0.5, 2.5  # where the map knows the road and has no reason there, and nobody is ahead: this share of it, and all of it after so many s
+SURE_AFTER = 4.0         # s, where the map knows the road and has no reason there, and nobody is ahead: only a slowdown planned for this long counts in full
 REASON_NEAR = (-40.0, 30.0)   # m from the slowest place of the plan to something on the map that explains it
 
 # curves
@@ -46,6 +46,7 @@ LATERAL_MAP = 1.9
 LATERAL_NO_BEND = np.interp(T, [1.5, 4.0], [1.9, 2.1])
 MODEL_AT_LEAST = 1.6     # times the model's bend, more is not taken from the map
 BEND_REACH = 8.0         # m either side of the map's bend
+CURVE_MARGIN = 1.0       # m/s too fast for a bend is no reason to brake in it
 CURVE_START = 0.35       # m/s^2
 CURVE_HARDEST = np.interp(T, [2.5, 4.5], [1.5, 0.7])  # far away it is only a lift of the foot
 CURVE_MIN = 5.0          # m/s, never slower than this for a curve
@@ -62,6 +63,7 @@ STOP_WITHIN = 45.0       # m, farther stops can still change
 STOP_FRAMES = 6
 STOP_ENTRY = 13.0        # m/s
 MAP_NEAR = 25.0          # m between the model's stop and the map's
+STOP_PLANNED_BARE = 1.0  # m/s, where the map knows the road and has nothing to stop for: a tight bend or a turn looks much like a stop
 LIGHT_PLANNED = 3.0      # m/s, the same at a light, where turning on green is slow too
 BACKED_WITHIN = 70.0     # m, instead of STOP_WITHIN, and at any speed, for a stop where the map has a line
 GIVE_UP_SPEED = 3.0      # m/s, faster than this a stop is called off when the model wants to go...
@@ -98,6 +100,7 @@ LEAD_LOST = 3.0          # s that a standing car ahead still counts after the ca
 # not dawdling
 FLOOR_PUSH = 0.4         # m/s^2 at most
 FLOOR_GAIN = 0.25        # 1/s
+FLOOR_ENOUGH = 0.7       # m/s under it is close enough
 FLOOR_JERK = 0.4         # m/s^3 on, and twice that off. With a reason to be slow it is off at once
 FLOOR_SPEED = 8.0        # m/s
 FLOOR_CLEAR = 1.5        # s without any reason
@@ -108,9 +111,9 @@ FLOOR_TURN = 200.0       # m to the route's next maneuver
 FLOOR_HINT = 0.2         # the camera's certainty of a car ahead
 FLOOR_LEAD = 4.0         # s behind a car that is not slower: then the road is clear enough
 # never faster than a speed from which everything that the map knows ahead can be reached without braking hard
-EASE_BEND = 0.5          # m/s^2 to a bend of the map...
-BEND_LATERAL = 2.4       # ...at this much sideways by the map's own radius, which is about 1.7 in truth
-EASE_LINE = 0.7          # m/s^2 to a stop sign, light, yield, crossing, or the end of the road
+EASE_BEND = 0.35         # m/s^2 to a bend of the map...
+BEND_LATERAL = 2.1       # ...at this much sideways by the map's own radius, which is about 1.5 in truth
+EASE_LINE = 0.5          # m/s^2 to a stop sign, light, yield, crossing, or the end of the road
 LINE_BEFORE = 10.0       # m
 OVER_LIMIT = 4.5         # m/s over the map's speed limit, where the push ends whatever is set
 
@@ -249,7 +252,7 @@ class Approach:
     self.doubted = min(self.doubted + self.dt, SURE_AFTER) if need > EVEN_KEEP else max(self.doubted - self.dt, 0.0)
     if where > w.reach or self._explained(w, where):
       return need
-    return need * float(np.interp(self.doubted, [0.5, SURE_AFTER], [DOUBT, 1.0]))
+    return need * float(np.interp(self.doubted, [0.5, SURE_AFTER], [0.0, 1.0]))
 
   def _explained(self, w: World, where: float) -> bool:
     """Whether anything that is known makes sense of a slowdown at this distance."""
@@ -262,7 +265,7 @@ class Approach:
     x, planned = w.x[:CURVE_POINTS], np.maximum(w.speeds[:CURVE_POINTS], 3.0)
     allowed = self._curve_speeds(w)[:CURVE_POINTS]
     # nothing gets slower at once: a bend that is here already counts as a second away
-    need = np.where(allowed < np.maximum(w.v, planned) - 0.5, (w.v ** 2 - allowed ** 2) / (2 * np.maximum(x, max(8.0, w.v))), 0.0)
+    need = np.where(allowed < np.maximum(w.v, planned) - CURVE_MARGIN, (w.v ** 2 - allowed ** 2) / (2 * np.maximum(x, max(8.0, w.v))), 0.0)
     self.curve_speed = float(allowed.min())
     return float(np.clip(need, 0.0, CURVE_HARDEST[:CURVE_POINTS]).max())
 
@@ -343,7 +346,8 @@ class Approach:
     else:
       sign = min((line.distance for line in self._ahead(w) if line.kind == "stopSign" and line.sure), default=math.inf)
       backed = {line.kind for line in self._ahead(w) if line.kind != "railroad" and abs(line.distance - where) < MAP_NEAR}
-      low = STOP_PLANNED_MAP if "stopSign" in backed else LIGHT_PLANNED if backed and not w.busy else STOP_PLANNED
+      low = STOP_PLANNED_MAP if "stopSign" in backed else LIGHT_PLANNED if backed and not w.busy else \
+            STOP_PLANNED_BARE if not backed and where < w.reach else STOP_PLANNED
       stops = slowest < min(low, STOP_SLOWER * w.v) and (where < BACKED_WITHIN if backed else where < STOP_WITHIN and w.v < STOP_ENTRY)
       self.stop_seen = self.stop_seen + 1 if stops else 0
       # the model sees the line itself, the map only knows about where it is: near it, and if the model stands there, the model's place counts
@@ -436,7 +440,7 @@ class Approach:
       self.clear_for = self.push = 0.0
       return None
     self.clear_for += self.dt
-    wanted = float(np.clip(FLOOR_GAIN * (min(target, from_here) - w.v), 0.0, FLOOR_PUSH) * np.interp(self.feels, FLOOR_FADE, (0.0, 1.0)))
+    wanted = float(np.clip(FLOOR_GAIN * (min(target, from_here) - FLOOR_ENOUGH - w.v), 0.0, FLOOR_PUSH) * np.interp(self.feels, FLOOR_FADE, (0.0, 1.0)))
     if self.clear_for < FLOOR_CLEAR:
       return None
     self.push = float(np.clip(wanted, self.push - 2 * FLOOR_JERK * self.dt, self.push + FLOOR_JERK * self.dt))
