@@ -279,7 +279,8 @@ def both_ways(log: Path) -> list[int]:
 
 def main() -> int:
   p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-  p.add_argument("scenario", help=f"one of {', '.join(SCENARIOS)}, with +Param=value for each setting to choose, and +radar=gateway or +radar-points=on for these options")
+  p.add_argument("scenario", help=f"one of {', '.join(SCENARIOS)}, with +Param=value for each setting to choose, and +radar=gateway or " +
+                                  "+radar-points=on for these options")
   p.add_argument("--set", dest="settings", action="append", default=[], metavar="Param=value", help="choose a setting for the drive")
   p.add_argument("--startup", type=float, default=120)
   p.add_argument("--log", type=lambda path: Path(path).resolve(), default=Path("/tmp/whiskers_sim.log"))  # manager runs in another folder
