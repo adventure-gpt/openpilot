@@ -200,7 +200,9 @@ def comma10k(clone: Path, folder: Path) -> None:
     device = path.name.split("_")[1 if camera == "i" else 2]
     part = "t" if int(hashlib.md5(device.encode()).hexdigest(), 16) % TEST_SHARE == 0 else "a"
     groups.setdefault(f"comma10k{camera}{part}", []).append(path)
-  jobs = [(f"{group}--{n // 500}", paths[n:n + 500]) for group, paths in groups.items() for n in range(0, len(paths), 500)]
+  order = ("na", "nt", "it", "wa", "wt", "ia")  # the 3X's own camera first, then what the testing needs, so that a part of it is useful too
+  jobs = [(f"comma10k{part}--{n // 500}", paths[n:n + 500]) for part in order for paths in [groups.get(f"comma10k{part}", [])]
+          for n in range(0, len(paths), 500)]
 
   def one(job: tuple[str, list[Path]]) -> None:
     name, paths = job

@@ -51,7 +51,8 @@ SIGN_FACES = 0.78                # width to height, less is turned away by more 
 SIGN_FACES_MAP = 0.6             # with the map saying that there is one
 SIGN_SIDE = (-4.8, 11.0)         # m to the right of the car's path. One that faces us this close on the left is on a median: where there is none,
                                  # that is the oncoming lane. Farther left only with another one on the right
-SIDE_ERROR = 0.025               # and this much more for each meter ahead
+SIDE_ERROR = 0.025               # and this much more for each meter ahead, but on the left only where the map has a stop sign as well: from far away
+                                 # one across the road would pass for one on a median
 PROVEN, PROVEN_MAP = 0.9, 0.5    # how sure its real size has to be, from how it grew while the car moved
 LIGHT_HEIGHTS = (0.5, 2.0)       # m
 SIGN_UP = (0.8, 5.0)             # m of its middle above the road, and
@@ -413,17 +414,17 @@ class Stops:
       self.known[key] = number
     return number
 
-  def _plausible_sign(self, track: Track, at: float, path: Path, faces: float, proven: float) -> str:
+  def _plausible_sign(self, track: Track, at: float, path: Path, on_map: bool) -> str:
     """Empty if it can be a stop sign for this car, else why not"""
     ahead = max(track.place - track.last.at, 1.0)
     side = track.side - path.side(max(track.place - at, 0.0))
-    if track.faces < faces:
+    if track.faces < (SIGN_FACES_MAP if on_map else SIGN_FACES):
       return "turned away"
-    if track.proven < proven:
+    if track.proven < (PROVEN_MAP if on_map else PROVEN):
       return "wrong size" if track.proven < 0.1 else "size not clear yet"
     if not SIGN_UP[0] - UP_GRADE * ahead <= track.up <= SIGN_UP[1] + UP_GRADE * ahead:
       return "wrong height"
-    if not SIGN_SIDE[0] - SIDE_ERROR * ahead <= side <= SIGN_SIDE[1] + 2 * SIDE_ERROR * ahead:
+    if not SIGN_SIDE[0] - (SIDE_ERROR * ahead if on_map else 0.0) <= side <= SIGN_SIDE[1] + 2 * SIDE_ERROR * ahead:
       right = any(o is not track and o.kind == "stopSign" and o.confirmed and abs(o.place - track.place) < 12.0 and
                   o.side - path.side(max(o.place - at, 0.0)) > 0.0 for o in self.tracks)
       if not (right and side > -14.0):
@@ -434,7 +435,7 @@ class Stops:
     ahead = line.place - at
     near = [t for t in self.tracks if t.kind == "stopSign" and t.id not in used and
             abs(t.place - SIGN_TO_LINE - line.place) < MATCH + MATCH_SHARE * max(ahead, 0.0)]
-    here = [t for t in near if t.confirmed and not self._plausible_sign(t, at, path, SIGN_FACES_MAP, PROVEN_MAP)]
+    here = [t for t in near if t.confirmed and not self._plausible_sign(t, at, path, on_map=True)]
     track = max(here, key=lambda t: t.evidence, default=None)
     stop = Stop(self._number(-line.id, *(() if track is None else (track.id,))), "stopSign", line.place, on_map=True, sure=line.sure,
                 clear_looks=line.clear_looks)
@@ -456,7 +457,7 @@ class Stops:
 
   def _camera_sign(self, track: Track, at: float, path: Path) -> Stop:
     stop = Stop(self._number(track.id), "stopSign", track.place - SIGN_TO_LINE, camera=True, strong=track.strong, side=track.side, real=track.real)
-    why = self._plausible_sign(track, at, path, SIGN_FACES, PROVEN)
+    why = self._plausible_sign(track, at, path, on_map=False)
     if why:
       stop.why = why
     elif not track.strong:

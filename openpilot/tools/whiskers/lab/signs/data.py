@@ -100,12 +100,13 @@ def held_out(minute: str, without: Sequence[str] = ()) -> bool:
   return drive.startswith(tuple(without)) or (drive.startswith("comma10k") and drive.endswith("t"))
 
 
-def drive_items(folder: Path, review: dict | None = None, without: Sequence[str] = ()) -> list[tuple[Path, list[Thing]]]:
+def drive_items(folder: Path, review: dict | None = None, without: Sequence[str] = (),
+                include_held_out: bool = False) -> list[tuple[Path, list[Thing]]]:
   """Pictures with the big detector's boxes, your drives' and comma10k's. Its kinds: 0 a traffic light, 1 a stop sign.
   review: what a person said about them, see label.py. What isn't one, such as the back of a stop sign, comes back as a NOT."""
   items = []
   for boxes_file in sorted(folder.glob("*.npz")):
-    if held_out(boxes_file.stem, without):
+    if held_out(boxes_file.stem, without) and not include_held_out:
       continue
     said = (review or {}).get(boxes_file.stem, {})
     with np.load(boxes_file) as saved:

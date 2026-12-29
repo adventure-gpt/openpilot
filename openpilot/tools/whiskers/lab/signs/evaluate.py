@@ -4,6 +4,7 @@
   python -m openpilot.tools.whiskers.lab.signs.evaluate record condensed/ /path/to/<drive>...   # once for each drive: what is needed of its logs
   python -m openpilot.tools.whiskers.lab.signs.watch road_signs.onnx looks/ /path/to/<drive>/files/*/fcamera.hevc
   python -m openpilot.tools.whiskers.lab.signs.evaluate judge condensed/ looks/ --truth truth.json
+  python -m openpilot.tools.whiskers.lab.signs.evaluate pictures $WHISKERS_LAB/signs looks/ --only comma10k    # the network alone, on single pictures
 
 truth.json is yours: every stop sign and light for your direction, by the second at which the car was at the line. It names places you drove to, so it
 stays on your computer:  {"<drive>": [{"t": 475, "kind": "stopSign"}, {"t": 1220, "kind": "signal", "lamp": "red"},
@@ -32,7 +33,7 @@ import numpy as np
 
 from openpilot.common.realtime import DT_MDL
 from openpilot.whiskers import seen_stops, signsd
-from openpilot.whiskers.road_signs import KINDS, Seen, Stop
+from openpilot.whiskers.road_signs import KINDS, LAMPS, Seen, Stop, overlap
 
 NEAR = 30.0              # m between a place of ours and the true one
 MILE = 1609.344
@@ -292,6 +293,61 @@ def judge(drive: Drive, truth: list[dict], settings: Settings) -> tuple[list[Fou
   return things, wrong, {"seconds": seconds, "meters": meters}
 
 
+# *** the network alone ***
+
+SIZES = (12, 20, 32, 1000)  # pixels of height; smaller ones aren't counted
+
+
+def pictures(folder: Path, looks: Path, only: list[str], thresholds: tuple[float, ...] = (0.3, 0.45, 0.6)) -> None:
+  """Precision and recall in single pictures against the labels: the big detector's boxes and what a person said about them. What isn't sure there
+  counts neither way. For comma10k only its test share, which no training sees; a drive counts only for a network that was trained without it."""
+  from openpilot.tools.whiskers.lab.signs import data
+  review = json.loads((folder / "review.json").read_text()) if (folder / "review.json").is_file() else None
+  hits: Counter = Counter()
+  lamps: Counter = Counter()
+  count = 0
+  for path, things in data.drive_items(folder / "frames", review, include_held_out=True):
+    minute = path.parent.name
+    if not minute.startswith(tuple(only)) or (minute.startswith("comma10k") and not data.held_out(minute)):
+      continue
+    if not (looks / f"{minute}.npz").exists():
+      continue
+    if hits["minute " + minute] == 0:
+      hits["minute " + minute] = 1
+      found_rows = np.load(looks / f"{minute}.npz")
+      rows, watched = found_rows["rows"], set(found_rows["frames"].tolist())
+    if int(path.stem) not in watched:
+      continue
+    count += 1
+    here = rows[rows[:, 0] == int(path.stem)]
+    for kind, name in enumerate(KINDS):
+      true = [t for t in things if t.kind == kind and not t.ignore and t.box[3] - t.box[1] >= SIZES[0]]
+      unsure = [t.box for t in things if t.kind == kind and (t.ignore or t.box[3] - t.box[1] < SIZES[0])]
+      found = here[here[:, 1] == kind]
+      for low in thresholds:
+        sure = found[found[:, 2] >= low]
+        for t in true:
+          size = next(s for s in SIZES[1:] if t.box[3] - t.box[1] < s)
+          match = [r for r in sure if overlap(r[7:11], t.box) > 0.4]
+          hits[name, low, size, "found" if match else "missed"] += 1
+          if match and kind == 1 and low == thresholds[1] and t.lamp != data.UNKNOWN:
+            lamps[LAMPS[t.lamp], LAMPS[int(np.argmax(max(match, key=lambda r: r[2])[3:7]))]] += 1
+        for r in sure:
+          if r[10] - r[8] >= SIZES[0] and all(overlap(r[7:11], t.box) <= 0.4 for t in true) and all(overlap(r[7:11], b) <= 0.4 for b in unsure):
+            hits[name, low, "false"] += 1
+          elif any(overlap(r[7:11], t.box) > 0.4 for t in true):
+            hits[name, low, "right"] += 1
+  print(f"{count} pictures")
+  for name in KINDS:
+    for low in thresholds:
+      right, false = hits[name, low, "right"], hits[name, low, "false"]
+      seen = [hits[name, low, s, "found"] for s in SIZES[1:]]
+      there = [n + hits[name, low, s, "missed"] for n, s in zip(seen, SIZES[1:], strict=True)]
+      heights = ", ".join(f"{a}-{b} px {n}/{of}" for a, b, n, of in zip(SIZES, SIZES[1:], seen, there, strict=False))
+      print(f"  {name:8} from {low:.2f}: precision {right / max(right + false, 1):.3f} ({false} false), recall {sum(seen) / max(sum(there), 1):.3f}:", heights)
+  print("  lamps, the label's and the network's: " + ", ".join(f"{a}-{b} {n}" for (a, b), n in sorted(lamps.items())))
+
+
 def main() -> int:
   p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   sub = p.add_subparsers(dest="what", required=True)
@@ -304,7 +360,14 @@ def main() -> int:
   a.add_argument("--truth", type=Path, required=True)
   a.add_argument("--only", nargs="*", default=[], help="drives, by the start of their name")
   a.add_argument("--json", type=Path)
+  a = sub.add_parser("pictures")
+  a.add_argument("folder", type=Path)
+  a.add_argument("looks", type=Path)
+  a.add_argument("--only", nargs="+", default=["comma10k"], help="minutes, by the start of their name")
   args = p.parse_args()
+  if args.what == "pictures":
+    pictures(args.folder, args.looks, args.only)
+    return 0
   if args.what == "record":
     args.out.mkdir(parents=True, exist_ok=True)
     for drive in args.drives:

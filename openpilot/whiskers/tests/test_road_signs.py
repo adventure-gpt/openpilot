@@ -120,6 +120,12 @@ class TestStopSigns(unittest.TestCase):
     road = Road([Thing("stopSign", 200.0, side=4.5), Thing("stopSign", 201.0, side=-8.0)]).drive(180)
     self.assertIn("stop", road.actions())
 
+  def test_sign_on_a_median(self):
+    for mapped in ([], [(200.0, "stopSign", True)]):
+      road = Road([Thing("stopSign", 200.0, side=-3.8)], mapped).drive(185)
+      self.assertEqual([(s.action, s.camera) for s in road.told[-1][1]], [("stop", True)])
+      self.assertLess(road.first("stop"), 200 - 55)
+
   def test_curve(self):
     """The sign is beside the road, which bends to the right"""
     stops, eye, rng = Stops(Eye()), Eye(), np.random.default_rng(2)
