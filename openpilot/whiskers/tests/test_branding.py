@@ -34,6 +34,7 @@ ALLOWED: dict[str, tuple[str, tuple[str, ...] | None]] = {
   "openpilot/whiskers/health.py": ("a key of the health package: upstream's version", ("openpilot",)),
   "openpilot/tools/whiskers/device.py": ("the package's folder", ("openpilot",)),
   "openpilot/tools/whiskers/audit/mapcheck.py": ("the package's folder", ("openpilot",)),
+  "openpilot/tools/whiskers/audit/logs.py": ("the package's folder", ("openpilot",)),
   "openpilot/selfdrive/navigation/providers.py": (
     "tells the map services whose software this is", ("WhiskersPilot/0.1 (openpilot fork; github.com/adventure-gpt/openpilot)",)),
   "openpilot/whiskers/policy.py": ("the version of openpilot it is built on", (" (openpilot ",)),

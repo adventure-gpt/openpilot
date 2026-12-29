@@ -5,7 +5,7 @@ that was really ahead, and one thing is changed at a time.
 CASES.npz comes from lead_cases.py. The other car goes as it did in truth. The virtual car sees it with the errors that the 3X had at that moment ("seen"),
 without them ("true"), or as the Sonata's own camera saw it ("eye", with radard's own filter). "nobrakelag": the car does at once what is asked. "nomodel": the
 lead planner and WhiskersPilot's own rules alone, without what the driving model asks. What the recorded car did beyond what was asked of it (hills) is added.
-"as driven" has to come close to the recording; if it doesn't, the others prove nothing. No driver: where the recorded driver braked, the virtual car goes on alone.
+"as driven" has to come close to the recording; if it doesn't, the others prove nothing. Where the driver braked, the virtual car goes on alone.
 
 Runs on Linux with the build's tree on PYTHONPATH (solver and params built)."""
 
@@ -150,7 +150,11 @@ def drive(c, CP, V):
     off = v - c["v"][i]
     x, speeds = plan_here(c["plan"][i], S - c["dist"][i], v, c["v"][i])
     # the model answered to the gap that it saw. In another gap it would ask for that much more or less as the gap then takes
-    more = needed(v, place[i] - S, c["true_v"][i], c["true_a"][i]) - needed(c["v"][i], c["true_d"][i], c["true_v"][i], c["true_a"][i]) if c["r1_on"][i] > 0.5 else 0.0
+    more = (
+      needed(v, place[i] - S, c["true_v"][i], c["true_a"][i]) - needed(c["v"][i], c["true_d"][i], c["true_v"][i], c["true_a"][i])
+      if c["r1_on"][i] > 0.5
+      else 0.0
+    )
     a_model = float(np.clip(c["m_a"][i] + off * ANSWER - np.clip(more, -2.5, 2.5), -3.5, max(c["m_a"][i], 0.3)))
     m = messaging.new_message('modelV2')
     q = m.modelV2
@@ -173,7 +177,12 @@ def drive(c, CP, V):
       elif sight == "true":
         d, speed, brake, last = gap, c["true_v"][i], c["true_a"][i], 1.5
       else:
-        d, speed, brake, last = gap + (c["r1_d"][i] - c["true_d"][i]), c["r1_v"][i], c["r1_a"][i], V.get("tau", c["r1_tau"][i])  # radard: 0.3 s without radar, 1.5 with
+        d, speed, brake, last = (
+          gap + (c["r1_d"][i] - c["true_d"][i]),
+          c["r1_v"][i],
+          c["r1_a"][i],
+          V.get("tau", c["r1_tau"][i]),
+        )  # radard: 0.3 s without radar, 1.5 with
       one.present, one.dRel, one.vLead, one.vLeadK, one.aLeadK, one.aLeadTau = True, max(float(d), 0.3), float(speed), float(speed), float(brake), float(last)
       one.vRel, one.modelProb = float(speed - v), float(c["r1_p"][i])
     cs, ks, ss, vp = (messaging.new_message(k) for k in ('carState', 'controlsState', 'selfdriveState', 'vehicleParameters'))
@@ -182,7 +191,9 @@ def drive(c, CP, V):
     k.cruiseState.enabled = True
     ks.controlsState.longControlState = "off" if i < warm else "pid"
     ss.selfdriveState.enabled, ss.selfdriveState.personality = True, int(V.get("mood", c["mood"][i]))
-    feed.data.update(carState=k, controlsState=ks.controlsState, modelV2=q, radarState=rs.radarState, selfdriveState=ss.selfdriveState, vehicleParameters=vp.vehicleParameters)
+    feed.data.update(
+      carState=k, controlsState=ks.controlsState, modelV2=q, radarState=rs.radarState, selfdriveState=ss.selfdriveState, vehicleParameters=vp.vehicleParameters
+    )
     feed.logMonoTime = dict.fromkeys(SERVICES, int(i * DT * 1e9) + 10**9)
     planner.update(feed)
     ask = float(planner.output_a_target)
@@ -218,8 +229,15 @@ def sums(o):
   low = 40 + int(v[live].argmin())
   first = np.flatnonzero(ask[live] < -0.5)
   far = max(S[low] - S[40], 1.0)
-  return {"hardest": round(float(-smooth[k]), 2), "at_mph": round(float(v[k] * MPH)), "ttc": round(float(np.nanmin(ttc)), 1), "least_gap": round(float(np.nanmin(gap[live])), 1),
-          "end_mph": round(float(v[low] * MPH)), "asks_after": round(float(first[0] * DT), 1) if len(first) else None, "even": round(float((v[40] ** 2 - v[low] ** 2) / 2 / far), 2)}
+  return {
+    "hardest": round(float(-smooth[k]), 2),
+    "at_mph": round(float(v[k] * MPH)),
+    "ttc": round(float(np.nanmin(ttc)), 1),
+    "least_gap": round(float(np.nanmin(gap[live])), 1),
+    "end_mph": round(float(v[low] * MPH)),
+    "asks_after": round(float(first[0] * DT), 1) if len(first) else None,
+    "even": round(float((v[40] ** 2 - v[low] ** 2) / 2 / far), 2),
+  }
 
 
 def main():

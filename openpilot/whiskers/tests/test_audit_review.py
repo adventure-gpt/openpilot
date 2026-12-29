@@ -1,0 +1,246 @@
+"""The review of every drive finds what is planted in a made-up drive, and nothing in one where all is well. Needs neither a build nor the car."""
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+from openpilot.tools.whiskers.audit import faults, review
+from openpilot.tools.whiskers.audit.drive import Drive
+from openpilot.tools.whiskers.audit.full import C_NAMES, R_NAMES
+
+DT = 0.05
+NAME = "0000000f--0123456789"
+
+
+def speeds(seconds, *points):
+  """m/s at each picture, straight between (s, m/s), with corners as round as a car makes them"""
+  t, v = zip(*points, strict=True)
+  return np.convolve(np.pad(np.interp(np.arange(int(seconds / DT)) * DT, t, v), 10, mode="edge"), np.ones(21) / 21, "valid")
+
+
+def between(seconds, a, b):
+  t = np.arange(int(seconds / DT)) * DT
+  return ((t >= a) & (t < b)).astype(float)
+
+
+class TestReview(unittest.TestCase):
+  def setUp(self):
+    folder = tempfile.TemporaryDirectory()
+    self.addCleanup(folder.cleanup)
+    self.tmp = Path(folder.name)
+
+  def drive(self, v, other=None, gap=30.0, notes=(), **columns):
+    """As full.py writes it: we at v, a car ahead at `other`, gap m ahead at first"""
+    n = len(v)
+    c = {name: np.zeros(n) for name in R_NAMES}
+    c.update(
+      t=100.0 + np.arange(n) * DT,
+      v=v,
+      v_raw=v,
+      a=np.gradient(v, DT),
+      set=np.full(n, 60.0),
+      enabled=np.ones(n),
+      long_on=np.ones(n),
+      lat_on=np.ones(n),
+      personality=np.ones(n),
+    )
+    c["cmd_a"], c["plan_src"], c["lp1"], c["lp2"] = c["a"].copy(), np.full(n, 4.0), np.ones(n), np.ones(n)
+    if other is not None:
+      place = gap + np.cumsum((other - v) * DT)
+      c.update(r1_on=np.ones(n), r1_d=place, r1_v=other, r1_a=np.gradient(other, DT), r1_p=np.ones(n))
+    c.update(columns)
+    lines = np.zeros((n, 4, 33))
+    lines[:, 1], lines[:, 2] = -1.8, 1.8
+    fine = np.arange(0, n * DT, DT / 5) + 100.0
+    C = {name: np.interp(fine, c["t"], c[name]) if name in c else np.zeros(len(fine)) for name in C_NAMES}
+    C["t"] = fine
+    first = self.tmp / f"{NAME}--0.npz"
+    per = 1200
+    for minute in range((n + per - 1) // per):
+      s, q = slice(minute * per, (minute + 1) * per), slice(minute * per * 5, (minute + 1) * per * 5)
+      own = [(100.0 + t, kind, text) for t, kind, text in notes if minute * 60 <= t < minute * 60 + 60]
+      np.savez(
+        self.tmp / f"{NAME}--{minute}.npz",
+        R=np.stack([c[k][s] for k in R_NAMES], 1),
+        C=np.stack([C[k][q] for k in C_NAMES], 1),
+        R_names=R_NAMES,
+        C_names=C_NAMES,
+        plan=np.zeros((len(v[s]), 3, 33)),
+        mpc=np.zeros((len(v[s]), 2, 17)),
+        lines=lines[s],
+        notes=np.array(own, dtype=object),
+        info=np.array([{"commit": "abc", "params": {}}], dtype=object),
+      )
+    assert first.exists()
+    return Drive(str(self.tmp))
+
+  def kinds(self, d):
+    return {f["kind"] for f in faults.find(d)}
+
+  def test_a_good_drive_has_no_faults(self):
+    other = speeds(120, (0, 15), (40, 15), (60, 0), (80, 0), (90, 13), (120, 13))
+    # evenly, and about 6 m behind it. It starts right after the other
+    ours = speeds(120, (0, 15), (41.5, 15), (62.5, 0), (80.7, 0), (92.4, 13), (120, 13))
+    self.assertEqual(self.kinds(self.drive(ours, other, 36.0)), set())
+
+  def test_braking_late_behind_a_car(self):
+    other = speeds(60, (0, 15), (20, 15), (30, 0), (60, 0))
+    ours = speeds(60, (0, 15), (26, 15), (31, 0), (60, 0))
+    d = self.drive(ours, other, 36.0)
+    found = [f for f in faults.find(d) if f["kind"] == "late, hard stop behind a car"]
+    self.assertEqual(len(found), 1)
+    self.assertAlmostEqual(found[0]["hardest"], 3.0, delta=0.3)
+    self.assertLess(found[0]["fair"], 2.0)
+    self.assertEqual(faults.score(d, [])["stops_behind_cars"], 1)
+
+  def test_the_driver_takes_over_behind_a_car(self):
+    other = speeds(60, (0, 15), (20, 15), (27, 1), (60, 1))
+    ours = speeds(60, (0, 15), (25, 15), (29, 1), (60, 1))
+    foot = between(60, 25, 60)
+    d = self.drive(ours, other, 30.0, brake=foot, long_on=1 - foot, enabled=1 - foot, cmd_a=np.zeros(1200))
+    found = [f for f in faults.find(d) if f["kind"] == "took over behind a car"]
+    self.assertEqual([f["at"] for f in found], ["0:25.0"])
+    self.assertNotIn("the driver braked", self.kinds(d))  # said once
+    self.assertGreater(found[0]["danger"], 6)
+
+  def test_a_change_of_cars_is_not_a_standing_car(self):
+    """The 3X goes over from a car 90 m ahead to one 45 m ahead, a bit nearer in each picture. Both go as fast as we do"""
+    n = 1200
+    v = np.full(n, 14.0)
+    d = self.drive(v, v.copy(), 90.0, r1_d=np.interp(np.arange(n) * DT, (0, 20, 24, 60), (90, 90, 45, 45)))
+    eye = np.full(n, 14.0)
+    d.c.update(eye_v=eye, eye_d=d.r1_d.copy())
+    self.assertFalse([k for k in self.kinds(d) if "behind a car" in k])
+    self.assertGreater(d.unsure.sum(), 20)
+
+  def test_braking_and_crawling_for_nothing(self):
+    v = speeds(120, (0, 60 / 3.6), (20, 60 / 3.6), (24, 10), (60, 10), (75, 60 / 3.6), (120, 60 / 3.6))
+    self.assertEqual(self.kinds(self.drive(v)), {"brakes for nothing", "slower than set for no reason"})
+
+  def test_the_foot_that_starts_the_car(self):
+    other = speeds(60, (0, 10), (10, 10), (20, 0), (40, 0), (46, 12), (60, 12))
+    ours = speeds(60, (0, 10), (11, 10), (23, 0), (41.5, 0), (48, 12), (60, 12))
+    self.assertIn("the driver had to start the car", self.kinds(self.drive(ours, other, 26.0, gas=between(60, 41, 43))))
+
+  def test_rolling_through_a_stop_sign(self):
+    v = speeds(60, (0, 15), (20, 15), (30, 2), (31, 2.5), (32, 0), (40, 0), (50, 15), (60, 15))
+    dist = np.cumsum(v * DT)
+    place = dist[int(30.5 / DT)]
+    notes = [
+      (t, "map", json.dumps({"stops": [{"d": float(place - dist[int(t / DT)]), "kind": "stopSign", "us": True, "ends": False}]})) for t in np.arange(24.0, 30.0)
+    ]
+    foot = between(60, 31, 34)
+    d = self.drive(v, notes=notes, brake=foot, long_on=1 - foot, enabled=1 - between(60, 31.2, 45), cmd_a=np.where(foot > 0, 0.0, 0.8))
+    found = faults.find(d)
+    self.assertIn("was rolling through a stop sign", {f["kind"] for f in found})
+    self.assertEqual(faults.score(d, found)["signs_missed"], 1)
+
+  def test_a_turn_warning_without_a_turn(self):
+    v = np.full(1800, 10.0)
+    bend = np.where((np.arange(1800) > 1000) & (np.arange(1800) < 1060), 1 / 20, 0.0)
+    notes = [
+      (10.0, "alert", "tightTurn/warning | You Steer | Tight Turn in 200 ft | none"),
+      (48.0, "alert", "tightTurn/warning | You Steer | Tight Turn in 200 ft | none"),
+    ]
+    found = [f for f in faults.find(self.drive(v, notes=notes, curv=bend, set=np.full(1800, 36.0))) if f["kind"] == "tight turn warning for nothing"]
+    self.assertEqual([(f["at"], f["times"], f["of"]) for f in found], [("0:10.0", 1, 2)])
+
+  def test_the_log_keeps_no_places(self):
+    v = np.full(1200, 10.0)
+    notes = [(5.0, "log", '{"levelname": "ERROR", "msg": "lost at 43.12345,-70.54321 KMHL14JA5LA012345"}')]
+    d = self.drive(v, notes=notes)
+    faults.find(d)
+    said = json.dumps(d.log_errors)
+    self.assertIn("lost at", said)
+    for private in ("43.12345", "70.54321", "KMHL14JA5LA012345"):
+      self.assertNotIn(private, said)
+
+  def test_what_happens_often_counts_for_more(self):
+    f = lambda kind, felt: {"kind": kind, "felt": felt, "danger": 0.0}  # noqa: E731
+    order = [k for k, _, _ in review.grouped([f("once", 6.0), *[f("often", 5.0)] * 8, f("small", 1.0)], "felt")]
+    self.assertEqual(order, ["often", "once", "small"])
+
+  def test_finds_both_layouts_of_logs(self):
+    for path in (f"near/{NAME}--0", f"near/{NAME}--10", f"near/{NAME}--2", "far/0000000e--9876543210/files/3"):
+      (self.tmp / path).mkdir(parents=True)
+      (self.tmp / path / "rlog.zst").write_bytes(b"")
+      os.utime(self.tmp / path / "rlog.zst", (1, 1))
+    with mock.patch.object(review, "DRIVES", [str(self.tmp / "near"), str(self.tmp / "far")]):
+      self.assertEqual(list(review.minutes("0000000f")), [0, 2, 10])
+      self.assertEqual(review.known(), ["0000000e--9876543210", NAME])
+      (self.tmp / f"near/{NAME}--11").mkdir()
+      (self.tmp / f"near/{NAME}--11/rlog.zst").write_bytes(b"")
+      self.assertEqual(review.known(), ["0000000e--9876543210"], "a drive that still grows waits")
+
+  def test_dream_drives_list_keeps_what_others_wrote(self):
+    path = self.tmp / "audit.json"
+    path.write_text(json.dumps([{"id": "audit-01", "what": "theirs"}]), encoding="utf8")
+    found = [
+      {"kind": "took over behind a car", "felt": 9.0, "danger": 10.0, "t": 271.4, "at": "4:31.4", "text": "x"},
+      {"kind": "message", "felt": 9.0, "danger": 9.0, "t": 1.0, "at": "0:01.0", "text": "y"},
+    ]
+    for _ in range(2):  # a second review of the same drive adds nothing twice
+      review.to_dream(NAME, found, {"commit": "abc"}, str(path))
+    there = json.loads(path.read_text(encoding="utf8"))
+    self.assertEqual([x["id"] for x in there], ["audit-01", "review-0000000f-271"])
+    self.assertEqual((there[1]["kind"], there[1]["severity"]), ("closing_fast", 5))
+
+  def test_the_report(self):
+    other = speeds(300, (0, 15), (20, 15), (30, 0), (300, 0))
+    d = self.drive(speeds(300, (0, 15), (26, 15), (31, 0), (300, 0)), other, 36.0)
+    found = faults.find(d)
+    score = faults.score(d, found) | {"drive": NAME}
+    text = review.report(NAME, d, found, score, {"0000000a--0000000000": score | {"commit": "old", "stop_hardest_worst": 1.0}}, {})
+    self.assertIn("late, hard stop behind a car", text)
+    self.assertIn("Worse than usual: stop hardest worst: 3.0, before 1.0", text)
+
+  def test_reads_what_the_device_writes(self):
+    """Real messages through full.py and second_eye.py, so that a change of their layout shows here"""
+    try:
+      from openpilot.cereal import messaging
+      from openpilot.tools.whiskers.audit import full, second_eye
+    except (ImportError, OSError) as e:
+      self.skipTest(f"needs a built tree: {e}")
+    import zstandard
+
+    log = []
+    for i in range(40):
+      at = 10**9 + i * 50_000_000
+      for service in ("carState", "carControl", "controlsState", "selfdriveState", "radarState", "longitudinalPlan", "can", "modelV2"):
+        m = messaging.new_message(service, 1) if service == "can" else messaging.new_message(service)
+        m.logMonoTime, m.valid = at, True
+        if service == "carState":
+          m.carState.vEgo, m.carState.brakePressed, m.carState.vCruise = 12.5, i > 20, 72.0
+        elif service == "radarState":
+          m.radarState.leadOne.present, m.radarState.leadOne.dRel, m.radarState.leadOne.vLead = True, 33.0, 9.0
+        elif service == "modelV2":
+          m.modelV2.action.desiredAcceleration = -0.5
+        elif service == "can":
+          # the last object of the Sonata's camera: 40.0 m ahead, 10 m/s
+          m.can[0].address, m.can[0].src = second_eye.FIRST + 3 * (second_eye.PLACES - 1), 1
+          m.can[0].dat = bytes([400 >> 4, (400 & 15) << 4 | 1, 0x80, 0, 2200 >> 4, (2200 & 15) << 4, 0, 5 << 1])
+        log.append(m.to_bytes())
+    (self.tmp / f"{NAME}--0").mkdir()
+    (self.tmp / "eye").mkdir()
+    path = self.tmp / f"{NAME}--0/rlog.zst"
+    path.write_bytes(zstandard.ZstdCompressor().compress(b"".join(log)))
+    with mock.patch.dict(os.environ):
+      os.environ.pop("AUDIT_SCHEMA", None)
+      self.assertEqual(full.one(str(path), str(self.tmp / f"{NAME}--0.npz"))[0], 40)
+      self.assertEqual(second_eye.one(str(path), str(self.tmp / "eye/eye.npz")), 40)
+    with np.load(self.tmp / "eye/eye.npz") as z:
+      self.assertEqual([round(float(x), 1) for x in z["things"][-1, -1]], [5, 1, 40.0, 0.0, 10.0])
+    d = Drive(str(self.tmp))
+    self.assertAlmostEqual(float(d.v[30]), 12.5, places=3)
+    self.assertAlmostEqual(float(d.r1_d[30]), 33.0, places=3)
+    self.assertAlmostEqual(float(d.m_a[30]), -0.5, places=3)
+    self.assertEqual((d.brake[10], d.brake[30]), (0, 1))
+
+
+if __name__ == "__main__":
+  unittest.main()

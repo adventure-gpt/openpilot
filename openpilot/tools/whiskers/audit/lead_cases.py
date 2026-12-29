@@ -34,13 +34,19 @@ def main():
     a, b = (d.at(seconds(x)) for x in piece.split("-"))
     s = slice(a, b)
     c = {k: d.c[k][s].copy() for k in "v dist r1_on r1_d r1_v r1_a r1_tau r1_p eye_d eye_v m_a m_stop set auto".split()}
-    c.update(a=d.smooth_a[s].copy(), cmd=d.cmd_a[s].copy(), mood=d.personality[s].astype(int), plan=d.plan[s].astype(float), params=switches, name=piece.split("-")[0])
+    c.update(
+      a=d.smooth_a[s].copy(), cmd=d.cmd_a[s].copy(), mood=d.personality[s].astype(int), plan=d.plan[s].astype(float), params=switches, name=piece.split("-")[0]
+    )
     c.update({k: filled(d.c[k][s]) for k in ("true_d", "true_v", "true_a")})
     foot = np.flatnonzero(d.on("brake")[s])
-    until = s.start + (foot[0] if len(foot) else b - a)
+    until = max(s.start + (foot[0] if len(foot) else b - a), a + 41)
     rel = d.v - np.nan_to_num(d.true_v, nan=1e3)
     ttc = np.where(rel > 0.5, d.true_d / np.maximum(rel, 0.01), 99)[a + 40 : until]
-    c["recorded"] = {"hardest": round(float(-d.smooth_a[a + 40 : until].min()), 2), "ttc": round(float(np.nanmin(ttc)), 1), "driver_braked_after": round(float(foot[0] * 0.05), 1) if len(foot) else None}
+    c["recorded"] = {
+      "hardest": round(float(-d.smooth_a[a + 40 : until].min()), 2),
+      "ttc": round(float(np.nanmin(ttc)), 1),
+      "driver_braked_after": round(float(foot[0] * 0.05), 1) if len(foot) else None,
+    }
     c["what"] = f"{d.v[a] * MPH:.0f} mph, {d.true_d[a]:.0f} m behind"
     cases.append(c)
   np.savez_compressed(out, cases=np.array(cases, dtype=object), car=np.array(car, dtype=object))

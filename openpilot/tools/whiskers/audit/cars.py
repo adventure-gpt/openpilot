@@ -7,6 +7,7 @@ in time. It is the yardstick, not what the car should have known.
 
 slowdowns(): each time the car ahead slows down or stands, when it began, when we answered, how hard it had to be and how hard it was."""
 
+import itertools
 import os
 
 import numpy as np
@@ -32,7 +33,7 @@ def tracks(d):
   out = []
   for a, b in runs(on, 10):
     marks = [a, *(int(i) for i in np.flatnonzero(cut[a + 1 : b]) + a + 1), b]
-    out += [(p, q) for p, q in zip(marks, marks[1:], strict=False) if q - p >= 10]
+    out += [(p, q) for p, q in itertools.pairwise(marks) if q - p >= 10]
   return out
 
 
@@ -89,7 +90,25 @@ def truth(d):
     # neighbouring pictures are wrong together, so each counts for less than its own error says
     s = smoother(d.dist[p:q] + far, noise)
     x[p:q], v[p:q], a[p:q] = s[:, 0] - d.dist[p:q], np.maximum(s[:, 1], 0.0), s[:, 2]
-  d.c.update(true_v=v, true_a=a, true_d=x)
+  bad = doubted(d, v)
+  v[bad], a[bad], x[bad] = np.where(np.isfinite(d.eye_v[bad]), d.eye_v[bad], d.r1_v[bad]) if "eye_v" in d.c else d.r1_v[bad], d.r1_a[bad], d.r1_d[bad]
+  d.c.update(true_v=v, true_a=a, true_d=x, unsure=bad.astype(float))
+
+
+def doubted(d, v, off=3.5, alone=6.0):
+  """Where the places say another speed than both cameras do. There the 3X went over from one car to another, bit by bit, and nothing stood still.
+  Without the Sonata's camera only near and far off: the 3X alone is slow to see a change of speed, and far away it takes cars for faster"""
+  there = d.on("r1_on") & np.isfinite(v)
+  bad = there & (np.abs(v - d.r1_v) > alone) & (d.r1_d < 60)
+  if "eye_v" in d.c:
+    seen = np.flatnonzero(np.isfinite(d.eye_v))
+    if len(seen):
+      near = seen[np.clip(np.searchsorted(seen, np.arange(len(v))), 0, len(seen) - 1)]
+      before = seen[np.clip(np.searchsorted(seen, np.arange(len(v)), side="right") - 1, 0, len(seen) - 1)]
+      near = np.where(np.abs(near - np.arange(len(v))) < np.abs(before - np.arange(len(v))), near, before)
+      fresh = np.abs(near - np.arange(len(v))) < 60  # 3 s
+      bad |= there & fresh & (np.abs(v - d.r1_v) > off) & (np.abs(v - d.eye_v[near]) > off)
+  return (np.convolve(bad, np.ones(21), "same") > 0) & there
 
 
 def slowdowns(d, least=3.0):
@@ -127,11 +146,27 @@ def judge(d, s, a, b, e):
   ttc = np.where(rel > 0.5, d.r1_d / np.maximum(rel, 0.01), 99.0)[s : low + 1].min()
   jerk = np.diff(np.convolve(d.accel, np.ones(7) / 7, "same")) / DT
   return {
-    "at": clock(d.T[s]), "t": float(d.T[s]), "end": float(d.T[low]), "from": v0 * MPH, "to": d.v[low] * MPH, "gap0": d.r1_d[s], "gap_s0": d.r1_d[s] / max(v0, 1.0),
-    "gap1": d.r1_d[low], "other_hardest": float(np.nanmin(d.true_a[s : b + 1])), "answer": (float(d.T[s + answer[0]] - d.T[s]) if len(answer) else np.nan),
-    "asked": (float(d.T[s + asked[0]] - d.T[s]) if len(asked) else np.nan), "even": even, "hardest": -float(d.accel[hard]), "hard_at": clock(d.T[hard]), "hard_v": d.v[hard] * MPH,
-    "ttc": float(ttc), "jerk": float(-jerk[s : low + 1].min()), "ours": float(d.auto[s : low + 1].mean()), "driver": bool(d.on("brake")[s : low + 1].any()),
-    "gas": bool(d.on("gas")[s : low + 1].any()), "mood": int(d.personality[s]),
+    "at": clock(d.T[s]),
+    "t": float(d.T[s]),
+    "end": float(d.T[low]),
+    "from": v0 * MPH,
+    "to": d.v[low] * MPH,
+    "gap0": d.r1_d[s],
+    "gap_s0": d.r1_d[s] / max(v0, 1.0),
+    "gap1": d.r1_d[low],
+    "other_hardest": float(np.nanmin(d.true_a[s : b + 1])),
+    "answer": (float(d.T[s + answer[0]] - d.T[s]) if len(answer) else np.nan),
+    "asked": (float(d.T[s + asked[0]] - d.T[s]) if len(asked) else np.nan),
+    "even": even,
+    "hardest": -float(d.accel[hard]),
+    "hard_at": clock(d.T[hard]),
+    "hard_v": d.v[hard] * MPH,
+    "ttc": float(ttc),
+    "jerk": float(-jerk[s : low + 1].min()),
+    "ours": float(d.auto[s : low + 1].mean()),
+    "driver": bool(d.on("brake")[s : low + 1].any()),
+    "gas": bool(d.on("gas")[s : low + 1].any()),
+    "mood": int(d.personality[s]),
   }
 
 
