@@ -210,6 +210,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersUsualRoutes", {PERSISTENT, BOOL, "0"}},
     {"WhiskersBypassLanes", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLiveTraffic", {PERSISTENT, STRING, "time"}},  // off | time | reroute
+    {"WhiskersMapboxMap", {PERSISTENT, BOOL, "1"}},
     {"WhiskersOfflineSearch", {PERSISTENT, BOOL, "1"}},
     {"WhiskersFastGps", {PERSISTENT, BOOL, "0"}},
     {"WhiskersVoiceCommands", {PERSISTENT, BOOL, "0"}},

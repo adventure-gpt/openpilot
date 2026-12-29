@@ -162,6 +162,9 @@ FEATURES: tuple[Feature, ...] = (
     "Asks Mapbox every few minutes how long the rest of the way takes in today's traffic, which sends it your position. Reroute also takes a way that " +
     "saves at least 3 minutes and a tenth of the time, never close to a turn and never instead of a way you chose. It needs a Mapbox token."),
     default="time", choices=(("off", tr_noop("Off")), ("time", tr_noop("On")), ("reroute", tr_noop("Reroute")))),
+  Feature("WhiskersMapboxMap", Place.NAVIGATION, tr_noop("Mapbox's Map Where Yours Ends"), tr_noop(
+    "Past the edge of the offline map, or without one, the map comes from Mapbox while there is a connection. It needs a Mapbox token, and Route " +
+    "Provider on Auto or Mapbox. It tells Mapbox which part of the map you see."), default=True),
   Feature("WhiskersOfflineSearch", Place.NAVIGATION, tr_noop("Search Without a Connection"), tr_noop(
     "Finds addresses in the map details file on this device when there is no connection or the online search finds nothing. It only knows the " +
     "houses that OpenStreetMap has. Without such a file it does nothing."), default=True),

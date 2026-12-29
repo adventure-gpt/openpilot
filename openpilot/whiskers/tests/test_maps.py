@@ -524,9 +524,18 @@ class TestMapboxTiles(OpenpilotTestCase):
       archive, name = tile_sources.open_tiles(params, osm_only=osm_only)
       archive.close()
       assert [part.split(":")[0] for part in name.split(" + ")] == expected, (choice, osm_only)
-    params.remove("MapboxToken")
+    names = lambda: [n.split(":")[0] for n, _ in tile_sources.candidates(params)]  # noqa: E731
     params.put("NavTilesSource", "auto", block=True)
-    assert [n.split(":")[0] for n, _ in tile_sources.candidates(params)] == ["local"]
+    for provider in ("offline", "valhalla"):
+      params.put("NavRoutingProvider", provider, block=True)
+      assert names() == ["local"], "Mapbox isn't to be told about the trip"
+    params.put("NavRoutingProvider", "auto", block=True)
+    assert names() == ["local", "mapbox"]
+    params.put_bool("WhiskersMapboxMap", False, block=True)
+    assert names() == ["local"]
+    params.put_bool("WhiskersMapboxMap", True, block=True)
+    params.remove("MapboxToken")
+    assert names() == ["local"]
 
   def test_mapsd_goes_on_while_a_tile_is_on_its_way(self):
     d = MapsD()

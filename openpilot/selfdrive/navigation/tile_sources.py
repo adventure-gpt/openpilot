@@ -8,7 +8,8 @@ NavTilesSource = auto | local | http | mapbox
 * http:  NavTilesUrl, any HTTP(S) server that serves byte ranges (Caddy/nginx/S3/R2...). Cached on disk.
 * mapbox: Mapbox's own tiles, with the token that routes and search use. See mapbox_tiles.py.
 
-auto takes local, or http if there is none and a URL is set, and Mapbox for the places that this map doesn't cover, if there is a token. So at home
+auto takes local, or http if there is none and a URL is set, and Mapbox for the places that this map doesn't cover, if there is a token and the
+WhiskersMapboxMap setting is on. So at home
 nothing is downloaded, and past the edge of the offline map the picture goes on. Upstream's source, comma's hosted basemap, is not used: see
 policy.comma_servers_allowed().
 """
@@ -23,6 +24,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.mapbox_tiles import MapboxTiles, TileOnItsWay
 from openpilot.selfdrive.navigation.pmtiles import LocalTiles, PMTiles
 from openpilot.selfdrive.navigation.providers import mapbox_token, param_str
+from openpilot.whiskers import features
 
 
 def media_dir() -> Path:
@@ -81,6 +83,11 @@ def local_archive(params: Params) -> Path | None:
   return archives[0] if archives else None
 
 
+def may_ask_mapbox(params: Params) -> bool:
+  """Not when the route provider was chosen so that Mapbox isn't told about the trip: the tiles would say where it goes."""
+  return features.on(params, "WhiskersMapboxMap") and param_str(params, "NavRoutingProvider").lower() in ("", "auto", "mapbox")
+
+
 def candidates(params: Params, wait: bool = True) -> list[tuple[str, object]]:
   """(description, factory) of the tile sources to try, in order."""
   choice = param_str(params, "NavTilesSource").lower()
@@ -95,7 +102,7 @@ def candidates(params: Params, wait: bool = True) -> list[tuple[str, object]]:
       from openpilot.selfdrive.navigation.tiles import RemoteTiles
       return PMTiles(RemoteTiles(u))
     out.append((f"http:{url}", http))
-  if choice in ("", "auto", "mapbox") and (token := mapbox_token(params)):
+  if (choice == "mapbox" or (choice in ("", "auto") and may_ask_mapbox(params))) and (token := mapbox_token(params)):
     out.append(("mapbox", lambda t=token: MapboxTiles(t, wait)))
   return out
 
