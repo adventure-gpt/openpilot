@@ -429,6 +429,7 @@ class TestArchive(ArchiveTest):
 
   def test_list(self):
     self.known = {HERE: {"started": 1_798_000_000.0, "km": 5.0, "engaged_km": 1.0, "driver": "robin"}}
+    self.pc.shelf._known = (0.0, {})  # the helper may have asked already, and that counts for half a minute
     self.put(HERE, "Named in the cloud", m0__qcamera_ts=b"1", m1__qcamera_ts=b"1", m2__qcamera_ts=b"1", m0__rlog_zst=b"1")
     line = self.lines()[HERE]
     self.assertEqual({k: line[k] for k in ("title", "minutes", "originals", "marks", "meters", "engagedMeters", "driver", "cloud", "lacks", "copying")},
