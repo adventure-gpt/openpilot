@@ -58,7 +58,7 @@ verdicts and the same impact speeds, to 1 mph.
 
 `value@time,value@time` is a line through those points, with times from when WhiskersPilot takes over. `when=40` starts it once the car is 40 m away. For the
 road there are `--road curves` or `--road 300:0,200:-250` (meters:radius, left is negative), `--look day|dusk|fog`, `--lanes ours+oncoming`, `--lane-width` and `--shoulder`; for the start
-`--speed`, `--offset` and `--heading`; for the rest `--radar` (the car's radar reports objects), `--route` (navigation is on) and `--no-map`. `--expect` asks for more than not crashing:
+`--speed`, `--offset` and `--heading`; for the rest `--radar 80` (another sensor reports cars up to 80 m away), `--route` (navigation is on) and `--no-map`. `--expect` asks for more than not crashing:
 `keeps-speed`, `changes-lane`, `gentle`, `stops-behind`, `goes-around`, `stops-as-recorded`.
 
 A file of scenarios looks like `openpilot/tools/whiskers/worldsim/suite.toml`; run it with `suite my.toml`.
@@ -156,6 +156,20 @@ and 2 worse. Both that got worse are stops: one stood 39 m too early, the other 
 
 **What it has already found:** Stay Between the Lines keeps the car from going around parked cars and cyclists. 126 runs with the setting on and off led to a proposal
 on the branch `whiskerspilot-guardgap`, in its `LANE-GUARD.md`.
+
+**A second sensor would prevent every crash with a car that is left.** The same 29 scenes on `whiskerspilot-release-trial` (`00e51290c`) with a sensor that reports the cars ahead exactly:
+
+| | Without | Sees 40 m | 60 m | 80 m and more |
+|---|---|---|---|---|
+| Stopped car, 55 mph, 170 m ahead | hits at 32 mph | 28 mph | 25 mph | **stops** |
+| Stopped car, 55 mph, 130 m ahead | hits at 32 mph | 26 mph | 22 mph | hits at 18 mph |
+| Car ahead brakes to a stop, 32 m ahead | hits at 8 mph | **stops** | stops | stops |
+| The same, but hard | hits at 23 mph | **stops** | stops | stops |
+
+That is what keeping the car's radar on would be worth (`AEB.md`), and for a car ahead that brakes, 40 m would do: the car's own camera may reach that without any hardware (the setting
+Follow Cars with the Car's Own Camera). The person who crosses and the narrow passes stay as they are. This sensor is ideal: exact, without
+delay, sees through other cars and never reports a bridge. A real one is worse. With it, Trust a Car Two Sensors See changed no verdict in these scenes, because the driving model was sure enough
+of every car; it left 1.2 m more room behind the car that brakes hard.
 
 **The sign camera of `whiskerspilot-visionstops` (`f659f87aa`) stops by itself, but late.** Set to all signs and lights, on a generated road:
 

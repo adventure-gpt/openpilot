@@ -332,7 +332,7 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
       senses.route = told(pose, s)
       if scenario.radar:
         senses.points = [(k + 1, float(c.s - s - j.FRONT), float(c.d - d), float(c.v - ego.v)) for k, c in enumerate(scene.cast)
-                         if c.solid and c.kind != "person" and 0 < c.s - s - j.FRONT < 150]
+                         if c.solid and c.kind != "person" and 0 < c.s - s - j.FRONT < scenario.radar]
       # the picture takes this long to become a plan, so meanwhile the car follows the one before
       a = time.perf_counter()
       previous = Pose(ego.x, ego.y, ego.yaw), ego.v

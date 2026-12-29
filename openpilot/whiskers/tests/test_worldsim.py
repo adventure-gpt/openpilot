@@ -101,11 +101,14 @@ class TestLanguage(unittest.TestCase):
   def test_options_for_a_whole_suite(self):
     args = {"set": ["WhiskersStrongBraking=0"], "share": None, "disturb": None, "radar": None, "map": None, "route": None, "seeds": 1}
     known = list(commands.suites().values())
-    changed = commands.adjusted(known, SimpleNamespace(**args | {"radar": True, "map": False, "seeds": 2}))
+    changed = commands.adjusted(known, SimpleNamespace(**args | {"radar": 80.0, "map": False, "seeds": 2}))
     self.assertEqual(len(changed), 2 * len(known))
-    self.assertTrue(all(s.radar and not s.map and s.settings == (("WhiskersStrongBraking", "0"),) for s in changed))
+    self.assertTrue(all(s.radar == 80.0 and not s.map and s.settings == (("WhiskersStrongBraking", "0"),) for s in changed))
     shares = [commands.shared(known, f"{k}/3") for k in (1, 2, 3)]
     self.assertEqual(sorted(s.name for some in shares for s in some), sorted(s.name for s in known))
+
+  def test_how_far_the_radar_sees(self):
+    self.assertEqual([sc.make(name="r", radar=v).radar for v in (True, False, "yes", "no", "80", 60)], [sc.RADAR, 0.0, sc.RADAR, 0.0, 80.0, 60.0])
 
   def test_the_edge_between_passing_and_failing(self):
     import contextlib
