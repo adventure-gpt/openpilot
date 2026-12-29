@@ -1,12 +1,34 @@
 # Release manifest, 2026-12-29
 
-What is in this version, how it was checked and what is open, as of 16:25 UTC. **What is in the car now, `f4595ebf1`, has not been driven.** The build before it had its first drive on 2026-12-29: [measured below](#the-first-drive-measured).
+What is in this version, how it was checked and what is open, as of 18:30 UTC. **What is in the car now is `fb8da624c`, on the road since 18:29 UTC and not measured yet.** The drives before it: [the first](#the-first-drive-measured), and two on `f4595ebf1`.
 
 - Green: done, and checked as far as it matters.
 - Yellow: in use, but something can only be seen on the road, on the 3X or on a real iPhone.
 - Red: not in this version, or not solved.
 
-## In the car since 16:18 UTC: `f4595ebf1`, not driven yet
+## In the car since 18:28 UTC: `fb8da624c`
+
+| | |
+|---|---|
+| Commit | `fb8da624c` of `whiskerspilot-release`, opendbc `6f7e87a9`: all finished branches, their new settings off (radaraeb, routetwin, visionstops, guardgap), and worldsim, visualqa, cloudshare |
+| Read back from the 3X | Every file of the repository and its submodules equals the commit. Keep Right Without Lines on, updates held, the new settings off, every process runs, no alerts |
+| Rolled stop sign, fixed | One of the 12 stops on `f4595ebf1` rolled over the line at 4 mph. The gas pedal, pressed 765 m before, had waved the next mapped sign through at any distance, in every version since 2026-12-28. Now only the sign that the car slows down for, or one within 30 m |
+| Keep Right with a destination, fixed | In `f4595ebf1` it could swing the car up to 2.1 m to the right with a destination set, in simulation only. Now it acts only with the usual driving model, and by the pavement's end |
+| Keep Up Speed | Up to 0.7 instead of 0.4 m/s² where the car is much too slow |
+| CI | [52578220864](https://github.com/adventure-gpt/openpilot/actions/runs/52578220864): 21 green, one red: two tests shared their settings. The test is corrected and [green](https://github.com/adventure-gpt/openpilot/actions/runs/52580946449) |
+| Simulator | [52578226314](https://github.com/adventure-gpt/openpilot/actions/runs/52578226314): 29 scenes, all as with `f4595ebf1` |
+| Way back | `device.py rollback` brings `f4595ebf1` |
+
+## Next: `70238cbd3`, not in the car yet
+
+Stopping behind cars: brakes earlier and lets up at the end. [All 22 jobs green](https://github.com/adventure-gpt/openpilot/actions/runs/52582403839), and in the [simulator](https://github.com/adventure-gpt/openpilot/actions/runs/52582409021) no verdict changed; behind a standing truck at 45 mph it stops
+5.0 instead of 1.0 m away. With the real model on 52 minutes of video the hardest braking behind four stopping cars went from 1.56 to 1.18 m/s² on average. **It still hits**, as the versions before: a car that
+brakes with 3 m/s² from 1.6 s ahead (8 mph), one that brakes harder (23 mph) and a standing car at 55 mph (28 mph, was 32). Installed once the car is parked and switched off.
+
+## In the car from 16:18 to 18:28 UTC: `f4595ebf1`
+
+Two drives with a destination are measured, 37 minutes and 13.8 miles: 10 of 12 stops complete without the driver's foot, one finished by foot, one rolled. Keep Right Without Lines steered for 5 s, without a swing. The driver
+braked by foot six times at 30 to 53 mph. The control program took 19 to 25% of a core. No dropped frames. Another drive of about 30 minutes is not measured yet.
 
 | | |
 |---|---|
@@ -167,7 +189,8 @@ the map, and made a roll of one complete stop.
 | cloudarchive, with cloudaaa | Yellow | `3f79d6bd4` | Final and live, answers, nothing without a sign-in. CI and Safari on a Mac green. Merged after the build for the car. Not tried on a real iPhone |
 | cloudshare | Yellow | `233bad938` | Final, merged after the build for the car. [Tests and pictures](https://github.com/adventure-gpt/openpilot/actions/runs/52469039476) on the merge before the last change, [Chrome](https://github.com/adventure-gpt/openpilot/actions/runs/52470718337), [Safari on a Mac and a simulated iPhone](https://github.com/adventure-gpt/openpilot/actions/runs/52470714782) on this one (that run is red for two jobs that GitHub cancelled). What a stranger with a link can reach was read by a second session. Live since 2026-12-29 07:35 UTC, version before `3f79d6bd4` (`cloud_deploy.py rollback`). Checked after it: the server's 62 files equal the commit; from the public internet nothing but the sign-in page answers without a sign-in, and a wrong link and an ended one get 404. A second session walked through it with real drives. After an update the app shows its old version once more, without saying so. Not tried on a real iPhone; the editor's silent start there is a precaution, not a proven repair |
 | cloudbrand | Yellow | `4ba5d4ab6` | Final, merged and deployed with cloudshare. The app has to be added to the Home Screen again |
-| cloudshare, the next version | Yellow | `2ad8d1be8` | **Live since 14:16 UTC**, all 62 files on the server equal the commit, checked again from the internet. Way back: `233bad938`. Says when there is a new version, fits a phone held sideways, and the header's icon no longer lies on the name on an iPad. All tests, [Chrome](https://github.com/adventure-gpt/openpilot/actions/runs/52485827250), [Safari on a Mac and a simulated iPhone](https://github.com/adventure-gpt/openpilot/actions/runs/52485830621) passed. Not tried on a real iPhone |
+| cloudshare, video formats | Yellow | `f157c40a9` | **Live**, all 62 files on the server equal the commit, nothing private open from outside. Way back: `b979be90a`. Not tried on a real iPhone |
+| cloudshare, the next version | Yellow | `2ad8d1be8` | Live from 14:16 UTC until the row above, all 62 files on the server equal the commit, checked again from the internet. Way back: `233bad938`. Says when there is a new version, fits a phone held sideways, and the header's icon no longer lies on the name on an iPad. All tests, [Chrome](https://github.com/adventure-gpt/openpilot/actions/runs/52485827250), [Safari on a Mac and a simulated iPhone](https://github.com/adventure-gpt/openpilot/actions/runs/52485830621) passed. Not tried on a real iPhone |
 | routetwin | Yellow | `102bc16cd` | Merged, off by default. Learns the roads that are driven. Needs repeat drives. Stop Where You Always Stop can brake at green at a light that the map doesn't have, unless the camera looks for lights; its text says so |
 | radaraeb | Yellow | `38e019929` | Merged with opendbc `6f7e87a9`, off by default. Nothing in `opendbc/safety` differs. Never tried on a car. Keeping the car's own emergency braking takes hardware ([AEB.md](AEB.md)) |
 | visionstops | Yellow | `59aca51da` | Merged, off by default. Where only the camera knows the stop, it is in time up to about 35 mph; without a map 7 short needless brakings instead of 2. So All stays off. Its computing time on the 3X isn't measured |
