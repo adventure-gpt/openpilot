@@ -33,6 +33,17 @@ an archive for the 2 TB disk, checks on the Oracle server instead of GitHub Acti
 - No agent task has been run with a real agent, and the scheduled update isn't installed.
 - Changed on the 3X's side, only with Prefer Roads You Really Take on: named places driven to often are offered as destinations. Not on the device yet.
 
+## Dream Drive, 2026-12-29 (branch `whiskerspilot-dreamdrive`, not merged)
+
+[DREAM-DRIVE.md](docs/whiskerspilot/DREAM-DRIVE.md): every drive is scored, what bothered becomes a ticket with video, and fixes are driven on the recorded roads with the
+real driving model before a person decides about them. `pipeline dream run | serve | trial | every-night`.
+
+- On the recorded drives (79 km with WhiskersPilot, 4 drives): 54 of 100. Weakest: stops (the driver braked in every one of them), curves, cutting over the inside line.
+- What it takes a stop for was compared with the independent audit's look at the pictures: the same at 34 of 42 places. The audit's list now counts more than the map.
+- A replayed model that differs from the car's own log by more than 0.3 m/s² isn't used, and a stretch that lost pictures fails.
+- **Everything is off the car.** Nothing was installed, and no fix that won here has been driven. Following other cars can't be judged by a replay.
+- Open: the comfort profile has no ratings and no driver labels yet, so it only shows ordinary values moved a little. No fix by Claude was started, because it costs money.
+
 ## New on 2026-12-24
 
 Every idea in [IDEAS.md](docs/whiskerspilot/IDEAS.md#what-became-of-each-idea), WhiskersCloud, the eSIM page, the fork survey and its ports, and upstream of
