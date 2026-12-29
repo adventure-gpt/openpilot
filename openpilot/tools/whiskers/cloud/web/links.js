@@ -80,9 +80,9 @@ async function linksPage(alive) {
       try {
         await post("/api/shares/" + s.id, fields);
         const f = formats.find((x) => x.id === format.value);
-        if (f) await post("/api/shares/" + s.id + "/again", {videos: [{name: f.name, recipe: recipeOf(f)}]});
+        const made = f && await post("/api/shares/" + s.id + "/again", {videos: [{name: f.name, recipe: recipeOf(f)}]});
         box.close();
-        toast(f ? "Saved. Its video is being made again." : "Saved.");
+        toast(made?.share.videos.some((v) => v.made < v.of || !v.of) ? "Saved. Its video is being made again." : "Saved.");
         load();
       } catch (error) { problem.textContent = error instanceof Offline ? "No connection, so it isn't saved." : error.message; }
     }}, el("h2", {id: "change"}, "Change this link"), el("label", {for: "change-title"}, "Title"), title, el("label", {for: "change-until"}, "Works until"), until,

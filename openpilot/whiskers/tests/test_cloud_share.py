@@ -470,8 +470,20 @@ class TestLinks(Doors):
     about = json.loads(self.stranger(f"/s/{share['token']}/about.json")[1])
     self.assertEqual([v["name"] for v in about["videos"]], ["Road", "Road"])  # and not a name that promises more
     self.assertEqual(self.owner("/api/shares")["shares"][0]["come"], [])
+    # one from before a link remembered that. Its format is chosen once more while they still aren't there: it knows it now, and its finished video stays
+    old = self.link(recipe={**format_, "layout": "single", "cameras": ["road"], "start": 1.234, "end": 63}, title="Sent long ago")
+    self.finish()
+    folder = self.root / "shares" / old["id"]
+    files = {p: p.stat().st_mtime_ns for p in folder.rglob("*") if p.is_file()}
+    self.assertNotIn("lacking", old["videos"][0])
+    whole = {**SMALL, **format_}
+    told = self.owner(f"/api/shares/{old['id']}/again", {"videos": [{"name": "Small cabin", "recipe": whole}]})["share"]
+    self.assertEqual((told["token"], told["videos"][0]["lacking"], told["videos"][0]["made"]), (old["token"], ["wide", "cabin"], told["videos"][0]["of"]))
+    self.assertEqual({p: p.stat().st_mtime_ns for p in folder.rglob("*") if p.is_file()}, files)
+    self.assertEqual(self.stranger(f"/s/{old['token']}/0/video.mp4")[0], 200)
+    self.owner(f"/api/shares/{old['id']}/end", {})
+    self.owner(f"/api/shares/{old['id']}/forget", {})
     move(False)
-    self.finish()  # it wasn't finished when they came
     before, _ = self.play(share["token"])
     self.assertEqual(self.numbers(before), [("road", n) for n in range(20, 100)])
     small = made.seen(FFMPEG, before, (440, 268, 192, 120))

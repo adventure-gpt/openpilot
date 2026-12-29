@@ -248,6 +248,11 @@ class Shares:
     with self.lock:
       if self.shares.get(name) is not share or self.ended(share):
         raise Refused(409, "This link has ended. Make a new one.")
+      if share["videos"] is old and [v["recipe"] for v in videos] == [v["recipe"] for v in old]:
+        # the cameras that are asked for aren't there yet: then the video stays, and the link knows what it is meant to show
+        share["videos"] = [{**v, "recipe": o["recipe"]} for v, o in zip(videos, old)]  # noqa: B905 - Python 3.8
+        self.save()
+        return self.told(name, share)
       if source == "cloud":
         self.room(size)
       share.update(videos=videos, seconds=round(facts["seconds"], 2), sound=facts["sound"], hasSound=facts["hasSound"])
