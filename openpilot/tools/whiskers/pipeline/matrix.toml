@@ -30,7 +30,7 @@ files = ["openpilot/tools/whiskers/pipeline/*", "openpilot/whiskers/tests/test_p
 [cloud-server]
 proves = "WhiskersCloud's server, sign-in, videos and the way to the archive on the PC, on the server's own kind of machine"
 where = "oracle"
-command = "python -m unittest openpilot.whiskers.tests.test_cloud_server openpilot.whiskers.tests.test_cloud_login openpilot.whiskers.tests.test_cloud_media openpilot.whiskers.tests.test_cloud_archive"
+command = "python -m unittest openpilot.whiskers.tests.test_cloud_server openpilot.whiskers.tests.test_cloud_login openpilot.whiskers.tests.test_cloud_media openpilot.whiskers.tests.test_cloud_archive openpilot.whiskers.tests.test_cloud_cut openpilot.whiskers.tests.test_cloud_share"
 files = ["openpilot/tools/whiskers/cloud/*", "openpilot/whiskers/tests/test_cloud*"]
 
 [no-comma]

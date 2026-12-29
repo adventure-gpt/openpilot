@@ -10,10 +10,12 @@ window.addEventListener("online", () => { connected = true; film?.feed?.pump?.()
 const reach = (path, options, patience) => ask(path, options, patience);  // feed.js asks with it
 const signIn = () => begin();
 
+const asleep_ = el("img", {src: "/assets/asleep.webp", alt: "", width: 149, height: 160});  // from the start: without a connection it couldn't be had
+
 function said(picture, title, text, ...actions) {
   film?.stop();
   film = null;
-  show(el("div", {class: "nothing"}, el("img", {src: "/assets/asleep.webp", alt: "", width: 149, height: 160}), el("h1", {}, title), text ? el("p", {class: "soft"}, text) : null, actions.length ? el("div", {class: "actions"}, actions) : null));
+  show(el("div", {class: "nothing"}, asleep_, el("h1", {}, title), text ? el("p", {class: "soft"}, text) : null, actions.length ? el("div", {class: "actions"}, actions) : null));
 }
 
 function locked() {
@@ -60,10 +62,19 @@ async function begin() {
   watch();
 }
 
+// the picture before Play. It is made right after the link, so whoever is quick asks a few times
+let poster = "", looked = 0;
+function look() {
+  const address = home + "/poster.jpg" + (looked ? "?" + looked : ""), picture = new Image();
+  picture.onload = () => { poster = address; if (film) film.poster = address; };
+  picture.onerror = () => { if (++looked < 20) setTimeout(look, 1500); };
+  picture.src = address;
+}
+
 function watch(at = 0, on = false) {
   if (chosen < 0 || chosen >= about.videos.length) chosen = Math.max(0, about.videos.findIndex(playable));
   film?.stop();
-  film = cinema("", {title: about.title || "Shared video", poster: home + "/poster.jpg", waits: "Getting this part ready", keys: true});
+  film = cinema("", {title: about.title || "Shared video", poster, waits: "Getting this part ready", keys: true});
   const v = about.videos[chosen], shape = film.box.querySelector(".stage");
   shape.style.aspectRatio = v.width + " / " + v.height;
   film.box.addEventListener("failed", async () => {  // it may have ended meanwhile, or the computer went to sleep
@@ -82,12 +93,13 @@ function watch(at = 0, on = false) {
       watch(at, on);
     }}, video.name, el("small", {}, video.width + " × " + video.height)))) : null;
   const offer = () => {
-    const now = about.videos[chosen], ready = now.of && now.made === now.of;
+    const now = about.videos[chosen], ready = now.of > 0 && now.made === now.of;
     note.textContent = [clock(about.seconds), about.sound ? null : "no sound", left ? "can be watched until " + new Date((Date.now() / 1000 + left) * 1000).toLocaleDateString(undefined, {month: "long", day: "numeric"}) : null].filter(Boolean).join(", ");
-    fill(save, !about.download ? null : ready || !now.of ? el("a", {class: "button", href: home + "/" + chosen + "/video.mp4", download: ""}, icon("down"), "Save video", now.size ? el("span", {class: "muted"}, bytes(now.size)) : null) :
-      el("button", {type: "button", disabled: ""}, icon("down"), "Can be saved soon: " + Math.floor(100 * now.made / now.of) + " %"));
-    if (about.download && !ready && now.of) again = setTimeout(async () => {
-      try { const {ok, answer} = await ask(home + "/about.json"); if (ok && !answer.locked) { about = answer; offer(); } } catch (error) { offer(); }
+    fill(save, !about.download ? null : ready ? el("a", {class: "button", href: home + "/" + chosen + "/video.mp4", download: ""}, icon("down"), "Save video", el("span", {class: "muted"}, bytes(now.size))) :
+      el("button", {type: "button", disabled: ""}, icon("down"), "Can be saved soon" + (now.of ? ": " + Math.floor(100 * now.made / now.of) + " %" : "")));
+    clearTimeout(again);
+    if (about.download && !ready) again = setTimeout(async () => {
+      try { const {ok, answer} = await ask(home + "/about.json"); if (ok && !answer.locked && !answer.away) about = answer; if (film) offer(); } catch (error) { offer(); }
     }, 4000);
   };
   show(el("div", {class: "watch"}, el("h1", {}, about.title || "Shared video"), note, film.box, formats, save));
@@ -95,6 +107,7 @@ function watch(at = 0, on = false) {
   if (!playable(v)) return said("other", "This browser can't play this video", "It is in HEVC. Safari on an iPhone or a Mac plays it, and Edge or Chrome on most computers.",
     about.download ? el("a", {class: "button main", href: home + "/" + chosen + "/video.mp4", download: ""}, icon("down"), "Save it instead") : null);
   film.open(home + "/" + chosen + "/", at);
+  if (!poster) { looked = 0; look(); }
   if (on) film.go();
 }
 

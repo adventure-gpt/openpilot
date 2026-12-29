@@ -3,7 +3,8 @@
 
 const placed = (site, token) => (site || location.origin) + "/s/" + token;
 
-async function copied(text, field) {
+// button: says it itself, because a message could lie over what comes next, or under a dialog
+async function copied(text, button, field) {
   try {
     await navigator.clipboard.writeText(text);
   } catch (error) {  // over plain HTTP there is no clipboard for pages
@@ -12,7 +13,10 @@ async function copied(text, field) {
     field.select();
     try { document.execCommand("copy"); } catch (again) { return toast("Copy it from the field."); }
   }
-  toast("Link copied.");
+  fill(button, icon("check"), "Copied");
+  button.setAttribute("aria-live", "polite");
+  clearTimeout(button.back);
+  button.back = setTimeout(() => fill(button, icon("copy"), "Copy link"), 2500);
 }
 
 const send = (title, url) => navigator.share ? el("button", {type: "button", onclick: () => navigator.share({title: title || "Shared video", url}).catch(() => {})}, icon("send"), "Send") : null;
@@ -22,7 +26,7 @@ function linkReady(share_, site, password) {
   const box = el("dialog", {class: "ready", "aria-labelledby": "ready", onclick: (event) => { if (event.target === box) box.close(); }, onclose: () => { box.remove(); location.hash = "#/links"; }},
     el("div", {class: "inside"}, el("h2", {id: "ready"}, "Your link is ready"), field,
       el("p", {class: "soft"}, "Whoever has it can watch" + (password ? ", with the password “" + password + "”. It isn't shown again." : ". No account is needed.")),
-      el("div", {class: "actions"}, el("button", {class: "main", type: "button", onclick: () => copied(url, field)}, icon("copy"), "Copy link"), send(share_.title, url),
+      el("div", {class: "actions"}, el("button", {class: "main", type: "button", onclick: (event) => copied(url, event.currentTarget, field)}, icon("copy"), "Copy link"), send(share_.title, url),
         el("a", {class: "button", href: url, target: "_blank", rel: "noopener"}, icon("open"), "Open"), el("button", {type: "button", onclick: () => box.close()}, "Done"))));
   document.body.append(box);
   box.showModal();
@@ -106,7 +110,7 @@ async function linksPage(alive) {
     };
     update(first);
     const node = el("article", {class: "panel link"}, picture, el("div", {class: "grow"}, about,
-      el("div", {class: "actions"}, el("button", {class: "main", type: "button", onclick: () => copied(url)}, icon("copy"), "Copy link"), send(s.title, url), el("a", {class: "button", href: url, target: "_blank", rel: "noopener"}, icon("open"), "Open"),
+      el("div", {class: "actions"}, el("button", {class: "main", type: "button", onclick: (event) => copied(url, event.currentTarget)}, icon("copy"), "Copy link"), send(s.title, url), el("a", {class: "button", href: url, target: "_blank", rel: "noopener"}, icon("open"), "Open"),
         el("button", {type: "button", onclick: () => change(s)}, icon("edit"), "Change"),
         el("button", {class: "danger", type: "button", onclick: async () => {
           if (await question({title: "End this link?", text: "It stops working at once, also for who is watching right now. This can't be undone.", action: "End link", danger: true})) act(s.id + "/end", null, "The link has ended.")();
@@ -123,7 +127,7 @@ async function linksPage(alive) {
     for (const id of [...cards.keys()]) if (!going.some((s) => s.id === id)) cards.delete(id);
     for (const s of going) if (cards.has(s.id)) cards.get(s.id).update(s); else cards.set(s.id, one(s));
     const nodes = going.map((s) => cards.get(s.id).node);
-    if (!nodes.length || nodes.some((node, i) => list.children[i] !== node) || list.children.length !== nodes.length) fill(list, nodes.length ? nodes : el("div", {class: "nothing"}, asleep(), el("h2", {}, "No links yet"),
+    if (!nodes.length || nodes.some((node, i) => list.children[i] !== node) || list.children.length !== nodes.length) fill(list, nodes.length ? nodes : el("div", {class: "nothing"}, asleep(), el("h2", {}, over.length ? "No links at the moment" : "No links yet"),
       el("p", {class: "soft"}, "Pick a drive, choose the part, the cameras and the sound, and send the link. You can end it whenever you like."), el("div", {class: "actions"}, el("a", {class: "button main", href: "#/edit"}, icon("plus"), "New link"))));
     const open = old.querySelector("details")?.open;
     fill(old, over.length ? el("details", {class: "panel fold", open: open ? "" : null}, el("summary", {}, "Ended links", el("span", {class: "muted"}, String(over.length))), el("div", {class: "rows"}, over.map((s) => el("div", {class: "row"},

@@ -8,6 +8,7 @@ import contextlib
 import http.client
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -36,7 +37,7 @@ try:
 except (ImportError, SyntaxError):
   archive_service = None  # type: ignore[assignment]
 
-FFMPEG, NODE = shutil.which("ffmpeg"), shutil.which("node")
+FFMPEG, NODE = made.complete(), shutil.which("node")
 DRIVE, OTHER = "00000001--aaaaaaaaaa", "00000002--bbbbbbbbbb"
 HOST, NAME, PASSWORD = "cloud.example.ts.net", "someone@example.com", "correct horse battery"
 SITE = f"https://{HOST}"
@@ -57,7 +58,10 @@ class Doors(unittest.TestCase):
   @classmethod
   def setUpClass(cls):
     if FFMPEG is None:
-      raise unittest.SkipTest("no ffmpeg")
+      raise unittest.SkipTest("no complete ffmpeg")
+    path = mock.patch.dict(os.environ, {"PATH": str(Path(FFMPEG).parent) + os.pathsep + os.environ.get("PATH", "")})  # the servers take the first one
+    path.start()
+    cls.addClassCleanup(path.stop)
     folder = tempfile.TemporaryDirectory(**({"ignore_cleanup_errors": True} if sys.version_info >= (3, 10) else {}))
     cls.addClassCleanup(folder.cleanup)
     cls.film = Path(folder.name)
@@ -200,7 +204,8 @@ class TestFormats(Doors):
     self.assertEqual(len(self.owner("/api/formats")["formats"]), len(formats.FIRST))
 
   def test_a_damaged_file_costs_only_what_is_damaged(self):
-    store.write_json(self.root / "formats.json", {"formats": [{"id": "a", "name": "Good", **SMALL}, {"id": "b", "name": "Bad", "width": 7}, 5], "favorite": "b"})
+    broken = {"id": "b", "name": "Bad", "width": 7}
+    store.write_json(self.root / "formats.json", {"formats": [{"id": "a", "name": "Good", **SMALL}, broken, 5], "favorite": "b"})
     said = self.owner("/api/formats")
     self.assertEqual(([f["name"] for f in said["formats"]], said["favorite"]), (["Good"], "a"))
     for text in ("[]", '{"formats": 3}', "{"):
@@ -499,7 +504,9 @@ class TestLinks(Doors):
   def test_what_cannot_be_shared(self):
     recipe = {**SMALL, "start": 0, "end": 5}
     for fields, right in (({"drive": OTHER}, 404), ({"drive": "../.."}, 400), ({"source": "ftp"}, 400), ({"videos": []}, 400),
-                          ({"videos": [{"recipe": recipe}] * 5}, 400), ({"videos": [{"recipe": {**recipe, "start": 20, "end": 30}}]}, 404), ({"videos": [{"recipe": None}]}, 400), ({"videos": "all"}, 400), ({"expires": 1e12}, 400), ({"password": "abc"}, 400), ({"source": "archive"}, 404)):
+                          ({"videos": [{"recipe": recipe}] * 5}, 400), ({"videos": [{"recipe": {**recipe, "start": 20, "end": 30}}]}, 404),
+                          ({"videos": [{"recipe": None}]}, 400), ({"videos": "all"}, 400), ({"expires": 1e12}, 400), ({"password": "abc"}, 400),
+                          ({"source": "archive"}, 404)):
       said = self.owner("/api/shares", {"source": "cloud", "drive": DRIVE, "videos": [{"recipe": recipe}], **fields}, right=right)
       self.assertTrue(said["error"], fields)
     self.assertEqual(self.owner("/api/shares")["shares"], [])
@@ -579,6 +586,21 @@ class TestArchiveLinks(Doors):
     status, part, headers = self.stranger(f"/s/{share['token']}/0/video.mp4", headers={"Range": "bytes=100-199"})
     self.assertEqual((status, part), (206, whole[100:200]))
 
+  def test_it_can_be_saved_when_the_pc_has_all_of_it(self):
+    share = self.shared()
+
+    def standing() -> dict:
+      return json.loads(self.stranger(f"/s/{share['token']}/about.json")[1])["videos"][0]
+    self.assertGreater(standing()["of"], 0)
+    end = time.monotonic() + 120
+    while True:  # it goes on because somebody has the page open
+      status, now = self.stranger(f"/s/{share['token']}/0/video.mp4")[0], standing()
+      if status == 200 or time.monotonic() > end:
+        break
+      self.assertEqual(status, 409)
+      time.sleep(0.1)
+    self.assertEqual((status, now["made"]), (200, now["of"]))
+
   def test_while_the_pc_is_off(self):
     share = self.shared()
     self.finish()
@@ -591,7 +613,8 @@ class TestArchiveLinks(Doors):
     for what in ("video.json", "video.m3u8", "0.m4s", "init.mp4", "video.mp4"):
       status, data, _ = self.stranger(f"/s/{share['token']}/0/{what}")
       self.assertEqual((status, json.loads(data)["error"]), (424, shares.AWAY), what)
-    self.assertTrue(json.loads(self.ask("GET", "/api/drives", headers={"Authorization": f"Bearer {VIEWER}"}, to=self.private)[1])["drives"], "the cloud's own goes on")
+    drives = json.loads(self.ask("GET", "/api/drives", headers={"Authorization": f"Bearer {VIEWER}"}, to=self.private)[1])["drives"]
+    self.assertTrue(drives, "the cloud's own goes on")
     self.owner("/api/shares")  # and so does the list
     self.pc = self.start()
     for _ in range(100):

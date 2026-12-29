@@ -445,6 +445,6 @@ function cinema(base, {title, poster, waits, keys} = {}) {
   const everywhere = (event) => { if (!document.activeElement?.matches("input, select, textarea, button, a, summary, [role=slider]") && key(event)) event.preventDefault(); };
   if (keys) document.addEventListener("keydown", everywhere);
   if (title && "mediaSession" in navigator && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({title, artist: "WhiskersCloud"});
-  return {box, open, go, pause: () => { if (wants) toggle(); }, get feed() { return feed; }, get playing() { return wants; },
+  return {box, open, go, set poster(address) { poster = address; if (feed) feed.video.poster = address; }, pause: () => { if (wants) toggle(); }, get feed() { return feed; }, get playing() { return wants; },
     stop: () => { document.removeEventListener("keydown", everywhere); feed?.stop(); }};
 }
