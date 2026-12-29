@@ -294,12 +294,13 @@ To check any drive: `openpilot/tools/whiskers/approach_check.py` as below.
 | "Slowing down way too early", "creeps up to stops way too slowly" | The model's own light braking from about 60 m on (0c, 2:11: 12 mph with 25 m left), and signs of the map were begun at 1.0 m/s² | On the way to a settled sign the model is held back, unless there is a car ahead, a bend, a reason to brake harder, or it brakes with more than 1.2 to 1.7 m/s² itself. Signs of the map begin at 1.35 |
 | "Hates how it comes to a stop" (Aggressive) | The lead planner changes its braking twice as fast in that mode, and stops at signs were hardest at the end | It closes in on a car as smoothly as in Normal. At signs the braking falls off below 25 mph: 0.8 m/s² is left in the last second |
 | Likes how Aggressive pulls off, not how Normal does | One switch for both | The four settings above. The rule against crowding a car ahead held back pulling off too, and now starts at 9 mph |
-| "Slows a lot in turns, then demands takeover" (0e 12:24, 15:43) | The steering runs out at 2.0 to 2.2 m/s² sideways. The model saw how tight the bends are only when it was in them: it slowed, and too late | Where the model sees at least 60% of the map's bend, it slows by at most 0.6 m/s² before it. That fits 12:24 and not 15:43, which needs more steering |
+| "Slows a lot in turns, then demands takeover" (0e 12:24, 15:43) | The steering runs out at 2.0 to 2.2 m/s² sideways, with full torque, and the slowdown for curves starts at 1.9 | Unchanged: it needs more steering first. Slowing less before that would run wide |
 
 - **A red light that the map lacks is no sign.** The model plans to stand there, or its plan ends before the car would. Such a stop is braked as before.
 - **On eight recorded drives** the new stop rule settles the two signs and nothing else that lasts. Away from signs, stops ask for the same as before: more than 0.1 m/s² different in 6 of 189,000 pictures.
 - **The second sign stays a hard stop.** Until 12 mph the plan bends there, so the sign is settled 5.5 m before the line, where the model brakes with 2.4 m/s² by itself.
-- **The bend rule**, on the same drives: 5 bends that needed it were begun about 3 s earlier, 3 slowdowns (5 s in all) were for nothing.
+- **Tried and taken out:** slowing down earlier where the map knows a bend to be tighter than the model sees it (92 m for 135). It would have begun 5 bends about 3 s earlier, but also slowed by up to 6 mph
+  in 10 that the car took without trouble, and Bryan wants less slowing in turns, not more.
 - **Not solved: standing cars at a light that just turned green** (0e 22:46, from 51 mph). The camera took them for moving at 41 to 43 mph until Bryan was braking. The car's own camera may know better:
   "Slow Down for Cars Far Ahead", off until a new drive has been measured.
 
