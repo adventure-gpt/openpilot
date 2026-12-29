@@ -25,9 +25,13 @@ HERE = Path(__file__).parent
 sys.path[:0] = [str(HERE / "cloud"), str(HERE.parents[2])]
 DRIVE, MINUTES, VIEWER = "00000001--aaaaaaaaaa", 3, "v" * 44
 DRIVER = 5555
-WATCH = """window.seen = [...document.querySelectorAll('.stage video')].map((v) => { const log = {view: v.parentNode.dataset.view, frames: [], waits: 0,
-    clock: [], early: v.readyState < 1};
-  setInterval(() => log.clock.push([performance.now(), v.currentTime]), 250);  // the video's own time, if the browser doesn't tell about pictures
+WATCH = """window.seen = [...document.querySelectorAll('.stage video')].map((v) => { const log = {view: v.parentNode.dataset.view, frames: [],
+    waits: 0, looks: []};
+  // Safari at times says nothing about the pictures of one of several videos, so the corner where the made-up video shows its time is looked at too
+  const c = Object.assign(document.createElement('canvas'), {width: 96, height: 32}), g = c.getContext('2d', {willReadFrequently: true}); let last = 0;
+  setInterval(() => { if (!v.videoWidth) return; g.drawImage(v, 0, 0, v.videoWidth * 0.2, v.videoHeight * 0.12, 0, 0, 96, 32);
+    let h = 0; for (const x of new Uint32Array(g.getImageData(0, 0, 96, 32).data.buffer)) h = (h * 31 + x) | 0;
+    if (h !== last) { last = h; log.looks.push([performance.now(), v.currentTime]); } }, 50);
   v.addEventListener('waiting', () => log.waits++);
   const each = (now, m) => { log.frames.push([now, m.mediaTime]); v.requestVideoFrameCallback(each); }; v.requestVideoFrameCallback(each); return log; });"""
 
@@ -158,6 +162,21 @@ def serve(folder: Path) -> str:
   return f"http://127.0.0.1:{web.server_address[1]}"
 
 
+def judge(pictures: list, lead: list) -> tuple[str, bool]:
+  """What there is to say about a camera's pictures over the end of the second minute, each with when it was seen and its time in the drive."""
+  gaps = [(b[0] - a[0], a[1] < 121 and b[1] > 119.5) for a, b in itertools.pairwise(pictures)]
+  gap, elsewhere = max((g for g, end in gaps if end), default=1e9), max((g for g, end in gaps if not end), default=0)
+  jump = max((b[1] - a[1] for a, b in itertools.pairwise(pictures)), default=1e9)
+  off = sorted(abs(t - n[1] - (when - n[0]) / 1000) for when, t in pictures for n in [min(lead, key=lambda f, when=when: abs(f[0] - when))]) if lead else []
+  crossed = bool(pictures) and pictures[0][1] < 120 < pictures[-1][1]
+  middle = off[len(off) // 2] if off else None
+  if not pictures:
+    return "0 pictures", False
+  return (f"{len(pictures)} pictures, longest gap {gap:.0f} ms at the end of the minute and {elsewhere:.0f} ms elsewhere, largest step {1000 * jump:.0f} ms, " +
+          f"off by {-1 if middle is None else 1000 * middle:.0f} ms, over the end of a minute: {crossed}",
+          crossed and gap <= max(250, 1.5 * elsewhere) and (middle is None or middle <= 0.25))
+
+
 def check(folder: Path, out: Path, iphone: bool) -> int:
   out.mkdir(parents=True, exist_ok=True)
   site, failed = serve(folder), []
@@ -178,7 +197,6 @@ def check(folder: Path, out: Path, iphone: bool) -> int:
       if not browser.until(f"document.querySelectorAll('.stage video').length === {len(views)}"):
         failed.append(f"{name}: the page doesn't come")
         continue
-      # Safari seems to say nothing about the pictures of a video that wasn't there yet when it was asked
       if not browser.until("[...document.querySelectorAll('.stage video')].every((v) => v.readyState > 0)"):
         failed.append(f"{name}: not every camera loads")
       browser.run(WATCH)
@@ -195,28 +213,20 @@ def check(folder: Path, out: Path, iphone: bool) -> int:
                   "[...document.querySelectorAll('.row')].find((r) => r.innerText.includes('Bookmark')).click();")
       if not browser.until("Number(document.querySelector('.timeline').getAttribute('aria-valuenow')) >= 116 && seen[0].frames.length > from[0] + 5"):
         failed.append(f"{name}: jumping doesn't work")
-      browser.run("window.from = seen.map((s) => s.frames.length); window.fromClock = seen.map((s) => s.clock.length)")
+      browser.run("window.from = seen.map((s) => s.frames.length); window.fromLook = seen.map((s) => s.looks.length)")
       time.sleep(14)  # a picture of the screen stops the video for half a second, so that comes after
-      logs = browser.value("seen.map((s, i) => ({view: s.view, waits: s.waits, early: s.early, before: from[i], frames: s.frames.slice(from[i]), " +
-                           "clock: s.clock.slice(fromClock[i])}))")
+      logs = browser.value("seen.map((s, i) => ({view: s.view, waits: s.waits, before: from[i], frames: s.frames.slice(from[i]), " +
+                           "looks: s.looks.slice(fromLook[i])}))")
       browser.picture(out / f"{name}.png")
-      lead = logs[0]["frames"]
       for log in logs:
-        frames = log["frames"]
-        gaps = [(b[0] - a[0], a[1] < 121 and b[1] > 119.5) for a, b in itertools.pairwise(frames)]
-        gap, elsewhere = max((g for g, end in gaps if end), default=1e9), max((g for g, end in gaps if not end), default=0)
-        jump = max((b[1] - a[1] for a, b in itertools.pairwise(frames)), default=1e9)
-        off = sorted(abs(t - n[1] - (when - n[0]) / 1000) for when, t in frames for n in [min(lead, key=lambda f, when=when: abs(f[0] - when))])
-        crossed = bool(frames) and frames[0][1] < 120 < frames[-1][1]
-        print(f"{log['view']}: {len(frames)} pictures, longest gap {gap:.0f} ms at the end of the minute and {elsewhere:.0f} ms elsewhere, " +
-              f"largest step {1000 * jump:.0f} ms, waits {log['waits']}, " +
-              f"off by {1000 * off[len(off) // 2] if off else -1:.0f} ms, over the end of a minute: {crossed}", flush=True)
-        clock, leads = log["clock"], logs[0]["clock"]
-        apart = max((abs(a[1] - b[1]) for a, b in zip(clock, leads, strict=False)), default=-1)
-        print(f"  its own time went from {clock[0][1]:.1f} to {clock[-1][1]:.1f} s in {(clock[-1][0] - clock[0][0]) / 1000:.1f} s, " +
-              f"at most {1000 * apart:.0f} ms from the first camera's; {log['before']} pictures before{', too early' if log['early'] else ''}", flush=True)
-        if not crossed or gap > max(250, 1.5 * elsewhere) or (off and off[len(off) // 2] > 0.25):
-          failed.append(f"{name}: {log['view']} isn't smooth or not in step")
+        silent = not log["frames"] and not log["before"]
+        for told, pictures, lead in ((True, log["frames"], logs[0]["frames"]), (False, log["looks"], logs[0]["looks"])):
+          what, fine = judge(pictures, lead)
+          print(f"{log['view'] if told else '  looked at'}: {what}" + (f", waits {log['waits']}" if told else ""), flush=True)
+          if not fine and told != silent:  # what the browser tells counts, and what was seen if it told nothing at all
+            failed.append(f"{name}: {log['view']} isn't smooth or not in step")
+        if silent:
+          print(f"  the browser told nothing about {log['view']}", flush=True)
   finally:
     browser.close()
   print("\n".join(failed) or "everything plays")
