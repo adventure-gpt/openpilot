@@ -129,7 +129,7 @@ FLOOR_PUSH = 0.4         # m/s^2 at most
 FLOOR_GAIN = 0.25        # 1/s
 FLOOR_ENOUGH = 0.7       # m/s under it is close enough
 FLOOR_JERK = 0.4         # m/s^3 on, and twice that off. With a reason to be slow it is off at once
-FLOOR_SPEED = 8.0        # m/s
+FLOOR_SPEED = 5.5        # m/s, 12 mph: a lane with 20 mph set counts, setting off and parking lots don't
 FLOOR_CLEAR = 1.5        # s without any reason
 FLOOR_MODEL = -0.6       # m/s^2, a model that brakes more than this has a reason
 FLOOR_FADE = (-0.5, -0.2)  # m/s^2, over about a second: less push the more the model objects, and none at the first. A plain limit would surge
@@ -259,6 +259,7 @@ class Approach:
       self.dismissed = max([self.dismissed, *(distance + DISMISSED for distance in meant)])
     self.moved = False
     self._clear()
+    self.clear_for = FLOOR_CLEAR if gas else 0.0  # who presses the gas has seen that the road is clear, and wants to go faster
 
   def _drive_on(self, v: float) -> None:
     driven = max(v, 0.0) * self.dt

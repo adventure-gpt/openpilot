@@ -504,6 +504,27 @@ class TestFloor(unittest.TestCase):
     assert 14.0 < speeds[-1] < 17.5
     assert np.ptp(speeds[-400:]) < 0.1 and np.abs(np.diff(car.asked[-400:])).max() < 0.02
 
+  def test_at_once_after_the_gas_pedal(self):
+    """After a light, with 40 mph set, he pressed the gas four times: each time the car waited before it helped again."""
+    def first(gas: bool, **kwargs) -> int | None:
+      rule = Approach(Settings(), DT_MDL)
+      for _ in range(20):
+        rule.reset(15.0, gas)
+      for i in range(100):
+        if rule.floor(known(15.0, **kwargs)) is not None:
+          return i
+        rule.cap(known(15.0, **kwargs), 0.0)
+      return None
+    assert first(True) <= 1 < 20 < first(False)
+    for reason in ({"lines": (Line(100.0),)}, {"leads": ((40.0, 15.0),)}, {"bends": (Bend(40.0, 90.0, 30.0),)}, {"a_model": -0.7}):
+      assert first(True, **reason) is None, "the gas pedal is no reason to speed up toward something"
+
+  def test_on_a_lane_at_20_mph(self):
+    """An unmarked lane, 20 mph set: the car went 14, and he pressed the gas."""
+    assert self.least(known(6.5, v_set=9.0)) is not None
+    assert self.least(known(6.5, v_set=9.0, lines=(Line(25.0),))) is None and self.least(known(6.5, v_set=9.0, reach=50.0)) is None
+    assert self.least(known(5.0, v_set=9.0)) is None, "still setting off, or in a parking lot"
+
   def test_any_reason_keeps_it_off(self):
     slower = np.maximum(15.0 - 0.5 * T, 0.0)
     for name, reason in {"car ahead": {"leads": ((50.0, 15.0),)}, "slower car": {"leads": ((90.0, 13.0),)}, "a hint of one": {"hint": 0.3},
