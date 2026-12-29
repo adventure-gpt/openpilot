@@ -46,6 +46,7 @@ window.seen = [...document.querySelectorAll('.stage video')].map((v) => { const 
 
 
 def make(folder: Path) -> None:
+  import cut  # ty: ignore[import-not-found]
   drive = folder / "drives" / DRIVE
   jobs = []
 
@@ -65,8 +66,7 @@ def make(folder: Path) -> None:
     for view in ("road", "wide", "cabin"):
       for name, size in (("hd", "1280x802"), ("sd", "640x400")):
         if view != "road" or name == "hd":
-          ffmpeg(*source(size), "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-bf", "0", "-g", "60", "-sc_threshold", "0", "-pix_fmt", "yuv420p",
-                 "-f", "h264",
+          ffmpeg(*source(size), *cut.copy_options(name), "-pix_fmt", "yuv420p", "-f", "h264",  # as encode.py makes them
                  drive / "view" / str(m) / f"{view}.{name}.h264")
     ffmpeg(*source("1928x1208"), "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none:bframes=0:keyint=30:min-keyint=30:scenecut=0",
            "-pix_fmt", "yuv420p",
@@ -433,6 +433,32 @@ def moving(browser: Browser, site: str, folder: Path, out: Path) -> list[str]:
   key("ArrowRight")
   need(at(4.8, 5.2, still), f"an arrow: {browser.value(told)}")
   browser.picture(out / "moving_after.png")
+
+  print("--- a link with three cameras whose video isn't made yet", flush=True)
+  videos = [{"name": "All cameras", "recipe": {"layout": "pip", "cameras": ["road", "wide", "cabin"], "width": 1280, "height": 800, "quality": 24,
+                                                "sound": True, "start": 20, "end": 50, "then": [[70, 170]], "muted": []}}]
+  browser.call("POST", "/url", {"url": f"{site}/?maker"})
+  browser.until("document.body.innerText.includes('Drives')")
+  browser.run("window.link_ = null; fetch('/api/shares', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Whiskers': '1'}, body: " +
+              json.dumps(json.dumps({"source": "cloud", "drive": DRIVE, "title": "Three cameras", "videos": videos})) +
+              "}).then((r) => r.json()).then((said) => { link_ = said.share ? said.share.token : JSON.stringify(said); });")
+  browser.until("window.link_ !== null", 60)
+  browser.call("POST", "/url", {"url": f"{site}/s/{browser.value('link_')}"})
+  every = "[...document.querySelectorAll('.cinema video')]"
+  need(browser.until(f"{every}.length === 3", 60), f"it is there at once, camera by camera: {browser.value(every + '.length')} videos")
+  if browser.iphone:
+    browser.run("HTMLMediaElement.prototype.start_ = HTMLMediaElement.prototype.play; " +
+                "HTMLMediaElement.prototype.play = function () { this.muted = true; return this.start_(); };")
+  times = f"JSON.stringify({every}.map((v) => [v.currentTime, v.readyState, v.paused]))"
+  print("started by", browser.start(".stage .big"), flush=True)
+  need(browser.until(f"{every}.length === 3 && {every}.every((v) => v.readyState > 1 && v.currentTime > 3)", 60), f"all three play: {browser.value(times)}")
+  apart = max((browser.value(f"Math.max(...{every}.map((v) => v.currentTime)) - Math.min(...{every}.map((v) => v.currentTime))"), time.sleep(0.5))[0]
+              for _ in range(6))
+  need(apart < 0.5, f"and stay together: {apart:.2f} s apart at most")
+  browser.drag(line, 0.1, 0.5)
+  need(browser.until(f"{every}.every((v) => v.readyState > 1 && !v.seeking && v.currentTime > 60 && v.currentTime < 80)", 60),
+       f"all three go to another moment, over what was cut out: {browser.value(times)}")
+  browser.picture(out / "moving_cameras.png")
 
   print("--- the result in the editor", flush=True)
   browser.call("POST", "/url", {"url": f"{site}/?result#/edit/cloud/{DRIVE}?at=60"})

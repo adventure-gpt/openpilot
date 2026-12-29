@@ -1245,8 +1245,8 @@ class Sharing(Archive):
     self.play(page, "a link to several parts doesn't play")
     self.expect(time.monotonic() - began < 8, f"a link that was made just now takes {time.monotonic() - began:.0f} s to begin")
     self.expect(page.run("(() => { const t = [...document.querySelectorAll('.cinema video')].map((v) => v.currentTime); " +
-                         "return t.length === 1 || t.length === 3 && t.every((x) => Math.abs(x - t[0]) < 0.4); })()"),
-                "the cameras of a link aren't on the same time")
+                         "return (t.length === 3 || !about.videos[0].tracks?.length) && t.every((x) => Math.abs(x - t[0]) < 0.4); })()"),
+                "a link whose video isn't made yet doesn't show its cameras, or not on the same time")
     page.screen(self.out / "link_cameras.png")
     page.run("[...document.querySelectorAll('.watch .choice')].find((b) => b.innerText.startsWith('Small file')).click()")
     self.until(page, f"Math.abs({said} - {320 - goes_on}) < 1.1", "the other format of the link doesn't have its own cuts")
