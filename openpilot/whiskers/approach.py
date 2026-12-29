@@ -295,7 +295,7 @@ class Approach:
     self.sign: Line | None = None      # the one on the map that the car slows down for
     self.unmapped = False              # at a place where the map knows the road and has nothing
     self.waits: float | None = None    # m/s^2, the least that the model may ask for on the way there
-    self.stop_seen = self.go_seen = self.bent = 0
+    self.stop_seen = self.roll_seen = self.go_seen = self.bent = 0  # frames in a row. roll_seen: those of stop_seen that only slow down there
     self.holding = False
     self.stood = self.clear_for = 0.0
     self.doubted = self.questioned = 0.0  # s that a slowdown, or a braking of the model, without a reason on the map has lasted
@@ -492,7 +492,7 @@ class Approach:
     behind = bool(near) or (self.lead_left > 0.0 and w.v < 2.0)
 
     if behind or self.past_line > 0.0:
-      self.stop_at, self.stop_seen, self.by_sign, self.unmapped = None, 0, False, False
+      self.stop_at, self.stop_seen, self.roll_seen, self.by_sign, self.unmapped = None, 0, 0, False, False
     else:
       sign = min((line.distance for line in self._ahead(w) if line.kind == "stopSign" and line.sure), default=math.inf)
       backed = {line.kind for line in self._ahead(w) if line.kind != "railroad" and abs(line.distance - where) < MAP_NEAR}
@@ -502,11 +502,12 @@ class Approach:
       low = STOP_PLANNED_MAP if "stopSign" in backed else LIGHT_PLANNED if "signal" in backed and not w.busy else \
             STOP_PLANNED_BARE if bare and not rolls else STOP_PLANNED
       stops = slowest < min(low, STOP_SLOWER * w.v) and (where < BACKED_WITHIN if backed else where < STOP_WITHIN and w.v < STOP_ENTRY)
-      self.stop_seen = self.stop_seen + 1 if stops else 0
+      self.stop_seen, self.roll_seen = (self.stop_seen + 1, self.roll_seen + rolls) if stops else (0, 0)
       # the model sees the line itself, the map only knows about where it is: near it, and if the model stands there, the model's place counts
-      if stops and self.stop_seen >= (STRAIGHT_FRAMES if rolls and self.stop_at is None and where > STRAIGHT_SOON else STOP_FRAMES):
+      stands = self.stop_seen - self.roll_seen >= STOP_FRAMES
+      if stops and (self.stop_at is not None or stands or self.stop_seen >= (STRAIGHT_FRAMES if where > STRAIGHT_SOON else STOP_FRAMES)):
         place = max(where if slowest < STOP_PLANNED or not math.isfinite(sign) else sign, 0.0)
-        self.unmapped = bare and (rolls if self.stop_at is None else self.unmapped)
+        self.unmapped = bare and (not stands if self.stop_at is None else self.unmapped)
         if self.stop_at is not None and (self.unmapped or self._at_sign(w, where)):
           place = self.stop_at + SIGN_STEADY * (place - self.stop_at)  # stop_at has moved on with the car already
         self.stop_at = place
@@ -524,7 +525,7 @@ class Approach:
       self.go_seen = self.go_seen + 1 if w.v > GIVE_UP_SPEED and slowest > min(GO_PLANNED, 0.8 * w.v) and not self.by_sign else 0
       self.bent = self.bent + 1 if self.unmapped and self.stop_at > BENT_AT_LEAST and not self._straight(w, where) else 0
       if self.go_seen >= GIVE_UP_FRAMES or self.bent >= BENT_FRAMES:
-        self.stop_at, self.unmapped, self.bent, self.stop_seen = None, False, 0, 0
+        self.stop_at, self.unmapped, self.bent, self.stop_seen, self.roll_seen = None, False, 0, 0, 0
 
     # standing in the first row counts as well, however it came to that, such as moving up after the car ahead has gone
     self.stood = self.stood + self.dt if w.v < STANDING and not behind and planned < 0.1 else 0.0
