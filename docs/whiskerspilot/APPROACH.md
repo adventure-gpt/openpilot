@@ -57,7 +57,10 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
   that was right on average from 2 to 6 s ahead. Without one the model's own counts, at 1.4 when it is 4 s away. At most 1.5 m/s² of braking, 0.7 far away, and less when the
   car is only a little too fast. The slope of the road here counts for the next second, not for a bend farther on.
 - **Cars ahead**: 1.8 s instead of 1.45 with Standard, in the lead planner and here. The speed of the car ahead is checked against how fast the gap shrinks. For the extra
-  room alone it brakes with 0.7 m/s² at most.
+  room alone it brakes with 0.7 m/s² at most, and by 0.35 for each m/s that the other is slower. **Behind a car that stops** it counts on that car to go on braking (from
+  0.5 m/s², at most 2), and on its own brakes to answer 0.6 s late, and aims for a place that leaves 1 s of the current speed to spare: firm first, 2.4 at most, then
+  gentle. Already closer than 0.2 s more than openpilot keeps, it doesn't pull any more unless that car is faster.
+- **After the gas pedal at a stop sign** it sets off with 0.8 m/s² at most, for 12 m or up to 9 mph, because that press may only be to move up and look. For more, stay on the gas.
 - **Keep Up Speed** raises only the model's request, to 0.4 m/s² at most, and to 0.7 where 10 mph or more are missing. It never passes the set speed and never overrules cruise or the lead planner. **It does nothing unless
   the map knows the next 10 s of road.** Any reason to be slow turns it off: a car or a hint of one, a stop, a curve, a turn within 200 m, a sign, light, yield or crossing that
   the car would have to slow down for, your signal, hand or foot, or a plan that slows down. It fades the more the model objects, so the car settles instead of surging. After you let go of the gas it helps at once instead of after 1.5 s.
@@ -236,7 +239,34 @@ python openpilot/tools/whiskers/approach_check.py /data/media/0/realdata/<drive>
 `whiskersSpeedPlan.approach`: `reason` (even, curve, lead, stop or nothing), `stopping` with `stopDistance`, `holding`, what each part asks for, `curveSpeed` and
 `push`. A stop that was missed: look at the lowest speed in `modelV2.velocity` there. A stop for nothing: at `stopDistance` and the picture.
 
+## Two drives on 2026-12-29 with `f4595ebf1`: cars ahead
+
+36 minutes; he was unhappy above all with stopping behind cars. Every slowdown was compared with the logs, and the unclear ones with the pictures.
+
+| What happened | Why | Now |
+|---|---|---|
+| Nine stops behind cars: weak at first, hardest at the end. At 10:42 1.2 m/s² all the way would have done, and it was 2.6 at 6 mph. The driver's own: 1.7 at 23 mph, 0.8 at 10 | The request followed the other car's speed, not that it was braking. The brakes are 0.7 s behind | Counts on both |
+| Those stops ended with a jerk of 4 to 8 m/s³; at signs and lights it is 0.5 | Smoother Stops went off for the whole stop when the car ahead was within 3 s, which it always is | Goes off only when standing 3.5 m behind it would take more than 1.5 m/s² |
+| 0.7 m/s² of braking at almost the other car's speed, then gas again (3:27, 5:13, 14:42) | The extra room was used up, so any difference asked for all of it | By the difference in speed |
+| 11:36: up to a car that was too close already, then the driver had to brake | openpilot's lead planner allows it | It doesn't pull |
+| **Drove over the line of a stop sign** at 4 mph, the driver braked | Half a second of gas 765 m before it counted as waving it through | Only the sign that it is slowing down for. Found and fixed by the release branch as well |
+| Gas to move up at a stop sign, then it shot off with 1.65 m/s² and the driver braked | The hold was over, and the model wanted to go | 0.8 m/s² |
+
+**Measured** on the recorded cars ahead, with the planner, Smoother Stops and the measured brakes in a loop; the model's request is the recorded one, corrected for the
+changed distance. Of ten stops and slowdowns behind cars nine are at most 0.06 harder than before, or softer; at 11:36 it is 1.4 instead of 1.1, earlier and with
+1.3 s of distance instead of 1.1. Braking at 5 mph, mean of seven stops: 1.63 → 1.32 m/s²; at the very end 0.97 → 0.74. The
+stop at 10:42: 2.66 at 6 mph → 1.88 at 18 mph, 7 m behind instead of 4.6. Both drives whole: 53 → 49 brakings, 18 → 15 above 1.5 m/s², 5 → 3 above 2.5, 27 → 23 jerks, the same
+distance and 0.2 mph less. The installed version in that loop repeats what the car did to within about 0.1 to 0.3 m/s².
+
+**Not solved:** on the wet lane without lines the driving model itself asked for 1.4 to 1.6 m/s² three times with nothing in the pictures to stop for, and the driver used the gas; this rule doesn't
+overrule a model that brakes that hard. The car that braked with 2 m/s² 1.5 s ahead at 4:31 still ends in hard braking; more distance (Standard or Relaxed) is what helps. A red light
+174 m ahead at 10:57 of the first drive: the driver braked before the model had begun.
+
+To check any drive: `openpilot/tools/whiskers/approach_check.py` as below.
+
 ## What only the car can answer
+
+0. **Stops behind cars, new since the two drives above:** is the braking early enough but not too early, is the end soft, and is 5 to 7 m the right distance?
 
 1. **First: the stop sign of 2026-12-29 again, foot over the brake.** Does it come up to it without creeping, stand about 1 m further forward, still before the line, and wait? The complete stop,
    the hold and the release by the gas worked on that drive.
