@@ -3,6 +3,7 @@
 
   python -m openpilot.tools.whiskers.lab.signs.evaluate record condensed/ /path/to/<drive>...   # once for each drive: what is needed of its logs
   python -m openpilot.tools.whiskers.lab.signs.watch road_signs.onnx looks/ /path/to/<drive>/files/*/fcamera.hevc
+  python -m openpilot.tools.whiskers.lab.signs.evaluate draft condensed/ looks/ truth.json      # what there probably was, for you to correct
   python -m openpilot.tools.whiskers.lab.signs.evaluate judge condensed/ looks/ --truth truth.json
   python -m openpilot.tools.whiskers.lab.signs.evaluate lines condensed/ out/ /path/to/<drive>/files/*/fcamera.hevc   # painted lines, to look at
   python -m openpilot.tools.whiskers.lab.signs.evaluate places condensed/ looks/ places.csv        # what the camera says about the map
@@ -13,7 +14,9 @@ stays on your computer:  {"<drive>": [{"t": 475, "kind": "stopSign"}, {"t": 1220
                                       {"from": 0, "to": 75, "kind": "ignore"}, ...]}
 A light is "red" if the car had to stand, "green", or "changes" when stopping would have been neither needed nor wrong, such as one that turned green
 just before the car was there. "ignore" is for parking lots. With "until" the car may stand anywhere from "t" to there: often the sign stands a good
-way before the edge of the other road, and people stop where they can see something.
+way before the edge of the other road, and people stop where they can see something. "draft" writes what it guesses for drives that aren't in the file
+yet, with a "why": look at the video at that second, correct it, and add what is missing. It guesses from this very camera and map and from where you
+stood, so without your look the judgment would only agree with itself.
 
 The drives are replayed as they were driven: the car doesn't slow down when the planner would have. So this says when it would have begun to brake, how
 hard that is, and for what, but not how the drive goes on. test_seen_stops.py drives in a closed loop, with made-up signs.
@@ -218,6 +221,45 @@ def replay(drive: Drive, settings: Settings) -> Iterator[Moment]:
       source.dismissed.clear()
     yield Moment(drive.second(now), signs.odometer - offset, v, stops, seen if look is not None else [], want,
                  source.active.id if source.active is not None else None, gas)
+
+
+# *** what there was ***
+
+STOOD = 1.5     # m/s, slower than this without a car close ahead: probably for something
+BESIDE = 25.0   # m from there to the sign or light
+
+
+def draft(drive: Drive) -> list[dict]:
+  """Where the car stood with nobody ahead, and every sign and light on its way that camera or map had"""
+  rows = drive.data["model"]
+  times, slow = np.array([m[0] for m in rows]), np.array([m[2] < STOOD and not (m[6] and m[7] < 10.0) for m in rows])
+  passed: dict[int, tuple[Moment, Stop]] = {}
+  for now in replay(drive, Settings()):
+    for stop in now.stops:
+      if (stop.on_map or stop.action == "stop") and stop.place > now.at - 3.0 and (stop.camera or stop.id not in passed or not passed[stop.id][1].camera):
+        passed[stop.id] = now, stop
+  places_ = {number: stop for number, (_, stop) in passed.items() if stop.place <= drive.odometer[-1]}
+  out, used = [], set()
+  edges = np.flatnonzero(np.diff(np.r_[False, slow, False]))
+  for first, last in zip(edges[::2].tolist(), edges[1::2].tolist(), strict=True):
+    at, begin, end = float(drive.odometer[first]), drive.second(times[first]), drive.second(times[last - 1])
+    near = min(places_.items(), key=lambda item, at=at: abs(item[1].place - at), default=None)
+    if out and at - out[-1]["place"] < 12.0:  # rolled on a little
+      out[-1]["until"] = round(end, 1)
+    elif near is not None and abs(near[1].place - at) < BESIDE:
+      used.add(near[0])
+      kind = near[1].kind
+      out.append({"t": round(begin, 1), "until": round(end, 1), "kind": kind, **({"lamp": "red"} if kind == "signal" else {}), "place": at,
+                  "why": f"stood here: {'map' if near[1].on_map else ''}{' camera' if near[1].camera else ''}".strip()})
+    else:
+      out.append({"t": round(begin, 1), "until": round(end, 1), "kind": "?", "place": at, "why": "stood here, camera and map know of nothing"})
+  for number, stop in places_.items():
+    if number in used or any(abs(stop.place - o["place"]) < BESIDE for o in out):
+      continue
+    when = drive.second(float(np.interp(stop.place, drive.odometer, times)))
+    lamp = {"lamp": "green" if stop.lamp == "green" else "changes"} if stop.kind == "signal" else {}
+    out.append({"t": round(when, 1), "kind": stop.kind, **lamp, "place": stop.place, "why": f"drove past, {stop.why}"})
+  return [{k: v for k, v in o.items() if k != "place"} for o in sorted(out, key=lambda o: o["t"])]
 
 
 # *** the judgment ***
@@ -449,6 +491,10 @@ def main() -> int:
   a.add_argument("--only", nargs="*", default=[], help="drives, by the start of their name")
   a.add_argument("--json", type=Path)
   a.add_argument("--workers", type=int, default=min(6, os.cpu_count() or 1))
+  a = sub.add_parser("draft")
+  a.add_argument("condensed", type=Path)
+  a.add_argument("looks", type=Path)
+  a.add_argument("truth", type=Path)
   a = sub.add_parser("lines")
   a.add_argument("condensed", type=Path)
   a.add_argument("out", type=Path)
@@ -479,6 +525,16 @@ def main() -> int:
         rows = places(Drive(file, args.looks))
         writer.writerows((*row[:3], "signal" if row[3] == "signal" else "stop", int(row[4]), row[5]) for row in rows)
         print(f"{file.stem}: {len(rows)} places")
+    return 0
+  if args.what == "draft":
+    truth = json.loads(args.truth.read_text()) if args.truth.is_file() else {}
+    for file in sorted(args.condensed.glob("*.pkl")):
+      if file.stem in truth:
+        print(f"{file.stem}: is there already, and stays as it is")
+        continue
+      truth[file.stem] = draft(Drive(file, args.looks))
+      print(f"{file.stem}: {len(truth[file.stem])} to look at")
+    args.truth.write_text(json.dumps(truth, indent=1))
     return 0
   if args.what == "record":
     args.out.mkdir(parents=True, exist_ok=True)

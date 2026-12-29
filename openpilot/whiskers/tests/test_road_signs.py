@@ -2,6 +2,7 @@
 real camera's geometry, with the kinds of things that fooled a big detector on real drives."""
 import math
 import unittest
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -222,6 +223,21 @@ class TestLights(unittest.TestCase):
   def test_map_alone(self):
     road = Road([], [(200.0, "signal", True)]).drive(195)
     self.assertEqual(road.actions(), {"nothing"})
+
+
+class TestDraft(unittest.TestCase):
+  def test_draft(self):
+    """The lab's first guess of what there was on a drive: the car stood at the map's sign, then behind a car, then for nothing that anybody knows"""
+    from openpilot.tools.whiskers.lab.signs.evaluate import draft
+    speeds = [10.0] * 200 + [0.0] * 60 + [10.0] * 200 + [0.0] * 60 + [10.0] * 200 + [0.0] * 60 + [10.0] * 40
+    odometer = np.r_[0.0, np.cumsum(speeds[1:]) * 0.05]
+    road = np.array([0.0, 100.0]), np.zeros(2)
+    behind = range(460, 520)
+    model = [(i * 0.05, i, v, 0.0, False, False, i in behind, 6.0 if i in behind else 0.0, 0.0, False, *road, 0.0) for i, v in enumerate(speeds)]
+    signs = [(i * 0.05, True, [(102.0 - odometer[i], "stopSign", True, "mapped", False)] if odometer[i] < 102.0 else [], None)
+             for i in range(0, len(speeds), 20)]
+    drive = SimpleNamespace(data={"model": model, "map": signs, "calibration": []}, seen={}, odometer=odometer, second=lambda now: now)
+    self.assertEqual([(d["kind"], round(d["t"])) for d in draft(drive)], [("stopSign", 10), ("?", 36)])
 
 
 class TestStopLine(unittest.TestCase):

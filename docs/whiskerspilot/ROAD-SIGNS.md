@@ -59,7 +59,10 @@ python -m openpilot.tools.whiskers.lab.signs.label say 3=wrong 4-9=yes 12=red
 python -m openpilot.tools.whiskers.lab.signs.train --out runs/new.pt --without <drive to test on> --export new.onnx
 ```
 
-Then the judgment, with the same code that runs on the 3X: `evaluate.py record`, then `judge` with a `truth.json` of what was really there. It counts
+The most is learned from what only the small network sees (`todo ... --small`): its own mistakes. Training gives them a share of their own.
+
+Then the judgment, with the same code that runs on the 3X: `evaluate.py record`, then `draft`, which guesses from the drive what there was, for you to
+correct in `truth.json` with the video beside it, then `judge`. It counts
 stop signs and red lights known in time, and false stops, with the map, without it, and with the map's places moved by 15 m. Before a new network
 goes into `openpilot/selfdrive/modeld/models/road_signs.onnx`, train one without a drive and judge it on that drive. `evaluate.py places` writes
 what the camera saw as places for the map. That list names where you drive and stays on the PC.
