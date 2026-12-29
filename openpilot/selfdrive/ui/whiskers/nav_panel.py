@@ -211,13 +211,16 @@ class NavigationPanel(Widget):
     if not name:
       return
     x, width = rect.x + MARGIN, rect.width - 2 * MARGIN
-    first, *rest = wrap_text(gui_app.font(FontWeight.BOLD), name, large_text.size(PLACE_SIZE), int(width))
+    font, size = gui_app.font(FontWeight.BOLD), large_text.size(PLACE_SIZE)
+    if len(wrap_text(font, name, size, int(width))) > 2:
+      size = PLACE_SIZE
+    first, *rest = wrap_text(font, name, size, int(width))
     lines = [first, " ".join(rest)] if rest else [first]  # a street address needs two
     y = rect.y + (rect.height - self._pin.height - 24 - len(lines) * PLACE_LINE - 66) / 2
     rl.draw_texture_v(self._pin, rl.Vector2(rect.x + (rect.width - self._pin.width) / 2, y), rl.WHITE)
     y += self._pin.height + 24
     for line in lines:
-      _label(rl.Rectangle(x, y, width, PLACE_LINE), line, PLACE_SIZE, WHITE, FontWeight.BOLD, alignment=TextAlignment.CENTER)
+      gui_label(rl.Rectangle(x, y, width, PLACE_LINE), line, size, WHITE, FontWeight.BOLD, alignment=TextAlignment.CENTER)
       y += PLACE_LINE
     _label(rl.Rectangle(x, y + 6, width, 60), details, 40, SOFT, alignment=TextAlignment.CENTER)
 
