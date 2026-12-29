@@ -168,6 +168,9 @@ FEATURES: tuple[Feature, ...] = (
     "Reads speed limits, stop signs, traffic lights and curves from the map on this device. The speed limit, the stop warning and the curve slowdown need " +
     "it. It needs a map details file, see docs/whiskerspilot/MAP-DETAILS.md, and does nothing without one. The map can be wrong or incomplete."),
     default=True),
+  Feature("WhiskersLearnStops", Place.NAVIGATION, tr_noop("Learn Stop Signs"), tr_noop(
+    "Remembers where you came to a full stop at a crossing that the map isn't sure about. After the second time it counts as a stop sign, and it is " +
+    "forgotten when you drive through. The places stay on this device."), default=True, next_drive=True),
   Feature("WhiskersSpokenDirections", Place.NAVIGATION, tr_noop("Spoken Directions"), tr_noop(
     "Says the next turn out loud. An alert always goes first."), default=True),
   Feature("WhiskersPhoneShare", Place.NAVIGATION, tr_noop("Places Shared from Your Phone"), tr_noop(

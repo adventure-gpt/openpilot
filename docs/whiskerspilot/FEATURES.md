@@ -63,6 +63,7 @@ comma's servers have rows of their own there.
 | Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
 | Road Details from the Map | Reads speed limits, stop signs, traffic lights and curves from the map on this device. The speed limit, the stop warning and the curve slowdown need it. It needs a map details file, see docs/whiskerspilot/MAP-DETAILS.md, and does nothing without one. The map can be wrong or incomplete. | On | No | `WhiskersMapInfo` |
+| Learn Stop Signs | Remembers where you came to a full stop at a crossing that the map isn't sure about. After the second time it counts as a stop sign, and it is forgotten when you drive through. The places stay on this device. | On | No | `WhiskersLearnStops` |
 | Spoken Directions | Says the next turn out loud. An alert always goes first. | On | No | `WhiskersSpokenDirections` |
 | Places Shared from Your Phone | Accepts a place that you share from Google Maps, Apple Maps or another app. The link is opened on this device to find out where it leads. | On | No | `WhiskersPhoneShare` |
 | Phone Page Away from Home | Also answers your own devices on your Tailscale network, not only those on the same Wi-Fi. | Off | No | `WhiskersTailnetPage` |

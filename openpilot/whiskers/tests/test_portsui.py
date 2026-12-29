@@ -168,7 +168,7 @@ class TestSlowingReason(OpenpilotTestCase):
     for name, text in (("curve", "Slowing for a curve"), ("lead", "Slowing for the car ahead"), ("sign", "Slowing for a stop sign, 300 ft")):
       assert self.shown([name] * 10)[-1] == text
     assert self.shown(["sign"] * 10, metric=True)[-1] == "Slowing for a stop sign, 90 m"
-    assert {name for name in approach.Approach(approach.Settings(), 0.05).asked} == set(slowing.WORDS)
+    assert set(approach.Approach(approach.Settings(), 0.05).asked) == set(slowing.WORDS)
 
   def test_no_flicker(self):
     assert not any(self.shown(["nothing", "curve", "nothing", "even"] * 5)), "too short to be read"

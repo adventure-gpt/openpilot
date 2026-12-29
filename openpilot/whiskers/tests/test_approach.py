@@ -314,10 +314,10 @@ class TestMap(unittest.TestCase):
   def test_an_imagined_stop(self):
     """The plan shows a stop 90 m ahead for two seconds. The map knows the road and nothing on it."""
     x, speeds = plan_to_stop(15.0, 90.0)
-    seen = world(15.0, a_model=-0.5, x=x, speeds=speeds)
-    for w, expected in ((replace(seen, reach=1000.0), True), (seen, False), (replace(seen, reach=60.0), False), (replace(seen, reach=1000.0, hint=0.5), False),
-                        (replace(seen, reach=1000.0, lines=(Line(85.0, "signal"),)), False), (replace(seen, reach=1000.0, bends=(Bend(70.0, 100.0, 12.0),)), False),
-                        (replace(seen, reach=1000.0, bends=(Bend(-40.0, 100.0, 93.0),)), True)):
+    known = world(15.0, a_model=-0.5, x=x, speeds=speeds, reach=1000.0)
+    for w, expected in ((known, True), (replace(known, reach=0.0), False), (replace(known, reach=60.0), False), (replace(known, hint=0.5), False),
+                        (replace(known, lines=(Line(85.0, "signal"),)), False), (replace(known, bends=(Bend(70.0, 100.0, 12.0),)), False),
+                        (replace(known, bends=(Bend(-40.0, 100.0, 93.0),)), True)):
       rule, asked = Approach(Settings(), DT_MDL), []
       for _ in range(40):
         rule.floor(w)
@@ -431,8 +431,10 @@ class TestFloor(unittest.TestCase):
 
   def test_any_reason_keeps_it_off(self):
     slower = np.maximum(15.0 - 0.5 * T, 0.0)
-    for name, reason in {"car ahead": {"leads": ((50.0, 15.0),)}, "slower car": {"leads": ((90.0, 13.0),)}, "a hint of one": {"hint": 0.3}, "driver": {"busy": True}, "turn": {"turn": 150.0},
-                         "stop line": {"lines": (Line(120.0),)}, "light": {"lines": (Line(100.0, "signal"),)}, "bend on the map": {"bends": (Bend(60.0, 90.0, 30.0),)}, "model brakes": {"a_model": -0.7}, "model objects": {"a_model": -0.55},
+    for name, reason in {"car ahead": {"leads": ((50.0, 15.0),)}, "slower car": {"leads": ((90.0, 13.0),)}, "a hint of one": {"hint": 0.3},
+                         "driver": {"busy": True}, "turn": {"turn": 150.0}, "stop line": {"lines": (Line(120.0),)},
+                         "light": {"lines": (Line(100.0, "signal"),)}, "bend on the map": {"bends": (Bend(60.0, 90.0, 30.0),)},
+                         "model brakes": {"a_model": -0.7}, "model objects": {"a_model": -0.55},
                          "model plans less": {"speeds": slower},
                          "no set speed": {"v_set": math.inf}}.items():
       assert self.least(replace(world(15.0), **reason)) is None, name
