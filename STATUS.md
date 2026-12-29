@@ -20,7 +20,8 @@ upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openp
 [SHARE.md](docs/whiskerspilot/SHARE.md): a link to a part of a drive from the cloud or the archive, with a timeline editor for the part, the cameras, the arrangement and
 the sound; video formats that are made in the browser and used in the player, the editor and behind links.
 
-- Tested with made-up drives and real ffmpeg output, and in Chrome as a phone and a computer. Not on an iPhone, and not with a real drive.
+- Tested with made-up drives and real ffmpeg output, on GitHub, on the server's Python 3.8, and in Chrome as phones and computers. Not on an iPhone, and no link to a real drive.
+- `cloud-safari.yml` runs the whole walk through WhiskersCloud on GitHub in about three minutes, without openpilot's build.
 - It replaces nothing: three new files beside the server's data, which an older version ignores.
 
 ## The archive in WhiskersCloud, 2026-12-28 (branch `whiskerspilot-cloudarchive`, not merged, live)

@@ -1004,6 +1004,8 @@ class Sharing(Archive):
     page.call("Network.clearBrowserCookies")
     page.show_as_is(address)
     self.expect(page.wait_for("Dusk on the highway"), "the link shows nothing without an account")
+    page.run("document.querySelector('.stage .big').click()")  # a script's press, after which Chrome refuses to play sound
+    self.until(page, "document.querySelector('.stage .big').getAttribute('aria-label') === 'Play'", "Play looks pressed although the browser refused")
     self.play(page, f"{name} doesn't play")
     self.expect(page.run("(() => { const v = document.querySelector('.stage video'); return v.videoWidth === 720 && v.videoHeight === 1280; })()"),
                 "that isn't the chosen format")

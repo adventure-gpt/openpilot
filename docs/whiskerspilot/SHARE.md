@@ -72,4 +72,16 @@ The formats are in the player's quality menu, under **Save video**, in the edito
 and ends, also across minutes, the right cameras in the right places, silence where it was muted. The second one asks as a stranger does: ended, expired, locked and guessed
 links, other pieces and cameras, what an answer gives away, restarts, a deleted drive, and the PC going off and coming back.
 
-`cloud_shots.py out/ sharing` goes through all of it in Chrome, as a phone and on a computer.
+`cloud_shots.py out/ sharing` goes through all of it in Chrome: a new format, the editor for a drive of the cloud and one of the archive, dragging with a finger, muting,
+the result, the link without an account, without a connection and with the PC off, and ending it. As phones of 320 to 430 pixels, held sideways, and as windows of 1280 to
+1920. `cloud_safari.py` opens two links, the editor and the formats in Safari on a Mac and on a simulated iPhone. Both run on GitHub in minutes, without openpilot's build:
+
+```
+gh workflow run cloud-safari.yml --ref <branch> -f safari=false                 # the walk in Chrome, all parts at once
+gh workflow run cloud-safari.yml --ref <branch> -f links=true -f chrome='[]'    # only Safari, only the links and the editor
+```
+
+The way back was tried with one folder of data: the version before links existed, this one, the one before again, and this one again. The old one plays the drives and leaves
+the links alone, and after the return the same link plays.
+
+**Not seen yet:** a real iPhone, a link opened by somebody else on the internet, and a link to a real drive. All videos here are made up.

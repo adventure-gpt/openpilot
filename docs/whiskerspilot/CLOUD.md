@@ -265,7 +265,8 @@ entrance: wrong password, password, list, picture, video, download, adding, usin
 yet. `rollback` and `deploy` were run on the live server too.
 
 The video: `test_cloud_media.py` takes the pieces apart again and compares every picture; `test_cloud_cut.py` and `test_cloud_share.py` do that with formats and links, see [SHARE.md](SHARE.md); `test_cloud_retention.py` goes through the order above, Keep, the
-PC's side with broken connections and damaged files, and Restore. `cloud_safari.py` plays a made-up drive in Apple's own player on GitHub's Macs.
+PC's side with broken connections and damaged files, and Restore. `cloud_safari.py` plays a made-up drive in Apple's own player on GitHub's Macs
+(`gh workflow run cloud-safari.yml`, which also runs `cloud_shots.py`, below).
 
 The interface: `cloud_shots.py` goes through all of it in Chrome, about 90 pictures, which were looked at: phones of 320 and 390 pixels, an iPhone's Home Screen
 (393 x 852 and 375 x 667, with the clock and the home bar) while the connection comes and goes, and windows of 1440, 1920 and 2560 pixels with mouse and
