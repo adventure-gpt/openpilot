@@ -11,6 +11,7 @@ import numpy as np
 from openpilot.cereal import log, messaging
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
+from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import get_T_FOLLOW
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner, get_cruise_accel
 from openpilot.selfdrive.modeld.constants import ModelConstants
@@ -705,7 +706,7 @@ class TestFloor(unittest.TestCase):
     assert self.least(bend(15.0, 90.0, 40.0, reach=1000.0)) is None, "curve"
 
 
-class TestPlanner(unittest.TestCase):
+class TestPlanner(OpenpilotTestCase):  # with settings of its own: tests that run at the same time change these
   def setUp(self):
     self.params = Params()
     for param in Settings.PARAMS.values():
