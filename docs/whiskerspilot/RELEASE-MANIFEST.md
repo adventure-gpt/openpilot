@@ -1,6 +1,6 @@
 # Release manifest, 2026-12-29
 
-What is in this version, how it was checked and what is open, as of 07:55 UTC. **Nothing in it has been driven yet.**
+What is in this version, how it was checked and what is open, as of 08:00 UTC. **Nothing in it has been driven yet.**
 
 - Green: done, and checked as far as it matters.
 - Yellow: in use, but something can only be seen on the road, on the 3X or on a real iPhone.
@@ -69,9 +69,18 @@ the map, and made a roll of one complete stop.
 ## Known limits
 
 - **At a stop sign or a light the car may not brake at all.** The map doesn't know every sign, and it never brakes for a light. The driver has to be ready at every one.
-- **Stay Between the Lines keeps the car from making room.** Next to a parked car that is 0.93 m in the lane, at 40 mph in the simulator, the car moves 0.40 m to the left and
-  passes with 0.2 m to spare, without braking. With the setting off the driving model moves 1.06 m, a little over the center line. The guard pushes back from about 0.4 m off the
-  middle, on straight roads too. **Steer early at parked cars, cyclists and people at the edge, or switch it off.** It lets go as soon as the driver steers.
+- **It doesn't brake for what stands or moves at the edge of the lane, and leaves too little room.** At every parked car, cyclist and person there, the driver has to steer and brake,
+  early. 126 simulated runs with the real driving model on a drawn straight road, 30 to 50 mph; the room is between the car's side and theirs:
+
+  | At the edge, reaching into the lane | Stay Between the Lines off | On, as in the car |
+  |---|---|---|
+  | Parked car, 0.7 to 1.2 m | 0.48 to 1.11 m | 0.05 to 0.49 m |
+  | Cyclist, 0.3 to 0.8 m | 0.31 to 0.92 m | 0.09 to 0.55 m |
+  | Person walking, 0.3 to 0.8 m | 0.10 to 0.72 m | 0.05 to 0.54 m |
+  | Person walking, with oncoming cars | 0.16 to 0.64 m, 2 of 9 hit | 0.10 to 0.55 m, the same 2 hit |
+
+  The hardest braking in all of them is 0.5 m/s²: the driving model hardly ever reports anybody ahead. Off isn't the way out: it leaves more room, but goes up to 0.42 m over the
+  center line for it, toward oncoming cars. Real people and cyclists may be seen better than drawn ones; nobody has shown that.
 - In the simulator (`whiskerspilot-worldsim`) both versions still hit a stopped car at 55 mph (at 32 mph now, 34 before), a car ahead that brakes to a stop (8, 13) and one that brakes
   hard (23, 25). A person who crosses the road is never seen. Four of 24 scenes that the version before fails pass now.
 - At stop signs that the map doesn't know, the car depends on the driving model alone: in the calculation it crossed the line at 9 and 12 mph at two of three.
@@ -114,7 +123,7 @@ The PC's archive disk: 870 files, all with the right checksum. The originals of 
 ## What is next
 
 1. The first drive with this version, then the comparison with the calculation above.
-2. Making room for parked cars and cyclists, without giving up what keeps the car in its lane.
+2. Making room for parked cars, cyclists and people, and slowing down for them, without giving up what keeps the car in its lane. The room is being worked on in `whiskerspilot-guardgap`.
 3. The GPS position's age in the map code, with a check of navigation, which uses the same function.
 4. Merge what is off by default, each when its owner calls it final and CI is green: radaraeb and routetwin first, then visionstops and dreamdrive.
 5. The start screen: Show Map as the bright button instead of End Route.
