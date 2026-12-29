@@ -396,6 +396,10 @@ class TestCoast(unittest.TestCase):
         m.carState.vEgo, m.carState.vCruise = 5.0, 54.0
       elif service == 'controlsState':
         m.controlsState.longControlState, m.controlsState.forceDecel = 'pid', True
+      elif service == 'modelV2':
+        x, speeds = steady(5.0)
+        m.modelV2.position.x, m.modelV2.velocity.x, m.modelV2.acceleration.x = x.tolist(), speeds.tolist(), [0.0] * len(T)
+        m.modelV2.init('leadsV3', 3)
       sm.update([m.as_reader()])
     for _ in range(60):
       planner.update(sm)

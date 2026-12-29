@@ -48,6 +48,12 @@ LATERAL_NO_BEND = np.interp(T, [1.5, 4.0], [1.9, 2.1])
 BEND_FROM = np.interp(T, [1.5, 3.0], [0.0, 1.0])  # nearer than this the model has it right by itself
 MODEL_AT_LEAST = 1.6     # times the model's bend, more is not taken from the map
 BEND_REACH = 8.0         # m either side of the map's bend
+# the bank of the road is known only where the car is, and jumps by 2 degrees within a second: it counts in full for the next moment and not at all for
+# a bend farther ahead, and leaning the wrong way takes little. In full, it braked by 1.3 m/s^2 for a bend that took 2.2 sideways without any braking
+BANK_FROM = np.interp(T, [1.0, 3.0], [1.0, 0.0])
+BANK_SHARE = (0.92, 1.25)
+# a little too fast is worth a little braking: m/s^2 at most, by the speed as a share of what the bend allows
+CURVE_WORTH = ((1.07, 1.15, 1.3), (0.4, 0.8, 1.5))
 CURVE_MARGIN = 1.0       # m/s too fast for a bend is no reason to brake in it
 CURVE_START = 0.35       # m/s^2
 CURVE_HARDEST = np.interp(T, [2.5, 4.5], [1.5, 0.7])  # far away it is only a lift of the foot
@@ -95,6 +101,8 @@ LEAD_GAP = 5.0           # m, standing
 LEAD_START = 0.5         # m/s^2
 LEAD_KEEP = 0.2
 LEAD_HARDEST = 2.0
+LEAD_EASY = 0.7          # m/s^2, no more than this for the sake of the extra room...
+LEAD_CLOSE = 0.5         # ...and more only to stay out of this many s less than openpilot keeps
 LEAD_HISTORY = 25        # frames of distance, from which the closing speed is checked
 LEAD_NEAR_STOP = 10.0    # m, a car this close to where the car would stop is why it stops
 LEAD_LOST = 3.0          # s that a standing car ahead still counts after the camera lost it. Behind one it did so for up to 1.4 s at a time
@@ -285,7 +293,8 @@ class Approach:
     # nothing gets slower at once: a bend that is here already counts as a second away
     need = np.where(allowed < np.maximum(w.v, planned) - CURVE_MARGIN, (w.v ** 2 - allowed ** 2) / (2 * np.maximum(x, max(8.0, w.v))), 0.0)
     self.curve_speed = float(allowed.min())
-    return float(np.clip(need, 0.0, CURVE_HARDEST[:CURVE_POINTS]).max())
+    worth = np.interp(w.v / allowed, *CURVE_WORTH)
+    return float(np.clip(need, 0.0, np.minimum(CURVE_HARDEST[:CURVE_POINTS], worth)).max())
 
   @staticmethod
   def _curve_speeds(w: World, less: float = 0.0) -> np.ndarray:
@@ -304,7 +313,7 @@ class Approach:
       curvature = np.where(known & (bend > 0.0), np.sign(curvature) * both, curvature)
       lateral = np.where(known, np.where(bend > 0.0, LATERAL_MAP, LATERAL_NO_BEND), LATERAL)
     lateral = lateral - less
-    banked = np.clip(lateral + np.sign(curvature) * ACCELERATION_DUE_TO_GRAVITY * w.roll, 0.5 * lateral, 1.25 * lateral)
+    banked = np.clip(lateral + np.sign(curvature) * ACCELERATION_DUE_TO_GRAVITY * w.roll * BANK_FROM, BANK_SHARE[0] * lateral, BANK_SHARE[1] * lateral)
     return np.maximum(np.sqrt(banked / np.maximum(np.abs(curvature), 1e-5)), CURVE_MIN)
 
   def _lead(self, w: World) -> float:
@@ -313,8 +322,8 @@ class Approach:
     for i, (distance, speed) in enumerate(w.leads):
       speed = max(min(speed, self._lead_speed(speed, w.v)) if i == 0 else speed, 0.0)
       if speed < w.v:
-        room = distance - LEAD_GAP - (w.follow + LEAD_ROOM) * speed
-        need = max(need, (w.v - speed) ** 2 / (2 * max(room, 1.0)))
+        room, close = (distance - LEAD_GAP - max(w.follow + more, 0.5) * speed for more in (LEAD_ROOM, -LEAD_CLOSE))
+        need = max(need, *(min((w.v - speed) ** 2 / (2 * max(left, 1.0)), most) for left, most in ((room, LEAD_EASY), (close, LEAD_HARDEST))))
     return min(need, LEAD_HARDEST)
 
   def _lead_speed(self, said: float, v_ego: float) -> float:
