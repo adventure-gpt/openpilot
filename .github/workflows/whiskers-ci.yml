@@ -37,12 +37,15 @@ on:
       demo_args:
         description: 'options of replay_demo.py, such as "--no-infer --start 20 --seconds 10"'
         default: ''
+      worldsim:
+        description: 'WhiskersSim on generated roads, such as "suite" or "suite --radar", as the artifacts "worldsim-1" to "worldsim-3"'
+        default: ''
   push:
     branches:
       - whiskerspilot
 
 concurrency:
-  group: whiskers-ci-${{ github.ref }}-${{ github.event_name }}-${{ inputs.tests }}-${{ inputs.sim }}-${{ inputs.shots }}-${{ inputs.demo }}-${{ inputs.demo_args }}
+  group: whiskers-ci-${{ github.ref }}-${{ github.event_name }}-${{ inputs.tests }}-${{ inputs.sim }}-${{ inputs.shots }}-${{ inputs.demo }}-${{ inputs.demo_args }}-${{ inputs.worldsim }}
   cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 env:
@@ -185,6 +188,36 @@ jobs:
         with:
           name: sim-${{ matrix.scenario }}
           path: sim*.log
+
+  worldsim:
+    name: worldsim ${{ matrix.share }}
+    if: inputs.worldsim
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./tools/op.sh setup
+      - uses: actions/cache/restore@v5
+        with:
+          path: /tmp/scons_cache
+          key: scons-${{ github.ref_name }}-${{ github.sha }}
+      - run: tools/op.sh build
+      - run: uv pip install opencv-python-headless onnxruntime
+      # a scenario that fails is a result, not an error: the report says which. An error is a scenario that didn't run
+      - name: Drive
+        env:
+          WHAT: ${{ inputs.worldsim }}
+        run: python -m openpilot.tools.whiskers.worldsim $WHAT --share ${{ matrix.share }}/3 --jobs 4 --threads 1 --device cpu --video --out worldsim_out
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: worldsim-${{ matrix.share }}
+          path: worldsim_out
 
   replay:
     name: process replay

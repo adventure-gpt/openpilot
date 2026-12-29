@@ -4,6 +4,7 @@ A run ends as
   pass       everything asked of it held
   fail       something didn't, and the reasons say what
   doubtful   the picture left what the simulator can show, or the model never saw what was put in. Not counted as either
+  broken     it didn't run, as when the graphics driver gives up. Says nothing about the software
 
 Asked of every run: hit nothing, pass nothing within a hand's breadth, stay in the lane, stop where a sign or a red light says so. A scenario can ask
 for more (`expect`):
@@ -375,9 +376,9 @@ def incident(r: dict) -> bool:
 
 def summary(results: list[dict]) -> dict:
   """Over many runs. km per incident is AlpaSim's measure (NVlabs/alpasim): hitting something, leaving the lane or missing a stop, once a run."""
-  counted = [r for r in results if r["verdict"] != "doubtful"]
+  counted = [r for r in results if r["verdict"] in ("pass", "fail")]
   km = sum(r["metrics"].get("distance_m") or 0 for r in counted) / 1000
   incidents = sum(incident(r) for r in counted)
-  return {"runs": len(results), "pass": sum(r["verdict"] == "pass" for r in results), "fail": sum(r["verdict"] == "fail" for r in results),
-          "doubtful": sum(r["verdict"] == "doubtful" for r in results), "km": round(km, 2), "incidents": incidents,
+  how_many = {word: sum(r["verdict"] == word for r in results) for word in ("pass", "fail", "doubtful", "broken")}
+  return {"runs": len(results), **how_many, "km": round(km, 2), "incidents": incidents,
           "km_per_incident": round(km / incidents, 2) if incidents else None, "collisions": sum(bool(r["metrics"].get("collision")) for r in counted)}

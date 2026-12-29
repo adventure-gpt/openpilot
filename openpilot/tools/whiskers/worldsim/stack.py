@@ -91,9 +91,7 @@ class Senses:
   steered: bool = False      # the driver has the wheel
   bank: float = 0.0
   points: list[tuple[int, float, float, float]] = field(default_factory=list)  # (id, ahead of the bumper, right, relative speed) a radar would report
-  stops: list[tuple[float, str]] = field(default_factory=list)  # (m to the line, "stopSign" or "signal") that a map knows
-  curves: list[tuple[float, float, float, float]] = field(default_factory=list)  # (start, end, radius, degrees to the right)
-  map: bool = False
+  map: dict | None = None    # whiskersMapInfo's fields, for where the car is now
 
 
 @dataclass
@@ -108,12 +106,14 @@ class Thought:
   outputs: dict
 
 
-def sonata(strong: bool = False):
+def sonata(params: Params):
+  """The car's description with what card.py adds to it."""
   from opendbc.car.car_helpers import interfaces
-  from opendbc.car.hyundai.values import CAR, HyundaiSafetyFlags
+  from opendbc.car.hyundai.values import CAR
+  from openpilot.whiskers.hard_brake import allow_hard_braking
   CP = interfaces[CAR.HYUNDAI_SONATA].get_params(CAR.HYUNDAI_SONATA, {i: {} for i in range(8)}, [], alpha_long=True, is_release=False, docs=False)
-  if strong and hasattr(HyundaiSafetyFlags, "STRONG_BRAKING"):
-    CP.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.STRONG_BRAKING.value
+  if params.get_bool("WhiskersStrongBraking"):
+    allow_hard_braking(CP)
   return CP
 
 
@@ -135,7 +135,7 @@ def load_model(name: str = "stock", threads: int | None = None, device: str = "a
 
 
 class Stack:
-  def __init__(self, model, settings: dict[str, Any] | None = None, personality: str = "standard", strong_braking: bool = False, delay: float | None = None,
+  def __init__(self, model, settings: dict[str, Any] | None = None, personality: str = "standard", delay: float | None = None,
                right_hand_traffic: bool = True):
     """model: lab/driver.py's OnnxDriver, or anything with its step(). settings: WhiskersPilot's Params, for this run only (the caller gives the run a
     Params folder of its own, see runner.py)."""
@@ -146,10 +146,10 @@ class Stack:
     from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS, LONG_SMOOTH_SECONDS
     from openpilot.whiskers.lane_change import LaneChangeAssist
     self.model = model
-    self.CP = sonata(strong_braking)
     params = Params()
     for key, value in (settings or {}).items():
       write_setting(params, key, value)
+    self.CP = sonata(params)
     params.put("CarParams", self.CP.to_bytes(), block=True)
     self.mail = Mail()
     with _mail_for_sockets(self.mail):
@@ -208,12 +208,7 @@ class Stack:
     if senses.map and mail.now * 1e-9 - self.map_sent >= 0.999:  # as mapinfod, once a second
       self.map_sent = mail.now * 1e-9
       message = messaging.new_message("whiskersMapInfo", valid=True)
-      info = message.whiskersMapInfo
-      info.onRoute = True
-      if "reach" in info.schema.fields:
-        info.reach = 1000.0
-      info.stops = [{"distance": float(d), "kind": kind, "facesUs": True} for d, kind in senses.stops if d > -30]
-      info.curves = [{"start": a, "end": b, "radius": r, "heading": h} for a, b, r, h in senses.curves if b > 0 and a < 600]
+      fill(message.whiskersMapInfo, senses.map)
       mail.put(message)
 
   # one picture
@@ -260,6 +255,20 @@ class Stack:
     self.controls.publish(control, lateral)
     self.steering = control.latActive
     return float(control.actuators.accel) if control.longActive else 0.0, float(self.controls.desired_curvature), float(control.actuators.torque)
+
+
+def fill(builder, values: dict) -> None:
+  """What this version has a field for. A recorded drive may be from another one."""
+  fields = builder.schema.fields
+  for name, value in values.items():
+    if name not in fields:
+      continue
+    if isinstance(value, list):
+      items = builder.init(name, len(value))
+      for item, content in zip(items, value, strict=True):
+        fill(item, content)
+    else:
+      setattr(builder, name, value)
 
 
 def write_setting(params: Params, key: str, value: Any) -> None:

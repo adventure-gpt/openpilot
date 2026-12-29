@@ -16,12 +16,13 @@ import numpy as np
 from openpilot.cereal import messaging
 from openpilot.tools.whiskers.worldsim import __main__ as commands
 from openpilot.tools.whiskers.worldsim import judge as j
-from openpilot.tools.whiskers.worldsim import pool, report, seeds
+from openpilot.tools.whiskers.worldsim import pool, report, runner, seeds
 from openpilot.tools.whiskers.worldsim import scenario as sc
 from openpilot.tools.whiskers.worldsim.ego import Differences, Ego
 from openpilot.tools.whiskers.worldsim.recorded import Recording, Video, drives_in, key_frames, windows
 from openpilot.tools.whiskers.worldsim.roads import made
 from openpilot.tools.whiskers.worldsim.runner import Options, stopped_there
+from openpilot.tools.whiskers.worldsim.stack import fill, sonata
 from openpilot.tools.whiskers.worldsim.space import CAMERA_HEIGHT, NARROW, Lens, Pose, cv2
 
 DT = 0.05
@@ -85,6 +86,16 @@ class TestLanguage(unittest.TestCase):
     with self.assertRaises(ValueError):
       s.with_values({"truck.ahead": "50"})
     self.assertEqual(len(commands.combinations(["ahead=60,90", "speed=35mph,45mph,55mph"])), 6)
+
+  def test_options_for_a_whole_suite(self):
+    from types import SimpleNamespace
+    args = {"set": ["WhiskersStrongBraking=0"], "share": None, "disturb": None, "radar": None, "map": None, "seeds": 1}
+    known = list(commands.suites().values())
+    changed = commands.adjusted(known, SimpleNamespace(**args | {"radar": True, "map": False, "seeds": 2}))
+    self.assertEqual(len(changed), 2 * len(known))
+    self.assertTrue(all(s.radar and not s.map and s.settings == (("WhiskersStrongBraking", "0"),) for s in changed))
+    shares = [commands.adjusted(known, SimpleNamespace(**args | {"share": f"{k}/3"})) for k in (1, 2, 3)]
+    self.assertEqual(sorted(s.name for some in shares for s in some), sorted(s.name for s in known))
 
   def test_the_built_in_ones_can_be_written_and_read_again(self):
     known = commands.suites()
@@ -259,6 +270,18 @@ class TestVerdicts(unittest.TestCase):
     self.assertAlmostEqual(total["km"], 0.4, delta=0.01)
 
 
+class TestSettings(unittest.TestCase):
+  def test_a_run_starts_with_the_defaults_of_a_new_device(self):
+    from openpilot.common.params import Params
+    from openpilot.whiskers.hard_brake import braking_limit
+    with pool.isolated():
+      params = Params()
+      self.assertTrue(params.get_bool("WhiskersSmoothStops"))
+      self.assertLess(braking_limit(sonata(params)), -5.0)
+      params.put_bool("WhiskersStrongBraking", False, block=True)
+      self.assertGreater(braking_limit(sonata(params)), -4.0)
+
+
 class TestClosedLoop(unittest.TestCase):
   """radard, the longitudinal planner and controlsd as they are, with a driving model that sees perfectly."""
   @classmethod
@@ -289,8 +312,18 @@ class TestClosedLoop(unittest.TestCase):
     self.assertIsNone(r["metrics"]["last_chance_s"])
 
   def test_one_that_does_not_run_does_not_stop_the_others(self):
-    self.assertTrue(self.results["broken"]["broken"])
+    self.assertEqual(self.results["broken"]["verdict"], "broken")
+    self.assertEqual(j.summary(list(self.results.values()))["broken"], 1)
     self.assertIn("no video of drive", self.results["broken"]["why"][0])
+
+  def test_a_graphics_driver_that_gives_up_gets_a_second_try(self):
+    from unittest.mock import patch
+    said = []
+    with patch.object(runner, "run", side_effect=RuntimeError("CUDA failure 999")):
+      # the second try is in a process of its own, where nothing is patched
+      results = pool.run_all([commands.suites()["open road"]], Options(data=self.folder, out=None, model="perfect"), say=said.append)
+    self.assertEqual(results[0]["verdict"], "pass")
+    self.assertTrue(said[0].startswith("once more"), said)
 
   def test_report_and_comparison(self):
     (self.folder / "results.json").write_text(json.dumps({"runs": list(self.results.values())}))
@@ -337,6 +370,12 @@ def write_log(path: Path, seconds: float, stop_at: float) -> None:
   def index(m, i):
     m.frameId, m.segmentId = 1000 + i, i
 
+  def on_the_map(m, t):
+    way = 15 * min(t, stop_at) + max(37.5 - speed(t) ** 2 / 6, 0.0)
+    m.onRoute, m.speedLimit = True, 15.6
+    m.stops = [{"distance": 420.0 - way, "kind": "stopSign", "facesUs": True}]
+    m.curves = [{"start": 100.0 - way, "end": 150.0 - way, "radius": 300.0, "heading": 9.0}]
+
   add("deviceState", 0.0, lambda m: setattr(m, "deviceType", "tizi"))
   add("narrowRoadCameraState", 0.0, lambda m: setattr(m, "sensor", "ar0231"))
   add("extrinsicsCalibration", 0.0, calibration)
@@ -347,6 +386,8 @@ def write_log(path: Path, seconds: float, stop_at: float) -> None:
       m.vEgo, m.vCruise = speed(t), 54.0
     add("carState", t, state)
     add("deviceMotion", t, lambda m: None)
+    if k % 100 == 0:
+      add("whiskersMapInfo", t, lambda m, t=t: on_the_map(m, t))
     if k % 5 == 0:
       add("narrowRoadEncodeIdx", t, lambda m, i=k // 5: index(m, i))
       add("wideRoadEncodeIdx", t, lambda m, i=k // 5: index(m, i))
@@ -379,6 +420,19 @@ class TestRecordedDrive(unittest.TestCase):
     self.assertAlmostEqual(rec.lanes().locate(float(rec.x[100]), float(rec.y[100]), float(rec.s[100]))[1], -0.1, delta=0.02)
     self.assertEqual(windows(self.data, DRIVE, [0], self.data / "cache", 10.0, far=90.0), [])  # a car is ahead all the time
     self.assertEqual(len(windows(self.data, DRIVE, [0], self.data / "cache", 10.0, far=30.0)), 2)
+
+  def test_the_map_of_then_for_where_the_car_is_now(self):
+    rec = Recording(self.data, DRIVE, [0], self.data / "cache")
+    row = 150  # 7.5 s: half a second after the last word of the map
+    said = rec.map_at(row, 4.0)
+    self.assertAlmostEqual(said["stops"][0]["distance"], 420 - 15 * 7.5 - 4, delta=0.3)
+    self.assertAlmostEqual(said["curves"][0]["end"], 150 - 116.5, delta=0.3)  # the car is in it
+    self.assertEqual(rec.map_at(row, 40.0)["curves"], [])                     # and there it is over
+    self.assertAlmostEqual(rec.map_at(20, 0.0)["curves"][0]["start"], 85, delta=0.3)
+    message = messaging.new_message("whiskersMapInfo")
+    fill(message.whiskersMapInfo, said | {"fromAnotherVersion": 3})
+    self.assertEqual(str(message.whiskersMapInfo.stops[0].kind), "stopSign")
+    self.assertAlmostEqual(message.whiskersMapInfo.speedLimit, 15.6, places=3)
 
   def test_the_place_where_it_stopped(self):
     rec = Recording(self.data, DRIVE, [0], self.data / "cache")
@@ -414,7 +468,7 @@ class TestRecordedDrive(unittest.TestCase):
     self.assertTrue(rebuilt.things[0].get("speed").endswith("0.0@14"), rebuilt.things[0].get("speed"))
     self.assertEqual(made_of["stop 0000000a 0:30.0"].wheel, "recorded")  # openpilot was off in this log: the driver steered
 
-  @unittest.skipUnless(cv2 and shutil.which("ffmpeg"), "needs OpenCV and ffmpeg")
+  @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
   def test_finds_a_picture_in_the_video(self):
     folder = self.data / "video" / f"{DRIVE}--3"
     folder.mkdir(parents=True)

@@ -119,12 +119,13 @@ class Scene:
       self.start = Pose(x, y, self.start.yaw + math.radians(s.heading))
     near = MADE_START if not s.recorded else float(rec.s[start])
     self.s0, self.d0 = self.track.locate(self.start.x, self.start.y, near)
-    self.cast = [Cast(t, v0) for t in s.things if t.kind not in ("signal", "gas", "curve-sign")]
+    self.cast = [Cast(t, v0) for t in s.things if t.kind not in ("signal", "gas")]
     for c in self.cast:
       c.place(self.s0 + j.FRONT, self.width(self.s0))
       c.home = c.s
     if not s.recorded:
       self.world.cross([c.s for c in self.cast if c.is_line])
+    self.bends = [] if s.recorded else bends(self.track)
     self.signals = [self._signal(t) for t in s.things if t.kind == "signal"]
     self.presses = [(float(t.word.lstrip("@") or 0), float(t.word.lstrip("@") or 0) + float(t.get("for", "1.5"))) for t in s.things if t.kind == "gas"]
 
@@ -151,6 +152,18 @@ class Scene:
     moving = np.r_[True, np.diff(rec.s) > 1e-3]
     forward, right = pose.to_local(np.array([np.interp(at, rec.s[moving], rec.x[moving]), np.interp(at, rec.s[moving], rec.y[moving])]))
     return float(np.clip(2 * right / max(forward ** 2 + right ** 2, 1.0), -0.15, 0.15))
+
+  def map_ahead(self, pose: Pose, s: float) -> dict | None:
+    """What mapinfod would say here. On a recorded drive what it said then, for where this car is."""
+    ours = [{"distance": c.s - s - j.FRONT, "kind": "stopSign" if c.kind == "stop-sign" else "signal", "facesUs": True}
+            for c in self.cast if c.is_line and c.on_map and c.s - s > -30]
+    if self.recording is not None:
+      said = self.recording.map_at(self.world.j, self.world.off(pose)[0])
+      if said is None:
+        return {"onRoute": False, "stops": ours} if ours else None
+      return said | {"stops": sorted([*said.get("stops", []), *ours], key=lambda x: x["distance"])}
+    curves = [{"start": a - s, "end": b - s, "radius": r, "heading": h} for a, b, r, h in self.bends if b > s and a < s + 600]
+    return {"onRoute": True, "reach": 1000.0, "stops": sorted(ours, key=lambda x: x["distance"]), "curves": curves}
 
   def placed(self, pose: Pose, t: float) -> list[shapes.Placed]:
     out = []
@@ -211,7 +224,7 @@ def run(scenario: Scenario, model, options: Options) -> Run:
   from openpilot.tools.whiskers.worldsim.stack import SUBSTEPS, Senses, Stack
   began, spent = time.perf_counter(), Counter()
   scene = Scene(scenario, options)
-  stack = Stack(model, dict(scenario.settings), scenario.personality, scenario.strong_braking, scene.delay)
+  stack = Stack(model, dict(scenario.settings), scenario.personality, scene.delay)
   out = Run(scenario)
   film = None
   if options.video and options.out is not None:
@@ -261,12 +274,8 @@ def run(scenario: Scenario, model, options: Options) -> Run:
       side = next((x for x, a, b, _ in scene.signals if a <= t < b), "")
       nudge = next(((1.0 if x == "left" else -1.0) for x, _, _, n in scene.signals if n >= 0 and n <= t < n + 0.5), 0.0)
       senses = Senses(ego.v, ego.a, ego.curvature, scene.set_speed, True, side, nudge, any(a <= t < b for a, b in scene.presses), scene.bank)
-      lines = [(c.s - s - j.FRONT, "stopSign" if c.kind == "stop-sign" else "signal") for c in scene.cast if c.is_line and c.on_map]
-      curve_map = any(x.kind == "curve-sign" for x in scenario.things)
       senses.steered = scenario.wheel == "recorded"
-      senses.stops, senses.map = lines, bool(lines) or curve_map
-      if curve_map:
-        senses.curves = [(a - s, b - s, r, h) for a, b, r, h in bends(scene.track)]
+      senses.map = scene.map_ahead(pose, s) if scenario.map else None
       if scenario.radar:
         senses.points = [(k + 1, float(c.s - s - j.FRONT), float(c.d - d), float(c.v - ego.v)) for k, c in enumerate(scene.cast)
                          if c.solid and c.kind != "person" and 0 < c.s - s - j.FRONT < 150]

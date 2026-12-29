@@ -67,7 +67,7 @@ class Profile:
 
 
 EXPECT = ("keeps-speed", "changes-lane", "gentle", "stops-behind", "goes-around", "stops-as-recorded")  # judge.py explains them
-THINGS = {"car", "suv", "truck", "person", "cone", "barrier", "stop-sign", "light", "signal", "gas", "curve-sign"}
+THINGS = {"car", "suv", "truck", "person", "cone", "barrier", "stop-sign", "light", "signal", "gas"}
 KEYS = {"ahead", "speed", "lane", "side", "when", "color", "map", "state", "yaw", "nudge", "for", "name", "line", "sign"}
 COLORS = {"silver": (150, 154, 160), "white": (206, 208, 210), "black": (38, 40, 44), "red": (150, 30, 34), "blue": (40, 62, 128), "green": (62, 88, 66),
           "gray": (96, 98, 102)}
@@ -120,10 +120,10 @@ class Scenario:
   offset: float = 0.0               # m to the right of the lane's middle at the start
   heading: float = 0.0              # degrees, clockwise
   wheel: str = "model"              # who steers: the model, or on a recorded drive "recorded", a driver who takes the recorded car's path
+  map: bool = True                  # whether there is a map of the road. On a generated one it knows the curves, and signs and lights that say map=yes
   radar: bool = False               # whether the car's radar reports objects. Most Sonatas' don't
   personality: str = "standard"
   settings: tuple[tuple[str, str], ...] = ()
-  strong_braking: bool = False
   disturb: float = 0.0              # how much the steering, brakes and wind differ from the usual car. 1 is the spread seen between cars
   seed: int = 0
   expect: tuple[str, ...] = ()      # more to ask for: see judge.py
@@ -180,7 +180,7 @@ def _typed(key: str, value: Any) -> Any:
     return clock(value) if key == "at" else number(value)
   if key == "seed":
     return int(value)
-  if key in ("radar", "strong_braking"):
+  if key in ("radar", "map"):
     return value if isinstance(value, bool) else str(value).lower() in YES
   if key == "settings":
     return tuple((str(k), str(v)) for k, v in dict(value).items())

@@ -11,7 +11,7 @@ import numpy as np
 from openpilot.tools.whiskers.worldsim.judge import FRONT, summary
 from openpilot.tools.whiskers.worldsim.scenario import MPH
 
-WORDS = {"pass": ("✓", "Passed"), "fail": ("✕", "Failed"), "doubtful": ("?", "In doubt")}
+WORDS = {"pass": ("✓", "Passed"), "fail": ("✕", "Failed"), "doubtful": ("?", "In doubt"), "broken": ("!", "Didn't run")}
 MOST_POINTS = 160
 NUMBERS = (("closest_m", "Closest", "m"), ("least_ttc_s", "Least time to a collision", "s"), ("hardest_brake", "Hardest braking", "m/s²"),
            ("jerk_95", "Jerk, 95%", "m/s³"),
@@ -90,8 +90,9 @@ def write(folder: Path) -> Path:
     card.append(f"<details><summary>The scenario</summary><code>{again}</code></details></section>")
     parts.append("".join(card))
   per = f"{total['km_per_incident']}" if total["km_per_incident"] is not None else "none"
+  odd = [("didn't run", total["broken"])] if total["broken"] else []
   tiles = "".join(f'<div class="tile"><b>{v}</b><span class="soft">{k}</span></div>' for k, v in (
-    ("passed", total["pass"]), ("failed", total["fail"]), ("in doubt", total["doubtful"]), ("km driven", total["km"]), ("km per incident", per)))
+    ("passed", total["pass"]), ("failed", total["fail"]), ("in doubt", total["doubtful"]), *odd, ("km driven", total["km"]), ("km per incident", per)))
   soft = next((r["software"] for r in runs if r.get("software")), {})
   origin = f"Commit {soft.get('commit') or 'unknown'}, model {soft.get('model', '')} {soft.get('model_sha256', '')}." if soft else ""
   page = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -128,7 +129,7 @@ COMPARED = (("closest_m", 0.5, 1), ("least_ttc_s", 0.2, 1), ("hardest_brake", 0.
 
 def compare(a: Path, b: Path) -> str:
   """What changed between two folders of the same scenarios, worst first."""
-  one, two = {r["name"]: r for r in load(a)}, {r["name"]: r for r in load(b)}
+  one, two = ({r["name"]: r for r in load(x) if r["verdict"] != "broken"} for x in (a, b))
   order = {"fail": 0, "doubtful": 1, "pass": 2}
   lines, better, worse = [], 0, 0
   for name in (n for n in one if n in two):

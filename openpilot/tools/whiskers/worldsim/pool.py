@@ -12,13 +12,27 @@ from typing import Any
 from openpilot.tools.whiskers.worldsim.scenario import Scenario
 
 _state: dict[str, Any] = {}
+_defaults: dict[str, bytes] = {}
 
 
 @contextmanager
 def isolated():
-  """A Params folder that is gone afterwards: never this computer's own settings."""
+  """A Params folder that is gone afterwards: never this computer's own settings, but this version's defaults, as on a device that was just set up."""
+  from openpilot.common.params import Params
   from openpilot.common.prefix import OpenpilotPrefix
   with OpenpilotPrefix(shared_download_cache=True):
+    params = Params()
+    folder = Path(params.get_param_path())
+    if not _defaults:  # as manager does. Nothing starts here that would use a cloud or navigation setting
+      for key in params.all_keys():
+        default = params.get_default_value(key)
+        if default is not None:
+          params.put(key, default, block=True)
+          name = key.decode() if isinstance(key, bytes) else key
+          _defaults[name] = (folder / name).read_bytes()
+    else:  # a hundred settings, each flushed to the disk, take longer than some runs
+      for name, value in _defaults.items():
+        (folder / name).write_bytes(value)
     yield
 
 
@@ -35,28 +49,36 @@ def _work(scenario: Scenario, options) -> dict:
       return runner.run(scenario, _state["model"], options).result
   except Exception as e:
     traceback.print_exc()
-    broken = {"schema": "whiskers-sim/1", "name": scenario.name, "verdict": "doubtful", "why": [f"didn't run: {e}"], "metrics": {}, "events": [],
-              "scenario": runner.described(scenario), "broken": True}
+    broken = {"schema": "whiskers-sim/1", "name": scenario.name, "verdict": "broken", "why": [f"didn't run: {e}"], "metrics": {}, "events": [],
+              "scenario": runner.described(scenario), "again": not isinstance(e, (ValueError, FileNotFoundError))}
     return broken
 
 
 def run_all(scenarios: list[Scenario], options, jobs: int = 1, say=print) -> list[dict]:
-  """The results, in the scenarios' order."""
+  """The results, in the scenarios' order. What broke for a reason outside the scenario, as a graphics driver that gave up, gets a second try in a
+  process of its own: in the old one the driving model stays broken."""
   results: dict[int, dict] = {}
 
-  def done(i: int, r: dict) -> None:
+  def done(i: int, r: dict, last: bool) -> None:
     results[i] = r
     if say is not None:
-      say(line(r))
+      say(line(r) if last or not r.get("again") else f"once more {r['name']}: {r['why'][0][:120]}")
       sys.stdout.flush()
+
+  def in_processes(which: list[int], last: bool) -> None:
+    with ProcessPoolExecutor(min(max(jobs, 1), len(which)), mp_context=multiprocessing.get_context("spawn")) as pool:
+      waiting = {pool.submit(_work, scenarios[i], options): i for i in which}
+      for future in as_completed(waiting):
+        done(waiting[future], future.result(), last)
+  can_try_again = getattr(options, "world_model", None) is None  # that one lives in this process
   if jobs <= 1 or len(scenarios) == 1:
     for i, s in enumerate(scenarios):
-      done(i, _work(s, options))
+      done(i, _work(s, options), not can_try_again)
   else:
-    with ProcessPoolExecutor(jobs, mp_context=multiprocessing.get_context("spawn")) as pool:
-      waiting = {pool.submit(_work, s, options): i for i, s in enumerate(scenarios)}
-      for future in as_completed(waiting):
-        done(waiting[future], future.result())
+    in_processes(list(range(len(scenarios))), False)
+  again = [i for i, r in results.items() if r.get("again")]
+  if again and can_try_again:
+    in_processes(again, True)
   return [results[i] for i in range(len(scenarios))]
 
 

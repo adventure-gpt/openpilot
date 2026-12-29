@@ -7,6 +7,7 @@ road and the ground's height come from the recorded driving model and motion sen
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import subprocess
 import threading
@@ -23,7 +24,7 @@ CAMERA_AHEAD = 1.6      # m from the rear axle, which follows the steering, to t
 BIN = 2.0               # m, of the road's height
 SURE = 0.4              # of a lane line
 LINE_WIDTHS = (2.6, 4.6)
-CACHE_VERSION = 4
+CACHE_VERSION = 5
 COLUMNS = ("t", "frame", "wide_frame", "v", "yaw_rate", "roll", "pitch", "yaw", "height", "left", "right", "left_p", "right_p", "lead_p", "lead_x", "lead_v",
            "set_kph", "long_on", "lat_on", "signal", "curvature", "model_accel", "brake", "gas", "steer_pressed", "delay", "bank")
 
@@ -66,7 +67,7 @@ def read_minute(folder: Path, cache: Path | None) -> dict[str, np.ndarray]:
 def _read_log(path: Path) -> dict[str, np.ndarray]:
   from openpilot.tools.lib.logreader import LogReader
   now = dict.fromkeys(COLUMNS, 0.0) | {"height": CAMERA_HEIGHT, "delay": 0.3}
-  rows, ground, narrow, wide, speed, turn = [], [], {}, {}, [], []
+  rows, ground, narrow, wide, speed, turn, maps = [], [], {}, {}, [], [], []
   device, sensor = "tizi", "ar0231"
   for m in LogReader(str(path), sort_by_time=True):
     kind = m.which()
@@ -96,6 +97,10 @@ def _read_log(path: Path) -> dict[str, np.ndarray]:
       narrow[m.narrowRoadEncodeIdx.frameId] = m.narrowRoadEncodeIdx.segmentId
     elif kind == "wideRoadEncodeIdx":
       wide[m.wideRoadEncodeIdx.frameId] = m.wideRoadEncodeIdx.segmentId
+    elif kind == "whiskersMapInfo":
+      said = m.whiskersMapInfo.to_dict()
+      said.pop("roadName", None)  # nobody needs the street here
+      maps.append((m.logMonoTime * 1e-9, json.dumps(said)))
     elif kind == "deviceState":
       device = str(m.deviceState.deviceType)
     elif kind == "narrowRoadCameraState":
@@ -115,7 +120,8 @@ def _read_log(path: Path) -> dict[str, np.ndarray]:
   for i in good:
     rows[i]["frame"], rows[i]["wide_frame"] = narrow[rows[i]["frame"]], wide[rows[i]["wide_frame"]]
   return {"rows": np.array([[float(rows[i][c]) for c in COLUMNS] for i in good]), "ground": np.array([ground[i] for i in good], dtype=np.float32),
-          "speed": np.array(speed), "turn": np.array(turn), "device": np.array([device, sensor])}
+          "speed": np.array(speed), "turn": np.array(turn), "device": np.array([device, sensor]),
+          "map_t": np.array([t for t, _ in maps]), "map": np.array([x for _, x in maps], dtype=str)}
 
 
 class Video:
@@ -234,6 +240,7 @@ class Recording:
     x, y = np.cumsum(v * np.cos(yaw)) * 0.01 + CAMERA_AHEAD * np.cos(yaw), np.cumsum(v * np.sin(yaw)) * 0.01 + CAMERA_AHEAD * np.sin(yaw)
     self.x, self.y, self.yaw, self.s = (np.interp(t, fine, c) for c in (x, y, yaw, np.cumsum(v) * 0.01))
     self.v = np.interp(t, fine, v)
+    self.map_t, self.map = np.concatenate([p["map_t"] for _, p in parts]), [str(x) for _, p in parts for x in p["map"]]
     self.shake = np.interp(t, fine, _shake(np.interp(fine, turn[:, 0], turn[:, 2])))
     self.bend = self._bends()
 
@@ -248,6 +255,23 @@ class Recording:
     if not len(here):
       raise ValueError(f"{self.drive} has no minute {minute}")
     return int(here[min(int(np.searchsorted(self.rows["frame"][here], second * FPS)), len(here) - 1)])
+
+  def map_at(self, row: int, further: float) -> dict | None:
+    """The map's word for this road when the car was there, for a car that is `further` on: whiskersMapInfo, whose distances are from the car."""
+    now = float(self.rows["t"][row])
+    k = int(np.searchsorted(self.map_t, now, side="right")) - 1
+    if k < 0 or now - self.map_t[k] > 3.0:
+      return None
+    moved = float(self.s[row]) + further - float(np.interp(self.map_t[k], self.rows["t"], self.s))
+    said = json.loads(self.map[k])
+    stops = [x | {"distance": x["distance"] - moved} for x in said.get("stops", [])]
+    curves = [x | {"start": x["start"] - moved, "end": x["end"] - moved} for x in said.get("curves", []) if x["end"] > moved]
+    out = said | {"stops": stops, "curves": curves}
+    if said.get("reach"):
+      out["reach"] = max(said["reach"] - moved, 0.0)
+    if said.get("nextSpeedLimit"):
+      out["nextSpeedLimitDistance"] = said["nextSpeedLimitDistance"] - moved
+    return out
 
   def _bends(self) -> np.ndarray:
     """How the road curves up and down along its way, 1/m, every BIN meters: the mean of what every picture showed of the same place.

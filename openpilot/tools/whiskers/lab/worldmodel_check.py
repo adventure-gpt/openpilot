@@ -11,6 +11,7 @@ import argparse
 import io
 import json
 import time
+import types
 from pathlib import Path
 
 import cv2
@@ -43,10 +44,21 @@ def pictures(seg, frames: list[int]) -> np.ndarray:
   return np.concatenate(views, axis=-1)
 
 
+def unpack_as_needed(blocks: torch.nn.Module) -> int:
+  """Two thirds of the weights are NVFP4, 4 bits each, which only cards from the RTX 50 series on calculate with. For older ones every layer unpacks its
+  weights just before it uses them, so that the model still takes 4 GB and not 8. Returns how many layers do so."""
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    return torch.nn.functional.linear(x, self.weight.dequantize(x.dtype), self.bias)
+  packed = [m for m in blocks.modules() if isinstance(m, torch.nn.Linear) and "NVFP4" in type(m.weight).__name__]
+  for layer in packed:
+    layer.forward = types.MethodType(forward, layer)
+  return len(packed)
+
+
 class WorldModel:
   """comma's world model and its picture coder, on the GPU. Loading takes a few minutes the first time."""
 
-  def __init__(self, folder: Path | None = None):
+  def __init__(self, folder: Path | None = None, compiled: bool = True):
     """folder: with the model's torchpackage, encoder.pt2 and decoder.pt2. Without it they are downloaded, 4 GB."""
     if folder is None:
       folder = LAB / "worldmodel"
@@ -63,8 +75,15 @@ class WorldModel:
     model.load_state_dict(state, strict=True, assign=True)
     model.eval()
     del state
+    self.unpacks = torch.cuda.get_device_capability() < (10, 0) and unpack_as_needed(model.blocks)
     print(f"loaded {sum(x.numel() for x in model.parameters()) / 1e9:.2f}B parameters, {torch.cuda.memory_allocated() / 1e9:.1f} GB")
-    model.compile_for_inference()
+    if compiled:
+      model.compile_for_inference()  # minutes, and then every picture is faster
+    else:
+      for block in model.blocks:
+        block.attn.config.attention_impl = "SDPA"
+      model.config.transformer.attention_impl = "SDPA"
+      model.default_kv_cache_dtype = "bfloat16"
     self.model = model
 
   @property

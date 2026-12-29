@@ -21,7 +21,7 @@ th{font-weight:500;color:var(--text-secondary)}
 .run{background:var(--surface-1);border-radius:10px;padding:18px;margin-top:16px}
 .pass{color:var(--good)}
 .fail{color:var(--bad)}
-.doubtful{color:var(--unsure)}
+.doubtful,.broken{color:var(--unsure)}
 .verdict{white-space:nowrap;font-weight:600}
 video{width:100%;border-radius:8px;margin-top:12px;background:#000}
 .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin-top:14px}

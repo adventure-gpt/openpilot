@@ -46,6 +46,9 @@ def _runs(p: argparse.ArgumentParser, one: bool = False) -> None:
   p.add_argument("--set", action="append", default=[], metavar="Setting=1", help="a WhiskersPilot setting for these runs")
   p.add_argument("--disturb", type=float, help="how much this car differs from the usual one: 1 is the spread seen between cars")
   p.add_argument("--seeds", type=int, default=1, help="how many differently disturbed cars")
+  p.add_argument("--radar", action="store_true", default=None, help="the car's radar reports objects")
+  p.add_argument("--no-map", dest="map", action="store_false", default=None, help="without a map of the road, as where none was downloaded")
+  p.add_argument("--share", metavar="1/3", help="only the first third of the scenarios, for several computers")
   p.add_argument("--world-model", type=Path, metavar="FOLDER", help="dream the pictures with comma's world model (see the guide)")
   if one:
     for name, text in (("drive", "a recorded drive"), ("at", "where in it: minute:second or seconds"), ("road", "straight, curves, ... or 300:0,200:-250"),
@@ -58,13 +61,10 @@ def _runs(p: argparse.ArgumentParser, one: bool = False) -> None:
       p.add_argument(f"--{name}", help=text)
     p.add_argument("--add", action="append", metavar="THING", help='what is there, as "car ahead=80 speed=0"')
     p.add_argument("--expect", action="append", help="more to ask for: keeps-speed, changes-lane, gentle, stops-behind")
-    p.add_argument("--radar", action="store_true", default=None, help="the car's radar reports objects")
-    p.add_argument("--strong-braking", action="store_true", default=None, help="Stronger Emergency Braking")
     p.add_argument("--without", action="store_true", help="run it a second time with nothing added, to see what the added things changed")
 
 
-OWN = ("drive", "at", "road", "look", "lanes", "speed", "set_speed", "seconds", "offset", "heading", "wheel", "personality", "name", "add", "expect", "radar",
-       "strong_braking")
+OWN = ("drive", "at", "road", "look", "lanes", "speed", "set_speed", "seconds", "offset", "heading", "wheel", "personality", "name", "add", "expect")
 
 
 def suites(paths: list[Path] | None = None) -> dict[str, sc.Scenario]:
@@ -105,11 +105,15 @@ def chosen(args) -> list[sc.Scenario]:
 
 def adjusted(scenarios: list[sc.Scenario], args) -> list[sc.Scenario]:
   settings = tuple(tuple(s.partition("=")[::2]) for s in args.set)
+  if args.share:
+    part, _, parts = args.share.partition("/")
+    if not (part.isdigit() and parts.isdigit() and 0 < int(part) <= int(parts)):
+      raise SystemExit("--share looks like 1/3")
+    scenarios = scenarios[int(part) - 1::int(parts)]
   out = []
   for s in scenarios:
     s = replace(s, settings=(*s.settings, *settings))
-    if args.disturb is not None:
-      s = replace(s, disturb=args.disturb)
+    s = replace(s, **{k: v for k in ("disturb", "radar", "map") if (v := getattr(args, k)) is not None})
     out += [replace(s, seed=s.seed + k, name=s.name + (f" #{k + 1}" if args.seeds > 1 else "")) for k in range(args.seeds)]
   return out
 
@@ -131,11 +135,12 @@ def go(scenarios: list[sc.Scenario], args, label: str) -> int:
   options = options_of(args, out)
   results = pool.run_all(adjusted(scenarios, args), options, 1 if options.world_model else args.jobs)
   total = summary(results)
-  print(f"\n{total['pass']} pass, {total['fail']} fail, {total['doubtful']} doubtful; {total['km']} km, {total['collisions']} collisions, "
+  broken = f", {total['broken']} DIDN'T RUN" if total["broken"] else ""
+  print(f"\n{total['pass']} pass, {total['fail']} fail, {total['doubtful']} doubtful{broken}; {total['km']} km, {total['collisions']} collisions, "
         + (f"{total['km_per_incident']} km per incident" if total["incidents"] else "no incident"))
   (out / "results.json").write_text(json.dumps({"schema": "whiskers-sim/1", "summary": total, "runs": results}, indent=1), encoding="utf-8")
   print(report.write(out))
-  return 0 if not any(r.get("broken") for r in results) else 1
+  return 1 if total["broken"] else 0
 
 
 def combinations(texts: list[str]) -> list[dict[str, str]]:
