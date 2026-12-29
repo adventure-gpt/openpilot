@@ -1,12 +1,19 @@
 # Release manifest, 2026-12-29
 
-What is in this version, how it was checked and what is open, as of 18:30 UTC. **What is in the car now is `fb8da624c`, on the road since 18:29 UTC and not measured yet.** The drives before it: [the first](#the-first-drive-measured), and two on `f4595ebf1`.
+What is in this version, how it was checked and what is open, as of 18:50 UTC. **What is in the car now is `70238cbd3`, not driven yet.** The drives before it: [the first](#the-first-drive-measured), three on `f4595ebf1`, and a short one on `fb8da624c` that is not measured yet.
 
 - Green: done, and checked as far as it matters.
 - Yellow: in use, but something can only be seen on the road, on the 3X or on a real iPhone.
 - Red: not in this version, or not solved.
 
-## In the car since 18:28 UTC: `fb8da624c`
+## In the car since 18:43 UTC: `70238cbd3`, not driven yet
+
+Stopping behind cars: brakes earlier and lets up at the end. [All 22 jobs green](https://github.com/adventure-gpt/openpilot/actions/runs/52582403839), and in the [simulator](https://github.com/adventure-gpt/openpilot/actions/runs/52582409021) no verdict changed; behind a standing truck at 45 mph it stops
+5.0 instead of 1.0 m away. With the real model on 52 minutes of video the hardest braking behind four stopping cars went from 1.56 to 1.18 m/s² on average. **It still hits**, as the versions before: a car that
+brakes with 3 m/s² from 1.6 s ahead (8 mph), one that brakes harder (23 mph) and a standing car at 55 mph (28 mph, was 32). Every file read back from the 3X equals the commit, the settings
+are as they were, updates held. `device.py rollback` brings `fb8da624c`.
+
+## In the car from 18:28 to 18:43 UTC: `fb8da624c`, all of it also in the version now
 
 | | |
 |---|---|
@@ -19,16 +26,14 @@ What is in this version, how it was checked and what is open, as of 18:30 UTC. *
 | Simulator | [52578226314](https://github.com/adventure-gpt/openpilot/actions/runs/52578226314): 29 scenes, all as with `f4595ebf1` |
 | Way back | `device.py rollback` brings `f4595ebf1` |
 
-## Next: `70238cbd3`, not in the car yet
-
-Stopping behind cars: brakes earlier and lets up at the end. [All 22 jobs green](https://github.com/adventure-gpt/openpilot/actions/runs/52582403839), and in the [simulator](https://github.com/adventure-gpt/openpilot/actions/runs/52582409021) no verdict changed; behind a standing truck at 45 mph it stops
-5.0 instead of 1.0 m away. With the real model on 52 minutes of video the hardest braking behind four stopping cars went from 1.56 to 1.18 m/s² on average. **It still hits**, as the versions before: a car that
-brakes with 3 m/s² from 1.6 s ahead (8 mph), one that brakes harder (23 mph) and a standing car at 55 mph (28 mph, was 32). Installed once the car is parked and switched off.
-
 ## In the car from 16:18 to 18:28 UTC: `f4595ebf1`
 
 Two drives with a destination are measured, 37 minutes and 13.8 miles: 10 of 12 stops complete without the driver's foot, one finished by foot, one rolled. Keep Right Without Lines steered for 5 s, without a swing. The driver
-braked by foot six times at 30 to 53 mph. The control program took 19 to 25% of a core. No dropped frames. Another drive of about 30 minutes is not measured yet.
+braked by foot six times at 30 to 53 mph. The control program took 19 to 25% of a core. No dropped frames.
+
+The third drive, 34 minutes and 15.8 miles: four stops complete without the driver's foot, one finished by foot. Keep Right steered for 39 s, at most 0.18 m/s², without a swing; at least 0.40 m of room to the right.
+Twice the car ahead slowed hard and WhiskersPilot asked for no braking yet when the driver braked, at 39 and at 51 mph; not solved, and not known whether `70238cbd3` would have been in time. More than 4 mph too slow for
+19% of the time on a clear road. The control program took 21 to 26% of a core, no process missing, no dropped frames.
 
 | | |
 |---|---|
