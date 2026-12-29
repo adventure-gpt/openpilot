@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -98,7 +99,6 @@ class TestLanguage(unittest.TestCase):
     self.assertEqual(s.with_values({"lane_width": "3.0"}).lane_width, 3.0)
 
   def test_options_for_a_whole_suite(self):
-    from types import SimpleNamespace
     args = {"set": ["WhiskersStrongBraking=0"], "share": None, "disturb": None, "radar": None, "map": None, "route": None, "seeds": 1}
     known = list(commands.suites().values())
     changed = commands.adjusted(known, SimpleNamespace(**args | {"radar": True, "map": False, "seeds": 2}))
@@ -332,7 +332,6 @@ class TestFaster(unittest.TestCase):
     self.assertEqual(faster.approaches(*self.drive(moves=6.0)), [])
 
   def test_every_second_picture(self):
-    from types import SimpleNamespace
     from unittest import mock
     s, v, prob, x, lead_v = self.drive()
     first, last, stands = faster.approaches(s, v, prob, x, lead_v)[0]
@@ -535,6 +534,17 @@ class TestClosedLoop(unittest.TestCase):
     self.assertNotIn("whiskersMapInfo", mail.data)
     mail.put(messaging.new_message("whiskersMapInfo"))
     self.assertIn("whiskersMapInfo", mail.data)
+
+  def test_parts_are_made_as_their_processes_make_them(self):
+    # a setting that only a process's main() reads and hands over would otherwise do nothing here
+    def main():
+      process.config_realtime_process(5)
+      process.Part(messaging.SubMaster(["carState"]), second_witness=True)
+      self.fail("its loop began")
+    process, mail = SimpleNamespace(Part=lambda *a, **k: (a, k), config_realtime_process=self.fail, main=main), stack.Mail()
+    part = process.Part
+    self.assertEqual(stack.as_made_by(process, "Part", mail), ((mail,), {"second_witness": True}))
+    self.assertIs(process.Part, part)
 
   def test_drives_well_with_perfect_sight(self):
     for name in ("open road", "stopped car 45 mph", "slow car 55 mph", "curves 45 mph", "lane change left", "green light"):

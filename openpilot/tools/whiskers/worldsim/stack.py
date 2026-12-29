@@ -8,7 +8,7 @@ from __future__ import annotations
 import importlib
 import math
 from collections import defaultdict
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -81,6 +81,29 @@ def _mail_for_sockets(mail: Mail):
     yield
   finally:
     messaging.SubMaster, messaging.PubMaster = before  # type: ignore[misc]
+
+
+class _Enough(Exception):
+  """Raised in place of a process's loop."""
+
+
+def as_made_by(process, name: str, mail: Mail):
+  """What a process makes of its class `name` before its loop begins, with everything that this version's main() gives it."""
+  kind, realtime, made = getattr(process, name), process.config_realtime_process, []
+
+  def make(*args, **kwargs):
+    made.append(kind(*args, **kwargs))
+    raise _Enough
+
+  setattr(process, name, make)
+  process.config_realtime_process = lambda *_a, **_k: None
+  try:
+    with _mail_for_sockets(mail), suppress(_Enough):
+      process.main()
+  finally:
+    setattr(process, name, kind)
+    process.config_realtime_process = realtime
+  return made[0]
 
 
 @dataclass
@@ -178,9 +201,7 @@ class Stack:
                right_hand_traffic: bool = True, sign_network: Path | str | None = None):
     """model: lab/driver.py's OnnxDriver, or anything with its step(). settings: WhiskersPilot's Params, for this run only (the caller gives the run a
     Params folder of its own, see runner.py)."""
-    from openpilot.selfdrive.controls import controlsd
-    from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
-    from openpilot.selfdrive.controls.radard import RadarD
+    from openpilot.selfdrive.controls import controlsd, plannerd, radard
     from openpilot.selfdrive.modeld.fill_model_msg import PublishState
     from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS, LONG_SMOOTH_SECONDS
     from openpilot.whiskers.lane_change import LaneChangeAssist
@@ -195,7 +216,7 @@ class Stack:
     with _mail_for_sockets(self.mail):
       self.controls = controlsd.Controls()
     self.CP = self.controls.CP
-    self.radard, self.planner = RadarD(self.CP.radarDelay), LongitudinalPlanner(self.CP)
+    self.radard, self.planner = as_made_by(radard, "RadarD", self.mail), as_made_by(plannerd, "LongitudinalPlanner", self.mail)
     self.lane_change = LaneChangeAssist(self.CP, params)
     self.publish = PublishState()
     self.previous = log.ModelDataV2.Action()
