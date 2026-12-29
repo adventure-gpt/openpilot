@@ -32,13 +32,13 @@ START_JERK = 1.5        # m/s^3
 START_SPEED = 5.0       # m/s
 MAX_EXTRA = 0.25        # m that the softening may add to the stop, by its own count
 MAX_SOFT_TIME = 3.0     # s of softening in one stop
-CLOSE = 4.0             # m to the car ahead
-CLOSE_TTC = 3.0         # s
+CLOSE = 3.5             # m to the car ahead
+CLOSE_BRAKING = 1.5     # m/s^2 that it takes to stay that far away. It was 3 s to contact, and so every stop behind a car ended with full braking
 
 
 def lead_is_close(distance: float, closing: float) -> bool:
   """closing: m/s by which the gap shrinks"""
-  return distance < CLOSE or (closing > 0.0 and distance / closing < CLOSE_TTC)
+  return distance < CLOSE or (closing > 0.0 and closing ** 2 > 2 * CLOSE_BRAKING * (distance - CLOSE))
 
 
 class SmoothStops:
