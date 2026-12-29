@@ -39,6 +39,7 @@ class TestRedact(unittest.TestCase):
       ("https://bob:hunter22@example.com/x", "hunter22"), ("Authorization: Bearer abcdef123456789", "abcdef123456789"), ("password: tulips", "tulips"),
       ('{"password": "tulips"}', "tulips"), ("export DB_PASSWORD=tulips9", "tulips9"), ("https://x.y/z?token=tulips&b=1", "tulips"),
         ("my password is tulips99", "tulips99"),
+      ("ffmpeg -f flv rtmp://a.example/live2/ab12-cd34-ef56", "ab12-cd34-ef56"), ("rtmps://x.example/app/live_123_abcDEF45678", "abcDEF45678"),
     ):  # fmt: skip
       self.assertNotIn(secret, clean(text), text)
 

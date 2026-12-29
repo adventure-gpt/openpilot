@@ -22,6 +22,7 @@ PATTERNS = [
   re.compile(r"\b(?:sk|pk|rk|tk)[-_.][A-Za-z0-9_.-]{16,}"),
   re.compile(r"\b(?:gh[pousr]_|github_pat_|glpat-|xox[abprs]-|hf_|AIza|AKIA|ASIA|tskey-|npm_)[A-Za-z0-9_-]{10,}"),
   re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?"),
+  re.compile(r"(?<=rtmp://)[^\s\"'|\]]+|(?<=rtmps://)[^\s\"'|\]]+|\blive_\d+_\w{10,}"),  # where one streams to, with the key in the address
   re.compile(r"(?<=://)[^\s/:@\"']+:[^\s/@\"']+(?=@)"),
   re.compile(r"(?i)(?<=bearer )[A-Za-z0-9._~+/=-]{12,}"),
   re.compile(r"(?i)(?<=basic )[A-Za-z0-9+/]{12,}={0,2}"),
