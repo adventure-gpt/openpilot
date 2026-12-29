@@ -35,6 +35,23 @@ Both are used, each for what it is better at, and either one works without the o
 | Search | Mapbox: businesses too | Addresses from the details file |
 | Arrival time | Corrected every 4 minutes for today's traffic | From when the route was made |
 
+### Why Mapbox comes first
+
+Compared on 2026-12-28 on 35 trips between public town centers in New England, 2,538 km, with the free router (Valhalla, OpenStreetMap):
+
+| | Mapbox | Free |
+|---|---|---|
+| Turns and exits with lanes | 55% of 411 | 41% of 386 |
+| Driving time at 8:00 on a weekday, 25 trips | 62 min on average | 2.0 min more (3.2%); over 5 min more on 6 trips |
+| At 17:00 | 65 min | 2.7 min more (4.2%); over 5 min more on 6 trips, 16 at worst |
+| Live traffic, businesses in the search | Yes | No |
+| Stop signs and lights | OpenStreetMap's | The same ones: [MAP-DETAILS.md](MAP-DETAILS.md#stop-signs-and-lights-how-many-are-missing) |
+| Without a connection or a token | No | Yes |
+
+The times are Mapbox's own forecast for both ways, the only one there is for free, so they lean its way; half of the trips cost nothing extra. Ten of the 35
+trips are left out of the times because the free way couldn't be traced exactly. So **Auto** asks Mapbox first when there is a token and falls back to the
+free router. Stops, lights, limits and curves always come from the file on the 3X.
+
 - **Route Provider** (Settings, Whiskers, Navigation): **Auto** is the order above. **Mapbox** is the same today. **Valhalla** asks only your route server and the 3X.
   **Offline** asks nobody but the 3X. With Valhalla or Offline, live traffic and Mapbox's map are off too: both would tell Mapbox where the trip goes. Searching for
   a place still asks the search services.
