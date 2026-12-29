@@ -218,6 +218,7 @@ class TestSlowdowns(OpenpilotTestCase):
       return slowdowns.Slowdowns(long_cp(), DT_MDL)
 
   def test_off(self):
+    Params().put_bool("WhiskersUnansweredStop", False, block=True)  # the one that is on by default
     assert slowdowns.Slowdowns(long_cp(), DT_MDL).sources == {}, "with every setting off the plan isn't touched"
 
   def test_not_with_the_cars_own_cruise(self):
