@@ -36,7 +36,7 @@ model, planner and steering drive it. Verdicts, films, comparisons of two branch
 ## Installed on 2026-12-29, for the second day of driving
 
 `80384ce00` is on the 3X and on `whiskerspilot`: the stops, curves and speed work of `whiskerspilot-longfix`, the lane guard of `whiskerspilot-latfix`, `whiskerspilot-maps`, and
-the start screen, chimes, pipeline and cloud archive. **It has not driven yet.** Before and after, from recordings: [APPROACH.md](docs/whiskerspilot/APPROACH.md#before-and-after).
+the start screen, chimes, pipeline and cloud archive. `146f568b5` of `whiskerspilot-release` followed at 13:27 UTC, with the same driving code. **First drive on 2026-12-29, 21 minutes: [measured](docs/whiskerspilot/RELEASE-MANIFEST.md#the-first-drive-measured).** Before and after, from recordings: [APPROACH.md](docs/whiskerspilot/APPROACH.md#before-and-after).
 **[RELEASE-MANIFEST.md](docs/whiskerspilot/RELEASE-MANIFEST.md)** has every branch with its state, its evidence and what is missing.
 
 - **Stops:** 13 of 13 complete on the video of two drives, 5 before; hardest braking 1.9 m/s² instead of 4.0. The car now also stops at the map's stop signs.
@@ -67,7 +67,7 @@ three settings that let it drive: slower before a known curve, a stop where ever
   change nothing: the two known differences from upstream, the lane guard and the Mazda's planner, are line for line those of a build without this branch.
 - **It has not run on the 3X or in the car.** The branch contains `whiskerspilot-maps` and `whiskerspilot-latfix`, and an earlier state of `whiskerspilot-longfix`.
 
-## Links and video formats in WhiskersCloud, 2026-12-29 (live since 07:35 UTC, `233bad938`)
+## Links and video formats in WhiskersCloud, 2026-12-29 (live, `2ad8d1be8` since 14:16 UTC)
 
 [SHARE.md](docs/whiskerspilot/SHARE.md): a link to a part of a drive from the cloud or the archive, with a timeline editor for the part, the cameras, the arrangement and
 the sound; video formats that are made in the browser and used in the player, the editor and behind links.
