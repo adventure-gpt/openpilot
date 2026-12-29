@@ -397,16 +397,15 @@ class TestStopSign(unittest.TestCase):
   """The stop sign of 2026-12-29: from 20 mph the car began 58 m before it and took 13 s, half of them below 10 mph. The light of that drive was right."""
 
   def stop(self, kind: str | None, v: float = 9.0, line: float = 90.0, sure: bool = False, seen: float = 60.0,
-           as_before: bool = False, jumps: float = 0.0) -> Car:
+           as_before: bool = False) -> Car:
     """Up to a line that the map may know. The model plans the stop from this far, and brakes for it by itself only at the end, as it did there.
-    as_before: evenly, as at a light. jumps: m that the place the model sees jumps from picture to picture"""
+    as_before: evenly, as at a light"""
     car = Car(v, Settings())
     even_only = {"SIGN_LATER": 0.0, "SIGN_BEFORE": 0.0, "SIGN_STEADY": 1.0, "SIGN_END": ((0.0, 0.1), (HARDEST, HARDEST))} if as_before else {}
-    noise = np.random.default_rng(1)
     with mock.patch.multiple(approach, **even_only) if even_only else contextlib.nullcontext():
       while car.t < 40.0 and not (car.v == 0.0 and car.rule.hold):
         left = line - car.x
-        x, speeds = plan_to_stop(car.v, max(left + jumps * noise.uniform(-1.0, 1.0), 0.0)) if left < seen else (car.v * T, np.full(len(T), car.v))
+        x, speeds = plan_to_stop(car.v, max(left, 0.0)) if left < seen else (car.v * T, np.full(len(T), car.v))
         lines = (Line(left, kind, sure, not sure and kind == "stopSign"),) if kind else ()
         even = car.v ** 2 / (2 * max(left, 0.5))
         car.step(world(car.v, x=x, speeds=speeds, lines=lines, reach=400.0 if kind else 0.0), float(np.interp(left, [15.0, 30.0], [-even, 0.0])))
@@ -435,11 +434,16 @@ class TestStopSign(unittest.TestCase):
       assert np.diff(car.asked[:hardest]).max() < 0.03, sure
 
   def test_no_jolt_in_the_last_meters(self):
-    """The model's place jumps by 1 to 2 m, and half a meter before the line that asked for full braking."""
-    for jumps in (1.0, 2.0):
-      car = self.stop("stopSign", jumps=jumps)
-      last = [a for a, v in zip(car.asked, car.speeds, strict=True) if 0.3 < v < 2.0]
-      assert min(last) > -1.5 and abs(car.x - 90.0) < 2.5, (jumps, min(last), car.x)
+    """At 4 mph the model's place jumped from 2.5 m to half a meter ahead, and back. That asked for a jolt."""
+    asked = {}
+    for kind in ("stopSign", "signal"):
+      rule = Approach(ONLY["stop"], DT_MDL)
+      for i in range(40):
+        left = 2.5 if i < 30 else 0.5
+        x, speeds = plan_to_stop(1.8, left)
+        a = rule.cap(world(1.8, x=x, speeds=speeds, lines=(Line(left, kind, False, kind == "stopSign"),)), 0.0)
+      asked[kind] = a
+    assert -1.4 < asked["stopSign"] <= -approach.LAST_METERS and asked["signal"] < -1.5, asked
 
   def test_lights_and_everything_else_as_before(self):
     """A light may turn green, so there it brakes early and evenly."""
