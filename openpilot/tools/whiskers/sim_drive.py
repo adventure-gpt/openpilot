@@ -117,8 +117,10 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
           settings: tuple[str, ...] = (), car_model: str = "simple", seed: int | None = None) -> dict:
   from openpilot.tools.sim.bridge.common import QueueMessageType
   from openpilot.tools.whiskers.simple_world import Road, SimpleBridge
+  from openpilot.whiskers import new_defaults
   scenario = SCENARIOS[name]
   params = Params()
+  new_defaults.follow(params)  # or manager does it when it starts, over what is chosen here: --strong-braking could not be left out
   for param in LANE_CHANGE_PARAMS.get(name, []):
     params.put_bool(param, True, block=True)
   params.put_bool("WhiskersStrongBraking", strong_braking, block=True)

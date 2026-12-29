@@ -23,19 +23,26 @@ closely. One rule in the planner now owns all of it: a complete stop that waits 
 curves and more room behind cars, on by default; keeping up speed on clear road, off. **The rule itself has not driven yet.** Causes, numbers and what to try in which
 order: [APPROACH.md](docs/whiskerspilot/APPROACH.md).
 
-Checked on the 3X in the parked car, in a sealed copy next to the real install, because the PC was not free:
+Checked off the car, first on the parked 3X (a sealed copy next to the real install), then on a laptop's Linux together with the branch `whiskerspilot-latfix`,
+merged there only:
 
-- **Built** there with scons, the whole tree, no errors (at `da537361c`; since then only Python, documents and the scorecard changed).
-- **Tests:** 92 modules, 1,387 tests. Four don't pass there, and none of them passes in the version before this either: one each in `test_drives`, `test_mapinfo` and
-  `test_researchd`, and the drawing of every screen in `test_ui`, which runs out of its 10 minutes.
-- **Recorded drives:** all 125 minutes through the real planner. With the switches off not one of 150,174 frames differs from the version before.
-- **Whole stack with the driving model** (`sim_drive.py`, drawn pictures, 8% of real time): a stopped car ahead, a car that brakes to a stop, and the one-stop brake test
-  passed at 20 Hz. Following a car passed too, but beside another simulator, with two "TAKE CONTROL IMMEDIATELY" because selfdrived fell behind. The brake test showed
-  one as well, from `locationdTemporaryError` while standing; whether the version before does the same is not known.
-- **Stopped-car scorecard:** 37 of 192 results better, none worse.
+- **Built** without errors on both.
+- **Tests:** all 81 modules of WhiskersPilot, 1,455 tests, and 557 of upstream's own for planner, controls, car interfaces and alerts. All pass on the laptop.
+  `test_brake_test` failed once beside other jobs, when plannerd answered too late, and passed twice alone.
+- **Recorded drives:** all 125 minutes through the real planner, on the 3X. With the switches off not one of 150,174 frames differs from the version before.
+- **Process replay** on 16 recorded cars: this branch changes nothing in any of them, and the only Sonata there drives without openpilot's gas and brakes, so its rule
+  isn't tested by it. `replay_check.py` still reports two differences: the lane guard on that Sonata, which is meant, and the planner on the Mazda, up to 0.67 m/s². The
+  Mazda's is Ease Off When Steering Is at Its Limit, on by default since `88f86252d` and before this branch: with it off the difference is gone.
+- **Whole stack with the driving model** (`sim_drive.py`, drawn pictures, quarter speed): 15 different drives, among them following, stopping, curves, a lane change, a route,
+  nobody answering, and both brake tests. All passed at 20 Hz without late frames or false alerts. `narrow` is the other branch's: it fails without the lane guard, as it should.
+  Beside other jobs the same drives showed "TAKE CONTROL IMMEDIATELY" (`commIssue`, `locationdTemporaryError`); alone, none did.
+- **Emergencies, still collisions without radar points.** 45 mph, Stronger Emergency Braking on, one run each, the version before → both branches: a stopped car that appears
+  65 m ahead is hit at 26.3 → 26.0 mph (10.3 → 11.5 with radar points), a car that brakes as hard as it can at 29.7 → 26.8 (9.3 → not hit). `sim_drive.py` had used the
+  stronger braking in every run since it became the default, also without `--strong-braking`: manager follows new defaults at its start. Fixed.
+- **Stopped-car scorecard:** 37 of 192 results better, none worse. **Screens:** 371 pictures, no layout problem; the five switches were looked at.
+- **Types:** 24 new findings of `ty` in this branch's tests, one in `sim_drive.py` like the line above it. None in what drives the car.
 
-**Not yet, before it is merged:** process replay on the other cars, `sim_drive.py curves` (cut short by the guard on the car's battery) and `follow` once more, the screens, the type checker
-compared with the version before, and the tests together with the branch `whiskerspilot-latfix`.
+**Not yet:** a drive. Merging is one conflict with `whiskerspilot-latfix`, the set `gentler` in `test_features.py`: keep both lists.
 
 ## New on 2026-12-24
 

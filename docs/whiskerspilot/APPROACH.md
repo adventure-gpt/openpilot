@@ -88,9 +88,13 @@ road or parking lot. None was a false stop. That is one afternoon on a few roads
   above the set speed.
 - Closed loop with cars ahead (`lead_scenarios.py`): the real radard, planner and LongControl, and a model of the Sonata's brakes. Not the driving model. Of the
   [scorecard](RADAR.md#the-scorecard)'s 192 results 37 got better and none worse.
-- The whole stack with the driving model, on drawn pictures (`sim_drive.py`): from 34 mph it stopped 7.0 m behind a stopped car with at most 2.0 m/s², and 4.2 m behind one
-  that braked to a stop with at most 2.3. It didn't wait for the gas behind either. After the one-stop brake test it stood until the gas was pressed, then drove on.
-  There are no stop signs or lights in those pictures, so a stop at one has only been tried on recordings.
+- The whole stack with the driving model, on drawn pictures (`sim_drive.py`), 15 different drives: from 34 mph it stopped 7.2 m behind a stopped car with at most 2.0 m/s², and
+  4.4 m behind one that braked to a stop with at most 2.3. It didn't wait for the gas behind either. After the one-stop brake test it stood until the gas was
+  pressed, then drove on. When nobody answered "Are You There?" it stopped and stayed. There are no stop signs or lights in those pictures, so a stop at one has only
+  been tried on recordings.
+- It is no emergency brake. When a stopped car appears 65 m ahead at 45 mph, or the car ahead brakes as hard as it can, it still collides without the radar's
+  object reports: at 26.0 mph instead of 26.3, and 26.8 instead of 29.7, one run each.
+- Other cars: process replay on 16 recorded ones shows no change by this.
 - **Nothing here is a drive.** The tables above are estimates from recordings, where the car didn't obey the rule.
 
 ## Why Keep Up Speed is off
