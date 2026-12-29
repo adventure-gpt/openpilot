@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import json
 import math
-import time
 from dataclasses import asdict, dataclass, replace
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -121,7 +121,7 @@ class KnownStops:
         return
       place = Place(round(visit.latitude, 6), round(visit.longitude, 6), round(visit.heading, 1))
       self.places.append(place)
-    place.stops, place.passes, place.last = min(place.stops + stopped, 10), min(place.passes + (not stopped), 10), int(time.time())
+    place.stops, place.passes, place.last = min(place.stops + stopped, 10), min(place.passes + (not stopped), 10), int(datetime.now().timestamp())
     self.places = sorted((p for p in self.places if p.likely or p.stops), key=lambda p: p.last)[-MOST:]
     self._save()
 

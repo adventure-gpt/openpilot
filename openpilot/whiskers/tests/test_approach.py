@@ -402,8 +402,8 @@ class TestCoast(unittest.TestCase):
       elif service == 'controlsState':
         m.controlsState.longControlState, m.controlsState.forceDecel = 'pid', True
       elif service == 'modelV2':
-        x, speeds = steady(5.0)
-        m.modelV2.position.x, m.modelV2.velocity.x, m.modelV2.acceleration.x = x.tolist(), speeds.tolist(), [0.0] * len(T)
+        m.modelV2.position.t = T.tolist()
+        m.modelV2.position.x, m.modelV2.velocity.x, m.modelV2.acceleration.x = (5.0 * T).tolist(), [5.0] * len(T), [0.0] * len(T)
         m.modelV2.init('leadsV3', 3)
       sm.update([m.as_reader()])
     for _ in range(60):
@@ -529,7 +529,7 @@ class TestPlanner(unittest.TestCase):
     self.turn(True)
     for eased in (False, True):
       planner = PlannerApproach(sonata(), DT_MDL)
-      with mock.patch.object(planner, "_look", side_effect=lambda *_: world(15.0)):
+      with mock.patch.object(planner, "_look", side_effect=lambda *_: known(15.0)):
         for _ in range(100):
           asked = planner.floor(None, 20.0, 1.45, -0.3, eased)
           planner.cap(asked)
