@@ -97,7 +97,8 @@ The icons (`icon-cloud-*.png`), the launch pictures (`splash-*.png`) and the sma
 
 After an update the pages that the phone has kept come once more. A quiet line, "New version", then offers to load the new ones; an app that was left open notices it when it
 is opened again. The line isn't shown next to a video, in the editor or while a format is made, and nothing reloads by itself. The version that brings this line can't announce
-itself yet: open WhiskersCloud twice for that one.
+itself yet: open WhiskersCloud, leave it open for a minute, close it completely and open it again. The browser alone may take that long to look for a new version; from this one on
+the page looks for itself.
 
 Without a connection, or with a bad one:
 
