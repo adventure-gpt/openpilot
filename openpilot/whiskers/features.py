@@ -155,6 +155,13 @@ FEATURES: tuple[Feature, ...] = (
     "state's public feed.")),
   Feature("WhiskersUsualRoutes", Place.NAVIGATION, tr_noop("Prefer Roads You Really Take"), tr_noop(
     "Uses your own recorded way to a place you often drive to, instead of the router's. The routes stay on your devices.")),
+  Feature("WhiskersBypassLanes", Place.NAVIGATION, tr_noop("Use Bypass Lanes at Intersections"), tr_noop(
+    "Where a short road cuts the corner next to an intersection, the route takes it instead of going through the middle. Routers often leave these " +
+    "out. It needs a map details file, and the router has to agree that the way is no longer."), default=True),
+  Feature("WhiskersLiveTraffic", Place.NAVIGATION, tr_noop("Live Traffic"), tr_noop(
+    "Asks Mapbox every few minutes how long the rest of the way takes in today's traffic, which sends it your position. Reroute also takes a way that " +
+    "saves at least 3 minutes and a tenth of the time, never close to a turn and never instead of a way you chose. It needs a Mapbox token."),
+    default="time", choices=(("off", tr_noop("Off")), ("time", tr_noop("On")), ("reroute", tr_noop("Reroute")))),
   Feature("WhiskersOfflineSearch", Place.NAVIGATION, tr_noop("Search Without a Connection"), tr_noop(
     "Finds addresses in the map details file on this device when there is no connection or the online search finds nothing. It only knows the " +
     "houses that OpenStreetMap has. Without such a file it does nothing."), default=True),

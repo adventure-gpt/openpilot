@@ -110,7 +110,8 @@ class LiveStatus:
       ni = sm['navInstruction']
       instruction = {'text': ni.maneuverPrimaryText, 'secondary': ni.maneuverSecondaryText, 'type': ni.maneuverType,
                      'modifier': ni.maneuverModifier, 'distance': ni.maneuverDistance,
-                     'distanceRemaining': ni.distanceRemaining, 'timeRemaining': ni.timeRemaining}
+                     'distanceRemaining': ni.distanceRemaining, 'timeRemaining': ni.timeRemaining,
+                     'delay': max(0.0, ni.timeRemaining - ni.timeRemainingTypical) if ni.timeRemainingTypical > 0.0 else 0.0}
     if sm.alive['whiskersModelState']:
       ms = sm['whiskersModelState']
       model = {'active': ms.activeModel, 'routeConditioned': ms.routeConditioned, 'steering': steers(sm), 'pending': ms.pendingModel}

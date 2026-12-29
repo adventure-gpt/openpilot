@@ -6,6 +6,8 @@ small area. A .pbf needs `pip install osmium` (pyosmium); nothing on the 3X does
 
   python openpilot/tools/whiskers/map_details.py california-latest.osm.pbf --out home.details.sqlite
   python openpilot/tools/whiskers/map_details.py california-latest.osm.pbf --center 32.75,-117.17 --radius-km 150 --out home.details.sqlite
+  # several neighboring states in one file: what two of them share is taken once
+  python openpilot/tools/whiskers/map_details.py oregon-latest.osm.pbf washington-latest.osm.pbf --out northwest.details.sqlite
   python openpilot/tools/whiskers/maps.py install home.pmtiles home.details.sqlite --host 192.168.1.50
 
 Data © OpenStreetMap contributors, ODbL.
@@ -71,7 +73,7 @@ def drivable(tags: dict) -> bool:
 
 
 def read_xml(path: Path) -> Iterator[tuple]:
-  """("node", id, latitude, longitude, tags) for the nodes that matter, then ("way", [id...], [(longitude, latitude)...], tags)."""
+  """("node", id, latitude, longitude, tags) for the nodes that matter, then ("way", [id...], [(longitude, latitude)...], tags, id)."""
   locations: dict[int, tuple[float, float]] = {}
   for _, element in ET.iterparse(path):
     if element.tag not in ("node", "way", "relation"):
@@ -84,7 +86,7 @@ def read_xml(path: Path) -> Iterator[tuple]:
         yield "node", ident, latitude, longitude, tags
     elif element.tag == "way" and wanted_way(tags):
       refs = [int(n.get("ref")) for n in element.findall("nd") if int(n.get("ref")) in locations]
-      yield "way", refs, [locations[r] for r in refs], tags
+      yield "way", refs, [locations[r] for r in refs], tags, int(element.get("id"))
     element.clear()
 
 
@@ -93,17 +95,17 @@ def read_pbf(path: Path) -> Iterator[tuple]:
     import osmium
   except ImportError:
     raise SystemExit("reading a .pbf needs pyosmium: pip install osmium") from None
-  for obj in osmium.FileProcessor(str(path)).with_locations():
+  # the filter runs inside osmium: a state has tens of millions of nodes, and nearly all of them are only corners of something
+  for obj in osmium.FileProcessor(str(path)).with_locations().with_filter(osmium.filter.KeyFilter("highway", "railway", "addr:housenumber")):
     if obj.is_node():
-      if len(obj.tags):
-        tags = dict(obj.tags)
-        if wanted_node(tags):
-          yield "node", obj.id, obj.location.lat, obj.location.lon, tags
+      tags = dict(obj.tags)
+      if wanted_node(tags):
+        yield "node", obj.id, obj.location.lat, obj.location.lon, tags
     elif obj.is_way():
       tags = dict(obj.tags)
       if wanted_way(tags):
         nodes = [(n.ref, (n.location.lon, n.location.lat)) for n in obj.nodes if n.location.valid()]
-        yield "way", [n for n, _ in nodes], [p for _, p in nodes], tags
+        yield "way", [n for n, _ in nodes], [p for _, p in nodes], tags, obj.id
 
 
 # *** building ***
@@ -131,7 +133,7 @@ class Builder:
     self.bounds = bounds
     self.ways: list[Way] = []
     self.controls: dict[int, dict] = {}                  # node id: its tags
-    self.addresses: list[tuple[float, float, dict]] = []  # latitude, longitude, tags
+    self.addresses: list[tuple] = []  # latitude, longitude, street, number, city, state, postcode
     self.seen = [180.0, 90.0, -180.0, -90.0]              # west, south, east, north of what was read
 
   def inside(self, longitude: float, latitude: float) -> bool:
@@ -148,16 +150,21 @@ class Builder:
       if tags.get("highway") in CONTROLS or tags.get("railway") == "level_crossing":
         self.controls[ident] = tags
       if "addr:housenumber" in tags:
-        self.addresses.append((latitude, longitude, tags))
+        self.add_address(latitude, longitude, tags)
       return
-    _, refs, points, tags = item
+    _, refs, points, tags = item[:4]
     if not points or not any(self.inside(*p) for p in points):
       return
     if "addr:housenumber" in tags:
       longitude, latitude = np.mean(points[:-1] if len(points) > 1 and refs[0] == refs[-1] else points, axis=0)
-      self.addresses.append((float(latitude), float(longitude), tags))
+      self.add_address(float(latitude), float(longitude), tags)
     if drivable(tags) and len(points) > 1:
       self.ways.append(Way(array('q', refs), np.asarray(points, dtype=np.float64), tags))
+
+  def add_address(self, latitude: float, longitude: float, tags: dict) -> None:
+    street, number, *place = (sys.intern(tags.get(f"addr:{key}", "").strip()) for key in ("street", "housenumber", "city", "state", "postcode"))
+    if street and number:
+      self.addresses.append((latitude, longitude, street, number.lower(), *place))
 
   def write(self, path: Path, source: str = "") -> dict:
     path.unlink(missing_ok=True)
@@ -308,10 +315,7 @@ class Builder:
     streets: dict[str, int] = {}
     places: dict[tuple[str, str, str], int] = {}
     count = 0
-    for latitude, longitude, tags in self.addresses:
-      street, number = tags.get("addr:street", "").strip(), tags.get("addr:housenumber", "").strip().lower()
-      if not street or not number:
-        continue
+    for latitude, longitude, street, number, *place in self.addresses:
       words = address.words(street)
       if not words:
         continue
@@ -320,14 +324,13 @@ class Builder:
         streets[key] = len(streets) + 1
         db.execute("INSERT INTO street VALUES (?, ?)", (streets[key], street))
         db.executemany("INSERT OR IGNORE INTO word VALUES (?, ?)", [(w, streets[key]) for w in words])
-      place = (tags.get("addr:city", "").strip(), tags.get("addr:state", "").strip(), tags.get("addr:postcode", "").strip())
-      if place not in places:
-        places[place] = len(places) + 1
-        db.execute("INSERT INTO place VALUES (?, ?, ?, ?)", (places[place], *place))
+      if (where := tuple(place)) not in places:
+        places[where] = len(places) + 1
+        db.execute("INSERT INTO place VALUES (?, ?, ?, ?)", (places[where], *where))
       for one in number.replace(",", ";").split(";"):  # one building, several numbers
         if one.strip():
           added = db.execute("INSERT OR IGNORE INTO address VALUES (?, ?, ?, ?, ?)",
-                             (streets[key], one.strip(), places[place], round(latitude / md.COORDINATE), round(longitude / md.COORDINATE)))
+                             (streets[key], one.strip(), places[where], round(latitude / md.COORDINATE), round(longitude / md.COORDINATE)))
           count += added.rowcount
     return count
 
@@ -341,21 +344,39 @@ def cells_of(points: np.ndarray) -> set[int]:
   return cells
 
 
-def build(source: Path, out: Path, bounds: tuple[float, float, float, float] | None = None) -> dict:
+def read(sources: list[Path]) -> Iterator[tuple]:
+  """Everything in the files, once: neighboring extracts both have the roads that cross their border."""
+  seen: dict[str, set[int]] = {"node": set(), "way": set()}
+  for source in sources:
+    found: dict[str, set[int]] = {"node": set(), "way": set()}
+    for item in (read_pbf if source.name.endswith(".pbf") else read_xml)(source):
+      ident = item[1] if item[0] == "node" else item[4]
+      if ident in seen[item[0]]:
+        continue
+      if len(sources) > 1:
+        found[item[0]].add(ident)
+      yield item
+    for kind, idents in found.items():
+      seen[kind] |= idents
+
+
+def build(sources: Path | list[Path], out: Path, bounds: tuple[float, float, float, float] | None = None) -> dict:
+  sources = [sources] if isinstance(sources, Path) else sources
+  names = ", ".join(s.name for s in sources)
   builder = Builder(bounds)
-  for item in (read_pbf if source.name.endswith(".pbf") else read_xml)(source):
+  for item in read(sources):
     builder.add(item)
   if not builder.ways:
-    raise SystemExit(f"no roads in {source}" + (" inside the area asked for" if bounds else ""))
+    raise SystemExit(f"no roads in {names}" + (" inside the area asked for" if bounds else ""))
   partial = out.with_name(out.name + ".partial")
-  stats = builder.write(partial, source.name)
+  stats = builder.write(partial, names)
   partial.replace(out)
   return stats
 
 
 def main() -> None:
   parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-  parser.add_argument("source", type=Path, help="an OpenStreetMap extract, .osm.pbf or .osm")
+  parser.add_argument("source", type=Path, nargs="+", help="OpenStreetMap extracts, .osm.pbf or .osm")
   parser.add_argument("--out", type=Path, default=Path("whiskers" + md.SUFFIX))
   parser.add_argument("--bbox", help="only this part: west,south,east,north")
   parser.add_argument("--center", help="only around here: latitude,longitude")
