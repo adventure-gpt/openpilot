@@ -377,7 +377,7 @@ def check_features(params: Params, whiskers, shot) -> None:
     shot(f"features_{place}_0")  # for the heights
     scroll_to(tab._scroller, rows[0], 0)  # other rows can come before them
     seen: set[str] = set()
-    for page in range(12):  # one screen after the other, with every description open
+    for page in range(len(rows)):  # one screen after the other, with every description open
       shot(f"features_{place}_{page}")
       whole = {param for param, item in items.items() if top - 1 <= item.rect.y and item.rect.y + item.rect.height <= bottom + 1}
       seen |= whole
