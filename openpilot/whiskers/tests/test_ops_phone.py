@@ -247,7 +247,7 @@ class TestPhone(PageCase):
     self.page.goto(f"{self.url}account")
     self.page.wait_for_selector("#health li")
     said = self.page.inner_text("#health")
-    for words in ("running on your PC for 3 h", "From the internet it answered 2 min ago, in 0.31 s", "no answer for 41 s"):
+    for words in ("running on your PC for 3 h", "From the internet it answered 2 min ago, in 0.31 s", "The page: no answer for 41 s, started again"):
       self.assertIn(words, said)
     self.shot("connection")
 
