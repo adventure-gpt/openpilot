@@ -1,6 +1,6 @@
 # Release manifest, 2026-12-29
 
-What is in this version, how it was checked and what is open, as of 09:30 UTC. **Nothing in it has been driven yet.**
+What is in this version, how it was checked and what is open, as of 10:26 UTC. **Nothing in it has been driven yet.**
 
 - Green: done, and checked as far as it matters.
 - Yellow: in use, but something can only be seen on the road, on the 3X or on a real iPhone.
@@ -91,6 +91,16 @@ the map, and made a roll of one complete stop.
   Neither is right for these roads, and no rule that stays in the lane can be: beside a car 0.9 m inside it, 24 cm are left for both sides together. Off, the car also goes 1.61 m over the
   line in a sharp left curve of such a lane, where it stays inside with the setting on. Anywhere else the guard lets go within a quarter of a second when the driver steers. The setting is
   read when a drive begins; changing it on the way does nothing until the next one.
+- **Make the first drives without a destination.** With one, another driving model steers, the route model, and in the simulator it does much worse at the edge of the lane. The version in the
+  car, lanes of 3.2 and 3.4 m, oncoming cars, 30 to 50 mph:
+
+  | | Without a destination | With one |
+  |---|---|---|
+  | Hits the parked car | 6 of 54 | 25 of 54 |
+  | Hits the cyclist | 7 of 36 | 17 of 36 |
+
+  These are drawn roads, where the route model also weaves more than it did on the one real drive with a destination, so take them as a comparison. But 6 and 7 hits in lanes of ordinary
+  width say the same as above: at everything that reaches into the lane, the driver has to steer and brake, early.
 - **On a fast road, brake early for anything that stands in the lane.** The driving model reports a standing car ahead, but takes it for one that drives: a drawn one at 55 mph from 120 m, and
   with the pictures of two real approaches played at double speed, about 50 mph, it is reported only from 50 to 60 m. From 60 m at 55 mph even perfect braking takes 5 m/s². At 24 to
   27 mph, as really driven, its speed was right.
