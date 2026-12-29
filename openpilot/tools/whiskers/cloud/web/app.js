@@ -64,10 +64,10 @@ function connection(is) {
   notice();
 }
 
-async function reach(path, options) {
+async function reach(path, options, patience) {
   let result;
   try {
-    result = await ask(path, options);
+    result = await ask(path, options, patience);
   } catch (error) {
     connection(false);
     throw error;

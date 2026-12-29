@@ -2,10 +2,10 @@
 // The video formats: which cameras, how they are arranged, size, quality, codec, pictures a second, sound. What is set here is seen at once on a real drive,
 // and a moment later as the video that the server really makes of it.
 
-const ARRANGED = {single: ["One camera", "single"], pip: ["Small on large", "pip"], side: ["Side by side", "side"], stack: ["On top of each other", "stack"], grid: ["Large on top", "large"]};
+const ARRANGED = {single: ["One camera", "single"], pip: ["Small on large", "pip"], side: ["Side by side", "side"], stack: ["Stacked", "stack"], grid: ["Large on top", "large"]};
 const SHAPES = {  // width to height, and the widths on offer
   camera: ["As recorded", 16 / 10, [1920, 1280, 960, 640]], wide: ["Wide, 16:9", 16 / 9, [1920, 1280, 854, 640]], tall: ["Upright, 9:16", 9 / 16, [1080, 720, 540, 360]],
-  square: ["Square", 1, [1080, 720, 480]], beside: ["Two beside each other", 32 / 10, [2560, 1920, 1280]], below: ["Two on top of each other", 16 / 20, [1080, 720, 480]],
+  square: ["Square", 1, [1080, 720, 480]], beside: ["Two side by side", 32 / 10, [2560, 1920, 1280]], below: ["Two stacked", 16 / 20, [1080, 720, 480]],
 };
 const BEST = 18, WORST = 36;
 const CORNERS = {"top-left": "Top left", "top-right": "Top right", "bottom-left": "Bottom left", "bottom-right": "Bottom right"};
@@ -48,7 +48,7 @@ const playsHevc = () => HEVC;
 function sketch(f) {
   const box = el("span", {class: "sketch", "aria-hidden": "true"}), scale = Math.min(96 / f.width, 60 / f.height);
   const inner = el("span", {}, tilesOf(f).map(([camera, x, y, w, h]) => {
-    const tile = el("i", {class: camera});
+    const tile = el("i", {class: "of-" + camera});
     Object.assign(tile.style, {left: 100 * x / f.width + "%", top: 100 * y / f.height + "%", width: 100 * w / f.width + "%", height: 100 * h / f.height + "%"});
     return tile;
   }));
@@ -244,8 +244,8 @@ function controls(f, changed, {views, inEditor} = {}) {
     const sizes = own ? [] : SHAPES[shape][2];
     fill(front,
       field("Cameras", f.cameras.length > 1 ? VIEWS[f.cameras[0]] + " is the main one" : null, el("div", {class: "choices"}, Object.keys(VIEWS).map((camera) => press(f.cameras.includes(camera), () => toggle(camera),
-        el("i", {class: "swatch " + camera}), VIEWS[camera], missing(camera) ? el("small", {}, "not here") : null))),
-      f.cameras.length > 1 ? el("div", {class: "order"}, f.cameras.map((camera, i) => el("span", {}, el("i", {class: "swatch " + camera}), VIEWS[camera],
+        el("i", {class: "swatch of-" + camera}), VIEWS[camera], missing(camera) ? el("small", {}, "not here") : null))),
+      f.cameras.length > 1 ? el("div", {class: "order"}, f.cameras.map((camera, i) => el("span", {}, el("i", {class: "swatch of-" + camera}), VIEWS[camera],
         i ? el("button", {type: "button", class: "tool", "aria-label": "Move " + VIEWS[camera] + " forward", title: "Move forward", onclick: () => {
           [f.cameras[i - 1], f.cameras[i]] = [f.cameras[i], f.cameras[i - 1]];
           draw();
@@ -260,7 +260,7 @@ function controls(f, changed, {views, inEditor} = {}) {
         own = false;
         const now_ = Math.sqrt(f.width * f.height);  // about as large as before
         resize(ratio, widths.reduce((a, b) => Math.abs(b / Math.sqrt(ratio) - now_) < Math.abs(a / Math.sqrt(ratio) - now_) ? b : a));
-      }, el("i", {class: "shape " + key}), title)), press(own, () => { own = true; }, "Own size")]),
+      }, el("i", {class: "shape is-" + key}), title)), press(own, () => { own = true; }, "Own size")]),
       own ? el("div", {class: "own"}, number_("Width", f.width, 160, 2560, 2, (n) => { f.width = n; f.height = Math.min(f.height, even(1920 * 1200 / n)); }), "×", number_("Height", f.height, 160, 2560, 2, (n) => { f.height = n; f.width = Math.min(f.width, even(1920 * 1200 / n)); })) :
         el("div", {class: "choices"}, sizes.map((width) => { const height = even(width / SHAPES[shape][1]); return press(f.width === width, () => resize(SHAPES[shape][1], width), width + " × " + height); })),
       el("div", {class: "choices"}, press(f.fit === "fill", () => { f.fit = "fill"; }, "Fill, edges are cut off"), press(f.fit === "fit", () => { f.fit = "fit"; }, "Whole picture, black around it"))),

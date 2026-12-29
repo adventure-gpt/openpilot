@@ -7,7 +7,7 @@ let connected = navigator.onLine !== false, film = null, about = null, chosen = 
 window.addEventListener("offline", () => { connected = false; });
 window.addEventListener("online", () => { connected = true; film?.feed?.pump?.(); if (!film) begin(); });
 
-const reach = (path, options) => ask(path, options);  // feed.js asks with it
+const reach = (path, options, patience) => ask(path, options, patience);  // feed.js asks with it
 const signIn = () => begin();
 
 function said(picture, title, text, ...actions) {
@@ -84,7 +84,7 @@ function watch(at = 0, on = false) {
   const offer = () => {
     const now = about.videos[chosen], ready = now.of && now.made === now.of;
     note.textContent = [clock(about.seconds), about.sound ? null : "no sound", left ? "can be watched until " + new Date((Date.now() / 1000 + left) * 1000).toLocaleDateString(undefined, {month: "long", day: "numeric"}) : null].filter(Boolean).join(", ");
-    fill(save, !about.download ? null : ready || !now.of ? el("a", {class: "button", href: home + "/" + chosen + "/video.mp4", download: ""}, icon("down"), "Save video", el("span", {class: "muted"}, bytes(now.size))) :
+    fill(save, !about.download ? null : ready || !now.of ? el("a", {class: "button", href: home + "/" + chosen + "/video.mp4", download: ""}, icon("down"), "Save video", now.size ? el("span", {class: "muted"}, bytes(now.size)) : null) :
       el("button", {type: "button", disabled: ""}, icon("down"), "Can be saved soon: " + Math.floor(100 * now.made / now.of) + " %"));
     if (about.download && !ready && now.of) again = setTimeout(async () => {
       try { const {ok, answer} = await ask(home + "/about.json"); if (ok && !answer.locked) { about = answer; offer(); } } catch (error) { offer(); }

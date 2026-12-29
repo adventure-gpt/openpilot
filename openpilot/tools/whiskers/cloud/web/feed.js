@@ -62,7 +62,7 @@ class Feed {
   manifest(quality, still, say) {
     const mine = this.turn;
     return patiently(async () => {
-      const {ok, status, answer} = await reach(this.address(quality, "json"));
+      const {ok, status, answer} = await reach(this.address(quality, "json"), undefined, this.patience);
       if (!ok) throw refusal(status, answer);
       return answer;
     }, still || (() => mine === this.turn), say || ((text) => { if (mine === this.turn) this.say(this, "busy", text); }));

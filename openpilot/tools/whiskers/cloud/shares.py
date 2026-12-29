@@ -289,14 +289,14 @@ class Shares:
   def make(self, name: str, share: dict, stop: threading.Event) -> bool:
     """Whether there is something left to do later."""
     left = False
+    self.poster(name, share)  # first: apps that show a preview of a link ask for it right away
     if share["source"] == "archive":
       if not share.get("ready"):
         left = self.ask_pc(name, share)
     else:
       for n in range(len(share["videos"])):
         left = self.cook(name, share, n, stop) or left
-    self.poster(name, share)
-    return left
+    return left or not (self.folder / name / "poster.jpg").is_file()
 
   def ask_pc(self, name: str, share: dict) -> bool:
     ready = True

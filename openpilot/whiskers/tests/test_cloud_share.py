@@ -8,7 +8,6 @@ import contextlib
 import http.client
 import io
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -112,7 +111,8 @@ class Doors(unittest.TestCase):
 
   def stranger(self, path: str, body=None, cookie: str = "", headers: dict | None = None):
     """Somebody on the internet, who isn't signed in. What they get is kept, to look for what they shouldn't."""
-    sent = {"Host": HOST, "X-Forwarded-For": "203.0.113.5", **({"Cookie": cookie} if cookie else {}), **({"X-Whiskers": "1", "Origin": SITE} if body is not None else {})}
+    sent = {"Host": HOST, "X-Forwarded-For": "203.0.113.5", **({"Cookie": cookie} if cookie else {}),
+            **({"X-Whiskers": "1", "Origin": SITE} if body is not None else {})}
     status, data, answered = self.ask("GET" if body is None else "POST", path, body, {**sent, **(headers or {})})
     self.heard.append((path, data, str(answered)))
     return status, data, answered
@@ -170,7 +170,8 @@ class TestFormats(Doors):
       self.assertGreater(f["rate"], 100_000, f["name"])
 
   def test_make_change_and_remove(self):
-    made_ = self.owner("/api/formats", {"name": "  My   cabin ", "cameras": ["cabin"], "width": 640, "height": 400, "fps": 10, "sound": False})
+    fields = {"name": "  My   cabin ", "cameras": ["cabin"], "width": 640, "height": 400, "fps": 10, "sound": False}
+    made_ = self.owner("/api/formats", fields)
     mine = next(f for f in made_["formats"] if f["id"] == made_["saved"])
     self.assertEqual((mine["name"], mine["cameras"], mine["fps"], mine["sound"], mine["codec"]), ("My cabin", ["cabin"], 10, False, "h264"))
     changed = self.owner(f"/api/formats/{mine['id']}", {**mine, "name": "Cabin", "codec": "hevc"})
@@ -209,10 +210,11 @@ class TestFormats(Doors):
   @unittest.skipUnless(NODE, "no Node.js")
   def test_the_pages_draw_the_same_arrangement(self):
     """formats.js shows where each camera goes before anything is made. It has to be where cut.py puts it."""
-    cases = [{**cut.recipe({"layout": layout, "cameras": cameras, "width": w, "height": h, "inset": inset, "corner": corner, "quality": quality, "fps": fps, "codec": codec})}
-             for layout in cut.LAYOUTS for cameras in (["road"], ["cabin", "road"], ["wide", "road", "cabin"])
-             for w, h, inset, corner, quality, fps, codec in ((1280, 800, 28, "bottom-right", 24, 20, "h264"), (720, 1280, 45, "top-left", 30, 10, "hevc"),
-                                                              (854, 534, 15, "bottom-left", 18, 5, "h264"), (162, 2558, 33, "top-right", 36, 20, "hevc"))]
+    names = ("width", "height", "inset", "corner", "quality", "fps", "codec")
+    looks = ((1280, 800, 28, "bottom-right", 24, 20, "h264"), (720, 1280, 45, "top-left", 30, 10, "hevc"), (854, 534, 15, "bottom-left", 18, 5, "h264"),
+             (162, 2558, 33, "top-right", 36, 20, "hevc"))
+    cases = [cut.recipe({"layout": layout, "cameras": cameras, **dict(zip(names, look))}) for layout in cut.LAYOUTS  # noqa: B905 - Python 3.8
+             for cameras in (["road"], ["cabin", "road"], ["wide", "road", "cabin"]) for look in looks]
     source = (WEB / "formats.js").read_text(encoding="utf-8")
     parts = [re.search(rf"^{start}.*?^{end}", source, re.M | re.S).group(0) for start, end in
              ((r"const even = ", r"(?=const recipeOf)"), (r"function tilesOf", r"\}"), (r"function rateOf", r"\}"))]
@@ -271,15 +273,17 @@ class TestLinks(Doors):
     share, other = self.link(), self.link(drive=OTHER, recipe={"cameras": ["cabin"]})
     token = share["token"]
     pieces = json.loads(self.stranger(f"/s/{token}/0/video.json")[1])["pieces"]
-    self.gone(token, "1/video.json", "9/init.mp4", f"0/{len(pieces)}.m4s", "0/99999.m4s", "0/-1.m4s", "0/state.json", "0/still.jpg", "0/about.json", "0/plan.json", "0", "0/video.json/x",
-              "00/video.json", "\u0660".encode().hex(), "..", "0/..%2f..%2f..%2fshares.json", "../../api/drives", f"%2e%2e/{other['token']}/0/video.json", "open", "api/drives")
+    self.gone(token, "1/video.json", "9/init.mp4", f"0/{len(pieces)}.m4s", "0/99999.m4s", "0/-1.m4s", "0/state.json", "0/still.jpg", "0/about.json",
+              "0/plan.json", "0", "0/video.json/x", "00/video.json", "%D9%A0/video.json", "..", "0/..%2f..%2f..%2fshares.json", "../../api/drives",
+              f"%2e%2e/{other['token']}/0/video.json", "open", "api/drives")
     plain = self.stranger(f"/s/{token}/0/0.m4s")[1]
     for query in ("?start=0&end=60", "?view=cabin", "?cameras=cabin", "?v=000000000000", f"?drive={OTHER}", "?make=1", "?token=" + VIEWER):
       self.assertEqual(self.stranger(f"/s/{token}/0/0.m4s{query}")[1], plain, query)
     # and the drive itself is behind the sign-in, however it is asked for
     spec = cut.spec_of(cut.whole_recipe(SMALL))
-    for path in (f"/cut/{DRIVE}/{spec}/video.json", f"/cut/{DRIVE}/{spec}/0.m4s", f"/play/{DRIVE}/cabin/hd.json", f"/files/{DRIVE}/0/qcamera.ts", "/api/drives", "/api/shares", "/api/formats",
-                 f"/strip/{DRIVE}/0.jpg", f"/wave/{DRIVE}/0.json", f"/save/{DRIVE}.mp4", f"/thumb/{DRIVE}.jpg", "/archive/api/drives"):
+    for path in (f"/cut/{DRIVE}/{spec}/video.json", f"/cut/{DRIVE}/{spec}/0.m4s", f"/play/{DRIVE}/cabin/hd.json", f"/files/{DRIVE}/0/qcamera.ts",
+                 "/api/drives", "/api/shares", "/api/formats", f"/strip/{DRIVE}/0.jpg", f"/wave/{DRIVE}/0.json", f"/save/{DRIVE}.mp4",
+                 f"/thumb/{DRIVE}.jpg", "/archive/api/drives"):
       self.assertEqual(self.stranger(path, cookie=f"whiskers-share={'0' * 64}")[0], 401, path)
     for path in ("/api/shares", f"/api/shares/{share['id']}/end", "/api/formats"):
       self.assertIn(self.stranger(path, {})[0], (401, 403), path)
@@ -377,7 +381,7 @@ class TestLinks(Doors):
     inside = ("/0/video.json", "/0/video.m3u8", "/0/init.mp4", "/0/0.m4s", "/0/video.mp4", "/poster.jpg")
     for what in inside:
       self.assertEqual(self.stranger(path + what)[0], 403, what)
-    status, data, headers = self.stranger(path + "/open", {"password": "let me in"})
+    status, _, headers = self.stranger(path + "/open", {"password": "let me in"})
     self.assertEqual((status, headers["Set-Cookie"]), (403, None))
     status, _, headers = self.stranger(path + "/open", {"password": "let me see"})
     self.assertEqual(status, 200)
@@ -412,7 +416,8 @@ class TestLinks(Doors):
     self.stranger("/s/" + "x" * 22)
     self.stranger("/s/x")
     known = self.shares.shares[share["id"]]
-    hidden = [DRIVE, "aaaaaaaaaa", "Home to work", share["id"], known["secret"], str(self.root), self.root.parent.name, NAME, VIEWER, DEVICE, "qcamera", "cabin", "1766000000", "Python"]
+    hidden = [DRIVE, "aaaaaaaaaa", "Home to work", share["id"], known["secret"], str(self.root), self.root.parent.name, NAME, VIEWER, DEVICE, "qcamera",
+              "cabin", "1766000000", "Python"]
     for path, data, headers in self.heard:
       for text in hidden:
         self.assertNotIn(text.encode(), data, f"{text} in {path}")
@@ -493,9 +498,8 @@ class TestLinks(Doors):
 
   def test_what_cannot_be_shared(self):
     recipe = {**SMALL, "start": 0, "end": 5}
-    for fields, right in (({"drive": OTHER}, 404), ({"drive": "../.."}, 400), ({"source": "ftp"}, 400), ({"videos": []}, 400), ({"videos": [{"recipe": recipe}] * 5}, 400),
-                          ({"videos": [{"recipe": {**recipe, "start": 20, "end": 30}}]}, 404), ({"videos": [{"recipe": None}]}, 400), ({"videos": "all"}, 400),
-                          ({"expires": 1e12}, 400), ({"password": "abc"}, 400), ({"source": "archive"}, 404)):
+    for fields, right in (({"drive": OTHER}, 404), ({"drive": "../.."}, 400), ({"source": "ftp"}, 400), ({"videos": []}, 400),
+                          ({"videos": [{"recipe": recipe}] * 5}, 400), ({"videos": [{"recipe": {**recipe, "start": 20, "end": 30}}]}, 404), ({"videos": [{"recipe": None}]}, 400), ({"videos": "all"}, 400), ({"expires": 1e12}, 400), ({"password": "abc"}, 400), ({"source": "archive"}, 404)):
       said = self.owner("/api/shares", {"source": "cloud", "drive": DRIVE, "videos": [{"recipe": recipe}], **fields}, right=right)
       self.assertTrue(said["error"], fields)
     self.assertEqual(self.owner("/api/shares")["shares"], [])
@@ -538,7 +542,8 @@ class TestArchiveLinks(Doors):
     shutil.copytree(self.film, self.disk / OTHER)
     record = self.disk / OTHER / "files" / "record.json"
     record.write_text(json.dumps({"drive": OTHER, "started": "2026-12-20T17:00:00+00:00", "seconds": 66}))
-    archive.compared(self.disk, {OTHER: {p.relative_to(self.disk / OTHER / "files").as_posix(): "0" * 64 for p in (self.disk / OTHER / "files").rglob("*.*")}})
+    files = self.disk / OTHER / "files"
+    archive.compared(self.disk, {OTHER: {p.relative_to(files).as_posix(): "0" * 64 for p in files.rglob("*.*")}})
     self.pc = self.start()
 
   def start(self):
@@ -551,7 +556,8 @@ class TestArchiveLinks(Doors):
     return pc
 
   def shared(self, **recipe) -> dict:
-    fields = {"source": "archive", "drive": OTHER, "title": "From home", "videos": [{"name": "Standard", "recipe": {**SMALL, "start": 1, "end": 5, **recipe}}]}
+    videos = [{"name": "Standard", "recipe": {**SMALL, "start": 1, "end": 5, **recipe}}]
+    fields = {"source": "archive", "drive": OTHER, "title": "From home", "videos": videos}
     for _ in range(100):
       status, data, _ = self.ask("POST", "/api/shares", fields, {"Authorization": f"Bearer {VIEWER}", "X-Whiskers": "1"}, self.private)
       if status != 409:
@@ -602,7 +608,8 @@ class TestArchiveLinks(Doors):
     self.pc.end()
     for what in ("", "/about.json", "/0/video.json", "/0/0.m4s"):
       self.stranger(f"/s/{share['token']}{what}")
-    hidden = [OTHER, "bbbbbbbbbb", str(self.disk), "archive", "Archive", "127.0.0.1", str(self.pc.server_address[1]), SECRET, "your PC", "Your PC", share["id"], self.root.parent.name]
+    hidden = [OTHER, "bbbbbbbbbb", str(self.disk), "archive", "Archive", "127.0.0.1", str(self.pc.server_address[1]), SECRET, "your PC", "Your PC", share["id"],
+              self.root.parent.name]
     for path, data, headers in self.heard:
       for text in hidden:
         self.assertNotIn(text.encode(), data, f"{text} in {path}")

@@ -30,8 +30,8 @@ SIDEWAYS = """(() => { const width = document.documentElement.clientWidth, wide 
 READY = """Promise.race([new Promise((done) => setTimeout(done, 8000)), document.fonts.ready.then(() => Promise.all(
   [...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => 0); })))]).then(() => 0)"""  # fonts and pictures are there
 SMALL_TARGETS = """(() => innerWidth >= 760 ? [] : [...document.querySelectorAll('button, a, select, input, summary')].filter((e) => {
-  const r = e.getBoundingClientRect(), style = getComputedStyle(e);
-  return e.className !== 'skip' && r.width && r.height && style.visibility !== 'hidden' && (r.height < 43.5 || r.width < 39.5);
+  const r = (e.closest('label') || e).getBoundingClientRect(), style = getComputedStyle(e);  // a label is pressed for what is in it
+  return e.className !== 'skip' && (!e.checkVisibility || e.checkVisibility()) && r.width && r.height && style.visibility !== 'hidden' && (r.height < 43.5 || r.width < 39.5);
 }).map((e) => e.tagName + ' ' + (e.innerText || e.id || e.className)).slice(0, 5))()"""
 
 

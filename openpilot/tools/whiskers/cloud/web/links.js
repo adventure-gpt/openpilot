@@ -89,29 +89,41 @@ async function linksPage(alive) {
     return el("div", {class: "being"}, el("p", {class: "muted"}, "Being made: " + Math.floor(100 * made) + " %. It can be watched already."), meter(made, "Made"));
   }
 
-  function one(s) {
-    const url = placed(data.site, s.token), from = s.source === "archive" ? ARCHIVE : CLOUD;
-    const picture = el("div", {class: "picture"}, s.password ? el("span", {class: "without"}, icon("lock")) : el("img", {src: "/s/" + s.token + "/poster.jpg", alt: "", loading: "lazy",
-      onerror: (event) => event.target.replaceWith(el("span", {class: "without"}, icon("film")))}), el("span", {class: "length"}, clock(s.seconds)));
-    return el("article", {class: "panel link"}, picture, el("div", {class: "grow"},
-      el("h2", {}, s.title || "Shared video"), el("p", {class: "soft"}, el("a", {href: from.drive + s.drive}, driveName(s)), ", " + tenths(s.start) + " to " + tenths(s.end)),
+  // what stays the same for a link stays on the page while its video is being made: no picture loads twice, and no button goes away under a finger
+  function one(first) {
+    let s = first, missing = 0;
+    const url = placed(data.site, s.token), from = s.source === "archive" ? ARCHIVE : CLOUD, about = el("div", {class: "about-link"});
+    const picture = el("div", {class: "picture"}), ask_ = () => fill(picture, s.password ? el("span", {class: "without"}, icon("lock")) : el("img", {src: "/s/" + s.token + "/poster.jpg", alt: "",
+      onload: () => { missing = 0; }, onerror: (event) => { missing++; event.target.replaceWith(el("span", {class: "without"}, icon("film"))); }}), el("span", {class: "length"}, clock(s.seconds)));
+    ask_();
+    const update = (now_) => {
+      if (missing && missing < 20 || Boolean(now_.password) !== Boolean(s.password)) { s = now_; ask_(); }
+      s = now_;
+      fill(about, el("h2", {}, s.title || "Shared video"), el("p", {class: "soft"}, el("a", {href: from.drive + s.drive}, driveName(s)), ", " + tenths(s.start) + " to " + tenths(s.end)),
       el("p", {class: "muted"}, what(s) + ". " + s.videos.map((v) => v.name + (v.size ? " (" + bytes(v.size) + ")" : "")).join(", ") + "."),
       el("div", {class: "tags"}, el("em", {class: "tag" + (s.source === "archive" ? "" : " cyan")}, s.source === "archive" ? "Archive" : "Cloud"), s.password ? el("em", {class: "tag"}, "Password") : null, s.download ? null : el("em", {class: "tag"}, "Only watching"),
-        el("em", {class: "tag"}, s.expires ? "Until " + dated(s.expires) : "Never ends"), el("em", {class: "tag"}, s.views ? "Opened " + count(s.views, "time") + ", last " + ago(s.seen, data.now) : "Not opened yet")),
-      being(s),
+        el("em", {class: "tag"}, s.expires ? "Until " + dated(s.expires) : "Never ends"), el("em", {class: "tag"}, s.views ? "Opened " + count(s.views, "time") + ", last " + ago(s.seen, data.now) : "Not opened yet")), being(s));
+    };
+    update(first);
+    const node = el("article", {class: "panel link"}, picture, el("div", {class: "grow"}, about,
       el("div", {class: "actions"}, el("button", {class: "main", type: "button", onclick: () => copied(url)}, icon("copy"), "Copy link"), send(s.title, url), el("a", {class: "button", href: url, target: "_blank", rel: "noopener"}, icon("open"), "Open"),
         el("button", {type: "button", onclick: () => change(s)}, icon("edit"), "Change"),
         el("button", {class: "danger", type: "button", onclick: async () => {
           if (await question({title: "End this link?", text: "It stops working at once, also for who is watching right now. This can't be undone.", action: "End link", danger: true})) act(s.id + "/end", null, "The link has ended.")();
         }}, icon("close"), "End link"))));
+    return {node, update};
   }
+  const cards = new Map();
 
   const names = new Map();
   const driveName = (s) => names.get(s.drive) || "the drive";
 
   function draw() {
     const going = data.shares.filter((s) => !s.ended), over = data.shares.filter((s) => s.ended);
-    fill(list, going.length ? going.map(one) : el("div", {class: "nothing"}, asleep(), el("h2", {}, "No links yet"),
+    for (const id of [...cards.keys()]) if (!going.some((s) => s.id === id)) cards.delete(id);
+    for (const s of going) if (cards.has(s.id)) cards.get(s.id).update(s); else cards.set(s.id, one(s));
+    const nodes = going.map((s) => cards.get(s.id).node);
+    if (!nodes.length || nodes.some((node, i) => list.children[i] !== node) || list.children.length !== nodes.length) fill(list, nodes.length ? nodes : el("div", {class: "nothing"}, asleep(), el("h2", {}, "No links yet"),
       el("p", {class: "soft"}, "Pick a drive, choose the part, the cameras and the sound, and send the link. You can end it whenever you like."), el("div", {class: "actions"}, el("a", {class: "button main", href: "#/edit"}, icon("plus"), "New link"))));
     const open = old.querySelector("details")?.open;
     fill(old, over.length ? el("details", {class: "panel fold", open: open ? "" : null}, el("summary", {}, "Ended links", el("span", {class: "muted"}, String(over.length))), el("div", {class: "rows"}, over.map((s) => el("div", {class: "row"},
