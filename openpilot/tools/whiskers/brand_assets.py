@@ -229,10 +229,11 @@ def cloud_launches(badge: Image.Image) -> dict[str, Image.Image]:
     side = 232 * scale
     sign = Image.new("RGB", (side, side + 40 * scale), tuple(INK.astype(int).tolist()))
     sign.paste(cloud_cat(badge, side, zoom=0.78, sky=0)[0], (0, 0))
-    font = ImageFont.truetype(WEB / "inter.woff2", 32 * scale)
+    font = ImageFont.truetype(WEB / "inter.woff2", 28 * scale)
     font.set_variation_by_axes([750])
-    spacing = -0.02 * 32 * scale
+    spacing = -0.02 * 28 * scale
     at = (side - font.getlength("WhiskersCloud") - 12 * spacing) / 2
+    assert at > 8 * scale, "the name is cut off"
     for i, letter in enumerate("WhiskersCloud"):
       ImageDraw.Draw(sign).text((at, side + 14 * scale), letter, font=font, fill="#f0f4fc" if i < 8 else "#22d3ee", anchor="ls")
       at += font.getlength(letter) + spacing
