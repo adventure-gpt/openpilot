@@ -12,9 +12,11 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
+from openpilot.selfdrive.modeld.fill_model_msg import PublishState, fill_model_msg
 from openpilot.whiskers import keep_right
-from openpilot.whiskers.keep_right import AFTER_LEFT, GAIN, GIVE_WAY, HALF_WIDTH, IN_A_BEND, MAX_JERK, MOST_OFF, PARAM, KeepRight, KeepRightControl
+from openpilot.whiskers.keep_right import AFTER_LEFT, GAIN, GIVE_WAY, HALF_WIDTH, IN_A_BEND, MAX_JERK, MOST_OFF, OUT, PARAM, KeepRight, KeepRightControl
 from openpilot.whiskers.lane_guard import LaneGuard
+from openpilot.whiskers.models import KNAV, KNAV_MEMORY, KNAV_STEER, STOCK
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
 from openpilot.whiskers.tests.test_lane_guard import T, picture
 
@@ -119,18 +121,31 @@ class TestKeepRight(unittest.TestCase):
     assert after(keeper=keeper) > 0.1
     after(seconds=0.6, keeper=keeper, drift=-1.5)
     assert keeper.yielding == GIVE_WAY
-    after(seconds=0.1, keeper=keeper, bend=-1 / 100, curvature=-1 / 100)
+    after(seconds=0.1, keeper=keeper, bend=-1 / 250, curvature=-1 / 250)
     assert 0 < keeper.yielding <= IN_A_BEND
-    assert after(seconds=3.5, keeper=keeper, bend=-1 / 100, curvature=-1 / 100) > 0.05
-    after(seconds=2.5, keeper=keeper, bend=-1 / 100, curvature=-1 / 100, drift=-4.0)
+    assert after(seconds=3.5, keeper=keeper, bend=-1 / 250, curvature=-1 / 250) > 0.05
+    after(seconds=2.5, keeper=keeper, bend=-1 / 250, curvature=-1 / 250, drift=-4.0)
     assert keeper.accel == 0.0 and keeper.yielding == GIVE_WAY, "farther to the left than the curve"
 
   def test_curves(self):
-    for bend in (-1 / 150, 1 / 600):
+    for bend in (-1 / 300, 1 / 600):
       assert 0.05 < after(room=1.8, bend=bend, curvature=bend) <= STRONGEST + 1e-6, bend
     assert after(room=1.8, bend=0.06, curvature=0.06) == 0.0   # a turn at a junction
-    assert after(room=1.8, bend=1 / 150, curvature=1 / 150) == 0.0, "the model cuts it by itself, and sees the edge too far out"
-    assert after(room=0.2, bend=1 / 80, curvature=1 / 80) < -0.05, "but away from the edge it still steers"
+    for bend in (1 / 150, -1 / 130):                           # there is less pavement at the right than the model sees
+      assert after(room=2.6, bend=bend, curvature=bend) == 0.0, bend
+      assert after(room=0.0, bend=bend, curvature=bend) < -0.05, "but away from the edge it still steers"
+    for bend in (1 / 150, -1 / 130):                           # nor on the straight before one
+      assert after(room=2.6, bend=bend) == 0.0, bend
+
+  def test_an_unsure_edge_is_nearer(self):
+    """The less sure the model is of the right edge, the more often there is only gravel and leaves in front of it."""
+    sure, unsure, guessing = (after(room=2.0, stds=(0.8, std)) for std in (0.35, 0.8, 1.3))
+    assert sure > unsure + 0.08 and unsure > guessing + 0.08 and guessing < 0.03, (sure, unsure, guessing)
+    keeper = KeepRight()
+    after(keeper=keeper, room=2.0, stds=(0.8, 0.8))
+    assert math.isclose(keeper.room, 2.0 - 0.45 * keep_right.OUT[1], abs_tol=0.01)
+    after(keeper=keeper, room=2.0, stds=(1.3, 0.3))
+    assert math.isclose(keeper.room, 2.0, abs_tol=0.01), "the left one counts where it is seen"
 
   def test_speed(self):
     assert after(v=3.5, room=2.5) == 0.0
@@ -151,6 +166,29 @@ class TestKeepRight(unittest.TestCase):
             assert math.isfinite(keeper.update(model, V, 0.0, True)) and abs(keeper.accel) <= STRONGEST
       after(seconds=3.0, keeper=keeper)
       assert math.isfinite(keeper.accel)
+
+  def test_shortcuts(self):
+    """They give what np.interp gives, to the last bit: it is only slower."""
+    rng = np.random.default_rng(3)
+    for xs in (keep_right.T_GRID, keep_right.X_GRID, list(keep_right.SPEED)):
+      ys = rng.normal(0.0, 3.0, len(xs)).tolist()
+      places = [*rng.uniform(xs[0], xs[-1], 50).tolist(), *xs[:-1]]
+      for place, spot in zip(places, keep_right.spots(places, xs), strict=True):
+        assert keep_right.at(place, xs, ys) == keep_right.of(spot, ys) == np.interp(place, xs, ys)
+      for beyond in (xs[0] - 1.0, xs[-1], xs[-1] + 1.0):
+        assert keep_right.at(beyond, xs, ys) == np.interp(beyond, xs, ys)
+
+  def test_grids_are_the_models(self):
+    """The times and distances of a modelV2 aren't read from it."""
+    shapes = {'plan': (33, 15), 'plan_stds': (33, 15), 'lane_lines': (4, 33, 2), 'lane_lines_stds': (4, 33, 2), 'lane_lines_prob': (8,),
+              'road_edges': (2, 33, 2), 'road_edges_stds': (2, 33, 2), 'lead': (3, 6, 4), 'lead_stds': (3, 6, 4), 'lead_prob': (3,), 'desire_state': (8,),
+              'desire_pred': (4, 8), 'meta': (55,)}
+    message = messaging.new_message('modelV2')
+    fill_model_msg(message, {name: np.zeros((1, *shape), np.float32) for name, shape in shapes.items()}, log.ModelDataV2.Action.new_message(),
+                   PublishState(), 1, 1, 1, 0.0, 0, 0.0, True)
+    model = message.modelV2.as_reader()
+    assert list(model.position.t) == list(model.orientation.t) == keep_right.T_GRID
+    assert [list(edge.x) for edge in model.roadEdges] == [keep_right.X_GRID] * 2
 
   def drive(self, seen=1.0, spring=0.15, delay=0.39, lag=0.12, width=7.0, room=1.7, seconds=40.0, edge_wrong=0.0) -> np.ndarray:
     """The car on a straight road, with a driving model that goes back to its own place in the road with `spring` m/s^2 for each meter, and that sees only
@@ -193,9 +231,10 @@ class TestKeepRight(unittest.TestCase):
 
 class SM(dict):
   def __init__(self, model, speed=V):
-    super().__init__(carState=messaging.new_message('carState').carState, modelV2=model, whiskersRoad=messaging.new_message('whiskersRoad').whiskersRoad)
-    self['carState'].vEgo = speed
-    self.updated, self.valid, self.alive = {'modelV2': True}, {'whiskersRoad': True}, {'whiskersRoad': True}
+    super().__init__({name: getattr(messaging.new_message(name), name) for name in ('carState', 'whiskersRoad', 'whiskersModelState')}, modelV2=model)
+    self['carState'].vEgo, self['whiskersModelState'].activeModel = speed, STOCK
+    self.updated = {'modelV2': True}
+    self.valid, self.alive = (dict.fromkeys(('whiskersRoad', 'whiskersModelState'), True) for _ in range(2))
 
 
 class TestInControlsd(OpenpilotTestCase):
@@ -247,6 +286,22 @@ class TestInControlsd(OpenpilotTestCase):
       getattr(sm, field)['whiskersRoad'] = False
       assert self.run_for(control, sm) > 0
 
+  def test_only_with_the_usual_driving_model(self):
+    for name in (KNAV, KNAV_MEMORY, KNAV_STEER, "big", ""):
+      control, sm = self.control(), SM(road())
+      sm['whiskersModelState'].activeModel = name
+      assert self.run_for(control, sm) == 0.0, name
+    for field in ("alive", "valid"):                           # not known which one drives
+      control, sm = self.control(), SM(road())
+      getattr(sm, field)['whiskersModelState'] = False
+      assert self.run_for(control, sm) == 0.0, field
+    control, sm = self.control(), SM(road())                   # a destination is set on the way, and reached
+    assert self.run_for(control, sm) > 0
+    sm['whiskersModelState'].activeModel = KNAV
+    assert self.run_for(control, sm, 1.0) == 0.0
+    sm['whiskersModelState'].activeModel = STOCK
+    assert self.run_for(control, sm) > 0
+
   def test_a_nudge_to_the_left_lasts(self):
     for torque, resumes in ((-300.0, True), (300.0, False)):   # positive is to the left
       control, sm = self.control(), SM(road())
@@ -276,8 +331,9 @@ class TestInControlsd(OpenpilotTestCase):
     control.send(PM())                                         # once per picture
     assert len(sent) == 1 and sent[0][0] == 'whiskersKeepRight'
     state = sent[0][1].whiskersKeepRight
-    assert state.ready and state.accel > 0.1 and state.unmarked == 1.0 and abs(state.width - 7.0) < 0.1 and 0.9 < state.target < 1.2
-    assert abs(state.gap - 1.7) < 0.1 and not state.givingWay
+    nearer = (0.5 - OUT[0]) * OUT[1]                           # the right edge counts as nearer: road() is 0.5 m sure of it
+    assert state.ready and state.accel > 0.1 and state.unmarked == 1.0 and abs(state.width - (7.0 - nearer)) < 0.02 and 0.9 < state.target < 1.2
+    assert abs(state.gap - (1.7 - nearer)) < 0.02 and not state.givingWay
 
   def test_leaves_the_guard_alone(self):
     """On a road with lines the steering is what it was, to the last bit."""

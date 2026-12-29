@@ -200,65 +200,130 @@ All of these are calculations with drawn or recorded pictures. The driving model
 
 ## Roads without lines
 
-Settings, Whiskers, Driving, **Keep Right Without Lines**. On by default. Only for the Sonata. **Tested on recordings and in simulators, never yet on the road.**
+Settings, Whiskers, Driving, **Keep Right Without Lines**. On by default. Only for the Sonata. **Tested on recordings and in simulators. No drive with it has been
+looked at yet.**
 
-On 2026-12-29 the operator drove with Stay Between the Lines and found that on two-way roads without lane lines the car drives down the middle. It does. On that drive, 55
-seconds without lines and with nobody touching the wheel: a road 7.2 m wide, 1.70 m free at the right, and the car's left side over the road's middle 48% of the time. On that
-drive's painted roads of the same width it kept 1.13 to 1.46 m from the edge. Stay Between the Lines did nothing, as built: it knows lines and edges, but not the middle of a road.
+On 2026-12-29 the operator drove with Stay Between the Lines and found that on two-way roads without lane lines the car drives down the middle. It does: at the end
+of that drive, on 34 seconds of such a road, the model alone has the car's left side over the middle of the pavement 35% of the time, 15% of the time by more than 30
+cm. Stay Between the Lines did nothing, as built: it knows lines and edges, but not the middle of a road.
 
-**What it does** (`openpilot/whiskers/keep_right.py`): it adds a little steering to the right until the car's right side is about 65% of the way out in the right half of the road:
-1.1 m from the edge on a 7 m road, never aiming closer than 0.8 m or farther than 1.4 m.
+**What it does** (`openpilot/whiskers/keep_right.py`): it adds a little steering to the right until the car's right side is about 65% of the way out in the right
+half of the road: 1.1 m from the edge on a 7 m road, never aiming closer than 0.8 m or farther than 1.4 m.
 
 - **Only without lines.** With a line that the model is 45% sure of, at either side, it adds nothing at all.
 - **Only on a road it can measure:** both edges seen well enough for two seconds, 4.6 to 10.5 m apart, in full from 5.4 to 9 m.
+- **Only while the usual driving model drives.** With a destination the route model does, and then this adds nothing: see below.
 - **At most 0.3 m/s²**, half of what Stay Between the Lines may use. The model pulls back to its own place, so that moves the car about a meter at the very most.
-- **Not into right curves,** 200 m or tighter. There the model drives closer to the edge by itself, and reports that edge up to a meter farther out than it is.
-- **Away from the edge** it steers from 0.8 m on, as the model sees it.
+- **An edge that the model isn't sure of counts as nearer**, by up to 1.2 m. The model takes gravel and leaves beside the pavement for road, see below.
+- **No push to the right in tight curves:** right ones of 200 m and tighter, left ones of 130 m and tighter, and less from 500 and 250 m on.
+- **Away from the edge** it steers when less than half a meter is left.
 - **It gives way** for 6 seconds when the model's path goes around something: away from the right edge and toward the left one. The model doesn't say what stands at the side.
 - **You come first:** gone when you steer, signal or change lanes, back a second later, ten seconds after you steered to the left. Also not next to a car in the right blind spot,
   in turns at junctions, on a road that the map calls one-way (only known with the lane changes on the signal), below 9 mph and above 49.
 - openpilot's and panda's limits come after it and are unchanged. If it fails, it is off for that drive. `whiskersKeepRight` in the log says what it saw and did.
 
-**Why it is weak, and stops at about the right place instead of steering until the picture is right.** The driving model hardly notices that the car has moved over on such a
-road. With the recorded video shifted by a known distance, painted lines move with it one to one, but the model's right edge shows only a third of it. Steering until the edges
-are where they belong therefore ended with the car half off the road in the simulation. That was the first version.
+**Why it is weak, and stops at about the right place instead of steering until the picture is right.** The driving model hardly notices that the car has moved over
+on such a road. With the recorded video shifted by a known distance, painted lines move with it one to one, but the model's right edge shows only a third of it.
+Steering until the edges are where they belong therefore ended with the car half off the road in the simulation. That was an attempt before the first version.
 
-**On three recorded drives, 170 seconds of roads without lines,** the real model steering again from the video:
+**Measured against the pavement, not against the model's own edges.** Until 2026-12-29 everything here was counted by the road's edges as the model reports them.
+They are wrong by half a meter and more in places, so the numbers were too. Now the end of the pavement comes from the wide camera's pictures: laid flat on the road,
+it is where asphalt turns into leaves, grass or gravel. Known at the right for 135 seconds of the three drives, and at both sides for 83. At 7,100 looks 7 to 20 m
+ahead, the model's right edge was
 
-| | Off | On | On, if the right edge is really 0.6 m closer |
+| How sure the model says it is (`roadEdgeStds`) | Too far out, half of the time by more than | One time in four by more than |
+|---|---|---|
+| to 0.4 m | 0.03 m | 0.22 m |
+| 0.5 to 0.6 m | 0.21 m | 0.59 m |
+| 0.7 to 0.85 m | 0.31 m | 0.76 m |
+| over 1.1 m | 0.74 m | 1.51 m |
+
+and the left edge 0.35 m too near. In left curves the right edge is 0.44 m too far out half of the time. The line that the model puts there when there is none is no
+better.
+
+**On three recorded drives,** the real model steering again from the video. Left side over the middle of the pavement, and room to the pavement's end at the right:
+
+| | Off | First version (`a1bd6427f`) | **Now** |
 |---|---|---|---|
-| Left side over the road's middle | 53% of the time | 31% | 28% |
-| The same without the tight curves (111 s) | 58% | 23% | 20% |
-| The road of the complaint, up to its stop sign | 76% | 29% | 24% |
-| Room at the right: usual, and least | 1.66 m, 0.57 m | 1.45 m, 0.58 m | 1.33 m, 0.27 m |
-| Sideways jerk (95%) | 1.83 m/s³ | 1.99 m/s³ | 2.09 m/s³ |
+| Over the middle | 21% of the time | 13% | **12%** |
+| ...by more than 30 cm | 4% | 3% | **2%** |
+| The road of the complaint: over the middle, by more than 30 cm | 35%, 15% | 22%, 0% | **22%, 2%** |
+| ...in its tight right curves, and by how much at most | 10%, 9 cm | 16%, 13 cm | 20%, 16 cm |
+| Room at the right, usual | 1.40 m | 1.18 m | **1.24 m** |
+| ...5% of the time less than | 0.65 m | 0.56 m | **0.64 m** |
+| ...least, in left curves, right curves and elsewhere | 0.29, 0.28, 0.39 m | 0.31, 0.32, 0.37 m | **0.29, 0.34, 0.45 m** |
+| ...under 0.4 m | 1.5% of the time | 1.1% | **0.6%** |
 
-With the route model it helps as well, but less on the road of the complaint: 88% to 63% there, 67% to 11% on another one. A car that steers later than this one (0.45 s and a
-slower wheel) ends up at the same place and doesn't swing. The model's wish to brake for that stop sign changes by 0.1 m/s² at most, measured with the version before the last.
+So it does as much against driving in the middle as the first version, and where it gets tight at the right, it leaves as much room as the model alone.
 
-**Not solved:** curves tighter than 160 m (45% with and without it) and forks. In tight left curves the model cuts over the middle, by up to 2.2 m at a fork. Steer there.
+**Tight curves were a wrong number.** "46% over the middle, by up to 2.2 m" was counted with the model's edges. Against the pavement it is 5% in right curves, by 10
+cm at most. In left curves it is 59% of the 5 seconds where both sides are known, by 26 cm at most, and at the fork the car has 1.3 to 1.7 m of pavement at the
+right, where the model says 2.2 to 2.8. A stronger push into left curves was built and tried: by the model's edges it looked good (62% to 46%), and on the pavement
+it took the car over its right end, by up to 0.4 m. It was dropped. With these edges no more is possible there without less room at the right.
+
+**Cars that steer differently from what the simulation assumes,** each without and with this setting:
+
+| | Over the middle | Least room at the right | Under 0.4 m |
+|---|---|---|---|
+| Later (0.6 s and a slower wheel) | 32%, 18% | -0.02, 0.18 m | 2.0%, 1.9% |
+| Turns less than asked for (0.82) | 23%, 15% | 0.08, 0.08 m | 2.3%, 1.7% |
+| Turns more than asked for (1.08) | 26%, 13% | -0.43, -0.27 m | 2.2%, 1.8% |
+
+A minus is past the end of the pavement: such a car leaves the road in one tight curve with or without this setting, a little less far with it. Sideways jerk (95%), usual car: 1.9 m/s³
+off, 2.0 on.
+
+**Why not with the route model.** That model drives when a destination is set, and it turns the small push before a curve into a swing. At a right curve followed by
+a tight left one it went at most 0.4 to 0.8 m to the right of the recorded path in seven runs without this setting. In four runs with it, it went 1.4 to 2.7 m to the
+right, and with the first version 2.1 m. That is over the end of the pavement by 0.4 m, where the model alone leaves 0.7 m. The push itself had ended three seconds
+before. With half the push it was still 0.7 to 0.9 m. Elsewhere it helped with that model too, but no less room at the right is the condition. The usual model
+doesn't swing: 0.2 m at the same place, also for a car that steers later. The route model had no route in these runs, only the pictures. So with a destination set,
+the car drives down the middle as before on such roads.
 
 **Roads with lines** on four drives, 2,736 seconds: it never steered, 0.00 s.
 
 **Made-up roads without lines,** the real model, least room between the car and what stands there:
 
-| | Off | On |
-|---|---|---|
-| Parked car, 0.4 or 0.8 m in the road | 2.04 m, 2.01 m | 2.04 m, 2.01 m |
-| Parked car in a left curve, 150 m and 80 m | 2.26 m, 2.83 m | 2.27 m, 2.68 m |
-| Cyclist 0.5 m in the road | 1.59 m | 1.55 m |
-| Cyclist at the edge | 1.49 m | 1.40 m |
-| Cyclist in a left curve | 1.71 m | 1.36 m |
-| Person walking 0.5 m in the road | 1.51 m | 1.51 m |
-| **Person walking right at the edge, going, coming** | 1.29 m, 1.51 m | **0.84 m, 0.86 m** |
-| Oncoming car | 1.57 m | 1.59 m |
+| | Off | First version | **Now** |
+|---|---|---|---|
+| Parked car, 0.4 or 0.8 m in the road | 2.04 m, 2.01 m | 2.04 m, 2.01 m | 2.04 m, 2.01 m |
+| Parked car in a left curve of 150 m | 2.26 m | 2.27 m | 2.24 m |
+| Cyclist 0.5 m in the road | 1.59 m | 1.55 m | 1.55 m |
+| Cyclist at the edge | 1.49 m | 1.40 m | 1.40 m |
+| Cyclist 0.5 m in the road, in a left curve | 1.71 m | 1.36 m | 1.28 m |
+| Person walking 0.5 m in the road | 1.51 m | 1.51 m | 1.51 m |
+| **Person walking right at the edge, going, coming** | 1.29 m, 1.51 m | 0.84 m, 0.86 m | **0.88 m, 0.89 m** |
+| Oncoming car | 1.57 m | 1.59 m | 1.58 m |
 
-The model doesn't move over for a person who walks right at the edge, so a car that drives farther right passes them closer. On painted roads it passes them with 0.15 to 0.70 m.
-**Look out at the right, and steer around people.**
+**Every process in the simulator** (`sim_drive.py unmarked`): a drawn road, 7 m wide, with bends of 200 m both ways, 45 seconds. At the least 0.52 m to the right edge, and 0.55 m
+without the setting. It steered for 15 seconds, by at most 0.09 m/s². The run fails under 0.40 m.
 
-**Every process in the simulator** (`sim_drive.py unmarked`): a drawn road, 7 m wide, with bends of 200 m both ways, 45 seconds. The car came to 0.50 m from the right edge at the
-least, and 0.77 m in the last ten seconds. Without it 0.55 m and 0.78 m: on this road the model drives far right by itself. The first version came to 0.24 m, in the right bend. The
-run fails under 0.40 m. panda blocked nothing.
+### Is there anything in the model's outputs about a person at the edge?
+
+**No, not enough to give way on.** An earlier version of this page said that the model doesn't move over for a person who walks right at the edge. That was wrong for
+drawn roads: there it does, by 0.4 m on a straight road, and this setting took most of that back: it is where the 0.88 m above come from. On the real roads it hardly
+does. Drawn people, cyclists and parked cars, put into the recorded video at 15 places of the three drives:
+
+| Put into the real picture | The model alone moves over by | Least room to it | What changes in what it reports |
+|---|---|---|---|
+| Person at the edge | -0.03 to 0.44 m, 0.17 on average | 0.97 to 2.85 m | nothing by more than 0.3 of what it varies by anyway: a car ahead 0% to 1% sure, the right edge's spread 0.74 to 0.70 m |
+| Person 0.5 m in the road | | 0.47 to 2.35 m | nothing by more than 0.2 of that |
+| Cyclist 0.5 m in the road | | 0.43 to 2.37 m | little |
+| Parked car 1.2 m in the road | | hits it in one left curve | the path goes away from the right edge at every place: 2.9 to 4.2 m two seconds ahead |
+
+- **What this gives way on, the path going around something, is right for parked cars** and not there for people.
+- **A probe on everything the model reports,** taught on four stretches and tried on the fifth: person or not is right 58% of the time when it has to choose between a picture with and one
+  without, and guessing is 50%. For a parked car it is 88%.
+- **Inside the model there is a little more.** With the 512 numbers that it hands on from picture to picture, it is 74% for a person, 81% for people and cyclists, and 98% for a parked car. At
+  5 false alarms in 100 pictures that finds 26%, 45% and 92% of the pictures. For parked cars it could become a feature of its own. For people it is not enough.
+- **So it takes a detector of its own**, that looks for people in the picture. Until then: **look out at the right, and steer around people.** All of this is with drawn, blocky
+  figures. The model may see real ones better.
+
+### Time
+
+The first version took 1.86 ms for each picture on the 3X, and 2.38 ms or less in 95% of them, 20 times a second, measured there while parked. Now it reads each list
+once and leaves out the grids that never change. On the PC that is 2.1 times as fast, with the same result to the last bit on 19,957 recorded pictures. For the 3X
+that gives about 0.9 ms, and 1.1 ms in 95%. **That is calculated: measure it there.** What is left are six small sorts for each picture; making those faster would
+change the last digits.
 
 ## Turns at corners
 
