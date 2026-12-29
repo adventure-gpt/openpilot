@@ -98,7 +98,7 @@ def ffmpeg() -> str:
 
 
 def video_size(path: Path) -> tuple[int, int]:
-  out = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(path)], capture_output=True, text=True, errors="replace").stderr
+  out = subprocess.run([ffmpeg(), "-nostdin", "-hide_banner", "-i", str(path)], capture_output=True, text=True, errors="replace").stderr
   if m := re.search(r"Video:[^\n]*?\b(\d{2,5})x(\d{2,5})\b", out):
     return int(m[1]), int(m[2])
   raise ValueError(f"no video in {path}")
@@ -106,7 +106,7 @@ def video_size(path: Path) -> tuple[int, int]:
 
 def _decode(path: Path, pix_fmt: str, size: int, before: tuple[str, ...] = (), after: tuple[str, ...] = ()) -> Iterator[bytes]:
   rate = ("-framerate", str(RAW_FPS)) if path.suffix == ".hevc" else ()
-  command = [ffmpeg(), "-v", "error", *before, *rate, "-i", str(path), *after, "-f", "rawvideo", "-pix_fmt", pix_fmt, "pipe:1"]
+  command = [ffmpeg(), "-nostdin", "-v", "error", *before, *rate, "-i", str(path), *after, "-f", "rawvideo", "-pix_fmt", pix_fmt, "pipe:1"]
   process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
   assert process.stdout is not None
   try:

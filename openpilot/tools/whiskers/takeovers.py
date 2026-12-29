@@ -115,7 +115,7 @@ def cut_video(exe: str, source: Path, first: int, last: int, out) -> bool:
   """Frames first to last of a minute's video, appended to the open file."""
   rate = ["-framerate", str(FPS)] if source.suffix == ".hevc" else []
   codec = ["-c:v", "libx265", "-x265-params", "log-level=error", "-f", "hevc"] if source.suffix == ".hevc" else ["-c:v", "libx264", "-f", "mpegts"]
-  run = subprocess.run([exe, "-v", "error", *rate, "-i", str(source), "-vf", f"select=between(n\\,{first}\\,{last}),setpts=N/{FPS}/TB", "-an",
+  run = subprocess.run([exe, "-nostdin", "-v", "error", *rate, "-i", str(source), "-vf", f"select=between(n\\,{first}\\,{last}),setpts=N/{FPS}/TB", "-an",
                         "-fps_mode", "passthrough", "-crf", "18", *codec, "-"], stdout=out, stderr=subprocess.PIPE)
   if run.returncode:
     print(f"ffmpeg: {run.stderr.decode(errors='replace').strip()[-300:]}")

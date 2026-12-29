@@ -99,7 +99,7 @@ def write_video(path: Path, seconds: float, look: str = "day", first: int = 0, s
 
 def cut_video(path: Path, short: Path, seconds: float) -> None:
   count = str(round(seconds * FPS))
-  subprocess.check_call([FFMPEG, "-v", "error", "-copyts", "-i", str(path), "-c", "copy", "-frames:v", count, "-f", "mpegts", "-y", str(short)])
+  subprocess.check_call([FFMPEG, "-nostdin", "-v", "error", "-copyts", "-i", str(path), "-c", "copy", "-frames:v", count, "-f", "mpegts", "-y", str(short)])
 
 
 def write_drive(root: Path, name: str, videos: list[tuple[Path, float]], ended: float, full: bool = True) -> None:

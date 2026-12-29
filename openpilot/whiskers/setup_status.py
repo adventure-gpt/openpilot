@@ -170,6 +170,8 @@ def map_step(params: Params) -> Step:
   archive = local_archive(params)
   if sources[0][0].startswith("local:") and archive is not None:
     return Step("map", State.DONE, "offline_map", {"name": archive.stem})
+  if sources[0][0] == "mapbox":
+    return Step("map", State.DONE, "mapbox_map")
   return Step("map", State.DONE, "map_server")
 
 

@@ -210,7 +210,7 @@ def media(exe: str, video: Path, at: float, clip: bool) -> str:
              "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
     else:
       cut = ["-ss", f"{at:.2f}", "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "5"]
-    run = subprocess.run([exe, "-v", "error", "-y", *rate, "-i", str(video), *cut, str(out)], capture_output=True)
+    run = subprocess.run([exe, "-nostdin", "-v", "error", "-y", *rate, "-i", str(video), *cut, str(out)], capture_output=True)
     if run.returncode or not out.is_file() or not out.stat().st_size:
       return ""
     data = base64.b64encode(out.read_bytes()).decode()

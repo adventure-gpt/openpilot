@@ -1,0 +1,386 @@
+"""The page about all agents in a real browser, with made-up sessions. Needs Playwright with Chromium, which the build server doesn't have:
+
+  uv run --no-project --with playwright --with zstandard --with numpy --with pycapnp==2.1.0 python -m unittest openpilot.whiskers.tests.test_ops_page
+
+With SHOTS=folder it also leaves pictures there.
+"""
+
+import json
+import os
+import shutil
+import tempfile
+import threading
+import time
+import unittest
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from unittest import mock
+
+from openpilot.tools.whiskers.pipeline.ops import server, sources
+from openpilot.tools.whiskers.pipeline.ops.redact import Redactor
+
+try:
+  import zstandard
+  from playwright.sync_api import Error, sync_playwright
+except ImportError:
+  sync_playwright, Error = None, Exception  # test_ops_phone.py takes both from here
+
+NOW = time.time()  # noqa: TID251 - the page compares with the real time
+ASKS, LIMITED, OLD_LIMIT, OLD_QUESTION, BUSY, DEEP, FOREIGN, FOREIGN_BUSY, FOREIGN_DEEP = (f"aaaaaaaa-0000-4000-8000-00000000000{i}" for i in range(9))
+OURS, THEIRS = "C--x-Documents-WhiskersPilot", "C--x-Documents-worldGame"
+LIMIT = "rate limited — wait and retry · You've hit your weekly limit · resets Dec 29, 2am (America/New_York)"
+
+
+def iso(at):
+  return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(at))
+
+
+def row(kind, text, at, **more):
+  return {"type": kind, "timestamp": iso(at), "message": {"role": kind, "content": [{"type": "text", "text": text}]}} | more
+
+
+@unittest.skipIf(sync_playwright is None, "needs playwright and zstandard")
+class PageCase(unittest.TestCase):
+  """Without tests of its own: test_ops_phone.py uses it too."""
+
+  @classmethod
+  def setUpClass(cls):
+    cls.play = sync_playwright().start()
+    cls.addClassCleanup(cls.play.stop)
+    cls.browser = cls.play.chromium.launch(args=["--disable-gpu"])
+    cls.addClassCleanup(cls.browser.close)
+
+  def setUp(self):
+    folder = tempfile.TemporaryDirectory()
+    self.addCleanup(folder.cleanup)
+    self.tmp = Path(folder.name)
+    self.claude, self.web = self.tmp / "claude", self.tmp / "web"
+    for name in (f"projects/{OURS}", f"projects/{THEIRS}", "jobs", "sessions", "plans"):
+      (self.claude / name).mkdir(parents=True)
+    (self.tmp / "chosen.json").write_text(json.dumps({"dsh": [DEEP]}))
+    (self.claude / "plans" / f"{BUSY}-drafts").mkdir()
+    (self.claude / "plans" / "other.md").write_text("# The tulip shop\n")
+    (self.claude / "plans" / f"{BUSY}-drafts" / "a.md").write_text("# The tulip plan\n\n## Steps\n1. **Dig**\n")
+    shutil.copytree(server.WEB, self.web)
+    files = {k: self.web / v.name if v.parent == server.WEB else v for k, v in server.FILES.items()}
+    self.enterContext(mock.patch.multiple(server, WEB=self.web, FILES=files))
+    self.enterContext(mock.patch.object(server.gate, "EVIDENCE", self.tmp / "evidence"))
+    self.enterContext(mock.patch.object(sources, "alive", side_effect=lambda pid: pid == 1))
+    for session, name, state, needs, days in ((ASKS, "asks-now", "blocked", "Which disk?", 0.1), (LIMITED, "limited-now", "blocked", LIMIT, 0.2),
+        (OLD_LIMIT, "limited-long-ago", "blocked", LIMIT, 4.7), (OLD_QUESTION, "asked-long-ago", "blocked", "Which car?", 4.6),
+        (BUSY, "busy", "working", "", 0),
+        (FOREIGN, "foreign-asks", "blocked", "Which game?", 0.1), (FOREIGN_BUSY, "foreign-busy", "working", "", 0)):  # fmt: skip
+      at = NOW - days * 86400
+      # the file's date is of today for all of them, as on 2026-12-28
+      self.say(session, *(row("user" if i % 4 == 0 else "assistant", f"message {i}\n\nsecond line", at - (120 - i) * 60) for i in range(120)), mode="w")
+      (self.claude / "jobs" / name).mkdir()
+      (self.claude / "jobs" / name / "state.json").write_text(json.dumps({"sessionId": session, "name": name,
+          "state": state, "needs": needs, "updatedAt": iso(at)}))
+    (self.claude / "sessions" / "1.json").write_text(json.dumps({"pid": 1, "sessionId": BUSY, "status": "busy", "name": "busy"}))
+    (self.claude / "sessions" / "2.json").write_text(json.dumps({"pid": 1, "sessionId": FOREIGN_BUSY, "status": "busy", "name": "foreign-busy"}))
+    foreign = self.tmp / "dsh" / "sessions" / "x" / f"session-{FOREIGN_DEEP}" / "s.jsonl.zstd"
+    foreign.parent.mkdir(parents=True)
+    said = {"type": "user/message", "time": NOW * 1000, "data": {"content": "a tulip elsewhere", "source": {"kind": "user"}}}
+    asks = {"type": "approval/asked", "time": NOW * 1000, "data": {"id": "1", "toolName": "bash"}}
+    title = {"type": "session/title", "time": NOW * 1000, "data": {"title": "foreign-deep"}}
+    foreign.write_bytes(zstandard.compress(b"".join((json.dumps(r) + "\n").encode() for r in (title, said, asks))))
+    self.dsh_file = self.tmp / "dsh" / "sessions" / "x" / f"session-{DEEP}" / "s.jsonl.zstd"
+    self.dsh_file.parent.mkdir(parents=True)
+    self.deep([{"type": "session", "createdAt": NOW * 1000, "cwd": "C:\\x"},
+               {"type": "session/title", "time": NOW * 1000 - 9e6, "data": {"title": "deep-one"}}])
+    for i in range(200):
+      at, text = (NOW - 200 * 60 + i * 60) * 1000, [{"type": "text", "text": f"deep {i}\n\nsecond line"}]
+      self.deep([{"type": "user/message", "time": at, "data": {"content": text, "source": {"kind": "user"}}} if i % 2 == 0 else
+                 {"type": "assistant/message", "time": at, "data": {"message": {"content": text}}}])  # fmt: skip
+    self.ops = server.Ops(sources.Sources(self.claude, self.tmp / "dsh", Redactor(), chosen=self.tmp / "chosen.json"), port=0)
+    self.ops.branches, self.ops.gaming, self.ops.sessions.seconds = (list), (lambda: False), 0.2
+    self.start(0)
+    self.context = self.browser.new_context(viewport={"width": 1280, "height": 800})
+    self.addCleanup(self.context.close)
+    self.page = self.context.new_page()
+    self.errors = []
+    self.page.on("pageerror", lambda e: self.errors.append(str(e)))
+    self.page.on("console", lambda m: self.errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
+    self.addCleanup(lambda: self.assertEqual(self.errors, []))
+
+  def start(self, port):
+    self.http = ThreadingHTTPServer(("127.0.0.1", port), server.BaseHTTPRequestHandler)
+    self.ops.port = self.http.server_port
+    self.http.RequestHandlerClass = server.handler(self.ops)
+    threading.Thread(target=self.http.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+    self.url = f"http://127.0.0.1:{self.http.server_port}/"
+    self.addCleanup(self.stop, self.http)
+
+  @staticmethod
+  def stop(http):
+    http.shutdown()
+    http.server_close()
+
+  def say(self, session, *rows, mode="a"):
+    with open(self.claude / "projects" / (THEIRS if session in (FOREIGN, FOREIGN_BUSY) else OURS) / f"{session}.jsonl", mode, newline="\n") as f:
+      f.writelines(json.dumps(r, separators=(",", ":")) + "\n" for r in rows)
+
+  def deep(self, rows):
+    with open(self.dsh_file, "ab") as f:
+      f.write(zstandard.compress(b"".join((json.dumps(r) + "\n").encode() for r in rows)))
+
+  def open(self, session="", source="claude"):
+    self.page.goto(self.url + (f"#/sessions/session/{source}%3A{session}" if session else ""))
+    self.page.wait_for_selector("#chat article" if session else ".row")
+
+  def until(self, script, seconds=10):
+    """Playwright's own way of waiting for a script needs eval, which the page forbids."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+      try:
+        if self.page.evaluate(script):
+          return
+      except Error:  # it is loading a new page right now
+        pass
+      time.sleep(0.05)
+    self.fail(f"never happened: {script}")
+
+  def shot(self, name):
+    if folder := os.environ.get("SHOTS"):
+      errors = len(self.errors)
+      self.page.screenshot(path=str(Path(folder) / f"{name}.png"))
+      del self.errors[errors:]  # WebKit's screenshot tries to add a style of its own, which the page forbids
+
+  def parts(self):
+    """{heading: names under it}"""
+    return self.page.evaluate("""() => { const out = {}; let part = "";
+      for (const n of document.querySelector("#list").children) {
+        if (n.matches("h3")) out[part = n.firstChild.textContent] = [];
+        else if (n.matches(".row")) out[part].push(n.querySelector("strong").textContent);
+      } return out; }""")
+
+  def seen(self):
+    """The texts in view in the conversation, and whether all times go forward."""
+    return self.page.evaluate("""() => { const box = document.querySelector("#detail .scroll").getBoundingClientRect(),
+      all = [...document.querySelectorAll("#chat article")];
+      const at = all.map((a) => Number(a.dataset.at));
+      return {forward: at.every((t, i) => !i || t >= at[i - 1]), count: all.length,
+        texts: all.filter((a) => { const r = a.getBoundingClientRect(); return r.height
+          && r.bottom > box.top + 1 && r.top < box.bottom - 1; }).map((a) => a.querySelector(".body, pre").textContent)}; }""")
+
+
+class TestPage(PageCase):
+  def test_old_alarms_are_history(self):
+    self.open()
+    parts = self.parts()
+    self.assertEqual((parts["Needs you"], parts["Stopped by a usage limit"]), (["asks-now"], ["limited-now"]))
+    self.assertEqual((parts["Working"], parts["Earlier"]), (["busy"], ["deep-one", "asked-long-ago", "limited-long-ago"]))
+    self.assertEqual((self.page.inner_text("#count"), self.page.title()), ("1", "(1) Whiskers Agents"))
+    old = self.page.inner_text(".row:has-text('asked-long-ago')")
+    self.assertIn("asked 5 days ago", old)
+    self.assertIn("Never answered", old)
+    self.assertNotIn("Needs you", old)
+    self.assertRegex(self.page.inner_text(".row:has-text('limited-now')"), "Usage limit: (Nothing to decide|The limit reset)")
+    self.shot("sessions")
+
+  def test_other_projects_only_when_asked_for(self):
+    self.open()
+    names = {n for part in self.parts().values() for n in part}
+    self.assertEqual(names, {"asks-now", "limited-now", "limited-long-ago", "asked-long-ago", "busy", "deep-one"})
+    self.assertEqual(self.page.inner_text("#status"), "1 working, live")
+    before = self.parts()
+    self.page.click("#scope")
+    parts = self.parts()
+    self.assertEqual(set(parts.pop("Other projects")), {"foreign-asks", "foreign-busy", "foreign-deep"})
+    self.assertEqual(parts, before)  # and nothing else moves
+    self.assertEqual((self.page.inner_text("#count"), self.page.title(), self.page.inner_text("#status")), ("1", "(1) Whiskers Agents", "1 working, live"))
+    foreign = self.page.inner_text(".row:has-text('foreign-asks')")
+    self.assertNotIn("Needs you", foreign)
+    self.assertIn("worldGame", foreign)
+    self.shot("all-projects")
+    self.page.reload()  # this tab remembers it, a new one starts without
+    self.page.wait_for_selector(".row:has-text('foreign-asks')")
+    self.page.click("button[data-source=dsh]")
+    self.assertEqual({n for part in self.parts().values() for n in part}, {"deep-one", "foreign-deep"})
+    self.page.click("#scope")
+    self.assertEqual({n for part in self.parts().values() for n in part}, {"deep-one"})
+    self.page.fill("#search input", "foreign")
+    self.assertIn("All projects shows 1 more", self.page.inner_text("#list"))
+
+  def test_plans_and_search_have_the_same_scope(self):
+    self.page.goto(f"{self.url}#/plans")
+    self.page.wait_for_selector("#list .row")
+    self.assertEqual(self.page.locator("#list .row").count(), 1)
+    for path in (self.claude / "projects").glob("*/*.jsonl"):
+      self.ops.sources.looked_through(path)
+    self.page.fill("#search input", "tulip")
+    self.page.press("#search input", "Enter")
+    self.page.wait_for_selector("#list:has-text('in WhiskersPilot')")
+    self.assertNotIn("elsewhere", self.page.inner_text("#list"))
+    self.page.click("#scope")
+    self.page.wait_for_selector("#list:has-text('in all projects')")
+    self.assertIn("elsewhere", self.page.inner_text("#list"))
+    self.assertIn("The tulip shop", self.page.inner_text("#list"))
+
+  def test_a_chat_opens_at_its_newest_message_and_follows(self):
+    for session, source, last in ((BUSY, "claude", "message 119"), (DEEP, "dsh", "deep 199")):
+      with self.subTest(source):
+        self.open(session, source)
+        seen = self.seen()
+        self.assertTrue(seen["forward"])
+        self.assertIn(last, seen["texts"][-1])
+        self.assertTrue(self.page.locator("#newest").is_hidden())
+        if source == "claude":
+          self.say(BUSY, row("assistant", "a new one", NOW + 5))
+        else:
+          self.deep([{"type": "assistant/message", "time": NOW * 1000 + 5000, "data": {"message": {"content": [{"type": "text", "text": "a new one"}]}}}])
+        self.page.wait_for_selector("#chat article:last-of-type:has-text('a new one')", timeout=8000)
+        self.assertIn("a new one", self.seen()["texts"][-1])
+        self.shot(f"chat-{source}")
+        # reading further up: what comes in must not move it, only say so
+        self.page.evaluate("document.querySelector('#detail .scroll').scrollTop = 300")
+        before = self.seen()["texts"][0]
+        if source == "claude":
+          self.say(BUSY, row("assistant", "another", NOW + 6))
+        else:
+          self.deep([{"type": "assistant/message", "time": NOW * 1000 + 6000, "data": {"message": {"content": [{"type": "text", "text": "another"}]}}}])
+        self.page.wait_for_selector("#newest:has-text('1 new')", timeout=8000)
+        self.assertEqual(self.seen()["texts"][0], before)
+        self.page.click("#newest")
+        self.assertIn("another", self.seen()["texts"][-1])
+
+  def test_messages_written_again_after_a_summary_are_in_order(self):
+    self.say(BUSY, {"type": "system", "subtype": "compact_boundary", "timestamp": iso(NOW + 1)},
+             row("user", "This session is being continued", NOW - 3000, isCompactSummary=True),
+             row("assistant", "written again", NOW - 90), row("assistant", "the end", NOW + 2))  # fmt: skip
+    self.open(BUSY)
+    seen = self.seen()
+    self.assertTrue(seen["forward"])
+    self.assertIn("the end", seen["texts"][-1])
+    self.assertNotIn("You", self.page.inner_text("#chat article.note:has-text('being continued')"))
+
+  def test_tools_are_folded_and_stay_open(self):
+
+    def call(i):
+      return {"type": "assistant", "timestamp": iso(NOW + i),
+              "message": {"content": [{"type": "tool_use", "name": "mcp__x__run", "input": {"command": f"command {i}"}}]}}
+
+    self.say(BUSY, *(call(i) for i in range(1, 31)))
+    self.open(BUSY)
+    self.assertEqual(self.page.locator("#chat .steps-done").count(), 1)
+    self.assertIn("30 steps last: x run: command 30", self.page.inner_text("#chat .steps-done > summary"))
+    self.assertIn("message 119", " ".join(self.seen()["texts"]))
+    self.page.click("#chat .steps-done > summary")
+    self.say(BUSY, call(31))
+    self.page.wait_for_selector("#chat .steps-done > summary:has-text('31 steps')", timeout=8000)
+    self.assertTrue(self.page.locator("#chat .steps-done .entry").last.is_visible())
+    self.page.click("#quiet")
+    self.assertEqual(self.page.locator("#chat .steps-done").count(), 0)
+
+  def test_earlier_messages_and_back_from_a_search(self):
+    self.open(DEEP, "dsh")
+    self.assertEqual(self.seen()["count"], 150)
+    self.page.evaluate("document.querySelector('#detail .scroll').scrollTop = 0")
+    first = self.page.inner_text("#chat article:first-of-type .body")
+    self.page.click("#older")
+    self.until("document.querySelectorAll('#chat article').length === 200")
+    seen = self.seen()
+    self.assertTrue(seen["forward"])
+    self.assertIn(first.split("\n")[0], " ".join(seen["texts"]))
+    self.page.fill(".tools input", "deep 20")
+    self.page.press(".tools input", "Enter")
+    self.page.locator("#chat .row").last.click()
+    self.page.wait_for_selector("#newest:not([hidden])")
+    self.assertIn("deep 20", self.seen()["texts"][-1])
+    self.page.click("#newest")
+    self.until("[...document.querySelectorAll('#chat article')].at(-1)?.textContent.includes('deep 199')")
+    self.assertIn("deep 199", self.seen()["texts"][-1])
+
+  def test_an_open_tab_gets_the_new_page_by_itself(self):
+    self.open(BUSY)
+    with open(self.web / "ops.js", "a") as f:
+      f.write("\nwindow.newer = true;")
+    self.until("window.newer === true")
+    self.page.wait_for_selector("#chat article")  # and the same conversation is open
+    self.assertIn("message 119", self.seen()["texts"][-1])
+    with open(self.web / "ops.js", "a") as f:
+      f.write("\nwindow.newest = true;")
+    self.page.reload()
+    self.assertTrue(self.page.evaluate("window.newest === true"))
+
+  def test_a_cache_that_keeps_old_files_cant_hold_it_back(self):
+    old = {p: (self.web / p).read_bytes() for p in ("index.html", "ops.js")}
+    old["index.html"] = old["index.html"].replace(b"VERSION", server.web_version().encode())
+    before = server.web_version()
+    with open(self.web / "ops.js", "a") as f:
+      f.write("\nwindow.newer = true;")
+    self.context.route(self.url, lambda r: r.fulfill(body=old["index.html"], content_type="text/html"))
+    self.context.route(f"{self.url}ops.js?v={before}", lambda r: r.fulfill(body=old["ops.js"], content_type="text/javascript"))
+    self.page.goto(self.url)
+    self.until("window.newer === true")
+
+  def test_without_the_program_it_says_so_and_comes_back(self):
+    self.open()
+    port = self.http.server_port
+    self.stop(self.http)
+    self.http.socket.close()
+    self.page.wait_for_selector("#offline:not([hidden])", timeout=15000)
+    self.assertIn("No connection", self.page.inner_text("#offline"))
+    self.assertEqual(self.page.inner_text("#status"), "Not connected")
+    self.shot("offline")
+    self.start(port)
+    self.page.wait_for_selector("#offline", state="hidden", timeout=15000)
+    self.assertIn("live", self.page.inner_text("#status"))
+
+  def test_errors_and_nothing_there(self):
+    self.context.route("**/api/chat*", lambda r: r.fulfill(status=500, body="{}"))
+    self.page.goto(f"{self.url}#/sessions/session/claude%3A{BUSY}")
+    self.page.wait_for_selector("#chat button:has-text('Try again')")
+    self.context.unroute("**/api/chat*")
+    self.page.click("#chat button:has-text('Try again')")
+    self.page.wait_for_selector("#chat article")
+    for page, text in (("tests", "No test runs yet"), ("branches", "No branches")):
+      self.page.goto(f"{self.url}#/{page}")
+      self.page.wait_for_selector(f"#list:has-text('{text}')")
+
+  def test_filter_search_and_the_back_button(self):
+    self.open()
+    self.page.click("button[data-source=dsh]")
+    self.assertEqual({n for names in self.parts().values() for n in names}, {"deep-one"})
+    self.page.click("button[data-source='']")
+    self.page.fill("#search input", "asked-long")
+    self.assertEqual(self.parts(), {"Earlier": ["asked-long-ago"]})
+    self.page.fill("#search input", "tulip")
+    self.page.press("#search input", "Enter")
+    self.page.click("#list .row:has-text('The tulip plan')")
+    self.page.wait_for_selector("#detail .text h3:has-text('Steps')")
+    self.assertEqual(self.page.locator("#detail .text strong").inner_text(), "Dig")
+    self.page.go_back()
+    self.page.wait_for_selector("#list:has-text('found for')")
+    self.page.go_back()
+    self.until("document.querySelector('nav a[aria-current]').dataset.page === 'sessions'")
+
+  def test_text_is_never_code(self):
+    self.say(BUSY, row("assistant", '<img src=x onerror="window.bad=1"> [x](javascript:alert(1)) `<b>`\n\n| a | b |\n|---|---|\n| <i>1</i> | 2 |', NOW + 3))
+    self.open(BUSY)
+    self.assertEqual(self.page.evaluate("""[window.bad, document.querySelectorAll('#chat img, #chat i, #chat a').length,
+      document.querySelectorAll('#chat td').length]"""), [None, 0, 2])
+
+  def test_phone(self):
+    self.page.set_viewport_size({"width": 390, "height": 844})
+    self.open()
+    self.shot("phone-sessions")
+    broken = self.page.evaluate("[...document.querySelectorAll('nav a')].filter((a) => a.scrollWidth > a.clientWidth || a.offsetHeight > 60).length")
+    self.assertEqual(broken, 0)
+    self.page.click(".row:has-text('asks-now')")
+    self.page.wait_for_selector("#chat article")
+    self.assertIn("message 119", self.seen()["texts"][-1])
+    self.assertTrue(self.page.locator("#list").is_hidden())
+    self.shot("phone-chat")
+    small = self.page.evaluate("""[...document.querySelectorAll('button, .button, input')]
+      .filter((b) => b.offsetParent && b.getBoundingClientRect().height < 44).map((b) => b.textContent)""")
+    self.assertEqual(small, [])
+    self.page.click(".back")
+    self.page.wait_for_selector("#list")
+    for page in ("sessions", "branches", "tests", "plans"):
+      self.page.click(f"nav a[data-page={page}]")
+      self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth"), page)
+
+
+if __name__ == "__main__":
+  unittest.main()

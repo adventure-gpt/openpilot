@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 
 import raylib_nb as rl
@@ -11,7 +12,9 @@ from openpilot.common.qrcode import make_texture
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation import destinations
 from openpilot.selfdrive.navigation.geocode import GeocodeError, search
+from openpilot.selfdrive.ui.onroad.alert_renderer import critical_alert
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.whiskers import drive_start
 from openpilot.selfdrive.ui.whiskers.nav_text import display_text, format_distance
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment, gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -25,11 +28,24 @@ from openpilot.whiskers import theme
 
 MARGIN = 60
 ROW_HEIGHT = 170
+LOOK_EVERY = 0.5  # s, for what the phone has set
 MAX_TYPING_SPEED = 0.5  # m/s: the keyboard is for when the car is stopped; the phone page has no such limit
 
 
 def may_type() -> bool:
-  return ui_state.is_offroad() or ui_state.sm['carState'].vEgo < MAX_TYPING_SPEED
+  if ui_state.is_offroad():
+    return True
+  sm = ui_state.sm
+  if not drive_start.car_tells_speed(sm) and drive_start.gps_speed(sm) >= drive_start.SURE_SPEED:
+    return False
+  return sm['carState'].vEgo < MAX_TYPING_SPEED
+
+
+def uncover_road() -> None:
+  """Every frame, in the screen's main loop: what was opened here closes when the car moves off or an alert needs the whole screen. The search's
+  callback isn't called, so nothing is searched for or set."""
+  if ui_state.started and isinstance(gui_app.get_active_widget(), COVERS) and (critical_alert() or not may_type()):
+    gui_app.pop_widget()
 
 
 class PlaceRow(Widget):
@@ -105,14 +121,26 @@ class ResultsDialog(Widget):
 
 
 class PhoneDialog(Widget):
-  """The QR code of the phone page."""
+  """The QR code of the phone page. It closes by itself once the phone has set a destination: the map shows it."""
 
   def __init__(self, params: Params | None = None):
     super().__init__()
     from openpilot.whiskers.navweb import page_url
-    self.url = page_url(params or Params())
+    self._params = params or Params()
+    self._before = destinations.current(self._params)
+    self._looked = time.monotonic()
+    self.url = page_url(self._params)
     self._texture: rl.Texture | None = make_texture(self.url) if self.url else None
     self._close = Button(lambda: tr("Done"), click_callback=gui_app.pop_widget, button_style=ButtonStyle.PRIMARY)
+
+  def _update_state(self):
+    if time.monotonic() - self._looked < LOOK_EVERY:
+      return
+    self._looked, now = time.monotonic(), destinations.current(self._params)
+    if now is not None and now != self._before and gui_app.get_active_widget() is self:
+      ui_state.update_params()  # so that the map is there in the next frame
+      gui_app.pop_widget()
+    self._before = now
 
   def _render(self, rect: rl.Rectangle):
     rl.draw_rectangle_rec(rect, theme.PANEL)
@@ -139,8 +167,15 @@ class PhoneDialog(Widget):
       self._texture = None
 
 
+class SearchKeyboard(Keyboard):
+  """The keyboard for a destination, to tell it from the one for a Wi-Fi password."""
+
+
+COVERS = (SearchKeyboard, ResultsDialog, PhoneDialog)
+
+
 def open_search(on_select: Callable[[dict], None], title: str = "") -> None:
-  keyboard = Keyboard(max_text_size=120, min_text_size=2)
+  keyboard = SearchKeyboard(max_text_size=120, min_text_size=2)
   keyboard.set_title(title or tr("Where to?"), tr("Address, place or coordinates"))
 
   def done(result: DialogResult):

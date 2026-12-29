@@ -98,7 +98,14 @@ class Limiter:
         self.all.pop()
 
 
+def without_port(host: str) -> str:
+  """A passkey belongs to a name. The site's address may also have a port, for the agents page (pipeline/ops/public.py)."""
+  return host.partition(":")[0]
+
+
 class Account:
+  site = "WhiskersCloud"  # what a phone calls the passkey
+
   def __init__(self, root: Path):
     self.path, self.sessions_path, self.lock_path = (Path(root) / name for name in ("account.json", "sessions.json", "account.lock"))
     self.lock = threading.RLock()
@@ -201,19 +208,20 @@ class Account:
 
   def creation_options(self, host: str, session: str) -> dict:
     account = self.load()
-    return {"challenge": self.challenge("create" + session), "rp": {"id": host, "name": "WhiskersCloud"},
+    return {"challenge": self.challenge("create" + session), "rp": {"id": without_port(host), "name": self.site},
             "user": {"id": passkey.b64(bytes.fromhex(account["handle"])), "name": account["name"], "displayName": account["name"]},
             "pubKeyCredParams": [{"type": "public-key", "alg": a} for a in passkey.ALGORITHMS], "timeout": CHALLENGE_LIFE * 1000,
             "excludeCredentials": [{"type": "public-key", "id": p["id"]} for p in account["passkeys"]], "attestation": "none",
             "authenticatorSelection": {"residentKey": "required", "requireResidentKey": True, "userVerification": "required"}}
 
   def request_options(self, host: str) -> dict:
-    return {"challenge": self.challenge("get"), "rpId": host, "userVerification": "required", "timeout": CHALLENGE_LIFE * 1000, "allowCredentials": []}
+    return {"challenge": self.challenge("get"), "rpId": without_port(host), "userVerification": "required",
+            "timeout": CHALLENGE_LIFE * 1000, "allowCredentials": []}
 
   def add_passkey(self, answer: dict, title: str, host: str, session: str) -> None:
     client = passkey.unb64(answer.get("clientDataJSON"))
     challenge = passkey.client_data(client, "webauthn.create", f"https://{host}")
-    new = passkey.register(client, passkey.unb64(answer.get("attestationObject")), host)
+    new = passkey.register(client, passkey.unb64(answer.get("attestationObject")), without_port(host))
     self._answered(challenge, "create" + session)
     with self.changing():
       account = self.load()
@@ -239,7 +247,7 @@ class Account:
       current = next((p for p in account["passkeys"] if p["id"] == known["id"]), None)
       if current is None:
         raise passkey.Bad("unknown passkey")
-      count = passkey.authenticate(current, client, *signed, host)
+      count = passkey.authenticate(current, client, *signed, without_port(host))
       self._answered(challenge, "get")
       current.update(count=count, used=now())
       write_json(self.path, account)

@@ -1,0 +1,42 @@
+# WhiskersCloud's player in Apple's own browsers, with a made-up drive in the cloud and in the archive. docs/whiskerspilot/CLOUD.md
+name: cloud-safari
+on:
+  workflow_dispatch:
+  push:
+    branches: [whiskerspilot-cloudaaa]
+    paths: ['openpilot/tools/whiskers/cloud/**', 'openpilot/tools/whiskers/cloud_safari.py', '.github/workflows/cloud-safari.yml']
+concurrency:
+  group: cloud-safari-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  drive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: {submodules: false}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: python3 openpilot/tools/whiskers/cloud_safari.py make drive
+      - uses: actions/upload-artifact@v7
+        with: {name: made-up-drive, path: drive, retention-days: 3}
+  play:
+    needs: drive
+    strategy:
+      fail-fast: false
+      matrix:
+        where: [mac, iphone]
+        runner: [macos-15-intel, macos-15]  # GitHub is often out of one of the kinds
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with: {submodules: false}
+      - uses: actions/download-artifact@v7
+        with: {name: made-up-drive, path: drive}
+      - run: sudo safaridriver --enable
+      - run: python3 openpilot/tools/whiskers/cloud_safari.py check drive out ${{ matrix.where }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: "safari-${{ matrix.where }}-${{ matrix.runner }}", path: out, if-no-files-found: ignore}

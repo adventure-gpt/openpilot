@@ -6,10 +6,12 @@ Every provider returns the first leg's steps in the Mapbox Directions v5 step fo
 * mapbox:   Mapbox Directions (driving-traffic). Needs a token: the MapboxToken param or $MAPBOX_TOKEN.
 * valhalla: any Valhalla server in OSRM-compatible output with banner instructions. Default: the public FOSSGIS
             instance (valhalla1.openstreetmap.de, OpenStreetMap data, fair use, no account). Self-hostable.
+* offline:  Valhalla on this device, with a map of the region: no connection, and nobody is told. See offline_router.py.
 
-NavRoutingProvider = auto | mapbox | valhalla. "auto" and "mapbox" try mapbox (if a token is set), then the Valhalla server of NavValhallaUrl,
-then the public one, so there is a route without a token and when Mapbox or one's own server fails. "valhalla" asks only the server of
-NavValhallaUrl. Upstream's provider, comma's Mapbox proxy, is not used: see policy.comma_servers_allowed().
+NavRoutingProvider = auto | mapbox | valhalla | offline. "auto" and "mapbox" try mapbox (if a token is set), then one's own Valhalla server
+(NavValhallaUrl), then the router on this device (if it is installed), then the public server: live traffic with a connection, and a route
+without a token, when Mapbox or one's own server fails, and without a connection. "valhalla" asks only the server of NavValhallaUrl and this
+device. "offline" asks nobody but this device. Upstream's provider, comma's Mapbox proxy, is not used: see policy.comma_servers_allowed().
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ import requests
 from openpilot.common.params import Params
 
 USER_AGENT = "WhiskersPilot/0.1 (openpilot fork; github.com/adventure-gpt/openpilot)"
-TIMEOUT = 10
+TIMEOUT = (4, 10)  # seconds to connect, and to answer. Several providers may have to fail one after another
 DEFAULT_VALHALLA = "https://valhalla1.openstreetmap.de"
 
 
@@ -126,7 +128,8 @@ class ValhallaRouting(RoutingProvider):
     self.url = (url or DEFAULT_VALHALLA).rstrip('/')
     self.session = session or requests.Session()
 
-  def routes(self, req: RouteRequest) -> list[list[dict]]:
+  @staticmethod
+  def body(req: RouteRequest) -> dict:
     origin = {'lon': req.origin[0], 'lat': req.origin[1]}
     if req.bearing is not None:
       origin.update(heading=round((req.bearing + 360) % 360), heading_tolerance=60)
@@ -144,8 +147,11 @@ class ValhallaRouting(RoutingProvider):
       body['language'] = req.language
     if req.alternatives and not req.via:
       body['alternates'] = 2
+    return body
+
+  def routes(self, req: RouteRequest) -> list[list[dict]]:
     try:
-      resp = self.session.post(f"{self.url}/route", json=body, timeout=TIMEOUT, headers={'User-Agent': USER_AGENT})
+      resp = self.session.post(f"{self.url}/route", json=self.body(req), timeout=TIMEOUT, headers={'User-Agent': USER_AGENT})
     except requests.RequestException as e:
       raise RoutingError(f"{why(e)} from the route server") from None
     if resp.status_code != 200:
@@ -174,16 +180,19 @@ def mapbox_token(params: Params) -> str | None:
 def make_providers(choice: str, token: str | None, valhalla_url: str | None,
                    session: requests.Session | None = None) -> list[RoutingProvider]:
   """Providers to try, in order, for a NavRoutingProvider choice."""
+  from openpilot.selfdrive.navigation.offline_router import OfflineValhalla, installed
   choice = (choice or "auto").strip().lower()
   url = (valhalla_url or DEFAULT_VALHALLA).rstrip('/')
+  if choice == "offline":
+    return [OfflineValhalla()]  # says so if it isn't installed
+  here: list[RoutingProvider] = [OfflineValhalla()] if installed() is not None else []
   own = ValhallaRouting(url, session)
   if choice == "valhalla":
-    return [own]  # someone who chose their own server may not want the trip told to another
+    return [own, *here]  # someone who chose their own server may not want the trip told to another
   providers: list[RoutingProvider] = [MapboxDirections(token)] if token else []
-  providers.append(own)
   if url != DEFAULT_VALHALLA:
-    providers.append(ValhallaRouting(DEFAULT_VALHALLA, session))
-  return providers
+    providers.append(own)
+  return [*providers, *here, ValhallaRouting(DEFAULT_VALHALLA, session)]
 
 
 def valhalla_address(text: str) -> str:

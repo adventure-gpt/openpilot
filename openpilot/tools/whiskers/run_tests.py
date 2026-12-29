@@ -32,7 +32,7 @@ def main() -> int:
     print(f"::group::{module}", flush=True)
     start = time.monotonic()
     try:
-      code = subprocess.run([sys.executable, "-m", "unittest", module], cwd=ROOT, timeout=TIMEOUT).returncode
+      code = subprocess.run([sys.executable, "-m", "unittest", module], cwd=ROOT, stdin=subprocess.DEVNULL, timeout=TIMEOUT).returncode
     except subprocess.TimeoutExpired:
       code = "timeout"
     print(f"::endgroup::\n{'ok    ' if code == 0 else 'FAILED'} {module} ({time.monotonic() - start:.0f} s)", flush=True)

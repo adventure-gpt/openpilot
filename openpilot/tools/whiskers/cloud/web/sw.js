@@ -5,8 +5,8 @@
 const SHELL = "whiskers-shell-__VERSION__", DATA = "whiskers-data";  // the server puts in the version: it changes with any of these files
 const LOOKS = ["/login", "/login.js", "/common.js", "/style.css", "/manifest.webmanifest", "/assets/inter.woff2", "/assets/badge.webp", "/assets/asleep.webp",
   "/assets/driving.webp", "/assets/night.webp", "/assets/icon-192.png"];
-const INSIDE = ["/", "/app.js"];  // only for who is signed in
-const PICTURES = 300;
+const INSIDE = ["/", "/app.js", "/player.js"];  // only for who is signed in
+const PICTURES = 300, THUMB = /^\/(archive\/)?thumb\//;
 
 async function keep(paths) {
   const shell = await caches.open(SHELL);
@@ -38,14 +38,29 @@ async function own(request, path) {
   return kept || fetch(request);
 }
 
+// A new picture is made when it is first asked for, and a browser may have only six connections: two stay free for what a page says
+let going = 0;
+const queue = [];
+
+async function inTurn(request) {
+  if (going >= 4) await new Promise((next) => queue.push(next));
+  else going++;
+  try {
+    return await fetch(request);
+  } finally {
+    if (queue.length) queue.pop()();  // the newest first: that is the page that somebody looks at now
+    else going--;
+  }
+}
+
 async function picture(request) {
   const data = await caches.open(DATA), kept = await data.match(request);
   if (kept) return kept;
-  const response = await fetch(request);
+  const response = await inTurn(request);
   if (response.status === 200) {
     const copy = response.clone();
     data.keys().then(async (all) => {
-      const pictures = all.filter((r) => new URL(r.url).pathname.startsWith("/thumb/"));
+      const pictures = all.filter((r) => THUMB.test(new URL(r.url).pathname));
       for (const old of pictures.slice(0, Math.max(0, pictures.length - PICTURES))) await data.delete(old);
       await data.put(request, copy);
     }).catch(() => {});  // no room: then without
@@ -57,5 +72,5 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET" || url.origin !== location.origin) return;
   if ([...LOOKS, ...INSIDE].includes(url.pathname) && !url.searchParams.has("token")) event.respondWith(own(event.request, url.pathname));
-  else if (url.pathname.startsWith("/thumb/")) event.respondWith(picture(event.request));
+  else if (THUMB.test(url.pathname)) event.respondWith(picture(event.request));
 });

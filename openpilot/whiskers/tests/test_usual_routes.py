@@ -16,6 +16,7 @@ from openpilot.selfdrive.navigation import destinations, trip_preview, usual_rou
 from openpilot.selfdrive.navigation.navd import RouteEngine
 from openpilot.selfdrive.navigation.providers import MapboxDirections, RouteRequest, ValhallaRouting
 from openpilot.selfdrive.navigation.route import METERS_PER_DEGREE
+from openpilot.tools.whiskers.pipeline import habits
 from openpilot.whiskers import features, navpreview
 from openpilot.whiskers.navweb import page
 import itertools
@@ -153,6 +154,47 @@ class TestLearning(OpenpilotTestCase):
     usual_routes.TripRecorder().add(float('nan'), 0.0)
     plain = steps(DIRECT)
     assert usual_routes.prefer(Router(), REQUEST, plain) is plain
+
+
+class TestFromTheComputer(OpenpilotTestCase):
+  """What tools/whiskers/pipeline/habits.py learned from the recordings, as the device reads it."""
+
+  def setUp(self):
+    self.addCleanup(usual_routes.forget)
+    trips = [{"start": 1.9e9 + day * 86400, "stop": 1.9e9 + day * 86400 + 600, "km": 6.6, "line": [[lat, lon] for lon, lat in BACK_WAY]} for day in range(3)]
+    self.known = habits.understand(trips, {"Shop": (BACK_WAY[-1][1], BACK_WAY[-1][0])})
+
+  def install(self):
+    usual_routes.folder().mkdir(parents=True, exist_ok=True)
+    (usual_routes.folder() / "routes.json").write_text(json.dumps(habits.for_device(self.known)))
+
+  def test_is_the_usual_way(self):
+    self.install()
+    way = usual_routes.usual_way(tuple(BACK_WAY[0]), tuple(BACK_WAY[-1]))
+    self.assertLess(usual_routes.distances(way, np.array(BACK_WAY)).max(), 20)
+    self.assertTrue(usual_routes.via_points(np.array(DIRECT), way))
+
+  def test_the_next_drive_adds_to_it(self):
+    self.install()
+    usual_routes.learn([[round(lat, 4), round(lon, 4)] for lon, lat in BACK_WAY], 2e9)
+    pairs = json.loads((usual_routes.folder() / "routes.json").read_text())
+    self.assertEqual((len(pairs), pairs[0]["ways"][0]["count"], pairs[0]["name"]), (1, 4, "Shop"))
+
+  def test_named_place_is_offered_only_with_the_setting(self):
+    self.install()
+    params = Params()
+    self.assertEqual(destinations.recents(params), [])
+    params.put_bool("WhiskersUsualRoutes", True, block=True)
+    self.assertEqual([p["place_name"] for p in destinations.recents(params)], ["Shop"])
+    self.assertIsNone(params.get("NavRecents"))
+    destinations.set_destination(params, destinations.recents(params)[0])
+    self.assertEqual(len(destinations.recents(params)), 1)
+
+  def test_broken_file(self):
+    usual_routes.folder().mkdir(parents=True, exist_ok=True)
+    for text in ("[]", "[3]", '[{"name": "x"}]', '[{"name": "x", "spot": ["a", 1], "ways": [{"count": 9}]}]', '[{"name": "x", "spot": [1, 1], "ways": 5}]'):
+      (usual_routes.folder() / "routes.json").write_text(text)
+      self.assertEqual(usual_routes.named_places(), [])
 
 
 class TestNavd(OpenpilotTestCase):
