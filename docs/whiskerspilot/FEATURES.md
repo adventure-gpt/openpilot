@@ -10,6 +10,11 @@ comma's servers have rows of their own there.
 
 | Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
+| Complete Stop, Then Wait for You | When WhiskersPilot plans to stop and no car ahead is the reason, it stops completely and stays until you press the gas, also when a light turns green. Behind other cars it goes on by itself. It can miss a stop sign or a light: be ready to brake. | On | No | `WhiskersFullStop` |
+| Brake Earlier and Evenly | Starts to slow down as soon as the driving model plans to, at an even pace, instead of late and hard. | On | No | `WhiskersEarlyBraking` |
+| Slow Down for Curves | Slows down gently before curves that the camera sees, with or without a route. | On | No | `WhiskersCurveSpeed` |
+| More Room Behind Cars | Keeps about a third of a second more to the car ahead in every personality, and starts to slow down earlier for a slower or stopped one. | On | No | `WhiskersLeadRoom` |
+| Keep Up Speed | On clear road, speeds up gently toward your set speed when the driving model is content with less. Not with a car, stop, curve or turn ahead. The model may be slow for a reason that this doesn't know: watch the road. | Off | No | `WhiskersKeepSpeed` |
 | Slow Down for Curves on the Map | Starts to slow down for ramps and sharp curves on your route before the camera can see them. It only acts when the map and the camera agree that the road bends, and it never speeds up. | Off | No | `WhiskersMapCurves` |
 | Early Slowdown for Stopped Cars | Lifts off gently when the radar sees something standing in your lane and the camera is not sure about it yet. The radar alone never brakes. Needs a radar that reports objects. | Off | No | `WhiskersEarlySlowdown` |
 | Smoother Stops | Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened. | On | No | `WhiskersSmoothStops` |
@@ -60,6 +65,9 @@ comma's servers have rows of their own there.
 | Phone Page Away from Home | Also answers your own devices on your Tailscale network, not only those on the same Wi-Fi. | Off | No | `WhiskersTailnetPage` |
 | Roadwork and Weather | Shows roadwork and severe weather on the way. Your rough position goes to the National Weather Service, and the roadwork list comes from your state's public feed. | Off | No | `WhiskersRoadConditions` |
 | Prefer Roads You Really Take | Uses your own recorded way to a place you often drive to, instead of the router's. The routes stay on your devices. | Off | No | `WhiskersUsualRoutes` |
+| Use Bypass Lanes at Intersections | Where a short road cuts the corner next to an intersection, the route takes it instead of going through the middle. Routers sometimes leave these out. It needs a map details file, and the router has to agree that the way is no longer. | On | No | `WhiskersBypassLanes` |
+| Live Traffic | Asks Mapbox every few minutes how long the rest of the way takes in today's traffic, which sends it your position. Reroute also takes a way that saves at least 3 minutes and a tenth of the time, never close to a turn and never instead of a way you chose. It needs a Mapbox token. | On | No | `WhiskersLiveTraffic` |
+| Mapbox's Map Where Yours Ends | Past the edge of the offline map, or without one, the map comes from Mapbox while there is a connection. It needs a Mapbox token, and Route Provider on Auto or Mapbox. It tells Mapbox which part of the map you see. | On | No | `WhiskersMapboxMap` |
 | Search Without a Connection | Finds addresses in the map details file on this device when there is no connection or the online search finds nothing. It only knows the houses that OpenStreetMap has. Without such a file it does nothing. | On | No | `WhiskersOfflineSearch` |
 | Faster GPS Start | While parked on Wi-Fi, downloads the orbit data of the GPS satellites from Qualcomm, whose chip is in the 3X, so that the first position comes sooner. Qualcomm sees your internet address, and nothing else is sent. The first time it needs a restart of the device. | Off | No | `WhiskersFastGps` |
 | Voice Commands | Listens for "Whiskers" and a few commands, such as "take me home", once the recognizer below is downloaded. Everything is understood on this device, and listening keeps and sends nothing. | Off | No | `WhiskersVoiceCommands` |

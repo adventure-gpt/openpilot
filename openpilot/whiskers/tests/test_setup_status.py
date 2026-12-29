@@ -120,6 +120,9 @@ class TestSetupStatus(unittest.TestCase):
     (self.folder / "san-diego.pmtiles").unlink()
     self.params.put("NavTilesUrl", "https://example.com/map.pmtiles", block=True)
     self.check(self.status().map, State.DONE, "map_server")
+    self.params.remove("NavTilesUrl")
+    self.params.put("MapboxToken", "tok", block=True)
+    self.check(self.status().map, State.DONE, "mapbox_map")
     self.params.put_bool("NavigationEnabled", False, block=True)
     self.check(self.status().map, State.OFF, "navigation_off")
 

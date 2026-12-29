@@ -1,6 +1,7 @@
 # WhiskersPilot status
 
-Last updated: 2026-12-24. The 3X has arrived, runs WhiskersPilot on the desk, and is updated from the PC. Nothing here has been in a car yet.
+Last updated: 2026-12-28. The 3X runs WhiskersPilot and made its first drives in the Sonata on 2026-12-28. What came of them is below; everything else here was
+written before, and says "not in a car yet" where that was so.
 
 **Next: the car.** Follow [docs/whiskerspilot/DAY-ZERO.md](docs/whiskerspilot/DAY-ZERO.md) from step 3.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
@@ -33,11 +34,48 @@ an archive for the 2 TB disk, checks on the Oracle server instead of GitHub Acti
 - No agent task has been run with a real agent, and the scheduled update isn't installed.
 - Changed on the 3X's side, only with Prefer Roads You Really Take on: named places driven to often are offered as destinations. Not on the device yet.
 
+## New on 2026-12-28, on the branch `whiskerspilot-maps`
+
+More stop signs and lights than OpenStreetMap has, for the planner and the warnings: from the states' and cities' own lists, and marked as only expected where the way
+the roads meet usually comes with one. Of the roads with a stop sign in Vermont the map knew 15%, now 84%; in Boston 29%, now 81%. **It still doesn't know all of them, and
+nothing off the car can make it.** Mapbox has exactly OpenStreetMap's signs and lights, so it can't help there; it is better at routes in traffic and at lanes and stays first
+when there is a token, with the free router behind it. A bug found on a recorded drive is fixed: on a bypass lane that the route didn't take, the stop sign at its end was
+not told. Checked with unit tests and recordings of three drives; the 3X has not run it. Numbers: [MAP-DETAILS.md](docs/whiskerspilot/MAP-DETAILS.md#stop-signs-and-lights-how-many-are-missing),
+[NAVIGATION.md](docs/whiskerspilot/NAVIGATION.md#why-mapbox-comes-first).
+
+## New on 2026-12-28, on the branch `whiskerspilot-longfix`
+
+From the logs of the first drives (53 miles, 86 minutes engaged, in rain): stops came late and hard, the car rolled through stop signs, took curves fast and followed
+closely. One rule in the planner now owns all of it: a complete stop that waits for the gas pedal, braking when the model first plans to slow down, slower
+curves and more room behind cars, on by default; keeping up speed on clear road, off. **The rule itself has not driven yet.** Causes, numbers and what to try in which
+order: [APPROACH.md](docs/whiskerspilot/APPROACH.md).
+
+Checked off the car, first on the parked 3X (a sealed copy next to the real install), then on a laptop's Linux together with the branch `whiskerspilot-latfix`,
+merged there only:
+
+- **Built** without errors on both.
+- **Tests:** all 81 modules of WhiskersPilot, 1,455 tests, and 557 of upstream's own for planner, controls, car interfaces and alerts. All pass on the laptop.
+  `test_brake_test` failed once beside other jobs, when plannerd answered too late, and passed twice alone.
+- **Recorded drives:** all 125 minutes through the real planner, on the 3X. With the switches off not one of 150,174 frames differs from the version before.
+- **Process replay** on 16 recorded cars: this branch changes nothing in any of them, and the only Sonata there drives without openpilot's gas and brakes, so its rule
+  isn't tested by it. `replay_check.py` still reports two differences: the lane guard on that Sonata, which is meant, and the planner on the Mazda, up to 0.67 m/s². The
+  Mazda's is Ease Off When Steering Is at Its Limit, on by default since `88f86252d` and before this branch: with it off the difference is gone.
+- **Whole stack with the driving model** (`sim_drive.py`, drawn pictures, quarter speed): 15 different drives, among them following, stopping, curves, a lane change, a route,
+  nobody answering, and both brake tests. All passed at 20 Hz without late frames or false alerts. `narrow` is the other branch's: it fails without the lane guard, as it should.
+  Beside other jobs the same drives showed "TAKE CONTROL IMMEDIATELY" (`commIssue`, `locationdTemporaryError`); alone, none did.
+- **Emergencies, still collisions without radar points.** 45 mph, Stronger Emergency Braking on, one run each, the version before → both branches: a stopped car that appears
+  65 m ahead is hit at 26.3 → 26.0 mph (10.3 → 11.5 with radar points), a car that brakes as hard as it can at 29.7 → 26.8 (9.3 → not hit). `sim_drive.py` had used the
+  stronger braking in every run since it became the default, also without `--strong-braking`: manager follows new defaults at its start. Fixed.
+- **Stopped-car scorecard:** 37 of 192 results better, none worse. **Screens:** 371 pictures, no layout problem; the five switches were looked at.
+- **Types:** 24 new findings of `ty` in this branch's tests, one in `sim_drive.py` like the line above it. None in what drives the car.
+
+**Not yet:** a drive. Merging is one conflict with `whiskerspilot-latfix`, the set `gentler` in `test_features.py`: keep both lists.
+
 ## New on 2026-12-24
 
 Every idea in [IDEAS.md](docs/whiskerspilot/IDEAS.md#what-became-of-each-idea), WhiskersCloud, the eSIM page, the fork survey and its ports, and upstream of
 2026-12-23. Six ideas are not finished: two need a change to panda that is the operator's to decide, and four need his drives or long training runs and are
-only prepared. **None of it has been in a car.** Every feature has its own switch; [FEATURES.md](docs/whiskerspilot/FEATURES.md) has all 51 with their defaults. What
+only prepared. **None of it has been in a car.** Every feature has its own switch; [FEATURES.md](docs/whiskerspilot/FEATURES.md) has all 54 with their defaults. What
 only shows or says something is mostly on. What newly changes how the car drives or listens is off, except for the operator's choices of 2026-12-24: Stronger
 Emergency Braking, Smoother Stops and Relaxed Follows Farther are on, and drives go to his own cloud.
 
@@ -72,7 +110,7 @@ browser: password, passkeys, signing out, too many tries. A drive was sent to a 
 | Upstream merged | openpilot `be1122d0c` and opendbc `ce427b03`, with four fixes for braking and radar taken from open pull requests. Process replay: identical on 16 recorded cars, except for the driver monitoring that is off and the startup alert's text. A trial merge can be run any day with `upstream-trial.yml`; only AGNOS 20.8 is offered. [UPSTREAM.md](docs/whiskerspilot/UPSTREAM.md) | Answered on the 3X: the Wi-Fi stays connected, and the route model fits, see below |
 | WhiskersCloud | Runs on the operator's Oracle server, with a web page for drives, video and settings copies: from anywhere at https://whiskers-cloud.tail1159f8.ts.net behind a password or passkeys, and over Tailscale with a token. The 3X uploads while parked, on Wi-Fi or cellular, stops when the car starts, and never deletes. On by default since 2026-12-24, and does nothing on a device that isn't paired with a server; the operator's is. [CLOUD.md](docs/whiskerspilot/CLOUD.md) | On the 3X simulated drives arrived complete over home Wi-Fi (Full) and over LTE alone (Small, with a break in the middle), and were deleted again. The public sign-in was tried with a real browser. Still open: a real drive, a real phone's passkey |
 | One-Stop Brake Test | One stop at up to 6 m/s² and its result on the screen. Off, turns itself off as it starts, any touch ends it. [BRAKING.md](docs/whiskerspilot/BRAKING.md#the-brake-test) | Whether the Sonata brakes harder than 4 m/s² |
-| The map's own data | Speed limits, stop signs, lights, curves and addresses from OpenStreetMap, in one file beside the map. Limits are only shown. [MAP-DETAILS.md](docs/whiskerspilot/MAP-DETAILS.md) | How often the map is wrong on the operator's roads |
+| The map's own data | Speed limits, stop signs, lights, curves and addresses from OpenStreetMap, in one file beside the map, with stop signs and lights of official lists and expected ones. Limits are only shown. [MAP-DETAILS.md](docs/whiskerspilot/MAP-DETAILS.md) | How often the map is wrong on the operator's roads |
 | Stop Ahead, curves on the map, limit chime | The warning is on and never brakes. Slowing for curves on the map is off, and acts only where map and camera agree. [STOP-AHEAD.md](docs/whiskerspilot/STOP-AHEAD.md) | False warnings, and whether it is early enough |
 | What the car knows, on the screen | Blind spot, distance ahead, temperature, tires, limit, rain and ice, car ahead left, green light chime: on. [CAR-INFO.md](docs/whiskerspilot/CAR-INFO.md) | Whether this Sonata sends all of them |
 | Are You There?, Stop if Nobody Answers | Asks after an hour without a touch: on. The second brakes gently to a stop in the lane: off. [ATTENTION.md](docs/whiskerspilot/ATTENTION.md) | The empty-lot test. The hazard lights can't be switched on |
@@ -114,11 +152,12 @@ FrogPilot, StarPilot, CarrotPilot). sunnypilot, BluePilot, dragonpilot and IQ.Pi
 | Stronger Emergency Braking | Done, on by default (untested) | Up to 6 m/s² instead of 3.5, only when 3.5 doesn't avoid the car ahead. **How much it helps depends on the radar's object reports, which are off on most such Sonatas.** In 60 simulated late sightings of a stopped car it avoids 3 of 31 hits with the camera alone and 10 of 29 with radar reports. Whole-stack, a stopped car that appears 65 m ahead at 45 mph is hit at 27 mph instead of 28 with the camera alone, and at 9 to 11 instead of 26 with radar reports. Every ordinary drive is the same with it on and off. panda's 4,134 safety tests pass with full coverage, and it never blocked anything. On by default at the operator's request, even though no log shows this car's brake controller following more than about 4 m/s²; turn it off if it faults. The brake test that settles it: [BRAKING.md](docs/whiskerspilot/BRAKING.md). |
 | Everything else unchanged | Verified, last on 2026-12-24 | Process replay: car interface, controls and planner on 16 recorded cars, and all the other processes on two of them, one a Sonata. Identical to upstream except the driver monitoring that is off and the startup alert's text. modeld with the stock model: identical, zero tolerance. |
 | Navigation | Done | Search on the 3X or a phone, routes without an account, offline maps (the only map now, since comma's isn't used), turn-by-turn panel, rerouting. Whole trips through the real navd, mapsd and screen, with a simulated GPS and a missed turn. |
+| The free map and Mapbox together | Done, not in the car and not on the 3X | A router on the device itself (Valhalla, 0.3 to 0.6 s a route on an ARM server), live traffic every 4 minutes, Mapbox's map where the offline one ends, and bypass lanes at intersections where the router leaves them out (uncommon: one in 236 turns). Each works without the others, and without a token nothing asks Mapbox. [NAVIGATION.md](docs/whiskerspilot/NAVIGATION.md#the-free-map-and-mapbox-together), files for a region: [OFFLINE-MAPS.md](docs/whiskerspilot/OFFLINE-MAPS.md) |
 | Route following | Works off-car, experimental | comma's k-model runs in the real modeld. Between GPS fixes the map and the distance to the turn move on with the car, which makes up for most of a late GPS. Tested on recorded real intersections with right, wrong and no routes: the route changes what it plans, and a wrong route can lead it the wrong way. Results are private, see LAB.md. |
 | Lane change on the turn signal alone | Done, off by default | Needs working blind spot sensors, an empty blind spot, a visible lane, 40 mph and one second of signal; one lane per signal, and a signal from before engaging doesn't count; steering or signaling the other way cancels. To the left also needs a one-way road by the map, since the camera takes an oncoming lane for a lane. Unit tests with real messages, including hundreds of thousands of random frames checked against all of these rules. Closed loop, at full speed and with the real `roadd`: the car changes lanes on a signal and stays put on a two-way road; with the setting off it stays put too. On real highway video both driving models plan a lane change to the asked side. |
 | One-way roads from the map | Done | `roadd` finds the road under the car, with or without a route. Driven over every road of a city map with GPS errors of 2, 5 and 10 m: no two-way road was ever taken for a one-way one. On real drives it was right about every two-way road looked at. |
 | Lane changes for the route | Done, off by default | From the lanes Mapbox and Valhalla say stay on the route. Asks the driver for the signal, waits out earlier exits, moves left only on highways. Unit tests, live routes from both services, closed loop. |
-| Tight turn warning | Done, on at 90°, **not tried in the car** | "You Steer: Tight Turn in 600 ft" before turns on the route that need more steering wheel than the limit (Off, 90°, 135°, 180°). A message only: nothing that steers or brakes reads it. The wheel angle is estimated from the map's lines, with corner lengths measured on public recordings of 40 Sonatas; one turn in ten needs 90° more than estimated. At 90° it announces nearly every corner in town. Unit tests with real messages and three real OpenStreetMap routes, the screens, closed loop. See [NAVIGATION.md](docs/whiskerspilot/NAVIGATION.md#tight-turns). |
+| Tight turn warning | Done, on at 90°, since 2026-12-28 at 135° | "You Steer: Tight Turn in 600 ft" before turns on the route that need more steering wheel than the limit (Off, 90°, 135°, 180°). A message only: nothing that steers or brakes reads it. The wheel angle is estimated from the map's lines, with corner lengths measured on public recordings of 40 Sonatas; one turn in ten needs 90° more than estimated. At 90° it announces nearly every corner in town. Unit tests with real messages and three real OpenStreetMap routes, the screens, closed loop. See [NAVIGATION.md](docs/whiskerspilot/NAVIGATION.md#tight-turns). |
 | Turn signals for the route | Reminders work; real signals staged | No known way to work the Sonata's lamps, so it reminds the driver. The path that would work them is tested up to controlsd's request, for a car with upstream's (unused) support. `signal_finder.py` looks for a way in drive logs, without sending anything. |
 | Mapbox | Works | With the operator's token, live: search with businesses, routes with traffic, rerouting, lanes. Entered on the phone page and checked before it is saved, in the `MapboxToken` param. For tests on the PC it is in `C:\Users\brobb\.config\whiskerspilot\mapbox.token` and, in WSL, `/root/.config/whiskerspilot/mapbox.token`: never in git. |
 | Model switching | Done | Only while disengaged. Falls back to the stock model if the k-model is missing, fails to build, errors, crashes modeld, or can't hold the frame rate. |
@@ -151,6 +190,8 @@ FrogPilot, StarPilot, CarrotPilot). sunnypilot, BluePilot, dragonpilot and IQ.Pi
 
 ## Known limits
 
+- The complete stop only completes stops that the driving model plans. It doesn't look for signs or lights, and can miss one.
+- With its default settings WhiskersPilot still drives slower than the set speed where the model does. Keep Up Speed is for that, and is off until it was tried.
 - The tight turn warning goes by the map: a turn without one can still be too tight, and the lines of parking lots and driveways are often missing.
 - The k-model does not know a route is wrong. Bad directions, new one-way streets or closed roads are the driver's to catch.
 - WhiskersPilot can't see which lanes are for oncoming traffic. Without a nudge it goes left only where the map or the route shows a one-way
@@ -169,7 +210,8 @@ FrogPilot, StarPilot, CarrotPilot). sunnypilot, BluePilot, dragonpilot and IQ.Pi
 - No comma connect unless comma's servers are turned on: drives exist only on the 3X and, once `dashcam_sync.py install` has run, on the desktop. The 3X deletes its oldest when it fills up, the
   desktop its oldest copies above 10 GB. The desktop has only the small recording of the road camera, unless you fetch more.
 - The 3X's clock runs in UTC until the first desktop copy tells it the time zone. Until then the time of arrival is in UTC too.
-- No map and no route following until an offline map file is on the device. Directions work without.
+- No map and no route following until an offline map file is on the device, or a Mapbox token and a connection. Directions work without.
+- A bypass lane is only found where OpenStreetMap has it as a link road, and with a details file on the device.
 - An update that needs a newer version of comma's operating system waits until Settings, Whiskers, Setup, Operating System Downloads allows
   fetching it from comma's file server.
 - MetaDrive doesn't start headless in this WSL. Upstream's own MetaDrive test is disabled too. `sim_drive.py` replaces it.
