@@ -68,9 +68,9 @@ FEATURES: tuple[Feature, ...] = (
     "reason that this doesn't know: watch the road."),
     default=True, next_drive=True),
   Feature("WhiskersCalmModel", Place.DRIVING, tr_noop("Fewer False Slowdowns"), tr_noop(
-    "When the driving model gets slower or brakes lightly and neither the map nor the camera's search for cars knows a reason, the car keeps its speed " +
-    "or only lifts off until the model has meant it for two seconds. Firmer braking, and braking for anything near, is never held back. Needs the map " +
-    "on this device."), default=True, next_drive=True),
+    "When the driving model brakes lightly for something far ahead, and neither the map nor the camera's search for cars knows a reason, the car only " +
+    "lifts off until the model has meant it for two seconds. Firmer braking, and braking for anything near, is never held back. Needs the map on " +
+    "this device."), default=True, next_drive=True),
   Feature("WhiskersCoastDown", Place.DRIVING, tr_noop("Ease Down to the Set Speed"), tr_noop(
     "Coasts down when you lower the set speed or let go of the gas above it, instead of braking for every mph."), default=True, next_drive=True),
   Feature("WhiskersMapCurves", Place.DRIVING, tr_noop("Slow Down for Curves on the Map"), tr_noop(
