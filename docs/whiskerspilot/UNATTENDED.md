@@ -13,7 +13,7 @@ On Windows in the project folder, with `PYTHONUTF8=1` set, or in WSL in `/root/w
 
 ```
 python openpilot/tools/whiskers/device.py --host <address> status   # the first time; the address is remembered
-python openpilot/tools/whiskers/device.py deploy                    # the newest whiskerspilot from GitHub
+python openpilot/tools/whiskers/device.py deploy --ref <commit>     # that version from GitHub, always say which
 python openpilot/tools/whiskers/device.py deploy --ref my-branch    # another branch, or a commit
 python openpilot/tools/whiskers/device.py deploy --clean            # download and build everything from nothing
 python openpilot/tools/whiskers/device.py rollback                  # back to the version before; again: forward

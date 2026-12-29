@@ -2,7 +2,7 @@
 """Work on the 3X from the PC, without touching its screen. For development; a normal install neither needs nor contains any of what it sets up.
 
   python openpilot/tools/whiskers/device.py --host 10.0.0.5 status    the address is remembered
-  python openpilot/tools/whiskers/device.py deploy                    put the newest whiskerspilot from GitHub on it
+  python openpilot/tools/whiskers/device.py deploy --ref <commit>     put that version from GitHub on it, and hold automatic updates
   python openpilot/tools/whiskers/device.py deploy --ref my-branch    or another branch or commit that is on GitHub
   python openpilot/tools/whiskers/device.py rollback                  back to the version before
   python openpilot/tools/whiskers/device.py logs --problems
@@ -212,7 +212,10 @@ def main() -> int:
   provision.add_argument("--github-user", default="adventure-gpt", help="whose SSH keys Settings, Developer shows")
   provision.add_argument("--accept-terms", action="store_true", help="you have read the terms (comma.ai/terms) and accept them, so the device doesn't ask")
   for p in (deploy, reset, provision):
-    p.add_argument("--ref", default="whiskerspilot", help="branch or commit on GitHub")
+    if p is provision:
+      p.add_argument("--ref", default="whiskerspilot", help="branch or commit on GitHub")
+    else:  # no default: whiskerspilot can be older than what is on the device
+      p.add_argument("--ref", required=True, help="branch or commit on GitHub")
   deploy.add_argument("--reboot", action="store_true", help="restart the whole device, not only WhiskersPilot")
   add("restart", "restart WhiskersPilot")
   add("reboot", "restart the device")
