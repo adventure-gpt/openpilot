@@ -2,6 +2,7 @@
 // What plays a video: one that was recorded, or one that is made in a video format while it is watched. player.js and share.js put it on a page.
 
 const APPLE = /^Apple/.test(navigator.vendor || "") && Boolean(document.createElement("video").canPlayType("application/vnd.apple.mpegurl"));
+const IPHONE = APPLE && navigator.maxTouchPoints > 1;  // or an iPad
 const Source = window.MediaSource || window.ManagedMediaSource;
 const HEVC = APPLE || Boolean(Source?.isTypeSupported('video/mp4; codecs="hvc1.1.6.L150.B0,mp4a.40.2"'));  // the originals
 const net = {rate: 0};  // bits a second, as measured with the pieces
@@ -23,6 +24,8 @@ class Feed {
     this.turn = 0;
     this.tries = 0;
     this.wanted = null;
+    this.peeks = false;  // whether it should show a picture before anybody plays it
+    this.peeking = null;  // where, while it is played for that
     this.synced = 0;
     this.lag = 0.15;
     const v = this.video;
@@ -57,7 +60,7 @@ class Feed {
   address(name, kind) { return this.base + this.view + "/" + name + "." + kind; }
   file(name) { return this.root + "/save/" + this.drive + ".mp4?view=" + this.view + "&quality=" + name; }
 
-  get position() { return this.wanted ?? this.outside(this.video.currentTime); }
+  get position() { return this.wanted ?? this.peeking ?? this.outside(this.video.currentTime); }
 
   manifest(quality, still, say) {
     const mine = this.turn;
@@ -105,7 +108,26 @@ class Feed {
       if (to) v.currentTime = to;
       this.wanted = null;
       v.playbackRate = v.defaultPlaybackRate;
+      this.peek();
     }, {once: true});
+  }
+
+  // An iPhone loads nothing of a video that never played, so looking around in it would show nothing. Without sound it may start by itself, which it does
+  // for one picture. To save power the iPhone may refuse that; then the first touch that goes somewhere does it.
+  peek() {
+    const v = this.video, mine = this.turn;
+    if (!IPHONE || !this.peeks || this.playing || this.peeking !== null || v.readyState !== 1) return;
+    this.peeking = this.position;
+    v.muted = true;
+    const done = () => {
+      if (mine !== this.turn || this.peeking === null) return;
+      const to = this.inside(this.peeking);
+      this.peeking = null;
+      v.pause();
+      if (to !== null) v.currentTime = to;
+      this.say(this, "peeked");
+    };
+    v.play().then(done, done);
   }
 
   native(name) {
@@ -250,12 +272,17 @@ class Feed {
     const to = this.inside(s);
     if (to === null) return;
     if (this.video.readyState < 1 || this.wanted !== null) { this.wanted = s; this.pump?.(); }
-    else this.video.currentTime = to;
+    else {
+      this.video.currentTime = to;
+      if (this.peeking !== null) this.peeking = s;
+      else this.peek();
+    }
   }
 
   // stays with the one that leads: a little faster or slower, and a jump if it is far off
   follow(s, playing, rate) {
     const v = this.video, to = this.inside(s, true);
+    if (this.peeking !== null) { this.peeking = s; return; }
     this.playing = playing && to !== null;
     if (to === null || this.wanted !== null || v.readyState < 1) { if (to === null && !v.paused) v.pause(); else if (this.wanted !== null) this.wanted = s; return; }
     const off = to - v.currentTime;
@@ -281,6 +308,7 @@ class Feed {
   stop(quiet) {
     this.end?.();
     this.end = this.pump = null;
+    this.peeking = null;
     if (!quiet) { this.turn++; this.playing = false; }
     if (!this.video.getAttribute("src")) return;
     this.video.pause();

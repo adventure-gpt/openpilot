@@ -284,13 +284,35 @@ def links(browser: Browser, site: str, folder: Path, out: Path, iphone: bool) ->
     need(browser.until("(() => { const v = document.querySelector('.stage video'); return v.ended || v.currentTime > 11.7; })()", 40),
          f"link, {name}: doesn't get to its end: {browser.value(state)}")
     print(f"at the end: waits {browser.value('waits')}, {browser.value(state)}", flush=True)
+  # Nobody presses Play from here on. An iPhone loads nothing of a video that never played, so feed.js starts each for one picture, and never with sound.
+  resting = "[...document.querySelectorAll('.board video')].every((v) => v.readyState > 1 && v.paused && !v.seeking)"
+  listen = ("window.loud = window.starts = 0; for (const name of ['play', 'playing', 'timeupdate', 'volumechange']) document.addEventListener(name, (e) => " +
+            "{ const v = e.target; if (!v.closest?.('.board')) return; if (name === 'play') starts++; if (!v.paused && !v.muted) loud++; }, true);")
+  if iphone:
+    print("--- editor, as it was without that", flush=True)
+    browser.call("POST", "/url", {"url": f"{site}/?without#/links"})
+    browser.until("document.querySelectorAll('.link').length === 2")
+    browser.run(f"Feed.prototype.peek = () => {{}}; location.hash = '#/edit/cloud/{DRIVE}?at=60';")
+    print("shows a picture there too, so this check proves nothing" if browser.until("document.querySelector('.board video')?.readyState > 1", 60)
+          else f"shows nothing: {browser.value(state)}", flush=True)
   print("--- editor", flush=True)
-  browser.call("POST", "/url", {"url": f"{site}/#/edit/cloud/{DRIVE}?at=60"})
-  if need(browser.until("document.querySelector('.board video')?.readyState > 1 && document.querySelector('.summary .large') !== null", 60),
+  browser.call("POST", "/url", {"url": f"{site}/?with#/edit/cloud/{DRIVE}?at=60"})
+  browser.run(listen)
+  began = time.monotonic()
+  if need(browser.until("document.querySelector('.board video')?.readyState > 1 && document.querySelector('.summary .large') !== null", 90),
           f"the editor shows nothing: {browser.value(state)}"):
+    print(f"a picture after {time.monotonic() - began:.1f} s", flush=True)
+    need(browser.until(resting, 60), f"the editor doesn't come to rest: {browser.value(state)}")
+    before = browser.value("document.querySelector('.board video').currentTime")
+    browser.run("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'l', bubbles: true}));")  # ten seconds on
+    need(browser.until(f"Math.abs(document.querySelector('.board video').currentTime - {before} - 10) < 0.2 && {resting}", 60),
+         f"looking elsewhere shows nothing, from {before}: {browser.value(state)}")
     browser.run("[...document.querySelectorAll('.pick')].find((b) => b.innerText.startsWith('Upright')).click();")
     need(browser.until("[...document.querySelectorAll('.board video')].filter((v) => v.readyState > 1).length === 2", 60),
          f"the editor doesn't show both cameras: {browser.value(state)}")
+    need(browser.until(resting, 60), f"with two cameras it doesn't come to rest: {browser.value(state)}")
+    need(browser.value("loud") == 0, "something plays with sound in the editor before anybody pressed Play")
+    print(f"started by itself {browser.value('starts')} times, with sound {browser.value('loud')} times", flush=True)
     need(browser.value(fits), "the editor is wider than the screen")
     browser.picture(out / "editor.png")
     browser.run("document.querySelector('.line').scrollIntoView({block: 'center', behavior: 'instant'});")
@@ -303,6 +325,12 @@ def links(browser: Browser, site: str, folder: Path, out: Path, iphone: bool) ->
   need(browser.until("document.body.innerText.includes('Upright for phones')"), "the video formats don't come")
   need(browser.value(fits), "the page of the formats is wider than the screen")
   browser.picture(out / "formats.png")
+  print("--- a new format", flush=True)
+  browser.call("POST", "/url", {"url": f"{site}/?new#/formats/new"})
+  browser.run(listen)
+  need(browser.until("document.querySelector('.board video')?.readyState > 1", 90), f"a new format shows nothing: {browser.value(state)}")
+  need(browser.until(resting, 60) and browser.value("loud") == 0, f"a new format plays by itself: {browser.value(state)}")
+  browser.picture(out / "format_new.png")
   return failed
 
 

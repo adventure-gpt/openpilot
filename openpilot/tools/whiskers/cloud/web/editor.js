@@ -504,7 +504,7 @@ async function editorPage(alive, source, name, query) {
   function forward() {
     if (result) return;
     board.pause();
-    const where = address(), mine = result = {view: cinema(where, {title: "Result", waits: base ? "Your PC is making this part" : "Making this part of the video"})};
+    const where = address(), mine = result = {view: cinema(where, {title: "Result", poster: where + "still.jpg", waits: base ? "Your PC is making this part" : "Making this part of the video"})};
     board.box.hidden = bench.hidden = true;
     picture.append(mine.view.box);
     modes.forEach((m, i) => m.setAttribute("aria-pressed", String(Boolean(i))));

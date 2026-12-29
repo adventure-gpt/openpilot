@@ -111,6 +111,7 @@ class Board {
       const fresh = !feed;
       if (fresh) {
         feed = new Feed(this.d.drive, camera, (from, what, more) => this.heard(from, what, more), this.d.base);
+        feed.peeks = true;
         feed.missing = el("span", {class: "missing", hidden: ""});
         feed.tile = el("div", {class: "tile-view"}, feed.video, feed.missing);
         const v = feed.video;
@@ -138,6 +139,7 @@ class Board {
   }
 
   heard(feed, what, more) {
+    if (what === "peeked") return this.hear();
     if (what === "ready") { if (feed === this.lead) this.say("ready", feed); feed.missing.hidden = true; }
     if (what === "failed" || what === "gone") {
       feed.missing.textContent = what === "gone" ? "No video from this camera" : more;
@@ -155,7 +157,7 @@ class Board {
 
   together() {
     if (!this.lead?.minutes.length) return;
-    const s = this.lead.position, on = !this.lead.video.paused && !this.lead.video.seeking && this.lead.video.readyState > 2;
+    const s = this.lead.position, on = this.lead.peeking === null && !this.lead.video.paused && !this.lead.video.seeking && this.lead.video.readyState > 2;
     for (const feed of this.feeds.values()) if (feed !== this.lead && feed.minutes.length) feed.follow(s, on, this.rate);
   }
 
@@ -170,10 +172,12 @@ class Board {
     return s;
   }
 
-  hear() { for (const feed of this.feeds.values()) feed.video.muted = this.silent || feed !== this.lead || !this.recipe?.sound; }
+  hear() { for (const feed of this.feeds.values()) feed.video.muted = feed.peeking !== null || this.silent || feed !== this.lead || !this.recipe?.sound; }
 
   play() {
     this.wants = true;
+    for (const feed of this.feeds.values()) feed.peeking = null;
+    this.hear();
     for (const feed of this.feeds.values()) {
       feed.playing = true;
       if (feed.video.getAttribute("src")) feed.video.play().catch(() => {});
@@ -182,7 +186,7 @@ class Board {
   }
   pause() {
     this.wants = false;
-    for (const feed of this.feeds.values()) { feed.playing = false; feed.video.pause(); }
+    for (const feed of this.feeds.values()) { feed.playing = false; if (feed.peeking === null) feed.video.pause(); }
     this.say("playing", false);
   }
 
@@ -361,7 +365,7 @@ async function formatPage(alive, which, query) {
       }
       const lacking = state.lacking.length ? " This drive has no video from the " + state.lacking.map((c) => VIEWS[c].toLowerCase()).join(" and ") + " camera." : "";
       said.textContent = "A real sample of 3 seconds: " + bytes(state.size) + ", " + bytes(state.bitrate * 60 / 8) + " a minute. " + speedWords(state.pace) + lacking;
-      sample = cinema(address, {title: "Sample"});
+      sample = cinema(address, {title: "Sample", poster: address + "still.jpg"});
       sample.box.classList.add("sample");
       sample.box.addEventListener("ready", () => { if (still()) board.box.hidden = true; });
       sample.box.addEventListener("failed", () => { if (still()) { board.box.hidden = false; sample.box.hidden = true; said.textContent += f.codec === "hevc" ? " This browser can't play it." : ""; } });
