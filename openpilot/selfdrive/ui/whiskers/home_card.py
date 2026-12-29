@@ -121,13 +121,22 @@ class NavigationCard(Widget):
     padding, height, gap = (SMALL_PADDING, 112, 20) if small else (PADDING, ROAD_BUTTON_HEIGHT if road else BUTTON_HEIGHT, GAP)
     x, width = rect.x + padding, rect.width - 2 * padding
     pin = self._small_pin if small else self._pin
-    rl.draw_texture_v(pin, rl.Vector2(rect.x + rect.width - padding - pin.width, rect.y + padding - 8), rl.WHITE)
     title = display_text(destinations.label(self._current)) if self._current else tr("Where to?")
     detail = tr("Starts when you drive off") if self._current else tr("Or just start driving") if road else tr("Directions and route following")
     text_width = width - pin.width - 30
+    rows = [[self._search, self._phone]]
+    if road and self._current:
+      rows.append([self._map])
+    favorites = [self._favorites[slot] for slot in destinations.FAVORITE_SLOTS if slot in self._places]
+    if favorites and not self._current:
+      rows.append(favorites)
+    buttons = rect.y + rect.height - padding - len(rows) * height - (len(rows) - 1) * gap
+    top = rect.y + padding - 8
+    scale = min(1.0, (buttons - 16 - top) / pin.height)  # small and with two rows of buttons there is less room
+    rl.draw_texture_ex(pin, rl.Vector2(rect.x + rect.width - padding - pin.width * (1 + scale) / 2, top), 0.0, scale, rl.WHITE)
     if small:
       gui_label(rl.Rectangle(x, rect.y + padding, text_width, 80), title, 60, theme.TEXT, FontWeight.BOLD)
-      draw_paragraphs((detail,), x, rect.y + padding + 88, text_width, 36, rect.y + padding + 190)
+      draw_paragraphs((detail,), x, rect.y + padding + 88, text_width, 36, min(rect.y + padding + 190, buttons))
     else:
       lines, title_size = title_lines(title, text_width, road)
       detail_size = fitting(detail, 48, 40, text_width, FontWeight.NORMAL) if road else 48
@@ -140,17 +149,11 @@ class NavigationCard(Widget):
       if not self._places and not self._current:
         hint = tr("Save Home and Work in Settings, Whiskers, and one tap starts the route.")
         draw_paragraphs((hint,), x, rect.y + 400, width, large_text.size(40) if road else 40, rect.y + rect.height - 260)
-    rows = [[self._search, self._phone]]
-    if road and self._current:
-      rows.append([self._map])
-    favorites = [self._favorites[slot] for slot in destinations.FAVORITE_SLOTS if slot in self._places]
-    if favorites and not self._current:
-      rows.append(favorites)
-    y = rect.y + rect.height - padding - len(rows) * height - (len(rows) - 1) * gap
     typing = [self._phone] if self._current else [self._phone, self._search]  # would close again at once while the car rolls
     for button in self._children:  # for one frame none: a touch from before the card was covered isn't one now
       button.set_enabled(not self._just_shown and (button not in typing or may_type()))
     self._just_shown = False
+    y = buttons
     for row in rows:
       w = (width - (len(row) - 1) * gap) / len(row)
       for i, button in enumerate(row):

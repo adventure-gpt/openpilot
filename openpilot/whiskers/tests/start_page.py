@@ -16,10 +16,11 @@ params.put_bool("NavigationEnabled", True, block=True)
 
 from openpilot.selfdrive.navigation import destinations
 from openpilot.selfdrive.navigation.geocode import GeocodeError, Place
+from openpilot.selfdrive.ui.layouts.home import HomeLayoutState
 from openpilot.selfdrive.ui.layouts.main import MainLayout, MainState
 from openpilot.selfdrive.ui.layouts.settings.settings import PanelType
 from openpilot.selfdrive.ui.ui_state import device, ui_state
-from openpilot.selfdrive.ui.whiskers import destination
+from openpilot.selfdrive.ui.whiskers import destination, home_card
 from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, ResultsDialog, SearchKeyboard
 from openpilot.selfdrive.ui.whiskers.onroad import CARD_FRACTION, PANEL_FRACTION, WhiskersRoadView
 from openpilot.system.ui.lib.application import MouseEvent, MousePos, gui_app
@@ -438,6 +439,23 @@ class TestPage(unittest.TestCase):
         self.switch_on()
         assert self.card() and shown.call_count == count
         self.switch_off()
+
+  def test_the_small_card_at_home(self):
+    """With two rows of buttons nothing is written behind them: "Directions and route following" looked out between them."""
+    home = layout._layouts[MainState.HOME]
+    card = home._navigation_card
+    self.addCleanup(params.remove, "WhiskersSetupLater")
+    params.remove("WhiskersSetupLater")
+    for places in (0, 1, 2):
+      for slot, place in (("home", PARK), ("work", OFFICE)):
+        destinations.set_favorite(params, slot, place if ("home", "work").index(slot) < places else None)
+      home._refresh()
+      home._set_state(HomeLayoutState.HOME)  # and not the alerts
+      with mock.patch.object(home_card, "draw_paragraphs", wraps=home_card.draw_paragraphs) as drawn:
+        self.run_frames(2)
+      assert 0 < card.rect.height < 600, "the setup card is beside it"
+      bottoms = [c.args[5] for c in drawn.call_args_list if c.args[1] >= card.rect.x and c.args[2] < card.rect.y + card.rect.height]
+      assert bottoms and max(bottoms) <= card._search.rect.y < card._search.rect.y + card._search.rect.height <= card.rect.y + card.rect.height
 
   def test_a_failed_route(self):
     self.switch_on()
