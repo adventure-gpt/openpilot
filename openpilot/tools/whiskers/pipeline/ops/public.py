@@ -62,7 +62,7 @@ LOOKS = {
   "/manifest.webmanifest": (WEB / "manifest.webmanifest", "application/manifest+json"),
   "/badge.webp": (CLOUD / "badge.webp", "image/webp"), "/inter.woff2": (CLOUD / "inter.woff2", "font/woff2"),
   **{f"/{n}": (CLOUD / n, "image/webp") for n in ("driving.webp", "night.webp")},
-  **{f"/icon-{n}.png": (WEB / f"icon-{n}.png", "image/png") for n in (180, 192, 512)}, "/icon.png": (WEB / "icon-192.png", "image/png"),
+  **{f"/icon-{n}.png": (WEB / f"icon-{n}.png", "image/png") for n in (180, 192, 512, "maskable-512")}, "/icon.png": (WEB / "icon-192.png", "image/png"),
   **{f"/{p.name}": (p, "image/png") for p in sorted(CLOUD.glob("launch-*.png"))},
 }  # fmt: skip
 
@@ -290,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
     if path in ("/api/logout", "/api/account/logout-all"):
       account.sign_out(session["key"] if path == "/api/logout" else None)
       return self.reply(200, b"{}", more={"Clear-Site-Data": '"cache"', "Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict"})
-    if path not in ("/api/account/passkeys/options", "/api/account/passkeys/add", "/api/account/passkeys/remove"):
+    if path not in [f"/api/account/passkeys/{what}" for what in ("options", "add", "rename", "remove")]:
       raise Refused(404, "no such thing")
     # whoever finds an unlocked phone shouldn't be able to give themselves a key
     if now() - session["made"] > FRESH:
@@ -305,8 +305,8 @@ class Handler(BaseHTTPRequestHandler):
         raise Refused(400, "That passkey couldn't be added.") from None
       self.note("passkey added")
     else:
-      account.change_passkey(self.text(fields, "id"), None)
-      self.note("passkey removed")
+      account.change_passkey(self.text(fields, "id"), self.text(fields, "title") if path.endswith("rename") else None)
+      self.note(f"passkey {path.rsplit('/', 1)[1]}d")
     self.json({"passkeys": account.passkeys()})
 
   def page(self, path: str) -> None:
