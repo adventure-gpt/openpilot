@@ -216,7 +216,26 @@ class TestSessions(Files):
   def test_an_old_error_in_an_open_session_is_no_alarm(self):
     self.transcript([row("assistant", [{"type": "text", "text": "API Error: it broke"}], isApiErrorMessage=True)])
     self.live(status="idle")
-    self.assertEqual([self.sources.sessions(1.9e9 + d * 86400)[0]["place"] for d in (0, 5)], ["attention", "earlier"])
+    self.assertEqual([self.sources.sessions(1.9e9 + d * 86400)[0]["place"] for d in (0, 5)], ["failed", "earlier"])
+
+  def test_only_a_personal_block_is_a_question_for_you(self):
+    """A question the assistant can answer, or a message to relay, is not the person's to solve."""
+    cases = {
+      "Which disk?": True,
+      "close your game so the speed control run can start": True,
+      "whether Worldline may use the laptop (it won't start there until you say yes)": True,
+      "send photos of the radar label and its plug": True,
+      "Do a 20+ minute drive with openpilot's gas and brake off": True,
+      "turn on the set-speed option with the car off, start the car, stay parked": True,
+      "Should I merge both branches and install them on the 3X?": False,
+      "Should a tap on the gas far from a stop sign only pause the braking, so the car still stops at the sign?": False,
+      "point the stop-sign session to the audit file": False,
+      "approve the held messages when they arrive": False,
+      "answer the 7 questions: radar setting, Mapbox default": False,
+    }
+    for why, human in cases.items():
+      with self.subTest(why):
+        self.assertEqual(sources.needs_human(why), human)
 
   def test_nothing_of_the_programs_sign_ins(self):
     self.transcript(

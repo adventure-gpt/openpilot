@@ -26,7 +26,7 @@ except ImportError:
   sync_playwright, Error = None, Exception  # test_ops_phone.py takes both from here
 
 NOW = time.time()  # noqa: TID251 - the page compares with the real time
-ASKS, LIMITED, OLD_LIMIT, OLD_QUESTION, BUSY, DEEP, FOREIGN, FOREIGN_BUSY, FOREIGN_DEEP = (f"aaaaaaaa-0000-4000-8000-00000000000{i}" for i in range(9))
+ASKS, LIMITED, OLD_LIMIT, OLD_QUESTION, BUSY, DEEP, FOREIGN, FOREIGN_BUSY, FOREIGN_DEEP, ASSISTANT = (f"aaaaaaaa-0000-4000-8000-00000000000{i}" for i in range(10))
 OURS, THEIRS = "C--x-Documents-WhiskersPilot", "C--x-Documents-worldGame"
 LIMIT = "rate limited — wait and retry · You've hit your weekly limit · resets Dec 29, 2am (America/New_York)"
 
@@ -66,7 +66,7 @@ class PageCase(unittest.TestCase):
     self.enterContext(mock.patch.multiple(server, WEB=self.web, FILES=files))
     self.enterContext(mock.patch.object(server.gate, "EVIDENCE", self.tmp / "evidence"))
     self.enterContext(mock.patch.object(sources, "alive", side_effect=lambda pid: pid == 1))
-    for session, name, state, needs, days in ((ASKS, "asks-now", "blocked", "Which disk?", 0.1), (LIMITED, "limited-now", "blocked", LIMIT, 0.2),
+    for session, name, state, needs, days in ((ASKS, "asks-now", "blocked", "Which disk?", 0.1), (ASSISTANT, "assistant-now", "blocked", "Should I merge both branches and install them on the 3X?", 0.1), (LIMITED, "limited-now", "blocked", LIMIT, 0.2),
         (OLD_LIMIT, "limited-long-ago", "blocked", LIMIT, 4.7), (OLD_QUESTION, "asked-long-ago", "blocked", "Which car?", 4.6),
         (BUSY, "busy", "working", "", 0),
         (FOREIGN, "foreign-asks", "blocked", "Which game?", 0.1), (FOREIGN_BUSY, "foreign-busy", "working", "", 0)):  # fmt: skip
@@ -168,7 +168,7 @@ class TestPage(PageCase):
   def test_old_alarms_are_history(self):
     self.open()
     parts = self.parts()
-    self.assertEqual((parts["Needs you"], parts["Stopped by a usage limit"]), (["asks-now"], ["limited-now"]))
+    self.assertEqual((parts["Needs you"], parts["Needs the assistant"], parts["Stopped by a usage limit"]), (["asks-now"], ["assistant-now"], ["limited-now"]))
     self.assertEqual((parts["Working"], parts["Earlier"]), (["busy"], ["deep-one", "asked-long-ago", "limited-long-ago"]))
     self.assertEqual((self.page.inner_text("#count"), self.page.title()), ("1", "(1) Whiskers Agents"))
     old = self.page.inner_text(".row:has-text('asked-long-ago')")
@@ -181,7 +181,7 @@ class TestPage(PageCase):
   def test_other_projects_only_when_asked_for(self):
     self.open()
     names = {n for part in self.parts().values() for n in part}
-    self.assertEqual(names, {"asks-now", "limited-now", "limited-long-ago", "asked-long-ago", "busy", "deep-one"})
+    self.assertEqual(names, {"asks-now", "assistant-now", "limited-now", "limited-long-ago", "asked-long-ago", "busy", "deep-one"})
     self.assertEqual(self.page.inner_text("#status"), "1 working, live")
     before = self.parts()
     self.page.click("#scope")

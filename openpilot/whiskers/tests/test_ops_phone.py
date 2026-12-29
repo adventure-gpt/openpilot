@@ -129,7 +129,7 @@ class TestPhone(PageCase):
     self.sign_in()
     self.until("document.querySelector('#status').textContent.startsWith('1 working')")
     names = {n for part in self.parts().values() for n in part}
-    self.assertEqual(names, {"asks-now", "limited-now", "limited-long-ago", "asked-long-ago", "busy", "deep-one"})
+    self.assertEqual(names, {"asks-now", "assistant-now", "limited-now", "limited-long-ago", "asked-long-ago", "busy", "deep-one"})
     self.assertEqual(self.page.locator("#scope").count(), 0)
     self.shot("sessions")
     for session, source, last in ((ASKS, "claude", "message 119"), (DEEP, "dsh", "deep 199")):
