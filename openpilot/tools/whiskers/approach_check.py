@@ -8,7 +8,8 @@
 It gives the recorded messages to the real planner twice, without the rule and with it, both with the drive's own settings otherwise. Then it lists:
 
 - each time the rule brakes, or brakes harder than the plan, and what the car did after it. "Nothing came of it" is a false alarm to look at.
-- each time the car came to a stop by itself or by the driver, with nobody ahead, that the rule didn't take for a stop. Those are signs it would miss.
+- each time the car came to a stop with nobody ahead that the rule didn't take for a stop. Often the driver braked before it was sure; then it says how far
+  that was from the line. Where it saw nothing at all until then, it would have been late, or gone through.
 
 Without the rule the plan has to be the recorded one, or something else differs from the version that drove: the share of equal frames says so.
 The recorded car doesn't obey. So this shows when the rule starts and how hard it begins, not how a stop ends. Nothing here is evidence of a drive with it.
@@ -176,8 +177,25 @@ def moments(frames: list[Frame]) -> list[Moment]:
   return out
 
 
-def missed_stops(frames: list[Frame]) -> list[tuple[float, float, bool]]:
-  """(s, m/s, whether the driver braked) where the car came to a stop with nobody ahead, was engaged shortly before, and the rule had seen no stop"""
+@dataclass
+class Missed:
+  """A stop with nobody ahead, engaged shortly before, that the rule had not taken for one"""
+  start: float
+  left: float              # m to the stop when WhiskersPilot last had the speed
+  v: float                 # at that point
+  slowing: str             # what the rule was slowing down for in the second before that, or nothing
+
+  def __str__(self) -> str:
+    where = f"{self.start:7.1f} s: "
+    if self.left < 1.0:
+      return where + "A STOP IT DIDN'T SEE, all the way to it"
+    if self.slowing:
+      return where + f"the driver took over {self.left:.0f} m before a stop, at {self.v / MPH:.0f} mph. " + \
+                     f"It was slowing down ({self.slowing}), not yet for a stop"
+    return where + f"A STOP IT DIDN'T SEE until the driver took over {self.left:.0f} m before it, at {self.v / MPH:.0f} mph"
+
+
+def missed_stops(frames: list[Frame]) -> list[Missed]:
   out, slow = [], False
   before = round(15.0 / DT_MDL)
   for i, f in enumerate(frames):
@@ -186,7 +204,9 @@ def missed_stops(frames: list[Frame]) -> list[tuple[float, float, bool]]:
       continue
     past = frames[max(i - before, 0):i + 1]
     if max(p.v for p in past) > MOVED and any(p.engaged for p in past) and not any(p.lead or p.stopping or p.holding for p in past):
-      out.append((f.t - frames[0].t, f.v, any(p.brake for p in past)))
+      last = max(k for k, p in enumerate(past) if p.engaged)
+      reasons = [p.reason for p in past[max(last - round(1.0 / DT_MDL), 0):last + 1] if p.reason != "nothing"]
+      out.append(Missed(f.t - frames[0].t, sum(p.v for p in past[last + 1:]) * DT_MDL, past[last].v, reasons[-1] if reasons else ""))
   return out
 
 
@@ -199,10 +219,10 @@ def report(name: str, frames: list[Frame]) -> list[str]:
   lines = [f"{name}: {len(frames) * DT_MDL / 60:.0f} min, {sum(f.engaged for f in frames) * DT_MDL / 60:.0f} engaged. Without the rule the plan is the " +
            f"recorded one in {same:.1%} of the frames"]
   lines += [f"  {m}" for m in found]
-  lines += [f"  {t:7.1f} s: A STOP IT DIDN'T SEE, {'the driver braked' if braked else 'the car did it'}" for t, _, braked in missed]
+  lines += [f"  {m}" for m in missed]
   held = sum(b.holding and not a.holding for a, b in pairwise(frames))
   return [*lines, f"  {len(found)} times slower, {sum(m.needless for m in found)} of them for nothing; {held} stops held for the gas; " +
-                  f"{len(missed)} stops not seen"]
+                  f"{sum(m.left < 1.0 or not m.slowing for m in missed)} stops not seen"]
 
 
 def drives(paths: list[str]) -> dict[str, list[str]]:

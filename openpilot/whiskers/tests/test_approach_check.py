@@ -123,10 +123,23 @@ class TestReport(OpenpilotTestCase):
   def test_a_stop_it_did_not_see(self):
     speeds = [12.0] * 100 + list(np.linspace(12.0, 0.0, 100)) + [0.0, 1.2] * 50 + [12.0] * 20
     assert len(missed_stops(self.frames(speeds, brake=True))) == 1, "once, however the car rocks"
-    assert "A STOP IT DIDN'T SEE, the driver braked" in "\n".join(report("x", self.frames(speeds, brake=True, recorded=0.0)))
+    lines = report("x", self.frames(speeds, recorded=0.0))
+    assert "A STOP IT DIDN'T SEE, all the way to it" in "\n".join(lines) and "1 stops not seen" in lines[-1]
     for reason in ({"lead": True}, {"stopping": True}, {"engaged": False}):
       assert not missed_stops(self.frames(speeds, **reason)), reason
     assert not missed_stops(self.frames([3.0] * 100 + [0.5] * 50)), "never fast: a parking lot"
+
+  def test_the_driver_was_first(self):
+    speeds = [12.0] * 100 + list(np.linspace(12.0, 0.0, 100)) + [0.0] * 20
+    frames = self.frames(speeds, recorded=0.0)
+    for f in frames[100:]:
+      f.engaged, f.brake = False, True
+    lines = report("x", frames)
+    assert "until the driver took over 30 m before it, at 27 mph" in lines[1] and "1 stops not seen" in lines[-1], lines
+    for f in frames[90:100]:
+      f.reason, f.asked = "even", -0.5
+    lines = report("x", frames)
+    assert "slowing down (even), not yet for a stop" in lines[-2] and "0 stops not seen" in lines[-1], lines
 
   def test_files(self):
     files = [f"/data/media/0/realdata/0000000{r}--ab12--{n}/rlog.zst" for r, n in ((7, 10), (7, 9), (8, 0))]
