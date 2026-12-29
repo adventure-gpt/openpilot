@@ -65,6 +65,8 @@ MATCH = 16.0                     # m between the map's place and the camera's, a
 MATCH_SHARE = 0.25               # this much more for each meter ahead
 SIGN_TO_LINE = 2.0               # m that the stop line lies before the sign, without better knowledge
 LIGHT_TO_LINE = 16.0             # m before the light
+BUMPER = 2.5                     # m from the camera to the bumper and a little: how far before a painted line the camera should stand
+PAINT_NEARER = {"stopSign": 8.0, "signal": 14.0}  # m, a line this much nearer than the planned place is the one that belongs to it
 CLEAR = (18.0, 45.0)             # m, a sign at this distance is large enough and still in the picture
 CLEAR_LOOKS = 7                  # that many looks at the place without a sign contradict the map
 CLEAR_SPEED = 1.5                # m/s
@@ -140,6 +142,13 @@ class Eye:
       return cls(focal, width / 2 - 4, height / 2), np.array([[1, 0, 4], [0, 1, 0], [0, 0, 1]], np.float32)
     scale = width / PICTURE_W
     return cls(focal / scale, PICTURE_W / 2, height / 2 / scale), np.array([[scale, 0, 0], [0, scale, 0], [0, 0, 1]], np.float32)
+
+  def on_camera(self, matrix: np.ndarray) -> Eye:
+    """The same for the camera's whole picture. matrix: from of_camera"""
+    scale = float(matrix[0, 0])
+    eye = Eye(self.focal * scale, self.cx * scale + float(matrix[0, 2]), self.cy * scale + float(matrix[1, 2]), self.height)
+    eye.road_from_view = self.road_from_view
+    return eye
 
   def aim(self, rpy: Sequence[float]) -> None:
     """The calibration: how the camera is turned against the road, in radians, as in extrinsicsCalibration.rpyCalib"""
@@ -318,6 +327,7 @@ class Stops:
     self.tracks: list[Track] = []
     self.lines: list[_Line] = []
     self.stops: list[Stop] = []
+    self.paint: float | None = None  # a painted line's place on the odometer, from stop_line.py
     self.ids = itertools.count(1)
     self.known: dict[int, int] = {}  # a track's or line's stop, so that one place keeps its number
 
@@ -399,9 +409,18 @@ class Stops:
       if track.kind == "stopSign" and track.id not in used and track.confirmed:
         stops.append(self._camera_sign(track, at, path))
     stops += self._lights(at, time, path)
+    self._to_paint(stops, at)
     stops = [s for s in stops if s.place > at - KEEP_BEHIND]
     self.stops = sorted(stops, key=lambda s: s.place)
     return self.stops
+
+  def _to_paint(self, stops: list[Stop], at: float) -> None:
+    """A painted line says better where to stand, but only ever nearer than planned: one that is wrong can't make the car roll into the junction"""
+    if self.paint is None or self.paint < at:
+      return
+    for stop in stops:
+      if stop.action == "stop" and 0.0 < stop.place - (self.paint - BUMPER) < PAINT_NEARER[stop.kind]:
+        stop.place, stop.why = self.paint - BUMPER, stop.why + ", painted line"
 
   def _number(self, *keys: int) -> int:
     """The same number for the same place, whether the map or the camera had it first"""

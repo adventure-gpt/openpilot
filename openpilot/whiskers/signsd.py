@@ -21,6 +21,7 @@ from openpilot.common.realtime import config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features
 from openpilot.whiskers.road_signs import Eye, MapStop, Path, Seen, Stop, Stops, read
+from openpilot.whiskers.stop_line import FARTHEST, StopLine, find, from_above
 
 EVERY = 5                # pictures of the camera, 20 a second
 SLOW_LOOK = 0.080        # s, a look longer than this is too long
@@ -28,6 +29,7 @@ DROPS = 4.0              # percent of the driving model's pictures lost, modelV2
 TROUBLE = 3.0            # s of either before looking less often
 HOLD_OFF = 60.0          # s after which it may look as often as before again, once
 MAP_STALE = 3.0          # s
+LINE_NEAR = 30.0         # m to a stop from where on a painted line is looked for
 SERVICES = ['modelV2', 'carState', 'whiskersMapInfo', 'extrinsicsCalibration', 'radarState']
 
 
@@ -94,6 +96,7 @@ class RoadSigns:
   """Everything but the camera and the network: messages in, message out."""
   def __init__(self, eye: Eye | None = None):
     self.stops = Stops(eye)
+    self.line = StopLine()
     self.odometer = 0.0
     self.last: float | None = None
     self.speed = 0.0
@@ -126,10 +129,26 @@ class RoadSigns:
     lead = sm['radarState'].leadOne
     self.stops.look(seen, self.at(when), when, self.speed, lead.dRel if lead.present else math.inf)
 
-  def decide(self, sm, now: float) -> list[Stop]:
+  def wants_line(self, sm) -> bool:
+    """Is a stop close, and the road up to it free?"""
+    lead = sm['radarState'].leadOne
+    return any(s.action == "stop" and 0.0 < s.place - self.odometer < LINE_NEAR for s in self.stops.stops) and \
+           not (lead.present and lead.dRel < FARTHEST)
+
+  def look_for_line(self, sm, rows: np.ndarray, first_row: int, matrix: np.ndarray, when: float) -> None:
+    """rows: the brightness of the camera's picture from first_row on"""
+    path = self.path(sm)
+    road = from_above(rows, first_row, self.stops.eye.on_camera(matrix), lambda x: np.array([path.side(float(d)) for d in x]))
+    self.line.look(find(road), self.at(when))
+    self.stops.paint = self.line.place
+
+  @staticmethod
+  def path(sm) -> Path:
     position = sm['modelV2'].position
-    path = Path(np.array(position.x), np.array(position.y)) if len(position.x) > 1 and len(position.x) == len(position.y) else Path()
-    return self.stops.update(self.odometer, now, path)
+    return Path(np.array(position.x), np.array(position.y)) if len(position.x) > 1 and len(position.x) == len(position.y) else Path()
+
+  def decide(self, sm, now: float) -> list[Stop]:
+    return self.stops.update(self.odometer, now, self.path(sm))
 
   @property
   def has_map(self) -> bool:
@@ -196,7 +215,12 @@ def main():
             seen = read(network(buf.data, matrix))
             seconds = time.monotonic() - start
             frame = client.frame_id
-            signs.look(sm, seen, min(client.timestamp_sof * 1e-9, now))
+            when = min(client.timestamp_sof * 1e-9, now)
+            signs.look(sm, seen, when)
+            if signs.wants_line(sm):
+              first = buf.height // 2
+              rows = np.frombuffer(buf.data, np.uint8, buf.stride * buf.height).reshape(buf.height, buf.stride)[first:, :buf.width]
+              signs.look_for_line(sm, rows, first, matrix, when)
             pace.update(now - looked_at, seconds, sm['modelV2'].frameDropPerc)
             looked_at = now
             why = pace.stopped

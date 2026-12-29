@@ -4,6 +4,8 @@
   python -m openpilot.tools.whiskers.lab.signs.evaluate record condensed/ /path/to/<drive>...   # once for each drive: what is needed of its logs
   python -m openpilot.tools.whiskers.lab.signs.watch road_signs.onnx looks/ /path/to/<drive>/files/*/fcamera.hevc
   python -m openpilot.tools.whiskers.lab.signs.evaluate judge condensed/ looks/ --truth truth.json
+  python -m openpilot.tools.whiskers.lab.signs.evaluate lines condensed/ out/ /path/to/<drive>/files/*/fcamera.hevc   # painted lines, to look at
+  python -m openpilot.tools.whiskers.lab.signs.evaluate places condensed/ looks/ places.csv        # what the camera says about the map
   python -m openpilot.tools.whiskers.lab.signs.evaluate pictures $WHISKERS_LAB/signs looks/ --only comma10k    # the network alone, on single pictures
 
 truth.json is yours: every stop sign and light for your direction, by the second at which the car was at the line. It names places you drove to, so it
@@ -19,6 +21,7 @@ hard that is, and for what, but not how the drive goes on. test_seen_stops.py dr
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import math
 import pickle
@@ -32,7 +35,7 @@ from unittest import mock
 import numpy as np
 
 from openpilot.common.realtime import DT_MDL
-from openpilot.whiskers import seen_stops, signsd
+from openpilot.whiskers import seen_stops, signsd, stop_line
 from openpilot.whiskers.road_signs import KINDS, LAMPS, Seen, Stop, overlap
 
 NEAR = 30.0              # m between a place of ours and the true one
@@ -293,6 +296,82 @@ def judge(drive: Drive, truth: list[dict], settings: Settings) -> tuple[list[Fou
   return things, wrong, {"seconds": seconds, "meters": meters}
 
 
+# *** painted lines ***
+
+def lines(drive: Drive, videos: list[Path], out: Path) -> None:
+  """Every painted line that signsd would see if it looked all the time, slower than 16 m/s, with a picture of the road from above for each: the ticks
+  at its sides are where the line should be. signsd itself only looks when a stop is close."""
+  import av
+  import cv2
+  from openpilot.whiskers.road_signs import Eye
+  signs, looks, found = signsd.RoadSigns(), 0, 0
+  matrix = Eye.of_camera(1928, 1208, 2648.0)[1]
+  calibration, model = drive.data["calibration"], drive.data["model"]
+  for video in sorted(videos, key=lambda v: int(v.parent.name.split("--")[-1])):
+    minute = int(video.parent.name.split("--")[-1])
+    with av.open(str(video), format="hevc" if video.suffix == ".hevc" else None) as container:
+      stream = container.streams.video[0]
+      stream.codec_context.thread_type, stream.codec_context.thread_count = "AUTO", 2
+      for i, frame in enumerate(container.decode(stream)):
+        if i % signsd.EVERY or (minute, i) not in drive.data["frames"]:
+          continue
+        when = drive.data["frames"][(minute, i)][1]
+        k = min(int(np.searchsorted(drive.times, when)), len(model) - 1)
+        if not 1.0 < model[k][2] < 16.0:
+          continue
+        looks += 1
+        for rpy in [c for t, c in calibration if t <= when][-1:]:
+          signs.stops.eye.aim(rpy)
+        at = float(np.interp(when, drive.times, drive.odometer))
+        signs.history = [(when, at)]
+        picture = frame.to_ndarray(format="gray")
+        known = {id(n) for n in signs.line.lines if n.looks >= stop_line.LOOKS}
+        signs.look_for_line({'modelV2': Box(position=Box(x=model[k][10], y=model[k][11]))}, picture[604:], 604, matrix, when)
+        for line in signs.line.lines:
+          if line.looks >= stop_line.LOOKS and id(line) not in known:
+            found += 1
+            ahead = line.place - at
+            print(f"  {drive.name[:8]} {drive.second(when):6.1f} s, {ahead:4.1f} m ahead at {model[k][2]:4.1f} m/s", flush=True)
+            x, y = np.meshgrid(np.arange(22, 6, -0.05), np.arange(-4, 4, 0.05), indexing="ij")
+            eye = signs.stops.eye.on_camera(matrix)
+            p = np.stack([x, y, np.full_like(x, eye.height)], -1) @ eye.road_from_view
+            u, v = eye.cx + eye.focal * p[..., 0] / p[..., 2], eye.cy + eye.focal * p[..., 1] / p[..., 2]
+            above = cv2.remap(picture, u.astype(np.float32), v.astype(np.float32), cv2.INTER_LINEAR)
+            row = int((22 - ahead) / 0.05)
+            above[row, :12] = above[row, -12:] = 255
+            cv2.imwrite(str(out / f"{drive.name[:8]}_{drive.second(when):05.0f}.png"), above)
+  print(f"{drive.name[:8]}: {found} lines in {looks} looks, {drive.odometer[-1] / MILE:.1f} miles")
+
+
+# *** for the map ***
+
+def places(drive: Drive) -> list[tuple[float, float, float, str, bool, int]]:
+  """What the camera says about each place the car passed: latitude, longitude, the direction of travel, the kind, whether the camera saw it, and for
+  a stop sign that only the map has, how many clear looks at its place showed none. The drive's own positions, so good to some 5 m."""
+  known = [(drive.place(drive.second(now)), *where) for now, _, _, where in drive.data["map"] if where is not None]
+  if len(known) < 2:
+    return []
+  at, latitude, longitude, heading = np.array(known).T
+  last: dict[int, tuple[Moment, Stop]] = {}
+  for now in replay(drive, Settings()):
+    for stop in now.stops:
+      if stop.place - now.at < 40.0:  # from nearby, where it is known best
+        last[stop.id] = now, stop
+  out = []
+  for now, stop in last.values():
+    if int(now.second // 60) not in drive.watched or stop.place > drive.odometer[-1]:
+      continue
+    right = stop.on_map or (stop.strong and stop.why not in SHAPES)
+    if right if stop.camera else stop.on_map and stop.clear_looks:
+      i = int(np.argmin(np.abs(at - stop.place)))
+      out.append((round(float(np.interp(stop.place, at, latitude)), 6), round(float(np.interp(stop.place, at, longitude)), 6),
+                  round(float(heading[i]) % 360), stop.kind, stop.camera, 0 if stop.camera else stop.clear_looks))
+  return out
+
+
+SHAPES = ("turned away", "wrong size", "size not clear yet", "wrong height", "beside another road")  # Stops._plausible_sign's reasons against it
+
+
 # *** the network alone ***
 
 SIZES = (12, 20, 32, 1000)  # pixels of height; smaller ones aren't counted
@@ -360,6 +439,14 @@ def main() -> int:
   a.add_argument("--truth", type=Path, required=True)
   a.add_argument("--only", nargs="*", default=[], help="drives, by the start of their name")
   a.add_argument("--json", type=Path)
+  a = sub.add_parser("lines")
+  a.add_argument("condensed", type=Path)
+  a.add_argument("out", type=Path)
+  a.add_argument("videos", nargs="+", type=Path)
+  a = sub.add_parser("places")
+  a.add_argument("condensed", type=Path)
+  a.add_argument("looks", type=Path)
+  a.add_argument("csv", type=Path, help="it names places you drove to, so it stays on your computer")
   a = sub.add_parser("pictures")
   a.add_argument("folder", type=Path)
   a.add_argument("looks", type=Path)
@@ -367,6 +454,21 @@ def main() -> int:
   args = p.parse_args()
   if args.what == "pictures":
     pictures(args.folder, args.looks, args.only)
+    return 0
+  if args.what == "lines":
+    args.out.mkdir(parents=True, exist_ok=True)
+    for file in sorted(args.condensed.glob("*.pkl")):
+      if videos := [v for v in args.videos if file.stem in str(v)]:
+        lines(Drive(file, None), videos, args.out)
+    return 0
+  if args.what == "places":
+    with args.csv.open("w", newline="") as f:
+      writer = csv.writer(f)
+      writer.writerow(("latitude", "longitude", "heading", "kind", "seen", "clear_views"))
+      for file in sorted(args.condensed.glob("*.pkl")):
+        rows = places(Drive(file, args.looks))
+        writer.writerows((*row[:3], "signal" if row[3] == "signal" else "stop", int(row[4]), row[5]) for row in rows)
+        print(f"{file.stem}: {len(rows)} places")
     return 0
   if args.what == "record":
     args.out.mkdir(parents=True, exist_ok=True)

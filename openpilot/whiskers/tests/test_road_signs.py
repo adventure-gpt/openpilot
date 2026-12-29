@@ -5,7 +5,7 @@ import unittest
 
 import numpy as np
 
-from openpilot.whiskers import road_signs as rs
+from openpilot.whiskers import road_signs as rs, stop_line
 from openpilot.whiskers.road_signs import Eye, MapStop, Path, Seen, Stops
 
 RED, GREEN, OFF = (0.95, 0.02, 0.01, 0.02), (0.01, 0.01, 0.95, 0.03), (0.02, 0.02, 0.02, 0.94)
@@ -170,6 +170,72 @@ class TestLights(unittest.TestCase):
   def test_map_alone(self):
     road = Road([], [(200.0, "signal", True)]).drive(195)
     self.assertEqual(road.actions(), {"nothing"})
+
+
+class TestStopLine(unittest.TestCase):
+  """A made-up picture of a road, gray and a little noisy, with paint on it"""
+  FIRST = 604
+
+  @classmethod
+  def picture(cls, eye: Eye, paint, seed=0) -> np.ndarray:
+    """paint(ahead, side): what is painted there, from 0 to 1"""
+    v, u = np.mgrid[cls.FIRST:1208, 0:1928].astype(np.float32)
+    down = np.maximum((v - eye.cy) / eye.focal, 1e-4)
+    ahead = eye.height / down
+    shade = 90 + 80 * paint(ahead, (u - eye.cx) / eye.focal * ahead)
+    return np.clip(shade + np.random.default_rng(seed).normal(0, 4, u.shape), 0, 255).astype(np.uint8)
+
+  @staticmethod
+  def line_at(place, width=0.45, left=-1.8, right=1.8):
+    return lambda x, y: (x > place) & (x < place + width) & (y > left) & (y < right)
+
+  def find(self, paint, **kwargs):
+    eye = Eye(cx=964)
+    return stop_line.find(stop_line.from_above(self.picture(eye, paint, **kwargs), self.FIRST, eye, np.zeros_like))
+
+  def test_line(self):
+    for place in (9.0, 11.0, 13.5):
+      for width in (0.3, 0.6):
+        with self.subTest(place=place, width=width):
+          self.assertAlmostEqual(self.find(self.line_at(place, width)), place, delta=0.35)
+
+  def test_other_paint(self):
+    for name, paint in {
+      "nothing": lambda x, y: 0 * x,
+      "lane lines": lambda x, y: (abs(abs(y) - 1.75) < 0.07),
+      "an arrow in the lane": lambda x, y: (x > 9) & (x < 12) & (abs(y) < 0.1 + 0.15 * (12 - x)),
+      "bars of a crosswalk": lambda x, y: (x > 10) & (x < 13) & (np.mod(y, 1.2) < 0.6),
+      "the edge of a new surface": lambda x, y: 0.5 * (x > 11),
+      "a line of the lane beside": self.line_at(11.0, left=1.8, right=5.0),
+      "half a line": self.line_at(11.0, left=0.0),
+    }.items():
+      with self.subTest(name):
+        self.assertIsNone(self.find(paint))
+
+  def test_only_nearer(self):
+    """The line moves a stop nearer, never farther, and makes none"""
+    for paint, place in ((None, 198.0), (194.0, 194.0 - rs.BUMPER), (204.0, 198.0), (170.0, 198.0)):
+      with self.subTest(paint=paint):
+        road = Road([Thing("stopSign", 200.0)], [(198.0, "stopSign", True)]).drive(180)
+        road.stops.paint = paint
+        stop, = road.stops.update(road.at, road.time, Path())
+        self.assertAlmostEqual(stop.place, place, delta=2.5 if place == 198.0 else 0.01)
+    empty = Stops()
+    empty.paint = 30.0
+    self.assertEqual(empty.update(10.0, 1.0), [])
+    road = Road([], [(200.0, "signal", True)]).drive(180)
+    road.stops.paint = 195.0
+    self.assertEqual({s.action for s in road.stops.update(road.at, road.time, Path())}, {"nothing"})
+
+  def test_two_looks(self):
+    line = stop_line.StopLine()
+    line.look(12.0, 100.0)
+    self.assertIsNone(line.place)
+    line.look(None, 101.0)
+    line.look(9.4, 102.0)
+    self.assertAlmostEqual(line.place, 111.7, delta=0.01)
+    line.look(None, 113.0)
+    self.assertIsNone(line.place)
 
 
 class TestParts(unittest.TestCase):
