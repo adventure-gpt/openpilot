@@ -7,11 +7,6 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
-## In the car since 2026-12-29: `80384ce00`
-
-Stops, curves, speed, lanes, the map with stop signs, the start screen and the chimes in one version, with New England's map file. Checked off the road only.
-**[RELEASE-MANIFEST.md](docs/whiskerspilot/RELEASE-MANIFEST.md)** has every branch with its state, the evidence, the known limits and the way back.
-
 ## Base
 
 Official openpilot `master` at `be1122d0c` (2026-12-23, 1.0.1-dev). `release-tizi` is not needed: master runs on the 3X, targets
@@ -21,7 +16,28 @@ stronger braking and for keeping the radar on. panda's firmware takes its safety
 upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openpilot/selfdrive/ui/whiskers` and
 `openpilot/tools/whiskers`; upstream files carry small hooks marked "WhiskersPilot".
 
-## The archive in WhiskersCloud, 2026-12-28 (branch `whiskerspilot-cloudarchive`, not merged, live)
+## Installed on 2026-12-29, for the second day of driving
+
+`80384ce00` is on the 3X and on `whiskerspilot`: the stops, curves and speed work of `whiskerspilot-longfix`, the lane guard of `whiskerspilot-latfix`, `whiskerspilot-maps`, and
+the start screen, chimes, pipeline and cloud archive. **It has not driven yet.** Before and after, from recordings: [APPROACH.md](docs/whiskerspilot/APPROACH.md#before-and-after).
+**[RELEASE-MANIFEST.md](docs/whiskerspilot/RELEASE-MANIFEST.md)** has every branch with its state, its evidence and what is missing.
+
+- **Stops:** 13 of 13 complete on the video of two drives, 5 before; hardest braking 1.9 m/s² instead of 4.0. The car now also stops at the map's stop signs.
+- **Braking for nothing:** one per 13 minutes instead of 7 on that video; by a second method 1 in 91 minutes instead of 2.
+- **Below the set speed on clear road:** better, not gone. More than 4 mph too slow on 13.3% instead of 16.5%, by the second method on 8.2% instead of 19.2%.
+- **Lane:** over a line for 1.0 s instead of 7.6 in 47.5 miles, by the second method. [LANE-GUARD.md](docs/whiskerspilot/LANE-GUARD.md).
+- **On the 3X, parked:** built, started twice, no warning. The whole map of New England is on it (490 MB), found the road in 118 of 118 looks, and holds two four-way stops that no
+  list has; those are private and not in this repository. Full load for 30 s: driving model 44.9 ms, no picture missed; 51 of 577 screen frames took over 55 ms, 67 at most.
+- **Mapbox** is first for routes and search since then, because it measured better at lanes and in rush hour. The free router behind it answered on the 3X too.
+- **Checks:** cloud run 52459188412 on this driving code (all simulated drives, opendbc's tests), and after two fixes in tests and lint 52463126302 on the commit after it: everything
+  passes but the process replay, whose differences are the lane guard on the Sonata and Ease Off When Steering Is at Its Limit on the Mazda.
+
+**Updates are held:** the 3X was installed by commit, so it doesn't follow `whiskerspilot` until the next `device.py deploy`. **Way back:** `device.py --host <address> rollback` brings
+`3e827024e`. The settings from before are saved on the PC (`device.py settings list`).
+
+**Next:** the 0.6 s that the 3X's position is old ([APPROACH.md](docs/whiskerspilot/APPROACH.md#the-map)), pushes before bends, and what the second day shows.
+
+## The archive in WhiskersCloud, 2026-12-28 (live)
 
 [ARCHIVE.md](docs/whiskerspilot/ARCHIVE.md): WhiskersCloud has an Archive tab that plays the drives on the PC's 2 TB disk while the PC is on, and says so when it isn't.
 
@@ -29,7 +45,7 @@ upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openp
 - Tested with made-up drives in Chrome, as a phone's Home Screen and as a computer. Not on an iPhone.
 - The originals of the longest drive (16.7 GB) are only on the 3X. The archive gets them when it is parked at home on Wi-Fi.
 
-## The pipeline, 2026-12-28 (branch `whiskerspilot-pipeline`, not merged)
+## The pipeline, 2026-12-28
 
 [PIPELINE.md](docs/whiskerspilot/PIPELINE.md): real drives become searchable facts whatever the settings, drives that come back are learned without a destination,
 an archive for the 2 TB disk, checks on the Oracle server instead of GitHub Actions, agent tasks with a budget, and a ranked list of what to fix.
@@ -62,8 +78,8 @@ not told. Checked with unit tests and recordings of three drives; the 3X has not
 
 From the logs of the first drives (53 miles, 86 minutes engaged, in rain): stops came late and hard, the car rolled through stop signs, took curves fast and followed
 closely. One rule in the planner now owns all of it: a complete stop that waits for the gas pedal, braking when the model first plans to slow down, slower
-curves and more room behind cars, on by default; keeping up speed on clear road, off. **The rule itself has not driven yet.** Causes, numbers and what to try in which
-order: [APPROACH.md](docs/whiskerspilot/APPROACH.md).
+curves and more room behind cars, on by default; keeping up speed on clear road, off at first and on since 2026-12-29. **The rule itself has not driven yet.** Causes, numbers and what to try in which
+order: [APPROACH.md](docs/whiskerspilot/APPROACH.md). What follows is about the first version.
 
 Checked off the car, first on the parked 3X (a sealed copy next to the real install), then on a laptop's Linux together with the branch `whiskerspilot-latfix`,
 merged there only:
@@ -84,7 +100,7 @@ merged there only:
 - **Stopped-car scorecard:** 37 of 192 results better, none worse. **Screens:** 371 pictures, no layout problem; the five switches were looked at.
 - **Types:** 24 new findings of `ty` in this branch's tests, one in `sim_drive.py` like the line above it. None in what drives the car.
 
-**Not yet:** a drive. Merging is one conflict with `whiskerspilot-latfix`, the set `gentler` in `test_features.py`: keep both lists.
+**Not yet:** a drive.
 
 
 ## New on 2026-12-24
@@ -209,8 +225,8 @@ FrogPilot, StarPilot, CarrotPilot). sunnypilot, BluePilot, dragonpilot and IQ.Pi
 
 ## Known limits
 
-- The complete stop only completes stops that the driving model plans. It doesn't look for signs or lights, and can miss one.
-- With its default settings WhiskersPilot still drives slower than the set speed where the model does. Keep Up Speed is for that, and is off until it was tried.
+- The car stops where the driving model plans to and at the stop signs that the map has. The map doesn't have all of them, and never the color of a light: it can miss one.
+- WhiskersPilot still drives slower than the set speed where the model does, less often than before. Keep Up Speed works only where the map file knows the road.
 - The tight turn warning goes by the map: a turn without one can still be too tight, and the lines of parking lots and driveways are often missing.
 - The k-model does not know a route is wrong. Bad directions, new one-way streets or closed roads are the driver's to catch.
 - WhiskersPilot can't see which lanes are for oncoming traffic. Without a nudge it goes left only where the map or the route shows a one-way

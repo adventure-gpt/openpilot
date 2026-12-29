@@ -1,17 +1,23 @@
 # Stops, curves, cars ahead and steady speed
 
 Settings, Whiskers, Driving. One rule, `openpilot/whiskers/approach.py`, owns everything the car slows down for, with a switch for each part. Only for
-Hyundai with WhiskersPilot's gas and brake. **Not driven yet:** all numbers below are from the logs of the first drives and from simulation.
+Hyundai with WhiskersPilot's gas and brake. **This version hasn't been driven yet:** the numbers below are from the recordings of the first drives, from the real
+driving model on their video, and from simulation.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Complete Stop, Then Wait for You | on | Makes a planned stop a full one, and holds the car until you press the gas |
+| Complete Stop, Then Wait for You | on | Makes a planned stop a full one, stops at the map's stop signs, and holds the car until you press the gas |
 | Brake Earlier and Evenly | on | Starts to slow down when the driving model first plans to, at an even pace |
 | Slow Down for Curves | on | Slows down before bends that the camera sees, with or without a route |
 | More Room Behind Cars | on | 0.35 s more to the car ahead, and slower ones are approached earlier |
-| Keep Up Speed | on | On clear road, speeds up gently when the model is content with less than the set speed. Only where the map knows the next 10 s of road |
+| Keep Up Speed | on | On clear road that the map knows, speeds up gently when the model is content with less than the set speed |
+| Fewer False Slowdowns | on | Light braking for something far away that neither the map nor the camera explains is only a lift of the foot for the first two seconds |
+| Ease Down to the Set Speed | on | Coasts when you lower the set speed or let go of the gas above it |
+| Learn Stop Signs (Navigation) | on | Two full stops at a crossing that the map only guesses about make it a stop sign |
+| Why It Slows Down | on | The screen names the reason |
 
-Changes count from the next drive.
+Changes count from the next drive. **Keep Up Speed, Fewer False Slowdowns and the stops at mapped signs need the map details file** ([MAP-DETAILS.md](MAP-DETAILS.md)).
+Without it they do nothing, and the rest is slower on open road than the version before.
 
 ## What went wrong on the first drives
 
@@ -30,59 +36,84 @@ Changes count from the next drive.
 
 ## What the rule does
 
-**It can only slow the car down**, apart from Keep Up Speed. It works on the finished plan, after openpilot has taken the lowest of model, cruise and lead,
-so what it asks for counts whichever of them is in charge. At most 2.5 m/s²; more stays with the planner and Stronger Emergency Braking. The braking comes at
+**It can only slow the car down**, apart from the three parts at the end of this list. It works on the finished plan, after openpilot has taken the lowest of model, cruise and
+lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s²; more stays with the planner and Stronger Emergency Braking. The braking comes at
 1.5 m/s³ and goes at 2. Nothing starts on one picture: six in a row have to agree, and the mildest counts.
 
-- **Even braking** starts when an even slowdown to what the model plans takes 0.6 m/s², and lasts until it takes less than 0.3.
+- **Even braking** starts when an even slowdown to what the model plans takes 0.6 m/s², and lasts until it takes less than 0.3. Where the map knows the road and has no reason
+  there, and nobody is ahead, only a slowdown that the model has planned for 4 s counts in full.
+- **A stop sign on the map** that faces you is stopped at whether or not the model has seen it: from where an even stop takes 1 m/s², to 2 m before the map's line. Told so
+  late that it would take more than 3.2, it is left to the model. The gas pedal dismisses that sign. Where the road ends without a sign the car comes down to 11 mph. Where the
+  look of the roads says that there should be a sign, but no list has one, it only lifts off.
 - **A stop** is a plan that comes down to 2 m/s (4.5 mph) or less within 45 m, or to 4.5 m/s at a stop sign on the map. It is called off above 3 m/s when the
   model wants to go on for half a second, as when a light turns green. Slower than that, the car stops first.
 - **The hold** begins below 0.3 m/s. The screen says "Stopped: Press the Gas to Go". Only the gas releases it; the same line doesn't stop the car again for
   12 m. Braking or canceling turns WhiskersPilot off as always.
 - **Behind another car there is no hold**, so stop-and-go traffic works as before. A standing car that the camera loses counts for 3 s more. When it has gone and
   you come up to the line yourself, that is a stop of your own.
-- **Curves** are taken at 1.9 m/s² sideways when they are near, and at 1.4 as planned 4 s ahead, because the plan straightens them. At most 1.5 m/s² of braking.
-- **Cars ahead**: 1.8 s instead of 1.45 with Standard, in the lead planner and here. The speed of the car ahead is checked against how fast the gap shrinks.
-- **Keep Up Speed** raises only the model's request, by at most 0.4 m/s². It never passes the set speed and never overrules cruise or the lead planner. Any reason
-  to be slow turns it off: a car or a hint of one, a stop, a curve, a turn within 200 m, a stop line on the map, your signal, hand or foot, or a plan that slows
-  down. It fades the more the model objects, so the car settles instead of surging.
+- **Curves** are taken at 1.9 m/s² sideways. With a map the bend is the geometric mean of the model's, which is too straight, and the map's, which is too tight: over 62 bends
+  that was right on average from 2 to 6 s ahead. Without one the model's own counts, at 1.4 when it is 4 s away. At most 1.5 m/s² of braking, 0.7 far away, and less when the
+  car is only a little too fast. The slope of the road here counts for the next second, not for a bend farther on.
+- **Cars ahead**: 1.8 s instead of 1.45 with Standard, in the lead planner and here. The speed of the car ahead is checked against how fast the gap shrinks. For the extra
+  room alone it brakes with 0.7 m/s² at most.
+- **Keep Up Speed** raises only the model's request, by at most 0.4 m/s². It never passes the set speed and never overrules cruise or the lead planner. **It does nothing unless
+  the map knows the next 10 s of road.** Any reason to be slow turns it off: a car or a hint of one, a stop, a curve, a turn within 200 m, a sign, light, yield or crossing that
+  the car would have to slow down for, your signal, hand or foot, or a plan that slows down. It fades the more the model objects, so the car settles instead of surging.
+- **Fewer False Slowdowns** also raises only the model's request, to −0.2 m/s², for 1.5 to 2.5 s, and never one below −1.0 or one for something near.
+- **Ease Down to the Set Speed** makes the cruise part gentler, 0.15 m/s² for each m/s too fast.
 
-## Before and after, on the logs of those drives
+## Before and after
 
-| 15 places where the car came near a stop, medians | Before | With the default settings |
+`3e827024e`, which drove on 2026-12-28, against `80384ce00`, which is installed since 2026-12-29. **Neither column is a drive with the new version.**
+
+**1. The real driving model on the video of two drives,** 25 miles, about 50 minutes. The virtual car goes at its own speed, sees each picture from where it is, and brakes as
+measured on this Sonata, hills included. Cars ahead are the recorded ones.
+
+| | Before | Now |
 |---|---|---|
-| Braking starts, before the line | 71 m | 106 m |
-| Hardest braking | 2.4 m/s² | 1.6 m/s² |
-| Speed 50 m and 25 m before the line | 25 and 20 mph | 21 and 15 mph |
-| Stops completely and waits for the gas | 0 (8 never came below 1 mph) | 14. The 15th was a van that turned off: not stopping was right |
+| Complete stops, of 13 where the driver came to a stop or nearly | 5 | **13** |
+| Hardest braking | 4.0 m/s² | 1.9 m/s² |
+| Braking with more than 1.5 m/s² | 32 s | 15 s |
+| Braking for nothing (0.5 m/s² or more) | 7, one per 7 min | 4, one per 13 min |
+| More than 2.5 m/s² sideways | 34 s | 16 s |
+| Clear road more than 4 mph under the set speed | 16.5% | 13.3% |
+| Clear road more than 7 mph under it | 8.2% | 7.9% |
 
-| Three whole drives, 77 minutes | Before | Default settings | With Keep Up Speed too |
-|---|---|---|---|
-| More than 2.4 m/s² sideways | 34 s | 21 s | 22 s |
-| Most sideways | 4.0 m/s² | 3.1 m/s² | 3.0 m/s² |
-| More than 4 mph under the set speed | 838 s | **952 s** | 492 s |
+Two more places where the driver slowed to a walk are left out: turns that they made by hand, without a route. At twelve of the 13 the car stands from 11 m before to 3 m past
+where theirs was slowest, at one 10 m past: a junction without a stop sign on the map, where the driver had taken over.
 
-This table is from the first version, when Keep Up Speed was off by default. **Without it, the other settings don't cure driving below the set speed.** They make it a
-little worse, because curves and stops begin earlier. Keep Up Speed is the part that helps. It has been on since 2026-12-29, see below.
+**2. A second check with its own method,** by another session (branch `whiskerspilot-premium-audit`), 47.5 miles of four drives, the recorded plans at the car's own speed: more than
+4 mph too slow on 8.2% of clear road instead of 19.2%, more than 7 mph on 2.1% instead of 7.7%. All 16 stops with nobody ahead complete, instead of 3; hardest 2.3 m/s² instead
+of 3.2. Braking for nothing: 1 in 91 minutes instead of 2. Without the map file it is 13, and 22% of the clear road is too slow.
 
-The model can't be asked again what it would do at another speed, so this is an estimate: good for when the braking starts and how hard it gets, not for the
-last meter.
+**3. What the driver felt on the first drives:** 9 brakings without a reason in 43 engaged minutes, one per 4.8. Given the same recordings, the rule itself begins 2 slowdowns
+without a reason in the minutes engaged; its first version began 10.
 
-Looked at in the road camera's pictures: every place where the plan came down to 2 m/s or less, about 20, was a red light, a stop sign, or the end of a
-road or parking lot. None was a false stop. That is one afternoon on a few roads.
+**The two methods don't agree on how much is still too slow, 8% or 13%. Both say that it isn't gone.** What is left is mostly the model asking for a little less than nothing for a
+long time. Holding the speed against that was tried and taken out again: at stop signs that the map doesn't have, the car then braked later, and one complete stop became a roll at
+5 mph. Such light requests are also how the model begins to slow down for a sign that it only half sees.
 
-**What it gets wrong**, from all four drives (82 minutes engaged), with [approach_check.py](#after-a-drive):
+**Keep Up Speed** was off at first, because it pushed for 32 minutes and in 37 s of them braking came within 10 s. Now, on three drives with 43 engaged minutes, it pushes for 4 minutes,
+and in 5 s of those a slowdown follows. The second check still found three places where it added 4 to 7 mph before a bend and then braked with 0.6 to 1.2 m/s².
 
-- It would have slowed down 110 times, and 25 times for nothing: about every three minutes, by 0.4 to 1.4 m/s² at its hardest. 15 of the 25 were bends that turned
-  out easier than planned. In the three others that were looked at, the model did plan to slow down or stop, about 80 to 110 m ahead, and dropped it after 1 to 5 seconds.
-  Waiting longer before believing the model removed few of these and made the real slowdowns later.
-- Six stops with nobody ahead began with the driver's foot before the rule had settled on a stop. At five of them it was slowing down by then, 20 to 109 m before the
-  line. At the sixth, **84 m before a stop at 39 mph, the model didn't plan to stop yet.** Nothing here can brake for a stop that the model doesn't see.
+## What it can still miss
+
+- **A stop sign that neither the map nor the driving model knows.** With the sign taken out of the map at three ordinary stops, the car crossed the line of two at 4 and
+  12 mph and stood 5 m past the third. Two real four-way stops of the first drives were missing in every list: it would have rolled through one and passed the other at 30 mph. They are
+  added in the file on the 3X only, not in this repository.
+- **A light.** The map has most of them but never their color. The model has to see red.
+- **A bend that both draw too wide.**
+
+**Be ready to brake at every sign and light.**
 
 ## What was checked, and what wasn't
 
+These are from the first version, unless they say otherwise. The changes since then went through the cloud's tests, its simulated drives and the two comparisons above.
+
 - **Off means off.** All recorded driving with WhiskersPilot (125 minutes, 84 engaged, 150,174 frames of the driving model) went through the real planner, in the version
   before this and in this one with its switches off: not one frame differs.
+- **On the 3X, 2026-12-29, parked:** `80384ce00` built, started twice and ran without a warning. The map reader found the road in 118 of 118 looks on recorded positions, the
+  planner takes 5.6 ms of its 50, and with everything running for 30 s the driving model took 44.9 ms and missed no picture.
 - **On, it only slows down.** Over the same frames, with Keep Up Speed off, the rule never gave more than the planner handed it, no hold began above 0.3 m/s, and it never
   failed. The plan can still be higher than without the rule for a moment after a slowdown: the planner remembers that it slowed down and picks up speed again, never
   above the set speed.
@@ -97,36 +128,18 @@ road or parking lot. None was a false stop. That is one afternoon on a few roads
 - Other cars: process replay on 16 recorded ones shows no change by this.
 - **Nothing here is a drive.** The tables above are estimates from recordings, where the car didn't obey the rule.
 
-## Keep Up Speed needs the map
-
-It is the only part that drives faster than the model wants. In its first version it would have pushed for 32 minutes on these drives, and in 37 s of that a
-slowdown or the driver's brake came within 10 s, with nothing in the model's plan yet. So it was off by default. It now acts only where the map knows the next
-10 s of road and shows nothing there that may stop you, and it is on.
-
-47.5 recorded miles, driven again by calculation (an estimate, not a drive), clear road driven more than 4 mph too slow:
-
-| | |
-|---|---|
-| The version before (3e827024e) | 19.2 % |
-| This one (80384ce00) with the map's details file | 8.3 % |
-| This one without that file | 22.0 % |
-
-**Without the details file this version is slower than the one before.** Check on the 3X that `whiskersMapInfo.reach` is above 0 on a road.
-
 ## The map
 
-Stop signs and lights from the map need a details file on the 3X ([MAP-DETAILS.md](MAP-DETAILS.md)); on 2026-12-28 there was none, since
-2026-12-29 New England's is there. Without it, Keep Up Speed doesn't act, and the car depends on the driving model alone at stop signs: in the calculation it then
-crossed the line at 9 and 12 mph at two of three ordinary ones. With it, a stop sign makes a slow roll a stop.
-
-For the area you drive in, on the PC, from an extract of OpenStreetMap that covers it:
+Stop signs, lights and the reach of the road need a details file on the 3X ([MAP-DETAILS.md](MAP-DETAILS.md)). Since 2026-12-29 there is one for all of New England,
+`newengland.details.sqlite`, 490 MB. `map_details.py` makes one for another area, and `maps.py install` sends it:
 
 ```
 python openpilot/tools/whiskers/map_details.py area.osm.pbf --center <latitude>,<longitude> --radius-km 60 --out home.details.sqlite
 python openpilot/tools/whiskers/maps.py install home.details.sqlite --host <3X address>
 ```
 
-Two whole states had taken over 3 GB of memory when the build was stopped, unfinished; a part needs much less.
+**The 3X's position is about 0.6 s old when it arrives** (measured by the second check on three drives), and nothing accounts for it yet: a line is told about 10 m too far away at
+37 mph, and comes right only as the car slows down. So at a mapped sign the braking gets firmer toward the end than it should: 2.3 m/s² at one, where 1.6 would do. That is next.
 
 ## After a drive
 
@@ -151,5 +164,3 @@ python openpilot/tools/whiskers/approach_check.py /data/media/0/realdata/<drive>
 4. Slow traffic: no hold behind a car, and no "Press the Gas" in the middle of a queue.
 5. Whether the braking feels early or too early, and curves right or too slow.
 6. In good light and dry weather, how often it stops for nothing.
-
-**It can miss a stop sign or a light.** It makes complete what the model plans; it doesn't look for signs. Be ready to brake at every one.

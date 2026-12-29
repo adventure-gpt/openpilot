@@ -14,6 +14,7 @@ What is in this version, how it was checked and what is open, as of 06:50 UTC. *
 | On the 3X | Since 06:38 UTC, installed by the longfix session. Read back from the 3X by a second session: this commit, no changed files, healthy, updates held |
 | CI | [52460394457](https://github.com/adventure-gpt/openpilot/actions/runs/52460394457): build, lint, unit tests, opendbc with safety and mutation, process replay, 12 simulated drives green. Two jobs red, both explained below |
 | Map file | New England's details file, with two stop signs added by hand that OpenStreetMap doesn't have. They are private and not in this repository. Every row of its table of signs and lights equals the checked copy |
+| Mapbox | Set up on the 3X since 06:45 UTC: first for routes, search and traffic, with the free router behind it. While navigating, the position goes to Mapbox |
 | Way back | `python openpilot/tools/whiskers/device.py rollback` brings `3e827024e`, the version before |
 
 The two red jobs:
@@ -26,19 +27,29 @@ The two red jobs:
 
 All on by default, each with a switch in Settings, Whiskers, Driving. With all of them off, 16 recorded cars drive exactly as upstream (process replay).
 
-| Setting | State | What was seen off the road |
-|---|---|---|
-| Complete Stop, Then Wait for You | Yellow | 20 of 20 complete stops instead of 5. Too good to be true: the recorded plans contain the driver's own braking |
-| Brake Earlier and Evenly | Yellow | Hardest braking at a stop with nobody ahead 2.3 m/s² instead of 3.2 |
-| Slow Down for Curves | Yellow | Simulated curves pass. Some mild bends 4 to 11 mph slower than before |
-| More Room Behind Cars | Yellow | Simulated following and stopping pass |
-| Keep Up Speed | Yellow | Clear road more than 4 mph too slow: 8.3 % instead of 19.2 %. **Needs the map file: without it 22.0 %** |
-| Fewer False Slowdowns | Yellow | Brakings for nothing: 3 instead of 2 |
-| Ease Down to the Set Speed | Yellow | Unit tests and recorded drives |
-| Stay Between the Lines | Yellow | Over a lane line for 1.0 s instead of 7.6 s |
+| Setting | State |
+|---|---|
+| Complete Stop, Then Wait for You | Yellow |
+| Brake Earlier and Evenly | Yellow |
+| Slow Down for Curves | Yellow. Some mild bends 4 to 11 mph slower than before |
+| More Room Behind Cars | Yellow |
+| Keep Up Speed | Yellow. **Needs the map file** |
+| Fewer False Slowdowns | Yellow. Needs the map file |
+| Ease Down to the Set Speed | Yellow |
+| Stay Between the Lines | Yellow. Not in turns at junctions |
 
-The numbers are from 47.5 recorded miles, driven again by calculation. They are estimates, not a drive. In that calculation mapped lines were told up to 15 m too far, more
-than the car does, for both versions alike; the table is being repeated without that error.
+Two sessions measured the version before (`3e827024e`) against this one, each with its own method. **Both are calculations with recordings, not a drive.**
+
+| | longfix: the driving model on the video, 25 miles | premium-audit: the recorded plans, 47.5 miles |
+|---|---|---|
+| Complete stops | 5 of 13, now 13 of 13 | 3 of 16, now 16 of 16. The recorded plans contain the driver's own braking, which makes this too good |
+| Hardest braking | 4.0, now 1.9 m/s² | 3.2, now 2.3 m/s² |
+| Braking for nothing | 7, now 4 | 2, now 1 |
+| Clear road more than 4 mph too slow | 16.5 %, now **13.3 %** | 19.2 %, now 8.2 % |
+| Over a lane line | not measured | 7.6 s, now 1.0 s |
+| Without the map file | not measured | 22 % too slow, 13 brakings for nothing: worse than before |
+
+They don't agree on how much is still too slow. Both say that it isn't gone.
 
 Left out on purpose: longfix `1a2f90181` (hold the speed against light requests). With the driving model in the loop it braked later at all three stops whose sign was taken out of
 the map, and made a roll of one complete stop.
@@ -58,7 +69,7 @@ the map, and made a roll of one complete stop.
 
 | Branch | State | Commit | Evidence, and what is missing |
 |---|---|---|---|
-| longfix | Yellow | `a04249771` | In the car. Not driven |
+| longfix | Yellow | `2a6ba1f5d` | In the car (`a04249771`; after it only guides and comments). Not driven |
 | latfix | Yellow | `ff8efd7aa` | In the car. Not driven; junctions unproven |
 | maps | Yellow | `919924a32` | In the car. New Hampshire, Maine, Connecticut and Rhode Island have no official lists of stop signs |
 | startscreen | Yellow | `fbdce1b08` | In the car. Nobody has looked at it on the 3X itself |
