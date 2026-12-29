@@ -1,6 +1,6 @@
 # Release manifest, 2026-12-29
 
-What is in this version, how it was checked and what is open, as of 18:50 UTC. **What is in the car now is `70238cbd3`, not driven yet.** The drives before it: [the first](#the-first-drive-measured), three on `f4595ebf1`, and a short one on `fb8da624c` that is not measured yet.
+What is in this version, how it was checked and what is open, as of 18:50 UTC. **What is in the car now is `70238cbd3`, not driven yet.** The drives before it: [the first](#the-first-drive-measured), three on `f4595ebf1`, and a short one on `fb8da624c`: 13 minutes, no swing, no alerts of a fault, no stop sign finished without the driver, too slow for 15% of the time on a clear road.
 
 - Green: done, and checked as far as it matters.
 - Yellow: in use, but something can only be seen on the road, on the 3X or on a real iPhone.
@@ -34,8 +34,9 @@ braked by foot six times at 30 to 53 mph. The control program took 19 to 25% of 
 The third drive, 34 minutes and 15.8 miles: four stops complete without the driver's foot, one finished by foot. Keep Right steered for 39 s, at most 0.18 m/s², without a swing; at least 0.40 m of room to the right.
 Twice the car ahead slowed hard and WhiskersPilot asked for no braking yet when the driver braked, at 39 and at 51 mph; **not solved: calculated from the recording, `70238cbd3` brakes
 just as late there.** The camera notices for 2 to 4 s too late that a car far ahead is slow. How fast the gap shrinks
-doesn't settle it: on six drives it overstated the difference, and braking for it would have added about as many needless brakings as it caught real ones. So this stays a limit. Being tried in
-`whiskerspilot-longfix`: braking that builds up faster once the camera is sure. More than 4 mph too slow for
+doesn't settle it: on six drives it overstated the difference, and braking for it would have added about as many needless brakings as it caught real ones. Faster building up of the
+braking didn't help either. The Sonata's own camera had both cars as slow 4.5 and 1.5 s before the driver braked (radard replayed with that setting on, off by default). Not proven yet: it switches back and forth
+between the two cameras, and needless braking isn't checked. More than 4 mph too slow for
 19% of the time on a clear road. The control program took 21 to 26% of a core, no process missing, no dropped frames.
 
 | | |
