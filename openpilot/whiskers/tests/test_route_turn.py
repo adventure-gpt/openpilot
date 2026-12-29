@@ -240,7 +240,7 @@ class TestTurnDesire(OpenpilotTestCase):
         drive.x += drive.v * DT_MDL
         drive.frame += 1
       assert (int(log.LaneChangeState.preLaneChange) in states) == (not param), (param, states)
-    drive = Drive(at=400.0, signal=390.0, speed=11.0)
+    drive = Drive(at=400.0, signal=390.0, speed=11.0)          # more than 12 s and 200 m
     desire = TurnDesire(Params())
     for _ in range(40):
       drive.messages()

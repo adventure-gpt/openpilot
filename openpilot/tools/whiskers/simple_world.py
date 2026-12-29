@@ -251,7 +251,8 @@ class SimpleWorld(World):
       if asked != "none" and self.asked_at is None:
         self.asked_at, self.asked_side = now, asked
       # a driver takes a moment to react, then taps the stalk
-      return self.asked_side if self.asked_at is not None and 1.0 < now - self.asked_at < 4.0 else ""
+      if self.asked_at is not None and 1.0 < now - self.asked_at < 4.0:
+        return self.asked_side
     return next((side for start, end, side in self.signals if start <= t < end), "")
 
   def _send_route(self, distance: float) -> None:

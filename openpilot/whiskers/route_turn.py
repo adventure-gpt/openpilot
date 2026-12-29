@@ -83,6 +83,8 @@ HOLDS = (0.6, 1.9)       # m/s^2, not less and not more
 # telling the model
 TELL_DISTANCE = 60.0     # m before the turn. In simulated turns 25 and 40 were too late, and with 80 it turned too early
 TELL_SPEED = 13.5        # m/s; faster, the car isn't going to make it
+SIGNAL_SECONDS = 12.0     # the driver's signal this close to a turn that way is for the turn, and not for a lane change
+SIGNAL_DISTANCE = 200.0  # m
 CLEAR = (30.0, 15.0)     # m before the turn's start and after its end in which a light or a sign belongs to it
 STOPS = 2.5              # m/s; a path that is slower than this before the corner is one that stops
 STOOD = 0.3              # m/s
@@ -302,7 +304,7 @@ class TurnDesire:
   def for_turn(self, CS) -> bool:
     """Whether the turn signal is for the route's turn, and not for a lane change."""
     turn = self.next.turn
-    return bool(self.on and turn is not None and signal_side(CS) == turn.side and turn.start < max(TELL_DISTANCE, 5.0 * CS.vEgo))
+    return bool(self.on and turn is not None and signal_side(CS) == turn.side and turn.start < max(SIGNAL_DISTANCE, SIGNAL_SECONDS * CS.vEgo))
 
 
 class NoSignal:

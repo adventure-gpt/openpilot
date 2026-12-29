@@ -7,7 +7,8 @@ seconds. Twice it would have been, and there the alert still comes.
 
 * Where that line isn't seen, the model's own path takes its place: the car has to get OFF_PATH away from it within a second.
 * Below 22 mph openpilot never looks, and a corner can be too tight for the steering motor there. When it has given its most for SLOW_SECONDS and the car
-  still turns much less than the model asks, the alert comes too, because then the turn won't work without a hand.
+  still turns much less than the model asks, the alert comes too, because then the turn won't work without a hand. On eight recorded drives that is once,
+  half a second before the driver took the wheel.
 * If anything here fails, the alert is openpilot's own for the rest of the drive.
 """
 from __future__ import annotations
@@ -26,9 +27,10 @@ HALF_WIDTH = 0.93       # m, the Sonata's
 LINE_SEEN = 0.4         # the model's certainty of a line
 OFF_PATH = 0.5          # m, after a second
 SLOW = (1.5, 10.0)      # m/s; faster it is openpilot's rule and this one
-SLOW_SECONDS = 1.0
+SLOW_SECONDS = 0.6
+ASKED = 0.012            # 1/m, at least: unwinding the wheel after a turn is no turn
 AT_MOST = 0.97          # of the usual most torque
-SHORT_OF = (0.02, 0.25)  # 1/m that the car turns less than asked, and the share of it
+SHORT_OF = (0.008, 0.2)  # 1/m that the car turns less than asked, and the share of it
 
 
 def off_path(model, curvature: float) -> float:
@@ -81,7 +83,8 @@ class RunsWide:
     try:
       asked = model.action.desiredCurvature
       short = (asked - curvature) * (1.0 if asked > 0 else -1.0)
-      missing = steering and SLOW[0] < v_ego < SLOW[1] and abs(output) >= AT_MOST and short > max(SHORT_OF[0], SHORT_OF[1] * abs(asked))
+      missing = (steering and SLOW[0] < v_ego < SLOW[1] and abs(output) >= AT_MOST and abs(asked) > ASKED and
+                 short > max(SHORT_OF[0], SHORT_OF[1] * abs(asked)))
       self.slow = self.slow + DT_CTRL if missing else 0.0
       return self.slow >= SLOW_SECONDS
     except Exception:

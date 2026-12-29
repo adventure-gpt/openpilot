@@ -45,8 +45,8 @@ cars, bicycles or people.** On a left turn across traffic, signal only once the 
 | Left turn lane, red light | Stops | Stops | Stops, not told |
 | Two with cars standing ahead | Stops | | Stops, not told |
 
-**The turn signal.** Within 60 m or 5 seconds of a turn of the route, your signal that way no longer starts a lane change. On one turn of 2026-12-29 it had, and the car waited for a
-nudge into the next lane instead of turning.
+**The turn signal.** Within 200 m or 12 seconds of a turn of the route, your signal that way no longer starts a lane change. At four turns of 2026-12-29 it had, and the car waited for a
+nudge into the next lane instead of turning. To get into a turn lane that close to the turn, steer there yourself. Lane changes for the route, if they are on, still come first.
 
 ## Tight bends
 
@@ -72,7 +72,8 @@ openpilot shows it as soon as the steering gives all it has and the car turns a 
 times. Twice the car never came nearer than 34 cm to the line outside. Now it also waits until the car would be over that line in 0.7 s, or, where no line is seen, half a meter
 off the model's path in one second. Those two stay silent, and the two where 6 and 12 cm were left still come. It is also gone after 1 s instead of 2.
 
-New is that it comes at a corner below 22 mph, where openpilot never looked: when the steering has given its most for a second and the car still turns much less than asked.
+New is that it comes at a corner below 22 mph, where openpilot never looked: when the steering has given its most for 0.6 s and the car still turns much less than asked. On eight
+recorded drives that is once, half a second before the driver took the wheel there. "You Steer" is no longer hidden behind "Steer Left to Start Lane Change" at such a turn.
 
 ## In the car
 

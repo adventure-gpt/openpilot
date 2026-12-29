@@ -205,7 +205,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   test_steps: list[tuple[float, str]] = []  # of the one-stop brake test: (seconds, step)
   test_braked, model_warned = 0.0, 0
   kept_right: list[float] = []  # m/s^2
-  corner: dict = {"frames": 0, "hardest": 0.0, "why": [], "model_turns": 0.0}
+  corner: dict = {"frames": 0, "hardest": 0.0, "why": [], "speed_after": None, "model_turns": 0.0}
   map_curve: dict = {"frames": 0, "hardest": 0.0, "why": []}
   known: dict = {"curve_frames": 0, "stop_frames": 0, "hardest": 0.0, "why": [], "stopped_before_line_m": None, "on_a_known_road": 0.0}
   known_frames = memory_frames = 0
@@ -239,7 +239,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
         approach.update([str(plan.approach.reason)] * (plan.approach.reason not in ("", "nothing")) + ["held"] * plan.approach.holding)
         if plan.slowedBy == 'routeTurn':
           corner["frames"] += 1
-          corner["hardest"] = round(min(corner["hardest"], plan.accel), 2)
+          corner["hardest"], corner["speed_after"] = round(min(corner["hardest"], plan.accel), 2), round(sm['carState'].vEgo, 1)
         if plan.routeTurn.why and plan.routeTurn.why not in corner["why"]:
           corner["why"].append(str(plan.routeTurn.why))
         if plan.slowedBy == 'mapCurve':
