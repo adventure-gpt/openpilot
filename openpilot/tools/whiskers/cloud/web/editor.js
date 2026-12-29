@@ -486,7 +486,7 @@ async function editorPage(alive, source, name, query) {
 
   const recipe = (value = f) => ({...value, start: cut.start, end: cut.end, muted: cut.muted.map(([a, b]) => [a, b])});
   const address = (value = f) => base + "/cut/" + name + "/" + specOf(recipe(value)) + "/";
-  const picture = el("div", {class: "try"}, board.box), progress = el("div", {class: "progress", hidden: ""}), said = el("p", {class: "soft measured", role: "status"});
+  const picture = el("div", {class: "try"}, board.box), progress = el("div", {class: "progress", hidden: ""});
   const modes = ["Edit", "Result"].map((text, i) => el("button", {type: "button", "aria-pressed": String(!i), onclick: () => i ? forward() : back_()}, text));
 
   function back_() {
@@ -691,10 +691,11 @@ async function editorPage(alive, source, name, query) {
     return true;
   };
 
-  show(el("div", {class: "crumbs"}, el("a", {class: "back", href: from.drive + name}, icon("back"), "The drive"), el("div", {class: "heading"}, el("div", {}, el("h1", {}, "Make a video"),
+  const shown = el("div", {class: "segments", role: "group", "aria-label": "What is shown"}, modes);
+  show(el("div", {class: "crumbs"}, el("a", {class: "back", href: from.drive + name}, icon("back"), "The drive"), shown, el("div", {class: "heading"}, el("div", {}, el("h1", {}, "Make a video"),
     el("p", {class: "soft"}, [d.title, dated(d.time || d.added), source === "archive" ? "archive" : null].filter(Boolean).join(", "))))),
   el("div", {class: "bench editor"}, el("div", {class: "showing"},
-    el("div", {class: "between"}, el("div", {class: "segments", role: "group", "aria-label": "What is shown"}, modes), said), picture, progress, bench, line.box,
+    picture, progress, bench, line.box,
     el("div", {class: "under"}, tools, el("div", {class: "trim"}, el("label", {}, "Start", starts), el("label", {}, "End", ends), el("p", {}, "Length", lasts)))),
   el("div", {class: "editing"}, el("section", {class: "panel"}, el("h2", {}, "Format"), picks, more, parts.front, el("details", {class: "fold"}, el("summary", {}, "Size, quality and codec"), parts.rest)),
     panel("Sound", sound), form)));

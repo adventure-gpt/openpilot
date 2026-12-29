@@ -60,6 +60,7 @@ class Shares:
     self.path, self.folder = store.root / FILE, store.shares
     self.lock = threading.RLock()
     self.work = threading.Condition()
+    self.new = False  # something was asked for since run() looked the last time
     self.shares: dict = {i: s for i, s in read_json(self.path, {}).get("shares", {}).items() if isinstance(s, dict) and TOKEN.fullmatch(str(s.get("token")))}
     self.progress: dict = {}  # (id, number) -> {made, of, size, problem}
     self.limiters: dict = {}
@@ -146,6 +147,9 @@ class Shares:
     source, drive = fields.get("source"), check_drive(str(fields.get("drive")))
     if source not in ("cloud", "archive"):
       raise Refused(400, "Choose the cloud or the archive.")
+    if source == "archive" and drive not in self.desktop.names():
+      if not self.desktop.drives()["available"]:  # it may have come since somebody looked at the list
+        raise Refused(424, "Your PC isn't on, so there can't be a link to its drives right now.")
     if (source == "cloud" and not self.store.meta(drive)) or (source == "archive" and drive not in self.desktop.names()):
       raise Refused(404, "This drive isn't there anymore.")
     given = fields.get("videos")
@@ -270,11 +274,12 @@ class Shares:
 
   def go_on(self) -> None:
     with self.work:
+      self.new = True
       self.work.notify_all()
 
   def run(self, stop: threading.Event) -> None:
     while not stop.is_set():
-      left = False
+      left = self.new = False
       for name, share in list(self.shares.items()):
         if stop.is_set():
           return
@@ -284,7 +289,8 @@ class Shares:
           except Exception:  # one that can't be made must not keep the others
             sys.excepthook(*sys.exc_info())
       with self.work:
-        self.work.wait(20 if left else 300)
+        if not self.new:  # or a link that was made while another one's video was made would wait here
+          self.work.wait(20 if left else 300)
 
   def make(self, name: str, share: dict, stop: threading.Event) -> bool:
     """Whether there is something left to do later."""
