@@ -12,7 +12,7 @@ on:
     branches: [whiskerspilot-cloudaaa]
     paths: ['openpilot/tools/whiskers/cloud/**', 'openpilot/tools/whiskers/cloud_safari.py', '.github/workflows/cloud-safari.yml']
 concurrency:
-  group: cloud-safari-${{ github.ref }}-${{ inputs.safari }}
+  group: cloud-safari-${{ github.ref }}-${{ inputs.safari }}-${{ inputs.macs }}  # other kinds of Mac can be tried beside a run that waits
   cancel-in-progress: true
 permissions:
   contents: read
