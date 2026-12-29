@@ -26,6 +26,7 @@ The viewer, on a phone or computer, has these pages:
 - A drive: the player, see below; its track with a dot that moves along; a name and a note, if you give it one; every setting it was driven with; the
   drive report; which cameras are there, and in what form; downloads; **Keep** and **Delete**.
 - **Archive**: the drives on your PC's own disk, in full, while the PC is on: [ARCHIVE.md](ARCHIVE.md). The tab is there once that is set up.
+- **Share**: links to a part of a drive for people without an account, and your own video formats: [SHARE.md](SHARE.md).
 - **Status**: when the 3X was last heard from, what it has yet to send, its free space and version; whether the PC has all kept drives; how far the compressed
   copies are; what takes the room here; what happened lately; recently deleted drives, with **Restore**; the settings backups; and anything that is wrong.
 - **Account**: only from the internet, see below.
@@ -44,6 +45,8 @@ The viewer, on a phone or computer, has these pages:
   | Data saver | 526 or 640 wide | 0.16 GB road, 0.12 to 0.25 GB the others |
   | HD | 1280 wide | 0.4 to 1 GB |
   | Original | 1928 wide | 4.5 GB |
+
+  **Your formats** follow below these: several cameras in one video, other shapes and sizes, see [SHARE.md](SHARE.md). They are put together while you watch.
 
 - On the timeline: marks, where WhiskersPilot drove, and a small picture under the mouse or finger. Touching a mark starts three seconds before it.
 - **Save video** makes an MP4 of the whole drive or of the time around this moment, from any camera.
@@ -218,7 +221,7 @@ There are two doors, and neither opens with the other's key.
 **From the internet** (`public_host`, port 443, HTTPS only):
 
 - Tailscale takes the connection and hands it to `127.0.0.1:8322` on the server. No port of the server itself is open.
-- Without signing in there is the sign-in page with its artwork, and nothing else. Tokens aren't accepted, and there is no upload.
+- Without signing in there is the sign-in page with its artwork, and what you made a link to, for whoever has that link ([SHARE.md](SHARE.md)). Nothing else. Tokens aren't accepted, and there is no upload.
 - The password is stored as a salted scrypt hash. Five wrong ones from one place, and it waits a minute, then two, up to an hour. After 50 wrong ones an hour
   from everywhere, passwords wait for everyone; passkeys go on working, so nobody can lock you out by guessing.
 - Passkeys (WebAuthn) have to recognize you, not only be touched. The server has only their public keys. Each challenge counts once, for five minutes.
@@ -261,7 +264,7 @@ the server's Python 3.8. On 2026-12-24 a real Chrome, at phone size and with a v
 entrance: wrong password, password, list, picture, video, download, adding, using, renaming and removing a passkey. No real phone's passkey has been tried
 yet. `rollback` and `deploy` were run on the live server too.
 
-The video: `test_cloud_media.py` takes the pieces apart again and compares every picture; `test_cloud_retention.py` goes through the order above, Keep, the
+The video: `test_cloud_media.py` takes the pieces apart again and compares every picture; `test_cloud_cut.py` and `test_cloud_share.py` do that with formats and links, see [SHARE.md](SHARE.md); `test_cloud_retention.py` goes through the order above, Keep, the
 PC's side with broken connections and damaged files, and Restore. `cloud_safari.py` plays a made-up drive in Apple's own player on GitHub's Macs.
 
 The interface: `cloud_shots.py` goes through all of it in Chrome, about 90 pictures, which were looked at: phones of 320 and 390 pixels, an iPhone's Home Screen

@@ -15,6 +15,14 @@ stronger braking and for keeping the radar on. panda's firmware takes its safety
 upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openpilot/selfdrive/ui/whiskers` and
 `openpilot/tools/whiskers`; upstream files carry small hooks marked "WhiskersPilot".
 
+## Links and video formats in WhiskersCloud, 2026-12-29 (branch `whiskerspilot-cloudshare`, not merged, not live)
+
+[SHARE.md](docs/whiskerspilot/SHARE.md): a link to a part of a drive from the cloud or the archive, with a timeline editor for the part, the cameras, the arrangement and
+the sound; video formats that are made in the browser and used in the player, the editor and behind links.
+
+- Tested with made-up drives and real ffmpeg output, and in Chrome as a phone and a computer. Not on an iPhone, and not with a real drive.
+- It replaces nothing: three new files beside the server's data, which an older version ignores.
+
 ## The archive in WhiskersCloud, 2026-12-28 (branch `whiskerspilot-cloudarchive`, not merged, live)
 
 [ARCHIVE.md](docs/whiskerspilot/ARCHIVE.md): WhiskersCloud has an Archive tab that plays the drives on the PC's 2 TB disk while the PC is on, and says so when it isn't.
