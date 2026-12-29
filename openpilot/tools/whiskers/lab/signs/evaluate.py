@@ -362,7 +362,8 @@ def places(drive: Drive) -> list[tuple[float, float, float, str, bool, int]]:
   last: dict[int, tuple[Moment, Stop]] = {}
   for now in replay(drive, Settings()):
     for stop in now.stops:
-      if stop.place - now.at < 40.0:  # from nearby, where it is known best
+      # from nearby, where it is known best, but not once it is behind the car and out of the picture
+      if stop.place - now.at < 40.0 and (stop.camera or stop.id not in last or not last[stop.id][1].camera):
         last[stop.id] = now, stop
   out = []
   for now, stop in last.values():
@@ -376,7 +377,8 @@ def places(drive: Drive) -> list[tuple[float, float, float, str, bool, int]]:
   return out
 
 
-SHAPES = ("turned away", "wrong size", "size not clear yet", "wrong height", "beside another road")  # Stops._plausible_sign's reasons against it
+# Stops._plausible_sign's reasons against it
+SHAPES = ("not clear enough", "turned away", "wrong size", "size not clear yet", "wrong height", "beside another road")
 
 
 # *** the network alone ***
