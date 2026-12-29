@@ -31,7 +31,7 @@ except ImportError:  # on the server, where this folder is all there is
 SIZES = {"hd": (1280, 25), "sd": (640, 26)}  # width, and x264's quality: lower is better
 GROUP = 60  # pictures from keyframe to keyframe
 AT_ONCE = 2
-BUSY = 2.0  # processes of others that want to run, on average, while this waits
+BUSY = 2.0  # processors that others use, while this waits
 LONGEST = 1800  # seconds for one minute of one camera
 STATE = "encoder.json"
 
@@ -117,6 +117,31 @@ def encode(root: Path, drive: str, minute: int, view: str, source: Path, ffmpeg:
     shutil.rmtree(folder, ignore_errors=True)
 
 
+class Others:
+  """How many processors everything else keeps busy, since the last time it was asked. The kernel counts what runs at a low priority, as ffmpeg here
+  does, apart from the rest. The load average doesn't, and remembers the last video for minutes: this would wait for itself."""
+
+  def __init__(self, stat: Path = Path("/proc/stat"), every: float = 3):
+    self.stat, self.every = stat, every
+    self.before, self.at, self.found = self.count(), time.monotonic(), 0.0
+
+  def count(self) -> tuple:
+    try:
+      lines = self.stat.read_text().splitlines()
+      user, _nice, system, _idle, _wait, irq, softirq, stolen = map(int, lines[0].split()[1:9])
+      return user + system + irq + softirq + stolen, sum(map(int, lines[0].split()[1:9])), sum(line[:3] == "cpu" for line in lines) - 1
+    except (OSError, ValueError, IndexError):
+      return 0, 0, 0
+
+  def __call__(self) -> float:
+    if time.monotonic() - self.at >= self.every:
+      after = self.count()
+      if after[1] > self.before[1]:
+        self.found = (after[0] - self.before[0]) / (after[1] - self.before[1]) * after[2]
+      self.before, self.at = after, time.monotonic()
+    return self.found
+
+
 class Encoder:
   def __init__(self, root: Path, floor: int, load=None):
     self.root, self.floor, self.ffmpeg = root, floor, shutil.which("ffmpeg")
@@ -124,15 +149,15 @@ class Encoder:
     self.media = media.Media(root)
     self.stories = story.Stories(self.media)
     self.looked: set = set()
-    self.load = load or (lambda: os.getloadavg()[0] if hasattr(os, "getloadavg") else 0.0)
+    self.load = load or Others()
 
   def busy(self) -> bool:
-    return self.load() - len(self.running) > BUSY
+    return self.load() > BUSY
 
   def note(self, left: int, state: str) -> None:
     write_json(self.root / STATE,
                {"left": left, "state": state, "now": sorted(self.running), "made": self.done, "average": round(self.seconds / max(1, self.done), 1),
-                                   "at": now()})
+                "at": now()})
 
   def look(self, seconds: float = 20) -> bool:
     """Works out where the pictures are in everything new, and what happened, so that opening a drive doesn't wait for it. Whether that is all."""

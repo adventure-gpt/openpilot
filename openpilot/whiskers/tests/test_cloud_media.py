@@ -331,6 +331,20 @@ class Copies(unittest.TestCase):
     self.assertFalse(self.encoder.step())
     self.assertTrue((self.files / "fcamera.hevc").is_file())
 
+  def test_it_waits_for_others_and_not_for_itself(self):
+    stat = self.root / "stat"
+
+    def ticks(user: int, nice: int, idle: int) -> None:
+      stat.write_text(f"cpu  {user} {nice} 0 {idle} 0 0 0 0 0 0\n" + "".join(f"cpu{i} 1 1 1 1 1 1 1 1 0 0\n" for i in range(4)) + "intr 1\n")
+    ticks(0, 0, 0)
+    others = encode.Others(stat, every=0)
+    ticks(100, 200, 100)  # one of four processors, while ffmpeg has two
+    self.assertAlmostEqual(others(), 1.0)
+    ticks(400, 200, 200)  # and now three, without ffmpeg
+    self.assertAlmostEqual(others(), 3.0)
+    stat.unlink()
+    self.assertAlmostEqual(others(), 3.0)
+
   def test_it_waits_while_others_work_or_the_disk_is_full(self):
     shutil.copy(self.root / "v.hevc", self.files / "fcamera.hevc")
     for encoder, state in ((encode.Encoder(self.root, 0, load=lambda: 3.5), "waiting for the machine"),
