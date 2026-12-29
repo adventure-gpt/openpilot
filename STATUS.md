@@ -43,6 +43,8 @@ an archive for the 2 TB disk, checks on the Oracle server instead of GitHub Acti
   usage limit is no question, conversations open at the newest message, open tabs renew themselves. Tried in a real browser with made-up sessions and 28 real ones.
 - The same page on a phone (2026-12-28): `ops/public.py` behind WhiskersCloud's sign-in, on a Funnel port of its own; Home Screen app, passkeys, only this project's sessions,
   read-only. Tested in Chromium and WebKit with made-up sessions, not on an iPhone.
+- That page was often unreachable, because Windows starved it while the PC was busy (2026-12-29). Now a small door answers without waiting for the rest, and `ops/keeper.py` starts
+  again what ends or hangs and repairs the Funnel of 8443. Tried on the PC by ending, freezing and disconnecting each. Not tried: a phone on cellular, IPv6, a restart of Windows.
 - `test_report` hung in full runs because ffmpeg took the script that started the tests for keys. Clips, reports and take-over cases could end early for the same reason.
 - No agent task has been run with a real agent, and the scheduled update isn't installed.
 - Changed on the 3X's side, only with Prefer Roads You Really Take on: named places driven to often are offered as destinations. Not on the device yet.
