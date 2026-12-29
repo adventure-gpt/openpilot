@@ -64,14 +64,15 @@ the map, and made a roll of one complete stop.
 | startscreen | Yellow | `fbdce1b08` | In the car. Nobody has looked at it on the 3X itself |
 | chimes | Yellow | `a93109f07` | In the car. Nobody has heard Soft from the 3X's speaker |
 | pipeline, with the agents page | Yellow | `877c8ca49` | Merged. Runs on the PC. Not tried on a real iPhone |
-| cloudarchive, with cloudaaa | Yellow | `3f79d6bd4` | Final and live, answers, nothing without a sign-in. CI and Safari on a Mac green. Not tried on a real iPhone. Its last two commits aren't merged yet |
+| cloudarchive, with cloudaaa | Yellow | `3f79d6bd4` | Final and live, answers, nothing without a sign-in. CI and Safari on a Mac green. Merged after the build for the car. Not tried on a real iPhone |
 | cloudshare | Red | `c6a1a12ae` | Still being worked on, no handoff. Not live |
 | cloudbrand | Red | `f80c5a761` | Finished, but contains cloudshare and waits for it. CI red. Not live |
 | routetwin | Red | `102bc16cd` | Final, off by default. Six files conflict with longfix; never built together with it |
 | radaraeb | Red | `e180ad5ba` | Not final. Off by default. Never tried on a car |
 | visionstops | Red | `a231baaae` | Not final. Off by default |
 | dreamdrive | Red | `22aaaa2f1` | Not final |
-| worldsim, premium-audit, visualqa, agentsaccess | Red | | Tools and pages for the PC, still being worked on. Nothing for the car |
+| agentsaccess | Yellow | `e86a965dd` | Final, merged after the build for the car, and in use on the PC: answers in 0.04 s, nothing without a sign-in, only port 8443 is public. Not tried on a real iPhone or on cellular |
+| worldsim, premium-audit, visualqa | Red | | Tools for the PC, still being worked on. Nothing for the car |
 
 The PC's archive disk: 870 files, all with the right checksum. The originals of the longest drive (about 16.7 GB) are only on the 3X; they are copied when it is parked at home.
 
@@ -79,5 +80,5 @@ The PC's archive disk: 870 files, all with the right checksum. The originals of 
 
 1. The first drive with this version, then the comparison with the calculation above.
 2. The GPS position's age in the map code, with a check of navigation, which uses the same function.
-3. Merge cloudarchive's rest, then cloudshare, then cloudbrand; deploy the cloud once from the merged version, with `cloud_deploy.py rollback` as the way back.
+3. Merge cloudshare, then cloudbrand; deploy the cloud once from the merged version, with `cloud_deploy.py rollback` as the way back.
 4. Merge what is off by default, each when its owner calls it final and CI is green: routetwin, radaraeb, visionstops, dreamdrive.
