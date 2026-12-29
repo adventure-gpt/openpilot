@@ -31,17 +31,30 @@ async function act(button, work) {
   button.disabled = false;
 }
 
+const make = (tag, props, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
+const date = (t) => new Date(t * 1000).toLocaleDateString([], {month: "short", day: "numeric", year: "numeric"});
+const since = (t) => Date.now() / 1000 - t < 60 ? "just now" : `${span(Date.now() / 1000 - t)} ago`;
+let names = new Set();
+
 function list(passkeys) {
+  names = new Set(passkeys.map((p) => p.title));
   at("keys").replaceChildren(...passkeys.map((p) => {
-    const row = document.createElement("li"), name = document.createElement("span"), remove = document.createElement("button");
-    name.textContent = p.title;
-    remove.textContent = "Remove";
-    let sure = false;
-    remove.addEventListener("click", () => {
-      if (!sure) { sure = true; remove.textContent = "Really remove"; return; }
-      act(remove, async () => { const got = await talk("/api/account/passkeys/remove", {id: p.id}); if (got) list(got.passkeys); });
-    });
-    row.append(name, remove);
+    const row = make("li", {}), press = (text, work) => make("button", {type: "button", textContent: text, onclick: work});
+    const change = (button, what, more = {}) => act(button, async () => { const got = await talk(`/api/account/passkeys/${what}`, {id: p.id, ...more}); if (got) list(got.passkeys); });
+    const show = (...parts) => row.replaceChildren(...parts);
+    const plainly = () => show(make("div", {className: "grow"}, make("strong", {textContent: p.title}), make("span", {className: "meta", textContent: `Added ${date(p.added)}. ${p.used ? `Last used ${since(p.used)}` : "Not used yet"}.`})),
+      press("Rename", () => {
+        const field = make("input", {value: p.title, maxLength: 60, className: "grow"}), save = press("Save", () => { if (field.value.trim()) change(save, "rename", {title: field.value.trim()}); });
+        field.setAttribute("aria-label", "Name of this passkey");
+        field.onkeydown = (e) => { if (e.key === "Enter") save.click(); if (e.key === "Escape") plainly(); };
+        show(field, save, press("Cancel", plainly));
+        field.select();
+      }),
+      press("Remove", () => {
+        const sure = press("Remove", () => change(sure, "remove"));
+        show(make("p", {className: "grow", textContent: `Remove "${p.title}"? Whoever signed in with it is signed out.`}), sure, press("Keep", plainly));
+      }));
+    plainly();
     return row;
   }));
 }
@@ -55,12 +68,17 @@ at("add").addEventListener("click", () => act(at("add"), async () => {
   try {
     made = await navigator.credentials.create({publicKey: {...o, challenge: raw(o.challenge), user: {...o.user, id: raw(o.user.id)}, excludeCredentials: o.excludeCredentials.map((c) => ({...c, id: raw(c.id)}))}});
   } finally {
-    prepare().catch(() => {});  // for the next tap
+    if (!made) prepare().catch(() => {});  // for the next tap
   }
-  const device = navigator.userAgent.match(/iPhone|iPad|Android|Mac|Windows/);
-  const got = await talk("/api/account/passkeys/add", {title: `${device ? device[0] : "Passkey"}, ${new Date().toLocaleDateString()}`,
-    clientDataJSON: b64(made.response.clientDataJSON), attestationObject: b64(made.response.attestationObject)});
-  if (got) list(got.passkeys);
+  const device = navigator.userAgent.match(/iPhone|iPad|Android|Mac|Windows/), base = device ? device[0] : "Passkey";
+  let title = base;
+  for (let n = 2; names.has(title); n++) title = `${base} ${n}`;
+  try {
+    const got = await talk("/api/account/passkeys/add", {title, clientDataJSON: b64(made.response.clientDataJSON), attestationObject: b64(made.response.attestationObject)});
+    if (got) list(got.passkeys);
+  } finally {
+    prepare().catch(() => {});  // only now: before, the PC couldn't tell the phone that it has one already
+  }
 }));
 
 for (const [id, path] of [["out", "/api/logout"], ["everywhere", "/api/account/logout-all"]])
@@ -88,7 +106,7 @@ async function start() {
     if (!session.signedIn) return location.replace("/login");
     csrf = session.csrf;
     at("problem").textContent = "";
-    at("who").textContent = session.name;
+    at("who").replaceChildren(...session.name.split(/(?=@)/).flatMap((part, i) => i ? [document.createElement("wbr"), part] : [part]));  // breaks there, if it must
     at("home").hidden = matchMedia("(display-mode: standalone)").matches || !/iPhone|iPad/.test(navigator.userAgent);
     const can = session.passkeys && window.PublicKeyCredential;
     at("add").hidden = !can;

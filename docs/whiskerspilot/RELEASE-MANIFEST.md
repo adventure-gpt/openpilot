@@ -37,7 +37,7 @@ All on by default, each with a switch in Settings, Whiskers, Driving. With all o
 | Keep Up Speed | Yellow. **Needs the map file** |
 | Fewer False Slowdowns | Yellow. Needs the map file |
 | Ease Down to the Set Speed | Yellow |
-| Stay Between the Lines | Yellow. Not in turns at junctions |
+| Stay Between the Lines | Yellow. Not in turns at junctions, and see the first limits below |
 
 Two sessions measured the version before (`3e827024e`) against this one, each with its own method. **Both are calculations with recordings, not a drive.**
 
@@ -68,11 +68,17 @@ the map, and made a roll of one complete stop.
 ## Known limits
 
 - **At a stop sign or a light the car may not brake at all.** The map doesn't know every sign, and it never brakes for a light. The driver has to be ready at every one.
+- **Stay Between the Lines keeps the car from making room.** Next to a parked car that is 0.93 m in the lane, at 40 mph in the simulator, the car moves 0.40 m to the left and
+  passes with 0.2 m to spare, without braking. With the setting off the driving model moves 1.06 m, a little over the center line. The guard pushes back from about 0.4 m off the
+  middle, on straight roads too. **Steer early at parked cars, cyclists and people at the edge, or switch it off.** It lets go as soon as the driver steers.
+- In the simulator (`whiskerspilot-worldsim`) both versions still hit a stopped car at 55 mph (at 32 mph now, 34 before), a car ahead that brakes to a stop (8, 13) and one that brakes
+  hard (23, 25). A person who crosses the road is never seen. Four of 24 scenes that the version before fails pass now.
 - At stop signs that the map doesn't know, the car depends on the driving model alone: in the calculation it crossed the line at 9 and 12 mph at two of three.
 - A stop sign that the map only guesses at can still be rolled through, see the harder test.
 - Mapped stops come 2 to 4 m late, because the 3X's GPS position is about 0.6 s old when it arrives. First item for the next version.
 - Right turns at junctions: Stay Between the Lines doesn't act there.
 - A stopped car that appears 65 m ahead at 45 mph is still hit in the simulator.
+- The start screen's bright button with a destination set is End Route: one tap ends the route.
 - The warning for tight turns still chimes often: 13 times in 23 minutes on one drive that already ran with the limit of 135°.
 - openpilot's own gas and brake switch off the car's emergency braking ([AEB.md](AEB.md)).
 - One place in the recordings is still 13 cm over the yellow line for 0.9 s.
@@ -89,20 +95,27 @@ the map, and made a roll of one complete stop.
 | chimes | Yellow | `a93109f07` | In the car. Nobody has heard Soft from the 3X's speaker |
 | pipeline, with the agents page | Yellow | `877c8ca49` | Merged. Runs on the PC. Not tried on a real iPhone |
 | cloudarchive, with cloudaaa | Yellow | `3f79d6bd4` | Final and live, answers, nothing without a sign-in. CI and Safari on a Mac green. Merged after the build for the car. Not tried on a real iPhone |
-| cloudshare | Yellow | `ecd5407b6` | Final and merged after the build for the car. Tests, and the walk in Chrome, green ([1](https://github.com/adventure-gpt/openpilot/actions/runs/52467527481), [2](https://github.com/adventure-gpt/openpilot/actions/runs/52467524795)); links play in Safari on a Mac. What a stranger with a link can reach was read by a second session. **Not live yet.** Not tried on a real iPhone, nor with a real drive |
-| cloudbrand | Yellow | `4ba5d4ab6` | Final and merged with it. Tests and the walk in Chrome green ([1](https://github.com/adventure-gpt/openpilot/actions/runs/52467125141), [2](https://github.com/adventure-gpt/openpilot/actions/runs/52467121997)). **Not live yet.** The app has to be added to the Home Screen again |
+| cloudshare | Yellow | `233bad938` | Final, merged after the build for the car. [Tests and pictures](https://github.com/adventure-gpt/openpilot/actions/runs/52469039476) on the merge before the last change, [Chrome](https://github.com/adventure-gpt/openpilot/actions/runs/52470718337), [Safari on a Mac and a simulated iPhone](https://github.com/adventure-gpt/openpilot/actions/runs/52470714782) on this one (that run is red for two jobs that GitHub cancelled). What a stranger with a link can reach was read by a second session. Live since 2026-12-29 07:35 UTC, version before `3f79d6bd4` (`cloud_deploy.py rollback`). Checked after it: the server's 62 files equal the commit; from the public internet nothing but the sign-in page answers without a sign-in, and a wrong link and an ended one get 404. Not tried on a real iPhone; the editor's silent start there is a precaution, not a proven repair |
+| cloudbrand | Yellow | `4ba5d4ab6` | Final, merged and deployed with cloudshare. The app has to be added to the Home Screen again |
 | routetwin | Red | `102bc16cd` | Final, off by default. Six files conflict with longfix; never built together with it |
-| radaraeb | Red | `e180ad5ba` | Not final. Off by default. Never tried on a car |
+| radaraeb | Red for this drive | `38e019929` | Final and green, with opendbc `6f7e87a9`; off by default. It changes code that goes into panda's firmware, so it is merged after the drive, once that part has been read. Never tried on a car |
 | visionstops | Red | `a231baaae` | Not final. Off by default |
 | dreamdrive | Red | `22aaaa2f1` | Not final |
-| agentsaccess | Yellow | `e86a965dd` | Final, merged after the build for the car, and in use on the PC: answers in 0.04 s, nothing without a sign-in, only port 8443 is public. **On a phone held sideways a chat shows no messages**; being fixed. Not tried on a real iPhone or on cellular |
-| worldsim, premium-audit, visualqa | Red | | Tools for the PC, still being worked on. Nothing for the car |
+| agentsaccess | Yellow | `5f6413cd4` | Final, merged after the build for the car, in use on the PC: also on a phone held sideways, answers in 0.04 s, nothing without a sign-in over the public address either, only port 8443 is public. Not tried on a real iPhone or on cellular |
+| premium-audit | Green | `f6d114869` | [The report](audit/2026-12-29-PREMIUM-AUDIT.md) and its measuring scripts |
+| worldsim, visualqa | Red | | Tools for the PC, still being worked on. Nothing for the car. Their findings are used above |
+
+The PC crashed at 06:14 UTC because a memory page came back damaged, which nobody has traced yet. Nothing for the car was built there: all 4,002 files of the software on the 3X were
+read again after it and equal their commits, and its map file is intact.
 
 The PC's archive disk: 870 files, all with the right checksum. The originals of the longest drive (about 16.7 GB) are only on the 3X; they are copied when it is parked at home.
 
 ## What is next
 
 1. The first drive with this version, then the comparison with the calculation above.
-2. The GPS position's age in the map code, with a check of navigation, which uses the same function.
-3. A look at the merged pages by the visual check, then deploy the cloud once from the merged version, with `cloud_deploy.py rollback` as the way back.
-4. Merge what is off by default, each when its owner calls it final and CI is green: routetwin, radaraeb, visionstops, dreamdrive.
+2. Making room for parked cars and cyclists, without giving up what keeps the car in its lane.
+3. The GPS position's age in the map code, with a check of navigation, which uses the same function.
+4. Merge what is off by default, each when its owner calls it final and CI is green: radaraeb and routetwin first, then visionstops and dreamdrive.
+5. The start screen: Show Map as the bright button instead of End Route.
+6. The agents page: a job that never started looks like a chat, offers a Try Again that can't help, and can count under Needs you. After the PC was busy, an open chat says so for too long.
+7. WhiskersCloud on a phone held sideways: the header and title of a link and of the editor take half of the height.
