@@ -1,6 +1,6 @@
 # Release manifest, 2026-12-29
 
-What is in this version, how it was checked and what is open, as of 06:50 UTC. **Nothing in it has been driven yet.**
+What is in this version, how it was checked and what is open, as of 07:55 UTC. **Nothing in it has been driven yet.**
 
 - Green: done, and checked as far as it matters.
 - Yellow: in use, but something can only be seen on the road, on the 3X or on a real iPhone.
@@ -10,10 +10,11 @@ What is in this version, how it was checked and what is open, as of 06:50 UTC. *
 
 | | |
 |---|---|
-| Commit | `80384ce00415735b8e01607e07a41b4e260b8b8b`, on `whiskerspilot` and `whiskerspilot-release`; opendbc `5e330d24` |
+| Commit | `80384ce00415735b8e01607e07a41b4e260b8b8b`, which is `whiskerspilot`; opendbc `5e330d24` |
 | On the 3X | Since 06:38 UTC, installed by the longfix session. Read back from the 3X by a second session: this commit, no changed files, healthy, updates held |
 | CI | [52460394457](https://github.com/adventure-gpt/openpilot/actions/runs/52460394457): build, lint, unit tests, opendbc with safety and mutation, process replay, 12 simulated drives green. Two jobs red, both explained below |
 | Map file | New England's details file, with two stop signs added by hand that OpenStreetMap doesn't have. They are private and not in this repository. Every row of its table of signs and lights equals the checked copy |
+| What came after it | `whiskerspilot-release` has WhiskersCloud's and the agents page's new versions, the audit and these notes as well, and isn't on the 3X. Its driving code is the same but for a comment. [All tests, lint and the pictures are green](https://github.com/adventure-gpt/openpilot/actions/runs/52474620623) at `d3ce87b52`; later commits only change notes |
 | Mapbox | Set up on the 3X since 06:45 UTC: first for routes, search and traffic, with the free router behind it. While navigating, the position goes to Mapbox |
 | Way back | `python openpilot/tools/whiskers/device.py rollback` brings `3e827024e`, the version before |
 
@@ -95,10 +96,10 @@ the map, and made a roll of one complete stop.
 | chimes | Yellow | `a93109f07` | In the car. Nobody has heard Soft from the 3X's speaker |
 | pipeline, with the agents page | Yellow | `877c8ca49` | Merged. Runs on the PC. Not tried on a real iPhone |
 | cloudarchive, with cloudaaa | Yellow | `3f79d6bd4` | Final and live, answers, nothing without a sign-in. CI and Safari on a Mac green. Merged after the build for the car. Not tried on a real iPhone |
-| cloudshare | Yellow | `233bad938` | Final, merged after the build for the car. [Tests and pictures](https://github.com/adventure-gpt/openpilot/actions/runs/52469039476) on the merge before the last change, [Chrome](https://github.com/adventure-gpt/openpilot/actions/runs/52470718337), [Safari on a Mac and a simulated iPhone](https://github.com/adventure-gpt/openpilot/actions/runs/52470714782) on this one (that run is red for two jobs that GitHub cancelled). What a stranger with a link can reach was read by a second session. Live since 2026-12-29 07:35 UTC, version before `3f79d6bd4` (`cloud_deploy.py rollback`). Checked after it: the server's 62 files equal the commit; from the public internet nothing but the sign-in page answers without a sign-in, and a wrong link and an ended one get 404. Not tried on a real iPhone; the editor's silent start there is a precaution, not a proven repair |
+| cloudshare | Yellow | `233bad938` | Final, merged after the build for the car. [Tests and pictures](https://github.com/adventure-gpt/openpilot/actions/runs/52469039476) on the merge before the last change, [Chrome](https://github.com/adventure-gpt/openpilot/actions/runs/52470718337), [Safari on a Mac and a simulated iPhone](https://github.com/adventure-gpt/openpilot/actions/runs/52470714782) on this one (that run is red for two jobs that GitHub cancelled). What a stranger with a link can reach was read by a second session. Live since 2026-12-29 07:35 UTC, version before `3f79d6bd4` (`cloud_deploy.py rollback`). Checked after it: the server's 62 files equal the commit; from the public internet nothing but the sign-in page answers without a sign-in, and a wrong link and an ended one get 404. A second session walked through it with real drives. After an update the app shows its old version once more, without saying so. Not tried on a real iPhone; the editor's silent start there is a precaution, not a proven repair |
 | cloudbrand | Yellow | `4ba5d4ab6` | Final, merged and deployed with cloudshare. The app has to be added to the Home Screen again |
 | routetwin | Red | `102bc16cd` | Final, off by default. Six files conflict with longfix; never built together with it |
-| radaraeb | Red for this drive | `38e019929` | Final and green, with opendbc `6f7e87a9`; off by default. It changes code that goes into panda's firmware, so it is merged after the drive, once that part has been read. Never tried on a car |
+| radaraeb | Red for this drive | `38e019929` | Final and green, with opendbc `6f7e87a9`; off by default. Its opendbc part was read: nothing in `opendbc/safety` differs, it only adds two sources for the cars ahead, unused while the settings are off. Merged after the drive. Never tried on a car |
 | visionstops | Red | `a231baaae` | Not final. Off by default |
 | dreamdrive | Red | `22aaaa2f1` | Not final |
 | agentsaccess | Yellow | `5f6413cd4` | Final, merged after the build for the car, in use on the PC: also on a phone held sideways, answers in 0.04 s, nothing without a sign-in over the public address either, only port 8443 is public. Not tried on a real iPhone or on cellular |
