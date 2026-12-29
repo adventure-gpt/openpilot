@@ -180,7 +180,7 @@ class Retention(Cloud):
     self.put(A, "0/qlog.zst", MB, 1000)
     self.put(A, "0/rlog.zst", MB, 1000)
     path = self.store.drives / A / "files" / "0" / "rlog.zst"
-    path.write_bytes(b"x" + path.read_bytes()[1:])
+    path.write_bytes(bytes([path.read_bytes()[0] ^ 1]) + path.read_bytes()[1:])
     self.assertEqual(self.store.check_files(pace=1e12)["bad"], 1)
     self.assertEqual(sorted(self.store.index()["drives"][A]), ["0/qlog.zst"])
     self.put(A, "0/rlog.zst", MB, 1000)
@@ -277,7 +277,7 @@ class OnThePc(Cloud):
     self.saver.run()
     path = self.place() / "originals" / "0" / "fcamera.hevc"
     right = path.read_bytes()
-    path.write_bytes(b"!" + right[1:])  # as long as before
+    path.write_bytes(bytes([right[0] ^ 1]) + right[1:])  # as long as before, and never by chance the same
     os.utime(path, ns=(1, 1))
     self.why = "a game"
     self.assertEqual(self.saver.run(), "a game")
