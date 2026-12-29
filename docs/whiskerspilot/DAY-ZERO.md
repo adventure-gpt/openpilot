@@ -322,7 +322,8 @@ thing per drive, or nobody can tell what did it.
 
 **New since the first drives, and on: how the car stops, takes curves and follows.** Foot over the brake for all of it. More in [APPROACH.md](APPROACH.md):
 
-- [ ] An empty road with a stop sign: it brakes early and evenly, stops completely before the line, and says "Stopped: Press the Gas to Go".
+- [ ] The stop sign of 2026-12-29 again: it comes up to it without creeping, stands about 1 m further forward than then but **before the line**, and says "Stopped: Press the Gas to Go".
+- [ ] A red light: exactly as good as on 2026-12-29.
 - [ ] A touch of the gas releases it, and it drives on instead of stopping again. Until then it holds; keep your foot ready, the car may let go by itself.
 - [ ] A red light: the same, and it also waits after green.
 - [ ] Slow traffic: it goes on by itself behind a car, without "Press the Gas".

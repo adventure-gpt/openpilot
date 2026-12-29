@@ -35,8 +35,8 @@ model, planner and steering drive it. Verdicts, films, comparisons of two branch
 
 ## Installed on 2026-12-29, for the second day of driving
 
-`80384ce00` is on the 3X and on `whiskerspilot`: the stops, curves and speed work of `whiskerspilot-longfix`, the lane guard of `whiskerspilot-latfix`, `whiskerspilot-maps`, and
-the start screen, chimes, pipeline and cloud archive. `146f568b5` of `whiskerspilot-release` followed at 13:27 UTC, with the same driving code. **First drive on 2026-12-29, 21 minutes: [measured](docs/whiskerspilot/RELEASE-MANIFEST.md#the-first-drive-measured).** Before and after, from recordings: [APPROACH.md](docs/whiskerspilot/APPROACH.md#before-and-after).
+`80384ce00` is on `whiskerspilot`, and was on the 3X first: the stops, curves and speed work of `whiskerspilot-longfix`, the lane guard of `whiskerspilot-latfix`, `whiskerspilot-maps`, and
+the start screen, chimes, pipeline and cloud archive. `146f568b5` of `whiskerspilot-release` followed at 13:27 UTC, with the same driving code. **Since 16:18 UTC the 3X has `f4595ebf1`: the stop sign fix and Keep Right Without Lines (on), all tests green, not driven yet.** **First drive on 2026-12-29, 21 minutes: [measured](docs/whiskerspilot/RELEASE-MANIFEST.md#the-first-drive-measured).** Before and after, from recordings: [APPROACH.md](docs/whiskerspilot/APPROACH.md#before-and-after).
 **[RELEASE-MANIFEST.md](docs/whiskerspilot/RELEASE-MANIFEST.md)** has every branch with its state, its evidence and what is missing.
 
 - **Stops:** 13 of 13 complete on the video of two drives, 5 before; hardest braking 1.9 m/s² instead of 4.0. The car now also stops at the map's stop signs.
@@ -52,7 +52,11 @@ the start screen, chimes, pipeline and cloud archive. `146f568b5` of `whiskerspi
 **Updates are held:** the 3X was installed by commit, so it doesn't follow `whiskerspilot` until the next `device.py deploy`. **Way back:** `device.py --host <address> rollback` brings
 `3e827024e`. The settings from before are saved on the PC (`device.py settings list`).
 
-**Next:** the 0.6 s that the 3X's position is old ([APPROACH.md](docs/whiskerspilot/APPROACH.md#the-map)), pushes before bends, and what the second day shows.
+**Driven on 2026-12-29** as `146f568b5`, 20.9 minutes: both stops complete and held until the gas. The light was "perfect", the stop sign "slow and a little too far back, but just barely". No braking
+without a reason. [The measurements](docs/whiskerspilot/APPROACH.md#the-drive-of-2026-12-29).
+
+**On `whiskerspilot-longfix` since then, not driven yet:** at that stop sign 11.3 s of braking instead of 13.1 and 1 m further forward, the light unchanged; the 3X's position corrected for its age of
+0.6 s; no stop at a yield where the model only slows down; Keep Up Speed at once after the gas pedal. **Next:** pushes before bends, and lanes with a low speed set.
 
 ## New on 2026-12-29, the memory of roads (off by default, not on the 3X)
 
