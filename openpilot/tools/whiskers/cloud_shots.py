@@ -468,6 +468,43 @@ class Account(Part):
 class App(Part):
   """On an iPhone's Home Screen: no browser around it, the clock above and the home bar below it, and a connection that comes and goes."""
 
+  def new_version(self, page: Page, web: PublicServer) -> None:
+    """The pages that were kept come once more after an update. Somebody who was here before gets a line about it, and one tap brings the new ones."""
+    line, first = "document.getElementById('notice').innerText.includes('New version')", web.RequestHandlerClass
+    self.expect(not page.run(line), "the first visit speaks of a new version")
+
+    def serve(name: str) -> None:
+      class Next(first):  # type: ignore[misc, valid-type]
+        def send_page(self, page_):
+          if page_[0] != "app.js":
+            return super().send_page(page_)
+          self.reply(200, (server.WEB / "app.js").read_bytes() + f"\nwindow.version_ = '{name}';\n".encode(), page_[1], {"Cache-Control": "private, no-cache"})
+      web.RequestHandlerClass, web.web_version = Next, name * 12
+
+    def reload(name: str) -> None:
+      page.run("[...document.querySelectorAll('#notice button')].find((b) => b.innerText === 'Reload').click()")
+      time.sleep(1.5)
+      self.until(page, f"window.version_ === '{name}' && document.body.innerText.includes('9 drives')", "Reload doesn't bring the new version", 20)
+      time.sleep(1)
+      self.expect(not page.run(line), "the new version speaks of a new version")
+
+    serve("b")
+    page.show_as_is(f"{SITE}/?updated#/")
+    self.until(page, line, "a new version comes without a word", 20)
+    self.expect(page.run("window.version_ === undefined"), "the page changed by itself")
+    self.look(page, "app_new_version", "Reload to use it.")
+    for place in (f"#/drive/{MARKED}", f"#/edit/cloud/{MARKED}", "#/formats/new"):
+      page.run(f"location.hash = '{place}'")
+      time.sleep(0.8)
+      self.expect(not page.run(line), f"the line about a new version is in the way at {place.split('/')[1]}")
+    page.run("location.hash = '#/'")
+    self.until(page, line, "the line about a new version doesn't come back")
+    reload("b")
+    serve("c")  # and in one that was left open for days
+    page.run("awake = 0; document.dispatchEvent(new Event('visibilitychange'))")
+    self.until(page, line, "an app that was left open doesn't notice a new version", 20)
+    reload("c")
+
   def run(self, folder: Path) -> None:
     data = store.Store(folder, store.GB, 0)
     web, filling = public_server(folder, data), private_server(data)
@@ -493,6 +530,7 @@ class App(Part):
       page.run(login(PASSWORD))
       self.look(page, "app_drives", "9 drives")
       self.until(page, KEPT, "the app isn't kept for offline")
+      self.new_version(page, web)
       page.show_as_is(f"{SITE}/#/drive/{MARKED}")
       self.look(page, "app_drive", "Hard braking")
       page.show_as_is(f"{SITE}/#/status")

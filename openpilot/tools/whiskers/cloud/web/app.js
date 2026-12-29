@@ -159,6 +159,11 @@ function applied(job) {
   if (job.remove) memory.delete("/api/drives/" + job.drive);
 }
 
+// sw.js shows the pages that it has kept, so after an update they are the old ones once more, while the new ones are fetched in the background. Who was
+// here before is told then. Not where a video is or something is being made: that would move it, or be lost
+let newer = false;
+if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener("controllerchange", () => { newer = true; notice(); });
+
 function notice() {
   const failed = line.filter((job) => job.problem), rest = line.length - failed.length;
   const again = async () => {
@@ -174,6 +179,9 @@ function notice() {
     bars.push(el("div", {class: "bar"}, el("span", {}, el("b", {}, "No connection. "), rest ? count(rest, "change") + " will be sent when there is one." :
       copyFrom ? "This is from " + ago(copyFrom / 1000, Date.now() / 1000).replace("just now", "a moment ago") + "." : "Trying again by itself."),
     el("button", {onclick: again}, "Try now")));
+  }
+  if (newer && connected && !/^#\/(drive|archive|edit|formats)\/./.test(location.hash)) {
+    bars.push(el("div", {class: "bar calm"}, el("span", {}, el("b", {}, "New version. "), "Reload to use it."), el("button", {onclick: () => location.reload()}, "Reload")));
   }
   fill(document.getElementById("notice"), bars);
 }
@@ -895,6 +903,7 @@ async function route() {
   }
   if (address !== location.hash) show(el("p", {class: "loading"}, el("i", {class: "spinner"}), "Loading"));
   address = location.hash;
+  notice();
   const place = places.get(address) || 0;
   window.scrollTo(0, 0);
   setTimeout(() => { if (alive() && place) window.scrollTo(0, place); }, 0);  // what is in memory is drawn by then
@@ -920,7 +929,10 @@ async function wake() {
 }
 let awake = Date.now();
 document.addEventListener("visibilitychange", () => {  // a web app has no reload button, and lies in the background for days
-  if (!document.hidden && Date.now() - awake > 20000) { awake = Date.now(); wake(); }
+  if (document.hidden || Date.now() - awake < 20000) return;
+  awake = Date.now();
+  wake();
+  navigator.serviceWorker?.getRegistration().then((worker) => worker?.update()).catch(() => {});  // the browser itself only looks when a page is loaded
 });
 window.addEventListener("online", wake);
 window.addEventListener("offline", () => connection(false));
