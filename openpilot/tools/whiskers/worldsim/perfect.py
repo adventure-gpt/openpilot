@@ -1,8 +1,9 @@
 """A driving model with perfect sight, for asking whose fault something was.
 
-It knows where the lane and the things in the way are, and steers for the lane's middle. It has no opinion about speed. So with it a run shows what the
-rest of the software (following, slowing for curves and stops, lane changes, limits) does with faultless input: a crash that also happens here isn't the
-driving model's fault. It needs no pictures, model or graphics card, and runs faster than real time.
+It knows where the lane and the things in the way are, and steers for the lane's middle. It has no opinion about speed, so nothing slows down for a bend
+or a stop unless another part of the software does it of its own accord. A run with it shows what the rest of the software (following, lane changes,
+limits, slowing by the map) does with faultless input: a crash with the car ahead that also happens here isn't the driving model's fault. It needs no
+pictures, model or graphics card, and runs faster than real time.
 """
 from __future__ import annotations
 
@@ -51,6 +52,11 @@ class PerfectSight:
     curvature = 2 * right / max(forward ** 2 + right ** 2, 1.0)
 
     times = np.array(M.T_IDXS)
+    # the plan's bends are the lane's, after a second and a half of getting there: rules that slow down for a bend look for it here
+    headings = np.unwrap(np.arctan2(*np.gradient(middle, axis=0).T[::-1]))
+    bends = np.convolve(np.pad(np.gradient(headings), 5, mode="edge"), np.full(11, 1 / 11), mode="valid")
+    settled = np.interp(times, [0.5, 1.5], [0.0, 1.0])
+    turns = (1 - settled) * curvature + settled * np.interp(v * times, middle[:, 0], bends)
     plan = np.zeros((1, M.IDX_N, 15))
     nothing = np.zeros(len(times))
 
@@ -58,8 +64,8 @@ class PerfectSight:
       plan[0, :, what] = np.stack(columns, axis=1)
     fill(Plan.POSITION, v * times, np.interp(v * times, middle[:, 0], middle[:, 1]) * np.minimum(times / 2.0, 1.0), nothing + 1.22)
     fill(Plan.VELOCITY, nothing + v, nothing, nothing)
-    fill(Plan.ORIENTATION_RATE, nothing, nothing, nothing + curvature * v)
-    fill(Plan.T_FROM_CURRENT_EULER, nothing, nothing, curvature * v * times)
+    fill(Plan.ORIENTATION_RATE, nothing, nothing, turns * v)
+    fill(Plan.T_FROM_CURRENT_EULER, nothing, nothing, np.concatenate(([0.0], np.cumsum((turns[1:] + turns[:-1]) / 2 * v * np.diff(times)))))
     out["plan"], out["action"] = plan, np.array([[curvature * max(v, 2.5) ** 2, NO_OPINION]])
 
     left, right_side = track.lines(s)

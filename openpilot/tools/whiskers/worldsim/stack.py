@@ -43,6 +43,10 @@ class Mail(dict):
     self[service] = getattr(message.as_reader(), service)
     return self[service]
 
+  @property
+  def data(self) -> Mail:  # a SubMaster keeps its messages in there, and some rules ask it whether a service is among them
+    return self
+
   def all_checks(self, *_args, **_kwargs) -> bool:
     return True
 

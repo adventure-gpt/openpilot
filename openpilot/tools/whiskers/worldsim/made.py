@@ -6,6 +6,7 @@ does. For how it sees a real road use a recorded one (recorded.py).
 from __future__ import annotations
 
 import math
+from functools import cached_property
 
 import numpy as np
 
@@ -49,7 +50,7 @@ class MadeWorld:
     self.light = Light(gain, SKY[look][1], {"day": 900.0, "dusk": 500.0, "fog": 65.0}[look])
     self.crossings: list[float] = []  # m along of the stop lines before them
     self.rays: dict[str, tuple[np.ndarray, ...]] = {}
-    self.ground_noise, self.road_noise = _noise(256, seed, 32), _noise(256, seed + 1, 16)
+    self.seed = seed
     rng = np.random.default_rng(seed)
     n = int(track.length / 7)
     outer = self.edges()
@@ -58,6 +59,14 @@ class MadeWorld:
                            rng.uniform(1.0, 9.0, n), rng.uniform(1.2, 4.5, n), rng.uniform(0.6, 1.15, n)), axis=1)
     self.trees = self.trees[np.argsort(self.trees[:, 0])]
     self.hills = np.interp(np.arange(3600), np.linspace(0, 3600, 73), np.r_[(h := rng.uniform(0.004, 0.035, 72)), h[0]])
+
+  @cached_property
+  def ground_noise(self) -> np.ndarray:  # only once a picture is drawn: perfect sight needs none
+    return _noise(256, self.seed, 32)
+
+  @cached_property
+  def road_noise(self) -> np.ndarray:
+    return _noise(256, self.seed + 1, 16)
 
   def edges(self) -> tuple[float, float]:
     """d of the asphalt's left and right edge."""

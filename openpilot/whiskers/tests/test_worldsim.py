@@ -4,6 +4,7 @@ The driving model itself, its pictures and the recorded drives need hundreds of 
 """
 import json
 import math
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -14,11 +15,13 @@ from pathlib import Path
 import numpy as np
 
 from openpilot.cereal import messaging
+from openpilot.selfdrive.modeld.constants import Plan
 from openpilot.tools.whiskers.worldsim import __main__ as commands
 from openpilot.tools.whiskers.worldsim import judge as j
-from openpilot.tools.whiskers.worldsim import pool, report, runner, seeds
+from openpilot.tools.whiskers.worldsim import pool, report, runner, seeds, stack
 from openpilot.tools.whiskers.worldsim import scenario as sc
 from openpilot.tools.whiskers.worldsim.ego import Differences, Ego
+from openpilot.tools.whiskers.worldsim.perfect import PerfectSight
 from openpilot.tools.whiskers.worldsim.recorded import Recording, Video, drives_in, key_frames, windows
 from openpilot.tools.whiskers.worldsim.roads import made
 from openpilot.tools.whiskers.worldsim.runner import Options, stopped_there
@@ -62,7 +65,7 @@ class TestLanguage(unittest.TestCase):
     thing = sc.Thing.read('car ahead=80 speed=0 name="the blue one"')
     self.assertEqual(thing.get("name"), "the blue one")
     self.assertEqual(sc.Thing.read("signal left@2 nudge=3").word, "left@2")
-    for wrong in ("cat ahead=3", "car ahed=3"):
+    for wrong in ("cat ahead=3", "car near=3"):
       with self.assertRaises(ValueError):
         sc.Thing.read(wrong)
 
@@ -296,6 +299,39 @@ class TestClosedLoop(unittest.TestCase):
   @classmethod
   def tearDownClass(cls):
     shutil.rmtree(cls.folder)
+
+  def test_perfect_sight_shows_the_bend_ahead_in_its_plan(self):
+    scenario = commands.suites()["sharp left curve"]
+    seen = []
+
+    class Watched(PerfectSight):
+      def step(self, *args, **kwargs):
+        out = super().step(*args, **kwargs)
+        seen.append((self.view["s"], self.view["v"], out["plan"][0, :, Plan.ORIENTATION_RATE][-1]))
+        return out
+    runner.run(scenario, Watched(), Options(data=self.folder, out=None, model="perfect"))
+    start = next(a for a, _, radius, _ in runner.bends(made(sc.road_pieces("sharp-left"))) if radius < 80)
+    s, v, rates = min(seen, key=lambda x: abs(x[0] - (start - 60)))  # a real model shows it from about there as well
+    self.assertAlmostEqual(-rates.min() / v, 1 / 55, delta=0.004)
+    self.assertGreater(s, 100)
+
+  def test_the_message_box_has_what_the_software_asks_of_a_submaster(self):
+    # what is missing is no error: rules that ask with getattr() just don't work then, as the stop signs of the map once didn't
+    root = Path(messaging.__file__).parents[2]
+    real = messaging.SubMaster(["carState"])
+    used = set()
+    for folder in ("selfdrive/controls", "whiskers"):
+      for path in (root / folder).rglob("*.py"):
+        if "tests" not in path.parts:
+          text = path.read_text(encoding="utf-8")
+          used |= set(re.findall(r"\bsm\.([a-z_]+)", text)) | set(re.findall(r"""getattr\((?:self\.)?sm, *['"]([a-z_]+)""", text))
+    self.assertIn("updated", used)
+    missing = {name for name in used if hasattr(real, name) and not hasattr(stack.Mail(), name)}
+    self.assertEqual(missing - {"update_msgs", "all_alive", "ignore_valid", "services", "freq_ok", "all_freq_ok"}, set())
+    mail = stack.Mail()
+    self.assertNotIn("whiskersMapInfo", mail.data)
+    mail.put(messaging.new_message("whiskersMapInfo"))
+    self.assertIn("whiskersMapInfo", mail.data)
 
   def test_drives_well_with_perfect_sight(self):
     for name in ("open road", "stopped car 45 mph", "slow car 55 mph", "curves 45 mph", "lane change left", "green light"):

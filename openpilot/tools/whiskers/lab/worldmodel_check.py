@@ -12,12 +12,12 @@ import io
 import json
 import time
 import types
+import zipfile
 from pathlib import Path
 
 import cv2
 import numpy as np
 import torch
-from huggingface_hub import hf_hub_download
 from torch.package import PackageImporter
 
 from openpilot.common.transformations.model import get_warp_matrix
@@ -44,6 +44,51 @@ def pictures(seg, frames: list[int]) -> np.ndarray:
   return np.concatenate(views, axis=-1)
 
 
+class Section(io.RawIOBase):
+  """An uncompressed file inside of a zip file, read from the disk as it is needed: 3 GB that don't have to be in memory twice."""
+
+  def __init__(self, path: Path, ending: str):
+    with zipfile.ZipFile(path) as z:
+      info = next(i for i in z.infolist() if i.filename.endswith(ending))
+    if info.compress_type != zipfile.ZIP_STORED:
+      raise ValueError(f"{info.filename} is compressed")
+    self.file = open(path, "rb")
+    self.file.seek(info.header_offset + 26)
+    self.start = info.header_offset + 30 + sum(int.from_bytes(self.file.read(2), "little") for _ in range(2))
+    self.size, self.at = info.file_size, 0
+
+  def readable(self) -> bool:
+    return True
+
+  def seekable(self) -> bool:
+    return True
+
+  def tell(self) -> int:
+    return self.at
+
+  def seek(self, to: int, whence: int = 0) -> int:
+    self.at = to + (0, self.at, self.size)[whence]
+    return self.at
+
+  def readinto(self, buffer) -> int:
+    room = memoryview(buffer)[:max(self.size - self.at, 0)]
+    self.file.seek(self.start + self.at)
+    n = self.file.readinto(room)
+    self.at += n
+    return n
+
+  def close(self) -> None:
+    self.file.close()
+    super().close()
+
+
+def mask_in_slices(allowed, queries: int, keys: int) -> torch.Tensor:
+  """The package's own way of building the attention mask makes tables of 7168 x 8192 long integers, several at once: 8 GB of memory."""
+  key = torch.arange(keys, device="cuda", dtype=torch.int32)
+  return torch.cat([allowed(0, 0, some[:, None], key[None]).expand(len(some), keys)
+                    for some in torch.arange(queries, device="cuda", dtype=torch.int32).split(256)])
+
+
 def unpack_as_needed(blocks: torch.nn.Module) -> int:
   """Two thirds of the weights are NVFP4, 4 bits each, which only cards from the RTX 50 series on calculate with. For older ones every layer unpacks its
   weights just before it uses them, so that the model still takes 4 GB and not 8. Returns how many layers do so."""
@@ -61,6 +106,7 @@ class WorldModel:
   def __init__(self, folder: Path | None = None, compiled: bool = True):
     """folder: with the model's torchpackage, encoder.pt2 and decoder.pt2. Without it they are downloaded, 4 GB."""
     if folder is None:
+      from huggingface_hub import hf_hub_download
       folder = LAB / "worldmodel"
       hf_hub_download("commaai/worldmodel-4B", "model.fp8_nvfp4.torchpackage", local_dir=folder)
       for name in ("encoder", "decoder"):
@@ -71,7 +117,8 @@ class WorldModel:
     spec = package.load_pickle("meta", "meta.pkl")["model_io"]
     self.slots, self.dtype = spec["in_shape"]["latents"][1], spec["in_dtype"]["latents"]
     model = package.load_pickle("model", "model.pkl")
-    state = torch.load(io.BytesIO(package.load_binary("assets", "state_dict.pt")), map_location="cuda", weights_only=False)
+    with Section(self.path, "assets/state_dict.pt") as weights:
+      state = torch.load(weights, map_location="cuda", weights_only=False)
     model.load_state_dict(state, strict=True, assign=True)
     model.eval()
     del state
@@ -83,7 +130,7 @@ class WorldModel:
       for block in model.blocks:
         block.attn.config.attention_impl = "SDPA"
       model.config.transformer.attention_impl = "SDPA"
-      model.default_kv_cache_dtype = "bfloat16"
+      package.import_module(type(model).__module__)._dense_mask = mask_in_slices
     self.model = model
 
   @property
