@@ -1,4 +1,4 @@
-# WhiskersCloud's player in Apple's own browsers, with a made-up drive. docs/whiskerspilot/CLOUD.md
+# WhiskersCloud's player in Apple's own browsers, with a made-up drive in the cloud and in the archive. docs/whiskerspilot/CLOUD.md
 name: cloud-safari
 on:
   workflow_dispatch:

@@ -5,7 +5,7 @@
   python cloud_safari.py check drive/ out/            in Safari
   python cloud_safari.py check drive/ out/ iphone     in the iPhone simulator
 
-Fails if a video stands still where a minute ends, the cameras aren't on the same time, or jumping doesn't work. Only the standard library.
+The same drive is played from the cloud and from an archive as on the operator's PC. Fails if a video stands still where a minute ends, the cameras aren't on the same time, or jumping doesn't work. Only the standard library.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).parent
-sys.path[:0] = [str(HERE / "cloud")]
+sys.path[:0] = [str(HERE / "cloud"), str(HERE.parents[2])]
 DRIVE, MINUTES, VIEWER = "00000001--aaaaaaaaaa", 3, "v" * 44
 DRIVER = 5555
 WATCH = """window.seen = [...document.querySelectorAll('.stage video')].map((v) => { const log = {view: v.parentNode.dataset.view, frames: [], waits: 0};
@@ -140,14 +140,24 @@ class Browser:
     self.driver.terminate()
 
 
-def check(folder: Path, out: Path, iphone: bool) -> int:
+def serve(folder: Path) -> str:
+  """The cloud with the drive, and next to it the PC's service, for which the same folder is the archive."""
   import server  # ty: ignore[import-not-found]
   import store  # ty: ignore[import-not-found]
-  out.mkdir(parents=True, exist_ok=True)
+  from openpilot.tools.whiskers.pipeline import archive_service
+  shelf = archive_service.Shelf(folder / "archive-cache", lambda: folder / "drives", dict)
+  pc = archive_service.ArchiveServer("127.0.0.1", 0, shelf, "p" * 43, {"127.0.0.1"}, lambda _: None, lambda: False)
+  pc.start()
+  store.write_json(folder / "desktop.json", {"address": "127.0.0.1", "port": pc.server_address[1], "token": "p" * 43})
   data = store.Store(folder, 25 * store.GB, 0)
   web = server.Server("127.0.0.1", 0, data, {"device": "d" * 44, "viewer": VIEWER, "archive": "a" * 44})
   threading.Thread(target=web.serve_forever, daemon=True).start()
-  site, failed = f"http://127.0.0.1:{web.server_address[1]}", []
+  return f"http://127.0.0.1:{web.server_address[1]}"
+
+
+def check(folder: Path, out: Path, iphone: bool) -> int:
+  out.mkdir(parents=True, exist_ok=True)
+  site, failed = serve(folder), []
   browser = Browser(iphone)
   try:
     browser.call("POST", "/url", {"url": f"{site}/?token={VIEWER}"})
@@ -156,10 +166,12 @@ def check(folder: Path, out: Path, iphone: bool) -> int:
     print("HEVC:", browser.value("document.createElement('video').canPlayType('video/mp4; codecs=\"hvc1.1.6.L150.B0\"')"), flush=True)
     for name, layout, views, quality in (("single", "single", ["road"], "auto"), ("grid", "grid", ["road", "wide", "cabin"], "auto"),
                                          ("pip", "pip", ["road", "cabin"], "sd"),
-                                         ("original", "single", ["wide"], "original")):
+                                         ("original", "single", ["wide"], "original"),
+                                         ("archive_grid", "grid", ["road", "wide", "cabin"], "auto"),
+                                         ("archive_original", "single", ["wide"], "original")):
       print(f"--- {name}", flush=True)
       browser.run(f"localStorage.setItem('whiskers-player', {json.dumps(json.dumps({'layout': layout, 'views': views, 'quality': quality, 'muted': True}))});")
-      browser.call("POST", "/url", {"url": f"{site}/?{name}#/drive/{DRIVE}"})
+      browser.call("POST", "/url", {"url": f"{site}/?{name}#/{'archive' if name.startswith('archive') else 'drive'}/{DRIVE}"})
       if not browser.until(f"document.querySelectorAll('.stage video').length === {len(views)}"):
         failed.append(f"{name}: the page doesn't come")
         continue
