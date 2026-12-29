@@ -311,6 +311,16 @@ class TestMap(unittest.TestCase):
       for distance in np.arange(200.0, -10.0, -0.75):
         assert rule.cap(world(15.0, lines=(Line(float(distance), kind),), reach=500.0), 0.0) == 0.0, (kind, distance)
 
+  def test_rolling_on_at_a_yield_is_no_stop(self):
+    """The model planned 6 mph at a yield where the driver went on at 19. That counted as a stop, as it does at a light."""
+    for kind, planned, stops in (("yield", 2.7, False), ("signal", 2.7, True), ("yield", 1.0, True)):
+      speeds = np.maximum(8.0 - 1.2 * T, planned)
+      x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+      rule = Approach(ONLY["stop"], DT_MDL)
+      for _ in range(20):
+        rule.cap(known(8.0, x=x, speeds=speeds, lines=(Line(float(x[speeds.argmin()]), kind, False),)), 0.0)
+      assert (rule.stop_at is not None) == stops, (kind, planned)
+
   def test_a_sign_that_is_told_too_late_is_no_full_braking(self):
     rule = Approach(ONLY["stop"], DT_MDL)
     for distance in np.arange(25.0, -10.0, -0.75):
@@ -422,7 +432,7 @@ class TestStopSign(unittest.TestCase):
 
   def test_lights_and_everything_else_as_before(self):
     """A light may turn green, so there it brakes early and evenly."""
-    for kind in ("signal", "giveWay", None):
+    for kind in ("signal", "yield", None):
       for v in (9.0, 10.5, 16.0):
         before, after = self.stop(kind, v, later=0.0), self.stop(kind, v)
         assert before.asked == after.asked and before.x == after.x, (kind, v)

@@ -73,7 +73,7 @@ STOP_FRAMES = 6
 STOP_ENTRY = 13.0        # m/s
 MAP_NEAR = 25.0          # m between the model's stop and the map's
 STOP_PLANNED_BARE = 1.0  # m/s, where the map knows the road and has nothing to stop for: a tight bend or a turn looks much like a stop
-LIGHT_PLANNED = 3.0      # m/s, the same at a light, where turning on green is slow too
+LIGHT_PLANNED = 3.0      # m/s, the same at a light, where turning on green is slow too. Not at a yield, where rolling on at 7 mph is what it's for
 BACKED_WITHIN = 70.0     # m, instead of STOP_WITHIN, and at any speed, for a stop where the map has a line
 GIVE_UP_SPEED = 3.0      # m/s, faster than this a stop is called off when the model wants to go...
 GIVE_UP_FRAMES = 10      # ...for this long, as when a light turns green
@@ -396,7 +396,7 @@ class Approach:
     else:
       sign = min((line.distance for line in self._ahead(w) if line.kind == "stopSign" and line.sure), default=math.inf)
       backed = {line.kind for line in self._ahead(w) if line.kind != "railroad" and abs(line.distance - where) < MAP_NEAR}
-      low = STOP_PLANNED_MAP if "stopSign" in backed else LIGHT_PLANNED if backed and not w.busy else \
+      low = STOP_PLANNED_MAP if "stopSign" in backed else LIGHT_PLANNED if "signal" in backed and not w.busy else \
             STOP_PLANNED_BARE if not backed and where < w.reach else STOP_PLANNED
       stops = slowest < min(low, STOP_SLOWER * w.v) and (where < BACKED_WITHIN if backed else where < STOP_WITHIN and w.v < STOP_ENTRY)
       self.stop_seen = self.stop_seen + 1 if stops else 0
