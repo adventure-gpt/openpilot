@@ -262,6 +262,10 @@ distance and 0.2 mph less. The installed version in that loop repeats what the c
 1.46 → 0.98, at the end 1.03 → 0.67, least gap 4.3 → 4.4 m. Brakings 56 → 55, needless ones 8 → 6, 21 full stops both times. The stop sign and the light of the first drive
 of 2026-12-29 are stopped at in the same place with the same braking.
 
+**WhiskersSim**, 29 scenes on generated roads, before → after: no verdict changed. Behind a standing truck at 45 mph it stops 5.0 m away instead of 1.0. **It still hits** a car
+that stands on a 55 mph road (at 28 mph, before 32), one that brakes to a stop with 3 m/s² 1.6 s ahead (8 mph) and one that brakes harder (23 mph), the last two as before: the planner
+already asks for about its limit there, and this rule builds up too slowly to add to it. Brake yourself for those.
+
 **Not solved:** on the wet lane without lines the driving model itself asked for 1.4 to 1.6 m/s² three times with nothing in the pictures to stop for, and the driver used the gas; this rule doesn't
 overrule a model that brakes that hard. The car that braked with 2 m/s² 1.5 s ahead at 4:31 still ends in hard braking; more distance (Standard or Relaxed) is what helps. A red light
 174 m ahead at 10:57 of the first drive: the driver braked before the model had begun.
