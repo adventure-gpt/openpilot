@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import ast
 import base64
+import ctypes
 import hashlib
 import io
 import json
 import subprocess
+import sys
 import tarfile
 import time
 from contextlib import contextmanager
@@ -33,6 +35,7 @@ COMPILED = (".c", ".cc", ".cpp", ".pyx", ".pxd", ".h", ".hpp", "SConscript", "SC
 # not part of what a replay runs
 LEAVE_OUT = ("docs/", ".github/", "openpilot/selfdrive/ui/", "openpilot/selfdrive/assets/", "openpilot/system/", "openpilot/tools/whiskers/pipeline/", "panda/")
 SUBMODULE = "opendbc_repo"
+LEAST_HERE = 3000  # MB
 
 
 @dataclass
@@ -80,6 +83,19 @@ def server() -> Place | None:
   return Place("server", hosts.Host("server", host.ssh, f"{home}/whiskers-dream", host.drives, "python3"), env, 2, 2, lock=f"{host.folder}/ci.lock")
 
 
+def free_here() -> int:
+  """MB of memory that Windows has left: its Linux takes from the same."""
+  if sys.platform != "win32":
+    return LEAST_HERE
+
+  class Status(ctypes.Structure):
+    _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(n, ctypes.c_ulonglong) for n in ("all", "free", "a", "b", "c", "d", "e")]
+
+  status = Status(ctypes.sizeof(Status))
+  ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+  return status.free // 2**20
+
+
 def with_card(name: str) -> Place | None:
   """A place with a graphics card, if dream.json has it: {"laptop": {"ssh": "NAME", "tree": "...", "data": "...", "site": "...", "libs": "..."}}. Without
   "ssh" it is this computer's own Linux. site: the packages of onnxruntime, with spaces between them."""
@@ -105,6 +121,8 @@ def ready(place: Place) -> dict:
   host = place.host
   if place.shares_with_game and gate.gaming():
     raise hosts.Unreachable(f"{place.name}: the game is running")
+  if place.shares_with_game and free_here() < LEAST_HERE:
+    raise hosts.Unreachable(f"{place.name}: only {free_here()} MB of this computer's memory free")
   files = {name: (HERE / name).read_bytes().replace(b"\r\n", b"\n") for name in SCRIPTS}
   files["host.env"] = "".join(f"{k}='{v}'\n" for k, v in place.env.items()).encode()
   host.put(files)

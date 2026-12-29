@@ -27,6 +27,18 @@ where = "pc"
 command = "{uv} python -W ignore -m unittest openpilot.whiskers.tests.test_pipeline openpilot.whiskers.tests.test_ops"
 files = ["openpilot/tools/whiskers/pipeline/*", "openpilot/whiskers/tests/test_pipeline.py", "openpilot/whiskers/tests/test_ops.py", "openpilot/cereal/*"]
 
+[dream]
+proves = "Dream Drive: moments, scores, tickets, trials, the page, and that nothing gets to the car without a person"
+where = "pc"
+command = "{uv} python -W ignore -m unittest openpilot.whiskers.tests.test_dream"
+files = ["openpilot/tools/whiskers/pipeline/*", "openpilot/whiskers/tests/test_dream.py", "openpilot/selfdrive/navigation/road_ahead.py"]
+
+[dream-linux]
+proves = "Dream Drive's replay takes settings that aren't compiled in"
+where = "oracle"
+command = "python -m unittest openpilot.whiskers.tests.test_dream.TestReplay openpilot.whiskers.tests.test_dream.TestRunner"
+files = ["openpilot/tools/whiskers/pipeline/dream/*", "openpilot/whiskers/tests/test_dream.py", "openpilot/common/params.py"]
+
 [cloud-server]
 proves = "WhiskersCloud's server and sign-in, on the server's own kind of machine"
 where = "oracle"

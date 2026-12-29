@@ -184,6 +184,15 @@ class Arm:
     return out & self.where
 
 
+  def after(self, drive: str, first: float, last: float) -> np.ndarray:
+    """From where the real one was at the first time, to the end of a stretch that has the second one too."""
+    for a, b, d in self.drive_of:
+      place = self.s.rec_slot[a:b]
+      if d == drive and (place <= first).any() and np.nanmax(place) >= min(last, first + 5):
+        return a + np.flatnonzero((place >= first) & self.where[a:b])
+    return np.zeros(0, int)
+
+
 def join(pieces: list[tuple[Recording, dict[str, np.ndarray]]]) -> Arm:
   gap = 30
   columns: dict[str, list[np.ndarray]] = {}
@@ -233,7 +242,7 @@ def value(arm: Arm, r: Recording, m: dict) -> float | None:
   if kind in ("late_brake", "rolled_stop", "ran_stop"):
     rv = np.nan_to_num(r.s.v)
     slow = m["a"] + int(rv[m["a"] : min(m["b"] + 30, r.s.n)].argmin())  # where the real car stood, or was slowest
-    comes = np.flatnonzero(arm.part(m["drive"], first + m["a"], first + slow + 60))
+    comes = arm.after(m["drive"], first + m["a"], first + slow)
     if len(comes) < 5:
       return None
     way = np.concatenate(([0.0], np.cumsum(rv) * DT))
