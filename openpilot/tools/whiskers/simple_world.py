@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 import time
+from collections import deque
 
 import cv2
 import numpy as np
@@ -34,6 +35,15 @@ STEER_LAG, ACCEL_LAG = 0.12, 0.25
 SONATA_ACCEL_LAG = 0.4  # measured, see lead_scenarios.py
 FAR = 260.0
 DRAW_W, DRAW_H = W // 2, H // 2  # drawn at half size and enlarged, to keep up with 20 Hz on a CPU
+
+
+GPS_ORIGIN = (32.75, -117.2)
+GPS_LAG = 0.7           # s, as on the real 3X: road_memory.py
+
+
+def on_earth(xy) -> tuple[float, float]:
+  """(latitude, longitude) of a point of the road, with meters that are meters: x is north, y is east."""
+  return GPS_ORIGIN[0] + float(xy[0]) / 111_132, GPS_ORIGIN[1] + float(xy[1]) / (111_320 * math.cos(math.radians(GPS_ORIGIN[0])))
 
 
 class Road:
@@ -100,6 +110,7 @@ class SimpleWorld(World):
     self.v, self.a, self.steer = speed, 0.0, 0.0
     self.initial_speed = speed
     self.yaw_rate = 0.0
+    self.places: deque[tuple[float, np.ndarray]] = deque()  # where the car was, for GPS
     self.engaged_at: float | None = None
     self.last = time.monotonic()
     self.history: list[tuple[float, ...]] = []
@@ -212,7 +223,11 @@ class SimpleWorld(World):
     state.velocity = vec3(self.v * math.cos(self.yaw), self.v * math.sin(self.yaw), 0.0)
     state.bearing = state.imu.bearing = math.degrees(self.yaw) % 360
     state.steering_angle = self.steer
-    state.gps.from_xy(self.xy)
+    now = time.monotonic()
+    self.places.append((now, np.array(self.xy)))
+    while len(self.places) > 1 and self.places[1][0] <= now - GPS_LAG:
+      self.places.popleft()
+    state.gps.latitude, state.gps.longitude = on_earth(self.places[0][1])
     # sensor axes, as locationd reads them: device (forward, right, down) is (-z, -y, -x)
     state.imu.gyroscope = vec3(-self.yaw_rate, 0.0, 0.0)
     state.imu.accelerometer = vec3(9.81, -self.v * self.yaw_rate, -self.a)
