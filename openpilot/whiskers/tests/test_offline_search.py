@@ -22,6 +22,7 @@ def make(folder: Path) -> None:
   build = builder.Builder()
   build.add(("way", [1, 2], [(-89.66, 39.79), (-89.53, 39.85)], {"highway": "residential"}))
   build.add(("way", [3, 4], [(-89.70, 39.70), (-89.70, 39.71)], {"highway": "residential", "name": "Larkspur Lane"}))  # no house on it
+  build.add(("way", [5, 6], [(-89.655, 39.80), (-89.655, 39.801)], {"highway": "residential", "name": "Aster Way"}))  # in Springfield
   for number, street, city, state, postcode, lat, lon in HOUSES:
     build.add_address(lat, lon, {"addr:housenumber": number, "addr:street": street, "addr:city": city, "addr:state": state,
                                  "addr:postcode": postcode})
@@ -73,9 +74,16 @@ class TestSpelling(SearchTestCase):
     for query in ("3 Larkspur Lane", "3 larkspur ln, springfield il"):
       assert self.find(query, near) == []
       road, = offline_search.roads_near(query, near, self.folder)
-      assert road.name == "Larkspur Lane" and road.note == "the map has the road, but no number 3" and abs(road.latitude - 39.705) < 0.006
+      assert road.name == "Larkspur Lane" and road.note.startswith("the map has the road, but no number 3") and ("which town" in road.note) is ("springfield" in query) and abs(road.latitude - 39.705) < 0.006
     for query, where in (("3 Larkspur Lane", (41.0, -89.70)), ("3 Lark Lane", near), ("3 Lane", near), ("3", near)):
       assert offline_search.roads_near(query, where, self.folder) == [], query
+
+  def test_the_town_of_a_road_without_houses(self):
+    near = (39.83, -89.60)  # between the two towns
+    for query in ("9 aster way", "9 Aster Way, Springfield, IL", "9 aster way springfeild"):
+      road, = offline_search.roads_near(query, near, self.folder)
+      assert (road.name, road.details) == ("Aster Way", "Springfield, IL"), query
+    assert offline_search.roads_near("9 Aster Way, Riverton, IL", near, self.folder) == [], "that is another town's"
 
   def test_bad_files(self):
     (self.folder / ("broken" + md.SUFFIX)).write_bytes(b"not a database")
