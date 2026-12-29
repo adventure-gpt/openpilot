@@ -98,6 +98,8 @@ class Dream:
     self.past = [*self.past[1:], new]
     picture = self.model.decode(new)[0]
     self.took.append(time.perf_counter() - began)
+    if len(self.took) in (2, 10) or len(self.took) % 25 == 0:
+      print(f"  dreamed {len(self.took)} pictures, usually {np.median(self.took):.1f} s each", flush=True)
     return [to_yuv(np.ascontiguousarray(picture[..., 3 * i:3 * i + 3])) for i in range(2)]
 
   def _heading(self, pose: Pose, near: float, t: float, motion: tuple[float, float, float]) -> np.ndarray:

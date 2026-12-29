@@ -11,7 +11,6 @@ import argparse
 import io
 import json
 import time
-import types
 import zipfile
 from pathlib import Path
 
@@ -82,21 +81,16 @@ class Section(io.RawIOBase):
     super().close()
 
 
-def mask_in_slices(allowed, queries: int, keys: int) -> torch.Tensor:
-  """The package's own way of building the attention mask makes tables of 7168 x 8192 long integers, several at once: 8 GB of memory."""
-  key = torch.arange(keys, device="cuda", dtype=torch.int32)
-  return torch.cat([allowed(0, 0, some[:, None], key[None]).expand(len(some), keys)
-                    for some in torch.arange(queries, device="cuda", dtype=torch.int32).split(256)])
-
-
-def unpack_as_needed(blocks: torch.nn.Module) -> int:
-  """Two thirds of the weights are NVFP4, 4 bits each, which only cards from the RTX 50 series on calculate with. For older ones every layer unpacks its
-  weights just before it uses them, so that the model still takes 4 GB and not 8. Returns how many layers do so."""
-  def forward(self, x: torch.Tensor) -> torch.Tensor:
-    return torch.nn.functional.linear(x, self.weight.dequantize(x.dtype), self.bias)
+def repack(blocks: torch.nn.Module) -> int:
+  """Two thirds of the weights are NVFP4, 4 bits each, which only cards from the RTX 50 series on calculate with. For the RTX 40 series they become 8 bits
+  each here, once, like the other third already is: 1.3 GB more on the card. Returns how many layers that were."""
+  from torchao.quantization import Float8DynamicActivationFloat8WeightConfig, quantize_
+  from torchao.quantization.granularity import PerRow
   packed = [m for m in blocks.modules() if isinstance(m, torch.nn.Linear) and "NVFP4" in type(m.weight).__name__]
   for layer in packed:
-    layer.forward = types.MethodType(forward, layer)
+    layer.weight = torch.nn.Parameter(layer.weight.dequantize(torch.bfloat16), requires_grad=False)
+    quantize_(layer, Float8DynamicActivationFloat8WeightConfig(granularity=PerRow()))
+  torch.cuda.empty_cache()
   return len(packed)
 
 
@@ -123,15 +117,14 @@ class WorldModel:
     model.load_state_dict(state, strict=True, assign=True)
     model.eval()
     del state
-    self.unpacks = torch.cuda.get_device_capability() < (10, 0) and unpack_as_needed(model.blocks)
+    self.repacked = torch.cuda.get_device_capability() < (10, 0) and repack(model.blocks)
     print(f"loaded {sum(x.numel() for x in model.parameters()) / 1e9:.2f}B parameters, {torch.cuda.memory_allocated() / 1e9:.1f} GB")
-    if compiled if compiled is not None else not self.unpacks:
+    if compiled if compiled is not None else not self.repacked:
       model.compile_for_inference()  # minutes, and then every picture is faster
     else:
       for block in model.blocks:
         block.attn.config.attention_impl = "SDPA"
       model.config.transformer.attention_impl = "SDPA"
-      package.import_module(type(model).__module__)._dense_mask = mask_in_slices
     self.model = model
 
   @property
