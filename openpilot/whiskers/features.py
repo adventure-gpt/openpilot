@@ -84,6 +84,10 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersLearnedSteering", Place.DRIVING, tr_noop("Learned Steering"), tr_noop(
     "Adds a small correction from a steering model learned on other Sonatas, mostly felt at low speed. It stays close to the standard " +
     "steering."), default=True, next_drive=True),
+  Feature("WhiskersLaneGuard", Place.DRIVING, tr_noop("Stay Between the Lines"), tr_noop(
+    "Steers a little toward the middle of the lane when the driving model gets close to a line or cuts a curve. It only acts on lines that the camera " +
+    "sees clearly, and it is weaker than your hand. In turns at junctions there are no lines to go by: there you still have to watch the corner."),
+    default=True, next_drive=True),
   Feature("WhiskersUnansweredStop", Place.DRIVING, tr_noop("Stop if Nobody Answers"), tr_noop(
     "If nobody touches the wheel, a pedal or a button for several seconds while \"Are You There?\" or the steering limit warning asks you to take over, " +
     "WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. " +
