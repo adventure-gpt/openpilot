@@ -198,6 +198,24 @@ right not once, so there is none.
 
 All of these are calculations with drawn or recorded pictures. The driving model may see a real cyclist better than a drawn one.
 
+## A narrow S-bend with a route: over the center line
+
+On a drive with a destination on 2026-12-29 the car went over the center line for 0.7 seconds, by about 15 cm, at 28 mph in an S-bend with a lane of about 2.9 m. Measured in the small
+video, to about 20 cm. The model's lane lines said 6 cm, and also reported the right line crossed, which the pictures don't show. Driven again from the full video, room to the middle of each
+painted line at the closest:
+
+| | Right line | Center line |
+|---|---|---|
+| The real drive | 0.15 m | **-0.15 m** |
+| Route model, with this guard | 0.24 m | 0.00 m |
+| Route model, without it | **-0.13 m** | 0.37 m |
+| Usual model, with this guard | 0.21 m | 0.20 m |
+| Usual model, without it | -0.02 m | 0.44 m |
+
+So the guard kept the car off the right line and thereby brought it to the center line, a second later. The route model swings wider in such a bend than the usual one, and the car got less
+steering than it asked for. Five changes of the guard (weaker, stronger, a lower limit, looking later, counting what a push does at the other line) didn't leave more than 2 cm at the center line, so
+it stays as it is. **In narrow S-bends with a destination set, keep your hands on the wheel.**
+
 ## Roads without lines
 
 Settings, Whiskers, Driving, **Keep Right Without Lines**. On by default. Only for the Sonata. **Tested on recordings and in simulators. No drive with it has been
