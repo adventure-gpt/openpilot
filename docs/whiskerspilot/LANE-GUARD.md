@@ -25,8 +25,13 @@ With each picture (20 a second), `openpilot/whiskers/lane_guard.py` looks where 
 would come within 45 cm of a line, it adds a little steering away from it: 60% of the least push that would keep the path clear, so strong for a line that is
 near and weak for one that is far.
 
-- **At most 0.6 m/s²**, a fifth of what openpilot itself may use, and half of that on a straight road. There the model may leave the middle for a reason, such as
-  somebody on the shoulder.
+- **On a straight road, 10 cm to the left line instead of 45.** There the car may go up to the center line, not over it. The driving model hardly cuts on straight road, and
+  when it leaves the middle there it is going around something, such as a parked car or a cyclist. It reports nobody in those moments, so the guard couldn't ask. To the
+  right it stays 45 cm: that is where parked cars and cyclists are. See [Around parked cars and cyclists](#around-parked-cars-and-cyclists). How straight the road is, it
+  reads from the lines up to 60 m ahead: straight from a radius of 2500 m, a bend from 1250 m, and in between a margin in between. Into a bend the margin grows within half
+  a second, out of it it shrinks within one and a half.
+
+- **At most 0.6 m/s²**, a fifth of what openpilot itself may use, and half of that on a straight road.
 - **Nothing while there is room.** With 80 cm between the car's side and the line it adds nothing, however the model plans to go on. In a narrow lane that is less.
   Without this rule it carried the car up to 25 cm past the middle.
 - **Only lines that are clear.** The model has to be sure of a line, and to have been so for a moment. Lines are never guessed: not from the other line, not from
@@ -38,6 +43,8 @@ near and weak for one that is far.
 - openpilot's limits on steering come after it, and panda's after those. Neither was changed. If it fails, it turns itself off for that drive.
 
 ## What the recordings say
+
+Measured with 45 cm everywhere, as the guard was until 2026-12-29. What the 10 cm change is [below](#around-parked-cars-and-cyclists).
 
 **The driving model steered again, from the recorded video.** The real model ran on the 3X and saw the road from where the simulated car was. The simulated car answers
 0.45 s late, a little later than the real one. The closest that its side came to the line, in cm, measured with the lines the camera saw on the real drive. Negative is over
@@ -82,6 +89,113 @@ on the 3X, with nothing blocked by panda.
 | A lane change on the signal (`signal`) | not run | one lane over, at most 6 cm too far |
 
 What none of this can show: how a real tire and a real driver answer, and how traffic does.
+
+## Around parked cars and cyclists
+
+Until 2026-12-29 the guard kept 45 cm to both lines on straight road as well, and that kept the car from going around things. Found with [WhiskersSim](WORLD-SIM.md)
+(branch `whiskerspilot-worldsim`): the real driving model on a generated straight road, with something in the way at the right edge.
+
+**In lanes as wide as most of ours**, 3.2 and 3.4 m, with oncoming cars and three simulated cars that steer a little differently, in some wind. The parked car sticks 0.4 to 0.9 m
+into the lane (30 to 50 mph), the cyclist rides 0 to 0.7 m inside the line (30 and 40 mph):
+
+| | Guard off | 45 cm everywhere | **Now: 10 cm to the center line** |
+|---|---|---|---|
+| Parked car, 54 runs: hits it | 0 | **6** | **0** |
+| ...room to it, median | 0.46 m | 0.23 m | **0.38 m** |
+| ...center line, nearest | **0.60 m over it** | 0.20 m | **0.11 m** |
+| ...oncoming cars, nearest | **0.19 m** | 0.87 m | **0.77 m** |
+| Cyclist, 36 runs: hits them | 0 | **7** | **0** |
+| ...room to them, median | 0.36 m | 0.22 m | **0.27 m** |
+| ...center line, nearest | **0.59 m over it** | 0.30 m | **0.06 m** |
+| ...oncoming cars, nearest | 0.67 m | 1.09 m | **0.86 m** |
+
+- **Off isn't better.** Without the guard the car goes far over the center line, toward the oncoming cars.
+- **It isn't enough either.** Three feet for a cyclist are 0.9 m. The car would have to slow down for that, and it hardly does: when it is beside them it is 3 to 4 mph slower
+  than at the start in the median, and by 20 mph in the best runs. It brakes with 0.4 m/s² in the median and 1.4 at most. In lanes of 3.6 m it is 1 mph and at most 0.5 m/s².
+  A person who walks 0.8 m inside the line of a 3.6 m lane, with oncoming cars, was hit at 34 and 41 mph with every version. **Steer and brake yourself, early.**
+- **The driving model gives nothing to build on there.** What it reported before it passed, in a lane of 3.6 m, against a stopped car and a clear road:
+
+| | It reports a car ahead | Slows by itself | "A driver would brake" | "A driver would steer" |
+|---|---|---|---|---|
+| Cyclist at the edge | 11% sure | 0.1 m/s² | 2% | 20% |
+| Parked car half in the lane | 25% | 0.3 m/s² | 4% | 56% |
+| Person who crosses | 7% | 0.1 m/s² | 2% | 22% |
+| Stopped car in the lane | 100%, from 117 m | 3.3 m/s² | 31% | 44% |
+| Clear road, the car begins at the line | 0% | 0.1 m/s² | 2% | 71% |
+
+**Narrow lanes with parked cars are yours.** A lane of 3.0 m (10 feet), a parked car whose side is 0.4 to 0.9 m inside the line, oncoming cars, 30 to 50 mph, shoulders of
+0.3 and 3.5 m, and the same three cars. 108 runs each:
+
+| | Guard off | 45 cm everywhere | **Now** |
+|---|---|---|---|
+| Hits the parked car | 18 | 45 | **24** |
+| ...at 30, 40, 50 mph (of 36 each) | 1, 6, 11 | 5, 18, 22 | **1, 10, 13** |
+| Center line | **up to 0.74 m over it** | up to 0.17 m over it, once | **always inside** |
+| Least room to oncoming cars | **0, one crash** | 0.47 m | **0.65 m** |
+
+No rule can do this inside the lane: with 0.9 m taken, 24 cm are left for both sides together. A driver slows down a lot or waits. WhiskersPilot is 4 mph slower in the
+median, because the driving model doesn't report the car. **On narrow roads with parked cars, drive yourself.**
+
+**With a route on, the route model steers, and it is worse at this.** The same runs as in the first table, with it:
+
+| | Guard off | 45 cm everywhere | **Now** |
+|---|---|---|---|
+| Hits the parked car, of 54 | 16 | 25 | **18** |
+| Hits the cyclist, of 36 | 13 | 17 | **12** |
+| Center line until it has passed, nearest, parked car | 0.13 m over it | 0.15 m | **0.22 m** |
+| Whole run, parked car: over a line, farthest | 1.63 m | 2.23 m | **2.22 m** |
+| ...runs that are over a line by more than 10 cm, and by more than 1 m | 27, 3 | 14, 4 | **15, 7** |
+| Whole run, cyclist: over a line, farthest | 1.00 m | 0.49 m | **0.50 m** |
+| ...runs that are over a line by more than 10 cm | 15 | 1 | **3** |
+
+Where 45 cm hit nothing, 10 cm never hit anything either. It hardly slows down: by less than 1 mph in the median. The route model moves over less than the standard one.
+With the 10 cm, all hits but one were with the two cars that wind pushes to the right.
+
+**After passing it swings on, to and beyond the right line.** That is what the lower half of the table shows: with either guard it is over the line 4 to 12 s after the car has passed.
+Single runs are up to 0.9 m worse with the 10 cm than with 45, others are better. The real pictures of the drive with a route don't show it: pushed 50 cm to one side at 37 mph,
+with wind and with cars that differ, 48 runs with each guard settled to swings of 12 and 13 cm in the median, 45 and 46 cm at most. From 5 s after the push on they were 27 and
+26 cm from the nearest line in the median, and 3 of 48 with each were over one by more than 10 cm. In the worst single run the 10 cm came 29 cm nearer to it.
+
+**With a route on, keep the guard on.** On the real pictures of the drive with a route, at 37 mph, started 40 cm beside the middle and with a steady push to the side of 0.1 to 0.2 m/s² (a strong crosswind), the route
+model's swings grew in 11 of 16 runs without the guard, up to 0.7 m to each side, and in 1 of 16 with it. The standard model settled in all 16 without it. At 55 mph with the guard both
+settle. The real drive with a route showed no such swings.
+
+**Why 10 cm, and why only to the left.** Other margins in the same narrow lane, 36 runs each:
+
+| Margin | Hits the parked car | Center line, nearest | Oncoming cars, nearest |
+|---|---|---|---|
+| **10 cm** | 5 | 0.07 m | 0.66 m |
+| 0 cm | 3 | 0.01 m | 0.59 m |
+| -10 cm | 2 | **0.08 m over it** | 0.51 m |
+
+0 cm would save 2 runs of 36, all of them in lanes where you should drive yourself, and leaves no room for a line that is read a little wrong. Over the line is the
+driver's decision. To the right, 10 cm gained nothing: not with a parked car, not with a cyclist, and not with an oncoming car up to 1 m over the center line (32 runs each,
+the same room to 1 cm). It only let the car run closer to the white line.
+
+**In bends nothing changes.** Generated curves of 45 mph and sharper, lanes of 3.0 and 3.6 m, shoulders of 0.3 and 3.5 m: the nearest the car came to a line differs by at
+most 2 cm from the guard with 45 cm everywhere.
+
+**The real drives stay as they were.** All 116 stretches of 16 s in which WhiskersPilot steered alone on two drives (31 minutes), driven again by the simulated car with the
+recorded pictures:
+
+| | Guard off | 45 cm everywhere | **Now** |
+|---|---|---|---|
+| A side of the car over a line | 14.6 s | 5.5 s | **5.5 s** |
+| ...of it on straight road | 1.05 s | 0.90 s | **0.90 s** |
+| Closer than 20 cm | 51.6 s | 20.9 s | **20.9 s** |
+| Closer than 40 cm | 292 s | 222 s | 233 s: straight road, as intended |
+| Sideways jerk, 95% and 99% of the time below | 0.53, 0.99 m/s³ | 0.61, 1.17 m/s³ | 0.60, 1.18 m/s³ |
+| Drive with a route, by the route model (54 stretches): over a line | 16.8 s | 10.4 s | **10.4 s** |
+| ...closer than 20 cm | 50.5 s | 20.8 s | **20.6 s** |
+
+The first five rows are the standard model's. The nearest that the car came to a line is at most 4 cm nearer than before, in any stretch. (The seconds over a line are counted
+against smoothed lines and include stretches that begin over one, so they can't be compared with other counts.)
+
+**How often it matters on your roads.** Looked at every 4 s of the two drives above 25 mph (52 minutes): three vehicles stood near the lane, 0.6 to 2 m beyond the line, none in it,
+and there was no cyclist. Two winter drives in rain say little about summer. A warning "narrow lane, take over" from the lane's width would have come 22 times and been
+right not once, so there is none.
+
+All of these are calculations with drawn or recorded pictures. The driving model may see a real cyclist better than a drawn one.
 
 ## Turns at corners
 

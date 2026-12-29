@@ -10,7 +10,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.whiskers import slowdowns
-from openpilot.whiskers.lane_guard import LaneGuard
+from openpilot.whiskers.lane_guard import HALF_WIDTH, STRAIGHT_MARGIN, LaneGuard
 from openpilot.whiskers.learned_road import EXTRA_ROOM, MIN_CURVE_SPEED, SERVICE, STOP_HARDEST, STOP_JERK, LearnedCurves, LearnedMargin, LearnedStops
 from openpilot.whiskers.map_curves import JERK, MAX_DECEL
 from openpilot.whiskers.tests import test_lane_guard, test_map_curves
@@ -277,6 +277,18 @@ class TestMargin(OpenpilotTestCase):
       after[extra] = test_lane_guard.after(guard=guard, left=-1.95, right=1.25, bend=test_lane_guard.CURVE)
     assert after[0.0, EXTRA_ROOM] < after[0.0, 0.0] - 0.02 < 0, "farther from the right line, which is to the left"
     assert after[EXTRA_ROOM, 0.0] == after[0.0, 0.0], "the other line isn't close"
+
+  def test_on_top_of_a_straight_road_s_margin(self):
+    """Before a curve that it knows, the road is still straight: what was learned adds to the little that the guard keeps from the center line there."""
+    def push(gap: float, extra: float) -> float:
+      guard = LaneGuard()
+      guard.extra = (extra, 0.0)
+      left = -HALF_WIDTH - gap
+      return test_lane_guard.after(guard=guard, left=left, right=left + 3.4)
+    straight = STRAIGHT_MARGIN[0]
+    assert push(straight + EXTRA_ROOM / 2, 0.0) == 0.0, "room to go around something"
+    assert push(straight + EXTRA_ROOM / 2, EXTRA_ROOM) > 0.0, "less of it with a curve ahead that it has cut before"
+    assert push(straight + EXTRA_ROOM + 0.05, EXTRA_ROOM) == 0.0, "the two add up, no more"
 
 
 class TestInThePlanner(OpenpilotTestCase):

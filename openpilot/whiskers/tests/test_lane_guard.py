@@ -68,7 +68,7 @@ class TestLaneGuard(unittest.TestCase):
       self.assertEqual(after(left=-LANE / 2 + off, right=LANE / 2 + off), 0.0)
 
   def test_away_from_the_line_that_is_too_close(self):
-    for bend in (0.0, CURVE, -CURVE):
+    for bend in (0.001, CURVE, -CURVE):
       right = after(left=-1.95, right=1.25, bend=bend)
       left = after(left=-1.25, right=1.95, bend=-bend)
       self.assertLess(right, -0.1, "away from the white line is to the left")
@@ -88,8 +88,33 @@ class TestLaneGuard(unittest.TestCase):
     self.assertLess(after(left=-2.1, right=1.45, drift=1.2, bend=CURVE), -0.2)  # 52 cm
 
   def test_acts_before_the_line_is_reached(self):
-    self.assertLess(after(drift=0.7), -0.05)  # in the middle now, at the white line in two seconds
-    self.assertGreater(after(drift=-0.7), 0.05)
+    self.assertLess(after(drift=0.7, bend=CURVE), -0.05)  # in the middle now, at the white line in two seconds
+    self.assertGreater(after(drift=-0.7, bend=CURVE), 0.05)
+    self.assertLess(after(drift=0.85), -0.05)  # over it, on a straight road
+    self.assertGreater(after(drift=-0.85), 0.05)
+
+  def test_room_to_go_around_something_on_a_straight_road(self):
+    """A parked car or a cyclist: the model moves over and back, and says nothing about why."""
+    around = np.interp(T, (0, 1.0, 2.5, 4.0, 6.0, 10.0), (0, 0.15, 0.55, 0.55, 0.0, 0.0))
+    self.assertEqual(after(path=-around), 0.0, "12 cm from the line, and left alone")
+    self.assertLess(after(path=around), -0.03, "not toward the edge, where they are")
+    self.assertGreater(after(path=-around, bend=CURVE), 0.03, "in a bend this is cutting it")
+    self.assertGreater(after(path=-around * 1.6), 0.03, "not over the line")
+    near = {"left": -1.95, "right": 1.25}
+    self.assertAlmostEqual(after(**near), after(bend=0.0005, **near), places=2, msg="the white line's margin is the same on every road")
+
+  def test_the_margin_changes_gradually_into_and_out_of_a_bend(self):
+    guard, seen = LaneGuard(), []
+    for bend in np.concatenate((np.zeros(80), np.linspace(0, CURVE, 40), np.full(60, CURVE), np.linspace(CURVE, 0, 40), np.zeros(80))):
+      guard.update(picture(left=-1.3, right=1.9, bend=float(bend)), V, True)
+      seen.append((guard.straight, guard.accel))
+    straight, accel = np.array(seen).T
+    self.assertEqual((straight[79], straight[150], straight[-1]), (1.0, 0.0, 1.0))
+    self.assertLess(np.abs(np.diff(straight)).max(), 0.11)
+    self.assertEqual(accel[79], 0.0)
+    self.assertGreater(accel[150], 0.1)
+    self.assertLessEqual(np.abs(np.diff(accel)).max(), MAX_JERK * DT_MDL + 1e-9)
+    self.assertEqual(np.count_nonzero(np.diff(accel > 0.02)), 2, "it comes and goes once")
 
   def test_lines_that_are_not_clear_do_nothing(self):
     near = {"left": -2.2, "right": 1.0}
