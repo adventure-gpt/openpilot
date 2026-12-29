@@ -257,8 +257,11 @@ def check(folder: Path, out: Path, iphone: bool) -> int:
       browser.run(WATCH)
       if not browser.until("!document.querySelector('.stage').classList.contains('busy')", 20):
         failed.append(f"{name}: it looks as if it is loading before anybody plays it")
-      if iphone:
-        browser.picture(out / f"{name}_before.png")
+      if not browser.value("(() => { const s = document.querySelector('.stage'); s.scrollIntoView({block: 'center', behavior: 'instant'}); " +
+                           "const r = s.getBoundingClientRect(); " +
+                           "return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button')?.className === 'big'; })()"):
+        failed.append(f"{name}: the large Play button isn't on top of the picture")
+      browser.picture(out / f"{name}_before.png")
       began = time.monotonic()
       print("started by", browser.start(".controls .tool"), flush=True)
       if not browser.until("seen[0].frames.length > 0 || seen[0].looks.length > 3", 45 if iphone else 30):
