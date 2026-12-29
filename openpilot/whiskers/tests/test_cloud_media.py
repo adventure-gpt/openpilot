@@ -159,7 +159,8 @@ class Pieces(unittest.TestCase):
     self.assertEqual(pictures[0][4:7], bytes([38, 1, 0xAF]))
     self.assertEqual(self.media.stream(DRIVE, "cabin", "hd")["pieces"], [])
     self.assertEqual(self.media.views(DRIVE),
-                     {"road": {"original": 2, "hd": 0, "sd": 2}, "wide": {"original": 2, "hd": 2, "sd": 0}, "cabin": {"original": 0, "hd": 0, "sd": 0}})
+                     {"road": {"original": 2, "hd": 0, "sd": 2, "any": 2}, "wide": {"original": 2, "hd": 2, "sd": 0, "any": 2},
+                      "cabin": {"original": 0, "hd": 0, "sd": 0, "any": 0}})
 
   def test_hd_falls_back_to_the_small_video_where_there_is_no_copy(self):
     self.record((0, 1))

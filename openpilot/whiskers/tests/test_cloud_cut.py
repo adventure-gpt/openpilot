@@ -375,7 +375,7 @@ class TestFromTheOriginals(unittest.TestCase):
       made.film(FFMPEG, root / "drives" / DRIVE, [6], views=("wide",), originals=("wide",))
       videos = media.Media(root)
       kitchen = cut.Kitchen(videos, FFMPEG)
-      self.assertEqual([kitchen.source(DRIVE, 0, "wide", w) for w in (320, 640, 1280, 1920)], ["wide-sd", "wide-sd", "wide-hd", "wide-original"])
+      self.assertEqual([cut.recording(kitchen.media, DRIVE, 0, "wide", w) for w in (320, 640, 1280, 1920)], ["wide-sd", "wide-sd", "wide-hd", "wide-original"])
       cutter = cut.Cutter(videos, kitchen)
       one = cutter.cut(DRIVE, cut.whole_recipe({"cameras": ["wide"], "width": 1600, "height": 1000, "start": 1.8, "end": 2.6}))
       path = root / "it.mp4"

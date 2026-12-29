@@ -48,6 +48,9 @@ the sound; video formats that are made in the browser and used in the player, th
 - It replaces nothing: three new files beside the server's data, which an older version ignores.
 - Repaired after Bryan tried it: a format whose cameras hadn't arrived yet became a road-only one without a word (it says so now, and the cameras can be added at the same address when they come), dragging and
   jumping in a video, the format that is used first, a format's sample, and Result on an iPhone. New: a floating window where the browser has it, and another format for a link that was already sent.
+- Second round, 2026-12-29: formats are layouts in the player, no longer qualities; several parts per video and per format; another format, camera or cut no longer waits for the
+  encoder ([why](docs/whiskerspilot/SHARE.md#why-another-format-is-there-at-once)); a video doesn't begin at 0:00 by itself. The server keeps drives, names and small files when it
+  is full, kept drives can't stop the uploads, and `cloud_deploy.py restore-state` puts a backup on a new server (tested with made-up data only, never on a lost server).
 
 ## The archive in WhiskersCloud, 2026-12-28 (live)
 

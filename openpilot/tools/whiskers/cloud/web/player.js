@@ -109,7 +109,7 @@ function player(d) {
     for (const old of layouts.querySelectorAll(".as-format")) old.remove();
     layouts.append(...[...saved.filter(own), ...saved.filter((f) => !own(f))].filter((f) => !ONLY_SMALLER(f)).map((f) => {
       const some = f.cameras.some((c) => cameras.includes(c)), lacks = f.cameras.filter((c) => !cameras.includes(c));
-      return el("button", {class: "tool as-format", "data-layout": "format:" + f.id, title: f.name + ": " + listed_(f.cameras) + without(f), disabled: some ? null : "", onclick: () => {
+      return el("button", {class: "tool as-format" + (own(f) ? "" : " known"), "data-layout": "format:" + f.id, "aria-label": f.name, title: f.name + ": " + listed_(f.cameras) + without(f), disabled: some ? null : "", onclick: () => {
         arrange("format:" + f.id);
         if (lacks.length) toast("This drive has no video from " + listed_(lacks) + " here yet, so the format shows the rest.");
       }}, sketch(f, lacks, [34, 24]), el("span", {}, f.name));

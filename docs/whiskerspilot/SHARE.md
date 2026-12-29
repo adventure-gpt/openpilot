@@ -1,6 +1,6 @@
 # Links and video formats
 
-In WhiskersCloud, **Share** makes a link to a part of a drive: which seconds, which cameras, in what form, with or without sound. Whoever has the link can
+In WhiskersCloud, **Share** makes a link to one or several parts of a drive: which seconds, which cameras, in what form, with or without sound. Whoever has the link can
 watch in any browser, without an account. The drive can be in the cloud or in the [archive on your PC](ARCHIVE.md).
 
 ## Making a link
@@ -9,21 +9,25 @@ Press **Share** on a drive, or **New link** on the Share page and pick a drive t
 
 1. **The part.** Drag the two blue handles on the line, or go to a moment and press **Start here** or **End here**, or type the times. The yellow marks are what happened
    on the drive. Pinch, turn the mouse wheel, or press + and - to look closer; the bar above shows where in the drive you are.
+   **Cut out** leaves out what is at the playhead; drag its ends, or press **Bring back** there. **Add part**, farther away, adds another part of the drive. The list below
+   the line has all parts, up to 40, and playing goes over what was left out.
+   If you didn't come from a moment of the drive, it begins at the first mark, or in the middle, never at 0:00: a drive begins where the car was parked. If a part is within
+   the first or last two minutes, the page warns about that.
 2. **The format.** Press one, and change cameras, arrangement and size below it if you like. The picture shows it at once.
 3. **The sound.** On or off for all of it, or **Mute part** for a piece whose ends can be dragged. The line shows where there is sound. If a drive was recorded without
    sound, it says so.
-4. **Result** plays the finished video, the same file that a visitor gets. **Save as a file** keeps it.
+4. **Result** plays it as a visitor sees it, at once. **Save as a file** is there when the file is made.
 5. **Create link**: a title, how long it works (1 day, 1 week, 30 days, 90 days or forever), a password if you want one, and whether visitors can save the video.
-   **Offer other formats too** lets them choose, for example a small one for a bad connection.
+   **Offer other formats too** lets them choose, for example a small one for a bad connection. **Own cuts** gives one of them other parts of the drive than the first has.
 
 It tells you when the cabin camera or the sound is in it. Undo and redo are there, and what you were doing is still there after a reload. A link shows three hours at most.
 
-On a computer: `Space` play, `←` `→` 1 second, `J` `L` 10 seconds, `I` start, `O` end, `M` mute a part, `+` `-` closer and farther, `Ctrl+Z` undo.
+On a computer: `Space` play, `←` `→` 1 second, `J` `L` 10 seconds, `I` start, `O` end, `X` cut out, bring back or add, `M` mute a part, `+` `-` closer and farther, `Ctrl+Z` undo.
 
 ### When a camera isn't there yet
 
 The 3X sends the small video of the road first, and the full videos of all cameras over Wi-Fi later, or never if it is set to send only the small ones. Until then a format with
-several cameras can only show the road. The editor says so under the formats, the missing cameras are striped in the little pictures, and the player's quality menu names them.
+several cameras can only show the road. The editor says so under the formats, the missing cameras are striped in the little pictures, also in the player.
 
 A link keeps the cameras that it was made with. When the missing ones arrive, the Share page says it and has a button to **add** them: the address stays, and the video is made
 again. Nothing is added by itself, because whoever has the link would suddenly see the cabin. **Change** can also give a link that was sent another **format**.
@@ -45,7 +49,8 @@ who is watching right now. An ended link can't be brought back; make a new one.
 | Its video | is made once and stays on the server, up to the end of the link | stays on your PC |
 | If the drive is deleted | the link goes on, once its video is finished | the link stops working |
 
-A new link can be watched right away. It can be saved once all of its video is made, and until then the page says how far it is.
+A new link can be watched right away. It can be saved once all of its video is made, and until then the page says how far it is. The picture that chats show for a link is
+from the middle of the video. They keep it, also when the link has ended.
 
 ## Video formats
 
@@ -59,7 +64,7 @@ A new link can be watched right away. It can be saved once all of its video is m
 The preview shows your own drive in it, the newest one that has every camera. A real sample of three seconds then plays in the same place, without sound, and says how large the
 file gets. A format can't be saved with something that doesn't work.
 
-The formats are in the player's quality menu, under **Save video**, in the editor and behind links, for the cloud's drives and for the archive's. The one that is
+The formats are in the player next to One camera, Picture in picture, Side by side and Grid, not among the qualities; under **Save video**, in the editor and behind links, for the cloud's drives and for the archive's. The one that is
 **Used first** is where the editor begins, also for a drive whose editor was open before: the part and the muting that you chose there stay, and another format that you chose
 there stays until you change which one is used first. Changing a format doesn't change the links that were made with it.
 
@@ -67,10 +72,26 @@ there stays until you change which one is used first. Changing a format doesn't 
 
 - The address has 128 random bits. It is in no list, and search engines are told to stay away. Whoever gets it from somebody else can watch too, unless there is a password.
 - Behind a link there is only its own video. No other second, camera or drive can be asked for, and nothing shows the drive's name, the place, the date or whose it is.
-- Muted parts and cameras that were left out aren't in the file at all. A video without sound has no sound track.
+- Muted parts, what was cut out, and cameras that were left out aren't in the file at all. A video without sound has no sound track.
 - A wrong, an ended and an expired address all get the same answer.
 - Passwords are stored as salted scrypt hashes. Wrong ones have to wait, as on the sign-in page.
 - What is in the picture stays in the picture: street signs, faces, license plates.
+
+## Why another format is there at once
+
+Until 2026-12-29 the server made every video anew for every format, and an arrangement of three cameras took it more than twice as long as watching it. Now nothing is made
+that is there already:
+
+- **In the player and the editor** the cameras play by themselves, and the browser puts them where the format wants them. Changing the format, a camera or a cut asks the server
+  for nothing new.
+- **A format of one camera at 1280 wide** (Standard), or 640 for Wide and Cabin, is what the compressed copies already are. Its pieces are copied out of them. Only the
+  pictures from the start of a part to the next keyframe, at most three seconds, are made anew, as nothing from before the start may be in the video. All copies of the server
+  have the same headers, and what is made anew gets them too; if another ffmpeg made the copies and that doesn't work, everything is made as before.
+- **A link with several cameras** plays each camera that way until its own video is made, which goes on in the background for **Save video**. Not if the format cuts off more than
+  the rim of a camera's picture, as Upright for phones does: then a visitor could see what the format hides, so that one still has to be made first.
+- **Pieces are kept** and begin at the same places in every video of a drive, so that moving a cut makes one piece anew.
+
+Still made anew: other sizes (Best quality, Small file), HEVC, 10 or 5 pictures a second, a fixed data rate, a much lower quality, and files with several cameras.
 
 ## How it works
 
@@ -88,11 +109,11 @@ there stays until you change which one is used first. Changing a format doesn't 
 
 `test_cloud_cut.py` and `test_cloud_share.py` film drives in which every picture has its camera and number in it, and read them again from the finished videos: exact beginnings
 and ends, also across minutes, the right cameras in the right places, silence where it was muted. The second one asks as a stranger does: ended, expired, locked and guessed
-links, other pieces and cameras, what an answer gives away, restarts, a deleted drive, cameras that come later, another format for a link that was sent, and the PC going off and
+links, other pieces and cameras, single cameras of an arrangement, what an answer gives away, restarts, a deleted drive, cameras that come later, another format for a link that was sent, and the PC going off and
 coming back.
 
 `cloud_shots.py out/ sharing` goes through all of it in Chrome: making, changing, duplicating, deleting and choosing a format, its sample, which one is used first, a drive with
-only the road and its link before and after the other cameras come, going to other moments by finger, mouse and keys, the floating window, the editor for a drive of the cloud and one of the archive, dragging with a finger, muting,
+only the road and its link before and after the other cameras come, going to other moments by finger, mouse and keys, the floating window, the editor for a drive of the cloud and one of the archive, dragging with a finger, muting, cutting out and bringing back, a format with cuts of its own,
 the result, the link without an account, without a connection and with the PC off, and ending it. As phones of 320 to 430 pixels, held sideways, and as windows of 1280 to
 1920. `cloud_safari.py` opens two links, the editor and the formats in Safari on a Mac and on a simulated iPhone, plays the result and a sample, and goes to other moments. Both run on GitHub in minutes, without openpilot's build:
 

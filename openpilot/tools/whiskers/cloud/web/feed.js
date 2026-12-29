@@ -313,7 +313,7 @@ class Feed {
     const root = this.root_(this.way), load = async (path, stop) => {
       const response = await fetch(root + path, {signal: stop.signal});
       if (response.status === 401) return signIn();
-      if (!response.ok) throw Object.assign(new Error("The server said " + response.status + "."), {status: response.status});
+      if (!response.ok) throw Object.assign(new Error("The server said " + response.status + "."), {status: response.status, unmade: (await response.json().catch(() => ({}))).unmade});
       return response.arrayBuffer();
     };
 
@@ -366,7 +366,7 @@ class Feed {
         if (error.name === "InvalidStateError") return;  // the video itself failed, and says so
         if (mine_.jumped) return;  // that isn't the connection's fault, and nobody has to wait for it
         if (error.name !== "AbortError" || until(place()) - place() < 1) failures++;
-        if (error.status >= 500 && failures > 3 && this.way === "made" && until(place()) - place() < 0.5) return this.useless();  // it can't be made
+        if (error.status >= 500 && failures > (error.unmade ? 1 : 3) && this.way === "made" && until(place()) - place() < 0.5) return this.useless();  // it can't be made
         if (failures > 2 && until(place()) - place() < 0.5) {
           this.stuck = true;
           this.say(this, "busy", this.waits || (this.root ? "Waiting for your PC" : "Waiting for the connection"));

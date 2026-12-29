@@ -180,10 +180,11 @@ class Desktop:
       value = json.loads(answer.read(MOST))
     except (OSError, ValueError, http.client.HTTPException):
       raise Away("broken") from None
-    if not isinstance(value, dict) or answer.status not in (200, 400, 404, 409):
+    # unmade: it tried, and can't read the video. Asking again is of no use, and the page has to know
+    if not isinstance(value, dict) or (answer.status not in (200, 400, 404, 409) and not (answer.status == 500 and value.get("unmade") is True)):
       raise Away("broken")
     if answer.status != 200:
-      raise Refused(answer.status, str(value.get("error", ""))[:200], **{k: value[k] for k in ("preparing", "of") if isinstance(value.get(k), int)})
+      raise Refused(answer.status, str(value.get("error", ""))[:200], **{k: value[k] for k in ("preparing", "of", "unmade") if isinstance(value.get(k), int)})
     return value
 
   def json(self, path: str, again: bool = False) -> dict:

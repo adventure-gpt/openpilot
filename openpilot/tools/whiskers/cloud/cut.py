@@ -350,7 +350,7 @@ class Kitchen:
           self.making.pop(str(target), None)
           self.changed.notify_all()
     if state["problem"]:
-      raise Refused(500, "This part of the video couldn't be made.")
+      raise Refused(500, "This part of the video couldn't be made.", unmade=True)
 
   def run(self, arguments: list, folder: Path) -> None:
     if self.ffmpeg is None:
@@ -568,7 +568,7 @@ class Far(Kitchen):
     except (OSError, ValueError):
       raise Refused(500, "Videos can't be made at the moment. Try again in a minute.") from None
     if answer.get("problem"):
-      raise Refused(int(answer.get("status", 500)), str(answer["problem"]))
+      raise Refused(int(answer.get("status", 500)), str(answer["problem"]), **({"unmade": True} if answer.get("unmade") else {}))
 
   def matches(self, drive: str, minute: int, source: str, pictures: dict, level: int = NOW) -> bool:
     target = self.matching_place(source, pictures)
@@ -623,7 +623,7 @@ def serve(kitchen: Kitchen, path: Path):
             kitchen.piece(drive, pictures, *numbers, there, level)
         answer = {"problem": ""}
       except Refused as e:
-        answer = {"problem": str(e), "status": e.status}
+        answer = {"problem": str(e), "status": e.status, **e.extra}
       except (ValueError, KeyError, TypeError):
         answer = {"problem": "That isn't a video format.", "status": 400}
       except OSError:
@@ -712,15 +712,17 @@ class Cut:
     kind, (camera, *_) = copy_of(self.pictures), self.cameras
     if not kind:
       return
-    copies = {m: self.media.playable(self.drive, m, f"{camera}-{kind}") for m in minutes}
+    source = f"{camera}-{kind}"
+    self.media.ready(self.drive, [(self.drive, m, source) for m in self.media.minutes(self.drive, source) if m in minutes])
+    copies = {m: self.media.playable(self.drive, m, source) for m in minutes}
     there, recordings = [i for i in copies.values() if i], {}
     if len({i["config"] for i in there}) != 1 or there[0]["width"] != self.pictures["width"] or abs(there[0]["height"] - self.pictures["height"]) > 8:
       return
     for m, index in copies.items():
-      source = f"{camera}-{kind}" if index else recording(self.media, self.drive, m, camera, self.pictures["width"])
-      if source in (None, "small"):  # it was scaled in another way
+      used = source if index else recording(self.media, self.drive, m, camera, self.pictures["width"])
+      if used in (None, "small"):  # it was scaled in another way
         return
-      recordings.setdefault(source, m)
+      recordings.setdefault(used, m)
     self.head, self.made_of = {name: there[0][name] for name in ("codec", "config", "width", "height")}, recordings
     self.rate = round(8 * sum(sum(i["sizes"]) for i in there) * FPS / sum(len(i["sizes"]) for i in there))
     # always in the same words, so that one piece does for every format that it fits
@@ -816,7 +818,9 @@ class Cutter:
     try:
       if not all(self.track(cut, c).head for c in cut.cameras):
         return []
-    except (Refused, media.Bad, OSError):
+    except (Refused, media.Bad, OSError) as e:
+      if getattr(e, "status", 0) == 409:  # the PC still looks through them, and says so
+        raise
       return []
     return [{"view": c, "at": [round(x / width, 5), round(y / height, 5), round(w / width, 5), round(h / height, 5)]}
             for c, x, y, w, h in tiles(cut.pictures)]

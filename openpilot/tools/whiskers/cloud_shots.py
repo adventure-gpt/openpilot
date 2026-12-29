@@ -1191,7 +1191,7 @@ class Sharing(Archive):
     page.run("{ const end = document.querySelectorAll('.trim input')[1]; end.value = '5:20'; end.dispatchEvent(new Event('change', {bubbles: true})); }")
     page.run("document.activeElement.blur()")
     self.until(page, f"{self.LINE} === '4:50.0 5:20.0'", "the end can't be typed")
-    page.run("document.querySelector('.tool[title^=To\\ the]').click()")
+    page.run("document.querySelector('.tool[title^=\"To the\"]').click()")
     for _ in range(10):
       Desktop.key(page, "ArrowRight")
     page.run(f"{cutting}.click()")
@@ -1209,7 +1209,7 @@ class Sharing(Archive):
     # it plays over the gap
     page.run(f"window.went = []; new MutationObserver(() => window.went.push({at})).observe(document.querySelector('.at'), " +
              "{childList: true, characterData: true, subtree: true})")
-    page.run("document.querySelector('.tool[title^=To\\ the]').click()")
+    page.run("document.querySelector('.tool[title^=\"To the\"]').click()")
     for _ in range(8):
       Desktop.key(page, "ArrowRight")
     page.run("document.querySelector('.tool[aria-label=Play]').click()")

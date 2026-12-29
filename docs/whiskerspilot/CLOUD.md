@@ -64,9 +64,10 @@ python openpilot/tools/whiskers/keep_sync.py uninstall   # the drives stay
 
 - They go to `Videos\WhiskersCloud`, a folder per drive. That is not the dashcam copy's folder, which deletes its oldest.
 - Each file is checked against the hash the 3X made. Only then does the viewer say **On your PC**.
-- It never deletes there, also if you take Keep back or delete the drive here. It stops at 25 GB of free space, and the Status page says so.
+- It never deletes there, also if you take Keep back or delete the drive here. At 25 GB of free space it stops with the original videos, at 5 GB with everything, and the
+  Status page says so. `"kept_folders": ["D:\\Kept", …]` in `cloud.json` names other places: a new drive goes to the first disk with room.
 - It goes slowly, and waits while something fills the screen, such as a game. Programs that it should wait for besides: `"quiet_while": ["game.exe"]` in
-  `cloud.json`. It also takes the nightly copies of the server's account, names and settings.
+  `cloud.json`. It also takes the nightly copies of the server's account, names, links and settings, also while a game runs.
 - Its key can read kept drives and nothing else.
 
 Keep on the 3X and in the viewer are the same: whichever you pressed last counts. The 3X's side of that needs the version from 2026-12-28 or later on it;
@@ -204,21 +205,37 @@ python openpilot/tools/whiskers/cloud/cloud_deploy.py settings restore --back 3 
 The last 20 versions are kept; the same settings again don't count as a new one. A restore only works while the car is off. It asks before it
 restores the calibration: that describes how the 3X hung when the backup was made. If the mount has moved, answer no and let it calibrate.
 
+## If the server is lost
+
+```
+python openpilot/tools/whiskers/cloud/cloud_deploy.py restore-state                 # the newest backup on this PC
+python openpilot/tools/whiskers/cloud/cloud_deploy.py restore-state --from FILE     # another one
+```
+
+After `deploy` to a new server. It brings back the account with its password and passkeys, the formats, the settings backups, the links, and the names, notes and marks of the
+drives. What is there already stays, unless `--over` is given; then the old state is saved first. The videos aren't in the backup. The 3X sends what it still has once more, and
+the drives get their names back by themselves. Links into the cloud wait until their drive is back, and then need **Make it again** on the Share page; links into the archive work as
+soon as the PC is connected. It says what else to do: pair the 3X, `archive on`, `public on`, and `keep_sync.py install`.
+
 ## Room
 
 At most 25 GB (`quota_gb`), and at least 10 GB of the server's disk stays free (`floor_gb`). Full takes 14 GB an hour, so it is looked at every hour, and
 whenever something arrives. What isn't kept goes in this order, each the oldest first, and only as much as is needed:
 
 1. What can be made again (pictures, indexes), then recently deleted drives. These also go by themselves after 7 days.
-2. Original videos that have their HD copy. The drive still plays, in HD.
+2. Original videos that have their HD copy, of every drive, also newer ones, and the road's last. The drive still plays, in HD.
 3. Original videos of **kept** drives, only if they have their HD copy **and** the PC has said it has them, with the same hash.
 4. Original videos without a copy: only for the small files of new drives, or if the copies haven't been made for an hour. Otherwise the 3X waits with the next ones.
-5. HD copies, then full logs. The small video and what is known about the drive stay.
-6. Whole drives, those that only stood around first.
+5. Full logs beyond a quarter of the room, then HD copies, the road's last, then the other full logs. The small video and what is known about the drive stay.
+6. Whole drives, those that only stood around first, and only for small files.
 
 - A kept drive that isn't on the PC never loses anything. If only those are left, new uploads are refused and stay on the 3X, and the Status page says so.
 - If something else fills the server's disk, only steps 1 and 2 are taken for it.
-- A drive never pushes out a newer one. 3 GB are held back for small files, so that full-size video can't be in the way of a new drive.
+- An original video never costs a whole drive, or anything else that can be watched of a newer one. 3 GB are held back for small files, and they may also go a little over the
+  limit, so that full-size video can't be in the way of a new drive.
+- Original videos of kept drives that the PC doesn't have yet get half of the room at most. Beyond that the 3X waits with them, and everything else still arrives.
+- A file that gave way isn't sent again; the rest of its drive still is.
+- The name and note of a drive that had to go stay, for the archive's copy of it.
 - What was deleted or pruned on the server isn't sent again. **Delete** can be undone on the Status page for 7 days.
 
 The compressed copies are made by a service of its own, `whiskers-cloud-encode`, with the lowest priority: it uses two of the four processors at most and
