@@ -113,7 +113,7 @@ class TestSounddSpeech(Clips):
   def test_a_silent_chime_cuts_nothing_off(self):
     soundd = self.soundd()
     soundd.update_alert(AudibleAlert.engage)
-    soundd.chime_gain = 0.0  # "Off Only" of Engage and Disengage Chimes
+    soundd.chime_gain = 0.0  # "Off" of Engage and Disengage Chimes, or "Off Only" of their volume
     assert not soundd.alert_audible()
 
   def test_after_a_chime_that_has_ended(self):

@@ -38,7 +38,8 @@ comma's servers have rows of their own there.
 | Rain and Ice | Reminds you once to leave more room when the wipers have run for a while, and warns once when it is close to freezing outside. It changes nothing about the driving. | On | No | `WhiskersRainIce` |
 | Are You There? | Asks after a long time engaged in which you haven't touched the wheel, a pedal or a button, and then asks you to take over. Touch the wheel to answer. No camera is involved. | 1 h | No | `WhiskersAttentionCheck` |
 | Chime Over the Speed Limit | One chime when you have been this much over the speed limit for a few seconds. The limit comes from the map or the car, and either can be wrong. | 5 mph | No | `WhiskersSpeedChime` |
-| Engage and Disengage Chimes | How loud WhiskersPilot tells you that it is on or off. Off Only drops the sound for turning on. Turning off always makes a sound, and warnings always keep their full volume. | Normal | No | `WhiskersChimeVolume` |
+| Engage and Disengage Chimes | The sound for turning WhiskersPilot on and off. Soft is two gentle notes, up for on and down for off. With Off you hear nothing, also when you brake or cancel or the car's own cruise control ends, so look at the screen. Warnings always sound, and so does WhiskersPilot ending by itself. | Current | No | `WhiskersChimeStyle` |
+| Engage and Disengage Volume | How loud these two chimes are, if they are on. Off Only keeps just the one for turning off. Warnings always keep their full volume. | Normal | No | `WhiskersChimeVolume` |
 
 ## Screen
 

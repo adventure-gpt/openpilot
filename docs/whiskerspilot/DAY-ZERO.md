@@ -275,6 +275,8 @@ thing per drive, or nobody can tell what did it.
 - [ ] Blind spot marks appear with a car beside you, and on the correct side.
 - [ ] Outside temperature is the same as on the dash. The tire line appears only for a low tire.
 - [ ] The path turns amber when WhiskersPilot slows down, striped red when it stops.
+- [ ] If you'd like a different sound for on and off: Settings, Whiskers, Alerts, Engage and Disengage Chimes, Soft. It works from the next time on. Can
+      you hear it at highway speed? With Off there is none, so look at the screen.
 - [ ] The lane-keeping button on the wheel sets a bookmark. Does the car also switch its own lane keeping?
 - [ ] "Car ahead has left" chimes once when the car in front drives off, and not when it creeps.
 - [ ] Spoken directions come early enough, are clear, and aren't too loud. An alert cuts them off.
