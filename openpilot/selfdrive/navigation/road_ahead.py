@@ -69,6 +69,8 @@ class Stop:
   distance: float
   kind: int
   faces_us: bool
+  basis: int = md.MAPPED
+  road_ends: bool = False
 
 
 @dataclass(frozen=True)
@@ -213,16 +215,23 @@ def stops_on(pieces: list[Piece], here: float = 0.0, horizon: float = HORIZON) -
       if control.facing & facing and low - 0.5 <= control.position <= high + 0.5:
         distance = piece.distance(control.position) - here
         if -BEHIND <= distance <= horizon:
-          found.append(Stop(distance, control.kind, bool(control.facing & sure)))
+          found.append(Stop(distance, control.kind, bool(control.facing & sure), control.basis, control.road_ends))
+  return merge(found)
+
+
+def merge(found: list[Stop]) -> list[Stop]:
+  """Nearest first, and each place once: at the nearest of its distances, with the best of its reasons. What is only expected says nothing next to
+  a signal, or to a sign of another kind, that somebody has seen."""
   merged: list[Stop] = []
   for stop in sorted(found, key=lambda s: s.distance):
     for i, other in enumerate(merged):
       if other.kind == stop.kind and stop.distance - other.distance <= MERGE:
-        merged[i] = Stop(other.distance, other.kind, other.faces_us or stop.faces_us)
+        merged[i] = Stop(other.distance, other.kind, other.faces_us or stop.faces_us, min(other.basis, stop.basis), other.road_ends or stop.road_ends)
         break
     else:
       merged.append(stop)
-  return merged[:MAX_STOPS]
+  seen = [s.distance for s in merged if s.basis != md.GUESSED and s.kind != md.RAILROAD]
+  return [s for s in merged if s.basis != md.GUESSED or all(abs(s.distance - d) > MERGE for d in seen)][:MAX_STOPS]
 
 
 def speed_limits(pieces: list[Piece], here: float = 0.0, horizon: float = HORIZON) -> tuple[float, float, float]:

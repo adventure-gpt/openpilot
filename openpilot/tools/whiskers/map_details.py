@@ -8,6 +8,8 @@ small area. A .pbf needs `pip install osmium` (pyosmium); nothing on the 3X does
   python openpilot/tools/whiskers/map_details.py california-latest.osm.pbf --center 32.75,-117.17 --radius-km 150 --out home.details.sqlite
   # several neighboring states in one file: what two of them share is taken once
   python openpilot/tools/whiskers/map_details.py oregon-latest.osm.pbf washington-latest.osm.pbf --out northwest.details.sqlite
+  # with the stop signs and signals that states and cities publish, from sign_inventories.py
+  python openpilot/tools/whiskers/map_details.py vermont-latest.osm.pbf --signs signs.csv --out home.details.sqlite
   python openpilot/tools/whiskers/maps.py install home.pmtiles home.details.sqlite --host 192.168.1.50
 
 Data © OpenStreetMap contributors, ODbL.
@@ -15,6 +17,7 @@ Data © OpenStreetMap contributors, ODbL.
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime
 import itertools
 import math
@@ -23,7 +26,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from array import array
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,8 +39,19 @@ from openpilot.tools.whiskers.maps import bbox_around, parse_floats
 RANKS = {"motorway": md.MOTORWAY, "trunk": md.TRUNK, "primary": md.PRIMARY, "secondary": md.SECONDARY, "tertiary": md.TERTIARY,
          "unclassified": md.LOCAL, "residential": md.LOCAL, "road": md.LOCAL, "living_street": md.LIVING, "service": md.SERVICE}
 CONTROLS = {"stop": md.STOP, "traffic_signals": md.SIGNAL, "give_way": md.YIELD}
-SETBACK = 7.0           # meters before the middle of an intersection where a car stops, for a sign or signal mapped on the middle
+# meters before the middle of an intersection where a car stops, for a sign or signal mapped on the middle: half of the road that is crossed, and
+# from its edge to the line. At a signal there is mostly a crosswalk between
+LANE = 3.6
+TO_LINE = {md.STOP: 3.4, md.YIELD: 3.4, md.SIGNAL: 6.4}
+FARTHEST_LINE = 24.0
 NEXT_TO = 35.0          # meters from an intersection within which a sign is taken to belong to it
+APPROACH = 45.0         # meters before an intersection within which a stop is the one of that intersection
+AHEAD_ANGLE = 40.0      # degrees: turning less than this is going on, not turning off
+BEND_ANGLE = 100.0      # degrees: a road that keeps its name and turns less than this has a bend at the intersection, and doesn't end there
+THROUGH_ANGLE = 130.0   # degrees between two roads of an intersection that are one road going through
+SHORTEST = 22.0         # meters from the last intersection: what is shorter is the gap in a divided road, not a road that comes to it
+SIGN_NEAR = 45.0        # meters from an intersection to a sign of a published list
+SIGN_ANGLE = 50.0       # degrees between the way a sign's traffic goes and the road
 UNITS = {"mph": 0.44704, "km/h": 1 / 3.6, "kmh": 1 / 3.6, "kph": 1 / 3.6, "knots": 0.514444}
 
 
@@ -117,7 +131,7 @@ class Way:
   tags: dict
 
 
-@dataclass
+@dataclass(slots=True)
 class Segment:
   """An edge while it is being built."""
   id: int
@@ -126,6 +140,43 @@ class Segment:
   rank: int
   flags: int
   length: float
+  name: int | None = None
+  from_a: float = 0.0     # degrees, the way it leaves node a, and node b
+  from_b: float = 0.0
+  lanes: int = 2          # of all directions together
+
+
+@dataclass(slots=True)
+class Leg:
+  """A road at an intersection, as seen from there."""
+  segment: Segment
+  at_a: bool
+
+  @property
+  def out(self) -> float:
+    return self.segment.from_a if self.at_a else self.segment.from_b
+
+  @property
+  def towards(self) -> int:
+    """The direction in which it is driven to the intersection."""
+    return md.BACKWARD if self.at_a else md.FORWARD
+
+  @property
+  def arrives(self) -> bool:
+    return not (self.at_a and self.segment.flags & md.ONE_WAY)
+
+  @property
+  def leaves(self) -> bool:
+    return self.at_a or not self.segment.flags & md.ONE_WAY
+
+
+@dataclass(frozen=True)
+class Sign:
+  """From a published list. Without a heading it is a signal for the whole intersection."""
+  latitude: float
+  longitude: float
+  heading: float | None   # degrees, the way the traffic goes that it is for
+  kind: int
 
 
 class Builder:
@@ -134,6 +185,8 @@ class Builder:
     self.ways: list[Way] = []
     self.controls: dict[int, dict] = {}                  # node id: its tags
     self.addresses: list[tuple] = []  # latitude, longitude, street, number, city, state, postcode
+    self.signs: list[Sign] = []       # from published lists
+    self.places: dict[int, tuple[float, float]] = {}      # of the intersections, for those: longitude, latitude
     self.seen = [180.0, 90.0, -180.0, -90.0]              # west, south, east, north of what was read
 
   def inside(self, longitude: float, latitude: float) -> bool:
@@ -182,7 +235,7 @@ class Builder:
       db.execute("VACUUM")
     finally:
       db.close()
-    return {"edges": edges, "controls": controls, "addresses": addresses, "bytes": path.stat().st_size}
+    return {"edges": edges, "controls": controls, "addresses": addresses, "bytes": path.stat().st_size, **self.counts}
 
   def write_roads(self, db) -> tuple[dict[int, list], dict[int, list[Segment]], int]:
     """Cut the ways at intersections. Returns the control nodes' places inside edges, the edges at each node, and how many there are."""
@@ -210,6 +263,7 @@ class Builder:
         refs, points, speeds, advisories = refs[::-1], points[::-1], speeds[::-1], advisories[::-1]
       key = (tags.get("name", ""), tags.get("ref", "").replace(";", ", "))
       name = names.setdefault(key, len(names) + 1) if any(key) else None
+      lanes = lanes_of(tags, bool(flags & md.ONE_WAY))
 
       start = 0
       for end in range(1, len(refs)):
@@ -219,7 +273,7 @@ class Builder:
         along = md.lengths_along(part)
         if along[-1] > 0.0:
           number += 1
-          segment = Segment(number, refs[start], refs[end], rank, flags, float(along[-1]))
+          segment = Segment(number, refs[start], refs[end], rank, flags, float(along[-1]), name, *leaving(part, along), lanes)
           latitude, longitude, deltas = md.encode_points(part)
           db.execute("INSERT INTO edge VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                      (number, segment.a, segment.b, rank, flags, name, *speeds, *advisories, latitude, longitude, deltas))
@@ -227,6 +281,8 @@ class Builder:
           for node in (segment.a, segment.b):
             db.execute("INSERT OR IGNORE INTO node VALUES (?, ?)", (node, number))
             at_node.setdefault(node, []).append(segment)
+          if self.signs:
+            self.places[segment.a], self.places[segment.b] = tuple(part[0]), tuple(part[-1])
           for i in range(start + 1, end):
             if refs[i] in self.controls:
               inside.setdefault(refs[i], []).append((segment, float(along[i - start])))
@@ -266,15 +322,19 @@ class Builder:
               sure = segment.rank < top
             else:
               sure = tags.get("stop") == "all"
-          for end, direction, position in ((segment.b, md.FORWARD, segment.length - SETBACK), (segment.a, md.BACKWARD, SETBACK)):
+          for end, direction in ((segment.b, md.FORWARD), (segment.a, md.BACKWARD)):
             if end == node:
-              setback = position if kind != md.RAILROAD else (segment.length if direction == md.FORWARD else 0.0)
-              put(segment, setback, kind, direction | (direction << 2 if sure else 0))
+              line = 0.0 if kind == md.RAILROAD else to_line(Leg(segment, direction == md.BACKWARD), legs_at(node, segments), kind)
+              put(segment, segment.length - line if direction == md.FORWARD else line, kind, direction | (direction << 2 if sure else 0))
       else:  # where one way ends and the next begins, or at the end of a road
         for segment in segments:
           position = segment.length if segment.b == node else 0.0
           put(segment, position, kind, self.facing_inside(segment, position, kind, tagged, at_node))
+    approaches = Approaches(at_node, rows)
+    approaches.add_signs(self.signs, self.places)
+    approaches.add_expected()
     db.executemany("INSERT INTO control VALUES (?, ?, ?, ?)", [(*key, facing) for key, facing in rows.items()])
+    self.counts = approaches.counts
     return len(rows)
 
   @staticmethod
@@ -335,6 +395,256 @@ class Builder:
     return count
 
 
+def leaving(points: np.ndarray, along: np.ndarray) -> tuple[float, float]:
+  """The degrees in which a line leaves its first point, and its last one backward, over some 15 m."""
+  def heading(start: np.ndarray, end: np.ndarray) -> float:
+    return math.degrees(math.atan2((end[0] - start[0]) * math.cos(math.radians(start[1])), end[1] - start[1])) % 360.0
+  last = len(points) - 1
+  return (heading(points[0], points[min(int(np.searchsorted(along, 15.0)), last)]),
+          heading(points[last], points[max(int(np.searchsorted(along, along[-1] - 15.0, side='right')) - 1, 0)]))
+
+
+def lanes_of(tags: dict, one_way: bool) -> int:
+  try:
+    return min(max(int(tags.get("lanes", "").split(";")[0]), 1), 12)
+  except ValueError:
+    return 1 if one_way else 2
+
+
+def legs_at(node: int, segments: Iterable[Segment]) -> list[Leg]:
+  return [Leg(s, at_a) for s in {s.id: s for s in segments}.values() for at_a, end in ((True, s.a), (False, s.b)) if end == node]
+
+
+def to_line(own: Leg, legs: list[Leg], kind: int) -> float:
+  """Meters from the middle of an intersection to where a car stops that comes on one of its roads."""
+  lanes = [leg.segment.lanes for leg in legs if leg.segment.rank > md.SERVICE and AHEAD_ANGLE < abs(turn(own.out + 180.0, leg.out)) < 180.0 - AHEAD_ANGLE]
+  return min(max(lanes, default=2) * LANE / 2 + TO_LINE[kind], FARTHEST_LINE)
+
+
+class Approaches:
+  """What stops each road at each intersection, beyond what OpenStreetMap has: most of the stop signs aren't in it.
+
+  * Signs and signals of published lists, where OpenStreetMap has none.
+  * What is to be expected where neither has any: a road that ends at another one or crosses a more important one nearly always has a stop sign,
+    and where one road of an intersection has a signal, the others have one too. Those are marked as expected: nobody has seen them."""
+
+  def __init__(self, at_node: dict[int, list[Segment]], rows: dict[tuple[int, int, int], int]):
+    self.at_node, self.rows = at_node, rows
+    self.on: dict[int, list[tuple[int, int, int]]] = {}     # segment: (position in 0.1 m, kind, facing)
+    for (segment, position, kind), facing in rows.items():
+      self.on.setdefault(segment, []).append((position, kind, facing))
+    self.counts = {"published": 0, "expected": 0}
+
+  def legs(self, node: int) -> list[Leg]:
+    return legs_at(node, self.at_node.get(node, ()))
+
+  @staticmethod
+  def roads(legs: list[Leg]) -> list[Leg]:
+    return [leg for leg in legs if leg.segment.rank > md.SERVICE]
+
+  def back(self, leg: Leg) -> tuple[list[tuple[Leg, float]], float]:
+    """The road before an intersection: its pieces with the meters from there to their near ends, and how long it is until the one before.
+    Driveways cut a road into pieces but are no intersections."""
+    pieces, distance = [(leg, 0.0)], leg.segment.length
+    while distance < APPROACH:
+      far = leg.segment.b if leg.at_a else leg.segment.a
+      others = [o for o in self.legs(far) if o.segment.id != leg.segment.id]
+      onward = self.roads(others) if leg.segment.rank > md.SERVICE else others
+      if len(onward) != 1 or any(onward[0].segment.id == piece.segment.id for piece, _ in pieces):
+        return pieces, distance if onward else math.inf  # a dead end is as long as it likes
+      leg = onward[0]
+      pieces.append((leg, distance))
+      distance += leg.segment.length
+    return pieces, distance
+
+  def controls(self, leg: Leg, reach: float = APPROACH) -> list[tuple[int, int, int, bool]]:
+    """What stands on the road before an intersection and is for those who come to it: (segment, position, kind, sure)."""
+    found = []
+    for piece, near in self.back(leg)[0]:
+      for position, kind, facing in self.on.get(piece.segment.id, ()):
+        away = near + (position / 10.0 if piece.at_a else piece.segment.length - position / 10.0)
+        if facing & piece.towards and away <= reach:
+          found.append((piece.segment.id, position, kind, bool(facing & piece.towards << 2)))
+    return found
+
+  def add(self, leg: Leg, kind: int, basis: int) -> None:
+    """Before the intersection, where a car stops."""
+    segment = leg.segment
+    line = min(to_line(leg, self.legs(segment.a if leg.at_a else segment.b), kind), segment.length)
+    position = line if leg.at_a else segment.length - line
+    self.put(segment.id, round(position * 10), kind, leg.towards | (leg.towards << 2 if basis == md.PUBLISHED else 0) | basis)
+
+  def put(self, segment: int, position: int, kind: int, facing: int) -> None:
+    if (segment, position, kind) in self.rows:
+      # one row says it for both directions: a basis is only kept when it is that of all of them, and "seen by somebody" beats "expected"
+      position += 1
+    self.rows[(segment, position, kind)] = facing
+    self.on.setdefault(segment, []).append((position, kind, facing))
+
+  # *** published lists ***
+
+  def add_signs(self, signs: list[Sign], places: dict[int, tuple[float, float]]) -> None:
+    if not signs:
+      return
+    grid: dict[tuple[int, int], list[int]] = {}
+    for node, segments in self.at_node.items():
+      if len(segments) >= 3:
+        longitude, latitude = places[node]
+        grid.setdefault((math.floor(longitude / 0.001), math.floor(latitude / 0.001)), []).append(node)
+    for sign in signs:
+      if sign.heading is None:
+        self.add_signal(self.near(sign, grid, places))
+      elif (leg := self.leg_for(sign, self.near(sign, grid, places))) is not None:
+        self.add_sign(sign, leg)
+
+  @staticmethod
+  def near(sign: Sign, grid: dict[tuple[int, int], list[int]], places: dict[int, tuple[float, float]]) -> list[tuple[float, int, float]]:
+    """The intersections around a sign: (meters, node, degrees from there to the sign)."""
+    column, row = math.floor(sign.longitude / 0.001), math.floor(sign.latitude / 0.001)
+    found = []
+    for node in (n for i in (-1, 0, 1) for j in (-1, 0, 1) for n in grid.get((column + i, row + j), ())):
+      longitude, latitude = places[node]
+      east = (sign.longitude - longitude) * math.cos(math.radians(latitude)) * md.METERS_PER_DEGREE
+      north = (sign.latitude - latitude) * md.METERS_PER_DEGREE
+      if (distance := math.hypot(east, north)) <= SIGN_NEAR:
+        found.append((distance, node, math.degrees(math.atan2(east, north))))
+    return sorted(found)
+
+  def add_signal(self, near: list[tuple[float, int, float]]) -> None:
+    for _, node, _ in near:
+      roads = self.roads(self.legs(node))
+      if len(roads) >= 3:
+        for leg in roads:
+          if leg.arrives and not self.has_signal(leg) and not self.after_signal(leg):
+            self.add(leg, md.SIGNAL, md.PUBLISHED)
+            self.counts["published"] += 1
+        return
+
+  def leg_for(self, sign: Sign, near: list[tuple[float, int, float]]) -> Leg | None:
+    """The road that a sign stands at, before the intersection."""
+    best = None
+    for distance, node, bearing in near:
+      legs = self.legs(node)
+      if len(self.roads(legs)) < 2 or len(legs) < 3:
+        continue
+      for leg in legs:
+        off = abs(turn(leg.out + 180.0, sign.heading or 0.0))
+        if not leg.arrives or off > SIGN_ANGLE:
+          continue
+        # how far the sign is beside the road, and how far behind the intersection
+        angle = math.radians(turn(leg.out, bearing))
+        beside, along = distance * abs(math.sin(angle)), distance * math.cos(angle)
+        score = beside + max(-along, 0.0) + 0.3 * max(along, 0.0) + off / 5.0 + (10.0 if leg.segment.rank == md.SERVICE else 0.0)
+        if beside <= 25.0 and along > -15.0 and (best is None or score < best[0]):
+          best = score, leg
+    return best[1] if best is not None else None
+
+  def add_sign(self, sign: Sign, leg: Leg) -> None:
+    there = self.controls(leg)
+    if any(kind == md.SIGNAL or (kind == sign.kind and sure) for _, _, kind, sure in there):
+      return
+    self.drop(leg, there, (sign.kind,))
+    self.add(leg, sign.kind, md.PUBLISHED)
+    self.counts["published"] += 1
+
+  def drop(self, leg: Leg, there: list[tuple[int, int, int, bool]], kinds: tuple[int, ...]) -> None:
+    """Takes away what the map wasn't sure of, for this direction."""
+    towards = {piece.segment.id: piece.towards for piece, _ in self.back(leg)[0]}
+    for segment, position, kind, sure in there:
+      if kind in kinds and not sure:
+        left = self.rows[(segment, position, kind)] & ~(towards[segment] | towards[segment] << 2)
+        self.on[segment] = [c for c in self.on[segment] if c[:2] != (position, kind)]
+        if left & (md.FORWARD | md.BACKWARD):
+          self.rows[(segment, position, kind)] = left
+          self.on[segment].append((position, kind, left))
+        else:
+          del self.rows[(segment, position, kind)]
+
+  # *** what is to be expected ***
+
+  def add_expected(self) -> None:
+    found = []
+    for node, segments in self.at_node.items():
+      if len(segments) < 3:
+        continue
+      legs = self.legs(node)
+      roads = self.roads(legs)
+      if len(roads) < 2:
+        continue
+      signals = [self.has_signal(leg) for leg in roads]
+      for leg in legs:
+        if not leg.arrives or leg.segment.rank == md.SERVICE:  # out of a driveway or a parking lot nobody comes fast
+          continue
+        there = self.controls(leg)
+        if any(sure or kind in (md.SIGNAL, md.RAILROAD) for _, _, kind, sure in there if kind != md.RAILROAD):
+          continue
+        shape = self.shape(leg, roads)
+        kind = self.rule(leg, shape, any(signals)) if shape is not None else None
+        if kind is not None:
+          found.append((leg, kind, md.EXPECTED | (md.ENDS if shape[0] == "ends" else 0), there))
+    for leg, kind, basis, there in found:  # only now: what is expected is no reason to expect more
+      self.drop(leg, there, (md.STOP, md.YIELD))
+      self.add(leg, kind, basis)
+      self.counts["expected"] += 1
+
+  def has_signal(self, leg: Leg) -> bool:
+    return leg.arrives and any(kind == md.SIGNAL for _, _, kind, _ in self.controls(leg))
+
+  def after_signal(self, leg: Leg) -> bool:
+    """The short piece between the two halves of a divided road: its signal is the one before."""
+    pieces, length = self.back(leg)
+    last = pieces[-1][0]
+    return length < SHORTEST + 13.0 and any(self.has_signal(o) for o in self.roads(self.legs(last.segment.b if last.at_a else last.segment.a)))
+
+  def shape(self, own: Leg, roads: list[Leg]) -> tuple | None:
+    """How a road meets the others: (what it does there, the rank of the road that goes through)."""
+    others = [leg for leg in roads if leg.segment.id != own.segment.id]
+    arriving = own.out + 180.0
+    if not own.segment.flags & md.ROUNDABOUT and sum(bool(leg.segment.flags & md.ROUNDABOUT) for leg in others) >= 2:
+      return "circle", max(leg.segment.rank for leg in others)
+    onward = [leg for leg in others if leg.leaves and abs(turn(arriving, leg.out)) <= AHEAD_ANGLE]
+    mine = [leg for leg in onward or others if own.segment.name is not None and leg.segment.name == own.segment.name and leg.leaves
+            and abs(turn(arriving, leg.out)) < BEND_ANGLE]
+    through = []
+    for first, second in itertools.combinations(others, 2):
+      if abs(turn(first.out, second.out)) < THROUGH_ANGLE or first in mine or second in mine:
+        continue
+      if not ((first.arrives and second.leaves) or (second.arrives and first.leaves)):
+        continue
+      joins = first in onward or second in onward
+      through.append((min(first.segment.rank, second.segment.rank), not joins))
+    if not through:
+      return None
+    rank, across = max(through)
+    return ("joins" if not across else "crosses" if onward else "ends"), rank
+
+  def rule(self, own: Leg, shape: tuple, signal: bool) -> int | None:
+    """What stands there, going by lists that cover whole areas: docs/whiskerspilot/MAP-DETAILS.md has the numbers."""
+    what, rank = shape
+    if signal:
+      return None if self.after_signal(own) else md.SIGNAL
+    if what == "circle":
+      return md.YIELD
+    link, smaller = own.segment.flags & md.LINK, own.segment.rank < rank
+    if self.back(own)[1] < SHORTEST and not (what == "ends" and smaller):
+      return None
+    if what == "joins":
+      return md.STOP if smaller and not link else md.YIELD
+    return md.STOP if what == "ends" or link or own.segment.rank <= rank else None
+
+
+def turn(first: float, second: float) -> float:
+  """Degrees from one heading to another, to the right positive."""
+  return (second - first + 180.0) % 360.0 - 180.0
+
+
+def read_signs(path: Path) -> list[Sign]:
+  """latitude,longitude,heading or nothing,stop or yield or signal. More columns don't matter."""
+  kinds = {"stop": md.STOP, "yield": md.YIELD, "signal": md.SIGNAL}
+  with path.open(newline='', encoding='utf-8') as f:
+    return [Sign(float(row[0]), float(row[1]), float(row[2]) if row[2] else None, kinds[row[3]]) for row in csv.reader(f) if row and row[3] in kinds]
+
+
 def cells_of(points: np.ndarray) -> set[int]:
   """The grid cells a line passes through, and a few more where it cuts a corner."""
   cells: set[int] = set()
@@ -360,10 +670,11 @@ def read(sources: list[Path]) -> Iterator[tuple]:
       seen[kind] |= idents
 
 
-def build(sources: Path | list[Path], out: Path, bounds: tuple[float, float, float, float] | None = None) -> dict:
+def build(sources: Path | list[Path], out: Path, bounds: tuple[float, float, float, float] | None = None, signs: list[Sign] | None = None) -> dict:
   sources = [sources] if isinstance(sources, Path) else sources
   names = ", ".join(s.name for s in sources)
   builder = Builder(bounds)
+  builder.signs = [s for s in signs or [] if builder.inside(s.longitude, s.latitude)]
   for item in read(sources):
     builder.add(item)
   if not builder.ways:
@@ -378,6 +689,7 @@ def main() -> None:
   parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   parser.add_argument("source", type=Path, nargs="+", help="OpenStreetMap extracts, .osm.pbf or .osm")
   parser.add_argument("--out", type=Path, default=Path("whiskers" + md.SUFFIX))
+  parser.add_argument("--signs", type=Path, help="stop signs and signals from published lists, from sign_inventories.py")
   parser.add_argument("--bbox", help="only this part: west,south,east,north")
   parser.add_argument("--center", help="only around here: latitude,longitude")
   parser.add_argument("--radius-km", type=float, default=150)
@@ -390,8 +702,9 @@ def main() -> None:
   elif args.center:
     bounds = bbox_around(*parse_floats(args.center, 2, "--center"), args.radius_km)
   start = time.monotonic()
-  stats = build(args.source, args.out, bounds)
-  print(f"{args.out}: {stats['bytes'] / 1e6:.1f} MB, {stats['edges']} pieces of road, {stats['controls']} stops and signals, " +
+  stats = build(args.source, args.out, bounds, read_signs(args.signs) if args.signs else None)
+  print(f"{args.out}: {stats['bytes'] / 1e6:.1f} MB, {stats['edges']} pieces of road, {stats['controls']} stops and signals " +
+        f"({stats['published']} from published lists, {stats['expected']} expected), " +
         f"{stats['addresses']} addresses, in {time.monotonic() - start:.0f} s")
 
 

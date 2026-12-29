@@ -182,7 +182,8 @@ def message(ahead: Ahead | None):
   info = msg.whiskersMapInfo
   # float(): capnp doesn't take NumPy's numbers
   info.speedLimit, info.nextSpeedLimit, info.nextSpeedLimitDistance = float(ahead.speed_limit), float(ahead.next_limit), float(ahead.next_distance)
-  info.stops = [{'distance': float(s.distance), 'kind': md.KINDS[s.kind], 'facesUs': bool(s.faces_us)} for s in ahead.stops]
+  info.stops = [{'distance': float(s.distance), 'kind': md.KINDS[s.kind], 'facesUs': bool(s.faces_us), 'basis': md.BASES[s.basis],
+                 'roadEnds': bool(s.road_ends)} for s in ahead.stops]
   info.curves = [{'start': float(c.start), 'end': float(c.end), 'radius': float(c.radius), 'heading': float(c.heading),
                   'advisorySpeed': float(c.advisory)} for c in ahead.curves]
   info.onRoute, info.roadName, info.source = ahead.on_route, ahead.road_name, ahead.source
