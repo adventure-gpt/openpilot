@@ -99,8 +99,35 @@ class TestLanguage(unittest.TestCase):
     changed = commands.adjusted(known, SimpleNamespace(**args | {"radar": True, "map": False, "seeds": 2}))
     self.assertEqual(len(changed), 2 * len(known))
     self.assertTrue(all(s.radar and not s.map and s.settings == (("WhiskersStrongBraking", "0"),) for s in changed))
-    shares = [commands.adjusted(known, SimpleNamespace(**args | {"share": f"{k}/3"})) for k in (1, 2, 3)]
+    shares = [commands.shared(known, f"{k}/3") for k in (1, 2, 3)]
     self.assertEqual(sorted(s.name for some in shares for s in some), sorted(s.name for s in known))
+
+  def test_the_edge_between_passing_and_failing(self):
+    import contextlib
+    import io
+    from unittest import mock
+
+    def edge(*more, limit=77.0, verdict="fail"):
+      tried = []
+
+      def run_all(scenarios, options, jobs):
+        ahead = [float(s.things[0].get("ahead")) for s in scenarios]
+        tried.extend(ahead)
+        return [{"verdict": "pass" if a >= limit else verdict} for a in ahead]
+      with tempfile.TemporaryDirectory() as folder, mock.patch.object(pool, "run_all", run_all), contextlib.redirect_stdout(io.StringIO()) as said:
+        code = commands.main(["edge", "stopped car 45 mph", "ahead=20..140", "--out", folder, *more])
+      return code, tried, said.getvalue()
+    code, tried, said = edge()
+    self.assertEqual(code, 0)
+    low, high = map(float, re.search(r"from ahead=([\d.]+), not at ([\d.]+)", said).groups()[::-1])
+    self.assertTrue(77 - 3 <= low < 77 <= high <= 77 + 3, said)
+    self.assertLess(len(tried), 10)
+    self.assertIn("even ahead=140", edge(limit=200)[2])
+    self.assertIn("ahead=20 already passes", edge(limit=10)[2])
+    # one of several computers with nothing to do doesn't report that everything passes
+    self.assertEqual(edge("--share", "2/3"), (0, [], ""))
+    with self.assertRaisesRegex(RuntimeError, "didn't run"):
+      edge(verdict="broken")
 
   def test_the_built_in_ones_can_be_written_and_read_again(self):
     known = commands.suites()

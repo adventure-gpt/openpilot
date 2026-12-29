@@ -109,13 +109,17 @@ def chosen(args) -> list[sc.Scenario]:
   return out
 
 
+def shared(scenarios: list[sc.Scenario], share: str | None) -> list[sc.Scenario]:
+  if not share:
+    return scenarios
+  part, _, parts = share.partition("/")
+  if not (part.isdigit() and parts.isdigit() and 0 < int(part) <= int(parts)):
+    raise SystemExit("--share looks like 1/3")
+  return scenarios[int(part) - 1::int(parts)]
+
+
 def adjusted(scenarios: list[sc.Scenario], args) -> list[sc.Scenario]:
   settings = tuple(tuple(s.partition("=")[::2]) for s in args.set)
-  if args.share:
-    part, _, parts = args.share.partition("/")
-    if not (part.isdigit() and parts.isdigit() and 0 < int(part) <= int(parts)):
-      raise SystemExit("--share looks like 1/3")
-    scenarios = scenarios[int(part) - 1::int(parts)]
   out = []
   for s in scenarios:
     s = replace(s, settings=(*s.settings, *settings))
@@ -138,7 +142,7 @@ def go(scenarios: list[sc.Scenario], args, label: str) -> int:
   from openpilot.tools.whiskers.worldsim.judge import summary
   out = args.out or HOME / "runs" / f"{time.strftime('%Y-%m-%d_%H%M%S')}-{label}"
   out.mkdir(parents=True, exist_ok=True)
-  scenarios = adjusted(scenarios, args)
+  scenarios = adjusted(shared(scenarios, args.share), args)
   if not scenarios:
     print("nothing in this share")
     return 0
@@ -163,28 +167,29 @@ def combinations(texts: list[str]) -> list[dict[str, str]]:
   return [dict(c) for c in itertools.product(*axes)]
 
 
-def edge(scenario: sc.Scenario, text: str, args) -> int:
+def edge(scenario: sc.Scenario, text: str, args, options) -> None:
   """The smallest value that passes, by halving. What is easier with a larger value: more distance, a later cut-in."""
   from openpilot.tools.whiskers.worldsim import pool
   key, _, values = text.partition("=")
+  if values.count("..") != 1:
+    raise ValueError(f"{text!r} should look like ahead=20..140")
   low, high = (sc.number(v) for v in values.split(".."))
-  options = options_of(args, args.out or HOME / "runs" / f"{time.strftime('%Y-%m-%d_%H%M%S')}-edge")
-  options.out.mkdir(parents=True, exist_ok=True)
 
   def passes(value: float) -> bool:
     r = pool.run_all(adjusted([scenario.with_values({key: f"{value:g}"})], args), options, args.jobs)
+    if any(x["verdict"] == "broken" for x in r):
+      raise RuntimeError(f"{scenario.name} with {key}={value:g} didn't run")
     return all(x["verdict"] == "pass" for x in r)
   if not passes(high):
-    print(f"even {key}={high:g} doesn't pass")
-    return 1
+    print(f"\n{scenario.name}: even {key}={high:g} doesn't pass")
+    return
   if passes(low):
-    print(f"{key}={low:g} already passes")
-    return 0
+    print(f"\n{scenario.name}: {key}={low:g} already passes")
+    return
   while high - low > max(0.03 * high, 0.5):
     middle = (low + high) / 2
     low, high = (low, middle) if passes(middle) else (middle, high)
   print(f"\n{scenario.name}: passes from {key}={high:.1f}, not at {low:.1f}")
-  return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -252,7 +257,13 @@ def act(args) -> int:
     if not bases or not changes:
       raise ValueError(f"{args.command} needs a scenario and what to change, like ahead=60,90,120")
     if args.command == "edge":
-      return edge(bases[0], changes[0], args)
+      if len(changes) != 1:
+        raise ValueError("edge looks for one value at a time, like ahead=20..140")
+      options = options_of(args, args.out or HOME / "runs" / f"{time.strftime('%Y-%m-%d_%H%M%S')}-edge")
+      options.out.mkdir(parents=True, exist_ok=True)
+      for base in shared(bases, args.share):
+        edge(base, changes[0], args, options)
+      return 0
     return go([base.with_values(c) for base in bases for c in combinations(changes)], args, "sweep")
   if args.command == "windows":
     from openpilot.tools.whiskers.worldsim.pool import read_logs
