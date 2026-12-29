@@ -208,7 +208,7 @@ jobs:
           ref: ${{ inputs.worldsim_ref || github.sha }}
       - name: This branch's simulator on the other branch's software
         if: inputs.worldsim_ref
-        run: git fetch --depth 1 origin ${{ github.sha }} && git checkout FETCH_HEAD -- openpilot/tools/whiskers/worldsim openpilot/tools/whiskers/lab/driver.py
+        run: git fetch --depth 1 origin ${{ github.sha }} && git checkout FETCH_HEAD -- openpilot/tools/whiskers/worldsim openpilot/tools/whiskers/lab/driver.py openpilot/whiskers/tests/test_worldsim.py
       - run: ./tools/op.sh setup
       - uses: actions/cache/restore@v5
         with:
@@ -218,7 +218,7 @@ jobs:
       - run: tools/op.sh build
       - run: uv pip install opencv-python-headless onnxruntime
       - name: The tests that need OpenCV and a video
-        if: matrix.share == 1 && !inputs.worldsim_ref
+        if: matrix.share == 1
         run: |
           sudo apt-get install -y -qq ffmpeg > /dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null)
           python -m unittest -v openpilot.whiskers.tests.test_worldsim
