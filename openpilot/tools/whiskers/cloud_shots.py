@@ -73,6 +73,22 @@ VIDEOS = """[...document.querySelectorAll('.stage video')].map((v) => { const q 
   }).join('; ')"""
 ON_TOP = """(() => { const r = document.querySelector('.stage').getBoundingClientRect();
   return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button')?.className === 'big'; })()"""  # what a finger would hit
+# Chrome with the manners of an iPhone: it says it is Apple's, plays HLS itself, as Chrome can by now, and allows sound only to a video whose play() was
+# called in a press. Not Apple's own player, but the same code of ours, and a Mac isn't always to be had
+AS_APPLE = """if (location.protocol.startsWith('http') && !window.refused_) {
+  Object.defineProperty(navigator, 'vendor', {get: () => 'Apple Computer, Inc.'});
+  Object.defineProperty(navigator, 'maxTouchPoints', {get: () => 5});
+  window.refused_ = 0;
+  let pressed = false;
+  const allowed = new WeakSet(), play = HTMLMediaElement.prototype.play;
+  addEventListener('click', (e) => { if (e.isTrusted) { pressed = true; setTimeout(() => { pressed = false; }, 0); } }, true);
+  HTMLMediaElement.prototype.play = function () {
+    if (pressed) allowed.add(this);
+    if (this.muted || allowed.has(this)) return play.call(this);
+    refused_++;
+    return Promise.reject(new DOMException('not in a press', 'NotAllowedError'));
+  };
+}"""
 PLACE = "Number(document.querySelector('.timeline').getAttribute('aria-valuenow'))"
 COVERED = """(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), tab = box('#tabs a'), wrong = [];
   if (box('.brand').top < TOP) wrong.push('the brand is under the clock');
@@ -968,6 +984,7 @@ class Sharing(Archive):
       self.own_format(page)
       self.first_one(page)
       self.past_the_end(page)
+      self.as_apple(page)
       cloud = self.edit(page, "cloud")
       self.watched(page, cloud, "link_cloud", {"road", "cabin"})
       self.missing(page, data, film)
@@ -1062,6 +1079,30 @@ class Sharing(Archive):
     self.until(page, "[...document.querySelectorAll('.viewing select option')].some((o) => o.text === 'Cabin small, without Wide and Cabin')",
                "the player doesn't say which cameras a format lacks")
     page.run("const q = document.querySelector('.viewing select'); q.value = 'auto'; q.dispatchEvent(new Event('change'))")
+
+  def as_apple(self, page: Page) -> None:
+    """The result with its sound after one press, and the sample without any, in a browser that is as strict about sound as an iPhone."""
+    script = page.call("Page.addScriptToEvaluateOnNewDocument", source=AS_APPLE)["identifier"]
+    page.show_as_is(f"{SITE}/?apple#/edit/cloud/{TALK}")
+    page.wait_for("about ")
+    if page.run("APPLE && IPHONE"):
+      x, y = page.run("(() => { const b = [...document.querySelectorAll('.crumbs button')].find((b) => b.innerText.trim() === 'Result'); " +
+                      "const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+      for kind in ("mousePressed", "mouseReleased"):
+        page.call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", clickCount=1)
+      self.until(page, "(() => { const v = document.querySelector('.cinema video'); return v && !v.paused && !v.muted && v.currentTime > 1; })()",
+                 "the result doesn't play with sound after one press, where only the press itself allows it", 40)
+      page.show_as_is(f"{SITE}/?apple2#/formats/new")
+      self.until(page, "document.querySelector('.board video')?.readyState > 1", "the preview of a format shows nothing with Apple's player", 30)
+      page.run(press("Picture in picture"))
+      self.until(page, "(() => { const v = document.querySelector('.sample.on video'); return v && !v.paused && v.muted && v.currentTime > 0.3; })()",
+                 "the sample doesn't play by itself with Apple's player", 40)
+      self.expect(page.run("refused_") == 0, "something was started that an iPhone refuses")
+    else:
+      print("this Chrome can't play HLS, so it can't stand in for an iPhone", flush=True)
+    page.call("Page.removeScriptToEvaluateOnNewDocument", identifier=script)
+    page.show_as_is(f"{SITE}/?chrome#/formats")
+    self.expect(not page.run("APPLE"), "the browser still says that it is Apple's")
 
   PICKED = "document.querySelector('.pick[aria-pressed=true] > span:last-child')?.firstChild.textContent"
 

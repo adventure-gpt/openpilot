@@ -67,6 +67,7 @@ class Feed {
     this.wanted = null;
     this.peeks = false;  // whether it should show a picture before anybody plays it
     this.peeking = null;  // where, while it is played for that
+    this.woken = false;  // whether it has played since it was loaded: from then on it is enough to send it somewhere
     this.rests = null;  // where it was last sent while nothing plays
     this.synced = 0;
     this.lag = 0.15;
@@ -76,6 +77,7 @@ class Feed {
     for (const event of ["waiting", "seeking"]) v.addEventListener(event, () => this.say(this, ready() ? "calm" : "busy"));
     for (const event of ["playing", "canplay", "seeked", "loadeddata"]) v.addEventListener(event, () => { this.shown = true; this.tries = 0; this.say(this, "calm"); });
     v.addEventListener("loadedmetadata", () => { if (ready()) this.say(this, "calm"); });
+    v.addEventListener("playing", () => { this.woken = true; });
     for (const event of ["seeking", "timeupdate", "waiting"]) v.addEventListener(event, () => this.pump?.());
     v.addEventListener("error", () => { if (v.getAttribute("src")) this.broken(); });
   }
@@ -120,7 +122,7 @@ class Feed {
     this.quality = quality;
     this.wanted = at;
     this.rests = null;
-    this.shown = false;
+    this.shown = this.woken = false;
     this.say(this, "busy");
     const names = quality === "auto" ? (small ? ["sd"] : ["sd", "hd"]) : [quality];
     let streams;
@@ -156,10 +158,11 @@ class Feed {
   }
 
   // An iPhone may load nothing of a video that never played, and looking around in it would show nothing. Without sound it may start by itself, which it
-  // does for one picture. To save power the iPhone may refuse that; then the first touch that goes somewhere does it.
+  // does for one picture. To save power the iPhone may refuse that; then the first touch that goes somewhere does it. Once is enough: starting and
+  // stopping it at every step of a finger would only be in the way of the pictures.
   peek() {
     const v = this.video, mine = this.turn;
-    if (!IPHONE || !this.peeks || this.playing || this.peeking !== null || v.readyState > 1 || !v.getAttribute("src")) return;
+    if (!IPHONE || !this.peeks || this.woken || this.playing || this.peeking !== null || v.readyState > 1 || !v.getAttribute("src")) return;
     this.peeking = this.position;
     v.muted = true;
     this.say(this, "busy");
