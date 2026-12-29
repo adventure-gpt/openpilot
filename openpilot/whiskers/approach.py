@@ -89,6 +89,7 @@ SIGN_START = 1.0         # m/s^2, begin when stopping evenly takes this much...
 SIGN_KEEP = 0.4
 SIGN_LATEST = 3.2        # ...and not at all when it is told so late that it takes this much. Then it is the model's, or a mistake
 SIGN_SHORT = 2.0         # m before the map's line
+SIGN_LAG = 0.3           # s that the car's brakes are behind. The model sees the line come closer than planned, the map's distance alone doesn't show it
 END_SPEED = 5.0          # m/s where the road ends and the car has to turn, stop sign or not
 LIFT = 0.4               # m/s^2 before a crossing where there should be a stop sign, by the look of the roads, but the map has none
 LIFT_START = 1.2         # m/s^2, begin when stopping there would take this much
@@ -131,9 +132,11 @@ FLOOR_PLAN = 0.85        # and so has one that plans to come down to this share 
 FLOOR_TURN = 200.0       # m to the route's next maneuver
 FLOOR_HINT = 0.2         # the camera's certainty of a car ahead
 FLOOR_LEAD = 4.0         # s behind a car that is not slower: then the road is clear enough
+FLOOR_REACH = 10.0       # s of road ahead that the map has to know. Where it doesn't, a stop sign that the model hasn't seen yet would be sped up to
 # never faster than a speed from which everything that the map knows ahead can be reached without braking hard
-EASE_BEND = 0.35         # m/s^2 to a bend of the map...
-BEND_LATERAL = 2.1       # ...at this much sideways by the map's own radius, which is about 1.5 in truth
+EASE_BEND = 0.5          # m/s^2 to a bend of the map...
+EASE_LATERAL = 2.6       # ...at this much sideways by the map's own radius, which is about 1.7 in truth
+BEND_LATERAL = 2.1       # a bend of the map that gives less than this is no reason to slow down
 EASE_LINE = 0.5          # m/s^2 to a stop sign, light, yield, crossing, or the end of the road
 LINE_BEFORE = 10.0       # m
 OVER_LIMIT = 4.5         # m/s over the map's speed limit, where the push ends whatever is set
@@ -346,7 +349,7 @@ class Approach:
       if line.kind != "stopSign":
         continue
       left = max(line.distance - SIGN_SHORT, 0.5)
-      even = w.v ** 2 / (2 * left)
+      even = w.v ** 2 / (2 * max(left - SIGN_LAG * w.v, 0.5))
       if line.sure or line.ends:
         even = even if line.sure else max(w.v ** 2 - END_SPEED ** 2, 0.0) / (2 * max(left, 5.0))
         if even > need and (even < SIGN_LATEST or self.demands["sign"].active):
@@ -398,7 +401,7 @@ class Approach:
       return LAST_METERS
     if self.stop_at is None:
       return 0.0
-    even = w.v ** 2 / (2 * max(self.stop_at, 0.5))
+    even = w.v ** 2 / (2 * max(self.stop_at - (SIGN_LAG * w.v if self.by_sign else 0.0), 0.5))
     # far from the line this is the same even braking as for any slowdown. The last meters are where a rolling stop is made a full one
     last = self.stop_at < 1.0 or (w.v < 2.0 and self.stop_at < LAST_DISTANCE)
     return min(max(even, LAST_METERS if last else 0.0), HARDEST) if even > EVEN_KEEP or w.v < 4.0 else 0.0
@@ -446,7 +449,7 @@ class Approach:
   def _from_here(self, w: World) -> float:
     """The fastest from which everything that the map knows ahead can still be reached gently"""
     speeds = [math.inf]
-    speeds += [math.sqrt(BEND_LATERAL * bend.radius + 2 * EASE_BEND * max(bend.start - LINE_BEFORE, 0.0)) for bend in w.bends if bend.end > 0.0]
+    speeds += [math.sqrt(EASE_LATERAL * bend.radius + 2 * EASE_BEND * max(bend.start - LINE_BEFORE, 0.0)) for bend in w.bends if bend.end > 0.0]
     speeds += [math.sqrt(2 * EASE_LINE * max(line.distance - LINE_BEFORE, 0.0)) for line in self._ahead(w)]
     return min(speeds)
 
@@ -471,7 +474,8 @@ class Approach:
     planned = np.maximum(w.speeds, 0.0)
     self.feels += (w.a_model - self.feels) * self.dt / 1.0
     reasons = (
-      w.v < FLOOR_SPEED, w.busy, any(distance < FLOOR_LEAD * w.v or speed < w.v for distance, speed in w.leads), w.hint > FLOOR_HINT and not w.leads,
+      w.v < FLOOR_SPEED, w.reach < FLOOR_REACH * w.v, w.busy, any(distance < FLOOR_LEAD * w.v or speed < w.v for distance, speed in w.leads),
+      w.hint > FLOOR_HINT and not w.leads,
       w.turn < FLOOR_TURN, from_here < w.v,
       self.out is not None, self.stop_at is not None, self.holding, w.a_model < FLOOR_MODEL, bool(planned.min() < FLOOR_PLAN * w.v),
       not math.isfinite(w.v_set))

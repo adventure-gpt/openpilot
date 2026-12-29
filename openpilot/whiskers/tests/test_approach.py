@@ -35,6 +35,11 @@ def world(v: float, **kwargs) -> World:
   return World(**{"v": v, "a_model": 0.0, "v_set": 20.0, "x": v * T, "speeds": np.full(len(T), v), "yaw_rates": np.zeros(len(T)), **kwargs})
 
 
+def known(v: float, **kwargs) -> World:
+  """The same where the map knows the road, and has nothing on it."""
+  return world(v, **{"reach": 1000.0, **kwargs})
+
+
 def bend(v: float, radius: float, distance: float, **kwargs) -> World:
   return world(v, yaw_rates=np.where(v * T >= distance, v / radius, 0.0), **kwargs)
 
@@ -416,11 +421,11 @@ class TestFloor(unittest.TestCase):
     return out
 
   def test_clear_road(self):
-    assert self.least(world(15.0)) is not None
-    assert 0.0 < self.least(world(15.0)) <= approach.FLOOR_PUSH
-    assert self.least(world(20.0)) is None, "at the set speed there is nothing to do"
-    assert self.least(world(15.0), 20) is None, "the road has to be clear for a while"
-    assert self.least(world(15.0, leads=((80.0, 15.0),))) is not None, "a car that is far ahead and no slower"
+    assert self.least(known(15.0)) is not None
+    assert 0.0 < self.least(known(15.0)) <= approach.FLOOR_PUSH
+    assert self.least(known(20.0)) is None, "at the set speed there is nothing to do"
+    assert self.least(known(15.0), 20) is None, "the road has to be clear for a while"
+    assert self.least(known(15.0, leads=((80.0, 15.0),))) is not None, "a car that is far ahead and no slower"
 
   def test_a_model_that_objects_ends_in_a_steady_speed(self):
     """The model wants 13 m/s here and brakes more the faster it goes. The car settles in between and doesn't surge."""
@@ -428,7 +433,7 @@ class TestFloor(unittest.TestCase):
     speeds = []
     for _ in range(1200):
       a_model = 0.12 * (13.0 - car.v)
-      car.step(world(car.v, a_model=a_model), a_model)
+      car.step(known(car.v, a_model=a_model), a_model)
       speeds.append(car.v)
     assert 14.0 < speeds[-1] < 17.5
     assert np.ptp(speeds[-400:]) < 0.1 and np.abs(np.diff(car.asked[-400:])).max() < 0.02
@@ -441,9 +446,11 @@ class TestFloor(unittest.TestCase):
                          "model brakes": {"a_model": -0.7}, "model objects": {"a_model": -0.55},
                          "model plans less": {"speeds": slower},
                          "no set speed": {"v_set": math.inf}}.items():
-      assert self.least(replace(world(15.0), **reason)) is None, name
-    assert self.least(world(6.0)) is None, "slow"
-    assert self.least(bend(15.0, 90.0, 40.0)) is None, "curve"
+      assert self.least(replace(known(15.0), **reason)) is None, name
+    assert self.least(known(6.0)) is None, "slow"
+    assert self.least(known(15.0, reach=0.0)) is None, "no map: a stop sign that the model hasn't seen yet would be sped up to"
+    assert self.least(known(15.0, reach=100.0)) is None and self.least(known(15.0, reach=200.0)) is not None, "the map ends soon"
+    assert self.least(bend(15.0, 90.0, 40.0, reach=1000.0)) is None, "curve"
 
 
 class TestPlanner(unittest.TestCase):
