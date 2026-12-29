@@ -14,6 +14,15 @@ brakes with 3 m/s² from 1.6 s ahead (8 mph), one that brakes harder (23 mph) an
 are as they were, updates held. `device.py rollback` brings `fb8da624c`.
 
 **Red: stop signs that the map doesn't have.** On 2026-12-29 the car rolled through two of them, at 3.7 and 3.5 mph, seen in the road video. The driving model slowed down by itself and drove on. This version does the same.
+Those two are on the car's own map since 19:34 UTC. Others that are missing can still be rolled.
+
+**Red: stop signs that the map does have,** found by reading and calculating on 2026-12-29, all in this version. A stop sign that the map only expects can be rolled at about 5 mph if a certain one is farther on; it
+happened on a drive (`0000000c`, 1:10). If the map drops out for 2 to 3 s just before a sign that the driving model doesn't see, the car goes over the line at 4 to 16 mph. A car that crosses in front can
+cancel the stop, and the car may drive off by itself. **Be ready to brake at every stop sign.** Fixes are being made on `whiskerspilot-longfix`.
+
+**Red: braking for nothing.** The audit counts 13 times in 70 minutes with WhiskersPilot on, over the five drives of 2026-12-29: 1 in 5.4 minutes, the limit is 1 in 30. The first drive's 0 in 7.6 minutes, below, was too little to judge by.
+
+**Red: turns of the route.** Nothing slows the car down for them. On 2026-12-29 it went on toward a right-angle turn at 33 mph until the driver braked.
 
 **Red: narrow S-bends with a destination set.** On one drive of 2026-12-29 the car went over the center line there, by about 15 cm for 0.7 s, at 28 mph in a lane of about 2.9 m. Not solved, also in this
 version: hands on the wheel. [LANE-GUARD.md](LANE-GUARD.md)
@@ -85,7 +94,7 @@ little, and there was no car ahead in it.
 | | Calculated before | This drive | |
 |---|---|---|---|
 | Clear road, more than 4 mph too slow (limit 1%) | 8.2% | 8.4% of 6.0 min | Red, as calculated |
-| Braking for nothing (limit 1 in 30 min) | 1 in 91 min | 0 in 7.6 min. Two touches of half a second that weren't needed | Too short to say |
+| Braking for nothing (limit 1 in 30 min) | 1 in 91 min | 0 in 7.6 min. Two touches of half a second that weren't needed | Too short to say. All five drives: 13 in 70 min, red |
 | Complete stops | 20 of 20 | 2 of 2: a traffic light, and a stop sign that the map only expected. Both held until the gas | Green, little data |
 | How the stops feel | | The light: 23 mph to 0 in 8 s with one even press, "perfect". The sign: 20 mph to 0 in 14 s, brakes, lets up and brakes again | Yellow: the sign |
 | Jerk, p99.9 (limit 1.5 m/s³) | 1.2 | 1.07 | Green |
