@@ -59,8 +59,8 @@ without a reason. [The measurements](docs/whiskerspilot/APPROACH.md#the-drive-of
 **On `whiskerspilot-longfix` for Bryan's notes of 2026-12-29, not driven, and the closed loop with the real model still open:** later and quicker stops at signs, two rolled signs that the map lacks settled on
 the recorded pictures, separate settings for stopping and pulling off in Normal and Aggressive, and five fixes from a review: a map lost for a moment, a sign farther on, crossing cars, Firm, and snow. `docs/whiskerspilot/APPROACH.md`.
 
-**After the audit of the same day, not driven, closed loop on the recorded video still open:** the last 40 m of a stop at a sign 1 s shorter, a tap of the gas no longer cancels it, the snow rule only near freezing,
-and the second sign that no map has (0e, 16:13) settled 18 m before the line. It was called solved here earlier, and the car stood 6 m past that line.
+**After the audit of the same day, `d4a739a84`, not driven:** in the closed loop on recorded video it stands before the line at all four signs of drive 0e, also at the two that no map has, with 1.4 to 1.6 m/s² at most, and
+2.4 at the late one (16:13). A tap of the gas no longer cancels a stop, the snow rule applies only near freezing. No new needless stop on parts of five drives. Open: a needless stop at a corner (0e, 2:20), as before.
 [The numbers](docs/whiskerspilot/APPROACH.md#the-audits-notes-of-2026-12-29-the-last-40-m-a-tap-of-the-gas-the-second-sign).
 
 **On `whiskerspilot-longfix` since then, not driven yet:** at that stop sign 11.3 s of braking instead of 13.1 and 1 m further forward, the light unchanged; the 3X's position corrected for its age of
