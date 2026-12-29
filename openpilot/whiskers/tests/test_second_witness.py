@@ -1,0 +1,194 @@
+"""Trusting a car that two sensors see (setting WhiskersSecondWitness): in radard, in HardBrake, and what it brings in the simulation."""
+import unittest
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from unittest import mock
+
+from opendbc.car.interfaces import ACCEL_MIN
+from opendbc.car.structs import car
+from openpilot.cereal import messaging
+from openpilot.common.realtime import DT_MDL
+from openpilot.selfdrive.controls.radard import RADAR_TO_CAMERA, RadarD
+from openpilot.tools.whiskers.lead_scenarios import MPH, Camera, Messages, Scenario, simulate, sonata
+from openpilot.whiskers import second_witness
+from openpilot.whiskers.hard_brake import CONFIRM_FRAMES, HardBrake
+from openpilot.whiskers.second_witness import FRAMES, HARD_BRAKE_PROB, HINT, OLD_ENOUGH, witnessed
+
+V = 20.0
+Point = tuple[float, float, float]  # distance, side (left positive), speed over ground
+
+
+class Drive:
+  """The real radard, frame by frame"""
+
+  def __init__(self, on: bool = True):
+    self.radard, self.sm = RadarD(second_witness=on), Messages()
+
+  def step(self, prob: float, model: Point, points: dict[int, Point], v: float = V, path: float = 0.0):
+    """path: how far to the left the road is at 100 m"""
+    msg = messaging.new_message("modelV2")
+    msg.modelV2.velocity.x = [v]
+    msg.modelV2.position.x, msg.modelV2.position.y = [0.0, 50.0, 100.0], [0.0, -path / 4, -path]
+    for lead in msg.modelV2.init("leadsV3", 3):
+      lead.prob = prob
+      lead.x, lead.y, lead.v, lead.a = [model[0] + RADAR_TO_CAMERA], [-model[1]], [model[2]], [0.0]
+      lead.xStd, lead.yStd, lead.vStd = [3.0], [0.5], [2.0]
+    state = messaging.new_message("carState")
+    state.carState.vEgo = v
+    data = car.RadarData(points=[car.RadarData.RadarPoint(trackId=i, dRel=p[0], yRel=p[1], vRel=p[2] - v) for i, p in points.items()])
+    self.sm.receive(modelV2=msg.modelV2.as_reader(), carState=state.carState.as_reader())
+    self.radard.update(self.sm, data)
+    self.sm.receive(radarState=self.radard.radar_state)
+    return self.radard.radar_state.leadOne
+
+  def run(self, frames: int, *args, **kwargs):
+    for _ in range(frames):
+      lead = self.step(*args, **kwargs)
+    return lead
+
+
+class TestConfirm(unittest.TestCase):
+  def test_a_hint_and_a_sensor(self):
+    """A standing car, 65 m away, of which the camera has only a hint"""
+    there: Point = (65.0, 0.0, 0.0)
+    drive, frames = Drive(), 0
+    while not drive.step(HINT + 0.05, (68.0, 0.2, 1.0), {7: there}).present:
+      frames += 1
+      self.assertLess(frames, 20)
+    self.assertEqual(frames + 1, max(FRAMES, OLD_ENOUGH))
+    lead = drive.radard.radar_state.leadOne
+    self.assertTrue(lead.radar)
+    self.assertAlmostEqual(lead.dRel, 65.0)
+    self.assertLess(lead.modelProb, HARD_BRAKE_PROB)  # HardBrake stays out of it
+
+    self.assertFalse(Drive(False).run(50, HINT + 0.05, (68.0, 0.2, 1.0), {7: there}).present, "without the setting")
+
+  def test_neither_alone(self):
+    there: Point = (65.0, 0.0, 0.0)
+    self.assertFalse(Drive().run(100, 0.45, there, {}).present, "the camera's hint alone")
+    for v_lead in (0.0, 15.0):
+      for prob in (0.0, HINT - 0.02):
+        self.assertFalse(Drive().run(100, prob, (65.0, 0.0, v_lead), {7: (65.0, 0.0, v_lead)}).present, "the sensor alone")
+
+  def test_they_have_to_mean_the_same_car(self):
+    for name, other in (("distance", (45.0, 0.0, 0.0)), ("side", (65.0, 2.5, 0.0)), ("speed", (65.0, 0.0, 6.0))):
+      self.assertFalse(Drive().run(100, 0.45, (65.0, 0.0, 0.0), {7: other}).present, name)
+
+  def test_does_not_flicker(self):
+    """Once confirmed, it stays through a weaker hint, and goes when the hint is gone or the sensor loses it"""
+    there: Point = (65.0, 0.0, 0.0)
+    for prob, points, stays in ((HINT - 0.1, {7: there}, True), (0.05, {7: there}, False), (0.4, {}, False)):
+      drive = Drive()
+      self.assertTrue(drive.run(20, 0.3, there, {7: there}).present)
+      self.assertEqual(drive.run(3, prob, there, points).present, stays)
+
+  def test_becomes_the_ordinary_lead(self):
+    there: Point = (65.0, 0.0, 0.0)
+    drive = Drive()
+    drive.run(20, 0.3, there, {7: there})
+    lead = drive.run(20, 0.95, there, {7: there})
+    self.assertTrue(lead.radar)
+    self.assertAlmostEqual(lead.modelProb, 0.95, places=3)
+
+
+class TestNearer(unittest.TestCase):
+  """As in one of Bryan's drives: the model was 91 to 97% sure of a car, which it had at 54 m, while the car's own camera had one at 26 m in the path"""
+  FAR: Point = (53.6, 0.0, 8.0)
+  CUT_IN: Point = (25.9, 0.8, 5.5)
+
+  def test_cut_in(self):
+    lead = Drive().run(10, 0.91, self.FAR, {1: self.CUT_IN}, v=13.6)
+    self.assertAlmostEqual(lead.dRel, 25.9, places=4)
+    self.assertEqual(lead.modelProb, 0.0)  # the certainty was about the other one: HardBrake stays out of it
+    self.assertAlmostEqual(Drive(False).run(10, 0.91, self.FAR, {1: self.CUT_IN}, v=13.6).dRel, 53.6, places=4)
+
+  def test_what_does_not_count(self):
+    for name, prob, point, path in (("the model sees nobody", 0.0, self.CUT_IN, 0.0), ("next lane", 0.91, (25.9, 3.5, 5.5), 0.0),
+                                    ("it stands", 0.91, (25.9, 0.0, 0.0), 0.0), ("hardly nearer", 0.91, (48.0, 0.0, 8.0), 0.0),
+                                    ("the road turns away from it", 0.91, (45.0, 0.0, 12.0), 12.0)):
+      far = (53.6, 0.0, 8.0) if name != "the road turns away from it" else (90.0, 10.0, 12.0)
+      lead = Drive().run(40, prob, far, {1: point}, v=13.6, path=path)
+      self.assertFalse(lead.present and abs(lead.dRel - point[0]) < 1.0 and lead.modelProb == 0.0, name)
+
+  def test_a_curve(self):
+    """In the path is what is on the road's own line"""
+    lead = Drive().run(10, 0.91, (90.0, 10.0, 12.0), {1: (45.0, 2.6, 12.0)}, path=12.0)
+    self.assertAlmostEqual(lead.dRel, 45.0, places=4)
+
+  def test_it_leaves(self):
+    drive = Drive()
+    drive.run(10, 0.91, self.FAR, {1: self.CUT_IN}, v=13.6)
+    self.assertAlmostEqual(drive.run(2, 0.91, self.FAR, {1: (25.9, 1.3, 5.5)}, v=13.6).dRel, 25.9, places=4)
+    self.assertAlmostEqual(drive.run(2, 0.91, self.FAR, {1: (25.9, 1.8, 5.5)}, v=13.6).dRel, 53.6, places=4)
+
+  def test_the_nearest(self):
+    lead = Drive().run(10, 0.91, self.FAR, {1: self.CUT_IN, 2: (15.0, 0.0, 6.0)}, v=13.6)
+    self.assertAlmostEqual(lead.dRel, 15.0, places=4)
+
+
+class TestHardBrake(unittest.TestCase):
+  CP = sonata(strong=True)
+
+  def ask(self, prob: float, model: Point, points: dict[int, Point], on: bool = True, warning: bool = False):
+    drive, law = Drive(on), HardBrake(self.CP, -6.0)
+    for _ in range(30):
+      drive.step(prob, model, points)
+      if warning:
+        state = messaging.new_message("carState")
+        state.carState.vEgo, state.carState.stockFcw = V, True
+        drive.sm.receive(carState=state.carState)
+      out = law.update(V, 0.0, drive.sm["radarState"], witnessed(drive.sm) if on else (False, False))
+    return out
+
+  def test_less_certainty_is_enough_with_a_witness(self):
+    near: Point = (38.0, 0.0, 0.0)
+    self.assertIsNone(self.ask(0.6, near, {1: near}, on=False))
+    self.assertLess(self.ask(0.6, near, {1: near}), ACCEL_MIN)
+    self.assertLess(self.ask(0.9, near, {}), ACCEL_MIN)  # as before
+    self.assertIsNone(self.ask(0.6, near, {}), "no witness")
+    self.assertIsNone(self.ask(0.6, near, {1: (38.0, 0.0, 9.0)}), "one that says something else")
+    self.assertIsNone(self.ask(0.45, near, {1: near}), "too little of a hint")
+    self.assertLess(self.ask(0.6, near, {}, warning=True), ACCEL_MIN)  # the factory's own warning is one too
+    self.assertIsNone(self.ask(0.0, near, {1: near}, warning=True))
+
+  def test_frames(self):
+    """The setting takes away none of HardBrake's own checks"""
+    law, drive = HardBrake(self.CP, -6.0), Drive()
+    drive.run(20, 0.6, (38.0, 0.0, 0.0), {1: (38.0, 0.0, 0.0)})
+    out = [law.update(V, 0.0, drive.sm["radarState"], (True, True)) is not None for _ in range(CONFIRM_FRAMES)]
+    self.assertEqual(out, [False] * (CONFIRM_FRAMES - 1) + [True])
+
+
+def _drive(job: tuple):
+  gap, mph, strong, ramp, witness = job
+  s = Scenario("stopped car", mph * MPH, gap, [(0.0, 0.0)], detect=gap, radar_detect=gap, duration=15.0)
+  return simulate(s, sonata(strong), points=True, camera=Camera(closing=0.85, braking=0.40, ramp=ramp), witness=witness)
+
+
+class TestSimulation(unittest.TestCase):
+  def test_stopped_car_at_65_m(self):
+    """45 mph, a stopped car comes into view 65 m ahead, and the camera needs a while to become sure of it. With the setting it is never worse"""
+    jobs = [(65.0, 45, strong, ramp, witness) for strong in (False, True) for ramp in (0.0, 1.0, 2.0, 3.5) for witness in (False, True)]
+    with ProcessPoolExecutor(4) as pool:
+      results = dict(zip(jobs, pool.map(_drive, jobs), strict=True))
+    better = Counter()
+    for (gap, mph, strong, ramp, witness), r in results.items():
+      print(f"{mph} mph, {gap:.0f} m, {'stronger' if strong else 'usual'}, certain after {ramp} s, witness {witness}: impact {r.impact_mph:.1f} mph")
+      if witness:
+        before = results[gap, mph, strong, ramp, False].impact_mph
+        self.assertLessEqual(r.impact_mph, before + 0.1)
+        better[strong] += r.impact_mph < before - 1.0
+    self.assertGreaterEqual(min(better[False], better[True]), 2, better)
+
+
+class TestOff(unittest.TestCase):
+  def test_off_is_upstream(self):
+    """Off by default, and then not even asked"""
+    with mock.patch.object(second_witness.SecondWitness, "choose", side_effect=AssertionError):
+      self.assertIsNone(RadarD().second_witness)
+      Drive(False).run(5, 0.9, (50.0, 0.0, 10.0), {1: (20.0, 0.0, 10.0)})
+    self.assertGreater(FRAMES * DT_MDL, 0.15)
+
+
+if __name__ == "__main__":
+  unittest.main()

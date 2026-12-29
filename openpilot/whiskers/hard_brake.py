@@ -10,12 +10,14 @@ controller and panda can't disagree about it.
 
 One bad radar or camera frame must not slam the brakes, so every one of the last CONFIRM_FRAMES frames has to agree,
 and the camera has to see the vehicle too: a radar echo alone, from a bridge or a manhole cover, never counts.
+With the setting WhiskersSecondWitness, less certainty of the camera is enough while a sensor measures the same car (second_witness.py).
 """
 from collections import deque
 
 from opendbc.car.hyundai.values import HyundaiFlags, HyundaiSafetyFlags, min_accel
 from opendbc.car.interfaces import ACCEL_MIN
 from openpilot.common.realtime import DT_MDL
+from openpilot.whiskers.second_witness import HARD_BRAKE_PROB
 
 CONFIRM_FRAMES = 4      # 0.2 s of agreement
 MIN_LEAD_PROB = 0.8     # the camera model's certainty that there is a vehicle
@@ -87,13 +89,13 @@ class HardBrake:
       need.clear()
     self.active = False
 
-  def update(self, v_ego: float, a_ego: float, radar_state) -> float | None:
-    """The acceleration to ask for, below ACCEL_MIN, or None while the usual limit is enough."""
+  def update(self, v_ego: float, a_ego: float, radar_state, witnessed: tuple[bool, bool] = (False, False)) -> float | None:
+    """The acceleration to ask for, below ACCEL_MIN, or None while the usual limit is enough. witnessed: from second_witness.py, for each lead"""
     if not self.enabled:
       return None
 
-    for need, lead in zip(self.needs, (radar_state.leadOne, radar_state.leadTwo), strict=True):
-      if lead.present and lead.modelProb >= MIN_LEAD_PROB and v_ego > MIN_SPEED and v_ego - lead.vLead > MIN_CLOSING:
+    for need, lead, confirmed in zip(self.needs, (radar_state.leadOne, radar_state.leadTwo), witnessed, strict=True):
+      if lead.present and lead.modelProb >= (HARD_BRAKE_PROB if confirmed else MIN_LEAD_PROB) and v_ego > MIN_SPEED and v_ego - lead.vLead > MIN_CLOSING:
         need.append(required_decel(v_ego, a_ego, lead.dRel, max(lead.vLead, 0.0), lead.aLeadK, self.delay))
       else:
         need.clear()

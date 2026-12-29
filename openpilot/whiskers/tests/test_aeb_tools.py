@@ -73,7 +73,8 @@ class TestAebCheck(unittest.TestCase):
   def test_radar_points(self):
     points, on = (0x500, bytes(8), 1), (FCA11, FCA11_ON, 0)
     for can, words in ((lambda t: [on], "reports objects: no"), (lambda t: [on, points], "reports objects: yes, 50"),
-                       (lambda t: [on, (0x500, bytes(8), 0)], "reports objects: no")):
+                       (lambda t: [on, (0x500, bytes(8), 0)], "reports objects: no"),
+                       (lambda t: [on, (0x5ED, bytes(8), 1)], "that setting is off in the radar")):
       self.assertIn(words, aeb_check.text(self.check(can)))
 
   def test_events_and_garbled_messages(self):

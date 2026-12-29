@@ -11,6 +11,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define GATEWAY_BUS_CAR 0
@@ -29,6 +30,9 @@ typedef struct {
   uint32_t openpilot_ts;      // when it was last heard, us
   bool radar_seen;            // the radar's FCA11 is recent
   uint32_t radar_ts;
+  bool lead_seen;             // the radar's SCC11 is recent
+  uint32_t lead_ts;
+  uint8_t lead[5];            // which car its cruise would follow, as bytes 2 to 6 of the "I am here" message
   uint32_t hello_ts;
   uint32_t held_back;         // counters, for debugging over USB
   uint32_t passed_to_car;
@@ -39,6 +43,11 @@ static inline void gateway_init(gateway_state *s, uint32_t now) {
   s->openpilot_ts = now;
   s->radar_seen = false;
   s->radar_ts = now;
+  s->lead_seen = false;
+  s->lead_ts = now;
+  for (size_t i = 0U; i < sizeof(s->lead); i++) {
+    s->lead[i] = 0U;
+  }
   s->hello_ts = now;
   s->held_back = 0U;
   s->passed_to_car = 0U;
@@ -55,6 +64,9 @@ static inline void gateway_tick(gateway_state *s, uint32_t now) {
   }
   if (s->radar_seen && ((uint32_t)(now - s->radar_ts) > GATEWAY_HOLD_US)) {
     s->radar_seen = false;
+  }
+  if (s->lead_seen && ((uint32_t)(now - s->lead_ts) > GATEWAY_HOLD_US)) {
+    s->lead_seen = false;
   }
 }
 
@@ -92,8 +104,32 @@ static inline int gateway_forward(gateway_state *s, int bus, uint32_t addr, bool
   return to;
 }
 
-// Whether it is time to send GATEWAY_HELLO_ADDR to the car: 8 zero bytes. ESCC puts copies of the emergency braking signals in
-// there and forks act on them, but some of its frames are garbled. Here they stay zero: FCA11 itself is on the wire.
+// Call for every message with at least 7 bytes. The radar's SCC11 says which car its cruise would follow, and WhiskersPilot can't
+// hear that while SCC is held back. data: the message's bytes
+static inline void gateway_listen(gateway_state *s, int bus, uint32_t addr, bool extended, const uint8_t *data, uint32_t now) {
+  if ((bus == GATEWAY_BUS_RADAR) && !extended && (addr == 0x420U)) {
+    s->lead[0] = (uint8_t)((data[2] & 0x01U) | ((data[2] >> 6U) << 1U));  // ObjValid and ACC_ObjStatus, side by side
+    for (size_t i = 1U; i < sizeof(s->lead); i++) {
+      s->lead[i] = data[i + 2U];  // its side, distance and relative speed, as they are
+    }
+    s->lead_seen = true;
+    s->lead_ts = now;
+  }
+}
+
+// The 8 bytes of GATEWAY_HELLO_ADDR, laid out as ESCC does it. ESCC also puts copies of the emergency braking signals in bytes 0,
+// 1 and 7 and forks act on them, but some of its frames are garbled. Here those stay zero: FCA11 itself is on the wire
+static inline void gateway_hello(gateway_state *s, uint8_t *out, uint32_t now) {
+  gateway_tick(s, now);
+  for (size_t i = 0U; i < 8U; i++) {
+    out[i] = 0U;
+  }
+  for (size_t i = 0U; s->lead_seen && (i < sizeof(s->lead)); i++) {
+    out[i + 2U] = s->lead[i];
+  }
+}
+
+// Whether it is time to send GATEWAY_HELLO_ADDR to the car.
 // Only while the radar sends FCA11: WhiskersPilot must not leave the radar on when there is no emergency braking to keep, and a
 // parked car's wires have to stay quiet or its battery runs down
 static inline bool gateway_hello_due(gateway_state *s, uint32_t now) {

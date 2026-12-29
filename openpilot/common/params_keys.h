@@ -158,6 +158,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersStrongBraking", {PERSISTENT, BOOL, "1"}},  // on by default (untested on the car); up to 6 m/s^2 instead of 3.5 when nothing less avoids the car ahead
     {"WhiskersOsDownload", {PERSISTENT, BOOL, "0"}},  // updates may download AGNOS from comma's file server
     {"WhiskersRadarOnCameraSide", {PERSISTENT, BOOL, "0"}},  // only for a rewired radar, see docs/whiskerspilot/AEB.md
+    {"WhiskersReadRadar", {PERSISTENT, BOOL, "0"}},  // read the radar's settings once at the next start, see whiskers/radar_setting.py
+    {"WhiskersRadarSetting", {PERSISTENT, JSON}},  // and what it said
     {"WhiskersRouteModelGuard", {PERSISTENT, JSON}},
     {"WhiskersTimeZone", {PERSISTENT, STRING}},  // such as America/New_York, from the operator's computer; see tools/whiskers/dashcam_sync.py
     {"WhiskersSetupLater", {PERSISTENT, BOOL, "0"}},  // the optional part of the setup was put off; see whiskers/setup_status.py
@@ -175,6 +177,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // *** the settings in whiskers/features.py, with the same defaults ***
     {"WhiskersMapCurves", {PERSISTENT, BOOL, "0"}},
     {"WhiskersFactoryCameraLead", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersRadarLead", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersSecondWitness", {PERSISTENT, BOOL, "0"}},
     {"WhiskersEarlySlowdown", {PERSISTENT, BOOL, "0"}},
     {"WhiskersSmoothStops", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLearnedSteering", {PERSISTENT, BOOL, "1"}},

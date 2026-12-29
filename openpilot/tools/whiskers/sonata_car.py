@@ -174,9 +174,9 @@ class Radar:
       if count % 10 == 0:
         out.append(self.packer.make_can_msg("FCA12", 0, {"FCA_DrvSetState": 2, "FCA_USM": 3}))
       if self.wiring == "gateway":
-        out = [m for m in out if self.gateway.forward(RADAR, m[0], now) == CAR]
+        out = [m for m in out if self.gateway.pass_on(RADAR, m[0], m[1], now) == CAR]
         if self.gateway.hello_due(now):
-          out.append(Gateway.HELLO)
+          out.append(self.gateway.hello(now))
       elif self.wiring == "camera":
         out = [(addr, dat, 2) for addr, dat, _ in out]
       msgs += [(addr, with_checksum(addr, dat), bus) for addr, dat, bus in out]

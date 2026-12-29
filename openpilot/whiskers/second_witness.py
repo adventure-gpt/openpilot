@@ -1,0 +1,117 @@
+"""A second witness for the car ahead (WhiskersPilot): what the radar, or the car's own camera, says next to the driving model.
+
+radard follows a car only when the driving model is more than 50% sure of it, and HardBrake waits for 80%. In Bryan's drives the model takes a
+typical 1.7 s from its first hint to 80%, and at 45 mph that is 33 m of road. A sensor that has been reporting the same thing at the same place
+and speed is a reason not to wait for that. Two rules, both only for the nearest lead:
+
+  confirm  The model hints at a car (25%), and an object agrees with it about distance, speed and side for a moment. It counts as the car ahead
+           from then on instead of from 50%.
+  nearer   The model sees a car, and a moving object is in the path well before that car. The object counts as the car ahead: somebody has cut in,
+           and the model still follows the one that was there before.
+
+Neither acts on a sensor alone. Radars report bridges, signs and parked cars in the path, 74 an hour on public Sonata drives, and in Bryan's drives a
+car that was turning off lay in the path for two seconds while the model rightly saw nobody. Both lead to ordinary braking only: a lead taken this
+way has less of the model's certainty than HardBrake asks for. HardBrake has a rule of its own, see witnessed().
+
+The objects are radarTracks, whoever reports them: the radar's points, the lead of the radar's own cruise, or the car's camera.
+"""
+from collections.abc import Callable, Iterable
+from typing import Any
+
+import numpy as np
+
+RADAR_TO_CAMERA = 1.52  # m, as in radard
+
+HINT = 0.25            # the model's certainty from which an object can confirm it
+HINT_GONE = 0.10       # and below which a confirmed one is dropped again
+FRAMES = 4             # 0.2 s, how long an object has to agree, or to be in the path
+OLD_ENOUGH = 5         # frames it has existed
+MOVING = 3.0           # m/s over ground. Slower ones need the model
+IN_PATH, OUT_OF_PATH = 0.9, 1.5  # m from the middle of the path: in from here, out again from there
+NEAR = 60.0            # m
+NEAR_TIME = 2.5        # s, further away than this there is time for the model to see it
+HARD_BRAKE_PROB = 0.5  # what HardBrake needs of the model when there is a second witness, instead of 0.8
+
+
+def agrees(d_rel: float, y_rel: float, v_lead: float, d_model: float, y_model: float, v_model: float, slack: float = 1.0) -> bool:
+  """Whether an object is the car that the model sees. Much tighter than radard's own matching, which only picks the best of them."""
+  return abs(d_rel - d_model) < slack * max(5.0, 0.2 * d_model) and abs(y_rel - y_model) < slack * 1.5 and abs(v_lead - v_model) < slack * 3.0
+
+
+def seen_by_model(model, i: int, v_ego: float) -> tuple[float, float, float]:
+  """Distance from the bumper, side (left positive) and speed over ground of the model's lead number i"""
+  lead = model.leadsV3[i]
+  model_v_ego = model.velocity.x[0] if len(model.velocity.x) else v_ego
+  return lead.x[0] - RADAR_TO_CAMERA, -lead.y[0], v_ego + lead.v[0] - model_v_ego
+
+
+def witnessed(sm) -> tuple[bool, bool]:
+  """For each of radard's two leads, whether HardBrake may take HARD_BRAKE_PROB for enough: a sensor measured the lead and agrees with what the
+  model sees now, or the factory's own collision warning is on (only when the radar was kept on)."""
+  warning, v_ego = bool(sm['carState'].stockFcw), sm['carState'].vEgo
+  model, leads = sm['modelV2'], (sm['radarState'].leadOne, sm['radarState'].leadTwo)
+  if len(model.leadsV3) < 2:
+    return False, False
+  first, second = (warning or (lead.radar and agrees(lead.dRel, lead.yRel, lead.vLead, *seen_by_model(model, i, v_ego))) for i, lead in enumerate(leads))
+  return first, second
+
+
+class SecondWitness:
+  def __init__(self):
+    self.agreed: dict[int, int] = {}   # by track: frames in a row
+    self.in_path: dict[int, int] = {}
+    self.confirmed: int | None = None  # the tracks that are used now
+    self.nearer: int | None = None
+
+  def choose(self, v_ego: float, model, tracks: Iterable[Any], lead: dict[str, Any]) -> dict[str, Any]:
+    """For radard: its lead, or the one to take instead. tracks: radard's"""
+    position = model.position
+    has_path = len(position.x) > 1
+
+    def path(d_rel: float) -> float:
+      return -float(np.interp(d_rel + RADAR_TO_CAMERA, position.x, position.y)) if has_path else 0.0
+
+    prob = model.leadsV3[0].prob
+    track = self.update(v_ego, prob, seen_by_model(model, 0, v_ego), tracks, path, lead['dRel'] if lead['present'] else None)
+    if track is None:
+      return lead
+    # the model's certainty is about another car than the nearer one
+    return track.get_RadarState(0.0 if self.nearer is not None else prob)
+
+  def update(self, v_ego: float, prob: float, seen: tuple[float, float, float], tracks: Iterable[Any], path: Callable[[float], float],
+             following: float | None) -> Any | None:
+    """The track to take for the car ahead instead, or None to leave it at what radard found.
+    prob, seen: the model's certainty now, and the distance, side and speed it sees. path: the side of the path at a distance, left positive.
+    following: the distance of the car that radard follows, None without one."""
+    tracks = list(tracks)
+    self.agreed = {t.identifier: self.agreed.get(t.identifier, 0) + 1 for t in tracks
+                   if agrees(t.dRel, t.yRel, t.vLead, *seen, slack=1.5 if t.identifier == self.confirmed else 1.0)}
+    self.in_path = {t.identifier: self.in_path.get(t.identifier, 0) + 1 for t in tracks
+                    if abs(t.yRel - path(t.dRel)) < (OUT_OF_PATH if t.identifier == self.nearer else IN_PATH)}
+
+    confirmed = self._nearest(t for t in tracks if self._confirms(t, prob)) if following is None else None
+    self.confirmed = None if confirmed is None else confirmed.identifier
+    if confirmed is not None:
+      following = confirmed.dRel
+
+    # where the model's car is, as far as it says so
+    nearer = self._nearest(t for t in tracks if self._is_nearer(t, v_ego, prob, seen[0] if following is None else following))
+    self.nearer = None if nearer is None else nearer.identifier
+    return nearer or confirmed
+
+  def _confirms(self, t, prob: float) -> bool:
+    if t.identifier == self.confirmed:
+      return prob >= HINT_GONE and t.identifier in self.agreed
+    return prob >= HINT and t.cnt >= OLD_ENOUGH and self.agreed.get(t.identifier, 0) >= FRAMES
+
+  def _is_nearer(self, t, v_ego: float, prob: float, following: float) -> bool:
+    if t.identifier not in self.in_path or t.vLead < MOVING or t.dRel < 1.0:
+      return False
+    if t.identifier == self.nearer:
+      return prob >= HINT_GONE and t.dRel < following - 1.0
+    return prob >= HINT and t.cnt >= OLD_ENOUGH and self.in_path[t.identifier] >= FRAMES and t.dRel < min(NEAR, max(NEAR_TIME * v_ego, 10.0)) and \
+           t.dRel < following - max(4.0, 0.2 * following)
+
+  @staticmethod
+  def _nearest(tracks: Iterable[Any]) -> Any | None:
+    return min(tracks, key=lambda t: t.dRel, default=None)

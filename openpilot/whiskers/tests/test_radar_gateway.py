@@ -6,7 +6,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from opendbc.can import CANPacker
 from opendbc.car.hyundai.interface import RADAR_INTERCEPTOR_ADDR
+from opendbc.car.hyundai.radar_lead import RadarLead
+from opendbc.car.hyundai.values import HyundaiFlags, use_radar_lead
+from openpilot.tools.whiskers.lead_scenarios import sonata
 from openpilot.tools.whiskers.radar_gateway.gateway import CAR, DROP, HEADER, RADAR, Gateway
 
 SCC = (0x420, 0x421, 0x50A, 0x389)
@@ -68,8 +72,8 @@ class TestRadarGateway(unittest.TestCase):
       self.assertEqual(g.forward(bus, FCA11, 0.0), DROP)
 
   def test_hello(self):
-    self.assertEqual(Gateway.HELLO, (RADAR_INTERCEPTOR_ADDR, bytes(8), CAR))
     g = Gateway()
+    self.assertEqual(g.hello(0.0), (RADAR_INTERCEPTOR_ADDR, bytes(8), CAR))
     self.assertFalse(any(g.hello_due(i * 1e-3) for i in range(1000)))  # not without the radar's emergency braking, nor in a parked car
     sent = 0
     for ms in range(1000, 2000):
@@ -78,6 +82,33 @@ class TestRadarGateway(unittest.TestCase):
       sent += g.hello_due(ms * 1e-3)
     self.assertIn(sent, (49, 50))
     self.assertFalse(any(g.hello_due(2.2 + i * 1e-3) for i in range(1000)))  # the radar went off
+
+  def test_passes_on_the_radars_lead(self):
+    """From the radar's SCC11, through the gateway, to a radar point in WhiskersPilot. The bits that other forks take for emergency braking stay zero"""
+    packer = CANPacker("hyundai_can_generated")
+    for d, side, v in ((60.0, 0.0, -20.0), (12.3, -1.5, 0.4), (150.0, 3.0, 5.0)):
+      for held_back in (False, True):
+        g, CP = Gateway(), sonata()
+        CP.flags |= HyundaiFlags.KEEP_RADAR.value
+        self.assertTrue(use_radar_lead(CP))
+        radar, points = RadarLead(CP), None
+        for i in range(10):
+          now = 1.0 + i * 0.02
+          if held_back:
+            g.forward(CAR, SCC12, now)
+          scc11 = packer.make_can_msg("SCC11", 0, {"MainMode_ACC": 1, "VSetDis": 45, "TauGapSet": 4, "DriverAlertDisplay": 3, "ObjValid": 1, "ACC_ObjStatus": 2,
+                                                   "ACC_ObjDist": d, "ACC_ObjLatPos": -side, "ACC_ObjRelSpd": v})
+          self.assertEqual(g.pass_on(RADAR, *scc11[:2], now), DROP if held_back else CAR)
+          hello = g.hello(now)
+          self.assertEqual((hello[1][:2], hello[1][2] & 0xF8, hello[1][7]), (bytes(2), 0, 0))
+          radar.update([(round(now * 1e9), [hello])])
+        points = radar.current()
+        for value, expected in zip((points.dRel, points.yRel, points.vRel), (d, side, v), strict=True):
+          self.assertAlmostEqual(value, expected, delta=0.051)
+
+    self.assertEqual(g.hello(now + HOLD + 0.01)[1], bytes(8))  # not an old one
+    g.pass_on(CAR, 0x420, bytes([255] * 8), now + 1.0)  # WhiskersPilot's own SCC11 isn't the radar's
+    self.assertEqual(g.hello(now + 1.0)[1], bytes(8))
 
   def test_random_drives(self):
     """Whatever comes when: all FCA passes, and the car hears SCC from one side at a time without a long gap"""

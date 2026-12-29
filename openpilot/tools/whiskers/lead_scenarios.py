@@ -146,13 +146,15 @@ class Plant:
 
 
 def simulate(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG, points: bool | str = True, camera: Camera = TYPICAL, early=None,
-             smooth=None, car_model: Longitudinal | None = None) -> Result:
+             smooth=None, car_model: Longitudinal | None = None, witness: bool = False) -> Result:
   """points: whether the radar reports objects. The camera is the same either way: with them radard takes the distance and speed from the radar.
   With CAMERA_LIST it takes them from the car's own camera, what the setting WhiskersFactoryCameraLead does.
   early: an EarlySlowdownSource, what the setting WhiskersEarlySlowdown does in plannerd (openpilot/whiskers/early_slowdown.py).
+  witness: what the setting WhiskersSecondWitness does in radard and plannerd (openpilot/whiskers/second_witness.py).
   smooth: a SmoothStops, what the setting WhiskersSmoothStops does in controlsd (openpilot/whiskers/smooth_stops.py)."""
   CP = CP or sonata()
-  planner, control, radard = LongitudinalPlanner(CP, init_v=s.ego), LongControl(CP), RadarD(CP.radarDelay)
+  planner, control, radard = LongitudinalPlanner(CP, init_v=s.ego), LongControl(CP), RadarD(CP.radarDelay, second_witness=witness)
+  planner.second_witness = witness
   sm: Any = Messages()
   lead_t, lead_v = zip(*s.lead, strict=True)
   x, v, a, command = 0.0, s.ego, 0.0, 0.0

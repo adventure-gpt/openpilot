@@ -279,7 +279,7 @@ def both_ways(log: Path) -> list[int]:
 
 def main() -> int:
   p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-  p.add_argument("scenario", help=f"one of {', '.join(SCENARIOS)}, with +Param=value for each setting to choose")
+  p.add_argument("scenario", help=f"one of {', '.join(SCENARIOS)}, with +Param=value for each setting to choose, and +radar=gateway or +radar-points=on for these options")
   p.add_argument("--set", dest="settings", action="append", default=[], metavar="Param=value", help="choose a setting for the drive")
   p.add_argument("--startup", type=float, default=120)
   p.add_argument("--log", type=lambda path: Path(path).resolve(), default=Path("/tmp/whiskers_sim.log"))  # manager runs in another folder
@@ -296,6 +296,9 @@ def main() -> int:
   name, *chosen = args.scenario.split("+")
   if name not in SCENARIOS or not all("=" in c for c in [*chosen, *args.settings]):
     p.error(f"unknown scenario or setting in {args.scenario!r}")
+  for option in [c for c in chosen if c.startswith("radar")]:  # whiskers-ci only gives a scenario's name
+    chosen.remove(option)
+    p.parse_args([args.scenario, f"--{option}"], namespace=args)
   if args.rate < 1.0 and "SLOW_CLOCK_RATE" not in os.environ:
     slow_down(args.rate)
   points = args.radar_points or ("both" if name in EMERGENCIES and not args.honda else "off")
