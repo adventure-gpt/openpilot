@@ -307,7 +307,7 @@ class TestClosedLoop(unittest.TestCase):
     class Watched(PerfectSight):
       def step(self, *args, **kwargs):
         out = super().step(*args, **kwargs)
-        seen.append((self.view["s"], self.view["v"], out["plan"][0, :, Plan.ORIENTATION_RATE][-1]))
+        seen.append((self.view["s"], self.view["v"], out["plan"][0, :, Plan.ORIENTATION_RATE][:, 2]))
         return out
     runner.run(scenario, Watched(), Options(data=self.folder, out=None, model="perfect"))
     start = next(a for a, _, radius, _ in runner.bends(made(sc.road_pieces("sharp-left"))) if radius < 80)
@@ -518,9 +518,10 @@ class TestRecordedDrive(unittest.TestCase):
     folder = self.data / "video" / f"{DRIVE}--3"
     folder.mkdir(parents=True)
     # every picture has a brightness of its own
-    command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=192x128:r=20:d=3,geq=lum='16+3*N':cb=128:cr=128", "-c:v", "libx265", "-pix_fmt",
+    command = ["-v", "error", "-f", "lavfi", "-i", "color=black:s=192x128:r=20:d=3,geq=lum='16+3*N':cb=128:cr=128", "-c:v", "libx265", "-pix_fmt",
                "yuv420p", "-x265-params", "keyint=20:min-keyint=20:scenecut=0:bframes=0:log-level=none", "-f", "hevc", str(folder / "fcamera.hevc")]
-    if subprocess.run(command, check=False).returncode:
+    writers = [w for w in ("/usr/bin/ffmpeg", shutil.which("ffmpeg")) if w and Path(w).is_file()]  # openpilot's own can't write HEVC
+    if all(subprocess.run([w, "-y", *command], check=False).returncode for w in writers):
       self.skipTest("this ffmpeg can't write HEVC")
     _, starts, keys = key_frames(np.fromfile(folder / "fcamera.hevc", dtype=np.uint8))
     self.assertEqual((len(starts), keys.tolist()), (60, [0, 20, 40]))

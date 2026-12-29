@@ -135,8 +135,12 @@ def go(scenarios: list[sc.Scenario], args, label: str) -> int:
   from openpilot.tools.whiskers.worldsim.judge import summary
   out = args.out or HOME / "runs" / f"{time.strftime('%Y-%m-%d_%H%M%S')}-{label}"
   out.mkdir(parents=True, exist_ok=True)
+  scenarios = adjusted(scenarios, args)
+  if not scenarios:
+    print("nothing in this share")
+    return 0
   options = options_of(args, out)
-  results = pool.run_all(adjusted(scenarios, args), options, 1 if options.world_model else args.jobs)
+  results = pool.run_all(scenarios, options, 1 if options.world_model else args.jobs)
   total = summary(results)
   broken = f", {total['broken']} DIDN'T RUN" if total["broken"] else ""
   print(f"\n{total['pass']} pass, {total['fail']} fail, {total['doubtful']} doubtful{broken}; {total['km']} km, {total['collisions']} collisions, "

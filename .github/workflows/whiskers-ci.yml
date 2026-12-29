@@ -38,7 +38,7 @@ on:
         description: 'options of replay_demo.py, such as "--no-infer --start 20 --seconds 10"'
         default: ''
       worldsim:
-        description: 'WhiskersSim on generated roads, such as "suite" or "suite --radar", as the artifacts "worldsim-1" to "worldsim-3"'
+        description: 'WhiskersSim on generated roads: suite, or run "stop sign", or sweep "lead brakes hard" ahead=20,40. Artifacts worldsim-1 to -3'
         default: ''
       worldsim_ref:
         description: 'the branch whose software drives in WhiskersSim, if not this one'
@@ -217,11 +217,17 @@ jobs:
           restore-keys: scons-
       - run: tools/op.sh build
       - run: uv pip install opencv-python-headless onnxruntime
+      - name: The tests that need OpenCV and a video
+        if: matrix.share == 1
+        run: |
+          sudo apt-get install -y -qq ffmpeg > /dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null)
+          python -m unittest -v openpilot.whiskers.tests.test_worldsim
       # a scenario that fails is a result, not an error: the report says which. An error is a scenario that didn't run
       - name: Drive
         env:
           WHAT: ${{ inputs.worldsim }}
-        run: python -m openpilot.tools.whiskers.worldsim $WHAT --share ${{ matrix.share }}/3 --jobs 4 --threads 1 --device cpu --video --out worldsim_out
+          MORE: --share ${{ matrix.share }}/3 --jobs 4 --threads 1 --device cpu --video --out worldsim_out
+        run: printf '%s' "$WHAT $MORE" | xargs python -m openpilot.tools.whiskers.worldsim  # xargs keeps "quoted names" together
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -60,7 +60,7 @@ class PerfectSight:
     plan = np.zeros((1, M.IDX_N, 15))
     nothing = np.zeros(len(times))
 
-    def fill(what, *columns):  # a slice of the last axis goes first here, so (3, 33)
+    def fill(what, *columns):
       plan[0, :, what] = np.stack(columns, axis=1)
     x_there, y_there = (np.interp(v * times, along - s, middle[:, i]) for i in (0, 1))
     fill(Plan.POSITION, x_there - x_there[0], y_there * np.minimum(times / 2.0, 1.0), nothing + 1.22)
