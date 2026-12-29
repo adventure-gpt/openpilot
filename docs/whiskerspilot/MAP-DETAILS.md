@@ -1,8 +1,9 @@
 # Road details from the map
 
 Speed limits, stop signs, traffic lights, yields, railroad crossings, advisory speeds, road names and addresses, on the 3X, without a connection. They are from
-OpenStreetMap, and in New England the stop signs and lights also from the states' and cities' own lists. **`mapinfod` only informs: it neither steers nor brakes.**
-What does use it says so in its own guide, such as [APPROACH.md](APPROACH.md). It was tried on recordings of real drives, not yet on the 3X in the car.
+OpenStreetMap, and in New England the stop signs and lights also from the states' and cities' own lists. `mapinfod` itself only informs. **The planner acts on it:** the car stops at the
+stop signs of this file that face it, and Keep Up Speed and Fewer False Slowdowns work only where the file knows the road ([APPROACH.md](APPROACH.md)). A wrong
+sign in it is a stop for nothing, which the gas pedal dismisses. Tried on recordings of real drives, not yet on the road.
 
 ## Making and installing the file
 

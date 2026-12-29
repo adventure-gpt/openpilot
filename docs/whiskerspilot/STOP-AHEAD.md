@@ -13,7 +13,7 @@ is in [APPROACH.md](APPROACH.md).
 ## Stop ahead
 
 The warning ("Stop Sign Ahead", one chime) comes at the last point from which stopping is still comfortable: 1 s to react and then 2.5 m/s^2,
-about 210 ft at 35 mph. A driver who begins to brake later than that, even gently, hears it first. It works with WhiskersPilot on and while driving by hand. It never brakes.
+about 210 ft at 35 mph. A driver who begins to brake later than that, even gently, hears it first. It works with WhiskersPilot on and while driving by hand. The warning itself never brakes: with WhiskersPilot on, Complete Stop, Then Wait for You does ([APPROACH.md](APPROACH.md)), and the warning then stays silent.
 
 * Only stop signs that the map says face you. Lights are only drawn on the screen: the map doesn't know their color. So are yields and crossings.
 * Nothing while you brake or speed up, while the car already slows enough, while WhiskersPilot itself is stopping, below 18 mph, or while a sharp
