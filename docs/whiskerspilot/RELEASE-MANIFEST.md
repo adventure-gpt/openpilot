@@ -1,6 +1,6 @@
 # Release manifest, 2026-12-29
 
-What is in this version, how it was checked and what is open, as of 08:15 UTC. **Nothing in it has been driven yet.**
+What is in this version, how it was checked and what is open, as of 08:45 UTC. **Nothing in it has been driven yet.**
 
 - Green: done, and checked as far as it matters.
 - Yellow: in use, but something can only be seen on the road, on the 3X or on a real iPhone.
@@ -81,10 +81,19 @@ the map, and made a roll of one complete stop.
 
   The hardest braking in all of them is 0.5 m/s²: the driving model hardly ever reports anybody ahead. Off isn't the way out: it leaves more room, but for a parked car it goes
   over the center line, by up to 0.61 m on an empty road and 0.42 m with oncoming cars, which it then passes with 0.45 m. With the setting on it stays in its lane, 1.24 m from them. Real people and cyclists may be seen better than drawn ones; nobody has shown that.
-- **In a narrow lane the setting causes a collision in the simulator.** Lane of 3.0 m (10 feet), 40 mph, oncoming cars, a parked car 0.7 m inside the lane: with Stay Between the Lines on,
-  as installed, the car hits it at 38 mph without braking, or passes with 0.02 m; with it off it passes with 0.36 and 0.45 m. But off, the car goes 1.61 m over the line in a sharp left
-  curve of such a lane, where it stays 0.15 m inside with the setting on. So neither is right for these roads: **on narrow roads with parked cars, drive without WhiskersPilot.** Anywhere else
-  the guard lets go within a quarter of a second when the driver steers. The setting is read when a drive begins; changing it on the way does nothing until the next one.
+- **On narrow roads with parked cars, drive without WhiskersPilot.** Lane of 3.0 m (10 feet), a parked car 0.4 to 0.9 m inside it, oncoming cars, 108 simulated runs each:
+
+  | | Hits the parked car | At 30, 40, 50 mph, of 36 each | Farthest over the center line |
+  |---|---|---|---|
+  | Stay Between the Lines on, as in the car | 45 of 108 | 5, 18, 22 | 0.17 m |
+  | Off | 18 of 108, and one head-on collision | 1, 6, 11 | 0.74 m |
+
+  Neither is right for these roads, and no rule that stays in the lane can be: beside a car 0.9 m inside it, 24 cm are left for both sides together. Off, the car also goes 1.61 m over the
+  line in a sharp left curve of such a lane, where it stays inside with the setting on. Anywhere else the guard lets go within a quarter of a second when the driver steers. The setting is
+  read when a drive begins; changing it on the way does nothing until the next one.
+- **On a fast road, brake early for anything that stands in the lane.** The driving model reports a standing car ahead, but takes it for one that drives: a drawn one at 55 mph from 120 m, and
+  with the pictures of two real approaches played at double speed, about 50 mph, it is reported only from 50 to 60 m. From 60 m at 55 mph even perfect braking takes 5 m/s². At 24 to
+  27 mph, as really driven, its speed was right.
 - In the simulator (`whiskerspilot-worldsim`) both versions still hit a stopped car at 55 mph (at 32 mph now, 34 before), a car ahead that brakes to a stop (8, 13) and one that brakes
   hard (23, 25). A person who crosses the road is never seen. Four of 24 scenes that the version before fails pass now.
 - At stop signs that the map doesn't know, the car depends on the driving model alone: in the calculation it crossed the line at 9 and 12 mph at two of three.
@@ -113,8 +122,8 @@ the map, and made a roll of one complete stop.
 | cloudbrand | Yellow | `4ba5d4ab6` | Final, merged and deployed with cloudshare. The app has to be added to the Home Screen again |
 | routetwin | Red | `102bc16cd` | Final, off by default. Six files conflict with longfix; never built together with it |
 | radaraeb | Red for this drive | `38e019929` | Final and green, with opendbc `6f7e87a9`; off by default. Its opendbc part was read: nothing in `opendbc/safety` differs, it only adds two sources for the cars ahead, unused while the settings are off. Merged after the drive. Never tried on a car |
-| visionstops | Red | `a231baaae` | Not final. Off by default |
-| dreamdrive | Red | `22aaaa2f1` | Not final |
+| visionstops | Red | | Stop signs and red lights by camera, off by default. Close to final, never on the 3X, and its computing time there isn't measured |
+| dreamdrive | Green | `fea2ae373` | Final, merged after the build for the car. A tool for the PC that scores drives and replays fixes on recorded roads; nothing in the car, installs nothing by itself. Its replay of 15.4 minutes of real drives, this build against the one before: mixed. All 3 stops with too little braking are gone, over a line 0.69% of the time instead of 2.84%, fast curves at 2.85 m/s² sideways instead of 3.42. The same: too slow at 3 clear places. Worse: steering changes faster, 0.77 m/s³ instead of 0.69 |
 | agentsaccess | Yellow | `5f6413cd4` | Final, merged after the build for the car, in use on the PC: also on a phone held sideways, answers in 0.04 s, nothing without a sign-in over the public address either, only port 8443 is public. Not tried on a real iPhone or on cellular |
 | premium-audit | Green | `f6d114869` | [The report](audit/2026-12-29-PREMIUM-AUDIT.md) and its measuring scripts |
 | worldsim, visualqa | Red | | Tools for the PC, still being worked on. Nothing for the car. Their findings are used above |
@@ -129,7 +138,7 @@ The PC's archive disk: 870 files, all with the right checksum. The originals of 
 1. The first drive with this version, then the comparison with the calculation above.
 2. Making room for parked cars, cyclists and people, and slowing down for them, without giving up what keeps the car in its lane. The room is being worked on in `whiskerspilot-guardgap`.
 3. The GPS position's age in the map code, with a check of navigation, which uses the same function.
-4. Merge what is off by default, each when its owner calls it final and CI is green: radaraeb and routetwin first, then visionstops and dreamdrive.
+4. Merge what is off by default, each when its owner calls it final and CI is green: radaraeb and routetwin first, then visionstops.
 5. The start screen: Show Map as the bright button instead of End Route.
 6. The agents page: a job that never started looks like a chat, offers a Try Again that can't help, and can count under Needs you. After the PC was busy, an open chat says so for too long.
 7. WhiskersCloud on a phone held sideways: the header and title of a link and of the editor take half of the height.
