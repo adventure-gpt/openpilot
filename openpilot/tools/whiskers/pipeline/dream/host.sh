@@ -14,6 +14,7 @@ cd "$(dirname "$0")"
 # TREE: the built checkout. ROOTFS: the folder it is in as its own system, or nothing. DATA: the recordings (D:\folder is one of Windows). GPU: 1 or 0. SUDO, CPUS, MEMORY, LEAST_MB.
 # LIBS: where the graphics card's libraries are. SITE_FROM: packages to copy instead of downloading them
 . ./host.env
+read -ra AS_ROOT <<< "${SUDO:-}"  # nothing, or sudo with its options
 HERE=$PWD
 AT=${TREE#"$ROOTFS"}  # where the tree thinks it is
 
@@ -21,21 +22,21 @@ free_mb() { awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
 
 setup() {
   local commit
-  commit=$($SUDO cat "$TREE/.built" 2>/dev/null || $SUDO git -c safe.directory='*' -C "$TREE" rev-parse HEAD)
+  commit=$("${AS_ROOT[@]}" cat "$TREE/.built" 2>/dev/null || "${AS_ROOT[@]}" git -c safe.directory='*' -C "$TREE" rev-parse HEAD)
   if [ "$(cat base.commit 2>/dev/null)" != "$commit" ] || [ ! -d base/openpilot ]; then
-    $SUDO rm -rf base.new
+    "${AS_ROOT[@]}" rm -rf base.new
     [ "$(df -BM --output=avail . | tail -1 | tr -dc 0-9)" -gt "${LEAST_DISK_MB:-14800}" ] || { echo "too little space on the disk" >&2; exit 3; }
     mkdir base.new
     # what a replay needs: no history, no screens, no other programs. The models are the same files, not copies
-    $SUDO tar c -C "$TREE" --exclude=./.git --exclude=./.venv --exclude=./docs --exclude='*.safetensors' --exclude='*.onnx' --exclude='*.o' --exclude='*.os' \
+    "${AS_ROOT[@]}" tar c -C "$TREE" --exclude=./.git --exclude=./.venv --exclude=./docs --exclude='*.safetensors' --exclude='*.onnx' --exclude='*.o' --exclude='*.os' \
       --exclude='*.a' --exclude=__pycache__ --exclude=./openpilot/selfdrive/assets --exclude=./openpilot/selfdrive/ui --exclude=./openpilot/tools/cabana \
       --exclude=./openpilot/tools/jotpluggler --exclude=./openpilot/tools/replay --exclude=./openpilot/tools/sim --exclude=./openpilot/common/hardware/comma/updater \
-      --exclude=./tinygrad_repo/extra --exclude=./tinygrad_repo/test --exclude=./panda . | $SUDO tar x -C base.new
+      --exclude=./tinygrad_repo/extra --exclude=./tinygrad_repo/test --exclude=./panda . | "${AS_ROOT[@]}" tar x -C base.new
     for m in "$TREE"/openpilot/selfdrive/modeld/models/driving_*.onnx; do
-      $SUDO cp -l "$m" base.new/openpilot/selfdrive/modeld/models/ 2>/dev/null || $SUDO cp "$m" base.new/openpilot/selfdrive/modeld/models/
+      "${AS_ROOT[@]}" cp -l "$m" base.new/openpilot/selfdrive/modeld/models/ 2>/dev/null || "${AS_ROOT[@]}" cp "$m" base.new/openpilot/selfdrive/modeld/models/
     done
-    $SUDO mkdir -p base.new/.venv
-    $SUDO rm -rf base && mv base.new base
+    "${AS_ROOT[@]}" mkdir -p base.new/.venv
+    "${AS_ROOT[@]}" rm -rf base && mv base.new base
     echo "$commit" > base.commit
   fi
   mkdir -p changes jobs out site empty
@@ -66,7 +67,7 @@ inside() {
   if [ -n "$ROOTFS" ]; then
     scope=(systemd-run --quiet --scope --slice=whiskersci.slice -p "CPUQuota=$CPUS" -p "MemoryMax=$MEMORY" -p CPUShares=2 --)
   fi
-  $SUDO "${scope[@]}" nice -n 19 unshare --mount --pid --fork --kill-child --propagation private bash -euc '
+  "${AS_ROOT[@]}" "${scope[@]}" nice -n 19 unshare --mount --pid --fork --kill-child --propagation private bash -euc '
     rootfs=$1 tree=$2 over=$3 data=$4 here=$5 at=$6 libs=$7; shift 7
     media=$rootfs/media; keep=$rootfs/srv
     mount --bind "$tree/.venv" "$keep"
@@ -110,7 +111,7 @@ begun() {
   for key in $(cd jobs 2>/dev/null && ls *.json 2>/dev/null | sed 's/[.]json$//'); do
     if [ -f "jobs/$key.code" ]; then
       [ "$(cat "jobs/$key.code")" != 0 ] || [ ! -f "out/$key.npz" ] || echo "$key"
-    elif [ -f "jobs/$key.pid" ] && $SUDO kill -0 "$(cat "jobs/$key.pid")" 2>/dev/null; then
+    elif [ -f "jobs/$key.pid" ] && "${AS_ROOT[@]}" kill -0 "$(cat "jobs/$key.pid")" 2>/dev/null; then
       echo "$key"
     fi
   done
@@ -118,7 +119,7 @@ begun() {
 
 stop() {
   # by session, because timeout makes a process group of its own. KILL, because unshare and the first process of a namespace don't hear TERM
-  [ -f "jobs/$1.pid" ] && $SUDO pkill -KILL -s "$(cat "jobs/$1.pid")" || true
+  [ -f "jobs/$1.pid" ] && "${AS_ROOT[@]}" pkill -KILL -s "$(cat "jobs/$1.pid")" || true
 }
 
 status() {
