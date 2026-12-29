@@ -107,7 +107,7 @@ def update(db: sqlite3.Connection) -> list[str]:
   for key, (_kind, title, _fits, measures, closed) in SPLIT.items():
     found = of(db, key)
     old = db.execute("select * from tickets where key=?", (key,)).fetchone()
-    if not found and old is None:
+    if not found and (old is None or _forget(db, old)):
       continue
     if old is None and sum(m["severity"] for m in found) < 3 and _kind not in ("warning", "ran_stop", "light_doubt"):
       continue  # one mild moment isn't a problem yet
@@ -122,7 +122,12 @@ def update(db: sqlite3.Connection) -> list[str]:
     }
     priority = round(sum(m["severity"] ** 1.5 for m in found) / max(km, 10) * 10, 2)
     _write(db, key, _kind, moments.KINDS[_kind][0], title, priority, "drives", facts, old, opened)
-  for m in book.rows(db, "select * from moments where kind='marked'"):
+  marked = book.rows(db, "select * from moments where kind='marked'")
+  still = {f"marked:{m['drive']}@{m['t']}" for m in marked}
+  for old in db.execute("select * from tickets where kind='marked'").fetchall():
+    if old["key"] not in still:
+      _forget(db, old)
+  for m in marked:
     key = f"marked:{m['drive']}@{m['t']}"
     if db.execute("select 1 from tickets where key=?", (key,)).fetchone() is None:
       others = book.rows(
@@ -137,6 +142,15 @@ def update(db: sqlite3.Connection) -> list[str]:
       _write(db, key, "marked", "marked", title, 1.0 + (0.5 if not others else 0), "driver", facts, None, opened)
   settle(db)
   return opened
+
+
+def _forget(db: sqlite3.Connection, ticket: sqlite3.Row) -> bool:
+  """A ticket that nobody touched, and that no drive shows any more since the detectors learned better."""
+  if ticket["state"] != "open" or ticket["note"] or json.loads(ticket["facts"]).keys() & {"audit", "trial", "fix"}:
+    return False
+  with db:
+    db.execute("delete from tickets where key=?", (ticket["key"],))
+  return True
 
 
 def _write(db, key, kind, part, title, priority, source, facts, old, opened) -> None:

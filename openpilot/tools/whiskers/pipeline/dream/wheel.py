@@ -109,7 +109,8 @@ def turn(
       part("getting new drives", lambda: _collect(use_3x, say))
     part("getting the newest branches", fetch)
     part("what the audit saw", lambda: places.fetch_truth(candidates()["audit"]))
-    done["new"] = part("scoring", lambda: book.look(db, say=say)) or []
+    before = {row["drive"] for row in db.execute("select drive from drives")}
+    done["new"] = [d for d in part("scoring", lambda: book.look(db, say=say)) or [] if d not in before]
     done["seeds"] = part("the audit's findings", lambda: tickets.import_seeds(db)) or 0
     done["opened"] = part("tickets", lambda: tickets.update(db)) or []
     done["clips"] = part("video", lambda: clips(db, end)) or 0

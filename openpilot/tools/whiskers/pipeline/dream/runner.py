@@ -66,8 +66,9 @@ class Wsl(hosts.Host):
     except subprocess.TimeoutExpired as e:
       raise hosts.Unreachable(f"{self.name}: no answer after {timeout:.0f} s") from e
     err = p.stderr.replace(b"\0", b"").decode(errors="replace").strip()
-    if p.returncode == 255:
-      raise hosts.Unreachable(f"{self.name}: {err or 'no connection'}")
+    said = p.stdout.replace(b"\0", b"") if p.returncode else b""  # wsl.exe's own words are UTF-16, and not on stderr
+    if p.returncode == 255 or b"Wsl/Service" in said:
+      raise hosts.Unreachable(f"{self.name}: {err or said.decode(errors='replace').strip()[-200:] or 'no connection'}")
     if check and p.returncode:
       raise RuntimeError(f"{self.name}: {err[-600:] or p.stdout.decode(errors='replace')[-600:]}")
     return p.stdout
@@ -256,6 +257,18 @@ def awake(place: Place):
       p.kill()
 
 
+def patiently(place: Place, do, say=print, times: int = 8):
+  """A busy computer sometimes doesn't answer for a while. That is no reason to lose half an hour of replays."""
+  for left in reversed(range(times)):
+    try:
+      return do()
+    except hosts.Unreachable as e:
+      if not left or (place.shares_with_game and gate.gaming() and times > 3):
+        raise
+      say(f"{e}, trying again")
+      time.sleep(10)
+
+
 def replay(place: Place, wanted: list[dict], say=print, most_minutes: float | None = None) -> dict[str, dict]:
   """Runs jobs, each {"key", "commit", "drive", "minutes", "windows", "params", ...}. Returns key: {"rows", ...} or {"error"}. What was done isn't run again."""
   running: dict[str, float] = {}
@@ -264,7 +277,10 @@ def replay(place: Place, wanted: list[dict], say=print, most_minutes: float | No
       return _replay(place, wanted, running, say, most_minutes)
     finally:
       for key in running:  # also when somebody stops it, or the game has started
-        place.host.run(f"cd {place.host.folder} && ./host.sh stop {key}", timeout=30, check=False)
+        try:
+          patiently(place, lambda key=key: place.host.run(f"cd {place.host.folder} && ./host.sh stop {key}", timeout=30, check=False), say, 3)
+        except hosts.Unreachable as e:
+          say(f"{e}: a replay may still run there")
 
 
 def _replay(place: Place, wanted: list[dict], running: dict[str, float], say, most_minutes: float | None) -> dict[str, dict]:
@@ -277,12 +293,17 @@ def _replay(place: Place, wanted: list[dict], running: dict[str, float], say, mo
       waiting.append(job)
   end = time.monotonic() + 60 * (most_minutes or place.most_minutes)
   jobs = {j["key"]: j for j in waiting}
+  for key in patiently(place, lambda: host.run(f"cd {host.folder} && ./host.sh begun", timeout=30), say).split():
+    if key in jobs:  # from a trial that broke off: it still runs there, or is done
+      running[key] = time.monotonic()
+      waiting.remove(jobs[key])
+      say(f"{place.name}: {jobs[key]['drive'][:8]} with {jobs[key]['commit'][:9]} had begun already")
   while waiting or running:
     while waiting and len(running) < place.workers and time.monotonic() < end:
       job = waiting.pop(0)
       key = job["key"]
       try:
-        version = give(place, job["commit"])
+        version = patiently(place, lambda job=job: give(place, job["commit"]), say)
       except ValueError as e:
         results[key] = {"error": str(e)}
         continue
@@ -291,8 +312,8 @@ def _replay(place: Place, wanted: list[dict], running: dict[str, float], say, mo
         told["need_gpu"] = True
       else:
         told |= {"providers": ["CPUExecutionProvider"], "float32": "/media/models"}
-      host.put({f"jobs/{key}.json": json.dumps(told).encode()})
-      host.run(f"cd {host.folder} && ./host.sh start {version} {key}", timeout=30)
+      patiently(place, lambda key=key, told=told: host.put({f"jobs/{key}.json": json.dumps(told).encode()}), say)
+      patiently(place, lambda key=key, version=version: host.run(f"cd {host.folder} && ./host.sh start {version} {key}", timeout=30), say)
       running[key] = time.monotonic()
       say(f"{place.name}: {job['drive'][:8]} with {job['commit'][:9]}, {sum(b - a for a, b in job['windows']) / 10:.0f} s of road")
     if not running:
@@ -301,26 +322,27 @@ def _replay(place: Place, wanted: list[dict], running: dict[str, float], say, mo
       time.sleep(2)
       if place.shares_with_game and gate.gaming():
         raise hosts.Unreachable(f"{place.name}: the game has started, so the replays ended")
-    try:
-      finished = host.run(f"cd {host.folder}/jobs && for k in {' '.join(running)}; do [ -f $k.code ] && echo $k $(cat $k.code); done; true", timeout=40)
-    except hosts.Unreachable as e:
-      if time.monotonic() > end:
-        raise
-      say(f"{e}, trying again")
-      continue
+    look = f"cd {host.folder}/jobs && for k in {' '.join(running)}; do [ -f $k.code ] && echo $k $(cat $k.code); done; true"
+    finished = patiently(place, lambda look=look: host.run(look, timeout=40), say)
     for line in finished.splitlines():
       key, code = line.split()
       started = running.pop(key)
       if code == "0":
-        data = base64.b64decode(host.run(f"base64 -w0 {host.folder}/out/{key}.npz", timeout=120))
+        data = base64.b64decode(patiently(place, lambda key=key: host.run(f"base64 -w0 {host.folder}/out/{key}.npz", timeout=120), say))
         KEPT.mkdir(parents=True, exist_ok=True)
         (KEPT / f"{key}.npz").write_bytes(data)
         results[key] = kept(key) or {"error": "the result can't be read"}
-        host.run(f"cd {host.folder} && {place.env['SUDO']} rm -f out/{key}.npz jobs/{key}.*", timeout=30, check=False)
+        clean = f"cd {host.folder} && {place.env['SUDO']} rm -f out/{key}.npz jobs/{key}.*"
+        patiently(place, lambda clean=clean: host.run(clean, timeout=30, check=False), say)
         say(f"{place.name}: {jobs[key]['drive'][:8]} with {jobs[key]['commit'][:9]} done after {time.monotonic() - started:.0f} s")
       else:
-        log = host.run(f"tail -c 1500 {host.folder}/jobs/{key}.log", timeout=30, check=False).strip()
-        results[key] = {"error": "busy" if code == "75" else log[-600:] or f"ended with {code}"}
+        if code == "75" and time.monotonic() < end:  # no memory left just now: later
+          waiting.append(jobs[key])
+          say(f"{place.name}: busy, {jobs[key]['drive'][:8]} waits")
+          time.sleep(30)
+          continue
+        log = patiently(place, lambda key=key: host.run(f"tail -c 1500 {host.folder}/jobs/{key}.log", timeout=30, check=False), say).strip()
+        results[key] = {"error": "busy the whole time" if code == "75" else log[-600:] or f"ended with {code}"}
         say(f"{place.name}: {jobs[key]['drive'][:8]} failed: {results[key]['error'].splitlines()[-1] if results[key]['error'] else code}")
     if time.monotonic() > end:
       for key in running:

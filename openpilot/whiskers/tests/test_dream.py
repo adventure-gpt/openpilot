@@ -194,6 +194,18 @@ class TestTickets(Temporary):
     self.add_moment("ran_stop", severity=1.0)
     self.assertEqual(tickets.update(self.db), ["ran_stop"])
 
+  def test_what_no_drive_shows_any_more(self):
+    self.add_drive()
+    self.add_moment("marked", t=30.0)
+    for kind in ("curve_fast", "hard_brake"):
+      self.add_moment(kind, severity=5)
+    self.assertEqual(len(tickets.update(self.db)), 3)
+    tickets.set_state(self.db, next(t["id"] for t in tickets.listing(self.db) if t["key"] == "hard_brake"), "trying", trial=1)
+    with self.db:
+      self.db.execute("delete from moments")
+    tickets.update(self.db)
+    self.assertEqual([t["key"] for t in tickets.listing(self.db)], ["hard_brake"])  # somebody works on that one
+
   def test_what_somebody_called_fine_does_not_count(self):
     self.add_drive()
     self.add_moment("curve_fast", 60.0)
@@ -360,7 +372,7 @@ class TestRunner(unittest.TestCase):
     self.assertFalse(place.host.method_calls)
 
   def test_everything_ends_when_the_game_starts(self):
-    place = runner.Place("desktop", mock.Mock(folder="/x"), {"GPU": "1"}, 1, 1, shares_with_game=True)
+    place = runner.Place("desktop", mock.Mock(folder="/x", run=mock.Mock(return_value="")), {"GPU": "1"}, 1, 1, shares_with_game=True)
     job = {"key": "k", "commit": OLD, "drive": DRIVE, "windows": [[0, 100]]}
     self.enterContext(mock.patch.object(gate, "gaming", return_value=True))
     self.enterContext(mock.patch.object(runner, "give", return_value="base"))
@@ -368,6 +380,40 @@ class TestRunner(unittest.TestCase):
     with mock.patch.object(runner.time, "sleep"), self.assertRaises(hosts.Unreachable):
       runner.replay(place, [job], say=lambda _: None)
     self.assertIn("host.sh stop k", place.host.run.call_args.args[0])
+
+  def play(self, answers, workers=1):
+    """The other side answers with these, in this order, to every look at the jobs. A result is always the same."""
+    said, answers = [], iter(answers)
+
+    def run(script, stdin=b"", timeout=60, check=True):
+      said.append(script)
+      if "echo $k" in script or "begun" in script:
+        answer = next(answers)
+        if isinstance(answer, Exception):
+          raise answer
+        return answer
+      return ""
+
+    place = runner.Place("laptop", mock.Mock(folder="/x", run=run), {"GPU": "1", "SUDO": ""}, workers, 1)
+    jobs = [{"key": k, "commit": OLD, "drive": DRIVE, "windows": [[0, 100]]} for k in ("one", "two")]
+    done = iter([None, None, {"rows": 1}, {"rows": 2}])
+    with (
+      mock.patch.object(runner, "give", return_value="base"),
+      mock.patch.object(runner, "kept", side_effect=lambda _: next(done)),
+      mock.patch.object(runner.time, "sleep"),
+    ):
+      result = runner.replay(place, jobs, say=lambda _: None)
+    return result, [s.split("host.sh ")[1] for s in said if "host.sh start" in s or "host.sh stop" in s]
+
+  def test_a_lost_connection_is_no_end(self):
+    result, said = self.play(["", hosts.Unreachable("gone"), "", "one 0", hosts.Unreachable("gone"), "two 0"])
+    self.assertEqual((result, said), ({"one": {"rows": 1}, "two": {"rows": 2}}, ["start base one", "start base two"]))
+    result, said = self.play(["two", "two 0", "one 0"], workers=2)  # begun by a trial that broke off
+    self.assertEqual((sorted(result), said), (["one", "two"], ["start base one"]))
+
+  def test_no_memory_just_now(self):
+    result, said = self.play(["", "one 75", "two 0", "one 0"])
+    self.assertEqual((sorted(result), said), (["one", "two"], ["start base one", "start base two", "start base one"]))
 
   @unittest.skipUnless(shutil.which("bash"), "no bash")
   def test_scripts(self):

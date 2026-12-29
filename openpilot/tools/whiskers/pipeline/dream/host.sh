@@ -4,6 +4,7 @@
 #   host.sh setup                 keeps a copy of the built checkout, so that others can go on building theirs, and the program that runs the model
 #   host.sh run VERSION JOB.json  one job with VERSION's files laid over that copy. "base" is the copy itself
 #   host.sh start VERSION JOB     the same in the background, with JOB.log and, when it is over, JOB.code. host.sh stop JOB ends it
+#   host.sh begun                 jobs that still run or are done, for somebody who lost the connection
 #   host.sh status
 #
 # Nothing is written into the checkout, the recordings or the system: the pieces are put together in a mount namespace that ends with the job.
@@ -95,6 +96,18 @@ start() {
   return 1
 }
 
+# begun: the jobs that still run, or are done, after the other side lost its connection
+begun() {
+  local key
+  for key in $(cd jobs 2>/dev/null && ls *.json 2>/dev/null | sed 's/[.]json$//'); do
+    if [ -f "jobs/$key.code" ]; then
+      [ "$(cat "jobs/$key.code")" != 0 ] || [ ! -f "out/$key.npz" ] || echo "$key"
+    elif [ -f "jobs/$key.pid" ] && $SUDO kill -0 "$(cat "jobs/$key.pid")" 2>/dev/null; then
+      echo "$key"
+    fi
+  done
+}
+
 stop() {
   [ -f "jobs/$1.pid" ] && $SUDO kill -- "-$(cat "jobs/$1.pid")" 2>/dev/null || true
 }
@@ -106,4 +119,4 @@ status() {
 
 command=${1:-status}
 shift || true
-case $command in setup | run | start | stop | status | inside) "$command" "$@" ;; *) sed -n 2,11p "$0"; exit 2 ;; esac
+case $command in setup | run | start | begun | stop | status | inside) "$command" "$@" ;; *) sed -n 2,11p "$0"; exit 2 ;; esac

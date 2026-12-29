@@ -15,7 +15,7 @@ from openpilot.tools.whiskers.pipeline import facts
 from openpilot.tools.whiskers.pipeline.dream import places
 from openpilot.tools.whiskers.pipeline.facts import DT, MPH, Signals, best, num, runs
 
-VERSION = 6
+VERSION = 7
 STOP, LIGHT = 0, 1  # WhiskersMapInfo.Kind
 NO_STOP = ("turn", "private ground")  # places.SEEN
 
@@ -209,7 +209,7 @@ def find(s: Signals, crossings: list[list] | None = None, changes: list[list] | 
         add("jolt", a, b, grade(f["accel"], 6, 14), "", **f)
       case "warning_collision" | "car_aeb":
         add("warning", a, b, 5, "", what=e["kind"], **f)
-      case "bookmark" | "mark":
+      case "bookmark" | "mark" if not str(f.get("text", "")).startswith("modeChanged"):  # changing a setting is no complaint
         # one press can be logged twice, and somebody who means it presses again
         last = next((e for e in reversed(found) if e["kind"] == "marked"), None)
         if last is None or a - last["b"] > 60:
