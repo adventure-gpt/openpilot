@@ -80,6 +80,14 @@ class AgentsWalk(Walk):
       page.evaluate("(document.querySelector('#chat') || document.scrollingElement).scrollTo(0, 0); window.scrollTo(0, 0)")
       page.wait_for_timeout(500)
       look.take(f"chat-{i + 1}-top")
+      high = page.evaluate("(() => { const c = document.querySelector('#detail .scroll'); return c ? Math.round(Math.min(innerHeight, c.getBoundingClientRect().bottom) - c.getBoundingClientRect().top) : 0; })()")
+      print(f"{self.engine} {look.screen.name} chat {i + 1}: {high} of {look.screen.height} px to read")
+      more = page.locator("#more")
+      if more.count() and more.is_visible():
+        more.click()
+        page.wait_for_timeout(400)
+        look.take(f"chat-{i + 1}-more")
+        more.click()
     page.evaluate("location.hash = '#/sessions/session/there-is-no-such'")
     page.wait_for_timeout(1500)
     look.take("chat-gone")
@@ -129,6 +137,39 @@ class AgentsWalk(Walk):
       control("up")
     page.wait_for_timeout(9000)
     look.take("pc-on-again")
+
+  def busy(self) -> None:
+    """The PC is there, but has no time: the last list, and no chat. Alone as well."""
+    page, look = self.page, self.look
+    self.go("", ".row", 2)
+    first = page.locator(".row").first.get_attribute("href")
+    control("busy")
+    try:
+      page.wait_for_timeout(9000)
+      look.take("busy")
+      page.evaluate(f"location.hash = {(first or '#')[1:]!r}")
+      page.wait_for_timeout(4000)
+      look.take("busy-chat")
+    finally:
+      control("up")
+    page.wait_for_timeout(9000)
+    look.take("busy-no-more")
+
+
+  def raw(self) -> None:
+    """Whether anything that programs write to each other is on the page: in the list, and in whole chats with every step unfolded."""
+    page, look = self.page, self.look
+    self.go("", ".row", 1)
+    find = r"(() => { const t = document.querySelector('main').innerText; return (t.match(/<\/?(?:task|cross|system|command|local|tool)[^\n]{0,60}|\{\"[^\n]{0,60}/g) || []).slice(0, 6); })()"
+    print("raw, list:", page.evaluate(find))
+    for address in page.evaluate("[...document.querySelectorAll('.row')].map((r) => r.getAttribute('href'))")[:3]:
+      page.evaluate(f"location.hash = {address[1:]!r}")
+      page.wait_for_selector("#chat", timeout=30000)
+      page.wait_for_timeout(1500)
+      page.evaluate("document.querySelectorAll('#chat details').forEach((d) => { d.open = true; })")
+      page.wait_for_timeout(500)
+      print("raw, chat:", page.evaluate(find), "|", page.evaluate("document.querySelector('#chat').innerText.split('\\n').filter((x) => /another-session|Walk the page|TaskUpdate|SendMessage|fix is pushed/.test(x)).map((x) => x.slice(0, 110))"))
+      look.take("raw-" + str(abs(hash(address)) % 1000))
 
 
 PARTS = ("login", "sessions", "chat", "others", "search", "account")

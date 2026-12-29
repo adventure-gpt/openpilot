@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The agents page as a phone gets it, on this computer: with its real server code and this computer's own sessions, and a sign-in made up for this run.
 
-  python serve_agents.py CHECKOUT FOLDER [--port 9545]     https://localhost:9545   control: 9540 /down /up
+  python serve_agents.py CHECKOUT FOLDER [--port 9545]     https://localhost:9545   control: 9540 /down /busy /up
 
 It only reads the sessions, as the page does. What is on it is private: pictures of it stay out of the repository.
 With --made-up it shows sessions that this script writes into FOLDER, with everything that is hard to lay out, so it can run on any computer.
@@ -28,6 +28,14 @@ TALK = (
 )
 
 
+RAW = (  # what the program writes for itself, and nobody wants to read
+  '<task-notification>\n<task-id>b1234</task-id>\n<status>completed</status>\n<summary>Background command "Walk the page" completed (exit code 0)</summary>\n</task-notification>',
+  'Another Claude session sent a message:\n<cross-session-message from="uds:\\\\.\\pipe\\LOCAL\\cc-msg-1234" from-name="another-session" from-mode="bypass">\nThe fix is pushed, please look at it again.\n</cross-session-message>',
+  '<system-reminder>\nThis is only for the program.\n</system-reminder>',
+)
+TOOLS = (("SendMessage", {"to": "another-session", "summary": "asks for another look", "message": WORDS * 3}), ("TaskUpdate", {"taskId": "3", "status": "completed"}))
+
+
 def made_up(folder: Path) -> tuple[Path, Path]:
   """Sessions of Claude, as files like the real ones."""
   import shutil
@@ -49,7 +57,12 @@ def made_up(folder: Path) -> tuple[Path, Path]:
       content: list[dict] = [{"type": "text", "text": text}]
       if kind == "assistant" and i % 2:
         content.append({"type": "tool_use", "id": f"t{i}", "name": "Bash", "input": {"command": "python -m unittest " + "openpilot.whiskers.tests " * 6, "description": WORDS}})
+      if i in (51, 53):  # near the end, where a chat opens
+        content.append({"type": "tool_use", "id": f"u{i}", "name": TOOLS[i == 53][0], "input": TOOLS[i == 53][1]})
       rows.append({"type": kind, "timestamp": iso(at - (60 - i) * 60), "message": {"role": kind, "content": content}})
+      if i in (55, 57, 58):
+        origin = {55: {"origin": {"kind": "task-notification"}}, 57: {"origin": {"kind": "peer"}, "isMeta": True}}.get(i, {})  # as real rows have it
+        rows.append({"type": "user", "timestamp": iso(at - (60 - i) * 60 + 5), "message": {"role": "user", "content": RAW[(55, 57, 58).index(i)]}, **origin})
     (claude / "projects" / project / f"{session}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     (claude / "jobs" / name).mkdir()
     (claude / "jobs" / name / "state.json").write_text(json.dumps({"sessionId": session, "name": name, "state": state, "needs": needs, "updatedAt": iso(at)}))
@@ -92,7 +105,7 @@ def main() -> None:
   else:
     ops = server.Ops()
     ops.sources._notes = args.folder / "told.json"  # not the live page's
-  state = {"down": False}
+  state = {"down": False, "busy": False}
   context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
   context.load_cert_chain(args.certificate / "certificate.pem", args.certificate / "key.pem")
 
@@ -112,12 +125,31 @@ def main() -> None:
       except (ssl.SSLError, OSError):
         pass
 
-  door = Door(ops, f"localhost:{args.port}", account, port=args.port)
+  # two programs, as on the real computer: one that reads the sessions, and one that anybody can reach, which asks the first
+  inside_port = args.port - 4
+  ops.port = inside_port
+  threading.Thread(target=server.LocalServer(("127.0.0.1", inside_port), server.handler(ops)).serve_forever, daemon=True).start()
+  threading.Thread(target=lambda: (ops.overview(), ops.sources.look_through()), daemon=True).start()
+
+  class Reader(public.Reader):
+    def ask(self, *asked, **more):
+      if state["busy"]:
+        raise public.Refused(503, "Your PC is very busy right now. Try this again in a moment.")
+      return super().ask(*asked, **more)
+
+    def age(self):
+      age = super().age()
+      return age if age is None or not state["busy"] else age + 600
+
+  door = Door(Reader(inside_port), f"localhost:{args.port}", account, port=args.port)
   threading.Thread(target=door.serve_forever, daemon=True).start()
 
   class Control(BaseHTTPRequestHandler):
     def do_GET(self):
-      state["down"] = self.path == "/down" or (state["down"] and self.path != "/up")
+      if self.path in ("/down", "/busy"):
+        state[self.path[1:]] = True
+      elif self.path == "/up":
+        state.update(down=False, busy=False)
       body = json.dumps(state).encode()
       self.send_response(200)
       self.send_header("Content-Length", str(len(body)))

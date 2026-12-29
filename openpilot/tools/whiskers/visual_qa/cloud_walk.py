@@ -47,7 +47,11 @@ class Walk:
         self.trouble.append(f"{name}: no picture either, {str(no_picture).splitlines()[0][:100]}")
 
   def press(self, text: str, inside: str = "main", exact: bool = True) -> None:
-    self.page.locator(inside).get_by_role("button", name=text, exact=exact).first.click()
+    button = self.page.locator(inside).get_by_role("button", name=text, exact=exact).first
+    if self.phone:  # as a finger does: up to where nothing lies over it. The middle of the screen can be under a picture that stays in place
+      button.evaluate("""(b) => { for (const at of [0.5, 0.68, 0.6, 0.75, 0.4, 0.3]) { b.scrollIntoView({block: 'start', behavior: 'instant'}); scrollBy({top: b.getBoundingClientRect().top - innerHeight * at, behavior: 'instant'});
+        const r = b.getBoundingClientRect(), on = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); if (b.contains(on)) return; } }""")
+    button.click()
 
   def both(self, name: str) -> None:
     """The first screen, and the whole page."""

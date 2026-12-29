@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""The pass and fail matrix out of what the walks noted.  python matrix.py OUT TITLE [part of the notes' names]
+
+A cell says how many looks there were, and FAIL when a step wasn't reached and no later walk of the same size got through it.
+"""
+import json
+import re
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+ORDER = ("320", "375", "390", "414", "430", "app375", "app393", "land844", "appland852", "768", "1100", "1280", "1440", "1920")
+AREAS = (  # what a look's name begins with, and which part of the site that is; the first that fits
+  ("Shared link, for a stranger", r"visitor|upright"), ("Shared links, for the owner", r"links|link-|make_link|create"), ("Video editor", r"edit|peek"), ("Video formats", r"format"),
+  ("Passkeys", r"(agents-)?passkey|agents_passkeys"), ("Sign-in", r"login"), ("No drives yet", r"empty"), ("Without a connection", r"offline"),
+  ("Archive", r"archive"), ("Drive, playing, cameras", r"drive-|drive$|dialog|long-name"), ("Drives", r"drives"), ("Status", r"status"), ("Account", r"account"),
+  ("PC off or busy", r"pc-|busy"), ("Sessions", r"sessions"), ("Chat", r"chat"), ("Branches, tests, plans", r"branches|tests|plans|others"), ("Search", r"search"), ("Accessibility (axe)", r"axe"))
+
+
+def area(state: str) -> str:
+  return next((name for name, begins in AREAS if re.match(begins, state)), state)
+
+
+def main() -> None:
+  looks: dict[tuple[str, str, str], dict[str, float]] = defaultdict(dict)
+  for path in sorted(Path(sys.argv[1]).glob("notes-*" + (sys.argv[3] + "*" if len(sys.argv) > 3 else "") + ".json"), key=lambda p: p.stat().st_mtime):
+    for look in json.loads(path.read_text(encoding="utf-8")):
+      looks[area(look["state"]), look["engine"], look["screen"]][look["state"]] = path.stat().st_mtime
+  screens = [s for s in ORDER if any(k[2] == s for k in looks)]
+  print(f"### {sys.argv[2]}\n\n| | " + " | ".join(screens) + " |\n|---|" + "---|" * len(screens))
+  for name in dict.fromkeys(n for n, _ in AREAS):
+    for engine in ("webkit", "chrome"):
+      cells = []
+      for s in screens:
+        seen = looks.get((name, engine, s), {})
+        stuck = [k for k, at in seen.items() if "NOT-REACHED" in k and not any(t > at for o, t in seen.items() if "NOT-REACHED" not in o)]
+        good = sum("NOT-REACHED" not in k for k in seen)
+        cells.append(f"**FAIL** ({good})" if stuck else f"pass ({good})" if good else "")
+      if any(cells):
+        print(f"| {name}, {'WebKit' if engine == 'webkit' else 'Chromium'} | " + " | ".join(cells) + " |")
+  print()
+
+
+if __name__ == "__main__":
+  main()
