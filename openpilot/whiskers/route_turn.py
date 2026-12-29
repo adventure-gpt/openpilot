@@ -81,7 +81,7 @@ USUAL_TORQUE = 384.0
 HOLDS = (0.6, 1.9)       # m/s^2, not less and not more
 
 # telling the model
-TELL_DISTANCE = 60.0     # m before the turn. In simulated turns 25 and 40 were too late, and with 80 it turned too early
+TELL_DISTANCE = 40.0     # m before the turn. Of four recorded turns the model then made two, with 60 one: it turned too early. With 25 it was too late for one
 TELL_SPEED = 13.5        # m/s; faster, the car isn't going to make it
 SIGNAL_SECONDS = 12.0     # the driver's signal this close to a turn that way is for the turn, and not for a lane change
 SIGNAL_DISTANCE = 200.0  # m
@@ -280,7 +280,7 @@ class TurnDesire:
 
   def update(self, sm, model, lat_active: bool, sees_route: bool, signal_ours: bool = False) -> int:
     """With every picture. model: the last message about the one before. sees_route: the driving model that runs has the route's map. The usual one doesn't
-    know where the corner is, and told to turn it cuts it: by 1.8 m in the simulator. signal_ours: WhiskersPilot asked the car for the signal, not the
+    know where the corner is, and nobody has tried telling it. signal_ours: WhiskersPilot asked the car for the signal, not the
     driver. Returns the desire for the next picture, or none."""
     if not self.on:
       return log.Desire.none

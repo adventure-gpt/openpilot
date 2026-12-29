@@ -49,15 +49,15 @@ def on_earth(xy) -> tuple[float, float]:
 class Road:
   """The center of the car's lane: 1 m samples of position and heading along a curvature profile."""
 
-  def __init__(self, curves: list[tuple[float, float]], length: float = 6000.0, easement: int = 40):
+  def __init__(self, curves: list[tuple[float, float]], length: float = 6000.0):
     """curves: (length in m, radius in m or 0 for straight; positive curves right), repeated to fill the length."""
     curvature = []
     while len(curvature) < length:
       for distance, radius in curves:
         target = 1 / radius if radius else 0.0
         start = curvature[-1] if curvature else 0.0
-        ramp = np.linspace(start, target, easement)  # as on real roads
-        curvature += [*ramp, *np.full(max(int(distance) - easement, 0), target)]
+        ramp = np.linspace(start, target, 40)  # an easement, as on real roads
+        curvature += [*ramp, *np.full(max(int(distance) - 40, 0), target)]
     self.heading = np.cumsum(np.r_[0.0, curvature])[:-1]
     self.points = np.cumsum(np.stack((np.cos(self.heading), np.sin(self.heading)), axis=1), axis=0)
 
@@ -89,18 +89,17 @@ class SimpleWorld(World):
   def __init__(self, status_q, road: Road, speed: float, lead: list[tuple[float, float]] | None, lead_gap: float, seconds: float,
                trace: str | None = None, signals: list[tuple[float, float, str]] | None = None, route: dict | None = None,
                reveal: float | None = None, sonata: bool = False, gas: tuple[float, float] | None = None, map_info: dict | None = None,
-               lane: float = LANE, lines: bool = True, place: float = 0.0, corner: tuple[float, float] | None = None):
+               lane: float = LANE, lines: bool = True, place: float = 0.0):
     """lead: (seconds after engaging, speed) breakpoints for the car ahead, or None. signals: when the driver holds the turn
     signal, (from, to, side) in seconds after engaging. route: the next maneuver as navd would describe it, with a driver who
     signals when asked to. reveal: the car ahead can't be seen until it is this close, as when traffic in between changes lanes.
     gas: when the driver's foot is on the gas, (from, to) in seconds after engaging.
     map_info: what mapinfod would say: {"stop": m after engaging, to a stop sign} and, with "curves", the road's own curves.
-    corner: (m after engaging, radius), a right angle to the right on a straight road.
     lines: without them it is a country road of two lanes' width. place: m to the right of the lane's middle, where the car is until it is engaged."""
     super().__init__(True)
     self.status_q, self.road, self.seconds, self.trace, self.lane = status_q, road, seconds, trace, lane
     self.car = None  # a SonataCar, when the bridge uses one
-    self.reveal, self.gas, self.corner = reveal, gas, corner
+    self.reveal, self.gas = reveal, gas
     self.VM = VehicleModel(HyundaiInterface.get_non_essential_params(HYUNDAI.HYUNDAI_SONATA) if sonata else
                            CarInterface.get_non_essential_params(CAR.HONDA_CIVIC_2022))
     self.accel_lag = SONATA_ACCEL_LAG if sonata else ACCEL_LAG  # sonata_car.py changes both lags for the fitted car
@@ -219,10 +218,6 @@ class SimpleWorld(World):
     if state.is_engaged and self.engaged_at is None:
       self.engaged_at = time.monotonic()
       self.engaged_s = self.s
-      if self.corner is not None:  # only now is it known where that is
-        middle, radius = self.s + self.corner[0], self.corner[1]
-        bend = radius * math.pi / 2  # with half of each easement
-        self.road = Road([(middle - bend / 2 - 4, 0), (bend, radius), (6000, 0)], easement=8)
     if self.gas_pressed:
       state.user_gas = 0.3
     if self.map_info is not None and self.engaged_at is not None and time.monotonic() - self.map_sent >= 1.0:  # as mapinfod, once a second

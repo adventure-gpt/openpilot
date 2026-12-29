@@ -67,8 +67,9 @@ end there, no restless braking at almost their speed, no pulling up when too clo
 From the operator's notes on that day's drives. [TURNS.md](docs/whiskerspilot/TURNS.md) has the evidence and the steps for the car.
 
 - **Turns of the route:** the car slows down to 8 to 12 mph for a corner (on), and says "You Turn" when it is about to drive straight on. In a simulation with the recorded pictures that alone made
-  the turn of the complaint: 79 of 81 degrees, 10 mph at its start. With Try Tight Turns (off) and the driver's turn signal, the
-  driving model is told to turn: on a recorded 102° left turn it then made 102 of 105 degrees by itself, and without it went straight on.
+  the turn of the complaint: 79 of 81 degrees, 10 mph at its start.
+- **It makes about half of such turns by itself:** of four recorded ones, one with the slowdown alone, two with Try Tight Turns (off by default). One left turn it began 8 m too early, and one is too
+  tight for the steering motor.
 - **It can't be trusted at traffic lights, or with oncoming cars.** Told to turn, the model drove through a recorded red light. So it is told only with the driver's own signal, a map that knows no light
   there, a sign only after standing at it, and a path that doesn't stop before the corner.
 - **Tight bends:** a slowdown before bends that the map and the model both show (on). Too fast for the steering for 1.7 s instead of 2.3 s in each of the 20 bends that reached its limit. A help, not a cure.

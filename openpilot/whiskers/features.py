@@ -74,8 +74,9 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersCoastDown", Place.DRIVING, tr_noop("Ease Down to the Set Speed"), tr_noop(
     "Coasts down when you lower the set speed or let go of the gas above it, instead of braking for every mph."), default=True, next_drive=True),
   Feature("WhiskersTurnSpeed", Place.DRIVING, tr_noop("Slow Down for Your Turns"), tr_noop(
-    "Slows down to about 10 mph for a turn on your route once you signal that way, or once the driving model plans to turn. Says so when it isn't going to " +
-    "turn, so you can. Without the signal it doesn't brake for the route alone."), default=True, next_drive=True),
+    "Slows down to about 10 mph for a turn on your route once you signal that way, or once the driving model plans to turn, and only a little without that. " +
+    "The car may then turn by itself: it doesn't wait for oncoming cars, and it may cut the corner, so be ready to brake and steer. Says so when it isn't " +
+    "going to turn."), default=True, next_drive=True),
   Feature("WhiskersTryTurns", Place.DRIVING, tr_noop("Try Tight Turns"), tr_noop(
     "Turns at corners on your route by itself when you signal that way, as far as the steering can. Not at traffic lights, and at stop signs only after it " +
     "has stopped. It can't be trusted to wait for oncoming cars, bicycles or people: signal only when the way is clear, and be ready to brake and steer. " +

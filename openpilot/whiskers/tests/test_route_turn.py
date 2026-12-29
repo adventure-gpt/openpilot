@@ -182,7 +182,7 @@ class TestTurnDesire(OpenpilotTestCase):
   def test_told_with_the_drivers_signal(self):
     for side, desire in ((LEFT, log.Desire.turnLeft), (RIGHT, log.Desire.turnRight)):
       said = self.told(Drive(side=side, plans=30.0))
-      assert said and {tell for _, tell in said} == {desire} and 40 < said[0][0] <= TELL_DISTANCE, said[:1]
+      assert said and {tell for _, tell in said} == {desire} and TELL_DISTANCE - 15 < said[0][0] <= TELL_DISTANCE, said[:1]
       gaps = [a - b for (a, _), (b, _) in itertools.pairwise(said)]
       assert max(gaps) < 1.0, "told once, without a gap: only the beginning counts for the model"
 

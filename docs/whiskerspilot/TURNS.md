@@ -24,9 +24,23 @@ go straight on. One second after the driver had braked it planned the turn. Of 1
 - for the route alone only gently (1.0 m/s², never below 23 mph), and not any more 30 m before the corner. In three of 28 turns of the route the driver went another way.
 - It holds the speed through the turn and pulls away once the path is straight again, without a leap.
 
-**Telling the model to turn.** Slowing down is enough for some turns, as for the one of the complaint, and not for others: with the real driving model on a recorded 102° left turn, the car came to it with 10 mph and went straight on. That is
-what the notes describe. The model has an input for "turn left" and "turn right" that openpilot uses for the turn signal below 20 mph, and that was switched off with a map.
-With it, 40 m before the corner, the same car turned 102 of 105 degrees by itself, with today's steering torque and at most 3.7 m beside the driver's path.
+**Telling the model to turn.** Slowing down is enough for some turns, as for the one of the complaint, and not for others. The model has an input for "turn left" and "turn right" that openpilot
+uses for the turn signal below 20 mph, and that was switched off with a map. Try Tight Turns uses it, 40 m before the corner.
+
+**It makes about half of the turns.** Four recorded turns of the route without a light or a sign, driven again by the real route model from the recorded pictures, with all the car's limits and today's
+steering torque. The driver signals 60 m before. A run ends 5 m beside the driver's own path:
+
+| Turn | Slower only (the default) | Told 60 m before | **Told 40 m before (Try Tight Turns)** | Told 25 m before |
+|---|---|---|---|---|
+| **The turn of the complaint:** right, 81°, 13 m | **Made it**, at most 0.5 m beside the driver's path | Made it, 0.5 m | **Made it**, 1.7 m | Missed |
+| Left, 102°, 13 m | Straight on, 8° | Too early, 5 m | **Made it**, 3.4 m | Too late |
+| Left, 94°, 14 m | **Too early**, 5 m | Too early, 5 m | **Too early**, 5 m | Made it, 3.5 m |
+| Right, 126°, 8 m | Ran wide after 30° | Ran wide after 34° | Ran wide after 34° | Ran wide after 24° |
+
+- **On a left turn it may cut the corner:** at the third one it began about 8 m before the driver did, also without being told. Once the car is slow, the route model turns by itself.
+- **The last one is beyond the steering motor:** it needs almost 300° at the wheel, and the motor holds about 120° to 140°. Such a turn stays the driver's.
+- **It doesn't wait for oncoming cars.** Slower, it turns left by itself more often than before, also with Try Tight Turns off. With somebody coming, brake yourself.
+- So keep your hands on the wheel and a foot over the brake in every one of these turns.
 
 **Why that is off by default.** The model then turns also where it would have stopped. In a recorded left turn lane with a red light it stood by itself 12 m before the line.
 Told to turn, it drove through. So it is told only while
@@ -34,20 +48,13 @@ Told to turn, it drove through. So it is told only while
 - **you** signal that way, as for a lane change: the signal says that the way is clear. A signal that WhiskersPilot asked the car for doesn't count;
 - the map on the device knows the corner and has no traffic light there, and no stop sign, or the car has already stood at it;
 - the model's own path doesn't stop before the corner;
-- the model for routes drives, with the route's map. The usual one doesn't know where the corner is. Told to turn 60 m before one, it cut it by 1.8 m in the simulator.
+- the model for routes drives, with the route's map. The usual one doesn't know where the corner is, and telling it has not been tried.
 
-With these the car stopped at that red light, also with the light taken out of the map, and behind the standing cars at two more. **It still can't be trusted to wait for oncoming
+With these the car stopped at that red light, also with the light taken out of the map. **It still can't be trusted to wait for oncoming
 cars, bicycles or people.** On a left turn across traffic, signal only once the way is clear, or drive the turn yourself.
 
-In all of these the driver signals 60 m before, if nothing else is said.
-
-| Recorded turn, real route model, all the car's limits | Before | Slower only | And told to turn |
-|---|---|---|---|
-| Left, 102°, 13 m, no light or sign | Straight on at 21 to 28 mph | Straight on at 10 mph | **Made it**, signal 40 m before. With the signal 60 m before: the first 56°, then the recorded pictures end |
-| **The turn of the complaint:** right, 81°, 13 m | Straight on at 33 mph | **Made it**, 79°, 10 mph at its start, at most 0.4 m beside the driver's path, braking with 1.8 m/s² | **Made it**, the same at 9 mph |
-| Right, 97°, 10 m; the driver nearly stopped in it | Straight on | Stops before it | Stops before it, not told |
-| Left turn lane, red light | Stops | Stops | Stops, not told |
-| Two with cars standing ahead | Stops | | Stops, not told |
+**Where the car had to wait, it stopped by itself** in all four recordings and wasn't told to turn: at a red light in a left turn lane, behind standing cars at two other turns, and before a right turn
+in which the driver nearly stopped too.
 
 **The turn signal.** Within 200 m or 12 seconds of a turn of the route, your signal that way no longer starts a lane change. At four turns of 2026-12-29 it had, and the car waited for a
 nudge into the next lane instead of turning. To get into a turn lane that close to the turn, steer there yourself. Lane changes for the route, if they are on, still come first.
@@ -85,6 +92,7 @@ recorded drives that is once, half a second before the driver took the wheel the
 First in an empty lot, then on a quiet street, one new thing at a time. Hands on the wheel, foot over the brake.
 
 - [ ] **A corner of the route, Try Tight Turns off:** signal 60 to 80 m before. It slows down to about 10 mph. If it doesn't turn it says "You Turn" with one chime.
+  On a left turn: does it begin too early? Hold the wheel back if it does, and bookmark it.
 - [ ] **Try Tight Turns on**, a right turn on a quiet street without a light, a sign or traffic. It should begin to turn at the corner. Then a left one with nobody coming.
 - [ ] **A stop sign:** it stops first and turns only after that, with the signal still on.
 - [ ] **Not at a traffic light:** it must not begin to turn by itself.
