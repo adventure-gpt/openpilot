@@ -157,7 +157,8 @@ and 2 worse. Both that got worse are stops: one stood 39 m too early, the other 
 **What it has already found:** Stay Between the Lines keeps the car from going around parked cars and cyclists. 126 runs with the setting on and off led to a proposal
 on the branch `whiskerspilot-guardgap`, in its `LANE-GUARD.md`.
 
-**A second sensor would prevent the crashes with cars that are left in the built-in scenes.** The same 29 on `whiskerspilot-release-trial` (`00e51290c`) with a sensor that reports the cars ahead exactly:
+**A second sensor would prevent the crashes with cars that are left in the built-in scenes.** The same 29 on
+`whiskerspilot-release-trial` (`00e51290c`) with `whiskerspilot-guardgap` merged in, and a sensor that reports the cars ahead exactly:
 
 | | Without | Sees 40 m | 60 m | 80 m and more |
 |---|---|---|---|---|
