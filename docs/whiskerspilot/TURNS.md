@@ -41,6 +41,7 @@ cars, bicycles or people.** On a left turn across traffic, signal only once the 
 | Recorded turn, real route model, all the car's limits | Before | Slower only | And told to turn |
 |---|---|---|---|
 | Left, 102°, 13 m, no light or sign | Straight on at 21 to 28 mph | Straight on at 10 mph | **Made it**, signal 40 m before. With the signal 60 m before: the first 56°, then the recorded pictures end |
+| **The turn of the complaint:** right, 81°, 13 m | Straight on at 33 mph | | **Made it**, 79°, 9 mph at its start, at most 0.5 m beside the driver's path, braking with 1.7 m/s² |
 | Right, 97°, 10 m; the driver nearly stopped in it | Straight on | Stops before it | Stops before it, not told |
 | Left turn lane, red light | Stops | Stops | Stops, not told |
 | Two with cars standing ahead | Stops | | Stops, not told |

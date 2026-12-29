@@ -230,12 +230,13 @@ half of the road: 1.1 m from the edge on a 7 m road, never aiming closer than 0.
 
 - **Only without lines.** With a line that the model is 45% sure of, at either side, it adds nothing at all.
 - **Only on a road it can measure:** both edges seen well enough for two seconds, 4.6 to 10.5 m apart, in full from 5.4 to 9 m.
-- **Only while the usual driving model drives.** With a destination the route model does, and then this adds nothing: see below.
+- **Half as strong with a destination,** because the route model drives then: see below.
 - **At most 0.3 m/s²**, half of what Stay Between the Lines may use. The model pulls back to its own place, so that moves the car about a meter at the very most.
 - **An edge that the model isn't sure of counts as nearer**, by up to 1.2 m. The model takes gravel and leaves beside the pavement for road, see below.
 - **No push to the right in tight curves:** right ones of 200 m and tighter, left ones of 130 m and tighter, and less from 500 and 250 m on.
 - **Away from the edge** it steers when less than half a meter is left.
 - **It gives way** for 6 seconds when the model's path goes around something: away from the right edge and toward the left one. The model doesn't say what stands at the side.
+- **It learns where you want the car:** steer it to the left and let go, and it goes less far to the right for the rest of the drive.
 - **You come first:** gone when you steer, signal or change lanes, back a second later, ten seconds after you steered to the left. Also not next to a car in the right blind spot,
   in turns at junctions, on a road that the map calls one-way (only known with the lane changes on the signal), below 9 mph and above 49.
 - openpilot's and panda's limits come after it and are unchanged. If it fails, it is off for that drive. `whiskersKeepRight` in the log says what it saw and did.
@@ -290,12 +291,23 @@ it took the car over its right end, by up to 0.4 m. It was dropped. With these e
 A minus is past the end of the pavement: such a car leaves the road in one tight curve with or without this setting, a little less far with it. Sideways jerk (95%), usual car: 1.9 m/s³
 off, 2.0 on.
 
-**Why not with the route model.** That model drives when a destination is set, and it turns the small push before a curve into a swing. At a right curve followed by
-a tight left one it went at most 0.4 to 0.8 m to the right of the recorded path in seven runs without this setting. In four runs with it, it went 1.4 to 2.7 m to the
-right, and with the first version 2.1 m. That is over the end of the pavement by 0.4 m, where the model alone leaves 0.7 m. The push itself had ended three seconds
-before. With half the push it was still 0.7 to 0.9 m. Elsewhere it helped with that model too, but no less room at the right is the condition. The usual model
-doesn't swing: 0.2 m at the same place, also for a car that steers later. The route model had no route in these runs, only the pictures. So with a destination set,
-the car drives down the middle as before on such roads.
+**With a destination, half as much** (since the second drive of 2026-12-29). The route model drives then, and it turns a push into a swing. In earlier runs, without a route given to it, it went
+1.4 to 2.7 m to the right of the recorded path at a right curve followed by a tight left one, where it goes 0.4 to 0.8 m without a push, and 0.7 to 0.9 m with half of it. So this did nothing with a
+destination, and the car drove down the middle there. With the route's map given to the model, as in the car, four stretches without lines, counted with the model's own edges:
+
+| Route model, with its map | Left side over the middle: off, half, all | Room at the right, 5% of the time less than | Side to side, most |
+|---|---|---|---|
+| A drive with a destination, 24 mph | 36%, **6%**, 9% | 1.03, **0.90**, 0.96 m | 0.10, 0.08, 0.08 m |
+| The same drive, 20 mph | 20%, **13%**, 9% | 1.00, **0.97**, 0.97 m | 0.10, 0.09, 0.09 m |
+| Winding road, 18 mph | 80%, **61%**, 50% | 1.08, **0.95**, 0.99 m | 0.17, 0.33, 0.49 m |
+| Winding road, 18 mph, another part | 60%, **59%**, 61% | 0.88, **0.87**, 0.87 m | 1.00, 1.02, 0.92 m |
+
+Two more stretches said nothing: the simulated car took another way at a junction right at their start. Half helps on the first three and changes nothing on the last. All of it swings more on the winding road, so it stays at half.
+
+**It learns the driver's place.** On the second drive of 2026-12-29 the driver pushed the car to the left at 8 of 10 places on such roads. At nearly all of them this setting wasn't steering at that moment
+(3.4% of that drive in all), so it was the driving model's place they corrected. The driver's own place there leaves about 1.7 m at the right on a 7.1 m road, and this aims for 1.1 m. So each time the
+driver steers to the left on such a road and lets go, it aims for half of what they have more at the right from then on, for the rest of the drive: at most 0.6 m more, and never so that the car's
+left side is over the middle. Steering to the right takes it back. The next drive starts anew.
 
 **Roads with lines** on four drives, 2,736 seconds: it never steered, 0.00 s.
 

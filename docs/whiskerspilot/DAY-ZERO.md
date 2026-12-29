@@ -349,8 +349,9 @@ thing per drive, or nobody can tell what did it.
    **Stay Between the Lines** (on): first a straight quiet road with clear lines, where you should notice nothing. Then curves both ways at 30 to 40 mph,
    hands on the wheel, also one with a wide shoulder. It should stay inside both lines, and not weave when it lets go. If it weaves, or pushes toward
    anything, steer, turn it off, and bookmark the moment. [LANE-GUARD.md](LANE-GUARD.md).
-   **Keep Right Without Lines** (on): the road without lines where it drove down the middle, by day, without a destination, hands on the wheel. It should move over about half a
+   **Keep Right Without Lines** (on): the road without lines where it drove down the middle, by day, hands on the wheel, first without and then with a destination. It should move over up to half a
    meter within some seconds, stay about a meter or more from the right edge, and drive on as before where lines begin. Look out at the right: is there still that meter?
+   Too far right for you? Steer it to where you want it and let go: from then on it should stay nearer to that place.
    Steer around people, cyclists and parked cars yourself. Too close to the edge, or wandering: turn it off and bookmark the moment.
    [What to know first](LANE-GUARD.md#roads-without-lines).
 5. **Are You There?**, then on an empty road **Stop if Nobody Answers**, with somebody watching the traffic behind. Don't answer the question: it asks, asks
