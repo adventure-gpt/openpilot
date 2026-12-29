@@ -104,8 +104,12 @@ def main(db: Path, data: Path, kinds: list[str], write: Path | None, cache: Path
   if not Path(db).is_file():
     raise SystemExit(f"no list of events at {db}. The pipeline makes it")
   available, out, recordings = drives_in(data), [], {}
-  for e in events(db, kinds):
+  if not available:
+    raise SystemExit(f"no recordings with video in {data}. Say where they are with --data")
+  known, missing = events(db, kinds), 0
+  for e in known:
     if e["minute"] not in available.get(e["drive"], []):
+      missing += 1
       continue
     minutes = [m for m in (e["minute"] - 1, e["minute"], e["minute"] + 1) if m in available[e["drive"]]]
     key = (e["drive"], *minutes)
@@ -117,6 +121,10 @@ def main(db: Path, data: Path, kinds: list[str], write: Path | None, cache: Path
   for s in out:
     speed = f"{s.speed / MPH:.0f} mph" if s.speed else ""
     print(f"{s.name:52} {speed} {'; '.join(t.text() for t in s.things)[:90]}")
+  if missing:
+    print(f"{missing} of {len(known)} events left out: their minutes have no video in {data}")
+  if not out:
+    raise SystemExit("no scenarios. An empty suite would pass anything, so none is written")
   if write is not None:
     write.write_text("# Made by `worldsim events`. It names your drives: keep it private.\n\n" + "\n\n".join(text(s) for s in out) + "\n", encoding="utf-8")
     print(f"{len(out)} scenarios in {write}")

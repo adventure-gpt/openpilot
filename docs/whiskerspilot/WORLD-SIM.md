@@ -70,7 +70,7 @@ A file of scenarios looks like `openpilot/tools/whiskers/worldsim/suite.toml`; r
 | `run ... --without` | the same with nothing added: was it the added car, or does it drive like that there anyway? |
 | `windows` | stretches of your drives without traffic, where something can be put in |
 | `faster` | your real approaches to standing cars at twice the speed: from where the driving model sees them, and for how fast it takes them |
-| `events --write seeds.toml` | scenarios from what happened on your drives, by [the pipeline](PIPELINE.md)'s list |
+| `events --data RECORDINGS --write seeds.toml` | scenarios from what happened on your drives, by [the pipeline](PIPELINE.md)'s list. None at all is an error |
 | `check` | how near the simulator comes to what the car really did |
 | `compare A B` | what got better and worse between two runs of a suite |
 | `show run.npz` | one run in rows: what was asked, seen and done, twice a second |
@@ -94,7 +94,7 @@ comma's controls challenge. A suite has collisions and kilometers per incident, 
 **For other tools** (Dream Drive, the audit): `results.json` in the output folder is `{"schema": "whiskers-sim/1", "summary": {...}, "runs": [...]}`. Each run
 has `name`, `verdict` (`pass`, `fail`, `doubtful`, `broken`), `why`, `metrics`, `events` (`t`, `kind`, `text`), `scenario` (enough to run it again), `software`
 (`commit`, `model`, `model_sha256`, `settings`), `world`, and the file names `trace` and `video`. The exit code is 1 only if something didn't run.
-Dream Drive's replays let other cars drive as they did, so they can't judge following and late braking. Those are what this is for: `events` rebuilds them with
+Dream Drive's replays let other cars drive as they did, so they can't judge following and late braking. [Its guide](DREAM-DRIVE.md#late-braking-for-a-car-and-closing-in-fast) has the commands for those: `events` rebuilds them with
 a car ahead that reacts to nothing but its own recorded speed, so braking earlier or later counts.
 
 ## First results, 2026-12-29

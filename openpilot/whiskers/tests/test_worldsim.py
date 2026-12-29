@@ -800,6 +800,18 @@ class TestRecordedDrive(unittest.TestCase):
     self.assertTrue(rebuilt.things[0].get("speed").endswith("0.0@14"), rebuilt.things[0].get("speed"))
     self.assertEqual(made_of["stop 0000000a 0:30.0"].wheel, "recorded")  # openpilot was off in this log: the driver steered
 
+  def test_no_scenarios_is_an_error_and_not_an_empty_suite(self):
+    db, path = self.data / "elsewhere.db", self.data / "empty.toml"
+    with sqlite3.connect(db) as c:
+      c.execute("CREATE TABLE events (drive, minute, second, length, kind, severity, facts)")
+      c.execute("INSERT INTO events VALUES ('gone', 0, 30.0, 4.0, 'stop', 1.0, '{}')")
+    c.close()
+    with self.assertRaisesRegex(SystemExit, "--data"):
+      seeds.main(db, self.data / "nothing", [], path)
+    with self.assertRaisesRegex(SystemExit, "no scenarios"):
+      seeds.main(db, self.data, [], path, self.data / "cache")
+    self.assertFalse(path.exists())
+
   @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
   def test_finds_a_picture_in_the_video(self):
     folder = self.data / "video" / f"{DRIVE}--3"

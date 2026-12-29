@@ -104,7 +104,7 @@ class Dream:
 
   def ticket(self, ident: str) -> dict | None:
     t = self.one("tickets", ident)
-    return t and t | {"moments": [self.moment(m) for m in tickets.of(self.db, t["key"])[:60]], "states": tickets.STATES}
+    return t and t | {"moments": [self.moment(m) for m in tickets.of(self.db, t["key"])[:60]], "states": tickets.STATES, "judged_by": tickets.who_judges(t)}
 
   def drive(self, name: str) -> dict | None:
     found = book.rows(self.db, "select * from drives where drive=?", name)

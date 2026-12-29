@@ -81,10 +81,7 @@ def show_ticket(db, ident: int) -> None:
   if not found:
     raise SystemExit(f"no ticket {ident}")
   t = found[0]
-  print(
-    f"#{t['id']} {t['title']} ({t['state']})\n  key {t['key']}, opened by the {t['source']}, "
-    + ("a replay can judge a fix" if t["facts"]["replay_can_judge"] else "only new drives can judge a fix")
-  )
+  print(f"#{t['id']} {t['title']} ({t['state']})\n  key {t['key']}, opened by the {t['source']}\n  {tickets.who_judges(t)}")
   for m in tickets.of(db, t["key"])[:20]:
     print(f"  {m['drive'][:8]} {m['minute']}:{m['second']:04.1f}  severity {m['severity']}  {moments.say(m['facts'])}")
 

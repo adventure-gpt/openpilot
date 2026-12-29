@@ -55,6 +55,8 @@ SPLIT = {
   "takeover": ("takeover", "The driver takes over, and no detector says why", lambda f: f.get("then") == "drove on", ("takeovers",), False),
   "warning": ("warning", "Collision warnings and emergency braking", None, (), False),
 }
+# about cars ahead, which a replay leaves where they were. WhiskersSim rebuilds the car ahead, so there an earlier or later braking counts
+SIMULATED = ("late_brake-car", "following")
 STATES = ("open", "trying", "won", "approved", "installed", "fixed", "parked")
 SEEDS = HOME / "seeds"
 SEED_KINDS = {
@@ -98,6 +100,14 @@ def of(db: sqlite3.Connection, key: str, drive: str | None = None, version: str 
     for m in found
     if (fits is None or fits(m["facts"])) and (m["who"] != "driver" or kind in ("takeover", "steer_help", "marked")) and (m["drive"], round(m["t"])) not in fine
   ]
+
+
+def who_judges(ticket: dict) -> str:
+  if ticket["facts"].get("replay_can_judge"):
+    return "A replay of the drives can judge a fix."
+  if ticket["key"] in SIMULATED:
+    return "A replay can't judge a fix, because the car ahead drives as it did. WhiskersSim can try one: see DREAM-DRIVE.md. New drives have the last word."
+  return "Only new drives can show whether a fix works."
 
 
 def update(db: sqlite3.Connection) -> list[str]:
