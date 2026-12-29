@@ -266,6 +266,13 @@ of 2026-12-29 are stopped at in the same place with the same braking.
 that stands on a 55 mph road (at 28 mph, before 32), one that brakes to a stop with 3 m/s² 1.6 s ahead (8 mph) and one that brakes harder (23 mph), the last two as before: the planner
 already asks for about its limit there, and this rule builds up too slowly to add to it. Brake yourself for those.
 
+**Tried after the third drive of that day (`0000000e`, still on `f4595ebf1`) and left out.** Twice the camera gave a car 75 to 115 m ahead far too much speed for 2 to 4 s, and the driver
+braked first, at 39 and 51 mph. The present version isn't earlier there. **Be ready for a slow or stopping car far ahead at 40 mph and more.**
+
+- Believing the shrinking gap in full instead of half: over six drives and 2436 moments, where the gap says 3 m/s slower or more, only about 25 to 40% of that was true.
+  Braking on it would have caught 1 to 5 real slowdowns, with 1 to 10 needless brakings, about as many or more in most settings.
+- Building up at 3 m/s³ instead of 1.5 for a car that brakes hard: at most 0.13 m/s² less at the peak, the same distance at the end.
+
 **Not solved:** on the wet lane without lines the driving model itself asked for 1.4 to 1.6 m/s² three times with nothing in the pictures to stop for, and the driver used the gas; this rule doesn't
 overrule a model that brakes that hard. The car that braked with 2 m/s² 1.5 s ahead at 4:31 still ends in hard braking; more distance (Standard or Relaxed) is what helps. A red light
 174 m ahead at 10:57 of the first drive: the driver braked before the model had begun.
