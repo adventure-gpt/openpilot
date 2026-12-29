@@ -49,8 +49,9 @@ from openpilot.whiskers.tight_turn import ALERT_TYPE
 
 SIM_DIR = Path(BASEDIR) / "openpilot/tools/sim"
 SERVICES = ['selfdriveState', 'onroadEvents', 'managerState', 'driverMonitoringState', 'carState', 'modelV2', 'whiskersModelState', 'radarState',
-            'whiskersLaneChange', 'longitudinalPlan', 'whiskersBrakeTest', 'whiskersSpeedPlan']
+            'radarTracks', 'whiskersLaneChange', 'longitudinalPlan', 'whiskersBrakeTest', 'whiskersSpeedPlan']
 LANE = 3.6
+NOTICING_FRAMES = 100  # 5 s
 STRAIGHT = [(1000, 0)]
 SCENARIOS = {
   "straight": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 25.},
@@ -157,6 +158,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   sm = messaging.SubMaster(SERVICES)
   before, during, dm_levels, model_ms = Counter(), Counter(), Counter(), []
   model_t: list[float] = []
+  noticing: list[list] = []  # frame by frame, from when any sensor has a car ahead
   alerts: list[tuple[float, str]] = []
   chimes: list[float] = []  # of the tight turn warning
   sound = ""
@@ -182,6 +184,13 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
       if sm.updated['modelV2'] and engaged_at is not None:
         model_ms.append(sm['modelV2'].modelExecutionTime * 1e3)
         model_t.append(sm.logMonoTime['modelV2'] * 1e-9)
+        if len(noticing) < NOTICING_FRAMES and len(sm['modelV2'].leadsV3):
+          seen, lead = sm['modelV2'].leadsV3[0], sm['radarState'].leadOne
+          ahead = [p.dRel for p in sm['radarTracks'].points if abs(p.yRel) < 1.5]
+          if noticing or ahead or seen.prob > 0.1 or lead.present:
+            noticing.append([round(model_t[-1] - model_t[0], 2), round(min(ahead), 1) if ahead else None, round(seen.prob, 2), round(seen.x[0], 1),
+                             round(seen.v[0], 1), round(lead.modelProb, 2) if lead.present else None, round(lead.vLead, 1) if lead.present else None,
+                             round(sm['longitudinalPlan'].aTarget, 1)])
       if sm.updated['longitudinalPlan'] and engaged_at is not None and sm['longitudinalPlan'].aTarget < -0.5 and sm['carState'].vEgo > 0.5:
         plan = sm['longitudinalPlan']
         brakes_for["hard braking" if plan.aTarget < ACCEL_MIN - 1e-3 else str(plan.longitudinalPlanSource)] += 1
@@ -254,6 +263,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   return {
     "scenario": name, "engaged_after_s": round(engaged_at, 1) if engaged_at else None, "engaged_share": round(engaged_frames / frames, 3) if frames else 0.0,
     "drive": ended, "lead_seen_share": round(lead_frames / frames, 2) if frames else 0.0, "first_lead": first_lead,
+    "noticing: s, radar m, model sure, m, m/s, lead sure, m/s, asks m/s^2": [" ".join(map(str, row)) for row in noticing],
     "radar_points": points, "lead_by_radar_share": round(radar_lead_frames / lead_frames, 2) if lead_frames else None,
     "model_ms_median": round(float(np.median(model_ms)), 1) if model_ms else None, "model_hz": round(len(model_ms) / max(frames / 100, 1e-6), 1),
     # the longest the car drove on an old plan, and how much of the time it did for over 0.15 s: what a busy PC does to a run
@@ -292,7 +302,8 @@ def both_ways(log: Path) -> list[int]:
 
 def main() -> int:
   p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-  p.add_argument("scenario", help=f"one of {', '.join(SCENARIOS)}, with +Param=value for each setting to choose")
+  p.add_argument("scenario", help=f"one of {', '.join(SCENARIOS)}, with +Param=value for each setting to choose, and +radar=gateway or " +
+                                  "+radar-points=on for these options")
   p.add_argument("--set", dest="settings", action="append", default=[], metavar="Param=value", help="choose a setting for the drive")
   p.add_argument("--startup", type=float, default=120)
   p.add_argument("--log", type=lambda path: Path(path).resolve(), default=Path("/tmp/whiskers_sim.log"))  # manager runs in another folder
@@ -309,6 +320,9 @@ def main() -> int:
   name, *chosen = args.scenario.split("+")
   if name not in SCENARIOS or not all("=" in c for c in [*chosen, *args.settings]):
     p.error(f"unknown scenario or setting in {args.scenario!r}")
+  for option in [c for c in chosen if c.startswith("radar")]:  # whiskers-ci only gives a scenario's name
+    chosen.remove(option)
+    p.parse_args([args.scenario, f"--{option}"], namespace=args)
   if args.rate < 1.0 and "SLOW_CLOCK_RATE" not in os.environ:
     slow_down(args.rate)
   points = args.radar_points or ("both" if name in EMERGENCIES and not args.honda else "off")

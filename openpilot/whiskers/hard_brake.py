@@ -10,12 +10,15 @@ controller and panda can't disagree about it.
 
 One bad radar or camera frame must not slam the brakes, so every one of the last CONFIRM_FRAMES frames has to agree,
 and the camera has to see the vehicle too: a radar echo alone, from a bridge or a manhole cover, never counts.
+With the setting WhiskersSecondWitness, less certainty of the camera is enough while a sensor measures the same car (second_witness.py), and also to
+go on braking for a car that a sensor measures: in the last 2 m the car fills the picture, and the camera model gets unsure of it.
 """
 from collections import deque
 
 from opendbc.car.hyundai.values import HyundaiFlags, HyundaiSafetyFlags, min_accel
 from opendbc.car.interfaces import ACCEL_MIN
 from openpilot.common.realtime import DT_MDL
+from openpilot.whiskers.second_witness import HARD_BRAKE_PROB
 
 CONFIRM_FRAMES = 4      # 0.2 s of agreement
 MIN_LEAD_PROB = 0.8     # the camera model's certainty that there is a vehicle
@@ -70,12 +73,18 @@ def required_decel(v_ego: float, a_ego: float, d_rel: float, v_lead: float, a_le
   return stopping if lead_stops_first else matching
 
 
+def calls_for_it(need: deque[float]) -> bool:
+  """Whether every one of the last frames needed more than the usual limit"""
+  return len(need) == CONFIRM_FRAMES and min(need) > -ACCEL_MIN
+
+
 class HardBrake:
   def __init__(self, CP, limit: float, dt: float = DT_MDL):
     """limit: the hardest braking allowed on this car, negative m/s^2. At ACCEL_MIN this never does anything."""
     self.limit = limit
     self.delay = CP.longitudinalActuatorDelay + dt
     self.needs: list[deque[float]] = [deque(maxlen=CONFIRM_FRAMES), deque(maxlen=CONFIRM_FRAMES)]
+    self.objects = [-1, -1]  # the sensor's object that each lead was in the last frame, -1 for the camera's word alone
     self.active = False
 
   @property
@@ -85,20 +94,26 @@ class HardBrake:
   def reset(self) -> None:
     for need in self.needs:
       need.clear()
+    self.objects = [-1, -1]
     self.active = False
 
-  def update(self, v_ego: float, a_ego: float, radar_state) -> float | None:
-    """The acceleration to ask for, below ACCEL_MIN, or None while the usual limit is enough."""
+  def update(self, v_ego: float, a_ego: float, radar_state, witnessed: tuple[bool, bool] | None = None) -> float | None:
+    """The acceleration to ask for, below ACCEL_MIN, or None while the usual limit is enough.
+    witnessed: from second_witness.py, for each lead. None with its setting off"""
     if not self.enabled:
       return None
 
-    for need, lead in zip(self.needs, (radar_state.leadOne, radar_state.leadTwo), strict=True):
-      if lead.present and lead.modelProb >= MIN_LEAD_PROB and v_ego > MIN_SPEED and v_ego - lead.vLead > MIN_CLOSING:
+    for i, (need, lead) in enumerate(zip(self.needs, (radar_state.leadOne, radar_state.leadTwo), strict=True)):
+      measured = lead.radarTrackId if lead.present and lead.radar else -1
+      goes_on = measured != -1 and measured == self.objects[i] and calls_for_it(need)
+      sure = HARD_BRAKE_PROB if witnessed is not None and (witnessed[i] or goes_on) else MIN_LEAD_PROB
+      self.objects[i] = measured
+      if lead.present and lead.modelProb >= sure and v_ego > MIN_SPEED and v_ego - lead.vLead > MIN_CLOSING:
         need.append(required_decel(v_ego, a_ego, lead.dRel, max(lead.vLead, 0.0), lead.aLeadK, self.delay))
       else:
         need.clear()
 
     # the mildest of the last frames has to call for it, so no single frame can
-    need = max((min(n) for n in self.needs if len(n) == CONFIRM_FRAMES), default=0.0)
-    self.active = need > -ACCEL_MIN
+    need = max((min(n) for n in self.needs if calls_for_it(n)), default=0.0)
+    self.active = need > 0.0
     return max(-need * RESERVE, self.limit) if self.active else None

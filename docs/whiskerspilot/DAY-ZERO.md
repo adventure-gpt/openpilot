@@ -86,7 +86,20 @@ Ignition on, parked, brake held:
 
 ### Read the radar first
 
-Five minutes, before the first drive. It changes nothing on the car. Parked, **ignition on, engine off** (press start twice without the brake):
+It changes nothing on the car.
+
+**The easy way, without touching anything in the car.** With WhiskersPilot's gas and brake on, WhiskersPilot can ask the radar by itself at the next start,
+in the moment before it turns the radar off anyway. On the PC:
+
+```
+python openpilot/tools/whiskers/radar_points.py ask
+```
+
+Start the car once, as always, and wait until WhiskersPilot is ready. Then `python openpilot/tools/whiskers/radar_points.py answer` says **ON**, **OFF** or
+**UNKNOWN**. Bryan's radar should say OFF: in his drives of 2026-12-28 its private wires carry what they carry on every public Sonata without object reports.
+
+**The complete way**, needed before the setting may be changed, because it saves the original values. Five minutes. Parked, **ignition on, engine off** (press
+start twice without the brake):
 
 1. On the PC:
 
@@ -126,6 +139,21 @@ Purpose: prove the harness, camera calibration and steering, with the car's own 
 This drive is also what Claude needs to work on keeping the car's emergency braking on later: make it at least 20 minutes, and while parked
 with the engine on switch Forward Safety off and on once in the car's Driver Assistance settings. The rest of that list is in [AEB.md](AEB.md).
 
+### After drive 1: which camera judges better
+
+Copy the drive to the PC (step 12) and run:
+
+```
+python openpilot/tools/whiskers/lead_check.py <the log files>
+```
+
+It compares how WhiskersPilot judges the car ahead, with its own camera alone and with the car's own camera next to it, with the car's cruise radar. It needs a
+car ahead for a good part of the drive, best in traffic that brakes.
+
+- [ ] "the car's own list: there".
+- [ ] The speed errors are clearly smaller after the arrow, and it sees more of the braking. Only then is **Follow Cars with the Car's Own Camera** worth a
+      try in step 13. Send Claude the output either way.
+
 ### After drive 1: the radar's object reports
 
 Copy the drive to the PC (step 12) and run this on it. This is the "before":
@@ -146,7 +174,8 @@ Do it only if **all** of these are true:
 Then, parked, ignition on, engine off, over SSH as above:
 
 1. `tmux kill-session -t comma`
-2. `cd /data/openpilot && python tools/scripts/car/hyundai_enable_radar_points.py` and type OK.
+2. `cd /data/openpilot && PYTHONPATH=$PWD /usr/local/venv/bin/python openpilot/tools/whiskers/radar_points.py on --change-my-radar`. It writes only if the
+   radar is a known one with the factory value and the original values are saved, reads the result back, and undoes it if it isn't right.
 3. Switch the car off, open the driver's door, wait a minute, ignition on again. No new warning light?
 4. `python openpilot/tools/whiskers/radar_read.py` again. It writes a new file and lists what changed: only `0x0142`, and it now says **ON**.
 5. Restart the 3X, and drive 20 minutes in the mode **Factory AEB** as in drive 1, with Forward Safety switched off and on once while parked.
@@ -156,7 +185,7 @@ Then, parked, ignition on, engine off, over SSH as above:
 - [ ] "radar reports objects: yes".
 
 These checks show that the system says it works, not that it would brake. **If anything is different or a warning light is on**, go back:
-step 1, then `python tools/scripts/car/hyundai_enable_radar_points.py --default`, restart the car, and check with `radar_read.py` that `0x0142` has its old value.
+step 1, then the command of step 2 with `restore` instead of `on`, restart the car, and check with `radar_read.py` that `0x0142` has its old value.
 
 ## 6. Drive 2: WhiskersPilot gas and brake
 
@@ -271,7 +300,7 @@ thing per drive, or nobody can tell what did it.
 
 **Already on in your first drives.** They only show or say something. If one is wrong or annoying, turn it off and tell Claude the time:
 
-- [ ] Distance to the car ahead: is it about right, and does it say radar or camera?
+- [ ] Distance to the car ahead: is it about right, and does it say Radar or Camera?
 - [ ] Blind spot marks appear with a car beside you, and on the correct side.
 - [ ] Outside temperature is the same as on the dash. The tire line appears only for a low tire.
 - [ ] The path turns amber when WhiskersPilot slows down, striped red when it stops.
@@ -317,8 +346,12 @@ thing per drive, or nobody can tell what did it.
    anything, steer, turn it off, and bookmark the moment. [LANE-GUARD.md](LANE-GUARD.md).
 5. **Are You There?**, then on an empty road **Stop if Nobody Answers**, with somebody watching the traffic behind. Don't answer the question: it asks, asks
    you to take over, then brakes gently to a stop in its lane. Any touch has to end it. The hazard lights stay off, so do this only where nobody follows.
-6. **Early Slowdown for Stopped Cars**, only once the radar is known to report objects. Note every slowdown that had no reason.
-7. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
+6. **Follow Cars with the Car's Own Camera**, only if `lead_check.py` said so after drive 1 and the radar doesn't report objects. Follow a car at 30 to 45 mph, foot
+   over the brake. The mark on the car ahead says "Car's Camera". It must not brake for anything that isn't there, also when creeping in a queue.
+7. **Trust a Car Two Sensors See**, once the radar reports objects or the setting before this one has proven itself. First run
+   `witness_check.py` on two hours of drives: it says when the setting would have acted, without turning it on. Note every slowdown that had no reason.
+8. **Early Slowdown for Stopped Cars**, only once the radar is known to report objects. Note every slowdown that had no reason.
+9. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
 
 **Work the Car's Own Cruise Control** has a [parked check](PANDA-OPTIONS.md#the-parked-check) of its own, before its first curve. **Keep Steering After
 Braking** can't be turned on yet: it waits until there are ten ordinary drives.

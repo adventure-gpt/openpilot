@@ -30,11 +30,20 @@ static int gateway_fwd_hook(int bus, uint32_t addr) {
 }
 #define safety_fwd_hook gateway_fwd_hook
 
+static bool gateway_rx_hook(const CANPacket_t *msg) {
+  if (intercepting && (msg->data_len_code >= 7U)) {
+    gateway_listen(&gateway, msg->bus, msg->addr, msg->extended != 0U, msg->data, microsecond_timer_get());
+  }
+  return true;
+}
+#define safety_rx_hook gateway_rx_hook
+
 #include "board/drivers/can_common.h"
 #include "board/drivers/fdcan.h"
 #include "board/can_comms.h"
 
 #undef safety_fwd_hook
+#undef safety_rx_hook
 
 void comms_endpoint2_write(const uint8_t *data, uint32_t len) {
   UNUSED(data);
@@ -196,9 +205,10 @@ int main(void) {
 
     ENTER_CRITICAL();
     const bool hello = intercepting && gateway_hello_due(&gateway, microsecond_timer_get());
+    CANPacket_t packet = {0};
+    gateway_hello(&gateway, packet.data, microsecond_timer_get());
     EXIT_CRITICAL();
     if (hello) {
-      CANPacket_t packet = {0};
       packet.addr = GATEWAY_HELLO_ADDR;
       packet.bus = GATEWAY_BUS_CAR;
       packet.data_len_code = 8U;

@@ -19,6 +19,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features
 from openpilot.whiskers.approach import PlannerApproach
 from openpilot.whiskers.hard_brake import HardBrake, braking_limit
+from openpilot.whiskers.second_witness import witnessed
 from openpilot.whiskers.slowdowns import Slowdowns
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
@@ -51,8 +52,9 @@ class LongitudinalPlanner:
     self.hard_brake = HardBrake(CP, braking_limit(CP), dt)  # WhiskersPilot
     self.slowdowns = Slowdowns(CP, dt)  # WhiskersPilot
     self.approach = PlannerApproach(CP, dt)  # WhiskersPilot
-    params = Params()  # WhiskersPilot: both are read once, when the drive starts
+    params = Params()  # WhiskersPilot: all are read once, when the drive starts
     self.long_follow = features.on(params, "WhiskersLongFollow")
+    self.second_witness = features.on(params, "WhiskersSecondWitness")
     self.ease_at_steering_limit = features.on(params, "WhiskersSteerLimitSlowdown")
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
@@ -160,7 +162,9 @@ class LongitudinalPlanner:
       self.output_should_stop = self.output_should_stop or self.approach.hold
 
     # WhiskersPilot: only when ACCEL_MIN doesn't stop the car in time, and only on a car set up for it
-    hard_brake = self.hard_brake.update(v_ego, sm['carState'].aEgo, sm['radarState']) if not reset_state else None
+    hard_brake = None
+    if not reset_state:
+      hard_brake = self.hard_brake.update(v_ego, sm['carState'].aEgo, sm['radarState'], witnessed(sm) if self.second_witness else None)
     if hard_brake is not None:
       self.output_a_target = hard_brake
       self.fcw = True

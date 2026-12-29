@@ -76,9 +76,19 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersMapCurves", Place.DRIVING, tr_noop("Slow Down for Curves on the Map"), tr_noop(
     "Starts to slow down for ramps and sharp curves on your route before the camera can see them. It only acts when the map and the camera agree " +
     "that the road bends, and it never speeds up."), next_drive=True),
+  Feature("WhiskersFactoryCameraLead", Place.DRIVING, tr_noop("Follow Cars with the Car's Own Camera"), tr_noop(
+    "Takes the distance and speed of the car ahead from the Sonata's own front camera when WhiskersPilot's camera sees the same car. Meant to notice " +
+    "sooner that it brakes. It does nothing if the radar reports objects, which is better."), next_drive=True),
+  Feature("WhiskersRadarLead", Place.DRIVING, tr_noop("Follow Cars with the Car's Own Radar"), tr_noop(
+    "Takes the distance and speed of the car ahead from the front radar. Only with the extra hardware that keeps the radar and the factory emergency " +
+    "braking on, see docs/whiskerspilot/AEB.md. Without it, it does nothing."), next_drive=True),
+  Feature("WhiskersSecondWitness", Place.DRIVING, tr_noop("Trust a Car Two Sensors See"), tr_noop(
+    "Follows and brakes for a car sooner when the radar or the car's own camera measures it where WhiskersPilot's camera has only a hint of one, and " +
+    "notices sooner when somebody cuts in. A sensor alone never brakes. Needs a radar that reports objects, or one of the settings above."),
+    next_drive=True),
   Feature("WhiskersEarlySlowdown", Place.DRIVING, tr_noop("Early Slowdown for Stopped Cars"), tr_noop(
     "Lifts off gently when the radar sees something standing in your lane and the camera is not sure about it yet. The radar alone never brakes. " +
-    "Needs a radar that reports objects."), next_drive=True),
+    "Needs a radar that reports objects, or one of the settings above."), next_drive=True),
   Feature("WhiskersSmoothStops", Place.DRIVING, tr_noop("Smoother Stops"), tr_noop(
     "Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened."), default=True, next_drive=True),
   Feature("WhiskersLearnedSteering", Place.DRIVING, tr_noop("Learned Steering"), tr_noop(

@@ -1,6 +1,10 @@
 # The radar's object reports, and stopped cars
 
-Written 2026-12-24. Everything here comes from simulation and public logs. Nothing has been tried on Bryan's Sonata.
+Written 2026-12-24, last changed 2026-12-29. The numbers come from simulation, public logs and the recordings of Bryan's drives. No setting described here has
+been on in his car.
+
+**His radar doesn't report objects.** On public Sonatas a certain message (0x5ED to 0x5EF, bus 1) is there exactly when the reports are off, and his
+drives of 2026-12-28 have it, and none of the reports. So the "camera only" numbers count until the setting is changed.
 
 **In short.** The Sonata's radar can report the cars it sees, but on most cars like ours that is switched off. Then WhiskersPilot judges
 distance by camera alone, and **Stronger Emergency Braking loses most of its value**: it brakes later and less hard than it could. So reading
@@ -13,9 +17,16 @@ that setting is the first thing to do with the car, and until it is known, the "
 - `radar_read.py` reads the setting (0x0142) and says ON, OFF or UNKNOWN. It changes nothing on the car.
 - `aeb_check.py` says for any drive whether objects were reported.
 
+- `radar_points.py ask`, on the PC, lets WhiskersPilot read it by itself at the next start of the car, in the moment before it silences the radar anyway;
+  `radar_points.py answer` shows what the radar said. Nobody has to do anything in the car. It only reads.
+
 The steps are in [DAY-ZERO.md](DAY-ZERO.md#read-the-radar-first).
 
 ## Switching it on
+
+`openpilot/tools/whiskers/radar_points.py on --change-my-radar`, on the 3X, parked, ignition on, engine off. It writes only if `radar_read.py` has saved the
+original values, the radar is on upstream's list, and the setting has the factory value. Then it reads the setting back, and undoes it if it isn't right.
+`restore` puts the saved value back. Tested against a simulated radar only.
 
 Upstream's script `tools/scripts/car/hyundai_enable_radar_points.py` does it. It knows 11 radars, two of them Sonata 99110-L0000. Three
 things about it, checked in the code and against a simulated radar in `test_radar_points.py`:
@@ -76,6 +87,8 @@ The warning counted is WhiskersPilot's own. It rarely comes early, because it is
 | Car ahead brakes at 6.7 m/s², usual limit | 31 and 31 mph | 26 and 26 mph |
 | The same, stronger | **31 and 31 mph** | 10 and 6 mph |
 
+These are of 2026-12-24. Newer ones, with the car's own camera as well, are [below](#two-sensors-trust-a-car-two-sensors-see).
+
 This is worse for camera only than the scorecard. In these drawn pictures the model judges the closing speed too low, so stronger
 braking steps in late and never asks for more than 4.5 of its 6 m/s². A drawn car isn't a real one: how good the camera is on real roads is what
 Bryan's drives have to show. A stopped car seen from far away, a stopping car, following and curves were run without points and went well.
@@ -126,6 +139,137 @@ camera hinted at every standing object: over 4.6 hours of public Sonata driving 
 without braking, **at most 23 an hour**. Each cost about 1 mph, 3 mph at most. Without the 20 s pause it would be 38 an hour. How much of that is left with
 a real camera, only drives can show.
 
+## Two sensors: Trust a Car Two Sensors See
+
+Settings, Whiskers, Driving (`WhiskersSecondWitness`). Off by default. **Never tried on a car.** It needs a second sensor: the radar's object reports, the
+radar's cruise lead through the box of [AEB.md](AEB.md), or the list of the car's own camera.
+
+WhiskersPilot follows a car only when the driving model is more than 50% sure of it, and Stronger Emergency Braking waits for 80%. On Bryan's drives the
+model took a typical 0.55 s from 25 to 50% and 1.65 s to 80%, and at 45 mph the latter is 33 m of road. With the setting on:
+
+- **Confirm.** From 25%, a sensor that reports the same car at the same place and speed is enough for ordinary braking.
+- **Nearer.** The model sees a car, and something moving is in the path well before it: a cut-in, while the model still follows the car that was there.
+- **Stays.** A car that a sensor measures stays the car ahead when the model's own distance drifts away from it. Upstream's rule drops the sensor at 5 m of
+  difference. It ends when the model isn't sure any more, when its distance jumps (it means another car), or when the car leaves the path. Below 9 mph, where
+  upstream takes the nearest object without the model's certainty, that car keeps it, so that strong braking doesn't let go in the last meter.
+- **Stronger Emergency Braking** starts at 50% instead of 80% when a sensor agrees, or when the car's own collision warning is on. Once it brakes
+  for something a sensor measures, it goes on for that same thing down to 50%: in the last 2 m a car fills the picture, and the model gets unsure of it.
+
+**A sensor alone never brakes.** Radars report bridges, signs and parked cars, 74 an hour (above), and in Bryan's drives a car that was turning off lay in the
+path for two seconds while the model rightly saw nobody.
+
+**On his recorded drives,** 50 minutes above 7 mph with the list of the car's own camera as the second sensor:
+
+- Stronger Emergency Braking would never have stepped in, with the setting or without: no false alarm, and no case where it was needed.
+- One cut-in was seen 1.05 s earlier. The model was 91% sure of a car at 54 m while one was at 26 m; the driver braked half a second later.
+- Something nearly standing 28 m ahead at 23 mph was seen 0.4 s earlier; the driver braked for it.
+- Upstream's rule let go of the car it was following 127 times. "Stays" kept it for 14 s in 68 moments. Of the 12 that called for more than 1 m/s², the driver
+  slowed down for 10, such as a nearly standing car at 18 m that the model had at 24 m. **The other two were false**: something standing beside a turn, for one frame
+  (0.05 s) each, too short to brake for.
+- Everything else asked for no braking worth mentioning. **This is one driver on a few roads: enough to say it isn't wild, not how rare its false alarms are.**
+
+`python openpilot/tools/whiskers/witness_check.py <the log files>` does this for any drive, without the setting being on.
+
+**A lesson from its test.** The first version asked for the same speed within 3 m/s. Of a standing car at 45 mph the model typically thinks that it moves at
+3 m/s, so the setting did nothing in the very case it is for, and only the simulation showed it. How far off the model may be now grows with the closing
+speed, up to 40% of it (25% for Stronger Emergency Braking). In the recorded drives the model was off by 18 and 35% where it became sure of the
+sensor's car later, and by 58 to 97% where the two meant different cars. That is a handful of cases; more drives may move the limit.
+
+**In simulation: a stopped car comes into view 65 m ahead at 45 mph,** and the radar reports it from there on. Impact in mph without the setting and with it
+(planner simulation, whiskers-ci run 52455793051):
+
+| The model gets from 0 to 100% sure in | Usual limit | Stronger Emergency Braking |
+|---|---|---|
+| at once | 18 to 18 | stops, stops |
+| 1 s | 27 to 23 | 8 to **stops** |
+| 2 s | 33 to 26 | 25 to **2** |
+| 3.5 s | 40 to 31 | 40 to 24 |
+
+It assumes that the radar has the car the moment it comes into view. How early a real radar has it is the next section.
+
+**The same with the whole stack** (`sim_drive.py revealed`, 2026-12-29): the real driving model on drawn pictures, panda's safety code, Stronger Emergency Braking on.
+Every drive ran at 20 Hz without a late frame.
+
+| What measures the car ahead | Without the setting | With it |
+|---|---|---|
+| WhiskersPilot's camera alone | 24.7 mph | does nothing without a second sensor |
+| **The car's own camera, no hardware** | 10.2 mph | **1.8 and 4.4 mph** |
+| The radar's object reports | 10.0 and 10.6 mph | 5.6 and 4.9 mph |
+
+- In these drives the car's own camera had the stopped car only from 44 m, about as on real roads (34 to 63 m, below); the radar from 65 m.
+- Without the setting radard drops the sensor in the last 9 m, because the model thinks the car is further away, and the brakes let go. With it they hold.
+- Even with it, the stopped car is still touched. In the last meter, at walking pace, strong braking hands over to the usual planner, which brakes softly.
+- The one car that brakes at 6.7 m/s² isn't hit with radar reports, 1.7 m short with the setting and without. With the car's own camera and the setting it is hit at 10.
+- A stopped car seen from far away, a car that stops, and following: never harder than 2.3 m/s² with the setting, and nothing blocked by panda.
+- **The simulated car brakes at 6 m/s² when asked. No log shows that the real one follows more than about 4,** see [BRAKING.md](BRAKING.md). Drawn pictures aren't a road either.
+
+## How early can the radar see a standing car?
+
+At 45 mph WhiskersPilot has to be sure of it 75 m ahead, or about 65 m with everything at its best. From public Sonatas, stops from above 18 mph behind something
+that already stood when the radar first had it:
+
+| | Such stops | First seen at |
+|---|---|---|
+| The radar's own cruise (277 minutes) | 9 | 24 to 75 m, 43 m in the middle; 65 m or more twice |
+| The radar's object reports (151 minutes, 4 cars) | 1 | 98 m |
+
+So the radar's cruise lead alone, all that the box can give, is usually too late for this. The object reports did better in the one
+stop there was, but **one proves nothing**: other standing cars in public logs were reported from anywhere between 179 and 15 m.
+
+## The car's own camera: Follow Cars with the Car's Own Camera
+
+Settings, Whiskers, Driving (`WhiskersFactoryCameraLead`). Off by default. **Never tried on a car.** It is for a Sonata whose radar doesn't report objects,
+and does nothing if it does: a radar's reports are better.
+
+The Sonata has a front camera of its own, and bus 1 carries a list of up to ten cars and people, 33 times a second. It needs no hardware and no
+change to the car. With the setting on, WhiskersPilot takes the distance and speed of the car ahead from that list **when its own camera sees the same
+car**. As with a radar, there is one exception: below 4 m/s (9 mph), something within 25 m straight ahead counts by itself.
+If the list stops, WhiskersPilot goes on with its own camera, without an alert.
+
+**Why it could help.** The 3X's camera saw only 33 and 45% of the braking of a car ahead in the two public drives that show it, and following a car that brakes
+is where "camera only" does badly. The car's own camera reports a speed over ground that follows the radar closely.
+
+**Is it really a camera?** Most likely, not proven. The list was there on all 40 Sonatas in public logs, also on those without radar objects, and it keeps
+coming while the radar is silenced. It tells kinds of objects apart, and its distance drifts with range, differently on each car. sunnypilot's
+[opendbc#541](https://github.com/sunnypilot/opendbc/pull/541), which published the layout, calls it radar tracks. The screen says "Car's Camera".
+
+**Measured** in 275 one-minute pieces of public drives of those 40 cars, against the lead of the car's own cruise radar (SCC11). Matching the two leaves
+out the worst cases, so the real errors are somewhat larger:
+
+| | |
+|---|---|
+| Speed of the car ahead | Within about 0.7 m/s in 8 of 10 cases, up to 120 m. About 0.3 s behind the radar |
+| How hard it brakes | 1.1 times the radar's value in the middle of 45 cases, 0.9 to 1.4 in 8 of 10 |
+| Distance | 0.6 m too far below 10 m, 0.8 m short at 50 m, 3 m short at 70 m, 5% short at 100 m |
+| A moving car that the cruise radar follows | In the list 96% of the time or more, at every distance |
+| A standing one | Always up to 40 m, 90% at 40 to 60 m, 65% at 60 to 80 m. When it first appeared it was 34 to 63 m away |
+| Something standing in the path that the car then drove past | 1 in 3.5 hours above 8 m/s. The radar's objects: 108 in 1.2 hours |
+| Below 4 m/s, something in the way that the cruise radar didn't have | 3 times in half an hour it was driven over, each for a second or less |
+
+So it says well **how a car ahead moves**, and it doesn't see a stopped car early. In the planner simulation it changes little for stopped cars. In the whole stack
+it did more, because there WhiskersPilot's own camera judges the closing speed badly: [the numbers](#two-sensors-trust-a-car-two-sensors-see).
+
+**Where it is worse.** Its speed is 0.3 s late. In the simulation, with the usual braking limit, behind a car that brakes harder than WhiskersPilot can, the collision is
+faster with it: 17 instead of 15 mph behind one that stops at 5 m/s² from 45 mph, 41 instead of 37 behind one that brakes at 8 m/s² from 65 mph. **With Stronger
+Emergency Braking it is never worse there**: the first stops in time either way, the second is 21 mph either way. Behind a car that stops at 3 m/s² it stops 4.5 m short
+instead of 0.8, and of the scorecard's 32 stopped cars it hits 5 instead of 7 with stronger braking, 10 instead of 12 without.
+
+**Not known:** whether it is better than the 3X's camera with today's driving model. I found no public drive of a Sonata that has both next to a radar's
+lead. Drive 1 of [DAY-ZERO.md](DAY-ZERO.md#after-drive-1-which-camera-judges-better) answers that:
+
+```
+python openpilot/tools/whiskers/lead_check.py <the log files>
+```
+
+It runs radard over the drive with the setting off and on and prints the errors of both against the car's cruise radar. Turn the setting on only if the
+speed errors are clearly smaller with the car's camera and it sees more of the braking.
+
+In the simulator, `lead_scenarios.py --sources` compares the three sources, and every simulated Sonata sends the list:
+`sim_drive.py panic+WhiskersFactoryCameraLead=1`. **Early Slowdown** also works with the list's standing objects.
+
+**Only on this model.** Hyundai's other models use the same addresses with another layout: decoded this way, a Niro, an Optima, a Nexo and a 2019 Santa Fe
+show nonsense. It is limited to `HYUNDAI_SONATA` (2020 to 2023, not the hybrid, of which there was too little to check).
+
 ## What only the car can answer
 
 1. Whether its radar reports objects, and whether upstream's script knows it.
@@ -138,3 +282,4 @@ a real camera, only drives can show.
    ```
 
    Worth leaving on only if it has practically no false alarms in ten hours or more, and gains half a second or so when it is right.
+5. Whether the car's own camera judges the car ahead better than the 3X's: `lead_check.py` on drive 1.
