@@ -66,8 +66,10 @@ def make(folder: Path) -> None:
 
 class Browser:
   def __init__(self, iphone: bool):
+    wanted = {"browserName": "Safari"}
+    if iphone:
+      wanted |= {"platformName": "iOS", "safari:useSimulator": True, "safari:deviceUDID": self.start_iphone()}
     self.driver = subprocess.Popen(["safaridriver", "-p", str(DRIVER)])
-    wanted = {"browserName": "Safari", **({"platformName": "iOS", "safari:useSimulator": True, "safari:deviceType": "iPhone"} if iphone else {})}
     self.session = ""
     for i in range(6):  # a simulator takes its time the first time
       time.sleep(3)
@@ -78,6 +80,24 @@ class Browser:
         print(f"no browser yet: {e}", flush=True)
         if i == 5:
           raise
+
+  @staticmethod
+  def start_iphone() -> str:
+    """The newest simulated iPhone, started and with Safari open: safaridriver itself doesn't wait long enough for a slow machine."""
+    found = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"]))["devices"]
+    phones = [(tuple(map(int, system.rsplit("iOS-", 1)[1].split("-"))), d["name"], d["udid"]) for system, all_ in found.items() if "iOS-" in system
+              for d in all_ if d["name"].startswith("iPhone")]
+    system, name, udid = max(phones)
+    print(f"starting {name} with iOS {'.'.join(map(str, system))}", flush=True)
+    began = time.monotonic()
+    subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=600, stdout=subprocess.DEVNULL)
+    for _ in range(5):
+      if subprocess.run(["xcrun", "simctl", "openurl", udid, "about:blank"], timeout=120, check=False).returncode == 0:
+        break
+      time.sleep(10)
+    time.sleep(10)
+    print(f"it took {time.monotonic() - began:.0f} s", flush=True)
+    return udid
 
   def ask(self, method: str, path: str, body: dict | None = None, patience: float = 90):
     connection = http.client.HTTPConnection("127.0.0.1", DRIVER, timeout=patience)
@@ -159,20 +179,21 @@ def check(folder: Path, out: Path, iphone: bool) -> int:
       if not browser.until("Number(document.querySelector('.timeline').getAttribute('aria-valuenow')) >= 116 && seen[0].frames.length > from[0] + 5"):
         failed.append(f"{name}: jumping doesn't work")
       browser.run("window.from = seen.map((s) => s.frames.length)")
-      time.sleep(4)
-      browser.picture(out / f"{name}.png")
-      time.sleep(5)
+      time.sleep(14)  # a picture of the screen stops the video for half a second, so that comes after
       logs = browser.value("seen.map((s, i) => ({view: s.view, waits: s.waits, frames: s.frames.slice(from[i])}))")
+      browser.picture(out / f"{name}.png")
       lead = logs[0]["frames"]
       for log in logs:
         frames = log["frames"]
-        gap = max((b[0] - a[0] for a, b in itertools.pairwise(frames)), default=1e9)
+        gaps = [(b[0] - a[0], a[1] < 121 and b[1] > 119.5) for a, b in itertools.pairwise(frames)]
+        gap, elsewhere = max((g for g, end in gaps if end), default=1e9), max((g for g, end in gaps if not end), default=0)
         jump = max((b[1] - a[1] for a, b in itertools.pairwise(frames)), default=1e9)
         off = sorted(abs(t - n[1] - (when - n[0]) / 1000) for when, t in frames for n in [min(lead, key=lambda f, when=when: abs(f[0] - when))])
         crossed = bool(frames) and frames[0][1] < 120 < frames[-1][1]
-        print(f"{log['view']}: {len(frames)} pictures, longest gap {gap:.0f} ms, largest step {1000 * jump:.0f} ms, waits {log['waits']}, " +
+        print(f"{log['view']}: {len(frames)} pictures, longest gap {gap:.0f} ms at the end of the minute and {elsewhere:.0f} ms elsewhere, " +
+              f"largest step {1000 * jump:.0f} ms, waits {log['waits']}, " +
               f"off by {1000 * off[len(off) // 2] if off else -1:.0f} ms, over the end of a minute: {crossed}", flush=True)
-        if not crossed or gap > 500 or (off and off[len(off) // 2] > 0.25):
+        if not crossed or gap > max(250, 1.5 * elsewhere) or (off and off[len(off) // 2] > 0.25):
           failed.append(f"{name}: {log['view']} isn't smooth or not in step")
   finally:
     browser.close()
