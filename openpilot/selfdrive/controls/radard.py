@@ -7,13 +7,14 @@ from typing import Any
 
 import capnp
 from openpilot.cereal import messaging, log
+from opendbc.car.hyundai.values import has_camera_objects
 from opendbc.car.structs import car
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL, Priority, config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.simple_kalman import KF1D
-from openpilot.whiskers import features
+from openpilot.whiskers import camera_objects, features
 from openpilot.whiskers.second_witness import SecondWitness
 
 
@@ -304,12 +305,14 @@ def main() -> None:
   sm = messaging.SubMaster(['modelV2', 'carState', 'radarTracks'], poll='modelV2')
   pm = messaging.PubMaster(['radarState'])
 
+  # WhiskersPilot: the car's own camera is only for camera_slowdown.py in plannerd then, and the lead stays the driving model's
+  not_ours, no_tracks = has_camera_objects(CP) and camera_objects.only_for_slowdown(params), car.RadarData()
   RD = RadarD(CP.radarDelay, second_witness=features.on(params, "WhiskersSecondWitness"))
 
   while 1:
     sm.update()
 
-    RD.update(sm, sm['radarTracks'])
+    RD.update(sm, no_tracks if not_ours else sm['radarTracks'])
     RD.publish(pm)
 
 

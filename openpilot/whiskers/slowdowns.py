@@ -16,6 +16,7 @@ from openpilot.whiskers.early_slowdown import EarlySlowdownSource
 from openpilot.whiskers.learned_road import LearnedCurves, LearnedStops
 from openpilot.whiskers.map_curves import MapCurves
 from openpilot.whiskers.seen_stops import SeenStops
+from openpilot.whiskers.camera_slowdown import CameraSlowdown
 from openpilot.whiskers.unanswered_stop import UnansweredStop
 
 # what plannerd has to receive for them, and may go without
@@ -44,6 +45,7 @@ SOURCES: tuple[tuple[str, str, type[Source]], ...] = (  # the setting, the field
   ("WhiskersLearnedCurves", "learnedCurve", LearnedCurves),
   ("WhiskersLearnedStops", "learnedStop", LearnedStops),
   ("WhiskersSeenStops", "seenStop", SeenStops),
+  ("WhiskersCameraSlowdown", "cameraSlowdown", CameraSlowdown),
 )
 
 
