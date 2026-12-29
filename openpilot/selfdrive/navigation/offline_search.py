@@ -3,13 +3,18 @@
 It looks through the address points of the details files (map_details.py), which are only as complete as OpenStreetMap: many US houses
 are not in it, and businesses aren't searched at all. It forgives abbreviations, a missing street type, city or state, and a letter or
 two. geocode.py calls search(); nothing here uses the network.
+
+Whole roads have no address point at all, and then neither the houses nor the road can be found that way. roads_near() offers the road itself.
 """
 from __future__ import annotations
 
 import difflib
+import math
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
+
+import numpy as np
 
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation import address
@@ -19,6 +24,9 @@ from openpilot.selfdrive.navigation.tile_sources import media_dir
 MAX_RESULTS = 8
 MAX_STREETS = 300      # of the best matching street names that are looked at
 DIRECTIONS = {'n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'}
+ROADS_WITHIN = 25.0    # km, for a road without a known house
+MAX_ROADS = 2
+TOWN_WITHIN = 3.0      # km, the closest address says which town a road is in
 COMMON = address.SUFFIXES | DIRECTIONS  # words that don't tell one street from another
 ALIASES = {'jr': 'junior', 'junior': 'jr', 'sr': 'senior', 'senior': 'sr'}
 
@@ -116,6 +124,70 @@ def search_file(db: sqlite3.Connection, asked: address.Asked) -> list[Found]:
       where = ', '.join(x for x in (city, ' '.join(x for x in (state, postcode) if x)) if x)
       found.append(Found(line, where, latitude * md.COORDINATE, longitude * md.COORDINATE, score, why))
   return found
+
+
+def roads_near(query: str, near: tuple[float, float], folder: Path | None = None) -> list[Found]:
+  """Roads by that name around near = (latitude, longitude), closest first: the middle of each. For when no house on them is known.
+
+  If more was typed than the road, it has to be the town, as far as the map knows that."""
+  asked = address.parse(query)
+  typed = set(asked.words)
+  if not typed - COMMON:
+    return []
+  latitude, longitude = near
+  east = math.cos(math.radians(latitude))
+  rows = round(ROADS_WITHIN / 111.2 / md.CELL)
+  columns = round(ROADS_WITHIN / 111.2 / east / md.CELL)
+  best: dict[tuple[str, str], tuple[int, bool, float, str, str, float, float]] = {}
+  for path in md.files_in(folder if folder is not None else media_dir()):
+    try:
+      details = md.MapDetails(path)
+      try:
+        names: dict[int, tuple[str, ...]] = {}  # the roads whose own words were all typed
+        for key, name in details.db.execute("SELECT id, name FROM name WHERE " + " OR ".join(["name LIKE ?"] * len(typed - COMMON)),
+                                            [f"%{word}%" for word in typed - COMMON]):
+          words = address.words(name or '')
+          if set(words) - COMMON and set(words) <= typed:
+            names[key] = tuple(words)
+        if not names:
+          continue
+        found: dict[int, int] = {}
+        for row in range(-rows, rows + 1):
+          first = md.cell_of(latitude + row * md.CELL, longitude - columns * md.CELL)
+          found.update((edge, key) for edge, key in details.db.execute(
+            "SELECT edge.id, edge.name FROM cell JOIN edge ON edge.id = cell.edge WHERE cell BETWEEN ? AND ?", (first, first + 2 * columns)) if key in names)
+        if not found:
+          continue
+        reach = (ROADS_WITHIN + TOWN_WITHIN) / 111.2
+        houses = np.array(details.db.execute("SELECT lat, lon, place FROM address WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?", tuple(
+          round(x / md.COORDINATE) for x in (latitude - reach, latitude + reach, longitude - reach / east, longitude + reach / east))).fetchall(),
+          dtype=float).reshape(-1, 3)
+        for edge, key in found.items():
+          middle = details._edge(edge).points
+          lon, lat = middle[len(middle) // 2]
+          away = math.hypot((lat - latitude) * 111.2, (lon - longitude) * 111.2 * east)
+          if away >= ROADS_WITHIN:
+            continue
+          town, where = '', ''
+          if len(houses):
+            apart = np.hypot(houses[:, 0] * md.COORDINATE - lat, (houses[:, 1] * md.COORDINATE - lon) * east) * 111.2
+            if apart.min() < TOWN_WITHIN:
+              town, state = details.db.execute("SELECT city, state FROM place WHERE id = ?", (int(houses[apart.argmin(), 2]),)).fetchone()
+              where = ', '.join(x for x in (town, state) if x)
+          more = typed - set(names[key])
+          if more and town and not any(alike(w, t) for w in more for t in address.words(town)):
+            continue  # a road of that name in another town
+          name = details.db.execute("SELECT name FROM name WHERE id = ?", (key,)).fetchone()[0]
+          place = -len(names[key]), bool(more) and not town, away, name, where, float(lat), float(lon)
+          index = ' '.join(names[key]), town
+          best[index] = min(best.get(index, place), place)
+      finally:
+        details.close()
+    except Exception:
+      cloudlog.exception(f"offline search: unreadable map details {path.name}")
+  note = f"the map has the road, but no number {asked.number}" if asked.number else ''
+  return [Found(name, where, lat, lon, 0.0, note + ("; it doesn't say in which town" if unknown and note else ''))
+          for _, unknown, _, name, where, lat, lon in sorted(best.values())[:MAX_ROADS]]
 
 
 def search(query: str, near: tuple[float, float] | None = None, folder: Path | None = None) -> list[Found]:

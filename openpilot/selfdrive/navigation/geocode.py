@@ -216,6 +216,25 @@ def _offline(query: str, near, params: Params) -> list[Place]:
   return [Place(f.name, f.details, f.latitude, f.longitude, note=f"Closest match: {f.note}" if f.note else '') for f in found]
 
 
+def _with_roads(query: str, near, params: Params, places: list[Place]) -> list[Place]:
+  """WhiskersPilot: nobody knows the house. If a road by that name is near, offer it first, unless one of the places is on it already."""
+  if near is None or not address.parse(query).number or (places and not places[0].note):
+    return places
+  try:
+    if not features.on(params, "WhiskersOfflineSearch"):
+      return places
+    roads = offline_search.roads_near(query, near)
+  except Exception:
+    cloudlog.exception("offline search for a road failed")
+    return places
+
+  def on_it(place: Place, road: offline_search.Found) -> bool:
+    away = np.linalg.norm(local_meters((place.longitude, place.latitude), (road.longitude, road.latitude)))
+    return bool(away < 3000.0 and set(address.words(road.name)) <= set(address.words(place.name)))
+  roads = [road for road in roads if not any(on_it(place, road) for place in places)]
+  return ([Place(road.name, road.details, road.latitude, road.longitude, note=f"Closest match: {road.note}") for road in roads] + places)[:MAX_RESULTS]
+
+
 def search(query: str, near: tuple[float, float] | None = None, params: Params | None = None) -> list[Place]:
   """Places matching a query, biased to near = (latitude, longitude). Raises GeocodeError if every provider fails.
 
@@ -230,7 +249,7 @@ def search(query: str, near: tuple[float, float] | None = None, params: Params |
     try:
       ranked = _ask(query, _providers(near, params))
     except GeocodeError:
-      ranked, places = [], _offline(query, near, params)  # no connection: what the map on the device knows
+      ranked, places = [], _with_roads(query, near, params, _offline(query, near, params))  # no connection: what the map on the device knows
       if not places:
         raise
     else:
@@ -246,6 +265,7 @@ def search(query: str, near: tuple[float, float] | None = None, params: Params |
         places[0].note = ranked[0][0].note
       if not places:
         places = _offline(query, near, params)
+      places = _with_roads(query, near, params, places)
   if near is not None:
     for p in places:
       p.distance = float(np.linalg.norm(local_meters((p.longitude, p.latitude), (near[1], near[0]))))

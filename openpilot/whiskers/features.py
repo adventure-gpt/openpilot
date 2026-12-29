@@ -251,6 +251,9 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersRoadConditions", Place.NAVIGATION, tr_noop("Roadwork and Weather"), tr_noop(
     "Shows roadwork and severe weather on the way. Your rough position goes to the National Weather Service, and the roadwork list comes from your " +
     "state's public feed.")),
+  Feature("WhiskersCancelButtonRoute", Place.NAVIGATION, tr_noop("Hold Cancel to End the Route"), tr_noop(
+    "Hold the cruise control's cancel button on the steering wheel for 5 seconds to end navigation. A short press only cancels cruise, as always. " +
+    "Holding it cancels cruise too."), default=True),
   Feature("WhiskersUsualRoutes", Place.NAVIGATION, tr_noop("Prefer Roads You Really Take"), tr_noop(
     "Uses your own recorded way to a place you often drive to, instead of the router's. The routes stay on your devices.")),
   Feature("WhiskersRoadMemory", Place.NAVIGATION, tr_noop("Learn the Roads You Drive"), tr_noop(
