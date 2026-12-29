@@ -374,10 +374,11 @@ class PlannerApproach:
     CS, model, radar = sm['carState'], sm['modelV2'], sm['radarState']
     v = CS.vEgo
     self._map(sm, v)
+    x, speeds, yaw_rates = v * T, np.full(len(T), v), np.zeros(len(T))  # without a plan only the car ahead counts
     if len(model.position.x) == len(model.velocity.x) == len(model.orientationRate.z) == len(T):
-      x, speeds, yaw_rates = np.array(model.position.x), np.array(model.velocity.x), np.array(model.orientationRate.z)
-    else:  # no plan: only the car ahead counts
-      x, speeds, yaw_rates = v * T, np.full(len(T), v), np.zeros(len(T))
+      plan = np.array([model.position.x, model.velocity.x, model.orientationRate.z])
+      if np.isfinite(plan).all():
+        x, speeds, yaw_rates = plan
     turn = math.inf
     if 'navInstruction' in getattr(sm, 'data', {}) and sm.alive['navInstruction'] and sm.valid['navInstruction']:
       turn = sm['navInstruction'].maneuverDistance
