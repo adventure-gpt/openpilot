@@ -242,6 +242,7 @@ struct WhiskersMapInfo @0xcb9fd56c7057593a {
   onRoute @5 :Bool;              # distances are along the active route
   roadName @6 :Text;
   source @7 :Text;               # the map file, for the log
+  reach @8 :Float32;             # m of road ahead that this is about. No curve within it means straight, beyond it the map doesn't say
 
   struct Stop {
     distance @0 :Float32;        # m to where the car has to stand, negative once it is past

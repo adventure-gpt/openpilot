@@ -294,6 +294,7 @@ class Builder:
 
   def write_controls(self, db, inside: dict[int, list], at_node: dict[int, list[Segment]]) -> int:
     rows: dict[tuple[int, int, int], int] = {}
+    all_way: set[tuple[int, int, int]] = set()  # signs that say that all roads of their intersection have one
 
     def put(segment: Segment, position: float, kind: int, facing: int) -> None:
       if segment.flags & md.ONE_WAY:
@@ -301,6 +302,8 @@ class Builder:
       if facing & (md.FORWARD | md.BACKWARD):
         key = (segment.id, round(min(max(position, 0.0), segment.length) * 10), kind)
         rows[key] = rows.get(key, 0) | facing
+        if kind == md.STOP and tags.get("stop") == "all":
+          all_way.add(key)
 
     for node, tags in self.controls.items():
       kind = md.RAILROAD if tags.get("railway") == "level_crossing" else CONTROLS[tags["highway"]]
@@ -331,6 +334,7 @@ class Builder:
           position = segment.length if segment.b == node else 0.0
           put(segment, position, kind, self.facing_inside(segment, position, kind, tagged, at_node))
     approaches = Approaches(at_node, rows)
+    approaches.add_all_way(all_way)
     approaches.add_signs(self.signs, self.places)
     approaches.add_expected()
     db.executemany("INSERT INTO control VALUES (?, ?, ?, ?)", [(*key, facing) for key, facing in rows.items()])
@@ -472,14 +476,29 @@ class Approaches:
     segment = leg.segment
     line = min(to_line(leg, self.legs(segment.a if leg.at_a else segment.b), kind), segment.length)
     position = line if leg.at_a else segment.length - line
-    self.put(segment.id, round(position * 10), kind, leg.towards | (leg.towards << 2 if basis == md.PUBLISHED else 0) | basis)
+    self.put(segment.id, round(position * 10), kind, leg.towards | (0 if basis & md.EXPECTED else leg.towards << 2) | basis)
 
   def put(self, segment: int, position: int, kind: int, facing: int) -> None:
-    if (segment, position, kind) in self.rows:
+    while (segment, position, kind) in self.rows:
       # one row says it for both directions: a basis is only kept when it is that of all of them, and "seen by somebody" beats "expected"
       position += 1
     self.rows[(segment, position, kind)] = facing
     self.on.setdefault(segment, []).append((position, kind, facing))
+
+  # *** all-way stops ***
+
+  def add_all_way(self, signs: set[tuple[int, int, int]]) -> None:
+    """A stop sign that is mapped on one road, and as one of an all-way stop, says that the others have one as well."""
+    if not signs:
+      return
+    found = []
+    for node, segments in self.at_node.items():
+      roads = self.roads(self.legs(node)) if len(segments) >= 3 else []
+      if len(roads) >= 3 and any(c[:3] in signs for leg in roads if leg.arrives for c in self.controls(leg)):
+        found += [leg for leg in roads if leg.arrives and not any(kind in (md.STOP, md.SIGNAL) and sure for *_, kind, sure in self.controls(leg))]
+    for leg in found:
+      self.drop(leg, self.controls(leg), (md.STOP,))
+      self.add(leg, md.STOP, md.MAPPED)
 
   # *** published lists ***
 
@@ -623,6 +642,8 @@ class Approaches:
     what, rank = shape
     if signal:
       return None if self.after_signal(own) else md.SIGNAL
+    if own.segment.flags & md.ROUNDABOUT:
+      return None  # who is in the circle goes first
     if what == "circle":
       return md.YIELD
     link, smaller = own.segment.flags & md.LINK, own.segment.rank < rank

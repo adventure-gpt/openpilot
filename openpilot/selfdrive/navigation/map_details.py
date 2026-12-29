@@ -31,9 +31,9 @@ ROUNDABOUT = 4
 STOP, SIGNAL, YIELD, RAILROAD = range(4)
 KINDS = ("stopSign", "signal", "yield", "railroad")
 
-# how much there is to a control, in the order of WhiskersMapInfo.Basis. The lowest is the best
-MAPPED, LISTED, GUESSED = range(3)
-BASES = ("mapped", "published", "expected")
+# how it is known that a control is there, in the order of WhiskersMapInfo.Basis
+MAPPED, LISTED, GUESSED, LEARNED = range(4)
+BASES = ("mapped", "published", "expected", "learned")
 
 # which way a control faces: forward is from node a to node b
 FORWARD, BACKWARD = 1, 2
