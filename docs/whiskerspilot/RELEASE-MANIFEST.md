@@ -17,7 +17,7 @@ are as they were, updates held. `device.py rollback` brings `fb8da624c`.
 Those two are on the car's own map since 19:34 UTC. Others that are missing can still be rolled.
 
 **Red: stop signs that the map does have,** found by reading and calculating on 2026-12-29, all in this version. A stop sign that the map only expects can be rolled at about 5 mph if a certain one is farther on; it
-happened on a drive (`0000000c`, 1:10). If the map drops out for 2 to 3 s just before a sign that the driving model doesn't see, the car goes over the line at 4 to 16 mph. A car that crosses in front can
+happened on a drive (`0000000c`, 1:10). If the map drops out for 2 to 3 s just before a sign that the driving model doesn't see, the car goes over the line at 13 to 23 mph, coming at 30. A car that crosses in front can
 cancel the stop, and the car may drive off by itself. **Be ready to brake at every stop sign.** Fixes are being made on `whiskerspilot-longfix`.
 
 **Red: braking for nothing.** The audit counts 13 times in 70 minutes with WhiskersPilot on, over the five drives of 2026-12-29: 1 in 5.4 minutes, the limit is 1 in 30. The first drive's 0 in 7.6 minutes, below, was too little to judge by.
