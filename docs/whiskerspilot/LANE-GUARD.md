@@ -83,6 +83,68 @@ on the 3X, with nothing blocked by panda.
 
 What none of this can show: how a real tire and a real driver answer, and how traffic does.
 
+## Roads without lines
+
+Settings, Whiskers, Driving, **Keep Right Without Lines**. On by default. Only for the Sonata. **Tested on recordings and in simulators, never yet on the road.**
+
+On 2026-12-29 the operator drove with Stay Between the Lines and found that on two-way roads without lane lines the car drives down the middle. It does. On that drive, 55
+seconds without lines and with nobody touching the wheel: a road 7.2 m wide, 1.70 m free at the right, and the car's left side over the road's middle 48% of the time. On that
+drive's painted roads of the same width it kept 1.13 to 1.46 m from the edge. Stay Between the Lines did nothing, as built: it knows lines and edges, but not the middle of a road.
+
+**What it does** (`openpilot/whiskers/keep_right.py`): it adds a little steering to the right until the car's right side is about 65% of the way out in the right half of the road:
+1.1 m from the edge on a 7 m road, never aiming closer than 0.8 m or farther than 1.4 m.
+
+- **Only without lines.** With a line that the model is 45% sure of, at either side, it adds nothing at all.
+- **Only on a road it can measure:** both edges seen well enough for two seconds, 4.6 to 10.5 m apart, in full from 5.4 to 9 m.
+- **At most 0.3 m/s²**, half of what Stay Between the Lines may use. The model pulls back to its own place, so that moves the car about a meter at the very most.
+- **Not into right curves,** 200 m or tighter. There the model drives closer to the edge by itself, and reports that edge up to a meter farther out than it is.
+- **Away from the edge** it steers from 0.8 m on, as the model sees it.
+- **It gives way** for 6 seconds when the model's path goes around something: away from the right edge and toward the left one. The model doesn't say what stands at the side.
+- **You come first:** gone when you steer, signal or change lanes, back a second later, ten seconds after you steered to the left. Also not next to a car in the right blind spot,
+  in turns at junctions, on a road that the map calls one-way (only known with the lane changes on the signal), below 9 mph and above 49.
+- openpilot's and panda's limits come after it and are unchanged. If it fails, it is off for that drive. `whiskersKeepRight` in the log says what it saw and did.
+
+**Why it is weak, and stops at about the right place instead of steering until the picture is right.** The driving model hardly notices that the car has moved over on such a
+road. With the recorded video shifted by a known distance, painted lines move with it one to one, but the model's right edge shows only a third of it. Steering until the edges
+are where they belong therefore ended with the car half off the road in the simulation. That was the first version.
+
+**On three recorded drives, 170 seconds of roads without lines,** the real model steering again from the video:
+
+| | Off | On | On, if the right edge is really 0.6 m closer |
+|---|---|---|---|
+| Left side over the road's middle | 53% of the time | 31% | 28% |
+| The same without the tight curves (111 s) | 58% | 23% | 20% |
+| The road of the complaint, up to its stop sign | 76% | 29% | 24% |
+| Room at the right: usual, and least | 1.66 m, 0.57 m | 1.45 m, 0.58 m | 1.33 m, 0.27 m |
+| Sideways jerk (95%) | 1.83 m/s³ | 1.99 m/s³ | 2.09 m/s³ |
+
+With the route model it helps as well, but less on the road of the complaint: 88% to 63% there, 67% to 11% on another one. A car that steers later than this one (0.45 s and a
+slower wheel) ends up at the same place and doesn't swing. The model's wish to brake for that stop sign changes by 0.1 m/s² at most, measured with the version before the last.
+
+**Not solved:** curves tighter than 160 m (45% with and without it) and forks. In tight left curves the model cuts over the middle, by up to 2.2 m at a fork. Steer there.
+
+**Roads with lines** on four drives, 2,736 seconds: it never steered, 0.00 s.
+
+**Made-up roads without lines,** the real model, least room between the car and what stands there:
+
+| | Off | On |
+|---|---|---|
+| Parked car, 0.4 or 0.8 m in the road | 2.04 m, 2.01 m | 2.04 m, 2.01 m |
+| Parked car in a left curve, 150 m and 80 m | 2.26 m, 2.83 m | 2.27 m, 2.68 m |
+| Cyclist 0.5 m in the road | 1.59 m | 1.55 m |
+| Cyclist at the edge | 1.49 m | 1.40 m |
+| Cyclist in a left curve | 1.71 m | 1.36 m |
+| Person walking 0.5 m in the road | 1.51 m | 1.51 m |
+| **Person walking right at the edge, going, coming** | 1.29 m, 1.51 m | **0.84 m, 0.86 m** |
+| Oncoming car | 1.57 m | 1.59 m |
+
+The model doesn't move over for a person who walks right at the edge, so a car that drives farther right passes them closer. On painted roads it passes them with 0.15 to 0.70 m.
+**Look out at the right, and steer around people.**
+
+**Every process in the simulator** (`sim_drive.py unmarked`): a drawn road, 7 m wide, with bends of 200 m both ways, 45 seconds. The car came to 0.50 m from the right edge at the
+least, and 0.77 m in the last ten seconds. Without it 0.55 m and 0.78 m: on this road the model drives far right by itself. The first version came to 0.24 m, in the right bend. The
+run fails under 0.40 m. panda blocked nothing.
+
 ## Turns at corners
 
 A turn at a junction has no lines to stay between: the model gives the inner line a probability of about zero there. So this doesn't help, and neither would anything else
