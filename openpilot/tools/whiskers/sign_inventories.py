@@ -26,7 +26,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-USER_AGENT = "WhiskersPilot/0.1 (openpilot fork; github.com/adventure-gpt/openpilot)"
+USER_AGENT = "WhiskersPilot/0.1"
 TRIES = 4
 AT_ONCE = 6
 COMPASS = {name: i * 22.5 for i, name in enumerate("N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW".split())}
