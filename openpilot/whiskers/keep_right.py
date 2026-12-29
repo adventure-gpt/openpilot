@@ -8,7 +8,7 @@ adds a little to the model's steering, by the road's edges as the model reports 
 * It is weak: at most 0.3 m/s^2, a third of what the wheel feels in an ordinary curve. That can't take the car much farther than a meter from where the
   model alone would drive, also if the edges are wrong.
 * It lets go for the driver, for a turn signal, next to a car in the right blind spot, in turns at junctions, on a one-way road if the map says so, and
-  when the model's path goes around something.
+  when the model's path goes around something. It doesn't push into right curves.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ HALF_WIDTH = 0.93           # m, half of the Sonata, without its mirrors
 
 # where the car belongs: its right side this far from the road's right edge
 ROOM_SHARE = 0.65           # of what the right half of the road leaves beside the car
-GAP = (0.6, 1.4)            # m, at least and at most
+GAP = (0.8, 1.4)            # m, at least and at most: people walk and ride there
 
 # when it is a road without lines
 NO_LINE = (0.3, 0.45)       # how sure the model is of the surer line beside the car: from no line to a line
@@ -55,22 +55,28 @@ WIDEN = 0.1                 # ...and m/s after that: the mouth of a driveway or 
 # should be would go on past the place. This much for each meter that is missing at first ends up there, and can't end up far beyond.
 GAIN = 0.3                  # 1/s^2
 MOST_OFF = 1.0              # m
-TOO_CLOSE = 0.5             # m beside the right edge: here it steers back
+TOO_CLOSE = 0.8             # m beside the right edge, as the model sees it, which is often too far out: closer than this it steers back
 MAX_JERK = 0.3              # m/s^3
 SPEED = (4.0, 6.0, 18.0, 22.0)  # m/s
 CURVATURE = (0.035, 0.05)   # 1/m, turns at junctions
+# 1/m, now or in the next AHEAD seconds. In right curves the model drives closer to the right edge by itself, and reports that edge up to a meter farther out
+# than it is (measured on a drawn road with a radius of 200 m), so there is no push toward it
+RIGHT_CURVE = (0.002, 0.005)
 HANDS_OFF = 1.0             # seconds after the driver has steered...
 AFTER_LEFT = 10.0           # ...and to the left: they want more room at the right than this keeps
 RISE, FALL = 1.5, 0.5       # seconds
 
 # The model reports no parked car, cyclist or person beside the road, but its path goes around them: away from the right edge and toward the left one.
-# Then this lets go. Part of such a way back is the model's answer to being steered over, and doesn't count
-AROUND = 0.25               # m, within...
+# Then this lets go. Little of that is the model's answer to being steered over: about 0.1 m, and up to 0.4 m now and then, with the full push and the car a
+# meter from where the model alone would drive
+AROUND = 0.3                # m, within...
 AHEAD = 3.0                 # seconds
-CUT = 1.0                   # of how far the road bends to the left in that time: the model cuts such curves, over the middle of the road, and that isn't it
-OWN = 2.0                   # m for each m/s^2 that this steers
+CUT = 0.15                  # of how far the road bends to the left in that time: the model cuts such curves over the middle of the road by about that much
+OWN = 0.5                   # m for each m/s^2 that this steers: that answer
 AROUND_LAG = 0.5            # seconds
-GIVE_WAY = 6.0              # seconds after that
+GIVE_WAY = 6.0              # seconds after that...
+BEND = 1.0                  # ...unless both edges have since turned out to go this many m to the left, and the path no farther: it was a curve, which the
+IN_A_BEND = 1.5             # path knew before the edges did. Then it is these seconds
 
 WITHIN = np.array((0.16, 0.5, 0.84))  # where an ordinary spread begins, its middle, and where it ends
 
@@ -129,13 +135,14 @@ def median(values) -> float:
   return (values[n // 2] + values[(n - 1) // 2]) / 2
 
 
-def going_around(model) -> float:
-  """How far the model's path goes from the right edge toward the left one, without cutting a curve. Where only one of them comes or goes, it is the road
-  that changes."""
+def going_around(model) -> tuple[float, float]:
+  """How far the model's path goes from the right edge toward the left one, without cutting a curve, and how far the road bends to the left. Where only one
+  of the edges comes or goes, it is the road that changes."""
   path, (left, right) = model.position, model.roadEdges
   x, y = np.interp(AHEAD, path.t, path.x), np.interp(AHEAD, path.t, path.y)
   bend_right, bend_left = np.interp(x, right.x, right.y) - right.y[0], np.interp(x, left.x, left.y) - left.y[0]
-  return float(min(bend_right, bend_left) - y - CUT * max(-max(bend_right, bend_left), 0.0))
+  bend = max(-max(bend_right, bend_left), 0.0)
+  return float(min(bend_right, bend_left) - y - CUT * bend), float(bend)
 
 
 class KeepRight:
@@ -173,8 +180,8 @@ class KeepRight:
       if self.edges.points.shape[1]:
         self.reset()
       return 0.0
-    around = going_around(model)
-    if not math.isfinite(around):
+    around, bend = going_around(model)
+    if not (math.isfinite(around) and math.isfinite(bend)):
       self.reset()
       return 0.0
     self.edges.move(v_ego * DT_MDL, v_ego * curvature * DT_MDL)
@@ -194,7 +201,10 @@ class KeepRight:
       self.right = min(self.right + step, right)
       self.gap = min(max(ROOM_SHARE * (self.width / 2 - 2 * HALF_WIDTH), GAP[0]), GAP[1])
       self.room = room = right - HALF_WIDTH
-      push = GAIN * min(max(max(room - self.gap, 0.0) + min(room - TOO_CLOSE, 0.0), -MOST_OFF), MOST_OFF)
+      path = model.position
+      bend_right = max(model.action.desiredCurvature, float(np.interp(AHEAD, path.t, model.orientation.z)) / max(v_ego * AHEAD, 1.0))
+      missing = max(room - self.gap, 0.0) * float(np.interp(bend_right, RIGHT_CURVE, (1, 0)))
+      push = GAIN * min(max(missing + min(room - TOO_CLOSE, 0.0), -MOST_OFF), MOST_OFF)
       share = float(np.interp(median(right_spreads), SPREAD[0], (1, 0)) * np.interp(median(left_spreads), SPREAD[1], (1, 0)) *
                     np.interp(self.width, ROAD_WIDTH, (0, 1, 1, 0)))
     else:
@@ -203,6 +213,8 @@ class KeepRight:
     use = self.share * self.unmarked * float(np.interp(v_ego, SPEED, (0, 1, 1, 0)) * np.interp(abs(model.action.desiredCurvature), CURVATURE, (1, 0)))
     self.around += (around - self.around) * DT_MDL / AROUND_LAG
     self.yielding = GIVE_WAY if self.around - OWN * self.accel > AROUND else max(self.yielding - DT_MDL, 0.0)
+    if bend > BEND and around < 0:
+      self.yielding = min(self.yielding, IN_A_BEND)
     self.wanted = push * use if not self.wait and not self.yielding and math.isfinite(push * use) else 0.0
     step = MAX_JERK * DT_MDL * (1.0 if hands_off else 4.0)
     self.accel += min(max(self.wanted - self.accel, -step), step)
