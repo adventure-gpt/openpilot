@@ -33,6 +33,15 @@ VARIANTS = {
   "true sight": {"sight": "true"},
   "car's camera": {"sight": "eye"},
   "no brake lag": {"lag": False},
+  # which part of what the Sonata's camera says makes the difference
+  "camera's distance": {"sight": "eye", "parts": "d"},
+  "camera's speed": {"sight": "eye", "parts": "v"},
+  "camera's braking": {"sight": "eye", "parts": "a"},
+  "camera's speed and braking": {"sight": "eye", "parts": "va"},
+  "2 m shorter": {"shorter": 2.0},
+  # the 3X alone, with the other car's braking taken from how its speed changes, as radard does with a radar. An experiment
+  "3X, braking from speed": {"own": True},
+  "3X, the harder of both": {"own": True, "harder": True},
   "without the model": {"model": False},
   "Aggressive": {"mood": 0},
   "Standard": {"mood": 1},
@@ -139,7 +148,7 @@ def drive(c, CP, V):
   good = np.flatnonzero(np.isfinite(extra))
   extra = np.interp(np.arange(n), good, extra[good]) if len(good) else np.zeros(n)
   extra = np.convolve(np.pad(extra, 20, mode="edge"), np.ones(41) / 41, "valid")
-  eye = filtered(c["eye_v"])
+  eye, own = filtered(c["eye_v"]), filtered(np.where(c["r1_on"] > 0.5, c["r1_v"], np.nan))
   rule = Foresight(**V["rule"]) if "rule" in V else None
   place = c["dist"] + c["true_d"]
   S, v, a = c["dist"][0], c["v"][0], c["a"][0]
@@ -172,17 +181,17 @@ def drive(c, CP, V):
     one = rs.radarState.leadOne
     if c["r1_on"][i] > 0.5 and np.isfinite(gap):
       sight = V.get("sight", "seen")
+      # radard: the braking counts for 0.3 s without radar, 1.5 with
+      d, speed, brake, last = gap + (c["r1_d"][i] - c["true_d"][i]) - V.get("shorter", 0.0), c["r1_v"][i], c["r1_a"][i], V.get("tau", c["r1_tau"][i])
+      if "own" in V and np.isfinite(own[i, 1]) and not (V.get("harder") and own[i, 1] > brake):
+        brake, last = own[i, 1], own[i, 2]
       if sight == "eye" and np.isfinite(eye[i, 0]):
-        d, speed, brake, last = gap + (c["eye_d"][i] - c["true_d"][i]), eye[i, 0], eye[i, 1], eye[i, 2]
+        parts = V.get("parts", "dva")
+        d = gap + (c["eye_d"][i] - c["true_d"][i]) if "d" in parts else d
+        speed = eye[i, 0] if "v" in parts else speed
+        brake, last = (eye[i, 1], eye[i, 2]) if "a" in parts else (brake, last)
       elif sight == "true":
         d, speed, brake, last = gap, c["true_v"][i], c["true_a"][i], 1.5
-      else:
-        d, speed, brake, last = (
-          gap + (c["r1_d"][i] - c["true_d"][i]),
-          c["r1_v"][i],
-          c["r1_a"][i],
-          V.get("tau", c["r1_tau"][i]),
-        )  # radard: 0.3 s without radar, 1.5 with
       one.present, one.dRel, one.vLead, one.vLeadK, one.aLeadK, one.aLeadTau = True, max(float(d), 0.3), float(speed), float(speed), float(brake), float(last)
       one.vRel, one.modelProb = float(speed - v), float(c["r1_p"][i])
     cs, ks, ss, vp = (messaging.new_message(k) for k in ('carState', 'controlsState', 'selfdriveState', 'vehicleParameters'))

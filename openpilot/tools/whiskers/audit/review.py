@@ -208,7 +208,7 @@ def report(name, d, found, score, others, strips):
         ("s to contact", get("ttc")),
         ("end gap m", get("end_gap")),
         ("driver", yes("took_over")),
-        ("not seen", get("unseen")),
+        ("3X said less", get("unseen")),
         ("not asked", get("unasked")),
         ("not done", get("undone")),
         ("mood", get("mood")),

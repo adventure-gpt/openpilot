@@ -101,7 +101,7 @@ def behind_cars(d):
     took = bool(len(foot)) and d.on("long_on")[max(s + foot[0] - 10, 0)]
     if not took and d.auto[first : low + 1].mean() < 0.8:
       continue
-    upto = s + foot[0] if took else low
+    until = s + foot[0] if took else low
     # an attentive driver: one second after the car ahead began, then evenly to where we really were slowest
     k = min(first + 20, low - 1)
     fair = (d.v[k] ** 2 - d.v[low] ** 2) / (2 * max(d.dist[low] - d.dist[k], 1.0))
@@ -111,7 +111,7 @@ def behind_cars(d):
     ttc = np.where(rel > 0.5, d.true_d / np.maximum(rel, 0.01), 99.0)[s : low + 1]
     ttc = float(np.nanmin(ttc)) if np.isfinite(ttc).any() else 99.0
     # who was late: what was needed by the truth, by what the 3X saw, what was asked, what the brakes did. In m/s that were missing until the hardest moment
-    w = slice(first, max(min(at, upto), first + 1))
+    w = slice(first, max(min(at, until), first + 1))
     full = d.need[w] > 0.4
     unseen = float((np.clip(d.need[w] - d.need_seen[w], 0, 3) * full).sum() * DT)
     unasked = float((np.clip(np.minimum(d.need_seen[w], d.need[w]) + d.cmd_a[w], 0, 3) * full).sum() * DT)
@@ -139,19 +139,19 @@ def behind_cars(d):
     parts = sorted(
       (
         (unasked, "the planner asked for less than what it saw required"),
-        (unseen, "the 3X saw the car ahead braking later or less than it did"),
+        (unseen, "what the 3X said about the car ahead (speed, braking) asked for less than its real motion, known afterwards"),
         (undone, "the brakes gave less than was asked, as they need half a second"),
       ),
       reverse=True,
     )
     cause = "missing until the hardest moment: " + "; ".join(f"{x:.1f} m/s, as {text}" for x, text in parts if x > 0.4) if parts[0][0] > 0.4 else ""
     stop = "stop" if d.v[low] < 0.3 else "slowdown"
-    if took and d.need[max(upto - 5, 0)] > 0.5:
-      j = max(upto - 2, 0)
+    if took and d.need[max(until - 5, 0)] > 0.5:
+      j = max(until - 2, 0)
       out.append(
         fault(
           d,
-          upto,
+          until,
           low,
           "took over behind a car",
           f"the driver braked, up to {hardest:.1f} m/s²: {ahead(d, j)}, we {d.v[j] * MPH:.0f} mph; {d.need[j]:.1f} m/s² needed, {-d.cmd_a[j]:.1f} asked, done "
@@ -291,7 +291,7 @@ def stands(d):
             d,
             a + foot[0],
             b + 20,
-            "the driver had to start the car",
+            "the driver started the car",
             f"gas {abs(row['foot']):.1f} s {'after' if row['foot'] > 0 else 'before'} the car ahead had moved half a meter; the car had asked for "
             + f"{d.cmd_a[max(a + foot[0] - 1, 0)]:+.1f} m/s²",
             5,
@@ -711,7 +711,7 @@ SAME = {
   "late, hard stop behind a car": ("jerk", "brakes too hard for the car ahead"),
   "late, hard slowdown behind a car": ("jerk", "brakes too hard for the car ahead"),
   "brakes too hard for the car ahead": ("brakes for nothing",),
-  "the driver had to start the car": ("the driver gave gas",),
+  "the driver started the car": ("the driver gave gas",),
   "was rolling through a stop sign": ("the driver braked", "the driver braked to turn"),
   "driving off at a stop sign": ("the driver braked", "the driver braked to turn"),
 }
@@ -745,7 +745,7 @@ def score(d, found):
     "engaged_min": round(engaged, 1),
     "behind_car_min": round(behind, 1),
     "driver_brakes": count("the driver braked", "took over"),
-    "driver_gas": count("the driver gave gas", "the driver had to start"),
+    "driver_gas": count("the driver gave gas", "the driver started"),
     "driver_steers": count("the driver steered"),
     "stops_behind_cars": len(full),
     "stop_hardest_median": median(full, "hardest"),

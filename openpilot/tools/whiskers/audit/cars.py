@@ -87,7 +87,7 @@ def truth(d):
   v, a, x = (np.full(len(d.T), np.nan) for _ in range(3))
   for p, q in tracks(d):
     far, noise = steadier(d, p, q)
-    # neighbouring pictures are wrong together, so each counts for less than its own error says
+    # neighboring pictures are wrong together, so each counts for less than its own error says
     s = smoother(d.dist[p:q] + far, noise)
     x[p:q], v[p:q], a[p:q] = s[:, 0] - d.dist[p:q], np.maximum(s[:, 1], 0.0), s[:, 2]
   bad = doubted(d, v)

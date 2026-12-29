@@ -125,7 +125,7 @@ class TestReview(unittest.TestCase):
   def test_the_foot_that_starts_the_car(self):
     other = speeds(60, (0, 10), (10, 10), (20, 0), (40, 0), (46, 12), (60, 12))
     ours = speeds(60, (0, 10), (11, 10), (23, 0), (41.5, 0), (48, 12), (60, 12))
-    self.assertIn("the driver had to start the car", self.kinds(self.drive(ours, other, 26.0, gas=between(60, 41, 43))))
+    self.assertIn("the driver started the car", self.kinds(self.drive(ours, other, 26.0, gas=between(60, 41, 43))))
 
   def test_rolling_through_a_stop_sign(self):
     v = speeds(60, (0, 15), (20, 15), (30, 2), (31, 2.5), (32, 0), (40, 0), (50, 15), (60, 15))

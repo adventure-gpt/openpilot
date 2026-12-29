@@ -1,7 +1,7 @@
 # The review of every drive
 
-After each drive one command finds what went wrong, so that nobody has to remember it or put it into words. It reads the logs only. It installs nothing, sends nothing anywhere and
-doesn't touch the 3X.
+After each drive one command finds what went wrong, so that nobody has to remember it or put it into words. It reads the logs only. It installs nothing, sends nothing anywhere
+and doesn't touch the 3X.
 
 ```
 python openpilot/tools/whiskers/audit/review.py --new             # every drive on this computer that has no review yet
@@ -13,17 +13,17 @@ runs it uses two processes instead of six.
 
 ## What to do after a drive
 
-1. Get the logs (`device.py`, or the archive on D:). `AUDIT_DRIVES` says where to look: by default `~/whiskers-lab/drives` and `D:/WhiskersArchive`. A drive counts as complete when its
-   last minute is 10 minutes old.
-2. Run it with `--new`. The result is in `~/whiskers-lab/audit/reviews/DRIVE/`: `report.md`, `faults.json`, `score.json` and `pictures/`. **The folder is private** (road pictures, places
-   in the extracted logs) and never goes into the repository.
+1. Get the logs (`device.py`, or the archive on D:). `AUDIT_DRIVES` says where to look: by default `~/whiskers-lab/drives` and `D:/WhiskersArchive`. A drive counts as complete
+   when its last minute is 10 minutes old.
+2. Run it with `--new`. The result is in `~/whiskers-lab/audit/reviews/DRIVE/`: `report.md`, `faults.json`, `score.json` and `pictures/`. **The folder is private** (road
+   pictures, places in the extracted logs) and never goes into the repository.
 3. Read the two rankings at the top: what was most likely felt, and what was most dangerous. Then "Against earlier drives", which says what is worse than usual.
 4. Look at the pictures of the worst before calling something a fault. The finder can take a crossing car for one ahead.
 5. For late braking behind a car: which change would have helped? See "Which part was it" below. The log alone doesn't answer that.
 6. `--dream FILE` adds the worst to Dream Drive's `seeds/audit.json`. What others wrote there stays, and a second review adds nothing twice.
 
-Without a build of this tree it needs the message definitions of the version that drove, in `AUDIT_SCHEMA` (or the newest `~/whiskers-lab/audit/src_*`): `openpilot/cereal/*.capnp` and
-`car/car.capnp`.
+Without a build of this tree it needs the message definitions of the version that drove, in `AUDIT_SCHEMA` (or the newest `~/whiskers-lab/audit/src_*`):
+`openpilot/cereal/*.capnp` and `car/car.capnp`.
 
 ## What it looks for
 
@@ -43,14 +43,18 @@ Without a build of this tree it needs the message definitions of the version tha
 "Even" is the braking of a driver who begins one second after the car ahead and brakes evenly. The driver's own stops were the yardstick for what counts as rough: in all drives
 together they end with 0.9 m/s² (median) and 1.7 (one in ten).
 
-**The car ahead is measured twice.** The 3X's own idea of its speed can't show that this idea is wrong. So the place of that car over the last seconds is what counts, with the distance from the
-Sonata's own front camera where that sees it too (`second_eye.py` reads it from the recorded car messages; the installed version doesn't use it). Where both cameras contradict
-the result, the 3X went from one car to another, and the cameras are believed.
+**The car ahead is measured twice.** The 3X's own idea of its speed can't show that this idea is wrong. So the place of that car over the last seconds is what counts, with the
+distance from the Sonata's own front camera where that sees it too (`second_eye.py` reads it from the recorded car messages; the installed version doesn't use it). Where both
+cameras contradict the result, the 3X went from one car to another, and the cameras are believed.
+
+**This reference knows what came afterwards.** It is smoothed over the whole recording, so every camera looks late against it. "The 3X said less" in the table of slowdowns
+therefore proves nothing about the camera. Before blaming it, compare it with a second sensor at the same moment, and look at distance, speed and reported braking one by one. In
+drive 0000000d that changed the answer: the speed was right and the reported braking was late.
 
 ## Which part was it
 
-`leadloop.py` lets the build's own planner drive a simulated Sonata behind the car that was really there, and changes one thing at a time: perfect sight, the Sonata's own camera, no brake delay,
-another mood. It needs Linux and a built tree.
+`leadloop.py` lets the build's own planner drive a simulated Sonata behind the car that was really there, and changes one thing at a time: perfect sight, the Sonata's own camera,
+no brake delay, another mood. "camera's distance", "camera's speed" and "camera's braking" split up what a better sensor would bring. It needs Linux and a built tree.
 
 ```
 python -m openpilot.tools.whiskers.audit.lead_cases FULL EYE RLOG cases.npz 6:38-7:00 10:18-10:44
