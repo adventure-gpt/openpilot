@@ -10,10 +10,12 @@ Python 3.8 and the standard library; passkeys need python3-cryptography. cloud_d
 from __future__ import annotations
 
 import argparse
+import array
 import base64
 import gzip
 import hashlib
 import hmac
+import html
 import http.client
 import ipaddress
 import json
@@ -22,6 +24,7 @@ import re
 import secrets
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -31,17 +34,22 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 try:
-  from openpilot.tools.whiskers.cloud import media, passkey
+  from openpilot.tools.whiskers.cloud import cut, media, passkey
   from openpilot.tools.whiskers.cloud.account import FRESH, SESSION_LIFE, Account, Limiter
   from openpilot.tools.whiskers.cloud.desktop import KINDS, PASSED, Desktop, path_of
-  from openpilot.tools.whiskers.cloud.store import CHECK_EVERY, GB, Refused, Store, check_drive, now, read_json, tree_size
+  from openpilot.tools.whiskers.cloud.formats import Formats
+  from openpilot.tools.whiskers.cloud.shares import GONE, TOKEN, Shares, unnamed
+  from openpilot.tools.whiskers.cloud.store import CHECK_EVERY, GB, Refused, Store, check_drive, now, read_json, tree_size, write_json
   from openpilot.tools.whiskers.cloud.story import Stories
 except ImportError:  # on the server, where this folder is all there is
+  import cut  # ty: ignore[import-not-found]
   import media  # ty: ignore[import-not-found]
   import passkey  # ty: ignore[import-not-found]
   from account import FRESH, SESSION_LIFE, Account, Limiter  # ty: ignore[import-not-found]
   from desktop import KINDS, PASSED, Desktop, path_of  # ty: ignore[import-not-found]
-  from store import CHECK_EVERY, GB, Refused, Store, check_drive, now, read_json, tree_size  # ty: ignore[import-not-found]
+  from formats import Formats  # ty: ignore[import-not-found]
+  from shares import GONE, TOKEN, Shares, unnamed  # ty: ignore[import-not-found]
+  from store import CHECK_EVERY, GB, Refused, Store, check_drive, now, read_json, tree_size, write_json  # ty: ignore[import-not-found]
   from story import Stories  # ty: ignore[import-not-found]
 
 WEB = Path(__file__).with_name("web")
@@ -51,8 +59,12 @@ ASSET_KINDS = {".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2
 LOOKS = {"/style.css": ("style.css", STYLE), "/common.js": ("common.js", SCRIPT), "/sw.js": ("sw.js", SCRIPT),
          "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
          **{f"/assets/{p.name}": (f"assets/{p.name}", ASSET_KINDS[p.suffix]) for p in sorted((WEB / "assets").glob("*")) if p.suffix in ASSET_KINDS}}
-PAGES = {"/": ("index.html", HTML), "/app.js": ("app.js", SCRIPT), "/player.js": ("player.js", SCRIPT), **LOOKS}
-SIGN_IN_PAGES = {"/login": ("login.html", HTML), "/login.js": ("login.js", SCRIPT), **LOOKS}
+# what somebody who only has a link gets as well
+WATCHING = {f"/{name}": (name, SCRIPT) for name in ("kit.js", "feed.js", "share.js")}
+PAGES = {"/": ("index.html", HTML), **{f"/{name}": (name, SCRIPT) for name in ("app.js", "player.js", "formats.js", "editor.js", "links.js")},
+         **WATCHING, **LOOKS}
+SIGN_IN_PAGES = {"/login": ("login.html", HTML), "/login.js": ("login.js", SCRIPT), **WATCHING, **LOOKS}
+SHARE_PAGE = "share.html"
 COOKIE = "__Host-whiskers"  # browsers take this name only over HTTPS, for this very site
 PUBLIC_AT_ONCE = 64
 TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
@@ -62,6 +74,8 @@ CSP = "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; frame-s
 REPORT_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'"
 BODY_LIMIT = 8 * 1024 * 1024  # per request: a file comes in pieces
 FOR_EVER = "max-age=31536000, immutable"  # what has the file's size and place in its address
+SECRET_PART = re.compile(r"/s/[^/]+")
+NO_STORE = {"Cache-Control": "private, no-store"}  # of links: they have to end at once
 STRIP = 12  # pictures of a minute, for looking for a place: one every five seconds
 GENTLY: int = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)  # on Windows, where the archive is
 
@@ -101,7 +115,7 @@ def make_tokens(path: Path) -> dict:
 def web_version() -> str:
   """Changes with any of the pages' files. The service worker carries it, so that phones notice a new version."""
   digest = hashlib.sha256()
-  for file, _ in sorted({*PAGES.values(), *SIGN_IN_PAGES.values()}):
+  for file, _ in sorted({*PAGES.values(), *SIGN_IN_PAGES.values(), (SHARE_PAGE, HTML)}):
     digest.update((WEB / file).read_bytes())
   return digest.hexdigest()[:12]
 
@@ -169,6 +183,25 @@ class Videos:
                        f"fps=1/{60 // STRIP}:round=up:start_time=0,scale=160:100,format=yuvj420p,tile={STRIP}x1",
                        "-frames:v", "1", "-q:v", "6", "-f", "image2", "-update", "1"])
 
+  def wave(self, drive: str, minute: str) -> dict:
+    """How loud each tenth of a second of a minute is, from 0 to 100. sound says whether anything was recorded at all, even silence."""
+    source, target = self.store.file(drive, f"{minute}/qcamera.ts"), self.store.cache / drive / "wave" / f"{minute}.json"
+    known = read_json(target, {})
+    if not known:
+      try:
+        heard = bool(media.index_ts(source)["sound"])
+      except (media.Bad, OSError, IndexError, struct.error):
+        heard = False
+      loud: list = []
+      if heard:
+        plain = self._make(target.with_suffix(".pcm"), ["-i", str(source), "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le"])
+        values = array.array("h", plain.read_bytes()[:2 * 8000 * 600])
+        plain.unlink()
+        loud = [round(100 * max(map(abs, values[i:i + 800])) / 32768) for i in range(0, len(values), 800)]
+      known = {"sound": heard, "loud": loud}
+      write_json(target, known)
+    return known
+
 
 def summary(store: Store, drive: str) -> dict:
   meta = store.meta(drive)
@@ -200,7 +233,8 @@ class Handler(BaseHTTPRequestHandler):
 
   def log_message(self, format, *args):  # noqa: A002
     if not self.app.quiet:
-      sys.stderr.write(f"{self.client()} {self.command} {ascii(urlsplit(self.path).path)[1:-1]} {args[1] if len(args) > 1 else ''}\n")  # no query: tokens
+      path = SECRET_PART.sub("/s/...", urlsplit(self.path).path)  # and no query: both can have what opens something
+      sys.stderr.write(f"{self.client()} {self.command} {ascii(path)[1:-1]} {SECRET_PART.sub('/s/...', str(args[1])) if len(args) > 1 else ''}\n")
 
   def client(self) -> str:
     return str(self.client_address[0])
@@ -370,6 +404,10 @@ class Handler(BaseHTTPRequestHandler):
       # the link for a new phone: it becomes a cookie, so that the token isn't left in the address bar
       cookie = f"whiskers={self.app.cookie}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"
       return self.reply(303, headers={"Location": "/", "Set-Cookie": cookie})
+    if method == "GET" and (path in WATCHING or path in LOOKS):
+      return self.send_page(LOOKS.get(path) or WATCHING[path])
+    if path.startswith("/s/"):
+      return self.share_request(method, path, query)
     role = self.role()
     if role is None:
       self.close_connection = True
@@ -516,8 +554,159 @@ class Handler(BaseHTTPRequestHandler):
       return self.reply(200, body, "video/iso.segment", {"Cache-Control": f"private, {FOR_EVER}"})
     raise Refused(404, "no such thing")
 
-  def playlist(self, text: str):
-    self.reply(200, text.encode(), "application/vnd.apple.mpegurl", {"Cache-Control": "private, no-cache"})
+  def playlist(self, text: str, cache: str = "no-cache"):
+    self.reply(200, text.encode(), "application/vnd.apple.mpegurl", {"Cache-Control": f"private, {cache}"})
+
+  def cut_request(self, parts: list, query: dict):
+    """/cut/<drive>/<recipe>/...: a drive, or a part of it, in a video format (cut.py)."""
+    drive, what, cutter = check_drive(parts[1]), parts[3], self.app.cutter
+    if not self.app.store.meta(drive):
+      raise Refused(404, "no such drive")
+    one = cutter.cut(drive, cut.from_spec(parts[2]))
+    number, for_ever = re.fullmatch(r"(\d{1,5})\.m4s", what, re.ASCII), {"Cache-Control": f"private, {FOR_EVER}"}
+    if (number or what == "init.mp4") and query.get("v", one.version) != one.version:
+      raise Refused(404, "This drive has changed.")  # the player asks what there is now
+    if number:
+      return self.reply(200, cutter.fragment(one, int(number[1]), ahead=2), "video/iso.segment", for_ever)
+    if what == "init.mp4":
+      return self.reply(200, cutter.init(one), "video/mp4", for_ever)
+    if what == "video.json":
+      return self.json(cutter.stream(one))
+    if what == "video.m3u8":
+      return self.playlist(self.app.media.playlist(cutter.stream(one)))
+    if what == "state.json":
+      return self.json(cutter.state(one, query.get("make") == "1"))
+    if what == "video.mp4":
+      file = cutter.whole(one)
+      return self.send_parts(file.size, file.read, "video/mp4", f"{drive}--{int(one.minutes[0][1])}s.mp4" if query.get("download") else None)
+    if what == "still.jpg":
+      try:
+        at, width = float(query.get("at", 0)), int(query.get("w", 1280))
+        if not 0 <= at <= 1e6 or not 64 <= width <= 2560:
+          raise ValueError
+      except ValueError:
+        raise Refused(400, "not a time") from None
+      return self.send_file(cutter.still(one, at, width), "image/jpeg", cache="max-age=3600")
+    raise Refused(404, "no such thing")
+
+  def said(self) -> dict:
+    try:
+      value = json.loads(self.body(65536) or b"{}")
+    except (ValueError, RecursionError) as e:
+      raise Refused(400, "not understood") from e
+    if not isinstance(value, dict):
+      raise Refused(400, "not understood")
+    return value
+
+  def made_here(self, parts: list):
+    """Changes to the formats and the links."""
+    fields, formats, shares = self.said(), self.app.formats, self.app.shares
+    which, what = (parts[2] if len(parts) > 2 else ""), "/".join(parts[3:])
+    if parts[1] == "formats":
+      made = None
+      if len(parts) == 2:
+        made = formats.save(fields)
+      elif which == "restore" and not what:
+        formats.restore()
+      elif not what:
+        made = formats.save(fields, which)
+      elif what == "remove":
+        formats.remove(which)
+      elif what == "favorite":
+        formats.favor(which)
+      else:
+        raise Refused(404, "no such thing")
+      return self.json({**formats.list(), "saved": made})
+    if len(parts) == 2:
+      return self.json({"share": shares.create(fields), "site": self.app.site})
+    if not what:
+      return self.json({"share": shares.change(which, fields), "site": self.app.site})
+    if what == "end":
+      shares.end(which)
+    elif what == "forget":
+      shares.forget(which)
+    else:
+      raise Refused(404, "no such thing")
+    return self.json({})
+
+  # *** links, for people without an account ***
+
+  def share_request(self, method: str, path: str, query: dict):
+    """/s/<token>: the page; below it, what the page asks for. The token is all that counts here: who is signed in doesn't, and nothing else can be
+    reached this way."""
+    shares, (token, *what) = self.app.shares, path.split("/")[2:]
+    page = method == "GET" and what in ([], [""])
+    try:
+      if not TOKEN.fullmatch(token):
+        raise Refused(404, GONE)
+      name, share = shares.find(token)
+    except Refused:
+      if page:
+        return self.share_page(None, "")
+      raise
+    if method == "POST":
+      if self.headers.get("X-Whiskers") != "1":
+        raise Refused(403, "not from this viewer")
+      if what != ["open"]:
+        raise Refused(404, GONE)
+      key = shares.unlock(name, share, str(self.said().get("password", ""))[:200], self.client())
+      cookie = f"whiskers-share={key}; Path=/s/{token}; Max-Age=2592000; HttpOnly; SameSite=Lax{self.app.secure}"
+      return self.reply(200, b"{}", headers={**NO_STORE, "Set-Cookie": cookie})
+    if method != "GET":
+      raise Refused(405, "not here")
+    if page:
+      return self.share_page(share, token)
+    given = re.search(r"(?:^|;\s*)whiskers-share=([0-9a-f]{64})(?:;|$)", self.headers.get("Cookie", ""))
+    if share["password"] is not None and not (given and same(given[1], shares.key(share))):
+      if what == ["about.json"]:
+        return self.json({"locked": True})
+      raise Refused(403, "This video has a password.", locked=True)
+    self.shared(name, share, what, query)
+
+  def share_page(self, share: dict | None, token: str):
+    """Its title and picture are in the page itself, for the apps that show a preview of a link. With a password there are none."""
+    title, more = "Shared video", ""
+    if share is not None and share["password"] is None:
+      title = share["title"] or title
+      first, place = share["videos"][0]["recipe"], f"{self.app.site}/s/{token}"
+      more = "".join(f'<meta property="og:{name}" content="{html.escape(str(value))}">\n' for name, value in (
+        ("type", "video.other"), ("site_name", "WhiskersCloud"), ("title", title), ("url", place), ("image", f"{place}/poster.jpg"),
+        ("image:width", first["width"]), ("image:height", first["height"])) if self.app.site or name not in ("url", "image")) + \
+        '<meta name="twitter:card" content="summary_large_image">\n'
+    text = (WEB / SHARE_PAGE).read_text(encoding="utf-8").replace("__TITLE__", html.escape(title)).replace("__MORE__", more)
+    self.reply(200 if share is not None else 404, text.encode(), HTML, {**NO_STORE, "X-Robots-Tag": "noindex, nofollow"} if not self.app.secure else NO_STORE)
+
+  def shared(self, name: str, share: dict, what: list, query: dict):
+    shares, archive = self.app.shares, share["source"] == "archive"
+    if what == ["about.json"]:
+      away, videos = shares.standing(name, share)
+      return self.json({"locked": False, "title": share["title"], "seconds": share["seconds"], "sound": share["sound"], "download": share["download"],
+                        "expires": share["expires"], "now": now(), "away": away, "videos": videos})
+    if what == ["poster.jpg"]:
+      return self.send_file(shares.folder / name / "poster.jpg", "image/jpeg", cache="no-store")
+    if len(what) != 2 or not re.fullmatch(r"\d", what[0], re.ASCII) or int(what[0]) >= len(share["videos"]):
+      raise Refused(404, GONE)
+    n, file = int(what[0]), what[1]
+    number = re.fullmatch(r"(\d{1,5})\.m4s", file, re.ASCII)
+    if file in ("video.json", "video.m3u8"):
+      stream = shares.watched(name, share, n).stream
+      shares.visited(name, self.client())
+      return self.json(stream) if file == "video.json" else self.playlist(self.app.media.playlist(stream), "no-store")
+    if file == "video.mp4":
+      if not share["download"]:
+        raise Refused(403, "This video can only be watched.")
+      called = (re.sub(r"[^A-Za-z0-9 _-]", "", share["title"]).strip()[:60] or "Shared video") + ".mp4"
+      if archive:
+        return self.pass_on(shares.there(share, n, file), called)
+      whole = shares.whole(name, share, n)
+      return self.send_parts(whole.size, whole.read, "video/mp4", called, cache="no-store")
+    if not number and file != "init.mp4":
+      raise Refused(404, GONE)
+    if archive:
+      return self.pass_on(shares.there(share, n, file), "")
+    if number:
+      return self.reply(200, shares.piece(name, share, n, int(number[1])), "video/iso.segment", NO_STORE)
+    self.reply(200, shares.init(name, share, n), "video/mp4", NO_STORE)
 
   def viewer_request(self, method: str, path: str, query: dict):
     store = self.app.store
@@ -547,6 +736,8 @@ class Handler(BaseHTTPRequestHandler):
         else:
           store.remove(drive, "deleted")
         return self.json({})
+      if parts[:2] in (["api", "formats"], ["api", "shares"]):
+        return self.made_here(parts)
       raise Refused(404, "no such thing")
     if method != "GET":
       raise Refused(405, "not here")
@@ -559,6 +750,10 @@ class Handler(BaseHTTPRequestHandler):
       return self.json({"drives": drives, "device": store.device(), "used": store.used(), "quota": store.quota, "free": store.free_space(),
                         "floor": store.floor, "settings": [int(v) / 1000 for v in versions], "now": now(), "pc": store.pc(),
                         "encoder": read_json(store.root / "encoder.json", {}), "trash": len(store.trashed()), "arriving": store.arriving()})
+    if path == "/api/formats":
+      return self.json(self.app.formats.list())
+    if path == "/api/shares":
+      return self.json({"shares": self.app.shares.list(), "site": self.app.site, "now": now(), "used": tree_size(store.shares)})
     if path == "/api/storage":
       return self.json(self.storage())
     if path == "/api/events":
@@ -574,6 +769,8 @@ class Handler(BaseHTTPRequestHandler):
       return self.json(self.app.stories.story(parts[2]))
     if parts[0] == "play" and len(parts) in (4, 5):
       return self.play(method, parts, query)
+    if len(parts) == 4 and parts[0] == "cut":
+      return self.cut_request(parts, query)
     if len(parts) == 2 and parts[0] == "save" and parts[1].endswith(".mp4"):
       drive = check_drive(parts[1][:-4])
       if not store.meta(drive):
@@ -581,6 +778,8 @@ class Handler(BaseHTTPRequestHandler):
       return self.whole(drive, query)
     if len(parts) == 3 and parts[0] == "strip" and re.fullmatch(r"(0|[1-9]\d{0,3})\.jpg", parts[2]):
       return self.send_file(self.app.videos.strip(check_drive(parts[1]), parts[2][:-4]), "image/jpeg", cache="max-age=86400")
+    if len(parts) == 3 and parts[0] == "wave" and re.fullmatch(r"(0|[1-9]\d{0,3})\.json", parts[2]):
+      return self.json(self.app.videos.wave(check_drive(parts[1]), parts[2][:-5]))
     if len(parts) == 3 and parts[:2] == ["api", "drives"]:
       drive = check_drive(parts[2])
       meta = store.meta(drive)
@@ -667,10 +866,17 @@ class Handler(BaseHTTPRequestHandler):
       if about != {name: titles.get(drive, {}).get(name, "") for name in ("title", "note")}:
         self.app.desktop.name(drive, about)
 
-  def pass_on(self, asked: str):
-    """What the PC answers, as it comes, with the range that the browser wants."""
+  def pass_on(self, asked: str, link: str | None = None):
+    """What the PC answers, as it comes, with the range that the browser wants. link: for whoever has a link, under this name if it is to be saved. They get
+    the video and nothing that says where it is from."""
+    try:
+      self._pass_on(asked, link)
+    except Refused as e:
+      raise e if link is None else unnamed(e) from None
+
+  def _pass_on(self, asked: str, link: str | None):
     sent = {"Range": self.headers["Range"]} if self.headers.get("Range") else {}
-    if "gzip" in self.headers.get("Accept-Encoding", ""):
+    if "gzip" in self.headers.get("Accept-Encoding", "") and link is None:
       sent["Accept-Encoding"] = "gzip"
     with self.app.desktop.open(asked, self.command, sent) as answer:
       if answer.status not in (200, 206, 416):
@@ -681,9 +887,13 @@ class Handler(BaseHTTPRequestHandler):
         raise Refused(424, "Your PC gave a strange answer.")
       self.send_response(answer.status)
       self.send_header("Content-Type", kind if kind in KINDS else "application/octet-stream")
-      for name in PASSED:
+      for name in PASSED if link is None else PASSED[:3]:
         if answer.headers.get(name):
           self.send_header(name, answer.headers[name])
+      if link is not None:
+        self.send_header("Cache-Control", NO_STORE["Cache-Control"])
+      if link:
+        self.send_header("Content-Disposition", f'attachment; filename="{link}"')
       self.security(REPORT_CSP if asked.startswith("/report/") else CSP)
       self.end_headers()
       left = 0 if self.command == "HEAD" else int(length)
@@ -705,6 +915,7 @@ class Handler(BaseHTTPRequestHandler):
     """What fills the room."""
     store = self.app.store
     found = dict.fromkeys(("small", "originals", "logs", "copies", "other"), 0)
+    found["shares"] = tree_size(store.shares)
     kept = 0
     for drive in store.names():
       meta, size = store.meta(drive), 0
@@ -794,6 +1005,9 @@ class PublicHandler(Handler):
       raise Refused(403, "not from this site")
     if method == "GET" and path in SIGN_IN_PAGES:
       return self.send_page(SIGN_IN_PAGES[path])
+    if path.startswith("/s/"):
+      self.connection.settimeout(60)  # a paused video
+      return self.share_request(method, path, query)
 
     cookie = re.search(rf"(?:^|;\s*){COOKIE}=([\w-]{{43}})(?:;|$)", self.headers.get("Cookie", ""))
     session = account.session(cookie[1]) if cookie else None
@@ -886,15 +1100,21 @@ class Server(ThreadingHTTPServer):
   request_queue_size = 64  # a browser asks for a page and all its parts at once, and five would make the others wait a second
   daemon_threads = True
   quiet = False
+  site, secure = "", ""  # where links are opened, and what their cookies need there
 
-  def __init__(self, address: str, port: int, store: Store, tokens: dict, handler=Handler):
+  def __init__(self, address: str, port: int, store: Store, tokens: dict, handler=Handler, inside: Server | None = None, kitchen: cut.Kitchen | None = None):
     if ":" in address:
       self.address_family = socket.AF_INET6
     super().__init__((address, port), handler)
-    self.store, self.tokens, self.videos = store, tokens, Videos(store)
-    self.media = media.Media(store.root)
-    self.stories = Stories(self.media)
-    self.desktop = Desktop(store.root)
+    self.store, self.tokens = store, tokens
+    if inside is None:
+      self.videos, self.media, self.desktop, self.formats = Videos(store), media.Media(store.root), Desktop(store.root), Formats(store.root)
+      self.stories = Stories(self.media)
+      self.cutter = cut.Cutter(self.media, kitchen or cut.Kitchen(self.media))
+      self.shares = Shares(store, self.cutter, self.desktop)
+    else:  # the same caches, and one ffmpeg for both doors
+      for name in ("videos", "media", "stories", "desktop", "formats", "cutter", "shares"):
+        setattr(self, name, getattr(inside, name))
     self.started, self.failures = now(), 0
     self.web_version = web_version()
     self.cookie = hmac.new(tokens["viewer"].encode(), b"cookie", hashlib.sha256).hexdigest()
@@ -908,10 +1128,11 @@ class PublicServer(Server):
   """A server of its own, so that nothing from the internet can take the device's place in line."""
 
   def __init__(self, port: int, store: Store, tokens: dict, host: str, account: Account, inside: Server | None = None):
-    super().__init__("127.0.0.1", port, store, tokens, PublicHandler)
+    super().__init__("127.0.0.1", port, store, tokens, PublicHandler, inside)
     self.host, self.account, self.limiter = host.lower(), account, Limiter()
-    if inside is not None:  # the same caches, and one ffmpeg for both doors
-      self.videos, self.media, self.stories, self.desktop = inside.videos, inside.media, inside.stories, inside.desktop
+    self.site, self.secure = f"https://{self.host}", "; Secure"
+    if inside is not None:
+      inside.site = self.site  # a link is always the public address, wherever it was made
     self.room = threading.BoundedSemaphore(PUBLIC_AT_ONCE)
 
   def process_request(self, request, client_address):
@@ -947,11 +1168,11 @@ def main() -> None:
   args.data.mkdir(parents=True, exist_ok=True, mode=0o700)
   tokens = make_tokens(args.tokens or args.data / "tokens.json")
   store = Store(args.data, int(args.quota_gb * GB), int(args.floor_gb * GB))
-  server = Server(address, args.port, store, tokens)
+  server = Server(address, args.port, store, tokens, kitchen=cut.Far(media.Media(args.data), args.data / cut.SOCKET))
 
   def tidy():
     while True:
-      for task in (store.clean, back_up, check):
+      for task in (server.shares.tidy, store.clean, back_up, check):
         try:
           task()
         except Exception:  # the next one is still worth it, and so is the next hour
@@ -970,6 +1191,7 @@ def main() -> None:
       store.check_files(stop)
   stop = threading.Event()
   threading.Thread(target=tidy, daemon=True).start()
+  threading.Thread(target=server.shares.run, args=(stop,), daemon=True).start()
   print(f"WhiskersCloud on {address}:{args.port}", flush=True)
   if args.public_host:
     public = PublicServer(args.public_port, store, tokens, args.public_host, Account(args.data), server)

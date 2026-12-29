@@ -39,7 +39,7 @@ from datetime import datetime
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from openpilot.tools.whiskers.cloud import desktop, media, server
+from openpilot.tools.whiskers.cloud import cut, desktop, media, server
 from openpilot.tools.whiskers.cloud.store import DRIVE, Refused, check_drive, file_limit, now, read_json, video_duration, write_json
 from openpilot.tools.whiskers.cloud.story import LOGS, Stories
 from openpilot.tools.whiskers.pipeline import archive, hosts, store
@@ -53,6 +53,7 @@ TASK = "WhiskersPilot archive"
 FORMAT = 1  # changes when what is remembered about a drive has to be made again
 COPYING = 900  # seconds without news after which a half file is only what a broken connection left
 PATIENCE = 8.0  # seconds that somebody waits for a video that wasn't looked through yet, before being told how far it is
+CUTS, COOKS = 4_000_000_000, 3  # room for pieces in the video formats that somebody asked for, and how many are made at once
 KEEP_FREE = 5_000_000_000  # of the disk with the cache
 COPY = re.compile(r"\d{1,4}/(?:road|wide|cabin)\.(?:hd|sd)\.h264")
 COPIES = tuple(s for s, place in media.SOURCES.items() if place.endswith(".h264"))
@@ -338,6 +339,9 @@ class Reels(media.Media):
     if left:
       raise Refused(409, "Your PC is still getting this video ready.", preparing=len(left), of=len(jobs))
 
+  def ready(self, drive: str, jobs: list[tuple]) -> None:
+    self.prepare(list(dict.fromkeys([*self.jobs(drive, ()), *jobs])))
+
   def stream(self, drive: str, view: str, quality: str) -> dict:
     self.prepare(self.jobs(drive, media.QUALITIES[view][quality]))
     return super().stream(drive, view, quality)
@@ -509,6 +513,9 @@ class ArchiveServer(server.Server):
     self.started, self.failures = now(), 0
     self.stopping = threading.Event()
     self.helper = Helper(shelf, self.media, self.videos, self.stopping, playing, say)
+    # the video formats that somebody asks for: beside a game one after the other, which it doesn't notice
+    kitchen = cut.Kitchen(self.media, self.videos.ffmpeg, lambda: 1 if self.helper.paused else COOKS)
+    self.cutter = cut.Cutter(self.media, kitchen, CUTS)
     self.connected: set[socket.socket] = set()
 
   def process_request(self, request, client_address):

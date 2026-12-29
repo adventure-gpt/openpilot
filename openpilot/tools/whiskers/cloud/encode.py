@@ -5,7 +5,8 @@
   view/<minute>/<wide|cabin>.sd.h264        640 wide, for a slow connection. The road has qcamera.ts for that
 
 A service of its own, whiskers-cloud-encode, so that it can never take the time that the pages and videos need. It has the lowest priority, waits while
-the machine is busy with something else, and only reads what the 3X sent. A copy appears when it is complete and has as many pictures as the original.
+the machine is busy with something else, and only reads what the 3X sent. It also has the kitchen of cut.py, which makes the pieces of video in other
+formats that the pages ask for; copies wait for those. A copy appears when it is complete and has as many pictures as the original.
 The originals stay until their room is needed (store.py). Python 3.8 and ffmpeg.
 """
 from __future__ import annotations
@@ -14,6 +15,7 @@ import argparse
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -21,9 +23,10 @@ import time
 from pathlib import Path
 
 try:
-  from openpilot.tools.whiskers.cloud import media, story
+  from openpilot.tools.whiskers.cloud import cut, media, story
   from openpilot.tools.whiskers.cloud.store import DRIVE, GB, now, read_json, write_json
 except ImportError:  # on the server, where this folder is all there is
+  import cut  # ty: ignore[import-not-found]
   import media  # ty: ignore[import-not-found]
   import story  # ty: ignore[import-not-found]
   from store import DRIVE, GB, now, read_json, write_json  # ty: ignore[import-not-found]
@@ -82,8 +85,7 @@ def command(ffmpeg: str, source: Path, view: str, size: tuple, folder: Path) -> 
     last = f"n{i}"
     outputs += ["-map", f"[o{i}]", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(SIZES[name][1]), "-bf", "0", "-g", str(GROUP), "-sc_threshold", "0",
                 "-threads", "1", "-f", "h264", str(folder / f".{view}.{name}.h264")]
-  gently = [*(["nice", "-n", "19"] if shutil.which("nice") else []), *(["ionice", "-c", "3"] if shutil.which("ionice") else [])] if os.name == "posix" else []
-  return [*gently, ffmpeg, "-nostdin", "-v", "error", "-y", "-threads", "1", "-r", str(media.FPS), "-f", "hevc", "-i", str(source), "-filter_complex",
+  return [*cut.gently(), ffmpeg, "-nostdin", "-v", "error", "-y", "-threads", "1", "-r", str(media.FPS), "-f", "hevc", "-i", str(source), "-filter_complex",
           ";".join(chain), *outputs]
 
 
@@ -151,9 +153,10 @@ class Encoder:
     self.stories = story.Stories(self.media)
     self.looked: set = set()
     self.load = load or Others()
+    self.kitchen = cut.Kitchen(self.media, self.ffmpeg, lambda: AT_ONCE)
 
   def busy(self) -> bool:
-    return self.load() > BUSY
+    return self.load() > BUSY or self.kitchen.running > 0
 
   def note(self, left: int, state: str) -> None:
     write_json(self.root / STATE,
@@ -227,6 +230,8 @@ def main() -> None:
   encoder = Encoder(args.data, int(args.floor_gb * GB))
   if encoder.ffmpeg is None:
     raise SystemExit("there is no ffmpeg")
+  if not args.once and hasattr(socket, "AF_UNIX"):
+    threading.Thread(target=cut.serve(encoder.kitchen, args.data / cut.SOCKET).serve_forever, daemon=True).start()
   while True:
     left, looked = encoder.step(), False
     try:

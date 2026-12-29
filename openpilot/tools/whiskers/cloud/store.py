@@ -8,6 +8,9 @@ Only the standard library, and Python 3.8: this is what the server box has.
   drives/<drive>/view/<minute>/   the compressed copies of the full-size videos, made by encode.py
   trash/<drive>/                  what was deleted in the viewer, for a week, or until its room is needed
   cache/<drive>/                  indexes, pictures and stories, made when first looked at, deleted first when room is needed
+  cache/<drive>/cut/              pieces of video in other formats (cut.py), which go before the rest of the cache
+  formats.json, shares.json       the video formats (formats.py), and the links to parts of drives (shares.py)
+  shares/<link>/                  the finished videos of those links, until the link ends
   settings/<milliseconds>.json    the newest backups of the device's settings
   device.json                     what the device last said about itself
   pc.json, encoder.json           what keep_sync.py on the PC and encode.py last said
@@ -15,7 +18,7 @@ Only the standard library, and Python 3.8: this is what the server box has.
   archive-known.json, -names.json what was in that archive the last time, and what its drives are called here
   gone.json                       drives that were deleted or pruned here, so that they aren't sent again
   events.jsonl                    what happened here: arrived, cleaned up, deleted, saved on the PC
-  backups/state-<day>.tar.gz      the account and what is known about the drives, without tokens and videos
+  backups/state-<day>.tar.gz      the account, the formats, the links and what is known about the drives, without the servers' tokens and without videos
 
 Room is made in a fixed order (steps below). A kept drive only ever gives up full-size videos that the PC has said it has, with their hashes.
 """
@@ -153,7 +156,8 @@ class Store:
     self.root, self.quota, self.floor = Path(root), quota, floor
     self.free_space = free_space or (lambda: shutil.disk_usage(self.root).free)
     self.drives, self.partial, self.cache, self.settings, self.trash = (self.root / name for name in ("drives", "partial", "cache", "settings", "trash"))
-    for folder in (self.drives, self.partial, self.cache, self.settings, self.trash):
+    self.shares = self.root / "shares"
+    for folder in (self.drives, self.partial, self.cache, self.settings, self.trash, self.shares):
       folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     self.lock = threading.RLock()  # for everything that changes meta.json, gone.json or the room there is
     self._uploading: set = set()
@@ -369,7 +373,7 @@ class Store:
   def used(self) -> int:
     """With what the uploads under way will still need."""
     reserved = sum(info["size"] for _, info in self._partials())
-    return sum(tree_size(p) for p in (self.drives, self.cache, self.settings, self.trash)) + reserved
+    return sum(tree_size(p) for p in (self.drives, self.cache, self.settings, self.trash, self.shares)) + reserved
 
   def clean(self) -> None:
     """Hourly: what nobody needs anymore, and room if the limits are passed, as by the compressed copies or by something else on this machine."""
@@ -405,11 +409,11 @@ class Store:
     for p in self.cache.rglob("*"):
       try:
         if p.is_file():
-          files.append((p.stat().st_mtime, p.stat().st_size, p))
+          files.append((p.parent.parent.name != "cut", p.stat().st_mtime, p.stat().st_size, p))
       except OSError:
         pass
-    total = sum(size for _, size, _ in files)
-    for _, size, path in sorted(files, key=lambda f: f[0]):
+    total = sum(size for *_, size, _ in files)
+    for *_, size, path in sorted(files, key=lambda f: f[:2]):
       if total <= keep_bytes:
         break
       total -= size
@@ -541,6 +545,13 @@ class Store:
         raise Refused(507, "no room yet: the full-size videos that are here are still being compressed")
     if not self._free(over, steps):
       raise Refused(507, "no room: only newer and kept drives are left, or something else fills the disk")
+
+  def room_for(self, size: int) -> None:
+    """Room for the video of a link. Only deleted drives and originals with a compressed copy make way for it: no drive is given up for a link."""
+    with self.lock:
+      over = max(self.used() + size - self.quota, self.floor + size - self.free_space())
+      if over > 0 and not self._free(over, [s for s in self.steps() if s[0] in ("trash", "originals")]):
+        raise Refused(507, "There is no room for this video. Choose a smaller format or a shorter part, or end a link that nobody needs.")
 
   # *** uploading ***
 
@@ -689,13 +700,14 @@ class Store:
   # *** looking after itself ***
 
   def back_up(self) -> Path:
-    """The account with its passkeys, the settings, and what is known about each drive. No tokens and no sessions: those are made anew."""
+    """The account with its passkeys, the settings, the links, and what is known about each drive. No tokens of the servers and no sessions: those are
+    made anew."""
     folder = self.root / "backups"
     folder.mkdir(exist_ok=True, mode=0o700)
     target = folder / time.strftime("state-%Y%m%d.tar.gz", time.gmtime(now()))
     new = target.with_name("." + target.name)
     with tarfile.open(new, "w:gz") as tar:
-      for name in ("account.json", "gone.json", "device.json", "events.jsonl", "archive-names.json"):
+      for name in ("account.json", "gone.json", "device.json", "events.jsonl", "archive-names.json", "formats.json", "shares.json"):
         if (self.root / name).is_file():
           tar.add(self.root / name, name)
       for path in sorted(self.settings.glob("*.json")):

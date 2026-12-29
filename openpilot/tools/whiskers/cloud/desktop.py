@@ -31,12 +31,16 @@ MOST = 64 * 1024 * 1024  # of what is read at once: lists and descriptions
 
 NAME, MINUTE = r"[A-Za-z0-9_-]{1,40}--[A-Za-z0-9_-]{1,40}", r"(?:0|[1-9]\d{0,3})"
 FILE = rf"(?:record\.json|report\.json|report\.html|{MINUTE}/(?:[qr]log(?:\.zst|\.bz2)?|qcamera\.ts|[fed]camera\.hevc))"
+SPEC = r"[A-Za-z0-9_-]{4,3000}"  # a recipe of cut.py, which checks what is in it
+CUT = r"video\.json|video\.m3u8|video\.mp4|state\.json|init\.mp4|still\.jpg|\d{1,5}\.m4s"
 # everything that can be asked of the PC besides its list: both sides check it
 ASKED = re.compile(rf"/(?:api/drives/{NAME}|api/story/{NAME}|play/{NAME}/(?:road|wide|cabin)/(?:master\.m3u8|(?:sd|hd|original)\.(?:json|m3u8))|"
                    + rf"play/{NAME}/{MINUTE}/(?:small|(?:road|wide|cabin)-(?:original|hd|sd))/(?:init\.mp4|\d{{1,5}}-\d{{1,5}}\.m4s)|"
-                   + rf"strip/{NAME}/{MINUTE}\.jpg|thumb/{NAME}\.jpg|save/{NAME}\.mp4|report/{NAME}|files/{NAME}/{FILE})", re.ASCII)
-QUESTIONS = {"t": r"\d{1,13}", "e": r"\d{1,9}", "v": r"\d{1,20}", "au": r"(?:[0-9a-f]{4}|[0-9a-f]{10})?",
-             "from": r"\d{1,6}(?:\.\d{1,3})?", "to": r"\d{1,7}(?:\.\d{1,3})?", "view": r"road|wide|cabin", "quality": r"sd|hd|original", "download": r"1"}
+                   + rf"strip/{NAME}/{MINUTE}\.jpg|wave/{NAME}/{MINUTE}\.json|thumb/{NAME}\.jpg|save/{NAME}\.mp4|report/{NAME}|files/{NAME}/{FILE}|"
+                   + rf"cut/{NAME}/{SPEC}/(?:{CUT}))", re.ASCII)
+QUESTIONS = {"t": r"\d{1,13}", "e": r"\d{1,9}", "v": r"[0-9a-f]{1,20}", "au": r"(?:[0-9a-f]{4}|[0-9a-f]{10})?",
+             "from": r"\d{1,6}(?:\.\d{1,3})?", "to": r"\d{1,7}(?:\.\d{1,3})?", "view": r"road|wide|cabin", "quality": r"sd|hd|original", "download": r"1",
+             "at": r"\d{1,6}(?:\.\d{1,3})?", "w": r"\d{2,4}", "make": r"1"}
 # headers of an answer that go on to the browser
 PASSED = ("Content-Length", "Content-Range", "Accept-Ranges", "Content-Encoding", "Content-Disposition", "Cache-Control", "ETag")
 KINDS = ("application/json", "application/octet-stream", "application/vnd.apple.mpegurl", "image/jpeg", "text/html; charset=utf-8", "video/iso.segment",
