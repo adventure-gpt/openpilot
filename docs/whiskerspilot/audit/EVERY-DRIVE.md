@@ -13,6 +13,7 @@ runs it uses two processes instead of six.
 
 ## What to do after a drive
 
+0. Read how it felt before how it measured: the shakes and nudges are the driver's own word. [The look at the driving feel of 2026-12-29](2026-12-29-DRIVING-FEEL.md) shows how.
 1. Get the logs (`device.py`, or the archive on D:). `AUDIT_DRIVES` says where to look: by default `~/whiskers-lab/drives` and `D:/WhiskersArchive`. A drive counts as complete
    when its last minute is 10 minutes old.
 2. Run it with `--new`. The result is in `~/whiskers-lab/audit/reviews/DRIVE/`: `report.md`, `faults.json`, `score.json` and `pictures/`. **The folder is private** (road
@@ -34,9 +35,12 @@ Without a build of this tree it needs the message definitions of the version tha
 | Speeds up, then brakes for the same car | over +0.35, then under -0.6 m/s² within 5 s |
 | Too close, falls behind | under 82% of the wanted gap for 3 s; over 135% while that car pulls away |
 | Starts | the driver's foot started it, or it follows late. Also: the hold is dropped while standing, jolt at the end of a stop, stands too close or too far |
-| The driver's pedals and steering | each time, with what was asked at that moment and by which part |
+| **A shake of the wheel** | back and forth at least three times in quick turns, and the wheel moves. The driver does it after something bad, so it ranks first, and whatever went wrong in the 10 s before it ranks higher too |
+| Nudges of the wheel | short pushes, also those too weak for openpilot to count. Not with the turn signal on. A nudge means that the car wasn't where it belongs |
+| The driver's pedals and steering | each time, with what was asked at that moment and by which part. The report counts the gas presses by what the car was doing |
 | Brakes or crawls for nothing | without a bend, stop or car that explains it. Also: brakes much harder than the car ahead needs |
 | Stop signs that the map knew | not stopped, rolling through, driving off again too soon |
+| Slowed to a crawl and drove on | under 6 mph and on again without having stood, no turn, no sign on the map. Often a sign that the map lacks: look at the pictures |
 | Lines, swinging, steering at its limit | from the lane lines that the model saw |
 | Messages | warnings, tight turn chimes without a turn, errors in the log, heat, missed pictures |
 
@@ -66,7 +70,7 @@ python -m openpilot.tools.whiskers.audit.leadloop cases.npz out.json 6:38 10:18
 ## What it can't see
 
 - Whether something *felt* wrong. It ranks by how hard, how close and how often. A drive with no findings can still feel bad.
-- Stop signs that neither the map nor the camera knew, and red lights. For those: pictures, or Dream Drive.
+- Stop signs that neither the map nor the driving model saw, and red lights. For those: pictures, or Dream Drive.
 - Cars beside or behind, people, and everything else that no log line mentions.
 - Whether it really was over a line. The place of the lines comes from the driving model, which can put them 0.2 to 0.3 m too near on a narrow road. Check it in the pictures.
 - Gravel or roads without lines: there is no line to measure the car's place from, so only the driver's hand shows a fault.

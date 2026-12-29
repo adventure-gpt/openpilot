@@ -208,6 +208,8 @@ def report(name, d, found, score, others, strips):
     out.append("")
   lines, worse = compared(name, score, others)
   out += ["## Against earlier drives", "", *lines, ""]
+  if any(gas := score.get("gas_by_cause", {}).values()):
+    out += [f"When the driver pressed the gas ({sum(gas)} times): " + ", ".join(f"{n} {cause}" for cause, n in score["gas_by_cause"].items() if n) + ".", ""]
   out += ["Worse than usual: " + "; ".join(worse) + ".", ""] if worse else []
   if d.slow_table:
     out += ["## Every slowdown behind a car", "", "Even: the braking that a driver needs who begins one second after the car ahead.", ""]

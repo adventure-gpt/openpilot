@@ -783,6 +783,31 @@ def find(d):
   return out
 
 
+def gas_by_cause(d, found):
+  """{what the car was doing: how often the driver pressed the gas then}. A press while it brakes says "too early" or "for nothing" """
+  out = dict.fromkeys(
+    ("while it braked for a stop or sign", "while it braked for a car", "while it braked on free road", "free road, no braking", "behind a car", "to start"), 0
+  )
+  for f in found:
+    if f["kind"] == "the driver started the car":
+      out["to start"] += 1
+    elif f["kind"] == "the driver gave gas":
+      j = max(d.at(f["t"]) - 2, 0)
+      brakes, near = d.cmd_a[j] < -0.2, d.r1_on[j] > 0.5 and np.nan_to_num(d.gap_s[j], nan=0.0) < 3.5
+      stop = REASONS[int(d.ap_reason[j])] in ("a stop", "a stop sign", "a junction")
+      where = "a stop or sign" if stop else "a car" if near else ""
+      out[
+        f"while it braked for {where}"
+        if brakes and where
+        else "while it braked on free road"
+        if brakes
+        else "behind a car"
+        if near
+        else "free road, no braking"
+      ] += 1
+  return out
+
+
 def score(d, found):
   """The drive in numbers that can be compared with other drives"""
   engaged = float(d.on("enabled").sum()) * DT / 60
@@ -800,6 +825,7 @@ def score(d, found):
     "behind_car_min": round(behind, 1),
     "driver_brakes": count("the driver braked", "took over"),
     "driver_gas": count("the driver gave gas", "the driver started"),
+    "gas_by_cause": gas_by_cause(d, found),
     "driver_steers": count("the driver steered"),
     "driver_shakes": count(SHOOK),
     "driver_nudges": sum(f["kind"] == "nudge" for f in getattr(d, "hands", ())),

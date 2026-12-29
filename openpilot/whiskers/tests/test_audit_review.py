@@ -127,6 +127,12 @@ class TestReview(unittest.TestCase):
     ours = speeds(60, (0, 10), (11, 10), (23, 0), (41.5, 0), (48, 12), (60, 12))
     self.assertIn("the driver started the car", self.kinds(self.drive(ours, other, 26.0, gas=between(60, 41, 43))))
 
+  def test_why_the_driver_pressed_the_gas(self):
+    v = np.full(1200, 14.0)
+    d = self.drive(v, gas=between(60, 10, 12) + between(60, 30, 32), cmd_a=np.where(np.arange(1200) * DT < 20, -0.6, 0.0))
+    said = {cause: n for cause, n in faults.score(d, faults.find(d))["gas_by_cause"].items() if n}
+    self.assertEqual(said, {"while it braked on free road": 1, "free road, no braking": 1})
+
   def test_rolling_through_a_stop_sign(self):
     v = speeds(60, (0, 15), (20, 15), (30, 2), (31, 2.5), (32, 0), (40, 0), (50, 15), (60, 15))
     dist = np.cumsum(v * DT)
