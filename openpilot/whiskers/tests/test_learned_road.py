@@ -21,6 +21,17 @@ ONCE = {"passes": 1, "times": 1, "days": 1, "learned": False}
 
 
 class Memory(test_map_curves.FakeSM):
+  def camera(self, *stops, looking=True):
+    """What signsd says, m ahead of the car"""
+    msg = messaging.new_message('whiskersRoadSigns', valid=True)
+    msg.whiskersRoadSigns.looking, msg.whiskersRoadSigns.stops = looking, list(stops)
+    self._set('whiskersRoadSigns', msg)
+
+  def signs(self, *stops):
+    msg = messaging.new_message('whiskersMapInfo', valid=True)
+    msg.whiskersMapInfo.stops = list(stops)
+    self._set('whiskersMapInfo', msg)
+
   def road(self, valid=True, **fields):
     msg = messaging.new_message(SERVICE, valid=valid)
     for name, value in fields.items():
@@ -88,6 +99,8 @@ class StopDrive:
     self.at, self.set, self.v, self.a, self.x, self.frame = at, speed, speed, 0.0, 0.0, 0
     self.sure, self.first, self.every, self.wobble = sure, first, every, wobble
     self.lines = [at]
+    self.light = lambda x: None  # the lamp that the camera sees from here, or None
+    self.on_map: dict | None = None
     self.source, self.sm = LearnedStops(None, DT_MDL), Memory()
     self.sm.road()
     self.valid = self.sending = True
@@ -99,6 +112,12 @@ class StopDrive:
       off = self.wobble * (1 if self.frame // self.every % 2 else -1)
       self.sm.road(self.valid, stops=[{"distance": at - self.x + off, "seen": LEARNED, "always": True, "sure": self.sure} for at in self.lines
                                       if at - self.x > -10])
+    lamp = self.light(self.x)
+    if lamp is not None and self.frame % 5 == 0:
+      self.sm.camera({"id": 7, "kind": "signal", "distance": self.at + 12 - self.x, "camera": True, "strong": True, "lamp": lamp,
+                      "action": "stop" if lamp == "red" else "nothing"})
+    if self.on_map is not None and self.frame % 20 == 0:
+      self.sm.signs(self.on_map | {"distance": self.at - 5 - self.x})
     planned = float(np.clip((self.set - self.v) * 0.5, -1.2, 1.5))
     if engaged:
       wish = self.source.update(self.sm, self.v, self.a, planned)
@@ -169,6 +188,38 @@ class TestStops(unittest.TestCase):
         drive.valid = False
       drive.until(seconds=8)
       assert not drive.source.active and drive.source.accel is None and drive.v > 25 * MPH, how
+
+  def test_a_green_light_that_no_map_has(self):
+    drive = StopDrive()
+    drive.light = lambda x: "green" if x > 200 else None
+    drive.until(x=450)
+    assert min(a for *_, a in drive.log) > -0.01 and drive.v > 39 * MPH
+
+  def test_a_light_seen_while_it_brakes(self):
+    drive = StopDrive()
+    drive.light = lambda x: "green" if x > 330 else "other" if x > 200 else None
+    drive.until(x=330)
+    assert drive.source.active and drive.a < -0.5
+    before = drive.v
+    drive.until(x=450)
+    accels = np.array([a for *_, a in drive.log])
+    assert not drive.source.active and drive.source.why == "the camera sees a green light there" and min(v for x, v, _ in drive.log if x > 330) > before - 1.0
+    assert np.abs(np.diff(accels)).max() / DT_MDL <= STOP_JERK * 2 + 0.01, "softly"
+
+  def test_never_let_go_at_a_red_one(self):
+    without = StopDrive().until(standing=True)
+    for lamps in (lambda x: "red", lambda x: "red" if x < 340 else "other", lambda x: "yellow", lambda x: "other", lambda x: "green" if x < 200 else "red"):
+      drive = StopDrive()
+      drive.light = lamps
+      assert drive.until(standing=True).log == without.log
+
+  def test_a_sign_on_the_map_counts_more(self):
+    without = StopDrive().until(standing=True)
+    for on_map, stops in (({"basis": "mapped"}, True), ({"basis": "published"}, True), ({"basis": "learned"}, False), ({"facesUs": False}, False)):
+      drive = StopDrive()
+      drive.light, drive.on_map = lambda x: "green", {"kind": "stopSign", "facesUs": True} | on_map
+      drive.until(x=450, seconds=40, standing=True)
+      assert (drive.log == without.log) == stops and (drive.v == 0) == stops, on_map
 
   def test_what_it_says(self):
     drive = StopDrive().until(x=330)

@@ -23,6 +23,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.whiskers import features
+from openpilot.whiskers.seen_lights import SeenLights
 
 T = np.array(ModelConstants.T_IDXS)
 HARDEST = 2.5            # m/s^2 of braking. More is the planner's and Stronger Emergency Braking's business
@@ -150,6 +151,8 @@ class Line:
   kind: str = "stopSign"            # or signal, yield, railroad
   sure: bool = True                 # a stop sign, and it is for us
   ends: bool = False                # not sure, but the road ends there and the car has to turn
+  learned: bool = False             # on no map: the car has stopped there before. If it isn't sure, that was once, and it only slows down
+  green: bool = False               # one of those, called off: the camera sees a green light there
 
 
 @dataclass(frozen=True)
@@ -233,7 +236,7 @@ class Approach:
                     "sign": Demand(SIGN_START, SIGN_KEEP), "junction": Demand(LIFT, LIFT)}
     self.asked = dict.fromkeys((*self.demands, "stop"), 0.0)
     self.stop_at: float | None = None  # m left to where the car has to stand. None: no stop is being made
-    self.by_sign = False               # and that is at a stop sign on the map, which nothing but the driver calls off
+    self.by_sign = False               # and that is at a stop sign on the map, which only the driver calls off, or a green light at a learned one
     self.sign: Line | None = None      # the one on the map that the car slows down for
     self.stop_seen = self.go_seen = 0
     self.holding = False
@@ -351,7 +354,7 @@ class Approach:
         continue
       left = max(line.distance - SIGN_SHORT, 0.5)
       even = w.v ** 2 / (2 * max(left - SIGN_LAG * w.v, 0.5))
-      if line.sure or line.ends:
+      if line.sure or line.ends or line.learned:
         even = even if line.sure else max(w.v ** 2 - END_SPEED ** 2, 0.0) / (2 * max(left, 5.0))
         if even > need and (even < SIGN_LATEST or self.demands["sign"].active):
           need, self.sign = even, line
@@ -388,6 +391,9 @@ class Approach:
         self.by_sign = self.by_sign or abs(sign - where) < MAP_NEAR
       elif self.demands["sign"].active and sign < STOP_WITHIN:
         self.stop_at, self.by_sign = max(sign - SIGN_SHORT, 0.0), True
+      at = self.stop_at
+      if self.by_sign and at is not None and abs(sign - at) >= MAP_NEAR and any(line.green and abs(line.distance - at) < MAP_NEAR for line in w.lines):
+        self.by_sign, self.stop_at = False, at if stops else None
 
     if self.stop_at is not None:
       self.go_seen = self.go_seen + 1 if w.v > GIVE_UP_SPEED and slowest > min(GO_PLANNED, 0.8 * w.v) and not self.by_sign else 0
@@ -492,7 +498,7 @@ class Approach:
 
 
 NO_MAP: tuple = ((), (), 0.0, 0.0)  # lines, bends, reach, limit
-SERVICES = ['whiskersMapInfo', 'navInstruction']  # what plannerd receives for it, and may go without
+SERVICES = ['whiskersMapInfo', 'navInstruction', 'whiskersRoadSigns']  # what plannerd receives for it, and may go without
 
 
 class PlannerApproach:
@@ -509,6 +515,7 @@ class PlannerApproach:
     self.map_age = math.inf
     self.driven = 0.0                 # m since the map's last message
     self.map: tuple[tuple[Line, ...], tuple[Bend, ...], float, float] = NO_MAP
+    self.lights = SeenLights()
 
   @property
   def enabled(self) -> bool:
@@ -543,14 +550,21 @@ class PlannerApproach:
     if 'whiskersMapInfo' in getattr(sm, 'data', {}) and sm.updated['whiskersMapInfo']:
       info = sm['whiskersMapInfo']
       self.map_age, self.driven = 0.0 if sm.valid['whiskersMapInfo'] else math.inf, 0.0
-      self.map = (tuple(Line(s.distance, str(s.kind), s.facesUs, s.roadEnds) for s in info.stops if math.isfinite(s.distance)),
+      self.map = (tuple(Line(s.distance, str(s.kind), s.facesUs, s.roadEnds, s.basis == 'learned') for s in info.stops if math.isfinite(s.distance)),
                   tuple(Bend(c.start, c.end, c.radius) for c in info.curves if math.isfinite(c.start + c.end + c.radius)), info.reach, info.speedLimit)
     if self.map_age > MAP_STALE:
       self.map = NO_MAP
+    self.lights.update(sm, v, self.dt)
     lines, bends, reach, limit = self.map
     d = self.driven
-    return (tuple(replace(line, distance=line.distance - d) for line in lines),
+    return (tuple(self._seen(replace(line, distance=line.distance - d)) for line in lines),
             tuple(replace(bend, start=bend.start - d, end=bend.end - d) for bend in bends), max(reach - d, 0.0), limit)
+
+  def _seen(self, line: Line) -> Line:
+    """A learned stop is a light like those on the map once the camera has seen it green. Where the road ends the car still has to turn"""
+    if not line.learned or not self.lights.go(line.distance):
+      return line
+    return replace(line, kind="stopSign" if line.ends else "signal", sure=False, learned=False, green=True)
 
   def _look(self, sm, v_set: float, follow: float) -> World:
     CS, model, radar = sm['carState'], sm['modelV2'], sm['radarState']

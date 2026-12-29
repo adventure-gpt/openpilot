@@ -13,7 +13,7 @@ driving model on their video, and from simulation.
 | Keep Up Speed | on | On clear road that the map knows, speeds up gently when the model is content with less than the set speed |
 | Fewer False Slowdowns | on | Light braking for something far away that neither the map nor the camera explains is only a lift of the foot for the first two seconds |
 | Ease Down to the Set Speed | on | Coasts when you lower the set speed or let go of the gas above it |
-| Learn Stop Signs (Navigation) | on | Two full stops at a crossing that the map only guesses about make it a stop sign |
+| Learn Stop Signs (Navigation) | on | Two full stops at a crossing that the map only guesses about make it a stop sign. Not where the camera sees a traffic light, if Look for Signs and Lights is on ([ROAD-SIGNS.md](ROAD-SIGNS.md)) |
 | Why It Slows Down | on | The screen names the reason |
 
 Changes count from the next drive. **Keep Up Speed, Fewer False Slowdowns and the stops at mapped signs need the map details file** ([MAP-DETAILS.md](MAP-DETAILS.md)).

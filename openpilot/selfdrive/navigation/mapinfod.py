@@ -24,6 +24,7 @@ from openpilot.selfdrive.navigation.known_stops import FILE, KnownStops
 from openpilot.selfdrive.navigation.route import RouteTracker
 from openpilot.selfdrive.navigation.tile_sources import media_dir
 from openpilot.whiskers import features
+from openpilot.whiskers.seen_lights import SeenLights
 
 RATE = 1.0
 LOOKS = 10                  # at the car's speed for each of these, so that a short stop isn't missed
@@ -246,13 +247,15 @@ def message(ahead: Ahead | None):
 
 def main():
   sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute', 'whiskersRoadMemory'])
-  car = messaging.SubMaster(['carState', 'radarState'])
+  car = messaging.SubMaster(['carState', 'radarState', 'whiskersRoadSigns'])
   pm = messaging.PubMaster(['whiskersMapInfo'])
   mapinfo, rk = MapInfo(), Ratekeeper(RATE * LOOKS)
   known = KnownStops(media_dir().parent / "whiskers" / FILE) if features.on(Params(), "WhiskersLearnStops") else None
   drives = features.on(Params(), "WhiskersLearnedStops")
+  lights = SeenLights()
   while True:
     car.update(0)
+    lights.update(car, car['carState'].vEgo, 1 / (RATE * LOOKS))
     if known is not None and car.updated['carState'] and car.valid['carState']:
       lead = car['radarState'].leadOne
       known.drive(car['carState'].vEgo, lead.dRel if car.alive['radarState'] and lead.present else None)
@@ -263,7 +266,7 @@ def main():
     try:
       ahead = mapinfo.update(sm)
       if ahead is not None and known is not None:
-        ahead = replace(ahead, stops=known.tell(ahead.stops, ahead.line))
+        ahead = replace(ahead, stops=known.tell(ahead.stops, ahead.line, lights))
       ahead = with_learned(ahead, sm, drives)
     except Exception:  # a damaged file: say nothing, and try again with a fresh look
       cloudlog.exception("mapinfod.failed")

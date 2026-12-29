@@ -363,6 +363,61 @@ class TestMap(unittest.TestCase):
           if least:
             assert (v ** 2 - slow ** 2) / (2 * distance) < 0.6, (name, v, distance)
 
+  def learned(self, lamp=None, seconds: float = 45.0, at: float = 300.0, others: tuple = (), **stop) -> Car:
+    """The same with messages: a stop sign that is on no map, and a light there that the camera sees. lamp: by the m that the car has driven"""
+    planner, sm = PlannerApproach(sonata(), DT_MDL), Recording()
+    planner.rule.on = ONLY["stop"]
+    car, frame = Car(15.0), 0
+    car.rule = planner.rule
+    while car.t < seconds and car.x < at + 60.0:
+      sm.updated = dict.fromkeys(sm.updated, False)
+      messages = []
+      if frame % 20 == 0:
+        m = messaging.new_message('whiskersMapInfo', valid=True)
+        m.whiskersMapInfo.reach = 1000.0
+        m.whiskersMapInfo.stops = [{"kind": "stopSign", "facesUs": True, "basis": "learned"} | stop | {"distance": at - car.x},
+                                   *({"kind": "stopSign", "facesUs": True, "distance": other - car.x} for other in others)]
+        messages.append(m)
+      seen = lamp(car.x) if lamp is not None else None
+      if frame % 5 == 0 and seen is not None:
+        m = messaging.new_message('whiskersRoadSigns', valid=True)
+        m.whiskersRoadSigns.looking = True
+        m.whiskersRoadSigns.stops = [{"id": 4, "kind": "signal", "distance": at + 10.0 - car.x, "camera": True, "strong": True, "lamp": seen,
+                                      "action": "stop" if seen == "red" else "nothing"}]
+        messages.append(m)
+      sm.update([m.as_reader() for m in messages])
+      lines, bends, reach, _ = planner._map(sm, car.v)
+      car.step(world(car.v, lines=lines, bends=bends, reach=reach), 0.0 if car.v > 14.0 else 0.4)
+      frame += 1
+    return car
+
+  def test_a_learned_stop_at_a_green_light(self):
+    stops = self.learned()
+    assert stops.v == 0.0 and stops.rule.hold and 294.0 < stops.x <= 300.0
+    for seen_from in (150.0, 220.0, 250.0, 275.0):  # before it brakes, while it does, and with the stop already made up its mind about
+      car = self.learned(lambda x, seen_from=seen_from: "green" if x > seen_from else None)
+      assert car.x > 340.0 and not car.rule.hold, (seen_from, car.x, car.v)
+      assert max(np.diff(car.asked)) <= approach.JERK_OFF * DT_MDL + 0.01, "softly"
+    assert min(self.learned(lambda x: "green").asked) == 0.0
+    assert self.learned(lambda x: "green" if x > 250.0 else None, others=(500.0,)).x > 340.0, "with another sign farther on"
+
+  def test_a_learned_stop_at_another_light(self):
+    """The brakes are never let go in front of a red light, and what can't be read changes nothing"""
+    stops = self.learned()
+    for lamp in (lambda x: "red", lambda x: "other", lambda x: "yellow", lambda x: "red" if x < 260.0 else "other", lambda x: "green" if x < 180.0 else "red"):
+      assert self.learned(lamp).asked == stops.asked
+
+  def test_a_sign_on_the_map_at_a_green_light(self):
+    for basis in ("mapped", "published"):
+      assert self.learned(lambda x: "green", basis=basis).asked == self.learned(basis=basis).asked == self.learned().asked
+
+  def test_stopped_there_once(self):
+    slow = self.learned(facesUs=False)
+    assert min(slow.asked) < -1.0 and slow.x > 340.0, "slows down as where the road ends"
+    assert slow.asked == self.learned(facesUs=False, roadEnds=True).asked == self.learned(facesUs=False, roadEnds=True, basis="expected").asked
+    assert min(self.learned(lambda x: "green", facesUs=False).asked) == 0.0
+    assert self.learned(lambda x: "green", facesUs=False, roadEnds=True).asked == slow.asked, "it still has to turn"
+
   def test_map_messages_count_down(self):
     planner, sm = PlannerApproach(sonata(), DT_MDL), Recording()
     m = messaging.new_message('whiskersMapInfo', valid=True)

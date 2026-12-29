@@ -34,6 +34,12 @@ yellow "stop ahead" sign, one on a truck, one for the side road. Then it is join
 "Nothing" means that the driving model decides, as without this, or another setting: Complete Stop and Stop Where You Always Stop go on stopping
 where the car has always stopped. Green, yellow, red and green at once, or a lamp it can't make out do nothing.
 
+**A light that no map has** looks like a stop sign to a car that only knows where it always stopped. With Look for Signs and Lights on, a green light
+there calls the stop off, and Learn Stop Signs forgets the place once it is passed (`openpilot/whiskers/seen_lights.py`). A red one never ends any
+braking, a sign on the map is never called off, and neither is one that the camera sees. On drives 2, 3 and 7 every one of the 9 signs and 9 lights was
+taken as if it had been learned: the 9 signs were braked for exactly as without the camera, and no light would have been learned. **With the setting off,
+as it is by default, nothing of this helps:** the car can brake at such a light while it is green. The gas pedal drives on.
+
 Where to stop comes from the sign or light itself: 2 m before the sign, 16 m before the light, or at the map's line if that is nearer. A painted line
 seen from above (`stop_line.py`, no network) moves a known stop nearer, never farther.
 

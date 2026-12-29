@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from openpilot.whiskers.seen_lights import RED_AND_GREEN
+
 # the network's picture and output, lab/signs/net.py
 # Six planes of this size, made of a picture twice as wide and high. The camera's lowest rows are left out, they show the road close by: of 13,000 labeled
 # signs and lights only 22 had their middle there, nearly all from cars with the camera at another angle
@@ -623,7 +625,7 @@ class Stops:
     lamps = {t.lamp for t in group}
     red = [t for t in group if t.lamp == "red" and t.red_since is not None]
     if "green" in lamps:
-      stop.lamp, stop.why = "green", "red and green" if red else "green"
+      stop.lamp, stop.why = "green", RED_AND_GREEN if red else "green"
     elif red:
       stop.lamp = "red"
       seconds = time - min(t.red_since for t in red if t.red_since is not None)

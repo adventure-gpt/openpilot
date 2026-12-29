@@ -7,7 +7,7 @@ Three settings, all off by default and none of them tried in the car yet. Each o
   agree once it can see the curve.
 * LearnedStops, another one: an even stop at the line where every drive stopped (Stop.sure: five of five, or three with a stop sign on the map). It
   stops the car also if the driving model sees nothing, so it is for places that are certain, and any touch of the gas pedal ends it for that place.
-  Never at a traffic light: one is either on the map or known by the drives that went on.
+  Never at a traffic light: one is either on the map, or known by the drives that went on, or the camera sees it green (seen_lights.py).
 * LearnedMargin: more room for the lane guard at a line that WhiskersPilot got too close to in this curve before.
 
 Under all of this lies one condition: it has to be clear where the way goes. roadmemd says nothing beyond a fork that drives took both ways.
@@ -23,6 +23,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features
 from openpilot.whiskers.map_curves import MIN_HEADING, SAME_CURVE, STALE_SECONDS, Curve, MapCurves
+from openpilot.whiskers.seen_lights import SeenLights
 
 SERVICE = 'whiskersRoadMemory'
 MIN_CURVE_SPEED = 5.5   # m/s: turning off at a junction, which a learned way has as well
@@ -70,6 +71,8 @@ class LearnedStops:
     self._clear()
 
   def _clear(self) -> None:
+    self.lights = SeenLights()
+    self.mapped: list[float] = []      # m to stop signs on the map: at those a light changes nothing
     self.distance: float | None = None  # m to the next sure stop
     self.active = self.hold = False
     self.stood = 0.0
@@ -81,9 +84,20 @@ class LearnedStops:
       self.refused, self.why = self.distance, "the driver goes on"
     self._clear()
 
+  def _look(self, sm, v: float) -> None:
+    self.lights.update(sm, v, self.dt)
+    self.mapped = [distance - v * self.dt for distance in self.mapped]
+    if sm.updated.get('whiskersMapInfo'):
+      self.mapped = [s.distance for s in sm['whiskersMapInfo'].stops if s.kind == 'stopSign' and s.facesUs and s.basis in ('mapped', 'published')
+                     ] if sm.valid['whiskersMapInfo'] else []
+
+  def _green(self, distance: float) -> bool:
+    return self.lights.go(distance) and all(abs(sign - distance) >= SAME_STOP for sign in self.mapped)
+
   def _read(self, sm) -> None:
     self.age = 0.0
-    ahead = [s.distance for s in sm[SERVICE].stops if s.sure and math.isfinite(s.distance) and s.distance > -PAST] if sm.valid[SERVICE] else []
+    ahead = [s.distance for s in sm[SERVICE].stops if s.sure and math.isfinite(s.distance) and s.distance > -PAST and not self._green(s.distance)
+             ] if sm.valid[SERVICE] else []
     nearest = min(ahead, default=None)
     if self.refused is not None:
       if nearest is None or nearest > self.refused + SAME_STOP:
@@ -109,6 +123,11 @@ class LearnedStops:
       self.distance -= v * self.dt
     if self.refused is not None:
       self.refused -= v * self.dt
+    self._look(sm, v)
+    if self.distance is not None and self._green(self.distance):
+      if self.active:
+        self._end("the camera sees a green light there")
+      self.distance = None
     if sm.updated[SERVICE]:
       self._read(sm)
     if self.age > STALE_SECONDS and self.active:

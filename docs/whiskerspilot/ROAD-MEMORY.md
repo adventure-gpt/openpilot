@@ -12,7 +12,7 @@ is rough, and where WhiskersPilot was slow or cut a corner. On a road it knows, 
 | Learn the Roads You Drive | Off | Learns, and says what is ahead. A place where every drive has stopped also gets the stop warning ("You Always Stop Here"). Nothing brakes for it |
 | Known Road | On | The small sign on the screen: how many drives, and the next curve, usual stop or rough road |
 | Slow Down for Curves It Knows | Off | Gently down to the speed that people took this curve with, before the camera sees it. Without a route |
-| Stop Where You Always Stop | Off | An even stop at a line where every drive so far has stopped, also if the camera sees nothing. It then counts as a stop sign for complete stops too |
+| Stop Where You Always Stop | Off | An even stop at a line where every drive so far has stopped, also if the camera sees nothing. It then counts as a stop sign for complete stops too. Not while the camera sees a green light there, if Look for Signs and Lights is on |
 | More Room Where It Cut a Curve | Off | Stay Between the Lines keeps 12 cm more from the inner line, only in curves where WhiskersPilot got within 10 cm of it before |
 
 The last three change how it drives. Each only ever makes it slower, or steers a little within the lane guard's own limits; none can speed up, and the limits of openpilot

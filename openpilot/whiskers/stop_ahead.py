@@ -19,6 +19,7 @@ import math
 
 from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.selfdrived.events import ET, Alert, AlertSize, AlertStatus, AudibleAlert, Priority, VisualAlert
+from openpilot.whiskers.seen_lights import SeenLights
 from openpilot.whiskers.tight_turn import HERE, distance_text
 
 ALERT_TYPE = f"stopAhead/{ET.PERMANENT}"  # not ET.WARNING: selfdrived drops those while WhiskersPilot is off, and this is for driving by hand too
@@ -67,7 +68,7 @@ class StopAhead:
     self.signs: list[Sign] = []
     self.turns: list[float] = []      # where sharp turns start, on the odometer
     self.usual: list[float] = []      # places on the odometer where every drive has stopped, see road_memory.py
-    self.lights: list[float] = []     # places on the odometer where the camera sees a traffic light, in any color
+    self.lights = SeenLights()
     self.odometer = 0.0
     self.age = math.inf               # of the map's last message
     self.camera_age = math.inf        # and of signsd's last one while it looks at the camera
@@ -77,6 +78,7 @@ class StopAhead:
 
   def _track(self, sm, CS) -> None:
     self.odometer += max(CS.vEgo, 0.0) * DT_CTRL
+    self.lights.drive(max(CS.vEgo, 0.0) * DT_CTRL)
     self.age += DT_CTRL
     self.fix_age += DT_CTRL
     self.camera_age += DT_CTRL
@@ -110,8 +112,7 @@ class StopAhead:
     self._list([(stop.distance, False, stop.basis == 'learned') for stop in signs])
 
   def _read_camera(self, signs) -> None:
-    lights = [self.odometer + stop.distance for stop in signs.stops if stop.kind == 'signal' and stop.camera and math.isfinite(stop.distance)]
-    self.lights = lights + [old for old in self.lights if old > self.odometer - SAME_STOP and all(abs(old - new) >= SAME_STOP for new in lights)]
+    self.lights.read(signs)
     # without a sign in sight, signsd has an action only for the map's own stops, never for a learned one
     self._list([(stop.distance, stop.kind == 'signal', False) for stop in signs.stops if stop.action != 'nothing'])
 
@@ -122,8 +123,8 @@ class StopAhead:
 
   def _list(self, stops: list[tuple[float, bool, bool]]) -> None:
     """(m ahead, a light, a usual stop) of what is known now, from the camera or the map. The usual stops come on top: signsd says nothing about them.
-    Not where the camera sees a light that the map doesn't have: it was red then, and may be green now"""
-    stops = stops + [(place - self.odometer, False, True) for place in self.usual if all(abs(place - light) >= SAME_STOP for light in self.lights)]
+    Not where the camera sees a green light that the map doesn't have: it was red then"""
+    stops = stops + [(place - self.odometer, False, True) for place in self.usual if not self.lights.go(place - self.odometer)]
     for sign in self.signs:
       sign.listed = False
     for distance, light, learned in stops:

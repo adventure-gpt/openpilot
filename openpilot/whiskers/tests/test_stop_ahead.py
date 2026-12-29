@@ -267,10 +267,12 @@ class TestApproach(unittest.TestCase):
   def test_a_usual_stop_next_to_the_camera(self):
     """signsd says nothing about the usual stops, and takes over from the map while it looks. What it lists without a sign in sight is on the map"""
     sign = {"distance": 300.0, "kind": "stopSign", "action": "stop"}
-    light = {"distance": 300.0, "kind": "signal", "action": "stop", "camera": True}
+    light = {"distance": 300.0, "kind": "signal", "action": "stop", "camera": True, "strong": True, "lamp": "red"}
+    green = light | {"action": "nothing", "lamp": "green"}
     for camera, usual, titles in (([], 300.0, {"You Always Stop Here"}), ([sign | {"camera": True}], 310.0, {"Stop Sign Ahead"}),
                                   ([sign | {"onMap": True, "sure": True}], 310.0, {"Stop Sign Ahead"}), ([light], None, {"Red Light Ahead"}),
-                                  ([light | {"action": "nothing"}], None, set()), ([light | {"action": "nothing"}], 290.0, set()),
+                                  ([green], None, set()), ([green], 290.0, set()),
+                                  ([green | {"lamp": "other"}], 290.0, {"You Always Stop Here"}),
                                   ([light], 290.0, {"Red Light Ahead"}), ([], None, set())):
       with self.subTest(camera=camera, usual=usual):
         drive = Drive([], 20.0)

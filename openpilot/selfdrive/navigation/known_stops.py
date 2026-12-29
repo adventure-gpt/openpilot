@@ -3,7 +3,7 @@
 The map only guesses many of them: "expected", where a small road meets a bigger one. Two out of three of those really have a sign. Where the car came
 to a full stop at such a place, with nobody ahead, it had a reason; after the second time it counts as a stop sign for us, and a place that is
 driven through without stopping is forgotten again. Nothing is learned anywhere else: a stop in the middle of a road, to turn left or in a parking lot says
-nothing about signs.
+nothing about signs. And where the road camera sees a traffic light (Look for Signs and Lights), nothing is learned, and what was learned is forgotten.
 
 mapinfod asks and tells. The places stay in one file on this device and go nowhere.
 """
@@ -20,6 +20,7 @@ import numpy as np
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation import map_details as md
 from openpilot.selfdrive.navigation import road_ahead
+from openpilot.whiskers.seen_lights import SeenLights
 
 FILE = "known_stops.json"
 NEAR = 20.0             # m between what is remembered and what the map shows
@@ -29,6 +30,7 @@ STOPPED, ROLLED = 0.7, 4.0  # m/s. Slower than the first is a stop, faster than 
 CAR_AHEAD = 15.0        # m: standing behind this is that car's stop
 CERTAIN = 2             # stops after which it is a stop sign, as long as there were twice as many as times without
 MOST = 2000             # places. The oldest go first
+LIGHT_WITHIN = 80.0     # m, nearer than this the camera knows well enough which crossing a light is at
 
 
 @dataclass
@@ -69,6 +71,7 @@ class KnownStops:
     self.path = path
     self.places: list[Place] = []
     self.visit: Visit | None = None
+    self.lights: list[tuple[float, float]] = []  # (latitude, longitude) of crossings where the camera saw one on this drive
     try:
       if path is not None and path.exists():
         self.places = [Place(**entry) for entry in json.loads(path.read_text())]
@@ -81,9 +84,9 @@ class KnownStops:
     distance, i = min(near, default=(math.inf, -1))
     return self.places[i] if distance <= NEAR else None
 
-  def tell(self, stops: list[road_ahead.Stop], line: tuple[np.ndarray, np.ndarray] | None) -> list[road_ahead.Stop]:
+  def tell(self, stops: list[road_ahead.Stop], line: tuple[np.ndarray, np.ndarray] | None, lights: SeenLights | None = None) -> list[road_ahead.Stop]:
     """The stops ahead, with those of the map's guesses that are known made certain. line: the way ahead as (longitude, latitude) points and how far
-    from the car each is."""
+    from the car each is. lights: that the camera sees now. A place with one is forgotten once it is passed: until then approach.py goes by its color."""
     if line is None or len(line[0]) < 2:
       return stops
     out, at_line = [], False
@@ -92,7 +95,9 @@ class KnownStops:
         latitude, longitude, heading = where(line, stop.distance)
         place = self.find(latitude, longitude, heading)
         if place is not None and place.likely:
-          stop = replace(stop, basis=md.LEARNED, faces_us=place.certain, road_ends=stop.road_ends or not place.certain)
+          stop = replace(stop, basis=md.LEARNED, faces_us=place.certain)
+        if lights is not None and stop.distance < LIGHT_WITHIN and lights.light(stop.distance) and not self._lit(latitude, longitude):
+          self.lights = [*self.lights[-19:], (latitude, longitude)]
         if AT_LINE[0] <= stop.distance <= AT_LINE[1] and not at_line:
           at_line = True
           if self.visit is None or meters(latitude, longitude, self.visit.latitude, self.visit.longitude) > NEAR:
@@ -111,11 +116,22 @@ class KnownStops:
     if self.visit is not None and self.visit.gone == 0 and speed < self.visit.slowest:
       self.visit.slowest, self.visit.behind = speed, car_ahead is not None and car_ahead < CAR_AHEAD
 
+  def _lit(self, latitude: float, longitude: float) -> bool:
+    return any(meters(latitude, longitude, *light) <= NEAR for light in self.lights)
+
   def _finish(self) -> None:
     visit, self.visit = self.visit, None
-    if visit is None or visit.behind or STOPPED <= visit.slowest <= ROLLED or not math.isfinite(visit.slowest):
+    if visit is None:
       return
-    stopped, place = visit.slowest < STOPPED, self.find(visit.latitude, visit.longitude, visit.heading)
+    place = self.find(visit.latitude, visit.longitude, visit.heading)
+    if self._lit(visit.latitude, visit.longitude):
+      if place is not None:
+        self.places.remove(place)
+        self._save()
+      return
+    if visit.behind or STOPPED <= visit.slowest <= ROLLED or not math.isfinite(visit.slowest):
+      return
+    stopped = visit.slowest < STOPPED
     if place is None:
       if not stopped:
         return
