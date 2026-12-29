@@ -106,9 +106,12 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersSpeedChime", Place.ALERTS, tr_noop("Chime Over the Speed Limit"), tr_noop(
     "One chime when you have been this much over the speed limit for a few seconds. The limit comes from the map or the car, and either can be wrong."),
     default=5, choices=((0, tr_noop("Off")), (5, tr_noop("5 mph")), (10, tr_noop("10 mph")))),
-  Feature("WhiskersChimeVolume", Place.ALERTS, tr_noop("Engage and Disengage Chimes"), tr_noop(
-    "How loud WhiskersPilot tells you that it is on or off. Off Only drops the sound for turning on. Turning off always makes a sound, and warnings " +
-    "always keep their full volume."),
+  Feature("WhiskersChimeStyle", Place.ALERTS, tr_noop("Engage and Disengage Chimes"), tr_noop(
+    "The sound for turning WhiskersPilot on and off. Soft is two gentle notes, up for on and down for off. With Off you hear nothing, also when you " +
+    "brake or cancel or the car's own cruise control ends, so look at the screen. Warnings always sound, and so does WhiskersPilot ending by itself."),
+    default="current", choices=(("current", tr_noop("Current")), ("soft", tr_noop("Soft")), ("off", tr_noop("Off")))),
+  Feature("WhiskersChimeVolume", Place.ALERTS, tr_noop("Engage and Disengage Volume"), tr_noop(
+    "How loud these two chimes are, if they are on. Off Only keeps just the one for turning off. Warnings always keep their full volume."),
     default="normal", choices=(("normal", tr_noop("Normal")), ("quiet", tr_noop("Quiet")), ("off_only", tr_noop("Off Only")))),
   # *** Screen ***
   Feature("WhiskersBlindSpotMarks", Place.SCREEN, tr_noop("Blind Spot Marks"), tr_noop(
