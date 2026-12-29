@@ -2,7 +2,7 @@
 // The video formats: which cameras, how they are arranged, size, quality, codec, pictures a second, sound. What is set here is seen at once on a real drive,
 // and a moment later as the video that the server really makes of it.
 
-const ARRANGED = {single: ["One camera", "single"], pip: ["Small on large", "pip"], side: ["Side by side", "side"], stack: ["Stacked", "stack"], grid: ["Large on top", "large"]};
+const ARRANGED = {single: ["One camera", "single"], pip: ["Picture in picture", "pip"], side: ["Side by side", "side"], stack: ["Stacked", "stack"], grid: ["Large on top", "large"]};
 const SHAPES = {  // width to height, and the widths on offer
   camera: ["As recorded", 16 / 10, [1920, 1280, 960, 640]], wide: ["Wide, 16:9", 16 / 9, [1920, 1280, 854, 640]], tall: ["Upright, 9:16", 9 / 16, [1080, 720, 540, 360]],
   square: ["Square", 1, [1080, 720, 480]], beside: ["Two side by side", 32 / 10, [2560, 1920, 1280]], below: ["Two stacked", 16 / 20, [1080, 720, 480]],
@@ -44,11 +44,11 @@ const inWords = (f) => [f.width + " × " + f.height, seenBy(f.cameras), f.codec 
 const perMinute = (f) => "about " + bytes((rateOf(f) + (f.sound ? 32000 : 0)) * 60 / 8) + " a minute";
 const playsHevc = () => HEVC;
 
-// a small drawing of an arrangement
-function sketch(f) {
+// a small drawing of an arrangement. lacks: cameras that a drive has nothing from
+function sketch(f, lacks = []) {
   const box = el("span", {class: "sketch", "aria-hidden": "true"}), scale = Math.min(96 / f.width, 60 / f.height);
   const inner = el("span", {}, tilesOf(f).map(([camera, x, y, w, h]) => {
-    const tile = el("i", {class: "of-" + camera});
+    const tile = el("i", {class: "of-" + camera + (lacks.includes(camera) ? " lacking" : "")});
     Object.assign(tile.style, {left: 100 * x / f.width + "%", top: 100 * y / f.height + "%", width: 100 * w / f.width + "%", height: 100 * h / f.height + "%"});
     return tile;
   }));
@@ -306,21 +306,27 @@ async function formatsPage(alive) {
         const button = event.currentTarget;
         if (await question({title: "Delete “" + f.name + "”?", text: "Links that were made with it keep working as they are.", action: "Delete", danger: true})) act("/" + f.id + "/remove")({currentTarget: button});
       }}, icon("trash"), "Delete") : null));
-  show(heading("Share", "How videos look: in the player, in the editor and behind a link."), el("div", {class: "between"}, shareTabs("#/formats"),
+  show(heading("Share", "How videos look: in the player, in the editor and behind a link. A new video begins with the one that is used first."), el("div", {class: "between"}, shareTabs("#/formats"),
     el("a", {class: "button main", href: "#/formats/new"}, icon("plus"), "New format")),
   el("div", {class: "formats"}, formats.map(one)),
   missing ? el("div", {class: "actions after"}, el("button", {onclick: act("/restore")}, icon("undo"), "Bring back the original formats")) : null);
 }
 
-// a drive to try a format on: the newest with every camera
+// A drive to try a format on: the newest with every camera. The list only knows which ones have originals, and of an older drive there may be only the
+// copies, so a few are looked at. The one that was sent last often has nothing but the small video of the road, and would show no arrangement at all
 async function sampleDrive() {
   const list = memory.get(CLOUD.list)?.answer || await get(CLOUD.list).catch(async () => (await remembered(CLOUD.list))?.answer);
   const able = (list?.drives || []).filter((d) => d.video && d.seconds > 10);
-  const best = able.find((d) => d.originals >= 3) || able[0];
+  let best = null, most = 0;
+  for (const one of [...able.filter((d) => d.originals >= 3), ...able.filter((d) => !(d.originals >= 3))].slice(0, 8)) {
+    const d = await get("/api/drives/" + one.drive).catch((error) => { if (best) return null; throw error; });
+    const n = d ? Object.keys(VIEWS).filter((c) => Object.values(d.views?.[c] || {}).some((minutes) => minutes > 0)).length : 0;
+    if (n > most) { best = d; most = n; }
+    if (n === Object.keys(VIEWS).length) break;
+  }
   if (!best) return null;
-  const d = await get("/api/drives/" + best.drive);
-  d.base = "";
-  return {d, able};
+  best.base = "";
+  return {d: best, able};
 }
 
 async function formatPage(alive, which, query) {
@@ -330,12 +336,12 @@ async function formatPage(alive, which, query) {
   if (which !== "new" && !known) return lost("This format was removed.");
   const f = base ? recipeOf(base) : recipeOf(PLAIN), first = JSON.stringify(f);
   const name = el("input", {type: "text", id: "format-name", maxlength: 40, autocomplete: "off", placeholder: "For example: Cabin and road", value: known ? known.name : base ? base.name + " 2" : ""});
-  const picture = el("div", {class: "try"}), said = el("p", {class: "soft measured", role: "status"}), facts_ = el("p", {class: "large"});
+  const picture = el("div", {class: "try trying"}), said = el("p", {class: "soft measured", role: "status"}), facts_ = el("p", {class: "large"});
   const save = el("button", {class: "main", type: "submit"}, known ? "Save changes" : "Save format"), problem = el("p", {class: "problem", role: "alert"});
   name.addEventListener("input", () => { problem.textContent = ""; });
   let board = null, sample = null, timer = null, turn_ = 0, drive_ = null, position = 20, gone = false;
 
-  const quiet = () => { clearTimeout(timer); turn_++; sample?.stop(); sample?.box.remove(); sample = null; if (board) board.box.hidden = false; };
+  const quiet = () => { clearTimeout(timer); turn_++; sample?.stop(); sample?.box.remove(); sample = null; };
   here.leave = () => { gone = true; quiet(); board?.stop(); };
 
   // the arrangement at once; the real video when nothing changed for a moment
@@ -363,16 +369,19 @@ async function formatPage(alive, which, query) {
         await wait(400);
         if (!still()) return;
       }
-      const lacking = state.lacking.length ? " This drive has no video from the " + state.lacking.map((c) => VIEWS[c].toLowerCase()).join(" and ") + " camera." : "";
+      const lacking = state.lacking.length ? " This drive has no video from " + listed_(state.lacking) + "." : "";
       said.textContent = "A real sample of 3 seconds: " + bytes(state.size) + ", " + bytes(state.bitrate * 60 / 8) + " a minute. " + speedWords(state.pace) + lacking;
-      sample = cinema(address, {title: "Sample", poster: address + "still.jpg"});
-      sample.box.classList.add("sample");
-      sample.box.addEventListener("ready", () => { if (still()) board.box.hidden = true; });
-      sample.box.addEventListener("failed", () => { if (still()) { board.box.hidden = false; sample.box.hidden = true; said.textContent += f.codec === "hevc" ? " This browser can't play it." : ""; } });
-      picture.append(sample.box);
-      sample.open(address + "", start);
-      sample.feed.video.loop = true;
-      if (!APPLE) sample.go();
+      sample = cinema(address, {title: "Sample", poster: address + "still.jpg", quiet: true});  // with sound it could neither start by itself nor go round and round
+      const one = sample, on = () => { if (still()) one.box.classList.add("on"); };
+      one.box.classList.add("sample");
+      one.box.querySelector(".stage").style.aspectRatio = f.width + " / " + f.height;
+      one.box.addEventListener("refused", on);  // to save power: then its own picture, with Play on it
+      one.box.addEventListener("failed", () => { if (still()) { one.box.hidden = true; said.textContent += f.codec === "hevc" ? " This browser can't play it." : ""; } });
+      picture.append(one.box);
+      one.open(address, start);
+      one.feed.video.loop = true;
+      one.feed.video.addEventListener("playing", on);
+      one.go();
     } catch (error) {
       if (still()) said.textContent = error instanceof Offline ? "The real sample needs a connection." : error.message;
     }
