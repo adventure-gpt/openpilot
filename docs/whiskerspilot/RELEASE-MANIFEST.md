@@ -85,8 +85,8 @@ the map, and made a roll of one complete stop.
 | chimes | Yellow | `a93109f07` | In the car. Nobody has heard Soft from the 3X's speaker |
 | pipeline, with the agents page | Yellow | `877c8ca49` | Merged. Runs on the PC. Not tried on a real iPhone |
 | cloudarchive, with cloudaaa | Yellow | `3f79d6bd4` | Final and live, answers, nothing without a sign-in. CI and Safari on a Mac green. Merged after the build for the car. Not tried on a real iPhone |
-| cloudshare | Red | `c6a1a12ae` | Still being worked on, no handoff. Not live |
-| cloudbrand | Red | `f80c5a761` | Finished, but contains cloudshare and waits for it. CI red. Not live |
+| cloudshare | Yellow | `ecd5407b6` | Final and merged after the build for the car. Tests, and the walk in Chrome, green ([1](https://github.com/adventure-gpt/openpilot/actions/runs/52467527481), [2](https://github.com/adventure-gpt/openpilot/actions/runs/52467524795)); links play in Safari on a Mac. What a stranger with a link can reach was read by a second session. **Not live yet.** Not tried on a real iPhone, nor with a real drive |
+| cloudbrand | Yellow | `4ba5d4ab6` | Final and merged with it. Tests and the walk in Chrome green ([1](https://github.com/adventure-gpt/openpilot/actions/runs/52467125141), [2](https://github.com/adventure-gpt/openpilot/actions/runs/52467121997)). **Not live yet.** The app has to be added to the Home Screen again |
 | routetwin | Red | `102bc16cd` | Final, off by default. Six files conflict with longfix; never built together with it |
 | radaraeb | Red | `e180ad5ba` | Not final. Off by default. Never tried on a car |
 | visionstops | Red | `a231baaae` | Not final. Off by default |
@@ -100,5 +100,5 @@ The PC's archive disk: 870 files, all with the right checksum. The originals of 
 
 1. The first drive with this version, then the comparison with the calculation above.
 2. The GPS position's age in the map code, with a check of navigation, which uses the same function.
-3. Merge cloudshare, then cloudbrand; deploy the cloud once from the merged version, with `cloud_deploy.py rollback` as the way back.
+3. A look at the merged pages by the visual check, then deploy the cloud once from the merged version, with `cloud_deploy.py rollback` as the way back.
 4. Merge what is off by default, each when its owner calls it final and CI is green: routetwin, radaraeb, visionstops, dreamdrive.
