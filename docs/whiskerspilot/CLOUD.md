@@ -107,7 +107,7 @@ kept over HTTPS, so not at the Tailscale address.
 
 ## Signing in
 
-Bryan's is at **https://whiskers-cloud.tail1159f8.ts.net**, from any network, with or without Tailscale on the phone or computer. There is one account.
+The operator's address is `public_host` in `cloud_deploy.py`'s settings file and not in this public repository. It works from any network, with or without Tailscale on the phone or computer. There is one account.
 
 1. Sign in with the email and password.
 2. **Account**, at the bottom on a phone and at the top right elsewhere, **Add a passkey**, and confirm with your face, fingerprint or PIN. Do this on each device you use; a passkey that your
