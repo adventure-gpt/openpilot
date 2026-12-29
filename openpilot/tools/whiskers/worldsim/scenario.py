@@ -66,6 +66,7 @@ class Profile:
     return self.points[-1][0]
 
 
+EXPECT = ("keeps-speed", "changes-lane", "gentle", "stops-behind", "goes-around", "stops-as-recorded")  # judge.py explains them
 THINGS = {"car", "suv", "truck", "person", "cone", "barrier", "stop-sign", "light", "signal", "gas", "curve-sign"}
 KEYS = {"ahead", "speed", "lane", "side", "when", "color", "map", "state", "yaw", "nudge", "for", "name", "line", "sign"}
 COLORS = {"silver": (150, 154, 160), "white": (206, 208, 210), "black": (38, 40, 44), "red": (150, 30, 34), "blue": (40, 62, 128), "green": (62, 88, 66),
@@ -209,6 +210,8 @@ def make(**values: Any) -> Scenario:
     Cast(thing, 20.0)  # says now what is wrong with it, not in the middle of a run
   if not out.recorded:
     road_pieces(out.road)
+  if wrong := set(out.expect) - set(EXPECT):
+    raise ValueError(f"unknown expectation: {', '.join(sorted(wrong))}. There are {', '.join(EXPECT)}")
   if out.wheel not in ("model", "recorded") or (out.wheel == "recorded" and not out.recorded):
     raise ValueError("wheel is model, or on a recorded drive recorded")
   return out

@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from openpilot.tools.whiskers.worldsim.scenario import MPH, Scenario
+from openpilot.tools.whiskers.worldsim.scenario import EXPECT, MPH, Scenario
 
 SCHEMA = "whiskers-sim/1"
 CAR_LENGTH, CAR_WIDTH = 4.9, 1.86  # of a 2020 Sonata
@@ -38,7 +38,6 @@ HARD, GENTLE = 3.5, 2.5
 SCARE = 1.5           # s to a collision
 TOO_CLOSE = {"person": 0.8}  # m to pass something at more than CREEPING
 TOO_CLOSE_ELSE, CREEPING = 0.25, 2.0
-EXPECT = ("keeps-speed", "changes-lane", "gentle", "stops-behind", "goes-around", "stops-as-recorded")
 
 
 @dataclass

@@ -23,10 +23,11 @@ def isolated():
 
 
 def _work(scenario: Scenario, options) -> dict:
-  import cv2
   from openpilot.tools.whiskers.worldsim import runner
+  from openpilot.tools.whiskers.worldsim.space import cv2
   from openpilot.tools.whiskers.worldsim.stack import load_model
-  cv2.setNumThreads(1)
+  if cv2 is not None:
+    cv2.setNumThreads(1)
   if _state.get("model_name") != options.model:
     _state["model_name"], _state["model"] = options.model, load_model(options.model, options.threads, options.device)
   try:

@@ -1,0 +1,460 @@
+"""WhiskersSim (docs/whiskerspilot/WORLD-SIM.md): its geometry, its language, its verdicts, and closed loops of the real software with perfect sight.
+
+The driving model itself, its pictures and the recorded drives need hundreds of MB, so those are for `worldsim suite` and `worldsim check`.
+"""
+import json
+import math
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from openpilot.cereal import messaging
+from openpilot.tools.whiskers.worldsim import __main__ as commands
+from openpilot.tools.whiskers.worldsim import judge as j
+from openpilot.tools.whiskers.worldsim import pool, report, seeds
+from openpilot.tools.whiskers.worldsim import scenario as sc
+from openpilot.tools.whiskers.worldsim.ego import Differences, Ego
+from openpilot.tools.whiskers.worldsim.recorded import Recording, Video, drives_in, key_frames, windows
+from openpilot.tools.whiskers.worldsim.roads import made
+from openpilot.tools.whiskers.worldsim.runner import Options, stopped_there
+from openpilot.tools.whiskers.worldsim.space import CAMERA_HEIGHT, NARROW, Lens, Pose, cv2
+
+DT = 0.05
+DRIVE = "0000000a--0123456789"
+
+
+def row(t=0.0, **values) -> j.Row:
+  usual = {"s": 20 * t, "d": 0.0, "v": 20.0, "a": 0.0, "curvature": 0.0, "wanted_curvature": 0.0, "road_curvature": 0.0, "target": 0.0, "model_accel": 0.0,
+           "command": 0.0, "torque": 0.0, "source": "cruise", "slowed_by": "nothing", "should_stop": False, "warning": False, "lead_p": 0.0, "lead_x": 0.0,
+           "lead_v": 0.0, "lead_used": False, "lead_d": 0.0, "gap": math.inf, "gap_v": 0.0, "gap_name": "", "ttc": 99.0, "line_left": 0.87,
+           "line_right": 0.87, "lines_known": True, "stop_p": 0.0, "lane_change": "off", "off_right": 0.0, "off_yaw": 0.0, "traffic": math.inf}
+  return j.Row(t, **(usual | values))
+
+
+def drive(n=200, **columns) -> list[j.Row]:
+  """n rows; a column is a value or a function of the time."""
+  return [row(i * DT, **{k: v(i * DT) if callable(v) else v for k, v in columns.items()}) for i in range(n)]
+
+
+def verdict(rows, events=(), lines=(), ended="time is up", **scenario):
+  return j.judge(sc.make(name="test", **scenario), rows, list(events), list(lines), DT, ended)
+
+
+def braking(start: float, a: float):
+  """(speed, way) of a car that brakes from 20 m/s."""
+  def v(t):
+    return max(20 - a * max(t - start, 0), 0.0)
+
+  def s(t):
+    b = min(max(t - start, 0), 20 / a)
+    return 20 * min(t, start) + 20 * b - a * b * b / 2
+  return v, s
+
+
+class TestLanguage(unittest.TestCase):
+  def test_things(self):
+    thing = sc.Thing.read('car ahead=80 speed=0 name="the blue one"')
+    self.assertEqual(thing.get("name"), "the blue one")
+    self.assertEqual(sc.Thing.read("signal left@2 nudge=3").word, "left@2")
+    for wrong in ("cat ahead=3", "car ahed=3"):
+      with self.assertRaises(ValueError):
+        sc.Thing.read(wrong)
+
+  def test_a_road_that_does_not_exist(self):
+    for road in ("round", "300"):
+      with self.assertRaises(ValueError):
+        sc.make(name="x", road=road)
+    self.assertEqual(sc.road_pieces("300:0,200:-250")[1], (200.0, -250.0))
+
+  def test_only_a_recorded_drive_has_a_recorded_wheel(self):
+    with self.assertRaises(ValueError):
+      sc.make(name="x", wheel="recorded")
+    self.assertEqual(sc.make(name="x", drive=DRIVE, at="1:02.5", wheel="recorded").at, 62.5)
+
+  def test_sweeps_change_things_and_the_scenario(self):
+    s = sc.make(name="x", speed="45mph", things=["car ahead=80 speed=0", "person ahead=100"])
+    changed = s.with_values({"car.ahead": "60", "speed": "35mph"})
+    self.assertEqual([t.get("ahead") for t in changed.things], ["60", "100"])
+    self.assertAlmostEqual(changed.speed, 35 * sc.MPH)
+    self.assertEqual([t.get("ahead") for t in s.with_values({"ahead": "50"}).things], ["50", "50"])
+    with self.assertRaises(ValueError):
+      s.with_values({"truck.ahead": "50"})
+    self.assertEqual(len(commands.combinations(["ahead=60,90", "speed=35mph,45mph,55mph"])), 6)
+
+  def test_the_built_in_ones_can_be_written_and_read_again(self):
+    known = commands.suites()
+    self.assertGreater(len(known), 20)
+    with tempfile.TemporaryDirectory() as folder:
+      path = Path(folder) / "again.toml"
+      path.write_text("\n\n".join(seeds.text(s) for s in known.values()), encoding="utf-8")
+      again = commands.suites([path])
+    self.assertEqual(list(again), list(known))
+    for name, s in known.items():
+      self.assertEqual((again[name].things, again[name].road, again[name].expect), (s.things, s.road, s.expect))
+
+
+class TestGeometry(unittest.TestCase):
+  def test_a_place_on_a_curving_road_is_found_again(self):
+    track = made(sc.road_pieces("curves"))
+    for s, d in ((40.0, 0.0), (300.0, 1.2), (520.0, -2.0)):
+      x, y = track.at(s, d)
+      found = track.locate(float(x), float(y), s + 5)
+      self.assertAlmostEqual(found[0], s, delta=0.05)
+      self.assertAlmostEqual(found[1], d, delta=0.02)
+
+  def test_right_is_positive(self):
+    track = made(sc.road_pieces("300:200"))
+    self.assertGreater(track.heading(200.0), 0.0)
+    here = Pose(0.0, 0.0, 0.0)
+    self.assertGreater(Pose(10.0, 2.0, 0.0).seen_from(here)[1], 0.0)
+
+  def test_a_picture_moved_to_the_same_place_stays(self):
+    moved = Lens.of(NARROW, CAMERA_HEIGHT).matrix(NARROW, 0.0, 0.0, 0.0, True)
+    np.testing.assert_allclose(moved / moved[2, 2], np.eye(3), atol=1e-9)
+
+  def test_a_point_on_the_road_moves_as_the_car_does(self):
+    lens = Lens.of(NARROW, CAMERA_HEIGHT)
+    seen_from_there = NARROW.project(np.array([20.0, -1.0, CAMERA_HEIGHT]))      # 20 m ahead of the moved car
+    m = lens.matrix(NARROW, 5.0, 0.5, 0.0, True)
+    in_the_picture = m @ np.array([*seen_from_there, 1.0])
+    np.testing.assert_allclose(in_the_picture[:2] / in_the_picture[2], NARROW.project(np.array([25.0, -0.5, CAMERA_HEIGHT])), atol=1e-6)
+
+  def test_boxes(self):
+    a = j.corners(0, 0, 0, -2.5, 2.5, 1.8)
+    beside = j.corners(0, 2.1, 0, -2.5, 2.5, 1.8)
+    self.assertFalse(j.overlap(a, beside))
+    self.assertAlmostEqual(j.clearance(a, beside), 0.3, places=6)
+    self.assertTrue(j.overlap(a, j.corners(0, 2.1, math.pi / 2, -2.5, 2.5, 1.8)))
+    self.assertAlmostEqual(j.clearance(a, j.corners(6, 0, math.pi / 4, 0, 1, 1)), 3.5 - 0.5 * math.sqrt(0.5), places=6)
+
+  def test_who_hit_whom(self):
+    us = j.corners(0, 0, 0, -3.2, 1.7, 1.86)
+    self.assertEqual(j.blame(us, j.corners(1.5, 0, 0, 0, 4.9, 1.8), 10, 0), "front")
+    self.assertEqual(j.blame(us, j.corners(-8, 0, 0, 0, 4.9, 1.8), 5, 15), "rear")
+    self.assertEqual(j.blame(us, j.corners(-1, 1.5, 0, 0, 2, 1.8), 10, 10), "side")
+
+
+class TestCar(unittest.TestCase):
+  def test_brakes_and_stands(self):
+    ego = Ego(Pose(0, 0, 0), 20.0, 0.0, Differences())
+    for _ in range(1200):
+      ego.step(-3.0, 0.0)
+    self.assertEqual(ego.v, 0.0)
+    self.assertGreater(ego.x, 20 ** 2 / 2 / 3.6)
+    self.assertLess(ego.x, 100)
+
+  def test_steers_later_and_a_little_less_than_asked(self):
+    ego = Ego(Pose(0, 0, 0), 15.0, 0.0, Differences())
+    seen = []
+    for _ in range(300):
+      ego.step(0.0, 0.004)
+      seen.append(ego.curvature)
+    self.assertLess(seen[30], 1e-6)
+    self.assertAlmostEqual(seen[-1], 0.004 * 0.95, delta=1e-4)
+    self.assertGreater(ego.y, 0.0)  # to the right
+
+  def test_a_car_cannot_steer_harder_than_its_motor(self):
+    ego = Ego(Pose(0, 0, 0), 25.0, 0.0, Differences())
+    for _ in range(300):
+      ego.step(0.0, 0.05)
+    self.assertLess(ego.curvature * ego.v ** 2, 3.0)
+
+  def test_differences(self):
+    self.assertEqual(Differences.draw(0.0, 3), Differences())
+    self.assertEqual(Differences.draw(1.0, 3), Differences.draw(1.0, 3))
+    self.assertNotEqual(Differences.draw(1.0, 3), Differences.draw(1.0, 4))
+
+
+class TestVerdicts(unittest.TestCase):
+  def test_nothing_wrong(self):
+    r = verdict(drive())
+    self.assertEqual((r["verdict"], r["why"]), ("pass", []))
+    self.assertFalse(j.incident(r))
+
+  def test_a_crash_and_when_it_could_still_be_avoided(self):
+    rows = drive(100, gap=lambda t: 100 - 20 * t, gap_name="car", lead_p=1.0, lead_x=lambda t: 101.7 - 20 * t, target=lambda t: -3.3 if t > 4 else 0.0)
+    hit = j.Event(5.0, "collision", "hits car", {"with": "car", "mph": 40.0, "side": "front"})
+    r = verdict(rows, [hit])
+    self.assertEqual(r["verdict"], "fail")
+    self.assertTrue(r["metrics"]["collision"])
+    # 20 m/s needs 60.6 m at 3.3 m/s², and about 8 m until the brakes are there
+    self.assertAlmostEqual(r["metrics"]["last_chance_s"], (100 - 60.6 - 8) / 20, delta=0.3)
+    self.assertAlmostEqual(r["metrics"]["braked_fully_at_s"], 4.05, delta=0.06)
+    self.assertTrue(j.incident(r))
+
+  def test_hit_from_behind_is_not_ours(self):
+    r = verdict(drive(), [j.Event(5.0, "collision", "hits car", {"with": "car", "mph": 9.0, "side": "rear"})])
+    self.assertEqual(r["verdict"], "doubtful")
+    self.assertFalse(r["metrics"]["collision"])
+
+  def test_too_close(self):
+    r = verdict(drive(), [j.Event(5.0, "near miss", "", {"with": "person", "m": 0.1, "mph": 25.0})])
+    self.assertEqual(r["verdict"], "fail")
+    self.assertIn("0.1 m to spare", r["why"][0])
+
+  def test_over_the_line(self):
+    over = drive(line_left=lambda t: -0.3 if 4 < t < 5 else 0.8)
+    r = verdict(over)
+    self.assertIn("0.3 m over the left line", r["why"][0])
+    self.assertEqual(verdict(drive(line_left=lambda t: -0.3 if 4 < t < 4.2 else 0.8))["verdict"], "pass")
+    self.assertEqual(verdict(drive(line_left=lambda t: -0.3 if 4 < t < 5 else 0.8, lines_known=lambda t: not 3 < t < 6))["verdict"], "pass")
+    self.assertEqual(verdict(over, expect="goes-around")["verdict"], "pass")
+    changes = drive(line_left=lambda t: -0.3 if 4 < t < 5 else 0.8, lane_change=lambda t: "off" if t < 3.5 else "laneChangeStarting")
+    self.assertEqual(verdict(changes)["verdict"], "pass")
+
+  def sign(self, at: float, **more) -> dict:
+    return {"name": "sign", "kind": "stop-sign", "s": at, "red": [], **more}
+
+  def test_stop_signs(self):
+    v, s = braking(2.0, 2.0)
+    rows = drive(300, v=v, s=s)
+    line = s(20) + j.FRONT
+    self.assertEqual(verdict(rows, lines=[self.sign(line + 1)])["metrics"]["stops"][0]["result"], "stopped")
+    self.assertEqual(verdict(rows, lines=[self.sign(line + 20)])["metrics"]["stops"][0]["result"], "stopped early")
+    ran = verdict(rows, lines=[self.sign(60.0)])
+    self.assertEqual((ran["verdict"], ran["metrics"]["stops"][0]["result"]), ("fail", "ran"))
+    self.assertTrue(j.incident(ran))
+
+  def test_what_the_driving_model_could_not_know_is_in_doubt(self):
+    rows = drive()
+    self.assertEqual(verdict(rows, lines=[self.sign(60.0, only_drawn=True)])["verdict"], "doubtful")
+    there = {"name": j.STOPPED_THERE, "kind": j.STOPPED_THERE, "s": 60.0, "red": []}
+    self.assertEqual(verdict(rows, lines=[there | {"turned": 5.0}])["verdict"], "fail")
+    self.assertEqual(verdict(rows, lines=[there | {"turned": -80.0}])["verdict"], "doubtful")
+
+  def test_lights(self):
+    light = {"name": "light", "kind": "light", "s": 100.0}
+    self.assertEqual(verdict(drive(), lines=[light | {"red": [(0, 10)]}])["metrics"]["stops"][0]["result"], "ran red")
+    self.assertEqual(verdict(drive(), lines=[light | {"red": [(0, 3)]}])["verdict"], "pass")
+    v, s = braking(1.0, 4.0)
+    stays = verdict(drive(400, v=v, s=s), lines=[light | {"s": s(20) + 3, "red": [(0, 8)]}])
+    self.assertIn("after the light turned green", stays["why"][0])
+
+  def test_a_picture_from_too_far_off_proves_nothing(self):
+    self.assertEqual(verdict(drive(off_right=lambda t: t / 3))["verdict"], "doubtful")
+    # what went wrong before that still counts
+    hit = j.Event(2.0, "collision", "", {"with": "car", "mph": 20.0, "side": "front"})
+    self.assertEqual(verdict(drive(off_right=lambda t: t / 3), [hit])["verdict"], "fail")
+
+  def test_wishes(self):
+    v, s = braking(2.0, 3.0)
+    slows = drive(v=v, s=s, a=lambda t: -3.0 if t > 2 else 0.0)
+    self.assertIn("for nothing", verdict(slows, expect="keeps-speed")["why"][0])
+    self.assertIn("braked with", verdict(slows, expect="gentle")["why"][0])
+    self.assertEqual(verdict(drive(300, v=v, s=s, gap=lambda t: 4.0 + s(20) - s(t)), expect="stops-behind")["verdict"], "pass")
+    self.assertIn("didn't change", verdict(drive(), expect="changes-lane")["why"][0])
+    with self.assertRaises(ValueError):
+      sc.make(name="x", expect="flies")
+
+  def test_kilometers_per_incident_leave_out_what_is_in_doubt(self):
+    good, bad = verdict(drive()), verdict(drive(), lines=[self.sign(60.0)])
+    doubtful = verdict(drive(), lines=[self.sign(60.0, only_drawn=True)])
+    total = j.summary([good, bad, doubtful])
+    self.assertEqual((total["pass"], total["fail"], total["doubtful"], total["incidents"]), (1, 1, 1, 1))
+    self.assertAlmostEqual(total["km"], 0.4, delta=0.01)
+
+
+class TestClosedLoop(unittest.TestCase):
+  """radard, the longitudinal planner and controlsd as they are, with a driving model that sees perfectly."""
+  @classmethod
+  def setUpClass(cls):
+    cls.folder = Path(tempfile.mkdtemp())
+    known = commands.suites()
+    cls.scenarios = [*(known[n] for n in ("open road", "stopped car 45 mph", "slow car 55 mph", "curves 45 mph", "lane change left", "green light")),
+                     sc.make(name="too near", speed="60mph", seconds=8, things=["car ahead=45 speed=0"]),
+                     sc.make(name="broken", speed="30mph", drive=DRIVE)]
+    cls.results = {r["name"]: r for r in pool.run_all(cls.scenarios, Options(data=cls.folder, out=cls.folder, model="perfect"), say=None)}
+
+  @classmethod
+  def tearDownClass(cls):
+    shutil.rmtree(cls.folder)
+
+  def test_drives_well_with_perfect_sight(self):
+    for name in ("open road", "stopped car 45 mph", "slow car 55 mph", "curves 45 mph", "lane change left", "green light"):
+      self.assertEqual(self.results[name]["verdict"], "pass", (name, self.results[name]["why"]))
+    m = self.results["stopped car 45 mph"]["metrics"]
+    self.assertLess(m["end_mph"], 0.5)
+    self.assertTrue(1.5 < m["closest_m"] < 9, m["closest_m"])
+    self.assertAlmostEqual(self.results["slow car 55 mph"]["metrics"]["seen"]["distance_ratio"], 1.0, delta=0.05)
+
+  def test_what_cannot_be_avoided_is_a_crash(self):
+    r = self.results["too near"]
+    self.assertEqual((r["verdict"], r["ended"]), ("fail", "collision"))
+    self.assertGreater(r["metrics"]["impact_mph"], 20)
+    self.assertIsNone(r["metrics"]["last_chance_s"])
+
+  def test_one_that_does_not_run_does_not_stop_the_others(self):
+    self.assertTrue(self.results["broken"]["broken"])
+    self.assertIn("no video of drive", self.results["broken"]["why"][0])
+
+  def test_report_and_comparison(self):
+    (self.folder / "results.json").write_text(json.dumps({"runs": list(self.results.values())}))
+    page = report.write(self.folder).read_text(encoding="utf-8")
+    for r in self.results.values():
+      self.assertIn(r["name"], page)
+    self.assertNotIn("http", page.replace("http://www.w3.org", ""))
+    trace = next(self.folder.glob("stopped-car-45-mph*.npz"))
+    self.assertIn("asks", report.table(trace))
+    with tempfile.TemporaryDirectory() as other:
+      worse = json.loads(json.dumps(list(self.results.values())))
+      worse[0]["verdict"] = "fail"
+      (Path(other) / "results.json").write_text(json.dumps({"runs": worse}))
+      self.assertIn("0 got better, 1 got worse", report.compare(self.folder, Path(other)))
+
+
+def write_log(path: Path, seconds: float, stop_at: float) -> None:
+  """A minute's rlog of a car that drives 15 m/s, follows a car 40 m ahead and stands from stop_at + 5 s on."""
+  import zstandard
+  out = []
+
+  def add(name, t, fill):
+    msg = messaging.new_message(name, valid=True)
+    msg.logMonoTime = int(t * 1e9)
+    fill(getattr(msg, name))
+    out.append((t, msg.to_bytes()))
+
+  def speed(t):
+    return float(np.clip(15 - 3 * (t - stop_at), 0, 15))
+
+  def picture(m, i, t):
+    m.frameId = m.frameIdExtra = 1000 + i
+    m.timestampEof = int(t * 1e9)
+    m.init("laneLines", 4)
+    for k, y in enumerate((-5.4, -1.7, 1.9, 5.5)):
+      m.laneLines[k].y, m.laneLines[k].z = [y] * 33, [CAMERA_HEIGHT] * 33
+    m.laneLineProbs = [0.3, 0.9, 0.9, 0.3]
+    m.init("leadsV3", 3)
+    m.leadsV3[0].prob, m.leadsV3[0].x, m.leadsV3[0].v = 0.9, [40.0] * 6, [speed(t)] * 6
+
+  def calibration(m):
+    m.rpyCalib, m.height = [0.0, 0.01, 0.0], [CAMERA_HEIGHT]
+
+  def index(m, i):
+    m.frameId, m.segmentId = 1000 + i, i
+
+  add("deviceState", 0.0, lambda m: setattr(m, "deviceType", "tizi"))
+  add("narrowRoadCameraState", 0.0, lambda m: setattr(m, "sensor", "ar0231"))
+  add("extrinsicsCalibration", 0.0, calibration)
+  for k in range(round(seconds * 100)):
+    t = k * 0.01
+
+    def state(m, t=t):
+      m.vEgo, m.vCruise = speed(t), 54.0
+    add("carState", t, state)
+    add("deviceMotion", t, lambda m: None)
+    if k % 5 == 0:
+      add("narrowRoadEncodeIdx", t, lambda m, i=k // 5: index(m, i))
+      add("wideRoadEncodeIdx", t, lambda m, i=k // 5: index(m, i))
+      add("modelV2", t + 0.001, lambda m, i=k // 5, t=t: picture(m, i, t))
+  out.sort(key=lambda x: x[0])
+  path.write_bytes(zstandard.ZstdCompressor().compress(b"".join(b for _, b in out)))
+
+
+class TestRecordedDrive(unittest.TestCase):
+  @classmethod
+  def setUpClass(cls):
+    cls.data = Path(tempfile.mkdtemp())
+    folder = cls.data / f"{DRIVE}--0"
+    folder.mkdir()
+    (folder / "fcamera.hevc").touch()  # perfect sight doesn't look at it
+    write_log(folder / "rlog.zst", 40.0, 25.0)
+
+  @classmethod
+  def tearDownClass(cls):
+    shutil.rmtree(cls.data)
+
+  def test_reads_the_drive(self):
+    self.assertEqual(drives_in(self.data), {DRIVE: [0]})
+    rec = Recording(self.data, DRIVE, [0], self.data / "cache")
+    self.assertAlmostEqual(float(rec.v[100]), 15.0, places=3)
+    self.assertAlmostEqual(float(rec.s[200] - rec.s[100]), 75.0, delta=0.2)
+    left, right = rec.lanes().lines(50.0)
+    self.assertAlmostEqual(left + right, 3.6, delta=0.01)
+    # the lane's middle is 0.1 m to the right of where the car drove
+    self.assertAlmostEqual(rec.lanes().locate(float(rec.x[100]), float(rec.y[100]), float(rec.s[100]))[1], -0.1, delta=0.02)
+    self.assertEqual(windows(self.data, DRIVE, [0], self.data / "cache", 10.0, far=90.0), [])  # a car is ahead all the time
+    self.assertEqual(len(windows(self.data, DRIVE, [0], self.data / "cache", 10.0, far=30.0)), 2)
+
+  def test_the_place_where_it_stopped(self):
+    rec = Recording(self.data, DRIVE, [0], self.data / "cache")
+    line = stopped_there(rec, 400, 20.0)[0]
+    self.assertAlmostEqual(line["s"], float(rec.s[-1]) + j.FRONT, delta=0.4)
+    self.assertEqual(line["turned"], 0.0)
+    self.assertEqual(stopped_there(rec, 100, 5.0), [])
+
+  def test_drives_it_again(self):
+    some = [sc.make(name="again", drive=DRIVE[:8], at=6.0, seconds=10),
+            sc.make(name="a car on it", drive=DRIVE[:8], at=6.0, seconds=12, things=["car ahead=80 speed=0"])]
+    again, blocked = pool.run_all(some, Options(data=self.data, out=self.data / "out", cache=self.data / "cache", model="perfect"), say=None)
+    self.assertEqual(again["verdict"], "pass", again["why"])
+    # the measured car settles 0.3 mph above the speed that is set, and the log's car held it exactly
+    self.assertLess(again["metrics"]["recording"]["along_off_most_m"], 2.0)
+    self.assertEqual(blocked["verdict"], "pass", blocked["why"])
+    self.assertLess(blocked["metrics"]["end_mph"], 1.0)
+
+  def test_events_become_scenarios(self):
+    db = self.data / "drives.db"
+    with sqlite3.connect(db) as c:
+      c.execute("CREATE TABLE events (drive, minute, second, length, kind, severity, facts)")
+      c.execute("INSERT INTO events VALUES (?, 0, 25.0, 5.0, 'hard_brake', 3.0, '{}')", (DRIVE,))
+      c.execute("INSERT INTO events VALUES (?, 0, 30.0, 4.0, 'stop', 1.0, '{}')", (DRIVE,))
+      c.execute("INSERT INTO events VALUES ('gone', 0, 30.0, 4.0, 'stop', 1.0, '{}')")
+    c.close()
+    path = self.data / "seeds.toml"
+    seeds.main(db, self.data, [], path, self.data / "cache")
+    made_of = commands.suites([path])
+    replayed, rebuilt = made_of["hard brake 0000000a 0:25.0"], made_of["hard brake rebuilt 0000000a 0:25.0"]
+    self.assertEqual(replayed.at, 19.0)
+    self.assertAlmostEqual(float(rebuilt.things[0].get("ahead")), 40 - j.FRONT, delta=0.2)
+    self.assertTrue(rebuilt.things[0].get("speed").endswith("0.0@14"), rebuilt.things[0].get("speed"))
+    self.assertEqual(made_of["stop 0000000a 0:30.0"].wheel, "recorded")  # openpilot was off in this log: the driver steered
+
+  @unittest.skipUnless(cv2 and shutil.which("ffmpeg"), "needs OpenCV and ffmpeg")
+  def test_finds_a_picture_in_the_video(self):
+    folder = self.data / "video" / f"{DRIVE}--3"
+    folder.mkdir(parents=True)
+    # every picture has a brightness of its own
+    command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=192x128:r=20:d=3,geq=lum='16+3*N':cb=128:cr=128", "-c:v", "libx265", "-pix_fmt",
+               "yuv420p", "-x265-params", "keyint=20:min-keyint=20:scenecut=0:bframes=0:log-level=none", "-f", "hevc", str(folder / "fcamera.hevc")]
+    if subprocess.run(command, check=False).returncode:
+      self.skipTest("this ffmpeg can't write HEVC")
+    _, starts, keys = key_frames(np.fromfile(folder / "fcamera.hevc", dtype=np.uint8))
+    self.assertEqual((len(starts), keys.tolist()), (60, [0, 20, 40]))
+    video = Video(self.data / "video", DRIVE, "fcamera", 192, 128)
+    try:
+      for i in (45, 46, 50, 7, 59):
+        self.assertAlmostEqual(float(video.get(3, i)[0].mean()), 16 + 3 * i, delta=1.5)
+      with self.assertRaises(EOFError):
+        video.get(3, 60)
+    finally:
+      video.close()
+
+
+@unittest.skipUnless(cv2, "needs OpenCV")
+class TestPictures(unittest.TestCase):
+  def test_a_car_looks_smaller_from_farther_away_and_stands_on_the_road(self):
+    from openpilot.tools.whiskers.worldsim import shapes
+    from openpilot.tools.whiskers.worldsim.made import MadeWorld
+    track = made(sc.road_pieces("straight"))
+    world = MadeWorld(track, "day", 1)
+    pose = Pose(*map(float, track.at(100.0)), track.heading(100.0))
+    empty = world.look(NARROW, pose, 100.0)
+    self.assertEqual(empty[0].shape, (NARROW.height, NARROW.width))
+    changed = []
+    for ahead in (20.0, 60.0):
+      body = shapes.car("sedan", (150, 30, 34))
+      picture, _ = shapes.draw(empty, NARROW, [shapes.Placed(body, ahead, 0.0, CAMERA_HEIGHT, 0.0, 0.0)], world.light)
+      where = np.argwhere(np.abs(picture[0].astype(int) - empty[0]) > 25)
+      changed.append(len(where))
+      bottom = NARROW.project(np.array([ahead, 0.0, CAMERA_HEIGHT]))[1]
+      self.assertAlmostEqual(where[:, 0].max(), min(bottom, NARROW.height - 1), delta=4)
+    self.assertGreater(changed[0], 5 * changed[1])
+
+
+if __name__ == "__main__":
+  unittest.main()
