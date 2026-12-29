@@ -133,6 +133,22 @@ def usual_way(origin: tuple[float, float], destination: tuple[float, float]) -> 
   return None
 
 
+def named_places() -> list[dict]:
+  """Where usual ways end that were given a name on the computer (tools/whiskers/pipeline/habits.py), the most often driven to first."""
+  counts: dict[str, int] = {}
+  spots: dict[str, list] = {}
+  for pair in _read("routes.json", []):
+    try:
+      name, (latitude, longitude) = pair["name"], pair["spot"]
+      if not isinstance(name, str) or not name or not (abs(float(latitude)) <= 90 and abs(float(longitude)) <= 180):
+        continue
+      counts[name] = counts.get(name, 0) + sum(int(w["count"]) for w in pair["ways"])
+      spots[name] = [float(latitude), float(longitude)]
+    except (KeyError, TypeError, ValueError):
+      continue
+  return [{"name": n, "latitude": spots[n][0], "longitude": spots[n][1]} for n in sorted(counts, key=lambda n: -counts[n]) if counts[n] >= MIN_DRIVES]
+
+
 def via_points(plain: np.ndarray, other: np.ndarray) -> tuple[tuple[float, float, float], ...]:
   """Up to two (longitude, latitude, heading) points that pull the plain way onto the other one: the middle of where they differ most."""
   if len(other) < 3 or len(plain) < 2:

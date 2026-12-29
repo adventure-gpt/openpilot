@@ -1,0 +1,88 @@
+# Every check: what it proves, where it can run, and for which files it matters. gate.py reads this.
+# where: "pc" is light enough to run beside a game. "oracle" is ci_host.sh. "wsl" waits until the game is closed. "car" is for a person.
+# A check that can't run now is "waiting", which is never a pass.
+
+[lint]
+proves = "style, unused and undefined names"
+where = "pc"
+command = "uvx ruff check --config pyproject.toml {files}"
+only = ["*.py"]
+files = ["*.py"]
+
+[spelling]
+proves = "American spelling, as the lint job wants"
+where = "pc"
+command = "uvx codespell --toml pyproject.toml {files}"
+files = ["*.py", "*.md", "*.toml", "*.sh"]
+
+[privacy]
+proves = "no place, name, address or identifier of Bryan's in a public repository"
+where = "pc"
+command = "{python} -m openpilot.tools.whiskers.pipeline guard"
+files = ["*"]
+
+[pipeline]
+proves = "the pipeline: signals, facts, learning, archive, gates"
+where = "pc"
+command = "{uv} python -W ignore -m unittest openpilot.whiskers.tests.test_pipeline"
+files = ["openpilot/tools/whiskers/pipeline/*", "openpilot/whiskers/tests/test_pipeline.py", "openpilot/cereal/*"]
+
+[cloud-server]
+proves = "WhiskersCloud's server and sign-in, on the server's own kind of machine"
+where = "oracle"
+command = "python -m unittest openpilot.whiskers.tests.test_cloud_server openpilot.whiskers.tests.test_cloud_login"
+files = ["openpilot/tools/whiskers/cloud/*", "openpilot/whiskers/tests/test_cloud*"]
+
+[no-comma]
+proves = "driver monitoring stays off and nothing contacts comma by default"
+where = "oracle"
+command = "env TESTS=\"test_comma_servers test_dm_off test_features test_release_gate\" python openpilot/tools/whiskers/run_tests.py"
+files = ["openpilot/*"]
+
+[navigation]
+proves = "routes, usual routes, destinations"
+where = "oracle"
+command = "env TESTS=\"test_usual_routes test_navigation test_geocode test_calendar\" python openpilot/tools/whiskers/run_tests.py"
+files = ["openpilot/selfdrive/navigation/*", "openpilot/tools/whiskers/pipeline/habits.py"]
+
+[fork-tests]
+proves = "all of the fork's behavior"
+where = "oracle"
+command = "python openpilot/tools/whiskers/run_tests.py"
+files = ["openpilot/whiskers/*", "openpilot/selfdrive/*", "openpilot/system/*", "openpilot/common/*", "openpilot/cereal/*"]
+
+[leads]
+proves = "the planner avoids what braking can avoid"
+where = "oracle"
+command = "python openpilot/tools/whiskers/lead_scenarios.py --scorecard --compare"
+files = ["openpilot/selfdrive/controls/*", "openpilot/whiskers/*"]
+
+[safety]
+proves = "panda's limits for every car, with full coverage"
+where = "oracle"
+command = "opendbc_repo/opendbc/safety/tests/test.sh"
+files = ["opendbc_repo*", "panda*"]
+
+[process-replay]
+proves = "only the intended differences from upstream, on 16 recorded cars"
+where = "wsl"
+command = "python openpilot/selfdrive/test/process_replay/test_processes.py; python openpilot/tools/whiskers/replay_check.py"
+files = ["openpilot/selfdrive/*", "openpilot/whiskers/*", "openpilot/common/*", "opendbc_repo*"]
+
+[closed-loop]
+proves = "all processes drive together, with panda's safety code in between"
+where = "wsl"
+command = "python openpilot/tools/whiskers/sim_drive.py curves"
+files = ["openpilot/selfdrive/controls/*", "openpilot/selfdrive/modeld/*", "openpilot/selfdrive/car/*", "openpilot/selfdrive/selfdrived/*", "openpilot/whiskers/*"]
+
+[screens]
+proves = "every screen can be drawn. Somebody still has to look at the pictures"
+where = "wsl"
+command = "python openpilot/tools/whiskers/ui_shots.py /tmp/screens"
+files = ["openpilot/selfdrive/ui/*", "openpilot/system/ui/*"]
+
+[drive]
+proves = "how it drives"
+where = "car"
+command = ""
+files = ["openpilot/selfdrive/controls/*", "openpilot/selfdrive/modeld/*", "opendbc_repo*"]

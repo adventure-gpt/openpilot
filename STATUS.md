@@ -15,6 +15,18 @@ stronger braking and for keeping the radar on. panda's firmware takes its safety
 upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openpilot/selfdrive/ui/whiskers` and
 `openpilot/tools/whiskers`; upstream files carry small hooks marked "WhiskersPilot".
 
+## The pipeline, 2026-12-28 (branch `whiskerspilot-pipeline`, not merged)
+
+[PIPELINE.md](docs/whiskerspilot/PIPELINE.md): real drives become searchable facts whatever the settings, drives that come back are learned without a destination,
+an archive for the 2 TB disk, checks on the Oracle server instead of GitHub Actions, agent tasks with a budget, and a ranked list of what to fix.
+
+- Run on all ten recordings so far (139 minutes, 85 km). Three events compared with the video: a stop sign rolled through, and a line crossed in one and
+  the same curve on two drives.
+- **Learning is proven only with copies**: no drive has come back yet. The five real trips, repeated with GPS noise, are all learned and kept apart.
+- The archive copied and verified 14 files from the server into a test folder. The 2 TB disk isn't connected yet, and copying from the 3X hasn't run.
+- No agent task has been run with a real agent, and the scheduled update isn't installed.
+- Changed on the 3X's side, only with Prefer Roads You Really Take on: named places driven to often are offered as destinations. Not on the device yet.
+
 ## New on 2026-12-24
 
 Every idea in [IDEAS.md](docs/whiskerspilot/IDEAS.md#what-became-of-each-idea), WhiskersCloud, the eSIM page, the fork survey and its ports, and upstream of

@@ -27,6 +27,8 @@ Settings, Whiskers, Navigation, **Prefer Roads You Really Take**. Off by default
 - Stored in a folder of its own next to the recordings (`/data/media/0/realdata_usual`): at most 30 pairs of places, 3 ways each. It is not part of
   uploads, drive records, settings backups or the cloud copy, and no position of it is logged. **Usual Routes, Forget** deletes it. Turning the
   setting off stops recording and using it, and keeps what is there.
+- The PC learns the same from the recordings, also from before the setting was on, and can hand it over, with names for places: [PIPELINE.md](PIPELINE.md),
+  Common drives. Named places driven to three times then appear among the recent destinations while the setting is on.
 
 ## Roadwork and weather (`WhiskersRoadConditions`, off)
 

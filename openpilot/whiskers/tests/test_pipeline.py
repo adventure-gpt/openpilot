@@ -1,0 +1,509 @@
+"""tools/whiskers/pipeline, without a device or a server. All drives here are made up, in the middle of the Atlantic."""
+
+import hashlib
+import io
+import json
+import random
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+from openpilot.tools.whiskers.pipeline import agents, archive, dashboard, facts, gate, habits, hosts, improve, signals, store
+
+HOME, WORK, SHOP = (30.0, -40.0), (30.05, -40.05), (30.02, -39.95)
+
+
+def between(a, b, bend=0.0, n=80, rng=None):
+  t = np.linspace(0, 1, n)
+  line = np.array(a) + (np.array(b) - np.array(a)) * t[:, None]
+  line[:, 0] += bend * np.sin(np.pi * t)
+  if rng is not None:
+    line += rng.normal(0, 8 / 111_000, line.shape)  # a GPS is some meters off
+  return line
+
+
+def trip(a, b, when: datetime, driver=None, name="", **options):
+  start = when.timestamp()
+  return {
+    "id": name or f"{start}",
+    "drive": name or f"{start}",
+    "start": start,
+    "stop": start + 900,
+    "km": 8.0,
+    "line": json.dumps(between(a, b, **options).tolist()),
+    "partial": 0,
+    "driver": driver,
+  }
+
+
+def drive(folder: Path, columns: dict, minutes=1, **about):
+  """Files as signals.py writes them, a minute at a time."""
+  folder.mkdir(parents=True, exist_ok=True)
+  for m in range(minutes):
+    part = slice(m * 600, (m + 1) * 600)
+    arrays = {k: np.asarray(v, dtype=np.float32 if not k.startswith("gps") else np.float64)[part] for k, v in columns.items()}
+    np.savez(folder / f"{m}.npz", slot=np.arange(m * 600, (m + 1) * 600) + 5000, **arrays)
+    (folder / f"{m}.json").write_text(
+      json.dumps(
+        {
+          "minute": m,
+          "log": "full",
+          "whole": True,
+          "first": (5000 + m * 600) * 100_000_000,
+          "modes": {},
+          "settings": {},
+          "context": [],
+          "info": {},
+          "logged": {},
+        }
+        | about
+      )
+    )
+
+
+def cruising(n=600, v=15.0):
+  return {
+    "v": np.full(n, v),
+    "a_min": np.zeros(n),
+    "a": np.zeros(n),
+    "enabled": np.ones(n),
+    "long_on": np.ones(n),
+    "lat_on": np.ones(n),
+    "curvature": np.zeros(n),
+  }
+
+
+class Temporary(unittest.TestCase):
+  def setUp(self):
+    folder = tempfile.TemporaryDirectory()
+    self.addCleanup(folder.cleanup)
+    self.tmp = Path(folder.name)
+    self.db = store.connect(self.tmp / "drives.db")
+    self.addCleanup(self.db.close)
+
+  def events(self, columns, minutes=1, **about):
+    drive(self.tmp / "s" / "00000001--abc", columns, minutes, **about)
+    result = facts.of_drive(self.tmp / "s" / "00000001--abc")
+    return [e | {"facts": json.loads(e["facts"])} for e in result[2]]
+
+
+class TestFacts(Temporary):
+  def kinds(self, columns, **options):
+    return [e["kind"] for e in self.events(columns, **options)]
+
+  def test_quiet_drive_has_no_events(self):
+    self.assertEqual(self.kinds(cruising()), ["engaged"])
+
+  def test_stop_and_rolling_stop(self):
+    for lowest, kind in ((0.0, "stop"), (1.0, "rolling_stop")):
+      c = cruising()
+      c["v"] = np.concatenate([np.full(200, 15.0), np.linspace(15, lowest, 60), np.full(40, lowest), np.linspace(lowest, 15, 100), np.full(200, 15.0)])
+      c["a"] = np.gradient(c["v"], 0.1)
+      c["a_min"] = c["a"]
+      found = [e for e in self.events(c) if e["kind"] in ("stop", "rolling_stop")]
+      self.assertEqual([e["kind"] for e in found], [kind])
+      self.assertEqual(found[0]["who"], "openpilot")
+      self.assertAlmostEqual(found[0]["facts"]["hardest"], (15 - lowest) / 5.9, delta=0.1)
+      self.assertAlmostEqual(found[0]["facts"]["braking_from_m"], 45, delta=6)
+
+  def test_creeping_in_a_queue_is_not_many_stops(self):
+    c = cruising()
+    c["v"] = np.abs(np.sin(np.arange(600) / 30)) * 4
+    self.assertNotIn("stop", self.kinds(c))
+
+  def test_curve_side_and_margin(self):
+    c = cruising() | {"line_l": np.full(600, -1.9), "line_r": np.full(600, 1.1), "line_l_p": np.ones(600), "line_r_p": np.ones(600)}
+    c["curvature"][100:200] = 0.012
+    curve = next(e for e in self.events(c) if e["kind"] == "curve")
+    self.assertEqual(curve["facts"]["side"], "right")
+    self.assertAlmostEqual(curve["facts"]["lat_accel"], 2.7, delta=0.01)
+    self.assertAlmostEqual(curve["facts"]["inside_margin_m"], 1.1 - facts.HALF_WIDTH, delta=0.01)
+
+  def test_over_line_but_not_with_a_signal_or_an_unclear_line(self):
+    c = cruising() | {"line_l": np.full(600, -1.7), "line_r": np.full(600, 0.6), "line_l_p": np.ones(600), "line_r_p": np.ones(600)}
+    self.assertIn("over_line", self.kinds(c))
+    self.assertNotIn("over_line", self.kinds(c | {"blinker_r": np.ones(600)}))
+    self.assertNotIn("over_line", self.kinds(c | {"line_r_p": np.full(600, 0.3)}))
+
+  def test_taking_over(self):
+    c = cruising()
+    c["enabled"][300:] = 0
+    c["brake"] = np.zeros(600)
+    c["brake"][299:350] = 1
+    off = next(e for e in self.events(c) if e["kind"] == "disengaged")
+    self.assertEqual((off["facts"]["by"], off["who"], off["second"]), ("brake", "driver", 30.0))
+
+  def test_turning_the_car_off_is_not_a_fault(self):
+    c = cruising() | {"steer_fault": np.zeros(600)}
+    c["steer_fault"][580:] = 1
+    self.assertIn("steer_fault", self.kinds(c))
+    c["v"][500:] = 0
+    self.assertNotIn("steer_fault", self.kinds(c))
+
+  def test_setting_changes_count_only_once_the_car_is_known(self):
+    context = [[5020, "set.X", True], [5300, "set.X", False]]
+    changed = [e for e in self.events(cruising(), modes={"X": False}, context=context) if e["kind"] == "setting_changed"]
+    self.assertEqual([(e["second"], e["facts"]["after"]) for e in changed], [(30.0, False)])
+
+  def test_missing_columns_minutes_and_broken_files(self):
+    folder = self.tmp / "s" / "00000001--abc"
+    drive(folder, {"v": np.full(1800, 10.0)}, 3)
+    (folder / "1.npz").write_bytes(b"not a zip")
+    row, minutes, events, _ = facts.of_drive(folder)
+    self.assertEqual(len(minutes), 2)
+    self.assertEqual(json.loads(row["facts"])["missing_minutes"], [1])
+    self.assertIn("recording_gap", [e["kind"] for e in events])
+    self.assertAlmostEqual(row["km"], 1.2, delta=0.01)
+
+  def test_random_signals_never_crash(self):
+    names = [n for group in signals.COLUMNS.values() for n in group]
+    rng = np.random.default_rng(1)
+    for _ in range(25):
+      columns = {}
+      for name in rng.choice(names, 40, replace=False):
+        values = rng.normal(0, 10 ** rng.integers(0, 5), 600)
+        values[rng.random(600) < rng.random()] = np.nan
+        columns[str(name)] = values
+      for event in self.events(columns):
+        json.dumps(event, allow_nan=False)
+
+  def test_update_reads_only_what_is_new(self):
+    drive(self.tmp / "s" / "00000001--abc", cruising())
+    self.assertEqual([facts.update(self.db, self.tmp / "s") for _ in range(2)], [1, 0])
+    drive(self.tmp / "s" / "00000001--abc", cruising(1200), 2)
+    self.assertEqual(facts.update(self.db, self.tmp / "s"), 1)
+    self.assertEqual(self.db.execute("select count(*) from minutes").fetchone()[0], 2)
+
+
+class TestHabits(Temporary):
+  def week(self, seed=0):
+    rng = np.random.default_rng(seed)
+    out = []
+    for day in range(7, 12):  # a Monday to a Friday
+      out.append(trip(HOME, WORK, datetime(2030, 1, day, 8, 5 + day), rng=rng))
+      out.append(trip(WORK, HOME, datetime(2030, 1, day, 17, 20 + day), rng=rng))
+    out.append(trip(HOME, SHOP, datetime(2030, 1, 12, 11, 0), rng=rng))
+    return out
+
+  def test_finds_the_commute(self):
+    known = habits.understand(self.week())
+    self.assertEqual(len(known["places"]), 3)
+    self.assertEqual([(w["count"], w["state"]) for w in known["ways"]], [(5, "common"), (5, "common"), (1, "seen once")])
+    self.assertAlmostEqual(known["ways"][0]["usual_hour"], 8.23, delta=0.1)
+
+  def test_order_of_arrival_does_not_matter(self):
+    trips = self.week()
+    first = habits.lines(habits.understand(trips))
+    random.Random(3).shuffle(trips)
+    self.assertEqual(habits.lines(habits.understand(trips)), first)
+
+  def test_two_ways_between_the_same_places(self):
+    trips = self.week()[:4] + [trip(HOME, WORK, datetime(2030, 1, 14, 8), bend=0.03)]
+    known = habits.understand(trips)
+    self.assertEqual((len(known["places"]), len(known["ways"])), (2, 3))
+
+  def test_three_times_on_one_day_is_not_common(self):
+    known = habits.understand([trip(HOME, WORK, datetime(2030, 1, 7, h)) for h in (8, 10, 12)])
+    self.assertEqual(known["ways"][0]["state"], "seen again")
+
+  def test_around_midnight(self):
+    timing = habits.timing([trip(HOME, WORK, datetime(2030, 1, 7, 23, 30)), trip(HOME, WORK, datetime(2030, 1, 9, 0, 30))])
+    self.assertLess(min(timing["usual_hour"], 24 - timing["usual_hour"]), 0.01)
+    self.assertAlmostEqual(timing["hour_spread"], 0.5, delta=0.01)
+
+  def test_guess_fits_the_time_and_admits_doubt(self):
+    known = habits.understand(self.week())
+    morning = habits.likely_next(known, HOME, datetime(2030, 1, 15, 8, 10))
+    self.assertLess(habits.apart(known["places"][morning[0][0]]["at"], WORK), 50)
+    self.assertGreater(morning[0][1], 0.6)
+    self.assertLess(sum(p for _, p in morning), 1)
+    self.assertLess(habits.likely_next(known, HOME, datetime(2030, 1, 15, 3))[0][1], morning[0][1])
+    self.assertEqual(habits.likely_next(known, (31.0, -40.0), datetime(2030, 1, 15, 8)), [])
+    self.assertEqual(habits.likely_next(known, HOME, datetime(2029, 1, 1)), [])  # nothing from the future
+
+  def store(self, trips):
+    facts.insert(self.db, "trips", [{k: v for k, v in t.items() if k != "driver"} | {"source": ""} for t in trips])
+
+  def test_a_driver_is_only_who_somebody_said(self):
+    trips = self.week()
+    self.store(trips)
+    self.assertEqual(habits.from_store(self.db)["ways"][0]["drivers"], {"not labeled": 5})
+    self.assertEqual(habits.from_store(self.db, "robin")["ways"], [])
+    self.db.execute("insert into labels values(?,?,'')", (trips[0]["drive"], "robin"))
+    mine = habits.from_store(self.db, "Robin")
+    self.assertEqual([w["count"] for w in mine["ways"]], [1])
+    self.assertEqual(len(mine["places"]), 3)
+    self.assertIn("not enough", str(habits.style(self.db, "robin")))
+
+  def test_trips_from_signals(self):
+    n = 6000
+    v = np.full(n, 15.0)
+    v[2000:5200] = 0  # more than five minutes
+    v[:20] = v[-20:] = 0
+    line = np.array(HOME) + np.cumsum(v)[:, None] * 0.1 / 111_000 * np.array([1, 0])
+    c = {"v": v, "gps_time": 1.9e9 + np.arange(n) * 0.1, "gps_lat": line[:, 0], "gps_lon": line[:, 1]}
+    drive(self.tmp / "s" / "00000001--abc", c, 10)
+    facts.update(self.db, self.tmp / "s")
+    self.assertEqual([habits.learn(self.db, self.tmp / "s") for _ in range(2)], [2, 0])
+    rows = self.db.execute("select km, partial from trips order by start").fetchall()
+    self.assertEqual([r["partial"] for r in rows], [0, 0])
+    self.assertAlmostEqual(rows[0]["km"], 2.97, delta=0.02)
+
+  def test_a_drive_that_is_not_all_here_teaches_no_place(self):
+    c = {"v": np.full(3000, 15.0), "gps_time": 1.9e9 + np.arange(3000) * 0.1, "gps_lat": 30 + np.arange(3000) * 1.5 / 111_000, "gps_lon": np.full(3000, -40.0)}
+    drive(self.tmp / "s" / "00000001--abc", c, 5)
+    facts.update(self.db, self.tmp / "s")
+    habits.learn(self.db, self.tmp / "s")
+    self.assertEqual(habits.from_store(self.db)["places"], [])
+
+  def test_for_the_device(self):
+    known = habits.understand(self.week(), {"Work": WORK})
+    pairs = habits.for_device(known)
+    to_work = next(p for p in pairs if p.get("name") == "Work")
+    self.assertEqual(to_work["ways"][0]["count"], 5)
+    self.assertLess(habits.apart(to_work["spot"], WORK), 30)
+    self.assertTrue(all(set(p) >= {"from", "to", "ways", "last"} for p in pairs))
+
+  def test_output_has_no_coordinates(self):
+    self.store(self.week())
+    text = "\n".join(habits.lines(habits.from_store(self.db))) + dashboard.page(self.db) + str(store.query(self.db, "select * from trips"))
+    self.assertNotRegex(text, r"30\.0\d|-?40\.0\d")
+
+
+class TestArchive(Temporary):
+  def setUp(self):
+    super().setUp()
+    self.enterContext(mock.patch.object(archive, "CONFIG", self.tmp / "archive.json"))
+    self.where = self.tmp / "disk"
+
+  def test_needs_the_right_disk(self):
+    with self.assertRaises(archive.NotReady):
+      archive.root()
+    with self.assertRaises(archive.NotReady):  # the system's disk, or a small one
+      archive.init(self.where)
+    with self.assertRaises(archive.NotReady):
+      archive.init(hosts.REPO / "x", small=True)
+    archive.init(self.where, small=True)
+    (self.where / archive.MARKER).unlink()  # as when it isn't plugged in
+    with self.assertRaises(archive.NotReady):
+      archive.root()
+
+  def test_logs_before_video_and_nothing_twice(self):
+    names = [f"0000000{d}--abc/files/0/{f}" for d in (1, 2) for f in ("fcamera.hevc", "qcamera.ts", "rlog.zst")]
+    there = {n: (4, n) for n in names}
+    self.assertEqual([n[7] + n[-4:] for n in archive.wanted(there, self.where)], ["2.zst", "1.zst", "2a.ts", "1a.ts", "2hevc", "1hevc"])
+    target = self.where / names[2]
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"1234")
+    self.assertNotIn(names[2], archive.wanted(there, self.where))
+
+  def test_listing_leaves_out_what_is_open_or_strange(self):
+    text = """5 00000001--abc--0/rlog.zst
+5 00000001--abc--1/rlog.zst
+0 00000001--abc--1/rlog.lock
+5 ../x/rlog.zst
+0 00000001--abc--0/qlog.zst
+5 00000001--abc--0/notes.txt
+"""
+    host = mock.Mock(reader="", drives="/d", run=mock.Mock(return_value=text))
+    host.name = "3x"
+    self.assertEqual(archive.listing(host), {"00000001--abc/files/0/rlog.zst": (5, "00000001--abc--0/rlog.zst")})
+
+  def copy(self, content, original):
+    name = "00000001--abc/files/0/rlog.zst"
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as tar:
+      info = tarfile.TarInfo(name)
+      info.size = len(content)
+      tar.addfile(info, io.BytesIO(content))
+    host = mock.Mock(reader="", drives="/d", ssh=["x"], run=mock.Mock(return_value=f"{hashlib.sha256(original).hexdigest()}  /d/{name}\n"))
+    host.name = "oracle"
+    process = mock.Mock(stdin=io.BytesIO(), stdout=io.BytesIO(out.getvalue()))
+    with mock.patch.object(archive.subprocess, "Popen", return_value=process):
+      return archive.copy(host, [name], {name: (len(content), name)}, self.where), self.where / name
+
+  def test_only_what_arrived_whole_counts(self):
+    (done, wrong), path = self.copy(b"right", b"right")
+    self.assertEqual((done, wrong, path.read_bytes()), (5, [], b"right"))
+    self.assertIn("0/rlog.zst", json.loads((self.where / "00000001--abc" / "sha256.json").read_text()))
+    path.unlink()
+    (done, wrong), path = self.copy(b"wrong", b"right")
+    self.assertEqual((done, len(wrong), path.exists(), list(path.parent.iterdir())), (0, 1, False, []))
+
+  def test_prune_takes_only_plain_video(self):
+    archive.init(self.where, small=True)
+    for d in ("00000001--abc", "00000002--abc", "00000003--abc"):
+      for m in "01":
+        for f in ("rlog.zst", "qcamera.ts", "fcamera.hevc"):
+          p = self.where / d / "files" / m / f
+          p.parent.mkdir(parents=True, exist_ok=True)
+          p.write_bytes(b"x")
+      if d[7] != "3":  # the third was never looked at
+        self.db.execute("insert into drives(drive) values(?)", (d,))
+    self.db.execute("insert into events(drive,minute,kind) values('00000001--abc',0,'bookmark')")
+    self.db.execute("insert into labels values('00000002--abc','robin','')")
+    expected = ["00000001--abc/files/1/fcamera.hevc"]
+    self.assertEqual(archive.prune(self.db, 1 << 60), expected)
+    self.assertTrue((self.where / expected[0]).exists())
+    archive.prune(self.db, 1 << 60, really=True)
+    self.assertFalse((self.where / expected[0]).exists())
+    self.assertTrue(archive.removed(self.where, expected[0]))
+
+
+class TestImprove(Temporary):
+  def test_backlog_and_attribution(self):
+    c = cruising(1200)
+    c["curvature"][100:200] = 0.015
+    drive(self.tmp / "s" / "00000001--abc", c, 2, modes={"X": False}, context=[[5600, "set.X", True]])
+    facts.update(self.db, self.tmp / "s")
+    self.assertEqual(improve.backlog(self.db)[0]["kind"], "curve")
+    rows = improve.compare(self.db, "X", "curve")
+    self.assertEqual([(r["value"], r["times"]) for r in rows], [("False", 1), ("True", 0)])
+
+  def test_the_same_curve_on_two_drives_is_a_spot(self):
+    for i, shift in enumerate((0, 20, 4000)):  # meters
+      c = cruising() | {"gps_lat": 30 + (np.arange(600) * 1.5 + shift) / 111_000, "gps_lon": np.full(600, -40.0)}
+      c["curvature"][100:200] = 0.015
+      drive(self.tmp / "s" / f"0000000{i}--abc", c)
+    facts.update(self.db, self.tmp / "s")
+    self.assertEqual([(x["kind"], x["side"], x["drives"]) for x in improve.spots(self.db)], [("curve", "right", 2)])
+    self.assertNotIn("at", improve.spots(self.db)[0])
+
+  def test_places_stay_hidden_under_another_name(self):
+    self.db.execute("insert into events(drive,lat,lon) values('x',30.01,-40.01)")
+    self.assertEqual(store.query(self.db, "select lat as a, abs(lon) as b, drive from events"), [{"a": None, "b": None, "drive": "x"}])
+    self.assertEqual(store.query(self.db, "select lat a from events", places=True), [{"a": 30.01}])
+
+  def test_chance(self):
+    self.assertAlmostEqual(improve.chance(5, 5, 10, 10), 1)
+    self.assertAlmostEqual(improve.chance(0, 10, 10, 10), 2 / 1024)
+
+  def test_query_cannot_change_anything(self):
+    db = store.connect(self.tmp / "drives.db", read_only=True)
+    self.addCleanup(db.close)
+    with self.assertRaises(store.sqlite3.OperationalError):
+      store.query(db, "delete from drives")
+
+
+class TestGate(Temporary):
+  def test_matrix(self):
+    for name, check in gate.matrix().items():
+      self.assertIn(check["where"], ("pc", "oracle", "wsl", "car"), name)
+      self.assertTrue(check["proves"] and check["files"], name)
+    picked = gate.chosen(["openpilot/selfdrive/ui/x.py"], gate.matrix())
+    self.assertIn("screens", picked)
+    self.assertIn("no-comma", picked)
+    self.assertNotIn("safety", picked)
+
+  def test_private_things_are_found_and_not_repeated(self):
+    lines = ["x = 30.0123, -40.0456", "x = 51.5, -0.12", "v = 1.25", "KMH" + "ABCDEF12345678", "drive to grandma's", "3X costs 12345678901234567"]
+    found = gate.private_lines(lines, [(30.0, -40.0)], ["Grandma's"])
+    self.assertEqual([f.split(":")[0] for f in found], ["added line 1", "added line 4", "added line 5"])
+    self.assertNotIn("30.01", " ".join(found))
+
+  def test_signature_ignores_what_changes(self):
+    a = gate.signature("FAIL: test_x (a.B)\nValueError: 12 at 0x7f\nfine\n")
+    self.assertEqual(a, gate.signature("noise\nFAIL: test_x (a.B)\nValueError: 99 at 0x11\n"))
+    self.assertEqual(gate.triage("FAIL: test_x (a.B)\nFAIL: test_y (a.B)", a)["new"], ["FAIL: test_y (a.B)"])
+
+  def test_the_game_counts_as_running_when_unsure(self):
+    with mock.patch.object(gate.sys, "platform", "win32"), mock.patch.object(gate.subprocess, "run", return_value=mock.Mock(returncode=1, stdout="")):
+      self.assertTrue(gate.gaming())
+
+  def test_waiting_is_not_ready(self):
+    checks = {"a": {"where": "pc", "command": "true", "files": ["*"]}, "b": {"where": "car", "command": "", "files": ["*"]}}
+    with (
+      mock.patch.object(gate, "matrix", return_value=checks),
+      mock.patch.object(gate, "changed", return_value=["x"]),
+      mock.patch.object(gate, "EVIDENCE", self.tmp),
+      mock.patch.object(gate, "git", return_value="abc"),
+      mock.patch.object(gate, "run_here", return_value=(0, "")),
+    ):
+      report = gate.run(say=lambda _: None)
+    self.assertEqual({n: r["state"] for n, r in report["checks"].items()}, {"a": "passed", "b": "waiting"})
+    self.assertFalse(report["ready"])
+
+  def test_results_from_the_server(self):
+    said = "@@start build\nok\n\n@@end build 0\n@@start a\nfine\n\n@@end a 0\n@@start b\nFAIL: x\n\n@@end b 1\n"
+    host = mock.Mock(folder="~/x", run=mock.Mock(return_value=said))
+    with mock.patch.object(hosts, "oracle", return_value=host):
+      self.assertEqual({n: c for n, (c, _) in gate.run_oracle({"a": "x", "b": "y"}, "z", "c").items()}, {"a": 0, "b": 1})
+      host.run.return_value = "@@start build\nerror\n\n@@end build 2\n"
+      self.assertEqual({n: c for n, (c, _) in gate.run_oracle({"a": "x"}, "z", "c").items()}, {"a": 1})
+
+
+class TestAgents(Temporary):
+  def setUp(self):
+    super().setUp()
+    self.enterContext(mock.patch.object(agents, "TASKS", self.tmp / "tasks"))
+    self.enterContext(mock.patch.object(agents, "prepare", return_value=self.tmp))
+    self.enterContext(mock.patch.object(agents.shutil, "disk_usage", return_value=mock.Mock(free=1e12)))
+    self.enterContext(mock.patch.object(agents.shutil, "which", return_value="claude"))
+    self.enterContext(mock.patch.object(gate, "changed", return_value=["x"]))
+    self.enterContext(mock.patch.object(gate, "git", return_value=""))
+    self.push = self.enterContext(mock.patch.object(agents, "push"))
+
+  def go(self, answers, reports, budget=10.0):
+    said = [mock.Mock(returncode=0, stderr="", stdout=json.dumps({"result": a, "total_cost_usd": 0.5})) for a in answers]
+    with mock.patch.object(agents.subprocess, "run", side_effect=said) as run, mock.patch.object(gate, "run", side_effect=reports):
+      return agents.run("fix-it", budget, say=lambda _: None), run
+
+  GOOD = {"checks": {"a": {"state": "passed"}, "drive": {"state": "waiting"}}}
+  BAD = {"checks": {"a": {"state": "failed", "signs": ["FAIL: x"]}}}
+
+  def test_through_repair_and_review(self):
+    agents.new("fix-it", "goal", ["works"])
+    task, run = self.go(["did it", "fixed", "VERDICT: accept"], [self.BAD, self.GOOD])
+    self.assertEqual((task["step"], task["repairs"], self.push.call_count), ("done", 1, 2))
+    self.assertIn("Not proven yet: drive", agents.report_of(task))
+    self.assertIn("FAIL: x", run.call_args_list[1].kwargs["input"])
+    self.assertIn("Driver monitoring is off", run.call_args_list[0].kwargs["input"])
+    self.assertNotIn("bypassPermissions", run.call_args_list[2].args[0])
+
+  def test_gives_up_after_two_repairs_and_can_go_on(self):
+    agents.new("fix-it", "goal", ["works"])
+    with self.assertRaises(agents.Refused):
+      self.go(["did it", "1", "2"], [self.BAD] * 3)
+    self.assertEqual(agents.read("fix-it")["step"], "gate")
+
+  def test_money(self):
+    agents.new("fix-it", "goal", ["works"])
+    with mock.patch.object(agents, "spent_today", return_value=agents.DAILY), self.assertRaises(agents.Refused):
+      self.go([], [])
+    self.assertLessEqual(sum(agents.SHARES[s] * n for s, n in (("implement", 1), ("repair", agents.REPAIRS), ("review", 1))), 1.0001)
+
+  def test_needs_a_way_to_tell_that_it_is_done(self):
+    for name, accept in (("fix-it", []), ("../x", ["y"])):
+      with self.assertRaises(agents.Refused):
+        agents.new(name, "goal", accept)
+
+
+class TestPush(unittest.TestCase):
+  def test_never_the_shared_branch_or_private_things(self):
+    for branch, problems in (("whiskerspilot", []), ("master", []), ("whiskerspilot-x", ["a position"])):
+      with (
+        mock.patch.object(gate, "git", return_value=branch) as git,
+        mock.patch.object(gate, "guard", return_value=problems),
+        self.assertRaises(agents.Refused),
+      ):
+        agents.push(Path("."))
+      self.assertNotIn("push", [c.args[0] for c in git.call_args_list])
+
+
+class TestCiHost(unittest.TestCase):
+  def test_script_parses(self):
+    try:
+      p = subprocess.run(["bash", "-n"], input=(hosts.HERE / "ci_host.sh").read_bytes().replace(b"\r\n", b"\n"), capture_output=True)
+    except OSError:
+      self.skipTest("no bash")
+    self.assertEqual((p.returncode, p.stderr), (0, b""))
+
+
+if __name__ == "__main__":
+  unittest.main()
