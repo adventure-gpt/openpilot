@@ -32,7 +32,7 @@ an archive for the 2 TB disk, checks on the Oracle server instead of GitHub Acti
   the same curve on two drives.
 - **Learning is proven only with copies**: no drive has come back yet. The five real trips, repeated with GPS noise, are all learned and kept apart.
 - The archive copied and verified 14 files from the server into a test folder, and one small log from the 3X. 16.7 GB, most of the longest drive, is only
-  on the 3X. The archive is switched off: the 2 TB disk is connected, but holds old files that the operator wants to look through before wiping it.
+  on the 3X. The archive is on the 2 TB disk since 2026-12-28.
 - `pipeline ops`: one local, read-only page about all Claude and DeepSeek sessions. Reworked after the operator rejected the first one: ages come from the last message, a
   usage limit is no question, conversations open at the newest message, open tabs renew themselves. Tried in a real browser with made-up sessions and 28 real ones.
 - The same page on a phone (2026-12-28): `ops/public.py` behind WhiskersCloud's sign-in, on a Funnel port of its own; Home Screen app, passkeys, only this project's sessions,

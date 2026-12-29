@@ -75,8 +75,11 @@ the PC, one at a time with idle priority, and not while a game runs; it takes ab
   server's part also ran on the server, with its Python 3.8.
 - `cloud_shots.py out/ archive away`: Chrome as an iPhone's Home Screen (393 x 852), as phones of 320 and 390 pixels, and as windows of 1440 and 1920, with the
   PC on, off, and on again, and all layouts playing on the same moment.
-- Live, on 2026-12-28, with the ten real drives (15 GB) over the real connection: the list takes 0.15 s, a piece of video 0.2 to 0.3 s, and any place in a 28 minute drive
-  can be asked for. With the service killed, the cloud's own drives still took 0.08 s, the archive said that the PC is away, and 23 seconds later it was back by itself.
+- Live, on 2026-12-28, with the ten real drives (17.7 GB) over the real connection, in Chrome while a game ran on the PC: the list was there after 0.7 s, all three cameras of
+  a 28 minute drive after 1.4 s, played at their own speed without a stop and on the same moment, and were 0.6 s later in the middle of the drive.
+- With the service killed, the cloud's own drives still took 0.08 s, the archive said that the PC is away, and 23 seconds later it was back by itself. With everything of it
+  ended, Windows' task started it again at the next five minutes.
+- `cloud_safari.py` plays a drive from an archive in Apple's own player. GitHub had no Mac free for it on 2026-12-28, so this hasn't run.
 
 Not seen yet: a real iPhone. Its player is Apple's own, which plays the originals (HEVC); the test's Chrome can't, and says so in the camera's place.
 
