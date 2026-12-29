@@ -19,21 +19,23 @@ The old player fetched a new file for each minute. Now a drive is one continuous
 - Without a connection for 8 seconds it went on playing, with 54 seconds still loaded. A jump to a part that isn't loaded says that it waits, and goes on 0.4 s after the
   connection is back. Seven jumps within a second settle in 0.2 s.
 - Three cameras in a grid: 33 ms apart in the middle, 50 to 83 ms at worst (a picture lasts 50 ms), while the server was also compressing.
-- These were measured in Chromium on the server, with slower connections simulated. APPLE
+- These were measured in Chromium on the server, with slower connections simulated.
+- Safari on a Mac, with a made-up drive and Apple's own player, which an iPhone uses too: first picture after 0.3 to 0.9 s, 66 to 100 ms where a minute ends (184 ms in one
+  picture of the grid), cameras 67 to 84 ms apart, and the HEVC originals play. The simulated iPhone hasn't run: GitHub had no Mac free for it.
 
 ## Compression
 
-| MB per minute of one camera | Benchmark, one daylight minute | Real drives, 5 minutes at dusk and in rain | Saved |
+| MB per minute of one camera | Benchmark, one daylight minute | Real drives, 13 minutes at dusk and in rain | Saved |
 |---|---|---|---|
-| Original, HEVC 1928x1208 | 75 | 74 | |
-| HD, H.264 1280x802 | 16.5 | road 9.7, wide 7.8, cabin 4.8 | 78 % to 93 % |
-| Data saver, 640x400 | 4.1 | wide 2.1, cabin 1.4 | 94 % to 98 % |
+| Original, HEVC 1928x1208 | 75 | 75 | |
+| HD, H.264 1280x802 | 16.5 | road 13.5, wide 11.1, cabin 6.7 | 78 % to 91 % |
+| Data saver, 640x400 | 4.1 | wide 3.0, cabin 2.0 | 94 % to 97 % |
 
 - Likeness to the original (SSIM, 1 is the same, scaled back up to full size): HD 0.966, data saver 0.935.
-- All cameras together: 222 MB a minute as recorded, 26 MB as copies. The 14.1 GB of originals there now come to about 1.7 GB. An hour of driving that has given up its
-  originals takes about 2.5 GB with logs instead of 14.
+- All cameras together: 224 MB a minute as recorded, 36 MB as copies: 84 % less. At that rate, the 14.1 GB of originals there now come to about 2.3 GB. An hour of driving that has given up its
+  originals takes about 3 GB with logs instead of 14.
 - HEVC copies would be half the size again at the same likeness, but take more than five times the work on this server, and not every browser plays them.
-- About 80 seconds of one processor per camera and minute, two at a time, at the lowest priority. An hour of driving is done in about two hours. The first run over what
+- About two minutes of one processor per camera and minute, two at a time, at the lowest priority. An hour of driving is done in about three hours. The first run over what
   is there takes about as long; until a minute is done, its small video plays, or the original where the browser can.
 
 ## Which cameras are there
@@ -79,7 +81,7 @@ stored files checked against their hashes over a week.
 
 ## How it was checked
 
-- 92 tests of the server, sign-in, video and clean-up, on Python 3.12 and on the server's 3.8. CI
+- 93 tests of the server, sign-in, video and clean-up, on Python 3.12 and on the server's 3.8. On GitHub 118, with the 3X's side against openpilot itself; lint is clean.
 - `cloud_shots.py`, all four parts: about 100 pictures, phone and desktop, without a connection, trash and Restore, every camera layout. No script errors, nothing cut off.
 - 27 addresses asked as nobody, the 3X, the PC, the viewer, and from the internet with a stolen token: each only gets its own.
 - After deploying: account, both passkeys, the tokens and every stored file unchanged, no failures, and the server's other stream undisturbed.

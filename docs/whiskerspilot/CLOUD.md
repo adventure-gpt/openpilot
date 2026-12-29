@@ -40,8 +40,8 @@ The viewer, on a phone or computer, has these pages:
 
   | | Size | An hour of one camera |
   |---|---|---|
-  | Data saver | 526 or 640 wide | 0.16 GB road, 0.25 GB the others |
-  | HD | 1280 wide | about 1 GB |
+  | Data saver | 526 or 640 wide | 0.16 GB road, 0.12 to 0.25 GB the others |
+  | HD | 1280 wide | 0.4 to 1 GB |
   | Original | 1928 wide | 4.5 GB |
 
 - On the timeline: marks, where WhiskersPilot drove, and a small picture under the mouse or finger. Touching a mark starts three seconds before it.
@@ -208,7 +208,7 @@ whenever something arrives. What isn't kept goes in this order, each the oldest 
 - What was deleted or pruned on the server isn't sent again. **Delete** can be undone on the Status page for 7 days.
 
 The compressed copies are made by a service of its own, `whiskers-cloud-encode`, with the lowest priority: it uses two of the four processors at most and
-waits when others need the machine. A minute of one camera takes one of them about a minute and a half. An original counts as copied only if the copy has every picture of it.
+waits when others need the machine. A minute of one camera takes one of them about two minutes. An original counts as copied only if the copy has every picture of it.
 
 ## Who can get in
 
