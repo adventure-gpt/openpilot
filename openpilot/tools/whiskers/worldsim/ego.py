@@ -34,8 +34,8 @@ class Differences:
     if size <= 0:
       return Differences()
     rng = np.random.default_rng(seed)
-    n = np.clip(rng.normal(size=6), -2, 2) * size
-    return Differences(1 + 0.05 * n[0], 0.05 * n[1], float(np.clip(1 + 0.3 * n[2], 0.4, 2.0)), 1 + 0.07 * n[3], 0.12 * n[4], 0.25 * n[5])
+    n = (np.clip(rng.normal(size=6), -2, 2) * size).tolist()  # not numpy's numbers: they would spread into the car's messages, which refuse them
+    return Differences(1 + 0.05 * n[0], 0.05 * n[1], min(max(1 + 0.3 * n[2], 0.4), 2.0), 1 + 0.07 * n[3], 0.12 * n[4], 0.25 * n[5])
 
 
 class Ego:

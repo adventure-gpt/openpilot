@@ -211,6 +211,11 @@ class TestCar(unittest.TestCase):
     self.assertEqual(Differences.draw(0.0, 3), Differences())
     self.assertEqual(Differences.draw(1.0, 3), Differences.draw(1.0, 3))
     self.assertNotEqual(Differences.draw(1.0, 3), Differences.draw(1.0, 4))
+    ego = Ego(Pose(0, 0, 0), 25.0, 0.0, Differences.draw(1.0, 3))
+    for accel, curvature in ((1.0, 0.001), (-2.0, -0.001), (0.0, 0.0)):
+      for _ in range(100):
+        ego.step(accel, curvature)
+    self.assertEqual({type(x) for x in (ego.x, ego.y, ego.yaw, ego.v, ego.a, ego.curvature)}, {float})
 
 
 class TestVerdicts(unittest.TestCase):
@@ -344,6 +349,13 @@ class TestClosedLoop(unittest.TestCase):
     _, s, v, rates = min(seen, key=lambda x: abs(x[1] - (start - 60)))  # a real model shows it from about there as well
     self.assertAlmostEqual(s, start - 60, delta=1.0)
     self.assertAlmostEqual(-rates.min() / v, 1 / radius, delta=0.002)
+
+  def test_a_car_unlike_the_usual_one_in_the_wind(self):
+    known = commands.suites()["stopped car 45 mph"]
+    some = [sc.replace(known, name=f"another {k}", disturb=1.0, seed=k) for k in (1, 2)]
+    results = pool.run_all(some, Options(data=self.folder, out=self.folder / "others", model="perfect"), say=None)
+    self.assertEqual([r["verdict"] for r in results], ["pass", "pass"], [r["why"] for r in results])
+    self.assertNotEqual(*(r["metrics"]["closest_m"] for r in results))
 
   def test_the_room_beside_a_cyclist_is_measured(self):
     scenario = sc.make(name="cyclist", speed="30mph", seconds=8, things=["cyclist ahead=40 speed=8mph side=2.4"])
