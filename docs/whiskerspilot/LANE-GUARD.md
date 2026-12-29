@@ -143,15 +143,15 @@ median, because the driving model doesn't report the car. **On narrow roads with
 | Hits the parked car, of 54 | 16 | 25 | **18** |
 | Hits the cyclist, of 36 | 13 | 17 | **12** |
 | Center line until it has passed, nearest, parked car | 0.13 m over it | 0.15 m | **0.22 m** |
-| Later in the run, parked car: over a line, farthest | 1.63 m | 2.23 m | **2.22 m** |
+| Whole run, parked car: over a line, farthest | 1.63 m | 2.23 m | **2.22 m** |
 | ...runs that are over a line by more than 10 cm, and by more than 1 m | 27, 3 | 14, 4 | **15, 7** |
-| Later in the run, cyclist: over a line, farthest | 1.00 m | 0.49 m | **0.50 m** |
+| Whole run, cyclist: over a line, farthest | 1.00 m | 0.49 m | **0.50 m** |
 | ...runs that are over a line by more than 10 cm | 15 | 1 | **3** |
 
 Where 45 cm hit nothing, 10 cm never hit anything either. It hardly slows down: by less than 1 mph in the median. The route model moves over less than the standard one.
 With the 10 cm, all hits but one were with the two cars that wind pushes to the right.
 
-**After passing it swings on, to and beyond the right line.** That is what the lower half of the table shows. With either guard it is over the line 4 to 12 s after the car has passed.
+**After passing it swings on, to and beyond the right line.** That is what the lower half of the table shows: with either guard it is over the line 4 to 12 s after the car has passed.
 Single runs are up to 0.9 m worse with the 10 cm than with 45, others are better. The real pictures of the drive with a route don't show it: pushed 50 cm to one side at 37 mph,
 with wind and with cars that differ, 48 runs with each guard settled to swings of 12 and 13 cm in the median, 45 and 46 cm at most. From 5 s after the push on they were 27 and
 26 cm from the nearest line in the median, and 3 of 48 with each were over one by more than 10 cm. In the worst single run the 10 cm came 29 cm nearer to it.
