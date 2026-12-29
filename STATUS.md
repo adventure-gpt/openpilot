@@ -37,7 +37,7 @@ the start screen, chimes, pipeline and cloud archive. **It has not driven yet.**
 
 **Next:** the 0.6 s that the 3X's position is old ([APPROACH.md](docs/whiskerspilot/APPROACH.md#the-map)), pushes before bends, and what the second day shows.
 
-## Links and video formats in WhiskersCloud, 2026-12-29 (live, `f157c40a9` since 16:50 UTC)
+## Links and video formats in WhiskersCloud, 2026-12-29 (live, second round since 22:26 UTC)
 
 [SHARE.md](docs/whiskerspilot/SHARE.md): a link to a part of a drive from the cloud or the archive, with a timeline editor for the part, the cameras, the arrangement and
 the sound; video formats that are made in the browser and used in the player, the editor and behind links.
@@ -50,7 +50,9 @@ the sound; video formats that are made in the browser and used in the player, th
   jumping in a video, the format that is used first, a format's sample, and Result on an iPhone. New: a floating window where the browser has it, and another format for a link that was already sent.
 - Second round, 2026-12-29: formats are layouts in the player, no longer qualities; several parts per video and per format; another format, camera or cut no longer waits for the
   encoder ([why](docs/whiskerspilot/SHARE.md#why-another-format-is-there-at-once)); a video doesn't begin at 0:00 by itself. The server keeps drives, names and small files when it
-  is full, kept drives can't stop the uploads, and `cloud_deploy.py restore-state` puts a backup on a new server (tested with made-up data only, never on a lost server).
+  is full, kept drives can't stop the uploads, and `cloud_deploy.py restore-state` puts a backup on a new server (tested with
+  made-up data, and with the server's real backup in an empty folder on the PC: 10 drives, the account and both passkeys came back; never on a lost server). A backup follows a
+  change within the hour, and the PC fetches it.
 
 ## The archive in WhiskersCloud, 2026-12-28 (live)
 

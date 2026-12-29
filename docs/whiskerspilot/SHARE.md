@@ -89,6 +89,7 @@ that is there already:
   have the same headers, and what is made anew gets them too; if another ffmpeg made the copies and that doesn't work, everything is made as before.
 - **A link with several cameras** plays each camera that way until its own video is made, which goes on in the background for **Save video**. Not if the format cuts off more than
   the rim of a camera's picture, as Upright for phones does: then a visitor could see what the format hides, so that one still has to be made first.
+- **What is only copied doesn't wait** behind what is encoded: with a large file being made in the background, a piece of a camera took up to 9 seconds, now under one.
 - **Pieces are kept** and begin at the same places in every video of a drive, so that moving a cut makes one piece anew.
 
 Still made anew: other sizes (Best quality, Small file), HEVC, 10 or 5 pictures a second, a fixed data rate, a much lower quality, and files with several cameras.

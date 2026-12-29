@@ -1199,8 +1199,7 @@ def main() -> None:
         return
 
   def back_up():
-    newest = store.backups()[:1]
-    if not newest or now() - newest[0].stat().st_mtime > 86000:
+    if store.backup_due():
       store.back_up()
 
   def check():

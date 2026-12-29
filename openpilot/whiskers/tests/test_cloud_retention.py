@@ -292,6 +292,22 @@ class Retention(Cloud):
     self.put(A, "0/rlog.zst", MB, 1000)
     self.assertEqual(self.store.check_files(pace=1e12)["bad"], 0)
 
+  def test_a_backup_is_due_again_when_something_changed(self):
+    self.assertTrue(self.store.backup_due())
+    store.write_json(self.store.root / "formats.json", {"formats": []})
+    made = self.store.back_up()
+    os.utime(made, (self.time, self.time))  # the test's own clock
+    ago = self.time - 60
+    for path in self.store.root.rglob("*.json"):
+      os.utime(path, (ago, ago))
+    self.assertFalse(self.store.backup_due())
+    store.write_json(self.store.root / "formats.json", {"formats": [{"name": "mine"}]})
+    os.utime(self.store.root / "formats.json", (ago + 120, ago + 120))
+    self.assertTrue(self.store.backup_due())
+    self.assertEqual(self.store.back_up(), made)  # that of the day is replaced
+    with tarfile.open(made) as tar:
+      self.assertIn(b"mine", tar.extractfile("formats.json").read())
+
   def test_backups_have_no_secrets(self):
     self.put(A, "0/qlog.zst", 10, 1000)
     for name in ("tokens.json", "sessions.json", "account.json"):

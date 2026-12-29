@@ -788,6 +788,15 @@ class Store:
       old.unlink()
     return target
 
+  def backup_due(self) -> bool:
+    """Every day, and when the account, a format, a link or what is known about a drive has changed since the newest one: that of the day is replaced."""
+    newest = self.backups()[:1]
+    if not newest or now() - newest[0].stat().st_mtime > 86000:
+      return True
+    made = newest[0].stat().st_mtime
+    paths = [*(self.root / state for state in BACKED_UP), *self.settings.glob("*.json"), *(self.drives / drive / "meta.json" for drive in self.names())]
+    return any(p.stat().st_mtime > made for p in paths if p.is_file())
+
   def restore_state(self, backup: BinaryIO, over: bool = False) -> dict:
     """What back_up() wrote, put into a folder that has lost it: for a new server, while nothing else runs on it. What is there already stays, unless
     over. The videos aren't in a backup: each drive comes back with its name, its notes and its story, and the 3X sends the files that it still has."""
