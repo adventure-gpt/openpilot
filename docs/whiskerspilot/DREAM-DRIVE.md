@@ -11,7 +11,7 @@ Its data is in `~/whiskers-lab/dream`, never in the repository: video, places, r
 
 ```
 dream run                      one turn now. --no-3x leaves the 3X alone, --no-trials only scores
-dream every-night              the same every night at 02:30, as a Windows task. It waits while the game runs. not-every-night ends it
+dream every-night              the same every night at 02:30, as a Windows task. It waits while the game runs. --no-3x as above. not-every-night ends it
 dream serve                    the page: http://127.0.0.1:8380
 dream score [DRIVE]            the score in the terminal. drives, tickets, ticket 3, trials, show 1, profile, status
 dream trial BRANCH             try a branch on the tickets' moments. --ticket late_brake-sign, --set WhiskersX=1 for a setting, --on server
@@ -64,12 +64,16 @@ Things that come from outside the camera (the map, GPS) are those of the drive. 
 | Place | Needs | Speed |
 |---|---|---|
 | This PC's Linux, with its graphics card | `desktop` in `~/.config/whiskerspilot/dream.json`; not while the game runs, and only with 3 GB of memory free | 2 to 5 times slower than real time for each of 2 at once, depending on what else runs |
-| A laptop with a graphics card | `laptop` in the same file, with `ssh` | not measured |
+| A laptop with a graphics card | `laptop` in the same file, with `ssh`; tried first | 68 s of road in 158 s with 2 at once, beside other work; longer when it is crowded |
 | WhiskersCloud's server, processor only | nothing | 7 times slower than real time |
 
 ```
 {"desktop": {"wsl": "Ubuntu-24.04", "tree": "a built checkout", "data": "the recordings", "folder": "/root/dream", "workers": 2, "site": "...", "libs": "..."}}
 ```
+
+`"off": true` in a place's entry leaves it out. A job waits while a computer's processors or memory are short. One that loses a picture or whose driver fails is
+an error, never a short result, and is tried once more. A connection that breaks doesn't end a trial: the job goes on there and is picked up again.
+Only one turn or trial runs at a time; the nightly one waits up to 6 hours for the other.
 
 Nothing needs building: only the files in which a version differs from the built checkout are sent. Every replay is kept, so the same version is never driven twice on the same road.
 
