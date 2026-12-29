@@ -10,6 +10,7 @@ Like the page on the computer it only reads; and it only has this project's sess
 
 from __future__ import annotations
 
+import contextlib
 import getpass
 import gzip
 import hashlib
@@ -116,6 +117,9 @@ class Handler(BaseHTTPRequestHandler):
       if method == "POST":  # also of what is refused: an answer before the end of the question may never arrive
         length = self.headers.get("Content-Length", "")
         if not length.isdigit() or int(length) > 65536:
+          self.connection.settimeout(1)
+          with contextlib.suppress(OSError):
+            self.rfile.read1(65536)  # what is here already: closing on top of it can take the answer away again
           raise Refused(400, "not understood")
         self.body = self.rfile.read(int(length))
       self.route(method)
