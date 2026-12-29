@@ -11,6 +11,7 @@ import argparse
 import io
 import json
 import time
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -45,12 +46,16 @@ def pictures(seg, frames: list[int]) -> np.ndarray:
 class WorldModel:
   """comma's world model and its picture coder, on the GPU. Loading takes a few minutes the first time."""
 
-  def __init__(self):
-    folder = LAB / "worldmodel"
-    path = hf_hub_download("commaai/worldmodel-4B", "model.fp8_nvfp4.torchpackage", local_dir=folder)
-    self.coder = {n: torch.export.load(hf_hub_download("commaai/vit-ae-2x-f8c32", f"{n}.pt2", local_dir=folder)).module().to("cuda", torch.bfloat16)
-                  for n in ("encoder", "decoder")}
-    package = PackageImporter(path)
+  def __init__(self, folder: Path | None = None):
+    """folder: with the model's torchpackage, encoder.pt2 and decoder.pt2. Without it they are downloaded, 4 GB."""
+    if folder is None:
+      folder = LAB / "worldmodel"
+      hf_hub_download("commaai/worldmodel-4B", "model.fp8_nvfp4.torchpackage", local_dir=folder)
+      for name in ("encoder", "decoder"):
+        hf_hub_download("commaai/vit-ae-2x-f8c32", f"{name}.pt2", local_dir=folder)
+    self.coder = {n: torch.export.load(folder / f"{n}.pt2").module().to("cuda", torch.bfloat16) for n in ("encoder", "decoder")}
+    self.path = next(iter(sorted(folder.glob("*.torchpackage"))))
+    package = PackageImporter(str(self.path))
     spec = package.load_pickle("meta", "meta.pkl")["model_io"]
     self.slots, self.dtype = spec["in_shape"]["latents"][1], spec["in_dtype"]["latents"]
     model = package.load_pickle("model", "model.pkl")
@@ -67,35 +72,49 @@ class WorldModel:
     """How many real pictures it continues from."""
     return self.slots - FUTURE - 1
 
+  def encode(self, pictures: np.ndarray) -> torch.Tensor:
+    """(n, 128, 256, 6) pictures, narrow and wide, 0-255."""
+    with torch.inference_mode():
+      return self.coder["encoder"](torch.from_numpy(pictures).permute(0, 3, 1, 2).to("cuda", torch.bfloat16).div(127.5).sub(1)).to(self.dtype)
+
+  def decode(self, latents: torch.Tensor) -> np.ndarray:
+    with torch.inference_mode():
+      out = self.coder["decoder"](latents.to(torch.bfloat16)).float().add(1).mul(127.5).clamp(0, 255).byte().cpu().numpy()
+    return out.transpose(0, 2, 3, 1) if out.shape[1] == 6 else out
+
+  def step(self, future: torch.Tensor, past: torch.Tensor, motion: tuple[float, float, float], ahead: int, steps: int) -> torch.Tensor:
+    """The next picture's latent after `past`, 0.2 s on, for a car that moves (forward m, right m, yaw rad) meanwhile and will see `future`, whose first
+    picture is `ahead` steps after the last one in `past`."""
+    slots, context = self.slots, self.slots - FUTURE
+    with torch.inference_mode():
+      x = torch.cat((future, past, torch.randn_like(past[:1])))[None]
+      position, euler = x.new_zeros((1, slots, 3)), x.new_zeros((1, slots, 3))
+      position[0, -1, 0], position[0, -1, 1], euler[0, -1, 2] = (float(m) for m in motion)
+      mask = torch.ones((1, slots), dtype=torch.int64, device="cuda")
+      mask[0, -1] = 0
+      index = torch.cat((torch.arange(FUTURE) + self.history - 1 + ahead, torch.arange(context)))[None].cuda()
+      out = self.model.generate(latents=x.clone(), augments_pos_ref_augment=position, ref_augment_from_augments_euler=euler, pose_mask=mask,
+                                fidxs=index, steps=steps, num_prefill_frames=slots - 1, dtype=self.dtype, inference_schedule="linear", cfg=2.0)
+      return out["latents"][0, :1].to(self.dtype).clone()
+
   def dream(self, real: np.ndarray, motions: list[tuple[float, float, float]], steps: int) -> tuple[np.ndarray, float]:
     """Continue a drive. `real` holds history + len(motions) + FUTURE pictures (256x128, both cameras), of which the model sees the first
     `history` and, as where it is heading, the last FUTURE; `motions` are (forward m, right m, yaw rad) per 0.2 s. Returns the dreamed
     pictures and the usual seconds per picture."""
-    history, n_frames, slots, context = self.history, len(motions), self.slots, self.slots - FUTURE
-    with torch.inference_mode():
-      latents = self.coder["encoder"](torch.from_numpy(real).permute(0, 3, 1, 2).to("cuda", torch.bfloat16).div(127.5).sub(1)).to(self.dtype)
-      past, future = latents[:history].clone(), latents[history + n_frames:history + n_frames + FUTURE]
-      dreamed, times = [], []
-      for n, (dx, dy, yaw) in enumerate(motions):
-        x = torch.cat((future, past, torch.randn_like(past[:1])))[None]
-        position, euler = x.new_zeros((1, slots, 3)), x.new_zeros((1, slots, 3))
-        position[0, -1, 0], position[0, -1, 1], euler[0, -1, 2] = float(dx), float(dy), float(yaw)
-        mask = torch.ones((1, slots), dtype=torch.int64, device="cuda")
-        mask[0, -1] = 0
-        index = torch.cat((torch.arange(FUTURE) + history + n_frames - n, torch.arange(context)))[None].cuda()
-        torch.cuda.synchronize()
-        t = time.perf_counter()
-        out = self.model.generate(latents=x.clone(), augments_pos_ref_augment=position, ref_augment_from_augments_euler=euler, pose_mask=mask,
-                                  fidxs=index, steps=steps, num_prefill_frames=slots - 1, dtype=self.dtype, inference_schedule="linear", cfg=2.0)
-        torch.cuda.synchronize()
-        times.append(time.perf_counter() - t)
-        past = torch.cat((past[1:], out["latents"][0, :1].to(self.dtype)))
-        dreamed.append(past[-1:].clone())
-        print(f"picture {n + 1}: {times[-1]:.2f} s", flush=True)
-      frames = self.coder["decoder"](torch.cat(dreamed).to(torch.bfloat16)).float().add(1).mul(127.5).clamp(0, 255).byte().cpu().numpy()
-    if frames.shape[1] == 6:
-      frames = frames.transpose(0, 2, 3, 1)
-    return frames, float(np.median(times[1:] or times))
+    history, n_frames = self.history, len(motions)
+    latents = self.encode(real)
+    past, future = latents[:history].clone(), latents[history + n_frames:history + n_frames + FUTURE]
+    dreamed, times = [], []
+    for n, motion in enumerate(motions):
+      torch.cuda.synchronize()
+      t = time.perf_counter()
+      new = self.step(future, past, motion, n_frames - n + 1, steps)
+      torch.cuda.synchronize()
+      times.append(time.perf_counter() - t)
+      past = torch.cat((past[1:], new))
+      dreamed.append(new)
+      print(f"picture {n + 1}: {times[-1]:.2f} s", flush=True)
+    return self.decode(torch.cat(dreamed)), float(np.median(times[1:] or times))
 
 
 def sheet(truth: np.ndarray, dreamed: np.ndarray) -> np.ndarray:
