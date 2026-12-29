@@ -5,7 +5,7 @@ Everything a page can get into is one request away on the control port, so that 
   python serve.py CHECKOUT FOLDER [--port 9443]
 
   9443  https://whiskers-cloud.example  (Chrome: --host-resolver-rules)     9444  the same data at https://localhost:9444, for browsers without such rules
-  9445  an empty one at https://localhost:9445                              9440  control: /down /up /pc-off /pc-refuses /pc-on /slow?path= /expire?id= /fail?what= /state
+  9445  an empty one at https://localhost:9445                              9440  control: /down /up /pc-off /pc-refuses /pc-on /slow?path= /expire?id= /fail?what= /update /state
 
 Runs on Windows without a built openpilot. The sign-in here is made up, and is worth nothing anywhere else.
 """
@@ -210,6 +210,8 @@ def main() -> None:
           with contextlib.suppress(Exception):
             running["pc"].end()
           running["pc"] = shots.the_pc(data_folder, data, pc_port)
+        case "/update":  # as after a deploy: the files say that they are a newer version
+          first.web_version = second.web_version = f"{int(time.time()):012d}"  # noqa: TID251
         case "/expire":  # as if its time were over
           for name, share in first.shares.shares.items():
             if q.get("id") in (name, share["token"]):

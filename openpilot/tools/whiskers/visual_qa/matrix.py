@@ -11,14 +11,14 @@ from pathlib import Path
 
 ORDER = ("320", "375", "390", "414", "430", "app375", "app393", "land844", "appland852", "768", "1100", "1280", "1440", "1920")
 AREAS = (  # what a look's name begins with, and which part of the site that is; the first that fits
-  ("Shared link, for a stranger", r"visitor|upright"), ("Shared links, for the owner", r"links|link-|make_link|create"), ("Video editor", r"edit|peek"), ("Video formats", r"format"),
-  ("Passkeys", r"(agents-)?passkey|agents_passkeys"), ("Sign-in", r"login"), ("No drives yet", r"empty"), ("Without a connection", r"offline"),
+  ("PC off, busy or slow", r"pc-|busy|drives-loading|.*-off(-|$)"), ("Shared link, for a stranger", r"visitor|upright|link-never-was"), ("Shared links, for the owner", r"links|link-|make_link|create"), ("Video editor", r"edit|peek"), ("Video formats", r"format"),
+  ("Passkeys", r"(agents-)?passkey|agents_passkeys"), ("After an update", r"update-"), ("Sign-in", r"login"), ("No drives yet", r"empty"), ("Without a connection", r"offline"),
   ("Archive", r"archive"), ("Drive, playing, cameras", r"drive-|drive$|dialog|long-name"), ("Drives", r"drives"), ("Status", r"status"), ("Account", r"account"),
-  ("PC off or busy", r"pc-|busy"), ("Sessions", r"sessions"), ("Chat", r"chat"), ("Branches, tests, plans", r"branches|tests|plans|others"), ("Search", r"search"), ("Accessibility (axe)", r"axe"))
+  ("Sessions", r"sessions"), ("Chat", r"chat|raw-"), ("Branches, tests, plans", r"branches|tests|plans|others"), ("Search", r"search"), ("Accessibility (axe)", r"axe"), ("Other", r"(?!)"))
 
 
 def area(state: str) -> str:
-  return next((name for name, begins in AREAS if re.match(begins, state)), state)
+  return next((name for name, begins in AREAS if re.match(begins, state)), "Other")
 
 
 def main() -> None:
@@ -33,6 +33,8 @@ def main() -> None:
       cells = []
       for s in screens:
         seen = looks.get((name, engine, s), {})
+        if name == "Other" and seen:
+          print("no area for:", *seen, file=sys.stderr)
         stuck = [k for k, at in seen.items() if "NOT-REACHED" in k and not any(t > at for o, t in seen.items() if "NOT-REACHED" not in o)]
         good = sum("NOT-REACHED" not in k for k in seen)
         cells.append(f"**FAIL** ({good})" if stuck else f"pass ({good})" if good else "")

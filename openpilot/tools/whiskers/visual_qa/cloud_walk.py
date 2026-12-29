@@ -125,6 +125,33 @@ class Walk:
     finally:
       control("up")
 
+  def update(self) -> None:
+    """A new version while the app is known already: who is told, where, and whether Reload brings it."""
+    page, look = self.page, self.look
+    shells = "caches.keys().then((all) => all.filter((n) => n.includes('shell')).join())"
+    said = "[...document.querySelectorAll('.bar')].filter((b) => b.innerText.includes('New version')).length"
+    for _ in range(2):
+      self.go("", ".drive", 1.5)
+    before = page.evaluate(shells)
+    control("update")
+    self.go("", ".drive", 5)
+    print(self.engine, look.screen.name, "drives after an update:", page.evaluate(said), before, "->", page.evaluate(shells), flush=True)
+    look.take("update-drives")
+    for where, wait in (("links", ".link, main h1"), ("status", "main h1"), ("account", "main h1"), ("archive", "main h1"), (f"drive/{MARKED}", ".stage"), ("formats/new", "main h1"), (f"edit/cloud/{MARKED}", "main h1"), ("", ".drive")):
+      page.evaluate(f"location.hash = '#/{where}'")
+      page.wait_for_selector(wait)
+      page.wait_for_timeout(900)
+      print("   told at", where or "drives", page.evaluate(said), flush=True)
+      if where in ("status", "formats/new"):
+        look.take("update-" + where.replace("/", "-"))
+    if page.evaluate(said):
+      page.locator(".bar", has_text="New version").get_by_role("button", name="Reload").click()
+      page.wait_for_timeout(500)
+      page.wait_for_selector(".drive")
+      page.wait_for_timeout(2500)
+      print("   after Reload:", page.evaluate(said), page.evaluate(shells), flush=True)
+      look.take("update-reloaded")
+
   def drive(self) -> None:
     page, look = self.page, self.look
     self.go(f"#/drive/{MARKED}", ".stage", 1.5)
@@ -236,7 +263,7 @@ class Walk:
       page.context.set_offline(False)
 
 
-PARTS = ("login", "drives", "drive", "dialogs", "status", "archive", "offline")  # slow and archive_away change the server for everybody: run them alone
+PARTS = ("login", "drives", "drive", "dialogs", "status", "archive", "offline")  # slow, update and archive_away change the server for everybody: run them alone
 
 
 def main() -> int:
