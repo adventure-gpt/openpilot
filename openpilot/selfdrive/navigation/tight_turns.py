@@ -22,7 +22,9 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.route import METERS_PER_DEGREE, cumulative_distance
 
 LIMIT_PARAM = "WhiskersTightTurnAngle"
-DEFAULT_LIMIT = 90     # degrees at the wheel; above it the Sonata's power steering reports a fault when it is asked for torque for longer
+# degrees at the wheel, the same as in params_keys.h. The operator's choice after the first drives: at 90, where the Sonata's power steering reports a
+# fault when it is asked for torque for longer, nearly every corner in town was announced
+DEFAULT_LIMIT = 135
 LIMIT_RANGE = (45, 450)
 
 NEAR_SIDE = 18.0       # meters of road that a turn is spread over: to the right where people drive on the right...
