@@ -14,7 +14,7 @@ ORDER = ("320", "375", "390", "414", "430", "app375", "app393", "appland812", "l
 NEVER_RIGHT = {"sideways", "contrast", "touching", "broken", "raw", "zoom", "unnamed"}
 AREAS = (  # what a look's name begins with, and which part of the site that is; the first that fits
   ("PC off, busy or slow", r"pc-|busy|drives-loading|.*-off(-|$)"), ("Shared link, for a stranger", r"visitor|upright|link-never-was"), ("Shared links, for the owner", r"links|link-|make_link|create"), ("Video editor", r"edit|peek"), ("Video formats", r"format"),
-  ("Passkeys", r"(agents-)?passkey|agents_passkeys"), ("After an update", r"update-"), ("Sign-in", r"login"), ("No drives yet", r"empty"), ("Without a connection", r"offline"),
+  ("Passkeys", r"(agents-)?passkey|agents_passkeys"), ("After an update", r"update-|version-"), ("Sign-in", r"login"), ("No drives yet", r"empty"), ("Without a connection", r"offline"),
   ("Archive", r"archive"), ("Drive, playing, cameras", r"drive-|drive$|dialog|long-name"), ("Drives", r"drives"), ("Status", r"status"), ("Account", r"account"),
   ("Sessions", r"sessions"), ("Chat", r"chat|raw-"), ("Branches, tests, plans", r"branches|tests|plans|others"), ("Search", r"search"), ("Accessibility (axe)", r"axe"), ("Other", r"(?!)"))
 

@@ -3,7 +3,7 @@
 What was looked at, in which browsers and sizes, what was found and what is still open. Addresses, real drives and pictures stay outside the repository.
 
 **Result.** WhiskersCloud at `233bad938` and the agents page at `5f6413cd4` are in use, and every step works in every size. The four flaws that would have held them back are fixed.
-One in WhiskersCloud's looks was found afterwards: at 768 px, and in the installed app sideways, a menu icon sits on the word "Cloud". The next version, `a7d5cc45c`, fixes that and passes. A real iPhone hasn't been tried.
+One in WhiskersCloud's looks was found afterwards: at 768 px, and in the installed app sideways, a menu icon sits on the word "Cloud". The next version, `d40582d4a`, fixes that and passes. A real iPhone hasn't been tried.
 
 ## How
 
@@ -16,6 +16,7 @@ One in WhiskersCloud's looks was found afterwards: at 768 px, and in the install
 |---|---|
 | `serve.py`, `serve_agents.py` | the two servers with made-up content, and switches for "PC off" and "busy" |
 | `cloud_walk.py`, `share_walk.py`, `agents_walk.py`, `extras_walk.py` | the walks: pages; links, editor, formats, visitor; agents page; empty account, passkeys, long names, axe-core |
+| `version_walk.py` | whether the app tells of a new version, and only then; also the step from the files in use now to the newest |
 | `header_sweep.py` | whether WhiskersCloud's header fits at every width and with every notch |
 | `outside_walk.py` | what somebody without an account sees at a real address |
 | `findings.py`, `sheet.py`, `matrix.py`, `app_check.py` | sum up measurements, put pictures side by side, make the tables below, check manifest and icons |
@@ -144,6 +145,13 @@ One in WhiskersCloud's looks was found afterwards: at 768 px, and in the install
 | Account, WebKit |  |  |  | pass (2) |  |
 | Account, Chromium | pass (2) | pass (2) |  | pass (2) | pass (2) |
 
+### WhiskersCloud d40582d4a, only the line "New version", made-up drives
+
+| | 390 | 768 | 1440 |
+|---|---|---|---|
+| After an update, WebKit | pass (12) | pass (11) | pass (11) |
+| After an update, Chromium | pass (12) | pass (11) | pass (11) |
+
 ## Found and fixed
 
 Each was seen again after the fix. "Fixed by" is the first commit in which it was seen fixed.
@@ -161,12 +169,12 @@ Each was seen again after the fix. "Fixed by" is the first commit in which it wa
 
 ## Open
 
-"Next" is `a7d5cc45c`, not in use yet: `18adaec00`, which was walked completely, and two style rules more, for which the affected sizes were walked again.
+"Next" is `d40582d4a`, not in use yet. `18adaec00` was walked completely; `a7d5cc45c` has two style rules more, for which the affected sizes were walked again; `d40582d4a` only tells of a new version in another way, and that was walked again.
 
 | | What | Where | Next |
 |---|---|---|---|
 | Medium | The icon of "Drives" sits on the word "Cloud" or touches it from 760 to 788 px, and in the installed app sideways up to 864: 16 px at 768 wide, 12 to 24 px at 812, 2 px at 852 | WhiskersCloud, header | fixed: at least 47 px apart without a notch, and 47 px at 812, 69 px at 852 |
-| Medium | After an update the first open still shows the old version, and nothing says so | WhiskersCloud, `sw.js` | a line "New version" with Reload, not at a drive or an editor; works from the update after this one |
+| Medium | After an update the first open still shows the old version, and nothing says so | WhiskersCloud, `sw.js` | a line "New version" with Reload, not at a drive or an editor; works from the update after this one, also on a page that is 15 times slower and after the app was left open |
 | Medium | A phone held sideways first shows only the upper half of a video | link, editor | fixed: the header scrolls away, the title is smaller |
 | Medium | With an upright shape in the installed app about 250 px are left for the controls | new format | fixed: 338 px |
 | Medium | Jobs that never started look like chats, open to "It isn't there anymore." and can count under "Needs you" | agents page | |
@@ -186,6 +194,7 @@ Each was seen again after the fix. "Fixed by" is the first commit in which it wa
 - WhiskersCloud with real drives was seen in one browser on a computer, at 320, 390, 852x393 and 1280, with a mouse and not with a finger.
 - The agents page with real sessions at phone width.
 - That the header flaw shows on a real iPad or iPhone: it was measured in both engines at 768, and in Chromium with the notch widths of those phones.
+- That an iPhone which froze the app tells of a new version when it comes back: hiding and showing was pretended in the page.
 - One full WebKit run at 1280 stopped without a trace. The same run then passed in 126 s, and each part passed by itself.
 
 ## Again
