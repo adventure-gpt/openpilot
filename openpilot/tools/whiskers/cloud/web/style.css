@@ -48,6 +48,7 @@ code { font: 14px/1.4 ui-monospace, Menlo, Consolas, monospace; }
   .tabs a:hover { color: var(--text); background: var(--raised); }
   .tabs a[aria-current] { color: var(--cyan); background: none; }
 }
+@media (min-width: 760px) and (max-width: 959px) { .tabs { gap: 0; } .tabs a { gap: 6px; padding: 0 9px; } }  /* five of them next to the name, also with a notch */
 
 /* what can be pressed */
 button, .button, select, input { font: inherit; color: var(--text); }
@@ -504,7 +505,7 @@ input[type=checkbox]:checked { border-color: var(--cyan); background: var(--cyan
 .saving { position: sticky; bottom: calc(var(--tabs) + var(--bottom)); z-index: 2; display: flex; gap: 8px; margin: 0 calc(-1 * var(--side)); padding: 12px var(--side); background: var(--ink); }
 .saving .main { flex: 1; }
 /* scrolling to the name leaves out what lies over the page: the picture above, and the buttons and tabs below, with room for a message */
-#format-name { scroll-margin: 8px 0 80px; }  /* with the message below it */
+#format-name { scroll-margin: 48px 0 80px; }  /* with its label above it and the message below it */
 @media (min-width: 1100px) { #format-name { scroll-margin: 120px 0; } }
 .progress { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 0; color: var(--soft); font-size: 15px; }
 .progress .meter { flex: 1; min-width: 60px; }
