@@ -15,6 +15,14 @@ stronger braking and for keeping the radar on. panda's firmware takes its safety
 upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openpilot/selfdrive/ui/whiskers` and
 `openpilot/tools/whiskers`; upstream files carry small hooks marked "WhiskersPilot".
 
+## The archive in WhiskersCloud, 2026-12-28 (branch `whiskerspilot-cloudarchive`, not merged, live)
+
+[ARCHIVE.md](docs/whiskerspilot/ARCHIVE.md): WhiskersCloud has an Archive tab that plays the drives on the PC's 2 TB disk while the PC is on, and says so when it isn't.
+
+- Live since 2026-12-28: the server runs this branch, and the PC's service starts with Windows. Tried with the ten real drives, also with the service killed.
+- Tested with made-up drives in Chrome, as a phone's Home Screen and as a computer. Not on an iPhone.
+- The originals of the longest drive (16.7 GB) are only on the 3X. The archive gets them when it is parked at home on Wi-Fi.
+
 ## The pipeline, 2026-12-28 (branch `whiskerspilot-pipeline`, not merged)
 
 [PIPELINE.md](docs/whiskerspilot/PIPELINE.md): real drives become searchable facts whatever the settings, drives that come back are learned without a destination,

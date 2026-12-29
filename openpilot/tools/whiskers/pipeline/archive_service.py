@@ -51,6 +51,7 @@ LOG = hosts.HOME / "archive-service.log"
 PROGRAM = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share") / "WhiskersPilot" / "archive"  # its own copy, whatever is checked out
 TASK = "WhiskersPilot archive"
 FORMAT = 1  # changes when what is remembered about a drive has to be made again
+COPYING = 900  # seconds without news after which a half file is only what a broken connection left
 PATIENCE = 8.0  # seconds that somebody waits for a video that wasn't looked through yet, before being told how far it is
 KEEP_FREE = 5_000_000_000  # of the disk with the cache
 COPY = re.compile(r"\d{1,4}/(?:road|wide|cabin)\.(?:hd|sd)\.h264")
@@ -144,7 +145,8 @@ class Shelf:
     return [FORMAT, str(self.drives), stamp_of(place / "sha256.json"), stamp_of(place / "files" / "record.json"), stamp_of(self.drives / "pruned.json")]
 
   def about(self, drive: str) -> dict:
-    """files and copies: name -> size. hashes: of those that were compared with their original. lengths: minute -> [size, time, seconds]"""
+    """files and copies: name -> size. hashes: of those that were compared with their original. lengths: minute -> [size, time, seconds].
+    coming: when something was last written to a file that isn't whole yet."""
     stamp = self.stamp(check_drive(drive))
     with self.lock:
       known = self._about.get(drive)
@@ -168,9 +170,9 @@ class Shelf:
     place = self.drives / drive
     # read at once and closed: archive.py can't replace it while somebody has it open, on Windows
     hashes = facts(place / "sha256.json", {})
-    files, copies, measured, coming = {}, {}, {}, 0
+    files, copies, measured, coming = {}, {}, {}, 0.0
     for rel, stat in entries(place / "files"):
-      coming += rel.endswith(".partial")
+      coming = max(coming, stat.st_mtime if rel.endswith(".partial") else 0)
       try:
         file_limit(rel)
       except Refused:
@@ -187,7 +189,7 @@ class Shelf:
         else:
           measured[minute] = lengths[minute]
     for rel, stat in entries(place / "view"):
-      coming += rel.endswith(".partial")
+      coming = max(coming, stat.st_mtime if rel.endswith(".partial") else 0)
       if COPY.fullmatch(rel):
         copies[rel] = stat.st_size
     record = read_json(place / "files" / "record.json", {})
@@ -244,9 +246,9 @@ class Shelf:
         del line[name]
       line["size"] += sum(about["copies"].values())
       line["counts"] = dict(Counter(rel.rsplit("/", 1)[-1] for rel in about["files"]))
-      line.update(checked=len(about["hashes"]), all=len(about["files"]) + len(about["copies"]), copying=bool(about["coming"]), pruned=about["pruned"])
+      line.update(checked=len(about["hashes"]), all=len(about["files"]) + len(about["copies"]), pruned=about["pruned"])
       self._lines[drive] = (stamp, line)
-    line = dict(self._lines[drive][1])
+    line = {**self._lines[drive][1], "copying": now() - about["coming"] < COPYING}
     if "meters" not in line and known.get("km"):
       line.update(meters=1000 * known["km"], engagedMeters=1000 * (known.get("engaged_km") or 0))
     if known.get("driver"):

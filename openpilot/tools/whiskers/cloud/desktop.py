@@ -44,7 +44,7 @@ KINDS = ("application/json", "application/octet-stream", "application/vnd.apple.
 
 WHY = {
   "unset": "No archive is set up.",
-  "off": "Your PC is off, asleep or not on Tailscale.",
+  "off": "Your PC is off, asleep or not signed in to Windows.",
   "stopped": "Your PC is on, but its archive service isn't running.",
   "refused": "Your PC doesn't accept this server. Set up its archive service again.",
   "disk": "The archive's disk isn't connected to your PC.",

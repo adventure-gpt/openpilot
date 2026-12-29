@@ -35,7 +35,10 @@ pipeline archive init E:\WhiskersArchive     once, with the disk's own letter
 pipeline archive run                         or wait for the scheduled update
 ```
 
-- Every log, all cameras that were recorded, of every drive. Logs first, then the small video, then the full one; the newest drives first in each.
+- Every log, all cameras that were recorded, of every drive. Logs first, then the small video, then the HD and small copies that WhiskersCloud made, then the
+  full video; the newest drives first in each. `archive copies` makes such copies here for what the server never saw.
+- **To watch it from anywhere**, in WhiskersCloud's Archive tab, while this PC is on: [ARCHIVE.md](ARCHIVE.md).
+- Only one run at a time writes to it.
 - From the server first, which is fast, then from the parked 3X what only that has. Each file's SHA-256 is compared with the original's.
 - It refuses the system's disk, a disk under 500 GB and a folder in the repository. If the disk isn't connected it does nothing: it never makes the folder on C:.
 - It stops with 60 GB left. `archive prune` shows which full-size video could go, oldest first, and `--really` removes it. Logs, small video, labeled drives and

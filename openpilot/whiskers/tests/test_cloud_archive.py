@@ -449,6 +449,8 @@ class TestArchive(ArchiveTest):
     self.assertEqual(self.ask_pc(f"/files/{HALF}/0/fcamera.hevc.partial")[0], 404)
     self.assertEqual(self.patiently(f"/archive/play/{HALF}/road/sd.json")[0], 200)  # what is there already plays
     self.assertEqual(json.loads(self.patiently(f"/archive/play/{HALF}/wide/hd.json")[1])["pieces"], [])
+    with mock.patch.object(archive_service, "now", lambda: store.now() + 3600):  # nobody goes on with it
+      self.assertFalse(self.lines()[HALF]["copying"])
     (self.disk / HALF / "files" / "0" / "fcamera.hevc.partial").unlink()
     self.file(f"{HALF}/files/0/fcamera.hevc", made.hevc())
     line = self.lines()[HALF]

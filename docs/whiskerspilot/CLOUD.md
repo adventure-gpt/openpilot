@@ -25,6 +25,7 @@ The viewer, on a phone or computer, has these pages:
   a drive that is still arriving says how much of it is there.
 - A drive: the player, see below; its track with a dot that moves along; a name and a note, if you give it one; every setting it was driven with; the
   drive report; which cameras are there, and in what form; downloads; **Keep** and **Delete**.
+- **Archive**: the drives on your PC's own disk, in full, while the PC is on: [ARCHIVE.md](ARCHIVE.md). The tab is there once that is set up.
 - **Status**: when the 3X was last heard from, what it has yet to send, its free space and version; whether the PC has all kept drives; how far the compressed
   copies are; what takes the room here; what happened lately; recently deleted drives, with **Restore**; the settings backups; and anything that is wrong.
 - **Account**: only from the internet, see below.
