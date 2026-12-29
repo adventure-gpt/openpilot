@@ -88,9 +88,11 @@ def may_ask_mapbox(params: Params) -> bool:
   return features.on(params, "WhiskersMapboxMap") and param_str(params, "NavRoutingProvider").lower() in ("", "auto", "mapbox")
 
 
-def candidates(params: Params, wait: bool = True) -> list[tuple[str, object]]:
-  """(description, factory) of the tile sources to try, in order."""
+def candidates(params: Params, wait: bool = True, osm_only: bool = False) -> list[tuple[str, object]]:
+  """(description, factory) of the tile sources to try, in order. With osm_only never Mapbox's."""
   choice = param_str(params, "NavTilesSource").lower()
+  if osm_only and choice == "mapbox":
+    choice = "auto"  # that is what the driver wants to look at. What the car needs to know about the road still comes from the map on the device
   url = param_str(params, "NavTilesUrl")
   out: list[tuple[str, object]] = []
   if choice not in ("http", "mapbox"):
@@ -102,7 +104,7 @@ def candidates(params: Params, wait: bool = True) -> list[tuple[str, object]]:
       from openpilot.selfdrive.navigation.tiles import RemoteTiles
       return PMTiles(RemoteTiles(u))
     out.append((f"http:{url}", http))
-  if (choice == "mapbox" or (choice in ("", "auto") and may_ask_mapbox(params))) and (token := mapbox_token(params)):
+  if not osm_only and (choice == "mapbox" or (choice in ("", "auto") and may_ask_mapbox(params))) and (token := mapbox_token(params)):
     out.append(("mapbox", lambda t=token: MapboxTiles(t, wait)))
   return out
 
@@ -112,7 +114,7 @@ def open_tiles(params: Params | None = None, osm_only: bool = False, wait: bool 
   a tile that Mapbox has yet to send raises TileOnItsWay."""
   params = params if params is not None else Params()
   errors = []
-  sources = [(name, factory) for name, factory in candidates(params, wait) if name != "mapbox" or not osm_only]
+  sources = candidates(params, wait, osm_only)
   for name, factory in sources:
     try:
       archive = factory()
