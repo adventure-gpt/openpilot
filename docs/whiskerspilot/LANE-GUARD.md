@@ -110,9 +110,10 @@ into the lane (30 to 50 mph), the cyclist rides 0 to 0.7 m inside the line (30 a
 | ...oncoming cars, nearest | 0.67 m | 1.09 m | **0.86 m** |
 
 - **Off isn't better.** Without the guard the car goes far over the center line, toward the oncoming cars.
-- **It isn't enough either.** Three feet for a cyclist are 0.9 m. The car has to slow down for that, and it doesn't: in all these runs it brakes with 0.5 m/s² at most.
+- **It isn't enough either.** Three feet for a cyclist are 0.9 m. The car would have to slow down for that, and it hardly does: when it is beside them it is 3 to 4 mph slower
+  than at the start in the median, and by 20 mph in the best runs. It brakes with 0.4 m/s² in the median and 1.4 at most. In lanes of 3.6 m it is 1 mph and at most 0.5 m/s².
   A person who walks 0.8 m inside the line of a 3.6 m lane, with oncoming cars, was hit at 34 and 41 mph with every version. **Steer and brake yourself, early.**
-- **The driving model gives nothing to build on there.** What it reported before it passed, against a stopped car and a clear road:
+- **The driving model gives nothing to build on there.** What it reported before it passed, in a lane of 3.6 m, against a stopped car and a clear road:
 
 | | It reports a car ahead | Slows by itself | "A driver would brake" | "A driver would steer" |
 |---|---|---|---|---|
@@ -132,8 +133,8 @@ into the lane (30 to 50 mph), the cyclist rides 0 to 0.7 m inside the line (30 a
 | Center line | **up to 0.74 m over it** | up to 0.17 m over it, once | **always inside** |
 | Least room to oncoming cars | **0, one crash** | 0.47 m | **0.65 m** |
 
-No rule can do this inside the lane: with 0.9 m taken, 24 cm are left for both sides together. A driver slows down or waits, and WhiskersPilot does neither, because the driving
-model doesn't report the car. **On narrow roads with parked cars, drive yourself.**
+No rule can do this inside the lane: with 0.9 m taken, 24 cm are left for both sides together. A driver slows down a lot or waits. WhiskersPilot is 4 mph slower in the
+median, because the driving model doesn't report the car. **On narrow roads with parked cars, drive yourself.**
 
 **With a route on, the route model steers, and it is worse at this.** The same runs as in the first table, with it:
 
@@ -141,10 +142,19 @@ model doesn't report the car. **On narrow roads with parked cars, drive yourself
 |---|---|---|---|
 | Hits the parked car, of 54 | 16 | 25 | **18** |
 | Hits the cyclist, of 36 | 13 | 17 | **12** |
-| Center line while it passes, nearest, parked car | 0.13 m over it | 0.15 m | **0.22 m** |
+| Center line until it has passed, nearest, parked car | 0.13 m over it | 0.15 m | **0.22 m** |
+| Later in the run, parked car: over a line, farthest | 1.63 m | 2.23 m | **2.22 m** |
+| ...runs that are over a line by more than 10 cm, and by more than 1 m | 27, 3 | 14, 4 | **15, 7** |
+| Later in the run, cyclist: over a line, farthest | 1.00 m | 0.49 m | **0.50 m** |
+| ...runs that are over a line by more than 10 cm | 15 | 1 | **3** |
 
-Where 45 cm hit nothing, 10 cm never hit anything either. The route model moves over less than the standard one. With the 10 cm, all hits but one were with the two cars that
-wind pushes to the right. On drawn roads it also weaves more than on real ones, so read these as a comparison of the three guards, not as how often it happens.
+Where 45 cm hit nothing, 10 cm never hit anything either. It hardly slows down: by less than 1 mph in the median. The route model moves over less than the standard one.
+With the 10 cm, all hits but one were with the two cars that wind pushes to the right.
+
+**After passing it swings on, to and beyond the right line.** That is what the lower half of the table shows. With either guard it is over the line 4 to 12 s after the car has passed.
+Single runs are up to 0.9 m worse with the 10 cm than with 45, others are better. The real pictures of the drive with a route don't show it: pushed 50 cm to one side at 37 mph,
+with wind and with cars that differ, 48 runs with each guard settled to swings of 12 and 13 cm in the median, 45 and 46 cm at most. From 5 s after the push on they were 27 and
+26 cm from the nearest line in the median, and 3 of 48 with each were over one by more than 10 cm. In the worst single run the 10 cm came 29 cm nearer to it.
 
 **With a route on, keep the guard on.** On the real pictures of the drive with a route, at 37 mph, started 40 cm beside the middle and with a steady push to the side of 0.1 to 0.2 m/s² (a strong crosswind), the route
 model's swings grew in 11 of 16 runs without the guard, up to 0.7 m to each side, and in 1 of 16 with it. The standard model settled in all 16 without it. At 55 mph with the guard both
