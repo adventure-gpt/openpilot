@@ -332,19 +332,20 @@ class TestPlanner(unittest.TestCase):
     assert not planner.enabled and planner.cap(-0.4) == -0.4
 
   def test_one_broken_plan(self):
-    """A frame of the model that isn't a number neither goes into the plan nor stops the rule from working after it."""
-    planner, sm = PlannerApproach(sonata(), DT_MDL), Recording()
+    """One frame of the model that isn't a number doesn't let the brakes off."""
+    planner, sm, asked = PlannerApproach(sonata(), DT_MDL), Recording(), 0.0
     for frame in range(60):
       m = messaging.new_message('modelV2')
       slowing = np.maximum(12.0 - 1.5 * T, 0.0)
-      m.modelV2.velocity.x = [float('nan')] * len(T) if frame == 20 else slowing.tolist()
-      m.modelV2.position.x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (slowing[1:] + slowing[:-1]) / 2))).tolist()
+      m.modelV2.velocity.x = slowing.tolist()
+      where = np.concatenate(([0.0], np.cumsum(np.diff(T) * (slowing[1:] + slowing[:-1]) / 2)))
+      m.modelV2.position.x = [float('nan')] * len(T) if frame == 40 else where.tolist()
       m.modelV2.orientationRate.z = [0.0] * len(T)
       CS = messaging.new_message('carState')
       CS.carState.vEgo = 12.0
       sm.update([m.as_reader(), CS.as_reader()])
-      asked = planner.cap(planner.floor(sm, 20.0, 1.45, -0.1, False))
-      assert planner.enabled and -HARDEST <= asked <= -0.1, (frame, asked)
+      before, asked = asked, planner.cap(planner.floor(sm, 20.0, 1.45, -0.1, False))
+      assert planner.enabled and -HARDEST <= asked <= before + 0.01, (frame, before, asked)
     assert asked < -1.0, "still braking for the stop"
 
   def test_easing_off_is_not_undone(self):
