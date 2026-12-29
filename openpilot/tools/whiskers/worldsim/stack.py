@@ -5,6 +5,7 @@ by running this in its checkout. Because the steps wait for each other, a busy c
 """
 from __future__ import annotations
 
+import importlib
 import math
 from collections import defaultdict
 from contextlib import contextmanager
@@ -137,6 +138,36 @@ def load_model(name: str = "stock", threads: int | None = None, device: str = "a
   return OnnxDriver(str(model_path(name)), providers=["CPUExecutionProvider"] if device == "cpu" else None, threads=threads)
 
 
+@contextmanager
+def constants(settings: dict[str, Any]):
+  """Settings with a dot are constants in WhiskersPilot's code, for this run only: whiskers.lane_guard.LINE_MARGIN=0.3, or 0.0004:0.0008 for a pair.
+  It's the module that uses the constant that counts, which may have it from another one."""
+  before = []
+  try:
+    for key, value in settings.items():
+      if "." not in key:
+        continue
+      place, _, name = key.rpartition(".")
+      try:
+        module = importlib.import_module(f"openpilot.{place}")
+        old = getattr(module, name)
+      except (ImportError, AttributeError) as e:
+        raise ValueError(f"no constant called {key}") from e
+      new = tuple(float(v) for v in str(value).split(":"))
+      if isinstance(old, tuple) and len(old) == len(new):
+        changed: Any = new
+      elif isinstance(old, (int, float)) and not isinstance(old, bool) and len(new) == 1:
+        changed = type(old)(new[0])
+      else:
+        raise ValueError(f"{key} is {old!r} and can't become {value}")
+      before.append((module, name, old))
+      setattr(module, name, changed)
+    yield
+  finally:
+    for module, name, old in reversed(before):
+      setattr(module, name, old)
+
+
 class Stack:
   def __init__(self, model, settings: dict[str, Any] | None = None, personality: str = "standard", delay: float | None = None,
                right_hand_traffic: bool = True):
@@ -151,7 +182,8 @@ class Stack:
     self.model = model
     params = Params()
     for key, value in (settings or {}).items():
-      write_setting(params, key, value)
+      if "." not in key:
+        write_setting(params, key, value)
     self.CP = sonata(params)
     params.put("CarParams", self.CP.to_bytes(), block=True)
     self.mail = Mail()

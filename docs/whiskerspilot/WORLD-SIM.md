@@ -63,7 +63,7 @@ A file of scenarios looks like `openpilot/tools/whiskers/worldsim/suite.toml`; r
 
 | Command | Answers |
 |---|---|
-| `sweep "stopped car 45 mph" ahead=60,90,120 speed=35mph,45mph` | every combination. Several scenarios at once work too, and settings: `set.WhiskersLaneGuard=0,1` |
+| `sweep "stopped car 45 mph" ahead=60,90,120 speed=35mph,45mph` | every combination. Several scenarios at once work too, settings (`set.WhiskersLaneGuard=0,1`), and constants in the code (`set.whiskers.hard_brake.MIN_SPEED=3,5`) |
 | `edge "stopped car 45 mph" ahead=20..140` | the smallest distance that still goes well |
 | `run ... --without` | the same with nothing added: was it the added car, or does it drive like that there anyway? |
 | `windows` | stretches of your drives without traffic, where something can be put in |

@@ -221,6 +221,12 @@ def look(scene: Scene, view: View, pose: Pose, near: float, t: float):
 
 def run(scenario: Scenario, model, options: Options) -> Run:
   """The caller has given this process a Params folder of its own (see `isolated`)."""
+  from openpilot.tools.whiskers.worldsim.stack import constants
+  with constants(dict(scenario.settings)):
+    return _run(scenario, model, options)
+
+
+def _run(scenario: Scenario, model, options: Options) -> Run:
   from openpilot.tools.whiskers.worldsim.stack import SUBSTEPS, Senses, Stack
   began, spent = time.perf_counter(), Counter()
   scene = Scene(scenario, options)

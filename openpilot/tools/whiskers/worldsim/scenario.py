@@ -138,13 +138,13 @@ class Scenario:
 
   def with_values(self, changes: dict[str, str]) -> Scenario:
     """One of a sweep: `ahead`, `car.speed` and so on change the things, `speed`, `set_speed`, `look`, ... the scenario itself,
-    and `set.WhiskersLaneGuard` a setting of WhiskersPilot."""
+    `set.WhiskersLaneGuard` a setting of WhiskersPilot, and `set.whiskers.lane_guard.LINE_MARGIN` a constant in its code."""
     out, things = self, list(self.things)
     for key, value in changes.items():
       kind, dot, name = key.rpartition(".")
       own = not dot and key in SCENARIO_KEYS and key != "ahead"
-      if kind == "set":
-        out = replace(out, settings=tuple((dict(out.settings) | {name: str(value)}).items()))
+      if key.startswith("set."):
+        out = replace(out, settings=tuple((dict(out.settings) | {key[4:]: str(value)}).items()))
         continue
       if own:
         out = replace(out, **{key: _typed(key, value)})

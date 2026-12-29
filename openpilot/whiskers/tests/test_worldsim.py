@@ -374,6 +374,27 @@ class TestSettings(unittest.TestCase):
       params.put_bool("WhiskersStrongBraking", False, block=True)
       self.assertGreater(braking_limit(sonata(params)), -4.0)
 
+  def test_a_constant_for_one_run(self):
+    from openpilot.whiskers import car_state, hard_brake
+    before = hard_brake.MIN_SPEED, car_state.PRESSURE_RANGE
+    changed = sc.make(name="x").with_values({"set.whiskers.hard_brake.MIN_SPEED": "5", "set.whiskers.car_state.PRESSURE_RANGE": "0.3:0.4"})
+    with stack.constants(dict(changed.settings) | {"WhiskersSmoothStops": "1"}):
+      self.assertEqual((hard_brake.MIN_SPEED, car_state.PRESSURE_RANGE), (5.0, (0.3, 0.4)))
+    self.assertEqual((hard_brake.MIN_SPEED, car_state.PRESSURE_RANGE), before)
+    for wrong in ("whiskers.hard_brake.NOTHING", "whiskers.nothing.X", "whiskers.hard_brake.__name__", "whiskers.car_state.PRESSURE_RANGE"):
+      with self.assertRaises(ValueError), stack.constants({"whiskers.hard_brake.MIN_SPEED": "5", wrong: "1"}):
+        pass
+      self.assertEqual(hard_brake.MIN_SPEED, before[0])
+
+  def test_a_changed_constant_changes_the_drive(self):
+    known = sc.make(name="too near", speed="60mph", seconds=8, things=["car ahead=80 speed=0"])
+    never = known.with_values({"set.whiskers.hard_brake.MIN_CLOSING": "100"})  # so the stronger braking never starts
+    with tempfile.TemporaryDirectory() as folder:
+      usual, weak, again = pool.run_all([known, never, known], Options(data=Path(folder), out=Path(folder), model="perfect"), say=None)
+    self.assertGreater(weak["metrics"]["impact_mph"], usual["metrics"]["impact_mph"] + 5)
+    self.assertEqual(again["metrics"]["impact_mph"], usual["metrics"]["impact_mph"])
+    self.assertEqual(weak["software"]["settings"], {"whiskers.hard_brake.MIN_CLOSING": "100"})
+
 
 class TestClosedLoop(unittest.TestCase):
   """radard, the longitudinal planner and controlsd as they are, with a driving model that sees perfectly."""
