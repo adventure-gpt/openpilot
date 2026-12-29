@@ -86,7 +86,11 @@ road or parking lot. None was a false stop. That is one afternoon on a few roads
 - **On, it only slows down.** Over the same frames, with Keep Up Speed off, the rule never gave more than the planner handed it, no hold began above 0.3 m/s, and it never
   failed. The plan can still be higher than without the rule for a moment after a slowdown: the planner remembers that it slowed down and picks up speed again, never
   above the set speed.
-- Closed loop with drawn cars ahead (`lead_scenarios.py`): the real radard, planner and LongControl, and a model of the Sonata's brakes. Not the driving model.
+- Closed loop with cars ahead (`lead_scenarios.py`): the real radard, planner and LongControl, and a model of the Sonata's brakes. Not the driving model. Of the
+  [scorecard](RADAR.md#the-scorecard)'s 192 results 37 got better and none worse.
+- The whole stack with the driving model, on drawn pictures (`sim_drive.py`): from 34 mph it stopped 7.0 m behind a stopped car with at most 2.0 m/s², and 4.2 m behind one
+  that braked to a stop with at most 2.3. It didn't wait for the gas behind either. After the one-stop brake test it stood until the gas was pressed, then drove on.
+  There are no stop signs or lights in those pictures, so a stop at one has only been tried on recordings.
 - **Nothing here is a drive.** The tables above are estimates from recordings, where the car didn't obey the rule.
 
 ## Why Keep Up Speed is off

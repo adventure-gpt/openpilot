@@ -23,8 +23,19 @@ closely. One rule in the planner now owns all of it: a complete stop that waits 
 curves and more room behind cars, on by default; keeping up speed on clear road, off. **The rule itself has not driven yet.** Causes, numbers and what to try in which
 order: [APPROACH.md](docs/whiskerspilot/APPROACH.md).
 
-Checked on the parked 3X only, because the PC was not free: its own tests, the tests of the features next to it, and the recorded messages through the real planner. **Not yet:**
-the build with scons, the whole test suite, process replay, `sim_drive.py` and the screens. They come before it is merged.
+Checked on the 3X in the parked car, in a sealed copy next to the real install, because the PC was not free:
+
+- **Built** there with scons, the whole tree, no errors (at `da537361c`; since then only Python, documents and the scorecard changed).
+- **Tests:** 92 modules, 1,387 tests. Four don't pass there, and none of them passes in the version before this either: one each in `test_drives`, `test_mapinfo` and
+  `test_researchd`, and the drawing of every screen in `test_ui`, which runs out of its 10 minutes.
+- **Recorded drives:** all 125 minutes through the real planner. With the switches off not one of 150,174 frames differs from the version before.
+- **Whole stack with the driving model** (`sim_drive.py`, drawn pictures, 8% of real time): a stopped car ahead, a car that brakes to a stop, and the one-stop brake test
+  passed at 20 Hz. Following a car passed too, but beside another simulator, with two "TAKE CONTROL IMMEDIATELY" because selfdrived fell behind. The brake test showed
+  one as well, from `locationdTemporaryError` while standing; whether the version before does the same is not known.
+- **Stopped-car scorecard:** 37 of 192 results better, none worse.
+
+**Not yet, before it is merged:** process replay on the other cars, `sim_drive.py curves` (cut short by the guard on the car's battery) and `follow` once more, the screens, the type checker
+compared with the version before, and the tests together with the branch `whiskerspilot-latfix`.
 
 ## New on 2026-12-24
 
