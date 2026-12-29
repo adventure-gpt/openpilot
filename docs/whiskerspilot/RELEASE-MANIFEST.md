@@ -13,6 +13,9 @@ Stopping behind cars: brakes earlier and lets up at the end. [All 22 jobs green]
 brakes with 3 m/s² from 1.6 s ahead (8 mph), one that brakes harder (23 mph) and a standing car at 55 mph (28 mph, was 32). Every file read back from the 3X equals the commit, the settings
 are as they were, updates held. `device.py rollback` brings `fb8da624c`.
 
+**Red: narrow S-bends with a destination set.** On one drive of 2026-12-29 the car went over the center line there, by about 15 cm for 0.7 s, at 28 mph in a lane of about 2.9 m. Not solved, also in this
+version: hands on the wheel. [LANE-GUARD.md](LANE-GUARD.md)
+
 ## In the car from 18:28 to 18:43 UTC: `fb8da624c`, all of it also in the version now
 
 | | |
