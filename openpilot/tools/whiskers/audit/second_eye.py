@@ -11,7 +11,7 @@ import time
 
 import numpy as np
 
-from openpilot.tools.whiskers.audit.logs import read
+from openpilot.tools.whiskers.audit.logs import only
 
 FIRST, PLACES = 0x238, 10
 
@@ -25,9 +25,7 @@ def one(path, dst):
   t, lists, pressure = [], [], []
   now = np.zeros((PLACES, 5))
   last = FIRST + 3 * (PLACES - 1)
-  for at, m in read(path):
-    if m.which() != "can":
-      continue
+  for at, m in only(path, ("can",)):
     for c in m.can:
       a = c.address
       if c.src == 1 and FIRST <= a <= last and (a - FIRST) % 3 == 0:

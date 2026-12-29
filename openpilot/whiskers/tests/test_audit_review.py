@@ -9,7 +9,7 @@ from unittest import mock
 
 import numpy as np
 
-from openpilot.tools.whiskers.audit import faults, review
+from openpilot.tools.whiskers.audit import faults, hands, review
 from openpilot.tools.whiskers.audit.drive import Drive
 from openpilot.tools.whiskers.audit.full import C_NAMES, R_NAMES
 
@@ -140,6 +140,14 @@ class TestReview(unittest.TestCase):
     self.assertIn("was rolling through a stop sign", {f["kind"] for f in found})
     self.assertEqual(faults.score(d, found)["signs_missed"], 1)
 
+  def test_rolling_where_the_map_has_no_sign(self):
+    rolls = speeds(60, (0, 15), (20, 15), (30, 1.7), (31, 1.7), (40, 14), (60, 14))
+    self.assertIn("slowed to a crawl and drove on", self.kinds(self.drive(rolls)))
+    stands = speeds(60, (0, 15), (20, 15), (30, 0), (33, 0), (42, 14), (60, 14))
+    self.assertNotIn("slowed to a crawl and drove on", self.kinds(self.drive(stands)))
+    turns = np.where(np.abs(np.arange(1200) * DT - 30.5) < 2, 1 / 12, 0.0)
+    self.assertNotIn("slowed to a crawl and drove on", self.kinds(self.drive(rolls, curv=turns)))
+
   def test_a_turn_warning_without_a_turn(self):
     v = np.full(1800, 10.0)
     bend = np.where((np.arange(1800) > 1000) & (np.arange(1800) < 1060), 1 / 20, 0.0)
@@ -159,6 +167,37 @@ class TestReview(unittest.TestCase):
     self.assertIn("lost at", said)
     for private in ("43.12345", "70.54321", "KMHL14JA5LA012345"):
       self.assertNotIn(private, said)
+
+  def rows(self, seconds, push, wheel, mph=35.0, **columns):
+    """As hands.py writes it, at 100 Hz: the driver's push and the wheel's angle by time"""
+    t = np.arange(int(seconds / hands.DT)) * hands.DT
+    c = dict.fromkeys(hands.NAMES, np.zeros(len(t))) | {"t": t, "steers": np.ones(len(t)), "v": np.full(len(t), mph / 2.23694)}
+    c.update(hand=push(t), angle=wheel(t), **{name: f(t) for name, f in columns.items()})
+    return np.stack([c[name] for name in hands.NAMES], 1)
+
+  def test_a_shake_of_the_wheel_is_told_from_a_bump_and_a_nudge(self):
+    def push(t):
+      shake = 300 * np.sin(2 * np.pi * 4 * (t - 20)) * ((t >= 20) & (t < 20.75))  # back and forth, 8 pushes a second
+      bump = 250 * np.sin(2 * np.pi * 14 * (t - 30)) * ((t >= 30) & (t < 30.4))  # much faster, and the wheel stays where it is
+      return shake + bump + 160.0 * ((t >= 40) & (t < 40.6)) + 160.0 * ((t >= 50) & (t < 50.6))
+
+    wheel = lambda t: 5 * np.sin(2 * np.pi * 4 * (t - 20)) * ((t >= 20) & (t < 20.75))  # noqa: E731
+    # the last nudge comes with the turn signal on: that is an answer, no complaint
+    found = hands.find(self.rows(60, push, wheel, out=lambda t: 1.0 * ((t > 17) & (t < 19)), blink=lambda t: 1.0 * ((t > 48) & (t < 53))))
+    self.assertEqual([(f["kind"], round(f["t"])) for f in found], [("shake", 20), ("nudge", 40)])
+    self.assertGreaterEqual(found[0]["turns"], hands.SHAKE_TURNS)
+    self.assertAlmostEqual(found[0]["full"], 2.0, delta=0.1)
+    self.assertEqual(found[1]["mph"], 35)
+
+  def test_a_shake_blames_what_went_wrong_before_it(self):
+    v = speeds(120, (0, 60 / 3.6), (20, 60 / 3.6), (24, 10), (60, 10), (75, 60 / 3.6), (120, 60 / 3.6))
+    before = {f["kind"]: f for f in faults.find(self.drive(v))}["brakes for nothing"]
+    d = self.drive(v)
+    d.hands = [{"kind": "shake", "t": before["end"] + 3, "seconds": 0.7, "push": 300, "turns": 5, "mph": 22, "full": 0.0, "sideways": 0.4, "bend": False}]
+    found = {f["kind"]: f for f in faults.find(d)}
+    self.assertAlmostEqual(found["brakes for nothing"]["felt"], min(before["felt"] + 3, 10), places=3)
+    self.assertIn("brakes for nothing", found[faults.SHOOK]["cause"])
+    self.assertEqual(faults.score(d, list(found.values()))["driver_shakes"], 1)
 
   def test_what_happens_often_counts_for_more(self):
     f = lambda kind, felt: {"kind": kind, "felt": felt, "danger": 0.0}  # noqa: E731
@@ -233,6 +272,7 @@ class TestReview(unittest.TestCase):
       os.environ.pop("AUDIT_SCHEMA", None)
       self.assertEqual(full.one(str(path), str(self.tmp / f"{NAME}--0.npz"))[0], 40)
       self.assertEqual(second_eye.one(str(path), str(self.tmp / "eye/eye.npz")), 40)
+      self.assertEqual(hands.one(str(path), str(self.tmp / "eye/hands--0.npz")), 40)
     with np.load(self.tmp / "eye/eye.npz") as z:
       self.assertEqual([round(float(x), 1) for x in z["things"][-1, -1]], [5, 1, 40.0, 0.0, 10.0])
     d = Drive(str(self.tmp))

@@ -23,6 +23,7 @@ import time
 HOME = os.environ.get("AUDIT_HOME", os.path.expanduser("~/whiskers-lab/audit"))
 DRIVES = os.environ.get("AUDIT_DRIVES", os.path.expanduser("~/whiskers-lab/drives") + ";D:/WhiskersArchive").split(";")
 BUSY = "larp.exe"  # the operator plays: leave the computer to it
+FPS = 20  # of qcamera.ts
 FINISHED = 600.0  # s without a new minute, then a drive is complete
 # what a fault is called in Dream Drive's list, see its tickets.py
 DREAM = {
@@ -47,6 +48,8 @@ COMPARED = (
   ("driver_brakes", True, True),
   ("driver_gas", True, True),
   ("driver_steers", True, True),
+  ("driver_shakes", True, False),
+  ("driver_nudges", True, True),
   ("stops_behind_cars", None, False),
   ("stop_hardest_median", True, False),
   ("stop_hardest_worst", True, False),
@@ -101,13 +104,23 @@ def workers():
   return 2 if busy else min(6, max((os.cpu_count() or 2) // 2, 1))
 
 
+def quietly():
+  """Whatever else runs on this computer goes first"""
+  if os.name == "nt":
+    import ctypes
+
+    ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)
+  else:
+    os.nice(10)
+
+
 def extract(job):
   which, path, dst = job
-  from openpilot.tools.whiskers.audit import full, second_eye
+  from openpilot.tools.whiskers.audit import full, hands, second_eye
 
   if not os.path.exists(dst):
     try:
-      (full if which == "full" else second_eye).one(path, dst)
+      {"full": full, "eye": second_eye, "hands": hands}[which].one(path, dst)
     except Exception as e:
       return f"{os.path.basename(dst)}: {type(e).__name__} {str(e)[:100]}"
   return None
@@ -121,9 +134,10 @@ def pictures(logs, t, dst, before=4, after=4):
   parts = [p for p in parts if os.path.exists(p)]
   if not parts:
     return False
-  rows = math.ceil((before + after) / 4)
-  command = ["ffmpeg", "-v", "error", "-ss", f"{start - 60 * minute:.2f}", "-i", "concat:" + "|".join(parts), "-frames:v", "1", "-vf"]
-  command += [f"fps=1,scale=480:-1,tile=4x{rows}:padding=3", "-y", dst]
+  rows, first = math.ceil((before + after) / 4), round((start - 60 * minute) * FPS)
+  # by the number of the picture: seeking in these files (-ss) lands seconds away from where it should
+  command = ["ffmpeg", "-v", "error", "-threads", "2", "-i", "concat:" + "|".join(parts), "-vsync", "0", "-frames:v", "1", "-vf"]
+  command += [f"select=gte(n\\,{first})*not(mod(n-{first}\\,{FPS})),scale=480:-1,tile=4x{rows}:padding=3", "-y", dst]
   try:
     return subprocess.run(command, capture_output=True, timeout=60).returncode == 0 and os.path.exists(dst)
   except (OSError, subprocess.SubprocessError):
@@ -283,7 +297,7 @@ def to_dream(name, found, score, path):
 
 
 def review(drive, strips=12, dream=None):
-  from openpilot.tools.whiskers.audit import faults
+  from openpilot.tools.whiskers.audit import faults, hands
   from openpilot.tools.whiskers.audit.cars import second_eye
   from openpilot.tools.whiskers.audit.drive import Drive
 
@@ -293,13 +307,13 @@ def review(drive, strips=12, dream=None):
     return None
   t0, name = time.monotonic(), name_of(next(iter(logs.values())))
   out = f"{HOME}/reviews/{name}"
-  for sub in ("full", "eye", "pictures"):
+  for sub in ("full", "eye", "hands", "pictures"):
     os.makedirs(f"{out}/{sub}", exist_ok=True)
-  jobs = [(which, path, f"{out}/{which}/{name}--{minute}.npz") for which in ("full", "eye") for minute, path in logs.items()]
+  jobs = [(which, path, f"{out}/{which}/{name}--{minute}.npz") for which in ("full", "eye", "hands") for minute, path in logs.items()]
   todo = [job for job in jobs if not os.path.exists(job[2])]
   problems = []
   if todo:
-    with multiprocessing.Pool(workers()) as pool:
+    with multiprocessing.Pool(workers(), initializer=quietly) as pool:
       problems = [p for p in pool.imap_unordered(extract, todo) if p]
   for p in problems:
     print("not read:", p, flush=True)
@@ -314,6 +328,8 @@ def review(drive, strips=12, dream=None):
     print(f"{name}: under a minute with pictures, nothing to look at", flush=True)
     return out
   second_eye(d, f"{out}/eye")
+  if any(f.endswith(".npz") for f in os.listdir(f"{out}/hands")):
+    d.hands = hands.find(hands.load(f"{out}/hands"))
   found = faults.find(d)
   score = faults.score(d, found) | {"drive": name, "not_read": len(problems)}
   others = {}

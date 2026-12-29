@@ -704,7 +704,52 @@ def messages(d):
   return out
 
 
-FINDERS = (behind_cars, surges, gaps, stands, pedals, braking_for_nothing, too_slow, jerks, signs, lane, turn_warnings, messages)
+def rolled(d):
+  """Down to walking speed and on again without having stood, with nothing in the log that explains it: often a stop sign that the map lacks"""
+  out = []
+  for a, b in runs((d.v > 0.3) & (d.v < ROLL), 4, gap=10):
+    i = a + int(d.v[a:b].argmin())
+    before, after = slice(max(i - 200, 0), i), slice(i, i + 200)
+    if (
+      d.v[before].max(initial=0) < 6.0
+      or d.v[after].max(initial=0) < 5.0
+      or d.v[max(i - 100, 0) : i + 100].min() < 0.3
+      or d.auto[max(i - 20, 0) : i + 1].mean() < 0.8
+    ):
+      continue
+    if d.signal[i] or np.abs(d.curv[max(i - 40, 0) : i + 40]).max() > 1 / 25:  # a turn is taken that slowly
+      continue
+    if any(f["kind"] in ("was rolling through a stop sign", "did not stop at a stop sign") and abs(f["t"] - d.T[i]) < 6 for f in signs(d)):
+      continue
+    near = d.r1_on[i] > 0.5 and d.r1_d[i] < 15
+    text = f"{d.v[i] * MPH:.1f} mph at the slowest, from {d.v[before].max() * MPH:.0f}; {ahead(d, i)}; the map had no sign there. Look at the pictures for one"
+    out.append(fault(d, a, b, "slowed to a crawl and drove on", text, 4, 3 if near else 6, asked_by(d, i)))
+  return out
+
+
+def wheel(d):
+  """The driver's own signs: a shake of the wheel means "I didn't like that", a nudge that the car wasn't where it belongs. d.hands comes from hands.py"""
+  out = []
+  for f in getattr(d, "hands", ()):
+    i = d.at(f["t"])
+    before = f"; {HANDS_BEFORE:.0f} s before it up to {f['sideways']:.1f} m/s² sideways"
+    before += f", the steering at its limit for {f['full']:.1f} s" if f["full"] >= 0.3 else ""
+    if f["kind"] == "shake":
+      text = f"at {f['mph']} mph, back and forth {f['turns']} times within {f['seconds']:.1f} s{before}"
+      out.append(fault(d, i, d.at(f["t"] + f["seconds"]), SHOOK, text, 10, 3, push=f["push"]))
+    else:
+      side = "left" if f["push"] > 0 else "right"
+      felt = 3 + min(abs(f["push"]) / 150, 2) + (f["full"] >= 0.3)
+      text = f"to the {side} at {f['mph']} mph for {f['seconds']:.1f} s{', in a bend' if f['bend'] else ''}{before}"
+      out.append(fault(d, i, d.at(f["t"] + f["seconds"]), "the driver nudged the wheel", text, felt, 1 + 2 * (f["full"] >= 0.3), push=f["push"]))
+  return out
+
+
+FINDERS = (behind_cars, surges, gaps, stands, pedals, braking_for_nothing, too_slow, jerks, signs, rolled, lane, turn_warnings, wheel, messages)
+ROLL = 2.7  # m/s, 6 mph
+SHOOK = "the driver shook the wheel"
+HANDS_BEFORE = 5.0  # s, as in hands.py
+SHOOK_AT = 10.0  # s before a shake in which a fault is probably what the driver didn't like
 # the left one says it better: the others within its time are the same event
 SAME = {
   "took over behind a car": ("the driver braked", "too close", "jerk", "jolt at the end of a stop"),
@@ -714,7 +759,9 @@ SAME = {
   "the driver started the car": ("the driver gave gas",),
   "was rolling through a stop sign": ("the driver braked", "the driver braked to turn"),
   "driving off at a stop sign": ("the driver braked", "the driver braked to turn"),
+  "the driver steered": ("the driver nudged the wheel",),
 }
+OWN = ("the driver", "message")  # what the driver did is no cause of what the driver felt
 
 
 def find(d):
@@ -726,7 +773,14 @@ def find(d):
       before = 4.0 if g["kind"] == "brakes for nothing" else 1.5  # one braking for a car can begin before the car counts as slower
       if g["kind"] in SAME.get(f["kind"], ()) and f["t"] - before <= g["t"] <= f["end"] + 1:
         gone.add(id(g))
-  return sorted((f for f in out if id(f) not in gone), key=lambda f: f["t"])
+  out = sorted((f for f in out if id(f) not in gone), key=lambda f: f["t"])
+  for shake in [f for f in out if f["kind"] == SHOOK]:
+    blamed = [f for f in out if f is not shake and not f["kind"].startswith(OWN) and f["t"] <= shake["t"] and f["end"] > shake["t"] - SHOOK_AT]
+    for f in blamed:
+      f["felt"] = min(f["felt"] + 3.0, 10.0)
+      f["text"] += f" (the driver shook the wheel {shake['t'] - f['t']:.0f} s later)"
+    shake["cause"] = "just before: " + "; ".join(f"{f['at']} {f['kind']}" for f in blamed) if blamed else "nothing else found before it: see the pictures"
+  return out
 
 
 def score(d, found):
@@ -747,6 +801,8 @@ def score(d, found):
     "driver_brakes": count("the driver braked", "took over"),
     "driver_gas": count("the driver gave gas", "the driver started"),
     "driver_steers": count("the driver steered"),
+    "driver_shakes": count(SHOOK),
+    "driver_nudges": sum(f["kind"] == "nudge" for f in getattr(d, "hands", ())),
     "stops_behind_cars": len(full),
     "stop_hardest_median": median(full, "hardest"),
     "stop_hardest_worst": max((r["hardest"] for r in full), default=None),
