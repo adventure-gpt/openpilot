@@ -143,6 +143,7 @@ procs = [
   # WhiskersPilot: none of these is needed to drive, see whiskers/processes.py
   PythonProcess("mapinfod", "openpilot.selfdrive.navigation.mapinfod", whiskers.map_info),
   PythonProcess("roadmemd", "openpilot.whiskers.roadmemd", whiskers.road_memory),
+  PythonProcess("signsd", "openpilot.whiskers.signsd", whiskers.road_signs),
   PythonProcess("voiced", "openpilot.whiskers.voiced", whiskers.voice),
   PythonProcess("listend", "openpilot.whiskers.listend", whiskers.listening),
   PythonProcess("roadinfod", "openpilot.whiskers.roadinfod", whiskers.road_conditions, enabled=not PC),

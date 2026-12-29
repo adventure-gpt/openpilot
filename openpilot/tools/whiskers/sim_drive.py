@@ -96,7 +96,8 @@ LANE_CHANGE_PARAMS = {"signal": ["WhiskersAutoLaneChange"], "signal_two_way": ["
 LANES_MOVED = {"signal": -1, "route": -1}  # where the car should be at the end; 0 for the others
 BRAKE_TESTS = {"brake_test": "LongitudinalManeuverMode", "one_stop": "WhiskersBrakeTest"}
 EMERGENCIES = ("revealed", "panic")  # the usual limit can't avoid these, so a collision is a result and not a failure
-HOLDS = ("nobody", "map_stop", "known_road", *BRAKE_TESTS, *EMERGENCIES)  # may end with the car waiting for the gas (approach.py). Behind a car that moves on it must not
+# may end with the car waiting for the gas (approach.py). Behind a car that moves on it must not
+HOLDS = ("nobody", "map_stop", "known_road", *BRAKE_TESTS, *EMERGENCIES)
 
 
 def write_sim_map(path: Path, one_way: bool) -> None:

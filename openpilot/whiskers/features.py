@@ -112,6 +112,11 @@ FEATURES: tuple[Feature, ...] = (
     "WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. " +
     "Needs WhiskersPilot to control the gas and brakes."),
     next_drive=True),
+  Feature("WhiskersSeenStops", Place.DRIVING, tr_noop("Stop for Signs and Red Lights"), tr_noop(
+    "Brakes gently for stop signs on the map and for red lights that the road camera sees, stops completely, and waits until you press the gas. " +
+    "With All, also for a sign or light that the map doesn't have. The gas pedal always goes first. It can miss signs and lights and it can " +
+    "stop for a wrong one: watch the road behind you, too. Needs WhiskersPilot's gas and brake, and Look for Signs and Lights."),
+    default=0, choices=((0, tr_noop("Off")), (1, tr_noop("On Map")), (2, tr_noop("All"))), next_drive=True),
   Feature("WhiskersDashDistance", Place.DRIVING, tr_noop("Real Distance on the Dash"), tr_noop(
     "Tells the car's own display the real distance to the car ahead. Other systems of the car read the same messages, so leave it off until the " +
     "emergency braking check is done."), next_drive=True, parked=True),
@@ -139,6 +144,10 @@ FEATURES: tuple[Feature, ...] = (
     "because the map doesn't know their color. It never brakes. A missing sign on the map means nothing."), default=True),
   Feature("WhiskersGreenLight", Place.ALERTS, tr_noop("Green Light Chime"), tr_noop(
     "A quiet chime when you stand at a light and the driving model sees that it may go. Look before you drive: it can be wrong."), default=True),
+  Feature("WhiskersSignCamera", Place.ALERTS, tr_noop("Look for Signs and Lights"), tr_noop(
+    "Looks for stop signs and traffic lights in the road camera's picture, four times a second, and joins them with the map. They are shown, and Stop " +
+    "Ahead Warning also warns of signs that the map doesn't have and of red lights. It never brakes by itself. It pauses when the driving model needs " +
+    "the time."), next_drive=True),
   Feature("WhiskersLeadDeparture", Place.ALERTS, tr_noop("Car Ahead Has Left"), tr_noop(
     "A quiet chime when you stand still and the car in front of you has driven off."), default=True),
   Feature("WhiskersRainIce", Place.ALERTS, tr_noop("Rain and Ice"), tr_noop(

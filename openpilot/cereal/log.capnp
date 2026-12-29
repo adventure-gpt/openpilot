@@ -2673,7 +2673,7 @@ struct Event {
     whiskersSpeech @140 :Custom.WhiskersSpeech;
     whiskersRoadConditions @141 :Custom.WhiskersRoadConditions;
     whiskersLaneGuard @142 :Custom.WhiskersLaneGuard;
-    customReserved17 @143 :Custom.CustomReserved17;
+    whiskersRoadSigns @143 :Custom.WhiskersRoadSigns;
     customReserved18 @144 :Custom.CustomReserved18;
     whiskersRoadMemory @145 :Custom.WhiskersRoadMemory;
 

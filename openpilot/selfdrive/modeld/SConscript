@@ -6,6 +6,7 @@ from SCons.Script import Action, Value
 from openpilot.common.transformations.camera import _ar_ox_fisheye, _os_fisheye
 from openpilot.common.transformations.model import MEDMODEL_INPUT_SIZE, DM_INPUT_SIZE
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
+from openpilot.whiskers.road_signs import PARTS as SIGN_PARTS, PICTURE_H, PICTURE_W
 
 
 Import('env', 'arch')
@@ -88,6 +89,34 @@ for name in ('driving_knav', 'driving_knav_memory', 'driving_knav_steer'):  # wh
                       Action(compile_optional, "  [ONNX, optional] $TARGET"))
   lenv.Depends(knav, previous)
   previous = target
+
+# WhiskersPilot: the small network for stop signs and lights (whiskers/signsd.py) and the warp for its pictures. Optional in the same way: without
+# them, or without the .onnx, signsd goes by the map alone
+def warp_optional(target, source, env):
+  output_path, cmd = target[0].abspath, source[-1].get_contents().decode()
+  if subprocess.run(cmd, shell=True, env=env['ENV']).returncode != 0:
+    print('\033[93mmodeld: no warp for stop signs and lights\033[0m')
+    with open(output_path, 'w') as f:
+      f.write('compile failed')
+  return 0
+
+sign_parts = [f'road_signs_{n + 1}' for n in range(SIGN_PARTS)]
+if all(os.path.isfile(File(f'models/{name}.onnx').srcnode().abspath) for name in sign_parts):
+  signs = previous
+  for name in sign_parts:
+    part = lenv.Command(File(f'models/{name}_tinygrad.safetensors').abspath,
+                        [File(f'models/{name}.onnx').abspath] + tinygrad_files + [Value(tg_flags)],
+                        Action(compile_optional, "  [ONNX, optional] $TARGET"))
+    lenv.Depends(part, signs)
+    signs = part
+
+  for cam_w, cam_h in camera_configs:
+    signs_warp = File(f"models/signs_warp_{cam_w}x{cam_h}_tinygrad.safetensors").abspath
+    stride, y_height, uv_height, frame_size = get_nv12_info(cam_w, cam_h)
+    cmd = (f'{tg_flags} {mac_brew_string} {taskset}timeout -k 10 900 python3 "{compiler}/compile_warp.py" '
+           f'--frame {cam_w},{cam_h},{stride},{y_height},{uv_height},{frame_size} --warp-to {PICTURE_W}x{PICTURE_H} '
+           f'--layout yuv420 --benchmark-runs 1 --transform-device NPY --output {signs_warp}')
+    lenv.Depends(lenv.Command(signs_warp, tinygrad_files + warp_deps + [Value(cmd)], Action(warp_optional, "  [WARP, optional] $TARGET")), signs)
 
 model_w, model_h = MEDMODEL_INPUT_SIZE
 for cam_w, cam_h in camera_configs:

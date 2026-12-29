@@ -113,6 +113,7 @@ _services: dict[str, tuple] = {
   "whiskersRoadConditions": (True, 0.1, 1),  # WhiskersPilot
   "whiskersLaneGuard": (True, 20., 5),  # WhiskersPilot
   "whiskersRoadMemory": (True, 1., 1),  # WhiskersPilot
+  "whiskersRoadSigns": (True, 4., 4),  # WhiskersPilot
 }
 SERVICE_LIST = {name: Service(*vals) for
                 idx, (name, vals) in enumerate(_services.items())}

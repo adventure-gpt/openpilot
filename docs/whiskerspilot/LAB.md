@@ -175,6 +175,9 @@ car did, and what the driving model planned (its `modelV2` in the log), ending i
 the drive. Distances come from the size in the picture and are rough; whether a light is red is guessed from the lit lamp's color. Sideways and
 far-off signs are left out, so a missing one isn't proof.
 
+The small network that looks for signs and lights in the car has its own labels, training and judgment in `lab/signs`:
+[ROAD-SIGNS.md](ROAD-SIGNS.md#new-drives-make-it-better).
+
 ### Every take-over as a test (idea 36)
 
 ```

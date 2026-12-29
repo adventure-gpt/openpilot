@@ -356,7 +356,9 @@ thing per drive, or nobody can tell what did it.
    - [ ] "You Always Stop Here" comes only where you do, and never for a traffic light.
    - [ ] Then one at a time, foot over the brake, with nobody close behind: **Slow Down for Curves It Knows**, **Stop Where You Always Stop**, **More Room Where It Cut a Curve**.
          Note where the car stands: it should be before the line, by less than a car's length. A touch of the gas has to end the stop.
-10. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
+10. **Look for Signs and Lights**, for at least five drives by itself: it only shows and warns. **Stop for Signs and Red Lights** comes after that, set to
+   On Map, with nobody behind you: [ROAD-SIGNS.md](ROAD-SIGNS.md#what-only-the-car-can-answer).
+11. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
 
 **Work the Car's Own Cruise Control** has a [parked check](PANDA-OPTIONS.md#the-parked-check) of its own, before its first curve. **Keep Steering After
 Braking** can't be turned on yet: it waits until there are ten ordinary drives.

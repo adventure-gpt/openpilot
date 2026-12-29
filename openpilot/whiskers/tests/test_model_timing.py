@@ -22,8 +22,10 @@ class TestPieces(OpenpilotTestCase):
       note, real = Path(folder) / "note", Path(folder) / "real"
       note.write_text("compile failed (1)")
       real.write_bytes(b"x" * 4096)
-      with mock.patch.object(model_timing, "model_path", lambda _: real), mock.patch.object(model_timing, "knav_path", lambda _: note):
-        assert list(model_timing.installed_models()) == [STOCK]
+      for signs, names in ((note, [STOCK]), (Path(folder) / "none", [STOCK]), (real, [STOCK, model_timing.SIGNS, model_timing.BESIDE])):
+        with mock.patch.object(model_timing, "model_path", lambda name, signs=signs: signs if name.startswith('road_signs') else real), \
+             mock.patch.object(model_timing, "knav_path", lambda _: note):
+          assert list(model_timing.installed_models()) == names
 
   def clocks(self, before: str, car_comes_on=False) -> list[bool]:
     calls: list[bool] = []
@@ -56,7 +58,7 @@ class TestEveryBuiltModel(OpenpilotTestCase):
     Params().put_bool("IsOffroad", True, block=True)
     results = model_timing.run(Params(), 5)
     print(model_timing.report(results))
-    if all(r.get("error") == f"exit {-signal.SIGILL}" for r in results):
+    if any(r.get("error") == f"exit {-signal.SIGILL}" for r in results):  # a small network may do without the instruction that is missing
       self.skipTest("built for the processor of another computer")  # GitHub's differ, and the build is shared
     assert [r["model"] for r in results] == list(models) and not [r for r in results if "error" in r], results
     assert all(r["median_ms"] > 0 and r["peak_ram_mb"] > 0 for r in results)
