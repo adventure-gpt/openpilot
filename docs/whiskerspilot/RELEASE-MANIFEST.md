@@ -117,3 +117,5 @@ The PC's archive disk: 870 files, all with the right checksum. The originals of 
 3. The GPS position's age in the map code, with a check of navigation, which uses the same function.
 4. Merge what is off by default, each when its owner calls it final and CI is green: radaraeb and routetwin first, then visionstops and dreamdrive.
 5. The start screen: Show Map as the bright button instead of End Route.
+6. The agents page: a job that never started looks like a chat, offers a Try Again that can't help, and can count under Needs you. After the PC was busy, an open chat says so for too long.
+7. WhiskersCloud on a phone held sideways: the header and title of a link and of the editor take half of the height.
