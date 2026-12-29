@@ -1,6 +1,8 @@
 """model_timing.py, which is run over SSH on the parked 3X: it restores what it changes, refuses while the car is on, and here times
 every model built by CI through modeld's own ModelState."""
+import os
 import signal
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -48,6 +50,14 @@ class TestPieces(OpenpilotTestCase):
     with mock.patch("sys.argv", ["model_timing.py"]), self.assertRaises(SystemExit) as stop:
       model_timing.main()
     assert "park" in str(stop.exception)
+
+
+class TestBeside(unittest.TestCase):
+  def test_a_network_that_does_not_start(self):
+    """says how it ended, so that a computer without its instructions is told from a mistake, and nothing waits for it"""
+    with self.assertRaises(ChildProcessError) as error:
+      model_timing.beside([sys.executable, "-c", "import sys; sys.exit(3)"], dict(os.environ))
+    assert str(error.exception) == "exit 3"
 
 
 class TestEveryBuiltModel(OpenpilotTestCase):

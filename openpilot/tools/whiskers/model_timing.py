@@ -133,7 +133,7 @@ def beside(command: list[str], env: dict[str, str]) -> subprocess.Popen:
   while line := other.stdout.readline():
     if line.strip() == "ready":
       return other
-  raise SystemExit("the network for signs didn't start")
+  raise ChildProcessError(f"exit {other.wait()}")
 
 
 def onroad(params: Params) -> bool:
@@ -175,7 +175,11 @@ def run(params: Params, frames: int, only: list[str] | None = None) -> list[dict
         break
       print(f"{name}...", file=sys.stderr, flush=True)
       command = [sys.executable, __file__, "--one", name.partition("+")[0], str(path), *map(str, camera)]
-      other = beside([sys.executable, __file__, "--one", SIGNS, str(path), *map(str, camera)], env) if name == BESIDE else None
+      try:
+        other = beside([sys.executable, __file__, "--one", SIGNS, str(path), *map(str, camera)], env) if name == BESIDE else None
+      except ChildProcessError as e:  # the other results still count
+        results.append({"model": name, "error": str(e)})
+        continue
       try:
         child = subprocess.run([*command, "--frames", str(frames)], env=env, capture_output=True, text=True, timeout=900)
       finally:
