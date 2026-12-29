@@ -65,6 +65,9 @@ PAGES = {"/": ("index.html", HTML), **{f"/{name}": (name, SCRIPT) for name in ("
          **WATCHING, **LOOKS}
 SIGN_IN_PAGES = {"/login": ("login.html", HTML), "/login.js": ("login.js", SCRIPT), **WATCHING, **LOOKS}
 SHARE_PAGE = "share.html"
+# The page of a link asks for its own files here. Under their plain names the web app's service worker would answer whoever has the app, with the files of
+# the version that the app has, and that can be an older one
+FRESH = re.compile(r"/fresh/[0-9a-f]+(/[a-z]+\.(?:js|css))")
 COOKIE = "__Host-whiskers"  # browsers take this name only over HTTPS, for this very site
 PUBLIC_AT_ONCE = 64
 TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
@@ -378,7 +381,8 @@ class Handler(BaseHTTPRequestHandler):
         raise Refused(411, "a length is needed")
       url = urlsplit(self.path)
       path, query = unquote(url.path), {k: v[-1] for k, v in parse_qs(url.query).items()}
-      self.answer(method, path, query)
+      fresh = FRESH.fullmatch(path)
+      self.answer(method, fresh[1] if fresh else path, query)
       if 0 < self.body_left <= 1 << 16:  # nobody wanted it, but closing over an unread body can cut off the answer
         self.read_body(self.body_left)
     except (Refused, media.Bad) as error:
@@ -621,6 +625,8 @@ class Handler(BaseHTTPRequestHandler):
       return self.json({"share": shares.create(fields), "site": self.app.site})
     if not what:
       return self.json({"share": shares.change(which, fields), "site": self.app.site})
+    if what == "again":
+      return self.json({"share": shares.again(which, fields), "site": self.app.site})
     if what == "end":
       shares.end(which)
     elif what == "forget":
@@ -673,7 +679,8 @@ class Handler(BaseHTTPRequestHandler):
         ("type", "video.other"), ("site_name", "WhiskersCloud"), ("title", title), ("url", place), ("image", f"{place}/poster.jpg"),
         ("image:width", first["width"]), ("image:height", first["height"])) if self.app.site or name not in ("url", "image")) + \
         '<meta name="twitter:card" content="summary_large_image">\n'
-    text = (WEB / SHARE_PAGE).read_text(encoding="utf-8").replace("__TITLE__", html.escape(title)).replace("__MORE__", more)
+    text = (WEB / SHARE_PAGE).read_text(encoding="utf-8").replace("__VERSION__", self.app.web_version)
+    text = text.replace("__TITLE__", html.escape(title)).replace("__MORE__", more)
     self.reply(200 if share is not None else 404, text.encode(), HTML, {**NO_STORE, "X-Robots-Tag": "noindex, nofollow"} if not self.app.secure else NO_STORE)
 
   def shared(self, name: str, share: dict, what: list, query: dict):
