@@ -89,6 +89,7 @@ class TestLanguage(unittest.TestCase):
     with self.assertRaises(ValueError):
       s.with_values({"truck.ahead": "50"})
     self.assertEqual(len(commands.combinations(["ahead=60,90", "speed=35mph,45mph,55mph"])), 6)
+    self.assertEqual(dict(s.with_values({"set.WhiskersLaneGuard": "0"}).settings), {"WhiskersLaneGuard": "0"})
 
   def test_options_for_a_whole_suite(self):
     from types import SimpleNamespace
@@ -315,6 +316,14 @@ class TestClosedLoop(unittest.TestCase):
     _, s, v, rates = min(seen, key=lambda x: abs(x[1] - (start - 60)))  # a real model shows it from about there as well
     self.assertAlmostEqual(s, start - 60, delta=1.0)
     self.assertAlmostEqual(-rates.min() / v, 1 / radius, delta=0.002)
+
+  def test_the_room_beside_a_cyclist_is_measured(self):
+    scenario = sc.make(name="cyclist", speed="30mph", seconds=8, things=["cyclist ahead=40 speed=8mph side=2.4"])
+    out = runner.run(scenario, PerfectSight(), Options(data=self.folder, out=None, model="perfect")).result
+    # 2.4 m to the right of the middle, less half of the cyclist and half of the car
+    self.assertAlmostEqual(out["metrics"]["beside"]["cyclist 40"]["m"], 2.4 - 0.3 - j.CAR_WIDTH / 2, delta=0.3)
+    self.assertEqual(out["metrics"]["beside_least_m"], out["metrics"]["beside"]["cyclist 40"]["m"])
+    self.assertEqual(out["verdict"], "pass")
 
   def test_perfect_sight_knows_that_the_car_ahead_brakes(self):
     seen = []

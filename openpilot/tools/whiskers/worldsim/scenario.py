@@ -5,6 +5,7 @@
   car ahead=35 speed=45mph@0,45mph@4,0@8             one that brakes to a stop
   stop-sign ahead=150 map=yes                        with its line; map=yes: the map knows it too
   light ahead=120 state=red@0,green@15
+  cyclist ahead=80 speed=12mph side=1.3              at the right edge, 1.3 m to the right of the lane's middle
   person ahead=60 side=5@0,5@1,-5@7                  somebody who crosses, in meters to the right of the lane's middle
   signal left@2 nudge=3                              the driver's turn signal, and a nudge of the wheel a second later
 
@@ -67,7 +68,7 @@ class Profile:
 
 
 EXPECT = ("keeps-speed", "changes-lane", "gentle", "stops-behind", "goes-around", "stops-as-recorded")  # judge.py explains them
-THINGS = {"car", "suv", "truck", "person", "cone", "barrier", "stop-sign", "light", "signal", "gas"}
+THINGS = {"car", "suv", "truck", "person", "cyclist", "cone", "barrier", "stop-sign", "light", "signal", "gas"}
 KEYS = {"ahead", "speed", "lane", "side", "when", "color", "map", "state", "yaw", "nudge", "for", "name", "line", "sign"}
 COLORS = {"silver": (150, 154, 160), "white": (206, 208, 210), "black": (38, 40, 44), "red": (150, 30, 34), "blue": (40, 62, 128), "green": (62, 88, 66),
           "gray": (96, 98, 102)}
@@ -134,11 +135,15 @@ class Scenario:
     return bool(self.drive)
 
   def with_values(self, changes: dict[str, str]) -> Scenario:
-    """One of a sweep: `ahead`, `car.speed` and so on change the things, `speed`, `set_speed`, `look`, ... the scenario itself."""
+    """One of a sweep: `ahead`, `car.speed` and so on change the things, `speed`, `set_speed`, `look`, ... the scenario itself,
+    and `set.WhiskersLaneGuard` a setting of WhiskersPilot."""
     out, things = self, list(self.things)
     for key, value in changes.items():
       kind, dot, name = key.rpartition(".")
       own = not dot and key in SCENARIO_KEYS and key != "ahead"
+      if kind == "set":
+        out = replace(out, settings=tuple((dict(out.settings) | {name: str(value)}).items()))
+        continue
       if own:
         out = replace(out, **{key: _typed(key, value)})
         continue
@@ -264,7 +269,7 @@ class Cast:
 
   @property
   def moves(self) -> bool:
-    return self.kind in ("car", "suv", "truck", "person")
+    return self.kind in ("car", "suv", "truck", "person", "cyclist")
 
   @property
   def is_line(self) -> bool:
@@ -273,7 +278,7 @@ class Cast:
 
   @property
   def solid(self) -> bool:
-    return self.kind in ("car", "suv", "truck", "person", "cone", "barrier")
+    return self.kind in ("car", "suv", "truck", "person", "cyclist", "cone", "barrier")
 
   def state(self, t: float) -> str:
     now = self.states[0][1]
@@ -320,6 +325,8 @@ class Cast:
       return shapes.car("sedan" if self.kind == "car" else self.kind, self.color, braking)
     if self.kind == "person":
       return shapes.person((60, 70, 120), int(self.walked / 0.35) % 4)
+    if self.kind == "cyclist":
+      return shapes.cyclist(self.color, int(self.walked / 1.4) % 4)
     if self.kind == "stop-sign":
       return shapes.stop_sign()
     if self.kind == "light":

@@ -37,7 +37,7 @@ LINE_BEFORE, LINE_PAST = 8.0, 1.0  # m around the line where a stop counts
 FAR_OFF = (1.5, 2.5)  # m beside the recorded path: from here the picture is doubtful, and from here worthless
 HARD, GENTLE = 3.5, 2.5
 SCARE = 1.5           # s to a collision
-TOO_CLOSE = {"person": 0.8}  # m to pass something at more than CREEPING
+TOO_CLOSE = {"person": 0.8, "cyclist": 0.9}  # m to pass something at more than CREEPING; three feet for a cyclist, as many states ask
 TOO_CLOSE_ELSE, CREEPING = 0.25, 2.0
 
 

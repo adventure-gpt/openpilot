@@ -37,9 +37,15 @@ class Film:
                "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-threads", "2", "-movflags", "+faststart", str(path)]
     self.process = subprocess.Popen(command, stdin=subprocess.PIPE)
 
-  def add(self, picture: np.ndarray, row: j.Row, thought, scene, pose: Pose, s: float, d: float) -> None:
+  def add(self, picture: np.ndarray, row: j.Row, thought, scene, pose: Pose, s: float, d: float, dreamed: list[np.ndarray] | None = None) -> None:
     picture = picture.copy()
     self._plan(picture, thought, scene)
+    for i, (seen, what) in enumerate(zip(dreamed or [], ("dreamed, narrow", "dreamed, wide"), strict=False)):
+      h, w = seen.shape[:2]
+      x, y = 16 + i * (w + 8), 44
+      picture[y - 1:y + h + 1, x - 1:x + w + 1] = INK
+      picture[y:y + h, x:x + w] = seen
+      write(picture, what, (x + 6, y + h - 8), 0.45, INK)
     self._words(picture, row, thought)
     frame = np.hstack((picture, self._above(row, thought, scene, pose, s, d)))
     assert self.process.stdin is not None

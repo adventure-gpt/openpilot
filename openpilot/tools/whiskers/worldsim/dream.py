@@ -31,14 +31,15 @@ class Dreamer:
     self.model = None
 
   def start(self, scene) -> Dream:
+    import torch
     if self.model is None:
-      import torch
       from openpilot.tools.whiskers.lab.worldmodel_check import WorldModel
       if not torch.cuda.is_available():
         raise SystemExit("the world model needs an NVIDIA card")
       self.model = WorldModel(self.folder)
       if self.steps is None:
         self.steps = 4 if "4step" in self.model.path.name or "4step" in str(self.folder) else 15
+    torch.manual_seed(scene.scenario.seed)  # the same dream again next time
     return Dream(self.model, scene, self.steps)
 
 
@@ -86,6 +87,10 @@ class Dream:
       return self._scene(self.scene, MODEL_VIEWS, pose, near, t)
     moved, height = pose.seen_from(self.key[0]), self.scene.world.height
     return [Lens.of(half, height).look(planes, full, *moved, smooth=True) for half, full, planes in zip(HALF, MODEL_VIEWS, self.key[1], strict=True)]
+
+  def last(self) -> list[np.ndarray]:
+    """The latest pictures, narrow and wide, for the film."""
+    return [to_rgb(p) for p in self.key[1]] if self.key is not None else []
 
   def _next(self, pose: Pose, near: float, t: float, step: int) -> list[Planes]:
     import torch

@@ -153,6 +153,24 @@ def person(color: tuple[int, int, int] = (60, 70, 120), step: int = 0) -> Body:
   return Body(tuple(faces), 0.4, 0.55, 1.75)
 
 
+@lru_cache(maxsize=8)
+def cyclist(color: tuple[int, int, int] = (150, 30, 34), step: int = 0) -> Body:
+  """Seen from behind mostly the back of the rider, over a narrow wheel."""
+  up = (0.12, 0.0, -0.12, 0.0)[step % 4]
+  faces = [quad((-0.05, -0.3, 0), (1.8, -0.3, 0), (1.8, 0.35, 0), (-0.05, 0.35, 0), (20, 20, 22), alpha=0.5, layer=0)]
+  for middle in (0.34, 1.41):
+    for side in (-1, 1):
+      ring = [(middle + 0.34 * math.cos(a), side * 0.025, 0.34 + 0.34 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 13)[:-1] * -side]
+      faces.append(Face(np.array(ring), TIRE))
+  faces += box(0.0, 0.05, 0.025, 0.05, 0.62, TIRE) + box(0.3, 1.4, 0.03, 0.5, 0.58, DARK) + box(1.3, 1.4, 0.27, 0.98, 1.04, DARK)
+  for side in (-1, 1):
+    y = side * 0.12
+    faces += [Face(f.points + np.array([0.0, y, side * up]), f.color) for f in box(0.62, 0.78, 0.07, 0.3, 0.95, (34, 36, 44))]
+  faces += box(0.5, 0.78, 0.17, 0.9, 1.08, (34, 36, 44)) + box(0.62, 1.02, 0.22, 1.05, 1.5, color) + box(0.92, 1.14, 0.09, 1.5, 1.68, (196, 154, 128))
+  faces += box(0.9, 1.18, 0.11, 1.62, 1.77, (210, 212, 214)) + box(0.34, 0.38, 0.04, 0.72, 0.8, BRAKE)
+  return Body(tuple(faces), 1.75, 0.6, 1.77)
+
+
 @lru_cache(maxsize=2)
 def cone() -> Body:
   faces = [quad((-0.2, -0.2, 0.02), (0.2, -0.2, 0.02), (0.2, 0.2, 0.02), (-0.2, 0.2, 0.02), (40, 40, 42), layer=0)]
@@ -305,4 +323,5 @@ def draw(planes: Planes, view: View, things: list[Placed], light: Light, oversam
   return (out[0], out[1], out[2]), float(cover.sum()) / (view.width * view.height)
 
 
-BODIES = {"car": car, "person": person, "cone": cone, "barrier": barrier, "stop_sign": stop_sign, "stop_line": stop_line, "traffic_light": traffic_light}
+BODIES = {"car": car, "person": person, "cyclist": cyclist, "cone": cone, "barrier": barrier,
+          "stop_sign": stop_sign, "stop_line": stop_line, "traffic_light": traffic_light}

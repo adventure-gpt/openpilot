@@ -115,6 +115,8 @@ def line(r: dict) -> str:
   extra = []
   if m.get("closest_m") is not None:
     extra.append(f"closest {m['closest_m']:.1f} m")
+  if m.get("beside_least_m") is not None:
+    extra.append(f"passes with {m['beside_least_m']:.2f} m")
   if m.get("hardest_brake") is not None and m["hardest_brake"] > 0.5:
     extra.append(f"brakes {m['hardest_brake']:.1f}")
   extra += [f"{s['kind']}: {s['result']}" for s in m.get("stops", [])]

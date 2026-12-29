@@ -13,7 +13,8 @@ from openpilot.tools.whiskers.worldsim.scenario import MPH
 
 WORDS = {"pass": ("✓", "Passed"), "fail": ("✕", "Failed"), "doubtful": ("?", "In doubt"), "broken": ("!", "Didn't run")}
 MOST_POINTS = 160
-NUMBERS = (("closest_m", "Closest", "m"), ("least_ttc_s", "Least time to a collision", "s"), ("hardest_brake", "Hardest braking", "m/s²"),
+NUMBERS = (("closest_m", "Closest", "m"), ("beside_least_m", "Least room beside", "m"),
+           ("least_ttc_s", "Least time to a collision", "s"), ("hardest_brake", "Hardest braking", "m/s²"),
            ("jerk_95", "Jerk, 95%", "m/s³"),
            ("off_middle_most_m", "Farthest from the lane's middle", "m"), ("line_least_m", "Nearest to a line", "m"),
            ("side_accel_most", "Most sideways", "m/s²"),
@@ -128,7 +129,8 @@ def table(trace: Path, every: float = 0.5) -> str:
   return "\n".join(out)
 
 
-COMPARED = (("closest_m", 0.5, 1), ("least_ttc_s", 0.2, 1), ("hardest_brake", 0.2, -1), ("jerk_95", 0.2, -1), ("off_middle_mean_m", 0.03, -1),
+COMPARED = (("closest_m", 0.5, 1), ("beside_least_m", 0.1, 1), ("least_ttc_s", 0.2, 1), ("hardest_brake", 0.2, -1), ("jerk_95", 0.2, -1),
+            ("off_middle_mean_m", 0.03, -1),
             ("line_least_m", 0.05, 1), ("lataccel_cost", 0.2, -1), ("jerk_cost", 1.0, -1))
 
 

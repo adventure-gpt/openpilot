@@ -264,6 +264,7 @@ def run(scenario: Scenario, model, options: Options) -> Run:
     steps = round(scenario.seconds / DT)
     hit = False
     passed: dict[str, tuple[float, float, float]] = {}  # what it came too close to: meters, when, how fast
+    beside: dict[str, tuple[float, float]] = {}  # the least room to everything it drove past, in meters, and how fast
     for i in range(steps):
       t = i * DT
       pose = ego.pose
@@ -314,11 +315,14 @@ def run(scenario: Scenario, model, options: Options) -> Run:
             out.events.append(j.Event(t + DT, "collision", f"hits {c.name}", how))
           elif abs(c.s - s) < 12 and speed > j.CREEPING:
             room = j.clearance(box, other)
+            along = ego.pose.to_local(other)[:, 0]
+            if along.min() < j.FRONT and along.max() > j.FRONT - j.CAR_LENGTH and room < beside.get(c.name, (math.inf, 0.0))[0]:
+              beside[c.name] = room, ego.v
             if room < min(j.TOO_CLOSE.get(c.kind, j.TOO_CLOSE_ELSE), passed[c.name][0] if c.name in passed else math.inf):
               passed[c.name] = room, t + DT, speed
       if film is not None and i % 2 == 0:
         a = time.perf_counter()
-        film.add(to_rgb(look(scene, SCREEN, pose, s, t)), row, thought, scene, pose, s, d)
+        film.add(to_rgb(look(scene, SCREEN, pose, s, t)), row, thought, scene, pose, s, d, dream.last() if dream is not None else None)
         spent["film"] += time.perf_counter() - a
       frame += 1
       stood = stood + DT if ego.v < 0.05 else 0.0
@@ -352,6 +356,9 @@ def run(scenario: Scenario, model, options: Options) -> Run:
                  for name, (room, at, speed) in passed.items()]
   out.events += _moments(out.rows)
   verdict = j.judge(scenario, out.rows, sorted(out.events, key=lambda e: e.t), to_stop_at, DT, ended)
+  if beside:
+    verdict["metrics"]["beside"] = {name: {"m": round(room, 2), "mph": round(speed * 2.23694, 1)} for name, (room, speed) in beside.items()}
+    verdict["metrics"]["beside_least_m"] = min(b["m"] for b in verdict["metrics"]["beside"].values())
   if scene.recording is not None and scenario.speed is None and not scene.cast:
     from openpilot.tools.whiskers.worldsim.fidelity import against
     verdict["metrics"]["recording"] = against(scene.recording, scene.first, out.rows)

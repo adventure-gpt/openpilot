@@ -199,8 +199,7 @@ def main(argv: list[str] | None = None) -> int:
   _runs(p)
   for name in ("sweep", "edge"):
     p = commands.add_parser(name)
-    p.add_argument("scenario")
-    p.add_argument("changes", nargs="+")
+    p.add_argument("what", nargs="+", metavar="scenario or key=values", help="set.WhiskersLaneGuard=0,1 changes a setting")
     p.add_argument("--suite", type=Path, action="append")
     _runs(p)
   p = commands.add_parser("windows")
@@ -245,10 +244,13 @@ def act(args) -> int:
   if args.command == "suite":
     return go(list(suites(args.files).values()), args, args.files[0].stem if args.files else "suite")
   if args.command in ("sweep", "edge"):
-    base = pick([args.scenario], suites(args.suite))[0]
+    changes = [w for w in args.what if "=" in w]
+    bases = pick([w for w in args.what if "=" not in w], suites(args.suite))
+    if not bases or not changes:
+      raise ValueError(f"{args.command} needs a scenario and what to change, like ahead=60,90,120")
     if args.command == "edge":
-      return edge(base, args.changes[0], args)
-    return go([base.with_values(c) for c in combinations(args.changes)], args, "sweep")
+      return edge(bases[0], changes[0], args)
+    return go([base.with_values(c) for base in bases for c in combinations(changes)], args, "sweep")
   if args.command == "windows":
     from openpilot.tools.whiskers.worldsim.pool import read_logs
     from openpilot.tools.whiskers.worldsim.recorded import drives_in, windows
