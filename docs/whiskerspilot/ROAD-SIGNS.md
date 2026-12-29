@@ -113,6 +113,9 @@ stood there, no more than 3 m past the last right place, of 19 (ten places, nine
   other it stands up to 45 mph.
 - What it braked for wrongly: 1.1 s, 4 mph lost, for a red light that seemed too near, and 2.1 s, 5 mph lost, for an oncoming truck. The rules
   before also braked for the small sign on a yellow "stop ahead" sign.
+- In WhiskersSim (29 scenes on generated roads, the driving model included, [run](https://github.com/adventure-gpt/openpilot/actions/runs/52519509221))
+  the car crosses the line of a red light at 7 mph, before at 14, and stands after it. It still runs a stop sign that only the camera sees, at 34 mph: the
+  drawn sign doesn't grow in the network's eyes as real ones did, so it is certain at 27 m only. The scenes without a stop are as before.
 - Other cars are where they were, and the lights have the color they had. Painted lines, which correct the place, take no part.
 - The rules were chosen on these same roads, with only two red lights that count here. So these numbers are more likely too good than too bad.
 
