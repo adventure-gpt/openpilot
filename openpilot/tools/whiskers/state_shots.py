@@ -304,7 +304,7 @@ def check_monitored_drive(stage) -> None:
   from openpilot.selfdrive.ui.ui_state import ui_state
   from openpilot.tools.whiskers.screen_shots import Scene
   stage.layout._set_mode_for_state()
-  stage.now.started = True
+  stage.drive_off()
   stage.layout._sidebar.set_visible(False)
   stage.shot("comma_road")
   scene = Scene(stage.layout)

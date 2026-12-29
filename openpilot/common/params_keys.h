@@ -202,6 +202,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersSideView", {PERSISTENT, BOOL, "0"}},
     {"WhiskersNightScreen", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLargeText", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersStartScreen", {PERSISTENT, BOOL, "1"}},
     {"WhiskersMapInfo", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSpokenDirections", {PERSISTENT, BOOL, "1"}},
     {"WhiskersPhoneShare", {PERSISTENT, BOOL, "1"}},
@@ -235,6 +236,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersCloudStatus", {CLEAR_ON_MANAGER_START, JSON}},
     {"WhiskersCloudToken", {PERSISTENT | DONT_LOG, STRING}},
     {"WhiskersCloudUrl", {PERSISTENT | DONT_LOG, STRING}},
+    {"WhiskersDriveStarted", {CLEAR_ON_MANAGER_START | CLEAR_ON_IGNITION_ON, BOOL}},  // driven since the car was switched on; see drive_start.py
     {"WhiskersFailedStarts", {PERSISTENT, INT, "0"}},  // in a row; see whiskers/safe_start.py
     {"WhiskersGpsAid", {PERSISTENT, JSON}},  // the age of the orbit data, and how long the last first fix took
     {"WhiskersLastDrive", {PERSISTENT | DONT_LOG, JSON}},  // the summary of the last drive

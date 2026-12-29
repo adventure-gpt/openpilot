@@ -54,6 +54,7 @@ comma's servers have rows of their own there.
 
 | Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
+| Where To? Before You Drive | When the car is on and hasn't been driven yet, half of the screen asks where to go: Search, Use Phone, Home and Work. It makes room for the road as you pull away, and comes back the next time you switch the car on. | On | No | `WhiskersStartScreen` |
 | Road Details from the Map | Reads speed limits, stop signs, traffic lights and curves from the map on this device. The speed limit, the stop warning and the curve slowdown need it. It needs a map details file, see docs/whiskerspilot/MAP-DETAILS.md, and does nothing without one. The map can be wrong or incomplete. | On | No | `WhiskersMapInfo` |
 | Spoken Directions | Says the next turn out loud. An alert always goes first. | On | No | `WhiskersSpokenDirections` |
 | Places Shared from Your Phone | Accepts a place that you share from Google Maps, Apple Maps or another app. The link is opened on this device to find out where it leads. | On | No | `WhiskersPhoneShare` |

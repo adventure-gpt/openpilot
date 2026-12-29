@@ -1,6 +1,7 @@
 """The cards on the 3X home screen (WhiskersPilot): navigation, where the drives are, and pairing with comma. Setup has its own, setup_card.py."""
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 
 import raylib_nb as rl
@@ -8,11 +9,13 @@ import raylib_nb as rl
 from openpilot.common.params import Params
 from openpilot.selfdrive.navigation import destinations
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, open_search
+from openpilot.selfdrive.ui.whiskers import large_text
+from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, may_type, open_search
 from openpilot.selfdrive.ui.whiskers.nav_text import display_text
 from openpilot.system.loggerd.config import get_available_bytes
 from openpilot.system.ui.lib.application import FONT_SCALE, FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr, trn
+from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
@@ -25,6 +28,13 @@ PADDING = 60
 SMALL_PADDING = 44
 BUTTON_HEIGHT = 150
 GAP = 30
+REFRESH_EVERY = 1.0  # s: a destination may come from the phone
+
+
+def larger(text: str, normal: int, width: float, weight: FontWeight) -> int:
+  """The size with Larger Text where that fits into the width, and the normal one where it doesn't."""
+  size = large_text.size(normal)
+  return max(normal, large_text.fit(size, measure_text_cached(gui_app.font(weight), text, size).x, width))
 
 
 def draw_paragraphs(paragraphs, x: float, y: float, width: float, size: int, bottom: float) -> None:
@@ -40,11 +50,16 @@ def draw_paragraphs(paragraphs, x: float, y: float, width: float, size: int, bot
 
 
 class NavigationCard(Widget):
-  """Large once setup is done, and small beside the setup card until then."""
+  """Large once setup is done, and small beside the setup card until then. Also on the driving screen before the car is driven (onroad.py): with
+  on_map it has a way back to the map, which comes by itself once a destination is chosen."""
 
-  def __init__(self):
+  def __init__(self, on_map: Callable[[], None] | None = None):
     super().__init__()
     self._params = Params()
+    self._on_map = on_map
+    self._refreshed = 0.0
+    self._seen_set: bool | None = None  # whether ui_state had a destination at the last refresh
+    self._just_shown = False
     self._places: dict[str, dict] = {}
     self._current: dict | None = None
     self._pin = gui_app.texture(theme.PIN)
@@ -54,9 +69,20 @@ class NavigationCard(Widget):
     self._phone = self._child(Button(lambda: tr("Use Phone"), lambda: gui_app.push_widget(PhoneDialog(self._params)), font_size=50))
     self._favorites = {slot: self._child(Button(label, lambda s=slot: self._go(self._places[s]), font_size=50)) for slot, label in
                        (('home', lambda: tr("Home")), ('work', lambda: tr("Work")))}
+    self._map = self._child(Button(lambda: tr("Show Map"), on_map, font_size=50))
     self.refresh()
 
+  def show_event(self):
+    super().show_event()
+    self.refresh()
+    self._just_shown = True
+
+  def _update_state(self):
+    if ui_state.nav_destination_set != self._seen_set or time.monotonic() - self._refreshed >= REFRESH_EVERY:
+      self.refresh()
+
   def refresh(self) -> None:
+    self._refreshed, self._seen_set = time.monotonic(), ui_state.nav_destination_set
     self._places = destinations.favorites(self._params)
     self._current = destinations.current(self._params)
 
@@ -64,6 +90,8 @@ class NavigationCard(Widget):
     destinations.set_destination(self._params, place)
     ui_state.update_params()
     self.refresh()
+    if self._on_map is not None:
+      self._on_map()
 
   def _on_search(self) -> None:
     if self._current:
@@ -77,6 +105,7 @@ class NavigationCard(Widget):
     theme.card(rect)
     small = rect.height < 600
     padding, height, gap = (SMALL_PADDING, 112, 20) if small else (PADDING, BUTTON_HEIGHT, GAP)
+    road = self._on_map is not None  # Larger Text is for the driving screen
     x, width = rect.x + padding, rect.width - 2 * padding
     pin = self._small_pin if small else self._pin
     rl.draw_texture_v(pin, rl.Vector2(rect.x + rect.width - padding - pin.width, rect.y + padding - 8), rl.WHITE)
@@ -87,21 +116,29 @@ class NavigationCard(Widget):
       gui_label(rl.Rectangle(x, rect.y + padding, text_width, 80), title, 60, theme.TEXT, FontWeight.BOLD)
       draw_paragraphs((detail,), x, rect.y + padding + 88, text_width, 36, rect.y + padding + 190)
     else:
-      gui_label(rl.Rectangle(x, rect.y + 48, text_width, 110), title, 96, theme.TEXT, FontWeight.BOLD)
+      title_size = larger(title, 96, text_width, FontWeight.BOLD) if road else 96
+      detail_size = larger(detail, 48, text_width, FontWeight.NORMAL) if road else 48
+      gui_label(rl.Rectangle(x, rect.y + 48, text_width, 110), title, title_size, theme.TEXT, FontWeight.BOLD)
       theme.brand_line(x, rect.y + 174, 170, 6)
-      gui_label(rl.Rectangle(x, rect.y + 204, text_width, 70), detail, 48, theme.SOFT)
+      gui_label(rl.Rectangle(x, rect.y + 204, text_width, 70), detail, detail_size, theme.SOFT)
       if not self._places and not self._current:
         hint = tr("Save Home and Work in Settings, Whiskers, and one tap starts the route.")
-        draw_paragraphs((hint,), x, rect.y + 400, width, 40, rect.y + rect.height - 260)
+        draw_paragraphs((hint,), x, rect.y + 400, width, large_text.size(40) if road else 40, rect.y + rect.height - 260)
     rows = [[self._search, self._phone]]
+    if road and self._current:
+      rows.append([self._map])
     favorites = [self._favorites[slot] for slot in destinations.FAVORITE_SLOTS if slot in self._places]
     if favorites and not self._current:
       rows.append(favorites)
     y = rect.y + rect.height - padding - len(rows) * height - (len(rows) - 1) * gap
+    typing = [self._phone] if self._current else [self._phone, self._search]  # would close again at once while the car rolls
+    for button in self._children:  # for one frame none: a touch from before the card was covered isn't one now
+      button.set_enabled(not self._just_shown and (button not in typing or may_type()))
+    self._just_shown = False
     for row in rows:
       w = (width - (len(row) - 1) * gap) / len(row)
       for i, button in enumerate(row):
-        button._label.set_font_size(42 if small else 50)
+        button._label.set_font_size(42 if small else large_text.size(50) if road else 50)
         button.render(rl.Rectangle(x + i * (w + gap), y, w, height))
       y += height + gap
 

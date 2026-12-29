@@ -139,6 +139,9 @@ FEATURES: tuple[Feature, ...] = (
     "Speeds, distances, directions and alerts on the driving screen are about a quarter larger, where they fit."), default=True),
 
   # *** Navigation ***
+  Feature("WhiskersStartScreen", Place.NAVIGATION, tr_noop("Where To? Before You Drive"), tr_noop(
+    "When the car is on and hasn't been driven yet, half of the screen asks where to go: Search, Use Phone, Home and Work. It makes room for the road " +
+    "as you pull away, and comes back the next time you switch the car on."), default=True),
   Feature("WhiskersMapInfo", Place.NAVIGATION, tr_noop("Road Details from the Map"), tr_noop(
     "Reads speed limits, stop signs, traffic lights and curves from the map on this device. The speed limit, the stop warning and the curve slowdown need " +
     "it. It needs a map details file, see docs/whiskerspilot/MAP-DETAILS.md, and does nothing without one. The map can be wrong or incomplete."),

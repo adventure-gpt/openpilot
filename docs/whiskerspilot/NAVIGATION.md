@@ -3,11 +3,38 @@
 ## Setting a destination
 
 - **Home screen**: Search, Home, Work, or Use Phone.
+- **Driving screen, before you drive**: the same four, beside the camera. See [below](#where-to-before-you-drive).
 - **Phone**: Use Phone on the home screen, or Settings, Whiskers, Navigation, Set From Your Phone, shows a QR code. The phone has to be on the same network as the
   3X. No app and no account. The page only answers private-network addresses that have the code's token.
 - comma connect doesn't work with this build, see [NO-COMMA-SERVERS.md](NO-COMMA-SERVERS.md).
 
-Typing on the 3X is only possible while the car is stopped. The destination is forgotten when the car is turned off.
+Typing on the 3X is only possible while the car is stopped. Once it moves, or a critical alert comes, the keyboard, the search results and the phone's
+code close by themselves, and nothing is set. The destination is forgotten when the car is turned off.
+
+## Where To? Before You Drive
+
+Settings, Whiskers, Navigation; on by default. When the car is on and hasn't been driven yet, the driving screen is shared:
+
+| | What is on the screen |
+|---|---|
+| Not driven yet, no destination | Camera and "Where to?", half and half |
+| Not driven yet, with a destination | Camera and the map, so that "No route" or "Waiting for GPS" shows before you leave. Tapping the map shows the card with End Route and Show Map |
+| Driving, with a destination | Camera and the map, as always |
+| Driving, without one | The camera alone |
+| A critical alert, at any time | The camera alone |
+
+**Driving** starts with the first of these, and then holds until the car is switched off. A light, a stop sign, Park or reverse never bring the card back:
+
+- 4.5 mph (2 m/s) in a forward gear for half a second
+- 11 mph (5 m/s) in any gear but reverse, or by GPS if the car doesn't tell its speed
+- WhiskersPilot is engaged
+
+Backing out, rolling in neutral and creeping don't count. While the car rolls, Search and Use Phone are off; Home and Work still work with one tap. The
+night screen doesn't fade the picture before you drive. The card comes once each time the car is switched on, not after a stop in Park.
+
+The decision is in `selfdrive/ui/whiskers/drive_start.py`. It runs with every frame of the screen, also under the keyboard, and only believes car data from
+since the car was switched on. The param `WhiskersDriveStarted` keeps the answer if the screen's process restarts at a light. The 2 m/s was compared with
+four recorded drives: it comes 2 to 11 seconds after the car first moves, and 4 to 29 seconds before 5 m/s. The gear wasn't in that data.
 
 ## What needs the internet
 

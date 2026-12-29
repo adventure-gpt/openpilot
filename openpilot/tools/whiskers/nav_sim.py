@@ -127,6 +127,7 @@ class Screen:
 def simulate(args) -> dict:
   params = Params()
   params.put_bool("NavigationEnabled", True, block=True)
+  params.put_bool("WhiskersDriveStarted", True, block=True)  # it is in the middle of a drive, wherever the car is standing
   params.put("NavRoutingProvider", args.provider, block=True)
   params.put("NavTilesPath", str(Path(args.tiles).resolve()), block=True)
   params.put("DongleId", "UnregisteredDevice", block=True)
