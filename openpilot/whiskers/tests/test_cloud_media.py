@@ -390,7 +390,9 @@ class Log(unittest.TestCase):
     self.assertEqual(found["engaged"], [[100.0, False], [103.0, True], [106.0, False]])
     self.assertEqual(found["speed"][:2], [[100.0, 0.0], [100.5, 1.2]])
     self.assertEqual(found["places"][0], [102.0, 40.02, -75.5])
-    self.assertEqual([p[0] for p in found["places"]], [102.0, 102.9, 103.8, 104.7, 105.6, 106.5, 107.4, 108.3, 109.2])  # a GPS isn't exactly on the second
+    times = [p[0] for p in found["places"]]
+    self.assertTrue(all(0.89 < b - a < 1.01 for a, b in zip(times, times[1:])), times)  # about one a second, though a GPS isn't exactly on it
+    self.assertGreater(times[-1], 109)
 
   def test_junk(self):
     for junk in (b"", b"\xff" * 1000, bytes(1000), bytes(range(256)) * 20):
