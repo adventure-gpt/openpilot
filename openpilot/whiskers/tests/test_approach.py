@@ -792,6 +792,9 @@ class TestReview(unittest.TestCase):
     for _ in range(60):
       rule.cap(world(10.0, a=2.0), 0.0)
     assert rule.grip == math.inf, "speeding up, as downhill, is no braking that falls short"
+    for _ in range(60):
+      rule.cap(world(10.0, a=-1.66), -2.19)
+    assert rule.grip == math.inf, "the most that the brakes fell short on the dry drives of 2026-12-29"
 
 
 class TestMovingUp(unittest.TestCase):
