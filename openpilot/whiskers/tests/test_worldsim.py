@@ -650,6 +650,7 @@ def write_log(path: Path, seconds: float, stop_at: float) -> None:
   path.write_bytes(zstandard.ZstdCompressor().compress(b"".join(b for _, b in out)))
 
 
+@unittest.skipIf(cv2 is None, "drawing a stop sign needs OpenCV")
 class TestSigns(unittest.TestCase):
   """Stop signs and lights for a version that has a camera for them. Without one there are only the drawn ones to check."""
   def eyes(self, thing: str, t: float = 0.0):
