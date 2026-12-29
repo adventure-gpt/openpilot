@@ -3,9 +3,9 @@
 signsd gives this the output of a small network a few times a second. Three steps, all here, so that the lab judges exactly what the 3X runs:
 
 * read() and Eye: the network's output becomes things with a place: how far, how far to the side, how high above the road.
-* Track: one thing over many pictures. A real sign grows as the car comes closer in the way that something of a stop sign's size, standing still at
-  one place, must. That gives its real size and place, and leaves out red octagons that are something else, such as the small one on a yellow
-  "stop ahead" sign or one on a truck.
+* Track: one thing over many pictures. A real sign grows and moves in the picture as the car comes closer and turns in the way that something of a stop
+  sign's size, standing still at one place, must. That gives its real size and place, and leaves out red octagons that are something else, such as
+  the small one on a yellow "stop ahead" sign or one on a truck.
 * Stops.update(): camera and map together, one entry for each place where the car may have to stand, with what to do about it.
 
 What to do, and why it is safe to be wrong:
@@ -47,22 +47,29 @@ HIT_MOST, MISS = 2.2, 0.9
 EVIDENCE_MOST = 12.0
 REACH = 130.0                    # m, nothing farther than this is acted on
 SIGN_HEIGHTS = (0.5, 1.15)       # m, the real size that a stop sign can have
-SIGN_FACES = 0.78                # width to height, less is turned away by more than some 40 degrees: it is for another road
+# Of a sign that the map doesn't have, more is asked: a side road that joins at a flat angle has one that faces us nearly as well, and a yellow
+# "stop ahead" sign shows one. On the recorded drives true ones had a score of 0.8 or more, a width of 0.9 of their height, and were within 5 m.
+SIGN_SCORE = 0.65                # of the network, usually
+SIGN_FACES = 0.84                # width to height, less is turned away by more than some 33 degrees: it is for another road
 SIGN_FACES_MAP = 0.6             # with the map saying that there is one
-SIGN_SIDE = (-4.8, 11.0)         # m to the right of the car's path. One that faces us this close on the left is on a median: where there is none,
+SIGN_SIDE = (-4.8, 6.0)          # m to the right of the car's path. One that faces us this close on the left is on a median: where there is none,
                                  # that is the oncoming lane. Farther left only with another one on the right
+SIGN_SIDE_MAP = 11.0             # and to the right with the map: across a turning lane, or beside a wide junction
 SIDE_ERROR = 0.025               # and this much more for each meter ahead, but on the left only where the map has a stop sign as well: from far away
                                  # one across the road would pass for one on a median
 PROVEN, PROVEN_MAP = 0.9, 0.5    # how sure its real size has to be, from how it grew while the car moved
 LIGHT_HEIGHTS = (0.5, 2.0)       # m
 SIGN_UP = (0.8, 5.0)             # m of its middle above the road, and
-UP_GRADE = 0.06                  # this much more either way for each meter ahead, for hills
+UP_GRADE = 0.04                  # this much more either way for each meter ahead, for hills
 LIGHT_UP = 2.2                   # m: brake lights are lower
+LIGHT_SHAPE = (0.2, 0.62)        # width to height: a light is a tall box
+LIGHT_SCORE, LIGHT_SCORE_MAP = 0.55, 0.45  # of the network, usually, before a red one counts
 LIGHT_SIDE = 9.0                 # m to either side of the car's path
 LIGHT_TOGETHER = 14.0            # m, lights this close together are for one junction
 
 MATCH = 16.0                     # m between the map's place and the camera's, and
 MATCH_SHARE = 0.25               # this much more for each meter ahead
+ONE_SIGN = 25.0                  # m behind a sign that the car has passed, the map's point is still that sign's
 SIGN_TO_LINE = 2.0               # m that the stop line lies before the sign, without better knowledge
 LIGHT_TO_LINE = 16.0             # m before the light
 BUMPER = 2.5                     # m from the camera to the bumper and a little: how far before a painted line the camera should stand
@@ -158,7 +165,7 @@ class Eye:
     turn = np.array([[cp * cy, sr * sp * cy - cr * sy, sr * sy + cr * sp * cy],
                      [cp * sy, sr * sp * sy + cr * cy, cr * sp * sy - sr * cy],
                      [-sp, sr * cp, cr * cp]])
-    self.road_from_view = turn @ np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    self.road_from_view = turn.T @ np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])  # turn is the device's from the road's
 
   def beside(self, seen: Seen, distance: float) -> tuple[float, float]:
     """m to the right of straight ahead, and above the road, for something this far away"""
@@ -166,12 +173,77 @@ class Eye:
     x, y, z = self.road_from_view @ np.array([(u - self.cx) / self.focal, (v - self.cy) / self.focal, 1.0])
     return float(distance * y / x), float(self.height - distance * z / x)
 
+  def picture(self, ahead: float, side: float, up: float) -> tuple[float, float]:
+    """The other way round: where in the picture something is"""
+    x, y, z = self.road_from_view.T @ np.array([ahead, side, self.height - up])
+    return float(self.cx + self.focal * x / z), float(self.cy + self.focal * y / z)
+
+
+@dataclass(frozen=True)
+class Pose:
+  """Where the car is and where it points, from its own speed and turning: m on a flat map, radians to the right. In a bend a sign moves across the
+  picture much faster than it comes closer, so without this it would be a new one in every picture."""
+  x: float = 0.0
+  y: float = 0.0
+  heading: float = 0.0
+
+  def moved(self, meters: float, turned: float) -> Pose:
+    middle = self.heading + turned / 2
+    return Pose(self.x + meters * math.cos(middle), self.y + meters * math.sin(middle), self.heading + turned)
+
+  def point(self, ahead, side):
+    """The place on the map of something ahead and to the right"""
+    c, s = math.cos(self.heading), math.sin(self.heading)
+    return self.x + ahead * c - side * s, self.y + ahead * s + side * c
+
+  def view(self, x: float, y: float) -> tuple[float, float]:
+    """m ahead and to the right"""
+    c, s = math.cos(self.heading), math.sin(self.heading)
+    return (x - self.x) * c + (y - self.y) * s, (y - self.y) * c - (x - self.x) * s
+
+
+@dataclass
+class Path:
+  """Where the driving model wants to go: m ahead and m to the right"""
+  x: np.ndarray = field(default_factory=lambda: np.array([0.0, 200.0]))
+  y: np.ndarray = field(default_factory=lambda: np.zeros(2))
+
+  def side(self, distance: float) -> float:
+    if len(self.x) < 2:
+      return 0.0
+    if distance <= self.x[-1]:
+      return float(np.interp(distance, self.x, self.y))
+    # the plan ends where the car wants to stand: from there on straight, in the direction of its last meters
+    return float(self.y[-1]) + self._slope() * (distance - float(self.x[-1]))
+
+  def _slope(self) -> float:
+    far = float(self.x[-1])
+    before = float(np.interp(max(far - 10.0, 0.0), self.x, self.y))
+    return float(np.clip((float(self.y[-1]) - before) / max(min(far, 10.0), 1.0), -0.3, 0.3)) if far > 5.0 else 0.0
+
+  def nearest(self, ahead: float, side: float) -> tuple[float, float]:
+    """For something beside the road: m to drive until it is abreast, and m that it is to the right of the path there"""
+    if len(self.x) < 2:
+      return ahead, side
+    x, y = np.asarray(self.x, float), np.asarray(self.y, float)
+    beyond = max(ahead + abs(side), float(x[-1])) + 20.0
+    x, y = np.r_[x, beyond], np.r_[y, y[-1] + self._slope() * (beyond - x[-1])]
+    dx, dy = np.diff(x), np.diff(y)
+    length = np.maximum(np.hypot(dx, dy), 1e-6)
+    share = np.clip(((ahead - x[:-1]) * dx + (side - y[:-1]) * dy) / length ** 2, 0.0, 1.0)
+    off = np.hypot(ahead - x[:-1] - share * dx, side - y[:-1] - share * dy)
+    i = int(np.argmin(off))
+    right = dx[i] * (side - y[i]) - dy[i] * (ahead - x[i]) >= 0.0
+    return float(length[:i].sum() + share[i] * length[i]), float(off[i] if right else -off[i])
+
 
 @dataclass
 class Look:
   at: float                       # the odometer, m
   time: float
   seen: Seen
+  pose: Pose
+  path: Path
 
 
 class Track:
@@ -186,7 +258,9 @@ class Track:
     self.evidence = 0.0
     self.lamps = np.array(look.seen.lamps)
     self.red_since: float | None = None
-    self.place = self.real = self.side = self.up = 0.0
+    self.place = self.real = self.up = 0.0
+    self.ahead = self.side = 0.0  # m from the car at the last look
+    self.beside = 0.0             # m to the right of the way that the car takes
     self.proven = 0.0             # how likely its real size is one that a stop sign or traffic light can have
     self.look(look, eye, first=True)
 
@@ -215,12 +289,17 @@ class Track:
     """The real size and the place on the road that explain the heights of the boxes best"""
     whole = [k for k in self.looks if not k.seen.cut]
     if whole:
-      at = np.array([k.at for k in whole])
       height = np.array([k.seen.height for k in whole])
+      turn = np.array([k.pose.heading for k in whole])
+      x, y = np.array([k.pose.x for k in whole]), np.array([k.pose.y for k in whole])
+      slope = np.array([eye.beside(k.seen, 1.0)[0] for k in whole])
+      cos, sin = np.cos(turn), np.sin(turn)
       error = PIXEL_ERROR[0] + PIXEL_ERROR[1] * height
       weight = (height / error) ** 2 / np.maximum(1.0 / height, 1e-3)  # the nearer, the better known in meters
-      places = (at[None] + eye.focal * HEIGHTS[:, None] / height[None]) @ (weight / weight.sum())
-      expected = eye.focal * HEIGHTS[:, None] / np.maximum(places[:, None] - at[None], 1.0)
+      weight /= weight.sum()
+      far = eye.focal * HEIGHTS[:, None] / height[None]  # for each size that it may have, and each look
+      xs, ys = (x + far * (cos - slope * sin)) @ weight, (y + far * (sin + slope * cos)) @ weight
+      expected = eye.focal * HEIGHTS[:, None] / np.maximum((xs[:, None] - x) * cos + (ys[:, None] - y) * sin, 1.0)
       misfit = np.minimum(((expected - height[None]) / error[None]) ** 2, 9.0).sum(1) / max(len(whole) / 8.0, 1.0)
       usual = np.exp(-0.5 * (np.log(HEIGHTS / REAL_HEIGHT[self.kind]) / HEIGHT_SPREAD[self.kind]) ** 2)
       chance = np.exp(-0.5 * (misfit - misfit.min())) * ((1 - OTHER_SIZE) * usual / usual.sum() + OTHER_SIZE / len(HEIGHTS))
@@ -230,18 +309,19 @@ class Track:
       best = int(np.argmax(chance))
       near = slice(max(best - 3, 0), best + 4)
       share = chance[near] / chance[near].sum()
-      self.real, self.place = float(share @ HEIGHTS[near]), float(share @ places[near])
-    self.side, self.up = eye.beside(self.last.seen, max(self.place - self.last.at, 1.0))
+      self.real = float(share @ HEIGHTS[near])
+      self.ahead = self.last.pose.view(float(share @ xs[near]), float(share @ ys[near]))[0]
+    self.ahead = max(self.ahead, 1.0)
+    self.side, self.up = eye.beside(self.last.seen, self.ahead)
+    along, self.beside = self.last.path.nearest(self.ahead, self.side)
+    self.place = self.last.at + along
 
-  def expects(self, at: float, eye: Eye) -> tuple[float, float, float] | None:
+  def expects(self, pose: Pose, eye: Eye) -> tuple[float, float, float] | None:
     """Middle and height of the box from here, None once it is out of the picture"""
-    before, ahead = max(self.place - self.last.at, 1.0), self.place - at
+    ahead, side = pose.view(*self.last.pose.point(self.ahead, self.side))
     if ahead < 3.0:
       return None
-    grow = before / ahead
-    u, v = self.last.seen.middle
-    horizon = eye.cy  # good enough over the few meters between two looks
-    u, v, h = eye.cx + (u - eye.cx) * grow, horizon + (v - horizon) * grow, self.last.seen.height * grow
+    (u, v), h = eye.picture(ahead, side, self.up), self.last.seen.height * self.ahead / ahead
     if not (0 <= u <= PICTURE_W and h / 2 <= v <= PICTURE_H):
       return None
     return u, v, h
@@ -253,6 +333,11 @@ class Track:
   @property
   def strong(self) -> bool:
     return self.evidence >= STRONG and len(self.looks) >= LOOKS_STRONG
+
+  @property
+  def score(self) -> float:
+    """What the network usually gives it lately"""
+    return float(np.median([k.seen.score for k in self.looks[-8:]]))
 
   @property
   def faces(self) -> float:
@@ -301,24 +386,7 @@ class _Line:
   listed: bool = True
   clear_looks: int = 0
   seen: bool = False
-
-
-@dataclass
-class Path:
-  """Where the driving model wants to go: m ahead and m to the right"""
-  x: np.ndarray = field(default_factory=lambda: np.array([0.0, 200.0]))
-  y: np.ndarray = field(default_factory=lambda: np.zeros(2))
-
-  def side(self, distance: float) -> float:
-    if len(self.x) < 2:
-      return 0.0
-    if distance <= self.x[-1]:
-      return float(np.interp(distance, self.x, self.y))
-    # the plan ends where the car wants to stand: from there on straight, in the direction of its last meters
-    far = float(self.x[-1])
-    before = float(np.interp(max(far - 10.0, 0.0), self.x, self.y))
-    slope = (float(self.y[-1]) - before) / max(min(far, 10.0), 1.0) if far > 5.0 else 0.0
-    return float(self.y[-1]) + float(np.clip(slope, -0.3, 0.3)) * (distance - far)
+  sign: float | None = None  # where the camera had its sign
 
 
 class Stops:
@@ -330,6 +398,7 @@ class Stops:
     self.paint: float | None = None  # a painted line's place on the odometer, from stop_line.py
     self.ids = itertools.count(1)
     self.known: dict[int, int] = {}  # a track's or line's stop, so that one place keeps its number
+    self.passed = -math.inf          # the last sign that the car has gone past
 
   # *** what comes in ***
 
@@ -354,11 +423,12 @@ class Stops:
   def forget_map(self) -> None:
     self.lines = []
 
-  def look(self, seen: Sequence[Seen], at: float, time: float, speed: float, blocked: float = math.inf) -> None:
-    """One picture. blocked: m to a car ahead that may hide what is behind it"""
-    left = list(seen)
+  def look(self, seen: Sequence[Seen], at: float, time: float, speed: float, blocked: float = math.inf, pose: Pose | None = None,
+           path: Path | None = None) -> None:
+    """One picture. blocked: m to a car ahead that may hide what is behind it. Without a pose the car has always gone straight"""
+    left, pose, path = list(seen), pose if pose is not None else Pose(at), path if path is not None else Path()
     for track in sorted(self.tracks, key=lambda t: -t.evidence):
-      expected = track.expects(at, self.eye)
+      expected = track.expects(pose, self.eye)
       if expected is None:
         continue
       best, best_miss = None, 1.0
@@ -372,19 +442,19 @@ class Stops:
           best, best_miss = one, miss
       if best is not None:
         left.remove(best)
-        track.look(Look(at, time, best), self.eye)
+        track.look(Look(at, time, best, pose, path), self.eye)
       elif track.place - at < blocked + 5.0:
         track.missed()
     for one in left:
       if one.score >= SURE and not one.cut:
-        self.tracks.append(Track(Look(at, time, one), self.eye))
-    self.tracks = [t for t in self.tracks if self._keep(t, at, time)]
+        self.tracks.append(Track(Look(at, time, one, pose, path), self.eye))
+    self.tracks = [t for t in self.tracks if self._keep(t, at, time, pose)]
     self._clear_views(at, speed, blocked)
 
-  def _keep(self, track: Track, at: float, time: float) -> bool:
+  def _keep(self, track: Track, at: float, time: float, pose: Pose) -> bool:
     if track.place < at - KEEP_BEHIND:
       return False
-    if track.expects(at, self.eye) is None:  # out of the picture: it hasn't gone, unless it was never sure
+    if track.expects(pose, self.eye) is None:  # out of the picture: it hasn't gone, unless it was never sure
       return track.confirmed and time - track.last.time < 120.0
     return track.evidence > 0.0 and (time - track.last.time < GONE or (track.strong and time - track.last.time < 2 * GONE))
 
@@ -400,15 +470,16 @@ class Stops:
 
   # *** what comes out ***
 
-  def update(self, at: float, time: float, path: Path | None = None) -> list[Stop]:
+  def update(self, at: float, time: float) -> list[Stop]:
     """Every place where the car may have to stand, nearest first"""
-    path = path if path is not None else Path()
     used: set[int] = set()
-    stops = [self._map_sign(line, at, path, used) for line in self.lines if line.kind == "stopSign"]
+    self.passed = max([self.passed, *(n.sign for n in self.lines if n.sign is not None and n.sign < at)])
+    stops = [self._map_sign(line, at, used) for line in self.lines if line.kind == "stopSign"]
     for track in self.tracks:
       if track.kind == "stopSign" and track.id not in used and track.confirmed:
-        stops.append(self._camera_sign(track, at, path))
-    stops += self._lights(at, time, path)
+        stops.append(self._camera_sign(track, at))
+    stops += self._lights(at, time)
+    self._keep_numbers(stops, at)
     self._to_paint(stops, at)
     stops = [s for s in stops if s.place > at - KEEP_BEHIND]
     self.stops = sorted(stops, key=lambda s: s.place)
@@ -422,6 +493,19 @@ class Stops:
       if stop.action == "stop" and 0.0 < stop.place - (self.paint - BUMPER) < PAINT_NEARER[stop.kind]:
         stop.place, stop.why = self.paint - BUMPER, stop.why + ", painted line"
 
+  def _keep_numbers(self, stops: list[Stop], at: float) -> None:
+    """Lights join and part as the car comes closer, and a lost track starts again: the stop is still the one that the car may be braking for"""
+    now, before = {s.id for s in stops}, {s.id: s for s in self.stops}
+    for stop in stops:
+      if stop.id in before:
+        continue
+      gone = [s for s in before.values() if s.kind == stop.kind and s.id not in now and abs(s.place - stop.place) < 10.0 + 0.15 * max(stop.place - at, 0.0)]
+      if gone:
+        old = min(gone, key=lambda s: abs(s.place - stop.place)).id
+        self.known = {k: old if v == stop.id else v for k, v in self.known.items()}
+        now.add(old)
+        stop.id = old
+
   def _number(self, *keys: int) -> int:
     """The same number for the same place, whether the map or the camera had it first"""
     number = next((self.known[k] for k in keys if k in self.known), None)
@@ -433,39 +517,43 @@ class Stops:
       self.known[key] = number
     return number
 
-  def _plausible_sign(self, track: Track, at: float, path: Path, on_map: bool) -> str:
+  def _plausible_sign(self, track: Track, on_map: bool) -> str:
     """Empty if it can be a stop sign for this car, else why not"""
     ahead = max(track.place - track.last.at, 1.0)
-    side = track.side - path.side(max(track.place - at, 0.0))
     if track.faces < (SIGN_FACES_MAP if on_map else SIGN_FACES):
       return "turned away"
+    if not on_map and track.score < SIGN_SCORE:
+      return "not clear enough"
     if track.proven < (PROVEN_MAP if on_map else PROVEN):
       return "wrong size" if track.proven < 0.1 else "size not clear yet"
     if not SIGN_UP[0] - UP_GRADE * ahead <= track.up <= SIGN_UP[1] + UP_GRADE * ahead:
       return "wrong height"
-    if not SIGN_SIDE[0] - (SIDE_ERROR * ahead if on_map else 0.0) <= side <= SIGN_SIDE[1] + 2 * SIDE_ERROR * ahead:
+    if not SIGN_SIDE[0] - (SIDE_ERROR * ahead if on_map else 0.0) <= track.beside <= \
+           (SIGN_SIDE_MAP if on_map else SIGN_SIDE[1]) + SIDE_ERROR * ahead:
       right = any(o is not track and o.kind == "stopSign" and o.confirmed and abs(o.place - track.place) < 12.0 and
-                  o.side - path.side(max(o.place - at, 0.0)) > 0.0 for o in self.tracks)
-      if not (right and side > -14.0):
+                  o.beside > 0.0 for o in self.tracks)
+      if not (right and track.beside > -14.0):
         return "beside another road"
     return ""
 
-  def _map_sign(self, line: _Line, at: float, path: Path, used: set[int]) -> Stop:
+  def _map_sign(self, line: _Line, at: float, used: set[int]) -> Stop:
     ahead = line.place - at
     near = [t for t in self.tracks if t.kind == "stopSign" and t.id not in used and
             abs(t.place - SIGN_TO_LINE - line.place) < MATCH + MATCH_SHARE * max(ahead, 0.0)]
-    here = [t for t in near if t.confirmed and not self._plausible_sign(t, at, path, on_map=True)]
+    here = [t for t in near if t.confirmed and not self._plausible_sign(t, on_map=True)]
     track = max(here, key=lambda t: t.evidence, default=None)
     stop = Stop(self._number(-line.id, *(() if track is None else (track.id,))), "stopSign", line.place, on_map=True, sure=line.sure,
                 clear_looks=line.clear_looks)
     if track is not None:
       used.update(t.id for t in near)
-      line.seen, line.clear_looks = True, 0
-      stop.camera, stop.strong, stop.side, stop.real = True, track.strong, track.side, track.real
+      line.seen, line.clear_looks, line.sign = True, 0, track.place
+      stop.camera, stop.strong, stop.side, stop.real = True, track.strong, track.beside, track.real
       # the map's points are off by many meters, the camera's place gets better with every look
       share = float(np.interp(track.place - track.last.at, [15.0, 60.0], [0.85, 0.3]))
       stop.place = share * (track.place - SIGN_TO_LINE) + (1 - share) * line.place
       stop.action, stop.why = "stop", "map and camera"
+    elif (line.sign is not None and line.sign < at) or 0.0 < line.place - self.passed < ONE_SIGN:
+      stop.why = "its sign is behind us"  # the map's point lies farther on than the sign
     elif line.sure and line.clear_looks >= CLEAR_LOOKS and not line.seen:
       stop.action, stop.why = "slow", "on the map, but the camera sees no sign"
     elif line.sure:
@@ -474,9 +562,9 @@ class Stops:
       stop.why = "the map isn't sure"
     return stop
 
-  def _camera_sign(self, track: Track, at: float, path: Path) -> Stop:
-    stop = Stop(self._number(track.id), "stopSign", track.place - SIGN_TO_LINE, camera=True, strong=track.strong, side=track.side, real=track.real)
-    why = self._plausible_sign(track, at, path, on_map=False)
+  def _camera_sign(self, track: Track, at: float) -> Stop:
+    stop = Stop(self._number(track.id), "stopSign", track.place - SIGN_TO_LINE, camera=True, strong=track.strong, side=track.beside, real=track.real)
+    why = self._plausible_sign(track, on_map=False)
     if why:
       stop.why = why
     elif not track.strong:
@@ -487,11 +575,11 @@ class Stops:
       stop.action, stop.why = "stop", "camera"
     return stop
 
-  def _lights(self, at: float, time: float, path: Path) -> list[Stop]:
+  def _lights(self, at: float, time: float) -> list[Stop]:
     """One entry for each junction with lights that the camera sees or the map has"""
     lights = [t for t in self.tracks if t.kind == "signal" and t.confirmed and
               t.up >= LIGHT_UP - UP_GRADE * max(t.place - t.last.at, 0.0) and
-              abs(t.side - path.side(max(t.place - at, 0.0))) < LIGHT_SIDE + 0.06 * max(t.place - at, 0.0)]
+              abs(t.beside) < LIGHT_SIDE + 0.06 * max(t.place - at, 0.0)]
     groups: list[list[Track]] = []
     for track in sorted(lights, key=lambda t: t.place):
       if groups and track.place - np.mean([t.place for t in groups[-1]]) < LIGHT_TOGETHER + 0.15 * max(track.place - at, 0.0):
@@ -499,7 +587,7 @@ class Stops:
       else:
         groups.append([track])
     out, lines = [], [n for n in self.lines if n.kind == "signal"]
-    for group in groups:
+    for group in sorted(groups, key=lambda g: all(t.lamp == "other" for t in g)):  # lit ones choose first: the unlit are often another road's
       place = float(np.average([t.place for t in group], weights=[t.evidence for t in group])) - LIGHT_TO_LINE
       line = min((n for n in lines if -20.0 < place + LIGHT_TO_LINE - n.place < 45.0 + MATCH_SHARE * max(place - at, 0.0)),
                  key=lambda n: abs(n.place - place), default=None)
@@ -507,9 +595,9 @@ class Stops:
         lines.remove(line)
       stop = Stop(self._number(*(() if line is None else (-line.id,)), *(t.id for t in group)), "signal", place, camera=True,
                   strong=any(t.strong for t in group), on_map=line is not None, sure=line is not None and line.sure,
-                  side=min((t.side for t in group), key=abs), real=float(np.median([t.real for t in group])))
-      if line is not None:  # the map's point is the line or the middle of the junction: whichever comes first
-        stop.place = min(place, line.place) if abs(place - line.place) < 25.0 else place
+                  side=min((t.beside for t in group), key=abs), real=float(np.median([t.real for t in group])))
+      if line is not None:  # the lights may hang far behind a wide junction, and the map's point may be its middle: whichever comes first
+        stop.place = min(place, line.place)
       self._judge_light(stop, group, at, time)
       out.append(stop)
     for line in lines:
@@ -525,7 +613,9 @@ class Stops:
     elif red:
       stop.lamp = "red"
       seconds = time - min(t.red_since for t in red if t.red_since is not None)
-      if seconds < RED_SECONDS or not any(t.strong and t.proven >= (PROVEN_MAP if stop.on_map else PROVEN) for t in red):
+      if seconds < RED_SECONDS or not any(t.strong and t.proven >= (PROVEN_MAP if stop.on_map else PROVEN) and
+                                          t.score >= (LIGHT_SCORE_MAP if stop.on_map else LIGHT_SCORE) and
+                                          LIGHT_SHAPE[0] <= t.faces <= LIGHT_SHAPE[1] for t in red):
         stop.why = "not sure yet"
       elif stop.place - at > REACH:
         stop.why = "far away"

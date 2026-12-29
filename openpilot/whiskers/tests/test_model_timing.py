@@ -22,8 +22,10 @@ class TestPieces(OpenpilotTestCase):
       note, real = Path(folder) / "note", Path(folder) / "real"
       note.write_text("compile failed (1)")
       real.write_bytes(b"x" * 4096)
-      with mock.patch.object(model_timing, "model_path", lambda _: real), mock.patch.object(model_timing, "knav_path", lambda _: note):
-        assert list(model_timing.installed_models()) == [STOCK]
+      for signs, names in ((note, [STOCK]), (Path(folder) / "none", [STOCK]), (real, [STOCK, model_timing.SIGNS, model_timing.BESIDE])):
+        with mock.patch.object(model_timing, "model_path", lambda name, signs=signs: signs if name == 'road_signs' else real), \
+             mock.patch.object(model_timing, "knav_path", lambda _: note):
+          assert list(model_timing.installed_models()) == names
 
   def clocks(self, before: str, car_comes_on=False) -> list[bool]:
     calls: list[bool] = []

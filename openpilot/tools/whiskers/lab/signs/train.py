@@ -74,7 +74,7 @@ def main() -> int:
   state = torch.load(state_file, map_location="cuda", weights_only=True) if state_file.exists() else None
   first = state["step"] if state else 0
   pictures = data.Pictures(public, drives, (args.steps - first) * args.batch, seed=first)
-  loader = DataLoader(pictures, args.batch, num_workers=args.workers, pin_memory=True, drop_last=True, prefetch_factor=3)
+  loader = DataLoader(pictures, args.batch, num_workers=args.workers, pin_memory=True, drop_last=True, prefetch_factor=2)
 
   torch.backends.cudnn.benchmark = True
   model = SignNet(pretrained=args.start is None).cuda().to(memory_format=torch.channels_last)

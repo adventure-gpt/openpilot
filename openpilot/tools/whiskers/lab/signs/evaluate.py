@@ -24,9 +24,11 @@ import argparse
 import csv
 import json
 import math
+import os
 import pickle
 from collections import Counter
 from collections.abc import Iterator
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace as Box
@@ -38,7 +40,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.whiskers import seen_stops, signsd, stop_line
 from openpilot.whiskers.road_signs import KINDS, LAMPS, Seen, Stop, overlap
 
-NEAR = 30.0              # m between a place of ours and the true one
+NEAR, NEAR_SHARE = 30.0, 0.35  # m between a place of ours and the true one, or this share of how far away it still is: it is the same light then
 MILE = 1609.344
 
 
@@ -103,7 +105,8 @@ def record(drive: Path) -> dict:
           x = m.modelV2
           out["model"].append((now, x.frameId, max(car.vEgo, 0.0), car.aEgo, car.gasPressed, car.brakePressed, bool(lead and lead.present),
                                lead.dRel if lead and lead.present else 0.0, x.action.desiredAcceleration, x.action.shouldStop,
-                               np.array(x.position.x, np.float32)[::3], np.array(x.position.y, np.float32)[::3]))
+                               np.array(x.position.x, np.float32)[::3], np.array(x.position.y, np.float32)[::3],
+                               x.orientationRate.z[0] if len(x.orientationRate.z) else 0.0))
           if now - asked >= 1.0:
             asked = now
             ahead = places.update(sm)
@@ -184,7 +187,7 @@ def replay(drive: Drive, settings: Settings) -> Iterator[Moment]:
   to_signs, to_planner = Master(sm), Master(told)
   maps, calibration = list(drive.data["map"]), list(drive.data["calibration"])
   offset, last, stops, seen = 0.0, None, [], []
-  for now, number, v, a, gas, _, has_lead, gap, *_, x, y in drive.data["model"]:
+  for now, number, v, a, gas, _, has_lead, gap, *_, x, y, turning in drive.data["model"]:
     sm.updated.update(dict.fromkeys(sm.updated, False))
     told.updated['whiskersRoadSigns'] = False
     while calibration and calibration[0][0] <= now:
@@ -197,7 +200,7 @@ def replay(drive: Drive, settings: Settings) -> Iterator[Moment]:
                                               for d, kind, faces, basis, _ in listed if kind not in settings.drop_map])
     sm.data['carState'] = Box(vEgo=v)
     sm.data['radarState'] = Box(leadOne=Box(present=has_lead, dRel=gap))
-    sm.data['modelV2'] = Box(position=Box(x=x, y=y))
+    sm.data['modelV2'] = Box(position=Box(x=x, y=y), orientationRate=Box(z=[turning]))
     signs.drive(to_signs, now)
     look = drive.seen.get(number) if settings.use_camera else None
     if look is not None:
@@ -257,6 +260,7 @@ def judge(drive: Drive, truth: list[dict], settings: Settings) -> tuple[list[Fou
   wrong: list[False_] = []
   seconds = meters = 0.0
   before: Moment | None = None
+  owners: dict[int, tuple[Found, float]] = {}  # a stop's place of the truth, and when it was last near it
   for now in replay(drive, settings):
     if (spans is not None and int(now.second // 60) not in spans) or any(a <= now.second < b for a, b in ignored):
       before = None
@@ -267,11 +271,12 @@ def judge(drive: Drive, truth: list[dict], settings: Settings) -> tuple[list[Fou
     before = now
     owner = {}
     for stop in now.stops:
-      thing = min((t for t in things if t.kind == stop.kind and abs(t.off(stop.place)) < NEAR and t.end > now.at - 8.0),
+      thing = min((t for t in things if t.kind == stop.kind and abs(t.off(stop.place)) < max(NEAR, NEAR_SHARE * (t.place - now.at)) and t.end > now.at - 8.0),
                   key=lambda t, place=stop.place: abs(t.off(place)), default=None)
       if thing is None:
         continue
       owner[stop.id] = thing
+      owners[stop.id] = thing, now.second
       left = thing.place - now.at
       thing.on_map = thing.on_map or stop.on_map
       if stop.camera and thing.camera_from is None:
@@ -284,6 +289,8 @@ def judge(drive: Drive, truth: list[dict], settings: Settings) -> tuple[list[Fou
         thing.error = thing.off(stop.place)
     if now.want is not None and now.stop is not None and now.want < -0.3:
       thing = owner.get(now.stop)
+      if thing is None and now.stop in owners and now.second - owners[now.stop][1] < 1.5:  # the lights just came apart, or together
+        thing = owners[now.stop][0]
       if thing is not None and thing.lamp != "green":
         thing.brakes_from = thing.place - now.at if thing.brakes_from is None else thing.brakes_from
       else:
@@ -303,7 +310,7 @@ def lines(drive: Drive, videos: list[Path], out: Path) -> None:
   at its sides are where the line should be. signsd itself only looks when a stop is close."""
   import av
   import cv2
-  from openpilot.whiskers.road_signs import Eye
+  from openpilot.whiskers.road_signs import Eye, Pose
   signs, looks, found = signsd.RoadSigns(), 0, 0
   matrix = Eye.of_camera(1928, 1208, 2648.0)[1]
   calibration, model = drive.data["calibration"], drive.data["model"]
@@ -323,7 +330,7 @@ def lines(drive: Drive, videos: list[Path], out: Path) -> None:
         for rpy in [c for t, c in calibration if t <= when][-1:]:
           signs.stops.eye.aim(rpy)
         at = float(np.interp(when, drive.times, drive.odometer))
-        signs.history = [(when, at)]
+        signs.history = [(when, at, Pose())]
         picture = frame.to_ndarray(format="gray")
         known = {id(n) for n in signs.line.lines if n.looks >= stop_line.LOOKS}
         signs.look_for_line({'modelV2': Box(position=Box(x=model[k][10], y=model[k][11]))}, picture[604:], 604, matrix, when)
@@ -439,6 +446,7 @@ def main() -> int:
   a.add_argument("--truth", type=Path, required=True)
   a.add_argument("--only", nargs="*", default=[], help="drives, by the start of their name")
   a.add_argument("--json", type=Path)
+  a.add_argument("--workers", type=int, default=min(6, os.cpu_count() or 1))
   a = sub.add_parser("lines")
   a.add_argument("condensed", type=Path)
   a.add_argument("out", type=Path)
@@ -479,19 +487,17 @@ def main() -> int:
     return 0
 
   truth = json.loads(args.truth.read_text())
-  drives = [Drive(f, args.looks) for f in sorted(args.condensed.glob("*.pkl")) if not args.only or f.name.startswith(tuple(args.only))]
+  files = [f for f in sorted(args.condensed.glob("*.pkl")) if not args.only or f.name.startswith(tuple(args.only))]
   report = {}
-  for title, settings in {
-    "map and camera, only for what the map has": Settings(level=1),
-    "map and camera, camera alone too": Settings(level=2),
-    "camera alone, without any map": Settings(use_map=False),
-    "map alone, without the camera": Settings(use_camera=False),
-  }.items():
+  with ProcessPoolExecutor(args.workers) as pool:
+    jobs = {(title, f): pool.submit(judge_one, f, args.looks, truth.get(f.stem, []), title) for f in files for title in SETTINGS}
+    judged = {key: job.result() for key, job in jobs.items()}
+  for title in SETTINGS:
     print(f"\n== {title}")
     totals: Counter = Counter()
     report[title] = []
-    for drive in drives:
-      things, wrong, driven = judge(drive, truth.get(drive.name, []), settings)
+    for file in files:
+      things, wrong, driven = judged[title, file]
       totals.update(driven)
       for t in things:
         must = t.kind == "stopSign" or t.lamp == "red"
@@ -501,12 +507,12 @@ def main() -> int:
           totals[t.kind + " in time"] += good
           totals[t.kind + " seen"] += t.camera_from is not None
         numbers = f"seen from {_m(t.camera_from)} stop from {_m(t.stop_from)} needs {_m(t.need, 1)} brakes from {_m(t.brakes_from)}"
-        print(f"  {drive.name[:8]} {t.second:6.0f} s {t.kind:8} {t.lamp:6} map {'yes' if t.on_map else 'no ':3} {numbers} off by {_m(t.error, 1)}",
+        print(f"  {file.name[:8]} {t.second:6.0f} s {t.kind:8} {t.lamp:6} map {'yes' if t.on_map else 'no ':3} {numbers} off by {_m(t.error, 1)}",
               dict(t.lamps) or "")
       for w in wrong:
         totals["false"] += 1
-        print(f"  {drive.name[:8]} {w.second:6.0f} s FALSE for {w.seconds:.1f} s, up to {w.hardest:.1f} m/s^2: {w.kind}, {w.why}")
-      report[title].append({"drive": drive.name, **driven, "things": [{**vars(t), "lamps": dict(t.lamps)} for t in things],
+        print(f"  {file.name[:8]} {w.second:6.0f} s FALSE for {w.seconds:.1f} s, up to {w.hardest:.1f} m/s^2: {w.kind}, {w.why}")
+      report[title].append({"drive": file.stem, **driven, "things": [{**vars(t), "lamps": dict(t.lamps)} for t in things],
                             "false": [{**vars(w), "ids": sorted(w.ids)} for w in wrong]})
     hours, miles = totals["seconds"] / 3600, totals["meters"] / MILE
     signs, lights = (f"{totals[kind + ' in time']} of {totals[kind]}" for kind in KINDS)
@@ -514,6 +520,20 @@ def main() -> int:
   if args.json:
     args.json.write_text(json.dumps(report, indent=1, default=float))
   return 0
+
+
+SETTINGS = {
+  "map and camera, only for what the map has": Settings(level=1),
+  "map and camera, camera alone too": Settings(level=2),
+  "camera alone, without any map": Settings(use_map=False),
+  "map alone, without the camera": Settings(use_camera=False),
+  "the map's places 15 m too far": Settings(move_map=15.0),
+  "the map's places 15 m too near": Settings(move_map=-15.0),
+}
+
+
+def judge_one(file: Path, looks: Path, truth: list[dict], title: str) -> tuple[list[Found], list[False_], dict]:
+  return judge(Drive(file, looks), truth, SETTINGS[title])
 
 
 def _m(value: float | None, digits: int = 0) -> str:

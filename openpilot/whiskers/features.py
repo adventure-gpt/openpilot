@@ -68,9 +68,9 @@ FEATURES: tuple[Feature, ...] = (
     next_drive=True),
   Feature("WhiskersSeenStops", Place.DRIVING, tr_noop("Stop for Signs and Red Lights"), tr_noop(
     "Brakes gently for stop signs on the map and for red lights that the road camera sees, stops completely, and waits until you press the gas. " +
-    "With Camera Alone also for a sign or light that the map doesn't have. The gas pedal always goes first. It can miss signs and lights and it can " +
+    "With All, also for a sign or light that the map doesn't have. The gas pedal always goes first. It can miss signs and lights and it can " +
     "stop for a wrong one: watch the road behind you, too. Needs WhiskersPilot's gas and brake, and Look for Signs and Lights."),
-    default=0, choices=((0, tr_noop("Off")), (1, tr_noop("On the Map")), (2, tr_noop("Camera Alone"))), next_drive=True),
+    default=0, choices=((0, tr_noop("Off")), (1, tr_noop("On Map")), (2, tr_noop("All"))), next_drive=True),
   Feature("WhiskersDashDistance", Place.DRIVING, tr_noop("Real Distance on the Dash"), tr_noop(
     "Tells the car's own display the real distance to the car ahead. Other systems of the car read the same messages, so leave it off until the " +
     "emergency braking check is done."), next_drive=True, parked=True),

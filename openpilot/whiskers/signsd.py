@@ -20,7 +20,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features
-from openpilot.whiskers.road_signs import Eye, MapStop, Path, Seen, Stop, Stops, read
+from openpilot.whiskers.road_signs import Eye, MapStop, Path, Pose, Seen, Stop, Stops, read
 from openpilot.whiskers.stop_line import FARTHEST, StopLine, find, from_above
 
 EVERY = 5                # pictures of the camera, 20 a second
@@ -101,15 +101,18 @@ class RoadSigns:
     self.last: float | None = None
     self.speed = 0.0
     self.map_at = -math.inf
-    self.history: list[tuple[float, float]] = []  # (time, odometer), to place a picture that is some ms old
+    self.pose = Pose()
+    self.history: list[tuple[float, float, Pose]] = []  # time, odometer and pose, to place a picture that is some ms old
 
   def drive(self, sm, now: float) -> None:
     CS = sm['carState']
     self.speed = max(CS.vEgo, 0.0) if math.isfinite(CS.vEgo) else 0.0
     if self.last is not None:
-      self.odometer += self.speed * min(max(now - self.last, 0.0), 0.5)
+      dt = min(max(now - self.last, 0.0), 0.5)
+      self.odometer += self.speed * dt
+      self.pose = self.pose.moved(self.speed * dt, turning(sm['modelV2']) * dt)
     self.last = now
-    self.history = [*self.history[-60:], (now, self.odometer)]
+    self.history = [*self.history[-60:], (now, self.odometer, self.pose)]
     if sm.updated['extrinsicsCalibration']:
       self.stops.eye.aim(list(sm['extrinsicsCalibration'].rpyCalib))
     if sm.updated['whiskersMapInfo'] and sm.valid['whiskersMapInfo']:
@@ -122,12 +125,22 @@ class RoadSigns:
     """The odometer at that time"""
     if not self.history:
       return self.odometer
-    times, places = zip(*self.history, strict=True)
+    times, places, _ = zip(*self.history, strict=True)
     return float(np.interp(when, times, places))
+
+  def pose_at(self, when: float) -> Pose:
+    """The nearest one, taken on or back by what is missing"""
+    if not self.history:
+      return self.pose
+    i = min(range(len(self.history)), key=lambda n: abs(self.history[n][0] - when))
+    time_, place, pose = self.history[i]
+    j = i + 1 if i + 1 < len(self.history) else i - 1
+    rate = (self.history[j][2].heading - pose.heading) / (self.history[j][0] - time_) if j >= 0 and self.history[j][0] != time_ else 0.0
+    return pose.moved(self.at(when) - place, rate * min(max(when - time_, -0.1), 0.1))
 
   def look(self, sm, seen: list[Seen], when: float) -> None:
     lead = sm['radarState'].leadOne
-    self.stops.look(seen, self.at(when), when, self.speed, lead.dRel if lead.present else math.inf)
+    self.stops.look(seen, self.at(when), when, self.speed, lead.dRel if lead.present else math.inf, self.pose_at(when), self.path(sm))
 
   def wants_line(self, sm) -> bool:
     """Is a stop close, and the road up to it free?"""
@@ -148,11 +161,17 @@ class RoadSigns:
     return Path(np.array(position.x), np.array(position.y)) if len(position.x) > 1 and len(position.x) == len(position.y) else Path()
 
   def decide(self, sm, now: float) -> list[Stop]:
-    return self.stops.update(self.odometer, now, self.path(sm))
+    return self.stops.update(self.odometer, now)
 
   @property
   def has_map(self) -> bool:
     return self.map_at > -math.inf and self.last is not None and self.last - self.map_at <= MAP_STALE
+
+
+def turning(model) -> float:
+  """rad/s to the right, as the driving model sees it"""
+  rate = model.orientationRate.z
+  return float(rate[0]) if len(rate) and math.isfinite(rate[0]) and abs(rate[0]) < 2.0 else 0.0
 
 
 def map_stop(stop) -> MapStop:
@@ -183,7 +202,7 @@ def main():
   sm = messaging.SubMaster(SERVICES, poll='modelV2')
   pm = messaging.PubMaster(['whiskersRoadSigns'])
   camera = features.on(Params(), "WhiskersSignCamera")
-  signs, pace, network, matrix, client = RoadSigns(), Pace(), None, None, None
+  signs, pace, network, matrix, client = RoadSigns(), Pace(), None, np.eye(3, dtype=np.float32), None
   why = "" if camera else "Look for Signs and Lights is off"
   seen: list[Seen] = []
   frame, seconds, looked_at, sent_at = 0, 0.0, 0.0, 0.0

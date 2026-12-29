@@ -6,7 +6,7 @@ import unittest
 import numpy as np
 
 from openpilot.whiskers import road_signs as rs, stop_line
-from openpilot.whiskers.road_signs import Eye, MapStop, Path, Seen, Stops
+from openpilot.whiskers.road_signs import Eye, MapStop, Path, Pose, Seen, Stops
 
 RED, GREEN, OFF = (0.95, 0.02, 0.01, 0.02), (0.01, 0.01, 0.95, 0.03), (0.02, 0.02, 0.02, 0.94)
 
@@ -46,7 +46,7 @@ class Road:
         self.stops.map([MapStop(place - self.at, kind, sure) for place, kind, sure in self.mapped if -5 < place - self.at < 300], self.at)
       seen = [s for t in self.things if (s := t.seen(self.stops.eye, self.at, self.rng)) is not None and t.place - self.at < self.blocked]
       self.stops.look(seen, self.at, self.time, self.speed, self.blocked)
-      self.told.append((self.at, self.stops.update(self.at, self.time, Path())))
+      self.told.append((self.at, self.stops.update(self.at, self.time)))
     return self
 
   def actions(self) -> set[str]:
@@ -76,6 +76,14 @@ class TestStopSigns(unittest.TestCase):
       self.assertEqual([(s.kind, s.action, s.camera, s.on_map) for s in stops], [("stopSign", "stop", True, True)])
       self.assertAlmostEqual(stops[0].place, 198.0, delta=4.0)
       self.assertEqual(len({s.id for _, stops in road.told for s in stops}), 1)  # one place, one number
+
+  def test_map_behind_the_sign(self):
+    """The map's point is farther on than the sign: once the car is past the sign, there is nothing more to stop for"""
+    for off in (12.0, 20.0):
+      road = Road([Thing("stopSign", 200.0)], [(200.0 + off, "stopSign", True)], speed=5.0).drive(225)
+      self.assertIn("stop", {s.action for at, stops in road.told if at < 197.0 for s in stops})
+      behind = [s for at, stops in road.told if at > 201.0 for s in stops if s.place > 201.0]
+      self.assertEqual({s.action for s in behind}, {"nothing"}, {s.why for s in behind})
 
   def test_map_alone(self):
     """The camera is blind behind a truck: the map's stop stays a stop"""
@@ -128,14 +136,50 @@ class TestStopSigns(unittest.TestCase):
 
   def test_curve(self):
     """The sign is beside the road, which bends to the right"""
-    stops, eye, rng = Stops(Eye()), Eye(), np.random.default_rng(2)
-    x = np.linspace(0, 150, 40)
-    for i in range(30):
-      at = 10.0 * 0.25 * i
-      seen = Thing("stopSign", 120.0, side=(120 - at) ** 2 / 500 + 4.0).seen(eye, at, rng)
-      stops.look([seen] if seen else [], at, 0.25 * i, 10.0)
-      told = stops.update(at, 0.25 * i, Path(x, x ** 2 / 500))
-    self.assertEqual(told[0].action, "stop", told[0].why)
+    told = self.bend(radius=250.0, speed=10.0, sign=120.0, side=4.0, to=80.0)
+    self.assertEqual(told[-1][1][0].action, "stop", told[-1][1][0].why)
+
+  @staticmethod
+  def bend(radius: float, speed: float, sign: float, side: float, to: float, straight=0.0, gyro=0.0, seed=2):
+    """A bend to the right (left if negative) up to some meters before the sign, which is m along the road and m to the right of it. gyro: rad/s
+    that the turning is off by"""
+    def road(s):
+      s, more = min(s, sign - straight), max(s - sign + straight, 0.0)
+      return *Pose(radius * math.sin(s / radius), radius * (1 - math.cos(s / radius)), s / radius).point(more, 0.0), s / radius
+    (x, y, heading), eye, rng, stops, pose, told, at = road(sign), Eye(), np.random.default_rng(seed), Stops(Eye()), Pose(), [], 0.0
+    where = Pose(x, y, heading).point(0.0, side)
+    while at < to:
+      now = Pose(*road(at))
+      ahead, right = now.view(*where)
+      seen = Thing("stopSign", at + ahead, side=right).seen(eye, at, rng) if ahead > 1.0 else None
+      s = np.linspace(0.0, 60.0, 40)
+      way = np.array([now.view(*road(at + d)[:2]) for d in s])
+      way = way[:int(np.argmax(np.r_[np.diff(way[:, 0]) <= 0.0, True])) + 1]
+      stops.look([seen] if seen else [], at, at / speed, speed, pose=pose, path=Path(way[:, 0], way[:, 1]))
+      told.append((at, stops.update(at, at / speed)))
+      step = speed * 0.25
+      pose, at = pose.moved(step, road(at + step)[2] - road(at)[2] + gyro * 0.25), at + step
+    return told
+
+  def test_tight_bend(self):
+    """As on drive 7: in the bend before the junction the sign swept across the picture, and was a new one every time"""
+    for radius in (25.0, -25.0, 60.0, -60.0):
+      for gyro in (-0.02, 0.0, 0.02):
+        for seed in range(3):
+          with self.subTest(radius=radius, gyro=gyro, seed=seed):
+            told = self.bend(radius, 6.0, sign=70.0, side=3.5, to=65.0, straight=22.0, gyro=gyro, seed=seed)
+            first = next((at for at, stops in told if any(s.action == "stop" for s in stops)), math.inf)
+            self.assertLess(first, 70.0 - 16.0)
+            near = [s for at, stops in told if at > 60.0 for s in stops if s.action == "stop"]
+            self.assertTrue(near and all(abs(s.place - 68.0) < 3.0 for s in near), [round(s.place, 1) for s in near])
+
+  def test_bend_past_another_roads_sign(self):
+    """Beside the bend, but far from the way that the car takes"""
+    for radius in (30.0, -30.0):
+      for side in (22.0, -16.0):
+        with self.subTest(radius=radius, side=side):
+          told = self.bend(radius, 6.0, sign=45.0, side=side, to=42.0)
+          self.assertNotIn("stop", {s.action for _, stops in told for s in stops})
 
 
 class TestLights(unittest.TestCase):
@@ -218,14 +262,14 @@ class TestStopLine(unittest.TestCase):
       with self.subTest(paint=paint):
         road = Road([Thing("stopSign", 200.0)], [(198.0, "stopSign", True)]).drive(180)
         road.stops.paint = paint
-        stop, = road.stops.update(road.at, road.time, Path())
+        stop, = road.stops.update(road.at, road.time)
         self.assertAlmostEqual(stop.place, place, delta=2.5 if place == 198.0 else 0.01)
     empty = Stops()
     empty.paint = 30.0
     self.assertEqual(empty.update(10.0, 1.0), [])
     road = Road([], [(200.0, "signal", True)]).drive(180)
     road.stops.paint = 195.0
-    self.assertEqual({s.action for s in road.stops.update(road.at, road.time, Path())}, {"nothing"})
+    self.assertEqual({s.action for s in road.stops.update(road.at, road.time)}, {"nothing"})
 
   def test_two_looks(self):
     line = stop_line.StopLine()
@@ -250,16 +294,22 @@ class TestParts(unittest.TestCase):
     self.assertEqual((second.kind, second.lamps[0] > 0.8), ("signal", True))
 
   def test_eye(self):
-    """A calibration turned to one side is undone"""
+    """Something 50 m ahead, 4 m to the right and 2.5 m above the road, put into the picture with openpilot's own matrices for this calibration"""
+    from openpilot.common.transformations.camera import view_frame_from_device_frame
+    from openpilot.common.transformations.orientation import rot_from_euler
     eye = Eye()
     seen = Seen("stopSign", 0.9, (950, 594, 970, 614))
     self.assertAlmostEqual(eye.beside(seen, 100.0)[0], 0.0, delta=0.1)
-    eye.aim([0.0, 0.02, 0.03])
-    side, up = eye.beside(seen, 100.0)
-    self.assertAlmostEqual(abs(side), 3.0, delta=0.1)
-    self.assertAlmostEqual(abs(up - eye.height), 2.0, delta=0.1)
+    for rpy in ([0.0, 0.0488, -0.0118], [0.01, -0.03, 0.02]):  # the first is the car's
+      eye.aim(rpy)
+      x, y, z = view_frame_from_device_frame @ rot_from_euler(rpy) @ np.array([50.0, 4.0, eye.height - 2.5])
+      u, v = eye.cx + eye.focal * x / z, eye.cy + eye.focal * y / z
+      side, up = eye.beside(Seen("stopSign", 0.9, (u - 10, v - 10, u + 10, v + 10)), 50.0)
+      self.assertAlmostEqual(side, 4.0, delta=0.05)
+      self.assertAlmostEqual(up, 2.5, delta=0.05)
+      np.testing.assert_allclose(eye.picture(50.0, side, up), (u, v), atol=0.1)
     eye.aim([math.nan, 0, 0])  # ignored
-    self.assertAlmostEqual(eye.beside(seen, 100.0)[0], side)
+    self.assertAlmostEqual(eye.beside(Seen("stopSign", 0.9, (u - 10, v - 10, u + 10, v + 10)), 50.0)[0], side)
 
   def test_nothing(self):
     stops = Stops()
