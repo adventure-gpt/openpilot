@@ -17,7 +17,7 @@ from openpilot.common.transformations.model import medmodel_intrinsics
 from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
 from openpilot.tools.lib.logreader import save_log
 from openpilot.tools.whiskers.lab import big_model_check, dm_review, dream_car, drive_search, experiments, hugsim_client, idle, library, sign_check
-from openpilot.tools.whiskers.lab import takeover_suite
+from openpilot.tools.whiskers.lab import lane_replay, takeover_suite
 from openpilot.tools.whiskers.lab.modelrun import Step
 
 GEAR_DRIVE = "drive"
@@ -410,6 +410,95 @@ class TestTakeover(Folder):
     with self.assertRaises((ValueError, KeyError)):
       takeover_suite.run_case(self.folder / "bad", None)
     assert takeover_suite.main([str(self.folder / "none")]) == 1
+
+
+class TestLaneReplay(unittest.TestCase):
+  W, H, HEIGHT = 526, 330, 1.22
+
+  def setUp(self):
+    from openpilot.common.transformations.camera import DEVICE_CAMERAS
+    camera = DEVICE_CAMERAS[("tizi", "ox03c10")].narrow_road
+    self.intrinsics = np.diag([self.W / camera.width, self.H / camera.height, 1.0]) @ camera.intrinsics
+
+  def view(self, picture: bytes, car, rpy=(0.0, 0.0, 0.0)) -> np.ndarray:
+    from openpilot.common.transformations.model import calib_from_medmodel
+    return lane_replay.model_image(picture, self.intrinsics @ lane_replay.seen_from(car, rpy, self.HEIGHT) @ calib_from_medmodel, self.W, self.H)
+
+  def test_on_the_recorded_line_it_sees_what_modeld_saw(self):
+    from openpilot.tools.whiskers.lab.driver import Warp
+    rng, rpy = np.random.default_rng(0), (0.0, 0.03, -0.02)
+    planes = [rng.integers(0, 255, shape, np.uint8) for shape in ((self.H, self.W), (self.H // 2, self.W // 2), (self.H // 2, self.W // 2))]
+    seen = self.view(b"".join(p.tobytes() for p in planes), lane_replay.Car(), rpy)
+    expected = Warp(np.array(rpy), self.intrinsics, False, self.W, self.H)(*planes)
+    self.assertGreater(np.mean(seen == expected), 0.999)
+
+  def test_a_car_farther_right_sees_the_line_farther_left(self):
+    """A line on the road, 2 m to the right of the recorded car: seen from 0.5 m farther right it is where a line at 1.5 m would have been."""
+    from openpilot.common.transformations.camera import view_frame_from_device_frame
+
+    def road(line: float) -> bytes:
+      u, v = np.meshgrid(np.arange(self.W), np.arange(self.H))
+      rays = np.linalg.inv(self.intrinsics @ view_frame_from_device_frame) @ np.stack((u.ravel(), v.ravel(), np.ones(u.size)))
+      y = np.where(rays[2] > 0.01 * rays[0], rays[1] / np.maximum(rays[2], 1e-6) * self.HEIGHT, 1e3)
+      luma = np.where(np.abs(y - line) < 0.15, 250, 20).astype(np.uint8)
+      return luma.tobytes() + bytes([128]) * (self.W * self.H // 2)
+    there, moved, here = lane_replay.Car(), lane_replay.Car(), lane_replay.Car()
+    moved.y = 0.5
+    seen, expected = self.view(road(2.0), moved)[0], self.view(road(1.5), there)[0]
+    self.assertGreater(np.mean(expected > 100), 0.01, "the line is in the picture")
+    self.assertGreater(np.mean((seen > 100) == (expected > 100)), 0.97)
+    self.assertLess(np.sum((seen > 100) & (self.view(road(2.0), here)[0] > 100)), 0.5 * np.sum(seen > 100), "and not where it was")
+
+  def test_the_car_answers_late_and_only_to_a_change(self):
+    car = lane_replay.Car()
+    for _ in range(100):
+      car.update(0.0, 15.0)
+    self.assertEqual(car.y, 0.0, "nothing changed: the recorded line")
+    places = []
+    for _ in range(40):
+      car.update(0.6 / 15.0 ** 2, 15.0)
+      places.append(car.y)
+    self.assertEqual(max(places[:car.steps]), 0.0)
+    self.assertAlmostEqual(places[-1], 0.95 * 0.6 * 1.5 ** 2 / 2, delta=0.15)
+
+  def rows(self, places, signal=0) -> np.ndarray:
+    """A car at these places in a lane of 3.4 m, in m to the right of its middle."""
+    rows = np.zeros((len(places), len(lane_replay.COLUMNS)), np.float32)
+    for name, value in {"v": 15.0, "y": np.array(places), "recorded_left": -1.7, "recorded_right": 1.7, "recorded_left_prob": 0.9, "recorded_right_prob": 0.9,
+                        "alone": 1, "index": np.arange(len(places)), "signal": signal}.items():
+      rows[:, lane_replay.C[name]] = value
+    return rows
+
+  def test_score(self):
+    places = np.zeros(600)
+    places[300:320] = 0.9  # 13 cm over the right line for a second
+    places[400:440] = -0.6
+    s = lane_replay.score(self.rows(places))
+    self.assertEqual(s["crossings"], [{"side": "right", "seconds": 1.0, "over_m": 0.13, "minute": 0, "second": 15.0}])
+    self.assertAlmostEqual(s["within_15cm_s"], 1.0)
+    self.assertAlmostEqual(s["within_30cm_s"], 3.0)
+    self.assertAlmostEqual(s["minutes"], 0.5)
+    self.assertEqual(lane_replay.score(self.rows(places), signal=True)["minutes"], 0.0)
+    self.assertEqual(lane_replay.score(self.rows(places, signal=-1), signal=True)["crossings"], s["crossings"])
+    self.assertEqual(lane_replay.score(self.rows(np.zeros(20)))["crossings"], [], "too short to say anything")
+    unseen = self.rows(places)
+    unseen[:, lane_replay.C["recorded_right_prob"]] = 0.1
+    self.assertEqual(lane_replay.score(unseen)["crossings"], [], "no line, no crossing")
+
+  def test_where_in_a_road_without_lines(self):
+    rows = self.rows(np.full(400, 0.5))
+    for name, value in {"recorded_left_prob": 0.05, "recorded_right_prob": 0.05, "recorded_edge_left": -4.4, "recorded_edge_right": 2.6}.items():
+      rows[:, lane_replay.C[name]] = value
+    s = lane_replay.score(rows)
+    self.assertEqual(s["without_lines"], {"seconds": 18, "room_right_m": [1.17] * 3, "over_the_middle": 0.0})
+    rows[:, lane_replay.C["y"]] = -0.1
+    self.assertEqual(lane_replay.score(rows)["without_lines"]["over_the_middle"], 1.0)
+    self.assertEqual(lane_replay.score(self.rows(np.zeros(400)))["without_lines"], {})
+
+  def test_swings(self):
+    t = np.arange(0, 20, 0.05)
+    self.assertEqual(lane_replay.swings(0.02 * np.sin(t)), 0)
+    self.assertIn(lane_replay.swings(0.2 * np.sin(np.pi * t / 2)), (9, 10))
 
 
 class TestExperiments(Folder):

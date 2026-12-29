@@ -111,6 +111,7 @@ _services: dict[str, tuple] = {
   "whiskersAttention": (True, 10., 10),  # WhiskersPilot
   "whiskersSpeech": (True, 0., 1),  # WhiskersPilot
   "whiskersRoadConditions": (True, 0.1, 1),  # WhiskersPilot
+  "whiskersKeepRight": (True, 20., 5),  # WhiskersPilot
   "whiskersLaneGuard": (True, 20., 5),  # WhiskersPilot
 }
 SERVICE_LIST = {name: Service(*vals) for
