@@ -1,5 +1,6 @@
 """One rule for stops, curves, cars ahead and clear road (approach.py), alone and inside the real planner and LongControl."""
 import contextlib
+import itertools
 import math
 import unittest
 from unittest import mock
@@ -10,6 +11,7 @@ import numpy as np
 from openpilot.cereal import log, messaging
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
+from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import get_T_FOLLOW
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner, get_cruise_accel
 from openpilot.selfdrive.modeld.constants import ModelConstants
@@ -533,6 +535,90 @@ class TestStopSign(unittest.TestCase):
       assert rule.cap(world(9.0, x=x, speeds=speeds, lines=(Line(25.0, "stopSign", False, True),)), 0.2) == 0.2
 
 
+class TestLeadStops(unittest.TestCase):
+  """Cars that stop ahead. On 2026-12-29 the braking for them began weak and ended hardest, with 2.6 m/s^2 at 6 mph"""
+
+  def follow(self, brakes: float, v: float = 15.0, gap: float = 35.0, until: float = 0.0, told: bool = True) -> tuple[list[tuple[float, float]], float]:
+    """Behind a car that slows down, with a plan that only begins to stop when that car stands. The own (speed, braking) of every frame, and the last gap"""
+    car, lead, x, frames = Car(v, ONLY["lead"]), v, gap, []
+    while car.t < 40.0 and (car.v > 0.05 or car.t < 1.0):
+      slowing = car.t > 1.0 and lead > until
+      lead = max(lead - brakes * DT_MDL, until) if slowing else lead
+      x += lead * DT_MDL
+      w = world(car.v, leads=((x - car.x, lead),), lead_accels=(-brakes if slowing and told else 0.0,), a=car.a)
+      car.step(w, -min(car.v ** 2 / (2 * max(x - car.x - 4.0, 0.3)), 3.5) if lead < 0.5 else 0.0)
+      frames.append((car.v, -car.a))
+    return frames, x - car.x
+
+  def test_firm_first_and_gentle_at_the_end(self):
+    for v, brakes in itertools.product((9.0, 13.0, 17.0), (1.0, 1.5, 2.0)):
+      frames, gap = self.follow(brakes, v, gap=6.0 + 1.8 * v)
+      fast = max(a for speed, a in frames if speed > 4.0)
+      slow = max(a for speed, a in frames if speed < 1.5)
+      assert frames[-1][0] <= 0.05 and 3.0 < gap < 12.0, (v, brakes, gap)
+      assert slow < 0.75 * fast and slow < 1.5, (v, brakes, fast, slow)
+      assert fast < approach.LEAD_STOP_HARDEST, (v, brakes, fast)
+
+  def test_it_counts_on_the_car_ahead_to_go_on_braking(self):
+    """Told of its braking it begins earlier than from the speed alone"""
+    told, untold = (next(k for k, (_, a) in enumerate(self.follow(1.5, told=t)[0]) if a > 0.8) for t in (True, False))
+    assert told < untold - 0.4 / DT_MDL, (told, untold)
+
+  def test_a_steady_car_ahead_is_no_stop(self):
+    rule = Approach(ONLY["lead"], DT_MDL)
+    for _ in range(50):
+      assert rule._lead_stops(world(15.0, leads=((40.0, 14.0),), lead_accels=(-0.3,))) == 0.0
+
+  def test_almost_as_fast_is_no_reason_to_brake(self):
+    """0.7 m/s^2 for 0.5 m/s, and pulling again after: 2026-12-29 at 48 mph, 34 m behind"""
+    for slower, most in ((0.3, 0.15), (0.5, 0.2), (1.0, 0.4), (2.5, 0.7)):
+      rule = Approach(ONLY["lead"], DT_MDL)
+      asked = [rule._lead(world(21.5, follow=1.45, leads=((34.0, 21.5 - slower),))) for _ in range(20)]
+      assert 0.0 < max(asked) <= most, (slower, asked[-1])
+
+  def test_one_noisy_frame_is_no_stop(self):
+    rule = Approach(ONLY["lead"], DT_MDL)
+    for k in range(50):
+      assert rule._lead_stops(world(15.0, leads=((25.0, 13.0),), lead_accels=(-4.0 if k % 5 == 0 else 0.0,))) == 0.0
+
+  def test_no_pulling_up_to_a_car_that_is_too_close(self):
+    def pulls(distance: float, lead: float, settings: Settings) -> float:
+      rule = Approach(settings, DT_MDL)
+      return [rule.cap(world(15.0, leads=((distance, lead),), lead_accels=(0.0,)), 0.5) for _ in range(40)][-1]
+    assert pulls(24.0, 15.0, ONLY["lead"]) < 0.05
+    assert pulls(24.0, 17.0, ONLY["lead"]) == 0.5  # that one drives away
+    assert pulls(45.0, 15.0, ONLY["lead"]) == 0.5
+    assert pulls(24.0, 15.0, ONLY["stop"]) == 0.5
+
+  def test_pulling_eases_off_and_comes_back_without_a_jolt(self):
+    rule = Approach(ONLY["lead"], DT_MDL)
+    out = [rule.cap(world(15.0, leads=((24.0 if 20 <= k < 60 else 45.0, 15.0),), lead_accels=(0.0,)), 0.5) for k in range(100)]
+    assert min(out) < 0.05 and out[0] == out[-1] == 0.5
+    assert max(abs(b - a) for a, b in itertools.pairwise(out)) <= approach.CROWD_JERK * DT_MDL + 1e-6
+
+
+class TestMovingUp(unittest.TestCase):
+  """On 2026-12-29 a second of gas at a stop sign, to move up and look, ended in 1.65 m/s^2 and the brake pedal."""
+
+  def off(self, kind: str) -> list[tuple[float, float]]:
+    rule, out = Approach(ONLY["stop"], DT_MDL), []
+    lines = (Line(3.0, kind, True),)
+    rule.reset(1.0, True, lines)
+    v = 1.3
+    for _ in range(200):
+      out.append((v, rule.cap(known(v), 1.6)))
+      v += out[-1][1] * DT_MDL
+    return out
+
+  def test_gently_at_a_sign(self):
+    pulls = self.off("stopSign")
+    assert max(a for v, a in pulls if v < approach.GO_GENTLY_BELOW) == approach.GO_GENTLY
+    assert pulls[-1][1] == 1.6
+
+  def test_as_ever_at_a_light(self):
+    assert min(a for _, a in self.off("trafficLight")) == 1.6
+
+
 class TestCoast(unittest.TestCase):
   def test_down_to_the_set_speed(self):
     for fast, most in ((0.9, 0.2), (2.2, 0.4), (6.0, 0.51)):
@@ -620,7 +706,7 @@ class TestFloor(unittest.TestCase):
     assert self.least(bend(15.0, 90.0, 40.0, reach=1000.0)) is None, "curve"
 
 
-class TestPlanner(unittest.TestCase):
+class TestPlanner(OpenpilotTestCase):  # with settings of its own: tests that run at the same time change these
   def setUp(self):
     self.params = Params()
     for param in Settings.PARAMS.values():
