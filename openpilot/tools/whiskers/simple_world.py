@@ -79,12 +79,13 @@ class SimpleWorld(World):
   def __init__(self, status_q, road: Road, speed: float, lead: list[tuple[float, float]] | None, lead_gap: float, seconds: float,
                trace: str | None = None, signals: list[tuple[float, float, str]] | None = None, route: dict | None = None,
                reveal: float | None = None, sonata: bool = False, gas: tuple[float, float] | None = None, map_info: dict | None = None,
-               lane: float = LANE):
+               lane: float = LANE, lines: bool = True, place: float = 0.0):
     """lead: (seconds after engaging, speed) breakpoints for the car ahead, or None. signals: when the driver holds the turn
     signal, (from, to, side) in seconds after engaging. route: the next maneuver as navd would describe it, with a driver who
     signals when asked to. reveal: the car ahead can't be seen until it is this close, as when traffic in between changes lanes.
     gas: when the driver's foot is on the gas, (from, to) in seconds after engaging.
-    map_info: what mapinfod would say: {"stop": m after engaging, to a stop sign} and, with "curves", the road's own curves."""
+    map_info: what mapinfod would say: {"stop": m after engaging, to a stop sign} and, with "curves", the road's own curves.
+    lines: without them it is a country road of two lanes' width. place: m to the right of the lane's middle, where the car is until it is engaged."""
     super().__init__(True)
     self.status_q, self.road, self.seconds, self.trace, self.lane = status_q, road, seconds, trace, lane
     self.car = None  # a SonataCar, when the bridge uses one
@@ -95,8 +96,9 @@ class SimpleWorld(World):
     self.steer_lag = STEER_LAG
     self.lead_v = 0.0
     self.lead, self.lead_s = lead, 20.0 + FRONT + lead_gap
-    self.s, self.offset = 20.0, 0.0
-    self.xy, self.yaw = road.at(self.s), float(road.heading[20])
+    self.lines, self.place = lines, place
+    self.s, self.offset = 20.0, place
+    self.xy, self.yaw = road.at(self.s, place), float(road.heading[20])
     self.v, self.a, self.steer = speed, 0.0, 0.0
     self.initial_speed = speed
     self.yaw_rate = 0.0
@@ -141,7 +143,7 @@ class SimpleWorld(World):
       self.v = self.initial_speed
       wanted_accel = 0.0
       wanted_steer = math.degrees(self.VM.get_steer_from_curvature(-self._road_curvature(), max(self.v, 1.0), 0.0))
-      wanted_steer += 6.0 * self.offset + 60.0 * (self.yaw - float(np.interp(self.s, np.arange(len(self.road.heading)), self.road.heading)))
+      wanted_steer += 6.0 * (self.offset - self.place) + 60.0 * (self.yaw - float(np.interp(self.s, np.arange(len(self.road.heading)), self.road.heading)))
     elif self.car is not None:
       wanted_accel, wanted_steer = self.car.accel, self.car.steering_angle(self.v)
     else:
@@ -189,7 +191,9 @@ class SimpleWorld(World):
         "speed_max": round(float(h[:, 1].max()), 1), "speed_end": round(self.v, 1),
         "lane_offset_max_m": round(float(np.abs(h[:, 2]).max()), 2),
         "lane_offset_end_m": round(self.offset, 2),
-        "line_gap_min_m": None if self.may_change_lanes else round(float((self.lane - CAR_WIDTH) / 2 - np.abs(h[:, 2]).max()), 2),
+        "road_edge_m": None if self.lines else {"least": round(float((self.lane - CAR_WIDTH) / 2 - h[:, 2].max()), 2),
+                                                "last_10_s": round(float((self.lane - CAR_WIDTH) / 2 - np.median(h[h[:, 0] > t - 10, 2])), 2)},
+        "line_gap_min_m": None if self.may_change_lanes or not self.lines else round(float((self.lane - CAR_WIDTH) / 2 - np.abs(h[:, 2]).max()), 2),
         "gap_min_m": round(float(h[:, 3].min()), 1) if self.lead is not None else None,
         "hardest_brake": round(float(h[:, 4].min()), 1), "impact_mph": round(max(self.v - self.lead_v, 0.0) * 2.237, 1) if reason == "collision" else None,
         "car": self.car.report() if self.car is not None else None}))
@@ -302,12 +306,14 @@ class SimpleWorld(World):
   def render(self, camera: str) -> np.ndarray:
     k, image = self.intrinsics[camera], self.backgrounds[camera].copy()
     s = self.s + np.r_[np.linspace(0.5, 40, 40), np.geomspace(42, FAR, 60)]
-    self._strip(image, k, s, -self.lane * 1.5 - 1.2, self.lane / 2 + 1.2, (92, 92, 95))
+    shoulder = 1.2 if self.lines else 0.0
+    self._strip(image, k, s, -self.lane * 1.5 - shoulder, self.lane / 2 + shoulder, (92, 92, 95))
     for at, side, width, length, shade in self.patches[(self.patches[:, 0] > self.s + 1) & (self.patches[:, 0] < self.s + 70)]:
       self._strip(image, k, np.array([at, at + length]), side, side + width, tuple(int(92 * shade) for _ in range(3)))
-    self._strip(image, k, s, self.lane / 2 - 0.08, self.lane / 2 + 0.08, (235, 235, 235))
-    self._strip(image, k, s, -self.lane * 1.5 - 0.08, -self.lane * 1.5 + 0.08, (235, 200, 60))
-    for dash in np.arange(math.ceil(self.s / 12.2) * 12.2 - 12.2, self.s + 150, 12.2):
+    if self.lines:
+      self._strip(image, k, s, self.lane / 2 - 0.08, self.lane / 2 + 0.08, (235, 235, 235))
+      self._strip(image, k, s, -self.lane * 1.5 - 0.08, -self.lane * 1.5 + 0.08, (235, 200, 60))
+    for dash in np.arange(math.ceil(self.s / 12.2) * 12.2 - 12.2, self.s + 150, 12.2) if self.lines else ():
       a, b = max(dash, self.s + 0.5), dash + 3.05
       if b > a:
         self._strip(image, k, np.linspace(a, b, 5), -self.lane / 2 - 0.07, -self.lane / 2 + 0.07, (235, 235, 235))
