@@ -45,9 +45,8 @@ Both are used, each for what it is better at, and either one works without the o
   link, so Mapbox and Valhalla can both send the route through the middle, where hardly anybody who turns there drives, and the route model gets a picture of a
   turn that the road doesn't have. With a [details file](MAP-DETAILS.md), `navd` finds such a link and asks the same router for the same route over it. One-way roads and
   forbidden turns stay the router's business. The result is only taken when it is no longer, at most 15 seconds slower by the router's own count, and the same
-  everywhere else. It is uncommon: on 40 random trips between
-  towns with Mapbox, 2,672 km with 236 turns, one such link was left out. At a real intersection where both routers leave it out, both of its turns now use it, with
-  either router, and the other ten ways through stay as they were.
+  everywhere else. It is uncommon: on 40 random trips between towns with Mapbox, 2,672 km with 236 turns, one such link was left out. At a real intersection where
+  every router leaves it out, both of its turns now use it, with Mapbox, the public Valhalla and the 3X's own router, and the other ten ways through stay as they were.
 - **Mapbox's map** is drawn by the same code as the offline one. Along five routes in cities, on highways and in the country, 200 pictures from both had a median 97 to
   98% of their road surface in common (at worst 76%, where one of them has a driveway more). Tiles are kept for 30 days, at most 64 MB. If one can't be fetched the
   offline map goes on, and mapsd never waits for the network. **Mapbox's Map Where Yours Ends** (on) turns it off.
