@@ -170,6 +170,27 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertGreaterEqual(drive.at, 330)
     self.assertLess(drive.hardest, 1.6)
 
+  def test_told_twice(self):
+    """One junction with the same number at two places, as on the recorded drives: the map's point lies farther on, or its lights in two rows"""
+    for order in (1, -1):
+      source, sm, v, x = SeenStops(None, DT_MDL), Messages(), 13.0, 0.0
+      source.level = 2
+      asked = []
+      for frame in range(400):
+        sm.updated = dict.fromkeys(SERVICES, False)
+        if frame % 5 == 0:
+          msg = messaging.new_message('whiskersRoadSigns', valid=True)
+          both = [{"id": 5, "kind": "signal", "distance": 100.0 - x, "action": "stop", "camera": True, "onMap": True},
+                  {"id": 5, "kind": "signal", "distance": 132.0 - x, "action": "stop", "camera": True}]
+          msg.whiskersRoadSigns.stops = both[::order] if frame > 100 else both[:1]  # the second only comes later, and nothing may change
+          sm.send(msg)
+        wanted = source.update(sm, v, 0.0, 0.0)
+        asked.append(wanted or 0.0)
+        v = max(v + (wanted or 0.0) * DT_MDL, 0.0)
+        x += v * DT_MDL
+      self.assertTrue(source.hold and 97.0 < x <= 100.5, (order, x))
+      self.assertGreater(min(asked), -HARDEST)
+
   def test_too_late(self):
     """First seen right in front of a fast car: this isn't the one to slam the brakes"""
     drive = Drive([], [(250.0, "stopSign")], speed=20.0)
