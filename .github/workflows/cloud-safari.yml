@@ -2,6 +2,8 @@
 name: cloud-safari
 on:
   workflow_dispatch:
+    inputs:
+      links: {description: "Only the links and the editor", type: boolean, default: false}
   push:
     branches: [whiskerspilot-cloudaaa]
     paths: ['openpilot/tools/whiskers/cloud/**', 'openpilot/tools/whiskers/cloud_safari.py', '.github/workflows/cloud-safari.yml']
@@ -36,7 +38,7 @@ jobs:
       - uses: actions/download-artifact@v7
         with: {name: made-up-drive, path: drive}
       - run: sudo safaridriver --enable
-      - run: python3 openpilot/tools/whiskers/cloud_safari.py check drive out ${{ matrix.where }}
+      - run: python3 openpilot/tools/whiskers/cloud_safari.py check drive out ${{ matrix.where }} ${{ inputs.links && 'links' || '' }}
       - uses: actions/upload-artifact@v7
         if: always()
         with: {name: "safari-${{ matrix.where }}-${{ matrix.runner }}", path: out, if-no-files-found: ignore}

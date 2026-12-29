@@ -4,9 +4,11 @@
   python cloud_safari.py make drive/                  three minutes of every camera, with ffmpeg
   python cloud_safari.py check drive/ out/            in Safari
   python cloud_safari.py check drive/ out/ iphone     in the iPhone simulator
+  python cloud_safari.py check drive/ out/ links      only the links and the editor
 
 The same drive is played from the cloud and from an archive as on the operator's PC. Fails if a video stands still where a minute ends, the cameras
-aren't on the same time, or jumping doesn't work. Only the standard library.
+aren't on the same time, or jumping doesn't work. Before that, links to a part of it are opened as a visitor does, and the editor shows two cameras.
+Only the standard library. The links' videos are finished by "make", so a Mac needs no ffmpeg.
 """
 from __future__ import annotations
 
@@ -75,6 +77,31 @@ def make(folder: Path) -> None:
                     if p.is_file()}}
   (drive / "files" / "record.json").write_text(json.dumps({"marks": [{"kind": "bookmark", "seconds": 118.0}]}))
   (drive / "meta.json").write_text(json.dumps(meta))
+  make_links(folder)
+
+
+def make_links(folder: Path) -> None:
+  """Two links to twelve seconds over the end of a minute, with their finished videos: two cameras with sound that is silent in the middle, and none at all."""
+  import server  # ty: ignore[import-not-found]
+  import store  # ty: ignore[import-not-found]
+  web = server.Server("127.0.0.1", 0, store.Store(folder, 25 * store.GB, 0), {"device": "d" * 44, "viewer": VIEWER, "archive": "a" * 44})
+  stop, links = threading.Event(), {}
+  threading.Thread(target=web.shares.run, args=(stop,), daemon=True).start()
+  for name, sound in (("sound", True), ("silent", False)):
+    recipe = {"layout": "stack", "cameras": ["road", "cabin"], "width": 720, "height": 1280, "quality": 25, "sound": sound, "start": 54, "end": 66,
+              "muted": [[58, 61]] if sound else []}
+    fields = {"source": "cloud", "drive": DRIVE, "title": f"A link, {name}", "videos": [{"name": "Upright", "recipe": recipe}]}
+    links[name] = "/s/" + web.shares.create(fields)["token"]
+  end = time.monotonic() + 300
+  while not all(v["made"] == v["of"] > 0 for s in web.shares.list() for v in s["videos"]):
+    if time.monotonic() > end:
+      raise SystemExit(f"the links' videos don't get finished: {web.shares.list()}")
+    time.sleep(1)
+  while len(list((folder / "shares").glob("*/poster.jpg"))) < len(links) and time.monotonic() < end:
+    time.sleep(1)
+  stop.set()
+  web.server_close()
+  (folder / "links.json").write_text(json.dumps(links))
 
 
 class Browser:
@@ -213,6 +240,72 @@ def plain(browser: Browser, site: str) -> None:
   empty.shutdown()
 
 
+def links(browser: Browser, site: str, folder: Path, out: Path, iphone: bool) -> list[str]:
+  """What a visitor gets, and the editor. A simulated iPhone doesn't get the taps, and a script may only start a video without sound there."""
+  failed = []
+
+  def need(right, what: str) -> bool:
+    if not right:
+      failed.append(what)
+      print(f"FAILED: {what}", flush=True)
+    return bool(right)
+  fits = "document.documentElement.scrollWidth <= innerWidth"
+  state = ("JSON.stringify([...document.querySelectorAll('video')].map((v) => " +
+           "[v.src.slice(-60), v.readyState, v.networkState, v.paused, v.currentTime, v.duration, v.videoWidth, v.videoHeight, v.error && v.error.message]))")
+  for name, address in json.loads((folder / "links.json").read_text()).items():
+    print(f"--- link, {name}", flush=True)
+    browser.call("POST", "/url", {"url": site + address})
+    if not need(browser.until("document.querySelector('.stage video') !== null"), f"link, {name}: the page doesn't come"):
+      browser.picture(out / f"link_{name}_failed.png")
+      continue
+    need(browser.until("(() => { const v = document.querySelector('.stage video'), p = v.poster; return p.includes('poster.jpg'); })()", 20),
+         f"link, {name}: there is no picture before Play")
+    need(browser.until("document.querySelector('a[download]') !== null", 10), f"link, {name}: the finished video can't be saved")
+    need(browser.value(fits), f"link, {name}: the page is wider than the screen")
+    browser.picture(out / f"link_{name}_before.png")
+    if iphone:
+      browser.run("document.querySelector('.stage video').muted = true;")
+    browser.run("window.taps = 0; document.addEventListener('click', (e) => { if (e.isTrusted) taps++; }, true);" +
+                "window.waits = 0; document.querySelector('.stage video').addEventListener('waiting', () => waits++);")
+    began = time.monotonic()
+    how = browser.start(".stage .big")
+    if not need(browser.until("document.querySelector('.stage video').currentTime > 1", 60), f"link, {name}: doesn't play: {browser.value(state)}"):
+      browser.picture(out / f"link_{name}_failed.png")
+      continue
+    print(f"started by {how}, one second in after {time.monotonic() - began:.1f} s", flush=True)
+    need(browser.value("(() => { const v = document.querySelector('.stage video'); return v.videoWidth === 720 && v.videoHeight === 1280; })()"),
+         f"link, {name}: it has another size: {browser.value(state)}")
+    # Safari's own list of a video's sound tracks: a video without sound must not have one
+    tracks = browser.value("document.querySelector('.stage video').audioTracks?.length ?? -1")
+    print(f"sound tracks: {tracks}", flush=True)
+    need(tracks < 0 or tracks == (1 if name == "sound" else 0), f"link, {name}: {tracks} sound tracks")
+    need(browser.until("document.querySelector('.stage video').currentTime > 7", 40), f"link, {name}: stops where the minute ends: {browser.value(state)}")
+    browser.picture(out / f"link_{name}.png")
+    need(browser.until("(() => { const v = document.querySelector('.stage video'); return v.ended || v.currentTime > 11.7; })()", 40),
+         f"link, {name}: doesn't get to its end: {browser.value(state)}")
+    print(f"at the end: waits {browser.value('waits')}, {browser.value(state)}", flush=True)
+  print("--- editor", flush=True)
+  browser.call("POST", "/url", {"url": f"{site}/#/edit/cloud/{DRIVE}?at=60"})
+  if need(browser.until("document.querySelector('.board video')?.readyState > 1 && document.querySelector('.summary .large') !== null", 60),
+          f"the editor shows nothing: {browser.value(state)}"):
+    browser.run("[...document.querySelectorAll('.pick')].find((b) => b.innerText.startsWith('Upright')).click();")
+    need(browser.until("[...document.querySelectorAll('.board video')].filter((v) => v.readyState > 1).length === 2", 60),
+         f"the editor doesn't show both cameras: {browser.value(state)}")
+    need(browser.value(fits), "the editor is wider than the screen")
+    browser.picture(out / "editor.png")
+    browser.run("document.querySelector('.line').scrollIntoView({block: 'center', behavior: 'instant'});")
+    browser.picture(out / "editor_line.png")
+  browser.call("POST", "/url", {"url": f"{site}/#/links"})
+  need(browser.until("document.querySelectorAll('.link').length === 2"), "the list doesn't show both links")
+  need(browser.value(fits), "the list of links is wider than the screen")
+  browser.picture(out / "links.png")
+  browser.call("POST", "/url", {"url": f"{site}/#/formats"})
+  need(browser.until("document.body.innerText.includes('Upright for phones')"), "the video formats don't come")
+  need(browser.value(fits), "the page of the formats is wider than the screen")
+  browser.picture(out / "formats.png")
+  return failed
+
+
 def judge(pictures: list, lead: list) -> tuple[str, str]:
   """What there is to say about a camera's pictures over the end of the second minute, each with when it was seen and its time in the drive,
   and what is wrong with them."""
@@ -231,7 +324,7 @@ def judge(pictures: list, lead: list) -> tuple[str, str]:
           f"off by {-1 if middle is None else 1000 * middle:.0f} ms, over the end of a minute: {crossed}", trouble)
 
 
-def check(folder: Path, out: Path, iphone: bool) -> int:
+def check(folder: Path, out: Path, iphone: bool, only_links: bool = False) -> int:
   out.mkdir(parents=True, exist_ok=True)
   site, failed = serve(folder), []
   browser = Browser(iphone)
@@ -240,8 +333,10 @@ def check(folder: Path, out: Path, iphone: bool) -> int:
     browser.until("document.body.innerText.includes('Drives')")
     print("agent:", browser.value("navigator.userAgent"), "vendor:", browser.value("navigator.vendor"), flush=True)
     print("HEVC:", browser.value("document.createElement('video').canPlayType('video/mp4; codecs=\"hvc1.1.6.L150.B0\"')"), flush=True)
-    plain(browser, site)
-    for name, layout, views, quality in (("single", "single", ["road"], "auto"), ("grid", "grid", ["road", "wide", "cabin"], "auto"),
+    failed += links(browser, site, folder, out, iphone)
+    if not only_links:
+      plain(browser, site)
+    for name, layout, views, quality in () if only_links else (("single", "single", ["road"], "auto"), ("grid", "grid", ["road", "wide", "cabin"], "auto"),
                                          ("pip", "pip", ["road", "cabin"], "sd"),
                                          ("original", "single", ["wide"], "original"),
                                          ("archive_grid", "grid", ["road", "wide", "cabin"], "auto"),
@@ -301,4 +396,4 @@ if __name__ == "__main__":
     shutil.rmtree(sys.argv[2], ignore_errors=True)
     make(Path(sys.argv[2]))
   else:
-    sys.exit(check(Path(sys.argv[2]), Path(sys.argv[3]), "iphone" in sys.argv[4:]))
+    sys.exit(check(Path(sys.argv[2]), Path(sys.argv[3]), "iphone" in sys.argv[4:], "links" in sys.argv[4:]))
