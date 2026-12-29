@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import shutil
 import tempfile
 import threading
 import unittest
@@ -269,6 +271,33 @@ class OnThePc(Cloud):
     self.room = 10**12
     self.saver.run()
     self.assertTrue(self.store.safe(self.store.meta(A)))
+
+  def test_a_changed_file_is_noticed_and_replaced(self):
+    self.store.set_keep(A, True)
+    self.saver.run()
+    path = self.place() / "originals" / "0" / "fcamera.hevc"
+    right = path.read_bytes()
+    path.write_bytes(b"!" + right[1:])  # as long as before
+    os.utime(path, ns=(1, 1))
+    self.why = "a game"
+    self.assertEqual(self.saver.run(), "a game")
+    self.assertFalse(self.store.safe(self.store.meta(A)))  # known at once, also while nothing may be fetched
+    self.why = ""
+    self.saver.run()
+    self.assertEqual(path.read_bytes(), right)
+    self.assertTrue(self.store.safe(self.store.meta(A)))
+    os.utime(path, ns=(1, 1))  # touched, but the same
+    self.saver.run()
+    self.assertTrue(self.store.safe(self.store.meta(A)))
+
+  def test_a_lost_folder_is_not_called_safe(self):
+    self.store.set_keep(A, True)
+    self.saver.run()
+    shutil.rmtree(self.pc)
+    for self.why, self.room in (("a game", 10**12), ("", 0)):
+      self.saver.run()
+      self.assertFalse(self.store.meta(A).get("archived"))
+      self.assertFalse(self.store.safe(self.store.meta(A)))
 
   def test_it_goes_on_where_it_stopped_and_checks_the_hash(self):
     self.store.set_keep(A, True)

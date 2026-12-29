@@ -113,6 +113,14 @@ def quiet(names: list) -> str:
   return ""
 
 
+def hash_of(path: Path) -> str:
+  digest = hashlib.sha256()
+  with open(path, "rb") as f:
+    while block := f.read(1 << 20):
+      digest.update(block)
+  return digest.hexdigest()
+
+
 class Saver:
   def __init__(self, cloud: Cloud, folder: Path, say: Callable[[str], None] = print, why_quiet: Callable[[], str] = lambda: "", pace: float = PACE,
                free: Callable[[Path], int] = lambda p: shutil.disk_usage(p).free, keep_free: int = KEEP_FREE, sleep: Callable[[float], None] = time.sleep):
@@ -169,11 +177,7 @@ class Saver:
           f.write(block)
         f.flush()
         os.fsync(f.fileno())
-    digest = hashlib.sha256()
-    with open(part, "rb") as f:
-      while block := f.read(1 << 20):
-        digest.update(block)
-    if digest.hexdigest() != sha:
+    if hash_of(part) != sha:
       part.unlink()
       self.say(f"{drive} {rel}: the hash is wrong, once more the next time")
       return False
@@ -190,15 +194,26 @@ class Saver:
 
   @staticmethod
   def here(place: Path, known: dict) -> dict:
-    """What was saved and is still as it was."""
+    """What was saved and is still as it was. A file that was touched since is hashed again."""
     found = {}
-    for rel, (size, sha) in known.items():
+    for rel, (size, sha, touched) in known.items():
+      path = place / "originals" / rel
       try:
-        if (place / "originals" / rel).stat().st_size == size:
-          found[rel] = [size, sha]
+        about = path.stat()
+        if about.st_size == size and (about.st_mtime_ns == touched or hash_of(path) == sha):
+          found[rel] = [size, sha, about.st_mtime_ns]
       except OSError:
         pass
     return found
+
+  def correct(self, about: dict) -> None:
+    """Takes back what the server believes is here and isn't: it may give up its own copy because of that. So this comes before everything else."""
+    place = self.place(about)
+    files = self.here(place, read_json(place / "saved.json", {}).get("files", {}))
+    if any(saved and files.get(rel, [])[:2] != [size, sha] for rel, (size, sha, saved) in about["files"].items()):
+      self.cloud.ask("/api/archive/saved", {"drive": about["drive"], "files": {rel: f[1] for rel, f in files.items()}})
+      for rel, f in about["files"].items():
+        f[2] = files.get(rel, [])[:2] == f[:2]
 
   def save(self, about: dict, only_small: bool = False) -> int:
     """The number of files that are still missing."""
@@ -209,9 +224,9 @@ class Saver:
 
     def tell() -> None:
       write_json(place / "saved.json", {**note, "drive": drive, "title": about.get("title", ""), "time": about.get("time"), "files": files})
-      self.cloud.ask("/api/archive/saved", {"drive": drive, "files": {rel: sha for rel, (_, sha) in files.items()}})
+      self.cloud.ask("/api/archive/saved", {"drive": drive, "files": {rel: f[1] for rel, f in files.items()}})
 
-    wanted = [(rel, size, sha) for rel, (size, sha, _) in about["files"].items() if FILE.fullmatch(rel) and files.get(rel) != [size, sha]]
+    wanted = [(rel, size, sha) for rel, (size, sha, _) in about["files"].items() if FILE.fullmatch(rel) and files.get(rel, [])[:2] != [size, sha]]
     wanted.sort(key=lambda f: (next((i for i, kind in enumerate(ORDER) if f[0].rsplit("/", 1)[-1].startswith(kind)), len(ORDER)),
                                int(f[0].split("/")[0]) if "/" in f[0] else -1))
     missing = 0
@@ -222,14 +237,14 @@ class Saver:
           missing += 1
           continue
         if self.fetch(drive, rel, size, sha, place / "originals" / rel):
-          files[rel] = [size, sha]
+          files[rel] = [size, sha, (place / "originals" / rel).stat().st_mtime_ns]
           changed = True
           if size > 10_000_000:
             tell()
             changed = False
         else:
           missing += 1
-      videos = sorted(sha for rel, (_, sha) in files.items() if rel.endswith("qcamera.ts"))
+      videos = sorted(f[1] for rel, f in files.items() if rel.endswith("qcamera.ts"))
       signature = hashlib.sha256("".join(videos).encode()).hexdigest()
       coming = any(w[0].endswith("qcamera.ts") and w[0] not in files for w in wanted)
       if videos and (note.get("whole") != signature or not (place / "drive.mp4").is_file()) and not coming:
@@ -263,6 +278,8 @@ class Saver:
     drives = [d for d in index["drives"] if DRIVE.fullmatch(str(d.get("drive")))]
     problem = paused = ""
     waiting = 0
+    for about in drives:
+      self.correct(about)
     try:
       self.check_quiet(at_once=True)
       self.back_up(index.get("backups", []))
