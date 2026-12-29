@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import struct
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -106,6 +107,20 @@ def ffmpeg(program: str, *arguments: str, stdin: bytes | None = None) -> bytes:
   if done.returncode:
     raise AssertionError(done.stderr.decode(errors="replace")[-600:])
   return done.stdout
+
+
+def complete() -> str | None:
+  """An ffmpeg that can make films and take them apart. openpilot's own comes first in its environment, but can't write h264 and draws no boxes."""
+  for folder in [*os.environ.get("PATH", "").split(os.pathsep), "/usr/bin"]:
+    program = shutil.which("ffmpeg", path=folder) if folder else None
+    try:
+      if program:
+        for codec, kind in (("libx264", "h264"), ("libx265", "hevc")):
+          ffmpeg(program, "-f", "lavfi", "-i", "color=s=128x128:r=20:d=0.1,drawbox=w=8:h=8", "-c:v", codec, "-f", kind, os.devnull)
+        return program
+    except (AssertionError, OSError, subprocess.TimeoutExpired):
+      pass
+  return None
 
 
 def film(program: str, folder: Path, seconds: list, sound: bool = True, views: tuple = ("road", "wide", "cabin"), originals: tuple = ()) -> None:

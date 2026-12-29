@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Pictures of WhiskersCloud, and a walk through everything it does: the viewer, signing in from the internet with a password and with passkeys, and the
-web app on an iPhone's Home Screen, also when the connection goes away, a computer's window with its mouse and keyboard, and the archive on the
-operator's PC, also when that is off. The real server and the PC's real service, with made-up drives.
-Chrome plays the phone that keeps the passkey, and nothing outside this computer is asked.
+web app on an iPhone's Home Screen, also when the connection goes away, a computer's window with its mouse and keyboard, the archive on the operator's
+PC, also when that is off, and links and video formats, as their owner and as a visitor see them. The real server and the PC's real service, with
+made-up drives. Chrome plays the phone that keeps the passkey, and nothing outside this computer is asked.
 
   python openpilot/tools/whiskers/cloud_shots.py out/               # needs ffmpeg, openssl and Chrome or Chromium, or CHROME=/path/to/one
-  python openpilot/tools/whiskers/cloud_shots.py out/ app           # only that part: viewer, account, app, desktop, archive or away
+  python openpilot/tools/whiskers/cloud_shots.py out/ app           # only that part: viewer, account, app, desktop, archive, away or sharing
 
 Fails if a page scrolls sideways, has a script error or something too small for a thumb, doesn't say what it should, or loses what was typed or chosen.
 """
@@ -15,11 +15,14 @@ import hashlib
 import http.client
 import json
 import math
+import os
 import re
+import shutil
 import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
@@ -37,6 +40,8 @@ DEVICE, VIEWER = "d" * 43, "v" * 43
 HOST, OWNER, PASSWORD, NEW_PASSWORD = "whiskers-cloud.example", "someone.with.a.long.name@example.com", "correct horse battery", "a new long password"
 SITE = f"https://{HOST}"
 MARKED, OLDEST = "0000000a--bbbbbbbbbb", "00000001--aaaaaaaaaa"
+FFMPEG = made.complete() or fake_drives.FFMPEG  # links and formats take more than openpilot's own can do
+TALK = "0000000b--dddddddddd"  # three cameras that look different, and sound
 ONLY_THERE, COMING, SECRET = "00000000--eeeeeeeeee", "00000002--aaaaaaaaaa", "s" * 43  # in the archive on the PC
 KINDS = ("bookmark", "hardBraking", "strongTakeover", "jolt", "takeControl", "factoryWarning", "factoryBraking", "factoryAebLost", "openpilotWarning")
 #         days ago, hour, minutes besides the last 20 seconds, look, miles, share by WhiskersPilot, marks, kept
@@ -59,6 +64,13 @@ INSETS = """(() => { const e = document.createElement('i');
   const style = getComputedStyle(e), found = [parseFloat(style.paddingTop), parseFloat(style.paddingBottom)];
   e.remove();
   return found; })()"""
+VIDEOS = """[...document.querySelectorAll('.stage video')].map((v) => { const q = v.getVideoPlaybackQuality(), b = v.buffered;
+  const has = [...Array(b.length).keys()].map((i) => b.start(i).toFixed(1) + '-' + b.end(i).toFixed(1)).join(' ');
+  return `${v.parentNode.dataset.view} at ${v.currentTime.toFixed(2)}, ready ${v.readyState}, ${v.paused ? 'paused' : 'playing'}, ` +
+    `${v.seeking ? 'seeking, ' : ''}has ${has}, ${q.totalVideoFrames} pictures, ${q.droppedVideoFrames} dropped ${v.error?.message ?? ''}`;
+  }).join('; ')"""
+ON_TOP = """(() => { const r = document.querySelector('.stage').getBoundingClientRect();
+  return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button')?.className === 'big'; })()"""  # what a finger would hit
 PLACE = "Number(document.querySelector('.timeline').getAttribute('aria-valuenow'))"
 COVERED = """(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), tab = box('#tabs a'), wrong = [];
   if (box('.brand').top < TOP) wrong.push('the brand is under the clock');
@@ -161,9 +173,54 @@ def fill_archive(disk: Path, videos: dict) -> None:
     put(f"{drive}/sha256.json", json.dumps(hashes).encode())
 
 
+def make_film(folder: Path, videos: Path) -> Path:
+  """A drive of a minute and a half with three cameras that can be told apart, and with sound that comes and goes.
+  videos: where make_videos() has put its own."""
+  if folder.is_dir():
+    return folder
+  new = folder.with_name("film-new")
+
+  def one(minute: int, seconds: int, view: str, look: str) -> None:
+    source = ["-i", str(videos / f"{look}.ts")]
+    encode = ["-vf", "loop=loop=-1:size=400,setpts=N/20/TB", "-t", str(seconds), "-c:v", "libx264", "-preset", "veryfast", "-bf", "0",
+              "-sc_threshold", "0", "-r", "20", "-threads", "2"]
+    copy = new / "view" / str(minute) / f"{view}.hd.h264"
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    made.ffmpeg(FFMPEG, *source, "-an", *encode, "-g", "60", "-f", "h264", str(copy))
+    if view != "road":
+      shutil.copyfile(copy, copy.with_name(f"{view}.sd.h264"))
+      return
+    small = new / "files" / str(minute) / "qcamera.ts"
+    small.parent.mkdir(parents=True, exist_ok=True)
+    talk = "0.6*sin(2*PI*(180+60*sin(t*3))*t)*abs(sin(t*2.1))*between(mod(t,18),2,13)"
+    made.ffmpeg(FFMPEG, *source, "-f", "lavfi", "-i", f"aevalsrc='{talk}':s=16000:d={seconds}", "-map", "0:v", "-map", "1:a", *encode, "-g", "15",
+                "-c:a", "aac", "-b:a", "32k", "-output_ts_offset", str(60 * minute + 5), "-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts", str(small))
+  shutil.rmtree(new, ignore_errors=True)
+  jobs = [(minute, seconds, *camera) for minute, seconds in ((0, 60), (1, 30)) for camera in (("road", "dusk"), ("wide", "day"), ("cabin", "night"))]
+  with ThreadPoolExecutor(3) as pool:
+    list(pool.map(lambda job: one(*job), jobs))
+  (new / "files" / "record.json").write_text(json.dumps({**record(TALK), "seconds": 90}))
+  new.rename(folder)
+  return folder
+
+
+def put_film(film: Path, data: store.Store | None = None, disk: Path | None = None) -> None:
+  """Into the cloud, or into the archive."""
+  if data is not None:
+    shutil.copytree(film, data.drives / TALK)
+    rels = [p.relative_to(film / "files").as_posix() for p in (film / "files").rglob("*") if p.is_file()]
+    files = {rel: {"size": (film / "files" / rel).stat().st_size, "sha256": ""} for rel in rels}
+    store.write_json(data.drives / TALK / "meta.json", {"time": time.time() - 7200, "title": "Coffee run", "files": files,  # noqa: TID251
+                                                        "durations": {"0": 60.0, "1": 30.0}})
+  if disk is not None:
+    shutil.copytree(film, disk / TALK)
+    hashes = {p.relative_to(film).as_posix().replace("files/", "", 1): hashlib.sha256(p.read_bytes()).hexdigest() for p in film.rglob("*") if p.is_file()}
+    (disk / TALK / "sha256.json").write_text(json.dumps(hashes))
+
+
 def the_pc(folder: Path, data: store.Store, port: int = 0) -> archive_service.ArchiveServer:
   shelf = archive_service.Shelf(folder / "archive-cache", lambda: folder / "disk", lambda: {ONLY_THERE: {"driver": "robin"}})
-  pc = archive_service.ArchiveServer("127.0.0.1", port, shelf, SECRET, {"127.0.0.1"}, lambda _: None, lambda: False, fake_drives.FFMPEG)
+  pc = archive_service.ArchiveServer("127.0.0.1", port, shelf, SECRET, {"127.0.0.1"}, lambda _: None, lambda: False, FFMPEG)
   store.write_json(data.root / desktop.CONFIG, {"address": "127.0.0.1", "port": pc.server_address[1], "token": SECRET})
   pc.start()
   return pc
@@ -251,7 +308,7 @@ class Part:
     end = time.monotonic() + seconds
     while not page.run(script):
       if time.monotonic() > end:
-        return self.failed.append(what)
+        return self.failed.append(what + (": " + str(page.run(VIDEOS)) if "video" in script else ""))
       time.sleep(0.1)
 
   def cameras(self, page: Page, shot, name: str = "cameras") -> None:
@@ -261,7 +318,9 @@ class Part:
       if layout == "pip":
         page.run("[...document.querySelectorAll('.cameras .chip')].forEach((c) => { if (c.getAttribute('aria-pressed') !== 'true') c.click(); })")
       self.expect(page.run("document.querySelectorAll('.stage video').length") == views, f"{layout} doesn't show {views} cameras")
-      if views == 3:
+      if views == 3:  # the first time in the second minute, of which only the road was filmed
+        self.until(page, "[...document.querySelectorAll('.stage video')].every((v) => v.readyState > 0 && !v.error)",
+                   f"a camera of {layout} breaks where it has nothing", 10)
         page.run("document.querySelector('.tool[aria-label^=Play]')?.click(); " +
                  "[...document.querySelectorAll('.row')].find((r) => r.innerText.includes('Hard braking')).click()")
         self.until(page, "(() => { const t = [...document.querySelectorAll('.stage video')].map((v) => v.currentTime); " +
@@ -303,6 +362,7 @@ class Viewer(Part):
 
       page.show(f"{full}/#/drive/{MARKED}", PHONE, False)
       page.wait_for("Hard braking")
+      self.until(page, ON_TOP, "the large Play button isn't on top of the picture", 5)
       page.run("document.querySelector('.tool[aria-label=Play]').click()")
       self.until(page, "document.querySelector('video').currentTime > 0.3", "the video doesn't play")
       shot("drive_playing", "", "Hard braking", PHONE)
@@ -670,7 +730,7 @@ class Archive(App):
     self.expect(not re.search(r"undefined|NaN|\bnull\b|server said", page.run("document.body.innerText")), f"{name} at {width}: raw data on the page")
 
   def on_the_phone(self, page: Page) -> None:
-    self.expect(page.run("[...document.querySelectorAll('#tabs a')].filter((a) => a.checkVisibility()).length") == 4, "there is no tab for the archive")
+    self.expect(page.run("[...document.querySelectorAll('#tabs a')].filter((a) => a.checkVisibility()).length") == 5, "a tab is missing")
     page.run("document.getElementById('archive').click()")
     self.look(page, "archive_app_drives", "Your PC is on")
     said = page.run("document.body.innerText")
@@ -695,6 +755,7 @@ class Archive(App):
   def watch(self, page: Page, data: store.Store) -> None:
     page.show(f"{SITE}/#/archive/{MARKED}", PHONE, False)
     page.wait_for("Hard braking")
+    self.until(page, ON_TOP, "the large Play button isn't on top of the picture", 5)
     page.run("document.querySelector('.tool[aria-label=Play]').click()")
     self.until(page, "document.querySelector('video').currentTime > 0.3", "a drive of the archive doesn't play")
     page.run("[...document.querySelectorAll('.row')].find((r) => r.innerText.includes('A setting changed')).click()")
@@ -794,7 +855,142 @@ class ArchiveAway(Archive):
       self.shot(page, "archive_never_seen", "/#/archive", "The archive shows up here by itself", width)
 
 
-PARTS = {"viewer": Viewer, "account": Account, "app": App, "desktop": Desktop, "archive": Archive, "away": ArchiveAway}
+class Sharing(Archive):
+  """Links and video formats: the editor on a phone and on a computer, what is behind a link of the cloud and of the archive, and the ways a link ends."""
+  LINE = "document.querySelector('.trim') && [...document.querySelectorAll('.trim input')].map((i) => i.value).join(' ')"
+  READY_BOARD = "Boolean(document.querySelector('.board video')?.readyState > 2 && document.querySelector('.summary .large'))"
+
+  def walk(self, page: Page, web: PublicServer, data: store.Store, pc: archive_service.ArchiveServer, folder: Path) -> None:
+    film = make_film(folder / "film", Path(self.out) / "videos")
+    put_film(film, data, folder / "disk")
+    stop = threading.Event()
+    threading.Thread(target=web.shares.run, args=(stop,), daemon=True).start()
+    try:
+      self.formats(page)
+      self.past_the_end(page)
+      cloud = self.edit(page, "cloud")
+      self.watched(page, cloud, "link_cloud", {"road", "cabin"})
+      archive = self.edit(page, "archive")
+      self.watched(page, archive, "link_archive", {"road", "cabin"})
+      pc.end()
+      page.show_as_is(archive)
+      self.look(page, "link_archive_away", "isn't on right now", tabs=False)
+      page.show_as_is(cloud)
+      page.wait_for("Dusk")
+      self.play(page, "without the PC, a link into the cloud doesn't play")
+      self.list_and_end(page, cloud)
+    finally:
+      stop.set()
+
+  def play(self, page: Page, what: str) -> None:
+    self.until(page, ON_TOP, "the large Play button isn't on top of the picture", 5)
+    page.run("document.querySelector('.stage .big').click()")
+    self.until(page, "document.querySelector('.stage video').currentTime > 0.4", what, 40)
+
+  def formats(self, page: Page) -> None:
+    page.show_as_is(f"{SITE}/#/formats")
+    self.look(page, "formats", "Upright for phones")
+    page.show_as_is(f"{SITE}/#/formats/new")
+    self.expect(page.wait_for("A real sample of 3 seconds", 40), "a new format shows no sample")
+    page.run(press("Side by side"))
+    self.until(page, "document.querySelectorAll('.board video').length === 2", "the preview doesn't follow the arrangement")
+    page.run("const n = document.querySelector('input[placeholder^=For]'); n.value = 'Both roads'; n.dispatchEvent(new Event('input', {bubbles: true}))")
+    self.look(page, "format_new", "A real sample of 3 seconds")
+    page.run(press("Save format"))
+    self.expect(page.wait_for("Used first"), "saving a format doesn't lead back to the list")
+    self.expect("Both roads" in page.run("document.body.innerText"), "the new format isn't in the list")
+
+  def past_the_end(self, page: Page) -> None:
+    """In the second minute of this drive only the road was filmed."""
+    page.show_as_is(f"{SITE}/#/edit/cloud/{MARKED}?at=70")
+    self.until(page, self.READY_BOARD, "the editor doesn't open in the second minute", 30)
+    page.run("[...document.querySelectorAll('.pick')].find((b) => b.innerText.startsWith('All cameras')).click()")
+    self.until(page, "(() => { const all = [...document.querySelectorAll('.stage video')]; " +
+                     "return all.length === 3 && all.every((v) => v.readyState > 0 && !v.error); })()", "a camera of the editor breaks where it has nothing")
+    page.run("const from = document.querySelector('.trim input'); from.value = '1:02'; from.dispatchEvent(new Event('change', {bubbles: true}))")
+    self.expect(page.wait_for("no video from: Wide, Cabin"), "the editor doesn't say which cameras are missing")
+    self.look(page, "editor_past_the_end", "Create link")
+    page.run("const start = document.querySelector('.trim input'); start.value = '0:05'; start.dispatchEvent(new Event('change', {bubbles: true}))")
+    self.until(page, "[...document.querySelectorAll('.stage video')].every((v) => v.readyState > 2 && v.videoWidth > 0)",
+               "the cameras don't come back in the first minute")
+
+  def edit(self, page: Page, source: str) -> str:
+    """A link to half a minute, upright with two cameras and with a silent part. Its address."""
+    page.show_as_is(f"{SITE}/#/edit/{source}/{TALK}?at=50")
+    self.until(page, self.READY_BOARD, f"the editor shows nothing of the {source}", 30)
+    page.run("[...document.querySelectorAll('.pick')].find((b) => b.innerText.startsWith('Upright')).click()")
+    self.until(page, "[...document.querySelectorAll('.board video')].filter((v) => v.readyState > 2).length === 2", "the editor doesn't show both cameras")
+    before = page.run(self.LINE)
+    x, y = page.run("(() => { document.querySelector('.line').scrollIntoView({block: 'center'}); " +
+                    "const g = document.querySelector('.grip.from').getBoundingClientRect(), l = document.querySelector('.line').getBoundingClientRect();" +
+                    "return [(Math.max(g.left, l.left) + g.right) / 2, g.top + g.height / 2]; })()")
+    for kind, points in (("touchStart", [x]), *(("touchMove", [x + 6 * i]) for i in range(1, 6)), ("touchEnd", [])):
+      page.call("Input.dispatchTouchEvent", type=kind, touchPoints=[{"x": px, "y": y} for px in points])
+    self.until(page, f"{self.LINE} !== {json.dumps(before)}", "the start can't be dragged with a finger")
+    page.run("[...document.querySelectorAll('.tool')].find((b) => b.innerText.trim() === 'Mute part').click()")
+    self.until(page, "document.querySelectorAll('.parts > *').length === 1", "no part gets muted")
+    page.run("window.scrollTo(0, 0)")
+    self.look(page, f"editor_{source}", "Create link")
+    page.run(press("Result"))
+    self.expect(page.wait_for("This is exactly what gets sent", 90), "the result doesn't get finished")
+    self.look(page, f"editor_{source}_result", "This is exactly what gets sent")
+    page.run("document.getElementById('link-title').value = 'Dusk on the highway'")
+    page.run(press("Create link"))
+    self.until(page, "document.querySelector('dialog.ready') !== null", "there is no link")
+    self.look(page, f"editor_{source}_ready", "Your link is ready", tabs=False)
+    address = page.run("document.querySelector('dialog.ready input').value")
+    self.expect(bool(re.fullmatch(re.escape(SITE) + r"/s/[A-Za-z0-9_-]{22}", address)), "that is no address for a link")
+    self.no_notch(page)
+    page.call("Emulation.setTouchEmulationEnabled", enabled=False)
+    for width, height, *_ in WINDOWS[:2]:
+      page.size(width, height)
+      page.show_as_is(f"{SITE}/#/edit/{source}/{TALK}?at=50")
+      self.until(page, self.READY_BOARD, "the editor shows nothing on a computer", 30)
+      Desktop.look(self, page, f"editor_{source}_{width}", "Create link")  # type: ignore[arg-type]
+      self.expect(page.run("document.querySelector('.line').getBoundingClientRect().bottom") <= height, f"the line is below the window at {width}")
+    self.screen(page, *IPHONE, NOTCH)
+    return address
+
+  def watched(self, page: Page, address: str, name: str, cameras: set[str]) -> None:
+    """As somebody without an account sees it."""
+    cookies = page.call("Network.getAllCookies")["cookies"]
+    page.call("Network.clearBrowserCookies")
+    page.show_as_is(address)
+    self.expect(page.wait_for("Dusk on the highway"), "the link shows nothing without an account")
+    self.play(page, f"{name} doesn't play")
+    self.expect(page.run("(() => { const v = document.querySelector('.stage video'); return v.videoWidth === 720 && v.videoHeight === 1280; })()"),
+                "that isn't the chosen format")
+    self.look(page, name, "can be watched until", tabs=False)
+    self.until(page, "document.querySelector('a[download]') !== null", "the finished video can't be saved")
+    self.expect(TALK not in page.run("document.documentElement.outerHTML"), "the page of a link tells the name of the drive")
+    self.no_notch(page)
+    page.call("Emulation.setTouchEmulationEnabled", enabled=False)
+    page.size(*WINDOWS[0][:2])
+    Desktop.look(self, page, f"{name}_{WINDOWS[0][0]}", "Dusk on the highway")  # type: ignore[arg-type]
+    self.expect(page.run("document.querySelector('.player').getBoundingClientRect().bottom <= innerHeight"), "the controls of a link are below the window")
+    self.screen(page, *IPHONE, NOTCH)
+    page.call("Network.setCookies", cookies=[{k: c[k] for k in ("name", "value", "domain", "path", "secure", "httpOnly") if k in c} for c in cookies])
+
+  def list_and_end(self, page: Page, cloud: str) -> None:
+    page.show_as_is(f"{SITE}/#/links")
+    self.look(page, "links", "Opened 1 time")
+    self.no_notch(page)
+    for width in (SMALL, COMPUTER):
+      self.shot(page, "links", "/#/links", "Opened 1 time", width)
+      self.shot(page, "formats", "/#/formats", "Both roads", width)
+      self.shot(page, "format_edit", "/#/formats/new", "Save format", width)
+    self.screen(page, *IPHONE, NOTCH)
+    page.show_as_is(f"{SITE}/#/links")
+    page.wait_for("Opened 1 time")
+    page.run("[...document.querySelectorAll('.link')].find((l) => l.innerText.includes('Cloud')).querySelector('.danger').click()")
+    self.look(page, "link_end", "stops working", tabs=False)
+    page.run(answer("End link"))
+    self.until(page, "document.querySelectorAll('.link').length === 1", "the link doesn't leave the list")
+    page.show_as_is(cloud)
+    self.look(page, "link_ended", "doesn't work anymore", tabs=False)
+
+
+PARTS = {"viewer": Viewer, "account": Account, "app": App, "desktop": Desktop, "archive": Archive, "away": ArchiveAway, "sharing": Sharing}
 
 
 def main() -> int:
@@ -808,6 +1004,7 @@ def main() -> int:
     print("no Chrome or Chromium here: set CHROME to one")
     return 2
   videos = make_videos(out / "videos")
+  os.environ["PATH"] = str(Path(FFMPEG).parent) + os.pathsep + os.environ.get("PATH", "")  # the server takes the first one there is
 
   def run(name: str) -> list[str]:
     part = PARTS[name](program, out, videos)

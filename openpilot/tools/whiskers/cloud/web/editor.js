@@ -29,7 +29,8 @@ function inTurns(most) {
 // *** the line: pictures, sound, what is chosen, what is muted ***
 
 // cut: {start, end, muted}, changed in place. say("seek", s), say("change"), say("done")
-function filmLine(d, cut, say) {
+// more: what stands beside the small line of the whole drive
+function filmLine(d, cut, say, more) {
   const total = Math.max(1, d.seconds), marks = (Array.isArray(d.record?.marks) ? d.record.marks : []).map((m) => Number.isFinite(m.seconds) ? m.seconds : (m.segment || 0) * 60);
   const view = {from: 0, to: total}, strips = new Map(), waves = new Map(), later = inTurns(3);
   let head = cut.start, queued = false, silent = false, stopped = false, held = null, panning = null;
@@ -40,8 +41,10 @@ function filmLine(d, cut, say) {
   const quiet = el("p", {class: "no-sound", hidden: ""}, "This drive was recorded without sound");
   const main = el("div", {class: "line"}, ruler, film, wave, quiet, parts, dims, frame, from, to, now);
   const part = el("i", {class: "window"}), piece = el("i", {class: "piece"}), over = el("div", {class: "over", title: "The whole drive"}, piece, part);
-  const box = el("div", {class: "film-line"}, over, main);
-  const span = () => view.to - view.from, width = () => main.clientWidth || 600, x = (s) => (s - view.from) / span() * width(), at = (px) => view.from + px / width() * span();
+  const box = el("div", {class: "film-line"}, el("div", {class: "over-row"}, over, more), main);
+  // the ends of what is looked at are a little inside, so that the handles always have their place
+  const RIM = 20, span = () => view.to - view.from, width = () => main.clientWidth || 600, room = () => Math.max(60, width() - 2 * RIM);
+  const x = (s) => RIM + (s - view.from) / span() * room(), at = (px) => view.from + (px - RIM) / room() * span();
 
   for (const [minute, length] of Object.entries(d.durations)) {
     const bar = el("i", {class: "have"});
@@ -94,9 +97,9 @@ function filmLine(d, cut, say) {
   function paint() {
     queued = false;
     if (stopped || !main.isConnected) return;
-    const w = width(), high = film.clientHeight, wide = high * 1.6, seconds = wide / w * span();
+    const w = width(), high = film.clientHeight, wide = high * 1.6, seconds = wide / room() * span(), first = Math.max(0, at(0)), last = Math.min(total, at(w));
     let c = sized(film);
-    for (let i = Math.floor(view.from / seconds); i * seconds < view.to; i++) {
+    for (let i = Math.floor(first / seconds); i * seconds < last; i++) {
       const middle = (i + 0.5) * seconds, minute = Math.floor(middle / 60), picture = middle < total && recorded(middle) ? strip(minute) : null;
       if (picture) c.drawImage(picture, 160 * Math.min(11, Math.floor((middle - 60 * minute) / 5)), 0, 160, 100, x(i * seconds), 0, wide, high);
     }
@@ -104,7 +107,7 @@ function filmLine(d, cut, say) {
     const tall = wave.clientHeight, step = 3, color = getComputedStyle(box);
     const [on, off] = ["--cyan", "--edge"].map((name) => color.getPropertyValue(name).trim());
     for (let px = 0; px < w; px += step) {
-      const a = at(px), b = at(px + step), minute = Math.floor(a / 60), known = a < total && recorded(a) ? sounds(minute) : null;
+      const a = at(px), b = at(px + step), minute = Math.floor(a / 60), known = a >= 0 && a < total && recorded(a) ? sounds(minute) : null;
       if (!known) continue;
       let loud = 0;
       for (let i = Math.floor((a - 60 * minute) * 10); i <= (b - 60 * minute) * 10 && i < known.loud.length; i++) loud = Math.max(loud, known.loud[i]);
@@ -113,14 +116,14 @@ function filmLine(d, cut, say) {
       c.fillRect(px, (tall - h) / 2, step - 1, h);
     }
     // the ruler: as many times as there is room for
-    const every = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600].find((s) => s / span() * w > 64) || 7200, times = [];
-    for (let s = Math.ceil(view.from / every) * every; s <= view.to; s += every) {
+    const every = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600].find((s) => s / span() * room() > 64) || 7200, times = [];
+    for (let s = Math.ceil(first / every) * every; s <= last; s += every) {
       const tick = el("span", {}, every < 1 ? tenths(s) : clock(s));
       tick.style.left = x(s) + "px";
       times.push(tick);
     }
     for (const s of marks) {
-      if (s < view.from || s > view.to) continue;
+      if (s < first || s > last) continue;
       const tick = el("i", {class: "mark"});
       tick.style.left = x(s) + "px";
       times.push(tick);
@@ -172,7 +175,7 @@ function filmLine(d, cut, say) {
   let pinch = null;
 
   function sticks(s) {  // to the playhead, to a mark and to the ends
-    const near = 7 / width() * span();
+    const near = 7 / room() * span();
     const best = [head, ...marks, 0, total].filter((m) => Math.abs(m - s) < near).sort((a, b) => Math.abs(a - s) - Math.abs(b - s))[0];
     return best ?? s;
   }
@@ -236,8 +239,8 @@ function filmLine(d, cut, say) {
     if (held && Math.abs(px - held.px) > 2) held.went = true;
     fingers.set(event.pointerId, px);
     if (pinch && fingers.size === 2) {
-      const [a, b] = [...fingers.values()].sort((p, q) => p - q), w = width(), per = (pinch.b - pinch.a) / Math.max(20, b - a);
-      return look(pinch.a - a * per, pinch.a + (w - a) * per);
+      const [a, b] = [...fingers.values()].sort((p, q) => p - q), per = (pinch.b - pinch.a) / Math.max(20, b - a), from_ = pinch.a - (a - RIM) * per;
+      return look(from_, from_ + room() * per);
     }
     if (held) { held.px = px; moved(px); }
   });
@@ -253,7 +256,7 @@ function filmLine(d, cut, say) {
   main.addEventListener("wheel", (event) => {
     const across = event.shiftKey ? event.deltaY : Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : 0;
     if (event.ctrlKey || event.metaKey || event.altKey) zoom(Math.exp(Math.max(-0.5, Math.min(0.5, event.deltaY * 0.004))), at(event.clientX - main.getBoundingClientRect().left));
-    else if (across && span() < total) look(view.from + across / width() * span(), view.to + across / width() * span());
+    else if (across && span() < total) look(view.from + across / room() * span(), view.to + across / room() * span());
     else return;
     event.preventDefault();
   }, {passive: false});
@@ -379,6 +382,8 @@ async function editorPage(alive, source, name, query) {
     after();
   };
 
+  const button = (picture, label, act, text) => el("button", {type: "button", class: "tool", title: label, "aria-label": label, onclick: act}, icon(picture), text ? el("span", {}, text) : null);
+
   // *** what is seen ***
 
   const board = new Board(d, (what, value) => {
@@ -398,7 +403,8 @@ async function editorPage(alive, source, name, query) {
       if (line.paused && what === "let go") { line.paused = false; board.play(); }
       line.paused = false;
     }
-  });
+  }, el("span", {}, button("minus", "Show more of the drive (-)", () => line.zoom(1.7)), button("plus", "Look closer (+)", () => line.zoom(1 / 1.7)), button("full", "Show the chosen part", () => line.fit()),
+    button("film", "Show the whole drive", () => line.look(0, total))));
   let soon = null;
   const seekSoon = (s) => { if (!soon) soon = setTimeout(() => { soon = null; if (!gone) board.seek(position); }, 90); };
 
@@ -441,7 +447,6 @@ async function editorPage(alive, source, name, query) {
     board.play();
   }
 
-  const button = (picture, label, act, text) => el("button", {type: "button", class: "tool", title: label, "aria-label": label, onclick: act}, icon(picture), text ? el("span", {}, text) : null);
   const play = button("play", "Play", toggle), time = el("output", {class: "at"}, tenths(position));
   const muting = button("mute", "Mute a part, or unmute it (M)", () => {
     const at_ = cut.muted.findIndex(([a, b]) => position >= a && position < b);
@@ -461,9 +466,8 @@ async function editorPage(alive, source, name, query) {
   const bench = el("div", {class: "transport"},
     el("div", {}, button("rewind", "To the start of the video", () => go(cut.start)), play, button("back", "One picture back (,)", () => { board.pause(); go(position - FRAME); }), time,
       button("next", "One picture on (.)", () => { board.pause(); go(position + FRAME); })),
-    el("div", {}, button("from", "Start here (I)", setIn, "Start here"), button("to", "End here (O)", setOut, "End here"), muting),
-    el("div", {}, undo, redo, button("minus", "Show more of the drive", () => line.zoom(1.7)), button("plus", "Look closer", () => line.zoom(1 / 1.7)), button("full", "Show the chosen part", () => line.fit()),
-      button("film", "Show the whole drive", () => line.look(0, total))));
+    el("div", {}, undo, redo));
+  const tools = el("div", {class: "transport"}, el("div", {}, button("from", "Start here (I)", setIn, "Start here"), button("to", "End here (O)", setOut, "End here"), muting));
 
   const field = (label, act) => {
     const input = el("input", {type: "text", inputmode: "decimal", autocomplete: "off", "aria-label": label, onchange: () => { const s = readTime(input.value); if (s !== null) act(s); changed(); }, onfocus: () => input.select()});
@@ -492,7 +496,7 @@ async function editorPage(alive, source, name, query) {
     result.view.box.remove();
     result = null;
     progress.hidden = true;
-    board.box.hidden = false;
+    board.box.hidden = bench.hidden = false;
     modes.forEach((m, i) => m.setAttribute("aria-pressed", String(!i)));
     tell(board.seek(Math.min(total, at_)));
   }
@@ -501,7 +505,7 @@ async function editorPage(alive, source, name, query) {
     if (result) return;
     board.pause();
     const where = address(), mine = result = {view: cinema(where, {title: "Result", waits: base ? "Your PC is making this part" : "Making this part of the video"})};
-    board.box.hidden = true;
+    board.box.hidden = bench.hidden = true;
     picture.append(mine.view.box);
     modes.forEach((m, i) => m.setAttribute("aria-pressed", String(Boolean(i))));
     mine.view.open(where, cut.start);
@@ -590,6 +594,7 @@ async function editorPage(alive, source, name, query) {
   const same = (x) => JSON.stringify({...fits(recipeOf(x)), sound: true}) === JSON.stringify({...recipeOf(f), sound: true});  // the sound is chosen below
   function known() {
     const mine = whole.find((x) => x.id === format), as_ = mine && same(mine);
+    const before = picks.scrollLeft, here_ = picks.contains(document.activeElement);
     fill(picks, whole.map((x) => el("button", {type: "button", class: "pick", "aria-pressed": String(x.id === format), onclick: () => {
       format = x.id;
       Object.assign(f, fits(recipeOf(x)));
@@ -598,6 +603,12 @@ async function editorPage(alive, source, name, query) {
       changed();
     }}, sketch(fits(recipeOf(x))), el("span", {}, x.name, x.id === format && !as_ ? el("small", {}, "changed") : el("small", {}, x.width + " × " + x.height)))),
     el("a", {class: "pick", href: "#/formats/new"}, el("span", {class: "sketch"}, icon("plus")), el("span", {}, "New format")));
+    picks.scrollLeft = before;
+    if (here_) picks.querySelector("[aria-pressed=true]")?.focus({preventScroll: true});
+    requestAnimationFrame(() => {  // on a phone the row is wider than the screen
+      const on = picks.querySelector("[aria-pressed=true]")?.getBoundingClientRect(), all = picks.getBoundingClientRect();
+      if (on && all.width) picks.scrollLeft += Math.max(0, on.right + 40 - all.right) - Math.max(0, all.left + 40 - on.left);
+    });
     fill(more, as_ ? null : [el("button", {type: "button", onclick: async () => {
       const called = await question({title: "Save as a format", text: "It can then be chosen wherever a video plays.", action: "Save", value: mine ? mine.name + " 2" : "My format"});
       if (!called) return;
@@ -622,7 +633,7 @@ async function editorPage(alive, source, name, query) {
 
   // *** the sound ***
 
-  const sound = el("div", {});
+  const sound = el("div", {class: "sound"});
   function sounds_() {
     const none = told && !told.hasSound;
     fill(sound, el("div", {class: "choices"}, [[true, "sound", "With sound"], [false, "mute", "Without"]].map(([on, picture_, text]) =>
@@ -684,7 +695,7 @@ async function editorPage(alive, source, name, query) {
     el("p", {class: "soft"}, [d.title, dated(d.time || d.added), source === "archive" ? "archive" : null].filter(Boolean).join(", "))))),
   el("div", {class: "bench editor"}, el("div", {class: "showing"},
     el("div", {class: "between"}, el("div", {class: "segments", role: "group", "aria-label": "What is shown"}, modes), said), picture, progress, bench, line.box,
-    el("div", {class: "trim"}, el("label", {}, "Start", starts), el("label", {}, "End", ends), el("p", {}, "Length", lasts))),
+    el("div", {class: "under"}, tools, el("div", {class: "trim"}, el("label", {}, "Start", starts), el("label", {}, "End", ends), el("p", {}, "Length", lasts)))),
   el("div", {class: "editing"}, el("section", {class: "panel"}, el("h2", {}, "Format"), picks, more, parts.front, el("details", {class: "fold"}, el("summary", {}, "Size, quality and codec"), parts.rest)),
     panel("Sound", sound), form)));
   if (total <= 300) line.look(0, total);

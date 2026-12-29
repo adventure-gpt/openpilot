@@ -19,7 +19,7 @@ except ImportError:  # on the server box
   import store  # ty: ignore[import-not-found]
 
 DRIVE, QUIET_DRIVE = "00000001--aaaaaaaaaa", "00000002--bbbbbbbbbb"
-FFMPEG = shutil.which("ffmpeg")
+FFMPEG = made.complete()
 SMALL = {"width": 320, "height": 200, "quality": 26}
 
 
@@ -82,7 +82,7 @@ class TestRecipes(unittest.TestCase):
             self.assertEqual(sum(t[3] * t[4] for t in found), width * height)
 
 
-@unittest.skipUnless(FFMPEG, "no ffmpeg")
+@unittest.skipUnless(FFMPEG, "no complete ffmpeg")
 class CutTest(unittest.TestCase):
   """A drive of two whole minutes and 12 seconds."""
 
@@ -301,7 +301,7 @@ class TestCut(CutTest):
     self.assertEqual([self.cutter.place(one, n).is_file() for n in range(len(one.pieces))], [False] * 5 + [True] * 3)
 
 
-@unittest.skipUnless(FFMPEG, "no ffmpeg")
+@unittest.skipUnless(FFMPEG, "no complete ffmpeg")
 class TestFromTheOriginals(unittest.TestCase):
   def test_a_large_picture_is_made_from_the_original(self):
     with tempfile.TemporaryDirectory(**({"ignore_cleanup_errors": True} if sys.version_info >= (3, 10) else {})) as folder:

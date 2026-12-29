@@ -289,14 +289,14 @@ class Shares:
   def make(self, name: str, share: dict, stop: threading.Event) -> bool:
     """Whether there is something left to do later."""
     left = False
+    self.poster(name, share)  # first: apps that show a preview of a link ask for it right away
     if share["source"] == "archive":
       if not share.get("ready"):
         left = self.ask_pc(name, share)
     else:
       for n in range(len(share["videos"])):
         left = self.cook(name, share, n, stop) or left
-    self.poster(name, share)
-    return left
+    return left or not (self.folder / name / "poster.jpg").is_file()
 
   def ask_pc(self, name: str, share: dict) -> bool:
     ready = True
@@ -372,15 +372,20 @@ class Shares:
 
   # *** watching ***
 
-  def away(self, share: dict) -> str:
-    """Empty, or why it can't be watched at the moment, in words for whoever has the link."""
-    if share["source"] != "archive":
-      return ""
-    try:
-      self.desktop.json(self.there(share, 0, "state.json"))
-    except Refused as e:
-      return "" if e.status == 409 else str(unnamed(e))
-    return ""
+  def standing(self, name: str, share: dict) -> tuple:
+    """Why it can't be watched at the moment, in words for whoever has the link, or nothing; and how far each video is. Only a finished one can be saved,
+    and the PC goes on with it while somebody who may save it has the page open."""
+    videos = [{k: v[k] for k in ("name", "width", "height", "fps", "codec", "made", "of", "size")} for v in self.told(name, share)["videos"]]
+    if share["source"] == "archive":
+      for n, video in enumerate(videos):
+        try:
+          said = self.desktop.json(self.there(share, n, "state.json") + ("?make=1" if share["download"] else ""))
+          video.update({k: said[k] for k in ("made", "of", "size")})
+        except Refused as e:
+          if e.status != 409:
+            return str(unnamed(e)), videos
+          video.update(made=0)
+    return "", videos
 
   def watched(self, name: str, share: dict, n: int) -> Watched:
     if not 0 <= n < len(share["videos"]):

@@ -679,10 +679,9 @@ class Handler(BaseHTTPRequestHandler):
   def shared(self, name: str, share: dict, what: list, query: dict):
     shares, archive = self.app.shares, share["source"] == "archive"
     if what == ["about.json"]:
-      told = shares.told(name, share)
+      away, videos = shares.standing(name, share)
       return self.json({"locked": False, "title": share["title"], "seconds": share["seconds"], "sound": share["sound"], "download": share["download"],
-                        "expires": share["expires"], "now": now(), "away": shares.away(share),
-                        "videos": [{k: v[k] for k in ("name", "width", "height", "fps", "codec", "made", "of", "size")} for v in told["videos"]]})
+                        "expires": share["expires"], "now": now(), "away": away, "videos": videos})
     if what == ["poster.jpg"]:
       return self.send_file(shares.folder / name / "poster.jpg", "image/jpeg", cache="no-store")
     if len(what) != 2 or not re.fullmatch(r"\d", what[0], re.ASCII) or int(what[0]) >= len(share["videos"]):

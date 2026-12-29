@@ -62,7 +62,7 @@ class Feed {
   manifest(quality, still, say) {
     const mine = this.turn;
     return patiently(async () => {
-      const {ok, status, answer} = await reach(this.address(quality, "json"));
+      const {ok, status, answer} = await reach(this.address(quality, "json"), undefined, this.patience);
       if (!ok) throw refusal(status, answer);
       return answer;
     }, still || (() => mine === this.turn), say || ((text) => { if (mine === this.turn) this.say(this, "busy", text); }));
@@ -179,7 +179,8 @@ class Feed {
       const here_ = stream.pieces.findLast?.((p) => p[0] <= t + 0.01);
       if (v.paused && here_ && name === "hd" && taken[Math.round(here_[0])] === "sd" && t - here_[0] < 5.9) from = t;  // nobody has seen it yet: take the better one
       if (from - t >= limit) return;
-      const piece = stream.pieces.find((p) => p[0] + p[1] > from + 0.06);
+      // where this camera has nothing more, its last piece opens the video: a video that ends before it began is broken for good
+      const piece = stream.pieces.find((p) => p[0] + p[1] > from + 0.06) || (header === null ? stream.pieces[stream.pieces.length - 1] : null);
       if (!piece) {
         if (!ended && media.readyState === "open" && !buffer.updating) { ended = true; try { media.endOfStream(); } catch (error) { /* it is being filled again */ } }
         return;
@@ -444,6 +445,6 @@ function cinema(base, {title, poster, waits, keys} = {}) {
   const everywhere = (event) => { if (!document.activeElement?.matches("input, select, textarea, button, a, summary, [role=slider]") && key(event)) event.preventDefault(); };
   if (keys) document.addEventListener("keydown", everywhere);
   if (title && "mediaSession" in navigator && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({title, artist: "WhiskersCloud"});
-  return {box, open, go, pause: () => { if (wants) toggle(); }, get feed() { return feed; }, get playing() { return wants; },
+  return {box, open, go, set poster(address) { poster = address; if (feed) feed.video.poster = address; }, pause: () => { if (wants) toggle(); }, get feed() { return feed; }, get playing() { return wants; },
     stop: () => { document.removeEventListener("keydown", everywhere); feed?.stop(); }};
 }
