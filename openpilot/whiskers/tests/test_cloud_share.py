@@ -695,7 +695,6 @@ class TestLinks(Doors):
     self.owner(f"/wave/{DRIVE}/7.json", right=404)
 
 
-@unittest.skipIf(archive_service is None or FFMPEG is None, "the PC's service needs a newer Python, and ffmpeg")
 class TestCamerasOfALink(Doors):
   """An arrangement that isn't made yet is watched camera by camera."""
   PIP = {"width": 480, "height": 300, "layout": "pip", "cameras": ["road", "cabin"]}
@@ -752,6 +751,7 @@ class TestCamerasOfALink(Doors):
     self.assertEqual(self.numbers(self.shares.folder / share["id"] / "poster.jpg"), [("road", 80)])
 
 
+@unittest.skipIf(archive_service is None or FFMPEG is None, "the PC's service needs a newer Python, and ffmpeg")
 class TestArchiveLinks(Doors):
   """A drive that is only on the operator's PC, with the service that really runs there."""
 
