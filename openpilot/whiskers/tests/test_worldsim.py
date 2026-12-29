@@ -374,6 +374,15 @@ class TestClosedLoop(unittest.TestCase):
       worse[0]["verdict"] = "fail"
       (Path(other) / "results.json").write_text(json.dumps({"runs": worse}))
       self.assertIn("0 got better, 1 got worse", report.compare(self.folder, Path(other)))
+    with tempfile.TemporaryDirectory() as whole:  # a suite that two computers shared
+      for k in (0, 1):
+        share = Path(whole) / f"share-{k}"
+        share.mkdir()
+        (share / "results.json").write_text(json.dumps({"runs": list(self.results.values())[k::2]}))
+      self.assertEqual(len(report.load(Path(whole))), len(self.results))
+      self.assertIn("0 got better, 0 got worse", report.compare(self.folder, Path(whole)))
+      traces = [r["trace"] for r in report.load(Path(whole)) if r.get("trace")]
+      self.assertTrue(traces and all(t.startswith("share-") for t in traces), traces)
 
 
 def write_log(path: Path, seconds: float, stop_at: float) -> None:

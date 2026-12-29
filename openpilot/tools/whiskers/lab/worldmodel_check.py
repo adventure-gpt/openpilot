@@ -103,8 +103,9 @@ def unpack_as_needed(blocks: torch.nn.Module) -> int:
 class WorldModel:
   """comma's world model and its picture coder, on the GPU. Loading takes a few minutes the first time."""
 
-  def __init__(self, folder: Path | None = None, compiled: bool = True):
-    """folder: with the model's torchpackage, encoder.pt2 and decoder.pt2. Without it they are downloaded, 4 GB."""
+  def __init__(self, folder: Path | None = None, compiled: bool | None = None):
+    """folder: with the model's torchpackage, encoder.pt2 and decoder.pt2. Without it they are downloaded, 4 GB.
+    compiled: tuned to the card first. By default where the card calculates with the packed weights itself."""
     if folder is None:
       from huggingface_hub import hf_hub_download
       folder = LAB / "worldmodel"
@@ -124,7 +125,7 @@ class WorldModel:
     del state
     self.unpacks = torch.cuda.get_device_capability() < (10, 0) and unpack_as_needed(model.blocks)
     print(f"loaded {sum(x.numel() for x in model.parameters()) / 1e9:.2f}B parameters, {torch.cuda.memory_allocated() / 1e9:.1f} GB")
-    if compiled:
+    if compiled if compiled is not None else not self.unpacks:
       model.compile_for_inference()  # minutes, and then every picture is faster
     else:
       for block in model.blocks:

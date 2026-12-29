@@ -48,15 +48,20 @@ def curves(trace: Path) -> dict:
 
 
 def load(folder: Path) -> list[dict]:
-  """The results in a folder, in the order they were asked for."""
+  """The results in a folder, in the order they were asked for. Of a suite that several computers shared: the folder with their folders in it."""
   whole = folder / "results.json"
   if whole.is_file():
     return json.loads(whole.read_text(encoding="utf-8"))["runs"]
+  shares = sorted(p.parent for p in folder.glob("*/results.json"))
+  if shares:
+    return [r | {k: f"{share.name}/{r[k]}" for k in ("video", "trace") if r.get(k)} for share in shares for r in load(share)]
   return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("*.json"))]
 
 
 def write(folder: Path) -> Path:
   runs = load(folder)
+  if not runs:
+    raise ValueError(f"no results in {folder}")
   total, e = summary(runs), html.escape
   data, parts = {}, []
   rows = []

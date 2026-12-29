@@ -11,7 +11,7 @@ from openpilot.tools.whiskers.worldsim.space import Pose
 
 DT = 0.01
 CAMERA_AHEAD = 1.6         # m from the rear axle, which follows the steering, to the camera
-# The steering's answer on Bryan's own engaged drives of 2026-12-28 (whiskerspilot-latfix, LANE-GUARD.md): 0.39 s from picture to wheel, of which 0.05 s
+# The steering's answer on the operator's own engaged drives of 2026-12-28 (whiskerspilot-latfix, LANE-GUARD.md): 0.39 s from picture to wheel, of which 0.05 s
 # are the picture's way through the model here, then a lag, and 5% less than asked
 STEER_DELAY, STEER_LAG, STEER_GAIN = 0.34, 0.12, 0.95
 MOST_SIDE_ACCEL = 2.96     # m/s^2 at full torque, opendbc's value for this car

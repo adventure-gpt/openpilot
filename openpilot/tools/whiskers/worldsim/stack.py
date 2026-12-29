@@ -6,7 +6,6 @@ by running this in its checkout. Because the steps wait for each other, a busy c
 from __future__ import annotations
 
 import math
-import os
 from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -299,9 +298,3 @@ def write_setting(params: Params, key: str, value: Any) -> None:
     except Exception:
       continue
   raise SystemExit(f"{key} doesn't take {value!r} (now {now!r})")
-
-
-def one_thread() -> None:
-  """Before numpy and the model load: a run is one of several, and shares the computer."""
-  for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
-    os.environ.setdefault(name, "1")

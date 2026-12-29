@@ -12,18 +12,21 @@
   events                                    scenarios from what happened on the drives, by the pipeline's list
   check                                     how near the simulator comes to what the car really did
   show FILE.npz                             one run in rows
+  report FOLDER                             the page again, also of a suite that several computers shared
   compare A B                               two folders of results, for instance of two branches
+
+Everything runs in openpilot's own environment on Linux. list, show, report and compare also work elsewhere with just Python and numpy.
 """
 from __future__ import annotations
 
-from openpilot.tools.whiskers.worldsim.stack import one_thread
+import os
 
-one_thread()
+for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS"):  # before numpy is loaded: a run is one of several, and shares the computer
+  os.environ.setdefault(name, "1")
 
 import argparse
 import itertools
 import json
-import os
 import sys
 import time
 from dataclasses import replace
