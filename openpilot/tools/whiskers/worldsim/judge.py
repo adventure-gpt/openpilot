@@ -80,6 +80,8 @@ class Row:
   row: int = -1
   driver_brakes: float = 0.0   # how sure the model is that a driver would brake within 6 s...
   driver_steers: float = 0.0   # ...and take the wheel
+  sign: float = math.inf       # m to the line of the next stop that the version's sign camera tells...
+  sign_says: str = ""          # ...and what to do there
 
 
 @dataclass
@@ -191,7 +193,8 @@ def judge(scenario: Scenario, rows: list[Row], events: list[Event], lines: list[
     if turned and missed:
       doubts.append(f"{missed[0]}, but the driver turned off there")
     elif drawn and stops[-1]["result"] in MISSED:
-      doubts.append(f"{missed[0]}, but driving models don't take a drawn one for real and the map didn't have it")
+      nor = ", the sign camera never saw it" if line.get("looked") else ""
+      doubts.append(f"{missed[0]}, but driving models don't take a drawn one for real{nor} and the map didn't have it")
     else:
       why += missed
   m["stops"] = stops

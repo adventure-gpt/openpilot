@@ -215,7 +215,7 @@ def stop_line(width: float = 3.4) -> Body:
 
 @lru_cache(maxsize=8)
 def traffic_light(state: str = "red", post_right: float = 5.4) -> Body:
-  """Hangs over the lane from an arm, as at most US junctions."""
+  """Hangs over the lane from an arm, as at most US junctions. A housing of the usual size, 107 x 38 cm, without a plate behind it."""
   low, half = 5.1, 0.19
 
   def plate(along, left, right, top, bottom, color):
@@ -223,8 +223,8 @@ def traffic_light(state: str = "red", post_right: float = 5.4) -> Body:
 
   faces = [plate(0.1, -0.4, post_right, low + 0.62, low + 0.5, (120, 122, 120)),
            plate(0.12, post_right - 0.1, post_right + 0.1, low + 0.8, 0.0, (118, 120, 118)),
-           plate(0.0, -half - 0.12, half + 0.12, low + 1.18, low - 0.12, (24, 24, 26)),
-           plate(-0.02, -half, half, low + 1.07, low, (44, 44, 40))]
+           plate(0.0, -half, half, low + 1.07, low, (24, 24, 26)),
+           plate(-0.02, -half + 0.02, half - 0.02, low + 1.05, low + 0.02, (44, 44, 40))]
   lamps = (("red", 0.89, (255, 46, 38), (60, 20, 20)), ("yellow", 0.535, (255, 196, 44), (60, 48, 18)), ("green", 0.18, (60, 255, 170), (18, 52, 40)))
   for name, up, on, off in lamps:
     ring = np.array([(-0.04, 0.15 * math.cos(a), low + up + 0.15 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 13)[:-1][::-1]])

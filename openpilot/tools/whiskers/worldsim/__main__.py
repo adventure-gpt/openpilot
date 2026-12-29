@@ -45,6 +45,9 @@ def _runs(p: argparse.ArgumentParser, one: bool = False) -> None:
   p.add_argument("--model", default="auto", help="auto: the route model while a route is on, as in the car, and the standard one otherwise. " +
                  "Or always one: stock, knav, knav-steer, knav-memory, a path to an ONNX file, or perfect: perfect sight without pictures")
   p.add_argument("--route", action=argparse.BooleanOptionalAction, default=None, help="whether a route is on. Without this only where a drive had one")
+  p.add_argument("--sign-network", metavar="FILE",
+                 help="another network for the sign camera, if the version has one. For a recorded drive take one that never saw that drive. " +
+                 "perfect: recognizes every drawn sign and light, for the code that decides")
   p.add_argument("--device", choices=("auto", "cpu"), default="auto", help="auto uses a graphics card if onnxruntime can")
   p.add_argument("--jobs", type=int, default=1, help="how many runs at once")
   p.add_argument("--threads", type=int, default=2, help="processor threads for the driving model, for each run")
@@ -137,7 +140,8 @@ def options_of(args, out: Path):
   if args.world_model is not None:
     from openpilot.tools.whiskers.worldsim.dream import Dreamer
     dream = Dreamer(args.world_model)
-  return Options(data=args.data, cache=HOME / "cache", model=args.model, device=args.device, threads=args.threads, video=args.video, out=out, world_model=dream)
+  return Options(data=args.data, cache=HOME / "cache", model=args.model, device=args.device, threads=args.threads, video=args.video, out=out, world_model=dream,
+                 sign_network=args.sign_network)
 
 
 def go(scenarios: list[sc.Scenario], args, label: str) -> int:

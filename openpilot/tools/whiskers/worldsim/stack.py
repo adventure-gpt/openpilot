@@ -22,6 +22,7 @@ from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.tools.whiskers.worldsim import signs
 from openpilot.whiskers.models import ROUTE_MODELS, STOCK
 
 START = 10**12  # ns, the clock when a run begins
@@ -174,7 +175,7 @@ def constants(settings: dict[str, Any]):
 
 class Stack:
   def __init__(self, model, settings: dict[str, Any] | None = None, personality: str = "standard", delay: float | None = None,
-               right_hand_traffic: bool = True):
+               right_hand_traffic: bool = True, sign_network: Path | str | None = None):
     """model: lab/driver.py's OnnxDriver, or anything with its step(). settings: WhiskersPilot's Params, for this run only (the caller gives the run a
     Params folder of its own, see runner.py)."""
     from openpilot.selfdrive.controls import controlsd
@@ -206,6 +207,7 @@ class Stack:
     self.long_action_t = self.CP.longitudinalActuatorDelay + LONG_SMOOTH_SECONDS + 1.5 * DT_MDL
     self.traffic = (1.0, 0.0) if right_hand_traffic else (0.0, 1.0)
     self.map_sent = -math.inf
+    self.signs = signs.SignCamera(sign_network) if signs.there_is_one() else None
     model.reset()
 
   # messages from the car
@@ -252,7 +254,8 @@ class Stack:
 
   # one picture
 
-  def think(self, images: np.ndarray, senses: Senses) -> Thought:
+  def think(self, images: np.ndarray, senses: Senses, camera: Any = None) -> Thought:
+    """camera: runner.py's Eyes, for the parts that don't look through the driving model's."""
     from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg
     from openpilot.selfdrive.modeld.modeld import get_action_from_model
     from openpilot.selfdrive.modeld.nav_inputs import MAP_SUPPRESSED_DESIRES
@@ -260,6 +263,8 @@ class Stack:
     mail.tick()
     self._car_state(senses)
     self._surroundings(senses)
+    if self.signs is not None:
+      self.signs.deliver(mail)
     v = max(senses.v, 0.0)
     desire = np.zeros(ModelConstants.DESIRE_LEN, dtype=np.float32)
     wanted = int(self.lane_change.desire)
@@ -290,6 +295,8 @@ class Stack:
     mail.put(radar)
     self.planner.update(mail)
     self.planner.publish(mail, mail)
+    if self.signs is not None and camera is not None:
+      self.signs.update(mail, camera)
     plan = mail["longitudinalPlan"]
     return Thought(mail["modelV2"], mail["radarState"], float(plan.aTarget), bool(plan.shouldStop), str(plan.longitudinalPlanSource), bool(plan.fcw), outputs)
 

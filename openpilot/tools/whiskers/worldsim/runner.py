@@ -15,7 +15,7 @@ from typing import Any
 import numpy as np
 
 from openpilot.tools.whiskers.worldsim import judge as j
-from openpilot.tools.whiskers.worldsim import shapes
+from openpilot.tools.whiskers.worldsim import shapes, signs
 from openpilot.tools.whiskers.worldsim.ego import Differences, Ego
 from openpilot.tools.whiskers.worldsim.roads import made
 from openpilot.tools.whiskers.worldsim.scenario import Cast, Scenario, road_pieces
@@ -39,6 +39,7 @@ class Options:
   video: bool = False
   out: Path | None = None
   world_model: Any = None   # dream.py's, to dream the pictures instead
+  sign_network: Path | str | None = None  # for the version's sign camera, instead of its own; or signs.PERFECT
 
 
 @dataclass
@@ -166,27 +167,32 @@ class Scene:
     curves = [{"start": a - s, "end": b - s, "radius": r, "heading": h} for a, b, r, h in self.bends if b > s and a < s + 600]
     return {"onRoute": True, "reach": 1000.0, "stops": sorted(ours, key=lambda x: x["distance"]), "curves": curves}
 
+  def _put(self, body: shapes.Body, pose: Pose, s: float, d: float, yaw: float = 0.0) -> list[shapes.Placed]:
+    x, y = self.track.at(s, d)
+    forward, right, turned = Pose(float(x), float(y), self.track.heading(s) + yaw).seen_from(pose)
+    if not -body.length - 3 < forward < 300:
+      return []
+    down, slope = self.world.ground_at(max(forward, 0.0))
+    return [shapes.Placed(body, forward, right, down, turned, slope)]
+
   def placed(self, pose: Pose, t: float) -> list[shapes.Placed]:
-    out = []
-
-    def put(body, s, d, yaw):
-      x, y = self.track.at(s, d)
-      forward, right, turned = Pose(float(x), float(y), self.track.heading(s) + yaw).seen_from(pose)
-      if -body.length - 3 < forward < 300:
-        down, slope = self.world.ground_at(max(forward, 0.0))
-        out.append(shapes.Placed(body, forward, right, down, turned, slope))
-
+    out = [thing for _, thing in self.posted(pose, t)]
     for c in self.cast:
-      if c.is_line:
+      if c.is_line and c.painted:
         left, right = self.track.lines(c.s)
-        if c.painted:
-          put(shapes.stop_line(round(left + right - 0.3, 1)), c.s, (right - left) / 2, 0.0)
-        if c.kind == "light":
-          put(c.body(t), c.s + 14.0, 0.0, 0.0)
-        elif c.posted:
-          put(c.body(t), c.s + 1.0, right + 2.4, 0.0)
-      else:
-        put(c.body(t), c.s, c.d, c.yaw)
+        out += self._put(shapes.stop_line(round(left + right - 0.3, 1)), pose, c.s, (right - left) / 2)
+      elif not c.is_line:
+        out += self._put(c.body(t), pose, c.s, c.d, c.yaw)
+    return out
+
+  def posted(self, pose: Pose, t: float) -> list[tuple[Cast, shapes.Placed]]:
+    """The stop signs, right of the lane, and the lights, over it behind the junction."""
+    out = []
+    for c in self.cast:
+      if c.kind == "light":
+        out += [(c, thing) for thing in self._put(c.body(t), pose, c.s + 14.0, 0.0)]
+      elif c.is_line and c.posted:
+        out += [(c, thing) for thing in self._put(c.body(t), pose, c.s + 1.0, self.track.lines(c.s)[1] + 2.4)]
     return out
 
   def nearest(self, s: float, d: float, v: float) -> tuple[float, float, str]:
@@ -228,6 +234,22 @@ def model_for(s: Scenario, options: Options) -> str:
   return route_model_for(mode) if route else STOCK
 
 
+@dataclass
+class Eyes:
+  """The car's cameras at one moment."""
+  scene: Scene
+  pose: Pose
+  near: float
+  t: float
+
+  def __call__(self, view: View):
+    return look(self.scene, view, self.pose, self.near, self.t)
+
+  def signs(self) -> list[signs.Drawn]:
+    """The drawn stop signs and lights, for a sign camera that recognizes everything."""
+    return [drawn for c, thing in self.scene.posted(self.pose, self.t) if (drawn := signs.where(c.kind, c.state(self.t), thing)) is not None]
+
+
 def look(scene: Scene, view: View, pose: Pose, near: float, t: float):
   picture = scene.world.look(view, pose, near)
   things = scene.placed(pose, t)
@@ -245,7 +267,7 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
   from openpilot.tools.whiskers.worldsim.stack import SUBSTEPS, Senses, Stack
   began, spent = time.perf_counter(), Counter()
   scene = Scene(scenario, options)
-  stack = Stack(model, dict(scenario.settings), scenario.personality, scene.delay)
+  stack = Stack(model, dict(scenario.settings), scenario.personality, scene.delay, sign_network=options.sign_network)
   route = None
   if getattr(model, "takes_route", False) and scenario.route is not False:
     from openpilot.tools.whiskers.worldsim.route import RouteMap
@@ -283,7 +305,8 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
       near = scene.track.locate(pose.x, pose.y, near)[0]
       picture = images(pose, near, t, v)
       a = time.perf_counter()
-      thought = stack.think(picture, Senses(v, 0.0, curvature, scene.set_speed, engaged=False, bank=scene.bank, route=told(pose, near)))
+      senses = Senses(v, 0.0, curvature, scene.set_speed, engaged=False, bank=scene.bank, route=told(pose, near))
+      thought = stack.think(picture, senses, Eyes(scene, pose, near, t))
       spent["software"] += time.perf_counter() - a
     scene.before(0.0)
     differences = Differences.draw(scenario.disturb, scenario.seed)
@@ -292,6 +315,7 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
     steps = round(scenario.seconds / DT)
     hit = False
     passed: dict[str, tuple[float, float, float]] = {}  # what it came too close to: meters, when, how fast
+    seen_lines: set[str] = set()  # signs and lights that the version's own sign camera found
     beside: dict[str, tuple[float, float]] = {}  # the least room to everything it drove past, in meters, and how fast
     for i in range(steps):
       t = i * DT
@@ -322,7 +346,9 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
       row.command, row.wanted_curvature, row.torque = accel, curvature, torque
       out.rows.append(row)
       senses.v, senses.a, senses.curvature = ego.v, ego.a, ego.curvature
-      thought = stack.think(picture, senses)
+      thought = stack.think(picture, senses, Eyes(scene, pose, s, t))
+      if stack.signs is not None:
+        seen_lines.update(c.name for c in scene.cast if c.is_line and stack.signs.sees(c.kind, c.s - s))
       spent["software"] += time.perf_counter() - a
       for c in scene.cast:
         c.step(DT, t, c.s - s - j.FRONT, scene.width(c.s))
@@ -377,7 +403,8 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
       dream.close()
     if film is not None:
       film.close()
-  to_stop_at = [{"name": c.name, "kind": c.kind, "s": c.s, "only_drawn": not c.on_map,
+  to_stop_at = [{"name": c.name, "kind": c.kind, "s": c.s, "only_drawn": not c.on_map and c.name not in seen_lines,
+                 "looked": stack.signs is not None,
                  "red": _red(c, scenario.seconds + 60) if c.kind == "light" else []} for c in scene.cast if c.is_line]
   if "stops-as-recorded" in scenario.expect and scene.recording is not None:
     to_stop_at += stopped_there(scene.recording, scene.first, scenario.seconds)
@@ -452,7 +479,8 @@ def _row(t, s, d, ego: Ego, stack, thought, scene: Scene, pose: Pose, near: tupl
                bool(one.present), float(one.dRel) if one.present else math.inf, gap, gap_v, name, gap / closing if closing > 0.5 and gap > 0 else 99.0,
                d - j.CAR_WIDTH / 2 + left, right - d - j.CAR_WIDTH / 2, scene.track.lines_known(s), float(np.clip(1 - speeds.min() / max(ego.v, 1.0), 0, 1)),
                str(model.meta.laneChangeState), off[1], off[2], scene.world.traffic(), getattr(scene.world, "j", frame),
-               _soon(model.meta.disengagePredictions.brakeDisengageProbs), _soon(model.meta.disengagePredictions.steerOverrideProbs))
+               _soon(model.meta.disengagePredictions.brakeDisengageProbs), _soon(model.meta.disengagePredictions.steerOverrideProbs),
+               *(stack.signs.nearest() if stack.signs is not None else ()))
 
 
 def _soon(chances) -> float:
@@ -518,7 +546,8 @@ def software(options: Options, s: Scenario) -> dict:
     from openpilot.tools.whiskers.worldsim.stack import model_path
     path = model_path(name) if name != "perfect" else None
     _models[name] = {"model": path.name if path else "perfect sight", "model_sha256": hashlib.sha256(path.read_bytes()).hexdigest()[:12] if path else ""}
-  return _software | _models[name] | {"settings": dict(s.settings)}
+  signs = {"sign_network": Path(options.sign_network).name} if options.sign_network is not None else {}
+  return _software | _models[name] | signs | {"settings": dict(s.settings)}
 
 
 def save(run_: Run, folder: Path) -> None:

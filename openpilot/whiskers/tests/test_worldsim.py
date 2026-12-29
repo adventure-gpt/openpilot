@@ -2,6 +2,7 @@
 
 The driving model itself, its pictures and the recorded drives need hundreds of MB, so those are for `worldsim suite` and `worldsim check`.
 """
+import importlib.util
 import json
 import math
 import re
@@ -20,7 +21,7 @@ from openpilot.selfdrive.navigation.odin import mapbox_to_odin
 from openpilot.tools.whiskers.synthetic_map import straight_frame
 from openpilot.tools.whiskers.worldsim import __main__ as commands
 from openpilot.tools.whiskers.worldsim import judge as j
-from openpilot.tools.whiskers.worldsim import faster, pool, report, runner, seeds, stack
+from openpilot.tools.whiskers.worldsim import faster, pool, report, runner, seeds, signs, stack
 from openpilot.tools.whiskers.worldsim import scenario as sc
 from openpilot.tools.whiskers.worldsim.ego import Differences, Ego
 from openpilot.tools.whiskers.worldsim.perfect import PerfectSight
@@ -32,6 +33,7 @@ from openpilot.tools.whiskers.worldsim.stack import fill, sonata
 from openpilot.tools.whiskers.worldsim.space import CAMERA_HEIGHT, NARROW, Lens, Pose, cv2
 
 DT = 0.05
+HAS_SIGN_CAMERA = importlib.util.find_spec("openpilot.whiskers.signsd") is not None
 DRIVE = "0000000a--0123456789"
 
 
@@ -646,6 +648,51 @@ def write_log(path: Path, seconds: float, stop_at: float) -> None:
       add("modelV2", t + 0.001, lambda m, i=k // 5, t=t: picture(m, i, t))
   out.sort(key=lambda x: x[0])
   path.write_bytes(zstandard.ZstdCompressor().compress(b"".join(b for _, b in out)))
+
+
+class TestSigns(unittest.TestCase):
+  """Stop signs and lights for a version that has a camera for them. Without one there are only the drawn ones to check."""
+  def eyes(self, thing: str, t: float = 0.0):
+    scene = runner.Scene(sc.make(name="sign", things=[thing], speed="30mph"), Options(model="perfect"))
+    return scene, runner.Eyes(scene, scene.start, scene.s0, t)
+
+  def test_boxes_are_where_the_things_are_drawn(self):
+    for thing, tall in (("stop-sign ahead=40", 0.762), ("light ahead=40 state=red", 1.07)):
+      with self.subTest(thing):
+        scene, eyes = self.eyes(thing)
+        (sign,) = eyes.signs()
+        left, top, right, bottom = sign.box
+        away = scene.cast[0].s - scene.s0 + (1.0 if sign.kind == "stop-sign" else 14.0)
+        self.assertAlmostEqual(bottom - top, signs.FOCAL * tall / away, delta=1.0)
+        with_it, scene.cast = eyes(signs.EYE)[0].astype(int), []
+        rows, columns = np.nonzero(abs(with_it - eyes(signs.EYE)[0]) > 12)
+        self.assertLess(abs(rows.min() - top), 3, "the drawn picture begins where the box does")
+        inside = (columns > left - 2) & (columns < right + 2) & (rows < bottom + 2)
+        self.assertGreater(np.count_nonzero(inside & (rows >= top - 2)), 0.6 * (right - left) * (bottom - top))
+
+  def test_a_light_that_changes(self):
+    self.assertEqual([self.eyes("light ahead=60 state=red@0,green@5", t)[1].signs()[0].shows for t in (0.0, 4.9, 5.0)], ["red", "red", "green"])
+
+  def test_only_what_is_in_the_picture(self):
+    self.assertEqual(self.eyes("stop-sign ahead=40 sign=no")[1].signs(), [])
+    self.assertEqual(self.eyes("car ahead=40")[1].signs(), [])
+    self.assertEqual(self.eyes("stop-sign ahead=3")[1].signs(), [], "beside the car")
+
+  def test_a_version_without_a_sign_camera(self):
+    from unittest import mock
+    with mock.patch.object(signs.importlib.util, "find_spec", return_value=None):
+      self.assertFalse(signs.there_is_one())
+
+  @unittest.skipUnless(HAS_SIGN_CAMERA, "this version has no sign camera")
+  def test_stops_where_only_the_camera_knows(self):
+    """The code that decides, with a camera that recognizes everything."""
+    camera = {"WhiskersSignCamera": "1", "WhiskersSeenStops": "2"}
+    scenes = [sc.make(name=thing, things=[thing], speed="30mph", seconds=22, settings=camera)
+              for thing in ("stop-sign ahead=150", "light ahead=150 state=red", "light ahead=150 state=green")]
+    for done, slowest in zip(pool.run_all(scenes, Options(model="perfect", sign_network=signs.PERFECT), say=None), (0.0, 0.0, 28.0), strict=True):
+      with self.subTest(done["name"]):
+        self.assertEqual(done["verdict"], "pass", done["why"])
+        self.assertAlmostEqual(done["metrics"]["slowest_mph"], slowest, delta=2.0)
 
 
 class TestRecordedDrive(unittest.TestCase):

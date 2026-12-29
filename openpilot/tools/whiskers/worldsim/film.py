@@ -76,6 +76,8 @@ class Film:
       write(picture, f"{row.gap_name}: {max(row.gap, 0):.0f} m", (160, SCREEN.height - 22), 0.5, SOFT)
     seen = f"model sees a car at {row.lead_x - j.FRONT:.0f} m ({row.lead_p:.0%})" if row.lead_p > 0.3 else "model sees no car"
     write(picture, seen, (430, SCREEN.height - 22), 0.5, BLUE if row.lead_p > 0.5 else SOFT)
+    if row.sign_says:
+      write(picture, f"sign camera: {row.sign_says}, {row.sign:.0f} m", (430, SCREEN.height - 44), 0.5, BLUE)
     if row.warning:
       write(picture, "BRAKE!", (SCREEN.width // 2 - 70, 90), 1.4, BAD, 3)
 
