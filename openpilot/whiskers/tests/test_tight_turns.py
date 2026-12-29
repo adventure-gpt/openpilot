@@ -227,9 +227,11 @@ class TestNavd(OpenpilotTestCase):
 
   def test_turns_come_closer(self):
     before, done = None, []
+    self.params.put(LIMIT_PARAM, TORQUE_FAULT, block=True)  # what this route's turns were sorted by
     for meters in range(0, int(self.distance[-1]) - 100, 10):
       ni, state = self.at(meters)
-      assert state.steeringAngleLimit == 90 and all(turn.tight == (turn.steeringAngle > 90) == (turn.radius < 27.6) for turn in state.turns)
+      assert state.steeringAngleLimit == TORQUE_FAULT
+      assert all(turn.tight == (turn.steeringAngle > TORQUE_FAULT) == (turn.radius < 27.6) for turn in state.turns)
       nearest = state.turns[0]
       assert [turn.start for turn in state.turns] == sorted(turn.start for turn in state.turns) and nearest.end > 0
       if before is not None and len(before.turns) == len(state.turns):
