@@ -3,10 +3,13 @@
 It looks through the address points of the details files (map_details.py), which are only as complete as OpenStreetMap: many US houses
 are not in it, and businesses aren't searched at all. It forgives abbreviations, a missing street type, city or state, and a letter or
 two. geocode.py calls search(); nothing here uses the network.
+
+Whole roads have no address point at all, and then neither the houses nor the road can be found that way. roads_near() offers the road itself.
 """
 from __future__ import annotations
 
 import difflib
+import math
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +22,8 @@ from openpilot.selfdrive.navigation.tile_sources import media_dir
 MAX_RESULTS = 8
 MAX_STREETS = 300      # of the best matching street names that are looked at
 DIRECTIONS = {'n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'}
+ROADS_WITHIN = 25.0    # km, for a road without a known house
+MAX_ROADS = 2
 COMMON = address.SUFFIXES | DIRECTIONS  # words that don't tell one street from another
 ALIASES = {'jr': 'junior', 'junior': 'jr', 'sr': 'senior', 'senior': 'sr'}
 
@@ -116,6 +121,51 @@ def search_file(db: sqlite3.Connection, asked: address.Asked) -> list[Found]:
       where = ', '.join(x for x in (city, ' '.join(x for x in (state, postcode) if x)) if x)
       found.append(Found(line, where, latitude * md.COORDINATE, longitude * md.COORDINATE, score, why))
   return found
+
+
+def roads_near(query: str, near: tuple[float, float], folder: Path | None = None) -> list[Found]:
+  """Roads by that name around near = (latitude, longitude), closest first: the middle of each. For when no house on them is known."""
+  asked = address.parse(query)
+  typed = set(asked.words)
+  if not typed - COMMON:
+    return []
+  latitude, longitude = near
+  east = math.cos(math.radians(latitude))
+  rows = round(ROADS_WITHIN / 111.2 / md.CELL)
+  columns = round(ROADS_WITHIN / 111.2 / east / md.CELL)
+  best: dict[tuple[str, ...], tuple[float, str, float, float]] = {}
+  for path in md.files_in(folder if folder is not None else media_dir()):
+    try:
+      details = md.MapDetails(path)
+      try:
+        names: dict[int, tuple[str, ...]] = {}  # the roads whose own words were all typed. Other typed words may be the town: nobody can tell here
+        for key, name in details.db.execute("SELECT id, name FROM name WHERE " + " OR ".join(["name LIKE ?"] * len(typed - COMMON)),
+                                            [f"%{word}%" for word in typed - COMMON]):
+          words = address.words(name or '')
+          if set(words) - COMMON and set(words) <= typed:
+            names[key] = tuple(words)
+        if not names:
+          continue
+        found: dict[int, tuple[str, int, int, int]] = {}
+        for row in range(-rows, rows + 1):
+          first = md.cell_of(latitude + row * md.CELL, longitude - columns * md.CELL)
+          for edge, key, a, b, name in details.db.execute(
+              "SELECT edge.id, edge.name, edge.lat, edge.lon, name.name FROM cell JOIN edge ON edge.id = cell.edge JOIN name ON name.id = edge.name " +
+              "WHERE cell BETWEEN ? AND ?", (first, first + 2 * columns)):
+            if key in names:
+              found[edge] = name, key, a, b
+        for edge, (name, key, _, _) in found.items():
+          middle = details._edge(edge).points
+          lon, lat = middle[len(middle) // 2]
+          away = math.hypot((lat - latitude) * 111.2, (lon - longitude) * 111.2 * east)
+          if away < ROADS_WITHIN and (names[key] not in best or away < best[names[key]][0]):
+            best[names[key]] = away, name, float(lat), float(lon)
+      finally:
+        details.close()
+    except Exception:
+      cloudlog.exception(f"offline search: unreadable map details {path.name}")
+  note = f"the map has the road, but no number {asked.number}" if asked.number else ''
+  return [Found(name, '', lat, lon, 0.0, note) for _, name, lat, lon in sorted(best.values())[:MAX_ROADS]]
 
 
 def search(query: str, near: tuple[float, float] | None = None, folder: Path | None = None) -> list[Found]:

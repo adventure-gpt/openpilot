@@ -16,6 +16,8 @@ To end the route while driving, hold the cruise control's **cancel button** on t
 it cancels cruise too. The setting is "Hold Cancel to End the Route" in Settings, Whiskers, Navigation, on by default. Tested with simulated button presses only: the
 recorded drives have none of this button yet.
 
+If nobody knows the house number, but the offline map has a road by that name within 25 km, the search offers the road first and says so. It leads to the middle of the road.
+
 ## Where To? Before You Drive
 
 Settings, Whiskers, Navigation; on by default. When the car is on and hasn't been driven yet, the driving screen is shared:
