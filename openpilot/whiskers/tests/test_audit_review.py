@@ -37,7 +37,7 @@ class TestReview(unittest.TestCase):
   def drive(self, v, other=None, gap=30.0, notes=(), **columns):
     """As full.py writes it: we at v, a car ahead at `other`, gap m ahead at first"""
     n = len(v)
-    c = {name: np.zeros(n) for name in R_NAMES}
+    c: dict[str, np.ndarray] = {name: np.zeros(n) for name in R_NAMES}
     c.update(
       t=100.0 + np.arange(n) * DT,
       v=v,
