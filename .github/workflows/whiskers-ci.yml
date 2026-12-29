@@ -41,7 +41,7 @@ on:
         description: 'WhiskersSim on generated roads: suite, or run "stop sign", or sweep "lead brakes hard" ahead=20,40. Artifacts worldsim-1 to -3'
         default: ''
       worldsim_ref:
-        description: 'the branch whose software drives in WhiskersSim, if not this one'
+        description: 'another branch: its software drives in WhiskersSim and its tests run, with the simulator of this one'
         default: ''
   push:
     branches:
@@ -66,6 +66,11 @@ jobs:
       shards: ${{ steps.lists.outputs.shards }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.worldsim_ref || github.sha }}
+      - name: This branch's simulator on the other branch's software
+        if: inputs.worldsim_ref
+        run: git fetch --depth 1 origin ${{ github.sha }} && git checkout FETCH_HEAD -- openpilot/tools/whiskers/worldsim openpilot/tools/whiskers/lab/driver.py openpilot/whiskers/tests/test_worldsim.py
       - id: lists
         env:
           SIM: ${{ inputs.sim }}
@@ -97,6 +102,11 @@ jobs:
         shard: ${{ fromJSON(needs.build.outputs.shards) }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.worldsim_ref || github.sha }}
+      - name: This branch's simulator on the other branch's software
+        if: inputs.worldsim_ref
+        run: git fetch --depth 1 origin ${{ github.sha }} && git checkout FETCH_HEAD -- openpilot/tools/whiskers/worldsim openpilot/tools/whiskers/lab/driver.py openpilot/whiskers/tests/test_worldsim.py
       - run: ./tools/op.sh setup
       - uses: actions/cache/restore@v5
         with:

@@ -28,6 +28,7 @@ model, planner and steering drive it. Verdicts, films, comparisons of two branch
 - **Results:** of 29 scenarios the version before passes 14, the installed one 17, and 25 when the driving model is swapped for one that sees everything. What still
   crashes: a stopped car at 55 mph, a car ahead that brakes to a stop, a crossing person. In all of them the driving model sees too late, or takes a standing car
   for a moving one. It does that with real pictures as well, when real approaches are played at twice the speed.
+- **A second sensor would prevent the crashes with cars that are left in the 29 scenes:** one that sees 80 m for the stopped car at 55 mph, 40 m for a car ahead that brakes. Simulated with an ideal one.
 - **The sign camera of `whiskerspilot-visionstops` drives along in it.** Known by the camera only, it stops in time up to 35 mph, and crosses at 7 mph from 40 and at 20 from
   45. On real pictures it stops at one light and brings the car to a stop at three signs that were passed without it, 1.4 to 1.6 m too far.
 - **Not possible with it:** drawn stop signs and lights in versions without a sign camera (the driving model ignores them), traffic that reacts, and any claim about safety on the

@@ -188,6 +188,12 @@ class TestTickets(Temporary):
     self.assertEqual(tickets.listing(self.db), [])
     self.assertEqual(tickets.listing(self.db, everything=True)[0]["facts"]["moments"], 3)
 
+  def test_says_who_can_judge_a_fix(self):
+    said = {key: tickets.who_judges({"key": key, "facts": {"replay_can_judge": split[4]}}) for key, split in tickets.SPLIT.items()}
+    self.assertEqual({key for key, words in said.items() if "WhiskersSim" in words}, {"late_brake-car", "following"})
+    self.assertIn("A replay of the drives can", said["rolled_stop"])
+    self.assertIn("Only new drives", said["steer_help"])
+
   def test_one_mild_moment_is_no_ticket_and_a_missed_sign_is(self):
     self.add_drive()
     self.add_moment(severity=1.0, road="straight")
@@ -601,6 +607,7 @@ class TestServer(Temporary):
     for path in ("/../server.py", "/api/ticket?id=99", "/api/moment?id=x", "/clip?id=99", "/api/trial?id=1"):
       self.assertEqual(self.ask("GET", path)[0], 404, path)
     self.assertNotIn(self.dream.key.encode(), self.ask("GET", "/dream.js")[1])
+    self.assertIn("can judge a fix", json.loads(self.ask("GET", f"/api/ticket?id={ticket}")[1])["judged_by"])
 
   def test_other_websites_get_nothing(self):
     self.assertEqual(self.ask("GET", "/api/overview", Host="evil.example")[0], 403)

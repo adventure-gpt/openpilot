@@ -22,7 +22,7 @@ gh workflow run whiskers-ci.yml -R adventure-gpt/openpilot --ref whiskerspilot-w
 gh run download <run> -R adventure-gpt/openpilot -D results && python -m openpilot.tools.whiskers.worldsim report results
 ```
 
-The second line drives **another branch's software** with this simulator, for a before and after. A suite takes GitHub about three minutes once it is built.
+The second line drives **another branch's software** with this simulator, for a before and after. The tests of that run are that branch's too, so `-f tests=test_seen_stops` names one of its own. A suite takes GitHub about three minutes once it is built.
 
 ## What is real and what isn't
 
@@ -58,7 +58,7 @@ verdicts and the same impact speeds, to 1 mph.
 
 `value@time,value@time` is a line through those points, with times from when WhiskersPilot takes over. `when=40` starts it once the car is 40 m away. For the
 road there are `--road curves` or `--road 300:0,200:-250` (meters:radius, left is negative), `--look day|dusk|fog`, `--lanes ours+oncoming`, `--lane-width` and `--shoulder`; for the start
-`--speed`, `--offset` and `--heading`; for the rest `--radar` (the car's radar reports objects), `--route` (navigation is on) and `--no-map`. `--expect` asks for more than not crashing:
+`--speed`, `--offset` and `--heading`; for the rest `--radar 80` (another sensor reports cars up to 80 m away), `--route` (navigation is on) and `--no-map`. `--expect` asks for more than not crashing:
 `keeps-speed`, `changes-lane`, `gentle`, `stops-behind`, `goes-around`, `stops-as-recorded`.
 
 A file of scenarios looks like `openpilot/tools/whiskers/worldsim/suite.toml`; run it with `suite my.toml`.
@@ -70,7 +70,7 @@ A file of scenarios looks like `openpilot/tools/whiskers/worldsim/suite.toml`; r
 | `run ... --without` | the same with nothing added: was it the added car, or does it drive like that there anyway? |
 | `windows` | stretches of your drives without traffic, where something can be put in |
 | `faster` | your real approaches to standing cars at twice the speed: from where the driving model sees them, and for how fast it takes them |
-| `events --write seeds.toml` | scenarios from what happened on your drives, by [the pipeline](PIPELINE.md)'s list |
+| `events --data RECORDINGS --write seeds.toml` | scenarios from what happened on your drives, by [the pipeline](PIPELINE.md)'s list. None at all is an error |
 | `check` | how near the simulator comes to what the car really did |
 | `compare A B` | what got better and worse between two runs of a suite |
 | `show run.npz` | one run in rows: what was asked, seen and done, twice a second |
@@ -84,7 +84,7 @@ If a crash with the car ahead goes away with it, the model saw it too late or mi
 |---|---|
 | pass | everything asked of it held |
 | fail | it hit something, passed it too closely (25 cm; 80 cm for a person, 90 cm for a cyclist), left the lane or the road, or went over a stop line that it should have stopped at |
-| in doubt | the picture left what the simulator can show, or the driving model can't be expected to see what was put in. Counts as neither |
+| in doubt | the picture left what the simulator can show, or the driving model can't be expected to know: it doesn't see what was put in, or the recorded driver turned off there by hand, without a route. Counts as neither |
 | didn't run | an error, such as a graphics driver that gave up. It is tried once more by itself |
 
 For a crash the reason also says when full braking (3.5 m/s²) would have been enough to avoid it, and when the car really braked. Each run also has: the
@@ -94,7 +94,7 @@ comma's controls challenge. A suite has collisions and kilometers per incident, 
 **For other tools** (Dream Drive, the audit): `results.json` in the output folder is `{"schema": "whiskers-sim/1", "summary": {...}, "runs": [...]}`. Each run
 has `name`, `verdict` (`pass`, `fail`, `doubtful`, `broken`), `why`, `metrics`, `events` (`t`, `kind`, `text`), `scenario` (enough to run it again), `software`
 (`commit`, `model`, `model_sha256`, `settings`), `world`, and the file names `trace` and `video`. The exit code is 1 only if something didn't run.
-Dream Drive's replays let other cars drive as they did, so they can't judge following and late braking. Those are what this is for: `events` rebuilds them with
+Dream Drive's replays let other cars drive as they did, so they can't judge following and late braking. [Its guide](DREAM-DRIVE.md#late-braking-for-a-car-and-closing-in-fast) has the commands for those: `events` rebuilds them with
 a car ahead that reacts to nothing but its own recorded speed, so braking earlier or later counts.
 
 ## First results, 2026-12-29
@@ -153,9 +153,28 @@ Its distances can't replace its speed: on the real drives they drift by more tha
 
 **On the real drives:** 143 scenes made by `events` from what happened on three drives. Installed: 90 pass, 9 fail, 44 in doubt. Before: 75, 17 and 51. 17 got better
 and 2 worse. Both that got worse are stops: one stood 39 m too early, the other rolled past the place at 8 mph, 2.7 m beside the recorded path. Nothing was hit.
+Some of those failures may be places where the driver turned off: until 2026-12-29 in the afternoon, staying on the road there counted as leaving it.
+
+With `whiskerspilot-release` at `3df74dab1`, on a processor: of 22 scenes (stops, hard braking and closing in on drives 3 and 7) 13 pass, 1 fails (10 cm over the right line at a stop),
+8 are in doubt, and nothing was hit. Of 8 stretches that WhiskersPilot drove alone, one of them from the drive of 2026-12-29, the simulated car was 0.9 mph and 7 cm off in the median.
 
 **What it has already found:** Stay Between the Lines keeps the car from going around parked cars and cyclists. 126 runs with the setting on and off led to a proposal
 on the branch `whiskerspilot-guardgap`, in its `LANE-GUARD.md`.
+
+**A second sensor would prevent the crashes with cars that are left in the built-in scenes.** The same 29 on
+`whiskerspilot-release-trial` (`00e51290c`) with `whiskerspilot-guardgap` merged in, and a sensor that reports the cars ahead exactly:
+
+| | Without | Sees 40 m | 60 m | 80 m and more |
+|---|---|---|---|---|
+| Stopped car, 55 mph, 170 m ahead | hits at 32 mph | 28 mph | 25 mph | **stops** |
+| Stopped car, 55 mph, 130 m ahead | hits at 32 mph | 26 mph | 22 mph | hits at 18 mph |
+| Car ahead brakes to a stop, 32 m ahead | hits at 8 mph | **stops** | stops | stops |
+| The same, but hard | hits at 23 mph | **stops** | stops | stops |
+
+That is what keeping the car's radar on would be worth (`AEB.md`), and for a car ahead that brakes, 40 m would do: the car's own camera may reach that without any hardware (the setting
+Follow Cars with the Car's Own Camera). The person who crosses and the narrow passes stay as they are. This sensor is ideal: exact, without
+delay, sees through other cars and never reports a bridge. A real one is worse. With it, Trust a Car Two Sensors See changed no verdict in these scenes. It left 1.2 m more room behind the
+car that brakes hard.
 
 **The sign camera of `whiskerspilot-visionstops` (`f659f87aa`) stops by itself, but late.** Set to all signs and lights, on a generated road:
 

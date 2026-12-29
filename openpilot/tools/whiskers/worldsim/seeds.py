@@ -41,11 +41,6 @@ def events(db: Path, kinds: list[str]) -> list[dict]:
   return [dict(zip(("drive", "minute", "second", "length", "kind", "severity", "facts"), r, strict=True)) for r in rows]
 
 
-def driver_steered(rec: Recording, first: int, last: int) -> bool:
-  r = rec.rows
-  return bool(((r["steer_pressed"][first:last] > 0) | (r["lat_on"][first:last] == 0)).mean() > 0.05)
-
-
 def replay(e: dict, available: dict[str, list[int]], rec: Recording | None = None) -> Scenario | None:
   at = e["minute"] * 60 + e["second"] - BEFORE
   if e["kind"] not in REPLAYED or (e["severity"] or 0) < REPLAYED[e["kind"]] or at < EARLIEST or int(at // 60) not in available.get(e["drive"], []):
@@ -58,7 +53,7 @@ def replay(e: dict, available: dict[str, list[int]], rec: Recording | None = Non
   if e["kind"] in ("stop", "rolling_stop") and rec is not None:
     # whoever steered: how it stops is the question, and a driver who turned off there must not end the run
     start = rec.index_at(int(at // 60), at % 60)
-    wheel = "recorded" if driver_steered(rec, start, start + round((BEFORE + length + AFTER) * FPS)) else "model"
+    wheel = "recorded" if rec.driver_steered(start, start + round((BEFORE + length + AFTER) * FPS)) else "model"
   return make(name=f"{e['kind'].replace('_', ' ')} {e['drive'][:8]} {e['minute']}:{e['second']:04.1f}", drive=e["drive"][:8], at=at, wheel=wheel,
               seconds=round(BEFORE + length + AFTER), things=things, expect=EXPECTED.get(e["kind"], []))
 
@@ -104,8 +99,12 @@ def main(db: Path, data: Path, kinds: list[str], write: Path | None, cache: Path
   if not Path(db).is_file():
     raise SystemExit(f"no list of events at {db}. The pipeline makes it")
   available, out, recordings = drives_in(data), [], {}
-  for e in events(db, kinds):
+  if not available:
+    raise SystemExit(f"no recordings with video in {data}. Say where they are with --data")
+  known, missing = events(db, kinds), 0
+  for e in known:
     if e["minute"] not in available.get(e["drive"], []):
+      missing += 1
       continue
     minutes = [m for m in (e["minute"] - 1, e["minute"], e["minute"] + 1) if m in available[e["drive"]]]
     key = (e["drive"], *minutes)
@@ -117,6 +116,10 @@ def main(db: Path, data: Path, kinds: list[str], write: Path | None, cache: Path
   for s in out:
     speed = f"{s.speed / MPH:.0f} mph" if s.speed else ""
     print(f"{s.name:52} {speed} {'; '.join(t.text() for t in s.things)[:90]}")
+  if missing:
+    print(f"{missing} of {len(known)} events left out: their minutes have no video in {data}")
+  if not out:
+    raise SystemExit("no scenarios. An empty suite would pass anything, so none is written")
   if write is not None:
     write.write_text("# Made by `worldsim events`. It names your drives: keep it private.\n\n" + "\n\n".join(text(s) for s in out) + "\n", encoding="utf-8")
     print(f"{len(out)} scenarios in {write}")

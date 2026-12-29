@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
+from openpilot.tools.whiskers.worldsim.judge import TURNED_OFF
 from openpilot.tools.whiskers.worldsim.roads import LANE, Track, even
 from openpilot.tools.whiskers.worldsim.shapes import Light
 from openpilot.tools.whiskers.worldsim.space import CAMERA_HEIGHT, NARROW, Lens, Planes, Pose, View, to_rgb
@@ -22,6 +23,7 @@ from openpilot.whiskers.models import KNAV
 
 FPS = 20
 CAMERA_AHEAD = 1.6      # m from the rear axle, which follows the steering, to the camera
+TURN_NEAR = 20.0        # m before and after a place, in which a driver may have turned off there
 BIN = 2.0               # m, of the road's height
 SURE = 0.4              # of a lane line
 LINE_WIDTHS = (2.6, 4.6)
@@ -273,6 +275,14 @@ class Recording:
     if not len(here):
       raise ValueError(f"{self.drive} has no minute {minute}")
     return int(here[min(int(np.searchsorted(self.rows["frame"][here], second * FPS)), len(here) - 1)])
+
+  def driver_steered(self, first: int, last: int) -> bool:
+    return bool(((self.rows["steer_pressed"][first:last] > 0) | (self.rows["lat_on"][first:last] == 0)).mean() > 0.05)
+
+  def driver_turned_off(self, s: float) -> bool:
+    """Whether the driver turned into another road or a driveway about here, s along the recorded path. The driving model can't know that."""
+    first, last = np.searchsorted(self.s, (s - TURN_NEAR, s + TURN_NEAR))
+    return bool(last - first > 1 and np.degrees(np.ptp(self.yaw[first:last])) > TURNED_OFF and self.driver_steered(first, last))
 
   def map_at(self, row: int, further: float) -> dict | None:
     """The map's word for this road when the car was there, for a car that is `further` on: whiskersMapInfo, whose distances are from the car."""

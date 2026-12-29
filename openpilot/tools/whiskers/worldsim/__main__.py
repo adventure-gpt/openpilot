@@ -55,7 +55,8 @@ def _runs(p: argparse.ArgumentParser, one: bool = False) -> None:
   p.add_argument("--set", action="append", default=[], metavar="Setting=1", help="a WhiskersPilot setting for these runs")
   p.add_argument("--disturb", type=float, help="how much this car differs from the usual one: 1 is the spread seen between cars")
   p.add_argument("--seeds", type=int, default=1, help="how many differently disturbed cars")
-  p.add_argument("--radar", action="store_true", default=None, help="the car's radar reports objects")
+  p.add_argument("--radar", nargs="?", type=float, const=sc.RADAR, metavar="METERS",
+                 help="the car's radar, or its own camera, reports cars up to this far away, exactly (150 if you don't say)")
   p.add_argument("--no-map", dest="map", action="store_false", default=None, help="without a map of the road, as where none was downloaded")
   p.add_argument("--share", metavar="1/3", help="only the first third of the scenarios, for several computers")
   p.add_argument("--world-model", type=Path, metavar="FOLDER", help="dream the pictures with comma's world model (see the guide)")

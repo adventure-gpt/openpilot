@@ -56,8 +56,25 @@ It says "can't tell" when
 
 A branch that changes compiled code or a driving model is refused: that needs a build.
 
-**What a replay can't know.** Other cars drive as they did, so following and gaps aren't tested. Pictures are shifted as if the road were flat, good for a meter or two sideways.
+**What a replay can't know.** Other cars drive as they did, so following and gaps aren't tested; [WhiskersSim can](#late-braking-for-a-car-and-closing-in-fast). Pictures are shifted as if the road were flat, good for a meter or two sideways.
 Things that come from outside the camera (the map, GPS) are those of the drive. A win is a win on recorded roads: **the car has the last word.**
+
+### Late braking for a car, and closing in fast
+
+[WhiskersSim](WORLD-SIM.md) can try a fix for the tickets "Brakes too late behind a car that slows or stands" and "Comes up fast on cars ahead": it rebuilds the car ahead,
+with the distance and speeds it had, on a generated road. Nothing here starts it, so it is by hand, on a Linux PC with the recordings:
+
+```
+S="python -m openpilot.tools.whiskers.worldsim"
+$S events --db drives.db --data RECORDINGS --kinds closing_fast,stop,hard_brake --write seeds.toml
+$S suite seeds.toml --data RECORDINGS --out before      # in the tree of the version in the car
+$S suite seeds.toml --data RECORDINGS --out after       # in the tree of the candidate
+$S compare before after
+```
+
+`drives.db` is the pipeline's, `RECORDINGS` a folder with full logs and video. Count "in doubt" as neither passed nor failed. The gap behind a car isn't judged there, only
+how close it came. `seeds.toml` and the results name your drives: they stay on your computers. Without Linux, GitHub drives the built-in scenes with any branch:
+`gh workflow run whiskers-ci.yml --ref whiskerspilot-release -f worldsim=suite -f worldsim_ref=BRANCH`.
 
 ## Where it runs
 

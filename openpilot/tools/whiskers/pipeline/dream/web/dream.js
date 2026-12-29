@@ -210,7 +210,7 @@ const PAGES = {
     const t = await get("/api/ticket", {id}), box = el("div", {className: "moment"}), chosen = t.moments.find((m) => String(m.id) === moment) || t.moments[0];
     const put = (state) => async () => { try { await say("/api/ticket-state", {id: t.id, state}); show(); } catch (e) { trouble(e.message); } };
     if (chosen) viewer(box, chosen.id).catch((e) => trouble(e.message));
-    return [t.title, el("h1", {}, t.title), el("p", {className: "soft"}, `${STATE[t.state]}. ${t.facts.replay_can_judge ? "A replay of the drives can judge a fix." : "Only new drives can show whether a fix works."}`),
+    return [t.title, el("h1", {}, t.title), el("p", {className: "soft"}, `${STATE[t.state]}. ${t.judged_by}`),
       t.facts.trial && el("p", {}, el("a", {href: `#/trial/${t.facts.trial}`}, `The last trial of a fix, number ${t.facts.trial}`)),
       t.facts.audit && el("details", {}, el("summary", {}, many(t.facts.audit.length, "finding") + " of the audit"), el("ul", {className: "say"}, t.facts.audit.map((a) => el("li", {}, a.what)))),
       el("div", {className: "rate"}, ["fixed", "parked"].includes(t.state) ? el("button", {type: "button", onclick: put("open")}, "Open it again") : el("button", {type: "button", onclick: put("parked")}, "Leave it as it is")),

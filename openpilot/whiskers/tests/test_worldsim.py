@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -98,14 +99,16 @@ class TestLanguage(unittest.TestCase):
     self.assertEqual(s.with_values({"lane_width": "3.0"}).lane_width, 3.0)
 
   def test_options_for_a_whole_suite(self):
-    from types import SimpleNamespace
     args = {"set": ["WhiskersStrongBraking=0"], "share": None, "disturb": None, "radar": None, "map": None, "route": None, "seeds": 1}
     known = list(commands.suites().values())
-    changed = commands.adjusted(known, SimpleNamespace(**args | {"radar": True, "map": False, "seeds": 2}))
+    changed = commands.adjusted(known, SimpleNamespace(**args | {"radar": 80.0, "map": False, "seeds": 2}))
     self.assertEqual(len(changed), 2 * len(known))
-    self.assertTrue(all(s.radar and not s.map and s.settings == (("WhiskersStrongBraking", "0"),) for s in changed))
+    self.assertTrue(all(s.radar == 80.0 and not s.map and s.settings == (("WhiskersStrongBraking", "0"),) for s in changed))
     shares = [commands.shared(known, f"{k}/3") for k in (1, 2, 3)]
     self.assertEqual(sorted(s.name for some in shares for s in some), sorted(s.name for s in known))
+
+  def test_how_far_the_radar_sees(self):
+    self.assertEqual([sc.make(name="r", radar=v).radar for v in (True, False, "yes", "no", "80", 60)], [sc.RADAR, 0.0, sc.RADAR, 0.0, 80.0, 60.0])
 
   def test_the_edge_between_passing_and_failing(self):
     import contextlib
@@ -332,7 +335,6 @@ class TestFaster(unittest.TestCase):
     self.assertEqual(faster.approaches(*self.drive(moves=6.0)), [])
 
   def test_every_second_picture(self):
-    from types import SimpleNamespace
     from unittest import mock
     s, v, prob, x, lead_v = self.drive()
     first, last, stands = faster.approaches(s, v, prob, x, lead_v)[0]
@@ -536,6 +538,17 @@ class TestClosedLoop(unittest.TestCase):
     mail.put(messaging.new_message("whiskersMapInfo"))
     self.assertIn("whiskersMapInfo", mail.data)
 
+  def test_parts_are_made_as_their_processes_make_them(self):
+    # a setting that only a process's main() reads and hands over would otherwise do nothing here
+    def main():
+      process.config_realtime_process(5)
+      process.Part(messaging.SubMaster(["carState"]), second_witness=True)
+      self.fail("its loop began")
+    process, mail = SimpleNamespace(Part=lambda *a, **k: (a, k), config_realtime_process=self.fail, main=main), stack.Mail()
+    part = process.Part
+    self.assertEqual(stack.as_made_by(process, "Part", mail), ((mail,), {"second_witness": True}))
+    self.assertIs(process.Part, part)
+
   def test_drives_well_with_perfect_sight(self):
     for name in ("open road", "stopped car 45 mph", "slow car 55 mph", "curves 45 mph", "lane change left", "green light"):
       self.assertEqual(self.results[name]["verdict"], "pass", (name, self.results[name]["why"]))
@@ -588,8 +601,8 @@ class TestClosedLoop(unittest.TestCase):
       self.assertTrue(traces and all(t.startswith("share-") for t in traces), traces)
 
 
-def write_log(path: Path, seconds: float, stop_at: float) -> None:
-  """A minute's rlog of a car that drives 15 m/s, follows a car 40 m ahead and stands from stop_at + 5 s on."""
+def write_log(path: Path, seconds: float, stop_at: float, turn_at: float | None = None, engaged: bool = False) -> None:
+  """A minute's rlog of a car that drives 15 m/s, follows a car 40 m ahead and stands from stop_at + 5 s on. At turn_at it turns right, by 86 degrees."""
   import zstandard
   out = []
 
@@ -637,7 +650,10 @@ def write_log(path: Path, seconds: float, stop_at: float) -> None:
     def state(m, t=t):
       m.vEgo, m.vCruise = speed(t), 54.0
     add("carState", t, state)
-    add("deviceMotion", t, lambda m: None)
+    turns = turn_at is not None and turn_at <= t < turn_at + 1.5
+    add("deviceMotion", t, lambda m, rate=float(turns): setattr(m.angularVelocityDevice, "z", rate))
+    if k % 5 == 0:
+      add("carControl", t, lambda m: setattr(m, "latActive", engaged))
     if k % 100 == 0:
       add("whiskersMapInfo", t, lambda m, t=t: on_the_map(m, t))
     if k % 50 == 0:
@@ -767,6 +783,24 @@ class TestRecordedDrive(unittest.TestCase):
     self.assertEqual(blocked["verdict"], "pass", blocked["why"])
     self.assertLess(blocked["metrics"]["end_mph"], 1.0)
 
+  def test_where_the_driver_turned_off(self):
+    from unittest import mock
+    verdicts = {}
+    for name, engaged in (("0000000b--turnedbyhand", False), ("0000000c--openpilotturned", True)):
+      folder = self.data / "turns" / f"{name}--0"
+      folder.mkdir(parents=True)
+      (folder / "fcamera.hevc").touch()
+      write_log(folder / "rlog.zst", 40.0, 60.0, turn_at=20.0, engaged=engaged)
+      options = Options(data=folder.parent, out=self.data / "out", cache=self.data / "cache", model="perfect")
+      with pool.isolated(), mock.patch.object(runner, "OFF_ROAD", 0.7):  # perfect sight takes the turn, but not in the middle of the lane
+        verdicts[name[:8]] = runner.run(sc.make(name=name, drive=name[:8], at=14.0, seconds=14), PerfectSight(), options).result
+      rec = Recording(folder.parent, name, [0], self.data / "cache")
+      self.assertEqual([rec.driver_turned_off(s) for s in (200.0, 310.0)], [False, not engaged])  # it turns from 300 to 322 m
+    by_hand, engaged = verdicts["0000000b"], verdicts["0000000c"]
+    self.assertEqual((by_hand["verdict"], by_hand["ended"]), ("doubtful", j.TURNED_AWAY), by_hand["why"])
+    self.assertIn("where the driver turned off", " ".join(by_hand["why"]))
+    self.assertEqual((engaged["verdict"], engaged["ended"]), ("fail", "left the road"), engaged["why"])
+
   def test_events_become_scenarios(self):
     db = self.data / "drives.db"
     with sqlite3.connect(db) as c:
@@ -786,6 +820,18 @@ class TestRecordedDrive(unittest.TestCase):
     self.assertAlmostEqual(float(rebuilt.things[0].get("ahead")), 40 - j.FRONT, delta=0.2)
     self.assertTrue(rebuilt.things[0].get("speed").endswith("0.0@14"), rebuilt.things[0].get("speed"))
     self.assertEqual(made_of["stop 0000000a 0:30.0"].wheel, "recorded")  # openpilot was off in this log: the driver steered
+
+  def test_no_scenarios_is_an_error_and_not_an_empty_suite(self):
+    db, path = self.data / "elsewhere.db", self.data / "empty.toml"
+    with sqlite3.connect(db) as c:
+      c.execute("CREATE TABLE events (drive, minute, second, length, kind, severity, facts)")
+      c.execute("INSERT INTO events VALUES ('gone', 0, 30.0, 4.0, 'stop', 1.0, '{}')")
+    c.close()
+    with self.assertRaisesRegex(SystemExit, "--data"):
+      seeds.main(db, self.data / "nothing", [], path)
+    with self.assertRaisesRegex(SystemExit, "no scenarios"):
+      seeds.main(db, self.data, [], path, self.data / "cache")
+    self.assertFalse(path.exists())
 
   @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
   def test_finds_a_picture_in_the_video(self):
