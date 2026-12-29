@@ -26,7 +26,7 @@ three settings that let it drive: slower before a known curve, a stop where ever
 - Tried with ten real recordings (85 km) and with one real drive repeated by calculation. **Nothing real counts as learned yet:** it wants two days, and all roads driven
   twice were driven on one.
 - All of WhiskersPilot's tests pass, and in the simulator it slowed for a curve and stopped at a line that only this memory knew.
-- **It has not run on the 3X or in the car.** The branch contains `whiskerspilot-maps` and `whiskerspilot-latfix`, and `whiskerspilot-longfix` as it was on 2026-12-28.
+- **It has not run on the 3X or in the car.** The branch contains `whiskerspilot-maps` and `whiskerspilot-latfix`, and an earlier state of `whiskerspilot-longfix`.
 
 ## The pipeline, 2026-12-28 (branch `whiskerspilot-pipeline`, not merged)
 

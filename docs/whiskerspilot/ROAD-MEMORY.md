@@ -95,7 +95,7 @@ The right column shows that the parts work together, not how alike two real driv
   equal; speed and acceleration differ by up to 0.006 m/s and 0.04 m/s². The three curves came out as the same three.
 - **Rolled stops:** ten real passes at stop signs that the map has, at 0 to 1.7 mph. All count as stops, so no sign was disputed.
 - **Stops by calculation** from 15 to 65 mph, with positions that jump by up to 1.5 m: it stands 0.7 to 1.1 m before the line, with at most 1.5 m/s² of braking.
-- **The whole system in the simulator** (`sim_drive.py --scenario known_road`): a curve and a stop that only this memory knew, nothing on the map. It slowed for the curve
+- **The whole system in the simulator** (`sim_drive.py known_road`): a curve and a stop that only this memory knew, nothing on the map. It slowed for the curve
   123 m before it, began to stop 128 m before the line, and stood 1.0 m before it. The hardest braking was 2.0 m/s². The pictures there are drawings.
 
 ## What it can't do
