@@ -20,7 +20,7 @@ Several neighboring states go into one file by naming them all. `--center <latit
 covers where the car is gets used. A map without a details file works as before and simply gives no details.
 
 **Size and time.** A 4 km² piece of a dense US downtown (public data, 10.7 MB of OpenStreetMap XML, 398 KB as `.pbf`): 0.28 MB, 1,659 pieces of road, 428
-stops and signals, 3,115 addresses, built in 3 s on the desktop. Six smaller states in one file: 483 MB, see
+stops and signals, 3,115 addresses, built in 3 s on the desktop. Six smaller states in one file: 490 MB, see
 [OFFLINE-MAPS.md](OFFLINE-MAPS.md) for the time and memory it takes.
 
 ## What the 3X does with it
@@ -69,6 +69,9 @@ Measured on 2026-12-28 against Vermont's table of what controls each road at eac
 - **What is expected:** a stop sign where a road ends at another one, or crosses one as big or bigger; a yield where a ramp or a road merges into one, or comes to a
   roundabout; a light where another road of the same intersection has one. A mapped sign that is tagged as part of an all-way stop counts for all of its roads.
   Driveways and parking lots are left out.
+- **Read back** with the 3X's own code from 80 m before 1,200 random signs of each list, the finished file told 93% of Vermont's as facing the car, 89% of Boston's and 76%
+  of those along Massachusetts' state roads. For 5 to 8% no road was found that goes to the sign; the others were told as something else, such as a light, or not at
+  all. This checks the file, not places without a list.
 - **It is wrong too:** of Vermont's approaches with no sign, 15% get an expected stop sign and 1% a yield, mostly where one small road meets another. That is why it is marked.
 - **What nothing on the map shows:** an all-way stop where the bigger road stops as well, unless somebody tagged it or a list has it.
 
