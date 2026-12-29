@@ -71,6 +71,14 @@ last meter.
 Looked at in the road camera's pictures: every place where the plan came down to 2 m/s or less, about 20, was a red light, a stop sign, or the end of a
 road or parking lot. None was a false stop. That is one afternoon on a few roads.
 
+**What it gets wrong**, from two of the drives (41 minutes engaged), with [approach_check.py](#after-a-drive):
+
+- About every four minutes it would have slowed down for nothing: 10 times, by 0.4 to 1.4 m/s² at its hardest and mostly for a second or two. The model had really planned
+  it: a stop 80 to 100 m ahead that it dropped again, or a bend that turned out easier. Waiting longer before believing the model removed few of these and made the
+  real slowdowns later.
+- Four stops with nobody ahead began with the driver's brake before the rule had settled on a stop. At three of them it was slowing down by then, 20 to 109 m before the
+  line. At the fourth, **84 m before a stop at 39 mph, the model didn't plan to stop yet.** Nothing here can brake for a stop that the model doesn't see.
+
 ## What was checked, and what wasn't
 
 - **Off means off.** All recorded driving with WhiskersPilot (125 minutes, 84 engaged, 150,174 frames of the driving model) went through the real planner, in the version
