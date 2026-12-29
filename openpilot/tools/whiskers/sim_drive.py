@@ -54,6 +54,8 @@ STRAIGHT = [(1000, 0)]
 SCENARIOS = {
   "straight": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 25.},
   "curves": {"road": [(300, 0), (250, 600), (200, 0), (250, -700)], "speed": 20., "lead": None, "lead_gap": 0., "seconds": 45.},
+  # a lane of 3 m, where the driving model cuts the curves to 16 cm from the line: Stay Between the Lines keeps it 29 cm away (measured once each)
+  "narrow": {"road": [(130, 0), (200, 350), (60, 0), (200, -350)], "speed": 17., "lead": None, "lead_gap": 0., "seconds": 30., "lane": 3.0},
   "follow": {"road": STRAIGHT, "speed": 20., "lead": [(0, 20.), (8, 20.), (14, 12.), (22, 12.), (28, 20.)], "lead_gap": 35., "seconds": 40.},
   "stopping": {"road": STRAIGHT, "speed": 15., "lead": [(0, 15.), (6, 15.), (14, 0.)], "lead_gap": 30., "seconds": 30.},
   "stopped": {"road": STRAIGHT, "speed": 15., "lead": [(0, 15.), (0.1, 0.)], "lead_gap": 170., "seconds": 30.},
@@ -320,7 +322,8 @@ def main() -> int:
   told = told and stop_warnings == (name == "map_stop")
   if name == "map_curve":
     braked = result["map_curve"]["frames"] > 20 and result["map_curve"]["hardest"] >= -1.6 and end.get("speed_min", 99.) < 21.
-  ok = (braked and told and answered and
+  between = name != "narrow" or (end.get("line_gap_min_m") or 0.0) > 0.2
+  ok = (braked and told and answered and between and
         result["engaged_after_s"] is not None and result["engaged_share"] > 0.95 and set(result["dm_messages_by_alert_level"]) == {"none"} and
         end.get("reason") in (("timeout", "collision") if name in EMERGENCIES else ("timeout",)) and
         abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0 and not panda.get("blocked") and not panda.get("relay_malfunction"))

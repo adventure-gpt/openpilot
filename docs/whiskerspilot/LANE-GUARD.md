@@ -65,7 +65,20 @@ These stretches were picked because the car crossed or nearly crossed a line in 
 - **The real `controlsd`**, fed with three recorded minutes: with the setting off it asks for exactly what it asked for before this existed. With it on the gas and brake don't
   change, the steering changes by at most 0.6 m/s², not at all while the driver steers, and it is as smooth as before.
 
-What this can't show: how a real tire and a real driver answer, and how traffic does.
+## What the simulator says
+
+`sim_drive.py`: every process of WhiskersPilot, the real driving model, a simulated Sonata, and panda's safety code in between. The pictures are drawings. Each drive ran once,
+on the 3X, with nothing blocked by panda.
+
+| Drive | Guard off | Guard on |
+|---|---|---|
+| A lane of 3.0 m with curves, 38 mph (`narrow`): closest to a line | 16 cm | 29 cm |
+| The same: time within 30 cm of a line | 9.8 s | 0.9 s |
+| The same: changes of direction sideways | 6 | 4 |
+| A lane of 3.6 m with curves, 45 mph (`curves`): closest to a line | 61 cm | 61 cm: it had nothing to do |
+| A lane change on the signal (`signal`) | not run | one lane over, at most 6 cm too far |
+
+What none of this can show: how a real tire and a real driver answer, and how traffic does.
 
 ## Turns at corners
 
