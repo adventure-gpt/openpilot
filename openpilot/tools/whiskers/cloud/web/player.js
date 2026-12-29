@@ -10,18 +10,25 @@ const FULL = {road: "fcamera.hevc", wide: "ecamera.hevc", cabin: "dcamera.hevc"}
 const LAYOUTS = {single: ["One camera", "single"], pip: ["Picture in picture", "pip"], side: ["Side by side", "side"], grid: ["Grid", "grid"]};
 const listed_ = (cameras, last = " and ") => cameras.map((c) => VIEWS[c]).join(", ").replace(/, ([^,]*)$/, last + "$1");  // Road, Wide and Cabin
 
-// why there is no video of a camera, for the end of a sentence
-function whyNot(d, view) {
-  const files = Object.keys(d.files), name = FULL[view];
-  if (d.base) return files.some((f) => f.includes(name)) ? "only the original is in the archive, and this browser can't play that" : d.lacks || d.copying ? "not copied to the archive yet" : "not in the archive";
-  if (files.some((f) => f.includes(name))) return "its copy is still being made";
+// Why there is no video of a camera, for the end of a sentence. at: of the minute that this second of the drive is in, when there is some of others
+function whyNot(d, view, at = null) {
+  const files = Object.keys(d.files), name = FULL[view], minute = Math.floor(at / 60);
+  const some = at !== null && Object.values((d.views || {})[view] || {}).some((n) => n > 0), here_ = some ? files.some((f) => f.includes(minute + "/" + name)) : files.some((f) => f.includes(name));
+  if (d.base) return here_ ? "only the original is in the archive, and this browser can't play that" : d.lacks || d.copying ? "not copied to the archive yet" : some ? "this minute isn't in the archive" : "not in the archive";
+  if (here_) return some ? "the copy of this minute is still being made" : "its copy is still being made";
   if (d.stripped) return "not here anymore: its room was needed";
+  if (some) return "this minute isn't here yet";
   return files.some((f) => f.includes("camera.hevc")) ? "not recorded, or not sent yet" : "not sent by the 3X yet";
 }
+// how many minutes there are of a camera, whatever they are kept as
+const minutesOf = (have = {}) => have.any ?? Math.max(0, ...Object.values(have));
 
 const QUALITY = {auto: "Auto", sd: "Data saver", hd: "HD", original: "Original"};
 const chosenLooks = {layout: "single", views: ["road"], quality: "auto", muted: true};
 try { Object.assign(chosenLooks, JSON.parse(localStorage.getItem("whiskers-player") || "{}")); } catch (error) { /* then as it comes */ }
+if (/^format:/.test(chosenLooks.quality)) Object.assign(chosenLooks, {layout: chosenLooks.quality, quality: "auto"});  // where formats were chosen before
+// these look like "One camera" here: they only differ in the size of the file
+const ONLY_SMALLER = (f) => ["standard", "small", "best"].includes(f.id) && f.cameras.length === 1 && Math.abs(f.width / f.height - 1.6) < 0.012;
 
 function rememberLooks() {
   try { localStorage.setItem("whiskers-player", JSON.stringify(chosenLooks)); } catch (error) { /* then only while it is open */ }
@@ -33,6 +40,7 @@ function player(d) {
     kind: m.kind, at: Number.isFinite(m.seconds) ? m.seconds : (m.segment || 0) * 60, value: m.value, detail: m.detail})).sort((a, b) => a.at - b.at);
   const total = Math.max(d.seconds, 1, ...marks.map((m) => m.at));
   const percent = (s) => Math.min(100, Math.max(0, 100 * s / total)) + "%";
+  const recordedAt = (s) => d.durations[Math.floor(s / 60)] > s % 60 + 0.1;
   const has = (view) => Object.values((d.views || {})[view] || {}).some((n) => n > 0);
   const cameras = Object.keys(VIEWS).filter(has), looks = {...chosenLooks};
   looks.views = looks.views.filter((v) => cameras.includes(v));
@@ -41,12 +49,20 @@ function player(d) {
   let saved = [];  // the video formats
   const without = (f) => { const lacks = f.cameras.filter((c) => !cameras.includes(c)); return lacks.length ? ", without " + listed_(lacks) : ""; };
   const asked_ = formatList().then((answer) => { saved = answer.formats; }).catch(() => {});
-  let lead = null, position = 0, dragging = false, rows = [], rate = 1, story = null, wants = false, lock = null, follower = null, told = -1, retold = 0, left = false;
+  const ensemble = new Ensemble(() => { 
+    hear();
+    ground();
+    if (!lead_()) return;
+    lead_().playing = wants;
+    if (wants && lead_().video.paused && lead_().video.getAttribute("src")) lead_().video.play().catch(() => {});
+  });
+  const lead_ = () => ensemble.lead;
+  let position = 0, main = null, nothing = false, dragging = false, rows = [], rate = 1, story = null, wants = false, lock = null, follower = null, told = -1, told_ = false, left = false;
 
   const tool = (name, label, act) => el("button", {class: "tool", "aria-label": label, title: label, onclick: act}, icon(name));
   const screen = el("div", {class: "screen"});
   const big = el("button", {class: "big", "aria-label": "Play", onclick: () => toggle()}, icon("play"));
-  const trouble = el("div", {class: "trouble", hidden: ""}, el("p", {}), el("button", {onclick: () => { trouble.hidden = true; for (const f of feeds.values()) f.tries = 0; reload(); }}, "Try again"));
+  const trouble = el("div", {class: "trouble", hidden: ""}, el("p", {}), el("button", {onclick: () => { trouble.hidden = true; for (const f of feeds.values()) { f.tries = 0; f.failed.clear(); } reload(); }}, "Try again"));
   const why = el("span", {class: "why", role: "status"});
   const stage = el("div", {class: "stage"}, screen, el("i", {class: "spinner"}), why, big, trouble);
   const play = tool("play", "Play", () => toggle());
@@ -63,42 +79,56 @@ function player(d) {
   const full = tool("full", "Full screen", () => {
     if (document.fullscreenElement) document.exitFullscreen();
     else if (box.requestFullscreen) box.requestFullscreen().catch(() => {});
-    else if (looks.layout === "single" && lead?.video.webkitEnterFullscreen && lead.video.readyState > 0) lead.video.webkitEnterFullscreen();
+    else if (shown().length === 1 && lead_()?.video.webkitEnterFullscreen && lead_().video.readyState > 0) lead_().video.webkitEnterFullscreen();
     else document.documentElement.classList.toggle("filled", box.classList.toggle("filled"));  // an iPhone has no full screen for more than one video
   });
-  const over = floats ? tool("float", "Small window over other apps", () => { if (lead) float(lead.video, go); }) : null;
+  const over = floats ? tool("float", "Small window over other apps", () => { if (lead_()) float(lead_().video, go); }) : null;
   const time = el("span", {class: "time"}), pace = el("span", {class: "pace"}), now = el("div", {class: "now"});
 
   // *** which cameras, and how ***
 
-  // or in one of the video formats: then the server puts the cameras together, and it is a single video here
-  const mine = () => /^format:/.test(looks.quality) && saved.find((f) => "format:" + f.id === looks.quality) || null;
-  const shown = () => mine() ? [looks.quality] : looks.layout === "single" ? looks.views.slice(0, 1) : looks.views;
-  const called = (view) => VIEWS[view] || saved.find((f) => "format:" + f.id === view)?.name || "Format";
-  const plain = () => { if (mine()) looks.quality = chosenLooks.quality = "auto"; };  // choosing cameras by hand leaves the format
+  // Or as one of the video formats arranges them. Its cameras play here by themselves, like in the other layouts, so nothing has to be made for it first
+  const mine = () => /^format:/.test(looks.layout) && saved.find((f) => "format:" + f.id === looks.layout) || null;
+  const shown = () => {
+    const format = mine();
+    if (!format) return looks.layout === "single" || /^format:/.test(looks.layout) ? looks.views.slice(0, 1) : looks.views;
+    const some = format.cameras.filter((c) => cameras.includes(c));
+    return some.length ? [...some.filter((c) => c === main), ...some.filter((c) => c !== main)] : cameras.slice(0, 1);
+  };
   const quality = el("select", {"aria-label": "Quality", title: "Quality", onchange: () => {
     looks.quality = chosenLooks.quality = quality.value;
     rememberLooks();
+    for (const f of feeds.values()) f.failed.clear();
     reload();
-    const lacks = mine()?.cameras.filter((c) => !cameras.includes(c)) || [];
-    if (lacks.length) toast("This drive has no video from " + listed_(lacks) + " here yet, so the format shows the rest.");
-  }});
+  }}, Object.entries(QUALITY).map(([key, name]) => el("option", {value: key}, name)));
   const layouts = el("div", {class: "layouts", role: "group", "aria-label": "Layout"}, Object.entries(LAYOUTS).map(([key, [name, picture]]) =>
     el("button", {class: "tool", "data-layout": key, "aria-label": name, title: name, onclick: () => arrange(key)}, icon(picture))));
+  // one's own first: the ones that everybody has are known anyway
+  const own = (f) => !["standard", "all-cameras", "upright", "small", "best"].includes(f.id);
+  function offerFormats() {
+    for (const old of layouts.querySelectorAll(".as-format")) old.remove();
+    layouts.append(...[...saved.filter(own), ...saved.filter((f) => !own(f))].filter((f) => !ONLY_SMALLER(f)).map((f) => {
+      const some = f.cameras.some((c) => cameras.includes(c)), lacks = f.cameras.filter((c) => !cameras.includes(c));
+      return el("button", {class: "tool as-format", "data-layout": "format:" + f.id, title: f.name + ": " + listed_(f.cameras) + without(f), disabled: some ? null : "", onclick: () => {
+        arrange("format:" + f.id);
+        if (lacks.length) toast("This drive has no video from " + listed_(lacks) + " here yet, so the format shows the rest.");
+      }}, sketch(f, lacks, [34, 24]), el("span", {}, f.name));
+    }));
+  }
   const chips = el("div", {class: "cameras", role: "group", "aria-label": "Cameras"});
 
   const reason = (view) => whyNot(d, view);
 
   function arrange(layout) {
-    plain();
     looks.layout = layout;
-    if (layout !== "single" && looks.views.length < 2) looks.views = [...looks.views, ...cameras.filter((v) => !looks.views.includes(v))];
+    main = null;
+    if (LAYOUTS[layout] && layout !== "single" && looks.views.length < 2) looks.views = [...looks.views, ...cameras.filter((v) => !looks.views.includes(v))];
     keepLooks();
     lay();
   }
 
-  function pick(view) {
-    if (mine()) { plain(); looks.views = [view]; }
+  function pick(view) {  // choosing cameras by hand leaves a format
+    if (/^format:/.test(looks.layout)) Object.assign(looks, {layout: "single", views: [view]});
     else if (looks.layout === "single") looks.views = [view];
     else if (!looks.views.includes(view)) looks.views = [...looks.views, view];
     else if (looks.views.length > 1) looks.views = looks.views.filter((v) => v !== view);
@@ -106,7 +136,8 @@ function player(d) {
     lay();
   }
 
-  function front(view) {  // the large one, whose sound and time count
+  function front(view) {  // the large one. In a format only for now: it stays as it was made
+    if (mine()) { main = view; return lay(); }
     looks.views = [view, ...looks.views.filter((v) => v !== view)];
     keepLooks();
     lay();
@@ -119,19 +150,18 @@ function player(d) {
 
   function tileOf(view) {
     if (!tiles.has(view)) {
-      const format = saved.find((f) => "format:" + f.id === view), missing = el("span", {class: "missing", hidden: ""});
-      const feed = format ? new CutFeed(d.base + "/cut/" + d.drive + "/" + specOf({...recipeOf(format), start: 0, end: 0, muted: []}) + "/", heard, d.base ? "Your PC is making this part" : "Making this part of the video") :
-        new Feed(d.drive, view, heard, d.base);
-      if (format) feed.view = view;
+      const missing = el("span", {class: "missing", hidden: ""}), feed = new Feed(d.drive, view, heard, d.base);
+      feed.any = minutesOf(d.views[view]);
       feeds.set(view, feed);
       const v = feed.video;
-      v.poster = view === "road" || format?.cameras[0] === "road" ? d.base + "/thumb/" + d.drive + ".jpg" : "";
+      v.poster = view === "road" ? d.base + "/thumb/" + d.drive + ".jpg" : "";
       v.defaultPlaybackRate = rate;
-      for (const event of ["play", "pause", "ended"]) v.addEventListener(event, () => { if (feed === lead) playing(event); });
-      v.addEventListener("timeupdate", () => { if (feed === lead && !dragging && !v.seeking && v.readyState > 1 && feed.wanted === null) place(feed.position); });
-      const name = el("button", {class: "name", onclick: (event) => { event.stopPropagation(); if (looks.layout !== "single") front(view); }}, el("span", {}, called(view)));
+      for (const event of ["play", "pause", "ended"]) v.addEventListener(event, () => { if (feed === lead_()) playing(event); });
+      v.addEventListener("timeupdate", () => { if (feed === lead_() && !dragging && !nothing && !v.seeking && v.readyState > 1 && feed.wanted === null) place(ensemble.now()); });
+      const small = () => (mine() || looks).layout === "pip" && view !== shown()[0];
+      const name = el("button", {class: "name", onclick: (event) => { event.stopPropagation(); if (shown().length > 1) front(view); }}, el("span", {}, VIEWS[view]));
       const tile = el("div", {class: "tile-view", "data-view": view}, v, missing, name);
-      tile.addEventListener("click", () => { if (looks.layout === "pip" && feed !== lead) front(view); else toggle(); });
+      tile.addEventListener("click", () => { if (small()) front(view); else toggle(); });
       tile.addEventListener("dblclick", () => { if (looks.layout === "grid" || looks.layout === "side") { looks.views = [view, ...looks.views.filter((o) => o !== view)]; arrange("single"); } else full.click(); });
       tiles.set(view, {tile, missing, name});
     }
@@ -139,50 +169,48 @@ function player(d) {
   }
 
   function lay() {
-    const views = shown(), at = position, small = views.length > 1 && (looks.layout !== "pip");
+    const views = shown(), format = mine();
+    nothing = false;
     for (const [view, feed] of feeds) {
       if (views.includes(view)) continue;
       feed.stop();
       feed.loaded = null;
       tiles.get(view).tile.remove();
     }
-    stage.dataset.layout = views.length > 1 ? looks.layout : "single";
-    const format = mine();
-    stage.style.aspectRatio = format ? format.width + " / " + format.height : "";
+    stage.dataset.layout = format ? "board" : views.length > 1 ? looks.layout : "single";
     stage.dataset.count = views.length;
+    screen.className = format ? "board" : "screen";
+    screen.dataset.fit = format ? format.fit : "";
+    stage.style.aspectRatio = screen.style.aspectRatio = format ? format.width + " / " + format.height : "";
+    screen.style.setProperty("--ratio", format ? format.width / format.height : 1);
+    const places = format ? tilesOf({...recipeOf(format), cameras: views, layout: views.length > 1 ? format.layout : "single"}) : null, wide = screen.clientWidth * Math.min(2, window.devicePixelRatio || 1);
+    const small = views.length > 1 && looks.layout !== "pip";
     views.forEach((view, i) => {
       const {tile, name} = tileOf(view);
       if (screen.children[i] !== tile) screen.insertBefore(tile, screen.children[i] || null);
       tile.classList.toggle("lead", i === 0);
-      name.title = i ? "Make it the large one" : called(view);
+      name.title = i ? "Make it the large one" : VIEWS[view];
+      const [, x, y, w, h] = places ? places[i] : [];
+      Object.assign(tile.style, places ? {left: 100 * x / format.width + "%", top: 100 * y / format.height + "%", width: 100 * w / format.width + "%", height: 100 * h / format.height + "%", zIndex: i} :
+        {left: "", top: "", width: "", height: "", zIndex: ""});
     });
-    lead = feeds.get(views[0]) || null;
-    const wide = screen.clientWidth * Math.min(2, window.devicePixelRatio || 1);
+    ensemble.show(views.map((view) => feeds.get(view)), position);
     views.forEach((view, i) => {
-      const feed = feeds.get(view), size = small ? wide / 2 : i ? wide / 3 : wide;
-      if (format) {
-        if (feed.loaded === view) return;
-        feed.loaded = view;
-        feed.playing = wants;
-        return feed.load("cut", false, feed.minutes.length && feed.video.getAttribute("src") ? feed.position : at);
-      }
-      const there_ = d.views[view];
-      let own = looks.quality === "original" && !(there_.original > 0) ? "auto" : looks.quality;
-      if (own === "auto" && HEVC && view !== "road" && there_.original > there_.hd) own = "original";  // its copies aren't made yet
-      const wish = own + (own === "auto" && size < 760 ? " small" : "");
-      feed.small = wish.endsWith("small");
+      const feed = feeds.get(view), size = places ? wide * places[i][3] / format.width : small ? wide / 2 : i ? wide / 3 : wide;
+      const wanted = looks.quality === "original" && !(d.views[view].original > 0) ? "auto" : looks.quality, wish = wanted + (wanted === "auto" && size < 760 ? " small" : "");
       feed.ahead = i ? 30 : 60;
       if (feed.loaded === wish) return;
       feed.loaded = wish;
       feed.playing = wants;
-      feed.load(own, feed.small, feed.minutes.length || !at ? feed.video.getAttribute("src") ? feed.position : at : at);
+      feed.load(wanted, wish.endsWith("small"), feed === lead_() && feed.video.getAttribute("src") ? feed.position : position);
     });
     if (follower) clearInterval(follower);
-    follower = views.length > 1 ? setInterval(together, 250) : null;
+    follower = setInterval(together, 250);
     choices();
     hear();
+    if (lead_()?.minutes.length && ensemble.landing(position) === null && recordedAt(position)) empty(position);
     playing();
-    if (wants && lead?.video.paused) lead.video.play().catch(() => {});
+    if (wants && lead_()?.video.paused) lead_().video.play().catch(() => {});
   }
 
   function reload() {
@@ -191,26 +219,29 @@ function player(d) {
   }
 
   function choices() {
-    const format = mine(), views = format ? format.cameras : shown();
+    const format = mine(), views = shown();
     fill(chips, Object.entries(VIEWS).map(([view, name]) => el("button", {class: "chip", "aria-pressed": String(views.includes(view)), disabled: cameras.includes(view) ? null : "",
       title: cameras.includes(view) ? name + " camera" : name + " camera: " + reason(view), onclick: () => pick(view)}, name)));
+    const now_ = format ? looks.layout : LAYOUTS[looks.layout] ? looks.layout : "single";
     for (const button of layouts.children) {
-      button.setAttribute("aria-pressed", String(button.dataset.layout === (format ? format.layout : looks.layout)));
-      button.disabled = cameras.length < 2 && button.dataset.layout !== "single";
+      const on = button.dataset.layout === now_;
+      if (on && button.getAttribute("aria-pressed") !== "true" && layouts.scrollWidth > layouts.clientWidth) layouts.scrollLeft = button.offsetLeft - layouts.offsetLeft - 60;
+      button.setAttribute("aria-pressed", String(on));
+      if (LAYOUTS[button.dataset.layout]) button.hidden = cameras.length < 2 && button.dataset.layout !== "single";
     }
-    layouts.hidden = cameras.length < 2;
+    layouts.hidden = layouts.querySelectorAll("button:not([hidden])").length < 2;
     const best = views.some((v) => d.views[v]?.original > 0), hd = views.some((v) => d.views[v]?.hd > 0);
-    const able = saved.filter((f) => f.cameras.some((c) => cameras.includes(c)));
-    fill(quality, Object.entries(QUALITY).map(([key, name]) => el("option", {value: key, disabled: key === "original" && !best || key === "hd" && !hd ? "" : null,
-      selected: key === looks.quality ? "" : null}, name)), able.length ? el("optgroup", {label: "Your formats"}, able.map((f) => el("option", {value: "format:" + f.id, disabled: f.codec === "hevc" && !HEVC ? "" : null}, f.name + without(f)))) : null);
-    quality.value = mine() ? looks.quality : QUALITY[looks.quality] ? looks.quality : "auto";
+    for (const option of quality.options) option.disabled = option.value === "original" && !best || option.value === "hd" && !hd;
+    quality.value = QUALITY[looks.quality] ? looks.quality : "auto";
   }
 
   function hear() {
-    for (const feed of feeds.values()) feed.video.muted = looks.muted || feed !== lead;
-    fill(sound, icon(looks.muted ? "mute" : "sound"));
-    sound.setAttribute("aria-label", looks.muted ? "Sound on" : "Sound off");
-    sound.title = (looks.muted ? "Sound on" : "Sound off") + " (M)";
+    const never = mine()?.sound === false, off = looks.muted || never;
+    for (const feed of feeds.values()) feed.video.muted = off || feed !== lead_();
+    fill(sound, icon(off ? "mute" : "sound"));
+    sound.disabled = never;
+    sound.setAttribute("aria-label", off ? "Sound on" : "Sound off");
+    sound.title = never ? "“" + mine().name + "” is without sound" : (off ? "Sound on" : "Sound off") + " (M)";
   }
 
   // what a camera has to say
@@ -218,34 +249,42 @@ function player(d) {
     const {tile, missing} = tiles.get(feed.view) || {};
     if (!tile) return;
     if (what === "busy" || what === "calm") {
-      if (feed === lead) { stage.classList.toggle("busy", what === "busy"); why.textContent = what === "busy" && more || ""; }
+      if (feed === lead_()) {
+        stage.classList.toggle("busy", what === "busy" && !nothing);
+        why.textContent = what === "busy" && more || "";
+        if (what === "calm" && feed.shown) trouble.hidden = true;
+      }
       tile.classList.toggle("busy", what === "busy");
     } else if (what === "gone") {
-      if (looks.quality === "original") {
-        toast("There is no original of this one. This is the best there is.");
-        return feed.load("auto", feed.small, position);
-      }
       tile.classList.remove("busy");
-      missing.textContent = VIEWS[feed.view] ? VIEWS[feed.view] + ": " + reason(feed.view) : "None of this format's cameras has video here";
+      missing.textContent = VIEWS[feed.view] + ": " + reason(feed.view);
       missing.hidden = false;
-      if (feed === lead) stage.classList.remove("busy");
+      ensemble.learned();
+      if (feed === lead_()) stage.classList.remove("busy");
     } else if (what === "ready") {
       missing.hidden = true;
-      trouble.hidden = true;
-      if (feed === lead) ground();
-      const best = feed.streams.original;
-      if (best && !APPLE && !(Source && best.headers.every((h) => Source.isTypeSupported(mime(h, best.sound))))) {
-        toast("This browser can't play the originals. This is the compressed copy.");
-        looks.quality = "hd";
-        setTimeout(reload, 0);
+      if (feed.tries < 6) trouble.hidden = true;
+      ensemble.learned();
+      if (looks.quality === "original" && feed.way !== "original" && d.views[feed.view].original > 0 && !told_) {
+        told_ = true;
+        toast(HEVC ? "There is no original of this part. This is the best there is." : "This browser can't play the originals. This is the compressed copy.");
       }
+      if (feed !== lead_()) return;
+      ground();
+      const to = ensemble.landing(position);
+      if (to === null && recordedAt(position)) return empty(position);
+      nothing = false;
+      if (to !== null && Math.abs(to - position) > 0.01) place(to);
     } else if (what === "changed") {
-      if (Date.now() - retold < 10000) return heard(feed, "failed", "This part isn't here anymore.");
-      retold = Date.now();
+      if (Date.now() - (feed.retold || 0) < 10000) return feed.retry("This part isn't here anymore.", position);
+      feed.retold = Date.now();
       feed.load(feed.quality, feed.small, feed.position);
     } else if (what === "failed") {
       tile.classList.remove("busy");
-      if (feed !== lead) { missing.textContent = more; missing.hidden = false; return; }
+      missing.textContent = more;
+      missing.hidden = shown().length < 2;
+      ensemble.learned();
+      if (feed !== lead_()) return;
       stage.classList.remove("busy");
       trouble.firstChild.textContent = more;
       trouble.hidden = false;
@@ -253,17 +292,33 @@ function player(d) {
     }
   }
 
-  function together() {
-    if (!lead) return;
-    const s = lead.position, on = !lead.video.paused && !lead.video.seeking && lead.video.readyState > 2;
+  // there is no video of these cameras at this moment, and none after it. Going back to the last picture would look like a video that ends too early
+  function empty(s) {
+    nothing = true;
+    wants = false;
+    for (const feed of feeds.values()) { feed.playing = false; feed.video.pause(); }
+    stage.classList.remove("busy");
+    why.textContent = "";
+    place(s);
+    ensemble.at = s;
+    playing();
+    gaps();
+  }
+
+  function gaps() {  // what is missing at this moment says so, in its place in the picture
     for (const view of shown()) {
       const feed = feeds.get(view), {missing} = tiles.get(view);
-      if (feed === lead || !feed.minutes.length) continue;
-      const here_ = feed.inside(s, true) !== null;
-      missing.hidden = here_;
-      if (!here_) missing.textContent = VIEWS[view] + ": " + (!d.base && d.files[Math.floor(s / 60) + "/" + FULL[view]] ? "the copy of this minute is still being made" : reason(view));
-      feed.follow(s, on, rate);
+      if (!feed.minutes.length || feed.wanted !== null && !nothing) continue;
+      const gap = !feed.has(position) && recordedAt(position);
+      if (gap) missing.textContent = VIEWS[view] + ": " + whyNot(d, view, position);
+      missing.hidden = !gap;
     }
+  }
+
+  function together() {
+    if (!lead_()) return;
+    gaps();
+    if (!nothing) ensemble.together(rate);
   }
 
   // *** the line below ***
@@ -280,9 +335,10 @@ function player(d) {
     into.append(bar);
   }
 
-  function ground() {  // where the camera that leads has something
+  function ground() {  // where one of the cameras has something
     fill(bars);
-    const minutes = lead?.minutes.length ? lead.minutes : recorded.map((m) => [m, m * 60, 0, d.durations[m]]);
+    const all = new Map(ensemble.feeds.flatMap((f) => f.minutes.map((m) => [m[0], m])));
+    const minutes = all.size ? [...all.values()].sort((a, b) => a[1] - b[1]) : recorded.map((m) => [m, m * 60, 0, d.durations[m]]);
     let from = null, to = null;
     for (const [, begin, , length] of [...minutes, [0, Infinity, 0, 0]]) {
       if (from !== null && begin > to + 1) { stretch(bars, "have", from, to); from = null; }
@@ -321,13 +377,17 @@ function player(d) {
 
   function seek(s, start) {
     s = Math.min(total, Math.max(0, s));
-    if (!lead) return place(s);
-    if (lead.minutes.length) s = lead.outside(lead.inside(s) ?? 0) || s;  // over what is missing
+    if (!lead_()) return place(s);
+    const to = ensemble.landing(s);
+    if (to === null && recordedAt(s)) return empty(s);
+    s = to ?? Math.max(0, ensemble.end - 0.06);
+    nothing = false;
     place(s);
-    for (const view of shown()) feeds.get(view).seek(s);
+    ensemble.seek(s);
     if (start) go();
   }
   function go() {  // right in the tap: later an iPhone wouldn't allow it
+    if (nothing) { const first = Math.min(...ensemble.feeds.flatMap((f) => f.minutes.slice(0, 1).map((m) => m[1]))); return seek(Number.isFinite(first) ? first : 0, true); }
     wants = true;
     for (const view of shown()) {
       const feed = feeds.get(view);
@@ -337,20 +397,23 @@ function player(d) {
     playing();
   }
   function toggle() {
+    const lead = lead_();
     if (!lead) return;
     if (wants && !lead.video.ended) {
       wants = false;
       for (const feed of feeds.values()) { feed.playing = false; feed.video.pause(); }
       playing();
-    } else if (lead.video.ended) seek(0, true);
+    } else if (lead.video.ended && !nothing) seek(0, true);
     else go();
   }
   async function playing(event) {
+    const lead = lead_();
+    if (event === "ended" && wants && ensemble.over()) return;  // another camera, or something else, goes on
     if (event === "pause" && lead.video.getAttribute("src") && !lead.video.ended && lead.video.readyState > 2 && !lead.video.seeking) wants = false;  // a headset, or the phone itself
     if (event === "play") wants = true;
     if (event === "ended") {
       wants = false;
-      const seen = lead.minutes.length, fresh = await lead.manifest(lead.quality === "auto" ? "sd" : lead.quality).catch(() => null);
+      const seen = lead.minutes.length, fresh = await lead.manifest(lead.way === "auto" ? "sd" : lead.way).catch(() => null);
       if (fresh && fresh.minutes.length > seen) return lead.load(lead.quality, lead.small, position);  // more of it has arrived
     }
     const on = wants && Boolean(lead);
@@ -414,18 +477,20 @@ function player(d) {
   // *** taking some of it along ***
 
   function clip() {
-    if (!lead || document.querySelector("dialog[open]")) return;
-    const format = mine(), camera = format ? format.cameras.find((c) => cameras.includes(c)) || cameras[0] : lead.view;
+    if (!lead_() || document.querySelector("dialog[open]")) return;
+    const format = mine(), camera = shown()[0];
     const best = d.views[camera], length = el("select", {id: "clip-length"}, [[15, "15 seconds"], [30, "30 seconds"], [60, "1 minute"], [180, "3 minutes"], [0, "The whole drive"]].map(([s, name]) =>
       el("option", {value: s, selected: s === 30 ? "" : null}, name)));
+    const look = el("select", {id: "clip-format"}, el("option", {value: ""}, VIEWS[camera] + " camera, as recorded"), saved.map((f) => el("option", {value: f.id, selected: f === format ? "" : null}, f.name + without(f))));
     const size = el("select", {id: "clip-quality"}, [["sd", "Small"], best.hd ? ["hd", "HD"] : null, best.original ? ["original", "Original (HEVC)"] : null].filter(Boolean).map(([key, name]) =>
-      el("option", {value: key, selected: key === (format ? "" : "hd") ? "" : null}, name)), saved.length ? el("optgroup", {label: "Your formats"}, saved.map((f) =>
-      el("option", {value: "format:" + f.id, selected: f === format ? "" : null}, f.name + without(f)))) : null);
-    const save = el("a", {class: "button main", download: ""}, icon("down"), "Save"), at = position, note = el("p", {class: "soft"}), feed = format ? new Feed(d.drive, camera, () => {}, d.base) : lead;
+      el("option", {value: key, selected: key === "hd" ? "" : null}, name)));
+    const sizes = el("div", {class: "form"}, el("label", {for: "clip-quality"}, "Quality"), size);
+    const save = el("a", {class: "button main", download: ""}, icon("down"), "Save"), at = position, note = el("p", {class: "soft"}), feed = new Feed(d.drive, camera, () => {}, d.base);
     let asked = 0;
     const update = () => {
       const s = Number(length.value), from = Math.max(0, at - s / 2), to = Math.min(total, from + s);
-      const as_ = saved.find((f) => "format:" + f.id === size.value);
+      const as_ = saved.find((f) => f.id === look.value);
+      sizes.hidden = Boolean(as_);  // a format has its own
       const has_ = as_ ? as_.cameras.filter((c) => cameras.includes(c)) : [camera], lacks = as_ ? as_.cameras.filter((c) => !cameras.includes(c)) : [];
       note.textContent = (as_ ? seenBy(has_.length ? has_ : [camera]) + (lacks.length ? " (" + listed_(lacks) + ": no video here yet)" : "") : VIEWS[camera] + " camera") + ", " + (s ? "from " + clock(from) + " to " + clock(to) : "all " + clock(total)) + ", as an MP4" + (as_ && !as_.sound ? " without sound." : " with sound.");
       const mine = ++asked;
@@ -456,9 +521,10 @@ function player(d) {
       } catch (error) { if (still()) note.textContent = error instanceof Offline ? "The video needs a connection." : error.message; }
     }
     length.addEventListener("change", update);
+    look.addEventListener("change", update);
     size.addEventListener("change", update);
     const dialog = el("dialog", {"aria-labelledby": "clip", onclick: (event) => { if (event.target === dialog) dialog.close(); }, onclose: () => dialog.remove()}, el("div", {class: "inside form"},
-      el("h2", {id: "clip"}, "Save a video"), note, el("label", {for: "clip-length"}, "Around this moment"), length, el("label", {for: "clip-quality"}, "Quality"), size,
+      el("h2", {id: "clip"}, "Save a video"), note, el("label", {for: "clip-length"}, "Around this moment"), length, saved.length ? [el("label", {for: "clip-format"}, "Format"), look] : null, sizes,
       el("div", {class: "actions"}, el("button", {onclick: () => dialog.close()}, "Cancel"), save)));
     save.addEventListener("click", () => { if (save.hasAttribute("href")) setTimeout(() => dialog.close(), 200); });
     document.body.append(dialog);
@@ -478,8 +544,8 @@ function player(d) {
       m.detail ? el("small", {}, m.kind === "modeChanged" ? changes(m.detail) : m.detail) : null),
     el("span", {class: "muted"}, clock(m.at))));
 
-  const reached = () => { if (lead && connected) for (const f of feeds.values()) f.pump?.(); };
-  const seen = () => { if (!document.hidden && wants && lead?.video.paused && lead.video.getAttribute("src")) lead.video.play().catch(() => {}); };
+  const reached = () => { if (lead_() && connected) for (const view of shown()) feeds.get(view).wake(); };
+  const seen = () => { if (!document.hidden && wants && lead_()?.video.paused && lead_().video.getAttribute("src")) lead_().video.play().catch(() => {}); };
   const leftFull = (event) => { if (event.key === "Escape" && box.classList.contains("filled")) full.click(); };
   if (cameras.length) {
     window.addEventListener("online", reached);
@@ -488,10 +554,13 @@ function player(d) {
     place(0);
     ground();
     requestAnimationFrame(async () => {
-      if (/^format:/.test(looks.quality)) await Promise.race([asked_, wait(3000)]);
+      if (/^format:/.test(looks.layout)) await Promise.race([asked_, wait(3000)]);
       if (box.isConnected) lay();
     });
-    asked_.then(() => { if (box.isConnected && lead) choices(); });
+    asked_.then(() => {
+      offerFormats();
+      if (box.isConnected && lead_()) lay();
+    });
     patiently(() => get(d.base + "/api/story/" + d.drive), () => !left).then((answer) => {
       story = answer;
       for (const [from, to] of story.engaged) stretch(engaged, "engaged", from, to);
@@ -501,7 +570,7 @@ function player(d) {
     if ("mediaSession" in navigator && window.MediaMetadata) {
       navigator.mediaSession.metadata = new MediaMetadata({title: d.title || dated(d.time), artist: "WhiskersCloud", artwork: [{src: d.base + "/thumb/" + d.drive + ".jpg", sizes: "526x330", type: "image/jpeg"}]});
       for (const [action, act] of [["play", go], ["pause", () => { if (wants) toggle(); }], ["seekbackward", () => seek(position - 10, wants)], ["seekforward", () => seek(position + 10, wants)],
-        ["seekto", (e) => seek(lead.outside(e.seekTime), wants)]]) try { navigator.mediaSession.setActionHandler(action, act); } catch (error) { /* this browser has fewer */ }
+        ["seekto", (e) => seek(lead_().outside(e.seekTime), wants)]]) try { navigator.mediaSession.setActionHandler(action, act); } catch (error) { /* this browser has fewer */ }
     }
   }
 
@@ -515,7 +584,10 @@ function player(d) {
     else if (key === "m") sound.click();
     else if (key === "f") full.click();
     else if (key === "c") clip();
-    else if (key === "v") { if (cameras.length > 1) arrange(Object.keys(LAYOUTS)[(Object.keys(LAYOUTS).indexOf(looks.layout) + 1) % 4]); }
+    else if (key === "v") {
+      const all = [...layouts.querySelectorAll("button:not(:disabled, [hidden])")].map((b) => b.dataset.layout);
+      if (all.length > 1) arrange(all[(all.indexOf(looks.layout) + 1) % all.length]);
+    }
     else if (/^[123]$/.test(key)) { const view = Object.keys(VIEWS)[key - 1]; if (cameras.includes(view)) pick(view); }
     else if (key === "n" || key === "p") { if (mark) seek(mark.at - 3, wants); }
     else return false;

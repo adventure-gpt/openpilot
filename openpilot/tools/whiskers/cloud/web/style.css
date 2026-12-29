@@ -265,7 +265,8 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
 .tile-view video { position: absolute; inset: 0; }
 .name, .name:hover, .name:active { position: absolute; left: 0; top: 0; align-items: flex-start; justify-content: flex-start; min-width: 60px; padding: 8px; background: none !important; }
 .name span { padding: 2px 9px; border-radius: 7px; background: rgb(5 9 22 / 0.720); color: var(--soft); font-size: 13px; }
-.stage[data-layout=single] .name { display: none; }
+.stage[data-layout=single] .name, .player .board .name { display: none; }
+.player .board .tile-view:not(.lead) { cursor: pointer; }
 .lead .name span { color: var(--cyan); }
 .missing { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; background: var(--well); color: var(--muted); text-align: center; font-size: 14px; }
 .tile-view:not(.lead).busy::after { content: ""; position: absolute; right: 10px; top: 10px; width: 16px; height: 16px; border: 2px solid var(--cyan); border-right-color: transparent; border-radius: 50%; animation: turn 0.900s linear infinite; }
@@ -292,8 +293,16 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
 .viewing .chip { background: var(--raised); padding: 8px 14px; border-radius: 11px; }
 .viewing .chip[aria-pressed=true] { background: #0c3a4a; }
 .cameras { display: flex; gap: 6px; }
-.layouts { display: flex; }
+.layouts { display: flex; flex-wrap: wrap; gap: 4px 2px; min-width: 0; }
 .layouts .tool[aria-pressed=true] { color: var(--cyan); }
+.as-format { gap: 8px; padding: 8px 12px 8px 8px; font-size: 14px; white-space: nowrap; }
+.as-format .sketch { width: 38px; height: 26px; }
+.as-format[aria-pressed=true] { background: #0c3a4a; }
+@media (max-width: 759px) {  /* one row under the cameras and the quality, to be pushed sideways */
+  .layouts { order: 3; flex: 1 0 100%; flex-wrap: nowrap; margin: 0 -12px; padding: 3px 12px; overflow-x: auto; scrollbar-width: none; }
+  .layouts::-webkit-scrollbar { display: none; }
+  .layouts > * { flex: none; }
+}
 .viewing select { min-height: 44px; margin-left: auto; }
 html.filled { overflow: hidden; }
 .player.filled { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; border-radius: 0; padding: var(--top) env(safe-area-inset-right, 0px) var(--bottom) env(safe-area-inset-left, 0px); background: #000; }
@@ -494,8 +503,9 @@ input[type=checkbox]:checked { border-color: var(--cyan); background: var(--cyan
 @media (max-width: 759px) { .bench.editor .try .stage { max-height: min(34dvh, 460px); } }  /* so that the line is in view too */
 .try .stage { width: 100%; max-height: min(38dvh, 460px); }
 .try .player { border-radius: 0; }
-.stage[data-layout=board] { border-radius: 0; }
+.stage[data-layout=board] { border-radius: 0; container-type: size; }
 .board { position: relative; place-self: center; height: 100%; max-width: 100%; background: #000; }
+@supports (height: 1cqh) { .board { height: min(100cqh, 100cqw / var(--ratio, 1.6)); } }  /* all of it, whatever shape is left for it: also on a full screen */
 .board .tile-view { position: absolute; }
 .board[data-fit=fill] video { object-fit: cover; }
 .stage[data-layout=cut] .screen, .stage[data-layout=cut] video { min-height: 0; }
