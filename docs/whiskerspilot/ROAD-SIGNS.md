@@ -13,7 +13,7 @@ joined with the map. Two settings, both **off**, and **never tried in the car**:
 ## What it does
 
 `signsd` takes a picture of the road camera four times a second, right after the driving model is done with it, and gives it to a small network
-(1.3 million weights, made for this). The network says where stop signs and lights are in the picture and which lamp is lit.
+(350,000 weights, made for this). The network says where stop signs and lights are in the picture and which lamp is lit.
 
 `openpilot/whiskers/road_signs.py` follows each thing over many pictures. A real sign stands still on the ground and grows in the picture as the car comes
 closer, at the pace that fits a sign's real size. That gives its distance, and leaves out red octagons that are something else: the small one on a

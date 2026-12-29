@@ -6,7 +6,7 @@
 
 Writes looks/<drive>--7.npz for each video: every fifth picture's things with their score, lamps and box, down to a low score, so that evaluate.py can
 try other thresholds without watching again. Needs only onnxruntime, av and numpy, so it runs on any computer that has the video. Given train.py's .pt
-instead, it runs on the graphics card, some 30 times as fast, and finds the same to 0.0001.
+instead, it runs on the graphics card, some 30 times as fast, and its scores are the same to 0.003.
 """
 from __future__ import annotations
 
