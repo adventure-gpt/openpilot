@@ -449,6 +449,7 @@ class TestGate(Temporary):
     host = mock.Mock(folder="~/x", run=mock.Mock(return_value=said))
     with mock.patch.object(hosts, "oracle", return_value=host):
       self.assertEqual({n: c for n, (c, _) in gate.run_oracle({"a": "x", "b": "y"}, "z", "c").items()}, {"a": 0, "b": 1})
+      self.assertEqual(host.run.call_args.args[1].decode().count("./ci_host.sh"), host.run.call_args.args[1].decode().count("< /dev/null"))
       self.assertIn("build z c ", host.run.call_args.args[1].decode())  # the commit, wherever the branch is by now
       host.run.return_value = "@@start build\nbusy\n@@end build 75\n"
       with self.assertRaises(hosts.Unreachable):

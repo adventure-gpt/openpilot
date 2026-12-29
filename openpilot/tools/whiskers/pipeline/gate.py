@@ -97,15 +97,17 @@ def run_oracle(commands: dict[str, str], branch: str, commit: str) -> dict[str, 
   host = hosts.oracle()
   assert host is not None and BRANCH.fullmatch(branch)
   host.put({"ci_host.sh": (hosts.HERE / "ci_host.sh").read_bytes().replace(b"\r\n", b"\n")})
+  # the script itself arrives on standard input: without /dev/null a check that reads there, as ffmpeg does, takes the rest of it
   script = [
     f"cd {host.folder}; exec 9>ci.lock; flock -w 5400 9 || {{ echo '@@start build'; echo busy; echo '@@end build 75'; exit; }}",
-    f"echo '@@start build'; ./ci_host.sh build {branch} {commit} 2>&1 | tail -40; code=${{PIPESTATUS[0]}}",
+    f"echo '@@start build'; ./ci_host.sh build {branch} {commit} < /dev/null 2>&1 | tail -40; code=${{PIPESTATUS[0]}}",
     "echo; echo \"@@end build $code\"; [ $code = 0 ] || exit 0",
     f"[ \"$(sudo cat ci/rootfs/openpilot/.built)\" = {commit} ] || {{ echo '@@start build'; echo built another commit; echo '@@end build 1'; exit 0; }}",
   ]
   for name, command in commands.items():
     script.append(
-      f"echo '@@start {name}'; ./ci_host.sh run bash -c {shlex.quote(command)} > .out 2>&1; code=$?; tail -c 60000 .out; echo; echo \"@@end {name} $code\""
+      f"echo '@@start {name}'; ./ci_host.sh run bash -c {shlex.quote(command)} < /dev/null > .out 2>&1; "
+      + f"code=$?; tail -c 60000 .out; echo; echo \"@@end {name} $code\""
     )
   text = host.run("bash -s", "\n".join(script).encode(), timeout=TIMEOUT["oracle"], check=False)
   found = {m[1]: (int(m[3]), m[2]) for m in re.finditer(r"@@start (\S+)\n(.*?)\n@@end \1 (\d+)", text, re.S)}
