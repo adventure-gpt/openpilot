@@ -620,12 +620,23 @@ class TestWheel(Temporary):
       self.assertIn(words, text)
     self.assertFalse(fix.called)  # it costs money, and nobody gave any
     self.assertEqual(self.db.execute("select ok from runs").fetchone()[0], 0)
-    self.assertFalse(wheel.LOCK.exists())
 
   def test_one_at_a_time(self):
     with wheel.Lock(), self.assertRaises(wheel.Busy), wheel.Lock():
       pass
-    self.assertFalse(wheel.LOCK.exists())
+    with wheel.Lock():
+      pass
+    held = "import sys, time; from pathlib import Path; from openpilot.tools.whiskers.pipeline.dream import wheel\n"
+    held += "wheel.LOCK = Path(sys.argv[1]); lock = wheel.Lock(); lock.__enter__(); print('held', flush=True); time.sleep(60)"
+    env = os.environ | {"PYTHONPATH": os.pathsep.join((str(hosts.REPO), *sys.path))}
+    python = getattr(sys, "_base_executable", None) or sys.executable  # not a launcher, whose child would live on
+    with subprocess.Popen([python, "-c", held, str(wheel.LOCK)], stdout=subprocess.PIPE, env=env) as p:
+      self.assertEqual(p.stdout.readline().strip(), b"held")
+      with self.assertRaises(wheel.Busy), wheel.Lock():
+        pass
+      p.kill()
+    with wheel.Lock():  # it was killed, and nobody has to clean up
+      pass
 
   def test_a_candidate_is_tried_once_for_the_same_drives(self):
     self.add_drive()

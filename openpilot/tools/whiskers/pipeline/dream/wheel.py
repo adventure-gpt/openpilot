@@ -7,9 +7,9 @@ What it never does: change the 3X, approve, install, push, or begin work with Cl
 from __future__ import annotations
 
 import json
-import os
 import re
 import sqlite3
+import sys
 import subprocess
 import time
 import traceback
@@ -47,23 +47,28 @@ class Busy(Exception):
 
 
 class Lock:
-  """One turn at a time. A lock whose owner is gone doesn't count."""
+  """One turn or trial at a time. The system holds it, so it ends with its process, also when that was killed."""
 
   def __enter__(self):
     LOCK.parent.mkdir(parents=True, exist_ok=True)
+    self.file = open(LOCK, "a+")
     try:
-      self.file = os.open(LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    except FileExistsError:
-      if book.now() - LOCK.stat().st_mtime < 9 * 3600:
-        raise Busy(f"another turn runs since {datetime.fromtimestamp(LOCK.stat().st_mtime):%H:%M}. If it doesn't, delete {LOCK}") from None
-      LOCK.unlink()
-      self.file = os.open(LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    os.write(self.file, str(os.getpid()).encode())
-    os.close(self.file)
+      if sys.platform == "win32":
+        import msvcrt
+
+        self.file.seek(0)
+        msvcrt.locking(self.file.fileno(), msvcrt.LK_NBLCK, 1)
+      else:
+        import fcntl
+
+        fcntl.flock(self.file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+      self.file.close()
+      raise Busy("another turn or trial is running") from None
     return self
 
   def __exit__(self, *_):
-    LOCK.unlink(missing_ok=True)
+    self.file.close()
 
 
 def wait_for_game(until: float, say=print) -> bool:

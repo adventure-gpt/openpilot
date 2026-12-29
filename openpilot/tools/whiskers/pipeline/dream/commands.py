@@ -209,11 +209,16 @@ def main(argv: list[str]) -> int:
         print("the game ran the whole time, so nothing was done")
         book.note_run(db, "turn", book.now(), False, "the game ran the whole time")
         return 1
-      try:
-        wheel.turn(db, not args.no_3x, not args.no_collect, not args.no_trials, args.minutes, args.on)
-      except wheel.Busy as e:
-        print(e)
-        return 1
+      end = time.monotonic() + (6 * 3600 if args.wait else 0)
+      while True:
+        try:
+          wheel.turn(db, not args.no_3x, not args.no_collect, not args.no_trials, args.minutes, args.on)
+          break
+        except wheel.Busy as e:  # a trial that somebody started
+          if time.monotonic() >= end:
+            print(e)
+            return 1
+          time.sleep(60)
     case "score":
       if args.drive:
         d = drive_named(db, args.drive)
@@ -234,10 +239,11 @@ def main(argv: list[str]) -> int:
       rate(db, args)
     case "trial":
       try:
-        made = trial.run(
-          db, args.ref, keys(args.ticket), settings_of(args.set), args.against, args.on, worst=args.moments, drives=args.drive, minutes=args.minutes
-        )
-      except (ValueError, RuntimeError, hosts.Unreachable) as e:
+        with wheel.Lock():
+          made = trial.run(
+            db, args.ref, keys(args.ticket), settings_of(args.set), args.against, args.on, worst=args.moments, drives=args.drive, minutes=args.minutes
+          )
+      except (ValueError, RuntimeError, hosts.Unreachable, wheel.Busy) as e:
         print(f"not tried: {e}")
         return 1
       print("\n".join(trial.report(db, made["id"])))
@@ -265,8 +271,10 @@ def main(argv: list[str]) -> int:
       from openpilot.tools.whiskers.pipeline import agents
 
       try:
-        print("\n".join(trial.report(db, wheel.fix(db, args.ticket, args.budget)["id"])))
-      except (agents.Refused, ValueError, RuntimeError, hosts.Unreachable) as e:
+        with wheel.Lock():
+          made = wheel.fix(db, args.ticket, args.budget)
+        print("\n".join(trial.report(db, made["id"])))
+      except (wheel.Busy, agents.Refused, ValueError, RuntimeError, hosts.Unreachable) as e:
         print(e)
         return 1
     case "approve":
