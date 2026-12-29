@@ -37,12 +37,13 @@ the start screen, chimes, pipeline and cloud archive. **It has not driven yet.**
 
 **Next:** the 0.6 s that the 3X's position is old ([APPROACH.md](docs/whiskerspilot/APPROACH.md#the-map)), pushes before bends, and what the second day shows.
 
-## Links and video formats in WhiskersCloud, 2026-12-29 (merged, not live yet)
+## Links and video formats in WhiskersCloud, 2026-12-29 (live since 07:35 UTC, `233bad938`)
 
 [SHARE.md](docs/whiskerspilot/SHARE.md): a link to a part of a drive from the cloud or the archive, with a timeline editor for the part, the cameras, the arrangement and
 the sound; video formats that are made in the browser and used in the player, the editor and behind links.
 
-- Tested with made-up drives and real ffmpeg output, on GitHub, on the server's Python 3.8, and in Chrome as phones and computers. Not on an iPhone, and no link to a real drive.
+- Tested with made-up drives and real ffmpeg output, on GitHub, on the server's Python 3.8, and in Chrome as phones and computers. Links to a real drive of the cloud and of the archive were opened over the
+  public internet and ended again. Not on a real iPhone.
 - `cloud-safari.yml` runs the whole walk through WhiskersCloud on GitHub in about three minutes, without openpilot's build.
 - It replaces nothing: three new files beside the server's data, which an older version ignores.
 
