@@ -60,6 +60,13 @@ CURVE_MARGIN = 1.0       # m/s too fast for a bend is no reason to brake in it
 CURVE_START = 0.35       # m/s^2
 CURVE_HARDEST = np.interp(T, [2.5, 4.5], [1.5, 0.7])  # far away it is only a lift of the foot
 CURVE_MIN = 5.0          # m/s, never slower than this for a curve
+# the Sonata's steering runs out at 2.0 to 2.2 m/s^2 sideways, and then the driver is told to take over. On 2026-12-29 the model took a bend of 92 m for one of
+# 135 until the car was in it, while the map had it right. Eight drives: 5 such bends about 3 s earlier, 3 slowdowns for nothing, 5 s in all
+STEER_HOLDS = 2.0        # m/s^2
+STEER_AGREE = 0.6        # of the map's bend, at least, is what the model has to see there. With 0.4 it slowed for nothing 12 times on those drives
+STEER_TIGHTEST = (0.35, 30.0)  # of the bend's length and m at most from its start: by then the car should be that slow
+STEER_FAR = 100.0        # m
+STEER_HARDEST = 0.6      # m/s^2, begun early it takes no more
 CURVE_POINTS = 28        # of the plan, 7.7 s
 
 # a complete stop
@@ -386,7 +393,21 @@ class Approach:
     need = np.where(allowed < np.maximum(w.v, planned) - CURVE_MARGIN, (w.v ** 2 - allowed ** 2) / (2 * np.maximum(x, max(8.0, w.v))), 0.0)
     self.curve_speed = float(allowed.min())
     worth = np.interp(w.v / allowed, *CURVE_WORTH)
-    return float(np.clip(need, 0.0, np.minimum(CURVE_HARDEST[:CURVE_POINTS], worth)).max())
+    return max(float(np.clip(need, 0.0, np.minimum(CURVE_HARDEST[:CURVE_POINTS], worth)).max()), self._held(w))
+
+  @staticmethod
+  def _held(w: World) -> float:
+    """What it takes to be slow enough for the steering in a bend of the map that the model sees too, though not how tight it is"""
+    curvature, need = np.abs(w.yaw_rates) / np.maximum(w.speeds, 3.0), 0.0
+    for bend in w.bends:
+      there = curvature[(w.x > bend.start - BEND_REACH) & (w.x < bend.end + BEND_REACH)]
+      if bend.start > STEER_FAR or bend.end < 0.0 or not len(there) or float(there.max()) * bend.radius < STEER_AGREE:
+        continue
+      speed = max(math.sqrt(STEER_HOLDS * bend.radius), CURVE_MIN)
+      left = bend.start + min(STEER_TIGHTEST[0] * (bend.end - bend.start), STEER_TIGHTEST[1])
+      if w.v > speed + CURVE_MARGIN:
+        need = max(need, (w.v ** 2 - speed ** 2) / (2 * max(left, w.v, 8.0)))
+    return min(need, STEER_HARDEST)
 
   @staticmethod
   def _curve_speeds(w: World, less: float = 0.0) -> np.ndarray:

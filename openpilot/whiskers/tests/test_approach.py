@@ -269,6 +269,23 @@ class TestSlower(unittest.TestCase):
       assert least is None or 0.0 <= least <= approach.FLOOR_PUSH
 
 
+class TestSteeringLimit(unittest.TestCase):
+  """A bend that the map has right and the model takes for wider than it is, as at 12:24 of drive 0000000e"""
+
+  def ask(self, radius: float, seen: float, v: float = 14.8) -> float:
+    w = known(v, yaw_rates=np.where(v * T > 40.0, v / seen, 0.0), bends=(Bend(5.0, 120.0, radius),))
+    return Approach._held(w)
+
+  def test_slows_early_and_lightly(self):
+    assert 0.3 < self.ask(94.0, 135.0) <= approach.STEER_HARDEST
+
+  def test_only_when_the_model_agrees(self):
+    assert self.ask(94.0, 225.0) == 0.0
+
+  def test_not_where_the_steering_is_enough(self):
+    assert self.ask(140.0, 150.0) == 0.0 and self.ask(94.0, 100.0, v=13.0) == 0.0
+
+
 class TestMap(unittest.TestCase):
   """What the map adds: stops that the model misses, bends as they are, and doubt about what neither knows"""
 
