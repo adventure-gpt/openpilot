@@ -243,6 +243,8 @@ struct WhiskersMapInfo @0xcb9fd56c7057593a {
   roadName @6 :Text;
   source @7 :Text;               # the map file, for the log
   reach @8 :Float32;             # m of road ahead that this is about. No curve within it means straight, beyond it the map doesn't say
+  usualStops @9 :List(Stop);     # where every drive so far has stopped, for the warning and the screen. The planner must not use them:
+                                 # they are in stops too when the driver has let the car stop there (WhiskersLearnedStops)
 
   struct Stop {
     distance @0 :Float32;        # m to where the car has to stand, negative once it is past

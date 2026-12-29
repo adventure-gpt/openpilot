@@ -716,10 +716,14 @@ def main(out: Path, map_file: Path, part: str) -> list[str]:
     use_metric(metric)
     seen = {"passes": 6, "times": 6, "days": 5, "learned": True}
     for name, ahead in (("curve", {"curves": [{"start": 90., "tight": 120., "end": 260., "radius": 80., "heading": 70., "speed": 12.5, "seen": seen}]}),
-                        ("rough", {"spots": [{"start": 90., "end": 110., "kind": "rough", "seen": seen, "size": 5.}]}), ("nothing", {})):
+                        ("rough", {"spots": [{"start": 90., "end": 110., "kind": "rough", "seen": seen, "size": 5.}]}), ("nothing", {}), ("alert", {})):
       for _ in range(9):
+        state = messaging.new_message("selfdriveState", valid=True)
+        if name == "alert":
+          state.selfdriveState.alertText1, state.selfdriveState.alertSize, state.selfdriveState.alertStatus = "Stop Sign Ahead", "mid", "userPrompt"
+        selfdrive.send("selfdriveState", state)
         info = messaging.new_message("whiskersMapInfo", valid=True)
-        info.whiskersMapInfo.stops = [{"distance": 180., "kind": "stopSign", "facesUs": True, "basis": "learned"}]
+        info.whiskersMapInfo.usualStops = [{"distance": 180., "kind": "stopSign", "facesUs": True, "basis": "learned"}]
         road.send("whiskersMapInfo", info)
         cs = messaging.new_message("carState", valid=True)
         cs.carState.vEgo = 18.0
@@ -734,7 +738,9 @@ def main(out: Path, map_file: Path, part: str) -> list[str]:
       picture = shot(f"onroad_known_road_{name}{suffix}", 2)
       camera = layout._layouts[MainState.ONROAD]._content_rect
       x, y = int(camera.x + camera.width - 60 - 320), int(camera.y + 489)
-      assert np.abs(picture[y + 12:y + 62, x + 10:x + 310].astype(int) - picture[y + 12:y + 62, x + 10:x + 310].mean((0, 1))).max() > 60, f"{name}: no sign"
+      place = picture[y + 12:y + 62, x + 10:x + 310].astype(int)
+      assert (np.abs(place - place.mean((0, 1))).max() > 60) == (name != "alert"), f"{name}: the sign"
+    selfdrive.send("selfdriveState", messaging.new_message("selfdriveState", valid=True))
     road.send("whiskersRoadMemory", messaging.new_message("whiskersRoadMemory", valid=False))
     road.send("whiskersMapInfo", messaging.new_message("whiskersMapInfo", valid=True))
     use_metric(False)

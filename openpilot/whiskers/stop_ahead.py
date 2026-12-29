@@ -92,10 +92,12 @@ class StopAhead:
     info = sm['whiskersMapInfo']
     for sign in self.signs:
       sign.listed = False
-    for stop in info.stops:
+    for stop in (*info.stops, *info.usualStops):
       if stop.kind != 'stopSign' or not stop.facesUs or not math.isfinite(stop.distance):
         continue
       position = self.odometer + stop.distance
+      if stop.basis == 'learned' and any(s.listed and abs(s.position - position) < SAME_STOP for s in self.signs):
+        continue  # the map has it too
       near = [s for s in self.signs if not s.listed and abs(s.position - position) < SAME_STOP]
       sign = min(near, key=lambda s: abs(s.position - position)) if near else Sign(position)
       if not near:

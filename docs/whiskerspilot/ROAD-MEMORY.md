@@ -9,10 +9,10 @@ is rough, and where WhiskersPilot was slow or cut a corner. On a road it knows, 
 
 | Setting | Default | What it does |
 |---|---|---|
-| Learn the Roads You Drive | Off | Learns, and says what is ahead. A place where every drive has stopped also counts as a stop sign for the stop warning ("You Always Stop Here") and for complete stops |
+| Learn the Roads You Drive | Off | Learns, and says what is ahead. A place where every drive has stopped also gets the stop warning ("You Always Stop Here"). Nothing brakes for it |
 | Known Road | On | The small sign on the screen: how many drives, and the next curve, usual stop or rough road |
 | Slow Down for Curves It Knows | Off | Gently down to the speed that people took this curve with, before the camera sees it. Without a route |
-| Stop Where You Always Stop | Off | An even stop at a line where every drive so far has stopped, also if the camera sees nothing |
+| Stop Where You Always Stop | Off | An even stop at a line where every drive so far has stopped, also if the camera sees nothing. It then counts as a stop sign for complete stops too |
 | More Room Where It Cut a Curve | Off | Stay Between the Lines keeps 12 cm more from the inner line, only in curves where WhiskersPilot got within 10 cm of it before |
 
 The last three change how it drives. Each only ever makes it slower, or steers a little within the lane guard's own limits; none can speed up, and the limits of openpilot
@@ -69,7 +69,34 @@ taken over when the car starts next. Nothing copies it by itself.
 
 ## How well it works
 
-NUMBERS
+`pipeline twin check` learns from all drives but one, drives that one along the memory, and compares. "Half / nine of ten" is how close half, and nine tenths, of the cases were.
+
+| | Real drives, 2026-12-29 | The longest real drive, made into seven |
+|---|---|---|
+| What it is | 85.5 km in four drives; what was driven twice was driven on one day | The same 43.8 km on seven days: up to 8% faster or slower, begun up to 30 s later, with another GPS error of about 2 m |
+| Road known beforehand | 25.0 km | 43.6 km |
+| Learned, not only seen | Nothing: it wants two days | 124 stops and curves after three drives, 131 after six |
+| Stops there | 7, of which 4 were expected | 13, all expected, and none expected that didn't come |
+| Said this far ahead | 802 m | 804 m |
+| Where the line is | 0.7 / 2.2 m, from only four stops | 4.1 / 7.6 m |
+| Curves found again | 60 of 66 | 118 of 118 |
+| Their radius | 6% / 19% | 0.7% / 9% |
+| The speed in them | 1.1 / 2.8 mph | 1.1 / 1.4 mph |
+| Speed on open road | 1.2 / 3.8 mph | 1.4 / 2.4 mph |
+| Place in the lane | 12 / 33 cm | 4 / 12 cm |
+| Rough spots found again | 0 of 1 | |
+
+The right column shows that the parts work together, not how alike two real drives are: only the left one can. A made-up drive stops wherever the real one did.
+
+- **Size:** those 43.8 km take 42 kB after one drive, 87 kB after three and 268 kB after twelve, where it stops growing. All real drives together: 73 kB for 73 km. The limit
+  is 500,000 points, about 2.6 MB; after that the roads not driven for longest go. The drive being written down takes 1 kB a second.
+- **Work, measured on the PC:** 0.02 s to open, up to 0.2 s for what is learned on 44 km, 0.6 ms for each second of driving. `roadmemd` adds 52 MB of memory on Linux. Not measured on the 3X.
+- **The same from both sides:** `roadmemd` and the pipeline read the same four recorded minutes of one real drive. In the values that the learning uses, at least 99 of 100 are
+  equal; speed and acceleration differ by up to 0.006 m/s and 0.04 m/s². The three curves came out as the same three.
+- **Rolled stops:** ten real passes at stop signs that the map has, at 0 to 1.7 mph. All count as stops, so no sign was disputed.
+- **Stops by calculation** from 15 to 65 mph, with positions that jump by up to 1.5 m: it stands 0.7 to 1.1 m before the line, with at most 1.5 m/s² of braking.
+- **The whole system in the simulator** (`sim_drive.py --scenario known_road`): a curve and a stop that only this memory knew, nothing on the map. It slowed for the curve
+  123 m before it, began to stop 128 m before the line, and stood 1.0 m before it. The hardest braking was 2.0 m/s². The pictures there are drawings.
 
 ## What it can't do
 
@@ -85,4 +112,5 @@ NUMBERS
 
 `openpilot/whiskers/road_memory.py` is all of the learning, numpy only, the same on the 3X and on the PC. `roadmemd.py` writes the drive down at 10 Hz (1 KB a second), learns the one
 before it when the car starts, and sends `whiskersRoadMemory` once a second. `learned_road.py` is what drives: two sources in `slowdowns.py`, and the margin for `lane_guard.py`.
-`mapinfod.py` adds sure stops to `whiskersMapInfo.stops` with the basis `learned`. `openpilot/tools/whiskers/pipeline/twin.py` is the PC's side.
+`mapinfod.py` puts sure stops into `whiskersMapInfo.usualStops`, for the warning and the screen, and into `stops`, which the planner brakes for, only while
+Stop Where You Always Stop is on. `openpilot/tools/whiskers/pipeline/twin.py` is the PC's side.

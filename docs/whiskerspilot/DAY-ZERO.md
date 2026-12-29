@@ -308,7 +308,12 @@ thing per drive, or nobody can tell what did it.
    you to take over, then brakes gently to a stop in its lane. Any touch has to end it. The hazard lights stay off, so do this only where nobody follows.
 6. **Early Slowdown for Stopped Cars**, only once the radar is known to report objects. Note every slowdown that had no reason.
 7. **Keep Up Speed**, on a clear road you know, with a map details file. Hand on the wheel's cancel button: it speeds the car up where the model wouldn't.
-8. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
+8. **Learn the Roads You Drive** ([ROAD-MEMORY.md](ROAD-MEMORY.md)). Turn it on and drive one way, the same direction, on three different days.
+   - [ ] From the second drive the small sign says "2 drives", and from the third the next curve fits the road. It is silent on a road that you never drove.
+   - [ ] "You Always Stop Here" comes only where you do, and never for a traffic light.
+   - [ ] Then one at a time, foot over the brake, with nobody close behind: **Slow Down for Curves It Knows**, **Stop Where You Always Stop**, **More Room Where It Cut a Curve**.
+         Note where the car stands: it should be before the line, by less than a car's length. A touch of the gas has to end the stop.
+9. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
 
 **Work the Car's Own Cruise Control** has a [parked check](PANDA-OPTIONS.md#the-parked-check) of its own, before its first curve. **Keep Steering After
 Braking** can't be turned on yet: it waits until there are ten ordinary drives.

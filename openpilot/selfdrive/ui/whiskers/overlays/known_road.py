@@ -35,6 +35,7 @@ def next_thing(memory, age: float, v_ego: float) -> tuple[str, float, float] | N
 
 class KnownRoad(Overlay):
   PARAMS = ("WhiskersKnownRoad",)
+  UNDER_ALERTS = True  # a middle one covers its second line
 
   def __init__(self, view):
     super().__init__(view)

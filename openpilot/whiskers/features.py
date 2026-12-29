@@ -186,8 +186,7 @@ FEATURES: tuple[Feature, ...] = (
     "Uses your own recorded way to a place you often drive to, instead of the router's. The routes stay on your devices.")),
   Feature("WhiskersRoadMemory", Place.NAVIGATION, tr_noop("Learn the Roads You Drive"), tr_noop(
     "Remembers every road this car drives: where it stops, how it takes the curves, rough spots, and where WhiskersPilot was slow or cut a corner. It gets " +
-    "better with each drive and needs no destination. Usual stops also count as stop signs for the warning and for complete stops. It stays on this device, " +
-    "without names or times.")),
+    "better with each drive and needs no destination. The stop warning then knows your usual stops too. It stays on this device, without names or times.")),
   Feature("WhiskersBypassLanes", Place.NAVIGATION, tr_noop("Use Bypass Lanes at Intersections"), tr_noop(
     "Where a short road cuts the corner next to an intersection, the route takes it instead of going through the middle. Routers sometimes leave these " +
     "out. It needs a map details file, and the router has to agree that the way is no longer."), default=True),

@@ -16,6 +16,18 @@ stronger braking and for keeping the radar on. panda's firmware takes its safety
 upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openpilot/selfdrive/ui/whiskers` and
 `openpilot/tools/whiskers`; upstream files carry small hooks marked "WhiskersPilot".
 
+## New on 2026-12-29, on the branch `whiskerspilot-routetwin`
+
+The car can remember the roads it drives, without a destination: usual stops and their lines, curves and how people took them, speeds, the place in the lane, rough
+spots, and where WhiskersPilot was slow or cut a curve. [ROAD-MEMORY.md](docs/whiskerspilot/ROAD-MEMORY.md) has the numbers. Learning is off by default, and so are the
+three settings that let it drive: slower before a known curve, a stop where every drive stopped, more room in curves that were cut.
+
+- What was seen and what the map says are kept apart. It never guesses who drives; on the PC a driver can be made private.
+- Tried with ten real recordings (85 km) and with one real drive repeated by calculation. **Nothing real counts as learned yet:** it wants two days, and all roads driven
+  twice were driven on one.
+- All of WhiskersPilot's tests pass, and in the simulator it slowed for a curve and stopped at a line that only this memory knew.
+- **It has not run on the 3X or in the car.** The branch contains `whiskerspilot-maps` and `whiskerspilot-latfix`, and `whiskerspilot-longfix` as it was on 2026-12-28.
+
 ## The pipeline, 2026-12-28 (branch `whiskerspilot-pipeline`, not merged)
 
 [PIPELINE.md](docs/whiskerspilot/PIPELINE.md): real drives become searchable facts whatever the settings, drives that come back are learned without a destination,

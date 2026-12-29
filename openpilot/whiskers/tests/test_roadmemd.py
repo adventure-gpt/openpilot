@@ -39,7 +39,8 @@ class FakeSM(dict):
   def put(self, name, msg, valid=True, send=True):
     self[name] = getattr(msg.as_reader(), name)
     self.seen[name], self.valid[name], self.updated[name], self.alive[name] = send, valid, send, send
-    self.recv_time[name], self.logMonoTime[name] = time.monotonic() if send else 0.0, msg.logMonoTime
+    self.recv_time[name] = time.monotonic() if send else 0.0
+    self.logMonoTime[name] = max(msg.logMonoTime, self.logMonoTime.get(name, 0) + 1)  # a coarse clock gives two messages of a made-up drive one time
 
 
 def told(arrays, i, sm):
@@ -276,15 +277,27 @@ class TestInTheMapInfo(OpenpilotTestCase):
     return mapinfod.Ahead(13.0, 0.0, 0.0, [road_ahead.Stop(*s) for s in stops], [], False, "", "x", 1000.0)
 
   def test_added(self):
-    found = mapinfod.with_learned(self.ahead((300.0, md.STOP, True, md.MAPPED)), self.sm((100.0, True), (200.0, False)))
-    assert [(round(s.distance), s.kind, s.faces_us, s.basis) for s in found.stops] == [(100, md.STOP, True, md.LEARNED), (300, md.STOP, True, md.MAPPED)]
-    info = mapinfod.message(found).whiskersMapInfo
-    assert str(info.stops[0].basis) == "learned" and str(info.stops[0].kind) == "stopSign" and info.speedLimit == 13.0
+    for drives in (False, True):
+      found = mapinfod.with_learned(self.ahead((300.0, md.STOP, True, md.MAPPED)), self.sm((100.0, True), (200.0, False)), drives)
+      usual, mapped = (100, md.STOP, True, md.LEARNED), (300, md.STOP, True, md.MAPPED)
+      assert [(round(s.distance), s.kind, s.faces_us, s.basis) for s in found.usual] == [usual]
+      assert [(round(s.distance), s.kind, s.faces_us, s.basis) for s in found.stops] == ([usual, mapped] if drives else [mapped])
+      info = mapinfod.message(found).whiskersMapInfo
+      assert str(info.usualStops[0].basis) == "learned" and str(info.usualStops[0].kind) == "stopSign" and info.speedLimit == 13.0
+
+  def test_the_planner_only_gets_them_if_the_driver_wants_that(self):
+    """Whatever brakes for the map's stop signs reads stops. Learning alone must not make the car stop anywhere."""
+    for ahead in (None, self.ahead((104.0, md.STOP, False, md.MAPPED)), self.ahead((104.0, md.STOP, False, md.GUESSED))):
+      info = mapinfod.message(mapinfod.with_learned(ahead, self.sm((100.0, True)))).whiskersMapInfo
+      assert len(info.usualStops) == 1 and not any(s.facesUs or str(s.basis) == "learned" for s in info.stops)
+      info = mapinfod.message(mapinfod.with_learned(ahead, self.sm((100.0, True)), True)).whiskersMapInfo
+      assert len(info.stops) == 1 and info.stops[0].facesUs
 
   def test_where_there_is_no_map(self):
     found = mapinfod.with_learned(None, self.sm((100.0, True)))
     msg = mapinfod.message(found)
-    assert msg.valid and len(msg.whiskersMapInfo.stops) == 1 and msg.whiskersMapInfo.reach == 0.0 and msg.whiskersMapInfo.speedLimit == 0.0
+    info = msg.whiskersMapInfo
+    assert msg.valid and len(info.usualStops) == 1 and len(info.stops) == 0 and info.reach == 0.0 and info.speedLimit == 0.0
     assert mapinfod.with_learned(None, self.sm()) is None
 
   def test_never_at_a_light(self):
@@ -296,7 +309,7 @@ class TestInTheMapInfo(OpenpilotTestCase):
     ahead = self.ahead((80.0, md.STOP, True, md.MAPPED), (400.0, md.STOP, False, md.MAPPED))
     for sm in (self.sm(), self.sm((85.0, False)), self.sm((85.0, True), valid=False)):
       assert mapinfod.with_learned(ahead, sm) is ahead
-    found = mapinfod.with_learned(ahead, self.sm((85.0, True)))
+    found = mapinfod.with_learned(ahead, self.sm((85.0, True)), True)
     assert len(found.stops) == 2 and found.stops[0].faces_us and found.stops[0].distance <= 85.0
 
   def test_old_news(self):
@@ -306,7 +319,7 @@ class TestInTheMapInfo(OpenpilotTestCase):
     sm.recv_time['whiskersRoadMemory'] += 9
     sm.send('gpsLocationExternal', hasFix=True, latitude=30.0, longitude=-40.0, speed=20.0)
     found = mapinfod.with_learned(None, sm)
-    assert 75 < found.stops[0].distance < 85, "a second later it is 20 m nearer"
+    assert 75 < found.usual[0].distance < 85, "a second later it is 20 m nearer"
 
 
 if __name__ == "__main__":

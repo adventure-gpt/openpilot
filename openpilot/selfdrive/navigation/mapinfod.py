@@ -8,12 +8,13 @@ place, a good GPS fix, or a road under the car that goes its way. Information on
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 
 import openpilot.cereal.messaging as messaging
+from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation import map_details as md
@@ -21,6 +22,7 @@ from openpilot.selfdrive.navigation import road_ahead
 from openpilot.selfdrive.navigation.helpers import latest_gps_source, traveled_since_fix
 from openpilot.selfdrive.navigation.route import RouteTracker
 from openpilot.selfdrive.navigation.tile_sources import media_dir
+from openpilot.whiskers import features
 
 RATE = 1.0
 MEMORY_STALE = 3.0          # s; roadmemd sends once a second
@@ -47,6 +49,7 @@ class Ahead:
   road_name: str
   source: str
   reach: float = 0.0
+  usual: list = field(default_factory=list)  # stops from road memory
 
 
 class RouteAhead:
@@ -203,9 +206,10 @@ class MapInfo:
     self.previous = None
 
 
-def with_learned(ahead: Ahead | None, sm) -> Ahead | None:
+def with_learned(ahead: Ahead | None, sm, drives: bool = False) -> Ahead | None:
   """Adds the places where every drive so far has stopped, from roadmemd, as stop signs that the car has seen itself. With a map or without one.
-  What the map says stays as it is: that no drive stopped at a sign is told in whiskersRoadMemory, and changes nothing."""
+  What the map says stays as it is: that no drive stopped at a sign is told in whiskersRoadMemory, and changes nothing.
+  The planner brakes for what is in stops, so they are only there if the driver wants that (drives)."""
   age = time.monotonic() - sm.recv_time['whiskersRoadMemory']
   if not sm.valid['whiskersRoadMemory'] or not sm.seen['whiskersRoadMemory'] or age > MEMORY_STALE:
     return ahead
@@ -217,8 +221,8 @@ def with_learned(ahead: Ahead | None, sm) -> Ahead | None:
   if not learned:
     return ahead
   if ahead is None:
-    return Ahead(0.0, 0.0, 0.0, learned[:road_ahead.MAX_STOPS], [], False, "", "learned")
-  return replace(ahead, stops=road_ahead.merge([*ahead.stops, *learned]))
+    ahead = Ahead(0.0, 0.0, 0.0, [], [], False, "", "learned")
+  return replace(ahead, usual=learned[:road_ahead.MAX_STOPS], stops=road_ahead.merge([*ahead.stops, *learned]) if drives else ahead.stops)
 
 
 def message(ahead: Ahead | None):
@@ -228,8 +232,8 @@ def message(ahead: Ahead | None):
   info = msg.whiskersMapInfo
   # float(): capnp doesn't take NumPy's numbers
   info.speedLimit, info.nextSpeedLimit, info.nextSpeedLimitDistance = float(ahead.speed_limit), float(ahead.next_limit), float(ahead.next_distance)
-  info.stops = [{'distance': float(s.distance), 'kind': md.KINDS[s.kind], 'facesUs': bool(s.faces_us), 'basis': md.BASES[s.basis],
-                 'roadEnds': bool(s.road_ends)} for s in ahead.stops]
+  info.stops, info.usualStops = ([{'distance': float(s.distance), 'kind': md.KINDS[s.kind], 'facesUs': bool(s.faces_us), 'basis': md.BASES[s.basis],
+                                   'roadEnds': bool(s.road_ends)} for s in stops] for stops in (ahead.stops, ahead.usual))
   info.curves = [{'start': float(c.start), 'end': float(c.end), 'radius': float(c.radius), 'heading': float(c.heading),
                   'advisorySpeed': float(c.advisory)} for c in ahead.curves]
   info.onRoute, info.roadName, info.source, info.reach = ahead.on_route, ahead.road_name, ahead.source, float(ahead.reach)
@@ -240,10 +244,11 @@ def main():
   sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute', 'whiskersRoadMemory'])
   pm = messaging.PubMaster(['whiskersMapInfo'])
   mapinfo, rk = MapInfo(), Ratekeeper(RATE)
+  drives = features.on(Params(), "WhiskersLearnedStops")
   while True:
     sm.update(0)
     try:
-      ahead = with_learned(mapinfo.update(sm), sm)
+      ahead = with_learned(mapinfo.update(sm), sm, drives)
     except Exception:  # a damaged file: say nothing, and try again with a fresh look
       cloudlog.exception("mapinfod.failed")
       mapinfo.close()
