@@ -292,6 +292,12 @@ class TestMap(unittest.TestCase):
     car = self.approach(Line(0.0), gas_at=17.0)
     assert car.x > 400.0 and not car.rule.hold
 
+  def test_the_gas_pedal_long_before_a_sign_does_not(self):
+    """On 2026-12-29 half a second of gas 765 m before a stop sign waved it through, and the car rolled over the line."""
+    for start in (250.0, 765.0):
+      car = self.approach(Line(0.0), start=start, gas_at=3.0, seconds=90.0)
+      assert car.v == 0.0 and car.rule.hold and start - 6.0 < car.x <= start, (start, car.x)
+
   def test_the_road_ends(self):
     """No sign is known, but the car has to turn: slow, and no stop of its own"""
     car, slowest = Car(15.0, ONLY["stop"]), 15.0

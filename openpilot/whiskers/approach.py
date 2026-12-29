@@ -262,7 +262,10 @@ class Approach:
     self._drive_on(v_ego)
     if gas:
       self.past_line = AFTER_GAS
-      meant = [line.distance for line in (*lines, *([self.sign] if self.sign is not None else [])) if line.distance < DISMISS_NEAR or line is self.sign]
+      # self.sign is the next one on the map at any distance: it is meant only while the car slows down for it. Without that, the gas pedal 765 m before a
+      # stop sign waved it through (2026-12-29), and the car rolled over the line
+      slowing = [self.sign.distance] if self.sign is not None and self.demands["sign"].active else []
+      meant = slowing + [line.distance for line in lines if line.distance < DISMISS_NEAR]
       self.dismissed = max([self.dismissed, *(distance + DISMISSED for distance in meant)])
     self.moved = False
     self._clear()
