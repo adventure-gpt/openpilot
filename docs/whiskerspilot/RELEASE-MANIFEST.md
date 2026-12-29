@@ -35,8 +35,8 @@ The third drive, 34 minutes and 15.8 miles: four stops complete without the driv
 Twice the car ahead slowed hard and WhiskersPilot asked for no braking yet when the driver braked, at 39 and at 51 mph; **not solved: calculated from the recording, `70238cbd3` brakes
 just as late there.** The camera notices for 2 to 4 s too late that a car far ahead is slow. How fast the gap shrinks
 doesn't settle it: on six drives it overstated the difference, and braking for it would have added about as many needless brakings as it caught real ones. Faster building up of the
-braking didn't help either. The Sonata's own camera had both cars as slow 4.5 and 1.5 s before the driver braked (radard replayed with that setting on, off by default). Not proven yet: it switches back and forth
-between the two cameras, and needless braking isn't checked. More than 4 mph too slow for
+braking didn't help either. The Sonata's own camera had both cars as slow 4.5 and 1.5 s before the driver braked (radard replayed with that setting on, off by default). **That setting stays off:** calculated over 106
+minutes, needless requests of more than 0.6 m/s² went from 8 to 32. A more careful use of that camera, only as a second witness, is being built: 11 needless, both cases caught, but tuned on the same drives. More than 4 mph too slow for
 19% of the time on a clear road. The control program took 21 to 26% of a core, no process missing, no dropped frames.
 
 | | |
