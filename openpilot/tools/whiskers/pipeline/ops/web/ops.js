@@ -345,7 +345,7 @@ function group(steps) {
   const old = made.get(steps[0])?.group;
   if (old?.count === steps.length) return old.node;
   const calls = steps.filter((e) => e.who === "tool"), wrong = steps.filter((e) => e.error).length, last = calls.at(-1);
-  const said = [calls.length === 1 ? "1 step" : `${calls.length || steps.length} steps`, wrong ? `${wrong} with an error` : ""].filter(Boolean).join(", ");
+  const many = calls.length || steps.length, said = [`${many} ${many === 1 ? "step" : "steps"}`, wrong ? `${wrong} with an error` : ""].filter(Boolean).join(", ");
   const fold = el("details", {className: "steps-done", open: unfolded.has(steps[0]), ontoggle: (e) => { if (e.target === fold) fold.open ? unfolded.add(steps[0]) : unfolded.delete(steps[0]); }},
     el("summary", {}, el("b", {}, said), last ? ` ${steps.length > 2 ? "last: " : ""}${[last.tool, last.text.trim().split("\n")[0].slice(0, 160)].filter(Boolean).join(": ")}` : ""), ...steps.map(node));
   node(steps[0]).group = {count: steps.length, node: fold};
