@@ -41,7 +41,7 @@ on:
         description: 'WhiskersSim on generated roads: suite, or run "stop sign", or sweep "lead brakes hard" ahead=20,40. Artifacts worldsim-1 to -3'
         default: ''
       worldsim_ref:
-        description: 'the branch whose software drives in WhiskersSim, if not this one'
+        description: 'another branch: its software drives in WhiskersSim and its tests run, with the simulator of this one'
         default: ''
   push:
     branches:
@@ -66,6 +66,11 @@ jobs:
       shards: ${{ steps.lists.outputs.shards }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.worldsim_ref || github.sha }}
+      - name: This branch's simulator on the other branch's software
+        if: inputs.worldsim_ref
+        run: git fetch --depth 1 origin ${{ github.sha }} && git checkout FETCH_HEAD -- openpilot/tools/whiskers/worldsim openpilot/tools/whiskers/lab/driver.py openpilot/whiskers/tests/test_worldsim.py
       - id: lists
         env:
           SIM: ${{ inputs.sim }}
@@ -97,6 +102,11 @@ jobs:
         shard: ${{ fromJSON(needs.build.outputs.shards) }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.worldsim_ref || github.sha }}
+      - name: This branch's simulator on the other branch's software
+        if: inputs.worldsim_ref
+        run: git fetch --depth 1 origin ${{ github.sha }} && git checkout FETCH_HEAD -- openpilot/tools/whiskers/worldsim openpilot/tools/whiskers/lab/driver.py openpilot/whiskers/tests/test_worldsim.py
       - run: ./tools/op.sh setup
       - uses: actions/cache/restore@v5
         with:
@@ -125,6 +135,7 @@ jobs:
           path: /tmp/scons_cache
           key: scons-${{ github.ref_name }}-${{ github.sha }}
       - run: tools/op.sh build
+      - run: sudo apt-get install -y --no-install-recommends ffmpeg  # a complete one, for WhiskersCloud's links and formats
       - run: python openpilot/tools/whiskers/ui_shots.py screens
       - run: python openpilot/tools/whiskers/portsui_shots.py screens
         if: always()
@@ -235,11 +246,16 @@ jobs:
           path: worldsim_out
 
   replay:
-    name: process replay
+    name: process replay, ${{ matrix.settings }}
     if: inputs.replay
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # off: without WhiskersPilot's driving settings every recorded car has to drive as with upstream. As they come: what the settings change, to read
+        settings: ["settings off", "settings as they come"]
     steps:
       - uses: actions/checkout@v7
       - run: ./tools/op.sh setup
@@ -248,15 +264,18 @@ jobs:
           path: /tmp/scons_cache
           key: scons-${{ github.ref_name }}-${{ github.sha }}
       - run: tools/op.sh build
-      - run: openpilot/selfdrive/test/process_replay/test_processes.py -j$(nproc)
+      - if: matrix.settings == 'settings off'
+        run: python openpilot/tools/whiskers/replay_upstream.py -j$(nproc)
+      - if: matrix.settings != 'settings off'
+        run: openpilot/selfdrive/test/process_replay/test_processes.py -j$(nproc)
       - if: always()
         run: cat openpilot/selfdrive/test/process_replay/diff.txt || true
       # the test itself only fails when a process crashes
-      - run: python3 openpilot/tools/whiskers/replay_check.py
+      - run: python openpilot/tools/whiskers/replay_check.py ${{ matrix.settings != 'settings off' && '--settings' || '' }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: replay-diff
+          name: replay-diff ${{ matrix.settings }}
           path: openpilot/selfdrive/test/process_replay/diff.txt
 
   opendbc:

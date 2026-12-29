@@ -24,12 +24,10 @@ import sys
 import time
 from pathlib import Path
 
-from openpilot.common.hardware import PC
-from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features
-from openpilot.whiskers.cloud_settings import write_durably
+from openpilot.whiskers.cloud_settings import data_folder, write_durably
 
 FEATURE, STATE = "WhiskersFastGps", "WhiskersGpsAid"
 FILE = "xtra2.bin"  # the file that Quectel's GNSS application note names for this chip: GPS and GLONASS
@@ -42,7 +40,7 @@ AT_PORT, AT_LOCK = "/dev/modem_at0", "/dev/shm/modem.lock"  # as qcomgpsd
 
 
 def folder() -> Path:
-  return Path(Paths.comma_home() if PC else "/data") / "whiskers_gps"
+  return data_folder() / "whiskers_gps"
 
 
 def state(params: Params) -> dict:

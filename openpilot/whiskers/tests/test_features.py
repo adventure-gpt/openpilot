@@ -36,7 +36,9 @@ class TestList(OpenpilotTestCase):
       assert ("" if default is None else default) == feature.default, f"{feature.param}: params_keys.h and features.py don't agree"
       assert features.value(params, feature.param) == feature.default, feature.param
     assert OFF <= {feature.param for feature in FEATURES if not feature.default}, "something that isn't tried is on by default"
-    gentler = {"WhiskersSmoothStops", "WhiskersLongFollow", "WhiskersLearnedSteering", "WhiskersSteerLimitSlowdown"}  # the operator's choice, first drives
+    gentler = {"WhiskersSmoothStops", "WhiskersLongFollow", "WhiskersLearnedSteering", "WhiskersSteerLimitSlowdown",
+               "WhiskersFullStop", "WhiskersEarlyBraking", "WhiskersCurveSpeed", "WhiskersLeadRoom",  # the operator's choice, first drives
+               "WhiskersKeepSpeed", "WhiskersCalmModel", "WhiskersCoastDown", "WhiskersLaneGuard"}  # and after them: hold the speed and the lane
     assert {feature.param for feature in features.of(Place.DRIVING) if feature.default} == gentler, "what drives differently is off until it was tried"
 
   def test_complete(self):

@@ -83,6 +83,7 @@ class Scene:
                                    'whiskersCarState', 'navInstruction', 'whiskersModelState', 'longitudinalPlan'])
     self.night = False
     self.state = "enabled"
+    self.speed, self.gear = 31.3, "unknown"
     self.alert = None
     self.maneuver = None  # (street, toward) while the navigation is beside the picture
     self.frame = 0
@@ -112,7 +113,8 @@ class Scene:
     m.extrinsicsCalibration.calStatus, m.extrinsicsCalibration.rpyCalib, m.extrinsicsCalibration.height = 'calibrated', [0., 0., 0.], [1.22]
     self.pm.send('extrinsicsCalibration', m)
     m = messaging.new_message('carState', valid=True)
-    m.carState.vEgo, m.carState.vEgoCluster, m.carState.vCruiseCluster = 31.3, 31.3, 112.7
+    m.carState.vEgo, m.carState.vEgoCluster, m.carState.vCruiseCluster = self.speed, self.speed, 112.7
+    m.carState.gearShifter, m.carState.standstill = self.gear, self.speed == 0
     self.pm.send('carState', m)
     m = messaging.new_message('wideRoadCameraState', valid=True)
     m.wideRoadCameraState.exposureValPercent = 100. if self.night else 12.

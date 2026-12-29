@@ -79,8 +79,8 @@ class TestSmoothStops(unittest.TestCase):
 
 
 def end_decel(trace) -> float:
-  """The braking when the car came to a stop, m/s^2"""
-  return next((-a for (_, _, v, _, a, _), (_, _, after, _, _, _) in itertools.pairwise(trace) if v > 0.05 and after <= 0.01), 0.0)
+  """The braking when the car came to a stop, m/s^2: in the last frame above a crawl, however the speed gets from there to nothing"""
+  return next((-a for (_, _, v, _, a, _), (_, _, after, _, _, _) in itertools.pairwise(trace) if v > 0.05 >= after), 0.0)
 
 
 def stops() -> list[Scenario]:

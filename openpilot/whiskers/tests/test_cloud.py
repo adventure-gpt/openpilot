@@ -102,6 +102,24 @@ class CloudTest(OpenpilotTestCase):
     assert order[6:] == [(drive, f"0/{name}") for drive in (NEW, OLD) for name in ("rlog.zst", "fcamera.hevc", "ecamera.hevc")]
     assert all(item.rel.endswith(("json", "qlog.zst", "qcamera.ts")) for item in cloud.plan(False, {}))
 
+  def test_keeping_goes_both_ways_but_only_when_it_is_chosen(self):
+    self.record(OLD, 1)
+    self.record(NEW, 1)
+    self.loop.step()
+    drive_records.keep(OLD)  # on the 3X
+    self.store.set_keep(NEW, True)  # in the viewer
+    self.now += cloud.AGAIN + 1
+    self.loop.step()
+    assert drive_records.kept() == {OLD, NEW}
+    assert self.store.meta(OLD)["keep"] and self.store.meta(NEW)["keep"]
+    drive_records.keep(NEW, False)
+    self.store.set_keep(OLD, False)
+    for _ in range(2):
+      self.now += cloud.AGAIN + 1
+      self.loop.step()
+    assert drive_records.kept() == {OLD}  # nothing is un-kept from afar, and nothing kept again
+    assert self.store.meta(NEW)["keep"] and not self.store.meta(OLD)["keep"]
+
   def test_auto_quality(self):
     self.params.put("WhiskersCloudVideo", "auto", block=True)
     for network, metered, expected in ((NetworkType.wifi, False, True), (NetworkType.ethernet, False, True),

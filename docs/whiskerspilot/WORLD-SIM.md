@@ -22,7 +22,7 @@ gh workflow run whiskers-ci.yml -R adventure-gpt/openpilot --ref whiskerspilot-w
 gh run download <run> -R adventure-gpt/openpilot -D results && python -m openpilot.tools.whiskers.worldsim report results
 ```
 
-The second line drives **another branch's software** with this simulator, for a before and after. A suite takes GitHub about three minutes once it is built.
+The second line drives **another branch's software** with this simulator, for a before and after. The tests of that run are that branch's too, so `-f tests=test_seen_stops` names one of its own. A suite takes GitHub about three minutes once it is built.
 
 ## What is real and what isn't
 

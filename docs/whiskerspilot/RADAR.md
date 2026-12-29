@@ -39,27 +39,28 @@ ahead. `--compare` shows what a change did, against the committed `scorecard.jso
 These are not Euro NCAP or IIHS ratings. Their speeds, impact bands and warning time are used; how early the camera is sure is the test's
 input, because nobody has measured it on this car. A dash means it stops.
 
-Impact in mph, with the camera sure 5 / 4 / 3 / 2 s ahead:
+Impact in mph, with the camera sure 5 / 4 / 3 / 2 s ahead, since 2026-12-28 with [More Room Behind Cars](APPROACH.md), which made 37 of all 192 results better
+and none worse:
 
 | km/h (mph) | Camera only, usual limit | Camera only, stronger | Radar points, usual limit | Radar points, stronger |
 |---|---|---|---|---|
 | 10 (6) | - / - / - / - | - / - / - / - | - / - / - / - | - / - / - / - |
 | 20 (12) | - / - / - / 3 | - / - / - / - | - / - / - / - | - / - / - / - |
-| 30 (19) | - / - / - / 8 | - / - / - / - | - / - / - / 5 | - / - / - / - |
+| 30 (19) | - / - / - / 7 | - / - / - / - | - / - / - / 5 | - / - / - / - |
 | 40 (25) | - / - / - / 13 | - / - / - / 3 | - / - / - / 13 | - / - / - / 3 |
-| 50 (31) | - / - / 4 / 21 | - / - / - / 16 | - / - / - / 20 | - / - / - / 15 |
-| 60 (37) | - / - / 12 / 27 | - / - / - / 21 | - / - / 12 / 27 | - / - / - / 21 |
+| 50 (31) | - / - / 1 / 21 | - / - / - / 15 | - / - / - / 20 | - / - / - / 14 |
+| 60 (37) | - / - / 12 / 27 | - / - / - / 21 | - / - / 11 / 27 | - / - / - / 21 |
 | 70 (43) | - / - / 21 / 34 | - / - / 8 / 29 | - / - / 21 / 34 | - / - / - / 29 |
-| 80 (50) | - / 7 / 28 / 39 | - / - / 12 / 35 | - / 3 / 28 / 39 | - / - / - / 35 |
+| 80 (50) | - / 6 / 28 / 39 | - / - / 12 / 35 | - / 3 / 28 / 39 | - / - / - / 35 |
 
 | | Hits, of 32 | Mean impact over all | Euro NCAP's points for these impacts | Warned 2.1 s ahead, of 12 |
 |---|---|---|---|---|
-| Camera only, usual limit | 12 | 6.8 mph | 68% | 0 |
-| Camera only, stronger | 7 | 3.9 mph | 84% | 1 |
+| Camera only, usual limit | 12 | 6.6 mph | 69% | 0 |
+| Camera only, stronger | 7 | 3.8 mph | 84% | 1 |
 | Radar points, usual limit | 10 | 6.3 mph | 73% | 1 |
 | Radar points, stronger | 5 | 3.2 mph | 87% | 3 |
-| Poor camera, usual limit | 23 | 9.1 mph | 51% | 0 |
-| Poor camera, stronger | 14 | 5.9 mph | 70% | 0 |
+| Poor camera, usual limit | 16 | 7.4 mph | 62% | 0 |
+| Poor camera, stronger | 11 | 5.4 mph | 74% | 0 |
 
 The warning counted is WhiskersPilot's own. It rarely comes early, because it is made for the moment when braking isn't enough.
 

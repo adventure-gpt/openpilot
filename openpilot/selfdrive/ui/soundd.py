@@ -12,7 +12,7 @@ from openpilot.common.utils import retry
 from openpilot.common.swaglog import cloudlog
 
 from openpilot.system import micd
-from openpilot.whiskers import chime_volume
+from openpilot.whiskers import chime_style, chime_volume  # WhiskersPilot
 from openpilot.common.hardware import HARDWARE
 from openpilot.whiskers.speech_player import SpeechPlayer  # WhiskersPilot
 
@@ -109,6 +109,8 @@ class Soundd:
         length = wavefile.getnframes()
         self.loaded_sounds[sound] = np.frombuffer(wavefile.readframes(length), dtype=np.int16).astype(np.float32) / (2**16/2)
 
+    self.loaded_sounds |= chime_style.load()  # WhiskersPilot
+
   def get_sound_data(self, frames): # get "frames" worth of data from the current alert sound, looping when required
 
     ret = np.zeros(frames, dtype=np.float32)
@@ -160,7 +162,7 @@ class Soundd:
       else:
         self.speech.say(list(speech.clips))
 
-  def update_alert(self, new_alert):
+  def update_alert(self, new_alert, alert_type=""):
     current_alert_played_once = self.current_alert == AudibleAlert.none or self.current_sound_frame >= len(self.loaded_sounds[self.current_sound])
     # let looping sounds finish the current loop instead of cutting off mid tone
     if new_alert == AudibleAlert.none and self.current_alert != AudibleAlert.none and sound_list[self.current_alert][1] is None:
@@ -175,15 +177,17 @@ class Soundd:
       if new_alert in critical_max_sounds:
         self.ramp_start_volume = self.current_volume
         self.ramp_start_time = time.monotonic()
+      sound, silent = chime_style.choose(new_alert, alert_type, self.loaded_sounds)  # WhiskersPilot
+      gain = 0.0 if silent else chime_volume.gain(new_alert)
       self.current_alert = new_alert
-      self.current_sound = new_alert
-      self.chime_gain = chime_volume.gain(new_alert)  # WhiskersPilot
+      self.current_sound = sound
+      self.chime_gain = gain
       self.current_sound_frame = 0
 
   def get_audible_alert(self, sm):
     if sm.updated['selfdriveState']:
       new_alert = sm['selfdriveState'].alertSound.raw
-      self.update_alert(new_alert)
+      self.update_alert(new_alert, sm['selfdriveState'].alertType)
     elif check_selfdrive_timeout_alert(sm):
       self.update_alert(AudibleAlert.warningImmediateSystem)
       self.selfdrive_timeout_alert = True

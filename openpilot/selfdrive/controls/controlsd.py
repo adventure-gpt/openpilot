@@ -22,6 +22,7 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.whiskers.lane_change import route_signals
+from openpilot.whiskers.lane_guard import LaneGuardControl
 from openpilot.whiskers.long_extras import LongExtras
 from openpilot.whiskers.set_speed import SetSpeed, presses_set_speed
 from openpilot.whiskers.signal_pause import SignalPause
@@ -47,9 +48,10 @@ class Controls:
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
                                    'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'whiskersLaneChange', 'whiskersAttention',
                                    *self.long_extras.services], poll='selfdriveState')
-    self.pm = messaging.PubMaster(['carControl', 'controlsState'])
+    self.pm = messaging.PubMaster(['carControl', 'controlsState', 'whiskersLaneGuard'])
 
     self.signal_pause = SignalPause(self.params)  # WhiskersPilot
+    self.lane_guard = LaneGuardControl(self.CP, self.params)  # WhiskersPilot: Stay Between the Lines
     self.set_speed = SetSpeed() if presses_set_speed(self.CP) else None  # WhiskersPilot: off unless chosen
     self.steer_limited_by_safety = False
     self.curvature = 0.0
@@ -137,6 +139,7 @@ class Controls:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+      new_desired_curvature += self.lane_guard.update(self.sm, CC.latActive)  # WhiskersPilot: before the limits, which are as they were
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
 
@@ -233,6 +236,7 @@ class Controls:
       cs.lateralControlState.torqueState = lac_log
 
     self.pm.send('controlsState', dat)
+    self.lane_guard.send(self.pm)  # WhiskersPilot
 
     # carControl
     cc_send = messaging.new_message('carControl')

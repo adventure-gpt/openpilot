@@ -10,6 +10,7 @@ from __future__ import annotations
 import ctypes
 import io
 import json
+import os
 import re
 import sys
 import threading
@@ -33,6 +34,7 @@ MOST = 60  # older transcripts in the list
 MOST_DSH = 30
 # this project's folders: WhiskersPilot and WhiskersPilot-anything, as a path or as Claude writes one in the name of a folder
 OURS = re.compile(r"(?:^|[\\/]|-Documents-)WhiskersPilot(?=$|[\\/-])")
+REPO = Path(os.environ.get("AGENTS_REPO") or hosts.REPO)  # the page runs from a copy of its own (keeper.py); this is where the branches are
 CHOSEN = hosts.CONFIG / "agents-page.json"  # {"dsh": [ids]}: DSH's sessions all share one folder, so a person says which are about this project
 ENOUGH = 40  # entries on a page of the viewer, if a few pages of the file have as many
 AT_ONCE = 20_000_000  # bytes to look through while somebody waits for the list
@@ -134,6 +136,61 @@ def short(text: str, limit: int = LONGEST) -> str:
   return text if len(text) <= limit else text[: limit * 2 // 3] + f"\n... {len(text) - limit} characters left out ...\n" + text[-limit // 3 :]
 
 
+def excerpt(text: str, at: int, length: int = 240) -> str:
+  """What is around a place, with little before it: a phone shows two lines of this, and the place has to be in them."""
+  start = max(at - 40, 0)
+  if start and (space := re.search(r"\s", text[start:at])):
+    start += space.end()
+  end = at + length
+  if end < len(text) and (space := text.rfind(" ", at + length // 2, end)) > 0:
+    end = space
+  return f"{'… ' if start else ''}{' '.join(text[start:end].split())}{' …' if end < len(text) else ''}"
+
+
+# what is written into a conversation for the model: a background task reports, another session writes
+NOTICE = re.compile(r"<(task-notification|cross-session-message)(?: [^>]*)?>.*?</\1>", re.S)
+FROM = re.compile(r'<cross-session-message [^>]*?from-name="([^"]*)"')
+MARK_OF_OTHERS = re.compile(r"<artifact-content-authored-by-others/>[^\S\n]*\n?[^\n]*\n?")
+ABOUT_OTHERS = re.compile(r"\s*<artifact-content-authored-by-others/>.*\Z", re.S)
+
+
+def told(text: str) -> str:
+  """Such a notice as a person would say it: one plain line, and below it what was said."""
+
+  def inside(tag: str, notice: str) -> str:
+    start, end = notice.find(f"<{tag}>"), notice.rfind(f"</{tag}>")
+    return notice[start + len(tag) + 2 : end].strip() if 0 <= start < end else ""
+
+  out = []
+  for m in NOTICE.finditer(text):
+    if m[1] == "task-notification":
+      out += [inside("summary", m[0]) or "A background task reported.", inside("event", m[0]), inside("result", m[0])]
+    else:
+      sender = FROM.match(m[0])
+      out += [f"Message from {(sender and sender[1]) or 'another session'}", ABOUT_OTHERS.sub("", m[0][m[0].index(">") + 1 : m[0].rindex("</")]).strip()]
+  return "\n\n".join(x for x in out if x) or text
+
+
+def call_words(tool: str, a: dict) -> str:
+  """For the few tools whose arguments are for the program, a line for a person."""
+  match tool:
+    case "SendMessage" if a.get("to"):
+      to = str(a["to"])
+      return f"Message to {'another session' if ':' in to else to}{': ' if a.get('summary') else ''}{a.get('summary') or ''}\n{a.get('message') or ''}".strip()
+    case "TaskCreate" if a.get("subject"):
+      return f"New step: {a['subject']}\n{a.get('description') or ''}".strip()
+    case "TaskUpdate" if a.get("taskId"):
+      return f"Step {a['taskId']}: {str(a.get('status') or a.get('subject') or 'changed').replace('_', ' ')}"
+    case "AskUserQuestion" if isinstance(a.get("questions"), list):
+      return "\n".join(f"Asks: {q['question']}" for q in a["questions"] if isinstance(q, dict) and q.get("question"))
+  return ""
+
+
+def call(tool: str, arguments) -> dict:
+  words = call_words(tool, arguments) if isinstance(arguments, dict) else ""
+  return {"tool": "" if words else tool.removeprefix("mcp__").replace("__", " "), "text": words or call_text(arguments)}
+
+
 def call_text(arguments) -> str:
   """What a tool is asked to do: its description if it has one, then the rest."""
   if isinstance(arguments, str):
@@ -144,7 +201,7 @@ def call_text(arguments) -> str:
   if not isinstance(arguments, dict):
     return ""
   first = [str(arguments[k]) for k in ("description", "command", "file_path", "path", "pattern", "query", "url") if arguments.get(k)]
-  return "\n".join(first) or json.dumps(arguments, ensure_ascii=False)
+  return "\n".join(first or (f"{k}: {v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}" for k, v in arguments.items()))
 
 
 def claude_entries(row: dict) -> list[dict]:
@@ -156,9 +213,9 @@ def claude_entries(row: dict) -> list[dict]:
   if kind == "attachment" and isinstance(late := row.get("attachment"), dict) and late.get("type") == "queued_command":
     origin = late["origin"].get("kind") if isinstance(late.get("origin"), dict) else None  # what arrived while the agent was busy
     text = NOISE.sub("", text_of(late.get("prompt"))).strip()
-    return [{"at": at, "who": "person" if origin == "human" else "note", "text": text}] if text else []
+    return [{"at": at, "who": "person", "text": text} if origin == "human" else {"at": at, "who": "note", "text": told(text)}] if text else []
   if kind == "user" and row.get("isCompactSummary") and isinstance(message, dict):  # dated before what it sums up
-    return [{"at": 0.0, "who": "note", "text": text_of(message.get("content"))}]
+    return [{"at": 0.0, "who": "note", "text": MARK_OF_OTHERS.sub("", NOISE.sub("", text_of(message.get("content")))).strip()}]
   if kind not in ("user", "assistant") or not isinstance(message, dict) or (row.get("isMeta") and origin != "peer"):
     if row.get("subtype") == "compact_boundary":
       return [{"at": at, "who": "note", "text": "The conversation so far was summarized."}]
@@ -175,11 +232,12 @@ def claude_entries(row: dict) -> list[dict]:
         if text := NOISE.sub("", str(part.get("text", ""))).strip():
           # a helper's first message is from the agent that started it
           mine = kind == "user" and origin in ("human", None) and not row.get("isSidechain") and not text.startswith("<task-notification>")
-          out.append({"at": at, "who": "agent" if kind == "assistant" else "person" if mine else "note", "text": text})
+          who = "agent" if kind == "assistant" else "person" if mine else "note"
+          out.append({"at": at, "who": who, "text": told(text) if who == "note" else text})
           if row.get("isApiErrorMessage"):
             out[-1]["error"] = True
       case "tool_use":
-        out.append({"at": at, "who": "tool", "tool": str(part.get("name", "")).removeprefix("mcp__").replace("__", " "), "text": call_text(part.get("input"))})
+        out.append({"at": at, "who": "tool", **call(str(part.get("name", "")), part.get("input"))})
       case "tool_result":
         out.append({"at": at, "who": "result", "text": text_of(part.get("content")), "error": bool(part.get("is_error"))})
   return out
@@ -309,10 +367,10 @@ class Sources:
     self.redact = (
       redact
       if redact is not None
-      else Redactor([hosts.CONFIG / "mapbox.token"], [hosts.REPO / "STATUS.md", *hosts.REPO.glob("docs/whiskerspilot/*.md"), *hosts.HERE.glob("*.py")])
+      else Redactor([hosts.CONFIG / "mapbox.token"], [REPO / "STATUS.md", *REPO.glob("docs/whiskerspilot/*.md"), *hosts.HERE.glob("*.py")])
     )
     self._lock = threading.RLock()
-    self._chosen = chosen
+    self.chosen = chosen
     self._tails: dict[Path, tuple[tuple, dict]] = {}
     self._learned: dict[Path, int] = {}
     self._notes = notes
@@ -324,7 +382,7 @@ class Sources:
   # *** which are about this project ***
 
   def chosen_dsh(self) -> set[str]:
-    ids = read_json(self._chosen).get("dsh")
+    ids = read_json(self.chosen).get("dsh")
     return {str(i).removeprefix("dsh:") for i in ids} if isinstance(ids, list) else set()
 
   def ours(self, session: str) -> bool:
@@ -486,7 +544,7 @@ class Sources:
         found["last"] = max(found["last"], seconds(row.get("timestamp", "")))
       for entry in claude_entries(row):
         if entry["who"] == "tool":
-          found["doing"] = f"{entry['tool']}: {entry['text'].splitlines()[0] if entry['text'] else ''}"
+          found["doing"] = ": ".join(x for x in (entry["tool"], entry["text"].split("\n")[0]) if x)
         elif entry["who"] == "agent":
           found["said"] = entry["text"]
           links |= dict.fromkeys(URL.findall(entry["text"]))
@@ -745,7 +803,7 @@ class Sources:
                 "at": entry["at"],
                 "who": entry["who"],
                 "open": at,
-                "text": text[max(found - 100, 0) : found + 200],
+                "text": excerpt(text, found),
               }
             )
       hits += mine[::-1][: limit if which else 8]
@@ -767,7 +825,7 @@ class Sources:
       title = next((line.lstrip("# ").strip() for line in text.splitlines() if line.strip()), path.stem)
       out.append({"name": path.relative_to(root).as_posix(), "title": title[:140], "updated": path.stat().st_mtime, "session": f"claude:{m[1]}" if m else "",
         "ours": bool(m) and self.ours(f"claude:{m[1]}"),
-        "text": text[max(at - 100, 0) : at + 200] if words else ""})  # fmt: skip
+        "text": excerpt(text, at) if words else ""})  # fmt: skip
     return out
 
   def plan(self, name: str) -> str | None:

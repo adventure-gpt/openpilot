@@ -14,6 +14,7 @@ from unittest import mock
 
 import numpy as np
 
+from openpilot.tools.whiskers.cloud import encode
 from openpilot.tools.whiskers.pipeline import agents, archive, dashboard, facts, gate, habits, hosts, improve, signals, store
 
 HOME, WORK, SHOP = (30.0, -40.0), (30.05, -40.05), (30.02, -39.95)
@@ -350,6 +351,75 @@ class TestArchive(Temporary):
     with mock.patch.object(archive.subprocess, "Popen", return_value=process), self.assertRaises(hosts.Unreachable):
       archive.copy(host, names, {n: (50_000, n) for n in names}, self.where)
     self.assertEqual([(self.where / n).is_file() for n in names], [True, False])
+
+  def test_the_cloud_s_copies_come_before_full_video(self):
+    names = [f"0000000{d}--abc/{f}" for d in (1, 2) for f in ("files/0/fcamera.hevc", "view/0/road.hd.h264", "files/0/qcamera.ts", "files/record.json")]
+    order = archive.wanted({n: (4, n) for n in names}, self.where)
+    self.assertEqual([n[7] + n[-4:] for n in order], ["2json", "1json", "2a.ts", "1a.ts", "2h264", "1h264", "2hevc", "1hevc"])
+    text = "".join(f"5 {n}\n" for n in (*names, "00000001--abc/view/0/road.failed", "00000001--abc/view/0/roof.hd.h264",
+                                         "00000001--abc/view/0/../../x/road.hd.h264",
+                                         "00000001--abc/meta.json", "00000001--abc/view/0/road.hd.h264.partial"))
+    host = mock.Mock(reader="", drives="/d", run=mock.Mock(return_value=text))
+    host.name = "oracle"
+    self.assertEqual(sorted(archive.listing(host)), sorted(names))
+
+  def test_hashes_of_copies_have_names_of_their_own(self):
+    archive.compared(self.fresh(), {"00000001--abc": {"0/rlog.zst": "a", "view/0/road.hd.h264": "b"}})
+    archive.compared(self.where, {"00000001--abc": {"record.json": "c"}})
+    sums = json.loads((self.where / "00000001--abc" / "sha256.json").read_text())
+    self.assertEqual(sums, {"0/rlog.zst": "a", "record.json": "c", "view/0/road.hd.h264": "b"})
+
+  def fresh(self) -> Path:
+    archive.init(self.where, small=True)
+    (self.where / "00000001--abc").mkdir()
+    return self.where
+
+  def test_one_at_a_time(self):
+    archive.init(self.where, small=True)
+    with archive.only_one(self.where), self.assertRaises(archive.NotReady):
+      archive.run()
+    with mock.patch.object(archive.hosts, "oracle", return_value=None), mock.patch.object(archive.hosts, "threex", return_value=None):
+      self.assertEqual(archive.run()["files"], 0)
+
+  def test_copies_are_made_here_but_not_beside_a_game(self):
+    folder = self.fresh() / "00000001--abc" / "files" / "3"
+    folder.mkdir(parents=True)
+    for name in ("fcamera.hevc", "ecamera.hevc", "dcamera.hevc"):
+      (folder / name).write_bytes(name.encode())
+    asked = []
+
+    def encode_(root, drive, minute, view, source, ffmpeg, drives=None):
+      asked.append(view)
+      if view == "cabin":
+        return "it is broken"
+      for size in encode.copies(view):
+        path = drives / drive / "view" / str(minute) / f"{view}.{size}.h264"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(f"{view} {size}".encode())
+      return None
+    with mock.patch.object(encode, "encode", encode_), mock.patch.object(archive.shutil, "which", return_value="ffmpeg"):
+      said = archive.copies(quiet=lambda: True, floor=0, say=lambda _: None)
+      self.assertEqual((said["made"], said["left"], asked), (0, 3, []))
+      said = archive.copies(floor=1 << 60, say=lambda _: None)
+      self.assertEqual((said["made"], asked), (0, []))
+      said = archive.copies(floor=0, say=lambda _: None)
+      self.assertEqual((said["made"], len(said["failed"]), said["left"]), (2, 1, 0))
+      archive.copies(floor=0, say=lambda _: None)  # and what can't be done isn't tried every time
+    self.assertEqual(sorted(asked), ["cabin", "road", "wide"])
+    sums = json.loads((self.where / "00000001--abc" / "sha256.json").read_text())
+    self.assertEqual(sums["view/3/wide.sd.h264"], hashlib.sha256(b"wide sd").hexdigest())
+    self.assertEqual({(folder / n).read_bytes() for n in ("fcamera.hevc", "ecamera.hevc")}, {b"fcamera.hevc", b"ecamera.hevc"})
+
+  def test_prune_leaves_what_somebody_watches(self):
+    video = self.fresh() / "00000001--abc" / "files" / "0" / "fcamera.hevc"
+    video.parent.mkdir(parents=True)
+    video.write_bytes(b"x")
+    self.db.execute("insert into drives(drive) values('00000001--abc')")
+    with mock.patch.object(Path, "unlink", side_effect=PermissionError):
+      self.assertEqual(archive.prune(self.db, 1 << 60, really=True), [])
+    self.assertTrue(video.exists())
+    self.assertEqual(archive.prune(self.db, 1 << 60, really=True), ["00000001--abc/files/0/fcamera.hevc"])
+    self.assertFalse(video.exists())
 
   def test_prune_takes_only_plain_video(self):
     archive.init(self.where, small=True)

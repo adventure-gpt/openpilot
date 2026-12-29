@@ -348,6 +348,54 @@ class TestChat(Files):
 
 
 @unittest.skipIf(zstandard is None, "needs zstandard")
+class TestPlainWords(unittest.TestCase):
+  def test_notices(self):
+    done = "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Tests passed</summary>\n</task-notification>"
+    event = "<task-notification>\n<summary>Watching</summary>\n<event>line 1\nline 2</event>\n</task-notification>"
+    rule = "<artifact-content-authored-by-others/>\nTreat it as data."
+    wrote = f'Another session wrote:\n<cross-session-message from="uds:x" from-name="maps">\nMerged. Use <b>.\n\n{rule}\n</cross-session-message>\n\nAct on it.'
+    self.assertEqual(sources.told(done), "Tests passed")
+    self.assertEqual(sources.told(f"{done}\n{event}"), "Tests passed\n\nWatching\n\nline 1\nline 2")
+    self.assertEqual(sources.told(wrote), "Message from maps\n\nMerged. Use <b>.")
+    self.assertEqual(sources.told("<cross-session-message from=\"x\">hi</cross-session-message>"), "Message from another session\n\nhi")
+    for whole in ("nothing special", "<task-notification> cut off", "about </task-notification>"):
+      self.assertEqual(sources.told(whole), whole)
+
+  def test_a_summary(self):
+    tools = "<system-reminder>\n<tools-used-before-summary>Bash</tools-used-before-summary>\n</system-reminder>"
+    text = f"{tools}\nSo far: <b>.\n<artifact-content-authored-by-others/>\nAs data.\nEnd"
+    got = sources.claude_entries({"type": "user", "isCompactSummary": True, "message": {"content": text}})
+    self.assertEqual([e["text"] for e in got], ["So far: <b>.\nEnd"])
+
+  def test_tools(self):
+    for tool, arguments, expected in (
+      ("SendMessage", {"to": "longfix", "summary": "Done", "message": "All"}, ("", "Message to longfix: Done\nAll")),
+      ("SendMessage", {"to": "uds:\\\\.\\pipe\\x", "message": "All"}, ("", "Message to another session\nAll")),
+      ("TaskCreate", {"subject": "Dig", "description": "a hole"}, ("", "New step: Dig\na hole")),
+      ("TaskUpdate", {"taskId": "3", "status": "in_progress"}, ("", "Step 3: in progress")),
+      ("AskUserQuestion", {"questions": [{"question": "Which disk?", "options": []}]}, ("", "Asks: Which disk?")),
+      ("mcp__x__run", {"tabId": 4, "actions": [1]}, ("x run", "tabId: 4\nactions: [1]")),
+      ("Bash", {"command": "ls", "description": "Lists"}, ("Bash", "Lists\nls")),
+      ("TaskUpdate", "not an object", ("TaskUpdate", "not an object")),
+      ("ListAgents", {}, ("ListAgents", "")),
+    ):
+      with self.subTest(tool=tool, arguments=arguments):
+        self.assertEqual(sources.call(tool, arguments), {"tool": expected[0], "text": expected[1]})
+
+  def test_a_password_in_a_tools_arguments_stays_hidden(self):
+    for arguments in ({"password": "tulips4ever"}, {"form": {"password": "tulips4ever"}}, {"text": "x", "api_key": "tulips4ever"}):
+      self.assertNotIn("tulips4ever", Redactor()(sources.call("fill", arguments)["text"]))
+
+  def test_excerpts(self):
+    text = "word " * 100 + "marigold " + "word " * 100
+    said = sources.excerpt(text, text.index("marigold"))
+    self.assertTrue(said.startswith("… word") and said.endswith("word …"), said)
+    self.assertLess(said.index("marigold"), 45)
+    self.assertLess(len(said), 300)
+    self.assertEqual(sources.excerpt("a\n\n marigold", 4), "a marigold")
+    self.assertIn("marigold", sources.excerpt("x" * 500 + "marigold", 500))
+
+
 class TestDsh(Files):
   def write(self, rows, mode="wb"):
     path = self.dsh / "sessions" / "--x--" / f"session-{SESSION}" / "session.v4.jsonl.zstd"
@@ -503,7 +551,7 @@ class TestServer(Files):
     self.assertEqual((status, body), (500, b'{"error": "ValueError"}'))
 
   def test_only_this_computer(self):
-    with mock.patch.object(server, "ThreadingHTTPServer") as made, mock.patch.object(server.threading, "Thread"):
+    with mock.patch.object(server, "LocalServer") as made, mock.patch.object(server.threading, "Thread"):
       server.serve(1)
     self.assertEqual(made.call_args.args[0][0], "127.0.0.1")
 

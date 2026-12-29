@@ -13,7 +13,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source, traveled_since_fix
 from openpilot.selfdrive.navigation.renderer import SIZE, MapRenderer
 from openpilot.selfdrive.navigation.route import HEADING_HALF_WINDOW, RouteTracker
-from openpilot.selfdrive.navigation.tile_sources import open_tiles
+from openpilot.selfdrive.navigation.tile_sources import TileOnItsWay, failed_tiles, open_tiles
 
 RETRY_SECONDS = 10
 # WhiskersPilot: the map is drawn from the route, not from the GPS position. Farther from it than a wide road plus GPS
@@ -52,7 +52,7 @@ class MapsD:
     try:
       if self.tracker is not None and now >= self.retry_at:
         if self.renderer is None:
-          archive, self.tile_source = open_tiles()  # WhiskersPilot: local / http / comma tiles
+          archive, self.tile_source = open_tiles(wait=False)  # WhiskersPilot: local / http / Mapbox tiles
           self.renderer = MapRenderer(archive)
           cloudlog.warning(f'mapsd: map tiles from {self.tile_source}')
         if not self.prefetched:
@@ -69,6 +69,10 @@ class MapsD:
           image, valid = self.renderer.render(*self.tracker.pose(progress), self.route)
           if valid:
             return image, sm.logMonoTime[source]
+          if failed_tiles(self.renderer.archive):  # WhiskersPilot: past the edge of the offline map, without a connection. Try again later
+            raise OSError("no map tiles here")
+    except TileOnItsWay:  # WhiskersPilot
+      pass
     except Exception:  # a failed fetch, or a corrupt cached tile
       cloudlog.exception('mapsd.render_failed')
       self.close()  # a changed archive needs a fresh reader

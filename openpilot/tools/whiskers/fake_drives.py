@@ -19,12 +19,14 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-import ffmpeg
 import numpy as np
 
-from openpilot.common.hardware.hw import Paths
+try:
+  import ffmpeg
+  FFMPEG = os.path.join(ffmpeg.BIN_DIR, "ffmpeg")
+except ImportError:  # WhiskersCloud's checks run without openpilot's own packages
+  FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
 
-FFMPEG = os.path.join(ffmpeg.BIN_DIR, "ffmpeg")
 WIDTH, HEIGHT, FPS = 526, 330, 20  # loggerd's qcamera
 HORIZON = 140
 BITS, BLOCK = 16, 10  # the bar code
@@ -145,6 +147,7 @@ def remove(root: Path) -> int:
 
 
 def main() -> int:
+  from openpilot.common.hardware.hw import Paths
   parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   parser.add_argument("command", choices=("add", "remove"))
   parser.add_argument("--root", type=Path, default=Path(Paths.log_root()))

@@ -7,13 +7,15 @@ import time
 import numpy as np
 import raylib_nb as rl
 
+from openpilot.common.params import Params
+from openpilot.selfdrive.navigation import destinations
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.selfdrive.navigation.route import METERS_PER_DEGREE, RouteTracker, nearest_segment, local_meters
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers import large_text
 from openpilot.selfdrive.ui.whiskers.map_view import MapView, disc_triangles, pack, stroke_triangles
 from openpilot.selfdrive.ui.whiskers.nav_text import (READY_FOR_ROUTE, display_text, format_arrival, format_distance, format_duration,
-                                                      instruction_title, route_use_status, steers, turn_note)
+                                                      instruction_title, route_use_status, steers, traffic_note, turn_note)
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment, TextAlignmentVertical, gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -39,6 +41,8 @@ NOTE_HEIGHT = 62
 ICON_SIZE = 130
 MAX_EXTRAPOLATION = 1.5  # seconds past the last fix the marker keeps moving
 SNAP_DISTANCE = 30.0  # meters from the route within which the marker sits on it, as in the model's map
+PLACE_EVERY = 1.0  # s
+PLACE_SIZE, PLACE_LINE = 56, 86
 MIN_BEARING_SPEED = 1.5  # m/s; the GPS heading is noise below this
 
 
@@ -139,6 +143,10 @@ class NavigationPanel(Widget):
     self.pose = Pose()
     self.clock = time.monotonic  # the drive preview's stands still while it is paused
     self._route = np.empty((0, 2))
+    self._params = Params()
+    self._place = ('', '')  # its name and details
+    self._place_at: float | None = None
+    self._pin = gui_app.texture(theme.PIN, 164, 220)
 
   @property
   def routing(self) -> bool:
@@ -177,22 +185,55 @@ class NavigationPanel(Widget):
     return turn_note(sm['whiskersNavState'], sm.alive['whiskersNavState'] and sm.valid['whiskersNavState'], sm['navInstruction'].maneuverDistance)
 
   def _note(self) -> str:
-    """One line under the next maneuver: a turn to steer yourself goes before roadwork and weather."""
+    """One line under the next maneuver: a turn to steer yourself goes before roadwork and weather, and those before traffic."""
     sm = ui_state.sm
     return self._turn_note() or panel_note(sm['whiskersRoadConditions'], sm.alive['whiskersRoadConditions'] and sm.valid['whiskersRoadConditions'],
-                                           ui_state.is_metric)
+                                           ui_state.is_metric) or traffic_note(sm['navInstruction'])
 
   def _draw_map(self, rect: rl.Rectangle):
     pose = self.pose.at(self.clock())
     if pose is None:
       rl.draw_rectangle_rec(rect, FOOTER)
-      _label(rect, tr("Waiting for GPS"), 50, SOFT, alignment=TextAlignment.CENTER)
+      waiting = tr("Waiting for GPS")
+      if not self.routing and self._idle_text()[0] == waiting:
+        self._draw_place(rect)
+      else:  # the banner says something else, such as the next turn
+        _label(rect, waiting, 50, SOFT, alignment=TextAlignment.CENTER)
       return
     longitude, latitude, bearing, speed = pose
     self.map_view.draw(rect, longitude, latitude, bearing, speed)
     if not self.map_view.has_roads:
       message = tr("No map tiles") if self.map_view.loader.error else tr("Loading map")
       _label(rl.Rectangle(rect.x, rect.y + 20, rect.width, 60), message, 42, SOFT, alignment=TextAlignment.CENTER)
+
+  def _draw_place(self, rect: rl.Rectangle):
+    """Before the first fix there is no map to draw: where it will go. The banner says what it is waiting for."""
+    now = self.clock()
+    if self._place_at is None or now - self._place_at >= PLACE_EVERY:
+      self._place_at, self._place = now, self._read_place()
+    name, details = self._place
+    if not name:
+      return
+    x, width = rect.x + MARGIN, rect.width - 2 * MARGIN
+    font, size = gui_app.font(FontWeight.BOLD), large_text.size(PLACE_SIZE)
+    if len(wrap_text(font, name, size, int(width))) > 2:
+      size = PLACE_SIZE
+    first, *rest = wrap_text(font, name, size, int(width))
+    lines = [first, " ".join(rest)] if rest else [first]  # a street address needs two
+    y = rect.y + (rect.height - self._pin.height - 24 - len(lines) * PLACE_LINE - 66) / 2
+    rl.draw_texture_v(self._pin, rl.Vector2(rect.x + (rect.width - self._pin.width) / 2, y), rl.WHITE)
+    y += self._pin.height + 24
+    for line in lines:
+      gui_label(rl.Rectangle(x, y, width, PLACE_LINE), line, size, WHITE, FontWeight.BOLD, alignment=TextAlignment.CENTER)
+      y += PLACE_LINE
+    _label(rl.Rectangle(x, y + 6, width, 60), details, 40, SOFT, alignment=TextAlignment.CENTER)
+
+  def _read_place(self) -> tuple[str, str]:
+    try:
+      place = destinations.current(self._params)
+      return display_text(destinations.label(place)), display_text(str(place.get('place_details') or '')) if place else ''
+    except Exception:  # not one that this device wrote. The camera beside it matters more
+      return '', ''
 
   def _draw_banner(self, rect: rl.Rectangle):
     ni = ui_state.sm['navInstruction']

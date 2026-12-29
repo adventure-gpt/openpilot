@@ -281,7 +281,7 @@ class TestDestinations(OpenpilotTestCase):
       places = geocode.search("32.75, -117.17", near=(32.75, -117.18), params=Params())
       get.assert_not_called()
     assert (places[0].latitude, places[0].longitude) == (32.75, -117.17)
-    self.assertAlmostEqual(places[0].distance, 935, delta=5)
+    self.assertAlmostEqual(places[0].distance or 0.0, 935, delta=5)
 
   def test_geocoder_fallback(self):
     nominatim = response([{'lat': '1.5', 'lon': '2.5', 'name': 'Cafe', 'display_name': 'Cafe, Road, Town'}])

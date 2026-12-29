@@ -6,15 +6,21 @@
 
 Tailscale takes the HTTPS off on this computer, so nobody in between can read along. Password, passkeys and sessions are WhiskersCloud's (cloud/account.py).
 Like the page on the computer it only reads; and it only has this project's sessions, unless agents-page.json says {"public_all": true}.
+
+It is a small process of its own, and never waits for the big one that reads the sessions (server.py): the page and the sign-in come from memory, and the list
+is the last one there is, with its age. /health says "ok" to anybody, and nothing else. How it is really going is for who is signed in: /api/health.
 """
 
 from __future__ import annotations
 
+import base64
 import contextlib
+import ctypes
 import getpass
 import gzip
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import re
@@ -25,9 +31,9 @@ import sys
 import threading
 import time
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlencode, urlsplit, parse_qs
 
 from openpilot.tools.whiskers.cloud import passkey
 from openpilot.tools.whiskers.cloud.account import FRESH, SESSION_LIFE, Account, Limiter
@@ -38,8 +44,14 @@ from openpilot.tools.whiskers.pipeline.ops.sources import CHOSEN, read_json
 
 PORT, OUTSIDE = 8378, 8443  # 443 of this computer's name may already lead to something else that is private
 FOLDER = hosts.CONFIG / "agents-page"  # account.json and sessions.json
+STATUS = hosts.HOME / "agents-status.json"  # how it is going, by keeper.py
 COOKIE = "__Host-agents"
-AT_ONCE = 48
+AT_ONCE, READING = 48, 12  # requests, and those of them that may wait for the reader: the others always find room
+PATIENCE = 45.0  # seconds for a conversation or a search. The page waits for 60
+WATCHED, OFTEN, SELDOM = 90.0, 2.5, 30.0  # while somebody looks at the list it is asked for often, otherwise just enough to have one, and the reader awake
+RECENT, MOMENT, FIRST = 6.0, 1.5, 8.0  # an older list gets a moment to be replaced by a new one, but nobody waits longer
+IN_MEMORY = 48  # MB that Windows must not put on the disk
+FORWARDED = ("/api/chat", "/api/search", "/api/plans", "/api/plan", "/api/log")
 WEB, CLOUD = server.WEB, server.CLOUD
 HTML, SCRIPT = "text/html; charset=utf-8", "text/javascript; charset=utf-8"
 # what the page looks like, and what a phone asks for without the cookie when it puts it on its Home Screen. All of it is in the public repository
@@ -50,7 +62,7 @@ LOOKS = {
   "/manifest.webmanifest": (WEB / "manifest.webmanifest", "application/manifest+json"),
   "/badge.webp": (CLOUD / "badge.webp", "image/webp"), "/inter.woff2": (CLOUD / "inter.woff2", "font/woff2"),
   **{f"/{n}": (CLOUD / n, "image/webp") for n in ("driving.webp", "night.webp")},
-  **{f"/icon-{n}.png": (WEB / f"icon-{n}.png", "image/png") for n in (180, 192, 512)}, "/icon.png": (WEB / "icon-192.png", "image/png"),
+  **{f"/icon-{n}.png": (WEB / f"icon-{n}.png", "image/png") for n in (180, 192, 512, "maskable-512")}, "/icon.png": (WEB / "icon-192.png", "image/png"),
   **{f"/{p.name}": (p, "image/png") for p in sorted(CLOUD.glob("launch-*.png"))},
 }  # fmt: skip
 
@@ -59,41 +71,99 @@ class AgentsAccount(Account):
   site = "Whiskers Agents"
 
 
-class View:
-  """What of the page may leave this computer."""
+class Looks:
+  """The page's files, from memory: when a computer is out of memory, its disk can take longer than a phone waits."""
 
-  def __init__(self, ops: server.Ops, everything: bool = False):
-    self.ops, self.everything = ops, everything
+  def __init__(self):
+    self.stamp: list = []
+    self.files: dict[str, tuple[bytes, str, dict]] = {}
+    self.version = ""
+    self.look()
 
-  def mine(self, session: str) -> bool:
-    session = session.partition("/")[0]
-    return self.everything or any(s["ours"] for s in self.ops.sessions() if s["id"] == session) or self.ops.sources.ours(session)
+  def look(self) -> None:
+    """Whether they are still the same."""
+    wanted = {**LOOKS, "/": (WEB / "index.html", HTML)}
+    stamp = [(path, s.st_mtime_ns, s.st_size) for path, (file, _) in wanted.items() for s in [file.stat()]]
+    if stamp == self.stamp:
+      return
+    version, files = server.web_version(), {}
+    for path, (file, kind) in wanted.items():
+      body = file.read_bytes()
+      if kind == HTML or file.name == "sw.js":
+        body = body.replace(b"VERSION", version.encode()).replace(b'content="computer"', b'content="phone"')
+      files[path] = body, kind, {"Cache-Control": "max-age=86400"} if kind.startswith(("image/", "font/")) else {}
+    self.files, self.version, self.stamp = files, version, stamp
 
-  def answer(self, path: str, q: dict[str, str]):
-    if self.everything and path != "/api/overview":
-      return self.ops.answer(path, q)
-    match path:
-      case "/api/overview":
-        value = {k: v for k, v in self.ops.overview().items() if k not in ("at", "dsh")}
-        value["sessions"] = [s for s in value["sessions"] if self.everything or s["ours"]]
-        value["only"] = not self.everything
-        # a phone pays for its data: what it has already isn't sent again
-        tag = hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:16]
-        at = time.time()  # noqa: TID251 - a date
-        return {"at": at, "same": True} if q.get("have") == tag else {**value, "at": at, "tag": tag}
-      case "/api/chat":
-        return self.ops.answer(path, q) if self.mine(q.get("id", "")) else None
-      case "/api/search":
-        if q.get("id") and not self.mine(q["id"]):
-          return None
-        return self.ops.answer(path, {k: v for k, v in q.items() if k != "all"})
-      case "/api/plans":
-        return [p for p in self.ops.plans() if p["ours"]]
-      case "/api/plan":
-        return self.ops.answer(path, q) if any(p["ours"] and p["name"] == q.get("name") for p in self.ops.plans()) else None
-      case "/api/log":
-        return self.ops.answer(path, q)
-    return None
+
+class Reader:
+  """The process that knows the sessions, and the last list it gave."""
+
+  def __init__(self, port: int = server.PORT, looks: Looks | None = None):
+    self.port, self.looks = port, looks or Looks()
+    self.last: dict | None = None
+    self.tag = ""
+    self.asked = self.came = float("-inf")
+    self.news, self.hurry, self.ended = threading.Condition(), threading.Event(), False
+    self.room = threading.BoundedSemaphore(READING)
+    self.hidden: set[str] = set()
+
+  def ask(self, path: str, q: dict[str, str], patience: float = PATIENCE) -> tuple[int, bytes]:
+    c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=patience)
+    try:
+      hide = base64.b64encode(json.dumps(sorted(self.hidden)).encode()).decode()
+      c.request("GET", f"/phone{path}?{urlencode(q)}", headers={"Host": f"127.0.0.1:{self.port}", "X-Hide": hide})
+      answer = c.getresponse()
+      return answer.status, answer.read()
+    except TimeoutError:
+      raise Refused(503, "Your PC is very busy right now. Try this again in a moment.") from None
+    except (OSError, http.client.HTTPException):
+      raise Refused(503, "Your PC is just starting this page. Try this again in a moment.") from None
+    finally:
+      c.close()
+
+  def forward(self, path: str, q: dict[str, str]) -> tuple[int, bytes]:
+    if not self.room.acquire(timeout=5):
+      raise Refused(503, "Your PC is very busy right now. Try this again in a moment.")
+    try:
+      return self.ask(path, q)
+    finally:
+      self.room.release()
+
+  def renew(self) -> None:
+    status, body = self.ask("/api/overview", {}, 120)
+    if status != 200:
+      return
+    value = json.loads(body) | {"version": self.looks.version}
+    # a phone pays for its data: what it has already isn't sent again
+    tag = hashlib.sha256(json.dumps({k: v for k, v in value.items() if k != "at"}, sort_keys=True).encode()).hexdigest()[:16]
+    with self.news:
+      self.last, self.tag, self.came = value, tag, time.monotonic()
+      self.news.notify_all()
+
+  def keep_new(self) -> None:
+    """For a thread of its own. Only this one ever waits for the list."""
+    while not self.ended:
+      with contextlib.suppress(Refused, ValueError, OSError):
+        self.looks.look()
+        self.renew()
+      self.hurry.wait(OFTEN if time.monotonic() - self.asked < WATCHED else SELDOM)
+      self.hurry.clear()
+
+  def age(self) -> float | None:
+    """Of what is in the list, in seconds."""
+    return None if self.last is None else max(time.time() - self.last["at"], 0)  # noqa: TID251 - a date
+
+  def overview(self, have: str | None) -> dict:
+    self.asked = time.monotonic()
+    if self.asked - self.came > RECENT:
+      self.hurry.set()
+      with self.news:
+        self.news.wait_for(lambda: self.came > self.asked, FIRST if self.last is None else MOMENT)
+    with self.news:
+      value, tag, age = self.last, self.tag, self.age()
+    if value is None or age is None:
+      raise Refused(503, "Your PC is just starting this page. It goes on by itself.")
+    return {"at": value["at"], "age": round(age), **({"same": True} if have == tag else {**value, "tag": tag})}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -140,8 +210,10 @@ class Handler(BaseHTTPRequestHandler):
     # a link from another app may open the page, but nothing else may ask for data, also not another port of this computer
     if url.path.startswith("/api/") and self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
       raise Refused(403, "not from this site")
-    if method == "GET" and url.path in LOOKS:
-      return self.page(*LOOKS[url.path])
+    if method == "GET" and url.path == "/health":  # that this door answers. For everybody, so nothing more
+      return self.reply(200, b"ok", "text/plain")
+    if method == "GET" and url.path != "/" and url.path in app.reader.looks.files:
+      return self.page(url.path)
 
     cookie = re.search(rf"(?:^|;\s*){COOKIE}=([\w-]{{43}})(?:;|$)", self.headers.get("Cookie", ""))
     session = account.session(cookie[1]) if cookie else None
@@ -160,11 +232,16 @@ class Handler(BaseHTTPRequestHandler):
         raise Refused(403, "not from this site")
       return self.change(url.path, session)
     if url.path == "/":
-      return self.page(WEB / "index.html", HTML)
+      return self.page("/")
     if url.path == "/api/account":
       return self.json({"passkeys": account.passkeys()})
-    value = app.view.answer(url.path, {k: v[0] for k, v in parse_qs(url.query).items()})
-    self.json({} if value is None else value, 404 if value is None else 200)
+    q = {k: v[0] for k, v in parse_qs(url.query).items()}
+    if url.path == "/api/overview":
+      return self.json(app.reader.overview(q.get("have")))
+    if url.path == "/api/health":
+      return self.json({"now": time.time(), "age": app.reader.age(), "kept": read_json(STATUS)})  # noqa: TID251 - a date
+    status, body = app.reader.forward(url.path, q) if url.path in FORWARDED else (404, b"{}")
+    self.reply(status, body, packed=True)
 
   def fields(self) -> dict:
     try:
@@ -199,7 +276,7 @@ class Handler(BaseHTTPRequestHandler):
       self.note("wrong name or password")
       raise Refused(401, "Wrong email or password.")
     app.limiter.success(self.client())
-    app.view.ops.sources.redact.remember(password)  # wherever it was once typed into a conversation, it isn't shown
+    app.reader.hidden.add(password)
     self.signed_in("password")
 
   def signed_in(self, how: str) -> None:
@@ -213,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
     if path in ("/api/logout", "/api/account/logout-all"):
       account.sign_out(session["key"] if path == "/api/logout" else None)
       return self.reply(200, b"{}", more={"Clear-Site-Data": '"cache"', "Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict"})
-    if path not in ("/api/account/passkeys/options", "/api/account/passkeys/add", "/api/account/passkeys/remove"):
+    if path not in [f"/api/account/passkeys/{what}" for what in ("options", "add", "rename", "remove")]:
       raise Refused(404, "no such thing")
     # whoever finds an unlocked phone shouldn't be able to give themselves a key
     if now() - session["made"] > FRESH:
@@ -228,15 +305,13 @@ class Handler(BaseHTTPRequestHandler):
         raise Refused(400, "That passkey couldn't be added.") from None
       self.note("passkey added")
     else:
-      account.change_passkey(self.text(fields, "id"), None)
-      self.note("passkey removed")
+      account.change_passkey(self.text(fields, "id"), self.text(fields, "title") if path.endswith("rename") else None)
+      self.note(f"passkey {path.rsplit('/', 1)[1]}d")
     self.json({"passkeys": account.passkeys()})
 
-  def page(self, file: Path, kind: str) -> None:
-    body = file.read_bytes()
-    if kind == HTML or file.name == "sw.js":
-      body = body.replace(b"VERSION", server.web_version().encode()).replace(b'content="computer"', b'content="phone"')
-    self.reply(200, body, kind, {"Cache-Control": "max-age=86400"} if kind.startswith(("image/", "font/")) else {}, packed=kind.startswith("text/"))
+  def page(self, path: str) -> None:
+    body, kind, more = self.server.reader.looks.files[path]
+    self.reply(200, body, kind, more, packed=kind.startswith("text/"))
 
   def json(self, value, status: int = 200, packed: bool = True) -> None:
     self.reply(status, json.dumps(value).encode(), packed=packed)
@@ -261,15 +336,19 @@ class Handler(BaseHTTPRequestHandler):
     pass
 
 
-class PublicServer(ThreadingHTTPServer):
-  daemon_threads = True
-  request_queue_size = 64
+class PublicServer(server.LocalServer):
   quiet = False
 
-  def __init__(self, ops: server.Ops, host: str, account: Account, port: int = PORT, everything: bool = False):
-    super().__init__(("127.0.0.1", port), Handler)
-    self.host, self.account, self.limiter, self.view = host.lower(), account, Limiter(), View(ops, everything)
+  def __init__(self, reader: Reader, host: str, account: Account, port: int = PORT):
+    self.host, self.account, self.limiter, self.reader = host.lower(), account, Limiter(), reader
     self.room = threading.BoundedSemaphore(AT_ONCE)
+    super().__init__(("127.0.0.1", port), Handler)
+    threading.Thread(target=reader.keep_new, daemon=True).start()
+
+  def server_close(self) -> None:
+    self.reader.ended = True
+    self.reader.hurry.set()
+    super().server_close()
 
   def handle_error(self, request, client_address) -> None:
     if not isinstance(sys.exc_info()[1], (ConnectionError, socket.timeout)):  # phones drop connections all the time
@@ -291,14 +370,29 @@ class PublicServer(ThreadingHTTPServer):
       self.room.release()
 
 
-def start(ops: server.Ops) -> PublicServer | None:
-  """If somebody can sign in, and it was turned on."""
-  settings, account = read_json(CHOSEN), AgentsAccount(FOLDER)
-  if not (host := settings.get("public_host")) or "password" not in account.load():
-    return None
-  outside = PublicServer(ops, str(host), account, everything=settings.get("public_all") is True)
-  threading.Thread(target=outside.serve_forever, daemon=True).start()
-  return outside
+def host() -> str:
+  """Under which it is to be on the internet. Empty until it was turned on, and until somebody can sign in."""
+  return str(read_json(CHOSEN).get("public_host") or "") if "password" in AgentsAccount(FOLDER).load() else ""
+
+
+def stay_in_memory(megabytes: int = IN_MEMORY) -> bool:
+  """A game takes all the memory there is, and Windows then puts on the disk what was quiet for a while. Not this: it is small, and a phone waits for it."""
+  if sys.platform != "win32":
+    return False
+  kernel = ctypes.windll.kernel32
+  kernel.GetCurrentProcess.restype = ctypes.c_void_p
+  kernel.SetProcessWorkingSetSizeEx.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t, ctypes.c_uint32]
+  at_least, no_limit = 0x1, 0x8  # QUOTA_LIMITS_HARDWS_MIN_ENABLE, QUOTA_LIMITS_HARDWS_MAX_DISABLE
+  return bool(kernel.SetProcessWorkingSetSizeEx(kernel.GetCurrentProcess(), megabytes << 20, megabytes << 22, at_least | no_limit))
+
+
+def serve() -> None:
+  if not (name := host()):
+    raise SystemExit("not on the internet: pipeline ops public-on")
+  door = PublicServer(Reader(), name, AgentsAccount(FOLDER))
+  kept = stay_in_memory()
+  print(f"https://{name}, for who signs in{'' if kept else '. Windows may put it on the disk'}", flush=True)
+  door.serve_forever()
 
 
 # *** on this computer ***
@@ -310,6 +404,11 @@ def tailscale(*arguments: str) -> str:
   if done.returncode:
     raise SystemExit(f"tailscale: {(done.stderr or done.stdout).strip()}")
   return done.stdout
+
+
+def funnel_on() -> None:
+  """Only for this port. What else this computer's name leads to stays as it is, and stays private."""
+  tailscale("funnel", "--bg", "--yes", f"--https={OUTSIDE}", f"http://127.0.0.1:{PORT}")
 
 
 def private_folder() -> Path:
@@ -354,15 +453,13 @@ def command(action: str, cloud: bool) -> int:
     case "public-on":
       if "password" not in account.load():
         raise SystemExit("first: pipeline ops password")
-      host = f"{json.loads(tailscale('status', '--json'))['Self']['DNSName'].rstrip('.')}:{OUTSIDE}"
-      write_json(CHOSEN, {**read_json(CHOSEN), "public_host": host})
-      tailscale("funnel", "--bg", "--yes", f"--https={OUTSIDE}", f"http://127.0.0.1:{PORT}")
+      name = f"{json.loads(tailscale('status', '--json'))['Self']['DNSName'].rstrip('.')}:{OUTSIDE}"
+      write_json(CHOSEN, {**read_json(CHOSEN), "public_host": name})
+      funnel_on()
     case "public-off":
       tailscale("funnel", f"--https={OUTSIDE}", "off")
       write_json(CHOSEN, {k: v for k, v in read_json(CHOSEN).items() if k != "public_host"})
-  saved, host = account.load(), read_json(CHOSEN).get("public_host")
-  print(f"address: {f'https://{host}/' if host else 'not on the internet'}\npassword: {'set' if 'password' in saved else 'none'}")
+  saved, name = account.load(), read_json(CHOSEN).get("public_host")
+  print(f"address: {f'https://{name}/' if name else 'not on the internet'}\npassword: {'set' if 'password' in saved else 'none'}")
   print(f"passkeys: {', '.join(p['title'] for p in saved.get('passkeys', [])) or 'none'}\nsigned in: {len(account._sessions())}")
-  if action in ("public-on", "public-off"):
-    print("Start the page again for this: pipeline ops")
   return 0

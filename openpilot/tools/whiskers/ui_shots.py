@@ -457,7 +457,8 @@ def check_esim(layout, shot, wait_for) -> None:
     layout._set_mode_for_state()
 
 
-PARTS = ("home", "settings", "tests", "places", "road", "screens", "states", "comma", "preview")  # each on its own, so that they can run at the same time
+# each on its own, so that they can run at the same time
+PARTS = ("home", "settings", "tests", "places", "start", "road", "screens", "states", "comma", "preview")
 
 
 def main(out: Path, map_file: Path, part: str) -> list[str]:
@@ -540,6 +541,18 @@ def main(out: Path, map_file: Path, part: str) -> list[str]:
       assert screen.std() > 5, f"{name} is blank"
       Image.fromarray(screen).save(out / f"{name}.png", compress_level=1)
     return screen
+
+  def drive_off():
+    """The car is switched on and pulls away. Until it does, the driving screen asks where to go: those pictures are part_start's."""
+    now.started, car_pm = True, messaging.PubMaster(["carState"])
+
+    def roll(speed: float) -> None:
+      msg = messaging.new_message("carState", valid=True)
+      msg.carState.vEgo, msg.carState.gearShifter = speed, "drive"
+      car_pm.send("carState", msg)
+    shot("pulling_away", 8, lambda: roll(6.0), False)
+    shot("at_a_light", 2, lambda: roll(0.0), False)
+    assert layout._drive_start.driving, "the car pulled away, and the screen still asks where to go"
 
   def wait_for(what: str, condition):
     deadline = time.monotonic() + 20
@@ -796,6 +809,9 @@ def main(out: Path, map_file: Path, part: str) -> list[str]:
     params.put("WhiskersModelStatus", {"mode": "auto", "knav_available": True, "knav_error": "", "initial_model": "stock"}, block=True)
     shot_home("home_setup_no_map")
     assert home._setup_card.status.shown
+    destinations.set_favorite(params, "home", destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego"))
+    shot_home("home_setup_places")  # two rows of buttons on the small card
+    destinations.set_favorite(params, "home", None)
     home._setup_card._on_later()
     shot("home_later")
     assert not home._setup_card.status.shown and home._navigation_card.rect.width > home._drives_card.rect.width, "navigation comes first after setup"
@@ -971,11 +987,17 @@ def main(out: Path, map_file: Path, part: str) -> list[str]:
     shot("home_alert")
     set_offroad_alert("Offroad_ExcessiveActuation", False)
 
+  def part_start():
+    """The driving screen before the car is driven, and how it makes room for the road."""
+    from openpilot.tools.whiskers.start_shots import check_start
+    finished_setup()
+    check_start(stage)
+
   def part_road():
     """The driving screen, with everything that can be on it."""
     finished_setup()
     params.put_bool("RecordAudio", True, block=True)
-    now.started = True
+    drive_off()
     shot("onroad")
     states = {"disabled": "disengaged", "enabled": "engaged", "overriding": "override"}
     for state, name in states.items():
@@ -1049,7 +1071,8 @@ def main(out: Path, map_file: Path, part: str) -> list[str]:
   def part_screens():
     """The night screen, the larger text and every alert."""
     finished_setup()
-    now.started, now.panda = True, "tres"
+    now.panda = "tres"
+    drive_off()
     layout._set_mode_for_state()
     layout._sidebar.set_visible(False)
     shot("onroad_again")
@@ -1075,8 +1098,8 @@ def main(out: Path, map_file: Path, part: str) -> list[str]:
     check_drive_preview(stage)
 
   stage = SimpleNamespace(params=params, layout=layout, home=home, settings=settings, whiskers=whiskers, shot=shot, shot_home=shot_home, now=now,
-                          wait_for=wait_for, check_metrics=check_metrics, selfdrive=selfdrive, checker=checker)
-  {"home": part_home, "settings": part_settings, "tests": part_tests, "places": part_places, "road": part_road, "screens": part_screens,
+                          wait_for=wait_for, check_metrics=check_metrics, selfdrive=selfdrive, checker=checker, drive_off=drive_off)
+  {"home": part_home, "settings": part_settings, "tests": part_tests, "places": part_places, "start": part_start, "road": part_road, "screens": part_screens,
    "states": part_states, "comma": part_comma, "preview": part_preview}[part]()
   checker.uninstall()
   gui_app.close()

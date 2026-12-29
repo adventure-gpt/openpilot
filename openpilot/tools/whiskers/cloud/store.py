@@ -5,10 +5,22 @@ Only the standard library, and Python 3.8: this is what the server box has.
   drives/<drive>/meta.json        when it was driven, whether it is kept, size and hash of every file, length of every video
   drives/<drive>/files/...        record.json, report.*, and <minute>/<file> as loggerd wrote them
   partial/<key>.part, .json       uploads that aren't complete
-  cache/<drive>/                  MP4 copies and thumbnails, made when first looked at, deleted first when room is needed
+  drives/<drive>/view/<minute>/   the compressed copies of the full-size videos, made by encode.py
+  trash/<drive>/                  what was deleted in the viewer, for a week, or until its room is needed
+  cache/<drive>/                  indexes, pictures and stories, made when first looked at, deleted first when room is needed
+  cache/<drive>/cut/              pieces of video in other formats (cut.py), which go before the rest of the cache
+  formats.json, shares.json       the video formats (formats.py), and the links to parts of drives (shares.py)
+  shares/<link>/                  the finished videos of those links, until the link ends
   settings/<milliseconds>.json    the newest backups of the device's settings
   device.json                     what the device last said about itself
+  pc.json, encoder.json           what keep_sync.py on the PC and encode.py last said
+  desktop.json                    where the archive on the PC is, and its token (desktop.py)
+  archive-known.json, -names.json what was in that archive the last time, and what its drives are called here
   gone.json                       drives that were deleted or pruned here, so that they aren't sent again
+  events.jsonl                    what happened here: arrived, cleaned up, deleted, saved on the PC
+  backups/state-<day>.tar.gz      the account, the formats, the links and what is known about the drives, without the servers' tokens and without videos
+
+Room is made in a fixed order (steps below). A kept drive only ever gives up full-size videos that the PC has said it has, with their hashes.
 """
 from __future__ import annotations
 
@@ -17,6 +29,7 @@ import json
 import os
 import re
 import shutil
+import tarfile
 import threading
 import time
 from pathlib import Path
@@ -36,6 +49,15 @@ SETTINGS_LIMIT = 2 * MB
 SETTINGS_KEPT = 20
 STALE_PARTIAL = 3 * 86400
 CACHE_LIMIT = 1 * GB
+TRASH_LIFE = 7 * 86400
+RESERVE = 3 * GB  # of the quota, at most an eighth: full-size files leave it to the small ones, so that every new drive gets in
+ORIGINALS = {"fcamera.hevc": "road", "ecamera.hevc": "wide", "dcamera.hevc": "cabin"}
+LOGS = ("rlog.zst", "rlog.bz2", "rlog")
+ENCODER_LOST = 3600  # seconds without a word from encode.py, and nothing waits for it anymore
+EVENTS_KEPT = 1000
+BACKUPS_KEPT = 14
+CHECK_EVERY = 7 * 86400  # all hashes
+CHECK_PACE = 40 * MB  # a second
 
 PACKET, PTS_CLOCK, PTS_WRAP, FPS = 188, 90000, 1 << 33, 20
 EDGE = 340 * PACKET
@@ -133,11 +155,13 @@ class Store:
   def __init__(self, root: Path, quota: int = 25 * GB, floor: int = 10 * GB, free_space=None):
     self.root, self.quota, self.floor = Path(root), quota, floor
     self.free_space = free_space or (lambda: shutil.disk_usage(self.root).free)
-    self.drives, self.partial, self.cache, self.settings = (self.root / name for name in ("drives", "partial", "cache", "settings"))
-    for folder in (self.drives, self.partial, self.cache, self.settings):
+    self.drives, self.partial, self.cache, self.settings, self.trash = (self.root / name for name in ("drives", "partial", "cache", "settings", "trash"))
+    self.shares = self.root / "shares"
+    for folder in (self.drives, self.partial, self.cache, self.settings, self.trash, self.shares):
       folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     self.lock = threading.RLock()  # for everything that changes meta.json, gone.json or the room there is
-    self._uploading: set[str] = set()
+    self._uploading: set = set()
+    self.received = 0  # bytes since the start
 
   # *** drives ***
 
@@ -166,33 +190,172 @@ class Store:
     return path
 
   def index(self) -> dict:
-    """What is here, so that the device only sends what isn't."""
+    """What is here, so that the device only sends what isn't. keep: what to hold on to there as well."""
     with self.lock:
-      drives = {d: {rel: [f["size"], f["sha256"]] for rel, f in self.meta(d).get("files", {}).items()} for d in self.names()}
-      stripped = [d for d in drives if self.meta(d).get("stripped")]
-      return {"drives": drives, "gone": read_json(self.root / "gone.json", {}), "stripped": stripped}
+      metas = {d: self.meta(d) for d in self.names()}
+      return {"drives": {d: {rel: [f["size"], f["sha256"]] for rel, f in m.get("files", {}).items() if not f.get("bad")} for d, m in metas.items()},
+              "gone": read_json(self.root / "gone.json", {}), "stripped": [d for d, m in metas.items() if m.get("stripped")],
+              "keep": [d for d, m in metas.items() if m.get("keep")]}
 
-  def set_keep(self, drive: str, keep: bool) -> None:
+  def change(self, drive: str, **what) -> dict:
     with self.lock:
       meta = self.meta(drive)
       if not meta:
         raise Refused(404, "no such drive")
-      meta["keep"] = bool(keep)
+      meta.update(what)
       self._save_meta(drive, meta)
+      return meta
+
+  def set_keep(self, drive: str, keep: bool, who: str = "you") -> None:
+    with self.lock:
+      before = self.meta(drive)
+      if not before:
+        raise Refused(404, "no such drive")
+      if keep and before.get("stripped"):
+        self.change(drive, keep=True, stripped=False)  # the 3X may still have the full-size files, and sends them again
+      else:
+        self.change(drive, keep=bool(keep))
+      if bool(before.get("keep")) != bool(keep):
+        self.event("kept" if keep else "unkept", drive, by=who)
+
+  def device_keeps(self, drives: list) -> None:
+    """What is kept on the 3X. Only a change there counts, so that it doesn't undo what was chosen here since."""
+    with self.lock:
+      for drive in self.names():
+        meta, on = self.meta(drive), drive in drives
+        if bool(meta.get("deviceKeep")) != on:
+          self.change(drive, deviceKeep=on)
+          if on and not meta.get("keep"):
+            self.set_keep(drive, True, "3X")
 
   def remove(self, drive: str, why: str) -> None:
+    """deleted: into the trash first. pruned: for its room, so at once."""
     with self.lock:
       check_drive(drive)
-      for part, info in self._partials():
+      for part, info in list(self._partials()):
         if info["drive"] == drive:
           self._drop_partial(part)
       shutil.rmtree(self.cache / drive, ignore_errors=True)
-      shutil.rmtree(self.drives / drive, ignore_errors=True)
+      place = self.drives / drive
+      if why == "deleted" and place.is_dir():
+        meta = self.meta(drive)
+        meta["deleted"] = now()
+        self._save_meta(drive, meta)
+        shutil.rmtree(self.trash / drive, ignore_errors=True)
+        os.replace(place, self.trash / drive)
+      elif place.is_dir():
+        gone = self.trash / f".{drive}"  # out of the way in one step: a crash can't leave half a drive in the list
+        shutil.rmtree(gone, ignore_errors=True)
+        os.replace(place, gone)
+        shutil.rmtree(gone, ignore_errors=True)
+      everything = read_json(self.root / "gone.json", {})
+      everything[drive] = why
+      write_json(self.root / "gone.json", dict(list(everything.items())[-5000:]))
+      self.event(why, drive)
+
+  def trashed(self) -> list:
+    """The latest first."""
+    found = [(p.name, read_json(p / "meta.json", {})) for p in self.trash.iterdir() if DRIVE.fullmatch(p.name)]
+    return sorted(((name, meta) for name, meta in found if meta), key=lambda t: -t[1].get("deleted", 0))
+
+  def restore(self, drive: str) -> None:
+    with self.lock:
+      if not (self.trash / check_drive(drive)).is_dir():
+        raise Refused(404, "It isn't in the trash anymore.")
+      if (self.drives / drive).exists():
+        raise Refused(409, "This drive is here already.")
+      os.replace(self.trash / drive, self.drives / drive)
+      meta = self.meta(drive)
+      meta.pop("deleted", None)
+      self._save_meta(drive, meta)
       gone = read_json(self.root / "gone.json", {})
-      gone[drive] = why
-      write_json(self.root / "gone.json", dict(list(gone.items())[-5000:]))
+      gone.pop(drive, None)
+      write_json(self.root / "gone.json", gone)
+      self.event("restored", drive)
+
+  # *** what happened ***
+
+  def event(self, kind: str, drive: str = "", **more) -> None:
+    line = json.dumps({"at": round(now(), 1), "kind": kind, **({"drive": drive, "time": self.when(drive, self.meta(drive)) or None} if drive else {}), **more})
+    path = self.root / "events.jsonl"
+    with self.lock:
+      try:
+        with open(path, "ab+") as f:
+          if f.tell():
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":  # a power cut in the middle of the last one
+              f.write(b"\n")
+          f.write(line.encode() + b"\n")
+        if path.stat().st_size > 300 * EVENTS_KEPT:
+          lines = path.read_text(encoding="utf-8").splitlines(keepends=True)[-EVENTS_KEPT // 2:]
+          new = path.with_suffix(".new")
+          new.write_text("".join(lines), encoding="utf-8")
+          os.replace(new, path)
+      except OSError:
+        pass  # a full disk: the drives matter more
+
+  def events(self, count: int = 100) -> list:
+    """The latest first."""
+    found = []
+    try:
+      for line in (self.root / "events.jsonl").read_text(encoding="utf-8").splitlines()[-count:]:
+        try:
+          found.append(json.loads(line))
+        except ValueError:  # a power cut in the middle of it
+          pass
+    except OSError:
+      pass
+    return found[::-1]
+
+  # *** the PC's copy of kept drives ***
+
+  def archive(self) -> list:
+    """Every kept drive with its files, and which of them the PC has."""
+    found = []
+    for drive in self.names():
+      meta = self.meta(drive)
+      if meta.get("keep"):
+        saved = meta.get("archived", {})
+        found.append({"drive": drive, "time": meta.get("time"), "added": meta.get("added"), "title": meta.get("title", ""),
+                      "files": {rel: [f["size"], f["sha256"], saved.get(rel) == f["sha256"]] for rel, f in meta.get("files", {}).items() if not f.get("bad")}})
+    return found
+
+  def archived(self, drive: str, files: dict) -> None:
+    """The PC has these and nothing else of this drive, and has checked their hashes. Only what is the same here counts."""
+    with self.lock:
+      meta = self.meta(drive)
+      if not meta:
+        raise Refused(404, "no such drive")
+      before, there = self.safe(meta), meta.get("files", {})
+      right = {rel: sha for rel, sha in files.items() if rel in there and there[rel]["sha256"] == sha}
+      meta = self.change(drive, archived=right, archivedAt=now())
+      if self.safe(meta) and not before:
+        self.event("saved", drive)
+
+  @staticmethod
+  def safe(meta: dict) -> bool:
+    saved = meta.get("archived", {})
+    return bool(saved) and all(saved.get(rel) == f["sha256"] for rel, f in meta.get("files", {}).items())
+
+  def pc_said(self, status: dict) -> None:
+    write_json(self.root / "pc.json", {**status, "seen": now()})
+
+  def pc(self) -> dict:
+    return read_json(self.root / "pc.json", {})
 
   # *** room ***
+
+  def arriving(self) -> dict:
+    """drive -> [bytes here, bytes in all] of the files under way."""
+    found: dict = {}
+    for part, info in self._partials():
+      have = found.setdefault(info["drive"], [0, 0])
+      try:
+        have[0] += part.stat().st_size
+      except OSError:
+        pass
+      have[1] += info["size"]
+    return found
 
   def _partials(self):
     for info_path in list(self.partial.glob("*.json")):
@@ -210,75 +373,185 @@ class Store:
   def used(self) -> int:
     """With what the uploads under way will still need."""
     reserved = sum(info["size"] for _, info in self._partials())
-    return tree_size(self.drives) + tree_size(self.cache) + tree_size(self.settings) + reserved
+    return sum(tree_size(p) for p in (self.drives, self.cache, self.settings, self.trash, self.shares)) + reserved
 
   def clean(self) -> None:
+    """Hourly: what nobody needs anymore, and room if the limits are passed, as by the compressed copies or by something else on this machine."""
     with self.lock:
-      for part, info in self._partials():
+      for part, info in list(self._partials()):
         try:
           changed = part.stat().st_mtime
         except OSError:
           changed = info.get("started", 0)
         if now() - changed > STALE_PARTIAL and part.name not in self._uploading:
           self._drop_partial(part)
+      for name, meta in self.trashed():
+        if now() - meta.get("deleted", 0) > TRASH_LIFE:
+          shutil.rmtree(self.trash / name, ignore_errors=True)
+          self.event("emptied", "", name=name)
+      for folder in self.cache.iterdir():
+        if DRIVE.fullmatch(folder.name) and not (self.drives / folder.name).is_dir():
+          shutil.rmtree(folder, ignore_errors=True)
       self.trim_cache()
+      over = self.used() - self.quota
+      if over > 0:
+        self._free(over, self.steps(), True)
+      lacking = self.floor - self.free_space()
+      if lacking > 0:  # somebody else's doing, perhaps: that is no reason to give up a drive
+        self._free(lacking, [s for s in self.steps() if s[0] in ("trash", "originals")], True)
 
   def trim_cache(self) -> None:
     if tree_size(self.cache) > CACHE_LIMIT or self.free_space() < self.floor:
       self._drop_cache(CACHE_LIMIT // 2 if self.free_space() >= self.floor else 0)
 
   def _drop_cache(self, keep_bytes: int = 0) -> None:
-    files = sorted((p for p in self.cache.rglob("*") if p.is_file()), key=lambda p: p.stat().st_mtime)
-    total = sum(p.stat().st_size for p in files)
-    for path in files:
+    files = []
+    for p in self.cache.rglob("*"):
+      try:
+        if p.is_file():
+          files.append((p.parent.parent.name != "cut", p.stat().st_mtime, p.stat().st_size, p))
+      except OSError:
+        pass
+    total = sum(size for *_, size, _ in files)
+    for *_, size, path in sorted(files, key=lambda f: f[:2]):
       if total <= keep_bytes:
         break
-      total -= path.stat().st_size
-      path.unlink()
+      total -= size
+      try:
+        path.unlink()
+      except OSError:
+        pass
 
-  def make_room(self, size: int, drive: str, when: float) -> None:
+  def encoding(self) -> bool:
+    """Whether encode.py is at work, so that waiting for it makes sense."""
+    return now() - read_json(self.root / "encoder.json", {}).get("at", 0) < ENCODER_LOST
+
+  def _copied(self, drive: str, rel: str) -> bool:
+    minute, _, name = rel.partition("/")
+    view = ORIGINALS.get(name)
+    return view is not None and (self.drives / drive / "view" / minute / f"{view}.hd.h264").is_file()
+
+  def _given_up(self, drive: str, rel: str) -> bool:
+    minute, _, name = rel.partition("/")
+    return (self.drives / drive / "view" / minute / f"{ORIGINALS.get(name)}.failed").is_file()
+
+  def steps(self, when: float = 1e12, except_for: str = "", newer: bool = False) -> list:
+    """What can make room, in the order in which it goes: (what, drive, files or None for all of it, bytes).
+
+    trash      deleted drives
+    originals  full-size videos that have a compressed copy, those of kept drives last and only if they are on the PC
+    uncopied   full-size videos without one. Only for small files, or if nobody is making copies
+    hd         the larger compressed copies
+    logs       full logs
+    drives     whole drives, those without any driving first
+    Each the oldest first, and only of drives before when. newer: full-size videos also of later ones, for a drive that is kept.
+    """
+    found: dict = {name: [] for name in ("trash", "originals", "kept", "uncopied", "hd", "logs", "drives")}
+    for name, _ in reversed(self.trashed()):
+      found["trash"].append(("trash", name, None, tree_size(self.trash / name)))
+    drives = sorted((self.when(name, meta), name, meta) for name in self.names() if (meta := self.meta(name)) and name != except_for)
+    for t, name, meta in drives:
+      files, saved = meta.get("files", {}), meta.get("archived", {})
+      large = {rel: f for rel, f in files.items() if rel.rsplit("/", 1)[-1] in ORIGINALS}
+      copied = [rel for rel in large if self._copied(name, rel)]
+      if meta.get("keep"):
+        there = [rel for rel in copied if saved.get(rel) == files[rel]["sha256"]]
+        if there:
+          found["kept"].append(("originals", name, there, sum(files[rel]["size"] for rel in there)))
+        continue
+      if copied and (t < when or newer):
+        found["originals"].append(("originals", name, copied, sum(files[rel]["size"] for rel in copied)))
+      if t >= when:
+        continue
+      rest = [rel for rel in large if rel not in copied]
+      if rest:
+        found["uncopied"].append(("uncopied", name, rest, sum(files[rel]["size"] for rel in rest)))
+      hd = list((self.drives / name / "view").glob("*/*.hd.h264"))
+      if hd:
+        found["hd"].append(("hd", name, [p.relative_to(self.drives / name).as_posix() for p in hd], sum(p.stat().st_size for p in hd)))
+      logs = [rel for rel in files if rel.rsplit("/", 1)[-1] in LOGS]
+      if logs:
+        found["logs"].append(("logs", name, logs, sum(files[rel]["size"] for rel in logs)))
+      driven = read_json(self.drives / name / "files" / "record.json", {}).get("summary")
+      parked = isinstance(driven, dict) and driven.get("meters") == 0
+      gone = [*large.values(), *(files[rel] for rel in logs)]
+      left = tree_size(self.drives / name) - sum(f["size"] for f in gone) - sum(p.stat().st_size for p in hd)
+      found["drives"].append((not parked, ("drives", name, None, max(0, left))))
+    found["drives"] = [d for _, d in sorted(found["drives"], key=lambda d: d[0])]
+    return [*found["trash"], *found["originals"], *found["kept"], *found["uncopied"], *found["hd"], *found["logs"], *found["drives"]]
+
+  def _free(self, over: int, steps: list, partly: bool = False) -> bool:
+    """Carries out as many steps as are needed, or none if all of them wouldn't be enough."""
+    spare = self.quota // 250  # pictures and indexes that would be made again at once
+    freed, chosen = max(0, tree_size(self.cache) - spare), []
+    for step in steps:
+      if freed >= over:
+        break
+      chosen.append(step)
+      freed += step[3]
+    if freed < over:
+      freed += min(spare, tree_size(self.cache))
+      spare = 0
+      if freed < over and not partly:
+        return False
+    self._drop_cache(spare)
+    for what, name, rels, size in chosen:
+      if what == "trash":
+        shutil.rmtree(self.trash / name, ignore_errors=True)
+        self.event("emptied", "", name=name)
+      elif what == "drives":
+        self.remove(name, "pruned")
+      else:
+        self._strip(what, name, rels, size)
+    return freed >= over
+
+  def _strip(self, what: str, name: str, rels: list, size: int) -> None:
+    meta = self.meta(name)
+    for rel in rels:
+      path = self.drives / name / (rel if what == "hd" else f"files/{rel}")
+      try:
+        path.unlink()
+      except OSError:
+        pass
+      if what == "hd":  # or it would be made again
+        path.with_name(path.name.split(".")[0] + ".failed").write_text('{"why": "its room was needed"}')
+      else:
+        meta["files"].pop(rel, None)
+    if what != "hd":
+      meta["stripped"] = True  # so that the device doesn't send them again
+    self._save_meta(name, meta)
+    self.event("cleaned", name, what=what, bytes=size, files=len(rels))
+
+  def make_room(self, size: int, drive: str, when: float, large: bool = False, keep: bool = False) -> None:
     """Room for size more bytes of this drive: within the quota, and leaving the floor of free space.
 
-    Older drives that aren't kept make room, oldest first: first all their full logs and videos, then whole drives. Never newer ones: the device
-    sends the newest first, and would otherwise push out one drive with an older one. Nothing is deleted if that wouldn't be enough either, as
-    when something else has filled the disk.
+    Never by taking from newer drives: the device sends the newest first, and would otherwise push out one drive with an older one. Nothing is deleted
+    if that wouldn't be enough either, as when something else has filled the disk. A full-size video doesn't push out another one that still waits
+    for its compressed copy: the 3X holds on to it, and asks again later.
     """
     # free space already lacks what partials hold, but not yet what they are still to receive
     pending = sum(max(0, info["size"] - (part.stat().st_size if part.exists() else 0)) for part, info in self._partials())
-    over = max(self.used() + size - self.quota, self.floor + pending + size - self.free_space())
+    quota = self.quota - (min(RESERVE, self.quota // 8) if large else 0)
+    over = max(self.used() + size - quota, self.floor + pending + size - self.free_space())
     if over <= 0:
       return
-    old = []
-    for name in self.names():
-      meta = self.meta(name)
-      if name != drive and not meta.get("keep") and self.when(name, meta) < when:
-        old.append((self.when(name, meta), name))
-    old.sort()
-    freed = tree_size(self.cache)
-    strip: dict[str, dict] = {}  # drive -> its large files and their sizes
-    for _, name in old:
-      large = {rel: f["size"] for rel, f in self.meta(name).get("files", {}).items() if rel.rsplit("/", 1)[-1] in LARGE}
-      if freed < over and large:
-        strip[name] = large
-        freed += sum(large.values())
-    plan = []
-    for _, name in old:
-      if freed >= over:
-        break
-      plan.append(name)
-      freed += tree_size(self.drives / name) - sum(strip.get(name, {}).values())
-    if freed < over:
+    steps = self.steps(when, drive, newer=keep)
+    if large and self.encoding():
+      waits = any(s[0] == "uncopied" and any(not self._given_up(s[1], rel) for rel in s[2]) for s in self.steps(1e12))
+      first = [s for s in steps if s[0] in ("trash", "originals")]
+      if self._free(over, first):
+        return
+      if waits:
+        raise Refused(507, "no room yet: the full-size videos that are here are still being compressed")
+    if not self._free(over, steps):
       raise Refused(507, "no room: only newer and kept drives are left, or something else fills the disk")
-    self._drop_cache()
-    for name, rels in strip.items():
-      meta = self.meta(name)
-      for rel in rels:
-        (self.drives / name / "files" / rel).unlink(missing_ok=True)
-        del meta["files"][rel]
-      meta["stripped"] = True  # so that the device doesn't send them again
-      self._save_meta(name, meta)
-    for name in plan:
-      self.remove(name, "pruned")
+
+  def room_for(self, size: int) -> None:
+    """Room for the video of a link. Only deleted drives and originals with a compressed copy make way for it: no drive is given up for a link."""
+    with self.lock:
+      over = max(self.used() + size - self.quota, self.floor + size - self.free_space())
+      if over > 0 and not self._free(over, [s for s in self.steps() if s[0] in ("trash", "originals")]):
+        raise Refused(507, "There is no room for this video. Choose a smaller format or a shorter part, or end a link that nobody needs.")
 
   # *** uploading ***
 
@@ -298,7 +571,7 @@ class Store:
       if why := read_json(self.root / "gone.json", {}).get(drive):
         raise Refused(410, f"this drive was {why} here")
       have = self.meta(drive).get("files", {}).get(rel)
-      if have and have["size"] == size and have["sha256"] == sha:
+      if have and have["size"] == size and have["sha256"] == sha and not have.get("bad"):
         return {"done": True, "offset": size}
       return {"done": False, "offset": part.stat().st_size if part.exists() else 0}
 
@@ -319,7 +592,8 @@ class Store:
         for other, info in self._partials():  # the file has changed since: what was received of the old one is of no use
           if info["drive"] == drive and info["rel"] == rel:
             self._drop_partial(other)
-        self.make_room(size, drive, when or now())
+        meta = self.meta(drive)
+        self.make_room(size, drive, when or meta.get("time") or now(), rel.rsplit("/", 1)[-1] in LARGE, keep or bool(meta.get("keep")))
         write_json(part.with_suffix(".json"), {"drive": drive, "rel": rel, "size": size, "sha256": sha, "started": now()})
       self._uploading.add(part.name)
     try:
@@ -335,6 +609,7 @@ class Store:
         os.fsync(f.fileno())
       if not part.exists():
         raise Refused(410, "this drive was deleted here")
+      self.received += length - left
       received = part.stat().st_size
       if left or received < size:
         return {"done": False, "offset": received}
@@ -355,18 +630,28 @@ class Store:
       os.replace(part, target)
       self._drop_partial(part)
       meta["files"][rel] = {"size": size, "sha256": sha}
-      meta["keep"] = meta["keep"] or keep
+      if keep and not meta.get("deviceKeep"):  # said once: it may have been changed here since
+        meta["keep"] = meta["deviceKeep"] = True
       if when:
         meta["time"] = when
+      minute = rel.split("/", maxsplit=1)[0]
       if duration is not None:
-        minute = rel.split("/", maxsplit=1)[0]
         meta["durations"][minute] = duration
-        for cached in (f"{minute}.mp4", "thumb.jpg"):
+        for cached in (f"strip/{minute}.jpg", "thumb.jpg"):
           try:
             (self.cache / drive / cached).unlink()
           except OSError:
             pass
+      if rel.rsplit("/", 1)[-1] in ORIGINALS:  # a new original may be one that can be compressed
+        try:
+          (self.drives / drive / "view" / minute / f"{ORIGINALS[rel.rsplit('/', 1)[-1]]}.failed").unlink()
+        except OSError:
+          pass
+      meta["changed"] = now()
+      new_drive = not (self.drives / drive / "meta.json").exists()
       self._save_meta(drive, meta)
+      if new_drive:
+        self.event("arrived", drive)
     return {"done": True, "offset": size}
 
   # *** the device ***
@@ -411,3 +696,69 @@ class Store:
     if name not in self.settings_versions():
       raise Refused(404, "no such backup")
     return read_json(self.settings / f"{name}.json", {})
+
+  # *** looking after itself ***
+
+  def back_up(self) -> Path:
+    """The account with its passkeys, the settings, the links, and what is known about each drive. No tokens of the servers and no sessions: those are
+    made anew."""
+    folder = self.root / "backups"
+    folder.mkdir(exist_ok=True, mode=0o700)
+    target = folder / time.strftime("state-%Y%m%d.tar.gz", time.gmtime(now()))
+    new = target.with_name("." + target.name)
+    with tarfile.open(new, "w:gz") as tar:
+      for name in ("account.json", "gone.json", "device.json", "events.jsonl", "archive-names.json", "formats.json", "shares.json"):
+        if (self.root / name).is_file():
+          tar.add(self.root / name, name)
+      for path in sorted(self.settings.glob("*.json")):
+        tar.add(path, f"settings/{path.name}")
+      for drive in self.names():
+        for rel in ("meta.json", "files/record.json"):
+          if (self.drives / drive / rel).is_file():
+            tar.add(self.drives / drive / rel, f"drives/{drive}/{rel}")
+    os.replace(new, target)
+    for old in self.backups()[BACKUPS_KEPT:]:
+      old.unlink()
+    return target
+
+  def backups(self) -> list:
+    """The newest first."""
+    return sorted((self.root / "backups").glob("state-*.tar.gz"), reverse=True)
+
+  def check_files(self, stop: threading.Event | None = None, pace: float = CHECK_PACE) -> dict:
+    """Reads everything and compares the hashes, slowly. What is damaged is asked for again from the 3X."""
+    checked = bad = 0
+    for drive in self.names():
+      for rel, about in self.meta(drive).get("files", {}).items():
+        if stop is not None and stop.is_set():
+          return {}
+        path, begin, digest = self.drives / drive / "files" / rel, time.monotonic(), hashlib.sha256()
+        try:
+          with open(path, "rb") as f:
+            for block in iter(lambda f=f: f.read(1 << 20), b""):
+              digest.update(block)
+              ahead = f.tell() / pace - (time.monotonic() - begin)
+              if ahead > 0:
+                time.sleep(ahead)
+          right = digest.hexdigest() == about["sha256"]
+        except FileNotFoundError:
+          right = False
+        checked += 1
+        with self.lock:
+          meta = self.meta(drive)
+          current = meta.get("files", {}).get(rel)
+          if current is None or current["sha256"] != about["sha256"] or right == (not current.get("bad")):
+            continue  # changed since, or nothing new
+          if right:
+            current.pop("bad")
+          else:
+            current["bad"] = True
+            bad += 1
+            self.event("damaged", drive, file=rel)
+          self._save_meta(drive, meta)
+    result = {"at": now(), "files": checked, "bad": bad}
+    write_json(self.root / "checked.json", result)
+    return result
+
+  def last_check(self) -> dict:
+    return read_json(self.root / "checked.json", {})

@@ -52,7 +52,7 @@ class Zones:
 
   @property
   def stopped_timer(self) -> rl.Rectangle:
-    """Below the speed, in the middle. The car stands then, so little else is there."""
+    """Below the speed, in the middle. The car stands then, so little else is there. While it moves, why it slows down is here."""
     return rl.Rectangle(self.picture.x + self.picture.width / 2 - 200, self.picture.y + 320, 400, 130)
 
   @property
@@ -100,6 +100,7 @@ class Overlays:
     from openpilot.selfdrive.ui.whiskers.overlays.lead_marker import LeadMarker
     from openpilot.selfdrive.ui.whiskers.overlays.side_view import SideView
     from openpilot.selfdrive.ui.whiskers.overlays.signal_pause import SignalPauseBadge
+    from openpilot.selfdrive.ui.whiskers.overlays.slowing import SlowingReason
     from openpilot.selfdrive.ui.whiskers.overlays.speed_limit import SpeedLimitSign
     from openpilot.selfdrive.ui.whiskers.overlays.steering_bar import SteeringBar
     from openpilot.selfdrive.ui.whiskers.overlays.stop_ahead import StopAheadSign
@@ -109,7 +110,7 @@ class Overlays:
     self._frame = 0
     self.overlays: list[Overlay] = [kind(view) for kind in (VoiceAnswer,
                                                              SideView, SteeringBar, BlindSpotMarks, LeadMarker, SpeedLimitSign, CarInfo, StopAheadSign,
-                                                              StoppedTimer)]
+                                                              StoppedTimer, SlowingReason)]
     self.failed: list[str] = []
     self.signal_pause = SignalPauseBadge(view)
     self.overlays.append(self.signal_pause)

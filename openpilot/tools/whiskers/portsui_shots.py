@@ -73,6 +73,7 @@ def main(out: Path) -> None:
   for key in ("WhiskersStopColors", "WhiskersSteeringBar", "WhiskersStoppedTimer", "WhiskersSideView"):
     params.put_bool(key, True, block=True)
   params.put_bool("NavigationEnabled", True, block=True)
+  params.put_bool("WhiskersDriveStarted", True, block=True)  # it is in the middle of a drive, wherever the car is standing
   CP = interfaces[CAR.HYUNDAI_SONATA].get_non_essential_params(CAR.HYUNDAI_SONATA)
   CP.openpilotLongitudinalControl, CP.alphaLongitudinalAvailable = True, False
   params.put("CarParamsPersistent", CP.to_bytes(), block=True)

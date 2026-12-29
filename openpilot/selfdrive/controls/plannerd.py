@@ -5,7 +5,7 @@ from openpilot.common.realtime import Priority, config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.controls.lib.ldw import LaneDepartureWarning
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
-from openpilot.whiskers import brake_test
+from openpilot.whiskers import approach, brake_test
 from openpilot.whiskers import slowdowns
 import openpilot.cereal.messaging as messaging
 
@@ -22,7 +22,8 @@ def main():
   longitudinal_planner = LongitudinalPlanner(CP)
   one_stop = brake_test.create(CP, params)  # WhiskersPilot: None unless the brake test is turned on
   pm = messaging.PubMaster(['longitudinalPlan', 'driverAssistance', 'whiskersSpeedPlan'])
-  extra = slowdowns.SERVICES if longitudinal_planner.slowdowns.sources else []  # WhiskersPilot
+  extra = sorted({*(slowdowns.SERVICES if longitudinal_planner.slowdowns.sources else []),  # WhiskersPilot
+                  *(approach.SERVICES if longitudinal_planner.approach.enabled else [])})
   sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'radarState', 'modelV2', 'selfdriveState', 'vehicleParameters', *extra],
                            poll='modelV2', ignore_alive=extra, ignore_avg_freq=extra, ignore_valid=extra)
 

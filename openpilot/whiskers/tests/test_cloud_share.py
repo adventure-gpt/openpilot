@@ -1,0 +1,695 @@
+"""WhiskersCloud's links and video formats, asked for as a stranger on the internet would, with videos that ffmpeg really made.
+
+These also run on the server box with its Python 3.8, except for TestArchiveLinks: the PC's service needs a newer one.
+"""
+from __future__ import annotations
+
+import contextlib
+import http.client
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+try:
+  from openpilot.tools.whiskers.cloud import account, cut, formats, media, server, shares, store
+  from openpilot.whiskers.tests import cloud_media as made
+except ImportError:  # on the server box
+  import account  # ty: ignore[import-not-found]
+  import cloud_media as made  # ty: ignore[import-not-found]
+  import cut  # ty: ignore[import-not-found]
+  import formats  # ty: ignore[import-not-found]
+  import media  # ty: ignore[import-not-found]
+  import server  # ty: ignore[import-not-found]
+  import shares  # ty: ignore[import-not-found]
+  import store  # ty: ignore[import-not-found]
+try:
+  from openpilot.tools.whiskers.pipeline import archive, archive_service
+except (ImportError, SyntaxError):
+  archive_service = None  # type: ignore[assignment]
+
+FFMPEG, NODE = made.complete(), shutil.which("node")
+DRIVE, OTHER = "00000001--aaaaaaaaaa", "00000002--bbbbbbbbbb"
+HOST, NAME, PASSWORD = "cloud.example.ts.net", "someone@example.com", "correct horse battery"
+SITE = f"https://{HOST}"
+DEVICE, VIEWER, SECRET = "d" * 43, "v" * 43, "s" * 43
+DAY = 86400
+SMALL = {"width": 320, "height": 200, "quality": 26}
+WEB = Path(server.__file__).with_name("web")
+
+
+def filmed(where: Path, seconds: tuple = (8, 6), **how) -> None:
+  made.film(FFMPEG, where, list(seconds), **how)
+
+
+class Doors(unittest.TestCase):
+  """The server as it is on the internet and on the tailnet, with one drive of two short minutes and three cameras."""
+  film: Path
+
+  @classmethod
+  def setUpClass(cls):
+    if FFMPEG is None:
+      raise unittest.SkipTest("no complete ffmpeg")
+    path = mock.patch.dict(os.environ, {"PATH": str(Path(FFMPEG).parent) + os.pathsep + os.environ.get("PATH", "")})  # the servers take the first one
+    path.start()
+    cls.addClassCleanup(path.stop)
+    folder = tempfile.TemporaryDirectory(**({"ignore_cleanup_errors": True} if sys.version_info >= (3, 10) else {}))
+    cls.addClassCleanup(folder.cleanup)
+    cls.film = Path(folder.name)
+    filmed(cls.film)
+
+  def setUp(self):
+    folder = tempfile.TemporaryDirectory(**({"ignore_cleanup_errors": True} if sys.version_info >= (3, 10) else {}))
+    self.addCleanup(folder.cleanup)
+    patch = mock.patch.object(account, "SCRYPT", {"n": 1 << 4, "r": 8, "p": 1})
+    patch.start()
+    self.addCleanup(patch.stop)
+    self.root = Path(folder.name) / "cloud"
+    self.heard: list = []  # every answer that a stranger got
+    self.open()
+
+  def open(self) -> None:
+    self.store = store.Store(self.root, store.GB, 0, free_space=lambda: 100 * store.GB)
+    if not self.store.meta(DRIVE):
+      self.put(DRIVE)
+    self.account = account.Account(self.root)
+    self.account.set_password(PASSWORD, NAME)
+    tokens = {"device": DEVICE, "viewer": VIEWER}
+    self.private = server.Server("127.0.0.1", 0, self.store, tokens, kitchen=cut.Kitchen(media.Media(self.root), FFMPEG))
+    self.public = server.PublicServer(0, self.store, tokens, HOST, self.account, self.private)
+    self.shares = self.private.shares
+    for running in (self.private, self.public):
+      running.quiet = True
+      threading.Thread(target=running.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+      self.addCleanup(running.server_close)
+      self.addCleanup(running.shutdown)
+
+  def put(self, drive: str) -> None:
+    folder = self.store.drives / drive
+    shutil.copytree(self.film, folder)
+    files = {p.relative_to(folder / "files").as_posix(): {"size": p.stat().st_size, "sha256": ""} for p in (folder / "files").rglob("*.*")}
+    store.write_json(folder / "meta.json", {"time": 1_766_000_000.0, "title": "Home to work", "files": files, "durations": {"0": 8.0, "1": 6.0}})
+
+  # *** asking ***
+
+  def ask(self, method: str, path: str, body=None, headers: dict | None = None, to=None):
+    connection = http.client.HTTPConnection("127.0.0.1", (to or self.public).server_address[1], timeout=60)
+    self.addCleanup(connection.close)
+    connection.request(method, path, None if body is None else json.dumps(body).encode(), headers or {})
+    answer = connection.getresponse()
+    return answer.status, answer.read(), answer.headers
+
+  def owner(self, path: str, body=None, right: int = 200):
+    status, data, _ = self.ask("GET" if body is None else "POST", path, body, {"Authorization": f"Bearer {VIEWER}", "X-Whiskers": "1"}, self.private)
+    self.assertEqual(status, right, data[:300])
+    return json.loads(data)
+
+  def stranger(self, path: str, body=None, cookie: str = "", headers: dict | None = None):
+    """Somebody on the internet, who isn't signed in. What they get is kept, to look for what they shouldn't."""
+    sent = {"Host": HOST, "X-Forwarded-For": "203.0.113.5", **({"Cookie": cookie} if cookie else {}),
+            **({"X-Whiskers": "1", "Origin": SITE} if body is not None else {})}
+    status, data, answered = self.ask("GET" if body is None else "POST", path, body, {**sent, **(headers or {})})
+    self.heard.append((path, data, str(answered)))
+    return status, data, answered
+
+  def link(self, extra: tuple = (), **fields) -> dict:
+    recipe = {**SMALL, "start": 1, "end": 5, **fields.pop("recipe", {})}
+    videos = [{"name": "Standard", "recipe": recipe}, *({"name": f"Other {i}", "recipe": {**SMALL, **e}} for i, e in enumerate(extra))]
+    return self.owner("/api/shares", {"source": "cloud", "drive": DRIVE, "videos": videos, **fields})["share"]
+
+  def finish(self) -> None:
+    """What the thread in the background does."""
+    for name, share in list(self.shares.shares.items()):
+      if not self.shares.ended(share):
+        self.shares.make(name, share, threading.Event())
+
+  def play(self, token: str, n: int = 0, cookie: str = "") -> tuple:
+    """The video as the page's player puts it together, and what the server said of it."""
+    status, data, _ = self.stranger(f"/s/{token}/{n}/video.json", cookie=cookie)
+    self.assertEqual(status, 200, data)
+    said = json.loads(data)
+    parts = [said["headers"][0]["url"], *(p[2] for p in said["pieces"])]
+    whole = b""
+    for part in parts:
+      status, data, _ = self.stranger(f"/s/{token}/{n}/{part}", cookie=cookie)
+      self.assertEqual(status, 200, part)
+      whole += data
+    return self.file("played.mp4", whole), said
+
+  def file(self, name: str, data: bytes) -> Path:
+    path = self.root.parent / name
+    path.write_bytes(data)
+    return path
+
+  def numbers(self, video: Path, box: tuple | None = None) -> list:
+    return made.seen(FFMPEG, video, box)
+
+  @staticmethod
+  def tracks(video: Path) -> list:
+    said = subprocess.run([FFMPEG, "-hide_banner", "-i", str(video)], stderr=subprocess.PIPE, check=False).stderr.decode(errors="replace")
+    return [kind.lower() for kind in re.findall(r"Stream #0:\d+.*?: (Video|Audio):", said)]
+
+  def gone(self, token: str, *what: str) -> None:
+    for path in what or ("about.json", "0/video.json", "0/video.m3u8", "0/init.mp4", "0/0.m4s", "0/video.mp4", "poster.jpg"):
+      status, data, _ = self.stranger(f"/s/{token}/{path}")
+      self.assertEqual((status, json.loads(data)["error"]), (404, shares.GONE), path)
+
+
+class TestFormats(Doors):
+  def test_what_there_is_at_first(self):
+    said = self.owner("/api/formats")
+    self.assertEqual([f["name"] for f in said["formats"]], [f["name"] for f in formats.FIRST])
+    self.assertEqual((said["favorite"], said["missing"]), ("standard", 0))
+    self.assertFalse((self.root / "formats.json").exists(), "nothing is written before somebody changes something")
+    for f in said["formats"]:
+      self.assertGreater(f["rate"], 100_000, f["name"])
+
+  def test_make_change_and_remove(self):
+    fields = {"name": "  My   cabin ", "cameras": ["cabin"], "width": 640, "height": 400, "fps": 10, "sound": False}
+    made_ = self.owner("/api/formats", fields)
+    mine = next(f for f in made_["formats"] if f["id"] == made_["saved"])
+    self.assertEqual((mine["name"], mine["cameras"], mine["fps"], mine["sound"], mine["codec"]), ("My cabin", ["cabin"], 10, False, "h264"))
+    changed = self.owner(f"/api/formats/{mine['id']}", {**mine, "name": "Cabin", "codec": "hevc"})
+    self.assertEqual([f["codec"] for f in changed["formats"] if f["name"] == "Cabin"], ["hevc"])
+    self.assertEqual(self.owner(f"/api/formats/{mine['id']}/favorite", {})["favorite"], mine["id"])
+    self.open()  # as after a restart
+    self.assertEqual(self.owner("/api/formats")["favorite"], mine["id"])
+    left = self.owner(f"/api/formats/{mine['id']}/remove", {})
+    self.assertNotIn(mine["id"], [f["id"] for f in left["formats"]])
+    self.assertEqual(left["favorite"], left["formats"][0]["id"])
+    self.owner(f"/api/formats/{mine['id']}", mine, right=404)
+
+  def test_first_ones_can_be_brought_back_and_the_last_one_stays(self):
+    for f in formats.FIRST[1:]:
+      self.owner(f"/api/formats/{f['id']}/remove", {})
+    self.owner(f"/api/formats/{formats.FIRST[0]['id']}/remove", {}, right=409)
+    self.assertEqual(self.owner("/api/formats")["missing"], len(formats.FIRST) - 1)
+    self.assertEqual({f["name"] for f in self.owner("/api/formats/restore", {})["formats"]}, {f["name"] for f in formats.FIRST})
+
+  def test_what_is_wrong_is_said_in_a_sentence(self):
+    for fields, right, words in (({"name": ""}, 400, "name"), ({"name": "standard"}, 409, "already"), ({"name": "x", "width": 1281}, 400, "even"),
+                                 ({"name": "x", "cameras": []}, 400, "camera"), ({"name": "x", "width": 2560, "height": 2560}, 400, "larger")):
+      said = self.owner("/api/formats", fields, right=right)
+      self.assertIn(words, said["error"])
+      self.assertRegex(said["error"], r"^[A-Z].*[.!]$")  # the pages show it as it is
+    self.assertEqual(len(self.owner("/api/formats")["formats"]), len(formats.FIRST))
+
+  def test_a_damaged_file_costs_only_what_is_damaged(self):
+    broken = {"id": "b", "name": "Bad", "width": 7}
+    store.write_json(self.root / "formats.json", {"formats": [{"id": "a", "name": "Good", **SMALL}, broken, 5], "favorite": "b"})
+    said = self.owner("/api/formats")
+    self.assertEqual(([f["name"] for f in said["formats"]], said["favorite"]), (["Good"], "a"))
+    for text in ("[]", '{"formats": 3}', "{"):
+      (self.root / "formats.json").write_text(text)
+      self.assertTrue(self.owner("/api/formats")["formats"])
+
+  @unittest.skipUnless(NODE, "no Node.js")
+  def test_the_pages_draw_the_same_arrangement(self):
+    """formats.js shows where each camera goes before anything is made. It has to be where cut.py puts it."""
+    names = ("width", "height", "inset", "corner", "quality", "fps", "codec")
+    looks = ((1280, 800, 28, "bottom-right", 24, 20, "h264"), (720, 1280, 45, "top-left", 30, 10, "hevc"), (854, 534, 15, "bottom-left", 18, 5, "h264"),
+             (162, 2558, 33, "top-right", 36, 20, "hevc"))
+    cases = [cut.recipe({"layout": layout, "cameras": cameras, **dict(zip(names, look))}) for layout in cut.LAYOUTS  # noqa: B905 - Python 3.8
+             for cameras in (["road"], ["cabin", "road"], ["wide", "road", "cabin"]) for look in looks]
+    source = (WEB / "formats.js").read_text(encoding="utf-8")
+    parts = [re.search(rf"^{start}.*?^{end}", source, re.M | re.S).group(0) for start, end in
+             ((r"const even = ", r"(?=const recipeOf)"), (r"function tilesOf", r"\}"), (r"function rateOf", r"\}"))]
+    script = "\n".join(parts) + "\nconst all = JSON.parse(require('fs').readFileSync(0)); console.log(JSON.stringify(all.map((f) => [tilesOf(f), rateOf(f)])));"
+    found = json.loads(subprocess.run([NODE, "-e", script], input=json.dumps(cases).encode(), stdout=subprocess.PIPE, check=True).stdout)
+    for value, (tiles, rate) in zip(cases, found):  # noqa: B905 - Python 3.8
+      self.assertEqual([tuple(t) for t in tiles], [tuple(t) for t in cut.tiles(value)], value)
+      self.assertAlmostEqual(rate, cut.data_rate({**value, "sound": False}), delta=2, msg=str(value))
+
+
+class TestLinks(Doors):
+  def test_from_the_owner_to_a_stranger(self):
+    share = self.link(title="A quiet street", recipe={"layout": "side", "cameras": ["road", "cabin"], "width": 640, "height": 200})
+    self.assertRegex(share["token"], r"\A[\w-]{22}\Z")
+    status, page, headers = self.stranger(f"/s/{share['token']}")
+    self.assertEqual((status, headers["Cache-Control"]), (200, "private, no-store"))
+    self.assertIn(b"<title>A quiet street</title>", page)
+    self.assertIn(f'content="{SITE}/s/{share["token"]}/poster.jpg"'.encode(), page)
+    about = json.loads(self.stranger(f"/s/{share['token']}/about.json")[1])
+    self.assertEqual((about["title"], about["seconds"], about["sound"], about["away"], about["locked"]), ("A quiet street", 4, True, "", False))
+    before, said = self.play(share["token"])  # while nothing is finished yet
+    self.finish()
+    after, _ = self.play(share["token"])
+    self.assertEqual(before.read_bytes(), after.read_bytes(), "what is made on demand and what is kept is the same video")
+    self.assertAlmostEqual(said["seconds"], 4, delta=0.01)
+    # exactly the pictures 20 to 99, of both cameras
+    self.assertEqual(self.numbers(after, (0, 0, 320, 200)), [("road", n) for n in range(20, 100)])
+    self.assertEqual(self.numbers(after, (320, 0, 320, 200)), [("cabin", n) for n in range(20, 100)])
+    status, whole, headers = self.stranger(f"/s/{share['token']}/0/video.mp4")
+    self.assertEqual(status, 200)
+    self.assertEqual(headers["Content-Disposition"], 'attachment; filename="A quiet street.mp4"')
+    saved = self.file("saved.mp4", whole)
+    self.assertEqual(self.numbers(saved, (0, 0, 320, 200)), [("road", n) for n in range(20, 100)])
+    self.assertEqual(self.tracks(saved), ["video", "audio"])
+    status, poster, headers = self.stranger(f"/s/{share['token']}/poster.jpg")
+    self.assertEqual((status, poster[:2], headers["Content-Type"]), (200, b"\xff\xd8", "image/jpeg"))
+
+  def test_over_the_edge_of_a_minute(self):
+    share = self.link(recipe={"start": 6, "end": 63})
+    video, said = self.play(share["token"])
+    self.assertEqual(self.numbers(video), [("road", n) for n in (*range(120, 160), *range(1200, 1260))])
+    self.assertAlmostEqual(said["seconds"], 5, delta=0.01)  # what wasn't recorded takes no time
+
+  def test_apple_s_player_gets_the_same(self):
+    share = self.link()
+    status, text, headers = self.stranger(f"/s/{share['token']}/0/video.m3u8")
+    self.assertEqual((status, headers["Content-Type"]), (200, "application/vnd.apple.mpegurl"))
+    lines = text.decode().splitlines()
+    self.assertEqual((lines[0], lines[-1]), ("#EXTM3U", "#EXT-X-ENDLIST"))
+    for part in [re.search(r'URI="([^"]+)"', text.decode()).group(1), *(line for line in lines if line and line[0] != "#")]:
+      self.assertRegex(part, r"\A(init\.mp4|\d+\.m4s)\Z")
+      self.assertEqual(self.stranger(f"/s/{share['token']}/0/{part}")[0], 200)
+
+  def test_nothing_around_it_can_be_asked_for(self):
+    self.put(OTHER)
+    share, other = self.link(), self.link(drive=OTHER, recipe={"cameras": ["cabin"]})
+    token = share["token"]
+    pieces = json.loads(self.stranger(f"/s/{token}/0/video.json")[1])["pieces"]
+    self.gone(token, "1/video.json", "9/init.mp4", f"0/{len(pieces)}.m4s", "0/99999.m4s", "0/-1.m4s", "0/state.json", "0/still.jpg", "0/about.json",
+              "0/plan.json", "0", "0/video.json/x", "00/video.json", "%D9%A0/video.json", "..", "0/..%2f..%2f..%2fshares.json", "../../api/drives",
+              f"%2e%2e/{other['token']}/0/video.json", "open", "api/drives")
+    plain = self.stranger(f"/s/{token}/0/0.m4s")[1]
+    for query in ("?start=0&end=60", "?view=cabin", "?cameras=cabin", "?v=000000000000", f"?drive={OTHER}", "?make=1", "?token=" + VIEWER):
+      self.assertEqual(self.stranger(f"/s/{token}/0/0.m4s{query}")[1], plain, query)
+    # and the drive itself is behind the sign-in, however it is asked for
+    spec = cut.spec_of(cut.whole_recipe(SMALL))
+    for path in (f"/cut/{DRIVE}/{spec}/video.json", f"/cut/{DRIVE}/{spec}/0.m4s", f"/play/{DRIVE}/cabin/hd.json", f"/files/{DRIVE}/0/qcamera.ts",
+                 "/api/drives", "/api/shares", "/api/formats", f"/strip/{DRIVE}/0.jpg", f"/wave/{DRIVE}/0.json", f"/save/{DRIVE}.mp4",
+                 f"/thumb/{DRIVE}.jpg", "/archive/api/drives"):
+      self.assertEqual(self.stranger(path, cookie=f"whiskers-share={'0' * 64}")[0], 401, path)
+    for path in ("/api/shares", f"/api/shares/{share['id']}/end", "/api/formats"):
+      self.assertIn(self.stranger(path, {})[0], (401, 403), path)
+    self.assertIsNone(self.owner("/api/shares")["shares"][0]["ended"])
+
+  def test_another_format_never_brings_in_another_camera_or_sound(self):
+    share = self.link(recipe={"cameras": ["road"], "sound": False},
+                      extra=({"layout": "side", "cameras": ["cabin", "road"], "sound": True, "start": 0, "end": 60}, {"cameras": ["cabin"], "sound": True}))
+    self.assertEqual([(v["cameras"], v["layout"]) for v in share["videos"]], [(["road"], "single")] * 3)
+    self.finish()
+    for n in range(3):
+      video, _ = self.play(share["token"], n)
+      self.assertEqual(self.numbers(video), [("road", i) for i in range(20, 100)])
+      self.assertEqual(self.tracks(self.file("whole.mp4", self.stranger(f"/s/{share['token']}/{n}/video.mp4")[1])), ["video"])
+
+  def test_sound(self):
+    on, off = self.link(), self.link(recipe={"sound": False})
+    muted, partly = self.link(recipe={"muted": [[0, 60]]}), self.link(recipe={"muted": [[2, 3.5]]})
+    self.finish()
+    files = {name: self.file(f"{name}.mp4", self.stranger(f"/s/{share['token']}/0/video.mp4")[1]) for name, share in
+             (("on", on), ("off", off), ("muted", muted), ("partly", partly))}
+    self.assertEqual({name: self.tracks(path) for name, path in files.items()},
+                     {"on": ["video", "audio"], "off": ["video"], "muted": ["video"], "partly": ["video", "audio"]})
+    self.assertEqual([share["sound"] for share in (on, off, muted, partly)], [True, False, False, True])
+    self.assertTrue(all(share["hasSound"] for share in (on, off, muted)))
+    self.assertGreater(min(made.loudness(FFMPEG, files["on"])[1:-1]), 0.05)
+    loud = made.loudness(FFMPEG, files["partly"])  # a value for each quarter of a second, and the link begins at second 1
+    self.assertLess(max(loud[5:9]), 0.001)
+    self.assertGreater(min(loud[1:3] + loud[12:14]), 0.05)
+
+  def test_ending_it_works_at_once(self):
+    share = self.link()
+    self.finish()
+    self.assertEqual(self.stranger(f"/s/{share['token']}/0/0.m4s")[0], 200)
+    self.owner(f"/api/shares/{share['id']}/end", {})
+    self.gone(share["token"])
+    status, page, _ = self.stranger(f"/s/{share['token']}")
+    self.assertEqual(status, 404)
+    self.assertNotIn(b"og:", page)
+    self.assertFalse((self.root / "shares" / share["id"]).exists())
+    listed = self.owner("/api/shares")["shares"][0]
+    self.assertEqual((listed["ended"]["why"], "token" in listed), ("ended", False))
+    self.owner(f"/api/shares/{share['id']}", {"expires": DAY}, right=409)  # it doesn't come back to life
+    self.owner(f"/api/shares/{share['id']}/forget", {})
+    self.assertEqual(self.owner("/api/shares")["shares"], [])
+
+  def test_ending_it_breaks_off_a_download(self):
+    share = self.link(recipe={"end": 7})
+    self.finish()
+    whole = self.shares.whole(share["id"], self.shares.shares[share["id"]], 0)
+    reading = whole.read(0, whole.size)
+    next(iter(reading))
+    self.shares.end(share["id"])
+    with self.assertRaises((store.Refused, OSError)):
+      for _ in reading:
+        pass
+
+  def test_its_time_is_over(self):
+    share = self.link(expires=DAY)
+    self.finish()
+    late = store.now() + DAY + 1
+    with mock.patch.object(shares, "now", return_value=late - 60):
+      self.assertEqual(self.stranger(f"/s/{share['token']}/0/0.m4s")[0], 200)
+    with mock.patch.object(shares, "now", return_value=late):
+      self.gone(share["token"])  # before anything has tidied up
+      self.shares.tidy()
+      self.assertFalse((self.root / "shares" / share["id"]).exists())
+      self.assertEqual(self.shares.list()[0]["ended"]["why"], "expired")
+    with mock.patch.object(shares, "now", return_value=late + shares.REMEMBERED + 1):
+      self.shares.tidy()
+    self.assertEqual(self.shares.list(), [])
+
+  def test_a_longer_time_and_another_title(self):
+    share = self.link(expires=DAY)
+    self.owner(f"/api/shares/{share['id']}", {"expires": 0, "title": " New\n name <b> ", "download": False})
+    with mock.patch.object(shares, "now", return_value=store.now() + 900 * DAY):
+      status, page, _ = self.stranger(f"/s/{share['token']}")
+    self.assertEqual(status, 200)
+    self.assertIn(b"<title>New name &lt;b&gt;</title>", page)
+    self.finish()
+    status, data, _ = self.stranger(f"/s/{share['token']}/0/video.mp4")
+    self.assertEqual((status, json.loads(data)["error"]), (403, "This video can only be watched."))
+    for fields in ({"expires": -1}, {"expires": "soon"}, {"expires": True}, {"password": "short"}, {"password": 5}):
+      self.owner(f"/api/shares/{share['id']}", fields, right=400)
+
+  def test_password(self):
+    share, other = self.link(title="Secret title", password="let me see"), self.link(password="let me see")
+    self.finish()
+    path = f"/s/{share['token']}"
+    status, page, _ = self.stranger(path)
+    self.assertEqual(status, 200)
+    self.assertNotIn(b"Secret title", page)
+    self.assertNotIn(b"og:", page)
+    self.assertEqual(json.loads(self.stranger(path + "/about.json")[1]), {"locked": True})
+    inside = ("/0/video.json", "/0/video.m3u8", "/0/init.mp4", "/0/0.m4s", "/0/video.mp4", "/poster.jpg")
+    for what in inside:
+      self.assertEqual(self.stranger(path + what)[0], 403, what)
+    status, _, headers = self.stranger(path + "/open", {"password": "let me in"})
+    self.assertEqual((status, headers["Set-Cookie"]), (403, None))
+    status, _, headers = self.stranger(path + "/open", {"password": "let me see"})
+    self.assertEqual(status, 200)
+    given = headers["Set-Cookie"]
+    for part in (f"Path={path}", "HttpOnly", "Secure", "SameSite=Lax"):
+      self.assertIn(part, given)
+    cookie = given.split(";")[0]
+    for what in inside:
+      self.assertEqual(self.stranger(path + what, cookie=cookie)[0], 200, what)
+      self.assertEqual(self.stranger(f"/s/{other['token']}{what}", cookie=cookie)[0], 403, "a key for one link only")
+    self.owner(f"/api/shares/{share['id']}", {"password": "another one"})
+    self.assertEqual(self.stranger(path + "/0/0.m4s", cookie=cookie)[0], 403)
+    self.owner(f"/api/shares/{share['id']}", {"password": ""})
+    self.assertEqual(self.stranger(path + "/0/0.m4s")[0], 200)
+    self.assertNotIn("let me see", (self.root / "shares.json").read_text())
+
+  def test_guessing_passwords_is_slowed_down_and_needs_the_page(self):
+    share = self.link(password="let me see")
+    path = f"/s/{share['token']}/open"
+    self.assertEqual(self.stranger(path, {"password": "let me see"}, headers={"X-Whiskers": "0"})[0], 403)
+    found = [self.stranger(path, {"password": f"guess number {i}"})[0] for i in range(30)]
+    self.assertEqual(set(found), {403, 429})
+    self.assertEqual(self.stranger(path, {"password": "let me see"})[0], 429)
+
+  def test_what_a_stranger_gets_says_nothing_else(self):
+    share = self.link(title="Look", recipe={"cameras": ["cabin"], "start": 61, "end": 64})
+    self.play(share["token"])
+    self.finish()
+    self.play(share["token"])
+    for path in ("", "/about.json", "/0/video.json", "/0/video.m3u8", "/0/video.mp4", "/poster.jpg", "/1/video.json", "/nothing"):
+      self.stranger(f"/s/{share['token']}{path}")
+    self.stranger("/s/" + "x" * 22)
+    self.stranger("/s/x")
+    known = self.shares.shares[share["id"]]
+    hidden = [DRIVE, "aaaaaaaaaa", "Home to work", share["id"], known["secret"], str(self.root), self.root.parent.name, NAME, VIEWER, DEVICE, "qcamera",
+              "cabin", "1766000000", "Python"]
+    for path, data, headers in self.heard:
+      for text in hidden:
+        self.assertNotIn(text.encode(), data, f"{text} in {path}")
+        self.assertNotIn(text, headers, f"{text} in the headers of {path}")
+    said = json.loads(self.stranger(f"/s/{share['token']}/0/video.json")[1])
+    self.assertEqual(said["minutes"], [[0, 0, 0, said["seconds"], "cut"]])  # not when in the drive it was
+
+  def test_all_that_is_wrong_looks_the_same(self):
+    share = self.link()
+    self.owner(f"/api/shares/{share['id']}/end", {})
+    pages = [self.stranger(path) for path in (f"/s/{share['token']}", "/s/" + "x" * 22, "/s/short", "/s/%C3%A9")]
+    self.assertEqual({(status, data) for status, data, _ in pages}, {(404, pages[0][1])})
+
+  def test_the_log_has_no_links(self):
+    share = self.link()
+    self.public.quiet = self.private.quiet = False
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+      self.stranger(f"/s/{share['token']}/0/0.m4s")
+      self.stranger(f"/s/{share['token']}")
+      self.ask("GET", f"/s/{share['token']}/about.json", to=self.private)
+      time.sleep(0.05)
+    self.assertIn("/s/...", said.getvalue())
+    self.assertNotIn(share["token"], said.getvalue())
+    self.assertNotIn(share["token"], (self.root / "events.jsonl").read_text())
+
+  def test_it_outlives_the_drive(self):
+    share, late = self.link(), self.link(recipe={"width": 322})
+    self.shares.make(share["id"], self.shares.shares[share["id"]], threading.Event())
+    before = self.play(share["token"])[0].read_bytes()
+    self.owner(f"/api/drives/{DRIVE}/delete", {})
+    self.private.cutter._cuts.clear()
+    self.assertEqual(self.play(share["token"])[0].read_bytes(), before)
+    self.assertEqual(self.stranger(f"/s/{share['token']}/0/video.mp4")[0], 200)
+    self.finish()
+    self.gone(late["token"], "0/video.json")  # that one wasn't made in time, and its owner is told why
+    told = {s["id"]: s for s in self.owner("/api/shares")["shares"]}
+    self.assertIn("deleted before", told[late["id"]]["videos"][0]["problem"])
+
+  def test_the_server_stops_in_the_middle(self):
+    share = self.link(recipe={"end": 7})
+    enough, fragment, made_ = threading.Event(), self.private.cutter.fragment, []
+
+    def one(*args, **kwargs):
+      made_.append(args[1])
+      if len(made_) == 1:
+        enough.set()
+      return fragment(*args, **kwargs)
+    with mock.patch.object(self.private.cutter, "fragment", one):
+      self.shares.make(share["id"], self.shares.shares[share["id"]], enough)
+    self.assertEqual(len(made_), 1)
+    self.open()
+    with mock.patch.object(self.private.cutter, "fragment", side_effect=self.private.cutter.fragment) as again:
+      self.finish()
+    self.assertEqual([call[0][1] for call in again.call_args_list], [1, 2])  # not the first one again
+    self.assertEqual(self.numbers(self.play(share["token"])[0]), [("road", n) for n in range(20, 140)])
+
+  def test_views_count_once_per_visitor(self):
+    share = self.link()
+    for _ in range(3):
+      self.stranger(f"/s/{share['token']}/0/video.json")
+    self.stranger(f"/s/{share['token']}/0/video.json", headers={"X-Forwarded-For": "198.51.100.7"})
+    self.stranger(f"/s/{share['token']}")  # an app that shows a preview of the link hasn't watched it
+    self.assertEqual(self.owner("/api/shares")["shares"][0]["views"], 2)
+
+  def test_room(self):
+    with mock.patch.object(shares, "ROOM", 1000):
+      said = self.owner("/api/shares", {"source": "cloud", "drive": DRIVE, "videos": [{"recipe": {**SMALL, "start": 0, "end": 5}}]}, right=507)
+    self.assertIn("no room", said["error"])
+    share = self.link()
+    self.finish()
+    size = store.tree_size(self.root / "shares" / share["id"])
+    self.assertGreater(size, 1000)
+    self.assertGreaterEqual(self.store.used(), size)
+    self.assertGreaterEqual(self.owner("/api/storage")["shares"], size)
+    self.store.clean()  # retention never takes what a link shows
+    self.assertEqual(self.stranger(f"/s/{share['token']}/0/0.m4s")[0], 200)
+
+  def test_what_cannot_be_shared(self):
+    recipe = {**SMALL, "start": 0, "end": 5}
+    for fields, right in (({"drive": OTHER}, 404), ({"drive": "../.."}, 400), ({"source": "ftp"}, 400), ({"videos": []}, 400),
+                          ({"videos": [{"recipe": recipe}] * 5}, 400), ({"videos": [{"recipe": {**recipe, "start": 20, "end": 30}}]}, 404),
+                          ({"videos": [{"recipe": None}]}, 400), ({"videos": "all"}, 400), ({"expires": 1e12}, 400), ({"password": "abc"}, 400),
+                          ({"source": "archive"}, 404)):
+      said = self.owner("/api/shares", {"source": "cloud", "drive": DRIVE, "videos": [{"recipe": recipe}], **fields}, right=right)
+      self.assertTrue(said["error"], fields)
+    self.assertEqual(self.owner("/api/shares")["shares"], [])
+    self.assertEqual(list((self.root / "shares").iterdir()), [])
+
+  def test_a_damaged_list_and_folders_that_belong_to_nobody(self):
+    share = self.link()
+    (self.root / "shares" / "nobody").mkdir()
+    self.shares.tidy()
+    self.assertEqual([p.name for p in (self.root / "shares").iterdir()], [share["id"]])
+    kept = json.loads((self.root / "shares.json").read_text())
+    kept["shares"].update(bad={"token": "short"}, worse=5)
+    store.write_json(self.root / "shares.json", kept)
+    self.open()
+    self.assertEqual([s["id"] for s in self.owner("/api/shares")["shares"]], [share["id"]])
+
+  def test_who_may_make_one(self):
+    fields = {"source": "cloud", "drive": DRIVE, "videos": [{"recipe": {**SMALL, "end": 3}}]}
+    for headers in ({}, {"Authorization": f"Bearer {DEVICE}", "X-Whiskers": "1"}, {"Authorization": f"Bearer {VIEWER}"}):
+      self.assertIn(self.ask("POST", "/api/shares", fields, headers, self.private)[0], (401, 403))
+    self.assertEqual(self.owner("/api/shares")["shares"], [])
+
+  def test_one_that_is_made_while_another_ones_video_is_made(self):
+    stop, seen, second = threading.Event(), [], []
+
+    def make(name: str, share: dict, stop: threading.Event) -> bool:
+      if not seen:
+        second.append(self.link()["id"])
+      seen.append(name)
+      return False
+    first = self.link()["id"]
+    with mock.patch.object(self.shares, "make", make):
+      thread = threading.Thread(target=self.shares.run, args=(stop,), daemon=True)
+      thread.start()
+      end = time.monotonic() + 10
+      while (not second or second[0] not in seen) and time.monotonic() < end:
+        time.sleep(0.02)
+      stop.set()
+      self.shares.go_on()
+      thread.join(10)
+    self.assertEqual(seen[0], first)
+    self.assertIn(second[0], seen, "it waits for minutes")
+
+  def test_the_loudness_for_the_line(self):
+    said = self.owner(f"/wave/{DRIVE}/0.json")
+    self.assertTrue(said["sound"])
+    self.assertAlmostEqual(len(said["loud"]), 80, delta=2)
+    self.assertGreater(min(said["loud"][2:-2]), 5)
+    self.owner(f"/wave/{DRIVE}/7.json", right=404)
+
+
+@unittest.skipIf(archive_service is None or FFMPEG is None, "the PC's service needs a newer Python, and ffmpeg")
+class TestArchiveLinks(Doors):
+  """A drive that is only on the operator's PC, with the service that really runs there."""
+
+  def setUp(self):
+    super().setUp()
+    self.disk = self.root.parent / "disk"
+    self.disk.mkdir()
+    (self.disk / archive.MARKER).write_text("x")
+    shutil.copytree(self.film, self.disk / OTHER)
+    record = self.disk / OTHER / "files" / "record.json"
+    record.write_text(json.dumps({"drive": OTHER, "started": "2026-12-20T17:00:00+00:00", "seconds": 66}))
+    files = self.disk / OTHER / "files"
+    archive.compared(self.disk, {OTHER: {p.relative_to(files).as_posix(): "0" * 64 for p in files.rglob("*.*")}})
+    self.pc = self.start()
+
+  def start(self):
+    shelf = archive_service.Shelf(self.root.parent / "archive-cache", lambda: self.disk, dict)
+    pc = archive_service.ArchiveServer("127.0.0.1", 0, shelf, SECRET, {"127.0.0.1"}, lambda text: None, lambda: False)
+    pc.start()
+    self.addCleanup(pc.end)
+    store.write_json(self.root / "desktop.json", {"address": "127.0.0.1", "port": pc.server_address[1], "token": SECRET})
+    self.owner("/archive/api/drives")
+    return pc
+
+  def shared(self, drive: str = OTHER, **recipe) -> dict:
+    videos = [{"name": "Standard", "recipe": {**SMALL, "start": 1, "end": 5, **recipe}}]
+    fields = {"source": "archive", "drive": drive, "title": "From home", "videos": videos}
+    for _ in range(100):
+      status, data, _ = self.ask("POST", "/api/shares", fields, {"Authorization": f"Bearer {VIEWER}", "X-Whiskers": "1"}, self.private)
+      if status != 409:
+        break
+      time.sleep(0.05)  # the PC looks through a drive that nobody has opened yet
+    self.assertEqual(status, 200, data)
+    return json.loads(data)["share"]
+
+  def test_it_plays_from_the_pc(self):
+    share = self.shared(layout="stack", cameras=["cabin", "road"], width=320, height=400)
+    video, _ = self.play(share["token"])
+    self.assertEqual(self.numbers(video, (0, 0, 320, 200)), [("cabin", n) for n in range(20, 100)])
+    self.assertEqual(self.numbers(video, (0, 200, 320, 200)), [("road", n) for n in range(20, 100)])
+    self.finish()
+    self.assertEqual([p.name for p in (self.root / "shares" / share["id"]).iterdir()], ["poster.jpg"])  # the video itself stays on the PC
+    status, whole, headers = self.stranger(f"/s/{share['token']}/0/video.mp4")
+    self.assertEqual((status, headers["Content-Disposition"]), (200, 'attachment; filename="From home.mp4"'))
+    self.assertEqual(self.numbers(self.file("saved.mp4", whole), (0, 0, 320, 200))[0], ("cabin", 20))
+    status, part, headers = self.stranger(f"/s/{share['token']}/0/video.mp4", headers={"Range": "bytes=100-199"})
+    self.assertEqual((status, part), (206, whole[100:200]))
+
+  def test_a_drive_that_nobody_has_seen_in_the_list_yet(self):
+    new = "00000003--cccccccccc"
+    shutil.copytree(self.film, self.disk / new)
+    files = self.disk / new / "files"
+    archive.compared(self.disk, {new: {p.relative_to(files).as_posix(): "0" * 64 for p in files.rglob("*.*")}})
+    self.play(self.shared(drive=new)["token"])
+    self.pc.end()
+    fields = {"source": "archive", "drive": "00000004--dddddddddd", "title": "", "videos": [{"name": "", "recipe": {**SMALL, "start": 1, "end": 5}}]}
+    self.assertIn("isn't on", self.owner("/api/shares", fields, 424)["error"])
+
+  def test_it_can_be_saved_when_the_pc_has_all_of_it(self):
+    share = self.shared()
+
+    def standing() -> dict:
+      return json.loads(self.stranger(f"/s/{share['token']}/about.json")[1])["videos"][0]
+    self.assertGreater(standing()["of"], 0)
+    end = time.monotonic() + 120
+    while True:  # it goes on because somebody has the page open
+      status, now = self.stranger(f"/s/{share['token']}/0/video.mp4")[0], standing()
+      if status == 200 or time.monotonic() > end:
+        break
+      self.assertEqual(status, 409)
+      time.sleep(0.1)
+    self.assertEqual((status, now["made"]), (200, now["of"]))
+
+  def test_while_the_pc_is_off(self):
+    share = self.shared()
+    self.finish()
+    self.play(share["token"])
+    self.pc.end()
+    about = json.loads(self.stranger(f"/s/{share['token']}/about.json")[1])
+    self.assertEqual((about["title"], about["away"]), ("From home", shares.AWAY))
+    self.assertEqual(self.stranger(f"/s/{share['token']}")[0], 200)
+    self.assertEqual(self.stranger(f"/s/{share['token']}/poster.jpg")[0], 200)  # so the page isn't empty
+    for what in ("video.json", "video.m3u8", "0.m4s", "init.mp4", "video.mp4"):
+      status, data, _ = self.stranger(f"/s/{share['token']}/0/{what}")
+      self.assertEqual((status, json.loads(data)["error"]), (424, shares.AWAY), what)
+    drives = json.loads(self.ask("GET", "/api/drives", headers={"Authorization": f"Bearer {VIEWER}"}, to=self.private)[1])["drives"]
+    self.assertTrue(drives, "the cloud's own goes on")
+    self.owner("/api/shares")  # and so does the list
+    self.pc = self.start()
+    for _ in range(100):
+      if not json.loads(self.stranger(f"/s/{share['token']}/about.json")[1])["away"]:
+        break
+      time.sleep(0.1)
+    self.play(share["token"])
+
+  def test_it_says_nothing_about_the_pc(self):
+    share = self.shared()
+    self.play(share["token"])
+    self.stranger(f"/s/{share['token']}/0/video.mp4")
+    self.gone(share["token"], "0/999.m4s", "0/state.json", "1/0.m4s")
+    self.pc.end()
+    for what in ("", "/about.json", "/0/video.json", "/0/0.m4s"):
+      self.stranger(f"/s/{share['token']}{what}")
+    hidden = [OTHER, "bbbbbbbbbb", str(self.disk), "archive", "Archive", "127.0.0.1", str(self.pc.server_address[1]), SECRET, "your PC", "Your PC", share["id"],
+              self.root.parent.name]
+    for path, data, headers in self.heard:
+      for text in hidden:
+        self.assertNotIn(text.encode(), data, f"{text} in {path}")
+        self.assertNotIn(text, headers, f"{text} in the headers of {path}")
+
+  def test_ending_it(self):
+    share = self.shared()
+    self.assertEqual(self.stranger(f"/s/{share['token']}/0/0.m4s")[0], 200)
+    self.owner(f"/api/shares/{share['id']}/end", {})
+    self.gone(share["token"])
+
+  def test_formats_and_loudness_through_the_cloud(self):
+    spec = cut.spec_of(cut.whole_recipe({**SMALL, "cameras": ["wide"]}))
+    until = time.monotonic() + 120  # a busy computer needs seconds only to start ffmpeg
+    while True:
+      status, data, _ = self.ask("GET", f"/archive/cut/{OTHER}/{spec}/state.json?make=1", headers={"Authorization": f"Bearer {VIEWER}"}, to=self.private)
+      if status == 200 and json.loads(data)["made"] == json.loads(data)["of"]:
+        break
+      self.assertLess(time.monotonic(), until, data)
+      time.sleep(0.1)
+    self.assertEqual(json.loads(data)["cameras"], ["wide"])
+    status, whole, _ = self.ask("GET", f"/archive/cut/{OTHER}/{spec}/video.mp4", headers={"Authorization": f"Bearer {VIEWER}"}, to=self.private)
+    self.assertEqual(status, 200, whole[:200])
+    self.assertEqual(self.numbers(self.file("wide.mp4", whole)), [("wide", n) for n in (*range(160), *range(1200, 1320))])
+    self.assertTrue(self.owner(f"/archive/wave/{OTHER}/0.json")["sound"])
+
+
+if __name__ == "__main__":
+  unittest.main()

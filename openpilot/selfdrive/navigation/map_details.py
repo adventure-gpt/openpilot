@@ -31,9 +31,17 @@ ROUNDABOUT = 4
 STOP, SIGNAL, YIELD, RAILROAD = range(4)
 KINDS = ("stopSign", "signal", "yield", "railroad")
 
+# how it is known that a control is there, in the order of WhiskersMapInfo.Basis
+MAPPED, LISTED, GUESSED, LEARNED = range(4)
+BASES = ("mapped", "published", "expected", "learned")
+
 # which way a control faces: forward is from node a to node b
 FORWARD, BACKWARD = 1, 2
 FORWARD_SURE, BACKWARD_SURE = 4, 8
+# where it is from, in the same number: neither is OpenStreetMap itself
+PUBLISHED = 16              # a state's or a city's own list of its signs
+EXPECTED = 32               # nobody has seen one: where roads meet like this there usually is one. Never sure
+ENDS = 64                   # with EXPECTED: the road ends there, at another one, so that a car has to turn off and slow down in any case
 
 # road classes: a higher one has the right of way
 SERVICE, LIVING, LOCAL, TERTIARY, SECONDARY, PRIMARY, TRUNK, MOTORWAY = range(8)
@@ -85,6 +93,14 @@ class Control:
   position: float   # meters from node a
   kind: int
   facing: int
+
+  @property
+  def basis(self) -> int:
+    return LISTED if self.facing & PUBLISHED else GUESSED if self.facing & EXPECTED else MAPPED
+
+  @property
+  def road_ends(self) -> bool:
+    return bool(self.facing & ENDS)
 
 
 @dataclass(frozen=True, eq=False)

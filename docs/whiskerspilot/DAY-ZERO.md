@@ -79,6 +79,7 @@ Ignition on, parked, brake held:
 - [ ] No "Car Unrecognized" message. If there is one, stop here and copy the logs (step 12).
 - [ ] No warning lights on the dash that weren't there before. A warning about forward safety is **expected** while
       WhiskersPilot longitudinal is on.
+- [ ] Before you drive, half of the screen asks **Where to?**. Tapping the camera's half opens the sidebar, tapping the card doesn't.
 - [ ] The setup card on the home screen names your car.
 - [ ] Settings, Whiskers, Driving, Route Model says **Ready**. Anything else is the reason it isn't; the car still drives on the
       stock model.
@@ -189,7 +190,7 @@ follow a curve, or drive a circle yourself and let go of the wheel, foot over th
       angles from the recording. A quarter turn is 90°.
 - [ ] No steering warning on the dash that stays.
 
-Until then Tight Turn Warning (Settings, Whiskers, Driving) stays at **90°**. It announces nearly every corner in town: "You Steer: Tight Turn in 600 ft".
+Until then Tight Turn Warning (Settings, Whiskers, Driving) is at **135°**, the operator's choice after the first drives. It announces most corners in town: "You Steer: Tight Turn in 600 ft".
 Take those turns yourself. What it means: [NAVIGATION.md](NAVIGATION.md#tight-turns).
 
 1. Driving Model back to **Auto**. Set a destination **before** driving off, somewhere with a few simple turns on
@@ -274,12 +275,34 @@ thing per drive, or nobody can tell what did it.
 - [ ] Blind spot marks appear with a car beside you, and on the correct side.
 - [ ] Outside temperature is the same as on the dash. The tire line appears only for a low tire.
 - [ ] The path turns amber when WhiskersPilot slows down, striped red when it stops.
+- [ ] If you'd like a different sound for on and off: Settings, Whiskers, Alerts, Engage and Disengage Chimes, Soft. It works from the next time on. Can
+      you hear it at highway speed? With Off there is none, so look at the screen.
 - [ ] The lane-keeping button on the wheel sets a bookmark. Does the car also switch its own lane keeping?
 - [ ] "Car ahead has left" chimes once when the car in front drives off, and not when it creeps.
 - [ ] Spoken directions come early enough, are clear, and aren't too loud. An alert cuts them off.
+- [ ] "Where to?" stays while you back out, makes room for the road as you pull away, and doesn't come back at a light or in Park. If it goes
+      too early or too late, `start_check.py` says afterwards at which speed and in which gear it went.
+- [ ] Before driving off: Search finds a place over the car's own internet, and Use Phone works away from your home Wi-Fi. The code
+      closes by itself once the phone has set a place.
 - [ ] The summary on the home screen after a drive fits what happened.
 - [ ] With a map details file ([MAP-DETAILS.md](MAP-DETAILS.md)): the speed limit fits the signs, and "Stop Ahead" comes when you approach a stop sign too
       fast. It is silent where the map has no sign: never wait for it.
+- [ ] A route that takes a road cutting the corner next to an intersection: the map on the screen shows the route on it ("Keep left" or "Keep right"),
+      not through the middle. **Use Bypass Lanes at Intersections** turns it off.
+- [ ] With a Mapbox token: the arrival time follows the traffic. With the phone's hotspot off, a new destination still gets a route from the 3X's own router.
+
+**New since the first drives, and on: how the car stops, takes curves and follows.** Foot over the brake for all of it. More in [APPROACH.md](APPROACH.md):
+
+- [ ] An empty road with a stop sign: it brakes early and evenly, stops completely before the line, and says "Stopped: Press the Gas to Go".
+- [ ] A touch of the gas releases it, and it drives on instead of stopping again. Until then it holds; keep your foot ready, the car may let go by itself.
+- [ ] A red light: the same, and it also waits after green.
+- [ ] Slow traffic: it goes on by itself behind a car, without "Press the Gas".
+- [ ] Curves without a route: slower than before, and not on a straight road.
+- [ ] Note every sign or light that it did **not** stop for, with the time. It stops at the stop signs that the map has, and otherwise only where the driving model
+      plans to. The map doesn't know all signs, and never the color of a light.
+- [ ] Keep Up Speed (on): on a clear road it comes back to the set speed gently, and it never speeds up toward a sign, a curve or a car. Needs the map details file.
+- [ ] Braking for nothing: press the lane-keeping button for a bookmark. The screen says below the speed why it slows down; no reason there means the driving model did.
+- [ ] A stop sign that isn't there: the gas pedal dismisses it for this time. Bookmark it, so that it can be taken out of the map.
 
 **Then, if you want them, in this order.** Each needs the ones before it to have gone well:
 
@@ -289,6 +312,9 @@ thing per drive, or nobody can tell what did it.
 3. **Ease Off When Steering Is at Its Limit**, and **Pause Steering on Signal**: at a corner, signal, steer yourself, and check that the steering comes
    back a second after the signal ends.
 4. **Learned Steering**: the same quiet curves with it off and on, at 20 to 40 mph. If it weaves, turn it off.
+   **Stay Between the Lines** (on): first a straight quiet road with clear lines, where you should notice nothing. Then curves both ways at 30 to 40 mph,
+   hands on the wheel, also one with a wide shoulder. It should stay inside both lines, and not weave when it lets go. If it weaves, or pushes toward
+   anything, steer, turn it off, and bookmark the moment. [LANE-GUARD.md](LANE-GUARD.md).
 5. **Are You There?**, then on an empty road **Stop if Nobody Answers**, with somebody watching the traffic behind. Don't answer the question: it asks, asks
    you to take over, then brakes gently to a stop in its lane. Any touch has to end it. The hazard lights stay off, so do this only where nobody follows.
 6. **Early Slowdown for Stopped Cars**, only once the radar is known to report objects. Note every slowdown that had no reason.

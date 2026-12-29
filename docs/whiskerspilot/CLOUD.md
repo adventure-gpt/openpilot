@@ -3,7 +3,7 @@
 Your own place for your drives: what comma connect offers for looking at them, on a server of yours, with nothing going to comma. The 3X
 sends to it over [Tailscale](https://tailscale.com). You open it in any browser, anywhere, after signing in with a password or a passkey.
 
-It has been tried with simulated drives, on 2026-12-24 also from the 3X itself. Nothing from a real drive has gone to it yet.
+Real drives have gone to it since 2026-12-25. What the big pass of 2026-12-28 measured with them is in [CLOUD-AAA-REPORT.md](CLOUD-AAA-REPORT.md).
 
 ## What it does
 
@@ -20,13 +20,57 @@ It has been tried with simulated drives, on 2026-12-24 also from the 3X itself. 
 
 The viewer, on a phone or computer, has these pages:
 
-- **Drives**: each with a picture, its length, how far it went, how much of it WhiskersPilot drove and what happened. Search by day or event ("tuesday", "hard braking"),
-  show only kept ones or those with marks or a report, and choose the order.
-- A drive: a player with the bookmarks, warnings and hard braking on its timeline (touching one starts three seconds before it), speed, sound and full screen;
-  the drive's track, if the record or report has one (no map behind it: nothing is loaded from anywhere); every setting it was driven with; the drive report; downloads,
-  also as MP4 for a phone; **Keep** and **Delete**.
-- **Status**: when the 3X was last heard from, what it has yet to send, its free space and version; the room here; the settings backups.
+- **Drives**: each with a picture, its length, how far it went, how much of it WhiskersPilot drove and what happened. Search by day, event, name or note
+  ("tuesday", "hard braking"), show only kept ones or those with marks or a report, and choose the order. Short recordings from standing around are folded away, and
+  a drive that is still arriving says how much of it is there.
+- A drive: the player, see below; its track with a dot that moves along; a name and a note, if you give it one; every setting it was driven with; the
+  drive report; which cameras are there, and in what form; downloads; **Keep** and **Delete**.
+- **Archive**: the drives on your PC's own disk, in full, while the PC is on: [ARCHIVE.md](ARCHIVE.md). The tab is there once that is set up.
+- **Share**: links to a part of a drive for people without an account, and your own video formats: [SHARE.md](SHARE.md).
+- **Status**: when the 3X was last heard from, what it has yet to send, its free space and version; whether the PC has all kept drives; how far the compressed
+  copies are; what takes the room here; what happened lately; recently deleted drives, with **Restore**; the settings backups; and anything that is wrong.
 - **Account**: only from the internet, see below.
+
+## The player
+
+- **One video from the beginning to the end.** The recordings are cut into minutes, the player isn't. It loads up to a minute ahead, so a hole in the connection
+  shorter than that isn't noticed, and it goes on by itself after a longer one.
+- **All cameras at once**: road, wide and cabin on the same moment. One camera; one large with the others small in it (press a small one to make it the large
+  one); side by side; or a grid. The buttons below the video turn cameras on and off. What a camera doesn't have is said in its place.
+- **Quality**: *Auto* takes the sharper picture when the connection carries it and the picture is large enough to show it. *Data saver*, *HD* and
+  *Original* stay on that. Original is HEVC and needs a browser that plays it, such as Safari.
+
+  | | Size | An hour of one camera |
+  |---|---|---|
+  | Data saver | 526 or 640 wide | 0.16 GB road, 0.12 to 0.25 GB the others |
+  | HD | 1280 wide | 0.4 to 1 GB |
+  | Original | 1928 wide | 4.5 GB |
+
+  **Your formats** follow below these: several cameras in one video, other shapes and sizes, see [SHARE.md](SHARE.md). They are put together while you watch.
+
+- On the timeline: marks, where WhiskersPilot drove, and a small picture under the mouse or finger. Touching a mark starts three seconds before it.
+- **Save video** makes an MP4 of the whole drive or of the time around this moment, from any camera.
+
+## Kept drives, on your PC
+
+**Keep** protects a drive from the clean-up here, and brings it to your Windows PC with everything the 3X sent: the original videos, the logs, and
+one `drive.mp4` to open. Once, on the PC:
+
+```
+python openpilot/tools/whiskers/keep_sync.py install     # a Windows task, every 15 minutes, without a window
+python openpilot/tools/whiskers/keep_sync.py list        # what is kept, and how much of it is on the PC
+python openpilot/tools/whiskers/keep_sync.py uninstall   # the drives stay
+```
+
+- They go to `Videos\WhiskersCloud`, a folder per drive. That is not the dashcam copy's folder, which deletes its oldest.
+- Each file is checked against the hash the 3X made. Only then does the viewer say **On your PC**.
+- It never deletes there, also if you take Keep back or delete the drive here. It stops at 25 GB of free space, and the Status page says so.
+- It goes slowly, and waits while something fills the screen, such as a game. Programs that it should wait for besides: `"quiet_while": ["game.exe"]` in
+  `cloud.json`. It also takes the nightly copies of the server's account, names and settings.
+- Its key can read kept drives and nothing else.
+
+Keep on the 3X and in the viewer are the same: whichever you pressed last counts. The 3X's side of that needs the version from 2026-12-28 or later on it;
+before, Keep on the 3X only arrives with a drive that is still being sent, and Keep in the viewer doesn't show on the 3X.
 
 ## On a computer
 
@@ -37,14 +81,24 @@ the marks beside it. The mouse on the timeline shows the time and the mark that 
 | Where | Keys |
 |---|---|
 | Drives | `/` search, arrows from drive to drive, `Enter` opens |
-| One drive | `Space` or `K` play, `←` `→` 5 seconds, `J` `L` 10 seconds, `P` `N` previous and next mark, `Shift+P` `Shift+N` previous and next drive, `F` full screen, `M` sound, `S` keep |
+| One drive | `Space` or `K` play, `←` `→` 5 seconds, `J` `L` 10 seconds, `P` `N` previous and next mark, `Shift+P` `Shift+N` previous and next drive, `,` `.` one picture back or on, `1` `2` `3` a camera, `V` layout, `F` full screen, `M` sound, `S` keep |
 | Everywhere | `?` shows them |
 
 ## On the iPhone's Home Screen
 
 In Safari, tap Share, then **Add to Home Screen**. It opens in its own window, without Safari around it, and asks you to sign in once: iOS keeps its sign-in apart from
-Safari's. The same passkey works in both. An icon that was added before 2026-12-24 goes on working and gets the new pages by itself; only its picture and name stay the
-old ones until it is removed and added again. That signs out nothing but the app, and the passkey stays.
+Safari's. The same passkey works in both. An icon that was added earlier goes on working and gets the new pages by itself; only its picture and name stay the old ones
+until it is removed and added again. That signs out nothing but the app, and the passkey stays. Since 2026-12-29 the picture is the cat looking out of a neon cloud, and
+it is also what the phone shows while the app starts. The Agents page keeps the cat with the prompt, so the two can be told apart.
+
+The icons (`icon-cloud-*.png`), the launch pictures (`splash-*.png`) and the small cat at the top of the page (`emblem.webp`) are drawn by
+`brand_assets.py <folder with the originals> --web`. Browsers keep a picture for a day: a changed one needs a new name, or a phone may still add the old one.
+`badge.webp` and `launch-*.png` next to them belong to the Agents page.
+
+After an update the pages that the phone has kept come once more. A quiet line, "New version", then offers to load the new ones; an app that was left open notices it when it
+is opened again. The line isn't shown next to a video, in the editor or while a format is made, and nothing reloads by itself. The version that brings this line can't announce
+itself yet: open WhiskersCloud, leave it open for a minute, close it completely and open it again. The browser alone may take that long to look for a new version; from this one on
+the page looks for itself.
 
 Without a connection, or with a bad one:
 
@@ -58,7 +112,7 @@ kept over HTTPS, so not at the Tailscale address.
 
 ## Signing in
 
-Bryan's is at **https://whiskers-cloud.tail1159f8.ts.net**, from any network, with or without Tailscale on the phone or computer. There is one account.
+The operator's address is `public_host` in `cloud_deploy.py`'s settings file and not in this public repository. It works from any network, with or without Tailscale on the phone or computer. There is one account.
 
 1. Sign in with the email and password.
 2. **Account**, at the bottom on a phone and at the top right elsewhere, **Add a passkey**, and confirm with your face, fingerprint or PIN. Do this on each device you use; a passkey that your
@@ -114,7 +168,7 @@ python openpilot/tools/whiskers/cloud/cloud_deploy.py deploy          # install 
 python openpilot/tools/whiskers/cloud/cloud_deploy.py pair --enable   # give the 3X the address and its token, and turn it on
 python openpilot/tools/whiskers/cloud/cloud_deploy.py link            # the address to open on a phone or computer
 python openpilot/tools/whiskers/cloud/cloud_deploy.py status
-python openpilot/tools/whiskers/cloud/cloud_deploy.py rollback        # the version before
+python openpilot/tools/whiskers/cloud/cloud_deploy.py rollback        # the version before. deploy itself refuses to go back, without --anyway
 python openpilot/tools/whiskers/cloud/cloud_deploy.py remove          # --data also deletes what it stored
 ```
 
@@ -152,11 +206,23 @@ restores the calibration: that describes how the 3X hung when the backup was mad
 
 ## Room
 
-- At most 25 GB (`quota_gb`), and at least 10 GB of the server's disk stays free (`floor_gb`).
-- Room is made by the oldest drives that aren't kept: first their full logs and videos, then whole drives. A drive never pushes out a newer one, and
-  nothing is deleted if that wouldn't be enough either.
-- Keep in the viewer, or a drive that is kept on the 3X, is never deleted by itself.
-- What was deleted or pruned on the server isn't sent again.
+At most 25 GB (`quota_gb`), and at least 10 GB of the server's disk stays free (`floor_gb`). Full takes 14 GB an hour, so it is looked at every hour, and
+whenever something arrives. What isn't kept goes in this order, each the oldest first, and only as much as is needed:
+
+1. What can be made again (pictures, indexes), then recently deleted drives. These also go by themselves after 7 days.
+2. Original videos that have their HD copy. The drive still plays, in HD.
+3. Original videos of **kept** drives, only if they have their HD copy **and** the PC has said it has them, with the same hash.
+4. Original videos without a copy: only for the small files of new drives, or if the copies haven't been made for an hour. Otherwise the 3X waits with the next ones.
+5. HD copies, then full logs. The small video and what is known about the drive stay.
+6. Whole drives, those that only stood around first.
+
+- A kept drive that isn't on the PC never loses anything. If only those are left, new uploads are refused and stay on the 3X, and the Status page says so.
+- If something else fills the server's disk, only steps 1 and 2 are taken for it.
+- A drive never pushes out a newer one. 3 GB are held back for small files, so that full-size video can't be in the way of a new drive.
+- What was deleted or pruned on the server isn't sent again. **Delete** can be undone on the Status page for 7 days.
+
+The compressed copies are made by a service of its own, `whiskers-cloud-encode`, with the lowest priority: it uses two of the four processors at most and
+waits when others need the machine. A minute of one camera takes one of them about two minutes. An original counts as copied only if the copy has every picture of it.
 
 ## Who can get in
 
@@ -165,7 +231,7 @@ There are two doors, and neither opens with the other's key.
 **From the internet** (`public_host`, port 443, HTTPS only):
 
 - Tailscale takes the connection and hands it to `127.0.0.1:8322` on the server. No port of the server itself is open.
-- Without signing in there is the sign-in page with its artwork, and nothing else. Tokens aren't accepted, and there is no upload.
+- Without signing in there is the sign-in page with its artwork, and what you made a link to, for whoever has that link ([SHARE.md](SHARE.md)). Nothing else. Tokens aren't accepted, and there is no upload.
 - The password is stored as a salted scrypt hash. Five wrong ones from one place, and it waits a minute, then two, up to an hour. After 50 wrong ones an hour
   from everywhere, passwords wait for everyone; passkeys go on working, so nobody can lock you out by guessing.
 - Passkeys (WebAuthn) have to recognize you, not only be touched. The server has only their public keys. Each challenge counts once, for five minutes.
@@ -177,13 +243,13 @@ There are two doors, and neither opens with the other's key.
 **Over Tailscale** (port 8321):
 
 - The server listens on its Tailscale address, and refuses to start on any other. systemd also lets only Tailscale's addresses and the server itself connect.
-- Every request needs a token. The device's token can upload and nothing else; the viewer's can look, keep and delete. Both are made on the server,
+- Every request needs a token. The device's token can upload and nothing else; the viewer's can look, keep and delete; the PC's can read kept drives. All are made on the server,
   in `/var/lib/whiskers-cloud/tokens.json`, readable only by the service. For new ones: delete that file, restart the service, `pair` and `link` again.
 - The connection is plain HTTP inside Tailscale's encryption. The 3X sends to Tailscale addresses only.
 - What is stored isn't encrypted on the server's disk: whoever has the server has the drives, with where you were and, with Full, the cabin video
   and sound.
 - The pages load nothing from elsewhere. A drive report can't run anything.
-- It gives way to whatever else the server does: low priority, half of one processor at most, 512 MB of memory at most. It uses about 20 MB.
+- It gives way to whatever else the server does: low priority, one processor at most, 512 MB of memory at most. The compressed copies are a service of their own, without any network.
 
 ## Tailscale on the 3X
 
@@ -208,6 +274,10 @@ the server's Python 3.8. On 2026-12-24 a real Chrome, at phone size and with a v
 entrance: wrong password, password, list, picture, video, download, adding, using, renaming and removing a passkey. No real phone's passkey has been tried
 yet. `rollback` and `deploy` were run on the live server too.
 
+The video: `test_cloud_media.py` takes the pieces apart again and compares every picture; `test_cloud_cut.py` and `test_cloud_share.py` do that with formats and links, see [SHARE.md](SHARE.md); `test_cloud_retention.py` goes through the order above, Keep, the
+PC's side with broken connections and damaged files, and Restore. `cloud_safari.py` plays a made-up drive in Apple's own player on GitHub's Macs
+(`gh workflow run cloud-safari.yml`, which also runs `cloud_shots.py`, below).
+
 The interface: `cloud_shots.py` goes through all of it in Chrome, about 90 pictures, which were looked at: phones of 320 and 390 pixels, an iPhone's Home Screen
 (393 x 852 and 375 x 667, with the clock and the home bar) while the connection comes and goes, and windows of 1440, 1920 and 2560 pixels with mouse and
 keyboard. It found that pressing Sign in before the page was complete left it dead until it was opened again; that is fixed, and tried each time. Chrome plays
@@ -221,7 +291,7 @@ Both networks, on the 3X on 2026-12-24, with simulated drives and everything on 
   here, so an hour of driving with Small takes about 35 minutes. Back on Wi-Fi, the full files followed by themselves.
 - Nothing it sent anywhere went to comma, on either: every connection and name was written down, and they were Tailscale's, the server's and DNS.
 
-Still to check: a real drive, its effect on temperature and power over a long upload, and `settings restore`.
+Still to check: the effect of a long upload on the 3X's temperature and power, and `settings restore`.
 
 ## Later
 

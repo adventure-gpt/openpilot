@@ -1,5 +1,7 @@
 # Smoother stops
 
+The last meters of a stop. When the braking starts, and that the car stops completely and waits, is in [APPROACH.md](APPROACH.md).
+
 Settings, Whiskers, Driving, **Smoother Stops**. On by default since 2026-12-24. Only for the Sonata with WhiskersPilot's gas and brake. **Never tried on a car.**
 
 ## What it does
