@@ -110,7 +110,7 @@ SIGN_EASE = ((0.0, 4.5), (0.7, 1.0))
 # on snow the car may brake with less than it is asked for. Then the next stops of the drive begin earlier. The first one can't know: with 1.5 m/s^2 of grip
 # it holds the line up to World.firm = 1.35, and with 1.3 up to 1.2. So after rain or snow, by the wipers, it is as on Gentle
 WET = 600.0              # s that the wipers have been off
-GRIP_MISSING = 0.6       # m/s^2 less in the last 0.3 s than was asked for all of the 0.7 s before. On a dry road, 2026-12-29, the brakes were up to 0.52 short...
+GRIP_MISSING = 0.6       # m/s^2 less in the last 0.3 s than was asked for all of the 0.7 s before. On a dry road the brakes were up to 0.52 short...
 GRIP_AT_MOST = 1.6       # m/s^2, ...and still gave this much there: 1.66 of 2.19, 1.74 of 2.24. More than this is enough for our stops
 GRIP_FRAMES = 20, 6
 GRIP_ASKED = 1.2         # m/s^2, less than that says nothing about the road
