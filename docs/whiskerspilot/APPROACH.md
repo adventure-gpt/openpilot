@@ -258,6 +258,10 @@ changed distance. Of ten stops and slowdowns behind cars nine are at most 0.06 h
 stop at 10:42: 2.66 at 6 mph → 1.88 at 18 mph, 7 m behind instead of 4.6. Both drives whole: 53 → 49 brakings, 18 → 15 above 1.5 m/s², 5 → 3 above 2.5, 27 → 23 jerks, the same
 distance and 0.2 mph less. The installed version in that loop repeats what the car did to within about 0.1 to 0.3 m/s².
 
+**With the real driving model on the video of two older drives** (52 minutes), before → after: four stops behind cars, mean of the hardest braking 1.56 → 1.18 m/s², at 5 mph
+1.46 → 0.98, at the end 1.03 → 0.67, least gap 4.3 → 4.4 m. Brakings 56 → 55, needless ones 8 → 6, 21 full stops both times. The stop sign and the light of the first drive
+of 2026-12-29 are stopped at in the same place with the same braking.
+
 **Not solved:** on the wet lane without lines the driving model itself asked for 1.4 to 1.6 m/s² three times with nothing in the pictures to stop for, and the driver used the gas; this rule doesn't
 overrule a model that brakes that hard. The car that braked with 2 m/s² 1.5 s ahead at 4:31 still ends in hard braking; more distance (Standard or Relaxed) is what helps. A red light
 174 m ahead at 10:57 of the first drive: the driver braked before the model had begun.
