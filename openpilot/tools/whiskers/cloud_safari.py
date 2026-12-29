@@ -208,6 +208,11 @@ class Browser:
 
   def picture(self, path: Path) -> None:
     path.write_bytes(base64.b64decode(self.call("GET", "/screenshot")))
+    if not self.iphone:  # Safari's own pictures leave the text out on GitHub's Macs with macOS 26: what is really on the screen
+      try:
+        subprocess.run(["screencapture", "-x", str(path.with_name(path.stem + "_screen.png"))], check=False, timeout=30)
+      except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"no picture of the screen: {e}", flush=True)
 
   def close(self) -> None:
     try:
@@ -230,6 +235,27 @@ def serve(folder: Path) -> str:
   web = server.Server("127.0.0.1", 0, data, {"device": "d" * 44, "viewer": VIEWER, "archive": "a" * 44})
   threading.Thread(target=web.serve_forever, daemon=True).start()
   return f"http://127.0.0.1:{web.server_address[1]}"
+
+
+def not_ours(browser: Browser, out: Path) -> None:
+  """A page with nothing but a line of text and a button: if they are missing in its picture too, it is the picture and not our page."""
+  class Words(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+      self.send_response(200)
+      self.send_header("Content-Type", "text/html")
+      self.end_headers()
+      self.wfile.write(b"<!doctype html><title>Words</title><body style='background: #246'><h1 style='color: white'>Words on a page that isn't ours</h1>" +
+                       b"<button>A button</button>")
+
+    def log_message(self, *_):
+      pass
+  words = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Words)
+  threading.Thread(target=words.serve_forever, daemon=True).start()
+  browser.call("POST", "/url", {"url": f"http://127.0.0.1:{words.server_address[1]}/"})
+  browser.until("document.querySelector('button') !== null", 30)
+  time.sleep(1)
+  browser.picture(out / "not_ours.png")
+  words.shutdown()
 
 
 def plain(browser: Browser, site: str) -> None:
@@ -468,6 +494,8 @@ def check(folder: Path, out: Path, iphone: bool, only: str = "") -> int:
     browser.until("document.body.innerText.includes('Drives')")
     print("agent:", browser.value("navigator.userAgent"), "vendor:", browser.value("navigator.vendor"), flush=True)
     print("HEVC:", browser.value("document.createElement('video').canPlayType('video/mp4; codecs=\"hvc1.1.6.L150.B0\"')"), flush=True)
+    browser.picture(out / "app.png")
+    not_ours(browser, out)
     if only != "moving":
       failed += links(browser, site, folder, out, iphone)
     failed += moving(browser, site, folder, out)
