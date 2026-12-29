@@ -13,6 +13,8 @@ driven yet.** Their numbers are from the real driving model on recorded video.
 | Keep Up Speed | on | On clear road that the map knows, speeds up gently when the model is content with less than the set speed |
 | Fewer False Slowdowns | on | Light braking for something far away that neither the map nor the camera explains is only a lift of the foot for the first two seconds |
 | Ease Down to the Set Speed | on | Coasts when you lower the set speed or let go of the gas above it |
+| Stopping in Normal Mode, in Aggressive Mode | Even, Even | Gentle, Even or Firm: how early a stop at a sign or behind a car begins, and how hard it may be |
+| Pulling Off in Normal Mode, in Aggressive Mode | Brisk, Strong | Calm, Brisk or Strong: how quickly it pulls off and speeds up. Before, Normal was Calm and Aggressive Brisk |
 | Learn Stop Signs (Navigation) | on | Two full stops at a crossing that the map only guesses about make it a stop sign, and one time without a stop outweighs four with one: [what it learns](#learn-stop-signs). Not where the camera sees a traffic light, if Look for Signs and Lights is on ([ROAD-SIGNS.md](ROAD-SIGNS.md)) |
 | Why It Slows Down | on | The screen names the reason |
 
@@ -42,12 +44,13 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
 
 - **Even braking** starts when an even slowdown to what the model plans takes 0.6 m/s², and lasts until it takes less than 0.3. Where the map knows the road and has no reason
   there, and nobody is ahead, only a slowdown that the model has planned for 4 s counts in full.
-- **A stop sign on the map** that faces you is stopped at whether or not the model has seen it: from where an even stop takes 1 m/s², to 2 m before the map's line. Told so
-  late that it would take more than 3.2, it is left to the model. The gas pedal dismisses that sign. Where the road ends without a sign the car comes down to 11 mph. Where the
+- **A stop sign on the map** that faces you is stopped at whether or not the model has seen it: from where the stop takes 1.05 m/s² (0.75 on Gentle, 1.2 on Firm), to 2 m before the map's line. Told so
+  late that it would take more than 3.2, it is left to the model. Pressing the gas pedal for a second dismisses that sign. Where the road ends without a sign the car comes down to 11 mph. Where the
   look of the roads says that there should be a sign, but no list has one, it only lifts off.
 - **At a stop sign it doesn't creep.** Where the map has a stop sign and no light, and the model plans the stop, the car brakes more lightly than evenly while there is room to spare, and
-  evenly from 1.6 m/s² on. It plans to stand 1.5 m before the place that the model sees, because the brakes answer late. At a light it still brakes early and evenly, because the light may turn green. A sign that the map is sure of already starts at 1 m/s² and stays with that.
-- **A stop** is a plan that comes down to 2 m/s (4.5 mph) or less within 45 m, or to 4.5 m/s at a stop sign on the map. It is called off above 3 m/s when the
+  slightly more than evenly from 1.4 m/s² on (1.1 on Gentle, 1.55 on Firm), so that it doesn't get harder and harder. Below 6 mph the braking falls off toward the line. It plans to stand 1.5 m before the place that the model sees, because the brakes answer late. At a light it still brakes early and evenly, because the light may turn green.
+- **A stop** is a plan that comes down to 2 m/s (4.5 mph) or less within 45 m, or to 4.5 m/s at a stop sign on the map. Where the map knows the road and shows nothing, it has to be 1 m/s,
+  or 2 m/s on a straight road with the speed going up again behind it: a sign that the map lacks. It is called off above 3 m/s when the
   model wants to go on for half a second, as when a light turns green. Slower than that, the car stops first.
 - **The hold** begins below 0.3 m/s. The screen says "Stopped: Press the Gas to Go". Only the gas releases it; the same line doesn't stop the car again for
   12 m. Braking or canceling turns WhiskersPilot off as always.
@@ -262,11 +265,80 @@ distance and 0.2 mph less. The installed version in that loop repeats what the c
 1.46 → 0.98, at the end 1.03 → 0.67, least gap 4.3 → 4.4 m. Brakings 56 → 55, needless ones 8 → 6, 21 full stops both times. The stop sign and the light of the first drive
 of 2026-12-29 are stopped at in the same place with the same braking.
 
+**WhiskersSim**, 29 scenes on generated roads, before → after: no verdict changed. Behind a standing truck at 45 mph it stops 5.0 m away instead of 1.0. **It still hits** a car
+that stands on a 55 mph road (at 28 mph, before 32), one that brakes to a stop with 3 m/s² 1.6 s ahead (8 mph) and one that brakes harder (23 mph), the last two as before: the planner
+already asks for about its limit there, and this rule builds up too slowly to add to it. Brake yourself for those.
+
+**Tried after the third drive of that day (`0000000e`, still on `f4595ebf1`) and left out.** Twice the camera gave a car 75 to 115 m ahead far too much speed for 2 to 4 s, and the driver
+braked first, at 39 and 51 mph. The present version isn't earlier there. **Be ready for a slow or stopping car far ahead at 40 mph and more.**
+
+- Believing the shrinking gap in full instead of half: over six drives and 2436 moments, where the gap says 3 m/s slower or more, only about 25 to 40% of that was true.
+  Braking on it would have caught 1 to 5 real slowdowns, with 1 to 10 needless brakings, about as many or more in most settings.
+- Building up at 3 m/s³ instead of 1.5 for a car that brakes hard: at most 0.13 m/s² less at the peak, the same distance at the end.
+
+Built since, and off by default: light braking when the car's own camera sees such a car slow down first. [RADAR.md](RADAR.md#slow-down-for-cars-far-ahead-the-same-camera-but-not-as-the-lead)
+
 **Not solved:** on the wet lane without lines the driving model itself asked for 1.4 to 1.6 m/s² three times with nothing in the pictures to stop for, and the driver used the gas; this rule doesn't
 overrule a model that brakes that hard. The car that braked with 2 m/s² 1.5 s ahead at 4:31 still ends in hard braking; more distance (Standard or Relaxed) is what helps. A red light
 174 m ahead at 10:57 of the first drive: the driver braked before the model had begun.
 
 To check any drive: `openpilot/tools/whiskers/approach_check.py` as below.
+
+## Bryan's notes of 2026-12-29: too early, too slow, and two signs rolled
+
+**Judged on recorded pictures and in simulation only. Nothing here has been driven yet, and the closed loop with the real driving model is still to come.**
+
+| What he said | Why | Now |
+|---|---|---|
+| "It rolled through a stop" (0e, 2:57 and 16:13) | Both signs are missing on the map. The model came down to 2.4 to 5 mph there and drove on, and where the map shows nothing only a plan below 2.2 mph counted as a stop | A plan that comes below 4.5 mph on a straight road, speeds up again after that and goes straight on for 6 m is a stop too. Not where a turn of the route is, or the turn signal is on |
+| "Slowing down way too early", "creeps up to stops way too slowly" | The model's own light braking from about 60 m on (0c, 2:11: 12 mph with 25 m left), and signs of the map were begun at 1.0 m/s² | On the way to a settled sign the model is held back, unless there is a car ahead, a bend, a reason to brake harder, or it brakes with more than 1.2 to 1.7 m/s² itself. Signs of the map begin at 1.2 |
+| "Hates how it comes to a stop" (Aggressive) | The lead planner changes its braking twice as fast in that mode, and stops at signs were hardest at the end | It closes in on a car as smoothly as in Normal. At signs the braking falls off below 25 mph: 0.8 m/s² is left in the last second |
+| Likes how Aggressive pulls off, not how Normal does | One switch for both | The four settings above. The rule against crowding a car ahead held back pulling off too, and now starts at 9 mph |
+| "Slows a lot in turns, then demands takeover" (0e 12:24, 15:43) | The steering runs out at 2.0 to 2.2 m/s² sideways, with full torque, and the slowdown for curves starts at 1.9 | Unchanged: it needs more steering first. Slowing less before that would run wide |
+
+- **A red light that the map lacks is no sign.** The model plans to stand there, or its plan ends before the car would. Such a stop is braked as before.
+- **On eight recorded drives** the new stop rule settles the two signs and nothing else that lasts. Away from signs, stops ask for the same as before: more than 0.1 m/s² different in 6 of 189,000 pictures.
+- **The second sign (16:13) was called solved here, and wasn't.** In the closed loop the car crossed the line and stood 6 m past it: the plan bent there until 12 mph, and a car that drove off ahead took the stop
+  away. What was done about it is in the next section. Whether the car now stands before that line is open.
+- **Tried and taken out:** slowing down earlier where the map knows a bend to be tighter than the model sees it (92 m for 135). It would have begun 5 bends about 3 s earlier, but also slowed by up to 6 mph
+  in 10 that the car took without trouble, and Bryan wants less slowing in turns, not more.
+- **Not solved: standing cars at a light that just turned green** (0e 22:46, from 51 mph). The camera took them for moving at 41 to 43 mph until Bryan was braking. The car's own camera may know better:
+  "Slow Down for Cars Far Ahead", off until a new drive has been measured.
+
+**What a review of the later braking found the same day**, all in simulation with a simple car and a made-up model:
+
+- When the map said for a moment that it doesn't know (a bad GPS fix, no road matched), a sign ahead was dropped at once. Braking later left no room for that: from 30 mph, lost for 2 s, the car crossed the line at
+  21 mph. Such a message now changes nothing. The last map counts down for 3 s, and then goes. A sign that the car brakes for already stays for 8 s.
+- Where the model rolls at a crossing that only should have a sign, a certain sign farther along the road set the line, up to 300 m away. Now only one near where the model is slowest does.
+- A car that crossed in front of ours as it came to a stand ended the stop, and ours could drive off by itself. A car over the line no longer counts; one that stands in the queue before the line still does.
+- With 1.9 m/s² (Firm) the car stood up to 2.7 m past the line, as its brakes give less than asked. Now 1.65. All three stand 2.3 to 2.9 m before it.
+- **Snow:** with 1.5 m/s² of grip the car stood 3 to 4 m past the line. How that is handled now: next section.
+
+## The audit's notes of 2026-12-29: the last 40 m, a tap of the gas, the second sign
+
+**From recorded pictures, WhiskersSim on generated roads and a simple simulation. Not driven, and the closed loop on the recorded video is still to come.**
+
+| Note | Now |
+|---|---|
+| 0.4 s of gas cancelled a stop at a sign (0e, 17:11) | A press under a second leaves the stop, below 7 mph within 10 m of the line, and at any speed for a sign on the map. **Any other stop ends with any press**: it may be a mistake |
+| A sign that no map has, and where the plan bends or a car drives off ahead (0e, 16:13) | A plan whose slowest place stays put on the road for 10 m while the car comes closer is a line, if the plan is straight within 6 m of it. A car past the line that drives off doesn't take the stop away |
+| The last 40 m took too long | It begins later than evenly, brakes firmly once, and eases off from 6 mph |
+| As on Gentle for ten minutes after the wipers, also in warm rain | Only with the wipers on at 3 °C or colder, and for 30 minutes after. And, as before, begins earlier once the brakes gave clearly less than asked |
+
+The real driving model on a generated road, a sign that the map has, 130 m ahead, Even:
+
+| | 25 mph: `70238cbd3` | now | 35 mph: `70238cbd3` | now |
+|---|---|---|---|---|
+| Below 10 mph | 4.6 s | 3.9 s | 4.8 s | 3.8 s |
+| Speed 20 m before standing | 15 mph | 17 mph | 15 mph | 17 mph |
+| Hardest braking | 1.28 m/s² | 1.49 m/s² | 1.26 m/s² | 1.56 m/s² |
+| Stands before the line | 2.2 m | 1.7 m | 2.3 m | 1.9 m |
+
+- **Not later than this:** beginning 0.3 m/s² later gave 3.5 s, but up to 1.8 m/s² at 11 mph. With brakes as weak as measured it asked for 2.2 to 2.5, all it may, and with 1.5 m/s² of grip it stood 5 to 7 m past the
+  line. Now it asks for 1.7 to 1.9 there, and stands before the line with that grip too.
+- **Away from signs nothing changed:** on the drives 0d, 0e and 0f no request differs by more than 0.07 m/s², and the corner by a house (0e, 2:20) gets no stop. The two signs that no map has are settled 36 and 18 m before.
+- **Snow without the wipers on can't be known** until the brakes gave less than asked once. On snow or ice choose Gentle.
+- **A model that only slows to 8 mph** where the map merely expects a sign is still not stopped for.
 
 ## What only the car can answer
 

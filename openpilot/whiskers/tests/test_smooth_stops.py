@@ -121,7 +121,7 @@ class TestController(OpenpilotTestCase):
     sm = Messages()
     state = log.RadarState()
     state.leadOne.present, state.leadOne.dRel, state.leadOne.vRel = True, d, v_rel
-    sm.receive(radarState=state, longitudinalPlan=log.LongitudinalPlan(aTarget=a_target))
+    sm.receive(radarState=state, longitudinalPlan=log.LongitudinalPlan(aTarget=a_target), selfdriveState=log.SelfdriveState())
     return sm
 
   def test_off(self):

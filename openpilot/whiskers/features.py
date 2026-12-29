@@ -89,8 +89,26 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersEarlySlowdown", Place.DRIVING, tr_noop("Early Slowdown for Stopped Cars"), tr_noop(
     "Lifts off gently when the radar sees something standing in your lane and the camera is not sure about it yet. The radar alone never brakes. " +
     "Needs a radar that reports objects, or one of the settings above."), next_drive=True),
+  Feature("WhiskersCameraSlowdown", Place.DRIVING, tr_noop("Slow Down for Cars Far Ahead"), tr_noop(
+    "Starts to brake lightly when the Sonata's own front camera sees a car far ahead slow down and WhiskersPilot's camera doesn't yet. The gap you keep " +
+    "stays as it is. Not tried on the road yet: it can also slow down a little for nothing. It does nothing if the radar reports " +
+    "objects, or with Follow Cars with the Car's Own Radar."), next_drive=True),
   Feature("WhiskersSmoothStops", Place.DRIVING, tr_noop("Smoother Stops"), tr_noop(
     "Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened."), default=True, next_drive=True),
+  Feature("WhiskersStopNormal", Place.DRIVING, tr_noop("Stopping in Normal Mode"), tr_noop(
+    "How the car comes to a stop at signs and behind cars while the driving mode is Normal. Gentle begins earliest, Firm latest. The distance to other " +
+    "cars doesn't change. At a red light with nobody ahead it is the same in all three. On snow or ice choose " +
+    "Gentle. The car does that by itself only while the wipers run near freezing and for half an hour after, or once it has braked with less than it wanted."),
+    default=1, choices=((0, tr_noop("Gentle")), (1, tr_noop("Even")), (2, tr_noop("Firm"))), next_drive=True),
+  Feature("WhiskersStopAggressive", Place.DRIVING, tr_noop("Stopping in Aggressive Mode"), tr_noop(
+    "The same for the Aggressive driving mode. Only Firm still brakes behind cars as quickly as that mode did before."),
+    default=1, choices=((0, tr_noop("Gentle")), (1, tr_noop("Even")), (2, tr_noop("Firm"))), next_drive=True),
+  Feature("WhiskersGoNormal", Place.DRIVING, tr_noop("Pulling Off in Normal Mode"), tr_noop(
+    "How quickly the car pulls off and speeds up on clear road while the driving mode is Normal. Calm is as it was before."),
+    default=1, choices=((0, tr_noop("Calm")), (1, tr_noop("Brisk")), (2, tr_noop("Strong"))), next_drive=True),
+  Feature("WhiskersGoAggressive", Place.DRIVING, tr_noop("Pulling Off in Aggressive Mode"), tr_noop(
+    "The same for the Aggressive driving mode, where Brisk is as it was before."),
+    default=2, choices=((0, tr_noop("Calm")), (1, tr_noop("Brisk")), (2, tr_noop("Strong"))), next_drive=True),
   Feature("WhiskersLearnedSteering", Place.DRIVING, tr_noop("Learned Steering"), tr_noop(
     "Adds a small correction from a steering model learned on other Sonatas, mostly felt at low speed. It stays close to the standard " +
     "steering."), default=True, next_drive=True),

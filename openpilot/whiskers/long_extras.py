@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
-from openpilot.whiskers import dash_distance, features
+from openpilot.whiskers import dash_distance, driving_mode, features
 from openpilot.whiskers.smooth_stops import SmoothStops, lead_is_close
 
 
@@ -15,6 +15,7 @@ class LongExtras:
   def __init__(self, CP, params: Params):
     ours = CP.brand == "hyundai" and CP.openpilotLongitudinalControl
     self.smooth = SmoothStops() if ours and features.on(params, "WhiskersSmoothStops") else None
+    self.modes = driving_mode.Modes.create(CP, params)
     self.dash = ours and features.on(params, "WhiskersDashDistance")
 
   @property
@@ -33,7 +34,8 @@ class LongExtras:
       lead = sm['radarState'].leadOne
       close = not known or (lead.present and lead_is_close(lead.dRel, -lead.vRel))
       plan = sm['longitudinalPlan']
-      return self.smooth.update(CS.vEgo, wanted, plan.aTarget, plan.fcw, close)
+      return self.smooth.update(CS.vEgo, wanted, plan.aTarget, plan.fcw, close,
+                                self.modes.pulling_off(sm['selfdriveState'].personality).jerk)
     except Exception:
       cloudlog.exception("smooth stops failed, and are off for this drive")
       self.smooth = None
