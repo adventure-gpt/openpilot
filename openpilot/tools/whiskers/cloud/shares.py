@@ -143,6 +143,11 @@ class Shares:
       return self.desktop.json(f"/cut/{drive}/{spec_of(value)}/state.json?make=1")
     return self.cutter.state(self.cutter.cut(drive, value))
 
+  @staticmethod
+  def formats_in(given) -> None:
+    if not isinstance(given, list) or not 1 <= len(given) <= VIDEOS or any(not isinstance(v, dict) or not isinstance(v.get("recipe"), dict) for v in given):
+      raise Refused(400, f"Choose one to {VIDEOS} formats.")
+
   def worked_out(self, source: str, drive: str, given: list, when: dict) -> tuple:
     """What a link's videos are: from the formats that somebody chose, and what the drive has of that part now."""
     chosen = recipe(given[0].get("recipe"))
@@ -180,9 +185,8 @@ class Shares:
     if (source == "cloud" and not self.store.meta(drive)) or (source == "archive" and drive not in self.desktop.names()):
       raise Refused(404, "This drive isn't there anymore.")
     given = fields.get("videos")
-    if not isinstance(given, list) or not 1 <= len(given) <= VIDEOS or any(not isinstance(v, dict) for v in given):
-      raise Refused(400, f"Choose one to {VIDEOS} formats.")
-    first = given[0].get("recipe")
+    self.formats_in(given)
+    first = given[0]["recipe"]
     facts, videos, size = self.worked_out(source, drive, given, part(first))
     share = {"token": secrets.token_urlsafe(16), "secret": secrets.token_hex(32), "made": now(), "title": self.titled(fields.get("title")), "source": source,
              "drive": drive, "seconds": round(facts["seconds"], 2), "videos": videos, "sound": facts["sound"], "hasSound": facts["hasSound"],
@@ -236,8 +240,8 @@ class Shares:
     given = fields.get("videos")
     if given is None:
       given = [{"name": v["name"], "recipe": {**v["recipe"], **v.get("wanted", {})}} for v in old]
-    elif not isinstance(given, list) or not 1 <= len(given) <= VIDEOS or any(not isinstance(v, dict) or not isinstance(v.get("recipe"), dict) for v in given):
-      raise Refused(400, f"Choose one to {VIDEOS} formats.")
+    else:
+      self.formats_in(given)
     # the same part with the same sound: only who makes a link chooses what can be heard
     given = [{**v, "recipe": {**v["recipe"], "sound": first["sound"]}} for v in given]
     facts, videos, size = self.worked_out(source, drive, given, {k: first[k] for k in ("start", "end", "muted")})
