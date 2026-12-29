@@ -192,15 +192,16 @@ class TestOneStop(unittest.TestCase):
     d.press(RESUME)
     d.run(1.0)
     self.assertEqual("finished", d.test.step)
+    released = d.t - 1.0
     if full_stop:
       d.run(5.0)
       self.assertEqual(d.v, 0.0)
       d.gas = True
       d.run(1.0)
-      d.gas = False
+      d.gas, released = False, d.t  # until the pedal is felt, the brakes hold the car
     d.run(25.0)
     self.assertEqual("off", d.test.step)
-    after = [f for f in d.log if f.t > d.t - 26.0]
+    after = [f for f in d.log if f.t > released]
     self.assertTrue(all(f.asked is None for f in after))
     self.assertAlmostEqual(d.v, 25 * MPH, delta=0.5)
     targets = np.array([f.target for f in after])
