@@ -27,7 +27,10 @@ EARLIEST = 7.0  # s into a drive
 
 
 def events(db: Path, kinds: list[str]) -> list[dict]:
-  wanted = kinds or sorted(set(REPLAYED) | set(REBUILT))
+  known = sorted(set(REPLAYED) | set(REBUILT))
+  wanted = [k.strip().replace(" ", "_") for k in kinds] or known
+  if unknown := set(wanted) - set(known):
+    raise ValueError(f"no kind of event called {', '.join(sorted(unknown))}. There are {', '.join(known)}")
   # read only: the pipeline may be writing
   connection = sqlite3.connect(f"{Path(db).resolve().as_uri()}?mode=ro", uri=True)
   try:

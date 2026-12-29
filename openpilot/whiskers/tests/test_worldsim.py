@@ -532,6 +532,9 @@ class TestRecordedDrive(unittest.TestCase):
       c.execute("INSERT INTO events VALUES ('gone', 0, 30.0, 4.0, 'stop', 1.0, '{}')")
     c.close()
     path = self.data / "seeds.toml"
+    self.assertEqual([e["kind"] for e in seeds.events(db, ["hard brake"])], ["hard_brake"])
+    with self.assertRaisesRegex(ValueError, "hard_brake"):
+      seeds.events(db, ["crash"])
     seeds.main(db, self.data, [], path, self.data / "cache")
     made_of = commands.suites([path])
     replayed, rebuilt = made_of["hard brake 0000000a 0:25.0"], made_of["hard brake rebuilt 0000000a 0:25.0"]
