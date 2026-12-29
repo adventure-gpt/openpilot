@@ -125,6 +125,20 @@ class TestStopSigns(unittest.TestCase):
       stops.look([seen], at, 0.25 * i, 13.0)
       self.assertTrue(all(s.action == "nothing" for s in stops.update(at, 0.25 * i)), i)
 
+  def test_large_sign(self):
+    """48 inches, as on wide roads"""
+    road = Road([Thing("stopSign", 200.0, height=1.22)]).drive(180)
+    self.assertEqual(road.told[-1][1][0].action, "stop", road.told[-1][1][0].why)
+
+  def test_believed_until_its_size_speaks_against_it(self):
+    """No stop, no stop, stop, no stop around one limit"""
+    road = Road([Thing("stopSign", 200.0)]).drive(170)
+    self.assertEqual(road.told[-1][1][0].action, "stop")
+    track = next(t for t in road.stops.tracks if t.believed)
+    for proven, action in ((0.8, "stop"), (0.4, "nothing")):
+      track.proven = proven
+      self.assertEqual(road.stops.update(road.at, road.time)[0].action, action)
+
   def test_sign_on_the_left_with_one_on_the_right(self):
     road = Road([Thing("stopSign", 200.0, side=4.5), Thing("stopSign", 201.0, side=-8.0)]).drive(180)
     self.assertIn("stop", road.actions())

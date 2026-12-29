@@ -563,7 +563,9 @@ def main() -> int:
         must = t.kind == "stopSign" or t.lamp == "red"
         if must:
           totals[t.kind] += 1
-          good = t.stop_from is not None and t.need is not None and t.need < seen_stops.HARDEST
+          # one that this setting brakes for, and known early enough for how hard it may brake there
+          hardest = seen_stops.HARDEST if t.on_map and t.camera_from is not None else seen_stops.ALONE
+          good = t.stop_from is not None and t.need is not None and t.need <= hardest and (SETTINGS[title].level > 1 or t.on_map)
           totals[t.kind + " in time"] += good
           totals[t.kind + " seen"] += t.camera_from is not None
         numbers = f"seen from {_m(t.camera_from)} stop from {_m(t.stop_from)} needs {_m(t.need, 1)} brakes from {_m(t.brakes_from)}"

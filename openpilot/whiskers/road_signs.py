@@ -49,7 +49,7 @@ LOOKS_CONFIRMED, LOOKS_STRONG = 3, 5
 HIT_MOST, MISS = 2.2, 0.9
 EVIDENCE_MOST = 12.0
 REACH = 130.0                    # m, nothing farther than this is acted on
-SIGN_HEIGHTS = (0.5, 1.15)       # m, the real size that a stop sign can have
+SIGN_HEIGHTS = (0.5, 1.35)       # m, the real size that a stop sign can have: 30, 36 and 48 inches, measured with some error
 # Of a sign that the map doesn't have, more is asked: a side road that joins at a flat angle has one that faces us nearly as well, and a yellow
 # "stop ahead" sign shows one. On the recorded drives true ones had a score of 0.8 or more, a width of 0.9 of their height, and were within 5 m.
 SIGN_SCORE = 0.65                # of the network, usually
@@ -60,7 +60,7 @@ SIGN_SIDE = (-4.8, 6.0)          # m to the right of the car's path. One that fa
 SIGN_SIDE_MAP = 11.0             # and to the right with the map: across a turning lane, or beside a wide junction
 SIDE_ERROR = 0.025               # and this much more for each meter ahead, but on the left only where the map has a stop sign as well: from far away
                                  # one across the road would pass for one on a median
-PROVEN, PROVEN_MAP = 0.9, 0.5    # how sure its real size has to be, from how it grew while the car moved
+PROVEN, PROVEN_MAP = 0.9, 0.5    # how sure its real size has to be, from how it grew while the car moved. The second also for one believed before
 LIGHT_HEIGHTS = (0.5, 2.0)       # m
 SIGN_UP = (0.8, 5.0)             # m of its middle above the road, and
 UP_GRADE = 0.04                  # this much more either way for each meter ahead, for hills
@@ -267,6 +267,7 @@ class Track:
     self.ahead = self.side = 0.0  # m from the car at the last look
     self.beside = 0.0             # m to the right of the way that the car takes
     self.proven = 0.0             # how likely its real size is one that a stop sign or traffic light can have
+    self.believed = False         # the car was told to stop for it
     self.look(look, eye, first=True)
 
   def look(self, look: Look, eye: Eye, first: bool = False) -> None:
@@ -531,7 +532,7 @@ class Stops:
       return "turned away"
     if not on_map and track.score < SIGN_SCORE:
       return "not clear enough"
-    if track.proven < (PROVEN_MAP if on_map else PROVEN):
+    if track.proven < (PROVEN_MAP if on_map or track.believed else PROVEN):
       return "wrong size" if track.proven < 0.1 else "size not clear yet"
     if not SIGN_UP[0] - UP_GRADE * ahead <= track.up <= SIGN_UP[1] + UP_GRADE * ahead:
       return "wrong height"
@@ -580,6 +581,7 @@ class Stops:
       stop.why = "far away"
     else:
       stop.action, stop.why = "stop", "camera"
+      track.believed = True
     return stop
 
   def _lights(self, at: float, time: float) -> list[Stop]:

@@ -50,7 +50,50 @@ seen from above (`stop_line.py`, no network) moves a known stop nearer, never fa
 
 ## How it was checked
 
-@@RESULTS@@
+On recorded drives and pictures, 2026-12-29. **This is not a road test, and few signs were on these drives.**
+
+**Two drives, each judged with a network that had never seen that drive**, by the code that runs on the 3X, with the 0.15 s that the four pieces take:
+
+| | Drive 3 (11.8 miles, 23 min) | Drive 7 (12.8 miles, 27 min) |
+|---|---|---|
+| Map alone, as before | stop signs 2 of 2, red lights 0 of 2 | stop signs 1 of 5, red lights 0 of 3 |
+| **On Map** | 2 of 2, 2 of 2, no false braking | 2 of 5 (the map lacks three), 3 of 3, no false braking |
+| **All** | 2 of 2, 2 of 2, no false braking | 5 of 5, 3 of 3, false braking twice |
+| Camera without any map | 2 of 2, 2 of 2, no false braking | 5 of 5, 3 of 3, false braking once |
+| Map's places 15 m too far or too near | 2 of 2, 2 of 2, no false braking | 5 of 5, 3 of 3, false braking twice or once |
+| Half as many pictures, without any map | 2 of 2, 2 of 2, no false braking | 5 of 5, 2 of 3, no false braking |
+
+"Of 5" are the places where the car had to stop. One counts if the setting brakes for it, and if it was known early enough for that: with 2.2 m/s² where
+camera and map agree, with 1.7 where only one of them knows.
+
+- Both false brakings were for lights that really were red for the car's lane. They began too early, because the light seemed nearer than it was: 0.2 s at
+  up to 0.9 m/s² and 0.5 s at up to 1.1 m/s².
+- The camera clearly saw some 50 other stop signs on these two drives, for side roads and the other direction. The car would not have braked for any.
+- Without the map, a stop sign was known 18 to 91 m before the line, a red light 65 to 142 m. Two of the stop signs on drive 7 were known just in time: they
+  needed 1.6 and 1.7 of the 1.7 m/s² that are allowed there. An earlier network was a little late for one of them.
+- Where a light has its line was off by up to 21 m, in both directions.
+- 11 painted lines were found on drives 2, 3 and 7. One was the crossing road's own, one was too faint to tell, the others were stop lines and crosswalks.
+
+**1,804 road pictures of comma10k** from 177 other cars' devices, none of them in the training, with 22 stop signs and 2,193 lights of 12 pixels or more, one picture
+at a time. In the car a thing has to hold up over many pictures, so this is about the network alone:
+
+| Score from | Stop signs: right of what it says, found of what is there | Lights |
+|---|---|---|
+| 0.30 | 20 % (85 wrong), 95 % (21 of 22) | 62 %, 82 % |
+| 0.45 | 42 % (22 wrong), 73 % (16 of 22) | 88 %, 68 % |
+| 0.60 | 70 % (7 wrong), 73 % (16 of 22) | 98 %, 49 % |
+
+- A red light was read as red in 420 of 421 pictures. A green one was read as red in 4 of 298.
+- Missed: signs at night, seen from the side, or behind a car. Wrong: red shop signs, the back of a red truck, orange construction signs.
+
+**What this doesn't show**
+
+- All of the car's own video in full resolution is from one rainy day. No sun, snow or night on our roads.
+- The rules were made while looking at drive 7 and changed after judging drive 3: its first run had one false braking, 0.4 s at 1 m/s² for the red arrow of a
+  turning lane. So only the network meets these drives for the first time, not the rules. The next drives are the first real test of both.
+- 7 stop signs and 5 red lights are too few to say how often it misses one.
+- The network in this repository was trained with these drives too. Its own numbers on them would prove nothing.
+- Drive 1 has only small video, so its two stop signs that the map lacks can't be judged.
 
 ## New drives make it better
 
