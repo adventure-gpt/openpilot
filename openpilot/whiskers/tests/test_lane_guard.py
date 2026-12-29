@@ -97,22 +97,24 @@ class TestLaneGuard(unittest.TestCase):
     """A parked car or a cyclist: the model moves over and back, and says nothing about why."""
     around = np.interp(T, (0, 1.0, 2.5, 4.0, 6.0, 10.0), (0, 0.15, 0.55, 0.55, 0.0, 0.0))
     self.assertEqual(after(path=-around), 0.0, "12 cm from the line, and left alone")
-    self.assertEqual(after(path=around), 0.0, "to the right as well, from an oncoming car")
+    self.assertLess(after(path=around), -0.03, "not toward the edge, where they are")
     self.assertGreater(after(path=-around, bend=CURVE), 0.03, "in a bend this is cutting it")
     self.assertGreater(after(path=-around * 1.6), 0.03, "not over the line")
+    near = {"left": -1.95, "right": 1.25}
+    self.assertAlmostEqual(after(**near), after(bend=0.0005, **near), places=2, msg="the white line's margin is the same on every road")
 
   def test_the_margin_changes_gradually_into_and_out_of_a_bend(self):
     guard, seen = LaneGuard(), []
     for bend in np.concatenate((np.zeros(80), np.linspace(0, CURVE, 40), np.full(60, CURVE), np.linspace(CURVE, 0, 40), np.zeros(80))):
-      guard.update(picture(left=-1.9, right=1.3, bend=float(bend)), V, True)
+      guard.update(picture(left=-1.3, right=1.9, bend=float(bend)), V, True)
       seen.append((guard.straight, guard.accel))
     straight, accel = np.array(seen).T
     self.assertEqual((straight[79], straight[150], straight[-1]), (1.0, 0.0, 1.0))
     self.assertLess(np.abs(np.diff(straight)).max(), 0.11)
     self.assertEqual(accel[79], 0.0)
-    self.assertLess(accel[150], -0.1)
+    self.assertGreater(accel[150], 0.1)
     self.assertLessEqual(np.abs(np.diff(accel)).max(), MAX_JERK * DT_MDL + 1e-9)
-    self.assertEqual(int((np.diff(np.sign(np.round(np.diff(accel), 4))) != 0).sum()) <= 4, True, "it comes and goes once")
+    self.assertEqual(np.count_nonzero(np.diff(accel > 0.02)), 2, "it comes and goes once")
 
   def test_lines_that_are_not_clear_do_nothing(self):
     near = {"left": -2.2, "right": 1.0}

@@ -10,8 +10,9 @@ driver: in the middle of a lane, where most driving happens, it adds nothing, an
   Lines are never guessed, not from the other line, not from the map.
 * The road's edge counts where there is no line on that side, with a smaller margin.
 * A lane with little room gets a margin that fits, so the two sides never pull against each other.
-* On a straight road the model may go up to the line, but not over it. It hardly ever cuts there, and when it leaves the middle it is going around
-  something: a parked car, somebody at the edge. It doesn't report those, so nothing here could ask what it is.
+* On a straight road the model may go up to the center line, but not over it. It hardly ever cuts there, and when it moves over it is going around
+  something: a parked car, somebody at the edge. It doesn't report those, so nothing here could ask what it is. Toward the edge, where those are, the
+  margin stays.
 * It is off while the driver steers, signals, or changes lanes, at walking pace and in sharp turns, and it comes and goes gradually.
 * It comes before openpilot's own limits on lateral acceleration and jerk (clip_curvature) and panda's on torque, which are as they were.
 """
@@ -33,7 +34,7 @@ CAR = "HYUNDAI_SONATA"      # the margins are this car's, and nobody has measure
 
 HALF_WIDTH = 0.93           # m, half of the Sonata, without its mirrors
 LINE_MARGIN = 0.45          # m to keep between the car's side and a line in a bend...
-STRAIGHT_MARGIN = 0.10      # ...and on a straight road
+STRAIGHT_MARGIN = (0.10, 0.45)  # ...and on a straight road, to the left and to the right line
 EDGE_MARGIN = 0.35          # and the road's edge, everywhere
 ROOM_SHARE = 0.8            # of what a narrow lane leaves on each side of a centered car
 
@@ -119,7 +120,7 @@ class LaneGuard:
     """(where it is at x, how much it counts, the margin to keep) for a side's line, or else the road's edge."""
     if self.uses_line(side):
       shape, trust = model.laneLines[1 + side], self.lines[side].trust
-      margin = LINE_MARGIN + (STRAIGHT_MARGIN - LINE_MARGIN) * self.straight
+      margin = LINE_MARGIN + (STRAIGHT_MARGIN[side] - LINE_MARGIN) * self.straight
     else:
       shape, trust, margin = model.roadEdges[side], self.edges[side].trust, EDGE_MARGIN
     return np.interp(x, shape.x, shape.y), trust, margin
