@@ -23,15 +23,18 @@ SHOW_DISTANCE = (80.0, 400.0)  # ...and at least and at most this many meters
 PAST = 3.0                   # m behind which it is gone
 STALE_SECONDS = 3.0
 CAMERA_STALE = 1.0
+SAME_STOP = 30.0             # m, a place where the car has always stopped is the sign or light that the camera sees there
 SIZE = 62.0                  # half the height of a symbol
 
 
-def next_stop(info, age: float, v_ego: float) -> tuple[str, float] | None:
-  """(kind, meters) of what to show, from a message that is this many seconds old."""
+def next_stop(info, age: float, v_ego: float, camera: bool = False) -> tuple[str, float] | None:
+  """(kind, meters) of what to show, from a message that is this many seconds old. camera: only what signsd says nothing about, which is yields,
+  railroad crossings, and where the car has always stopped."""
   if age > STALE_SECONDS:
     return None
   reach = min(max(v_ego * SHOW_SECONDS, SHOW_DISTANCE[0]), SHOW_DISTANCE[1])
-  ahead = [(str(s.kind), s.distance - v_ego * age) for s in (*info.stops, *info.usualStops) if s.facesUs and math.isfinite(s.distance)]
+  ahead = [(str(s.kind), s.distance - v_ego * age) for s in (*info.stops, *info.usualStops) if s.facesUs and math.isfinite(s.distance) and
+           (not camera or s.basis == 'learned' or s.kind in ('yield', 'railroad'))]
   return min(((kind, d) for kind, d in ahead if -PAST < d <= reach), key=lambda stop: stop[1], default=None)
 
 
@@ -67,8 +70,8 @@ class StopAheadSign(Overlay):
       if seen is not None:
         stop, self.lamp = seen[:2], seen[2]
     if sm.valid['whiskersMapInfo'] and ui_state.received_since_started('whiskersMapInfo'):  # yields and crossings, and all of it without the camera
-      mapped = next_stop(sm['whiskersMapInfo'], time.monotonic() - sm.recv_time['whiskersMapInfo'], v_ego)
-      if stop is None or (mapped is not None and mapped[0] in ('yield', 'railroad') and mapped[1] < stop[1]):
+      mapped = next_stop(sm['whiskersMapInfo'], time.monotonic() - sm.recv_time['whiskersMapInfo'], v_ego, camera=stop is not None)
+      if stop is None or (mapped is not None and mapped[1] < stop[1] - (SAME_STOP if mapped[0] == 'stopSign' else 0.0)):
         stop = mapped
     if stop is None:
       return

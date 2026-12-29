@@ -67,6 +67,7 @@ class StopAhead:
     self.signs: list[Sign] = []
     self.turns: list[float] = []      # where sharp turns start, on the odometer
     self.usual: list[float] = []      # places on the odometer where every drive has stopped, see road_memory.py
+    self.lights: list[float] = []     # places on the odometer where the camera sees a traffic light, in any color
     self.odometer = 0.0
     self.age = math.inf               # of the map's last message
     self.camera_age = math.inf        # and of signsd's last one while it looks at the camera
@@ -109,19 +110,20 @@ class StopAhead:
     self._list([(stop.distance, False, stop.basis == 'learned') for stop in signs])
 
   def _read_camera(self, signs) -> None:
-    self._list([(stop.distance, stop.kind == 'signal', not stop.camera and self._is_usual(stop.distance)) for stop in signs.stops if stop.action != 'nothing'])
+    lights = [self.odometer + stop.distance for stop in signs.stops if stop.kind == 'signal' and stop.camera and math.isfinite(stop.distance)]
+    self.lights = lights + [old for old in self.lights if old > self.odometer - SAME_STOP and all(abs(old - new) >= SAME_STOP for new in lights)]
+    # without a sign in sight, signsd has an action only for the map's own stops, never for a learned one
+    self._list([(stop.distance, stop.kind == 'signal', False) for stop in signs.stops if stop.action != 'nothing'])
 
   def _read_usual(self, sm) -> None:
     info = sm['whiskersMapInfo']
     self.usual = [self.odometer + stop.distance for stop in (*info.stops, *info.usualStops)
                   if stop.basis == 'learned' and stop.kind == 'stopSign' and stop.facesUs and math.isfinite(stop.distance)]
 
-  def _is_usual(self, distance: float) -> bool:
-    return any(abs(place - self.odometer - distance) < SAME_STOP for place in self.usual)
-
   def _list(self, stops: list[tuple[float, bool, bool]]) -> None:
-    """(m ahead, a light, a usual stop) of what is known now, from the camera or the map. The usual stops come on top: signsd doesn't know them"""
-    stops = stops + [(place - self.odometer, False, True) for place in self.usual]
+    """(m ahead, a light, a usual stop) of what is known now, from the camera or the map. The usual stops come on top: signsd says nothing about them.
+    Not where the camera sees a light that the map doesn't have: it was red then, and may be green now"""
+    stops = stops + [(place - self.odometer, False, True) for place in self.usual if all(abs(place - light) >= SAME_STOP for light in self.lights)]
     for sign in self.signs:
       sign.listed = False
     for distance, light, learned in stops:

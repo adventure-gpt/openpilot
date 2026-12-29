@@ -265,12 +265,13 @@ class TestApproach(unittest.TestCase):
       assert len(drive.warnings) == 1 and titles - {""} == {title}, (signs, drive.warnings, titles)
 
   def test_a_usual_stop_next_to_the_camera(self):
-    """signsd doesn't know the usual stops, and takes over from the map while it looks"""
+    """signsd says nothing about the usual stops, and takes over from the map while it looks. What it lists without a sign in sight is on the map"""
     sign = {"distance": 300.0, "kind": "stopSign", "action": "stop"}
     light = {"distance": 300.0, "kind": "signal", "action": "stop", "camera": True}
     for camera, usual, titles in (([], 300.0, {"You Always Stop Here"}), ([sign | {"camera": True}], 310.0, {"Stop Sign Ahead"}),
-                                  ([sign], 310.0, {"You Always Stop Here"}), ([light], None, {"Red Light Ahead"}),
-                                  ([light | {"action": "nothing"}], None, set()), ([], None, set())):
+                                  ([sign | {"onMap": True, "sure": True}], 310.0, {"Stop Sign Ahead"}), ([light], None, {"Red Light Ahead"}),
+                                  ([light | {"action": "nothing"}], None, set()), ([light | {"action": "nothing"}], 290.0, set()),
+                                  ([light], 290.0, {"Red Light Ahead"}), ([], None, set())):
       with self.subTest(camera=camera, usual=usual):
         drive = Drive([], 20.0)
         drive.camera, drive.usual = camera, usual
