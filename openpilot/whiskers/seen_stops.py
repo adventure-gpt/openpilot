@@ -4,10 +4,12 @@
   1  for what the map has: its stop signs, seen by the camera or not, and its lights while the camera sees them red
   2  also for signs and red lights that only the camera sees
 
-* It only ever makes the plan slower, by at most HARDEST, or ALONE with nothing but the camera or nothing but the map to go by. More than that is
-  the driving model's and the driver's business: a stop that would take more when it is first known isn't begun. Stop Ahead Warning speaks up instead.
+* It only ever makes the plan slower, by at most HARDEST, or ALONE with nothing but the map to go by. More than that is the driving model's and the
+  driver's business: a stop that would take more isn't begun, or only if map and camera agree and it is nearly enough. Stop Ahead Warning speaks up
+  then, also while the car brakes as hard as it may here and that isn't enough.
 * The driver's gas pedal ends it, also while the car stands, and the same sign or light doesn't stop the car again.
-* A light that turns green, or a sign that turns out not to be there, lets go of the brakes within half a second.
+* A light that turns green lets go of the brakes within half a second, and so does a sign that turns out not to be there. One look that can't tell
+  the color doesn't, and once the car is about to stand at the line only green does.
 * Once the car stands, it is held until the driver presses the gas.
 """
 from __future__ import annotations
@@ -24,7 +26,9 @@ START = 0.9          # m/s^2, begin when stopping in time takes this much...
 START_ALONE = 0.8    # ...a little earlier when only one of the two says so, because it may ask for less
 HARDEST = 2.2
 ALONE = 1.7
-TOO_LATE = 1.3       # times the hardest: a stop that takes more when it is first known isn't begun
+TOO_LATE = 1.1       # times the hardest: a stop that takes more isn't begun...
+TOO_LATE_BOTH = 1.5  # ...or this, if map and camera agree: the place is often told too near from afar, and crossing the line slower beats not braking
+DELAY = 1.0          # ...counting the s at full speed that are lost until the car brakes as hard as it may: half of the ramp, and the car's own delay
 JERK_ON, JERK_OFF = 1.5, 2.0  # m/s^3
 SLOW_SPEED = 4.5     # m/s, about 10 mph, past a sign of the map's that the camera doesn't see
 AGREED = 0.25        # s that a reason has to last, and...
@@ -33,6 +37,8 @@ STALE = 1.0          # s without a message
 FAST = 27.0          # m/s, 60 mph. From this speed on only for what both know
 STANDING = 0.3       # m/s
 PASSED = -4.0        # m
+CRAWL = 3.0          # m/s. A car that slow at the line, or a little past where it is told to be by now, comes to a stand, and...
+AT_IT = 2.0          # m before it, from there on. Only a light that isn't red anymore or the driver ends that, not a place that isn't told anymore
 AT_LINE = 8.0        # m, a car that stands this close to the line stands because of it
 LAST = 0.7           # m/s^2, at least, once the line is here
 
@@ -50,11 +56,13 @@ class Reason:
   begun: bool = False
   late: bool = False
   listed: bool = False
+  over: bool = False       # told, and there is nothing to stop for
 
 
 class SeenStops:
   def __init__(self, CP, dt: float, params: Params | None = None):
     self.dt = dt
+    self.v = 0.0
     self.level = int(features.value(params if params is not None else Params(), "WhiskersSeenStops"))
     self.odometer = 0.0
     self.age = math.inf
@@ -78,9 +86,13 @@ class SeenStops:
       return False
     return stop.distance >= PASSED and (stop.onMap or self.level >= 2)
 
+  def _almost_stands(self, reason: Reason) -> bool:
+    return reason is self.active and reason.target == 0.0 and self.v < CRAWL and reason.place - self.odometer < AT_IT and not reason.over
+
   def _read(self, message) -> None:
+    ended = {stop.id for stop in message.stops if str(stop.action) == "nothing"} - {stop.id for stop in message.stops if str(stop.action) != "nothing"}
     for reason in self.reasons.values():
-      reason.listed = False
+      reason.listed, reason.over = False, reason.id in ended
     for stop in sorted(filter(self._allowed, message.stops), key=lambda s: s.distance):
       reason = self.reasons.setdefault(stop.id, Reason(stop.id))
       if reason.listed:  # one junction can be told twice, as by the map's point and the camera's. The nearest one ahead was the right one each time
@@ -88,7 +100,8 @@ class SeenStops:
       reason.both = stop.camera and stop.onMap
       reason.place = self.odometer + stop.distance
       reason.target = SLOW_SPEED if str(stop.action) == "slow" else 0.0
-      reason.hardest, reason.start = (HARDEST, START) if reason.both else (ALONE, START_ALONE)
+      reason.start = START if reason.both else START_ALONE
+      reason.hardest = HARDEST if stop.camera else ALONE
       reason.listed = True
       self.why = f"{stop.kind}: {stop.why}" if reason is self.active else self.why
 
@@ -103,18 +116,18 @@ class SeenStops:
         reason.known, reason.gone = reason.known + self.dt, 0.0
       else:
         reason.gone += self.dt
-      if reason.gone > GONE or ahead < PASSED:
+      if (reason.gone > GONE or ahead < PASSED) and not self._almost_stands(reason):
         del self.reasons[reason.id]
         continue
-      if reason.begun or reason.late or reason.known < AGREED or (v > FAST and not reason.both):
+      if reason.begun or reason.known < AGREED or (v > FAST and not reason.both):
         continue
       need = self._need(reason, v, ahead)
-      if need >= reason.start and v > reason.target + 0.5:
-        reason.late = need > TOO_LATE * reason.hardest
+      if need >= reason.start and v > reason.target + 0.5:  # asked again each time: from afar the place may be told too near, or the car slows anyway
+        reason.late = self._need(reason, v, ahead - DELAY * v) > (TOO_LATE_BOTH if reason.both else TOO_LATE) * reason.hardest
         reason.begun = not reason.late
 
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float | None:
-    v = max(v_ego, 0.0)
+    v = self.v = max(v_ego, 0.0)
     self.odometer += v * self.dt
     self.age += self.dt
     if sm.updated['whiskersRoadSigns'] and sm.valid['whiskersRoadSigns']:

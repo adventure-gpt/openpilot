@@ -9,7 +9,7 @@ the speaker; it never brakes, and nothing about the driving depends on it. It wo
   the camera sees them red. A light that turns green takes its warning along.
 * At the last moment from which stopping is still comfortable (COMFORT), with time to react (REACTION).
 * Quiet while the driver brakes or speeds up on purpose, while the car already slows enough, while WhiskersPilot's plan stops, below walking-fast
-  speeds, and while a sharp turn comes first.
+  speeds, and while a sharp turn comes first. Not while WhiskersPilot brakes too little to stop at the line: the driver may think that it will.
 * One warning for each sign. A sign that was warned about and then driven through without slowing is taken to be a mistake of the map, and is not
   warned about again this drive.
 """
@@ -33,6 +33,8 @@ CHIME_SECONDS = 1.0
 SEEN_WINDOW = 1.4          # times the warning distance: braking this close to the sign is braking for it
 BRAKING = 1.2              # m/s^2, this much slowing answers the warning, or...
 BRAKING_SHARE = 0.7        # ...this share of what stopping at the line takes, if that is less
+TOO_LITTLE = 0.85          # WhiskersPilot's braking doesn't stop the car in time with less than this share, where that takes more than...
+FIRM = 1.9                 # m/s^2
 ON_PURPOSE = 0.6           # m/s^2 with the gas pedal down
 STALE_SECONDS = 3.0        # mapinfod sends once a second
 CAMERA_STALE = 1.0         # signsd four times
@@ -173,9 +175,11 @@ class StopAhead:
     window = v * (REACTION + CONFIRM_SECONDS) + v ** 2 / (2 * COMFORT)
 
     need = v ** 2 / (2 * max(distance, 1.0))
-    slowing = CS.aEgo <= -max(min(BRAKING, BRAKING_SHARE * need), 0.5) or (CS.brakePressed and CS.aEgo < -0.5)
-    stops_itself = sm['carControl'].longActive and sm.valid['longitudinalPlan'] and (
-      sm['longitudinalPlan'].shouldStop or sm['longitudinalPlan'].aTarget <= -BRAKING)
+    itself = sm['carControl'].longActive and sm.valid['longitudinalPlan']
+    asked = -sm['longitudinalPlan'].aTarget if itself else 0.0
+    too_little = itself and not CS.brakePressed and need > FIRM and asked < TOO_LITTLE * need
+    slowing = (CS.aEgo <= -max(min(BRAKING, BRAKING_SHARE * need), 0.5) and not too_little) or (CS.brakePressed and CS.aEgo < -0.5)
+    stops_itself = itself and not too_little and (sm['longitudinalPlan'].shouldStop or asked >= BRAKING)
     if distance <= window * SEEN_WINDOW and slowing:
       sign.done = True
     quiet = (sign.done or v < MIN_SPEED or CS.brakePressed or (CS.gasPressed and CS.aEgo > ON_PURPOSE) or stops_itself

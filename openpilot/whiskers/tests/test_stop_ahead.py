@@ -155,6 +155,19 @@ class TestApproach(unittest.TestCase):
     drive.sm.send('longitudinalPlan', aTarget=0.1)
     assert len(drive.until(x=420).warnings) == 1
 
+  def test_openpilot_brakes_too_little(self):
+    """It slows down, but the car won't stand at the line: the driver has to know"""
+    for share, warned in ((0.6, True), (1.0, False)):
+      drive = Drive([90], 20.0)  # known this late, stopping takes 2.2 m/s^2
+      drive.engaged = True
+      drive.sm.send('carControl', longActive=True)
+
+      def plan(d, share=share):
+        d.a = -share * d.v ** 2 / (2 * max(90 - d.x, 1.0))
+        d.sm.send('longitudinalPlan', aTarget=d.a, shouldStop=False)
+      drive.until(x=80, driver=plan)
+      assert bool(drive.warnings) == warned, (share, drive.warnings)
+
   def test_plan_counts_only_when_it_drives(self):
     drive = Drive([400], 15.0)
     drive.sm.send('longitudinalPlan', aTarget=-2.0, shouldStop=True)  # by hand, or with the car's own cruise control

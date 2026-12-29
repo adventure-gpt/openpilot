@@ -10,6 +10,7 @@ from openpilot.whiskers import road_signs as rs, signsd, stop_line
 from openpilot.whiskers.road_signs import Eye, MapStop, Path, Pose, Seen, Stops
 
 RED, GREEN, OFF = (0.95, 0.02, 0.01, 0.02), (0.01, 0.01, 0.95, 0.03), (0.02, 0.02, 0.02, 0.94)
+YELLOW = (0.02, 0.94, 0.02, 0.02)
 
 
 class Thing:
@@ -125,6 +126,17 @@ class TestStopSigns(unittest.TestCase):
       stops.look([seen], at, 0.25 * i, 13.0)
       self.assertTrue(all(s.action == "nothing" for s in stops.update(at, 0.25 * i)), i)
 
+  def test_place_from_both(self):
+    """The map's point 30 m past the sign counts less the nearer the sign is, and doesn't lose it"""
+    road = Road([Thing("stopSign", 200.0)], [(230.0, "stopSign", True)]).drive(195)
+    ahead = {at: s.place - 198.0 for at, stops in road.told for s in stops if s.action == "stop" and s.camera and s.on_map}
+    self.assertLess(max(abs(off) for at, off in ahead.items() if at > 170), 5.0)
+    self.assertEqual(len({s.id for at, stops in road.told if at > 150 for s in stops}), 1)
+
+  def test_sign_on_a_yellow_one(self):
+    """What the network gave the sign on a "stop ahead" sign from afar was never this much"""
+    self.assertNotIn("stop", Road([Thing("stopSign", 200.0, score=0.67)]).drive(196).actions())
+
   def test_large_sign(self):
     """48 inches, as on wide roads"""
     road = Road([Thing("stopSign", 200.0, height=1.22)]).drive(180)
@@ -216,7 +228,7 @@ class TestLights(unittest.TestCase):
     self.assertEqual(road.told[-1][1][0].action, "stop")
     for light in lights:
       light.lamps = GREEN
-    road.drive(155)
+    road.drive(158)  # two looks
     self.assertEqual(road.told[-1][1][0].action, "nothing")
 
   def test_red_and_green(self):
@@ -230,6 +242,59 @@ class TestLights(unittest.TestCase):
     # but a red one over our lane does count, whatever the next junction shows
     road = Road([Thing("signal", 260.0, side=0.5, up=5.5, height=1.05, lamps=GREEN), self.light(RED, side=0.5)]).drive(195)
     self.assertIn("stop", road.actions())
+
+  def place(self, road) -> float:
+    stop, = [s for s in road.told[-1][1] if s.action == "stop"]
+    return stop.place
+
+  def test_place(self):
+    """From the lamps and the map's point, each with what it is usually off by: from afar the middle of both, close by the nearer one"""
+    lights = [self.light(RED), self.light(RED, side=4.0)]
+    camera = 220.0 - rs.LIGHT_TO_LINE
+    self.assertAlmostEqual(self.place(Road(lights).drive(170)), camera, delta=4.0)
+    for mapped in (190.0, 230.0):
+      place = mapped - rs.MAP_LIGHT_TO_LINE
+      road = Road(lights, [(mapped, "signal", True)]).drive(120)
+      self.assertAlmostEqual(self.place(road), (camera + place) / 2, delta=7.0)
+      self.assertAlmostEqual(self.place(road.drive(172)), min(camera, place), delta=4.0)
+
+  def test_one_large_light(self):
+    """One with five lamps seems nearer than it is: the others beside it tell better"""
+    lights = [Thing("signal", 220.0, side=-3.0, up=5.5, height=1.9, lamps=RED), self.light(RED), self.light(RED, side=4.0)]
+    self.assertAlmostEqual(self.place(Road(lights).drive(150)), 220.0 - rs.LIGHT_TO_LINE, delta=8.0)
+
+  def test_cannot_tell_for_a_moment(self):
+    """A wiper or spray doesn't make a red light another one, green does at once"""
+    lights = [self.light(RED), self.light(RED, side=4.0)]
+    road = Road(lights).drive(150)
+    for light in lights:
+      light.lamps = OFF
+    self.assertEqual({s.action for _, stops in road.drive(163).told[-4:] for s in stops}, {"stop"})
+    self.assertEqual({s.action for _, stops in road.drive(190).told[-2:] for s in stops}, {"nothing"})
+
+  def test_yellow(self):
+    """It will be red after having been green. One that was never seen green may flash all night"""
+    lights = [self.light(GREEN), self.light(GREEN, side=4.0)]
+    road = Road(lights).drive(130)
+    self.assertEqual(road.actions(), {"nothing"})
+    for light in lights:
+      light.lamps = YELLOW
+    self.assertEqual(road.drive(145).told[-1][1][0].action, "stop")
+    self.assertEqual(Road([self.light(YELLOW), self.light(YELLOW, side=4.0)]).drive(175).actions(), {"nothing"})
+
+  def test_red_arrow_on_the_same_arm(self):
+    """Its size makes it seem 40 m nearer than the green ones beside it, but one arm is one junction"""
+    lights = [Thing("signal", 220.0, side=side, up=5.5, height=height, lamps=lamps) for side, height, lamps in
+              ((-2.0, 1.35, RED), (1.0, 1.05, GREEN), (4.0, 1.05, GREEN))]
+    self.assertEqual(Road(lights).drive(185).actions(), {"nothing"})
+
+  def test_numbers(self):
+    """No two places have the same one, and a place keeps its own"""
+    things = [self.light(RED, place=200.0), self.light(RED, place=330.0), Thing("stopSign", 120.0)]
+    road = Road(things, [(190.0, "signal", True), (322.0, "signal", True), (121.0, "stopSign", True)]).drive(170)
+    for _, stops in road.told:
+      self.assertEqual(len({s.id for s in stops}), len(stops))
+    self.assertEqual(len({s.id for at, stops in road.told if at > 110 for s in stops if s.kind == "signal" and s.place < 230 and s.action == "stop"}), 1)
 
   def test_brake_lights(self):
     self.assertNotIn("stop", Road([Thing("signal", 220.0, side=0.8, up=0.9, height=0.5, lamps=RED)]).drive(200).actions())
@@ -297,6 +362,32 @@ class TestDraft(unittest.TestCase):
              for i in range(0, len(speeds), 20)]
     drive = SimpleNamespace(data={"model": model, "map": signs, "calibration": []}, seen={}, odometer=odometer, second=lambda now: now)
     self.assertEqual([(d["kind"], round(d["t"])) for d in draft(drive)], [("stopSign", 10), ("?", 36)])
+
+
+class TestAgain(unittest.TestCase):
+  def test_again(self):
+    """The lab's drive at other speeds: a sign at which the car has to stand, and lights that nobody wrote down, so braking for them is wrong"""
+    from openpilot.tools.whiskers.lab.signs.again import MPH, again
+    things = [Thing("stopSign", 402.0), *(Thing("signal", 1000.0, side=side, up=5.5, height=1.25, lamps=RED) for side in (0.0, 4.0))]
+    eye, rng, road = Eye(), np.random.default_rng(3), (np.array([0.0, 100.0]), np.zeros(2))
+    odometer = np.arange(0.0, 1200.0, 0.5)  # recorded at 10 m/s
+    times = 0.05 * np.arange(len(odometer))
+    model = [(t, i, 10.0, 0.0, False, False, False, 0.0, 0.0, False, *road, 0.0) for i, t in enumerate(times)]
+    seen = {i: (times[i], [s for t in things if (s := t.seen(eye, odometer[i], rng)) is not None]) for i in range(0, len(times), 4)}
+    listed = [(times[i], True, [(400.0 - odometer[i], "stopSign", True, "mapped", False)] if 100.0 < odometer[i] < 400.0 else [], None)
+              for i in range(0, len(times), 20)]
+    drive = SimpleNamespace(data={"model": model, "map": listed, "calibration": [(0.0, [0.0, 0.0, 0.0])]}, seen=seen, odometer=odometer, times=times,
+                            second=lambda now: now, place=lambda second: float(np.interp(second, times, odometer)))
+    truth = [{"t": 40.0, "kind": "stopSign"}]
+    for mph, use_map, stands in ((25, True, True), (25, False, True), (45, True, True), (55, False, False)):
+      with self.subTest(mph=mph, use_map=use_map):
+        (sign,), wrong, meters = again(drive, truth, mph * MPH, use_map)
+        self.assertEqual(sign.stands is not None, stands)
+        if stands:
+          self.assertAlmostEqual(sign.stands, 0.0, delta=6.0)
+          self.assertLess(-sign.hardest, 2.4)
+        self.assertEqual([w.kind for w in wrong], ["signal"])
+        self.assertGreater(meters, 1100.0)
 
 
 class TestStopLine(unittest.TestCase):

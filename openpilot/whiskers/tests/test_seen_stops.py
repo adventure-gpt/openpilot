@@ -8,6 +8,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.whiskers import seen_stops, signsd, slowdowns
+from openpilot.whiskers.road_signs import LIGHT_TO_LINE, MAP_LIGHT_TO_LINE
 from openpilot.whiskers.seen_stops import ALONE, HARDEST, SeenStops
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
 from openpilot.whiskers.tests.test_road_signs import GREEN, OFF, RED, Thing
@@ -96,6 +97,29 @@ def lights(lamps, place=270.0):
   return [Thing("signal", place, side=side, up=5.5, height=1.05, lamps=lamps) for side in (0.0, 4.0)]
 
 
+class Told:
+  """The source alone: what signsd says is written here, and the car does what the source asks for"""
+  def __init__(self, speed: float):
+    self.source, self.sm, self.v, self.x = SeenStops(None, DT_MDL), Messages(), speed, 0.0
+    self.source.level, self.asked, self.frame = 2, [], 0
+
+  def run(self, seconds: float, *stops: tuple[float, dict]):
+    """stops: for each its place, and what differs from a red light that only the camera sees"""
+    for _ in range(round(seconds / DT_MDL)):
+      self.sm.updated = dict.fromkeys(SERVICES, False)
+      if self.frame % 5 == 0:
+        msg = messaging.new_message('whiskersRoadSigns', valid=True)
+        msg.whiskersRoadSigns.stops = [{"id": 5, "kind": "signal", "action": "stop", "camera": True, "distance": place - self.x, **stop}
+                                       for place, stop in stops]
+        self.sm.send(msg)
+      wanted = self.source.update(self.sm, self.v, 0.0, 0.0)
+      self.asked.append(-min(wanted or 0.0, 0.0))
+      self.v = max(self.v + min(wanted or 0.0, 0.0) * DT_MDL, 0.0)
+      self.x += self.v * DT_MDL
+      self.frame += 1
+    return self
+
+
 class TestSeenStops(OpenpilotTestCase):
   def test_sign_on_the_map(self):
     for speed in (7.0, 11.0, 15.6, 20.0, 24.0):
@@ -149,10 +173,10 @@ class TestSeenStops(OpenpilotTestCase):
       self.assertGreaterEqual(drive.at, 330)
 
   def test_red_light(self):
-    for mapped, level in (([(255.0, "signal")], 1), ([], 2)):
+    for mapped, level, place in (([(255.0, "signal")], 1, 255.0 - MAP_LIGHT_TO_LINE), ([], 2, 270.0 - LIGHT_TO_LINE)):
       drive = Drive(lights(RED), mapped, level=level).run(60)
       self.assertLess(drive.v, 0.1)
-      self.assertTrue(-4.0 < drive.at - 254.0 < 6.0, drive.at)
+      self.assertAlmostEqual(drive.at, place, delta=5.0)
       self.assertTrue(drive.source.hold)
     self.assertFalse(Drive(lights(RED), [], level=1).run(until=300).asked)
 
@@ -199,6 +223,42 @@ class TestSeenStops(OpenpilotTestCase):
     drive.mapped, drive.things = [(250.0, "stopSign")], [sign()]
     drive.run(until=300)
     self.assertFalse(drive.asked)
+
+  def test_how_hard(self):
+    """What the camera sees may take HARDEST, a ramp at a time. What only the map says may not: then the same stop is begun earlier or not at all"""
+    drive = Told(16.0).run(1.0, (75.0, {}))
+    self.assertLess(max(drive.asked), 1.2)
+    self.assertTrue(ALONE + 0.1 < max(drive.run(12.0, (75.0, {})).asked) < HARDEST + 0.01)
+    self.assertTrue(drive.source.hold)
+    alone = {"camera": False, "onMap": True, "kind": "stopSign"}
+    self.assertEqual(max(Told(16.0).run(4.0, (75.0, alone)).asked), 0.0)
+    self.assertTrue(0.5 < max(Told(16.0).run(12.0, (95.0, alone)).asked) < ALONE + 0.01)
+
+  def test_not_too_late_for_good(self):
+    """Told far too near at first, as from afar: nothing yet. With the right place it is a stop like any other"""
+    drive = Told(16.0).run(1.0, (30.0, {}))
+    self.assertEqual(max(drive.asked), 0.0)
+    drive.run(20.0, (100.0, {}))
+    self.assertTrue(drive.source.hold and 96.0 < drive.x < 101.0, drive.x)
+
+  def test_slower_when_both_agree(self):
+    """Too late to stop at the line, but not by much: with map and camera the car brakes all the same, with the camera alone it doesn't begin"""
+    both, camera = (Told(16.0).run(2.0, (62.0, {"onMap": mapped})) for mapped in (True, False))
+    self.assertGreater(max(both.asked), 1.5)
+    self.assertEqual(max(camera.asked), 0.0)
+
+  def test_the_end_of_a_stop(self):
+    """The light's place moves behind the car, or it isn't told anymore, at a walking pace at the line: the car comes to a stand. Green ends it"""
+    red, green = {"onMap": True}, {"onMap": True, "action": "nothing"}
+    for then, stands in (([], True), ([(60.0, green)], False), ([(60.0, green), (57.0, red)], True)):
+      drive = Told(11.0)
+      while drive.v > 2.5:
+        drive.run(DT_MDL, (60.0, red))
+      self.assertGreater(drive.x, 55.0)
+      drive.asked = []
+      drive.run(6.0, *then)
+      self.assertEqual(drive.v < 0.1, stands, then)
+      self.assertEqual(drive.source.hold, stands, then)
 
   def test_signsd_ends(self):
     drive = Drive([sign()], [(250.0, "stopSign")]).run(until=200)
