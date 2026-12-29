@@ -87,6 +87,11 @@ inside() {
 
 run() {
   [ "$(free_mb)" -ge "${LEAST_MB:-2500}" ] || { echo "busy: only $(free_mb) MB of memory free" >&2; exit 75; }
+  # a computer that people and others work on: not on top of what is too much already
+  if [ "${GPU:-0}" = 1 ] && awk -v cores="$(nproc)" '{ exit !($1 > 1.2 * cores) }' /proc/loadavg; then
+    echo "busy: others keep every processor working" >&2
+    exit 75
+  fi
   inside "$1" python /media/replay.py "/media/jobs/$2"
 }
 
@@ -112,7 +117,8 @@ begun() {
 }
 
 stop() {
-  [ -f "jobs/$1.pid" ] && $SUDO kill -- "-$(cat "jobs/$1.pid")" 2>/dev/null || true
+  # by session, because timeout makes a process group of its own. KILL, because unshare and the first process of a namespace don't hear TERM
+  [ -f "jobs/$1.pid" ] && $SUDO pkill -KILL -s "$(cat "jobs/$1.pid")" || true
 }
 
 status() {

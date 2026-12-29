@@ -292,7 +292,7 @@ def _replay(place: Place, wanted: list[dict], running: dict[str, float], say, mo
     else:
       waiting.append(job)
   end = time.monotonic() + 60 * (most_minutes or place.most_minutes)
-  jobs = {j["key"]: j for j in waiting}
+  jobs, told_busy = {j["key"]: j for j in waiting}, set()
   for key in patiently(place, lambda: host.run(f"cd {host.folder} && ./host.sh begun", timeout=30), say).split():
     if key in jobs:  # from a trial that broke off: it still runs there, or is done
       running[key] = time.monotonic()
@@ -336,9 +336,11 @@ def _replay(place: Place, wanted: list[dict], running: dict[str, float], say, mo
         patiently(place, lambda clean=clean: host.run(clean, timeout=30, check=False), say)
         say(f"{place.name}: {jobs[key]['drive'][:8]} with {jobs[key]['commit'][:9]} done after {time.monotonic() - started:.0f} s")
       else:
-        if code == "75" and time.monotonic() < end:  # no memory left just now: later
+        if code == "75" and time.monotonic() < end:  # no memory or processor left just now: later
           waiting.append(jobs[key])
-          say(f"{place.name}: busy, {jobs[key]['drive'][:8]} waits")
+          if key not in told_busy:
+            say(f"{place.name}: busy, {jobs[key]['drive'][:8]} waits")
+          told_busy.add(key)
           time.sleep(30)
           continue
         log = patiently(place, lambda key=key: host.run(f"tail -c 1500 {host.folder}/jobs/{key}.log", timeout=30, check=False), say).strip()
