@@ -26,6 +26,7 @@ from openpilot.whiskers.tests.test_dm_off import sonata_cp
 from openpilot.whiskers.tight_turn import ALERT_TYPE, LEAD_DISTANCE, LEAD_SECONDS, STALE_SECONDS, TightTurnWarning, distance_text
 
 SONATA = CarShape()
+TORQUE_FAULT = 90  # degrees at the wheel: beyond it the Sonata's steering reports a fault when it is asked for torque for longer. Tight, whatever the limit
 ROUTES = json.loads(Path(__file__).with_name("tight_turn_routes.json").read_text())["routes"]
 AudibleAlert = log.SelfdriveState.AudibleAlert
 
@@ -76,7 +77,7 @@ class TestGeometry(unittest.TestCase):
       self.assertAlmostEqual(left.radius, FAR_SIDE / math.radians(degrees), delta=0.3)
       self.assertAlmostEqual(right.heading, degrees, delta=1)
       self.assertAlmostEqual(left.heading, -degrees, delta=1)
-      assert right.angle > left.angle > DEFAULT_LIMIT
+      assert right.angle > left.angle > TORQUE_FAULT
       for turn in (right, left):
         assert 285 < turn.start < 300 < turn.end < 315
 
@@ -87,7 +88,7 @@ class TestGeometry(unittest.TestCase):
 
   def test_driving_on_the_left(self):
     right, left = (find_turns(road(300, (0, degrees), 300), near_side='left')[0] for degrees in (90, -90))
-    assert left.angle > right.angle > DEFAULT_LIMIT
+    assert left.angle > right.angle > TORQUE_FAULT
 
   def test_drawn_curves(self):
     """A curve that the map does draw has its own radius, however many points it has."""
@@ -108,11 +109,11 @@ class TestGeometry(unittest.TestCase):
   def test_jogs_in_the_lines(self):
     """The map's lines step sideways where a road gets a median or another lane. The car doesn't."""
     for jog in (1, 2, 3):
-      assert all(turn.angle < DEFAULT_LIMIT for turn in find_turns(road(300, (0, 90), jog, (0, -90), 300))), jog
+      assert all(turn.angle < TORQUE_FAULT for turn in find_turns(road(300, (0, 90), jog, (0, -90), 300))), jog
     rng = np.random.default_rng(1)
     path = road(*[10] * 200)
     noisy = path + rng.normal(0, 0.5 / METERS_PER_DEGREE, path.shape)
-    assert all(turn.angle < DEFAULT_LIMIT for turn in find_turns(noisy))
+    assert all(turn.angle < TORQUE_FAULT for turn in find_turns(noisy))
 
   def test_two_turns_and_a_u_turn(self):
     turns = find_turns(road(200, (0, 90), 60, (0, -90), 200))
@@ -152,13 +153,13 @@ class TestRealRoutes(unittest.TestCase):
     route, maneuvers = self.maneuvers("san_diego_downtown")
     assert [(m[1], m[2]) for m in maneuvers] == [('turn', 'right'), ('turn', 'left'), ('turn', 'right'), ('turn', 'right')]
     assert len(route.turns) == 5, "with one bend that isn't tight"
-    for turn, (at, _, modifier) in zip([turn for turn in route.turns if turn.angle > DEFAULT_LIMIT], maneuvers, strict=True):
+    for turn, (at, _, modifier) in zip([turn for turn in route.turns if turn.angle > TORQUE_FAULT], maneuvers, strict=True):
       assert turn.start < at < turn.end and (turn.heading > 0) == (modifier == 'right')
 
   def test_highway(self):
     """26 km, most of it highway with ramps: only the turns in town are tight."""
     route, maneuvers = self.maneuvers("seattle")
-    tight = [turn for turn in route.turns if turn.angle > DEFAULT_LIMIT]
+    tight = [turn for turn in route.turns if turn.angle > TORQUE_FAULT]
     assert len(tight) == 5
     assert all(any(turn.start - 15 < at < turn.end + 15 and kind in ('turn', 'end of road') for at, kind, _ in maneuvers) for turn in tight)
     assert not any(1000 < turn.start < 24000 for turn in tight)
@@ -166,7 +167,7 @@ class TestRealRoutes(unittest.TestCase):
   def test_mountain(self):
     """Hairpins aren't maneuvers: no directions, no arrow, and yet the tightest turns of the route."""
     route, maneuvers = self.maneuvers("lookout_mountain")
-    hairpins = [turn for turn in route.turns if abs(turn.heading) > 150 and turn.angle > DEFAULT_LIMIT]
+    hairpins = [turn for turn in route.turns if abs(turn.heading) > 150 and turn.angle > TORQUE_FAULT]
     assert len(hairpins) == 4
     for turn in hairpins:
       assert not any(turn.start - 15 < at < turn.end + 15 for at, _, _ in maneuvers)
@@ -179,7 +180,7 @@ class TestRealRoutes(unittest.TestCase):
 class TestSettings(OpenpilotTestCase):
   def test_limit(self):
     params = Params()
-    assert angle_limit(params) == DEFAULT_LIMIT == params.get_default_value(LIMIT_PARAM) == 90, "careful until somebody has measured"
+    assert angle_limit(params) == DEFAULT_LIMIT == params.get_default_value(LIMIT_PARAM) == 135, "the operator's choice after the first drives"
     for value, limit in ((0, 0), (-5, 0), (1, 45), (120, 120), (9999, 450)):
       params.put(LIMIT_PARAM, value, block=True)
       assert angle_limit(params) == limit

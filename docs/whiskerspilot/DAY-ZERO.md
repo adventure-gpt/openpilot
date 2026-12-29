@@ -189,7 +189,7 @@ follow a curve, or drive a circle yourself and let go of the wheel, foot over th
       angles from the recording. A quarter turn is 90°.
 - [ ] No steering warning on the dash that stays.
 
-Until then Tight Turn Warning (Settings, Whiskers, Driving) stays at **90°**. It announces nearly every corner in town: "You Steer: Tight Turn in 600 ft".
+Until then Tight Turn Warning (Settings, Whiskers, Driving) is at **135°**, the operator's choice after the first drives. It announces most corners in town: "You Steer: Tight Turn in 600 ft".
 Take those turns yourself. What it means: [NAVIGATION.md](NAVIGATION.md#tight-turns).
 
 1. Driving Model back to **Auto**. Set a destination **before** driving off, somewhere with a few simple turns on
