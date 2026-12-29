@@ -1,6 +1,6 @@
 # Release manifest, 2026-12-29
 
-What is in this version, how it was checked and what is open, as of 10:26 UTC. **Nothing in it has been driven yet.**
+What is in this version, how it was checked and what is open, as of 11:06 UTC. **Nothing in it has been driven yet.**
 
 - Green: done, and checked as far as it matters.
 - Yellow: in use, but something can only be seen on the road, on the 3X or on a real iPhone.
@@ -133,13 +133,15 @@ the map, and made a roll of one complete stop.
 | cloudshare | Yellow | `233bad938` | Final, merged after the build for the car. [Tests and pictures](https://github.com/adventure-gpt/openpilot/actions/runs/52469039476) on the merge before the last change, [Chrome](https://github.com/adventure-gpt/openpilot/actions/runs/52470718337), [Safari on a Mac and a simulated iPhone](https://github.com/adventure-gpt/openpilot/actions/runs/52470714782) on this one (that run is red for two jobs that GitHub cancelled). What a stranger with a link can reach was read by a second session. Live since 2026-12-29 07:35 UTC, version before `3f79d6bd4` (`cloud_deploy.py rollback`). Checked after it: the server's 62 files equal the commit; from the public internet nothing but the sign-in page answers without a sign-in, and a wrong link and an ended one get 404. A second session walked through it with real drives. After an update the app shows its old version once more, without saying so. Not tried on a real iPhone; the editor's silent start there is a precaution, not a proven repair |
 | cloudbrand | Yellow | `4ba5d4ab6` | Final, merged and deployed with cloudshare. The app has to be added to the Home Screen again |
 | cloudshare, the next version | Yellow | `2ad8d1be8` | Merged, **not live yet**: goes live after the first drive. Says when there is a new version, fits a phone held sideways, and the header's icon no longer lies on the name on an iPad. All tests, [Chrome](https://github.com/adventure-gpt/openpilot/actions/runs/52485827250), [Safari on a Mac and a simulated iPhone](https://github.com/adventure-gpt/openpilot/actions/runs/52485830621) passed. Not tried on a real iPhone |
-| routetwin | Red | `102bc16cd` | Learns the roads that are driven. Final, off by default. Merged with this version on `whiskerspilot-release-trial` for the tests. Where every drive had a red light that no map has, Stop Where You Always Stop would brake at green too: being fixed |
+| routetwin | Red | `102bc16cd` | Learns the roads that are driven. Final, off by default, on the trial branch. Where every drive had a red light that no map has, Stop Where You Always Stop would have braked at green too: solved there if the camera looks for lights, not without it |
 | radaraeb | Red for this drive | `38e019929` | Final and green, with opendbc `6f7e87a9`; off by default. Its opendbc part was read: nothing in `opendbc/safety` differs, it only adds two sources for the cars ahead, unused while the settings are off. Merged after the drive. Never tried on a car |
-| visionstops | Red | `bbc750044` | Stop signs and red lights by camera. Final, off by default, on the trial branch too. On two recorded drives it saw 7 of 7 stop signs and 5 of 5 red lights, with two short brakings for nothing. Never on the 3X, and its computing time there isn't measured |
+| visionstops | Red | `f659f87aa` | Stop signs and red lights by camera. Final, off by default, on the trial branch. On two recorded drives it saw 7 of 7 stop signs and 5 of 5 red lights, with two short brakings for nothing. Where the map doesn't know the stop, it is in time only up to 35 mph: in the simulator it crosses the line at 7 mph from 40, and at 20 from 45. So All stays off. Never on the 3X, and its computing time there isn't measured |
 | dreamdrive | Green | `fea2ae373` | Final, merged after the build for the car. A tool for the PC that scores drives and replays fixes on recorded roads; nothing in the car, installs nothing by itself. Its replay of 15.4 minutes of real drives, this build against the one before: mixed. All 3 stops with too little braking are gone, over a line 0.69% of the time instead of 2.84%, fast curves at 2.85 m/s² sideways instead of 3.42. The same: too slow at 3 clear places. Worse: steering changes faster, 0.77 m/s³ instead of 0.69 |
 | agentsaccess | Yellow | `5f6413cd4` | Final, merged after the build for the car, in use on the PC: also on a phone held sideways, answers in 0.04 s, nothing without a sign-in over the public address either, only port 8443 is public. Not tried on a real iPhone or on cellular |
 | premium-audit | Green | `f6d114869` | [The report](audit/2026-12-29-PREMIUM-AUDIT.md) and its measuring scripts |
-| worldsim, visualqa | Red | | Tools for the PC, still being worked on. Nothing for the car. Their findings are used above |
+| guardgap | Red | `7baec6e3c` | Stay Between the Lines may go up to 10 cm from the center line on a straight road, to leave room for what is at the edge. Final, on the trial branch, part of a setting that is on by default. In the simulator, lanes of 3.2 and 3.4 m: 0 of 54 parked cars and 0 of 36 cyclists hit, instead of 6 and 7. With a destination still 18 and 12, instead of 25 and 17 |
+| worldsim | Green | `e092ab7c0` | WhiskersSim, a tool for the PC and GitHub. On the trial branch |
+| visualqa | Green | `b5b4eaa0f` | Scripts and a report about the dashboards. Nothing to merge |
 
 The PC crashed at 06:14 UTC because a memory page came back damaged, which nobody has traced yet. Nothing for the car was built there: all 4,002 files of the software on the 3X were
 read again after it and equal their commits, and its map file is intact.
@@ -149,9 +151,14 @@ The PC's archive disk: 870 files, all with the right checksum. The originals of 
 ## What is next
 
 1. The first drive with this version, then the comparison with the calculation above.
-2. Making room for parked cars, cyclists and people, and slowing down for them, without giving up what keeps the car in its lane. The room is being worked on in `whiskerspilot-guardgap`.
+2. Making room for parked cars, cyclists and people, and slowing down for them, without giving up what keeps the car in its lane. The room is solved in part, see guardgap above; slowing down is open.
 3. The GPS position's age in the map code, with a check of navigation, which uses the same function.
-4. Merge what is off by default: radaraeb, routetwin and visionstops. They are joined on `whiskerspilot-release-trial`, a branch only for tests and never for the 3X, until all tests pass there.
-5. The start screen: Show Map as the bright button instead of End Route.
-6. The agents page: a job that never started looks like a chat, offers a Try Again that can't help, and can count under Needs you. After the PC was busy, an open chat says so for too long.
-7. Put WhiskersCloud's next version live, and look at it again from the internet.
+4. Merge radaraeb, routetwin, visionstops, guardgap and worldsim. They are joined on `whiskerspilot-release-trial` (`1aae0e577`), a branch only for tests and never for the 3X. There, with
+   default settings, none of 29 simulated scenes is worse than in this version, 18 pass instead of 17, and at the edge of the lane the car leaves 7 to 26 cm more room. Eight still fail,
+   among them a car ahead that brakes to a stop and a stopped car at 55 mph.
+   [The tests](https://github.com/adventure-gpt/openpilot/actions/runs/52503963570).
+5. Then Follow Cars with the Car's Own Camera as the first setting to try: no hardware, and with an ideal second sensor that sees 40 m far, both crashes behind a braking car are gone in
+   the simulator. First the new recording has to show how reliable that camera is.
+6. The start screen: Show Map as the bright button instead of End Route.
+7. The agents page: a job that never started looks like a chat, offers a Try Again that can't help, and can count under Needs you. After the PC was busy, an open chat says so for too long.
+8. Put WhiskersCloud's next version live, and look at it again from the internet.
