@@ -213,7 +213,13 @@ class TestPublic(unittest.TestCase):
     self.cookie = self.answer.headers["Set-Cookie"].split(";")[0]
     self.assertEqual(self.ask("/api/overview")[0], 200)
     self.csrf = json.loads(self.ask("/api/session")[1])["csrf"]
-    self.assertEqual(self.ask("/api/account/passkeys/remove", {"id": passkey.b64(phone.id)})[0], 200)
+    key = {"id": passkey.b64(phone.id)}
+    renamed = json.loads(self.ask("/api/account/passkeys/rename", key | {"title": " My phone "})[1])["passkeys"]
+    self.assertEqual([p["title"] for p in renamed], ["My phone"])
+    self.assertEqual(self.ask("/api/account/passkeys/rename", key)[0], 400)  # without a name it is no way to remove it
+    with mock.patch.object(public, "now", return_value=public.now() + 700):
+      self.assertEqual(self.ask("/api/account/passkeys/rename", key | {"title": "x"})[0], 403)
+    self.assertEqual(self.ask("/api/account/passkeys/remove", key)[0], 200)
     self.assertEqual(self.ask("/api/overview")[0], 401)  # and what it signed in is signed out
 
   def test_a_new_passkey_needs_a_fresh_sign_in(self):

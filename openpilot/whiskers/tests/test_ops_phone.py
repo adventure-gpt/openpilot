@@ -154,7 +154,7 @@ class TestPhone(PageCase):
 
   def test_everything_fits_and_can_be_touched(self):
     self.sign_in()
-    for width, height in ((320, 568), (393, 852), (440, 956), (852, 393)):
+    for width, height in ((320, 568), (393, 852), (440, 956), (667, 375), (844, 390), (852, 393)):
       self.page.set_viewport_size({"width": width, "height": height})
       for place in ("", "#/branches", "#/tests", "#/plans", f"#/sessions/session/claude%3A{ASKS}", "account"):
         with self.subTest(width=width, place=place):
@@ -162,12 +162,53 @@ class TestPhone(PageCase):
           there = "#who:not(:empty)" if place == "account" else "#chat article" if "session/" in place else "#list > *:not(.skeleton):not(.chips)"
           self.page.wait_for_selector(there)
           self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth"))
-          if width < 760:
-            self.assertEqual(self.page.evaluate(SMALL), [])
+          self.assertEqual(self.page.evaluate(SMALL), [])
+          self.assertEqual(self.page.evaluate("[...document.querySelectorAll('input')].filter((i) => parseFloat(getComputedStyle(i).fontSize) < 16).length"), 0)
     self.page.set_viewport_size({"width": 1280, "height": 800})
     self.page.goto(self.url)
     self.page.wait_for_selector(".row")
     self.shot("desktop")
+
+  def test_a_chat_can_be_read_however_the_phone_is_held(self):
+    """Also with a long name and a long question. And the account's button stays in the first line."""
+    long = "a-session-with-a-name-that-is-much-longer-than-a-phone-is-wide-and-has-no-spaces"
+    job = self.claude / "jobs" / "asks-now" / "state.json"
+    state = json.loads(job.read_text(encoding="utf-8"))
+    job.write_text(json.dumps(state | {"name": long, "needs": "Should it be the first of them, or the second one? " * 8}), encoding="utf-8")
+    self.sign_in()
+    for width, height in ((320, 568), (393, 852), (667, 375), (844, 390), (852, 393), (768, 1024), (1440, 900)):
+      phone = width < 760 or height < 500
+      with self.subTest(width=width, height=height):
+        self.page.set_viewport_size({"width": width, "height": height})
+        self.page.goto(f"{self.url}#/sessions")
+        self.page.wait_for_selector(f".row:has-text('{long}')")
+        brand, account = (self.page.locator(x).bounding_box() for x in (".brand", "#account"))
+        self.assertLess(account["y"], brand["y"] + brand["height"])
+        self.assertLessEqual(account["x"] + account["width"], width)
+        self.shot(f"list-{width}x{height}")
+        self.page.click(f".row:has-text('{long}')")
+        self.page.wait_for_selector("#chat article")
+        self.until("document.querySelector('#title').textContent.length > 60")
+        room, last = self.page.locator("#detail .scroll").bounding_box(), self.page.locator("#chat article").last.bounding_box()
+        self.assertGreater(room["height"], 0.7 * height if phone else 300)
+        self.assertGreaterEqual(last["y"], room["y"])
+        self.assertLessEqual(last["y"] + last["height"], min(height, room["y"] + room["height"]))
+        self.shot(f"chat-{width}x{height}")
+        self.assertEqual(self.page.locator(".back").is_visible(), phone)
+        self.assertEqual(self.page.locator("#more").is_visible(), phone)
+        if phone:
+          self.assertFalse(self.page.locator("#why").is_visible())
+          self.page.click("#more")
+          self.assertIn("the second one?", self.page.inner_text("#why"))
+          self.page.locator(".tools input").scroll_into_view_if_needed()
+          self.shot(f"more-{width}x{height}")
+          self.page.fill(".tools input", "message 118")
+          self.page.press(".tools input", "Enter")
+          self.page.wait_for_selector("#chat .row mark")  # what was found, and not what one searched with
+          self.assertFalse(self.page.locator("#why").is_visible())
+          self.page.click(".back")
+          self.page.wait_for_selector("#list .row")
+        self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth"))
 
   def test_an_app_that_is_there_gets_the_new_version(self):
     self.sign_in()
@@ -261,6 +302,24 @@ class TestHomeScreen(TestPhone):
 
   test_signing_in_reading_and_signing_out = test_everything_fits_and_can_be_touched = test_while_the_pc_is_off = None
   test_an_app_that_is_there_gets_the_new_version = test_while_the_pc_is_busy = test_while_the_page_is_starting = test_how_the_connection_was = None
+  test_a_chat_can_be_read_however_the_phone_is_held = None
+
+  def test_under_the_island_on_its_side(self):
+    chrome = self.context.new_cdp_session(self.page)
+    sides = dict.fromkeys(("left", "leftMax", "right", "rightMax"), TOP) | {"bottom": 21, "bottomMax": 21}
+    chrome.send("Emulation.setSafeAreaInsetsOverride", {"insets": sides})
+    self.page.set_viewport_size({"width": 852, "height": 393})
+    self.sign_in()
+    edges = """[...document.querySelectorAll('header *, .head *, #list a, #list button, #chat article')].filter((e) => e.offsetParent)
+      .map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height).reduce(([l, r], b) => [Math.min(l, b.left), Math.max(r, b.right)], [999, 0])"""
+    for shown in ("sessions", "chat"):
+      if shown == "chat":
+        self.open(ASKS)
+      left, right = self.page.evaluate(edges)
+      self.assertGreaterEqual(left, TOP)
+      self.assertLessEqual(right, 852 - TOP)
+      self.shot(f"island-side-{shown}")
+    self.assertGreater(self.page.locator("#detail .scroll").bounding_box()["height"], 280)
 
   def test_under_the_island(self):
     chrome = self.context.new_cdp_session(self.page)
@@ -297,15 +356,33 @@ class TestHomeScreen(TestPhone):
     self.page.wait_for_selector("#add:enabled")
     self.page.click("#add")
     self.page.wait_for_selector("#keys li:has-text('iPhone')")
+    self.assertIn("Not used yet", self.page.inner_text("#keys"))
+    self.page.click("#add:enabled")  # at once, and the phone says that it has one: the options were asked for after the first was saved
+    self.page.wait_for_selector("#problem:has-text('This device has a passkey already.')")
+    self.assertEqual(self.page.locator("#keys li").count(), 1)
+    self.page.click("#keys button:has-text('Rename')")
+    self.page.fill("#keys input", "Something else")
+    self.page.click("#keys button:has-text('Cancel')")
+    self.page.wait_for_selector("#keys li:has-text('iPhone')")
+    self.page.click("#keys button:has-text('Rename')")
+    self.page.fill("#keys input", "My blue phone")
+    self.page.press("#keys input", "Enter")
+    self.page.wait_for_selector("#keys strong:has-text('My blue phone')")
     self.shot("passkey")
     self.page.click("#out")
     self.page.wait_for_selector("#passkey:enabled")
     self.page.click("#passkey")
     self.page.wait_for_selector(".row")
     self.page.click("#account")
-    self.page.wait_for_selector("#keys button")
-    self.page.click("#keys button")
-    self.page.click("#keys button:has-text('Really remove')")
+    self.page.wait_for_selector("#keys li:has-text('Last used just now')")
+    self.page.click("#keys button:has-text('Remove')")
+    self.page.wait_for_selector("#keys li:has-text('Remove \"My blue phone\"?')")
+    self.shot("passkey-remove")
+    self.page.click("#keys button:has-text('Keep')")
+    self.assertEqual(self.page.locator("#keys li").count(), 1)
+    self.page.click("#keys button:has-text('Remove')")
+    self.page.wait_for_selector("#keys button:has-text('Keep')")
+    self.page.click("#keys button:has-text('Remove')")
     self.page.wait_for_selector("#keys li", state="detached")
     self.page.goto(self.url)
     self.page.wait_for_selector("#submit:enabled")  # what it signed in is signed out

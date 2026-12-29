@@ -24,7 +24,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from openpilot.tools.whiskers.pipeline import gate, hosts
-from openpilot.tools.whiskers.pipeline.ops.sources import REPO, Sources, read_json
+from openpilot.tools.whiskers.pipeline.ops.sources import REPO, Sources, excerpt, read_json
 
 PORT = 8377
 WEB = Path(__file__).resolve().parent / "web"
@@ -215,7 +215,8 @@ class Ops:
         text = (self.log(t["id"], name) or {"text": ""})["text"] if c["log"] else ""
         line = next((x for x in (f"{name} {c['state']} {c['why']}", *text.splitlines()) if wanted in x.lower()), None)
         if line is not None:
-          more.append({"kind": "test", "id": t["id"], "check": name, "name": f"{t['branch']}, {name}", "at": t["at"], "text": line[:300]})
+          more.append({"kind": "test", "id": t["id"], "check": name, "name": f"{t['branch']}, {name}", "at": t["at"],
+                       "text": excerpt(line, line.lower().find(wanted))})  # fmt: skip
     return found | {"hits": more + found["hits"]}
 
   def answer(self, path: str, q: dict[str, str]):
