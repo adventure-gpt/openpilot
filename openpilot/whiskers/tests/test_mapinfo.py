@@ -1,4 +1,5 @@
 """Road details from the map: which stop faces the car, the limit for its direction, and never anything from a road it isn't on."""
+import math
 import tempfile
 import time
 import tracemalloc
@@ -10,6 +11,7 @@ import numpy as np
 import openpilot.cereal.messaging as messaging
 from openpilot.selfdrive.navigation import map_details as md
 from openpilot.selfdrive.navigation import road_ahead
+from openpilot.selfdrive.navigation.helpers import FIX_AGE
 from openpilot.selfdrive.navigation.mapinfod import MAX_POSITION_ERROR, MapInfo, message
 from openpilot.tools.whiskers import map_details as builder
 
@@ -61,7 +63,10 @@ class Car:
 
   def drive(self, east: float, north: float, bearing: float = 0.0, speed: float = 15.0, accuracy: float = 3.0, fix: bool = True,
             age: float = 0.0, route: list | None = None):
+    """The car is there now. Its receiver says where it was a moment ago."""
     now = time.monotonic()
+    late = speed * FIX_AGE['gpsLocation']
+    east, north = east - late * math.sin(math.radians(bearing)), north - late * math.cos(math.radians(bearing))
     gps = messaging.new_message('gpsLocation', valid=True)
     gps.gpsLocation.longitude, gps.gpsLocation.latitude = at(east, north)
     gps.gpsLocation.bearingDeg, gps.gpsLocation.speed, gps.gpsLocation.hasFix = bearing % 360, speed, fix
