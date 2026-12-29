@@ -80,8 +80,8 @@ too. A message counts only if the next one says the same, because real ESCC boxe
 **How good it is,** from the one public Sonata with ESCC and radar objects, 5,078 comparisons: the distance is 0.2 m short, within 1 m in 9 of 10 cases; the
 speed is within 0.1 m/s.
 
-**What it doesn't do: see a parked car early.** In 277 minutes of 13 public Sonatas there are 26 stops from more than 18 mph behind something. In 17 the car
-ahead was moving when the radar first had it. In the other 9 it already stood, and the radar's cruise had it from **35 to 75 m, 42 m in the middle**, and from 65 m
+**What it doesn't do: see a parked car early.** In 277 minutes of public Sonata drives there are 26 stops from more than 18 mph behind something. In 17 the car
+ahead was moving when the radar first had it. In the other 9 it already stood, and the radar's cruise had it from **24 to 75 m, 43 m in the middle**, and from 65 m
 or more only twice. At 45 mph, stopping takes 65 m at the very least. So for parked cars the box alone brings the factory's emergency braking, and not an earlier
 WhiskersPilot. For that the radar has to report its objects: [RADAR.md](RADAR.md).
 
