@@ -49,7 +49,8 @@ Two sessions measured the version before (`3e827024e`) against this one, each wi
 | Over a lane line | not measured | 7.6 s, now 1.0 s |
 | Without the map file | not measured | 22 % too slow, 13 brakings for nothing: worse than before |
 
-They don't agree on how much is still too slow. Both say that it isn't gone.
+They don't agree on how much is still too slow. Both say that it isn't gone. The second column is provisional: that session is repeating its table with a more exact position, and an
+earlier run of it gave 8.3 %, 3 brakings for nothing instead of 2, and 20 of 20 stops instead of 5.
 
 Left out on purpose: longfix `1a2f90181` (hold the speed against light requests). With the driving model in the loop it braked later at all three stops whose sign was taken out of
 the map, and made a roll of one complete stop.
