@@ -1,6 +1,6 @@
 # Release manifest, 2026-12-29
 
-What is in this version, how it was checked and what is open, as of 14:20 UTC. **It has had its first drive, 21 minutes without a destination, on 2026-12-29.** The recording isn't evaluated yet.
+What is in this version, how it was checked and what is open, as of 14:20 UTC. **It has had its first drive, 21 minutes without a destination, on 2026-12-29.** [Measured below](#the-first-drive-measured).
 
 - Green: done, and checked as far as it matters.
 - Yellow: in use, but something can only be seen on the road, on the 3X or on a real iPhone.
@@ -25,6 +25,25 @@ The two red jobs:
   screens have no layout problem.
 - Upstream's unit tests: 2910 pass, one stops with an error in the test's own setup (`test_lane_guard.test_bad_input`, a numpy warning about infinity). Corrected after this commit:
   all of them pass in [52467203385](https://github.com/adventure-gpt/openpilot/actions/runs/52467203385).
+
+## The first drive, measured
+
+`0000000b--4a87ea77bf`, 2026-12-29, 21 minutes, 4.3 miles, no destination. The car had the speed for 7.6 minutes and the steering for a little longer. Measured from the full log with the audit's scripts; one drive is
+little, and there was no car ahead in it.
+
+| | Calculated before | This drive | |
+|---|---|---|---|
+| Clear road, more than 4 mph too slow (limit 1%) | 8.2% | 8.4% of 6.0 min | Red, as calculated |
+| Braking for nothing (limit 1 in 30 min) | 1 in 91 min | 0 in 7.6 min. Two touches of half a second that weren't needed | Too short to say |
+| Complete stops | 20 of 20 | 2 of 2: a traffic light, and a stop sign that the map only expected. Both held until the gas | Green, little data |
+| How the stops feel | | The light: 23 mph to 0 in 8 s with one even press, "perfect". The sign: 20 mph to 0 in 14 s, brakes, lets up and brakes again | Yellow: the sign |
+| Jerk, p99.9 (limit 1.5 m/s³) | 1.2 | 1.07 | Green |
+| Over a line, hands off | 1 crossing in 26.8 min | 0 in 5.9 min | Green, little data |
+| Road without lines | not calculated | 1.7 m to the right edge, up to 2.7 m; on marked road of the same width it is 1.3 m | Red: what the operator noticed |
+| Driver's brake | unknown | 4 times while moving, each to turn off, which the car can't know without a destination | Fine |
+| Driver's hand on the wheel without a signal | unknown | 15 times, most of them on the road without lines and in turns | Red |
+| Gap to the car ahead | 1.8 s | no car ahead | Unknown |
+| The 3X | | no picture dropped, model 33 ms, at most 64 °C, no program missing, no error of the driving code | Green |
 
 ## What drives differently
 
