@@ -124,6 +124,7 @@ class Scenario:
   heading: float = 0.0              # degrees, clockwise
   wheel: str = "model"              # who steers: the model, or on a recorded drive "recorded", a driver who takes the recorded car's path
   map: bool = True                  # whether there is a map of the road. On a generated one it knows the curves, and signs and lights that say map=yes
+  route: bool | None = None         # whether a route is on, so that the route model steers. A recorded drive has one where it had one then
   radar: bool = False               # whether the car's radar reports objects. Most Sonatas' don't
   personality: str = "standard"
   settings: tuple[tuple[str, str], ...] = ()
@@ -187,7 +188,7 @@ def _typed(key: str, value: Any) -> Any:
     return clock(value) if key == "at" else number(value)
   if key == "seed":
     return int(value)
-  if key in ("radar", "map"):
+  if key in ("radar", "map", "route"):
     return value if isinstance(value, bool) else str(value).lower() in YES
   if key == "settings":
     return tuple((str(k), str(v)) for k, v in dict(value).items())

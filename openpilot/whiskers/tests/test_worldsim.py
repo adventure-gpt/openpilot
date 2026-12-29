@@ -16,6 +16,8 @@ import numpy as np
 
 from openpilot.cereal import messaging
 from openpilot.selfdrive.modeld.constants import Plan
+from openpilot.selfdrive.navigation.odin import mapbox_to_odin
+from openpilot.tools.whiskers.synthetic_map import straight_frame
 from openpilot.tools.whiskers.worldsim import __main__ as commands
 from openpilot.tools.whiskers.worldsim import judge as j
 from openpilot.tools.whiskers.worldsim import faster, pool, report, runner, seeds, stack
@@ -24,6 +26,7 @@ from openpilot.tools.whiskers.worldsim.ego import Differences, Ego
 from openpilot.tools.whiskers.worldsim.perfect import PerfectSight
 from openpilot.tools.whiskers.worldsim.recorded import Recording, Video, drives_in, key_frames, windows
 from openpilot.tools.whiskers.worldsim.roads import made
+from openpilot.tools.whiskers.worldsim.route import RouteMap
 from openpilot.tools.whiskers.worldsim.runner import Options, stopped_there
 from openpilot.tools.whiskers.worldsim.stack import fill, sonata
 from openpilot.tools.whiskers.worldsim.space import CAMERA_HEIGHT, NARROW, Lens, Pose, cv2
@@ -94,7 +97,7 @@ class TestLanguage(unittest.TestCase):
 
   def test_options_for_a_whole_suite(self):
     from types import SimpleNamespace
-    args = {"set": ["WhiskersStrongBraking=0"], "share": None, "disturb": None, "radar": None, "map": None, "seeds": 1}
+    args = {"set": ["WhiskersStrongBraking=0"], "share": None, "disturb": None, "radar": None, "map": None, "route": None, "seeds": 1}
     known = list(commands.suites().values())
     changed = commands.adjusted(known, SimpleNamespace(**args | {"radar": True, "map": False, "seeds": 2}))
     self.assertEqual(len(changed), 2 * len(known))
@@ -396,6 +399,61 @@ class TestSettings(unittest.TestCase):
     self.assertEqual(weak["software"]["settings"], {"whiskers.hard_brake.MIN_CLOSING": "100"})
 
 
+class TestRoute(unittest.TestCase):
+  def test_a_straight_road_looks_as_the_one_the_models_are_probed_with(self):
+    picture = RouteMap(made([(2000, 0)]), {}, 0.0).picture(700.0)
+    self.assertEqual(picture.shape, (256, 256))
+    middle = straight_frame()[:, 126:130]  # that one is a street, this one a wider road
+    np.testing.assert_array_equal(picture[:, 126:130], middle)
+    self.assertEqual(int(picture[20, 128]), 128)
+    self.assertEqual(int(picture[20, 134]), 255)
+
+  def test_the_road_bends_to_the_side_it_goes(self):
+    track = made([(300, 0), (200, 100), (1000, 0)])
+    route = RouteMap(track, {"nav_distance_mode": "log1p"}, 0.0)
+    rows, columns = np.nonzero(route.picture(250.0) == 128)
+    self.assertGreater(columns[rows < 100].mean(), 150)  # to the right, a good way ahead
+    self.assertAlmostEqual(columns[rows > 215].mean(), 128, delta=6)
+    # in the bend the picture turns with the road: the route's direction here is up
+    rows, columns = np.nonzero(route.picture(420.0) == 128)
+    near = (rows > 170) & (rows < 180)
+    self.assertAlmostEqual(columns[near].mean(), 128, delta=4)
+
+  def test_the_next_turn_comes_nearer(self):
+    route = RouteMap(made([(5000, 0)]), {"nav_distance_mode": "log1p"}, 100.0)
+    far, near = (route.at(s)[1] for s in (100.0, 2100.0))
+    self.assertAlmostEqual(float(far[0, -1]), math.log1p(30.0), places=4)
+    self.assertAlmostEqual(float(near[0, -1]), math.log1p(10.0), places=4)
+    self.assertEqual(int(np.flatnonzero(near[0, :-1])[0]), mapbox_to_odin("turn", "right"))
+
+  def test_which_model_steers(self):
+    def steers(options=None, **scenario):
+      return runner.model_for(sc.make(name="x", **scenario), options or Options())
+    self.assertEqual(steers(), "stock")
+    self.assertEqual(steers(route=True), "knav")
+    self.assertEqual(steers(route="yes", settings={"WhiskersDrivingModel": "stock"}), "stock")
+    self.assertEqual(steers(settings={"WhiskersDrivingModel": "knav"}), "knav")
+    self.assertEqual(steers(route=True, settings={"WhiskersDrivingModel": "knav_steer"}), "knav_steer")
+    self.assertEqual(steers(Options(model="perfect"), route=True), "perfect")
+    self.assertIs(sc.make(name="x").with_values({"route": "0"}).route, False)
+
+  def test_the_model_gets_the_route_only_if_it_takes_one(self):
+    class Watched(PerfectSight):
+      takes_route, metadata = False, {"nav_distance_mode": "log1p"}
+
+      def step(self, *args, nav_map=None, navigation=None, **kwargs):
+        got.append((nav_map, navigation))
+        return super().step(*args, **kwargs)
+    scenario = sc.make(name="open", speed="40mph", seconds=1)
+    for takes, route, wanted in ((False, None, False), (True, None, True), (True, False, False)):
+      got: list = []
+      model = Watched()
+      model.takes_route = takes
+      with pool.isolated():
+        runner.run(sc.replace(scenario, route=route), model, Options(model="perfect"))
+      self.assertEqual({a is not None and b is not None for a, b in got}, {wanted}, (takes, route))
+
+
 class TestClosedLoop(unittest.TestCase):
   """radard, the longitudinal planner and controlsd as they are, with a driving model that sees perfectly."""
   @classmethod
@@ -564,6 +622,10 @@ def write_log(path: Path, seconds: float, stop_at: float) -> None:
     m.stops = [{"distance": 420.0 - way, "kind": "stopSign", "facesUs": True}]
     m.curves = [{"start": 100.0 - way, "end": 150.0 - way, "radius": 300.0, "heading": 9.0}]
 
+  def route_model(m, t):  # a route is on for the first 20 seconds, and the map is there from the third
+    m.activeModel, m.routeConditioned = "knav" if t < 20 else "stock", 3 <= t < 20
+    m.navOdinType, m.navDistanceInput = (10, math.log1p((600 - 15 * t) / 100)) if m.routeConditioned else (-1, 0.0)
+
   add("deviceState", 0.0, lambda m: setattr(m, "deviceType", "tizi"))
   add("narrowRoadCameraState", 0.0, lambda m: setattr(m, "sensor", "ar0231"))
   add("extrinsicsCalibration", 0.0, calibration)
@@ -576,6 +638,8 @@ def write_log(path: Path, seconds: float, stop_at: float) -> None:
     add("deviceMotion", t, lambda m: None)
     if k % 100 == 0:
       add("whiskersMapInfo", t, lambda m, t=t: on_the_map(m, t))
+    if k % 50 == 0:
+      add("whiskersModelState", t, lambda m, t=t: route_model(m, t))
     if k % 5 == 0:
       add("narrowRoadEncodeIdx", t, lambda m, i=k // 5: index(m, i))
       add("wideRoadEncodeIdx", t, lambda m, i=k // 5: index(m, i))
@@ -621,6 +685,22 @@ class TestRecordedDrive(unittest.TestCase):
     fill(message.whiskersMapInfo, said | {"fromAnotherVersion": 3})
     self.assertEqual(str(message.whiskersMapInfo.stops[0].kind), "stopSign")
     self.assertAlmostEqual(message.whiskersMapInfo.speedLimit, 15.6, places=3)
+
+  def test_the_route_of_then(self):
+    rec = Recording(self.data, DRIVE, [0], self.data / "cache")
+    self.assertIsNone(rec.route_at(40, 0.0))  # the route model steered, but had no map yet
+    kind, distance = rec.route_at(150, 4.0)
+    self.assertEqual(kind, 10)
+    self.assertAlmostEqual(distance, 600 - 15 * 7.5 - 4, delta=0.3)
+    options = Options(data=self.data, cache=self.data / "cache")
+    names = [runner.model_for(sc.make(name="x", drive=DRIVE[:8], at=at, **more), options) for at, more in ((6.0, {}), (30.0, {}), (6.0, {"route": False}))]
+    self.assertEqual(names, ["knav", "stock", "stock"])
+    guide = RouteMap(rec.lanes(), {"nav_distance_mode": "log1p", "nav_include_destination": "1"}, 0.0, rec)
+    self.assertFalse(any(x.any() for x in guide.at(30.0, 40)))
+    shown, turn = guide.at(float(rec.s[150]) + 4.0, 150, 4.0)
+    self.assertTrue(shown.any())
+    self.assertEqual(int(np.flatnonzero(turn[0, :-1])[0]), 10)
+    self.assertAlmostEqual(float(turn[0, -1]), math.log1p(distance / 100), places=4)
 
   def test_the_place_where_it_stopped(self):
     rec = Recording(self.data, DRIVE, [0], self.data / "cache")

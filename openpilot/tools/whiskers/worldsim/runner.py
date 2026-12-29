@@ -20,6 +20,7 @@ from openpilot.tools.whiskers.worldsim.ego import Differences, Ego
 from openpilot.tools.whiskers.worldsim.roads import made
 from openpilot.tools.whiskers.worldsim.scenario import Cast, Scenario, road_pieces
 from openpilot.tools.whiskers.worldsim.space import MODEL_VIEWS, SCREEN, Pose, View, model_input, to_rgb
+from openpilot.whiskers.models import KNAV, STOCK, normalize_mode, route_model_for
 
 DT = 0.05
 WARM = 100            # pictures before WhiskersPilot takes over, so that the driving model knows the scene
@@ -32,7 +33,7 @@ OFF_ROAD = 5.5        # m from the lane's middle
 class Options:
   data: Path = Path("realdata")
   cache: Path | None = None
-  model: str = "stock"
+  model: str = "auto"       # as in the car: the route model while a route is on, and the standard one otherwise
   device: str = "auto"
   threads: int | None = 2
   video: bool = False
@@ -213,6 +214,20 @@ def _lead_in(track, before: np.ndarray):
                track.lanes_left, track.lanes_right, track.oncoming)
 
 
+def model_for(s: Scenario, options: Options) -> str:
+  """Which driving model steers in a scenario."""
+  if options.model != "auto":
+    return options.model
+  mode = normalize_mode(dict(s.settings).get("WhiskersDrivingModel"))
+  if mode in (STOCK, KNAV):
+    return mode
+  route = s.route
+  if route is None and s.recorded:
+    from openpilot.tools.whiskers.worldsim.recorded import route_was_on
+    route = route_was_on(options.data, s.drive, s.at, options.cache)
+  return route_model_for(mode) if route else STOCK
+
+
 def look(scene: Scene, view: View, pose: Pose, near: float, t: float):
   picture = scene.world.look(view, pose, near)
   things = scene.placed(pose, t)
@@ -231,6 +246,13 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
   began, spent = time.perf_counter(), Counter()
   scene = Scene(scenario, options)
   stack = Stack(model, dict(scenario.settings), scenario.personality, scene.delay)
+  route = None
+  if getattr(model, "takes_route", False) and scenario.route is not False:
+    from openpilot.tools.whiskers.worldsim.route import RouteMap
+    route = RouteMap(scene.track, model.metadata, scene.s0, scene.recording if scenario.route is None else None)
+
+  def told(pose: Pose, s: float) -> tuple[np.ndarray, np.ndarray] | None:
+    return route.at(s, getattr(scene.world, "j", 0), scene.world.off(pose)[0]) if route is not None else None
   out = Run(scenario)
   film = None
   if options.video and options.out is not None:
@@ -261,7 +283,7 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
       near = scene.track.locate(pose.x, pose.y, near)[0]
       picture = images(pose, near, t, v)
       a = time.perf_counter()
-      thought = stack.think(picture, Senses(v, 0.0, curvature, scene.set_speed, engaged=False, bank=scene.bank))
+      thought = stack.think(picture, Senses(v, 0.0, curvature, scene.set_speed, engaged=False, bank=scene.bank, route=told(pose, near)))
       spent["software"] += time.perf_counter() - a
     scene.before(0.0)
     differences = Differences.draw(scenario.disturb, scenario.seed)
@@ -283,6 +305,7 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
       senses = Senses(ego.v, ego.a, ego.curvature, scene.set_speed, True, side, nudge, any(a <= t < b for a, b in scene.presses), scene.bank)
       senses.steered = scenario.wheel == "recorded"
       senses.map = scene.map_ahead(pose, s) if scenario.map else None
+      senses.route = told(pose, s)
       if scenario.radar:
         senses.points = [(k + 1, float(c.s - s - j.FRONT), float(c.d - d), float(c.v - ego.v)) for k, c in enumerate(scene.cast)
                          if c.solid and c.kind != "person" and 0 < c.s - s - j.FRONT < 150]
@@ -481,18 +504,21 @@ def slug(s: Scenario) -> str:
 
 
 _software: dict = {}
+_models: dict[str, dict] = {}
 
 
 def software(options: Options, s: Scenario) -> dict:
-  if not _software:
+  name = model_for(s, options)
+  if "commit" not in _software:
     def git(*args):
       done = subprocess.run(["git", *args], capture_output=True, text=True, cwd=Path(__file__).parent)
       return done.stdout.strip() if done.returncode == 0 else ""
+    _software.update({"commit": git("rev-parse", "--short=9", "HEAD"), "branch": git("rev-parse", "--abbrev-ref", "HEAD")})
+  if name not in _models:
     from openpilot.tools.whiskers.worldsim.stack import model_path
-    path = model_path(options.model) if options.model != "perfect" else None
-    _software.update({"commit": git("rev-parse", "--short=9", "HEAD"), "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
-                      "model": path.name if path else "perfect sight", "model_sha256": hashlib.sha256(path.read_bytes()).hexdigest()[:12] if path else ""})
-  return _software | {"settings": dict(s.settings)}
+    path = model_path(name) if name != "perfect" else None
+    _models[name] = {"model": path.name if path else "perfect sight", "model_sha256": hashlib.sha256(path.read_bytes()).hexdigest()[:12] if path else ""}
+  return _software | _models[name] | {"settings": dict(s.settings)}
 
 
 def save(run_: Run, folder: Path) -> None:

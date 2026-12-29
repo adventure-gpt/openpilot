@@ -22,6 +22,7 @@ from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.whiskers.models import ROUTE_MODELS, STOCK
 
 START = 10**12  # ns, the clock when a run begins
 SUBSTEPS = round(DT_MDL / DT_CTRL)
@@ -96,6 +97,7 @@ class Senses:
   bank: float = 0.0
   points: list[tuple[int, float, float, float]] = field(default_factory=list)  # (id, ahead of the bumper, right, relative speed) a radar would report
   map: dict | None = None    # whiskersMapInfo's fields, for where the car is now
+  route: tuple[np.ndarray, np.ndarray] | None = None  # (nav_map, navigation) for the route model
 
 
 @dataclass
@@ -123,14 +125,16 @@ def sonata(params: Params):
 
 def model_path(name: str) -> Path:
   from openpilot.selfdrive.modeld.helpers import MODELS_DIR
-  short = {"stock": "driving_supercombo", "knav": "driving_knav", "knav-steer": "driving_knav_steer", "knav-memory": "driving_knav_memory"}
-  path = Path(MODELS_DIR) / f"{short[name]}.onnx" if name in short else Path(name)
+  short = {STOCK: "driving_supercombo"} | {k: v.file for k, v in ROUTE_MODELS.items()}
+  path = Path(MODELS_DIR) / f"{short[name.replace('-', '_')]}.onnx" if name.replace("-", "_") in short else Path(name)
   if not path.is_file() or path.stat().st_size < 10_000:
     raise SystemExit(f"{path} isn't the model itself: run git lfs pull")
   return path
 
 
-def load_model(name: str = "stock", threads: int | None = None, device: str = "auto"):
+def load_model(name: str = STOCK, threads: int | None = None, device: str = "auto"):
+  if name == "auto":
+    name = STOCK
   if name == "perfect":
     from openpilot.tools.whiskers.worldsim.perfect import PerfectSight
     return PerfectSight()
@@ -251,6 +255,7 @@ class Stack:
   def think(self, images: np.ndarray, senses: Senses) -> Thought:
     from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg
     from openpilot.selfdrive.modeld.modeld import get_action_from_model
+    from openpilot.selfdrive.modeld.nav_inputs import MAP_SUPPRESSED_DESIRES
     mail = self.mail
     mail.tick()
     self._car_state(senses)
@@ -262,7 +267,12 @@ class Stack:
       desire[wanted] = 1.0
     pulse = np.where(desire - self.previous_desire > 0.99, desire, 0.0).astype(np.float32)
     self.previous_desire = desire
-    outputs = self.model.step(images, (self.lat_action_t, self.long_action_t), self.traffic, desire=pulse.reshape(self.model.inputs["desire"][0]))
+    more = {}
+    if senses.route is not None:
+      more = dict(zip(("nav_map", "navigation"), senses.route, strict=True))
+      if senses.route[0].any():
+        pulse[MAP_SUPPRESSED_DESIRES] = 0.0
+    outputs = self.model.step(images, (self.lat_action_t, self.long_action_t), self.traffic, desire=pulse.reshape(self.model.inputs["desire"][0]), **more)
     if not senses.engaged or senses.steered:
       self.previous.desiredCurvature = float(senses.curvature)
     action = get_action_from_model(outputs, self.previous, self.lat_action_t, self.long_action_t, v)

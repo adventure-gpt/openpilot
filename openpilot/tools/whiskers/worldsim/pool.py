@@ -50,11 +50,12 @@ def _work(scenario: Scenario, options) -> dict:
   from openpilot.tools.whiskers.worldsim.stack import load_model
   if cv2 is not None:
     cv2.setNumThreads(1)
-  if _state.get("model_name") != options.model:
-    _state["model_name"], _state["model"] = options.model, load_model(options.model, options.threads, options.device)
   try:
+    name = runner.model_for(scenario, options)
+    if name not in _state:  # a suite needs two at most
+      _state[name] = load_model(name, options.threads, options.device)
     with isolated():
-      return runner.run(scenario, _state["model"], options).result
+      return runner.run(scenario, _state[name], options).result
   except Exception as e:
     traceback.print_exc()
     broken = {"schema": "whiskers-sim/1", "name": scenario.name, "verdict": "broken", "why": [f"didn't run: {e}"], "metrics": {}, "events": [],

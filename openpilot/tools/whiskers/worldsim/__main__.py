@@ -42,7 +42,9 @@ DRIVES = Path(os.environ.get("WHISKERS_SIM_DATA", HOME / "drives"))
 def _runs(p: argparse.ArgumentParser, one: bool = False) -> None:
   p.add_argument("--data", type=Path, default=DRIVES, help="folder with recorded drives, full video and rlogs")
   p.add_argument("--out", type=Path, help=f"where results go (default: a new folder in {HOME / 'runs'})")
-  p.add_argument("--model", default="stock", help="stock, knav, knav-steer, knav-memory, a path to an ONNX file, or perfect: perfect sight without pictures")
+  p.add_argument("--model", default="auto", help="auto: the route model while a route is on, as in the car, and the standard one otherwise. " +
+                 "Or always one: stock, knav, knav-steer, knav-memory, a path to an ONNX file, or perfect: perfect sight without pictures")
+  p.add_argument("--route", action=argparse.BooleanOptionalAction, default=None, help="whether a route is on. Without this only where a drive had one")
   p.add_argument("--device", choices=("auto", "cpu"), default="auto", help="auto uses a graphics card if onnxruntime can")
   p.add_argument("--jobs", type=int, default=1, help="how many runs at once")
   p.add_argument("--threads", type=int, default=2, help="processor threads for the driving model, for each run")
@@ -124,7 +126,7 @@ def adjusted(scenarios: list[sc.Scenario], args) -> list[sc.Scenario]:
   out = []
   for s in scenarios:
     s = replace(s, settings=(*s.settings, *settings))
-    s = replace(s, **{k: v for k in ("disturb", "radar", "map") if (v := getattr(args, k)) is not None})
+    s = replace(s, **{k: v for k in ("disturb", "radar", "map", "route") if (v := getattr(args, k)) is not None})
     out += [replace(s, seed=s.seed + k, name=s.name + (f" #{k + 1}" if args.seeds > 1 else "")) for k in range(args.seeds)]
   return out
 
