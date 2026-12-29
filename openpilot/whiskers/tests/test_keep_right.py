@@ -13,7 +13,7 @@ from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
 from openpilot.whiskers import keep_right
-from openpilot.whiskers.keep_right import AFTER_LEFT, GAIN, GIVE_WAY, HALF_WIDTH, MAX_JERK, MOST_OFF, PARAM, KeepRight, KeepRightControl
+from openpilot.whiskers.keep_right import AFTER_LEFT, GAIN, GIVE_WAY, HALF_WIDTH, IN_A_BEND, MAX_JERK, MOST_OFF, PARAM, KeepRight, KeepRightControl
 from openpilot.whiskers.lane_guard import LaneGuard
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
 from openpilot.whiskers.tests.test_lane_guard import T, picture
@@ -112,10 +112,24 @@ class TestKeepRight(unittest.TestCase):
     assert keeper.accel == 0.0
     assert after(seconds=4.0, keeper=keeper) > 0.1
 
+  def test_a_curve_is_not_something_to_go_around(self):
+    """The path goes to the left before the edges do."""
+    keeper = KeepRight()
+    assert after(keeper=keeper) > 0.1
+    after(seconds=0.6, keeper=keeper, drift=-1.5)
+    assert keeper.yielding == GIVE_WAY
+    after(seconds=0.1, keeper=keeper, bend=-1 / 100, curvature=-1 / 100)
+    assert 0 < keeper.yielding <= IN_A_BEND
+    assert after(seconds=3.5, keeper=keeper, bend=-1 / 100, curvature=-1 / 100) > 0.05
+    after(seconds=2.5, keeper=keeper, bend=-1 / 100, curvature=-1 / 100, drift=-4.0)
+    assert keeper.accel == 0.0 and keeper.yielding == GIVE_WAY, "farther to the left than the curve"
+
   def test_curves(self):
     for bend in (-1 / 150, 1 / 150):
       assert 0.05 < after(room=1.8, bend=bend, curvature=bend) <= STRONGEST + 1e-6, bend
     assert after(room=1.8, bend=0.06, curvature=0.06) == 0.0   # a turn at a junction
+    assert after(room=1.8, bend=1 / 80, curvature=1 / 80) == 0.0, "the model cuts it by itself"
+    assert after(room=0.2, bend=1 / 80, curvature=1 / 80) < -0.05, "but away from the edge it still steers"
 
   def test_speed(self):
     assert after(v=3.5, room=2.5) == 0.0
