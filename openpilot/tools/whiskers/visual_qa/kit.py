@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Browsers, screens and notes for looking at every dashboard. Pictures and notes go to a folder outside of the repository: real ones show where somebody was."""
 from __future__ import annotations
 

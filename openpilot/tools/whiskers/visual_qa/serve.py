@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E501
 """A whole WhiskersCloud with made-up drives on this computer, for looking at it: the server of any checkout, the PC's archive, links, formats, and an empty one.
 Everything a page can get into is one request away on the control port, so that a browser can be shown it.
 

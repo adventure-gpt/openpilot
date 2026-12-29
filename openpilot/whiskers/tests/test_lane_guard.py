@@ -102,7 +102,8 @@ class TestLaneGuard(unittest.TestCase):
     self.assertGreater(after(path=-around, bend=CURVE, guard=LaneGuard(room=True)), 0.03, "in a bend this is cutting it")
     self.assertGreater(after(path=-around * 1.6, guard=LaneGuard(room=True)), 0.03, "not over the line")
     near = {"left": -1.95, "right": 1.25}
-    self.assertAlmostEqual(after(guard=LaneGuard(room=True), **near), after(bend=0.0005, guard=LaneGuard(room=True), **near), places=2, msg="the white line's margin is the same on every road")
+    straight, bent = (after(guard=LaneGuard(room=True), bend=bend, **near) for bend in (0.0, 0.0005))
+    self.assertAlmostEqual(straight, bent, places=2, msg="the white line's margin is the same on every road")
 
   def test_the_margin_changes_gradually_into_and_out_of_a_bend(self):
     guard, seen = LaneGuard(room=True), []

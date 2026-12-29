@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E501
 """The agents page in every state, on phones and computers.  python agents_walk.py OUT ENGINE SCREEN[,SCREEN...] [PART...]   serve_agents.py has to be running.
 What it shows is private: OUT is a folder outside of the repository."""
 from __future__ import annotations

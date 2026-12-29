@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E501
 """Whether WhiskersCloud's header fits at every width, not only at the ones the walks use.  python header_sweep.py chrome|webkit
 
 For each width: the gap between the name and the first page's icon, whether all pages are inside the window, and whether each can be hit where it is seen.

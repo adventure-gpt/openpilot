@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E501
 """What the other walks leave out.  python extras_walk.py OUT ENGINE SCREENS PARTS...      needs serve.py and serve_agents.py
 
   empty      every page of a WhiskersCloud without drives (its own server, 9445)

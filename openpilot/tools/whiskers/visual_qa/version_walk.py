@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E501
 """Whether the app says that there is a newer version, and only then.  python version_walk.py OUT ENGINE SCREEN NEWEST-WEB-FOLDER [LIVE-WEB-FOLDER]
 
 first: a first visit and another one, nothing is newer.  again: the server changes while the app is closed.  open: it changes while the app is left open and hidden for a while.
@@ -98,7 +99,7 @@ class Version(Walk):
     self.page.wait_for_timeout(1000)
     control("update")
     print(f"      left open and in sight for 21 s, nothing was touched: line {self.appears(21) is not None}", flush=True)
-    hide = "(hidden) => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => hidden}); Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => hidden ? 'hidden' : 'visible'}); document.dispatchEvent(new Event('visibilitychange')); }"  # noqa: E501
+    hide = "(hidden) => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => hidden}); Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => hidden ? 'hidden' : 'visible'}); document.dispatchEvent(new Event('visibilitychange')); }"
     self.page.evaluate(hide, True)
     self.page.wait_for_timeout(1000)
     self.page.evaluate(hide, False)

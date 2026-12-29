@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E501
 """Goes through every state of WhiskersCloud on one browser and screen after the other: takes a picture of each, measures it, and writes down what the console said.
 
   python cloud_walk.py OUT ENGINE SCREEN[,SCREEN...] [PART...]      engine: chrome or webkit. serve.py has to be running

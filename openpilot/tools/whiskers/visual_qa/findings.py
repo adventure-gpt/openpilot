@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E501
 """What the measurements found, summed up.  python findings.py OUT [notes name part]   Without a connection, what can't be loaded is expected."""
 import collections
 import json

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E501
 """The agents page as a phone gets it, on this computer: with its real server code and this computer's own sessions, and a sign-in made up for this run.
 
   python serve_agents.py CHECKOUT FOLDER [--port 9545]     https://localhost:9545   control: 9540 /down /busy /up

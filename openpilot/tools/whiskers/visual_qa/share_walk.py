@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E501
 """Links, formats and the editor of WhiskersCloud, in every state, and what somebody with a link sees.
 
   python share_walk.py OUT ENGINE SCREEN[,SCREEN...] [PART...]      serve.py has to be running. Each run makes links and formats of its own, and ends them

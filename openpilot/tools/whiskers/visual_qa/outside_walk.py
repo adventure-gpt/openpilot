@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E501
 """What somebody without an account sees at the real address: signing in, a link that never was, and the way in without a session. Only reads, types nothing.
 python outside_walk.py OUT ENGINE SCREEN[,SCREEN...] https://address"""
 import sys

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E501
 """The pass and fail matrix out of what the walks noted.  python matrix.py OUT TITLE [part of the notes' names]
 
 A cell says how many looks there were. FAIL: a step wasn't reached and no later walk of the same size got through it.
