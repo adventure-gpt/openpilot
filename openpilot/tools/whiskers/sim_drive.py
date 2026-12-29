@@ -320,10 +320,11 @@ def main() -> int:
                                            -2.5 < result["hardest_after_stop_began"] < -0.5 and result["alerts"][-1][1].startswith("Stopped"))
   stop_warnings = [text for _, text in result["alerts"]].count("Stop Sign Ahead")
   told = told and stop_warnings == (name == "map_stop")
+  if name == "narrow":
+    told = told and (end.get("line_gap_min_m") or 0.0) > 0.2
   if name == "map_curve":
     braked = result["map_curve"]["frames"] > 20 and result["map_curve"]["hardest"] >= -1.6 and end.get("speed_min", 99.) < 21.
-  between = name != "narrow" or (end.get("line_gap_min_m") or 0.0) > 0.2
-  ok = (braked and told and answered and between and
+  ok = (braked and told and answered and
         result["engaged_after_s"] is not None and result["engaged_share"] > 0.95 and set(result["dm_messages_by_alert_level"]) == {"none"} and
         end.get("reason") in (("timeout", "collision") if name in EMERGENCIES else ("timeout",)) and
         abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0 and not panda.get("blocked") and not panda.get("relay_malfunction"))
