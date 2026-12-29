@@ -167,7 +167,7 @@ class TestPhone(PageCase):
       for place in ("", "#/branches", "#/tests", "#/plans", f"#/sessions/session/claude%3A{ASKS}", "account"):
         with self.subTest(width=width, place=place):
           self.page.goto(self.url + place)
-          there = "#who:not(:empty)" if place == "account" else "#chat article" if "session/" in place else "#list > *:not(.skeleton):not(.chips)"
+          there = "#who:not(:empty)" if place == "account" else "#chat article" if "session/" in place else ".check a" if place == "#/tests" else "#list > *:not(.skeleton):not(.chips)"
           self.page.wait_for_selector(there)
           self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth"))
           self.assertEqual(self.page.evaluate(SMALL), [])
