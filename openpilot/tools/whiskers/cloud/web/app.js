@@ -10,47 +10,10 @@ const KINDS = {  // everything that researchd marks
 };
 const FILES = {qcamera: "Road video, small", qlog: "Short log", rlog: "Full log", fcamera: "Road video, full size", ecamera: "Wide road video",
   dcamera: "Cabin video", record: "Drive record", report: "Drive report"};
-const ICONS = {
-  play: "M8 5v14l11-7z", pause: "M8 5v14M16 5v14", back: "M15 5l-7 7 7 7", search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",
-  star: "M12 4l2.5 5.100 5.500.800-4 3.900 1 5.600-5-2.700-5 2.700 1-5.600-4-3.900 5.500-.800z", trash: "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13",
-  down: "M12 4v11M7 11l5 5 5-5M5 20h14", rewind: "M4 5v5h5M4.600 10A8 8 0 1 1 4 13", forward: "M20 5v5h-5M19.400 10A8 8 0 1 0 20 13",
-  refresh: "M20 5v5h-5M19.400 10A8 8 0 1 0 20 13", full: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
-  sound: "M4 10v4h3l5 4V6L7 10zM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11", mute: "M4 10v4h3l5 4V6L7 10zM16 10l4 4M20 10l-4 4",
-  grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", list: "M4 6h16M4 12h16M4 18h16", next: "M9 5l7 7-7 7",
-  single: "M3 6h18v12H3z", pip: "M3 5h18v14H3zM13 12h6v5h-6z", side: "M3 6h8v12H3zM13 6h8v12h-8z", edit: "M5 19h4L19 9l-4-4L5 15z", check: "M5 12l5 5 9-10", undo: "M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-3",
-  pc: "M3 5h18v11H3zM9 20h6M12 16v4",
-  keys: "M3 6h18v12H3zM7 10v0M11 10v0M15 10v0M18 14v0M6 14v0M9 14h6",
-  key: "M15 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM3 20c.700-3.400 3.800-5.500 8-5.500M18 12.500a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5zM18 17.500V22M18 20h2",
-};
-const SVG = new Set(["svg", "path", "polyline", "circle", "defs", "linearGradient", "stop"]);
-
-const there = (c) => c !== null && c !== undefined && c !== false;
-
-function el(tag, attributes, ...children) {
-  const node = SVG.has(tag) ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
-  for (const [name, value] of Object.entries(attributes || {})) {
-    if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
-    else if (there(value)) node.setAttribute(name, value);
-  }
-  node.append(...children.flat(3).filter(there));
-  return node;
-}
-
-// el() leaves out what isn't there, but the browser's own replaceChildren would write "null"
-const fill = (node, ...children) => node.replaceChildren(...children.flat(3).filter(there));
 const show = (...children) => fill(page, children);
-const icon = (name) => el("svg", {class: "icon i-" + name, viewBox: "0 0 24 24", "aria-hidden": "true"}, el("path", {d: ICONS[name]}));
 
 // *** words and numbers ***
 
-const pad = (n) => String(n).padStart(2, "0");
-const clock = (s) => (s >= 3600 ? Math.floor(s / 3600) + ":" + pad(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ":" + pad(Math.floor(s % 60));
-const long = (s) => {
-  const m = Math.round(s / 60);
-  return s < 59.5 ? Math.round(s) + " sec" : m < 60 ? m + " min" : Math.floor(m / 60) + " h " + m % 60 + " min";
-};
-const bytes = (n) => n >= 1e12 ? (n / 1e12).toFixed(1) + " TB" : n >= 1e9 ? (n / 1e9).toFixed(n % 1e9 ? 1 : 0) + " GB" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + " MB" : Math.ceil(n / 1e3) + " kB";
-const count = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
 const local = (t, how) => new Date(t * 1000).toLocaleString(undefined, how);
 const named = (d) => d.time ? dated(d.time) : d.added ? "Added " + dated(d.added) : "Unknown date";  // the 3X hadn't got the time yet
 const dated = (t) => t ? local(t, {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}) : "Unknown date";
@@ -101,33 +64,16 @@ function connection(is) {
   notice();
 }
 
-async function reach(path, options) {
+async function reach(path, options, patience) {
   let result;
   try {
-    result = await ask(path, options);
+    result = await ask(path, options, patience);
   } catch (error) {
     connection(false);
     throw error;
   }
   connection(true);
   return result.status === 401 && session.public !== false ? signIn() : result;
-}
-
-// pc: the archive's PC can't answer, and why, in the server's words. preparing: it can in a moment
-const refusal = (status, answer) => Object.assign(new Error(answer.pc ? answer.error : status === 404 ? "That isn't here (anymore)." : "The server said " + status + "."),
-  {status, pc: answer.pc, preparing: answer.preparing, of: answer.of});
-
-// from the archive: the PC looks through a video before it can be played, and says how far it is
-async function patiently(ask_, still, say) {
-  for (;;) {
-    try {
-      return await ask_();
-    } catch (error) {
-      if (error.preparing === undefined || !still()) throw error;
-      say?.("Your PC is getting this ready: " + (error.of - error.preparing) + " of " + error.of);
-      await wait(700);
-    }
-  }
 }
 
 async function get(path) {
@@ -156,7 +102,7 @@ async function post(path, body) {
     ({ok, status, answer} = await send());
   }
   if (answer.again) return signIn(true);
-  if (!ok) throw Object.assign(new Error(path.startsWith("/api/account") && answer.error || "The server said " + status + "."), {status});
+  if (!ok) throw Object.assign(new Error(path.startsWith("/api/account") && answer.error || sentence(answer) || "The server said " + status + "."), {status});
   return answer;
 }
 
@@ -232,12 +178,6 @@ function notice() {
   fill(document.getElementById("notice"), bars);
 }
 
-function toast(text) {
-  const note = el("p", {class: "toast"}, text);
-  fill(document.getElementById("toasts"), note);
-  setTimeout(() => note.remove(), 5000);
-}
-
 // a question in the page itself. Gives what was typed, true, or null
 function question({title, text, action, danger, value}) {
   return new Promise((done) => {
@@ -275,7 +215,11 @@ function shortcuts() {
 
 // a key for the page that is open, unless it is typed somewhere, belongs to the browser, or presses the button that has the focus
 document.addEventListener("keydown", (event) => {
-  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || document.querySelector("dialog[open]")) return;
+  if (event.defaultPrevented || event.altKey || document.querySelector("dialog[open]")) return;
+  if (event.ctrlKey || event.metaKey) {
+    if (!document.activeElement?.matches("input[type=text], textarea") && here.control?.(event.key.toLowerCase(), event.shiftKey)) event.preventDefault();
+    return;
+  }
   const at = document.activeElement, typing = at?.matches("input, select, textarea");
   if (typing && !(at.type === "search" && event.key === "ArrowDown")) return;
   if ((event.key === " " || event.key === "Enter") && at?.matches("a, button, summary")) return;
@@ -294,7 +238,8 @@ document.addEventListener("keydown", (event) => {
 
 // *** pages ***
 
-let here = {};  // the page that is open. refresh: ask the server again. redraw: a change of the line shows. leave: it goes. keys: what a key does there
+// the page that is open. refresh: ask the server again. redraw: a change of the line shows. leave: it goes. keys: what a key does there. control: with Ctrl
+let here = {};
 const looks = {view: "cards"};  // of the lists of drives
 try { if (localStorage.getItem("whiskers-view") === "list") looks.view = "list"; } catch (error) { /* then cards */ }
 // where drives are: on this server, and in the archive on the PC, which has the same addresses below /archive. opened: the drive that was looked at last
@@ -647,6 +592,10 @@ async function drive(alive, name, from) {
     change({drive: name, remove: true});
     location.hash = "#/";
   }}, icon("trash"), "Delete");
+  const make = p.save ? el("button", {title: "Choose a part of this drive, its cameras and its sound, and send a link", onclick: () => {
+    if (gone) return toast(gone.message);
+    location.hash = "#/edit/" + (inArchive ? "archive" : "cloud") + "/" + name + (p.position > 0.5 ? "?at=" + p.position.toFixed(1) : "");
+  }}, icon("link"), "Share") : null;
   const undo = el("div", {}), title = el("h1", {}), edit = el("button", {class: "tool", "aria-label": "Name and note", title: "Name and note", onclick: async () => {
     const said = await about_(d);
     if (!said) return;
@@ -662,7 +611,7 @@ async function drive(alive, name, from) {
   }}, icon("edit"));
   const moment = el("p", {class: "soft"}), note = el("p", {class: "note"});
   const naming = () => {
-    title.textContent = d.title || (d.time ? day(d.time) : "Added " + day(d.added));
+    title.textContent = title.title = d.title || (d.time ? day(d.time) : "Added " + day(d.added));
     moment.textContent = d.title ? named(d) : hour(d.time || d.added);
     note.textContent = d.note || "";
     note.hidden = !d.note;
@@ -711,7 +660,7 @@ async function drive(alive, name, from) {
     undo,
     el("div", {class: "crumbs"}, el("a", {class: "back", href: from.page}, icon("back"), from.all), beside, el("div", {class: "heading"}, el("div", {}, title, moment), edit)),
     el("div", {class: "columns"},
-      el("div", {}, p.box, el("div", {class: "actions"}, inArchive ? [p.save, elsewhere] : [keep, p.save, remove]), note,
+      el("div", {}, p.box, el("div", {class: "actions"}, inArchive ? [make, p.save, elsewhere] : [keep, make, p.save, remove]), note,
         el("div", {class: "tiles"}, driven.meters > 0 ? tile(distance(driven.meters), "driven") : null, tile(long(d.seconds), "long"),
           by === null ? null : tile(by + "%", "by WhiskersPilot", meter(by / 100, by + "%")), Number.isFinite(driven.stops) ? tile(driven.stops, driven.stops === 1 ? "stop" : "stops") : null),
         map),
@@ -740,6 +689,7 @@ function happened(e) {
   const what = {originals: "full-size videos", uncopied: "full-size videos", hd: "HD copies", logs: "full logs"}[e.what];
   return ({arrived: "Received " + which, kept: "You keep " + which, unkept: "No longer kept: " + which, deleted: "Deleted " + which, restored: "Brought back " + which,
     pruned: "Made room: " + which + " is gone", emptied: "A deleted drive is gone for good", saved: "Saved on your PC: " + which, damaged: "A damaged file in " + which + " is asked for again",
+    shared: "Made a link" + (e.name ? " (" + e.name + ")" : "") + " to " + which, unshared: (e.why === "expired" ? "A link is over" : "Ended a link") + (e.name ? " (" + e.name + ")" : "") + " to " + which,
     cleaned: "Made room: " + bytes(e.bytes || 0) + " of " + what + " from " + which})[e.kind] || e.kind;
 }
 
@@ -761,7 +711,7 @@ async function statusPage(alive) {
   const more = async () => {
     const [storage, {events}, {drives}, well] = await Promise.all(["/api/storage", "/api/events", "/api/trash", "/api/health"].map(get));
     if (!alive()) return;
-    fill(room, facts([["Small videos", storage.small], ["Originals", storage.originals], ["HD copies", storage.copies], ["Logs", storage.logs], ["Recently deleted", storage.trash], ["Of it kept", storage.kept]]
+    fill(room, facts([["Small videos", storage.small], ["Originals", storage.originals], ["HD copies", storage.copies], ["Logs", storage.logs], ["Recently deleted", storage.trash], ["Behind links", storage.shares], ["Of it kept", storage.kept]]
       .filter(([, n]) => n).map(([name, n]) => [name, bytes(n)])));
     fill(doings, el("h2", {}, "Activity"), events.length ? el("ul", {class: "events"}, events.slice(0, 40).map((e) => el("li", {}, el("span", {}, happened(e)), el("small", {class: "muted"}, dated(e.at))))) :
       el("p", {class: "muted"}, "Nothing yet."));
@@ -921,13 +871,19 @@ async function account(alive) {
   ahead();
 }
 
+// *** links and formats (links.js, formats.js, editor.js) ***
+
+const sharePage = (alive, what, one, two, query) => what === "links" ? linksPage(alive) : what === "formats" ? one ? formatPage(alive, one, query) : formatsPage(alive) :
+  two ? editorPage(alive, one, two, query) : choosePage(alive, one || "cloud");
+
 // *** getting around ***
 
 let turn = 0, address = null;
 
 async function route() {
   const mine = ++turn, alive = () => mine === turn, match = location.hash.match(/^#\/(drive|archive)\/([\w-]+)$/);
-  const name = location.hash === "#/status" ? "status" : location.hash === "#/account" && session.public ? "account" : /^#\/archive(\/|$)/.test(location.hash) ? "archive" : "drives";
+  const [path, query] = location.hash.split("?"), sharing = path.match(/^#\/(links|formats|edit)(?:\/([\w-]+))?(?:\/([\w-]+))?$/);
+  const name = path === "#/status" ? "status" : path === "#/account" && session.public ? "account" : /^#\/archive(\/|$)/.test(path) ? "archive" : sharing ? "share" : "drives";
   here.leave?.();
   here = {};
   copyFrom = null;
@@ -941,7 +897,8 @@ async function route() {
   window.scrollTo(0, 0);
   setTimeout(() => { if (alive() && place) window.scrollTo(0, place); }, 0);  // what is in memory is drawn by then
   try {
-    await (match ? drive(alive, match[2], match[1] === "archive" ? ARCHIVE : CLOUD) : {status: statusPage, account, archive, drives: (alive_) => home(alive_)}[name](alive));
+    await (match ? drive(alive, match[2], match[1] === "archive" ? ARCHIVE : CLOUD) : sharing ? sharePage(alive, ...sharing.slice(1), query) :
+      {status: statusPage, account, archive, drives: (alive_) => home(alive_)}[name](alive));
   } catch (error) {
     if (alive()) lost(error.message || "Something went wrong.", error instanceof Offline);
   }

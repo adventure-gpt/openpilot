@@ -1,5 +1,5 @@
 "use strict";
-// A drive as one video: every camera that recorded it, in step on one line. app.js has the words, the icons and el().
+// A drive as one video: every camera that recorded it, in step on one line. feed.js plays each of them, kit.js has the icons and el().
 //
 // The server cuts the minutes into pieces of six seconds on one timeline (media.py). Apple's browsers play those as HLS by themselves. For the others the
 // pieces are fetched here, ahead of time, and put into a MediaSource. A browser that can do neither gets one MP4 of the whole drive.
@@ -9,295 +9,11 @@ const VIEWS = {road: "Road", wide: "Wide", cabin: "Cabin"};
 const FULL = {road: "fcamera.hevc", wide: "ecamera.hevc", cabin: "dcamera.hevc"};
 const LAYOUTS = {single: ["One camera", "single"], pip: ["Small beside large", "pip"], side: ["Side by side", "side"], grid: ["Grid", "grid"]};
 const QUALITY = {auto: "Auto", sd: "Data saver", hd: "HD", original: "Original"};
-const APPLE = /^Apple/.test(navigator.vendor || "") && Boolean(document.createElement("video").canPlayType("application/vnd.apple.mpegurl"));
-const Source = window.MediaSource || window.ManagedMediaSource;
-const HEVC = APPLE || Boolean(Source?.isTypeSupported('video/mp4; codecs="hvc1.1.6.L150.B0,mp4a.40.2"'));  // the originals
-const net = {rate: 0};  // bits a second, as measured with the pieces
 const chosenLooks = {layout: "single", views: ["road"], quality: "auto", muted: true};
 try { Object.assign(chosenLooks, JSON.parse(localStorage.getItem("whiskers-player") || "{}")); } catch (error) { /* then as it comes */ }
 
 function rememberLooks() {
   try { localStorage.setItem("whiskers-player", JSON.stringify(chosenLooks)); } catch (error) { /* then only while it is open */ }
-}
-
-const mime = (header, sound) => 'video/mp4; codecs="' + [header.codec, sound].filter(Boolean).join(",") + '"';
-
-// one camera: a video element, and what feeds it
-class Feed {
-  constructor(drive, view, say, root) {
-    this.drive = drive;
-    this.root = root;  // nothing, or /archive for what is on the PC
-    this.view = view;
-    this.say = say;  // (feed, "ready", "busy", "calm", "failed", "gone" or "changed", why)
-    this.base = root + "/play/" + drive + "/";
-    this.video = el("video", {playsinline: "", preload: "auto", tabindex: "-1", disableremoteplayback: APPLE ? null : ""});
-    this.video.muted = true;
-    this.minutes = [];
-    this.streams = {};
-    this.turn = 0;
-    this.tries = 0;
-    this.wanted = null;
-    this.synced = 0;
-    this.lag = 0.15;
-    const v = this.video;
-    // an iPhone gets no pictures before somebody taps Play, so until then there is nothing to wait for
-    const ready = () => APPLE && !this.playing && !this.shown && v.readyState > 0;
-    for (const event of ["waiting", "seeking"]) v.addEventListener(event, () => this.say(this, ready() ? "calm" : "busy"));
-    for (const event of ["playing", "canplay", "seeked", "loadeddata"]) v.addEventListener(event, () => { this.shown = true; this.tries = 0; this.say(this, "calm"); });
-    v.addEventListener("loadedmetadata", () => { if (ready()) this.say(this, "calm"); });
-    for (const event of ["seeking", "timeupdate", "waiting"]) v.addEventListener(event, () => this.pump?.());
-    v.addEventListener("error", () => { if (v.getAttribute("src")) this.broken(); });
-  }
-
-  inside(s, strict) {
-    let near = null;
-    for (const [, begin, at, length] of this.minutes) {
-      if (s < begin - 0.01) return strict ? null : at;
-      if (s < begin + length) return at + Math.max(0, s - begin);
-      near = at + length - 0.06;
-    }
-    return strict ? null : near;
-  }
-
-  outside(t) {
-    let found = 0;
-    for (const [, begin, at, length] of this.minutes) {
-      if (t < at) break;
-      found = begin + Math.min(length, t - at);
-    }
-    return found;
-  }
-
-  get position() { return this.wanted ?? this.outside(this.video.currentTime); }
-
-  manifest(quality, still, say) {
-    const mine = this.turn;
-    return patiently(async () => {
-      const {ok, status, answer} = await reach(this.base + this.view + "/" + quality + ".json");
-      if (!ok) throw refusal(status, answer);
-      return answer;
-    }, still || (() => mine === this.turn), say || ((text) => { if (mine === this.turn) this.say(this, "busy", text); }));
-  }
-
-  // quality: auto, sd, hd or original. small: the picture is so small that more than "sd" can't be seen
-  async load(quality, small, at) {
-    const mine = ++this.turn;
-    this.stop(true);
-    this.quality = quality;
-    this.wanted = at;
-    this.shown = false;
-    this.say(this, "busy");
-    const names = quality === "auto" ? (small ? ["sd"] : ["sd", "hd"]) : [quality];
-    let streams;
-    try {
-      streams = await Promise.all(names.map((name) => this.manifest(name)));
-    } catch (error) {
-      if (mine === this.turn) this.say(this, "failed", error instanceof Offline ? "The video needs a connection." : error.message);
-      return;
-    }
-    if (mine !== this.turn) return;
-    this.streams = Object.fromEntries(names.map((name, i) => [name, streams[i]]));
-    const first = streams.find((s) => s.pieces.length);
-    this.minutes = first ? first.minutes : [];
-    if (!first) return this.say(this, "gone");
-    this.say(this, "ready");
-    const playable = Source && streams.every((s) => s.headers.every((h) => Source.isTypeSupported(mime(h, s.sound))));
-    if (APPLE && this.tries < 3) this.native(names.length > 1 ? "master" : names[0]);
-    else if (playable && !APPLE) this.engine();
-    else this.whole(names[names.length - 1]);
-    if (this.playing) this.video.play().catch(() => {});
-  }
-
-  settle() {  // where it should be, once the browser knows how long the video is
-    const v = this.video, mine = this.turn;
-    v.addEventListener("loadedmetadata", () => {
-      if (mine !== this.turn) return;
-      const to = this.inside(this.wanted ?? 0);
-      if (to) v.currentTime = to;
-      this.wanted = null;
-      v.playbackRate = v.defaultPlaybackRate;
-    }, {once: true});
-  }
-
-  native(name) {
-    this.settle();
-    this.video.src = this.base + this.view + "/" + name + ".m3u8";
-  }
-
-  whole(name) {
-    this.settle();
-    this.video.src = this.root + "/save/" + this.drive + ".mp4?view=" + this.view + "&quality=" + name;
-  }
-
-  engine() {
-    const media = new Source(), v = this.video, mine = this.turn, alive = () => mine === this.turn;
-    const all = Object.entries(this.streams), first = all[0][1], sound = first.sound;
-    let buffer = null, header = null, going = null, timer = null, spare = 1, failures = 0, taken = {}, ended = false;
-    this.settle();
-    v.src = URL.createObjectURL(media);
-    const url = v.src;
-
-    const idle = () => new Promise((done) => buffer.updating ? buffer.addEventListener("updateend", done, {once: true}) : done());
-    const until = (t) => {
-      for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= t + 0.12 && t < v.buffered.end(i) + 0.02) return v.buffered.end(i);
-      return t;
-    };
-    const place = () => this.wanted === null ? v.currentTime : this.inside(this.wanted) || 0;
-    const pick = () => {
-      if (all.length < 2 || !all[1][1].pieces.length) return all[0];
-      const [low, high] = all, ahead = until(place()) - place();
-      return net.rate > high[1].bitrate * (ahead > 15 ? 1.3 : 2) ? high : low;
-    };
-    const room = async (t) => {  // what was seen half a minute ago goes
-      await idle();
-      if (v.buffered.length && v.buffered.start(0) < t - 40) { buffer.remove(0, t - 30); await idle(); }
-    };
-
-    async function append(data) {
-      for (let i = 0; ; i++) {
-        await idle();
-        try {
-          buffer.appendBuffer(data);
-          return await idle();
-        } catch (error) {
-          if (error.name !== "QuotaExceededError" || i > 3) throw error;
-          spare = Math.max(0.2, spare / 2);
-          const t = v.currentTime;
-          if (v.buffered.length && v.buffered.start(0) < t - 5) buffer.remove(0, t - 5);
-          else if (v.buffered.length && v.buffered.end(v.buffered.length - 1) > t + 15) buffer.remove(t + 15, Infinity);
-          else await wait(1000);
-        }
-      }
-    }
-
-    const load = async (path, stop) => {
-      const response = await fetch(this.base + path, {signal: stop.signal});
-      if (response.status === 401) return signIn();
-      if (!response.ok) throw Object.assign(new Error("The server said " + response.status + "."), {status: response.status});
-      return response.arrayBuffer();
-    };
-
-    this.pump = async () => {
-      if (!alive() || !buffer || media.readyState === "closed") return;
-      const t = place();
-      if (going) {
-        if (t >= going.from - 1 && t <= going.to + 90 || until(t) > t + 1) return;
-        going.stop.abort();  // somebody jumped elsewhere: what is under way is of no use
-        return;
-      }
-      const [name, stream] = pick(), limit = spare * Math.min(this.ahead || 60, 4.5e8 / Math.max(1, stream.bitrate));
-      let from = until(t);
-      const here_ = stream.pieces.findLast?.((p) => p[0] <= t + 0.01);
-      if (v.paused && here_ && name === "hd" && taken[Math.round(here_[0])] === "sd" && t - here_[0] < 5.9) from = t;  // nobody has seen it yet: take the better one
-      if (from - t >= limit) return;
-      // where this camera has nothing more, its last piece opens the video: a video that ends before it began is broken for good
-      const piece = stream.pieces.find((p) => p[0] + p[1] > from + 0.06) || (header === null ? stream.pieces[stream.pieces.length - 1] : null);
-      if (!piece) {
-        if (!ended && media.readyState === "open" && !buffer.updating) { ended = true; try { media.endOfStream(); } catch (error) { /* it is being filled again */ } }
-        return;
-      }
-      ended = false;
-      const stop = new AbortController(), began = performance.now();
-      going = {from: piece[0], to: piece[0] + piece[1], stop};
-      timer = setTimeout(() => stop.abort(), 30000);
-      let next = 0;
-      try {
-        const kind = stream.headers[piece[3]], wantedHeader = name + kind.url;
-        const [head, data] = await Promise.all([header === wantedHeader ? null : load(kind.url, stop), load(piece[2], stop)]);
-        const seconds = (performance.now() - began) / 1000, rate = 8 * data.byteLength / Math.max(0.01, seconds);
-        net.rate = net.rate ? 0.6 * net.rate + 0.4 * rate : rate;
-        if (!alive() || media.readyState === "closed") return;
-        await room(v.currentTime);
-        if (head) {
-          if (buffer.changeType) buffer.changeType(mime(kind, sound));
-          await append(head);
-          header = wantedHeader;
-        }
-        await append(data);
-        taken[Math.round(piece[0])] = name;
-        failures = 0;
-        if (!alive()) return;
-        if (this.stuck) { this.stuck = false; this.say(this, "calm"); }
-      } catch (error) {
-        if (!alive()) return;
-        if (error.status === 404) return this.say(this, "changed");  // its room was needed meanwhile: ask what there is now
-        if (error.name === "InvalidStateError") return;  // the video itself failed, and says so
-        if (error.name !== "AbortError" || until(place()) - place() < 1) failures++;
-        if (failures > 2 && until(place()) - place() < 0.5) {
-          this.stuck = true;
-          this.say(this, "busy", this.root ? "Waiting for your PC" : "Waiting for the connection");
-        }
-        next = Math.min(8000, 300 * 2 ** failures);
-      } finally {
-        clearTimeout(timer);
-        going = null;
-        if (alive()) setTimeout(() => this.pump?.(), next);
-      }
-    };
-
-    media.addEventListener("sourceopen", async () => {
-      URL.revokeObjectURL(url);
-      if (!alive() || buffer) return;
-      try {
-        media.duration = first.seconds;
-        buffer = media.addSourceBuffer(mime(first.headers[0], sound));
-        this.pump();
-      } catch (error) {
-        this.whole(all[0][0]);
-      }
-    });
-    this.end = () => { going?.stop.abort(); clearTimeout(timer); };
-  }
-
-  broken() {
-    const at = this.position;
-    this.tries++;
-    if (this.tries > 5) return this.say(this, "failed", connected ? "The video can't be played right now." : "The video needs a connection.");
-    const mine = this.turn;
-    setTimeout(() => { if (mine === this.turn) this.load(this.tries > 1 && this.quality === "original" ? "hd" : this.quality, this.small, at); }, 400 * this.tries);
-  }
-
-  seek(s) {
-    const to = this.inside(s);
-    if (to === null) return;
-    if (this.video.readyState < 1 || this.wanted !== null) { this.wanted = s; this.pump?.(); }
-    else this.video.currentTime = to;
-  }
-
-  // stays with the one that leads: a little faster or slower, and a jump if it is far off
-  follow(s, playing, rate) {
-    const v = this.video, to = this.inside(s, true);
-    this.playing = playing && to !== null;
-    if (to === null || this.wanted !== null || v.readyState < 1) { if (to === null && !v.paused) v.pause(); else if (this.wanted !== null) this.wanted = s; return; }
-    const off = to - v.currentTime;
-    if (!playing) {
-      if (!v.paused) v.pause();
-      if (Math.abs(off) > 0.03 && !v.seeking) v.currentTime = to;
-      return;
-    }
-    if (v.paused) v.play().catch(() => {});
-    if (v.seeking) return;
-    if (this.jumped && v.readyState > 2) { this.lag = Math.min(1.5, Math.max(0, this.lag + 0.7 * off / rate)); this.jumped = false; }
-    if (Math.abs(off) > 0.4) {
-      if (performance.now() - this.synced < 1500) return;
-      this.synced = performance.now();
-      this.jumped = true;
-      v.currentTime = Math.min(to + this.lag * rate, v.duration || Infinity);
-    } else {
-      const wanted = Math.abs(off) < 0.025 ? rate : rate * (1 + Math.max(-0.12, Math.min(0.12, off * 0.6)));
-      if (Math.abs(v.playbackRate - wanted) > 0.004) v.playbackRate = wanted;
-    }
-  }
-
-  stop(quiet) {
-    this.end?.();
-    this.end = this.pump = null;
-    if (!quiet) { this.turn++; this.playing = false; }
-    if (!this.video.getAttribute("src")) return;
-    this.video.pause();
-    this.video.removeAttribute("src");
-    this.video.load();
-  }
 }
 
 function player(d) {
@@ -311,6 +27,8 @@ function player(d) {
   looks.views = looks.views.filter((v) => cameras.includes(v));
   if (!looks.views.length) looks.views = cameras.slice(0, 1);
   const feeds = new Map(), tiles = new Map();
+  let saved = [];  // the video formats
+  const asked_ = formatList().then((answer) => { saved = answer.formats; }).catch(() => {});
   let lead = null, position = 0, dragging = false, rows = [], rate = 1, story = null, wants = false, lock = null, follower = null, told = -1, retold = 0, left = false;
 
   const tool = (name, label, act) => el("button", {class: "tool", "aria-label": label, title: label, onclick: act}, icon(name));
@@ -340,7 +58,11 @@ function player(d) {
 
   // *** which cameras, and how ***
 
-  const shown = () => looks.layout === "single" ? looks.views.slice(0, 1) : looks.views;
+  // or in one of the video formats: then the server puts the cameras together, and it is a single video here
+  const mine = () => /^format:/.test(looks.quality) && saved.find((f) => "format:" + f.id === looks.quality) || null;
+  const shown = () => mine() ? [looks.quality] : looks.layout === "single" ? looks.views.slice(0, 1) : looks.views;
+  const called = (view) => VIEWS[view] || saved.find((f) => "format:" + f.id === view)?.name || "Format";
+  const plain = () => { if (mine()) looks.quality = chosenLooks.quality = "auto"; };  // choosing cameras by hand leaves the format
   const quality = el("select", {"aria-label": "Quality", title: "Quality", onchange: () => {
     looks.quality = chosenLooks.quality = quality.value;
     rememberLooks();
@@ -359,6 +81,7 @@ function player(d) {
   }
 
   function arrange(layout) {
+    plain();
     looks.layout = layout;
     if (layout !== "single" && looks.views.length < 2) looks.views = [...looks.views, ...cameras.filter((v) => !looks.views.includes(v))];
     keepLooks();
@@ -366,7 +89,8 @@ function player(d) {
   }
 
   function pick(view) {
-    if (looks.layout === "single") looks.views = [view];
+    if (mine()) { plain(); looks.views = [view]; }
+    else if (looks.layout === "single") looks.views = [view];
     else if (!looks.views.includes(view)) looks.views = [...looks.views, view];
     else if (looks.views.length > 1) looks.views = looks.views.filter((v) => v !== view);
     keepLooks();
@@ -386,14 +110,17 @@ function player(d) {
 
   function tileOf(view) {
     if (!tiles.has(view)) {
-      const feed = new Feed(d.drive, view, heard, d.base), missing = el("span", {class: "missing", hidden: ""});
+      const format = saved.find((f) => "format:" + f.id === view), missing = el("span", {class: "missing", hidden: ""});
+      const feed = format ? new CutFeed(d.base + "/cut/" + d.drive + "/" + specOf({...recipeOf(format), start: 0, end: 0, muted: []}) + "/", heard, d.base ? "Your PC is making this part" : "Making this part of the video") :
+        new Feed(d.drive, view, heard, d.base);
+      if (format) feed.view = view;
       feeds.set(view, feed);
       const v = feed.video;
-      v.poster = view === "road" ? d.base + "/thumb/" + d.drive + ".jpg" : "";
+      v.poster = view === "road" || format?.cameras[0] === "road" ? d.base + "/thumb/" + d.drive + ".jpg" : "";
       v.defaultPlaybackRate = rate;
       for (const event of ["play", "pause", "ended"]) v.addEventListener(event, () => { if (feed === lead) playing(event); });
       v.addEventListener("timeupdate", () => { if (feed === lead && !dragging && !v.seeking && v.readyState > 1 && feed.wanted === null) place(feed.position); });
-      const name = el("button", {class: "name", onclick: (event) => { event.stopPropagation(); if (looks.layout !== "single") front(view); }}, el("span", {}, VIEWS[view]));
+      const name = el("button", {class: "name", onclick: (event) => { event.stopPropagation(); if (looks.layout !== "single") front(view); }}, el("span", {}, called(view)));
       const tile = el("div", {class: "tile-view", "data-view": view}, v, missing, name);
       tile.addEventListener("click", () => { if (looks.layout === "pip" && feed !== lead) front(view); else toggle(); });
       tile.addEventListener("dblclick", () => { if (looks.layout === "grid" || looks.layout === "side") { looks.views = [view, ...looks.views.filter((o) => o !== view)]; arrange("single"); } else full.click(); });
@@ -411,17 +138,25 @@ function player(d) {
       tiles.get(view).tile.remove();
     }
     stage.dataset.layout = views.length > 1 ? looks.layout : "single";
+    const format = mine();
+    stage.style.aspectRatio = format ? format.width + " / " + format.height : "";
     stage.dataset.count = views.length;
     views.forEach((view, i) => {
       const {tile, name} = tileOf(view);
       if (screen.children[i] !== tile) screen.insertBefore(tile, screen.children[i] || null);
       tile.classList.toggle("lead", i === 0);
-      name.title = i ? "Make it the large one" : VIEWS[view];
+      name.title = i ? "Make it the large one" : called(view);
     });
     lead = feeds.get(views[0]) || null;
     const wide = screen.clientWidth * Math.min(2, window.devicePixelRatio || 1);
     views.forEach((view, i) => {
       const feed = feeds.get(view), size = small ? wide / 2 : i ? wide / 3 : wide;
+      if (format) {
+        if (feed.loaded === view) return;
+        feed.loaded = view;
+        feed.playing = wants;
+        return feed.load("cut", false, feed.minutes.length && feed.video.getAttribute("src") ? feed.position : at);
+      }
       const there_ = d.views[view];
       let own = looks.quality === "original" && !(there_.original > 0) ? "auto" : looks.quality;
       if (own === "auto" && HEVC && view !== "road" && there_.original > there_.hd) own = "original";  // its copies aren't made yet
@@ -447,17 +182,19 @@ function player(d) {
   }
 
   function choices() {
-    fill(chips, Object.entries(VIEWS).map(([view, name]) => el("button", {class: "chip", "aria-pressed": String(shown().includes(view)), disabled: cameras.includes(view) ? null : "",
+    const format = mine(), views = format ? format.cameras : shown();
+    fill(chips, Object.entries(VIEWS).map(([view, name]) => el("button", {class: "chip", "aria-pressed": String(views.includes(view)), disabled: cameras.includes(view) ? null : "",
       title: cameras.includes(view) ? name + " camera" : name + " camera: " + reason(view), onclick: () => pick(view)}, name)));
     for (const button of layouts.children) {
-      button.setAttribute("aria-pressed", String(button.dataset.layout === looks.layout));
+      button.setAttribute("aria-pressed", String(button.dataset.layout === (format ? format.layout : looks.layout)));
       button.disabled = cameras.length < 2 && button.dataset.layout !== "single";
     }
     layouts.hidden = cameras.length < 2;
-    const best = shown().some((v) => d.views[v].original > 0), hd = shown().some((v) => d.views[v].hd > 0);
+    const best = views.some((v) => d.views[v]?.original > 0), hd = views.some((v) => d.views[v]?.hd > 0);
+    const able = saved.filter((f) => f.cameras.some((c) => cameras.includes(c)));
     fill(quality, Object.entries(QUALITY).map(([key, name]) => el("option", {value: key, disabled: key === "original" && !best || key === "hd" && !hd ? "" : null,
-      selected: key === looks.quality ? "" : null}, name)));
-    quality.value = looks.quality;
+      selected: key === looks.quality ? "" : null}, name)), able.length ? el("optgroup", {label: "Your formats"}, able.map((f) => el("option", {value: "format:" + f.id, disabled: f.codec === "hevc" && !HEVC ? "" : null}, f.name))) : null);
+    quality.value = mine() ? looks.quality : QUALITY[looks.quality] ? looks.quality : "auto";
   }
 
   function hear() {
@@ -480,7 +217,7 @@ function player(d) {
         return feed.load("auto", feed.small, position);
       }
       tile.classList.remove("busy");
-      missing.textContent = VIEWS[feed.view] + ": " + reason(feed.view);
+      missing.textContent = VIEWS[feed.view] ? VIEWS[feed.view] + ": " + reason(feed.view) : "None of this format's cameras has video here";
       missing.hidden = false;
       if (feed === lead) stage.classList.remove("busy");
     } else if (what === "ready") {
@@ -672,16 +409,21 @@ function player(d) {
 
   function clip() {
     if (!lead || document.querySelector("dialog[open]")) return;
-    const best = d.views[lead.view], length = el("select", {id: "clip-length"}, [[15, "15 seconds"], [30, "30 seconds"], [60, "1 minute"], [180, "3 minutes"], [0, "The whole drive"]].map(([s, name]) =>
+    const format = mine(), camera = format ? format.cameras.find((c) => cameras.includes(c)) || cameras[0] : lead.view;
+    const best = d.views[camera], length = el("select", {id: "clip-length"}, [[15, "15 seconds"], [30, "30 seconds"], [60, "1 minute"], [180, "3 minutes"], [0, "The whole drive"]].map(([s, name]) =>
       el("option", {value: s, selected: s === 30 ? "" : null}, name)));
     const size = el("select", {id: "clip-quality"}, [["sd", "Small"], best.hd ? ["hd", "HD"] : null, best.original ? ["original", "Original (HEVC)"] : null].filter(Boolean).map(([key, name]) =>
-      el("option", {value: key, selected: key === "hd" ? "" : null}, name)));
-    const save = el("a", {class: "button main", download: ""}, icon("down"), "Save"), at = position, note = el("p", {class: "soft"}), feed = lead;
+      el("option", {value: key, selected: key === (format ? "" : "hd") ? "" : null}, name)), saved.length ? el("optgroup", {label: "Your formats"}, saved.map((f) =>
+      el("option", {value: "format:" + f.id, selected: f === format ? "" : null}, f.name))) : null);
+    const save = el("a", {class: "button main", download: ""}, icon("down"), "Save"), at = position, note = el("p", {class: "soft"}), feed = format ? new Feed(d.drive, camera, () => {}, d.base) : lead;
     let asked = 0;
     const update = () => {
       const s = Number(length.value), from = Math.max(0, at - s / 2), to = Math.min(total, from + s);
-      note.textContent = VIEWS[lead.view] + " camera, " + (s ? "from " + clock(from) + " to " + clock(to) : "all " + clock(total)) + ", as an MP4 with sound.";
-      const mine = ++asked, address = d.base + "/save/" + d.drive + ".mp4?download=1&view=" + lead.view + "&quality=" + size.value + (s ? "&from=" + from.toFixed(1) + "&to=" + to.toFixed(1) : "");
+      const as_ = saved.find((f) => "format:" + f.id === size.value);
+      note.textContent = (as_ ? as_.cameras.map((c) => VIEWS[c]).join(", ") : VIEWS[camera] + " camera") + ", " + (s ? "from " + clock(from) + " to " + clock(to) : "all " + clock(total)) + ", as an MP4" + (as_ && !as_.sound ? " without sound." : " with sound.");
+      const mine = ++asked;
+      if (as_) return making(as_, s ? from : 0, s ? to : 0, () => mine === asked && dialog.isConnected);
+      const address = d.base + "/save/" + d.drive + ".mp4?download=1&view=" + camera + "&quality=" + size.value + (s ? "&from=" + from.toFixed(1) + "&to=" + to.toFixed(1) : "");
       if (!d.base) return save.setAttribute("href", address);
       const words_ = note.textContent, still = () => mine === asked && dialog.isConnected;  // the PC may have to look through it first, and a download can't wait
       save.removeAttribute("href");
@@ -691,6 +433,21 @@ function player(d) {
         save.setAttribute("href", address);
       }).catch((error) => { if (still()) note.textContent = error.pc ? error.message : "The video needs a connection."; });
     };
+    // in a format it has to be made first
+    async function making(f, from, to, still) {
+      const words_ = note.textContent, where = d.base + "/cut/" + d.drive + "/" + specOf({...recipeOf(f), start: Math.round(from * 1000) / 1000, end: Math.round(to * 1000) / 1000, muted: []}) + "/";
+      save.removeAttribute("href");
+      try {
+        for (;;) {
+          const state = await patiently(() => get(where + "state.json?make=1"), still, (text) => { if (still()) note.textContent = words_ + " " + text + "."; });
+          if (!still()) return;
+          if (state.problem) { note.textContent = state.problem; return; }
+          note.textContent = words_ + (state.made < state.of ? " Being made: " + Math.floor(100 * state.made / state.of) + " %." : " " + bytes(state.size) + ".");
+          if (state.made === state.of) return save.setAttribute("href", where + "video.mp4?download=1");
+          await wait(700);
+        }
+      } catch (error) { if (still()) note.textContent = error instanceof Offline ? "The video needs a connection." : error.message; }
+    }
     length.addEventListener("change", update);
     size.addEventListener("change", update);
     const dialog = el("dialog", {"aria-labelledby": "clip", onclick: (event) => { if (event.target === dialog) dialog.close(); }, onclose: () => dialog.remove()}, el("div", {class: "inside form"},
@@ -723,7 +480,11 @@ function player(d) {
     document.addEventListener("keydown", leftFull);
     place(0);
     ground();
-    requestAnimationFrame(() => { if (box.isConnected) lay(); });
+    requestAnimationFrame(async () => {
+      if (/^format:/.test(looks.quality)) await Promise.race([asked_, wait(3000)]);
+      if (box.isConnected) lay();
+    });
+    asked_.then(() => { if (box.isConnected && lead) choices(); });
     patiently(() => get(d.base + "/api/story/" + d.drive), () => !left).then((answer) => {
       story = answer;
       for (const [from, to] of story.engaged) stretch(engaged, "engaged", from, to);
@@ -753,7 +514,7 @@ function player(d) {
     else return false;
     return true;
   }
-  return {box: cameras.length ? box : el("div", {class: "stage"}, el("p", {class: "without"}, "No video of this drive here")), save: cameras.length ? save : null, marks: rows, keys, feeds,
+  return {box: cameras.length ? box : el("div", {class: "stage"}, el("p", {class: "without"}, "No video of this drive here")), save: cameras.length ? save : null, marks: rows, keys, feeds, get position() { return position; },
     stop: () => {
       left = true;
       if (follower) clearInterval(follower);

@@ -38,7 +38,8 @@ CONFIG = Path.home() / ".config" / "whiskerspilot" / "cloud.json"
 ARCHIVE = CONFIG.with_name("archive-service.json")  # pipeline/archive_service.py makes it
 HERE = Path(__file__).parent
 TEXT = (".py", ".html", ".js", ".css", ".webmanifest", ".txt")
-FILES = ("server.py", "store.py", "account.py", "passkey.py", "media.py", "story.py", "desktop.py", "encode.py",
+FILES = ("server.py", "store.py", "account.py", "passkey.py", "media.py", "story.py", "desktop.py", "encode.py", "cut.py",
+         "formats.py", "shares.py",
          *sorted(p.relative_to(HERE).as_posix() for p in (HERE / "web").rglob("*") if p.is_file() and p.suffix in (*TEXT, ".png", ".webp", ".woff2")))
 NAME = "whiskers-cloud"
 USER = "whiskerscloud"
@@ -111,7 +112,7 @@ Nice=19
 CPUWeight=1
 IOSchedulingClass=idle
 CPUQuota=200%
-MemoryMax=1200M
+MemoryMax=1600M
 UMask=0077
 NoNewPrivileges=yes
 CapabilityBoundingSet=

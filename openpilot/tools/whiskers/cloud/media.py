@@ -274,44 +274,72 @@ INDEXING = threading.Lock()  # a minute of the originals is 75 MB, and is read a
 def index_raw(path: Path, hevc: bool) -> dict:
   """Where each picture starts in a file that is nothing but pictures, and how large it becomes in an MP4."""
   with INDEXING:
-    data = path.read_bytes()
-    offsets: list = []
-    sizes: list = []
-    keys: list = []
-    headers: dict = {}
-    opened, waiting = None, 0  # where what comes before the next picture began, and its size
-    starts = nal_starts(data)
-    for start, following in zip(starts, [*starts[1:], None]):
-      end = len(data) if following is None else following - 3
-      while end > start and data[end - 1] == 0:  # zeros in front of a start code belong to nobody
-        end -= 1
-      if end - start < 3:
-        continue
-      kind = data[start] >> 1 & 0x3F if hevc else data[start] & 0x1F
-      picture = kind < 32 if hevc else kind in (1, 5)
-      if opened is None and (not picture or data[start + (2 if hevc else 1)] & 0x80):  # the first part of a picture, or something that belongs to it
-        opened, waiting = start - (4 if start > 3 and data[start - 4] == 0 else 3), 0
-      if is_header(data[start:start + 1], hevc):
-        headers.setdefault(kind, data[start:end])
-      elif picture and opened is None:
-        sizes[-1:] = [sizes[-1] + 4 + end - start] if sizes else []
-      else:
-        waiting += 4 + end - start
-      if picture and opened is not None:
-        if kind == 5 if not hevc else 16 <= kind <= 21:
-          keys.append(len(offsets))
-        offsets.append(opened)
-        sizes.append(waiting)
-        opened = None
-    total = len(data)
-    del data
+    return index_bytes(path.read_bytes(), hevc)
+
+
+def index_bytes(data: bytes, hevc: bool) -> dict:
+  offsets: list = []
+  sizes: list = []
+  keys: list = []
+  headers: dict = {}
+  opened, waiting = None, 0  # where what comes before the next picture began, and its size
+  starts = nal_starts(data)
+  for start, following in zip(starts, [*starts[1:], None]):
+    end = len(data) if following is None else following - 3
+    while end > start and data[end - 1] == 0:  # zeros in front of a start code belong to nobody
+      end -= 1
+    if end - start < 3:
+      continue
+    kind = data[start] >> 1 & 0x3F if hevc else data[start] & 0x1F
+    picture = kind < 32 if hevc else kind in (1, 5)
+    if opened is None and (not picture or data[start + (2 if hevc else 1)] & 0x80):  # the first part of a picture, or something that belongs to it
+      opened, waiting = start - (4 if start > 3 and data[start - 4] == 0 else 3), 0
+    if is_header(data[start:start + 1], hevc):
+      headers.setdefault(kind, data[start:end])
+    elif picture and opened is None:
+      sizes[-1:] = [sizes[-1] + 4 + end - start] if sizes else []
+    else:
+      waiting += 4 + end - start
+    if picture and opened is not None:
+      if kind == 5 if not hevc else 16 <= kind <= 21:
+        keys.append(len(offsets))
+      offsets.append(opened)
+      sizes.append(waiting)
+      opened = None
   wanted = (32, 33, 34) if hevc else (7, 8)
   if not offsets or not keys or keys[0] or any(k not in headers for k in wanted):
     raise Bad("no video in this file")
   config = hevc_config(*(headers[k] for k in wanted)) if hevc else avc_config(*(headers[k] for k in wanted))
   width, height = (hevc_size if hevc else h264_size)(headers[33 if hevc else 7])
-  return {"codec": codec_name(config, hevc), "config": config.hex(), "width": width, "height": height, "offsets": [*offsets, total],
+  return {"codec": codec_name(config, hevc), "config": config.hex(), "width": width, "height": height, "offsets": [*offsets, len(data)],
           "sizes": sizes, "keys": keys}
+
+
+def start_codes(index: dict) -> bytes:
+  """The headers of a video as they stand in a file without a container: what a decoder needs before it can begin in the middle of one."""
+  config, found = bytes.fromhex(index["config"]), []
+  if index["codec"].startswith("hvc1"):  # as hevc_config() made it: three lists with one entry each
+    at = 23
+    while at + 5 <= len(config):
+      length = int.from_bytes(config[at + 3:at + 5], "big")
+      found.append(config[at + 5:at + 5 + length])
+      at += 5 + length
+  else:
+    length = int.from_bytes(config[6:8], "big")
+    found.append(config[8:8 + length])
+    at = 8 + length + 1
+    found.append(config[at + 2:at + 2 + int.from_bytes(config[at:at + 2], "big")])
+  return b"".join(b"\0\0\0\1" + n for n in found)
+
+
+def with_start_codes(content: bytes) -> bytes:
+  """A picture out of an MP4, as it stands in a file without a container."""
+  found, at = [], 0
+  while at + 4 <= len(content):
+    length = int.from_bytes(content[at:at + 4], "big")
+    found.append(b"\0\0\0\1" + content[at + 4:at + 4 + length])
+    at += 4 + length
+  return b"".join(found)
 
 
 # *** boxes ***
@@ -376,6 +404,27 @@ def track(number: int, scale: int, duration: int, entries: list, tables: bytes, 
 NO_TABLES = full_box(b"stts", 0, bytes(4)) + full_box(b"stsc", 0, bytes(4)) + full_box(b"stsz", 0, bytes(8)) + full_box(b"stco", 0, bytes(4))
 
 
+def boxes(data: bytes, at: int = 0, end: int | None = None) -> Iterator:
+  """(kind, where its content begins, where it ends) of each box."""
+  end = len(data) if end is None else end
+  while at + 8 <= end:
+    size, kind = struct.unpack_from(">I4s", data, at)
+    if size < 8 or at + size > end:
+      raise Bad("a damaged box")
+    yield kind, at + 8, at + size
+    at += size
+
+
+def inside(data: bytes, *path: bytes) -> tuple:
+  """Where the first box is that is found this way."""
+  at, end = 0, len(data)
+  for wanted in path:
+    at, end = next(((a, b) for kind, a, b in boxes(data, at, end) if kind == wanted), (0, -1))
+    if end < 0:
+      raise Bad("a box is missing")
+  return at, end
+
+
 def movie_header(duration: int) -> bytes:
   return full_box(b"mvhd", 0, struct.pack(">IIII", 0, 0, 1000, duration), struct.pack(">IH", 0x10000, 0x100), bytes(10), MATRIX, bytes(24),
                   struct.pack(">I", 3))
@@ -411,13 +460,32 @@ def fragment(number: int, video: list, start: int, sound: list, sound_start: int
   return moof(size, size + length) + box(b"mdat", *(c for _, _, c in video), *(c for _, c in sound))
 
 
+def fragment_of(data: bytes) -> dict:
+  """What fragment() put together, taken apart again: rows of (duration, size, keyframe) and where the sound starts. content: from where to where."""
+  found: dict = {"video": [], "sound": [], "start": 0, "sound_start": 0, "content": inside(data, b"mdat")}
+  moof = inside(data, b"moof")
+  for kind, a, b in boxes(data, *moof):
+    if kind != b"traf":
+      continue
+    parts = {k: (x, y) for k, x, y in boxes(data, a, b)}
+    which, begins = struct.unpack_from(">I", data, parts[b"tfhd"][0] + 4)[0], struct.unpack_from(">Q", data, parts[b"tfdt"][0] + 4)[0]
+    at = parts[b"trun"][0]
+    count = struct.unpack_from(">I", data, at + 4)[0]
+    if which == 1:
+      found["start"], found["video"] = begins, [(d, size, flags == KEY) for d, size, flags in struct.iter_unpack(">III", data[at + 12:at + 12 + 12 * count])]
+    else:
+      found["sound_start"], found["sound"] = begins, list(struct.iter_unpack(">II", data[at + 12:at + 12 + 8 * count]))
+  return found
+
+
 # *** a drive ***
 
 class Media:
   """What there is to play of the drives in a folder. root/drives and root/cache are store.py's."""
 
   def __init__(self, root: Path):
-    self.drives, self.cache = Path(root) / "drives", Path(root) / "cache"
+    self.root = Path(root)
+    self.drives, self.cache = self.root / "drives", self.root / "cache"
     self.lock = threading.Lock()
     self._indexes: OrderedDict = OrderedDict()
     self._minutes: OrderedDict = OrderedDict()  # taken apart, as neighboring pieces come from the same one
@@ -481,6 +549,10 @@ class Media:
       return sorted(int(p.name) for p in place.iterdir() if p.name.isdigit() and (p / name).is_file())
     except OSError:
       return []
+
+  def ready(self, drive: str, jobs: list) -> None:
+    """Called before the drive's timeline and these (drive, minute, source) are looked at. Here nothing has to be prepared. The archive on the PC may need
+    a while (archive_service.py)."""
 
   # *** the timeline ***
 
@@ -598,15 +670,18 @@ class Media:
         self._minutes.popitem(last=False)
     return found
 
-  def sound_between(self, drive: str, minute: int, asc: bytes, begin: int, end: int, at: int) -> tuple:
+  def sound_between(self, drive: str, minute: int, asc: bytes, begin: int, end: int, at: int, muted: tuple = ()) -> tuple:
     """The sound from begin to end of a minute that is at on the timeline: (duration, content) of each packet, and when the first starts, in samples.
-    Silence where there is none, or a player would wait for it."""
+    Silence where there is none, or a player would wait for it. muted: from when to when nothing may be heard, in the minute's time. A packet also holds a
+    part of the 1024 samples after its own, so that the one before a muted part goes too: what is muted must not be in the file at all."""
     rate = sound_of(asc)[0]
     small = self.playable(drive, minute, "small")
     found = []
     if small and small["asc"] == asc.hex():
       packets = self.taken_apart(drive, minute)["sound"]
-      found = [(round((at + t) * rate / CLOCK), c) for t, c in packets if begin <= max(t, 0) < end and at + t >= 0]
+      reach, quiet = 2048 * CLOCK // rate, silence(asc)
+      found = [(round((at + t) * rate / CLOCK), quiet if any(t < b and t + reach > a for a, b in muted) else c)
+               for t, c in packets if begin <= max(t, 0) < end and at + t >= 0]
     first, last = round((at + begin) * rate / CLOCK), round((at + end) * rate / CLOCK)
     lines, position = [], first
     if found and found[0][0] - first < 2048:
@@ -782,6 +857,77 @@ class Whole:
       if where + size <= start or where >= end:
         continue
       yield self.chunk(i)[max(0, start - where):end - where]
+
+
+class Joined:
+  """Pieces that exist already, as one ordinary MP4 with its table of contents in front. As Whole: size and read() are all that a browser needs."""
+
+  def __init__(self, headers: list, pieces: list, read):
+    """headers: what comes before the pieces (init). pieces: which header each has, and what fragment_of() says of it. read(i): all bytes of a piece."""
+    self.content, self.pieces = read, pieces
+    entries, sizes_ = [], []
+    sound_entry_ = rate = None
+    for header in headers:
+      for kind, a, b in boxes(header, *inside(header, b"moov")):
+        if kind != b"trak":
+          continue
+        track_ = header[a:b]
+        about = inside(track_, b"mdia", b"minf", b"stbl", b"stsd")
+        entry = track_[about[0] + 8:about[1]]
+        if entry[4:8] == b"mp4a":
+          sound_entry_, rate = entry, struct.unpack_from(">I", track_, inside(track_, b"mdia", b"mdhd")[0] + 20)[0]
+        else:
+          entries.append(entry)
+          sizes_.append(struct.unpack_from(">HH", entry, 32))
+    durations, sizes, sync, chunks, sound_durations, sound_sizes, sound_chunks = [], [], [], [], [], [], []
+    self.chunks = []
+    where, begins, before = 0, None, None
+    for which, about in pieces:
+      sync += [len(sizes) + i + 1 for i, v in enumerate(about["video"]) if v[2]]
+      durations += [v[0] for v in about["video"]]
+      sizes += [v[1] for v in about["video"]]
+      length = sum(v[1] for v in about["video"])
+      chunks.append((where, len(about["video"]), which + 1))
+      if about["sound"]:
+        if begins is None:
+          begins = about["sound_start"]
+        elif before is not None:
+          sound_durations[-1] = max(1, sound_durations[-1] + about["sound_start"] - before)
+        before = about["sound_start"] + sum(s[0] for s in about["sound"])
+        sound_chunks.append((where + length, len(about["sound"]), 1))
+        sound_durations += [s[0] for s in about["sound"]]
+        sound_sizes += [s[1] for s in about["sound"]]
+        length += sum(s[1] for s in about["sound"])
+      self.chunks.append((where, length))
+      where += length
+    if not sizes:
+      raise Bad("nothing to play there")
+    self.seconds = sum(durations) / CLOCK
+    movie, size_ = round(self.seconds * 1000), {"width": sizes_[0][0], "height": sizes_[0][1]}
+
+    def moov(shift: int) -> bytes:
+      tracks = [track(1, CLOCK, sum(durations), entries, tables(durations, sizes, chunks, shift, sync), size_, movie)]
+      if sound_sizes and sound_entry_ and rate:
+        tracks.append(track(2, rate, sum(sound_durations), [sound_entry_], tables(sound_durations, sound_sizes, sound_chunks, shift, None), None, movie,
+                            round(1000 * (begins or 0) / rate)))
+      return box(b"moov", movie_header(movie), *tracks)
+    kind = box(b"ftyp", b"isom", struct.pack(">I", 512), b"isomiso2mp41")
+    length = len(kind) + len(moov(0)) + 16
+    self.head = kind + moov(length) + struct.pack(">I", 1) + b"mdat" + struct.pack(">Q", where + 16)
+    self.size = length + where
+
+  def read(self, start: int, end: int) -> Iterator:
+    if start < len(self.head):
+      yield self.head[start:end]
+    for i, (where, size) in enumerate(self.chunks):
+      where += len(self.head)
+      if where + size <= start or where >= end:
+        continue
+      a, b = self.pieces[i][1]["content"]
+      data = self.content(i)[a:b]
+      if len(data) != size:
+        raise Bad("the file has changed")
+      yield data[max(0, start - where):end - where]
 
 
 def tables(durations: list, sizes: list, chunks: list, shift: int, sync: list | None) -> bytes:

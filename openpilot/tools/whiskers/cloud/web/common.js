@@ -50,4 +50,5 @@ async function forget() {
   try { if (window.caches) await caches.delete(DATA); } catch (error) { /* nothing was kept */ }
 }
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", {updateViaCache: "none"}).catch(() => {});
+// not for whoever only opened a link: nothing of this site stays with them
+if ("serviceWorker" in navigator && !("link" in document.documentElement.dataset)) navigator.serviceWorker.register("/sw.js", {updateViaCache: "none"}).catch(() => {});
