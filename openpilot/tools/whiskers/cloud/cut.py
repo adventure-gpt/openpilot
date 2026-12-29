@@ -320,8 +320,8 @@ class Kitchen:
       self.running += 1
       self.changed.notify_all()
 
-  def once(self, target: Path, level: int, make: Callable) -> None:
-    """Two that want the same wait for the same. Refused if it can't be made."""
+  def once(self, target: Path, level: int, make: Callable, quick: bool = False) -> None:
+    """Two that want the same wait for the same. Refused if it can't be made. quick: it is hardly any work, and doesn't wait behind what is."""
     if target.is_file():
       return
     with self.changed:
@@ -331,13 +331,16 @@ class Kitchen:
         self.changed.wait(1)
     if mine:
       try:
-        self.turn(level)
-        try:
-          if not target.is_file():
-            make()
-        finally:
-          with self.changed:
-            self.running -= 1
+        if quick:
+          make()
+        else:
+          self.turn(level)
+          try:
+            if not target.is_file():
+              make()
+          finally:
+            with self.changed:
+              self.running -= 1
       except (Failed, media.Bad, OSError, subprocess.SubprocessError) as e:
         state["problem"] = (str(e) or type(e).__name__)[-300:]
         print(f"cut: {target.parent.name}/{target.name}: {state['problem']}", file=sys.stderr, flush=True)
@@ -466,8 +469,13 @@ class Kitchen:
         self.put(target, folder, count, head, pictures["codec"] == "hevc", time.monotonic() - began, (b - a) / FPS)
       finally:
         shutil.rmtree(folder, ignore_errors=True)
-    self.once(target, level, make)
+    self.once(target, level, make, bool(pictures.get("copy")) and self.is_there(drive, pictures, minute, b))
     return target
+
+  def is_there(self, drive: str, pictures: dict, minute: int, b: int) -> bool:
+    """Whether the compressed copy has this minute, so that at most three seconds at the beginning of a part have to be made anew."""
+    index = self.media.playable(drive, minute, f"{pictures['cameras'][0]}-{copy_of(pictures)}")
+    return index is not None and index["config"] == self.head(pictures).get("config") and b <= len(index["sizes"])
 
   def take(self, drive: str, minute: int, source: str, a: int, b: int, target: Path) -> tuple:
     """The recorded pictures from the keyframe before the first one that is wanted, for ffmpeg to read. How many are too many at the front, how many are

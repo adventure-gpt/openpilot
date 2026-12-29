@@ -6,6 +6,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -457,6 +458,23 @@ class TestCopies(unittest.TestCase):
     self.assertTrue(state["measured"])
     self.played(one)
     self.assertAlmostEqual(self.cutter.whole(one).size, state["size"], delta=state["size"] / 4)
+
+  def test_what_is_only_copied_does_not_wait_for_what_is_encoded(self):
+    one, other = self.cut(**self.HD, start=50.5, end=64), self.cut(**self.PIP, start=50, end=59)
+    self.kitchen.at_once, self.kitchen.running = lambda: 1, 1  # a large piece is being made all the time
+    began = time.monotonic()
+    self.assertEqual(len(self.played(one)), 270)
+    self.assertLess(time.monotonic() - began, 8)
+    self.assertEqual((self.kitchen.running, self.kitchen.waiting), (1, []))
+    late = threading.Thread(target=self.cutter.make, args=(other, 0), daemon=True)  # and this one has to wait for its turn
+    late.start()
+    late.join(1.5)
+    self.assertTrue(late.is_alive())
+    with self.kitchen.changed:
+      self.kitchen.running = 0
+      self.kitchen.changed.notify_all()
+    late.join(30)
+    self.assertFalse(late.is_alive())
 
   def test_copies_from_another_program_are_not_mixed_with_what_is_made_here(self):
     one = self.cut(QUIET_DRIVE, **self.HD, start=1.5, end=6)
