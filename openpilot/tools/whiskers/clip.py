@@ -115,7 +115,7 @@ def join(drive: drive_files.Drive, camera: str, numbers: range, target: Path) ->
 
 def command(exe: str, inputs: list[tuple[str, str]], first: float, seconds: float, out: Path) -> list[str]:
   """inputs: (camera, file name in the working folder), the front one first. Every one starts at the same moment and at 20 pictures a second."""
-  args = [exe, "-v", "error", "-y"]
+  args = [exe, "-nostdin", "-v", "error", "-y"]  # else ffmpeg takes what is on the input for keys: q ends the clip early, c waits forever
   for _, name in inputs:
     args += ([] if name.endswith(".ts") else ["-framerate", str(FPS)]) + ["-i", name]
   chains = []
