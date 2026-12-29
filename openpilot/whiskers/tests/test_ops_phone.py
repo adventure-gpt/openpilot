@@ -15,7 +15,7 @@ from unittest import mock
 
 from openpilot.tools.whiskers.cloud import account as accounts
 from openpilot.tools.whiskers.cloud import passkey
-from openpilot.tools.whiskers.pipeline.ops import public
+from openpilot.tools.whiskers.pipeline.ops import public, server
 from openpilot.whiskers.tests.test_cloud_login import FAST
 from openpilot.whiskers.tests.test_ops_page import ASKS, BUSY, DEEP, NOW, Error, PageCase, row
 
@@ -72,6 +72,8 @@ class TestPhone(PageCase):
   def setUp(self):
     super().setUp()
     self.enterContext(mock.patch.object(accounts, "SCRYPT", FAST))
+    looks = {k: (self.web / f.name if f.parent == public.WEB else f, kind) for k, (f, kind) in public.LOOKS.items()}
+    self.enterContext(mock.patch.multiple(public, WEB=self.web, LOOKS=looks))  # the copy, which a test may change
     self.account = public.AgentsAccount(self.tmp / "account")
     (self.tmp / "account").mkdir()
     self.account.set_password(PASSWORD, NAME)
@@ -163,6 +165,27 @@ class TestPhone(PageCase):
     self.page.wait_for_selector(".row")
     self.shot("desktop")
 
+  def test_an_app_that_is_there_gets_the_new_version(self):
+    self.sign_in()
+    if self.ENGINE == "chromium":
+      self.until("!!navigator.serviceWorker.controller")
+      self.until("caches.match('/').then((kept) => !!kept)")
+    self.open(ASKS)
+    old = server.web_version()
+    (self.web / "ops.js").write_text((self.web / "ops.js").read_text(encoding="utf-8") + '\ndocument.body.dataset.fresh = "yes";\n', encoding="utf-8")
+    new = server.web_version()
+    self.assertNotEqual(old, new)
+    self.until(f"document.body.dataset.fresh === 'yes' && document.querySelector('meta[name=version]').content === '{new}'", 20)
+    self.page.wait_for_selector("#chat article")  # the conversation is still open
+    self.assertTrue(self.page.locator("#offline").is_hidden())
+    if self.ENGINE == "chromium":  # what is kept for the time without a connection is new too, and nothing old is left
+      self.until(f"caches.keys().then((all) => all.length === 1 && all[0] === 'agents-{new}')", 20)
+      self.until("caches.match('/').then((kept) => !!kept)")
+      self.stop(self.door)
+      self.page.goto(self.url)
+      self.page.wait_for_selector("#offline:has-text('It may be off')")
+      self.assertEqual(self.page.evaluate("document.body.dataset.fresh"), "yes")
+
   def test_while_the_pc_is_off(self):
     self.sign_in()
     if self.ENGINE == "chromium":  # WebKit runs no service worker behind a certificate it doesn't know
@@ -191,6 +214,7 @@ class TestHomeScreen(TestPhone):
   """What only Chromium can pretend: the island, the Home Screen, and a phone that makes passkeys."""
 
   test_signing_in_reading_and_signing_out = test_everything_fits_and_can_be_touched = test_while_the_pc_is_off = None
+  test_an_app_that_is_there_gets_the_new_version = None
 
   def test_under_the_island(self):
     chrome = self.context.new_cdp_session(self.page)
