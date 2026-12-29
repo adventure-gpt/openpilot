@@ -94,7 +94,11 @@ SIGN_LAG = 0.3           # s that the car's brakes are behind. The model sees th
 # a red light may turn green, so slowing down early pays off there. At a stop sign it only creeps: from 20 mph and 58 m away, even braking took 13 s, 6 of
 # them below 10 mph, where the driver takes 2. So while there is room to spare it brakes more lightly, and more firmly later
 SIGN_FIRM = 1.6          # m/s^2, from here on it brakes evenly...
-SIGN_LATER = 0.5         # ...and before, for each m/s^2 less than that, by this much less than evenly
+SIGN_LATER = 0.4         # ...and before, for each m/s^2 less than that, by this much less than evenly
+SIGN_BEFORE = 1.5        # m that it plans to stand before the model's place at such a sign, because the brakes answer late...
+SIGN_BEFORE_SHARE = 0.25  # ...and no more than this share of what is left, so that the last meters don't get harder
+SIGN_STEADY = 0.1        # of each new place that the model sees: from picture to picture it jumps by 1 to 2 m, and close to the line each jump was a jolt
+SIGN_END = ((0.5, 2.5), (LAST_METERS, 1.5))  # m/s, m/s^2: no more than this for the last 2 m, where the model's place is only noise. The model may ask for more
 END_SPEED = 5.0          # m/s where the road ends and the car has to turn, stop sign or not
 LIFT = 0.4               # m/s^2 before a crossing where there should be a stop sign, by the look of the roads, but the map has none
 LIFT_START = 1.2         # m/s^2, begin when stopping there would take this much
@@ -402,7 +406,10 @@ class Approach:
       self.stop_seen = self.stop_seen + 1 if stops else 0
       # the model sees the line itself, the map only knows about where it is: near it, and if the model stands there, the model's place counts
       if stops and self.stop_seen >= STOP_FRAMES:
-        self.stop_at = max(where if slowest < STOP_PLANNED or not math.isfinite(sign) else sign, 0.0)
+        place = max(where if slowest < STOP_PLANNED or not math.isfinite(sign) else sign, 0.0)
+        if self.stop_at is not None and self._at_sign(w, where):
+          place = self.stop_at + SIGN_STEADY * (place - self.stop_at)  # stop_at has moved on with the car already
+        self.stop_at = place
         self.by_sign = self.by_sign or abs(sign - where) < MAP_NEAR
       elif self.demands["sign"].active and sign < STOP_WITHIN:
         self.stop_at, self.by_sign = max(sign - SIGN_SHORT, 0.0), True
@@ -420,13 +427,17 @@ class Approach:
       return LAST_METERS
     if self.stop_at is None:
       return 0.0
-    even = w.v ** 2 / (2 * max(self.stop_at - (SIGN_LAG * w.v if self.by_sign else 0.0), 0.5))
+    at_sign = self._at_sign(w, self.stop_at)
+    before = SIGN_LAG * w.v if self.by_sign else min(SIGN_BEFORE, SIGN_BEFORE_SHARE * self.stop_at) if at_sign else 0.0
+    even = w.v ** 2 / (2 * max(self.stop_at - before, 0.5))
     # far from the line this is the same even braking as for any slowdown. The last meters are where a rolling stop is made a full one
     last = self.stop_at < 1.0 or (w.v < 2.0 and self.stop_at < LAST_DISTANCE)
     if even <= EVEN_KEEP and w.v >= 4.0:
       return 0.0
-    if self._at_sign(w, self.stop_at):
+    if at_sign:
       even = self._later(even)
+      if w.v < SIGN_END[0][-1] and not self.by_sign:
+        even = min(even, float(np.interp(w.v, *SIGN_END)))
     return min(max(even, LAST_METERS if last else 0.0), HARDEST)
 
   # *** what the planner uses ***
