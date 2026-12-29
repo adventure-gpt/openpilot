@@ -67,7 +67,7 @@ SIGN_IN_PAGES = {"/login": ("login.html", HTML), "/login.js": ("login.js", SCRIP
 SHARE_PAGE = "share.html"
 # The page of a link asks for its own files here. Under their plain names the web app's service worker would answer whoever has the app, with the files of
 # the version that the app has, and that can be an older one
-FRESH = re.compile(r"/fresh/[0-9a-f]+(/[a-z]+\.(?:js|css))")
+OWN_FILE = re.compile(r"/fresh/[0-9a-f]+(/[a-z]+\.(?:js|css))")
 COOKIE = "__Host-whiskers"  # browsers take this name only over HTTPS, for this very site
 PUBLIC_AT_ONCE = 64
 TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
@@ -381,7 +381,7 @@ class Handler(BaseHTTPRequestHandler):
         raise Refused(411, "a length is needed")
       url = urlsplit(self.path)
       path, query = unquote(url.path), {k: v[-1] for k, v in parse_qs(url.query).items()}
-      fresh = FRESH.fullmatch(path)
+      fresh = OWN_FILE.fullmatch(path)
       self.answer(method, fresh[1] if fresh else path, query)
       if 0 < self.body_left <= 1 << 16:  # nobody wanted it, but closing over an unread body can cut off the answer
         self.read_body(self.body_left)
