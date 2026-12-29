@@ -87,6 +87,8 @@ The warning counted is WhiskersPilot's own. It rarely comes early, because it is
 | Car ahead brakes at 6.7 m/s², usual limit | 31 and 31 mph | 26 and 26 mph |
 | The same, stronger | **31 and 31 mph** | 10 and 6 mph |
 
+These are of 2026-12-24. Newer ones, with the car's own camera as well, are [below](#two-sensors-trust-a-car-two-sensors-see).
+
 This is worse for camera only than the scorecard. In these drawn pictures the model judges the closing speed too low, so stronger
 braking steps in late and never asks for more than 4.5 of its 6 m/s². A drawn car isn't a real one: how good the camera is on real roads is what
 Bryan's drives have to show. A stopped car seen from far away, a stopping car, following and curves were run without points and went well.
@@ -185,6 +187,22 @@ sensor's car later, and by 58 to 97% where the two meant different cars. That is
 
 It assumes that the radar has the car the moment it comes into view. How early a real radar has it is the next section.
 
+**The same with the whole stack** (`sim_drive.py revealed`, 2026-12-29): the real driving model on drawn pictures, panda's safety code, Stronger Emergency Braking on.
+Every drive ran at 20 Hz without a late frame.
+
+| What measures the car ahead | Without the setting | With it |
+|---|---|---|
+| WhiskersPilot's camera alone | 24.7 mph | does nothing without a second sensor |
+| **The car's own camera, no hardware** | 10.2 mph | **1.8 and 4.4 mph** |
+| The radar's object reports | 10.0 and 10.6 mph | 5.6 and 4.9 mph |
+
+- In these drives the car's own camera had the stopped car only from 44 m, about as on real roads (34 to 63 m, below); the radar from 65 m.
+- Without the setting radard drops the sensor in the last 9 m, because the model thinks the car is further away, and the brakes let go. With it they hold.
+- Even with it, the stopped car is still touched. In the last meter, at walking pace, strong braking hands over to the usual planner, which brakes softly.
+- The one car that brakes at 6.7 m/s² isn't hit with radar reports, 1.7 m short with the setting and without. With the car's own camera and the setting it is hit at 10.
+- A stopped car seen from far away, a car that stops, and following: never harder than 2.3 m/s² with the setting, and nothing blocked by panda.
+- **The simulated car brakes at 6 m/s² when asked. No log shows that the real one follows more than about 4,** see [BRAKING.md](BRAKING.md). Drawn pictures aren't a road either.
+
 ## How early can the radar see a standing car?
 
 At 45 mph WhiskersPilot has to be sure of it 75 m ahead, or about 65 m with everything at its best. From public Sonatas, stops from above 18 mph behind something
@@ -228,7 +246,8 @@ out the worst cases, so the real errors are somewhat larger:
 | Something standing in the path that the car then drove past | 1 in 3.5 hours above 8 m/s. The radar's objects: 108 in 1.2 hours |
 | Below 4 m/s, something in the way that the cruise radar didn't have | 3 times in half an hour it was driven over, each for a second or less |
 
-So it says well **how a car ahead moves**, and it doesn't see a stopped car early. For stopped cars it changes little.
+So it says well **how a car ahead moves**, and it doesn't see a stopped car early. In the planner simulation it changes little for stopped cars. In the whole stack
+it did more, because there WhiskersPilot's own camera judges the closing speed badly: [the numbers](#two-sensors-trust-a-car-two-sensors-see).
 
 **Where it is worse.** Its speed is 0.3 s late. In the simulation, with the usual braking limit, behind a car that brakes harder than WhiskersPilot can, the collision is
 faster with it: 17 instead of 15 mph behind one that stops at 5 m/s² from 45 mph, 41 instead of 37 behind one that brakes at 8 m/s² from 65 mph. **With Stronger
