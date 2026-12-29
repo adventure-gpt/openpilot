@@ -134,9 +134,11 @@ Measured with the real driving model on the recorded video, the car driving at i
 - **The light is the same** in both versions: the same place, 8.4 s, 1.74 m/s² at most. Complete, and held until the gas, at both.
 - **With other brakes** the stop at the sign stays complete. 15% weaker: 1.1 m further forward than the version before would stand with the same brakes. 15% stronger: 3.3 m. Between weak and strong
   brakes the place now differs by 4.4 m instead of 6.6 m. An answer 0.3 s late changes the place by 0.2 m.
+- **Were that road 3% downhill,** the stop would be complete but 1.3 m further forward than the version before, 2.8 m further than on the level, with 2.45 m/s² at the hardest instead of 2.13. That would
+  leave about 1 m to the crossing lane, less than the estimate's own error. Uphill both versions stop far too early, the new one 4 m less so.
 - **Room to the crossing:** that road has no stop line. By eye on the picture, the bumper stood about 6 m before the crossing lane, give or take 1.5 m. So about 4 m would remain, and about 1.5 m with weak brakes.
 - **Yields:** a plan to roll on at 7 mph counted as a stop there, as it does at a light. At one yield the car went down to 6 mph where the driver passed at 19; now to 11.
-- **Keep Up Speed** helps at once after the driver's gas pedal. Helping from 12 mph on, for the lane with 20 mph set, was tried and taken back: no faster on 50 minutes of video, and it pushed
+- **Keep Up Speed** helps at once after the driver's gas pedal. Only unit tests show that: nobody presses the gas in the runs on video. Helping from 12 mph on, for the lane with 20 mph set, was tried and taken back: no faster on 50 minutes of video, and it pushed
   just before braking for turns. **So that lane is still slower than set:** the model itself slows down there, for the narrow road and a bend.
 
 **The two older drives, 51.9 minutes and 25 miles, with the version before and this one:** the car's own 11 stops from more than 15 mph let up by 0.20 m/s² instead of 0.32 (median), and take 9.2 m below 10 mph
