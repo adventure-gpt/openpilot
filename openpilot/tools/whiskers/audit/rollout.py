@@ -6,13 +6,23 @@ on open road and loses it where the plan slows down. How much the model minds a 
 drives whose video is there: 4,678 pairs of the same place at two speeds gave -0.026 m/s^2 for each m/s (ANSWER). It hardly minds. This makes every minute with a
 recorded plan usable, also of the drive whose video is not there.
 Nobody touches the pedals; after two seconds at a standstill the driver presses the gas, as WhiskersPilot asks for."""
+import hashlib
+import importlib.util
 import json
+import os
 import sys
 import time
 
 import numpy as np
 
 import measure as M
+
+if os.environ.get("APPROACH"):    # another version of this one file, in an otherwise equal tree
+  _spec = importlib.util.spec_from_file_location("openpilot.whiskers.approach", os.environ["APPROACH"])
+  sys.modules[_spec.name] = importlib.util.module_from_spec(_spec)
+  _spec.loader.exec_module(sys.modules[_spec.name])
+  print("approach.py is", os.environ["APPROACH"], hashlib.md5(open(os.environ["APPROACH"], "rb").read()).hexdigest()[:8])
+
 from openpilot.cereal import log, messaging
 from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
@@ -41,10 +51,11 @@ class Feed:
     return True
 
 
-def map_messages(D, path, with_route):
+def map_messages(D, path, with_route, older=0.0):
   """What mapinfod would say, once a second of the recorded drive: [(distance driven, message bytes)]"""
   from pathlib import Path
   from openpilot.selfdrive.navigation import map_details as md, mapinfod, road_ahead
+  from openpilot.selfdrive.navigation.helpers import MAX_ADVANCE_SECONDS
   details, info = md.MapDetails(Path(path)), []
   s, lat, lon = D["dist"], D["gps_lat"], D["gps_lon"]
   ok = (lat != 0) & (lon != 0)
@@ -58,7 +69,11 @@ def map_messages(D, path, with_route):
     route = mapinfod.RouteAhead(np.column_stack([lon[keep], lat[keep]]))
     progress = 0.0
   previous = heading = None
+  # the receiver gives a position once a second: mapinfod adds what was driven since (helpers.traveled_since_fix). Without that every line is up to 15 m too far away
+  arrived = np.concatenate([[True], (np.diff(lat) != 0) | (np.diff(lon) != 0)])
+  arrived = np.maximum.accumulate(np.where(arrived, np.arange(len(s)), 0))
   for i in range(30, len(s), 20):
+    moved = float(D["v"][arrived[i]]) * (min((i - arrived[i]) * DT, MAX_ADVANCE_SECONDS) + older)   # older: gps_age.py's finding, if the version counted it in
     k = min(int(np.searchsorted(s, s[i] - 15)), i - 26)
     if not ok[i] or D["gap"][max(i - 20, 0):i + 1].any():
       previous = None
@@ -69,9 +84,9 @@ def map_messages(D, path, with_route):
       continue
     at = road_ahead.match(details, lon[i], lat[i], heading, 20.0, previous)
     previous = (at.edge, at.direction) if at is not None else None
-    ahead = mapinfod.along_road(details, at, 0.0) if at is not None else None
+    ahead = mapinfod.along_road(details, at, moved) if at is not None else None
     if route is not None:
-      here = route.tracker.project(lon[i], lat[i])
+      here = route.tracker.project(lon[i], lat[i]) + moved
       if route.tracker.distance_from(lon[i], lat[i]) < mapinfod.ON_ROUTE:
         route.update(details, here)
         limit, following, distance = road_ahead.speed_limits(route.pieces, here)
@@ -199,7 +214,10 @@ def main():
   names = {f.param: f for f in FEATURES}
   for k, f in names.items():
     if isinstance(f.default, bool):
-      params.put_bool(k, bool(f.default), block=True)
+      try:
+        params.put_bool(k, bool(f.default), block=True)
+      except Exception:
+        print("this build has no setting", k)
   if V.get("recorded"):   # the drive's own switches, for what drove
     for k, x in recorded.items():
       if k in names and isinstance(names[k].default, bool) and x in ("0", "1"):
@@ -210,22 +228,41 @@ def main():
     else:
       print("no such setting here:", k)
   CP = messaging.log_from_bytes(open(V.get("cp", "carparams.bin"), "rb").read()).carParams
-  info = map_messages(D, sys.argv[5], V.get("route", False)) if len(sys.argv) > 5 and V.get("map", True) else []
+  info = map_messages(D, sys.argv[5], V.get("route", False), V.get("older", 0.0)) if len(sys.argv) > 5 and V.get("map", True) else []
+  for minute, second in V.get("without", []):    # what the map says at this place is taken out: a stop that no map has
+    place = s[np.flatnonzero((D["minute"] == minute) & (np.abs(D["second"] - second) < .06))[0]]
+    gone = 0
+    for k, (at, raw) in enumerate(info):
+      b = messaging.log_from_bytes(raw).as_builder()
+      told = [y.to_dict() for y in b.whiskersMapInfo.stops]
+      keep = [y for y in told if abs(at + y["distance"] - place) > 45]
+      if len(keep) < len(told):
+        gone += 1
+        b.whiskersMapInfo.stops = keep
+        info[k] = (at, b.to_bytes())
+    print(f"taken out of the map at {minute}:{second}: told {gone} times")
   at_info = np.array([q[0] for q in info])
   rows, t0 = [], time.monotonic()
   part = np.cumsum(D["gap"])
   hill = hills(D) if V.get("hills", True) else np.zeros(n)
   if V.get("nofoot"):
     D = without_the_foot(D)
+  eyes = None
+  if V.get("eyes"):    # the model itself on the small pictures, near one place: {"eyes": folder, "around": [minute, second], "before": s, "after": s}
+    from eyes import Eyes
+    eyes = Eyes(V["eyes"], route)
+    at = int(np.flatnonzero(D["minute"] == V["around"][0])[0] + V["around"][1] * 20)
+    near = np.zeros(n, bool)
+    near[max(at - int(V.get("before", 35) * 20), 0):at + int(V.get("after", 4) * 20)] = True
   feed = Feed()
   first, last_minute = V.get("minutes", [0, 999])
   for p in np.unique(part):
-    I = np.flatnonzero((part == p) & (D["minute"] >= first) & (D["minute"] <= last_minute))
+    I = np.flatnonzero((part == p) & (D["minute"] >= first) & (D["minute"] <= last_minute) & (near if eyes else True))
     if len(I) < 200:
       continue
     planner = LongitudinalPlanner(CP)
     plant = Brakes(fitted()[0], DT)
-    i, warm = 0, 40
+    i, warm = 0, 100 if eyes else 40
     S, v, a = s[I[0]], D["v"][I[0]], 0.0
     stand = gas_left = 0.0
     last, end = -1, s[I[-1]] - 2.0
@@ -257,6 +294,12 @@ def main():
       for l in leads:
         l.t, l.a, l.v, l.x = [0., 2., 4., 6., 8., 10.], [0.] * 6, [0.] * 6, [0.] * 6
       leads[0].prob, leads[0].a = float(D["ml_p"][j]), [float(D["ml_a"][j])] * 6
+      if eyes:
+        j_next = min(j + 1, n - 1)
+        m = eyes.see(int(D["minute"][j]), int(round(D["second"][j] * 20)), float(np.clip(S - s[j], 0, max(s[j_next] - s[j], 0))), (0.0, D["cal_pitch"][j], D["cal_yaw"][j]), float(D["cal_h"][j]) or 1.22, max(v, .1),
+                     int(i * DT * 1e9) + 10 ** 9)
+        q = m.modelV2
+        u, x, a_model = np.array(q.velocity.x), np.array(q.position.x), float(q.action.desiredAcceleration)
       cs = messaging.new_message('carState')
       c = cs.carState
       c.vEgo, c.aEgo, c.vCruise, c.standstill, c.gasPressed = float(v), float(a), float(vset), bool(v < .01), bool(gas)
@@ -297,7 +340,7 @@ def main():
       mi = feed.data['whiskersMapInfo'].stops if feed.valid['whiskersMapInfo'] else []
       nx = next((y for y in mi if y.distance > -2), None)
       rows.append((i * DT, S, v, a, j, D["v"][j], a_model, a_plan, reason, bool(rule and rule.stop_at is not None), bool(rule and rule.holding), rule.push if rule else 0.0, vset, D["curv"][j] * v * v,
-                   gas, u[z], x[z], D["lead_d"][j] if D["lead"][j] else 0.0, D["lead_v"][j] if D["lead"][j] else 0.0, D["ml_p"][j], (rule.stop_at or 0.0) if rule else 0.0,
+                   gas, u[z], x[z], D["lead_d"][j] if D["lead"][j] else 0.0, D["lead_v"][j] if D["lead"][j] else 0.0, q.leadsV3[0].prob, (rule.stop_at or 0.0) if rule else 0.0,
                    rule.asked.get("sign", 0.0) if rule else 0.0, str(planner.mpc.source), nx.distance if nx is not None else -1.0, str(nx.kind) if nx is not None else "", bool(nx.facesUs) if nx is not None else False,
                    why_off(rule, getattr(planner.approach, "world", None)) if V.get("why", True) and i % 4 == 0 else (rows[-1][-1] if rows else "")))
       if i >= warm:
