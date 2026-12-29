@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#050916">
+<meta name="place" content="computer">
+<meta name="format-detection" content="telephone=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Agents">
+<meta name="version" content="VERSION">
+<title>Whiskers Agents</title>
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="icon" type="image/png" href="/icon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/launch-375x667@2.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/launch-375x812@3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/launch-390x844@3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/launch-393x852@3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/launch-402x874@3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/launch-414x896@2.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/launch-414x896@3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/launch-420x912@3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/launch-428x926@3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/launch-430x932@3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/launch-440x956@3.png">
+<link rel="stylesheet" href="/ops.css?v=VERSION">
+<script src="/ops.js?v=VERSION" defer></script>
+</head>
+<body>
+<a class="skip" href="#list">Skip to the list</a>
+<header>
+  <a class="brand" href="#/sessions" aria-label="Whiskers Agents, all sessions"><img src="/badge.webp" alt="" width="31" height="32"><span>Whiskers<b>Agents</b></span></a>
+  <nav aria-label="Pages">
+    <a href="#/sessions" data-page="sessions">Sessions<span class="count" id="count" hidden></span></a>
+    <a href="#/branches" data-page="branches">Branches</a>
+    <a href="#/tests" data-page="tests">Tests</a>
+    <a href="#/plans" data-page="plans">Plans</a>
+  </nav>
+  <form id="search" role="search"><input type="search" name="q" autocomplete="off" placeholder="Filter, or Enter to search inside" aria-label="Filter this page, or press Enter to search inside"></form>
+  <p id="status" role="status">Connecting</p>
+  <a id="account" class="button" href="/account" aria-label="Account" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c.8-3.6 4-5.5 8-5.5s7.2 1.9 8 5.5"/></svg></a>
+</header>
+<div id="offline" role="alert" hidden></div>
+<ul id="alerts" aria-label="Problems"></ul>
+<main>
+  <section id="list" aria-label="List" tabindex="-1"><div class="skeleton" aria-label="Loading"><i></i><i></i><i></i><i></i><i></i></div></section>
+  <section id="detail" aria-label="Details"></section>
+</main>
+<noscript><p class="empty">This page needs JavaScript.</p></noscript>
+</body>
+</html>

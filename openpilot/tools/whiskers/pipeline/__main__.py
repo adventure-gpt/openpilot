@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""WhiskersPilot's pipeline: real drives in, evidence and better software out. docs/whiskerspilot/PIPELINE.md is the guide.
+
+python -m openpilot.tools.whiskers.pipeline update              new drives: signals, facts, common drives, archive. The scheduled job does this
+... drives | events [KIND] | query "select ..." [--places] [--csv | --json]
+... habits [--driver NAME] [--places] | next                    the drives that come back, and where one probably goes now
+... place NAME NUMBER | label DRIVE NAME | style NAME            names for places and drivers. Said by people, never guessed
+... device FILE                                                  what was learned, for the 3X's usual routes
+... archive init FOLDER | run | prune [--really]
+... dashboard [FILE]                                             one local page about all of this
+... backlog | compare SETTING KIND [--least N]
+... gate [CHECK...] | guard | task new|run|show ...
+... ops | ops password | public-on | public-off | status          all agents on one page, here and on a phone: ops/public.py
+... ops start-with-windows | not-with-windows                    keeps the page running while somebody is signed in to Windows
+... install | uninstall                                          update every 30 minutes (Windows)
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+if __package__ in (None, ""):
+  sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+
+from openpilot.tools.whiskers.pipeline import hosts
+
+TASK = "WhiskersPilot pipeline"
+PAGE = ("run", "password", "public-on", "public-off", "status", "sign-out", "start-with-windows", "not-with-windows")
+NEEDS_NUMPY = {"update", "habits", "next", "device", "style", "place", "dashboard", "spots", "backlog", "ops"}
+
+
+def with_numpy() -> int | None:
+  """Runs itself again where numpy is. None if it is here."""
+  try:
+    import cryptography  # noqa: F401
+    import numpy  # noqa: F401
+    import zstandard  # noqa: F401
+
+    return None
+  except ImportError:
+    env = os.environ | {"PYTHONPATH": str(hosts.REPO), "PYTHONUTF8": "1"}
+    return subprocess.run(
+      [
+        "uv",
+        "run",
+        "-q",
+        "--no-project",
+        "--python",
+        "3.12",
+        "--with",
+        "numpy",
+        "--with",
+        "zstandard",
+        "--with",
+        "cryptography",
+        "python",
+        "-W",
+        "ignore",
+        "-m",
+        "openpilot.tools.whiskers.pipeline",
+        *sys.argv[1:],
+      ],
+      env=env,
+      creationflags=hosts.NO_WINDOW if sys.stdout is None else 0,
+    ).returncode
+
+
+def update(db, use_3x: bool) -> None:
+  from openpilot.tools.whiskers.pipeline import archive, collect, facts, gate, habits
+
+  collect.collect(use_3x=use_3x, jobs=2)
+  print(f"{facts.update(db, collect.SIGNALS)} drives looked at, {habits.learn(db, collect.SIGNALS)} new trips")
+  try:
+    archive.root()
+    if gate.gaming():
+      print("archive: waiting, the game is running")
+    else:
+      print("archive:", json.dumps(archive.run(minutes=60)))
+  except archive.NotReady as e:
+    print(f"archive: {e}")
+
+
+def schedule(on: bool) -> int:
+  if sys.platform != "win32":
+    raise SystemExit("only on Windows")
+  if not on:
+    return subprocess.run(["schtasks", "/delete", "/tn", TASK, "/f"]).returncode
+  runner = hosts.HOME / "update.pyw"
+  runner.parent.mkdir(parents=True, exist_ok=True)
+  runner.write_text(
+    f'''import subprocess, sys
+with open(r"{hosts.HOME / 'update.log'}", "w", encoding="utf-8") as log:
+  sys.exit(subprocess.run([r"{Path(sys.executable).with_name('python.exe')}", "-m", "openpilot.tools.whiskers.pipeline", "update"],
+                          cwd=r"{hosts.REPO}", stdin=subprocess.DEVNULL,
+                          stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS, timeout=7200).returncode)
+''',
+    encoding="utf-8",
+  )
+  return subprocess.run(
+    ["schtasks", "/create", "/tn", TASK, "/sc", "minute", "/mo", "30", "/f", "/tr", f'"{Path(sys.executable).with_name("pythonw.exe")}" "{runner}"']
+  ).returncode
+
+
+def keep_running(on: bool) -> int:
+  """The agents page: when somebody signs in to Windows, and again within five minutes if it ended. Without an administrator's rights."""
+  if sys.platform != "win32":
+    raise SystemExit("only on Windows")
+  name = "WhiskersPilot agents page"
+  if not on:
+    return subprocess.run(["schtasks", "/delete", "/tn", name, "/f"]).returncode
+  runner, python = hosts.HOME / "agents-page.pyw", Path(sys.base_prefix)
+  runner.parent.mkdir(parents=True, exist_ok=True)
+  runner.write_text(
+    f"""import os, socket, subprocess, sys
+with socket.socket() as s:
+  if s.connect_ex(("127.0.0.1", 8377)) == 0:
+    sys.exit()  # it runs already
+with open(r"{hosts.HOME / 'agents-page.log'}", "a", encoding="utf-8") as log:
+  sys.exit(subprocess.run([r"{python / 'python.exe'}", "-W", "ignore", "-m", "openpilot.tools.whiskers.pipeline", "ops"], cwd=r"{hosts.REPO}",
+                          env=os.environ | {{"PYTHONPATH": r"{hosts.REPO}", "PYTHONUTF8": "1"}}, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                          creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS).returncode)
+""",
+    encoding="utf-8",
+  )
+  script = f"""$ErrorActionPreference = 'Stop'
+$a = New-ScheduledTaskAction -Execute '{python / "pythonw.exe"}' -Argument '"{runner}"'
+$t = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
+$s = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+Register-ScheduledTask -TaskName '{name}' -Action $a -Trigger $t -Settings $s -Force | Out-Null
+Start-ScheduledTask -TaskName '{name}'"""
+  return subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script]).returncode
+
+
+def main() -> int:
+  p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, prog="pipeline")
+  sub = p.add_subparsers(dest="command", required=True)
+
+  def add(name: str, *arguments, **options):
+    parser = sub.add_parser(name)
+    for a in arguments:
+      parser.add_argument(*a[0], **a[1]) if isinstance(a, tuple) else parser.add_argument(a)
+    for flag, default in options.items():
+      parser.add_argument(
+        f"--{flag.replace('_', '-')}",
+        **({"action": "store_true"} if default is False else {"default": default, "type": type(default) if default is not None else str}),
+      )
+
+  add("update", no_3x=False)
+  add("drives", csv=False, json=False)
+  add("events", (["kind"], {"nargs": "?"}), limit=50, csv=False, json=False, places=False)
+  add("query", "sql", csv=False, json=False, places=False)
+  add("habits", driver=None, places=False)
+  add("next")
+  add("place", "name", ("number".split(), {"type": int}))
+  add("label", "drive", "driver", note="")
+  add("style", "driver")
+  add("device", "file")
+  add("archive", (["action"], {"choices": ["init", "run", "prune"]}), (["folder"], {"nargs": "?", "type": Path}), small=False, really=False, free_gb=200)
+  add("backlog", json=False)
+  add("spots")
+  add("dashboard", (["file"], {"nargs": "?", "type": Path, "default": hosts.HOME / "dashboard.html"}))
+  add("compare", "setting", "kind", least=0.0)
+  add("gate", (["check"], {"nargs": "*"}))
+  add("guard")
+  add(
+    "ops",
+    (["action"], {"nargs": "?", "default": "run", "choices": PAGE}),
+    port=8377,
+    from_cloud=False,
+  )
+  add("install")
+  add("uninstall")
+  add(
+    "task",
+    (["action"], {"choices": ["new", "run", "show"]}),
+    "name",
+    (["goal"], {"nargs": "?", "default": ""}),
+    (["--accept"], {"action": "append", "default": []}),
+    evidence="",
+    budget=10.0,
+  )
+  args = p.parse_args()
+
+  if args.command in NEEDS_NUMPY and (code := with_numpy()) is not None:
+    return code
+  from openpilot.tools.whiskers.pipeline import agents, archive, gate, improve, store
+
+  form = "csv" if getattr(args, "csv", False) else "json" if getattr(args, "json", False) else "text"
+  match args.command:
+    case "gate":
+      return 0 if gate.run(only=args.check or None)["ready"] else 1
+    case "ops":
+      from openpilot.tools.whiskers.pipeline.ops import public, server
+
+      if args.action.endswith("-with-windows"):
+        return keep_running(args.action.startswith("start"))
+      if args.action != "run":
+        return public.command(args.action, args.from_cloud)
+      server.serve(args.port)
+      return 0
+    case "guard":
+      problems = gate.guard()
+      print("\n".join(problems) or "nothing private")
+      return bool(problems)
+    case "install" | "uninstall":
+      return schedule(args.command == "install")
+    case "task":
+      try:
+        if args.action == "new":
+          agents.new(args.name, args.goal, args.accept, args.evidence)
+        elif args.action == "run":
+          agents.run(args.name, args.budget)
+        else:
+          print(agents.report_of(agents.read(args.name)))
+      except agents.Refused as e:
+        print(e)
+        return 1
+      return 0
+  db = store.connect()
+  match args.command:
+    case "update":
+      update(db, not args.no_3x)
+    case "drives":
+      print(
+        store.as_text(
+          store.query(
+            db,
+            """select d.drive, datetime(started,'unixepoch','localtime') started, minutes, km, engaged_km, log, version, l.driver
+                                             from drives d left join labels l on l.drive=d.drive order by d.drive""",
+          ),
+          form,
+        )
+      )
+    case "events":
+      where = "where kind=:kind" if args.kind else ""
+      sql = f"select drive,minute,second,length,kind,who,severity,facts{',lat,lon' if args.places else ''} from events {where} order by drive desc, t limit :n"
+      print(store.as_text(store.query(db, sql, args.places, {"kind": args.kind, "n": args.limit}), form))
+    case "query":
+      print(store.as_text(store.query(store.connect(read_only=True), args.sql, args.places), form))
+    case "habits":
+      from openpilot.tools.whiskers.pipeline import habits
+
+      print("\n".join(habits.lines(habits.from_store(db, args.driver), args.places)))
+    case "next":
+      from openpilot.tools.whiskers.pipeline import habits
+
+      last = db.execute("select line from trips order by stop desc limit 1").fetchone()
+      if last is None:
+        print("no trips yet")
+        return 1
+      known = habits.from_store(db)
+      now = datetime.now()
+      guesses = habits.likely_next(known, json.loads(last["line"])[-1], now)
+      print("\n".join(f"{known['places'][i]['name']}: {chance:.0%}" for i, chance in guesses) or "nothing learned from where the car stands")
+    case "place":
+      from openpilot.tools.whiskers.pipeline import habits
+
+      places = habits.from_store(db)["places"]
+      if not 1 <= args.number <= len(places):
+        print(f"there are places 1 to {len(places)}")
+        return 1
+      with db:
+        db.execute("insert or replace into names values(?,?,?)", (args.name, *places[args.number - 1]["at"]))
+    case "label":
+      found = [r[0] for r in db.execute("select drive from drives where drive like ?", (f"{args.drive}%",))]
+      if len(found) != 1:
+        print(f"{len(found)} drives begin with {args.drive}")
+        return 1
+      with db:
+        db.execute("insert or replace into labels values(?,?,?)", (found[0], args.driver.strip().lower(), args.note))
+    case "style":
+      from openpilot.tools.whiskers.pipeline import habits
+
+      print(json.dumps(habits.style(db, args.driver.strip().lower()), indent=1))
+    case "device":
+      from openpilot.tools.whiskers.pipeline import habits
+
+      target = Path(args.file).resolve()
+      if hosts.REPO in target.parents:
+        print("not into the repository: it has places in it")
+        return 1
+      target.write_text(json.dumps(habits.for_device(habits.from_store(db)), separators=(",", ":")), encoding="utf-8")
+    case "archive":
+      try:
+        if args.action == "init":
+          archive.init(args.folder or p.error("archive init FOLDER"), args.small)
+        elif args.action == "run":
+          print(json.dumps(archive.run(), indent=1))
+        else:
+          chosen = archive.prune(db, args.free_gb * archive.GB, args.really)
+          print(f"{len(chosen)} files {'removed' if args.really else 'would go. Add --really'}")
+      except archive.NotReady as e:
+        print(e)
+        return 1
+    case "spots":
+      print(store.as_text(improve.spots(db), "text"))
+    case "dashboard":
+      from openpilot.tools.whiskers.pipeline import dashboard
+
+      args.file.write_text(dashboard.page(db), encoding="utf-8")
+      print(args.file)
+    case "backlog":
+      print(store.as_text(improve.backlog(db), form))
+    case "compare":
+      print(store.as_text(improve.compare(db, args.setting, args.kind, args.least), "text"))
+  return 0
+
+
+if __name__ == "__main__":
+  sys.exit(main())

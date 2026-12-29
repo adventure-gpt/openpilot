@@ -15,6 +15,24 @@ stronger braking and for keeping the radar on. panda's firmware takes its safety
 upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openpilot/selfdrive/ui/whiskers` and
 `openpilot/tools/whiskers`; upstream files carry small hooks marked "WhiskersPilot".
 
+## The pipeline, 2026-12-28 (branch `whiskerspilot-pipeline`, not merged)
+
+[PIPELINE.md](docs/whiskerspilot/PIPELINE.md): real drives become searchable facts whatever the settings, drives that come back are learned without a destination,
+an archive for the 2 TB disk, checks on the Oracle server instead of GitHub Actions, agent tasks with a budget, and a ranked list of what to fix.
+
+- Run on all ten recordings so far (139 minutes, 85 km). Three events compared with the video: a stop sign rolled through, and a line crossed in one and
+  the same curve on two drives.
+- **Learning is proven only with copies**: no drive has come back yet. The five real trips, repeated with GPS noise, are all learned and kept apart.
+- The archive copied and verified 14 files from the server into a test folder, and one small log from the 3X. 16.7 GB, most of the longest drive, is only
+  on the 3X. The archive is switched off: the 2 TB disk is connected, but holds old files that the operator wants to look through before wiping it.
+- `pipeline ops`: one local, read-only page about all Claude and DeepSeek sessions. Reworked after the operator rejected the first one: ages come from the last message, a
+  usage limit is no question, conversations open at the newest message, open tabs renew themselves. Tried in a real browser with made-up sessions and 28 real ones.
+- The same page on a phone (2026-12-28): `ops/public.py` behind WhiskersCloud's sign-in, on a Funnel port of its own; Home Screen app, passkeys, only this project's sessions,
+  read-only. Tested in Chromium and WebKit with made-up sessions, not on an iPhone.
+- `test_report` hung in full runs because ffmpeg took the script that started the tests for keys. Clips, reports and take-over cases could end early for the same reason.
+- No agent task has been run with a real agent, and the scheduled update isn't installed.
+- Changed on the 3X's side, only with Prefer Roads You Really Take on: named places driven to often are offered as destinations. Not on the device yet.
+
 ## New on 2026-12-24
 
 Every idea in [IDEAS.md](docs/whiskerspilot/IDEAS.md#what-became-of-each-idea), WhiskersCloud, the eSIM page, the fork survey and its ports, and upstream of

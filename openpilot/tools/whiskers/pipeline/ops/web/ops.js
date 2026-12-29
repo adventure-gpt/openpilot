@@ -1,0 +1,518 @@
+"use strict";
+// Everything that comes from a conversation is put in as text, never as HTML.
+const $ = (id) => document.getElementById(id);
+const STATES = {blocked: "Needs you", failed: "Failed", limit: "Usage limit", working: "Working", waiting: "Waiting", idle: "Idle", done: "Done", stopped: "Stopped", passed: "Passed", unknown: "Not finished"};
+const WHO = {person: "You", agent: "Agent", tool: "Tool", result: "Result", note: "Note"};
+const PAGES = ["sessions", "branches", "tests", "plans", "search"];
+const VERSION = document.querySelector("meta[name=version]").content;
+const PHONE = document.querySelector("meta[name=place]").content === "phone";  // through public.py, from anywhere, after signing in
+const MANY = 12;
+let data = null, plans = null, hits = null, chat = null, source = "", quiet = false, all = false, allOthers = false, lostSince = 0, drawn = "", turn = 0, fresh = 0;
+let everything = false;  // other projects too. A new tab starts without them; this one remembers
+try { everything = sessionStorage.getItem("everything") === "1"; } catch { /* then not */ }
+let at = {page: "sessions", words: "", kind: "", id: "", extra: ""};
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k in node && k !== "list") node[k] = v;
+    else node.setAttribute(k, v);
+  }
+  node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== "" && c !== false));
+  return node;
+}
+
+async function get(path, query = {}, patience = 60000) {
+  const answer = await fetch(`${path}?${new URLSearchParams(query)}`, {cache: "no-store", signal: AbortSignal.timeout(patience)});
+  if (answer.status === 401) location.replace("/login");
+  if (!answer.ok) throw new Error(answer.status === 404 ? "It isn't there anymore." : "The page's program had a problem with this.");
+  return answer.json();
+}
+
+// *** words for times and states ***
+
+const now = () => Date.now() / 1000;
+const lasts = (s) => s < 90 ? "1 min" : s < 5400 ? `${Math.round(s / 60)} min` : s < 129600 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} days`;
+const ago = (t) => now() - t < 60 ? "just now" : `${lasts(now() - t)} ago`;
+const day = (t) => new Date(t * 1000).toDateString() === new Date().toDateString() ? "Today" : new Date(t * 1000).toLocaleDateString([], {weekday: "long", month: "long", day: "numeric"});
+const hour = (t) => new Date(t * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+const clock = (t) => t ? `${new Date(t * 1000).toLocaleDateString([], {month: "short", day: "numeric"})}, ${hour(t)}` : "";
+const when = (t, text) => el("time", {dateTime: new Date(t * 1000).toISOString(), title: clock(t)}, text || ago(t));
+
+const NAMES = {claude: "Claude", dsh: "DeepSeek"};
+const inScope = (x) => everything || x.ours;
+const label = (s) => s.state === "blocked" && !s.ours ? "Asks something" : s.state === "blocked" && s.place === "earlier" ? "Never answered" : STATES[s.state] || s.state;
+const tone = (s) => s.place === "earlier" || !s.ours ? "old" : s.state;
+const VERBS = {blocked: "asked", failed: "failed", limit: "stopped", working: "last message", waiting: "last message", done: "finished"};
+const age = (s) => `${VERBS[s.state] || "last active"} ${ago(s.updated)}`;
+function why(s) {
+  if (s.state !== "limit") return s.why || s.doing;
+  if (!s.resets) return s.why;
+  return s.resets > now() ? `Nothing to decide. The limit resets in ${lasts(s.resets - now())}, ${clock(s.resets)}.` : `The limit reset ${ago(s.resets)}. It goes on when you tell it to.`;
+}
+const done = (s) => s.steps.filter((x) => x.state === "completed").length;
+const link = (href, text) => /^(https:\/\/|http:\/\/127\.0\.0\.1:)/.test(href) ? el("a", {href, target: "_blank", rel: "noreferrer"}, text) : el("span", {}, text);
+const has = (words, ...texts) => !words || texts.join(" ").toLowerCase().includes(words.toLowerCase());
+function marked(text, words) {
+  const i = words ? text.toLowerCase().indexOf(words.toLowerCase()) : -1;
+  return i < 0 ? [text] : [text.slice(0, i), el("mark", {}, text.slice(i, i + words.length)), text.slice(i + words.length)];
+}
+
+// *** where we are: the address says it, so a reload and the back button work ***
+
+const address = (page, ...rest) => `#/${[page === "search" ? `search=${at.words}` : page, ...rest].filter((x) => x !== "" && x !== undefined).map(encodeURIComponent).join("/")}`;
+const here = (...rest) => address(at.page, ...rest);
+function read() {
+  let parts;
+  try { parts = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent); } catch { parts = []; }
+  const [first = "", kind = "", id = "", extra = ""] = parts, [page, ...words] = first.split("=");
+  return {page: PAGES.includes(page) ? page : "sessions", words: words.join("="), kind, id, extra};
+}
+
+function route() {
+  const before = at;
+  at = read();
+  const samePage = before.page === at.page && before.words === at.words;
+  if (!samePage) { all = allOthers = false; $("list").scrollTop = 0; if (at.page !== "search") $("search").q.value = ""; }
+  if (at.page === "search" && !samePage) search();
+  if (at.page === "plans") loadPlans();
+  document.body.classList.toggle("reading", Boolean(at.id));
+  draw(true);
+  openDetail();
+}
+
+// *** lists ***
+
+const part = (title, count, note) => el("h3", {className: "part"}, title, el("span", {}, String(count)), note ? el("span", {}, note) : "");
+const empty = (text, ...more) => el("div", {className: "empty"}, el("p", {}, text), ...more);
+const skeleton = () => el("div", {className: "skeleton", "aria-label": "Loading"}, ...Array.from({length: 5}, () => el("i")));
+const current = (node, yes) => { if (yes) node.setAttribute("aria-current", "true"); return node; };
+const failure = (e, again) => empty(e.name === "TimeoutError" ? "No answer in time." : e.message === "Failed to fetch" ? "No connection to the page's program." : e.message, el("button", {onclick: again}, "Try again"));
+
+function sessionRow(s) {
+  const facts = [NAMES[s.source], s.ours ? "" : s.folder, s.kind === "helper" ? "helper" : "", s.tree, s.eta ? `about ${lasts(s.eta)} left` : ""].filter(Boolean).join(", ");
+  return current(el("a", {className: "row", href: here("session", s.id), "data-id": s.id}, el("strong", {}, s.name), when(s.updated, age(s)),
+    el("p", {}, el("span", {className: `state ${tone(s)}`}, label(s)), why(s) ? `: ${why(s)}` : ""),
+    el("span", {className: "meta"}, s.steps.length ? [el("progress", {max: s.steps.length, value: done(s), "aria-label": "Steps done"}), `${done(s)} of ${s.steps.length} steps, `] : "", facts)), at.id === s.id);
+}
+
+function sessionList(words) {
+  const fits = data.sessions.filter((s) => (!source || s.source === source) && has(words, s.name, s.why, s.doing, s.tree, s.folder, label(s), NAMES[s.source]));
+  const mine = fits.filter((s) => s.ours), others = fits.filter((s) => !s.ours).sort((a, b) => b.updated - a.updated);
+  const chips = el("div", {className: "chips"}, el("div", {className: "choice", role: "group", "aria-label": "Whose sessions"}, ...[["", "Both"], ["claude", "Claude"], ["dsh", "DeepSeek"]].map(([key, name]) =>
+    el("button", {"data-source": key, "aria-pressed": String(source === key), onclick: () => { source = key; draw(true); }}, name))), scopeButton());
+  const rows = (where) => mine.filter((s) => s.place === where).sort((a, b) => b.updated - a.updated);
+  const out = [chips], attention = rows("attention"), earlier = rows("earlier");
+  if (attention.length) out.push(part("Needs you", attention.length), ...attention.map(sessionRow));
+  else if (!words) out.push(el("p", {className: "calm"}, "Nothing needs you right now."));
+  for (const [where, title, note] of [["working", "Working"], ["limit", "Stopped by a usage limit", "nothing to decide"]])
+    if (rows(where).length) out.push(part(title, rows(where).length, note), ...rows(where).map(sessionRow));
+  if (earlier.length) out.push(part("Earlier", earlier.length), ...(all || words ? earlier : earlier.slice(0, MANY)).map(sessionRow));
+  if (earlier.length > MANY && !all && !words) out.push(el("button", {className: "more", onclick: () => { all = true; draw(true); }}, `Show all ${earlier.length}`));
+  if (everything && others.length) {  // apart, whatever their state: nothing there is an alarm here
+    out.push(part("Other projects", others.length), ...(allOthers || words ? others : others.slice(0, MANY)).map(sessionRow));
+    if (others.length > MANY && !allOthers && !words) out.push(el("button", {className: "more", onclick: () => { allOthers = true; draw(true); }}, `Show all ${others.length} of other projects`));
+  }
+  if (!mine.length && !(everything && others.length)) {
+    const hidden = !everything && others.length ? ` All projects shows ${others.length} more.` : "";
+    out.push(empty(words ? `No session fits "${words}".${hidden} Press Enter to search inside the conversations.` : `No ${source ? `${NAMES[source]} ` : ""}sessions about WhiskersPilot.${hidden}`));
+  }
+  return out;
+}
+
+function scopeButton() {
+  if (data?.only) return "";
+  return el("button", {id: "scope", "aria-pressed": String(everything), title: "Off: only WhiskersPilot. On: every project on this computer", onclick: () => {
+    everything = !everything;
+    try { sessionStorage.setItem("everything", everything ? "1" : "0"); } catch { /* only this page then */ }
+    if (at.page === "search") search(); else draw(true);
+  }}, "All projects");
+}
+
+const checkLine = (t, name, c) => el("div", {}, el("span", {className: `state ${!t.newest ? "old" : c.state === "waiting" ? "waiting-check" : c.state}`}, STATES[c.state] || c.state), " ",
+  c.log ? el("a", {href: address("tests", "log", t.id, name)}, name) : name, c.why ? el("span", {className: "meta"}, `: ${c.why}`) : "");
+
+function branchList(words) {
+  const rows = data.branches.filter((b) => has(words, b.name, b.subject, b.tree)).map((b) => {
+    const t = data.tests.find((x) => x.branch === b.name && x.finished), checks = t ? Object.entries(t.checks) : [];
+    const count = (state) => checks.filter(([, c]) => c.state === state).length;
+    const sum = ["failed", "passed", "waiting"].filter(count).map((s) => `${count(s)} ${s}`).join(", ");
+    return el("tr", {}, el("td", {}, b.link ? link(b.link, b.name) : el("strong", {}, b.name), el("div", {className: "meta"}, b.subject)),
+      el("td", {}, `${b.ahead} ahead, ${b.behind} behind`, b.pushed ? "" : el("div", {className: "limit"}, "Not pushed")), el("td", {}, b.tree || el("span", {className: "meta"}, "No worktree")), el("td", {}, when(b.at)),
+      el("td", {}, t ? [el("a", {href: "#/tests"}, sum), t.newest ? "" : el("div", {className: "meta"}, `for ${t.commit}, not the newest commit`)] : el("span", {className: "meta"}, "Not tested by the pipeline")));
+  });
+  return rows.length ? [el("table", {}, el("tr", {}, ...["Branch", "Against whiskerspilot", "Worktree", "Last commit", "Tests"].map((h) => el("th", {}, h))), ...rows)] : [empty(words ? `No branch fits "${words}".` : "No branches found.")];
+}
+
+function testList(words) {
+  const runs = data.tests.filter((t) => has(words, t.branch, t.commit, ...Object.entries(t.checks).flatMap(([n, c]) => [n, c.state, c.why])));
+  if (!runs.length) return [empty(words ? `No test run fits "${words}".` : "No test runs yet. `pipeline gate` makes one.")];
+  return runs.flatMap((t) => [el("h3", {className: "part"}, t.branch, el("span", {}, t.commit), el("span", {}, ago(t.at)), t.newest ? "" : el("span", {}, "an older commit")),
+    el("div", {className: "row"}, el("div", {}, ...(Object.keys(t.checks).length ? Object.entries(t.checks).map(([n, c]) => checkLine(t, n, c)) : [el("span", {className: "meta"}, "Still running, or cut off: no result here.")])))]);
+}
+
+function planList(words) {
+  if (plans instanceof Error) return [failure(plans, loadPlans)];
+  if (!plans) return [skeleton()];
+  const fits = plans.filter((p) => has(words, p.title, p.name)), mine = fits.filter(inScope), hidden = fits.length - mine.length;
+  const chips = el("div", {className: "chips"}, scopeButton());
+  return mine.length ? [chips, ...mine.map((p) => current(el("a", {className: "row", href: here("plan", p.name)}, el("strong", {}, p.title), when(p.updated)), at.id === p.name))] :
+    [chips, empty(`${words ? `No plan fits "${words}". Press Enter to search inside them.` : "No plans about WhiskersPilot."}${hidden ? ` All projects shows ${hidden} more.` : ""}`)];
+}
+
+function searchList() {
+  if (hits instanceof Error) return [failure(hits, search)];
+  if (!hits) return [el("p", {className: "calm"}, `Searching for "${at.words}"`), skeleton()];
+  const out = [el("div", {className: "chips"}, scopeButton()), el("p", {className: "calm"}, `${hits.hits.length || "Nothing"} found for "${at.words}"${everything ? " in all projects" : " in WhiskersPilot"}.${hits.whole ? "" : " Not everything was searched: it was too much, or is still being looked through for passwords."}`)];
+  for (const [kind, title] of [["plan", "Plans"], ["branch", "Branches"], ["test", "Tests"], ["conversation", "Conversations"]]) {
+    const mine = hits.hits.filter((h) => h.kind === kind);
+    if (!mine.length) continue;
+    out.push(part(title, mine.length), ...mine.map((h) => {
+      const href = kind === "conversation" ? here("session", h.id, h.open) : kind === "plan" ? here("plan", h.id) : kind === "test" ? here("log", h.id, h.check) : address("branches");
+      return current(el("a", {className: "row", href}, el("strong", {}, h.name), when(h.at), el("p", {}, ...marked(h.text, at.words)), h.who ? el("span", {className: "meta"}, WHO[h.who]) : ""), at.id === h.id && at.extra === String(h.open || h.check || ""));
+    }));
+  }
+  return out;
+}
+
+function draw(now_) {
+  for (const a of document.querySelectorAll("nav a")) a.dataset.page === at.page ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+  if (!data && at.page !== "search" && at.page !== "plans") return;
+  const words = at.page === "search" ? "" : $("search").q.value.trim();
+  document.querySelector("main").classList.toggle("broad", ["branches", "tests"].includes(at.page) && !at.id);
+  // only when something changed, or a label's age did: a list that is made anew under the pointer loses clicks
+  const sign = JSON.stringify([at, words, source, all, allOthers, everything, plans?.length, hits?.hits?.length, data?.sessions, data?.branches, data?.tests, Math.floor(Date.now() / 30000)]);
+  if (now_ || sign !== drawn) {
+    drawn = sign;
+    const box = $("list"), top = box.scrollTop, focused = box.contains(document.activeElement) ? [...box.querySelectorAll("a, button")].indexOf(document.activeElement) : -1;
+    box.replaceChildren(...{sessions: sessionList, branches: branchList, tests: testList, plans: planList, search: searchList}[at.page](words).flat());
+    box.scrollTop = top;
+    if (focused >= 0) box.querySelectorAll("a, button")[focused]?.focus({preventScroll: true});
+  }
+  if (!data) return;
+  $("alerts").replaceChildren(...data.alerts.map((a) => el("li", {className: a.kind}, a.page ? el("a", {href: address(a.page)}, a.text) : a.text)));
+  const count = (where) => data.sessions.filter((s) => s.ours && s.place === where).length, asking = count("attention"), working = count("working");
+  $("count").hidden = !asking;
+  $("count").textContent = asking;
+  $("count").setAttribute("aria-label", `${asking} need you`);
+  document.title = asking + data.alerts.length ? `(${asking + data.alerts.length}) Whiskers Agents` : "Whiskers Agents";
+  if (!lostSince) $("status").replaceChildren(`${working} working`, el("span", {className: "extra"}, data.gaming ? ", live. The game is running" : ", live"));
+  if (at.kind === "session" && $("facts")) fillHead();
+}
+
+async function loadPlans() {
+  try { plans = await get("/api/plans"); } catch (e) { plans = e; }
+  if (at.page === "plans") draw(true);
+}
+
+async function search() {
+  const words = at.words, scope = everything;
+  hits = null;
+  $("search").q.value = words;
+  draw(true);
+  let got;
+  try { got = await get("/api/search", scope ? {q: words, all: 1} : {q: words}); } catch (e) { got = e; }
+  if (at.page !== "search" || at.words !== words || everything !== scope) return;
+  hits = got;
+  draw(true);
+}
+
+// *** details ***
+
+const back = () => el("a", {className: "button back", href: here()}, "Back");
+const panel = (...children) => $("detail").replaceChildren(...children);
+
+function openDetail() {
+  const mine = ++turn;
+  chat = null;
+  if (!at.id) return panel(empty("Choose something from the list to read it here."));
+  if (at.kind === "session") return openSession(mine);
+  return openText(mine);
+}
+
+async function openText(mine) {
+  const plan = at.kind === "plan";
+  panel(el("div", {className: "head"}, back()), skeleton());
+  try {
+    const got = await (plan ? get("/api/plan", {name: at.id}) : get("/api/log", {run: at.id, check: at.extra}));
+    if (mine !== turn) return;
+    const session = plan && (plans instanceof Array ? plans : hits?.hits || []).find((p) => (p.name === at.id || p.id === at.id) && p.session)?.session;
+    const box = el("div", {className: "scroll", tabIndex: 0}, el("div", {className: "column"}, plan ? el("div", {className: "text"}, ...rich(got.text)) : el("pre", {className: "log"}, got.text || "The log is empty.")));
+    panel(el("div", {className: "head"}, back(), el("h2", {}, plan ? at.id : `${at.extra} log`), el("p", {className: "meta line"}, plan ? "" : `${at.id}${got.whole ? "" : ", only its end"}`),
+      session ? el("a", {href: here("session", session)}, "Open its conversation") : ""), box);
+    if (!plan) box.scrollTop = box.scrollHeight;
+  } catch (e) {
+    if (mine === turn) panel(el("div", {className: "head"}, back()), failure(e, openDetail));
+  }
+}
+
+const session = () => data?.sessions.find((s) => s.id === at.id.split("/")[0]);
+
+function fillHead() {
+  const s = session(), helper = at.id.includes("/");
+  if (!s) return $("title").replaceChildren(at.id);
+  $("title").textContent = helper ? `A helper of ${s.name}` : s.name;
+  $("line").replaceChildren(...(helper ? [el("a", {href: here("session", s.id)}, "Open the session that started it")] : [el("span", {className: `state ${tone(s)}`}, label(s)), `, ${age(s)}. ${NAMES[s.source]}${s.ours ? "" : `, ${s.folder}`}`]));
+  $("why").textContent = helper ? "" : ["blocked", "failed", "limit"].includes(s.state) ? why(s) : "";
+  if (helper) return;
+  const branch = data.branches.find((b) => b.name === s.tree);
+  const eta = s.eta ? `About ${lasts(s.eta)}, at the pace of the steps so far` : s.place === "working" ? "Unknown: too few finished steps to say" : "";
+  const list = [["Doing", s.doing], ["Time left", eta], ["Running", s.running.join("; ")], ["Folder", s.folder], ["Branch", branch ? (branch.link ? link(branch.link, branch.name) : branch.name) : s.tree],
+    ["Started", clock(s.started)], ["Last message", clock(s.updated)], ["Cost", s.dollars ? `$${s.dollars.toFixed(2)}` : ""], ["Links", s.links.length ? el("span", {}, ...s.links.flatMap((l) => [link(l, l.replace("https://", "")), " "])) : ""]];
+  $("facts").replaceChildren(el("dl", {className: "facts"}, ...list.filter(([, v]) => v).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
+    ...(s.steps.length ? [el("h3", {}, `Steps, ${done(s)} of ${s.steps.length} done`), el("ol", {className: "steps"}, ...s.steps.map((x) => el("li", {className: x.state}, x.text)))] : []));
+}
+
+// A little Markdown, made of nodes: headings, code, tables, bold and links. Everything else stays as it was written.
+function inline(text) {
+  return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|https?:\/\/[^\s<>()"'`*]+)/).map((piece, i) => i % 2 === 0 ? piece :
+    piece[0] === "`" ? el("code", {}, piece.slice(1, -1)) : piece[0] === "*" ? el("strong", {}, piece.slice(2, -2)) : link(piece, piece)).filter((x) => x !== "");
+}
+function rich(text) {
+  const out = [], lines = text.split("\n");
+  let words = [];
+  const flush = () => { const t = words.join("\n").trim(); if (t) out.push(el("p", {}, ...inline(t))); words = []; };
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*```/.test(lines[i])) {
+      flush();
+      const code = [];
+      while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
+      out.push(el("pre", {}, code.join("\n")));
+    } else if (/^#{1,6} /.test(lines[i])) {
+      flush();
+      out.push(el("h3", {}, ...inline(lines[i].replace(/^#+ /, ""))));
+    } else if (lines[i].trim().startsWith("|") && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1] || "")) {
+      flush();
+      const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim()), table = el("table", {}, el("tr", {}, ...cells(lines[i]).map((c) => el("th", {}, ...inline(c)))));
+      for (i += 2; i < lines.length && lines[i].trim().startsWith("|"); i++) table.append(el("tr", {}, ...cells(lines[i]).map((c) => el("td", {}, ...inline(c)))));
+      i--;
+      out.push(el("div", {className: "table"}, table));
+    } else if (lines[i].trim()) words.push(lines[i]);
+    else flush();
+  }
+  flush();
+  return out;
+}
+
+function entry(e) {
+  const name = `${WHO[e.who]}${e.tool ? ` ${e.tool}` : ""}`, first = e.text.trim().split("\n")[0].slice(0, 200);
+  const props = {className: `entry ${e.who}${e.error ? " error" : ""}`, "data-at": e.at};
+  if (["tool", "result"].includes(e.who) || (e.who === "note" && e.text.length > 200))
+    return el("article", props, el("details", {}, el("summary", {title: clock(e.at)}, el("b", {}, e.error ? `${name}, error` : name), ` ${first || "(empty)"}`), el("pre", {}, e.text || "(empty)")));
+  return el("article", props, el("p", {className: "meta"}, el("b", {}, name), ` ${hour(e.at)}`), el("div", {className: "body text"}, ...(e.who === "agent" ? rich(e.text) : [el("p", {}, e.text)])));
+}
+
+const wanted = (e) => !quiet || ["person", "agent"].includes(e.who) || e.error;
+const isTool = (e) => ["tool", "result"].includes(e.who);
+const made = new WeakMap(), unfolded = new WeakSet();  // what is on the page already stays the same node: open parts stay open, a selection stays
+const node = (e) => made.get(e) || made.set(e, entry(e)).get(e);
+
+function group(steps) {
+  const old = made.get(steps[0])?.group;
+  if (old?.count === steps.length) return old.node;
+  const calls = steps.filter((e) => e.who === "tool"), wrong = steps.filter((e) => e.error).length, last = calls.at(-1);
+  const said = [calls.length === 1 ? "1 step" : `${calls.length || steps.length} steps`, wrong ? `${wrong} with an error` : ""].filter(Boolean).join(", ");
+  const fold = el("details", {className: "steps-done", open: unfolded.has(steps[0]), ontoggle: (e) => { if (e.target === fold) fold.open ? unfolded.add(steps[0]) : unfolded.delete(steps[0]); }},
+    el("summary", {}, el("b", {}, said), last ? ` ${steps.length > 2 ? "last: " : ""}${last.tool}: ${last.text.trim().split("\n")[0].slice(0, 160)}` : ""), ...steps.map(node));
+  node(steps[0]).group = {count: steps.length, node: fold};
+  return fold;
+}
+
+function nodes(entries) {
+  const out = [];
+  let last = "", steps = [];
+  const flush = () => { if (steps.length) out.push(group(steps)); steps = []; };
+  for (const e of entries.filter(wanted)) {
+    if (e.at && day(e.at) !== last) {
+      flush();
+      out.push(el("p", {className: "day"}, last = day(e.at)));
+    }
+    if (isTool(e)) steps.push(e);
+    else { flush(); out.push(node(e)); }
+  }
+  flush();
+  return out;
+}
+// Files aren't always in the order of time: after a summary Claude writes older messages again. The sort keeps equal times as they were.
+const sorted = (entries) => entries.sort((a, b) => a.at - b.at);
+function fillChat() {
+  const list = nodes(chat.entries), now_ = [...$("chat").childNodes];
+  if (!list.length) return $("chat").replaceChildren(empty(chat.entries.length ? "No messages on this page, only tools. Turn off Only messages to see them." : "Nothing was said yet."));
+  let same = 0;
+  while (same < list.length && (now_[same] === list[same] || (list[same].className === "day" && now_[same]?.className === "day" && now_[same].textContent === list[same].textContent))) same++;
+  for (const n of now_.slice(same)) n.remove();
+  $("chat").append(...list.slice(same));
+}
+const box = () => document.querySelector("#detail .scroll");
+const atEnd = () => { const b = box(); return b.scrollHeight - b.scrollTop - b.clientHeight < 60; };
+function newestButton() {
+  if (!chat || !$("newest")) return;
+  if (chat.live && atEnd()) fresh = 0;
+  $("newest").hidden = chat.live && atEnd();
+  $("newest").textContent = fresh ? `${fresh} new` : "Newest";
+}
+function toNewest() {
+  if (!chat.live) return location.assign(here("session", at.id));
+  box().scrollTop = box().scrollHeight;
+  newestButton();
+}
+
+async function openSession(mine) {
+  const id = at.id, before = at.extra;
+  fresh = 0;
+  const load = el("div", {id: "chat"}, skeleton());
+  const only = el("input", {type: "search", placeholder: "Search this chat", "aria-label": "Search this conversation"});
+  const older = el("button", {id: "older", hidden: true, onclick: showEarlier}, "Show earlier");
+  panel(el("div", {className: "head"}, back(), el("h2", {id: "title"}, session()?.name || "Conversation"), el("p", {id: "line", className: "meta line"}), el("p", {id: "why", className: "why soft"}),
+    el("details", {className: "about"}, el("summary", {}, "Progress and details"), el("div", {id: "facts"}), el("div", {id: "extras"})),
+    el("div", {className: "tools"}, el("form", {role: "search", onsubmit: (e) => { e.preventDefault(); findHere(only.value.trim()); }}, only),
+      el("button", {id: "quiet", "aria-pressed": String(quiet), onclick: () => { quiet = !quiet; $("quiet").setAttribute("aria-pressed", String(quiet)); if (chat) { const end = atEnd(); fillChat(); if (end) toNewest(); } }}, "Only messages"))),
+  el("div", {className: "scroll", tabIndex: 0, "aria-label": "Conversation, the newest at the end", onscroll: newestButton}, el("div", {className: "column"}, older, load)),
+  el("button", {id: "newest", hidden: true, onclick: toNewest}, "Newest"));
+  if (data) fillHead();
+  try {
+    let got;
+    while ((got = await get("/api/chat", before ? {id, before} : {id})).preparing !== undefined) {
+      if (mine !== turn) return;
+      load.replaceChildren(empty(`Looking through this long conversation for passwords before it is shown: ${Math.round(got.preparing * 100)}%`));
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    if (mine !== turn) return;
+    chat = {...got, entries: sorted(got.entries), live: !before};
+  } catch (e) {
+    if (mine === turn) load.replaceChildren(failure(e, openDetail));
+    return;
+  }
+  older.hidden = !chat.first;
+  fillChat();
+  box().scrollTop = box().scrollHeight;
+  if (before) {  // what the search found is the last one
+    for (const d of [$("chat").lastElementChild, ...$("chat").querySelectorAll("article:last-of-type details")]) if (d?.matches("details")) d.open = true;
+    box().scrollTop = box().scrollHeight;
+  }
+  newestButton();
+  if (chat.agents?.length) $("extras").append(el("h3", {}, `Helpers it started (${chat.agents.length})`), el("div", {className: "helpers"}, ...chat.agents.map((a) => el("a", {href: here("session", a.id)}, `${a.name}, ${ago(a.updated)}`))));
+  const own = (await get("/api/plans").catch(() => [])).filter((p) => p.session === id);
+  if (mine === turn && own.length) $("extras").append(el("h3", {}, "Plans"), el("div", {className: "helpers"}, ...own.map((p) => el("a", {href: address("plans", "plan", p.name)}, p.title))));
+}
+
+async function showEarlier() {
+  const mine = turn, button = $("older");
+  button.disabled = true;
+  try {
+    const more = await get("/api/chat", {id: at.id, before: chat.first});
+    if (mine !== turn) return;
+    chat.entries = sorted([...more.entries, ...chat.entries]);
+    chat.first = more.first;
+    const b = box(), fromEnd = b.scrollHeight - b.scrollTop;
+    fillChat();
+    button.hidden = !chat.first;
+    b.scrollTop = b.scrollHeight - fromEnd;  // what was being read stays where it is
+    button.textContent = "Show earlier";
+  } catch {
+    button.textContent = "That didn't work. Try again";
+  }
+  button.disabled = false;
+}
+
+async function findHere(words) {
+  if (words.length < 2) return openDetail();
+  const mine = ++turn, id = at.id, load = $("chat");
+  chat = null;
+  $("older").hidden = true;
+  $("newest").hidden = true;
+  load.replaceChildren(skeleton());
+  try {
+    const got = await get("/api/search", {q: words, id});
+    if (mine !== turn) return;
+    box().scrollTop = 0;
+    load.replaceChildren(el("p", {className: "soft"}, `${got.hits.length || "Nothing"} found for "${words}", the newest first.${got.whole ? "" : " Not everything was searched."} `, el("button", {onclick: openDetail}, "Back to the conversation")),
+      ...got.hits.map((h) => el("a", {className: "row", href: here("session", h.id, h.open)}, el("strong", {}, WHO[h.who]), when(h.at, clock(h.at)), el("p", {}, ...marked(h.text, words)))));
+  } catch (e) {
+    if (mine === turn) load.replaceChildren(failure(e, openDetail));
+  }
+}
+
+async function follow() {
+  if (!chat?.live || !$("chat")) return;
+  const mine = turn, more = await get("/api/chat", {id: at.id, after: chat.last}), entries = more.entries || [];
+  if (mine !== turn || more.preparing !== undefined) return;
+  chat.last = more.last;
+  if (!entries.length) return;
+  const end = atEnd(), top = box().scrollTop;
+  chat.entries = sorted([...chat.entries, ...entries]);
+  fillChat();
+  box().scrollTop = top;
+  if (end) box().scrollTop = box().scrollHeight;
+  else fresh += entries.filter((e) => wanted(e) && !isTool(e)).length;
+  newestButton();
+}
+
+// *** staying up to date ***
+
+// The program can be newer than this tab. The address with the version in it is one that no cache has seen
+function renew() {
+  let tried = "";
+  try { tried = sessionStorage.getItem("renewed"); sessionStorage.setItem("renewed", data.version); } catch { tried = data.version; }
+  if (tried === data.version) {
+    $("offline").hidden = false;
+    $("offline").textContent = "This tab shows an old version of the page. Close it and open it again.";
+    return;
+  }
+  location.replace(`/?v=${data.version}${location.hash}`);
+}
+
+const LOST = PHONE ? "Your PC can't be reached." : "No connection to the page's program.";
+let busy = false, timer = 0;
+async function tick() {
+  clearTimeout(timer);
+  if (!busy) {
+    busy = true;
+    try {
+      const got = await get("/api/overview", data?.tag ? {have: data.tag} : {}, 15000);
+      data = got.same ? {...data, at: got.at} : got;
+      if (data.version !== VERSION) renew();
+      if (lostSince) {
+        lostSince = 0;
+        $("offline").hidden = true;
+      }
+      $("status").className = "";
+      document.body.classList.remove("offline");
+      draw();
+    } catch {
+      lostSince ||= data?.at || now();
+      $("status").className = "lost";
+      $("status").textContent = "Not connected";
+      document.body.classList.add("offline");
+      $("offline").hidden = false;
+      $("offline").textContent = data ? `${LOST} What you see is from ${hour(data.at)}, ${ago(data.at)}.` : PHONE ? `${LOST} It may be off, or your phone has no connection.` : `${LOST} Start it with: pipeline ops`;
+      if (!data) $("list").replaceChildren(empty(PHONE ? "Nothing to show yet. It connects by itself as soon as your PC answers." : "Nothing to show yet. It connects by itself as soon as the program runs."));
+    }
+    if (!lostSince) await follow().catch(() => {});  // the next round asks again
+    busy = false;
+  }
+  timer = setTimeout(tick, document.hidden ? 20000 : PHONE ? 5000 : 3000);
+}
+
+$("search").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const words = $("search").q.value.trim();
+  if (words.length > 1) location.hash = `#/${encodeURIComponent(`search=${words}`)}`;
+});
+$("search").q.addEventListener("input", () => { if (at.page !== "search") draw(true); });
+window.addEventListener("hashchange", route);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+document.addEventListener("keydown", (e) => {
+  const typing = e.target.closest?.("input");
+  if (e.key === "/" && !typing) { e.preventDefault(); $("search").q.focus(); }
+  if (e.key === "Escape" && !typing && at.id) location.hash = here();
+});
+if (PHONE) {
+  $("account").hidden = false;
+  document.body.classList.add("phone");
+  navigator.serviceWorker?.register("/sw.js", {updateViaCache: "none"}).catch(() => {});  // without it, it only can't open while the PC is off
+}
+if (location.hash === "#/account") location.replace("/account");  // from signing in again
+route();
+tick();

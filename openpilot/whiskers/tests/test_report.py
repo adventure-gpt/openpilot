@@ -556,6 +556,16 @@ class TestClip(DesktopTest):
     assert out.stat().st_size > 1000 and clip.sha256(out) in note and "small recording" in note and "32.73" not in note
     assert "From 0:00:50.00 to 0:01:10.00" in note
 
+  def test_ffmpeg_never_listens_for_keys(self):
+    """Started by a script, it read the rest of that script as keys: a c hung the tests on 2026-12-28, a q makes a short clip and says it went well."""
+    commands = [clip.command("ffmpeg", [("road", "a.ts")], 1.0, 2.0, Path("x.mp4"))]
+    ended = mock.Mock(returncode=1, stderr=b"")
+    with mock.patch("subprocess.run", return_value=ended) as run:
+      takeovers.cut_video("ffmpeg", Path("a.ts"), 1, 2, None)
+      report.media("ffmpeg", Path("a.ts"), 1.0, True)
+      commands += [c.args[0] for c in run.call_args_list]
+    assert len(commands) == 3 and all("-nostdin" in c for c in commands)
+
   def test_the_text_in_the_picture(self):
     data = clip.Telemetry(speed=[(10.0, 20.0)], places=[(10.0, 32.73141, -117.14657)], wall=None)
     text = clip.subtitles(data, 10.0, 12.0, False, False)

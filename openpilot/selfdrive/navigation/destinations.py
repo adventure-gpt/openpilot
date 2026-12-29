@@ -51,9 +51,15 @@ def _stored_recents(params: Params) -> list[dict]:
 
 
 def recents(params: Params) -> list[dict]:
-  """Where one has been, behind the next calendar appointment while there is one (it is never saved in the list)."""
-  from openpilot.whiskers import appointments
+  """Where one has been and, with usual routes on, the named places one often drives to.
+
+  Behind the next calendar appointment while there is one (it is never saved in the list)."""
+  from openpilot.whiskers import appointments, features
   stored = _stored_recents(params)
+  if features.on(params, "WhiskersUsualRoutes"):
+    from openpilot.selfdrive.navigation import usual_routes
+    learned = [make_place(p['latitude'], p['longitude'], p['name']) for p in usual_routes.named_places()]
+    stored = (stored + [p for p in learned if not any(same_place(r, p) for r in stored)])[:MAX_RECENTS]
   if (upcoming := appointments.suggestion(params)) is None:
     return stored
   place = make_place(upcoming['latitude'], upcoming['longitude'], upcoming['place_name'], upcoming['place_details'])
