@@ -144,6 +144,43 @@ class TestNearer(unittest.TestCase):
     self.assertAlmostEqual(lead.dRel, 15.0, places=4)
 
 
+class TestStays(unittest.TestCase):
+  """As in the simulator: the model has a standing car 7 m further away than it is, in the last meters before it"""
+  def approach(self, on: bool = True, last: Point = (19.2, 0.0, 3.5), prob: float = 0.98, side: float = 0.0, frames: int = 1):
+    drive = Drive(on)
+    for i in range(30):
+      d = 27.0 - 0.5 * i  # 12.5 m at the end, where the model has 18.9 m
+      lead = drive.step(0.98, (d + 2.0 + 0.15 * i, 0.0, 3.5), {1: (d, 0.0, 0.0)}, v=10.0)
+    self.assertEqual(lead.radar, on)
+    for _ in range(frames):
+      lead = drive.step(prob, last, {1: (12.2, side, 0.0)}, v=10.0)
+    return lead
+
+  def test_stays(self):
+    lead = self.approach()
+    self.assertTrue(lead.radar)
+    self.assertAlmostEqual(lead.dRel, 12.2, places=4)
+    self.assertGreater(lead.modelProb, 0.9)  # so HardBrake goes on
+    without = self.approach(on=False)
+    self.assertFalse(without.radar)
+    self.assertGreater(without.dRel, 18.0)
+
+  def test_goes(self):
+    for name, how in (("the model means another car", {"last": (30.0, 0.0, 12.0)}), ("it left the path", {"side": 1.8}),
+                      ("the model is no longer sure", {"prob": 0.0, "frames": 20})):
+      lead = self.approach(**how)
+      self.assertFalse(lead.present and lead.radar, name)
+
+  def test_does_not_come_back(self):
+    """After a jump the object has to be the model's car again first"""
+    lead = self.approach(last=(30.0, 0.0, 12.0), frames=10)
+    self.assertFalse(lead.radar)
+
+  def test_only_a_car_that_was_followed(self):
+    lead = Drive().run(30, 0.98, (19.2, 0.0, 3.5), {1: (12.2, 0.0, 0.0)}, v=10.0)
+    self.assertFalse(lead.radar)
+
+
 class TestHardBrake(unittest.TestCase):
   CP = sonata(strong=True)
 

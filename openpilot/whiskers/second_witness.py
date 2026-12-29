@@ -2,16 +2,19 @@
 
 radard follows a car only when the driving model is more than 50% sure of it, and HardBrake waits for 80%. In Bryan's drives the model takes a
 typical 1.7 s from its first hint to 80%, and at 45 mph that is 33 m of road. A sensor that has been reporting the same thing at the same place
-and speed is a reason not to wait for that. Two rules, both only for the nearest lead:
+and speed is a reason not to wait for that. Three rules, all only for the nearest lead:
 
   confirm  The model hints at a car (25%), and an object agrees with it about distance, speed and side for a moment. It counts as the car ahead
            from then on instead of from 50%.
   nearer   The model sees a car, and a moving object is in the path well before that car. The object counts as the car ahead: somebody has cut in,
            and the model still follows the one that was there before.
+  stays    An object was the model's car, and then the model's distance drifts away from it. radard drops it at 5 m of difference and goes on with the
+           model's distance. In the simulator that let go of the brakes in the last 12 m before a standing car, which the model had 7 m further away.
+           The object stays the car ahead as long as the model is sure of one, its own distance doesn't jump, and the object is in the path.
 
-Neither acts on a sensor alone. Radars report bridges, signs and parked cars in the path, 74 an hour on public Sonata drives, and in Bryan's drives a
-car that was turning off lay in the path for two seconds while the model rightly saw nobody. Both lead to ordinary braking only: a lead taken this
-way has less of the model's certainty than HardBrake asks for. HardBrake has a rule of its own, see witnessed().
+None acts on a sensor alone. Radars report bridges, signs and parked cars in the path, 74 an hour on public Sonata drives, and in Bryan's drives a
+car that was turning off lay in the path for two seconds while the model rightly saw nobody. The first two lead to ordinary braking only: a lead taken
+this way has less of the model's certainty than HardBrake asks for. HardBrake has a rule of its own, see witnessed().
 
 The objects are radarTracks, whoever reports them: the radar's points, the lead of the radar's own cruise, or the car's camera.
 """
@@ -29,6 +32,7 @@ OLD_ENOUGH = 5         # frames it has existed
 MOVING = 3.0           # m/s over ground. Slower ones need the model
 IN_PATH, OUT_OF_PATH = 0.9, 1.5  # m from the middle of the path: in from here, out again from there
 NEAR = 60.0            # m
+JUMP = 5.0, 0.25       # m, or the share of the distance if that is more. If the model's distance changes by more in one frame, it means another car
 NEAR_TIME = 2.5        # s, further away than this there is time for the model to see it
 # How much faster than the sensor says the model may take the car ahead to be, as a share of the closing speed. While it is unsure it sees fast
 # closing badly: in Bryan's drives it was off by 18% and 35% of it for cars it became sure of later, and by 58 to 97% when it meant another car than
@@ -71,6 +75,9 @@ class SecondWitness:
     self.in_path: dict[int, int] = {}
     self.confirmed: int | None = None  # the tracks that are used now
     self.nearer: int | None = None
+    self.kept: int | None = None
+    self.followed: int | None = None   # the track that radard itself took for the model's car, or that was kept since
+    self.model_distance = 0.0          # one frame ago
 
   def choose(self, v_ego: float, model, tracks: Iterable[Any], lead: dict[str, Any]) -> dict[str, Any]:
     """For radard: its lead, or the one to take instead. tracks: radard's"""
@@ -81,17 +88,20 @@ class SecondWitness:
       return -float(np.interp(d_rel + RADAR_TO_CAMERA, position.x, position.y)) if has_path else 0.0
 
     prob = model.leadsV3[0].prob
-    track = self.update(v_ego, prob, seen_by_model(model, 0, v_ego), tracks, path, lead['dRel'] if lead['present'] else None)
+    following = lead['dRel'] if lead['present'] else None
+    matched = lead['radarTrackId'] if lead['present'] and lead['radar'] and lead['modelProb'] > 0.0 else None  # 0: radard's rule for walking pace
+    track = self.update(v_ego, prob, seen_by_model(model, 0, v_ego), tracks, path, following, matched)
     if track is None:
       return lead
-    # the model's certainty is about another car than the nearer one
-    return track.get_RadarState(0.0 if self.nearer is not None else prob)
+    if self.nearer is not None:
+      return track.get_RadarState(0.0)  # the model's certainty is about another car
+    return track.get_RadarState(prob if self.kept is None else lead['modelProb'])
 
   def update(self, v_ego: float, prob: float, seen: tuple[float, float, float], tracks: Iterable[Any], path: Callable[[float], float],
-             following: float | None) -> Any | None:
+             following: float | None, matched: int | None = None) -> Any | None:
     """The track to take for the car ahead instead, or None to leave it at what radard found.
     prob, seen: the model's certainty now, and the distance, side and speed it sees. path: the side of the path at a distance, left positive.
-    following: the distance of the car that radard follows, None without one."""
+    following, matched: the distance of the car that radard follows, None without one, and its track, None if it has only the model's word for it."""
     tracks = list(tracks)
     self.agreed = {t.identifier: self.agreed.get(t.identifier, 0) + 1 for t in tracks
                    if agrees(v_ego, t.dRel, t.yRel, t.vLead, *seen, slack=1.5 if t.identifier == self.confirmed else 1.0)}
@@ -103,10 +113,20 @@ class SecondWitness:
     if confirmed is not None:
       following = confirmed.dRel
 
+    same_car = abs(seen[0] - self.model_distance) < max(JUMP[0], JUMP[1] * self.model_distance)
+    self.model_distance = seen[0]
+    kept = None
+    if matched is None and confirmed is None and following is not None and same_car:
+      kept = next((t for t in tracks if t.identifier == self.followed and t.dRel < following and abs(t.yRel - path(t.dRel)) < OUT_OF_PATH), None)
+    self.kept = None if kept is None else kept.identifier
+    self.followed = matched if matched is not None else self.kept
+    if kept is not None:
+      following = kept.dRel
+
     # where the model's car is, as far as it says so
     nearer = self._nearest(t for t in tracks if self._is_nearer(t, v_ego, prob, seen[0] if following is None else following))
     self.nearer = None if nearer is None else nearer.identifier
-    return nearer or confirmed
+    return nearer or kept or confirmed
 
   def _confirms(self, t, prob: float) -> bool:
     if t.identifier == self.confirmed:

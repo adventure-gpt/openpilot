@@ -9,6 +9,7 @@ objects if the radar reported any, and the list of the Sonata's own camera if no
   confirm   the model was unsure and a sensor confirmed it. "sure after" is how much later the model would have come to it alone, "never" that it
             didn't within 5 s: look at those, they are either false or gone again
   nearer    a car in the path before the one the model followed
+  stays     a sensor's car that radard lets go because the model's distance drifts away from it
   brakes    Stronger Emergency Braking would have stepped in with the setting and not without
 
 "needs" is the braking that the car taken for the one ahead calls for; what counts is whether that was right, and the driver's own braking hints at it.
@@ -100,7 +101,8 @@ def check(path: str) -> Report:
       r.minutes += DT_MDL / 60
       witness = ways[True][0].second_witness
       nearer = witness.nearer is not None
-      kinds = {"nearer": nearer, "confirm": witness.confirmed is not None and not nearer, "brakes": brakes[True] and not brakes[False]}
+      kinds = {"nearer": nearer, "stays": witness.kept is not None and not nearer, "confirm": witness.confirmed is not None and not nearer,
+               "brakes": brakes[True] and not brakes[False]}
       for kind, there in kinds.items():
         if not there:
           continue
@@ -131,7 +133,7 @@ def text(r: Report, everything: bool = False) -> str:
 
 def totals(reports: list[Report]) -> str:
   lines = [f"All together, {sum(r.minutes for r in reports):.0f} min:"]
-  for kind in ("confirm", "nearer", "brakes"):
+  for kind in ("confirm", "nearer", "stays", "brakes"):
     some = [x for r in reports for x in r.moments if x.kind == kind]
     alone = [x for x in some if x.needs >= MATTERS and not x.driver_braked]
     lines.append(f"  {kind:8s} {len(some)} times; {sum(x.needs >= MATTERS for x in some)} that call for more than {MATTERS} m/s^2, " +
