@@ -71,6 +71,16 @@ last meter.
 Looked at in the road camera's pictures: every place where the plan came down to 2 m/s or less, about 20, was a red light, a stop sign, or the end of a
 road or parking lot. None was a false stop. That is one afternoon on a few roads.
 
+## What was checked, and what wasn't
+
+- **Off means off.** All recorded driving with WhiskersPilot (125 minutes, 84 engaged, 150,174 frames of the driving model) went through the real planner, in the version
+  before this and in this one with its switches off: not one frame differs.
+- **On, it only slows down.** Over the same frames, with Keep Up Speed off, the rule never gave more than the planner handed it, no hold began above 0.3 m/s, and it never
+  failed. The plan can still be higher than without the rule for a moment after a slowdown: the planner remembers that it slowed down and picks up speed again, never
+  above the set speed.
+- Closed loop with drawn cars ahead (`lead_scenarios.py`): the real radard, planner and LongControl, and a model of the Sonata's brakes. Not the driving model.
+- **Nothing here is a drive.** The tables above are estimates from recordings, where the car didn't obey the rule.
+
 ## Why Keep Up Speed is off
 
 It is the only part that drives faster than the model wants. On these drives it would have pushed for 32 minutes, and in 37 s of that a slowdown or the
