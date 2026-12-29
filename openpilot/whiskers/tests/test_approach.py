@@ -273,12 +273,12 @@ class TestSlower(unittest.TestCase):
 class TestMap(unittest.TestCase):
   """What the map adds: stops that the model misses, bends as they are, and doubt about what neither knows"""
 
-  def approach(self, line: Line, v: float = 15.0, start: float = 300.0, gas_at: float | None = None, seconds: float = 45.0) -> Car:
+  def approach(self, line: Line, v: float = 15.0, start: float = 300.0, gas_at: float | None = None, seconds: float = 45.0, gas_for: float = 0.5) -> Car:
     """The model sees nothing at all, as before the sign that it drove past at 39 mph"""
     car = Car(v, ONLY["stop"])
     while car.t < seconds:
       ahead = replace(line, distance=start - car.x)
-      if gas_at is not None and gas_at <= car.t < gas_at + 0.5:
+      if gas_at is not None and gas_at <= car.t < gas_at + gas_for:
         car.rule.reset(car.v, True, (ahead,))
         car.x, car.t = car.x + car.v * DT_MDL, car.t + DT_MDL
         continue
@@ -292,8 +292,12 @@ class TestMap(unittest.TestCase):
       assert min(car.asked) > -1.9, (v, min(car.asked))
 
   def test_the_gas_pedal_waves_it_through(self):
-    car = self.approach(Line(0.0), gas_at=17.0)
+    car = self.approach(Line(0.0), gas_at=17.0, gas_for=1.2)
     assert car.x > 400.0 and not car.rule.hold
+
+  def test_a_tap_does_not_wave_a_sign_on_the_map_through(self):
+    car = self.approach(Line(0.0), gas_at=17.0, gas_for=0.4)
+    assert car.rule.hold and 294.0 < car.x <= 300.0, car.x
 
   def test_the_gas_pedal_long_before_a_sign_does_not(self):
     """On 2026-12-29 half a second of gas 765 m before a stop sign waved it through, and the car rolled over the line."""
@@ -454,6 +458,22 @@ class TestMap(unittest.TestCase):
     for _ in range(round(approach.MAP_STALE / DT_MDL) + 1):
       told = planner._map(sm, 10.0)
     assert told == approach.NO_MAP
+
+  def test_a_sign_stays_while_the_car_brakes_for_it(self):
+    """No GPS for a while: the sign that the car brakes for already is still there. Nothing else of the map is"""
+    planner, sm = PlannerApproach(sonata(), DT_MDL), Recording()
+    m = messaging.new_message('whiskersMapInfo', valid=True)
+    m.whiskersMapInfo.stops = [{"distance": 60.0, "kind": "stopSign", "facesUs": True}, {"distance": 200.0, "kind": "stopSign", "facesUs": True}]
+    m.whiskersMapInfo.reach = 300.0
+    sm.update([m.as_reader()])
+    seen = []
+    for _ in range(round(9.0 / DT_MDL)):
+      lines, _, reach, _ = planner._map(sm, 5.0)
+      sm.update([])
+      planner.rule.sign, planner.rule.demands["sign"].active = next(iter(lines), None), bool(lines)
+      seen.append(([round(line.distance) for line in lines], reach > 0.0))
+    at = [seen[round(t / DT_MDL)] for t in (2.6, 4.0, 7.6, 8.6)]
+    assert at == [([47, 187], True), ([40], False), ([22], False), ([], False)], at
 
 
 class TestStopSign(unittest.TestCase):
@@ -847,6 +867,38 @@ class TestFixedPlace(unittest.TestCase):
     car = self.drive(tap=(4.0, 0.4))
     assert car.rule.hold and car.x < 121.0, car.x
     assert not self.drive(tap=(12.0, 1.3)).rule.hold, "a real press is the driver's word"
+
+  def tapped(self, v: float, at: float, seconds: float, lines: tuple = (), by_sign: bool = False) -> Approach:
+    rule = Approach(ONLY["stop"], DT_MDL)
+    rule.stop_at, rule.by_sign, rule.unmapped, rule.moved = at, by_sign, not by_sign, True
+    for _ in range(round(seconds / DT_MDL)):
+      rule.reset(v, True, lines)
+    return rule
+
+  def test_at_speed_any_press_ends_a_stop_that_no_map_knows(self):
+    for v, at in ((17.9, 60.0), (8.0, 20.0), (3.5, 5.0), (2.5, 12.0)):
+      assert self.tapped(v, at, 0.1).stop_at is None, (v, at)
+    assert self.tapped(2.0, 5.0, 0.4).stop_at is not None
+
+  def test_a_sign_on_the_map_stays_after_a_tap(self):
+    for v, at in ((15.0, 60.0), (8.0, 20.0), (2.0, 5.0)):
+      sign = (Line(at + 2.0),)
+      rule = self.tapped(v, at, 0.4, sign, by_sign=True)
+      assert rule.stop_at is not None and rule.dismissed <= 0.0, (v, at)
+      assert self.tapped(v, at, 1.2, sign, by_sign=True).stop_at is None, "a real press"
+    learned = (replace(Line(22.0), learned=True),)
+    assert self.tapped(8.0, 20.0, 0.1, learned, by_sign=True).stop_at is None
+
+  def test_before_the_stop_is_settled(self):
+    """The car slows down for a sign on the map that the model doesn't see yet. A tap only pauses that, a real press ends it for this sign"""
+    for seconds, stays in ((0.3, True), (1.3, False)):
+      rule = Approach(ONLY["stop"], DT_MDL)
+      for _ in range(12):
+        rule.cap(known(14.0, lines=(Line(62.0),)), 0.0)
+      assert rule.demands["sign"].active
+      for _ in range(round(seconds / DT_MDL)):
+        rule.reset(14.0, True, (Line(60.0),))
+      assert (rule.dismissed <= 0.0) == stays, (seconds, rule.dismissed)
 
 
 class TestMovingUp(unittest.TestCase):

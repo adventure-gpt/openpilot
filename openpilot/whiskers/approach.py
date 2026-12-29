@@ -108,9 +108,13 @@ LAST_METERS = 0.8        # m/s^2, at least, once the car should stand, or crawls
 LAST_DISTANCE = 3.0      # ...this close to where it should
 STANDING = 0.3           # m/s, as openpilot's own should_stop: held only from here on, or the brakes would clamp
 STOOD = 0.5              # s of standing without anybody ahead that is a stop as well
-TAP = 1.0                # s, a shorter press of the gas pedal while moving only moves the car up: the stop stays (0000000e, 17:11)
+TAP = 1.0                # s, a shorter press of the gas pedal while moving only moves the car up: the stop stays (0000000e, 17:11)...
+TAP_SPEED = 3.0          # m/s, ...slower than this
+TAP_NEAR = 10.0          # m, ...and this close to the line. Or at any speed for a sign that is on the map. Any other stop may be a mistake: a press ends it
 AFTER_GAS = 12.0         # m that the driver's gas pedal is good for: the same line doesn't stop the car again
-MAP_STALE = 3.0          # s
+MAP_STALE = 3.0          # s, and...
+MAP_SIGN_STALE = 8.0     # ...this long for a sign that the car brakes for already. With 3 s it drove over the line at 15 mph when the map was gone for 4
+SIGN_SAME = 3.0          # m
 
 # stops that the map knows, whether the model sees them or not
 SIGN_KEEP = 0.4          # m/s^2, go on until it takes less than this. When it begins: SIGN_SOON
@@ -139,7 +143,7 @@ GRIP_ASKED = 1.2         # m/s^2, less than that says nothing about the road
 GRIP_LEAST = 1.1
 GRIP_ABOVE = 3.0         # m/s
 GRIP_SHARE = 0.7         # of what it had then
-SIGN_SOON = 0.15         # m/s^2 before World.firm, begin for a sign on the map
+SIGN_SOON = 0.45         # m/s^2 before World.firm, begin for a sign on the map
 # the model itself brakes for a sign from 60 m on: at 12 mph with 25 m left the driver took the gas pedal, three times on 2026-12-29. Once the place where
 # the car has to stand is settled, it gets no more than what it takes to stand there
 WAIT_NEED = 1.1          # times what stopping there takes: a plan that has to brake harder than this sees something nearer
@@ -358,10 +362,12 @@ class Approach:
     self.history.clear()
     self._drive_on(v_ego)
     self.gas_for = self.gas_for + self.dt if gas else 0.0
-    if gas and self.gas_for < TAP and v_ego > STANDING and not self.holding and (self.stop_at or 0.0) > 0.0:
+    if gas and self.gas_for < TAP and v_ego > STANDING and not self.holding and self._only_a_tap(v_ego, lines):
+      sign, slowing = self.sign, self.demands["sign"].active
       stop = self.stop_at, self.by_sign, self.unmapped, self.fixed
       self._clear()
       self.stop_at, self.by_sign, self.unmapped, self.fixed = stop
+      self.sign, self.demands["sign"].active = sign, slowing
       self.moved = True
       return
     if gas:
@@ -376,6 +382,15 @@ class Approach:
     self.moved = False
     self._clear()
     self.clear_for = FLOOR_CLEAR if gas else 0.0  # who presses the gas has seen that the road is clear, and wants to go faster
+
+  def _only_a_tap(self, v_ego: float, lines: tuple) -> bool:
+    """Whether a short press of the gas pedal leaves the stop as it is"""
+    at = self.stop_at if self.stop_at is not None else self.sign.distance if self.sign is not None and self.demands["sign"].active else None
+    if at is None or at <= 0.0:
+      return False
+    # at a learned place the pedal is how the driver corrects the car
+    known = any(line.kind == "stopSign" and line.sure and not line.learned and abs(line.distance - at) < MAP_NEAR for line in lines)
+    return known or (v_ego < TAP_SPEED and at < TAP_NEAR)
 
   def _drive_on(self, v: float) -> None:
     driven = max(v, 0.0) * self.dt
@@ -838,7 +853,10 @@ class PlannerApproach:
       self.map = (tuple(Line(s.distance, str(s.kind), s.facesUs, s.roadEnds, s.basis == 'learned') for s in info.stops if math.isfinite(s.distance)),
                   tuple(Bend(c.start, c.end, c.radius) for c in info.curves if math.isfinite(c.start + c.end + c.radius)), info.reach, info.speedLimit)
     if self.map_age > MAP_STALE:
-      self.map = NO_MAP
+      braking = self.rule is not None and self.rule.demands["sign"].active and self.rule.sign is not None and self.map_age <= MAP_SIGN_STALE
+      at = self.rule.sign.distance if braking else math.inf
+      # both a frame apart at most: this very sign, and nothing else of the map
+      self.map = (tuple(line for line in self.map[0] if line.sure and abs(line.distance - self.driven - at) < SIGN_SAME), *NO_MAP[1:])
     self.lights.update(sm, v, self.dt)
     lines, bends, reach, limit = self.map
     d = self.driven
