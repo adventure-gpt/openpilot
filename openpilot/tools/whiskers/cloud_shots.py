@@ -1268,6 +1268,15 @@ class Sharing(Archive):
     page.run("[...document.querySelectorAll('.watch .choice')].find((b) => b.innerText.startsWith('Small file')).click()")
     self.until(page, f"Math.abs({said} - {320 - goes_on}) < 1.1", "the other format of the link doesn't have its own cuts")
     self.look(page, "link_parts", "can be watched until", tabs=False)
+    # the server hasn't begun with the link's own video, as it makes another one: then it says 0 of 0, and the page asks again every four seconds
+    page.run("window.asked_ = 0; window.ask_ = ask; window.unmade = (a) => Object.assign(a.videos[0], {made: 0, of: 0, tracks: " +
+             "[['road', [0, 0, 1, 1]], ['wide', [0.79, 0.79, 0.19, 0.19]], ['cabin', [0.02, 0.79, 0.19, 0.19]]].map(([view, at]) => ({view, at}))}); " +
+             "window.ask = async (...all) => { const said = await ask_(...all); if (all[0].endsWith('/about.json') && said.ok) { asked_++; unmade(said.answer); } return said; }; " +
+             "unmade(about); chosen = 0; watch();")
+    three = "document.querySelectorAll('.cinema video').length === 3"
+    self.until(page, three, "a link whose video the server hasn't begun with doesn't show its cameras")
+    self.until(page, "asked_ > 1", "the page of a link doesn't ask whether its video is made")
+    self.expect(page.run(three), "a link whose video the server hasn't begun with gives up its cameras, as if the video were made")
     page.show_as_is(f"{SITE}/#/links")
     page.wait_for("Without the middle")
     page.run("document.querySelector('.link .danger').click()")
