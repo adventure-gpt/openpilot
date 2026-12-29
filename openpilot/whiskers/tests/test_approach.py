@@ -17,7 +17,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPl
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.tools.whiskers.approach_check import Recording
 from openpilot.tools.whiskers.lead_scenarios import MPH, Scenario, simulate, sonata
-from openpilot.whiskers import approach
+from openpilot.whiskers import approach, driving_mode
 from openpilot.whiskers.approach import HARDEST, Approach, Bend, Line, PlannerApproach, Settings, World
 from openpilot.whiskers.departures import WAITING, WaitingForGas
 
@@ -55,6 +55,7 @@ class Car:
     self.asked: list[float] = []
 
   def step(self, w: World, planned: float) -> float:
+    w = replace(w, a=self.a) if w.a == 0.0 else w
     least = self.rule.floor(w)
     planned = planned if least is None else max(planned, least)
     out = self.rule.cap(w, planned)
@@ -699,7 +700,7 @@ class TestMissingSign(unittest.TestCase):
     """Hard braking, a plan that slows down before the sign, or a car ahead: nothing is held back"""
     rule = Approach(ONLY["stop"], DT_MDL)
     x, speeds = plan_to_stop(9.0, 40.0)
-    w = replace(known(9.0, x=x, speeds=speeds), a_model=-1.1, lines=(Line(40.0),))
+    w = replace(known(9.0, x=x, speeds=speeds), a_model=-1.1, lines=(Line(40.0),), firm=1.5)
     for _ in range(10):
       rule.cap(w, -1.1)
     held = [rule.wait(w) for _ in range(10)][-1]  # it lets go of the brakes gradually
@@ -708,6 +709,89 @@ class TestMissingSign(unittest.TestCase):
     x, speeds = plan_to_stop(9.0, 25.0)
     assert rule.wait(replace(w, x=x, speeds=speeds)) is None
     assert rule.wait(replace(w, leads=((60.0, 9.0),))) is None
+
+
+class TestReview(unittest.TestCase):
+  """What a review of the later braking at signs found, 2026-12-29"""
+
+  def to_the_sign(self, start: float = 13.4, grip: float = 9.0, firm: float = 1.35, rule: Approach | None = None, ahead=None, slowest: float = 1.4) -> Car:
+    """A certain sign at 180 m, where the model rolls on at slowest m/s, or doesn't see it (0). grip: the most the tires give"""
+    car, line = Car(start, ONLY["stop"]), 180.0
+    car.rule = rule or car.rule
+    while car.t < 60.0 and car.x < line + 40.0 and not car.rule.hold:
+      left, x, speeds, model = line - car.x, car.v * T, np.full(len(T), car.v), 0.0
+      if slowest and left < 65.0:
+        rolls = left > 0.0 and car.v > slowest
+        need = (car.v ** 2 - slowest ** 2) / (2 * max(left, 0.5)) if rolls else 0.0
+        until = 2 * max(left, 0.0) / (car.v + slowest) if rolls else 0.0
+        speeds, model = np.where(until > T, car.v - need * T, (slowest if rolls else car.v) + 1.2 * (T - until)), -need if rolls else 1.2
+        x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+      leads = ahead(car, left) if ahead is not None else ()
+      w = world(car.v, x=x, speeds=speeds, a_model=model, firm=firm, lines=(Line(left),), reach=1000.0, leads=leads, lead_accels=(0.0,) * len(leads))
+      least = car.rule.wait(replace(w, a=car.a))
+      before = car.v
+      car.step(w, max(model, least) if least is not None else model)
+      if car.a < -grip:
+        car.a, car.v = -grip, max(before - grip * DT_MDL, 0.0)
+    return car
+
+  def test_a_car_that_crosses_takes_no_stop_away(self):
+    for seconds in (0.1, 0.7, 1.4):
+      began: list[float] = []
+
+      def crossing(car, left, seconds=seconds, began=began):
+        if car.v < 0.8 and car.t > 2.0 and not began:
+          began.append(car.t)
+        return ((8.0, 2.0),) if began and car.t - began[0] < seconds else ()
+
+      car = self.to_the_sign(ahead=crossing)
+      assert began and car.rule.hold and abs(car.x - 180.0) < 3.0, (seconds, car.x)
+
+  def test_the_car_ahead_in_the_queue_still_counts(self):
+    """It stands at the line, and the place behind it is no stop of ours"""
+    rule = Approach(ONLY["stop"], DT_MDL)
+    x, speeds = plan_to_stop(6.0, 25.0)
+    for _ in range(30):
+      rule.cap(world(6.0, x=x, speeds=speeds, lines=(Line(25.0),), reach=1000.0), -0.7)
+    assert rule.stop_at is not None and rule.by_sign
+    rule.cap(world(6.0, x=x, speeds=speeds, lines=(Line(25.0),), reach=1000.0, leads=((20.0, 0.0),), lead_accels=(0.0,)), -0.7)
+    assert rule.stop_at is None
+
+  def test_a_certain_sign_farther_on_is_not_this_one(self):
+    """At a crossing that only should have a sign, the model rolls at 5.6 mph, and the next certain sign is 300 m on"""
+    rule = Approach(ONLY["stop"], DT_MDL)
+    speeds = np.where(T < 5.0, 10.0 - 1.4 * T, 3.0 + 1.2 * (T - 5.0))
+    x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+    where = float(x[speeds.argmin()])
+    for _ in range(30):
+      rule.cap(world(10.0, x=x, speeds=speeds, lines=(Line(where, sure=False), Line(where + 300.0)), reach=1000.0), -1.4)
+    assert rule.stop_at is not None and rule.stop_at < where + 5.0
+
+  def test_firm_stands_before_the_line_too(self):
+    for kind in driving_mode.STOPPING:
+      for start in (11.2, 13.4, 15.6):
+        for slowest in (0.0, 1.4):
+          car = self.to_the_sign(start, firm=kind.firm, slowest=slowest)
+          assert car.rule.hold and 176.0 < car.x < 180.5, (kind, start, slowest, car.x)
+
+  def test_snow(self):
+    """The default holds the line with 1.5 m/s^2 of grip, Gentle with 1.3. After one stop that slid the next one begins earlier"""
+    for grip, firm in ((1.5, driving_mode.STOPPING[1].firm), (1.3, driving_mode.STOPPING[0].firm)):
+      car = self.to_the_sign(grip=grip, firm=firm, slowest=0.0)
+      assert car.rule.hold and car.x < 180.0, (grip, car.x)
+    slid = self.to_the_sign(grip=1.3, firm=1.6, slowest=0.0)
+    assert slid.x > 180.0 and slid.rule.grip < 1.5
+    rule = Approach(ONLY["stop"], DT_MDL)
+    rule.grip = slid.rule.grip
+    assert self.to_the_sign(grip=1.3, firm=1.6, slowest=0.0, rule=rule).x < 180.0
+
+  def test_a_dry_road_is_no_snow(self):
+    for start in (9.0, 13.4, 17.0):
+      assert self.to_the_sign(start, firm=1.6).rule.grip == math.inf
+    rule = Approach(ONLY["stop"], DT_MDL)
+    for _ in range(60):
+      rule.cap(world(10.0, a=2.0), 0.0)
+    assert rule.grip == math.inf, "speeding up, as downhill, is no braking that falls short"
 
 
 class TestMovingUp(unittest.TestCase):
@@ -889,6 +973,37 @@ class TestPlanner(OpenpilotTestCase):  # with settings of its own: tests that ru
       before, asked = asked, planner.cap(planner.floor(sm, 20.0, 1.45, -0.1, False))
       assert planner.enabled and -HARDEST <= asked <= before + 0.01, (frame, before, asked)
     assert asked < -1.0, "still braking for the stop"
+
+  def test_the_map_doesnt_know_for_a_moment(self):
+    """After a bad GPS fix the map says so for a second or more. A sign that was 60 m ahead is still there"""
+    planner, sm, left = PlannerApproach(sonata(), DT_MDL), Recording(), 60.0
+    for frame in range(100):
+      m, CS = messaging.new_message('modelV2'), messaging.new_message('carState')
+      CS.carState.vEgo = 10.0
+      messages = [m, CS]
+      if frame % 20 == 0:
+        info = messaging.new_message('whiskersMapInfo', valid=frame == 0)
+        if frame == 0:
+          info.whiskersMapInfo.reach, info.whiskersMapInfo.stops = 1000.0, [{"distance": left, "kind": "stopSign", "facesUs": True}]
+        messages.append(info)
+      sm.update([x.as_reader() for x in messages])
+      lines = planner._map(sm, 10.0)[0]
+      if frame * DT_MDL < approach.MAP_STALE - 0.1:
+        assert len(lines) == 1 and abs(lines[0].distance - (left - 10.0 * DT_MDL * frame)) < 1.0, frame
+    assert not lines, "and after a while it is gone"
+
+  def test_gentle_after_the_wipers_ran(self):
+    planner, sm = PlannerApproach(sonata(), DT_MDL), Recording()
+    firm = {}
+    for wipers in ("off", "low", "off"):
+      m, CS, state = messaging.new_message('modelV2'), messaging.new_message('carState'), messaging.new_message('whiskersCarState')
+      state.whiskersCarState.wipers = wipers
+      sm.update([x.as_reader() for x in (m, CS, state)])
+      firm.setdefault(wipers, []).append(planner._look(sm, 20.0, 1.45).firm)
+    gentle = driving_mode.STOPPING[0].firm
+    assert firm["low"] == [gentle] and firm["off"][1] == gentle
+    planner.dry_for = approach.WET
+    assert planner._look(sm, 20.0, 1.45).firm == firm["off"][0]
 
   def test_easing_off_is_not_undone(self):
     """The planner lowers the model's request for a sharp curve or for the steering's limit. Keep Up Speed leaves it there."""

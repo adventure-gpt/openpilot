@@ -33,7 +33,8 @@ class PullingOff(NamedTuple):
   jerk: float   # m/s^3
 
 
-STOPPING = (Stopping(1.2, 1.0, True), Stopping(1.5, 0.8, True), Stopping(1.9, 0.6, False))
+# firm: with 1.9 the car stood 1.5 to 2.7 m past a line in simulation, as its brakes give up to 0.4 less than asked. On snow: approach.py, WET
+STOPPING = (Stopping(1.2, 1.0, True), Stopping(1.35, 0.8, True), Stopping(1.6, 0.6, False))
 PULLING_OFF = (PullingOff(0.15, 0.1, 1.5), PullingOff(0.3, 0.2, 2.5), PullingOff(0.45, 0.3, 3.5))
 RELAXED = STOPPING[0], PullingOff(0.0, 0.0, 1.5)
 CLOSING = 0.5  # m/s

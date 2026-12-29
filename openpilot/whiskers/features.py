@@ -97,7 +97,8 @@ FEATURES: tuple[Feature, ...] = (
     "Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened."), default=True, next_drive=True),
   Feature("WhiskersStopNormal", Place.DRIVING, tr_noop("Stopping in Normal Mode"), tr_noop(
     "How the car comes to a stop at signs and behind cars while the driving mode is Normal. Gentle begins earliest, Firm latest. The distance to other " +
-    "cars doesn't change. At a red light with nobody ahead it is the same in all three."),
+    "cars doesn't change. At a red light with nobody ahead it is the same in all three. On snow or ice choose " +
+    "Gentle. The car does that by itself only for ten minutes after the wipers ran, or once it has braked with less than it wanted."),
     default=1, choices=((0, tr_noop("Gentle")), (1, tr_noop("Even")), (2, tr_noop("Firm"))), next_drive=True),
   Feature("WhiskersStopAggressive", Place.DRIVING, tr_noop("Stopping in Aggressive Mode"), tr_noop(
     "The same for the Aggressive driving mode. Only Firm still brakes behind cars as quickly as that mode did before."),
