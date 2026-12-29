@@ -17,8 +17,9 @@ import time
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from openpilot.tools.whiskers.pipeline import hosts
 from openpilot.tools.whiskers.pipeline.ops.redact import Redactor
@@ -27,12 +28,20 @@ TAIL = 400_000
 PAGE = 300_000  # bytes of a transcript for one page of the viewer
 LONGEST = 6000  # characters of one entry
 RECENT_DAYS = 7
+ASKING = 2 * 86400  # a question or failure older than this is history, not an alarm
 MOST = 60  # older transcripts in the list
+MOST_DSH = 30
+ENOUGH = 40  # entries on a page of the viewer, if a few pages of the file have as many
 AT_ONCE = 20_000_000  # bytes to look through while somebody waits for the list
 SPEED = 150_000_000  # bytes a second in the background: a game may be running
 SEARCHED = 400_000_000  # bytes from the end of one transcript
 ID = re.compile(r"(claude|dsh):([A-Za-z0-9-]{8,60})(?:/(agent-[A-Za-z0-9-]{1,60}))?")
-NOISE = re.compile(r"<(system-reminder|local-command-caveat|command-[a-z]+)>.*?</\1>", re.S)
+NOISE = re.compile(r"<(system-reminder|local-command-caveat|command-[a-z]+)(?: [^>]*)?>.*?</\1(?: [^>]*)?>", re.S)
+OWN_NOTES = {"time-context", "agent-instructions", "runtime-context", "skill-catalog", "repeat-tool-reminder"}  # what DSH tells its model each turn
+LIMIT = re.compile(r"\W*(?:API Error: *)?(?:rate.?limited\b|You've hit your\b|You have used your\b|Credit balance is too low|(?:402|429)\b)", re.I)
+RESETS = re.compile(r"resets (?:([A-Z][a-z]{2}) (\d{1,2}),? (?:at )?)?(\d{1,2})(?::(\d\d))? ?([ap])m(?: \(([\w/+-]+)\))?")
+UNTIL = re.compile(r"until (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)")
+MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec"
 URL = re.compile(r"https://(?:github\.com|claude\.ai)/[\w./%-]+")
 
 
@@ -69,6 +78,47 @@ def alive(pid) -> bool:
   return code.value == 259
 
 
+def resets(text: str, said: float) -> float | None:
+  """When a usage limit ends, from the words of the message and when it came."""
+  if m := UNTIL.search(text):
+    return seconds(m[1] + "+00:00") or None
+  if not (m := RESETS.search(text)):
+    return None
+  try:
+    zone = ZoneInfo(m[6]) if m[6] else None
+  except (OSError, ValueError, KeyError):  # Windows has no list of time zones: this computer's own then
+    zone = None
+  then = datetime.fromtimestamp(said, zone)
+  try:
+    at = then.replace(hour=int(m[3]) % 12 + 12 * (m[5] == "p"), minute=int(m[4] or 0), second=0, microsecond=0)
+    if m[1]:
+      at = at.replace(month=MONTHS.index(m[1]) // 3 + 1, day=int(m[2]))
+      if at < then - timedelta(days=1):
+        at = at.replace(year=at.year + 1)
+    elif at < then:
+      at += timedelta(days=1)
+  except ValueError:
+    return None
+  return at.timestamp()
+
+
+def place(state: str, updated: float, now: float) -> str:
+  """Where on the page a session belongs. Only what is new can need a person."""
+  if state in ("working", "waiting"):
+    return "working"
+  if now - updated < ASKING and state in ("blocked", "failed", "limit"):
+    return "limit" if state == "limit" else "attention"
+  return "earlier"
+
+
+def dated(entries: list[dict]) -> list[dict]:
+  """An entry without a time of its own gets that of the one before it."""
+  at = next((e["at"] for e in entries if e["at"]), 0.0)
+  for e in entries:
+    at = e["at"] = e["at"] or at
+  return entries
+
+
 def text_of(content) -> str:
   if isinstance(content, str):
     return content
@@ -98,7 +148,15 @@ def claude_entries(row: dict) -> list[dict]:
   """One line of a transcript, as the entries a person would want to read. Thinking, sign-ins and what is sent to the API are left out."""
   kind, at = row.get("type"), seconds(row.get("timestamp", ""))
   message = row.get("message")
-  if kind not in ("user", "assistant") or not isinstance(message, dict) or row.get("isMeta"):
+  origin = row.get("origin")
+  origin = origin.get("kind") if isinstance(origin, dict) else None
+  if kind == "attachment" and isinstance(late := row.get("attachment"), dict) and late.get("type") == "queued_command":
+    origin = late["origin"].get("kind") if isinstance(late.get("origin"), dict) else None  # what arrived while the agent was busy
+    text = NOISE.sub("", text_of(late.get("prompt"))).strip()
+    return [{"at": at, "who": "person" if origin == "human" else "note", "text": text}] if text else []
+  if kind == "user" and row.get("isCompactSummary") and isinstance(message, dict):  # dated before what it sums up
+    return [{"at": 0.0, "who": "note", "text": text_of(message.get("content"))}]
+  if kind not in ("user", "assistant") or not isinstance(message, dict) or (row.get("isMeta") and origin != "peer"):
     if row.get("subtype") == "compact_boundary":
       return [{"at": at, "who": "note", "text": "The conversation so far was summarized."}]
     return []
@@ -112,10 +170,13 @@ def claude_entries(row: dict) -> list[dict]:
     match part.get("type"):
       case "text":
         if text := NOISE.sub("", str(part.get("text", ""))).strip():
-          who = "note" if kind == "user" and text.startswith("<task-notification>") else "person" if kind == "user" else "agent"
-          out.append({"at": at, "who": who, "text": text})
+          # a helper's first message is from the agent that started it
+          mine = kind == "user" and origin in ("human", None) and not row.get("isSidechain") and not text.startswith("<task-notification>")
+          out.append({"at": at, "who": "agent" if kind == "assistant" else "person" if mine else "note", "text": text})
+          if row.get("isApiErrorMessage"):
+            out[-1]["error"] = True
       case "tool_use":
-        out.append({"at": at, "who": "tool", "tool": str(part.get("name", "")), "text": call_text(part.get("input"))})
+        out.append({"at": at, "who": "tool", "tool": str(part.get("name", "")).removeprefix("mcp__").replace("__", " "), "text": call_text(part.get("input"))})
       case "tool_result":
         out.append({"at": at, "who": "result", "text": text_of(part.get("content")), "error": bool(part.get("is_error"))})
   return out
@@ -125,8 +186,10 @@ def dsh_entries(row: dict) -> list[dict]:
   data, at = row.get("data") or {}, seconds(row.get("time", 0))
   match row.get("type"):
     case "user/message":
-      person = (data.get("source") or {}).get("kind") in ("user", "human", "rpc", "client", None) or (data.get("source") or {}).get("rpcId")
-      return [{"at": at, "who": "person" if person else "note", "text": text_of(data.get("content"))}]
+      source = data.get("source") or {}
+      person = source.get("kind") in ("user", "human", "rpc", "client", None) or source.get("rpcId")
+      text = NOISE.sub("", text_of(data.get("content"))).strip()
+      return [{"at": at, "who": "person" if person else "note", "text": text}] if text and source.get("kind") not in OWN_NOTES else []
     case "assistant/message":
       parts = (data.get("message") or {}).get("content")
       text = "\n".join(c.get("text", "") for c in parts if isinstance(c, dict) and c.get("type") == "text") if isinstance(parts, list) else ""
@@ -140,9 +203,20 @@ def dsh_entries(row: dict) -> list[dict]:
       return [{"at": at, "who": "note", "text": f"Asked to approve {data.get('toolName', 'something')}: {data.get('reason', '')}"}]
     case "llm/retry":
       return [{"at": at, "who": "note", "error": True, "text": f"The model didn't answer: {(data.get('failure') or {}).get('message', '')}"}]
+    case "turn/end":
+      reason = data.get("reason") or {}
+      if reason.get("kind") == "aborted":
+        return [{"at": at, "who": "note", "text": "Stopped by you."}]
+      if reason.get("kind") not in ("completed", None):
+        said = (reason.get("error") or {}).get("message") or "It was cut off."
+        return [{"at": at, "who": "note", "error": True, "text": str(said)}]
     case "compaction/end":
       return [{"at": at, "who": "note", "text": "The conversation so far was summarized."}]
   return []
+
+
+def trees_in(text: str) -> list[str]:
+  return [a or b for a, b in re.findall(r"WhiskersPilot-([a-z][a-z0-9]+)|worktrees[\\/]+([a-z][a-z0-9-]+)", text)]
 
 
 @dataclass
@@ -160,6 +234,10 @@ class DshFile:
   asked: dict = field(default_factory=dict)
   jobs: dict = field(default_factory=dict)
   todos: list = field(default_factory=list)
+  finished: list = field(default_factory=list)
+  links: dict = field(default_factory=dict)
+  trees: Counter = field(default_factory=Counter)
+  helper: bool = False
   entries: list = field(default_factory=list)
 
   def update(self) -> None:
@@ -192,13 +270,16 @@ class DshFile:
     match row.get("type"):
       case "session":
         self.created, self.cwd = seconds(row.get("createdAt", 0)), str(row.get("cwd", ""))
+        self.helper = bool(row.get("delegationDepth"))
       case "session/title":
         self.title = str(data.get("title", ""))
       case "turn/start":
         self.busy, self.failed = True, ""
       case "turn/end":
-        reason = str((data.get("reason") or {}).get("kind", ""))
-        self.busy, self.failed = False, reason if reason in ("error", "failed", "llm-error") else ""
+        reason = data.get("reason") or {}
+        said = str((reason.get("error") or {}).get("message") or "It ended with an error.")
+        self.busy, self.failed = False, said if reason.get("kind") in ("error", "failed", "llm-error") else ""
+        self.asked.clear()
       case "approval/asked":
         self.asked[data.get("id")] = str(data.get("toolName", ""))
       case "approval/decided":
@@ -209,7 +290,12 @@ class DshFile:
         self.jobs.pop(data.get("jobId"), None)
       case "todo/write":
         self.todos = [{"text": str(t.get("content", "")), "state": str(t.get("status", ""))} for t in data.get("todos", [])]
+        more = sum(t["state"] == "completed" for t in self.todos) - len(self.finished)
+        self.finished = self.finished + [seconds(row.get("time", 0))] * more if more >= 0 else self.finished[:more]
     for entry in dsh_entries(row):
+      if entry["who"] == "agent":
+        self.links |= dict.fromkeys(URL.findall(entry["text"]))
+      self.trees.update(trees_in(entry["text"][:LONGEST]))
       self.entries.append(entry | {"text": short(entry["text"])})
 
 
@@ -229,6 +315,7 @@ class Sources:
     self._told: dict[str, list] = read_json(notes) if notes else {}  # {transcript: [bytes looked through, [lines with something in them]]}
     self._dsh: dict[Path, DshFile] = {}
     self._paths: dict[str, Path] = {}
+    self._reading: dict[Path, int] = {}  # how far a long transcript is that somebody waits for
 
   # *** files ***
 
@@ -253,9 +340,26 @@ class Sources:
       for entry in item.entries[before if len(item.entries) >= before else 0 :]:
         if entry["who"] == "person":
           self.redact.learn(entry["text"])
-      if len(self._dsh) > 16:
+      if len(self._dsh) > MOST_DSH + 10:
         self._dsh.pop(next(p for p in self._dsh if p != path))
       return item
+
+  def prepare(self, path: Path) -> float | None:
+    """None if the conversation can be shown now. Otherwise it is being looked through, and this is how much of it is done."""
+    if self.looked_through(path):
+      return None
+    with self._lock:
+      if path not in self._reading:
+        self._reading[path] = self._learned.get(path, 0)
+        threading.Thread(target=self._read_ahead, args=(path,), daemon=True).start()
+    return self._reading.get(path, 0) / max(path.stat().st_size, 1)
+
+  def _read_ahead(self, path: Path) -> None:
+    try:
+      self.learn(path)
+      self._remember()
+    finally:
+      self._reading.pop(path, None)
 
   def learn(self, path: Path, slowly: bool = False) -> None:
     """Every message a person typed in this transcript, before anything of it is shown."""
@@ -275,7 +379,10 @@ class Sources:
         for line in f:
           if not line.endswith(b"\n"):
             break
-          if (b'"type":"user"' in line or b'"queue-operation"' in line) and b'"tool_result"' not in line and self._learn_line(line):
+          if path in self._reading:
+            self._reading[path] = start
+          typed = any(mark in line for mark in (b'"type":"user"', b'"queue-operation"', b'"queued_command"'))
+          if typed and b'"tool_result"' not in line and self._learn_line(line):
             lines = [*lines, start]
           start += len(line)
           if slowly and (ahead := (start - first) / SPEED - (time.monotonic() - began)) > 0.05:
@@ -294,6 +401,8 @@ class Sources:
       return False
     if row.get("type") == "queue-operation":
       self.redact.learn(str(row.get("content") or ""))
+    if row.get("isCompactSummary"):
+      self.redact.learn(text_of((row.get("message") or {}).get("content")))
     for entry in claude_entries(row):
       if entry["who"] == "person":
         self.redact.learn(entry["text"])
@@ -324,8 +433,9 @@ class Sources:
     if self._notes:
       self._notes.parent.mkdir(parents=True, exist_ok=True)
       partial = self._notes.with_suffix(".partial")
-      partial.write_text(json.dumps(self._told), encoding="utf-8")
-      partial.replace(self._notes)
+      with self._lock:
+        partial.write_text(json.dumps(self._told), encoding="utf-8")
+        partial.replace(self._notes)
 
   def tail(self, path: Path) -> dict:
     """What the end of a transcript says about its session."""
@@ -339,7 +449,8 @@ class Sources:
     with open(path, "rb") as f:
       f.seek(max(stat.st_size - TAIL, 0))
       raw = f.read()
-    found: dict = {"title": "", "last": stat.st_mtime, "doing": "", "said": "", "error": "", "links": [], "cost": None}
+    # Claude adds lines without a time to old files, so a file's date says nothing about its conversation
+    found: dict = {"title": "", "last": 0.0, "doing": "", "said": "", "error": "", "links": [], "cost": None}
     links: dict[str, None] = {}
     for line in raw.splitlines()[1 if stat.st_size > TAIL else 0 :]:
       try:
@@ -353,6 +464,8 @@ class Sources:
           found["title"] = str(row.get("aiTitle", ""))
         case "cost-state":
           found["cost"] = row.get("totalCostUSD")
+      if row.get("type") in ("user", "assistant"):
+        found["last"] = max(found["last"], seconds(row.get("timestamp", "")))
       for entry in claude_entries(row):
         if entry["who"] == "tool":
           found["doing"] = f"{entry['tool']}: {entry['text'].splitlines()[0] if entry['text'] else ''}"
@@ -363,7 +476,7 @@ class Sources:
         found["error"] = found["said"]
       elif row.get("type") == "assistant":
         found["error"] = ""
-    trees = Counter(m.decode() for m in re.findall(rb"WhiskersPilot-([a-z][a-z0-9]+)|worktrees[\\/]+([a-z][a-z0-9-]+)", raw) for m in m if m)
+    trees = Counter(trees_in(raw.decode("utf-8", "replace")))
     found["tree"] = trees.most_common(1)[0][0] if trees else ""
     found["links"] = list(links)[-8:]
     self._tails[path] = key, found
@@ -405,16 +518,21 @@ class Sources:
         self._paths.setdefault(f"{path.stem}/", path)
         rows.append(self._claude_row(path.stem, {}, None, now))
     rows += self._dsh_rows(now)
-    order = {"blocked": 0, "failed": 1, "working": 2}
-    return sorted(rows, key=lambda r: (order.get(r["state"], 3), -r["updated"]))
+    for r in rows:
+      r["place"] = place(r["state"], r["updated"], now)
+    order = ("attention", "working", "limit", "earlier")
+    return sorted(rows, key=lambda r: (order.index(r["place"]), -r["updated"]))
 
   def _claude_row(self, session: str, job: dict, running: dict | None, now: float) -> dict:
     path = self.transcript(session)
     end = self.tail(path) if path else {}
     state = str(job.get("state", ""))
     if running is not None:
-      busy = running.get("status") == "busy"
-      state = "blocked" if state == "blocked" and not busy else "working" if busy else "idle"
+      status = running.get("status")
+      if status == "busy":
+        state = "working"
+      elif state != "blocked":  # a command still runs, or it set itself an alarm
+        state = "waiting" if status == "shell" or state == "working" else "idle"
     elif state == "working":
       state = "failed"  # it says it works, but there is no process
     elif state not in ("blocked", "done", "failed"):
@@ -424,44 +542,59 @@ class Sources:
       why = str(job.get("needs") or "It waits for an answer.")
     elif state == "failed":
       why = "Its process is gone, but it hadn't finished." if job.get("state") == "working" else str(job.get("detail") or "")
-    elif end.get("error"):
-      why = end["error"]
-    updated = max(end.get("last", 0), seconds(job.get("updatedAt", "")))
+    elif end.get("error") and state not in ("working", "waiting", "done"):
+      why, state = end["error"], "failed"
+    updated = max(end.get("last", 0), seconds(job.get("updatedAt", ""))) or seconds((running or {}).get("startedAt") or 0)
+    if not updated and path:
+      updated = path.stat().st_mtime
+    until = None
+    if state in ("blocked", "failed") and LIMIT.match(why):
+      state, until = "limit", resets(why, updated)
     steps, left = self.steps(session)
     kind = "background" if job else "desktop" if (running or {}).get("entrypoint") == "claude-desktop" else "session"
     doing = end.get("doing", "") if state == "working" else str(job.get("detail") or "") or end.get("said", "")
     text = self.redact
-    if path and not self.looked_through(path, now=running is not None or state in ("blocked", "failed")):
-      doing = "(Still being looked through for passwords)" if state in ("working", "blocked") else ""
+    if path and not self.looked_through(path, now=running is not None or state in ("blocked", "failed", "limit")):
+      doing = "Still being looked through for passwords." if state in ("working", "waiting", "blocked") else ""
       why, steps, job = why and "Open it to see why.", [], {k: v for k, v in job.items() if k != "fan"}
     return {
-      "id": f"claude:{session}", "source": "claude", "kind": kind, "state": state, "updated": updated,
+      "id": f"claude:{session}", "source": "claude", "kind": kind, "state": state, "updated": updated, "resets": until,
       "name": text(str(job.get("name") or (running or {}).get("name") or end.get("title") or session[:8]))[:120],
       "doing": short(text(doing), 300), "why": short(text(why), 500), "started": seconds(job.get("createdAt") or (running or {}).get("startedAt") or 0),
       "folder": Path(str(job.get("cwd") or (running or {}).get("cwd") or (path.parent.name if path else ""))).name,
-      "tree": str(job.get("worktreeBranch") or end.get("tree", "")), "steps": steps, "eta": left if state == "working" else None,
-      "running": [text(str(x.get("label", "")))[:120] for x in job.get("fan") or [] if x.get("kind") != "todo"] if state == "working" else [],
+      "tree": str(job.get("worktreeBranch") or end.get("tree", "")), "steps": steps, "eta": left if state in ("working", "waiting") else None,
+      "running": [text(str(x.get("label", "")))[:120] for x in job.get("fan") or [] if x.get("kind") != "todo"] if state in ("working", "waiting") else [],
       "links": end.get("links", []), "dollars": end.get("cost"),
     }  # fmt: skip
 
   def _dsh_rows(self, now: float) -> list[dict]:
     rows, text = [], self.redact
     files = sorted((self.dsh / "sessions").glob("*/session-*/*.jsonl.zstd"), key=lambda p: p.stat().st_mtime, reverse=True)
-    for path in files[:12]:
+    for path in files[:MOST_DSH]:
       try:
         item = self._open_dsh(path)
       except (OSError, ImportError):
         continue
-      fresh = now - path.stat().st_mtime < 1800  # a turn that was cut off never says that it ended
-      state = "blocked" if item.asked and fresh else "failed" if item.failed else "working" if item.busy and fresh else "idle"
+      if not item.entries:  # opened and never used
+        continue
+      updated = item.last or path.stat().st_mtime
+      fresh = now - updated < 1800  # a turn that was cut off never says that it ended
+      state = "blocked" if item.asked and fresh else "failed" if item.failed else "idle" if not item.busy else "working" if fresh else "stopped"
+      why, until = item.failed, None
+      if state == "blocked":
+        why = f"It waits for you to approve {', '.join(item.asked.values())}."
+      elif state == "failed" and LIMIT.match(why):
+        state, until = "limit", resets(why, updated)
       doing = next((e for e in reversed(item.entries) if e["who"] in ("tool", "agent")), None)
+      left = pace(item.finished, sum(t["state"] != "completed" for t in item.todos))
       rows.append({
-        "id": f"dsh:{path.parent.name.removeprefix('session-')}", "source": "dsh", "kind": "DeepSeek", "state": state,
-        "updated": max(item.last, path.stat().st_mtime), "name": text(item.title)[:120] or path.parent.name[8:16],
+        "id": f"dsh:{path.parent.name.removeprefix('session-')}", "source": "dsh", "kind": "helper" if item.helper else "session", "state": state,
+        "updated": updated, "resets": until, "name": text(item.title)[:120] or path.parent.name[8:16],
         "doing": short(text((f"{doing['tool']}: " if doing.get("tool") else "") + doing["text"].strip().split("\n")[0]), 300) if doing else "",
-        "why": f"It waits for you to approve {text(', '.join(item.asked.values()))}." if state == "blocked" else text(item.failed), "started": item.created,
-        "folder": re.split(r"[\\/]", item.cwd)[-1], "tree": "", "steps": [t | {"text": text(t["text"])} for t in item.todos], "eta": None,
-        "running": [text(j["label"])[:120] for j in item.jobs.values() if now - j["since"] < 86400] if state == "working" else [], "links": [], "dollars": None,
+        "why": short(text(why), 500), "started": item.created, "folder": re.split(r"[\\/]", item.cwd)[-1],
+        "tree": item.trees.most_common(1)[0][0] if item.trees else "", "steps": [t | {"text": text(t["text"])} for t in item.todos],
+        "eta": left if state == "working" else None, "links": list(item.links)[-8:], "dollars": None,
+        "running": [text(j["label"])[:120] for j in item.jobs.values() if now - j["since"] < 86400] if state == "working" else [],
       })  # fmt: skip
     return rows
 
@@ -494,28 +627,37 @@ class Sources:
     path = self.transcript(m[2], m[3] or "")
     if path is None:
       return None
-    self.learn(path)
+    if (done := self.prepare(path)) is not None:
+      return {"entries": [], "first": 0, "last": 0, "preparing": done}
     size = path.stat().st_size
     end = size if before is None else min(max(before, 0), size)
     start = max(end - PAGE, 0) if after is None else min(max(after, 0), end)
     with open(path, "rb") as f:
-      if start and after is None:
-        f.seek(start - 1)
-        f.readline()  # to the beginning of a line
-        if f.tell() >= end:  # one line longer than a page
+      first, last, entries = self._page(f, start, end, after is None)
+      for _ in range(7):  # a page can be one picture: go on until there is something to read
+        if after is not None or not first or len(entries) >= ENOUGH:
+          break
+        first, _, older = self._page(f, max(first - PAGE, 0), first, True)
+        entries = older + entries
+    return {"entries": self.clean(dated(entries)), "first": first, "last": last}
+
+  def _page(self, f, start: int, end: int, backwards: bool) -> tuple[int, int, list[dict]]:
+    if start and backwards:
+      f.seek(start - 1)
+      f.readline()  # to the beginning of a line
+      if f.tell() >= end:  # one line longer than a page
+        f.seek(start)
+        while start and b"\n" not in f.read(PAGE)[:-1]:
+          start = max(start - PAGE, 0)
           f.seek(start)
-          while start and b"\n" not in f.read(PAGE)[:-1]:
-            start = max(start - PAGE, 0)
-            f.seek(start)
-          f.seek(start)
-          if start:
-            f.readline()
-        start = f.tell()
-      f.seek(start)
-      raw = f.read(end - start)
+        f.seek(start)
+        if start:
+          f.readline()
+      start = f.tell()
+    f.seek(start)
+    raw = f.read(end - start)
     whole = raw.rfind(b"\n") + 1
-    entries = [e for line in raw[:whole].splitlines() for e in self._row(line)]
-    return {"entries": self.clean(entries), "first": start, "last": start + whole}
+    return start, start + whole, [e for line in raw[:whole].splitlines() for e in self._row(line)]
 
   @staticmethod
   def _row(line: bytes) -> list[dict]:
@@ -572,6 +714,7 @@ class Sources:
           if (found := text.lower().find(wanted)) >= 0:
             mine.append(
               {
+                "kind": "conversation",
                 "id": session["id"],
                 "name": session["name"],
                 "at": entry["at"],
@@ -587,14 +730,18 @@ class Sources:
 
   # *** plans ***
 
-  def plans(self) -> list[dict]:
+  def plans(self, words: str = "") -> list[dict]:
+    """All of them, or those with these words and where the words are."""
     out = []
     root = self.claude / "plans"
     for path in sorted(root.glob("**/*.md"), key=lambda p: p.stat().st_mtime, reverse=True)[:100]:
       m = re.match(r"([0-9a-f]{8}-[0-9a-f-]{27})-drafts", path.parent.name)
       text = self.redact(path.read_text(encoding="utf-8", errors="replace"))
+      if words and (at := text.lower().find(words.lower())) < 0:
+        continue
       title = next((line.lstrip("# ").strip() for line in text.splitlines() if line.strip()), path.stem)
-      out.append({"name": path.relative_to(root).as_posix(), "title": title[:140], "updated": path.stat().st_mtime, "session": f"claude:{m[1]}" if m else ""})
+      out.append({"name": path.relative_to(root).as_posix(), "title": title[:140], "updated": path.stat().st_mtime, "session": f"claude:{m[1]}" if m else "",
+        "text": text[max(at - 100, 0) : at + 200] if words else ""})  # fmt: skip
     return out
 
   def plan(self, name: str) -> str | None:

@@ -8,8 +8,8 @@ It isn't meant for the internet: conversations hold more than redact.py can know
 
 from __future__ import annotations
 
+import hashlib
 import json
-import mimetypes
 import re
 import shutil
 import subprocess
@@ -25,13 +25,29 @@ from openpilot.tools.whiskers.pipeline.ops.sources import Sources
 
 PORT = 8377
 WEB = Path(__file__).resolve().parent / "web"
-FILES = {"/": "index.html", "/ops.js": "ops.js", "/ops.css": "ops.css"}
+CLOUD = WEB.parents[2] / "cloud" / "web" / "assets"  # the same look
+FILES = {"/": WEB / "index.html", "/ops.js": WEB / "ops.js", "/ops.css": WEB / "ops.css",
+         "/badge.webp": CLOUD / "badge.webp", "/inter.woff2": CLOUD / "inter.woff2",
+         "/icon.png": CLOUD / "icon-192.png"}  # fmt: skip
+KINDS = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".png": "image/png", ".woff2": "font/woff2"}
 HEADERS = {
-  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; " +
+  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
+  "img-src 'self' data:; font-src 'self'; base-uri 'none'; " +
   "form-action 'none'; frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-origin",
 }  # fmt: skip
 LOW_DISK = 20e9
+LOG_END = 200_000
+RUNS = 60
+
+
+def web_version() -> str:
+  """Changes with the page, so an open tab notices that it is an old one, and no cache can hand out old files under a new address."""
+  return hashlib.sha256(b"".join((WEB / n).read_bytes() for n in ("index.html", "ops.js", "ops.css"))).hexdigest()[:12]
+
+
+def program_version() -> str:
+  return hashlib.sha256(b"".join(p.read_bytes() for p in sorted(WEB.parent.glob("*.py")))).hexdigest()[:12]
 
 
 class Kept:
@@ -70,16 +86,26 @@ def branches(repo: Path = hosts.REPO) -> list[dict]:
 
 
 def results() -> list[dict]:
-  """The newest gate of each branch."""
-  found: dict[str, dict] = {}
-  for path in sorted(gate.EVIDENCE.glob("*/*/result.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+  """Every gate, the newest first. A folder without a result is one that still runs, or was cut off."""
+  found = []
+  for folder in sorted(gate.EVIDENCE.glob("*/*/"), key=lambda p: p.stat().st_mtime, reverse=True)[:RUNS]:
+    run = {"id": f"{folder.parent.name}/{folder.name}", "branch": folder.parent.name, "commit": folder.name[:9], "at": folder.stat().st_mtime, "ready": False,
+           "finished": False, "checks": {}}  # fmt: skip
+    logs = {p.stem for p in folder.glob("*.log")}
     try:
-      r = json.loads(path.read_text(encoding="utf-8"))
-      checks = {n: {"state": c["state"], "why": c.get("why") or "; ".join(c.get("new", [])[:3])} for n, c in r["checks"].items()}
-      found.setdefault(r["branch"], {"branch": r["branch"], "commit": r["commit"][:9], "at": r["at"], "ready": r["ready"], "checks": checks})
+      r = json.loads((folder / "result.json").read_text(encoding="utf-8"))
+      run |= {"branch": r["branch"], "at": r["at"], "ready": r["ready"], "finished": True}
+      run["checks"] = {n: {"state": c["state"], "why": c.get("why") or "; ".join(c.get("new", [])[:3]), "seconds": c.get("seconds"), "log": n in logs}
+                       for n, c in r["checks"].items()}  # fmt: skip
     except (OSError, ValueError, KeyError, TypeError):
-      continue
-  return list(found.values())
+      run["checks"] = {n: {"state": "unknown", "why": "", "seconds": None, "log": True} for n in sorted(logs)}
+    found.append(run)
+  return sorted(found, key=lambda r: -r["at"])
+
+
+def log_file(run: str, check: str) -> Path | None:
+  """Only a log that is there by listing, so no way out of the folder."""
+  return next((p for p in gate.EVIDENCE.glob("*/*/*.log") if f"{p.parent.parent.name}/{p.parent.name}" == run and p.stem == check), None)
 
 
 class Ops:
@@ -90,36 +116,72 @@ class Ops:
     self.branches = Kept(branches, 45)
     self.results = Kept(results, 10)
     self.gaming = Kept(gate.gaming, 30)
+    self.plans = Kept(self.sources.plans, 10)
+    self.program = program_version()
+    self.changed = Kept(lambda: program_version() != self.program, 10)
 
-  def alerts(self, sessions: list[dict], tests: list[dict], heads: dict[str, str]) -> list[dict]:
-    now = time.time()  # noqa: TID251
-    out = [
-      {"kind": s["state"], "text": f"{s['name']}: {s['why']}", "session": s["id"]}
-      for s in sessions
-      if s["state"] in ("blocked", "failed") and now - s["updated"] < 2 * 86400
-    ]
-    out += [{"kind": "failed", "text": f"{s['name']}: {s['why']}", "session": s["id"]} for s in sessions if s["state"] in ("working", "idle") and s["why"]]
+  def alerts(self, tests: list[dict]) -> list[dict]:
+    """What needs a person and isn't a session: those have their own place on the page."""
     text = self.sources.redact
-    out += [
-      {"kind": "failed", "text": f"{t['branch']}: {n} failed. {text(c['why'])}", "session": ""}
+    out = [
+      {"kind": "failed", "text": f"{t['branch']}: {n} failed. {text(c['why'])}", "page": "tests"}
       for t in tests
+      if t["newest"]
       for n, c in t["checks"].items()
-      if c["state"] == "failed" and heads.get(t["branch"], t["commit"]) == t["commit"]
-    ]  # a newer commit may have fixed it
+      if c["state"] == "failed"
+    ]
     if (free := shutil.disk_usage(Path.home()).free) < LOW_DISK:
-      out.append({"kind": "failed", "text": f"Only {free / 1e9:.0f} GB left on this computer's disk.", "session": ""})
+      out.append({"kind": "failed", "text": f"Only {free / 1e9:.0f} GB left on this computer's disk.", "page": ""})
+    if self.changed():
+      out.append({"kind": "limit", "text": "This page's program was updated. Stop it and start it again: pipeline ops", "page": ""})
+    return out
+
+  def tests(self) -> list[dict]:
+    """newest: a run of the newest commit of a branch that is still there. Anything else says little about now."""
+    heads, text, seen, out = {b["name"]: b["commit"] for b in self.branches()}, self.sources.redact, set(), []
+    for t in self.results():
+      newest = t["branch"] not in seen and bool(t["commit"]) and heads.get(t["branch"], "").startswith(t["commit"][:9])
+      seen |= {t["branch"]} if t["finished"] else set()
+      out.append(t | {"newest": newest, "checks": {n: c | {"why": text(c["why"])} for n, c in t["checks"].items()}})
     return out
 
   def overview(self) -> dict:
-    sessions, tests, trees = self.sessions(), self.results(), self.branches()
-    text = self.sources.redact
+    tests, text = self.tests(), self.sources.redact
+    known = {b["name"] for b in self.branches()}  # a session's branch is a guess from the folders it used
+    sessions = [s | {"tree": next((n for n in (s["tree"], f"whiskerspilot-{s['tree']}") if n in known), "")} for s in self.sessions()]
     return {
       "at": time.time(),  # noqa: TID251 - a date
-      "sessions": sessions, "alerts": self.alerts(sessions, tests, {b["name"]: b["commit"] for b in trees}),
-        "gaming": self.gaming(), "dsh": "http://127.0.0.1:3088/",
-      "branches": [b | {"subject": text(b["subject"])} for b in trees],
-      "tests": [t | {"checks": {n: c | {"why": text(c["why"])} for n, c in t["checks"].items()}} for t in tests],
+      "version": web_version(), "sessions": sessions, "alerts": self.alerts(tests), "gaming": self.gaming(), "dsh": "http://127.0.0.1:3088/",
+      "branches": [b | {"subject": text(b["subject"])} for b in self.branches()], "tests": tests,
     }  # fmt: skip
+
+  def log(self, run: str, check: str) -> dict | None:
+    if (path := log_file(run, check)) is None:
+      return None
+    size = path.stat().st_size
+    with open(path, "rb") as f:
+      f.seek(max(size - LOG_END, 0))
+      raw = f.read()
+    return {"text": self.sources.redact(raw.decode("utf-8", "replace")), "whole": size <= LOG_END}
+
+  def search(self, words: str, which: str | None) -> dict:
+    """In one conversation, or in everything: conversations, plans, branches, tests and their logs."""
+    found = self.sources.search(words, which)
+    wanted = words.lower().strip()
+    if which or len(wanted) < 2:
+      return found
+    more = [{"kind": "plan",
+              "id": p["name"], "name": p["title"], "at": p["updated"], "text": p["text"], "session": p["session"]} for p in self.sources.plans(wanted)[:20]]
+    for b in self.branches():
+      if wanted in (line := self.sources.redact(f"{b['name']} {b['subject']} {b['tree']}")).lower():
+        more.append({"kind": "branch", "id": b["name"], "name": b["name"], "at": b["at"], "text": line})
+    for t in self.tests()[:20]:
+      for name, c in t["checks"].items():
+        text = (self.log(t["id"], name) or {"text": ""})["text"] if c["log"] else ""
+        line = next((x for x in (f"{name} {c['state']} {c['why']}", *text.splitlines()) if wanted in x.lower()), None)
+        if line is not None:
+          more.append({"kind": "test", "id": t["id"], "check": name, "name": f"{t['branch']}, {name}", "at": t["at"], "text": line[:300]})
+    return found | {"hits": more + found["hits"]}
 
   def answer(self, path: str, q: dict[str, str]):
     def number(name: str) -> int | None:
@@ -134,9 +196,11 @@ class Ops:
           "agents": self.sources.agents(q["id"].split(":", 1)[1]) if q["id"].startswith("claude:") and "/" not in q["id"] and "after" not in q else []
         }
       case "/api/search":
-        return self.sources.search(q.get("q", "")[:200], q.get("id") or None)
+        return self.search(q.get("q", "")[:200], q.get("id") or None)
       case "/api/plans":
-        return self.sources.plans()
+        return self.plans()
+      case "/api/log":
+        return self.log(q.get("run", ""), q.get("check", ""))
       case "/api/plan":
         text = self.sources.plan(q.get("name", ""))
         return None if text is None else {"text": text}
@@ -154,8 +218,11 @@ def handler(ops: Ops) -> type[BaseHTTPRequestHandler]:
       if self.headers.get("Host") not in allowed or self.headers.get("Sec-Fetch-Site", "none") not in ("none", "same-origin"):
         return self.reply(HTTPStatus.FORBIDDEN, b"no", "text/plain")
       url = urlsplit(self.path)
-      if name := FILES.get(url.path):
-        return self.reply(HTTPStatus.OK, (WEB / name).read_bytes(), f"{mimetypes.guess_type(name)[0]}; charset=utf-8")
+      if (file := FILES.get(url.path)) and file.is_file():
+        body = file.read_bytes()
+        if url.path == "/":
+          body = body.replace(b"VERSION", web_version().encode())
+        return self.reply(HTTPStatus.OK, body, KINDS[file.suffix] + ("; charset=utf-8" if file.parent == WEB else ""))
       try:
         value = ops.answer(url.path, {k: v[0] for k, v in parse_qs(url.query).items()})
       except Exception as e:  # nothing of the content in the answer
@@ -183,7 +250,12 @@ def handler(ops: Ops) -> type[BaseHTTPRequestHandler]:
 def serve(port: int = PORT) -> None:
   ops = Ops(port=port)
   server = ThreadingHTTPServer(("127.0.0.1", port), handler(ops))
-  threading.Thread(target=ops.sources.look_through, daemon=True).start()
+
+  def begin() -> None:  # the list first: somebody waits for that
+    ops.overview()
+    ops.sources.look_through()
+
+  threading.Thread(target=begin, daemon=True).start()
   server.daemon_threads = True
   print(f"http://127.0.0.1:{port}", flush=True)
   try:

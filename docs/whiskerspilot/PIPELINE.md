@@ -99,12 +99,17 @@ pipeline ops          http://127.0.0.1:8377, until it is stopped
 ```
 
 Every Claude session of this computer (background jobs, the desktop app, helpers) and DeepSeek's (DSH): what each is doing, its steps, a rough time left, its branch, and its
-conversation, live and searchable. Plus branches with their checks, plans, and what needs a person: blocked, failed, a full disk. DSH's own page is linked, not read: it
-asks for a sign-in, and its session files say the same.
+conversation, live. Pages for branches, tests with their logs, and plans. The field on top filters the page; Enter searches conversations, plans, branches, tests and logs.
+DSH's own page is linked, not read: it asks for a sign-in, and its session files say the same.
 
+- **Needs you** is a question or a failure of the last two days, by the time of the last message: Claude changes the files of old conversations, so their dates mean nothing.
+  Older ones are under Earlier as "Never answered". A **usage limit** has its own part and the time it resets: there is nothing to decide, but nothing goes on by itself either.
+- **Waiting** is a session that waits for its own command or alarm. "Failed" also means that a job says it works but its process is gone.
+- **A conversation opens at its newest message**, in the order of time, and follows. Reading further up, nothing moves; a button counts what is new. Tool steps are folded.
 - **It only reads.** No button changes anything, and the server answers nothing but GET.
+- **An open tab renews itself** when the page's files change, and keeps the conversation open. When the program itself (`ops/*.py`) changed, the page says to start it again.
 - **Time left** is the pace of the finished steps times what is left, from three finished steps on. Otherwise it says that it doesn't know.
-- "Failed" also means that a job says it works but its process is gone.
+- `test_ops_page.py` plays all of this in a real browser with made-up sessions. The build server has no browser, so run it on the PC after a change; its first lines say how.
 - **Secrets.** Only named fields leave the files, so the programs' own sign-ins never do, nor does the model's thinking. Keys and passwords are masked by pattern. What a person
   typed next to a word like "password", or as a message of its own, is masked wherever it appears again, also in commands and in the search. Until a conversation was looked
   through for that, only its name is shown. After a start with gigabytes of new conversations that takes a minute or two.

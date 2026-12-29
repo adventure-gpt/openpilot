@@ -25,7 +25,9 @@ an archive for the 2 TB disk, checks on the Oracle server instead of GitHub Acti
 - **Learning is proven only with copies**: no drive has come back yet. The five real trips, repeated with GPS noise, are all learned and kept apart.
 - The archive copied and verified 14 files from the server into a test folder, and one small log from the 3X. 16.7 GB, most of the longest drive, is only
   on the 3X. The archive is switched off: the 2 TB disk is connected, but holds old files that the operator wants to look through before wiping it.
-- `pipeline ops`: one local, read-only page about all Claude and DeepSeek sessions, tried on the real ones (140 sessions, 18 GB of conversations).
+- `pipeline ops`: one local, read-only page about all Claude and DeepSeek sessions. Reworked after the operator rejected the first one: ages come from the last message, a
+  usage limit is no question, conversations open at the newest message, open tabs renew themselves. Tried in a real browser with made-up sessions and 28 real ones.
+- `test_report` hung in full runs because ffmpeg took the script that started the tests for keys. Clips, reports and take-over cases could end early for the same reason.
 - No agent task has been run with a real agent, and the scheduled update isn't installed.
 - Changed on the 3X's side, only with Prefer Roads You Really Take on: named places driven to often are offered as destinations. Not on the device yet.
 

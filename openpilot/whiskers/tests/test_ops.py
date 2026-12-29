@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -145,6 +146,52 @@ class TestSessions(Files):
     self.job(state="done")
     self.assertEqual(self.one()["state"], "done")
 
+  def test_a_new_date_on_an_old_file_is_no_news(self):
+    """Claude adds lines to conversations of last week. Six of those stood under "Needs you" on 2026-12-28."""
+    limit = "You've hit your weekly limit · resets Dec 29, 2am (America/New_York)"
+    path = self.transcript([row("user", "hi"), {"type": "data-flow-records", "records": []}])
+    stamp = "2030-03-17T17:46:40Z"
+    self.job(state="blocked", needs=f"rate limited — wait and retry · {limit}", updatedAt=stamp)
+    self.job(OTHER, state="blocked", needs="Which disk?", updatedAt=stamp)
+    for days, places in ((0.1, {"limit", "attention"}), (4.5, {"earlier"})):
+      now = 1.9e9 + days * 86400
+      os.utime(path, (now, now))
+      rows = {r["id"][-1]: r for r in self.sources.sessions(now)}
+      self.assertEqual({r["place"] for r in rows.values()}, places)
+      self.assertEqual((rows["1"]["state"], rows["2"]["state"], rows["1"]["updated"]), ("limit", "blocked", 1.9e9))
+
+  def test_a_limit_is_no_question_but_a_question_about_one_is(self):
+    for text, is_limit in (("rate limited — wait and retry", True), ("You've hit your monthly spend limit · raise it", True),
+                           ("Credit balance is too low", True),
+                           ('402: {"message":"You have used your plan\'s usage until 2026-12-23T06:03:07.000Z"}', True),
+                           ("Should the API be rate limited?", False),
+                           ("Which speed limit do you want?", False), ("Raise the usage limit in the docs, yes or no?", False)):  # fmt: skip
+      self.assertEqual(bool(sources.LIMIT.match(text)), is_limit, text)
+
+  def test_when_a_limit_ends(self):
+    said = sources.datetime(2026, 12, 24, 1, 0).timestamp()
+    local = lambda *a: sources.datetime(*a).timestamp()  # noqa: E731
+    self.assertEqual(sources.resets("resets Dec 29, 2am", said), local(2026, 12, 29, 2))
+    self.assertEqual(sources.resets("resets Jan 2 at 2:30pm", said), local(2027, 1, 2, 14, 30))
+    self.assertEqual(sources.resets("resets 12am", said), local(2026, 12, 25))
+    self.assertEqual(sources.resets("until 2026-12-23T06:03:07.000Z", said), sources.seconds("2026-12-23T06:03:07Z"))
+    self.assertIsNone(sources.resets("resets Feb 31, 2am", said))
+    self.assertIsNone(sources.resets("raise it", said))
+
+  def test_waiting_for_its_own_command(self):
+    self.transcript([row("assistant", [{"type": "text", "text": "The tests run."}])])
+    self.job(state="done")
+    self.live(status="shell")
+    self.assertEqual((self.one()["state"], self.one()["place"]), ("waiting", "working"))
+    self.job(detail="looks again at 8:52")
+    self.live(status="idle")
+    self.assertEqual((self.one()["state"], self.one()["doing"]), ("waiting", "looks again at 8:52"))
+
+  def test_an_old_error_in_an_open_session_is_no_alarm(self):
+    self.transcript([row("assistant", [{"type": "text", "text": "API Error: it broke"}], isApiErrorMessage=True)])
+    self.live(status="idle")
+    self.assertEqual([self.sources.sessions(1.9e9 + d * 86400)[0]["place"] for d in (0, 5)], ["attention", "earlier"])
+
   def test_nothing_of_the_programs_sign_ins(self):
     self.transcript(
       [row("user", "hi"), {"type": "api-request-blob", "message": {"content": "INTERNAL"}}, row("assistant", [{"type": "thinking", "thinking": "INTERNAL"}])]
@@ -203,6 +250,31 @@ class TestChat(Files):
         page = self.sources.chat(f"claude:{SESSION}", before=page["first"])
         texts = [e["text"].split()[1] for e in page["entries"]] + texts
     self.assertEqual(texts, [str(i) for i in range(500)])
+
+  def test_who_said_it_and_when(self):
+    """After a summary the summary has an old date, and older messages are written again after newer ones."""
+    self.transcript([row("user", "one", 0), row("assistant", "two", 100), {"type": "system", "subtype": "compact_boundary"}
+                     | {"timestamp": row("", "", 200)["timestamp"]},
+                     row("user", "This session is being continued", 20, isCompactSummary=True),
+                     row("user", "from a peer", 210, origin={"kind": "peer"}, isMeta=True),
+                     row("user", "the brief", 220, isSidechain=True), row("user", "hidden", 230, isMeta=True),
+                     {"type": "attachment", "timestamp": row("", "", 240)["timestamp"],
+                      "attachment": {"type": "queued_command", "prompt": "and this", "origin": {"kind": "human"}}},
+                     row("assistant", [{"type": "text", "text": "API Error"}], 250, isApiErrorMessage=True)])  # fmt: skip
+    got = self.sources.chat(f"claude:{SESSION}")["entries"]
+    self.assertEqual([(e["who"], round(e["at"] - 1.9e9)) for e in got],
+                     [("person", 0), ("agent", 100), ("note", 200), ("note", 200), ("note", 210), ("note", 220), ("person", 240), ("agent", 250)])  # fmt: skip
+    self.assertTrue(got[-1]["error"])
+
+  def test_a_long_conversation_says_how_far_it_is(self):
+    self.transcript([row("user", f"password {PASTED}"), row("assistant", [{"type": "text", "text": f"I used {PASTED}"}])])
+    with mock.patch.object(sources, "AT_ONCE", 1), mock.patch.object(sources.threading, "Thread") as thread:
+      got = self.sources.chat(f"claude:{SESSION}")
+      self.assertEqual((got["entries"], got["preparing"]), ([], 0))
+      self.sources.chat(f"claude:{SESSION}")
+      self.assertEqual(thread.call_count, 1)
+      thread.call_args.kwargs["target"](*thread.call_args.kwargs["args"])
+      self.assertNotIn(PASTED, json.dumps(self.sources.chat(f"claude:{SESSION}")["entries"]))
 
   def test_a_line_longer_than_a_page(self):
     self.transcript([row("user", "first"), row("user", "x" * 30_000), row("user", "last")])
@@ -284,6 +356,22 @@ class TestDsh(Files):
   def test_a_turn_that_ended_badly(self):
     self.write([self.event("turn/start", turn=1), self.event("turn/end", turn=1, reason={"kind": "error"})])
     self.assertEqual(self.state()[0], "failed")
+    limit = '402: {"message":"You have used your plan\'s usage until 2030-03-18T00:00:00.000Z"}'
+    self.write([self.event("turn/start", turn=2), self.event("turn/end", turn=2, reason={"kind": "error", "error": {"message": limit}})], "ab")
+    r = self.sources._dsh_rows(1.9e9)[0]
+    self.assertEqual((r["state"], r["resets"]), ("limit", sources.seconds("2030-03-18T00:00:00Z")))
+    self.assertTrue(self.sources.chat(f"dsh:{SESSION}")["entries"][-1]["error"])
+
+  def test_as_much_as_for_claude(self):
+    """Steps with a time left, branch and links, and nothing of what DSH only tells its model."""
+    todo = lambda n: {"todos": [{"content": f"step {i}", "status": "completed" if i < n else "pending"} for i in range(5)]}  # noqa: E731
+    text = [{"type": "text", "text": "In C:/x/WhiskersPilot-longfix, see https://github.com/a/b/pull/1"}]
+    self.write([self.event("turn/start"), *({"type": "todo/write", "time": 1.9e12 + n * 60e3, "data": todo(n)} for n in (1, 2, 3)),
+                self.event("user/message", content=[{"type": "text", "text": "it is 5 pm"}], source={"kind": "time-context"}),
+                self.event("assistant/message", message={"content": text})])  # fmt: skip
+    r = self.sources._dsh_rows(1.9e9 + 200)[0]
+    self.assertEqual((r["eta"], r["tree"], r["links"], len(r["steps"])), (120, "longfix", ["https://github.com/a/b/pull/1"], 5))
+    self.assertEqual([e["who"] for e in self.sources.chat(f"dsh:{SESSION}")["entries"]], ["agent"])
 
 
 class TestServer(Files):
@@ -321,9 +409,50 @@ class TestServer(Files):
 
   def test_only_a_failure_of_the_newest_commit_is_an_alert(self):
     ops = server.Ops(self.sources)
-    tests = [{"branch": "b", "commit": "abc", "checks": {"lint": {"state": "failed", "why": "x"}}}]
-    said = [[a for a in ops.alerts([], tests, {"b": head}) if a["text"].startswith("b:")] for head in ("abc", "def")]
-    self.assertEqual([len(s) for s in said], [1, 0])
+    ops.results = lambda: [{"id": "b/x", "branch": "b", "commit": "abc", "at": 1, "finished": True,
+                            "checks": {"lint": {"state": "failed", "why": "x", "log": False}}}]
+    said = []
+    for head in ("abc", "def"):
+      ops.branches = lambda head=head: [{"name": "b", "commit": head}]
+      said.append(len([a for a in ops.alerts(ops.tests()) if a["text"].startswith("b:")]))
+    self.assertEqual(said, [1, 0])
+
+  def test_an_old_tab_can_see_that_it_is_old(self):
+    page = self.ask()[1].decode()
+    version = json.loads(self.ask("/api/overview")[1])["version"]
+    for part in (f'content="{version}"', f"/ops.js?v={version}", f"/ops.css?v={version}"):
+      self.assertIn(part, page)
+    self.assertNotIn("VERSION", page)
+    web = self.tmp / "web"
+    shutil.copytree(server.WEB, web)
+    with open(web / "ops.js", "a") as f:
+      f.write("// newer")
+    with mock.patch.object(server, "WEB", web):
+      self.assertNotEqual(server.web_version(), version)
+    for path in ("/", "/ops.js?v=1", "/api/overview"):
+      self.assertEqual(self.ask(path)[2]["Cache-Control"], "no-store")
+
+  def test_logs_of_tests_are_found_and_clean(self):
+    folder = self.tmp / "evidence" / "b" / "abcdef123456"
+    folder.mkdir(parents=True)
+    (folder / "lint.log").write_text(f"a tulip\npassword: {PASTED}")
+    (folder / "secret.txt").write_text("INTERNAL")
+    self.sources.redact.learn(f"password: {PASTED}")
+    with mock.patch.object(server.gate, "EVIDENCE", self.tmp / "evidence"):
+      status, body, _ = self.ask("/api/log?run=b/abcdef123456&check=lint")
+      self.assertEqual((status, PASTED in body.decode(), "tulip" in body.decode()), (200, False, True))
+      for query in ("run=b/abcdef123456&check=secret", "run=b/abcdef123456&check=../../x", "run=../evidence/b&check=lint", "run=&check="):
+        self.assertEqual(self.ask(f"/api/log?{query}")[0], 404, query)
+      self.assertEqual([r["finished"] for r in server.results()], [False])
+
+  def test_one_search_for_everything(self):
+    (self.claude / "plans" / "a.md").write_text(f"# A plan\nplant a tulip\npassword: {PASTED}")
+    self.transcript([row("user", "a tulip")])
+    self.sources.looked_through(self.sources.transcript(SESSION))
+    self.job(updatedAt="2026-12-24T00:00:00Z")
+    kinds = {h["kind"] for h in json.loads(self.ask("/api/search?q=tulip")[1])["hits"]}
+    self.assertEqual(kinds, {"plan", "conversation"})
+    self.assertEqual(json.loads(self.ask(f"/api/search?q={PASTED}")[1])["hits"], [])
 
   def test_other_websites_and_changes_are_refused(self):
     self.assertEqual(self.ask("/api/overview", Host="evil.example")[0], 403)

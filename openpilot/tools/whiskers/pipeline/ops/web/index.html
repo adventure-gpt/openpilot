@@ -2,27 +2,34 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agents</title>
-<link rel="icon" href="data:,">
-<link rel="stylesheet" href="/ops.css">
-<script src="/ops.js" defer></script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#050916">
+<meta name="version" content="VERSION">
+<title>Whiskers Agents</title>
+<link rel="icon" type="image/png" href="/icon.png">
+<link rel="stylesheet" href="/ops.css?v=VERSION">
+<script src="/ops.js?v=VERSION" defer></script>
 </head>
 <body>
+<a class="skip" href="#list">Skip to the list</a>
 <header>
-  <h1>Agents</h1>
+  <a class="brand" href="#/sessions" aria-label="Whiskers Agents, all sessions"><img src="/badge.webp" alt="" width="31" height="32"><span>Whiskers<b>Agents</b></span></a>
   <nav aria-label="Pages">
-    <button data-page="sessions" aria-pressed="true">Sessions</button>
-    <button data-page="branches" aria-pressed="false">Branches</button>
-    <button data-page="plans" aria-pressed="false">Plans</button>
+    <a href="#/sessions" data-page="sessions">Sessions<span class="count" id="count" hidden></span></a>
+    <a href="#/branches" data-page="branches">Branches</a>
+    <a href="#/tests" data-page="tests">Tests</a>
+    <a href="#/plans" data-page="plans">Plans</a>
   </nav>
-  <form id="search" role="search"><input type="search" name="q" placeholder="Search recent conversations" aria-label="Search recent conversations"></form>
-  <p id="status" role="status">Loading</p>
+  <form id="search" role="search"><input type="search" name="q" autocomplete="off" placeholder="Filter, or Enter to search everything" aria-label="Filter this page, or press Enter to search everything"></form>
+  <p id="status" role="status">Connecting</p>
 </header>
-<ul id="alerts" aria-label="Needs attention"></ul>
+<div id="offline" role="alert" hidden></div>
+<ul id="alerts" aria-label="Problems"></ul>
 <main>
-  <section id="list" aria-label="List"></section>
-  <section id="detail" aria-label="Details" hidden></section>
+  <section id="list" aria-label="List" tabindex="-1"><div class="skeleton" aria-label="Loading"><i></i><i></i><i></i><i></i><i></i></div></section>
+  <section id="detail" aria-label="Details"></section>
 </main>
+<noscript><p class="empty">This page needs JavaScript.</p></noscript>
 </body>
 </html>
