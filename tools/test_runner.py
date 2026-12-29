@@ -197,6 +197,9 @@ def make_batches(tests):
   return sorted(groups.values(), key=len, reverse=True)
 
 
+RECENT: list[str] = []
+
+
 def run_batch(test_ids, capture_output):
   result = Result(capture_output)
   outside = Capture(capture_output)
@@ -206,6 +209,16 @@ def run_batch(test_ids, capture_output):
     unittest.TestLoader().loadTestsFromNames(test_ids).run(result)
   finally:
     stdout, stderr = outside.stop()
+  RECENT.extend(test_ids)
+  if not any("zzprobe" in test_id for test_id in test_ids):  # temporary: the warning sound after every test, in the same process
+    probe = Result(capture_output)
+    unittest.TestLoader().loadTestsFromNames(["openpilot.whiskers.tests.test_zzprobe.Once.test"]).run(probe)
+    for item in probe.records:
+      if item["status"] in FAILURES:
+        import threading
+        item["id"] += f" after {test_ids[-1]}"
+        item["detail"] += f"\nPROBE before it: {RECENT[-12:]}\nPROBE threads: {[t.name for t in threading.enumerate()]}"
+        result.records.append(item)
   failures = [item for item in result.records if item["status"] in FAILURES]
   if failures:  # attach class/module fixture output to the first related failure
     failures[0]["stdout"] = stdout + failures[0]["stdout"]

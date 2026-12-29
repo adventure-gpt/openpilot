@@ -276,7 +276,7 @@ class TestFromSelfdrived(OpenpilotTestCase):
   def test_a_warning_right_after_a_silent_chime(self):
     for style in STYLES:
       warned = self.drive(style, (["buttonEnable"], 0.1), (["*steerUnavailable"], 2.0))[1]
-      assert warned[-SECOND:].any() and np.abs(warned).max() > 0.45, style
+      assert warned[-SECOND:].any() and np.abs(warned).max() > 0.45, f"PROBE {style} end={warned[-SECOND:].any()} peak={np.abs(warned).max()} {self.sounds} enabled={self.enabled}"
 
   def test_what_off_can_silence(self):
     """If this fails after a merge from upstream: is the new one something the driver does? Off silences only those."""
