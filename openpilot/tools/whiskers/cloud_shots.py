@@ -1271,7 +1271,8 @@ class Sharing(Archive):
     # the server hasn't begun with the link's own video, as it makes another one: then it says 0 of 0, and the page asks again every four seconds
     page.run("window.asked_ = 0; window.ask_ = ask; window.unmade = (a) => Object.assign(a.videos[0], {made: 0, of: 0, tracks: " +
              "[['road', [0, 0, 1, 1]], ['wide', [0.79, 0.79, 0.19, 0.19]], ['cabin', [0.02, 0.79, 0.19, 0.19]]].map(([view, at]) => ({view, at}))}); " +
-             "window.ask = async (...all) => { const said = await ask_(...all); if (all[0].endsWith('/about.json') && said.ok) { asked_++; unmade(said.answer); } return said; }; " +
+             "window.ask = async (...all) => { const said = await ask_(...all); " +
+             "if (all[0].endsWith('/about.json') && said.ok) { asked_++; unmade(said.answer); } return said; }; " +
              "unmade(about); chosen = 0; watch();")
     three = "document.querySelectorAll('.cinema video').length === 3"
     self.until(page, three, "a link whose video the server hasn't begun with doesn't show its cameras")

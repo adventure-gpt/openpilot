@@ -95,14 +95,15 @@ function watch(at = 0, on = false) {
       clearTimeout(again);
       watch(at, on);
     }}, video.name, el("small", {}, video.width + " × " + video.height)))) : null;
+  const done = () => about.videos[chosen].of > 0 && about.videos[chosen].made === about.videos[chosen].of;  // 0 of 0: the server hasn't begun with it
   const offer = () => {
-    const now = about.videos[chosen], ready = now.of > 0 && now.made === now.of;
+    const now = about.videos[chosen], ready = done();
     note.textContent = [clock(now.seconds ?? about.seconds), about.sound ? null : "no sound", left ? "can be watched until " + new Date((Date.now() / 1000 + left) * 1000).toLocaleDateString(undefined, {month: "long", day: "numeric"}) : null].filter(Boolean).join(", ");
     fill(save, !about.download ? null : ready ? el("a", {class: "button", href: home + "/" + chosen + "/video.mp4", download: ""}, icon("down"), "Save video", el("span", {class: "muted"}, bytes(now.size))) :
       el("button", {type: "button", disabled: ""}, icon("down"), "Can be saved soon" + (now.of ? ": " + Math.floor(100 * now.made / now.of) + " %" : "")));
     clearTimeout(again);
     if (about.download && !ready) again = setTimeout(async () => {
-      try { const {ok, answer} = await ask(home + "/about.json"); if (ok && !answer.locked && !answer.away) about = answer; if (film) { offer(); if (about.videos[chosen].made === about.videos[chosen].of) film.finished(); } } catch (error) { offer(); }
+      try { const {ok, answer} = await ask(home + "/about.json"); if (ok && !answer.locked && !answer.away) about = answer; if (film) { offer(); if (done()) film.finished(); } } catch (error) { offer(); }
     }, 4000);
   };
   show(el("div", {class: "watch"}, el("h1", {}, about.title || "Shared video"), note, film.box, formats, save));
