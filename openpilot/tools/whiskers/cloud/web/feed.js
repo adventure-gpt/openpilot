@@ -563,12 +563,15 @@ class Ensemble {
 // *** a video of its own, with what it takes to watch it: the result in the editor, and the page of a link ***
 
 // quiet: without sound, whatever the video has
+// An arrangement of several cameras takes the server longer to make than somebody takes to watch it. Until it is made, each camera is played by itself, out of
+// what the server has anyway, and they are put where they belong here: so another format is there at once.
 function cinema(base, {title, poster, waits, keys, quiet} = {}) {
   const tool = (name, label, act) => el("button", {class: "tool", type: "button", "aria-label": label, title: label, onclick: act}, icon(name));
   const why = el("span", {class: "why", role: "status"}), big = el("button", {class: "big", type: "button", "aria-label": "Play", onclick: () => toggle()}, icon("play"));
   const trouble = el("div", {class: "trouble", hidden: ""}, el("p", {}), el("button", {type: "button", onclick: () => { trouble.hidden = true; feed.tries = 0; load(feed.position); }}, "Try again"));
   // it tries again by itself as well, and then goes on as it was
   let feed = null, total = 0, wants = false, dragging = false, told = -1, retold = 0, muted = Boolean(quiet), target = 0, following = null, sought = 0;
+  let sides = [], place_ = "", keeping = null, made = false;  // the cameras beside the first one, below which address all of it is, and whether the video itself is made by now
 
   const time = el("span", {class: "time"}), now = el("div", {class: "now"}), seen = el("div", {class: "have seen"});
   const slider = el("div", {class: "timeline", role: "slider", tabindex: "0", "aria-label": "Position", "aria-valuemin": 0}, el("div", {class: "whole"}), seen, now);
@@ -576,6 +579,7 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
   const full = tool("full", "Full screen", () => {
     if (document.fullscreenElement) document.exitFullscreen();
     else if (box.requestFullscreen) box.requestFullscreen().catch(() => {});
+    else if (sides.length || box.classList.contains("filled")) document.documentElement.classList.toggle("filled", box.classList.toggle("filled"));  // an iPhone has no full screen for more than one video
     else if (feed?.video.webkitEnterFullscreen && feed.video.readyState > 0) feed.video.webkitEnterFullscreen();
   });
   const over = floats ? tool("float", "Small window over other apps", () => { if (feed) float(feed.video, go); }) : null;
@@ -583,6 +587,8 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
   const box = el("div", {class: "player cinema"}, stage, slider, el("div", {class: "controls"}, play, el("span", {class: "said"}, time), sound, over, full));
 
   function heard(from, what, more) {
+    if (sides.length && (what === "failed" || what === "gone") && [feed, ...sides].includes(from)) return whole();
+    if (sides.includes(from) && what === "changed") from.load("cut", false, feed.position);
     if (from !== feed) return;
     if (what === "busy" || what === "calm") {
       stage.classList.toggle("busy", what === "busy");
@@ -590,7 +596,7 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
     } else if (what === "ready") {
       const stream = feed.streams.cut, head = stream.headers[0];
       total = stream.seconds;
-      stage.style.aspectRatio = head.width + " / " + head.height;
+      if (!sides.length) stage.style.aspectRatio = head.width + " / " + head.height;
       sound.disabled = !stream.sound;
       sound.title = stream.sound ? "Sound" : "This video has no sound";
       slider.setAttribute("aria-valuemax", Math.round(total));
@@ -639,8 +645,11 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
     t = Math.min(Math.max(0, t), Math.max(0, total - 0.05));
     place(t);
     if (!feed?.minutes.length) return;
-    feed.peeks = true;  // on an iPhone too, what is there is seen before anybody pressed Play
-    feed.seek(feed.outside(t));
+    const s = feed.outside(t);
+    for (const one of [feed, ...sides]) {
+      one.peeks = true;  // on an iPhone too, what is there is seen before anybody pressed Play
+      one.seek(s);
+    }
   }
 
   function shown() {
@@ -654,14 +663,36 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
     feed.peeking = null;
     hear();
     if (feed.video.ended) seek(0);
+    for (const one of sides) {  // in the press itself too: a phone that saves power starts nothing later
+      one.playing = true;
+      one.peeking = null;
+      one.video.play().catch(() => {});
+    }
     // also when its address isn't known yet: Apple's browsers allow sound only to a video that was started in the press itself, and remember that
     feed.video.play().catch((error) => { if (error.name === "NotAllowedError" && mine === feed && feed.video.getAttribute("src")) heard(feed, "refused"); });
     shown();
   }
   function toggle() {
     if (!feed) return;
-    if (wants) { wants = feed.playing = false; feed.video.pause(); shown(); } else go();
+    if (wants) { wants = feed.playing = false; feed.video.pause(); shown(); settle(); } else go();
   }
+
+  function keep() {  // the other cameras stay with the first one
+    const v = feed.video, on = feed.peeking === null && !v.paused && !v.seeking && v.readyState > 2;
+    for (const one of sides) if (one.minutes.length) one.follow(feed.position, on, 1);
+  }
+  function quit() {
+    clearInterval(keeping);
+    for (const one of [feed, ...sides]) if (one) { one.stop(); one.video.remove(); }
+    sides = [];
+  }
+  // from now on the video as the server made it, or makes it: one of the cameras can't be had, or it is finished
+  function whole() {
+    const at_ = feed.position, on = wants;
+    open(place_, at_);
+    if (on) go();
+  }
+  function settle() { if (made && sides.length && !wants && !dragging) whole(); }  // not while somebody watches
 
   function load(from = 0) {
     if (!feed) return;
@@ -669,20 +700,40 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
     feed.load("cut", false, from);
   }
 
-  // shows what is below another address, from this second of the drive on
-  function open(address, from) {
-    if (feed) { feed.stop(); feed.video.remove(); }
-    const mine = feed = new CutFeed(address, heard, waits), v = feed.video;
-    if (poster) v.poster = poster;
+  // Shows what is below another address, from this second of the drive on. arranged: {tracks, fit, width, height}, as the server said it, if the video isn't made yet
+  function open(address, from, arranged) {
+    quit();
+    const tracks = arranged?.tracks?.length > 1 ? arranged.tracks : null;
+    place_ = address;
+    made = false;
+    const mine = feed = new CutFeed(tracks ? address + tracks[0].view + "/" : address, heard, waits), v = feed.video;
+    screen.className = tracks ? "board" : "screen";
+    screen.style.cssText = "";
+    if (over) over.hidden = Boolean(tracks);
+    if (tracks) {
+      sides = tracks.slice(1).map((track) => new CutFeed(address + track.view + "/", heard, waits));
+      const ratio = arranged.width / arranged.height;
+      stage.style.aspectRatio = screen.style.aspectRatio = arranged.width + " / " + arranged.height;
+      screen.style.setProperty("--ratio", ratio);
+      screen.dataset.fit = arranged.fit;
+      if (poster) screen.style.background = '#000 url("' + poster + '") center / 100% 100% no-repeat';
+      [feed, ...sides].forEach((one, i) => {
+        const [x, y, w, h] = tracks[i].at.map((part) => 100 * part + "%");
+        Object.assign(one.video.style, {position: "absolute", inset: "auto", left: x, top: y, width: w, height: h});
+      });
+      keeping = setInterval(keep, 250);
+    } else if (poster) v.poster = poster;
     v.addEventListener("timeupdate", () => { if (mine === feed && !dragging && !v.seeking && v.readyState > 1 && feed.wanted === null && feed.peeking === null) place(v.currentTime); });
-    v.addEventListener("ended", () => { if (mine === feed) { wants = feed.playing = false; shown(); } });
+    v.addEventListener("ended", () => { if (mine === feed) { wants = feed.playing = false; shown(); settle(); } });
     v.addEventListener("pause", () => { if (mine === feed && !dragging && v.getAttribute("src") && v.paused && !v.ended && !v.seeking && v.readyState > 2) { wants = feed.playing = false; shown(); } });
     v.addEventListener("play", () => { if (mine === feed && !dragging && feed.peeking === null && !v.paused) { wants = feed.playing = true; shown(); } });
     v.addEventListener("click", toggle);
     v.addEventListener("dblclick", () => full.click());
-    screen.append(v);
+    for (const one of sides) one.video.addEventListener("click", toggle);
+    screen.append(v, ...sides.map((one) => one.video));
     hear();
     load(from);
+    for (const one of sides) one.load("cut", false, from);
   }
 
   const under = (event) => { const area = slider.getBoundingClientRect(); return Math.min(total, Math.max(0, total * (event.clientX - area.left) / area.width)); };
@@ -724,6 +775,14 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
   const everywhere = (event) => { if (!document.activeElement?.matches("input, select, textarea, button, a, summary, [role=slider]") && key(event)) event.preventDefault(); };
   if (keys) document.addEventListener("keydown", everywhere);
   if (title && "mediaSession" in navigator && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({title, artist: "WhiskersCloud"});
-  return {box, open, go, set poster(address) { poster = address; if (feed) feed.video.poster = address; }, pause: () => { if (wants) toggle(); }, get feed() { return feed; }, get playing() { return wants; },
-    stop: () => { document.removeEventListener("keydown", everywhere); clearTimeout(following); dragging = false; feed?.stop(); }};
+  return {box, open, go, finished: () => { made = true; settle(); }, get arranged() { return sides.length > 0; },
+    set poster(address) { poster = address; if (sides.length) screen.style.background = '#000 url("' + address + '") center / 100% 100% no-repeat'; else if (feed) feed.video.poster = address; }, pause: () => { if (wants) toggle(); }, get feed() { return feed; }, get playing() { return wants; },
+    stop: () => {
+      document.removeEventListener("keydown", everywhere);
+      clearTimeout(following);
+      clearInterval(keeping);
+      dragging = false;
+      if (box.classList.contains("filled")) document.documentElement.classList.remove("filled");
+      for (const one of [feed, ...sides]) one?.stop();
+    }};
 }

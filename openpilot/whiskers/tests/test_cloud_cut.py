@@ -8,6 +8,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 try:
   from openpilot.tools.whiskers.cloud import cut, media, store
@@ -382,6 +383,125 @@ class TestFromTheOriginals(unittest.TestCase):
       self.assertEqual(made.seen(FFMPEG, path), [("wide", n) for n in range(36, 52)])
 
 
+@unittest.skipUnless(FFMPEG, "no complete ffmpeg")
+class TestCopies(unittest.TestCase):
+  """What is there already isn't made again. The copies are smaller here than the real ones, but made in the same way."""
+  HD, PIP = {"width": 480, "height": 300, "quality": 24}, {"width": 480, "height": 300, "layout": "pip", "cameras": ["road", "cabin"]}
+
+  @classmethod
+  def setUpClass(cls):
+    folder = tempfile.TemporaryDirectory()
+    cls.addClassCleanup(folder.cleanup)
+    for patch in (mock.patch.dict(cut.COPIES, {"hd": (480, 25), "sd": (352, 26)}), mock.patch.object(cut, "SHAPE", (480, 300))):
+      patch.start()
+      cls.addClassCleanup(patch.stop)
+    cls.filmed = Path(folder.name)
+    made.film(FFMPEG, cls.filmed / DRIVE, [60, 9], originals=("wide",), copies={name: cut.copy_options(name) for name in cut.COPIES})
+    made.film(FFMPEG, cls.filmed / QUIET_DRIVE, [12])  # by another program
+
+  def setUp(self):
+    folder = tempfile.TemporaryDirectory()
+    self.addCleanup(folder.cleanup)
+    self.root = Path(folder.name)
+    shutil.copytree(self.filmed, self.root / "drives")
+    self.media = media.Media(self.root)
+    self.kitchen = cut.Kitchen(self.media, FFMPEG)
+    self.cutter = cut.Cutter(self.media, self.kitchen)
+    self.ran: list = []
+    run = self.kitchen.run
+    self.kitchen.run = lambda arguments, folder: (self.ran.append(arguments), run(arguments, folder))[1]
+
+  def cut(self, drive: str = DRIVE, **value) -> cut.Cut:
+    return self.cutter.cut(drive, cut.whole_recipe(value))
+
+  def played(self, one: cut.Cut) -> list:
+    path = self.root / "played.mp4"
+    path.write_bytes(self.cutter.init(one) + b"".join(self.cutter.fragment(one, n) for n in range(len(one.pieces))))
+    whole = self.cutter.whole(one)
+    self.assertEqual(made.seen(FFMPEG, path), made.seen(FFMPEG, self.file(b"".join(whole.read(0, whole.size)))))
+    return made.seen(FFMPEG, path)
+
+  def file(self, data: bytes) -> Path:
+    path = self.root / "file.mp4"
+    path.write_bytes(data)
+    return path
+
+  def test_pictures_of_a_copy_stay_as_they_are(self):
+    one = self.cut(**self.HD, start=50.5, end=64)
+    self.assertEqual(self.played(one), [("road", n) for n in range(1010, 1280)])
+    self.assertEqual(len(self.ran), 2)  # to try whether it fits, and the ten pictures up to the first keyframe
+    self.assertIn("10", self.ran[1][self.ran[1].index("-frames:v") + 1])
+    n, (minute, a, b, *_) = next((n, p) for n, p in enumerate(one.pieces) if p[0] == 0 and p[1] == 1080)
+    index = self.media.playable(DRIVE, minute, "road-hd")
+    self.assertEqual(cut.read_piece(self.cutter.place(one, n))[1], b"".join(self.media.content(DRIVE, minute, "road-hd", index, a, b)))
+
+  def test_nothing_before_the_start_is_in_it(self):
+    one = self.cut(**self.HD, start=50.5, end=52, sound=False)
+    about, content = cut.read_piece(self.cutter.make(one, 0))
+    self.assertEqual((len(about["sizes"]), about["keys"][0], sum(about["sizes"])), (30, 0, len(content)))
+    self.assertEqual(self.played(one)[0], ("road", 1010))
+
+  def test_parts_of_a_drive_take_hardly_any_work(self):
+    one = self.cut(**self.HD, start=3, end=9.5, then=[[20, 31], [40.2, 62]])
+    self.assertEqual(self.played(one), [("road", n) for n in [*range(60, 190), *range(400, 620), *range(804, 1240)]])
+    self.assertLessEqual(len(self.ran), 3)
+
+  def test_formats_that_a_copy_fits_share_their_pieces(self):
+    one, other, small = self.cut(**self.HD, start=3, end=20), self.cut(**{**self.HD, "quality": 20}, start=3, end=20), self.cut(**{**self.HD, "quality": 30})
+    self.assertEqual(self.cutter.place(one, 2), self.cutter.place(other, 2))
+    self.assertEqual(small.head, {})  # who wants a small file gets one
+    for value in ({"kbps": 500}, {"fps": 10}, {"codec": "hevc"}, {"height": 270}, {"cameras": ["road", "cabin"], "layout": "side"}):
+      self.assertEqual(self.cut(**{**self.HD, **value}).head, {}, value)
+    state = self.cutter.state(one)
+    self.assertTrue(state["measured"])
+    self.played(one)
+    self.assertAlmostEqual(self.cutter.whole(one).size, state["size"], delta=state["size"] / 4)
+
+  def test_copies_from_another_program_are_not_mixed_with_what_is_made_here(self):
+    one = self.cut(QUIET_DRIVE, **self.HD, start=1.5, end=6)
+    self.assertEqual((one.head, len(self.ran)), ({}, 1))
+    self.assertEqual(self.played(one), [("road", n) for n in range(30, 120)])
+    self.assertEqual(self.cut(QUIET_DRIVE, **self.HD, start=2.5, end=6).head, {})
+
+  def test_a_minute_whose_copy_is_not_made_yet(self):
+    shutil.rmtree(self.root / "drives" / DRIVE / "view" / "1")
+    one = self.cut(**self.HD, cameras=["wide"], start=55, end=63)
+    self.assertEqual(sorted(one.made_of), ["wide-hd", "wide-original"])
+    self.assertEqual(self.played(one), [("wide", n) for n in range(1100, 1260)])
+
+  def test_an_arrangement_can_be_watched_before_it_is_made(self):
+    one = self.cut(**self.PIP, start=50.5, end=64, muted=[[52, 53]])
+    state = self.cutter.state(one)
+    self.assertEqual([t["view"] for t in state["tracks"]], ["road", "cabin"])
+    self.assertEqual((state["tracks"][0]["at"], state["made"]), ([0, 0, 1, 1], 0))
+    x, y, width, _ = state["tracks"][1]["at"]
+    self.assertTrue(x > 0.6 and y > 0.6 and 0.2 < width < 0.3)
+    road, cabin = (self.cutter.track(one, c) for c in ("road", "cabin"))
+    self.assertEqual((road.length, cabin.length), (one.length, one.length))
+    self.assertEqual((bool(road.asc), bool(cabin.asc)), (True, False))
+    self.assertEqual((cabin.pictures["width"], road.recipe["muted"]), (352, [[52, 53]]))
+    self.assertEqual(self.played(road), [("road", n) for n in range(1010, 1280)])
+    self.assertEqual(self.played(cabin), [("cabin", n) for n in range(1010, 1280)])
+    self.assertEqual(self.cutter.state(one)["made"], 0)  # nothing of the arrangement itself had to be made for that
+    self.played(one)
+    self.assertEqual(self.cutter.state(one)["tracks"], [])
+    with self.assertRaises(store.Refused):
+      self.cutter.track(one, "wide")
+
+  def test_an_arrangement_that_lacks_something_has_to_be_made(self):
+    self.assertEqual(self.cutter.tracks(self.cut(**self.HD)), [])
+    for name in ("cabin.hd.h264", "cabin.sd.h264"):
+      (self.root / "drives" / DRIVE / "view" / "1" / name).unlink()
+    self.assertEqual(self.cutter.tracks(self.cut(**self.PIP, start=50, end=64)), [])
+    self.assertEqual(len(self.cutter.tracks(self.cut(**self.PIP, start=50, end=59))), 2)
+
+  def test_what_a_format_cuts_off(self):
+    self.assertFalse(cut.hides(cut.recipe(self.PIP)))
+    stacked = cut.recipe({"layout": "stack", "cameras": ["road", "cabin"], "width": 360, "height": 640})
+    self.assertTrue(cut.hides(stacked))
+    self.assertFalse(cut.hides({**stacked, "fit": "fit"}))
+
+
 @unittest.skipUnless(FFMPEG and hasattr(cut.socket, "AF_UNIX"), "no ffmpeg or no such sockets")
 class TestFarKitchen(CutTest):
   def test_another_process_makes_it(self):
@@ -403,6 +523,28 @@ class TestFarKitchen(CutTest):
     with self.assertRaises(store.Refused) as e:
       far.kitchen.ask("piece", 0, drive="../../etc", pictures=one.pictures, minute=0, a=0, b=60, there="r")
     self.assertEqual(e.exception.status, 400)
+
+  def test_it_also_joins_copies(self):
+    with mock.patch.dict(cut.COPIES, {"hd": (480, 25), "sd": (352, 26)}), mock.patch.object(cut, "SHAPE", (480, 300)):
+      shutil.rmtree(self.root / "drives" / QUIET_DRIVE)
+      made.film(FFMPEG, self.root / "drives" / QUIET_DRIVE, [12], copies={name: cut.copy_options(name) for name in cut.COPIES}, views=("road",))
+      path = self.root / cut.SOCKET
+      far, value = cut.Cutter(self.media, cut.Far(self.media, path)), cut.whole_recipe({"width": 480, "height": 300, "start": 1.5, "end": 9})
+      self.assertEqual(far.cut(QUIET_DRIVE, value).head, {})  # nobody can try whether it fits
+      far._cuts.clear()
+      offer = cut.serve(self.kitchen, path)
+      threading.Thread(target=offer.serve_forever, daemon=True).start()
+      self.addCleanup(offer.server_close)
+      self.addCleanup(offer.shutdown)
+      one = far.cut(QUIET_DRIVE, value)
+      self.assertTrue(one.head)
+      video = self.root / "far.mp4"
+      video.write_bytes(far.init(one) + b"".join(far.fragment(one, n) for n in range(len(one.pieces))))
+      self.assertEqual(made.seen(FFMPEG, video), [("road", n) for n in range(30, 180)])
+      for wrong in ({"source": "../x"}, {"drive": "x"}, {"pictures": {**one.pictures, "copy": "../../etc"}}):
+        with self.assertRaises(store.Refused) as e:
+          far.kitchen.ask("match", 0, **{"drive": QUIET_DRIVE, "pictures": one.pictures, "minute": 0, "source": "road-hd", **wrong})
+        self.assertEqual(e.exception.status, 400)
 
 
 del CutTest  # only what is built on it has tests

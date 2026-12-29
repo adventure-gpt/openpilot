@@ -5,6 +5,7 @@ These also run on the server box with its Python 3.8, except for TestArchiveLink
 from __future__ import annotations
 
 import contextlib
+import functools
 import http.client
 import io
 import json
@@ -695,6 +696,62 @@ class TestLinks(Doors):
 
 
 @unittest.skipIf(archive_service is None or FFMPEG is None, "the PC's service needs a newer Python, and ffmpeg")
+class TestCamerasOfALink(Doors):
+  """An arrangement that isn't made yet is watched camera by camera."""
+  PIP = {"width": 480, "height": 300, "layout": "pip", "cameras": ["road", "cabin"]}
+
+  @classmethod
+  def setUpClass(cls):
+    for patch in (mock.patch.dict(cut.COPIES, {"hd": (480, 25), "sd": (352, 26)}), mock.patch.object(cut, "SHAPE", (480, 300))):
+      patch.start()
+      cls.addClassCleanup(patch.stop)
+    with mock.patch.object(made, "film", functools.partial(made.film, copies={name: cut.copy_options(name) for name in cut.COPIES})):
+      super().setUpClass()
+
+  def test_it_can_be_watched_at_once(self):
+    token = self.link(recipe=self.PIP)["token"]
+    about = json.loads(self.stranger(f"/s/{token}/about.json")[1])["videos"][0]
+    self.assertEqual(([t["view"] for t in about["tracks"]], about["fit"]), (["road", "cabin"], "fill"))
+    for camera, sound in (("road", True), ("cabin", False)):
+      stream = json.loads(self.stranger(f"/s/{token}/0/{camera}/video.json")[1])
+      self.assertEqual((stream["seconds"], bool(stream["sound"]), stream["minutes"]), (4, sound, [[0, 0, 0, 4, "cut"]]))
+      parts = [self.stranger(f"/s/{token}/0/{camera}/{name}") for name in ("init.mp4", *(p[2] for p in stream["pieces"]))]
+      self.assertEqual({status for status, *_ in parts}, {200})
+      self.assertEqual(made.seen(FFMPEG, self.file("one.mp4", b"".join(data for _, data, _ in parts))), [(camera, n) for n in range(20, 100)])
+      self.assertIn(b"EXTM3U", self.stranger(f"/s/{token}/0/{camera}/video.m3u8")[1])
+    self.assertNotIn(DRIVE.encode(), b"".join(data for _, data, _ in self.heard))
+    self.finish()
+    self.assertNotIn("tracks", json.loads(self.stranger(f"/s/{token}/about.json")[1])["videos"][0])
+
+  def test_nothing_that_the_link_does_not_show(self):
+    token = self.link(recipe=self.PIP)["token"]
+    for path in ("0/wide/video.json", "0/wide/0.m4s", "0/roof/video.json", "0/cabin/video.mp4", "0/cabin/9.m4s", "0/cabin/state.json", "1/cabin/video.json",
+                 "0/cabin/x/video.json", "0//video.json"):
+      self.assertIn(self.stranger(f"/s/{token}/{path}")[0], (403, 404), path)
+    # this format cuts off the sides of both cameras, and what it hides must not be found another way
+    token = self.link(recipe={**self.PIP, "layout": "stack", "width": 360, "height": 640})["token"]
+    self.assertEqual(json.loads(self.stranger(f"/s/{token}/about.json")[1])["videos"][0]["tracks"], [])
+    for path in ("0/road/video.json", "0/cabin/0.m4s", "0/cabin/init.mp4"):
+      self.assertEqual(self.stranger(f"/s/{token}/{path}")[0], 404, path)
+    alone = self.link(recipe={**self.PIP, "layout": "single", "cameras": ["cabin"]})["token"]
+    self.assertEqual(self.stranger(f"/s/{alone}/0/cabin/video.json")[0], 404)
+
+  def test_a_password_covers_the_cameras_too(self):
+    token = self.link(recipe=self.PIP, password="a long password")["token"]
+    for path in ("0/cabin/video.json", "0/cabin/0.m4s", "0/cabin/init.mp4"):
+      self.assertEqual(self.stranger(f"/s/{token}/{path}")[0], 403, path)
+
+  def test_when_the_link_has_ended(self):
+    share = self.link(recipe=self.PIP)
+    self.owner(f"/api/shares/{share['id']}/end", {})
+    self.assertEqual(self.stranger(f"/s/{share['token']}/0/cabin/video.json")[0], 404)
+
+  def test_the_picture_for_chats_is_from_the_middle(self):
+    share = self.link(recipe={"start": 1, "end": 7, "width": 320, "height": 200})
+    self.finish()
+    self.assertEqual(self.numbers(self.shares.folder / share["id"] / "poster.jpg"), [80])
+
+
 class TestArchiveLinks(Doors):
   """A drive that is only on the operator's PC, with the service that really runs there."""
 

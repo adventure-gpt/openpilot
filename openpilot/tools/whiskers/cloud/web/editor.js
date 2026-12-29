@@ -674,7 +674,7 @@ async function editorPage(alive, source, name, query) {
     board.box.hidden = bench.hidden = true;
     picture.append(mine.view.box);
     modes.forEach((m, i) => m.setAttribute("aria-pressed", String(Boolean(i))));
-    mine.view.open(where, cut.parts[0][0]);
+    mine.view.open(where, cut.parts[0][0], told?.where === where && told.made < told.of ? told : null);
     mine.view.go();
     follow(where, () => mine === result && !gone);
   }
@@ -695,8 +695,10 @@ async function editorPage(alive, source, name, query) {
       if (!still()) return;
       if (now_.problem) return fill(progress, el("span", {}, now_.problem));
       const done = now_.made === now_.of;
-      if (!aim) facts_(now_);
-      fill(progress, done ? el("span", {}, "This is exactly what gets sent: " + bytes(now_.size) + ".") : el("span", {}, "It plays while it is being made: " + Math.floor(100 * now_.made / now_.of) + " %."),
+      if (!aim) facts_(now_, where);
+      if (done) result.view.finished();
+      const far = Math.floor(100 * now_.made / now_.of) + " %.";
+      fill(progress, el("span", {}, done ? "This is exactly what gets sent: " + bytes(now_.size) + "." : result.view.arranged ? "This is how it looks. The file is being made: " + far : "It plays while it is being made: " + far),
         done ? el("a", {class: "button", href: where + "video.mp4?download=1", download: ""}, icon("down"), "Save as a file") : meter(now_.made / now_.of, "Made"));
       if (done) return;
       await wait(1000);
@@ -707,8 +709,8 @@ async function editorPage(alive, source, name, query) {
   // *** what it comes to ***
 
   const summary = el("div", {class: "summary"}), warning = el("p", {class: "problem", role: "alert"});
-  function facts_(now_) {
-    told = now_;
+  function facts_(now_, where) {
+    told = {...now_, where};
     const muted = !f.sound ? "no sound" : !now_.hasSound ? "no sound: none was recorded" : !now_.sound ? "no sound: all of it is muted" : cut.muted.length ? "sound, with " + count(cut.muted.length, "muted part") : "with sound";
     const all = cuts[""], wanted = lengthOf(all), missing = now_.seconds < wanted - 1 ? " (" + long(wanted - now_.seconds) + " of it wasn't recorded)" : "";
     fill(summary, el("p", {class: "large"}, tenths(now_.seconds) + (all.length > 1 ? " in " + count(all.length, "part") : ""), el("span", {class: "muted"}, "about " + bytes(now_.size))),
@@ -726,8 +728,8 @@ async function editorPage(alive, source, name, query) {
   async function estimate() {
     const mine = ++stale, still = () => mine === stale && !gone;
     try {
-      const now_ = await patiently(() => get(address(fits(f)) + "state.json"), still, (text) => fill(summary, el("p", {class: "soft"}, text)));
-      if (still()) facts_(now_);
+      const where = address(fits(f)), now_ = await patiently(() => get(where + "state.json"), still, (text) => fill(summary, el("p", {class: "soft"}, text)));
+      if (still()) facts_(now_, where);
     } catch (error) {
       if (!still()) return;
       fill(summary, el("p", {class: "soft"}, error instanceof Offline ? "No connection at the moment." : error.message));

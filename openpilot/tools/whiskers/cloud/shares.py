@@ -25,13 +25,13 @@ from pathlib import Path
 
 try:
   from openpilot.tools.whiskers.cloud import account, media
-  from openpilot.tools.whiskers.cloud.cut import FPS, LATER, NOW, WHEN, Cut, Cutter, data_rate, part, recipe, spec_of
+  from openpilot.tools.whiskers.cloud.cut import FPS, LATER, NOW, WHEN, Cut, Cutter, data_rate, hides, part, recipe, spec_of
   from openpilot.tools.whiskers.cloud.desktop import Away, Desktop
   from openpilot.tools.whiskers.cloud.store import GB, Refused, Store, check_drive, now, read_json, tree_size, write_json
 except ImportError:  # on the server, where this folder is all there is
   import account  # ty: ignore[import-not-found]
   import media  # ty: ignore[import-not-found]
-  from cut import FPS, LATER, NOW, WHEN, Cut, Cutter, data_rate, part, recipe, spec_of  # ty: ignore[import-not-found]
+  from cut import FPS, LATER, NOW, WHEN, Cut, Cutter, data_rate, hides, part, recipe, spec_of  # ty: ignore[import-not-found]
   from desktop import Away, Desktop  # ty: ignore[import-not-found]
   from store import GB, Refused, Store, check_drive, now, read_json, tree_size, write_json  # ty: ignore[import-not-found]
 
@@ -502,11 +502,16 @@ class Shares:
                # a format is named after what it shows. Without one of its cameras its name would promise what nobody sees
                **({"name": " and ".join(c.capitalize() for c in v["cameras"])} if "lacking" in v else {}),
                **({"seconds": v["seconds"]} if "seconds" in v else {})} for v in self.told(name, share)["videos"]]
+    for n, video in enumerate(videos):
+      if share["source"] == "cloud" and video["made"] < max(1, video["of"]):
+        video.update(tracks=self.tracks(share, n), fit=share["videos"][n]["recipe"]["fit"])
     if share["source"] == "archive":
       for n, video in enumerate(videos):
         try:
           said = self.desktop.json(self.there(share, n, "state.json") + ("?make=1" if share["download"] else ""))
           video.update({k: said[k] for k in ("made", "of", "size")})
+          value = share["videos"][n]["recipe"]
+          video.update(tracks=[] if hides(value) else said.get("tracks", []), fit=value["fit"])
         except Refused as e:
           if isinstance(e, Away) and e.why not in SLOW:  # one that is only slow plays on in a moment, and nobody is sent away
             return AWAY, videos
@@ -538,6 +543,47 @@ class Shares:
     try:
       one = self.cutter.cut(share["drive"], share["videos"][n]["recipe"])
       return Watched(as_sent(self.cutter.stream(one)), one, folder)
+    except Refused as e:
+      raise unnamed(e) from None
+
+  # An arrangement of cameras takes longer to make than to watch. Until it is finished, a visitor's browser arranges the cameras itself (Cutter.tracks)
+
+  def tracks(self, share: dict, n: int) -> list:
+    value = share["videos"][n]["recipe"]
+    if hides(value) or share.get("lost") or not self.store.meta(share["drive"]):
+      return []
+    try:
+      return self.cutter.tracks(self.cutter.cut(share["drive"], value))
+    except (Refused, media.Bad, OSError):
+      return []
+
+  @staticmethod
+  def may_see(share: dict, n: int, camera: str) -> None:
+    """One camera by itself: only those in the video, and not if the format cuts something off."""
+    value = share["videos"][n]["recipe"]
+    if camera not in value["cameras"] or len(value["cameras"]) < 2 or hides(value) or share.get("lost"):
+      raise Refused(404, GONE)
+
+  def track(self, share: dict, n: int, camera: str) -> Cut:
+    self.may_see(share, n, camera)
+    if not self.store.meta(share["drive"]):
+      raise Refused(404, GONE)
+    return self.cutter.track(self.cutter.cut(share["drive"], share["videos"][n]["recipe"]), camera)
+
+  def track_stream(self, share: dict, n: int, camera: str) -> dict:
+    self.may_see(share, n, camera)
+    try:
+      if share["source"] == "archive":
+        return as_sent(self.desktop.json(self.there(share, n, f"{camera}/video.json")))
+      return as_sent(self.cutter.stream(self.track(share, n, camera)))
+    except Refused as e:
+      raise unnamed(e) from None
+
+  def track_piece(self, share: dict, n: int, camera: str, which: int | None) -> bytes:
+    """One piece, or the headers."""
+    try:
+      one = self.track(share, n, camera)
+      return self.cutter.init(one) if which is None else self.cutter.fragment(one, which, NOW, 2)
     except Refused as e:
       raise unnamed(e) from None
 

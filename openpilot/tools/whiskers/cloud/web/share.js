@@ -102,14 +102,14 @@ function watch(at = 0, on = false) {
       el("button", {type: "button", disabled: ""}, icon("down"), "Can be saved soon" + (now.of ? ": " + Math.floor(100 * now.made / now.of) + " %" : "")));
     clearTimeout(again);
     if (about.download && !ready) again = setTimeout(async () => {
-      try { const {ok, answer} = await ask(home + "/about.json"); if (ok && !answer.locked && !answer.away) about = answer; if (film) offer(); } catch (error) { offer(); }
+      try { const {ok, answer} = await ask(home + "/about.json"); if (ok && !answer.locked && !answer.away) about = answer; if (film) { offer(); if (about.videos[chosen].made === about.videos[chosen].of) film.finished(); } } catch (error) { offer(); }
     }, 4000);
   };
   show(el("div", {class: "watch"}, el("h1", {}, about.title || "Shared video"), note, film.box, formats, save));
   offer();
   if (!playable(v)) return said("other", "This browser can't play this video", "It is in HEVC. Safari on an iPhone or a Mac plays it, and Edge or Chrome on most computers.",
     about.download ? el("a", {class: "button main", href: home + "/" + chosen + "/video.mp4", download: ""}, icon("down"), "Save it instead") : null);
-  film.open(home + "/" + chosen + "/", at);
+  film.open(home + "/" + chosen + "/", at, v.tracks?.length && v.made < Math.max(1, v.of) ? v : null);  // an arrangement that isn't made yet is there at once all the same
   if (!poster) { looked = 0; look(); }
   if (on) film.go();
 }

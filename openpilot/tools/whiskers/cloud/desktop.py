@@ -37,7 +37,7 @@ CUT = r"video\.json|video\.m3u8|video\.mp4|state\.json|init\.mp4|still\.jpg|\d{1
 ASKED = re.compile(rf"/(?:api/drives/{NAME}|api/story/{NAME}|play/{NAME}/(?:road|wide|cabin)/(?:master\.m3u8|(?:sd|hd|original)\.(?:json|m3u8))|"
                    + rf"play/{NAME}/{MINUTE}/(?:small|(?:road|wide|cabin)-(?:original|hd|sd))/(?:init\.mp4|\d{{1,5}}-\d{{1,5}}\.m4s)|"
                    + rf"strip/{NAME}/{MINUTE}\.jpg|wave/{NAME}/{MINUTE}\.json|thumb/{NAME}\.jpg|save/{NAME}\.mp4|report/{NAME}|files/{NAME}/{FILE}|"
-                   + rf"cut/{NAME}/{SPEC}/(?:{CUT}))", re.ASCII)
+                   + rf"cut/{NAME}/{SPEC}/(?:(?:road|wide|cabin)/)?(?:{CUT}))", re.ASCII)
 QUESTIONS = {"t": r"\d{1,13}", "e": r"\d{1,9}", "v": r"[0-9a-f]{1,20}", "au": r"(?:[0-9a-f]{4}|[0-9a-f]{10})?",
              "from": r"\d{1,6}(?:\.\d{1,3})?", "to": r"\d{1,7}(?:\.\d{1,3})?", "view": r"road|wide|cabin", "quality": r"sd|hd|original", "download": r"1",
              "at": r"\d{1,6}(?:\.\d{1,3})?", "w": r"\d{2,4}", "make": r"1"}

@@ -304,6 +304,12 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
   .layouts > * { flex: none; }
 }
 .viewing select { min-height: 44px; margin-left: auto; }
+@media (max-width: 459px) {  /* the quality stays beside the cameras */
+  .viewing { column-gap: 8px; }
+  .viewing .cameras { gap: 6px; }
+  .viewing .chip { padding: 8px 11px; }
+  .viewing select { flex: 1 1 90px; min-width: 0; max-width: 132px; padding-left: 11px; padding-right: 28px; background-position-x: right 10px; }
+}
 html.filled { overflow: hidden; }
 .player.filled { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; border-radius: 0; padding: var(--top) env(safe-area-inset-right, 0px) var(--bottom) env(safe-area-inset-left, 0px); background: #000; }
 .player.filled .stage { flex: 1; aspect-ratio: auto; min-height: 0; max-height: none; }

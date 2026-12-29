@@ -3,6 +3,10 @@
 media.py only repacks what was recorded. Here ffmpeg makes new pictures, three seconds at a time and only when somebody wants to see them, and media.py
 packs those in the same way. So a format plays wherever a drive plays, can begin and end at any picture, and nothing outside of what was chosen is in it.
 
+Nothing is made that is there already. A format of one camera that looks like a compressed copy of encode.py gets the pictures of that copy as they are:
+its keyframes are where pieces begin, so only the first piece of a part, up to the next keyframe, is made anew. And an arrangement of several cameras can be
+watched before it is made: tracks() offers each camera as such a video of its own, and the browser puts them where they belong.
+
   recipe   what to make, checked by recipe(). It travels in addresses, as spec_of() writes it, so that the PC with the archive needs no list of formats
   part     from when to when, checked by part(): start and end, and "then", the parts after that one. What lies between them isn't in the video
   Cut      a recipe for a drive, worked out: its pieces, and when each is due
@@ -21,6 +25,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import socket
 import socketserver
@@ -52,6 +57,10 @@ STEP = 3 * FPS  # pictures of a piece. They begin at the same places in every cu
 # up to which width which recordings are good enough, in the order in which they are taken
 ENOUGH = ((540, ("small", "sd", "hd", "original")), (700, ("sd", "hd", "original", "small")), (1540, ("hd", "original", "sd", "small")),
           (1e9, ("original", "hd", "sd", "small")))
+# the compressed copies of encode.py: how wide they are, and x264's quality, where lower is better. Their pieces and those made here play as one video only
+# if both are made in the same way, so what x264 is told about them stands here
+COPIES = {"hd": (1280, 25), "sd": (640, 26)}
+GROUP = STEP  # pictures from keyframe to keyframe. A piece begins at one, except the first
 SHORTEST = FPS  # a piece that would be shorter goes with its neighbor
 ROUNDED = CLOCK // 1000  # times come in thousandths of a second
 VERSION = 1  # changes when the same recipe gives other pictures
@@ -178,6 +187,33 @@ def key_of(pictures: dict) -> str:
   return hashlib.sha256(f"{VERSION} {json.dumps(pictures, sort_keys=True)}".encode()).hexdigest()[:20]
 
 
+def copy_of(pictures: dict) -> str:
+  """Which compressed copy already is what this asks for, or nothing. New pictures are made from that copy anyway and would only lose something."""
+  if len(pictures["cameras"]) == 1 and pictures["codec"] == "h264" and pictures["fps"] == FPS and not pictures["kbps"]:
+    for name, (width, quality) in COPIES.items():
+      height = width * SHAPE[1] / SHAPE[0]
+      if pictures["width"] == width and abs(pictures["height"] - height) <= height / 100 and pictures["quality"] <= quality + 1:
+        return name if name == "hd" or pictures["cameras"] != ["road"] else ""  # the road has no small copy
+  return ""
+
+
+def copy_options(name: str) -> list:
+  return ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(COPIES[name][1]), "-bf", "0", "-g", str(GROUP), "-sc_threshold", "0"]
+
+
+def hides(value: dict) -> bool:
+  """Whether a format cuts off more than the rim of a camera's picture. Who only has a link must not get the camera's own video then."""
+  return value["fit"] == "fill" and any(abs(w * SHAPE[1] / (h * SHAPE[0]) - 1) > 0.03 for _, _, _, w, h in tiles(value))
+
+
+def track_of(value: dict, camera: str) -> dict:
+  """The recipe of one camera of an arrangement, as large as it is needed there. The sound is with the first one."""
+  width = next(w for c, _, _, w, _ in tiles(value) if c == camera)
+  wide, quality = COPIES["sd" if camera != "road" and width <= 700 else "hd"]
+  return {**value, "layout": "single", "cameras": [camera], "width": wide, "height": wide * 5 // 8, "quality": quality, "codec": "h264", "fps": FPS, "kbps": 0,
+          "fit": "fill", "sound": value["sound"] and camera == value["cameras"][0]}
+
+
 def even(value: float) -> int:
   return int(value) // 2 * 2
 
@@ -267,6 +303,8 @@ class Kitchen:
     return self.media.cache / drive / "cut" / key_of(pictures) / f"{minute}-{a}-{b}-{there}.cut"
 
   def head_place(self, pictures: dict) -> Path:
+    if pictures.get("copy"):
+      return self.media.cache / "heads" / f"copy-{pictures['copy']}.json"
     return self.media.cache / "heads" / f"{key_of({**pictures, 'cameras': [], 'layout': ''})}.json"
 
   def turn(self, level: int) -> None:
@@ -332,8 +370,10 @@ class Kitchen:
   # *** what can be made ***
 
   def head(self, pictures: dict, level: int = NOW) -> dict:
-    """The headers of a format's video, from two black pictures: known before anything else of it is made."""
+    """The headers of a format's video, from two black pictures: known before anything else of it is made. Those of a compressed copy are its own."""
     target = self.head_place(pictures)
+    if pictures.get("copy"):
+      return read_json(target, {})
 
     def make():
       folder = self.workplace(target)
@@ -348,11 +388,58 @@ class Kitchen:
     self.once(target, level, make)
     return read_json(target, {})
 
-  def source(self, drive: str, minute: int, camera: str, width: int) -> str | None:
-    """The smallest recording of a camera that is good enough for pictures of this width, or the best there is."""
-    order = next(kinds for most, kinds in ENOUGH if width <= most)
-    names = ["small" if kind == "small" else f"{camera}-{kind}" for kind in order if kind != "small" or camera == "road"]
-    return next((s for s in names if self.media.playable(drive, minute, s)), None)
+  def matches(self, drive: str, minute: int, source: str, pictures: dict, level: int = NOW) -> bool:
+    """Whether pictures that are made here from this recording can stand between those of the compressed copies: only if they get the same headers, and
+    another ffmpeg may have made the copies. Tried once for each kind of recording."""
+    target = self.matching_place(source, pictures)
+
+    def make():
+      folder = self.workplace(target)
+      try:
+        same = self.anew(drive, pictures, minute, source, 0, 2, folder)[0]["config"] == self.head(pictures).get("config")
+        write_json(target, {"same": same})
+      finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    self.once(target, level, make)
+    return bool(read_json(target, {}).get("same"))
+
+  def matching_place(self, source: str, pictures: dict) -> Path:
+    return self.media.cache / "heads" / f"copy-{pictures['copy']}-{source.rpartition('-')[2]}.json"
+
+  def anew(self, drive: str, pictures: dict, minute: int, source: str, a: int, b: int, folder: Path) -> tuple:
+    """Pictures made in the way of encode.py: what media.py finds in them, and they themselves."""
+    before, wanted, size = self.take(drive, minute, source, a, b, folder / "in")
+    chain = [f"trim=start_frame={before}:end_frame={before + wanted}", f"setpts=N/({FPS}*TB)",
+             *([f"scale={pictures['width']}:{pictures['height']}:flags=bilinear"] if size != (pictures["width"], pictures["height"]) else []), "format=yuv420p",
+             *([f"tpad=stop_mode=clone:stop={b - a - wanted}"] if wanted < b - a else [])]
+    self.run(["-threads", str(THREADS), "-r", str(FPS), "-f", "hevc" if source.endswith("original") else "h264", "-i", "in", "-vf", ",".join(chain),
+              "-frames:v", str(b - a), *copy_options(copy_of(pictures)), "-threads", str(THREADS), "-f", "h264", "out"], folder)
+    data = (folder / "out").read_bytes()
+    return media.index_bytes(data, False), data
+
+  def copied(self, target: Path, folder: Path, drive: str, pictures: dict, minute: int, a: int, b: int) -> None:
+    """A piece of what a compressed copy already is. Its pictures stay as they are; those before its first keyframe are made anew, as they can't be shown
+    without the ones before them, and nothing that wasn't chosen may be in the video."""
+    began, config, (camera,) = time.monotonic(), self.head(pictures).get("config"), pictures["cameras"]
+    source = f"{camera}-{copy_of(pictures)}"
+    index = self.media.playable(drive, minute, source)
+    if index is None or index["config"] != config or b > len(index["sizes"]):
+      source, first = recording(self.media, drive, minute, camera, pictures["width"]) or source, b
+    else:
+      first = min(b, next((k for k in index["keys"] if k >= a), b))
+    sizes, keys, content = [], [], []
+    if first > a:
+      made, data = self.anew(drive, pictures, minute, source, a, first, folder)
+      if len(made["sizes"]) != first - a:
+        raise Failed(f"{len(made['sizes'])} of {first - a} pictures")
+      if made["config"] != config:
+        raise Failed("its headers aren't those of the compressed copies")
+      at = made["offsets"]
+      sizes, keys, content = made["sizes"], made["keys"], [media.sample(data[x:y], False) for x, y in zip(at, at[1:])]
+    if first < b:
+      keys = [*keys, *(first - a + k - first for k in index["keys"] if first <= k < b)]
+      sizes, content = [*sizes, *index["sizes"][first:b]], [*content, *self.media.content(drive, minute, source, index, first, b)]
+    self.keep(target, folder, sizes, keys, content, time.monotonic() - began, (b - a) / FPS)
 
   def piece(self, drive: str, pictures: dict, minute: int, a: int, b: int, there: str, level: int = NOW) -> Path:
     """there: which of the cameras have this minute, as r, w and c. The others stay black."""
@@ -363,10 +450,12 @@ class Kitchen:
       began, step = time.monotonic(), FPS // pictures["fps"]
       count, folder = math.ceil((b - a) / step), self.workplace(target)
       try:
+        if pictures.get("copy"):
+          return self.copied(target, folder, drive, pictures, minute, a, b)
         inputs, arguments = [], []
         for i, (camera, *box) in enumerate(tiles(pictures)):
           width = scaled(SHAPE, (box[2], box[3]), pictures["fit"] == "fill")[0]
-          source = self.source(drive, minute, camera, width) if camera[0] in there else None
+          source = recording(self.media, drive, minute, camera, width) if camera[0] in there else None
           if source is None:
             continue
           before, wanted, size = self.take(drive, minute, source, a, b, folder / f"in{i}")
@@ -406,9 +495,13 @@ class Kitchen:
     if index["config"] != head.get("config"):
       raise Failed("its headers aren't those of its format")
     at = index["offsets"]
-    line = json.dumps({"sizes": index["sizes"], "keys": index["keys"], "took": round(took, 2), "seconds": seconds}).encode() + b"\n"
+    self.keep(target, folder, index["sizes"], index["keys"], [media.sample(data[x:y], hevc) for x, y in zip(at, at[1:])], took, seconds)
+
+  @staticmethod
+  def keep(target: Path, folder: Path, sizes: list, keys: list, content: list, took: float, seconds: float) -> None:
+    line = json.dumps({"sizes": sizes, "keys": keys, "took": round(took, 2), "seconds": seconds}).encode() + b"\n"
     new = folder / "new"
-    new.write_bytes(line + b"".join(media.sample(data[x:y], hevc) for x, y in zip(at, at[1:])))
+    new.write_bytes(line + b"".join(content))
     os.replace(new, target)
 
   def still(self, drive: str, pictures: dict, minute: int, a: int, b: int, there: str, which: int, width: int, level: int = NOW) -> Path:
@@ -428,6 +521,13 @@ class Kitchen:
         shutil.rmtree(folder, ignore_errors=True)
     self.once(target, level, make)
     return target
+
+
+def recording(videos: media.Media, drive: str, minute: int, camera: str, width: int) -> str | None:
+  """The smallest recording of a camera that is good enough for pictures of this width, or the best there is."""
+  order = next(kinds for most, kinds in ENOUGH if width <= most)
+  names = ["small" if kind == "small" else f"{camera}-{kind}" for kind in order if kind != "small" or camera == "road"]
+  return next((s for s in names if videos.playable(drive, minute, s)), None)
 
 
 def read_piece(path: Path) -> tuple:
@@ -470,9 +570,15 @@ class Far(Kitchen):
     if answer.get("problem"):
       raise Refused(int(answer.get("status", 500)), str(answer["problem"]))
 
+  def matches(self, drive: str, minute: int, source: str, pictures: dict, level: int = NOW) -> bool:
+    target = self.matching_place(source, pictures)
+    if not target.is_file():
+      self.ask("match", level, drive=drive, pictures=pictures, minute=minute, source=source)
+    return bool(read_json(target, {}).get("same"))
+
   def head(self, pictures: dict, level: int = NOW) -> dict:
     target = self.head_place(pictures)
-    if not target.is_file():
+    if not target.is_file() and not pictures.get("copy"):
       self.ask("head", level, pictures=pictures)
     return read_json(target, {})
 
@@ -499,8 +605,14 @@ def serve(kitchen: Kitchen, path: Path):
       try:
         asked = json.loads(self.rfile.readline(65536))
         pictures, level = pictures_of(recipe(asked["pictures"])), int(asked["level"])
+        if re.fullmatch(r"[0-9a-f]{12}", str(asked["pictures"].get("copy")), re.ASCII) and copy_of(pictures):
+          pictures["copy"] = asked["pictures"]["copy"]
         if asked["what"] == "head":
           kitchen.head(pictures, level)
+        elif asked["what"] == "match":
+          if not DRIVE.fullmatch(str(asked["drive"])) or asked["source"] not in media.SOURCES or "copy" not in pictures:
+            raise ValueError("not a recording")
+          kitchen.matches(asked["drive"], int(asked["minute"]), asked["source"], pictures, level)
         else:
           drive, numbers, there = str(asked["drive"]), [int(asked[n]) for n in ("minute", "a", "b")], str(asked["there"])
           if not DRIVE.fullmatch(drive) or not 0 <= numbers[1] < numbers[2] <= numbers[1] + 4 * STEP or not set(there) <= {c[0] for c in CAMERAS}:
@@ -536,7 +648,8 @@ def serve(kitchen: Kitchen, path: Path):
 class Cut:
   """A recipe for one drive, worked out."""
 
-  def __init__(self, videos: media.Media, drive: str, value: dict):
+  def __init__(self, videos: media.Media, drive: str, value: dict, copies: bool = True):
+    """copies: whether the pictures of the compressed copies may be in it as they are."""
     self.media, self.drive, self.recipe = videos, drive, value
     parts = [(a * CLOCK, (b or 1e6) * CLOCK) for a, b in parts_of(value)]
     have = {(m, source) for source in media.SOURCES for m in videos.minutes(drive, source)
@@ -557,6 +670,11 @@ class Cut:
       raise Refused(404, "There is no video from these cameras at that time.")
     self.lacking = [c for c in value["cameras"] if c not in self.cameras]
     self.pictures = {**pictures_of(value), "cameras": self.cameras, "layout": value["layout"] if len(self.cameras) > 1 else "single"}
+    self.head: dict = {}  # of the compressed copies, if its pictures are theirs
+    self.made_of: dict = {}  # then: each kind of recording that something may be made anew from -> a minute that has it
+    self.rate = 0  # and how many bits a second they take
+    if copies:
+      self.take_copies(sorted({m for _, _, _, m, *_ in found}))
     self.pieces: list = []  # (minute, first picture, picture after the last, which cameras, when it is due in the cut, how long it takes)
     self.minutes: list = []  # [minute, when it begins in the drive, when in the cut, how long, "cut"]. A minute can be there twice, with something left out
     self.whole: list = []  # of each part of which there is something: from when to when, in seconds of the drive
@@ -589,6 +707,25 @@ class Cut:
     quiet = not value["sound"] or all(any(a <= first + 0.001 and b >= last - 0.001 for a, b in value["muted"]) for first, last in self.whole)
     self.asc = b"" if quiet else asc  # then there is no sound track at all
     self.version = hashlib.sha256(repr((VERSION, value, self.pictures, self.pieces)).encode()).hexdigest()[:12]
+
+  def take_copies(self, minutes: list) -> None:
+    kind, (camera, *_) = copy_of(self.pictures), self.cameras
+    if not kind:
+      return
+    copies = {m: self.media.playable(self.drive, m, f"{camera}-{kind}") for m in minutes}
+    there, recordings = [i for i in copies.values() if i], {}
+    if len({i["config"] for i in there}) != 1 or there[0]["width"] != self.pictures["width"] or abs(there[0]["height"] - self.pictures["height"]) > 8:
+      return
+    for m, index in copies.items():
+      source = f"{camera}-{kind}" if index else recording(self.media, self.drive, m, camera, self.pictures["width"])
+      if source in (None, "small"):  # it was scaled in another way
+        return
+      recordings.setdefault(source, m)
+    self.head, self.made_of = {name: there[0][name] for name in ("codec", "config", "width", "height")}, recordings
+    self.rate = round(8 * sum(sum(i["sizes"]) for i in there) * FPS / sum(len(i["sizes"]) for i in there))
+    # always in the same words, so that one piece does for every format that it fits
+    self.pictures = {**pictures_of(recipe({"cameras": self.cameras, "width": there[0]["width"], "height": there[0]["height"], "quality": COPIES[kind][1]})),
+                     "copy": hashlib.sha256(there[0]["config"].encode()).hexdigest()[:12]}
 
   @staticmethod
   def sources(camera: str) -> tuple:
@@ -645,11 +782,44 @@ class Cutter:
         self._cuts.move_to_end(key)
         return known[1]
     found = Cut(self.media, drive, value)
+    if found.head and not self.joins(found):
+      found = Cut(self.media, drive, value, False)
     with self.lock:
       self._cuts[key] = (time.monotonic(), found)
       while len(self._cuts) > 40:
         self._cuts.popitem(last=False)
     return found
+
+  def joins(self, cut: Cut) -> bool:
+    """Whether what has to be made anew goes with the compressed copies."""
+    target = self.kitchen.head_place(cut.pictures)
+    try:
+      if not target.is_file():
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        write_json(target, cut.head)
+      return all(self.kitchen.matches(cut.drive, minute, source, cut.pictures) for source, minute in cut.made_of.items())
+    except (Refused, OSError):  # nobody can make anything at the moment
+      return False
+
+  def track(self, cut: Cut, camera: str) -> Cut:
+    """One camera of an arrangement, as a video that is as long as the arrangement."""
+    if len(cut.cameras) < 2 or camera not in cut.cameras:
+      raise Refused(404, "no such thing")
+    return self.cut(cut.drive, track_of({**cut.recipe, "cameras": cut.cameras, "layout": cut.pictures["layout"]}, camera))
+
+  def tracks(self, cut: Cut) -> list:
+    """An arrangement as a browser can make it itself, out of videos that are there already: each camera, and where it belongs, in parts of the whole.
+    Empty if a camera lacks something, or would have to be made anew as well."""
+    everywhere, (width, height) = {c[0] for c in cut.cameras}, (cut.pictures["width"], cut.pictures["height"])
+    if len(everywhere) < 2 or any(set(there) != everywhere for _, _, _, there, _, _ in cut.pieces):
+      return []
+    try:
+      if not all(self.track(cut, c).head for c in cut.cameras):
+        return []
+    except (Refused, media.Bad, OSError):
+      return []
+    return [{"view": c, "at": [round(x / width, 5), round(y / height, 5), round(w / width, 5), round(h / height, 5)]}
+            for c, x, y, w, h in tiles(cut.pictures)]
 
   def place(self, cut: Cut, n: int) -> Path:
     return self.kitchen.place(cut.drive, cut.pictures, *cut.pieces[n][:4])
@@ -724,7 +894,7 @@ class Cutter:
 
   def stream(self, cut: Cut, prefix: str = "") -> dict:
     """As Media.stream(), so that the same player plays it."""
-    head, rate = self.header(cut), data_rate(cut.pictures)
+    head, rate = self.header(cut), cut.rate or data_rate(cut.pictures)
     pieces = [[round(at / CLOCK, 5), round(length / CLOCK, 5), f"{prefix}{n}.m4s?v={cut.version}", 0, round(rate * length / CLOCK / 8)]
               for n, (*_, at, length) in enumerate(cut.pieces)]
     return {"view": "cut", "quality": "cut", "seconds": cut.length / CLOCK, "minutes": cut.minutes,
@@ -737,14 +907,15 @@ class Cutter:
     said = [sizes_of(self.place(cut, n)) for n in range(len(cut.pieces))]
     ready = [s for s in said if s]
     seconds, size = sum(s["seconds"] for s in ready), sum(sum(s["sizes"]) for s in ready)
-    rate = 8 * size / seconds if seconds else data_rate(cut.pictures)
+    rate = cut.rate or (8 * size / seconds if seconds else data_rate(cut.pictures))
     if make and len(ready) < len(said):
       self.go_on(cut)
     problem = self._making.get(cut.version, {}).get("problem", "")
     return {"of": len(said), "made": len(ready), "seconds": cut.length / CLOCK, "start": cut.whole[0][0], "end": cut.whole[0][1], "then": cut.whole[1:],
             "bitrate": round(rate) + (32000 if cut.asc else 0), "size": round((rate + (32000 if cut.asc else 0)) * cut.length / CLOCK / 8),
-            "measured": bool(ready), "pace": round(sum(s["took"] for s in ready) / seconds, 2) if seconds else None, "sound": bool(cut.asc),
-            "hasSound": cut.has_sound, "cameras": cut.cameras, "lacking": cut.lacking, "width": cut.pictures["width"], "height": cut.pictures["height"],
+            "measured": bool(ready or cut.rate), "tracks": self.tracks(cut) if len(ready) < len(said) else [], "fit": cut.pictures["fit"],
+            "pace": round(sum(s["took"] for s in ready) / seconds, 2) if seconds else None, "sound": bool(cut.asc),
+            "hasSound": cut.has_sound, "cameras": cut.cameras, "lacking": cut.lacking, "width": cut.recipe["width"], "height": cut.recipe["height"],
             "problem": problem}
 
   def go_on(self, cut: Cut) -> None:

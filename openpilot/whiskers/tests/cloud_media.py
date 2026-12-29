@@ -123,8 +123,10 @@ def complete() -> str | None:
   return None
 
 
-def film(program: str, folder: Path, seconds: list, sound: bool = True, views: tuple = ("road", "wide", "cabin"), originals: tuple = ()) -> None:
-  """A drive as it is on the server: the small video, the compressed copies, and the originals of some cameras. seconds: how long each minute is."""
+def film(program: str, folder: Path, seconds: list, sound: bool = True, views: tuple = ("road", "wide", "cabin"), originals: tuple = (),
+         copies: dict | None = None) -> None:
+  """A drive as it is on the server: the small video, the compressed copies, and the originals of some cameras. seconds: how long each minute is. copies: what
+  the encoder is told for "hd" and "sd", or they are only something like the real ones."""
   jobs = []
   for minute, length in enumerate(seconds):
     for view in views:
@@ -146,7 +148,8 @@ def film(program: str, folder: Path, seconds: list, sound: bool = True, views: t
                 ["-f", "hevc" if kind == "original" else "h264"]
         target = folder / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        jobs.append([*arguments, "-c:v", *codec, "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-threads", "2", *shape, str(target)])
+        how = copies[kind] if copies and kind in copies else ["-c:v", *codec, "-preset", "ultrafast"]
+        jobs.append([*arguments, *how, "-pix_fmt", "yuv420p", "-threads", "2", *shape, str(target)])
   with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
     list(pool.map(lambda arguments: ffmpeg(program, *arguments), jobs))
 

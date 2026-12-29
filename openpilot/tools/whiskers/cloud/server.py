@@ -565,11 +565,13 @@ class Handler(BaseHTTPRequestHandler):
     self.reply(200, text.encode(), "application/vnd.apple.mpegurl", {"Cache-Control": f"private, {cache}"})
 
   def cut_request(self, parts: list, query: dict):
-    """/cut/<drive>/<recipe>/...: a drive, or a part of it, in a video format (cut.py)."""
-    drive, what, cutter = check_drive(parts[1]), parts[3], self.app.cutter
+    """/cut/<drive>/<recipe>/...: a drive, or a part of it, in a video format (cut.py). With a camera before the name of the file: that one alone."""
+    drive, what, cutter = check_drive(parts[1]), parts[-1], self.app.cutter
     if not self.app.store.meta(drive):
       raise Refused(404, "no such drive")
     one = cutter.cut(drive, cut.from_spec(parts[2]))
+    if len(parts) == 5:
+      one = cutter.track(one, parts[3])
     number, for_ever = re.fullmatch(r"(\d{1,5})\.m4s", what, re.ASCII), {"Cache-Control": f"private, {FOR_EVER}"}
     if (number or what == "init.mp4") and query.get("v", one.version) != one.version:
       raise Refused(404, "This drive has changed.")  # the player asks what there is now
@@ -694,15 +696,15 @@ class Handler(BaseHTTPRequestHandler):
                         "expires": share["expires"], "now": now(), "away": away, "videos": videos})
     if what == ["poster.jpg"]:
       return self.send_file(shares.folder / name / "poster.jpg", "image/jpeg", cache="no-store")
-    if len(what) != 2 or not re.fullmatch(r"\d", what[0], re.ASCII) or int(what[0]) >= len(share["videos"]):
+    if len(what) not in (2, 3) or not re.fullmatch(r"\d", what[0], re.ASCII) or int(what[0]) >= len(share["videos"]):
       raise Refused(404, GONE)
-    n, file = int(what[0]), what[1]
+    n, file, camera = int(what[0]), what[-1], what[1] if len(what) == 3 else ""
     number = re.fullmatch(r"(\d{1,5})\.m4s", file, re.ASCII)
     if file in ("video.json", "video.m3u8"):
-      stream = shares.watched(name, share, n).stream
+      stream = shares.watched(name, share, n).stream if not camera else shares.track_stream(share, n, camera)
       shares.visited(name, self.client())
       return self.json(stream) if file == "video.json" else self.playlist(self.app.media.playlist(stream), "no-store")
-    if file == "video.mp4":
+    if file == "video.mp4" and not camera:
       if not share["download"]:
         raise Refused(403, "This video can only be watched.")
       called = (re.sub(r"[^A-Za-z0-9 _-]", "", share["title"]).strip()[:60] or "Shared video") + ".mp4"
@@ -712,8 +714,13 @@ class Handler(BaseHTTPRequestHandler):
       return self.send_parts(whole.size, whole.read, "video/mp4", called, cache="no-store")
     if not number and file != "init.mp4":
       raise Refused(404, GONE)
+    if camera:
+      shares.may_see(share, n, camera)
     if archive:
-      return self.pass_on(shares.there(share, n, file), "")
+      return self.pass_on(shares.there(share, n, f"{camera}/{file}" if camera else file), "")
+    if camera:
+      body = shares.track_piece(share, n, camera, int(number[1]) if number else None)
+      return self.reply(200, body, "video/iso.segment" if number else "video/mp4", NO_STORE)
     if number:
       return self.reply(200, shares.piece(name, share, n, int(number[1])), "video/iso.segment", NO_STORE)
     self.reply(200, shares.init(name, share, n), "video/mp4", NO_STORE)
@@ -779,7 +786,7 @@ class Handler(BaseHTTPRequestHandler):
       return self.json(self.app.stories.story(parts[2]))
     if parts[0] == "play" and len(parts) in (4, 5):
       return self.play(method, parts, query)
-    if len(parts) == 4 and parts[0] == "cut":
+    if len(parts) in (4, 5) and parts[0] == "cut":
       return self.cut_request(parts, query)
     if len(parts) == 2 and parts[0] == "save" and parts[1].endswith(".mp4"):
       drive = check_drive(parts[1][:-4])

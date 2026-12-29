@@ -31,7 +31,7 @@ from unittest.mock import patch
 
 from openpilot.tools.whiskers import fake_drives
 from openpilot.tools.whiskers.browser import COMPUTER, PHONE, READY, SIDEWAYS, SMALL, Page, chrome, find_browser, running, shoot
-from openpilot.tools.whiskers.cloud import account, desktop, server, store
+from openpilot.tools.whiskers.cloud import account, cut, desktop, server, store
 from openpilot.tools.whiskers.pipeline import archive_service
 from openpilot.tools.whiskers.pipeline.archive import MARKER
 from openpilot.whiskers.tests import cloud_media as made
@@ -44,6 +44,7 @@ LONG_NAME = "The long way home from the coast with a stop at the store and then 
 FFMPEG = made.complete() or fake_drives.FFMPEG  # links and formats take more than openpilot's own can do
 TALK = "0000000b--dddddddddd"  # three cameras that look different, and sound
 SMALL_ONLY = "0000000c--dddddddddd"  # the same, as the 3X sends it first: only the small video of the road
+LONG = "0000000d--dddddddddd"  # ten minutes of that
 ONLY_THERE, COMING, SECRET = "00000000--eeeeeeeeee", "00000002--aaaaaaaaaa", "s" * 43  # in the archive on the PC
 KINDS = ("bookmark", "hardBraking", "strongTakeover", "jolt", "takeControl", "factoryWarning", "factoryBraking", "factoryAebLost", "openpilotWarning")
 #         days ago, hour, minutes besides the last 20 seconds, look, miles, share by WhiskersPilot, marks, kept
@@ -89,6 +90,8 @@ AS_APPLE = """if (location.protocol.startsWith('http') && !window.refused_) {
     return Promise.reject(new DOMException('not in a press', 'NotAllowedError'));
   };
 }"""
+DRAWN = """(() => { const c = document.querySelector('canvas.film'), d = c.getContext('2d').getImageData(0, c.height >> 1, c.width, 1).data;
+  return d.some((x, i) => i % 4 === 0 && x > 40); })()"""  # whether there are pictures on the editor's line
 PLACE = "Number(document.querySelector('.timeline').getAttribute('aria-valuenow'))"
 COVERED = """(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), tab = box('#tabs a'), wrong = [];
   if (box('.brand').top < TOP) wrong.push('the brand is under the clock');
@@ -199,14 +202,14 @@ def make_film(folder: Path, videos: Path) -> Path:
   new = folder.with_name("film-new")
 
   def one(minute: int, seconds: int, view: str, look: str) -> None:
-    source = ["-i", str(videos / f"{look}.ts")]
-    encode = ["-vf", "loop=loop=-1:size=400,setpts=N/20/TB", "-t", str(seconds), "-c:v", "libx264", "-preset", "veryfast", "-bf", "0",
-              "-sc_threshold", "0", "-r", "20", "-threads", "2"]
-    copy = new / "view" / str(minute) / f"{view}.hd.h264"
-    copy.parent.mkdir(parents=True, exist_ok=True)
-    made.ffmpeg(FFMPEG, *source, "-an", *encode, "-g", "60", "-f", "h264", str(copy))
+    source, shown = ["-i", str(videos / f"{look}.ts")], "loop=loop=-1:size=400,setpts=N/20/TB"
+    encode = ["-vf", shown, "-t", str(seconds), "-c:v", "libx264", "-preset", "veryfast", "-bf", "0", "-sc_threshold", "0", "-r", "20", "-threads", "2"]
+    copies = new / "view" / str(minute)
+    copies.mkdir(parents=True, exist_ok=True)
+    for name, height in (("hd", 802), ("sd", 400))[:1 if view == "road" else 2]:  # as encode.py makes them
+      made.ffmpeg(FFMPEG, *source, "-an", "-vf", f"{shown},scale={cut.COPIES[name][0]}:{height},setsar=1,format=yuv420p", "-t", str(seconds), "-r", "20",
+                  *cut.copy_options(name), "-threads", "2", "-f", "h264", str(copies / f"{view}.{name}.h264"))
     if view != "road":
-      shutil.copyfile(copy, copy.with_name(f"{view}.sd.h264"))
       return
     small = new / "files" / str(minute) / "qcamera.ts"
     small.parent.mkdir(parents=True, exist_ok=True)
@@ -242,6 +245,22 @@ def put_small(film: Path, data: store.Store) -> None:
   files = {rel: {"size": (film / "files" / rel).stat().st_size, "sha256": ""} for rel in rels}
   store.write_json(data.drives / SMALL_ONLY / "meta.json", {"time": time.time() - 3600, "title": "Just now", "files": files,  # noqa: TID251
                                                             "durations": {"0": 60.0, "1": 30.0}})
+
+
+def put_long(film: Path, data: store.Store) -> None:
+  """Ten minutes, with a mark at 5:00."""
+  names = [p.relative_to(film) for p in film.rglob("*") if p.is_file() and p.parent.name == "0"]
+  for minute in range(10):
+    for name in names:
+      target = data.drives / LONG / name.parent.parent / str(minute) / name.name
+      target.parent.mkdir(parents=True, exist_ok=True)
+      shutil.copyfile(film / name, target)
+  about = {**record(LONG), "seconds": 600, "marks": [{"kind": "bookmark", "segment": 5, "seconds": 300.0}]}
+  (data.drives / LONG / "files" / "record.json").write_text(json.dumps(about))
+  folder = data.drives / LONG / "files"
+  files = {p.relative_to(folder).as_posix(): {"size": p.stat().st_size, "sha256": ""} for p in folder.rglob("*") if p.is_file()}
+  store.write_json(data.drives / LONG / "meta.json", {"time": time.time() - 3 * 86400, "title": "To the lake", "files": files,  # noqa: TID251
+                                                      "durations": {str(minute): 60.0 for minute in range(10)}})
 
 
 def the_pc(folder: Path, data: store.Store, port: int = 0) -> archive_service.ArchiveServer:
@@ -977,12 +996,14 @@ class Sharing(Archive):
     film = make_film(folder / "film", Path(self.out) / "videos")
     put_film(film, data, folder / "disk")
     put_small(film, data)
+    put_long(film, data)
     stop = threading.Event()
     threading.Thread(target=web.shares.run, args=(stop,), daemon=True).start()
     try:
       self.formats(page)
       self.own_format(page)
       self.first_one(page)
+      self.cuts(page)
       self.past_the_end(page)
       self.as_apple(page)
       cloud = self.edit(page, "cloud")
@@ -1066,19 +1087,30 @@ class Sharing(Archive):
     self.until(page, f"!{one.replace('NAME', 'Cabin small 2')} && Boolean({one.replace('NAME', 'Cabin small')})",
                "the duplicate can't be deleted, or both are gone")
     page.show_as_is(f"{SITE}/#/drive/{TALK}")
-    choose = ("(() => { const s = document.querySelector('.viewing select'), o = [...s.options].find((o) => o.text.startsWith('Cabin small')); " +
-              "if (!o) return null; s.value = o.value; s.dispatchEvent(new Event('change')); return o.text; })()")
-    self.until(page, "[...document.querySelectorAll('.viewing select option')].some((o) => o.text.startsWith('Cabin small'))",
-               "the player doesn't offer the format")
-    self.expect(page.run(choose) == "Cabin small", "the player says something is missing in a drive that has everything")
+    layout = "[...document.querySelectorAll('.layouts .as-format')].find((b) => b.innerText.trim() === 'Cabin small')"
+    self.until(page, f"Boolean({layout})", "the player doesn't offer the format next to the layouts")
+    self.expect(page.run("[...document.querySelectorAll('.viewing select option')].map((o) => o.text).join()") == "Auto,Data saver,HD,Original",
+                "there is something else than qualities among the qualities")
+    page.run("performance.clearResourceTimings()")
+    page.run(f"{layout}.click()")
+    self.until(page, "document.querySelectorAll('.player .stage video').length === 3 && " +
+                     "[...document.querySelectorAll('.player .stage video')].every((v) => v.readyState > 1)",
+               "the player doesn't show the cameras of a format", 10)
+    self.expect(page.run("(() => { const box = (v) => document.querySelector(`.player .tile-view[data-view=${v}]`).getBoundingClientRect(); " +
+                         "const r = box('road'), w = box('wide'); return w.width < r.width / 2 && w.left - r.left < 40 && w.top - r.top < 40; })()"),
+                "the player doesn't arrange a format as it was made")
     page.run("document.querySelector('.player .tool[aria-label=Play]')?.click()")
-    self.until(page, "document.querySelector('.player video').currentTime > 0.4", "the player doesn't play a format", 40)
-    self.expect(page.run("document.querySelectorAll('.player .stage video').length") == 1, "the player shows a format as several videos")
+    self.until(page, "[...document.querySelectorAll('.player video')].every((v) => v.currentTime > 0.4)", "the player doesn't play a format", 20)
+    self.expect(page.run("performance.getEntriesByType('resource').filter((e) => e.name.includes('/cut/')).length") == 0,
+                "a video is made anew only because another layout was chosen")
     self.look(page, "player_format", "Coffee run")
     page.show_as_is(f"{SITE}/#/drive/{SMALL_ONLY}")
-    self.until(page, "[...document.querySelectorAll('.viewing select option')].some((o) => o.text === 'Cabin small, without Wide and Cabin')",
-               "the player doesn't say which cameras a format lacks")
-    page.run("const q = document.querySelector('.viewing select'); q.value = 'auto'; q.dispatchEvent(new Event('change'))")
+    self.until(page, f"{layout}?.title.includes('without Wide and Cabin')", "the player doesn't say which cameras a format lacks")
+    page.run(f"{layout}.click()")
+    self.expect(page.wait_for("so the format shows the rest"), "a format that lacks cameras says nothing when it is chosen")
+    self.until(page, "document.querySelectorAll('.player .stage video').length === 1 && document.querySelector('.player .stage video').readyState > 1",
+               "a format doesn't show the only camera there is", 10)
+    page.run("document.querySelector('.layouts [data-layout=single]').click()")
 
   def as_apple(self, page: Page) -> None:
     """The result with its sound after one press, and the sample without any, in a browser that is as strict about sound as an iPhone."""
@@ -1137,6 +1169,94 @@ class Sharing(Archive):
     page.run(first.replace("NAME", "Cabin small"))
     self.until(page, "document.querySelector('.format:has(em)')?.innerText.includes('Cabin small')", "the format can't be used first again")
 
+  def cuts(self, page: Page) -> None:
+    """A video of several parts of a drive: where it begins by itself, cutting out and bringing back, over the gap while it plays, a format with cuts of its
+    own, and the link to it. Pictures and sound of the line are asked for again when they didn't come."""
+    part = ("(() => { const n = (s) => s.split(':').reduce((t, x) => 60 * t + Number(x), 0), r = [...document.querySelectorAll('.parts-list .plain span')]; " +
+            "return r.map((s) => s.innerText.split(' to ').map(n)); })()")
+    at = "document.querySelector('.at').textContent.split(':').reduce((t, x) => 60 * t + Number(x), 0)"
+    does = "[...document.querySelectorAll('.tool')].find((b) => b.dataset.says && {}.includes(b.innerText.trim()))"
+    cutting = does.format('["Cut out", "Bring back", "Add part"]')
+    page.call("Network.setBlockedURLs", urls=["*/wave/*", "*/strip/*"])
+    page.show_as_is(f"{SITE}/#/edit/cloud/{LONG}")
+    self.until(page, f"{self.LINE} === '4:50.0 5:20.0'", "a new video doesn't begin at the first mark", 20)
+    self.expect(page.wait_for("about ") and not page.run("document.querySelector('.privacy').innerText.includes('two minutes')"),
+                "in the middle of a drive it warns about where the car is parked")
+    time.sleep(1)
+    self.expect(not page.run(DRAWN), "the test doesn't hold back the pictures of the line")
+    page.call("Network.setBlockedURLs", urls=[])
+    self.until(page, DRAWN, "the pictures of the line aren't asked for again", 25)
+    page.run("{ const end = document.querySelectorAll('.trim input')[1]; end.value = '9:30'; end.dispatchEvent(new Event('change', {bubbles: true})); }")
+    self.until(page, "document.querySelector('.privacy').innerText.includes('last two minutes')", "nothing warns that it goes on to where the car is parked")
+    page.run("{ const end = document.querySelectorAll('.trim input')[1]; end.value = '5:20'; end.dispatchEvent(new Event('change', {bubbles: true})); }")
+    page.run("document.activeElement.blur()")
+    self.until(page, f"{self.LINE} === '4:50.0 5:20.0'", "the end can't be typed")
+    page.run("document.querySelector('.tool[title^=To\\ the]').click()")
+    for _ in range(10):
+      Desktop.key(page, "ArrowRight")
+    page.run(f"{cutting}.click()")
+    self.until(page, f"{part}.length === 2", "nothing can be cut out")
+    (_, gap), (goes_on, _) = page.run(part)
+    self.expect(299 <= gap <= 301 and 1 <= goes_on - gap <= 5.1, f"it cuts out something else: {gap} to {goes_on}")
+    self.until(page, f"{cutting}.innerText.trim() === 'Bring back'", "what was cut out can't be brought back")
+    page.run(f"{cutting}.click()")
+    self.until(page, f"{part}.length === 0 && {self.LINE} === '4:50.0 5:20.0'", "what was cut out doesn't come back")
+    page.run("document.querySelector('.tool[aria-label^=Undo]').click()")
+    self.until(page, f"{part}.length === 2", "bringing back can't be undone")
+    for width in (SMALL, IPHONE[0]):
+      self.screen(page, width, IPHONE[1], NOTCH)
+      self.look(page, f"editor_cuts_{width}", "in 2 parts")
+    # it plays over the gap
+    page.run(f"window.went = []; new MutationObserver(() => window.went.push({at})).observe(document.querySelector('.at'), " +
+             "{childList: true, characterData: true, subtree: true})")
+    page.run("document.querySelector('.tool[title^=To\\ the]').click()")
+    for _ in range(8):
+      Desktop.key(page, "ArrowRight")
+    page.run("document.querySelector('.tool[aria-label=Play]').click()")
+    self.until(page, f"{at} > {goes_on + 1}", "it doesn't go on after what was cut out", 20)
+    page.run("document.querySelector('.tool[aria-label^=Pause]')?.click()")
+    between = page.run(f"went.filter((s) => s > {gap + 0.1} && s < {goes_on - 0.1}).length")
+    self.expect(between == 0, f"it plays what was cut out: {between} pictures")
+    # another format with cuts of its own
+    page.run("[...document.querySelectorAll('details.fold')].forEach((d) => { d.open = true; }); " +
+             "[...document.querySelectorAll('.link-form .choices .choice')].find((b) => b.innerText.trim() === 'Small file').click()")
+    page.run(press("Own cuts", ".link-form"))
+    self.until(page, "document.querySelector('.whose')?.checkVisibility()", "a format can't have cuts of its own")
+    page.run("document.querySelector('.parts-list .tool').click()")
+    self.until(page, f"{part}.length === 0", "a part can't be left out")
+    page.run("document.querySelector('.whose button').click()")
+    self.until(page, f"{part}.length === 2", "the cuts of one format change the other")
+    self.look(page, "editor_own_cuts", "in 2 parts")
+    page.show_as_is(f"{SITE}/#/edit/cloud/{LONG}")
+    self.until(page, f"{part}.length === 2 && document.querySelector('.whose').checkVisibility()", "the cuts are gone after a reload")
+    page.wait_for("in 2 parts")
+    length = 30 - (goes_on - gap)
+    page.run("document.getElementById('link-title').value = 'Without the middle'")
+    page.run(press("Create link"))
+    self.until(page, "document.querySelector('dialog.ready') !== null", "there is no link to several parts")
+    address = page.run("document.querySelector('dialog.ready input').value")
+    page.run(press("Done", "dialog"))
+    self.expect(page.wait_for("2 parts from"), "the list of links doesn't say that something was left out")
+    page.show_as_is(address)
+    page.wait_for("Without the middle")
+    said = "(() => { const [a, b] = document.querySelector('.cinema .time').innerText.split(' / ')[1].split(':'); return 60 * a + Number(b); })()"
+    self.until(page, f"Math.abs({said} - {length}) < 1.1", "a link to several parts isn't as long as they are")
+    began = time.monotonic()
+    self.play(page, "a link to several parts doesn't play")
+    self.expect(time.monotonic() - began < 8, f"a link that was made just now takes {time.monotonic() - began:.0f} s to begin")
+    self.expect(page.run("(() => { const t = [...document.querySelectorAll('.cinema video')].map((v) => v.currentTime); " +
+                         "return t.length === 1 || t.length === 3 && t.every((x) => Math.abs(x - t[0]) < 0.4); })()"),
+                "the cameras of a link aren't on the same time")
+    page.screen(self.out / "link_cameras.png")
+    page.run("[...document.querySelectorAll('.watch .choice')].find((b) => b.innerText.startsWith('Small file')).click()")
+    self.until(page, f"Math.abs({said} - {320 - goes_on}) < 1.1", "the other format of the link doesn't have its own cuts")
+    self.look(page, "link_parts", "can be watched until", tabs=False)
+    page.show_as_is(f"{SITE}/#/links")
+    page.wait_for("Without the middle")
+    page.run("document.querySelector('.link .danger').click()")
+    page.run(answer("End link"))
+    self.until(page, "document.querySelectorAll('.link').length === 0", "the link to several parts doesn't leave the list")
+
   def missing(self, page: Page, data: store.Store, film: Path) -> None:
     """A drive of which only the road has arrived: every place says so, and the link gets the other cameras with one press when they are here."""
     page.show_as_is(f"{SITE}/#/edit/cloud/{SMALL_ONLY}")
@@ -1170,8 +1290,12 @@ class Sharing(Archive):
 
   @staticmethod
   def corner(page: Page) -> bool:
-    """Whether the small picture at the top left, of the day, is brighter than the dusk of the road next to it."""
-    return page.run("(() => { const v = document.querySelector('.stage video'), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 64; " +
+    """Whether the small picture at the top left, of the day, is brighter than the dusk of the road next to it. Before the video is made, each camera plays
+    in its place."""
+    return page.run("(() => { const all = [...document.querySelectorAll('.stage video')], box = (v) => v.getBoundingClientRect(); " +
+                    "if (all.length === 3) return box(all[1]).left - box(all[0]).left < 40 && box(all[1]).top - box(all[0]).top < 40 && " +
+                    "all[1].readyState > 1; " +
+                    "const v = document.querySelector('.stage video'), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 64; " +
                     "c.height = 40; g.drawImage(v, 0, 0, 64, 40); const at = (x, y) => [...g.getImageData(x, y, 4, 2).data].filter((_, i) => i % 4 === 2)" +
                     ".reduce((a, b) => a + b, 0) / 8; return at(6, 4) > at(30, 4) + 40; })()")
 

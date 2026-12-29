@@ -32,8 +32,7 @@ except ImportError:  # on the server, where this folder is all there is
   import story  # ty: ignore[import-not-found]
   from store import DRIVE, GB, now, read_json, write_json  # ty: ignore[import-not-found]
 
-SIZES = {"hd": (1280, 25), "sd": (640, 26)}  # width, and x264's quality: lower is better
-GROUP = 60  # pictures from keyframe to keyframe
+SIZES = cut.COPIES  # width, and x264's quality
 AT_ONCE = 2
 BUSY = 2.0  # processors that others use, while this waits
 LONGEST = 1800  # seconds for one minute of one camera
@@ -85,8 +84,7 @@ def command(ffmpeg: str, source: Path, view: str, size: tuple, folder: Path) -> 
     more = i + 1 < len(sizes)
     chain.append(f"[{last}]scale={wide}:{high}:flags=bilinear,format=yuv420p" + (f",split[o{i}][n{i}]" if more else f"[o{i}]"))
     last = f"n{i}"
-    outputs += ["-map", f"[o{i}]", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(SIZES[name][1]), "-bf", "0", "-g", str(GROUP), "-sc_threshold", "0",
-                "-threads", "1", "-f", "h264", str(folder / f".{view}.{name}.h264")]
+    outputs += ["-map", f"[o{i}]", *cut.copy_options(name), "-threads", "1", "-f", "h264", str(folder / f".{view}.{name}.h264")]
   return [*cut.gently(), ffmpeg, "-nostdin", "-v", "error", "-y", "-threads", "1", "-r", str(media.FPS), "-f", "hevc", "-i", str(source), "-filter_complex",
           ";".join(chain), *outputs]
 
