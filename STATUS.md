@@ -1,11 +1,16 @@
 # WhiskersPilot status
 
-Last updated: 2026-12-28. The 3X runs WhiskersPilot and made its first drives in the Sonata on 2026-12-28. What came of them is below; everything else here was
+Last updated: 2026-12-29. The 3X runs WhiskersPilot and made its first drives in the Sonata on 2026-12-28. What came of them is below; everything else here was
 written before, and says "not in a car yet" where that was so.
 
 **Next: the car.** Follow [docs/whiskerspilot/DAY-ZERO.md](docs/whiskerspilot/DAY-ZERO.md) from step 3.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
+
+## In the car since 2026-12-29: `80384ce00`
+
+Stops, curves, speed, lanes, the map with stop signs, the start screen and the chimes in one version, with New England's map file. Checked off the road only.
+**[RELEASE-MANIFEST.md](docs/whiskerspilot/RELEASE-MANIFEST.md)** has every branch with its state, the evidence, the known limits and the way back.
 
 ## Base
 

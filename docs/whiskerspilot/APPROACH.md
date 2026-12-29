@@ -9,7 +9,7 @@ Hyundai with WhiskersPilot's gas and brake. **Not driven yet:** all numbers belo
 | Brake Earlier and Evenly | on | Starts to slow down when the driving model first plans to, at an even pace |
 | Slow Down for Curves | on | Slows down before bends that the camera sees, with or without a route |
 | More Room Behind Cars | on | 0.35 s more to the car ahead, and slower ones are approached earlier |
-| Keep Up Speed | **off** | On clear road, speeds up gently when the model is content with less than the set speed |
+| Keep Up Speed | on | On clear road, speeds up gently when the model is content with less than the set speed. Only where the map knows the next 10 s of road |
 
 Changes count from the next drive.
 
@@ -62,8 +62,8 @@ so what it asks for counts whichever of them is in charge. At most 2.5 m/s²; mo
 | Most sideways | 4.0 m/s² | 3.1 m/s² | 3.0 m/s² |
 | More than 4 mph under the set speed | 838 s | **952 s** | 492 s |
 
-**The default settings don't cure driving below the set speed.** They make it a little worse, because curves and stops begin earlier. Keep Up Speed is the part that
-helps, and it is off for the reason below.
+This table is from the first version, when Keep Up Speed was off by default. **Without it, the other settings don't cure driving below the set speed.** They make it a
+little worse, because curves and stops begin earlier. Keep Up Speed is the part that helps. It has been on since 2026-12-29, see below.
 
 The model can't be asked again what it would do at another speed, so this is an estimate: good for when the braking starts and how hard it gets, not for the
 last meter.
@@ -97,16 +97,27 @@ road or parking lot. None was a false stop. That is one afternoon on a few roads
 - Other cars: process replay on 16 recorded ones shows no change by this.
 - **Nothing here is a drive.** The tables above are estimates from recordings, where the car didn't obey the rule.
 
-## Why Keep Up Speed is off
+## Keep Up Speed needs the map
 
-It is the only part that drives faster than the model wants. On these drives it would have pushed for 32 minutes, and in 37 s of that a slowdown or the
-driver's brake came within 10 s, with nothing in the model's plan yet. It gives way as soon as the plan shows something, but the car is a little faster by then. Try
-it last, on a road you know, and with a map details file on the 3X: then it also keeps off before stop signs and lights.
+It is the only part that drives faster than the model wants. In its first version it would have pushed for 32 minutes on these drives, and in 37 s of that a
+slowdown or the driver's brake came within 10 s, with nothing in the model's plan yet. So it was off by default. It now acts only where the map knows the next
+10 s of road and shows nothing there that may stop you, and it is on.
+
+47.5 recorded miles, driven again by calculation (an estimate, not a drive), clear road driven more than 4 mph too slow:
+
+| | |
+|---|---|
+| The version before (3e827024e) | 19.2 % |
+| This one (80384ce00) with the map's details file | 8.3 % |
+| This one without that file | 22.0 % |
+
+**Without the details file this version is slower than the one before.** Check on the 3X that `whiskersMapInfo.reach` is above 0 on a road.
 
 ## The map
 
-Stop signs and lights from the map need a details file on the 3X ([MAP-DETAILS.md](MAP-DETAILS.md)); on 2026-12-28 there was none. Everything here works without it. With
-it, a stop sign makes a slow roll a stop, and Keep Up Speed stays off before anything that may stop you.
+Stop signs and lights from the map need a details file on the 3X ([MAP-DETAILS.md](MAP-DETAILS.md)); on 2026-12-28 there was none, since
+2026-12-29 New England's is there. Without it, Keep Up Speed doesn't act, and the car depends on the driving model alone at stop signs: in the calculation it then
+crossed the line at 9 and 12 mph at two of three ordinary ones. With it, a stop sign makes a slow roll a stop.
 
 For the area you drive in, on the PC, from an extract of OpenStreetMap that covers it:
 
