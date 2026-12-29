@@ -23,7 +23,8 @@ start, a setting that is still what the default used to be follows the new one, 
 afterwards. Off that you chose while off was the default looks the same as the default, so it follows too. The first time was 2026-12-24, when the operator
 had eleven features turned on: Your Own Cloud and Cloud over Cellular (they need the server's address and token, so they do nothing until the 3X is
 paired with one), Smoother Stops, Relaxed Follows Farther, Green Light Chime, Are You There? (1 h), Chime Over Speed Limit (5 mph), Steering
-Effort, Time at a Stop, Calm Night Screen and Larger Text While Driving.
+Effort, Time at a Stop, Calm Night Screen and Larger Text While Driving. On 2026-12-29 Are You There? went from 1 h to 10 min, and Stop if Nobody
+Answers on.
 
 ## Health page (Setup, on)
 

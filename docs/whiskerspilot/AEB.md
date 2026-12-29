@@ -15,6 +15,8 @@ Until then you have two choices, in Settings, Developer, "WhiskersPilot Longitud
 | Off | The car's own cruise | WhiskersPilot | **On** |
 | On | WhiskersPilot | WhiskersPilot | **Off** |
 
+The 3X says so: on the driving screen until the car has been driven, and as the first line of Settings, Whiskers, Driving.
+
 ## Why it goes off
 
 One radar, behind the front bumper, sends both the factory cruise commands (SCC) and the emergency braking commands (FCA). WhiskersPilot has

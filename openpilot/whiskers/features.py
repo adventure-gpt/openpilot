@@ -121,7 +121,7 @@ FEATURES: tuple[Feature, ...] = (
     "If nobody touches the wheel, a pedal or a button for several seconds while \"Are You There?\" or the steering limit warning asks you to take over, " +
     "WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. " +
     "Needs WhiskersPilot to control the gas and brakes."),
-    next_drive=True),
+    default=True, next_drive=True),
   Feature("WhiskersSeenStops", Place.DRIVING, tr_noop("Stop for Signs and Red Lights"), tr_noop(
     "Brakes gently for stop signs on the map and for red lights that the road camera sees, stops completely, and waits until you press the gas. " +
     "With All, also for a sign or light that the map doesn't have. The gas pedal always goes first. It can miss signs and lights and it can " +
@@ -164,9 +164,9 @@ FEATURES: tuple[Feature, ...] = (
     "Reminds you once to leave more room when the wipers have run for a while, and warns once when it is close to freezing outside. It changes nothing " +
     "about the driving."), default=True),
   Feature("WhiskersAttentionCheck", Place.ALERTS, tr_noop("Are You There?"), tr_noop(
-    "Asks after a long time engaged in which you haven't touched the wheel, a pedal or a button, and then asks you to take over. Touch the wheel to " +
-    "answer. No camera is involved."),
-    default=60, choices=((0, tr_noop("Off")), (30, tr_noop("30 min")), (60, tr_noop("1 h")), (120, tr_noop("2 h")))),
+    "Asks when WhiskersPilot has been on for this long and you haven't touched the wheel, a pedal or a button, and then asks you to take over. " +
+    "Touch the wheel to answer. No camera is involved."),
+    default=10, choices=((0, tr_noop("Off")), (10, tr_noop("10 min")), (30, tr_noop("30 min")), (60, tr_noop("1 h")))),
 
   Feature("WhiskersSpeedChime", Place.ALERTS, tr_noop("Chime Over the Speed Limit"), tr_noop(
     "One chime when you have been this much over the speed limit for a few seconds. The limit comes from the map or the car, and either can be wrong."),

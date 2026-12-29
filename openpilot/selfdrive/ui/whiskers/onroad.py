@@ -15,8 +15,11 @@ from openpilot.selfdrive.ui.whiskers.drive_start import DriveStart
 from openpilot.selfdrive.ui.whiskers.home_card import NavigationCard
 from openpilot.selfdrive.ui.whiskers.nav_panel import BANNER, NavigationPanel, draw_maneuver
 from openpilot.selfdrive.ui.whiskers.overlays import Overlays
-from openpilot.system.ui.lib.application import MousePos
+from openpilot.system.ui.lib.application import FontWeight, MousePos, TextAlignment
+from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.widgets.label import gui_label
 from openpilot.whiskers import theme
+from openpilot.whiskers.factory_aeb import switched_off
 
 PANEL_FRACTION = 0.42
 CARD_FRACTION = 0.5  # before the car is driven
@@ -24,6 +27,7 @@ CARD_MARGIN = 30  # as wide as the border around the camera
 MIN_CAMERA_WIDTH = 900
 BUTTON_SIZE = 132
 BUTTON_MARGIN = 60
+AEB_WIDTH, AEB_HEIGHT = 880, 150  # the note about the car's own emergency braking
 
 
 class WhiskersRoadView(AugmentedRoadView):
@@ -80,6 +84,8 @@ class WhiskersRoadView(AugmentedRoadView):
     camera = rect if beside is None else rl.Rectangle(rect.x, rect.y, rect.width - beside.width, rect.height)
     self._update_night()
     super()._render(camera)
+    if self.aeb_note:
+      self._draw_aeb_note(camera)
     if self._panel_rect is not None:
       p = self._panel_rect
       rl.begin_scissor_mode(int(p.x), int(p.y), int(p.width), int(p.height))
@@ -91,6 +97,21 @@ class WhiskersRoadView(AugmentedRoadView):
         self._draw_card(self._card_rect, not card_shown)
       elif self.available and ui_state.started and ui_state.sm['selfdriveState'].alertSize == log.SelfdriveState.AlertSize.none:
         self._draw_button(rect)  # never on top of an alert
+
+  @property
+  def aeb_note(self) -> bool:
+    """Until the car is driven, and never in the place of an alert."""
+    return (self._drive_start is not None and self._drive_start.before_driving and get_alert(ui_state.sm) is None and
+            ui_state.CP is not None and switched_off(ui_state.CP))
+
+  @staticmethod
+  def _draw_aeb_note(camera: rl.Rectangle) -> None:
+    width = min(AEB_WIDTH, camera.width - 2 * BUTTON_MARGIN)
+    r = rl.Rectangle(camera.x + (camera.width - width) / 2, camera.y + camera.height - BUTTON_MARGIN - AEB_HEIGHT, width, AEB_HEIGHT)
+    rl.draw_rectangle_rounded(r, 0.25, 10, theme.INK)
+    gui_label(rl.Rectangle(r.x + 20, r.y + 14, r.width - 40, 64), tr("The car's own emergency braking is off"), 38, theme.TEXT, FontWeight.BOLD,
+              alignment=TextAlignment.CENTER)
+    gui_label(rl.Rectangle(r.x + 20, r.y + 78, r.width - 40, 54), tr("Also when you drive by hand"), 34, theme.SOFT, alignment=TextAlignment.CENTER)
 
   @staticmethod
   def _right(rect: rl.Rectangle, width: float) -> rl.Rectangle:
