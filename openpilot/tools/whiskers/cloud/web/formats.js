@@ -381,7 +381,7 @@ async function formatPage(alive, which, query) {
       one.box.classList.add("sample");
       one.box.querySelector(".stage").style.aspectRatio = f.width + " / " + f.height;
       one.box.addEventListener("refused", on);  // to save power: then its own picture, with Play on it
-      one.box.addEventListener("failed", () => { if (still()) { one.box.hidden = true; said.textContent += f.codec === "hevc" ? " This browser can't play it." : ""; } });
+      one.box.addEventListener("failed", () => { if (still()) { one.stop(); one.box.hidden = true; said.textContent += f.codec === "hevc" ? " This browser can't play it." : ""; } });
       picture.append(one.box);
       one.open(address, start);
       one.feed.video.loop = true;

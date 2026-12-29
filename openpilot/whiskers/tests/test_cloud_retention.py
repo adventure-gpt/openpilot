@@ -85,6 +85,12 @@ class Retention(Cloud):
     steps = [(s[0], s[1]) for s in self.store.steps()]
     self.assertEqual(steps, [("trash", D), ("originals", B), ("uncopied", A), ("hd", B), ("logs", A), ("drives", B), ("drives", A)])
 
+  def test_full_logs_dont_crowd_out_what_can_be_watched(self):
+    for i, drive in enumerate((A, B, C)):
+      self.put(drive, "0/rlog.zst", 3 * MB, 1000 * (i + 1))
+      self.copy(drive, size=3 * MB)
+    self.assertEqual([(s[0], s[1]) for s in self.store.steps()][:5], [("logs", A), ("logs", B), ("hd", A), ("hd", B), ("hd", C)])
+
   def put_trash(self, drive: str) -> None:
     folder = self.store.trash / drive
     folder.mkdir()
@@ -333,7 +339,8 @@ class Retention(Cloud):
     self.assertEqual(store.read_json(new.root / "account.json", {}), {"name": "x"})
 
   def test_what_isnt_a_backup_changes_nothing(self):
-    for files in ({"../evil.json": b"{}", "account.json": b"{}"}, {"drives/../../x/meta.json": b"{}", "account.json": b"{}"}, {"account.json": b"{cut"}, {"x": b"1"}):
+    for files in ({"../evil.json": b"{}", "account.json": b"{}"}, {"drives/../../x/meta.json": b"{}", "account.json": b"{}"},
+                  {"account.json": b"{cut"}, {"x": b"1"}):
       data = io.BytesIO()
       with tarfile.open(fileobj=data, mode="w:gz") as tar:
         for name, content in files.items():

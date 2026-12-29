@@ -57,6 +57,7 @@ CACHE_LIMIT = 1 * GB
 TRASH_LIFE = 7 * 86400
 RESERVE = 3 * GB  # of the quota, at most an eighth: full-size files leave it to the small ones, so that every new drive gets in
 MORE = 50  # videos make room for a fiftieth of the quota at a time, or each file that arrives would clean up a little
+LOGS_SHARE = 4  # full logs beyond a quarter of the quota go before any copy that can be watched: they would crowd out all of those in a few weeks
 AT_ONCE = 5  # a fifth of the quota is for originals that wait for their copies, also when it costs the copies of the oldest drives
 ORIGINALS = {"fcamera.hevc": "road", "ecamera.hevc": "wide", "dcamera.hevc": "cabin"}
 FIRST = ("dcamera.hevc", "ecamera.hevc", "fcamera.hevc")  # of a drive's originals, the road camera's go last
@@ -472,15 +473,17 @@ class Store:
     originals  full-size videos that have a compressed copy, those of kept drives last and only if they are on the PC
     failed     full-size videos that no copy can be made of
     uncopied   full-size videos without one yet. Only for small files, or if nobody is making copies
+    surplus    full logs, as far as all of them have more than their share
     hd         the larger compressed copies
-    logs       full logs
+    logs       the other full logs
     drives     whole drives, those without any driving first. Only for small files
     Each the oldest first, and only of drives before when: but originals with a copy of any drive, as nothing is lost with them that can be watched.
     """
-    found: dict = {name: [] for name in ("trash", "originals", "kept", "failed", "uncopied", "hd", "logs", "drives")}
+    found: dict = {name: [] for name in ("trash", "originals", "kept", "failed", "uncopied", "surplus", "hd", "logs", "drives")}
     for name, _ in reversed(self.trashed()):
       found["trash"].append(("trash", name, None, tree_size(self.trash / name)))
     drives = sorted((self.when(name, meta), name, meta) for name in self.names() if (meta := self.meta(name)))
+    surplus = sum(f["size"] for *_, meta in drives for rel, f in meta.get("files", {}).items() if rel.rsplit("/", 1)[-1] in LOGS) - self.quota // LOGS_SHARE
     for t, name, meta in drives:
       files, saved = meta.get("files", {}), meta.get("archived", {})
       large = {rel: f for rel, f in files.items() if rel.rsplit("/", 1)[-1] in ORIGINALS}
@@ -503,7 +506,9 @@ class Store:
         found["hd"].append(("hd", name, [p.relative_to(self.drives / name).as_posix() for p in hd], sum(p.stat().st_size for p in hd)))
       logs = [rel for rel in files if rel.rsplit("/", 1)[-1] in LOGS]
       if logs:
-        found["logs"].append(("logs", name, logs, sum(files[rel]["size"] for rel in logs)))
+        size = sum(files[rel]["size"] for rel in logs)
+        found["surplus" if surplus > 0 else "logs"].append(("logs", name, logs, size))
+        surplus -= size
       driven = read_json(self.drives / name / "files" / "record.json", {}).get("summary")
       parked = isinstance(driven, dict) and driven.get("meters") == 0
       gone = [*large.values(), *(files[rel] for rel in logs)]
@@ -576,7 +581,8 @@ class Store:
     copy. Nothing is deleted if that wouldn't be enough either, as when something else has filled the disk.
 
     A full-size file waits rather than cost anything that can be watched of a newer drive, or a whole drive, or a full-size video that still waits for its
-    compressed copy: the 3X holds on to it, and asks again later. It also waits if many of those are here, because they make room when they have it. Those of kept drives get half of the quota until the PC has them, as they can't make room.
+    compressed copy: the 3X holds on to it, and asks again later. It also waits if many of those are here, because they make room when they have it. Those
+    of kept drives get half of the quota until the PC has them, as they can't make room.
     A small file, which is what makes a drive one that can be watched at all, gets in for as long as the disk has room.
     """
     # free space already lacks what partials hold, but not yet what they are still to receive
@@ -768,9 +774,9 @@ class Store:
     target = folder / (f"{name}.tar.gz" if name else time.strftime("state-%Y%m%d.tar.gz", time.gmtime(now())))
     new = target.with_name("." + target.name)
     with tarfile.open(new, "w:gz") as tar:
-      for name in BACKED_UP:
-        if (self.root / name).is_file():
-          tar.add(self.root / name, name)
+      for state in BACKED_UP:
+        if (self.root / state).is_file():
+          tar.add(self.root / state, state)
       for path in sorted(self.settings.glob("*.json")):
         tar.add(path, f"settings/{path.name}")
       for drive in self.names():

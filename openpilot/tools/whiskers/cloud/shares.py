@@ -342,7 +342,8 @@ class Shares:
     ended = share.get("ended") or ({"at": share["expires"], "why": why} if why else None)
     return {"id": name, **({"token": share["token"]} if not why else {}), "ended": ended, "videos": videos, "password": share["password"] is not None,
             "start": first["start"], "end": first["end"], "then": first.get("then", []), "muted": first["muted"], "cameras": first["cameras"],
-            **({"lost": True} if share.get("lost") else {}), **{k: share[k] for k in ("made", "title", "source", "drive", "seconds", "sound", "hasSound", "expires", "download", "views", "seen")}}
+            **({"lost": True} if share.get("lost") else {}),
+            **{k: share[k] for k in ("made", "title", "source", "drive", "seconds", "sound", "hasSound", "expires", "download", "views", "seen")}}
 
   def list(self) -> list:
     with self.lock:
@@ -479,7 +480,7 @@ class Shares:
     target = self.folder / name / "poster.jpg"
     if target.is_file() or not self.alive(name):
       return
-    at, value = min(1.0, share["seconds"] / 2), share["videos"][0]["recipe"]
+    at, value = share["seconds"] / 2, share["videos"][0]["recipe"]  # the middle: a drive begins where its car was parked, and chats keep this picture
     try:
       if share["source"] == "archive":
         with self.desktop.open(f"/cut/{share['drive']}/{spec_of(value)}/still.jpg?at={at:.2f}&w=1280") as answer:

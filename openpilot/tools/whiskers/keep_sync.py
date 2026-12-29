@@ -125,8 +125,9 @@ def hash_of(path: Path) -> str:
 
 
 class Saver:
-  def __init__(self, cloud: Cloud, folders: Path | list[Path], say: Callable[[str], None] = print, why_quiet: Callable[[], str] = lambda: "", pace: float = PACE,
-               free: Callable[[Path], int] = lambda p: shutil.disk_usage(p).free, keep_free: int = KEEP_FREE, sleep: Callable[[float], None] = time.sleep):
+  def __init__(self, cloud: Cloud, folders: Path | list[Path], say: Callable[[str], None] = print, why_quiet: Callable[[], str] = lambda: "",
+               pace: float = PACE, free: Callable[[Path], int] = lambda p: shutil.disk_usage(p).free, keep_free: int = KEEP_FREE,
+               sleep: Callable[[float], None] = time.sleep):
     self.cloud, self.say, self.why_quiet, self.pace = cloud, say, why_quiet, pace
     self.folders = folders if isinstance(folders, list) else [folders]
     self.free, self.keep_free, self.sleep = free, keep_free, sleep
@@ -311,8 +312,8 @@ class Saver:
     except Trouble as e:
       problem = str(e)
     used = sum(p.stat().st_size for folder in self.folders for p in folder.rglob("*") if p.is_file())
-    self.cloud.ask("/api/archive/status",
-                   {"free": self.free(self.folders[0]), "used": used, "folder": ", ".join(map(str, self.folders)), "problem": problem, "paused": paused, "waiting": waiting})
+    self.cloud.ask("/api/archive/status", {"free": self.free(self.folders[0]), "used": used, "folder": ", ".join(map(str, self.folders)),
+                                           "problem": problem, "paused": paused, "waiting": waiting})
     return problem or paused
 
 

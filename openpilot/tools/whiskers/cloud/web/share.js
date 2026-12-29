@@ -97,7 +97,7 @@ function watch(at = 0, on = false) {
     }}, video.name, el("small", {}, video.width + " × " + video.height)))) : null;
   const offer = () => {
     const now = about.videos[chosen], ready = now.of > 0 && now.made === now.of;
-    note.textContent = [clock(about.seconds), about.sound ? null : "no sound", left ? "can be watched until " + new Date((Date.now() / 1000 + left) * 1000).toLocaleDateString(undefined, {month: "long", day: "numeric"}) : null].filter(Boolean).join(", ");
+    note.textContent = [clock(now.seconds ?? about.seconds), about.sound ? null : "no sound", left ? "can be watched until " + new Date((Date.now() / 1000 + left) * 1000).toLocaleDateString(undefined, {month: "long", day: "numeric"}) : null].filter(Boolean).join(", ");
     fill(save, !about.download ? null : ready ? el("a", {class: "button", href: home + "/" + chosen + "/video.mp4", download: ""}, icon("down"), "Save video", el("span", {class: "muted"}, bytes(now.size))) :
       el("button", {type: "button", disabled: ""}, icon("down"), "Can be saved soon" + (now.of ? ": " + Math.floor(100 * now.made / now.of) + " %" : "")));
     clearTimeout(again);
