@@ -33,6 +33,7 @@ The second line drives **another branch's software** with this simulator, for a 
 | modeld's glue, radard, plannerd's planner, controlsd | This checkout's own classes with real messages between them, one step at a time in one process. Another branch is tested by running this in it |
 | Settings | This version's defaults, as manager writes them on a new device. `--set WhiskersStrongBraking=0` changes one |
 | Pictures | On a recorded drive the real video, moved to where the simulated car is. On a generated road a drawing. With `--world-model` a dream |
+| The sign camera | Only in versions that have one (`whiskerspilot-visionstops`), with `--set WhiskersSignCamera=1 --set WhiskersSeenStops=2`: its own network, map matching, line search and planner, four looks a second at the road camera's picture in its real size. `--sign-network FILE` takes another network, `--sign-network perfect` one that recognizes everything drawn |
 | The car | A small model of the operator's Sonata: its measured steering delay (0.39 s), braking delay and limits. `--disturb 1 --seeds 5` tries cars that differ |
 | Other cars, people, signs, lights | Drawn into the picture, and exact in the geometry that decides about a crash |
 | Not in it | card, panda, selfdrived, the CAN bus and the engage logic. `sim_drive.py` covers those ([LAB.md](LAB.md)) |
@@ -156,6 +157,34 @@ and 2 worse. Both that got worse are stops: one stood 39 m too early, the other 
 **What it has already found:** Stay Between the Lines keeps the car from going around parked cars and cyclists. 126 runs with the setting on and off led to a proposal
 on the branch `whiskerspilot-guardgap`, in its `LANE-GUARD.md`.
 
+**The sign camera of `whiskerspilot-visionstops` (`f659f87aa`) stops by itself, but late.** Set to all signs and lights, on a generated road:
+
+| | 35 mph | 40 mph | 45 mph | 50 mph | 55 mph |
+|---|---|---|---|---|---|
+| It recognizes everything, line 250 m ahead: over the line at | stops | 7 mph | 20 mph | 33 mph | 55 mph |
+| The same with the stop sign on the map | stops | stops | stops | stops | 1.5 mph |
+
+It acts on nothing beyond 130 m, and brakes with 1.7 m/s² at most as long as only the camera knows the stop. Somewhere between 35 and 40 mph that isn't enough any more. Where it
+stops, its search for the painted line puts the bumper within 10 cm of it. With its real network the drawn stop sign works at 30 mph and is run at 23 mph from 40. The drawn red light is
+crossed at 17 and 14 mph: it recognizes the light 180 m ahead, and is then unsure again for most of the way.
+
+Real pictures, with networks that never saw that drive, against the same software without the sign camera, at thirteen places where the driver stopped:
+
+| | Without | With |
+|---|---|---|
+| A traffic light | passed at 15 mph | stops |
+| Three stop signs | passed at 9, 17 and 11 mph | passed at 5 mph, stands 1.4 to 1.6 m farther on than the driver did |
+| A fourth one | passed at 6.5 mph, stands 2 m farther on | the same |
+| A stop sign and a red light | stops with 2.3 and 2.8 m/s² | stops with 1.5 and 1.2 m/s² |
+| The other six | five stop, one passed at 1 mph | the same |
+
+Three lights that the driver passed are still passed. At the stop signs it decides to stop 20 to 68 m before the place, and that is why it doesn't stop sooner. At some of these
+places the driver turned off, so those runs count as in doubt.
+
+```
+python -m openpilot.tools.whiskers.worldsim run --speed 45mph --add "light ahead=250 state=red" --set WhiskersSignCamera=1 --set WhiskersSeenStops=2 --model perfect --sign-network perfect --video
+```
+
 **With a route on, keep Stay Between the Lines on.** The route model steers then, and it has less in reserve than the standard one. On the real pictures of the drive with a route,
 started 40 cm beside the middle and with a steady push of 0.1 to 0.2 m/s² to the side, its swings grew in 11 of 16 runs without the guard and in 1 of 16 with it. The standard
 model settled in all 16 without it. The real drive showed no such swings.
@@ -195,7 +224,10 @@ right: by 9 cm to each side in the median, with a period of 3 to 8 s, and by 8 c
 
 
 - **Drawn stop signs and lights mean nothing to the driving model.** It drives past them, so those runs end in doubt. What can be tested are stops that the
-  map knows (`map=yes`) and real stops on your drives.
+  map knows (`map=yes`), real stops on your drives, and versions with a sign camera, which does recognize the drawn ones.
+- **On a recorded drive the sign camera's own network has an advantage: it was trained with that drive.** Take one that wasn't, with `--sign-network`.
+- **The sign camera's network measures small drawn signs too tall:** 1.5 times at 130 m, 1.1 at 90 m, right from 70 m. So it first puts a drawn sign too near. Whether
+  it does that with real ones isn't measured. For the code that decides use `--model perfect --sign-network perfect`.
 - **Drawn cars are seen, but not as real ones are.** Their distance comes out 5 to 19% too far, and on a recorded road one that stands is recognized as standing
   15 m later than a real one. So a crash here is a warning, and a narrow pass isn't proof.
 - **On drawn roads the route model weaves more than on real ones.** Started 40 cm beside the middle, from 50 mph up it goes on swinging by 0.3 to 0.6 m to each side,
