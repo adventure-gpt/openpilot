@@ -77,6 +77,7 @@ class UIState:
         "whiskersNavState",
         "whiskersSpeech",
         "whiskersMapInfo",
+        "whiskersRoadSigns",
         "whiskersCarState",
         "whiskersRoadConditions",
         "whiskersSpeedPlan",

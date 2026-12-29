@@ -273,6 +273,8 @@ struct WhiskersSpeedPlan @0xc2243c65e0340384 {
   mapCurve @3 :Wish;
   earlySlowdown @4 :Wish;
   unansweredStop @5 :Wish;
+  reserved6 @6 :Void;            # approach :Approach on whiskerspilot-longfix. When merging: that line instead of this one
+  seenStop @7 :Wish;
 
   struct Wish {
     active @0 :Bool;
@@ -287,6 +289,7 @@ struct WhiskersSpeedPlan @0xc2243c65e0340384 {
     mapCurve @1;
     earlySlowdown @2;
     unansweredStop @3;
+    seenStop @4;
   }
 }
 
@@ -379,7 +382,54 @@ struct WhiskersRoadConditions @0xbd443b539493bc68 {
 struct CustomReserved16 @0xfc6241ed8877b611 {
 }
 
-struct CustomReserved17 @0xa30662f84033036c {
+# WhiskersPilot: stop signs and traffic lights that the road camera sees, joined with the map's, from signsd a few times a second. See
+# whiskers/road_signs.py. Not valid while neither the camera nor the map can say anything.
+struct WhiskersRoadSigns @0xa30662f84033036c {
+  frameId @0 :UInt32;            # the road camera's picture that was looked at last
+  stops @1 :List(Stop);          # places where the car may have to stand, nearest first
+  seen @2 :List(Seen);           # everything the network found in that picture
+  looking @3 :Bool;              # the camera is being looked at. If false, all of this is from the map
+  executionTime @4 :Float32;     # s for one picture
+  why @5 :Text;                  # why it isn't looking
+
+  struct Stop {
+    id @0 :UInt32;               # the same for the same place
+    kind @1 :WhiskersMapInfo.Kind;
+    distance @2 :Float32;        # m to where the car has to stand, negative once it is past
+    action @3 :Action;
+    lamp @4 :Lamp;               # of a light
+    camera @5 :Bool;             # the camera sees it
+    strong @6 :Bool;             # and has for longer
+    onMap @7 :Bool;
+    sure @8 :Bool;               # the map is sure that it is there and for our direction
+    clearLooks @9 :UInt16;       # pictures in a row with a clear view of the map's place and no sign there
+    side @10 :Float32;           # m to the right of straight ahead
+    height @11 :Float32;         # m, how large the sign or light really is, from how it grew
+    why @12 :Text;               # for the log
+  }
+
+  struct Seen {
+    kind @0 :WhiskersMapInfo.Kind;
+    score @1 :Float32;
+    lamp @2 :Lamp;
+    left @3 :Float32;            # pixels of the network's picture, 1920 x 1088
+    top @4 :Float32;
+    right @5 :Float32;
+    bottom @6 :Float32;
+  }
+
+  enum Action {
+    nothing @0;                  # the driving model decides
+    slow @1;
+    stop @2;
+  }
+
+  enum Lamp {
+    other @0;                    # off, turned away, or not clear
+    red @1;
+    yellow @2;
+    green @3;
+  }
 }
 
 struct CustomReserved18 @0xc86a3d38d13eb3ef {

@@ -20,7 +20,7 @@ from openpilot.whiskers.speed_chime import SpeedChime
 from openpilot.whiskers.stop_ahead import StopAhead
 from openpilot.whiskers.tight_turn import TightTurnWarning
 
-SERVICES = ['whiskersNavState', 'whiskersMapInfo', 'whiskersCarState', 'whiskersRoadConditions']  # what selfdrived has to receive for them
+SERVICES = ['whiskersNavState', 'whiskersMapInfo', 'whiskersCarState', 'whiskersRoadConditions', 'whiskersRoadSigns']  # what selfdrived has to receive for them
 
 
 class Source(Protocol):

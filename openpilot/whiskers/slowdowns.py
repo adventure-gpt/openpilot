@@ -14,9 +14,10 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features
 from openpilot.whiskers.early_slowdown import EarlySlowdownSource
 from openpilot.whiskers.map_curves import MapCurves
+from openpilot.whiskers.seen_stops import SeenStops
 from openpilot.whiskers.unanswered_stop import UnansweredStop
 
-SERVICES = ['whiskersMapInfo', 'whiskersAttention', 'radarTracks']  # what plannerd has to receive for them, and may go without
+SERVICES = ['whiskersMapInfo', 'whiskersAttention', 'radarTracks', 'whiskersRoadSigns']  # what plannerd has to receive for them, and may go without
 
 
 class Source(Protocol):
@@ -38,6 +39,7 @@ SOURCES: tuple[tuple[str, str, type[Source]], ...] = (  # the setting, the field
   ("WhiskersMapCurves", "mapCurve", MapCurves),
   ("WhiskersEarlySlowdown", "earlySlowdown", EarlySlowdownSource),
   ("WhiskersUnansweredStop", "unansweredStop", UnansweredStop),
+  ("WhiskersSeenStops", "seenStop", SeenStops),
 )
 
 

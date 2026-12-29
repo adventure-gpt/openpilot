@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""How well camera and map find the stop signs and red lights of recorded drives, with the code that the 3X runs (WhiskersPilot).
+
+  python -m openpilot.tools.whiskers.lab.signs.evaluate record condensed/ /path/to/<drive>...   # once for each drive: what is needed of its logs
+  python -m openpilot.tools.whiskers.lab.signs.watch road_signs.onnx looks/ /path/to/<drive>/files/*/fcamera.hevc
+  python -m openpilot.tools.whiskers.lab.signs.evaluate judge condensed/ looks/ --truth truth.json
+
+truth.json is yours: every stop sign and light for your direction, by the second at which the car was at the line. It names places you drove to, so it
+stays on your computer:  {"<drive>": [{"t": 475, "kind": "stopSign"}, {"t": 1220, "kind": "signal", "lamp": "red"},
+                                      {"from": 0, "to": 75, "kind": "ignore"}, ...]}
+A light is "red" if the car had to stand, "green", or "changes" when stopping would have been neither needed nor wrong, such as one that turned green
+just before the car was there. "ignore" is for parking lots. With "until" the car may stand anywhere from "t" to there: often the sign stands a good
+way before the edge of the other road, and people stop where they can see something.
+
+The drives are replayed as they were driven: the car doesn't slow down when the planner would have. So this says when it would have begun to brake, how
+hard that is, and for what, but not how the drive goes on. test_seen_stops.py drives in a closed loop, with made-up signs.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import pickle
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import SimpleNamespace as Box
+from unittest import mock
+
+import numpy as np
+
+from openpilot.common.realtime import DT_MDL
+from openpilot.whiskers import seen_stops, signsd
+from openpilot.whiskers.road_signs import KINDS, Seen, Stop
+
+NEAR = 30.0              # m between a place of ours and the true one
+MILE = 1609.344
+
+
+# *** the logs ***
+
+class Clock:
+  """The map's code asks for the time: it gets the drive's"""
+  now = 0.0
+
+  def monotonic(self) -> float:
+    return self.now
+
+
+class Service:
+  """What the map's code wants of a SubMaster"""
+  def __init__(self, names):
+    self.data, self.valid, self.updated = {}, dict.fromkeys(names, False), dict.fromkeys(names, False)
+    self.recv_time, self.logMonoTime = dict.fromkeys(names, 0.0), dict.fromkeys(names, 0)
+
+  def __getitem__(self, name):
+    return self.data[name]
+
+  def take(self, name, message, body, now):
+    self.data[name], self.valid[name], self.updated[name] = body, message.valid, True
+    self.recv_time[name], self.logMonoTime[name] = now, message.logMonoTime
+
+
+def record(drive: Path) -> dict:
+  """The few numbers of a drive's logs that signsd, the planner's source and this file need. The map's stops are looked up now, with today's file."""
+  from openpilot.selfdrive.navigation import helpers, map_details, mapinfod
+  from openpilot.tools.lib.logreader import LogReader
+  from openpilot.tools.whiskers.lab import library
+  parts = library.drives(drive)
+  assert len(parts) == 1, f"{drive} has {sorted(parts)}"
+  minutes = next(iter(parts.values()))
+  name = drive.name  # also where the minutes are in a folder "files", as WhiskersCloud keeps them
+  clock, places = Clock(), mapinfod.MapInfo()
+  sm = Service(('gpsLocation', 'gpsLocationExternal', 'navRoute'))
+  out: dict = {"drive": name, "model": [], "map": [], "calibration": [], "frames": {}, "standing": []}
+  car = lead = None
+  asked = -math.inf
+  with mock.patch.object(helpers, "time", clock), mock.patch.object(mapinfod, "time", clock):
+    for minute in minutes:
+      if minute.log is None:
+        continue
+      for m in LogReader(str(minute.log), sort_by_time=True):
+        which, now = m.which(), m.logMonoTime * 1e-9
+        clock.now = now
+        if which == 'carState':
+          car = m.carState
+        elif which == 'radarState':
+          lead = m.radarState.leadOne
+        elif which in sm.data or which in ('gpsLocation', 'gpsLocationExternal', 'navRoute'):
+          sm.take(which, m, getattr(m, which), now)
+        elif which == 'extrinsicsCalibration':
+          out["calibration"].append((now, list(m.extrinsicsCalibration.rpyCalib)))
+        elif which == 'narrowRoadEncodeIdx':
+          e = m.narrowRoadEncodeIdx
+          if str(e.type) == 'fullHEVC':
+            out["frames"][(minute.number, e.segmentId)] = (e.frameId, e.timestampSof * 1e-9)
+        elif which == 'modelV2' and car is not None:
+          x = m.modelV2
+          out["model"].append((now, x.frameId, max(car.vEgo, 0.0), car.aEgo, car.gasPressed, car.brakePressed, bool(lead and lead.present),
+                               lead.dRel if lead and lead.present else 0.0, x.action.desiredAcceleration, x.action.shouldStop,
+                               np.array(x.position.x, np.float32)[::3], np.array(x.position.y, np.float32)[::3]))
+          if now - asked >= 1.0:
+            asked = now
+            ahead = places.update(sm)
+            sm.updated = dict.fromkeys(sm.updated, False)
+            stops = [] if ahead is None else [(float(s.distance), map_details.KINDS[s.kind], bool(s.faces_us), map_details.BASES[s.basis]
+                                               if hasattr(s, "basis") else "mapped", bool(getattr(s, "road_ends", False))) for s in ahead.stops]
+            gps = sm.data.get(helpers.latest_gps_source(sm) or "")
+            out["map"].append((now, ahead is not None, stops, (gps.latitude, gps.longitude, gps.bearingDeg) if gps is not None else None))
+  return out
+
+
+# *** the replay ***
+
+class Drive:
+  def __init__(self, condensed: Path, looks: Path | None):
+    self.data = pickle.loads(condensed.read_bytes())  # our own file, from record
+    self.name = self.data["drive"]
+    self.seen: dict[int, tuple[float, list[Seen]]] = {}  # by the camera's number of the picture
+    self.start = min((t - n / 20 - 60 * minute for (minute, n), (_, t) in self.data["frames"].items()), default=0.0)
+    self.watched: set[int] = set()
+    for file in sorted(looks.glob(f"{self.name}--*.npz")) if looks else []:
+      minute, saved = int(file.stem.split("--")[-1]), np.load(file)
+      self.watched.add(minute)
+      things: dict[int, list[Seen]] = {int(i): [] for i in saved["frames"]}
+      for row in saved["rows"].tolist():
+        things[int(row[0])].append(Seen(KINDS[int(row[1])], row[2], tuple(row[7:11]), tuple(row[3:7])))
+      for i, found in things.items():
+        if (minute, i) in self.data["frames"]:
+          number, when = self.data["frames"][(minute, i)]
+          self.seen[number] = (when, found)
+    times = np.array([m[0] for m in self.data["model"]])
+    speed = np.array([m[2] for m in self.data["model"]])
+    self.times, self.odometer = times, np.r_[0.0, np.cumsum(speed[1:] * np.minimum(np.diff(times), 0.5))]
+
+  def second(self, when: float) -> float:
+    return when - self.start
+
+  def place(self, second: float) -> float:
+    return float(np.interp(second + self.start, self.times, self.odometer))
+
+
+@dataclass
+class Moment:
+  second: float
+  at: float
+  speed: float
+  stops: list[Stop]
+  seen: list[Seen]
+  want: float | None       # m/s^2, from the planner's source
+  stop: int | None         # the number of the stop it brakes for
+  gas: bool
+
+
+@dataclass
+class Settings:
+  use_map: bool = True
+  use_camera: bool = True
+  level: int = 2
+  move_map: float = 0.0    # m, the map's stops are this much farther than they are
+  drop_map: tuple[str, ...] = ()  # kinds that the map doesn't have
+  low: float = 0.25
+
+
+def replay(drive: Drive, settings: Settings) -> Iterator[Moment]:
+  """Camera and map through signsd's code and the planner's source"""
+  signs = signsd.RoadSigns()
+  with mock.patch.object(seen_stops.features, "value", lambda params, param: settings.level):
+    source = seen_stops.SeenStops(None, DT_MDL, params=object())  # type: ignore[arg-type]
+  sm = Box(updated=dict.fromkeys(signsd.SERVICES, False), valid=dict.fromkeys(signsd.SERVICES, True), data={})
+  told = Box(updated={'whiskersRoadSigns': False}, valid={'whiskersRoadSigns': True}, data=None)
+
+  class Master:
+    def __init__(self, box):
+      self.updated, self.valid, self.box = box.updated, box.valid, box
+
+    def __getitem__(self, name):
+      return self.box.data if name == 'whiskersRoadSigns' else self.box.data[name]
+  to_signs, to_planner = Master(sm), Master(told)
+  maps, calibration = list(drive.data["map"]), list(drive.data["calibration"])
+  offset, last, stops, seen = 0.0, None, [], []
+  for now, number, v, a, gas, _, has_lead, gap, *_, x, y in drive.data["model"]:
+    sm.updated.update(dict.fromkeys(sm.updated, False))
+    told.updated['whiskersRoadSigns'] = False
+    while calibration and calibration[0][0] <= now:
+      sm.data['extrinsicsCalibration'] = Box(rpyCalib=calibration.pop(0)[1])
+      sm.updated['extrinsicsCalibration'] = True
+    while maps and maps[0][0] <= now:
+      _, valid, listed, _ = maps.pop(0)
+      sm.updated['whiskersMapInfo'], sm.valid['whiskersMapInfo'] = True, valid and settings.use_map
+      sm.data['whiskersMapInfo'] = Box(stops=[Box(distance=d + settings.move_map, kind=kind, facesUs=faces, basis=basis)
+                                              for d, kind, faces, basis, _ in listed if kind not in settings.drop_map])
+    sm.data['carState'] = Box(vEgo=v)
+    sm.data['radarState'] = Box(leadOne=Box(present=has_lead, dRel=gap))
+    sm.data['modelV2'] = Box(position=Box(x=x, y=y))
+    signs.drive(to_signs, now)
+    look = drive.seen.get(number) if settings.use_camera else None
+    if look is not None:
+      seen = [s for s in look[1] if s.score > settings.low]
+      signs.look(to_signs, seen, min(look[0], now))
+    if last is None or now - last > 0.24 or look is not None:
+      last = now
+      stops = signs.decide(to_signs, now)
+      told.updated['whiskersRoadSigns'] = True
+      told.data = Box(stops=[Box(id=s.id, action=s.action, kind=s.kind, distance=s.place - signs.odometer, onMap=s.on_map, camera=s.camera, why=s.why)
+                             for s in stops])
+    want = source.update(to_planner, v, a, 0.5)
+    if source.hold:  # the car didn't stop, so there is nothing to hold
+      source.reset()
+      source.dismissed.clear()
+    yield Moment(drive.second(now), signs.odometer - offset, v, stops, seen if look is not None else [], want,
+                 source.active.id if source.active is not None else None, gas)
+
+
+# *** the judgment ***
+
+@dataclass
+class Found:
+  """One place of the truth, and what became of it"""
+  second: float
+  kind: str
+  lamp: str
+  place: float
+  end: float                           # the farthest place that is still right
+  on_map: bool = False
+  camera_from: float | None = None     # m before the line, from where on the camera had it
+  stop_from: float | None = None       # and from where on the car was told to stop
+  need: float | None = None            # m/s^2 that stopping at the line took then
+  brakes_from: float | None = None     # and where the planner's source began
+  error: float | None = None           # m, the place that it had when 30 m away, minus the nearest right one
+  lamps: Counter = field(default_factory=Counter)
+
+  def off(self, place: float) -> float:
+    return place - min(max(place, self.place), self.end)
+
+
+@dataclass
+class False_:
+  second: float
+  kind: str
+  why: str
+  hardest: float
+  seconds: float
+  ids: set[int]
+
+
+def judge(drive: Drive, truth: list[dict], settings: Settings) -> tuple[list[Found], list[False_], dict]:
+  spans = drive.watched if settings.use_camera else None
+  things = [Found(t["t"], t["kind"], t.get("lamp", ""), drive.place(t["t"]), drive.place(t.get("until", t["t"]))) for t in truth
+            if t["kind"] in KINDS and (spans is None or int(t["t"] // 60) in spans)]
+  ignored = [(t["from"], t["to"]) for t in truth if t["kind"] == "ignore"]
+  wrong: list[False_] = []
+  seconds = meters = 0.0
+  before: Moment | None = None
+  for now in replay(drive, settings):
+    if (spans is not None and int(now.second // 60) not in spans) or any(a <= now.second < b for a, b in ignored):
+      before = None
+      continue
+    if before is not None:
+      seconds += min(now.second - before.second, 0.5)
+      meters += now.at - before.at
+    before = now
+    owner = {}
+    for stop in now.stops:
+      thing = min((t for t in things if t.kind == stop.kind and abs(t.off(stop.place)) < NEAR and t.end > now.at - 8.0),
+                  key=lambda t, place=stop.place: abs(t.off(place)), default=None)
+      if thing is None:
+        continue
+      owner[stop.id] = thing
+      left = thing.place - now.at
+      thing.on_map = thing.on_map or stop.on_map
+      if stop.camera and thing.camera_from is None:
+        thing.camera_from = left
+      if stop.kind == "signal" and stop.camera and 5.0 < left < 80.0:
+        thing.lamps[stop.lamp] += 1
+      if stop.action == "stop" and thing.stop_from is None:
+        thing.stop_from, thing.need = left, now.speed ** 2 / (2 * max(left, 0.5))
+      if stop.action != "nothing" and left < 32.0 and thing.error is None:
+        thing.error = thing.off(stop.place)
+    if now.want is not None and now.stop is not None and now.want < -0.3:
+      thing = owner.get(now.stop)
+      if thing is not None and thing.lamp != "green":
+        thing.brakes_from = thing.place - now.at if thing.brakes_from is None else thing.brakes_from
+      else:
+        stop = next((s for s in now.stops if s.id == now.stop), None)
+        if wrong and (now.stop in wrong[-1].ids or now.second - wrong[-1].second - wrong[-1].seconds < 2.0):
+          wrong[-1].ids.add(now.stop)
+          wrong[-1].hardest, wrong[-1].seconds = min(wrong[-1].hardest, now.want), now.second - wrong[-1].second
+        else:
+          wrong.append(False_(now.second, stop.kind if stop else "?", stop.why if stop else "?", now.want, 0.0, {now.stop}))
+  return things, wrong, {"seconds": seconds, "meters": meters}
+
+
+def main() -> int:
+  p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+  sub = p.add_subparsers(dest="what", required=True)
+  a = sub.add_parser("record")
+  a.add_argument("out", type=Path)
+  a.add_argument("drives", nargs="+", type=Path)
+  a = sub.add_parser("judge")
+  a.add_argument("condensed", type=Path)
+  a.add_argument("looks", type=Path)
+  a.add_argument("--truth", type=Path, required=True)
+  a.add_argument("--only", nargs="*", default=[], help="drives, by the start of their name")
+  a.add_argument("--json", type=Path)
+  args = p.parse_args()
+  if args.what == "record":
+    args.out.mkdir(parents=True, exist_ok=True)
+    for drive in args.drives:
+      data = record(drive)
+      (args.out / f"{data['drive']}.pkl").write_bytes(pickle.dumps(data))
+      print(f"{data['drive']}: {len(data['model']) / 1200:.1f} minutes, {sum(v for _, v, *_ in data['map'])} s on the map", flush=True)
+    return 0
+
+  truth = json.loads(args.truth.read_text())
+  drives = [Drive(f, args.looks) for f in sorted(args.condensed.glob("*.pkl")) if not args.only or f.name.startswith(tuple(args.only))]
+  report = {}
+  for title, settings in {
+    "map and camera, only for what the map has": Settings(level=1),
+    "map and camera, camera alone too": Settings(level=2),
+    "camera alone, without any map": Settings(use_map=False),
+    "map alone, without the camera": Settings(use_camera=False),
+  }.items():
+    print(f"\n== {title}")
+    totals: Counter = Counter()
+    report[title] = []
+    for drive in drives:
+      things, wrong, driven = judge(drive, truth.get(drive.name, []), settings)
+      totals.update(driven)
+      for t in things:
+        must = t.kind == "stopSign" or t.lamp == "red"
+        if must:
+          totals[t.kind] += 1
+          good = t.stop_from is not None and t.need is not None and t.need < seen_stops.HARDEST
+          totals[t.kind + " in time"] += good
+          totals[t.kind + " seen"] += t.camera_from is not None
+        numbers = f"seen from {_m(t.camera_from)} stop from {_m(t.stop_from)} needs {_m(t.need, 1)} brakes from {_m(t.brakes_from)}"
+        print(f"  {drive.name[:8]} {t.second:6.0f} s {t.kind:8} {t.lamp:6} map {'yes' if t.on_map else 'no ':3} {numbers} off by {_m(t.error, 1)}",
+              dict(t.lamps) or "")
+      for w in wrong:
+        totals["false"] += 1
+        print(f"  {drive.name[:8]} {w.second:6.0f} s FALSE for {w.seconds:.1f} s, up to {w.hardest:.1f} m/s^2: {w.kind}, {w.why}")
+      report[title].append({"drive": drive.name, **driven, "things": [{**vars(t), "lamps": dict(t.lamps)} for t in things],
+                            "false": [{**vars(w), "ids": sorted(w.ids)} for w in wrong]})
+    hours, miles = totals["seconds"] / 3600, totals["meters"] / MILE
+    signs, lights = (f"{totals[kind + ' in time']} of {totals[kind]}" for kind in KINDS)
+    print(f"  {hours:.2f} hours, {miles:.1f} miles. Stop signs in time {signs}, red lights {lights}, false stops {totals['false']}")
+  if args.json:
+    args.json.write_text(json.dumps(report, indent=1, default=float))
+  return 0
+
+
+def _m(value: float | None, digits: int = 0) -> str:
+  return "  -" if value is None else f"{value:{3 + 2 * bool(digits)}.{digits}f}"
+
+
+if __name__ == "__main__":
+  raise SystemExit(main())
