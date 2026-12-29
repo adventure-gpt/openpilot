@@ -230,6 +230,7 @@ function player(d) {
       if (LAYOUTS[button.dataset.layout]) button.hidden = cameras.length < 2 && button.dataset.layout !== "single";
     }
     layouts.hidden = layouts.querySelectorAll("button:not([hidden])").length < 2;
+    more();
     const best = views.some((v) => d.views[v]?.original > 0), hd = views.some((v) => d.views[v]?.hd > 0);
     for (const option of quality.options) option.disabled = option.value === "original" && !best || option.value === "hd" && !hd;
     quality.value = QUALITY[looks.quality] ? looks.quality : "auto";
@@ -536,7 +537,19 @@ function player(d) {
   const box = el("div", {class: "player"}, stage, slider, el("div", {class: "controls"}, play, tool("rewind", "Back 10 seconds", () => seek(position - 10, wants)),
     tool("forward", "Ahead 10 seconds", () => seek(position + 10, wants)), el("span", {class: "said"}, time, pace), speed, sound,
     el("button", {class: "tool shortcuts", "aria-label": "Keyboard shortcuts", title: "Keyboard shortcuts (?)", onclick: shortcuts}, icon("keys")), over, full),
-  el("div", {class: "viewing"}, chips, layouts, quality));
+  el("div", {class: "viewing"}, chips, layouts));
+  // on a computer the quality is beside the sound, so that the layouts and one's own formats have the row for themselves
+  const roomy = matchMedia("(min-width: 1000px)"), seat = () => { if (roomy.matches) sound.before(quality); else box.querySelector(".viewing").append(quality); more(); };
+  // more formats than fit: the row fades at its end, and a mouse wheel moves it
+  function more() { layouts.classList.toggle("more", layouts.scrollLeft + layouts.clientWidth < layouts.scrollWidth - 4); }
+  layouts.addEventListener("scroll", more, {passive: true});
+  layouts.addEventListener("wheel", (event) => {
+    if (event.deltaX || layouts.scrollWidth <= layouts.clientWidth + 4) return;
+    event.preventDefault();
+    layouts.scrollLeft += event.deltaY;
+  }, {passive: false});
+  roomy.addEventListener("change", seat);
+  seat();
 
   rows = marks.map((m) => el("button", {class: "row", disabled: cameras.length ? null : "", onclick: () => { seek(m.at - 3, true); box.scrollIntoView({block: "center", behavior: "smooth"}); }},
     el("i", {class: "dot " + kindColor(m.kind)}),
@@ -597,6 +610,7 @@ function player(d) {
     stop: () => {
       left = true;
       if (follower) clearInterval(follower);
+      roomy.removeEventListener("change", seat);
       window.removeEventListener("online", reached);
       document.removeEventListener("visibilitychange", seen);
       document.removeEventListener("keydown", leftFull);

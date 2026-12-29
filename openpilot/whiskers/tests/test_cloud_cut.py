@@ -447,7 +447,8 @@ class TestCopies(unittest.TestCase):
     self.assertLessEqual(len(self.ran), 3)
 
   def test_formats_that_a_copy_fits_share_their_pieces(self):
-    one, other, small = self.cut(**self.HD, start=3, end=20), self.cut(**{**self.HD, "quality": 20}, start=3, end=20), self.cut(**{**self.HD, "quality": 30})
+    one, other = (self.cut(**{**self.HD, "quality": q}, start=3, end=20, sound=False) for q in (24, 20))
+    small = self.cut(**{**self.HD, "quality": 30})
     self.assertEqual(self.cutter.place(one, 2), self.cutter.place(other, 2))
     self.assertEqual(small.head, {})  # who wants a small file gets one
     for value in ({"kbps": 500}, {"fps": 10}, {"codec": "hevc"}, {"height": 270}, {"cameras": ["road", "cabin"], "layout": "side"}):

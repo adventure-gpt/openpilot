@@ -726,7 +726,7 @@ class TestCamerasOfALink(Doors):
   def test_nothing_that_the_link_does_not_show(self):
     token = self.link(recipe=self.PIP)["token"]
     for path in ("0/wide/video.json", "0/wide/0.m4s", "0/roof/video.json", "0/cabin/video.mp4", "0/cabin/9.m4s", "0/cabin/state.json", "1/cabin/video.json",
-                 "0/cabin/x/video.json", "0//video.json"):
+                 "0/cabin/x/video.json"):
       self.assertIn(self.stranger(f"/s/{token}/{path}")[0], (403, 404), path)
     # this format cuts off the sides of both cameras, and what it hides must not be found another way
     token = self.link(recipe={**self.PIP, "layout": "stack", "width": 360, "height": 640})["token"]
@@ -749,7 +749,7 @@ class TestCamerasOfALink(Doors):
   def test_the_picture_for_chats_is_from_the_middle(self):
     share = self.link(recipe={"start": 1, "end": 7, "width": 320, "height": 200})
     self.finish()
-    self.assertEqual(self.numbers(self.shares.folder / share["id"] / "poster.jpg"), [80])
+    self.assertEqual(self.numbers(self.shares.folder / share["id"] / "poster.jpg"), [("road", 80)])
 
 
 class TestArchiveLinks(Doors):

@@ -1110,14 +1110,16 @@ class Sharing(Archive):
     self.expect(page.run("performance.getEntriesByType('resource').filter((e) => e.name.includes('/cut/')).length") == 0,
                 "a video is made anew only because another layout was chosen")
     self.look(page, "player_format", "Coffee run")
+    self.no_notch(page)
+    name = f"(() => {{ const n = {layout}.querySelector(':scope > span:last-child'); return n.clientWidth > 50 && n.scrollWidth <= n.clientWidth; }})()"
     for width, height, *_ in WINDOWS[:2]:
       page.size(width, height)
-      time.sleep(0.5)
+      time.sleep(0.8)
       page.screen(self.out / f"player_format_{width}.png")
       seen, end = page.run(FORMATS), page.run("document.querySelector('.player').getBoundingClientRect().bottom")
-      self.expect("Cabin small" in seen and page.run(f"{layout}.querySelector(':scope > span:last-child').clientWidth") > 50,
-                  f"one's own format isn't to be seen next to the layouts at {width}: {seen}")
-      self.expect(end <= height, f"with one's own format the player doesn't fit at {width}")
+      self.expect("Both roads" in seen and "Cabin small" in seen and page.run(name), f"one's own formats aren't to be seen at {width}: {seen}")
+      self.expect(end <= height, f"with one's own formats the player doesn't fit at {width}")
+      self.expect(page.run("document.querySelectorAll('.controls select[aria-label=Quality]').length") == 1, f"the quality isn't beside the sound at {width}")
     self.screen(page, *IPHONE, NOTCH)
     page.show_as_is(f"{SITE}/#/drive/{SMALL_ONLY}")
     self.until(page, f"{layout}?.title.includes('without Wide and Cabin')", "the player doesn't say which cameras a format lacks")
