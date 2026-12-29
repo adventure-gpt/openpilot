@@ -361,8 +361,8 @@ kbd { display: inline-block; min-width: 26px; padding: 1px 7px; border: 1px soli
   .crumbs h1, .crumbs .soft { display: block; flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .crumbs h1 { font-size: 26px; }
   .crumbs .soft { margin: 0; font-size: 18px; }
-  .crumbs:has(+ .columns) .soft { flex-shrink: 3; }
-  .crumbs:has(+ .editor) h1 { flex: none; }
+  .crumbs:has(+ .columns) .soft, .crumbs:has(+ .editor) h1 { flex: none; }
+  @media (max-width: 1279px) { .crumbs:has(+ .columns) .soft { flex: 0 3 auto; } }  /* here a short name needs the room */
   .columns { --stage: max(360px, calc(100dvh - 312px)); position: relative; margin-top: 14px; grid-template-columns: minmax(0, calc(var(--stage) * 526 / 330)) minmax(360px, 1fr); }
   .columns .actions { position: absolute; right: 0; bottom: calc(100% + 14px); margin: 0; }
   .columns > div + div .panel:first-child { margin-top: 0; }
