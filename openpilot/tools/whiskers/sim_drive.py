@@ -83,7 +83,7 @@ SCENARIOS = {
   # a turn that is too tight for the car: it says so once, goes on driving as if nothing had been said, and is quiet after it. Nobody takes the turn
   "tight_turn": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30.,
                  "route": {"type": "turn", "modifier": "right", "distance": 300., "lanes": []}},
-  # the same with a corner that is there, the driver's signal and Try Tight Turns: the car slows down, the driving model is told to turn, and drives around it
+  # the same with a corner that is there and the driver's signal: the car slows down for it and drives around it. Try Tight Turns must leave the usual model alone
   "corner": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 45., "signals": [(14., 34., "right")], "map_info": {},
              "corner": (300., 12.), "route": {"type": "turn", "modifier": "right", "distance": 300., "lanes": []}},
   # nobody answers "Are You There?": the car stops in its lane and stays there. The question comes after seconds instead of half an hour
@@ -420,7 +420,7 @@ def main() -> int:
     braked = result["map_curve"]["frames"] > 20 and result["map_curve"]["hardest"] >= -1.6 and end.get("speed_min", 99.) < 21.
   if name == "corner":
     braked = (result["corner"]["frames"] > 20 and result["corner"]["hardest"] >= -2.4 and end.get("speed_min", 99.) < 6.5 and
-              result["corner"]["model_turns"] > 0.5 and end.get("distance_m", 0.0) > 330)
+              end.get("distance_m", 0.0) > 330)
   if name == "map_stop":
     braked = result["speed_end"] < 0.3 and 285 < end.get("distance_m", 0.0) <= 301 and bool(result["approach_s"].get("held"))
   in_place = abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0

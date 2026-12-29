@@ -164,14 +164,14 @@ class TestTurnSpeed(OpenpilotTestCase):
 
 
 class TestTurnDesire(OpenpilotTestCase):
-  def told(self, drive, lat=True, ours=False, on=True):
+  def told(self, drive, lat=True, ours=False, on=True, sees_route=True):
     """(m before the turn, what the model was told) while the car drives at its speed"""
     Params().put_bool(TRY_PARAM, on, block=True)
     desire, last, said, speed = TurnDesire(Params()), None, [], TurnSpeed(car_params(), DT_MDL)
     while drive.x < drive.at + 30 and drive.frame < 2000:
       drive.messages()
       drive.sm.updated.pop('modelV2', None)
-      tell = desire.update(drive.sm, last, lat, ours)
+      tell = desire.update(drive.sm, last, lat, sees_route, ours)
       if tell != log.Desire.none:
         said.append((drive.at - drive.x, tell))
       last = drive.sm['modelV2']
@@ -194,6 +194,7 @@ class TestTurnDesire(OpenpilotTestCase):
     assert not self.told(Drive(signal=-60.0)), "signal to the other side"
     assert not self.told(Drive(), ours=True), "WhiskersPilot's own signal doesn't say that the way is clear"
     assert not self.told(Drive(), lat=False), "the driver steers"
+    assert not self.told(Drive(), sees_route=False), "the usual driving model doesn't know where the corner is"
     assert not self.told(Drive(at_corner=["signal"])), "a traffic light"
     assert not self.told(Drive(at_corner=["stopSign"])), "a stop sign that the car hasn't stood at"
     assert not self.told(Drive(stops=True)), "the model wants to stop, for a red light that isn't on the map or a car"
@@ -217,7 +218,7 @@ class TestTurnDesire(OpenpilotTestCase):
       elif d < 40.0:
         drive.v = min(max(drive.v, 0.1) + 0.05, 4.0) if d < 6.0 else 5.0
       drive.messages()
-      tell = desire.update(drive.sm, last, True)
+      tell = desire.update(drive.sm, last, True, True)
       last = drive.sm['modelV2']
       drive.x += drive.v * DT_MDL
       drive.frame += 1
@@ -234,7 +235,7 @@ class TestTurnDesire(OpenpilotTestCase):
       while drive.x < drive.at - 10:
         drive.messages()
         CS = drive.sm['carState']
-        desire.update(drive.sm, None, True)
+        desire.update(drive.sm, None, True, True)
         helper.update(NoSignal(CS) if desire.for_turn(CS) else CS, True, 0.0)
         states.add(int(helper.lane_change_state))
         drive.x += drive.v * DT_MDL
@@ -244,7 +245,7 @@ class TestTurnDesire(OpenpilotTestCase):
     desire = TurnDesire(Params())
     for _ in range(40):
       drive.messages()
-      desire.update(drive.sm, None, True)
+      desire.update(drive.sm, None, True, True)
       drive.x, drive.frame = drive.x + drive.v * DT_MDL, drive.frame + 1
     assert not desire.for_turn(drive.sm['carState']), "far from the turn the signal is for the lane"
 

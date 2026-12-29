@@ -66,11 +66,12 @@ end there, no restless braking at almost their speed, no pulling up when too clo
 
 From the operator's notes on that day's drives. [TURNS.md](docs/whiskerspilot/TURNS.md) has the evidence and the steps for the car.
 
-- **Turns of the route:** the car slows down to 8 to 12 mph for a corner (on), and says "You Turn" when it is about to drive straight on. With Try Tight Turns (off) and the driver's turn signal, the
+- **Turns of the route:** the car slows down to 8 to 12 mph for a corner (on), and says "You Turn" when it is about to drive straight on. In a simulation with the recorded pictures that alone made
+  the turn of the complaint: 79 of 81 degrees, 10 mph at its start. With Try Tight Turns (off) and the driver's turn signal, the
   driving model is told to turn: on a recorded 102° left turn it then made 102 of 105 degrees by itself, and without it went straight on.
 - **It can't be trusted at traffic lights, or with oncoming cars.** Told to turn, the model drove through a recorded red light. So it is told only with the driver's own signal, a map that knows no light
   there, a sign only after standing at it, and a path that doesn't stop before the corner.
-- **Tight bends:** a slowdown before bends that the map and the model both show (on). Too fast for the steering for 1.6 s instead of 2.3 s in each of the 20 bends that reached its limit. A help, not a cure.
+- **Tight bends:** a slowdown before bends that the map and the model both show (on). Too fast for the steering for 1.7 s instead of 2.3 s in each of the 20 bends that reached its limit. A help, not a cure.
 - **"Take Control, Turn Exceeds Steering Limit"** only when the car is about to leave its lane (on): 2 instead of 4 on four drives. New below 22 mph, where it never came.
 - **More Steering Power Below 40 mph** (off): 6.5% more torque, behind a flag in panda. opendbc's safety tests, their coverage and the mutation test pass. An empty lot first:
   [PANDA-OPTIONS.md](docs/whiskerspilot/PANDA-OPTIONS.md#3-more-steering-power-below-40-mph).

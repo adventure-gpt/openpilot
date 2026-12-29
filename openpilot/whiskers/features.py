@@ -79,7 +79,7 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersTryTurns", Place.DRIVING, tr_noop("Try Tight Turns"), tr_noop(
     "Turns at corners on your route by itself when you signal that way, as far as the steering can. Not at traffic lights, and at stop signs only after it " +
     "has stopped. It can't be trusted to wait for oncoming cars, bicycles or people: signal only when the way is clear, and be ready to brake and steer. " +
-    "Needs a destination and the map on this device. Not tried on the road yet."), next_drive=True),
+    "Needs a destination, the map on this device and the driving model for routes. Not tried on the road yet."), next_drive=True),
   Feature("WhiskersBendSpeed", Place.DRIVING, tr_noop("Slow Down Before Tight Bends"), tr_noop(
     "Slows down a little before a tight bend that the map and the camera both show, to what the steering can hold. That keeps it from running wide, and from " +
     "braking hard in the bend."), default=True, next_drive=True),

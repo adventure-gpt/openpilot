@@ -24,7 +24,7 @@ go straight on. One second after the driver had braked it planned the turn. Of 1
 - for the route alone only gently (1.0 m/s², never below 23 mph), and not any more 30 m before the corner. In three of 28 turns of the route the driver went another way.
 - It holds the speed through the turn and pulls away once the path is straight again, without a leap.
 
-**Telling the model to turn.** Slowing down isn't enough: with the real driving model on a recorded 102° left turn, the car came to it with 10 mph and went straight on. That is
+**Telling the model to turn.** Slowing down is enough for some turns, as for the one of the complaint, and not for others: with the real driving model on a recorded 102° left turn, the car came to it with 10 mph and went straight on. That is
 what the notes describe. The model has an input for "turn left" and "turn right" that openpilot uses for the turn signal below 20 mph, and that was switched off with a map.
 With it, 40 m before the corner, the same car turned 102 of 105 degrees by itself, with today's steering torque and at most 3.7 m beside the driver's path.
 
@@ -33,15 +33,18 @@ Told to turn, it drove through. So it is told only while
 
 - **you** signal that way, as for a lane change: the signal says that the way is clear. A signal that WhiskersPilot asked the car for doesn't count;
 - the map on the device knows the corner and has no traffic light there, and no stop sign, or the car has already stood at it;
-- the model's own path doesn't stop before the corner.
+- the model's own path doesn't stop before the corner;
+- the model for routes drives, with the route's map. The usual one doesn't know where the corner is. Told to turn 60 m before one, it cut it by 1.8 m in the simulator.
 
 With these the car stopped at that red light, also with the light taken out of the map, and behind the standing cars at two more. **It still can't be trusted to wait for oncoming
 cars, bicycles or people.** On a left turn across traffic, signal only once the way is clear, or drive the turn yourself.
 
+In all of these the driver signals 60 m before, if nothing else is said.
+
 | Recorded turn, real route model, all the car's limits | Before | Slower only | And told to turn |
 |---|---|---|---|
 | Left, 102°, 13 m, no light or sign | Straight on at 21 to 28 mph | Straight on at 10 mph | **Made it**, signal 40 m before. With the signal 60 m before: the first 56°, then the recorded pictures end |
-| **The turn of the complaint:** right, 81°, 13 m | Straight on at 33 mph | | **Made it**, 79°, 9 mph at its start, at most 0.5 m beside the driver's path, braking with 1.7 m/s² |
+| **The turn of the complaint:** right, 81°, 13 m | Straight on at 33 mph | **Made it**, 79°, 10 mph at its start, at most 0.4 m beside the driver's path, braking with 1.8 m/s² | **Made it**, the same at 9 mph |
 | Right, 97°, 10 m; the driver nearly stopped in it | Straight on | Stops before it | Stops before it, not told |
 | Left turn lane, red light | Stops | Stops | Stops, not told |
 | Two with cars standing ahead | Stops | | Stops, not told |
@@ -52,19 +55,20 @@ nudge into the next lane instead of turning. To get into a turn lane that close 
 ## Tight bends
 
 **What was wrong.** The model takes bends of 40 to 110 m for much wider ones until it is nearly in them. The car went in with 32 to 34 mph, the steering ran out at 2.0 to 2.2 m/s²,
-the car ran wide and braked in the bend. The map has the bend 100 m ahead, and is about right in 29 of 41.
+the car ran wide and braked in the bend. The map has the bend 100 m ahead, and is about right in 29 of 41. On two older
+drives that nothing here was tuned on it is within a quarter in 14 of 24, and in 6 the road is much wider than the map says: the map alone is not enough.
 
 **The slowdown** needs both: the bend on the map, and at least a third of it in the model's path. Then it slows down evenly, by 0.6 to 1.1 m/s² at most, to what the steering holds.
 In the bend the driving model decides again, and pulling out of it takes 1.0 m/s² at most. The real code with the recorded messages of four drives and a simple car:
 
 | 36 bends of 25 to 130 m | Without | With |
 |---|---|---|
-| Too fast for the steering, in the 20 bends that reached its limit | 2.3 s each | 1.6 s |
+| Too fast for the steering, in the 20 bends that reached its limit | 2.3 s each | 1.7 s |
 | Hardest braking inside those | 1.2 m/s² | 1.1 m/s² |
-| Slowest, all bends | 26.7 mph | 25.6 mph |
+| Slowest, all bends | 26.7 mph | 25.7 mph |
 | Time, all bends | | 0.4 s more each |
 
-**It is a help, not a cure:** the bend is in the model's path only 30 to 50 m before it. In 8 of the 36 it slowed down by about 1.5 mph for nothing, once by 7 mph where the map has a
+**It is a help, not a cure:** in none of the 20 does the time come below the 0.4 s that the audit asked for, because the bend is in the model's path only 30 to 50 m before it. In 8 of the 36 it slowed down by about 1.5 mph for nothing, once by 7 mph where the map has a
 radius of 82 m and the road 177 m. Slowing down for the map alone was tried on `whiskerspilot-longfix` and taken back, because it did that in 10 bends.
 
 ## "Take Control, Turn Exceeds Steering Limit"

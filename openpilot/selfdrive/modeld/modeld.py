@@ -562,7 +562,8 @@ def run_modeld(demo=False):
         bufs = {name: buf_extra if 'big' in name else buf_main for name in model.vision_input_names}
         transforms = {name: model_transform_extra if 'big' in name else model_transform_main for name in model.vision_input_names}
     instruction_valid = model.nav.update(sm, inputs, vec_desire) if model.nav is not None else False
-    turn = turn_desire.update(sm, last_model, sm['carControl'].latActive, DH.signal_ours)  # WhiskersPilot: after the map hides what upstream asks for
+    # WhiskersPilot: after the map hides what upstream asks for
+    turn = turn_desire.update(sm, last_model, sm['carControl'].latActive, instruction_valid, DH.signal_ours)
     if turn != log.Desire.none and desire == log.Desire.none:
       vec_desire[turn] = 1
     if run_count % 10 == 0:

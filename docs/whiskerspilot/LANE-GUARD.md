@@ -293,7 +293,7 @@ off, 2.0 on.
 
 **With a destination, half as much** (since the second drive of 2026-12-29). The route model drives then, and it turns a push into a swing. In earlier runs, without a route given to it, it went
 1.4 to 2.7 m to the right of the recorded path at a right curve followed by a tight left one, where it goes 0.4 to 0.8 m without a push, and 0.7 to 0.9 m with half of it. So this did nothing with a
-destination, and the car drove down the middle there. With the route's map given to the model, as in the car, four stretches without lines, counted with the model's own edges:
+destination, and the car drove down the middle there. With the route's map given to the model, as in the car, five stretches without lines, counted with the model's own edges:
 
 | Route model, with its map | Left side over the middle: off, half, all | Room at the right, 5% of the time less than | Side to side, most |
 |---|---|---|---|
@@ -301,8 +301,10 @@ destination, and the car drove down the middle there. With the route's map given
 | The same drive, 20 mph | 20%, **13%**, 9% | 1.00, **0.97**, 0.97 m | 0.10, 0.09, 0.09 m |
 | Winding road, 18 mph | 80%, **61%**, 50% | 1.08, **0.95**, 0.99 m | 0.17, 0.33, 0.49 m |
 | Winding road, 18 mph, another part | 60%, **59%**, 61% | 0.88, **0.87**, 0.87 m | 1.00, 1.02, 0.92 m |
+| **The place where it swung** | 79%, **77%**, 73% | 1.04, **0.91**, 0.80 m | 0.50, 0.47, 0.53 m |
 
-Two more stretches said nothing: the simulated car took another way at a junction right at their start. Half helps on the first three and changes nothing on the last. All of it swings more on the winding road, so it stays at half.
+At the place where it swung it now goes at most 0.56 m to the right of the recorded path without a push, 0.47 m with half and 0.67 m with all of it. Half helps on the first three and hardly
+changes anything on the others. All of it swings more on the winding road and leaves less room, so it stays at half. One more stretch said nothing: the simulated car took another way at a junction.
 
 **It learns the driver's place.** On the second drive of 2026-12-29 the driver pushed the car to the left at 8 of 10 places on such roads. At nearly all of them this setting wasn't steering at that moment
 (3.4% of that drive in all), so it was the driving model's place they corrected. The driver's own place there leaves about 1.7 m at the right on a 7.1 m road, and this aims for 1.1 m. So each time the

@@ -278,9 +278,10 @@ class TurnDesire:
     before = [v for x, v in zip(model.position.x, model.velocity.x, strict=True) if x < max(turn.start, 0.0) + 2.0]
     return min(before, default=0.0) < STOPS or float(model.position.x[-1]) < turn.start
 
-  def update(self, sm, model, lat_active: bool, signal_ours: bool = False) -> int:
-    """With every picture. model: the last message about the one before. signal_ours: WhiskersPilot asked the car for the signal, not the driver.
-    Returns the desire for the next picture, or none."""
+  def update(self, sm, model, lat_active: bool, sees_route: bool, signal_ours: bool = False) -> int:
+    """With every picture. model: the last message about the one before. sees_route: the driving model that runs has the route's map. The usual one doesn't
+    know where the corner is, and told to turn it cuts it: by 1.8 m in the simulator. signal_ours: WhiskersPilot asked the car for the signal, not the
+    driver. Returns the desire for the next picture, or none."""
     if not self.on:
       return log.Desire.none
     CS = sm['carState']
@@ -293,7 +294,7 @@ class TurnDesire:
       self.stood = True
     tell = NONE
     asked = signal_side(CS) if not signal_ours else NONE
-    if self.tries and lat_active and turn is not None and asked == turn.side and turn.end > 0.0 and turn.start < TELL_DISTANCE and v < TELL_SPEED:
+    if self.tries and sees_route and lat_active and turn is not None and asked == turn.side and turn.end > 0.0 and turn.start < TELL_DISTANCE and v < TELL_SPEED:
       # once it is told, it stays told: the model only hears the beginning. Standing ends it, and pulling away tells it again
       moving = v > 2 * STOOD if self.stood else True
       if moving and (self.told == turn.side or (model is not None and self._corner_is_free(sm, turn) and not self._stops(model, turn))):
