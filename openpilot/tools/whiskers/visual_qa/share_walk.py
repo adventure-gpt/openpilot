@@ -11,11 +11,15 @@ import time
 from pathlib import Path
 
 from cloud_walk import FILM, LONG, Walk, control
-from kit import SCREENS, Look, Notes, held, launch, tab_through, until
+from kit import SCREENS, Look, Notes, held, hold, launch, tab_through, until
 from playwright.sync_api import sync_playwright
 
 TITLE = "Averyveryverylongunbrokentitlewithoutanyspacesatallinit and then a few ordinary words"  # 80 and more: the field has to stop it
 SECRET = "blue heron 42"
+
+
+def look_at(page) -> str:
+  return str(page.evaluate("[...document.querySelectorAll('video')].map((v) => `${v.videoWidth}x${v.videoHeight} at ${v.currentTime.toFixed(1)} s${v.paused ? ', paused' : ''}`)"))
 
 
 class ShareWalk(Walk):
@@ -198,10 +202,9 @@ class ShareWalk(Walk):
     ids = json.loads(control("state"))["shares"]
     self.api("POST", f"/api/shares/{next(i for i, t in ids.items() if t == ended)}/end", {})
     control(f"expire?id={expired}")
-    context = page.context.browser.new_context(viewport=page.viewport_size, is_mobile=self.phone, has_touch=self.phone, device_scale_factor=2 if self.phone else 1,
-                                               ignore_https_errors=True, color_scheme="dark")
+    context, window = hold(page.context.browser, look.engine, look.screen)  # a device that has never been here, with its notch
     context.set_default_timeout(20000)
-    other = Look(look.notes, context.new_page(), look.engine, look.screen)
+    other = Look(look.notes, window, look.engine, look.screen)
     view = other.page
 
     def opened(token: str, name: str, wait_for: str, more: int = 1500) -> None:
@@ -222,6 +225,7 @@ class ShareWalk(Walk):
         view.locator(".choice", has_text="Upright").click()
         view.wait_for_timeout(2500)
         other.take("visitor-upright", whole=True)
+        self.plays_upright(other)
       opened(locked, "visitor-password", "#secret")
       view.fill("#secret", "not the one")
       view.click("button[type=submit]")
@@ -242,6 +246,34 @@ class ShareWalk(Walk):
       view.wait_for_timeout(1000)
       other.take("visitor-offline")
       context.set_offline(False)
+    finally:
+      context.close()
+
+  def plays_upright(self, other: Look) -> None:
+    view = other.page
+    view.click(".tool[aria-label=Play]")
+    until(view, "[...document.querySelectorAll('video')].some((v) => v.currentTime > 0.5)")
+    other.take("visitor-upright-playing")
+    print(look_at(view))
+
+  def upright(self) -> None:
+    """Only this: somebody changes the format, before and while it plays."""
+    f = {x["id"]: x for x in self.api("GET", "/api/formats")["answer"]["formats"]}
+    keep = ("layout", "cameras", "width", "height", "fps", "codec", "quality", "kbps", "fit", "corner", "inset", "sound")
+    token = self.make("Three formats", videos=[{"name": f[i]["name"], "recipe": {**{k: v for k, v in f[i].items() if k in keep}, "start": 5, "end": 12, "muted": []}}
+                                               for i in ("standard", "all-cameras", "upright")])
+    context, view = hold(self.page.context.browser, self.look.engine, self.look.screen)
+    other = Look(self.look.notes, view, self.look.engine, self.look.screen)
+    try:
+      view.goto(f"{self.site}/s/{token}", wait_until="commit")
+      view.wait_for_selector(".stage")
+      view.locator(".choice", has_text="Upright").click()
+      view.wait_for_timeout(1000)
+      self.plays_upright(other)
+      view.locator(".choice", has_text="All cameras").click()  # while it plays
+      view.wait_for_timeout(3000)
+      other.take("visitor-changed-while-playing")
+      print(look_at(view))
     finally:
       context.close()
 
