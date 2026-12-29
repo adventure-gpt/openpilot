@@ -1001,6 +1001,14 @@ class Sharing(Archive):
     self.look(page, name, "can be watched until", tabs=False)
     if name == "link_cloud":
       self.sizes(page, name, "can be watched until")
+      flat = {"latency": 0, "downloadThroughput": -1, "uploadThroughput": -1}
+      page.call("Network.emulateNetworkConditions", offline=True, **flat)
+      page.run("begin()")
+      self.look(page, "link_offline", "No connection", tabs=False)
+      self.expect(page.run("document.querySelector('.nothing img').naturalWidth > 0"), "the page without a connection has a broken picture")
+      page.call("Network.emulateNetworkConditions", offline=False, **flat)
+      page.run("begin()")
+      self.expect(page.wait_for("can be watched until"), "the link doesn't come back with the connection")
     self.until(page, "document.querySelector('a[download]') !== null", "the finished video can't be saved")
     self.expect(TALK not in page.run("document.documentElement.outerHTML"), "the page of a link tells the name of the drive")
     self.no_notch(page)
