@@ -1,0 +1,199 @@
+# WhiskersSim: any situation, driven by the real software
+
+A simulator for questions like "what if a car had stood there?". It drives a recorded road or a generated one, puts in what you describe, and lets the
+real driving model, planner and steering decide. Then it says whether that was good enough, with a film, curves and numbers.
+
+It finds problems. It doesn't show that something is safe on the road: see [How far to believe it](#how-far-to-believe-it).
+
+```
+python -m openpilot.tools.whiskers.worldsim list
+python -m openpilot.tools.whiskers.worldsim run "stopped car 45 mph" --video
+python -m openpilot.tools.whiskers.worldsim run --speed 45mph --add "car ahead=80 speed=0"
+python -m openpilot.tools.whiskers.worldsim run --drive 00000007 --at 12:20 --add "car ahead=60 speed=0" --video --without
+python -m openpilot.tools.whiskers.worldsim suite --jobs 3 --threads 1
+```
+
+Everything runs in openpilot's own built environment on Linux. A graphics card is used if onnxruntime can, and isn't needed. `list`, `show`, `report`
+and `compare` also run on Windows with just Python and numpy. Without a Linux computer, let GitHub drive (generated roads only, the repository is public):
+
+```
+gh workflow run whiskers-ci.yml -R adventure-gpt/openpilot --ref whiskerspilot-worldsim -f worldsim=suite
+gh workflow run whiskers-ci.yml -R adventure-gpt/openpilot --ref whiskerspilot-worldsim -f worldsim=suite -f worldsim_ref=some-branch
+gh run download <run> -R adventure-gpt/openpilot -D results && python -m openpilot.tools.whiskers.worldsim report results
+```
+
+The second line drives **another branch's software** with this simulator, for a before and after. A suite takes GitHub about three minutes once it is built.
+
+## What is real and what isn't
+
+| Part | What it is |
+|---|---|
+| Driving model | The shipped ONNX file, or another one with `--model`: `knav`, `knav-steer`, `knav-memory` or a path. The same file, bit for bit, as on the device |
+| modeld's glue, radard, plannerd's planner, controlsd | This checkout's own classes with real messages between them, one step at a time in one process. Another branch is tested by running this in it |
+| Settings | This version's defaults, as manager writes them on a new device. `--set WhiskersStrongBraking=0` changes one |
+| Pictures | On a recorded drive the real video, moved to where the simulated car is. On a generated road a drawing. With `--world-model` a dream |
+| The car | A small model of the operator's Sonata: its measured steering delay (0.39 s), braking delay and limits. `--disturb 1 --seeds 5` tries cars that differ |
+| Other cars, people, signs, lights | Drawn into the picture, and exact in the geometry that decides about a crash |
+| Not in it | card, panda, selfdrived, the CAN bus and the engage logic. `sim_drive.py` covers those ([LAB.md](LAB.md)) |
+
+Because the steps wait for each other, a busy computer makes a run slower and never different: a laptop's graphics card and GitHub's processors gave the same
+verdicts and the same impact speeds, to 1 mph.
+
+## Describing a situation
+
+`--add` takes one thing at a time, and can be used often:
+
+| | |
+|---|---|
+| `car ahead=80 speed=0` | stands 80 m ahead of the bumper. Also `suv`, `truck`, `person`, `cone` and `barrier`; `side=1.7` is meters to the right of the lane's middle |
+| `car ahead=15 lane=-1@0,-1@2,0@4.5 speed=ego-10mph` | cuts in from the left between 2 and 4.5 s |
+| `car ahead=35 speed=45mph@0,45mph@4,0@8` | brakes to a stop |
+| `person ahead=60 side=5@0,5@1,-5@7` | crosses from the right |
+| `cyclist ahead=80 speed=12mph side=1.3` | rides half a meter inside the right line |
+| `stop-sign ahead=150 map=yes` | with its line; `map=yes`: the map knows it too |
+| `light ahead=120 state=red@0,green@15` | a traffic light |
+| `signal left@2 nudge=3` | the driver's turn signal, and a nudge of the wheel |
+
+`value@time,value@time` is a line through those points, with times from when WhiskersPilot takes over. `when=40` starts it once the car is 40 m away. For the
+road there are `--road curves` or `--road 300:0,200:-250` (meters:radius, left is negative), `--look day|dusk|fog`, `--lanes ours+oncoming`, `--lane-width` and `--shoulder`; for the start
+`--speed`, `--offset` and `--heading`; for the rest `--radar` (the car's radar reports objects) and `--no-map`. `--expect` asks for more than not crashing:
+`keeps-speed`, `changes-lane`, `gentle`, `stops-behind`, `goes-around`, `stops-as-recorded`.
+
+A file of scenarios looks like `openpilot/tools/whiskers/worldsim/suite.toml`; run it with `suite my.toml`.
+
+| Command | Answers |
+|---|---|
+| `sweep "stopped car 45 mph" ahead=60,90,120 speed=35mph,45mph` | every combination. Several scenarios at once work too, and settings: `set.WhiskersLaneGuard=0,1` |
+| `edge "stopped car 45 mph" ahead=20..140` | the smallest distance that still goes well |
+| `run ... --without` | the same with nothing added: was it the added car, or does it drive like that there anyway? |
+| `windows` | stretches of your drives without traffic, where something can be put in |
+| `events --write seeds.toml` | scenarios from what happened on your drives, by [the pipeline](PIPELINE.md)'s list |
+| `check` | how near the simulator comes to what the car really did |
+| `compare A B` | what got better and worse between two runs of a suite |
+| `show run.npz` | one run in rows: what was asked, seen and done, twice a second |
+
+**Whose fault was it?** `--model perfect` swaps the driving model for one that knows exactly where the lane and the cars are, and has no opinion about speed.
+If a crash with the car ahead goes away with it, the model saw too late. If it stays, look at the planner. It takes seconds and needs no pictures.
+
+## The verdict
+
+| | |
+|---|---|
+| pass | everything asked of it held |
+| fail | it hit something, passed it too closely (25 cm; 80 cm for a person, 90 cm for a cyclist), left the lane or the road, or went over a stop line that it should have stopped at |
+| in doubt | the picture left what the simulator can show, or the driving model can't be expected to see what was put in. Counts as neither |
+| didn't run | an error, such as a graphics driver that gave up. It is tried once more by itself |
+
+For a crash the reason also says when full braking (3.5 m/s²) would have been enough to avoid it, and when the car really braked. Each run also has: the
+closest distance, the least room beside everything it passed, the shortest time to a collision, the hardest braking, jerk, how far it was off the lane's middle and from the lines, and the two costs of
+comma's controls challenge. A suite has collisions and kilometers per incident, as AlpaSim counts them.
+
+**For other tools** (Dream Drive, the audit): `results.json` in the output folder is `{"schema": "whiskers-sim/1", "summary": {...}, "runs": [...]}`. Each run
+has `name`, `verdict` (`pass`, `fail`, `doubtful`, `broken`), `why`, `metrics`, `events` (`t`, `kind`, `text`), `scenario` (enough to run it again), `software`
+(`commit`, `model`, `model_sha256`, `settings`), `world`, and the file names `trace` and `video`. The exit code is 1 only if something didn't run.
+Dream Drive's replays let other cars drive as they did, so they can't judge following and late braking. Those are what this is for: `events` rebuilds them with
+a car ahead that reacts to nothing but its own recorded speed, so braking earlier or later counts.
+
+## First results, 2026-12-29
+
+The 29 built-in scenarios, one run each, on GitHub. "Before" is the software at `877c8ca49`; "installed" is `whiskerspilot-release` at `41676588c`, whose driving
+software is that of `80384ce00` on the 3X.
+
+| Scenario | Before | Installed | Installed, perfect sight |
+|---|---|---|---|
+| **All 29** | 14 pass, 12 fail | **17 pass, 9 fail** | 25 pass, 1 fail |
+| Collisions, kilometers per incident | 6, 0.9 km | **4, 1.8 km** | 0 |
+| Stopped car, 35 and 45 mph | stops | stops | stops |
+| Stopped car, 55 mph | hits at 34 mph | **hits at 32 mph** | stops |
+| Stopped truck, 45 mph | hits at 11 mph | stops | stops |
+| Car ahead brakes to a stop, 45 mph, 32 m ahead | hits at 13 mph | **hits at 8 mph** | stops |
+| The same, but hard | hits at 25 mph | **hits at 23 mph** | stops |
+| Cut-out reveals a stopped car | hits at 13 mph | stops | stops |
+| Person crosses, 40 mph | hits at 30 mph | **hits at 30 mph, never seen** | misses by a hand's breadth |
+| Cyclist or person at the edge | 0.3 to 0.5 m of room | **0.3 to 0.4 m of room** | enough |
+| Parked car half in the lane | goes around it | **0.2 m of room** | enough |
+| Stop sign known to the map | runs it at 34 mph | stops | stops |
+| Sharp left curve | leaves the road | stays in its lane | stays in its lane |
+| Drawn stop sign, red light, light that turns green | in doubt | in doubt | in doubt |
+
+Cut-ins, slower cars, curves, a lane change on the signal and an oncoming car over the line pass everywhere.
+
+**Every crash that is left goes away with perfect sight.** The planner would stop in time; the driving model sees too late, or not at all. So more tuning of the
+planner won't fix them.
+
+**How far is far enough?** `sweep "stopped car 45 mph" ahead=70,85,100,115,130 speed=35mph,45mph,55mph`, installed version, impact speed in mph:
+
+| Car stands ahead by | 70 m | 85 m | 100 m | 115 m | 130 m |
+|---|---|---|---|---|---|
+| 35 mph | - | - | - | - | - |
+| 45 mph | 15 | 4 | - (before: 4) | - | - |
+| 55 mph | 40 | 34 | 28 | 28 | 28 |
+
+**On the real drives:** 143 scenes made by `events` from what happened on three drives. Installed: 90 pass, 9 fail, 44 in doubt. Before: 75, 17 and 51. 17 got better
+and 2 worse. Both that got worse are stops: one stood 39 m too early, the other rolled past the place at 8 mph, 2.7 m beside the recorded path. Nothing was hit.
+
+**What it has already found:** Stay Between the Lines keeps the car from going around parked cars and cyclists. 126 runs with the setting on and off led to a proposal
+on the branch `whiskerspilot-guardgap`, in its `LANE-GUARD.md`.
+
+
+## How far to believe it
+
+**On the road it was made from.** `check` drives stretches again that WhiskersPilot really drove alone, from the same start and with nothing added. 20 of them, 12 s
+each, on real drives:
+
+| | Median | 90% are under |
+|---|---|---|
+| Speed differs by | 0.8 mph | 1.3 mph |
+| At the end it is ahead or behind by | 3.2 m | 6.4 m |
+| Beside the real path, on average | 6 cm | 39 cm |
+| Acceleration differs by | 0.10 m/s² | 0.19 m/s² |
+
+Part of that is the software: the real drives had an older version. The driving model's answers to the same video agree with those of the real `modeld` (correlation
+0.993 to 0.998).
+
+**With things added** nobody has compared it with reality: we have no recording of a crash.
+
+
+- **Drawn stop signs and lights mean nothing to the driving model.** It drives past them, so those runs end in doubt. What can be tested are stops that the
+  map knows (`map=yes`) and real stops on your drives.
+- **Drawn cars are seen, but not as real ones are.** Their distance comes out 5 to 19% too far, and on a recorded road one that stands is recognized as standing
+  15 m later than a real one. So a crash here is a warning, and a narrow pass isn't proof.
+- **A recorded road is only right near the recorded path.** Beyond 1.5 m beside it a run is in doubt, beyond 2.5 m the picture is worthless.
+- **Recorded traffic can't react.** It drives as it did, wherever the simulated car is. Use `windows` for places without any.
+- The simulated car doesn't roll or dive, and grip is always dry.
+
+## Dreamed pictures: comma's world model
+
+`--world-model FOLDER` lets [commaai/worldmodel-4B](https://huggingface.co/commaai/worldmodel-4B) make the pictures. It gets the last two seconds, how the car
+moves, and where things are heading (the simulator's own scene, with the added cars), and dreams the next picture five times a second; in between the last one
+is moved. The dream follows a car off its recorded path and looks real, which a moved flat picture can't. Verdicts still come from the exact geometry.
+
+| | Time per picture | |
+|---|---|---|
+| RTX 4070 Laptop, 8 GB | 6.4 s (15 steps), 1.4 s (4 steps) | 5.5 GB on the card, 1.7 GB of memory, 30 s to load. 32 times slower than real time |
+| RTX 5070 Ti, 16 GB | 7 to 10 times slower than real time | from [LAB.md](LAB.md), not measured again |
+
+It needs an NVIDIA card from the RTX 40 series on. The 3.2 GB of weights are a download of your own (MIT).
+
+**Tried on one scene:** a real wet road at 38 mph, with a stopped car put in 75 m ahead. The dream kept the car, the road, the lines and the oncoming headlights
+in place until the crash after 4.7 s, and made a real-looking car of the drawn one. With the dreamed pictures the driving model took the stopped car for a moving one about half a second longer, and hit it at 25 and 28 mph in two
+runs, against 10 mph with the moved pictures. So what makes the pictures matters, and one scene doesn't say which is nearer the truth. The film shows the
+dreamed pictures as insets.
+
+
+## What it takes from others
+
+| | Used | Not used, and why |
+|---|---|---|
+| [comma's MLSim and world models](https://blog.comma.ai/mlsim) ([paper](https://arxiv.org/abs/2504.19077)) | The idea of the recorded part: real video, seen from where the car is now, near the recorded path only. The world model itself, with anchors in the future, as another source of pictures | Depth maps and history inpainting, which aren't public. Training in it: far-out goal, see [LAB.md](LAB.md) |
+| [commaai/worldmodel-4B](https://huggingface.co/commaai/worldmodel-4B), [vit-ae-2x-f8c32](https://huggingface.co/commaai/vit-ae-2x-f8c32) (MIT) | As they are, downloaded by you, not in this repository | |
+| [sunnypilot/worldmodel-4B-4step](https://huggingface.co/sunnypilot/worldmodel-4B-4step) (MIT) | Works in the same place: `--world-model` takes its folder and uses 4 steps instead of 15. Not run yet | |
+| [AlpaSim](https://github.com/NVlabs/alpasim) (Apache-2.0) | How it counts: at-fault collisions, kilometers per incident | Its scenes are gated, and it needs CUDA 12.8 containers and far more graphics memory than we have |
+| [controls_challenge](https://github.com/commaai/controls_challenge) (MIT) | Its two costs, for steering | |
+| [commaVQ](https://github.com/commaai/commavq) (MIT) | | Older, smaller and blurrier than the 4B world model, and only one camera |
+| MetaDrive, `sim_drive.py` | Stays the test of the whole stack with panda and CAN | Its pictures are further from real ones, and it runs in real time only |
+
+## Privacy
+
+Films, traces, caches and `events` files of your drives stay on your computer, in `~/whiskers-lab/worldsim` or `$WHISKERS_SIM`. Nothing here talks to comma's or
+anybody's servers. Never commit such a file: the repository is public.

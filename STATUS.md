@@ -15,6 +15,18 @@ stronger braking and for keeping the radar on. panda's firmware takes its safety
 upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openpilot/selfdrive/ui/whiskers` and
 `openpilot/tools/whiskers`; upstream files carry small hooks marked "WhiskersPilot".
 
+## WhiskersSim, 2026-12-29 (branch `whiskerspilot-worldsim`, not merged)
+
+[WORLD-SIM.md](docs/whiskerspilot/WORLD-SIM.md): puts a stopped car, a cut-in, a stop sign or anything else on a recorded drive or a generated road, and lets the real driving
+model, planner and steering drive it. Verdicts, films, comparisons of two branches, and optionally pictures from comma's world model.
+
+- **Works and is tested:** closed loop on generated roads (GitHub, about 3 minutes for 29 scenarios after the build) and on recorded drives (a Linux PC with the
+  recordings), sweeps, comparisons, reports, tests in whiskers-ci. A real scene dreamed by comma's 4B world model on an 8 GB laptop card, 32 times slower than real time.
+- **Checked against reality:** 20 stretches that WhiskersPilot drove alone. Median: 0.8 mph off, 6 cm beside the real path.
+- **Results:** of 29 scenarios the version before passes 14, the installed one 17, and 25 when the driving model is swapped for one that sees everything. What still
+  crashes: a stopped car at 55 mph, a car ahead that brakes to a stop, a crossing person. In all of them the driving model sees too late.
+- **Not possible with it:** stop signs and lights that are only drawn (the driving model ignores them), traffic that reacts, and any claim about safety on the road.
+
 ## The pipeline, 2026-12-28 (branch `whiskerspilot-pipeline`, not merged)
 
 [PIPELINE.md](docs/whiskerspilot/PIPELINE.md): real drives become searchable facts whatever the settings, drives that come back are learned without a destination,
