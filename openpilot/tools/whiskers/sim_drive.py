@@ -55,6 +55,8 @@ STRAIGHT = [(1000, 0)]
 SCENARIOS = {
   "straight": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 25.},
   "curves": {"road": [(300, 0), (250, 600), (200, 0), (250, -700)], "speed": 20., "lead": None, "lead_gap": 0., "seconds": 45.},
+  # a lane of 3 m, where the driving model cuts the curves to 16 cm from the line: Stay Between the Lines keeps it 29 cm away (measured once each)
+  "narrow": {"road": [(130, 0), (200, 350), (60, 0), (200, -350)], "speed": 17., "lead": None, "lead_gap": 0., "seconds": 30., "lane": 3.0},
   "follow": {"road": STRAIGHT, "speed": 20., "lead": [(0, 20.), (8, 20.), (14, 12.), (22, 12.), (28, 20.)], "lead_gap": 35., "seconds": 40.},
   "stopping": {"road": STRAIGHT, "speed": 15., "lead": [(0, 15.), (6, 15.), (14, 0.)], "lead_gap": 30., "seconds": 30.},
   "stopped": {"road": STRAIGHT, "speed": 15., "lead": [(0, 15.), (0.1, 0.)], "lead_gap": 170., "seconds": 30.},
@@ -326,6 +328,8 @@ def main() -> int:
                                            -2.5 < result["hardest_after_stop_began"] < -0.5 and result["alerts"][-1][1].startswith("Stopped"))
   stop_warnings = [text for _, text in result["alerts"]].count("Stop Sign Ahead")
   told = told and stop_warnings == (name == "map_stop")
+  if name == "narrow":
+    told = told and (end.get("line_gap_min_m") or 0.0) > 0.2
   if name == "map_curve":
     braked = result["map_curve"]["frames"] > 20 and result["map_curve"]["hardest"] >= -1.6 and end.get("speed_min", 99.) < 21.
   held_right = name in HOLDS or not result["approach_s"].get("held")

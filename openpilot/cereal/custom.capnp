@@ -400,7 +400,19 @@ struct WhiskersRoadConditions @0xbd443b539493bc68 {
   }
 }
 
-struct CustomReserved16 @0xfc6241ed8877b611 {
+# WhiskersPilot: what keeps the car's sides between the lines, from controlsd with every picture. See whiskers/lane_guard.py.
+struct WhiskersLaneGuard @0xfc6241ed8877b611 {
+  accel @0 :Float32;             # m/s^2 of lateral acceleration added to the driving model's, to the right positive
+  wanted @1 :Float32;            # the same before the limit on how fast it may change
+  left @2 :Side;
+  right @3 :Side;
+  ready @4 :Bool;                # WhiskersPilot steers, and the driver neither steers nor signals nor changes lanes
+
+  struct Side {
+    trust @0 :Float32;           # 0 to 1: how much this side counts
+    gap @1 :Float32;             # m between the car's side and the line, negative over it. Means nothing without trust
+    edge @2 :Bool;               # it is the road's edge, because there is no line
+  }
 }
 
 struct CustomReserved17 @0xa30662f84033036c {
