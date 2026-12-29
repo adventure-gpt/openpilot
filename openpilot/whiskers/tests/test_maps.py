@@ -421,7 +421,7 @@ class TestMapboxTiles(OpenpilotTestCase):
     self.folder = Path(folder.name)
     self.enterContext(patch.object(mapbox_tiles.Paths, "comma_home", lambda: str(self.folder / "home")))
     self.enterContext(patch.object(tile_sources, "media_dir", lambda: self.folder))
-    self.now = time.time()  # noqa: TID251
+    self.now = time.time() + 60  # noqa: TID251 - files get the real time, and are never newer than the clock outside of a test
     self.answers: list = []
     self.asked: list[str] = []
 
