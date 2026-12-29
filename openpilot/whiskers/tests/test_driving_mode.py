@@ -70,6 +70,7 @@ class TestPullingOff(unittest.TestCase):
         push = boost.update(sm, 1.0, 0.0, way[:2])
       pushes.append(push)
       smooth, out, frames = SmoothStops(), 0.0, 0
+      smooth.update(0.0, -1.0, -1.0, False, False)  # it stood
       while out < 1.0:
         out, frames = smooth.update(0.0, 1.5, 1.5, False, False, way.jerk), frames + 1
       times.append(frames)

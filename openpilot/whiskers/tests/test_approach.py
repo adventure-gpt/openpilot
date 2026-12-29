@@ -634,7 +634,7 @@ class TestMissingSign(unittest.TestCase):
 
   def test_no_stop_where_the_road_bends_after_all(self):
     rule = Approach(ONLY["stop"], DT_MDL)
-    speeds = np.maximum(8.0 - 1.2 * T, 1.7)
+    speeds = np.where(T < 5.25, 8.0 - 1.2 * T, 1.7 + 1.2 * (T - 5.25))
     x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
     for _ in range(approach.STRAIGHT_FRAMES):
       rule.cap(known(8.0, x=x, speeds=speeds), 0.0)
@@ -643,11 +643,53 @@ class TestMissingSign(unittest.TestCase):
       rule.cap(known(8.0, x=x, speeds=speeds, yaw_rates=np.full(len(T), 0.1)), 0.0)
     assert rule.stop_at is None
 
+  def test_a_light_that_the_map_lacks_is_no_sign(self):
+    """The model plans to stand there by itself: braking as before, nothing held back, and off again when it turns green"""
+    car = Car(14.0, ONLY["stop"])
+    while car.x < 75.0:
+      left = 100.0 - car.x
+      x, speeds = plan_to_stop(car.v, left)
+      w = replace(known(car.v, x=x, speeds=speeds), a_model=-car.v ** 2 / (2 * left))
+      assert car.rule.wait(w) is None and not car.rule.unmapped
+      car.step(w, w.a_model)
+    assert car.rule.stop_at is not None
+    for _ in range(approach.GIVE_UP_FRAMES + 30):  # it lets go of the brakes within about a second
+      out = car.step(replace(known(car.v, speeds=car.v + T), a_model=1.0), 1.0)
+    assert out == 1.0 and car.rule.stop_at is None
+
+  def test_going_on_after_waiting(self):
+    """It looked like a sign and was none, such as a light that turned green: the car goes as soon as the model does"""
+    rule = Approach(ONLY["stop"], DT_MDL)
+    speeds = np.where(T < 5.25, 8.0 - 1.2 * T, 1.7 + 1.2 * (T - 5.25))
+    x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+    w = replace(known(8.0, x=x, speeds=speeds), a_model=-1.1)
+    for _ in range(approach.STRAIGHT_FRAMES + 4):
+      rule.cap(w, -1.1)
+      rule.wait(w)
+    assert rule.unmapped
+    w = replace(known(8.0, speeds=8.0 + T), a_model=1.0)
+    outs = []
+    for _ in range(approach.GIVE_UP_FRAMES + 30):
+      assert rule.wait(w) is None
+      outs.append(rule.cap(w, 1.0))
+    assert outs[-1] == 1.0 and rule.stop_at is None
+
   def test_not_early_and_not_at_a_crawl(self):
     for lines in ((), (Line(0.0),)):
       car, path = self.drive(lines=lines)
-      assert next(v for left, v in path if left < 25.0) > 6.5, "12 mph with 25 m left was too slow"
+      assert next(v for left, v in path if left < 25.0) > 6.2, "12 mph with 25 m left was too slow"
       assert car.rule.hold and sum(v < 4.47 for _, v in path) * DT_MDL < 5.0 and min(car.asked) > -1.9
+
+  def test_lets_go_toward_the_end(self):
+    """As the driver does: hardest before the last few mph, less than 1.0 m/s^2 in the last second, and no second bite"""
+    for lines in ((), (Line(0.0),)):
+      for start in (9.0, 11.0, 14.0):
+        car, path = self.drive(start=start, lines=lines)
+        speeds = np.array([v for _, v in path])
+        felt = -np.diff(speeds) / DT_MDL
+        assert car.rule.hold and speeds[int(felt.argmax())] > 3.0 and felt[-20:].max() < 1.0, (start, len(lines))
+        slow = felt[speeds[:-1] < 4.47]
+        assert (slow - np.minimum.accumulate(slow)).max() < 0.15, (start, len(lines))
 
   def test_firm_begins_later_than_gentle(self):
     speeds = [next(v for left, v in self.drive(lines=(Line(0.0),), firm=firm)[1] if left < 20.0) for firm in (1.2, 1.5, 1.9)]
