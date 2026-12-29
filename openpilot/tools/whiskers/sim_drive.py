@@ -50,7 +50,7 @@ from openpilot.whiskers.tight_turn import ALERT_TYPE
 SIM_DIR = Path(BASEDIR) / "openpilot/tools/sim"
 SERVICES = ['selfdriveState', 'onroadEvents', 'managerState', 'driverMonitoringState', 'carState', 'modelV2', 'whiskersModelState', 'radarState',
             'radarTracks', 'whiskersLaneChange', 'longitudinalPlan', 'whiskersBrakeTest', 'whiskersSpeedPlan',
-            'whiskersRoadMemory']
+            'whiskersRoadMemory', 'whiskersKeepRight']
 LANE = 3.6
 NOTICING_FRAMES = 100  # 5 s
 STRAIGHT = [(1000, 0)]
@@ -59,6 +59,9 @@ SCENARIOS = {
   "curves": {"road": [(300, 0), (250, 600), (200, 0), (250, -700)], "speed": 20., "lead": None, "lead_gap": 0., "seconds": 45.},
   # a lane of 3 m, where the driving model cuts the curves to 16 cm from the line: Stay Between the Lines keeps it 29 cm away (measured once each)
   "narrow": {"road": [(130, 0), (200, 350), (60, 0), (200, -350)], "speed": 17., "lead": None, "lead_gap": 0., "seconds": 30., "lane": 3.0},
+  # a country road without lines, 7 m wide, and the car starts with its left side in the middle: Keep Right Without Lines moves it over
+  "unmarked": {"road": [(260, 0), (120, 200), (60, 0), (120, -200)], "speed": 11., "lead": None, "lead_gap": 0., "seconds": 45., "lane": 3.5,
+               "lines": False, "place": -0.8},
   "follow": {"road": STRAIGHT, "speed": 20., "lead": [(0, 20.), (8, 20.), (14, 12.), (22, 12.), (28, 20.)], "lead_gap": 35., "seconds": 40.},
   "stopping": {"road": STRAIGHT, "speed": 15., "lead": [(0, 15.), (6, 15.), (14, 0.)], "lead_gap": 30., "seconds": 30.},
   "stopped": {"road": STRAIGHT, "speed": 15., "lead": [(0, 15.), (0.1, 0.)], "lead_gap": 170., "seconds": 30.},
@@ -196,6 +199,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   brakes_for: Counter = Counter()  # what the planner braked for
   test_steps: list[tuple[float, str]] = []  # of the one-stop brake test: (seconds, step)
   test_braked, model_warned = 0.0, 0
+  kept_right: list[float] = []  # m/s^2
   map_curve: dict = {"frames": 0, "hardest": 0.0, "why": []}
   known: dict = {"curve_frames": 0, "stop_frames": 0, "hardest": 0.0, "why": [], "stopped_before_line_m": None, "on_a_known_road": 0.0}
   known_frames = memory_frames = 0
@@ -242,6 +246,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
         memory_frames += 1
         known_frames += sm.valid['whiskersRoadMemory']
         known["on_a_known_road"] = round(known_frames / memory_frames, 2)
+      if sm.updated['whiskersKeepRight'] and engaged_at is not None:
+        kept_right.append(sm['whiskersKeepRight'].accel)
       if sm.updated['managerState']:
         if name in BRAKE_TESTS and not manager_up:  # the manager clears it when it starts
           params.put_bool(BRAKE_TESTS[name], True, block=True)
@@ -312,6 +318,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     "dm_messages_by_alert_level": dict(dm_levels), "events_before_engaging": dict(before.most_common(8)), "events_while_driving": dict(during.most_common(6)),
     "braked_for": dict(brakes_for.most_common()),
     "approach_s": {reason: round(n * DT_MDL, 1) for reason, n in approach.most_common()},
+    "keep_right": {"messages": len(kept_right), "steers_s": round(float(np.sum(np.abs(kept_right) > 0.02)) * DT_MDL, 1),
+                   "most": round(float(np.max(np.abs(kept_right))), 2)} if kept_right else None,
     "map_curve": map_curve, "known_road": known, "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "tight_turn_chimes": chimes,
     "tight_turn_shown": [(at, alerts[i + 1][0] if i + 1 < len(alerts) else None) for i, (at, text) in enumerate(alerts) if text == "You Steer"],
     "processes_down": down,
@@ -391,6 +399,9 @@ def main() -> int:
   told = told and stop_warnings == (name == "map_stop_off")
   if name == "narrow":
     told = told and (end.get("line_gap_min_m") or 0.0) > 0.2
+  if name == "unmarked" and "WhiskersKeepRight=0" not in (*chosen, *args.settings):
+    room = end.get("road_edge_m") or {"least": 0.0, "last_10_s": 9.0}
+    told = told and room["least"] > 0.4 and room["last_10_s"] < 1.6 and (result["keep_right"] or {}).get("steers_s", 0.0) > 3.0
   if name == "map_curve":
     braked = result["map_curve"]["frames"] > 20 and result["map_curve"]["hardest"] >= -1.6 and end.get("speed_min", 99.) < 21.
   if name == "map_stop":

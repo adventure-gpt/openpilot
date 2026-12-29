@@ -2674,7 +2674,7 @@ struct Event {
     whiskersRoadConditions @141 :Custom.WhiskersRoadConditions;
     whiskersLaneGuard @142 :Custom.WhiskersLaneGuard;
     whiskersRoadSigns @143 :Custom.WhiskersRoadSigns;
-    customReserved18 @144 :Custom.CustomReserved18;
+    whiskersKeepRight @144 :Custom.WhiskersKeepRight;
     whiskersRoadMemory @145 :Custom.WhiskersRoadMemory;
 
     # *********** legacy + deprecated ***********

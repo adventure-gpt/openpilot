@@ -477,7 +477,17 @@ struct WhiskersRoadSigns @0xa30662f84033036c {
   }
 }
 
-struct CustomReserved18 @0xc86a3d38d13eb3ef {
+# WhiskersPilot: what keeps the car to the right on roads without lane lines, from controlsd with every picture. See whiskers/keep_right.py.
+struct WhiskersKeepRight @0xc86a3d38d13eb3ef {
+  accel @0 :Float32;             # m/s^2 of lateral acceleration added to the driving model's, to the right positive
+  wanted @1 :Float32;            # the same before the limit on how fast it may change
+  ready @2 :Bool;                # WhiskersPilot steers, and neither the driver nor a signal, a blind spot or a one-way road speaks against it
+  unmarked @3 :Float32;          # 0 to 1: no lane lines
+  trust @4 :Float32;             # 0 to 1: how much the road's edges count
+  width @5 :Float32;             # m between the road's edges, 0 where they aren't clear
+  gap @6 :Float32;               # m between the car's right side and the road's edge, two seconds ahead at most
+  target @7 :Float32;            # m that it should be there
+  givingWay @8 :Bool;            # the driving model goes around something
 }
 
 # WhiskersPilot: what earlier drives of the road that the car is on have in common, from roadmemd once a second. See whiskers/road_memory.py. Not
