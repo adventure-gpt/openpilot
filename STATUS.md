@@ -58,7 +58,9 @@ without a reason. [The measurements](docs/whiskerspilot/APPROACH.md#the-drive-of
 
 **On `whiskerspilot-longfix` since then, not driven yet:** at that stop sign 11.3 s of braking instead of 13.1 and 1 m further forward, the light unchanged; the 3X's position corrected for its age of
 0.6 s; no stop at a yield where the model only slows down; Keep Up Speed at once after the gas pedal. Then, not in the car: Keep Up Speed with up to 0.7 m/s² where 10 mph are missing
-(APPROACH.md, "Three questions after that"). **Next:** pushes before bends, and lanes with a low speed set.
+(APPROACH.md, "Three questions after that"). **After the two drives of 2026-12-29 with `f4595ebf1`, not driven yet:** firm early and gentle at the end behind stopping cars, a soft
+end there, no restless braking at almost their speed, no pulling up when too close, gently off after the gas at a stop sign
+([what happened and why](docs/whiskerspilot/APPROACH.md#two-drives-on-2026-12-29-with-f4595ebf1-cars-ahead)). **Next:** pushes before bends, and lanes with a low speed set.
 
 ## New on 2026-12-29, the memory of roads (off by default, not on the 3X)
 

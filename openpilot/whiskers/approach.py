@@ -104,6 +104,8 @@ END_SPEED = 5.0          # m/s where the road ends and the car has to turn, stop
 LIFT = 0.4               # m/s^2 before a crossing where there should be a stop sign, by the look of the roads, but the map has none
 LIFT_START = 1.2         # m/s^2, begin when stopping there would take this much
 DISMISSED = 15.0         # m past a sign that the driver's gas pedal is good for
+GO_GENTLY = 0.8          # m/s^2 after the gas pedal at a stop sign, for AFTER_GAS. He pressed it to move up and look, and it shot off with 1.65
+GO_GENTLY_BELOW = 4.0    # m/s
 DISMISS_NEAR = 30.0      # m, it is that sign that the driver means
 
 # the car ahead
@@ -113,7 +115,22 @@ LEAD_START = 0.5         # m/s^2
 LEAD_KEEP = 0.2
 LEAD_HARDEST = 2.0
 LEAD_EASY = 0.7          # m/s^2, no more than this for the sake of the extra room...
+LEAD_SETTLE = 0.35       # 1/s, and no more than this times how much slower that car is: at almost its speed it braked with 0.7, and pulled again after
 LEAD_CLOSE = 0.5         # ...and more only to stay out of this many s less than openpilot keeps
+# behind a car that stops, the braking began weak and ended hardest: 2.6 m/s^2 at 6 to 10 mph where 1.2 to 1.4 all the way would have done. So it counts on
+# that car to go on braking, on its own brakes to answer late, and keeps something to spare that shrinks with the speed: firm first, gentle at the end
+LEAD_BRAKES = 0.5        # m/s^2 of the car ahead, from here on it is taken to be stopping...
+LEAD_STANDS = 1.5        # m/s, ...and slower than this to have stopped
+LEAD_LAG = 0.6           # s
+LEAD_SPARE = 1.0         # s
+LEAD_STOP_GAP = 3.5      # m, what is left of that at the end comes on top
+LEAD_COUNTED = 2.0       # m/s^2: more than this it doesn't count on, as hard braking is often just a tap
+LEAD_STOP_HARDEST = 2.4  # m/s^2, more is for the planner
+LEAD_END = ((0.5, 2.5), (0.5, 1.5))  # m/s, m/s^2: no more than this at the end, for the sake of that
+# with the gap already short it still pulled at 0.3 to 0.5 m/s^2, and had to brake for it 3 s later
+CROWD_ROOM = 0.2         # s more than openpilot keeps: closer than that it pulls no more...
+CROWD_CATCH = 0.8        # 1/s, ...than for how much faster that car is
+CROWD_JERK = 1.0         # m/s^3
 LEAD_HISTORY = 25        # frames of distance, from which the closing speed is checked
 LEAD_NEAR_STOP = 10.0    # m, a car this close to where the car would stop is why it stops
 LEAD_LOST = 3.0          # s that a standing car ahead still counts after the camera lost it. Behind one it did so for up to 1.4 s at a time
@@ -182,6 +199,8 @@ class World:
   yaw_rates: np.ndarray
   roll: float = 0.0
   leads: tuple = ()                 # (distance, speed) of the cars that radard is sure of
+  lead_accels: tuple = ()           # m/s^2 of the same cars
+  a: float = 0.0                    # our own
   hint: float = 0.0                 # the camera's certainty of a car ahead, before radard believes it
   follow: float = 1.45              # s that openpilot keeps to the car ahead
   busy: bool = False                # the driver signals, steers or uses the gas, a lane change is under way, or the planner already eases off
@@ -236,6 +255,7 @@ class Approach:
     self.on, self.dt = settings, dt
     self.past_line = 0.0  # m that are left of the driver's gas pedal
     self.dismissed = 0.0  # m ahead of the car up to which the map's stops don't count: the driver went on with the gas pedal
+    self.go_gently = 0.0  # m that are left of setting off gently
     self.moved = False    # driven by WhiskersPilot since it was engaged: only then a stop is one it made
     self._clear()
 
@@ -256,20 +276,28 @@ class Approach:
     self.reason = "nothing"
     self.curve_speed = 0.0
     self.lead_history: list[tuple[float, float]] = []
+    self.lead_brakes: list[float] = []
+    self.pull: float | None = None     # m/s^2, what it may pull with behind a car that is too close
 
   def reset(self, v_ego: float = 0.0, gas: bool = False, lines: tuple = ()) -> None:
     """The driver has the speed. Called with every frame of it."""
     self._drive_on(v_ego)
     if gas:
       self.past_line = AFTER_GAS
-      meant = [line.distance for line in (*lines, *([self.sign] if self.sign is not None else [])) if line.distance < DISMISS_NEAR or line is self.sign]
+      # self.sign is the next one on the map at any distance: it is meant only while the car slows down for it. Without that, the gas pedal 765 m before a
+      # stop sign waved it through (2026-12-29), and the car rolled over the line
+      slowing = [self.sign.distance] if self.sign is not None and self.demands["sign"].active else []
+      meant = slowing + [line.distance for line in lines if line.distance < DISMISS_NEAR]
       self.dismissed = max([self.dismissed, *(distance + DISMISSED for distance in meant)])
+      if self.by_sign or any(line.sure and line.kind == "stopSign" and -2.0 < line.distance < AFTER_GAS for line in lines):
+        self.go_gently = AFTER_GAS
     self.moved = False
     self._clear()
     self.clear_for = FLOOR_CLEAR if gas else 0.0  # who presses the gas has seen that the road is clear, and wants to go faster
 
   def _drive_on(self, v: float) -> None:
     driven = max(v, 0.0) * self.dt
+    self.go_gently = max(self.go_gently - driven, 0.0)
     self.past_line, self.dismissed = max(self.past_line - driven, 0.0), max(self.dismissed - driven, 0.0)
     if self.stop_at is not None:
       self.stop_at = max(self.stop_at - driven, 0.0)
@@ -352,8 +380,37 @@ class Approach:
       speed = max(min(speed, self._lead_speed(speed, w.v)) if i == 0 else speed, 0.0)
       if speed < w.v:
         room, close = (distance - LEAD_GAP - max(w.follow + more, 0.5) * speed for more in (LEAD_ROOM, -LEAD_CLOSE))
-        need = max(need, *(min((w.v - speed) ** 2 / (2 * max(left, 1.0)), most) for left, most in ((room, LEAD_EASY), (close, LEAD_HARDEST))))
-    return min(need, LEAD_HARDEST)
+        need = max(need, *(min((w.v - speed) ** 2 / (2 * max(left, 1.0)), most)
+                           for left, most in ((room, min(LEAD_EASY, LEAD_SETTLE * (w.v - speed))), (close, LEAD_HARDEST))))
+    return max(min(need, LEAD_HARDEST), self._lead_stops(w))
+
+  def _lead_stops(self, w: World) -> float:
+    """What it takes to stand behind a car that is stopping, if that goes on as it is"""
+    now = max((-a for a in w.lead_accels), default=0.0)
+    self.lead_brakes = [*self.lead_brakes[-4:], now] if w.leads else []
+    brakes = float(np.median(self.lead_brakes)) if len(self.lead_brakes) == 5 else 0.0
+    v = max(w.v + min(w.a, 0.0) * LEAD_LAG, 0.0)  # when the brakes have answered
+    need = 0.0
+    for distance, speed in w.leads:
+      if speed >= w.v or (brakes < LEAD_BRAKES and speed > LEAD_STANDS):
+        continue
+      stands = distance + max(speed, 0.0) ** 2 / (2 * min(max(brakes, LEAD_BRAKES), LEAD_COUNTED))
+      left = stands - LEAD_STOP_GAP - (w.v + v) / 2 * LEAD_LAG - LEAD_SPARE * v
+      need = max(need, min(v ** 2 / (2 * max(left, 1.0)), float(np.interp(w.v, *LEAD_END)) if w.v < LEAD_END[0][-1] else LEAD_STOP_HARDEST))
+    return need
+
+  def _uncrowded(self, w: World, planned: float) -> float:
+    """The plan, without pulling up to a car that is too close already"""
+    crowded = [CROWD_CATCH * max(speed - w.v, 0.0) for distance, speed in w.leads if distance < LEAD_GAP + (w.follow + CROWD_ROOM) * w.v]
+    last = planned if self.pull is None else self.pull
+    if self.on.lead and crowded and min(crowded) < planned:
+      self.pull = max(min(crowded), min(last, planned) - CROWD_JERK * self.dt)
+    elif self.pull is not None:
+      self.pull = last + CROWD_JERK * self.dt
+    if self.pull is None or self.pull >= planned:
+      self.pull = None
+      return planned
+    return self.pull
 
   def _lead_speed(self, said: float, v_ego: float) -> float:
     """The camera takes a car that is far away to be faster than it is. How fast the distance shrinks says so too, once there is enough of it.
@@ -452,6 +509,12 @@ class Approach:
     """The acceleration to ask for, never more than planned."""
     self.moved = self.moved or w.v > 1.0
     self._drive_on(w.v)
+    if planned > 0.0:
+      planned = self._uncrowded(w, planned)
+      if self.go_gently > 0.0 and w.v < GO_GENTLY_BELOW:
+        planned = min(planned, GO_GENTLY)
+    else:
+      self.pull = None
 
     self.asked["even"] = min(self.demands["even"].update(self._even(w) if self.on.even else 0.0), HARDEST)
     self.asked["curve"] = self.demands["curve"].update(self._curve(w) if self.on.curve else 0.0)
@@ -615,6 +678,7 @@ class PlannerApproach:
     return World(
       v=v, a_model=model.action.desiredAcceleration, v_set=v_set, x=x, speeds=speeds, yaw_rates=yaw_rates, roll=sm['vehicleParameters'].roll,
       leads=tuple((lead.dRel, lead.vLead) for lead in (radar.leadOne, radar.leadTwo) if lead.present),
+      lead_accels=tuple(lead.aLeadK for lead in (radar.leadOne, radar.leadTwo) if lead.present), a=CS.aEgo,
       hint=model.leadsV3[0].prob if len(model.leadsV3) else 0.0, follow=follow,
       busy=CS.leftBlinker or CS.rightBlinker or CS.steeringPressed or CS.gasPressed or str(model.meta.laneChangeState) != 'off',
       turn=turn, lines=lines, bends=bends, reach=reach, limit=limit)

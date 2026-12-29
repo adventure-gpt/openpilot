@@ -22,7 +22,7 @@ The planner is unchanged and sees what the car does.
 ## When it keeps its hands off
 
 It passes the request through at once, and for the rest of that stop, when the plan or the request is 2 m/s² or more of braking, the forward
-collision warning is up, the car ahead is closer than 4 m or would be reached within 3 s, or nothing fresh is known about the car ahead. It never
+collision warning is up, the car ahead is so close that standing 3.5 m behind it takes more than 1.5 m/s² (until 2026-12-29: within 3 s, so it was off at every stop behind a car), or nothing fresh is known about the car ahead. It never
 asks for more braking than openpilot does.
 
 ## What it costs
