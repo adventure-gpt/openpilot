@@ -239,6 +239,19 @@ class TestLights(unittest.TestCase):
     self.assertEqual(road.actions(), {"nothing"})
 
 
+class TestMapsWord(unittest.TestCase):
+  def told(self, basis: str, things: list[Thing]) -> list:
+    stop = signsd.map_stop(SimpleNamespace(distance=200.0, kind="stopSign", facesUs=True, basis=basis))
+    return Road(things, [(stop.distance, stop.kind, stop.sure)]).drive(188).told
+
+  def test_where_the_car_has_always_stopped(self):
+    """There may be no sign to see: a clear view of nothing is no reason to slow down to 10 mph and go on, and a sign in sight counts as on the map"""
+    for basis, action in (("mapped", "slow"), ("published", "slow"), ("expected", "nothing"), ("learned", "nothing")):
+      self.assertEqual({s.action for _, stops in self.told(basis, [])[-4:] for s in stops}, {action}, basis)
+    stop = self.told("learned", [Thing("stopSign", 202.0)])[-1][1][0]
+    self.assertEqual((stop.action, stop.on_map, stop.camera), ("stop", True, True))
+
+
 class TestPath(unittest.TestCase):
   def test_the_pictures_own(self):
     """The network is done some pictures later: by then the car may be turning, and the path another"""
