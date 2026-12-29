@@ -503,7 +503,8 @@ class TestServer(Files):
     self.assertEqual((status, body), (500, b'{"error": "ValueError"}'))
 
   def test_only_this_computer(self):
-    with mock.patch.object(server, "ThreadingHTTPServer") as made, mock.patch.object(server.threading, "Thread"):
+    outside = mock.patch("openpilot.tools.whiskers.pipeline.ops.public.start", return_value=None)  # not the real page of this computer
+    with mock.patch.object(server, "ThreadingHTTPServer") as made, mock.patch.object(server.threading, "Thread"), outside:
       server.serve(1)
     self.assertEqual(made.call_args.args[0][0], "127.0.0.1")
 
