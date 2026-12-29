@@ -87,8 +87,13 @@ the marks beside it. The mouse on the timeline shows the time and the mark that 
 ## On the iPhone's Home Screen
 
 In Safari, tap Share, then **Add to Home Screen**. It opens in its own window, without Safari around it, and asks you to sign in once: iOS keeps its sign-in apart from
-Safari's. The same passkey works in both. An icon that was added before 2026-12-24 goes on working and gets the new pages by itself; only its picture and name stay the
-old ones until it is removed and added again. That signs out nothing but the app, and the passkey stays.
+Safari's. The same passkey works in both. An icon that was added earlier goes on working and gets the new pages by itself; only its picture and name stay the old ones
+until it is removed and added again. That signs out nothing but the app, and the passkey stays. Since 2026-12-29 the picture is the cat looking out of a neon cloud, and
+it is also what the phone shows while the app starts. The Agents page keeps the cat with the prompt, so the two can be told apart.
+
+The icons (`icon-cloud-*.png`), the launch pictures (`splash-*.png`) and the small cat at the top of the page (`emblem.webp`) are drawn by
+`brand_assets.py <folder with the originals> --web`. Browsers keep a picture for a day: a changed one needs a new name, or a phone may still add the old one.
+`badge.webp` and `launch-*.png` next to them belong to the Agents page.
 
 Without a connection, or with a bad one:
 

@@ -21,7 +21,7 @@ the car later; the tag then says both. Nothing here needs new hardware. Everythi
 |---|---|---|---|
 | 1 | Radar's object reports | Steps and checks ready, waits for the car | [DAY-ZERO](DAY-ZERO.md) |
 | 2 | Scorecard, camera and radar together | Built. Early Slowdown is off | [RADAR](RADAR.md) |
-| 3 | Own the map data | Built: a details file with limits, stops, lights and curves; a route server of your own can be set | [MAP-DETAILS](MAP-DETAILS.md) |
+| 3 | Own the map data | Built: a details file with limits, stops, lights and curves; a router on the device, or a server of your own | [MAP-DETAILS](MAP-DETAILS.md), [OFFLINE-MAPS](OFFLINE-MAPS.md) |
 | 4 | Stop ahead | Built, on. It warns and never brakes | [STOP-AHEAD](STOP-AHEAD.md) |
 | 5 | Turns the car can't make | Built, on at 90° | [NAVIGATION](NAVIGATION.md) |
 | 6 | Newer route models | Measured on the 3X: both take 52 to 53 ms of the 50 a frame has, so it doesn't build or offer them. The standard one takes 45 and keeps up | [ROUTE-MODELS](ROUTE-MODELS.md) |

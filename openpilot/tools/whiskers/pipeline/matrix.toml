@@ -22,10 +22,10 @@ command = "{python} -m openpilot.tools.whiskers.pipeline guard"
 files = ["*"]
 
 [pipeline]
-proves = "the pipeline: signals, facts, learning, archive, gates, and that the page about agents hides secrets"
+proves = "the pipeline: signals, facts, learning, archive, gates, and that the page about agents hides secrets, lets nobody in unasked, and starts again"
 where = "pc"
-command = "{uv} python -W ignore -m unittest openpilot.whiskers.tests.test_pipeline openpilot.whiskers.tests.test_ops"
-files = ["openpilot/tools/whiskers/pipeline/*", "openpilot/whiskers/tests/test_pipeline.py", "openpilot/whiskers/tests/test_ops.py", "openpilot/cereal/*"]
+command = "{uv} --with cryptography python -W ignore -m unittest openpilot.whiskers.tests.test_pipeline openpilot.whiskers.tests.test_ops openpilot.whiskers.tests.test_ops_public openpilot.whiskers.tests.test_ops_keeper"
+files = ["openpilot/tools/whiskers/pipeline/*", "openpilot/whiskers/tests/test_pipeline.py", "openpilot/whiskers/tests/test_ops*.py", "openpilot/tools/whiskers/cloud/account.py", "openpilot/cereal/*"]
 
 [cloud-server]
 proves = "WhiskersCloud's server, sign-in, videos and the way to the archive on the PC, on the server's own kind of machine"

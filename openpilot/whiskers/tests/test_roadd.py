@@ -104,7 +104,7 @@ class TestDaemon(unittest.TestCase):
     with tempfile.TemporaryDirectory() as folder:
       path = Path(folder) / "map.pmtiles"
       write_map(path, [(line((0, -800), (0, 800)), MOTORWAY)])
-      with patch("openpilot.selfdrive.navigation.roadd.open_tiles", side_effect=lambda: (PMTiles(LocalTiles(path)), "test")):
+      with patch("openpilot.selfdrive.navigation.roadd.open_tiles", side_effect=lambda osm_only: (PMTiles(LocalTiles(path)), "test")):
         roadd = RoadD()
         assert roadd.update(self.sub_master()) is True
         assert roadd.update(self.sub_master(horizontalAccuracy=0.0)) is True  # a receiver that doesn't say

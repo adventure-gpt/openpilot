@@ -98,7 +98,7 @@ the pipeline's own push, not in a sandbox.
 ## All agents on one page
 
 ```
-pipeline ops          http://127.0.0.1:8377, until it is stopped
+pipeline ops          http://127.0.0.1:8377, until it is stopped. With --port N only this page, for trying something out
 ```
 
 Every Claude session of this computer (background jobs, the desktop app, helpers) and DeepSeek's (DSH): what each is doing, its steps, a rough time left, its branch, and its
@@ -113,7 +113,8 @@ DSH's own page is linked, not read: it asks for a sign-in, and its session files
 - **Waiting** is a session that waits for its own command or alarm. "Failed" also means that a job says it works but its process is gone.
 - **A conversation opens at its newest message**, in the order of time, and follows. Reading further up, nothing moves; a button counts what is new. Tool steps are folded.
 - **It only reads.** No button changes anything, and the server answers nothing but GET.
-- **An open tab renews itself** when the page's files change, and keeps the conversation open. When the program itself (`ops/*.py`) changed, the page says to start it again.
+- **An open tab renews itself** when the page's files change, and keeps the conversation open. When the program itself (`ops/*.py`) changed, start it again. What runs with Windows is a copy:
+  `pipeline ops start-with-windows` again renews that, its web files included.
 - **Time left** is the pace of the finished steps times what is left, from three finished steps on. Otherwise it says that it doesn't know.
 - `test_ops_page.py` plays all of this in a real browser with made-up sessions. The build server has no browser, so run it on the PC after a change; its first lines say how.
 - **Secrets.** Only named fields leave the files, so the programs' own sign-ins never do, nor does the model's thinking. Keys and passwords are masked by pattern. What a person
@@ -127,13 +128,14 @@ DSH's own page is linked, not read: it asks for a sign-in, and its session files
 ```
 pipeline ops password --from-cloud     the email and password of WhiskersCloud. Without --from-cloud it asks for others
 pipeline ops public-on                 https://this-computer.your-tailnet.ts.net:8443, through Tailscale Funnel. public-off ends it
-pipeline ops start-with-windows        keeps the page running while somebody is signed in to Windows
-pipeline ops status | sign-out         who can sign in and how many are; sign-out: everybody, everywhere
+pipeline ops start-with-windows        keeps the page running while somebody is signed in to Windows. not-with-windows ends that
+pipeline ops status                    who can sign in, what runs, whether it answers from the internet, and what went wrong lately
+pipeline ops sign-out                  everybody, everywhere
 ```
 
 Open the address, sign in, then Share, Add to Home Screen. It works while this computer is on; otherwise the app opens and says so.
 
-- **A second server** (`ops/public.py`, port 8378) stands behind the public port. The page of the computer (8377) and whatever else the computer serves stay where they were:
+- **A second program**, the door (`ops/public.py`, port 8378), stands behind the public port. The page of the computer (8377) and whatever else the computer serves stay where they were:
   port 443 of the same name may lead to DSH, and that must stay without Funnel.
 - **Signing in** is WhiskersCloud's code (`cloud/account.py`): password by scrypt, guessing slowed down, passkeys, sessions of 30 days that end after a week unused. `--from-cloud`
   copies the hash once; a new password there has to be taken over again. Passkeys belong to one address, so WhiskersCloud's don't work here: add one under Account.
@@ -141,8 +143,19 @@ Open the address, sign in, then Share, Add to Home Screen. It works while this c
 - **Only this project** gets out, also when somebody asks for a session by its id. `"public_all": true` in `agents-page.json` adds the other projects.
 - **It only reads.** What can be changed from outside is the sign-in itself: passkeys and signing out.
 - **The phone keeps** the page's own files for the time without a connection, never what is in the sessions.
+- **It answers while the computer is overloaded.** The door keeps the page's files and the last list in memory and never waits for the program that reads the sessions (port 8377).
+  If that one falls behind, the phone shows the last list with its time and says that the PC is very busy.
+- **It starts again by itself.** `ops/keeper.py` looks at both every five seconds: what ended starts at once, what doesn't answer after 40 seconds (the reader: three minutes).
+  Every five minutes it asks for the page from the internet, as a phone without Tailscale would, and turns the Funnel of 8443 on again if it is gone. It never touches another
+  port. If the keeper itself ends, Windows starts it within a minute. It needs no Claude session and no worktree: it runs from `%LOCALAPPDATA%\WhiskersPilot\agents`.
+- **What happened** is under Account, Connection, in `pipeline ops status`, and in `~/whiskers-lab/pipeline/agents-page.log`. `/health` tells everybody "ok" and nothing else.
+- **What it can't help**: the computer is off, asleep or without internet, nobody is signed in to Windows, or Tailscale is off.
+- **Why port 8443 and not 443.** 443 of this name may be DSH's private page. Behind WhiskersCloud's address both pages would share one origin, so their sign-ins and passkeys
+  would no longer be separate, and that server could read the conversations. In a network that blocks 8443, turn on Tailscale on the phone: the same address then works through it.
+- **The first version** often couldn't be reached. Its Windows task had the usual priority 7, which also means the last place for the disk and for memory: under load Windows took its
+  memory away, and every request, the sign-in page too, waited in one line behind the list of sessions. The old launcher only looked whether the port was open.
 - The password that somebody signs in with is hidden wherever it was once typed into a conversation, until the page is started again.
-- `test_ops_public.py` tries to get around all this. `test_ops_phone.py` plays a phone in Chromium and in WebKit, which is Safari's engine but not an iPhone.
+- `test_ops_public.py` tries to get around all this, `test_ops_keeper.py` ends and freezes the programs. `test_ops_phone.py` plays a phone in Chromium and in WebKit, which is Safari's engine but not an iPhone.
 
 ## What to improve
 

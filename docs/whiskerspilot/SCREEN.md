@@ -9,6 +9,7 @@ the outline and navigation stay, a little dimmer. Alerts keep their colors.
 |---|---|
 | Dark | The car says its headlights are on (and the camera doesn't see bright day), or, if the car says nothing, the camera's exposure says so |
 | Headlights off | Never calm |
+| Before the car is driven | Never calm while the screen [asks where to go](NAVIGATION.md#where-to-before-you-drive) |
 | Takes | 8 seconds of dark to start, 4 seconds of light to end, so that an underpass or a lit junction changes nothing |
 | Picture back at once | Any alert, in the same frame |
 | Picture back | Turn signal (stays 4 s after), a turn on the route within 250 m, a tap (15 s). The first tap on a calm screen does nothing else |

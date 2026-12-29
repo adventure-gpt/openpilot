@@ -30,15 +30,16 @@ GO_BEYOND = 15.0     # m: one that goes this far is a go
 GO_HELD = 1.0        # s
 
 
-def _chime(name: str, text: str) -> Alert:
+def _chime(name: str, text: str, sound=AudibleAlert.preAlert) -> Alert:
   # not ET.WARNING: those are cleared while openpilot isn't engaged
-  alert = Alert(text, "", AlertStatus.normal, AlertSize.small, Priority.LOWER, VisualAlert.none, AudibleAlert.preAlert, .2)
+  alert = Alert(text, "", AlertStatus.normal, AlertSize.small, Priority.LOWER, VisualAlert.none, sound, .2)
   alert.alert_type, alert.event_type = f"{name}/{ET.PERMANENT}", ET.PERMANENT
   return alert
 
 
 LEFT = _chime("leadDeparture", "Car Ahead Has Left")
 GREEN = _chime("greenLight", "Light May Be Green")
+WAITING = _chime("waitingForGas", "Stopped: Press the Gas to Go", AudibleAlert.none)
 
 
 class _AtAStop:
@@ -126,3 +127,12 @@ class GreenLight(_AtAStop):
       else:
         self.go = 0.0
     return self._say(GREEN)
+
+
+class WaitingForGas:
+  """Says why the car stays where it is after a complete stop (approach.py). No sound: the green light chime has one."""
+
+  def update(self, sm, CS, engaged: bool, shown: str, metric: bool) -> Alert | None:
+    if not sm.alive['whiskersSpeedPlan'] or not sm.valid['whiskersSpeedPlan'] or not sm['whiskersSpeedPlan'].approach.holding or CS.gasPressed:
+      return None
+    return WAITING

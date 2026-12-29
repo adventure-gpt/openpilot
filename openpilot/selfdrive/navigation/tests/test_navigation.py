@@ -165,7 +165,7 @@ class TestEndToEnd(TileServerCase):
       values = {'NavDestination': dict(destination), 'MapboxToken': 'pk.test'}  # WhiskersPilot: not comma's directions
       navd = route_engine(messaging.SubMaster(['gpsLocation', 'gpsLocationExternal']), pm, values)
       # WhiskersPilot: this archive comes from the stubbed comma API, which open_tiles() doesn't use
-      self.enterContext(patch('openpilot.selfdrive.navigation.mapsd.open_tiles', lambda: (PMTiles(RemoteTiles()), 'test')))
+      self.enterContext(patch('openpilot.selfdrive.navigation.mapsd.open_tiles', lambda **_: (PMTiles(RemoteTiles()), 'test')))
       mapsd = MapsD()
       self.addCleanup(mapsd.close)
 

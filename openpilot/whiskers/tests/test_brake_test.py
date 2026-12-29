@@ -12,6 +12,7 @@ from opendbc.car.hyundai.values import CarControllerParams, HyundaiSafetyFlags, 
 from opendbc.car.interfaces import ACCEL_MAX, ACCEL_MIN
 from opendbc.car.structs import car
 from openpilot.cereal import custom, log, messaging
+from openpilot.common.parameterized import parameterized
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.common.test import OpenpilotTestCase
@@ -180,16 +181,27 @@ class TestOneStop(unittest.TestCase):
     d.v = 0.5  # and would brake again if it started to roll
     self.assertTrue(d.frame().stop)
 
-  def test_back_to_normal_driving(self):
+  @parameterized.expand([(False,), (True,)])
+  def test_back_to_normal_driving(self, full_stop):
+    """With Complete Stop, Then Wait for You the car waits for the gas after this stop too, as BRAKING.md says. Without, Resume is enough."""
+    Params().put_bool("WhiskersFullStop", full_stop, block=True)
+    self.addCleanup(Params().remove, "WhiskersFullStop")
     d = pressed_set()
     d.until("done")
     d.run(2.0)
     d.press(RESUME)
     d.run(1.0)
     self.assertEqual("finished", d.test.step)
+    released = d.t - 1.0
+    if full_stop:
+      d.run(5.0)
+      self.assertEqual(d.v, 0.0)
+      d.gas = True
+      d.run(1.0)
+      d.gas, released = False, d.t  # until the pedal is felt, the brakes hold the car
     d.run(25.0)
     self.assertEqual("off", d.test.step)
-    after = [f for f in d.log if f.t > d.t - 26.0]
+    after = [f for f in d.log if f.t > released]
     self.assertTrue(all(f.asked is None for f in after))
     self.assertAlmostEqual(d.v, 25 * MPH, delta=0.5)
     targets = np.array([f.target for f in after])

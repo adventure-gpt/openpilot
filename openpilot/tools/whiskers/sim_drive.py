@@ -44,6 +44,7 @@ from openpilot.cereal import messaging
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params, ParamKeyType
 from openpilot.common.prefix import OpenpilotPrefix
+from openpilot.common.realtime import DT_MDL
 from openpilot.whiskers.tight_turn import ALERT_TYPE
 
 SIM_DIR = Path(BASEDIR) / "openpilot/tools/sim"
@@ -54,6 +55,8 @@ STRAIGHT = [(1000, 0)]
 SCENARIOS = {
   "straight": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 25.},
   "curves": {"road": [(300, 0), (250, 600), (200, 0), (250, -700)], "speed": 20., "lead": None, "lead_gap": 0., "seconds": 45.},
+  # a lane of 3 m, where the driving model cuts the curves to 16 cm from the line: Stay Between the Lines keeps it 29 cm away (measured once each)
+  "narrow": {"road": [(130, 0), (200, 350), (60, 0), (200, -350)], "speed": 17., "lead": None, "lead_gap": 0., "seconds": 30., "lane": 3.0},
   "follow": {"road": STRAIGHT, "speed": 20., "lead": [(0, 20.), (8, 20.), (14, 12.), (22, 12.), (28, 20.)], "lead_gap": 35., "seconds": 40.},
   "stopping": {"road": STRAIGHT, "speed": 15., "lead": [(0, 15.), (6, 15.), (14, 0.)], "lead_gap": 30., "seconds": 30.},
   "stopped": {"road": STRAIGHT, "speed": 15., "lead": [(0, 15.), (0.1, 0.)], "lead_gap": 170., "seconds": 30.},
@@ -80,13 +83,16 @@ SCENARIOS = {
   # the map knows curves that are too fast to take at this speed: the car slows down before them and drives on
   "map_curve": {"road": [(500, 0), (150, 140), (400, 0), (150, -140)], "speed": 25., "lead": None, "lead_gap": 0., "seconds": 45.,
                 "map_info": {"curves": True}},
-  # a stop sign that only the map knows about: one warning, and the car drives on, because the warning never brakes
-  "map_stop": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30., "map_info": {"stop": 300.}},
+  # a stop sign that only the map knows about: the car stops at it by itself, and waits for the gas. No warning, there is nothing to warn of
+  "map_stop": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 45., "map_info": {"stop": 300.}},
+  # the same with Complete Stop off: one warning, and the car drives on, because the warning never brakes
+  "map_stop_off": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30., "map_info": {"stop": 300.}},
 }
 LANE_CHANGE_PARAMS = {"signal": ["WhiskersAutoLaneChange"], "signal_two_way": ["WhiskersAutoLaneChange"], "route": ["WhiskersRouteLaneChange"]}
 LANES_MOVED = {"signal": -1, "route": -1}  # where the car should be at the end; 0 for the others
 BRAKE_TESTS = {"brake_test": "LongitudinalManeuverMode", "one_stop": "WhiskersBrakeTest"}
 EMERGENCIES = ("revealed", "panic")  # the usual limit can't avoid these, so a collision is a result and not a failure
+HOLDS = ("nobody", "map_stop", *BRAKE_TESTS, *EMERGENCIES)  # may end with the car waiting for the gas (approach.py). Behind a car that moves on it must not
 
 
 def write_sim_map(path: Path, one_way: bool) -> None:
@@ -115,8 +121,10 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
           settings: tuple[str, ...] = (), car_model: str = "simple", seed: int | None = None) -> dict:
   from openpilot.tools.sim.bridge.common import QueueMessageType
   from openpilot.tools.whiskers.simple_world import Road, SimpleBridge
+  from openpilot.whiskers import new_defaults
   scenario = SCENARIOS[name]
   params = Params()
+  new_defaults.follow(params)  # or manager does it when it starts, over what is chosen here: --strong-braking could not be left out
   for param in LANE_CHANGE_PARAMS.get(name, []):
     params.put_bool(param, True, block=True)
   params.put_bool("WhiskersStrongBraking", strong_braking, block=True)
@@ -126,7 +134,9 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     os.environ["WHISKERS_ASK_AFTER"] = "8"
   if "map_info" in scenario:
     params.put_bool("WhiskersMapCurves", "curves" in scenario["map_info"], block=True)
+    params.put_bool("WhiskersCurveSpeed", "curves" not in scenario["map_info"], block=True)  # or it slows down first, and the map has nothing to do
     os.environ["BLOCK"] += ",mapinfod"  # simple_world.py speaks for it
+  params.put_bool("WhiskersFullStop", name != "map_stop_off", block=True)
   params.put_bool("WhiskersRadarOnCameraSide", radar == "camera", block=True)
   for setting in settings:
     put_setting(params, setting)
@@ -159,6 +169,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   test_steps: list[tuple[float, str]] = []  # of the one-stop brake test: (seconds, step)
   test_braked, model_warned = 0.0, 0
   map_curve: dict = {"frames": 0, "hardest": 0.0, "why": []}
+  approach: Counter = Counter()  # frames that approach.py slowed down for each reason, and that it held the car
   begin = time.monotonic()
   try:
     while process.is_alive():
@@ -176,6 +187,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
         brakes_for["hard braking" if plan.aTarget < ACCEL_MIN - 1e-3 else str(plan.longitudinalPlanSource)] += 1
       if sm.updated['whiskersSpeedPlan'] and engaged_at is not None:
         plan = sm['whiskersSpeedPlan']
+        approach.update([str(plan.approach.reason)] * (plan.approach.reason not in ("", "nothing")) + ["held"] * plan.approach.holding)
         if plan.slowedBy == 'mapCurve':
           map_curve["frames"] += 1
           map_curve["hardest"] = round(min(map_curve["hardest"], plan.accel), 2)
@@ -249,6 +261,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     "model_late_share": round(float(sum(g for g in np.diff(model_t) if g > 0.15) / max(model_t[-1] - model_t[0], 1e-6)), 3) if len(model_t) > 1 else None,
     "dm_messages_by_alert_level": dict(dm_levels), "events_before_engaging": dict(before.most_common(8)), "events_while_driving": dict(during.most_common(6)),
     "braked_for": dict(brakes_for.most_common()),
+    "approach_s": {reason: round(n * DT_MDL, 1) for reason, n in approach.most_common()},
     "map_curve": map_curve, "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "tight_turn_chimes": chimes,
     "tight_turn_shown": [(at, alerts[i + 1][0] if i + 1 < len(alerts) else None) for i, (at, text) in enumerate(alerts) if text == "You Steer"],
     "processes_down": down,
@@ -317,10 +330,15 @@ def main() -> int:
   answered = name != "nobody" or (result["stop_began_s"] is not None and result["speed_end"] < 0.3 and
                                            -2.5 < result["hardest_after_stop_began"] < -0.5 and result["alerts"][-1][1].startswith("Stopped"))
   stop_warnings = [text for _, text in result["alerts"]].count("Stop Sign Ahead")
-  told = told and stop_warnings == (name == "map_stop")
+  told = told and stop_warnings == (name == "map_stop_off")
+  if name == "narrow":
+    told = told and (end.get("line_gap_min_m") or 0.0) > 0.2
   if name == "map_curve":
     braked = result["map_curve"]["frames"] > 20 and result["map_curve"]["hardest"] >= -1.6 and end.get("speed_min", 99.) < 21.
-  ok = (braked and told and answered and
+  if name == "map_stop":
+    braked = result["speed_end"] < 0.3 and 285 < end.get("distance_m", 0.0) <= 301 and bool(result["approach_s"].get("held"))
+  held_right = name in HOLDS or not result["approach_s"].get("held")
+  ok = (braked and told and answered and held_right and
         result["engaged_after_s"] is not None and result["engaged_share"] > 0.95 and set(result["dm_messages_by_alert_level"]) == {"none"} and
         end.get("reason") in (("timeout", "collision") if name in EMERGENCIES else ("timeout",)) and
         abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0 and not panda.get("blocked") and not panda.get("relay_malfunction"))

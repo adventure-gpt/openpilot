@@ -10,10 +10,18 @@ comma's servers have rows of their own there.
 
 | Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
+| Complete Stop, Then Wait for You | When WhiskersPilot plans to stop and no car ahead is the reason, it stops completely and stays until you press the gas, also when a light turns green. Behind other cars it goes on by itself. Also slows down for stop signs that the map on this device knows and the camera may miss; the gas pedal waves one through. It can still miss a sign or a light: be ready to brake. | On | No | `WhiskersFullStop` |
+| Brake Earlier and Evenly | Starts to slow down as soon as the driving model plans to, at an even pace, instead of late and hard. | On | No | `WhiskersEarlyBraking` |
+| Slow Down for Curves | Slows down gently before curves that the camera sees, with or without a route. The map on this device helps to tell how sharp they are, and never brakes for a curve alone. | On | No | `WhiskersCurveSpeed` |
+| More Room Behind Cars | Keeps about a third of a second more to the car ahead in every personality, and starts to slow down earlier for a slower or stopped one. | On | No | `WhiskersLeadRoom` |
+| Keep Up Speed | On clear road, speeds up gently toward your set speed when the driving model is content with less. Not when there is a car, stop, light, curve or turn ahead that it would have to slow down for again. Needs the map details of the area on this device. The model may be slow for a reason that this doesn't know: watch the road. | On | No | `WhiskersKeepSpeed` |
+| Fewer False Slowdowns | When the driving model brakes lightly for something far ahead, and neither the map nor the camera's search for cars knows a reason, the car only lifts off until the model has meant it for two seconds. Firmer braking, and braking for anything near, is never held back. Needs the map on this device. | On | No | `WhiskersCalmModel` |
+| Ease Down to the Set Speed | Coasts down when you lower the set speed or let go of the gas above it, instead of braking for every mph. | On | No | `WhiskersCoastDown` |
 | Slow Down for Curves on the Map | Starts to slow down for ramps and sharp curves on your route before the camera can see them. It only acts when the map and the camera agree that the road bends, and it never speeds up. | Off | No | `WhiskersMapCurves` |
 | Early Slowdown for Stopped Cars | Lifts off gently when the radar sees something standing in your lane and the camera is not sure about it yet. The radar alone never brakes. Needs a radar that reports objects. | Off | No | `WhiskersEarlySlowdown` |
 | Smoother Stops | Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened. | On | No | `WhiskersSmoothStops` |
 | Learned Steering | Adds a small correction from a steering model learned on other Sonatas, mostly felt at low speed. It stays close to the standard steering. | On | No | `WhiskersLearnedSteering` |
+| Stay Between the Lines | Steers a little toward the middle of the lane when the driving model gets close to a line or cuts a curve. It only acts on lines that the camera sees clearly, and it is weaker than your hand. In turns at junctions there are no lines to go by: there you still have to watch the corner. | On | No | `WhiskersLaneGuard` |
 | Stop if Nobody Answers | If nobody touches the wheel, a pedal or a button for several seconds while "Are You There?" or the steering limit warning asks you to take over, WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. Needs WhiskersPilot to control the gas and brakes. | Off | No | `WhiskersUnansweredStop` |
 | Real Distance on the Dash | Tells the car's own display the real distance to the car ahead. Other systems of the car read the same messages, so leave it off until the emergency braking check is done. | Off | No | `WhiskersDashDistance` |
 | Relaxed Follows Farther | The Relaxed driving personality keeps 1.75 seconds to the car ahead. Without this it keeps the same 1.45 seconds as Standard. | On | No | `WhiskersLongFollow` |
@@ -32,7 +40,8 @@ comma's servers have rows of their own there.
 | Rain and Ice | Reminds you once to leave more room when the wipers have run for a while, and warns once when it is close to freezing outside. It changes nothing about the driving. | On | No | `WhiskersRainIce` |
 | Are You There? | Asks after a long time engaged in which you haven't touched the wheel, a pedal or a button, and then asks you to take over. Touch the wheel to answer. No camera is involved. | 1 h | No | `WhiskersAttentionCheck` |
 | Chime Over the Speed Limit | One chime when you have been this much over the speed limit for a few seconds. The limit comes from the map or the car, and either can be wrong. | 5 mph | No | `WhiskersSpeedChime` |
-| Engage and Disengage Chimes | How loud WhiskersPilot tells you that it is on or off. Off Only drops the sound for turning on. Turning off always makes a sound, and warnings always keep their full volume. | Normal | No | `WhiskersChimeVolume` |
+| Engage and Disengage Chimes | The sound for turning WhiskersPilot on and off. Soft is two gentle notes, up for on and down for off. With Off you hear nothing, also when you brake or cancel or the car's own cruise control ends, so look at the screen. Warnings always sound, and so does WhiskersPilot ending by itself. | Current | No | `WhiskersChimeStyle` |
+| Engage and Disengage Volume | How loud these two chimes are, if they are on. Off Only keeps just the one for turning off. Warnings always keep their full volume. | Normal | No | `WhiskersChimeVolume` |
 
 ## Screen
 
@@ -44,6 +53,7 @@ comma's servers have rows of their own there.
 | Outside Temperature | Shows the temperature that the car measures, in blue when it is close to freezing. | On | No | `WhiskersOutsideTemp` |
 | Tire Pressure | Shows which tire is low, and nothing while all four are fine. | On | No | `WhiskersTirePressure` |
 | Path Shows Slowing and Stopping | The path on the road turns amber while WhiskersPilot slows down, and striped red when it is going to stop or brakes hard. It shows only when WhiskersPilot controls the speed. | On | No | `WhiskersStopColors` |
+| Why It Slows Down | Says below your speed what WhiskersPilot slows down for: a curve, a stop sign, the car ahead. It says nothing when the driving model brakes by itself, which doesn't tell why. | On | No | `WhiskersSlowingReason` |
 | Steering Effort | A bar at the bottom shows how much of the car's steering WhiskersPilot is using. When it is full, be ready to steer. | On | No | `WhiskersSteeringBar` |
 | Time at a Stop | Shows under your speed how long you have been standing, after five seconds. Not in park or reverse, and not in the first minute of a drive. | On | No | `WhiskersStoppedTimer` |
 | Side Window on Your Turn Signal | Shows the side window as the cabin camera sees it while your turn signal is on. It is no blind spot check: look over your shoulder. | Off | No | `WhiskersSideView` |
@@ -54,12 +64,17 @@ comma's servers have rows of their own there.
 
 | Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
+| Where To? Before You Drive | When the car is on and hasn't been driven yet, half of the screen asks where to go: Search, Use Phone, Home and Work. It makes room for the road as you pull away, and comes back the next time you switch the car on. | On | No | `WhiskersStartScreen` |
 | Road Details from the Map | Reads speed limits, stop signs, traffic lights and curves from the map on this device. The speed limit, the stop warning and the curve slowdown need it. It needs a map details file, see docs/whiskerspilot/MAP-DETAILS.md, and does nothing without one. The map can be wrong or incomplete. | On | No | `WhiskersMapInfo` |
+| Learn Stop Signs | Remembers where you came to a full stop at a crossing that the map isn't sure about. After the second time it counts as a stop sign, and it is forgotten when you drive through. The places stay on this device. | On | No | `WhiskersLearnStops` |
 | Spoken Directions | Says the next turn out loud. An alert always goes first. | On | No | `WhiskersSpokenDirections` |
 | Places Shared from Your Phone | Accepts a place that you share from Google Maps, Apple Maps or another app. The link is opened on this device to find out where it leads. | On | No | `WhiskersPhoneShare` |
 | Phone Page Away from Home | Also answers your own devices on your Tailscale network, not only those on the same Wi-Fi. | Off | No | `WhiskersTailnetPage` |
 | Roadwork and Weather | Shows roadwork and severe weather on the way. Your rough position goes to the National Weather Service, and the roadwork list comes from your state's public feed. | Off | No | `WhiskersRoadConditions` |
 | Prefer Roads You Really Take | Uses your own recorded way to a place you often drive to, instead of the router's. The routes stay on your devices. | Off | No | `WhiskersUsualRoutes` |
+| Use Bypass Lanes at Intersections | Where a short road cuts the corner next to an intersection, the route takes it instead of going through the middle. Routers sometimes leave these out. It needs a map details file, and the router has to agree that the way is no longer. | On | No | `WhiskersBypassLanes` |
+| Live Traffic | Asks Mapbox every few minutes how long the rest of the way takes in today's traffic, which sends it your position. Reroute also takes a way that saves at least 3 minutes and a tenth of the time, never close to a turn and never instead of a way you chose. It needs a Mapbox token. | On | No | `WhiskersLiveTraffic` |
+| Mapbox's Map Where Yours Ends | Past the edge of the offline map, or without one, the map comes from Mapbox while there is a connection. It needs a Mapbox token, and Route Provider on Auto or Mapbox. It tells Mapbox which part of the map you see. | On | No | `WhiskersMapboxMap` |
 | Search Without a Connection | Finds addresses in the map details file on this device when there is no connection or the online search finds nothing. It only knows the houses that OpenStreetMap has. Without such a file it does nothing. | On | No | `WhiskersOfflineSearch` |
 | Faster GPS Start | While parked on Wi-Fi, downloads the orbit data of the GPS satellites from Qualcomm, whose chip is in the 3X, so that the first position comes sooner. Qualcomm sees your internet address, and nothing else is sent. The first time it needs a restart of the device. | Off | No | `WhiskersFastGps` |
 | Voice Commands | Listens for "Whiskers" and a few commands, such as "take me home", once the recognizer below is downloaded. Everything is understood on this device, and listening keeps and sends nothing. | Off | No | `WhiskersVoiceCommands` |
