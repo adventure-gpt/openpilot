@@ -202,7 +202,8 @@ class Retention(Cloud):
   def test_what_happened_is_noted(self):
     self.put(A, "0/qlog.zst", 10, 1000)
     self.store.set_keep(A, True)
-    (self.store.root / "events.jsonl").open("a").write('{"cut o')
+    with (self.store.root / "events.jsonl").open("a") as f:
+      f.write('{"cut o')
     self.store.remove(A, "deleted")
     self.assertEqual([e["kind"] for e in self.store.events()], ["kept", "arrived"] if len(self.store.events()) == 2 else ["deleted", "kept", "arrived"])
 
