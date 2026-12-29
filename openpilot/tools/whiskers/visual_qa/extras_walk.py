@@ -56,11 +56,16 @@ class Extras(Walk):
     self.press("Add a passkey")
     page.wait_for_timeout(1500)
     look.take(prefix + "passkey-twice")
-    if page.get_by_role("button", name="Rename").count():  # the agents page has no names to change
+    if page.get_by_role("button", name="Rename").count():
+      new = "The phone in my left pocket, not the old one with the cracked screen"
       self.press("Rename")
-      page.wait_for_selector("dialog[open]")
+      page.wait_for_selector("dialog[open], #keys input")  # WhiskersCloud asks in a dialog, the agents page in the row
       look.take(prefix + "passkey-rename")
-      self.answer("Save", "The phone in my left pocket, not the old one with the cracked screen")
+      if page.locator("#keys input").count():
+        page.fill("#keys input", new)
+        self.press("Save")
+      else:
+        self.answer("Save", new)
       page.wait_for_timeout(900)
       look.take(prefix + "passkey-long-name")
     self.press("Sign out")
@@ -76,6 +81,8 @@ class Extras(Walk):
     look.take(prefix + "passkey-remove")
     if page.locator("dialog[open]").count():
       self.answer("Remove it")
+    elif page.get_by_role("button", name="Keep").count():
+      self.press("Remove")
     page.wait_for_timeout(1500)
     look.take(prefix + "passkey-removed")
 
