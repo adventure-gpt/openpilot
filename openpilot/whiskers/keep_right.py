@@ -9,6 +9,8 @@ steering, by the road's edges as the model reports them, so that the car sits ab
   model alone would drive, also if the edges are wrong.
 * It lets go for the driver, for a turn signal, next to a car in the right blind spot, in turns at junctions, on a one-way road if the map says so, and
   when the model's path goes around something. It doesn't push to the right in tight curves.
+* Only with the usual driving model. The route model turns a small push into a swing: on a recorded winding road it took the car up to 2.7 m to the right,
+  where it stays within 0.8 m when nobody pushes it.
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.whiskers import features
 from openpilot.whiskers.lane_guard import CAR
+from openpilot.whiskers.models import STOCK
 
 PARAM = "WhiskersKeepRight"
 HALF_WIDTH = 0.93           # m, half of the Sonata, without its mirrors
@@ -303,7 +306,7 @@ class KeepRightControl:
 
   @property
   def services(self) -> list[str]:
-    return [] if self.keeper is None else ['whiskersRoad']
+    return [] if self.keeper is None else ['whiskersRoad', 'whiskersModelState']
 
   def update(self, sm, lat_active: bool, curvature: float) -> float:
     """The curvature to add to the model's. Called with every step of controlsd, engaged or not. curvature: what the car drives now."""
@@ -315,7 +318,8 @@ class KeepRightControl:
         self.keeper.accel = self.curvature = 0.0
       if sm.updated['modelV2']:
         one_way = sm.alive['whiskersRoad'] and sm.valid['whiskersRoad'] and sm['whiskersRoad'].oneWay
-        self.ready = bool(lat_active and not (CS.steeringPressed or CS.leftBlinker or CS.rightBlinker or CS.rightBlindspot or one_way) and
+        usual_model = sm.alive['whiskersModelState'] and sm.valid['whiskersModelState'] and sm['whiskersModelState'].activeModel == STOCK
+        self.ready = bool(lat_active and usual_model and not (CS.steeringPressed or CS.leftBlinker or CS.rightBlinker or CS.rightBlindspot or one_way) and
                           model.meta.laneChangeState == log.LaneChangeState.off)
         # carState's steering torque is positive to the left
         added = self.keeper.update(model, CS.vEgo, curvature, self.ready, bool(lat_active and CS.steeringPressed and CS.steeringTorque > 0))

@@ -116,7 +116,7 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersKeepRight", Place.DRIVING, tr_noop("Keep Right Without Lines"), tr_noop(
     "On a two-way road without lane lines, steers a little to the right of the middle, where the driving model alone drives down the middle. It goes by the " +
     "edges of the road that the camera sees and is much weaker than your hand. It gives room when the model steers around something, but it can't see " +
-    "parked cars or people itself: watch the right side."), default=True, next_drive=True),
+    "parked cars or people itself: watch the right side. Not while the route model drives."), default=True, next_drive=True),
   Feature("WhiskersUnansweredStop", Place.DRIVING, tr_noop("Stop if Nobody Answers"), tr_noop(
     "If nobody touches the wheel, a pedal or a button for several seconds while \"Are You There?\" or the steering limit warning asks you to take over, " +
     "WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. " +

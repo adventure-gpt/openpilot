@@ -14,8 +14,9 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
 from openpilot.selfdrive.modeld.fill_model_msg import PublishState, fill_model_msg
 from openpilot.whiskers import keep_right
-from openpilot.whiskers.keep_right import AFTER_LEFT, GAIN, GIVE_WAY, HALF_WIDTH, IN_A_BEND, MAX_JERK, MOST_OFF, PARAM, KeepRight, KeepRightControl
+from openpilot.whiskers.keep_right import AFTER_LEFT, GAIN, GIVE_WAY, HALF_WIDTH, IN_A_BEND, MAX_JERK, MOST_OFF, OUT, PARAM, KeepRight, KeepRightControl
 from openpilot.whiskers.lane_guard import LaneGuard
+from openpilot.whiskers.models import KNAV, KNAV_MEMORY, KNAV_STEER, STOCK
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
 from openpilot.whiskers.tests.test_lane_guard import T, picture
 
@@ -230,9 +231,10 @@ class TestKeepRight(unittest.TestCase):
 
 class SM(dict):
   def __init__(self, model, speed=V):
-    super().__init__(carState=messaging.new_message('carState').carState, modelV2=model, whiskersRoad=messaging.new_message('whiskersRoad').whiskersRoad)
-    self['carState'].vEgo = speed
-    self.updated, self.valid, self.alive = {'modelV2': True}, {'whiskersRoad': True}, {'whiskersRoad': True}
+    super().__init__({name: getattr(messaging.new_message(name), name) for name in ('carState', 'whiskersRoad', 'whiskersModelState')}, modelV2=model)
+    self['carState'].vEgo, self['whiskersModelState'].activeModel = speed, STOCK
+    self.updated = {'modelV2': True}
+    self.valid, self.alive = (dict.fromkeys(('whiskersRoad', 'whiskersModelState'), True) for _ in range(2))
 
 
 class TestInControlsd(OpenpilotTestCase):
@@ -284,6 +286,22 @@ class TestInControlsd(OpenpilotTestCase):
       getattr(sm, field)['whiskersRoad'] = False
       assert self.run_for(control, sm) > 0
 
+  def test_only_with_the_usual_driving_model(self):
+    for name in (KNAV, KNAV_MEMORY, KNAV_STEER, "big", ""):
+      control, sm = self.control(), SM(road())
+      sm['whiskersModelState'].activeModel = name
+      assert self.run_for(control, sm) == 0.0, name
+    for field in ("alive", "valid"):                           # not known which one drives
+      control, sm = self.control(), SM(road())
+      getattr(sm, field)['whiskersModelState'] = False
+      assert self.run_for(control, sm) == 0.0, field
+    control, sm = self.control(), SM(road())                   # a destination is set on the way, and reached
+    assert self.run_for(control, sm) > 0
+    sm['whiskersModelState'].activeModel = KNAV
+    assert self.run_for(control, sm, 1.0) == 0.0
+    sm['whiskersModelState'].activeModel = STOCK
+    assert self.run_for(control, sm) > 0
+
   def test_a_nudge_to_the_left_lasts(self):
     for torque, resumes in ((-300.0, True), (300.0, False)):   # positive is to the left
       control, sm = self.control(), SM(road())
@@ -313,8 +331,9 @@ class TestInControlsd(OpenpilotTestCase):
     control.send(PM())                                         # once per picture
     assert len(sent) == 1 and sent[0][0] == 'whiskersKeepRight'
     state = sent[0][1].whiskersKeepRight
-    assert state.ready and state.accel > 0.1 and state.unmarked == 1.0 and abs(state.width - 7.0) < 0.1 and 0.9 < state.target < 1.2
-    assert abs(state.gap - 1.7) < 0.1 and not state.givingWay
+    nearer = (0.5 - OUT[0]) * OUT[1]                           # the right edge counts as nearer: road() is 0.5 m sure of it
+    assert state.ready and state.accel > 0.1 and state.unmarked == 1.0 and abs(state.width - (7.0 - nearer)) < 0.02 and 0.9 < state.target < 1.2
+    assert abs(state.gap - (1.7 - nearer)) < 0.02 and not state.givingWay
 
   def test_leaves_the_guard_alone(self):
     """On a road with lines the steering is what it was, to the last bit."""
