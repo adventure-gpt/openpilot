@@ -356,6 +356,21 @@ class TestReplay(unittest.TestCase):
 
 
 class TestRunner(unittest.TestCase):
+  def test_an_old_copy_of_a_branch_is_not_the_version(self):
+    here = {"b": "1" * 40, "origin/b": "2" * 40, "only": "3" * 40}
+
+    def git(*arguments):
+      name = arguments[-1].removesuffix("^{commit}")
+      if name not in here:
+        raise RuntimeError(name)
+      return here[name] + "\n"
+
+    with mock.patch.object(runner, "git", side_effect=git), mock.patch.object(runner, "contains", return_value=True) as contains:
+      self.assertEqual((runner.commit_of("b"), runner.commit_of("only")), ("2" * 40, "3" * 40))
+      contains.return_value = False  # work here that isn't pushed yet
+      self.assertEqual(runner.commit_of("b"), "1" * 40)
+      self.assertRaises(ValueError, runner.commit_of, "nothing")
+
   def test_the_map_goes_with_the_version_that_has_it(self):
     place = runner.Place("laptop", mock.Mock(), {"GPU": "1"}, 1, 1, map="/media/map", map_since="b" * 40)
     with mock.patch.object(runner, "contains", side_effect=lambda commit, older: commit == "c" * 40):

@@ -154,13 +154,17 @@ def git(*arguments: str, cwd: Path = hosts.REPO) -> str:
 
 
 def commit_of(ref: str) -> str:
-  """The full commit that a branch, tag or commit means, here or on origin."""
+  """The full commit that a branch, tag or commit means, here or on origin. This computer's own copy of a branch is often an old one: origin's counts
+  if it goes on from there."""
+  found = []
   for name in (ref, f"origin/{ref}"):
     try:
-      return git("rev-parse", "--verify", "--quiet", f"{name}^{{commit}}").strip()
+      found.append(git("rev-parse", "--verify", "--quiet", f"{name}^{{commit}}").strip())
     except (RuntimeError, subprocess.CalledProcessError, SystemExit):
       continue
-  raise ValueError(f"no version {ref} here. git fetch origin?")
+  if not found:
+    raise ValueError(f"no version {ref} here. git fetch origin?")
+  return found[-1] if contains(found[-1], found[0]) else found[0]
 
 
 def contains(commit: str, older: str) -> bool:
