@@ -16,6 +16,7 @@ One in WhiskersCloud's looks was found afterwards: at 768 px, and in the install
 |---|---|
 | `serve.py`, `serve_agents.py` | the two servers with made-up content, and switches for "PC off" and "busy" |
 | `cloud_walk.py`, `share_walk.py`, `agents_walk.py`, `extras_walk.py` | the walks: pages; links, editor, formats, visitor; agents page; empty account, passkeys, long names, axe-core |
+| `header_sweep.py` | whether WhiskersCloud's header fits at every width and with every notch |
 | `outside_walk.py` | what somebody without an account sees at a real address |
 | `findings.py`, `sheet.py`, `matrix.py`, `app_check.py` | sum up measurements, put pictures side by side, make the tables below, check manifest and icons |
 
@@ -142,7 +143,7 @@ Each was seen again after the fix. "Fixed by" is the first commit in which it wa
 
 | | What | Where | Next |
 |---|---|---|---|
-| Medium | The icon of "Drives" sits on the word "Cloud": 16 px at 768 wide, 12 to 24 px in the installed app sideways on phones 812 wide, 2 px at 852 | WhiskersCloud, header | still there, being fixed |
+| Medium | The icon of "Drives" sits on the word "Cloud" or touches it from 760 to 788 px, and in the installed app sideways up to 864: 16 px at 768 wide, 12 to 24 px at 812, 2 px at 852 | WhiskersCloud, header | still there, being fixed |
 | Medium | After an update the first open still shows the old version, and nothing says so | WhiskersCloud, `sw.js` | a line "New version" with Reload, not at a drive or an editor; works from the update after this one |
 | Medium | A phone held sideways first shows only the upper half of a video | link, editor | fixed: the header scrolls away, the title is smaller |
 | Medium | With an upright shape in the installed app about 250 px are left for the controls | new format | fixed: 338 px |
