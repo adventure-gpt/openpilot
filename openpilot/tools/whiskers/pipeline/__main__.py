@@ -6,7 +6,8 @@ python -m openpilot.tools.whiskers.pipeline update              new drives: sign
 ... habits [--driver NAME] [--places] | next                    the drives that come back, and where one probably goes now
 ... place NAME NUMBER | label DRIVE NAME | style NAME            names for places and drivers. Said by people, never guessed
 ... device FILE                                                  what was learned, for the 3X's usual routes
-... archive init FOLDER | run | prune [--really]
+... archive init FOLDER | run | copies | prune [--really]
+... archive start-with-windows | not-with-windows | status | serve    shows the archive to WhiskersCloud's Archive page: archive_service.py
 ... dashboard [FILE]                                             one local page about all of this
 ... backlog | compare SETTING KIND [--least N]
 ... gate [CHECK...] | guard | task new|run|show ...
@@ -31,6 +32,7 @@ if __package__ in (None, ""):
 from openpilot.tools.whiskers.pipeline import hosts
 
 TASK = "WhiskersPilot pipeline"
+SERVICE = ("start-with-windows", "not-with-windows", "status", "serve")  # of the archive
 PAGE = ("run", "password", "public-on", "public-off", "status", "sign-out", "start-with-windows", "not-with-windows")
 NEEDS_NUMPY = {"update", "habits", "next", "device", "style", "place", "dashboard", "spots", "backlog", "ops"}
 
@@ -161,7 +163,8 @@ def main() -> int:
   add("label", "drive", "driver", note="")
   add("style", "driver")
   add("device", "file")
-  add("archive", (["action"], {"choices": ["init", "run", "prune"]}), (["folder"], {"nargs": "?", "type": Path}), small=False, really=False, free_gb=200)
+  add("archive", (["action"], {"choices": ["init", "run", "copies", "prune", *SERVICE]}), (["folder"], {"nargs": "?", "type": Path}), small=False, really=False,
+      free_gb=200, minutes=0.0)
   add("backlog", json=False)
   add("spots")
   add("dashboard", (["file"], {"nargs": "?", "type": Path, "default": hosts.HOME / "dashboard.html"}))
@@ -222,6 +225,11 @@ def main() -> int:
         print(e)
         return 1
       return 0
+    case "archive" if args.action in SERVICE:
+      from openpilot.tools.whiskers.pipeline import archive_service
+
+      return {"start-with-windows": archive_service.install, "not-with-windows": archive_service.uninstall,
+              "status": archive_service.status, "serve": archive_service.serve}[args.action]()  # fmt: skip
   db = store.connect()
   match args.command:
     case "update":
@@ -291,7 +299,9 @@ def main() -> int:
         if args.action == "init":
           archive.init(args.folder or p.error("archive init FOLDER"), args.small)
         elif args.action == "run":
-          print(json.dumps(archive.run(), indent=1))
+          print(json.dumps(archive.run(minutes=args.minutes), indent=1))
+        elif args.action == "copies":
+          print(json.dumps(archive.copies(args.minutes, gate.gaming), indent=1))
         else:
           chosen = archive.prune(db, args.free_gb * archive.GB, args.really)
           print(f"{len(chosen)} files {'removed' if args.really else 'would go. Add --really'}")

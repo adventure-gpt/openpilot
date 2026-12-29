@@ -2,24 +2,29 @@
 
   archive init E:\\WhiskersArchive     once, when the disk is there
   archive run                         what isn't in it yet. Can be stopped at any time
+  archive copies                      compressed copies of the full-size videos that have none yet, made here
 
 It copies from WhiskersCloud's server first, which is quick, and from the 3X what only that has. Logs of all drives come first, then the small video, then the
-full one. Each file is compared by SHA-256 with its original before it counts. Nothing is ever deleted on the 3X or the server.
+compressed copies that the server made, then the full-size video. Each file is compared by SHA-256 with its original before it counts. Nothing is ever
+deleted on the 3X or the server.
 
-When the disk is nearly full it stops and says so. `archive prune` then removes the oldest full-size video, never a log, a small video, a labeled or
-kept drive, or a minute in which something happened, and only from this archive.
-The layout is WhiskersCloud's, <drive>/files/<minute>/<file>, so signals.py reads it as it is.
+When the disk is nearly full it stops and says so. `archive prune` then removes the oldest full-size video, never a log, a small video, a compressed copy,
+a labeled or kept drive, or a minute in which something happened, and only from this archive.
+The layout is WhiskersCloud's, <drive>/files/<minute>/<file> and <drive>/view/<minute>/<copy>, so signals.py reads it as it is, and archive_service.py plays it.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import re
 import shutil
+import sys
 import tarfile
 import time
+from collections.abc import Callable, Generator
 from pathlib import Path
 
 import subprocess
@@ -33,10 +38,11 @@ MARKER = ".whiskers-archive"  # without it a folder isn't the archive: a disk th
 SMALLEST_DISK = 500 * GB
 FLOOR = 60 * GB
 CONFIG = hosts.HOME / "archive.json"
-STAGES = (("rlog.zst", "qlog.zst", "record.json"), ("qcamera.ts",), ("fcamera.hevc", "ecamera.hevc", "dcamera.hevc"))
-FULL_VIDEO = STAGES[2]
+COPIES = tuple(f"{view}.{size}.h264" for view in ("road", "wide", "cabin") for size in ("hd", "sd"))  # WhiskersCloud's encode.py makes them
+STAGES = (("rlog.zst", "qlog.zst", "record.json", "report.json", "report.html"), ("qcamera.ts",), COPIES, ("fcamera.hevc", "ecamera.hevc", "dcamera.hevc"))
+FULL_VIDEO = STAGES[3]
 BATCH = {"oracle": 400_000_000, "3x": 40_000_000}  # bytes: over the 3X's Wi-Fi a batch must not take hours
-SAFE = re.compile(r"[\w-]+--[\w-]+/files/(\d+/)?[\w.]+")
+SAFE = re.compile(r"[\w-]+--[\w-]+/(files/(\d+/)?[\w.]+|view/\d+/(road|wide|cabin)\.(hd|sd)\.h264)")
 
 
 class NotReady(Exception):
@@ -65,6 +71,47 @@ def root() -> Path:
   if not (where / MARKER).is_file():
     raise NotReady(f"{where} isn't there. Is the disk connected?")
   return where
+
+
+@contextlib.contextmanager
+def only_one(where: Path) -> Generator[None]:
+  """Two at once would each write down only their own files as compared."""
+  with open(where / ".lock", "a+b") as f:
+    try:
+      if sys.platform == "win32":
+        import msvcrt
+
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+      else:
+        import fcntl
+
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+      raise NotReady("something else is copying into the archive already") from None
+    yield
+
+
+def patiently(act: Callable[[], object], seconds: float = 20) -> None:
+  """Windows doesn't let go of a file while somebody reads it, as archive_service.py does for a moment, or a virus scanner."""
+  end = time.monotonic() + seconds
+  while True:
+    try:
+      act()
+      return
+    except PermissionError:
+      if time.monotonic() > end:
+        raise
+      time.sleep(0.1)
+
+
+def compared(where: Path, manifest: dict[str, dict[str, str]]) -> None:
+  """Writes down the hashes of what is safely here: {drive: {name below files/, or view/...: hash}}."""
+  for drive, files in manifest.items():
+    sums = where / drive / "sha256.json"
+    old = json.loads(sums.read_text(encoding="utf-8")) if sums.is_file() else {}
+    sums.with_suffix(".partial").write_text(json.dumps(old | files, indent=0, sort_keys=True), encoding="utf-8")
+    patiently(lambda sums=sums: os.replace(sums.with_suffix(".partial"), sums))
 
 
 def listing(host: Host) -> dict[str, tuple[int, str]]:
@@ -154,23 +201,24 @@ def copy(host: Host, names: list[str], there: dict[str, tuple[int, str]], where:
   for path, name in paths.items():
     partial = (where / name).with_name(Path(name).name + ".partial")
     if hashes.get(name) and hashes[name] == original.get(path):
-      os.replace(partial, where / name)
+      patiently(lambda partial=partial, name=name: os.replace(partial, where / name))
       done += (where / name).stat().st_size
-      manifest.setdefault(name.split("/")[0], {})[name.split("/", 2)[2]] = hashes[name]
+      manifest.setdefault(name.split("/")[0], {})[name.split("/", 1)[1].removeprefix("files/")] = hashes[name]
     else:
       partial.unlink(missing_ok=True)
       wrong.append(name)
-  for drive, files in manifest.items():
-    sums = where / drive / "sha256.json"
-    old = json.loads(sums.read_text(encoding="utf-8")) if sums.is_file() else {}
-    sums.with_suffix(".partial").write_text(json.dumps(old | files, indent=0, sort_keys=True), encoding="utf-8")
-    os.replace(sums.with_suffix(".partial"), sums)
+  compared(where, manifest)
   if broke:
     raise Unreachable(broke)
   return done, wrong
 
 
 def run(only: list[str] | None = None, limit: int = 0, floor: int = FLOOR, minutes: float = 0, say=print) -> dict:
+  with only_one(root()):
+    return _run(only, limit, floor, minutes, say)
+
+
+def _run(only: list[str] | None, limit: int, floor: int, minutes: float, say) -> dict:
   where, began = root(), time.monotonic()
   result: dict = {"copied": 0, "files": 0, "wrong": [], "left": 0, "stopped": ""}
   for host in (hosts.oracle(), hosts.threex()):
@@ -203,6 +251,44 @@ def run(only: list[str] | None = None, limit: int = 0, floor: int = FLOOR, minut
   return result
 
 
+def copies(minutes: float = 0, quiet: Callable[[], bool] = lambda: False, floor: int = FLOOR, say=print) -> dict:
+  """What WhiskersCloud's server does for its drives: an HD and a small copy of each full-size video that has none, for phones and for several cameras
+  at once. One at a time, with one thread for reading and one for each copy, and not while quiet() says that somebody wants the computer."""
+  from openpilot.tools.whiskers.cloud import encode
+
+  where, began = root(), time.monotonic()
+  result: dict = {"made": 0, "failed": [], "left": 0, "stopped": ""}
+  ffmpeg = shutil.which("ffmpeg")
+  if ffmpeg is None:
+    raise NotReady("there is no ffmpeg on this computer")
+  with only_one(where):
+    jobs = [(drive.name, *job) for drive in sorted(where.glob("*--*"), reverse=True) for job in encode.missing(where, drive.name)]
+    for i, (drive, minute, view, source) in enumerate(jobs):
+      result["left"] = len(jobs) - i
+      if quiet():
+        result["stopped"] = "the game is running"
+      elif shutil.disk_usage(where).free < floor:
+        result["stopped"] = "the archive's disk is nearly full: see archive prune"
+      elif minutes and time.monotonic() - began > minutes * 60:
+        result["stopped"] = "the time for this run is over"
+      if result["stopped"]:
+        break
+      problem = encode.encode(where, drive, minute, view, source, ffmpeg, drives=where)
+      if problem:
+        result["failed"].append(f"{drive} minute {minute} {view}: {problem}")
+        (where / drive / "view" / str(minute)).mkdir(parents=True, exist_ok=True)
+        (where / drive / "view" / str(minute) / f"{view}.failed").write_text(json.dumps({"why": problem}), encoding="utf-8")
+      else:
+        made = [f"view/{minute}/{view}.{size}.h264" for size in encode.copies(view)]
+        compared(where, {drive: {name: hashlib.sha256((where / drive / name).read_bytes()).hexdigest() for name in made}})
+        result["made"] += 1
+      say(f"{drive} minute {minute} {view}: {problem or 'done'}, {len(jobs) - i - 1} left")
+    else:
+      result["left"] = 0
+    shutil.rmtree(where / "encoding", ignore_errors=True)
+  return result
+
+
 def removed(where: Path, name: str) -> bool:
   """What prune took isn't fetched again."""
   try:
@@ -230,9 +316,14 @@ def prune(db, need: int, really: bool = False) -> list[str]:
       chosen.append(path.relative_to(where).as_posix())
       free += path.stat().st_size
   if really and chosen:
-    note = where / "pruned.json"
-    old = json.loads(note.read_text(encoding="utf-8")) if note.is_file() else []
-    note.write_text(json.dumps(sorted({*old, *chosen})), encoding="utf-8")
-    for name in chosen:
-      (where / name).unlink()
+    with only_one(where):
+      note = where / "pruned.json"
+      old = json.loads(note.read_text(encoding="utf-8")) if note.is_file() else []
+      note.with_suffix(".partial").write_text(json.dumps(sorted({*old, *chosen})), encoding="utf-8")
+      patiently(lambda: os.replace(note.with_suffix(".partial"), note))
+      for name in list(chosen):
+        try:
+          (where / name).unlink()
+        except PermissionError:  # somebody is watching it. It goes the next time
+          chosen.remove(name)
   return chosen

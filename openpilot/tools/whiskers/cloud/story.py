@@ -1,6 +1,7 @@
 """What happened in a drive, out of the small logs (qlog): speed, where openpilot was driving, and the way it went, in step with the video.
 
-The server has neither a Python package for zstd nor one for Cap'n Proto. The first is used straight from the system's library. Of the second only as much
+The server has neither a Python package for zstd nor one for Cap'n Proto. The first is used straight from the system's library, or on Windows, where the
+archive is (pipeline/archive_service.py), from Python's package after all. Of the second only as much
 is here as it takes to read a few numbers; test_cloud_media.py compares the positions below with cereal's own definitions.
 """
 from __future__ import annotations
@@ -8,6 +9,7 @@ from __future__ import annotations
 import bz2
 import ctypes
 import ctypes.util
+import io
 import json
 import math
 import os
@@ -53,7 +55,10 @@ def zstd():
 
 def unzstd(data: bytes) -> bytes:
   """As much as there is: a log may end in the middle, as when the power went."""
-  lib = zstd()
+  try:
+    lib = zstd()
+  except OSError:
+    return unzstd_package(data)
   stream = lib.ZSTD_createDStream()
   out, target = [], ctypes.create_string_buffer(1 << 20)
   source = ctypes.create_string_buffer(data, len(data))
@@ -70,6 +75,25 @@ def unzstd(data: bytes) -> bytes:
         break
   finally:
     lib.ZSTD_freeDStream(stream)
+  return b"".join(out)
+
+
+def unzstd_package(data: bytes) -> bytes:
+  try:
+    import zstandard
+  except ImportError:  # a drive without its speeds and its way is better than none
+    return b""
+  out, total = [], 0
+  with zstandard.ZstdDecompressor().stream_reader(io.BytesIO(data), read_across_frames=True) as reader:
+    while total <= LIMIT:
+      try:
+        block = reader.read(1 << 20)
+      except zstandard.ZstdError:
+        break
+      if not block:
+        break
+      out.append(block)
+      total += len(block)
   return b"".join(out)
 
 
@@ -160,7 +184,8 @@ class Stories:
   def __init__(self, videos: media.Media):
     self.media, self.lock = videos, threading.Lock()
 
-  def minute(self, drive: str, minute: int) -> dict | None:
+  def minute(self, drive: str, minute: int, make: bool = True) -> dict | None:
+    """None: there is no log. Without make also if nobody has read it yet."""
     folder = self.media.drives / drive / "files" / str(minute)
     path = next((folder / name for name in LOGS if (folder / name).is_file()), None)
     if path is None:
@@ -175,6 +200,8 @@ class Stories:
           return kept
       except (OSError, ValueError, KeyError, TypeError):
         pass
+      if not make:
+        return None
       with self.lock:  # one at a time: a log is some megabytes when unpacked
         try:
           found = read_minute(path)

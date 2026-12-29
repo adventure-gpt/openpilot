@@ -425,8 +425,8 @@ class Media:
   def path(self, drive: str, minute: int, source: str) -> Path:
     return self.drives / drive / SOURCES[source].format(m=minute)
 
-  def index(self, drive: str, minute: int, source: str) -> dict | None:
-    """None: it isn't there, or can't be played."""
+  def index(self, drive: str, minute: int, source: str, make: bool = True) -> dict | None:
+    """None: it isn't there. Without make also if nobody has worked it out yet, which takes a moment for an original."""
     path = self.path(drive, minute, source)
     try:
       stat = path.stat()
@@ -446,6 +446,8 @@ class Media:
         index = kept
     except (OSError, ValueError, KeyError, TypeError):
       pass
+    if index is None and not make:
+      return None
     if index is None:
       try:
         index = index_ts(path) if source == "small" else index_raw(path, source.endswith("original"))

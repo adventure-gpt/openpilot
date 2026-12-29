@@ -33,6 +33,7 @@ GROUP = 60  # pictures from keyframe to keyframe
 AT_ONCE = 2
 BUSY = 2.0  # processors that others use, while this waits
 LONGEST = 1800  # seconds for one minute of one camera
+GENTLY: int = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "IDLE_PRIORITY_CLASS", 0)  # on Windows, for the archive on the PC
 STATE = "encoder.json"
 
 
@@ -86,15 +87,15 @@ def command(ffmpeg: str, source: Path, view: str, size: tuple, folder: Path) -> 
           ";".join(chain), *outputs]
 
 
-def encode(root: Path, drive: str, minute: int, view: str, source: Path, ffmpeg: str) -> str:
-  """Empty if it worked, else what went wrong. Nothing is left behind of a try that failed."""
-  drives, folder = root / "drives", root / "encoding" / f"{drive}--{minute}--{view}"
+def encode(root: Path, drive: str, minute: int, view: str, source: Path, ffmpeg: str, drives: Path | None = None) -> str:
+  """Empty if it worked, else what went wrong. Nothing is left behind of a try that failed. drives: if they aren't in root/drives."""
+  drives, folder = drives or root / "drives", root / "encoding" / f"{drive}--{minute}--{view}"
   shutil.rmtree(folder, ignore_errors=True)
   folder.mkdir(parents=True, mode=0o700)
   try:
     about = media.index_raw(source, True)
     subprocess.run(command(ffmpeg, source, view, (about["width"], about["height"]), folder), check=True, timeout=LONGEST, stdout=subprocess.DEVNULL,
-                   stderr=subprocess.PIPE)
+                   stderr=subprocess.PIPE, creationflags=GENTLY)
     for size in copies(view):
       made = media.index_raw(folder / f".{view}.{size}.h264", False)
       if len(made["sizes"]) != len(about["sizes"]):  # it would run away from the other cameras, and something would be lost with the original
