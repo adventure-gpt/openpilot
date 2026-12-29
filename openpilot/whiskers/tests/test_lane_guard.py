@@ -2,6 +2,7 @@
 import math
 import unittest
 from collections import deque
+from typing import Any
 
 import numpy as np
 
@@ -255,10 +256,12 @@ class TestInControlsd(OpenpilotTestCase):
   def test_every_picture_once(self):
     control, sm = self.guard(), self.messages()
     self.steer(control, sm, 1.5)
-    before = control.guard.accel
+    guard = control.guard
+    assert guard is not None
+    before = guard.accel
     sm.updated['modelV2'] = False
     added = {control.update(sm, True) for _ in range(20)}
-    assert control.guard.accel == before and len(added) == 1, "it holds what it adds between two pictures"
+    assert control.guard is guard and guard.accel == before and len(added) == 1, "it holds what it adds between two pictures"
 
   def test_when_it_steps_back(self):
     assert self.steer(self.guard(), self.messages()) < -0.3
@@ -286,13 +289,14 @@ class TestInControlsd(OpenpilotTestCase):
     params.put_bool("WhiskersLearnedSteering", False, block=True)
     params.put("CarParams", sonata_cp().to_bytes(), block=True)
     controls = Controls()
-    controls.sm = SM(carState=car.CarState.new_message(vEgo=V, vCruise=60.0),
-                     vehicleParameters=log.VehicleParameters.new_message(steerRatio=15.0, stiffnessFactor=1.0),
-                     lateralTorqueParameters=log.LateralTorqueParameters.new_message(), longitudinalPlan=log.LongitudinalPlan.new_message(),
-                     modelV2=sm_model, selfdriveState=log.SelfdriveState.new_message(enabled=True, active=True),
-                     onroadEvents=messaging.new_message('onroadEvents', 0).onroadEvents, lateralManeuverPlan=log.LateralManeuverPlan.new_message(),
-                     lateralDelay=log.LateralDelay.new_message(), whiskersLaneChange=custom.WhiskersLaneChange.new_message(),
-                     whiskersAttention=custom.WhiskersAttention.new_message())
+    sm: Any = SM(carState=car.CarState.new_message(vEgo=V, vCruise=60.0),
+                 vehicleParameters=log.VehicleParameters.new_message(steerRatio=15.0, stiffnessFactor=1.0),
+                 lateralTorqueParameters=log.LateralTorqueParameters.new_message(), longitudinalPlan=log.LongitudinalPlan.new_message(),
+                 modelV2=sm_model, selfdriveState=log.SelfdriveState.new_message(enabled=True, active=True),
+                 onroadEvents=messaging.new_message('onroadEvents', 0).onroadEvents, lateralManeuverPlan=log.LateralManeuverPlan.new_message(),
+                 lateralDelay=log.LateralDelay.new_message(), whiskersLaneChange=custom.WhiskersLaneChange.new_message(),
+                 whiskersAttention=custom.WhiskersAttention.new_message())
+    controls.sm = sm
     controls.sm.valid['lateralManeuverPlan'] = False
     return controls
 
