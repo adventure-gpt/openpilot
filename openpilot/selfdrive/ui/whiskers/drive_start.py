@@ -80,6 +80,11 @@ class DriveStart:
     """The car is on and hasn't been driven yet, and the screen for that is wanted."""
     return bool(self._ignition) and not self.driving and self._on and not self._failed and ui_state.started and ui_state.navigation_enabled
 
+  def fail(self) -> None:
+    """For an except block. What asks where to go must never cost the road: without it, the screen is the camera alone, as while driving."""
+    cloudlog.exception("the screen before driving failed, and is off until the next start")
+    self._failed = True
+
   def update(self) -> None:
     """Every frame. It never raises: it runs in the screen's main loop."""
     if self._failed:
@@ -87,8 +92,7 @@ class DriveStart:
     try:
       self._update(time.monotonic())
     except Exception:
-      cloudlog.exception("the screen before driving failed, and is off until the next start")
-      self._failed = True
+      self.fail()
 
   def _update(self, now: float) -> None:
     if self._read_at is None or now - self._read_at >= SETTING_EVERY:

@@ -26,15 +26,28 @@ from openpilot.whiskers.policy import COMMA_DRIVES, comma_uses_allowed
 
 PADDING = 60
 SMALL_PADDING = 44
+BUTTON_PADDING = 24
 BUTTON_HEIGHT = 150
+ROAD_BUTTON_HEIGHT = 190  # in the car, at arm's length
 GAP = 30
+TITLE, TWO_LINES = 96, 76  # sizes of the title in one line, and of one that needs two
 REFRESH_EVERY = 1.0  # s: a destination may come from the phone
 
 
-def larger(text: str, normal: int, width: float, weight: FontWeight) -> int:
-  """The size with Larger Text where that fits into the width, and the normal one where it doesn't."""
+def fitting(text: str, normal: int, smallest: int, width: float, weight: FontWeight) -> int:
+  """The normal size, or the one of Larger Text, or what fits into the width down to the smallest."""
   size = large_text.size(normal)
-  return max(normal, large_text.fit(size, measure_text_cached(gui_app.font(weight), text, size).x, width))
+  return max(smallest, large_text.fit(size, measure_text_cached(gui_app.font(weight), text, size).x, width))
+
+
+def title_lines(text: str, width: float, road: bool) -> tuple[list[str], int]:
+  """A title in one line, or a long one, such as a street address, in two smaller ones. What is still too long ends in "..."."""
+  font = gui_app.font(FontWeight.BOLD)
+  size = fitting(text, TITLE, TITLE, width, FontWeight.BOLD) if road else TITLE
+  if measure_text_cached(font, text, size).x <= width:
+    return [text], size
+  first, *rest = wrap_text(font, text, TWO_LINES, int(width))
+  return [first, " ".join(rest)] if rest else [first], TWO_LINES
 
 
 def draw_paragraphs(paragraphs, x: float, y: float, width: float, size: int, bottom: float) -> None:
@@ -104,23 +117,26 @@ class NavigationCard(Widget):
   def _render(self, rect: rl.Rectangle):
     theme.card(rect)
     small = rect.height < 600
-    padding, height, gap = (SMALL_PADDING, 112, 20) if small else (PADDING, BUTTON_HEIGHT, GAP)
     road = self._on_map is not None  # Larger Text is for the driving screen
+    padding, height, gap = (SMALL_PADDING, 112, 20) if small else (PADDING, ROAD_BUTTON_HEIGHT if road else BUTTON_HEIGHT, GAP)
     x, width = rect.x + padding, rect.width - 2 * padding
     pin = self._small_pin if small else self._pin
     rl.draw_texture_v(pin, rl.Vector2(rect.x + rect.width - padding - pin.width, rect.y + padding - 8), rl.WHITE)
     title = display_text(destinations.label(self._current)) if self._current else tr("Where to?")
-    detail = tr("Starts when you drive off") if self._current else tr("Directions and route following")
+    detail = tr("Starts when you drive off") if self._current else tr("Or just start driving") if road else tr("Directions and route following")
     text_width = width - pin.width - 30
     if small:
       gui_label(rl.Rectangle(x, rect.y + padding, text_width, 80), title, 60, theme.TEXT, FontWeight.BOLD)
       draw_paragraphs((detail,), x, rect.y + padding + 88, text_width, 36, rect.y + padding + 190)
     else:
-      title_size = larger(title, 96, text_width, FontWeight.BOLD) if road else 96
-      detail_size = larger(detail, 48, text_width, FontWeight.NORMAL) if road else 48
-      gui_label(rl.Rectangle(x, rect.y + 48, text_width, 110), title, title_size, theme.TEXT, FontWeight.BOLD)
-      theme.brand_line(x, rect.y + 174, 170, 6)
-      gui_label(rl.Rectangle(x, rect.y + 204, text_width, 70), detail, detail_size, theme.SOFT)
+      lines, title_size = title_lines(title, text_width, road)
+      detail_size = fitting(detail, 48, 40, text_width, FontWeight.NORMAL) if road else 48
+      line_height = 110 if len(lines) == 1 else 88
+      for i, line in enumerate(lines):
+        gui_label(rl.Rectangle(x, rect.y + 48 + i * line_height, text_width, line_height), line, title_size, theme.TEXT, FontWeight.BOLD)
+      y = rect.y + 48 + len(lines) * line_height + 16
+      theme.brand_line(x, y, 170, 6)
+      gui_label(rl.Rectangle(x, y + 30, text_width, 70), detail, detail_size, theme.SOFT)
       if not self._places and not self._current:
         hint = tr("Save Home and Work in Settings, Whiskers, and one tap starts the route.")
         draw_paragraphs((hint,), x, rect.y + 400, width, large_text.size(40) if road else 40, rect.y + rect.height - 260)
@@ -138,7 +154,7 @@ class NavigationCard(Widget):
     for row in rows:
       w = (width - (len(row) - 1) * gap) / len(row)
       for i, button in enumerate(row):
-        button._label.set_font_size(42 if small else large_text.size(50) if road else 50)
+        button._label.set_font_size(42 if small else fitting(button._label._text(), 50, 40, w - 2 * BUTTON_PADDING, FontWeight.MEDIUM) if road else 50)
         button.render(rl.Rectangle(x + i * (w + gap), y, w, height))
       y += height + gap
 

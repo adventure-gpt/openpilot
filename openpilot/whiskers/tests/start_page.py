@@ -17,6 +17,7 @@ params.put_bool("NavigationEnabled", True, block=True)
 from openpilot.selfdrive.navigation import destinations
 from openpilot.selfdrive.navigation.geocode import GeocodeError, Place
 from openpilot.selfdrive.ui.layouts.main import MainLayout, MainState
+from openpilot.selfdrive.ui.layouts.settings.settings import PanelType
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.selfdrive.ui.whiskers import destination
 from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, ResultsDialog, SearchKeyboard
@@ -198,15 +199,33 @@ class TestPage(unittest.TestCase):
     self.switch_on()
     self.tap(view.card._phone)
     assert isinstance(gui_app.get_active_widget(), PhoneDialog)
+    self.run_frames(30)
+    assert isinstance(gui_app.get_active_widget(), PhoneDialog), "it stays until the phone has chosen"
     destinations.set_destination(params, PARK)
-    self.tap(gui_app.get_active_widget()._close)
-    self.wait("the map", self.map)
+    self.wait("the code to close by itself", lambda: gui_app.get_active_widget() is layout)
+    self.run_frames(2)
+    assert self.map()
     view.hidden = True
     self.run_frames(2)
     destinations.set_destination(params, OFFICE)  # another one, while the card shows the first
     self.wait("the card to say so", lambda: view.card._current["place_name"] == OFFICE["place_name"])
     destinations.clear_destination(params)
     self.wait("the card to ask again", lambda: view.card._current is None and self.card())
+
+  def test_the_phone_ends_the_route(self):
+    """Only a new destination closes the code: a route that ends, or the one that was already set, doesn't."""
+    self.switch_on()
+    self.tap(view.card._favorites["home"])
+    view.hidden = True
+    self.run_frames(2)
+    self.tap(view.card._phone)
+    dialog = gui_app.get_active_widget()
+    assert isinstance(dialog, PhoneDialog)
+    destinations.clear_destination(params)
+    self.wait("the dialog to notice", lambda: dialog._before is None)
+    assert gui_app.get_active_widget() is dialog
+    self.tap(dialog._close)
+    self.wait("the question", lambda: self.card() and view.card._current is None)
 
   def test_the_camera_isnt_behind_the_card(self):
     self.switch_on()
@@ -345,6 +364,53 @@ class TestPage(unittest.TestCase):
     self.touch(x, y)  # on the map: the card comes with the finger where End Route is
     assert self.card() and self.current() is not None
 
+  # *** settings, and failures ***
+
+  def test_switched_on_in_the_settings(self):
+    layout.open_settings(PanelType.DEVICE)
+    self.run_frames(3)
+    self.switch_on()
+    assert self.card()
+
+  def test_settings_before_driving(self):
+    """They aren't taken away, and what is behind them is right when they close."""
+    self.switch_on()
+    layout.open_settings(PanelType.DEVICE)
+    self.run_frames(10)
+    assert layout._current_mode == MainState.SETTINGS
+    layout._set_mode_for_state()  # as after ten seconds without a touch
+    self.run_frames(3)
+    assert self.card()
+    layout.open_settings(PanelType.DEVICE)
+    self.pull_away()
+    layout._set_mode_for_state()
+    self.run_frames(3)
+    assert self.whole()
+
+  def test_a_failing_card_costs_no_road(self):
+    """Not even a restart of the screen: three of those would put every setting back."""
+    drive_start = layout._drive_start
+    self.addCleanup(setattr, drive_start, "_failed", False)
+    for broken in ("show_event", "_render"):
+      with self.subTest(broken), mock.patch.object(type(view.card), broken, side_effect=RuntimeError), \
+           mock.patch.object(drive_start, "fail", wraps=drive_start.fail) as fail:
+        self.switch_on()
+        assert self.whole() and fail.call_count == 1
+        self.gear, self.speed = "drive", 8.0
+        self.run_frames(5)
+        assert self.whole() and fail.call_count == 1
+      self.switch_off()
+      drive_start._failed = False
+    self.switch_on()
+    assert self.card(), "and the next start has it again"
+
+  def test_a_saved_place_that_cant_be_read(self):
+    params.put("NavFavorites", {"home": {"place_name": "no coordinates"}}, block=True)
+    self.addCleanup(setattr, layout._drive_start, "_failed", False)
+    self.switch_on()
+    self.tap(view.card._favorites["home"])
+    assert self.whole() and layout._drive_start._failed and self.current() is None
+
   # *** the end of a drive, and the next one ***
 
   def test_arriving(self):
@@ -364,6 +430,14 @@ class TestPage(unittest.TestCase):
     self.switch_off()
     self.switch_on()
     assert self.card()
+
+  def test_the_card_is_new_every_time(self):
+    """After a start without a drive too: with the favorites of now, and without a touch from before."""
+    with mock.patch.object(view.card, "show_event", wraps=view.card.show_event) as shown:
+      for count in (1, 2):
+        self.switch_on()
+        assert self.card() and shown.call_count == count
+        self.switch_off()
 
   def test_a_failed_route(self):
     self.switch_on()
