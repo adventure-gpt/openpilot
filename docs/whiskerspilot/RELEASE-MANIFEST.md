@@ -81,10 +81,19 @@ the map, and made a roll of one complete stop.
 
   The hardest braking in all of them is 0.5 m/s²: the driving model hardly ever reports anybody ahead. Off isn't the way out: it leaves more room, but for a parked car it goes
   over the center line, by up to 0.61 m on an empty road and 0.42 m with oncoming cars, which it then passes with 0.45 m. With the setting on it stays in its lane, 1.24 m from them. Real people and cyclists may be seen better than drawn ones; nobody has shown that.
-- **In a narrow lane the setting causes a collision in the simulator.** Lane of 3.0 m (10 feet), 40 mph, oncoming cars, a parked car 0.7 m inside the lane: with Stay Between the Lines on,
-  as installed, the car hits it at 38 mph without braking, or passes with 0.02 m; with it off it passes with 0.36 and 0.45 m. But off, the car goes 1.61 m over the line in a sharp left
-  curve of such a lane, where it stays 0.15 m inside with the setting on. So neither is right for these roads: **on narrow roads with parked cars, drive without WhiskersPilot.** Anywhere else
-  the guard lets go within a quarter of a second when the driver steers. The setting is read when a drive begins; changing it on the way does nothing until the next one.
+- **On narrow roads with parked cars, drive without WhiskersPilot.** Lane of 3.0 m (10 feet), a parked car 0.4 to 0.9 m inside it, oncoming cars, 108 simulated runs each:
+
+  | | Hits the parked car | At 30, 40, 50 mph, of 36 each | Farthest over the center line |
+  |---|---|---|---|
+  | Stay Between the Lines on, as in the car | 45 of 108 | 5, 18, 22 | 0.17 m |
+  | Off | 18 of 108, and one head-on collision | 1, 6, 11 | 0.74 m |
+
+  Neither is right for these roads, and no rule that stays in the lane can be: beside a car 0.9 m inside it, 24 cm are left for both sides together. Off, the car also goes 1.61 m over the
+  line in a sharp left curve of such a lane, where it stays inside with the setting on. Anywhere else the guard lets go within a quarter of a second when the driver steers. The setting is
+  read when a drive begins; changing it on the way does nothing until the next one.
+- **On a fast road, brake early for anything that stands in the lane.** The driving model reports a standing car ahead, but takes it for one that drives: a drawn one at 55 mph from 120 m, and
+  with the pictures of two real approaches played at double speed, about 50 mph, it is reported only from 50 to 60 m. From 60 m at 55 mph even perfect braking takes 5 m/s². At 24 to
+  27 mph, as really driven, its speed was right.
 - In the simulator (`whiskerspilot-worldsim`) both versions still hit a stopped car at 55 mph (at 32 mph now, 34 before), a car ahead that brakes to a stop (8, 13) and one that brakes
   hard (23, 25). A person who crosses the road is never seen. Four of 24 scenes that the version before fails pass now.
 - At stop signs that the map doesn't know, the car depends on the driving model alone: in the calculation it crossed the line at 9 and 12 mph at two of three.
