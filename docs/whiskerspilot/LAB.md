@@ -32,7 +32,8 @@ From the WhiskersPilot environment (`source .venv/bin/activate`):
 | Install | `openpilot/tools/whiskers/install_rehearsal.sh /tmp/rehearsal` | The device's own install steps against GitHub, then a clean build |
 
 `sim_drive.py` drives a simulated Sonata: real Hyundai CAN messages, with panda's real safety code between WhiskersPilot and the car. A run
-fails if panda blocks anything or sees two senders. `--honda` is upstream's simulated Civic, without panda.
+fails if panda blocks anything or sees two senders, or if the car waits for the gas after a stop behind another car. `approach_s` is how long
+[APPROACH.md](APPROACH.md)'s rule slowed it down for each reason. `--honda` is upstream's simulated Civic, without panda.
 
 In process replay the startup alert's text and driver monitoring are the only expected differences; `replay_check.py` fails on any other. Run it with `WHISKERS_DM=1` to include
 dmonitoringd, whose upstream logic is unchanged when DM is turned back on.
