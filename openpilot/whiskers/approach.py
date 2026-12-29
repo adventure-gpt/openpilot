@@ -91,6 +91,10 @@ SIGN_KEEP = 0.4
 SIGN_LATEST = 3.2        # ...and not at all when it is told so late that it takes this much. Then it is the model's, or a mistake
 SIGN_SHORT = 2.0         # m before the map's line
 SIGN_LAG = 0.3           # s that the car's brakes are behind. The model sees the line come closer than planned, the map's distance alone doesn't show it
+# a red light may turn green, so slowing down early pays off there. At a stop sign it only creeps: from 20 mph and 58 m away, even braking took 13 s, 6 of
+# them below 10 mph, where the driver takes 2. So while there is room to spare it brakes more lightly, and more firmly later
+SIGN_FIRM = 1.6          # m/s^2, from here on it brakes evenly...
+SIGN_LATER = 0.5         # ...and before, for each m/s^2 less than that, by this much less than evenly
 END_SPEED = 5.0          # m/s where the road ends and the car has to turn, stop sign or not
 LIFT = 0.4               # m/s^2 before a crossing where there should be a stop sign, by the look of the roads, but the map has none
 LIFT_START = 1.2         # m/s^2, begin when stopping there would take this much
@@ -266,6 +270,17 @@ class Approach:
     """What the map has on the way that the driver hasn't waved through"""
     return [line for line in w.lines if line.distance > max(self.dismissed, -2.0)]
 
+  def _at_sign(self, w: World, where: float) -> bool:
+    """Whether the car stops there for a stop sign or the end of the road, by the map, and not for a light"""
+    near = {line.kind for line in self._ahead(w) if abs(line.distance - where) < MAP_NEAR}
+    return "stopSign" in near and "signal" not in near
+
+  def _later(self, even: float) -> float:
+    """What to brake with at a stop sign, where braking evenly from here takes this much"""
+    if self.sign is not None and self.sign.sure and self.demands["sign"].active:
+      return even  # that began late enough by itself, and with full braking. Less now would be letting up
+    return max(even - SIGN_LATER * max(SIGN_FIRM - even, 0.0), 0.0)
+
   # *** what there is to slow down for: m/s^2 of braking, 0 for nothing ***
 
   @staticmethod
@@ -278,6 +293,8 @@ class Approach:
 
   def _even(self, w: World) -> float:
     need, where, planned = self._planned(w)
+    if self.on.stop and planned < STOP_PLANNED_MAP and self._at_sign(w, where):
+      need = self._later(need)
     self.doubted = min(self.doubted + self.dt, SURE_AFTER) if need > EVEN_KEEP else max(self.doubted - self.dt, 0.0)
     if where > w.reach or self._explained(w, where, planned):
       return need
@@ -405,7 +422,11 @@ class Approach:
     even = w.v ** 2 / (2 * max(self.stop_at - (SIGN_LAG * w.v if self.by_sign else 0.0), 0.5))
     # far from the line this is the same even braking as for any slowdown. The last meters are where a rolling stop is made a full one
     last = self.stop_at < 1.0 or (w.v < 2.0 and self.stop_at < LAST_DISTANCE)
-    return min(max(even, LAST_METERS if last else 0.0), HARDEST) if even > EVEN_KEEP or w.v < 4.0 else 0.0
+    if even <= EVEN_KEEP and w.v >= 4.0:
+      return 0.0
+    if self._at_sign(w, self.stop_at):
+      even = self._later(even)
+    return min(max(even, LAST_METERS if last else 0.0), HARDEST)
 
   # *** what the planner uses ***
 
