@@ -5,7 +5,10 @@ python -m openpilot.tools.whiskers.pipeline update              new drives: sign
 ... drives | events [KIND] | query "select ..." [--places] [--csv | --json]
 ... habits [--driver NAME] [--places] | next                    the drives that come back, and where one probably goes now
 ... place NAME NUMBER | label DRIVE NAME | style NAME            names for places and drivers. Said by people, never guessed
+... private NAME [--no]                                          this driver's drives stay here, and out of lists that aren't about them
 ... device FILE                                                  what was learned, for the 3X's usual routes
+... twin | twin routes [--driver NAME] [--json] | twin check     every road as it was really driven: stops, curves, speeds, rough spots. twin.py
+... twin page [FILE] | twin device FILE [--unlabeled]            the same as a page, and for the 3X
 ... archive init FOLDER | run | copies | prune [--really]
 ... archive start-with-windows | not-with-windows | status | serve    shows the archive to WhiskersCloud's Archive page: archive_service.py
 ... dashboard [FILE]                                             one local page about all of this
@@ -35,7 +38,7 @@ from openpilot.tools.whiskers.pipeline import hosts
 TASK = "WhiskersPilot pipeline"
 SERVICE = ("start-with-windows", "not-with-windows", "status", "serve")  # of the archive
 PAGE = ("run", "password", "public-on", "public-off", "status", "sign-out", "start-with-windows", "not-with-windows")
-NEEDS_NUMPY = {"update", "habits", "next", "device", "style", "place", "dashboard", "spots", "backlog", "ops", "dream"}
+NEEDS_NUMPY = {"update", "habits", "next", "device", "style", "place", "dashboard", "spots", "backlog", "ops", "dream", "twin"}
 
 
 def with_numpy() -> int | None:
@@ -75,10 +78,14 @@ def with_numpy() -> int | None:
 
 
 def update(db, use_3x: bool) -> None:
-  from openpilot.tools.whiskers.pipeline import archive, collect, facts, gate, habits
+  from openpilot.tools.whiskers.pipeline import archive, collect, facts, gate, habits, twin
 
   collect.collect(use_3x=use_3x, jobs=2)
   print(f"{facts.update(db, collect.SIGNALS)} drives looked at, {habits.learn(db, collect.SIGNALS)} new trips")
+  try:
+    print(f"{twin.learn(collect.SIGNALS)} new drives in the memory of roads")
+  except Exception as e:  # the archive doesn't have to wait for it
+    print(f"the memory of roads: {type(e).__name__}")
   try:
     archive.root()
     if gate.gaming():
@@ -110,6 +117,42 @@ with open(r"{hosts.HOME / 'update.log'}", "w", encoding="utf-8") as log:
   ).returncode
 
 
+def twin_command(db, args) -> int:
+  from openpilot.tools.whiskers.pipeline import collect, twin
+
+  target = args.file.resolve() if args.file else None
+  if target is not None and hosts.REPO in target.parents:
+    print("not into the repository: it says where the car goes")
+    return 1
+  if args.action == "learn":
+    print(f"{twin.learn(collect.SIGNALS, args.everything)} new drives")
+  elif args.action == "check":
+    print(json.dumps({"each_drive_from_the_others": twin.check(collect.SIGNALS), "a_made_up_commute": twin.commute(collect.SIGNALS)}, indent=1))
+  elif args.action == "device":
+    if target is None:
+      print("twin device FILE")
+      return 1
+    memory, about = twin.for_device(db, twin.read(), args.unlabeled)
+    print(json.dumps(about | {"bytes": memory.save(target)}))
+    if about["without_a_label"] and not args.unlabeled:
+      print("Drives without a label are left out: they could be anybody's. `pipeline label DRIVE NAME`, or --unlabeled")
+  else:
+    memory = twin.visible(db, twin.read(), args.driver)
+    if args.action == "show":
+      print("\n".join(twin.summary(memory)))
+      return 0
+    found = twin.routes(db, memory, args.driver)
+    if args.action == "routes":
+      print(json.dumps(found, indent=1) if args.json else "\n".join(twin.lines(found)) or "no ways yet")
+    else:
+      from openpilot.tools.whiskers.pipeline import twin_page
+
+      target = target or hosts.HOME / "roads.html"
+      target.write_text(twin_page.page(found, twin.summary(memory)), encoding="utf-8")
+      print(target)
+  return 0
+
+
 def main() -> int:
   p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, prog="pipeline")
   sub = p.add_subparsers(dest="command", required=True)
@@ -133,6 +176,9 @@ def main() -> int:
   add("place", "name", ("number".split(), {"type": int}))
   add("label", "drive", "driver", note="")
   add("style", "driver")
+  add("private", (["driver"], {"nargs": "?"}), no=False)
+  add("twin", (["action"], {"nargs": "?", "default": "show", "choices": ["show", "learn", "routes", "check", "page", "device"]}),
+      (["file"], {"nargs": "?", "type": Path}), driver=None, json=False, unlabeled=False, everything=False)
   add("device", "file")
   add("archive", (["action"], {"choices": ["init", "run", "copies", "prune", *SERVICE]}), (["folder"], {"nargs": "?", "type": Path}), small=False, really=False,
       free_gb=200, minutes=0.0)
@@ -266,6 +312,16 @@ def main() -> int:
       from openpilot.tools.whiskers.pipeline import habits
 
       print(json.dumps(habits.style(db, args.driver.strip().lower()), indent=1))
+    case "private":
+      from openpilot.tools.whiskers.pipeline import habits
+
+      if args.driver:
+        name = args.driver.strip().lower()
+        with db:
+          db.execute("delete from private where driver=?" if args.no else "insert or ignore into private values(?)", (name,))
+      print(", ".join(sorted(habits.private(db))) or "nobody")
+    case "twin":
+      return twin_command(db, args)
     case "device":
       from openpilot.tools.whiskers.pipeline import habits
 

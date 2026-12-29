@@ -57,6 +57,7 @@ class Drive:
     self.x, self.frame, self.mapd, self.latitude = 0.0, 0, True, 32.0
     self.warnings: list[tuple[float, float]] = []  # (position, speed) where each began
     self.showing = False
+    self.usual: float | None = None  # where every drive has stopped, from road memory
     self.sound_frames = 0
     self.texts: list[str] = []
 
@@ -67,6 +68,8 @@ class Drive:
     if self.mapd and self.frame % 100 == 0:
       ahead = [{"distance": s["at"] - self.x + self.rng.uniform(-self.noise, self.noise), "kind": s["kind"], "facesUs": s["facesUs"]}
                for s in self.stops if -10 < s["at"] - self.x < 500]
+      if self.usual is not None:
+        self.map_info["usualStops"] = [{"distance": self.usual - self.x, "kind": "stopSign", "facesUs": True, "basis": "learned"}]
       self.sm.send('whiskersMapInfo', stops=ahead, **self.map_info)
     CS = car_state(vEgo=self.v, aEgo=self.a, standstill=self.v < 0.1, brakePressed=self.brake, gasPressed=self.gas)
     alert = self.warner.update(self.sm, CS, self.engaged, self.manager.current_alert.alert_type, False)
@@ -245,6 +248,15 @@ class TestApproach(unittest.TestCase):
     elsewhere = Drive([300], 15.0, warner=warner)
     elsewhere.latitude = 32.1
     assert len(elsewhere.until(x=360).warnings) == 1
+
+  def test_a_usual_stop(self):
+    """A place where every drive has stopped is warned about like a sign, and once, also if the map has one there."""
+    crossing = {"at": 306, "kind": "stopSign", "facesUs": False}
+    for signs, title in (([], "You Always Stop Here"), ([306], "Stop Sign Ahead"), ([crossing], "You Always Stop Here")):
+      drive, titles = Drive(signs, 15.0), set()
+      drive.usual = 300.0
+      drive.until(x=360, driver=lambda d, titles=titles: titles.add(d.manager.current_alert.alert_text_1))
+      assert len(drive.warnings) == 1 and titles - {""} == {title}, (signs, drive.warnings, titles)
 
   def test_a_rolling_stop_is_not_a_wrong_sign(self):
     warner = StopAhead()

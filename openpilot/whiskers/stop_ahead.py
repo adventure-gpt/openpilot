@@ -48,6 +48,7 @@ class Sign:
     self.position = position          # on the odometer
     self.reported = math.inf          # m, the last distance from the map
     self.listed = False               # in the map's last message
+    self.learned = False              # not on the map: the car has always stopped there, see road_memory.py
     self.confirm = 0.0
     self.shown: float | None = None   # seconds since the warning began
     self.heard = 0.0
@@ -91,15 +92,18 @@ class StopAhead:
     info = sm['whiskersMapInfo']
     for sign in self.signs:
       sign.listed = False
-    for stop in info.stops:
+    for stop in (*info.stops, *info.usualStops):
       if stop.kind != 'stopSign' or not stop.facesUs or not math.isfinite(stop.distance):
         continue
       position = self.odometer + stop.distance
+      if stop.basis == 'learned' and any(s.listed and abs(s.position - position) < SAME_STOP for s in self.signs):
+        continue  # the map has it too
       near = [s for s in self.signs if not s.listed and abs(s.position - position) < SAME_STOP]
       sign = min(near, key=lambda s: abs(s.position - position)) if near else Sign(position)
       if not near:
         self.signs.append(sign)
       sign.position, sign.reported, sign.listed = position, stop.distance, True
+      sign.learned = stop.basis == 'learned'
     self.turns = [self.odometer + c.start for c in info.curves
                   if abs(c.heading) >= TURN_HEADING and 0 < c.radius <= TURN_RADIUS and math.isfinite(c.start)]
     if sm.valid.get('whiskersNavState'):
@@ -175,7 +179,7 @@ class StopAhead:
       sign.heard += DT_CTRL
     chime = sign.heard < CHIME_SECONDS
     text = f"In {distance_text(distance, metric)}" if distance > HERE else ""
-    alert = Alert("Stop Sign Ahead", text, AlertStatus.userPrompt, AlertSize.mid, Priority.LOWER, VisualAlert.none,
+    alert = Alert("You Always Stop Here" if sign.learned else "Stop Sign Ahead", text, AlertStatus.userPrompt, AlertSize.mid, Priority.LOWER, VisualAlert.none,
                   AudibleAlert.prompt if chime else AudibleAlert.none, .2)
     alert.alert_type, alert.event_type = ALERT_TYPE, ET.PERMANENT
     return alert

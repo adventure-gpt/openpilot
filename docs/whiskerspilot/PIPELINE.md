@@ -68,6 +68,10 @@ pipeline spots                      where the same thing goes wrong on several d
 - **It never guesses who drives.** The car has no way to know. Without a label a drive counts as "not labeled".
 - Learned drives stay when recordings are removed.
 
+**A driver can be private:** `pipeline private robin` leaves their drives out of every list and file that isn't asked for by their name. `--no` takes it back.
+
+**The roads themselves**, with their stops, curves, speeds and rough spots: `pipeline twin`, `twin routes`, `twin page`. [ROAD-MEMORY.md](ROAD-MEMORY.md).
+
 **On the 3X.** Prefer Roads You Really Take (`WhiskersUsualRoutes`, off) learns the same thing there, from when it is turned on. `pipeline device FILE` writes everything
 learned here in its format, `routes.json` in `/data/media/0/realdata_usual`, so that it knows the earlier drives too. Do it while parked, and only with the setting on.
 Named places that were driven to three times then also appear among the recent destinations. Nothing installs that file by itself: it says where the car goes.

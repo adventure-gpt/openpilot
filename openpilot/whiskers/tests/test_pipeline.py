@@ -15,7 +15,8 @@ from unittest import mock
 import numpy as np
 
 from openpilot.tools.whiskers.cloud import encode
-from openpilot.tools.whiskers.pipeline import agents, archive, dashboard, facts, gate, habits, hosts, improve, signals, store
+from openpilot.tools.whiskers.pipeline import agents, archive, dashboard, facts, gate, habits, hosts, improve, signals, store, twin, twin_page
+from openpilot.whiskers import road_memory as rm
 
 HOME, WORK, SHOP = (30.0, -40.0), (30.05, -40.05), (30.02, -39.95)
 
@@ -275,6 +276,99 @@ class TestHabits(Temporary):
     self.store(self.week())
     text = "\n".join(habits.lines(habits.from_store(self.db))) + dashboard.page(self.db) + str(store.query(self.db, "select * from trips"))
     self.assertNotRegex(text, r"30\.0\d|-?40\.0\d")
+
+
+class TestTwin(Temporary):
+  """The same made-up way several times, as signals, trips and roads."""
+
+  def drives(self, *who):
+    from openpilot.whiskers.tests.test_road_memory import STREET, Way
+    from openpilot.whiskers.tests.test_road_memory import drive as road_drive
+
+    self.names = []
+    for i, driver in enumerate(who):
+      name = f"{i:08d}--made-up"
+      c = road_drive(Way(STREET), day=22000 + i, seed=i, stops=[(1100, 3.0)], curve_speed=11.0)
+      n = len(c["v"]) // 600 * 600
+      north, east = (c[k][10:] - c[k][:-10] for k in ("gps_lat", "gps_lon"))
+      c["gps_bearing"] = np.degrees(np.arctan2(np.r_[np.full(10, east[0]), east] * np.cos(np.radians(30)), np.r_[np.full(10, north[0]), north])) % 360
+      drive(self.tmp / "s" / name, {k: v[:n] for k, v in c.items()}, n // 600)
+      self.names.append(name)
+      if driver:
+        self.db.execute("insert into labels values(?,?,'')", (name, driver))
+    facts.update(self.db, self.tmp / "s")
+    habits.learn(self.db, self.tmp / "s")
+    self.db.execute("update trips set partial=0")
+    for target, value in (("FILE", self.tmp / "roads.npz"), ("SOURCES", self.tmp / "roads.json"), ("MAPS", self.tmp / "none")):
+      patcher = mock.patch.object(twin, target, value)
+      patcher.start()
+      self.addCleanup(patcher.stop)
+
+  def test_learns_what_is_new_once(self):
+    self.drives("", "", "")
+    self.assertEqual([twin.learn(self.tmp / "s") for _ in range(2)], [3, 0])
+    self.assertEqual(len(twin.read().drives()), 3)
+    (self.tmp / "roads.npz").write_bytes(b"broken")
+    self.assertEqual(twin.learn(self.tmp / "s"), 3)
+
+  def test_a_way_with_what_is_on_it(self):
+    self.drives("", "", "")
+    twin.learn(self.tmp / "s")
+    (way,) = twin.routes(self.db, twin.read())
+    self.assertEqual((way["drives"], way["days"], way["drivers"]), (3, 3, {"not labeled": 3}))
+    kinds = {(i["what"], i["seen"]["state"]) for i in way["items"]}
+    self.assertIn(("usual stop", "learned"), kinds)
+    self.assertIn(("curve", "learned"), kinds)
+    self.assertGreater(way["known_again_km"], 1.4)
+    self.assertEqual({len(v) for v in way["chart"].values()}, {len(way["chart"]["m"])})
+
+  def test_somebody_private_is_shown_only_by_name(self):
+    self.drives("robin", "robin", "alex")
+    twin.learn(self.tmp / "s")
+    self.db.execute("insert into private values('alex')")
+    self.assertEqual([w["count"] for w in habits.from_store(self.db)["ways"]], [2])
+    self.assertEqual([w["count"] for w in habits.from_store(self.db, "Alex")["ways"]], [1])
+    everybody = twin.visible(self.db, twin.read())
+    self.assertEqual(len(everybody.drives()), 2)
+    self.assertEqual(twin.visible(self.db, twin.read(), "Alex").drives(), {rm.key_of(self.names[2])})
+    text = str(twin.routes(self.db, everybody)) + twin_page.page(twin.routes(self.db, everybody), twin.summary(everybody)) + dashboard.page(self.db)
+    self.assertIn("robin", text)
+    self.assertNotIn("alex", text.split("<h2>Drives</h2>")[0])
+
+  def test_what_the_3x_gets(self):
+    self.drives("robin", "", "alex")
+    twin.learn(self.tmp / "s")
+    self.db.execute("insert into private values('alex')")
+    robin, nobody, alex = (rm.key_of(n) for n in self.names)
+    memory, about = twin.for_device(self.db, twin.read())
+    self.assertEqual((memory.drives(), memory.forgotten), ({robin}, {alex}), "one without a label could be anybody's")
+    self.assertEqual((about["private"], about["without_a_label"]), (1, 1))
+    memory, _ = twin.for_device(self.db, twin.read(), unlabeled=True)
+    self.assertEqual(memory.drives(), {robin, nobody})
+    memory.save(self.tmp / "device.npz")
+    raw = b"".join(np.asarray(v).tobytes() for v in np.load(self.tmp / "device.npz").values())
+    self.assertNotIn(b"alex", raw)
+    self.assertNotIn(b"robin", raw)
+    on_the_3x = rm.Memory.load(self.tmp / "device.npz").joined(twin.read())
+    self.assertNotIn(alex, on_the_3x.drives(), "what it had learned of them itself is forgotten")
+
+  def test_how_good_it_is(self):
+    self.drives("", "", "")
+    result = twin.check(self.tmp / "s")
+    self.assertEqual((result["drives"], result["stops_there"], result["stops_expected"]), (3, 3, 3))
+    self.assertLess(result["stop_line_m"]["half_within"], 6)
+    self.assertGreater(result["km_on_a_known_road"], 0.8 * result["km"])
+
+  def test_no_coordinates_and_no_way_out_of_the_page(self):
+    self.drives("", "", "<script>")
+    twin.learn(self.tmp / "s")
+    memory = twin.read()
+    found = twin.routes(self.db, memory)
+    text = twin_page.page(found, twin.summary(memory)) + "\n".join(twin.lines(found))
+    self.assertNotRegex(text, r"(?<![\d.])(30|-40)\.\d{3}")
+    self.assertNotIn("<script>\"", text)
+    self.assertIn("\\u003cscript>", text)
+    self.assertIn("No way", twin_page.page([], ["nothing"]))
 
 
 class TestArchive(Temporary):

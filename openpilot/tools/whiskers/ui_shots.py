@@ -723,6 +723,41 @@ def main(out: Path, map_file: Path, part: str) -> list[str]:
     road.send("whiskersMapInfo", empty)
     use_metric(False)
 
+  def check_known_road(suffix: str = "", metric: bool = False):
+    """The sign on a road that the car remembers, below the next stop."""
+    road = messaging.PubMaster(["whiskersMapInfo", "whiskersRoadMemory", "carState"])
+    use_metric(metric)
+    seen = {"passes": 6, "times": 6, "days": 5, "learned": True}
+    for name, ahead in (("curve", {"curves": [{"start": 90., "tight": 120., "end": 260., "radius": 80., "heading": 70., "speed": 12.5, "seen": seen}]}),
+                        ("rough", {"spots": [{"start": 90., "end": 110., "kind": "rough", "seen": seen, "size": 5.}]}), ("nothing", {}), ("alert", {})):
+      for _ in range(9):
+        state = messaging.new_message("selfdriveState", valid=True)
+        if name == "alert":
+          state.selfdriveState.alertText1, state.selfdriveState.alertSize, state.selfdriveState.alertStatus = "Stop Sign Ahead", "mid", "userPrompt"
+        selfdrive.send("selfdriveState", state)
+        info = messaging.new_message("whiskersMapInfo", valid=True)
+        info.whiskersMapInfo.usualStops = [{"distance": 180., "kind": "stopSign", "facesUs": True, "basis": "learned"}]
+        road.send("whiskersMapInfo", info)
+        cs = messaging.new_message("carState", valid=True)
+        cs.carState.vEgo = 18.0
+        road.send("carState", cs)
+        msg = messaging.new_message("whiskersRoadMemory", valid=True)
+        msg.whiskersRoadMemory.here = seen
+        for field, value in ahead.items():
+          setattr(msg.whiskersRoadMemory, field, value)
+        road.send("whiskersRoadMemory", msg)
+        next(frames)
+        ui_state.update()
+      picture = shot(f"onroad_known_road_{name}{suffix}", 2)
+      camera = layout._layouts[MainState.ONROAD]._content_rect
+      x, y = int(camera.x + camera.width - 60 - 320), int(camera.y + 489)
+      place = picture[y + 12:y + 62, x + 10:x + 310].astype(int)
+      assert (np.abs(place - place.mean((0, 1))).max() > 60) == (name != "alert"), f"{name}: the sign"
+    selfdrive.send("selfdriveState", messaging.new_message("selfdriveState", valid=True))
+    road.send("whiskersRoadMemory", messaging.new_message("whiskersRoadMemory", valid=False))
+    road.send("whiskersMapInfo", messaging.new_message("whiskersMapInfo", valid=True))
+    use_metric(False)
+
   def check_last_drive():
     """The card about the last drive: the summary, the mark for a blind comparison, and its result."""
     from openpilot.whiskers import blind_test, drive_summary
@@ -1042,6 +1077,8 @@ def main(out: Path, map_file: Path, part: str) -> list[str]:
     check_stop_ahead("", ("stopSign", "signal", "yield", "railroad"))
     check_stop_ahead("_metric", ("stopSign",), metric=True)
     check_stop_ahead("_warning", ("stopSign",), warn=True)
+    check_known_road()
+    check_known_road("_metric", metric=True)
     check_car_info(params, layout._layouts[MainState.ONROAD], shot, selfdrive)
     layout._sidebar.set_visible(True)
     ui_state.update_params()

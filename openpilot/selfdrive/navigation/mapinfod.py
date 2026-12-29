@@ -8,7 +8,7 @@ place, a good GPS fix, or a road under the car that goes its way. Information on
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +27,7 @@ from openpilot.whiskers import features
 
 RATE = 1.0
 LOOKS = 10                  # at the car's speed for each of these, so that a short stop isn't missed
+MEMORY_STALE = 3.0          # s; roadmemd sends once a second
 RESCAN_SECONDS = 30.0       # to notice a file copied over, or driving out of one into another
 MAX_POSITION_ERROR = 20.0   # meters
 TYPICAL_POSITION_ERROR = 5.0
@@ -51,6 +52,7 @@ class Ahead:
   source: str
   reach: float = 0.0
   line: tuple | None = None  # the way ahead: (longitude, latitude) points, and how far from the car each is
+  usual: list = field(default_factory=list)  # stops from road memory
 
 
 class RouteAhead:
@@ -208,6 +210,25 @@ class MapInfo:
     self.previous = None
 
 
+def with_learned(ahead: Ahead | None, sm, drives: bool = False) -> Ahead | None:
+  """Adds the places where every drive so far has stopped, from roadmemd, as stop signs that the car has seen itself. With a map or without one.
+  What the map says stays as it is: that no drive stopped at a sign is told in whiskersRoadMemory, and changes nothing.
+  The planner brakes for what is in stops, so they are only there if the driver wants that (drives)."""
+  age = time.monotonic() - sm.recv_time['whiskersRoadMemory']
+  if not sm.valid['whiskersRoadMemory'] or not sm.seen['whiskersRoadMemory'] or age > MEMORY_STALE:
+    return ahead
+  source = latest_gps_source(sm)
+  gone = age * max(float(sm[source].speed), 0.0) if source is not None else 0.0
+  lights = [s.distance for s in ahead.stops if s.kind == md.SIGNAL] if ahead is not None else []
+  learned = [road_ahead.Stop(float(s.distance) - gone, md.STOP, True, md.LEARNED) for s in sm['whiskersRoadMemory'].stops
+             if s.sure and np.isfinite(s.distance) and all(abs(s.distance - gone - light) > road_ahead.MERGE for light in lights)]
+  if not learned:
+    return ahead
+  if ahead is None:
+    ahead = Ahead(0.0, 0.0, 0.0, [], [], False, "", "learned")
+  return replace(ahead, usual=learned[:road_ahead.MAX_STOPS], stops=road_ahead.merge([*ahead.stops, *learned]) if drives else ahead.stops)
+
+
 def message(ahead: Ahead | None):
   msg = messaging.new_message('whiskersMapInfo', valid=ahead is not None)
   if ahead is None:
@@ -215,8 +236,8 @@ def message(ahead: Ahead | None):
   info = msg.whiskersMapInfo
   # float(): capnp doesn't take NumPy's numbers
   info.speedLimit, info.nextSpeedLimit, info.nextSpeedLimitDistance = float(ahead.speed_limit), float(ahead.next_limit), float(ahead.next_distance)
-  info.stops = [{'distance': float(s.distance), 'kind': md.KINDS[s.kind], 'facesUs': bool(s.faces_us), 'basis': md.BASES[s.basis],
-                 'roadEnds': bool(s.road_ends)} for s in ahead.stops]
+  info.stops, info.usualStops = ([{'distance': float(s.distance), 'kind': md.KINDS[s.kind], 'facesUs': bool(s.faces_us), 'basis': md.BASES[s.basis],
+                                   'roadEnds': bool(s.road_ends)} for s in stops] for stops in (ahead.stops, ahead.usual))
   info.curves = [{'start': float(c.start), 'end': float(c.end), 'radius': float(c.radius), 'heading': float(c.heading),
                   'advisorySpeed': float(c.advisory)} for c in ahead.curves]
   info.onRoute, info.roadName, info.source, info.reach = ahead.on_route, ahead.road_name, ahead.source, float(ahead.reach)
@@ -224,11 +245,12 @@ def message(ahead: Ahead | None):
 
 
 def main():
-  sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute'])
+  sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute', 'whiskersRoadMemory'])
   car = messaging.SubMaster(['carState', 'radarState'])
   pm = messaging.PubMaster(['whiskersMapInfo'])
   mapinfo, rk = MapInfo(), Ratekeeper(RATE * LOOKS)
   known = KnownStops(media_dir().parent / "whiskers" / FILE) if features.on(Params(), "WhiskersLearnStops") else None
+  drives = features.on(Params(), "WhiskersLearnedStops")
   while True:
     car.update(0)
     if known is not None and car.updated['carState'] and car.valid['carState']:
@@ -242,6 +264,7 @@ def main():
       ahead = mapinfo.update(sm)
       if ahead is not None and known is not None:
         ahead = replace(ahead, stops=known.tell(ahead.stops, ahead.line))
+      ahead = with_learned(ahead, sm, drives)
     except Exception:  # a damaged file: say nothing, and try again with a fresh look
       cloudlog.exception("mapinfod.failed")
       mapinfo.close()

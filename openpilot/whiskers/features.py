@@ -98,6 +98,15 @@ FEATURES: tuple[Feature, ...] = (
     "Steers a little toward the middle of the lane when the driving model gets close to a line or cuts a curve. It only acts on lines that the camera " +
     "sees clearly, and it is weaker than your hand. In turns at junctions there are no lines to go by: there you still have to watch the corner."),
     default=True, next_drive=True),
+  Feature("WhiskersLearnedCurves", Place.DRIVING, tr_noop("Slow Down for Curves It Knows"), tr_noop(
+    "Slows down gently before a curve on a road that this car has driven at least three times, before the camera sees it and without a route. It goes by how " +
+    "people took the curve, if they did. Needs Learn the Roads You Drive."), next_drive=True),
+  Feature("WhiskersLearnedStops", Place.DRIVING, tr_noop("Stop Where You Always Stop"), tr_noop(
+    "Stops evenly at a line where every drive so far has stopped, five times or three with a stop sign on the map, also if the camera doesn't see why. Never " +
+    "at traffic lights. The gas pedal drives on. Needs Learn the Roads You Drive."), next_drive=True),
+  Feature("WhiskersLearnedMargin", Place.DRIVING, tr_noop("More Room Where It Cut a Curve"), tr_noop(
+    "Stay Between the Lines keeps a little farther from the inner line in curves where WhiskersPilot came too close to it on earlier drives. Needs Learn " +
+    "the Roads You Drive."), next_drive=True),
   Feature("WhiskersUnansweredStop", Place.DRIVING, tr_noop("Stop if Nobody Answers"), tr_noop(
     "If nobody touches the wheel, a pedal or a button for several seconds while \"Are You There?\" or the steering limit warning asks you to take over, " +
     "WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. " +
@@ -168,6 +177,9 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersSlowingReason", Place.SCREEN, tr_noop("Why It Slows Down"), tr_noop(
     "Says below your speed what WhiskersPilot slows down for: a curve, a stop sign, the car ahead. It says nothing when the driving model brakes by " +
     "itself, which doesn't tell why."), default=True),
+  Feature("WhiskersKnownRoad", Place.SCREEN, tr_noop("Known Road"), tr_noop(
+    "On a road that this car remembers, a small sign says how often it was driven, and what comes next: a usual stop, a tight curve or rough road. Needs " +
+    "Learn the Roads You Drive."), default=True),
   Feature("WhiskersSteeringBar", Place.SCREEN, tr_noop("Steering Effort"), tr_noop(
     "A bar at the bottom shows how much of the car's steering WhiskersPilot is using. When it is full, be ready to steer."), default=True),
   Feature("WhiskersStoppedTimer", Place.SCREEN, tr_noop("Time at a Stop"), tr_noop(
@@ -204,6 +216,9 @@ FEATURES: tuple[Feature, ...] = (
     "state's public feed.")),
   Feature("WhiskersUsualRoutes", Place.NAVIGATION, tr_noop("Prefer Roads You Really Take"), tr_noop(
     "Uses your own recorded way to a place you often drive to, instead of the router's. The routes stay on your devices.")),
+  Feature("WhiskersRoadMemory", Place.NAVIGATION, tr_noop("Learn the Roads You Drive"), tr_noop(
+    "Remembers every road this car drives: where it stops, how it takes the curves, rough spots, and where WhiskersPilot was slow or cut a corner. It gets " +
+    "better with each drive and needs no destination. The stop warning then knows your usual stops too. It stays on this device, without names or times.")),
   Feature("WhiskersBypassLanes", Place.NAVIGATION, tr_noop("Use Bypass Lanes at Intersections"), tr_noop(
     "Where a short road cuts the corner next to an intersection, the route takes it instead of going through the middle. Routers sometimes leave these " +
     "out. It needs a map details file, and the router has to agree that the way is no longer."), default=True),

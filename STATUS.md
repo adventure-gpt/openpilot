@@ -37,6 +37,19 @@ the start screen, chimes, pipeline and cloud archive. **It has not driven yet.**
 
 **Next:** the 0.6 s that the 3X's position is old ([APPROACH.md](docs/whiskerspilot/APPROACH.md#the-map)), pushes before bends, and what the second day shows.
 
+## New on 2026-12-29, the memory of roads (off by default, not on the 3X)
+
+The car can remember the roads it drives, without a destination: usual stops and their lines, curves and how people took them, speeds, the place in the lane, rough
+spots, and where WhiskersPilot was slow or cut a curve. [ROAD-MEMORY.md](docs/whiskerspilot/ROAD-MEMORY.md) has the numbers. Learning is off by default, and so are the
+three settings that let it drive: slower before a known curve, a stop where every drive stopped, more room in curves that were cut.
+
+- What was seen and what the map says are kept apart. It never guesses who drives; on the PC a driver can be made private.
+- Tried with ten real recordings (85 km) and with one real drive repeated by calculation. **Nothing real counts as learned yet:** it wants two days, and all roads driven
+  twice were driven on one.
+- All of WhiskersPilot's tests pass, and in the simulator it slowed for a curve and stopped at a line that only this memory knew. In the process replay its settings, all off,
+  change nothing: the two known differences from upstream, the lane guard and the Mazda's planner, are line for line those of a build without this branch.
+- **It has not run on the 3X or in the car.** The branch contains `whiskerspilot-maps` and `whiskerspilot-latfix`, and an earlier state of `whiskerspilot-longfix`.
+
 ## Links and video formats in WhiskersCloud, 2026-12-29 (live since 07:35 UTC, `233bad938`)
 
 [SHARE.md](docs/whiskerspilot/SHARE.md): a link to a part of a drive from the cloud or the archive, with a timeline editor for the part, the cameras, the arrangement and

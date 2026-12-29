@@ -24,7 +24,8 @@ OFF = {"WhiskersMapCurves", "WhiskersFactoryCameraLead", "WhiskersRadarLead", "W
        "WhiskersUnansweredStop", "WhiskersDashDistance",
        "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersTailnetPage",
        "WhiskersRoadConditions", "WhiskersUsualRoutes", "WhiskersFastGps", "WhiskersVoiceCommands",
-       "WhiskersBookmarkNotes", "WhiskersSignalPause", "WhiskersSideView"}
+       "WhiskersBookmarkNotes", "WhiskersSignalPause", "WhiskersSideView",
+       "WhiskersRoadMemory", "WhiskersLearnedCurves", "WhiskersLearnedStops", "WhiskersLearnedMargin"}
 
 
 class TestList(OpenpilotTestCase):

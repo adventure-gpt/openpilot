@@ -7,11 +7,15 @@ from __future__ import annotations
 from openpilot.common.params import Params
 from openpilot.whiskers import features
 
-NOT_NEEDED_TO_DRIVE = frozenset({"researchd", "mapinfod", "voiced", "listend", "roadinfod", "cloudd"})
+NOT_NEEDED_TO_DRIVE = frozenset({"researchd", "mapinfod", "voiced", "listend", "roadinfod", "cloudd", "roadmemd"})
 
 
 def map_info(started: bool, params: Params, CP) -> bool:
   return started and features.on(params, "WhiskersMapInfo")
+
+
+def road_memory(started: bool, params: Params, CP) -> bool:
+  return started and features.on(params, "WhiskersRoadMemory")
 
 
 def voice(started: bool, params: Params, CP) -> bool:

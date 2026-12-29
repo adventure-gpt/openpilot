@@ -351,7 +351,12 @@ thing per drive, or nobody can tell what did it.
 7. **Trust a Car Two Sensors See**, once the radar reports objects or the setting before this one has proven itself. First run
    `witness_check.py` on two hours of drives: it says when the setting would have acted, without turning it on. Note every slowdown that had no reason.
 8. **Early Slowdown for Stopped Cars**, only once the radar is known to report objects. Note every slowdown that had no reason.
-9. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
+9. **Learn the Roads You Drive** ([ROAD-MEMORY.md](ROAD-MEMORY.md)). Turn it on and drive one way, the same direction, on three different days.
+   - [ ] From the second drive the small sign says "2 drives", and from the third the next curve fits the road. It is silent on a road that you never drove.
+   - [ ] "You Always Stop Here" comes only where you do, and never for a traffic light.
+   - [ ] Then one at a time, foot over the brake, with nobody close behind: **Slow Down for Curves It Knows**, **Stop Where You Always Stop**, **More Room Where It Cut a Curve**.
+         Note where the car stands: it should be before the line, by less than a car's length. A touch of the gas has to end the stop.
+10. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
 
 **Work the Car's Own Cruise Control** has a [parked check](PANDA-OPTIONS.md#the-parked-check) of its own, before its first curve. **Keep Steering After
 Braking** can't be turned on yet: it waits until there are ten ordinary drives.

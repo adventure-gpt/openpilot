@@ -24,8 +24,9 @@ files = ["*"]
 [pipeline]
 proves = "the pipeline: signals, facts, learning, archive, gates, and that the page about agents hides secrets, lets nobody in unasked, and starts again"
 where = "pc"
-command = "{uv} --with cryptography python -W ignore -m unittest openpilot.whiskers.tests.test_pipeline openpilot.whiskers.tests.test_ops openpilot.whiskers.tests.test_ops_public openpilot.whiskers.tests.test_ops_keeper"
-files = ["openpilot/tools/whiskers/pipeline/*", "openpilot/whiskers/tests/test_pipeline.py", "openpilot/whiskers/tests/test_ops*.py", "openpilot/tools/whiskers/cloud/account.py", "openpilot/cereal/*"]
+command = "{uv} --with cryptography python -W ignore -m unittest openpilot.whiskers.tests.test_pipeline openpilot.whiskers.tests.test_ops openpilot.whiskers.tests.test_ops_public openpilot.whiskers.tests.test_ops_keeper openpilot.whiskers.tests.test_road_memory"
+files = ["openpilot/tools/whiskers/pipeline/*", "openpilot/whiskers/tests/test_pipeline.py", "openpilot/whiskers/tests/test_ops*.py", "openpilot/tools/whiskers/cloud/account.py", "openpilot/cereal/*",
+         "openpilot/whiskers/road_memory.py", "openpilot/whiskers/tests/test_road_memory.py"]
 
 [dream]
 proves = "Dream Drive: moments, scores, tickets, trials, the page, and that nothing gets to the car without a person"

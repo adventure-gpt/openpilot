@@ -43,6 +43,11 @@ class Zones:
     return rl.Rectangle(self.picture.x + self.picture.width - 60 - 200, self.picture.y + 273, 200, 200)
 
   @property
+  def known_road(self) -> rl.Rectangle:
+    """Below the next stop: how often this road was driven, and what comes."""
+    return rl.Rectangle(self.picture.x + self.picture.width - 60 - 320, self.picture.y + 489, 320, 128)
+
+  @property
   def blind_spots(self) -> tuple[rl.Rectangle, rl.Rectangle]:
     """The left and the right edge, between the corners' curves."""
     width, top = 50, self.picture.y + 120
@@ -97,6 +102,7 @@ class Overlays:
   def __init__(self, view):
     from openpilot.selfdrive.ui.whiskers.overlays.blind_spot import BlindSpotMarks
     from openpilot.selfdrive.ui.whiskers.overlays.car_info import CarInfo
+    from openpilot.selfdrive.ui.whiskers.overlays.known_road import KnownRoad
     from openpilot.selfdrive.ui.whiskers.overlays.lead_marker import LeadMarker
     from openpilot.selfdrive.ui.whiskers.overlays.side_view import SideView
     from openpilot.selfdrive.ui.whiskers.overlays.signal_pause import SignalPauseBadge
@@ -110,7 +116,7 @@ class Overlays:
     self._frame = 0
     self.overlays: list[Overlay] = [kind(view) for kind in (VoiceAnswer,
                                                              SideView, SteeringBar, BlindSpotMarks, LeadMarker, SpeedLimitSign, CarInfo, StopAheadSign,
-                                                              StoppedTimer, SlowingReason)]
+                                                              KnownRoad, StoppedTimer, SlowingReason)]
     self.failed: list[str] = []
     self.signal_pause = SignalPauseBadge(view)
     self.overlays.append(self.signal_pause)

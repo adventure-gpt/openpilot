@@ -29,7 +29,7 @@ def next_stop(info, age: float, v_ego: float) -> tuple[str, float] | None:
   if age > STALE_SECONDS:
     return None
   reach = min(max(v_ego * SHOW_SECONDS, SHOW_DISTANCE[0]), SHOW_DISTANCE[1])
-  ahead = [(str(s.kind), s.distance - v_ego * age) for s in info.stops if s.facesUs and math.isfinite(s.distance)]
+  ahead = [(str(s.kind), s.distance - v_ego * age) for s in (*info.stops, *info.usualStops) if s.facesUs and math.isfinite(s.distance)]
   return min(((kind, d) for kind, d in ahead if -PAST < d <= reach), key=lambda stop: stop[1], default=None)
 
 

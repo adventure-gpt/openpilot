@@ -22,6 +22,7 @@ LIMITS = {
   "openpilot.whiskers.voiced": 100,
   "openpilot.whiskers.listend": 100,
   "openpilot.whiskers.roadinfod": 100,
+  "openpilot.whiskers.roadmemd": 120,
   "openpilot.selfdrive.navigation.navd": 110,
   "openpilot.selfdrive.navigation.mapsd": 150,
   "openpilot.selfdrive.navigation.mapinfod": 120,
