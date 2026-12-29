@@ -1,7 +1,7 @@
 """Roads that cut the corner at an intersection (WhiskersPilot, the WhiskersBypassLanes setting).
 
-Next to many intersections a short link road, with a triangle of grass in between, takes one of the turns. It is on the map, but routers charge
-for using a link, and so both Mapbox and Valhalla often send the route through the middle, where hardly anybody who turns there drives. The
+Next to some intersections a short link road, with a triangle of grass in between, takes one of the turns. It is on the map, but routers charge
+for using a link, and so Mapbox and Valhalla can send the route through the middle, where hardly anybody who turns there drives. The
 picture of the route and the next maneuver, which the route model follows, then show a turn that the road doesn't have.
 
 find() looks in the map details file for a link from the road before a turn to the road after it that is shorter than the way through the middle.

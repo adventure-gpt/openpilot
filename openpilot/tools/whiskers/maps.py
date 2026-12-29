@@ -120,7 +120,9 @@ def verify(path: Path, center: tuple[float, float]) -> None:
 
 
 def valhalla(program: str, *arguments) -> None:
-  subprocess.run([sys.executable, "-m", "valhalla", program, *map(str, arguments)], check=True, stdout=subprocess.DEVNULL)
+  """Not with `python -m valhalla`: that only finds its programs when the venv's folder is in PATH."""
+  import valhalla as package
+  subprocess.run([str(Path(package.__file__).parent / "bin" / program), *map(str, arguments)], check=True, stdout=subprocess.DEVNULL)
 
 
 def build_tiles(extracts: list[Path], work: Path, jobs: int) -> tuple[Path, tuple[float, float, float, float]]:

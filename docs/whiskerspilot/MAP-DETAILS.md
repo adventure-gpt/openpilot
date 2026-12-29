@@ -14,12 +14,12 @@ python openpilot/tools/whiskers/map_details.py california-latest.osm.pbf --out h
 python openpilot/tools/whiskers/maps.py install home.details.sqlite --host <3X address>
 ```
 
-`--center <latitude>,<longitude> --radius-km 150` or `--bbox west,south,east,north` keep only a part. Several files can be on the device; the newest one that
+Several neighboring states go into one file by naming them all. `--center <latitude>,<longitude> --radius-km 150` or `--bbox west,south,east,north` keep only a part. Several files can be on the device; the newest one that
 covers where the car is gets used. A map without a details file works as before and simply gives no details.
 
 **Size and time.** A 4 km² piece of a dense US downtown (public data, 10.7 MB of OpenStreetMap XML, 398 KB as `.pbf`): 0.28 MB, 1,659 pieces of road, 428
-stops and signals, 3,115 addresses, built in 3 s on the desktop. A whole state has not been built; from those numbers expect some hundreds of megabytes for a
-large one, and the PC needs a few GB of memory while building it.
+stops and signals, 3,115 addresses, built in 3 s on the desktop. Six smaller states in one file: 483 MB, see
+[OFFLINE-MAPS.md](OFFLINE-MAPS.md) for the time and memory it takes.
 
 ## What the 3X does with it
 
@@ -48,19 +48,18 @@ are missing. A missing sign on the map means nothing.
 Setting **Search Without a Connection** (`WhiskersOfflineSearch`, on). When there is no connection, or no online service finds anything, search looks through
 the addresses of the details files. It forgives abbreviations, a missing "Street", city or state, and a small typing mistake, and says so when only the closest
 house number on the street is there. It finds addresses only, no businesses, and OpenStreetMap lacks many US houses. Choosing a result still needs a route:
-without a connection there are directions only if your own route server can be reached.
+without a connection that takes the router on the device, see [OFFLINE-MAPS.md](OFFLINE-MAPS.md).
 
 ## Routes without Mapbox
 
 The free OpenStreetMap router (Valhalla) is used when no Mapbox token is set, and when Mapbox fails. Mapbox stays the first choice while a token is set, for its
-live traffic. Settings, Whiskers, Navigation, **Route Server** takes the address of your own server; if it fails, **Auto** goes on to the public one. **Route
-Provider: Valhalla** asks only your server.
+live traffic. Settings, Whiskers, Navigation, **Route Server** takes the address of your own server; if it fails, **Auto** goes on to the router on the 3X and the
+public one. **Route Provider: Valhalla** asks only your server and the 3X.
 
 ### Your own Valhalla server (ARM Ubuntu)
 
-Not run here: check the steps against Valhalla's own documentation. A tile build for a large US state took 143 s and 797 MB of memory on the desktop.
-
-With Docker ([Valhalla's images](https://github.com/valhalla/valhalla/tree/master/docker); check that the tag you pull has `arm64`):
+[OFFLINE-MAPS.md](OFFLINE-MAPS.md#a-server-of-your-own-instead) has the steps without Docker, which were run. With Docker, which was not
+([Valhalla's images](https://github.com/valhalla/valhalla/tree/master/docker); check that the tag you pull has `arm64`):
 
 ```
 mkdir -p ~/valhalla && cd ~/valhalla
@@ -68,9 +67,6 @@ curl -LO https://download.geofabrik.de/north-america/us/california-latest.osm.pb
 docker run -dt --name valhalla --restart unless-stopped -p <private address>:8002:8002 -v $PWD:/custom_files ghcr.io/valhalla/valhalla-scripted:latest
 docker logs -f valhalla   # the first start builds the tiles
 ```
-
-Or without Docker, with the [pyvalhalla](https://pypi.org/project/pyvalhalla/) package (Python 3.12, `linux-aarch64` wheels): `pip install pyvalhalla`,
-`python -m valhalla --help` to see the programs, then `valhalla_build_config`, `valhalla_build_tiles` and `valhalla_service`.
 
 Bind it to a private address, such as the server's Tailscale one, not to a public one: the server has no password, and requests carry where you are and where
 you go. Then set **Route Server** to `http://<that address>:8002`.

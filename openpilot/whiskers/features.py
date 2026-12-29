@@ -156,7 +156,7 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersUsualRoutes", Place.NAVIGATION, tr_noop("Prefer Roads You Really Take"), tr_noop(
     "Uses your own recorded way to a place you often drive to, instead of the router's. The routes stay on your devices.")),
   Feature("WhiskersBypassLanes", Place.NAVIGATION, tr_noop("Use Bypass Lanes at Intersections"), tr_noop(
-    "Where a short road cuts the corner next to an intersection, the route takes it instead of going through the middle. Routers often leave these " +
+    "Where a short road cuts the corner next to an intersection, the route takes it instead of going through the middle. Routers sometimes leave these " +
     "out. It needs a map details file, and the router has to agree that the way is no longer."), default=True),
   Feature("WhiskersLiveTraffic", Place.NAVIGATION, tr_noop("Live Traffic"), tr_noop(
     "Asks Mapbox every few minutes how long the rest of the way takes in today's traffic, which sends it your position. Reroute also takes a way that " +
