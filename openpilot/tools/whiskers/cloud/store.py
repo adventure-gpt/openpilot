@@ -11,6 +11,8 @@ Only the standard library, and Python 3.8: this is what the server box has.
   settings/<milliseconds>.json    the newest backups of the device's settings
   device.json                     what the device last said about itself
   pc.json, encoder.json           what keep_sync.py on the PC and encode.py last said
+  desktop.json                    where the archive on the PC is, and its token (desktop.py)
+  archive-known.json, -names.json what was in that archive the last time, and what its drives are called here
   gone.json                       drives that were deleted or pruned here, so that they aren't sent again
   events.jsonl                    what happened here: arrived, cleaned up, deleted, saved on the PC
   backups/state-<day>.tar.gz      the account and what is known about the drives, without tokens and videos
@@ -693,7 +695,7 @@ class Store:
     target = folder / time.strftime("state-%Y%m%d.tar.gz", time.gmtime(now()))
     new = target.with_name("." + target.name)
     with tarfile.open(new, "w:gz") as tar:
-      for name in ("account.json", "gone.json", "device.json", "events.jsonl"):
+      for name in ("account.json", "gone.json", "device.json", "events.jsonl", "archive-names.json"):
         if (self.root / name).is_file():
           tar.add(self.root / name, name)
       for path in sorted(self.settings.glob("*.json")):

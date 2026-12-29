@@ -24,11 +24,12 @@ const mime = (header, sound) => 'video/mp4; codecs="' + [header.codec, sound].fi
 
 // one camera: a video element, and what feeds it
 class Feed {
-  constructor(drive, view, say) {
+  constructor(drive, view, say, root) {
     this.drive = drive;
+    this.root = root;  // nothing, or /archive for what is on the PC
     this.view = view;
     this.say = say;  // (feed, "ready", "busy", "calm", "failed", "gone" or "changed", why)
-    this.base = "/play/" + drive + "/";
+    this.base = root + "/play/" + drive + "/";
     this.video = el("video", {playsinline: "", preload: "auto", tabindex: "-1", disableremoteplayback: APPLE ? null : ""});
     this.video.muted = true;
     this.minutes = [];
@@ -66,10 +67,13 @@ class Feed {
 
   get position() { return this.wanted ?? this.outside(this.video.currentTime); }
 
-  async manifest(quality) {
-    const {ok, status, answer} = await reach(this.base + this.view + "/" + quality + ".json");
-    if (!ok) throw Object.assign(new Error("The server said " + status + "."), {status});
-    return answer;
+  manifest(quality, still, say) {
+    const mine = this.turn;
+    return patiently(async () => {
+      const {ok, status, answer} = await reach(this.base + this.view + "/" + quality + ".json");
+      if (!ok) throw refusal(status, answer);
+      return answer;
+    }, still || (() => mine === this.turn), say || ((text) => { if (mine === this.turn) this.say(this, "busy", text); }));
   }
 
   // quality: auto, sd, hd or original. small: the picture is so small that more than "sd" can't be seen
@@ -118,7 +122,7 @@ class Feed {
 
   whole(name) {
     this.settle();
-    this.video.src = "/save/" + this.drive + ".mp4?view=" + this.view + "&quality=" + name;
+    this.video.src = this.root + "/save/" + this.drive + ".mp4?view=" + this.view + "&quality=" + name;
   }
 
   engine() {
@@ -216,7 +220,7 @@ class Feed {
         if (error.name !== "AbortError" || until(place()) - place() < 1) failures++;
         if (failures > 2 && until(place()) - place() < 0.5) {
           this.stuck = true;
-          this.say(this, "busy", "Waiting for the connection");
+          this.say(this, "busy", this.root ? "Waiting for your PC" : "Waiting for the connection");
         }
         next = Math.min(8000, 300 * 2 ** failures);
       } finally {
@@ -302,7 +306,7 @@ function player(d) {
   looks.views = looks.views.filter((v) => cameras.includes(v));
   if (!looks.views.length) looks.views = cameras.slice(0, 1);
   const feeds = new Map(), tiles = new Map();
-  let lead = null, position = 0, dragging = false, rows = [], rate = 1, story = null, wants = false, lock = null, follower = null, told = -1, retold = 0;
+  let lead = null, position = 0, dragging = false, rows = [], rate = 1, story = null, wants = false, lock = null, follower = null, told = -1, retold = 0, left = false;
 
   const tool = (name, label, act) => el("button", {class: "tool", "aria-label": label, title: label, onclick: act}, icon(name));
   const screen = el("div", {class: "screen"});
@@ -343,6 +347,7 @@ function player(d) {
 
   function reason(view) {
     const files = Object.keys(d.files), name = FULL[view];
+    if (d.base) return files.some((f) => f.includes(name)) ? "only the original is in the archive, and this browser can't play that" : d.lacks || d.copying ? "not copied to the archive yet" : "not in the archive";
     if (files.some((f) => f.includes(name))) return "its copy is still being made";
     if (d.stripped && !files.some((f) => f.includes(name))) return "not here anymore: its room was needed";
     return files.some((f) => f.includes("camera.hevc")) ? "not recorded, or not sent yet" : "not sent by the 3X";
@@ -376,10 +381,10 @@ function player(d) {
 
   function tileOf(view) {
     if (!tiles.has(view)) {
-      const feed = new Feed(d.drive, view, heard), missing = el("span", {class: "missing", hidden: ""});
+      const feed = new Feed(d.drive, view, heard, d.base), missing = el("span", {class: "missing", hidden: ""});
       feeds.set(view, feed);
       const v = feed.video;
-      v.poster = view === "road" ? "/thumb/" + d.drive + ".jpg" : "";
+      v.poster = view === "road" ? d.base + "/thumb/" + d.drive + ".jpg" : "";
       v.defaultPlaybackRate = rate;
       for (const event of ["play", "pause", "ended"]) v.addEventListener(event, () => { if (feed === lead) playing(event); });
       v.addEventListener("timeupdate", () => { if (feed === lead && !dragging && !v.seeking && v.readyState > 1 && feed.wanted === null) place(feed.position); });
@@ -505,7 +510,7 @@ function player(d) {
       if (feed === lead || !feed.minutes.length) continue;
       const here_ = feed.inside(s, true) !== null;
       missing.hidden = here_;
-      if (!here_) missing.textContent = VIEWS[view] + ": " + (d.files[Math.floor(s / 60) + "/" + FULL[view]] ? "the copy of this minute is still being made" : reason(view));
+      if (!here_) missing.textContent = VIEWS[view] + ": " + (!d.base && d.files[Math.floor(s / 60) + "/" + FULL[view]] ? "the copy of this minute is still being made" : reason(view));
       feed.follow(s, on, rate);
     }
   }
@@ -623,7 +628,7 @@ function player(d) {
     label.textContent = clock(near ? near.at : s) + (near ? "  " + kindName(near.kind) : "");
     preview.hidden = !there_;
     if (there_) {
-      preview.style.backgroundImage = 'url("/strip/' + d.drive + "/" + minute + '.jpg")';
+      preview.style.backgroundImage = 'url("' + d.base + "/strip/" + d.drive + "/" + minute + '.jpg")';
       preview.style.backgroundPosition = -160 * Math.min(11, Math.floor((s - minute * 60) / 5)) + "px 0";
     }
     bubble.hidden = false;
@@ -666,20 +671,29 @@ function player(d) {
       el("option", {value: s, selected: s === 30 ? "" : null}, name)));
     const size = el("select", {id: "clip-quality"}, [["sd", "Small"], best.hd ? ["hd", "HD"] : null, best.original ? ["original", "Original (HEVC)"] : null].filter(Boolean).map(([key, name]) =>
       el("option", {value: key, selected: key === "hd" ? "" : null}, name)));
-    const save = el("a", {class: "button main", download: ""}, icon("down"), "Save"), at = position, note = el("p", {class: "soft"});
+    const save = el("a", {class: "button main", download: ""}, icon("down"), "Save"), at = position, note = el("p", {class: "soft"}), feed = lead;
+    let asked = 0;
     const update = () => {
       const s = Number(length.value), from = Math.max(0, at - s / 2), to = Math.min(total, from + s);
       note.textContent = VIEWS[lead.view] + " camera, " + (s ? "from " + clock(from) + " to " + clock(to) : "all " + clock(total)) + ", as an MP4 with sound.";
-      save.href = "/save/" + d.drive + ".mp4?download=1&view=" + lead.view + "&quality=" + size.value + (s ? "&from=" + from.toFixed(1) + "&to=" + to.toFixed(1) : "");
+      const mine = ++asked, address = d.base + "/save/" + d.drive + ".mp4?download=1&view=" + lead.view + "&quality=" + size.value + (s ? "&from=" + from.toFixed(1) + "&to=" + to.toFixed(1) : "");
+      if (!d.base) return save.setAttribute("href", address);
+      const words_ = note.textContent, still = () => mine === asked && dialog.isConnected;  // the PC may have to look through it first, and a download can't wait
+      save.removeAttribute("href");
+      feed.manifest(size.value, still, (text) => { if (still()) note.textContent = words_ + " " + text + "."; }).then((stream) => {
+        if (!still()) return;
+        note.textContent = words_ + " About " + bytes(stream.bitrate / 8 * (s || stream.seconds)) + ".";
+        save.setAttribute("href", address);
+      }).catch((error) => { if (still()) note.textContent = error.pc ? error.message : "The video needs a connection."; });
     };
     length.addEventListener("change", update);
     size.addEventListener("change", update);
     const dialog = el("dialog", {"aria-labelledby": "clip", onclick: (event) => { if (event.target === dialog) dialog.close(); }, onclose: () => dialog.remove()}, el("div", {class: "inside form"},
       el("h2", {id: "clip"}, "Save a video"), note, el("label", {for: "clip-length"}, "Around this moment"), length, el("label", {for: "clip-quality"}, "Quality"), size,
       el("div", {class: "actions"}, el("button", {onclick: () => dialog.close()}, "Cancel"), save)));
-    save.addEventListener("click", () => setTimeout(() => dialog.close(), 200));
-    update();
+    save.addEventListener("click", () => { if (save.hasAttribute("href")) setTimeout(() => dialog.close(), 200); });
     document.body.append(dialog);
+    update();
     dialog.showModal();
   }
   const save = el("button", {onclick: clip}, icon("down"), "Save video");
@@ -705,14 +719,14 @@ function player(d) {
     place(0);
     ground();
     requestAnimationFrame(() => { if (box.isConnected) lay(); });
-    get("/api/story/" + d.drive).then((answer) => {
+    patiently(() => get(d.base + "/api/story/" + d.drive), () => !left).then((answer) => {
       story = answer;
       for (const [from, to] of story.engaged) stretch(engaged, "engaged", from, to);
       box.dispatchEvent(new CustomEvent("story", {detail: story}));
       tell(position);
     }).catch(() => {});  // then without
     if ("mediaSession" in navigator && window.MediaMetadata) {
-      navigator.mediaSession.metadata = new MediaMetadata({title: d.title || dated(d.time), artist: "WhiskersCloud", artwork: [{src: "/thumb/" + d.drive + ".jpg", sizes: "526x330", type: "image/jpeg"}]});
+      navigator.mediaSession.metadata = new MediaMetadata({title: d.title || dated(d.time), artist: "WhiskersCloud", artwork: [{src: d.base + "/thumb/" + d.drive + ".jpg", sizes: "526x330", type: "image/jpeg"}]});
       for (const [action, act] of [["play", go], ["pause", () => { if (wants) toggle(); }], ["seekbackward", () => seek(position - 10, wants)], ["seekforward", () => seek(position + 10, wants)],
         ["seekto", (e) => seek(lead.outside(e.seekTime), wants)]]) try { navigator.mediaSession.setActionHandler(action, act); } catch (error) { /* this browser has fewer */ }
     }
@@ -736,6 +750,7 @@ function player(d) {
   }
   return {box: cameras.length ? box : el("div", {class: "stage"}, el("p", {class: "without"}, "No video of this drive here")), save: cameras.length ? save : null, marks: rows, keys, feeds,
     stop: () => {
+      left = true;
       if (follower) clearInterval(follower);
       window.removeEventListener("online", reached);
       document.removeEventListener("visibilitychange", seen);

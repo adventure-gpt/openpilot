@@ -14,6 +14,7 @@ import base64
 import gzip
 import hashlib
 import hmac
+import http.client
 import ipaddress
 import json
 import os
@@ -32,12 +33,14 @@ from urllib.parse import parse_qs, unquote, urlsplit
 try:
   from openpilot.tools.whiskers.cloud import media, passkey
   from openpilot.tools.whiskers.cloud.account import FRESH, SESSION_LIFE, Account, Limiter
+  from openpilot.tools.whiskers.cloud.desktop import KINDS, PASSED, Desktop, path_of
   from openpilot.tools.whiskers.cloud.store import CHECK_EVERY, GB, Refused, Store, check_drive, now, read_json, tree_size
   from openpilot.tools.whiskers.cloud.story import Stories
 except ImportError:  # on the server, where this folder is all there is
   import media  # ty: ignore[import-not-found]
   import passkey  # ty: ignore[import-not-found]
   from account import FRESH, SESSION_LIFE, Account, Limiter  # ty: ignore[import-not-found]
+  from desktop import KINDS, PASSED, Desktop, path_of  # ty: ignore[import-not-found]
   from store import CHECK_EVERY, GB, Refused, Store, check_drive, now, read_json, tree_size  # ty: ignore[import-not-found]
   from story import Stories  # ty: ignore[import-not-found]
 
@@ -60,6 +63,7 @@ REPORT_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src da
 BODY_LIMIT = 8 * 1024 * 1024  # per request: a file comes in pieces
 FOR_EVER = "max-age=31536000, immutable"  # what has the file's size and place in its address
 STRIP = 12  # pictures of a minute, for looking for a place: one every five seconds
+GENTLY: int = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)  # on Windows, where the archive is
 
 
 def tailnet_address(value: str, allow_loopback: bool = False) -> str:
@@ -128,7 +132,7 @@ class Videos:
         gently = [*(["nice", "-n", "19"] if shutil.which("nice") else []), *(["ionice", "-c", "3"] if shutil.which("ionice") else [])]
       command = [*gently, self.ffmpeg, "-nostdin", "-v", "error", "-y", *args, str(new)]
       try:
-        subprocess.run(command, check=True, timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(command, check=True, timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=GENTLY)
         if not new.stat().st_size:
           raise OSError("ffmpeg made nothing")
         os.replace(new, target)
@@ -519,19 +523,16 @@ class Handler(BaseHTTPRequestHandler):
     store = self.app.store
     parts = path.strip("/").split("/")
     if method == "GET" and path == "/api/session":
-      return self.json({"public": False})
+      return self.json({"public": False, "archive": bool(self.app.desktop.config())})
+    if parts[0] == "archive":
+      return self.desktop_request(method, path[len("/archive"):], query)
     if method == "POST":
       # another website in the same browser could send the password or cookie along, but not this header
       if self.headers.get("X-Whiskers") != "1":
         raise Refused(403, "not from this viewer")
       if len(parts) == 4 and parts[:2] == ["api", "drives"] and parts[3] in ("keep", "delete", "restore", "about"):
         drive = check_drive(parts[2])
-        try:
-          body = json.loads(self.body(16384) or b"{}")
-          keep = bool(body.get("keep", True))
-          about = {name: " ".join(str(body[name]).split())[:limit] for name, limit in (("title", 80), ("note", 500)) if name in body}
-        except (ValueError, AttributeError, RecursionError) as e:
-          raise Refused(400, "not understood") from e
+        keep, about = self.said_about()
         if parts[3] == "restore":
           store.restore(drive)
           return self.json({})
@@ -541,6 +542,8 @@ class Handler(BaseHTTPRequestHandler):
           store.set_keep(drive, keep)
         elif parts[3] == "about":
           store.change(drive, **about)
+          if self.app.desktop.config():
+            self.app.desktop.name(drive, about)  # for when this server has given the drive up
         else:
           store.remove(drive, "deleted")
         return self.json({})
@@ -587,7 +590,7 @@ class Handler(BaseHTTPRequestHandler):
       report = read_json(files / "report.json", {})
       return self.json({**summary(store, drive), "durations": meta.get("durations", {}), "record": read_json(files / "record.json", {}),
                         "files": {rel: f["size"] for rel, f in meta.get("files", {}).items()}, "reportData": report,
-                        "views": self.app.media.views(drive)})
+                        "views": self.app.media.views(drive), "archived": drive in self.app.desktop.names()})
     if len(parts) >= 3 and parts[0] == "files":
       drive, rel = parts[1], "/".join(parts[2:])
       return self.send_file(store.file(drive, rel), "application/octet-stream", f"{drive}--{rel.replace('/', '--')}")
@@ -603,6 +606,100 @@ class Handler(BaseHTTPRequestHandler):
       return self.json(store.get_settings(parts[2]))
     raise Refused(404, "no such thing")
 
+  def said_about(self) -> tuple:
+    try:
+      body = json.loads(self.body(16384) or b"{}")
+      return bool(body.get("keep", True)), {name: " ".join(str(body[name]).split())[:limit] for name, limit in (("title", 80), ("note", 500)) if name in body}
+    except (ValueError, AttributeError, RecursionError) as e:
+      raise Refused(400, "not understood") from e
+
+  # *** the archive on the PC ***
+
+  def desktop_request(self, method: str, path: str, query: dict):
+    """/archive/... is what /... is for the drives here. A PC that can't answer is 424, with the reason in words, and never one of this server's errors."""
+    store, desk, parts = self.app.store, self.app.desktop, path.strip("/").split("/")
+    if method == "POST":
+      if self.headers.get("X-Whiskers") != "1":
+        raise Refused(403, "not from this viewer")
+      if len(parts) != 4 or parts[:2] != ["api", "drives"] or parts[3] != "about":
+        raise Refused(404, "the archive is only for reading")
+      drive, (_, about) = check_drive(parts[2]), self.said_about()
+      if drive not in desk.names():
+        raise Refused(404, "no such drive")
+      desk.name(drive, about)
+      if store.meta(drive):
+        store.change(drive, **about)
+      return self.json({})
+    if method != "GET":
+      raise Refused(405, "not here")
+    if path == "/api/drives":
+      found, titles = desk.drives(query.get("known") == "1"), desk.titles()
+      for line in found["drives"]:
+        self.as_known_here(line, titles)
+      found["drives"].sort(key=lambda d: (d.get("time") or d.get("added") or 0, d["drive"]), reverse=True)
+      return self.json({**found, "now": now()})
+    asked = path_of(path, query)
+    if parts[:2] == ["api", "drives"]:
+      found = desk.json(asked)
+      self.as_known_here(found, desk.titles())
+      return self.json(found)
+    if parts[0] == "thumb":
+      kept = store.cache / "archive" / parts[1]
+      if not kept.is_file():
+        with desk.open(asked) as answer:
+          if answer.status != 200:
+            raise Refused(404, "no picture")
+          body = answer.read(BODY_LIMIT)
+        kept.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        new = kept.with_name(f".{kept.name}.{threading.get_ident()}")
+        new.write_bytes(body)
+        os.replace(new, kept)
+      return self.send_file(kept, "image/jpeg", cache="max-age=86400")
+    self.pass_on(asked)
+
+  def as_known_here(self, line: dict, titles: dict):
+    """A drive of the archive, with its name and with what this server has of it."""
+    drive, meta = line["drive"], self.app.store.meta(line["drive"])
+    about = {name: (meta or titles.get(drive, {})).get(name) or "" for name in ("title", "note")}
+    line.update(about, cloud=bool(meta), lacks=self.app.desktop.lacks(line, meta.get("files", {})))
+    if meta:
+      line["time"] = meta.get("time") or line.get("time")
+      if about != {name: titles.get(drive, {}).get(name, "") for name in ("title", "note")}:
+        self.app.desktop.name(drive, about)
+
+  def pass_on(self, asked: str):
+    """What the PC answers, as it comes, with the range that the browser wants."""
+    sent = {"Range": self.headers["Range"]} if self.headers.get("Range") else {}
+    if "gzip" in self.headers.get("Accept-Encoding", ""):
+      sent["Accept-Encoding"] = "gzip"
+    with self.app.desktop.open(asked, self.command, sent) as answer:
+      if answer.status not in (200, 206, 416):
+        self.app.desktop.said(answer)  # raises what it says
+        raise Refused(424, "Your PC gave a strange answer.")
+      kind, length = answer.headers.get("Content-Type", ""), answer.headers.get("Content-Length", "")
+      if not length.isdigit():
+        raise Refused(424, "Your PC gave a strange answer.")
+      self.send_response(answer.status)
+      self.send_header("Content-Type", kind if kind in KINDS else "application/octet-stream")
+      for name in PASSED:
+        if answer.headers.get(name):
+          self.send_header(name, answer.headers[name])
+      self.security(REPORT_CSP if asked.startswith("/report/") else CSP)
+      self.end_headers()
+      left = 0 if self.command == "HEAD" else int(length)
+      try:
+        while True:
+          block = answer.read(1 << 16)
+          if not block:
+            break
+          self.wfile.write(block)
+          left -= len(block)
+      except (OSError, http.client.HTTPException):
+        left = 1
+      if left:  # the length was promised already: only a broken connection says that something is missing
+        self.close_connection = True
+
+  # *** how it is ***
 
   def storage(self) -> dict:
     """What fills the room."""
@@ -703,7 +800,8 @@ class PublicHandler(Handler):
     if method == "GET" and path == "/api/session":
       if session is None:
         return self.json({"public": True, "signedIn": False, "passkeys": passkey.AVAILABLE})
-      return self.json({"public": True, "signedIn": True, "name": account.load()["name"], "csrf": session["csrf"], "passkeys": passkey.AVAILABLE})
+      return self.json({"public": True, "signedIn": True, "name": account.load()["name"], "csrf": session["csrf"], "passkeys": passkey.AVAILABLE,
+                        "archive": bool(app.desktop.config())})
     if method == "POST" and path in ("/api/login", "/api/login/passkey/options", "/api/login/passkey"):
       return self.sign_in(path)
     if session is None:
@@ -796,6 +894,7 @@ class Server(ThreadingHTTPServer):
     self.store, self.tokens, self.videos = store, tokens, Videos(store)
     self.media = media.Media(store.root)
     self.stories = Stories(self.media)
+    self.desktop = Desktop(store.root)
     self.started, self.failures = now(), 0
     self.web_version = web_version()
     self.cookie = hmac.new(tokens["viewer"].encode(), b"cookie", hashlib.sha256).hexdigest()
@@ -812,7 +911,7 @@ class PublicServer(Server):
     super().__init__("127.0.0.1", port, store, tokens, PublicHandler)
     self.host, self.account, self.limiter = host.lower(), account, Limiter()
     if inside is not None:  # the same caches, and one ffmpeg for both doors
-      self.videos, self.media, self.stories = inside.videos, inside.media, inside.stories
+      self.videos, self.media, self.stories, self.desktop = inside.videos, inside.media, inside.stories, inside.desktop
     self.room = threading.BoundedSemaphore(PUBLIC_AT_ONCE)
 
   def process_request(self, request, client_address):

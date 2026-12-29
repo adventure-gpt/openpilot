@@ -91,6 +91,11 @@ button.busy { opacity: 0.7; }
 .bar button { background: #4a3b1b; color: inherit; }
 .bar.red { background: #35151f; color: #ffc4cc; }
 .bar.red button { background: #572331; }
+.bar.calm { margin-bottom: 16px; background: var(--panel); color: var(--soft); }
+.bar.calm b { color: var(--text); font-weight: 600; }
+.bar.calm button { background: var(--raised); }
+.away .picture img { opacity: 0.55; }
+.button.main:not([href]) { opacity: 0.5; cursor: default; }
 #toasts { position: fixed; z-index: 8; left: var(--side); right: var(--side); bottom: calc(var(--tabs) + var(--bottom) + 16px); display: grid; place-items: center; pointer-events: none; }
 .toast { max-width: 440px; padding: 12px 18px; border-radius: 13px; background: var(--text); color: var(--ink); font-weight: 550; }
 .nothing { display: grid; justify-items: center; gap: 12px; padding: 48px 0; text-align: center; }
@@ -146,6 +151,7 @@ dialog button.danger { background: #ff8494; color: #2a0710; }
 .tag { padding: 1px 8px; border-radius: 6px; background: var(--raised); color: var(--soft); font-size: 13px; font-style: normal; font-weight: 600; }
 .tag.red { background: #3d1622; color: #ffb3bd; }
 .tag.amber { background: #33280f; color: #ffd584; }
+.tag.cyan { background: #0c2f3c; color: #8be8f8; }
 @media (min-width: 760px) {
   .tools { grid-template-columns: minmax(200px, 340px) 1fr auto; align-items: center; }
   .chips { grid-column: auto; grid-row: auto; margin: 0; padding: 3px; }

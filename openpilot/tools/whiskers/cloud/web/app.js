@@ -49,7 +49,7 @@ const long = (s) => {
   const m = Math.round(s / 60);
   return s < 59.5 ? Math.round(s) + " sec" : m < 60 ? m + " min" : Math.floor(m / 60) + " h " + m % 60 + " min";
 };
-const bytes = (n) => n >= 1e9 ? (n / 1e9).toFixed(n % 1e9 ? 1 : 0) + " GB" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + " MB" : Math.ceil(n / 1e3) + " kB";
+const bytes = (n) => n >= 1e12 ? (n / 1e12).toFixed(1) + " TB" : n >= 1e9 ? (n / 1e9).toFixed(n % 1e9 ? 1 : 0) + " GB" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + " MB" : Math.ceil(n / 1e3) + " kB";
 const count = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
 const local = (t, how) => new Date(t * 1000).toLocaleString(undefined, how);
 const named = (d) => d.time ? dated(d.time) : d.added ? "Added " + dated(d.added) : "Unknown date";  // the 3X hadn't got the time yet
@@ -113,9 +113,26 @@ async function reach(path, options) {
   return result.status === 401 && session.public !== false ? signIn() : result;
 }
 
+// pc: the archive's PC can't answer, and why, in the server's words. preparing: it can in a moment
+const refusal = (status, answer) => Object.assign(new Error(answer.pc ? answer.error : status === 404 ? "That isn't here (anymore)." : "The server said " + status + "."),
+  {status, pc: answer.pc, preparing: answer.preparing, of: answer.of});
+
+// from the archive: the PC looks through a video before it can be played, and says how far it is
+async function patiently(ask_, still, say) {
+  for (;;) {
+    try {
+      return await ask_();
+    } catch (error) {
+      if (error.preparing === undefined || !still()) throw error;
+      say?.("Your PC is getting this ready: " + (error.of - error.preparing) + " of " + error.of);
+      await wait(700);
+    }
+  }
+}
+
 async function get(path) {
   const {ok, status, answer} = await reach(path);
-  if (!ok) throw new Error(status === 404 ? "That isn't here (anymore)." : "The server said " + status + ".");
+  if (!ok) throw refusal(status, answer);
   if (path !== "/api/session") {
     memory.set(path, {at: Date.now(), answer});
     remember(path, answer);
@@ -127,7 +144,7 @@ async function learnSession() {
   const answer = await get("/api/session");
   if (answer.public && !answer.signedIn) return signIn();
   session = answer;
-  remember("/api/session", {public: answer.public, name: answer.name, passkeys: answer.passkeys});  // not its secret
+  remember("/api/session", {public: answer.public, name: answer.name, passkeys: answer.passkeys, archive: answer.archive});  // not its secret
 }
 
 async function post(path, body) {
@@ -278,9 +295,12 @@ document.addEventListener("keydown", (event) => {
 // *** pages ***
 
 let here = {};  // the page that is open. refresh: ask the server again. redraw: a change of the line shows. leave: it goes. keys: what a key does there
-const looks = {text: "", only: "all", order: "newest", view: "cards"};  // of the drive list
+const looks = {view: "cards"};  // of the lists of drives
 try { if (localStorage.getItem("whiskers-view") === "list") looks.view = "list"; } catch (error) { /* then cards */ }
-let opened = null;  // the drive that was looked at last, to go on from there with the keyboard
+// where drives are: on this server, and in the archive on the PC, which has the same addresses below /archive. opened: the drive that was looked at last
+const CLOUD = {base: "", list: "/api/drives", page: "#/", drive: "#/drive/", title: "Drives", all: "All drives", looks: {text: "", only: "all", order: "newest"}, opened: null};
+const ARCHIVE = {base: "/archive", list: "/archive/api/drives", page: "#/archive", drive: "#/archive/", title: "Archive", all: "The whole archive",
+  looks: {text: "", only: "all", order: "newest"}, opened: null};
 const places = new Map();  // address -> how far it was scrolled
 
 const heading = (title, more, ...right) => el("div", {class: "heading"}, el("div", {}, el("h1", {}, title), more ? el("p", {class: "soft"}, more) : null), right);
@@ -293,21 +313,36 @@ function meter(part, label) {
   return el("div", {class: "meter", role: "img", "aria-label": label}, bar);
 }
 
+const asleep = () => el("img", {src: "/assets/asleep.webp", alt: "", width: 149, height: 160});
+
 function lost(message, offline) {
-  show(el("div", {class: "nothing"}, el("img", {src: "/assets/asleep.webp", alt: "", width: 149, height: 160}), el("h1", {}, offline ? "No connection" : message),
+  show(el("div", {class: "nothing"}, asleep(), el("h1", {}, offline ? "No connection" : message),
     offline ? el("p", {class: "soft"}, "There is no copy of this page on this device.") : null,
     el("div", {class: "actions"}, el("button", {class: "main", onclick: route}, "Try again"), el("a", {class: "button", href: "#/"}, "All drives"))));
 }
 
+// a drive of the archive while the PC is away: nothing is broken, it is only somewhere else
+async function away(error, name, alive) {
+  const list = memory.get(ARCHIVE.list) || await remembered(ARCHIVE.list), known = (list?.answer.drives || []).find((d) => d.drive === name);
+  if (!alive()) return;
+  show(el("div", {class: "nothing"}, asleep(), el("h1", {}, "Only on your PC"), el("p", {class: "soft"}, error.message + " This drive can be watched when it is back."),
+    el("div", {class: "actions"}, known?.cloud ? el("a", {class: "button main", href: CLOUD.drive + name}, "Watch the cloud's copy") : null,
+      el("button", {onclick: route}, "Try again"), el("a", {class: "button", href: ARCHIVE.page}, ARCHIVE.all))));
+}
+
 // what was loaded before at once, then what the server says now
-async function listed(alive, draw) {
-  const path = "/api/drives";
-  const old = memory.get(path) || await remembered(path);
+async function listed(alive, draw, from = CLOUD) {
+  const path = from.list;
+  let old = memory.get(path) || await remembered(path);
+  if (!old && from === ARCHIVE) {  // the server knows what the PC said the last time, and doesn't have to wait for it
+    const answer = await get(path + "?known=1").catch(() => null);
+    if (answer?.at) old = {at: Date.now(), answer};
+  }
   if (!alive()) return;
   if (old) {
     memory.set(path, old);
     copyFrom = old.at;
-    draw(old.answer);
+    draw(old.answer, true);
     notice();
   }
   here.refresh = async () => {
@@ -316,6 +351,7 @@ async function listed(alive, draw) {
       if (!alive()) return;
       if (before !== done) return here.refresh();  // asked before something was deleted or kept: it would bring that back
       copyFrom = null;
+      here.away = from === ARCHIVE && fresh.set && !fresh.available;
       draw(fresh);
     } catch (error) {
       if (!alive()) return;
@@ -327,15 +363,17 @@ async function listed(alive, draw) {
   await here.refresh();
 }
 
-function card(d) {
-  const job = waiting(d.drive), kept = job && !job.remove ? job.keep : d.keep, going = job && job.remove;
-  const coming = (memory.get("/api/drives")?.answer.arriving || {})[d.drive];
+const person = (name) => String(name).replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+
+function card(d, from) {
+  const here_ = from === CLOUD, job = here_ && waiting(d.drive), kept = job && !job.remove ? job.keep : d.keep, going = job && job.remove;
+  const coming = here_ && (memory.get("/api/drives")?.answer.arriving || {})[d.drive];
   const by = share(d), marks = {red: 0, amber: 0, "": 0};
   for (const [kind, n] of Object.entries(d.kinds || {})) marks[kindColor(kind)] += n;
-  const picture = d.video ? el("img", {src: "/thumb/" + d.drive + ".jpg", alt: "", loading: "lazy", width: 526, height: 330,
+  const picture = d.video ? el("img", {src: from.base + "/thumb/" + d.drive + ".jpg", alt: "", loading: "lazy", width: 526, height: 330,
     onerror: (event) => event.target.replaceWith(el("span", {class: "without"}, "No picture"))}) : el("span", {class: "without"}, "No video");
   const tag = (text, color) => el("em", {class: "tag " + (color || "")}, text);
-  return el("a", {class: "drive" + (going ? " going" : ""), href: "#/drive/" + d.drive},
+  return el("a", {class: "drive" + (going ? " going" : ""), href: from.drive + d.drive},
     el("div", {class: "picture"}, picture, el("span", {class: "length"}, clock(d.seconds)),
       kept ? el("span", {class: "kept", title: d.saved ? "Kept, and saved on your PC" : "Kept"}, icon("star"), el("span", {}, d.saved ? "Kept, on your PC" : "Kept")) : null),
     el("div", {class: "about"},
@@ -343,30 +381,59 @@ function card(d) {
       el("span", {class: "soft"}, d.meters > 0 ? distance(d.meters) + " · " + long(d.seconds) : long(d.seconds) + " · " + bytes(d.size)),
       by === null ? null : [el("span", {class: "by"}, by + "% by WhiskersPilot"), meter(by / 100, by + "% of the way by WhiskersPilot")],
       el("span", {class: "tags"}, going ? tag(job.problem ? "Not deleted" : "Being deleted", "red") : [
-        coming ? tag("Arriving, " + Math.floor(100 * coming[0] / Math.max(1, coming[1])) + "%") : null, marks.red ? tag(count(marks.red, "alert"), "red") : null, marks.amber ? tag(count(marks.amber, "warning"), "amber") : null,
+        coming ? tag("Arriving, " + Math.floor(100 * coming[0] / Math.max(1, coming[1])) + "%") : null,
+        here_ ? null : [d.copying ? tag("Being copied", "cyan") : d.lacks ? tag(count(d.lacks, "file") + " to come") : null, d.cloud ? null : tag("Only on the PC"), d.driver ? tag(person(d.driver)) : null],
+        marks.red ? tag(count(marks.red, "alert"), "red") : null, marks.amber ? tag(count(marks.amber, "warning"), "amber") : null,
         marks[""] ? tag(count(marks[""], "mark")) : null, d.report ? tag("Report") : null]),
       el("span", {class: "size muted"}, bytes(d.size))));
 }
 
-const ONLY = {all: ["All", () => true], kept: ["Kept", (d) => waiting(d.drive)?.keep ?? d.keep], marks: ["With marks", (d) => d.marks > 0],
+CLOUD.only = {all: ["All", () => true], kept: ["Kept", (d) => waiting(d.drive)?.keep ?? d.keep], marks: ["With marks", (d) => d.marks > 0],
   report: ["With a report", (d) => d.report]};
+ARCHIVE.only = {all: CLOUD.only.all, pc: ["Only on the PC", (d) => !d.cloud], originals: ["Original video", (d) => d.originals > 0], marks: CLOUD.only.marks};
 const ORDER = {newest: ["Newest first"], oldest: ["Oldest first"], longest: ["Longest first", (d) => d.seconds], largest: ["Largest first", (d) => d.size]};
 
-function chosen(drives) {
-  const wanted = looks.text.toLowerCase().split(/\s+/).filter(Boolean);
-  const text = (d) => [d.drive, d.title, d.note, day(d.time), d.time ? local(d.time, {weekday: "long", month: "long", day: "numeric", year: "numeric"}) : "", dated(d.time),
+function chosen(drives, from) {
+  const {looks: {text: typed, only, order}} = from, wanted = typed.toLowerCase().split(/\s+/).filter(Boolean);
+  const text = (d) => [d.drive, d.title, d.note, d.driver, day(d.time), d.time ? local(d.time, {weekday: "long", month: "long", day: "numeric", year: "numeric"}) : "", dated(d.time),
     ...Object.keys(d.kinds || {}).map(kindName)].join(" ").toLowerCase();
-  const found = drives.filter(ONLY[looks.only][1]).filter((d) => !wanted.length || wanted.every((w) => text(d).includes(w)));
-  const by = ORDER[looks.order][1];
-  return by ? found.sort((a, b) => by(b) - by(a)) : looks.order === "oldest" ? found.reverse() : found;  // the server sends the newest first
+  const found = drives.filter(from.only[only][1]).filter((d) => !wanted.length || wanted.every((w) => text(d).includes(w)));
+  const by = ORDER[order][1];
+  return by ? found.sort((a, b) => by(b) - by(a)) : order === "oldest" ? found.reverse() : found;  // the server sends the newest first
 }
 
-async function home(alive) {
-  const strip = el("div", {}), results = el("div", {class: "results"}), title = el("div", {});
-  const search = el("input", {type: "search", placeholder: "Search", "aria-label": "Search drives", value: looks.text, enterkeyhint: "search",
-    autocomplete: "off", oninput: () => { looks.text = search.value; again(); }});
-  const order = el("select", {"aria-label": "Order", onchange: () => { looks.order = order.value; again(); }},
-    Object.entries(ORDER).map(([key, [name]]) => el("option", {value: key, selected: key === looks.order ? "" : null}, name)));
+const AWAY = {off: "Your PC is off", stopped: "Not running on your PC", disk: "The disk isn't connected", refused: "Your PC refuses", broken: "Your PC doesn't answer", busy: "Your PC is busy"};
+
+// what is above the list of the archive: whether the PC is there, and if not, what that means
+function archiveState(data, old) {
+  const on = data.available && !old;
+  const strip = el("a", {class: "strip", href: "#/status"}, el("i", {class: "dot" + (on ? " green" : " grey")}),
+    el("span", {}, old ? "Looking for your PC" : on ? "Your PC is on" : AWAY[data.why] || AWAY.broken),
+    el("span", {class: "muted"}, on && data.free ? bytes(data.free) + " free there" : data.at && !old ? "Seen " + ago(data.at, data.now) : ""));
+  const bar = old || on || !data.drives.length ? null : el("div", {class: "bar calm"}, el("span", {}, el("b", {}, data.says), " This is what was in the archive ",
+    ago(data.at, data.now).replace("just now", "a moment ago") + ". ", data.drives.some((d) => d.cloud) ? "Drives that are also in the cloud play there." : ""),
+  el("button", {onclick: (event) => { event.currentTarget.classList.add("busy"); wake(); }}, "Look again"));
+  return [strip, bar];
+}
+
+function emptyArchive(data, old) {
+  if (data.available) return [el("img", {class: "wide", src: "/assets/driving.webp", alt: "", width: 1024, height: 774}), el("h2", {}, "Nothing in the archive yet"),
+    el("p", {class: "soft"}, "Drives come here when your PC copies them to its archive.")];
+  if (old) return [el("i", {class: "spinner"}), el("p", {class: "soft"}, "Looking for your PC")];
+  return [asleep(), el("h2", {}, data.set ? AWAY[data.why] || AWAY.broken : "No archive yet"),
+    el("p", {class: "soft"}, data.set ? data.says + " The archive shows up here by itself when it is back." : "Your PC can keep every drive in full, and show them here while it is on."),
+    el("div", {class: "actions"}, data.set ? el("button", {class: "main", onclick: (event) => { event.currentTarget.classList.add("busy"); wake(); }}, "Look again") : null,
+      el("a", {class: "button", href: "#/"}, "Drives in the cloud"))];
+}
+
+const archive = (alive) => home(alive, ARCHIVE);
+
+async function home(alive, from = CLOUD) {
+  const strip = el("div", {}), results = el("div", {class: "results"}), title = el("div", {}), state = el("div", {}), wish = from.looks, ONLY = from.only;
+  const search = el("input", {type: "search", placeholder: "Search", "aria-label": "Search drives", value: wish.text, enterkeyhint: "search",
+    autocomplete: "off", oninput: () => { wish.text = search.value; again(); }});
+  const order = el("select", {"aria-label": "Order", onchange: () => { wish.order = order.value; again(); }},
+    Object.entries(ORDER).map(([key, [name]]) => el("option", {value: key, selected: key === wish.order ? "" : null}, name)));
   const only = el("div", {class: "chips", role: "group", "aria-label": "Show"});
   const view = el("div", {class: "view", role: "group", "aria-label": "Show as"}, [["cards", "grid", "Cards"], ["list", "list", "List"]].map(([key, picture, name]) =>
     el("button", {class: "tool", "data-view": key, "aria-label": name, title: name, onclick: () => {
@@ -379,7 +446,7 @@ async function home(alive) {
   let data = null, drawn = "";
 
   function choose(key) {
-    looks.only = key;
+    wish.only = key;
     again();
     only.querySelector("[aria-pressed=true]").focus({preventScroll: true});
   }
@@ -387,24 +454,24 @@ async function home(alive) {
   function again() {
     const left = only.scrollLeft, focused = results.contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
     for (const button of view.children) button.setAttribute("aria-pressed", String(button.dataset.view === looks.view));
-    fill(only, Object.entries(ONLY).map(([key, [name]]) => el("button", {class: "chip", "aria-pressed": String(key === looks.only), onclick: () => choose(key)}, name)));
+    fill(only, Object.entries(ONLY).map(([key, [name]]) => el("button", {class: "chip", "aria-pressed": String(key === wish.only), onclick: () => choose(key)}, name)));
     only.scrollLeft = left;
-    const found = chosen(data.drives), groups = new Map();
+    const found = chosen(data.drives, from), groups = new Map();
     for (const d of found) {
-      const name = ORDER[looks.order][1] ? "" : d.time ? local(d.time, {month: "long", year: "numeric"}) : "Unknown date";
+      const name = ORDER[wish.order][1] ? "" : d.time ? local(d.time, {month: "long", year: "numeric"}) : "Unknown date";
       groups.set(name, [...(groups.get(name) || []), d]);
     }
-    const grid = (drives) => el("div", {class: "drives" + (looks.view === "list" ? " list" : "")}, drives.map(card));
+    const grid = (drives) => el("div", {class: "drives" + (looks.view === "list" ? " list" : "") + (from === ARCHIVE && !data.available ? " away" : "")}, drives.map((d) => card(d, from)));
     const brief = (d) => d.seconds < 200 && d.meters === 0 && !d.keep && !d.marks && !d.title;  // it only stood there with the car on
     fill(results, found.length ? [...groups].map(([name, drives]) => {
-      const some = found.length > 3 && !looks.text && looks.only === "all" && !ORDER[looks.order][1] ? drives.filter(brief) : [], rest = drives.filter((d) => !some.includes(d));
-      const folded = some.length ? el("details", {class: "parked", open: opens.has(name) || some.some((d) => d.drive === opened) ? "" : null,
+      const some = found.length > 3 && !wish.text && wish.only === "all" && !ORDER[wish.order][1] ? drives.filter(brief) : [], rest = drives.filter((d) => !some.includes(d));
+      const folded = some.length ? el("details", {class: "parked", open: opens.has(name) || some.some((d) => d.drive === from.opened) ? "" : null,
         ontoggle: (event) => { opens[event.target.open ? "add" : "delete"](name); }},
       el("summary", {}, count(some.length, "short recording") + " without driving"), grid(some)) : null;
       return el("section", {}, groups.size > 1 ? el("h2", {class: "day"}, name) : null, rest.length ? grid(rest) : null, folded);
     }) :
       el("div", {class: "nothing small"}, el("h2", {}, "No drive matches"),
-        el("button", {onclick: () => { looks.text = search.value = ""; choose("all"); }}, "Show all drives")));
+        el("button", {onclick: () => { wish.text = search.value = ""; choose("all"); }}, "Show all drives")));
     if (focused) results.querySelector('[href="' + focused + '"]')?.focus({preventScroll: true});
   }
 
@@ -425,30 +492,36 @@ async function home(alive) {
     return true;
   };
 
-  show(heading("Drives"), el("div", {class: "waiting", role: "status", "aria-label": "Loading"}, [1, 2, 3].map(() => el("i", {}))));
-  await listed(alive, (fresh) => {
+  show(heading(from.title), el("div", {class: "waiting", role: "status", "aria-label": "Loading"}, [1, 2, 3].map(() => el("i", {}))));
+  await listed(alive, (fresh, old) => {
     data = fresh;
-    const {drives} = data, device = data.device || {}, meters = drives.reduce((sum, d) => sum + (d.meters || 0), 0);
-    fill(title, heading("Drives", drives.length ? count(drives.length, "drive") + (meters ? ", " + distance(meters) + " in all" : "") : null));
-    fill(strip, el("a", {class: "strip", href: "#/status"}, el("i", {class: "dot" + (device.seen && data.now - device.seen < 86400 ? " green" : " grey")}),
+    const {drives} = data, device = data.device || {}, meters = drives.reduce((sum, d) => sum + (d.meters || 0), 0), size = drives.reduce((sum, d) => sum + d.size, 0);
+    fill(title, heading(from.title, drives.length ? [count(drives.length, "drive"), meters ? distance(meters) + " in all" : null, from === ARCHIVE ? bytes(size) : null].filter(Boolean).join(", ") : null));
+    if (from === ARCHIVE) {
+      const [line_, bar] = archiveState(data, old);
+      fill(strip, data.set || old ? line_ : null);
+      fill(state, bar);
+    } else fill(strip, el("a", {class: "strip", href: "#/status"}, el("i", {class: "dot" + (device.seen && data.now - device.seen < 86400 ? " green" : " grey")}),
       el("span", {}, device.seen ? "3X seen " + ago(device.seen, data.now) : "The 3X hasn't called yet"),
       el("span", {class: "muted"}, device.waiting ? count(device.waiting, "file") + " waiting" : device.seen ? "All sent" : "")));
-    const now = JSON.stringify([drives, line, data.arriving]);
+    const now = JSON.stringify([drives, line, data.arriving, data.available, drives.length ? 0 : old]);
     if (now === drawn) return;
     drawn = now;
     if (drives.length) {
       const first = !tools.isConnected;
-      if (first) show(el("div", {class: "overview"}, title, strip), tools, results);
+      if (first) show(el("div", {class: "overview"}, title, strip), state, tools, results);
       again();
-      if (first && opened) results.querySelector('[href="#/drive/' + opened + '"]')?.focus({preventScroll: true});
-      if (first) opened = null;
+      if (first && from.opened) results.querySelector('[href="' + from.drive + from.opened + '"]')?.focus({preventScroll: true});
+      if (first) from.opened = null;
+    } else if (from === ARCHIVE) {
+      show(el("div", {class: "overview"}, title, strip), el("div", {class: "nothing"}, emptyArchive(data, old)));
     } else {
       show(el("div", {class: "overview"}, title, strip), el("div", {class: "nothing"}, el("img", {class: "wide", src: "/assets/driving.webp", alt: "", width: 1024, height: 774}), el("h2", {}, "No drives yet"),
         el("p", {class: "soft"}, "The 3X sends each drive once the car is parked. There is nothing to do here."),
         data.trash ? el("a", {class: "button", href: "#/status"}, "Recently deleted") : null,
         el("p", {class: "muted"}, "If one is missing, look on the 3X: Settings, Whiskers, Drives, Your Own Cloud.")));
     }
-  });
+  }, from);
 }
 
 // *** one drive ***
@@ -484,10 +557,10 @@ function track(points, box) {
 
 function files(d) {
   const minutes = new Map(), whole = [];
-  const link = (href, name, more) => el("a", {class: "file", href, download: ""}, icon("down"), el("span", {}, name, el("small", {}, more)));
+  const link = (href, name, more, sha) => el("a", {class: "file", href: d.base + href, download: "", title: sha ? "SHA-256 " + sha : null}, icon("down"), el("span", {}, name, el("small", {}, more)));
   for (const [rel, size] of Object.entries(d.files)) {
-    const [first, second] = rel.split("/"), name = second || first;
-    const one = link("/files/" + d.drive + "/" + rel, FILES[name.split(".")[0]] || name, name + ", " + bytes(size));
+    const [first, second] = rel.split("/"), name = second || first, sha = (d.hashes || {})[rel];
+    const one = link("/files/" + d.drive + "/" + rel, FILES[name.split(".")[0]] || name, name + ", " + bytes(size) + (sha ? ", checked" : ""), sha);
     if (second === undefined) whole.push(one);
     else minutes.set(Number(first), [...(minutes.get(Number(first)) || []), one]);
   }
@@ -519,9 +592,10 @@ function reportRows(value, name = "", deep = 0) {
 function available(d) {
   const all = Object.keys(d.durations).length, part = (n) => n >= all ? "All" : n ? n + " of " + all + " min" : null;
   const rows = Object.entries(d.views || {}).map(([view, n]) => [VIEWS[view], [["Original", n.original], ["HD copy", n.hd], [view === "road" ? "Small, with sound" : "Small", n.sd]]
-    .map(([name, minutes]) => part(minutes) && name + ": " + part(minutes).toLowerCase()).filter(Boolean).join(", ") || (d.stripped ? "Not here anymore" : "Not sent")]);
+    .map(([name, minutes]) => part(minutes) && name + ": " + part(minutes).toLowerCase()).filter(Boolean).join(", ") || (d.base ? "Not in the archive" : d.stripped ? "Not here anymore" : "Not sent")]);
   return all ? el("details", {class: "panel fold"}, el("summary", {}, "Cameras"), facts(rows),
-    d.originals ? el("p", {class: "muted"}, "HD copies are made after a drive arrives, the newest first. Originals make room when it is needed, those of kept drives only once they are on your PC.") : null) : null;
+    d.base ? el("p", {class: "muted"}, "The archive has what the 3X recorded, in full, and the HD copies that WhiskersCloud made of it." + (d.pruned ? " The oldest originals made room for newer ones." : "")) :
+      d.originals ? el("p", {class: "muted"}, "HD copies are made after a drive arrives, the newest first. Originals make room when it is needed, those of kept drives only once they are on your PC.") : null) : null;
 }
 
 function about_(d) {
@@ -537,16 +611,18 @@ function about_(d) {
   });
 }
 
-async function drive(alive, name) {
-  const path = "/api/drives/" + name;
+async function drive(alive, name, from) {
+  const path = from.base + "/api/drives/" + name;
   const old = memory.get(path) || await remembered(path);
   const asking = get(path);
   asking.catch(() => {});
-  let d = null;
+  let d = null, gone = null;  // gone: the archive's PC is, and this is what was known of the drive
   try {
-    d = await (old ? Promise.race([asking, wait(2500).then(() => null)]) : asking);
+    d = await (old ? Promise.race([asking, wait(from === ARCHIVE ? 5000 : 2500).then(() => null)]) : asking);
   } catch (error) {
-    if (!old || !(error instanceof Offline)) throw error;
+    if (error.pc && !old && alive()) return away(error, name, alive);
+    if (!old || !(error instanceof Offline || error.pc)) throw error;
+    gone = error.pc ? error : null;
   }
   if (!alive()) return;
   if (!d) {
@@ -555,7 +631,9 @@ async function drive(alive, name) {
     memory.set(path, old);
   }
   notice();
+  d.base = from.base;
 
+  const inArchive = from === ARCHIVE;
   const record = d.record = d.record || {}, mode = record.mode || {}, about = record.state || {}, driven = record.summary || {};
   const p = player(d);
   here.leave = p.stop;
@@ -573,10 +651,12 @@ async function drive(alive, name) {
     const said = await about_(d);
     if (!said) return;
     try {
-      await post("/api/drives/" + name + "/about", said);
+      await post(path + "/about", said);
       Object.assign(d, said);
-      const listed_ = memory.get("/api/drives")?.answer.drives.find((other) => other.drive === name);
-      if (listed_) Object.assign(listed_, said);
+      for (const {list} of [CLOUD, ARCHIVE]) {
+        const listed_ = memory.get(list)?.answer.drives.find((other) => other.drive === name);
+        if (listed_) Object.assign(listed_, said);
+      }
       naming();
     } catch (error) { toast(error instanceof Offline ? "No connection, so the name isn't saved." : error.message); }
   }}, icon("edit"));
@@ -588,7 +668,10 @@ async function drive(alive, name) {
     note.hidden = !d.note;
   };
   naming();
-  here.redraw = () => {
+  const elsewhere = inArchive && d.cloud ? el("a", {class: "button", href: CLOUD.drive + name}, icon("next"), "In the cloud") : null;
+  if (inArchive) {
+    fill(undo, gone ? el("div", {class: "bar calm"}, el("span", {}, el("b", {}, gone.message), " Its videos play when it is back."), el("button", {onclick: route}, "Look again")) : null);
+  } else here.redraw = () => {
     const job = waiting(name), on = job && !job.remove ? job.keep : d.keep;
     fill(keep, icon("star"), on ? "Kept" : "Keep");
     keep.setAttribute("aria-pressed", String(Boolean(on)));
@@ -596,26 +679,26 @@ async function drive(alive, name) {
     fill(undo, job && job.remove ? el("div", {class: "bar red"}, el("span", {}, "Deleted when there is a connection."),
       el("button", {onclick: () => setLine(line.filter((j) => j !== job))}, "Undo")) : null);
   };
-  here.redraw();
+  here.redraw?.();
 
   // the drives next to this one, in the order of the list that it was opened from
-  opened = name;
+  from.opened = name;
   const beside = el("div", {class: "beside"}), sides = {};
   const neighbors = (list) => {
-    const all = chosen(list.drives), at = all.findIndex((other) => other.drive === name);
+    const all = chosen(list.drives, from), at = all.findIndex((other) => other.drive === name);
     if (at < 0) return;
     Object.assign(sides, {N: all[at + 1], P: all[at - 1]});
     fill(beside, [["P", "back", "Previous drive"], ["N", "next", "Next drive"]].map(([key, picture, text]) => sides[key] ?
-      el("a", {class: "button", href: "#/drive/" + sides[key].drive, "aria-label": text + ", " + dated(sides[key].time), title: text + ", " + dated(sides[key].time) + " (Shift+" + key + ")"},
+      el("a", {class: "button", href: from.drive + sides[key].drive, "aria-label": text + ", " + dated(sides[key].time), title: text + ", " + dated(sides[key].time) + " (Shift+" + key + ")"},
         icon(picture)) : el("button", {disabled: "", "aria-label": text}, icon(picture))));
   };
   (async () => {
-    const list = memory.get("/api/drives")?.answer || (await remembered("/api/drives"))?.answer || await get("/api/drives");
+    const list = memory.get(from.list)?.answer || (await remembered(from.list))?.answer || await get(from.list);
     if (alive()) neighbors(list);
   })().catch(() => {});  // then without them
   here.keys = (key) => {
-    if (sides[key]) location.hash = "#/drive/" + sides[key].drive;
-    else if (key === "s") keep.click();
+    if (sides[key]) location.hash = from.drive + sides[key].drive;
+    else if (key === "s" && !inArchive) keep.click();
     else return p.keys(key);
     return true;
   };
@@ -626,9 +709,9 @@ async function drive(alive, name) {
   const tile = (value, label, more) => el("div", {class: "tile"}, el("b", {}, value), el("span", {}, label), more);
   show(
     undo,
-    el("div", {class: "crumbs"}, el("a", {class: "back", href: "#/"}, icon("back"), "All drives"), beside, el("div", {class: "heading"}, el("div", {}, title, moment), edit)),
+    el("div", {class: "crumbs"}, el("a", {class: "back", href: from.page}, icon("back"), from.all), beside, el("div", {class: "heading"}, el("div", {}, title, moment), edit)),
     el("div", {class: "columns"},
-      el("div", {}, p.box, el("div", {class: "actions"}, keep, p.save, remove), note,
+      el("div", {}, p.box, el("div", {class: "actions"}, inArchive ? [p.save, elsewhere] : [keep, p.save, remove]), note,
         el("div", {class: "tiles"}, driven.meters > 0 ? tile(distance(driven.meters), "driven") : null, tile(long(d.seconds), "long"),
           by === null ? null : tile(by + "%", "by WhiskersPilot", meter(by / 100, by + "%")), Number.isFinite(driven.stops) ? tile(driven.stops, driven.stops === 1 ? "stop" : "stops") : null),
         map),
@@ -637,9 +720,13 @@ async function drive(alive, name) {
           el("p", {class: "soft"}, "Bookmarks, warnings and hard braking would be listed here.")),
         panel("About", facts([["Gas and brake", mode.openpilotLongitudinal === undefined ? null : mode.openpilotLongitudinal ? "WhiskersPilot" : "The car's own cruise control"],
           ["Car", carName(about.car)], ["Version", [about.forkVersion, (about.commit || "").slice(0, 9)].filter(Boolean).join(", ")],
-          ["Size here", bytes(d.size)], ["On your PC", d.saved ? "Yes, checked" : d.keep ? d.saving ? "Being saved" : "Not yet" : null], ["Drive", el("code", {}, d.drive)]])),
+          ["Driver", d.driver ? person(d.driver) : null], [inArchive ? "Size in the archive" : "Size here", bytes(d.size)],
+          ...inArchive ? [["Copied and checked", d.copying ? "Still being copied" : d.checked >= d.all ? "All " + count(d.all, "file") : d.checked + " of " + count(d.all, "file")],
+            ["Still to come", d.lacks ? count(d.lacks, "file") : null], ["In the cloud", d.cloud ? "Yes" : "Not anymore"]] :
+            [["On your PC", d.saved ? "Yes, checked" : d.keep ? d.saving ? "Being saved" : "Not yet" : null], ["Archive", d.archived ? el("a", {href: ARCHIVE.drive + name}, "Also on your PC") : null]],
+          ["Drive", el("code", {}, d.drive)]])),
         available(d), settings(mode))),
-    d.files["report.html"] ? panel("Drive report", el("iframe", {src: "/report/" + name, sandbox: "", title: "Drive report", loading: "lazy"})) :
+    d.files["report.html"] ? panel("Drive report", el("iframe", {src: d.base + "/report/" + name, sandbox: "", title: "Drive report", loading: "lazy"})) :
       d.files["report.json"] ? panel("Drive report", facts(reportRows(d.reportData).slice(0, 80))) : null,
     panel("Files", files(d)));
 }
@@ -658,6 +745,18 @@ function happened(e) {
 
 async function statusPage(alive) {
   show(heading("Status"), el("div", {class: "waiting", role: "status", "aria-label": "Loading"}, [1, 2].map(() => el("i", {}))));
+  const store = el("div", {}), pc_ = async () => {
+    for (const path of session.archive ? [ARCHIVE.list + "?known=1", ARCHIVE.list] : []) {
+      const said = await get(path), old = path !== ARCHIVE.list;
+      if (!alive()) return;
+      fill(store, panel("Archive on your PC", el("p", {class: "large"}, el("i", {class: "dot" + (said.available ? " green" : " grey")}), said.available ? "On" : old ? "Looking for it" : AWAY[said.why] || AWAY.broken),
+        said.available || old ? null : el("p", {class: "soft"}, said.says),
+        facts([["Drives", String(said.drives.length)], ["Size", bytes(said.drives.reduce((sum, d) => sum + d.size, 0))], ["Free there", said.free ? bytes(said.free) + " of " + bytes(said.total) : null],
+          ["Still to be copied", said.available ? count(said.drives.reduce((sum, d) => sum + d.lacks, 0), "file") : null], ["Being looked through", said.available && said.preparing ? count(said.preparing, "video") : null],
+          ["Seen", said.available ? null : said.at ? ago(said.at, said.now) : "never"]]),
+        el("p", {class: "muted"}, "Every drive in full, on a disk of its own. It can be watched here while the PC is on.")));
+    }
+  };
   const room = el("div", {}), doings = panel("Activity", el("p", {class: "muted"}, "Loading")), bin = el("div", {}), health = el("div", {});
   const more = async () => {
     const [storage, {events}, {drives}, well] = await Promise.all(["/api/storage", "/api/events", "/api/trash", "/api/health"].map(get));
@@ -679,11 +778,12 @@ async function statusPage(alive) {
       }}, icon("undo"), "Restore"))))) : null);
   };
   await listed(alive, (data) => {
-    const pc = data.pc || {}, encoder = data.encoder || {}, kept = data.drives.filter(ONLY.kept[1]);
+    const pc = data.pc || {}, encoder = data.encoder || {}, kept = data.drives.filter(CLOUD.only.kept[1]);
     const device = data.device || {}, backups = data.settings || [], open = page.querySelector("details.earlier[open]");
     const refresh = el("button", {class: "tool", "aria-label": "Refresh", title: "Refresh", onclick: () => { refresh.classList.add("busy"); wake().finally(() => refresh.classList.remove("busy")); }},
       icon("refresh"));
     more().catch(() => {});
+    pc_().catch(() => {});
     show(heading("Status", null, refresh), health, bin, el("div", {class: "cards"},
       panel("Your 3X", el("p", {class: "large"}, el("i", {class: "dot" + (device.seen && data.now - device.seen < 86400 ? " green" : " grey")}),
         device.seen ? "Seen " + ago(device.seen, data.now) : "Not heard from yet"),
@@ -691,14 +791,15 @@ async function statusPage(alive) {
         ["Version", device.version], ["Branch", device.branch]]),
       el("p", {class: "muted"}, "It calls in while the car is parked.")),
       panel("Cloud storage", el("p", {class: "large"}, bytes(data.used) + " of " + bytes(data.quota)), meter(data.used / data.quota, "Storage used"),
-        facts([["Drives", String(data.drives.length)], ["Kept", String(data.drives.filter(ONLY.kept[1]).length)], ["Free on the server", bytes(data.free)]]),
+        facts([["Drives", String(data.drives.length)], ["Kept", String(kept.length)], ["Free on the server", bytes(data.free)]]),
         room, el("p", {class: "muted"}, "When it is full, the oldest full-size videos make room first: their HD copies stay. Whole drives go last, and never one that you keep.")),
-      panel("Your PC", el("p", {class: "large"}, el("i", {class: "dot" + (pc.problem ? " amber" : pc.seen && data.now - pc.seen < 172800 ? " green" : " grey")}),
+      panel("Kept drives on your PC", el("p", {class: "large"}, el("i", {class: "dot" + (pc.problem ? " amber" : pc.seen && data.now - pc.seen < 172800 ? " green" : " grey")}),
         pc.seen ? "Seen " + ago(pc.seen, data.now) : "Not set up"),
       pc.problem ? el("p", {class: "problem"}, pc.problem) : null,
       facts([["Kept drives saved", kept.length ? kept.filter((d) => d.saved).length + " of " + kept.length : "None kept yet"], ["Folder", pc.folder], ["Size there", typeof pc.used === "number" ? bytes(pc.used) : null],
         ["Free there", typeof pc.free === "number" ? bytes(pc.free) : null], ["Now", pc.paused || null]]),
       el("p", {class: "muted"}, "Every drive that you keep is copied to it, and stays there whatever happens here.")),
+      store,
       panel("Video copies", el("p", {class: "large"}, encoder.left ? count(encoder.left, "camera minute") + " to go" : encoder.at ? "All made" : "Not running"),
         facts([["Now", encoder.at ? data.now - encoder.at > 3600 ? "Stopped" : encoder.state && encoder.state[0].toUpperCase() + encoder.state.slice(1) : null],
           ["At this pace", encoder.left && encoder.average ? "about " + long(encoder.left * encoder.average / 2) : null]]),
@@ -825,8 +926,8 @@ async function account(alive) {
 let turn = 0, address = null;
 
 async function route() {
-  const mine = ++turn, alive = () => mine === turn, match = location.hash.match(/^#\/drive\/([\w-]+)$/);
-  const name = location.hash === "#/status" ? "status" : location.hash === "#/account" && session.public ? "account" : "drives";
+  const mine = ++turn, alive = () => mine === turn, match = location.hash.match(/^#\/(drive|archive)\/([\w-]+)$/);
+  const name = location.hash === "#/status" ? "status" : location.hash === "#/account" && session.public ? "account" : /^#\/archive(\/|$)/.test(location.hash) ? "archive" : "drives";
   here.leave?.();
   here = {};
   copyFrom = null;
@@ -840,7 +941,7 @@ async function route() {
   window.scrollTo(0, 0);
   setTimeout(() => { if (alive() && place) window.scrollTo(0, place); }, 0);  // what is in memory is drawn by then
   try {
-    await (match ? drive(alive, match[1]) : {status: statusPage, account, drives: home}[name](alive));
+    await (match ? drive(alive, match[2], match[1] === "archive" ? ARCHIVE : CLOUD) : {status: statusPage, account, archive, drives: (alive_) => home(alive_)}[name](alive));
   } catch (error) {
     if (alive()) lost(error.message || "Something went wrong.", error instanceof Offline);
   }
@@ -848,7 +949,7 @@ async function route() {
 
 window.addEventListener("scroll", () => { if (address === location.hash) places.set(address, window.scrollY); }, {passive: true});
 window.addEventListener("hashchange", () => {
-  if (location.hash.startsWith("#/drive/")) places.delete(location.hash);
+  if (/^#\/(drive|archive)\/./.test(location.hash)) places.delete(location.hash);
   route();
 });
 
@@ -864,14 +965,17 @@ document.addEventListener("visibilitychange", () => {  // a web app has no reloa
 });
 window.addEventListener("online", wake);
 window.addEventListener("offline", () => connection(false));
-setInterval(() => { if (!document.hidden && (!connected || !sending && line.some((job) => !job.problem))) wake(); }, 15000);
+setInterval(() => { if (!document.hidden && (!connected || here.away || !sending && line.some((job) => !job.problem))) wake(); }, 15000);
 
 (async () => {
   const known = await remembered("/api/session");
   const learned = learnSession().then(() => true, () => false);
   await (known ? Promise.race([learned, wait(1500)]) : learned);
   if (session.public === undefined && known) session = {...known.answer};
-  const tab = () => { document.getElementById("account").hidden = !session.public; };
+  const tab = () => {
+    document.getElementById("account").hidden = !session.public;
+    document.getElementById("archive").hidden = !session.archive;
+  };
   tab();
   route();
   if (await learned) {

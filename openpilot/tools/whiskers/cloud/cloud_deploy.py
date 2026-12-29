@@ -8,6 +8,7 @@
   python openpilot/tools/whiskers/cloud/cloud_deploy.py settings   the backups of the 3X's settings; `settings restore` puts one back
   python openpilot/tools/whiskers/cloud/cloud_deploy.py account    name and password for signing in from the internet; asks for them
   python openpilot/tools/whiskers/cloud/cloud_deploy.py public     whether it is on the internet; `public on` and `public off` change it
+  python openpilot/tools/whiskers/cloud/cloud_deploy.py archive    whether it shows the archive on this PC; `archive on` and `archive off` change it
   python openpilot/tools/whiskers/cloud/cloud_deploy.py rollback   the version before this one
   python openpilot/tools/whiskers/cloud/cloud_deploy.py remove     take it off the server again; --data also deletes what it stored
 
@@ -34,9 +35,10 @@ from datetime import datetime
 from pathlib import Path
 
 CONFIG = Path.home() / ".config" / "whiskerspilot" / "cloud.json"
+ARCHIVE = CONFIG.with_name("archive-service.json")  # pipeline/archive_service.py makes it
 HERE = Path(__file__).parent
 TEXT = (".py", ".html", ".js", ".css", ".webmanifest", ".txt")
-FILES = ("server.py", "store.py", "account.py", "passkey.py", "media.py", "story.py", "encode.py",
+FILES = ("server.py", "store.py", "account.py", "passkey.py", "media.py", "story.py", "desktop.py", "encode.py",
          *sorted(p.relative_to(HERE).as_posix() for p in (HERE / "web").rglob("*") if p.is_file() and p.suffix in (*TEXT, ".png", ".webp", ".woff2")))
 NAME = "whiskers-cloud"
 USER = "whiskerscloud"
@@ -321,6 +323,36 @@ def public(server: Server, action: str) -> None:
   print(server.run("tailscale funnel status").strip())
 
 
+# asks the PC as the server does, from where it does. Says nothing but how that went
+ARCHIVE_CHECK = f"""import sys
+sys.path.insert(0, "{CODE}")
+from pathlib import Path
+from desktop import Desktop
+found = Desktop(Path("{DATA}")).drives()
+if not found["set"]:
+  print("no archive is set up")
+elif found["available"]:
+  print(len(found["drives"]), "drives in the archive on the PC,", round(found.get("free", 0) / 1e9), "GB free there")
+else:
+  print("the archive is set up, but:", found["says"])
+"""
+
+
+def archive(server: Server, action: str) -> None:
+  """Where this PC's archive is, and its token. Over the input, and into a file that only the service can read."""
+  place = f"{DATA}/desktop.json"
+  if action == "on":
+    try:
+      known = json.loads(ARCHIVE.read_text(encoding="utf-8"))
+      given = {key: known[key] for key in ("address", "port", "token")}
+    except (OSError, ValueError, KeyError) as e:
+      raise SystemExit("start the archive's service first: python -m openpilot.tools.whiskers.pipeline archive start-with-windows") from e
+    server.run(f"cd / && sudo -n -u {USER} sh -c 'umask 077; cat > {place}.new && mv {place}.new {place}'", json.dumps(given).encode())
+  elif action == "off":
+    server.run(f"sudo -n rm -f {place}")
+  print(server.run(f"cd / && sudo -n -u {USER} python3 -B -E -s -", ARCHIVE_CHECK.encode()).strip())
+
+
 # *** the 3X ***
 
 def connect_3x(args):
@@ -376,8 +408,8 @@ def restore(server: Server, args) -> None:
 
 def main() -> int:
   parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-  parser.add_argument("command", choices=("deploy", "status", "link", "pair", "settings", "account", "public", "rollback", "remove"))
-  parser.add_argument("action", nargs="?", default="list", help="settings: restore. account: show, sign-out, remove-passkeys. public: on, off")
+  parser.add_argument("command", choices=("deploy", "status", "link", "pair", "settings", "account", "public", "archive", "rollback", "remove"))
+  parser.add_argument("action", nargs="?", default="list", help="settings: restore. account: show, sign-out, remove-passkeys. public, archive: on, off")
   parser.add_argument("--data", action="store_true", help="remove: also delete the stored drives, settings and tokens")
   parser.add_argument("--anyway", action="store_true", help="deploy: also over a version that this checkout doesn't have")
   parser.add_argument("--enable", action="store_true", help="pair: also turn WhiskersCloud on")
@@ -389,7 +421,8 @@ def main() -> int:
   parser.add_argument("--key", help="the 3X's SSH key, as for device.py")
   parser.add_argument("--port", type=int, default=22, help="the 3X's SSH port")
   args = parser.parse_args()
-  actions = {"settings": ("list", "restore"), "account": ("list", "show", "sign-out", "remove-passkeys"), "public": ("list", "on", "off")}
+  actions = {"settings": ("list", "restore"), "account": ("list", "show", "sign-out", "remove-passkeys"), "public": ("list", "on", "off"),
+             "archive": ("list", "on", "off")}
   if args.action not in actions.get(args.command, ("list",)):
     parser.error(f"{args.command} has no {args.action}")
   server = Server(load_config())
@@ -404,6 +437,8 @@ def main() -> int:
     account(server, args.action)
   elif args.command == "public":
     public(server, args.action)
+  elif args.command == "archive":
+    archive(server, args.action)
   elif args.command == "remove":
     remove(server, args.data)
   elif args.command == "link":
