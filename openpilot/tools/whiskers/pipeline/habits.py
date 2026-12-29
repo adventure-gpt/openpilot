@@ -215,13 +215,26 @@ def likely_next(known: dict, at: tuple[float, float], when: datetime) -> list[tu
   return [(place, weight / total) for place, weight in weights.most_common()]
 
 
+def private(db) -> set[str]:
+  """Drivers whose drives are only shown when somebody asks for them by name, and never leave this computer."""
+  return {r[0] for r in db.execute("select driver from private")}
+
+
 def from_store(db, driver: str | None = None) -> dict:
+  """Everybody's ways but those of private drivers, or one driver's."""
   rows = [dict(r) for r in db.execute("select t.*, l.driver from trips t left join labels l on l.drive=t.drive")]
   names = {r["name"]: (r["lat"], r["lon"]) for r in db.execute("select * from names")}
   known = understand(rows, names)
-  if driver is not None:  # the places keep their numbers
-    mine = [(w, [t for t in w["trips"] if t["driver"] == driver.strip().lower()]) for w in known["ways"]]
-    known["ways"] = sorted((w | {"trips": trips} | timing(trips) for w, trips in mine if trips), key=lambda w: -w["count"])
+  hidden = private(db)
+  if driver is None and not hidden:
+    return known
+  wanted = driver.strip().lower() if driver is not None else None
+  ways = []  # the places keep their numbers
+  for w in known["ways"]:
+    if trips := [t for t in w["trips"] if (t["driver"] == wanted if wanted is not None else t["driver"] not in hidden)]:
+      line = json.loads(trips[-1]["line"]) if isinstance(trips[-1]["line"], str) else trips[-1]["line"]
+      ways.append(w | {"trips": trips, "line": line} | timing(trips))
+  known["ways"] = sorted(ways, key=lambda w: -w["count"])
   return known
 
 

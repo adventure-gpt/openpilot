@@ -3,13 +3,15 @@
   learn    new drives into ~/whiskers-lab/pipeline/roads.npz, and what the free map says beside it. `pipeline update` does this
   routes   the ways that come back, each with everything known along it: stops, curves, speeds, rough spots, where WhiskersPilot was slow or cut a corner
   check    how good it is: leaves each drive out, learns the others, and drives it again on paper
+  page     the same as one local page with a chart of each way
   device   one file with what the 3X should know
 
 What was seen and what a map says are two columns everywhere, and a place is only called learned after three drives on two days.
 
 Who drove is only what somebody said (`pipeline label`). The drives of somebody marked private (`pipeline private NAME`) stay in the file on this computer
 and nowhere else: not in the lists and the page unless they are asked for by name, and never in the file for the 3X, which is told to forget them.
-Nothing here is printed with coordinates, and nothing is sent anywhere, except by `twin mapbox`, which says so.
+Nothing here is printed with coordinates, and nothing is sent anywhere. The map is a file on this computer. Mapbox isn't asked: its signs and lights were
+OpenStreetMap's, point for point (docs/whiskerspilot/MAP-DETAILS.md), and asking would tell it where the car goes.
 """
 
 from __future__ import annotations
@@ -89,10 +91,6 @@ def ask_maps(memory: rm.Memory, folder: Path | None = None) -> int:
 # *** who may see what ***
 
 
-def private(db) -> set[str]:
-  return {r[0] for r in db.execute("select driver from private")}
-
-
 def drives_of(db) -> dict[str, str]:
   """{hash: driver}. No label is no name: it is never filled in."""
   return {rm.key_of(r["drive"]): r["driver"] or "" for r in db.execute("select d.drive, l.driver from drives d left join labels l on l.drive=d.drive")}
@@ -100,7 +98,7 @@ def drives_of(db) -> dict[str, str]:
 
 def visible(db, memory: rm.Memory, driver: str | None = None) -> rm.Memory:
   """Without the drives of private drivers. With a driver only theirs."""
-  who, hidden = drives_of(db), private(db)
+  who, hidden = drives_of(db), habits.private(db)
   wanted = driver.strip().lower() if driver else None
   leave = {k for k in memory.drives() if (who.get(k, "") != wanted if wanted else who.get(k, "") in hidden)}
   if not leave:
@@ -112,7 +110,7 @@ def visible(db, memory: rm.Memory, driver: str | None = None) -> rm.Memory:
 
 def for_device(db, memory: rm.Memory, unlabeled: bool = False) -> tuple[rm.Memory, dict]:
   """What the 3X may know: drives of people who aren't private. One without a label could be anybody's, so it needs a word (unlabeled)."""
-  who, hidden = drives_of(db), private(db)
+  who, hidden = drives_of(db), habits.private(db)
   forget = {k for k, name in who.items() if name in hidden}
   unknown = {k for k in memory.drives() if not who.get(k)} - forget
   rest = memory.without(forget, forget=True)
@@ -211,8 +209,8 @@ def lines(found: list[dict], states: tuple[str, ...] = ("learned", "seen again",
   """For people."""
   out = []
   for r in found:
-    out.append(f"{r['state']}: {r['from']} to {r['to']}, {r['drives']}x on {r['days']} days, {r['km']} km, "
-               f"{r['known_again_km']} km of it driven more than once")
+    driven = f"{r['drives']}x on {r['days']} days, {r['km']} km, {r['known_again_km']} km of it driven more than once"
+    out.append(f"{r['state']}: {r['from']} to {r['to']}, {driven}")
     count = Counter((i["what"], i["seen"]["state"]) for i in r["items"])
     out += [f"  {n:3} {what}, {state}" for (what, state), n in sorted(count.items()) if state in states or state.startswith("n")]
   return out

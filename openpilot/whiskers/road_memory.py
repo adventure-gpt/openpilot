@@ -371,7 +371,7 @@ class Facts:
 class Road:
   points: np.ndarray
   weight: np.ndarray  # how many passes made each point
-  facts: dict[str, Facts] = field(default_factory=dict)  # by map: "osm", "mapbox"
+  facts: dict[str, Facts] = field(default_factory=dict)  # by map: "osm"
   course: np.ndarray = field(init=False)
 
   def __post_init__(self):
