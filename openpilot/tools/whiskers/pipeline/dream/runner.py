@@ -1,0 +1,313 @@
+"""Runs replays where there is a built checkout and the recordings: WhiskersCloud's server, day and night, and where there is a graphics card.
+
+Any version of the software can run there without being built: only its files that differ from the built checkout are sent, and laid over it. A version
+that changes compiled code can't, and says so. Never on the 3X. The places with a graphics card, a laptop and this computer's own Linux, have to be named in
+~/.config/whiskerspilot/dream.json. On this computer nothing begins while the game runs, and everything ends within seconds when it starts.
+"""
+
+from __future__ import annotations
+
+import ast
+import base64
+import hashlib
+import io
+import json
+import subprocess
+import tarfile
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from openpilot.tools.whiskers.pipeline import gate, hosts
+from openpilot.tools.whiskers.pipeline.dream import HOME
+
+HERE = Path(__file__).resolve().parent
+KEPT = HOME / "replays"
+CONFIG = hosts.CONFIG / "dream.json"
+SCRIPTS = ("host.sh", "replay.py", "float32.py")
+# code that is compiled into what a replay uses. params_keys.h isn't among them: replay.py keeps new settings itself
+COMPILED = (".c", ".cc", ".cpp", ".pyx", ".pxd", ".h", ".hpp", "SConscript", "SConstruct")
+# not part of what a replay runs
+LEAVE_OUT = ("docs/", ".github/", "openpilot/selfdrive/ui/", "openpilot/selfdrive/assets/", "openpilot/system/", "openpilot/tools/whiskers/pipeline/", "panda/")
+SUBMODULE = "opendbc_repo"
+
+
+@dataclass
+class Place:
+  name: str
+  host: hosts.Host
+  env: dict[str, str]
+  workers: int
+  threads: int
+  lock: str = ""  # held while the checkout there is copied
+  most_minutes: float = 240
+  shares_with_game: bool = False  # it is this computer
+  facts: dict = field(default_factory=dict)
+
+  @property
+  def gpu(self) -> bool:
+    return self.env["GPU"] == "1"
+
+
+class Wsl(hosts.Host):
+  """A Linux inside Windows on the other side: the script goes in as standard input, because no quoting survives two shells."""
+
+  def raw(self, script: str, stdin: bytes = b"", timeout: float = 60, check: bool = True) -> bytes:
+    script = f"it() {{\n{script}\n}}\n"
+    script += f"base64 -d <<'END_OF_INPUT' | it\n{base64.encodebytes(stdin).decode()}END_OF_INPUT\n" if stdin else "it < /dev/null\n"
+    try:
+      p = subprocess.run(self.ssh, input=script.encode(), capture_output=True, timeout=timeout, creationflags=hosts.NO_WINDOW)
+    except subprocess.TimeoutExpired as e:
+      raise hosts.Unreachable(f"{self.name}: no answer after {timeout:.0f} s") from e
+    err = p.stderr.replace(b"\0", b"").decode(errors="replace").strip()
+    if p.returncode == 255:
+      raise hosts.Unreachable(f"{self.name}: {err or 'no connection'}")
+    if check and p.returncode:
+      raise RuntimeError(f"{self.name}: {err[-600:] or p.stdout.decode(errors='replace')[-600:]}")
+    return p.stdout
+
+
+def server() -> Place | None:
+  host = hosts.oracle()
+  if host is None:
+    return None
+  home = host.folder.rsplit("/", 1)[0]
+  root = f"{host.folder}/ci/rootfs"
+  env = {"ROOTFS": root, "TREE": f"{root}/openpilot", "DATA": host.drives, "GPU": "0", "SUDO": "sudo", "CPUS": "190%", "MEMORY": "5G", "LEAST_MB": "5000"}
+  return Place("server", hosts.Host("server", host.ssh, f"{home}/whiskers-dream", host.drives, "python3"), env, 2, 2, lock=f"{host.folder}/ci.lock")
+
+
+def with_card(name: str) -> Place | None:
+  """A place with a graphics card, if dream.json has it: {"laptop": {"ssh": "NAME", "tree": "...", "data": "...", "site": "...", "libs": "..."}}. Without
+  "ssh" it is this computer's own Linux. site: the packages of onnxruntime, with spaces between them."""
+  try:
+    known = json.loads(CONFIG.read_text(encoding="utf-8"))[name]
+  except (OSError, ValueError, KeyError):
+    return None
+  if known.get("off"):
+    return None
+  linux = ["wsl.exe", "-d", known.get("wsl", "Ubuntu-24.04"), "-u", "root", "--exec", "bash"]
+  env = {"ROOTFS": "", "TREE": known["tree"], "DATA": known["data"], "GPU": "1", "SUDO": "", "SITE_FROM": known.get("site", "")}
+  env |= {"LIBS": known.get("libs", ""), "LEAST_MB": "4000", "LEAST_DISK_MB": "20000"}
+  host = Wsl(name, [*hosts.SSH, known["ssh"], *linux] if "ssh" in known else linux, known.get("folder", "/root/dream"), known["data"], "python3")
+  return Place(name, host, env, int(known.get("workers", 2)), 1, shares_with_game="ssh" not in known)
+
+
+def places(only: str | None = None) -> list[Place]:
+  return [p for p in (with_card("laptop"), with_card("desktop"), server()) if p is not None and only in (None, p.name)]
+
+
+def ready(place: Place) -> dict:
+  """Makes sure that the place is there, set up and up to date. Raises Unreachable if it isn't there or has no room for this now."""
+  host = place.host
+  if place.shares_with_game and gate.gaming():
+    raise hosts.Unreachable(f"{place.name}: the game is running")
+  files = {name: (HERE / name).read_bytes().replace(b"\r\n", b"\n") for name in SCRIPTS}
+  files["host.env"] = "".join(f"{k}='{v}'\n" for k, v in place.env.items()).encode()
+  host.put(files)
+  status = json.loads(host.run(f"cd {host.folder} && chmod +x host.sh && ./host.sh status", timeout=40))
+  if status["free_mb"] < int(place.env["LEAST_MB"]):
+    raise hosts.Unreachable(f"{place.name}: only {status['free_mb']} MB of memory free, others are working there")
+  if not status["base"] or (not place.gpu and not host.run(f"ls {host.folder}/models 2>/dev/null || true").strip()):
+    command = f"cd {host.folder} && ./host.sh setup"
+    if place.lock:
+      command = f"exec 9>{place.lock}; flock -w 20 9 || exit 75; {command}"
+    host.run(command, timeout=900)
+    status = json.loads(host.run(f"cd {host.folder} && ./host.sh status", timeout=40))
+  place.facts = status
+  return status
+
+
+def git(*arguments: str, cwd: Path = hosts.REPO) -> str:
+  return gate.git(*arguments, cwd=cwd)
+
+
+def commit_of(ref: str) -> str:
+  """The full commit that a branch, tag or commit means, here or on origin."""
+  for name in (ref, f"origin/{ref}"):
+    try:
+      return git("rev-parse", "--verify", "--quiet", f"{name}^{{commit}}").strip()
+    except (RuntimeError, subprocess.CalledProcessError, SystemExit):
+      continue
+  raise ValueError(f"no version {ref} here. git fetch origin?")
+
+
+def differs(base: str, commit: str) -> tuple[list[str], list[str]]:
+  """(files to send, compiled files that changed) between the built checkout and a version."""
+  send, compiled = [], []
+  for line in git("diff", "--name-status", "--no-renames", base, commit).splitlines():
+    status, _, name = line.partition("\t")
+    if not name or status == "D" or name == SUBMODULE or name.startswith(LEAVE_OUT) or "/tests/" in name:
+      continue
+    if name.endswith(COMPILED) and not name.endswith("params_keys.h"):
+      compiled.append(name)
+    elif name.endswith((".onnx", ".safetensors")):
+      compiled.append(name)
+    else:
+      send.append(name)
+  return send, compiled
+
+
+def bundle(base: str, commit: str) -> tuple[bytes, list[str], list[str]]:
+  """(a tar of the version's files, their names, what would have to be built)."""
+  send, compiled = differs(base, commit)
+  buffer = io.BytesIO()
+  with tarfile.open(fileobj=buffer, mode="w") as out:
+
+    def take(names: list[str], what: str, cwd: Path, prefix: str) -> None:
+      for start in range(0, len(names), 200):
+        packed = subprocess.run(
+          ["git", "archive", "--format=tar", what, *names[start : start + 200]], cwd=cwd, capture_output=True, check=True, creationflags=hosts.NO_WINDOW
+        ).stdout
+        with tarfile.open(fileobj=io.BytesIO(packed)) as tar:
+          for member in tar.getmembers():
+            if member.isfile() and (data := tar.extractfile(member)) is not None:
+              content = data.read()
+              if content.startswith(b"version https://git-lfs"):
+                continue
+              info = tarfile.TarInfo(prefix + member.name)
+              info.size, info.mode = len(content), 0o755
+              out.addfile(info, io.BytesIO(content))
+
+    take(send, commit, hosts.REPO, "")
+    was, now = (git("rev-parse", "--verify", "--quiet", f"{c}:{SUBMODULE}").strip() for c in (base, commit))
+    if was != now:
+      folder = hosts.REPO / SUBMODULE
+      try:
+        inner = [n for n in git("diff", "--name-only", "--no-renames", "--diff-filter=d", was, now, cwd=folder).splitlines() if n]
+        compiled += [f"{SUBMODULE}/{n}" for n in inner if n.endswith(COMPILED) and "/safety/" not in n]
+        inner = [n for n in inner if not n.endswith(COMPILED) and "/tests/" not in n]
+        take(inner, now, folder, f"{SUBMODULE}/")
+        send += [f"{SUBMODULE}/{n}" for n in inner]
+      except (RuntimeError, subprocess.CalledProcessError, OSError, SystemExit):
+        compiled.append(f"{SUBMODULE} (its version {now[:9]} isn't here)")
+  return buffer.getvalue(), send, compiled
+
+
+def give(place: Place, commit: str) -> str:
+  """Sends a version. Returns its name there."""
+  base = place.facts["base"]
+  if commit == base:
+    return "base"
+  name = f"{commit[:12]}-{base[:7]}"
+  if name in place.facts["versions"]:
+    return name
+  packed, _, compiled = bundle(base, commit)
+  if compiled:
+    raise ValueError(f"{commit[:9]} changes compiled code or a model ({', '.join(compiled[:3])}): it can only be tried after a build")
+  folder = f"{place.host.folder}/changes/{name}"
+  place.host.run(f"mkdir -p {folder}/files && tar xf - -C {folder}/files && touch {folder}/.complete", packed, timeout=120)
+  place.facts["versions"].append(name)
+  return name
+
+
+def key_of(job: dict, commit: str, gpu: bool) -> str:
+  """Two replays with the same key give the same result, so one of them is enough."""
+  said = {k: job[k] for k in ("drive", "windows", "params", "model", "map") if k in job}
+  code = ast.dump(ast.parse((HERE / "replay.py").read_text(encoding="utf-8")))  # not its comments or line breaks
+  return hashlib.sha256((json.dumps([said, commit, gpu], sort_keys=True) + code).encode()).hexdigest()[:20]
+
+
+def kept(key: str) -> dict | None:
+  try:
+    with np.load(KEPT / f"{key}.npz") as file:
+      return {"rows": file["rows"], "columns": [str(c) for c in file["columns"]], "about": json.loads(str(file["about"]))}
+  except (OSError, KeyError, ValueError):
+    return None
+
+
+@contextmanager
+def awake(place: Place):
+  """Windows ends its Linux a while after the last command from outside, also when something still runs in it."""
+  if not isinstance(place.host, Wsl):
+    yield
+    return
+  p = subprocess.Popen(place.host.ssh, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=hosts.NO_WINDOW)
+  try:
+    p.stdin.write(b"cat\n")  # until its input ends
+    p.stdin.flush()
+    yield
+  finally:
+    p.stdin.close()
+    try:
+      p.wait(5)
+    except subprocess.TimeoutExpired:
+      p.kill()
+
+
+def replay(place: Place, wanted: list[dict], say=print, most_minutes: float | None = None) -> dict[str, dict]:
+  """Runs jobs, each {"key", "commit", "drive", "minutes", "windows", "params", ...}. Returns key: {"rows", ...} or {"error"}. What was done isn't run again."""
+  running: dict[str, float] = {}
+  with awake(place):
+    try:
+      return _replay(place, wanted, running, say, most_minutes)
+    finally:
+      for key in running:  # also when somebody stops it, or the game has started
+        place.host.run(f"cd {place.host.folder} && ./host.sh stop {key}", timeout=30, check=False)
+
+
+def _replay(place: Place, wanted: list[dict], running: dict[str, float], say, most_minutes: float | None) -> dict[str, dict]:
+  host, results = place.host, {}
+  waiting = []
+  for job in wanted:
+    if (old := kept(job["key"])) is not None:
+      results[job["key"]] = old
+    else:
+      waiting.append(job)
+  end = time.monotonic() + 60 * (most_minutes or place.most_minutes)
+  jobs = {j["key"]: j for j in waiting}
+  while waiting or running:
+    while waiting and len(running) < place.workers and time.monotonic() < end:
+      job = waiting.pop(0)
+      key = job["key"]
+      try:
+        version = give(place, job["commit"])
+      except ValueError as e:
+        results[key] = {"error": str(e)}
+        continue
+      told = {k: x for k, x in job.items() if k != "key"} | {"data": "/mnt", "out": f"/media/out/{key}.npz", "threads": place.threads}
+      if place.gpu:
+        told["need_gpu"] = True
+      else:
+        told |= {"providers": ["CPUExecutionProvider"], "float32": "/media/models"}
+      host.put({f"jobs/{key}.json": json.dumps(told).encode()})
+      host.run(f"cd {host.folder} && ./host.sh start {version} {key}", timeout=30)
+      running[key] = time.monotonic()
+      say(f"{place.name}: {job['drive'][:8]} with {job['commit'][:9]}, {sum(b - a for a, b in job['windows']) / 10:.0f} s of road")
+    if not running:
+      break
+    for _ in range(5):
+      time.sleep(2)
+      if place.shares_with_game and gate.gaming():
+        raise hosts.Unreachable(f"{place.name}: the game has started, so the replays ended")
+    try:
+      finished = host.run(f"cd {host.folder}/jobs && for k in {' '.join(running)}; do [ -f $k.code ] && echo $k $(cat $k.code); done; true", timeout=40)
+    except hosts.Unreachable as e:
+      if time.monotonic() > end:
+        raise
+      say(f"{e}, trying again")
+      continue
+    for line in finished.splitlines():
+      key, code = line.split()
+      started = running.pop(key)
+      if code == "0":
+        data = base64.b64decode(host.run(f"base64 -w0 {host.folder}/out/{key}.npz", timeout=120))
+        KEPT.mkdir(parents=True, exist_ok=True)
+        (KEPT / f"{key}.npz").write_bytes(data)
+        results[key] = kept(key) or {"error": "the result can't be read"}
+        host.run(f"cd {host.folder} && {place.env['SUDO']} rm -f out/{key}.npz jobs/{key}.*", timeout=30, check=False)
+        say(f"{place.name}: {jobs[key]['drive'][:8]} with {jobs[key]['commit'][:9]} done after {time.monotonic() - started:.0f} s")
+      else:
+        log = host.run(f"tail -c 1500 {host.folder}/jobs/{key}.log", timeout=30, check=False).strip()
+        results[key] = {"error": "busy" if code == "75" else log[-600:] or f"ended with {code}"}
+        say(f"{place.name}: {jobs[key]['drive'][:8]} failed: {results[key]['error'].splitlines()[-1] if results[key]['error'] else code}")
+    if time.monotonic() > end:
+      for key in running:
+        results[key] = {"error": "stopped, it took too long"}
+      break
+  for job in waiting:
+    results.setdefault(job["key"], {"error": "no time left for it"})
+  return results
