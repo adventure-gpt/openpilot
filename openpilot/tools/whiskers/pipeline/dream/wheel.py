@@ -1,7 +1,7 @@
 """One turn of the flywheel, every night by itself or when somebody asks: new drives in, scored, tickets opened, candidates tried, a report written.
 
 What it never does: change the 3X, approve, install, push, or begin work with Claude that costs money, unless somebody gave it a budget for that
-(`pipeline dream candidates --fix-budget`). It waits while the game runs, and every part that fails is in the report, and doesn't keep the others from running.
+(`pipeline dream watch --fix-budget`). It waits while the game runs, and every part that fails is in the report, and doesn't keep the others from running.
 """
 
 from __future__ import annotations
