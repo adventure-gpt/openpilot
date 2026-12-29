@@ -336,6 +336,21 @@ class TestArchive(Temporary):
     (done, wrong), path = self.copy(b"wrong", b"right")
     self.assertEqual((done, len(wrong), path.exists(), list(path.parent.iterdir())), (0, 1, False, []))
 
+  def test_a_broken_connection_keeps_what_was_whole(self):
+    names = [f"00000001--abc/files/{m}/rlog.zst" for m in range(2)]
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as tar:
+      for name in names:
+        info = tarfile.TarInfo(name)
+        info.size = 50_000
+        tar.addfile(info, io.BytesIO(b"x" * 50_000))
+    host = mock.Mock(reader="", drives="/d", ssh=["x"], run=mock.Mock(return_value=f"{hashlib.sha256(b'x' * 50_000).hexdigest()}  /d/{names[0]}\n"))
+    host.name = "oracle"
+    process = mock.Mock(stdin=io.BytesIO(), stdout=io.BytesIO(out.getvalue()[:70_000]))
+    with mock.patch.object(archive.subprocess, "Popen", return_value=process), self.assertRaises(hosts.Unreachable):
+      archive.copy(host, names, {n: (50_000, n) for n in names}, self.where)
+    self.assertEqual([(self.where / n).is_file() for n in names], [True, False])
+
   def test_prune_takes_only_plain_video(self):
     archive.init(self.where, small=True)
     for d in ("00000001--abc", "00000002--abc", "00000003--abc"):

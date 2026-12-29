@@ -41,7 +41,8 @@ pipeline archive run                         or wait for the scheduled update
 - It stops with 60 GB left. `archive prune` shows which full-size video could go, oldest first, and `--really` removes it. Logs, small video, labeled drives and
   minutes in which something happened always stay. Nothing is ever deleted on the 3X or the server.
 - A drive takes about 0.23 GB a minute (measured on a 28 minute drive), so 1.9 TB is about 140 hours of full video, and practically endless logs.
-- The scheduled update doesn't copy while the game runs.
+- A copy that breaks off keeps every file that had arrived whole. The scheduled update copies for at most an hour, and not while the game runs.
+- The 3X's Wi-Fi can be very slow (14 to 18 kB/s was seen), and then full video from it takes days.
 
 ## Common drives
 

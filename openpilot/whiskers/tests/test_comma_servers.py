@@ -387,6 +387,7 @@ class TestRecordings(OpenpilotTestCase):
     never_upload = NeverUpload()
     for _ in range(4):
       never_upload.step()
+    time.sleep(0.02)  # on the device seconds pass between scans; here all four fit in one tick of a file system's clock
     late = self.drive / "fcamera.hevc"
     late.write_bytes(b"test")
     new = Path(Paths.log_root()) / "00000001--0123456789--1"

@@ -19,6 +19,7 @@ import os
 import re
 import shutil
 import tarfile
+import time
 from pathlib import Path
 
 import subprocess
@@ -34,7 +35,7 @@ FLOOR = 60 * GB
 CONFIG = hosts.HOME / "archive.json"
 STAGES = (("rlog.zst", "qlog.zst", "record.json"), ("qcamera.ts",), ("fcamera.hevc", "ecamera.hevc", "dcamera.hevc"))
 FULL_VIDEO = STAGES[2]
-BATCH = 400_000_000  # bytes
+BATCH = {"oracle": 400_000_000, "3x": 40_000_000}  # bytes: over the 3X's Wi-Fi a batch must not take hours
 SAFE = re.compile(r"[\w-]+--[\w-]+/files/(\d+/)?[\w.]+")
 
 
@@ -94,7 +95,7 @@ def wanted(there: dict[str, tuple[int, str]], where: Path) -> list[str]:
   return out
 
 
-def batches(names: list[str], there: dict, limit: int = BATCH):
+def batches(names: list[str], there: dict, limit: int):
   batch, size = [], 0
   for name in names:
     if batch and size + there[name][0] > limit:
@@ -114,6 +115,7 @@ def copy(host: Host, names: list[str], there: dict[str, tuple[int, str]], where:
   if host.name == "3x":
     command = f"{PARKED} && {command}"
   hashes: dict[str, str] = {}
+  broke = ""
   process = subprocess.Popen([*host.ssh, command], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=hosts.NO_WINDOW)
   assert process.stdin is not None and process.stdout is not None
   try:
@@ -133,10 +135,14 @@ def copy(host: Host, names: list[str], there: dict[str, tuple[int, str]], where:
             f.write(chunk)
         hashes[name] = digest.hexdigest()
   except (tarfile.TarError, OSError) as e:
-    raise Unreachable(f"{host.name}: the copy stopped early ({type(e).__name__}); the next run goes on") from e
+    broke = f"{host.name}: the copy stopped early ({type(e).__name__}); the next run goes on"
   finally:
     process.kill()
     process.wait()
+  if broke:  # what arrived whole before that still counts
+    paths = {p: n for p, n in paths.items() if n in hashes}
+    if not paths:
+      raise Unreachable(broke)
   said = host.run(
     f"cd {host.drives if host.name == '3x' else '/'} && {host.reader}nice -n 19 xargs -0 sha256sum",
     "\0".join(p if host.name == "3x" else f"{host.drives}/{p}" for p in paths).encode(),
@@ -159,11 +165,13 @@ def copy(host: Host, names: list[str], there: dict[str, tuple[int, str]], where:
     old = json.loads(sums.read_text(encoding="utf-8")) if sums.is_file() else {}
     sums.with_suffix(".partial").write_text(json.dumps(old | files, indent=0, sort_keys=True), encoding="utf-8")
     os.replace(sums.with_suffix(".partial"), sums)
+  if broke:
+    raise Unreachable(broke)
   return done, wrong
 
 
-def run(only: list[str] | None = None, limit: int = 0, floor: int = FLOOR, say=print) -> dict:
-  where = root()
+def run(only: list[str] | None = None, limit: int = 0, floor: int = FLOOR, minutes: float = 0, say=print) -> dict:
+  where, began = root(), time.monotonic()
   result: dict = {"copied": 0, "files": 0, "wrong": [], "left": 0, "stopped": ""}
   for host in (hosts.oracle(), hosts.threex()):
     if host is None:
@@ -171,10 +179,13 @@ def run(only: list[str] | None = None, limit: int = 0, floor: int = FLOOR, say=p
     try:
       there = listing(host)
       names = [n for n in wanted(there, where) if (not only or n.split("/")[0] in only) and not removed(where, n)]
-      for batch in batches(names, there):
+      for batch in batches(names, there, BATCH[host.name]):
         size = sum(there[n][0] for n in batch)
         if shutil.disk_usage(where).free - size < floor:
           result["stopped"] = "the archive's disk is nearly full: see archive prune"
+          break
+        if minutes and time.monotonic() - began > minutes * 60:
+          result["stopped"] = "the time for this run is over"
           break
         if limit and result["copied"] + size > limit:
           result["stopped"] = "as much as was asked for"

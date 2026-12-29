@@ -72,7 +72,7 @@ def update(db, use_3x: bool) -> None:
     if gate.gaming():
       print("archive: waiting, the game is running")
     else:
-      print("archive:", json.dumps(archive.run()))
+      print("archive:", json.dumps(archive.run(minutes=60)))
   except archive.NotReady as e:
     print(f"archive: {e}")
 

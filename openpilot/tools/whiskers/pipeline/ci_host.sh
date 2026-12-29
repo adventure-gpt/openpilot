@@ -53,7 +53,7 @@ setup() {
   fi
   inside apt-get update -qq
   inside env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-    sudo ca-certificates curl git git-lfs clang make xz-utils ffmpeg jq locales libegl1 libgles2 libgl1-mesa-dri libgbm1 python3 >/dev/null
+    sudo ca-certificates curl git git-lfs clang make xz-utils ffmpeg jq locales openssh-client libegl1 libgles2 libgl1-mesa-dri libgbm1 python3 >/dev/null
   inside bash -c 'command -v uv >/dev/null || curl -fsSL https://astral.sh/uv/install.sh | sh'
   inside bash -c "test -d /openpilot/.git || git clone -q --filter=blob:none --no-checkout $REPOSITORY /openpilot"
   echo "ready, $(free_gb) GB free"
@@ -66,7 +66,7 @@ build() {
   inside bash -euo pipefail -c '
     cd /openpilot
     git fetch -q origin "$1"
-    git checkout -q -f --detach FETCH_HEAD
+    git checkout -q -f -B "$1" FETCH_HEAD  # a branch: some tests ask git for its name
     git submodule sync -q
     git submodule update -q --init --recursive --depth 1
     uv sync --frozen --all-extras -q
