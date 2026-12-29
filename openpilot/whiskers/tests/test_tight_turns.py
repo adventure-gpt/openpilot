@@ -179,7 +179,7 @@ class TestRealRoutes(unittest.TestCase):
 class TestSettings(OpenpilotTestCase):
   def test_limit(self):
     params = Params()
-    assert angle_limit(params) == DEFAULT_LIMIT == params.get_default_value(LIMIT_PARAM) == 90, "careful until somebody has measured"
+    assert angle_limit(params) == DEFAULT_LIMIT == params.get_default_value(LIMIT_PARAM) == 135, "the operator's choice after the first drives"
     for value, limit in ((0, 0), (-5, 0), (1, 45), (120, 120), (9999, 450)):
       params.put(LIMIT_PARAM, value, block=True)
       assert angle_limit(params) == limit
