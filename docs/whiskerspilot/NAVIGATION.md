@@ -166,8 +166,8 @@ the route drawn on it, and the next maneuver with its distance.
   instruction, **and** WhiskersPilot is steering. Until you engage, and while your turn signal pauses the steering, it says "Ready to
   follow the route". Everything else says "Directions only" and why.
 
-Between GPS fixes, the map and the distance to the next turn move on with the car, for at most 1.5 seconds. GPS is always a little
-late, and without this the model would see the turn a few meters too far away.
+Between GPS fixes, the map and the distance to the next turn move on with the car, for at most 1.5 seconds. On the 3X they also
+count the 0.6 seconds that a fix is already old when it arrives. Without this the model would see the turn a few meters too far away.
 
 Steering limits, panda safety and your override are the same with either model.
 
