@@ -37,8 +37,8 @@ The decision is in `selfdrive/ui/whiskers/drive_start.py`. It runs with every fr
 since the car was switched on. The param `WhiskersDriveStarted` keeps the answer if the screen's process restarts at a light. If anything in the card fails,
 such as a saved place that can't be read, the screen goes on with the camera alone until the next start, and doesn't restart.
 
-`python openpilot/tools/whiskers/start_check.py <segment folders>` says when the card made room in recorded drives, by the same code. The Sonata's logs of
-2026-12-28, seven times switched on:
+`python openpilot/tools/whiskers/start_check.py <segment folders>` says when the card made room in recorded drives, by the same code. The Sonata's logs that
+were copied from the 3X on 2026-12-28, seven times switched on:
 
 | | The card was up | It made room |
 |---|---|---|
@@ -46,7 +46,9 @@ such as a saved place that can't be read, the screen goes on with the camera alo
 | Drove straight off | 25 s | at 5.6 mph in Drive, 2.3 s and 3 m after it first rolled |
 | Not driven, four times | until the car was off | |
 
-It never came back during a drive, and the gears were all read correctly. That is the decision on recorded data: the screen itself wasn't in the car yet.
+It never came back during a drive. The real `ui.py`, fed with the second of these drives by `replay`, did the same on a PC: the card with the ignition, still there in
+reverse, the camera alone at 6.1 mph in Drive; with a destination, set before the ignition or on the phone page before leaving, the map from then on. The screen itself
+wasn't in the car yet.
 
 ## What needs the internet
 

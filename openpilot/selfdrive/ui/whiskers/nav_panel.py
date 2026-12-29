@@ -194,7 +194,11 @@ class NavigationPanel(Widget):
     pose = self.pose.at(self.clock())
     if pose is None:
       rl.draw_rectangle_rec(rect, FOOTER)
-      self._draw_place(rect)
+      waiting = tr("Waiting for GPS")
+      if not self.routing and self._idle_text()[0] == waiting:
+        self._draw_place(rect)
+      else:  # the banner says something else, such as the next turn
+        _label(rect, waiting, 50, SOFT, alignment=TextAlignment.CENTER)
       return
     longitude, latitude, bearing, speed = pose
     self.map_view.draw(rect, longitude, latitude, bearing, speed)
@@ -203,7 +207,7 @@ class NavigationPanel(Widget):
       _label(rl.Rectangle(rect.x, rect.y + 20, rect.width, 60), message, 42, SOFT, alignment=TextAlignment.CENTER)
 
   def _draw_place(self, rect: rl.Rectangle):
-    """Without a position there is no map to draw: where it will go. The banner says what it is waiting for."""
+    """Before the first fix there is no map to draw: where it will go. The banner says what it is waiting for."""
     now = self.clock()
     if self._place_at is None or now - self._place_at >= PLACE_EVERY:
       self._place_at, self._place = now, self._read_place()

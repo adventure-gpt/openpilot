@@ -20,7 +20,7 @@ from openpilot.selfdrive.ui.layouts.home import HomeLayoutState
 from openpilot.selfdrive.ui.layouts.main import MainLayout, MainState
 from openpilot.selfdrive.ui.layouts.settings.settings import PanelType
 from openpilot.selfdrive.ui.ui_state import device, ui_state
-from openpilot.selfdrive.ui.whiskers import destination, home_card
+from openpilot.selfdrive.ui.whiskers import destination, home_card, nav_panel
 from openpilot.selfdrive.ui.whiskers.destination import PhoneDialog, ResultsDialog, SearchKeyboard
 from openpilot.selfdrive.ui.whiskers.onroad import CARD_FRACTION, PANEL_FRACTION, WhiskersRoadView
 from openpilot.system.ui.lib.application import MouseEvent, MousePos, gui_app
@@ -456,6 +456,20 @@ class TestPage(unittest.TestCase):
       assert 0 < card.rect.height < 600, "the setup card is beside it"
       bottoms = [c.args[5] for c in drawn.call_args_list if c.args[1] >= card.rect.x and c.args[2] < card.rect.y + card.rect.height]
       assert bottoms and max(bottoms) <= card._search.rect.y < card._search.rect.y + card._search.rect.height <= card.rect.y + card.rect.height
+
+  def test_waiting_for_gps_is_said_once(self):
+    """By the banner before the route is there, and in place of the map when the position is lost on the way."""
+    def said() -> int:
+      with mock.patch.object(nav_panel, "_label", wraps=nav_panel._label) as label:
+        self.run_frames()
+      return [c.args[1] for c in label.call_args_list].count("Waiting for GPS")
+    self.switch_on()
+    self.tap(view.card._favorites["home"])
+    assert self.map() and said() == 1
+    self.routing = True
+    self.wait("the route", lambda: ui_state.sm.valid["navInstruction"])
+    self.pull_away()
+    assert self.map() and said() == 1
 
   def test_a_failed_route(self):
     self.switch_on()
