@@ -1,8 +1,8 @@
 """Finds the painted line to stop at, close ahead in the road camera's picture (WhiskersPilot). docs/whiskerspilot/ROAD-SIGNS.md
 
 No network: the road is looked at from above, and a stop line or the edge of a crosswalk is a bright band across our lane, as wide as such lines are.
-On the recorded drives they can be made out from some 14 m on, and only where there is paint: at most stop signs there was none. So a line never makes
-the car stop. It only says where, for a stop that is already known, and only nearer than planned, not farther.
+On the recorded drives they can be made out from some 9 to 17 m on, and only where there is paint: at most stop signs there was none. So a line never
+makes the car stop. It only says where, for a stop that is already known, and only nearer than planned, not farther.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import numpy as np
 
 from openpilot.whiskers.road_signs import Eye
 
-NEAREST, FARTHEST = 7.5, 17.0    # m ahead. The hood hides what is nearer
+NEAREST, FARTHEST = 7.5, 25.0    # m ahead. By the time it is nearer, its place is known
 STEP = 0.1                       # m
 SEEN = 5.0                       # m of it that the picture has to show
 HALF_LANE = 1.3                  # m to either side of the car's path that a line has to cross
