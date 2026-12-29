@@ -5,7 +5,8 @@
   python cloud_safari.py check drive/ out/            in Safari
   python cloud_safari.py check drive/ out/ iphone     in the iPhone simulator
 
-The same drive is played from the cloud and from an archive as on the operator's PC. Fails if a video stands still where a minute ends, the cameras aren't on the same time, or jumping doesn't work. Only the standard library.
+The same drive is played from the cloud and from an archive as on the operator's PC. Fails if a video stands still where a minute ends, the cameras
+aren't on the same time, or jumping doesn't work. Only the standard library.
 """
 from __future__ import annotations
 
