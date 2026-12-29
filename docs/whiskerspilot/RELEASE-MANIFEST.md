@@ -1,6 +1,6 @@
 # Release manifest, 2026-12-29
 
-What is in this version, how it was checked and what is open, as of 07:55 UTC. **Nothing in it has been driven yet.**
+What is in this version, how it was checked and what is open, as of 08:15 UTC. **Nothing in it has been driven yet.**
 
 - Green: done, and checked as far as it matters.
 - Yellow: in use, but something can only be seen on the road, on the 3X or on a real iPhone.
@@ -81,6 +81,10 @@ the map, and made a roll of one complete stop.
 
   The hardest braking in all of them is 0.5 m/s²: the driving model hardly ever reports anybody ahead. Off isn't the way out: it leaves more room, but for a parked car it goes
   over the center line, by up to 0.61 m on an empty road and 0.42 m with oncoming cars, which it then passes with 0.45 m. With the setting on it stays in its lane, 1.24 m from them. Real people and cyclists may be seen better than drawn ones; nobody has shown that.
+- **In a narrow lane the setting causes a collision in the simulator.** Lane of 3.0 m (10 feet), 40 mph, oncoming cars, a parked car 0.7 m inside the lane: with Stay Between the Lines on,
+  as installed, the car hits it at 38 mph without braking, or passes with 0.02 m; with it off it passes with 0.36 and 0.45 m. But off, the car goes 1.61 m over the line in a sharp left
+  curve of such a lane, where it stays 0.15 m inside with the setting on. So neither is right for these roads: **on narrow roads with parked cars, drive without WhiskersPilot.** Anywhere else
+  the guard lets go within a quarter of a second when the driver steers. The setting is read when a drive begins; changing it on the way does nothing until the next one.
 - In the simulator (`whiskerspilot-worldsim`) both versions still hit a stopped car at 55 mph (at 32 mph now, 34 before), a car ahead that brakes to a stop (8, 13) and one that brakes
   hard (23, 25). A person who crosses the road is never seen. Four of 24 scenes that the version before fails pass now.
 - At stop signs that the map doesn't know, the car depends on the driving model alone: in the calculation it crossed the line at 9 and 12 mph at two of three.
