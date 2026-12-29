@@ -143,6 +143,37 @@ class Shares:
       return self.desktop.json(f"/cut/{drive}/{spec_of(value)}/state.json?make=1")
     return self.cutter.state(self.cutter.cut(drive, value))
 
+  @staticmethod
+  def formats_in(given) -> None:
+    if not isinstance(given, list) or not 1 <= len(given) <= VIDEOS or any(not isinstance(v, dict) or not isinstance(v.get("recipe"), dict) for v in given):
+      raise Refused(400, f"Choose one to {VIDEOS} formats.")
+
+  def worked_out(self, source: str, drive: str, given: list, when: dict) -> tuple:
+    """What a link's videos are: from the formats that somebody chose, and what the drive has of that part now."""
+    chosen = recipe(given[0].get("recipe"))
+    facts = self.looked(source, drive, {**chosen, **when})
+    if facts["seconds"] > LONGEST:
+      raise Refused(400, f"A link can show at most {LONGEST // 3600} hours. Choose a shorter part.")
+    # The drive can still grow. The link shows what there was when it was made: a camera that comes later must not turn up in what was already sent
+    when = {**when, "start": round(facts["start"], 3), "end": round(facts["end"], 3)}
+    videos = []
+    for video in given:
+      value = recipe(video.get("recipe"))
+      # another format may arrange the cameras differently, but never bring in one that wasn't chosen, or sound
+      wanted = [c for c in value["cameras"] if c in chosen["cameras"]] or chosen["cameras"][:1]
+      cameras, layout = [c for c in wanted if c in facts["cameras"]] or facts["cameras"][:1], value["layout"]
+      value.update(cameras=cameras, layout=layout if len(cameras) > 1 else "single", sound=chosen["sound"], **when)
+      one = {"name": self.titled(video.get("name"))[:40] or "Video", "recipe": value}
+      if cameras != wanted:  # what it was meant to show, for when it is there. An older version of this program doesn't look at it
+        one["wanted"] = {"cameras": wanted, "layout": layout if len(wanted) > 1 else "single"}
+      videos.append(one)
+    return facts, videos, sum(round(data_rate(v["recipe"]) * facts["seconds"] / 8) for v in videos)
+
+  def room(self, size: int) -> None:
+    if tree_size(self.folder) + size > ROOM:
+      raise Refused(507, "The links have no room left for a video of this size. End an older link, or choose a smaller format or a shorter part.")
+    self.store.room_for(size)
+
   def create(self, fields: dict) -> dict:
     source, drive = fields.get("source"), check_drive(str(fields.get("drive")))
     if source not in ("cloud", "archive"):
@@ -154,23 +185,9 @@ class Shares:
     if (source == "cloud" and not self.store.meta(drive)) or (source == "archive" and drive not in self.desktop.names()):
       raise Refused(404, "This drive isn't there anymore.")
     given = fields.get("videos")
-    if not isinstance(given, list) or not 1 <= len(given) <= VIDEOS or any(not isinstance(v, dict) for v in given):
-      raise Refused(400, f"Choose one to {VIDEOS} formats.")
-    first = given[0].get("recipe")
-    chosen, when = recipe(first), part(first)
-    facts = self.looked(source, drive, {**chosen, **when})
-    if facts["seconds"] > LONGEST:
-      raise Refused(400, f"A link can show at most {LONGEST // 3600} hours. Choose a shorter part.")
-    # the drive can still grow. The link shows what there was when it was made
-    when.update(start=round(facts["start"], 3), end=round(facts["end"], 3))
-    videos = []
-    for video in given:
-      value = recipe(video.get("recipe"))
-      # another format may arrange the cameras differently, but never bring in one that wasn't chosen, or sound
-      cameras = [c for c in value["cameras"] if c in chosen["cameras"]] or chosen["cameras"][:1]
-      value.update(cameras=cameras, layout=value["layout"] if len(cameras) > 1 else "single", sound=chosen["sound"], **when)
-      videos.append({"name": self.titled(video.get("name"))[:40] or "Video", "recipe": value})
-    size = sum(round(data_rate(v["recipe"]) * facts["seconds"] / 8) for v in videos)
+    self.formats_in(given)
+    first = given[0]["recipe"]
+    facts, videos, size = self.worked_out(source, drive, given, part(first))
     share = {"token": secrets.token_urlsafe(16), "secret": secrets.token_hex(32), "made": now(), "title": self.titled(fields.get("title")), "source": source,
              "drive": drive, "seconds": round(facts["seconds"], 2), "videos": videos, "sound": facts["sound"], "hasSound": facts["hasSound"],
              "expires": self.until(fields.get("expires", 0)), "download": bool(fields.get("download", True)), "password": self.hashed(fields.get("password")),
@@ -179,9 +196,7 @@ class Shares:
       if sum(not self.ended(s) for s in self.shares.values()) >= MOST:
         raise Refused(409, f"{MOST} links are the most. End one that nobody needs.")
       if source == "cloud":
-        if tree_size(self.folder) + size > ROOM:
-          raise Refused(507, "The links have no room left for a video of this size. End an older link, or choose a smaller format or a shorter part.")
-        self.store.room_for(size)
+        self.room(size)
       name = secrets.token_hex(6)
       (self.folder / name).mkdir(parents=True, mode=0o700)
       self.shares[name] = share
@@ -209,6 +224,48 @@ class Shares:
       share.update(changes)
       self.save()
       return self.told(name, share)
+
+  def again(self, name: str, fields: dict) -> dict:
+    """Makes the videos of a link once more, at the same address and of the same part: in another format, or with the cameras that were missing."""
+    with self.lock:
+      share = self.shares.get(name)
+      if share is None:
+        raise Refused(404, "This link isn't there anymore.")
+      if self.ended(share):
+        raise Refused(409, "This link has ended. Make a new one.")
+      old, source, drive = share["videos"], share["source"], share["drive"]
+    if source == "cloud" and not self.store.meta(drive):
+      raise Refused(409, "The drive isn't in the cloud anymore, so its video can't be made again.")
+    first = old[0]["recipe"]
+    given = fields.get("videos")
+    if given is None:
+      given = [{"name": v["name"], "recipe": {**v["recipe"], **v.get("wanted", {})}} for v in old]
+    else:
+      self.formats_in(given)
+    # the same part with the same sound: only who makes a link chooses what can be heard
+    given = [{**v, "recipe": {**v["recipe"], "sound": first["sound"]}} for v in given]
+    facts, videos, size = self.worked_out(source, drive, given, {k: first[k] for k in ("start", "end", "muted")})
+    with self.lock:
+      if self.shares.get(name) is not share or self.ended(share):
+        raise Refused(409, "This link has ended. Make a new one.")
+      if share["videos"] is old and [v["recipe"] for v in videos] == [v["recipe"] for v in old]:
+        # the cameras that are asked for aren't there yet: then the video stays, and the link knows what it is meant to show
+        share["videos"] = [{**v, "recipe": o["recipe"]} for v, o in zip(videos, old)]  # noqa: B905 - Python 3.8
+        self.save()
+        return self.told(name, share)
+      if source == "cloud":
+        self.room(size)
+      share.update(videos=videos, seconds=round(facts["seconds"], 2), sound=facts["sound"], hasSound=facts["hasSound"])
+      share.pop("ready", None)
+      self.save()
+      shutil.rmtree(self.folder / name, ignore_errors=True)
+      (self.folder / name).mkdir(parents=True, mode=0o700, exist_ok=True)
+      for known in (self.progress, self.finished):
+        for key in [k for k in known if k[0] == name]:
+          del known[key]
+    self.store.event("shared", drive, name=share["title"])
+    self.go_on()
+    return self.told(name, share)
 
   def end(self, name: str, why: str = "ended") -> None:
     """From here on nobody gets another piece. Its files go too."""
@@ -254,7 +311,9 @@ class Shares:
     videos = []
     for n, video in enumerate(share["videos"]):
       state = self.progress.get((name, n)) or self.kept(name, n)
-      videos.append({"name": video["name"], **{k: video["recipe"][k] for k in ("layout", "cameras", "width", "height", "fps", "codec")}, **state})
+      lacking = [c for c in video.get("wanted", {}).get("cameras", ()) if c not in video["recipe"]["cameras"]]
+      videos.append({"name": video["name"], **{k: video["recipe"][k] for k in ("layout", "cameras", "width", "height", "fps", "codec")}, **state,
+                     **({"lacking": lacking} if lacking else {})})
     first = share["videos"][0]["recipe"]
     why = self.ended(share)
     ended = share.get("ended") or ({"at": share["expires"], "why": why} if why else None)
@@ -264,7 +323,23 @@ class Shares:
 
   def list(self) -> list:
     with self.lock:
-      return sorted((self.told(name, share) for name, share in self.shares.items()), key=lambda s: s["made"], reverse=True)
+      found = [(self.told(name, share), share) for name, share in self.shares.items()]
+    for told, share in found:
+      if told["ended"] is None and share["source"] == "cloud" and any("lacking" in v for v in told["videos"]):
+        told["come"] = self.come(share)
+    return sorted((told for told, _ in found), key=lambda s: s["made"], reverse=True)
+
+  def come(self, share: dict) -> list:
+    """The cameras that a link into the cloud was meant to show, that weren't there, and that are now."""
+    found: set = set()
+    for video in share["videos"]:
+      if "wanted" in video:
+        try:
+          there = self.cutter.cut(share["drive"], {**video["recipe"], **video["wanted"]}).cameras
+        except (Refused, media.Bad, OSError):
+          continue
+        found |= set(there) - set(video["recipe"]["cameras"])
+    return [c for c in ("road", "wide", "cabin") if c in found]
 
   def kept(self, name: str, n: int) -> dict:
     """How far one was when this process began."""
@@ -340,6 +415,8 @@ class Shares:
       for i in range(len(one.pieces)):
         if stop.is_set() or not self.alive(name):
           return False
+        if not self.current(share, n, value):  # it is made in another way now
+          return True
         path = folder / f"{i}.m4s"
         if path.is_file():
           data = path.read_bytes()
@@ -353,13 +430,20 @@ class Shares:
       stream = self.cutter.stream(one)
       for line, about in zip(stream["pieces"], abouts):  # noqa: B905 - Python 3.8
         line[4] = about["content"][1]
-      if self.alive(name):
-        write_json(folder / "about.json", {"of": len(abouts), "size": size, "stream": as_sent(stream), "pieces": abouts})
-        self.progress.pop((name, n), None)
+      with self.lock:
+        if not self.current(share, n, value):
+          return True
+        if self.alive(name):
+          write_json(folder / "about.json", {"of": len(abouts), "size": size, "stream": as_sent(stream), "pieces": abouts})
+          self.progress.pop((name, n), None)
       return False
     except (Refused, media.Bad, OSError) as e:
       state["problem"] = str(e) or type(e).__name__
       return getattr(e, "status", 500) != 404
+
+  @staticmethod
+  def current(share: dict, n: int, value: dict) -> bool:
+    return n < len(share["videos"]) and share["videos"][n]["recipe"] is value
 
   def poster(self, name: str, share: dict) -> None:
     target = self.folder / name / "poster.jpg"
@@ -372,8 +456,9 @@ class Shares:
           data = answer.read(8 << 20) if answer.status == 200 else b""
       else:
         data = self.cutter.still(self.cutter.cut(share["drive"], value), at, level=LATER).read_bytes()
-      if data and self.alive(name):
-        put(target, data)
+      with self.lock:
+        if data and self.alive(name) and self.current(share, 0, value):
+          put(target, data)
     except (Refused, media.Bad, OSError):
       pass  # the next time
 
@@ -382,7 +467,9 @@ class Shares:
   def standing(self, name: str, share: dict) -> tuple:
     """Why it can't be watched at the moment, in words for whoever has the link, or nothing; and how far each video is. Only a finished one can be saved,
     and the PC goes on with it while somebody who may save it has the page open."""
-    videos = [{k: v[k] for k in ("name", "width", "height", "fps", "codec", "made", "of", "size")} for v in self.told(name, share)["videos"]]
+    videos = [{**{k: v[k] for k in ("name", "width", "height", "fps", "codec", "made", "of", "size")},
+               # a format is named after what it shows. Without one of its cameras its name would promise what nobody sees
+               **({"name": " and ".join(c.capitalize() for c in v["cameras"])} if "lacking" in v else {})} for v in self.told(name, share)["videos"]]
     if share["source"] == "archive":
       for n, video in enumerate(videos):
         try:

@@ -160,8 +160,9 @@ class TestKeepRight(unittest.TestCase):
       assert keeper.update(road(), V, bad, True) == 0.0
       assert keeper.update(road(stds=(0.8, bad)), V, 0.0, True) == 0.0
       for model in (road(room=bad), road(drift=bad)):
-        for _ in range(20):
-          assert math.isfinite(keeper.update(model, V, 0.0, True)) and abs(keeper.accel) <= STRONGEST
+        with np.errstate(invalid="ignore"):  # infinity less infinity: numpy may say so, what counts is what comes out
+          for _ in range(20):
+            assert math.isfinite(keeper.update(model, V, 0.0, True)) and abs(keeper.accel) <= STRONGEST
       after(seconds=3.0, keeper=keeper)
       assert math.isfinite(keeper.accel)
 

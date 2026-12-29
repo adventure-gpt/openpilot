@@ -7,6 +7,7 @@ on:
       safari: {description: "Safari on a Mac and on a simulated iPhone", type: boolean, default: true}
       links: {description: "There only the links and the editor", type: boolean, default: false}
       chrome: {description: "The walk in Chrome, as a list of its parts", type: string, default: '["viewer", "account", "app", "desktop", "archive", "away", "sharing"]'}
+      macs: {description: "The kinds of Mac to try: GitHub is often out of one of them", type: string, default: '["macos-15-intel", "macos-15"]'}
   push:
     branches: [whiskerspilot-cloudaaa]
     paths: ['openpilot/tools/whiskers/cloud/**', 'openpilot/tools/whiskers/cloud_safari.py', '.github/workflows/cloud-safari.yml']
@@ -51,7 +52,7 @@ jobs:
       fail-fast: false
       matrix:
         where: [mac, iphone]
-        runner: [macos-15-intel, macos-15]  # GitHub is often out of one of the kinds
+        runner: ${{ fromJSON(inputs.macs || '["macos-15-intel", "macos-15"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     steps:
@@ -59,6 +60,7 @@ jobs:
         with: {submodules: false}
       - uses: actions/download-artifact@v7
         with: {name: made-up-drive, path: drive}
+      - run: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install --quiet ffmpeg  # the result and a format's sample are made there
       - run: sudo safaridriver --enable
       - run: python3 openpilot/tools/whiskers/cloud_safari.py check drive out ${{ matrix.where }} ${{ inputs.links && 'links' || '' }}
       - uses: actions/upload-artifact@v7

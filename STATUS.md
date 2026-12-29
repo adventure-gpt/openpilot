@@ -57,7 +57,8 @@ the start screen, chimes, pipeline and cloud archive. `146f568b5` of `whiskerspi
 without a reason. [The measurements](docs/whiskerspilot/APPROACH.md#the-drive-of-2026-12-29).
 
 **On `whiskerspilot-longfix` since then, not driven yet:** at that stop sign 11.3 s of braking instead of 13.1 and 1 m further forward, the light unchanged; the 3X's position corrected for its age of
-0.6 s; no stop at a yield where the model only slows down; Keep Up Speed at once after the gas pedal. **Next:** pushes before bends, and lanes with a low speed set.
+0.6 s; no stop at a yield where the model only slows down; Keep Up Speed at once after the gas pedal. Then, not in the car: Keep Up Speed with up to 0.7 m/s² where 10 mph are missing
+(APPROACH.md, "Three questions after that"). **Next:** pushes before bends, and lanes with a low speed set.
 
 ## New on 2026-12-29, the memory of roads (off by default, not on the 3X)
 
@@ -72,7 +73,7 @@ three settings that let it drive: slower before a known curve, a stop where ever
   change nothing: the two known differences from upstream, the lane guard and the Mazda's planner, are line for line those of a build without this branch.
 - **It has not run on the 3X or in the car.** The branch contains `whiskerspilot-maps` and `whiskerspilot-latfix`, and an earlier state of `whiskerspilot-longfix`.
 
-## Links and video formats in WhiskersCloud, 2026-12-29 (live, `2ad8d1be8` since 14:16 UTC)
+## Links and video formats in WhiskersCloud, 2026-12-29 (live, `f157c40a9` since 16:50 UTC)
 
 [SHARE.md](docs/whiskerspilot/SHARE.md): a link to a part of a drive from the cloud or the archive, with a timeline editor for the part, the cameras, the arrangement and
 the sound; video formats that are made in the browser and used in the player, the editor and behind links.
@@ -81,6 +82,8 @@ the sound; video formats that are made in the browser and used in the player, th
   public internet and ended again. Not on a real iPhone.
 - `cloud-safari.yml` runs the whole walk through WhiskersCloud on GitHub in about three minutes, without openpilot's build.
 - It replaces nothing: three new files beside the server's data, which an older version ignores.
+- Repaired after Bryan tried it: a format whose cameras hadn't arrived yet became a road-only one without a word (it says so now, and the cameras can be added at the same address when they come), dragging and
+  jumping in a video, the format that is used first, a format's sample, and Result on an iPhone. New: a floating window where the browser has it, and another format for a link that was already sent.
 
 ## The archive in WhiskersCloud, 2026-12-28 (live)
 

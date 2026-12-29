@@ -107,8 +107,9 @@ FEATURES: tuple[Feature, ...] = (
     "Slows down gently before a curve on a road that this car has driven at least three times, before the camera sees it and without a route. It goes by how " +
     "people took the curve, if they did. Needs Learn the Roads You Drive."), next_drive=True),
   Feature("WhiskersLearnedStops", Place.DRIVING, tr_noop("Stop Where You Always Stop"), tr_noop(
-    "Stops evenly at a line where every drive so far has stopped, five times or three with a stop sign on the map, also if the camera doesn't see why. Never " +
-    "at traffic lights. The gas pedal drives on. Needs Learn the Roads You Drive."), next_drive=True),
+    "Stops evenly at a line where every drive so far has stopped, five times or three with a stop sign on the map, also if the camera doesn't see why. " +
+    "A traffic light that the map doesn't have can become such a place, and then it brakes at green too, unless Look for Signs and Lights is on. " +
+    "The gas pedal drives on. Needs Learn the Roads You Drive."), next_drive=True),
   Feature("WhiskersLearnedMargin", Place.DRIVING, tr_noop("More Room Where It Cut a Curve"), tr_noop(
     "Stay Between the Lines keeps a little farther from the inner line in curves where WhiskersPilot came too close to it on earlier drives. Needs Learn " +
     "the Roads You Drive."), next_drive=True),

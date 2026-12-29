@@ -20,9 +20,23 @@ It tells you when the cabin camera or the sound is in it. Undo and redo are ther
 
 On a computer: `Space` play, `←` `→` 1 second, `J` `L` 10 seconds, `I` start, `O` end, `M` mute a part, `+` `-` closer and farther, `Ctrl+Z` undo.
 
+### When a camera isn't there yet
+
+The 3X sends the small video of the road first, and the full videos of all cameras over Wi-Fi later, or never if it is set to send only the small ones. Until then a format with
+several cameras can only show the road. The editor says so under the formats, the missing cameras are striped in the little pictures, and the player's quality menu names them.
+
+A link keeps the cameras that it was made with. When the missing ones arrive, the Share page says it and has a button to **add** them: the address stays, and the video is made
+again. Nothing is added by itself, because whoever has the link would suddenly see the cabin. **Change** can also give a link that was sent another **format**.
+
+### Going to another moment
+
+Drag the line, press on it, or use the arrow keys, `Page Up`, `Page Down`, `Home` and `End`, before the first Play, while it plays and while it is paused. The picture follows the
+finger. The button with the small picture in a frame lets the video **float** in a window of its own over other apps, where the browser can do that. That is something else than the
+arrangement **Picture in picture**, which puts small cameras on a large one inside the video.
+
 ## Looking after links
 
-The Share page lists them: what each shows, until when, and how often it was opened. **Change** sets another title, time or password. **End link** stops it at once, also for
+The Share page lists them: what each shows, until when, and how often it was opened. **Change** sets another title, time, password or format. **End link** stops it at once, also for
 who is watching right now. An ended link can't be brought back; make a new one.
 
 | | From the cloud | From the archive |
@@ -37,15 +51,17 @@ A new link can be watched right away. It can be saved once all of its video is m
 
 **Share, Video formats** has five to begin with: Standard, All cameras, Upright for phones, Small file and Best quality. Edit, duplicate or delete them, or make your own:
 
-- cameras, and which one is the main one; one camera, small ones on a large one, side by side, stacked, or a large one above
+- cameras, and which one is the main one; one camera, picture in picture (small ones on a large one), side by side, stacked, or a large one above
 - shape and size, up to 1920 x 1200; cut off the edges or show the whole picture
 - steady quality or a fixed data rate; 20, 10 or 5 pictures a second; H.264, which plays everywhere, or HEVC, which is smaller but doesn't play in every browser
 - with or without sound
 
-The preview shows your own drive in it. Underneath, a real sample of three seconds says how large the file gets. A format can't be saved with something that doesn't work.
+The preview shows your own drive in it, the newest one that has every camera. A real sample of three seconds then plays in the same place, without sound, and says how large the
+file gets. A format can't be saved with something that doesn't work.
 
 The formats are in the player's quality menu, under **Save video**, in the editor and behind links, for the cloud's drives and for the archive's. The one that is
-**Used first** is where the editor begins. Changing a format doesn't change the links that were made with it.
+**Used first** is where the editor begins, also for a drive whose editor was open before: the part and the muting that you chose there stay, and another format that you chose
+there stays until you change which one is used first. Changing a format doesn't change the links that were made with it.
 
 ## Who sees what
 
@@ -64,17 +80,21 @@ The formats are in the player's quality menu, under **Save video**, in the edito
 - `formats.py` keeps the formats in `formats.json`, `shares.py` the links in `shares.json` and their videos in `shares/`. All three are new files beside the existing
   ones. An older version of the program ignores them, so `rollback` works, and links work again after the next `deploy`. What the links take counts as used room, and
   the clean-up doesn't touch it; the Status page shows it as **Behind links**.
+- The page of a link asks for its scripts under an address with the version in it (`/fresh/<version>/feed.js`). Under their plain names the app's service worker would answer
+  whoever has the app installed, with the scripts of the version that the app has.
 - In the browser: `kit.js` and `feed.js` are shared by the app and the visitor's page, `formats.js`, `editor.js` and `links.js` are the owner's, `share.html` and `share.js` the visitor's.
 
 ## How it was checked
 
 `test_cloud_cut.py` and `test_cloud_share.py` film drives in which every picture has its camera and number in it, and read them again from the finished videos: exact beginnings
 and ends, also across minutes, the right cameras in the right places, silence where it was muted. The second one asks as a stranger does: ended, expired, locked and guessed
-links, other pieces and cameras, what an answer gives away, restarts, a deleted drive, and the PC going off and coming back.
+links, other pieces and cameras, what an answer gives away, restarts, a deleted drive, cameras that come later, another format for a link that was sent, and the PC going off and
+coming back.
 
-`cloud_shots.py out/ sharing` goes through all of it in Chrome: a new format, the editor for a drive of the cloud and one of the archive, dragging with a finger, muting,
+`cloud_shots.py out/ sharing` goes through all of it in Chrome: making, changing, duplicating, deleting and choosing a format, its sample, which one is used first, a drive with
+only the road and its link before and after the other cameras come, going to other moments by finger, mouse and keys, the floating window, the editor for a drive of the cloud and one of the archive, dragging with a finger, muting,
 the result, the link without an account, without a connection and with the PC off, and ending it. As phones of 320 to 430 pixels, held sideways, and as windows of 1280 to
-1920. `cloud_safari.py` opens two links, the editor and the formats in Safari on a Mac and on a simulated iPhone. Both run on GitHub in minutes, without openpilot's build:
+1920. `cloud_safari.py` opens two links, the editor and the formats in Safari on a Mac and on a simulated iPhone, plays the result and a sample, and goes to other moments. Both run on GitHub in minutes, without openpilot's build:
 
 ```
 gh workflow run cloud-safari.yml --ref <branch> -f safari=false                 # the walk in Chrome, all parts at once
@@ -84,4 +104,4 @@ gh workflow run cloud-safari.yml --ref <branch> -f links=true -f chrome='[]'    
 The way back was tried with one folder of data: the version before links existed, this one, the one before again, and this one again. The old one plays the drives and leaves
 the links alone, and after the return the same link plays.
 
-**Not seen yet:** a real iPhone, a link opened by somebody else on the internet, and a link to a real drive. All videos here are made up.
+**Not seen yet:** the floating window on a real iPhone, above all in the app on the Home Screen. All videos in these checks are made up.
