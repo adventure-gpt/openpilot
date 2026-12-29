@@ -62,13 +62,16 @@ def video_planes(path: str, start: int, stop: int):
 
 
 class OnnxDriver:
-  def __init__(self, path: str, providers: list | None = None):
+  def __init__(self, path: str, providers: list | None = None, threads: int | None = None):
     import onnxruntime as ort
     if hasattr(ort, "preload_dlls"):
       ort.preload_dlls()
     # grow memory as needed instead of doubling: the GPU is usually shared with training or another model
     cuda = ("CUDAExecutionProvider", {"arena_extend_strategy": "kSameAsRequested", "cudnn_conv_algo_search": "HEURISTIC"})
-    self.session = ort.InferenceSession(path, providers=providers or [cuda, "CPUExecutionProvider"])
+    options = ort.SessionOptions()
+    if threads is not None:
+      options.intra_op_num_threads, options.inter_op_num_threads = threads, 1
+    self.session = ort.InferenceSession(path, options, providers=providers or [cuda, "CPUExecutionProvider"])
     self.metadata = dict(self.session.get_modelmeta().custom_metadata_map)
     self.slices = pickle.loads(base64.b64decode(self.metadata["output_slices"]))
     types = {"tensor(float)": np.float32, "tensor(float16)": np.float16, "tensor(uint8)": np.uint8}

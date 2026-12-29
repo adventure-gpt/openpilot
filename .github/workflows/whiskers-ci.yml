@@ -37,12 +37,18 @@ on:
       demo_args:
         description: 'options of replay_demo.py, such as "--no-infer --start 20 --seconds 10"'
         default: ''
+      worldsim:
+        description: 'WhiskersSim on generated roads: suite, or run "stop sign", or sweep "lead brakes hard" ahead=20,40. Artifacts worldsim-1 to -3'
+        default: ''
+      worldsim_ref:
+        description: 'the branch whose software drives in WhiskersSim, if not this one'
+        default: ''
   push:
     branches:
       - whiskerspilot
 
 concurrency:
-  group: whiskers-ci-${{ github.ref }}-${{ github.event_name }}-${{ inputs.tests }}-${{ inputs.sim }}-${{ inputs.shots }}-${{ inputs.demo }}-${{ inputs.demo_args }}
+  group: whiskers-ci-${{ github.ref }}-${{ github.event_name }}-${{ inputs.tests }}-${{ inputs.sim }}-${{ inputs.shots }}-${{ inputs.demo }}-${{ inputs.demo_args }}-${{ inputs.worldsim }}-${{ inputs.worldsim_ref }}
   cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 env:
@@ -186,6 +192,48 @@ jobs:
         with:
           name: sim-${{ matrix.scenario }}
           path: sim*.log
+
+  worldsim:
+    name: worldsim ${{ matrix.share }}
+    if: inputs.worldsim
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.worldsim_ref || github.sha }}
+      - name: This branch's simulator on the other branch's software
+        if: inputs.worldsim_ref
+        run: git fetch --depth 1 origin ${{ github.sha }} && git checkout FETCH_HEAD -- openpilot/tools/whiskers/worldsim openpilot/tools/whiskers/lab/driver.py openpilot/whiskers/tests/test_worldsim.py
+      - run: ./tools/op.sh setup
+      - uses: actions/cache/restore@v5
+        with:
+          path: /tmp/scons_cache
+          key: scons-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: scons-
+      - run: tools/op.sh build
+      - run: uv pip install opencv-python-headless onnxruntime
+      - name: The tests that need OpenCV and a video
+        if: matrix.share == 1
+        run: |
+          sudo apt-get install -y -qq ffmpeg > /dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null)
+          python -m unittest -v openpilot.whiskers.tests.test_worldsim
+      # a scenario that fails is a result, not an error: the report says which. An error is a scenario that didn't run
+      - name: Drive
+        env:
+          WHAT: ${{ inputs.worldsim }}
+          MORE: --share ${{ matrix.share }}/3 --jobs 4 --threads 1 --device cpu --video --out worldsim_out
+        run: printf '%s' "$WHAT $MORE" | xargs python -m openpilot.tools.whiskers.worldsim  # xargs keeps "quoted names" together
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: worldsim-${{ matrix.share }}
+          path: worldsim_out
 
   replay:
     name: process replay, ${{ matrix.settings }}

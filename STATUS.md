@@ -16,6 +16,23 @@ stronger braking and for keeping the radar on. panda's firmware takes its safety
 upstream's own commits, unmodified. Fork code is in `openpilot/whiskers`, `openpilot/selfdrive/ui/whiskers` and
 `openpilot/tools/whiskers`; upstream files carry small hooks marked "WhiskersPilot".
 
+## WhiskersSim, 2026-12-29 (tools for the PC and GitHub, nothing in the car)
+
+[WORLD-SIM.md](docs/whiskerspilot/WORLD-SIM.md): puts a stopped car, a cut-in, a stop sign or anything else on a recorded drive or a generated road, and lets the real driving
+model, planner and steering drive it. Verdicts, films, comparisons of two branches, and optionally pictures from comma's world model.
+
+- **Works and is tested:** closed loop on generated roads (GitHub, about 3 minutes for 29 scenarios after the build) and on recorded drives (a Linux PC with the
+  recordings), sweeps, comparisons, reports, tests in whiskers-ci. A real scene dreamed by comma's 4B world model on an 8 GB laptop card, 32 times slower than real time.
+- **Checked against reality:** 20 stretches that WhiskersPilot drove alone. Median: 0.8 mph off, 6 cm beside the real path. With a route the route model steers in it, as
+  in the car: on the drive that had one its place in the lane is 8 cm off in the median, against 11 with the standard model.
+- **Results:** of 29 scenarios the version before passes 14, the installed one 17, and 25 when the driving model is swapped for one that sees everything. What still
+  crashes: a stopped car at 55 mph, a car ahead that brakes to a stop, a crossing person. In all of them the driving model sees too late, or takes a standing car
+  for a moving one. It does that with real pictures as well, when real approaches are played at twice the speed.
+- **The sign camera of `whiskerspilot-visionstops` drives along in it.** Known by the camera only, it stops in time up to 35 mph, and crosses at 7 mph from 40 and at 20 from
+  45. On real pictures it stops at one light and brings the car to a stop at three signs that were passed without it, 1.4 to 1.6 m too far.
+- **Not possible with it:** drawn stop signs and lights in versions without a sign camera (the driving model ignores them), traffic that reacts, and any claim about safety on the
+  road.
+
 ## Installed on 2026-12-29, for the second day of driving
 
 `80384ce00` is on the 3X and on `whiskerspilot`: the stops, curves and speed work of `whiskerspilot-longfix`, the lane guard of `whiskerspilot-latfix`, `whiskerspilot-maps`, and

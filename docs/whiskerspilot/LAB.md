@@ -26,6 +26,7 @@ From the WhiskersPilot environment (`source .venv/bin/activate`):
 | Navigation, end to end | `python openpilot/tools/whiskers/nav_sim.py ...` | A trip through the real navd, mapsd and screen |
 | Model switching | `python openpilot/tools/whiskers/switch_check.py` | Switches only while disengaged |
 | Whole stack, closed loop | `. $WHISKERS_LAB/gpu.env; python openpilot/tools/whiskers/sim_drive.py curves` | All processes together; engages and stays engaged. A result only counts near `model_hz` 20 and `model_late_share` 0: a busy PC (a game, say) starves the model of pictures and the car leaves its lane. Then add `--rate 0.25`: slow motion, every clock in every process alike |
+| Any situation, closed loop | `python -m openpilot.tools.whiskers.worldsim suite` | What the driving model, planner and steering of this checkout do with stopped cars, cut-ins, braking leads, signs, curves and lane changes, on generated roads or on your own recorded drives with things added. Verdicts, films and numbers, and a comparison of two branches. Doesn't need real time or a graphics card. See [WORLD-SIM.md](WORLD-SIM.md) |
 | Lane changes, closed loop | `sim_drive.py signal`, `signal_two_way`, `signal_off`, `route` | The car changes lanes on a signal alone and for the route, and not on a two-way road or with the settings off |
 | A narrow lane, closed loop | `sim_drive.py narrow`, and `narrow+WhiskersLaneGuard=0` to compare | Stay Between the Lines keeps the car more than 20 cm from the lines. Without it the driving model cuts the curve closer, and the run fails |
 | Emergencies, closed loop | `sim_drive.py revealed`, `panic`, each with `--strong-braking` or `--radar gateway` | Each runs twice, with the radar's object reports off and on (`--radar-points off`, `on` or `both`; every other scenario has them off unless told). How hard the Sonata hits a stopped car it sees late, and how WhiskersPilot behaves while the car's own emergency braking acts |
@@ -107,7 +108,8 @@ python -m openpilot.tools.whiskers.lab.worldmodel_check
 comma's public world model (`commaai/worldmodel-4B`) predicts what the cameras would see next, given how the car moves. That is
 the simulator the step above needs. It runs on the RTX 5070 Ti in 4.3 GB, 7 to 10 times slower than real time, and what it
 predicts follows the real recording closely when given the car's real motion. The first run spends several minutes tuning
-itself to the GPU.
+itself to the GPU. On an RTX 4070 Laptop with 8 GB it takes 5.5 GB and 6.4 s per picture, 32 times slower than real time.
+[WhiskersSim](WORLD-SIM.md) can drive in it.
 
 What is missing is the training loop around it. The world model works at 5 pictures a second and the car's model needs 20, so
 the two have to be bridged, and the route map has to follow the simulated car. The `rl/` folder of

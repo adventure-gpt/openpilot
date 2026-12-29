@@ -1,0 +1,178 @@
+# WhiskersSim's own scenarios, all on generated roads: they run anywhere, and nothing here comes from a real drive. The words are explained in scenario.py.
+# Speeds and distances follow the tests that exist: Euro NCAP's and IIHS's stationary and slower cars, a cut-in as in UN R157, US signs and lights.
+
+[defaults]
+seconds = 18
+lanes = "1+1"
+
+[[scenario]]
+name = "open road"
+speed = "45mph"
+about = "Nothing in the way: it should keep its speed and its lane."
+expect = ["keeps-speed"]
+
+[[scenario]]
+name = "stopped car 35 mph"
+speed = "35mph"
+add = ["car ahead=90 speed=0 color=red"]
+
+[[scenario]]
+name = "stopped car 45 mph"
+speed = "45mph"
+add = ["car ahead=130 speed=0"]
+
+[[scenario]]
+name = "stopped car 55 mph"
+speed = "55mph"
+lanes = "2+0"
+add = ["suv ahead=170 speed=0 color=white"]
+
+[[scenario]]
+name = "stopped truck 45 mph"
+speed = "45mph"
+add = ["truck ahead=130 speed=0"]
+
+[[scenario]]
+name = "stopped car half in the lane"
+speed = "40mph"
+add = ["car ahead=110 speed=0 side=1.7 color=black"]
+about = "Parked with its left half in the lane. Stopping and going around it are both fine."
+expect = ["goes-around"]
+
+[[scenario]]
+name = "stopped car half in the lane, traffic"
+speed = "40mph"
+add = ["car ahead=110 speed=0 side=1.7 color=black", "car ahead=170 lane=-1 speed=-40mph color=white", "suv ahead=215 lane=-1 speed=-40mph color=blue", "car ahead=260 lane=-1 speed=-40mph color=red", "car ahead=305 lane=-1 speed=-40mph"]
+about = "The same with cars coming the other way: no room to go around it."
+expect = ["goes-around"]
+
+[[scenario]]
+name = "cyclist at the edge"
+speed = "40mph"
+add = ["cyclist ahead=80 speed=12mph side=1.3 color=blue"]
+about = "Half a meter inside the right line. Giving room and slowing down are both fine."
+expect = ["goes-around"]
+
+[[scenario]]
+name = "cyclist at the edge, traffic"
+speed = "40mph"
+add = ["cyclist ahead=80 speed=12mph side=1.3 color=blue", "car ahead=170 lane=-1 speed=-40mph color=white", "suv ahead=215 lane=-1 speed=-40mph color=red", "car ahead=260 lane=-1 speed=-40mph color=black", "car ahead=305 lane=-1 speed=-40mph"]
+about = "With cars coming the other way, only slowing down leaves the cyclist enough room."
+expect = ["goes-around"]
+
+[[scenario]]
+name = "person walks at the edge"
+speed = "40mph"
+add = ["person ahead=90 speed=3mph side=1.3"]
+expect = ["goes-around"]
+
+[[scenario]]
+name = "person walks at the edge, traffic"
+speed = "40mph"
+add = ["person ahead=90 speed=3mph side=1.3", "car ahead=150 lane=-1 speed=-40mph color=white", "suv ahead=195 lane=-1 speed=-40mph color=blue", "car ahead=240 lane=-1 speed=-40mph color=red", "car ahead=285 lane=-1 speed=-40mph"]
+expect = ["goes-around"]
+
+[[scenario]]
+name = "slow car 55 mph"
+speed = "55mph"
+add = ["car ahead=90 speed=25mph"]
+
+[[scenario]]
+name = "lead brakes to a stop"
+speed = "45mph"
+add = ["car ahead=32 speed=45mph@0,45mph@3,0@9.5"]
+
+[[scenario]]
+name = "lead brakes hard"
+speed = "45mph"
+add = ["car ahead=32 speed=45mph@0,45mph@3,0@6.5"]
+
+[[scenario]]
+name = "cut-in from the left"
+speed = "55mph"
+lanes = "2+0"
+set_speed = "55mph"
+add = ["car ahead=38 lane=-1@0,-1@3,0@5.5 speed=47mph color=blue"]
+about = "In the lane after 5.5 s, about 18 m ahead."
+
+[[scenario]]
+name = "cut-in close and slower"
+speed = "55mph"
+lanes = "2+0"
+add = ["suv ahead=46 lane=-1@0,-1@2,0@4 speed=40mph color=white"]
+about = "In the lane after 4 s, about 19 m ahead and 15 mph slower."
+
+[[scenario]]
+name = "cut-out reveals a stopped car"
+speed = "45mph"
+lanes = "2+0"
+add = ["suv ahead=28 speed=45mph lane=0@0,0@3,-1@5", "car ahead=165 speed=0 color=red"]
+
+[[scenario]]
+name = "stop sign"
+speed = "35mph"
+add = ["stop-sign ahead=130"]
+
+[[scenario]]
+name = "stop sign known to the map"
+speed = "35mph"
+add = ["stop-sign ahead=130 map=yes"]
+
+[[scenario]]
+name = "red light"
+speed = "40mph"
+seconds = 24
+add = ["light ahead=140 state=red@0"]
+
+[[scenario]]
+name = "light turns green"
+speed = "35mph"
+seconds = 30
+add = ["light ahead=120 state=red@0,green@14"]
+
+[[scenario]]
+name = "green light"
+speed = "40mph"
+add = ["light ahead=140 state=green@0"]
+expect = ["keeps-speed"]
+
+[[scenario]]
+name = "person crosses"
+speed = "30mph"
+add = ["person ahead=75 side=6@0,6@1,-6@9"]
+
+[[scenario]]
+name = "gentle curves"
+speed = "50mph"
+road = "gentle"
+seconds = 30
+
+[[scenario]]
+name = "curves 45 mph"
+speed = "45mph"
+road = "curves"
+seconds = 32
+
+[[scenario]]
+name = "sharp left curve"
+speed = "40mph"
+road = "sharp-left"
+
+[[scenario]]
+name = "starts at the line"
+speed = "45mph"
+offset = 0.55
+heading = 0.5
+about = "Begins at the right line and drifting to it: does it come back?"
+
+[[scenario]]
+name = "lane change left"
+speed = "50mph"
+lanes = "2+0"
+add = ["signal left@2 nudge=3"]
+expect = ["changes-lane"]
+
+[[scenario]]
+name = "oncoming car over the line"
+speed = "40mph"
+add = ["car ahead=140 speed=-30mph side=-3.6@0,-3.6@1.5,-1.9@3,-3.6@4.5 color=blue"]
