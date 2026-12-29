@@ -71,7 +71,7 @@ SAME_JUNCTION = 60.0             # this much farther on. From afar the places of
 
 MATCH = 16.0                     # m between the map's place and the camera's, and
 MATCH_SHARE = 0.25               # this much more for each meter ahead
-ONE_SIGN = 25.0                  # m behind a sign that the car has passed, the map's point is still that sign's
+ONE_SIGN = 40.0                  # m behind a sign that the car has passed, the map's point is still that sign's
 SIGN_TO_LINE = 2.0               # m that the stop line lies before the sign, without better knowledge
 LIGHT_TO_LINE = 16.0             # m before the light
 BUMPER = 2.5                     # m from the camera to the bumper and a little: how far before a painted line the camera should stand
@@ -475,7 +475,9 @@ class Stops:
   def update(self, at: float, time: float) -> list[Stop]:
     """Every place where the car may have to stand, nearest first"""
     used: set[int] = set()
-    self.passed = max([self.passed, *(n.sign for n in self.lines if n.sign is not None and n.sign < at)])
+    signs = [n.sign for n in self.lines if n.sign is not None] + \
+            [t.place for t in self.tracks if t.kind == "stopSign" and t.strong and not self._plausible_sign(t, on_map=True)]
+    self.passed = max([self.passed, *(place for place in signs if place < at)])
     stops = [self._map_sign(line, at, used) for line in self.lines if line.kind == "stopSign"]
     for track in self.tracks:
       if track.kind == "stopSign" and track.id not in used and track.confirmed:
