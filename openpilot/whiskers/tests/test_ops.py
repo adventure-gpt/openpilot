@@ -101,7 +101,7 @@ class Files(unittest.TestCase):
     self.claude, self.dsh = self.tmp / "claude", self.tmp / "dsh"
     for name in ("projects/p", "jobs", "sessions", "tasks", "plans"):
       (self.claude / name).mkdir(parents=True)
-    self.sources = sources.Sources(self.claude, self.dsh, Redactor(), self.tmp / "notes.json")
+    self.sources = sources.Sources(self.claude, self.dsh, Redactor(), self.tmp / "notes.json", self.tmp / "chosen.json")
     self.enterContext(mock.patch.object(sources, "alive", side_effect=lambda pid: pid == 1))
 
   def transcript(self, rows, session=SESSION, mode="w"):
@@ -159,6 +159,32 @@ class TestSessions(Files):
       rows = {r["id"][-1]: r for r in self.sources.sessions(now)}
       self.assertEqual({r["place"] for r in rows.values()}, places)
       self.assertEqual((rows["1"]["state"], rows["2"]["state"], rows["1"]["updated"]), ("limit", "blocked", 1.9e9))
+
+  def test_which_sessions_are_about_this_project(self):
+    for folder, cwd, ours in (("C--Users-x-Documents-WhiskersPilot", "", True), ("C--Users-x-Documents-WhiskersPilot-maps", "", True),
+                              ("C--Users-x-Documents-WhiskersPilot--claude-worktrees-latfix", "", True), ("p", "C:\\Users\\x\\Documents\\WhiskersPilot", True),
+                              ("p", "/root/WhiskersPilot-longfix/openpilot", True), ("C--Users-x-Documents-Whiskers", "C:\\x\\Whiskers", False),
+                              ("C--Users-x-Downloads-WhiskersPilotImages", "C:\\x\\WhiskersPilotImages", False),
+                              ("C--Users-x-Documents-worldGame", "", False)):  # fmt: skip
+      with self.subTest(folder, cwd=cwd):
+        self.transcript([row("user", "hi")]).rename(self.claude / "projects" / "moved.jsonl")
+        path = self.claude / "projects" / folder / f"{SESSION}.jsonl"
+        path.parent.mkdir(exist_ok=True)
+        (self.claude / "projects" / "moved.jsonl").replace(path)
+        self.sources._paths.clear()
+        self.job(cwd=cwd)
+        self.assertEqual(self.one()["ours"], ours)
+        path.unlink()
+
+  def test_other_projects_dont_push_this_one_out(self):
+    ours = self.claude / "projects" / "C--x-Documents-WhiskersPilot"
+    ours.mkdir()
+    self.transcript([row("user", "hi")]).rename(ours / f"{SESSION}.jsonl")
+    os.utime(ours / f"{SESSION}.jsonl", (1.9e9 - 86400, 1.9e9 - 86400))
+    for i in range(5):
+      os.utime(self.transcript([row("user", "hi")], f"bbbbbbbb-0000-4000-8000-00000000000{i}"), (1.9e9, 1.9e9))
+    with mock.patch.object(sources, "MOST", 2):
+      self.assertEqual(sorted(s["ours"] for s in self.sources.sessions(1.9e9)), [False, False, True])
 
   def test_a_limit_is_no_question_but_a_question_about_one_is(self):
     for text, is_limit in (("rate limited — wait and retry", True), ("You've hit your monthly spend limit · raise it", True),
@@ -316,7 +342,7 @@ class TestChat(Files):
     self.transcript([row("user", "a tulip")])
     self.transcript([row("user", "a tulip")], OTHER)
     self.sources.looked_through(self.sources.transcript(SESSION))
-    with mock.patch.object(self.sources, "sessions", return_value=[{"id": f"claude:{s}", "name": ""} for s in (SESSION, OTHER)]):
+    with mock.patch.object(self.sources, "sessions", return_value=[{"id": f"claude:{s}", "name": "", "ours": True} for s in (SESSION, OTHER)]):
       got = self.sources.search("tulip")
     self.assertEqual(([h["id"][-1] for h in got["hits"]], got["whole"]), (["1"], False))
 
@@ -361,6 +387,16 @@ class TestDsh(Files):
     r = self.sources._dsh_rows(1.9e9)[0]
     self.assertEqual((r["state"], r["resets"]), ("limit", sources.seconds("2030-03-18T00:00:00Z")))
     self.assertTrue(self.sources.chat(f"dsh:{SESSION}")["entries"][-1]["error"])
+
+  def test_only_the_chosen_one_is_about_this_project(self):
+    self.write([self.event("user/message", content="hi", source={"kind": "user"})])
+    for text, ours in (("", False), ("[]", False), ('{"dsh": 3}', False),
+                      (json.dumps({"dsh": [OTHER]}), False), (json.dumps({"dsh": [f"dsh:{SESSION}"]}), True)):
+      (self.tmp / "chosen.json").write_text(text)
+      with mock.patch.object(sources, "MOST_DSH", 1):
+        self.assertEqual(self.sources._dsh_rows(1.9e9)[0]["ours"], ours, text)
+    with mock.patch.object(sources, "MOST_DSH", 0):  # it is there however old it is
+      self.assertEqual(len(self.sources._dsh_rows(1.9e9)), 1)
 
   def test_as_much_as_for_claude(self):
     """Steps with a time left, branch and links, and nothing of what DSH only tells its model."""
@@ -450,9 +486,10 @@ class TestServer(Files):
     self.transcript([row("user", "a tulip")])
     self.sources.looked_through(self.sources.transcript(SESSION))
     self.job(updatedAt="2026-12-24T00:00:00Z")
-    kinds = {h["kind"] for h in json.loads(self.ask("/api/search?q=tulip")[1])["hits"]}
+    self.assertEqual(json.loads(self.ask("/api/search?q=tulip")[1])["hits"], [])  # neither is about this project
+    kinds = {h["kind"] for h in json.loads(self.ask("/api/search?all=1&q=tulip")[1])["hits"]}
     self.assertEqual(kinds, {"plan", "conversation"})
-    self.assertEqual(json.loads(self.ask(f"/api/search?q={PASTED}")[1])["hits"], [])
+    self.assertEqual(json.loads(self.ask(f"/api/search?all=1&q={PASTED}")[1])["hits"], [])
 
   def test_other_websites_and_changes_are_refused(self):
     self.assertEqual(self.ask("/api/overview", Host="evil.example")[0], 403)

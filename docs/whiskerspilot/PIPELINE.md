@@ -102,6 +102,9 @@ Every Claude session of this computer (background jobs, the desktop app, helpers
 conversation, live. Pages for branches, tests with their logs, and plans. The field on top filters the page; Enter searches conversations, plans, branches, tests and logs.
 DSH's own page is linked, not read: it asks for a sign-in, and its session files say the same.
 
+- **Only this project**: Claude's sessions from the folders WhiskersPilot and WhiskersPilot-anything, and the DSH sessions named in `~/.config/whiskerspilot/agents-page.json`
+  (`{"dsh": ["id"]}`; DSH keeps all in one folder). **All projects** adds the rest in a part of its own, for this tab; nothing there counts as "Needs you" or as working.
+  Plans and the search follow the same button.
 - **Needs you** is a question or a failure of the last two days, by the time of the last message: Claude changes the files of old conversations, so their dates mean nothing.
   Older ones are under Earlier as "Never answered". A **usage limit** has its own part and the time it resets: there is nothing to decide, but nothing goes on by itself either.
 - **Waiting** is a session that waits for its own command or alarm. "Failed" also means that a job says it works but its process is gone.

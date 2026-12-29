@@ -50,7 +50,8 @@ main.broad { grid-template-columns: minmax(0, 1fr); }
 main.broad #detail { display: none; }
 #list { overflow: auto; padding: 14px 12px 32px 20px; scrollbar-gutter: stable; }
 .offline #list, .offline #detail { opacity: .6; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 10px 6px 0; }
+.choice { display: flex; gap: 6px; margin-right: auto; }
 .part { margin: 20px 10px 6px; display: flex; gap: 8px; align-items: baseline; }
 .part span { color: var(--muted); font-weight: 500; }
 .calm { margin: 14px 10px 0; color: var(--soft); }
@@ -129,6 +130,7 @@ th { color: var(--muted); font-weight: 600; }
 
 @media (max-width: 1080px) { header { flex-wrap: wrap; } #search { order: 5; flex-basis: 100%; max-width: none; } #status { margin-left: auto; } }
 @media (max-width: 760px) {
+  .chips { margin-right: 0; } .chips button { padding-left: 10px; padding-right: 10px; }
   body { font-size: 16px; }
   header { padding: 8px 16px 10px; }
   input { min-height: 44px; font-size: 16px; }

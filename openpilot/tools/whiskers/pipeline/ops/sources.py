@@ -31,6 +31,9 @@ RECENT_DAYS = 7
 ASKING = 2 * 86400  # a question or failure older than this is history, not an alarm
 MOST = 60  # older transcripts in the list
 MOST_DSH = 30
+# this project's folders: WhiskersPilot and WhiskersPilot-anything, as a path or as Claude writes one in the name of a folder
+OURS = re.compile(r"(?:^|[\\/]|-Documents-)WhiskersPilot(?=$|[\\/-])")
+CHOSEN = hosts.CONFIG / "agents-page.json"  # {"dsh": [ids]}: DSH's sessions all share one folder, so a person says which are about this project
 ENOUGH = 40  # entries on a page of the viewer, if a few pages of the file have as many
 AT_ONCE = 20_000_000  # bytes to look through while somebody waits for the list
 SPEED = 150_000_000  # bytes a second in the background: a game may be running
@@ -300,7 +303,7 @@ class DshFile:
 
 
 class Sources:
-  def __init__(self, claude: Path | None = None, dsh: Path | None = None, redact: Redactor | None = None, notes: Path | None = None):
+  def __init__(self, claude: Path | None = None, dsh: Path | None = None, redact: Redactor | None = None, notes: Path | None = None, chosen: Path = CHOSEN):
     self.claude = claude or Path.home() / ".claude"
     self.dsh = dsh or Path.home() / ".dsh"
     self.redact = (
@@ -309,6 +312,7 @@ class Sources:
       else Redactor([hosts.CONFIG / "mapbox.token"], [hosts.REPO / "STATUS.md", *hosts.REPO.glob("docs/whiskerspilot/*.md"), *hosts.HERE.glob("*.py")])
     )
     self._lock = threading.RLock()
+    self._chosen = chosen
     self._tails: dict[Path, tuple[tuple, dict]] = {}
     self._learned: dict[Path, int] = {}
     self._notes = notes
@@ -316,6 +320,20 @@ class Sources:
     self._dsh: dict[Path, DshFile] = {}
     self._paths: dict[str, Path] = {}
     self._reading: dict[Path, int] = {}  # how far a long transcript is that somebody waits for
+
+  # *** which are about this project ***
+
+  def chosen_dsh(self) -> set[str]:
+    ids = read_json(self._chosen).get("dsh")
+    return {str(i).removeprefix("dsh:") for i in ids} if isinstance(ids, list) else set()
+
+  def ours(self, session: str) -> bool:
+    """By the id with its source in front, for what isn't in the list."""
+    source, _, name = session.partition(":")
+    if source == "dsh":
+      return name in self.chosen_dsh()
+    path = self.transcript(name)
+    return path is not None and OURS.search(path.parent.name) is not None
 
   # *** files ***
 
@@ -424,7 +442,7 @@ class Sources:
   def look_through(self, days: float = 2.0) -> None:
     """Everything recent, the newest first, without hurry. For a thread of its own."""
     now = time.time()  # noqa: TID251
-    for path in sorted((self.claude / "projects").glob("*/*.jsonl"), key=lambda p: -p.stat().st_mtime):
+    for path in sorted((self.claude / "projects").glob("*/*.jsonl"), key=lambda p: (not OURS.search(p.parent.name), -p.stat().st_mtime)):
       if now - path.stat().st_mtime < days * 86400:
         self.learn(path, slowly=True)
         self._remember()
@@ -513,7 +531,8 @@ class Sources:
         seen.add(session)
         rows.append(self._claude_row(session, {}, running, now))
     others = [(p.stat().st_mtime, p) for p in (self.claude / "projects").glob("*/*.jsonl") if p.stem not in seen and ID.fullmatch(f"claude:{p.stem}")]
-    for modified, path in sorted(others, reverse=True)[:MOST]:
+    mine = [o for o in others if OURS.search(o[1].parent.name)]  # another project's many small ones must not push these out
+    for modified, path in mine + sorted(set(others) - set(mine), reverse=True)[:MOST]:
       if now - modified < RECENT_DAYS * 86400:
         self._paths.setdefault(f"{path.stem}/", path)
         rows.append(self._claude_row(path.stem, {}, None, now))
@@ -551,6 +570,8 @@ class Sources:
     if state in ("blocked", "failed") and LIMIT.match(why):
       state, until = "limit", resets(why, updated)
     steps, left = self.steps(session)
+    cwd = str(job.get("cwd") or (running or {}).get("cwd") or "")
+    folder = Path(cwd).name or re.sub(r"^.*-(?:Documents|Downloads|scratch-workspaces)-", "", path.parent.name if path else "")
     kind = "background" if job else "desktop" if (running or {}).get("entrypoint") == "claude-desktop" else "session"
     doing = end.get("doing", "") if state == "working" else str(job.get("detail") or "") or end.get("said", "")
     text = self.redact
@@ -558,10 +579,11 @@ class Sources:
       doing = "Still being looked through for passwords." if state in ("working", "waiting", "blocked") else ""
       why, steps, job = why and "Open it to see why.", [], {k: v for k, v in job.items() if k != "fan"}
     return {
-      "id": f"claude:{session}", "source": "claude", "kind": kind, "state": state, "updated": updated, "resets": until,
+      "id": f"claude:{session}", "source": "claude",
+      "ours": bool(OURS.search(cwd) or (path and OURS.search(path.parent.name))), "kind": kind, "state": state, "updated": updated, "resets": until,
       "name": text(str(job.get("name") or (running or {}).get("name") or end.get("title") or session[:8]))[:120],
       "doing": short(text(doing), 300), "why": short(text(why), 500), "started": seconds(job.get("createdAt") or (running or {}).get("startedAt") or 0),
-      "folder": Path(str(job.get("cwd") or (running or {}).get("cwd") or (path.parent.name if path else ""))).name,
+      "folder": folder,
       "tree": str(job.get("worktreeBranch") or end.get("tree", "")), "steps": steps, "eta": left if state in ("working", "waiting") else None,
       "running": [text(str(x.get("label", "")))[:120] for x in job.get("fan") or [] if x.get("kind") != "todo"] if state in ("working", "waiting") else [],
       "links": end.get("links", []), "dollars": end.get("cost"),
@@ -570,7 +592,9 @@ class Sources:
   def _dsh_rows(self, now: float) -> list[dict]:
     rows, text = [], self.redact
     files = sorted((self.dsh / "sessions").glob("*/session-*/*.jsonl.zstd"), key=lambda p: p.stat().st_mtime, reverse=True)
-    for path in files[:MOST_DSH]:
+    chosen = self.chosen_dsh()
+    mine = [p for p in files if p.parent.name.removeprefix("session-") in chosen]
+    for path in mine + [p for p in files if p not in mine][:MOST_DSH]:
       try:
         item = self._open_dsh(path)
       except (OSError, ImportError):
@@ -588,7 +612,8 @@ class Sources:
       doing = next((e for e in reversed(item.entries) if e["who"] in ("tool", "agent")), None)
       left = pace(item.finished, sum(t["state"] != "completed" for t in item.todos))
       rows.append({
-        "id": f"dsh:{path.parent.name.removeprefix('session-')}", "source": "dsh", "kind": "helper" if item.helper else "session", "state": state,
+        "id": f"dsh:{path.parent.name.removeprefix('session-')}", "source": "dsh", "ours": path in mine,
+        "kind": "helper" if item.helper else "session", "state": state,
         "updated": updated, "resets": until, "name": text(item.title)[:120] or path.parent.name[8:16],
         "doing": short(text((f"{doing['tool']}: " if doing.get("tool") else "") + doing["text"].strip().split("\n")[0]), 300) if doing else "",
         "why": short(text(why), 500), "started": item.created, "folder": re.split(r"[\\/]", item.cwd)[-1],
@@ -688,8 +713,8 @@ class Sources:
         if not needle or needle in line.lower():
           yield at, self._row(line)
 
-  def search(self, words: str, which: str | None = None, limit: int = 100, budget: float = 6.0) -> dict:
-    """In one conversation, or in the recent ones until the time is up. What is hidden can't be found either."""
+  def search(self, words: str, which: str | None = None, limit: int = 100, budget: float = 6.0, everything: bool = False) -> dict:
+    """In one conversation, or in the recent ones of this project, or of all, until the time is up. What is hidden can't be found either."""
     began = time.monotonic()
     wanted = words.lower().strip()
     if len(wanted) < 2:
@@ -697,7 +722,7 @@ class Sources:
     needle = json.dumps(wanted)[1:-1].encode() if wanted.isascii() else b""
     hits: list[dict] = []
     whole = True
-    sessions = [{"id": which, "name": ""}] if which else self.sessions()
+    sessions = [{"id": which, "name": ""}] if which else [s for s in self.sessions() if everything or s["ours"]]
     for session in sessions:
       mine: list[dict] = []
       m = ID.fullmatch(session["id"])
@@ -741,6 +766,7 @@ class Sources:
         continue
       title = next((line.lstrip("# ").strip() for line in text.splitlines() if line.strip()), path.stem)
       out.append({"name": path.relative_to(root).as_posix(), "title": title[:140], "updated": path.stat().st_mtime, "session": f"claude:{m[1]}" if m else "",
+        "ours": bool(m) and self.ours(f"claude:{m[1]}"),
         "text": text[max(at - 100, 0) : at + 200] if words else ""})  # fmt: skip
     return out
 

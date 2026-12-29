@@ -164,14 +164,14 @@ class Ops:
       raw = f.read()
     return {"text": self.sources.redact(raw.decode("utf-8", "replace")), "whole": size <= LOG_END}
 
-  def search(self, words: str, which: str | None) -> dict:
-    """In one conversation, or in everything: conversations, plans, branches, tests and their logs."""
-    found = self.sources.search(words, which)
+  def search(self, words: str, which: str | None, everything: bool = False) -> dict:
+    """In one conversation, or in conversations, plans, branches, tests and their logs: of this project, or of all."""
+    found = self.sources.search(words, which, everything=everything)
     wanted = words.lower().strip()
     if which or len(wanted) < 2:
       return found
-    more = [{"kind": "plan",
-              "id": p["name"], "name": p["title"], "at": p["updated"], "text": p["text"], "session": p["session"]} for p in self.sources.plans(wanted)[:20]]
+    plans = [p for p in self.sources.plans(wanted) if everything or p["ours"]][:20]
+    more = [{"kind": "plan", "id": p["name"], "name": p["title"], "at": p["updated"], "text": p["text"], "session": p["session"]} for p in plans]
     for b in self.branches():
       if wanted in (line := self.sources.redact(f"{b['name']} {b['subject']} {b['tree']}")).lower():
         more.append({"kind": "branch", "id": b["name"], "name": b["name"], "at": b["at"], "text": line})
@@ -196,7 +196,7 @@ class Ops:
           "agents": self.sources.agents(q["id"].split(":", 1)[1]) if q["id"].startswith("claude:") and "/" not in q["id"] and "after" not in q else []
         }
       case "/api/search":
-        return self.search(q.get("q", "")[:200], q.get("id") or None)
+        return self.search(q.get("q", "")[:200], q.get("id") or None, q.get("all") == "1")
       case "/api/plans":
         return self.plans()
       case "/api/log":

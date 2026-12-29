@@ -26,7 +26,8 @@ except ImportError:
   sync_playwright = None
 
 NOW = time.time()  # noqa: TID251 - the page compares with the real time
-ASKS, LIMITED, OLD_LIMIT, OLD_QUESTION, BUSY, DEEP = (f"aaaaaaaa-0000-4000-8000-00000000000{i}" for i in range(6))
+ASKS, LIMITED, OLD_LIMIT, OLD_QUESTION, BUSY, DEEP, FOREIGN, FOREIGN_BUSY, FOREIGN_DEEP = (f"aaaaaaaa-0000-4000-8000-00000000000{i}" for i in range(9))
+OURS, THEIRS = "C--x-Documents-WhiskersPilot", "C--x-Documents-worldGame"
 LIMIT = "rate limited — wait and retry · You've hit your weekly limit · resets Dec 29, 2am (America/New_York)"
 
 
@@ -52,9 +53,12 @@ class TestPage(unittest.TestCase):
     self.addCleanup(folder.cleanup)
     self.tmp = Path(folder.name)
     self.claude, self.web = self.tmp / "claude", self.tmp / "web"
-    for name in ("projects/p", "jobs", "sessions", "plans"):
+    for name in (f"projects/{OURS}", f"projects/{THEIRS}", "jobs", "sessions", "plans"):
       (self.claude / name).mkdir(parents=True)
-    (self.claude / "plans" / "a.md").write_text("# The tulip plan\n\n## Steps\n1. **Dig**\n")
+    (self.tmp / "chosen.json").write_text(json.dumps({"dsh": [DEEP]}))
+    (self.claude / "plans" / f"{BUSY}-drafts").mkdir()
+    (self.claude / "plans" / "other.md").write_text("# The tulip shop\n")
+    (self.claude / "plans" / f"{BUSY}-drafts" / "a.md").write_text("# The tulip plan\n\n## Steps\n1. **Dig**\n")
     shutil.copytree(server.WEB, self.web)
     files = {k: self.web / v.name if v.parent == server.WEB else v for k, v in server.FILES.items()}
     self.enterContext(mock.patch.multiple(server, WEB=self.web, FILES=files))
@@ -62,7 +66,8 @@ class TestPage(unittest.TestCase):
     self.enterContext(mock.patch.object(sources, "alive", side_effect=lambda pid: pid == 1))
     for session, name, state, needs, days in ((ASKS, "asks-now", "blocked", "Which disk?", 0.1), (LIMITED, "limited-now", "blocked", LIMIT, 0.2),
         (OLD_LIMIT, "limited-long-ago", "blocked", LIMIT, 4.7), (OLD_QUESTION, "asked-long-ago", "blocked", "Which car?", 4.6),
-        (BUSY, "busy", "working", "", 0)):  # fmt: skip
+        (BUSY, "busy", "working", "", 0),
+        (FOREIGN, "foreign-asks", "blocked", "Which game?", 0.1), (FOREIGN_BUSY, "foreign-busy", "working", "", 0)):  # fmt: skip
       at = NOW - days * 86400
       # the file's date is of today for all of them, as on 2026-12-28
       self.say(session, *(row("user" if i % 4 == 0 else "assistant", f"message {i}\n\nsecond line", at - (120 - i) * 60) for i in range(120)), mode="w")
@@ -70,6 +75,13 @@ class TestPage(unittest.TestCase):
       (self.claude / "jobs" / name / "state.json").write_text(json.dumps({"sessionId": session, "name": name,
           "state": state, "needs": needs, "updatedAt": iso(at)}))
     (self.claude / "sessions" / "1.json").write_text(json.dumps({"pid": 1, "sessionId": BUSY, "status": "busy", "name": "busy"}))
+    (self.claude / "sessions" / "2.json").write_text(json.dumps({"pid": 1, "sessionId": FOREIGN_BUSY, "status": "busy", "name": "foreign-busy"}))
+    foreign = self.tmp / "dsh" / "sessions" / "x" / f"session-{FOREIGN_DEEP}" / "s.jsonl.zstd"
+    foreign.parent.mkdir(parents=True)
+    said = {"type": "user/message", "time": NOW * 1000, "data": {"content": "a tulip elsewhere", "source": {"kind": "user"}}}
+    asks = {"type": "approval/asked", "time": NOW * 1000, "data": {"id": "1", "toolName": "bash"}}
+    title = {"type": "session/title", "time": NOW * 1000, "data": {"title": "foreign-deep"}}
+    foreign.write_bytes(zstandard.compress(b"".join((json.dumps(r) + "\n").encode() for r in (title, said, asks))))
     self.dsh_file = self.tmp / "dsh" / "sessions" / "x" / f"session-{DEEP}" / "s.jsonl.zstd"
     self.dsh_file.parent.mkdir(parents=True)
     self.deep([{"type": "session", "createdAt": NOW * 1000, "cwd": "C:\\x"},
@@ -78,7 +90,7 @@ class TestPage(unittest.TestCase):
       at, text = (NOW - 200 * 60 + i * 60) * 1000, [{"type": "text", "text": f"deep {i}\n\nsecond line"}]
       self.deep([{"type": "user/message", "time": at, "data": {"content": text, "source": {"kind": "user"}}} if i % 2 == 0 else
                  {"type": "assistant/message", "time": at, "data": {"message": {"content": text}}}])  # fmt: skip
-    self.ops = server.Ops(sources.Sources(self.claude, self.tmp / "dsh", Redactor()), port=0)
+    self.ops = server.Ops(sources.Sources(self.claude, self.tmp / "dsh", Redactor(), chosen=self.tmp / "chosen.json"), port=0)
     self.ops.branches, self.ops.gaming, self.ops.sessions.seconds = (list), (lambda: False), 0.2
     self.start(0)
     self.context = self.browser.new_context(viewport={"width": 1280, "height": 800})
@@ -103,7 +115,7 @@ class TestPage(unittest.TestCase):
     http.server_close()
 
   def say(self, session, *rows, mode="a"):
-    with open(self.claude / "projects" / "p" / f"{session}.jsonl", mode, newline="\n") as f:
+    with open(self.claude / "projects" / (THEIRS if session in (FOREIGN, FOREIGN_BUSY) else OURS) / f"{session}.jsonl", mode, newline="\n") as f:
       f.writelines(json.dumps(r, separators=(",", ":")) + "\n" for r in rows)
 
   def deep(self, rows):
@@ -159,6 +171,45 @@ class TestPage(unittest.TestCase):
     self.assertNotIn("Needs you", old)
     self.assertRegex(self.page.inner_text(".row:has-text('limited-now')"), "Usage limit: (Nothing to decide|The limit reset)")
     self.shot("sessions")
+
+  def test_other_projects_only_when_asked_for(self):
+    self.open()
+    names = {n for part in self.parts().values() for n in part}
+    self.assertEqual(names, {"asks-now", "limited-now", "limited-long-ago", "asked-long-ago", "busy", "deep-one"})
+    self.assertEqual(self.page.inner_text("#status"), "1 working, live")
+    before = self.parts()
+    self.page.click("#scope")
+    parts = self.parts()
+    self.assertEqual(set(parts.pop("Other projects")), {"foreign-asks", "foreign-busy", "foreign-deep"})
+    self.assertEqual(parts, before)  # and nothing else moves
+    self.assertEqual((self.page.inner_text("#count"), self.page.title(), self.page.inner_text("#status")), ("1", "(1) Whiskers Agents", "1 working, live"))
+    foreign = self.page.inner_text(".row:has-text('foreign-asks')")
+    self.assertNotIn("Needs you", foreign)
+    self.assertIn("worldGame", foreign)
+    self.shot("all-projects")
+    self.page.reload()  # this tab remembers it, a new one starts without
+    self.page.wait_for_selector(".row:has-text('foreign-asks')")
+    self.page.click("button[data-source=dsh]")
+    self.assertEqual({n for part in self.parts().values() for n in part}, {"deep-one", "foreign-deep"})
+    self.page.click("#scope")
+    self.assertEqual({n for part in self.parts().values() for n in part}, {"deep-one"})
+    self.page.fill("#search input", "foreign")
+    self.assertIn("All projects shows 1 more", self.page.inner_text("#list"))
+
+  def test_plans_and_search_have_the_same_scope(self):
+    self.page.goto(f"{self.url}#/plans")
+    self.page.wait_for_selector("#list .row")
+    self.assertEqual(self.page.locator("#list .row").count(), 1)
+    for path in (self.claude / "projects").glob("*/*.jsonl"):
+      self.ops.sources.looked_through(path)
+    self.page.fill("#search input", "tulip")
+    self.page.press("#search input", "Enter")
+    self.page.wait_for_selector("#list:has-text('in WhiskersPilot')")
+    self.assertNotIn("elsewhere", self.page.inner_text("#list"))
+    self.page.click("#scope")
+    self.page.wait_for_selector("#list:has-text('in all projects')")
+    self.assertIn("elsewhere", self.page.inner_text("#list"))
+    self.assertIn("The tulip shop", self.page.inner_text("#list"))
 
   def test_a_chat_opens_at_its_newest_message_and_follows(self):
     for session, source, last in ((BUSY, "claude", "message 119"), (DEEP, "dsh", "deep 199")):
