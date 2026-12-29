@@ -113,6 +113,8 @@ class Scenario:
   road: str = "straight"            # a name in ROADS, or "300:0,200:-250" (meters:radius, left is negative, 0 is straight)
   look: str = "day"
   lanes: str = "1+1"                # ours + oncoming: "2+0" is one side of a highway, with the car in the right one
+  lane_width: float = 3.6           # m
+  shoulder: float = 1.6             # m of pavement beside the outer lines
   # ...or a recorded one
   drive: str = ""
   at: float = 0.0                   # s into the drive
@@ -181,7 +183,7 @@ def road_pieces(text: str) -> list[tuple[float, float]]:
 def _typed(key: str, value: Any) -> Any:
   if key in ("speed", "set_speed"):
     return number(value)
-  if key in ("seconds", "at", "offset", "heading", "disturb"):
+  if key in ("seconds", "at", "offset", "heading", "disturb", "lane_width", "shoulder"):
     return clock(value) if key == "at" else number(value)
   if key == "seed":
     return int(value)

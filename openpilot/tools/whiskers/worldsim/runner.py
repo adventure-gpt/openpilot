@@ -102,12 +102,12 @@ class Scene:
     else:
       from openpilot.tools.whiskers.worldsim.made import MadeWorld
       ours, _, against = s.lanes.partition("+")
-      self.track = made(road_pieces(s.road), lanes_left=int(ours) - 1, oncoming=int(against or 0) > 0)
+      self.track = made(road_pieces(s.road), s.lane_width, lanes_left=int(ours) - 1, oncoming=int(against or 0) > 0)
       # the pieces are counted from where the run starts
       self.track.s = self.track.s + MADE_START
       before = np.arange(0, MADE_START, 0.5)
       self.track = _lead_in(self.track, before)
-      self.world = MadeWorld(self.track, s.look, s.seed + 1)
+      self.world = MadeWorld(self.track, s.look, s.seed + 1, s.shoulder)
       v0 = s.speed if s.speed is not None else 20.0
       poses = [MADE_START - v0 * DT * k for k in range(WARM, 0, -1)]
       self.warm = [(Pose(*map(float, self.track.at(at)), self.track.heading(at)), v0, float(np.interp(at, self.track.s, self.track.curvature))) for at in poses]

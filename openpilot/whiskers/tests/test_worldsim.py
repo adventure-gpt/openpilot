@@ -90,6 +90,7 @@ class TestLanguage(unittest.TestCase):
       s.with_values({"truck.ahead": "50"})
     self.assertEqual(len(commands.combinations(["ahead=60,90", "speed=35mph,45mph,55mph"])), 6)
     self.assertEqual(dict(s.with_values({"set.WhiskersLaneGuard": "0"}).settings), {"WhiskersLaneGuard": "0"})
+    self.assertEqual(s.with_values({"lane_width": "3.0"}).lane_width, 3.0)
 
   def test_options_for_a_whole_suite(self):
     from types import SimpleNamespace

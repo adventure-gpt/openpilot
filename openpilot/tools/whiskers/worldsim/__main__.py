@@ -55,7 +55,9 @@ def _runs(p: argparse.ArgumentParser, one: bool = False) -> None:
   p.add_argument("--world-model", type=Path, metavar="FOLDER", help="dream the pictures with comma's world model (see the guide)")
   if one:
     for name, text in (("drive", "a recorded drive"), ("at", "where in it: minute:second or seconds"), ("road", "straight, curves, ... or 300:0,200:-250"),
-                       ("look", "day, dusk or fog"), ("lanes", "ours+oncoming, as 2+0"), ("speed", "at the start, as 45mph"),
+                       ("look", "day, dusk or fog"), ("lanes", "ours+oncoming, as 2+0"),
+                       ("lane-width", "3.6 m if you don't say"),
+                       ("shoulder", "m of pavement beside the outer lines, 1.6 if you don't say"), ("speed", "at the start, as 45mph"),
                        ("set-speed", "what cruise control is set to"),
                        ("seconds", "how long"), ("offset", "m to the right of the lane's middle at the start"),
                        ("heading", "degrees to the right at the start"),
@@ -67,7 +69,8 @@ def _runs(p: argparse.ArgumentParser, one: bool = False) -> None:
     p.add_argument("--without", action="store_true", help="run it a second time with nothing added, to see what the added things changed")
 
 
-OWN = ("drive", "at", "road", "look", "lanes", "speed", "set_speed", "seconds", "offset", "heading", "wheel", "personality", "name", "add", "expect")
+OWN = ("drive", "at", "road", "look", "lanes", "lane_width", "shoulder", "speed", "set_speed", "seconds", "offset",
+       "heading", "wheel", "personality", "name", "add", "expect")
 
 
 def suites(paths: list[Path] | None = None) -> dict[str, sc.Scenario]:
