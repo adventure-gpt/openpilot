@@ -96,15 +96,16 @@ class TestLaneGuard(unittest.TestCase):
   def test_room_to_go_around_something_on_a_straight_road(self):
     """A parked car or a cyclist: the model moves over and back, and says nothing about why."""
     around = np.interp(T, (0, 1.0, 2.5, 4.0, 6.0, 10.0), (0, 0.15, 0.55, 0.55, 0.0, 0.0))
-    self.assertEqual(after(path=-around), 0.0, "12 cm from the line, and left alone")
-    self.assertLess(after(path=around), -0.03, "not toward the edge, where they are")
-    self.assertGreater(after(path=-around, bend=CURVE), 0.03, "in a bend this is cutting it")
-    self.assertGreater(after(path=-around * 1.6), 0.03, "not over the line")
+    self.assertEqual(after(path=-around, guard=LaneGuard(room=True)), 0.0, "12 cm from the line, and left alone")
+    self.assertGreater(after(path=-around), 0.03, "without the setting it holds the car in the lane, as on the first drives")
+    self.assertLess(after(path=around, guard=LaneGuard(room=True)), -0.03, "not toward the edge, where they are")
+    self.assertGreater(after(path=-around, bend=CURVE, guard=LaneGuard(room=True)), 0.03, "in a bend this is cutting it")
+    self.assertGreater(after(path=-around * 1.6, guard=LaneGuard(room=True)), 0.03, "not over the line")
     near = {"left": -1.95, "right": 1.25}
-    self.assertAlmostEqual(after(**near), after(bend=0.0005, **near), places=2, msg="the white line's margin is the same on every road")
+    self.assertAlmostEqual(after(guard=LaneGuard(room=True), **near), after(bend=0.0005, guard=LaneGuard(room=True), **near), places=2, msg="the white line's margin is the same on every road")
 
   def test_the_margin_changes_gradually_into_and_out_of_a_bend(self):
-    guard, seen = LaneGuard(), []
+    guard, seen = LaneGuard(room=True), []
     for bend in np.concatenate((np.zeros(80), np.linspace(0, CURVE, 40), np.full(60, CURVE), np.linspace(CURVE, 0, 40), np.zeros(80))):
       guard.update(picture(left=-1.3, right=1.9, bend=float(bend)), V, True)
       seen.append((guard.straight, guard.accel))
@@ -278,6 +279,11 @@ class TestInControlsd(OpenpilotTestCase):
       sm.updated['modelV2'] = i % 5 == 0
       added = control.update(sm, active)
     return added * V ** 2
+
+  def test_room_only_when_chosen(self):
+    self.assertEqual(self.guard().guard.straight_margin, (0.45, 0.45), "off by default: as it was driven")
+    Params().put_bool("WhiskersLaneGuardRoom", True, block=True)
+    self.assertEqual(self.guard().guard.straight_margin, (0.10, 0.45))
 
   def test_every_picture_once(self):
     control, sm = self.guard(), self.messages()

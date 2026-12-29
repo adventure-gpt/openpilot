@@ -281,7 +281,7 @@ class TestMargin(OpenpilotTestCase):
   def test_on_top_of_a_straight_road_s_margin(self):
     """Before a curve that it knows, the road is still straight: what was learned adds to the little that the guard keeps from the center line there."""
     def push(gap: float, extra: float) -> float:
-      guard = LaneGuard()
+      guard = LaneGuard(room=True)
       guard.extra = (extra, 0.0)
       left = -HALF_WIDTH - gap
       return test_lane_guard.after(guard=guard, left=left, right=left + 3.4)

@@ -99,6 +99,10 @@ FEATURES: tuple[Feature, ...] = (
     "sees clearly, and it is weaker than your hand. In turns at junctions there are no lines to go by: there you still have to watch the corner. " +
     "Around parked cars and cyclists, steer yourself: it holds the car in the lane and doesn't know that they are there."),
     default=True, next_drive=True),
+  Feature("WhiskersLaneGuardRoom", Place.DRIVING, tr_noop("More Room Around Parked Cars"), tr_noop(
+    "On straight roads, Stay Between the Lines lets the car go up to the center line, so it can move over when the driving model goes around something. " +
+    "The model often doesn't, and doesn't always see parked cars, cyclists or people: steer around them yourself. Not tried on the road yet. " +
+    "Needs Stay Between the Lines."), next_drive=True),
   Feature("WhiskersLearnedCurves", Place.DRIVING, tr_noop("Slow Down for Curves It Knows"), tr_noop(
     "Slows down gently before a curve on a road that this car has driven at least three times, before the camera sees it and without a route. It goes by how " +
     "people took the curve, if they did. Needs Learn the Roads You Drive."), next_drive=True),

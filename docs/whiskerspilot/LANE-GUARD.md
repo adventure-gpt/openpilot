@@ -25,7 +25,7 @@ With each picture (20 a second), `openpilot/whiskers/lane_guard.py` looks where 
 would come within 45 cm of a line, it adds a little steering away from it: 60% of the least push that would keep the path clear, so strong for a line that is
 near and weak for one that is far.
 
-- **On a straight road, 10 cm to the left line instead of 45.** There the car may go up to the center line, not over it. The driving model hardly cuts on straight road, and
+- **With More Room Around Parked Cars on (off by default): on a straight road, 10 cm to the left line instead of 45.** There the car may go up to the center line, not over it. The driving model hardly cuts on straight road, and
   when it leaves the middle there it is going around something, such as a parked car or a cyclist. It reports nobody in those moments, so the guard couldn't ask. To the
   right it stays 45 cm: that is where parked cars and cyclists are. See [Around parked cars and cyclists](#around-parked-cars-and-cyclists). How straight the road is, it
   reads from the lines up to 60 m ahead: straight from a radius of 2500 m, a bend from 1250 m, and in between a margin in between. Into a bend the margin grows within half
@@ -44,7 +44,7 @@ near and weak for one that is far.
 
 ## What the recordings say
 
-Measured with 45 cm everywhere, as the guard was until 2026-12-29. What the 10 cm change is [below](#around-parked-cars-and-cyclists).
+Measured with 45 cm everywhere, as the guard is without More Room Around Parked Cars. What the 10 cm change is [below](#around-parked-cars-and-cyclists).
 
 **The driving model steered again, from the recorded video.** The real model ran on the 3X and saw the road from where the simulated car was. The simulated car answers
 0.45 s late, a little later than the real one. The closest that its side came to the line, in cm, measured with the lines the camera saw on the real drive. Negative is over
@@ -92,13 +92,14 @@ What none of this can show: how a real tire and a real driver answer, and how tr
 
 ## Around parked cars and cyclists
 
-Until 2026-12-29 the guard kept 45 cm to both lines on straight road as well, and that kept the car from going around things. Found with [WhiskersSim](WORLD-SIM.md)
+**The setting More Room Around Parked Cars, off by default and not driven yet.** Without it the guard keeps 45 cm to both lines on straight road as well, as on the first drives, and that
+keeps the car from going around things. Found with [WhiskersSim](WORLD-SIM.md)
 (branch `whiskerspilot-worldsim`): the real driving model on a generated straight road, with something in the way at the right edge.
 
 **In lanes as wide as most of ours**, 3.2 and 3.4 m, with oncoming cars and three simulated cars that steer a little differently, in some wind. The parked car sticks 0.4 to 0.9 m
 into the lane (30 to 50 mph), the cyclist rides 0 to 0.7 m inside the line (30 and 40 mph):
 
-| | Guard off | 45 cm everywhere | **Now: 10 cm to the center line** |
+| | Guard off | 45 cm everywhere | **With the setting: 10 cm to the center line** |
 |---|---|---|---|
 | Parked car, 54 runs: hits it | 0 | **6** | **0** |
 | ...room to it, median | 0.46 m | 0.23 m | **0.38 m** |

@@ -149,7 +149,7 @@ class Driver:
     from openpilot.whiskers.lane_guard import LaneGuard
     options = dict(options)
     self.keeper = KeepRight() if options.pop("keep_right", True) else None
-    self.guard = LaneGuard(options.pop("on", True))
+    self.guard = LaneGuard(options.pop("on", True), options.pop("room", False))
     self.car = Car(options.pop("delay", DELAY), options.pop("lag", LAG))
     self.constants = {name: tuple(value) if isinstance(value, list) else value for name, value in options.items()}
     model.reset()
