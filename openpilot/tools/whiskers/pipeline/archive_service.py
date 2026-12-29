@@ -366,7 +366,7 @@ class Helper(threading.Thread):
     super().__init__(daemon=True)
     self.shelf, self.reels, self.videos, self.stopping, self.playing, self.say = shelf, reels, videos, stop, playing, say
     self.finished: dict[str, list] = {}
-    self.left = 0
+    self.left: int | None = None  # not counted yet, as when a game runs from the beginning
     self.paused, self.looked = False, 0.0
 
   def chores(self) -> Iterator[Callable]:
@@ -386,7 +386,7 @@ class Helper(threading.Thread):
     for drive, sources, jobs in stages:
       for job in jobs:
         yield functools.partial(reels.do, job)
-        self.left -= 1
+        self.left = max(0, (self.left or 0) - 1)
       if "small" in sources and not (self.shelf.cache / drive / "thumb.jpg").is_file():
         yield functools.partial(self.videos.thumbnail, drive)
     self.finished.update({d: stamps[d] for d in order})
@@ -760,10 +760,11 @@ def status() -> int:
   except OSError as e:
     print(f"it doesn't run ({e}). Log: {LOG}")
     return 1
-  drives = said["drives"]
-  print(f"it runs on {address}:{port}, version {said['version']}\n{len(drives)} drives, {sum(d['size'] for d in drives) / 1e9:.1f} GB, " +
-        f"{sum(d['checked'] for d in drives)} of {sum(d['all'] for d in drives)} files compared with their original\n" +
-        f"{said['free'] / 1e9:.0f} of {said['total'] / 1e9:.0f} GB free, {said['preparing']} videos still to be looked through")  # fmt: skip
+  drives, left = said["drives"], said["preparing"]
+  print(f"it runs on {address}:{port}, version {said['version']}")
+  print(f"{len(drives)} drives, {sum(d['size'] for d in drives) / 1e9:.1f} GB, {said['free'] / 1e9:.0f} of {said['total'] / 1e9:.0f} GB free")
+  print(f"{sum(d['checked'] for d in drives)} of {sum(d['all'] for d in drives)} files compared with their original")
+  print("looking through the videos waits until the game is over" if left is None else f"{left} videos still to be looked through")
   return 0
 
 
