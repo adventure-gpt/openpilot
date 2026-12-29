@@ -2,6 +2,7 @@
 """lanejudge.py RUN.npz...: how close to the lines a virtual car came in loopall.py's or lane_replay.py's closed loop, by the audit's own rules.
 
 Measured against the lines that the real car's camera saw, moved by where the virtual car is: not against what the virtual car's model believes."""
+
 import json
 import sys
 
@@ -23,21 +24,31 @@ def one(rows, cols, drive, show, who):
   for i in range(1, len(hands)):
     since[i] = since[i - 1] + DT if hands[i] else 0
   st = (since > 1.5) & (c["v"] > 5)
-  out = dict(minutes=st.sum() * DT / 60)
-  for name, gap, sure in (("yellow", -c["rL"] - HALF + c["y"], c["rpl"] > .6), ("white", c["rR"] - HALF - c["y"], c["rpr"] > .6)):
+  out = {"minutes": st.sum() * DT / 60}
+  for name, gap, sure in (("yellow", -c["rL"] - HALF + c["y"], c["rpl"] > 0.6), ("white", c["rR"] - HALF - c["y"], c["rpr"] > 0.6)):
     m = st & sure
-    R = [r for r in runs(m & (gap < 0), 20) if (r[1] - r[0]) * DT >= .2]
-    H = [r for r in runs(m & (gap < .3), 20) if (r[1] - r[0]) * DT > 2]
-    out[name] = dict(over=(m & (gap < 0)).sum() * DT, n=len(R), sure=m.sum() * DT, close=len(H), gaps=gap[m], worst=float(gap[m].min()) if m.any() else np.nan)
+    R = [r for r in runs(m & (gap < 0), 20) if (r[1] - r[0]) * DT >= 0.2]
+    H = [r for r in runs(m & (gap < 0.3), 20) if (r[1] - r[0]) * DT > 2]
+    out[name] = {
+      "over": (m & (gap < 0)).sum() * DT,
+      "n": len(R),
+      "sure": m.sum() * DT,
+      "close": len(H),
+      "gaps": gap[m],
+      "worst": float(gap[m].min()) if m.any() else np.nan,
+    }
     if show:
       for a, b in R:
         q = a + int(np.argmin(gap[a:b]))
-        print(f"      {who}: over {name} {drive} {int(c['seg'][q])}:{c['i'][q] * DT:04.1f} for {(b - a) * DT:.1f} s by {-gap[q] * 100:.0f} cm at {c['v'][q] * MPH:.0f} mph, bend {c['kap'][q] * 1000:+.1f}/km")
-  both = st & (c["rpl"] > .6) & (c["rpr"] > .6)
+        print(
+          f"      {who}: over {name} {drive} {int(c['seg'][q])}:{c['i'][q] * DT:04.1f} for "
+          + f"{(b - a) * DT:.1f} s by {-gap[q] * 100:.0f} cm at {c['v'][q] * MPH:.0f} mph, bend {c['kap'][q] * 1000:+.1f}/km"
+        )
+  both = st & (c["rpl"] > 0.6) & (c["rpr"] > 0.6)
   out["mid"] = ((-c["rL"] - c["rR"]) / 2 + c["y"])[both]
   asked = np.convolve(c["asked"] if who != "recorded" else c["rec"], np.ones(5) / 5, "same") * c["v"] ** 2
   jerk = np.abs(np.gradient(asked, DT))
-  ok = np.convolve(~hands, np.ones(41), "same") < .5
+  ok = np.convolve(~hands, np.ones(41), "same") < 0.5
   out["jerk"] = jerk[st & ok]
   out["add"] = np.abs(c["add"][st])
   return out
@@ -66,9 +77,17 @@ def main():
     for side in ("yellow", "white"):
       over, sure = sum(p[side]["over"] for p in parts), sum(p[side]["sure"] for p in parts)
       gaps = np.concatenate([p[side]["gaps"] for p in parts])
-      line += f" {side}: over {over:.1f} s = {over / sure * 100:.2f}% in {sum(p[side]['n'] for p in parts)}, worst {np.nanmin([p[side]['worst'] for p in parts]) * 100:+.0f} cm, p1 {np.percentile(gaps, 1) * 100:+.0f} cm, <30 cm for >2 s {sum(p[side]['close'] for p in parts)} times |"
+      line += (
+        f" {side}: over {over:.1f} s = {over / sure * 100:.2f}% in {sum(p[side]['n'] for p in parts)}, "
+        + f"worst {np.nanmin([p[side]['worst'] for p in parts]) * 100:+.0f} cm, p1 {np.percentile(gaps, 1) * 100:+.0f} cm, "
+        + f"<30 cm for >2 s {sum(p[side]['close'] for p in parts)} times |"
+      )
     mid, jerk, add = (np.concatenate([p[k] for p in parts]) for k in ("mid", "jerk", "add"))
-    print(line + f" off the middle median {np.median(mid) * 100:+.0f}, |p95| {np.percentile(np.abs(mid), 95) * 100:.0f} cm | sideways jerk p99 {np.percentile(jerk, 99):.2f} | guard adds >0.05 {np.mean(add > .05) * 100:.0f}% of the time")
+    print(
+      line
+      + f" off the middle median {np.median(mid) * 100:+.0f}, |p95| {np.percentile(np.abs(mid), 95) * 100:.0f} cm | "
+      + f"sideways jerk p99 {np.percentile(jerk, 99):.2f} | guard adds >0.05 {np.mean(add > 0.05) * 100:.0f}% of the time"
+    )
 
 
 if __name__ == "__main__":

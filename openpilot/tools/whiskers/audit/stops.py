@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""stops.py DIR NAME...: what the virtual car did at every stop sign and red light of truth.json, one column per folder of runs (ro/NAME/*.npz of rollout.py, or
-looplong.py's). Meters are from where the real car's camera stood: + is past it, and drivers stand 0 to 4 m before the line."""
+"""stops.py DIR NAME...: what the virtual car did at every stop sign and red light of truth.json, one column per folder of runs (ro/NAME/*.npz of
+rollout.py, or looplong.py's). Meters are from where the real car's camera stood: + is past it, and drivers stand 0 to 4 m before the line."""
+
 import glob
 import json
 import os
@@ -16,7 +17,7 @@ def runs(folder):
   out = []
   for f in sorted(glob.glob(f"{folder}/*.npz")):
     z = np.load(f, allow_pickle=True)
-    if "rows" in z.files:      # looplong.py: its places count from its first minute
+    if "rows" in z.files:  # looplong.py: its places count from its first minute
       cols = list(z["cols"])
       out.append((str(z["drive"])[:8], int(str(z["first"])), {k: z["rows"][:, cols.index(k)].astype(float) for k in ("S", "v", "a")}))
     else:
@@ -36,7 +37,7 @@ def main():
       drives[route] = M.load(folder, route)
     D = drives[route]
     minute, second = int(at.split(":")[0]), float(at.split(":")[1])
-    here = np.flatnonzero((D["minute"] == minute) & (np.abs(D["second"] - second) < .1))
+    here = np.flatnonzero((D["minute"] == minute) & (np.abs(D["second"] - second) < 0.1))
     if not len(here):
       continue
     place, line = float(D["dist"][here[0]]), []
@@ -48,10 +49,10 @@ def main():
         zero = 0.0 if first is None else float(D["dist"][np.flatnonzero(D["minute"] >= first)[0]])
         S = c["S"] + zero
         w = np.flatnonzero((S > place - 40) & (S < place + 12))
-        if not len(w) or (S.max() < place + 5 and c["v"][w].min() > .5):    # it ended before the place
+        if not len(w) or (S.max() < place + 5 and c["v"][w].min() > 0.5):  # it ended before the place
           continue
         q = w[int(np.argmin(c["v"][w]))]
-        stopped = c["v"][q] < .3
+        stopped = c["v"][q] < 0.3
         text = f"{'stops' if stopped else 'ROLLS'} {c['v'][q] * MPH:4.1f} mph {S[q] - place:+5.1f} m {c['a'][(S > place - 150) & (S < place + 5)].min():+.1f}"
         sums[n][0] += stopped
         sums[n][1] += 1
