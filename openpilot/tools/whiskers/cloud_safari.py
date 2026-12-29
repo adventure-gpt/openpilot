@@ -84,14 +84,14 @@ class Browser:
       wanted |= {"platformName": "iOS", "safari:useSimulator": True, "safari:deviceUDID": self.start_iphone()}
     self.driver = subprocess.Popen(["safaridriver", "-p", str(DRIVER)])
     self.session = ""
-    for i in range(6):  # a simulator takes its time the first time
+    for i in range(60):  # the driver itself takes minutes on a Mac that is busy with a simulator
       time.sleep(3)
       try:
         self.session = self.ask("POST", "/session", {"capabilities": {"alwaysMatch": wanted}}, 400)["sessionId"]
         break
       except (OSError, RuntimeError) as e:
         print(f"no browser yet: {e}", flush=True)
-        if i == 5:
+        if i == 59 or self.driver.poll() is not None or (i > 5 and not isinstance(e, ConnectionRefusedError)):
           raise
 
   @staticmethod
