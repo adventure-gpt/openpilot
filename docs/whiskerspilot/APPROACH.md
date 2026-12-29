@@ -13,7 +13,7 @@ driving model on their video, and from simulation.
 | Keep Up Speed | on | On clear road that the map knows, speeds up gently when the model is content with less than the set speed |
 | Fewer False Slowdowns | on | Light braking for something far away that neither the map nor the camera explains is only a lift of the foot for the first two seconds |
 | Ease Down to the Set Speed | on | Coasts when you lower the set speed or let go of the gas above it |
-| Learn Stop Signs (Navigation) | on | Two full stops at a crossing that the map only guesses about make it a stop sign. Not where the camera sees a traffic light, if Look for Signs and Lights is on ([ROAD-SIGNS.md](ROAD-SIGNS.md)) |
+| Learn Stop Signs (Navigation) | on | Two full stops at a crossing that the map only guesses about make it a stop sign, and one time without a stop outweighs four with one: [what it learns](#learn-stop-signs). Not where the camera sees a traffic light, if Look for Signs and Lights is on ([ROAD-SIGNS.md](ROAD-SIGNS.md)) |
 | Why It Slows Down | on | The screen names the reason |
 
 Changes count from the next drive. **Keep Up Speed, Fewer False Slowdowns and the stops at mapped signs need the map details file** ([MAP-DETAILS.md](MAP-DETAILS.md)).
@@ -164,3 +164,26 @@ python openpilot/tools/whiskers/approach_check.py /data/media/0/realdata/<drive>
 4. Slow traffic: no hold behind a car, and no "Press the Gas" in the middle of a queue.
 5. Whether the braking feels early or too early, and curves right or too slow.
 6. In good light and dry weather, how often it stops for nothing.
+
+## Learn Stop Signs
+
+At a crossing where the map only expects a sign, two full stops with nobody ahead make it one for this car (`openpilot/selfdrive/navigation/known_stops.py`).
+The reason may have been a red light that is on no map. Then the car would brake at a green one, with the camera setting off as it is by default. So:
+
+- One time without a stop outweighs several with one: it takes four stops for each.
+- **The gas pedal is a correction.** Pressed while the car slows down for a learned place, it counts as a time without a stop, however slow the car
+  already was. Not after the car stood at the line, and not when you drive by hand.
+- That the car stopped by itself where it had learned to stop counts as nothing, or a mistake would confirm itself. A stop that you make there counts.
+- After ten stops or ten times without, both numbers are halved, so that a few odd times in years don't make a real sign uncertain for good.
+
+What that is worth **comes from a simulation, not from drives**, and its shares are assumptions: the light is red at 30 or 50 of 100 visits, the driver
+always corrects the car, half of the time late, and stops fully at 80 of 100 visits to a real sign, with 1 of 100 taken for driving through.
+
+| | Before | Now |
+|---|---|---|
+| Stops for a green light, in 100 visits | 2.7 or 6.7 | 0.4 or 0.7 |
+| Slows down for a green light, in 100 visits | 2.1 or 4.1 | 0.7 or 0.5 |
+| Visits until a real sign is certain | 2.5 | 2.5 |
+| Real sign certain, share of 100 visits | 98% | 94% |
+| The same, of 600 visits | 83% | 94% |
+| The same, of 100, if you often roll through faster than 9 mph (5 of 100, and 50 full stops) | 87% | 61% |

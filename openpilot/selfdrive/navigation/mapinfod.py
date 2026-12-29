@@ -211,6 +211,13 @@ class MapInfo:
     self.previous = None
 
 
+def driven(known: KnownStops, car) -> None:
+  """Often: how the car is driven, for the stops that it learns"""
+  if car.updated['carState'] and car.valid['carState']:
+    CS, CC, lead = car['carState'], car['carControl'], car['radarState'].leadOne
+    known.drive(CS.vEgo, lead.dRel if car.alive['radarState'] and lead.present else None, CS.gasPressed, CC.longActive, CC.enabled)
+
+
 def with_learned(ahead: Ahead | None, sm, drives: bool = False) -> Ahead | None:
   """Adds the places where every drive so far has stopped, from roadmemd, as stop signs that the car has seen itself. With a map or without one.
   What the map says stays as it is: that no drive stopped at a sign is told in whiskersRoadMemory, and changes nothing.
@@ -247,7 +254,7 @@ def message(ahead: Ahead | None):
 
 def main():
   sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute', 'whiskersRoadMemory'])
-  car = messaging.SubMaster(['carState', 'radarState', 'whiskersRoadSigns'])
+  car = messaging.SubMaster(['carState', 'carControl', 'radarState', 'whiskersRoadSigns'])
   pm = messaging.PubMaster(['whiskersMapInfo'])
   mapinfo, rk = MapInfo(), Ratekeeper(RATE * LOOKS)
   known = KnownStops(media_dir().parent / "whiskers" / FILE) if features.on(Params(), "WhiskersLearnStops") else None
@@ -256,9 +263,8 @@ def main():
   while True:
     car.update(0)
     lights.update(car, car['carState'].vEgo, 1 / (RATE * LOOKS))
-    if known is not None and car.updated['carState'] and car.valid['carState']:
-      lead = car['radarState'].leadOne
-      known.drive(car['carState'].vEgo, lead.dRel if car.alive['radarState'] and lead.present else None)
+    if known is not None:
+      driven(known, car)
     if rk.frame % LOOKS:
       rk.keep_time()
       continue

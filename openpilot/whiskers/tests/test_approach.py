@@ -366,9 +366,8 @@ class TestMap(unittest.TestCase):
   def learned(self, lamp=None, seconds: float = 45.0, at: float = 300.0, others: tuple = (), **stop) -> Car:
     """The same with messages: a stop sign that is on no map, and a light there that the camera sees. lamp: by the m that the car has driven"""
     planner, sm = PlannerApproach(sonata(), DT_MDL), Recording()
-    planner.rule.on = ONLY["stop"]
-    car, frame = Car(15.0), 0
-    car.rule = planner.rule
+    car, frame = Car(15.0, ONLY["stop"]), 0
+    planner.rule = car.rule  # not from the settings on this computer, that another test may have left off
     while car.t < seconds and car.x < at + 60.0:
       sm.updated = dict.fromkeys(sm.updated, False)
       messages = []
