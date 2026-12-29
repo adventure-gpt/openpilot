@@ -201,7 +201,7 @@ class TestHardBrake(unittest.TestCase):
         state = messaging.new_message("carState")
         state.carState.vEgo, state.carState.stockFcw = V, True
         drive.sm.receive(carState=state.carState)
-      out = law.update(V, 0.0, drive.sm["radarState"], witnessed(drive.sm) if on else (False, False))
+      out = law.update(V, 0.0, drive.sm["radarState"], witnessed(drive.sm) if on else None)
     return out
 
   def test_less_certainty_is_enough_with_a_witness(self):
@@ -216,6 +216,25 @@ class TestHardBrake(unittest.TestCase):
     self.assertIsNone(self.ask(0.45, near, {1: near}), "too little of a hint")
     self.assertLess(self.ask(0.6, near, {}, warning=True), ACCEL_MIN)  # the factory's own warning is one too
     self.assertIsNone(self.ask(0.0, near, {1: near}, warning=True))
+
+  def test_goes_on_for_the_same_object(self):
+    """Up close the model gets unsure of the car and puts it further away. Braking that has begun goes on for the object that called for it, no other"""
+    unsure: Point = (38.0, 0.0, 0.0)
+    near: Point = (30.0, 0.0, 0.0)
+    for on, prob, goes_on in ((True, 0.6, True), (False, 0.6, False), (True, 0.4, False)):
+      drive, law = Drive(on), HardBrake(self.CP, -6.0)
+
+      def ask(prob: float, model: Point, points: dict[int, Point], frames: int, drive=drive, law=law, on=on):
+        for _ in range(frames):
+          drive.step(prob, model, points)
+          out = law.update(V, 0.0, drive.sm["radarState"], witnessed(drive.sm) if on else None)
+        return out
+
+      self.assertLess(ask(0.98, near, {1: near}, 30), ACCEL_MIN)
+      self.assertEqual(ask(prob, unsure, {1: near}, 30) is not None, goes_on, (on, prob))
+      # another object, or the same one after a moment without it, is new braking, and that needs the model again
+      self.assertIsNone(ask(prob, unsure, {2: near}, 30), (on, prob))
+      self.assertIsNone(ask(prob, unsure, {1: near}, 30), (on, prob))
 
   def test_frames(self):
     """The setting takes away none of HardBrake's own checks"""

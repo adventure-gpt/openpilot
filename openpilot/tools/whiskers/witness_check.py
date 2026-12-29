@@ -95,7 +95,7 @@ def check(path: str) -> Report:
         radard.update(sm, seen)
         sm.receive(radarState=radard.radar_state)
         leads[on] = radard.radar_state.leadOne
-        brakes[on] = law.update(v, car_state.aEgo, sm["radarState"], witnessed(sm) if on else (False, False)) is not None
+        brakes[on] = law.update(v, car_state.aEgo, sm["radarState"], witnessed(sm) if on else None) is not None
       if v < SLOW:
         continue
       r.minutes += DT_MDL / 60

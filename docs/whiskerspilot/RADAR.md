@@ -150,7 +150,8 @@ model took a typical 0.55 s from 25 to 50% and 1.65 s to 80%, and at 45 mph the 
 - **Stays.** A car that a sensor measures stays the car ahead when the model's own distance drifts away from it. Upstream's rule drops the sensor at 5 m of
   difference. It ends when the model isn't sure any more, when its distance jumps (it means another car), or when the car leaves the path. Below 9 mph, where
   upstream takes the nearest object without the model's certainty, that car keeps it, so that strong braking doesn't let go in the last meter.
-- **Stronger Emergency Braking** starts at 50% instead of 80% when a sensor agrees, or when the car's own collision warning is on.
+- **Stronger Emergency Braking** starts at 50% instead of 80% when a sensor agrees, or when the car's own collision warning is on. Once it brakes
+  for something a sensor measures, it goes on for that same thing down to 50%: in the last 2 m a car fills the picture, and the model gets unsure of it.
 
 **A sensor alone never brakes.** Radars report bridges, signs and parked cars, 74 an hour (above), and in Bryan's drives a car that was turning off lay in the
 path for two seconds while the model rightly saw nobody.

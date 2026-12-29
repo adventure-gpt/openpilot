@@ -11,21 +11,24 @@ from opendbc.car.hyundai.values import CAR, HyundaiSafetyFlags
 from opendbc.car.honda.interface import CarInterface as Honda
 from opendbc.car.honda.values import CAR as HONDA
 from opendbc.car.interfaces import ACCEL_MIN
+from openpilot.cereal import messaging
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
 from openpilot.tools.whiskers.lead_scenarios import MPH, Scenario, sonata, simulate
 from openpilot.whiskers.hard_brake import (CONFIRM_FRAMES, MIN_LEAD_PROB, RESERVE, STOP_MARGIN, HardBrake, allow_hard_braking, braking_limit, can_brake_harder,
                                            required_decel)
 
-NO_LEAD = SimpleNamespace(present=False, modelProb=0.0, dRel=0.0, vLead=0.0, aLeadK=0.0)
+NO_LEAD: dict = {}
 
 
-def lead(d_rel: float, v_lead: float = 0.0, a_lead: float = 0.0, prob: float = 0.99) -> SimpleNamespace:
-  return SimpleNamespace(present=True, modelProb=prob, dRel=d_rel, vLead=v_lead, aLeadK=a_lead)
+def lead(d_rel: float, v_lead: float = 0.0, a_lead: float = 0.0, prob: float = 0.99) -> dict:
+  return {"present": True, "modelProb": prob, "dRel": d_rel, "vLead": v_lead, "aLeadK": a_lead}
 
 
-def radar(one=NO_LEAD, two=NO_LEAD) -> SimpleNamespace:
-  return SimpleNamespace(leadOne=one, leadTwo=two)
+def radar(one: dict = NO_LEAD, two: dict = NO_LEAD):
+  message = messaging.new_message("radarState")
+  message.radarState.leadOne, message.radarState.leadTwo = one, two
+  return message.radarState
 
 
 def closest(v, a, d, v_lead, a_lead, delay, decel) -> float:

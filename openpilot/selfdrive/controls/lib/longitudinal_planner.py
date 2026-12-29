@@ -164,7 +164,7 @@ class LongitudinalPlanner:
     # WhiskersPilot: only when ACCEL_MIN doesn't stop the car in time, and only on a car set up for it
     hard_brake = None
     if not reset_state:
-      hard_brake = self.hard_brake.update(v_ego, sm['carState'].aEgo, sm['radarState'], witnessed(sm) if self.second_witness else (False, False))
+      hard_brake = self.hard_brake.update(v_ego, sm['carState'].aEgo, sm['radarState'], witnessed(sm) if self.second_witness else None)
     if hard_brake is not None:
       self.output_a_target = hard_brake
       self.fcw = True
