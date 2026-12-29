@@ -214,7 +214,7 @@ def check(folder: Path, out: Path, iphone: bool) -> int:
         clock, leads = log["clock"], logs[0]["clock"]
         apart = max((abs(a[1] - b[1]) for a, b in zip(clock, leads, strict=False)), default=-1)
         print(f"  its own time went from {clock[0][1]:.1f} to {clock[-1][1]:.1f} s in {(clock[-1][0] - clock[0][0]) / 1000:.1f} s, " +
-              f"at most {1000 * apart:.0f} ms from the first camera's; {log['before']} pictures before{', asked too early' if log['early'] else ''}", flush=True)
+              f"at most {1000 * apart:.0f} ms from the first camera's; {log['before']} pictures before{', too early' if log['early'] else ''}", flush=True)
         if not crossed or gap > max(250, 1.5 * elsewhere) or (off and off[len(off) // 2] > 0.25):
           failed.append(f"{name}: {log['view']} isn't smooth or not in step")
   finally:
