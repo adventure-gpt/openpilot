@@ -65,7 +65,9 @@ class Extras(Walk):
         page.fill("#keys input", new)
         self.press("Save")
       else:
-        self.answer("Save", new)
+        page.locator("dialog[open] input").press_sequentially(new)  # a finger types; fill() ignores the most it takes
+        look.take(prefix + "passkey-rename-full")
+        self.answer("Save")
       page.wait_for_timeout(900)
       look.take(prefix + "passkey-long-name")
     self.press("Sign out")

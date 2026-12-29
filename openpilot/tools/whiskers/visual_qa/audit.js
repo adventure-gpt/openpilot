@@ -1,5 +1,5 @@
 // What an eye would complain about on a page, found by measuring. Runs in the page, returns a list of {kind, what, where, more}.
-// kinds: sideways, clipped, ellipsis, small, zoom, unnamed, contrast, covered, tiny, broken, raw, offscreen
+// kinds: sideways, clipped, ellipsis, small, zoom, unnamed, contrast, covered, tiny, broken, raw, offscreen, touching
 (options) => {
   const {touch = false, top = 0, bottom = 0} = options || {}, found = [], width = document.documentElement.clientWidth, height = innerHeight;
   const path = (e) => {
@@ -58,7 +58,7 @@
     const inText = e.tagName === "A" && style.display === "inline";
     if (touch && (h < 43.5 || w < 43.5) && !(inText && w >= 43.5)) add("small", e, `${Math.round(w)} x ${Math.round(h)}`);
     else if (!touch && (h < 23.5 || w < 23.5) && !inText) add("small", e, `${Math.round(w)} x ${Math.round(h)} with a mouse`);
-    const name = e.getAttribute("aria-label") || e.getAttribute("aria-labelledby") || e.getAttribute("title") || (e.labels && e.labels.length) || (e.innerText || "").trim() || e.querySelector("img[alt]:not([alt='']), svg title");
+    const name = e.getAttribute("aria-label") || e.getAttribute("aria-labelledby") || e.getAttribute("title") || (e.labels && e.labels.length) || (e.innerText || e.textContent || "").trim() || e.querySelector("img[alt]:not([alt='']), svg title");
     if (!name) add("unnamed", e, e.outerHTML.slice(0, 100));
   }
   // under something else: only what is in the window now
@@ -78,6 +78,15 @@
   for (const raw of [/\bundefined\b/, /\bNaN\b/, /\[object /, /\bnull\b/, /\{\s*"\w+"/, /Invalid Date/, /VERSION/]) if (raw.test(said) && !options?.raw) found.push({kind: "raw", what: said.match(raw)[0], where: "", more: said.slice(Math.max(0, said.search(raw) - 40), said.search(raw) + 40).replace(/\s+/g, " ")});
   const ids = {};
   for (const e of document.querySelectorAll("[id]")) ids[e.id] = (ids[e.id] || 0) + 1;
+  // two words or symbols on top of each other in the header: each is fine for itself, so nothing above sees it
+  const parts = [...document.querySelectorAll("header *, nav *")].filter((e) => shown(e) && !hiddenForEyes(e) && (e.tagName === "svg" || [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim()))).map((e) => {
+    if (e.tagName === "svg") return [e, e.getBoundingClientRect()];
+    const range = document.createRange(); range.selectNodeContents(e); return [e, range.getBoundingClientRect()];
+  });
+  for (let i = 0; i < parts.length; i++) for (const [b, q] of parts.slice(i + 1)) {
+    const [a, r] = parts[i], wide = Math.min(r.right, q.right) - Math.max(r.left, q.left), high = Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top);
+    if (wide > 0.5 && high > 2 && !a.contains(b) && !b.contains(a)) add("touching", a, `${Math.round(wide)} px of ${path(b)}`);
+  }
   for (const [id, n] of Object.entries(ids)) if (n > 1) found.push({kind: "raw", what: "id " + id + " " + n + " times", where: "", more: ""});
   return found;
 }

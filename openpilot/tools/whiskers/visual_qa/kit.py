@@ -35,7 +35,7 @@ class Screen:
 SCREENS = {s.name: s for s in (
   Screen("320", 320, 568), Screen("375", 375, 667), Screen("390", 390, 844), Screen("414", 414, 896), Screen("430", 430, 932),
   Screen("app393", 393, 852, top=59, bottom=34, app=True), Screen("app375", 375, 667, top=20, app=True),
-  Screen("land844", 844, 390), Screen("appland852", 852, 393, bottom=21, side=59, app=True),
+  Screen("land844", 844, 390), Screen("appland852", 852, 393, bottom=21, side=59, app=True), Screen("appland812", 812, 375, bottom=21, side=50, app=True),
   Screen("768", 768, 1024), Screen("1100", 1100, 720, touch=False), Screen("1280", 1280, 720, touch=False), Screen("1440", 1440, 900, touch=False), Screen("1920", 1920, 969, touch=False))}
 PHONES, DESKS = ("320", "375", "390", "414", "430"), ("1280", "1440")
 
