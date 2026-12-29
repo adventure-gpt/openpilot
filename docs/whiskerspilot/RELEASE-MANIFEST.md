@@ -43,15 +43,20 @@ Two sessions measured the version before (`3e827024e`) against this one, each wi
 
 | | longfix: the driving model on the video, 25 miles | premium-audit: the recorded plans, 47.5 miles |
 |---|---|---|
-| Complete stops | 5 of 13, now 13 of 13 | 3 of 16, now 16 of 16. The recorded plans contain the driver's own braking, which makes this too good |
+| Complete stops | 5 of 13, now 13 of 13 | 5 of 20, now 20 of 20. Too good: the recorded plans contain the driver's own braking. See the harder test below |
 | Hardest braking | 4.0, now 1.9 m/s² | 3.2, now 2.3 m/s² |
 | Braking for nothing | 7, now 4 | 2, now 1 |
 | Clear road more than 4 mph too slow | 16.5 %, now **13.3 %** | 19.2 %, now 8.2 % |
-| Over a lane line | not measured | 7.6 s, now 1.0 s |
+| Clear road more than 7 mph too slow | 8.2 %, now 7.9 % | 7.7 %, now 2.0 % |
+| More than 2.4 m/s² sideways (longfix: 2.5) | 34 s, now 16 s | 20 s, now 4 s |
+| Hardest jerk (p99.9) | not measured | 3.0, now 1.8 m/s³ |
+| Over a lane line, in 26.8 minutes of video | not measured | 7.6 s, now 1.0 s |
 | Without the map file | not measured | 22 % too slow, 13 brakings for nothing: worse than before |
 
-They don't agree on how much is still too slow. Both say that it isn't gone. The second column is provisional: that session is repeating its table with a more exact position, and an
-earlier run of it gave 8.3 %, 3 brakings for nothing instead of 2, and 20 of 20 stops instead of 5.
+They don't agree on how much is still too slow. Both say that it isn't gone.
+
+**The harder test,** by premium-audit: the real driving model on small pictures, nothing of the driver's braking in it, exactly what is installed. 14 of 15 stops are complete; the
+version before made 2 of the 8 tried so far. **The one that still rolls, at 6 mph, is a stop sign that the map only guesses at** (12 mph before).
 
 Left out on purpose: longfix `1a2f90181` (hold the speed against light requests). With the driving model in the loop it braked later at all three stops whose sign was taken out of
 the map, and made a roll of one complete stop.
@@ -60,9 +65,11 @@ the map, and made a roll of one complete stop.
 
 - **At a stop sign or a light the car may not brake at all.** The map doesn't know every sign, and it never brakes for a light. The driver has to be ready at every one.
 - At stop signs that the map doesn't know, the car depends on the driving model alone: in the calculation it crossed the line at 9 and 12 mph at two of three.
+- A stop sign that the map only guesses at can still be rolled through, see the harder test.
 - Mapped stops come 2 to 4 m late, because the 3X's GPS position is about 0.6 s old when it arrives. First item for the next version.
 - Right turns at junctions: Stay Between the Lines doesn't act there.
 - A stopped car that appears 65 m ahead at 45 mph is still hit in the simulator.
+- The warning for tight turns still chimes often: 13 times in 23 minutes on one drive that already ran with the limit of 135°.
 - openpilot's own gas and brake switch off the car's emergency braking ([AEB.md](AEB.md)).
 - One place in the recordings is still 13 cm over the yellow line for 0.9 s.
 - On the 3X under full load, 51 of 577 frames of the screen took more than 55 ms, 67 at most. The driving model kept its time: 44.9 ms, none missed.
