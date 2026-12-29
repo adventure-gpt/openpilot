@@ -2,7 +2,8 @@
 
 Two sources, in $WHISKERS_LAB/signs (never in the repository):
 * public/: pictures with stop signs and traffic lights of COCO 2017 and Open Images V7 (annotations CC BY 4.0), fetched by `label.py public`
-* frames/: pictures of your own drives with the boxes of a big detector, `label.py teacher`, and what a person said about them, review.json
+* frames/: pictures of your own drives and of comma10k (MIT) with the boxes of a big detector, `label.py teacher` and `label.py comma10k`, and what a
+  person said about them, review.json
 
 A training picture is 960 x 544 pixels of a road picture at full size, in the camera's own color format, with everything the network should say.
 """
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Sequence
 from pathlib import Path
 
 import cv2
@@ -25,6 +27,7 @@ cv2.setNumThreads(1)  # the loader has its own processes
 SMALLEST = 7.0        # pixels. A smaller one is neither right nor wrong
 SURE, MAYBE = 0.45, 0.15  # of the big detector's boxes: one, and neither right nor wrong
 UNKNOWN = -1
+NOT = 2               # a Thing's kind, next to those of KINDS: looks like one of them, but isn't
 
 
 def lamp_of(crop: np.ndarray) -> int:
@@ -70,6 +73,14 @@ def redness(crop: np.ndarray) -> float:
   return float((((hue < 12) | (hue > 165)) & (saturation > 70) & (value > 35)).mean())
 
 
+def redder(crop: np.ndarray) -> float:
+  """How much redder than gray the middle of a picture in RGB is. In rain and at dusk too, a stop sign's face has more than 0.1 and its back less than 0,
+  where redness() can have none for a pale face."""
+  h, w = crop.shape[:2]
+  r, g, b = crop[int(h * 0.15):int(h * 0.85) + 1, int(w * 0.15):int(w * 0.85) + 1].astype(np.float32).transpose(2, 0, 1)
+  return float((3 * (r - np.maximum(g, b)) / (r + g + b + 30)).mean())
+
+
 def public_items(folder: Path) -> list[tuple[Path, list]]:
   """(picture, [(kind, box, what of it)]). COCO's annotators also drew boxes around the backs of stop signs, which are for others, and Open Images'
   around no-entry and no-parking signs. public_review.json has what a person said about each that isn't mostly red: "yes", "not", or "unclear"."""
@@ -83,21 +94,34 @@ def public_items(folder: Path) -> list[tuple[Path, list]]:
   return items
 
 
-def drive_items(folder: Path, review: dict | None = None) -> list[tuple[Path, list[Thing]]]:
-  """Your own pictures. The big detector's kinds: 0 a traffic light, 1 a stop sign.
-  review: {"<minute>": {"<n of the box>": "wrong" | "red" | ... }}, see label.py"""
+def held_out(minute: str, without: Sequence[str] = ()) -> bool:
+  """Not for training: a drive left out for testing, and the test share of comma10k, always"""
+  drive, _, _ = minute.partition("--")
+  return drive.startswith(tuple(without)) or (drive.startswith("comma10k") and drive.endswith("t"))
+
+
+def drive_items(folder: Path, review: dict | None = None, without: Sequence[str] = ()) -> list[tuple[Path, list[Thing]]]:
+  """Pictures with the big detector's boxes, your drives' and comma10k's. Its kinds: 0 a traffic light, 1 a stop sign.
+  review: what a person said about them, see label.py. What isn't one, such as the back of a stop sign, comes back as a NOT."""
   items = []
   for boxes_file in sorted(folder.glob("*.npz")):
+    if held_out(boxes_file.stem, without):
+      continue
     said = (review or {}).get(boxes_file.stem, {})
-    rows = np.load(boxes_file)["boxes"]
+    with np.load(boxes_file) as saved:
+      rows, lamps, reds = saved["boxes"], saved["lamps"], saved["reds"]
     by_frame: dict[int, list[Thing]] = {int(p.stem): [] for p in (folder / boxes_file.stem).glob("*.jpg")}
-    for n, (frame, kind, score, x0, y0, x1, y1) in enumerate(rows):
-      word = said.get(str(n), "")
-      if word == "wrong" or int(frame) not in by_frame:
+    told = [(*row, said.get(str(n), ""), int(lamps[n]), float(reds[n])) for n, row in enumerate(rows.tolist())]
+    told += [(frame, kind, 1.0, *box, word, UNKNOWN, 1.0) for frame, kind, word, *box in said.get("more", [])]
+    for frame, kind, score, x0, y0, x1, y1, word, lamp, red in told:
+      if int(frame) not in by_frame:
         continue
-      lamp = LAMPS.index(word) if word in LAMPS else UNKNOWN
-      sure = score >= SURE or word in ("yes", *LAMPS)
-      by_frame[int(frame)].append(Thing(1 - int(kind), (x0 - 4, y0, x1 - 4, y1), lamp, not sure))  # the pictures start 4 pixels in
+      if kind == 1 and red < 0 and not word and score > 0.3:
+        word = "wrong" if y1 - y0 >= 14 else ""  # the back of a sign, or no sign at all: the big detector likes both
+        score = 0.0
+      lamp = LAMPS.index(word) if word in LAMPS else lamp
+      thing = NOT if word == "wrong" else 1 - int(kind)
+      by_frame[int(frame)].append(Thing(thing, (x0 - 4, y0, x1 - 4, y1), lamp, word == "unclear" or (score < SURE and not word)))  # the pictures start 4 in
     items += [(folder / boxes_file.stem / f"{frame:04d}.jpg", things) for frame, things in sorted(by_frame.items())]
   return items
 
@@ -110,6 +134,8 @@ def targets(things: list[Thing]) -> dict[str, np.ndarray]:
   yy, xx = np.mgrid[0:gh, 0:gw]
   cy, cx = (yy + 0.5) * CELL, (xx + 0.5) * CELL
   for t in sorted(things, key=lambda t: -(t.box[3] - t.box[1])):
+    if t.kind == NOT:
+      continue
     x0, y0, x1, y1 = t.box
     w, h = x1 - x0, y1 - y0
     u, v = (x0 + x1) / 2, (y0 + y1) / 2
@@ -134,13 +160,17 @@ def targets(things: list[Thing]) -> dict[str, np.ndarray]:
 
 
 class Pictures(Dataset):
-  def __init__(self, public: list, drives: list, length: int, drive_share: float = 0.5, seed: int = 0):
+  """public: public_items. drives: drive_items, comma10k's and your own mixed"""
+  def __init__(self, public: list, drives: list, length: int, drive_share: float = 0.65, own_share: float = 0.55, seed: int = 0):
     self.public, self.length, self.share, self.seed = public, length, drive_share if drives else 0.0, seed
     self.stops = [i for i, (_, b) in enumerate(public) if any(k == 0 and word in ("", "yes") for k, _, word in b)]
     self.nots = [i for i, (_, b) in enumerate(public) if any(word == "not" for _, _, word in b)]
-    self.drives = drives
-    self.with_stop = [i for i, (_, t) in enumerate(drives) if any(x.kind == 0 and not x.ignore for x in t)]
-    self.with_light = [i for i, (_, t) in enumerate(drives) if any(x.kind == 1 and not x.ignore for x in t)]
+    self.drives, self.own = drives, own_share
+    # for your own drives and for others': all pictures, and those with a stop sign, a light, something else that looks like one
+    self.pools = []
+    for others in (False, True):
+      mine = [i for i, (path, _) in enumerate(drives) if path.parent.name.startswith("comma10k") == others]
+      self.pools.append([mine] + [[i for i in mine if any(t.kind == kind and not t.ignore for t in drives[i][1])] for kind in (0, 1, NOT)])
 
   def __len__(self) -> int:
     return self.length
@@ -243,13 +273,16 @@ class Pictures(Dataset):
     return self._window(path, things, anchor, scale, rng, other)
 
   def _drive(self, rng) -> tuple[np.ndarray, list[Thing]] | None:
-    dice = rng.random()
-    pool = self.with_stop if dice < 0.3 else self.with_light if dice < 0.6 else None
-    i = int(rng.choice(pool)) if pool else int(rng.integers(len(self.drives)))
-    path, things = self.drives[i]
-    good = [t for t in things if not t.ignore]
-    anchor = good[int(rng.integers(len(good)))].box if good and dice < 0.6 else None
-    return self._window(path, things, anchor, float(np.exp(rng.normal(0, 0.22))), rng)
+    own, others = self.pools
+    pools = own if own[0] and (not others[0] or rng.random() < self.own) else others
+    kind = int(rng.choice(4, p=(0.3, 0.3, 0.28, 0.12)))  # nothing special, a stop sign, a light, something that looks like one
+    pool = pools[kind] or pools[0]
+    path, things = self.drives[pool[int(rng.integers(len(pool)))]]
+    good = [t for t in things if not t.ignore and t.kind == (0, 0, 1, NOT)[kind]] if kind else []
+    anchor = good[int(rng.integers(len(good)))].box if good else None
+    smaller = path.parent.name.startswith(("comma10ki", "comma10kw"))  # the lens sees wider, so everything is smaller
+    scale = rng.uniform(math.log(0.85), math.log(2.4)) if smaller else rng.normal(0, 0.22)
+    return self._window(path, things, anchor, float(np.exp(scale)), rng)
 
 
 def light(pictures: torch.Tensor) -> torch.Tensor:

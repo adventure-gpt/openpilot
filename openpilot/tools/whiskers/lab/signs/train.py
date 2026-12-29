@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Trains the sign network (WhiskersPilot).
 
-  python -m openpilot.tools.whiskers.lab.signs.train --out signs.pt                    # public pictures and your drives
+  python -m openpilot.tools.whiskers.lab.signs.train --out signs.pt                    # public pictures, comma10k and your drives
   python -m openpilot.tools.whiskers.lab.signs.train --out signs.pt --without 00000007  # a drive kept for testing: nothing of it is seen
   python -m openpilot.tools.whiskers.lab.signs.train --out public.pt --public-only
 
@@ -12,7 +12,9 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import time
+from collections import Counter
 from pathlib import Path
 
 import torch
@@ -64,10 +66,14 @@ def main() -> int:
   public = data.public_items(args.folder / "public")
   review_file = args.folder / "review.json"
   review = json.loads(review_file.read_text()) if review_file.is_file() else None
-  drives = [] if args.public_only else [item for item in data.drive_items(args.folder / "frames", review)
-                                        if not any(item[0].parent.name.startswith(name) for name in args.without)]
-  print(f"{len(public)} public pictures, {len(drives)} from drives {sorted({i[0].parent.name.split('--')[0] for i in drives})}", flush=True)
-  pictures = data.Pictures(public, drives, args.steps * args.batch)
+  drives = [] if args.public_only else data.drive_items(args.folder / "frames", review, args.without)
+  count = Counter(item[0].parent.name.split("--")[0] for item in drives)
+  print(f"{len(public)} public pictures, {len(drives)} road pictures: {dict(count)}", flush=True)
+  # goes on where it was interrupted, such as by a reset of the graphics driver
+  state_file = args.out.with_suffix(".state")
+  state = torch.load(state_file, map_location="cuda", weights_only=True) if state_file.exists() else None
+  first = state["step"] if state else 0
+  pictures = data.Pictures(public, drives, (args.steps - first) * args.batch, seed=first)
   loader = DataLoader(pictures, args.batch, num_workers=args.workers, pin_memory=True, drop_last=True, prefetch_factor=3)
 
   torch.backends.cudnn.benchmark = True
@@ -81,8 +87,14 @@ def main() -> int:
   optimizer = torch.optim.AdamW([{"params": body, "lr": best / 3}, {"params": rest, "lr": best}], weight_decay=0.02)
   warm = 300
   schedule = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: min((s + 1) / warm, 0.5 * (1 + math.cos(math.pi * s / args.steps)) + 0.005))
+  if state:
+    model.load_state_dict(state["model"])
+    average.load_state_dict(state["average"])
+    optimizer.load_state_dict(state["optimizer"])
+    schedule.load_state_dict(state["schedule"])
+    print(f"on from step {first}", flush=True)
   start, seen = time.monotonic(), []
-  for step, batch in enumerate(loader):
+  for step, batch in enumerate(loader, first):
     batch = {k: v.cuda(non_blocking=True) for k, v in batch.items()}
     with torch.no_grad():
       planes = to_planes(data.to_camera(data.light(batch["picture"].float() / 255)))
@@ -98,11 +110,17 @@ def main() -> int:
     seen.append(parts)
     if step % 250 == 249 or step == 20:
       mean = [sum(x) / len(seen) for x in zip(*seen, strict=True)]
-      pace = (time.monotonic() - start) / (step + 1) * 1000
+      pace = (time.monotonic() - start) / (step + 1 - first) * 1000
       print(f"step {step + 1} heat {mean[0]:.3f} box {mean[1]:.3f} lamp {mean[2]:.3f}, {pace:.0f} ms a step", flush=True)
       seen = []
-      torch.save(average.module.state_dict(), args.out)
+      if step > 20:
+        torch.save(average.module.state_dict(), args.out)
+        part = state_file.with_suffix(".part")
+        torch.save({"step": step + 1, "model": model.state_dict(), "average": average.state_dict(), "optimizer": optimizer.state_dict(),
+                    "schedule": schedule.state_dict()}, part)
+        os.replace(part, state_file)
   torch.save(average.module.state_dict(), args.out)
+  state_file.unlink(missing_ok=True)
   if args.export:
     export(average.module, str(args.export), f"trained {time.strftime('%Y-%m-%d')} on {len(public)} public pictures and {len(drives)} of drives")
   print("TRAINING DONE", flush=True)
