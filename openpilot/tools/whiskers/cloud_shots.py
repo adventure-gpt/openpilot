@@ -40,6 +40,7 @@ DEVICE, VIEWER = "d" * 43, "v" * 43
 HOST, OWNER, PASSWORD, NEW_PASSWORD = "whiskers-cloud.example", "someone.with.a.long.name@example.com", "correct horse battery", "a new long password"
 SITE = f"https://{HOST}"
 MARKED, OLDEST = "0000000a--bbbbbbbbbb", "00000001--aaaaaaaaaa"
+LONG_NAME = "The long way home from the coast with a stop at the store and then the scenic road"[:80]
 FFMPEG = made.complete() or fake_drives.FFMPEG  # links and formats take more than openpilot's own can do
 TALK = "0000000b--dddddddddd"  # three cameras that look different, and sound
 ONLY_THERE, COMING, SECRET = "00000000--eeeeeeeeee", "00000002--aaaaaaaaaa", "s" * 43  # in the archive on the PC
@@ -602,6 +603,7 @@ class Desktop(Part):
       page.wait_for("Add a passkey")
       page.run(press("Add a passkey"))
       page.wait_for("Not used yet")
+      data.change(OLDEST, title=LONG_NAME)
       for width, height, cards, video in WINDOWS:
         page.size(width, height)
         page.show_as_is(f"{SITE}/")
@@ -617,6 +619,11 @@ class Desktop(Part):
         wide, end = page.run("[document.querySelector('.stage').clientWidth, document.querySelector('.player').getBoundingClientRect().bottom]")
         self.expect(wide >= video, f"the video is only {wide} wide at {width}")
         self.expect(end <= height, f"the controls of the player are below the window at {width}")
+        page.show_as_is(f"{SITE}/#/drive/{OLDEST}")
+        self.look(page, f"desktop_long_name_{width}", LONG_NAME)
+        self.expect(page.run("(() => { const h = document.querySelector('.crumbs .heading').getBoundingClientRect(), " +
+                             "a = document.querySelector('.columns .actions').getBoundingClientRect(); return h.right <= a.left && h.height < 60; })()"),
+                    f"a long name runs into the buttons at {width}")
         for name, text in (("status", "Settings backups"), ("account", "Sign out everywhere")):
           page.show_as_is(f"{SITE}/#/{name}")
           self.look(page, f"desktop_{name}_{width}", text)
@@ -894,7 +901,16 @@ class Sharing(Archive):
     self.expect(page.wait_for("A real sample of 3 seconds", 40), "a new format shows no sample")
     page.run(press("Side by side"))
     self.until(page, "document.querySelectorAll('.board video').length === 2", "the preview doesn't follow the arrangement")
+    page.run("window.scrollTo(0, document.documentElement.scrollHeight)")
+    page.run(press("Save format"))
+    self.expect(page.wait_for("Give the format a name"), "a format without a name is saved")
+    self.until(page, "(() => { const r = document.querySelector('.editing .problem').getBoundingClientRect(), n = document.activeElement; " +
+                     "return n.id === 'format-name' && n.getBoundingClientRect().top > document.querySelector('.try').getBoundingClientRect().bottom && " +
+                     "r.height > 0 && r.bottom < document.querySelector('.saving').getBoundingClientRect().top; })()",
+               "the name that is missing isn't in view", 5)
+    page.screen(self.out / "format_without_name.png")
     page.run("const n = document.querySelector('input[placeholder^=For]'); n.value = 'Both roads'; n.dispatchEvent(new Event('input', {bubbles: true}))")
+    self.expect(not page.run("document.querySelector('.editing .problem').innerText"), "the message about the name stays")
     self.look(page, "format_new", "A real sample of 3 seconds")
     page.run(press("Save format"))
     self.expect(page.wait_for("Used first"), "saving a format doesn't lead back to the list")
@@ -992,6 +1008,14 @@ class Sharing(Archive):
     self.look(page, name, "can be watched until", tabs=False)
     if name == "link_cloud":
       self.sizes(page, name, "can be watched until")
+      flat = {"latency": 0, "downloadThroughput": -1, "uploadThroughput": -1}
+      page.call("Network.emulateNetworkConditions", offline=True, **flat)
+      page.run("begin()")
+      self.look(page, "link_offline", "No connection", tabs=False)
+      self.expect(page.run("document.querySelector('.nothing img').naturalWidth > 0"), "the page without a connection has a broken picture")
+      page.call("Network.emulateNetworkConditions", offline=False, **flat)
+      page.run("begin()")
+      self.expect(page.wait_for("can be watched until"), "the link doesn't come back with the connection")
     self.until(page, "document.querySelector('a[download]') !== null", "the finished video can't be saved")
     self.expect(TALK not in page.run("document.documentElement.outerHTML"), "the page of a link tells the name of the drive")
     self.no_notch(page)

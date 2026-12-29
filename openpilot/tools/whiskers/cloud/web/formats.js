@@ -328,6 +328,7 @@ async function formatPage(alive, which, query) {
   const name = el("input", {type: "text", id: "format-name", maxlength: 40, autocomplete: "off", placeholder: "For example: Cabin and road", value: known ? known.name : base ? base.name + " 2" : ""});
   const picture = el("div", {class: "try"}), said = el("p", {class: "soft measured", role: "status"}), facts_ = el("p", {class: "large"});
   const save = el("button", {class: "main", type: "submit"}, known ? "Save changes" : "Save format"), problem = el("p", {class: "problem", role: "alert"});
+  name.addEventListener("input", () => { problem.textContent = ""; });
   let board = null, sample = null, timer = null, turn_ = 0, drive_ = null, position = 20, gone = false;
 
   const quiet = () => { clearTimeout(timer); turn_++; sample?.stop(); sample?.box.remove(); sample = null; if (board) board.box.hidden = false; };
@@ -382,7 +383,13 @@ async function formatPage(alive, which, query) {
       learnFormats(await post(FORMATS + (known ? "/" + known.id : ""), {...f, name: name.value}));
       toast("Saved. It can be chosen wherever a video plays.");
       location.hash = "#/formats";
-    } catch (error) { problem.textContent = error instanceof Offline ? "No connection, so it isn't saved yet." : error.message; }
+    } catch (error) {
+      problem.textContent = error instanceof Offline ? "No connection, so it isn't saved yet." : error.message;
+      save.disabled = false;
+      if (name.value.trim()) return problem.scrollIntoView({block: "nearest"});
+      name.focus({preventScroll: true});  // the message is below the name, and both can be out of view
+      name.scrollIntoView({block: "nearest"});
+    }
     save.disabled = false;
   }}, el("div", {class: "panel"}, el("label", {for: "format-name", class: "soft"}, "Name"), name, problem), el("div", {class: "panel"}, parts.box),
   el("div", {class: "saving"}, save, el("a", {class: "button", href: "#/formats", onclick: async (event) => {

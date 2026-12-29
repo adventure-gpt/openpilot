@@ -223,7 +223,7 @@ function filmLine(d, cut, say, more) {
     held.px = px;
     say("hold");
     if (held.what === "head") moved(px);
-    else (handle || edge).focus?.({preventScroll: true});
+    else (handle || edge).focus?.({preventScroll: true, focusVisible: false});  // the frame around it is for the keyboard
     clearInterval(panning);
     panning = setInterval(() => {  // near the end of what is seen, the line goes along
       const rim = 28, w = width();
