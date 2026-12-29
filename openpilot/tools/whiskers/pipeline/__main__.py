@@ -11,6 +11,7 @@ python -m openpilot.tools.whiskers.pipeline update              new drives: sign
 ... dashboard [FILE]                                             one local page about all of this
 ... backlog | compare SETTING KIND [--least N]
 ... gate [CHECK...] | guard | task new|run|show ...
+... dream ...                                                    scores every drive, opens tickets, tries fixes on the recordings. `dream -h`
 ... ops | ops password | public-on | public-off | status          all agents on one page, here and on a phone: ops/public.py
 ... ops start-with-windows | not-with-windows                    keeps the page running while somebody is signed in to Windows: ops/keeper.py
 ... install | uninstall                                          update every 30 minutes (Windows)
@@ -34,7 +35,7 @@ from openpilot.tools.whiskers.pipeline import hosts
 TASK = "WhiskersPilot pipeline"
 SERVICE = ("start-with-windows", "not-with-windows", "status", "serve")  # of the archive
 PAGE = ("run", "password", "public-on", "public-off", "status", "sign-out", "start-with-windows", "not-with-windows")
-NEEDS_NUMPY = {"update", "habits", "next", "device", "style", "place", "dashboard", "spots", "backlog", "ops"}
+NEEDS_NUMPY = {"update", "habits", "next", "device", "style", "place", "dashboard", "spots", "backlog", "ops", "dream"}
 
 
 def with_numpy() -> int | None:
@@ -149,6 +150,7 @@ def main() -> int:
   )
   add("install")
   add("uninstall")
+  add("dream", (["what"], {"nargs": argparse.REMAINDER}))
   add(
     "task",
     (["action"], {"choices": ["new", "run", "show"]}),
@@ -158,10 +160,15 @@ def main() -> int:
     evidence="",
     budget=10.0,
   )
-  args = p.parse_args()
+  # what comes after "dream" is its own, also -h
+  args = argparse.Namespace(command="dream", what=sys.argv[2:]) if sys.argv[1:2] == ["dream"] else p.parse_args()
 
   if args.command in NEEDS_NUMPY and (code := with_numpy()) is not None:
     return code
+  if args.command == "dream":
+    from openpilot.tools.whiskers.pipeline.dream import commands
+
+    return commands.main(args.what)
   from openpilot.tools.whiskers.pipeline import agents, archive, gate, improve, store
 
   form = "csv" if getattr(args, "csv", False) else "json" if getattr(args, "json", False) else "text"

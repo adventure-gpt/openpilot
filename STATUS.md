@@ -75,6 +75,22 @@ an archive for the 2 TB disk, checks on the Oracle server instead of GitHub Acti
 - No agent task has been run with a real agent, and the scheduled update isn't installed.
 - Changed on the 3X's side, only with Prefer Roads You Really Take on: named places driven to often are offered as destinations. Not on the device yet.
 
+## Dream Drive, 2026-12-29 (a tool for the PC, nothing in the car)
+
+[DREAM-DRIVE.md](docs/whiskerspilot/DREAM-DRIVE.md): every drive is scored, what bothered becomes a ticket with video, and fixes are driven on the recorded roads with the
+real driving model before a person decides about them. `pipeline dream run | serve | trial | every-night`.
+
+- On the recorded drives (79 km with WhiskersPilot, 4 drives): 54 of 100. Weakest: stops (the driver braked in every one of them), curves, cutting over the inside line.
+- What it takes a stop for was compared with the independent audit's look at the pictures: the same at 34 of 42 places. The audit's list now counts more than the map.
+- Trial 3, `80384ce00` (installed on 2026-12-29) against `3e827024e` (what the drives ran), on 15.4 minutes of drives 2, 3 and 7: **mixed**. All 3 stops where the old
+  one braked too little are gone (2.8, 2.6 and 6.7 m/s² needed at the end, now 1.1 to 1.3), a side over a line 0.69% of the time instead of 2.84%, fast curves at 2.85 m/s²
+  sideways instead of 3.42. Not better: speed on a clear road at the 3 moments that could be judged, and one needless slowdown. Worse: steering changes a little faster, 0.77
+  instead of 0.69 m/s³.
+- The nightly Windows task ran the whole turn by itself on 2026-12-29, started by hand after its first run at 02:30 had found two faults, now fixed.
+- A replayed model that differs from the car's own log by more than 0.3 m/s² isn't used, and a stretch that lost pictures fails.
+- **Everything is off the car.** Nothing was installed, and no fix that won here has been driven. Following other cars can't be judged by a replay.
+- Open: the comfort profile has no ratings and no driver labels yet, so it only shows ordinary values moved a little. No fix by Claude was started, because it costs money.
+
 ## New on 2026-12-28, on the branch `whiskerspilot-maps`
 
 More stop signs and lights than OpenStreetMap has, for the planner and the warnings: from the states' and cities' own lists, and marked as only expected where the way

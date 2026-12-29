@@ -53,12 +53,13 @@ def write(task: dict) -> None:
   partial.replace(path(task["name"]))
 
 
-def new(name: str, goal: str, accept: list[str], evidence: str = "") -> dict:
+def new(name: str, goal: str, accept: list[str], evidence: str = "", base: str = "") -> dict:
+  """base: the commit to begin at, if not the newest whiskerspilot. A fix for what the car does begins at what the car runs."""
   if path(name).exists():
     raise Refused(f"there is a task {name} already")
   if not accept:
     raise Refused("say with --accept how one can tell that it is done")
-  task = {"name": name, "goal": goal, "accept": accept, "evidence": evidence, "step": "implement", "repairs": 0, "spent": [], "log": []}
+  task = {"name": name, "goal": goal, "accept": accept, "evidence": evidence, "base": base, "step": "implement", "repairs": 0, "spent": [], "log": []}
   write(task)
   return task
 
@@ -82,7 +83,7 @@ def prompt(task: dict, step: str, more: str = "") -> str:
     return text + f"\nIt is implemented, and these checks fail or the reviewer found these problems. Fix the cause, not the check. Commit.\n\n{more}"
   return text + (
     "\nReview the change on this branch: `git diff "
-    + gate.BASE
+    + (task.get("base") or gate.BASE)
     + "...HEAD`. Look for bugs that hurt while driving, broken settings or defaults, "
     + "privacy, missing tests, and acceptance points that aren't met. Change nothing. Answer with one line for each real problem, "
     + "starting with PROBLEM: and naming the file, and then a last line: VERDICT: accept, or VERDICT: repair."
@@ -97,7 +98,8 @@ def prepare(task: dict) -> Path:
   folder, branch = worktree(task), f"whiskerspilot-{task['name']}"
   if not folder.is_dir():
     gate.git("fetch", "-q", "origin", "whiskerspilot")
-    gate.git("-c", "filter.lfs.smudge=", "-c", "filter.lfs.required=false", "worktree", "add", "--no-track", "-b", branch, str(folder), gate.BASE)
+    base = task.get("base") or gate.BASE
+    gate.git("-c", "filter.lfs.smudge=", "-c", "filter.lfs.required=false", "worktree", "add", "--no-track", "-b", branch, str(folder), base)
     gate.git("submodule", "update", "-q", "--init", "--depth", "1", "opendbc_repo", cwd=folder)
   if gate.git("branch", "--show-current", cwd=folder) != branch:
     raise Refused(f"{folder} is on another branch")

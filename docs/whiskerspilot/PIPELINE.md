@@ -161,6 +161,10 @@ Open the address, sign in, then Share, Add to Home Screen. It works while this c
 - The password that somebody signs in with is hidden wherever it was once typed into a conversation, until the page is started again.
 - `test_ops_public.py` tries to get around all this, `test_ops_keeper.py` ends and freezes the programs. `test_ops_phone.py` plays a phone in Chromium and in WebKit, which is Safari's engine but not an iPhone.
 
+## Scores, tickets and trials
+
+[Dream Drive](DREAM-DRIVE.md) builds on all of this: `pipeline dream run` scores every drive, opens tickets with video, and tries fixes on the recorded roads.
+
 ## What to improve
 
 `pipeline backlog` ranks what WhiskersPilot itself did badly, with moments to look at. `pipeline compare SETTING KIND` counts something for each kilometer with a setting one
