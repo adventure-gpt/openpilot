@@ -66,7 +66,8 @@ the PC, one at a time with idle priority, and not while a game runs; it takes ab
 - It can only read: there is no request that changes or deletes anything. A request names a drive, a minute and one of the file names that the 3X writes; there
   is no way to ask for a path, on either side.
 - From the internet, the archive is behind the same sign-in as the rest of WhiskersCloud. Without it, not even the list or a picture is given.
-- The server passes videos on and keeps none. It keeps the last list, the pictures of the list, and the names.
+  The one exception is a part that you make a link to, for whoever has that link: [SHARE.md](SHARE.md).
+- The server passes videos on and keeps none. It keeps the last list, the pictures of the list, the names, and one picture for each link.
 
 ## How it was checked
 
