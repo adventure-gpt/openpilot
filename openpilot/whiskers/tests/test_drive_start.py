@@ -2,6 +2,7 @@
 import os
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -18,7 +19,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers import destination, drive_start
 from openpilot.selfdrive.ui.whiskers.drive_start import DRIVEN, FORWARD, PARAM, PULL_AWAY_SPEED, PULL_AWAY_TIME, SURE_SPEED, DriveLatch, DriveStart
-from openpilot.whiskers import features
+from openpilot.whiskers import features, safe_start
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
 
 FRAME = 0.05  # s
@@ -108,6 +109,13 @@ class TestDriveStart(OpenpilotTestCase):
         self.drive.update()
     return self.drive.parked
 
+  def wait_until_stored(self) -> None:
+    """The param is written on a thread, so that no frame waits for the disk."""
+    deadline = time.monotonic() + 10
+    while not self.params.get_bool(DRIVEN):
+      assert time.monotonic() < deadline, "it was never stored"
+      time.sleep(0.01)
+
   def switch_on(self) -> None:
     self.run_for(1, ignition=False)
     assert self.run_for(1), "just switched on"
@@ -134,6 +142,7 @@ class TestDriveStart(OpenpilotTestCase):
   def test_it_lasts_until_the_car_is_off(self):
     self.switch_on()
     assert not self.run_for(1, gear="drive", speed=8.0)
+    self.wait_until_stored()
     for gear in ("drive", "park", "reverse", "neutral"):
       assert not self.run_for(120, gear=gear), f"standing in {gear}"
     assert not self.run_for(10, car=False), "no car data for a while"
@@ -153,6 +162,7 @@ class TestDriveStart(OpenpilotTestCase):
   def test_the_ui_restarts_at_a_light(self):
     self.switch_on()
     self.run_for(1, gear="drive", speed=8.0)
+    self.wait_until_stored()
     self.restart_ui()
     assert not self.run_for(5, gear="drive"), "the car was driven before"
     self.run_for(1, ignition=False)
@@ -235,6 +245,14 @@ class TestDriveStart(OpenpilotTestCase):
 
   def test_on_by_default(self):
     assert features.on(self.params, PARAM)
+
+  def test_safe_start(self):
+    """After three failed starts it is as it was installed, like every feature, and what was set is kept for the button on the home screen."""
+    self.params.put_bool(PARAM, False, block=True)
+    self.params.put_bool(DRIVEN, True, block=True)
+    assert PARAM in safe_start.standard_settings(self.params, safe_start.LIMIT)
+    assert self.params.get_bool(PARAM) and self.params.get_bool(DRIVEN), "whether the car was driven is no setting"
+    assert PARAM in safe_start.restore(self.params) and not self.params.get_bool(PARAM)
 
 
 class TestPage(unittest.TestCase):

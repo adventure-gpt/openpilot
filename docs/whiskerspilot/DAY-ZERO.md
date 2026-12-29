@@ -278,9 +278,10 @@ thing per drive, or nobody can tell what did it.
 - [ ] The lane-keeping button on the wheel sets a bookmark. Does the car also switch its own lane keeping?
 - [ ] "Car ahead has left" chimes once when the car in front drives off, and not when it creeps.
 - [ ] Spoken directions come early enough, are clear, and aren't too loud. An alert cuts them off.
-- [ ] "Where to?" stays while you back out, makes room for the road as you pull away, and doesn't come back at a light or in Park. Note it if it goes
-      too early or too late.
-- [ ] Before driving off: Search finds a place over the car's own internet, and Use Phone works away from your home Wi-Fi.
+- [ ] "Where to?" stays while you back out, makes room for the road as you pull away, and doesn't come back at a light or in Park. If it goes
+      too early or too late, `start_check.py` says afterwards at which speed and in which gear it went.
+- [ ] Before driving off: Search finds a place over the car's own internet, and Use Phone works away from your home Wi-Fi. The code
+      closes by itself once the phone has set a place.
 - [ ] The summary on the home screen after a drive fits what happened.
 - [ ] With a map details file ([MAP-DETAILS.md](MAP-DETAILS.md)): the speed limit fits the signs, and "Stop Ahead" comes when you approach a stop sign too
       fast. It is silent where the map has no sign: never wait for it.

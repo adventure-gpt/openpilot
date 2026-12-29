@@ -37,8 +37,16 @@ def check_start(stage) -> None:
   scene = Scene(stage.layout)
   view, card = scene.view, scene.view.card
 
-  def picture(name: str, count: int = 6) -> None:
-    stage.shot(name, count, scene.send, True)
+  def picture(name: str, count: int = 6, save: bool = True) -> None:
+    stage.shot(name, count, scene.send, save)
+    if view._card_rect is not None:
+      cut = {text for text in stage.checker.elided if text.startswith(f"{name}: ")}
+      assert not cut or "_long" in name or name == "start_settle", f"cut off on the card: {cut}"
+      wrapped = [button._label._text_wrapped for button in card._children if len(button._label._text_wrapped) > 1]
+      assert not wrapped, f"{name}: a button's text in two lines: {wrapped}"
+
+  def settle() -> None:
+    picture("start_settle", save=False)
 
   def halves(fraction: float) -> None:
     beside = view._card_rect if fraction == CARD_FRACTION else view._panel_rect if fraction else None
@@ -98,19 +106,23 @@ def check_start(stage) -> None:
       picture(f"start_destination_critical{where}")
       halves(0)
       scene.alert = None
-      picture("start_settle")
+      settle()
       view._handle_mouse_press(MousePos(view.rect.x + view.rect.width - 100, view.rect.y + 500))
       picture(f"start_destination_card{where}")
       halves(CARD_FRACTION)
       go(LONG)
-      picture("start_settle")
+      view._show_map()
+      view.navigation._place_at = None
+      picture(f"start_destination_long{where}")
+      halves(PANEL_FRACTION)
       view.hidden = True
+      card.refresh()
       picture(f"start_destination_card_long{where}")
       card._map._click_callback()
-      picture("start_settle")
+      settle()
       halves(PANEL_FRACTION)
       go(None)
-      picture("start_settle")
+      settle()
       halves(CARD_FRACTION)
       for slot in destinations.FAVORITE_SLOTS:
         destinations.set_favorite(params, slot, None)

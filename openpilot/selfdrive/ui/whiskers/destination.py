@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 
 import raylib_nb as rl
@@ -27,6 +28,7 @@ from openpilot.whiskers import theme
 
 MARGIN = 60
 ROW_HEIGHT = 170
+LOOK_EVERY = 0.5  # s, for what the phone has set
 MAX_TYPING_SPEED = 0.5  # m/s: the keyboard is for when the car is stopped; the phone page has no such limit
 
 
@@ -119,14 +121,26 @@ class ResultsDialog(Widget):
 
 
 class PhoneDialog(Widget):
-  """The QR code of the phone page."""
+  """The QR code of the phone page. It closes by itself once the phone has set a destination: the map shows it."""
 
   def __init__(self, params: Params | None = None):
     super().__init__()
     from openpilot.whiskers.navweb import page_url
-    self.url = page_url(params or Params())
+    self._params = params or Params()
+    self._before = destinations.current(self._params)
+    self._looked = time.monotonic()
+    self.url = page_url(self._params)
     self._texture: rl.Texture | None = make_texture(self.url) if self.url else None
     self._close = Button(lambda: tr("Done"), click_callback=gui_app.pop_widget, button_style=ButtonStyle.PRIMARY)
+
+  def _update_state(self):
+    if time.monotonic() - self._looked < LOOK_EVERY:
+      return
+    self._looked, now = time.monotonic(), destinations.current(self._params)
+    if now is not None and now != self._before and gui_app.get_active_widget() is self:
+      ui_state.update_params()  # so that the map is there in the next frame
+      gui_app.pop_widget()
+    self._before = now
 
   def _render(self, rect: rl.Rectangle):
     rl.draw_rectangle_rec(rect, theme.PANEL)

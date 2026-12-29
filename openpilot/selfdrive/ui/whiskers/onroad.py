@@ -54,6 +54,10 @@ class WhiskersRoadView(AugmentedRoadView):
   def parked(self) -> bool:
     return self._drive_start is not None and self._drive_start.parked
 
+  def hide_event(self):
+    super().hide_event()
+    self._card_rect = None  # the next time it is new again, with what is saved by then
+
   def _show_map(self) -> None:
     self.hidden = False
 
@@ -84,9 +88,7 @@ class WhiskersRoadView(AugmentedRoadView):
     else:
       self.navigation._update_state()  # keep the route and pose current while hidden
       if self._card_rect is not None:
-        if not card_shown:
-          self.card.show_event()
-        self._draw_card(self._card_rect)
+        self._draw_card(self._card_rect, not card_shown)
       elif self.available and ui_state.started and ui_state.sm['selfdriveState'].alertSize == log.SelfdriveState.AlertSize.none:
         self._draw_button(rect)  # never on top of an alert
 
@@ -94,9 +96,14 @@ class WhiskersRoadView(AugmentedRoadView):
   def _right(rect: rl.Rectangle, width: float) -> rl.Rectangle:
     return rl.Rectangle(rect.x + rect.width - width, rect.y, width, rect.height)
 
-  def _draw_card(self, rect: rl.Rectangle):
+  def _draw_card(self, rect: rl.Rectangle, new: bool):
     rl.draw_rectangle_rec(rect, theme.INK)
-    self.card.render(rl.Rectangle(rect.x + CARD_MARGIN, rect.y + CARD_MARGIN, rect.width - 2 * CARD_MARGIN, rect.height - 2 * CARD_MARGIN))
+    try:
+      if new:
+        self.card.show_event()
+      self.card.render(rl.Rectangle(rect.x + CARD_MARGIN, rect.y + CARD_MARGIN, rect.width - 2 * CARD_MARGIN, rect.height - 2 * CARD_MARGIN))
+    except Exception:  # a saved place that can't be read, or a full disk: the screen would restart, and three of those are a failed start
+      self._drive_start.fail()
 
   def _update_night(self):
     """How calm the screen is in this frame. The camera, the path and the speed follow it; alerts and the outline don't."""

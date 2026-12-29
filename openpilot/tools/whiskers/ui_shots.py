@@ -809,6 +809,9 @@ def main(out: Path, map_file: Path, part: str) -> list[str]:
     params.put("WhiskersModelStatus", {"mode": "auto", "knav_available": True, "knav_error": "", "initial_model": "stock"}, block=True)
     shot_home("home_setup_no_map")
     assert home._setup_card.status.shown
+    destinations.set_favorite(params, "home", destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego"))
+    shot_home("home_setup_places")  # two rows of buttons on the small card
+    destinations.set_favorite(params, "home", None)
     home._setup_card._on_later()
     shot("home_later")
     assert not home._setup_card.status.shown and home._navigation_card.rect.width > home._drives_card.rect.width, "navigation comes first after setup"

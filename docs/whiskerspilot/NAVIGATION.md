@@ -5,7 +5,8 @@
 - **Home screen**: Search, Home, Work, or Use Phone.
 - **Driving screen, before you drive**: the same four, beside the camera. See [below](#where-to-before-you-drive).
 - **Phone**: Use Phone on the home screen, or Settings, Whiskers, Navigation, Set From Your Phone, shows a QR code. The phone has to be on the same network as the
-  3X. No app and no account. The page only answers private-network addresses that have the code's token.
+  3X. No app and no account. The page only answers private-network addresses that have the code's token. Once the phone has set a destination, the code closes by
+  itself and the map is there.
 - comma connect doesn't work with this build, see [NO-COMMA-SERVERS.md](NO-COMMA-SERVERS.md).
 
 Typing on the 3X is only possible while the car is stopped. Once it moves, or a critical alert comes, the keyboard, the search results and the phone's
@@ -33,8 +34,21 @@ Backing out, rolling in neutral and creeping don't count. While the car rolls, S
 night screen doesn't fade the picture before you drive. The card comes once each time the car is switched on, not after a stop in Park.
 
 The decision is in `selfdrive/ui/whiskers/drive_start.py`. It runs with every frame of the screen, also under the keyboard, and only believes car data from
-since the car was switched on. The param `WhiskersDriveStarted` keeps the answer if the screen's process restarts at a light. The 2 m/s was compared with
-four recorded drives: it comes 2 to 11 seconds after the car first moves, and 4 to 29 seconds before 5 m/s. The gear wasn't in that data.
+since the car was switched on. The param `WhiskersDriveStarted` keeps the answer if the screen's process restarts at a light. If anything in the card fails,
+such as a saved place that can't be read, the screen goes on with the camera alone until the next start, and doesn't restart.
+
+`python openpilot/tools/whiskers/start_check.py <segment folders>` says when the card made room in recorded drives, by the same code. The Sonata's logs that
+were copied from the 3X on 2026-12-28, seven times switched on:
+
+| | The card was up | It made room |
+|---|---|---|
+| Backed out, then drove off | 63 s and 44 s | at 5.6 and 5.9 mph in Drive, 11 and 10 s after the car first rolled |
+| Drove straight off | 25 s | at 5.6 mph in Drive, 2.3 s and 3 m after it first rolled |
+| Not driven, four times | until the car was off | |
+
+It never came back during a drive. The real `ui.py`, fed with the second of these drives by `replay`, did the same on a PC: the card with the ignition, still there in
+reverse, the camera alone at 6.1 mph in Drive; with a destination, set before the ignition or on the phone page before leaving, the map from then on. The screen itself
+wasn't in the car yet.
 
 ## What needs the internet
 
