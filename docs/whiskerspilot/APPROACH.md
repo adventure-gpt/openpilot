@@ -71,13 +71,13 @@ last meter.
 Looked at in the road camera's pictures: every place where the plan came down to 2 m/s or less, about 20, was a red light, a stop sign, or the end of a
 road or parking lot. None was a false stop. That is one afternoon on a few roads.
 
-**What it gets wrong**, from two of the drives (41 minutes engaged), with [approach_check.py](#after-a-drive):
+**What it gets wrong**, from all four drives (82 minutes engaged), with [approach_check.py](#after-a-drive):
 
-- About every four minutes it would have slowed down for nothing: 10 times, by 0.4 to 1.4 m/s² at its hardest and mostly for a second or two. The model had really planned
-  it: a stop 80 to 100 m ahead that it dropped again, or a bend that turned out easier. Waiting longer before believing the model removed few of these and made the
-  real slowdowns later.
-- Four stops with nobody ahead began with the driver's brake before the rule had settled on a stop. At three of them it was slowing down by then, 20 to 109 m before the
-  line. At the fourth, **84 m before a stop at 39 mph, the model didn't plan to stop yet.** Nothing here can brake for a stop that the model doesn't see.
+- It would have slowed down 110 times, and 25 times for nothing: about every three minutes, by 0.4 to 1.4 m/s² at its hardest. 15 of the 25 were bends that turned
+  out easier than planned. In the three others that were looked at, the model did plan to slow down or stop, about 80 to 110 m ahead, and dropped it after 1 to 5 seconds.
+  Waiting longer before believing the model removed few of these and made the real slowdowns later.
+- Six stops with nobody ahead began with the driver's foot before the rule had settled on a stop. At five of them it was slowing down by then, 20 to 109 m before the
+  line. At the sixth, **84 m before a stop at 39 mph, the model didn't plan to stop yet.** Nothing here can brake for a stop that the model doesn't see.
 
 ## What was checked, and what wasn't
 

@@ -136,8 +136,10 @@ class TestReport(OpenpilotTestCase):
       f.engaged, f.brake = False, True
     lines = report("x", frames)
     assert "until the driver took over 30 m before it, at 27 mph" in lines[1] and "1 stops not seen" in lines[-1], lines
-    for f in frames[90:100]:
-      f.reason, f.asked = "even", -0.5
+    for reason in ("curve", "even"):
+      for f in frames[90:100]:
+        f.reason, f.asked = reason, -0.5
+      assert ("1 stops not seen" in report("x", frames)[-1]) == (reason == "curve"), "a bend says nothing about a stop"
     lines = report("x", frames)
     assert "slowing down (even), not yet for a stop" in lines[-2] and "0 stops not seen" in lines[-1], lines
 

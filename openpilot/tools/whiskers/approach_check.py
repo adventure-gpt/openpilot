@@ -183,7 +183,7 @@ class Missed:
   start: float
   left: float              # m to the stop when WhiskersPilot last had the speed
   v: float                 # at that point
-  slowing: str             # what the rule was slowing down for in the second before that, or nothing
+  slowing: str             # what the rule was slowing down for in the second before that, or nothing. A bend says nothing about a stop
 
   def __str__(self) -> str:
     where = f"{self.start:7.1f} s: "
@@ -205,7 +205,7 @@ def missed_stops(frames: list[Frame]) -> list[Missed]:
     past = frames[max(i - before, 0):i + 1]
     if max(p.v for p in past) > MOVED and any(p.engaged for p in past) and not any(p.lead or p.stopping or p.holding for p in past):
       last = max(k for k, p in enumerate(past) if p.engaged)
-      reasons = [p.reason for p in past[max(last - round(1.0 / DT_MDL), 0):last + 1] if p.reason != "nothing"]
+      reasons = [p.reason for p in past[max(last - round(1.0 / DT_MDL), 0):last + 1] if p.reason not in ("nothing", "curve")]
       out.append(Missed(f.t - frames[0].t, sum(p.v for p in past[last + 1:]) * DT_MDL, past[last].v, reasons[-1] if reasons else ""))
   return out
 
