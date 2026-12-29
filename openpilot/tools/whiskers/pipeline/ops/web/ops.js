@@ -25,8 +25,13 @@ function el(tag, props = {}, ...children) {
 
 class Slow extends Error {}  // the PC is there, but can't say it right now
 
-async function get(path, query = {}, patience = 60000) {
-  const answer = await fetch(`${path}?${new URLSearchParams(query)}`, {cache: "no-store", signal: AbortSignal.timeout(patience)});
+async function get(path, query = {}, patience = 60000, stop = new AbortController()) {
+  const timer = setTimeout(() => stop.abort(new DOMException("No answer in time", "TimeoutError")), patience);
+  try { return await ask(path, query, stop.signal); } finally { clearTimeout(timer); }
+}
+
+async function ask(path, query, signal) {
+  const answer = await fetch(`${path}?${new URLSearchParams(query)}`, {cache: "no-store", signal});
   if (answer.status === 401) location.replace("/login");
   if (answer.status === 502 || answer.status === 504) throw new Slow("Your PC is on, but this page's program isn't running there. It starts again by itself.");  // only Tailscale answers
   if (answer.status === 503) throw new Slow((await answer.json().catch(() => ({}))).error || "Your PC is very busy right now.");
@@ -182,6 +187,13 @@ function searchList() {
   return out;
 }
 
+// Whether something else is to be shown there than the last time: what is made anew under a finger loses the touch, and a selection
+const shown = new WeakMap();
+function changed(node, ...what) {
+  const sign = JSON.stringify(what);
+  return shown.get(node) !== sign && Boolean(shown.set(node, sign));
+}
+
 function draw(now_) {
   for (const a of document.querySelectorAll("nav a")) a.dataset.page === at.page ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   if (!data && at.page !== "search" && at.page !== "plans") return;
@@ -197,7 +209,7 @@ function draw(now_) {
     if (focused >= 0) box.querySelectorAll("a, button")[focused]?.focus({preventScroll: true});
   }
   if (!data) return;
-  $("alerts").replaceChildren(...data.alerts.map((a) => el("li", {className: a.kind}, a.page ? el("a", {href: address(a.page)}, a.text) : a.text)));
+  if (changed($("alerts"), data.alerts)) $("alerts").replaceChildren(...data.alerts.map((a) => el("li", {className: a.kind}, a.page ? el("a", {href: address(a.page)}, a.text) : a.text)));
   const count = (where) => data.sessions.filter((s) => s.ours && s.place === where).length, asking = count("attention"), working = count("working");
   $("count").hidden = !asking;
   $("count").textContent = asking;
@@ -268,6 +280,7 @@ function fillHead() {
   $("why").textContent = helper ? "" : ["blocked", "failed", "limit"].includes(s.state) ? why(s) : "";
   if (helper) return;
   const branch = data.branches.find((b) => b.name === s.tree);
+  if (!changed($("facts"), s, branch, Math.floor(Date.now() / 30000))) return;
   const eta = s.eta ? `About ${lasts(s.eta)}, at the pace of the steps so far` : s.place === "working" ? "Unknown: too few finished steps to say" : "";
   const list = [["Doing", s.doing], ["Time left", eta], ["Running", s.running.join("; ")], ["Folder", s.folder], ["Branch", branch ? (branch.link ? link(branch.link, branch.name) : branch.name) : s.tree],
     ["Started", clock(s.started)], ["Last message", clock(s.updated)], ["Cost", s.dollars ? `$${s.dollars.toFixed(2)}` : ""], ["Links", s.links.length ? el("span", {}, ...s.links.flatMap((l) => [link(l, l.replace("https://", "")), " "])) : ""]];
@@ -458,8 +471,8 @@ async function findHere(words) {
 
 async function follow() {
   if (!chat?.live || !$("chat")) return;
-  const mine = turn, more = await get("/api/chat", {id: at.id, after: chat.last}), entries = more.entries || [];
-  if (mine !== turn || more.preparing !== undefined) return;
+  const mine = turn, more = await get("/api/chat", {id: at.id, after: chat.last}, 15000), entries = more.entries || [];
+  if (mine !== turn || !chat || more.preparing !== undefined) return;
   chat.last = more.last;
   if (!entries.length) return;
   const end = atEnd(), top = box().scrollTop;
@@ -497,13 +510,17 @@ function sayLate() {
 }
 
 const LOST = PHONE ? "Your PC can't be reached." : "No connection to the page's program.";
-let busy = false, timer = 0;
+let busy = false, following = false, timer = 0, asked = 0, asking = null, missed = 0;
 async function tick() {
   clearTimeout(timer);
+  const next = document.hidden ? 20000 : PHONE ? 5000 : 3000;
   if (!busy) {
     busy = true;
+    asked = Date.now();
+    asking = new AbortController();
     try {
-      const got = await get("/api/overview", data?.tag ? {have: data.tag} : {}, 15000);
+      const got = await get("/api/overview", data?.tag ? {have: data.tag} : {}, 15000, asking);
+      missed = 0;
       data = got.same ? {...data, at: got.at, age: got.age} : got;
       if (data.version !== VERSION) renew();
       if (lostSince) {
@@ -515,6 +532,12 @@ async function tick() {
       draw();
       sayLate();
     } catch (e) {
+      busy = false;
+      if (e === AGAIN) return tick();
+      if (data && !lostSince && ++missed < 2) {  // one lost request is no lost connection, and nothing on the page changes for it
+        timer = setTimeout(tick, 1000);
+        return;
+      }
       const why = e instanceof Slow ? e.message : LOST;
       lostSince ||= data?.at || now();
       $("status").className = "lost";
@@ -524,10 +547,21 @@ async function tick() {
       $("offline").textContent = data ? `${why} What you see is from ${hour(data.at)}, ${ago(data.at)}.` : e instanceof Slow ? why : PHONE ? `${LOST} It may be off, or your phone has no connection.` : `${LOST} Start it with: pipeline ops`;
       if (!data) $("list").replaceChildren(empty(PHONE ? "Nothing to show yet. It connects by itself as soon as your PC answers." : "Nothing to show yet. It connects by itself as soon as the program runs."));
     }
-    if (!lostSince) await follow().catch(() => {});  // the next round asks again
     busy = false;
+    if (!lostSince && !following) {  // by itself: a conversation that takes long must not hold up the list. The next round asks again
+      following = true;
+      follow().catch(() => {}).finally(() => { following = false; });
+    }
   }
-  timer = setTimeout(tick, document.hidden ? 20000 : PHONE ? 5000 : 3000);
+  clearTimeout(timer);
+  timer = setTimeout(tick, next);
+}
+
+// Back from another app, or on another network: a request from before that may never be answered, so it isn't waited for
+const AGAIN = new Error("again");
+function wake() {
+  if (busy && Date.now() - asked > 2000) asking.abort(AGAIN);
+  else tick();
 }
 
 $("search").addEventListener("submit", (e) => {
@@ -537,8 +571,8 @@ $("search").addEventListener("submit", (e) => {
 });
 $("search").q.addEventListener("input", () => { if (at.page !== "search") draw(true); });
 window.addEventListener("hashchange", route);
-window.addEventListener("online", tick);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+window.addEventListener("online", wake);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
 document.addEventListener("keydown", (e) => {
   const typing = e.target.closest?.("input");
   if (e.key === "/" && !typing) { e.preventDefault(); $("search").q.focus(); }

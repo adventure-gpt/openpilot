@@ -2,6 +2,7 @@
 
 import gzip
 import http.client
+import io
 import json
 import socket
 import socketserver
@@ -26,7 +27,7 @@ DATA = ("/api/overview", "/api/plans", "/api/search?q=tulip", f"/api/chat?id=cla
 
 class TestPublic(unittest.TestCase):
   def setUp(self):
-    folder = tempfile.TemporaryDirectory()
+    folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # Windows: a list may still be being made from it
     self.addCleanup(folder.cleanup)
     self.tmp = Path(folder.name)
     self.enterContext(mock.patch.object(accounts, "SCRYPT", FAST))
@@ -328,15 +329,61 @@ class TestPublic(unittest.TestCase):
 
     kept = server.Kept(make, -1)  # too old at once
     self.assertEqual(kept(), 1)
-    slow = threading.Thread(target=kept, daemon=True)
-    slow.start()
-    end = time.monotonic() + 20
-    while len(made) < 2 and time.monotonic() < end:
-      time.sleep(0.01)
+    began = time.monotonic()
+    self.assertEqual([kept() for _ in range(5)], [1] * 5)  # also who came first after it was too old
+    self.assertLess(time.monotonic() - began, 1)
+    self.assertIsNotNone(kept.began)
+    kept.at -= 100  # one that nobody wanted for long gets a moment, but once, not for everybody who asks
+    self.enterContext(mock.patch.object(server, "MOMENT", 0.3))
+    began = time.monotonic()
     self.assertEqual([kept() for _ in range(5)], [1] * 5)
+    self.assertLess(time.monotonic() - began, 1.2)
     hold.set()
-    slow.join(20)
-    self.assertEqual(kept.busy(), 0)
+    end = time.monotonic() + 20
+    while kept.began and time.monotonic() < end:
+      time.sleep(0.01)
+    self.assertEqual((kept.value, kept.busy()), (2, 0))
+
+  def test_a_list_that_cant_be_read_leaves_the_last_one(self):
+    answers = [1, OSError("private"), 3]
+
+    def make():
+      if isinstance(value := answers.pop(0), Exception):
+        raise value
+      return value
+
+    kept, said = server.Kept(make, -1), io.StringIO()
+    with mock.patch.object(server.sys, "stderr", said):
+      self.assertEqual(kept(), 1)
+      for wanted in (1, 3):
+        kept.begin()
+        end = time.monotonic() + 20
+        while kept.began and time.monotonic() < end:
+          time.sleep(0.01)
+        self.assertEqual(kept.value, wanted)
+    self.assertEqual(said.getvalue(), "couldn't read make: OSError\n")
+
+  def test_the_first_list_isnt_waited_for_without_end(self):
+    self.enterContext(mock.patch.object(server, "FIRST", 0.2))
+    hold = threading.Event()
+    self.addCleanup(hold.set)
+    self.ops.sessions = server.Kept(lambda: hold.wait(20) and [], 2.5)
+    c = http.client.HTTPConnection("127.0.0.1", self.ops.port, timeout=10)
+    self.addCleanup(c.close)
+    c.request("GET", "/api/overview")
+    r = c.getresponse()
+    self.assertEqual((r.status, json.loads(r.read())), (503, {"error": "This page is just starting. It goes on by itself."}))
+
+  def test_an_older_list_is_no_other_list(self):
+    """Otherwise a phone gets all of it again each time, for nothing."""
+    answer = {"at": 1.0, "age": 0, "sessions": []}
+    reader = public.Reader(1)
+    tags = []
+    for age in (0, 7):
+      with mock.patch.object(reader, "ask", return_value=(200, json.dumps(answer | {"age": age}).encode())):
+        reader.renew()
+      tags.append(reader.tag)
+    self.assertEqual(tags[0], tags[1])
 
   def test_one_port_for_one_program(self):
     with self.assertRaises(OSError):

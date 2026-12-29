@@ -25,7 +25,6 @@ import json
 import os
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import threading
@@ -134,6 +133,7 @@ class Reader:
     if status != 200:
       return
     value = json.loads(body) | {"version": self.looks.version}
+    value.pop("age", None)  # it goes on getting older here
     # a phone pays for its data: what it has already isn't sent again
     tag = hashlib.sha256(json.dumps({k: v for k, v in value.items() if k != "at"}, sort_keys=True).encode()).hexdigest()[:16]
     with self.news:
@@ -349,10 +349,6 @@ class PublicServer(server.LocalServer):
     self.reader.ended = True
     self.reader.hurry.set()
     super().server_close()
-
-  def handle_error(self, request, client_address) -> None:
-    if not isinstance(sys.exc_info()[1], (ConnectionError, socket.timeout)):  # phones drop connections all the time
-      super().handle_error(request, client_address)
 
   def process_request(self, request, client_address) -> None:
     if not self.room.acquire(blocking=False):

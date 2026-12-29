@@ -46,13 +46,21 @@ HEADERS = {
 LOW_DISK = 20e9
 LOG_END = 200_000
 RUNS = 60
+FIRST, MOMENT, STALE = 8.0, 1.0, 10.0  # seconds: for the first answer of all, and for one that is late by more than STALE
+
+
+_version: tuple[list, str] = [], ""
 
 
 def web_version() -> str:
   """Changes with the page, so an open tab notices that it is an old one, and no cache can hand out old files under a new address."""
   shared = [CLOUD.parent / "common.js", CLOUD.parent / "login.js"]  # what WhiskersCloud's sign-in shares with public.py's
   texts = [p for p in sorted(WEB.iterdir()) if p.suffix != ".png"]
-  return hashlib.sha256(b"".join(p.read_bytes() for p in texts + shared)).hexdigest()[:12]
+  global _version
+  stamp = [(str(p), s.st_mtime_ns, s.st_size) for p in texts + shared for s in [p.stat()]]
+  if _version[0] != stamp:  # each list asks for this
+    _version = stamp, hashlib.sha256(b"".join(p.read_bytes() for p in texts + shared)).hexdigest()[:12]
+  return _version[1]
 
 
 def program_version() -> str:
@@ -65,27 +73,57 @@ class LocalServer(ThreadingHTTPServer):
   # on Windows that would let a second program take the same port, and each request would go to one of the two
   allow_reuse_address = sys.platform != "win32"
 
+  def handle_error(self, request, client_address) -> None:
+    if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):  # browsers and phones drop connections all the time
+      super().handle_error(request, client_address)
+
+
+class Busy(Exception):
+  """There is no answer yet, and it would take too long to wait for it."""
+
 
 class Kept:
-  """The last answer, made again when it is older than so many seconds. While somebody makes it again, everybody else gets the last one: on 2026-12-29 one
-  took more than a minute, and all who asked waited in line for it until there was no room left."""
+  """The last answer. When it is older than so many seconds a thread of its own makes a new one, and nobody waits for that: on 2026-12-29 one took more
+  than a minute, and with a game running whoever asked at the wrong moment was the one who waited. Only the very first is waited for, and one that nobody
+  wanted for a while gets a moment to be replaced."""
 
   def __init__(self, make, seconds: float):
     self.make, self.seconds, self.at, self.value = make, seconds, float("-inf"), None
-    self.began: float | None = None
-    self.lock = threading.Lock()
+    self.began: float | None = None  # when the one that is being made was begun
+    self.error: Exception | None = None  # of the last try
+    self.waited = False  # somebody gave this one its moment already
+    self.news = threading.Condition()
+
+  def begin(self) -> None:
+    """A new one, if it is time for that."""
+    with self.news:
+      if self.began is None and self.age() > self.seconds:
+        self.began, self.waited = time.monotonic(), False
+        threading.Thread(target=self._renew, daemon=True).start()
+
+  def _renew(self) -> None:
+    value, error = None, None
+    try:
+      value = self.make()
+    except Exception as e:  # the last answer stays. Nothing of the content in the log
+      error = e
+      print(f"couldn't read {getattr(self.make, '__name__', 'something')}: {type(e).__name__}", file=sys.stderr, flush=True)
+    with self.news:
+      if error is None:
+        self.value, self.at = value, time.monotonic()
+      self.error, self.began = error, None
+      self.news.notify_all()
 
   def __call__(self):
-    if not self.lock.acquire(blocking=self.at == float("-inf")):
+    self.begin()
+    with self.news:
+      first = self.at == float("-inf")
+      if first or (self.age() > self.seconds + STALE and not self.waited):
+        if not self.news.wait_for(lambda: self.began is None, FIRST if first else MOMENT):
+          self.waited = True
+      if self.at == float("-inf"):
+        raise self.error or Busy
       return self.value
-    try:
-      if time.monotonic() - self.at > self.seconds:
-        self.began = time.monotonic()
-        self.value, self.at = self.make(), time.monotonic()
-      return self.value
-    finally:
-      self.began = None
-      self.lock.release()
 
   def age(self) -> float:
     return time.monotonic() - self.at
@@ -181,11 +219,14 @@ class Ops:
     return out
 
   def overview(self) -> dict:
+    for k in self.kept:  # side by side, not one after the other
+      k.begin()
     tests, text = self.tests(), self.sources.redact
     known = {b["name"] for b in self.branches()}  # a session's branch is a guess from the folders it used
     sessions = [s | {"tree": next((n for n in (s["tree"], f"whiskerspilot-{s['tree']}") if n in known), "")} for s in self.sessions()]
+    age = self.sessions.age()
     return {
-      "at": time.time() - self.sessions.age(),  # noqa: TID251 - when that was so
+      "at": time.time() - age, "age": round(age),  # noqa: TID251 - when that was so
       "version": web_version(), "sessions": sessions, "alerts": self.alerts(tests), "gaming": self.gaming(), "dsh": "http://127.0.0.1:3088/",
       "branches": [b | {"subject": text(b["subject"])} for b in self.branches()], "tests": tests,
     }  # fmt: skip
@@ -285,6 +326,7 @@ def handler(ops: Ops) -> type[BaseHTTPRequestHandler]:
 
   class Handler(BaseHTTPRequestHandler):
     server_version, sys_version = "ops", ""
+    timeout = 20  # a browser that opens a connection and says nothing
 
     def do_GET(self) -> None:
       # another website could reach this port through the browser, or by giving its own name this address
@@ -306,6 +348,8 @@ def handler(ops: Ops) -> type[BaseHTTPRequestHandler]:
           value = view.answer(url.path.removeprefix("/phone"), q)
         else:
           value = ops.answer(url.path, q)
+      except Busy:
+        return self.reply(HTTPStatus.SERVICE_UNAVAILABLE, b'{"error": "This page is just starting. It goes on by itself."}', "application/json")
       except Exception as e:  # nothing of the content in the answer
         return self.reply(HTTPStatus.INTERNAL_SERVER_ERROR, json.dumps({"error": type(e).__name__}).encode(), "application/json")
       if value is None:
@@ -316,8 +360,8 @@ def handler(ops: Ops) -> type[BaseHTTPRequestHandler]:
       self.send_response(status)
       for name, value in {**HEADERS, "Content-Type": kind, "Content-Length": str(len(body))}.items():
         self.send_header(name, value)
-      self.end_headers()
       try:
+        self.end_headers()  # the first that is sent
         self.wfile.write(body)
       except ConnectionError:
         pass

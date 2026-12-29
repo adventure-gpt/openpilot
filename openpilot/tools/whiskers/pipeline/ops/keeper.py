@@ -12,6 +12,8 @@ The log is agents-page.log and the state agents-status.json, both in ~/whiskers-
 
 A task of Windows gets a low priority for the processor, the disk and the memory unless it asks for more. That is what made the page unreachable on
 2026-12-29: while the computer was busy, Windows put it on the disk and let it wait there for more than a minute, and a phone gives up after 15 seconds.
+Bryan's game runs with a high priority and takes the whole processor, so an ordinary program still waits behind it. The door does next to nothing, so it gets
+the game's priority. The reader gets one that is above other programs and below the game: it answers sooner, but never takes time from the game.
 """
 
 from __future__ import annotations
@@ -51,6 +53,9 @@ STUCK = 600.0  # one list doesn't take longer than that, whatever else the compu
 SHORT, LONGEST = 60.0, 60.0  # one that ended sooner than SHORT waits longer each time before it is started again, up to LONGEST
 OUTSIDE, AGAIN = 300.0, 60.0  # seconds between two tries from outside: after a good one, and after a bad one
 EVENTS = 30
+KILLED = 0xFFFFFFFF  # what PowerShell's Stop-Process leaves as the result on Windows. Python and a crash leave others
+ONCE_MORE = 5.0  # seconds until a try from outside that failed is repeated, before anybody hears of it
+READER_MEMORY = 96  # MB of the reader that Windows must not put on the disk
 
 
 def say(text: str) -> None:
@@ -85,6 +90,7 @@ class Part:
   patience: float  # seconds without an answer before it is started again
   host: Callable[[], str]  # what it is asked for by. Empty: it isn't wanted
   command: list[str] = field(default_factory=list)
+  priority: str = "NORMAL_PRIORITY_CLASS"
   process: subprocess.Popen | None = None
   asked_for: str = ""
   since: float = 0.0  # when it was started, by the clock on the wall
@@ -161,7 +167,7 @@ class Keeper:
   # *** the processes ***
 
   def start(self, p: Part) -> None:
-    flags = (subprocess.CREATE_NO_WINDOW | subprocess.NORMAL_PRIORITY_CLASS) if sys.platform == "win32" else 0
+    flags = (subprocess.CREATE_NO_WINDOW | getattr(subprocess, p.priority)) if sys.platform == "win32" else 0
     p.process = subprocess.Popen(p.command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
     p.since, p.began, p.answered = time.time(), self.clock(), False  # noqa: TID251 - a date
     p.heard, p.starts = p.began, p.starts + 1
@@ -195,7 +201,8 @@ class Keeper:
     if p.process is not None and (code := p.process.poll()) is not None:
       p.short = p.short + 1 if t - p.began < SHORT else 0
       pause = min(2.0 ** p.short, LONGEST) if p.short else 0.0
-      self.event(f"{p.name}: ended by itself ({code}), started again{f' in {pause:.0f} s' if pause > ROUND else ''}")
+      how = "was ended by another program" if code == KILLED else f"ended by itself ({code})"
+      self.event(f"{p.name}: {how}, started again{f' in {pause:.0f} s' if pause > ROUND else ''}")
       p.process, p.answered, p.wait = None, False, t + pause
     if p.process is None:
       if t >= p.wait:
@@ -244,6 +251,9 @@ class Keeper:
     began = time.monotonic()
     if not problem:
       problem = from_outside(host)
+      if problem and not self.ended.wait(ONCE_MORE) and (problem := from_outside(host)):  # one lost packet is no news
+        here = answer(public.PORT, host) is not None
+        problem += " On this computer the page answers, so it is the way through the internet." if here else " On this computer it doesn't answer either."
     was, at = self.state["outside"], time.time()  # noqa: TID251 - a date
     if problem != was.get("problem", ""):
       self.event(f"from the internet: {problem}" if problem else "from the internet: it answers again")
@@ -332,8 +342,8 @@ def parts() -> list[Part]:
   python = Path(sys.executable)
   python = python.with_name("python.exe") if python.name == "pythonw.exe" else python
   command = [str(python), "-s", "-W", "ignore", "-m", MODULE]
-  return [Part("reader", server.PORT, 180, lambda: f"127.0.0.1:{server.PORT}", [*command, "reader"]),
-          Part("door", public.PORT, 40, lambda: public.host().lower(), [*command, "door"])]  # fmt: skip
+  return [Part("reader", server.PORT, 180, lambda: f"127.0.0.1:{server.PORT}", [*command, "reader"], "ABOVE_NORMAL_PRIORITY_CLASS"),
+          Part("door", public.PORT, 40, lambda: public.host().lower(), [*command, "door"], "HIGH_PRIORITY_CLASS")]  # fmt: skip
 
 
 def run() -> int:
@@ -350,6 +360,7 @@ def main(which: str = "") -> int:
   sys.stdout = sys.stderr = Log(LOG, which or "keeper")  # type: ignore[assignment]
   match which:
     case "reader":
+      public.stay_in_memory(READER_MEMORY)
       server.serve()
     case "door":
       public.serve()

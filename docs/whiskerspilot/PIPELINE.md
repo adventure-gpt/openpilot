@@ -146,8 +146,11 @@ Open the address, sign in, then Share, Add to Home Screen. It works while this c
 - **The phone keeps** the page's own files for the time without a connection, never what is in the sessions.
 - **It answers while the computer is overloaded.** The door keeps the page's files and the last list in memory and never waits for the program that reads the sessions (port 8377).
   If that one falls behind, the phone shows the last list with its time and says that the PC is very busy.
+- **A game doesn't stop it.** Nobody waits for a new list, on the computer neither: whoever asks gets the last one while a new one is made. One look at the folders serves all
+  sessions (it was one per session until 2026-12-29: seconds instead of 0.3). The door runs at the game's own high priority, for next to no work; the reader above other programs
+  but below the game. One request that gets lost changes nothing on the page, and a chat that takes long doesn't hold up the list.
 - **It starts again by itself.** `ops/keeper.py` looks at both every five seconds: what ended starts at once, what doesn't answer after 40 seconds (the reader: three minutes).
-  Every five minutes it asks for the page from the internet, as a phone without Tailscale would, and turns the Funnel of 8443 on again if it is gone. It never touches another
+  Every five minutes it asks for the page from the internet, as a phone without Tailscale would (twice before it says that something is wrong), and turns the Funnel of 8443 on again if it is gone. It never touches another
   port. If the keeper itself ends, Windows starts it within a minute. It needs no Claude session and no worktree: it runs from `%LOCALAPPDATA%\WhiskersPilot\agents`.
 - **What happened** is under Account, Connection, in `pipeline ops status`, and in `~/whiskers-lab/pipeline/agents-page.log`. `/health` tells everybody "ok" and nothing else.
 - **What it can't help**: the computer is off, asleep or without internet, nobody is signed in to Windows, or Tailscale is off.

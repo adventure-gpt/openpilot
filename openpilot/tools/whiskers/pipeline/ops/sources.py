@@ -7,6 +7,7 @@ background, and until that is done only a session's name is shown. Where such a 
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import io
 import json
@@ -75,6 +76,14 @@ def read_json(path: Path) -> dict:
     return value if isinstance(value, dict) else {}
   except (OSError, ValueError):  # being written right now, or gone
     return {}
+
+
+def listing(folder: Path) -> list[os.DirEntry]:
+  try:
+    with os.scandir(folder) as entries:
+      return list(entries)
+  except OSError:  # not there, or gone
+    return []
 
 
 def alive(pid) -> bool:
@@ -396,6 +405,7 @@ class Sources:
     self._told: dict[str, list] = read_json(notes) if notes else {}  # {transcript: [bytes looked through, [lines with something in them]]}
     self._dsh: dict[Path, DshFile] = {}
     self._paths: dict[str, Path] = {}
+    self._small: dict[str, tuple[tuple, dict]] = {}
     self._reading: dict[Path, int] = {}  # how far a long transcript is that somebody waits for
 
   # *** which are about this project ***
@@ -422,6 +432,24 @@ class Sources:
       if known is not None:
         self._paths[f"{session}/{agent}"] = known
     return known
+
+  def _transcripts(self) -> list[tuple[os.DirEntry, bool]]:
+    """All of them, and whether each is of this project, from one look at each folder. A look per session was 1200 folders a round on 2026-12-29."""
+    folders = [f for f in listing(self.claude / "projects") if f.is_dir()]
+    return [(e, OURS.search(f.name) is not None) for f in folders for e in listing(Path(f.path)) if e.name.endswith(".jsonl")]
+
+  def _read_small(self, path: Path) -> dict:
+    """read_json, but only again when the file changed: opening hundreds of files is what takes long while the computer is busy."""
+    try:
+      stat = path.stat()
+    except OSError:
+      return {}
+    key = (stat.st_size, stat.st_mtime_ns)
+    if (old := self._small.get(str(path))) and old[0] == key:
+      return old[1]
+    if value := read_json(path):  # empty is one that is being written right now
+      self._small[str(path)] = key, value
+    return value
 
   def dsh_file(self, session: str) -> DshFile | None:
     path = next(iter((self.dsh / "sessions").glob(f"*/session-{session}/*.jsonl.zstd")), None)
@@ -582,8 +610,9 @@ class Sources:
   def steps(self, session: str) -> tuple[list[dict], float | None]:
     """The task list, and how many seconds the rest takes at the pace so far. None if there is too little to say."""
     out, finished = [], []
-    for path in sorted((self.claude / "tasks" / session).glob("*.json"), key=lambda p: (len(p.stem), p.stem)):
-      task = read_json(path)
+    paths = [Path(e.path) for e in listing(self.claude / "tasks" / session) if e.name.endswith(".json")]
+    for path in sorted(paths, key=lambda p: (len(p.stem), p.stem)):
+      task = self._read_small(path)
       if not task or task.get("status") == "deleted":
         continue
       out.append({"text": self.redact(str(task.get("subject", ""))), "state": str(task.get("status", ""))})
@@ -595,32 +624,40 @@ class Sources:
     now = now or time.time()  # noqa: TID251 - compared with the files' dates
     live = {o["sessionId"]: o for p in (self.claude / "sessions").glob("*.json") if (o := read_json(p)).get("sessionId") and alive(o.get("pid"))}
     rows, seen = [], set()
-    for path in (self.claude / "jobs").glob("*/state.json"):
-      job = read_json(path)
+    transcripts, paths = self._transcripts(), {}
+    for entry, _ in transcripts:
+      paths.setdefault(entry.name.removesuffix(".jsonl"), Path(entry.path))
+    for folder in listing(self.claude / "jobs"):
+      job = self._read_small(Path(folder.path) / "state.json")
       ids = [i for i in (job.get("resumeSessionId"), job.get("sessionId")) if isinstance(i, str)]
       if not ids or ids[0] in seen:
         continue
       seen |= set(ids)
       running = next((live[i] for i in ids if i in live), None)
-      rows.append(self._claude_row(ids[0], job, running, now))
+      rows.append(self._claude_row(ids[0], job, running, now, paths.get(ids[0])))
     for session, running in live.items():
       if session not in seen:
         seen.add(session)
-        rows.append(self._claude_row(session, {}, running, now))
-    others = [(p.stat().st_mtime, p) for p in (self.claude / "projects").glob("*/*.jsonl") if p.stem not in seen and ID.fullmatch(f"claude:{p.stem}")]
-    mine = [o for o in others if OURS.search(o[1].parent.name)]  # another project's many small ones must not push these out
-    for modified, path in mine + sorted(set(others) - set(mine), reverse=True)[:MOST]:
+        rows.append(self._claude_row(session, {}, running, now, paths.get(session)))
+    mine, others = [], []
+    for entry, ours in transcripts:
+      session = entry.name.removesuffix(".jsonl")
+      if session not in seen and ID.fullmatch(f"claude:{session}"):
+        seen.add(session)
+        with contextlib.suppress(OSError):  # gone since
+          (mine if ours else others).append((entry.stat().st_mtime, session))
+    for modified, session in mine + sorted(others, reverse=True)[:MOST]:  # another project's many small ones must not push these out
       if now - modified < RECENT_DAYS * 86400:
-        self._paths.setdefault(f"{path.stem}/", path)
-        rows.append(self._claude_row(path.stem, {}, None, now))
+        rows.append(self._claude_row(session, {}, None, now, paths[session]))
     rows += self._dsh_rows(now)
     for r in rows:
       r["place"] = place(r["state"], r["updated"], now, r.get("why", ""))
     order = ("attention", "assistant", "working", "failed", "limit", "earlier")
     return sorted(rows, key=lambda r: (order.index(r["place"]), -r["updated"]))
 
-  def _claude_row(self, session: str, job: dict, running: dict | None, now: float) -> dict:
-    path = self.transcript(session)
+  def _claude_row(self, session: str, job: dict, running: dict | None, now: float, path: Path | None) -> dict:
+    if path:
+      self._paths[f"{session}/"] = path
     end = self.tail(path) if path else {}
     state = str(job.get("state", ""))
     if running is not None:

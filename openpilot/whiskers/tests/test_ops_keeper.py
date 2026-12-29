@@ -204,9 +204,35 @@ class TestKeeper(unittest.TestCase):
   def test_it_is_told_once(self):
     self.fake()
     self.tailscale(RIGHT)
-    with mock.patch.object(keeper, "from_outside", side_effect=["No answer in time."] * 3 + [""] * 2):
+    self.enterContext(mock.patch.object(keeper, "ONCE_MORE", 0))
+    with mock.patch.object(keeper, "from_outside", side_effect=["No answer in time."] * 6 + [""] * 2):
       self.assertEqual([self.keeper.look_outside(HOST) for _ in range(5)], [False] * 3 + [True] * 2)
-    self.assertEqual(self.events(), ["from the internet: No answer in time.", "from the internet: it answers again"])
+    self.assertEqual(self.events(), ["from the internet: No answer in time. On this computer the page answers, so it is the way through the internet.",
+                                     "from the internet: it answers again"])  # fmt: skip
+
+  def test_one_lost_try_is_no_news(self):
+    self.fake()
+    self.tailscale(RIGHT)
+    self.enterContext(mock.patch.object(keeper, "ONCE_MORE", 0))
+    with mock.patch.object(keeper, "from_outside", side_effect=["No answer in time.", ""]):
+      self.assertTrue(self.keeper.look_outside(HOST))
+    self.assertEqual(self.events(), [])
+
+  def test_the_game_doesnt_get_in_the_way(self):
+    """The door as high as the game, the reader above other programs but below the game."""
+    self.assertEqual([p.priority for p in keeper.parts()], ["ABOVE_NORMAL_PRIORITY_CLASS", "HIGH_PRIORITY_CLASS"])
+    if sys.platform == "win32":
+      self.fake()
+      self.part.priority = "HIGH_PRIORITY_CLASS"
+      self.keeper.look()
+      self.assertTrue(self.part.process.more["creationflags"] & subprocess.HIGH_PRIORITY_CLASS)
+
+  def test_who_ended_it(self):
+    part = self.fake()
+    self.keeper.look()
+    part.process.code = keeper.KILLED
+    self.go_on(5)
+    self.assertIn("door: was ended by another program, started again", self.events()[0])
 
   @unittest.skipUnless(passkey.AVAILABLE, "no cryptography")
   def test_from_outside(self):

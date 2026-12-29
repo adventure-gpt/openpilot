@@ -51,7 +51,7 @@ class PageCase(unittest.TestCase):
     cls.addClassCleanup(cls.browser.close)
 
   def setUp(self):
-    folder = tempfile.TemporaryDirectory()
+    folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # Windows: a list may still be being made from it
     self.addCleanup(folder.cleanup)
     self.tmp = Path(folder.name)
     self.claude, self.web = self.tmp / "claude", self.tmp / "web"
@@ -326,6 +326,56 @@ class TestPage(PageCase):
     self.start(port)
     self.page.wait_for_selector("#offline", state="hidden", timeout=15000)
     self.assertIn("live", self.page.inner_text("#status"))
+
+  def test_a_slow_conversation_doesnt_hold_up_the_list(self):
+    self.open(BUSY)
+    self.page.route("**/api/chat?*", lambda route: None)  # never answered
+    time.sleep(3.5)  # one round asks for it
+    (self.claude / "jobs" / "busy" / "state.json").write_text(json.dumps({"sessionId": BUSY, "name": "another name", "state": "working"}))
+    self.until("document.querySelector('#list').textContent.includes('another name')")
+    self.assertIn("working", self.page.inner_text("#status"))
+
+  def test_one_lost_request_is_no_lost_connection(self):
+    self.open()
+    self.page.evaluate("""() => { window.said = []; new MutationObserver(() => window.said.push(document.querySelector("#status").textContent))
+      .observe(document.querySelector("#status"), {childList: true, subtree: true, characterData: true}); }""")
+    lost = []
+
+    def once(route):
+      if lost:
+        return route.continue_()
+      lost.append(1)
+      route.abort()
+
+    self.page.route("**/api/overview?*", once)
+    end = time.monotonic() + 10
+    while not lost and time.monotonic() < end:
+      self.page.wait_for_timeout(50)
+    self.page.wait_for_timeout(2000)
+    self.assertTrue(lost)
+    self.assertNotIn("Not connected", self.page.evaluate("window.said"))
+    self.assertTrue(self.page.evaluate("document.querySelector('#offline').hidden"))
+
+  def test_a_request_from_before_the_phone_slept_isnt_waited_for(self):
+    self.open()
+    held = []
+    self.page.route("**/api/overview?*", lambda route: held.append(1) if not held else route.continue_())
+    end = time.monotonic() + 10
+    while not held and time.monotonic() < end:
+      self.page.wait_for_timeout(50)
+    self.page.wait_for_timeout(2200)
+    (self.claude / "jobs" / "busy" / "state.json").write_text(json.dumps({"sessionId": BUSY, "name": "awake", "state": "working"}))
+    self.page.evaluate("window.dispatchEvent(new Event('online'))")
+    self.until("document.querySelector('#list').textContent.includes('awake')", 8)  # without this it takes 15 s
+
+  def test_the_details_stay_the_same_nodes(self):
+    self.open(BUSY)
+    self.page.wait_for_selector("#facts dl", state="attached")
+    self.page.evaluate("window.kept = document.querySelector('#facts dl')")
+    time.sleep(4)
+    now = time.time()  # noqa: TID251 - they are made anew each half minute, for the ages in them
+    if now // 30 == (now - 4.5) // 30:
+      self.assertTrue(self.page.evaluate("window.kept === document.querySelector('#facts dl')"))
 
   def test_errors_and_nothing_there(self):
     self.context.route("**/api/chat*", lambda r: r.fulfill(status=500, body="{}"))

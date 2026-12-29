@@ -95,7 +95,7 @@ def row(kind, content, at=0, **more):
 
 class Files(unittest.TestCase):
   def setUp(self):
-    folder = tempfile.TemporaryDirectory()
+    folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # Windows: a list may still be being made from it
     self.addCleanup(folder.cleanup)
     self.tmp = Path(folder.name)
     self.claude, self.dsh = self.tmp / "claude", self.tmp / "dsh"
@@ -257,6 +257,28 @@ class TestSessions(Files):
     self.assertEqual(sources.pace([0, 100, 200], 3), 300)
     self.assertIsNone(sources.pace([0, 100], 3))  # too little to say
     self.assertIsNone(sources.pace([0, 100, 200], 0))
+
+  def test_one_look_at_the_folders_for_all_sessions(self):
+    """A look per session took seconds, and longer than a round lasts while a game was running."""
+    for i in range(9):
+      (self.claude / "projects" / f"other-{i}").mkdir()
+    looks = []
+    for jobs in (2, 40):
+      for i in range(jobs):  # without a transcript: those were looked for again each time
+        self.job(f"aaaaaaaa-0000-4000-8000-0000000{i:05}")
+      with mock.patch.object(sources.os, "scandir", side_effect=os.scandir) as scan, \
+           mock.patch.object(Path, "glob", autospec=True, side_effect=Path.glob) as glob:
+        self.sources.sessions(1.9e9)
+      looks.append((sum(Path(c.args[0]).parent.name == "projects" for c in scan.call_args_list), glob.call_count))
+    self.assertEqual(looks[0], looks[1])
+
+  def test_what_didnt_change_isnt_opened_again(self):
+    self.job(name="before")
+    self.assertEqual(self.one()["name"], "before")
+    with mock.patch.object(sources, "read_json", side_effect=AssertionError("opened")):
+      self.sources._read_small(next((self.claude / "jobs").glob("*/state.json")))
+    self.job(name="and after")
+    self.assertEqual(self.one()["name"], "and after")
 
   def test_a_long_transcript_shows_only_its_name_until_it_was_looked_through(self):
     self.transcript([row("user", f"password {PASTED}"), row("assistant", [{"type": "tool_use", "name": "Bash", "input": {"command": f"login {PASTED}"}}])])
