@@ -1,0 +1,69 @@
+"""When "Take Control" is worth it in a bend: runs_wide.py, with real messages."""
+from openpilot.cereal import messaging
+from openpilot.common.params import Params
+from openpilot.common.realtime import DT_CTRL
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.whiskers.runs_wide import OFF_PATH, PARAM, SLOW_SECONDS, RunsWide, off_path, room_ahead
+
+X, T = ModelConstants.X_IDXS, ModelConstants.T_IDXS
+
+
+def model(curvature: float, v: float, lines=(-1.8, 1.8), probs=(0.9, 0.9)):
+  """What the driving model says in the middle of a lane that bends like this. To the right is positive."""
+  msg = messaging.new_message('modelV2').modelV2
+  msg.position.t, msg.position.x = T, [v * t for t in T]
+  msg.position.y = [curvature * (v * t) ** 2 / 2 for t in T]
+  msg.action.desiredCurvature = curvature
+  msg.init('laneLines', 4)
+  for line, y in zip(msg.laneLines, (lines[0] - 3.6, *lines, lines[1] + 3.6), strict=True):
+    line.x, line.y = X, [y + curvature * x * x / 2 for x in X]
+  msg.laneLineProbs = [0.0, *probs, 0.0]
+  return msg
+
+
+class TestRunsWide(OpenpilotTestCase):
+  def test_room(self):
+    for side in (1, -1):
+      m = model(side * 0.012, 13.0)
+      self.assertAlmostEqual(room_ahead(m, 13.0, side * 0.012), 1.8 - 0.93, places=2)  # it follows the lane
+      self.assertAlmostEqual(off_path(m, side * 0.012), 0.0, places=2)
+      assert room_ahead(m, 13.0, side * 0.009) < room_ahead(m, 13.0, side * 0.012), "turning less brings the line on the outside nearer"
+      assert off_path(m, side * 0.009) > 0.2 and off_path(m, side * 0.014) < 0
+
+  def test_a_little_less_is_no_reason(self):
+    for side in (1, -1):
+      wide = RunsWide()
+      assert not wide.leaving(model(side * 0.012, 13.0), 13.0, side * 0.0095), "a fifth less, and most of a meter left"
+      assert wide.leaving(model(side * 0.012, 13.0, (-1.0, 1.0)), 13.0, side * 0.0095), "over the line in a moment"
+      assert not wide.leaving(model(side * 0.012, 13.0, (-2.6, 1.0) if side > 0 else (-1.0, 2.6)), 13.0, side * 0.0095), "the line inside doesn't matter"
+
+  def test_without_lines(self):
+    wide = RunsWide()
+    faint = model(0.02, 11.0, probs=(0.1, 0.1))
+    assert room_ahead(faint, 11.0, 0.0) is None
+    assert not wide.leaving(faint, 11.0, 0.016) and wide.leaving(faint, 11.0, 0.008)
+    assert off_path(faint, 0.016) < OFF_PATH < off_path(faint, 0.008)
+    assert not wide.leaving(messaging.new_message('modelV2').modelV2, 11.0, 0.0), "no path, nothing to leave"
+
+  def test_slow_turn(self):
+    wide, tight, steps = RunsWide(), model(0.08, 4.5), int(SLOW_SECONDS / DT_CTRL)
+    said = [wide.slow_turn(tight, 4.5, 0.04, 1.0, True) for _ in range(steps + 5)]
+    assert not any(said[:steps - 2]) and said[-1], "at the limit for a while and still far from what is asked"
+    assert not wide.slow_turn(tight, 4.5, 0.04, 1.0, False), "a hand is there"
+    assert not any(wide.slow_turn(tight, 4.5, 0.075, 1.0, True) for _ in range(2 * steps)), "nearly there"
+    assert not any(wide.slow_turn(tight, 4.5, 0.04, 0.7, True) for _ in range(2 * steps)), "the motor has more to give"
+    assert not any(wide.slow_turn(tight, 0.5, 0.04, 1.0, True) for _ in range(2 * steps)), "as good as standing"
+    assert not any(wide.slow_turn(tight, 12.0, 0.04, 1.0, True) for _ in range(2 * steps)), "openpilot's own rule looks there"
+
+  def test_off_is_upstream(self):
+    Params().put_bool(PARAM, False, block=True)
+    wide = RunsWide()
+    assert wide.leaving(model(0.012, 13.0), 13.0, 0.012)
+    assert not any(wide.slow_turn(model(0.08, 4.5), 4.5, 0.0, 1.0, True) for _ in range(500))
+
+  def test_a_failure_is_upstream_too(self):
+    wide = RunsWide()
+    assert wide.leaving(None, 13.0, 0.0) and not wide.on
+    wide = RunsWide()
+    assert not wide.slow_turn(None, 5.0, 0.0, 1.0, True) and not wide.on

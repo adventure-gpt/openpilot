@@ -289,6 +289,9 @@ struct WhiskersSpeedPlan @0xc2243c65e0340384 {
   learnedCurve @7 :Wish;
   learnedStop @8 :Wish;
   seenStop @9 :Wish;
+  cameraSlowdown @10 :Wish;
+  routeTurn @11 :Wish;
+  tightBend @12 :Wish;
 
   struct Approach {              # whiskers/approach.py: one rule for stops, curves and cars ahead
     reason @0 :Text;             # what decides now: even, curve, lead, stop or nothing
@@ -322,6 +325,9 @@ struct WhiskersSpeedPlan @0xc2243c65e0340384 {
     learnedCurve @4;
     learnedStop @5;
     seenStop @6;
+    cameraSlowdown @7;
+    routeTurn @8;
+    tightBend @9;
   }
 }
 

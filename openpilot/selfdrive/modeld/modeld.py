@@ -48,11 +48,12 @@ from openpilot.selfdrive.modeld.nav_inputs import NavInputs
 from openpilot.common.git import get_commit
 from openpilot.whiskers.lane_change import LaneChangeAssist
 from openpilot.whiskers.model_guard import ModelGuard
+from openpilot.whiskers.route_turn import TurnDesire
 from openpilot.whiskers.models import KNAV, ROUTE_MODELS, STOCK, ModelSelector, normalize_mode, route_model_for
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 
-NAV_SERVICES = ["navInstruction", "whiskersNavState", "whiskersCarState", "whiskersRoad"]  # WhiskersPilot: optional
+NAV_SERVICES = ["navInstruction", "whiskersNavState", "whiskersCarState", "whiskersRoad", "whiskersMapInfo"]  # WhiskersPilot: optional
 LAT_SMOOTH_SECONDS = 0.0
 LONG_SMOOTH_SECONDS = 0.3
 MIN_LAT_CONTROL_SPEED = 0.3
@@ -463,6 +464,8 @@ def run_modeld(demo=False):
   prev_action = log.ModelDataV2.Action()
 
   DH = LaneChangeAssist(CP, params)  # WhiskersPilot: upstream's DesireHelper, unless one of the lane change settings is on
+  turn_desire = TurnDesire(params)  # WhiskersPilot: turns of the route
+  last_model = None
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -559,6 +562,9 @@ def run_modeld(demo=False):
         bufs = {name: buf_extra if 'big' in name else buf_main for name in model.vision_input_names}
         transforms = {name: model_transform_extra if 'big' in name else model_transform_main for name in model.vision_input_names}
     instruction_valid = model.nav.update(sm, inputs, vec_desire) if model.nav is not None else False
+    turn = turn_desire.update(sm, last_model, sm['carControl'].latActive, DH.signal_ours)  # WhiskersPilot: after the map hides what upstream asks for
+    if turn != log.Desire.none and desire == log.Desire.none:
+      vec_desire[turn] = 1
     if run_count % 10 == 0:
       send_model_state(pm, model, selector, driving_mode, knav_error, selection.pending if selection is not None else "", instruction_valid)
 
@@ -619,6 +625,8 @@ def run_modeld(demo=False):
       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
+      last_model = modelv2_send.modelV2
+      DH.signal_for_turn = turn_desire.for_turn(sm['carState'])  # WhiskersPilot
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, modelv2_send.modelV2, sm)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction

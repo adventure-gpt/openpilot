@@ -22,7 +22,7 @@ from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.whiskers import radar_setting
+from openpilot.whiskers import radar_setting, steering_torque
 from openpilot.whiskers.car_state import CarSignals, blind_spots_watched
 from openpilot.whiskers.hard_brake import allow_hard_braking
 from openpilot.whiskers.set_speed import allow as allow_set_speed_buttons
@@ -128,6 +128,7 @@ class Car:
     if self.params.get_bool("WhiskersStrongBraking"):
       allow_hard_braking(self.CP)
     allow_set_speed_buttons(self.CP, self.params)  # WhiskersPilot
+    steering_torque.allow(self.CP, self.params)  # WhiskersPilot
 
     self.CP.alternativeExperience = 0
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")

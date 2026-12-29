@@ -73,6 +73,16 @@ FEATURES: tuple[Feature, ...] = (
     "this device."), default=True, next_drive=True),
   Feature("WhiskersCoastDown", Place.DRIVING, tr_noop("Ease Down to the Set Speed"), tr_noop(
     "Coasts down when you lower the set speed or let go of the gas above it, instead of braking for every mph."), default=True, next_drive=True),
+  Feature("WhiskersTurnSpeed", Place.DRIVING, tr_noop("Slow Down for Your Turns"), tr_noop(
+    "Slows down to about 10 mph for a turn on your route once you signal that way, or once the driving model plans to turn. Says so when it isn't going to " +
+    "turn, so you can. Without the signal it doesn't brake for the route alone."), default=True, next_drive=True),
+  Feature("WhiskersTryTurns", Place.DRIVING, tr_noop("Try Tight Turns"), tr_noop(
+    "Turns at corners on your route by itself when you signal that way, as far as the steering can. Not at traffic lights, and at stop signs only after it " +
+    "has stopped. It can't be trusted to wait for oncoming cars, bicycles or people: signal only when the way is clear, and be ready to brake and steer. " +
+    "Needs a destination and the map on this device. Not tried on the road yet."), next_drive=True),
+  Feature("WhiskersBendSpeed", Place.DRIVING, tr_noop("Slow Down Before Tight Bends"), tr_noop(
+    "Slows down a little before a tight bend that the map and the camera both show, to what the steering can hold. That keeps it from running wide, and from " +
+    "braking hard in the bend."), default=True, next_drive=True),
   Feature("WhiskersMapCurves", Place.DRIVING, tr_noop("Slow Down for Curves on the Map"), tr_noop(
     "Starts to slow down for ramps and sharp curves on your route before the camera can see them. It only acts when the map and the camera agree " +
     "that the road bends, and it never speeds up."), next_drive=True),
@@ -144,11 +154,18 @@ FEATURES: tuple[Feature, ...] = (
     "With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves. " +
     "Speed limits are only shown. It does nothing while WhiskersPilot's own gas and brake are on. Do the parked check in the guide first."),
     next_drive=True, parked=True),
+  Feature("WhiskersLowSpeedTorque", Place.DRIVING, tr_noop("More Steering Power Below 40 mph"), tr_noop(
+    "Lets WhiskersPilot turn the wheel about 6% harder in tight bends and slow turns, less and less up to 40 mph, where it is the usual limit again. The " +
+    "panda enforces it, and your hand is still stronger. This is the most that power steering of this kind is known to accept: if the car ever shows a " +
+    "steering fault, turn it off. Try it in an empty lot first."), next_drive=True, parked=True),
   Feature("WhiskersSteerWhileBraking", Place.DRIVING, tr_noop("Keep Steering After Braking"), tr_noop(
     "Touching the brake only ends the speed control. Steering pauses while you brake and comes back afterwards."),
     next_drive=True, parked=True, waits_for=tr_noop("It waits for ten ordinary drives, and needs a change to the panda's safety code.")),
 
   # *** Alerts ***
+  Feature("WhiskersRunsWide", Place.ALERTS, tr_noop("Take Control Only When Needed"), tr_noop(
+    "In a bend that takes all the steering has, \"Take Control\" only comes when the car is about to cross the line on the outside or to leave its path, not " +
+    "as soon as it turns a little less than planned. Also warns in slow turns at corners that the steering can't finish."), default=True, next_drive=True),
   Feature("WhiskersStopAhead", Place.ALERTS, tr_noop("Stop Ahead Warning"), tr_noop(
     "Warns you when the map shows a stop sign ahead and the car isn't slowing down for it, also while you drive by hand. Traffic lights are only shown, " +
     "because the map doesn't know their color. It never brakes. A missing sign on the map means nothing."), default=True),

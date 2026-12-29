@@ -32,6 +32,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.desire_helper import LANE_CHANGE_SPEED_MIN, DesireHelper
 from openpilot.selfdrive.navigation.helpers import MAX_ADVANCE_SECONDS
+from openpilot.whiskers.route_turn import NoSignal
 
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
@@ -232,6 +233,7 @@ class LaneChangeAssist(DesireHelper):
     self.params = params if params is not None else Params()
     self.settings = Settings()
     self.frame = 0
+    self.signal_for_turn = False  # from modeld: the driver signals for a turn of the route that is here
     self.lanes = LaneView()
     self._forget()
 
@@ -377,7 +379,7 @@ class LaneChangeAssist(DesireHelper):
       self.settings = settings
     self.frame += 1
     if not self.settings.any or model is None or sm is None:
-      super().update(carstate, lateral_active, lane_change_prob)
+      super().update(NoSignal(carstate) if self.signal_for_turn else carstate, lateral_active, lane_change_prob)
       return
 
     guidance = Guidance.from_messages(sm)
@@ -406,7 +408,7 @@ class LaneChangeAssist(DesireHelper):
     CS = SimpleNamespace(vEgo=carstate.vEgo, leftBlinker=carstate.leftBlinker, rightBlinker=carstate.rightBlinker,
                          leftBlindspot=carstate.leftBlindspot, rightBlindspot=carstate.rightBlindspot,
                          steeringPressed=carstate.steeringPressed, steeringTorque=carstate.steeringTorque)
-    if self.signal_ours and (self.changing or self.wanted_signal != (self.signal, False)):
+    if self.signal_for_turn or (self.signal_ours and (self.changing or self.wanted_signal != (self.signal, False))):
       # WhiskersPilot's own signal, for a turn, no longer needed, or for the lane change under way. Upstream must not take it for
       # the driver asking for another lane change, least of all because a pending one keeps the lamp on.
       CS.leftBlinker = CS.rightBlinker = False

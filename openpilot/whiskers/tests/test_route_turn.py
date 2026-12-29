@@ -1,0 +1,275 @@
+"""Turns of the route at corners: the slowdown, what the driving model is told, and "You Turn". With real messages."""
+import itertools
+import math
+
+import numpy as np
+
+from openpilot.cereal import log, messaging
+from openpilot.common.params import Params
+from openpilot.common.realtime import DT_CTRL, DT_MDL
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
+from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.whiskers.route_turn import (ALONE, ALONE_SPEED, HARDEST, LEFT, NONE, OUT, RIGHT, SPEED_PARAM, SPEEDS, TELL_DISTANCE, TRY_PARAM, NextTurn,
+                                           NoSignal, TurnDesire, TurnSpeed)
+from openpilot.whiskers.tests.test_steering_torque import car_params
+from openpilot.whiskers.tight_turn import NOT_TURNING, YourTurn
+
+T = np.array(ModelConstants.T_IDXS)
+LENGTH = 20.0  # m of the turn
+
+
+class FakeSM(dict):
+  def __init__(self):
+    super().__init__()
+    self.updated, self.valid = {}, {}
+
+  def put(self, name, msg, valid=True):
+    self[name], self.updated[name], self.valid[name] = getattr(msg.as_reader(), name), True, valid
+
+
+class Drive:
+  """20 Hz: a car that comes to a right angle of the route. The model plans it from `plans` m before on. stops: it wants to stand before it."""
+  def __init__(self, at=150.0, side=RIGHT, speed=15.0, signal=60.0, plans=0.0, radius=13.0, heading=90.0, stops=None, at_corner=(), dt=DT_MDL):
+    self.at, self.side, self.v, self.set, self.signal, self.plans, self.radius, self.heading = at, side, speed, speed, signal, plans, radius, heading
+    self.model_stops, self.at_corner, self.dt = stops, list(at_corner), dt
+    self.x = self.a = 0.0
+    self.frame = 0
+    self.sm = FakeSM()
+    self.map_valid, self.nav_valid, self.off_route, self.straight_after = True, True, False, 0.0
+    self.log = []
+
+  def messages(self):
+    sm = self.sm
+    sm.updated = dict.fromkeys(sm.updated, False)
+    d = self.at - self.x
+    if self.frame % round(1 / self.dt) == 0:
+      msg = messaging.new_message('whiskersNavState', valid=self.nav_valid)
+      msg.whiskersNavState.offRoute = self.off_route
+      if d > -LENGTH - 20:
+        msg.whiskersNavState.turns = [{"start": d, "end": d + LENGTH, "radius": self.radius, "heading": self.side * self.heading, "tight": True}]
+      sm.put('whiskersNavState', msg, self.nav_valid)
+      msg = messaging.new_message('navInstruction', valid=self.nav_valid)
+      msg.navInstruction.maneuverType, msg.navInstruction.maneuverModifier = 'turn', 'right' if self.side == RIGHT else 'left'
+      msg.navInstruction.maneuverDistance = max(d + LENGTH / 2, 0.0)
+      sm.put('navInstruction', msg, self.nav_valid)
+      msg = messaging.new_message('whiskersMapInfo', valid=self.map_valid)
+      msg.whiskersMapInfo.stops = [{"distance": d - 4.0, "kind": kind} for kind in self.at_corner]
+      sm.put('whiskersMapInfo', msg, self.map_valid)
+    msg = messaging.new_message('carState')
+    on = d < abs(self.signal) and d > -LENGTH
+    side = self.side if self.signal > 0 else -self.side
+    msg.carState.vEgo, msg.carState.leftBlinker, msg.carState.rightBlinker = self.v, on and side == LEFT, on and side == RIGHT
+    sm.put('carState', msg)
+    msg = messaging.new_message('modelV2')
+    v = np.full(len(T), max(self.v, 0.0))
+    if self.model_stops is not None:
+      v = np.maximum(self.v - self.v ** 2 / (2 * max(d - 4.0, 0.5)) * T, 0.0)  # at the line
+    x = np.r_[0.0, np.cumsum(np.diff(T) * (v[1:] + v[:-1]) / 2)]
+    rate = np.where((x > d) & (x < d + LENGTH) & (d < self.plans), self.side * math.radians(self.heading) / LENGTH * v, 0.0)
+    model = msg.modelV2
+    model.position.x, model.velocity.x, model.orientationRate.z = x.tolist(), v.tolist(), rate.tolist()
+    model.orientation.z = np.r_[0.0, np.cumsum(np.diff(T) * rate[1:])].tolist()
+    model.action.desiredCurvature = self.side * math.radians(self.heading) / LENGTH if -LENGTH < d < 0 and self.plans else 0.0
+    sm.put('modelV2', msg)
+
+  def step(self, source=None):
+    self.messages()
+    planned = float(np.clip((self.set - self.v) * 0.5, -1.2, 1.2))
+    wish = source.update(self.sm, self.v, self.a, planned) if source is not None else None
+    self.log.append((self.at - self.x, self.v, planned, wish))
+    accel = planned if wish is None else min(planned, wish)
+    self.a += (accel - self.a) * min(self.dt / 0.3, 1.0)
+    self.v = max(self.v + self.a * self.dt, 0.0)
+    self.x += self.v * self.dt
+    self.frame += 1
+
+  def speed_at(self, d):
+    return next(v for at, v, *_ in self.log if at <= d)
+
+  @property
+  def slowed(self):
+    return [(d, wish) for d, _, planned, wish in self.log if wish is not None and wish < planned]
+
+
+def through(drive, source=None, seconds=60.0):
+  source = source or TurnSpeed(car_params(), drive.dt)
+  while drive.x < drive.at + 80 and drive.frame < seconds / drive.dt:
+    drive.step(source)
+  return source
+
+
+class TestTurnSpeed(OpenpilotTestCase):
+  def test_in_time(self):
+    for side in (LEFT, RIGHT):
+      for speed in (9.0, 13.0, 15.5):
+        drive = Drive(side=side, speed=speed, plans=30.0)
+        through(drive)
+        assert SPEEDS[0] - 0.2 < drive.speed_at(0.0) < 5.5, (speed, drive.speed_at(0.0))
+        assert min(v for _, v, *_ in drive.log) > SPEEDS[0] - 0.4, "never as good as standing in the turn"
+        assert all(wish is None or -HARDEST - 1e-6 <= wish for *_, wish in drive.log)
+        assert drive.speed_at(-70.0) > 6.0, "and away again after it"
+        out = [a for (d0, v0, *_), (_, v1, *_) in itertools.pairwise(drive.log) if -LENGTH < d0 < 0 for a in [(v1 - v0) / DT_MDL]]
+        assert max(out) <= OUT + 0.1, "no leap in the turn"
+
+  def test_only_the_route(self):
+    """Nobody signals and the model goes straight on: a little slower, and then on."""
+    drive = Drive(signal=0.0)
+    through(drive)
+    assert min(v for _, v, *_ in drive.log) > ALONE_SPEED - 0.3
+    assert all(wish >= -ALONE - 1e-6 for _, wish in drive.slowed) and drive.slowed
+    assert drive.speed_at(-40.0) > drive.speed_at(20.0) + 1.0
+
+  def test_not_asked_for(self):
+    for change in ("other side", "off route", "no navigation", "bend"):
+      drive = Drive(signal=-60.0 if change == "other side" else 0.0, heading=30.0 if change == "bend" else 90.0)
+      drive.off_route, drive.nav_valid = change == "off route", change != "no navigation"
+      through(drive)
+      late = [d for d, _ in drive.slowed if d < 35.0]
+      assert not late if change == "other side" else not drive.slowed, change
+
+  def test_never_faster(self):
+    drive = Drive(plans=30.0)
+    source = TurnSpeed(car_params(), DT_MDL)
+    through(drive, source)
+    assert all(b - a <= 0.151 * 1.01 or b == planned for (*_, planned, a), (*_, b) in itertools.pairwise(drive.log)
+               if a is not None and b is not None), "back to the plan without a jerk"
+    wish = messaging.new_message('whiskersSpeedPlan').whiskersSpeedPlan.routeTurn
+    source.fill(wish)
+    assert "right turn of 13 m" in wish.why
+
+  def test_navd_goes_away(self):
+    drive = Drive(plans=0.0)
+    source = TurnSpeed(car_params(), DT_MDL)
+    while drive.x < 110:
+      drive.step(source)
+    assert source.active
+    for _ in range(100):
+      drive.messages()
+      drive.sm.updated['whiskersNavState'] = False
+      wish = source.update(drive.sm, 8.0, 0.0, 0.5)
+    assert wish is None and not source.active and source.next.turn is None
+
+  def test_nonsense(self):
+    turn = NextTurn(DT_MDL)
+    for start, end, radius, heading in ((math.nan, 1, 9, 90), (10, 30, 0, 90), (10, 30, math.inf, 90), (10, 30, 9, math.nan)):
+      sm = FakeSM()
+      msg = messaging.new_message('whiskersNavState')
+      msg.whiskersNavState.turns = [{"start": start, "end": end, "radius": radius, "heading": heading}]
+      sm.put('whiskersNavState', msg)
+      msg = messaging.new_message('navInstruction')
+      msg.navInstruction.maneuverType, msg.navInstruction.maneuverModifier, msg.navInstruction.maneuverDistance = 'turn', 'right', 20.0
+      sm.put('navInstruction', msg)
+      assert turn.update(sm, 10.0) is None
+
+
+class TestTurnDesire(OpenpilotTestCase):
+  def told(self, drive, lat=True, ours=False, on=True):
+    """(m before the turn, what the model was told) while the car drives at its speed"""
+    Params().put_bool(TRY_PARAM, on, block=True)
+    desire, last, said, speed = TurnDesire(Params()), None, [], TurnSpeed(car_params(), DT_MDL)
+    while drive.x < drive.at + 30 and drive.frame < 2000:
+      drive.messages()
+      drive.sm.updated.pop('modelV2', None)
+      tell = desire.update(drive.sm, last, lat, ours)
+      if tell != log.Desire.none:
+        said.append((drive.at - drive.x, tell))
+      last = drive.sm['modelV2']
+      drive.step(speed)
+    self.desire = desire
+    return said
+
+  def test_told_with_the_drivers_signal(self):
+    for side, desire in ((LEFT, log.Desire.turnLeft), (RIGHT, log.Desire.turnRight)):
+      said = self.told(Drive(side=side, plans=30.0))
+      assert said and {tell for _, tell in said} == {desire} and 40 < said[0][0] <= TELL_DISTANCE, said[:1]
+      gaps = [a - b for (a, _), (b, _) in itertools.pairwise(said)]
+      assert max(gaps) < 1.0, "told once, without a gap: only the beginning counts for the model"
+
+  def test_not_told(self):
+    """Each of these alone keeps it from being told."""
+    assert not self.told(Drive(), on=False), "off by default"
+    assert not Params().get_default_value(TRY_PARAM)
+    assert not self.told(Drive(signal=0.0)), "no signal"
+    assert not self.told(Drive(signal=-60.0)), "signal to the other side"
+    assert not self.told(Drive(), ours=True), "WhiskersPilot's own signal doesn't say that the way is clear"
+    assert not self.told(Drive(), lat=False), "the driver steers"
+    assert not self.told(Drive(at_corner=["signal"])), "a traffic light"
+    assert not self.told(Drive(at_corner=["stopSign"])), "a stop sign that the car hasn't stood at"
+    assert not self.told(Drive(stops=True)), "the model wants to stop, for a red light that isn't on the map or a car"
+    drive = Drive()
+    drive.map_valid = False
+    assert not self.told(drive), "without the map nobody knows about lights"
+    drive = Drive()
+    drive.off_route = True
+    assert not self.told(drive)
+    drive = Drive(speed=22.0)
+    assert all(d < 45 for d, _ in self.told(drive)), "too fast at first"
+
+  def test_after_the_stop_sign(self):
+    Params().put_bool(TRY_PARAM, True, block=True)
+    drive, desire, last = Drive(at_corner=["stopSign"], speed=8.0), TurnDesire(Params()), None
+    said = []
+    for frame in range(1400):
+      d = drive.at - drive.x
+      if d < 6.0 and frame < 700:
+        drive.v = drive.a = 0.0  # it stands at the sign
+      elif d < 40.0:
+        drive.v = min(max(drive.v, 0.1) + 0.05, 4.0) if d < 6.0 else 5.0
+      drive.messages()
+      tell = desire.update(drive.sm, last, True)
+      last = drive.sm['modelV2']
+      drive.x += drive.v * DT_MDL
+      drive.frame += 1
+      said.append((frame, d, tell))
+    first = next(frame for frame, _, tell in said if tell != log.Desire.none)
+    assert first >= 700, "only once it pulls away"
+    assert all(tell == log.Desire.none for _, d, tell in said if d < -LENGTH - 5), "and not after the turn"
+
+  def test_signal_is_not_for_a_lane_change(self):
+    for param in (True, False):
+      Params().put_bool(SPEED_PARAM, param, block=True)
+      drive = Drive(speed=11.0)
+      desire, helper, states = TurnDesire(Params()), DesireHelper(), set()
+      while drive.x < drive.at - 10:
+        drive.messages()
+        CS = drive.sm['carState']
+        desire.update(drive.sm, None, True)
+        helper.update(NoSignal(CS) if desire.for_turn(CS) else CS, True, 0.0)
+        states.add(int(helper.lane_change_state))
+        drive.x += drive.v * DT_MDL
+        drive.frame += 1
+      assert (int(log.LaneChangeState.preLaneChange) in states) == (not param), (param, states)
+    drive = Drive(at=400.0, signal=390.0, speed=11.0)
+    desire = TurnDesire(Params())
+    for _ in range(40):
+      drive.messages()
+      desire.update(drive.sm, None, True)
+      drive.x, drive.frame = drive.x + drive.v * DT_MDL, drive.frame + 1
+    assert not desire.for_turn(drive.sm['carState']), "far from the turn the signal is for the lane"
+
+
+class TestYourTurn(OpenpilotTestCase):
+  def said(self, **kwargs):
+    drive, notice, out, shown = Drive(dt=DT_CTRL, speed=8.0, at=80.0, **kwargs), YourTurn(), [], ""
+    while drive.x < drive.at + 40:
+      drive.messages()
+      alert = notice.update(drive.sm, drive.sm['carState'], True, shown, False)
+      shown = alert.alert_type if alert else ""
+      if alert:
+        out.append((drive.at - drive.x, alert))
+      drive.x, drive.frame = drive.x + drive.v * DT_CTRL, drive.frame + 1
+    return out
+
+  def test_not_turning(self):
+    out = self.said(plans=0.0)
+    assert 12 < out[0][0] < 20 and out[0][1].alert_text_1 == "You Turn" and out[0][1].alert_type == NOT_TURNING
+    sounds = [str(alert.audible_alert) for _, alert in out]
+    assert sounds[0] != sounds[-1] and len({*sounds}) == 2 and sounds.count(sounds[0]) <= 2, "one chime"
+
+  def test_silent(self):
+    assert not self.said(plans=30.0), "the model plans it"
+    assert not self.said(plans=0.0, signal=-60.0), "the driver goes the other way"
+    without = self.said(plans=0.0, signal=0.0)
+    assert without and len({str(alert.audible_alert) for _, alert in without}) == 1, "no signal, no chime"
+    assert NONE == 0
