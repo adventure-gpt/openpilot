@@ -884,7 +884,7 @@ class Sharing(Archive):
 
   def play(self, page: Page, what: str) -> None:
     self.until(page, ON_TOP, "the large Play button isn't on top of the picture", 5)
-    page.run("document.querySelector('.stage .big').click()")
+    page.call("Runtime.evaluate", expression="document.querySelector('.stage .big').click()", userGesture=True)  # with sound it needs a real press
     self.until(page, "document.querySelector('.stage video').currentTime > 0.4", what, 40)
 
   def formats(self, page: Page) -> None:
@@ -899,6 +899,24 @@ class Sharing(Archive):
     page.run(press("Save format"))
     self.expect(page.wait_for("Used first"), "saving a format doesn't lead back to the list")
     self.expect("Both roads" in page.run("document.body.innerText"), "the new format isn't in the list")
+
+  def sizes(self, page: Page, name: str, text: str) -> None:
+    """The page that is open, on other phones and held sideways: all of the picture is in view and large enough, and nothing is wider than the screen."""
+    for width, height in ((375, 667), (414, 896), (430, 932), (852, 393)):
+      flat = width > height
+      self.screen(page, width, height, {"top": 0 if flat else 20, "bottom": 21 if flat else 34})
+      page.run("window.scrollTo(0, 0)")
+      self.expect(page.wait_for(text), f"{name} at {width} doesn't say {text!r}")
+      time.sleep(0.6)
+      page.run("document.querySelector('.stage')?.scrollIntoView({block: 'center'})")
+      page.screen(self.out / f"{name}_{width}x{height}.png")
+      self.expect(not (wide := page.run(SIDEWAYS)), f"{name} scrolls sideways at {width}: {wide}")
+      tall = page.run("(() => { const r = document.querySelector('.stage')?.getBoundingClientRect(); return r ? [r.height, r.top, r.bottom] : null; })()")
+      if tall:
+        self.expect(tall[0] >= (180 if flat else 200), f"{name} at {width} x {height}: the picture is only {tall[0]:.0f} high")
+        self.expect(tall[1] >= 0 and tall[2] <= height, f"{name} at {width} x {height}: the picture isn't all in view: {tall}")
+    self.screen(page, *IPHONE, NOTCH)
+    page.run("window.scrollTo(0, 0)")
 
   def past_the_end(self, page: Page) -> None:
     """In the second minute of this drive only the road was filmed."""
@@ -921,7 +939,11 @@ class Sharing(Archive):
     page.run("[...document.querySelectorAll('.pick')].find((b) => b.innerText.startsWith('Upright')).click()")
     self.until(page, "[...document.querySelectorAll('.board video')].filter((v) => v.readyState > 2).length === 2", "the editor doesn't show both cameras")
     before = page.run(self.LINE)
-    x, y = page.run("(() => { document.querySelector('.line').scrollIntoView({block: 'center'}); " +
+    # on a phone the video stays at the top while the page moves, so what is under it can't be reached
+    self.expect(page.run("document.querySelector('.line').getBoundingClientRect().top + 60 < document.getElementById('tabs').getBoundingClientRect().top"),
+                "the line isn't in view when the editor opens")
+    x, y = page.run("(() => { const under = document.querySelector('.line').getBoundingClientRect().bottom + 12 - " +
+                    "document.getElementById('tabs').getBoundingClientRect().top; window.scrollBy({top: Math.max(0, under), behavior: 'instant'}); " +
                     "const g = document.querySelector('.grip.from').getBoundingClientRect(), l = document.querySelector('.line').getBoundingClientRect();" +
                     "return [(Math.max(g.left, l.left) + g.right) / 2, g.top + g.height / 2]; })()")
     for kind, points in (("touchStart", [x]), *(("touchMove", [x + 6 * i]) for i in range(1, 6)), ("touchEnd", [])):
@@ -931,12 +953,19 @@ class Sharing(Archive):
     self.until(page, "document.querySelectorAll('.parts > *').length === 1", "no part gets muted")
     page.run("window.scrollTo(0, 0)")
     self.look(page, f"editor_{source}", "Create link")
-    page.run(press("Result"))
+    if source == "cloud":
+      self.sizes(page, "editor", "Create link")
+    page.call("Runtime.evaluate", expression=press("Result"), userGesture=True)
     self.expect(page.wait_for("This is exactly what gets sent", 90), "the result doesn't get finished")
+    self.until(page, "document.querySelector('.cinema video').currentTime > 0.4", "the result doesn't play", 20)
+    at, _, all_ = page.run("document.querySelector('.cinema .time').innerText").partition(" / ")
+    self.expect(at.rjust(6) <= all_.rjust(6), f"the result is further than its end: {at} of {all_}")
     self.look(page, f"editor_{source}_result", "This is exactly what gets sent")
     page.run("document.getElementById('link-title').value = 'Dusk on the highway'")
     page.run(press("Create link"))
     self.until(page, "document.querySelector('dialog.ready') !== null", "there is no link")
+    if not page.run("document.querySelector('dialog.ready') !== null"):
+      raise RuntimeError(f"no link: {page.run('document.querySelector(\".link-form .problem\").innerText')}")
     self.look(page, f"editor_{source}_ready", "Your link is ready", tabs=False)
     address = page.run("document.querySelector('dialog.ready input').value")
     self.expect(bool(re.fullmatch(re.escape(SITE) + r"/s/[A-Za-z0-9_-]{22}", address)), "that is no address for a link")
@@ -961,6 +990,8 @@ class Sharing(Archive):
     self.expect(page.run("(() => { const v = document.querySelector('.stage video'); return v.videoWidth === 720 && v.videoHeight === 1280; })()"),
                 "that isn't the chosen format")
     self.look(page, name, "can be watched until", tabs=False)
+    if name == "link_cloud":
+      self.sizes(page, name, "can be watched until")
     self.until(page, "document.querySelector('a[download]') !== null", "the finished video can't be saved")
     self.expect(TALK not in page.run("document.documentElement.outerHTML"), "the page of a link tells the name of the drive")
     self.no_notch(page)
@@ -974,6 +1005,7 @@ class Sharing(Archive):
   def list_and_end(self, page: Page, cloud: str) -> None:
     page.show_as_is(f"{SITE}/#/links")
     self.look(page, "links", "Opened 1 time")
+    self.sizes(page, "links", "Opened 1 time")
     self.no_notch(page)
     for width in (SMALL, COMPUTER):
       self.shot(page, "links", "/#/links", "Opened 1 time", width)

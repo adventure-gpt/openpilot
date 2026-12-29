@@ -470,7 +470,8 @@ input[type=checkbox]:checked { border-color: var(--cyan); background: var(--cyan
 .showing { min-width: 0; }
 .bench:not(.editor) .showing { display: contents; }
 .bench .try { position: sticky; top: calc(58px + var(--top)); z-index: 3; margin: 0 calc(-1 * var(--side)); background: var(--ink); }
-.bench.editor .try { margin-top: 12px; }
+.bench.editor { margin-top: 12px; }
+@media (max-width: 759px) { .bench.editor .try .stage { max-height: min(34dvh, 460px); } }  /* so that the line is in view too */
 .try .stage { width: 100%; max-height: min(38dvh, 460px); }
 .try .player { border-radius: 0; }
 .stage[data-layout=board] { border-radius: 0; }
@@ -579,7 +580,7 @@ dialog.ready { width: min(560px, calc(100vw - 32px)); }
   .bench:not(.editor) .showing { display: grid; gap: 14px; }
   .bench .showing { position: sticky; top: calc(76px + var(--top)); }
   .bench .try { position: static; margin: 0; }
-  .bench.editor .try { margin: 12px 0 0; }
+  .crumbs .segments { order: 3; margin-left: auto; }
   .under { display: flex; align-items: end; justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; }
   .under .trim { flex: 1 1 380px; }
   .try .stage, .try .cinema .stage { max-height: calc(100dvh - 545px); min-height: 280px; border-radius: 16px 16px 0 0; }
@@ -594,3 +595,10 @@ dialog.ready { width: min(560px, calc(100vw - 32px)); }
 }
 @media (min-width: 1700px) { .formats, .links { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 459px) { .tabs a { font-size: 11px; } .transport { justify-content: center; } .where { grid-template-columns: minmax(0, 1fr) auto; } .where select { grid-column: 1 / -1; } }
+
+/* a phone held sideways: the picture takes the height there is, and moves away with the page */
+@media (max-height: 480px) {
+  .cinema .stage { max-height: max(180px, calc(100dvh - 96px)); }
+  .bench .try { position: static; }
+  .try .stage, .try .cinema .stage, .bench:not(.editor) .try .stage { max-height: max(180px, calc(100dvh - 150px)); min-height: 0; }
+}

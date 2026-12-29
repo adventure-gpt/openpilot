@@ -529,6 +529,27 @@ class TestLinks(Doors):
       self.assertIn(self.ask("POST", "/api/shares", fields, headers, self.private)[0], (401, 403))
     self.assertEqual(self.owner("/api/shares")["shares"], [])
 
+  def test_one_that_is_made_while_another_ones_video_is_made(self):
+    stop, seen, second = threading.Event(), [], []
+
+    def make(name: str, share: dict, stop: threading.Event) -> bool:
+      if not seen:
+        second.append(self.link()["id"])
+      seen.append(name)
+      return False
+    first = self.link()["id"]
+    with mock.patch.object(self.shares, "make", make):
+      thread = threading.Thread(target=self.shares.run, args=(stop,), daemon=True)
+      thread.start()
+      end = time.monotonic() + 10
+      while (not second or second[0] not in seen) and time.monotonic() < end:
+        time.sleep(0.02)
+      stop.set()
+      self.shares.go_on()
+      thread.join(10)
+    self.assertEqual(seen[0], first)
+    self.assertIn(second[0], seen, "it waits for minutes")
+
   def test_the_loudness_for_the_line(self):
     said = self.owner(f"/wave/{DRIVE}/0.json")
     self.assertTrue(said["sound"])
@@ -562,9 +583,9 @@ class TestArchiveLinks(Doors):
     self.owner("/archive/api/drives")
     return pc
 
-  def shared(self, **recipe) -> dict:
+  def shared(self, drive: str = OTHER, **recipe) -> dict:
     videos = [{"name": "Standard", "recipe": {**SMALL, "start": 1, "end": 5, **recipe}}]
-    fields = {"source": "archive", "drive": OTHER, "title": "From home", "videos": videos}
+    fields = {"source": "archive", "drive": drive, "title": "From home", "videos": videos}
     for _ in range(100):
       status, data, _ = self.ask("POST", "/api/shares", fields, {"Authorization": f"Bearer {VIEWER}", "X-Whiskers": "1"}, self.private)
       if status != 409:
@@ -585,6 +606,16 @@ class TestArchiveLinks(Doors):
     self.assertEqual(self.numbers(self.file("saved.mp4", whole), (0, 0, 320, 200))[0], ("cabin", 20))
     status, part, headers = self.stranger(f"/s/{share['token']}/0/video.mp4", headers={"Range": "bytes=100-199"})
     self.assertEqual((status, part), (206, whole[100:200]))
+
+  def test_a_drive_that_nobody_has_seen_in_the_list_yet(self):
+    new = "00000003--cccccccccc"
+    shutil.copytree(self.film, self.disk / new)
+    files = self.disk / new / "files"
+    archive.compared(self.disk, {new: {p.relative_to(files).as_posix(): "0" * 64 for p in files.rglob("*.*")}})
+    self.play(self.shared(drive=new)["token"])
+    self.pc.end()
+    fields = {"source": "archive", "drive": "00000004--dddddddddd", "title": "", "videos": [{"name": "", "recipe": {**SMALL, "start": 1, "end": 5}}]}
+    self.assertIn("isn't on", self.owner("/api/shares", fields, 424)["error"])
 
   def test_it_can_be_saved_when_the_pc_has_all_of_it(self):
     share = self.shared()

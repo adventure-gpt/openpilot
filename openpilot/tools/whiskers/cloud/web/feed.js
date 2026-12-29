@@ -94,7 +94,7 @@ class Feed {
     if (APPLE && this.tries < 3) this.native(names.length > 1 ? "master" : names[0]);
     else if (playable && !APPLE) this.engine();
     else this.whole(names[names.length - 1]);
-    if (this.playing) this.video.play().catch(() => {});
+    if (this.playing) this.video.play().catch((error) => { if (error.name === "NotAllowedError") this.say(this, "refused"); });
   }
 
   settle() {  // where it should be, once the browser knows how long the video is
@@ -341,9 +341,12 @@ function cinema(base, {title, poster, waits, keys} = {}) {
       sound.title = stream.sound ? "Sound" : "This video has no sound";
       slider.setAttribute("aria-valuemax", Math.round(total));
       trouble.hidden = true;
-      place(feed.wanted || 0);
+      place(at());
       hear();
       box.dispatchEvent(new CustomEvent("ready", {detail: stream}));
+    } else if (what === "refused") {  // it took longer to get ready than the browser remembers the press on Play
+      wants = feed.playing = false;
+      shown();
     } else if (what === "changed" && Date.now() - retold > 10000) {
       retold = Date.now();
       load(feed.position);
@@ -391,7 +394,7 @@ function cinema(base, {title, poster, waits, keys} = {}) {
   function go() {
     wants = feed.playing = true;
     if (feed.video.ended) seek(0);
-    if (feed.video.getAttribute("src")) feed.video.play().catch(() => {});
+    if (feed.video.getAttribute("src")) feed.video.play().catch((error) => { if (error.name === "NotAllowedError") heard(feed, "refused"); });
     shown();
   }
   function toggle() {
