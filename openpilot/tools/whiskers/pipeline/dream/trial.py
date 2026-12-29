@@ -418,7 +418,10 @@ def run(
     raise hosts.Unreachable(problem)
   seconds = sum(b - a for w in windows.values() for a, b in w) / 10
   say(f"{len(picked)} moments of {len(keys)} tickets, {seconds / 60:.1f} minutes of road, on the {place.name}")
-  arms = {"before": jobs_for(records, windows, before, {}, place.gpu), "after": jobs_for(records, windows, after, params or {}, place.gpu)}
+  arms = {
+    "before": jobs_for(records, windows, before, {}, place.gpu, place.map_for(before)),
+    "after": jobs_for(records, windows, after, params or {}, place.gpu, place.map_for(after)),
+  }
   # both versions of a stretch one after the other, so that a run that ends early has pairs
   order = [j for pair in zip(arms["before"], arms["after"], strict=True) for j in pair]
   results = runner.replay(place, order, say, minutes)
@@ -455,6 +458,7 @@ def run(
     "settings": results[pairs[0][1]["key"]]["about"]["settings"],
     "on": place.name,
     "newest": db.execute("select max(drive) from drives where engaged_km > 0.5").fetchone()[0],
+    "map": [all(bool(results[pair[k]["key"]]["about"].get("map")) for pair in pairs) for k in (0, 1)],
     "provider": results[pairs[0][1]["key"]]["about"]["provider"],
   }
   title = name or ref
@@ -502,6 +506,9 @@ def report(db: sqlite3.Connection, trial: int) -> list[str]:
     + f"{r['dropped']} left out because the replay didn't match the car",
     f"- while it saw the same as the car, the replayed model was typically {r['off'][0]} m/s² (speed) and {r['off'][1]} m/s² (sideways) from the car's own",
   ]
+  if "map" in r:
+    says = ("what the car's map said on that day, if anything", "the map file that the car has now")
+    out.append(f"- the road's map: before {says[r['map'][0]]}, after {says[r['map'][1]]}")
   out += [f"- problem: {e.splitlines()[-1]}" for e in r["errors"] if e]
   if r.get("why"):
     out.append(f"- {r['why']}")

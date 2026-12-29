@@ -50,6 +50,12 @@ class Place:
   most_minutes: float = 240
   shares_with_game: bool = False  # it is this computer
   facts: dict = field(default_factory=dict)
+  map: str = ""  # the folder of the map file that the car has, as a job there sees it (/media is this place's own folder)
+  map_since: str = ""  # the first version that the car had it with
+
+  def map_for(self, commit: str) -> str:
+    """A version gets the map only if the car has it with that version. For an older one, what the drive recorded counts."""
+    return self.map if self.map and self.map_since and contains(commit, self.map_since) else ""
 
   @property
   def gpu(self) -> bool:
@@ -111,7 +117,9 @@ def with_card(name: str) -> Place | None:
   env = {"ROOTFS": "", "TREE": known["tree"], "DATA": known["data"], "GPU": "1", "SUDO": "", "SITE_FROM": known.get("site", "")}
   env |= {"LIBS": known.get("libs", ""), "LEAST_MB": "4000", "LEAST_DISK_MB": "20000"}
   host = Wsl(name, [*hosts.SSH, known["ssh"], *linux] if "ssh" in known else linux, known.get("folder", "/root/dream"), known["data"], "python3")
-  return Place(name, host, env, int(known.get("workers", 2)), 1, shares_with_game="ssh" not in known)
+  return Place(
+    name, host, env, int(known.get("workers", 2)), 1, shares_with_game="ssh" not in known, map=known.get("map", ""), map_since=known.get("map_since", "")
+  )
 
 
 def places(only: str | None = None) -> list[Place]:
@@ -153,6 +161,10 @@ def commit_of(ref: str) -> str:
     except (RuntimeError, subprocess.CalledProcessError, SystemExit):
       continue
   raise ValueError(f"no version {ref} here. git fetch origin?")
+
+
+def contains(commit: str, older: str) -> bool:
+  return subprocess.run(["git", "-C", str(hosts.REPO), "merge-base", "--is-ancestor", older, commit], capture_output=True, check=False).returncode == 0
 
 
 def differs(base: str, commit: str) -> tuple[list[str], list[str]]:

@@ -487,6 +487,7 @@ def drive_again(job: dict) -> dict:
             x.distance = x.distance - on
           for x in info.curves:
             x.start, x.end = x.start - on, x.end - on
+          # its reach stays as it was said, up to a second of driving too far, at the far end of what the map tells
           info.nextSpeedLimitDistance = max(info.nextSpeedLimitDistance - on, 0.0)
           feed.put("whiskersMapInfo", info, now, m.valid)
       planner.update(feed)

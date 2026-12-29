@@ -356,6 +356,14 @@ class TestReplay(unittest.TestCase):
 
 
 class TestRunner(unittest.TestCase):
+  def test_the_map_goes_with_the_version_that_has_it(self):
+    place = runner.Place("laptop", mock.Mock(), {"GPU": "1"}, 1, 1, map="/media/map", map_since="b" * 40)
+    with mock.patch.object(runner, "contains", side_effect=lambda commit, older: commit == "c" * 40):
+      self.assertEqual((place.map_for("a" * 40), place.map_for("c" * 40)), ("", "/media/map"))
+    self.assertEqual(runner.Place("server", mock.Mock(), {"GPU": "0"}, 1, 1).map_for("c" * 40), "")
+    keys = {runner.key_of({"drive": "d", "windows": [], "params": {}} | m, "c" * 40, True) for m in ({}, {"map": "/media/map"})}
+    self.assertEqual(len(keys), 2)
+
   def test_compiled_changes_are_refused(self):
     names = ("M\topenpilot/whiskers/a.py", "M\topenpilot/common/params_keys.h", "M\tpanda/x.h", "M\tdocs/x.md", "D\topenpilot/gone.py", "A\topenpilot/b.cc")
     with mock.patch.object(gate, "git", return_value="\n".join(names)):
