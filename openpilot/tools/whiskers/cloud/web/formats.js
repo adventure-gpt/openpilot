@@ -395,7 +395,7 @@ async function formatPage(alive, which, query) {
       name.scrollIntoView({block: "nearest"});
     }
     save.disabled = false;
-  }}, el("div", {class: "panel"}, el("label", {for: "format-name", class: "soft"}, "Name"), name, problem), el("div", {class: "panel"}, parts.box),
+  }}, el("div", {class: "panel"}, el("label", {for: "format-name", class: "soft"}, "Name"), name, problem), el("div", {class: "panel"}, el("h2", {class: "unseen"}, "Settings"), parts.box),
   el("div", {class: "saving"}, save, el("a", {class: "button", href: "#/formats", onclick: async (event) => {
     if (JSON.stringify(f) === first) return;
     event.preventDefault();

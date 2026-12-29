@@ -382,7 +382,7 @@ async function editorPage(alive, source, name, query) {
     after();
   };
 
-  const button = (picture, label, act, text) => el("button", {type: "button", class: "tool", title: label, "aria-label": label, onclick: act}, icon(picture), text ? el("span", {}, text) : null);
+  const button = (picture, label, act, text) => el("button", {type: "button", class: "tool", title: label, "aria-label": text ? null : label, onclick: act}, icon(picture), text ? el("span", {}, text) : null);
 
   // *** what is seen ***
 

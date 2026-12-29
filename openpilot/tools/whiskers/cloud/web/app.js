@@ -713,7 +713,7 @@ async function statusPage(alive) {
     if (!alive()) return;
     fill(room, facts([["Small videos", storage.small], ["Originals", storage.originals], ["HD copies", storage.copies], ["Logs", storage.logs], ["Recently deleted", storage.trash], ["Behind links", storage.shares], ["Of it kept", storage.kept]]
       .filter(([, n]) => n).map(([name, n]) => [name, bytes(n)])));
-    fill(doings, el("h2", {}, "Activity"), events.length ? el("ul", {class: "events"}, events.slice(0, 40).map((e) => el("li", {}, el("span", {}, happened(e)), el("small", {class: "muted"}, dated(e.at))))) :
+    fill(doings, el("h2", {}, "Activity"), events.length ? el("ul", {class: "events", tabindex: "0", "aria-label": "Activity"}, events.slice(0, 40).map((e) => el("li", {}, el("span", {}, happened(e)), el("small", {class: "muted"}, dated(e.at))))) :
       el("p", {class: "muted"}, "Nothing yet."));
     fill(health, well.problems.map((text) => el("div", {class: "bar"}, el("span", {}, text))));
     fill(bin, drives.length ? panel("Recently deleted", el("p", {class: "muted"}, "They go for good after a week, or when their room is needed."), el("div", {class: "rows"}, drives.map((d) => el("div", {class: "row"},
