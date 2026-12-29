@@ -13,6 +13,8 @@ Stopping behind cars: brakes earlier and lets up at the end. [All 22 jobs green]
 brakes with 3 m/s² from 1.6 s ahead (8 mph), one that brakes harder (23 mph) and a standing car at 55 mph (28 mph, was 32). Every file read back from the 3X equals the commit, the settings
 are as they were, updates held. `device.py rollback` brings `fb8da624c`.
 
+**Red: stop signs that the map doesn't have.** On 2026-12-29 the car rolled through two of them, at 3.7 and 3.5 mph, seen in the road video. The driving model slowed down by itself and drove on. This version does the same.
+
 **Red: narrow S-bends with a destination set.** On one drive of 2026-12-29 the car went over the center line there, by about 15 cm for 0.7 s, at 28 mph in a lane of about 2.9 m. Not solved, also in this
 version: hands on the wheel. [LANE-GUARD.md](LANE-GUARD.md)
 
@@ -22,7 +24,7 @@ version: hands on the wheel. [LANE-GUARD.md](LANE-GUARD.md)
 |---|---|
 | Commit | `fb8da624c` of `whiskerspilot-release`, opendbc `6f7e87a9`: all finished branches, their new settings off (radaraeb, routetwin, visionstops, guardgap), and worldsim, visualqa, cloudshare |
 | Read back from the 3X | Every file of the repository and its submodules equals the commit. Keep Right Without Lines on, updates held, the new settings off, every process runs, no alerts |
-| Rolled stop sign, fixed | One of the 12 stops on `f4595ebf1` rolled over the line at 4 mph. The gas pedal, pressed 765 m before, had waved the next mapped sign through at any distance, in every version since 2026-12-28. Now only the sign that the car slows down for, or one within 30 m |
+| Rolled stop sign on the map, fixed | One of the 12 stops on `f4595ebf1` rolled over the line at 4 mph. The gas pedal, pressed 765 m before, had waved the next mapped sign through at any distance, in every version since 2026-12-28. Now only the sign that the car slows down for, or one within 30 m |
 | Keep Right with a destination, fixed | In `f4595ebf1` it could swing the car up to 2.1 m to the right with a destination set, in simulation only. Now it acts only with the usual driving model, and by the pavement's end |
 | Keep Up Speed | Up to 0.7 instead of 0.4 m/s² where the car is much too slow |
 | CI | [52578220864](https://github.com/adventure-gpt/openpilot/actions/runs/52578220864): 21 green, one red: two tests shared their settings. The test is corrected and [green](https://github.com/adventure-gpt/openpilot/actions/runs/52580946449) |
