@@ -13,6 +13,8 @@ adds a little to the model's steering, by the road's edges as the model reports 
 from __future__ import annotations
 
 import math
+from bisect import bisect_left, bisect_right
+from itertools import accumulate, pairwise
 
 import numpy as np
 
@@ -21,6 +23,7 @@ from openpilot.cereal import log
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.whiskers import features
 from openpilot.whiskers.lane_guard import CAR
 
@@ -78,7 +81,46 @@ GIVE_WAY = 6.0              # seconds after that...
 BEND = 1.0                  # ...unless both edges have since turned out to go this many m to the left, and the path no farther: it was a curve, which the
 IN_A_BEND = 1.5             # path knew before the edges did. Then it is these seconds
 
-WITHIN = np.array((0.16, 0.5, 0.84))  # where an ordinary spread begins, its middle, and where it ends
+WITHIN = (0.16, 0.5, 0.84)  # where an ordinary spread begins, its middle, and where it ends
+
+
+def at(x: float, xs, ys) -> float:
+  """np.interp for one number, with its arithmetic. Much faster for lists as short as these."""
+  k = bisect_right(xs, x)
+  if k == 0:
+    return ys[0]
+  if k == len(xs) or xs[k - 1] == x:
+    return ys[k - 1]
+  return (ys[k] - ys[k - 1]) / (xs[k] - xs[k - 1]) * (x - xs[k - 1]) + ys[k - 1]
+
+
+T_GRID, X_GRID = (np.float32(grid).tolist() for grid in (ModelConstants.T_IDXS, ModelConstants.X_IDXS))  # as they come in a modelV2, in every one
+
+
+def spots(places, xs) -> list[tuple[int, float, float]]:
+  """For values at these places, from the model's lists of 33: at(place, xs, ys) is of(spot, ys), and that is most of the work done once."""
+  found = [bisect_right(xs, place) for place in places]
+  return [(k, xs[k] - xs[k - 1], place - xs[k - 1]) for place, k in zip(places, found, strict=True)]
+
+
+def of(spot: tuple[int, float, float], ys: list[float]) -> float:
+  k, step, off = spot
+  return (ys[k] - ys[k - 1]) / step * off + ys[k - 1]
+
+
+LATER, SOON, OUT_THERE = spots([AHEAD], T_GRID)[0], spots(TIMES, T_GRID), spots(LOOK, X_GRID)
+POINTS = KEEP * len(LOOK)
+FAR = 1 + (np.array(LOOK) / 15) ** 2
+GROUPS = np.arange(1, 2 * len(TIMES)) * POINTS  # where each place of each side begins, in one row of all
+
+
+class Picture:
+  """What this needs of a modelV2, as lists. Reading one from a message takes longer than anything done with it here, so each is read once."""
+
+  def __init__(self, model):
+    self.x, self.y, self.heading = list(model.position.x), list(model.position.y), list(model.orientation.z)
+    self.edges = [list(edge.y) for edge in model.roadEdges]
+    self.whole = len(self.edges) == 2 and all(len(values) == len(T_GRID) for values in (self.x, self.y, self.heading, *self.edges))
 
 
 class Edges:
@@ -88,45 +130,66 @@ class Edges:
     self.reset()
 
   def reset(self) -> None:
-    self.points = np.zeros((2, 0, 2))
-    self.weights = np.zeros((2, 0))
-    self.turn = 0
+    self.x = np.zeros((2, POINTS))          # left and right edge, m ahead of the car and m to its right
+    self.y = np.zeros((2, POINTS))
+    self.weights = np.zeros((2, POINTS))    # 0: no point
+    self.each = np.zeros(2 * len(TIMES) * POINTS)  # the same, once for each of the places that are looked at
+    self.counts = self.weights[:, None] > 0
+    self.turn = self.next = 0
+    self.empty = True
 
   def move(self, distance: float, angle: float) -> None:
-    if self.points.shape[1]:
-      c, s = math.cos(angle), math.sin(angle)
-      x, y = self.points[..., 0] - distance * math.cos(angle / 2), self.points[..., 1] - distance * math.sin(angle / 2)
-      self.points = np.stack((c * x + s * y, c * y - s * x), axis=-1)
+    if not self.empty:
+      c, s, x, y = math.cos(angle), math.sin(angle), self.x, self.y
+      x -= distance * math.cos(angle / 2)
+      y -= distance * math.sin(angle / 2)
+      aside = s * x
+      x *= c
+      x += s * y
+      y *= c
+      y -= aside
 
-  def add(self, model) -> None:
+  def add(self, picture: Picture, stds: list[float]) -> None:
     self.turn = (self.turn + 1) % EVERY
     if self.turn:
       return
-    n = len(LOOK) * (KEEP - 1)
-    new = np.stack([np.stack((LOOK, np.interp(LOOK, e.x, e.y)), axis=1) for e in model.roadEdges])
-    far = 1 + (np.array(LOOK) / 15) ** 2
-    weight = np.stack([(1 / (max(std, 0.25) ** 2 * far) if std < most else 0 * far) for std, most in zip(model.roadEdgeStds, EDGE_STD[::-1], strict=True)])
-    self.points = np.concatenate((self.points[:, -n:], new), axis=1)
-    self.weights = np.concatenate((self.weights[:, -n:], weight), axis=1)
+    new = slice(self.next, self.next + len(LOOK))
+    self.next = new.stop % POINTS
+    self.empty = False
+    self.x[:, new] = LOOK
+    for side, (std, most) in enumerate(zip(stds, EDGE_STD[::-1], strict=True)):  # left and right, as the model has them
+      std_ = max(std, 0.25)
+      self.y[side, new] = [of(spot, picture.edges[side]) for spot in OUT_THERE]
+      self.weights[side, new] = 1 / (std_ * std_ * FAR) if std < most else 0.0
+    self.counts = self.weights[:, None] > 0
+    self.each = np.repeat(self.weights, len(TIMES), axis=0).ravel()
 
-  def beside(self, side: int, x: np.ndarray, y: np.ndarray, heading: np.ndarray) -> list[tuple[float, float] | None]:
-    """For places on the road: (m from there to the edge, across the direction of driving, and how far the pictures disagree), or None without enough
-    of them."""
+  def beside(self, x: np.ndarray, y: np.ndarray, heading: np.ndarray) -> list[list[tuple[float, float] | None]]:
+    """For places on the road, to the left and to the right edge: (m from there to it, across the direction of driving, and how far the pictures disagree),
+    or None without enough of them."""
     c, s = np.cos(heading)[:, None], np.sin(heading)[:, None]
-    px, py = self.points[side, :, 0] - x[:, None], self.points[side, :, 1] - y[:, None]
-    near, across = (np.abs(c * px + s * py) < NEAR) & (self.weights[side] > 0), (c * py - s * px) * (1 if side else -1)
-    out: list[tuple[float, float] | None] = []
-    for here, distance in zip(near, across, strict=True):
-      i = here.nonzero()[0]
-      if len(i) < FEWEST:
-        out.append(None)
-        continue
-      distance = distance[i]
-      order = distance.argsort()
-      share = self.weights[side][i][order].cumsum()
-      low, middle, high = distance[order][share.searchsorted(share[-1] * WITHIN)]
-      out.append((float(middle), float(high - low) / 2))
-    return out
+    px, py = self.x[:, None] - x[:, None], self.y[:, None] - y[:, None]
+    along = c * px
+    along += s * py
+    near = np.flatnonzero((np.abs(along, out=along) < NEAR) & self.counts)
+    py *= c
+    px *= s
+    py -= px
+    begin = [0, *np.searchsorted(near, GROUPS).tolist(), len(near)]
+    distance = py.ravel()[near]
+    distance[:begin[len(TIMES)]] *= -1      # to the left
+    distance, weights = distance.tolist(), self.each[near].tolist()
+    middles = [self._middle(distance[a:b], weights[a:b]) for a, b in pairwise(begin)]
+    return [middles[:len(TIMES)], middles[len(TIMES):]]
+
+  @staticmethod
+  def _middle(distance: list[float], weights: list[float]) -> tuple[float, float] | None:
+    if len(distance) < FEWEST:
+      return None
+    points = sorted(zip(distance, weights, strict=True))
+    share = list(accumulate([w for _, w in points]))
+    low, middle, high = [points[bisect_left(share, share[-1] * part)][0] for part in WITHIN]
+    return middle, (high - low) / 2
 
 
 def median(values) -> float:
@@ -135,14 +198,14 @@ def median(values) -> float:
   return (values[n // 2] + values[(n - 1) // 2]) / 2
 
 
-def going_around(model) -> tuple[float, float]:
+def going_around(picture: Picture) -> tuple[float, float]:
   """How far the model's path goes from the right edge toward the left one, without cutting a curve, and how far the road bends to the left. Where only one
   of the edges comes or goes, it is the road that changes."""
-  path, (left, right) = model.position, model.roadEdges
-  x, y = np.interp(AHEAD, path.t, path.x), np.interp(AHEAD, path.t, path.y)
-  bend_right, bend_left = np.interp(x, right.x, right.y) - right.y[0], np.interp(x, left.x, left.y) - left.y[0]
+  left, right = picture.edges
+  x, y = of(LATER, picture.x), of(LATER, picture.y)
+  bend_right, bend_left = at(x, X_GRID, right) - right[0], at(x, X_GRID, left) - left[0]
   bend = max(-max(bend_right, bend_left), 0.0)
-  return float(min(bend_right, bend_left) - y - CUT * bend), float(bend)
+  return min(bend_right, bend_left) - y - CUT * bend, bend
 
 
 class KeepRight:
@@ -160,36 +223,35 @@ class KeepRight:
     self.around = 0.0                   # m that the model's path goes over to the left
     self.yielding = 0.0                 # seconds that this still gives way
 
-  def _road(self, model) -> list[tuple[float, float, float, float]]:
+  def _road(self, picture: Picture) -> list[tuple[float, float, float, float]]:
     """(m to the right edge, its spread, m to the left edge, its spread) for the places on the model's path where both are known."""
-    path = model.position
-    t = np.array(path.t)
-    places = tuple(np.interp(TIMES, t, v) for v in (path.x, path.y, model.orientation.z))
-    return [(*right, *left) for right, left in zip(self.edges.beside(1, *places), self.edges.beside(0, *places), strict=True) if right and left]
+    lefts, rights = self.edges.beside(*(np.array([of(spot, values) for spot in SOON]) for values in (picture.x, picture.y, picture.heading)))
+    return [(*right, *left) for right, left in zip(rights, lefts, strict=True) if right and left]
 
   def update(self, model, v_ego: float, curvature: float, hands_off: bool, to_the_left: bool = False) -> float:
     """With every new modelV2. curvature: what the car drives now. hands_off: WhiskersPilot steers, and nothing speaks against moving over.
     to_the_left: the driver steers that way. Returns the curvature to add to the model's."""
     self.wait = max(self.wait - DT_MDL, 0.0) if hands_off else max(self.wait, AFTER_LEFT if to_the_left else HANDS_OFF)
-    if len(model.laneLineProbs) != 4 or len(model.roadEdges) != 2 or len(model.position.x) < 2 or len(model.orientation.z) != len(model.position.x) or \
-       not all(math.isfinite(v) for v in (v_ego, curvature, model.action.desiredCurvature, *model.roadEdgeStds, *model.laneLineProbs)):
+    lines, stds, wanted = list(model.laneLineProbs), list(model.roadEdgeStds), model.action.desiredCurvature
+    if len(lines) != 4 or len(stds) != 2 or not all(map(math.isfinite, (v_ego, curvature, wanted, *stds, *lines))):
       self.reset()
       return 0.0
-    bare = min(max((NO_LINE[1] - max(model.laneLineProbs[1], model.laneLineProbs[2])) / (NO_LINE[1] - NO_LINE[0]), 0.0), 1.0)
+    bare = min(max((NO_LINE[1] - max(lines[1], lines[2])) / (NO_LINE[1] - NO_LINE[0]), 0.0), 1.0)
     if not bare and not self.unmarked and not self.accel:  # a road with lines: nearly all the time
-      if self.edges.points.shape[1]:
+      if not self.edges.empty:
         self.reset()
       return 0.0
-    around, bend = going_around(model)
+    picture = Picture(model)
+    around, bend = going_around(picture) if picture.whole else (math.nan, 0.0)
     if not (math.isfinite(around) and math.isfinite(bend)):
       self.reset()
       return 0.0
     self.edges.move(v_ego * DT_MDL, v_ego * curvature * DT_MDL)
-    self.edges.add(model)
+    self.edges.add(picture, stds)
     self.unmarked += min(max(bare - self.unmarked, -DT_MDL / UNMARKED_FALL), DT_MDL / UNMARKED_RISE)
 
     share, push = 0.0, 0.0
-    road = self._road(model) if self.unmarked > 0 and v_ego > SPEED[0] else []
+    road = self._road(picture) if self.unmarked > 0 and v_ego > SPEED[0] else []
     if road:
       rights, right_spreads, lefts, left_spreads = zip(*road, strict=True)
       width, step = median([right + left for right, left in zip(rights, lefts, strict=True)]), WIDEN * DT_MDL
@@ -201,16 +263,15 @@ class KeepRight:
       self.right = min(self.right + step, right)
       self.gap = min(max(ROOM_SHARE * (self.width / 2 - 2 * HALF_WIDTH), GAP[0]), GAP[1])
       self.room = room = right - HALF_WIDTH
-      path = model.position
-      bend_right = max(model.action.desiredCurvature, float(np.interp(AHEAD, path.t, model.orientation.z)) / max(v_ego * AHEAD, 1.0))
-      missing = max(room - self.gap, 0.0) * float(np.interp(bend_right, RIGHT_CURVE, (1, 0)))
+      bend_right = max(wanted, of(LATER, picture.heading) / max(v_ego * AHEAD, 1.0))
+      missing = max(room - self.gap, 0.0) * at(bend_right, RIGHT_CURVE, (1.0, 0.0))
       push = GAIN * min(max(missing + min(room - TOO_CLOSE, 0.0), -MOST_OFF), MOST_OFF)
-      share = float(np.interp(median(right_spreads), SPREAD[0], (1, 0)) * np.interp(median(left_spreads), SPREAD[1], (1, 0)) *
-                    np.interp(self.width, ROAD_WIDTH, (0, 1, 1, 0)))
+      share = at(median(right_spreads), SPREAD[0], (1.0, 0.0)) * at(median(left_spreads), SPREAD[1], (1.0, 0.0))
+      share *= at(self.width, ROAD_WIDTH, (0.0, 1.0, 1.0, 0.0))
     else:
       self.width = self.gap = self.room = 0.0
     self.share += min(max(share - self.share, -DT_MDL / FALL), DT_MDL / RISE)
-    use = self.share * self.unmarked * float(np.interp(v_ego, SPEED, (0, 1, 1, 0)) * np.interp(abs(model.action.desiredCurvature), CURVATURE, (1, 0)))
+    use = self.share * self.unmarked * (at(v_ego, SPEED, (0.0, 1.0, 1.0, 0.0)) * at(abs(wanted), CURVATURE, (1.0, 0.0)))
     self.around += (around - self.around) * DT_MDL / AROUND_LAG
     self.yielding = GIVE_WAY if self.around - OWN * self.accel > AROUND else max(self.yielding - DT_MDL, 0.0)
     if bend > BEND and around < 0:

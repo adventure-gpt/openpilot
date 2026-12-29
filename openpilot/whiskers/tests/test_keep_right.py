@@ -12,6 +12,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
+from openpilot.selfdrive.modeld.fill_model_msg import PublishState, fill_model_msg
 from openpilot.whiskers import keep_right
 from openpilot.whiskers.keep_right import AFTER_LEFT, GAIN, GIVE_WAY, HALF_WIDTH, IN_A_BEND, MAX_JERK, MOST_OFF, PARAM, KeepRight, KeepRightControl
 from openpilot.whiskers.lane_guard import LaneGuard
@@ -150,6 +151,29 @@ class TestKeepRight(unittest.TestCase):
           assert math.isfinite(keeper.update(model, V, 0.0, True)) and abs(keeper.accel) <= STRONGEST
       after(seconds=3.0, keeper=keeper)
       assert math.isfinite(keeper.accel)
+
+  def test_shortcuts(self):
+    """They give what np.interp gives, to the last bit: it is only slower."""
+    rng = np.random.default_rng(3)
+    for xs in (keep_right.T_GRID, keep_right.X_GRID, list(keep_right.SPEED)):
+      ys = rng.normal(0.0, 3.0, len(xs)).tolist()
+      places = [*rng.uniform(xs[0], xs[-1], 50).tolist(), *xs[:-1]]
+      for place, spot in zip(places, keep_right.spots(places, xs), strict=True):
+        assert keep_right.at(place, xs, ys) == keep_right.of(spot, ys) == np.interp(place, xs, ys)
+      for beyond in (xs[0] - 1.0, xs[-1], xs[-1] + 1.0):
+        assert keep_right.at(beyond, xs, ys) == np.interp(beyond, xs, ys)
+
+  def test_grids_are_the_models(self):
+    """The times and distances of a modelV2 aren't read from it."""
+    shapes = {'plan': (33, 15), 'plan_stds': (33, 15), 'lane_lines': (4, 33, 2), 'lane_lines_stds': (4, 33, 2), 'lane_lines_prob': (8,),
+              'road_edges': (2, 33, 2), 'road_edges_stds': (2, 33, 2), 'lead': (3, 6, 4), 'lead_stds': (3, 6, 4), 'lead_prob': (3,), 'desire_state': (8,),
+              'desire_pred': (4, 8), 'meta': (55,)}
+    message = messaging.new_message('modelV2')
+    fill_model_msg(message, {name: np.zeros((1, *shape), np.float32) for name, shape in shapes.items()}, log.ModelDataV2.Action.new_message(),
+                   PublishState(), 1, 1, 1, 0.0, 0, 0.0, True)
+    model = message.modelV2.as_reader()
+    assert list(model.position.t) == list(model.orientation.t) == keep_right.T_GRID
+    assert [list(edge.x) for edge in model.roadEdges] == [keep_right.X_GRID] * 2
 
   def drive(self, seen=1.0, spring=0.15, delay=0.39, lag=0.12, width=7.0, room=1.7, seconds=40.0, edge_wrong=0.0) -> np.ndarray:
     """The car on a straight road, with a driving model that goes back to its own place in the road with `spring` m/s^2 for each meter, and that sees only
