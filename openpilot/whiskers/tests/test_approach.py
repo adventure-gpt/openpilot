@@ -343,6 +343,16 @@ class TestMap(unittest.TestCase):
       assert least is not None and abs(least - w.a_model) < 1e-6
     assert Approach(Settings(calm=False), DT_MDL).calm(far) is None
 
+  def test_a_light_request_without_a_reason_holds_the_speed(self):
+    """On the first drives the model asked for 0.1 m/s^2 less than nothing for minutes, and the car got slower and slower."""
+    known = world(15.0, a_model=-0.15, reach=1000.0)
+    x, speeds = plan_to_stop(15.0, 150.0)
+    for w, least in ((known, 0.0), (replace(known, a_model=0.1), None), (replace(known, reach=0.0), None), (replace(known, reach=120.0), None),
+                     (replace(known, leads=((60.0, 14.0),)), None), (replace(known, hint=0.4), None), (replace(known, busy=True), None),
+                     (replace(known, turn=100.0), None), (replace(known, lines=(Line(150.0),)), None), (replace(known, lines=(Line(150.0, "signal"),)), None),
+                     (replace(known, bends=(Bend(60.0, 120.0, 40.0),)), None), (replace(known, v=7.0), None), (replace(known, x=x, speeds=speeds), None)):
+      assert Approach(Settings(), DT_MDL).calm(w) == least, w
+
   def test_bends_as_they_are(self):
     """2.5 m/s^2 by the map's radius and 1.6 by the model's is a bend of 2.0. The map alone never brakes, and the model alone needs a clear one."""
     v = 16.0

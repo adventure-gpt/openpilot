@@ -114,6 +114,7 @@ CALM_LIFT = -0.2         # m/s^2
 CALM_FOR = (1.5, 2.5)    # s, from the first to the second the model gets its way
 CALM_MODEL = (-1.0, -0.7)  # m/s^2, and at once where it asks for more than this
 CALM_NEED = (1.1, 1.5)   # m/s^2, or where what it sees is so near that it takes this much
+CALM_HOLD = 0.6          # m/s^2: up to CALM_LIFT the car holds its speed, unless the plan takes this much
 CALM_SPEED = 8.0         # m/s, below it the model is never questioned
 
 # down to a lower set speed, or back to it after the gas pedal. The planner takes 0.5 m/s^2 for any 1 mph, of which the car made 0.8 and went below the speed
@@ -456,10 +457,15 @@ class Approach:
   def calm(self, w: World) -> float | None:
     """The least that the model may ask for while it brakes lightly for nothing that anything else knows of, or None"""
     need, where, planned = self._planned(w)
-    if (not self.on.calm or w.a_model > CALM_LIFT or w.v < CALM_SPEED or where > w.reach or self.stop_at is not None or self.holding
+    if (not self.on.calm or w.a_model >= 0.0 or w.v < CALM_SPEED or where > w.reach or self.stop_at is not None or self.holding
         or self._explained(w, where, planned) or float(self._curve_speeds(w).min()) < w.v + CURVE_MARGIN):
       self.questioned = max(self.questioned - self.dt, 0.0)
       return None
+    if w.a_model > CALM_LIFT:
+      # a little less than nothing, for as long as it likes: that is how the car got 6 mph slower on an open road. It holds its speed
+      self.questioned = max(self.questioned - self.dt, 0.0)
+      clear = w.reach > FLOOR_REACH * w.v and w.turn > FLOOR_TURN and self.out is None and self._from_here(w) > w.v
+      return 0.0 if clear and need < CALM_HOLD else None
     self.questioned = min(self.questioned + self.dt, CALM_FOR[1])
     meant = max(np.interp(self.questioned, CALM_FOR, (0.0, 1.0)), np.interp(w.a_model, CALM_MODEL, (1.0, 0.0)), np.interp(need, CALM_NEED, (0.0, 1.0)))
     return float(CALM_LIFT + meant * (w.a_model - CALM_LIFT))
