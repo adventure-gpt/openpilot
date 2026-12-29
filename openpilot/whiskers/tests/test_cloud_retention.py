@@ -205,7 +205,7 @@ class Retention(Cloud):
     with (self.store.root / "events.jsonl").open("a") as f:
       f.write('{"cut o')
     self.store.remove(A, "deleted")
-    self.assertEqual([e["kind"] for e in self.store.events()], ["kept", "arrived"] if len(self.store.events()) == 2 else ["deleted", "kept", "arrived"])
+    self.assertEqual([e["kind"] for e in self.store.events()], ["deleted", "kept", "arrived"])
 
 
 class OnThePc(Cloud):

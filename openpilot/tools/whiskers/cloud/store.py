@@ -274,8 +274,12 @@ class Store:
     path = self.root / "events.jsonl"
     with self.lock:
       try:
-        with open(path, "a", encoding="utf-8") as f:
-          f.write(line + "\n")
+        with open(path, "ab+") as f:
+          if f.tell():
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":  # a power cut in the middle of the last one
+              f.write(b"\n")
+          f.write(line.encode() + b"\n")
         if path.stat().st_size > 300 * EVENTS_KEPT:
           lines = path.read_text(encoding="utf-8").splitlines(keepends=True)[-EVENTS_KEPT // 2:]
           new = path.with_suffix(".new")
