@@ -157,7 +157,7 @@ and 2 worse. Both that got worse are stops: one stood 39 m too early, the other 
 **What it has already found:** Stay Between the Lines keeps the car from going around parked cars and cyclists. 126 runs with the setting on and off led to a proposal
 on the branch `whiskerspilot-guardgap`, in its `LANE-GUARD.md`.
 
-**A second sensor would prevent every crash with a car that is left.** The same 29 scenes on `whiskerspilot-release-trial` (`00e51290c`) with a sensor that reports the cars ahead exactly:
+**A second sensor would prevent the crashes with cars that are left in the built-in scenes.** The same 29 on `whiskerspilot-release-trial` (`00e51290c`) with a sensor that reports the cars ahead exactly:
 
 | | Without | Sees 40 m | 60 m | 80 m and more |
 |---|---|---|---|---|
@@ -168,8 +168,8 @@ on the branch `whiskerspilot-guardgap`, in its `LANE-GUARD.md`.
 
 That is what keeping the car's radar on would be worth (`AEB.md`), and for a car ahead that brakes, 40 m would do: the car's own camera may reach that without any hardware (the setting
 Follow Cars with the Car's Own Camera). The person who crosses and the narrow passes stay as they are. This sensor is ideal: exact, without
-delay, sees through other cars and never reports a bridge. A real one is worse. With it, Trust a Car Two Sensors See changed no verdict in these scenes, because the driving model was sure enough
-of every car; it left 1.2 m more room behind the car that brakes hard.
+delay, sees through other cars and never reports a bridge. A real one is worse. With it, Trust a Car Two Sensors See changed no verdict in these scenes. It left 1.2 m more room behind the
+car that brakes hard.
 
 **The sign camera of `whiskerspilot-visionstops` (`f659f87aa`) stops by itself, but late.** Set to all signs and lights, on a generated road:
 
