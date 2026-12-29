@@ -13,12 +13,13 @@ class TestLeadScenarios(unittest.TestCase):
     assert not (r.collided and avoidable(s, CP)), f"avoidable collision at {r.impact_mph:.0f} mph"
 
   def test_camera_only(self):
-    """A Sonata whose radar doesn't report objects. The camera's errors cost distance, and a stopped car seen in good time is still no problem"""
+    """A Sonata whose radar doesn't report objects. The camera's errors cost distance, and a stopped car seen in good time is still no problem.
+    Where they cost next to nothing, More Room Behind Cars can end up a little farther away: it checks the camera's speed against the distance."""
     for s in [s for s in scenarios() if s.name.startswith(("stopped car ahead", "slow car ahead", "cut-in", "creeping"))]:
       for strong in (False, True):
         r = simulate(s, sonata(strong), points=False)
         assert not r.collided, (s.name, strong)
-        assert r.min_gap < simulate(s, sonata(strong)).min_gap, s.name
+        assert r.min_gap < simulate(s, sonata(strong)).min_gap + 0.25, s.name
 
   def test_stopped_leads_are_really_exercised(self):
     """Most scenarios must be avoidable, or the test above would pass by excusing everything."""

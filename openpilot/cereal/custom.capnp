@@ -242,11 +242,21 @@ struct WhiskersMapInfo @0xcb9fd56c7057593a {
   onRoute @5 :Bool;              # distances are along the active route
   roadName @6 :Text;
   source @7 :Text;               # the map file, for the log
+  reach @8 :Float32;             # m of road ahead that this is about. No curve within it means straight, beyond it the map doesn't say
 
   struct Stop {
     distance @0 :Float32;        # m to where the car has to stand, negative once it is past
     kind @1 :Kind;
     facesUs @2 :Bool;            # the map says that it is for our direction. If false, it may be for the crossing road
+    basis @3 :Basis;
+    roadEnds @4 :Bool;           # with an expected one: the road ends there, at another one, so the car has to turn off and slow down in any case
+  }
+
+  enum Basis {
+    mapped @0;                   # in OpenStreetMap
+    published @1;                # in a state's or a city's own list
+    expected @2;                 # nobody has seen one, but where roads meet like this there usually is. facesUs is false
+    learned @3;                  # the car has stopped there before
   }
 
   struct Curve {
@@ -273,6 +283,20 @@ struct WhiskersSpeedPlan @0xc2243c65e0340384 {
   mapCurve @3 :Wish;
   earlySlowdown @4 :Wish;
   unansweredStop @5 :Wish;
+  approach @6 :Approach;
+
+  struct Approach {              # whiskers/approach.py: one rule for stops, curves and cars ahead
+    reason @0 :Text;             # what decides now: even, curve, lead, stop or nothing
+    holding @1 :Bool;            # standing after a stop, until the driver presses the gas
+    stopping @2 :Bool;           # a complete stop is being made...
+    stopDistance @3 :Float32;    # ...in this many m
+    even @4 :Float32;            # m/s^2 of braking that each part asks for, 0 for none
+    curve @5 :Float32;
+    lead @6 :Float32;
+    stop @7 :Float32;
+    curveSpeed @8 :Float32;      # m/s, the lowest that the bends in the model's plan allow
+    push @9 :Float32;            # m/s^2 of Keep Up Speed, 0 while it is off
+  }
 
   struct Wish {
     active @0 :Bool;

@@ -50,6 +50,19 @@ class Feature:
 
 FEATURES: tuple[Feature, ...] = (
   # *** Driving ***
+  Feature("WhiskersFullStop", Place.DRIVING, tr_noop("Complete Stop, Then Wait for You"), tr_noop(
+    "When WhiskersPilot plans to stop and no car ahead is the reason, it stops completely and stays until you press the gas, also when a light turns " +
+    "green. Behind other cars it goes on by itself. It can miss a stop sign or a light: be ready to brake."), default=True, next_drive=True),
+  Feature("WhiskersEarlyBraking", Place.DRIVING, tr_noop("Brake Earlier and Evenly"), tr_noop(
+    "Starts to slow down as soon as the driving model plans to, at an even pace, instead of late and hard."), default=True, next_drive=True),
+  Feature("WhiskersCurveSpeed", Place.DRIVING, tr_noop("Slow Down for Curves"), tr_noop(
+    "Slows down gently before curves that the camera sees, with or without a route."), default=True, next_drive=True),
+  Feature("WhiskersLeadRoom", Place.DRIVING, tr_noop("More Room Behind Cars"), tr_noop(
+    "Keeps about a third of a second more to the car ahead in every personality, and starts to slow down earlier for a slower or stopped one."),
+    default=True, next_drive=True),
+  Feature("WhiskersKeepSpeed", Place.DRIVING, tr_noop("Keep Up Speed"), tr_noop(
+    "On clear road, speeds up gently toward your set speed when the driving model is content with less. Not with a car, stop, curve or turn ahead. " +
+    "The model may be slow for a reason that this doesn't know: watch the road."), next_drive=True),
   Feature("WhiskersMapCurves", Place.DRIVING, tr_noop("Slow Down for Curves on the Map"), tr_noop(
     "Starts to slow down for ramps and sharp curves on your route before the camera can see them. It only acts when the map and the camera agree " +
     "that the road bends, and it never speeds up."), next_drive=True),
@@ -158,6 +171,16 @@ FEATURES: tuple[Feature, ...] = (
     "state's public feed.")),
   Feature("WhiskersUsualRoutes", Place.NAVIGATION, tr_noop("Prefer Roads You Really Take"), tr_noop(
     "Uses your own recorded way to a place you often drive to, instead of the router's. The routes stay on your devices.")),
+  Feature("WhiskersBypassLanes", Place.NAVIGATION, tr_noop("Use Bypass Lanes at Intersections"), tr_noop(
+    "Where a short road cuts the corner next to an intersection, the route takes it instead of going through the middle. Routers sometimes leave these " +
+    "out. It needs a map details file, and the router has to agree that the way is no longer."), default=True),
+  Feature("WhiskersLiveTraffic", Place.NAVIGATION, tr_noop("Live Traffic"), tr_noop(
+    "Asks Mapbox every few minutes how long the rest of the way takes in today's traffic, which sends it your position. Reroute also takes a way that " +
+    "saves at least 3 minutes and a tenth of the time, never close to a turn and never instead of a way you chose. It needs a Mapbox token."),
+    default="time", choices=(("off", tr_noop("Off")), ("time", tr_noop("On")), ("reroute", tr_noop("Reroute")))),
+  Feature("WhiskersMapboxMap", Place.NAVIGATION, tr_noop("Mapbox's Map Where Yours Ends"), tr_noop(
+    "Past the edge of the offline map, or without one, the map comes from Mapbox while there is a connection. It needs a Mapbox token, and Route " +
+    "Provider on Auto or Mapbox. It tells Mapbox which part of the map you see."), default=True),
   Feature("WhiskersOfflineSearch", Place.NAVIGATION, tr_noop("Search Without a Connection"), tr_noop(
     "Finds addresses in the map details file on this device when there is no connection or the online search finds nothing. It only knows the " +
     "houses that OpenStreetMap has. Without such a file it does nothing."), default=True),

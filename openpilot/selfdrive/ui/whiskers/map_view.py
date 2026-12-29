@@ -19,6 +19,7 @@ import raylib_nb as rl
 from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.renderer import EARTH_CIRCUMFERENCE, MAJOR, MEDIUM, MINOR, STREET, TRACK, MapRenderer, mercator
+from openpilot.selfdrive.navigation.tile_sources import failed_tiles
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.whiskers import theme
 
@@ -77,6 +78,7 @@ class TileLoader:
     self._lock = threading.Condition()
     self._tiles: OrderedDict[tuple[int, int], tuple | None] = OrderedDict()
     self._wanted: list[tuple[int, int]] = []
+    self._later: dict[tuple[int, int], float] = {}  # tiles past the edge of the offline map that couldn't be fetched, and when to try again
     self._stopped = False
     self._thread: threading.Thread | None = None
     self.zoom = 15
@@ -95,7 +97,8 @@ class TileLoader:
           self._tiles.move_to_end(tile)
           if self._tiles[tile] is not None:
             loaded.append(self._tiles[tile])
-      self._wanted = [tile for tile in tiles if tile not in self._tiles]
+      now = time.monotonic()
+      self._wanted = [tile for tile in tiles if tile not in self._tiles and self._later.get(tile, 0.0) <= now]
       if self._wanted:
         self._lock.notify()
       return loaded
@@ -116,6 +119,10 @@ class TileLoader:
           self.zoom = renderer.zoom
         roads = renderer._load_roads(*tile)
         self.error = ''
+        if roads is None and (renderer.zoom, *tile) in failed_tiles(renderer.archive):
+          with self._lock:
+            self._later = {t: at for t, at in self._later.items() if at > time.monotonic()} | {tile: time.monotonic() + RETRY_SECONDS}
+          continue
       except Exception as e:
         cloudlog.exception("map view: failed to load a tile")
         self.error = str(e)[:120]

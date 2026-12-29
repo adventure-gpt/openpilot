@@ -21,6 +21,7 @@ From the WhiskersPilot environment (`source .venv/bin/activate`):
 | Upstream regression | `python openpilot/selfdrive/test/process_replay/test_processes.py` | Every control process on 16 recorded cars, including a Sonata, against upstream's own output |
 | Stopped and slow cars | `python openpilot/tools/whiskers/lead_scenarios.py` | Whether the planner avoids everything that braking can avoid, with the usual limit and with Stronger Emergency Braking, and with and without the radar's object reports |
 | Stopped-car scorecard | `lead_scenarios.py --scorecard --compare` | The same 32 tests at Euro NCAP and IIHS speeds every time, and what changed since the committed `scorecard.json`. After a wanted change, add `--save-reference`. See [RADAR.md](RADAR.md) |
+| Stops, curves and cars ahead | `approach_check.py <a drive's rlog files>` | What the rule of [APPROACH.md](APPROACH.md) asks for on a recorded drive, false alarms, and stops it didn't see |
 | panda's safety code | `bash opendbc_repo/opendbc/safety/tests/test.sh` | Every car's limits, with 100% of the lines and branches covered. Run it after any change in `opendbc_repo` |
 | Navigation, end to end | `python openpilot/tools/whiskers/nav_sim.py ...` | A trip through the real navd, mapsd and screen |
 | Model switching | `python openpilot/tools/whiskers/switch_check.py` | Switches only while disengaged |
@@ -31,7 +32,8 @@ From the WhiskersPilot environment (`source .venv/bin/activate`):
 | Install | `openpilot/tools/whiskers/install_rehearsal.sh /tmp/rehearsal` | The device's own install steps against GitHub, then a clean build |
 
 `sim_drive.py` drives a simulated Sonata: real Hyundai CAN messages, with panda's real safety code between WhiskersPilot and the car. A run
-fails if panda blocks anything or sees two senders. `--honda` is upstream's simulated Civic, without panda.
+fails if panda blocks anything or sees two senders, or if the car waits for the gas after a stop behind another car. `approach_s` is how long
+[APPROACH.md](APPROACH.md)'s rule slowed it down for each reason. `--honda` is upstream's simulated Civic, without panda.
 
 In process replay the startup alert's text and driver monitoring are the only expected differences; `replay_check.py` fails on any other. Run it with `WHISKERS_DM=1` to include
 dmonitoringd, whose upstream logic is unchanged when DM is turned back on.

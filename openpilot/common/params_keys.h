@@ -175,6 +175,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // *** the settings in whiskers/features.py, with the same defaults ***
     {"WhiskersMapCurves", {PERSISTENT, BOOL, "0"}},
     {"WhiskersEarlySlowdown", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersFullStop", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersEarlyBraking", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersCurveSpeed", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersLeadRoom", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersKeepSpeed", {PERSISTENT, BOOL, "0"}},
     {"WhiskersSmoothStops", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLearnedSteering", {PERSISTENT, BOOL, "1"}},
     {"WhiskersUnansweredStop", {PERSISTENT, BOOL, "0"}},
@@ -209,6 +214,9 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersTailnetPage", {PERSISTENT, BOOL, "0"}},
     {"WhiskersRoadConditions", {PERSISTENT, BOOL, "0"}},
     {"WhiskersUsualRoutes", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersBypassLanes", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersLiveTraffic", {PERSISTENT, STRING, "time"}},  // off | time | reroute
+    {"WhiskersMapboxMap", {PERSISTENT, BOOL, "1"}},
     {"WhiskersOfflineSearch", {PERSISTENT, BOOL, "1"}},
     {"WhiskersFastGps", {PERSISTENT, BOOL, "0"}},
     {"WhiskersVoiceCommands", {PERSISTENT, BOOL, "0"}},
@@ -248,10 +256,10 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"NavGeocoder", {PERSISTENT, STRING, "auto"}},  // auto | mapbox | photon | nominatim
     {"NavLastPosition", {PERSISTENT | DONT_LOG, JSON}},
     {"NavRecents", {PERSISTENT | DONT_LOG, JSON}},
-    {"NavRoutingProvider", {PERSISTENT, STRING, "auto"}},  // auto | mapbox | valhalla
+    {"NavRoutingProvider", {PERSISTENT, STRING, "auto"}},  // auto | mapbox | valhalla | offline
     {"NavStatus", {CLEAR_ON_MANAGER_START, JSON}},
     {"NavTilesPath", {PERSISTENT, STRING}},
-    {"NavTilesSource", {PERSISTENT, STRING, "auto"}},  // auto | local | http
+    {"NavTilesSource", {PERSISTENT, STRING, "auto"}},  // auto | local | http | mapbox
     {"NavTilesUrl", {PERSISTENT | DONT_LOG, STRING}},  // may have a key in it
     {"NavValhallaUrl", {PERSISTENT, STRING, "https://valhalla1.openstreetmap.de"}},
     {"NavWebEnabled", {PERSISTENT, BOOL, "1"}},

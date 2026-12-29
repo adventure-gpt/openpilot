@@ -1,51 +1,73 @@
-"""Where mapsd (and the 3X map view) get Protomaps PMTiles from (WhiskersPilot).
+"""Where mapsd (and the 3X map view) get map tiles from (WhiskersPilot).
 
-NavTilesSource = auto | local | http
+NavTilesSource = auto | local | http | mapbox
 
 * local: a PMTiles file on the device. NavTilesPath, else the newest *.pmtiles in the navigation media folder
          (/data/media/0/navigation on the device, ~/.comma/navigation on PC). Fully offline. Make one with
          `openpilot/tools/whiskers/maps.py extract` (a region of the Protomaps planet build).
 * http:  NavTilesUrl, any HTTP(S) server that serves byte ranges (Caddy/nginx/S3/R2...). Cached on disk.
+* mapbox: Mapbox's own tiles, with the token that routes and search use. See mapbox_tiles.py.
 
-auto tries local, then http (if a URL is set). Upstream's source, comma's hosted basemap, is not used: see
+auto takes local, or http if there is none and a URL is set, and Mapbox for the places that this map doesn't cover, if there is a token and the
+WhiskersMapboxMap setting is on. So at home
+nothing is downloaded, and past the edge of the offline map the picture goes on. Upstream's source, comma's hosted basemap, is not used: see
 policy.comma_servers_allowed().
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from openpilot.common.hardware import PC
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
-from openpilot.selfdrive.navigation.pmtiles import PMTiles
-from openpilot.selfdrive.navigation.providers import param_str
+from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.navigation.mapbox_tiles import MapboxTiles, TileOnItsWay
+from openpilot.selfdrive.navigation.pmtiles import LocalTiles, PMTiles
+from openpilot.selfdrive.navigation.providers import mapbox_token, param_str
+from openpilot.whiskers import features
 
 
 def media_dir() -> Path:
   return Path(Paths.comma_home()) / 'navigation' if PC else Path('/data/media/0/navigation')
 
 
-class LocalTiles:
-  """A PMTiles archive on disk, as a byte-range source."""
+class Beyond:
+  """A map, and another one for the places that the first doesn't cover. The other one failing is never an error of the first."""
 
-  def __init__(self, path: str | os.PathLike):
-    self.path = Path(path)
-    self.file = open(self.path, 'rb')
-    self.size = os.fstat(self.file.fileno()).st_size
+  def __init__(self, first, other):
+    self.first, self.other = first, other
+    self.min_zoom, self.max_zoom = first.min_zoom, first.max_zoom
+    self.failed: set[tuple[int, int, int]] = set()  # tiles that are None because of an error, not because there is nothing
 
-  def read(self, offset: int, length: int) -> bytes:
-    self.file.seek(offset)
-    data = self.file.read(length)
-    if len(data) != length:
-      raise OSError(f'Truncated read from {self.path}')
-    return data
+  def get(self, z: int, x: int, y: int) -> bytes | None:
+    tile = self.first.get(z, x, y)
+    if tile is not None:
+      return tile
+    try:
+      tile = self.other.get(z, x, y)
+    except TileOnItsWay:
+      raise
+    except OSError as e:
+      if not self.failed:
+        cloudlog.warning(f"beyond the first map: {e}")
+      self.failed.add((z, x, y))
+      return None
+    self.failed.discard((z, x, y))
+    return tile
 
-  def prefetch(self, ranges) -> None:
-    pass  # everything is local
+  def prefetch(self, tiles) -> None:
+    tiles = list(tiles)
+    self.first.prefetch(tiles)
+    if missing := [t for t in tiles if self.first.locate(*t) is None]:
+      self.other.prefetch(missing)
 
   def close(self) -> None:
-    self.file.close()
+    self.first.close()
+    self.other.close()
+
+
+def failed_tiles(archive) -> set[tuple[int, int, int]]:
+  return getattr(archive, "failed", set())
 
 
 def local_archive(params: Params) -> Path | None:
@@ -61,31 +83,47 @@ def local_archive(params: Params) -> Path | None:
   return archives[0] if archives else None
 
 
-def candidates(params: Params) -> list[tuple[str, object]]:
+def may_ask_mapbox(params: Params) -> bool:
+  """Not when the route provider was chosen so that Mapbox isn't told about the trip: the tiles would say where it goes."""
+  return features.on(params, "WhiskersMapboxMap") and param_str(params, "NavRoutingProvider").lower() in ("", "auto", "mapbox")
+
+
+def candidates(params: Params, wait: bool = True) -> list[tuple[str, object]]:
   """(description, factory) of the tile sources to try, in order."""
   choice = param_str(params, "NavTilesSource").lower()
   url = param_str(params, "NavTilesUrl")
   out: list[tuple[str, object]] = []
-  if choice != "http":
+  if choice not in ("http", "mapbox"):
     path = local_archive(params)
     if path is not None:
-      out.append((f"local:{path}", lambda p=path: LocalTiles(p)))
-  if choice != "local" and url:
+      out.append((f"local:{path}", lambda p=path: PMTiles(LocalTiles(p))))
+  if choice not in ("local", "mapbox") and url:
     def http(u=url):
       from openpilot.selfdrive.navigation.tiles import RemoteTiles
-      return RemoteTiles(u)
+      return PMTiles(RemoteTiles(u))
     out.append((f"http:{url}", http))
+  if (choice == "mapbox" or (choice in ("", "auto") and may_ask_mapbox(params))) and (token := mapbox_token(params)):
+    out.append(("mapbox", lambda t=token: MapboxTiles(t, wait)))
   return out
 
 
-def open_tiles(params: Params | None = None) -> tuple[PMTiles, str]:
-  """The first tile source that opens, as a PMTiles archive, and its description."""
+def open_tiles(params: Params | None = None, osm_only: bool = False, wait: bool = True) -> tuple:
+  """The first tile source that opens, and its description. With osm_only never Mapbox's, not even beyond the edge of the first. Without wait,
+  a tile that Mapbox has yet to send raises TileOnItsWay."""
   params = params if params is not None else Params()
   errors = []
-  for name, factory in candidates(params):
+  sources = [(name, factory) for name, factory in candidates(params, wait) if name != "mapbox" or not osm_only]
+  for name, factory in sources:
     try:
-      return PMTiles(factory()), name
+      archive = factory()
     except Exception as e:
       errors.append(f"{name}: {type(e).__name__}: {e}"[:160])
+      continue
+    if name != "mapbox" and sources[-1][0] == "mapbox":
+      try:
+        return Beyond(archive, sources[-1][1]()), f"{name} + mapbox"
+      except Exception as e:
+        cloudlog.error(f"no Mapbox tiles beyond the first map ({type(e).__name__})")
+    return archive, name
   raise OSError("no map tile source available" + (f" ({'; '.join(errors)})" if errors else
-                                                   " (no .pmtiles file, no NavTilesUrl)"))
+                                                   " (no .pmtiles file, no NavTilesUrl, no Mapbox token)"))

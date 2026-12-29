@@ -5,6 +5,7 @@ down the frame, pure white roads whose casings are part of the stroke, bridges c
 them, a grey route and a white ego arrow.
 """
 import math
+from collections.abc import KeysView
 from functools import lru_cache
 
 import numpy as np
@@ -171,11 +172,11 @@ class MapRenderer:
     high = np.floor((origin + radius) * count).astype(int)
     return [(x % count, y) for y in range(low[1], high[1] + 1) for x in range(low[0], high[0] + 1) if 0 <= y < count]
 
-  def route_tiles(self, route: np.ndarray) -> set[tuple[int, int]]:
-    """Every tile the view can show while the pose is snapped onto the route, sampled every 100 m."""
+  def route_tiles(self, route: np.ndarray) -> KeysView[tuple[int, int]]:
+    """Every tile the view can show while the pose is snapped onto the route, sampled every 100 m. WhiskersPilot: in the order they come."""
     distance = cumulative_distance(route)
     samples = np.column_stack([np.interp(np.arange(0, distance[-1], 100), distance, route[:, axis]) for axis in (0, 1)])
-    return {tile for lon, lat in np.vstack((samples, route)).tolist() for tile in self.view_tiles(lon, lat)}
+    return dict.fromkeys(tile for lon, lat in np.vstack((samples, route)).tolist() for tile in self.view_tiles(lon, lat)).keys()
 
   def prefetch(self, route: np.ndarray):
     self.archive.prefetch((self.zoom, x, y) for x, y in self.route_tiles(route))

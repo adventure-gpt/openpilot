@@ -1,8 +1,10 @@
 """PMTiles v3 reader for the gzip-compressed Protomaps MVT basemap, over any byte-range source."""
 import gzip
+import os
 import struct
 from bisect import bisect_right
 from functools import lru_cache
+from pathlib import Path
 
 HEADER_LENGTH = 127
 
@@ -63,6 +65,28 @@ def decode_directory(data: bytes) -> tuple[list[int], list[tuple[int, int, int]]
   if offset != len(data):
     raise ValueError("Trailing directory data")
   return ids, list(zip(runs, lengths, offsets, strict=True))
+
+
+class LocalTiles:
+  """WhiskersPilot: a PMTiles archive on disk, as a byte-range source."""
+
+  def __init__(self, path: str | os.PathLike):
+    self.path = Path(path)
+    self.file = open(self.path, 'rb')
+    self.size = os.fstat(self.file.fileno()).st_size
+
+  def read(self, offset: int, length: int) -> bytes:
+    self.file.seek(offset)
+    data = self.file.read(length)
+    if len(data) != length:
+      raise OSError(f'Truncated read from {self.path}')
+    return data
+
+  def prefetch(self, ranges) -> None:
+    pass  # everything is local
+
+  def close(self) -> None:
+    self.file.close()
 
 
 class PMTiles:
