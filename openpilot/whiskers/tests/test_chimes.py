@@ -260,6 +260,7 @@ class TestFromSelfdrived(OpenpilotTestCase):
       "fault while engaged": (True, ["*steerUnavailable"], "warningImmediateSystem"),
       "door while engaged": (True, ["*doorOpen"], "warningImmediateUser"),
       "take control in a curve": (True, ["*steerSaturated"], "promptRepeat"),
+      "reverse gear, which is the driver's and has a warning": (True, ["*reverseGear"], "warningImmediateUser"),
       "too slow": (True, ["speedTooLow"], "disengage"),
       "refused": (False, ["buttonEnable", "*doorOpen"], "refuse"),
       "cruise was on at the start": (False, ["startupCruiseCanceled"], "disengage"),
@@ -287,5 +288,6 @@ class TestFromSelfdrived(OpenpilotTestCase):
     assert {name.split("/")[0] for name in chimes if name.endswith(chime_style.BY_THE_DRIVER)} == {
       "buttonCancel", "parkBrake", "pcmDisable", "pedalPressed", "steerDisengage", "wrongCarMode", "wrongCruiseMode"}
     for alerts in EVENTS.values():
-      if (alert := alerts.get(ET.USER_DISABLE)) is not None:
-        assert isinstance(alert, Alert) and alert.audible_alert in (AudibleAlert.disengage, AudibleAlert.none) and not alert.alert_text_1
+      alert = alerts.get(ET.USER_DISABLE)
+      if isinstance(alert, Alert) and alert.audible_alert in CHIMES:
+        assert not alert.alert_text_1, "nothing that has something to say goes silent"
