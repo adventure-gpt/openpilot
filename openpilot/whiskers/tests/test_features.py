@@ -38,7 +38,8 @@ class TestList(OpenpilotTestCase):
     assert OFF <= {feature.param for feature in FEATURES if not feature.default}, "something that isn't tried is on by default"
     gentler = {"WhiskersSmoothStops", "WhiskersLongFollow", "WhiskersLearnedSteering", "WhiskersSteerLimitSlowdown",
                "WhiskersFullStop", "WhiskersEarlyBraking", "WhiskersCurveSpeed", "WhiskersLeadRoom"}  # the operator's choice, first drives
-    assert {feature.param for feature in features.of(Place.DRIVING) if feature.default} == gentler, "what drives differently is off until it was tried"
+    assert {feature.param for feature in features.of(Place.DRIVING) if feature.default} == gentler | {"WhiskersLaneGuard"}, \
+           "what drives differently is off until it was tried"  # the lane guard is what the operator asked for after them
 
   def test_complete(self):
     assert len({feature.param for feature in FEATURES}) == len(FEATURES) == sum(len(features.of(place)) for place in Place)

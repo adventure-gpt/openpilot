@@ -305,6 +305,9 @@ thing per drive, or nobody can tell what did it.
 3. **Ease Off When Steering Is at Its Limit**, and **Pause Steering on Signal**: at a corner, signal, steer yourself, and check that the steering comes
    back a second after the signal ends.
 4. **Learned Steering**: the same quiet curves with it off and on, at 20 to 40 mph. If it weaves, turn it off.
+   **Stay Between the Lines** (on): first a straight quiet road with clear lines, where you should notice nothing. Then curves both ways at 30 to 40 mph,
+   hands on the wheel, also one with a wide shoulder. It should stay inside both lines, and not weave when it lets go. If it weaves, or pushes toward
+   anything, steer, turn it off, and bookmark the moment. [LANE-GUARD.md](LANE-GUARD.md).
 5. **Are You There?**, then on an empty road **Stop if Nobody Answers**, with somebody watching the traffic behind. Don't answer the question: it asks, asks
    you to take over, then brakes gently to a stop in its lane. Any touch has to end it. The hazard lights stay off, so do this only where nobody follows.
 6. **Early Slowdown for Stopped Cars**, only once the radar is known to report objects. Note every slowdown that had no reason.
