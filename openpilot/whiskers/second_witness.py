@@ -11,6 +11,7 @@ and speed is a reason not to wait for that. Three rules, all only for the neares
   stays    An object was the model's car, and then the model's distance drifts away from it. radard drops it at 5 m of difference and goes on with the
            model's distance. In the simulator that let go of the brakes in the last 12 m before a standing car, which the model had 7 m further away.
            The object stays the car ahead as long as the model is sure of one, its own distance doesn't jump, and the object is in the path.
+           It also keeps the model's certainty below walking pace, where radard's own rule takes the same object with none, and HardBrake let go.
 
 None acts on a sensor alone. Radars report bridges, signs and parked cars in the path, 74 an hour on public Sonata drives, and in Bryan's drives a
 car that was turning off lay in the path for two seconds while the model rightly saw nobody. The first two lead to ordinary braking only: a lead taken
@@ -88,9 +89,12 @@ class SecondWitness:
       return -float(np.interp(d_rel + RADAR_TO_CAMERA, position.x, position.y)) if has_path else 0.0
 
     prob = model.leadsV3[0].prob
+    seen = seen_by_model(model, 0, v_ego)
+    if lead['present'] and lead['radar'] and lead['modelProb'] == 0.0 and lead['radarTrackId'] == self.followed and prob > 0.5 and self._same_car(seen[0]):
+      lead = lead | {'modelProb': prob}
     following = lead['dRel'] if lead['present'] else None
-    matched = lead['radarTrackId'] if lead['present'] and lead['radar'] and lead['modelProb'] > 0.0 else None  # 0: radard's rule for walking pace
-    track = self.update(v_ego, prob, seen_by_model(model, 0, v_ego), tracks, path, following, matched)
+    matched = lead['radarTrackId'] if lead['present'] and lead['radar'] and lead['modelProb'] > 0.0 else None  # 0: only its rule for walking pace
+    track = self.update(v_ego, prob, seen, tracks, path, following, matched)
     if track is None:
       return lead
     if self.nearer is not None:
@@ -113,7 +117,7 @@ class SecondWitness:
     if confirmed is not None:
       following = confirmed.dRel
 
-    same_car = abs(seen[0] - self.model_distance) < max(JUMP[0], JUMP[1] * self.model_distance)
+    same_car = self._same_car(seen[0])
     self.model_distance = seen[0]
     kept = None
     if matched is None and confirmed is None and following is not None and same_car:
@@ -127,6 +131,9 @@ class SecondWitness:
     nearer = self._nearest(t for t in tracks if self._is_nearer(t, v_ego, prob, seen[0] if following is None else following))
     self.nearer = None if nearer is None else nearer.identifier
     return nearer or kept or confirmed
+
+  def _same_car(self, d_model: float) -> bool:
+    return abs(d_model - self.model_distance) < max(JUMP[0], JUMP[1] * self.model_distance)
 
   def _confirms(self, t, prob: float) -> bool:
     if t.identifier == self.confirmed:

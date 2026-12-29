@@ -176,6 +176,15 @@ class TestStays(unittest.TestCase):
     lead = self.approach(last=(30.0, 0.0, 12.0), frames=10)
     self.assertFalse(lead.radar)
 
+  def test_walking_pace(self):
+    """Below 4 m/s radard takes the nearest object without asking the model. The car that was followed keeps the model's certainty, others get none"""
+    for on, track, model_at, sure in ((True, 1, 9.5, True), (True, 2, 9.5, False), (True, 1, 25.0, False), (False, 1, 9.5, False)):
+      drive = Drive(on)
+      drive.run(20, 0.98, (6.0, 0.0, 0.5), {1: (5.0, 0.0, 0.0)}, v=6.0)
+      lead = drive.run(5, 0.98, (model_at, 0.0, 0.5), {track: (2.0 if track == 2 else 4.0, 0.0, 0.0)}, v=3.5)
+      self.assertTrue(lead.radar)
+      self.assertEqual(lead.modelProb > 0.9, sure, (on, track, model_at))
+
   def test_only_a_car_that_was_followed(self):
     lead = Drive().run(30, 0.98, (19.2, 0.0, 3.5), {1: (12.2, 0.0, 0.0)}, v=10.0)
     self.assertFalse(lead.radar)
