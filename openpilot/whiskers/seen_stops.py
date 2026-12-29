@@ -32,6 +32,7 @@ GONE = 0.45          # ...how long it may be gone
 STALE = 1.0          # s without a message
 FAST = 27.0          # m/s, 60 mph. From this speed on only for what both know
 STANDING = 0.3       # m/s
+PASSED = -4.0        # m
 AT_LINE = 8.0        # m, a car that stands this close to the line stands because of it
 LAST = 0.7           # m/s^2, at least, once the line is here
 
@@ -48,7 +49,7 @@ class Reason:
   gone: float = 0.0
   begun: bool = False
   late: bool = False
-  listed: bool = True
+  listed: bool = False
 
 
 class SeenStops:
@@ -75,15 +76,15 @@ class SeenStops:
   def _allowed(self, stop) -> bool:
     if str(stop.action) == "nothing" or stop.id in self.dismissed or not math.isfinite(stop.distance):
       return False
-    return stop.onMap or self.level >= 2
+    return stop.distance >= PASSED and (stop.onMap or self.level >= 2)
 
   def _read(self, message) -> None:
     for reason in self.reasons.values():
       reason.listed = False
-    for stop in message.stops:
-      if not self._allowed(stop):
-        continue
+    for stop in sorted(filter(self._allowed, message.stops), key=lambda s: s.distance):
       reason = self.reasons.setdefault(stop.id, Reason(stop.id))
+      if reason.listed:  # one junction can be told twice, as by the map's point and the camera's. The nearest one ahead was the right one each time
+        continue
       reason.both = stop.camera and stop.onMap
       reason.place = self.odometer + stop.distance
       reason.target = SLOW_SPEED if str(stop.action) == "slow" else 0.0
@@ -102,7 +103,7 @@ class SeenStops:
         reason.known, reason.gone = reason.known + self.dt, 0.0
       else:
         reason.gone += self.dt
-      if reason.gone > GONE or ahead < -4.0:
+      if reason.gone > GONE or ahead < PASSED:
         del self.reasons[reason.id]
         continue
       if reason.begun or reason.late or reason.known < AGREED or (v > FAST and not reason.both):
