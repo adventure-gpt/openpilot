@@ -5,8 +5,9 @@ acceleration it asked for stayed at -0.1 to -0.6 m/s^2 and only came to -2 in th
 the set speed for a third of the first drive, on clear road. The brakes and the engine did what they were asked. docs/whiskerspilot/APPROACH.md.
 
 Approach is part of the longitudinal planner. cap() is the most acceleration that stops, curves and the car ahead allow. It never asks for more than
-the plan, and never for more braking than HARDEST. floor() is the only thing here that speeds up, and it limits the model alone, before the planner
-takes the lowest of model, cruise and lead: it can't pass the set speed or overrule the lead planner. It says nothing while cap() has any reason.
+the plan, and never for more braking than HARDEST. floor() and calm() are the only things here that raise anything, and they raise the model's request
+alone, before the planner takes the lowest of model, cruise and lead: they can't pass the set speed or overrule the lead planner. floor() speeds up on
+clear road and says nothing while cap() has any reason. calm() makes light braking for nothing a lift of the foot, for two seconds. Both need the map.
 
 Each part has its own setting. With all of them off the planner doesn't use this at all.
 """

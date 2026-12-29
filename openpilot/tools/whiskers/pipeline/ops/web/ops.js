@@ -23,9 +23,13 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+class Slow extends Error {}  // the PC is there, but can't say it right now
+
 async function get(path, query = {}, patience = 60000) {
   const answer = await fetch(`${path}?${new URLSearchParams(query)}`, {cache: "no-store", signal: AbortSignal.timeout(patience)});
   if (answer.status === 401) location.replace("/login");
+  if (answer.status === 502 || answer.status === 504) throw new Slow("Your PC is on, but this page's program isn't running there. It starts again by itself.");  // only Tailscale answers
+  if (answer.status === 503) throw new Slow((await answer.json().catch(() => ({}))).error || "Your PC is very busy right now.");
   if (!answer.ok) throw new Error(answer.status === 404 ? "It isn't there anymore." : "The page's program had a problem with this.");
   return answer.json();
 }
@@ -463,6 +467,17 @@ function renew() {
   location.replace(`/?v=${data.version}${location.hash}`);
 }
 
+// The list is always the last one there is. While the PC has no time to make a new one, this says from when it is
+const LATE = 30;  // seconds
+let late = false;
+function sayLate() {
+  if (late || data.age > LATE) $("offline").hidden = !(data.age > LATE);
+  late = data.age > LATE;
+  if (!late) return;
+  $("offline").textContent = `Your PC is very busy right now. What you see is from ${hour(data.at)}, ${ago(data.at)}.`;
+  $("status").textContent = "Busy";
+}
+
 const LOST = PHONE ? "Your PC can't be reached." : "No connection to the page's program.";
 let busy = false, timer = 0;
 async function tick() {
@@ -471,7 +486,7 @@ async function tick() {
     busy = true;
     try {
       const got = await get("/api/overview", data?.tag ? {have: data.tag} : {}, 15000);
-      data = got.same ? {...data, at: got.at} : got;
+      data = got.same ? {...data, at: got.at, age: got.age} : got;
       if (data.version !== VERSION) renew();
       if (lostSince) {
         lostSince = 0;
@@ -480,13 +495,15 @@ async function tick() {
       $("status").className = "";
       document.body.classList.remove("offline");
       draw();
-    } catch {
+      sayLate();
+    } catch (e) {
+      const why = e instanceof Slow ? e.message : LOST;
       lostSince ||= data?.at || now();
       $("status").className = "lost";
-      $("status").textContent = "Not connected";
+      $("status").textContent = e instanceof Slow ? "Waiting" : "Not connected";
       document.body.classList.add("offline");
       $("offline").hidden = false;
-      $("offline").textContent = data ? `${LOST} What you see is from ${hour(data.at)}, ${ago(data.at)}.` : PHONE ? `${LOST} It may be off, or your phone has no connection.` : `${LOST} Start it with: pipeline ops`;
+      $("offline").textContent = data ? `${why} What you see is from ${hour(data.at)}, ${ago(data.at)}.` : e instanceof Slow ? why : PHONE ? `${LOST} It may be off, or your phone has no connection.` : `${LOST} Start it with: pipeline ops`;
       if (!data) $("list").replaceChildren(empty(PHONE ? "Nothing to show yet. It connects by itself as soon as your PC answers." : "Nothing to show yet. It connects by itself as soon as the program runs."));
     }
     if (!lostSince) await follow().catch(() => {});  // the next round asks again
@@ -502,6 +519,7 @@ $("search").addEventListener("submit", (e) => {
 });
 $("search").q.addEventListener("input", () => { if (at.page !== "search") draw(true); });
 window.addEventListener("hashchange", route);
+window.addEventListener("online", tick);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
 document.addEventListener("keydown", (e) => {
   const typing = e.target.closest?.("input");

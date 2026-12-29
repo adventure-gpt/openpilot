@@ -34,7 +34,7 @@ def picture(left=-LANE / 2, right=LANE / 2, probs=(0.95, 0.95), stds=(0.06, 0.06
   ahead = v * T
   with np.errstate(invalid="ignore"):  # a drift of infinity is one of the bad inputs
     sideways = drift * T / 2 if path is None else path
-  heading = bend * ahead + np.gradient(sideways, T) / v
+    heading = bend * ahead + np.gradient(sideways, T) / v
 
   def line(y):
     return {"x": X.tolist(), "y": (y + bend * X ** 2 / 2).tolist(), "z": [1.2] * len(X), "t": [0.0] * len(X)}

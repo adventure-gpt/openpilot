@@ -8,8 +8,10 @@ Needs `playwright install chromium webkit`; what isn't there is skipped. With SH
 
 import datetime
 import ipaddress
+import json
 import ssl
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -80,11 +82,13 @@ class TestPhone(PageCase):
     self.secure = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     self.secure.load_cert_chain(certificate(self.tmp))
     self.port = 0
+    self.enterContext(mock.patch.object(public, "STATUS", self.tmp / "status.json"))
     self.begin()
     self.hold({"width": 393, "height": 852})
 
   def begin(self):
-    self.door = SecureServer(self.ops, "x", self.account, port=self.port)
+    self.reader = public.Reader(self.http.server_port)
+    self.door = SecureServer(self.reader, "x", self.account, port=self.port)
     self.port = self.door.server_port
     self.door.host, self.door.quiet, self.door.secure = f"localhost:{self.port}", True, self.secure
     threading.Thread(target=self.door.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
@@ -206,6 +210,48 @@ class TestPhone(PageCase):
     self.until("document.querySelector('#offline').hidden")
 
 
+  def test_while_the_pc_is_busy(self):
+    self.sign_in()
+    self.stop(self.http)  # the door is still there
+    self.reader.last["at"] -= 240
+    self.until("document.querySelector('#offline').textContent.startsWith('Your PC is very busy right now. What you see is from')", 20)
+    self.assertFalse(self.page.evaluate("document.querySelector('#offline').hidden"))
+    self.assertFalse(self.page.evaluate("document.body.classList.contains('offline')"))
+    self.assertEqual(len({n for part in self.parts().values() for n in part}), 6)
+    self.shot("pc-busy")
+    self.page.goto(self.url)
+    self.page.wait_for_selector(".row")  # opens at once, with the last list
+    self.start(self.http.server_port)
+    self.reader.hurry.set()
+    self.until("document.querySelector('#offline').hidden", 20)
+
+  def test_while_the_page_is_starting(self):
+    self.sign_in()
+    self.stop(self.http)
+    self.enterContext(mock.patch.object(public, "FIRST", 0.2))
+    self.reader.last = None
+    self.page.goto(self.url)
+    self.page.wait_for_selector("#offline:has-text('Your PC is just starting this page. It goes on by itself.')", timeout=20000)
+    self.shot("pc-starting")
+    self.start(self.http.server_port)
+    self.reader.hurry.set()
+    self.page.wait_for_selector(".row", timeout=20000)
+
+  def test_how_the_connection_was(self):
+    now = time.time()  # noqa: TID251 - a date
+    status = {"at": now, "since": now - 9000, "parts": {"door": {"running": True, "answers": True, "since": now - 9000, "restarts": 1}},
+              "outside": {"at": now - 120, "problem": "", "seconds": 0.31, "good": now - 120},
+              "events": [{"at": now - 9000, "text": "door: no answer for 41 s, started again"}]}  # fmt: skip
+    (self.tmp / "status.json").write_text(json.dumps(status))
+    self.sign_in()
+    self.page.goto(f"{self.url}account")
+    self.page.wait_for_selector("#health li")
+    said = self.page.inner_text("#health")
+    for words in ("running on your PC for 3 h", "From the internet it answered 2 min ago, in 0.31 s", "The page: no answer for 41 s, started again"):
+      self.assertIn(words, said)
+    self.shot("connection")
+
+
 class TestIPhone(TestPhone):
   ENGINE = "webkit"
 
@@ -214,7 +260,7 @@ class TestHomeScreen(TestPhone):
   """What only Chromium can pretend: the island, the Home Screen, and a phone that makes passkeys."""
 
   test_signing_in_reading_and_signing_out = test_everything_fits_and_can_be_touched = test_while_the_pc_is_off = None
-  test_an_app_that_is_there_gets_the_new_version = None
+  test_an_app_that_is_there_gets_the_new_version = test_while_the_pc_is_busy = test_while_the_page_is_starting = test_how_the_connection_was = None
 
   def test_under_the_island(self):
     chrome = self.context.new_cdp_session(self.page)
