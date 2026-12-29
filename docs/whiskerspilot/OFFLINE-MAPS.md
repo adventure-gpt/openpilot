@@ -5,7 +5,7 @@ Three files make navigation work without a connection, all from OpenStreetMap, f
 | File, in `/data/media/0/navigation` | What it gives | Six smaller US states |
 |---|---|---|
 | `<name>.pmtiles` | The picture of the roads, for the route model and the panel | 1,170 MB |
-| `<name>.details.sqlite` | Speed limits, stops, lights, addresses, bypass lanes: [MAP-DETAILS.md](MAP-DETAILS.md) | 483 MB |
+| `<name>.details.sqlite` | Speed limits, stops, lights, addresses, bypass lanes: [MAP-DETAILS.md](MAP-DETAILS.md) | 490 MB |
 | `valhalla/` (a folder) | Routes | 1,042 MB |
 
 With a Mapbox token as well, Mapbox is asked first for routes, traffic and businesses, and its map goes on where the `.pmtiles` file ends. See
@@ -26,12 +26,15 @@ up to five times, checks the result with `pmtiles verify` and with the 3X's own 
 
 ```
 pip install osmium
-python openpilot/tools/whiskers/map_details.py one-latest.osm.pbf two-latest.osm.pbf --out region.details.sqlite
+python openpilot/tools/whiskers/sign_inventories.py --out signs.csv   # New England only, see MAP-DETAILS.md
+python openpilot/tools/whiskers/map_details.py one-latest.osm.pbf two-latest.osm.pbf --signs signs.csv --out region.details.sqlite
 ```
 
 The states come from [Geofabrik](https://download.geofabrik.de/north-america/us.html). Neighbors both have the roads across their border; those are taken once.
-Six states took 19 minutes on one ARM core of a busy server, and over 5 GB of memory: 3.55 million pieces of road, 119,404 stops and signals, and 3.74 million
-addresses. Of the pieces of road, 58% of motorways, 41% of secondary roads and 12% of residential ones have a speed limit.
+Six states took 17 minutes on one ARM core of a server, and over 5 GB of memory: 3.55 million pieces of road, 3.74 million addresses, and 605,630 stops and
+signals. Of those 118,653 are in OpenStreetMap, 29,653 only in official lists, and 457,324 only expected:
+[MAP-DETAILS.md](MAP-DETAILS.md#stop-signs-and-lights-how-many-are-missing). Of the pieces of road, 58% of motorways, 41% of secondary roads and 12% of
+residential ones have a speed limit.
 
 ## 3. The router
 
