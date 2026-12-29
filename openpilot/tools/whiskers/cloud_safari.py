@@ -134,7 +134,7 @@ class Browser:
     print(f"starting {name} with iOS {'.'.join(map(str, system))}", flush=True)
     began = time.monotonic()
     subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=600, stdout=subprocess.DEVNULL)
-    subprocess.run(["open", "-g", "-a", "Simulator", "--args", "-CurrentDeviceUDID", udid], check=False, timeout=120)  # safaridriver waits for its window too
+    subprocess.Popen(["open", "-g", "-a", "Simulator", "--args", "-CurrentDeviceUDID", udid])  # safaridriver waits for its window too
     for _ in range(3):
       try:
         if subprocess.run(["xcrun", "simctl", "launch", udid, "com.apple.mobilesafari"], timeout=120, check=False).returncode == 0:
