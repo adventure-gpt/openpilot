@@ -1,7 +1,9 @@
 """Many runs at once, each with settings of its own, and one that breaks doesn't stop the others."""
 from __future__ import annotations
 
+import ctypes
 import multiprocessing
+import signal
 import sys
 import traceback
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -13,6 +15,12 @@ from openpilot.tools.whiskers.worldsim.scenario import Scenario
 
 _state: dict[str, Any] = {}
 _defaults: dict[str, bytes] = {}
+
+
+def _with_parent() -> None:
+  """A worker ends when the command does, however that ended. Otherwise each would keep its driving model and go on with nobody to take the result."""
+  if sys.platform == "linux":
+    ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
 
 
 @contextmanager
@@ -66,7 +74,7 @@ def run_all(scenarios: list[Scenario], options, jobs: int = 1, say=print) -> lis
       sys.stdout.flush()
 
   def in_processes(which: list[int], last: bool) -> None:
-    with ProcessPoolExecutor(min(max(jobs, 1), len(which)), mp_context=multiprocessing.get_context("spawn")) as pool:
+    with ProcessPoolExecutor(min(max(jobs, 1), len(which)), mp_context=multiprocessing.get_context("spawn"), initializer=_with_parent) as pool:
       waiting = {pool.submit(_work, scenarios[i], options): i for i in which}
       for future in as_completed(waiting):
         done(waiting[future], future.result(), last)
@@ -96,7 +104,7 @@ def read_logs(data: Path, cache: Path, drive: str, jobs: int) -> None:
   """All logs into the cache, several at once: each takes seconds the first time."""
   from openpilot.tools.whiskers.worldsim.recorded import drives_in
   minutes = [(data, d, m, cache) for d, some in drives_in(data).items() if d.startswith(drive) for m in some]
-  with ProcessPoolExecutor(max(jobs, 1), mp_context=multiprocessing.get_context("spawn")) as pool:
+  with ProcessPoolExecutor(max(jobs, 1), mp_context=multiprocessing.get_context("spawn"), initializer=_with_parent) as pool:
     for problem in pool.map(_read, minutes, chunksize=2):
       if problem:
         print(f"left out {problem}")

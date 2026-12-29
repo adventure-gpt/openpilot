@@ -307,13 +307,14 @@ class TestClosedLoop(unittest.TestCase):
     class Watched(PerfectSight):
       def step(self, *args, **kwargs):
         out = super().step(*args, **kwargs)
-        seen.append((self.view["s"], self.view["v"], out["plan"][0, :, Plan.ORIENTATION_RATE][:, 2]))
+        seen.append((self.view["scene"].track, self.view["s"], self.view["v"], out["plan"][0, :, Plan.ORIENTATION_RATE][:, 2]))
         return out
     runner.run(scenario, Watched(), Options(data=self.folder, out=None, model="perfect"))
-    start = next(a for a, _, radius, _ in runner.bends(made(sc.road_pieces("sharp-left"))) if radius < 80)
-    s, v, rates = min(seen, key=lambda x: abs(x[0] - (start - 60)))  # a real model shows it from about there as well
-    self.assertAlmostEqual(-rates.min() / v, 1 / 55, delta=0.004)
-    self.assertGreater(s, 100)
+    (start, _, radius, turned), = runner.bends(seen[0][0])
+    self.assertLess(turned, -80)
+    _, s, v, rates = min(seen, key=lambda x: abs(x[1] - (start - 60)))  # a real model shows it from about there as well
+    self.assertAlmostEqual(s, start - 60, delta=1.0)
+    self.assertAlmostEqual(-rates.min() / v, 1 / radius, delta=0.002)
 
   def test_the_message_box_has_what_the_software_asks_of_a_submaster(self):
     # what is missing is no error: rules that ask with getattr() just don't work then, as the stop signs of the map once didn't
