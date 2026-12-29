@@ -286,6 +286,9 @@ struct WhiskersSpeedPlan @0xc2243c65e0340384 {
     stop @7 :Float32;
     curveSpeed @8 :Float32;      # m/s, the lowest that the bends in the model's plan allow
     push @9 :Float32;            # m/s^2 of Keep Up Speed, 0 while it is off
+    sign @10 :Float32;           # m/s^2 of braking for a stop sign on the map, or the end of the road
+    junction @11 :Float32;       # and for a crossing that should have a stop sign
+    signDistance @12 :Float32;   # m to the one on the map, 0 for none
   }
 
   struct Wish {
