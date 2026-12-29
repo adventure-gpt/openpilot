@@ -374,7 +374,7 @@ def lines(drive: Drive, videos: list[Path], out: Path) -> None:
         for rpy in [c for t, c in calibration if t <= when][-1:]:
           signs.stops.eye.aim(rpy)
         at = float(np.interp(when, drive.times, drive.odometer))
-        signs.history = [(when, at, Pose())]
+        signs.history = [(when, at, Pose(), signsd.Path())]
         picture = frame.to_ndarray(format="gray")
         known = {id(n) for n in signs.line.lines if n.looks >= stop_line.LOOKS}
         signs.look_for_line({'modelV2': Box(position=Box(x=model[k][10], y=model[k][11]))}, picture[604:], 604, matrix, when)

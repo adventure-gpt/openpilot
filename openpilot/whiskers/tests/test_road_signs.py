@@ -239,6 +239,16 @@ class TestLights(unittest.TestCase):
     self.assertEqual(road.actions(), {"nothing"})
 
 
+class TestPath(unittest.TestCase):
+  def test_the_pictures_own(self):
+    """The network is done some pictures later: by then the car may be turning, and the path another"""
+    signs = signsd.RoadSigns()
+    paths = [Path(np.array([0.0, 50.0]), np.array([0.0, side])) for side in (0.0, 1.0, 2.0)]
+    signs.history = [(10.0 + 0.05 * i, 0.5 * i, Pose(), path) for i, path in enumerate(paths)]
+    assert signs.path_at(10.02) is paths[1] and signs.path_at(9.0) is paths[0] and signs.path_at(11.0) is paths[2]
+    assert signsd.RoadSigns().path_at(1.0).side(20.0) == 0.0
+
+
 class TestPace(unittest.TestCase):
   def looks(self, pace: signsd.Pace, seconds: float, slowest: float, model=0.031, drops=0.0) -> signsd.Pace:
     for _ in range(round(seconds / 0.25)):

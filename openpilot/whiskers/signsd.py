@@ -133,7 +133,7 @@ class RoadSigns:
     self.speed = 0.0
     self.map_at = -math.inf
     self.pose = Pose()
-    self.history: list[tuple[float, float, Pose]] = []  # time, odometer and pose, to place a picture that is some ms old
+    self.history: list[tuple[float, float, Pose, Path]] = []  # time, odometer, pose and the model's path, for a picture that is some ms old
 
   def drive(self, sm, now: float) -> None:
     CS = sm['carState']
@@ -143,7 +143,7 @@ class RoadSigns:
       self.odometer += self.speed * dt
       self.pose = self.pose.moved(self.speed * dt, turning(sm['modelV2']) * dt)
     self.last = now
-    self.history = [*self.history[-60:], (now, self.odometer, self.pose)]
+    self.history = [*self.history[-60:], (now, self.odometer, self.pose, self.path(sm))]
     if sm.updated['extrinsicsCalibration']:
       self.stops.eye.aim(list(sm['extrinsicsCalibration'].rpyCalib))
     if sm.updated['whiskersMapInfo'] and sm.valid['whiskersMapInfo']:
@@ -156,7 +156,7 @@ class RoadSigns:
     """The odometer at that time"""
     if not self.history:
       return self.odometer
-    times, places, _ = zip(*self.history, strict=True)
+    times, places, *_ = zip(*self.history, strict=True)
     return float(np.interp(when, times, places))
 
   def pose_at(self, when: float) -> Pose:
@@ -164,14 +164,18 @@ class RoadSigns:
     if not self.history:
       return self.pose
     i = min(range(len(self.history)), key=lambda n: abs(self.history[n][0] - when))
-    time_, place, pose = self.history[i]
+    time_, place, pose, _ = self.history[i]
     j = i + 1 if i + 1 < len(self.history) else i - 1
     rate = (self.history[j][2].heading - pose.heading) / (self.history[j][0] - time_) if j >= 0 and self.history[j][0] != time_ else 0.0
     return pose.moved(self.at(when) - place, rate * min(max(when - time_, -0.1), 0.1))
 
+  def path_at(self, when: float) -> Path:
+    """What the driving model made of a picture of that time comes a moment later"""
+    return next((path for time_, _, _, path in self.history if time_ >= when), self.history[-1][3] if self.history else Path())
+
   def look(self, sm, seen: list[Seen], when: float) -> None:
     lead = sm['radarState'].leadOne
-    self.stops.look(seen, self.at(when), when, self.speed, lead.dRel if lead.present else math.inf, self.pose_at(when), self.path(sm))
+    self.stops.look(seen, self.at(when), when, self.speed, lead.dRel if lead.present else math.inf, self.pose_at(when), self.path_at(when))
 
   def wants_line(self, sm) -> bool:
     """Is a stop close, and the road up to it free?"""
@@ -280,7 +284,8 @@ def main():
           seen, took = read(output), taking
           if now - when < TOO_OLD:
             signs.look(sm, seen, when)
-          pace.update(now - looked_at, max(took), sm['modelV2'].modelExecutionTime, sm['modelV2'].frameDropPerc)
+          if looked_at > 0.0:  # the first one is slow, everything is loaded then
+            pace.update(now - looked_at, max(took), sm['modelV2'].modelExecutionTime, sm['modelV2'].frameDropPerc)
           looked_at = now
           if pace.stopped:
             why = pace.stopped

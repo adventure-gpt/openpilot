@@ -61,7 +61,7 @@ On recorded drives and pictures, 2026-12-29. **This is not a road test, and few 
 | **All** | 2 of 2, 2 of 2, no false braking | 5 of 5, 3 of 3, false braking twice |
 | Camera without any map | 2 of 2, 2 of 2, no false braking | 5 of 5, 3 of 3, false braking once |
 | Map's places 15 m too far or too near | 2 of 2, 2 of 2, no false braking | 5 of 5, 3 of 3, false braking twice or once |
-| Half as many pictures, without any map | 2 of 2, 2 of 2, no false braking | 5 of 5, 2 of 3, no false braking |
+| Half as many pictures, without any map | 2 of 2, 2 of 2, no false braking | 4 of 5, 2 of 3, no false braking |
 
 "Of 5" are the places where the car had to stop. One counts if the setting brakes for it, and if it was known early enough for that: with 2.2 m/s² where
 camera and map agree, with 1.7 where only one of them knows.
