@@ -84,12 +84,13 @@ def wait_for_game(until: float, say=print) -> bool:
   return True
 
 
-def tried(db: sqlite3.Connection, before: str, after: str, params: dict) -> bool:
-  """Whether this was tried on all the drives that there are now."""
+def tried(db: sqlite3.Connection, before: str, after: str, params: dict, with_map: bool = False) -> bool:
+  """Whether this was tried on all the drives that there are now, and with the map that this version has in the car."""
   newest = db.execute("select max(drive) from drives where engaged_km > 0.5").fetchone()[0]
   for t in book.rows(db, "select * from trials order by id desc"):
     if t["before"]["commit"] == before and t["after"]["commit"] == after and t["after"]["params"] == params:
-      return (t["result"].get("newest") or "") >= (newest or "")
+      knew = not with_map or t["result"].get("map", [False, False])[1]
+      return knew and (t["result"].get("newest") or "") >= (newest or "")
   return False
 
 
@@ -155,7 +156,7 @@ def try_one(db: sqlite3.Connection, c: dict, minutes: float, where: str | None, 
   if after == before and not c.get("params"):
     say(f"{c['ref']} is what the car has")
     return None
-  if tried(db, before, after, c.get("params") or {}):
+  if tried(db, before, after, c.get("params") or {}, any(p.map_for(after) for p in runner.places(where))):
     say(f"{c['ref']} was tried on these drives already")
     return None
   return trial.run(db, c["ref"], c.get("tickets") or None, c.get("params") or None, where=where, minutes=minutes, say=say)
