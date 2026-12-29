@@ -40,6 +40,7 @@ DEVICE, VIEWER = "d" * 43, "v" * 43
 HOST, OWNER, PASSWORD, NEW_PASSWORD = "whiskers-cloud.example", "someone.with.a.long.name@example.com", "correct horse battery", "a new long password"
 SITE = f"https://{HOST}"
 MARKED, OLDEST = "0000000a--bbbbbbbbbb", "00000001--aaaaaaaaaa"
+LONG_NAME = "The long way home from the coast with a stop at the store and then the scenic road"[:80]
 FFMPEG = made.complete() or fake_drives.FFMPEG  # links and formats take more than openpilot's own can do
 TALK = "0000000b--dddddddddd"  # three cameras that look different, and sound
 ONLY_THERE, COMING, SECRET = "00000000--eeeeeeeeee", "00000002--aaaaaaaaaa", "s" * 43  # in the archive on the PC
@@ -602,6 +603,7 @@ class Desktop(Part):
       page.wait_for("Add a passkey")
       page.run(press("Add a passkey"))
       page.wait_for("Not used yet")
+      data.change(OLDEST, title=LONG_NAME)
       for width, height, cards, video in WINDOWS:
         page.size(width, height)
         page.show_as_is(f"{SITE}/")
@@ -617,6 +619,11 @@ class Desktop(Part):
         wide, end = page.run("[document.querySelector('.stage').clientWidth, document.querySelector('.player').getBoundingClientRect().bottom]")
         self.expect(wide >= video, f"the video is only {wide} wide at {width}")
         self.expect(end <= height, f"the controls of the player are below the window at {width}")
+        page.show_as_is(f"{SITE}/#/drive/{OLDEST}")
+        self.look(page, f"desktop_long_name_{width}", LONG_NAME)
+        self.expect(page.run("(() => { const h = document.querySelector('.crumbs .heading').getBoundingClientRect(), " +
+                             "a = document.querySelector('.columns .actions').getBoundingClientRect(); return h.right <= a.left && h.height < 60; })()"),
+                    f"a long name runs into the buttons at {width}")
         for name, text in (("status", "Settings backups"), ("account", "Sign out everywhere")):
           page.show_as_is(f"{SITE}/#/{name}")
           self.look(page, f"desktop_{name}_{width}", text)

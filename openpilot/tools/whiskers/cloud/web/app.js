@@ -611,7 +611,7 @@ async function drive(alive, name, from) {
   }}, icon("edit"));
   const moment = el("p", {class: "soft"}), note = el("p", {class: "note"});
   const naming = () => {
-    title.textContent = d.title || (d.time ? day(d.time) : "Added " + day(d.added));
+    title.textContent = title.title = d.title || (d.time ? day(d.time) : "Added " + day(d.added));
     moment.textContent = d.title ? named(d) : hour(d.time || d.added);
     note.textContent = d.note || "";
     note.hidden = !d.note;
