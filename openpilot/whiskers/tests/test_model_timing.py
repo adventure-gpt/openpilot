@@ -58,7 +58,7 @@ class TestEveryBuiltModel(OpenpilotTestCase):
     Params().put_bool("IsOffroad", True, block=True)
     results = model_timing.run(Params(), 5)
     print(model_timing.report(results))
-    if all(r.get("error") == f"exit {-signal.SIGILL}" for r in results):
+    if any(r.get("error") == f"exit {-signal.SIGILL}" for r in results):  # a small network may do without the instruction that is missing
       self.skipTest("built for the processor of another computer")  # GitHub's differ, and the build is shared
     assert [r["model"] for r in results] == list(models) and not [r for r in results if "error" in r], results
     assert all(r["median_ms"] > 0 and r["peak_ram_mb"] > 0 for r in results)
