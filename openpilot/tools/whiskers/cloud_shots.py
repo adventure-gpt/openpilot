@@ -61,6 +61,13 @@ INSETS = """(() => { const e = document.createElement('i');
   const style = getComputedStyle(e), found = [parseFloat(style.paddingTop), parseFloat(style.paddingBottom)];
   e.remove();
   return found; })()"""
+VIDEOS = """[...document.querySelectorAll('.stage video')].map((v) => { const q = v.getVideoPlaybackQuality(), b = v.buffered;
+  const has = [...Array(b.length).keys()].map((i) => b.start(i).toFixed(1) + '-' + b.end(i).toFixed(1)).join(' ');
+  return `${v.parentNode.dataset.view} at ${v.currentTime.toFixed(2)}, ready ${v.readyState}, ${v.paused ? 'paused' : 'playing'}, ` +
+    `${v.seeking ? 'seeking, ' : ''}has ${has}, ${q.totalVideoFrames} pictures, ${q.droppedVideoFrames} dropped ${v.error?.message ?? ''}`;
+  }).join('; ')"""
+ON_TOP = """(() => { const r = document.querySelector('.stage').getBoundingClientRect();
+  return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button')?.className === 'big'; })()"""  # what a finger would hit
 PLACE = "Number(document.querySelector('.timeline').getAttribute('aria-valuenow'))"
 COVERED = """(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), tab = box('#tabs a'), wrong = [];
   if (box('.brand').top < TOP) wrong.push('the brand is under the clock');
@@ -96,8 +103,8 @@ def make_videos(folder: Path) -> dict:
   with ThreadPoolExecutor(3) as pool:
     list(pool.map(lambda v: v[0].exists() or fake_drives.write_video(*v), wanted.values()))
   raw = folder / "minute.h264"
-  if not raw.exists():
-    subprocess.run([fake_drives.FFMPEG, "-v", "error", "-i", str(wanted["minute"][0]), "-c", "copy", "-f", "h264", str(raw)], check=True)
+  if not raw.exists():  # openpilot's ffmpeg has no writer for h264, and as raw video the same bytes come out
+    subprocess.run([fake_drives.FFMPEG, "-v", "error", "-i", str(wanted["minute"][0]), "-an", "-c", "copy", "-f", "rawvideo", str(raw)], check=True)
   return {"raw": raw.read_bytes(), **{name: path.read_bytes() for name, (path, _, _) in wanted.items()}}
 
 
@@ -296,7 +303,7 @@ class Part:
     end = time.monotonic() + seconds
     while not page.run(script):
       if time.monotonic() > end:
-        return self.failed.append(what)
+        return self.failed.append(what + (": " + str(page.run(VIDEOS)) if "video" in script else ""))
       time.sleep(0.1)
 
   def cameras(self, page: Page, shot, name: str = "cameras") -> None:
@@ -306,7 +313,9 @@ class Part:
       if layout == "pip":
         page.run("[...document.querySelectorAll('.cameras .chip')].forEach((c) => { if (c.getAttribute('aria-pressed') !== 'true') c.click(); })")
       self.expect(page.run("document.querySelectorAll('.stage video').length") == views, f"{layout} doesn't show {views} cameras")
-      if views == 3:
+      if views == 3:  # the first time in the second minute, of which only the road was filmed
+        self.until(page, "[...document.querySelectorAll('.stage video')].every((v) => v.readyState > 0 && !v.error)",
+                   f"a camera of {layout} breaks where it has nothing", 10)
         page.run("document.querySelector('.tool[aria-label^=Play]')?.click(); " +
                  "[...document.querySelectorAll('.row')].find((r) => r.innerText.includes('Hard braking')).click()")
         self.until(page, "(() => { const t = [...document.querySelectorAll('.stage video')].map((v) => v.currentTime); " +
@@ -348,6 +357,7 @@ class Viewer(Part):
 
       page.show(f"{full}/#/drive/{MARKED}", PHONE, False)
       page.wait_for("Hard braking")
+      self.until(page, ON_TOP, "the large Play button isn't on top of the picture", 5)
       page.run("document.querySelector('.tool[aria-label=Play]').click()")
       self.until(page, "document.querySelector('video').currentTime > 0.3", "the video doesn't play")
       shot("drive_playing", "", "Hard braking", PHONE)
@@ -715,7 +725,7 @@ class Archive(App):
     self.expect(not re.search(r"undefined|NaN|\bnull\b|server said", page.run("document.body.innerText")), f"{name} at {width}: raw data on the page")
 
   def on_the_phone(self, page: Page) -> None:
-    self.expect(page.run("[...document.querySelectorAll('#tabs a')].filter((a) => a.checkVisibility()).length") == 4, "there is no tab for the archive")
+    self.expect(page.run("[...document.querySelectorAll('#tabs a')].filter((a) => a.checkVisibility()).length") == 5, "a tab is missing")
     page.run("document.getElementById('archive').click()")
     self.look(page, "archive_app_drives", "Your PC is on")
     said = page.run("document.body.innerText")
@@ -740,6 +750,7 @@ class Archive(App):
   def watch(self, page: Page, data: store.Store) -> None:
     page.show(f"{SITE}/#/archive/{MARKED}", PHONE, False)
     page.wait_for("Hard braking")
+    self.until(page, ON_TOP, "the large Play button isn't on top of the picture", 5)
     page.run("document.querySelector('.tool[aria-label=Play]').click()")
     self.until(page, "document.querySelector('video').currentTime > 0.3", "a drive of the archive doesn't play")
     page.run("[...document.querySelectorAll('.row')].find((r) => r.innerText.includes('A setting changed')).click()")

@@ -179,7 +179,8 @@ class Feed {
       const here_ = stream.pieces.findLast?.((p) => p[0] <= t + 0.01);
       if (v.paused && here_ && name === "hd" && taken[Math.round(here_[0])] === "sd" && t - here_[0] < 5.9) from = t;  // nobody has seen it yet: take the better one
       if (from - t >= limit) return;
-      const piece = stream.pieces.find((p) => p[0] + p[1] > from + 0.06);
+      // where this camera has nothing more, its last piece opens the video: a video that ends before it began is broken for good
+      const piece = stream.pieces.find((p) => p[0] + p[1] > from + 0.06) || (header === null ? stream.pieces[stream.pieces.length - 1] : null);
       if (!piece) {
         if (!ended && media.readyState === "open" && !buffer.updating) { ended = true; try { media.endOfStream(); } catch (error) { /* it is being filled again */ } }
         return;
