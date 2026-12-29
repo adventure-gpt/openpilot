@@ -5,6 +5,7 @@
   python cloud_safari.py check drive/ out/            in Safari
   python cloud_safari.py check drive/ out/ iphone     in the iPhone simulator
   python cloud_safari.py check drive/ out/ links      only the links and the editor
+  python cloud_safari.py check drive/ out/ moving     only going to another moment, the result and a format's sample
 
 The same drive is played from the cloud and from an archive as on the operator's PC. Fails if a video stands still where a minute ends, the cameras
 aren't on the same time, or jumping doesn't work. Before that, links to a part of it are opened as a visitor does, and the editor shows two cameras.
@@ -106,6 +107,7 @@ def make_links(folder: Path) -> None:
 
 class Browser:
   def __init__(self, iphone: bool):
+    self.iphone = iphone
     wanted = {"browserName": "Safari"}
     if iphone:
       wanted |= {"platformName": "iOS", "safari:useSimulator": True, "safari:deviceUDID": self.start_iphone()}
@@ -186,6 +188,21 @@ class Browser:
       return "a finger"
     self.run(f"document.querySelector({json.dumps(selector)}).click();")
     return "a script, as no tap arrived"
+
+  def drag(self, selector: str, a: float, b: float, end: str = "pointerup") -> None:
+    """Over a line, from one part of its width to another. A simulated iPhone doesn't get the driver's fingers, so there the page is told of one."""
+    x, y, w = self.value(f"(() => {{ const e = document.querySelector({json.dumps(selector)}); e.scrollIntoView({{block: 'center', behavior: 'instant'}}); " +
+                         "const r = e.getBoundingClientRect(); return [r.left, r.top + r.height / 2, r.width]; })()")
+    points = [round(x + w * (a + (b - a) * i / 8)) for i in range(9)]
+    if not self.iphone and end == "pointerup":
+      steps = [{"type": "pointerMove", "duration": 30, "origin": "viewport", "x": px, "y": round(y)} for px in points]
+      self.call("POST", "/actions", {"actions": [{"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": [
+        steps[0], {"type": "pointerDown", "button": 0}, *steps[1:], {"type": "pointerUp", "button": 0}]}]})
+      return
+    self.run(f"const e = document.querySelector({json.dumps(selector)}); e.setPointerCapture = e.releasePointerCapture = () => {{}}; " +
+             "const say = (kind, x) => e.dispatchEvent(new PointerEvent(kind, {pointerId: 7, pointerType: 'touch', isPrimary: true, bubbles: true, " +
+             f"cancelable: true, clientX: x, clientY: {y}}})); const all = {json.dumps(points)}; say('pointerdown', all[0]); " +
+             f"for (const x of all.slice(1)) say('pointermove', x); say({json.dumps(end)}, all[8]);")
 
   def picture(self, path: Path) -> None:
     path.write_bytes(base64.b64decode(self.call("GET", "/screenshot")))
@@ -336,6 +353,92 @@ def links(browser: Browser, site: str, folder: Path, out: Path, iphone: bool) ->
   return failed
 
 
+def moving(browser: Browser, site: str, folder: Path, out: Path) -> list[str]:
+  """Going to another moment in a link, before Play too, the editor's result, and a format's sample, which plays without a press."""
+  failed: list[str] = []
+
+  def need(right, what: str) -> None:
+    print(("ok: " if right else "FAILED: ") + what, flush=True)
+    if not right:
+      failed.append(what)
+  told = ("(() => { const v = document.querySelector('.cinema video'), s = document.querySelector('.cinema .timeline'); " +
+          "return v && JSON.stringify({t: v.currentTime, " +
+          "ready: v.readyState, paused: v.paused, muted: v.muted, seeking: v.seeking, bar: Number(s.getAttribute('aria-valuenow')), " +
+          "play: document.querySelector('.cinema .big').getAttribute('aria-label'), error: v.error && v.error.message}); })()")
+  video, line = "document.querySelector('.cinema video')", ".cinema .timeline"
+  bar = f"Number(document.querySelector('{line}').getAttribute('aria-valuenow'))"
+
+  def at(low: float, high: float, more: str = "true", seconds: float = 40) -> bool:
+    """Whether the picture gets there, and the line under it says the same."""
+    return browser.until(f"(() => {{ const v = {video}; return v.readyState > 1 && !v.seeking && v.currentTime >= {low} && v.currentTime <= {high} && " +
+                         f"Math.abs({bar} - v.currentTime) < 1.1 && ({more}); }})()", seconds)
+
+  def key(name: str) -> None:
+    browser.run(f"const s = document.querySelector('{line}'); s.focus(); " +
+                f"s.dispatchEvent(new KeyboardEvent('keydown', {{key: {json.dumps(name)}, bubbles: true, cancelable: true}}));")
+  still, runs = "v.paused", "!v.paused"
+  print("--- going to another moment in a link of 12 seconds", flush=True)
+  address = json.loads((folder / "links.json").read_text())["sound"]
+  browser.call("POST", "/url", {"url": f"{site}{address}?moving"})
+  browser.until(f"{video} !== null && {bar} === 0 && document.querySelector('.cinema .time').innerText.includes('0:12')")
+  if browser.iphone:
+    browser.run("HTMLMediaElement.prototype.start_ = HTMLMediaElement.prototype.play; " +  # a script may only start a video without sound there
+                "HTMLMediaElement.prototype.play = function () { this.muted = true; return this.start_(); };")
+  browser.drag(line, 0.02, 0.5)
+  need(at(5.7, 6.3, still), f"before Play, half of it shows the picture that is there: {browser.value(told)}")
+  browser.picture(out / "moving_before_play.png")
+  browser.run("window.taps = 0; document.addEventListener('click', (e) => { if (e.isTrusted) taps++; }, true);")
+  print("started by", browser.start(".stage .big"), flush=True)
+  need(at(6.3, 11.9, runs), f"Play goes on from there: {browser.value(told)}")
+  browser.drag(line, 0.6, 0.2)
+  need(at(2.4, 5, runs), f"while it plays, back to a fifth: {browser.value(told)}")
+  browser.run("document.querySelector('.cinema .controls .tool').click();")
+  need(browser.until(f"{video}.paused", 10), f"it can be paused: {browser.value(told)}")
+  browser.drag(line, 0.3, 0.75)
+  need(at(8.7, 9.3, still), f"while it is paused, to three quarters: {browser.value(told)}")
+  browser.drag(line, 0.3, 0.4, "pointercancel")
+  need(at(0, 12, still, 15), f"a finger that the browser takes away leaves the line and the picture at the same moment: {browser.value(told)}")
+  key("End")
+  need(at(11.5, 12.1, still), f"the key End: {browser.value(told)}")
+  key("Home")
+  need(at(0, 0.2, still), f"the key Home: {browser.value(told)}")
+  key("ArrowRight")
+  need(at(4.8, 5.2, still), f"an arrow: {browser.value(told)}")
+  browser.picture(out / "moving_after.png")
+
+  print("--- the result in the editor", flush=True)
+  browser.call("POST", "/url", {"url": f"{site}/?result#/edit/cloud/{DRIVE}?at=60"})
+  browser.until("document.querySelector('.summary .large') !== null", 90)
+  browser.run("window.taps = 0; document.addEventListener('click', (e) => { if (e.isTrusted) taps++; }, true); " +
+              "[...document.querySelectorAll('.crumbs button')].find((b) => b.innerText === 'Result').id = 'result';")
+  browser.press("#result")
+  if browser.until("taps > 0", 10):
+    need(browser.until(f"{video}?.currentTime > 1", 60), f"the result plays after one press: {browser.value(told)}")
+  else:
+    print("no press arrived, so this can't be judged here", flush=True)
+  browser.picture(out / "moving_result.png")
+
+  print("--- a format's sample", flush=True)
+  browser.call("POST", "/url", {"url": f"{site}/?sample#/formats/new"})
+  browser.until("document.querySelector('.board video')?.readyState > 1", 90)
+  browser.run("window.seeks = {}; document.addEventListener('seeking', (e) => { const v = e.target; if (v.closest('.board')) { const k = v.src.slice(-40); " +
+              "(seeks[k] ||= []).push([Math.round(performance.now()), v.currentTime]); } }, true); " +
+              "[...document.querySelectorAll('.choices.pictures .choice')][1].click();")
+  need(browser.until("document.querySelectorAll('.board video').length === 3 && " +
+                     "[...document.querySelectorAll('.board video')].every((v) => v.readyState > 1)", 90),
+       "all three cameras of the arrangement have a picture")
+  browser.picture(out / "moving_format.png")
+  need(browser.until("(() => { const v = document.querySelector('.sample video'); return v && !v.paused && v.muted && v.currentTime > 0.3; })()", 60),
+       f"the sample plays by itself, without sound: {browser.value(told)}")
+  time.sleep(1)
+  browser.run("window.seeks = {};")
+  time.sleep(4)
+  said = browser.value("JSON.stringify(seeks)")
+  need(browser.value("Object.values(seeks).every((s) => s.length < 3)"), f"the cameras rest while nobody does anything: {said}")
+  browser.picture(out / "moving_sample.png")
+  return failed
+
+
 def judge(pictures: list, lead: list) -> tuple[str, str]:
   """What there is to say about a camera's pictures over the end of the second minute, each with when it was seen and its time in the drive,
   and what is wrong with them."""
@@ -354,7 +457,7 @@ def judge(pictures: list, lead: list) -> tuple[str, str]:
           f"off by {-1 if middle is None else 1000 * middle:.0f} ms, over the end of a minute: {crossed}", trouble)
 
 
-def check(folder: Path, out: Path, iphone: bool, only_links: bool = False) -> int:
+def check(folder: Path, out: Path, iphone: bool, only: str = "") -> int:
   out.mkdir(parents=True, exist_ok=True)
   site, failed = serve(folder), []
   browser = Browser(iphone)
@@ -363,10 +466,12 @@ def check(folder: Path, out: Path, iphone: bool, only_links: bool = False) -> in
     browser.until("document.body.innerText.includes('Drives')")
     print("agent:", browser.value("navigator.userAgent"), "vendor:", browser.value("navigator.vendor"), flush=True)
     print("HEVC:", browser.value("document.createElement('video').canPlayType('video/mp4; codecs=\"hvc1.1.6.L150.B0\"')"), flush=True)
-    failed += links(browser, site, folder, out, iphone)
-    if not only_links:
+    if only != "moving":
+      failed += links(browser, site, folder, out, iphone)
+    failed += moving(browser, site, folder, out)
+    if not only:
       plain(browser, site)
-    for name, layout, views, quality in () if only_links else (("single", "single", ["road"], "auto"), ("grid", "grid", ["road", "wide", "cabin"], "auto"),
+    for name, layout, views, quality in () if only else (("single", "single", ["road"], "auto"), ("grid", "grid", ["road", "wide", "cabin"], "auto"),
                                          ("pip", "pip", ["road", "cabin"], "sd"),
                                          ("original", "single", ["wide"], "original"),
                                          ("archive_grid", "grid", ["road", "wide", "cabin"], "auto"),
@@ -426,4 +531,4 @@ if __name__ == "__main__":
     shutil.rmtree(sys.argv[2], ignore_errors=True)
     make(Path(sys.argv[2]))
   else:
-    sys.exit(check(Path(sys.argv[2]), Path(sys.argv[3]), "iphone" in sys.argv[4:], "links" in sys.argv[4:]))
+    sys.exit(check(Path(sys.argv[2]), Path(sys.argv[3]), "iphone" in sys.argv[4:], next((w for w in ("links", "moving") if w in sys.argv[4:]), "")))
