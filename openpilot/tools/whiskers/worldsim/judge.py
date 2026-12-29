@@ -31,7 +31,8 @@ OVER_LINE = 0.10      # m of a wheel past the line
 OVER_FOR = 0.3        # s
 STOOD = 0.3           # m/s, and slower is standing (a full stop at a sign)
 STOPPED_THERE = "place where the real car stopped"
-TURNED_OFF = 35.0     # degrees within 20 m after a recorded stop
+TURNED_OFF = 35.0     # degrees within 20 m after a recorded stop, or around a place
+TURNED_AWAY = "the driver turned off"
 MISSED = ("ran", "rolled", "ran red")
 LINE_BEFORE, LINE_PAST = 8.0, 1.0  # m around the line where a stop counts
 FAR_OFF = (1.5, 2.5)  # m beside the recorded path: from here the picture is doubtful, and from here worthless
@@ -250,6 +251,8 @@ def judge(scenario: Scenario, rows: list[Row], events: list[Event], lines: list[
     doubts.append(f"it drove {off.max():.1f} m beside the recorded path, where the picture means nothing")
   elif (off > FAR_OFF[0]).mean() > 0.1:
     doubts.append(f"up to {off.max():.1f} m beside the recorded path the picture is only roughly right")
+  if ended == TURNED_AWAY:
+    doubts.append(f"it stayed on the road at {t[-1]:.1f} s, where the driver turned off")
   if ended == "the recording ended" and t[-1] < 5:
     doubts.append("the recording ended too soon")
   # a crash or a missed stop before the picture went bad still counts

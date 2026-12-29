@@ -390,6 +390,8 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
         break
       if abs(d) > OFF_ROAD and not scene.signals:
         ended = "left the road"
+        if scene.recording is not None and route is None and scene.recording.driver_turned_off(s):
+          ended = j.TURNED_AWAY
         break
       if scene.world.ended():
         ended = "the recording ended"

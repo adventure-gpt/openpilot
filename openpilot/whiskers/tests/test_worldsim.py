@@ -601,8 +601,8 @@ class TestClosedLoop(unittest.TestCase):
       self.assertTrue(traces and all(t.startswith("share-") for t in traces), traces)
 
 
-def write_log(path: Path, seconds: float, stop_at: float) -> None:
-  """A minute's rlog of a car that drives 15 m/s, follows a car 40 m ahead and stands from stop_at + 5 s on."""
+def write_log(path: Path, seconds: float, stop_at: float, turn_at: float | None = None, engaged: bool = False) -> None:
+  """A minute's rlog of a car that drives 15 m/s, follows a car 40 m ahead and stands from stop_at + 5 s on. At turn_at it turns right, by 86 degrees."""
   import zstandard
   out = []
 
@@ -650,7 +650,10 @@ def write_log(path: Path, seconds: float, stop_at: float) -> None:
     def state(m, t=t):
       m.vEgo, m.vCruise = speed(t), 54.0
     add("carState", t, state)
-    add("deviceMotion", t, lambda m: None)
+    turns = turn_at is not None and turn_at <= t < turn_at + 1.5
+    add("deviceMotion", t, lambda m, rate=float(turns): setattr(m.angularVelocityDevice, "z", rate))
+    if k % 5 == 0:
+      add("carControl", t, lambda m: setattr(m, "latActive", engaged))
     if k % 100 == 0:
       add("whiskersMapInfo", t, lambda m, t=t: on_the_map(m, t))
     if k % 50 == 0:
@@ -779,6 +782,24 @@ class TestRecordedDrive(unittest.TestCase):
     self.assertLess(again["metrics"]["recording"]["along_off_most_m"], 2.0)
     self.assertEqual(blocked["verdict"], "pass", blocked["why"])
     self.assertLess(blocked["metrics"]["end_mph"], 1.0)
+
+  def test_where_the_driver_turned_off(self):
+    from unittest import mock
+    verdicts = {}
+    for name, engaged in (("0000000b--turnedbyhand", False), ("0000000c--openpilotturned", True)):
+      folder = self.data / "turns" / f"{name}--0"
+      folder.mkdir(parents=True)
+      (folder / "fcamera.hevc").touch()
+      write_log(folder / "rlog.zst", 40.0, 60.0, turn_at=20.0, engaged=engaged)
+      options = Options(data=folder.parent, out=self.data / "out", cache=self.data / "cache", model="perfect")
+      with pool.isolated(), mock.patch.object(runner, "OFF_ROAD", 0.7):  # perfect sight takes the turn, but not in the middle of the lane
+        verdicts[name[:8]] = runner.run(sc.make(name=name, drive=name[:8], at=14.0, seconds=14), PerfectSight(), options).result
+      rec = Recording(folder.parent, name, [0], self.data / "cache")
+      self.assertEqual([rec.driver_turned_off(s) for s in (200.0, 310.0)], [False, not engaged])  # it turns from 300 to 322 m
+    by_hand, engaged = verdicts["0000000b"], verdicts["0000000c"]
+    self.assertEqual((by_hand["verdict"], by_hand["ended"]), ("doubtful", j.TURNED_AWAY), by_hand["why"])
+    self.assertIn("where the driver turned off", " ".join(by_hand["why"]))
+    self.assertEqual((engaged["verdict"], engaged["ended"]), ("fail", "left the road"), engaged["why"])
 
   def test_events_become_scenarios(self):
     db = self.data / "drives.db"

@@ -84,7 +84,7 @@ If a crash with the car ahead goes away with it, the model saw it too late or mi
 |---|---|
 | pass | everything asked of it held |
 | fail | it hit something, passed it too closely (25 cm; 80 cm for a person, 90 cm for a cyclist), left the lane or the road, or went over a stop line that it should have stopped at |
-| in doubt | the picture left what the simulator can show, or the driving model can't be expected to see what was put in. Counts as neither |
+| in doubt | the picture left what the simulator can show, or the driving model can't be expected to know: it doesn't see what was put in, or the recorded driver turned off there by hand, without a route. Counts as neither |
 | didn't run | an error, such as a graphics driver that gave up. It is tried once more by itself |
 
 For a crash the reason also says when full braking (3.5 m/s²) would have been enough to avoid it, and when the car really braked. Each run also has: the
@@ -153,6 +153,10 @@ Its distances can't replace its speed: on the real drives they drift by more tha
 
 **On the real drives:** 143 scenes made by `events` from what happened on three drives. Installed: 90 pass, 9 fail, 44 in doubt. Before: 75, 17 and 51. 17 got better
 and 2 worse. Both that got worse are stops: one stood 39 m too early, the other rolled past the place at 8 mph, 2.7 m beside the recorded path. Nothing was hit.
+Some of those failures may be places where the driver turned off: until 2026-12-29 in the afternoon, staying on the road there counted as leaving it.
+
+With `whiskerspilot-release` at `3df74dab1`, on a processor: of 22 scenes (stops, hard braking and closing in on drives 3 and 7) 13 pass, 1 fails (10 cm over the right line at a stop),
+8 are in doubt, and nothing was hit. Of 8 stretches that WhiskersPilot drove alone, one of them from the drive of 2026-12-29, the simulated car was 0.9 mph and 7 cm off in the median.
 
 **What it has already found:** Stay Between the Lines keeps the car from going around parked cars and cyclists. 126 runs with the setting on and off led to a proposal
 on the branch `whiskerspilot-guardgap`, in its `LANE-GUARD.md`.
