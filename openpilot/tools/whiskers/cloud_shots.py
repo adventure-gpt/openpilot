@@ -1358,7 +1358,8 @@ class Sharing(Archive):
     self.screen(page, *IPHONE, NOTCH)
     page.show_as_is(f"{SITE}/#/links")
     page.wait_for("Opened 1 time")
-    page.run("[...document.querySelectorAll('.link')].find((l) => l.innerText.includes('Cloud') && !l.innerText.includes('Just now')).querySelector('.danger').click()")
+    page.run("[...document.querySelectorAll('.link')].find((l) => l.innerText.includes('Cloud') && !l.innerText.includes('Just now'))" +
+             ".querySelector('.danger').click()")
     self.look(page, "link_end", "stops working", tabs=False)
     page.run(answer("End link"))
     self.until(page, "document.querySelectorAll('.link').length === 2", "the link doesn't leave the list")
