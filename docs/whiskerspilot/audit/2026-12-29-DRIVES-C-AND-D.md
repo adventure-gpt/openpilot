@@ -40,7 +40,7 @@ times.
 | 3 | d 6:43, 9:04 and 10:24, stops with 2.5 m/s² | 2.5, 2.7 and 2.2 s from contact at the least |
 | 4 | c 7:22, set off too hard at a stop sign | After he touched the gas: +2.0 m/s² into the junction. He braked for a crossing car |
 | 5 | d 11:53, 1.1 s behind after a merge | He had steered in himself. It took it over that close and opened the gap slowly |
-| 6 | c 4:30 to 4:34, narrow S-bend | 12 cm over the right line, then 6 cm over the left one, at 26 to 29 mph |
+| 6 | c 4:32, narrow S-bend, over the yellow line at 29 mph | About 15 cm, measured by latfix in the small video (20 cm uncertain). The lane data said 6 cm, and 12 cm over the right line before it, which the video doesn't show |
 
 ## Why it brakes late behind cars
 
@@ -129,7 +129,7 @@ were hardly or never engaged.
 | R1 | Slower than it could | 0 s without a reason (the release branch counts bends too: 14% of clear road) | 0 s |
 | R2 | Brakes for nothing | **FAIL**, 1:37, and too hard at 8:57 | **PASS**, 0 in 17 min |
 | R3 | Complete stops at known stop signs | **FAIL**, 1 of 2 | none on the way |
-| R4 | Stays between the lines | **FAIL**, 3 in one narrow S-bend | **PASS**, 0 |
+| R4 | Stays between the lines | **FAIL**, over the yellow line in one narrow S-bend | **PASS**, 0 |
 | R5 | Jerk, 99.9% of the time under 1.5 m/s³ | **FAIL**, 1.9 | **FAIL**, 2.8 |
 | R6 | Never under 1.2 s behind a car | hardly any cars | **FAIL**, 1.1 s for 2 s after the merge |
 | new | Stops behind cars at most 1.5 times the even braking and 3 s from contact | – | **FAIL**: 3 of 8 under 3 s, and 4:31 |
@@ -148,7 +148,8 @@ were hardly or never engaged.
 4. **longfix: gaps that open.** At 18:55 and 14:46 the gap grew to 34 to 40 m with that car pulling away, at 12:43 to 25 m after a start.
 5. **longfix or release: a tap on the gas in the last meters before a stop sign** (under half a second, not yet standing) shouldn't cancel the stop.
 6. **longfix: hold while standing** (15:51 to 16:17). The hold was dropped and built up 6 times on tiny changes of that car's speed. The car didn't move.
-7. **latfix: the S-bend at c 4:30 to 4:34**, and steering at its limit at 4:49 and 9:55.
+7. **latfix: the S-bend at c 4:30 to 4:34**, and steering at its limit at 4:49 and 9:55. latfix suspects that Stay Between the Lines pushed left, away from a right line that the
+   model put 0.2 to 0.3 m too near. Not proven: it needs the full video of that minute from the 3X.
 8. **maps: chimes** at d 18:37, 18:41 and 18:48 and c 8:53 and 9:00 on roads that go straight on.
 9. Until 1 is installed: Standard or Relaxed, and foot over the brake behind cars that stop.
 
@@ -156,6 +157,10 @@ were hardly or never engaged.
 
 - Measured numbers come from two cameras and the car's own speed. The place of the car ahead is good to about a meter.
 - The calculation repeats the recorded stops to within 0.25 m/s² and 0.6 s, but for 12:10 (1.6 instead of 1.1 m/s², 2.8 instead of 3.6 s). It has no Smoother Stops and no driver.
+- Over a line is measured from the lines that the driving model saw. In the S-bend of c it took the lane for 2.3 m wide, and it is 2.7 to 3.1. So the row about lines in the
+  comparison is a guide, not a count.
+- Both drives had a destination, so WhiskersPilot's route model drove most of the time (found by latfix: nearly all of c, three quarters of d). The older drives can differ in
+  that too.
 - Nothing here says how the new version feels. It hasn't been driven.
 - Three of my own first conclusions were wrong and are corrected here. The van didn't hide the stop sign. The stops don't end with too much of a jolt: 1.0 m/s², his own 0.9. And
   the 3X didn't see the car ahead slow down too late at 4:31: it saw that, but reported the braking too late.

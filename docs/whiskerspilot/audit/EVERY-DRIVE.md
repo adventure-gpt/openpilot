@@ -68,5 +68,6 @@ python -m openpilot.tools.whiskers.audit.leadloop cases.npz out.json 6:38 10:18
 - Whether something *felt* wrong. It ranks by how hard, how close and how often. A drive with no findings can still feel bad.
 - Stop signs that neither the map nor the camera knew, and red lights. For those: pictures, or Dream Drive.
 - Cars beside or behind, people, and everything else that no log line mentions.
+- Whether it really was over a line. The place of the lines comes from the driving model, which can put them 0.2 to 0.3 m too near on a narrow road. Check it in the pictures.
 - Gravel or roads without lines: there is no line to measure the car's place from, so only the driver's hand shows a fault.
 - The simulated car in `leadloop.py` has no Smoother Stops (the last 5 mph come out harder than in the car) and no driver.
