@@ -22,6 +22,7 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import time
 from collections import Counter
 from collections.abc import Iterable
@@ -75,7 +76,7 @@ QUEUE_GAP = 12.0  # m to a car ahead that is why the car stands where it does
 # evidence
 SAME_STOP = 35.0  # m
 QUEUE_LENGTH = 150.0  # m before the line
-WENT = 6.0  # m/s, driven past without slowing down for it
+WENT, KEPT_ON = 6.0, 0.85  # m/s, driven past without slowing down for it, and this much of the speed before: not even braking a little
 CURVE, CURVE_EDGE = 1 / 400, 1 / 1000  # 1/m
 CURVE_TURN = 15.0  # degrees
 CORNER = 25.0  # m of radius: a turn at a junction, not a curve
@@ -98,6 +99,17 @@ def folder() -> Path:
 
   root = Path(Paths.log_root())
   return root.with_name(root.name + "_roads")
+
+
+def forget() -> None:
+  """Everything on this 3X. roadmemd notices, if it is running."""
+  shutil.rmtree(folder(), ignore_errors=True)
+
+
+def forget_last_drive() -> None:
+  """A drive is learned when the next one begins (roadmemd.py), so until then this is all of it."""
+  for path in folder().glob("*.drive"):
+    path.unlink(missing_ok=True)
 
 
 def key_of(drive: str) -> str:
@@ -724,7 +736,7 @@ class Things:
   stops: list[tuple[float, Stop]]
   curves: list[tuple[float, Curve]]
   spots: list[tuple[float, Spot]]
-  disputed: list[tuple[float, str, Seen]]  # stop signs on the map that nobody ever slowed down for
+  disputed: list[tuple[float, str, Seen]]  # stop signs on a map that nobody with a foot on the pedals ever slowed down for
 
 
 @dataclass(frozen=True)
@@ -751,24 +763,30 @@ class Stop:
   seen: Seen
   full: int  # of them came to a complete stop
   went: int  # drove past without slowing down
+  went_by_hand: int  # of them with a person at the pedals
   stood: float  # s, the middle
   braked_from: float  # m before the line, the middle of the drives
-  map: str  # what a map has here, one of KINDS or "". A light, if one of them says so
+  map: str  # what a map has here for this direction, one of KINDS or "". A light, if one of them says so
+  hint: bool  # a map has a stop sign here that may be for another direction, or only expects one because of how the roads meet
 
   @property
   def always(self) -> bool:
-    """Every drive slowed to a crawl here, whatever the traffic, and the map doesn't have a light: as at a stop sign or the end of a road."""
+    """Every drive slowed to a crawl here, whatever the traffic, and no map has a light: as at a stop sign or the end of a road. With a stop sign on the
+    map only people can say otherwise: that WhiskersPilot rolled past one is its fault, not the sign's."""
+    if self.map == "stopSign":
+      return self.seen.times >= LEARNED and self.seen.days >= LEARNED_DAYS and self.went_by_hand == 0
     return self.seen.learned and self.seen.times == self.seen.passes and self.map != "signal"
 
   @property
   def sure(self) -> bool:
-    """Enough to act on. Three red lights in a row happen, so without a stop sign on the map it takes more than being learned."""
-    return self.always and (self.map == "stopSign" or self.seen.times >= SURE)
+    """Enough to act on. Three red lights in a row happen, so without a stop sign on any map it takes more than being learned."""
+    return self.always and (self.map == "stopSign" or self.hint or self.seen.times >= SURE)
 
 
 @dataclass(frozen=True)
 class Curve:
   start: float
+  tight: float  # where it is half as tight as it gets
   end: float
   radius: float  # m, where it is tightest, as driven
   spread: float  # share by which the drives' bends differ
@@ -879,6 +897,8 @@ class Evidence:
       stopped[[x[1] for x in (*group, *waited)]] = True
       near = v[:, max(column - 3, 0) : column + 4]
       slowest = np.array([np.nanmin(row) if np.isfinite(row).any() else np.nan for row in near])
+      went = over & ~stopped & (np.nan_to_num(slowest) > WENT)
+      hand = ~(self.flags[:, max(column - 10, 0) : column + 3] & LONG).any(axis=1)
       braked = [x[2][3] for x in group if np.isfinite(x[2][3])]
       found.append(
         Stop(
@@ -886,26 +906,31 @@ class Evidence:
           spread=float(np.ptp([x[0] for x in group])),
           seen=self._seen(over | stopped, stopped),
           full=len({x[1] for x in (*group, *waited) if x[2][1] < STANDING}),
-          went=int((over & ~stopped & (np.nan_to_num(slowest) > WENT)).sum()),
+          went=int(went.sum()),
+          went_by_hand=int((went & hand).sum()),
           stood=float(np.median([x[2][2] for x in group])),
           braked_from=float(np.median(braked)) if braked else math.nan,
           map=self._mapped(line),
+          hint=any(KINDS[k] == "stopSign" and abs(x - line) <= SAME_STOP for x, k, _ in self.signs),
         )
       )
     return found
 
   def disputed(self) -> list[tuple[float, str, Seen]]:
-    """Stop signs that the map says are for this direction, and that nobody has ever slowed down for."""
+    """Stop signs that a map has for this direction, and that people drove past without slowing down at all, all of them who had the pedals.
+    To be looked at, and nothing more: the sign stays. What WhiskersPilot did there says nothing, because rolling past signs is what it got wrong."""
     out = []
     v = self.columns["v"]
     for at, kind, sure in self.signs:
       column = min(int(at / STEP), self.length - 1)
-      over = self.here[:, column]
-      if not sure or KINDS[kind] != "stopSign" or not over.any() or any(abs(s.at - at) <= SAME_STOP for s in self.stops):
+      if not sure or KINDS[kind] != "stopSign" or any(abs(s.at - at) <= SAME_STOP for s in self.stops):
         continue
-      near = v[over, max(column - 4, 0) : column + 5]
-      if np.nanmin(near, initial=99.0) > WENT:
-        out.append((at, KINDS[kind], self._seen(over, np.zeros(len(over), dtype=bool))))
+      before, near = v[:, max(column - 20, 0) : max(column - 10, 1)], v[:, max(column - 6, 0) : column + 5]
+      hand = self.here[:, column] & ~(self.flags[:, max(column - 20, 0) : column + 5] & LONG).any(axis=1)
+      kept = np.array([np.isfinite(a).any() and np.isfinite(b).any() and np.nanmin(b) > max(KEPT_ON * np.nanmedian(a), WENT)
+                       for a, b in zip(before, near, strict=True)], dtype=bool)
+      if hand.any() and (kept | ~hand).all():
+        out.append((at, KINDS[kind], self._seen(hand, hand & kept)))
     return out
 
   def _curves(self) -> list[Curve]:
@@ -942,6 +967,7 @@ class Evidence:
         found.append(
           Curve(
             start=a * STEP,
+            tight=(a + int(np.argmax(sign * smooth[a:b] >= 0.5 * sign * smooth[peak]))) * STEP,
             end=b * STEP,
             radius=float(1 / abs(smooth[peak])),
             spread=float(np.nanstd(tightest) / max(abs(np.nanmean(tightest)), 1e-6)) if np.isfinite(tightest).any() else math.nan,
@@ -1125,15 +1151,15 @@ class Follower:
     return Ahead(here["seen"], min(until, horizon), fork, self.now.side, here, self.memory.along(legs))
 
 
-# *** summary, for people ***
+# *** summary ***
 
 
 def size(memory: Memory) -> dict:
   """Numbers without places."""
-  once = again = 0
-  for i in range(len(memory.roads)):
-    count = memory.evidence(i).here.sum(axis=0)
-    once += int((count == 1).sum())
-    again += int((count > 1).sum())
+  count = [np.zeros(len(r), np.int32) for r in memory.roads]
+  for p in memory.passes:
+    for r, a, b in p.stretches():
+      count[r][p.at[a] : p.at[b - 1] + 1] += 1
+  once, again = sum(int((c == 1).sum()) for c in count), sum(int((c > 1).sum()) for c in count)
   return {"roads": len(memory.roads), "drives": len(memory.drives()), "km": round((once + again) * STEP / 1000, 1),
           "km_driven_again": round(again * STEP / 1000, 1)}

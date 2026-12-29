@@ -82,6 +82,7 @@ class LaneGuard:
   def __init__(self, on: bool = True):
     self.on = on
     self.lines, self.edges = (Side(), Side()), (Side(), Side())
+    self.extra = (0.0, 0.0)             # m more to keep from the left and the right line, see learned_road.LearnedMargin
     self.reset()
 
   def reset(self) -> None:
@@ -98,7 +99,7 @@ class LaneGuard:
   def _barrier(self, side: int, model, x: np.ndarray) -> tuple[np.ndarray, float, float]:
     """(where it is at x, how much it counts, the margin to keep) for a side's line, or else the road's edge."""
     if self.uses_line(side):
-      shape, trust, margin = model.laneLines[1 + side], self.lines[side].trust, LINE_MARGIN
+      shape, trust, margin = model.laneLines[1 + side], self.lines[side].trust, LINE_MARGIN + self.extra[side]
     else:
       shape, trust, margin = model.roadEdges[side], self.edges[side].trust, EDGE_MARGIN
     return np.interp(x, shape.x, shape.y), trust, margin

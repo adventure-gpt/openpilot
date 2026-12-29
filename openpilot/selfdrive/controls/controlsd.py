@@ -23,6 +23,7 @@ from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.whiskers.lane_change import route_signals
 from openpilot.whiskers.lane_guard import LaneGuardControl
+from openpilot.whiskers.learned_road import LearnedMargin
 from openpilot.whiskers.long_extras import LongExtras
 from openpilot.whiskers.set_speed import SetSpeed, presses_set_speed
 from openpilot.whiskers.signal_pause import SignalPause
@@ -44,10 +45,11 @@ class Controls:
     self.CI = interfaces[self.CP.carFingerprint](self.CP)
 
     self.long_extras = LongExtras(self.CP, self.params)  # WhiskersPilot
+    self.learned_margin = LearnedMargin(self.params)  # WhiskersPilot
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
                                    'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'whiskersLaneChange', 'whiskersAttention',
-                                   *self.long_extras.services], poll='selfdriveState')
+                                   *self.long_extras.services, *self.learned_margin.services], poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState', 'whiskersLaneGuard'])
 
     self.signal_pause = SignalPause(self.params)  # WhiskersPilot
@@ -139,6 +141,8 @@ class Controls:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+      if self.learned_margin.on and self.lane_guard.guard is not None:
+        self.lane_guard.guard.extra = self.learned_margin.update(self.sm, CS.vEgo, DT_CTRL)  # WhiskersPilot
       new_desired_curvature += self.lane_guard.update(self.sm, CC.latActive)  # WhiskersPilot: before the limits, which are as they were
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS

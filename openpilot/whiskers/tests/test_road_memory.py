@@ -309,13 +309,38 @@ class TestEvidence(unittest.TestCase):
 
   def test_the_map_is_never_evidence(self):
     way = Way(STREET)
-    memory = learned(*(drive(way, seed=i, day=20000 + i) for i in range(3)))
-    memory.roads[0].facts = {"osm": rm.Facts("map", [(1000.0, 0, True), (1500.0, 0, False)], [(0.0, 2000.0, 13.4)])}
+    signs = {"osm": rm.Facts("map", [(1000.0, 0, True), (1500.0, 0, False)], [(0.0, 2000.0, 13.4)])}
+    memory = learned(*(drive(way, seed=i, day=20000 + i, long_on=0) for i in range(3)))
+    memory.roads[0].facts = signs
     known = memory.evidence(0)
     self.assertEqual(known.stops, [])
-    (at, kind, seen), = known.disputed()  # nobody ever slowed down for it, and the other one may be for the other direction
-    self.assertEqual((at, kind, seen.passes, seen.times), (1000.0, "stopSign", 3, 0))
+    (at, kind, seen), = known.disputed()  # people never slowed down for it. The other one may be for the other direction, and says nothing
+    self.assertEqual((at, kind, seen), (1000.0, "stopSign", rm.Seen(3, 3, 3)))
     self.assertAlmostEqual(known.at(500)["limit"], 13.4)
+    memory.add(rm.passes_of(drive(way, day=20005, seed=9, long_on=0, stops=[(1000, 2)]), "stopped"))
+    self.assertEqual(memory.evidence(0).disputed(), [])
+
+  def test_rolling_through_a_sign_is_not_evidence_against_it(self):
+    """As on the first drives: WhiskersPilot took a stop sign at walking pace, or didn't slow down for it at all."""
+    way = Way(STREET)
+    signs = {"osm": rm.Facts("map", [(1000.0, 0, True)])}
+    rolled = drive(way, stops=[(1000, 0)])
+    self.assertGreater(rolled["v"][300:].min(), 0.1)  # it never stood
+    memory = learned(rolled, drive(way, day=20001, seed=1), drive(way, day=20002, seed=2), drive(way, day=20003, seed=3))
+    memory.roads[0].facts = signs
+    known = memory.evidence(0)
+    self.assertEqual(known.disputed(), [])
+    self.assertEqual((known.stops[0].map, known.stops[0].went, known.stops[0].went_by_hand), ("stopSign", 3, 0))
+    # driven past by WhiskersPilot only: nothing is said about the sign, and people who stop make it a sure one all the same
+    memory = learned(*(drive(way, seed=i, day=20000 + i) for i in range(3)))
+    memory.roads[0].facts = signs
+    self.assertEqual(memory.evidence(0).disputed(), [])
+    memory.add(p for i in range(3) for p in rm.passes_of(drive(way, seed=9 + i, day=20010 + i, long_on=0, stops=[(1000, 2)]), f"by hand {i}"))
+    stop, = memory.evidence(0).stops
+    self.assertEqual((stop.seen.times, stop.seen.passes, stop.went, stop.sure), (3, 6, 3, True))
+    memory.roads[0].facts = {}
+    memory.changed()
+    self.assertFalse(memory.evidence(0).stops[0].sure)  # without the sign it could as well be a light
 
   def test_nothing_is_learned_from_one_day(self):
     self.assertFalse(rm.Seen(5, 5, 1).learned)

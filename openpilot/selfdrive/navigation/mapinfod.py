@@ -23,6 +23,7 @@ from openpilot.selfdrive.navigation.route import RouteTracker
 from openpilot.selfdrive.navigation.tile_sources import media_dir
 
 RATE = 1.0
+MEMORY_STALE = 3.0          # s; roadmemd sends once a second
 RESCAN_SECONDS = 30.0       # to notice a file copied over, or driving out of one into another
 MAX_POSITION_ERROR = 20.0   # meters
 TYPICAL_POSITION_ERROR = 5.0
@@ -202,6 +203,24 @@ class MapInfo:
     self.previous = None
 
 
+def with_learned(ahead: Ahead | None, sm) -> Ahead | None:
+  """Adds the places where every drive so far has stopped, from roadmemd, as stop signs that the car has seen itself. With a map or without one.
+  What the map says stays as it is: that no drive stopped at a sign is told in whiskersRoadMemory, and changes nothing."""
+  age = time.monotonic() - sm.recv_time['whiskersRoadMemory']
+  if not sm.valid['whiskersRoadMemory'] or not sm.seen['whiskersRoadMemory'] or age > MEMORY_STALE:
+    return ahead
+  source = latest_gps_source(sm)
+  gone = age * max(float(sm[source].speed), 0.0) if source is not None else 0.0
+  lights = [s.distance for s in ahead.stops if s.kind == md.SIGNAL] if ahead is not None else []
+  learned = [road_ahead.Stop(float(s.distance) - gone, md.STOP, True, md.LEARNED) for s in sm['whiskersRoadMemory'].stops
+             if s.sure and np.isfinite(s.distance) and all(abs(s.distance - gone - light) > road_ahead.MERGE for light in lights)]
+  if not learned:
+    return ahead
+  if ahead is None:
+    return Ahead(0.0, 0.0, 0.0, learned[:road_ahead.MAX_STOPS], [], False, "", "learned")
+  return replace(ahead, stops=road_ahead.merge([*ahead.stops, *learned]))
+
+
 def message(ahead: Ahead | None):
   msg = messaging.new_message('whiskersMapInfo', valid=ahead is not None)
   if ahead is None:
@@ -218,13 +237,13 @@ def message(ahead: Ahead | None):
 
 
 def main():
-  sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute'])
+  sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute', 'whiskersRoadMemory'])
   pm = messaging.PubMaster(['whiskersMapInfo'])
   mapinfo, rk = MapInfo(), Ratekeeper(RATE)
   while True:
     sm.update(0)
     try:
-      ahead = mapinfo.update(sm)
+      ahead = with_learned(mapinfo.update(sm), sm)
     except Exception:  # a damaged file: say nothing, and try again with a fresh look
       cloudlog.exception("mapinfod.failed")
       mapinfo.close()

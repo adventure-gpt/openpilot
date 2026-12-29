@@ -31,7 +31,7 @@ from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.widgets.list_view import button_item, multiple_button_item, text_item, toggle_item
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
-from openpilot.whiskers import comma_servers, theme
+from openpilot.whiskers import comma_servers, road_memory, theme
 from openpilot.whiskers.car_state import has_blind_spot_sensors
 from openpilot.whiskers.features import Place
 from openpilot.whiskers.hard_brake import can_brake_harder
@@ -77,11 +77,13 @@ class NavigationLayout(Widget):
       enabled=lambda: ui_state.navigation_enabled and ui_state.nav_destination_set and may_type())
     self._forget = button_item(lambda: tr("Usual Routes"), lambda: tr("FORGET"),
                                lambda: tr("Deletes the ways that were learned from your drives. Nothing else is deleted."), callback=self._on_forget)
+    self._forget_roads = button_item(lambda: tr("Learned Roads"), lambda: tr("FORGET"), lambda: tr(
+      "Deletes what this device remembers of the roads you drive: the last drive only, or everything. The recordings stay."), callback=self._on_forget_roads)
     self._features = FeatureItems(Place.NAVIGATION, self._params)
     self._voice_model = VoiceModelRow()
     self._scroller = Scroller([self._destination, self._preview, self._phone, *self._favorites.values(), self._recent, self._navigation, self._provider,
                                self._server, self._maps,
-                               *self._features.items.values(), self._voice_model.item, self._forget], line_separator=True, spacing=0)
+                               *self._features.items.values(), self._voice_model.item, self._forget, self._forget_roads], line_separator=True, spacing=0)
 
   # destination
   def _destination_title(self) -> str:
@@ -133,6 +135,12 @@ class NavigationLayout(Widget):
       self._go(place)
     else:
       open_search(lambda p: destinations.set_favorite(self._params, slot, p), self._favorite_title(slot))
+
+  def _on_forget_roads(self):
+    choices = {tr("The last drive"): road_memory.forget_last_drive, tr("Everything"): road_memory.forget}
+    dialog = MultiOptionDialog(tr("What should it forget?"), list(choices))
+    dialog._callback = lambda result: choices[dialog.selection]() if result == DialogResult.CONFIRM and dialog.selection in choices else None
+    gui_app.push_widget(dialog)
 
   def _on_forget(self):
     ask(tr("Forget the ways learned from your drives?"), tr("Forget"), usual_routes.forget)
