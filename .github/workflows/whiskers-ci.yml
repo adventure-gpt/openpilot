@@ -187,11 +187,16 @@ jobs:
           path: sim*.log
 
   replay:
-    name: process replay
+    name: process replay, ${{ matrix.settings }}
     if: inputs.replay
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # off: without WhiskersPilot's driving settings every recorded car has to drive as with upstream. As they come: what the settings change, to read
+        settings: ["settings off", "settings as they come"]
     steps:
       - uses: actions/checkout@v7
       - run: ./tools/op.sh setup
@@ -200,15 +205,18 @@ jobs:
           path: /tmp/scons_cache
           key: scons-${{ github.ref_name }}-${{ github.sha }}
       - run: tools/op.sh build
-      - run: openpilot/selfdrive/test/process_replay/test_processes.py -j$(nproc)
+      - if: matrix.settings == 'settings off'
+        run: python openpilot/tools/whiskers/replay_upstream.py -j$(nproc)
+      - if: matrix.settings != 'settings off'
+        run: openpilot/selfdrive/test/process_replay/test_processes.py -j$(nproc)
       - if: always()
         run: cat openpilot/selfdrive/test/process_replay/diff.txt || true
       # the test itself only fails when a process crashes
-      - run: python3 openpilot/tools/whiskers/replay_check.py
+      - run: python openpilot/tools/whiskers/replay_check.py ${{ matrix.settings != 'settings off' && '--settings' || '' }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: replay-diff
+          name: replay-diff ${{ matrix.settings }}
           path: openpilot/selfdrive/test/process_replay/diff.txt
 
   opendbc:

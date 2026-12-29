@@ -36,8 +36,10 @@ From the WhiskersPilot environment (`source .venv/bin/activate`):
 fails if panda blocks anything or sees two senders, or if the car waits for the gas after a stop behind another car. `approach_s` is how long
 [APPROACH.md](APPROACH.md)'s rule slowed it down for each reason. `--honda` is upstream's simulated Civic, without panda.
 
-In process replay the startup alert's text and driver monitoring are the only expected differences; `replay_check.py` fails on any other. Run it with `WHISKERS_DM=1` to include
-dmonitoringd, whose upstream logic is unchanged when DM is turned back on.
+Process replay runs twice. With the settings off that change the driving (`replay_upstream.py`), the startup alert's text and driver monitoring are the
+only expected differences from upstream, and `replay_check.py` fails on any other. With the settings as they come, `replay_check.py --settings` lists
+what they change on which of the 16 recorded cars, for you to read. A replay is open loop: the car doesn't answer, so a small wish for the steering can
+show as a large torque. Run it with `WHISKERS_DM=1` to include dmonitoringd, whose upstream logic is unchanged when DM is turned back on.
 
 ## Does the model follow routes?
 
