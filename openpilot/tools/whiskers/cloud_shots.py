@@ -44,7 +44,7 @@ STATUS = {"free": 84_675_137_536, "version": "1.0.1", "branch": "whiskerspilot",
 NOTCH = {"top": 59, "bottom": 34}
 IPHONE, IPHONE_SE = (393, 852), (375, 667)
 # what a browser leaves of the usual screens, with the fewest cards next to each other and the smallest width of the video there
-WINDOWS = ((1440, 789, 4, 780), (1920, 969, 5, 1050), (2560, 1329, 6, 1500))
+WINDOWS = ((1440, 789, 4, 740), (1920, 969, 5, 1020), (2560, 1329, 6, 1480))
 KEYS = {"Space": (" ", 32), "ArrowRight": ("ArrowRight", 39), "ArrowDown": ("ArrowDown", 40), "Enter": ("Enter", 13)}
 KEPT = """navigator.serviceWorker.ready.then(() => caches.keys()).then(async (all) => {
   for (const name of all) if (name.includes('shell') && await (await caches.open(name)).match('/app.js')) return true;
@@ -55,6 +55,7 @@ INSETS = """(() => { const e = document.createElement('i');
   const style = getComputedStyle(e), found = [parseFloat(style.paddingTop), parseFloat(style.paddingBottom)];
   e.remove();
   return found; })()"""
+PLACE = "Number(document.querySelector('.timeline').getAttribute('aria-valuenow'))"
 COVERED = """(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), tab = box('#tabs a'), wrong = [];
   if (box('.brand').top < TOP) wrong.push('the brand is under the clock');
   if (tab.bottom > innerHeight - BOTTOM + 0.5) wrong.push('the tabs are under the home bar');
@@ -88,7 +89,10 @@ def make_videos(folder: Path) -> dict:
   wanted = {**{look: (folder / f"{look}.ts", 20, look) for look in fake_drives.LOOKS}, "minute": (folder / "minute.ts", 60, "dusk")}
   with ThreadPoolExecutor(3) as pool:
     list(pool.map(lambda v: v[0].exists() or fake_drives.write_video(*v), wanted.values()))
-  return {name: path.read_bytes() for name, (path, _, _) in wanted.items()}
+  raw = folder / "minute.h264"
+  if not raw.exists():
+    subprocess.run([fake_drives.FFMPEG, "-v", "error", "-i", str(wanted["minute"][0]), "-c", "copy", "-f", "h264", str(raw)], check=True)
+  return {"raw": raw.read_bytes(), **{name: path.read_bytes() for name, (path, _, _) in wanted.items()}}
 
 
 def fill_cloud(web: server.Server, videos: dict) -> None:
@@ -119,6 +123,10 @@ def fill_cloud(web: server.Server, videos: dict) -> None:
   upload(MARKED, "0/qcamera.ts", videos["minute"], when)
   upload(MARKED, "1/qcamera.ts", videos["dusk"], when)
   upload(MARKED, "0/qlog.zst", b"log" * 200_000, when)
+  for view in ("wide", "cabin"):  # the compressed copies that encode.py makes
+    folder = web.store.drives / MARKED / "view" / "0"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{view}.hd.h264").write_bytes(videos["raw"])
   send("POST", "status", json.dumps(STATUS).encode())
   for angle in range(3):
     send("POST", "settings", json.dumps({"settings": {"WhiskersTightTurnAngle": angle}}).encode())
@@ -242,22 +250,58 @@ class Viewer(Part):
       self.until(page, "document.querySelector('video').currentTime > 0.3", "the video doesn't play")
       shot("drive_playing", "", "Hard braking", PHONE)
       page.run("[...document.querySelectorAll('.row')].find((r) => r.innerText.includes('A setting changed')).click()")  # at 1:02, so from 0:59
-      self.until(page, "document.querySelector('video').src.endsWith('/1.mp4') && document.querySelector('video').currentTime > 0.1",
-                 "a mark at the end of a minute doesn't go on into the next one", 30)
+      self.expect(page.run(PLACE) in (58, 59, 60), "a mark doesn't go to a little before it")
+      page.run("window.jumps = []; { const v = document.querySelector('video'); let last = null; " +
+               "const each = (now, m) => { if (last !== null) jumps.push(now - last); last = now; v.requestVideoFrameCallback(each); }; v.requestVideoFrameCallback(each); }")
+      self.until(page, f"{PLACE} >= 62", "a mark at the end of a minute doesn't go on into the next one", 30)
+      self.expect(page.run("Math.max(...jumps.slice(3))") < 400, "the picture stands still where a minute ends")
       page.run("document.querySelector('.keep').click()")
       self.until(page, "document.querySelector('.keep').innerText === 'Kept'", "Keep doesn't show")
-      self.expect(page.run("document.querySelector('video').src.endsWith('/1.mp4')") is True, "Keep restarts the video")
+      self.expect(page.run(PLACE) >= 62, "Keep restarts the video")
+      self.cameras(page, shot)
+      page.run("document.querySelector('[aria-label=\"Name and note\"]').click()")
+      page.run("document.getElementById('title').value = 'To the lake'; document.getElementById('note').value = 'Rain at the end'")
+      shot("drive_name", "", "Name and note", PHONE)
+      page.run(press("Save", "dialog"))
+      self.expect(page.wait_for("Rain at the end") and page.run("document.querySelector('h1').textContent") == "To the lake", "the name isn't shown")
+      page.run(press("Save video"))
+      shot("drive_save", "", "Around this moment", PHONE)
+      self.expect(page.run("document.querySelector('dialog a').href.includes('from=')") is True, "a clip has no beginning")
+      page.run(press("Cancel", "dialog"))
       page.run(press("Delete"))
       shot("drive_delete", "", "Delete this drive?", PHONE)
       page.run(answer("Delete"))
       self.expect(page.wait_for("8 drives"), "a deleted drive is still listed")
       self.expect(MARKED not in webs[0].store.names(), "Delete doesn't delete")
       shot("gone", f"{full}/#/drive/00000099--cccccccccc", "That isn't here")
+      shot("status_deleted", f"{full}/#/status", "Recently deleted")
+      page.run(press("Restore"))
+      self.until(page, "!document.body.innerText.includes('Recently deleted')", "a restored drive is still listed as deleted")
+      self.expect(webs[0].store.meta(MARKED).get("title") == "To the lake", "Restore doesn't bring the drive back")
       page.show(f"{empty}/?token={VIEWER}", PHONE, False)
       page.wait_for("No drives yet")
       for width in (SMALL, PHONE, COMPUTER):
         shot("empty", empty, "Your Own Cloud", width)
       shot("empty_status", f"{empty}/#/status", "Not heard from yet")
+
+
+  def cameras(self, page: Page, shot) -> None:
+    """Every layout, with all cameras on the same time."""
+    for layout, views in (("pip", 3), ("side", 3), ("grid", 3), ("single", 1)):
+      page.run(f"document.querySelector('[data-layout={layout}].tool').click()")
+      if layout == "pip":
+        page.run("[...document.querySelectorAll('.cameras .chip')].forEach((c) => { if (c.getAttribute('aria-pressed') !== 'true') c.click(); })")
+      self.expect(page.run("document.querySelectorAll('.stage video').length") == views, f"{layout} doesn't show {views} cameras")
+      if views == 3:
+        page.run("document.querySelector('.tool[aria-label^=Play]')?.click(); [...document.querySelectorAll('.row')].find((r) => r.innerText.includes('Hard braking')).click()")
+        self.until(page, "(() => { const t = [...document.querySelectorAll('.stage video')].map((v) => v.currentTime); return t.every((x) => x > 8.5 && Math.abs(x - t[0]) < 0.2); })()",
+                   f"the cameras of {layout} aren't on the same time", 20)
+        shot(f"cameras_{layout}", "", "Hard braking", PHONE)
+        page.run("window.scrollTo(0, 0)")
+        if layout == "pip":
+          page.run("document.querySelector('.tile-view:not(.lead) video').click()")
+          self.expect(page.run("document.querySelector('.lead').dataset.view") != "road", "pressing a small camera doesn't make it the large one")
+          page.run("document.querySelector('.tile-view[data-view=road] video').click()")
 
 
 class Account(Part):
@@ -520,10 +564,9 @@ class Desktop(Part):
     self.until(page, "!document.querySelector('video').paused && document.querySelector('video').currentTime > 0.2", "Space doesn't play")
     self.key(page, "k")
     self.expect(page.run("document.querySelector('video').paused") is True, "K doesn't pause")
-    place = "Number(document.querySelector('.timeline').getAttribute('aria-valuenow'))"
-    before = page.run(place)
+    before = page.run(PLACE)
     self.key(page, "l")
-    self.expect(9 <= page.run(place) - before <= 11, "L doesn't go 10 seconds on")
+    self.expect(9 <= page.run(PLACE) - before <= 11, "L doesn't go 10 seconds on")
     self.key(page, "n")
     self.until(page, "document.querySelector('.row[aria-current]') !== null", "N doesn't go to a mark")
     self.look(page, "desktop_mark", "Hard braking")

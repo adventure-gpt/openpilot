@@ -6,10 +6,12 @@
 // "Seconds of the drive" run on through minutes that are missing; a video's own time doesn't. Feed.inside() and Feed.outside() go between them.
 
 const VIEWS = {road: "Road", wide: "Wide", cabin: "Cabin"};
+const FULL = {road: "fcamera.hevc", wide: "ecamera.hevc", cabin: "dcamera.hevc"};
 const LAYOUTS = {single: ["One camera", "single"], pip: ["Small beside large", "pip"], side: ["Side by side", "side"], grid: ["Grid", "grid"]};
 const QUALITY = {auto: "Auto", sd: "Data saver", hd: "HD", original: "Original"};
 const APPLE = /^Apple/.test(navigator.vendor || "") && Boolean(document.createElement("video").canPlayType("application/vnd.apple.mpegurl"));
 const Source = window.MediaSource || window.ManagedMediaSource;
+const HEVC = APPLE || Boolean(Source?.isTypeSupported('video/mp4; codecs="hvc1.1.6.L150.B0,mp4a.40.2"'));  // the originals
 const net = {rate: 0};  // bits a second, as measured with the pieces
 const chosenLooks = {layout: "single", views: ["road"], quality: "auto", muted: true};
 try { Object.assign(chosenLooks, JSON.parse(localStorage.getItem("whiskers-player") || "{}")); } catch (error) { /* then as it comes */ }
@@ -340,7 +342,8 @@ function player(d) {
   const chips = el("div", {class: "cameras", role: "group", "aria-label": "Cameras"});
 
   function reason(view) {
-    const files = Object.keys(d.files), name = {road: "fcamera", wide: "ecamera", cabin: "dcamera"}[view];
+    const files = Object.keys(d.files), name = FULL[view];
+    if (files.some((f) => f.includes(name))) return "its copy is still being made";
     if (d.stripped && !files.some((f) => f.includes(name))) return "not here anymore: its room was needed";
     return files.some((f) => f.includes("camera.hevc")) ? "not recorded, or not sent yet" : "not sent by the 3X";
   }
@@ -380,7 +383,7 @@ function player(d) {
       v.defaultPlaybackRate = rate;
       for (const event of ["play", "pause", "ended"]) v.addEventListener(event, () => { if (feed === lead) playing(event); });
       v.addEventListener("timeupdate", () => { if (feed === lead && !dragging && !v.seeking && v.readyState > 1 && feed.wanted === null) place(feed.position); });
-      const name = el("button", {class: "name", onclick: (event) => { event.stopPropagation(); if (looks.layout !== "single") front(view); }}, VIEWS[view]);
+      const name = el("button", {class: "name", onclick: (event) => { event.stopPropagation(); if (looks.layout !== "single") front(view); }}, el("span", {}, VIEWS[view]));
       const tile = el("div", {class: "tile-view", "data-view": view}, v, missing, name);
       tile.addEventListener("click", () => { if (looks.layout === "pip" && feed !== lead) front(view); else toggle(); });
       tile.addEventListener("dblclick", () => { if (looks.layout === "grid" || looks.layout === "side") { looks.views = [view, ...looks.views.filter((o) => o !== view)]; arrange("single"); } else full.click(); });
@@ -409,7 +412,9 @@ function player(d) {
     const wide = screen.clientWidth * Math.min(2, window.devicePixelRatio || 1);
     views.forEach((view, i) => {
       const feed = feeds.get(view), size = small ? wide / 2 : i ? wide / 3 : wide;
-      const own = looks.quality === "original" && !((d.views[view] || {}).original > 0) ? "auto" : looks.quality;
+      const there_ = d.views[view];
+      let own = looks.quality === "original" && !(there_.original > 0) ? "auto" : looks.quality;
+      if (own === "auto" && HEVC && view !== "road" && there_.original > there_.hd) own = "original";  // its copies aren't made yet
       const wish = own + (own === "auto" && size < 760 ? " small" : "");
       feed.small = wish.endsWith("small");
       feed.ahead = i ? 30 : 60;
@@ -500,7 +505,7 @@ function player(d) {
       if (feed === lead || !feed.minutes.length) continue;
       const here_ = feed.inside(s, true) !== null;
       missing.hidden = here_;
-      if (!here_) missing.textContent = VIEWS[view] + ": nothing of this minute";
+      if (!here_) missing.textContent = VIEWS[view] + ": " + (d.files[Math.floor(s / 60) + "/" + FULL[view]] ? "the copy of this minute is still being made" : reason(view));
       feed.follow(s, on, rate);
     }
   }

@@ -251,10 +251,10 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
 .screen { display: grid; width: 100%; height: 100%; gap: 2px; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .tile-view { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #000; }
 .tile-view video { position: absolute; inset: 0; }
-.name { position: absolute; left: 8px; top: 8px; min-height: 0; padding: 3px 9px; border-radius: 7px; background: rgb(5 9 22 / 0.720); color: var(--soft); font-size: 13px; }
-.name::after { content: ""; position: absolute; inset: -10px; }
+.name, .name:hover, .name:active { position: absolute; left: 0; top: 0; align-items: flex-start; justify-content: flex-start; min-width: 60px; padding: 8px; background: none !important; }
+.name span { padding: 2px 9px; border-radius: 7px; background: rgb(5 9 22 / 0.720); color: var(--soft); font-size: 13px; }
 .stage[data-layout=single] .name { display: none; }
-.lead .name { color: var(--cyan); }
+.lead .name span { color: var(--cyan); }
 .missing { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; background: var(--well); color: var(--muted); text-align: center; font-size: 14px; }
 .tile-view:not(.lead).busy::after { content: ""; position: absolute; right: 10px; top: 10px; width: 16px; height: 16px; border: 2px solid var(--cyan); border-right-color: transparent; border-radius: 50%; animation: turn 0.900s linear infinite; }
 .why { place-self: end center; padding: 4px 12px; margin-bottom: 14px; border-radius: 8px; background: rgb(5 9 22 / 0.820); font-size: 14px; pointer-events: none; }
@@ -311,7 +311,7 @@ textarea { width: 100%; padding: 10px 14px; border: 1px solid var(--edge); borde
 .ends { display: flex; gap: 20px; color: var(--soft); font-size: 15px; }
 .ends span { display: inline-flex; align-items: center; gap: 8px; }
 iframe { display: block; width: 100%; height: 70vh; border: 0; border-radius: 12px; background: var(--well); }
-@media (min-width: 760px) { .tiles { grid-template-columns: repeat(4, minmax(0, auto)); } .player .stage { width: 100%; max-height: max(320px, calc(100dvh - 300px)); } }
+@media (min-width: 760px) { .tiles { grid-template-columns: repeat(4, minmax(0, auto)); } .player .stage { width: 100%; max-height: max(320px, calc(100dvh - 356px)); } }
 
 /* a computer: the window is used up to its edges, and the video is as large as its height allows. What doesn't fit under it is beside it */
 kbd { display: inline-block; min-width: 26px; padding: 1px 7px; border: 1px solid var(--edge); border-radius: 6px; color: var(--soft); font: 600 13px/1.5 Inter, system-ui, sans-serif; text-align: center; }
@@ -347,7 +347,7 @@ kbd { display: inline-block; min-width: 26px; padding: 1px 7px; border: 1px soli
   .crumbs .heading > div { display: flex; align-items: baseline; gap: 12px; }
   .crumbs h1 { font-size: 26px; white-space: nowrap; }
   .crumbs .soft { margin: 0; font-size: 18px; white-space: nowrap; }
-  .columns { --stage: max(360px, calc(100dvh - 256px)); position: relative; margin-top: 14px; grid-template-columns: minmax(0, calc(var(--stage) * 526 / 330)) minmax(360px, 1fr); }
+  .columns { --stage: max(360px, calc(100dvh - 312px)); position: relative; margin-top: 14px; grid-template-columns: minmax(0, calc(var(--stage) * 526 / 330)) minmax(360px, 1fr); }
   .columns .actions { position: absolute; right: 0; bottom: calc(100% + 14px); margin: 0; }
   .columns > div + div .panel:first-child { margin-top: 0; }
   .player .stage { max-height: none; }

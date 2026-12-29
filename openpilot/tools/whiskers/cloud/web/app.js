@@ -461,6 +461,7 @@ function track(points, box) {
   const xy = good.map(([lat, lon]) => [lon * k, -lat]);
   const xs = xy.map((p) => p[0]), ys = xy.map((p) => p[1]);
   const minX = Math.min(...xs), minY = Math.min(...ys), span = Math.max(Math.max(...xs) - minX, Math.max(...ys) - minY) || 1e-5;
+  if (span < 5e-4) return null;  // some fifty meters: it stood, and only the GPS moved
   const at = xy.map(([x, y]) => [(x - minX) / span * 1000, (y - minY) / span * 1000]);
   const width = (Math.max(...xs) - minX) / span * 1000, height = (Math.max(...ys) - minY) / span * 1000;
   const first = at[0], last = at[at.length - 1];

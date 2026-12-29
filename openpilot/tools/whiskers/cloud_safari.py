@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Plays a made-up drive of WhiskersCloud in Apple's own player, on a Mac: in Safari, or in Safari of a simulated iPhone. .github/workflows/cloud-safari.yml
+
+  python cloud_safari.py make drive/                  three minutes of every camera, with ffmpeg
+  python cloud_safari.py check drive/ out/            in Safari
+  python cloud_safari.py check drive/ out/ iphone     in the iPhone simulator
+
+Fails if a video stands still where a minute ends, the cameras aren't on the same time, or jumping doesn't work. Only the standard library.
+"""
+from __future__ import annotations
+
+import base64
+import http.client
+import json
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+HERE = Path(__file__).parent
+sys.path[:0] = [str(HERE / "cloud")]
+DRIVE, MINUTES, VIEWER = "00000001--aaaaaaaaaa", 3, "v" * 44
+DRIVER = 5555
+WATCH = """window.seen = [...document.querySelectorAll('.stage video')].map((v) => { const log = {view: v.parentNode.dataset.view, frames: [], waits: 0};
+  v.addEventListener('waiting', () => log.waits++);
+  const each = (now, m) => { log.frames.push([now, m.mediaTime]); v.requestVideoFrameCallback(each); }; v.requestVideoFrameCallback(each); return log; });"""
+
+
+def make(folder: Path) -> None:
+  drive = folder / "drives" / DRIVE
+  jobs = []
+
+  def ffmpeg(*args) -> None:
+    jobs.append(subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-y", *map(str, args)]))
+  for m in range(MINUTES):
+    (drive / "files" / str(m)).mkdir(parents=True, exist_ok=True)
+    (drive / "view" / str(m)).mkdir(parents=True, exist_ok=True)
+
+    def source(size: str, m=m) -> list:
+      return ["-f", "lavfi", "-i", f"testsrc2=size={size}:rate=20:duration=60,setpts=N/20/TB,hue=h={90 * m}"]
+    ffmpeg(*source("526x330"), "-f", "lavfi", "-i", f"sine=frequency={300 + 100 * m}:sample_rate=16000:duration=60", "-c:v", "libx264", "-preset", "veryfast", "-bf", "0", "-g", "15",
+           "-b:v", "300k", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "32k", "-ac", "1", "-muxdelay", "0", "-output_ts_offset", 1000 + 60 * m, "-f", "mpegts",
+           drive / "files" / str(m) / "qcamera.ts")
+    for view in ("road", "wide", "cabin"):
+      for name, size in (("hd", "1280x802"), ("sd", "640x400")):
+        if view != "road" or name == "hd":
+          ffmpeg(*source(size), "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-bf", "0", "-g", "60", "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-f", "h264",
+                 drive / "view" / str(m) / f"{view}.{name}.h264")
+    ffmpeg(*source("1928x1208"), "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none:bframes=0:keyint=30:min-keyint=30:scenecut=0", "-pix_fmt", "yuv420p",
+           "-f", "hevc", drive / "files" / str(m) / "ecamera.hevc")
+  if any(job.wait() for job in jobs):
+    raise SystemExit("ffmpeg failed")
+  meta = {"added": 1_800_000_000, "time": 1_800_000_000, "keep": False, "durations": {str(m): 60 for m in range(MINUTES)},
+          "files": {p.relative_to(drive / "files").as_posix(): {"size": p.stat().st_size, "sha256": "0" * 64} for p in (drive / "files").rglob("*") if p.is_file()}}
+  (drive / "files" / "record.json").write_text(json.dumps({"marks": [{"kind": "bookmark", "seconds": 118.0}]}))
+  (drive / "meta.json").write_text(json.dumps(meta))
+
+
+class Browser:
+  def __init__(self, iphone: bool):
+    self.driver = subprocess.Popen(["safaridriver", "-p", str(DRIVER)])
+    wanted = {"browserName": "Safari", **({"platformName": "iOS", "safari:useSimulator": True, "safari:deviceType": "iPhone"} if iphone else {})}
+    self.session = ""
+    for i in range(6):  # a simulator takes its time the first time
+      time.sleep(3)
+      try:
+        self.session = self.ask("POST", "/session", {"capabilities": {"alwaysMatch": wanted}}, 400)["sessionId"]
+        break
+      except (OSError, RuntimeError) as e:
+        print(f"no browser yet: {e}", flush=True)
+        if i == 5:
+          raise
+
+  def ask(self, method: str, path: str, body: dict | None = None, patience: float = 90):
+    connection = http.client.HTTPConnection("127.0.0.1", DRIVER, timeout=patience)
+    connection.request(method, path, None if body is None else json.dumps(body), {"Content-Type": "application/json"})
+    answer = json.loads(connection.getresponse().read())["value"]
+    if isinstance(answer, dict) and "error" in answer:
+      raise RuntimeError(f"{answer['error']}: {answer.get('message', '')[:300]}")
+    return answer
+
+  def call(self, method: str, path: str, body: dict | None = None):
+    return self.ask(method, f"/session/{self.session}{path}", body)
+
+  def run(self, script: str):
+    return self.call("POST", "/execute/sync", {"script": script, "args": []})
+
+  def value(self, expression: str):
+    return self.run(f"return {expression};")
+
+  def until(self, expression: str, seconds: float = 30) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+      if self.value(expression):
+        return True
+      time.sleep(0.2)
+    return False
+
+  def press(self, selector: str) -> None:
+    """A real press: only that may start a video."""
+    found = self.call("POST", "/element", {"using": "css selector", "value": selector})
+    self.call("POST", f"/element/{next(iter(found.values()))}/click", {})
+
+  def picture(self, path: Path) -> None:
+    path.write_bytes(base64.b64decode(self.call("GET", "/screenshot")))
+
+  def close(self) -> None:
+    try:
+      self.call("DELETE", "")
+    except (OSError, RuntimeError):
+      pass
+    self.driver.terminate()
+
+
+def check(folder: Path, out: Path, iphone: bool) -> int:
+  import server  # ty: ignore[import-not-found]
+  import store  # ty: ignore[import-not-found]
+  out.mkdir(parents=True, exist_ok=True)
+  data = store.Store(folder, 25 * store.GB, 0)
+  web = server.Server("127.0.0.1", 0, data, {"device": "d" * 44, "viewer": VIEWER, "archive": "a" * 44})
+  threading.Thread(target=web.serve_forever, daemon=True).start()
+  site, failed = f"http://127.0.0.1:{web.server_address[1]}", []
+  browser = Browser(iphone)
+  try:
+    browser.call("POST", "/url", {"url": f"{site}/?token={VIEWER}"})
+    browser.until("document.body.innerText.includes('Drives')")
+    print("agent:", browser.value("navigator.userAgent"), "vendor:", browser.value("navigator.vendor"), flush=True)
+    print("HEVC:", browser.value("document.createElement('video').canPlayType('video/mp4; codecs=\"hvc1.1.6.L150.B0\"')"), flush=True)
+    for name, layout, views, quality in (("single", "single", ["road"], "auto"), ("grid", "grid", ["road", "wide", "cabin"], "auto"), ("pip", "pip", ["road", "cabin"], "sd"),
+                                         ("original", "single", ["wide"], "original")):
+      print(f"--- {name}", flush=True)
+      browser.run(f"localStorage.setItem('whiskers-player', {json.dumps(json.dumps({'layout': layout, 'views': views, 'quality': quality, 'muted': True}))});")
+      browser.call("POST", "/url", {"url": f"{site}/?{name}#/drive/{DRIVE}"})
+      if not browser.until("document.querySelectorAll('.stage video').length === %d" % len(views)):
+        failed.append(f"{name}: the page doesn't come")
+        continue
+      browser.until("document.querySelector('.stage video').readyState > 0")
+      browser.run(WATCH)
+      began = time.monotonic()
+      browser.press(".controls .tool")
+      if not browser.until("seen[0].frames.length > 0"):
+        failed.append(f"{name}: doesn't play: " + str(browser.value(
+          "JSON.stringify([...document.querySelectorAll('video')].map((v) => [v.src, v.readyState, v.networkState, v.error && v.error.message]))")))
+        browser.picture(out / f"{name}_failed.png")
+        continue
+      print(f"first picture after {time.monotonic() - began:.2f} s", flush=True)
+      time.sleep(2)
+      browser.run("window.from = seen.map((s) => s.frames.length); [...document.querySelectorAll('.row')].find((r) => r.innerText.includes('Bookmark')).click();")  # to 1:55
+      if not browser.until("Number(document.querySelector('.timeline').getAttribute('aria-valuenow')) >= 116 && seen[0].frames.length > from[0] + 5"):
+        failed.append(f"{name}: jumping doesn't work")
+      browser.run("window.from = seen.map((s) => s.frames.length)")
+      time.sleep(4)
+      browser.picture(out / f"{name}.png")
+      time.sleep(5)
+      logs = browser.value("seen.map((s, i) => ({view: s.view, waits: s.waits, frames: s.frames.slice(from[i])}))")
+      lead = logs[0]["frames"]
+      for log in logs:
+        frames = log["frames"]
+        gap = max((b[0] - a[0] for a, b in zip(frames, frames[1:])), default=1e9)
+        jump = max((b[1] - a[1] for a, b in zip(frames, frames[1:])), default=1e9)
+        off = sorted(abs(t - n[1] - (when - n[0]) / 1000) for when, t in frames for n in [min(lead, key=lambda f, when=when: abs(f[0] - when))])
+        crossed = bool(frames) and frames[0][1] < 120 < frames[-1][1]
+        print(f"{log['view']}: {len(frames)} pictures, longest gap {gap:.0f} ms, largest step {1000 * jump:.0f} ms, waits {log['waits']}, "
+              f"off by {1000 * off[len(off) // 2] if off else -1:.0f} ms, over the end of a minute: {crossed}", flush=True)
+        if not crossed or gap > 500 or (off and off[len(off) // 2] > 0.25):
+          failed.append(f"{name}: {log['view']} isn't smooth or not in step")
+  finally:
+    browser.close()
+  print("\n".join(failed) or "everything plays")
+  return 1 if failed else 0
+
+
+if __name__ == "__main__":
+  if len(sys.argv) < 3 or sys.argv[1] not in ("make", "check"):
+    raise SystemExit(__doc__)
+  if sys.argv[1] == "make":
+    shutil.rmtree(sys.argv[2], ignore_errors=True)
+    make(Path(sys.argv[2]))
+  else:
+    sys.exit(check(Path(sys.argv[2]), Path(sys.argv[3]), "iphone" in sys.argv[4:]))

@@ -39,6 +39,14 @@ the way; clear states for loading, nothing, errors and no connection. Keyboard, 
 
 **Reliability.** Nightly copies of the account, names and settings, also on the PC; a slow check of all stored hashes; a health page; a watchdog.
 
+**Compression.** The full-size cameras record 10 Mbit/s each, 14 GB an hour together. A service of its own, `encode.py`, makes H.264 copies that every
+browser plays: 1280 wide at a quarter of the size or less, and 640 wide for slow connections (the road has its small video for that). It has the lowest priority
+on the server and waits while others work. Originals only make room once their copy is complete, picture for picture. HEVC copies would save more, but
+take seven times as long on this server, and not every browser plays them. Auto chooses by the connection; Data saver, HD and Original can be chosen.
+
+**Several cameras at once.** Road, wide and cabin on one timeline: one camera, a small one over a large one, side by side, or a grid. One leads, with the
+sound and the time; the others follow it by playing a little faster or slower, and jump if they are far off. What a camera doesn't have is said in its place.
+
 ## Order, and how it is proven
 
 1. A copy of the service on the server, with the real drives as hard links, on the loopback address. Measure today's playback there.
