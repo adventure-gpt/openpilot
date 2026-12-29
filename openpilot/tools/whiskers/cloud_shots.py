@@ -530,7 +530,21 @@ class App(Part):
     serve("d")  # and in one that was left open for days
     page.run("awake = 0; document.dispatchEvent(new Event('visibilitychange'))")
     told("an app that was left open doesn't notice a new version")
-    reload("d")
+    serve("e")  # and once more before anybody has pressed Reload
+    page.run("awake = 0; document.dispatchEvent(new Event('visibilitychange'))")
+    self.until(page, "caches.has('whiskers-shell-eeeeeeeeeeee')", "the second new version isn't fetched", 40)
+    time.sleep(2)
+    told("the line goes away with the second new version")
+    reload("e")
+    serve("f")  # a page that is new already, while the kept ones are still old
+    page.call("Network.setBypassServiceWorker", bypass=True)
+    page.show_as_is(f"{SITE}/?fresh#/")
+    self.until(page, "window.version_ === 'f'", "the page doesn't come past the kept ones", 20)
+    self.until(page, "caches.keys().then((all) => all.includes('whiskers-shell-ffffffffffff') && !all.includes('whiskers-shell-eeeeeeeeeeee'))",
+               "a new page doesn't bring its version", 40)
+    time.sleep(2)
+    self.expect(not page.run(line), "a page that is new speaks of a new version")
+    page.call("Network.setBypassServiceWorker", bypass=False)
 
   def run(self, folder: Path) -> None:
     data = store.Store(folder, store.GB, 0)

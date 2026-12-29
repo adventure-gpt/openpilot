@@ -2,7 +2,7 @@
 // Lets the web app open without a connection. It keeps the pages' own files and the drives' pictures. What the server said about the drives is
 // kept by common.js, which can tell the reader how old it is. Nothing that changes something goes through here.
 
-const SHELL = "whiskers-shell-__VERSION__", DATA = "whiskers-data";  // the server puts in the version: it changes with any of these files
+const VERSION = "__VERSION__", SHELL = "whiskers-shell-" + VERSION, DATA = "whiskers-data";  // the server puts in the version, it changes with any file
 const LOOKS = ["/login", "/login.js", "/common.js", "/kit.js", "/feed.js", "/share.js", "/style.css", "/manifest.webmanifest", "/assets/inter.woff2", "/assets/emblem.webp", "/assets/asleep.webp",
   "/assets/driving.webp", "/assets/night.webp", "/assets/icon-cloud-192.png"];
 const INSIDE = ["/", "/app.js", "/player.js", "/formats.js", "/editor.js", "/links.js"];  // only for who is signed in
@@ -26,11 +26,13 @@ self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     for (const name of await caches.keys()) if (name.startsWith("whiskers-shell-") && name !== SHELL) await caches.delete(name);
     await self.clients.claim();
+    for (const page of await self.clients.matchAll({type: "window"})) page.postMessage({version: VERSION});
   })());
 });
 
 self.addEventListener("message", (event) => {
   if (event.data === "signed in") event.waitUntil(keep(INSIDE).catch(() => {}));
+  if (event.data === "version") event.source.postMessage({version: VERSION});
 });
 
 async function own(request, path) {

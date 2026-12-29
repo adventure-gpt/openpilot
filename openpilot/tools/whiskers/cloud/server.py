@@ -345,7 +345,7 @@ class Handler(BaseHTTPRequestHandler):
     if file.startswith("assets/"):
       return self.send_file(WEB / file, kind, cache="max-age=86400")
     body, headers = (WEB / file).read_bytes(), {"Cache-Control": "private, no-cache", "Vary": "Accept-Encoding"}
-    if file == "sw.js":
+    if file in ("sw.js", "index.html"):  # both say it, so that a page can tell whether it is an old one
       body = body.replace(b"__VERSION__", self.app.web_version.encode())
     if "gzip" in self.headers.get("Accept-Encoding", ""):
       body, headers["Content-Encoding"] = gzip.compress(body, 6), "gzip"

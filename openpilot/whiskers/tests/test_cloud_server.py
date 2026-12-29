@@ -354,6 +354,7 @@ class ServerTest(unittest.TestCase):
     _, body, response = self.request("GET", "/sw.js", headers={"Accept-Encoding": "gzip"})
     self.assertIn(self.server.web_version.encode(), gzip.decompress(body))
     self.assertNotIn(b"__VERSION__", gzip.decompress(body))
+    self.assertIn(f'data-version="{self.server.web_version}"', self.request("GET", "/")[1].decode())  # the same one, or it always seems to be old
     self.assertIn("javascript", response.headers["Content-Type"])
 
   def test_the_list_says_how_far_and_what_happened(self):

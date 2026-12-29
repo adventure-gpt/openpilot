@@ -162,11 +162,20 @@ function applied(job) {
 // sw.js shows the pages that it has kept, so after an update they are the old ones once more, while the new ones are fetched in the background. Who was
 // here before is told then. Not where a video is or something is being made: that would move it, or be lost
 let newer = false;
-if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener("controllerchange", () => { newer = true; notice(); });
+navigator.serviceWorker?.addEventListener("message", (event) => {
+  if (!event.data?.version) return;
+  newer = event.data.version !== document.documentElement.dataset.version;
+  notice();
+});
 
-// the browser looks for a new version by itself when a page is opened, but sometimes not within a minute, and never in one that was left open
-function lookForNewer() {
-  navigator.serviceWorker?.getRegistration().then((worker) => worker?.update()).catch(() => {});
+// The browser looks for a new version by itself when a page is opened, but sometimes not within a minute, and never in one that was left open.
+// sw.js says its version when it takes over. It is asked as well: a slow page isn't listening yet at that moment
+async function lookForNewer() {
+  try {
+    const worker = await navigator.serviceWorker?.getRegistration();
+    await worker?.update();
+    if (worker && !worker.installing && !worker.waiting) worker.active.postMessage("version");
+  } catch (error) { /* no connection: the next time */ }
 }
 
 function notice() {
