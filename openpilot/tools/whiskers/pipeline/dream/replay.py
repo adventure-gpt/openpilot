@@ -158,7 +158,7 @@ def read(data: Path, drive: str, minutes: list[int]) -> tuple[list[dict], object
   for minute in minutes:
     path = folder_of(data, drive, minute) / "rlog.zst"
     if not path.is_file():
-      continue
+      raise FileNotFoundError(f"minute {minute} of the recording isn't here, or can't be read")
     for m in LogReader(str(path), sort_by_time=True):
       match which := m.which():
         case "carState":
@@ -424,11 +424,8 @@ def drive_again(job: dict) -> dict:
       if j >= end:
         break
       r = rows[j]
-      try:
-        pictures = views[0].get(*r["road"]), views[1].get(*r["wide"])
-      except EOFError as e:
-        print("short video:", e, flush=True)
-        break
+      # a picture that can't be read ends the job: a stretch that is cut off must not be compared with a whole one
+      pictures = views[0].get(*r["road"]), views[1].get(*r["wide"])
 
       # what the model sees from the virtual car
       ahead = float(np.clip(place - along[j], 0, MOST_AHEAD))
@@ -632,6 +629,8 @@ def main() -> None:
 
   with OpenpilotPrefix():
     made = drive_again(job)
+  if not len(made["rows"]):
+    raise RuntimeError("no picture of these stretches could be replayed")
   out = Path(job["out"])
   partial = out.with_suffix(".partial.npz")
   np.savez_compressed(partial, rows=made["rows"], columns=np.array(COLUMNS), about=json.dumps(made["about"] | {"commit": job.get("commit", "")}))

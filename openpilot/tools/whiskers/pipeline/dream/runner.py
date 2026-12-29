@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import zipfile
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -234,7 +235,7 @@ def kept(key: str) -> dict | None:
   try:
     with np.load(KEPT / f"{key}.npz") as file:
       return {"rows": file["rows"], "columns": [str(c) for c in file["columns"]], "about": json.loads(str(file["about"]))}
-  except (OSError, KeyError, ValueError):
+  except (OSError, KeyError, ValueError, EOFError, zipfile.BadZipFile):
     return None
 
 
@@ -292,7 +293,7 @@ def _replay(place: Place, wanted: list[dict], running: dict[str, float], say, mo
     else:
       waiting.append(job)
   end = time.monotonic() + 60 * (most_minutes or place.most_minutes)
-  jobs, told_busy = {j["key"]: j for j in waiting}, set()
+  jobs, told_busy, again = {j["key"]: j for j in waiting}, set(), set()
   for key in patiently(place, lambda: host.run(f"cd {host.folder} && ./host.sh begun", timeout=30), say).split():
     if key in jobs:  # from a trial that broke off: it still runs there, or is done
       running[key] = time.monotonic()
@@ -331,7 +332,9 @@ def _replay(place: Place, wanted: list[dict], running: dict[str, float], say, mo
         data = base64.b64decode(patiently(place, lambda key=key: host.run(f"base64 -w0 {host.folder}/out/{key}.npz", timeout=120), say))
         KEPT.mkdir(parents=True, exist_ok=True)
         (KEPT / f"{key}.npz").write_bytes(data)
-        results[key] = kept(key) or {"error": "the result can't be read"}
+        if (made := kept(key)) is None:
+          (KEPT / f"{key}.npz").unlink()
+        results[key] = made or {"error": "the result can't be read"}
         clean = f"cd {host.folder} && {place.env['SUDO']} rm -f out/{key}.npz jobs/{key}.*"
         patiently(place, lambda clean=clean: host.run(clean, timeout=30, check=False), say)
         say(f"{place.name}: {jobs[key]['drive'][:8]} with {jobs[key]['commit'][:9]} done after {time.monotonic() - started:.0f} s")
@@ -342,6 +345,11 @@ def _replay(place: Place, wanted: list[dict], running: dict[str, float], say, mo
             say(f"{place.name}: busy, {jobs[key]['drive'][:8]} waits")
           told_busy.add(key)
           time.sleep(30)
+          continue
+        if code != "75" and key not in again and time.monotonic() < end:  # a disk or a driver that failed once
+          again.add(key)
+          waiting.append(jobs[key])
+          say(f"{place.name}: {jobs[key]['drive'][:8]} broke off, once more")
           continue
         log = patiently(place, lambda key=key: host.run(f"tail -c 1500 {host.folder}/jobs/{key}.log", timeout=30, check=False), say).strip()
         results[key] = {"error": "busy the whole time" if code == "75" else log[-600:] or f"ended with {code}"}

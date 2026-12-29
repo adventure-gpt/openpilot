@@ -411,6 +411,17 @@ class TestRunner(unittest.TestCase):
     result, said = self.play(["two", "two 0", "one 0"], workers=2)  # begun by a trial that broke off
     self.assertEqual((sorted(result), said), (["one", "two"], ["start base one"]))
 
+  def test_a_replay_that_broke_off(self):
+    result, said = self.play(["", "one 1", "two 0", "one 0"])
+    self.assertEqual((sorted(result), said), (["one", "two"], ["start base one", "start base two", "start base one"]))
+
+  def test_a_damaged_result_is_none(self):
+    runner_kept = self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))
+    with mock.patch.object(runner, "KEPT", Path(runner_kept)):
+      for data in (b"", b"PK half", b"nonsense"):
+        (Path(runner_kept) / "x.npz").write_bytes(data)
+        self.assertIsNone(runner.kept("x"))
+
   def test_no_memory_just_now(self):
     result, said = self.play(["", "one 75", "two 0", "one 0"])
     self.assertEqual((sorted(result), said), (["one", "two"], ["start base one", "start base two", "start base one"]))

@@ -148,7 +148,7 @@ def install(db: sqlite3.Connection, ident: int, ask=input, device: hosts.Host | 
     return False
   if (why := parked(device)) or (problems := ready(db, ident, device)[0]):
     raise Refused(f"not installed: {why or problems}")
-  command = [sys.executable, str(hosts.REPO / "openpilot" / "tools" / "whiskers" / "device.py"), "deploy", "--ref", branch]
+  command = [sys.executable, str(hosts.HERE.parent / "device.py"), "deploy", "--ref", branch]
   done = (deploy or (lambda c: subprocess.run(c, cwd=hosts.REPO).returncode))(command)
   if done:
     raise Refused("device.py said that it didn't work. Look at device.py status")
