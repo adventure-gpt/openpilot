@@ -82,9 +82,12 @@ class ServerTest(unittest.TestCase):
   # *** who gets in ***
 
   def test_every_request_needs_a_token(self):
-    for path in ("/", "/app.js", "/style.css", "/api/drives", f"/api/drives/{OLD}", f"/files/{OLD}/record.json", "/api/device/index"):
+    for path in ("/", "/app.js", "/player.js", "/editor.js", "/links.js", "/formats.js", "/api/drives", f"/api/drives/{OLD}", f"/files/{OLD}/record.json",
+                 "/api/device/index", "/api/shares", "/api/formats", f"/cut/{OLD}/e30/video.json", f"/wave/{OLD}/0.json"):
       for token in (None, "wrong", DEVICE[:-1]):
         self.assertEqual(self.request("GET", path, token)[0], 401, path)
+    for path in ("/style.css", "/kit.js", "/feed.js", "/share.js"):  # what the page of a link is made of says nothing about anybody
+      self.assertEqual(self.request("GET", path, None)[0], 200, path)
 
   def test_the_device_only_uploads_and_the_viewer_only_reads(self):
     self.upload(OLD, "record.json", b"{}")
@@ -143,7 +146,7 @@ class ServerTest(unittest.TestCase):
       self.assertIn(self.request("GET", f"/files/{drive}/record.json")[0], (400, 404), drive)
     self.assertEqual(self.request("GET", f"/files/{OLD}/..%2fmeta.json")[0], 400)
     self.assertEqual([p.name for p in self.root.iterdir()
-                      if p.name not in ("drives", "partial", "cache", "settings", "trash", "device.json", "events.jsonl")], [])
+                      if p.name not in ("drives", "partial", "cache", "settings", "trash", "shares", "device.json", "events.jsonl")], [])
     self.assertEqual(list(self.store.drives.iterdir()), [])
 
   def test_size_limits(self):

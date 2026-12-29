@@ -484,7 +484,8 @@ class Media:
   """What there is to play of the drives in a folder. root/drives and root/cache are store.py's."""
 
   def __init__(self, root: Path):
-    self.drives, self.cache = Path(root) / "drives", Path(root) / "cache"
+    self.root = Path(root)
+    self.drives, self.cache = self.root / "drives", self.root / "cache"
     self.lock = threading.Lock()
     self._indexes: OrderedDict = OrderedDict()
     self._minutes: OrderedDict = OrderedDict()  # taken apart, as neighboring pieces come from the same one
@@ -549,8 +550,9 @@ class Media:
     except OSError:
       return []
 
-  def ready(self, jobs: list) -> None:
-    """Before these (drive, minute, source) are looked at. Here nothing has to be prepared; the archive on the PC may need a while (archive_service.py)."""
+  def ready(self, drive: str, jobs: list) -> None:
+    """Called before the drive's timeline and these (drive, minute, source) are looked at. Here nothing has to be prepared. The archive on the PC may need
+    a while (archive_service.py)."""
 
   # *** the timeline ***
 
