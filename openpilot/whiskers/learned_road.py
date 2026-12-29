@@ -37,6 +37,7 @@ HOLD = 1.0              # s of standing until openpilot or Complete Stop, Then W
 LAST_METERS, LAST_DISTANCE = 0.6, 3.0  # m/s^2 at least, this close to the line
 PAST = 4.0              # m
 SAME_STOP = 40.0        # m between two reports of one stop
+GPS_SHARE = 0.25        # of what a new report changes while it brakes, or each one's error would be felt
 
 EXTRA_ROOM = 0.12       # m more than the lane guard keeps anyway
 BEFORE_CURVE = 2.5      # s
@@ -93,6 +94,8 @@ class LearnedStops:
         nearest = min(ahead, default=None)
     if self.active and self.distance is not None and (nearest is None or abs(nearest - self.distance) > SAME_STOP):
       self._end("the road is no longer known")
+    if self.active and nearest is not None and self.distance is not None:
+      nearest = self.distance + GPS_SHARE * (nearest - self.distance)  # the wheels count better than GPS over so short a way
     self.distance = nearest
 
   def _end(self, why: str) -> None:

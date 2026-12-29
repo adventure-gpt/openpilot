@@ -104,8 +104,8 @@ class TestLearning(RoadCase):
   def test_a_drive_is_learned_when_the_next_begins(self):
     for i, day in enumerate((20000, 20001, 20003)):
       self.ride(f"drive{i}", day, seed=i)
-      assert [p.name for p in self.folder.glob("*.drive")] == [f"drive{i}.drive"]
       memory = roadmemd.learn(f"drive{i}")
+      assert [p.name for p in self.folder.glob("*.drive*")] == [f"drive{i}.drive"]
       assert len(memory.drives()) == i, "not this one, which is still being driven"
     memory = roadmemd.learn("drive3")
     assert len(memory.drives()) == 3 and sorted(p.name for p in self.folder.iterdir()) == ["roads.npz"]

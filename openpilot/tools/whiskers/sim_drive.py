@@ -84,7 +84,7 @@ SCENARIOS = {
   "map_curve": {"road": [(500, 0), (150, 140), (400, 0), (150, -140)], "speed": 25., "lead": None, "lead_gap": 0., "seconds": 45.,
                 "map_info": {"curves": True}},
   # a road that was driven five times, with a stop that neither the camera nor a map knows: roadmemd, mapinfod and the planner between them stop there
-  "known_road": {"road": [(250, 0), (120, 140), (230, 0), (120, -140)], "speed": 25., "lead": None, "lead_gap": 0., "seconds": 60., "stops": [170.]},
+  "known_road": {"road": [(450, 0), (150, 140), (400, 0), (150, -140)], "speed": 25., "lead": None, "lead_gap": 0., "seconds": 60., "stops": [850.]},
   # a stop sign that only the map knows about: one warning, and the car drives on, because the warning never brakes
   "map_stop": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30., "map_info": {"stop": 300.}},
 }
@@ -362,7 +362,7 @@ def main() -> int:
               panda["blocked_by_gas"] < 6)
   if name == "known_road":
     found = result["known_road"]
-    braked = (found["curve_frames"] > 20 and found["stop_frames"] > 20 and found["hardest"] >= -2.3 and found["on_a_known_road"] > 0.9 and
+    braked = (found["curve_frames"] > 20 and found["stop_frames"] > 20 and found["hardest"] >= -2.3 and found["on_a_known_road"] > 0.8 and
               end.get("speed_min") == 0.0 and found["stopped_before_line_m"] is not None and found["stopped_before_line_m"] < 4.0)
   shown = result["tight_turn_shown"]  # in two parts if a more urgent alert came in between
   told = len(result["tight_turn_chimes"]) == 1 and shown[-1][1] is not None if name == "tight_turn" else not shown

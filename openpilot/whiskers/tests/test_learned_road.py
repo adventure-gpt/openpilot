@@ -123,10 +123,10 @@ class TestStops(unittest.TestCase):
   def test_at_the_line_from_any_speed(self):
     for speed in (15, 25, 35, 45, 55, 65):
       for wobble in (0.0, 1.5):
-        drive = StopDrive(speed=speed * MPH, at=600, wobble=wobble).until(standing=True)
+        drive = StopDrive(speed=speed * MPH, at=600, wobble=wobble).until(seconds=130, standing=True)
         assert 595.5 <= drive.x <= 600.5 + wobble, (speed, wobble, drive.x)
         accels = np.array([a for *_, a in drive.log])
-        assert accels.min() >= -STOP_HARDEST - 1e-6 and accels.min() >= -1.6 - wobble / 2, (speed, wobble, accels.min())
+        assert accels.min() >= -1.2 - wobble / 4 > -STOP_HARDEST, (speed, wobble, accels.min())
         assert np.abs(np.diff(accels)).max() / DT_MDL <= STOP_JERK * 2 + 0.01
         drive.step()
         assert drive.source.hold
