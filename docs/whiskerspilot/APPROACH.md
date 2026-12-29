@@ -91,6 +91,15 @@ python openpilot/tools/whiskers/maps.py install home.details.sqlite --host <3X a
 
 Two whole states had taken over 3 GB of memory when the build was stopped, unfinished; a part needs much less.
 
+## After a drive
+
+`approach_check.py` gives a recorded drive to the real planner, without and with this, and lists each slowdown with what the car then did, false alarms, and stops
+that it didn't see. On the parked 3X or with copied logs:
+
+```
+python openpilot/tools/whiskers/approach_check.py /data/media/0/realdata/<drive>--*/rlog.zst
+```
+
 ## In the log
 
 `whiskersSpeedPlan.approach`: `reason` (even, curve, lead, stop or nothing), `stopping` with `stopDistance`, `holding`, what each part asks for, `curveSpeed` and

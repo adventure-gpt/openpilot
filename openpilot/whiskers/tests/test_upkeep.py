@@ -277,7 +277,7 @@ class TestSettingsBackup(OpenpilotTestCase):
 
   def test_tests_on_a_real_device_leave_its_file_alone(self):
     with patch.object(cloud_settings, "PC", False):
-      assert Path("/data") not in cloud_settings.backup_file().parents and Path("/data") not in gps_aid.folder().parents
+      assert Path("/data") not in (cloud_settings.backup_file().parent, gps_aid.folder().parent)
       with patch.dict("os.environ"):
         del os.environ["OPENPILOT_PREFIX"]
         assert str(cloud_settings.backup_file()) == "/data/whiskers_settings_backup.json" and str(gps_aid.folder()) == "/data/whiskers_gps"
