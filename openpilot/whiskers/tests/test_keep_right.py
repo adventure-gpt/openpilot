@@ -82,7 +82,8 @@ class TestKeepRight(unittest.TestCase):
 
   def test_steers_back_from_the_edge(self):
     assert after(room=0.1) < -0.05
-    assert after(room=0.7) == 0.0                              # between the two it leaves it to the model
+    assert after(room=0.6) < -0.02                             # already here, because the model often sees the edge too far out
+    assert after(room=0.9) == 0.0                              # between the two it leaves it to the model
 
   def test_a_driveway_is_not_followed(self):
     keeper = KeepRight()
@@ -125,10 +126,10 @@ class TestKeepRight(unittest.TestCase):
     assert keeper.accel == 0.0 and keeper.yielding == GIVE_WAY, "farther to the left than the curve"
 
   def test_curves(self):
-    for bend in (-1 / 150, 1 / 150):
+    for bend in (-1 / 150, 1 / 600):
       assert 0.05 < after(room=1.8, bend=bend, curvature=bend) <= STRONGEST + 1e-6, bend
     assert after(room=1.8, bend=0.06, curvature=0.06) == 0.0   # a turn at a junction
-    assert after(room=1.8, bend=1 / 80, curvature=1 / 80) == 0.0, "the model cuts it by itself"
+    assert after(room=1.8, bend=1 / 150, curvature=1 / 150) == 0.0, "the model cuts it by itself, and sees the edge too far out"
     assert after(room=0.2, bend=1 / 80, curvature=1 / 80) < -0.05, "but away from the edge it still steers"
 
   def test_speed(self):
@@ -152,11 +153,12 @@ class TestKeepRight(unittest.TestCase):
 
   def drive(self, seen=1.0, spring=0.15, delay=0.39, lag=0.12, width=7.0, room=1.7, seconds=40.0, edge_wrong=0.0) -> np.ndarray:
     """The car on a straight road, with a driving model that goes back to its own place in the road with `spring` m/s^2 for each meter, and that sees only
-    `seen` of a move to the side in the road's edges, as measured. Returns the real room at the right, every picture."""
+    `seen` of a move to the side in the road's edges, as measured. Its path hardly shows that it goes back: by 0.1 m for each meter, 0.2 m here. Returns the
+    real room at the right, every picture."""
     keeper, y, heading, curvature, asked = KeepRight(), 0.0, 0.0, 0.0, 0.0
     queue, out = deque([0.0] * round(delay / DT_CTRL)), []
     for _ in range(round(seconds / DT_MDL)):
-      plan = -spring * y * T ** 2 / 2 * 0.5 + V * heading * T * np.exp(-T / 2)
+      plan = -0.2 * y * (T / 3) ** 2 + V * heading * T * np.exp(-T / 2)
       model = road(room=room - seen * y + edge_wrong, width=width + edge_wrong, path=plan)
       wanted = -(spring * y + 0.9 * V * heading) / V ** 2
       added = keeper.update(model, V, curvature, True)
@@ -177,6 +179,11 @@ class TestKeepRight(unittest.TestCase):
           what = f"sees {seen}, spring {spring}, late {late}: {room[-1]:.2f} m, least {room.min():.2f} m"
           assert 0.5 < room.min() and room[-1] < 1.6, what
           assert np.ptp(room[-100:]) < 0.05, what              # it settles, and doesn't swing
+
+  def test_a_strong_or_weak_model_does_not_make_it_wander(self):
+    """Taking the model's answer for something to go around would let it go and come back, again and again."""
+    for seen, spring in ((1.0, 0.4), (0.3, 0.1), (0.3, 0.4)):
+      assert np.ptp(self.drive(seen, spring, room=2.2)[-200:]) < 0.05, (seen, spring)
 
   def test_wrong_edge(self):
     """The model's edge 0.6 m too far out, as wrong as it says it may be, and blind to most of the move: still on the pavement."""
