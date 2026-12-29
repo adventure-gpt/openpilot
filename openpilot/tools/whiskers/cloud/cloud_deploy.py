@@ -36,12 +36,14 @@ from pathlib import Path
 CONFIG = Path.home() / ".config" / "whiskerspilot" / "cloud.json"
 HERE = Path(__file__).parent
 TEXT = (".py", ".html", ".js", ".css", ".webmanifest", ".txt")
-FILES = ("server.py", "store.py", "account.py", "passkey.py",
+FILES = ("server.py", "store.py", "account.py", "passkey.py", "media.py", "story.py", "encode.py",
          *sorted(p.relative_to(HERE).as_posix() for p in (HERE / "web").rglob("*") if p.is_file() and p.suffix in (*TEXT, ".png", ".webp", ".woff2")))
 NAME = "whiskers-cloud"
 USER = "whiskerscloud"
 CODE, DATA = f"/opt/{NAME}", f"/var/lib/{NAME}"
 UNIT = f"/etc/systemd/system/{NAME}.service"
+ENCODER = f"{NAME}-encode"  # makes the compressed copies. A service of its own, so that it can't take the pages' time
+ENCODER_UNIT = f"/etc/systemd/system/{ENCODER}.service"
 NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -65,7 +67,7 @@ RestartSec=15
 # whatever else this machine does goes first
 Nice=15
 IOSchedulingClass=idle
-CPUQuota=50%
+CPUQuota=100%
 MemoryMax=512M
 UMask=0077
 NoNewPrivileges=yes
@@ -91,19 +93,62 @@ WantedBy=multi-user.target
 """
 
 
+def encoder_unit(config: dict) -> str:
+  return f"""[Unit]
+Description=WhiskersCloud: smaller copies of full-size videos
+After={NAME}.service
+
+[Service]
+User={USER}
+Group={USER}
+ExecStart=/usr/bin/python3 -B -E -s {CODE}/encode.py --data {DATA} --floor-gb {config['floor_gb']}
+Restart=always
+RestartSec=60
+# only what nobody else wants of this machine, and never more than half of it
+Nice=19
+CPUWeight=1
+IOSchedulingClass=idle
+CPUQuota=200%
+MemoryMax=1200M
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths={DATA}
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
 # runs as root on the server, from the folder the files were unpacked into
 INSTALL = f"""set -eu
 id {USER} >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin {USER}
 chmod -R u=rwX,go=rX "$1/code"
 chown -R root:root "$1/code"
 if [ -d {CODE} ] && [ ! -f {CODE}/{NAME}.service ]; then cp {UNIT} {CODE}/{NAME}.service; fi  # for going back: a version and its unit belong together
+if [ -d {CODE} ] && [ -f {ENCODER_UNIT} ] && [ ! -f {CODE}/{ENCODER}.service ]; then cp {ENCODER_UNIT} {CODE}/{ENCODER}.service; fi
 cp "$1/{NAME}.service" "$1/code/{NAME}.service"
+cp "$1/{ENCODER}.service" "$1/code/{ENCODER}.service"
+systemctl stop {ENCODER} 2>/dev/null || true
 if [ -d {CODE} ]; then rm -rf {CODE}.previous && mv {CODE} {CODE}.previous; fi
 mv "$1/code" {CODE}
 install -m 644 "$1/{NAME}.service" {UNIT}
+install -m 644 "$1/{ENCODER}.service" {ENCODER_UNIT}
 systemctl daemon-reload
-systemctl enable --quiet {NAME}
-systemctl restart {NAME}
+systemctl enable --quiet {NAME} {ENCODER}
+systemctl restart {NAME} {ENCODER}
 """
 
 # is it up, with its tokens, and did anything else on the machine notice?
@@ -178,6 +223,7 @@ def bundle(config: dict) -> bytes:
       add(f"code/{name}", content.replace(b"\r\n", b"\n") if name.endswith(TEXT) else content)
     add("code/VERSION", (version() + "\n").encode())
     add(f"{NAME}.service", unit(config).encode())
+    add(f"{ENCODER}.service", encoder_unit(config).encode())
     add("install.sh", INSTALL.encode())
   return data.getvalue()
 
@@ -199,7 +245,13 @@ def rollback(server: Server) -> None:
   server.run("sudo -n bash -s", f"""set -eu
 test -d {CODE}.previous || {{ echo "there is no version before this one"; exit 1; }}
 mv {CODE} {CODE}.undone && mv {CODE}.previous {CODE} && mv {CODE}.undone {CODE}.previous
-if [ -f {CODE}/{NAME}.service ]; then install -m 644 {CODE}/{NAME}.service {UNIT}; systemctl daemon-reload; fi
+if [ -f {CODE}/{NAME}.service ]; then install -m 644 {CODE}/{NAME}.service {UNIT}; fi
+systemctl disable --now --quiet {ENCODER} 2>/dev/null || true
+if [ -f {CODE}/{ENCODER}.service ]; then
+  install -m 644 {CODE}/{ENCODER}.service {ENCODER_UNIT}; systemctl daemon-reload; systemctl enable --now --quiet {ENCODER}
+else  # that version had none
+  rm -f {ENCODER_UNIT}; systemctl daemon-reload
+fi
 systemctl restart {NAME}
 """.encode())
   print(server.check())
@@ -208,6 +260,7 @@ systemctl restart {NAME}
 
 def status(server: Server) -> None:
   print(server.run(f"""echo "service: $(systemctl is-active {NAME})"
+echo "copies: $(systemctl is-active {ENCODER})"
 echo "version: $(cat {CODE}/VERSION 2>/dev/null || echo not installed)"
 echo "stored: $(sudo -n du -sh {DATA} 2>/dev/null | cut -f1)"
 df -h --output=avail / | tail -1 | sed 's/^ */free: /'""").strip())
@@ -221,8 +274,8 @@ df -h --output=avail / | tail -1 | sed 's/^ */free: /'""").strip())
 def remove(server: Server, data: bool) -> None:
   server.run("sudo -n bash -s", f"""set -u
 tailscale funnel --https=443 off >/dev/null 2>&1 || true
-systemctl disable --now --quiet {NAME} 2>/dev/null || true
-rm -rf {UNIT} {CODE} {CODE}.previous
+systemctl disable --now --quiet {NAME} {ENCODER} 2>/dev/null || true
+rm -rf {UNIT} {ENCODER_UNIT} {CODE} {CODE}.previous
 systemctl daemon-reload
 {f'rm -rf {DATA}; userdel {USER} 2>/dev/null || true' if data else 'true'}
 """.encode())

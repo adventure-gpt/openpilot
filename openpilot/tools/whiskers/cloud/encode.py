@@ -52,8 +52,7 @@ def missing(drives: Path, drive: str) -> list:
   return sorted(found)
 
 
-def todo(drives: Path) -> list:
-  """The newest drive first, and of each minute the road first."""
+def newest(drives: Path) -> list:
   try:
     names = [p.name for p in drives.iterdir() if DRIVE.fullmatch(p.name)]
   except OSError:
@@ -62,7 +61,12 @@ def todo(drives: Path) -> list:
   def when(name: str) -> float:
     meta = read_json(drives / name / "meta.json", {})
     return meta.get("time") or meta.get("added") or 0
-  return [(name, *what) for name in sorted(names, key=when, reverse=True) for what in missing(drives, name)]
+  return sorted(names, key=when, reverse=True)
+
+
+def todo(drives: Path) -> list:
+  """The newest drive first, and of each minute the road first."""
+  return [(name, *what) for name in newest(drives) for what in missing(drives, name)]
 
 
 def command(ffmpeg: str, source: Path, view: str, size: tuple, folder: Path) -> list:
@@ -128,19 +132,25 @@ class Encoder:
     write_json(self.root / STATE, {"left": left, "state": state, "now": sorted(self.running), "made": self.done, "average": round(self.seconds / max(1, self.done), 1),
                                    "at": now()})
 
-  def look(self) -> None:
-    """Works out where the pictures are in everything new, and what happened, so that opening a drive doesn't wait for it."""
+  def look(self, seconds: float = 20) -> bool:
+    """Works out where the pictures are in everything new, and what happened, so that opening a drive doesn't wait for it. Whether that is all."""
+    until = time.monotonic() + seconds
     seen = set()
-    for drive in {job.name for job in (self.root / "drives").iterdir() if DRIVE.fullmatch(job.name)}:
+    for drive in newest(self.root / "drives"):
       for source in media.SOURCES:
         for minute in self.media.minutes(drive, source):
           what = (drive, minute, source)
-          if what not in self.looked:
-            self.media.index(*what)
-            if source == "small":
-              self.stories.minute(drive, minute)
           seen.add(what)
-    self.looked = seen
+          if what in self.looked:
+            continue
+          if time.monotonic() > until:
+            return False
+          self.media.index(*what)
+          if source == "small":
+            self.stories.minute(drive, minute)
+          self.looked.add(what)
+    self.looked &= seen
+    return True
 
   def step(self) -> bool:
     """Starts what can be started now. Whether there is anything left to do."""
@@ -190,14 +200,15 @@ def main() -> None:
   if encoder.ffmpeg is None:
     raise SystemExit("there is no ffmpeg")
   while True:
+    left, looked = encoder.step(), False
     try:
-      encoder.look()
+      looked = encoder.look()
     except OSError as e:
       print(f"looking: {e}", file=sys.stderr, flush=True)
-    left = encoder.step()
-    if args.once and not left and not encoder.running:
+    if args.once and looked and not left and not encoder.running:
       return
-    time.sleep(2 if left else 30)
+    if looked:
+      time.sleep(2 if left else 30)
 
 
 if __name__ == "__main__":

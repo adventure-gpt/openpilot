@@ -6,6 +6,8 @@ Wi-Fi unless cellular was allowed. It stops as soon as the car is started, goes 
 that was recorded. What the server has is noted next to the drives, in <drive>.cloud. stock openpilot's own upload marks are left alone:
 recordings.py uses them to keep the drives off comma's servers.
 
+A drive that is kept on one side becomes kept on the other. Only choosing it counts: nothing is ever un-kept from afar.
+
 The newest drive goes first: what it was (record, report), its short log and small video. With "full", and with "auto" at home, the full logs and
 videos follow, when every drive's small files are there.
 """
@@ -304,6 +306,31 @@ def plan(full: bool, index: dict) -> list[Item]:
   return small + large
 
 
+def keep_as_there(index: dict) -> None:
+  """Drives that were newly kept in the cloud are kept here as well, if they are still here. One that is un-kept here afterwards stays so."""
+  there = index.get("keep")
+  if not isinstance(there, list):  # an older server
+    return
+  path = drive_records.folder() / "cloud-keeps.json"
+  try:
+    before = json.loads(path.read_text())
+    assert isinstance(before, list)
+  except (OSError, ValueError, AssertionError):
+    before = []
+  if sorted(there) == sorted(before):
+    return
+  here = drives()
+  for drive in set(there) - set(before) - drive_records.kept():
+    if drive in here:
+      drive_records.keep(drive)
+  try:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with atomic_write(str(path), overwrite=True) as f:
+      json.dump(sorted(there), f)
+  except OSError:
+    cloudlog.exception("cloud: couldn't note what is kept there")
+
+
 def note_uploaded(drive: str, rel: str, size: int) -> None:
   """Next to the drive's record. Its own file, so that nothing has to be shared with anything else that writes there."""
   path = drive_records.folder() / f"{drive}.cloud"
@@ -389,6 +416,7 @@ class Uploader:
       status, index = client.request("GET", "/api/device/index")
       if status != 200:
         raise Failed(f"the server said {status}")
+      keep_as_there(index)
       now = self.clock()
       self._no_room = {drive: until for drive, until in self._no_room.items() if until > now}
       full = self.conditions.full_quality()
@@ -419,7 +447,7 @@ class Uploader:
 
   def report_device(self, client: Client) -> None:
     about = {"free": get_available_bytes(default=0), "waiting": self.waiting, "version": self.params.get("Version") or "",
-             "branch": self.params.get("GitBranch") or ""}
+             "branch": self.params.get("GitBranch") or "", "kept": sorted(drive_records.kept())}
     client.request("POST", "/api/device/status", json.dumps(about).encode())
 
 

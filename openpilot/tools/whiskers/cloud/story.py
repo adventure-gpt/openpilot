@@ -181,13 +181,16 @@ class Stories:
         except (struct.error, IndexError, ValueError):
           found = {"speed": [], "places": [], "engaged": []}
       found["stamp"] = stamp
+    except OSError:
+      return None  # deleted just now
+    try:
       saved.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
       new = saved.with_name(f".{saved.name}.{threading.get_ident()}")
       new.write_text(json.dumps(found, separators=(",", ":")))
       os.replace(new, saved)
-      return found
     except OSError:
-      return None
+      pass  # then it is read again the next time
+    return found
 
   def story(self, drive: str) -> dict:
     """Times in seconds of the drive, as in media.Media.stream's minutes."""

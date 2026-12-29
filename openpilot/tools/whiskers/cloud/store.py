@@ -311,14 +311,14 @@ class Store:
     return found
 
   def archived(self, drive: str, files: dict) -> None:
-    """The PC has these, and has checked their hashes. Only what is the same here counts."""
+    """The PC has these and nothing else of this drive, and has checked their hashes. Only what is the same here counts."""
     with self.lock:
       meta = self.meta(drive)
       if not meta:
         raise Refused(404, "no such drive")
       before, there = self.safe(meta), meta.get("files", {})
       right = {rel: sha for rel, sha in files.items() if rel in there and there[rel]["sha256"] == sha}
-      meta = self.change(drive, archived={**meta.get("archived", {}), **right}, archivedAt=now())
+      meta = self.change(drive, archived=right, archivedAt=now())
       if self.safe(meta) and not before:
         self.event("saved", drive)
 
@@ -553,7 +553,7 @@ class Store:
       if why := read_json(self.root / "gone.json", {}).get(drive):
         raise Refused(410, f"this drive was {why} here")
       have = self.meta(drive).get("files", {}).get(rel)
-      if have and have["size"] == size and have["sha256"] == sha:
+      if have and have["size"] == size and have["sha256"] == sha and not have.get("bad"):
         return {"done": True, "offset": size}
       return {"done": False, "offset": part.stat().st_size if part.exists() else 0}
 
