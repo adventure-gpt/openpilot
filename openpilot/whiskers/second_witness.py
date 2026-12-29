@@ -30,12 +30,20 @@ MOVING = 3.0           # m/s over ground. Slower ones need the model
 IN_PATH, OUT_OF_PATH = 0.9, 1.5  # m from the middle of the path: in from here, out again from there
 NEAR = 60.0            # m
 NEAR_TIME = 2.5        # s, further away than this there is time for the model to see it
+# How much faster than the sensor says the model may take the car ahead to be, as a share of the closing speed. While it is unsure it sees fast
+# closing badly: in Bryan's drives it was off by 18% and 35% of it for cars it became sure of later, and by 58 to 97% when it meant another car than
+# the sensor. HardBrake asks for more: once the model was more than 50% sure, 9 in 10 were within 20%.
+TOO_FAST = 0.40
+TOO_FAST_HARD_BRAKE = 0.25
 HARD_BRAKE_PROB = 0.5  # what HardBrake needs of the model when there is a second witness, instead of 0.8
 
 
-def agrees(d_rel: float, y_rel: float, v_lead: float, d_model: float, y_model: float, v_model: float, slack: float = 1.0) -> bool:
+def agrees(v_ego: float, d_rel: float, y_rel: float, v_lead: float, d_model: float, y_model: float, v_model: float, slack: float = 1.0,
+           too_fast: float = TOO_FAST) -> bool:
   """Whether an object is the car that the model sees. Much tighter than radard's own matching, which only picks the best of them."""
-  return abs(d_rel - d_model) < slack * max(5.0, 0.2 * d_model) and abs(y_rel - y_model) < slack * 1.5 and abs(v_lead - v_model) < slack * 3.0
+  faster = v_model - v_lead
+  return abs(d_rel - d_model) < slack * max(5.0, 0.2 * d_model) and abs(y_rel - y_model) < slack * 1.5 and \
+         -slack * 3.0 < faster < slack * max(3.0, too_fast * (v_ego - v_lead))
 
 
 def seen_by_model(model, i: int, v_ego: float) -> tuple[float, float, float]:
@@ -52,7 +60,8 @@ def witnessed(sm) -> tuple[bool, bool]:
   model, leads = sm['modelV2'], (sm['radarState'].leadOne, sm['radarState'].leadTwo)
   if len(model.leadsV3) < 2:
     return False, False
-  first, second = (warning or (lead.radar and agrees(lead.dRel, lead.yRel, lead.vLead, *seen_by_model(model, i, v_ego))) for i, lead in enumerate(leads))
+  first, second = (warning or (lead.radar and agrees(v_ego, lead.dRel, lead.yRel, lead.vLead, *seen_by_model(model, i, v_ego), too_fast=TOO_FAST_HARD_BRAKE))
+                   for i, lead in enumerate(leads))
   return first, second
 
 
@@ -85,7 +94,7 @@ class SecondWitness:
     following: the distance of the car that radard follows, None without one."""
     tracks = list(tracks)
     self.agreed = {t.identifier: self.agreed.get(t.identifier, 0) + 1 for t in tracks
-                   if agrees(t.dRel, t.yRel, t.vLead, *seen, slack=1.5 if t.identifier == self.confirmed else 1.0)}
+                   if agrees(v_ego, t.dRel, t.yRel, t.vLead, *seen, slack=1.5 if t.identifier == self.confirmed else 1.0)}
     self.in_path = {t.identifier: self.in_path.get(t.identifier, 0) + 1 for t in tracks
                     if abs(t.yRel - path(t.dRel)) < (OUT_OF_PATH if t.identifier == self.nearer else IN_PATH)}
 

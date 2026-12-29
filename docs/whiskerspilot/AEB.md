@@ -5,6 +5,9 @@ stay on while WhiskersPilot controls the speed if its radar stays on, and that t
 software for it is in this branch and passes its tests in simulation. Two Sonatas in public logs already drive with their radar kept
 on this way.
 
+What your own drives of 2026-12-28 show: in the first seven seconds of each start, before WhiskersPilot turns the radar off, your car's emergency braking is
+**on, without a fault, and its brakes are ready for it**. After that it is off **for the whole drive, also while you drive by hand**.
+
 Until then you have two choices, in Settings, Developer, "WhiskersPilot Longitudinal Control (Alpha)":
 
 | Setting | Speed | Steering | The car's AEB |
@@ -33,6 +36,8 @@ factory. WhiskersPilot notices the box by itself.
   their logs. None of those logs contains a real emergency stop.
 - This branch has its own version in `openpilot/tools/whiskers/radar_gateway`, for a comma red panda with a harness box. It is
   a prototype: it builds, and its decisions were tested with two hours of real Sonata messages, but it has never run on hardware.
+- That setup looks healthy: in 50 minutes of the one with radar objects too, the radar said "on" in 149,936 of 149,937 messages, no fault, and the brakes none
+  either.
 - Why not simply use the ESCC software: 14 of about 102,000 of its status messages were garbled so that they read as an emergency braking
   command. This branch ignores them. Its Sonata variant also reports a false speed to the car, which this one doesn't.
 
@@ -63,9 +68,22 @@ software only.
 
 What this fork took from sunnypilot's work is something else, the list of the car's own camera: [RADAR.md](RADAR.md#the-cars-own-camera-follow-cars-with-the-cars-own-camera).
 
-**For later, with the hardware.** Once the radar stays on, its SCC11 also has the distance and speed of the car that the factory cruise would follow. Way B
-gets that for free on bus 2; the box would have to put it into 0x2AB, as ESCC does. sunnypilot's opendbc#485 reports 0.1 m of difference to the radar's own
-objects. It isn't built: it can't be tried without the hardware, and real ESCC messages are garbled now and then, so they would need a filter.
+## Following cars with the radar that stays on
+
+Settings, Whiskers, Driving, **Follow Cars with the Car's Own Radar** (`WhiskersRadarLead`). Off by default, never tried on a car. It does nothing without the
+hardware above, and nothing if the radar reports all its objects, which is better.
+
+Once the radar stays on, it also says which car its own cruise would follow, with the distance and a directly measured speed. The box passes that on in its "I
+am here" message, laid out as ESCC does it; with way B it is on bus 2 anyway. WhiskersPilot takes it like any radar object: its own camera has to see the car
+too. A message counts only if the next one says the same, because real ESCC boxes garble one now and then.
+
+**How good it is,** from the one public Sonata with ESCC and radar objects, 5,078 comparisons: the distance is 0.2 m short, within 1 m in 9 of 10 cases; the
+speed is within 0.1 m/s.
+
+**What it doesn't do: see a parked car early.** In 277 minutes of 13 public Sonatas there are 26 stops from more than 18 mph behind something. In 17 the car
+ahead was moving when the radar first had it. In the other 9 it already stood, and the radar's cruise had it from **35 to 75 m, 42 m in the middle**, and from 65 m
+or more only twice. At 45 mph, stopping takes 65 m at the very least. So for parked cars the box alone brings the factory's emergency braking, and not an earlier
+WhiskersPilot. For that the radar has to report its objects: [RADAR.md](RADAR.md).
 
 ## What it costs
 
@@ -77,13 +95,15 @@ Prices from comma's shop on 2026-12-22:
 | [Harness box](https://comma.ai/shop/harness-box), with the relay that joins the wires when anything fails | $50 |
 | [Harness connector](https://comma.ai/shop/harness-connector), "Developer": the harness box's plug with open wires | $50 |
 | A plug and a socket that fit the radar's connector | Not identified yet, see below. Without them the car's own wires would have to be cut |
+| Not this one | The "ADAS Driving ECU Interceptor" ($399) of sunnypilot's shop is for another computer, behind the dash of newer cars |
 | Ready-made | [Circuit-Pro's openpilot fork](https://github.com/Circuit-Pro/openpilot) mentions a radar harness from a seller on Discord. I haven't checked the seller, the price or whether it fits your car |
 
 **Don't buy anything yet.** The first two items below decide what fits.
 
 ## What I need from you
 
-In this order. The first needs nothing but the 3X.
+In this order. The first needs nothing but the 3X. I searched for the radar's plug on 2026-12-28 and found no pinout and no ready harness for this car: item 2
+can only come from the car.
 
 1. **A drive with WhiskersPilot's gas and brake off.** That is drive 1 of [DAY-ZERO.md](DAY-ZERO.md), 20 minutes or more, in the mode
    Factory AEB of [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md). While parked with the
@@ -93,7 +113,8 @@ In this order. The first needs nothing but the 3X.
    python openpilot/tools/whiskers/aeb_check.py <the log files>
    ```
 
-   It shows whether your car's messages match the public ones, which radar you have, and what "on" and "off" look like.
+   It shows whether your car's messages match the public ones, which radar you have, and what "on" and "off" look like. The seven seconds at each start of your
+   drives already say "on"; a whole drive also shows warnings and the switch in the settings.
 2. **The radar and its plug.** The radar is behind the lower front bumper. I need:
    - a photo of the label. The part number starts with 99110; public logs of 2020 Sonatas show 99110-L0000 and 99110-L1000,
    - photos of the plug from both sides, sharp enough to count the pins and see the wire colors,
@@ -109,6 +130,9 @@ In this order. The first needs nothing but the 3X.
    ```
 
    It is part of [DAY-ZERO.md](DAY-ZERO.md#read-the-radar-first), and also says whether the radar reports the cars it sees ([RADAR.md](RADAR.md)).
+
+   The short version needs nobody in the car but the driver: `radar_points.py ask` on the PC, start the car once, `radar_points.py answer`. It reads only the
+   setting for object reports.
 
    A long shot: if the radar can be told that the car has no factory cruise, no box would be needed. Nobody seems to have found such a
    setting. The tool only reads.
@@ -172,8 +196,11 @@ a close object. To check: one drive on an empty road with it on, watching the da
 - No public Sonata log shows `FCA_CmdAct` set. One shows a warning with the brakes made ready (`CF_VSM_Prefill`, `CF_VSM_HBACmd` 3).
 - 0x2AB, as ESCC sends it: 0 FCA_CmdAct, 1-2 FCA11 warning, 3 AEB_CmdAct, 4-5 SCC12 warning, 6 and 7 DecCmdAct from SCC12 and FCA11, 8-15 DecCmd from SCC12,
   16-18 object valid and status, 24-32 lateral position (0.1 m, from -20), 33-43 distance (0.1 m), 44-55 relative speed (0.1 m/s, from -170), 56-63 DecCmd from
-  FCA11. This box sends zeros.
+  FCA11. This box sends the lead (bits 16 to 55) and zeros for the rest.
 - Forks with ESCC support copy those fields into WhiskersPilot's SCC12. Cars whose AEB is in SCC12 need that; the Sonata doesn't, so this
   fork only accepts a box on cars with FCA11.
 - Code: `HyundaiFlags.KEEP_RADAR`, `HyundaiSafetyFlags.RADAR_INTERCEPTOR` and `radar_moved_to_camera_side` in
   [our opendbc fork](https://github.com/adventure-gpt/opendbc/tree/whiskerspilot); `sim_drive.py --radar gateway` or `--radar camera`.
+  The lead: `radar_lead.py` and `HyundaiFlags.RADAR_LEAD` there, `gateway_listen` in `gateway.h`. Its side is positive to the right.
+- The radar's own diagnostics can't separate the two. Turning the radar off only while WhiskersPilot is engaged, so that AEB works while you drive by hand, would
+  need a change to panda's rules (it treats the radar's cruise messages as a fault) and a clean handover at every engagement. Not built.

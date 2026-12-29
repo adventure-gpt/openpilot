@@ -85,7 +85,20 @@ Ignition on, parked, brake held:
 
 ### Read the radar first
 
-Five minutes, before the first drive. It changes nothing on the car. Parked, **ignition on, engine off** (press start twice without the brake):
+It changes nothing on the car.
+
+**The easy way, without touching anything in the car.** With WhiskersPilot's gas and brake on, WhiskersPilot can ask the radar by itself at the next start,
+in the moment before it turns the radar off anyway. On the PC:
+
+```
+python openpilot/tools/whiskers/radar_points.py ask
+```
+
+Start the car once, as always, and wait until WhiskersPilot is ready. Then `python openpilot/tools/whiskers/radar_points.py answer` says **ON**, **OFF** or
+**UNKNOWN**. Bryan's radar should say OFF: in his drives of 2026-12-28 its private wires carry what they carry on every public Sonata without object reports.
+
+**The complete way**, needed before the setting may be changed, because it saves the original values. Five minutes. Parked, **ignition on, engine off** (press
+start twice without the brake):
 
 1. On the PC:
 
@@ -160,7 +173,8 @@ Do it only if **all** of these are true:
 Then, parked, ignition on, engine off, over SSH as above:
 
 1. `tmux kill-session -t comma`
-2. `cd /data/openpilot && python tools/scripts/car/hyundai_enable_radar_points.py` and type OK.
+2. `cd /data/openpilot && PYTHONPATH=$PWD /usr/local/venv/bin/python openpilot/tools/whiskers/radar_points.py on --change-my-radar`. It writes only if the
+   radar is a known one with the factory value and the original values are saved, reads the result back, and undoes it if it isn't right.
 3. Switch the car off, open the driver's door, wait a minute, ignition on again. No new warning light?
 4. `python openpilot/tools/whiskers/radar_read.py` again. It writes a new file and lists what changed: only `0x0142`, and it now says **ON**.
 5. Restart the 3X, and drive 20 minutes in the mode **Factory AEB** as in drive 1, with Forward Safety switched off and on once while parked.
@@ -170,7 +184,7 @@ Then, parked, ignition on, engine off, over SSH as above:
 - [ ] "radar reports objects: yes".
 
 These checks show that the system says it works, not that it would brake. **If anything is different or a warning light is on**, go back:
-step 1, then `python tools/scripts/car/hyundai_enable_radar_points.py --default`, restart the car, and check with `radar_read.py` that `0x0142` has its old value.
+step 1, then the command of step 2 with `restore` instead of `on`, restart the car, and check with `radar_read.py` that `0x0142` has its old value.
 
 ## 6. Drive 2: WhiskersPilot gas and brake
 
@@ -308,8 +322,10 @@ thing per drive, or nobody can tell what did it.
    you to take over, then brakes gently to a stop in its lane. Any touch has to end it. The hazard lights stay off, so do this only where nobody follows.
 6. **Follow Cars with the Car's Own Camera**, only if `lead_check.py` said so after drive 1 and the radar doesn't report objects. Follow a car at 30 to 45 mph, foot
    over the brake. The mark on the car ahead says "Car's Camera". It must not brake for anything that isn't there, also when creeping in a queue.
-7. **Early Slowdown for Stopped Cars**, only once the radar is known to report objects. Note every slowdown that had no reason.
-8. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
+7. **Trust a Car Two Sensors See**, once the radar reports objects or the setting before this one has proven itself. First run
+   `witness_check.py` on two hours of drives: it says when the setting would have acted, without turning it on. Note every slowdown that had no reason.
+8. **Early Slowdown for Stopped Cars**, only once the radar is known to report objects. Note every slowdown that had no reason.
+9. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
 
 **Work the Car's Own Cruise Control** has a [parked check](PANDA-OPTIONS.md#the-parked-check) of its own, before its first curve. **Keep Steering After
 Braking** can't be turned on yet: it waits until there are ten ordinary drives.

@@ -86,6 +86,12 @@ class TestConfirm(unittest.TestCase):
     for name, other in (("distance", (45.0, 0.0, 0.0)), ("side", (65.0, 2.5, 0.0)), ("speed", (65.0, 0.0, 6.0))):
       self.assertFalse(Drive().run(100, 0.45, (65.0, 0.0, 0.0), {7: other}).present, name)
 
+  def test_the_model_underestimates_closing(self):
+    """At 45 mph the model typically takes a standing car for one that moves at 15% of our speed, and at times 35%. Another car is further off"""
+    for moving, confirmed in ((3.02, True), (7.0, True), (9.0, False), (15.0, False), (-3.5, False)):
+      lead = Drive().run(20, 0.35, (65.0, 0.0, moving), {7: (65.0, 0.0, 0.0)})
+      self.assertEqual(lead.present, confirmed, moving)
+
   def test_does_not_flicker(self):
     """Once confirmed, it stays through a weaker hint, and goes when the hint is gone or the sensor loses it"""
     there: Point = (65.0, 0.0, 0.0)
@@ -159,6 +165,8 @@ class TestHardBrake(unittest.TestCase):
     self.assertLess(self.ask(0.9, near, {}), ACCEL_MIN)  # as before
     self.assertIsNone(self.ask(0.6, near, {}), "no witness")
     self.assertIsNone(self.ask(0.6, near, {1: (38.0, 0.0, 9.0)}), "one that says something else")
+    self.assertLess(self.ask(0.6, (38.0, 0.0, 4.0), {1: near}), ACCEL_MIN)
+    self.assertIsNone(self.ask(0.6, (38.0, 0.0, 7.0), {1: near}), "enough for ordinary braking, not for this")
     self.assertIsNone(self.ask(0.45, near, {1: near}), "too little of a hint")
     self.assertLess(self.ask(0.6, near, {}, warning=True), ACCEL_MIN)  # the factory's own warning is one too
     self.assertIsNone(self.ask(0.0, near, {1: near}, warning=True))
