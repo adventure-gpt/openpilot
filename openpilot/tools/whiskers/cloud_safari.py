@@ -29,6 +29,10 @@ HERE = Path(__file__).parent
 sys.path[:0] = [str(HERE / "cloud"), str(HERE.parents[2])]
 DRIVE, MINUTES, VIEWER = "00000001--aaaaaaaaaa", 3, "v" * 44
 DRIVER = 5555
+# a simulated iPhone doesn't get the driver's tap, and there a script may only start a video without sound
+QUIETLY = ("HTMLMediaElement.prototype.start_ ||= HTMLMediaElement.prototype.play; " +
+           "HTMLMediaElement.prototype.play = function () { this.muted = true; return this.start_(); };")
+TAPS = "window.taps = 0; document.addEventListener('click', (e) => { if (e.isTrusted) taps++; }, true);"
 WATCH = """window.taps = 0; window.plays = [];
 document.addEventListener('click', (e) => { if (e.isTrusted) taps++; }, true);
 window.seen = [...document.querySelectorAll('.stage video')].map((v) => { const log = {view: v.parentNode.dataset.view, frames: [],
@@ -309,8 +313,8 @@ def links(browser: Browser, site: str, folder: Path, out: Path, iphone: bool) ->
     need(browser.value(fits), f"link, {name}: the page is wider than the screen")
     browser.picture(out / f"link_{name}_before.png")
     if iphone:
-      browser.run("document.querySelector('.stage video').muted = true;")
-    browser.run("window.taps = 0; document.addEventListener('click', (e) => { if (e.isTrusted) taps++; }, true);" +
+      browser.run(QUIETLY)
+    browser.run(TAPS +
                 "window.waits = 0; document.querySelector('.stage video').addEventListener('waiting', () => waits++);")
     began = time.monotonic()
     how = browser.start(".stage .big")
@@ -410,8 +414,7 @@ def moving(browser: Browser, site: str, folder: Path, out: Path) -> list[str]:
   browser.call("POST", "/url", {"url": f"{site}{address}?moving"})
   browser.until(f"{video} !== null && {bar} === 0 && document.querySelector('.cinema .time').innerText.includes('0:12')")
   if browser.iphone:
-    browser.run("HTMLMediaElement.prototype.start_ = HTMLMediaElement.prototype.play; " +  # a script may only start a video without sound there
-                "HTMLMediaElement.prototype.play = function () { this.muted = true; return this.start_(); };")
+    browser.run(QUIETLY)
   browser.drag(line, 0.02, 0.5)
   need(at(5.7, 6.3, still), f"before Play, half of it shows the picture that is there: {browser.value(told)}")
   browser.picture(out / "moving_before_play.png")
@@ -447,8 +450,8 @@ def moving(browser: Browser, site: str, folder: Path, out: Path) -> list[str]:
   every = "[...document.querySelectorAll('.cinema video')]"
   need(browser.until(f"{every}.length === 3", 60), f"it is there at once, camera by camera: {browser.value(every + '.length')} videos")
   if browser.iphone:
-    browser.run("HTMLMediaElement.prototype.start_ = HTMLMediaElement.prototype.play; " +
-                "HTMLMediaElement.prototype.play = function () { this.muted = true; return this.start_(); };")
+    browser.run(QUIETLY)
+  browser.run(TAPS)
   times = f"JSON.stringify({every}.map((v) => [v.currentTime, v.readyState, v.paused]))"
   print("started by", browser.start(".stage .big"), flush=True)
   need(browser.until(f"{every}.length === 3 && {every}.every((v) => v.readyState > 1 && v.currentTime > 3)", 60), f"all three play: {browser.value(times)}")
