@@ -71,6 +71,9 @@ Things that come from outside the camera (the map, GPS) are those of the drive. 
 {"desktop": {"wsl": "Ubuntu-24.04", "tree": "a built checkout", "data": "the recordings", "folder": "/root/dream", "workers": 2, "site": "...", "libs": "..."}}
 ```
 
+A version that needs a map file has to be replayed with it: `"map": "/media/map", "map_since": "COMMIT"` says that the file is in `map` in this place's folder, and
+the first version that the car had it with. Copy a new file there when the car gets one. The report says which version had it. Without it, stops at the map's signs aren't judged.
+
 `"off": true` in a place's entry leaves it out. A job waits while a computer's processors or memory are short. One that loses a picture or whose driver fails is
 an error, never a short result, and is tried once more. A connection that breaks doesn't end a trial: the job goes on there and is picked up again.
 Only one turn or trial runs at a time; the nightly one waits up to 6 hours for the other.

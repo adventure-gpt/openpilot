@@ -43,7 +43,7 @@ async function say(path, body) {
 }
 
 const short = (drive) => `Drive ${parseInt(drive.slice(0, 8), 16)}`;
-const at = (m) => `${m.minute}:${m.second.toFixed(0).padStart(2, "0")}`;
+const at = (m) => `${m.minute}:${String(Math.floor(m.second)).padStart(2, "0")}`;
 const day = (t) => t ? new Date(t * 1000).toLocaleDateString([], {month: "short", day: "numeric", year: "numeric"}) : "";
 const clock = (t) => t ? `${day(t)}, ${new Date(t * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}` : "";
 const number = (x, digits) => x === null || x === undefined ? "?" : x.toFixed(digits);
@@ -242,6 +242,7 @@ const PAGES = {
     return [`Trial ${t.id}`, el("p", {className: "meta"}, `Trial ${t.id}, ${clock(t.at)}`), el("h1", {}, t.name), el("div", {className: "verdict"}, el("strong", {className: tone}, word), el("span", {className: "soft"}, r.why || "")),
       el("p", {className: "soft"}, `${t.after.commit.slice(0, 9)}${Object.entries(t.after.params).map(([k, v]) => `, ${k} ${v}`).join("")} against ${t.before.commit.slice(0, 9)}, on ${r.road_minutes} minutes of recorded road.`),
       el("p", {className: "meta"}, `While it saw the same road, the replayed model was typically ${r.off[0]} m/s² from what the car's own had said for the speed, and ${r.off[1]} m/s² sideways. ${r.dropped ? `${many(r.dropped, "stretch", "stretches")} left out because that was more.` : ""}`),
+      r.map && el("p", {className: "meta"}, r.map[1] ? "The new version had the map file that the car has now." : "The new version had no map file: what it does at the map's stop signs isn't in here."),
       r.errors.length > 0 && el("p", {className: "bad"}, `Not everything ran: ${r.errors.map((e) => e.split("\n").pop()).join("; ")}`),
       Object.entries(r.tickets).map(([k, x]) => [el("h2", {}, t.names[k] || k), el("p", {}, el("span", {className: VERDICT[x.verdict][0]}, VERDICT[x.verdict][1]), el("span", {className: "soft"}, `. ${x.why}`)),
         el("div", {className: "wide"}, el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Moment"), el("th", {className: "n"}, "Before"), el("th", {className: "n"}, "After"), el("th", {}, ""), el("th", {}, ""))),
