@@ -11,6 +11,7 @@
   windows                                   good places in the recorded drives to put something in
   events                                    scenarios from what happened on the drives, by the pipeline's list
   check                                     how near the simulator comes to what the car really did
+  faster                                    real approaches to standing cars, played at twice the speed
   show FILE.npz                             one run in rows
   report FOLDER                             the page again, also of a suite that several computers shared
   compare A B                               two folders of results, for instance of two branches
@@ -227,6 +228,12 @@ def main(argv: list[str] | None = None) -> int:
   p.add_argument("--every", type=float, default=20.0, help="s to leave out between two stretches")
   p.add_argument("--most", type=int, default=20)
   _runs(p)
+  p = commands.add_parser("faster")
+  p.add_argument("--data", type=Path, default=DRIVES)
+  p.add_argument("--drive", default="")
+  p.add_argument("--times", type=int, nargs="+", default=[1, 2], help="1 is as it was driven")
+  p.add_argument("--model", default="stock")
+  p.add_argument("--device", default="auto")
   p = commands.add_parser("compare")
   p.add_argument("a", type=Path)
   p.add_argument("b", type=Path)
@@ -287,6 +294,11 @@ def act(args) -> int:
     done = go(some, args, "check")
     print(fidelity.summary(json.loads((args.out / "results.json").read_text(encoding="utf-8"))["runs"]))
     return done
+  if args.command == "faster":
+    from openpilot.tools.whiskers.worldsim import faster, stack
+    if min(args.times) < 1:
+      raise ValueError("--times are whole numbers from 1: every picture, every second one")
+    return faster.main(args.data, HOME / "cache", args.drive, stack.load_model(args.model, device=args.device), tuple(args.times))
   from openpilot.tools.whiskers.worldsim import report
   if args.command == "show":
     print(report.table(args.trace, args.every))

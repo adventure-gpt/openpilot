@@ -18,7 +18,7 @@ from openpilot.cereal import messaging
 from openpilot.selfdrive.modeld.constants import Plan
 from openpilot.tools.whiskers.worldsim import __main__ as commands
 from openpilot.tools.whiskers.worldsim import judge as j
-from openpilot.tools.whiskers.worldsim import pool, report, runner, seeds, stack
+from openpilot.tools.whiskers.worldsim import faster, pool, report, runner, seeds, stack
 from openpilot.tools.whiskers.worldsim import scenario as sc
 from openpilot.tools.whiskers.worldsim.ego import Differences, Ego
 from openpilot.tools.whiskers.worldsim.perfect import PerfectSight
@@ -305,6 +305,62 @@ class TestVerdicts(unittest.TestCase):
     total = j.summary([good, bad, doubtful])
     self.assertEqual((total["pass"], total["fail"], total["doubtful"], total["incidents"]), (1, 1, 1, 1))
     self.assertAlmostEqual(total["km"], 0.4, delta=0.01)
+
+
+class TestFaster(unittest.TestCase):
+  def drive(self, moves=0.0):
+    """12 m/s toward a car that is 80 m ahead, first seen from 60 m, braking to 2 m/s."""
+    v = np.concatenate([np.full(100, 12.0), np.linspace(12, 2, 150), np.full(60, 2.0), np.zeros(60)])
+    s = np.cumsum(v) / 20
+    x = 130 + moves * np.arange(len(s)) / 20 - s
+    return s, v, np.where(x < 60, 0.9, 0.1), x, np.full(len(s), moves)
+
+  def test_finds_the_approach_to_a_standing_car(self):
+    s, v, prob, x, lead_v = self.drive()
+    (first, last, stands), = faster.approaches(s, v, prob, x, lead_v)
+    self.assertAlmostEqual(x[first], 60, delta=1)
+    self.assertAlmostEqual(x[last], faster.NEAR, delta=1)
+    self.assertAlmostEqual(stands, 130, delta=0.1)
+
+  def test_a_car_that_rolls_on_is_none(self):
+    self.assertEqual(faster.approaches(*self.drive(moves=2.0)), [])
+    self.assertEqual(faster.approaches(*self.drive(moves=6.0)), [])
+
+  def test_every_second_picture(self):
+    from types import SimpleNamespace
+    from unittest import mock
+    s, v, prob, x, lead_v = self.drive()
+    first, last, stands = faster.approaches(s, v, prob, x, lead_v)[0]
+    shown = []
+
+    class World:
+      def __init__(self, rec, begin):
+        self.j = begin
+
+      def look(self, view, pose):
+        shown.append(self.j)
+
+      def close(self):
+        pass
+
+    class Model:
+      def reset(self):
+        pass
+
+      def step(self, images, action_t):
+        j = shown[-1]
+        lead = np.zeros((1, 2, 6, 4))
+        lead[0, 0, 0] = x[j], 0, 3.0, 0
+        return {"lead": lead, "lead_prob": np.array([[prob[j], 0, 0]])}
+    rec = SimpleNamespace(s=s, v=v, pose=lambda j: None)
+    with mock.patch.object(faster, "RecordedWorld", World), mock.patch.object(faster, "model_input", lambda p: np.zeros(1)):
+      played = faster.play(rec, Model(), first, last, stands, 2)
+    self.assertEqual(set(np.diff(shown[::2])), {2})
+    self.assertAlmostEqual(played[-1][4], 2 * v[last - 2], delta=0.5)
+    seen = faster.at_distances(played)
+    self.assertNotIn(90, faster.at_distances(played[played[:, 0] < 80]))
+    self.assertAlmostEqual(seen[40][2], 40, delta=1)
+    self.assertEqual((seen[70][1] > 0.5, seen[50][1] > 0.5), (False, True))
 
 
 class TestSettings(unittest.TestCase):

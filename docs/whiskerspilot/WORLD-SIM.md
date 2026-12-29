@@ -67,13 +67,14 @@ A file of scenarios looks like `openpilot/tools/whiskers/worldsim/suite.toml`; r
 | `edge "stopped car 45 mph" ahead=20..140` | the smallest distance that still goes well |
 | `run ... --without` | the same with nothing added: was it the added car, or does it drive like that there anyway? |
 | `windows` | stretches of your drives without traffic, where something can be put in |
+| `faster` | your real approaches to standing cars at twice the speed: from where the driving model sees them, and for how fast it takes them |
 | `events --write seeds.toml` | scenarios from what happened on your drives, by [the pipeline](PIPELINE.md)'s list |
 | `check` | how near the simulator comes to what the car really did |
 | `compare A B` | what got better and worse between two runs of a suite |
 | `show run.npz` | one run in rows: what was asked, seen and done, twice a second |
 
 **Whose fault was it?** `--model perfect` swaps the driving model for one that knows exactly where the lane and the cars are, and has no opinion about speed.
-If a crash with the car ahead goes away with it, the model saw too late. If it stays, look at the planner. It takes seconds and needs no pictures.
+If a crash with the car ahead goes away with it, the model saw it too late or misjudged its speed: `show` has both. If it stays, look at the planner. It takes seconds and needs no pictures.
 
 ## The verdict
 
@@ -118,8 +119,27 @@ software is that of `80384ce00` on the 3X.
 
 Cut-ins, slower cars, curves, a lane change on the signal and an oncoming car over the line pass everywhere.
 
-**Every crash that is left goes away with perfect sight.** The planner would stop in time; the driving model sees too late, or not at all. So more tuning of the
-planner won't fix them.
+**Every crash that is left goes away with perfect sight.** The planner would stop in time; the driving model sees too late, not at all, or misjudges what it sees.
+So more tuning of the planner won't fix them.
+
+**At 55 mph it sees the stopped car, and takes it for a moving one.** It reports the car from 120 m, but at 20 m/s (45 mph) there, still at 9 m/s from 60 m, and at 7 from
+30 m. So the planner brakes too little and too late, and no distance helps: `edge "stopped car 55 mph" ahead=20..250` finds none that passes. At 45 mph it gets the speed
+right in time (3 m/s from 71 m) and stops if the car stands 87 m ahead or more.
+
+**Real pictures show the same tendency.** Nobody has driven at a standing car that fast, but `faster` leaves out every second picture of the two real approaches we have.
+How fast the model takes the standing car to be, in m/s (- before it reports one):
+
+| The car is really away by | 70 m | 60 m | 50 m | 40 m | 30 m | 20 m |
+|---|---|---|---|---|---|---|
+| First approach, 27 mph as driven | - | 0.6 | 0.3 | 0.3 | 0.4 | 0.6 |
+| The same at 53 mph | - | 4.0 | 2.5 | 2.3 | 1.7 | 1.1 |
+| Second approach, 24 mph as driven | - | 3.7 | 1.1 | 0.6 | 0.6 | 1.4 |
+| The same at 49 mph | - | - | 7.6 | 3.3 | 1.2 | 1.8 |
+
+It misjudges a real car less than the drawn one, but reports it much later: from about 60 m. From 55 mph, a stop within 60 m takes 5 m/s² from the first instant. **Brake
+yourself for anything that stands in your lane on a fast road.** Two approaches are few; every drive with another one makes this table better.
+
+Its distances can't replace its speed: on the real drives they drift by more than 10 m/s for a second or two while the car ahead drives along steadily, so braking on them would brake for nothing.
 
 **How far is far enough?** `sweep "stopped car 45 mph" ahead=70,85,100,115,130 speed=35mph,45mph,55mph`, installed version, impact speed in mph:
 
