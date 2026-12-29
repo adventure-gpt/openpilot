@@ -1,6 +1,6 @@
 """Whether somebody is there, going by the wheel, the pedals and the buttons (WhiskersPilot). No camera is involved.
 
-selfdrived runs this once a frame and publishes what it finds as whiskersAttention. It does two things, both off unless their setting is on:
+selfdrived runs this once a frame and publishes what it finds as whiskersAttention. It does two things, each with a setting, both on by default:
 
 * "Are You There?" asks after a long time engaged without any touch, then asks again, and then alerts as openpilot does to have the driver take over.
   It never disengages.

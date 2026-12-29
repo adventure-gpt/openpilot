@@ -36,7 +36,7 @@ the car later; the tag then says both. Nothing here needs new hardware. Everythi
 | 15 | Steering stays on while you brake | **Held** until ten ordinary drives; on a branch | [PANDA-OPTIONS](PANDA-OPTIONS.md) |
 | 16 | A steering model for the Sonata | Built, off | [SIMULATED-CAR](SIMULATED-CAR.md) |
 | 17 | The distance on the dash | Built, off, last to try | [AEB](AEB.md) |
-| 18 | Stop if nobody answers | Built, off | [ATTENTION](ATTENTION.md) |
+| 18 | Stop if nobody answers | Built, on since 2026-12-29 | [ATTENTION](ATTENTION.md) |
 | 19 | Could driver monitoring be bearable | A desktop tool that replays it on your drives. Needs your drives | [LAB](LAB.md) |
 | 20 | One hour without input | Built, off | [ATTENTION](ATTENTION.md) |
 | 21 | Connect's features without comma | Built: WhiskersCloud on your own server, off until it is linked | [CLOUD](CLOUD.md) |

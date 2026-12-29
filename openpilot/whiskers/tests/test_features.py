@@ -21,7 +21,7 @@ from openpilot.whiskers.tests.test_dm_off import sonata_cp
 
 # decided with the operator, or because nobody has tried it in the car: a change here is a decision, not a cleanup
 OFF = {"WhiskersMapCurves", "WhiskersFactoryCameraLead", "WhiskersCameraSlowdown", "WhiskersRadarLead", "WhiskersSecondWitness", "WhiskersEarlySlowdown",
-       "WhiskersUnansweredStop", "WhiskersDashDistance",
+       "WhiskersDashDistance",
        "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersTailnetPage",
        "WhiskersRoadConditions", "WhiskersUsualRoutes", "WhiskersFastGps", "WhiskersVoiceCommands",
        "WhiskersBookmarkNotes", "WhiskersSignalPause", "WhiskersSideView",
@@ -42,7 +42,8 @@ class TestList(OpenpilotTestCase):
                "WhiskersFullStop", "WhiskersEarlyBraking", "WhiskersCurveSpeed", "WhiskersLeadRoom",  # the operator's choice, first drives
                "WhiskersKeepSpeed", "WhiskersCalmModel", "WhiskersCoastDown",  # and after them: hold the speed...
                "WhiskersLaneGuard", "WhiskersKeepRight",  # ...and the place in the road
-               "WhiskersStopNormal", "WhiskersStopAggressive", "WhiskersGoNormal", "WhiskersGoAggressive"}  # what he liked of each driving mode
+               "WhiskersStopNormal", "WhiskersStopAggressive", "WhiskersGoNormal", "WhiskersGoAggressive",  # what he liked of each driving mode
+               "WhiskersUnansweredStop"}  # the operator's choice, 2026-12-29
     assert {feature.param for feature in features.of(Place.DRIVING) if feature.default} == gentler, "what drives differently is off until it was tried"
 
   def test_complete(self):
@@ -86,6 +87,19 @@ class TestNewDefaults(OpenpilotTestCase):
     assert all(params.get(param) == now[param] for param in new_defaults.BEFORE if param != "WhiskersSpeedChime")
     params.put_bool("WhiskersNightScreen", False, block=True)
     assert not new_defaults.follow(params) and params.get("WhiskersNightScreen") is False, "turned off since, so it stays off"
+
+  def test_attention_follows_unless_it_was_chosen(self):
+    """2026-12-29: from an hour to ten minutes, and the stop on. What the device had written down before is what counts."""
+    for minutes, after in ((60, 10), (30, 30), (0, 0)):
+      params = Params()
+      params.put(new_defaults.PARAM, {feature.param: feature.default for feature in FEATURES} | new_defaults.ALSO |
+                 {"WhiskersAttentionCheck": 60, "WhiskersUnansweredStop": False}, block=True)
+      params.put("WhiskersAttentionCheck", minutes, block=True)
+      params.put_bool("WhiskersUnansweredStop", False, block=True)
+      new_defaults.follow(params)
+      assert params.get("WhiskersAttentionCheck") == after and params.get("WhiskersUnansweredStop") is True
+      params.put_bool("WhiskersUnansweredStop", False, block=True)
+      assert not new_defaults.follow(params) and params.get("WhiskersUnansweredStop") is False, "turned off since, so it stays off"
 
   def test_one_that_was_left_out_at_first(self):
     """Stronger Emergency Braking is on by default since the day before the others, and devices had written down the others already."""
@@ -205,6 +219,7 @@ class TestSlowdowns(OpenpilotTestCase):
       return slowdowns.Slowdowns(long_cp(), DT_MDL)
 
   def test_off(self):
+    Params().put_bool("WhiskersUnansweredStop", False, block=True)  # the one that is on by default
     assert slowdowns.Slowdowns(long_cp(), DT_MDL).sources == {}, "with every setting off the plan isn't touched"
 
   def test_not_with_the_cars_own_cruise(self):
