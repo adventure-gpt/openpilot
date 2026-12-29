@@ -220,6 +220,7 @@ def join(pieces: list[tuple[Recording, dict[str, np.ndarray]]]) -> Arm:
 
 
 NEVER = 9.9  # it didn't stop
+STOOD, STOOD_WITHIN = 0.5, 12.0  # m/s, and m before the place where the real car stood
 UNITS = {
   "over_line": ("cm over the line", 2.0),
   "curve_fast": ("m/s² sideways", moments.CURVE),
@@ -247,17 +248,26 @@ def value(arm: Arm, r: Recording, m: dict) -> float | None:
     way = np.concatenate(([0.0], np.cumsum(rv) * DT))
     index = np.clip(s.rec_slot[comes].astype(int) - first, 0, r.s.n - 1)
     left = way[slow] - way[index]  # meters to that place
-    passed = np.flatnonzero(left < -1.0)
-    at_place = float(v[comes[passed[0]]]) if len(passed) else 0.0
-    if not len(passed) and v[comes].min() > 1.0:
+    if not (left < -1.0).any() and v[comes].min() > 1.0:
       return None  # the stretch ended before it got there
+    # only what it does by itself: from where the driver took over, a replay goes as the recording did, and driving on after a stop isn't rolling through
+    mine = moments.alone(s)[comes]
+    ends = np.flatnonzero(~mine | (left < -1.0))
+    own = comes[: ends[0]] if len(ends) else comes
+    if len(own) < 5:
+      return None
+    stood = np.flatnonzero((v[own] < STOOD) & (left[: len(own)] < STOOD_WITHIN))
+    through = len(ends) > 0 and mine[ends[0]] and not len(stood)  # nobody took over, and it never stood
     if kind != "late_brake":
-      return at_place * MPH
-    if at_place > 1.3:
+      if through:
+        return float(v[comes[ends[0]]]) * MPH
+      return 0.0 if len(stood) else None  # the driver took over: nobody knows
+    if through and v[comes[ends[0]]] > 1.3:
       return NEVER
-    before = comes[: passed[0]] if len(passed) else comes
-    fast = v[before] > 2.0
-    return float((v[before][fast] ** 2 / (2 * np.maximum(left[: len(before)][fast], 2.0))).max()) if fast.any() else 0.0
+    if len(stood):
+      own = own[: stood[0] + 1]
+    fast = v[own] > 2.0
+    return float((v[own][fast] ** 2 / (2 * np.maximum(left[: len(own)][fast], 2.0))).max()) if fast.any() else 0.0
   part = arm.part(m["drive"], first + m["a"] - (NEAR if kind != "under_speed" else 0), first + m["b"] + (NEAR // 2 if kind != "under_speed" else 0))
   if part.sum() < 5:
     return None

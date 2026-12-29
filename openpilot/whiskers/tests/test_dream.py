@@ -289,6 +289,18 @@ class TestTrial(Temporary):
     self.assertAlmostEqual(drives(stopping(way=60)["v"]), 15**2 / 120, delta=0.4)
     self.assertGreater(drives(stopping(start=626, way=21)["v"]), 4)
     self.assertEqual(drives(np.full(1200, 15.0)), trial.NEVER)
+    # it stood, and then the driver drove on: that isn't rolling through
+    self.assertAlmostEqual(drives(r.s.v), 15**2 / 120, delta=0.4)
+    rolled = m | {"kind": "rolled_stop"}
+    place = np.concatenate(([0.0], np.cumsum(r.s.v) * DT))[:-1]
+    at = np.interp(place, way, np.arange(1200))
+    self.assertEqual(trial.value(arm(v=r.s.v, rec_slot=at), r, rolled), 0.0)
+    # from where the driver braked, the replay goes as the recording did: only what was needed until then counts, and whether it would have stood is unknown
+    fast, taken = np.full(1200, 15.0), np.arange(1200) > 620
+    at = np.interp(np.concatenate(([0.0], np.cumsum(fast) * DT))[:-1], way, np.arange(1200))
+    helped = arm(v=fast, rec_slot=at, brake=taken * 1.0)
+    self.assertTrue(1.8 < trial.value(helped, r, m) < trial.NEVER)
+    self.assertIsNone(trial.value(helped, r, rolled))
     self.assertEqual([trial.judge("late_brake", 3.5, x) for x in (2.0, 3.4, 2.5, 9.9, None)], ["fixed", "same", "less", "worse", "unknown"])
     self.assertEqual([trial.judge("late_brake", 1.9, x) for x in (1.9, 4.0)], ["not shown", "broke"])
 
