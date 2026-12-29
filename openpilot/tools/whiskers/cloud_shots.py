@@ -94,8 +94,8 @@ def make_videos(folder: Path) -> dict:
   with ThreadPoolExecutor(3) as pool:
     list(pool.map(lambda v: v[0].exists() or fake_drives.write_video(*v), wanted.values()))
   raw = folder / "minute.h264"
-  if not raw.exists():
-    subprocess.run([fake_drives.FFMPEG, "-v", "error", "-i", str(wanted["minute"][0]), "-c", "copy", "-f", "h264", str(raw)], check=True)
+  if not raw.exists():  # openpilot's ffmpeg has no writer for h264, and as raw video the same bytes come out
+    subprocess.run([fake_drives.FFMPEG, "-v", "error", "-i", str(wanted["minute"][0]), "-an", "-c", "copy", "-f", "rawvideo", str(raw)], check=True)
   return {"raw": raw.read_bytes(), **{name: path.read_bytes() for name, (path, _, _) in wanted.items()}}
 
 

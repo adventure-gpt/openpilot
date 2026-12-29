@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import http.client
+import http.server
 import itertools
 import json
 import shutil
@@ -83,14 +84,14 @@ class Browser:
       wanted |= {"platformName": "iOS", "safari:useSimulator": True, "safari:deviceUDID": self.start_iphone()}
     self.driver = subprocess.Popen(["safaridriver", "-p", str(DRIVER)])
     self.session = ""
-    for i in range(6):  # a simulator takes its time the first time
+    for i in range(60):  # the driver itself takes minutes on a Mac that is busy with a simulator
       time.sleep(3)
       try:
         self.session = self.ask("POST", "/session", {"capabilities": {"alwaysMatch": wanted}}, 400)["sessionId"]
         break
       except (OSError, RuntimeError) as e:
         print(f"no browser yet: {e}", flush=True)
-        if i == 5:
+        if i == 59 or self.driver.poll() is not None or (i > 5 and not isinstance(e, ConnectionRefusedError)):
           raise
 
   @staticmethod
@@ -103,9 +104,12 @@ class Browser:
     print(f"starting {name} with iOS {'.'.join(map(str, system))}", flush=True)
     began = time.monotonic()
     subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=600, stdout=subprocess.DEVNULL)
-    for _ in range(5):
-      if subprocess.run(["xcrun", "simctl", "openurl", udid, "about:blank"], timeout=120, check=False).returncode == 0:
-        break
+    for _ in range(3):
+      try:
+        if subprocess.run(["xcrun", "simctl", "launch", udid, "com.apple.mobilesafari"], timeout=120, check=False).returncode == 0:
+          break
+      except subprocess.TimeoutExpired:
+        print("Safari doesn't start yet", flush=True)
       time.sleep(10)
     time.sleep(10)
     print(f"it took {time.monotonic() - began:.0f} s", flush=True)
@@ -182,6 +186,33 @@ def serve(folder: Path) -> str:
   return f"http://127.0.0.1:{web.server_address[1]}"
 
 
+def plain(browser: Browser, site: str) -> None:
+  """Whether this browser plays a video at all, without our player: if Apple's own example doesn't play either, it isn't the player's fault."""
+  class Empty(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+      self.send_response(200)
+      self.send_header("Content-Type", "text/html")
+      self.end_headers()
+      self.wfile.write(b"<!doctype html><title>plain</title><p>plain")
+
+    def log_message(self, *_):
+      pass
+  empty = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Empty)
+  threading.Thread(target=empty.serve_forever, daemon=True).start()
+  for name, url in (("Apple's example", "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/bipbop_4x3_variant.m3u8"),
+                    ("our playlist", f"{site}/play/{DRIVE}/road/sd.m3u8"), ("our MP4", f"{site}/save/{DRIVE}.mp4?view=road&quality=sd")):
+    browser.call("POST", "/url", {"url": f"http://127.0.0.1:{empty.server_address[1]}/"})
+    browser.run("const v = document.createElement('video'); v.muted = true; v.setAttribute('playsinline', ''); v.width = 300; document.body.append(v); " +
+                f"window.plain = {{v, said: 'nothing'}}; v.src = {json.dumps(url)}; " +
+                "v.play().then(() => plain.said = 'plays', (e) => plain.said = e.name + ': ' + e.message);")
+    began = time.monotonic()
+    plays = browser.until("plain.v.currentTime > 1", 40)
+    print(f"plain video, {name}: {'plays' if plays else 'does NOT play'} after {time.monotonic() - began:.0f} s, " + str(browser.value(
+      "JSON.stringify([plain.said, plain.v.readyState, plain.v.networkState, plain.v.paused, plain.v.currentTime, plain.v.error && plain.v.error.message])")),
+      flush=True)
+  empty.shutdown()
+
+
 def judge(pictures: list, lead: list) -> tuple[str, str]:
   """What there is to say about a camera's pictures over the end of the second minute, each with when it was seen and its time in the drive,
   and what is wrong with them."""
@@ -209,6 +240,7 @@ def check(folder: Path, out: Path, iphone: bool) -> int:
     browser.until("document.body.innerText.includes('Drives')")
     print("agent:", browser.value("navigator.userAgent"), "vendor:", browser.value("navigator.vendor"), flush=True)
     print("HEVC:", browser.value("document.createElement('video').canPlayType('video/mp4; codecs=\"hvc1.1.6.L150.B0\"')"), flush=True)
+    plain(browser, site)
     for name, layout, views, quality in (("single", "single", ["road"], "auto"), ("grid", "grid", ["road", "wide", "cabin"], "auto"),
                                          ("pip", "pip", ["road", "cabin"], "sd"),
                                          ("original", "single", ["wide"], "original"),
