@@ -418,6 +418,23 @@ class TestRoute(MapTestCase):
     assert not car.drive(0, 100, route=route).on_route
     assert not car.drive(0, 100, bearing=180, route=[(0, 0), (0, 800)]).on_route, "driving it backwards"
 
+  def test_the_bypass_lane_that_the_route_leaves_out(self):
+    """A real drive: the route went through the middle of the intersection, the driver took the bypass, and the stop sign at its end was not told."""
+    town = Town()
+    town.road((0, 0), (0, 360), (0, 400), (0, 800), name="Main Street", highway="secondary")
+    town.road((-300, 400), (0, 400), (40, 400), (400, 400), name="Oak Avenue", highway="tertiary")
+    town.road((0, 360), (12, 380), town_stop := (30, 394), (40, 400), highway="secondary_link")
+    town.node(*town_stop, highway="stop", direction="forward")
+    car = self.car(town)
+    route = [(0, 0), (0, 400), (400, 400)]
+    ahead = car.drive(0, 330, route=route)
+    assert ahead.on_route and self.stops(ahead) == []
+    ahead = car.drive(9, 375, bearing=31)  # just onto it, from the road before
+    assert ahead.on_route and [s[::2] for s in self.stops(ahead)] == [("stopSign", True)] and 20 <= ahead.stops[0].distance <= 32, ahead.stops
+    assert self.stops(car.drive(150, 400, bearing=90)) == [], "back on the route"
+    car.drive(0, 330, route=route)
+    assert self.stops(car.drive(25, 391, bearing=52)) == [], "one odd fix, not where the last road ends"
+
   def test_navd_gone(self):
     car = self.car(self.town())
     assert car.drive(0, 100, route=[(0, 0), (0, 800)]).on_route
