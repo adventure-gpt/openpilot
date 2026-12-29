@@ -10,6 +10,8 @@ python -m openpilot.tools.whiskers.pipeline update              new drives: sign
 ... dashboard [FILE]                                             one local page about all of this
 ... backlog | compare SETTING KIND [--least N]
 ... gate [CHECK...] | guard | task new|run|show ...
+... ops | ops password | public-on | public-off | status          all agents on one page, here and on a phone: ops/public.py
+... ops start-with-windows | not-with-windows                    keeps the page running while somebody is signed in to Windows
 ... install | uninstall                                          update every 30 minutes (Windows)
 """
 
@@ -29,12 +31,14 @@ if __package__ in (None, ""):
 from openpilot.tools.whiskers.pipeline import hosts
 
 TASK = "WhiskersPilot pipeline"
+PAGE = ("run", "password", "public-on", "public-off", "status", "sign-out", "start-with-windows", "not-with-windows")
 NEEDS_NUMPY = {"update", "habits", "next", "device", "style", "place", "dashboard", "spots", "backlog", "ops"}
 
 
 def with_numpy() -> int | None:
   """Runs itself again where numpy is. None if it is here."""
   try:
+    import cryptography  # noqa: F401
     import numpy  # noqa: F401
     import zstandard  # noqa: F401
 
@@ -53,6 +57,8 @@ def with_numpy() -> int | None:
         "numpy",
         "--with",
         "zstandard",
+        "--with",
+        "cryptography",
         "python",
         "-W",
         "ignore",
@@ -101,6 +107,36 @@ with open(r"{hosts.HOME / 'update.log'}", "w", encoding="utf-8") as log:
   ).returncode
 
 
+def keep_running(on: bool) -> int:
+  """The agents page: when somebody signs in to Windows, and again within five minutes if it ended. Without an administrator's rights."""
+  if sys.platform != "win32":
+    raise SystemExit("only on Windows")
+  name = "WhiskersPilot agents page"
+  if not on:
+    return subprocess.run(["schtasks", "/delete", "/tn", name, "/f"]).returncode
+  runner, python = hosts.HOME / "agents-page.pyw", Path(sys.base_prefix)
+  runner.parent.mkdir(parents=True, exist_ok=True)
+  runner.write_text(
+    f"""import os, socket, subprocess, sys
+with socket.socket() as s:
+  if s.connect_ex(("127.0.0.1", 8377)) == 0:
+    sys.exit()  # it runs already
+with open(r"{hosts.HOME / 'agents-page.log'}", "a", encoding="utf-8") as log:
+  sys.exit(subprocess.run([r"{python / 'python.exe'}", "-W", "ignore", "-m", "openpilot.tools.whiskers.pipeline", "ops"], cwd=r"{hosts.REPO}",
+                          env=os.environ | {{"PYTHONPATH": r"{hosts.REPO}", "PYTHONUTF8": "1"}}, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                          creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS).returncode)
+""",
+    encoding="utf-8",
+  )
+  script = f"""$ErrorActionPreference = 'Stop'
+$a = New-ScheduledTaskAction -Execute '{python / "pythonw.exe"}' -Argument '"{runner}"'
+$t = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
+$s = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+Register-ScheduledTask -TaskName '{name}' -Action $a -Trigger $t -Settings $s -Force | Out-Null
+Start-ScheduledTask -TaskName '{name}'"""
+  return subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script]).returncode
+
+
 def main() -> int:
   p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, prog="pipeline")
   sub = p.add_subparsers(dest="command", required=True)
@@ -132,7 +168,12 @@ def main() -> int:
   add("compare", "setting", "kind", least=0.0)
   add("gate", (["check"], {"nargs": "*"}))
   add("guard")
-  add("ops", port=8377)
+  add(
+    "ops",
+    (["action"], {"nargs": "?", "default": "run", "choices": PAGE}),
+    port=8377,
+    from_cloud=False,
+  )
   add("install")
   add("uninstall")
   add(
@@ -155,8 +196,12 @@ def main() -> int:
     case "gate":
       return 0 if gate.run(only=args.check or None)["ready"] else 1
     case "ops":
-      from openpilot.tools.whiskers.pipeline.ops import server
+      from openpilot.tools.whiskers.pipeline.ops import public, server
 
+      if args.action.endswith("-with-windows"):
+        return keep_running(args.action.startswith("start"))
+      if args.action != "run":
+        return public.command(args.action, args.from_cloud)
       server.serve(args.port)
       return 0
     case "guard":

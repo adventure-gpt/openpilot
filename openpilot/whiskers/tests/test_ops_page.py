@@ -40,7 +40,9 @@ def row(kind, text, at, **more):
 
 
 @unittest.skipIf(sync_playwright is None, "needs playwright and zstandard")
-class TestPage(unittest.TestCase):
+class PageCase(unittest.TestCase):
+  """Without tests of its own: test_ops_phone.py uses it too."""
+
   @classmethod
   def setUpClass(cls):
     cls.play = sync_playwright().start()
@@ -140,7 +142,9 @@ class TestPage(unittest.TestCase):
 
   def shot(self, name):
     if folder := os.environ.get("SHOTS"):
+      errors = len(self.errors)
       self.page.screenshot(path=str(Path(folder) / f"{name}.png"))
+      del self.errors[errors:]  # WebKit's screenshot tries to add a style of its own, which the page forbids
 
   def parts(self):
     """{heading: names under it}"""
@@ -159,6 +163,8 @@ class TestPage(unittest.TestCase):
         texts: all.filter((a) => { const r = a.getBoundingClientRect(); return r.height
           && r.bottom > box.top + 1 && r.top < box.bottom - 1; }).map((a) => a.querySelector(".body, pre").textContent)}; }""")
 
+
+class TestPage(PageCase):
   def test_old_alarms_are_history(self):
     self.open()
     parts = self.parts()

@@ -5,6 +5,7 @@ const STATES = {blocked: "Needs you", failed: "Failed", limit: "Usage limit", wo
 const WHO = {person: "You", agent: "Agent", tool: "Tool", result: "Result", note: "Note"};
 const PAGES = ["sessions", "branches", "tests", "plans", "search"];
 const VERSION = document.querySelector("meta[name=version]").content;
+const PHONE = document.querySelector("meta[name=place]").content === "phone";  // through public.py, from anywhere, after signing in
 const MANY = 12;
 let data = null, plans = null, hits = null, chat = null, source = "", quiet = false, all = false, allOthers = false, lostSince = 0, drawn = "", turn = 0, fresh = 0;
 let everything = false;  // other projects too. A new tab starts without them; this one remembers
@@ -24,6 +25,7 @@ function el(tag, props = {}, ...children) {
 
 async function get(path, query = {}, patience = 60000) {
   const answer = await fetch(`${path}?${new URLSearchParams(query)}`, {cache: "no-store", signal: AbortSignal.timeout(patience)});
+  if (answer.status === 401) location.replace("/login");
   if (!answer.ok) throw new Error(answer.status === 404 ? "It isn't there anymore." : "The page's program had a problem with this.");
   return answer.json();
 }
@@ -120,6 +122,7 @@ function sessionList(words) {
 }
 
 function scopeButton() {
+  if (data?.only) return "";
   return el("button", {id: "scope", "aria-pressed": String(everything), title: "Off: only WhiskersPilot. On: every project on this computer", onclick: () => {
     everything = !everything;
     try { sessionStorage.setItem("everything", everything ? "1" : "0"); } catch { /* only this page then */ }
@@ -359,7 +362,7 @@ async function openSession(mine) {
   const id = at.id, before = at.extra;
   fresh = 0;
   const load = el("div", {id: "chat"}, skeleton());
-  const only = el("input", {type: "search", placeholder: "Search this conversation", "aria-label": "Search this conversation"});
+  const only = el("input", {type: "search", placeholder: "Search this chat", "aria-label": "Search this conversation"});
   const older = el("button", {id: "older", hidden: true, onclick: showEarlier}, "Show earlier");
   panel(el("div", {className: "head"}, back(), el("h2", {id: "title"}, session()?.name || "Conversation"), el("p", {id: "line", className: "meta line"}), el("p", {id: "why", className: "why soft"}),
     el("details", {className: "about"}, el("summary", {}, "Progress and details"), el("div", {id: "facts"}), el("div", {id: "extras"})),
@@ -460,13 +463,15 @@ function renew() {
   location.replace(`/?v=${data.version}${location.hash}`);
 }
 
+const LOST = PHONE ? "Your PC can't be reached." : "No connection to the page's program.";
 let busy = false, timer = 0;
 async function tick() {
   clearTimeout(timer);
   if (!busy) {
     busy = true;
     try {
-      data = await get("/api/overview", {}, 15000);
+      const got = await get("/api/overview", data?.tag ? {have: data.tag} : {}, 15000);
+      data = got.same ? {...data, at: got.at} : got;
       if (data.version !== VERSION) renew();
       if (lostSince) {
         lostSince = 0;
@@ -481,13 +486,13 @@ async function tick() {
       $("status").textContent = "Not connected";
       document.body.classList.add("offline");
       $("offline").hidden = false;
-      $("offline").textContent = data ? `No connection to the page's program. What you see is from ${hour(data.at)}, ${ago(data.at)}.` : "No connection to the page's program. Start it with: pipeline ops";
-      if (!data) $("list").replaceChildren(empty("Nothing to show yet. It connects by itself as soon as the program runs."));
+      $("offline").textContent = data ? `${LOST} What you see is from ${hour(data.at)}, ${ago(data.at)}.` : PHONE ? `${LOST} It may be off, or your phone has no connection.` : `${LOST} Start it with: pipeline ops`;
+      if (!data) $("list").replaceChildren(empty(PHONE ? "Nothing to show yet. It connects by itself as soon as your PC answers." : "Nothing to show yet. It connects by itself as soon as the program runs."));
     }
     if (!lostSince) await follow().catch(() => {});  // the next round asks again
     busy = false;
   }
-  timer = setTimeout(tick, document.hidden ? 20000 : 3000);
+  timer = setTimeout(tick, document.hidden ? 20000 : PHONE ? 5000 : 3000);
 }
 
 $("search").addEventListener("submit", (e) => {
@@ -503,5 +508,11 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "/" && !typing) { e.preventDefault(); $("search").q.focus(); }
   if (e.key === "Escape" && !typing && at.id) location.hash = here();
 });
+if (PHONE) {
+  $("account").hidden = false;
+  document.body.classList.add("phone");
+  navigator.serviceWorker?.register("/sw.js", {updateViaCache: "none"}).catch(() => {});  // without it, it only can't open while the PC is off
+}
+if (location.hash === "#/account") location.replace("/account");  // from signing in again
 route();
 tick();

@@ -117,8 +117,29 @@ DSH's own page is linked, not read: it asks for a sign-in, and its session files
   typed next to a word like "password", or as a message of its own, is masked wherever it appears again, also in commands and in the search. Until a conversation was looked
   through for that, only its name is shown. After a start with gigabytes of new conversations that takes a minute or two.
   This can't be perfect: a password typed as ordinary words without saying so stays visible.
-- **Only on this computer.** It listens on 127.0.0.1 and refuses requests from other websites. For the way from outside it would have to go behind WhiskersCloud's sign-in with passkeys
-  (`cloud/account.py`), and conversations would then pass through that server. That is not built, and is a decision for Bryan.
+- **On the computer** it listens on 127.0.0.1 and refuses requests from other websites.
+
+### On a phone
+
+```
+pipeline ops password --from-cloud     the email and password of WhiskersCloud. Without --from-cloud it asks for others
+pipeline ops public-on                 https://this-computer.your-tailnet.ts.net:8443, through Tailscale Funnel. public-off ends it
+pipeline ops start-with-windows        keeps the page running while somebody is signed in to Windows
+pipeline ops status | sign-out         who can sign in and how many are; sign-out: everybody, everywhere
+```
+
+Open the address, sign in, then Share, Add to Home Screen. It works while this computer is on; otherwise the app opens and says so.
+
+- **A second server** (`ops/public.py`, port 8378) stands behind the public port. The page of the computer (8377) and whatever else the computer serves stay where they were:
+  port 443 of the same name may lead to DSH, and that must stay without Funnel.
+- **Signing in** is WhiskersCloud's code (`cloud/account.py`): password by scrypt, guessing slowed down, passkeys, sessions of 30 days that end after a week unused. `--from-cloud`
+  copies the hash once; a new password there has to be taken over again. Passkeys belong to one address, so WhiskersCloud's don't work here: add one under Account.
+- **Without signing in** there is only the look of the page. HTTPS ends on this computer, so nobody in between can read along, Tailscale included.
+- **Only this project** gets out, also when somebody asks for a session by its id. `"public_all": true` in `agents-page.json` adds the other projects.
+- **It only reads.** What can be changed from outside is the sign-in itself: passkeys and signing out.
+- **The phone keeps** the page's own files for the time without a connection, never what is in the sessions.
+- The password that somebody signs in with is hidden wherever it was once typed into a conversation, until the page is started again.
+- `test_ops_public.py` tries to get around all this. `test_ops_phone.py` plays a phone in Chromium and in WebKit, which is Safari's engine but not an iPhone.
 
 ## What to improve
 

@@ -3,7 +3,7 @@
   python -m openpilot.tools.whiskers.pipeline ops
 
 It answers only GET, has no button that changes anything, listens only on this computer, and refuses requests that another website makes through the browser.
-It isn't meant for the internet: conversations hold more than redact.py can know about. docs/whiskerspilot/PIPELINE.md says what that would take.
+For a phone there is public.py, behind a sign-in.
 """
 
 from __future__ import annotations
@@ -28,13 +28,17 @@ WEB = Path(__file__).resolve().parent / "web"
 CLOUD = WEB.parents[2] / "cloud" / "web" / "assets"  # the same look
 FILES = {"/": WEB / "index.html", "/ops.js": WEB / "ops.js", "/ops.css": WEB / "ops.css",
          "/badge.webp": CLOUD / "badge.webp", "/inter.woff2": CLOUD / "inter.woff2",
-         "/icon.png": CLOUD / "icon-192.png"}  # fmt: skip
-KINDS = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".png": "image/png", ".woff2": "font/woff2"}
+         "/icon.png": WEB / "icon-192.png",
+         "/manifest.webmanifest": WEB / "manifest.webmanifest",
+         **{f"/icon-{n}.png": WEB / f"icon-{n}.png" for n in (180, 192, 512)}}  # fmt: skip
+KINDS = {".webmanifest": "application/manifest+json",
+         ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".png": "image/png", ".woff2": "font/woff2"}
 HEADERS = {
-  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
+  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; " +
   "img-src 'self' data:; font-src 'self'; base-uri 'none'; " +
   "form-action 'none'; frame-ancestors 'none'",
-  "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-origin",
+  "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+  "Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-origin",
 }  # fmt: skip
 LOW_DISK = 20e9
 LOG_END = 200_000
@@ -43,7 +47,9 @@ RUNS = 60
 
 def web_version() -> str:
   """Changes with the page, so an open tab notices that it is an old one, and no cache can hand out old files under a new address."""
-  return hashlib.sha256(b"".join((WEB / n).read_bytes() for n in ("index.html", "ops.js", "ops.css"))).hexdigest()[:12]
+  shared = [CLOUD.parent / "common.js", CLOUD.parent / "login.js"]  # what WhiskersCloud's sign-in shares with public.py's
+  texts = [p for p in sorted(WEB.iterdir()) if p.suffix != ".png"]
+  return hashlib.sha256(b"".join(p.read_bytes() for p in texts + shared)).hexdigest()[:12]
 
 
 def program_version() -> str:
@@ -248,6 +254,8 @@ def handler(ops: Ops) -> type[BaseHTTPRequestHandler]:
 
 
 def serve(port: int = PORT) -> None:
+  from openpilot.tools.whiskers.pipeline.ops import public
+
   ops = Ops(port=port)
   server = ThreadingHTTPServer(("127.0.0.1", port), handler(ops))
 
@@ -258,6 +266,8 @@ def serve(port: int = PORT) -> None:
   threading.Thread(target=begin, daemon=True).start()
   server.daemon_threads = True
   print(f"http://127.0.0.1:{port}", flush=True)
+  if (outside := public.start(ops)) is not None:
+    print(f"https://{outside.host}, for who signs in", flush=True)
   try:
     server.serve_forever()
   except KeyboardInterrupt:
