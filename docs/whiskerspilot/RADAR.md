@@ -146,6 +146,8 @@ model took a typical 0.55 s from 25 to 50% and 1.65 s to 80%, and at 45 mph the 
 
 - **Confirm.** From 25%, a sensor that reports the same car at the same place and speed is enough for ordinary braking.
 - **Nearer.** The model sees a car, and something moving is in the path well before it: a cut-in, while the model still follows the car that was there.
+- **Stays.** A car that a sensor measures stays the car ahead when the model's own distance drifts away from it. Upstream's rule drops the sensor at 5 m of
+  difference. It ends when the model isn't sure any more, when its distance jumps (it means another car), or when the car leaves the path.
 - **Stronger Emergency Braking** starts at 50% instead of 80% when a sensor agrees, or when the car's own collision warning is on.
 
 **A sensor alone never brakes.** Radars report bridges, signs and parked cars, 74 an hour (above), and in Bryan's drives a car that was turning off lay in the
@@ -156,6 +158,8 @@ path for two seconds while the model rightly saw nobody.
 - Stronger Emergency Braking would never have stepped in, with the setting or without: no false alarm, and no case where it was needed.
 - One cut-in was seen 1.05 s earlier. The model was 91% sure of a car at 54 m while one was at 26 m; the driver braked half a second later.
 - Something nearly standing 28 m ahead at 23 mph was seen 0.4 s earlier; the driver braked for it.
+- Upstream's rule let go of the car it was following 127 times. "Stays" kept it for 14 s in 68 moments. The 12 that called for more than 1 m/s² were all
+  while the driver braked, such as a nearly standing car at 18 m that the model had at 24 m.
 - Everything else asked for no braking worth mentioning. **This is one driver on a few roads: enough to say it isn't wild, not how rare its false alarms are.**
 
 `python openpilot/tools/whiskers/witness_check.py <the log files>` does this for any drive, without the setting being on.
