@@ -20,7 +20,7 @@ from openpilot.whiskers.features import FEATURES, Place
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
 
 # decided with the operator, or because nobody has tried it in the car: a change here is a decision, not a cleanup
-OFF = {"WhiskersKeepSpeed", "WhiskersMapCurves", "WhiskersEarlySlowdown", "WhiskersUnansweredStop", "WhiskersDashDistance",
+OFF = {"WhiskersMapCurves", "WhiskersEarlySlowdown", "WhiskersUnansweredStop", "WhiskersDashDistance",
        "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersTailnetPage",
        "WhiskersRoadConditions", "WhiskersUsualRoutes", "WhiskersFastGps", "WhiskersVoiceCommands",
        "WhiskersBookmarkNotes", "WhiskersSignalPause", "WhiskersSideView"}
@@ -37,9 +37,9 @@ class TestList(OpenpilotTestCase):
       assert features.value(params, feature.param) == feature.default, feature.param
     assert OFF <= {feature.param for feature in FEATURES if not feature.default}, "something that isn't tried is on by default"
     gentler = {"WhiskersSmoothStops", "WhiskersLongFollow", "WhiskersLearnedSteering", "WhiskersSteerLimitSlowdown",
-               "WhiskersFullStop", "WhiskersEarlyBraking", "WhiskersCurveSpeed", "WhiskersLeadRoom"}  # the operator's choice, first drives
-    assert {feature.param for feature in features.of(Place.DRIVING) if feature.default} == gentler | {"WhiskersLaneGuard"}, \
-           "what drives differently is off until it was tried"  # the lane guard is what the operator asked for after them
+               "WhiskersFullStop", "WhiskersEarlyBraking", "WhiskersCurveSpeed", "WhiskersLeadRoom",  # the operator's choice, first drives
+               "WhiskersKeepSpeed", "WhiskersCalmModel", "WhiskersCoastDown", "WhiskersLaneGuard"}  # and after them: hold the speed and the lane
+    assert {feature.param for feature in features.of(Place.DRIVING) if feature.default} == gentler, "what drives differently is off until it was tried"
 
   def test_complete(self):
     assert len({feature.param for feature in FEATURES}) == len(FEATURES) == sum(len(features.of(place)) for place in Place)

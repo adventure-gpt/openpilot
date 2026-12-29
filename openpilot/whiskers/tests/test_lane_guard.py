@@ -32,7 +32,8 @@ def picture(left=-LANE / 2, right=LANE / 2, probs=(0.95, 0.95), stds=(0.06, 0.06
   path: the same as m for each of T. bend: curvature of the road, which the path follows."""
   model = log.ModelDataV2.new_message()
   ahead = v * T
-  sideways = drift * T / 2 if path is None else path
+  with np.errstate(invalid="ignore"):  # a drift of infinity is one of the bad inputs
+    sideways = drift * T / 2 if path is None else path
   heading = bend * ahead + np.gradient(sideways, T) / v
 
   def line(y):

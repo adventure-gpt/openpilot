@@ -83,14 +83,16 @@ SCENARIOS = {
   # the map knows curves that are too fast to take at this speed: the car slows down before them and drives on
   "map_curve": {"road": [(500, 0), (150, 140), (400, 0), (150, -140)], "speed": 25., "lead": None, "lead_gap": 0., "seconds": 45.,
                 "map_info": {"curves": True}},
-  # a stop sign that only the map knows about: one warning, and the car drives on, because the warning never brakes
-  "map_stop": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30., "map_info": {"stop": 300.}},
+  # a stop sign that only the map knows about: the car stops at it by itself, and waits for the gas. No warning, there is nothing to warn of
+  "map_stop": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 45., "map_info": {"stop": 300.}},
+  # the same with Complete Stop off: one warning, and the car drives on, because the warning never brakes
+  "map_stop_off": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30., "map_info": {"stop": 300.}},
 }
 LANE_CHANGE_PARAMS = {"signal": ["WhiskersAutoLaneChange"], "signal_two_way": ["WhiskersAutoLaneChange"], "route": ["WhiskersRouteLaneChange"]}
 LANES_MOVED = {"signal": -1, "route": -1}  # where the car should be at the end; 0 for the others
 BRAKE_TESTS = {"brake_test": "LongitudinalManeuverMode", "one_stop": "WhiskersBrakeTest"}
 EMERGENCIES = ("revealed", "panic")  # the usual limit can't avoid these, so a collision is a result and not a failure
-HOLDS = ("nobody", *BRAKE_TESTS, *EMERGENCIES)  # may end with the car waiting for the gas (approach.py). Behind a car that moves on it must not
+HOLDS = ("nobody", "map_stop", *BRAKE_TESTS, *EMERGENCIES)  # may end with the car waiting for the gas (approach.py). Behind a car that moves on it must not
 
 
 def write_sim_map(path: Path, one_way: bool) -> None:
@@ -134,6 +136,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     params.put_bool("WhiskersMapCurves", "curves" in scenario["map_info"], block=True)
     params.put_bool("WhiskersCurveSpeed", "curves" not in scenario["map_info"], block=True)  # or it slows down first, and the map has nothing to do
     os.environ["BLOCK"] += ",mapinfod"  # simple_world.py speaks for it
+  params.put_bool("WhiskersFullStop", name != "map_stop_off", block=True)
   params.put_bool("WhiskersRadarOnCameraSide", radar == "camera", block=True)
   for setting in settings:
     put_setting(params, setting)
@@ -327,11 +330,13 @@ def main() -> int:
   answered = name != "nobody" or (result["stop_began_s"] is not None and result["speed_end"] < 0.3 and
                                            -2.5 < result["hardest_after_stop_began"] < -0.5 and result["alerts"][-1][1].startswith("Stopped"))
   stop_warnings = [text for _, text in result["alerts"]].count("Stop Sign Ahead")
-  told = told and stop_warnings == (name == "map_stop")
+  told = told and stop_warnings == (name == "map_stop_off")
   if name == "narrow":
     told = told and (end.get("line_gap_min_m") or 0.0) > 0.2
   if name == "map_curve":
     braked = result["map_curve"]["frames"] > 20 and result["map_curve"]["hardest"] >= -1.6 and end.get("speed_min", 99.) < 21.
+  if name == "map_stop":
+    braked = result["speed_end"] < 0.3 and 285 < end.get("distance_m", 0.0) <= 301 and bool(result["approach_s"].get("held"))
   held_right = name in HOLDS or not result["approach_s"].get("held")
   ok = (braked and told and answered and held_right and
         result["engaged_after_s"] is not None and result["engaged_share"] > 0.95 and set(result["dm_messages_by_alert_level"]) == {"none"} and
