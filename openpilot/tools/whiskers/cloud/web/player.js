@@ -7,7 +7,18 @@
 
 const VIEWS = {road: "Road", wide: "Wide", cabin: "Cabin"};
 const FULL = {road: "fcamera.hevc", wide: "ecamera.hevc", cabin: "dcamera.hevc"};
-const LAYOUTS = {single: ["One camera", "single"], pip: ["Small beside large", "pip"], side: ["Side by side", "side"], grid: ["Grid", "grid"]};
+const LAYOUTS = {single: ["One camera", "single"], pip: ["Picture in picture", "pip"], side: ["Side by side", "side"], grid: ["Grid", "grid"]};
+const listed_ = (cameras, last = " and ") => cameras.map((c) => VIEWS[c]).join(", ").replace(/, ([^,]*)$/, last + "$1");  // Road, Wide and Cabin
+
+// why there is no video of a camera, for the end of a sentence
+function whyNot(d, view) {
+  const files = Object.keys(d.files), name = FULL[view];
+  if (d.base) return files.some((f) => f.includes(name)) ? "only the original is in the archive, and this browser can't play that" : d.lacks || d.copying ? "not copied to the archive yet" : "not in the archive";
+  if (files.some((f) => f.includes(name))) return "its copy is still being made";
+  if (d.stripped) return "not here anymore: its room was needed";
+  return files.some((f) => f.includes("camera.hevc")) ? "not recorded, or not sent yet" : "not sent by the 3X yet";
+}
+
 const QUALITY = {auto: "Auto", sd: "Data saver", hd: "HD", original: "Original"};
 const chosenLooks = {layout: "single", views: ["road"], quality: "auto", muted: true};
 try { Object.assign(chosenLooks, JSON.parse(localStorage.getItem("whiskers-player") || "{}")); } catch (error) { /* then as it comes */ }
@@ -28,6 +39,7 @@ function player(d) {
   if (!looks.views.length) looks.views = cameras.slice(0, 1);
   const feeds = new Map(), tiles = new Map();
   let saved = [];  // the video formats
+  const without = (f) => { const lacks = f.cameras.filter((c) => !cameras.includes(c)); return lacks.length ? ", without " + listed_(lacks) : ""; };
   const asked_ = formatList().then((answer) => { saved = answer.formats; }).catch(() => {});
   let lead = null, position = 0, dragging = false, rows = [], rate = 1, story = null, wants = false, lock = null, follower = null, told = -1, retold = 0, left = false;
 
@@ -54,6 +66,7 @@ function player(d) {
     else if (looks.layout === "single" && lead?.video.webkitEnterFullscreen && lead.video.readyState > 0) lead.video.webkitEnterFullscreen();
     else document.documentElement.classList.toggle("filled", box.classList.toggle("filled"));  // an iPhone has no full screen for more than one video
   });
+  const over = floats ? tool("float", "Small window over other apps", () => { if (lead) float(lead.video, go); }) : null;
   const time = el("span", {class: "time"}), pace = el("span", {class: "pace"}), now = el("div", {class: "now"});
 
   // *** which cameras, and how ***
@@ -67,18 +80,14 @@ function player(d) {
     looks.quality = chosenLooks.quality = quality.value;
     rememberLooks();
     reload();
+    const lacks = mine()?.cameras.filter((c) => !cameras.includes(c)) || [];
+    if (lacks.length) toast("This drive has no video from " + listed_(lacks) + " here yet, so the format shows the rest.");
   }});
   const layouts = el("div", {class: "layouts", role: "group", "aria-label": "Layout"}, Object.entries(LAYOUTS).map(([key, [name, picture]]) =>
     el("button", {class: "tool", "data-layout": key, "aria-label": name, title: name, onclick: () => arrange(key)}, icon(picture))));
   const chips = el("div", {class: "cameras", role: "group", "aria-label": "Cameras"});
 
-  function reason(view) {
-    const files = Object.keys(d.files), name = FULL[view];
-    if (d.base) return files.some((f) => f.includes(name)) ? "only the original is in the archive, and this browser can't play that" : d.lacks || d.copying ? "not copied to the archive yet" : "not in the archive";
-    if (files.some((f) => f.includes(name))) return "its copy is still being made";
-    if (d.stripped && !files.some((f) => f.includes(name))) return "not here anymore: its room was needed";
-    return files.some((f) => f.includes("camera.hevc")) ? "not recorded, or not sent yet" : "not sent by the 3X";
-  }
+  const reason = (view) => whyNot(d, view);
 
   function arrange(layout) {
     plain();
@@ -193,7 +202,7 @@ function player(d) {
     const best = views.some((v) => d.views[v]?.original > 0), hd = views.some((v) => d.views[v]?.hd > 0);
     const able = saved.filter((f) => f.cameras.some((c) => cameras.includes(c)));
     fill(quality, Object.entries(QUALITY).map(([key, name]) => el("option", {value: key, disabled: key === "original" && !best || key === "hd" && !hd ? "" : null,
-      selected: key === looks.quality ? "" : null}, name)), able.length ? el("optgroup", {label: "Your formats"}, able.map((f) => el("option", {value: "format:" + f.id, disabled: f.codec === "hevc" && !HEVC ? "" : null}, f.name))) : null);
+      selected: key === looks.quality ? "" : null}, name)), able.length ? el("optgroup", {label: "Your formats"}, able.map((f) => el("option", {value: "format:" + f.id, disabled: f.codec === "hevc" && !HEVC ? "" : null}, f.name + without(f)))) : null);
     quality.value = mine() ? looks.quality : QUALITY[looks.quality] ? looks.quality : "auto";
   }
 
@@ -378,13 +387,10 @@ function player(d) {
     bubble.style.left = Math.max(half - 12, Math.min(slider.clientWidth - half + 12, x)) + "px";
   }
   slider.addEventListener("pointerleave", () => { if (!dragging) bubble.hidden = true; });
-  slider.addEventListener("pointerdown", (event) => { dragging = true; slider.setPointerCapture(event.pointerId); place(under(event)); peek(event); });
   slider.addEventListener("pointermove", (event) => {
-    if (dragging) place(under(event));
-    if (dragging || event.pointerType === "mouse") peek(event);
+    if (!dragging && event.pointerType === "mouse") peek(event);
   });
-  slider.addEventListener("pointercancel", () => { dragging = false; bubble.hidden = true; });
-  slider.addEventListener("pointerup", (event) => {
+  draggable(slider, (event) => { dragging = true; place(under(event)); peek(event); }, (event) => {
     if (!dragging) return;
     dragging = false;
     if (event.pointerType !== "mouse") bubble.hidden = true;
@@ -392,7 +398,7 @@ function player(d) {
     seek(near ? near.at - 3 : s, true);
   });
   slider.addEventListener("keydown", (event) => {
-    const step = {ArrowLeft: -5, ArrowRight: 5, PageDown: -60, PageUp: 60, Home: -total, End: total}[event.key];
+    const step = {ArrowLeft: -5, ArrowRight: 5, ArrowDown: -5, ArrowUp: 5, PageDown: -60, PageUp: 60, Home: -total, End: total}[event.key];
     if (step) seek(position + step, wants);
     else if (event.key === " " || event.key === "Enter") toggle();
     else return;
@@ -414,13 +420,14 @@ function player(d) {
       el("option", {value: s, selected: s === 30 ? "" : null}, name)));
     const size = el("select", {id: "clip-quality"}, [["sd", "Small"], best.hd ? ["hd", "HD"] : null, best.original ? ["original", "Original (HEVC)"] : null].filter(Boolean).map(([key, name]) =>
       el("option", {value: key, selected: key === (format ? "" : "hd") ? "" : null}, name)), saved.length ? el("optgroup", {label: "Your formats"}, saved.map((f) =>
-      el("option", {value: "format:" + f.id, selected: f === format ? "" : null}, f.name))) : null);
+      el("option", {value: "format:" + f.id, selected: f === format ? "" : null}, f.name + without(f)))) : null);
     const save = el("a", {class: "button main", download: ""}, icon("down"), "Save"), at = position, note = el("p", {class: "soft"}), feed = format ? new Feed(d.drive, camera, () => {}, d.base) : lead;
     let asked = 0;
     const update = () => {
       const s = Number(length.value), from = Math.max(0, at - s / 2), to = Math.min(total, from + s);
       const as_ = saved.find((f) => "format:" + f.id === size.value);
-      note.textContent = (as_ ? as_.cameras.map((c) => VIEWS[c]).join(", ") : VIEWS[camera] + " camera") + ", " + (s ? "from " + clock(from) + " to " + clock(to) : "all " + clock(total)) + ", as an MP4" + (as_ && !as_.sound ? " without sound." : " with sound.");
+      const has_ = as_ ? as_.cameras.filter((c) => cameras.includes(c)) : [camera], lacks = as_ ? as_.cameras.filter((c) => !cameras.includes(c)) : [];
+      note.textContent = (as_ ? seenBy(has_.length ? has_ : [camera]) + (lacks.length ? " (" + listed_(lacks) + ": no video here yet)" : "") : VIEWS[camera] + " camera") + ", " + (s ? "from " + clock(from) + " to " + clock(to) : "all " + clock(total)) + ", as an MP4" + (as_ && !as_.sound ? " without sound." : " with sound.");
       const mine = ++asked;
       if (as_) return making(as_, s ? from : 0, s ? to : 0, () => mine === asked && dialog.isConnected);
       const address = d.base + "/save/" + d.drive + ".mp4?download=1&view=" + camera + "&quality=" + size.value + (s ? "&from=" + from.toFixed(1) + "&to=" + to.toFixed(1) : "");
@@ -462,7 +469,7 @@ function player(d) {
 
   const box = el("div", {class: "player"}, stage, slider, el("div", {class: "controls"}, play, tool("rewind", "Back 10 seconds", () => seek(position - 10, wants)),
     tool("forward", "Ahead 10 seconds", () => seek(position + 10, wants)), el("span", {class: "said"}, time, pace), speed, sound,
-    el("button", {class: "tool shortcuts", "aria-label": "Keyboard shortcuts", title: "Keyboard shortcuts (?)", onclick: shortcuts}, icon("keys")), full),
+    el("button", {class: "tool shortcuts", "aria-label": "Keyboard shortcuts", title: "Keyboard shortcuts (?)", onclick: shortcuts}, icon("keys")), over, full),
   el("div", {class: "viewing"}, chips, layouts, quality));
 
   rows = marks.map((m) => el("button", {class: "row", disabled: cameras.length ? null : "", onclick: () => { seek(m.at - 3, true); box.scrollIntoView({block: "center", behavior: "smooth"}); }},

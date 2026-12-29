@@ -349,24 +349,29 @@ async function editorPage(alive, source, name, query) {
   // what is being made. All of it is in cut and f, and every step of it can be undone
   const asked = Number(new URLSearchParams(query).get("at")), around = Number.isFinite(asked) && asked > 0 ? asked : null;
   const start = around === null ? 0 : Math.max(0, Math.min(around - 10, total - 30)), cut = {start: pointSpan(framed(start)), end: pointSpan(Math.min(total, start + (around === null ? 60 : 30))), muted: [], quiet: false};
-  const first = formats.find((x) => x.id === favorite) || formats[0], f = recipeOf(first);
+  const first = formats.find((x) => x.id === favorite) || formats[0], f = recipeOf(first);  // with all its cameras, also those that this drive has nothing from
   let format = first.id, extra = [], position = cut.start, result = null, stale = 0, gone = false, whole = null, told = null, timer = null, looping = null;
-  const fits = (value) => {  // a camera that this drive doesn't have is of no use in it
-    const cameras = value.cameras.filter(has);
-    value.cameras = cameras.length ? cameras : [Object.keys(VIEWS).find(has)];
-    if (value.cameras.length < 2) value.layout = "single";
-    return value;
-  };
-  fits(f);
+  const lacks = (value) => value.cameras.filter((c) => !has(c));
+  // What is asked for: the server leaves out a camera that there is nothing from, and says so. With none of them there is still the drive to be seen
+  const among = (x, cameras) => { const some = x.cameras.filter((c) => cameras.includes(c)); return {...recipeOf(x), cameras: some.length ? some : cameras.slice(0, 1), ...(some.length < 2 ? {layout: "single"} : {})}; };
+  const fits = (value) => value.cameras.some(has) ? value : {...value, cameras: [Object.keys(VIEWS).find(has)], layout: "single"};
+  let touched = false, picked = false;  // whether anything was changed here, and whether the format was chosen here before
+  // What somebody changed here is still there after a reload. The format only if it was chosen here, and since then no other one was made the first one
   try {
     const kept = around === null && JSON.parse(sessionStorage.getItem(here_) || "null");
     if (kept && kept.cut.end <= total + 0.1) {
       Object.assign(cut, kept.cut);
-      Object.assign(f, fits(recipeOf(kept.f)));
-      format = kept.format;
       position = cut.start;
+      const known_ = formats.find((x) => x.id === kept.format);
+      if (kept.first === first.id && known_ && kept.chosen) {
+        format = kept.format;
+        Object.assign(f, recipeOf(kept.own ? kept.f : known_), {sound: Boolean(kept.f.sound)});
+        picked = true;
+      }
+      if (cut.quiet) f.sound = false;
     }
   } catch (error) { /* then from the beginning */ }
+  const begun = JSON.stringify([f, format]);
 
   const past = [], future = [], state = () => JSON.stringify({cut, f, format});
   let present = state();
@@ -452,8 +457,11 @@ async function editorPage(alive, source, name, query) {
     const at_ = cut.muted.findIndex(([a, b]) => position >= a && position < b);
     if (at_ >= 0) cut.muted.splice(at_, 1);
     else {
-      const a = Math.min(position, cut.end - 0.5), next = Math.min(cut.end, ...cut.muted.map(([x]) => x).filter((x) => x > a));
-      cut.muted.push([pointSpan(a), pointSpan(Math.min(next, a + Math.max(1, Math.min(5, (line.view.to - line.view.from) / 8))))]);
+      const long_ = Math.max(1, Math.min(5, (line.view.to - line.view.from) / 8));  // at the end of the video it is the end that is meant, not the nothing after it
+      const last = Math.max(cut.start, ...cut.muted.map(([, x]) => x).filter((x) => x <= position)), a = Math.max(last, Math.min(position, cut.end - long_));
+      const next = Math.min(cut.end, ...cut.muted.map(([x]) => x).filter((x) => x > a));
+      if (next - a < 0.2) return;
+      cut.muted.push([pointSpan(a), pointSpan(Math.min(next, a + long_))]);
       cut.muted.sort((p, q) => p[0] - q[0]);
     }
     f.sound = true;
@@ -485,7 +493,7 @@ async function editorPage(alive, source, name, query) {
   // *** the exact result ***
 
   const recipe = (value = f) => ({...value, start: cut.start, end: cut.end, muted: cut.muted.map(([a, b]) => [a, b])});
-  const address = (value = f) => base + "/cut/" + name + "/" + specOf(recipe(value)) + "/";
+  const address = (value = f) => base + "/cut/" + name + "/" + specOf(recipe(fits(value))) + "/";
   const picture = el("div", {class: "try"}, board.box), progress = el("div", {class: "progress", hidden: ""});
   const modes = ["Edit", "Result"].map((text, i) => el("button", {type: "button", "aria-pressed": String(!i), onclick: () => i ? forward() : back_()}, text));
 
@@ -569,18 +577,22 @@ async function editorPage(alive, source, name, query) {
 
   function changed() {  // one step of the user is over
     const next = state();
+    touched = true;
     if (next !== present) { past.push(present); present = next; future.length = 0; if (past.length > 200) past.shift(); }
     after();
   }
   function after() {
     if (result) back_();
-    try { sessionStorage.setItem(here_, present); } catch (error) { /* then it is gone after a reload */ }
+    if (touched) try {  // who only looked keeps nothing, or a format that is used first from now on wouldn't be
+      const mine = whole.find((x) => x.id === format);
+      sessionStorage.setItem(here_, JSON.stringify({cut, f, format, first: first.id, chosen: picked || JSON.stringify([f, format]) !== begun, own: !(mine && same(mine))}));
+    } catch (error) { /* then it is gone after a reload */ }
     undo.disabled = !past.length;
     redo.disabled = !future.length;
     fields();
     line.mute(!f.sound);
     line.draw();
-    board.arrange(f);
+    board.arrange(fits(f));
     tell(position);
     known();
     sounds_();
@@ -591,17 +603,26 @@ async function editorPage(alive, source, name, query) {
   // *** the format ***
 
   const picks = el("div", {class: "picks", role: "group", "aria-label": "Video format"}), more = el("div", {class: "actions"});
-  const same = (x) => JSON.stringify({...fits(recipeOf(x)), sound: true}) === JSON.stringify({...recipeOf(f), sound: true});  // the sound is chosen below
+  const same = (x) => JSON.stringify({...recipeOf(x), sound: true}) === JSON.stringify({...recipeOf(f), sound: true});  // the sound is chosen below
+  const gap = el("p", {class: "lacks", role: "status", hidden: ""});
+  function gaps() {  // in front of everybody, and not only in the picture: this isn't what the format is meant to show
+    const none = lacks(f), rest = f.cameras.filter(has);
+    gap.hidden = !none.length;
+    if (!none.length) return;
+    const why = [...new Set(none.map((c) => whyNot(d, c)))].join("; "), later_ = source === "cloud" && /yet|still/.test(why);
+    fill(gap, el("b", {}, "No video from " + listed_(none) + " here"), " (" + why + "). ", rest.length ? "So this video shows only " + listed_(rest) + ". " : "So this video shows " + VIEWS[fits(f).cameras[0]] + " instead. ",
+      later_ ? "The 3X sends the full videos over Wi-Fi, unless it is set to send only the small ones. A link that you make now can get them later: Share says when they are here." : null);
+  }
   function known() {
     const mine = whole.find((x) => x.id === format), as_ = mine && same(mine);
     const before = picks.scrollLeft, here_ = picks.contains(document.activeElement);
     fill(picks, whole.map((x) => el("button", {type: "button", class: "pick", "aria-pressed": String(x.id === format), onclick: () => {
       format = x.id;
-      Object.assign(f, fits(recipeOf(x)));
+      Object.assign(f, recipeOf(x));
       if (cut.quiet) f.sound = false;  // who left the sound out doesn't get it back with another format
       parts.draw();
       changed();
-    }}, sketch(fits(recipeOf(x))), el("span", {}, x.name, x.id === format && !as_ ? el("small", {}, "changed") : el("small", {}, x.width + " × " + x.height)))),
+    }}, sketch(x, lacks(x)), el("span", {}, x.name, el("small", {}, x.id === format && !as_ ? "changed" : lacks(x).length ? "without " + listed_(lacks(x)) : x.width + " × " + x.height)))),
     el("a", {class: "pick", href: "#/formats/new"}, el("span", {class: "sketch"}, icon("plus")), el("span", {}, "New format")));
     picks.scrollLeft = before;
     if (here_) picks.querySelector("[aria-pressed=true]")?.focus({preventScroll: true});
@@ -619,7 +640,7 @@ async function editorPage(alive, source, name, query) {
         changed();
         toast("Saved as a format.");
       } catch (error) { toast(error.message); }
-    }}, icon("plus"), "Save as a format"), mine ? el("button", {type: "button", onclick: () => { Object.assign(f, fits(recipeOf(mine))); parts.draw(); changed(); }}, icon("undo"), "Back to “" + mine.name + "”") : null]);
+    }}, icon("plus"), "Save as a format"), mine ? el("button", {type: "button", onclick: () => { Object.assign(f, recipeOf(mine)); parts.draw(); changed(); }}, icon("undo"), "Back to “" + mine.name + "”") : null]);
     fill(others, whole.filter((x) => x.id !== format).map((x) => el("button", {type: "button", class: "choice", "aria-pressed": String(extra.includes(x.id)), onclick: (event) => {
       if (extra.includes(x.id)) extra = extra.filter((id) => id !== x.id);
       else if (extra.length < 3) extra.push(x.id);
@@ -627,8 +648,9 @@ async function editorPage(alive, source, name, query) {
       event.currentTarget.setAttribute("aria-pressed", String(extra.includes(x.id)));
     }}, x.name)));
     extra = extra.filter((id) => id !== format && whole.some((x) => x.id === id));
+    gaps();
   }
-  const parts = controls(f, () => { fits(f); changed(); }, {views: d.views, inEditor: true});
+  const parts = controls(f, changed, {views: d.views, inEditor: true});
   whole = formats;
 
   // *** the sound ***
@@ -656,8 +678,8 @@ async function editorPage(alive, source, name, query) {
     warning.textContent = "";
     make.disabled = true;
     try {
-      const chosen_ = whole.find((x) => x.id === format), videos = [{name: chosen_ && same(chosen_) ? chosen_.name : "Video", recipe: recipe()},
-        ...extra.map((id) => whole.find((x) => x.id === id)).filter(Boolean).map((x) => ({name: x.name, recipe: recipe(fits(recipeOf(x)))}))];
+      const chosen_ = whole.find((x) => x.id === format), videos = [{name: chosen_ && same(chosen_) ? chosen_.name : "Video", recipe: recipe(fits(f))},
+        ...extra.map((id) => whole.find((x) => x.id === id)).filter(Boolean).map((x) => ({name: x.name, recipe: recipe(fits(among(x, f.cameras)))}))];
       const answer = await patiently(() => post("/api/shares", {source, drive: name, title: title.value, expires: Number(until.value), password: password.value, download: download.checked, videos}), () => !gone);
       try { sessionStorage.removeItem(here_); } catch (error) { /* then it is offered once more */ }
       if (alive()) linkReady(answer.share, answer.site, password.value);
@@ -697,7 +719,7 @@ async function editorPage(alive, source, name, query) {
   el("div", {class: "bench editor"}, el("div", {class: "showing"},
     picture, progress, bench, line.box,
     el("div", {class: "under"}, tools, el("div", {class: "trim"}, el("label", {}, "Start", starts), el("label", {}, "End", ends), el("p", {}, "Length", lasts)))),
-  el("div", {class: "editing"}, el("section", {class: "panel"}, el("h2", {}, "Format"), picks, more, parts.front, el("details", {class: "fold"}, el("summary", {}, "Size, quality and codec"), parts.rest)),
+  el("div", {class: "editing"}, el("section", {class: "panel"}, el("h2", {}, "Format"), picks, gap, more, parts.front, el("details", {class: "fold"}, el("summary", {}, "Size, quality and codec"), parts.rest)),
     panel("Sound", sound), form)));
   if (total <= 300) line.look(0, total);
   else line.look(cut.start - (cut.end - cut.start), cut.end + (cut.end - cut.start));
