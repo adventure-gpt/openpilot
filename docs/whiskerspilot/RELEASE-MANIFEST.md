@@ -1,6 +1,6 @@
 # Release manifest, 2026-12-29
 
-What is in this version, how it was checked and what is open, as of 09:20 UTC. **Nothing in it has been driven yet.**
+What is in this version, how it was checked and what is open, as of 09:30 UTC. **Nothing in it has been driven yet.**
 
 - Green: done, and checked as far as it matters.
 - Yellow: in use, but something can only be seen on the road, on the 3X or on a real iPhone.
@@ -98,6 +98,8 @@ the map, and made a roll of one complete stop.
   hard (23, 25). A person who crosses the road is never seen. Four of 24 scenes that the version before fails pass now.
 - At stop signs that the map doesn't know, the car depends on the driving model alone: in the calculation it crossed the line at 9 and 12 mph at two of three.
 - A stop sign that the map only guesses at can still be rolled through, see the harder test.
+- Learn Stop Signs, on by default, can take a traffic light that the map doesn't have for a stop sign, and then the car brakes there at green too, until the driver presses the gas. It
+  takes a crossing where the map expects a sign and two stops there with no car ahead. At 09:29 UTC the 3X had learned no place at all. Being fixed for the next version.
 - Mapped stops come 2 to 4 m late, because the 3X's GPS position is about 0.6 s old when it arrives. First item for the next version.
 - Right turns at junctions: Stay Between the Lines doesn't act there.
 - A stopped car that appears 65 m ahead at 45 mph is still hit in the simulator.
@@ -121,9 +123,9 @@ the map, and made a roll of one complete stop.
 | cloudshare | Yellow | `233bad938` | Final, merged after the build for the car. [Tests and pictures](https://github.com/adventure-gpt/openpilot/actions/runs/52469039476) on the merge before the last change, [Chrome](https://github.com/adventure-gpt/openpilot/actions/runs/52470718337), [Safari on a Mac and a simulated iPhone](https://github.com/adventure-gpt/openpilot/actions/runs/52470714782) on this one (that run is red for two jobs that GitHub cancelled). What a stranger with a link can reach was read by a second session. Live since 2026-12-29 07:35 UTC, version before `3f79d6bd4` (`cloud_deploy.py rollback`). Checked after it: the server's 62 files equal the commit; from the public internet nothing but the sign-in page answers without a sign-in, and a wrong link and an ended one get 404. A second session walked through it with real drives. After an update the app shows its old version once more, without saying so. Not tried on a real iPhone; the editor's silent start there is a precaution, not a proven repair |
 | cloudbrand | Yellow | `4ba5d4ab6` | Final, merged and deployed with cloudshare. The app has to be added to the Home Screen again |
 | cloudshare, the next version | Yellow | `2ad8d1be8` | Merged, **not live yet**: goes live after the first drive. Says when there is a new version, fits a phone held sideways, and the header's icon no longer lies on the name on an iPad. All tests, [Chrome](https://github.com/adventure-gpt/openpilot/actions/runs/52485827250), [Safari on a Mac and a simulated iPhone](https://github.com/adventure-gpt/openpilot/actions/runs/52485830621) passed. Not tried on a real iPhone |
-| routetwin | Red | `102bc16cd` | Final, off by default. Six files conflict with longfix; never built together with it |
+| routetwin | Red | `102bc16cd` | Learns the roads that are driven. Final, off by default. Merged with this version on `whiskerspilot-release-trial` for the tests. Where every drive had a red light that no map has, Stop Where You Always Stop would brake at green too: being fixed |
 | radaraeb | Red for this drive | `38e019929` | Final and green, with opendbc `6f7e87a9`; off by default. Its opendbc part was read: nothing in `opendbc/safety` differs, it only adds two sources for the cars ahead, unused while the settings are off. Merged after the drive. Never tried on a car |
-| visionstops | Red | | Stop signs and red lights by camera, off by default. Close to final, never on the 3X, and its computing time there isn't measured |
+| visionstops | Red | `bbc750044` | Stop signs and red lights by camera. Final, off by default, on the trial branch too. On two recorded drives it saw 7 of 7 stop signs and 5 of 5 red lights, with two short brakings for nothing. Never on the 3X, and its computing time there isn't measured |
 | dreamdrive | Green | `fea2ae373` | Final, merged after the build for the car. A tool for the PC that scores drives and replays fixes on recorded roads; nothing in the car, installs nothing by itself. Its replay of 15.4 minutes of real drives, this build against the one before: mixed. All 3 stops with too little braking are gone, over a line 0.69% of the time instead of 2.84%, fast curves at 2.85 m/s² sideways instead of 3.42. The same: too slow at 3 clear places. Worse: steering changes faster, 0.77 m/s³ instead of 0.69 |
 | agentsaccess | Yellow | `5f6413cd4` | Final, merged after the build for the car, in use on the PC: also on a phone held sideways, answers in 0.04 s, nothing without a sign-in over the public address either, only port 8443 is public. Not tried on a real iPhone or on cellular |
 | premium-audit | Green | `f6d114869` | [The report](audit/2026-12-29-PREMIUM-AUDIT.md) and its measuring scripts |
@@ -139,7 +141,7 @@ The PC's archive disk: 870 files, all with the right checksum. The originals of 
 1. The first drive with this version, then the comparison with the calculation above.
 2. Making room for parked cars, cyclists and people, and slowing down for them, without giving up what keeps the car in its lane. The room is being worked on in `whiskerspilot-guardgap`.
 3. The GPS position's age in the map code, with a check of navigation, which uses the same function.
-4. Merge what is off by default, each when its owner calls it final and CI is green: radaraeb and routetwin first, then visionstops.
+4. Merge what is off by default: radaraeb, routetwin and visionstops. They are joined on `whiskerspilot-release-trial`, a branch only for tests and never for the 3X, until all tests pass there.
 5. The start screen: Show Map as the bright button instead of End Route.
 6. The agents page: a job that never started looks like a chat, offers a Try Again that can't help, and can count under Needs you. After the PC was busy, an open chat says so for too long.
 7. Put WhiskersCloud's next version live, and look at it again from the internet.
