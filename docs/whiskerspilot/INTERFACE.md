@@ -61,6 +61,9 @@ Next to it, or by itself while you drive, the navigation panel says "Tight turn:
 the driving. Any other alert takes its place while there is one. Off, 90°, 135° or 180° in Settings, Whiskers, Driving. See
 [NAVIGATION.md](NAVIGATION.md#tight-turns).
 
+At the corner itself, "You Turn: Not Turning by Itself" says that the car is about to drive straight on where the route turns, with a chime if you signal that way. See
+[TURNS.md](TURNS.md).
+
 ## Colors and artwork
 
 `openpilot/whiskers/theme.py` has every color and the names of the pictures. Buttons, switches, lists and dialogs are upstream's and take their

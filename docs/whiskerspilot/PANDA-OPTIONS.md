@@ -1,13 +1,14 @@
-# Two options that need a change to panda's safety code
+# Options that need a change to panda's safety code
 
-Decided on 2026-12-24:
+Decided on 2026-12-24, the last one on 2026-12-29:
 
 | Option | Decision | In this version |
 |---|---|---|
 | Work the Car's Own Cruise Control | **Approved**, after the parked check below | Yes, off by default |
 | Keep Steering After Braking | **Held** until there are ten ordinary drives | No. Its switch can't be turned on, and its safety code is not in panda's firmware |
+| More Steering Power Below 40 mph | **Approved**: "fix these turn limits, including the car's limit" | Yes, off by default, slow speeds only |
 
-Neither has been tried in a car.
+None has been tried in a car.
 
 ## 1. Work the car's own cruise control
 
@@ -63,6 +64,22 @@ The code is on the branch `whiskerspilot-panda-options` of `adventure-gpt/opendb
 
 Before it is turned on for the first time: an empty road, brake lightly, let go, and confirm the outline and the "Steering Only" message. Then
 Cancel: steering must stop.
+
+## 3. More steering power below 40 mph
+
+openpilot asks this Sonata's power steering for at most 384 units of torque. In tight bends and corners that is all used up: at 2.0 to 2.2 m/s² sideways, or with the wheel at some 80° at
+walking pace. With the switch on it is **409** up to 34 mph, 384 again from 40 mph on, and in between in a straight line.
+
+- **Why not more:** the motor's torque still followed the request in a straight line at 384, so there is something left. But from 409 on, units like this one are known to report a
+  fault, and then the steering is gone for a moment, in the middle of the turn. This gives 6.5% more, about 0.15 m/s².
+- **What changes in panda** (`safety/modes/hyundai.h`): with safety parameter bit 2048 the limit depends on the speed that panda itself reads from the wheels. Every other check is as it was:
+  how fast the torque may rise and fall, what the driver's hand takes away, the 89 frames at large steering angles. Without the bit the code does what it did.
+- Only for the 2020 Sonata. `card` decides at the start of a drive; the steering controller, the car controller and panda read it from the same place.
+- **What could go wrong:** a steering fault in a bend, with the dash warning, sooner than today. Then turn it off.
+- **Tested:** opendbc's safety tests with full coverage, the mutation test and the tests for this limit in whiskers-ci.
+
+**First in an empty lot, about ten minutes:** at 5 to 15 mph let it steer through tighter and tighter circles, both ways. No warning on the dash, no jerk, no moment without steering. Then
+one of the bends where it ran wide. Claude reads the torque and any fault from the recording. Not in traffic before that.
 
 ## How far the set-speed option is tested
 

@@ -234,6 +234,8 @@ Take those turns yourself. What it means: [NAVIGATION.md](NAVIGATION.md#tight-tu
 - [ ] It doesn't turn where the route goes straight.
 - [ ] "You Steer" comes once per tight turn, early enough, and not where the road only bends. Note the ones it missed or made up.
 
+Then the corners and bends of [TURNS.md](TURNS.md#in-the-car): what slows down for them is on, trying them and more steering power are off.
+
 It follows the route it is given, **including a wrong one**. It doesn't know about closed roads, new one-way streets
 or a bad GPS position. Lane changes are still yours: signal, then nudge the wheel.
 

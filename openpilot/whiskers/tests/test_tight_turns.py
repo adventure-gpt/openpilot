@@ -1,4 +1,5 @@
 """Turns that the car may not be able to steer: how they are found on the route, and when the driver hears about them."""
+import inspect
 import json
 import math
 import random
@@ -567,18 +568,22 @@ class TestSelfdrived(OpenpilotTestCase):
     _, states = self.run_one(True, engaged=False)
     assert all(state['alertType'] != ALERT_TYPE for state in states)
 
-  def test_no_control_process_reads_it(self):
-    """Advisory only. modeld has whiskersNavState for its lanes, and gives nothing of it to the model."""
+  def test_what_drives_by_it(self):
+    """The warning is advisory only. The turns of the route themselves are what route_turn.py slows down for and tells the model about, with settings of
+    their own, and it doesn't go by the warning."""
     readers = set()
     for folder in ("controls", "car", "pandad", "modeld", "locationd", "selfdrived"):
       for file in (Path(BASEDIR) / "openpilot/selfdrive" / folder).rglob("*.py"):
         if "tests" not in file.parts and "whiskersNavState" in file.read_text():
           readers.add(file.name)
     assert readers == {"modeld.py"}
-    from openpilot.whiskers import notices, slowdowns
-    assert "whiskersNavState" in notices.SERVICES and "whiskersNavState" not in slowdowns.SERVICES, "selfdrived has it for its messages, plannerd doesn't"
-    source = (Path(BASEDIR) / "openpilot/whiskers/lane_change.py").read_text()
-    assert ".turns" not in source and "steeringAngleLimit" not in source
+    from openpilot.whiskers import notices, route_turn, slowdowns
+    assert "whiskersNavState" in notices.SERVICES and "whiskersNavState" in route_turn.SERVICES
+    sources = [source for _, _, source in slowdowns.SOURCES if "whiskersNavState" in Path(inspect.getfile(source)).read_text()]
+    assert sources == [route_turn.TurnSpeed], "nothing else slows down for it"
+    for name in ("lane_change.py", "route_turn.py"):
+      source = (Path(BASEDIR) / "openpilot/whiskers" / name).read_text()
+      assert ".tight" not in source and "steeringAngleLimit" not in source, name
 
 
 if __name__ == "__main__":

@@ -24,6 +24,9 @@ The car never changes lanes without its own turn signal on. You are responsible 
 | For the route, on ordinary streets: the route also knows of more than one lane there, so a parking lane doesn't count | It doesn't ask |
 | For the route: no earlier exit that the outer lane would take | It waits until that is passed |
 
+**A signal for a turn of the route is not for a lane.** Within 60 m or 5 seconds of a turn of the route, a signal that way starts no lane change, also with the usual nudge
+([TURNS.md](TURNS.md)).
+
 **To stop a lane change:** turn the wheel the other way, signal the other way, or brake or cancel as always. In the first second and
 a half a car appearing in the blind spot stops it too. Stopping one, or signaling away from what the route wants, also stops the
 route from asking again until its next turn or exit.

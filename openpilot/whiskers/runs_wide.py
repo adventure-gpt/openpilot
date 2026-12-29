@@ -60,7 +60,7 @@ class RunsWide:
     self.slow = 0.0
 
   def _failed(self) -> None:
-    cloudlog.exception("runs_wide failed, and the alert is openpilot's own for this drive")
+    cloudlog.exception("runs_wide failed, and the alert is upstream's own for this drive")
     self.on = False
 
   def leaving(self, model, v_ego: float, curvature: float) -> bool:
