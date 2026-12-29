@@ -26,12 +26,13 @@ yellow "stop ahead" sign, one on a truck, one for the side road. Then it is join
 | | Camera sees it | Not yet | Had a clear view of nothing |
 |---|---|---|---|
 | Stop sign the map is sure of | stop | stop | slow down to 10 mph |
-| Stop sign the map only expects | stop | nothing | nothing |
+| Stop sign the map only expects, or a place where the car has always stopped | stop | nothing | nothing |
 | Stop sign the map doesn't have | stop, with **All** | | |
 | Light, on the map | stop at red | nothing | nothing |
 | Light the map doesn't have | the same, with **All** | | |
 
-"Nothing" means that the driving model decides, as without this. Green, yellow, red and green at once, or a lamp it can't make out do nothing.
+"Nothing" means that the driving model decides, as without this, or another setting: Complete Stop and Stop Where You Always Stop go on stopping
+where the car has always stopped. Green, yellow, red and green at once, or a lamp it can't make out do nothing.
 
 Where to stop comes from the sign or light itself: 2 m before the sign, 16 m before the light, or at the map's line if that is nearer. A painted line
 seen from above (`stop_line.py`, no network) moves a known stop nearer, never farther.

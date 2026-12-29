@@ -210,9 +210,11 @@ def turning(model) -> float:
 
 
 def map_stop(stop) -> MapStop:
-  # whiskerspilot-maps adds how the map knows it: an "expected" one is only a guess
-  expected = str(getattr(stop, "basis", "mapped")) == "expected"
-  return MapStop(stop.distance, str(stop.kind), stop.facesUs and not expected)
+  # whiskerspilot-maps adds how the map knows it. An "expected" one is only a guess, and at a "learned" one the car has stopped before, whatever for.
+  # Neither says that there is a sign to see, so not seeing one says nothing. With a sign in sight, both agree. approach.py and learned_road.py stop
+  # for the learned ones by themselves
+  guess = str(getattr(stop, "basis", "mapped")) in ("expected", "learned")
+  return MapStop(stop.distance, str(stop.kind), stop.facesUs and not guess)
 
 
 def message(signs: RoadSigns, stops: list[Stop], seen: list[Seen], frame: int, looking: bool, took: list[float], why: str):
