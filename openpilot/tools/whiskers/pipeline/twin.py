@@ -211,7 +211,8 @@ def lines(found: list[dict], states: tuple[str, ...] = ("learned", "seen again",
   """For people."""
   out = []
   for r in found:
-    out.append(f"{r['state']}: {r['from']} to {r['to']}, {r['drives']}x on {r['days']} days, {r['km']} km, {r['known_again_km']} km of it driven more than once")
+    out.append(f"{r['state']}: {r['from']} to {r['to']}, {r['drives']}x on {r['days']} days, {r['km']} km, "
+               f"{r['known_again_km']} km of it driven more than once")
     count = Counter((i["what"], i["seen"]["state"]) for i in r["items"])
     out += [f"  {n:3} {what}, {state}" for (what, state), n in sorted(count.items()) if state in states or state.startswith("n")]
   return out
@@ -260,7 +261,8 @@ def replay(memory: rm.Memory, arrays: dict, horizon: float = rm.Follower.HORIZON
 
 def compare(memory: rm.Memory, arrays: dict, key: str = "new") -> dict[str, list]:
   """What a memory that doesn't know this drive said, against what happened."""
-  out: dict[str, list] = {k: [] for k in ("on", "stop_error", "stop_notice", "stop_missed", "stop_not_taken", "radius", "curve_mph", "speed_mph", "offset", "rough")}
+  out: dict[str, list] = {k: [] for k in ("on", "stop_error", "stop_notice", "stop_missed", "stop_not_taken", "radius", "curve_mph", "speed_mph",
+                                          "offset", "rough")}
   passes = rm.passes_of(arrays, key)
   s = rm.Samples(arrays)
   if not passes:

@@ -205,7 +205,7 @@ class TestMargin(OpenpilotTestCase):
       assert margin.update(sm, 15.0, DT_CTRL) == (0.0, 0.0), fields
 
   def test_off(self):
-    margin, sm = self.margin(on=False)
+    margin, _ = self.margin(on=False)
     assert margin.services == [] and margin.update(None, 15.0, DT_CTRL) == (0.0, 0.0)
     assert LearnedMargin(Params()).on is False
     Params().put_bool("WhiskersLearnedMargin", True, block=True)
