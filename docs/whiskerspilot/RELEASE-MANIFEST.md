@@ -1,12 +1,26 @@
 # Release manifest, 2026-12-29
 
-What is in this version, how it was checked and what is open, as of 14:20 UTC. **It has had its first drive, 21 minutes without a destination, on 2026-12-29.** [Measured below](#the-first-drive-measured).
+What is in this version, how it was checked and what is open, as of 16:25 UTC. **What is in the car now, `f4595ebf1`, has not been driven.** The build before it had its first drive on 2026-12-29: [measured below](#the-first-drive-measured).
 
 - Green: done, and checked as far as it matters.
 - Yellow: in use, but something can only be seen on the road, on the 3X or on a real iPhone.
 - Red: not in this version, or not solved.
 
-## The build in the car
+## In the car since 16:18 UTC: `f4595ebf1`, not driven yet
+
+| | |
+|---|---|
+| Commit | `f4595ebf1` of `whiskerspilot-release` = `146f568b5` + the stop sign fix (`whiskerspilot-longfix` `355640de1`) + Keep Right Without Lines (`whiskerspilot-latfix` `a1bd6427f`). opendbc `5e330d24` and panda as before. Later commits here only change notes |
+| Read back from the 3X | Every file of the repository and its submodules equals the commit. No alerts, updates held, Keep Right Without Lines on |
+| CI | [52556888062](https://github.com/adventure-gpt/openpilot/actions/runs/52556888062): all 21 jobs green, among them opendbc's safety tests, both process replays and nine simulated drives |
+| Simulator | [52556902335](https://github.com/adventure-gpt/openpilot/actions/runs/52556902335): 29 scenes, 17 pass, 9 fail, 3 in doubt, as before the two fixes. Standing cars at 55 mph, hard braking ahead and people at the edge stay unsolved |
+| Stop sign, calculated from the first drive | Stands 0.9 m further forward, 11.4 instead of 12.9 s, lets up less in between, complete and held. The traffic light is the same. [APPROACH.md](APPROACH.md) |
+| Road without lines, calculated from the first drive | On its worst stretch 1.41 instead of 1.86 m to the right edge, over the middle 29 instead of 76% of the time. No steering in 2,736 s on roads with lines. [LANE-GUARD.md](LANE-GUARD.md) |
+| **What gets worse** | It passes a person at the right edge of such a road with 0.84 instead of 1.29 m, one coming toward it with 0.86 instead of 1.51 m: the driving model doesn't react to them. The operator knows this and chose to have it on: the driver steers around people |
+| Time on the 3X | The new steering code: 1.9 ms median, 4.8 ms at most, 20 times a second, measured parked. The whole program with it is not measured while driving yet |
+| Way back | The switch in Settings, Whiskers, Driving for Keep Right Without Lines; `device.py rollback` brings `146f568b5` |
+
+## The build of the first drive
 
 | | |
 |---|---|
