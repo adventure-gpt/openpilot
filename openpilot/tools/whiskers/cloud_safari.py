@@ -40,20 +40,25 @@ def make(folder: Path) -> None:
 
     def source(size: str, m=m) -> list:
       return ["-f", "lavfi", "-i", f"testsrc2=size={size}:rate=20:duration=60,setpts=N/20/TB,hue=h={90 * m}"]
-    ffmpeg(*source("526x330"), "-f", "lavfi", "-i", f"sine=frequency={300 + 100 * m}:sample_rate=16000:duration=60", "-c:v", "libx264", "-preset", "veryfast", "-bf", "0", "-g", "15",
-           "-b:v", "300k", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "32k", "-ac", "1", "-muxdelay", "0", "-output_ts_offset", 1000 + 60 * m, "-f", "mpegts",
+    ffmpeg(*source("526x330"), "-f", "lavfi", "-i", f"sine=frequency={300 + 100 * m}:sample_rate=16000:duration=60", "-c:v", "libx264", "-preset", "veryfast",
+           "-bf", "0", "-g", "15",
+           "-b:v", "300k", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "32k", "-ac", "1", "-muxdelay", "0", "-output_ts_offset", 1000 + 60 * m, "-f",
+           "mpegts",
            drive / "files" / str(m) / "qcamera.ts")
     for view in ("road", "wide", "cabin"):
       for name, size in (("hd", "1280x802"), ("sd", "640x400")):
         if view != "road" or name == "hd":
-          ffmpeg(*source(size), "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-bf", "0", "-g", "60", "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-f", "h264",
+          ffmpeg(*source(size), "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-bf", "0", "-g", "60", "-sc_threshold", "0", "-pix_fmt", "yuv420p",
+                 "-f", "h264",
                  drive / "view" / str(m) / f"{view}.{name}.h264")
-    ffmpeg(*source("1928x1208"), "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none:bframes=0:keyint=30:min-keyint=30:scenecut=0", "-pix_fmt", "yuv420p",
+    ffmpeg(*source("1928x1208"), "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none:bframes=0:keyint=30:min-keyint=30:scenecut=0",
+           "-pix_fmt", "yuv420p",
            "-f", "hevc", drive / "files" / str(m) / "ecamera.hevc")
   if any(job.wait() for job in jobs):
     raise SystemExit("ffmpeg failed")
   meta = {"added": 1_800_000_000, "time": 1_800_000_000, "keep": False, "durations": {str(m): 60 for m in range(MINUTES)},
-          "files": {p.relative_to(drive / "files").as_posix(): {"size": p.stat().st_size, "sha256": "0" * 64} for p in (drive / "files").rglob("*") if p.is_file()}}
+          "files": {p.relative_to(drive / "files").as_posix(): {"size": p.stat().st_size, "sha256": "0" * 64} for p in (drive / "files").rglob("*")
+                    if p.is_file()}}
   (drive / "files" / "record.json").write_text(json.dumps({"marks": [{"kind": "bookmark", "seconds": 118.0}]}))
   (drive / "meta.json").write_text(json.dumps(meta))
 
@@ -128,12 +133,13 @@ def check(folder: Path, out: Path, iphone: bool) -> int:
     browser.until("document.body.innerText.includes('Drives')")
     print("agent:", browser.value("navigator.userAgent"), "vendor:", browser.value("navigator.vendor"), flush=True)
     print("HEVC:", browser.value("document.createElement('video').canPlayType('video/mp4; codecs=\"hvc1.1.6.L150.B0\"')"), flush=True)
-    for name, layout, views, quality in (("single", "single", ["road"], "auto"), ("grid", "grid", ["road", "wide", "cabin"], "auto"), ("pip", "pip", ["road", "cabin"], "sd"),
+    for name, layout, views, quality in (("single", "single", ["road"], "auto"), ("grid", "grid", ["road", "wide", "cabin"], "auto"),
+                                         ("pip", "pip", ["road", "cabin"], "sd"),
                                          ("original", "single", ["wide"], "original")):
       print(f"--- {name}", flush=True)
       browser.run(f"localStorage.setItem('whiskers-player', {json.dumps(json.dumps({'layout': layout, 'views': views, 'quality': quality, 'muted': True}))});")
       browser.call("POST", "/url", {"url": f"{site}/?{name}#/drive/{DRIVE}"})
-      if not browser.until("document.querySelectorAll('.stage video').length === %d" % len(views)):
+      if not browser.until(f"document.querySelectorAll('.stage video').length === {len(views)}"):
         failed.append(f"{name}: the page doesn't come")
         continue
       browser.until("document.querySelector('.stage video').readyState > 0")
@@ -147,7 +153,8 @@ def check(folder: Path, out: Path, iphone: bool) -> int:
         continue
       print(f"first picture after {time.monotonic() - began:.2f} s", flush=True)
       time.sleep(2)
-      browser.run("window.from = seen.map((s) => s.frames.length); [...document.querySelectorAll('.row')].find((r) => r.innerText.includes('Bookmark')).click();")  # to 1:55
+      browser.run("window.from = seen.map((s) => s.frames.length); " +  # to 1:55
+                  "[...document.querySelectorAll('.row')].find((r) => r.innerText.includes('Bookmark')).click();")
       if not browser.until("Number(document.querySelector('.timeline').getAttribute('aria-valuenow')) >= 116 && seen[0].frames.length > from[0] + 5"):
         failed.append(f"{name}: jumping doesn't work")
       browser.run("window.from = seen.map((s) => s.frames.length)")
@@ -162,7 +169,7 @@ def check(folder: Path, out: Path, iphone: bool) -> int:
         jump = max((b[1] - a[1] for a, b in zip(frames, frames[1:])), default=1e9)
         off = sorted(abs(t - n[1] - (when - n[0]) / 1000) for when, t in frames for n in [min(lead, key=lambda f, when=when: abs(f[0] - when))])
         crossed = bool(frames) and frames[0][1] < 120 < frames[-1][1]
-        print(f"{log['view']}: {len(frames)} pictures, longest gap {gap:.0f} ms, largest step {1000 * jump:.0f} ms, waits {log['waits']}, "
+        print(f"{log['view']}: {len(frames)} pictures, longest gap {gap:.0f} ms, largest step {1000 * jump:.0f} ms, waits {log['waits']}, " +
               f"off by {1000 * off[len(off) // 2] if off else -1:.0f} ms, over the end of a minute: {crossed}", flush=True)
         if not crossed or gap > 500 or (off and off[len(off) // 2] > 0.25):
           failed.append(f"{name}: {log['view']} isn't smooth or not in step")

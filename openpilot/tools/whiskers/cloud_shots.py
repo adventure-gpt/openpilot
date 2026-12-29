@@ -252,7 +252,8 @@ class Viewer(Part):
       page.run("[...document.querySelectorAll('.row')].find((r) => r.innerText.includes('A setting changed')).click()")  # at 1:02, so from 0:59
       self.expect(page.run(PLACE) in (58, 59, 60), "a mark doesn't go to a little before it")
       page.run("window.jumps = []; { const v = document.querySelector('video'); let last = null; " +
-               "const each = (now, m) => { if (last !== null) jumps.push(now - last); last = now; v.requestVideoFrameCallback(each); }; v.requestVideoFrameCallback(each); }")
+               "const each = (now, m) => { if (last !== null) jumps.push(now - last); last = now; v.requestVideoFrameCallback(each); }; " +
+               "v.requestVideoFrameCallback(each); }")
       self.until(page, f"{PLACE} >= 62", "a mark at the end of a minute doesn't go on into the next one", 30)
       self.expect(page.run("Math.max(...jumps.slice(3))") < 400, "the picture stands still where a minute ends")
       page.run("document.querySelector('.keep').click()")
@@ -293,8 +294,10 @@ class Viewer(Part):
         page.run("[...document.querySelectorAll('.cameras .chip')].forEach((c) => { if (c.getAttribute('aria-pressed') !== 'true') c.click(); })")
       self.expect(page.run("document.querySelectorAll('.stage video').length") == views, f"{layout} doesn't show {views} cameras")
       if views == 3:
-        page.run("document.querySelector('.tool[aria-label^=Play]')?.click(); [...document.querySelectorAll('.row')].find((r) => r.innerText.includes('Hard braking')).click()")
-        self.until(page, "(() => { const t = [...document.querySelectorAll('.stage video')].map((v) => v.currentTime); return t.every((x) => x > 8.5 && Math.abs(x - t[0]) < 0.2); })()",
+        page.run("document.querySelector('.tool[aria-label^=Play]')?.click(); " +
+                 "[...document.querySelectorAll('.row')].find((r) => r.innerText.includes('Hard braking')).click()")
+        self.until(page, "(() => { const t = [...document.querySelectorAll('.stage video')].map((v) => v.currentTime); " +
+                         "return t.every((x) => x > 8.5 && Math.abs(x - t[0]) < 0.2); })()",
                    f"the cameras of {layout} aren't on the same time", 20)
         shot(f"cameras_{layout}", "", "Hard braking", PHONE)
         page.run("window.scrollTo(0, 0)")

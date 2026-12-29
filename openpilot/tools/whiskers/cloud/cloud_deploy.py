@@ -228,7 +228,19 @@ def bundle(config: dict) -> bytes:
   return data.getvalue()
 
 
-def deploy(server: Server) -> None:
+def goes_back(running: str) -> bool:
+  """Is the version that runs there one that this checkout doesn't have? On 2026-12-25 an old checkout replaced the new viewer, unnoticed for days."""
+  commit = running.split(" ", maxsplit=1)[0]
+  if not commit or commit == "unknown":
+    return False
+  done = subprocess.run(["git", "-C", str(HERE), "merge-base", "--is-ancestor", commit, "HEAD"], capture_output=True, creationflags=NO_WINDOW)
+  return done.returncode != 0
+
+
+def deploy(server: Server, anyway: bool = False) -> None:
+  running = server.run(f"cat {CODE}/VERSION 2>/dev/null || true").strip()
+  if goes_back(running) and not anyway:
+    raise SystemExit(f"This would take something away: the server runs {running!r}, which this checkout doesn't have. Update it first, or add --anyway.")
   print("before:", server.neighbors(), sep="\n")
   server.run('d=$(mktemp -d) && tar xzf - -C "$d" && sudo -n bash "$d/install.sh" "$d"; status=$?; rm -rf "$d"; exit $status', bundle(server.config))
   try:
@@ -367,6 +379,7 @@ def main() -> int:
   parser.add_argument("command", choices=("deploy", "status", "link", "pair", "settings", "account", "public", "rollback", "remove"))
   parser.add_argument("action", nargs="?", default="list", help="settings: restore. account: show, sign-out, remove-passkeys. public: on, off")
   parser.add_argument("--data", action="store_true", help="remove: also delete the stored drives, settings and tokens")
+  parser.add_argument("--anyway", action="store_true", help="deploy: also over a version that this checkout doesn't have")
   parser.add_argument("--enable", action="store_true", help="pair: also turn WhiskersCloud on")
   parser.add_argument("--back", type=int, default=0, help="settings restore: how many backups before the newest")
   calibration = parser.add_mutually_exclusive_group()
@@ -382,7 +395,7 @@ def main() -> int:
   server = Server(load_config())
 
   if args.command == "deploy":
-    deploy(server)
+    deploy(server, args.anyway)
   elif args.command == "status":
     status(server)
   elif args.command == "rollback":

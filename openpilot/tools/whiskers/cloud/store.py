@@ -468,7 +468,8 @@ class Store:
         found["logs"].append(("logs", name, logs, sum(files[rel]["size"] for rel in logs)))
       driven = read_json(self.drives / name / "files" / "record.json", {}).get("summary")
       parked = isinstance(driven, dict) and driven.get("meters") == 0
-      left = tree_size(self.drives / name) - sum(f["size"] for f in large.values()) - sum(p.stat().st_size for p in hd) - sum(files[rel]["size"] for rel in logs)
+      left = tree_size(self.drives / name) - sum(f["size"] for f in large.values()) - sum(p.stat().st_size for p in hd) - sum(files[rel]["size"]
+                                                                                                                              for rel in logs)
       found["drives"].append((not parked, ("drives", name, None, max(0, left))))
     found["drives"] = [d for _, d in sorted(found["drives"], key=lambda d: d[0])]
     return [*found["trash"], *found["originals"], *found["kept"], *found["uncopied"], *found["hd"], *found["logs"], *found["drives"]]

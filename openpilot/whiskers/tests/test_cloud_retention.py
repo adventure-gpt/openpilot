@@ -79,7 +79,7 @@ class Retention(Cloud):
     self.store.remove(D, "deleted")
     self.put_trash(D)
     steps = [(s[0], s[1]) for s in self.store.steps()]
-    self.assertEqual(steps, [("trash", D), ("originals", B), ("uncopied", A), ("hd", B), ("logs", A), ("drives", B), ("drives", A)])  # parked goes before driven, C never
+    self.assertEqual(steps, [("trash", D), ("originals", B), ("uncopied", A), ("hd", B), ("logs", A), ("drives", B), ("drives", A)])
 
   def put_trash(self, drive: str) -> None:
     folder = self.store.trash / drive
@@ -222,7 +222,8 @@ class OnThePc(Cloud):
     patch = mock.patch.object(keep_sync, "BACKUPS", self.folder / "backups")
     patch.start()
     self.addCleanup(patch.stop)
-    self.saver = keep_sync.Saver(keep_sync.Cloud(f"http://127.0.0.1:{self.server.server_address[1]}", "a" * 43), self.pc, lambda text: None, lambda: self.why, pace=1e12,
+    self.saver = keep_sync.Saver(keep_sync.Cloud(f"http://127.0.0.1:{self.server.server_address[1]}", "a" * 43), self.pc, lambda text: None, lambda: self.why,
+                                 pace=1e12,
                                  free=lambda path: self.room)
     self.put(A, "record.json", b"{}", 1_700_000_000)
     self.video = made.qcamera(frames=100)
@@ -293,7 +294,8 @@ class OnThePc(Cloud):
     self.assertEqual(self.store.pc()["paused"], self.why)
 
   def test_names_from_the_server_stay_in_the_folder(self):
-    index = {"drives": [{"drive": A, "files": {"../../evil": [1, "0" * 64, False], "0/../../x.ts": [1, "0" * 64, False]}}, {"drive": "../evil--x", "files": {}}]}
+    index = {"drives": [{"drive": A, "files": {"../../evil": [1, "0" * 64, False], "0/../../x.ts": [1, "0" * 64, False]}},
+                        {"drive": "../evil--x", "files": {}}]}
     with mock.patch.object(self.saver.cloud, "ask", lambda path, body=None: index):
       self.saver.run()
     self.assertEqual([p for p in self.folder.rglob("*") if "evil" in p.name or p.name.startswith("x.ts")], [])

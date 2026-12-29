@@ -103,7 +103,8 @@ def quiet(names: list) -> str:
     return "paused while something has the whole screen"
   if names:
     try:
-      running = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, creationflags=NO_WINDOW, timeout=30).stdout.decode(errors="replace").lower()
+      running = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, creationflags=NO_WINDOW,
+                               timeout=30).stdout.decode(errors="replace").lower()
     except (OSError, subprocess.SubprocessError):
       return ""
     for name in names:
@@ -230,7 +231,8 @@ class Saver:
           missing += 1
       videos = sorted(sha for rel, (_, sha) in files.items() if rel.endswith("qcamera.ts"))
       signature = hashlib.sha256("".join(videos).encode()).hexdigest()
-      if videos and (note.get("whole") != signature or not (place / "drive.mp4").is_file()) and not any(w[0].endswith("qcamera.ts") and w[0] not in files for w in wanted):
+      if videos and (note.get("whole") != signature or not (place / "drive.mp4").is_file()) and not any(w[0].endswith("qcamera.ts") and w[0] not in files
+                                                                                                        for w in wanted):
         self.room(3_000_000 * len(videos))
         self.whole(drive, place / "drive.mp4")
         note["whole"] = signature
@@ -279,7 +281,8 @@ class Saver:
     except Trouble as e:
       problem = str(e)
     used = sum(p.stat().st_size for p in self.folder.rglob("*") if p.is_file())
-    self.cloud.ask("/api/archive/status", {"free": self.free(self.folder), "used": used, "folder": str(self.folder), "problem": problem, "paused": paused, "waiting": waiting})
+    self.cloud.ask("/api/archive/status",
+                   {"free": self.free(self.folder), "used": used, "folder": str(self.folder), "problem": problem, "paused": paused, "waiting": waiting})
     return problem or paused
 
 
@@ -366,12 +369,14 @@ def main() -> int:
   if args.command == "list":
     for about in cloud.ask("/api/archive/index")["drives"]:
       files = about["files"].values()
-      print(f"{about['drive']}  {sum(saved for _, _, saved in files)} of {len(files)} files saved, {sum(size for size, _, _ in files) / 1e9:.1f} GB  {about.get('title', '')}")
+      print(f"{about['drive']}  {sum(saved for _, _, saved in files)} of {len(files)} files saved, {sum(size for size, _,
+                                                                                                        _ in files) / 1e9:.1f} GB  {about.get('title', '')}")
     return 0
   names = config.get("quiet_while") or []
   with only_one():
     gently()
-    saver = Saver(cloud, args.to, log if args.background else print, (lambda: quiet(names)) if args.background else lambda: "", float(config.get("archive_mb_s", PACE / 1e6)) * 1e6)
+    saver = Saver(cloud, args.to, log if args.background else print, (lambda: quiet(names)) if args.background else lambda: "",
+                  float(config.get("archive_mb_s", PACE / 1e6)) * 1e6)
     try:
       stood = saver.run()
     except (OSError, ValueError, KeyError) as e:  # no connection, mostly: the next time then

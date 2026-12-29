@@ -2,7 +2,8 @@
 """WhiskersCloud: the operator's own place for drives. docs/whiskerspilot/CLOUD.md
 
 It listens on the machine's Tailscale address, where every request needs a token: one for the device, which only uploads, one for looking,
-keeping and deleting, and one for the PC that saves the kept drives (keep_sync.py), which only reads those. With --public-host it also listens on the machine itself, for Tailscale Funnel to bring in requests from the internet over
+keeping and deleting, and one for the PC that saves the kept drives (keep_sync.py), which only reads those. With --public-host it also listens on the
+machine itself, for Tailscale Funnel to bring in requests from the internet over
 HTTPS. There no token counts and nothing can be uploaded: only signing in with the password or a passkey (account.py) gets anywhere.
 Python 3.8 and the standard library; passkeys need python3-cryptography. cloud_deploy.py installs it.
 """
@@ -52,7 +53,8 @@ SIGN_IN_PAGES = {"/login": ("login.html", HTML), "/login.js": ("login.js", SCRIP
 COOKIE = "__Host-whiskers"  # browsers take this name only over HTTPS, for this very site
 PUBLIC_AT_ONCE = 64
 TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
-CSP = "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+CSP = "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; frame-src 'self'; " + \
+      "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 # a report is a page that the device made. It may look like anything, but not run or load anything
 REPORT_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'"
 BODY_LIMIT = 8 * 1024 * 1024  # per request: a file comes in pieces
@@ -159,7 +161,8 @@ class Videos:
     """A row of small pictures. A minute that is shorter ends in black."""
     source = self.store.file(drive, f"{minute}/qcamera.ts")
     return self._make(self.store.cache / drive / "strip" / f"{minute}.jpg",
-                      ["-skip_frame", "nokey", "-i", str(source), "-an", "-vf", f"fps=1/{60 // STRIP}:round=up:start_time=0,scale=160:100,format=yuvj420p,tile={STRIP}x1",
+                      ["-skip_frame", "nokey", "-i", str(source), "-an", "-vf",
+                       f"fps=1/{60 // STRIP}:round=up:start_time=0,scale=160:100,format=yuvj420p,tile={STRIP}x1",
                        "-frames:v", "1", "-q:v", "6", "-f", "image2", "-update", "1"])
 
 

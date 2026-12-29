@@ -9,6 +9,7 @@ them, on one timeline for the whole drive. Only the standard library, and Python
 
 A minute's index (sizes, keyframes, times) is worked out once and kept in cache/<drive>/index/.
 """
+# ruff: noqa: B905, RUF007 - the server has Python 3.8, without zip(strict) and pairwise
 from __future__ import annotations
 
 import json
@@ -262,7 +263,8 @@ def index_ts(path: Path) -> dict:
   width, height = h264_size(found["sps"])
   config = avc_config(found["sps"], found["pps"])
   return {"codec": codec_name(config, False), "config": config.hex(), "width": width, "height": height, "first": found["first"],
-          "times": [t for t, _, _ in found["video"]], "sizes": [len(c) for _, _, c in found["video"]], "keys": [i for i, v in enumerate(found["video"]) if v[1]],
+          "times": [t for t, _, _ in found["video"]], "sizes": [len(c) for _, _, c in found["video"]],
+          "keys": [i for i, v in enumerate(found["video"]) if v[1]],
           "sound": [[t, len(c)] for t, c in found["sound"]], "asc": found["asc"].hex(), "rate": found["rate"]}
 
 
@@ -328,7 +330,8 @@ MATRIX = struct.pack(">9I", 0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000)
 
 def video_entry(index: dict) -> bytes:
   hevc = index["codec"].startswith("hvc1")
-  return box(b"hvc1" if hevc else b"avc1", bytes(6), struct.pack(">H", 1), bytes(16), struct.pack(">HHIIIH", index["width"], index["height"], 0x480000, 0x480000, 0, 1),
+  return box(b"hvc1" if hevc else b"avc1", bytes(6), struct.pack(">H", 1), bytes(16),
+             struct.pack(">HHIIIH", index["width"], index["height"], 0x480000, 0x480000, 0, 1),
              bytes(32), struct.pack(">Hh", 24, -1), box(b"hvcC" if hevc else b"avcC", bytes.fromhex(index["config"])))
 
 
@@ -356,9 +359,12 @@ def silence(asc: bytes) -> bytes:
 def track(number: int, scale: int, duration: int, entries: list, tables: bytes, index: dict | None, movie_duration: int = 0, delay: int = 0) -> bytes:
   """index: of a picture track; None: sound. duration in the track's own scale, movie_duration and delay in thousandths of a second."""
   width, height = (index["width"], index["height"]) if index else (0, 0)
-  head = full_box(b"tkhd", 7, struct.pack(">IIIII", 0, 0, number, 0, movie_duration), bytes(8), struct.pack(">HHHH", 0, 0 if index else 1, 0 if index else 0x100, 0),
+  head = full_box(b"tkhd", 7, struct.pack(">IIIII", 0, 0, number, 0, movie_duration), bytes(8),
+                  struct.pack(">HHHH", 0, 0 if index else 1, 0 if index else 0x100, 0),
                   MATRIX, struct.pack(">II", width << 16, height << 16))
-  edits = box(b"edts", full_box(b"elst", 0, struct.pack(">I", 2), struct.pack(">IiHH", delay, -1, 1, 0), struct.pack(">IiHH", movie_duration - delay, 0, 1, 0))) if delay else b""
+  edits = box(b"edts",
+              full_box(b"elst", 0, struct.pack(">I", 2), struct.pack(">IiHH", delay, -1, 1, 0),
+                       struct.pack(">IiHH", movie_duration - delay, 0, 1, 0))) if delay else b""
   handler = full_box(b"hdlr", 0, bytes(4), b"vide" if index else b"soun", bytes(12), b"Whiskers\0")
   about = full_box(b"vmhd", 1, bytes(8)) if index else full_box(b"smhd", 0, bytes(4))
   where = box(b"dinf", full_box(b"dref", 0, struct.pack(">I", 1), full_box(b"url ", 1)))
@@ -371,7 +377,8 @@ NO_TABLES = full_box(b"stts", 0, bytes(4)) + full_box(b"stsc", 0, bytes(4)) + fu
 
 
 def movie_header(duration: int) -> bytes:
-  return full_box(b"mvhd", 0, struct.pack(">IIII", 0, 0, 1000, duration), struct.pack(">IH", 0x10000, 0x100), bytes(10), MATRIX, bytes(24), struct.pack(">I", 3))
+  return full_box(b"mvhd", 0, struct.pack(">IIII", 0, 0, 1000, duration), struct.pack(">IH", 0x10000, 0x100), bytes(10), MATRIX, bytes(24),
+                  struct.pack(">I", 3))
 
 
 def init(index: dict, asc: bytes) -> bytes:
@@ -523,13 +530,15 @@ class Media:
         continue
       if index["config"] not in known:
         known[index["config"]] = len(headers)
-        headers.append({"url": f"{m}/{source}/init.mp4?v={index['stamp'][1]}" + (f"&au={asc.hex()}" if asc else ""), "codec": index["codec"], "width": index["width"], "height": index["height"]})
+        headers.append({"url": f"{m}/{source}/init.mp4?v={index['stamp'][1]}" + (f"&au={asc.hex()}" if asc else ""), "codec": index["codec"],
+                        "width": index["width"], "height": index["height"]})
       minutes.append([m, begin / CLOCK, at / CLOCK, length / CLOCK, source])
       cuts = self.cuts(index)
       times = self.times(drive, m, index, length)
       for a, b in zip(cuts, cuts[1:]):
         start, end = times[a], times[b]
-        pieces.append([round((at + start) / CLOCK, 5), round((end - start) / CLOCK, 5), f"{m}/{source}/{a}-{b}.m4s?t={at}&e={length}&v={index['stamp'][1]}" + (f"&au={asc.hex()}" if asc else ""),
+        pieces.append([round((at + start) / CLOCK, 5), round((end - start) / CLOCK, 5),
+                       f"{m}/{source}/{a}-{b}.m4s?t={at}&e={length}&v={index['stamp'][1]}" + (f"&au={asc.hex()}" if asc else ""),
                        known[index["config"]], sum(index["sizes"][a:b])])
       at += length
     sizes = sum(p[4] for p in pieces)
@@ -633,7 +642,8 @@ class Media:
 
   def playlist(self, stream: dict, prefix: str = "") -> str:
     """Apple's kind. Everything is on one timeline, so that no break has to be announced, except where the picture's own size changes."""
-    lines = ["#EXTM3U", "#EXT-X-VERSION:7", f"#EXT-X-TARGETDURATION:{int(max((p[1] for p in stream['pieces']), default=6) + 0.99999)}", "#EXT-X-PLAYLIST-TYPE:VOD",
+    lines = ["#EXTM3U", "#EXT-X-VERSION:7", f"#EXT-X-TARGETDURATION:{int(max((p[1] for p in stream['pieces']), default=6) + 0.99999)}",
+             "#EXT-X-PLAYLIST-TYPE:VOD",
              "#EXT-X-MEDIA-SEQUENCE:0", "#EXT-X-INDEPENDENT-SEGMENTS"]
     header = None
     for _, seconds, url, which, _ in stream["pieces"]:
@@ -658,7 +668,8 @@ class Media:
       peak = max(round(8 * (p[4] / max(p[1], 0.05))) for p in stream["pieces"]) + 40000
       best = max(stream["headers"], key=lambda h: h["width"])
       codecs = ",".join(filter(None, (best["codec"], stream["sound"])))
-      lines += [f'#EXT-X-STREAM-INF:BANDWIDTH={peak},AVERAGE-BANDWIDTH={stream["bitrate"]},CODECS="{codecs}",RESOLUTION={best["width"]}x{best["height"]},FRAME-RATE=20.000',
+      lines += [f'#EXT-X-STREAM-INF:BANDWIDTH={peak},AVERAGE-BANDWIDTH={stream["bitrate"]},' +
+                f'CODECS="{codecs}",RESOLUTION={best["width"]}x{best["height"]},FRAME-RATE=20.000',
                 f"{quality}.m3u8"]
     return "\n".join([*lines, ""])
 
@@ -671,7 +682,8 @@ class Media:
   def views(self, drive: str) -> dict:
     """How many minutes there are of each view, in each quality."""
     have = {source: set(self.minutes(drive, source)) for source in SOURCES}
-    return {view: {"original": len(have[f"{view}-original"]), "hd": len(have[f"{view}-hd"]), "sd": len(have["small"] if view == "road" else have[f"{view}-sd"])} for view in VIEWS}
+    return {view: {"original": len(have[f"{view}-original"]), "hd": len(have[f"{view}-hd"]),
+                   "sd": len(have["small"] if view == "road" else have[f"{view}-sd"])} for view in VIEWS}
 
 
 class Whole:
@@ -708,7 +720,7 @@ class Whole:
     where = number = 0
     self.sound_begins = None
     before = None  # where the sound was up to
-    for m, source, index, a, b, at, times, _ in parts:
+    for m, _source, index, a, b, at, times, _ in parts:
       if index["config"] not in entry_of:
         entry_of[index["config"]] = len(entries) + 1
         entries.append(video_entry(index))

@@ -1,4 +1,5 @@
 """The videos of WhiskersCloud: one timeline without gaps, for every camera, out of files of one minute. Only the standard library, as the server itself."""
+# ruff: noqa: B905, RUF007 - also runs on the server's Python 3.8
 from __future__ import annotations
 
 import http.client
@@ -96,7 +97,8 @@ class Pieces(unittest.TestCase):
   def test_header(self):
     self.record((0,))
     stream = self.media.stream(DRIVE, "road", "sd")
-    self.assertEqual((stream["headers"][0]["codec"], stream["headers"][0]["width"], stream["headers"][0]["height"], stream["sound"]), ("avc1.640015", 526, 330, "mp4a.40.2"))
+    self.assertEqual((stream["headers"][0]["codec"], stream["headers"][0]["width"], stream["headers"][0]["height"], stream["sound"]),
+                     ("avc1.640015", 526, 330, "mp4a.40.2"))
     head = self.media.header(DRIVE, 0, "small", self.media.sound(DRIVE))
     self.assertEqual([k for k, _ in made.boxes(head)], ["ftyp", "moov"])
     self.assertEqual(len(made.find(head, "moov", "trak")), 2)
@@ -154,7 +156,8 @@ class Pieces(unittest.TestCase):
     self.assertEqual(len(pictures), 2400)
     self.assertEqual(pictures[0][4:7], bytes([38, 1, 0xAF]))
     self.assertEqual(self.media.stream(DRIVE, "cabin", "hd")["pieces"], [])
-    self.assertEqual(self.media.views(DRIVE), {"road": {"original": 2, "hd": 0, "sd": 2}, "wide": {"original": 2, "hd": 2, "sd": 0}, "cabin": {"original": 0, "hd": 0, "sd": 0}})
+    self.assertEqual(self.media.views(DRIVE),
+                     {"road": {"original": 2, "hd": 0, "sd": 2}, "wide": {"original": 2, "hd": 2, "sd": 0}, "cabin": {"original": 0, "hd": 0, "sd": 0}})
 
   def test_hd_falls_back_to_the_small_video_where_there_is_no_copy(self):
     self.record((0, 1))
@@ -206,7 +209,8 @@ class Pieces(unittest.TestCase):
     (self.root / "whole.mp4").write_bytes(b"".join(whole.read(0, whole.size)))
     (self.root / "pieces.mp4").write_bytes(self.media.header(DRIVE, 0, "small", self.media.sound(DRIVE)) + b"".join(self.fetch(p) for p in stream["pieces"]))
     for name in ("whole.mp4", "pieces.mp4"):
-      out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "packet=codec_type,pts_time,size", "-of", "json", str(self.root / name)], capture_output=True, check=True)
+      out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "packet=codec_type,pts_time,size", "-of", "json", str(self.root / name)],
+                           capture_output=True, check=True)
       packets = json.loads(out.stdout)["packets"]
       video = [float(p["pts_time"]) for p in packets if p["codec_type"] == "video"]
       self.assertEqual(len(video), 200)
@@ -255,8 +259,10 @@ class OverHttp(unittest.TestCase):
 
   def test_wrong_requests(self):
     base = f"/play/{DRIVE}/"
-    for path in ("road/best.json", "sky/sd.json", "0/small/0-120.m4s", "0/small/5-3.m4s?t=0&e=900000", "0/small/0-99999.m4s?t=0&e=900000", "0/small/0-9.m4s?t=-1&e=900000",
-                 "0/../0-9.m4s?t=0&e=900000", "7/small/0-9.m4s?t=0&e=900000", "0/small/init.mp4?au=zz", "0/small/init.mp4?au=ffff", "0/small/0-9.m4s?t=0&e=900000&au=ff", "0/small/x", "x/small/init.mp4"):
+    for path in ("road/best.json", "sky/sd.json", "0/small/0-120.m4s", "0/small/5-3.m4s?t=0&e=900000", "0/small/0-99999.m4s?t=0&e=900000",
+                 "0/small/0-9.m4s?t=-1&e=900000",
+                 "0/../0-9.m4s?t=0&e=900000", "7/small/0-9.m4s?t=0&e=900000", "0/small/init.mp4?au=zz", "0/small/init.mp4?au=ffff",
+                 "0/small/0-9.m4s?t=0&e=900000&au=ff", "0/small/x", "x/small/init.mp4"):
       self.assertIn(self.get(base + path)[0], (400, 404), path)
     self.assertEqual(self.get("/play/00000009--zzzzzzzzzz/road/sd.json")[0], 404)
     for query in ("from=5&to=2", "from=x", "from=nan", "view=sky", "quality=best", "from=1000&to=1001"):
@@ -294,7 +300,8 @@ class Copies(unittest.TestCase):
     self.files = self.root / "drives" / DRIVE / "files" / "0"
     self.files.mkdir(parents=True)
     frames = b"".join(bytes([8 * n % 256]) * (640 * 400 * 3 // 2) for n in range(12))
-    done = subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", "640x400", "-r", "20", "-i", "pipe:0", "-c:v", "libx265", "-x265-params",
+    done = subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", "640x400", "-r", "20", "-i", "pipe:0", "-c:v", "libx265",
+                           "-x265-params",
                            "log-level=none:bframes=0", "-f", "hevc", str(self.root / "v.hevc")], input=frames, capture_output=True)
     if done.returncode:
       self.skipTest("this ffmpeg can't make HEVC")
@@ -326,7 +333,8 @@ class Copies(unittest.TestCase):
 
   def test_it_waits_while_others_work_or_the_disk_is_full(self):
     shutil.copy(self.root / "v.hevc", self.files / "fcamera.hevc")
-    for encoder, state in ((encode.Encoder(self.root, 0, load=lambda: 3.5), "waiting for the machine"), (encode.Encoder(self.root, 1 << 60, load=lambda: 0.0), "waiting for room")):
+    for encoder, state in ((encode.Encoder(self.root, 0, load=lambda: 3.5), "waiting for the machine"),
+                           (encode.Encoder(self.root, 1 << 60, load=lambda: 0.0), "waiting for room")):
       self.assertTrue(encoder.step())
       self.assertEqual(encoder.running, {})
       self.assertEqual(json.loads((self.root / encode.STATE).read_text())["state"], state)

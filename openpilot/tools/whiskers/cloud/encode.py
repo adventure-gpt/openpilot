@@ -82,7 +82,8 @@ def command(ffmpeg: str, source: Path, view: str, size: tuple, folder: Path) -> 
     outputs += ["-map", f"[o{i}]", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(SIZES[name][1]), "-bf", "0", "-g", str(GROUP), "-sc_threshold", "0",
                 "-threads", "1", "-f", "h264", str(folder / f".{view}.{name}.h264")]
   gently = [*(["nice", "-n", "19"] if shutil.which("nice") else []), *(["ionice", "-c", "3"] if shutil.which("ionice") else [])] if os.name == "posix" else []
-  return [*gently, ffmpeg, "-nostdin", "-v", "error", "-y", "-threads", "1", "-r", str(media.FPS), "-f", "hevc", "-i", str(source), "-filter_complex", ";".join(chain), *outputs]
+  return [*gently, ffmpeg, "-nostdin", "-v", "error", "-y", "-threads", "1", "-r", str(media.FPS), "-f", "hevc", "-i", str(source), "-filter_complex",
+          ";".join(chain), *outputs]
 
 
 def encode(root: Path, drive: str, minute: int, view: str, source: Path, ffmpeg: str) -> str:
@@ -129,7 +130,8 @@ class Encoder:
     return self.load() - len(self.running) > BUSY
 
   def note(self, left: int, state: str) -> None:
-    write_json(self.root / STATE, {"left": left, "state": state, "now": sorted(self.running), "made": self.done, "average": round(self.seconds / max(1, self.done), 1),
+    write_json(self.root / STATE,
+               {"left": left, "state": state, "now": sorted(self.running), "made": self.done, "average": round(self.seconds / max(1, self.done), 1),
                                    "at": now()})
 
   def look(self, seconds: float = 20) -> bool:
