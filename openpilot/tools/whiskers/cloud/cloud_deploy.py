@@ -10,6 +10,8 @@
   python openpilot/tools/whiskers/cloud/cloud_deploy.py public     whether it is on the internet; `public on` and `public off` change it
   python openpilot/tools/whiskers/cloud/cloud_deploy.py archive    whether it shows the archive on this PC; `archive on` and `archive off` change it
   python openpilot/tools/whiskers/cloud/cloud_deploy.py rollback   the version before this one
+  python openpilot/tools/whiskers/cloud/cloud_deploy.py restore-state   after the server was lost: the account, the drive list with its names and
+                                                                   notes, the formats and the links, from the newest backup on this PC
   python openpilot/tools/whiskers/cloud/cloud_deploy.py remove     take it off the server again; --data also deletes what it stored
 
 Where the server is comes from ~/.config/whiskerspilot/cloud.json, which is not part of this repository:
@@ -36,6 +38,7 @@ from pathlib import Path
 
 CONFIG = Path.home() / ".config" / "whiskerspilot" / "cloud.json"
 ARCHIVE = CONFIG.with_name("archive-service.json")  # pipeline/archive_service.py makes it
+BACKUPS, SAVER = CONFIG.with_name("cloud-backups"), CONFIG.with_name("cloud-archive.json")  # keep_sync.py's: the server's backups, and its token
 HERE = Path(__file__).parent
 TEXT = (".py", ".html", ".js", ".css", ".webmanifest", ".txt")
 FILES = ("server.py", "store.py", "account.py", "passkey.py", "media.py", "story.py", "desktop.py", "encode.py", "cut.py",
@@ -297,6 +300,37 @@ systemctl daemon-reload
   print("removed" + ("" if data else f"; what it stored is still in {DATA}"))
 
 
+# the services hold some of it in memory, and would write that over what was put back
+RESTORE = f"""set -u
+d=$(mktemp -d) && chmod 700 "$d" && cat > "$d/backup"
+sudo -n systemctl stop {ENCODER} {NAME}
+cd / && sudo -n -u {USER} sh -c 'umask 077; exec python3 -B -E -s {CODE}/store.py restore-state --data {DATA} OPTIONS' < "$d/backup"
+status=$?
+rm -rf "$d"
+sudo -n systemctl start {NAME} {ENCODER}
+exit $status
+"""
+
+
+def restore_state(server: Server, chosen: Path | None, over: bool) -> None:
+  """What was there already stays, unless over."""
+  found = [chosen] if chosen else sorted(BACKUPS.glob("state-*.tar.gz"))[-1:]
+  if not found or not found[0].is_file():
+    raise SystemExit(f"there is no backup in {BACKUPS}, where keep_sync.py saves them")
+  print("from:", found[0])
+  said = server.run(RESTORE.replace("OPTIONS", "--over" if over else ""), found[0].read_bytes()).strip().splitlines()
+  try:
+    told = json.loads(said[-1])
+  except (IndexError, ValueError) as e:
+    raise SystemExit("the server's version can't do that yet: deploy first") from e
+  print(*said[:-1], server.check(), sep="\n")
+  print(f"put back: {told['drives']} drives, {told['links']} links" + (", the account with its password and passkeys" if told["account"] else ""))
+  if told["kept"]:
+    print("already there, and left as it was:", ", ".join(told["kept"]) + ". Add --over to replace it")
+  SAVER.unlink(missing_ok=True)
+  print("A new server has new tokens. If this is one, also run: pair (the 3X), archive on (this PC's archive), public on, and keep_sync.py install.")
+
+
 # *** from the internet ***
 
 def account(server: Server, action: str) -> None:
@@ -409,10 +443,13 @@ def restore(server: Server, args) -> None:
 
 def main() -> int:
   parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-  parser.add_argument("command", choices=("deploy", "status", "link", "pair", "settings", "account", "public", "archive", "rollback", "remove"))
+  parser.add_argument("command", choices=("deploy", "status", "link", "pair", "settings", "account", "public", "archive", "rollback", "restore-state",
+                                          "remove"))
   parser.add_argument("action", nargs="?", default="list", help="settings: restore. account: show, sign-out, remove-passkeys. public, archive: on, off")
   parser.add_argument("--data", action="store_true", help="remove: also delete the stored drives, settings and tokens")
   parser.add_argument("--anyway", action="store_true", help="deploy: also over a version that this checkout doesn't have")
+  parser.add_argument("--from", dest="backup", type=Path, help="restore-state: another backup than the newest")
+  parser.add_argument("--over", action="store_true", help="restore-state: also replace what the server has now")
   parser.add_argument("--enable", action="store_true", help="pair: also turn WhiskersCloud on")
   parser.add_argument("--back", type=int, default=0, help="settings restore: how many backups before the newest")
   calibration = parser.add_mutually_exclusive_group()
@@ -434,6 +471,8 @@ def main() -> int:
     status(server)
   elif args.command == "rollback":
     rollback(server)
+  elif args.command == "restore-state":
+    restore_state(server, args.backup, args.over)
   elif args.command == "account":
     account(server, args.action)
   elif args.command == "public":

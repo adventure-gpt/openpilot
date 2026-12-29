@@ -108,6 +108,8 @@ async function linksPage(alive) {
   function being(s) {
     const videos = s.videos, trouble = videos.find((v) => v.problem), left = videos.filter((v) => !v.of || v.made < v.of);
     if (s.source === "archive") return el("p", {class: "muted"}, "Plays from your PC, while that is on.");
+    if (s.lost) return el("div", {class: "lacks"}, "Its video was lost with the old server, so whoever has the link can't watch it. When the drive is back, make it again. ",
+      el("button", {type: "button", onclick: act(s.id + "/again", {}, "Its video is being made again.")}, icon("film"), "Make it again"));
     if (trouble) return el("p", {class: "problem"}, trouble.problem);
     if (!left.length) return null;
     const made = videos.reduce((sum, v) => sum + (v.of ? v.made / v.of : 0), 0) / videos.length;

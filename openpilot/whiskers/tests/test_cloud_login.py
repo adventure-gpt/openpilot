@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import io
 import json
 import os
 import struct
@@ -116,6 +117,30 @@ class LoginTest(unittest.TestCase):
 
   def login(self, password: str = PASSWORD, name: str = NAME, **kwargs):
     return self.ask("POST", "/api/login", {"name": name, "password": password}, **kwargs)
+
+  def test_a_new_server_with_the_old_ones_backup(self):
+    self.drive()
+    backup = self.store.back_up().read_bytes()
+    with tempfile.TemporaryDirectory() as folder:
+      new = store.Store(Path(folder), 10_000_000, 0, free_space=lambda: 100 * store.GB)
+      self.assertEqual(self.login(to=self.other(new))[0], 401)  # nobody can sign in to an empty one
+      self.assertTrue(new.restore_state(io.BytesIO(backup))["account"])
+      public = self.other(new)
+      status, _, headers = self.login(to=public)
+      self.assertEqual(status, 200)
+      cookie = headers["Set-Cookie"].split(";")[0]
+      status, said, _ = self.ask("GET", "/api/drives", cookie=cookie, to=public)
+      self.assertEqual((status, [d["drive"] for d in said["drives"]]), (200, [DRIVE]))
+      self.assertEqual(self.login("not the password", to=public)[0], 401)
+
+  def other(self, new) -> server.PublicServer:
+    """Another server, with that folder and tokens of its own."""
+    running = server.PublicServer(0, new, {"device": "e" * 43, "viewer": "w" * 43}, HOST, account.Account(new.root))
+    running.quiet = True
+    threading.Thread(target=running.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+    self.addCleanup(running.server_close)
+    self.addCleanup(running.shutdown)
+    return running
 
   def signed_in(self):
     status, _, headers = self.login()

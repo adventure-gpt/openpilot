@@ -47,6 +47,7 @@ AWAY = "This video is on a computer that isn't on right now. Try again later."
 SLOW = ("broken", "busy")  # why the PC didn't answer although it is on
 BUSY = "The computer that this video is on is busy. It goes on in a moment."
 MAKING = "This video is still being prepared."
+LOST = "This video isn't there at the moment. Try again later."
 
 
 class Watched:
@@ -263,10 +264,12 @@ class Shares:
     sound = fields["sound"] if isinstance(fields.get("sound"), bool) else first["sound"]
     given = [{**v, "recipe": {**v["recipe"], "sound": sound}} for v in given]
     facts, videos, size = self.worked_out(source, drive, given, {k: first[k] for k in WHEN if k in first})
+    if share.get("lost") and facts["seconds"] < share["seconds"] - 1:
+      raise Refused(409, "Not all of this part of the drive is back yet. The 3X sends what it still has.")
     with self.lock:
       if self.shares.get(name) is not share or self.ended(share):
         raise Refused(409, "This link has ended. Make a new one.")
-      if share["videos"] is old and [v["recipe"] for v in videos] == [v["recipe"] for v in old]:
+      if share["videos"] is old and not share.get("lost") and [v["recipe"] for v in videos] == [v["recipe"] for v in old]:
         # the cameras that are asked for aren't there yet: then the video stays, and the link knows what it is meant to show
         share["videos"] = [{**v, "recipe": o["recipe"]} for v, o in zip(videos, old)]  # noqa: B905 - Python 3.8
         self.save()
@@ -274,7 +277,8 @@ class Shares:
       if source == "cloud":
         self.room(size)
       share.update(videos=videos, seconds=round(facts["seconds"], 2), sound=facts["sound"], hasSound=facts["hasSound"])
-      share.pop("ready", None)
+      for old_state in ("ready", "lost"):
+        share.pop(old_state, None)
       self.save()
       shutil.rmtree(self.folder / name, ignore_errors=True)
       (self.folder / name).mkdir(parents=True, mode=0o700, exist_ok=True)
@@ -338,7 +342,7 @@ class Shares:
     ended = share.get("ended") or ({"at": share["expires"], "why": why} if why else None)
     return {"id": name, **({"token": share["token"]} if not why else {}), "ended": ended, "videos": videos, "password": share["password"] is not None,
             "start": first["start"], "end": first["end"], "then": first.get("then", []), "muted": first["muted"], "cameras": first["cameras"],
-            **{k: share[k] for k in ("made", "title", "source", "drive", "seconds", "sound", "hasSound", "expires", "download", "views", "seen")}}
+            **({"lost": True} if share.get("lost") else {}), **{k: share[k] for k in ("made", "title", "source", "drive", "seconds", "sound", "hasSound", "expires", "download", "views", "seen")}}
 
   def list(self) -> list:
     with self.lock:
@@ -419,6 +423,9 @@ class Shares:
   def cook(self, name: str, share: dict, n: int, stop: threading.Event) -> bool:
     folder = self.folder / name / str(n)
     if (folder / "about.json").is_file():
+      return False
+    if share.get("lost"):
+      self.progress[name, n] = {"made": 0, "of": 0, "size": 0, "problem": "This video was lost with the old server. Make it again when the drive is back."}
       return False
     drive, value = share["drive"], share["videos"][n]["recipe"]
     state = self.progress.setdefault((name, n), {"made": 0, "of": 0, "size": round(data_rate(value) * share["videos"][n].get("seconds", share["seconds"]) / 8),
@@ -505,7 +512,7 @@ class Shares:
           if e.status != 409 and not isinstance(e, Away):
             return str(unnamed(e)), videos
           video.update(made=0)
-    return "", videos
+    return LOST if share.get("lost") else "", videos
 
   def watched(self, name: str, share: dict, n: int) -> Watched:
     if not 0 <= n < len(share["videos"]):
@@ -525,6 +532,8 @@ class Shares:
       return Watched(known["stream"], None, folder)
     if not self.store.meta(share["drive"]):
       raise Refused(404, GONE)
+    if share.get("lost"):  # or it would show whatever part of the drive has come back so far
+      raise Refused(409, LOST)
     try:
       one = self.cutter.cut(share["drive"], share["videos"][n]["recipe"])
       return Watched(as_sent(self.cutter.stream(one)), one, folder)

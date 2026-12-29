@@ -8,10 +8,12 @@
 
 Each drive gets a folder in Videos/WhiskersCloud: drive.mp4, the whole drive as one video, and originals, every file as the 3X recorded it. Each file is
 compared with its hash before the server is told that it is safe here. Only then may the server give up a kept drive's full-size videos for room.
-Nothing here is ever deleted by this program. If the disk has less than 25 GB left it stops, says so, and WhiskersCloud's Status page shows it.
+Nothing here is ever deleted by this program. If the disk has less than 25 GB left it copies no more full-size files, says so, and WhiskersCloud's
+Status page shows it. The small ones, which are enough to watch a drive, go on until 5 GB.
 
 It works in the background and pauses while a game or anything else has the whole screen, or while a program named in "quiet_while" of
-~/.config/whiskerspilot/cloud.json runs. Needs only Python, and Tailscale running.
+~/.config/whiskerspilot/cloud.json runs. Only the server's backup, less than a megabyte a day, doesn't wait for that. "kept_folders" there can name
+folders on several disks: a new drive goes to the first one that has room for it. Needs only Python, and Tailscale running.
 """
 from __future__ import annotations
 
@@ -39,7 +41,8 @@ DEFAULT_FOLDER = Path.home() / "Videos" / "WhiskersCloud"
 PROGRAM = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share") / "WhiskersPilot"
 LOG = PROGRAM / "keep_sync.log"
 TASK, EVERY = "WhiskersCloud kept drives", 15
-KEEP_FREE = 25_000_000_000
+KEEP_FREE, KEEP_FREE_SMALL = 25_000_000_000, 5_000_000_000  # for full-size files, and for the others
+LARGE = re.compile(r"rlog|hevc")
 PACE = 6_000_000  # bytes a second
 BLOCK = 1 << 18
 TIMEOUT = 60
@@ -122,19 +125,22 @@ def hash_of(path: Path) -> str:
 
 
 class Saver:
-  def __init__(self, cloud: Cloud, folder: Path, say: Callable[[str], None] = print, why_quiet: Callable[[], str] = lambda: "", pace: float = PACE,
+  def __init__(self, cloud: Cloud, folders: Path | list[Path], say: Callable[[str], None] = print, why_quiet: Callable[[], str] = lambda: "", pace: float = PACE,
                free: Callable[[Path], int] = lambda p: shutil.disk_usage(p).free, keep_free: int = KEEP_FREE, sleep: Callable[[float], None] = time.sleep):
-    self.cloud, self.folder, self.say, self.why_quiet, self.pace = cloud, folder, say, why_quiet, pace
+    self.cloud, self.say, self.why_quiet, self.pace = cloud, say, why_quiet, pace
+    self.folders = folders if isinstance(folders, list) else [folders]
     self.free, self.keep_free, self.sleep = free, keep_free, sleep
     self.looked = 0.0
 
   def place(self, about: dict) -> Path:
     """The folder of a drive stays the one that it got first, also if its time becomes known later."""
     name = about["drive"]
-    for path in self.folder.glob(f"*({name})"):
-      return path
-    began = about.get("time") or about.get("added") or now()
-    return self.folder / f"{datetime.fromtimestamp(began):%Y-%m-%d %H.%M} ({name})"
+    for folder in self.folders:
+      for path in folder.glob(f"*({name})"):
+        return path
+    began, size = about.get("time") or about.get("added") or now(), sum(f[0] for f in about.get("files", {}).values())
+    folder = next((f for f in self.folders if f.is_dir() and self.free(f) - size > self.keep_free), self.folders[0])
+    return folder / f"{datetime.fromtimestamp(began):%Y-%m-%d %H.%M} ({name})"
 
   def check_quiet(self, at_once: bool = False) -> None:
     if at_once or time.monotonic() - self.looked > LOOK:
@@ -142,8 +148,8 @@ class Saver:
       if why := self.why_quiet():
         raise Paused(why)
 
-  def blocks(self, path: str, start: int = 0) -> Iterator[bytes]:
-    """In an even stream, so that nobody else on the connection notices."""
+  def blocks(self, path: str, start: int = 0, whatever: bool = False) -> Iterator[bytes]:
+    """In an even stream, so that nobody else on the connection notices. whatever: also while somebody plays."""
     with self.cloud.open(path, start=start) as response:
       if start and response.status != 206:
         raise OSError("the server can't go on where it stopped")
@@ -151,16 +157,19 @@ class Saver:
       while block := response.read(BLOCK):
         got += len(block)
         yield block
-        self.check_quiet()
+        if not whatever:
+          self.check_quiet()
         ahead = got / self.pace - (time.monotonic() - begin)
         if ahead > 0:
           self.sleep(min(ahead, 5))
       if got != expected:
         raise OSError("the connection broke")
 
-  def room(self, size: int) -> None:
-    if self.free(self.folder) - size < self.keep_free:
-      raise Trouble(f"The PC has less than {self.keep_free / 1e9:.0f} GB free, so not everything that you keep is saved there.")
+  def room(self, size: int, place: Path, large: bool = False) -> None:
+    keep_free = self.keep_free if large else min(self.keep_free, KEEP_FREE_SMALL)
+    disk = next(p for p in place.parents if p.is_dir())
+    if self.free(disk) - size < keep_free:
+      raise Trouble(f"The PC has less than {keep_free / 1e9:.0f} GB free, so not everything that you keep is saved there.")
 
   def fetch(self, drive: str, rel: str, size: int, sha: str, target: Path) -> bool:
     """Whether it is here now, with the right hash. What a broken connection left behind is used the next time."""
@@ -170,7 +179,7 @@ class Saver:
     if start > size:
       part.unlink()
       start = 0
-    self.room(size - start)
+    self.room(size - start, target, LARGE.search(rel) is not None)
     if start < size:
       with open(part, "ab") as f:
         for block in self.blocks(f"/files/{drive}/{rel}", start):
@@ -233,7 +242,7 @@ class Saver:
     changed = {rel for rel in files if rel in about["files"]} != told
     try:
       for rel, size, sha in wanted:
-        if only_small and re.search(r"rlog|hevc", rel):
+        if only_small and LARGE.search(rel):
           missing += 1
           continue
         if self.fetch(drive, rel, size, sha, place / "originals" / rel):
@@ -248,7 +257,7 @@ class Saver:
       signature = hashlib.sha256("".join(videos).encode()).hexdigest()
       coming = any(w[0].endswith("qcamera.ts") and w[0] not in files for w in wanted)
       if videos and (note.get("whole") != signature or not (place / "drive.mp4").is_file()) and not coming:
-        self.room(3_000_000 * len(videos))
+        self.room(3_000_000 * len(videos), place / "drive.mp4")
         self.whole(drive, place / "drive.mp4")
         note["whole"] = signature
         changed = True
@@ -265,7 +274,7 @@ class Saver:
         target.parent.mkdir(parents=True, exist_ok=True)
         new = target.with_name("." + name)
         with open(new, "wb") as f:
-          for block in self.blocks(f"/backup/{name}"):
+          for block in self.blocks(f"/backup/{name}", whatever=True):
             f.write(block)
         os.replace(new, target)
     for old in sorted(BACKUPS.glob("state-*.tar.gz"), reverse=True)[BACKUPS_KEPT:]:
@@ -273,7 +282,9 @@ class Saver:
 
   def run(self) -> str:
     """One look at what is kept, and saving it. What stood in the way, or nothing."""
-    self.folder.mkdir(parents=True, exist_ok=True)
+    for folder in self.folders:
+      if Path(folder.anchor or ".").exists():
+        folder.mkdir(parents=True, exist_ok=True)
     index = self.cloud.ask("/api/archive/index")
     drives = [d for d in index["drives"] if DRIVE.fullmatch(str(d.get("drive")))]
     problem = paused = ""
@@ -281,8 +292,10 @@ class Saver:
     for about in drives:
       self.correct(about)
     try:
-      self.check_quiet(at_once=True)
       self.back_up(index.get("backups", []))
+      if away := [f for f in self.folders if not Path(f.anchor or ".").exists()]:  # or a drive that is there would be copied once more to another disk
+        raise Trouble(f"The disk with {away[0]} isn't there, so nothing that you keep is saved at the moment.")
+      self.check_quiet(at_once=True)
       # first the small files of every drive: a day's drives are safe within minutes, and the large ones follow
       for only_small in (True, False):
         for about in sorted(drives, key=lambda d: d.get("time") or d.get("added") or 0, reverse=True):
@@ -297,9 +310,9 @@ class Saver:
       paused = str(e)
     except Trouble as e:
       problem = str(e)
-    used = sum(p.stat().st_size for p in self.folder.rglob("*") if p.is_file())
+    used = sum(p.stat().st_size for folder in self.folders for p in folder.rglob("*") if p.is_file())
     self.cloud.ask("/api/archive/status",
-                   {"free": self.free(self.folder), "used": used, "folder": str(self.folder), "problem": problem, "paused": paused, "waiting": waiting})
+                   {"free": self.free(self.folders[0]), "used": used, "folder": ", ".join(map(str, self.folders)), "problem": problem, "paused": paused, "waiting": waiting})
     return problem or paused
 
 
@@ -392,7 +405,8 @@ def main() -> int:
   names = config.get("quiet_while") or []
   with only_one():
     gently()
-    saver = Saver(cloud, args.to, log if args.background else print, (lambda: quiet(names)) if args.background else lambda: "",
+    folders = [Path(f).expanduser() for f in config.get("kept_folders") or ()] or [args.to]
+    saver = Saver(cloud, folders, log if args.background else print, (lambda: quiet(names)) if args.background else lambda: "",
                   float(config.get("archive_mb_s", PACE / 1e6)) * 1e6)
     try:
       stood = saver.run()

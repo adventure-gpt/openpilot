@@ -242,8 +242,9 @@ class ServerTest(unittest.TestCase):
     self.fill(MIDDLE, 2000, size=2_000_000)
     self.assertEqual(self.fill(NEW, 3000, size=4_000_000)[1]["done"], True)
     index = self.json("GET", "/api/device/index", DEVICE)[1]
-    self.assertEqual(sorted(index["drives"][OLD]), ["0/qlog.zst"])
-    self.assertEqual((index["stripped"], index["gone"]), ([OLD], {}))
+    self.assertEqual(sorted(self.store.meta(OLD)["files"]), ["0/qlog.zst"])
+    self.assertEqual(sorted(index["drives"][OLD]), ["0/fcamera.hevc", "0/qlog.zst"])  # it isn't sent again
+    self.assertEqual((index["stripped"], index["gone"], self.store.names()), ([], {}, [OLD, MIDDLE, NEW]))
 
   def test_an_older_drive_never_pushes_out_a_newer_one(self):
     for i, drive in enumerate((MIDDLE, NEW, "00000004--dddddddddd")):
@@ -258,7 +259,10 @@ class ServerTest(unittest.TestCase):
     self.fill(OLD, 1000, size=1000)
     self.free = 1_000_000_500
     self.assertEqual(self.fill(MIDDLE, 2000, size=1000)[1]["done"], True)
-    self.assertEqual(self.store.names(), [MIDDLE])
+    self.assertEqual(self.store.names(), [OLD, MIDDLE])  # half of it is there for small files
+    self.free = 500_000_500
+    self.assertEqual(self.fill(NEW, 3000, size=1000)[1]["done"], True)
+    self.assertEqual(self.store.names(), [MIDDLE, NEW])
 
   def test_nothing_is_deleted_when_it_would_not_help(self):
     """Something else filled the server's disk: that is no reason to throw the drives away."""

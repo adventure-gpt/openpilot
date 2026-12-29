@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import shutil
+import tarfile
 import tempfile
 import threading
 import unittest
@@ -100,26 +102,124 @@ class Retention(Cloud):
     self.assertEqual((self.files(A), self.files(C)), ([], ["0/qlog.zst"]))
 
   def test_small_files_have_room_of_their_own(self):
-    self.put(A, "0/fcamera.hevc", 17 * MB, 1000, keep=True)
+    self.put(A, "0/fcamera.hevc", 17 * MB, 1000)
+    self.store.set_keep(A, True)
     with self.assertRaises(store.Refused):
-      self.put(A, "1/fcamera.hevc", 2 * MB, 1000, keep=True)
+      self.put(B, "0/fcamera.hevc", 2 * MB, 2000)
     self.put(B, "0/qlog.zst", 2 * MB, 2000)
     self.assertEqual(self.files(B), ["0/qlog.zst"])
 
+  def test_a_newer_drives_originals_go_before_an_older_drive(self):
+    """What happened for days: with the cloud full of the newest drives' originals, all of which had copies, a small file of an older one took a whole drive."""
+    self.encoder_works()
+    for i, drive in enumerate((A, B, C)):
+      self.put(drive, "0/qcamera.ts", MB // 10, 1000 * (i + 1))
+    self.store.change(A, title="The first one", note="A note")
+    for minute in range(5):
+      self.put(C, f"{minute}/fcamera.hevc", 3 * MB, 3000)
+      self.copy(C, minute, size=MB // 10)
+    self.put(B, "0/fcamera.hevc", 3 * MB, 2000)  # an older one's, and the 3X still has more of it
+    self.assertEqual(self.store.names(), [A, B, C])
+    self.assertEqual(self.files(B), ["0/fcamera.hevc", "0/qcamera.ts"])
+    self.assertEqual(self.files(C), ["0/qcamera.ts", "1/fcamera.hevc", "2/fcamera.hevc", "3/fcamera.hevc", "4/fcamera.hevc"])  # one was enough
+    self.assertEqual(len(list((self.store.drives / C).glob("view/*/road.hd.h264"))), 5)
+    self.put(A, "0/fcamera.hevc", 3 * MB, 1000)
+    self.assertEqual((self.store.names(), self.store.meta(A)["title"], self.store.meta(A)["note"]), ([A, B, C], "The first one", "A note"))
+
+  def test_a_full_size_file_never_takes_a_whole_drive(self):
+    for i in range(20):
+      self.put(f"000000{i + 10}--zzzzzzzzzz", "0/qcamera.ts", 850_000, 1000 + i)
+    with self.assertRaises(store.Refused) as refused:
+      self.put(C, "0/fcamera.hevc", MB, 5000)
+    self.assertEqual((refused.exception.status, len(self.store.names())), (507, 20))
+    self.store.clean()
+    self.assertEqual(len(self.store.names()), 20)
+    for minute in range(8):  # small ones do, in the end: the oldest drives, and what somebody called them stays known
+      self.store.change("00000010--zzzzzzzzzz", title="The oldest") if minute == 0 else None
+      self.put(C, f"{minute}/qcamera.ts", MB, 5000)
+    self.assertNotIn("00000010--zzzzzzzzzz", self.store.names())
+    self.assertIn("00000029--zzzzzzzzzz", self.store.names())
+    self.assertEqual(store.read_json(self.store.root / "archive-names.json", {}), {"00000010--zzzzzzzzzz": {"title": "The oldest"}})
+
+  def test_new_originals_go_on_when_everything_is_copies(self):
+    """One file an hour got in at first: each waited for the copy of the one before, although the oldest drive's copies had to go anyway."""
+    self.encoder_works()
+    for minute in range(16):
+      self.put(A, f"{minute}/qcamera.ts", MB // 100, 1000)
+      self.copy(A, minute, size=MB)
+    for minute in range(4):
+      self.put(B, f"{minute}/fcamera.hevc", MB, 2000)
+    self.assertEqual(len(self.files(B)), 4)
+    self.assertEqual(len(self.files(A)), 16)
+    left = len(list((self.store.drives / A).glob("view/*/road.hd.h264")))
+    self.assertTrue(12 <= left < 16, left)
+    self.put(B, "4/fcamera.hevc", MB, 2000)
+    with self.assertRaises(store.Refused) as refused:  # that is enough of them, until they have copies
+      self.put(B, "5/fcamera.hevc", MB, 2000)
+    self.assertIn("compressed", str(refused.exception))
+
+  def test_only_the_file_that_gave_way_isnt_sent_again(self):
+    sha = self.put(A, "0/fcamera.hevc", 9 * MB, 1000)
+    self.copy(A)
+    self.put(B, "0/qlog.zst", 11 * MB, 2000)
+    self.assertEqual(self.files(A), [])
+    index = self.store.index()
+    self.assertEqual((index["drives"][A], index["stripped"]), ({"0/fcamera.hevc": [9 * MB, sha]}, []))  # the 3X looks at the size
+    self.assertTrue(self.store.offset(A, "0/fcamera.hevc", 9 * MB, sha)["done"])
+    self.put(A, "1/fcamera.hevc", MB, 1000)  # the rest of the drive still comes
+    self.assertEqual(self.files(A), ["1/fcamera.hevc"])
+    self.store.set_keep(A, True)  # and now all of it is wanted
+    self.assertEqual(sorted(self.store.index()["drives"][A]), ["1/fcamera.hevc"])
+    self.assertFalse(self.store.offset(A, "0/fcamera.hevc", 9 * MB, sha)["done"])
+
+  def test_a_drive_that_was_cleaned_up_by_an_older_version(self):
+    self.put(A, "0/qlog.zst", 10, 1000)
+    self.store.change(A, stripped=True)
+    self.copy(A)  # its original is gone, and nobody noted which it was
+    self.assertTrue(self.store.offset(A, "0/fcamera.hevc", 75 * MB, "a" * 64)["done"])
+    self.assertEqual(self.store.index()["drives"][A]["0/fcamera.hevc"], [75 * MB, "a" * 64])  # so it is asked only once
+    self.assertFalse(self.store.offset(A, "0/dcamera.hevc", 75 * MB, "b" * 64)["done"])  # this one never came, and there is no copy
+
+  def test_kept_drives_leave_half_to_the_others(self):
+    self.encoder_works()
+    self.put(A, "0/fcamera.hevc", 6 * MB, 1000, keep=True)
+    self.copy(A)
+    with self.assertRaises(store.Refused) as refused:
+      self.put(A, "1/fcamera.hevc", 5 * MB, 1000, keep=True)
+    self.assertIn("PC", str(refused.exception))
+    for minute in range(6):
+      self.put(B, f"{minute}/fcamera.hevc", 5 * MB, 2000)  # each makes room for the next, once it has its copy
+      self.copy(B, minute, size=MB // 10)
+    self.assertEqual(self.files(A), ["0/fcamera.hevc"])
+    self.assertEqual(len(list((self.store.drives / B).glob("view/*/road.hd.h264"))), 6)
+
+  def test_small_files_get_in_when_kept_drives_fill_everything(self):
+    self.store = store.Store(self.folder / "other", 20 * MB, 10 * MB, free_space=lambda: self.free)
+    self.put(A, "0/fcamera.hevc", 9 * MB, 1000, keep=True)
+    self.copy(A, size=11 * MB - MB // 10)
+    for minute in range(5):
+      self.put(B, f"{minute}/qcamera.ts", MB, 2000)
+    self.store.clean()
+    self.assertEqual((len(self.files(A)), len(self.files(B))), (1, 5))
+    with self.assertRaises(store.Refused):  # there is an end to it
+      self.put(B, "5/qcamera.ts", MB, 2000)
+    with self.assertRaises(store.Refused):
+      self.put(B, "0/fcamera.hevc", MB, 2000)
+
   def test_a_kept_drive_only_gives_up_what_the_pc_has(self):
-    sha = self.put(A, "0/fcamera.hevc", 8 * MB, 1000, keep=True)
-    self.put(A, "0/ecamera.hevc", 6 * MB, 1000)
+    sha = self.put(A, "0/fcamera.hevc", 6 * MB, 1000, keep=True)
+    self.put(A, "0/ecamera.hevc", 4 * MB, 1000)
     self.put(A, "0/qlog.zst", MB, 1000)
     self.copy(A, size=1000)
     self.copy(A, view="wide", size=1000)
     with self.assertRaises(store.Refused):
-      self.put(B, "0/qlog.zst", 8 * MB, 2000)
+      self.put(B, "0/qlog.zst", 12 * MB, 2000)
     self.assertEqual(len(self.files(A)), 3)
     self.store.archived(A, {"0/fcamera.hevc": "0" * 64})  # not the same file
     with self.assertRaises(store.Refused):
-      self.put(B, "0/qlog.zst", 8 * MB, 2000)
+      self.put(B, "0/qlog.zst", 12 * MB, 2000)
     self.store.archived(A, {"0/fcamera.hevc": sha})
-    self.put(B, "0/qlog.zst", 8 * MB, 2000)
+    self.put(B, "0/qlog.zst", 12 * MB, 2000)
     self.assertEqual(self.files(A), ["0/ecamera.hevc", "0/qlog.zst"])
     self.assertIn(A, self.store.names())
 
@@ -187,7 +287,6 @@ class Retention(Cloud):
     self.assertEqual(self.store.check_files(pace=1e12)["bad"], 0)
 
   def test_backups_have_no_secrets(self):
-    import tarfile
     self.put(A, "0/qlog.zst", 10, 1000)
     for name in ("tokens.json", "sessions.json", "account.json"):
       (self.store.root / name).write_text("{}")
@@ -200,6 +299,54 @@ class Retention(Cloud):
     self.assertIn("account.json", names)
     self.assertIn(f"drives/{A}/meta.json", names)
     self.assertFalse({"tokens.json", "sessions.json"} & set(names))
+
+  def test_a_backup_put_back_into_an_empty_folder(self):
+    self.put(A, "record.json", b'{"seconds": 5}', 1000)
+    self.put(A, "0/qcamera.ts", MB, 1000)
+    self.put(A, "0/fcamera.hevc", MB, 1000)
+    self.store.change(A, title="Home to work", note="Rain")
+    self.put(B, "0/qlog.zst", 10, 2000)
+    self.store.remove(B, "deleted")
+    self.store.add_settings(b'{"settings": {"a": 1}}')
+    for name, value in (("account.json", {"name": "x"}), ("formats.json", {"formats": []}), ("tokens.json", {"viewer": "secret"}),
+                        ("shares.json", {"shares": {"1": {"source": "cloud"}, "2": {"source": "archive"}}})):
+      store.write_json(self.store.root / name, value)
+    backup = self.store.back_up().read_bytes()
+    new = store.Store(self.folder / "new", 20 * MB, 0, free_space=lambda: self.free)
+    told = new.restore_state(io.BytesIO(backup))
+    self.assertEqual(told, {"drives": 1, "links": 2, "account": True, "kept": []})
+    meta = new.meta(A)
+    self.assertEqual((meta["title"], meta["note"], meta["time"], list(meta["files"])), ("Home to work", "Rain", 1000, ["record.json"]))
+    self.assertEqual(new.index()["gone"], {B: "deleted"})
+    self.assertEqual(list(new.index()["drives"][A]), ["record.json"])  # so the 3X sends the rest again
+    self.assertEqual(new.get_settings(new.settings_versions()[0])["settings"], {"a": 1})
+    self.assertEqual({i: s.get("lost") for i, s in store.read_json(new.root / "shares.json", {})["shares"].items()}, {"1": True, "2": None})
+    self.assertFalse((new.root / "tokens.json").exists())
+    self.assertEqual([e["kind"] for e in new.events()], [e["kind"] for e in self.store.events()])
+    # once more: nothing that is there now is touched, unless that is what was asked for
+    store.write_json(new.root / "account.json", {"name": "newer"})
+    new.change(A, title="Newer")
+    told = new.restore_state(io.BytesIO(backup))
+    self.assertEqual((told["drives"], told["account"], "account.json" in told["kept"]), (0, False, True))
+    self.assertEqual((new.meta(A)["title"], store.read_json(new.root / "account.json", {})), ("Newer", {"name": "newer"}))
+    self.assertTrue(new.restore_state(io.BytesIO(backup), over=True)["account"])
+    self.assertEqual(store.read_json(new.root / "account.json", {}), {"name": "x"})
+
+  def test_what_isnt_a_backup_changes_nothing(self):
+    for files in ({"../evil.json": b"{}", "account.json": b"{}"}, {"drives/../../x/meta.json": b"{}", "account.json": b"{}"}, {"account.json": b"{cut"}, {"x": b"1"}):
+      data = io.BytesIO()
+      with tarfile.open(fileobj=data, mode="w:gz") as tar:
+        for name, content in files.items():
+          info = tarfile.TarInfo(name)
+          info.size = len(content)
+          tar.addfile(info, io.BytesIO(content))
+      new = store.Store(self.folder / "new" / "cloud", 20 * MB, 0, free_space=lambda: self.free)
+      try:
+        new.restore_state(io.BytesIO(data.getvalue()))
+      except store.Refused:
+        self.assertFalse((new.root / "account.json").exists())
+      self.assertEqual([p.name for p in self.folder.rglob("*") if "evil" in p.name or p.name == "x"], [])
+      shutil.rmtree(new.root)
 
   def test_what_happened_is_noted(self):
     self.put(A, "0/qlog.zst", 10, 1000)
@@ -329,10 +476,35 @@ class OnThePc(Cloud):
       self.saver.run()
     self.assertEqual([p for p in self.folder.rglob("*") if "evil" in p.name or p.name.startswith("x.ts")], [])
 
-  def test_the_backups_come_along(self):
-    self.store.back_up()
-    self.saver.run()
-    self.assertEqual(len(list((self.folder / "backups").glob("state-*.tar.gz"))), 1)
+  def test_the_backups_come_along_also_during_a_game(self):
+    saved = self.store.back_up()
+    self.why = "paused while larp.exe runs"
+    self.assertEqual(self.saver.run(), self.why)
+    self.assertEqual([p.read_bytes() for p in (self.folder / "backups").glob("state-*.tar.gz")], [saved.read_bytes()])
+
+  def test_small_files_go_on_when_the_disk_is_nearly_full(self):
+    self.store.set_keep(A, True)
+    self.store.set_keep(B, True)
+    self.room = 20 * 10**9
+    self.assertIn("less than 25 GB", self.saver.run())
+    for drive in (A, B):
+      place = next(self.pc.glob(f"*({drive})"))
+      self.assertTrue((place / "originals" / "0" / "qcamera.ts").is_file())
+      self.assertTrue((place / "drive.mp4").is_file())
+    self.assertFalse((self.place() / "originals" / "0" / "fcamera.hevc").exists())
+
+  def test_another_disk_when_the_first_is_full(self):
+    first, second = self.pc, self.folder / "second"
+    rooms = {first: 10**10, second: 10**12}
+    self.saver.folders = [first, second]
+    self.saver.free = lambda path: next(size for f, size in rooms.items() if f == path or f in path.parents)
+    self.store.set_keep(A, True)
+    self.assertEqual(self.saver.run(), "")
+    self.assertTrue(self.store.safe(self.store.meta(A)))
+    self.assertEqual((len(list(first.glob("*"))), len(list(second.glob("*")))), (0, 1))
+    rooms[first] = 10**13
+    self.saver.run()  # it stays where it is
+    self.assertEqual((len(list(first.glob("*"))), len(list(second.glob("*")))), (0, 1))
 
   def test_its_token_opens_nothing_else(self):
     with self.assertRaises(urllib.error.HTTPError) as refused:
