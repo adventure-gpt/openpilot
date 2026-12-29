@@ -25,7 +25,9 @@ HERE = Path(__file__).parent
 sys.path[:0] = [str(HERE / "cloud"), str(HERE.parents[2])]
 DRIVE, MINUTES, VIEWER = "00000001--aaaaaaaaaa", 3, "v" * 44
 DRIVER = 5555
-WATCH = """window.seen = [...document.querySelectorAll('.stage video')].map((v) => { const log = {view: v.parentNode.dataset.view, frames: [],
+WATCH = """window.taps = 0; window.plays = [];
+document.addEventListener('click', (e) => { if (e.isTrusted) taps++; }, true);
+window.seen = [...document.querySelectorAll('.stage video')].map((v) => { const log = {view: v.parentNode.dataset.view, frames: [],
     waits: 0, looks: []};
   // Safari at times says nothing about the pictures of one of several videos, so of such a one the corner with the time is looked at.
   // Not of the others: that takes a slow Mac so long that the videos stop
@@ -34,6 +36,8 @@ WATCH = """window.seen = [...document.querySelectorAll('.stage video')].map((v) 
     let h = 0; for (const x of new Uint32Array(g.getImageData(0, 0, 96, 32).data.buffer)) h = (h * 31 + x) | 0;
     if (h !== last) { last = h; log.looks.push([performance.now(), v.currentTime]); } }, 50);
   v.addEventListener('waiting', () => log.waits++);
+  const start = v.play.bind(v);
+  v.play = () => { const p = start(); p.then(() => plays.push(log.view + ' plays'), (e) => plays.push(log.view + ' ' + e.name + ': ' + e.message)); return p; };
   const each = (now, m) => { log.frames.push([now, m.mediaTime]); v.requestVideoFrameCallback(each); }; v.requestVideoFrameCallback(each); return log; });"""
 
 
@@ -138,6 +142,20 @@ class Browser:
     found = self.call("POST", "/element", {"using": "css selector", "value": selector})
     self.call("POST", f"/element/{next(iter(found.values()))}/click", {})
 
+  def start(self, selector: str) -> str:
+    """Presses Play and says how: a simulated iPhone doesn't always get the driver's tap. The videos are muted, so a script may start them too."""
+    self.press(selector)
+    if self.until("taps > 0", 10):
+      return "a tap"
+    found = self.call("POST", "/element", {"using": "css selector", "value": selector})
+    self.call("POST", "/actions", {"actions": [{"type": "pointer", "id": "finger", "parameters": {"pointerType": "touch"}, "actions": [
+      {"type": "pointerMove", "duration": 0, "origin": found, "x": 0, "y": 0}, {"type": "pointerDown", "button": 0}, {"type": "pause", "duration": 80},
+      {"type": "pointerUp", "button": 0}]}]})
+    if self.until("taps > 0", 10):
+      return "a finger"
+    self.run(f"document.querySelector({json.dumps(selector)}).click();")
+    return "a script, as no tap arrived"
+
   def picture(self, path: Path) -> None:
     path.write_bytes(base64.b64decode(self.call("GET", "/screenshot")))
 
@@ -205,18 +223,24 @@ def check(folder: Path, out: Path, iphone: bool) -> int:
       if not browser.until("[...document.querySelectorAll('.stage video')].every((v) => v.readyState > 0)"):
         failed.append(f"{name}: not every camera loads")
       browser.run(WATCH)
+      if not browser.until("!document.querySelector('.stage').classList.contains('busy')", 20):
+        failed.append(f"{name}: it looks as if it is loading before anybody plays it")
+      if iphone:
+        browser.picture(out / f"{name}_before.png")
       began = time.monotonic()
-      browser.press(".controls .tool")
-      if not browser.until("seen[0].frames.length > 0"):
+      print("started by", browser.start(".controls .tool"), flush=True)
+      if not browser.until("seen[0].frames.length > 0 || seen[0].looks.length > 3", 45 if iphone else 30):
         failed.append(f"{name}: doesn't play: " + str(browser.value(
-          "JSON.stringify([...document.querySelectorAll('video')].map((v) => [v.src, v.readyState, v.networkState, v.error && v.error.message]))")))
+          "JSON.stringify([taps, plays, [...document.querySelectorAll('video')].map((v) => " +
+          "[v.src, v.readyState, v.networkState, v.paused, v.currentTime, v.error && v.error.message])])")))
         browser.picture(out / f"{name}_failed.png")
         continue
-      print(f"first picture after {time.monotonic() - began:.2f} s", flush=True)
+      print(f"first picture after {time.monotonic() - began:.2f} s, {browser.value('plays.join()')}", flush=True)
       time.sleep(2)
-      browser.run("window.from = seen.map((s) => s.frames.length); " +  # to 1:55
+      browser.run("window.first = seen[0].frames.length + seen[0].looks.length; " +  # to 1:55
                   "[...document.querySelectorAll('.row')].find((r) => r.innerText.includes('Bookmark')).click();")
-      if not browser.until("Number(document.querySelector('.timeline').getAttribute('aria-valuenow')) >= 116 && seen[0].frames.length > from[0] + 5"):
+      if not browser.until("Number(document.querySelector('.timeline').getAttribute('aria-valuenow')) >= 116 && " +
+                           "seen[0].frames.length + seen[0].looks.length > first + 5"):
         failed.append(f"{name}: jumping doesn't work")
       browser.run("window.from = seen.map((s) => s.frames.length); window.fromLook = seen.map((s) => s.looks.length)")
       time.sleep(14)  # a picture of the screen stops the video for half a second, so that comes after
@@ -225,7 +249,7 @@ def check(folder: Path, out: Path, iphone: bool) -> int:
       browser.picture(out / f"{name}.png")
       for log in logs:
         silent = not log["frames"] and not log["before"]
-        what, trouble = judge(log["looks"] if silent else log["frames"], logs[0]["frames"])
+        what, trouble = judge(log["looks"] if silent else log["frames"], logs[0]["frames"] or logs[0]["looks"])
         print(f"{log['view']}: {what}, waits {log['waits']}{', looked at, as the browser told nothing' if silent else ''}", flush=True)
         if trouble:
           failed.append(f"{name}: {log['view']} {trouble}")

@@ -40,8 +40,11 @@ class Feed {
     this.synced = 0;
     this.lag = 0.15;
     const v = this.video;
-    for (const event of ["waiting", "seeking"]) v.addEventListener(event, () => this.say(this, "busy"));
-    for (const event of ["playing", "canplay", "seeked", "loadeddata"]) v.addEventListener(event, () => { this.tries = 0; this.say(this, "calm"); });
+    // an iPhone gets no pictures before somebody taps Play, so until then there is nothing to wait for
+    const ready = () => APPLE && !this.playing && !this.shown && v.readyState > 0;
+    for (const event of ["waiting", "seeking"]) v.addEventListener(event, () => this.say(this, ready() ? "calm" : "busy"));
+    for (const event of ["playing", "canplay", "seeked", "loadeddata"]) v.addEventListener(event, () => { this.shown = true; this.tries = 0; this.say(this, "calm"); });
+    v.addEventListener("loadedmetadata", () => { if (ready()) this.say(this, "calm"); });
     for (const event of ["seeking", "timeupdate", "waiting"]) v.addEventListener(event, () => this.pump?.());
     v.addEventListener("error", () => { if (v.getAttribute("src")) this.broken(); });
   }
@@ -82,6 +85,7 @@ class Feed {
     this.stop(true);
     this.quality = quality;
     this.wanted = at;
+    this.shown = false;
     this.say(this, "busy");
     const names = quality === "auto" ? (small ? ["sd"] : ["sd", "hd"]) : [quality];
     let streams;
