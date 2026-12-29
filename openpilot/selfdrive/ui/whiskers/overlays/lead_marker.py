@@ -5,6 +5,7 @@ import time
 
 import raylib_nb as rl
 
+from opendbc.car.hyundai.values import has_camera_objects
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.onroad.alert_renderer import AlertSize, get_alert
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -51,7 +52,7 @@ class LeadMarker(Overlay):
       self.shown, self.shown_at = self._describe(d_rel, v_rel, radar), now
     distance, closing, radar, color = self.shown
 
-    source = "Radar" if radar else "Camera"
+    source = "Camera" if not radar else "Car's Camera" if ui_state.CP is not None and has_camera_objects(ui_state.CP) else "Radar"
     width = max(text_size(distance, 46).x + text_size(source, 36).x + 20, text_size(closing, 34).x if closing else 0) + 40
     height = 104 if closing else 66
     picture = zones.picture

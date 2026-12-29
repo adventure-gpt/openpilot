@@ -125,6 +125,54 @@ camera hinted at every standing object: over 4.6 hours of public Sonata driving 
 without braking, **at most 23 an hour**. Each cost about 1 mph, 3 mph at most. Without the 20 s pause it would be 38 an hour. How much of that is left with
 a real camera, only drives can show.
 
+## The car's own camera: Follow Cars with the Car's Own Camera
+
+Settings, Whiskers, Driving (`WhiskersFactoryCameraLead`). Off by default. **Never tried on a car.** It is for a Sonata whose radar doesn't report objects,
+and does nothing if it does: a radar's reports are better.
+
+The Sonata has a front camera of its own, and bus 1 carries a list of up to ten cars and people, 33 times a second. It needs no hardware and no
+change to the car. With the setting on, WhiskersPilot takes the distance and speed of the car ahead from that list **when its own camera sees the same
+car**. As with a radar, there is one exception: below 4 m/s (9 mph), something within 25 m straight ahead counts by itself.
+If the list stops, WhiskersPilot goes on with its own camera, without an alert.
+
+**Why it could help.** The 3X's camera saw only 33 and 45% of the braking of a car ahead in the two public drives that show it, and following a car that brakes
+is where "camera only" does badly. The car's own camera reports a speed over ground that follows the radar closely.
+
+**Is it really a camera?** Most likely, not proven. The list was there on all 40 Sonatas in public logs, also on those without radar objects, and it keeps
+coming while the radar is silenced. It tells kinds of objects apart, and its distance drifts with range, differently on each car. sunnypilot's
+[opendbc#541](https://github.com/sunnypilot/opendbc/pull/541), which published the layout, calls it radar tracks. The screen says "Car's Camera".
+
+**Measured** in 275 one-minute pieces of public drives of those 40 cars, against the lead of the car's own cruise radar (SCC11). Matching the two leaves
+out the worst cases, so the real errors are somewhat larger:
+
+| | |
+|---|---|
+| Speed of the car ahead | Within about 0.7 m/s in 8 of 10 cases, up to 120 m. About 0.3 s behind the radar |
+| How hard it brakes | 1.1 times the radar's value in the middle of 45 cases, 0.9 to 1.4 in 8 of 10 |
+| Distance | 0.6 m too far below 10 m, 0.8 m short at 50 m, 3 m short at 70 m, 5% short at 100 m |
+| A moving car that the cruise radar follows | In the list 96% of the time or more, at every distance |
+| A standing one | Always up to 40 m, 90% at 40 to 60 m, 65% at 60 to 80 m. When it first appeared it was 34 to 63 m away |
+| Something standing in the path that the car then drove past | 1 in 3.5 hours above 8 m/s. The radar's objects: 108 in 1.2 hours |
+| Below 4 m/s, something in the way that the cruise radar didn't have | 3 times in half an hour it was driven over, each for a second or less |
+
+So it says well **how a car ahead moves**, and it doesn't see a stopped car early. For stopped cars it changes little.
+
+**Not known:** whether it is better than the 3X's camera with today's driving model. I found no public drive of a Sonata that has both next to a radar's
+lead. Drive 1 of [DAY-ZERO.md](DAY-ZERO.md#after-drive-1-which-camera-judges-better) answers that:
+
+```
+python openpilot/tools/whiskers/lead_check.py <the log files>
+```
+
+It runs radard over the drive with the setting off and on and prints the errors of both against the car's cruise radar. Turn the setting on only if the
+speed errors are clearly smaller with the car's camera and it sees more of the braking.
+
+In the simulator, `lead_scenarios.py --sources` compares the three sources, and every simulated Sonata sends the list:
+`sim_drive.py panic+WhiskersFactoryCameraLead=1`. **Early Slowdown** also works with the list's standing objects.
+
+**Only on this model.** Hyundai's other models use the same addresses with another layout: decoded this way, a Niro, an Optima, a Nexo and a 2019 Santa Fe
+show nonsense. It is limited to `HYUNDAI_SONATA` (2020 to 2023, not the hybrid, of which there was too little to check).
+
 ## What only the car can answer
 
 1. Whether its radar reports objects, and whether upstream's script knows it.
@@ -137,3 +185,4 @@ a real camera, only drives can show.
    ```
 
    Worth leaving on only if it has practically no false alarms in ten hours or more, and gains half a second or so when it is right.
+5. Whether the car's own camera judges the car ahead better than the 3X's: `lead_check.py` on drive 1.

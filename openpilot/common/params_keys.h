@@ -174,6 +174,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersModelStatus", {CLEAR_ON_MANAGER_START, JSON}},  // last modeld model selection, for settings
     // *** the settings in whiskers/features.py, with the same defaults ***
     {"WhiskersMapCurves", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersFactoryCameraLead", {PERSISTENT, BOOL, "0"}},
     {"WhiskersEarlySlowdown", {PERSISTENT, BOOL, "0"}},
     {"WhiskersSmoothStops", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLearnedSteering", {PERSISTENT, BOOL, "1"}},

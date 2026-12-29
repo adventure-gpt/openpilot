@@ -125,6 +125,21 @@ Purpose: prove the harness, camera calibration and steering, with the car's own 
 This drive is also what Claude needs to work on keeping the car's emergency braking on later: make it at least 20 minutes, and while parked
 with the engine on switch Forward Safety off and on once in the car's Driver Assistance settings. The rest of that list is in [AEB.md](AEB.md).
 
+### After drive 1: which camera judges better
+
+Copy the drive to the PC (step 12) and run:
+
+```
+python openpilot/tools/whiskers/lead_check.py <the log files>
+```
+
+It compares how WhiskersPilot judges the car ahead, with its own camera alone and with the car's own camera next to it, with the car's cruise radar. It needs a
+car ahead for a good part of the drive, best in traffic that brakes.
+
+- [ ] "the car's own list: there".
+- [ ] The speed errors are clearly smaller after the arrow, and it sees more of the braking. Only then is **Follow Cars with the Car's Own Camera** worth a
+      try in step 13. Send Claude the output either way.
+
 ### After drive 1: the radar's object reports
 
 Copy the drive to the PC (step 12) and run this on it. This is the "before":
@@ -270,7 +285,7 @@ thing per drive, or nobody can tell what did it.
 
 **Already on in your first drives.** They only show or say something. If one is wrong or annoying, turn it off and tell Claude the time:
 
-- [ ] Distance to the car ahead: is it about right, and does it say radar or camera?
+- [ ] Distance to the car ahead: is it about right, and does it say Radar or Camera?
 - [ ] Blind spot marks appear with a car beside you, and on the correct side.
 - [ ] Outside temperature is the same as on the dash. The tire line appears only for a low tire.
 - [ ] The path turns amber when WhiskersPilot slows down, striped red when it stops.
@@ -291,8 +306,10 @@ thing per drive, or nobody can tell what did it.
 4. **Learned Steering**: the same quiet curves with it off and on, at 20 to 40 mph. If it weaves, turn it off.
 5. **Are You There?**, then on an empty road **Stop if Nobody Answers**, with somebody watching the traffic behind. Don't answer the question: it asks, asks
    you to take over, then brakes gently to a stop in its lane. Any touch has to end it. The hazard lights stay off, so do this only where nobody follows.
-6. **Early Slowdown for Stopped Cars**, only once the radar is known to report objects. Note every slowdown that had no reason.
-7. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
+6. **Follow Cars with the Car's Own Camera**, only if `lead_check.py` said so after drive 1 and the radar doesn't report objects. Follow a car at 30 to 45 mph, foot
+   over the brake. The mark on the car ahead says "Car's Camera". It must not brake for anything that isn't there, also when creeping in a queue.
+7. **Early Slowdown for Stopped Cars**, only once the radar is known to report objects. Note every slowdown that had no reason.
+8. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
 
 **Work the Car's Own Cruise Control** has a [parked check](PANDA-OPTIONS.md#the-parked-check) of its own, before its first curve. **Keep Steering After
 Braking** can't be turned on yet: it waits until there are ten ordinary drives.
