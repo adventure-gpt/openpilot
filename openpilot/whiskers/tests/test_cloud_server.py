@@ -317,22 +317,34 @@ class ServerTest(unittest.TestCase):
       self.assertNotIn("http://", text.replace("http://www.w3.org/2000/svg", ""))
       self.assertNotIn("https://", text)
 
+  def picture(self, path: str) -> tuple[int, int]:
+    """The size of a PNG for a Home Screen. It must not be see-through anywhere: phones make that black."""
+    data = (server.WEB / path[1:]).read_bytes()
+    self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n", path)
+    self.assertIn(data[25], (2, 3), f"{path} has an alpha channel")
+    self.assertNotIn(b"tRNS", data, path)
+    width, height = struct.unpack(">II", data[16:24])
+    return width, height
+
   def test_the_web_app_has_all_its_parts(self):
     manifest = json.loads((server.WEB / "manifest.webmanifest").read_text(encoding="utf-8"))
     self.assertEqual((manifest["id"], manifest["start_url"], manifest["scope"], manifest["display"]), ("/", "/", "/", "standalone"))
     wanted = [icon["src"] for icon in manifest["icons"]]
+    self.assertEqual({(icon["purpose"], icon["sizes"]) for icon in manifest["icons"]},
+                     {(purpose, size) for purpose in ("any", "maskable") for size in ("192x192", "512x512")})
+    self.assertEqual(len(set(wanted)), 4, "a maskable icon needs more room around it than the other one: Android cuts it down to a circle")
     for icon in manifest["icons"]:
-      head = (server.WEB / icon["src"][1:]).read_bytes()[:24]
-      self.assertEqual(icon["sizes"], "{}x{}".format(*struct.unpack(">II", head[16:])))
+      self.assertEqual(icon["sizes"], "{}x{}".format(*self.picture(icon["src"])))
+    wanted += re.findall(r'(?:href|src)="(/[^"#]+)"', (server.WEB / "share.html").read_text(encoding="utf-8"))
     for page in ("index.html", "login.html"):
       text = (server.WEB / page).read_text(encoding="utf-8")
+      self.assertEqual(self.picture(re.findall(r'rel="apple-touch-icon" sizes="180x180" href="(.*?)"', text)[0]), (180, 180))
       for needed in ("viewport-fit=cover", 'rel="manifest"', 'rel="apple-touch-icon"', 'name="apple-mobile-web-app-capable"'):
         self.assertIn(needed, text)
       launch = r"device-width: (\d+)px\) and \(device-height: (\d+)px\) and \(-webkit-device-pixel-ratio: (\d)\).*?href=\"(.*?)\""
       self.assertGreater(len(re.findall(launch, text)), 10)
       for width, height, scale, href in re.findall(launch, text):
-        head = (server.WEB / href[1:]).read_bytes()[:24]  # an iPhone ignores a launch picture of another size
-        self.assertEqual(struct.unpack(">II", head[16:]), (int(width) * int(scale), int(height) * int(scale)), href)
+        self.assertEqual(self.picture(href), (int(width) * int(scale), int(height) * int(scale)), href)  # an iPhone ignores one of another size
       wanted += re.findall(r'(?:href|src)="(/[^"#]+)"', text)
     wanted += re.findall(r'"(/[\w./-]+)"', (server.WEB / "sw.js").read_text(encoding="utf-8").split("const PICTURES")[0])
     for path in set(wanted):
