@@ -227,10 +227,10 @@ out the worst cases, so the real errors are somewhat larger:
 
 So it says well **how a car ahead moves**, and it doesn't see a stopped car early. For stopped cars it changes little.
 
-**Where it is worse.** Its speed is 0.3 s late. In the simulation, behind a car that brakes harder than WhiskersPilot can, the collision is faster with it: 21
-instead of 19 mph behind one that stops at 5 m/s² from 45 mph, 44 instead of 40 behind one that brakes at 8 m/s² from 65 mph. With Stronger Emergency Braking
-the first one is avoided (9 mph without the list), and the second is 27 instead of 25. Behind one that stops at 3 m/s² it avoids a collision at 10 mph, and over
-all the stopped cars of the scorecard it is slightly better.
+**Where it is worse.** Its speed is 0.3 s late. In the simulation, with the usual braking limit, behind a car that brakes harder than WhiskersPilot can, the collision is
+faster with it: 17 instead of 15 mph behind one that stops at 5 m/s² from 45 mph, 41 instead of 37 behind one that brakes at 8 m/s² from 65 mph. **With Stronger
+Emergency Braking it is never worse there**: the first stops in time either way, the second is 21 mph either way. Behind a car that stops at 3 m/s² it stops 4.5 m short
+instead of 0.8, and of the scorecard's 32 stopped cars it hits 5 instead of 7 with stronger braking, 10 instead of 12 without.
 
 **Not known:** whether it is better than the 3X's camera with today's driving model. I found no public drive of a Sonata that has both next to a radar's
 lead. Drive 1 of [DAY-ZERO.md](DAY-ZERO.md#after-drive-1-which-camera-judges-better) answers that:

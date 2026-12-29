@@ -111,8 +111,8 @@ class TestSimulation(unittest.TestCase):
         self.assertLessEqual(listed.collided, alone.collided, (name, strong, "a collision that WhiskersPilot's camera alone avoids"))
       self.assertLessEqual(totals[CAMERA_LIST, strong]["mean_impact_mph"], totals[False, strong]["mean_impact_mph"])
       stops = result["scenarios"]["traffic ahead stops at 3 m/s^2 from 45 mph"]
-      self.assertTrue(stops[False, strong].collided or strong)
       self.assertFalse(stops[CAMERA_LIST, strong].collided, "the car's own camera sees the braking")
+      self.assertGreater(stops[CAMERA_LIST, strong].min_gap, stops[False, strong].min_gap + 1.0)
     self.assertEqual(set(SOURCES), {False, CAMERA_LIST, True})
 
 
