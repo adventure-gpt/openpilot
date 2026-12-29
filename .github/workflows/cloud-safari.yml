@@ -60,6 +60,7 @@ jobs:
         with: {submodules: false}
       - uses: actions/download-artifact@v7
         with: {name: made-up-drive, path: drive}
+      - run: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install --quiet ffmpeg  # the result and a format's sample are made there
       - run: sudo safaridriver --enable
       - run: python3 openpilot/tools/whiskers/cloud_safari.py check drive out ${{ matrix.where }} ${{ inputs.links && 'links' || '' }}
       - uses: actions/upload-artifact@v7

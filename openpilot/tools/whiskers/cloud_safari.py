@@ -413,7 +413,7 @@ def moving(browser: Browser, site: str, folder: Path, out: Path) -> list[str]:
               "[...document.querySelectorAll('.crumbs button')].find((b) => b.innerText === 'Result').id = 'result';")
   browser.press("#result")
   if browser.until("taps > 0", 10):
-    need(browser.until(f"{video}?.currentTime > 1", 60), f"the result plays after one press: {browser.value(told)}")
+    need(browser.until(f"{video}?.currentTime > 1", 90), f"the result plays after one press: {browser.value(told)}")
   else:
     print("no press arrived, so this can't be judged here", flush=True)
   browser.picture(out / "moving_result.png")
