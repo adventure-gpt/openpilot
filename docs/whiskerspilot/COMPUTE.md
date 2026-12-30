@@ -82,7 +82,7 @@ The order is my judgment for this car: use for driving, cameras, effort, price, 
 
 | Part | Low | Expected | High | Basis |
 |---|---|---|---|---|
-| Orin Nano Super developer kit, with fan | $399 | $449 | $500 | Listed: Arrow, Seeed, Computer Overhauls |
+| Orin Nano Super developer kit, with fan | $399 | $449 | $500 | Listed: Arrow, Seeed; high from a reseller no longer listing it |
 | Storage: 64 GB card, or a small NVMe disk | $12 | $35 | $80 | Estimate |
 | USB 3 cable, A to C, 3 m | $12 | $18 | $35 | Estimate |
 | 12 V lead, 5.5/2.5 mm plug, center positive, 25 W or more | $10 | $13 | $25 | Estimate |
@@ -188,7 +188,7 @@ Seen on 2026-12-30. Prices change.
 - comma's models: [published ONNX files](https://huggingface.co/commaai/openpilot_driving_models), the route one is `96244b1f…/12800`. Test results at second hand:
   [turns](https://commaguide.com/is-comma-chestnut-worth-it/), highway from a search summary; comma's [release post](https://blog.comma.ai/1.0release/) shows them as pictures
 - Jetson: [price rise to $399](https://hwbusters.com/news/nvidia-jetson-prices-jump-up-to-101-the-249-orin-nano-super-is-now-399/), [Seeed $449](https://www.seeedstudio.com/NVIDIAr-Jetson-Orintm-Nano-Super-Developer-Kit-Bundle.html),
-  [Computer Overhauls $500](https://shop.computeroverhauls.com/products/nvidia-jetson-orin-nano-super-developer-kit-945-13766-0000-000),
+  a reseller at $500 (Computer Overhauls, in a search result; its page is gone),
   [sockets](https://docs.nvidia.com/jetson/orin-nano-devkit/user-guide/latest/hardware_layout.html), [open carrier board](https://openhardware.antmicro.com/boards/jetson-orin-baseboard)
 - Others, all from search summaries: [RX 9060](https://www.tomshardware.com/pc-components/gpus/best-gaming-graphics-card-gpu-deals-nvidia-rtx-amd-intel), [used RTX 3060 laptops](https://www.ebay.com/sch/i.html?_nkw=gaming+laptop+rtx+3060&_sop=12),
   [Hailo board](https://www.sparkfun.com/raspberry-pi-ai-hat-26-tops.html), [Pi 5 price](https://physicalfleet.io/jetson/compare/orin-nano-vs-raspberry-pi-5), [N150](https://www.bestbuy.com/product/geekom-air12-lite-mini-pc-intel-13th-alder-lake-n150-16gb-ddr4-ram-512gb-m-2-nvme-pcie-ssd-windows-11-pro-pre-installed-all-black/J3GW66828J),
