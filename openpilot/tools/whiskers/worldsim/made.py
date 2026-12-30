@@ -1,4 +1,4 @@
-"""Generated roads, drawn from nothing: any curve, any number of lanes, by day, at dusk or in fog. No recording, model or graphics card needed.
+"""Generated roads, drawn from nothing: any curve, any number of lanes, by day, at dusk, in fog or snow. No recording, model or graphics card needed.
 
 They are drawings. The driving model learned from real video, so they show what the rest of the software makes of a situation, and roughly what the model
 does. For how it sees a real road use a recorded one (recorded.py).
@@ -20,7 +20,12 @@ except ImportError:  # only pictures need it
   cv2 = None
 
 FAR = 320.0
-SKY = {"day": ((112, 152, 205), (206, 216, 226)), "dusk": ((44, 50, 78), (168, 122, 96)), "fog": ((176, 180, 184), (186, 190, 192))}
+SKY = {"day": ((112, 152, 205), (206, 216, 226)), "dusk": ((44, 50, 78), (168, 122, 96)), "fog": ((176, 180, 184), (186, 190, 192)),
+       "snowfall": ((150, 155, 162), (186, 190, 196)), "snow": ((150, 155, 162), (186, 190, 196))}
+GAIN = {"day": 1.0, "dusk": 0.42, "fog": 0.8, "snowfall": 0.8, "snow": 0.85}
+HAZE = {"day": 900.0, "dusk": 500.0, "fog": 65.0, "snowfall": 170.0, "snow": 220.0}  # m
+SNOW = (222, 226, 232)
+TRACKS, TRACK_WIDTH, SLUSH = 0.78, 0.42, (136, 139, 144)  # where wheels have been on a snow-covered road: m from the lane's middle, and across
 CROSSING = (2.5, 10.5)  # m past the stop line where the crossing road begins and ends
 WHITE, YELLOW = (226, 226, 222), (222, 182, 56)
 
@@ -46,8 +51,7 @@ class MadeWorld:
       raise ValueError(f"look is one of {', '.join(SKY)}")
     self.track, self.look_of, self.shoulder = track, look, shoulder
     self.height = CAMERA_HEIGHT
-    gain = {"day": 1.0, "dusk": 0.42, "fog": 0.8}[look]
-    self.light = Light(gain, SKY[look][1], {"day": 900.0, "dusk": 500.0, "fog": 65.0}[look])
+    self.light = Light(GAIN[look], SKY[look][1], HAZE[look])
     self.crossings: list[float] = []  # m along of the stop lines before them
     self.rays: dict[str, tuple[np.ndarray, ...]] = {}
     self.seed = seed
@@ -136,11 +140,18 @@ class MadeWorld:
       self._crossing(mask, view, pose, at)
     road = mask[horizon:] > 127
     bright = np.where(road, asphalt, grass) * (1 - haze)
-    for i, (gray, green) in enumerate(zip((101, 101, 104), (92, 104, 66), strict=True)):
+    pavement = {"snowfall": (74, 75, 79), "snow": SNOW}.get(self.look_of, (101, 101, 104))  # wet, covered, dry
+    beside = SNOW if self.look_of.startswith("snow") else (92, 104, 66)
+    for i, (gray, green) in enumerate(zip(pavement, beside, strict=True)):
       color = np.where(road, np.float32(gray), np.float32(green))
       image[horizon:, :, i] = np.minimum(bright * color + np.float32(self.light.haze[i]) * haze, 255)
-    self._lines(image, view, pose, near, ahead)
+    if self.look_of == "snow":
+      self._wheel_tracks(image, view, pose, near, ahead)
+    else:
+      self._lines(image, view, pose, near, ahead)
     self._trees(image, view, pose, near)
+    if self.look_of.startswith("snow"):
+      self._flakes(image, view, near)
     return to_yuv(image)
 
   # drawing
@@ -210,6 +221,24 @@ class MadeWorld:
         continue
       for at in dashed:
         self._strip(image, view, pose, np.linspace(start, start + 3.05, 5), at - 0.07, at + 0.07, self._shaded(WHITE, start - near))
+
+  def _wheel_tracks(self, image, view: View, pose: Pose, near: float, ahead: np.ndarray) -> None:
+    """All there is to follow on a covered road: where others have driven."""
+    lane = float(self.track.left[0] + self.track.right[0])
+    for i in range(-self.track.lanes_left - self.track.oncoming, self.track.lanes_right + 1):
+      for side in (-TRACKS, TRACKS):
+        at = lane * i + side
+        self._line(image, view, pose, near, ahead, at - TRACK_WIDTH / 2, at + TRACK_WIDTH / 2, self._shaded(SLUSH, 25.0))
+
+  def _flakes(self, image, view: View, near: float) -> None:
+    """Falling snow: other flakes in every picture, the close ones large and few."""
+    rng = np.random.default_rng((self.seed, round(near * 50) & 0xffffffff))
+    n = 260
+    away = rng.uniform(2.5, 22.0, n)
+    x, y = rng.uniform(0, view.width, n), rng.uniform(0, view.height, n)
+    for u, v, size in zip(x.tolist(), y.tolist(), (0.011 * view.k[1, 1] / away).tolist(), strict=True):
+      if size > 0.6:
+        self._fill(image, np.array([(u - size, v), (u, v - 1.5 * size), (u + size, v), (u, v + 1.5 * size)]), (214, 218, 224))
 
   def _trees(self, image, view: View, pose: Pose, near: float) -> None:
     a, b = np.searchsorted(self.trees[:, 0], (near - 5, near + 200))

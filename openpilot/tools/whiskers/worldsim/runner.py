@@ -310,7 +310,7 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
       spent["software"] += time.perf_counter() - a
     scene.before(0.0)
     differences = Differences.draw(scenario.disturb, scenario.seed)
-    ego = Ego(scene.start, scene.v0, scene.curvature, differences, scenario.seed)
+    ego = Ego(scene.start, scene.v0, scene.curvature, differences, scenario.seed, scenario.grip)
     s, d, stood, frame = scene.s0, scene.d0, 0.0, 0
     steps = round(scenario.seconds / DT)
     hit = False

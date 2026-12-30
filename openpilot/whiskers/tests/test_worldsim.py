@@ -875,6 +875,38 @@ class TestPictures(unittest.TestCase):
       self.assertAlmostEqual(where[:, 0].max(), min(bottom, NARROW.height - 1), delta=4)
     self.assertGreater(changed[0], 5 * changed[1])
 
+  def test_snow(self):
+    """Falling, the lines stay in sight. On a covered road there are none, only wheel tracks, and beside it all is as white."""
+    from openpilot.tools.whiskers.worldsim.made import MadeWorld
+    track = made(sc.road_pieces("straight"))
+    pose = Pose(*map(float, track.at(100.0)), track.heading(100.0))
+
+    def bright(look, ahead, right):
+      u, v = NARROW.project(np.array([ahead, right, CAMERA_HEIGHT]))
+      return float(np.median(MadeWorld(track, look, 1).look(NARROW, pose, 100.0)[0][int(v) - 1:int(v) + 2, int(u) - 1:int(u) + 2]))
+    line, middle, wheels, beside = 1.8, 0.0, 0.78, 6.0
+    self.assertGreater(bright("snowfall", 12.0, line), bright("snowfall", 12.0, middle) + 40)
+    self.assertGreater(bright("snowfall", 25.0, beside), bright("snowfall", 25.0, middle) + 60)
+    self.assertLess(abs(bright("snow", 12.0, line) - bright("snow", 12.0, middle)), 25)
+    self.assertLess(bright("snow", 12.0, wheels), bright("snow", 12.0, middle) - 40)
+
+
+class TestGrip(unittest.TestCase):
+  def test_slippery(self):
+    """The tires' share is for brakes and bends together, and what they can't give the car doesn't do."""
+    def drive(grip, accel, curvature):
+      ego, brake, side = Ego(Pose(0.0, 0.0, 0.0), 15.0, 0.0, Differences(), 0, grip), 0.0, 0.0
+      for _ in range(150):
+        ego.step(accel, curvature)
+        brake, side = min(brake, ego.a), max(side, ego.v ** 2 * ego.curvature)
+      return -brake, side
+    self.assertGreater(drive(None, -5.0, 0.0)[0], 4.0)
+    self.assertLessEqual(drive(2.5, -5.0, 0.0)[0], 2.51)
+    brake, side = drive(2.5, -5.0, 0.02)
+    self.assertLess(brake, 2.3)
+    self.assertLess(side, 2.6)
+    self.assertGreater(side, 1.5)
+
 
 if __name__ == "__main__":
   unittest.main()

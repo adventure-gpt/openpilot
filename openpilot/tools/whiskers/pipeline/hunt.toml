@@ -5,6 +5,16 @@
 next = ["whiskerspilot-ahead", "whiskerspilot-screen"]
 
 [[batch]]
+name = "snow-covered"
+sim = 'sweep "open road" "gentle curves" "curves 45 mph" "stopped car 35 mph" "stop sign known to the map" look=snow grip=2.5 speed=25mph,40mph'
+why = "no lines, only wheel tracks, and tires that give a third: does it find the lane, and where does it stop"
+
+[[batch]]
+name = "snow-falling"
+sim = 'sweep "open road" "curves 45 mph" "stopped car 35 mph" "stop sign known to the map" look=snowfall grip=5,2.5'
+why = "flakes in the air and snow beside a wet road with lines"
+
+[[batch]]
 name = "with-radar"
 sim = 'sweep "lead brakes hard" "lead brakes to a stop" "stopped car 55 mph" radar=40,80,150'
 why = "the scenes that end in a crash by camera alone, with reports from the car's radar: how far does it have to see"

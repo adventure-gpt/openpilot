@@ -115,6 +115,7 @@ class Scenario:
   lanes: str = "1+1"                # ours + oncoming: "2+0" is one side of a highway, with the car in the right one
   lane_width: float = 3.6           # m
   shoulder: float = 1.6             # m of pavement beside the outer lines
+  grip: float | None = None         # m/s^2 that the tires can give, for brakes and bends together. Dry 8 or more, wet 5, packed snow 2 to 3, ice 1
   # ...or a recorded one
   drive: str = ""
   at: float = 0.0                   # s into the drive
@@ -184,7 +185,7 @@ def road_pieces(text: str) -> list[tuple[float, float]]:
 def _typed(key: str, value: Any) -> Any:
   if key in ("speed", "set_speed"):
     return number(value)
-  if key in ("seconds", "at", "offset", "heading", "disturb", "lane_width", "shoulder"):
+  if key in ("seconds", "at", "offset", "heading", "disturb", "lane_width", "shoulder", "grip"):
     return clock(value) if key == "at" else number(value)
   if key == "seed":
     return int(value)
