@@ -57,6 +57,7 @@ def _runs(p: argparse.ArgumentParser, one: bool = False) -> None:
   p.add_argument("--seeds", type=int, default=1, help="how many differently disturbed cars")
   p.add_argument("--radar", nargs="?", type=float, const=sc.RADAR, metavar="METERS",
                  help="the car's radar, or its own camera, reports cars up to this far away, exactly (150 if you don't say)")
+  p.add_argument("--real-radar", action="store_const", const=True, help="--radar, but as untidy as the Sonata's: late, noisy, and with bridges and signs")
   p.add_argument("--no-map", dest="map", action="store_false", default=None, help="without a map of the road, as where none was downloaded")
   p.add_argument("--share", metavar="1/3", help="only the first third of the scenarios, for several computers")
   p.add_argument("--world-model", type=Path, metavar="FOLDER", help="dream the pictures with comma's world model (see the guide)")
@@ -132,7 +133,7 @@ def adjusted(scenarios: list[sc.Scenario], args) -> list[sc.Scenario]:
   out = []
   for s in scenarios:
     s = replace(s, settings=(*s.settings, *settings))
-    s = replace(s, **{k: v for k in ("disturb", "radar", "map", "route") if (v := getattr(args, k)) is not None})
+    s = replace(s, **{k: v for k in ("disturb", "radar", "map", "route", "real_radar") if (v := getattr(args, k)) is not None})
     out += [replace(s, seed=s.seed + k, name=s.name + (f" #{k + 1}" if args.seeds > 1 else "")) for k in range(args.seeds)]
   return out
 

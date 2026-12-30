@@ -17,8 +17,9 @@ import numpy as np
 from openpilot.tools.whiskers.worldsim import judge as j
 from openpilot.tools.whiskers.worldsim import shapes, signs
 from openpilot.tools.whiskers.worldsim.ego import Differences, Ego
+from openpilot.tools.whiskers.worldsim.radar import RealRadar
 from openpilot.tools.whiskers.worldsim.roads import made
-from openpilot.tools.whiskers.worldsim.scenario import Cast, Scenario, road_pieces
+from openpilot.tools.whiskers.worldsim.scenario import RADAR, Cast, Scenario, road_pieces
 from openpilot.tools.whiskers.worldsim.space import MODEL_VIEWS, SCREEN, Pose, View, model_input, to_rgb
 from openpilot.whiskers.models import KNAV, STOCK, normalize_mode, route_model_for
 
@@ -310,6 +311,7 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
       spent["software"] += time.perf_counter() - a
     scene.before(0.0)
     differences = Differences.draw(scenario.disturb, scenario.seed)
+    untidy = RealRadar(scenario.seed, scene.s0, scenario.seconds * max(scene.v0, scene.set_speed) + RADAR) if scenario.real_radar else None
     ego = Ego(scene.start, scene.v0, scene.curvature, differences, scenario.seed, scenario.grip)
     s, d, stood, frame = scene.s0, scene.d0, 0.0, 0
     steps = round(scenario.seconds / DT)
@@ -330,9 +332,11 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
       senses.steered = scenario.wheel == "recorded"
       senses.map = scene.map_ahead(pose, s) if scenario.map else None
       senses.route = told(pose, s)
-      if scenario.radar:
+      if scenario.radar or scenario.real_radar:
         senses.points = [(k + 1, float(c.s - s - j.FRONT), float(c.d - d), float(c.v - ego.v)) for k, c in enumerate(scene.cast)
-                         if c.solid and c.kind != "person" and 0 < c.s - s - j.FRONT < scenario.radar]
+                         if c.solid and c.kind != "person" and 0 < c.s - s - j.FRONT < (scenario.radar or RADAR)]
+        if untidy is not None:
+          senses.points = untidy.points(senses.points, s, ego.v, scenario.radar or RADAR, DT)
       # the picture takes this long to become a plan, so meanwhile the car follows the one before
       a = time.perf_counter()
       previous = Pose(ego.x, ego.y, ego.yaw), ego.v
