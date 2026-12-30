@@ -930,7 +930,7 @@ class Archive(App):
     page.run("[...document.querySelectorAll('.cameras .chip')].find((c) => c.innerText.trim() === 'Wide').click()")
     self.expect(page.wait_for("this browser can't play that"), "nothing says why a camera has no picture")
     self.shot(page, "archive_only_original", "", "Hard braking")
-    self.shot(page, "archive_status", "/#/status", "Then the oldest full-size videos make room")
+    self.shot(page, "archive_status", "/#/status", "no more videos are saved")
     archive_files.write(disk / "room.json", {"full": "video", "deleted": {"files": 1234, "bytes": 1, "last": store.now()}})
     self.shot(page, "archive_status_full", "/#/status", "1,234 went so far")
     said = page.run("[...document.querySelectorAll('.bar')].map((b) => b.textContent)")
