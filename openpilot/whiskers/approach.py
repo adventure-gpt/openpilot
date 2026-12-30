@@ -240,6 +240,9 @@ LEAD_HARDEST = 2.0
 LEAD_EASY = 0.7          # m/s^2, no more than this for the sake of the extra room...
 LEAD_SETTLE = 0.35       # 1/s, and no more than this times how much slower that car is: at almost its speed it braked with 0.7, and pulled again after
 LEAD_CLOSE = 0.5         # ...and more only to stay out of this many s less than openpilot keeps
+# 1/s, but no more than this times how much slower it is. For a car that merges closer than that no room was left, and one that was 6 mph slower got all of
+# the 2 m/s^2, where the lead planner asked for 0.5 to 0.9 (65 mph, drive 00000020, 57:51). From 5 m/s on nothing changes
+LEAD_CLOSE_SETTLE = 0.4
 # behind a car that stops, the braking began weak and ended hardest: 2.6 m/s^2 at 6 to 10 mph where 1.2 to 1.4 all the way would have done. So it counts on
 # that car to go on braking, on its own brakes to answer late, and keeps something to spare that shrinks with the speed: firm first, gentle at the end
 LEAD_BRAKES = 0.5        # m/s^2 of the car ahead, from here on it is taken to be stopping...
@@ -669,8 +672,9 @@ class Approach:
       speed = max(min(speed, self._lead_speed(speed, w.v, w.measured)) if i == 0 else speed, 0.0)
       if speed < w.v:
         room, close = (distance - LEAD_GAP - max(w.follow + more, 0.5) * speed for more in (LEAD_ROOM, -LEAD_CLOSE))
-        need = max(need, *(min((w.v - speed) ** 2 / (2 * max(left, 1.0)), most)
-                           for left, most in ((room, min(LEAD_EASY, LEAD_SETTLE * (w.v - speed))), (close, LEAD_HARDEST))))
+        slower = w.v - speed
+        need = max(need, *(min(slower ** 2 / (2 * max(left, 1.0)), most)
+                           for left, most in ((room, min(LEAD_EASY, LEAD_SETTLE * slower)), (close, min(LEAD_HARDEST, LEAD_CLOSE_SETTLE * slower)))))
     return max(min(need, LEAD_HARDEST), self._lead_stops(w))
 
   def _lead_stops(self, w: World) -> float:

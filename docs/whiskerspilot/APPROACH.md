@@ -212,6 +212,9 @@ where care isn't wrong, and nothing tells them from a real stop in that second.
 - **A faster car that cuts in** (since 2026-12-30, never driven). The rule for cars ahead checks the camera's speed by how fast the distance shrinks. While the camera went over to a car that cut in, from 36
   to 26 m, that looked like closing in: 1.8 m/s² at 60 mph for one 2 mph faster, where the lead planner asked for 0.2 (drive 0000001d, 11:41). Now the distance doesn't count where the radar measures
   the speed, or within 1.6 s of a car that the camera says is no slower than ours. In 167 minutes it had spoken five times, none of them with reason.
+- **A slower car that merges close** (since 2026-12-30, never driven). Closer than about 1 s the rule for cars ahead had no room left to count with, and asked for all of its 2 m/s², also for a car only 6 mph
+  slower: 1.8 at 64 mph, where the lead planner asked for 0.5 to 0.9 (drive 00000020, 57:51). Now it asks for no more than 0.4 per m/s that the car is slower, so 1.0 there, and from 11 mph slower on nothing
+  changes. The lead planner brakes harder by itself where it has to.
 - **A car that the camera only expects** ahead within 2 s: the easing above counts for it, too. It was 1.5 m/s² at 73 mph for one that never came (39:47).
 - **Another car is no braking** (`radard.py`). When the lead went from one car to another in the next lane, as far away but slower, the difference in speed was taken for braking: at 64 mph ours braked with
   1.1 m/s² for nothing (drive 0000001a, 37:16). Now a car 2 m to the side, or 4 % of the distance if that is more, is another one. Once in 195 minutes.
