@@ -11,8 +11,8 @@ why = "no lines, only wheel tracks, and tires that give a third: does it find th
 
 [[batch]]
 name = "snow-falling"
-sim = 'sweep "open road" "curves 45 mph" "stopped car 35 mph" "stop sign known to the map" look=snowfall grip=5,2.5'
-why = "flakes in the air and snow beside a wet road with lines"
+sim = 'sweep "open road" "curves 45 mph" "stopped car 35 mph" "stop sign known to the map" look=snowfall,snowy grip=5'
+why = "snow beside a wet road with lines, with and without flakes in the air"
 
 [[batch]]
 name = "with-radar"
