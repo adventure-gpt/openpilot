@@ -78,8 +78,9 @@ class Nav:
 
 
 class Case(OpenpilotTestCase):
-  def assist(self, *settings, CP=SONATA) -> LaneChangeAssist:
+  def assist(self, *settings, CP=SONATA, pause=0) -> LaneChangeAssist:
     params = Params()
+    params.put("WhiskersSignalPause", pause, block=True)  # it decides from which speed on there are lane changes
     for name in SETTINGS:
       params.put_bool(name, name in settings, block=True)
     self.nav, self.model = Nav(), model()
@@ -148,13 +149,11 @@ class TestManyLanes(Case):
 class TestSpeed(Case):
   def test_from_10_mph_with_the_pause_at_10(self):
     for pause, least in ((0, 20), (10, 10), (20, 20), (30, 20)):
-      Params().put("WhiskersSignalPause", pause, block=True)
       for mph in (9, 11, 19, 21):
-        a = self.assist()
+        a = self.assist(pause=pause)
         self.run_for(a, 1.0, car(speed=mph * CV.MPH_TO_MS))
         states = self.run_for(a, 1.0, car(LEFT, speed=mph * CV.MPH_TO_MS))
         assert (PENDING in states) == (mph > least), (pause, mph)
-    Params().put("WhiskersSignalPause", 0, block=True)
 
 
 class TestBlinkerOnly(Case):
@@ -210,7 +209,7 @@ class TestBlinkerOnly(Case):
     assert self.run_for(a, 0.5, car(LEFT, torque=1.0))[-1] == CHANGING
 
   def test_off_means_a_nudge(self):
-    a = self.assist("WhiskersAutoLaneChange", "WhiskersRouteLaneChange", "WhiskersTurnSignals")
+    a = self.assist("WhiskersRouteLaneChange", "WhiskersTurnSignals")
     self.run_for(a, 2.0, car())
     assert self.run_for(a, 30.0, car(LEFT)) == [PENDING] and not self.message(a).armed
 
@@ -364,7 +363,7 @@ class TestForTheRoute(Case):
     for nav in (Nav(), Nav("off ramp", "slight right", 3000.0), Nav("off ramp", "slight right", 100.0),  # too early, too late
                 Nav("continue", "straight", 900.0), Nav("arrive", "right", 900.0), Nav("fork", "slight right", 900.0),
                 Nav("off ramp", "slight right", 900.0, guides=[(900.0, lanes)])):  # already in a lane that works
-      a = self.assist("WhiskersAutoLaneChange", "WhiskersRouteLaneChange")
+      a = self.assist("WhiskersRouteLaneChange")
       self.nav = nav
       self.run_for(a, 3.0, car())
       assert str(self.message(a).routeRequest) == NONE, nav.data
@@ -593,10 +592,10 @@ class TestInvariants(Case):
       upstream.update(carstate, active, prob)
       assert (a.lane_change_state, a.lane_change_direction, a.desire) == (upstream.lane_change_state, upstream.lane_change_direction, upstream.desire)
 
-  def test_what_never_happens(self):
-    starts = assisted = 0
+  def never(self, pause: int, least: float) -> int:
+    starts = assisted = slow = 0
     for seed, CP in enumerate((SONATA, CAN_SIGNAL, SONATA_NO_SENSORS, CIVIC)):
-      a = self.assist(*SETTINGS, CP=CP)
+      a = self.assist(*SETTINGS, CP=CP, pause=pause)
       signal, meant, spent = NONE, False, NONE
       for carstate, active, prob, view, nav in self.sequence(random.Random(seed), 100000):
         lamps = (carstate.leftBlinker, carstate.rightBlinker)
@@ -614,7 +613,8 @@ class TestInvariants(Case):
           continue
         starts += 1
         side = a.change_side
-        assert active and carstate.vEgo >= LANE_CHANGE_SPEED_MIN
+        slow += carstate.vEgo < LANE_CHANGE_SPEED_MIN
+        assert active and carstate.vEgo >= least
         assert (carstate.leftBlinker, carstate.rightBlinker) == (side == LEFT, side == RIGHT), "only with the car's signal on"
         assert not (carstate.leftBlindspot if side == LEFT else carstate.rightBlindspot)
         nudged = carstate.steeringPressed and (carstate.steeringTorque > 0) == (side == LEFT)
@@ -632,6 +632,14 @@ class TestInvariants(Case):
         else:
           assert nudged
     assert starts > 100 and assisted > 30, (starts, assisted)
+    return slow
+
+  def test_what_never_happens(self):
+    assert self.never(0, LANE_CHANGE_SPEED_MIN) == 0
+
+  def test_what_never_happens_from_10_mph(self):
+    """As it comes: the same rules, and only the least speed is another."""
+    assert self.never(10, 10 * CV.MPH_TO_MS) > 0
 
 
 class TestLaneView(unittest.TestCase):

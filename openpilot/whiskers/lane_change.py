@@ -1,6 +1,6 @@
 """Lane changes without a nudge, lane changes for the route, and turn signals for the route (WhiskersPilot).
 
-Three settings. With all of them off, lane changes are exactly upstream's.
+Three settings. With all of them off, and Pause Steering on Signal not at 10 mph, lane changes are exactly upstream's.
 
 * WhiskersAutoLaneChange: the turn signal alone starts a lane change; upstream also wants a nudge of the steering wheel.
 * WhiskersRouteLaneChange: when the route needs another lane, WhiskersPilot asks for the turn signal. The nudge then confirms it, as the operator wants it

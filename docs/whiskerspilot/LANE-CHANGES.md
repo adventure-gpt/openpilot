@@ -1,7 +1,7 @@
 # Lane changes and turn signals
 
 Three settings in Settings, Whiskers, Driving. **Lane Changes for Your Route** is on since 2026-12-30, the other two are off until you turn them on. With all of them off,
-lane changes work exactly as in upstream openpilot: signal, then nudge the wheel.
+lane changes work exactly as in upstream openpilot: signal, then nudge the wheel. Only the least speed is 10 mph instead of 20 while Pause Steering on Signal is at 10, as it comes.
 
 | Setting | What it does |
 |---|---|
@@ -106,4 +106,4 @@ driver, so take them for a start.
 It stays that way until the signal goes out, also behind the corner. A lane change that is under way goes on. The code is `signal_at_stop.py`.
 
 **From 10 mph.** Pause Steering on Signal has a 10 mph choice. With it a signal below 10 mph means that you steer, and from 10 mph on it is for a lane change, with your nudge as always.
-With every other choice, and with Off, lane changes begin at 20 mph, as in openpilot. How well the driving model changes lanes between 10 and 20 mph isn't known: nobody has tried it.
+It is the default since 2026-12-30. With every other choice, and with Off, lane changes begin at 20 mph, as in openpilot. How well the driving model changes lanes between 10 and 20 mph isn't known: nobody has tried it.
