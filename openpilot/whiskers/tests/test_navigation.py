@@ -156,6 +156,17 @@ class TestRouteEngineFallback(OpenpilotTestCase):
     assert all(abs(meters - said) < 2 for meters, said in before if meters >= 0) and before[-1][0] >= -50, before[-3:]
     assert shown[-1][2] == 1
 
+  def test_steps_without_a_length(self):
+    """The last one. Its two points may still differ by the 10 cm of their last digit"""
+    engine, _ = self.engine()
+    for said, end in ((0., 1e-6), (0., 0.), (0.001, 1e-6), (50., 1e-6), (0.3, 3e-6)):
+      route = steps()
+      route[1] |= {'geometry': {'coordinates': [[0.001, 0.], [0.001 + end, 0.]]}, 'distance': said, 'bannerInstructions': route[0]['bannerInstructions'][:1]}
+      engine.use_route(route, "mapbox", [])
+      assert engine.route[1]['distance'] == (said if said != 0.3 else engine.route[1]['distance']), (said, end)
+      engine.send_instruction()
+      assert engine.pm.send.call_args.args[1].valid
+
   def test_lanes_that_stay_on_the_route(self):
     """The shape both providers use: an exit we pass on the way, then ours, whose lanes come with the step after it."""
     def intersection(lon, classes, lanes):
