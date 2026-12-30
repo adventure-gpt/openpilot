@@ -76,8 +76,8 @@ from above (`stop_line.py`, no network) moves a known stop nearer, or up to 10 m
   driven, so this says when it would brake and not how the stop goes on.
 - Known to come late: a sign behind leaves in a bend (drive 0e, 16:11), believed 16 m before it. Its first look, half covered, is taken for another sign.
 - A sign that isn't on the map counts only once it is 18 pixels high, 110 m away, so that this can be told.
-- The driving model goes first. If it loses pictures or takes more than 42 of its 50 ms, or a piece of the network takes more than 40 ms, the network looks
-  half as often, then not at all for that drive.
+- The driving model goes first. If it loses pictures or takes more than 42 of its 50 ms, or a look takes more than 160 ms, the network looks
+  half as often, then not at all for that drive. Then the screen says "Camera Stopped Looking for Signs", once.
 
 ## How it was checked
 
@@ -188,7 +188,10 @@ and [comma10k](https://github.com/commaai/comma10k) (MIT, from GitHub), and from
 
 - [ ] **Time.** Measured on the parked 3X on 2026-12-29 with `model_timing.py`: a piece takes 17 ms, the slowest 28. The driving model beside it takes 32.5 ms
       instead of 32.1, 34.2 at most. By the first rule, a piece no longer than what is free, the camera part would have turned itself off within
-      seconds. Not measured while driving, with the cameras and the recording at work. So look at it after the first drives: `whiskersRoadSigns.slowestPart` and `modelV2.frameDropPerc`.
+      seconds. **In the car on 2026-12-30** the first piece took 55 ms, and by the limit of 40 ms for a piece the camera part was off after 15 s, on both
+      drives of that morning. The driving model hardly noticed: 34.1 instead of 33.6 ms, no picture lost. Now the whole look counts, 109 ms then, 160 at most.
+      That was 8 s in a parked car. While driving, warm and with the map on the screen, it isn't measured: after the next drive, look at
+      `whiskersRoadSigns.executionTime`, `modelV2.modelExecutionTime` and `modelV2.frameDropPerc`.
 - [ ] **Looking only, for at least five drives**, with Look for Signs and Lights on and Stop for Signs off. Every sign and light the car passes is
       a test, in sun, at night and in rain. Then judge those drives as above.
 - [ ] Then **On Map**, below 30 mph, with nobody behind, foot over the brake: does it begin early enough, and stand at the line? Lights above all: where
