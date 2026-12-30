@@ -19,7 +19,7 @@ from openpilot.tools.whiskers.lead_scenarios import MPH, Camera, Messages, Scena
 from openpilot.tools.whiskers.sonata_car import FactoryCameraList
 from openpilot.whiskers import second_witness
 from openpilot.whiskers.hard_brake import CONFIRM_FRAMES, HardBrake
-from openpilot.whiskers.second_witness import FRAMES, HARD_BRAKE_PROB, HINT, OLD_ENOUGH, witnessed
+from openpilot.whiskers.second_witness import FRAMES, HARD_BRAKE_PROB, HINT, OLD_ENOUGH, STANDS_FRAMES, witnessed
 
 V = 20.0
 Point = tuple[float, float, float]  # distance, side (left positive), speed over ground
@@ -190,6 +190,60 @@ class TestStays(unittest.TestCase):
     self.assertFalse(lead.radar)
 
 
+class TestStands(unittest.TestCase):
+  """The end of a queue at 65 mph: the car stands, and the model takes it for one that drives"""
+  V = 29.0
+
+  def approach(self, share: float = 0.8, says: float = 20.0, on: bool = True, frames: int = 30, renumber: int = 99, side: float = 0.0, first: float = 125.0):
+    """share: how much of our speed the model's distance shrinks with. says: the speed it gives the car. The object stands, straight ahead"""
+    drive, self.radar_since = Drive(on), None
+    for i in range(frames):
+      went = self.V * DT_MDL * i
+      lead = drive.step(0.9, (first - share * went, 0.0, says), {2 if i >= renumber else 1: (first - went, side, 0.0)}, v=self.V)
+      if lead.radar and self.radar_since is None:
+        self.radar_since = i
+    return lead
+
+  def test_a_car_that_stands(self):
+    lead = self.approach()
+    self.assertTrue(lead.radar)
+    self.assertAlmostEqual(lead.vLead, 0.0, places=3)
+    self.assertGreater(lead.modelProb, 0.8)  # so HardBrake counts on it
+    self.assertLessEqual(self.radar_since, STANDS_FRAMES + 1)
+    self.assertFalse(self.approach(on=False).radar)  # radard alone keeps to the model's 45 mph
+
+  def test_stays_through_a_new_number(self):
+    self.assertTrue(self.approach(renumber=20).radar)
+
+  def test_only_a_sign_behind_the_car(self):
+    """The radar has the car itself late. Then the model says how far it is"""
+    drive = Drive()
+    for i in range(30):
+      went = self.V * DT_MDL * i
+      lead = drive.step(0.9, (112.0 - 0.8 * went, 0.0, 20.0), {1: (128.0 - went, 0.0, 0.0)}, v=self.V)
+    self.assertTrue(lead.radar)
+    self.assertAlmostEqual(lead.vLead, 0.0, places=3)
+    self.assertAlmostEqual(lead.dRel, min(112.0 - 0.8 * went, 128.0 - went), places=1)
+
+  def test_a_bridge_over_a_car_that_drives(self):
+    for name, how in (("the model's distance hardly shrinks", {"share": 0.3}), ("the model sees it as fast as us", {"says": 27.0}),
+                      ("beside the path", {"side": 2.0})):
+      with self.subTest(name):
+        self.approach(**how)
+        self.assertIsNone(self.radar_since)
+
+  def test_not_before_it_is_sure(self):
+    self.approach(frames=STANDS_FRAMES)
+    self.assertIsNone(self.radar_since)
+
+  def test_the_model_changes_to_another_car(self):
+    drive = Drive()
+    for i in range(30):
+      went = self.V * DT_MDL * i
+      lead = drive.step(0.9, (125.0 - 0.8 * went, 0.0, 20.0) if i < 25 else (60.0, 0.0, 28.0), {1: (125.0 - went, 0.0, 0.0)}, v=self.V)
+    self.assertFalse(lead.radar)
+
+
 class TestHardBrake(unittest.TestCase):
   CP = sonata(strong=True)
 
@@ -232,9 +286,24 @@ class TestHardBrake(unittest.TestCase):
 
       self.assertLess(ask(0.98, near, {1: near}, 30), ACCEL_MIN)
       self.assertEqual(ask(prob, unsure, {1: near}, 30) is not None, goes_on, (on, prob))
-      # another object, or the same one after a moment without it, is new braking, and that needs the model again
-      self.assertIsNone(ask(prob, unsure, {2: near}, 30), (on, prob))
+      # another object, or the same one after a while without it, is new braking, and that needs the model again
+      self.assertIsNone(ask(prob, unsure, {2: (25.0, 0.0, 0.0)}, 30), (on, prob))
       self.assertIsNone(ask(prob, unsure, {1: near}, 30), (on, prob))
+
+  def test_goes_on_through_a_gap(self):
+    """One frame in which the radar missed the car, renumbered it, or the camera was unsure ended the braking 5 m behind the car"""
+    unsure: Point = (38.0, 0.0, 0.0)
+    near: Point = (30.0, 0.0, 0.0)
+    cases = (({}, 0.6, 3, True), ({}, 0.6, 12, False), ({2: near}, 0.6, 12, True), ({1: near}, 0.3, 3, True), ({1: near}, 0.3, 12, False),
+             ({2: (36.0, 0.0, 0.0)}, 0.6, 3, True))
+    for gap, prob, frames, goes_on in cases:
+      drive, law, out = Drive(), HardBrake(self.CP, -6.0), []
+      after = {2: near} if gap == {2: near} else {1: near}
+      for p, model, points in [(0.98, near, {1: near})] * 30 + [(prob, unsure, gap)] * frames + [(0.6, unsure, after)] * 20:
+        drive.step(p, model, points)
+        out.append(law.update(V, 0.0, drive.sm["radarState"], witnessed(drive.sm)) is not None)
+      self.assertTrue(out[29])
+      self.assertEqual(all(out[29:]), goes_on, (gap, prob, frames, out[29:]))
 
   def test_frames(self):
     """The setting takes away none of HardBrake's own checks"""

@@ -9,6 +9,7 @@ from openpilot.common.swaglog import cloudlog
 # WARNING: imports outside of constants will not trigger a rebuild
 from openpilot.selfdrive.modeld.constants import index_function, ModelConstants
 from openpilot.selfdrive.controls.radard import _LEAD_ACCEL_TAU
+from openpilot.whiskers.lead_braking import NOTHING
 
 if __name__ == '__main__':  # generating code
   from acados.acados_template import AcadosModel, AcadosOcp, AcadosOcpSolver
@@ -288,12 +289,12 @@ class LongitudinalMpc:
     x_lead_traj = x_lead + np.cumsum(T_DIFFS * v_lead_traj)
     return np.column_stack((x_lead_traj, v_lead_traj))
 
-  def process_lead(self, model_lead, radar_lead):
+  def process_lead(self, model_lead, radar_lead, seen=NOTHING):
     v_ego = self.x0[1]
     if radar_lead is not None and radar_lead.present:
-      x_lead = radar_lead.dRel
-      v_lead = radar_lead.vLead
-      a_lead = radar_lead.aLeadK
+      x_lead = radar_lead.dRel - seen.nearer  # WhiskersPilot: lead_braking.py
+      v_lead = radar_lead.vLead - seen.slower
+      a_lead = min(radar_lead.aLeadK, -seen.braking) if seen.braking > 0.0 else radar_lead.aLeadK
       a_lead_tau = radar_lead.aLeadTau
       model_prob = radar_lead.modelProb
     else:
@@ -333,10 +334,10 @@ class LongitudinalMpc:
 
     return radar_xv
 
-  def update(self, modelV2, radarstate, personality=log.LongitudinalPersonality.standard, long_follow=False, room=0.0):
+  def update(self, modelV2, radarstate, personality=log.LongitudinalPersonality.standard, long_follow=False, room=0.0, seen=NOTHING):
     t_follow = get_T_FOLLOW(personality, long_follow) + room  # WhiskersPilot: room, More Room Behind Cars
 
-    lead_xv_0 = self.process_lead(modelV2.leadsV3[0] if modelV2 is not None else None, radarstate.leadOne)
+    lead_xv_0 = self.process_lead(modelV2.leadsV3[0] if modelV2 is not None else None, radarstate.leadOne, seen)
     lead_xv_1 = self.process_lead(modelV2.leadsV3[1] if modelV2 is not None else None, radarstate.leadTwo)
 
     # To estimate a safe distance from a moving lead, we calculate how much stopping

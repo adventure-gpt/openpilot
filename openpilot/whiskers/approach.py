@@ -24,6 +24,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.whiskers import driving_mode, features
+from openpilot.whiskers.lead_braking import NOTHING, Seen, SourcesBraking
 from openpilot.whiskers.seen_lights import SeenLights
 
 T = np.array(ModelConstants.T_IDXS)
@@ -109,6 +110,16 @@ BARE_BEND = 40.0         # m of radius
 BARE_BEND_SOON = 15.0    # m, it begins at most this far behind the place
 BARE_BEND_EASY = 0.5     # m/s^2 on the way to it
 BARE_BEND_PLANNED = 0.5  # m/s, instead of STOP_PLANNED_BARE there when the car is slower than GIVE_UP_SPEED: rolling through a corner isn't stopping
+# Behind a car that drives on, the slowest place of the plan can be the car's own: it has just begun to roll, or braked a little too much. That was taken for a
+# line, and in a jam the car stood until the driver pressed the gas (simulated). So no stop begins within PULLS_OFF, nor does the car hold there, while...
+PULLS_OFF = 1.0          # m
+PULLS_BEHIND = 25.0      # m, ...the car ahead is this close,...
+PULLS_AFTER = 3.0        # s, ...has been the same one for this long, unlike those that cross the road,...
+PULLS_JUMP = 2.0         # m from one frame to the next: another car
+PULLS_LEAD = 1.0         # m/s, ...and drives. Without all of that the car would have set off by itself where the driver engages again at a crossing (0e 4:25).
+PULLS_WITH = 0.3         # m/s^2 that the model has to ask for before it sets off then. There it asked for 0.15
+PULLS_FOR = 4.0          # s that this holds once it has set off: the brakes need 1 s to let go, and the distance to the car ahead can jump meanwhile...
+PULLS_STILL = 0.1        # m/s^2, ...while the model asks for this much and the map has no line within PULLS_BEHIND
 GIVE_UP_SPEED = 3.0      # m/s, faster than this a stop is called off when the model wants to go...
 GIVE_UP_FRAMES = 10      # ...for this long, as when a light turns green
 GO_PLANNED = 5.0         # m/s, the slowest point of a plan that goes
@@ -375,6 +386,9 @@ class Approach:
     self.doubted = self.questioned = 0.0  # s that a slowdown, or a braking of the model, without a reason on the map has lasted
     self.push = self.feels = 0.0       # feels: the model's request over the last second
     self.lead_left = 0.0               # s that a standing car ahead still counts
+    self.led_for = 0.0                 # s that the car ahead has been the same one...
+    self.led_at = math.inf             # ...and m to it in the last frame
+    self.pulling = 0.0                 # s left of setting off behind it
     self.out: float | None = None      # what cap() asks for, also while it eases off
     self.reason = "nothing"
     self.curve_speed = 0.0
@@ -642,6 +656,13 @@ class Approach:
       return self.stop_at + SIGN_STEADY * off
     return self.stop_at + (max(SIGN_STEADY * off, -SIGN_NEARER) if self.stop_at < SIGN_CLOSE else SIGN_FOLLOW * off)
 
+  def _behind_one_that_drives(self, w: World) -> bool:
+    """Whether the car ahead drives on, and the map has no line between it and us"""
+    if not w.leads or self.led_for < PULLS_AFTER:
+      return False
+    distance, speed = w.leads[0]
+    return distance < PULLS_BEHIND and speed > PULLS_LEAD and not any(line.distance < distance for line in self._ahead(w))
+
   def _stop(self, w: World, planned: float) -> float:
     """A stop that the model plans, or the map knows, made complete: once it is settled, the car stands before it goes on."""
     if self.holding:
@@ -649,6 +670,10 @@ class Approach:
     planned_speeds = np.maximum(w.speeds, 0.0)
     slowest = float(planned_speeds.min())
     where = float(w.x[int(planned_speeds.argmin())])
+    if w.leads and planned < -HARDEST:
+      # no stop at a line takes this much: the plan slows down for the car ahead. With 10 mph at the slowest that looked like a line, and behind highway
+      # traffic that had braked hard and rolled on the car came to a stop
+      self.marks.clear()
     marked = self._marked(w, slowest, where)
     near = [speed for distance, speed in w.leads if distance < max(where, 0.0) + LEAD_NEAR_STOP]  # that is the other car's stop, not ours
     settled = self.stop_at is not None and (self.by_sign or self.unmapped)
@@ -662,6 +687,10 @@ class Approach:
     else:
       self.lead_left = max(self.lead_left - self.dt, 0.0)
     behind = bool(near) or (self.lead_left > 0.0 and w.v < 2.0)
+    drives = self._behind_one_that_drives(w)
+    goes_on = planned > PULLS_STILL and not any(line.distance < PULLS_BEHIND for line in self._ahead(w))
+    self.pulling = PULLS_FOR if drives and planned > PULLS_WITH and w.v < 2.0 else max(self.pulling - self.dt, 0.0) if goes_on else 0.0
+    follows = self.stop_at is None and where < PULLS_OFF and (drives or self.pulling > 0.0)
 
     if behind or self.past_line > 0.0:
       self.stop_at, self.stop_seen, self.roll_seen, self.by_sign, self.unmapped, self.fixed = None, 0, 0, False, False, False
@@ -676,6 +705,7 @@ class Approach:
       low = STOP_PLANNED_MAP if "stopSign" in backed else LIGHT_PLANNED if "signal" in backed and not w.busy else \
             least if bare and not rolls else STOP_PLANNED
       stops = slowest < min(low, STOP_SLOWER * w.v) and (where < BACKED_WITHIN if backed else where < STOP_WITHIN and w.v < STOP_ENTRY)
+      stops = stops and not follows
       self.stop_seen, self.roll_seen = (self.stop_seen + 1, self.roll_seen + rolls) if stops else (0, 0)
       # the model sees the line itself, the map only knows about where it is: near it, and if the model stands there, the model's place counts
       stands = self.stop_seen - self.roll_seen >= STOP_FRAMES
@@ -714,14 +744,14 @@ class Approach:
         self.marks.clear()
 
     # standing in the first row counts as well, however it came to that, such as moving up after the car ahead has gone
-    self.stood = self.stood + self.dt if w.v < STANDING and not behind and planned < 0.1 else 0.0
+    self.stood = self.stood + self.dt if w.v < STANDING and not behind and not follows and planned < 0.1 else 0.0
     if w.v < STANDING and self.moved and not behind and self.past_line <= 0.0 and (self.stop_at is not None or self.stood >= STOOD):
       self.holding = True
     if self.holding:
       return LAST_METERS
     if self.stop_at is None:
       self.firmly = False
-      return 0.0
+      return LAST_METERS if follows and self.pulling <= 0.0 and not behind and w.v < STANDING and 0.0 < planned <= PULLS_WITH else 0.0
     at_sign = self.unmapped or self._at_sign(w, self.stop_at)
     before = SIGN_LAG * w.v if self.by_sign else min(SIGN_BEFORE, SIGN_BEFORE_SHARE * self.stop_at) if at_sign else 0.0
     before = max(before, SIGN_LAG * w.v, float(np.interp(self.stop_at, *SIGN_PAST))) if self.unmapped else before
@@ -752,6 +782,9 @@ class Approach:
   def _cap(self, w: World, planned: float) -> float:
     self.moved = self.moved or w.v > 1.0
     self._drive_on(w.v)
+    ahead = w.leads[0][0] if w.leads else math.inf
+    self.led_for = self.led_for + self.dt if w.leads and abs(ahead - self.led_at) < PULLS_JUMP else 0.0
+    self.led_at = ahead
     if planned > 0.0:
       planned = self._uncrowded(w, planned)
       if self.go_gently > 0.0 and w.v < GO_GENTLY_BELOW:
@@ -877,6 +910,7 @@ class PlannerApproach:
     self.driven = 0.0                 # m since the map's last message
     self.map: tuple[tuple[Line, ...], tuple[Bend, ...], float, float] = NO_MAP
     self.lights = SeenLights()
+    self.braking = SourcesBraking(dt)
     self.slippery_for = 0.0           # s that are left of driving as on a slippery road
 
   @property
@@ -887,6 +921,16 @@ class PlannerApproach:
   def lead_room(self) -> float:
     """s more for the lead planner"""
     return LEAD_ROOM if self.rule is not None and self.settings.lead else 0.0
+
+  def lead_braking(self, sm) -> Seen:
+    """How the car ahead brakes by its speed, for the lead planner, which only knows what the camera reports"""
+    if self.rule is None or not self.settings.lead:
+      return NOTHING
+    try:
+      return self.braking.update(sm['radarState'].leadOne, sm['modelV2'], sm['carState'].vEgo)
+    except Exception:
+      self._failed()
+      return NOTHING
 
   @property
   def hold(self) -> bool:
