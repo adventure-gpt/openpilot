@@ -38,6 +38,7 @@ MARGIN = 36
 FOOTER_HEIGHT = 176
 LARGE_FOOTER_HEIGHT = 196  # with larger text
 NOTE_HEIGHT = 62
+IDLE_LINE = 50  # the second line below "Off the route"
 ICON_SIZE = 130
 MAX_EXTRAPOLATION = 1.5  # seconds past the last fix the marker keeps moving
 SNAP_DISTANCE = 30.0  # meters from the route within which the marker sits on it, as in the model's map
@@ -185,7 +186,7 @@ class NavigationPanel(Widget):
   def _banner_height(self, rect) -> int:
     big = large_text.on()
     if not self.routing:
-      return 220 if big else 190
+      return (220 if big else 190) + (IDLE_LINE if len(self._idle_lines(rect.width - 2 * MARGIN)) > 1 else 0)
     return (310 if big else 250) + (84 if len(ui_state.sm['navInstruction'].lanes) else 0) + (NOTE_HEIGHT if self._note() else 0)
 
   @staticmethod
@@ -249,9 +250,14 @@ class NavigationPanel(Widget):
     rl.draw_rectangle_rec(rect, BANNER if self.routing else BANNER_IDLE)
     big = large_text.on()
     if not self.routing:
-      title, detail = self._idle_text()
-      _label(rl.Rectangle(rect.x + MARGIN, rect.y + 30, rect.width - 2 * MARGIN, 80 if big else 70), title, 58, WHITE, FontWeight.BOLD)
-      _label(rl.Rectangle(rect.x + MARGIN, rect.y + (128 if big else 106), rect.width - 2 * MARGIN, 60 if big else 50), detail, 40, SOFT)
+      width, top = rect.width - 2 * MARGIN, rect.y + (128 if big else 106)
+      _label(rl.Rectangle(rect.x + MARGIN, rect.y + 30, width, 80 if big else 70), self._idle_text()[0], 58, WHITE, FontWeight.BOLD)
+      lines = self._idle_lines(width)
+      for i, line in enumerate(lines):
+        if len(lines) > 1:  # both in the same size
+          gui_label(rl.Rectangle(rect.x + MARGIN, top + i * IDLE_LINE, width, IDLE_LINE), line, 40, SOFT)
+        else:
+          _label(rl.Rectangle(rect.x + MARGIN, top, width, 60 if big else 50), line, 40, SOFT)
       return
     draw_maneuver(rl.Rectangle(rect.x + MARGIN, rect.y + 42, ICON_SIZE, ICON_SIZE), ni.maneuverType, ni.maneuverModifier, WHITE)
     x = rect.x + MARGIN + ICON_SIZE + 30
@@ -276,6 +282,12 @@ class NavigationPanel(Widget):
       y = rect.y + rect.height - NOTE_HEIGHT - 10
       rl.draw_circle_v(rl.Vector2(x + 10, y + NOTE_HEIGHT / 2), 10, AMBER)
       _label(rl.Rectangle(x + 36, y, width - 36, NOTE_HEIGHT), display_text(note), 42, AMBER, FontWeight.SEMI_BOLD)
+
+  def _idle_lines(self, width: float) -> list[str]:
+    """What the banner says below its title, in one line or two. Only what is longer still is cut off."""
+    detail = self._idle_text()[1]
+    lines = wrap_text(gui_app.font(FontWeight.NORMAL), detail, 40, int(width) - 2) if detail else []
+    return lines if len(lines) < 3 else [lines[0], ' '.join(lines[1:])]
 
   def _idle_text(self) -> tuple[str, str]:
     status = ui_state.nav_status

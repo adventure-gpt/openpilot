@@ -495,6 +495,22 @@ class TestPage(unittest.TestCase):
     self.pull_away()
     assert self.map() and said() == 1
 
+  def test_the_banner_says_all_of_it(self):
+    """"The old one stays on th...": on 2026-12-30 that was in the car, and the most important words were cut off."""
+    self.switch_on()
+    self.pull_away()
+    panel = view.navigation
+    font = nav_panel.gui_app.font(nav_panel.FontWeight.NORMAL)
+    states = {"none": None, "lost": {"state": "lost"}, "error": {"state": "error", "errors": ["no routing provider available"]}}
+    for name, status in states.items():
+      with mock.patch.object(ui_state, "nav_status", status), mock.patch.object(ui_state, "nav_destination_set", name != "none"), \
+           mock.patch.object(nav_panel, "latest_gps_source", return_value="gpsLocation"):  # fmt: skip
+        for width in (907, 1080):
+          text, lines = panel._idle_text()[1], panel._idle_lines(width - 2 * nav_panel.MARGIN)
+          self.assertEqual(" ".join(lines), text, name)
+          self.assertLessEqual(max(nav_panel.measure_text_cached(font, line, 40).x for line in lines), width - 2 * nav_panel.MARGIN, name)
+          self.assertLessEqual(len(lines), 2, name)
+
   def test_a_failed_route(self):
     self.switch_on()
     self.tap(view.card._favorites["home"])
