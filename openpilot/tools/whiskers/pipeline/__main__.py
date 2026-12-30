@@ -82,12 +82,15 @@ def with_numpy() -> int | None:
 def update(db, use_3x: bool) -> None:
   from openpilot.tools.whiskers.pipeline import archive, collect, facts, gate, habits, twin
 
-  collect.collect(use_3x=use_3x, jobs=2)
-  print(f"{facts.update(db, collect.SIGNALS)} drives looked at, {habits.learn(db, collect.SIGNALS)} new trips")
-  try:
-    print(f"{twin.learn(collect.SIGNALS)} new drives in the memory of roads")
-  except Exception as e:  # the archive doesn't have to wait for it
-    print(f"the memory of roads: {type(e).__name__}")
+  def look() -> None:
+    print(f"{facts.update(db, collect.SIGNALS)} drives looked at, {habits.learn(db, collect.SIGNALS)} new trips")
+    try:
+      print(f"{twin.learn(collect.SIGNALS)} new drives in the memory of roads")
+    except Exception as e:  # nothing else has to wait for it
+      print(f"the memory of roads: {type(e).__name__}")
+
+  collect.collect(use_3x=False, jobs=2)
+  look()
   try:
     archive.root()
     if gate.gaming():
@@ -96,6 +99,9 @@ def update(db, use_3x: bool) -> None:
       print("archive:", json.dumps(archive.run(minutes=60, db=db)))
   except archive.NotReady as e:
     print(f"archive: {e}")
+  if use_3x:  # last: reading an afternoon's logs there takes most of an hour, and the 3X may not stay on Wi-Fi that long
+    collect.collect(server=False)
+    look()
 
 
 def schedule(on: bool) -> int:
@@ -186,7 +192,7 @@ def main() -> int:
       (["file"], {"nargs": "?", "type": Path}), driver=None, json=False, unlabeled=False, everything=False)
   add("device", "file")
   add("archive", (["action"], {"choices": ["init", "run", "copies", "prune", "keep-all", "make-room", *SERVICE]}),
-      (["folder"], {"nargs": "?", "type": Path}), small=False, really=False, free_gb=200, minutes=0.0)
+      (["folder"], {"nargs": "?", "type": Path}), small=False, really=False, free_gb=200, minutes=0.0, cellular=False)
   add("backlog", json=False)
   add("spots")
   add("dashboard", (["file"], {"nargs": "?", "type": Path, "default": hosts.HOME / "dashboard.html"}))
@@ -349,7 +355,7 @@ def main() -> int:
         if args.action == "init":
           archive.init(args.folder or p.error("archive init FOLDER"), args.small)
         elif args.action == "run":
-          print(json.dumps(archive.run(minutes=args.minutes, db=db), indent=1))
+          print(json.dumps(archive.run(minutes=args.minutes, db=db, paid=args.cellular), indent=1))
           print(archive.health()["text"])
         elif args.action == "copies":
           print(json.dumps(archive.copies(args.minutes, gate.gaming), indent=1))

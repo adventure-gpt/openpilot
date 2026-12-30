@@ -178,6 +178,11 @@ def listing(host: Host) -> dict[str, tuple[int, str]]:
   return {n: x for n, x in found.items() if not any(n.startswith(o) for o in open_minutes)}
 
 
+def cellular(host: Host) -> bool:
+  """Whether the 3X is on its SIM card, or on a phone's hotspot, as openpilot itself sees it. An evening of driving is 50 GB there."""
+  return host.name == "3x" and host.run("cat /data/params/d/NetworkMetered 2>/dev/null || true", timeout=30).strip() == "1"
+
+
 def wanted(there: dict[str, tuple[int, str]], where: Path) -> list[str]:
   """What is missing here: by stage, the newest drives first in each."""
   out = []
@@ -264,13 +269,14 @@ def copy(host: Host, names: list[str], there: dict[str, tuple[int, str]], where:
   return done, wrong
 
 
-def run(only: list[str] | None = None, limit: int = 0, minutes: float = 0, say=print, db=None, limits: Limits = LIMITS) -> dict:
-  """With db, which knows what happened in the drives, the oldest full-size videos make room. Without it nothing is deleted."""
+def run(only: list[str] | None = None, limit: int = 0, minutes: float = 0, say=print, db=None, limits: Limits = LIMITS, paid: bool = False) -> dict:
+  """With db, which knows what happened in the drives, the oldest full-size videos make room. Without it nothing is deleted. paid: also over the 3X's SIM
+  card. Otherwise what is only on the 3X waits for Wi-Fi."""
   with only_one(root()):
-    return _run(only, limit, minutes, say, db, limits)
+    return _run(only, limit, minutes, say, db, limits, paid)
 
 
-def _run(only: list[str] | None, limit: int, minutes: float, say, db, limits: Limits) -> dict:
+def _run(only: list[str] | None, limit: int, minutes: float, say, db, limits: Limits, paid: bool) -> dict:
   where, began = root(), time.monotonic()
   result: dict = {"copied": 0, "files": 0, "wrong": [], "left": 0, "stopped": "", "deleted": 0, "too_old": 0}
   room, asked = Room(where, db, limits, say), False
@@ -287,7 +293,9 @@ def _run(only: list[str] | None, limit: int, minutes: float, say, db, limits: Li
           say(f"which drives are kept isn't known: {e}")
       gone = {n for n in pruned(where) if n.split("/", 1)[0] not in room.kept()}  # one that was kept since may come back
       names = [n for n in wanted(there, where) if (not only or n.split("/")[0] in only) and n not in gone]
-      left = len(names)
+      left, bytes_left = len(names), sum(there[n][0] for n in names)
+      if host.name == "3x":
+        room.note["waits"] = 0
       for batch in batches(names, there, BATCH[host.name]):
         size, sort = sum(there[n][0] for n in batch), together(batch[0])[0]
         if minutes and time.monotonic() - began > minutes * 60:
@@ -296,11 +304,15 @@ def _run(only: list[str] | None, limit: int, minutes: float, say, db, limits: Li
         if limit and result["copied"] + size > limit:
           result["stopped"] = "as much as was asked for"
           break
+        if not paid and cellular(host):  # asked again for each: the car may drive off, and with it goes the Wi-Fi
+          result["stopped"], room.note["waits"] = "the 3X is on cellular, this waits for Wi-Fi", bytes_left
+          say(f"{host.name}: {bytes_left / GB:.1f} GB wait for Wi-Fi")
+          break
         fits = room.make(size, sort, batch[0].split("/")[0])
         if fits == "older":  # than everything that could go for it
           room.forget(batch)
           result["too_old"] += len(batch)
-          left -= len(batch)
+          left, bytes_left = left - len(batch), bytes_left - size
           continue
         if not fits:
           result["stopped"] = "the archive's disk is full"
@@ -310,7 +322,7 @@ def _run(only: list[str] | None, limit: int, minutes: float, say, db, limits: Li
         result["copied"] += done
         result["files"] += len(batch) - len(wrong)
         result["wrong"] += wrong
-        left -= len(batch)
+        left, bytes_left = left - len(batch), bytes_left - size
         say(f"{host.name}: {done / GB:.2f} GB, {left} files left")
       result["left"] += left
     except (Unreachable, RuntimeError) as e:
@@ -613,6 +625,8 @@ def health(where: Path | None = None, up: float = DAY) -> dict:
   text, problem = [f"{disk.free / GB:,.0f} of {disk.total / GB:,.0f} GB free."], True
   if others >= 50 * GB:
     text.append(f"Other files take {others / GB:,.0f} GB.")
+  if isinstance(waits := note.get("waits"), int | float) and waits >= GB / 10:
+    text.append(f"{waits / GB:,.1f} GB of full-size recordings are only on the 3X. They are copied when it is on Wi-Fi. A full 3X deletes its oldest.")
   hours = max(0, disk.free - FLOOR) / DRIVING / 60
   if note.get("full") == "logs":
     text.append("It is full. Nothing is saved anymore, not even logs.")

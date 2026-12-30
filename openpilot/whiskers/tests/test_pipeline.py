@@ -1,5 +1,6 @@
 """tools/whiskers/pipeline, without a device or a server. All drives here are made up, in the middle of the Atlantic."""
 
+import contextlib
 import hashlib
 import importlib.util
 import io
@@ -21,8 +22,9 @@ from unittest import mock
 import numpy as np
 
 from openpilot.tools.whiskers.cloud import encode
+from openpilot.tools.whiskers.pipeline import __main__ as program
 from openpilot.tools.whiskers.pipeline import agents, archive, archive_service, dashboard, facts, gate, habits, hosts, hunt, improve, signals, store
-from openpilot.tools.whiskers.pipeline import twin, twin_page
+from openpilot.tools.whiskers.pipeline import collect, twin, twin_page
 from openpilot.whiskers import road_memory as rm
 
 HOME, WORK, SHOP = (30.0, -40.0), (30.05, -40.05), (30.02, -39.95)
@@ -431,6 +433,44 @@ class TestArchive(Temporary):
     process = mock.Mock(stdin=io.BytesIO(), stdout=io.BytesIO(out.getvalue()))
     with mock.patch.object(archive.subprocess, "Popen", return_value=process):
       return archive.copy(host, [name], {name: (len(content), name)}, self.where), self.where / name
+
+  def test_what_is_only_on_the_3x_waits_for_wifi(self):
+    """On 2026-12-30 58 GB of a day's drives would have gone over the car's SIM card."""
+    where, way = self.fresh(), []
+    device = mock.Mock(run=lambda command, timeout: way.pop(0) if "NetworkMetered" in command else "")
+    device.name = "3x"
+    there = {f"00000001--abc/files/{m}/fcamera.hevc": (archive.GB, f"{m}") for m in range(3)}
+    copied = []
+
+    def copy(host, batch, there, where):
+      copied.extend(batch)
+      return sum(there[n][0] for n in batch), []
+
+    with (mock.patch.object(archive.hosts, "threex", return_value=device), mock.patch.object(archive, "listing", return_value=there),
+          mock.patch.object(archive, "copy", copy), mock.patch.object(archive.Room, "make", return_value="fits")):  # fmt: skip
+      way[:] = ["1\n"]
+      said = archive.run(say=lambda _: None)
+      self.assertEqual((copied, said["left"], said["stopped"]), ([], 3, "the 3X is on cellular, this waits for Wi-Fi"))
+      self.assertIn("3.0 GB of full-size recordings are only on the 3X", archive.health(where)["text"])
+      way[:] = ["0\n", "1\n"]  # it drives off after the first
+      self.assertEqual((archive.run(say=lambda _: None)["left"], len(copied)), (2, 1))
+      self.assertIn("2.0 GB of full-size recordings are only on the 3X", archive.health(where)["text"])
+      way[:] = ["0", "", "0"]  # an older version says nothing
+      self.assertEqual((archive.run(say=lambda _: None)["left"], len(copied), way), (0, 4, []))
+      self.assertNotIn("only on the 3X", archive.health(where)["text"])
+      self.assertEqual((archive.run(say=lambda _: None, paid=True)["left"], len(copied)), (0, 7))  # somebody asked for it
+
+  def test_the_copy_comes_before_reading_on_the_3x(self):
+    """Reading an afternoon there takes most of an hour, and the Wi-Fi may be gone by then."""
+    did = []
+    with (mock.patch.object(collect, "collect", lambda use_3x=True, jobs=1, server=True: did.append(("read", use_3x, server))),
+          mock.patch.object(facts, "update", return_value=0), mock.patch.object(habits, "learn", return_value=0),
+          mock.patch.object(twin, "learn", return_value=0),
+          mock.patch.object(archive, "root"), mock.patch.object(gate, "gaming", return_value=False),
+          mock.patch.object(archive, "run", lambda **_: did.append("copy") or {}), contextlib.redirect_stdout(io.StringIO())):  # fmt: skip
+      program.update(None, True)
+      program.update(None, False)
+    self.assertEqual(did, [("read", False, True), "copy", ("read", True, False), ("read", False, True), "copy"])
 
   def test_only_what_arrived_whole_counts(self):
     (done, wrong), path = self.copy(b"right", b"right")

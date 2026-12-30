@@ -159,14 +159,14 @@ def threex_free(host: Host) -> str:
   return ""
 
 
-def collect(use_3x: bool = True, jobs: int = 1, minutes_on_3x: int = 0, say=print) -> dict:
+def collect(use_3x: bool = True, jobs: int = 1, minutes_on_3x: int = 0, say=print, server: bool = True) -> dict:
   """Everything that is new, from everywhere that answers. Nothing that fails keeps the rest from being done."""
   result: dict = {"at": time.time(), "hosts": {}}  # noqa: TID251
-  if (server := hosts.oracle()) is not None:
+  if server and (cloud := hosts.oracle()) is not None:
     try:
-      install(server)
-      said = extract(server, jobs=jobs)
-      said["fetched"], said["records"] = fetch(server), records(server)
+      install(cloud)
+      said = extract(cloud, jobs=jobs)
+      said["fetched"], said["records"] = fetch(cloud), records(cloud)
       result["hosts"]["oracle"] = said
       say(f"oracle: {said['made']} minutes read, {said['fetched']} fetched, {len(said['failed'])} unreadable")
     except (Unreachable, RuntimeError, ValueError) as e:
@@ -195,5 +195,5 @@ def collect(use_3x: bool = True, jobs: int = 1, minutes_on_3x: int = 0, say=prin
       result["hosts"]["3x"] = {"error": str(e)}
       say(f"3x: {e}")
   hosts.HOME.mkdir(parents=True, exist_ok=True)
-  (hosts.HOME / "collected.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
+  (hosts.HOME / f"collected{'' if server else '-3x'}.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
   return result

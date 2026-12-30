@@ -59,6 +59,8 @@ After `make-room` the oldest full-size videos make room by themselves, during th
 - **60 GB are for logs and small video only**, about seven weeks of them at 75 minutes a day. When the archive grows into that room, the oldest full-size videos
   are deleted first, until 20 GB more than that are free. Other programs can still fill that room: a disk has no way to keep them out.
 - **Order:** the oldest first. A minute in which something happened (a stop, hard braking, taking over), or of a labeled drive, stays 60 days longer than a plain one.
+- **Only over Wi-Fi:** what is only on the 3X (full-size video and full logs, about 14 GB for an hour of driving) waits while the 3X is on its SIM card or on a phone's
+  hotspot. Health says how much waits. A full 3X deletes its oldest recordings, also those. `pipeline archive run --cellular` copies all the same.
 - **Never deleted:** logs, small video, HD copies, bookmarked minutes, drives that are kept in WhiskersCloud or on the 3X, drives that the pipeline hasn't looked at,
   anything of the last 14 days, and every file that the archive didn't write itself.
 - If it doesn't know which drives are kept, because the server never answered, nothing is deleted.
