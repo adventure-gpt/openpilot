@@ -1,6 +1,7 @@
 """Looks for what would bother the driver before the driver does: `pipeline hunt drives | settings | start | collect | report`.
 
 drives   what the screen and the speaker said in the newest drives, and which of it is a nag: the same thing at every start, or again and again.
+         And how many of the screen's frames came late.
 settings which features have been driven with by now, although Settings still calls them new.
 start    the next simulations of hunt.toml on GitHub, for the version in the car and the next one. At most two runs at once.
 collect  fetches what is finished.
@@ -19,7 +20,7 @@ import tomllib
 from collections import defaultdict
 from pathlib import Path
 
-from openpilot.tools.whiskers.pipeline import hosts
+from openpilot.tools.whiskers.pipeline import archive, hosts
 from openpilot.tools.whiskers.pipeline.archive import read, write
 from openpilot.whiskers import features
 
@@ -47,6 +48,7 @@ ORDINARY = {  # said because the driver did something, or on the screen only
   "laneChange", "personalityChanged", "userBookmark", "preEnableStandstill", "startupMaster", "startup", "calibrationIncomplete",
 }  # fmt: skip
 START = 90.0  # s that count as the start of a drive
+LATE_FRAME = 60.0  # ms. At 20 pictures a second one is 50 ms, a late one 67
 DRIVEN = 25.0  # km with WhiskersPilot driving
 
 
@@ -251,6 +253,29 @@ def settings(db, say=print) -> list[str]:
   return ready
 
 
+def screen(folder: Path, most: int = 6) -> dict | None:
+  """How smooth the 3X's screen was, from a few minutes of a drive in the archive. A frame that needs too long comes 17 ms late, which looks jerky."""
+  import numpy as np
+
+  from openpilot.tools.whiskers.pipeline import signals
+  minutes = {int(p.parent.name): p for p in folder.glob("files/*/rlog*") if p.parent.name.isdigit() and not p.name.endswith((".partial", ".lock"))}
+  numbers = sorted(minutes)[1:] or sorted(minutes)  # the first has the start
+  schema, late, work = signals.load_schema(), {}, []
+  for k in sorted({numbers[i * len(numbers) // most] for i in range(most)}) if numbers else []:
+    try:
+      frames = [(m.uiDebug.frameTimeMillis, m.uiDebug.cpuTimeMillis) for m in schema.Event.read_multiple_bytes(signals.decompress(minutes[k])[0])
+                if m.which() == "uiDebug"]
+    except Exception:  # cut off: the next one
+      continue
+    if len(frames) > 100:
+      late[k] = round(100 * float(np.mean([f[0] > LATE_FRAME for f in frames])), 1)
+      work.append(float(np.median([f[1] for f in frames])))
+  if not late:
+    return None
+  return {"late": round(sum(late.values()) / len(late), 1), "worst": max(late, key=late.__getitem__), "minutes": late,
+          "work": round(sum(work) / len(work), 1)}
+
+
 def drives(db, say=print) -> None:
   HOME.mkdir(parents=True, exist_ok=True)
   known = read(HOME / "seen.json", {}).get("drive", "")
@@ -259,4 +284,16 @@ def drives(db, say=print) -> None:
   say(f"new drives: {', '.join(fresh) or 'none'}")
   for kind, count, times, early in nags(db, known) if fresh else []:
     say(f"  {kind}: {times} times in {count} of them" + (f", {early} at the start" if early else ""))
+  seen = read(HOME / "screen.json", {})
+  try:
+    folders = {name: next(archive.root().glob(f"{name}--*"), None) for name in fresh}
+  except archive.NotReady as e:
+    folders = {}
+    say(f"  the screen wasn't looked at: {e}")
+  for name, folder in folders.items():
+    if folder is not None and (found := screen(folder)):
+      seen[name] = found
+      worst = found["worst"]
+      say(f"  screen in {name}: {found['late']:g} % of the frames late, {found['minutes'][worst]:g} % in minute {worst}, {found['work']:g} ms of work each")
+  write(HOME / "screen.json", seen)
   write(HOME / "seen.json", {"drive": newest})

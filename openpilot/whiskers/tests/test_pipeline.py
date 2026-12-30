@@ -1021,6 +1021,29 @@ class TestHunt(Temporary):
     self.assertIn('worldsim=sweep "x y" speed=1', sum(self.asked, ()))
     hunt.report(self.said.append)
 
+  def test_late_frames_of_the_screen(self):
+    """From recorded minutes. The first one has the start, a log that broke off is left out, and one that is still being copied too."""
+    import zstandard
+    schema = signals.load_schema()
+
+    def minute(number, late, name="rlog.zst", cut=None):
+      events = b""
+      for i in range(200):
+        m = schema.Event.new_message()
+        m.init("uiDebug")
+        m.uiDebug.frameTimeMillis, m.uiDebug.cpuTimeMillis = (67.0, 47.0) if i < late else (50.0, 36.0)
+        events += m.to_bytes()
+      where = self.tmp / "0000001c--aa/files" / str(number)
+      where.mkdir(parents=True, exist_ok=True)
+      (where / name).write_bytes(zstandard.compress(events[:cut]))
+    minute(0, 200)
+    minute(1, 0)
+    minute(2, 40)
+    minute(3, 100, cut=-7)
+    minute(4, 200, name="rlog.zst.partial")
+    self.assertEqual(hunt.screen(self.tmp / "0000001c--aa"), {"late": 10.0, "worst": 2, "minutes": {1: 0.0, 2: 20.0}, "work": 36.0})
+    self.assertIsNone(hunt.screen(self.tmp / "nothing"))
+
   def test_which_versions(self):
     """What is on the 3X, not what its newest drive had. A branch that is already in the car isn't the next version."""
     heads = {"origin/whiskerspilot-release": "b", "origin/whiskerspilot-candidate": "c", "origin/whiskerspilot-morning": "a", "old": "d"}
