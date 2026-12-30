@@ -114,7 +114,11 @@ class SecondWitness:
       return lead
     if self.nearer is not None:
       return track.get_RadarState(0.0)  # the model's certainty is about another car
-    return track.get_RadarState(prob if self.kept is None else lead['modelProb'])
+    state = track.get_RadarState(prob if self.kept is None else lead['modelProb'])
+    if self.stands is not None and track.identifier == self.stands:
+      # it may be a sign behind the car, as long as the radar hasn't seen the car itself. So never further away than the model says
+      state['dRel'] = min(state['dRel'], seen[0])
+    return state
 
   def update(self, v_ego: float, prob: float, seen: tuple[float, float, float], tracks: Iterable[Any], path: Callable[[float], float],
              following: float | None, matched: int | None = None) -> Any | None:
