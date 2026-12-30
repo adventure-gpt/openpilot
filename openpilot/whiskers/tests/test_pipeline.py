@@ -416,6 +416,7 @@ class TestArchive(Temporary):
     names = [f"0000000{d}--abc/files/0/{f}" for d in (1, 2) for f in ("fcamera.hevc", "qcamera.ts", "rlog.zst")]
     there = {n: (4, n) for n in names}
     self.assertEqual([n[7] + n[-4:] for n in archive.wanted(there, self.where)], ["2.zst", "1.zst", "2a.ts", "1a.ts", "2hevc", "1hevc"])
+    self.assertEqual([n[7] + n[-4:] for n in archive.wanted(there, self.where, True)], ["1.zst", "2.zst", "1a.ts", "2a.ts", "1hevc", "2hevc"])  # the 3X
     target = self.where / names[2]
     target.parent.mkdir(parents=True)
     target.write_bytes(b"1234")

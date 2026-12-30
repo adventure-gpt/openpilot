@@ -190,12 +190,12 @@ def cellular(host: Host) -> bool:
   return host.name == "3x" and host.run("cat /data/params/d/NetworkMetered 2>/dev/null || true", timeout=30).strip() == "1"
 
 
-def wanted(there: dict[str, tuple[int, str]], where: Path) -> list[str]:
-  """What is missing here: by stage, the newest drives first in each."""
+def wanted(there: dict[str, tuple[int, str]], where: Path, oldest_first: bool = False) -> list[str]:
+  """What is missing here: by stage, the newest drives first in each. From the 3X the oldest: those it deletes first."""
   out = []
   for stage in STAGES:
     names = [n for n, (size, _) in there.items() if n.rsplit("/", 1)[1] in stage and not ((where / n).is_file() and (where / n).stat().st_size == size)]
-    out += sorted(sorted(names), key=lambda n: n.split("/")[0], reverse=True)
+    out += sorted(sorted(names), key=lambda n: n.split("/")[0], reverse=not oldest_first)
   return out
 
 
@@ -299,7 +299,7 @@ def _run(only: list[str] | None, limit: int, minutes: float, say, db, limits: Li
         except RuntimeError as e:  # then what it said the last time counts
           say(f"which drives are kept isn't known: {e}")
       gone = {n for n in pruned(where) if n.split("/", 1)[0] not in room.kept()}  # one that was kept since may come back
-      names = [n for n in wanted(there, where) if (not only or n.split("/")[0] in only) and n not in gone]
+      names = [n for n in wanted(there, where, host.name == "3x") if (not only or n.split("/")[0] in only) and n not in gone]
       left, bytes_left = len(names), sum(there[n][0] for n in names)
       if host.name == "3x":
         room.note["waits"] = 0
