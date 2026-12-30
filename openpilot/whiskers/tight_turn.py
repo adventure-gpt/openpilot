@@ -38,6 +38,7 @@ STALE_SECONDS = 3.0        # navd sends once a second. Without news for longer, 
 HERE = 15.0                # meters; closer than this a distance says nothing
 
 NOT_TURNING = f"notTurning/{ET.WARNING}"
+PRESS_GAS = f"gasToTurn/{ET.WARNING}"
 LATE_SECONDS = 2.5         # before the turn, the model should have begun to plan it...
 LATE_DISTANCE = 12.0       # ...or this many meters before it
 SURE_SECONDS = 0.3
@@ -129,6 +130,12 @@ class YourTurn:
       self.missing, self.saying, self.chimed = 0.0, False, False
       return None
     signal = signal_side(CS)
+    if engaged and sm.valid['whiskersLaneChange'] and sm['whiskersLaneChange'].turnWaits:
+      self.missing, self.saying = 0.0, False
+      alert = Alert(f"Press the Gas to Turn {'Left' if turn.side < 0 else 'Right'} Once Clear", "", AlertStatus.normal, AlertSize.small, PRIORITY,
+                    VisualAlert.none, AudibleAlert.none, .2)
+      alert.alert_type, alert.event_type = PRESS_GAS, ET.WARNING
+      return alert
     planned = max(planned_share(sm['modelV2'], turn), 0.0) > PLANNED or turn.side * sm['modelV2'].action.desiredCurvature > 0.02
     if not engaged or CS.steeringPressed or CS.standstill or planned or not sm.valid['modelV2'] or signal == -turn.side or turn.start < -HERE:
       self.missing, self.saying = 0.0, False

@@ -14,8 +14,12 @@ What that second one needs, because the model then turns even where it would hav
 through the light once it had been told to turn. So it is told only
 
 * with the driver's own turn signal on, like a lane change: the signal says that the way is clear;
-* where the map is there and has neither a traffic light nor a stop sign at the corner, or the car has already stood at that sign;
-* while its own path doesn't end before the corner.
+* where the map is there and has neither a traffic light nor a stop sign at the corner, and its own path doesn't end before the corner;
+* or once the driver has pressed the gas there. At a stop sign that is after the car has stood, at a light also while it rolls up to a green one. The gas
+  says that the way is clear, which the car can't see, so it then turns however tight it is. The operator, 2026-12-30: "it waits for your gas as
+  confirmation its good to attempt the turn (EVEN IF TIGHT)". If the car has to stand again, as in a queue, it takes the gas again.
+
+The signal can be on all the time: Pause Steering on Signal leaves the steering alone for a turn that WhiskersPilot is going to make.
 
 NextTurn is what plannerd, modeld and selfdrived share: the turn, from navd's messages once a second and the wheels in between.
 """
@@ -94,6 +98,7 @@ TELL_SPEED = 13.5        # m/s; faster, the car isn't going to make it
 SIGNAL_SECONDS = 12.0     # the driver's signal this close to a turn that way is for the turn, and not for a lane change
 SIGNAL_DISTANCE = 200.0  # m
 CLEAR = (30.0, 15.0)     # m before the turn's start and after its end in which a light or a sign belongs to it
+BEGUN_AT = 5.0           # m into the turn, where nobody has to be asked for the gas any more
 STOPS = 2.5              # m/s; a path that is slower than this before the corner is one that stops
 STOOD = 0.3              # m/s
 STOOD_DISTANCE = 25.0    # m before the turn; standing farther away was for something else
@@ -297,14 +302,29 @@ class TurnDesire:
     self.next = NextTurn(DT_MDL)
     self.map_age = math.inf
     self.stood = False
+    self.go = False       # the driver's gas has said that the way is clear
+    self.gas = True       # it was pressed in the last frame
     self.told = NONE
+    self.takes = False    # the driver's signal is for a turn that WhiskersPilot is going to make...
+    self.waits = False    # ...once the gas is pressed
 
-  def _corner_is_free(self, sm, turn: Turn) -> bool:
-    """No light, and no sign that the car hasn't stood at. Without the map nobody knows."""
+  def _corner(self, sm, turn: Turn) -> set[str] | None:
+    """What stands at the corner. None: nobody knows, without the map."""
     if self.map_age > MAP_STALE or not sm.valid['whiskersMapInfo']:
-      return False
-    here = [s for s in sm['whiskersMapInfo'].stops if turn.start - CLEAR[0] < s.distance - sm['carState'].vEgo * self.map_age < turn.end + CLEAR[1]]
-    return all(s.kind != 'signal' for s in here) and (self.stood or not any(s.kind in ('stopSign', 'railroad') for s in here))
+      return None
+    return {str(s.kind) for s in sm['whiskersMapInfo'].stops
+            if turn.start - CLEAR[0] < s.distance - sm['carState'].vEgo * self.map_age < turn.end + CLEAR[1]} & {'signal', 'stopSign', 'railroad'}
+
+  def _listen_for_gas(self, CS, turn: Turn | None, corner: set[str] | None) -> None:
+    pressed, self.gas = CS.gasPressed and not self.gas, CS.gasPressed
+    if turn is None or turn.start > TELL_DISTANCE or turn.end < 0.0:
+      self.go = False
+    elif self.stood and CS.gasPressed:
+      self.go = True
+    elif CS.vEgo < STOOD:
+      self.go = False
+    elif pressed and corner == {'signal'}:
+      self.go = True
 
   def _stops(self, model, turn: Turn) -> bool:
     if len(model.velocity.x) != len(model.position.x) or len(model.position.x) < 2 or model.action.shouldStop:
@@ -318,7 +338,7 @@ class TurnDesire:
     driver. Returns the desire for the next picture, or none."""
     if not self.on:
       return log.Desire.none
-    CS = sm['carState']
+    CS, self.takes, self.waits = sm['carState'], False, False
     v = max(CS.vEgo, 0.0)
     self.map_age = 0.0 if sm.updated['whiskersMapInfo'] else self.map_age + DT_MDL
     turn = self.next.update(sm, v)
@@ -326,13 +346,18 @@ class TurnDesire:
       self.stood = False
     elif v < STOOD:
       self.stood = True
+    corner = self._corner(sm, turn) if turn is not None else set()
+    self._listen_for_gas(CS, turn, corner)
     tell = NONE
     asked = signal_side(CS) if not signal_ours else NONE
     tries = self.tries and sees_route and lat_active
+    if self.tries and sees_route and turn is not None and asked == turn.side and turn.end > 0.0 and self.for_turn(CS):
+      self.takes = True
+      self.waits = (corner == {'signal'} or (self.stood and corner != set())) and not self.go and turn.start > -BEGUN_AT
     if tries and turn is not None and asked == turn.side and turn.end > 0.0 and turn.start < TELL_DISTANCE and v < TELL_SPEED:
       # once it is told, it stays told: the model only hears the beginning. Standing ends it, and pulling away tells it again
       moving = v > 2 * STOOD if self.stood else True
-      if moving and (self.told == turn.side or (model is not None and self._corner_is_free(sm, turn) and not self._stops(model, turn))):
+      if moving and (self.told == turn.side or self.go or (model is not None and corner == set() and not self._stops(model, turn))):
         tell = turn.side
     self.told = tell
     return {NONE: log.Desire.none, LEFT: log.Desire.turnLeft, RIGHT: log.Desire.turnRight}[tell]

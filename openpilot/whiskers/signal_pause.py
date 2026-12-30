@@ -8,7 +8,9 @@ route. It comes back a second after the signal ends. These don't pause anything:
 * hazard lights (both signals);
 * a lane change that is already under way;
 * a signal that WhiskersPilot switched on itself, and one it asked you for to change lanes on the route. It is going to do that change.
-  One it asked for ahead of a turn is not excepted: at the turn you steer;
+  One it asked for ahead of a turn is not excepted: at the turn you steer, unless...
+* ...it is a turn of the route that WhiskersPilot is going to make (WhiskersTryTurns). It keeps the lane up to the sign or the light, waits for your gas
+  there, and turns. So the signal can be on for the others all the time;
 * a stop because nobody answered (attention.py): with nobody there, a signal that was left on must not take the steering away.
 
 Once paused it stays paused until the signal ends, or until the car is clearly faster than the setting, so that it doesn't come and go around
@@ -73,6 +75,8 @@ class SignalPause:
       return self.paused
 
     self.ended = 0.0
+    if self._makes_the_turn(sm):
+      self.ours, self.paused = True, False
     if self.paused:
       self.paused = CS.vEgo < self.speed + SPEED_HYSTERESIS
     else:
@@ -84,6 +88,10 @@ class SignalPause:
   @staticmethod
   def _stopping_alone(sm) -> bool:
     return sm.alive['whiskersAttention'] and sm.valid['whiskersAttention'] and str(sm['whiskersAttention'].state) in ("stopping", "stopped")
+
+  @staticmethod
+  def _makes_the_turn(sm) -> bool:
+    return bool(sm.alive['whiskersLaneChange'] and sm.valid['whiskersLaneChange'] and sm['whiskersLaneChange'].turnOurs)
 
   @staticmethod
   def _asked_for(sm, signal: str) -> bool:

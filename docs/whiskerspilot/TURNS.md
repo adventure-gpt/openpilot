@@ -43,6 +43,15 @@ has some meters too far ahead: there the model's path counts earlier. The new on
 **Telling the model to turn.** Slowing down is enough for some turns, as for the one of the complaint, and not for others. The model has an input for "turn left" and "turn right" that openpilot
 uses for the turn signal below 20 mph, and that was switched off with a map. Try Tight Turns uses it, 40 m before the corner.
 
+**At a sign or a light, your gas is the go-ahead (2026-12-30).** With Try Tight Turns on, signal as early as you like: the signal is for the others. The car keeps its lane, stops as
+before, and says "Press the Gas to Turn Right Once Clear". When you have looked and press the gas, it tries the turn, however tight it is. Details:
+
+- At a stop sign the gas counts once the car has stood. At a light it also counts while the car rolls up to a green one. A foot that has been on the gas all the way says nothing.
+- If the car stands again, as in a queue, it takes the gas again. Rolling along behind another car is no go-ahead.
+- Pause Steering on Signal doesn't pause the steering for such a turn. It did, and so a signal at 20 mph and less canceled the turn that it was meant for.
+- It needs a destination and the driving model for routes, like the rest of Try Tight Turns. **From a stop, with the gas, it has not been tried with the driving model yet**, neither
+  in the simulator nor on the road: the table below is from corners without a sign.
+
 **It makes about half of the turns.** Four recorded turns of the route without a light or a sign, driven again by the real route model from the recorded pictures, with all the car's limits and today's
 steering torque. The driver signals 60 m before. A run ends 5 m beside the driver's own path:
 

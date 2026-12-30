@@ -346,8 +346,9 @@ class DrivingLayout(Widget):
     return text + self._needs_blind_spot_sensors()
 
   def _route_lane_change_description(self) -> str:
-    return tr("When your route needs another lane, WhiskersPilot asks for your turn signal and then changes lanes by itself, one lane at a time. " +
-              "Signal the other way to decline. It moves left for the route only on highways.") + self._needs_blind_spot_sensors()
+    return tr("When your route needs another lane, WhiskersPilot asks for your turn signal. A nudge of the wheel then starts the lane change, " +
+              "one lane at a time. With Lane Change on Turn Signal it needs no nudge. Signal the other way to decline. It asks to move left only on " +
+              "highways.") + self._needs_blind_spot_sensors()
 
   def _turn_signals_description(self) -> str:
     if ui_state.CP is not None and turn_signals_supported(ui_state.CP):

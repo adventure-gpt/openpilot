@@ -187,7 +187,7 @@ count the 0.6 seconds that a fix is already old when it arrives. Without this th
 
 Steering limits, panda safety and your override are the same with either model.
 
-Lane changes for the route are separate from the model and off by default: see [LANE-CHANGES.md](LANE-CHANGES.md).
+Lane changes for the route are separate from the model. They are asked for by default, and your signal and nudge start them: see [LANE-CHANGES.md](LANE-CHANGES.md).
 
 ## Tight turns
 
