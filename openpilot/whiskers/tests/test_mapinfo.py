@@ -549,6 +549,22 @@ class TestRoute(MapTestCase):
       (kind, distance, sure), = self.stops(ahead)
       assert kind == "stopSign" and sure and 120 < distance < 175, ahead
 
+  def test_an_exit_of_the_route(self):
+    """The highway goes on beside it, bends the other way, and the GPS and the lane fit it as well. What was told was the highway's bend, for 9 s"""
+    town = Town()
+    bend = [(-300 * (1 - math.cos(a)), 1000 + 300 * math.sin(a)) for a in np.linspace(0, np.pi / 3, 12)]
+    town.road((0, 0), (0, 600), (0, 1000), *bend[1:], name="Freeway", highway="motorway", oneway="yes", maxspeed="55 mph")
+    right = [(20 + 200 * (1 - math.cos(a)), 1000 + 200 * math.sin(a)) for a in np.linspace(0.1, np.pi / 3, 12)]
+    exit_ = [(0, 600), (4, 700), (8, 800), (12, 900), (20, 1000), *right]
+    town.road(*exit_, highway="motorway_link", oneway="yes")
+    car, route = self.car(town), [(0, 0), *exit_]
+    for north in range(500, 940, 25):  # in the lane, up to 3 m to the left of the exit's line
+      ahead = car.drive(float(np.interp(north, [600, 900, 1000], [0, 9, 17])), north, bearing=2, speed=25.0, route=route)
+      assert ahead.on_route and all(c.heading > 0 for c in ahead.curves) and ahead.curves, (north, ahead.curves)
+    for east, north in ((0, 910), (0, 935), (0, 960)):  # the next driver doesn't take it
+      ahead = car.drive(east, north, speed=25.0, route=route)
+    assert ahead.curves[0].heading < 0, ahead.curves
+
   def test_no_stop_sign_on_a_highway(self):
     """The states' lists have some of a ramp or a side road that ended up on the main lanes"""
     for kind, there in (("motorway", False), ("trunk", False), ("primary", True)):
@@ -593,6 +609,24 @@ class TestCurves(unittest.TestCase):
     points[len(points) // 2] += np.array(at(0.7, 0)) - at(0, 0)
     curves = road_ahead.find_curves(points, distances)
     assert first.radius > 170 and min(c.radius for c in curves) > 130, f"0.7 m don't make it a bend of 100 m: {curves}"
+
+  def test_a_point_that_is_off_on_a_ramp(self):
+    """300 m, a point every 22 m, one of them 1.5 m to the side. It was 118 m, 34 mph, in the middle of a highway interchange"""
+    for off in (-1.5, 1.5):
+      points, distances = self.arc(300, 50, 22)
+      points[len(points) // 2] += np.array(at(off, 0)) - at(0, 0)
+      curves = road_ahead.find_curves(points, distances)
+      assert min(math.sqrt(2.0 * c.radius) for c in curves) > 45 * MPH, f"{off}: {curves}"
+
+  def test_a_bend_that_gets_tighter(self):
+    """The end of a ramp: what lasts counts, not the mean of it all"""
+    wide = [(400 * (1 - math.cos(a)), 200 + 400 * math.sin(a)) for a in np.linspace(0, 0.4, 9)]
+    (east, north), tight = wide[-1], []
+    for a in np.linspace(0.4, 1.4, 9)[1:]:
+      tight.append((east + 80 * (math.cos(0.4) - math.cos(a)), north + 80 * (math.sin(a) - math.sin(0.4))))
+    points = np.array([at(*p) for p in [(0, 0), *wide, *tight]])
+    curves = road_ahead.find_curves(points, md.lengths_along(points))
+    self.assertAlmostEqual(min(c.radius for c in curves), 80, delta=12)
 
   def test_a_short_tight_bend_stays_tight(self):
     for radius in (40, 60):
