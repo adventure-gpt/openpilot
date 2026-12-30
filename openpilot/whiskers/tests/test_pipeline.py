@@ -601,6 +601,11 @@ class Disk(Temporary):
   def used(self) -> int:
     return self.other + self.taken
 
+  def smaller(self, free: int) -> None:
+    """As if the disk had been so much smaller from the start: others have the rest, and somebody accepted that."""
+    self.other += self.free() - free
+    archive.keep_all(False)
+
   def copy(self, _host, names, there, where):
     size = sum(there[n][0] for n in names)
     self.assertLessEqual(self.used() + size, self.TOTAL, "there is no such disk")
@@ -693,7 +698,8 @@ class TestRoom(Disk):
       self.assertEqual(self.run_()["deleted"], 0)
     self.assertLess(self.free(), self.LIMITS.logs)
     self.assertEqual(before - self.here(), set())
-    self.everything_small_is_here()
+    lost = [n for n in self.server if n.endswith((".zst", ".ts", ".json")) and not (self.where / n).is_file()]
+    self.assertEqual(lost, [])  # the logs' room is for these
     with mock.patch.object(archive, "GB", 1000):
       said = archive.health(self.where)
     self.assertTrue(said["problem"])
@@ -732,7 +738,7 @@ class TestRoom(Disk):
 
   def test_only_the_last_two_weeks_are_left(self):
     names = self.fill(10)
-    self.other = self.free() - 40_000  # less than the logs' room
+    self.smaller(40_000)  # less than the logs' room
     self.clock += archive.DAY
     names.append(self.drive(10))
     said = self.run_()
@@ -755,13 +761,13 @@ class TestRoom(Disk):
   def test_nothing_to_copy_and_the_logs_room_is_needed(self):
     self.fill()
     self.clock += 30 * archive.DAY
-    self.other = self.free() - 50_000
+    self.smaller(50_000)
     self.assertEqual(self.run_()["files"], 0)
     self.assertGreaterEqual(self.free(), self.LIMITS.logs)
 
   def test_older_than_all_that_is_there(self):
     names = self.fill()
-    self.other = self.free() - self.LIMITS.logs - 100
+    self.smaller(self.LIMITS.logs + 100)
     self.clock += 20 * archive.DAY
     late = self.drive(1000, started=self.start - 10 * archive.DAY)  # an old drive that came to the server only now
     said = self.run_()
@@ -782,7 +788,7 @@ class TestRoom(Disk):
     self.kept.append(names[0])
     self.run_()
     self.clock += 20 * archive.DAY
-    self.other = self.free() - 50_000
+    self.smaller(50_000)
     names.append(self.drive(60))
     with mock.patch.object(archive, "kept", side_effect=RuntimeError("oracle: grep failed")):
       said = self.run_()
@@ -796,7 +802,7 @@ class TestRoom(Disk):
     wrong, unknown = self.drive(1001, started=1e9), self.drive(1002, known=False)
     self.run_()
     self.clock += 20 * archive.DAY
-    self.other = self.free() - self.LIMITS.logs + 200_000
+    self.smaller(self.LIMITS.logs - 200_000)
     said = self.run_()
     self.assertGreater(said["deleted"], 30)
     self.assertNotIn(f"{names[0]}/files/0/fcamera.hevc", self.here())
@@ -806,7 +812,7 @@ class TestRoom(Disk):
     """The server never answered. What is kept there isn't known, so nothing goes. Afterwards the last answer counts."""
     names = self.fill()
     self.clock += 20 * archive.DAY
-    self.other = self.free() - 50_000
+    self.smaller(50_000)
     with mock.patch.object(archive, "listing", side_effect=hosts.Unreachable("oracle: no answer")):
       before = self.here()
       archive.write(self.where / "room.json", {})
@@ -823,7 +829,7 @@ class TestRoom(Disk):
   def test_turned_off(self):
     self.fill()
     self.clock += 20 * archive.DAY
-    self.other = self.free() - 50_000
+    self.smaller(50_000)
     archive.keep_all(True)
     self.assertEqual(self.run_()["deleted"], 0)
     self.assertIn("deleting old videos is turned off", archive.health(self.where)["text"])
@@ -838,6 +844,7 @@ class TestRoom(Disk):
     self.fill()
     self.clock += 20 * archive.DAY
     with mock.patch.object(archive.shutil, "disk_usage", lambda _: SimpleNamespace(total=self.TOTAL, free=30_000)):
+      archive.keep_all(False)
       said = self.run_()
       self.drive(200)
       self.assertLess(said["deleted"], 12)  # once for the logs' room, and not again and again
@@ -846,7 +853,8 @@ class TestRoom(Disk):
   def test_the_disk_goes_away(self):
     self.fill()
     self.clock += 20 * archive.DAY
-    self.other, before = self.free() - 50_000, self.here()
+    self.smaller(50_000)
+    before = self.here()
     room = archive.Room(self.where, self.db, self.LIMITS, self.said.append)
     going = room.videos()[:3]
     (self.where / archive.MARKER).unlink()
