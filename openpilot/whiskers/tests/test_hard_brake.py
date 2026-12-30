@@ -15,8 +15,8 @@ from openpilot.cereal import messaging
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
 from openpilot.tools.whiskers.lead_scenarios import MPH, Scenario, sonata, simulate
-from openpilot.whiskers.hard_brake import (CONFIRM_FRAMES, MIN_LEAD_PROB, RESERVE, STOP_MARGIN, HardBrake, allow_hard_braking, braking_limit, can_brake_harder,
-                                           required_decel)
+from openpilot.whiskers.hard_brake import (CONFIRM_FRAMES, MIN_LEAD_PROB, RESERVE, RESERVE_BEHIND, STOP_MARGIN, HardBrake, allow_hard_braking, braking_limit,
+                                           can_brake_harder, required_decel)
 
 NO_LEAD: dict = {}
 
@@ -86,6 +86,18 @@ class TestHardBrake(unittest.TestCase):
       else:
         self.assertAlmostEqual(out, max(-need * RESERVE, -6.0))
         self.assertLess(out, ACCEL_MIN)
+
+  def test_more_until_the_car_brakes_that_hard(self):
+    """Only for a car that a sensor measures"""
+    delay = self.CP.longitudinalActuatorDelay + DT_MDL
+    measured = lead(55.0) | {"radar": True, "radarTrackId": 7}
+    for a_ego, seen, reserve in ((0.0, measured, RESERVE_BEHIND), (-2.0, measured, RESERVE_BEHIND), (-5.5, measured, RESERVE), (0.0, lead(55.0), RESERVE)):
+      need = required_decel(20.0, a_ego, 55.0, 0.0, 0.0, delay)
+      out = self.run_law(*[radar(seen)] * CONFIRM_FRAMES, a_ego=a_ego)[-1]
+      if need > -ACCEL_MIN:
+        self.assertAlmostEqual(out, max(-need * reserve, -6.0), places=5)
+      else:  # what calls for it stays the same
+        self.assertIsNone(out)
 
   def test_off_by_default(self):
     for CP in (sonata(), Honda.get_non_essential_params(HONDA.HONDA_CIVIC_2022)):
