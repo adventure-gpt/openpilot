@@ -15,9 +15,10 @@ from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.pandad import can_list_to_can_capnp
 from openpilot.selfdrive.selfdrived.events import AudibleAlert
-from openpilot.whiskers import notices, rain_ice
+from openpilot.whiskers import lines_hidden, notices, rain_ice
 from openpilot.whiskers.car_state import MESSAGES, CarSignals
 from openpilot.whiskers.lights_off import LightsOff
+from openpilot.whiskers.lines_hidden import LinesHidden
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
 
 MPH = 0.44704
@@ -415,6 +416,75 @@ class TestLightsOff(OpenpilotTestCase):
     assert notices.Notices(params).on["WhiskersLightsOff"]
     params.put_bool("WhiskersLightsOff", False, block=True)
     assert not notices.Notices(params).on["WhiskersLightsOff"]
+
+
+class TestLinesHidden(OpenpilotTestCase):
+  def setUp(self):
+    super().setUp()
+    self.source, self.heard, self.shown = LinesHidden(), [], ""
+    self.sm = messaging.SubMaster(['whiskersCarState', 'modelV2'])
+
+  def drive(self, seconds, left=0.1, right=0.1, temperature: float | None = -1.0, speed=12.0, engaged=True, changing="off", alive=True, covered=False):
+    msg = messaging.new_message('modelV2')
+    msg.modelV2.laneLineProbs = [0.9, left, right, 0.9]  # the outer ones are no lines of this lane
+    msg.modelV2.meta.laneChangeState = changing
+    state = messaging.new_message('whiskersCarState')
+    if temperature is not None:
+      state.whiskersCarState.outsideTempValid, state.whiskersCarState.outsideTemp = True, temperature
+    self.sm.data.update({'modelV2': msg.as_reader().modelV2, 'whiskersCarState': state.as_reader().whiskersCarState})
+    for name in ('modelV2', 'whiskersCarState'):
+      self.sm.alive[name] = self.sm.valid[name] = alive
+    CS = messaging.new_message('carState').carState
+    CS.vEgo = speed
+    for i in range(round(seconds * 100)):
+      self.sm.updated['modelV2'] = i % 5 == 0
+      alert = self.source.update(self.sm, CS, engaged, self.shown, False)
+      if alert is not None and not self.shown and not covered:
+        self.heard.append(alert.alert_text_1)
+      self.shown = alert.alert_type if alert is not None and not covered else ""
+    return len(self.heard)
+
+  def test_a_road_covered_with_snow(self):
+    assert self.drive(3.9) == 0 and self.drive(1) == 1
+    assert self.heard == ["No Lane Lines: Steer Yourself"]
+    assert self.drive(lines_hidden.AGAIN_AFTER - 5) == 1 and self.drive(20) == 2, "again every two minutes"
+
+  def test_one_line_is_enough(self):
+    for name, how in (("left", {"left": 0.8}), ("right", {"right": 0.8})):
+      assert self.drive(30, **how) == 0, name
+
+  def test_when_it_does_not_matter(self):
+    for name, how in (("warm", {"temperature": 12.0}), ("no thermometer", {"temperature": None}), ("he steers", {"engaged": False}), ("slow", {"speed": 9.0}),
+                      ("changing lanes", {"changing": "laneChangeStarting"}), ("no word from the model", {"alive": False})):
+      assert self.drive(30, **how) == 0, name
+
+  def test_lines_that_come_and_go(self):
+    for _ in range(6):
+      self.drive(3)
+      self.drive(3, left=0.9)
+    assert self.heard == [], "as often there as not"
+    for _ in range(4):
+      self.drive(3)
+      self.drive(1, left=0.9)
+    assert len(self.heard) == 1
+
+  def test_it_ends_when_he_takes_over(self):
+    self.drive(5)
+    assert self.shown
+    self.drive(0.1, engaged=False)
+    assert not self.shown
+
+  def test_waits_for_other_alerts(self):
+    self.drive(10, covered=True)
+    self.drive(3)
+    assert len(self.heard) == 1
+
+  def test_it_has_a_setting(self):
+    params = Params()
+    params.remove("WhiskersLinesHidden")
+    assert notices.Notices(params).on["WhiskersLinesHidden"]
+    params.put_bool("WhiskersLinesHidden", False, block=True)
+    assert not notices.Notices(params).on["WhiskersLinesHidden"]
 
 
 class TestSetting(OpenpilotTestCase):
