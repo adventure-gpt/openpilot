@@ -347,9 +347,11 @@ class TestReview(unittest.TestCase):
     self.assertNotIn("NOT WRITTEN YET", "\n".join(quality.report(q, [], "It felt calm.")))
 
   def test_what_the_device_marks_isnt_the_driver(self):
-    notes = [(20, "mark", '(kind = recordingIncomplete, detail = "qcamera.ts")'), (40, "mark", '(kind = bookmark, detail = "")')]
+    notes = [(20, "mark", '(kind = recordingIncomplete, detail = "qcamera.ts")'), (40, "mark", '(kind = bookmark, detail = "")'),
+             (50, "mark", '(kind = hardBraking, value = 5.1)')]
     d = self.drive(np.full(2400, 15.0), notes=notes)
     self.assertEqual([f["at"] for f in faults.find(d) if f["kind"] == "marked by the driver"], ["0:40.0"])
+    self.assertEqual([f["at"] for f in faults.find(d) if f["kind"] == "the 3X marked"], ["0:50.0"])
 
   def test_the_report(self):
     other = speeds(300, (0, 15), (20, 15), (30, 0), (300, 0))

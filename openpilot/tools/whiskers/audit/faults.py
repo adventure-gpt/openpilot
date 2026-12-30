@@ -21,6 +21,11 @@ REASONS = ["", "braking early", "a curve", "the car ahead", "a stop", "a stop si
 QUIET = ("startup", "seatbelt", "engage", "disengage", "enable", "Enable", "Disable", "personality", "Personality", "mode", "Mode")
 
 
+def set_to(kph: float) -> str:
+  """What it was set to. 255 is openpilot's word for nothing yet"""
+  return f"set {kph / 1.609:.0f}" if 0 < kph < 200 else "nothing set"
+
+
 def fault(d, i, j, kind, text, felt, danger, cause="", **numbers):
   clean = {k: (round(float(v), 2) if isinstance(v, (float, np.floating)) else v) for k, v in numbers.items()}
   return {
@@ -351,7 +356,7 @@ def pedals(d):
         a,
         b,
         "the driver braked to turn" if turn else "the driver braked",
-        f"at {d.v[j] * MPH:.0f} mph (set {d.c['set'][j] / 1.609:.0f}), {-d.smooth_a[a : b + 1].min():.1f} m/s²; {ahead(d, j)}; asked {d.cmd_a[j]:+.1f} by "
+        f"at {d.v[j] * MPH:.0f} mph ({set_to(d.c['set'][j])}), {-d.smooth_a[a : b + 1].min():.1f} m/s²; {ahead(d, j)}; asked {d.cmd_a[j]:+.1f} by "
         + asked_by(d, j),
         2 if turn else 6,
         (0 if turn else 3) + max(0, -d.smooth_a[a : b + 1].min() - 1.5) * 2,
@@ -368,7 +373,7 @@ def pedals(d):
         a,
         b,
         "the driver gave gas",
-        f"at {d.v[j] * MPH:.0f} mph (set {d.c['set'][j] / 1.609:.0f}) for {(b - a) * DT:.1f} s; {ahead(d, j)}; asked {d.cmd_a[j]:+.1f} by {asked_by(d, j)}",
+        f"at {d.v[j] * MPH:.0f} mph ({set_to(d.c['set'][j])}) for {(b - a) * DT:.1f} s; {ahead(d, j)}; asked {d.cmd_a[j]:+.1f} by {asked_by(d, j)}",
         4 + min((b - a) * DT / 4, 2),
         0,
       )
@@ -659,6 +664,9 @@ def messages(d):
         out.append(fault(d, d.at(t), d.at(t), "the driver changed the mode", detail[1] if detail else "", 4, 0))
       elif what and what[1] == "recordingIncomplete":  # the 3X writes that itself, once a minute: silent.py tells it
         continue
+      elif what and what[1] != "bookmark":  # nobody pressed anything: the 3X saw it
+        weight = 5 if what[1] == "hardBraking" else 8
+        out.append(fault(d, d.at(t), d.at(t), "the 3X marked", f"{what[1]} {detail[1] if detail else ''}".strip(), weight, weight))
       elif what:
         out.append(fault(d, d.at(t), d.at(t), "marked by the driver", f"{what[1]} {detail[1] if detail else ''}", 9, 3))
   for name, all_ in seen.items():
