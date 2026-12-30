@@ -27,7 +27,7 @@ recordings; prices are listings found that day; **estimate** means nobody has me
 | Steering ratio, lock to lock | 13.27 to 1, 2.6 turns, so about 470° each way [2]. Measured: up to 481° |
 | Turning circle | 35.9 ft from curb to curb [2] |
 | How the 3X steers | A torque request 100 times a second (`LKAS11`), the way the factory lane keeping does. There is no "go to this angle" |
-| Parking steering | None: the unit reports its parking function (`CF_Mdps_SPAS_FUNC`) as 0 in all ten minutes looked at, and its lane-keeping function as 1 |
+| Parking steering | None: the unit reports its parking function (`CF_Mdps_SPAS_FUNC`) as 0 in all nine minutes looked at, and its lane-keeping function as 1 |
 
 ## Where the turning really stops
 
@@ -155,8 +155,8 @@ but I couldn't confirm which part number does, or what messages it needs.
 
 **Does this car have it? Everything points to no:**
 - Cars.com: Smart Park comes only on the Limited [24]. One preview calls it optional without naming a trim, so the window sticker has the last word.
-- The parking messages (`SPAS11` 0x390, `SPAS12` 0x4F4, `RSPA11` 0x38C) don't appear on any of the three buses the 3X sees, in 17 full minutes from nine drives.
-- The unit says "no parking function" in every message of six more minutes, and its parking state stays at 1. The old fork waits for 2 before it asks for anything [25]. Whether that is a missing part, missing program or only a setting can't be told from outside.
+- The parking messages (`SPAS11` 0x390, `SPAS12` 0x4F4, `RSPA11` 0x38C) don't appear on any of the three buses the 3X sees, in 13 full minutes from nine drives.
+- The unit says "no parking function" in every message of nine minutes, and its parking state stays at 1. The old fork waits for 2 before it asks for anything [25]. Whether that is a missing part, missing program or only a setting can't be told from outside.
 
 **Can the 3X reach the power steering? Yes to talk, no to fool it:**
 
