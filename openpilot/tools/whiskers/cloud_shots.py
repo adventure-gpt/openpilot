@@ -201,7 +201,8 @@ def fill_archive(disk: Path, videos: dict) -> None:
   for view in ("road", "wide", "cabin"):
     for size in ("hd", "sd")[:1 if view == "road" else 2]:
       put(f"{MARKED}/view/0/{view}.{size}.h264", videos["raw"])
-  put(f"{ONLY_THERE}/files/0/ecamera.hevc", made.hevc())  # which this Chrome can't play
+  # which this Chrome can't play. Its pictures name a header that isn't there, or a newer ffmpeg makes a black video of them
+  put(f"{ONLY_THERE}/files/0/ecamera.hevc", made.hevc().replace(bytes([38, 1, 0xAF]), bytes([38, 1, 0x97])))
   put(f"{COMING}/files/1/fcamera.hevc.partial", b"half")
   for drive in (MARKED, ONLY_THERE, COMING):
     rels = [p.relative_to(disk / drive).as_posix() for p in (disk / drive).rglob("*") if p.is_file() and p.suffix != ".partial"]
@@ -937,7 +938,10 @@ class Archive(App):
     page.wait_for("Hard braking")
     page.run("[...document.querySelectorAll('.cameras .chip')].find((c) => c.innerText.trim() === 'Wide').click()")
     self.expect(page.wait_for("this browser can't play that"), "nothing says why a camera has no picture")
+    self.expect(page.run("!document.querySelector('.stage .big').checkVisibility()"), "Play lies over the words that say why there is no picture")
     self.shot(page, "archive_only_original", "", "Hard braking")
+    page.run("[...document.querySelectorAll('.cameras .chip')].find((c) => c.innerText.trim() === 'Road').click()")
+    self.until(page, "document.querySelector('.stage .big').checkVisibility()", "Play doesn't come back with a camera that has a picture")
     self.shot(page, "archive_status", "/#/status", "Archive on your PC")
 
 

@@ -327,6 +327,21 @@ class TestCut(CutTest):
     self.assertGreater(len(self.cutter.fragment(one, 0)), 1000)
     self.assertEqual(list((self.root / "encoding").iterdir()), [])
 
+  def test_a_camera_that_cannot_be_read_is_not_black(self):
+    """Newer versions of ffmpeg make a video of the other cameras then, or a black one."""
+    take = self.kitchen.take
+
+    def unreadable(drive, minute, source, a, b, target):
+      told = take(drive, minute, source, a, b, target)
+      if source.startswith("wide"):
+        target.write_bytes(made.h264(80).replace(made.START + made.PPS, b""))
+      return told
+    self.kitchen.take = unreadable
+    for cameras in (["wide"], ["road", "wide"]):
+      with self.assertRaisesRegex(store.Refused, "couldn't be made"):
+        self.cutter.fragment(self.cut(layout="side", cameras=cameras, width=640, height=200, start=20, end=22), 0)
+    self.assertGreater(len(self.cutter.fragment(self.cut(start=20, end=22), 0)), 1000)
+
   def test_two_at_once_make_it_once(self):
     one, ran, run = self.cut(start=20, end=22), [], self.kitchen.run
     self.cutter.header(one)

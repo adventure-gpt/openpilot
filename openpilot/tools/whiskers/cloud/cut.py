@@ -272,7 +272,8 @@ def encoder_options(value: dict) -> list:
 
 
 def chain(value: dict, inputs: list, count: int) -> str:
-  """inputs: (box, size of its pictures, how many of them come before the first one that is wanted, and how many are wanted) of each camera there is."""
+  """inputs: (box, size of its pictures, how many of them come before the first one that is wanted, and how many are wanted) of each camera there is.
+  [s0] and so on have a tiny first picture of each, if there is one."""
   fps, step, fill = value["fps"], FPS // value["fps"], value["fit"] == "fill"
   found, last = [f"color=c=black:s={value['width']}x{value['height']}:r={fps}:d={count / fps + 1:.2f},format=yuv420p[b0]"], "b0"
   for i, ((x, y, width, height), source, before, wanted) in enumerate(inputs):
@@ -280,7 +281,7 @@ def chain(value: dict, inputs: list, count: int) -> str:
     crop = f",crop={width}:{height}" if fill and (w, h) != (width, height) else ""
     x, y = x + (0 if fill else even((width - w) // 2)), y + (0 if fill else even((height - h) // 2))
     found.append(f"[{i}:v]trim=start_frame={before}:end_frame={before + wanted},select='not(mod(n\\,{step}))',setpts=N/({fps}*TB),"
-                 + f"scale={w}:{h}:flags=bicubic{crop},setsar=1,format=yuv420p[c{i}]")
+                 + f"scale={w}:{h}:flags=bicubic{crop},setsar=1,format=yuv420p,split[c{i}][t{i}];[t{i}]select='eq(n\\,0)',scale=2:2[s{i}]")
     found.append(f"[{last}][c{i}]overlay={x}:{y}:eof_action=repeat[b{i + 1}]")
     last = f"b{i + 1}"
   return ";".join([*found, f"[{last}]setsar=1,format=yuv420p[out]"])
@@ -467,7 +468,9 @@ class Kitchen:
           arguments += ["-threads", str(THREADS), "-r", str(FPS), "-f", "hevc" if source.endswith("original") else "h264", "-i", f"in{i}"]
           inputs.append((tuple(box), size, before, wanted))
         self.run([*arguments, "-filter_complex_threads", "1", "-filter_complex", chain(pictures, inputs, count), "-map", "[out]", "-frames:v", str(count),
-                  *encoder_options(pictures), "out"], folder)
+                  *encoder_options(pictures), "out", *(x for i in range(len(inputs)) for x in ("-map", f"[s{i}]", "-f", "rawvideo", f"seen{i}"))], folder)
+        if not all((folder / f"seen{i}").stat().st_size for i in range(len(inputs))):  # to newer versions of ffmpeg that is a video too, a black one
+          raise Failed("a camera's pictures can't be read")
         self.put(target, folder, count, head, pictures["codec"] == "hevc", time.monotonic() - began, (b - a) / FPS)
       finally:
         shutil.rmtree(folder, ignore_errors=True)

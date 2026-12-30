@@ -232,7 +232,7 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
 .stage.busy .spinner { display: block; }
 .big { place-self: center; width: 68px; height: 68px; padding: 0; border-radius: 50%; background: rgb(5 9 22 / 0.720); }
 .big .icon { width: 32px; height: 32px; margin-left: 4px; }
-.stage.on .big, .stage.busy.on .big, .stage:has(.trouble:not([hidden])) .big { display: none; }
+.stage.on .big, .stage.busy.on .big, .stage:has(.missing):not(:has(.missing[hidden])) .big, .stage:has(.trouble:not([hidden])) .big { display: none; }
 .trouble { display: grid; place-content: center; justify-items: center; gap: 12px; padding: 16px; background: rgb(5 9 22 / 0.880); text-align: center; }
 .timeline { position: relative; height: 44px; margin: 4px 18px 0; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .timeline > * { position: absolute; }
