@@ -215,6 +215,16 @@ class TestStands(unittest.TestCase):
   def test_stays_through_a_new_number(self):
     self.assertTrue(self.approach(renumber=20).radar)
 
+  def test_only_a_sign_behind_the_car(self):
+    """The radar has the car itself late. Then the model says how far it is"""
+    drive = Drive()
+    for i in range(30):
+      went = self.V * DT_MDL * i
+      lead = drive.step(0.9, (112.0 - 0.8 * went, 0.0, 20.0), {1: (128.0 - went, 0.0, 0.0)}, v=self.V)
+    self.assertTrue(lead.radar)
+    self.assertAlmostEqual(lead.vLead, 0.0, places=3)
+    self.assertAlmostEqual(lead.dRel, min(112.0 - 0.8 * went, 128.0 - went), places=1)
+
   def test_a_bridge_over_a_car_that_drives(self):
     for name, how in (("the model's distance hardly shrinks", {"share": 0.3}), ("the model sees it as fast as us", {"says": 27.0}),
                       ("beside the path", {"side": 2.0})):
