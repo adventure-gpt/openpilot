@@ -5,7 +5,8 @@
 
 For each log: whether the radar reports objects, how many standing ones were in the car's path for a second or more, how many of those the car
 drove past, and every time the prototype would have slowed the car: did the camera become sure soon after, or was it a false alarm?
-Needs full logs (rlog). It only reads. See docs/whiskerspilot/RADAR.md.
+Needs full logs (rlog). It only reads. While WhiskersPilot ignores the radar's object reports, they are taken from the car's raw messages.
+See docs/whiskerspilot/RADAR.md.
 """
 import argparse
 import sys
@@ -15,6 +16,7 @@ from dataclasses import dataclass, field
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.radard import KalmanParams, Track
 from openpilot.tools.lib.logreader import LogReader
+from openpilot.tools.whiskers.radar_objects import RadarObjects
 from openpilot.whiskers.early_slowdown import MIN_SPEED, TRACKED, EarlySlowdown
 
 STOPPED_BEHIND = 30.0  # m
@@ -36,12 +38,16 @@ def check(path: str) -> Report:
   tracks: dict[int, Track] = {}
   seen: dict[int, bool] = {}  # objects in the path: whether the car stopped behind it
   v, t0, started = 0.0, None, None
+  raw = RadarObjects()
   for m in LogReader(path, sort_by_time=True):
     which = m.which()
     if which == "carState":
       v = m.carState.vEgo
+    elif which == "can":
+      raw.update(m)
     elif which in ("radarTracks", "liveTracksDEPRECATED"):  # as radard keeps them; the old name is for old public drives
-      points = {p.trackId: p for p in (m.radarTracks.points if which == "radarTracks" else m.liveTracksDEPRECATED)}
+      logged = m.radarTracks.points if which == "radarTracks" else m.liveTracksDEPRECATED
+      points = {p.trackId: p for p in (logged if len(logged) else raw.current(m.logMonoTime * 1e-9).points)}
       r.point_frames += bool(points)
       tracks = {i: tracks.get(i) or Track(i, p.vRel + v, params) for i, p in points.items()}
       for i, p in points.items():

@@ -612,6 +612,34 @@ class TestUpdates(OpenpilotTestCase):
     assert self._head(self.merged) == self._head(self.origin)
     assert self.params.get("Offroad_WhiskersOsUntested") is None
 
+  def test_a_version_that_would_brake_on_the_radars_reports(self):
+    """From before the setting that ignores them, as 80384ce00. Without reports it is an ordinary update"""
+    before = self._head(self.merged)
+    self.params.put_bool("WhiskersIgnoreRadarPoints", True, block=True)
+    keys = self.origin / "openpilot/common/params_keys.h"
+    for text in (None, "WhiskersSomethingElse"):  # without the file at all, and without the setting
+      if text is not None:
+        keys.parent.mkdir(parents=True)
+        keys.write_text(text)
+      self._commit("18.3")
+      self.updater.fetch_update()
+      assert self._head(self.merged) == before
+      self.finalize.assert_not_called()
+      alert = self.params.get("Offroad_WhiskersRadarReports")
+      assert alert["extra"] == "whiskerspilot" and "%1" in alert["text"]
+
+    keys.write_text((Path(BASEDIR) / "openpilot/common/params_keys.h").read_text())
+    self._commit("18.3")
+    self.updater.fetch_update()
+    assert self._head(self.merged) == self._head(self.origin)
+    assert self.params.get("Offroad_WhiskersRadarReports") is None
+
+    self.params.put_bool("WhiskersIgnoreRadarPoints", False, block=True)
+    keys.write_text("")
+    self._commit("18.3")
+    self.updater.fetch_update()
+    assert self._head(self.merged) == self._head(self.origin)
+
   def test_untested_operating_system_is_not_flashed(self):
     """The second lock, for a check of the new version that was passed by."""
     with mock.patch.object(updated, "run", return_value="21"), mock.patch("openpilot.common.hardware.comma.agnos.flash_agnos_update") as flash, \
