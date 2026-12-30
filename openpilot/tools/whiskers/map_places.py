@@ -25,34 +25,48 @@ from pathlib import Path
 from openpilot.selfdrive.navigation import address, places
 
 KEYS = ("amenity", "shop", "tourism", "leisure", "healthcare", "office", "craft", "aeroway", "railway", "public_transport", "highway", "natural",
-        "landuse", "historic", "place", "club")
+        "landuse", "historic", "waterway", "place", "club")
 # of these keys only some values are places to go to; of the others, all that have a name
 ONLY = {"aeroway": {"aerodrome", "terminal"}, "railway": {"station", "halt"}, "public_transport": {"station"},
         "highway": {"rest_area", "services", "trailhead"}, "natural": {"peak", "beach", "water", "spring", "cave_entrance", "waterfall"},
-        "landuse": {"winter_sports", "retail", "cemetery"}, "place": {"city", "town", "village", "hamlet", "suburb", "neighbourhood", "island"}}
+        "landuse": {"winter_sports", "retail", "cemetery"}, "waterway": {"waterfall"}, "place": {"city", "town", "village", "hamlet", "suburb",
+              "neighbourhood", "island"}}
 NEVER = {"amenity": {"bench", "waste_basket", "parking_space", "parking_entrance", "bicycle_parking", "hunting_stand", "vending_machine", "clock"},
          "leisure": {"pitch", "track", "garden", "swimming_pool", "picnic_table"}, "tourism": {"information", "artwork"}}
 KIND_OF = {
   "amenity": {"fuel": "gas", "charging_station": "charging", "cafe": "coffee", "restaurant": "food", "fast_food": "fastfood food", "ice_cream": "icecream",
               "bar": "bar", "pub": "bar food", "biergarten": "bar", "pharmacy": "pharmacy", "hospital": "hospital", "clinic": "doctor", "doctors": "doctor",
+            "dentist": "dentist",
               "veterinary": "vet", "bank": "bank", "atm": "atm", "toilets": "toilet", "parking": "parking", "school": "school", "library": "library",
-              "police": "police", "post_office": "post", "bus_station": "station", "cinema": "cinema", "car_wash": "carwash", "food_court": "food"},
+              "police": "police", "post_office": "post", "bus_station": "station", "cinema": "cinema", "car_wash": "carwash", "food_court": "food",
+            "place_of_worship": "church"},
   "shop": {"coffee": "coffee", "bakery": "bakery", "pastry": "bakery", "supermarket": "grocery", "grocery": "grocery", "greengrocer": "grocery",
            "convenience": "convenience", "general": "convenience", "alcohol": "liquor", "wine": "liquor", "chemist": "pharmacy", "doityourself": "hardware",
            "hardware": "hardware", "car_parts": "autoparts", "car_repair": "repair", "tyres": "repair", "laundry": "laundry", "hairdresser": "hairdresser",
            "mall": "mall", "clothes": "clothes", "department_store": "clothes"},
   "tourism": {"hotel": "hotel", "motel": "hotel", "guest_house": "hotel", "hostel": "hotel", "camp_site": "camping", "caravan_site": "camping",
-              "museum": "museum"},
-  "leisure": {"park": "park", "nature_reserve": "park", "playground": "park", "fitness_centre": "gym", "beach_resort": "beach"},
-  "healthcare": {"hospital": "hospital", "clinic": "doctor", "doctor": "doctor", "pharmacy": "pharmacy"},
+              "museum": "museum", "zoo": "zoo", "aquarium": "aquarium", "viewpoint": "view", "information": "visitor"},
+  "leisure": {"park": "park", "nature_reserve": "park", "playground": "playground", "fitness_centre": "gym", "beach_resort": "beach",
+              "dog_park": "dogpark", "golf_course": "golf", "bowling_alley": "bowling", "slipway": "launch"},
+  "waterway": {"waterfall": "waterfall"},
+  "healthcare": {"hospital": "hospital", "clinic": "doctor", "doctor": "doctor", "dentist": "dentist", "pharmacy": "pharmacy"},
   "craft": {"brewery": "bar"}, "aeroway": {"aerodrome": "airport"}, "railway": {"station": "station", "halt": "station"},
-  "highway": {"rest_area": "rest", "services": "rest", "trailhead": "trail"}, "natural": {"beach": "beach"}, "landuse": {"winter_sports": "ski"},
+  "highway": {"rest_area": "rest", "services": "rest", "trailhead": "trail"}, "natural": {"beach": "beach", "waterfall": "waterfall"},
+              "landuse": {"winter_sports": "ski"},
 }
-CUISINES = {"coffee_shop": "coffee", "pizza": "pizza", "donut": "bakery coffee", "bagel": "bakery", "ice_cream": "icecream", "burger": "fastfood"}
+CUISINES = {"coffee_shop": "coffee", "pizza": "pizza", "donut": "bakery coffee", "bagel": "bakery", "ice_cream": "icecream", "burger": "burger",
+              "chinese": "chinese",
+            "mexican": "mexican", "tex-mex": "mexican", "tacos": "mexican", "italian": "italian", "japanese": "japanese", "sushi": "japanese",
+            "ramen": "japanese",
+            "thai": "thai", "indian": "indian", "barbecue": "bbq", "bbq": "bbq", "seafood": "seafood", "steak_house": "steak", "steak": "steak",
+            "breakfast": "breakfast", "pancake": "breakfast", "brunch": "breakfast",  # codespell:ignore brunch
+            "diner": "breakfast", "sandwich": "sandwich", "deli": "sandwich"}
+PARCELS = ("ups ", "fedex", "dhl")  # mapped as post offices, and not what anybody means by one
 UNNAMED = {"gas", "charging", "atm", "toilet", "rest", "camping"}  # worth finding without a name
 LABELS = {"fuel": "Gas station", "doityourself": "Hardware store", "toilets": "Restroom", "atm": "ATM", "fitness_centre": "Gym", "water": "Lake",
           "winter_sports": "Ski area", "aerodrome": "Airport", "doctors": "Doctor", "car_repair": "Auto repair", "hairdresser": "Hair salon",
-          "alcohol": "Liquor store", "tyres": "Tire shop", "yes": "Shop", "camp_site": "Campground", "caravan_site": "RV park"}
+          "alcohol": "Liquor store", "tyres": "Tire shop", "yes": "Shop", "camp_site": "Campground", "caravan_site": "RV park", "information": "Visitor center",
+          "place_of_worship": "Place of worship", "slipway": "Boat launch"}
 CITIES = {"city", "town", "village"}
 LARGE = 0.25    # km across: whoever goes to something this big goes to its parking lot
 PARKING = 0.05  # km around it
@@ -97,6 +111,12 @@ def classify(tags: dict[str, str]) -> tuple[str, set[str]] | None:
   if "food" in " ".join(kinds) or "coffee" in kinds:
     for cuisine in tags.get("cuisine", "").split(";"):
       kinds |= set(CUISINES.get(cuisine.strip(), "").split())
+  if "post" in kinds and any(p in tags.get("name", "").lower() + " " for p in PARCELS):
+    kinds.discard("post")
+  if "church" in kinds and tags.get("religion", "christian") != "christian":
+    kinds.discard("church")
+  if "airport" in kinds and not tags.get("iata"):
+    kinds.discard("airport")  # a grass strip is found by its name
   return (label, kinds) if label else None
 
 
