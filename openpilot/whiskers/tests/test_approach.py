@@ -641,7 +641,8 @@ class TestLeadStops(unittest.TestCase):
 
   def test_it_begins_later_than_even(self):
     """Drive 0000001a, "a little too cautious": 4.6 s behind a car that slowed down it already braked with 0.7 to 1.1 m/s^2"""
-    later, firm = approach.Approach._behind_later, approach.LEAD_FIRM
+    rule, firm = Approach(ONLY["lead"], DT_MDL), approach.LEAD_FIRM
+    later, rule.led_for = rule._behind_later, 10.0
     for v in (9.0, 15.0, 25.0):
       asked = [later(world(v), need) for need in np.arange(0.0, 3.0, 0.05)]
       assert all(b >= a for a, b in itertools.pairwise(asked)) and min(asked) >= 0.0, v
@@ -650,6 +651,16 @@ class TestLeadStops(unittest.TestCase):
         assert later(world(v), need) == need, (v, need)
     for need in (0.3, 0.8, 1.4):
       assert later(world(5.0), need) == need  # nor at the end
+
+  def test_a_car_that_was_only_just_seen_is_braked_for_at_once(self):
+    """The camera takes a standing car for one that drives 12 to 20 m/s, at first"""
+    def asked(followed: float) -> float:
+      rule = Approach(ONLY["even"], DT_MDL)
+      x, speeds = plan_to_stop(24.0, 330.0)
+      for k in range(round((followed + 1.0) / DT_MDL)):
+        rule.cap(world(24.0, x=x, speeds=speeds, leads=((110.0 - k * 0.3, 16.0),)), 0.0)
+      return rule.asked["even"]
+    assert asked(0.5) > 0.7 and asked(5.0) < 0.5, (asked(0.5), asked(5.0))
 
   def test_a_steady_car_ahead_is_no_stop(self):
     rule = Approach(ONLY["lead"], DT_MDL)
@@ -673,7 +684,7 @@ class TestLeadStops(unittest.TestCase):
     def asked(speed: float, brakes: float = 0.4, v: float = 7.0, stands: float = 24.0, distance: float = 25.0) -> float:
       x, speeds = plan_to_stop(v, stands)
       rule = Approach(ONLY["even"], DT_MDL)
-      for _ in range(20):
+      for _ in range(100):  # long enough to know that car
         rule.cap(world(v, x=x, speeds=speeds, leads=((distance, speed),), lead_accels=(-brakes,)), -0.15)
       return rule.asked["even"]
     evenly = asked(5.0)

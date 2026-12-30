@@ -69,7 +69,8 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
   0.5 m/s², at most 2), and on its own brakes to answer 0.6 s late, and aims for a place that leaves 1 s of the current speed to spare: firm first, 2.4 at most, then
   gentle. Already closer than 0.2 s more than openpilot keeps, it doesn't pull any more unless that car is faster.
   It begins a little later than an even slowdown would ("a little too cautious", 2026-12-30: 4.6 s behind a car that slowed down it already braked with 0.7 to
-  1.1 m/s²): where less than 1.5 is needed it asks for 0.6 of the difference less. Below 11 mph, and where 1.5 or more is needed, nothing changes. The six approaches of that drive
+  1.1 m/s²): where less than 1.5 is needed it asks for 0.6 of the difference less. Below 11 mph, and where 1.5 or more is needed, nothing changes, nor for a car that has
+  been ahead for less than 3 s, because the camera takes a standing one for a moving one at first. The six approaches of that drive
   as simulator scenes: 1 to 9 m nearer at 20 mph, hardest braking 0.05 to 0.26 m/s² more, the 16 scenes with a car that brakes at 1.5 to 6 m/s² within 0.03. Not driven yet.
 - **After the gas pedal at a stop sign** it sets off with 0.8 m/s² at most, for 12 m or up to 9 mph, because that press may only be to move up and look. For more, stay on the gas.
 - **Keep Up Speed** raises only the model's request, to 0.4 m/s² at most, and to 0.7 where 10 mph or more are missing. It never passes the set speed and never overrules cruise or the lead planner. Behind a car that is no slower it works from 2.4 s on (4 s until 2026-12-30). **It does nothing unless

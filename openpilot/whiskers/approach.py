@@ -252,6 +252,9 @@ LEAD_STOP_HARDEST = 2.4  # m/s^2, more is for the planner
 LEAD_FIRM = 1.5          # m/s^2
 LEAD_LATER = 0.6         # share of what is missing to that that it asks for less
 LEAD_LATER_ABOVE = ((5.0, 9.0), (0.0, 1.0))  # m/s, share: the end stays as it is
+# s that the car ahead has been the same one, share. The camera takes a standing car that it has only just seen for one that drives 12 to 20 m/s, so little
+# seems to be needed: from 55 mph every one of 30 simulated approaches lost speed later, and 8 of 9 hits were harder
+LEAD_LATER_KNOWN = ((3.0, 4.5), (0.0, 1.0))
 LEAD_END = ((0.5, 2.5), (0.5, 1.5))  # m/s, m/s^2: no more than this at the end, for the sake of that
 # with the gap already short it still pulled at 0.3 to 0.5 m/s^2, and had to brake for it 3 s later
 CROWD_ROOM = 0.2         # s more than openpilot keeps: closer than that it pulls no more...
@@ -670,10 +673,10 @@ class Approach:
       need = max(need, min(v ** 2 / (2 * max(left, 1.0)), float(np.interp(w.v, *LEAD_END)) if w.v < LEAD_END[0][-1] else LEAD_STOP_HARDEST))
     return self._behind_later(w, need)
 
-  @staticmethod
-  def _behind_later(w: World, need: float) -> float:
+  def _behind_later(self, w: World, need: float) -> float:
     """What to brake with behind a car ahead, where braking evenly from here takes this much"""
-    return max(need - LEAD_LATER * max(LEAD_FIRM - need, 0.0) * float(np.interp(w.v, *LEAD_LATER_ABOVE)), 0.0)
+    share = float(np.interp(w.v, *LEAD_LATER_ABOVE) * np.interp(self.led_for, *LEAD_LATER_KNOWN))
+    return max(need - LEAD_LATER * max(LEAD_FIRM - need, 0.0) * share, 0.0)
 
   def _uncrowded(self, w: World, planned: float) -> float:
     """The plan, without pulling up to a car that is too close already"""
