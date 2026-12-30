@@ -550,18 +550,20 @@ class TestStopSign(unittest.TestCase):
         x, speeds = plan_to_stop(1.8, left)
         a = rule.cap(world(1.8, x=x, speeds=speeds, lines=(Line(left, kind, False, kind == "stopSign"),)), 0.0)
       asked[kind] = a
-    assert -1.4 < asked["stopSign"] <= -approach.LAST_METERS and asked["signal"] < -1.5, asked
+    assert all(-2.15 < a <= -approach.LAST_METERS for a in asked.values()), f"without a limit {-approach.HARDEST}: {asked}"
 
-  def test_lights_and_everything_else_as_before(self):
-    """A light may turn green, so there it brakes early and evenly."""
-    for kind in ("signal", "yield", None):
+  def test_a_light_is_no_reason_to_creep(self):
+    """0e 17:40: 6.4 s below 10 mph up to a red light on the map, where the driver takes 2.7"""
+    before, after = self.stop("signal", as_before=True), self.stop("signal")
+    assert self.braking(after)[1] < 0.85 * self.braking(before)[1]
+    for v in (9.0, 13.0, 16.0):
+      assert abs(self.stop("signal", v).x - 90.0) < 2.5, v
+
+  def test_everything_else_as_before(self):
+    for kind in ("yield", None):
       for v in (9.0, 10.5, 16.0):
         before, after = self.stop(kind, v, as_before=True), self.stop(kind, v)
         assert before.asked == after.asked and before.x == after.x, (kind, v)
-    both = (Line(45.0), Line(50.0, "signal"))
-    x, speeds = plan_to_stop(10.0, 48.0)
-    rule = Approach(Settings(), DT_MDL)
-    assert not rule._at_sign(world(10.0, x=x, speeds=speeds, lines=both), 48.0), "a sign beside a light is for another road"
 
   def test_every_speed_and_every_distance(self):
     for v in (4.0, 7.0, 9.0, 12.0, 16.0, 20.0, 25.0):

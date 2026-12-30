@@ -140,8 +140,8 @@ SIGN_KEEP = 0.4          # m/s^2, go on until it takes less than this. When it b
 SIGN_LATEST = 3.2        # ...and not at all when it is told so late that it takes this much. Then it is the model's, or a mistake
 SIGN_SHORT = 2.0         # m before the map's line
 SIGN_LAG = 0.2           # s that the car's brakes are behind. The model sees the line come closer than planned, the map's distance alone doesn't show it
-# a red light may turn green, so slowing down early pays off there. At a stop sign it only creeps: from 20 mph and 58 m away, even braking took 13 s, 6 of
-# them below 10 mph, where the driver takes 2. So while there is room to spare it brakes more lightly, and evenly from World.firm on
+# even braking from far away only creeps: from 20 mph and 58 m away it took 13 s, 6 of them below 10 mph, where the driver takes 2. So while there is room to
+# spare it brakes more lightly, and evenly from World.firm on
 SIGN_LATER = 1.0         # by this much less than evenly, for each m/s^2 that is missing to it
 # that alone never catches up before the end, and was hardest at 7 mph. So once it takes about World.firm, it brakes with a little more than that takes, and
 # eases off from there: hardest at first, as the driver does
@@ -155,8 +155,9 @@ SHORT_MOST = 0.5         # m/s^2
 SHORT_ASKED = 1.2        # m/s^2, from here on
 SHORT_SPEEDS = ((3.0, 5.0), (0.0, 1.0))  # m/s, and the share of it
 FIRMLY_UNTIL = 0.25      # of World.firm: the line turned out to be farther away
-# and not evenly to the end: the driver brakes hardest at 14 to 23 mph and has 0.9 m/s^2 left in the last second. This share of it, by speed
-SIGN_EASE = ((0.0, 2.5), (0.7, 1.0))
+# and not evenly to the end. In 18 stops of the driver's own without a car ahead the median is 1.9 to 2.0 m/s^2 from 13 down to 4 mph, 1.75 at 2 mph and 1.0
+# at 1 mph: 2.7 s below 10 mph, where easing off from 6 mph on took 4.5. This share of it, by speed
+SIGN_EASE = ((0.0, 0.3, 1.2), (0.45, 0.5, 1.0))
 # on snow the car may brake with less than it is asked for. Then the next stops of the drive begin earlier. The first one can't know: with 1.5 m/s^2 of grip
 # it holds the line up to World.firm = 1.35, and with 1.3 up to 1.2. So with the wipers on near freezing, and for a while after, it is as on Gentle. Not in
 # the rest of the year: 1.35 on every dry day gave the creeping back (5.4 s below 10 mph instead of 4.8), and rain leaves far more grip than a stop takes
@@ -190,7 +191,8 @@ SIGN_NEARER = 0.05       # ...this from picture to picture: 2.6 m within 13 m of
 # 30 m away, to 14 m past it, into the cross street. So it may come nearer, but go away by no more than this. A plan that stands for a while may move it
 ROLL_AWAY = 2.0          # m
 ROLL_STANDS = 0.5        # m/s
-SIGN_END = ((0.5, 2.5), (LAST_METERS, 1.5))  # m/s, m/s^2: no more than this for the last 2 m, where the model's place is only noise. The model may ask for more
+# m/s, m/s^2: no more than this for the last 2 m, where the model's place is only noise. The model may ask for more
+SIGN_END = ((0.3, 1.2, 2.5), (0.9, 1.9, 2.3))
 END_SPEED = 5.0          # m/s where the road ends and the car has to turn, stop sign or not
 LIFT = 0.4               # m/s^2 before a crossing where there should be a stop sign, by the look of the roads, but the map has none
 LIFT_START = 1.2         # m/s^2, begin when stopping there would take this much
@@ -448,10 +450,11 @@ class Approach:
     """What the map has on the way that the driver hasn't waved through"""
     return [line for line in w.lines if line.distance > max(self.dismissed, -2.0)]
 
-  def _at_sign(self, w: World, where: float) -> bool:
-    """Whether the car stops there for a stop sign or the end of the road, by the map, and not for a light"""
+  def _at_line(self, w: World, where: float) -> bool:
+    """Whether the car stops there for a stop sign, the end of the road or a light, by the map. Lights were braked for evenly from far away: 6.4 s below
+    10 mph at a red one where the driver takes 2.7 (0e 17:40)"""
     near = {line.kind for line in self._ahead(w) if abs(line.distance - where) < MAP_NEAR}
-    return "stopSign" in near and "signal" not in near
+    return "stopSign" in near or "signal" in near
 
   def _firm(self, w: World) -> float:
     return min(w.firm, GRIP_SHARE * self.grip)
@@ -540,7 +543,7 @@ class Approach:
 
   def _even(self, w: World) -> float:
     need, where, planned = self._planned(w)
-    if self.on.stop and planned < STOP_PLANNED_MAP and (self._at_sign(w, where) or (self.unmapped and self.stop_at is not None)):
+    if self.on.stop and planned < STOP_PLANNED_MAP and (self._at_line(w, where) or (self.unmapped and self.stop_at is not None)):
       need = self._later(w, need)
     self.doubted = min(self.doubted + self.dt, SURE_AFTER) if need > EVEN_KEEP else max(self.doubted - self.dt, 0.0)
     if where > w.reach or self._explained(w, where, planned):
@@ -727,7 +730,7 @@ class Approach:
       elif stops and (self.stop_at is not None or stands or self.stop_seen >= (STRAIGHT_FRAMES if where > STRAIGHT_SOON else STOP_FRAMES)):
         place = max(where if slowest < STOP_PLANNED or abs(sign - where) >= MAP_NEAR else sign, 0.0)
         self.unmapped = bare and (not stands if self.stop_at is None else self.unmapped)
-        if self.stop_at is not None and (self.unmapped or self._at_sign(w, where)):
+        if self.stop_at is not None and (self.unmapped or self._at_line(w, where)):
           place = self._steadied(place)
         self.stop_at = place
         self.by_sign = self.by_sign or abs(sign - where) < MAP_NEAR
@@ -763,11 +766,11 @@ class Approach:
     if self.stop_at is None:
       self.firmly = False
       return 0.0
-    at_sign = self.unmapped or self._at_sign(w, self.stop_at)
-    before = SIGN_LAG * w.v if self.by_sign else min(SIGN_BEFORE, SIGN_BEFORE_SHARE * self.stop_at) if at_sign else 0.0
+    at_line = self.unmapped or self._at_line(w, self.stop_at)
+    before = SIGN_LAG * w.v if self.by_sign else min(SIGN_BEFORE, SIGN_BEFORE_SHARE * self.stop_at) if at_line else 0.0
     before = max(before, SIGN_LAG * w.v, float(np.interp(self.stop_at, *SIGN_PAST))) if self.unmapped else before
     even = w.v ** 2 / (2 * max(self.stop_at - before, 0.5))
-    if at_sign:
+    if at_line:
       far, share = eased(w.v)
       even = far / max(self.stop_at - before, 0.5)
       self.firmly = even > self._firm(w) * FIRMLY_UNTIL if self.firmly else even > self._firm(w) - FIRMLY_FROM
@@ -777,7 +780,7 @@ class Approach:
     last = self.stop_at < 1.0 or (w.v < 2.0 and self.stop_at < LAST_DISTANCE)
     if even <= EVEN_KEEP and w.v >= 4.0:
       return 0.0
-    if at_sign and w.v < SIGN_END[0][-1]:
+    if at_line and w.v < SIGN_END[0][-1]:
       even = min(even, float(np.interp(w.v, *SIGN_END)))
     return min(max(even, LAST_METERS if last else 0.0), HARDEST)
 
@@ -857,7 +860,7 @@ class Approach:
   def wait(self, w: World) -> float | None:
     """The least that the model may ask for on the way to a stop sign, on the map or not, or None. Runs after cap() of the frame before, which settled where"""
     at = self.stop_at
-    if (not self.on.stop or at is None or self.holding or w.leads or w.a_model >= 0.0 or not (self.unmapped or self._at_sign(w, at))
+    if (not self.on.stop or at is None or self.holding or w.leads or w.a_model >= 0.0 or not (self.unmapped or self._at_line(w, at))
         or (float(self._curve_speeds(w).min()) < w.v + CURVE_MARGIN and at > 10.0)):
       self.waits = None
       return None
