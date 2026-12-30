@@ -1290,6 +1290,14 @@ class Sharing(Archive):
                          "return (t.length === 3 || !about.videos[0].tracks?.length) && t.every((x) => Math.abs(x - t[0]) < 0.4); })()"),
                 "a link whose video isn't made yet doesn't show its cameras, or not on the same time")
     page.screen(self.out / "link_cameras.png")
+    every = "[...document.querySelectorAll('.cinema video')]"
+    if page.run(f"{every}.length") == 3:  # else the whole video was there already
+      self.until(page, f"{every}.every((v) => !v.seeking && v.readyState > 2)", "the three cameras of a link don't all play")
+      page.run(f"(() => {{ const [first, side] = {every}; window.jumps_ = -1; side.addEventListener('seeking', () => jumps_++); " +
+               "side.currentTime = first.currentTime + 1.2; })()")  # as when a jump took less time than expected
+      time.sleep(3.5)
+      jumps, apart = page.run(f"[jumps_, Math.max(...{every}.map((v) => v.currentTime)) - Math.min(...{every}.map((v) => v.currentTime))]")
+      self.expect(jumps == 0 and apart < 0.3, f"a camera that is ahead doesn't wait for the others: {jumps} more jumps, {apart:.2f} s apart")
     page.run("document.querySelector('.cinema .controls .tool[aria-label=Pause]')?.click()")
     self.drove(page, "link_several", several, tuple((60 * m + a, 60 * m + b) for m in range(10) for a, b in ((12, 48.5), (55, 60))))
     page.run("[...document.querySelectorAll('.watch .choice')].find((b) => b.innerText.startsWith('Small file')).click()")

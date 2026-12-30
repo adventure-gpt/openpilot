@@ -489,6 +489,7 @@ class Media:
     self.lock = threading.Lock()
     self._indexes: OrderedDict = OrderedDict()
     self._minutes: OrderedDict = OrderedDict()  # taken apart, as neighboring pieces come from the same one
+    self._wholes: OrderedDict = OrderedDict()
 
   def path(self, drive: str, minute: int, source: str) -> Path:
     return self.drives / drive / SOURCES[source].format(m=minute)
@@ -755,8 +756,19 @@ class Media:
   # *** one file ***
 
   def whole(self, drive: str, view: str, quality: str, begin: float = 0, end: float = 1e9) -> Whole:
-    """begin and end in seconds of the drive."""
-    return Whole(self, drive, self.stream(drive, view, quality), begin, end)
+    """begin and end in seconds of the drive. The last two are kept: a browser fetches one in many parts, and two hours take seconds to put in order."""
+    stream = self.stream(drive, view, quality)
+    key = (drive, view, quality, begin, end, tuple(p[2] for p in stream["pieces"]))  # the addresses say which version of each file it is
+    with self.lock:
+      if key in self._wholes:
+        self._wholes.move_to_end(key)
+        return self._wholes[key]
+    found = Whole(self, drive, stream, begin, end)
+    with self.lock:
+      self._wholes[key] = found
+      while len(self._wholes) > 2:
+        self._wholes.popitem(last=False)
+    return found
 
   def views(self, drive: str) -> dict:
     """How many minutes there are of each view, in each quality."""

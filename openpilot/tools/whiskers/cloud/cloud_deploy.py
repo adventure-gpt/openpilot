@@ -74,7 +74,10 @@ RestartSec=15
 Nice=15
 IOSchedulingClass=idle
 CPUQuota=100%
-MemoryMax=512M
+# two hours of drive with all cameras take over 300 MB, and the end of it is the end of every video that somebody watches. Each request is a thread:
+# without a limit each of them keeps an area of memory of its own
+MemoryMax=1536M
+Environment=MALLOC_ARENA_MAX=2
 UMask=0077
 NoNewPrivileges=yes
 CapabilityBoundingSet=

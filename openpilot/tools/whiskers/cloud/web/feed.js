@@ -75,6 +75,7 @@ class Feed {
     this.rests = null;  // where it was last sent while nothing plays
     this.synced = 0;
     this.lag = 0.15;
+    this.held = false;
     const v = this.video;
     // an iPhone gets no pictures before somebody taps Play, so until then there is nothing to wait for
     const ready = () => APPLE && !this.playing && this.peeking === null && !this.shown && v.readyState > 0;
@@ -418,6 +419,7 @@ class Feed {
 
   seek(s) {
     const to = this.inside(s);
+    this.free();
     if (to === null) return;
     if (this.video.readyState < 1 || this.wanted !== null) { this.wanted = s; this.pump?.(); }
     else this.video.currentTime = to;
@@ -425,7 +427,11 @@ class Feed {
     else this.peek();
   }
 
-  // stays with the one that leads: a little faster or slower, and a jump if it is far off
+  // at its own speed again
+  free() { if (this.held) { this.held = false; this.video.playbackRate = this.video.defaultPlaybackRate; } }
+
+  // stays with the one that leads: a little faster or slower, and a jump if it is far behind. One that is ahead, as after a jump that took less time than
+  // the one before, nearly stands still until the others are there: another jump could miss again. Not quite, or Apple's player may call it paused
   follow(s, playing, rate) {
     const v = this.video, to = this.inside(s, true);
     if (this.peeking !== null) { this.peeking = s; return; }
@@ -433,6 +439,7 @@ class Feed {
     if (to === null || this.wanted !== null || v.readyState < 1) { if (to === null && !v.paused) v.pause(); else if (this.wanted !== null) this.wanted = s; return; }
     const off = to - v.currentTime;
     if (!playing) {
+      this.free();
       if (!v.paused) v.pause();
       // once: Apple's player may stop at the picture before, and asked again and again it would never show any
       if (Math.abs(off) > 0.03 && !v.seeking && this.rests !== to) { this.rests = to; v.currentTime = to; }
@@ -442,6 +449,12 @@ class Feed {
     if (v.paused) v.play().catch(() => {});
     if (v.seeking) return;
     if (this.jumped && v.readyState > 2) { this.lag = Math.min(1.5, Math.max(0, this.lag + 0.7 * off / rate)); this.jumped = false; }
+    if (off < (this.held ? -0.1 : -0.4) * rate && off > -3 * rate) {
+      this.held = true;
+      v.playbackRate = 0.1 * rate;
+      return;
+    }
+    this.free();
     if (Math.abs(off) > 0.4) {
       if (performance.now() - this.synced < 1500) return;
       this.synced = performance.now();
@@ -503,6 +516,7 @@ class Ensemble {
     const next = this.feeds.find((f) => !f.none && (!f.minutes.length || f.has(s))) || this.feeds.find((f) => f.minutes.length) || this.feeds[0] || null;
     if (next === this.lead) return;
     this.lead = next;
+    next?.free();
     this.changed(next);
   }
 

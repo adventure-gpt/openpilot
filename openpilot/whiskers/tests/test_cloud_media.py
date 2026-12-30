@@ -200,6 +200,17 @@ class Pieces(unittest.TestCase):
     self.assertEqual(data[first + 4:first + 304], made.picture(0, True)[:300])
     self.assertEqual(struct.unpack_from(">III", made.find(stbl, "stsz")[0])[2], 3600)
 
+  def test_a_whole_drive_is_put_in_order_once(self):
+    self.record((0, 1))
+    whole = self.media.whole(DRIVE, "road", "sd")
+    self.assertIs(self.media.whole(DRIVE, "road", "sd"), whole)
+    self.assertIsNot(self.media.whole(DRIVE, "road", "sd", 10, 50), whole)
+    self.record((0, 1, 2))  # another minute has arrived
+    self.assertGreater(self.media.whole(DRIVE, "road", "sd").seconds, whole.seconds + 50)
+    for start in (0, 30, 60):
+      self.media.whole(DRIVE, "road", "sd", start, 100)
+    self.assertLessEqual(len(self.media._wholes), 2)
+
   def test_a_clip(self):
     self.record((0, 1))
     clip = self.media.whole(DRIVE, "road", "sd", 50, 75)
