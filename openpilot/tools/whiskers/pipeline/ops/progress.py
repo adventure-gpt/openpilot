@@ -1,7 +1,9 @@
 """What is in the car, what comes next and what is being worked on, for the Improvements page. Read from the release's own log, git, GitHub and the hunt's
 lists, over and over by itself. Until 2026-12-29 somebody typed it in, and after each installation it was wrong until somebody did it again.
 
-An improvement only says which commit it came with. Where that commit is says the rest: in the car's version, in the next one, or in none yet.
+An improvement only says which commit it came with. Where that commit is says the rest: in the car's version, in one of the next ones, or in none yet.
+What is in the car the 3X says itself (threex.py). Whatever doesn't fit together is written on the page: another version than the log says, work that has no
+entry yet, and words that a drive has overtaken.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from functools import cache, lru_cache
 from pathlib import Path
 
 from openpilot.tools.whiskers.pipeline import gate, hosts
-from openpilot.tools.whiskers.pipeline.ops import hardware
+from openpilot.tools.whiskers.pipeline.ops import hardware, threex
 from openpilot.tools.whiskers.pipeline.ops.improvements import FOLDER, STATE
 from openpilot.tools.whiskers.pipeline.ops.sources import REPO, read_json
 
@@ -32,7 +34,12 @@ DAYS = 4  # a branch that nobody touched for longer isn't being worked on
 SHA = re.compile(r"(?<![0-9A-Za-z-])(?:\d{9}|(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{9,40})(?![0-9A-Za-z-])")  # GitHub's runs have eleven digits
 STAMP = re.compile(r"^(?:- |## )(?:(\d{4}-\d\d-\d\d)[ T])?(\d\d):(\d\d)(?::\d\d)?Z")
 INSTALLED = re.compile(r"^(?:- |## ).{0,40}Z:? INSTALLED(?: on the 3X[^:]{0,60}:)?(?: whiskerspilot-[\w-]+)? ([0-9a-f]{9,40})\b")  # as the release writes it
-DULL = re.compile(r"(docs?|tests?|lint|status|release manifest|merge|revert \"|.{0,30}: (spelling|lint)|spelling)\b", re.IGNORECASE)  # nothing one would notice
+# nothing one would notice
+DULL = re.compile(r"(docs?|tests?|lint|status|[A-Z-]+\.md:.*|sim_drive:.*|release manifest|merge|revert \"|.{0,30}: (spelling|lint)|spelling)\b", re.I)
+ROAD = re.compile(r"^(?:origin/)?whiskerspilot(?:-home\d*[a-z]?|-release|-morning)?$")  # branches of versions for driving
+HOME = re.compile(r"whiskerspilot-(home(\d+)([a-z]?))$")
+READY = re.compile(r"[^.;]{0,60}?\b(NOT READY|NOT FOR A BUILD|READY)\b")
+UNDRIVEN = re.compile(r"\b(?:not|never)(?: been)? driven\b", re.IGNORECASE)
 ORDINARY = re.compile(rf"{SHA.pattern}|(?P<time>\b\d\d?:\d\dZ|\b\d\d?-hour)\b")
 SAID = re.compile(r"MENDED|FIXED|OPEN|Mended in")  # where a row without a cell for it says its state
 FINE = re.compile(r"\W*(done|good|enough|all right|no change|nothing to do|tell the operator)\b", re.IGNORECASE)
@@ -95,15 +102,65 @@ def releases(text: str, known: Callable[[str], str]) -> tuple[list[dict], list[s
 
 def refused(text: str, known: Callable[[str], str]) -> set[str]:
   """What the log says never to install: the commits right after those words, not the good one that the line may go on to name."""
-  return {c for said in re.findall(r"NEVER INSTALL\b([^:;(]*)", text) for s in SHA.findall(said) if (c := known(s))}
+  said = re.findall(r"NEVER INSTALL\b([^.:;(]*)", text) + re.findall(r"(\S+) is NEVER\b", text)
+  return {c for some in said for s in SHA.findall(some) if (c := known(s))}
 
 
-def built(car: str, bad: set[str], has: Callable[[str], frozenset[str]], cwd: Path = REPO) -> str:
-  """The next version from its branch, which is there before the log names it. Several are built ahead: after home6 comes 7, and 8 only if that one is bad."""
-  heads = (line.split() for line in git("for-each-ref", "--format=%(objectname) %(refname:short) %(committerdate:unix)",
-                                       "refs/remotes/origin/whiskerspilot-home*", "refs/heads/whiskerspilot-home*", cwd=cwd).splitlines())  # fmt: skip
-  numbered = [(int(m[1]), -int(at), c) for c, name, at in heads if (m := re.search(r"whiskerspilot-home(\d+)$", name))]
-  return min((v for v in numbered if v[2] != car and v[2] not in bad and car in has(v[2])), default=(0, 0, ""))[2]
+def said_of(commit: str, text: str) -> str:
+  """What the log says last about whether a version is ready. Nothing, if it doesn't."""
+  said = ""
+  for line in text.splitlines():
+    for m in re.finditer(rf"\b{commit[:9]}[0-9a-f]*", line):
+      if after := READY.match(line, m.end()):
+        said = "ready" if after[1] == "READY" else "not ready"
+  return said
+
+
+def homes(road: str, bad: set[str], has: Callable[[str], frozenset[str]], cwd: Path = REPO) -> list[tuple[str, str]]:
+  """The versions that wait, in the order in which they go in: after home6 comes 7, then 9b, then 10. They are known from their branches, before the log
+  names them. Of 9 and 9b the second takes the place of the first."""
+  found_: dict[int, tuple[str, int, str, str]] = {}
+  for line in git("for-each-ref", "--format=%(objectname) %(refname:short) %(committerdate:unix)", "refs/remotes/origin/whiskerspilot-home*",
+                  "refs/heads/whiskerspilot-home*", cwd=cwd).splitlines():  # fmt: skip
+    commit, name, at = line.split()
+    if (m := HOME.search(name)) and commit != road and commit not in bad and road in has(commit):
+      found_[int(m[2])] = max(found_.get(int(m[2]), ("", 0, "", "")), (m[3], int(at), m[1], commit))
+  return [(name, commit) for _, (_, _, name, commit) in sorted(found_.items())]
+
+
+def in_order(log: str, road: str, bad: set[str], known: Callable[[str], str], has: Callable[[str], frozenset[str]], cwd: Path = REPO) -> list[tuple[str, str]]:
+  """The release writes "INSTALL ORDER ... 1. home7 528deb1e0, 2. ...". That counts, and what was built after it comes behind."""
+  waiting = homes(road, bad, has, cwd)
+  if not (lines := re.findall(r"INSTALL ORDER\b(.*)", log)):
+    return waiting
+  named = dict.fromkeys(c for s in SHA.findall(lines[-1]) if (c := known(s)) and c != road and c not in bad and road in has(c))
+  if not named:  # all of them are in the car
+    return waiting
+  listed = git("for-each-ref", "--format=%(objectname) %(refname:short)", "refs/remotes/origin/whiskerspilot-*", cwd=cwd)
+  heads = dict(line.split() for line in listed.splitlines())
+  out = [(heads.get(c, "").removeprefix("origin/").removeprefix("whiskerspilot-"), c) for c in named]
+  return out + [w for w in waiting if not any(w[1] in has(c) for c in named)]
+
+
+def only_for_a_test(commit: str, cwd: Path = REPO) -> bool:
+  """A version that never becomes one for driving: only on a branch that is called a test."""
+  names = [n for n in git("for-each-ref", f"--contains={commit}", "--format=%(refname:short)", "refs/heads", "refs/remotes/origin", cwd=cwd).splitlines() if n]
+  return any("test" in n for n in names) and not any(map(ROAD.match, names))
+
+
+def undescribed(span: list[str], told: set[str], called: dict[str, str], text: Callable[[str], str], cwd: Path = REPO) -> list[dict]:
+  """The work in a version that no entry speaks of. A branch that was merged is one piece of work, whatever is in it."""
+  out = []
+  for line in git("log", "--first-parent", "--format=%H%x09%P%x09%s", *span, cwd=cwd).splitlines():
+    commit, parents, subject = line.split("\t", 2)
+    own = {commit}
+    if " " in parents:
+      own = set(git("rev-list", "--no-merges", commit, f"^{parents.split()[0]}", cwd=cwd).split())
+      subject = re.sub(r"^Merge (?:[\w-]+ )?(?:[0-9a-f]{9,40})?:?\s*", "", subject)
+    if own & told or not any(c in called for c in own):
+      continue
+    out.append({"commit": commit[:9], "text": text(subject or called[next(c for c in own if c in called)])})
+  return out
 
 
 def fetch(cwd: Path = REPO) -> None:
@@ -187,11 +244,11 @@ def rows(text: str) -> list[dict]:
   return out
 
 
-def place(commits: list[str], car: str, following_: str, has: Callable[[str], frozenset[str]]) -> str:
-  """Of several, all have to be there."""
+def place(commits: list[str], steps: list[tuple[str, str]], has: Callable[[str], frozenset[str]]) -> tuple[str, str]:
+  """The first version that has all of them, as (status, its name). steps are the versions in the order in which they are in the car."""
   if not commits:
-    return "open"
-  return "car" if car and all(c in has(car) for c in commits) else "next" if following_ and all(c in has(following_) for c in commits) else "testing"
+    return "open", ""
+  return next(((status, version) for status, version in steps if version and all(c in has(version) for c in commits)), ("testing", ""))
 
 
 def found(text: str, known: Callable[[str], str], where: Callable[[list[str]], str]) -> list[dict]:
@@ -214,8 +271,8 @@ def found(text: str, known: Callable[[str], str], where: Callable[[list[str]], s
   return out
 
 
-def branches(car: str, following_: str, runs: dict[str, dict], text: Callable[[str], str], cwd: Path = REPO) -> list[dict]:
-  """What is built, or half built, and in neither version."""
+def branches(have: list[str], runs: dict[str, dict], text: Callable[[str], str], cwd: Path = REPO) -> list[dict]:
+  """What is built, or half built, and in none of the versions."""
   out = []
   since = time.time() - DAYS * 86400  # noqa: TID251 - the calendar's time, as git has it
   for line in git("for-each-ref", "--sort=-committerdate", "--format=%(refname:short)%09%(objectname)%09%(committerdate:unix)",
@@ -223,7 +280,7 @@ def branches(car: str, following_: str, runs: dict[str, dict], text: Callable[[s
     name, head, at = line.split("\t")
     if int(at) < since:
       break
-    if mine := changes([head, *(f"^{v}" for v in (car, following_) if v)], text, cwd):
+    if mine := changes([head, *(f"^{v}" for v in have)], text, cwd):
       out.append({"name": name, "commit": head[:9], "at": int(at), "tests": runs.get(head), "changes": mine})
   return out
 
@@ -252,7 +309,22 @@ def readable(text: Callable[[str], str], known: Callable[[str], str]) -> Callabl
   return hidden
 
 
-def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = REPO) -> dict:
+def settings() -> list[str]:
+  return sorted({i["switch"] for i in read_json(FOLDER / "improvements.json").get("items", []) if isinstance(i, dict) and i.get("switch")})
+
+
+def device() -> dict:
+  return threex.look(settings())
+
+
+def timeline(installed: list[dict], had: list[dict], known: Callable[[str], str]) -> list[dict]:
+  """What was in the car when: the log's lines, and what the 3X had without one."""
+  own = [h | {"commit": c} for h in had if (c := known(h["commit"]))]
+  extra = [h for h in own if not any(v["commit"] == h["commit"] and abs(v["at"] - h["at"]) < 6 * 3600 for v in installed)]
+  return sorted([*installed, *extra], key=lambda v: v["at"])
+
+
+def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = REPO, threex_: dict | None = None) -> dict:
   """Everything the page has to know, from what is there at this moment."""
   problems: list[str] = []
 
@@ -275,15 +347,36 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
     there = {called[c] for c in has(version) if c in called}
     return has(version) | {c for c, s in called.items() if s in there}
 
-  installed, named = releases(read(LOG), known)
-  car = installed[-1]["commit"] if installed else ""
-  never = refused(read(LOG), known)
-  after = built(car, never | {c for c, r in runs.items() if r["state"] == "failed"}, has, cwd) if car else ""
-  if not after:
-    after = following(car, [c for c in named if c not in never], has) if car else ""
-  items = [i for i in read_json(FOLDER / "improvements.json").get("items", []) if isinstance(i, dict)]
+  log, answer, now, wrong = read(LOG), threex_ or {}, time.time(), []  # noqa: TID251
+  written, named = releases(log, known)
+  installed = timeline(written, answer.get("had", []), known)
+  # the 3X knows best what is on it. Only an installation that the log has since its last answer is newer
+  on_it, last = known(answer.get("head", "")), written[-1] if written else None
+  newer = bool(last and last["at"] > answer.get("at", 0))
+  car = on_it if on_it and not newer else last["commit"] if last else ""
+  if answer.get("head") and not on_it and not newer:
+    wrong.append(f"The 3X has {answer['head'][:9]}, a version that isn't known here. Below is what the release's log says.")
+  elif on_it and last and on_it != last["commit"] and not newer:
+    wrong.append(f"The 3X has {on_it[:9]}, but the last installation in the release's log is {last['commit'][:9]}. This page goes by the 3X.")
+  elif on_it and last and on_it != last["commit"]:
+    wrong.append(f"The release's log has {last['commit'][:9]} as installed. The 3X hasn't confirmed it yet: its last answer was {on_it[:9]}.")
+  if on_it and answer.get("running") not in (None, answer["head"]):
+    wrong.append(f"The 3X still runs {answer['running'][:9]} until it restarts.")
+  when = next((v["at"] for v in reversed(installed) if v["commit"] == car), None)
+  trial = {c: only_for_a_test(c, cwd) for c in {v["commit"] for v in installed[-4:]} | {car} if c}
+  road = car if car and not trial[car] else next((v["commit"] for v in reversed(installed) if not trial.get(v["commit"])), "")
+  never = refused(log, known)
+  waiting = in_order(log, road, never, known, has, cwd) if road else []
+  if not waiting and road and (one := following(road, [c for c in named if c not in never], has)):
+    waiting = [("", one)]
+  good = [c for _, c in waiting if (runs.get(c) or {}).get("state") != "failed"]
+  after = good[0] if good else ""
+  steps = [("car", car), ("back", road if road != car else ""), *(("next", c) for c in good)]
+  listed = read_json(FOLDER / "improvements.json")
+  items, small = [i for i in listed.get("items", []) if isinstance(i, dict)], listed.get("small", [])
   live = known(m[-1]) if (m := CLOUD.findall(read(RELEASE / "handoff" / "whiskerspilot-cloudshare.md"))) else ""
-  status = {}
+  status, comes = {}, {}
+  names = {c: name or c[:9] for name, c in waiting}
   for i in items:
     came = [known(c) or c for c in i.get("commits", [])]
     if i.get("where") == "later" or not came:
@@ -293,22 +386,42 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
     elif i.get("where") == "pc":  # a tool runs from where it was written
       status[i["id"]] = "live" if all(map(known, i["commits"])) else "testing"
     else:
-      status[i["id"]] = place(came, car, after, holds)
+      status[i["id"]], version = place(came, steps, holds)
+      if status[i["id"]] == "next":
+        comes[i["id"]] = names[version]
   used = {c["version"] for i in items for g in i.get("groups", []) for c in g.get("clips", []) if c.get("version")}
-  filmed = {v: beside(c, car, has) for v in used if car and (c := known(v))}
-  versions = []
-  for n, v in enumerate(installed):
-    before = installed[n - 1]["commit"] if n else ""
+  filmed = {v: beside(c, road, has) for v in used if road and (c := known(v))}
+  versions, before, earlier = [], "", ""
+  for v in installed:
     if before and before != v["commit"]:
-      versions.append(v | {"commit": v["commit"][:9], "changes": changes([v["commit"], f"^{before}"], text, cwd)})
-  mended = lambda commits: place(commits, car, after, holds)  # noqa: E731
+      # a test version says nothing about what a version for driving brings after it
+      versions.append(v | {"commit": v["commit"][:9], "trial": trial.get(v["commit"], False), "changes": changes([v["commit"], f"^{before}"], text, cwd)})
+    if not trial.get(v["commit"]):
+      earlier, before = before if before != v["commit"] else earlier, v["commit"]
+  told = {known(c) for i in items for c in i.get("commits", [])} | {known(c) for c in small}
+  told |= {c for c, words in called.items() if words in {called[t] for t in told if t in called}}
+  builds, base = [], road
+  for name, c in waiting:
+    span = [c, f"^{base}"]
+    builds.append({"name": name, "commit": c[:9], "tests": runs.get(c), "said": said_of(c, log), "changes": len(changes(span, text, cwd)),
+                   "undescribed": undescribed(span, told, called, text, cwd)})  # fmt: skip
+    base = c
+  here = undescribed([road, f"^{earlier}"], told, called, text, cwd) if road and earlier else []
+  # words that a drive has overtaken
+  was = lambda at: next((v["commit"] for v in reversed(installed) if v["at"] <= at), "")  # noqa: E731
+  drove = {c for at in answer.get("drives", {}).values() if (c := was(at))}
+  overtaken = [i["id"] for i in items if status[i["id"]] in ("car", "back") and UNDRIVEN.search(i.get("proof", ""))
+               and any(place([known(c) or c for c in i["commits"]], [("car", d)], holds)[0] == "car" for d in drove)]  # fmt: skip
+  mended = lambda commits: place(commits, steps, holds)[0]  # noqa: E731
   value = {
-    "at": time.time(),  # noqa: TID251
-    "car": {"commit": car[:9], "at": installed[-1]["at"], "tests": runs.get(car)} if car else None,
-    "next": {"commit": after[:9], "tests": runs.get(after), "changes": changes([after, f"^{car}"], text, cwd)} if after else None,
+    "at": now,
+    "car": {"commit": car[:9], "at": when or now, "tests": runs.get(car), "trial": trial.get(car, False), "road": road[:9],
+            "asked": answer.get("at"), "silent": answer.get("silent")} if car else None,
+    "next": {"commit": after[:9], "tests": runs.get(after)} if after else None,
+    "builds": builds, "comes": comes, "mismatch": wrong, "undescribed": here, "overtaken": overtaken,
     "cloud": {"commit": live[:9]} if live else None,
-    "status": status, "switched": switched(read(SETTINGS)), "filmed": filmed, "versions": versions[::-1],
-    "branches": branches(car, after, runs, text, cwd) if car else [],
+    "status": status, "switched": switched(read(SETTINGS)), "set": answer.get("set", {}), "filmed": filmed, "versions": versions[::-1],
+    "branches": branches([v for v in (car, road, *(c for _, c in waiting)) if v], runs, text, cwd) if car else [],
     "found": [f | {k: text(f[k]) for k in ("what", "state")} for path in FOUND.values() for f in found(read(path), known, mended)],
     "problems": problems, "documents": hardware.newer(lambda *words: git(*words, cwd=cwd)),
   }  # fmt: skip

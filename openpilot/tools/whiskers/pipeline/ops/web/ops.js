@@ -191,9 +191,9 @@ function searchList() {
 
 // *** what got better: clips from the simulator and from real drives. Nothing of a clip is loaded before it is wanted ***
 
-const HOW = {car: "In your car now", live: "Live on your phone and PC", next: "Next version", testing: "Being built and tested", open: "Not solved yet", later: "Planned for later"};
+const HOW = {car: "In your car now", back: "Not in the test version, back with the next one", live: "Live on your phone and PC", next: "In the next versions", testing: "Being built and tested", open: "Not solved yet", later: "Planned for later"};
 const TOPICS = {stops: "Stops", cars: "Cars ahead", turns: "Steering", route: "Navigation", night: "Night", screens: "Screen", cloud: "Cloud and phone", workshop: "Workshop"};
-const SHORT = {car: "in your car", live: "live", next: "next", testing: "being tested", open: "not solved", later: "for later"};
+const SHORT = {car: "in your car", back: "back with the next version", live: "live", next: "next", testing: "being tested", open: "not solved", later: "for later"};
 const RUN = {passed: "Its tests passed", failed: "Its tests failed", running: "Its tests are running"};
 let better = null, betterSign = "", only = "";  // only: a topic
 const opened = new Set();  // the improvements that are open, also after a filter
@@ -258,12 +258,12 @@ function card(i) {
   if (pick?.kind === "SCREEN") thumb.className = "whole";
   if (pick) thumb.src = `/media/${pick.poster}`;
   const box = el("details", {className: "better", id: `better-${i.id}`, tabIndex: -1, open: opened.has(i.id)}, el("summary", {}, pick ? el("span", {className: "thumb"}, thumb) : "",
-    el("span", {className: "gist"}, el("h4", {}, i.title), el("span", {className: "short"}, i.short), i.switched ? el("span", {className: "off"}, `${["next", "testing"].includes(i.status) ? "Will be switched" : "Switched"} ${i.switched} for your drives`) : "",
+    el("span", {className: "gist"}, el("h4", {}, i.title), el("span", {className: "short"}, i.short), i.comes ? el("span", {className: "off"}, `Comes with ${i.comes}`) : "", i.switched ? el("span", {className: "off"}, `${["next", "testing", "back"].includes(i.status) ? "Will be switched" : "Switched"} ${i.switched} for your drives`) : "",
       kinds.length ? el("span", {className: "tags"}, ...kinds.map(badge)) : "")));
   const fill = () => {
     if (box.children.length > 1) return;
     box.append(el("div", {className: "inside"}, el("p", {}, i.what), el("p", {className: "result"}, i.result), ...i.groups.map(clips),
-      shown.length ? "" : el("p", {className: "meta"}, "There is no picture of this."), el("p", {className: "meta"}, i.proof), i.commits?.length ? el("p", {className: "meta"}, `Came with ${i.commits.join(", ")}.`) : ""));
+      shown.length ? "" : el("p", {className: "meta"}, "There is no picture of this."), el("p", {className: "meta"}, i.proof, i.driven ? " Since this was written, the car has been driven with it." : ""), i.commits?.length ? el("p", {className: "meta"}, `Came with ${i.commits.join(", ")}.`) : ""));
   };
   if (box.open) fill();
   box.firstChild.addEventListener("click", fill);  // toggle comes a moment later, and one would see it grow twice
@@ -277,13 +277,31 @@ function card(i) {
 const tested = (t) => t ? el("a", {href: t.link, target: "_blank", rel: "noreferrer", className: `run ${t.state}`}, RUN[t.state]) : "";
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-function versionNow(status, items) {
-  const v = better[status];
-  if (!v) return status === "next" && better.car ? el("div", {className: "version"}, el("h3", {}, "Next version"), el("p", {}, "None is chosen yet. What is being built is below.")) : "";
-  const brings = items.filter((i) => i.status === "next");
-  return el("div", {className: `version ${status}`}, el("h3", {}, HOW[status], " ", el("code", {}, v.commit)),
-    el("p", {}, status === "car" ? `Installed ${clock(v.at)}. ` : `${count(v.changes.length, "change")} more than your car has. It is only installed once its checks are done. `, tested(v.tests)),
-    status === "next" ? el("ul", {}, ...(brings.length ? brings.map((i) => i.title) : v.changes.slice(0, 5).map((c) => c.text)).map((t) => el("li", {}, t))) : "");
+function carNow() {
+  const v = better.car;
+  if (!v) return "";
+  const read = !v.asked ? "The 3X hasn't been asked yet, this is from the release's log." : v.silent ? `The 3X last answered ${ago(v.asked)}. It is probably switched off.` : `Read from the 3X itself, ${ago(v.asked)}.`;
+  return el("div", {className: `version car${v.trial ? " trial" : ""}`}, el("h3", {}, HOW.car, " ", el("code", {}, v.commit)),
+    v.trial ? el("p", {className: "not-for-road"}, "A test version, not for the road. ", v.road ? `The last one for driving was ${v.road}.` : "") : "",
+    el("p", {}, `Installed ${clock(v.at)}. `, tested(v.tests)), el("p", {className: "meta"}, read));
+}
+
+function nextOnes(items) {
+  if (!better.car) return "";
+  if (!better.builds.length) return el("div", {className: "version"}, el("h3", {}, "Next versions"), el("p", {}, "None is chosen yet. What is being built is below."));
+  const one = (b) => {
+    const brings = [...items.filter((i) => i.status === "next" && i.comes === (b.name || b.commit)).map((i) => i.title), ...b.undescribed.map((u) => `${u.text} (no entry yet)`)];
+    return el("li", {}, el("b", {}, b.name || "Next"), " ", el("code", {}, b.commit), " ", tested(b.tests), b.said === "not ready" ? el("span", {className: "meta"}, " Not ready yet.") : "",
+      el("ul", {}, ...(brings.length ? brings : [count(b.changes, "smaller change")]).map((t) => el("li", {}, t))));
+  };
+  return el("div", {className: "version next"}, el("h3", {}, "Next versions, in this order"), el("p", {}, "Each has everything of the one before it. If a later one is ready first, the ones before it are skipped."), el("ol", {}, ...better.builds.map(one)));
+}
+
+// Where the release's log, the 3X and the words here don't agree
+function doubts() {
+  const driven = better.items.filter((i) => i.driven), all_ = [...better.mismatch, ...better.undescribed.map((u) => `In your car, but without an entry here yet: ${u.text}`),
+    ...(driven.length ? [`You have driven with these since their text was written, so it can be out of date: ${driven.map((i) => i.title).join("; ")}.`] : [])];
+  return all_.length ? el("div", {className: "doubts"}, el("h3", {}, "Doesn't fit together yet"), el("ul", {}, ...all_.map((t) => el("li", {}, t)))) : "";
 }
 
 // Long lists stay closed. What is in them is only made when somebody looks
@@ -325,12 +343,12 @@ function betterList(words) {
   const chips = el("div", {className: "chips"}, el("div", {className: "choice", role: "group", "aria-label": "Topic"}, ...["", ...order].map((key) =>
     el("button", {"aria-pressed": String(only === key), onclick: () => { only = key; draw(true); }}, key ? TOPICS[key] : "All", el("span", {className: "meta"}, String(key ? fits.filter((i) => i.topic === key).length : fits.length))))));
   // always: what one has to know just because it is in the car
-  const warnings = better.items.filter((i) => i.beware && (i.always || i.status !== "car")), old = now() - better.at > 1200, rank = ["open", "testing", "next", "car"],
+  const warnings = better.items.filter((i) => i.beware && (i.always || i.status !== "car")), old = now() - better.at > 1200, rank = ["open", "testing", "next", "back", "car"],
     seen = better.found.filter((f) => has(words, f.what, f.state)), faults = rank.flatMap((s) => seen.filter((f) => f.status === s)), checks = seen.filter((f) => !f.status);
   const jump = (id, how, text) => el("button", {type: "button", className: `how ${how}`, onclick: () => goTo(id)}, text), working = only ? "" : workingNow(words);
   return [el("div", {className: "betters"}, better.at && !old && !better.problems.length ? "" : el("p", {className: "beware"}, better.at ? `This was put together ${ago(better.at)}${better.problems.length ? `, without ${better.problems.join(", ")}` : ""}, so it may be out of date.` : "Where each one is now isn't known at the moment."),
     gearCard(),
-    el("div", {className: "versions"}, versionNow("car", better.items), versionNow("next", better.items)),
+    el("div", {className: "versions"}, carNow(), nextOnes(better.items)), doubts(),
     warnings.length ? el("div", {className: "beware"}, el("h3", {}, "Be ready to brake or steer yourself"), el("ul", {}, ...warnings.map((i) => el("li", {}, i.beware)))) : "",
     chips, el("p", {className: "jumps"}, ...parts.map(([status, some]) => jump(`part-${status}`, status, `${some.length} ${SHORT[status]}`)), better.asked.length && !only ? jump("asked", "", "What you asked for") : ""),
     working, ...parts.map(([status, some]) => el("section", {}, el("h3", {className: `how ${status}`, id: `part-${status}`, tabIndex: -1}, HOW[status], el("span", {className: "meta"}, String(some.length))),

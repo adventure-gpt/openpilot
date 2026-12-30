@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from openpilot.tools.whiskers.pipeline.ops import improvements, progress
+from openpilot.tools.whiskers.pipeline import hosts
+from openpilot.tools.whiskers.pipeline.ops import improvements, progress, threex
 from openpilot.tools.whiskers.pipeline.ops.redact import Redactor
 
 NAMES = {"GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@example.com", "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@example.com"}
@@ -64,7 +65,8 @@ class TestProgress(unittest.TestCase):
                {"id": "tool", "commits": [self.idea[:9]], "where": "pc"}, {"id": "gone", "commits": ["fedcba987"]})  # fmt: skip
     got = self.look()
     self.assertEqual((got["car"]["commit"], got["next"]["commit"], got["next"]["tests"]["state"]), (self.car[:9], self.next[:9], "running"))
-    self.assertEqual([c["text"] for c in got["next"]["changes"]], ["Radar is used"])
+    self.assertEqual([(b["commit"], b["changes"]) for b in got["builds"]], [(self.next[:9], 1)])
+    self.assertEqual((got["mismatch"], got["undescribed"]), ([], []))
     self.assertEqual([(v["commit"], [c["text"] for c in v["changes"]]) for v in got["versions"]], [(self.car[:9], ["Stops at signs"])])
     self.assertEqual(got["status"], {"sign": "car", "radar": "next", "idea": "testing", "creep": "open", "box": "later", "tool": "live", "gone": "testing"})
     self.assertEqual(got["filmed"], {self.car[:9]: "car"})
@@ -133,6 +135,81 @@ class TestProgress(unittest.TestCase):
     self.log(f"- 23:55Z INSTALLED {self.car[:9]} (every file verified)", f"- 01:10Z: {self.next[:9]} is good",
              f"- 01:20Z: NEVER INSTALL {homes[0][:9]}, {homes[1][:9]} or older: it is too fast. {self.next[:9]} instead")  # fmt: skip
     self.assertEqual(self.look()["next"]["commit"], self.next[:9])
+
+  def on_it(self, commit, at, **more):
+    """What the 3X answers, some seconds after a version came onto it."""
+    before = [{"commit": self.car, "at": 1000.0}]
+    return {"head": commit, "running": commit, "at": at + 60, "had": before if commit == self.car else [*before, {"commit": commit, "at": at}], **more}
+
+  def seen(self, answer):
+    return progress.look({}, str, self.repo, answer)
+
+  def test_the_3x_knows_best_what_is_on_it(self):
+    self.git("checkout", "-q", "-b", "whiskerspilot-lot-test", self.old)
+    trial = self.commit("Steering force goes up in steps on an empty lot")
+    self.git("checkout", "-q", "-b", "whiskerspilot-home7", self.car)
+    home = self.commit("The car stops softly at the end")
+    self.items({"id": "sign", "commits": [self.car[:9]], "proof": "Not driven yet."}, {"id": "lot", "commits": [trial[:9]]},
+               {"id": "soft", "commits": [home[:9]]})  # fmt: skip
+    self.log(f"- 2026-12-29 23:55Z INSTALLED {self.car[:9]} (every file verified)")
+    was = progress.releases((self.release / "MATRIX.md").read_text(encoding="utf-8"), lambda s: self.car if self.car.startswith(s) else "")[0][0]["at"]
+    got = self.seen(self.on_it(self.car, was, drives={"0000000a--0": was + 3600}))
+    self.assertEqual((got["car"]["trial"], got["mismatch"], got["overtaken"]), (False, [], ["sign"]))  # it was driven, the words say it wasn't
+    # a test version without a line in the log: the 3X is believed, and the next ones still follow the last version for driving
+    got = self.seen(self.on_it(trial, was + 7200))
+    self.assertEqual((got["car"]["commit"], got["car"]["trial"], got["car"]["road"], got["next"]["commit"]), (trial[:9], True, self.car[:9], home[:9]))
+    self.assertEqual((got["status"], got["comes"]), ({"sign": "back", "lot": "car", "soft": "next"}, {"soft": "home7"}))
+    self.assertIn(f"The 3X has {trial[:9]}, but the last installation in the release's log is {self.car[:9]}", got["mismatch"][0])
+    self.assertEqual([v["commit"] for v in got["versions"]], [trial[:9]])
+    # the log is newer than its last answer
+    got = self.seen(self.on_it(self.old, was - 7200))
+    self.assertEqual(got["car"]["commit"], self.car[:9])
+    self.assertIn("hasn't confirmed it yet", got["mismatch"][0])
+    self.assertIn("a version that isn't known here", self.seen(self.on_it("f" * 40, was + 7200))["mismatch"][0])
+    self.assertIn("until it restarts", self.seen(self.on_it(self.car, was, running="e" * 40))["mismatch"][0])
+
+  def test_the_next_ones_in_the_order_of_the_release(self):
+    self.log(f"- 23:55Z INSTALLED {self.car[:9]} (every file verified)")
+    self.items({"id": "soft", "commits": []})
+    self.git("checkout", "-q", self.car)
+    made = {}
+    for name in ("home7", "home9", "home9b", "defaults10"):
+      self.git("checkout", "-q", "-b", f"whiskerspilot-{name}")
+      made[name] = self.commit(f"The work that came with {name}")
+      self.git("update-ref", f"refs/remotes/origin/whiskerspilot-{name}", made[name])
+    self.assertEqual([b["name"] for b in self.look()["builds"]], ["home7", "home9b"])
+    order = f"- 23:59Z INSTALL ORDER: 1. home7 {made['home7'][:9]}, 2. home9b {made['home9b'][:9]}, 3. defaults10 {made['defaults10'][:9]}."
+    ready = f"- 23:59Z **home7 {made['home7'][:9]} READY**, home9b {made['home9b'][:9]}, NOT READY"
+    self.log(f"- 23:55Z INSTALLED {self.car[:9]} (every file verified)", order, ready)
+    got = self.look()["builds"]
+    self.assertEqual([(b["name"], b["said"]) for b in got], [("home7", "ready"), ("home9b", "not ready"), ("defaults10", "")])
+    self.assertEqual([u["text"] for u in got[0]["undescribed"]], ["The work that came with home7"])  # nobody has written about it yet
+
+  def test_a_merged_branch_is_one_piece_of_work(self):
+    self.git("checkout", "-q", "-b", "whiskerspilot-part", self.car)
+    part = [self.commit(f"The car waits for the light, part {n}") for n in (1, 2)]
+    self.git("checkout", "-q", "-b", "whiskerspilot-home7", self.car)
+    self.git("merge", "-q", "--no-ff", "-m", f"Merge part {part[1][:9]}: it waits for the light", "whiskerspilot-part")
+    self.log(f"- 23:55Z INSTALLED {self.car[:9]} (every file verified)")
+    self.items({"id": "x", "commits": []})
+    self.assertEqual([u["text"] for u in self.look()["builds"][0]["undescribed"]], ["it waits for the light"])
+    self.items({"id": "x", "commits": [part[0][:9]]})
+    self.assertEqual(self.look()["builds"][0]["undescribed"], [])
+
+  def test_what_the_3x_answers(self):
+    said = "\n".join(["head " + "a" * 40, "moved 5000", "running " + "a" * 40, "parked 1", "set WhiskersGo 1", "set WhiskersNew ",
+                      *(f"drive 0000000a--b {4000 + n * 60}" for n in range(4)), "drive 0000000b--c 4900"])  # fmt: skip
+    got = threex.understood(said)
+    self.assertEqual((got["head"], got["parked"], got["set"], got["drives"]), ("a" * 40, True, {"WhiskersGo": "on"}, {"0000000a--b": 4000}))
+    host = mock.Mock()
+    with mock.patch.multiple(threex, FOLDER=self.list, ANSWER=self.list / "threex.json"), mock.patch.object(hosts, "threex", return_value=host):
+      host.run.return_value = said
+      self.assertEqual([h["commit"] for h in threex.look(["WhiskersGo", "no; reboot"])["had"]], ["a" * 40])
+      self.assertNotIn("reboot", host.run.call_args[0][0])
+      host.run.return_value = said.replace("a" * 40, "b" * 40)
+      self.assertEqual([h["commit"][0] for h in threex.look([])["had"]], ["a", "b"])
+      host.run.side_effect = hosts.Unreachable("off")
+      self.assertEqual((threex.look([])["head"][0], threex.look([])["silent"] > 0), ("b", True))  # what it said last
 
   def test_our_commits_can_be_read(self):
     redact = Redactor()

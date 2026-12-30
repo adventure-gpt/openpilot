@@ -36,11 +36,16 @@ def made_up(folder: Path) -> Path:
            {"n": 0, "said": "Roads like this are fine.", "answer": "Kept as it is.", "items": []}]
   (folder / "improvements.json").write_text(json.dumps({"items": items, "asked": asked}), encoding="utf-8")
   now, some = time.time(), [{"commit": "123456abc", "at": 1798000000, "text": "Rolls through the corner"}]  # noqa: TID251 - the page says how old it is
-  car, after = {"commit": "0123456ab", "at": now - 7200}, {"commit": "123456abc", "tests": None, "changes": some}
+  car, after = {"commit": "0123456ab", "at": now - 7200}, {"commit": "123456abc", "tests": None}
+  later = {"name": "home8", "commit": "abcdef012", "tests": None, "said": "not ready", "changes": 1}
+  later["undescribed"] = [{"commit": "abcdef012", "text": "It parks"}]
   state = {
-    "at": now, "car": car | {"tests": {"state": "passed", "link": "https://x"}}, "next": after, "cloud": None,
+    "at": now, "car": car | {"tests": {"state": "passed", "link": "https://x"}, "asked": now - 60, "trial": True, "road": "fedcba987"},
+    "next": after, "cloud": None,
     "status": {"a": "next", "c": "car", "b": "testing"},
-    "switched": {"WhiskersNew": "on"}, "filmed": {"0123456ab": "car", "123456abc": "newer"}, "versions": [car | {"changes": some}],
+    "builds": [after | {"name": "home7", "said": "", "changes": 1, "undescribed": []}, later], "comes": {"a": "home7"},
+    "mismatch": ["The 3X has another one."], "undescribed": [], "overtaken": ["c"], "set": {"WhiskersNew": "on"},
+    "switched": {"WhiskersNew": "off"}, "filmed": {"0123456ab": "car", "123456abc": "newer"}, "versions": [car | {"changes": some}],
     "branches": [{"name": "whiskerspilot-idea", "commit": "abcdef012", "at": int(now - 60), "tests": None, "changes": some}],
     "found": [{"what": "It nods at the end", "state": "open, longfix", "status": "open"}], "problems": [],
   }  # fmt: skip

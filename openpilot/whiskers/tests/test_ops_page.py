@@ -66,7 +66,7 @@ class PageCase(unittest.TestCase):
     (self.claude / "plans" / f"{BUSY}-drafts" / "a.md").write_text("# The tulip plan\n\n## Steps\n1. **Dig**\n")
     shutil.copytree(server.WEB, self.web)
     self.enterContext(mock.patch.object(improvements, "FOLDER", made_up(self.tmp / "improvements")))
-    self.enterContext(mock.patch.multiple(progress, look=mock.Mock(return_value={}), tests=dict))  # not the real branches
+    self.enterContext(mock.patch.multiple(progress, look=mock.Mock(return_value={}), tests=dict, device=dict, fetch=mock.Mock()))  # not the real branches
     files = {k: self.web / v.name if v.parent == server.WEB else v for k, v in server.FILES.items()}
     self.enterContext(mock.patch.multiple(server, WEB=self.web, FILES=files))
     self.enterContext(mock.patch.object(server.gate, "EVIDENCE", self.tmp / "evidence"))
@@ -466,9 +466,13 @@ class TestPage(PageCase):
     self.page.wait_for_selector(".better")
     self.assertEqual(self.page.locator(".better h4").all_text_contents(), ["In the car", "No stop for nothing", "Nothing to see"])  # the car first
     parts = self.page.locator("h3.how").all_text_contents()
-    self.assertEqual(parts, ["In your car now1", "Next version1", "Being built and tested1", "Every change, by version"])
-    self.assertEqual(self.page.locator(".version code").all_text_contents(), ["0123456ab", "123456abc"])
+    self.assertEqual(parts, ["In your car now1", "In the next versions1", "Being built and tested1", "Every change, by version"])
+    self.assertEqual(self.page.locator(".version code").all_text_contents(), ["0123456ab", "123456abc", "abcdef012"])
     self.assertIn("No stop for nothing", self.page.locator(".version.next").inner_text())  # what the next one brings
+    self.assertIn("It parks (no entry yet)", self.page.locator(".version.next li li").all_text_contents())
+    self.assertIn("A test version, not for the road. The last one for driving was fedcba987.", self.page.locator(".version.trial").inner_text())
+    self.assertIn("The 3X has another one.", self.page.locator(".doubts").inner_text())
+    self.assertIn("In the car.", self.page.locator(".doubts").inner_text())  # its words are older than a drive
     self.assertIn("It may stop there.", self.page.locator(".beware").inner_text())  # not in the car yet
     self.assertIn("It waits for nobody.", self.page.locator(".beware").inner_text())  # just because it is in the car
     self.assertIn("Switched on for your drives", self.page.locator(".better").first.inner_text())
