@@ -58,6 +58,7 @@ def main(args) -> None:
   for key, value in (("HasAcceptedTerms", terms_version), ("CompletedTrainingVersion", training_version), ("DongleId", "UnregisteredDevice")):
     params.put(key, value, block=True)
   params.put_bool("NavigationEnabled", True, block=True)
+  params.put_bool("WhiskersDriveStarted", True, block=True)  # it is in the middle of a drive, wherever the car is standing
   if args.tiles:
     params.put("NavTilesPath", str(args.tiles.resolve()), block=True)
 

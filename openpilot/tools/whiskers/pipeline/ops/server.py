@@ -3,16 +3,19 @@
   python -m openpilot.tools.whiskers.pipeline ops
 
 It answers only GET, has no button that changes anything, listens only on this computer, and refuses requests that another website makes through the browser.
-For a phone there is public.py, behind a sign-in.
+For a phone there is public.py, behind a sign-in. That is a process of its own, which asks this one: reading what the agents left can take a minute on a busy
+computer, and a phone doesn't wait that long. keeper.py starts both.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from http import HTTPStatus
@@ -21,7 +24,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from openpilot.tools.whiskers.pipeline import gate, hosts
-from openpilot.tools.whiskers.pipeline.ops.sources import Sources
+from openpilot.tools.whiskers.pipeline.ops.sources import REPO, Sources, excerpt, read_json
 
 PORT = 8377
 WEB = Path(__file__).resolve().parent / "web"
@@ -56,21 +59,43 @@ def program_version() -> str:
   return hashlib.sha256(b"".join(p.read_bytes() for p in sorted(WEB.parent.glob("*.py")))).hexdigest()[:12]
 
 
+class LocalServer(ThreadingHTTPServer):
+  daemon_threads = True
+  request_queue_size = 64
+  # on Windows that would let a second program take the same port, and each request would go to one of the two
+  allow_reuse_address = sys.platform != "win32"
+
+
 class Kept:
-  """The last answer, made again when it is older than so many seconds."""
+  """The last answer, made again when it is older than so many seconds. While somebody makes it again, everybody else gets the last one: on 2026-12-29 one
+  took more than a minute, and all who asked waited in line for it until there was no room left."""
 
   def __init__(self, make, seconds: float):
     self.make, self.seconds, self.at, self.value = make, seconds, float("-inf"), None
+    self.began: float | None = None
     self.lock = threading.Lock()
 
   def __call__(self):
-    with self.lock:
+    if not self.lock.acquire(blocking=self.at == float("-inf")):
+      return self.value
+    try:
       if time.monotonic() - self.at > self.seconds:
+        self.began = time.monotonic()
         self.value, self.at = self.make(), time.monotonic()
       return self.value
+    finally:
+      self.began = None
+      self.lock.release()
+
+  def age(self) -> float:
+    return time.monotonic() - self.at
+
+  def busy(self) -> float:
+    """For how many seconds it has been made now."""
+    return 0.0 if (began := self.began) is None else time.monotonic() - began
 
 
-def branches(repo: Path = hosts.REPO) -> list[dict]:
+def branches(repo: Path = REPO) -> list[dict]:
   fields = (
     "%(refname:short)%09%(objectname:short=9)%09%(committerdate:unix)%09%(ahead-behind:origin/whiskerspilot)%09%(upstream:track)%09%(worktreepath)%09%(subject)"
   )
@@ -126,6 +151,10 @@ class Ops:
     self.program = program_version()
     self.changed = Kept(lambda: program_version() != self.program, 10)
 
+  @property
+  def kept(self) -> list[Kept]:
+    return [k for k in vars(self).values() if isinstance(k, Kept)]
+
   def alerts(self, tests: list[dict]) -> list[dict]:
     """What needs a person and isn't a session: those have their own place on the page."""
     text = self.sources.redact
@@ -156,7 +185,7 @@ class Ops:
     known = {b["name"] for b in self.branches()}  # a session's branch is a guess from the folders it used
     sessions = [s | {"tree": next((n for n in (s["tree"], f"whiskerspilot-{s['tree']}") if n in known), "")} for s in self.sessions()]
     return {
-      "at": time.time(),  # noqa: TID251 - a date
+      "at": time.time() - self.sessions.age(),  # noqa: TID251 - when that was so
       "version": web_version(), "sessions": sessions, "alerts": self.alerts(tests), "gaming": self.gaming(), "dsh": "http://127.0.0.1:3088/",
       "branches": [b | {"subject": text(b["subject"])} for b in self.branches()], "tests": tests,
     }  # fmt: skip
@@ -186,7 +215,8 @@ class Ops:
         text = (self.log(t["id"], name) or {"text": ""})["text"] if c["log"] else ""
         line = next((x for x in (f"{name} {c['state']} {c['why']}", *text.splitlines()) if wanted in x.lower()), None)
         if line is not None:
-          more.append({"kind": "test", "id": t["id"], "check": name, "name": f"{t['branch']}, {name}", "at": t["at"], "text": line[:300]})
+          more.append({"kind": "test", "id": t["id"], "check": name, "name": f"{t['branch']}, {name}", "at": t["at"],
+                       "text": excerpt(line, line.lower().find(wanted))})  # fmt: skip
     return found | {"hits": more + found["hits"]}
 
   def answer(self, path: str, q: dict[str, str]):
@@ -213,8 +243,45 @@ class Ops:
     return None
 
 
+class View:
+  """What of the page may leave this computer. It is asked for under /phone, by public.py."""
+
+  def __init__(self, ops: Ops):
+    self.ops = ops
+
+  @property
+  def everything(self) -> bool:
+    return read_json(self.ops.sources.chosen).get("public_all") is True
+
+  def mine(self, session: str) -> bool:
+    session = session.partition("/")[0]
+    return self.everything or any(s["ours"] for s in self.ops.sessions() if s["id"] == session) or self.ops.sources.ours(session)
+
+  def answer(self, path: str, q: dict[str, str]):
+    everything = self.everything
+    if everything and path != "/api/overview":
+      return self.ops.answer(path, q)
+    match path:
+      case "/api/overview":
+        value = {k: v for k, v in self.ops.overview().items() if k != "dsh"}
+        return value | {"sessions": [s for s in value["sessions"] if everything or s["ours"]], "only": not everything}
+      case "/api/chat":
+        return self.ops.answer(path, q) if self.mine(q.get("id", "")) else None
+      case "/api/search":
+        if q.get("id") and not self.mine(q["id"]):
+          return None
+        return self.ops.answer(path, {k: v for k, v in q.items() if k != "all"})
+      case "/api/plans":
+        return [p for p in self.ops.plans() if p["ours"]]
+      case "/api/plan":
+        return self.ops.answer(path, q) if any(p["ours"] and p["name"] == q.get("name") for p in self.ops.plans()) else None
+      case "/api/log":
+        return self.ops.answer(path, q)
+    return None
+
+
 def handler(ops: Ops) -> type[BaseHTTPRequestHandler]:
-  allowed = {f"127.0.0.1:{ops.port}", f"localhost:{ops.port}"}
+  allowed, view = {f"127.0.0.1:{ops.port}", f"localhost:{ops.port}"}, View(ops)
 
   class Handler(BaseHTTPRequestHandler):
     server_version, sys_version = "ops", ""
@@ -229,8 +296,16 @@ def handler(ops: Ops) -> type[BaseHTTPRequestHandler]:
         if url.path == "/":
           body = body.replace(b"VERSION", web_version().encode())
         return self.reply(HTTPStatus.OK, body, KINDS[file.suffix] + ("; charset=utf-8" if file.parent == WEB else ""))
+      if url.path == "/health":  # for keeper.py: that it answers at all, and that nothing in it is stuck
+        return self.reply(HTTPStatus.OK, json.dumps({"busy": round(max(k.busy() for k in ops.kept), 1)}).encode(), "application/json")
+      q = {k: v[0] for k, v in parse_qs(url.query).items()}
       try:
-        value = ops.answer(url.path, {k: v[0] for k, v in parse_qs(url.query).items()})
+        if url.path.startswith("/phone/"):
+          for word in json.loads(base64.b64decode(self.headers.get("X-Hide", "")) or b"[]"):  # wherever it was once typed into a conversation, it isn't shown
+            ops.sources.redact.remember(str(word))
+          value = view.answer(url.path.removeprefix("/phone"), q)
+        else:
+          value = ops.answer(url.path, q)
       except Exception as e:  # nothing of the content in the answer
         return self.reply(HTTPStatus.INTERNAL_SERVER_ERROR, json.dumps({"error": type(e).__name__}).encode(), "application/json")
       if value is None:
@@ -254,20 +329,15 @@ def handler(ops: Ops) -> type[BaseHTTPRequestHandler]:
 
 
 def serve(port: int = PORT) -> None:
-  from openpilot.tools.whiskers.pipeline.ops import public
-
   ops = Ops(port=port)
-  server = ThreadingHTTPServer(("127.0.0.1", port), handler(ops))
+  server = LocalServer(("127.0.0.1", port), handler(ops))
 
   def begin() -> None:  # the list first: somebody waits for that
     ops.overview()
     ops.sources.look_through()
 
   threading.Thread(target=begin, daemon=True).start()
-  server.daemon_threads = True
   print(f"http://127.0.0.1:{port}", flush=True)
-  if (outside := public.start(ops)) is not None:
-    print(f"https://{outside.host}, for who signs in", flush=True)
   try:
     server.serve_forever()
   except KeyboardInterrupt:

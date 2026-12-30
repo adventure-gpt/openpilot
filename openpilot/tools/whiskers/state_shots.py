@@ -25,7 +25,7 @@ def pages(stage, name: str, layout, descriptions: bool) -> None:
       item._set_description_visible(descriptions)
   scroller.scroll_panel.set_offset(0)
   stage.shot(name)
-  for page in range(1, 9):
+  for page in range(1, 13):  # Driving is the longest list: 9 pages on 2026-12-29
     if items[-1].rect.y + items[-1].rect.height <= scroller.rect.y + scroller.rect.height + 1:
       break
     scroller.scroll_panel.set_offset(scroller.scroll_panel.offset - (scroller.rect.height - 200))
@@ -304,7 +304,7 @@ def check_monitored_drive(stage) -> None:
   from openpilot.selfdrive.ui.ui_state import ui_state
   from openpilot.tools.whiskers.screen_shots import Scene
   stage.layout._set_mode_for_state()
-  stage.now.started = True
+  stage.drive_off()
   stage.layout._sidebar.set_visible(False)
   stage.shot("comma_road")
   scene = Scene(stage.layout)

@@ -14,7 +14,9 @@ from unittest import mock
 
 import numpy as np
 
-from openpilot.tools.whiskers.pipeline import agents, archive, dashboard, facts, gate, habits, hosts, improve, signals, store
+from openpilot.tools.whiskers.cloud import encode
+from openpilot.tools.whiskers.pipeline import agents, archive, dashboard, facts, gate, habits, hosts, improve, signals, store, twin, twin_page
+from openpilot.whiskers import road_memory as rm
 
 HOME, WORK, SHOP = (30.0, -40.0), (30.05, -40.05), (30.02, -39.95)
 
@@ -276,6 +278,99 @@ class TestHabits(Temporary):
     self.assertNotRegex(text, r"30\.0\d|-?40\.0\d")
 
 
+class TestTwin(Temporary):
+  """The same made-up way several times, as signals, trips and roads."""
+
+  def drives(self, *who):
+    from openpilot.whiskers.tests.test_road_memory import STREET, Way
+    from openpilot.whiskers.tests.test_road_memory import drive as road_drive
+
+    self.names = []
+    for i, driver in enumerate(who):
+      name = f"{i:08d}--made-up"
+      c = road_drive(Way(STREET), day=22000 + i, seed=i, stops=[(1100, 3.0)], curve_speed=11.0)
+      n = len(c["v"]) // 600 * 600
+      north, east = (c[k][10:] - c[k][:-10] for k in ("gps_lat", "gps_lon"))
+      c["gps_bearing"] = np.degrees(np.arctan2(np.r_[np.full(10, east[0]), east] * np.cos(np.radians(30)), np.r_[np.full(10, north[0]), north])) % 360
+      drive(self.tmp / "s" / name, {k: v[:n] for k, v in c.items()}, n // 600)
+      self.names.append(name)
+      if driver:
+        self.db.execute("insert into labels values(?,?,'')", (name, driver))
+    facts.update(self.db, self.tmp / "s")
+    habits.learn(self.db, self.tmp / "s")
+    self.db.execute("update trips set partial=0")
+    for target, value in (("FILE", self.tmp / "roads.npz"), ("SOURCES", self.tmp / "roads.json"), ("MAPS", self.tmp / "none")):
+      patcher = mock.patch.object(twin, target, value)
+      patcher.start()
+      self.addCleanup(patcher.stop)
+
+  def test_learns_what_is_new_once(self):
+    self.drives("", "", "")
+    self.assertEqual([twin.learn(self.tmp / "s") for _ in range(2)], [3, 0])
+    self.assertEqual(len(twin.read().drives()), 3)
+    (self.tmp / "roads.npz").write_bytes(b"broken")
+    self.assertEqual(twin.learn(self.tmp / "s"), 3)
+
+  def test_a_way_with_what_is_on_it(self):
+    self.drives("", "", "")
+    twin.learn(self.tmp / "s")
+    (way,) = twin.routes(self.db, twin.read())
+    self.assertEqual((way["drives"], way["days"], way["drivers"]), (3, 3, {"not labeled": 3}))
+    kinds = {(i["what"], i["seen"]["state"]) for i in way["items"]}
+    self.assertIn(("usual stop", "learned"), kinds)
+    self.assertIn(("curve", "learned"), kinds)
+    self.assertGreater(way["known_again_km"], 1.4)
+    self.assertEqual({len(v) for v in way["chart"].values()}, {len(way["chart"]["m"])})
+
+  def test_somebody_private_is_shown_only_by_name(self):
+    self.drives("robin", "robin", "alex")
+    twin.learn(self.tmp / "s")
+    self.db.execute("insert into private values('alex')")
+    self.assertEqual([w["count"] for w in habits.from_store(self.db)["ways"]], [2])
+    self.assertEqual([w["count"] for w in habits.from_store(self.db, "Alex")["ways"]], [1])
+    everybody = twin.visible(self.db, twin.read())
+    self.assertEqual(len(everybody.drives()), 2)
+    self.assertEqual(twin.visible(self.db, twin.read(), "Alex").drives(), {rm.key_of(self.names[2])})
+    text = str(twin.routes(self.db, everybody)) + twin_page.page(twin.routes(self.db, everybody), twin.summary(everybody)) + dashboard.page(self.db)
+    self.assertIn("robin", text)
+    self.assertNotIn("alex", text.split("<h2>Drives</h2>")[0])
+
+  def test_what_the_3x_gets(self):
+    self.drives("robin", "", "alex")
+    twin.learn(self.tmp / "s")
+    self.db.execute("insert into private values('alex')")
+    robin, nobody, alex = (rm.key_of(n) for n in self.names)
+    memory, about = twin.for_device(self.db, twin.read())
+    self.assertEqual((memory.drives(), memory.forgotten), ({robin}, {alex}), "one without a label could be anybody's")
+    self.assertEqual((about["private"], about["without_a_label"]), (1, 1))
+    memory, _ = twin.for_device(self.db, twin.read(), unlabeled=True)
+    self.assertEqual(memory.drives(), {robin, nobody})
+    memory.save(self.tmp / "device.npz")
+    raw = b"".join(np.asarray(v).tobytes() for v in np.load(self.tmp / "device.npz").values())
+    self.assertNotIn(b"alex", raw)
+    self.assertNotIn(b"robin", raw)
+    on_the_3x = rm.Memory.load(self.tmp / "device.npz").joined(twin.read())
+    self.assertNotIn(alex, on_the_3x.drives(), "what it had learned of them itself is forgotten")
+
+  def test_how_good_it_is(self):
+    self.drives("", "", "")
+    result = twin.check(self.tmp / "s")
+    self.assertEqual((result["drives"], result["stops_there"], result["stops_expected"]), (3, 3, 3))
+    self.assertLess(result["stop_line_m"]["half_within"], 6)
+    self.assertGreater(result["km_on_a_known_road"], 0.8 * result["km"])
+
+  def test_no_coordinates_and_no_way_out_of_the_page(self):
+    self.drives("", "", "<script>")
+    twin.learn(self.tmp / "s")
+    memory = twin.read()
+    found = twin.routes(self.db, memory)
+    text = twin_page.page(found, twin.summary(memory)) + "\n".join(twin.lines(found))
+    self.assertNotRegex(text, r"(?<![\d.])(30|-40)\.\d{3}")
+    self.assertNotIn("<script>\"", text)
+    self.assertIn("\\u003cscript>", text)
+    self.assertIn("No way", twin_page.page([], ["nothing"]))
+
+
 class TestArchive(Temporary):
   def setUp(self):
     super().setUp()
@@ -350,6 +445,75 @@ class TestArchive(Temporary):
     with mock.patch.object(archive.subprocess, "Popen", return_value=process), self.assertRaises(hosts.Unreachable):
       archive.copy(host, names, {n: (50_000, n) for n in names}, self.where)
     self.assertEqual([(self.where / n).is_file() for n in names], [True, False])
+
+  def test_the_cloud_s_copies_come_before_full_video(self):
+    names = [f"0000000{d}--abc/{f}" for d in (1, 2) for f in ("files/0/fcamera.hevc", "view/0/road.hd.h264", "files/0/qcamera.ts", "files/record.json")]
+    order = archive.wanted({n: (4, n) for n in names}, self.where)
+    self.assertEqual([n[7] + n[-4:] for n in order], ["2json", "1json", "2a.ts", "1a.ts", "2h264", "1h264", "2hevc", "1hevc"])
+    text = "".join(f"5 {n}\n" for n in (*names, "00000001--abc/view/0/road.failed", "00000001--abc/view/0/roof.hd.h264",
+                                         "00000001--abc/view/0/../../x/road.hd.h264",
+                                         "00000001--abc/meta.json", "00000001--abc/view/0/road.hd.h264.partial"))
+    host = mock.Mock(reader="", drives="/d", run=mock.Mock(return_value=text))
+    host.name = "oracle"
+    self.assertEqual(sorted(archive.listing(host)), sorted(names))
+
+  def test_hashes_of_copies_have_names_of_their_own(self):
+    archive.compared(self.fresh(), {"00000001--abc": {"0/rlog.zst": "a", "view/0/road.hd.h264": "b"}})
+    archive.compared(self.where, {"00000001--abc": {"record.json": "c"}})
+    sums = json.loads((self.where / "00000001--abc" / "sha256.json").read_text())
+    self.assertEqual(sums, {"0/rlog.zst": "a", "record.json": "c", "view/0/road.hd.h264": "b"})
+
+  def fresh(self) -> Path:
+    archive.init(self.where, small=True)
+    (self.where / "00000001--abc").mkdir()
+    return self.where
+
+  def test_one_at_a_time(self):
+    archive.init(self.where, small=True)
+    with archive.only_one(self.where), self.assertRaises(archive.NotReady):
+      archive.run()
+    with mock.patch.object(archive.hosts, "oracle", return_value=None), mock.patch.object(archive.hosts, "threex", return_value=None):
+      self.assertEqual(archive.run()["files"], 0)
+
+  def test_copies_are_made_here_but_not_beside_a_game(self):
+    folder = self.fresh() / "00000001--abc" / "files" / "3"
+    folder.mkdir(parents=True)
+    for name in ("fcamera.hevc", "ecamera.hevc", "dcamera.hevc"):
+      (folder / name).write_bytes(name.encode())
+    asked = []
+
+    def encode_(root, drive, minute, view, source, ffmpeg, drives=None):
+      asked.append(view)
+      if view == "cabin":
+        return "it is broken"
+      for size in encode.copies(view):
+        path = drives / drive / "view" / str(minute) / f"{view}.{size}.h264"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(f"{view} {size}".encode())
+      return None
+    with mock.patch.object(encode, "encode", encode_), mock.patch.object(archive.shutil, "which", return_value="ffmpeg"):
+      said = archive.copies(quiet=lambda: True, floor=0, say=lambda _: None)
+      self.assertEqual((said["made"], said["left"], asked), (0, 3, []))
+      said = archive.copies(floor=1 << 60, say=lambda _: None)
+      self.assertEqual((said["made"], asked), (0, []))
+      said = archive.copies(floor=0, say=lambda _: None)
+      self.assertEqual((said["made"], len(said["failed"]), said["left"]), (2, 1, 0))
+      archive.copies(floor=0, say=lambda _: None)  # and what can't be done isn't tried every time
+    self.assertEqual(sorted(asked), ["cabin", "road", "wide"])
+    sums = json.loads((self.where / "00000001--abc" / "sha256.json").read_text())
+    self.assertEqual(sums["view/3/wide.sd.h264"], hashlib.sha256(b"wide sd").hexdigest())
+    self.assertEqual({(folder / n).read_bytes() for n in ("fcamera.hevc", "ecamera.hevc")}, {b"fcamera.hevc", b"ecamera.hevc"})
+
+  def test_prune_leaves_what_somebody_watches(self):
+    video = self.fresh() / "00000001--abc" / "files" / "0" / "fcamera.hevc"
+    video.parent.mkdir(parents=True)
+    video.write_bytes(b"x")
+    self.db.execute("insert into drives(drive) values('00000001--abc')")
+    with mock.patch.object(Path, "unlink", side_effect=PermissionError):
+      self.assertEqual(archive.prune(self.db, 1 << 60, really=True), [])
+    self.assertTrue(video.exists())
+    self.assertEqual(archive.prune(self.db, 1 << 60, really=True), ["00000001--abc/files/0/fcamera.hevc"])
+    self.assertFalse(video.exists())
 
   def test_prune_takes_only_plain_video(self):
     archive.init(self.where, small=True)

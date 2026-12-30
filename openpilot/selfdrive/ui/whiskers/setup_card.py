@@ -51,6 +51,7 @@ DETAILS = {
   "no_map": tr_noop("None yet. Copy one from your computer to follow routes."),
   "offline_map": tr_noop("Offline map: {name}"),
   "map_server": tr_noop("From your map server."),
+  "mapbox_map": tr_noop("From Mapbox, while there is a connection."),
 }
 
 COLORS = {State.DONE: theme.CYAN, State.READY: theme.CYAN, State.OFF: theme.MUTED, State.ACTIVE: theme.AMBER, State.TODO: theme.MUTED,

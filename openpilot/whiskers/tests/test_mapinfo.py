@@ -1,4 +1,5 @@
 """Road details from the map: which stop faces the car, the limit for its direction, and never anything from a road it isn't on."""
+import math
 import tempfile
 import time
 import tracemalloc
@@ -10,6 +11,7 @@ import numpy as np
 import openpilot.cereal.messaging as messaging
 from openpilot.selfdrive.navigation import map_details as md
 from openpilot.selfdrive.navigation import road_ahead
+from openpilot.selfdrive.navigation.helpers import FIX_AGE
 from openpilot.selfdrive.navigation.mapinfod import MAX_POSITION_ERROR, MapInfo, message
 from openpilot.tools.whiskers import map_details as builder
 
@@ -28,6 +30,7 @@ class Town:
     self.nodes: dict[tuple[float, float], int] = {}
     self.tags: dict[int, dict] = {}
     self.ways: list[tuple[list[int], dict]] = []
+    self.signs: list[tuple[float, float, float | None, int]] = []  # of a published list
 
   def node(self, east: float, north: float, **tags) -> int:
     ident = self.nodes.setdefault((round(east, 2), round(north, 2)), len(self.nodes) + 1)
@@ -41,6 +44,7 @@ class Town:
 
   def write(self, path: Path) -> Path:
     build = builder.Builder()
+    build.signs = [builder.Sign(*reversed(at(east, north)), heading, kind) for east, north, heading, kind in self.signs]
     places = {ident: at(*place) for place, ident in self.nodes.items()}
     for ident, tags in self.tags.items():
       build.add(("node", ident, places[ident][1], places[ident][0], tags))
@@ -59,7 +63,10 @@ class Car:
 
   def drive(self, east: float, north: float, bearing: float = 0.0, speed: float = 15.0, accuracy: float = 3.0, fix: bool = True,
             age: float = 0.0, route: list | None = None):
+    """The car is there now. Its receiver says where it was a moment ago."""
     now = time.monotonic()
+    late = speed * FIX_AGE['gpsLocation']
+    east, north = east - late * math.sin(math.radians(bearing)), north - late * math.cos(math.radians(bearing))
     gps = messaging.new_message('gpsLocation', valid=True)
     gps.gpsLocation.longitude, gps.gpsLocation.latitude = at(east, north)
     gps.gpsLocation.bearingDeg, gps.gpsLocation.speed, gps.gpsLocation.hasFix = bearing % 360, speed, fix
@@ -87,7 +94,12 @@ class MapTestCase(unittest.TestCase):
     return car
 
   def stops(self, ahead) -> list[tuple[str, int, bool]]:
-    return [(md.KINDS[s.kind], round(s.distance), s.faces_us) for s in ahead.stops]
+    """What somebody has seen there."""
+    return [(md.KINDS[s.kind], round(s.distance), s.faces_us) for s in ahead.stops if s.basis != md.GUESSED]
+
+  def expected(self, ahead) -> list[tuple[str, int, bool]]:
+    assert not any(s.faces_us for s in ahead.stops if s.basis == md.GUESSED), "nobody has seen it"
+    return [(md.KINDS[s.kind], round(s.distance), s.road_ends) for s in ahead.stops if s.basis == md.GUESSED]
 
 
 def crossroads(**stop) -> Town:
@@ -133,9 +145,10 @@ class TestStops(MapTestCase):
       town = crossroads()
       town.node(0, 400, **junction)
       car = self.car(town)
-      for found, expected in ((self.stops(car.drive(0, 200)), main), (self.stops(car.drive(-100, 400, bearing=90)), side)):
-        (_, distance, faces), = found
-        assert faces == expected and (abs(distance - 193) <= 2 or abs(distance - 93) <= 2), (junction, found)
+      line = 10 if junction["highway"] == "traffic_signals" else 7
+      for ahead, middle, expected in ((car.drive(0, 200), 200, main), (car.drive(-100, 400, bearing=90), 100, side)):
+        stop, = ahead.stops
+        assert stop.faces_us == expected and abs(stop.distance - (middle - line)) <= 1, (junction, stop)
       car.mapinfo.close()
 
   def test_stop_for_the_side_road_only(self):
@@ -163,6 +176,136 @@ class TestStops(MapTestCase):
     town.node(0, 300, highway="give_way", direction="forward")
     car = self.car(town)
     assert self.stops(car.drive(0, 50)) == [("railroad", 150, True), ("yield", 250, True)]
+
+
+class TestExpected(MapTestCase):
+  """Stops that aren't in OpenStreetMap, from how the roads meet."""
+
+  @staticmethod
+  def junction(side: str = "residential", main: str = "secondary", across: bool = False, **tags) -> Town:
+    """Side Street north, to Main Street at 400 m or over it."""
+    town = Town()
+    town.road((0, 0), (0, 400), *([(0, 800)] if across else []), name="Side Street", highway=side, **tags)
+    town.road((-600, 400), (0, 400), (600, 400), name="Main Street", highway=main)
+    return town
+
+  def test_the_road_ends(self):
+    car = self.car(self.junction())
+    (kind, distance, ends), = self.expected(car.drive(0, 100))
+    assert (kind, ends) == ("stopSign", True) and 287 <= distance <= 295, distance
+    assert car.drive(-300, 400, bearing=90).stops == [], "the road that goes on doesn't stop"
+
+  def test_over_a_bigger_road(self):
+    car = self.car(self.junction(across=True))
+    assert [s[::2] for s in self.expected(car.drive(0, 100))] == [("stopSign", False)]
+    assert [s[::2] for s in self.expected(car.drive(0, 700, bearing=180))] == [("stopSign", False)]
+    assert car.drive(-300, 400, bearing=90).stops == []
+
+  def test_a_wide_road_is_stopped_at_earlier(self):
+    town = self.junction()
+    town.ways[1][1]["lanes"] = "6"
+    narrow = self.expected(self.car(self.junction()).drive(0, 100))[0][1]
+    assert 6 <= narrow - self.expected(self.car(town).drive(0, 100))[0][1] <= 8
+
+  def test_a_bend_with_a_side_street(self):
+    """The road turns, keeps its name, and the side street goes straight on from it."""
+    town = Town()
+    town.road((0, 0), (0, 400), (300, 550), name="Main Street")
+    town.road((0, 400), (-300, 400), name="Side Street")
+    assert self.car(town).drive(0, 100).stops == []
+
+  def test_driveways(self):
+    town = self.junction(main="service")
+    assert self.car(town).drive(0, 100).stops == [], "a driveway is no road to stop for"
+    assert self.car(self.junction(side="service")).drive(0, 100).stops == [], "out of a parking lot people drive themselves"
+
+  def test_a_roundabout(self):
+    town = Town()
+    ring = [(0, 385), (15, 400), (0, 415), (-15, 400), (0, 385)]
+    town.road(*ring, highway="secondary", junction="roundabout")
+    town.road((0, 0), (0, 385), name="Side Street", highway="secondary")
+    town.road((0, 415), (0, 800), name="Side Street", highway="secondary")
+    assert [s[0] for s in self.expected(self.car(town).drive(0, 100))] == ["yield"]
+
+  def test_a_mapped_one_is_all_there_is(self):
+    town = self.junction()
+    town.ways[0][0].insert(1, town.node(0, 392, highway="stop"))
+    ahead = self.car(town).drive(0, 100)
+    assert self.stops(ahead) == [("stopSign", 292, True)] and self.expected(ahead) == []
+
+  def test_a_signal_on_one_road_is_one_for_all(self):
+    town = self.junction(across=True)
+    town.ways[1][0].insert(1, town.node(-10, 400, highway="traffic_signals", traffic_signals__direction="forward"))
+    town.tags[town.node(-10, 400)] = {"highway": "traffic_signals", "traffic_signals:direction": "forward"}
+    car = self.car(town)
+    assert [s[0] for s in self.expected(car.drive(0, 100))] == ["signal"]
+    assert [s[0] for s in self.stops(car.drive(-300, 400, bearing=90))] == ["signal"]
+
+  def test_an_all_way_stop(self):
+    """Mapped on one road, and tagged as one of all: nobody has to expect the others."""
+    town = self.junction(across=True)
+    town.ways[0][0].insert(1, town.node(0, 390, highway="stop", stop="all"))
+    car = self.car(town)
+    for east, north, bearing in ((0, 100, 0), (0, 700, 180), (-300, 400, 90), (300, 400, 270)):
+      assert [s[::2] for s in self.stops(car.drive(east, north, bearing=bearing))] == [("stopSign", True)], bearing
+
+
+class TestPublished(MapTestCase):
+  """The states' and cities' own lists of signs."""
+
+  def test_a_sign_beside_the_road(self):
+    town = TestExpected.junction(across=True)
+    town.signs = [(6, 391, 4.0, md.STOP)]  # on the right, for those who go north
+    car = self.car(town)
+    ahead = car.drive(0, 100)
+    assert [(s.kind, s.faces_us, s.basis) for s in ahead.stops] == [(md.STOP, True, md.LISTED)]
+    back = car.drive(0, 700, bearing=180)
+    assert self.stops(back) == [] and len(self.expected(back)) == 1
+
+  def test_a_sign_on_the_bigger_road(self):
+    """What no rule would expect."""
+    town = TestExpected.junction(across=True)
+    town.signs = [(-9, 394, 90.0, md.STOP)]
+    car = self.car(town)
+    assert [s[::2] for s in self.stops(car.drive(-300, 400, bearing=90))] == [("stopSign", True)]
+    assert self.stops(car.drive(300, 400, bearing=270)) == []
+
+  def test_a_signal_is_for_every_road(self):
+    town = TestExpected.junction(across=True)
+    town.signs = [(12, 410, None, md.SIGNAL)]
+    car = self.car(town)
+    for east, north, bearing in ((0, 100, 0), (0, 700, 180), (-300, 400, 90), (300, 400, 270)):
+      ahead = car.drive(east, north, bearing=bearing)
+      assert [s[::2] for s in self.stops(ahead)] == [("signal", True)] and self.expected(ahead) == [], bearing
+
+  def test_already_mapped(self):
+    town = TestExpected.junction()
+    town.ways[0][0].insert(1, town.node(0, 392, highway="stop"))
+    town.signs = [(6, 389, 0.0, md.STOP)]
+    ahead = self.car(town).drive(0, 100)
+    assert [(s.kind, s.basis, round(s.distance)) for s in ahead.stops] == [(md.STOP, md.MAPPED, 292)]
+
+  def test_nowhere_near(self):
+    town = TestExpected.junction()
+    town.signs = [(90, 300, 0.0, md.STOP), (0, 200, 90.0, md.STOP)]
+    assert self.stops(self.car(town).drive(0, 100)) == []
+
+  def test_the_file(self):
+    path = self.folder / "signs.csv"
+    path.write_text("40.1,-95.2,185.1,stop,vermont\n40.2,-95.3,,signal,maine\n")
+    assert builder.read_signs(path) == [builder.Sign(40.1, -95.2, 185.1, md.STOP), builder.Sign(40.2, -95.3, None, md.SIGNAL)]
+
+
+class TestMerge(unittest.TestCase):
+  def test_the_surest_wins(self):
+    def stop(distance, basis, kind=md.STOP, faces=False, ends=False):
+      return road_ahead.Stop(distance, kind, faces, basis, ends)
+    assert road_ahead.merge([stop(100, md.GUESSED, ends=True), stop(105, md.LEARNED)]) == [stop(105, md.LEARNED, ends=True)]
+    assert road_ahead.merge([stop(105, md.MAPPED, faces=True), stop(100, md.LEARNED)]) == [stop(105, md.MAPPED, faces=True)]
+    assert road_ahead.merge([stop(100, md.MAPPED), stop(110, md.MAPPED, faces=True)]) == [stop(100, md.MAPPED, faces=True)]
+    signal = stop(120, md.MAPPED, md.SIGNAL, True)
+    assert road_ahead.merge([stop(100, md.GUESSED), signal, stop(400, md.GUESSED)]) == [signal, stop(400, md.GUESSED)]
+    assert len(road_ahead.merge([stop(i * 100, md.GUESSED) for i in range(20)])) == road_ahead.MAX_STOPS
 
 
 class TestLimits(MapTestCase):
@@ -280,6 +423,23 @@ class TestRoute(MapTestCase):
     assert not car.drive(0, 100, route=route).on_route
     assert not car.drive(0, 100, bearing=180, route=[(0, 0), (0, 800)]).on_route, "driving it backwards"
 
+  def test_the_bypass_lane_that_the_route_leaves_out(self):
+    """A real drive: the route went through the middle of the intersection, the driver took the bypass, and the stop sign at its end was not told."""
+    town = Town()
+    town.road((0, 0), (0, 360), (0, 400), (0, 800), name="Main Street", highway="secondary")
+    town.road((-300, 400), (0, 400), (40, 400), (400, 400), name="Oak Avenue", highway="tertiary")
+    town.road((0, 360), (12, 380), town_stop := (30, 394), (40, 400), highway="secondary_link")
+    town.node(*town_stop, highway="stop", direction="forward")
+    car = self.car(town)
+    route = [(0, 0), (0, 400), (400, 400)]
+    ahead = car.drive(0, 330, route=route)
+    assert ahead.on_route and self.stops(ahead) == []
+    ahead = car.drive(9, 375, bearing=31)  # just onto it, from the road before
+    assert ahead.on_route and [s[::2] for s in self.stops(ahead)] == [("stopSign", True)] and 20 <= ahead.stops[0].distance <= 32, ahead.stops
+    assert self.stops(car.drive(150, 400, bearing=90)) == [], "back on the route"
+    car.drive(0, 330, route=route)
+    assert self.stops(car.drive(25, 391, bearing=52)) == [], "one odd fix, not where the last road ends"
+
   def test_navd_gone(self):
     car = self.car(self.town())
     assert car.drive(0, 100, route=[(0, 0), (0, 800)]).on_route
@@ -381,7 +541,8 @@ class TestMessage(MapTestCase):
     sent = messaging.log_from_bytes(msg.to_bytes())
     info = sent.whiskersMapInfo
     assert sent.valid and info.roadName == "Main Street" and info.source == "test" + md.SUFFIX and not info.onRoute
-    assert [(s.kind, s.facesUs) for s in info.stops] == [("stopSign", True)]
+    assert [(s.kind, s.facesUs, s.basis, s.roadEnds) for s in info.stops] == [("stopSign", True, "mapped", False)]
+    self.assertAlmostEqual(info.reach, 700, delta=2)
     assert info.speedLimit == 0.0 and list(info.curves) == []
 
 

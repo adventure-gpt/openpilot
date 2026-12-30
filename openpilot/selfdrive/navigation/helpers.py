@@ -1,6 +1,9 @@
 import time
 
 MAX_ADVANCE_SECONDS = 1.5
+# WhiskersPilot: how old a fix already is when it arrives. The 3X's receiver (gpsLocation) takes this long: at 37 mph the car is 10 m further on. Measured on
+# four drives by the speed and the way between its fixes against the wheels': 0.6 to 0.7 s
+FIX_AGE = {'gpsLocation': 0.6}
 
 
 def latest_gps_source(sm) -> str | None:
@@ -12,6 +15,7 @@ def latest_gps_source(sm) -> str | None:
 
 
 def traveled_since_fix(sm, source: str) -> float:
-  """WhiskersPilot: meters driven since the last fix. A 3X's receiver may only give one a second, and the maps the model
+  """WhiskersPilot: meters driven since the last fix was true. A 3X's receiver may only give one a second, and the maps the model
   was trained on have no such lag."""
-  return max(float(sm[source].speed), 0.0) * min(max(time.monotonic() - sm.recv_time[source], 0.0), MAX_ADVANCE_SECONDS)
+  since = min(max(time.monotonic() - sm.recv_time[source], 0.0), MAX_ADVANCE_SECONDS) + FIX_AGE.get(source, 0.0)
+  return max(float(sm[source].speed), 0.0) * since

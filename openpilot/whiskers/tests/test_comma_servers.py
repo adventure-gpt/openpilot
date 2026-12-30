@@ -737,6 +737,7 @@ NETWORK = {
   "openpilot/common/swaglog.cc": "no connection: the computer's name",
   "openpilot/common/swaglog.py": "no connection: the computer's name",
   "openpilot/selfdrive/navigation/geocode.py": "place search: Mapbox, Photon, Nominatim",
+  "openpilot/selfdrive/navigation/mapbox_tiles.py": "map: Mapbox, where the offline map ends",
   "openpilot/selfdrive/navigation/providers.py": "directions: Mapbox, Valhalla",
   "openpilot/selfdrive/navigation/tiles.py": "map: Mapbox. comma's hosted map goes through api.py, which refuses",
   "openpilot/selfdrive/ui/lib/api_helpers.py": "comma's API: refuses",

@@ -17,6 +17,7 @@ PE26007), so the interesting result is how late is too late.
   python openpilot/tools/whiskers/lead_scenarios.py --scorecard              # only the stopped-car scorecard, half a minute
   python openpilot/tools/whiskers/lead_scenarios.py --scorecard --compare    # and what changed since the committed reference
   python openpilot/tools/whiskers/lead_scenarios.py --json out.json
+  python openpilot/tools/whiskers/lead_scenarios.py --sources                # what the car's own camera brings (WhiskersFactoryCameraLead)
   python openpilot/tools/whiskers/lead_scenarios.py --car fitted --seeds 5   # the scorecard with the fitted car and five cars from its spread
 
 This is a planner and control simulation. It does not show whether the camera or radar will see a stopped car.
@@ -45,7 +46,7 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 from openpilot.selfdrive.controls.radard import RADAR_TO_CAMERA, RadarD
 from openpilot.selfdrive.modeld.constants import ModelConstants
-from openpilot.tools.whiskers.sonata_model import KINDS, MEASURED_BRAKING, Brakes, Longitudinal, fitted
+from openpilot.tools.whiskers.sonata_model import KINDS, MEASURED_BRAKING, Brakes, FactoryCamera, Longitudinal, fitted
 from openpilot.whiskers.smooth_stops import lead_is_close
 
 GAS_JERK = 3.0         # m/s^3, the limits openpilot sends the car in SCC14
@@ -56,6 +57,7 @@ MPH = CV.MPH_TO_MS
 SUBSTEPS = round(DT_MDL / DT_CTRL)
 RADAR_RANGE = 150.0    # m, as in sonata_car.py. In public Sonata logs the radar first reports a standing car anywhere from 179 m down to 15 m
 STANDS_FOR = 2.0       # s, after which a car behind a parked one isn't going to move again
+CAMERA_LIST = "list"   # in place of radar points: the list of the car's own camera
 
 
 @dataclass(frozen=True)
@@ -143,20 +145,23 @@ class Plant:
     return a + (target - a) * DT_CTRL / lag
 
 
-def simulate(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG, points: bool = True, camera: Camera = TYPICAL, early=None,
-             smooth=None, car_model: Longitudinal | None = None) -> Result:
+def simulate(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG, points: bool | str = True, camera: Camera = TYPICAL, early=None,
+             smooth=None, car_model: Longitudinal | None = None, witness: bool = False) -> Result:
   """points: whether the radar reports objects. The camera is the same either way: with them radard takes the distance and speed from the radar.
+  With CAMERA_LIST it takes them from the car's own camera, what the setting WhiskersFactoryCameraLead does.
   early: an EarlySlowdownSource, what the setting WhiskersEarlySlowdown does in plannerd (openpilot/whiskers/early_slowdown.py).
+  witness: what the setting WhiskersSecondWitness does in radard and plannerd (openpilot/whiskers/second_witness.py).
   smooth: a SmoothStops, what the setting WhiskersSmoothStops does in controlsd (openpilot/whiskers/smooth_stops.py)."""
   CP = CP or sonata()
-  planner, control, radard = LongitudinalPlanner(CP, init_v=s.ego), LongControl(CP), RadarD(CP.radarDelay)
+  planner, control, radard = LongitudinalPlanner(CP, init_v=s.ego), LongControl(CP), RadarD(CP.radarDelay, second_witness=witness)
+  planner.second_witness = witness
   sm: Any = Messages()
   lead_t, lead_v = zip(*s.lead, strict=True)
   x, v, a, command = 0.0, s.ego, 0.0, 0.0
   x_lead = s.gap
   plant = Plant(CP, brake_lag, car_model)
   hinted_at = hard_braking = warning_ttc = None
-  radar_sees, stood = False, 0.0
+  radar_sees, stood, factory_camera = False, 0.0, FactoryCamera(DT_MDL)
   radar_detect = min(s.detect if s.radar_detect is None else s.radar_detect, RADAR_RANGE)
   limits = min_accel(CP), CarControllerParams.ACCEL_MAX
   min_gap, max_brake, min_ttc, trace = s.gap, 0.0, float('inf'), []
@@ -187,7 +192,10 @@ def simulate(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG, points: bool = 
     model.action.desiredAcceleration = float(a + 0.5)
 
     radar_sees = radar_sees or gap <= radar_detect
-    if points and radar_sees:
+    if points == CAMERA_LIST:
+      if (listed := factory_camera.see(gap if radar_sees else float('inf'), v_lead)) is not None:
+        radar.points = [car.RadarData.RadarPoint(trackId=1, dRel=listed[0], yRel=0.0, vRel=float(listed[1] - v))]
+    elif points and radar_sees:
       radar.points = [car.RadarData.RadarPoint(trackId=1, dRel=float(max(gap, 0.0)), yRel=0.0, vRel=float(v_lead - v))]
 
     sm.receive(modelV2=model, carState=car.CarState(vEgo=v, aEgo=a, standstill=v < 0.01, vCruise=float(s.ego * CV.MS_TO_KPH)),
@@ -403,9 +411,38 @@ def _envelope(job: tuple) -> tuple[float, float]:
   return required_distance(mph * MPH, 0.0, CP, points=points, car_model=car_model), physical_minimum(mph * MPH, 0.0, CP, car_model)
 
 
+SOURCES = {False: "WhiskersPilot's camera alone", CAMERA_LIST: "with the car's own camera", True: "with radar points"}
+
+
+def compare_sources(run: Callable, car_model: Longitudinal | None = None) -> dict:
+  """The scenarios and the scorecard's tests, for each source of the distance and speed of the car ahead. run: a map() over jobs"""
+  ways = [(points, strong) for strong in (False, True) for points in SOURCES]
+  items = scenarios()
+  results = iter(run(_scenario, [((s, car_model), way) for s in items for way in ways]))
+  out: dict = {"scenarios": {s.name: {way: next(results)[0] for way in ways} for s in items}, "totals": {}}
+  cells = [(kph, sure) for kph in CARD_KPH for sure in CARD_SURE]
+  impacts = iter(run(_card, [(*cell, *way, TYPICAL, car_model) for way in ways for cell in cells]))
+  for way in ways:
+    out["totals"][way] = card_totals({f"{kph}, {sure:.0f}": next(impacts) for kph, sure in cells})
+  return out
+
+
+def print_sources(result: dict) -> None:
+  def outcome(r: Result) -> str:
+    return (f"HITS at {r.impact_mph:.0f} mph" if r.collided else f"ok, closest {r.min_gap:.1f} m") + f", {-r.max_brake:.1f}"
+
+  for strong in (False, True):
+    print(f"\n{'Stronger Emergency Braking' if strong else 'Usual braking limit':72s}" + "".join(f"{name:32s}" for name in SOURCES.values()))
+    for name, ways in result["scenarios"].items():
+      print(f"{name:72s}" + "".join(f"{outcome(ways[points, strong]):32s}" for points in SOURCES))
+    totals = [result["totals"][points, strong] for points in SOURCES]
+    print(f"{'The scorecard of a stopped car':72s}" + "".join(f"{f'hits {t['hits']} of {t['tests']}, mean {t['mean_impact_mph']} mph':32s}" for t in totals))
+
+
 def main() -> int:
   p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   p.add_argument("--scorecard", action="store_true", help="only the stopped-car scorecard")
+  p.add_argument("--sources", action="store_true", help="only the comparison of the cameras and the radar as the source of the car ahead")
   p.add_argument("--compare", nargs="?", type=Path, const=REFERENCE, help="show what changed since this --json file, or since the committed reference")
   p.add_argument("--save-reference", action="store_true", help="make this scorecard the committed reference")
   p.add_argument("--json")
@@ -421,6 +458,10 @@ def main() -> int:
   car_model = fitted()[0] if args.car == "fitted" else None
   print(f"Simulated car: {args.car}. Public logs have no braking requests beyond {MEASURED_BRAKING:.0f} m/s^2: " +
         "what the car does with harder ones is assumed, not measured\n")
+  if args.sources:
+    with ProcessPoolExecutor(args.jobs) as pool:
+      print_sources(compare_sources(pool.map, car_model))
+    return 0
   out: dict = {}
   failed = 0
 

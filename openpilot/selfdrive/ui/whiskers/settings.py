@@ -8,7 +8,7 @@ import raylib_nb as rl
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.modeld.helpers import knav_path
-from openpilot.selfdrive.navigation import destinations, usual_routes
+from openpilot.selfdrive.navigation import destinations, offline_router, usual_routes
 from openpilot.selfdrive.navigation.providers import DEFAULT_VALHALLA, param_str, valhalla_address
 from openpilot.selfdrive.navigation.tight_turns import LIMIT_PARAM, angle_limit
 from openpilot.selfdrive.navigation.tile_sources import candidates
@@ -31,8 +31,9 @@ from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.widgets.list_view import button_item, multiple_button_item, text_item, toggle_item
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
-from openpilot.whiskers import comma_servers, theme
+from openpilot.whiskers import comma_servers, road_memory, theme
 from openpilot.whiskers.car_state import has_blind_spot_sensors
+from openpilot.whiskers.factory_aeb import switched_off, understood
 from openpilot.whiskers.features import Place
 from openpilot.whiskers.hard_brake import can_brake_harder
 from openpilot.whiskers.lane_change import turn_signals_supported
@@ -40,7 +41,7 @@ from openpilot.whiskers.model_guard import ModelGuard
 from openpilot.whiskers.models import KNAV, KNAV_MEMORY, KNAV_STEER, MODES, STOCK, normalize_mode
 from openpilot.whiskers.policy import FORK_NAME, FORK_VERSION
 
-PROVIDERS = ("auto", "valhalla", "mapbox")
+PROVIDERS = ("auto", "mapbox", "valhalla", "offline")
 RESTART = tr_noop("Applies from the next drive.")
 
 
@@ -64,25 +65,26 @@ class NavigationLayout(Widget):
     self._navigation = toggle_item(lambda: tr("Navigation"), lambda: tr("Turn-by-turn directions and the route map."),
                                 self._params.get_bool("NavigationEnabled"), callback=self._on_enabled)
     self._provider = button_item(lambda: tr("Route Provider"), lambda: param_str(self._params, "NavRoutingProvider").upper() or "AUTO",
-                                 lambda: tr("Auto and Mapbox use Mapbox, with live traffic, if a token is set, and the free OpenStreetMap router " +
-                                            "(Valhalla) if there is none or it fails. Valhalla asks only the route server below. Your position and " +
-                                            "destination are sent to the provider."), callback=self._on_provider)
+                                 self._provider_description, callback=self._on_provider)
     self._server = button_item(lambda: tr("Route Server"), lambda: tr("CHANGE"), self._server_description, callback=self._on_server,
                                enabled=lambda: may_type())
     self._maps = text_item(lambda: tr("Map Tiles"), lambda: self._map_source,
-                           lambda: tr("Offline maps are used when a .pmtiles file is in /data/media/0/navigation. Speed limits, stops and offline address " +
-                                      "search need a .details.sqlite file beside it, see docs/whiskerspilot/MAP-DETAILS.md."))
+                           lambda: tr("Offline maps are used when a .pmtiles file is in /data/media/0/navigation, and Mapbox's where they end if that " +
+                                      "is on and a token is set. Speed limits, stops, bypass lanes and offline address search need a .details.sqlite " +
+                                      "file beside it, see docs/whiskerspilot/OFFLINE-MAPS.md."))
     self._preview = button_item(lambda: tr("Preview the Trip"), lambda: tr("SHOW"), lambda: tr(
       "The whole way on a map before you drive it: distance, arrival, turns the car may not make, tolls, other ways, and roadwork and weather " +
       "if that is on. Only while the car is stopped."), callback=lambda: gui_app.push_widget(PreviewDialog(self._params)),
       enabled=lambda: ui_state.navigation_enabled and ui_state.nav_destination_set and may_type())
     self._forget = button_item(lambda: tr("Usual Routes"), lambda: tr("FORGET"),
                                lambda: tr("Deletes the ways that were learned from your drives. Nothing else is deleted."), callback=self._on_forget)
+    self._forget_roads = button_item(lambda: tr("Learned Roads"), lambda: tr("FORGET"), lambda: tr(
+      "Deletes what this device remembers of the roads you drive: the last drive only, or everything. The recordings stay."), callback=self._on_forget_roads)
     self._features = FeatureItems(Place.NAVIGATION, self._params)
     self._voice_model = VoiceModelRow()
     self._scroller = Scroller([self._destination, self._preview, self._phone, *self._favorites.values(), self._recent, self._navigation, self._provider,
                                self._server, self._maps,
-                               *self._features.items.values(), self._voice_model.item, self._forget], line_separator=True, spacing=0)
+                               *self._features.items.values(), self._voice_model.item, self._forget, self._forget_roads], line_separator=True, spacing=0)
 
   # destination
   def _destination_title(self) -> str:
@@ -135,6 +137,12 @@ class NavigationLayout(Widget):
     else:
       open_search(lambda p: destinations.set_favorite(self._params, slot, p), self._favorite_title(slot))
 
+  def _on_forget_roads(self):
+    choices = {tr("The last drive"): road_memory.forget_last_drive, tr("Everything"): road_memory.forget}
+    dialog = MultiOptionDialog(tr("What should it forget?"), list(choices))
+    dialog._callback = lambda result: choices[dialog.selection]() if result == DialogResult.CONFIRM and dialog.selection in choices else None
+    gui_app.push_widget(dialog)
+
   def _on_forget(self):
     ask(tr("Forget the ways learned from your drives?"), tr("Forget"), usual_routes.forget)
 
@@ -147,6 +155,13 @@ class NavigationLayout(Widget):
     dialog = MultiOptionDialog(tr("Route provider"), list(PROVIDERS), param_str(self._params, "NavRoutingProvider") or "auto")
     dialog._callback = lambda result: self._params.put("NavRoutingProvider", dialog.selection, block=True) if result == DialogResult.CONFIRM else None
     gui_app.push_widget(dialog)
+
+  def _provider_description(self) -> str:
+    router = offline_router.installed()
+    here = tr("The router on this device has the roads of {}.").format(router.made) if router else tr("There is no router on this device yet.")
+    return tr("Auto uses Mapbox, with live traffic, if a token is set, and OpenStreetMap's free router (Valhalla) if there is none or it fails: your " +
+              "own server, this device, then the public server. Valhalla asks only the route server below and this device. Offline asks nobody but " +
+              "this device. Your position and destination are sent to the others.") + " " + here
 
   def _server_description(self) -> str:
     current = param_str(self._params, "NavValhallaUrl")
@@ -180,7 +195,9 @@ class NavigationLayout(Widget):
     self._navigation.action_item.set_state(self._params.get_bool("NavigationEnabled"))
     sources = [name for name, _ in candidates(self._params)]
     first = sources[0] if sources else ""
-    self._map_source = tr("Offline") if first.startswith("local:") else tr("Your server") if first else tr("None")
+    self._map_source = tr("Offline") if first.startswith("local:") else "Mapbox" if first == "mapbox" else tr("Your server") if first else tr("None")
+    if len(sources) > 1 and sources[-1] == "mapbox":
+      self._map_source += " + Mapbox"
     self._features.refresh()
     self._scroller.show_event()
 
@@ -223,8 +240,10 @@ class DrivingLayout(Widget):
                                        self._params.get_bool("WhiskersStrongBraking"),
                                        callback=lambda state: self._params.put_bool("WhiskersStrongBraking", state, block=True),
                                        enabled=ui_state.is_offroad)
+    self._factory_aeb = text_item(lambda: tr("The Car's Own Emergency Braking"), self._factory_aeb_state, self._factory_aeb_description)
     self._features = FeatureItems(Place.DRIVING, self._params)
     self._scroller = Scroller([
+      self._factory_aeb,
       self._model,
       text_item(lambda: tr("Route Model"), self._model_status, lambda: tr("Whether the route-following model is ready, as of the last drive.")),
       *self._lane_changes.values(),
@@ -287,6 +306,18 @@ class DrivingLayout(Widget):
         self._set_model(modes[names.index(dialog.selection)])
     dialog._callback = chosen
     gui_app.push_widget(dialog)
+
+  @staticmethod
+  def _factory_aeb_state() -> str:
+    if ui_state.CP is None or not understood(ui_state.CP):
+      return tr("Not known")
+    return tr("OFF, also when you drive") if switched_off(ui_state.CP) else tr("Not turned off")
+
+  @staticmethod
+  def _factory_aeb_description() -> str:
+    return tr("While WhiskersPilot controls the gas and brake, this device turns off the car's radar, and with it the car's own emergency braking and " +
+              "collision warning. They stay off until the car is switched off, also for somebody who drives by hand. To keep them, turn off " +
+              "WhiskersPilot's gas and brake in Developer.") + " " + tr(RESTART)
 
   @staticmethod
   def _strong_braking_description() -> str:

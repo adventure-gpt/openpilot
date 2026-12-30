@@ -16,7 +16,7 @@ import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.navigation import destinations, geocode, tile_sources
-from openpilot.selfdrive.navigation.helpers import MAX_ADVANCE_SECONDS
+from openpilot.selfdrive.navigation.helpers import FIX_AGE, MAX_ADVANCE_SECONDS
 from openpilot.selfdrive.navigation.mapsd import MAX_ROUTE_DISTANCE, MapsD
 from openpilot.selfdrive.navigation.navd import RouteEngine, set_banner
 from openpilot.selfdrive.navigation.providers import MapboxDirections, RouteRequest, RoutingError, ValhallaRouting, make_providers
@@ -248,12 +248,14 @@ class TestMapPosition(OpenpilotTestCase):
     assert timestamp == 0 and not image.any()
     assert frame(0., False)[1] == 123, "back on the route"
 
-    # between fixes the map moves on at the car's speed, for a bounded time
+    # between fixes the map moves on at the car's speed, for a bounded time, and a fix isn't new when it arrives
     def longitude():
       return d.renderer.render.call_args.args[0]
+    late = 20. * FIX_AGE['gpsLocation']
+    assert late > 0.0
     for age, meters in ((0., 0.), (0.5, 10.), (60., 20. * MAX_ADVANCE_SECONDS)):
       frame(0., False, speed=20., age=age)
-      self.assertAlmostEqual((longitude() - 1e-3) * 111195, meters, delta=0.1)
+      self.assertAlmostEqual((longitude() - 1e-3) * 111195, meters + late, delta=0.1)
     frame(0., False)
     self.assertAlmostEqual(longitude(), 1e-3, places=5)  # the advance never becomes progress along the route
 
@@ -281,7 +283,7 @@ class TestDestinations(OpenpilotTestCase):
       places = geocode.search("32.75, -117.17", near=(32.75, -117.18), params=Params())
       get.assert_not_called()
     assert (places[0].latitude, places[0].longitude) == (32.75, -117.17)
-    self.assertAlmostEqual(places[0].distance, 935, delta=5)
+    self.assertAlmostEqual(places[0].distance or 0.0, 935, delta=5)
 
   def test_geocoder_fallback(self):
     nominatim = response([{'lat': '1.5', 'lon': '2.5', 'name': 'Cafe', 'display_name': 'Cafe, Road, Town'}])

@@ -7,12 +7,15 @@ from typing import Any
 
 import capnp
 from openpilot.cereal import messaging, log
+from opendbc.car.hyundai.values import has_camera_objects
 from opendbc.car.structs import car
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL, Priority, config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.simple_kalman import KF1D
+from openpilot.whiskers import camera_objects, features
+from openpilot.whiskers.second_witness import SecondWitness
 
 
 # Default lead acceleration decay set to 50% at 1s
@@ -178,7 +181,7 @@ def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capn
 
 
 class RadarD:
-  def __init__(self, delay: float = 0.0):
+  def __init__(self, delay: float = 0.0, second_witness: bool = False):
     self.tracks: dict[int, Track] = {}
     self.lead_tracks: list[Track | None] = [None, None]
     self.kalman_params = KalmanParams(DT_MDL)
@@ -192,6 +195,7 @@ class RadarD:
     self.radar_state_valid = False
 
     self.ready = False
+    self.second_witness = SecondWitness() if second_witness else None  # WhiskersPilot
 
   def update(self, sm: messaging.SubMaster, rr: car.RadarData):
     self.ready = sm.seen['modelV2']
@@ -244,6 +248,8 @@ class RadarD:
 
       leads = [get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x, low_speed_override=True),
                get_lead(self.v_ego, self.ready, self.tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False)]
+      if self.second_witness is not None and self.ready:  # WhiskersPilot
+        leads[0] = self.second_witness.choose(self.v_ego, sm['modelV2'], self.tracks.values(), leads[0])
       previous = list(self.lead_tracks)  # WhiskersPilot: each lead reads both as they were last frame
       for i in range(2):
         self.update_lead_track(i, leads[i], previous)
@@ -291,19 +297,22 @@ def main() -> None:
 
   # wait for stats about the car to come in from controls
   cloudlog.info("radard is waiting for CarParams")
-  CP = messaging.log_from_bytes(Params().get("CarParams", block=True), car.CarParams)
+  params = Params()
+  CP = messaging.log_from_bytes(params.get("CarParams", block=True), car.CarParams)
   cloudlog.info("radard got CarParams")
 
   # *** setup messaging
   sm = messaging.SubMaster(['modelV2', 'carState', 'radarTracks'], poll='modelV2')
   pm = messaging.PubMaster(['radarState'])
 
-  RD = RadarD(CP.radarDelay)
+  # WhiskersPilot: the car's own camera is only for camera_slowdown.py in plannerd then, and the lead stays the driving model's
+  not_ours, no_tracks = has_camera_objects(CP) and camera_objects.only_for_slowdown(params), car.RadarData()
+  RD = RadarD(CP.radarDelay, second_witness=features.on(params, "WhiskersSecondWitness"))
 
   while 1:
     sm.update()
 
-    RD.update(sm, sm['radarTracks'])
+    RD.update(sm, no_tracks if not_ours else sm['radarTracks'])
     RD.publish(pm)
 
 

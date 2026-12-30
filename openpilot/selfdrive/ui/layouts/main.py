@@ -10,7 +10,9 @@ from openpilot.selfdrive.ui.layouts.settings.settings import SettingsLayout, Pan
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.selfdrive.ui.layouts.onboarding import OnboardingWindow
 from openpilot.selfdrive.ui.body.layouts.onroad import BodyLayout
+from openpilot.selfdrive.ui.whiskers.destination import uncover_road
 from openpilot.selfdrive.ui.whiskers.drive_preview import DrivePreviewLayout
+from openpilot.selfdrive.ui.whiskers.drive_start import DriveStart
 from openpilot.selfdrive.ui.whiskers.drives import DrivesLayout
 from openpilot.selfdrive.ui.whiskers.onroad import WhiskersRoadView
 from openpilot.selfdrive.ui.whiskers.wheel_button import WheelButton
@@ -35,6 +37,7 @@ class MainLayout(Widget):
     self._prev_onroad = False
 
     # Initialize layouts
+    self._drive_start = DriveStart()  # WhiskersPilot
     self._home_layout = HomeLayout()
     self._home_body_layout = BodyLayout()
     self._settings_layout = SettingsLayout()
@@ -43,7 +46,7 @@ class MainLayout(Widget):
     self._layouts: dict[MainState, Widget] = {
       MainState.HOME: self._home_layout,
       MainState.SETTINGS: self._settings_layout,
-      MainState.ONROAD: WhiskersRoadView(),  # AugmentedRoadView with the navigation panel
+      MainState.ONROAD: WhiskersRoadView(self._drive_start),  # AugmentedRoadView with the navigation panel
       MainState.DRIVES: self._drives_layout,
       MainState.PREVIEW: self._preview_layout,
     }
@@ -55,6 +58,9 @@ class MainLayout(Widget):
     self._setup_callbacks()
     # WhiskersPilot: the wheel's lane-keeping button does what the flag does, also while something covers this screen
     gui_app.add_nav_stack_tick(WheelButton(self._on_bookmark_clicked).update)
+    # and whether the car has been driven yet, and what has to make room for the road
+    gui_app.add_nav_stack_tick(self._drive_start.update)
+    gui_app.add_nav_stack_tick(uncover_road)
 
     gui_app.push_widget(self)
 

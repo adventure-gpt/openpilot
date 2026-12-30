@@ -82,9 +82,12 @@ class ServerTest(unittest.TestCase):
   # *** who gets in ***
 
   def test_every_request_needs_a_token(self):
-    for path in ("/", "/app.js", "/style.css", "/api/drives", f"/api/drives/{OLD}", f"/files/{OLD}/record.json", "/api/device/index"):
+    for path in ("/", "/app.js", "/player.js", "/editor.js", "/links.js", "/formats.js", "/api/drives", f"/api/drives/{OLD}", f"/files/{OLD}/record.json",
+                 "/api/device/index", "/api/shares", "/api/formats", f"/cut/{OLD}/e30/video.json", f"/wave/{OLD}/0.json"):
       for token in (None, "wrong", DEVICE[:-1]):
         self.assertEqual(self.request("GET", path, token)[0], 401, path)
+    for path in ("/style.css", "/kit.js", "/feed.js", "/share.js"):  # what the page of a link is made of says nothing about anybody
+      self.assertEqual(self.request("GET", path, None)[0], 200, path)
 
   def test_the_device_only_uploads_and_the_viewer_only_reads(self):
     self.upload(OLD, "record.json", b"{}")
@@ -142,7 +145,8 @@ class ServerTest(unittest.TestCase):
       self.assertIn(self.request("PUT", self.url(drive, "record.json", b"x"), DEVICE, b"x")[0], (400, 404), drive)
       self.assertIn(self.request("GET", f"/files/{drive}/record.json")[0], (400, 404), drive)
     self.assertEqual(self.request("GET", f"/files/{OLD}/..%2fmeta.json")[0], 400)
-    self.assertEqual([p.name for p in self.root.iterdir() if p.name not in ("drives", "partial", "cache", "settings", "device.json")], [])
+    self.assertEqual([p.name for p in self.root.iterdir()
+                      if p.name not in ("drives", "partial", "cache", "settings", "trash", "shares", "device.json", "events.jsonl")], [])
     self.assertEqual(list(self.store.drives.iterdir()), [])
 
   def test_size_limits(self):
@@ -313,22 +317,34 @@ class ServerTest(unittest.TestCase):
       self.assertNotIn("http://", text.replace("http://www.w3.org/2000/svg", ""))
       self.assertNotIn("https://", text)
 
+  def picture(self, path: str) -> tuple[int, int]:
+    """The size of a PNG for a Home Screen. It must not be see-through anywhere: phones make that black."""
+    data = (server.WEB / path[1:]).read_bytes()
+    self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n", path)
+    self.assertIn(data[25], (2, 3), f"{path} has an alpha channel")
+    self.assertNotIn(b"tRNS", data, path)
+    width, height = struct.unpack(">II", data[16:24])
+    return width, height
+
   def test_the_web_app_has_all_its_parts(self):
     manifest = json.loads((server.WEB / "manifest.webmanifest").read_text(encoding="utf-8"))
     self.assertEqual((manifest["id"], manifest["start_url"], manifest["scope"], manifest["display"]), ("/", "/", "/", "standalone"))
     wanted = [icon["src"] for icon in manifest["icons"]]
+    self.assertEqual({(icon["purpose"], icon["sizes"]) for icon in manifest["icons"]},
+                     {(purpose, size) for purpose in ("any", "maskable") for size in ("192x192", "512x512")})
+    self.assertEqual(len(set(wanted)), 4, "a maskable icon needs more room around it than the other one: Android cuts it down to a circle")
     for icon in manifest["icons"]:
-      head = (server.WEB / icon["src"][1:]).read_bytes()[:24]
-      self.assertEqual(icon["sizes"], "{}x{}".format(*struct.unpack(">II", head[16:])))
+      self.assertEqual(icon["sizes"], "{}x{}".format(*self.picture(icon["src"])))
+    wanted += re.findall(r'(?:href|src)="(/[^"#]+)"', (server.WEB / "share.html").read_text(encoding="utf-8").replace("/fresh/__VERSION__/", "/"))
     for page in ("index.html", "login.html"):
       text = (server.WEB / page).read_text(encoding="utf-8")
+      self.assertEqual(self.picture(re.findall(r'rel="apple-touch-icon" sizes="180x180" href="(.*?)"', text)[0]), (180, 180))
       for needed in ("viewport-fit=cover", 'rel="manifest"', 'rel="apple-touch-icon"', 'name="apple-mobile-web-app-capable"'):
         self.assertIn(needed, text)
       launch = r"device-width: (\d+)px\) and \(device-height: (\d+)px\) and \(-webkit-device-pixel-ratio: (\d)\).*?href=\"(.*?)\""
       self.assertGreater(len(re.findall(launch, text)), 10)
       for width, height, scale, href in re.findall(launch, text):
-        head = (server.WEB / href[1:]).read_bytes()[:24]  # an iPhone ignores a launch picture of another size
-        self.assertEqual(struct.unpack(">II", head[16:]), (int(width) * int(scale), int(height) * int(scale)), href)
+        self.assertEqual(self.picture(href), (int(width) * int(scale), int(height) * int(scale)), href)  # an iPhone ignores one of another size
       wanted += re.findall(r'(?:href|src)="(/[^"#]+)"', text)
     wanted += re.findall(r'"(/[\w./-]+)"', (server.WEB / "sw.js").read_text(encoding="utf-8").split("const PICTURES")[0])
     for path in set(wanted):
@@ -338,6 +354,7 @@ class ServerTest(unittest.TestCase):
     _, body, response = self.request("GET", "/sw.js", headers={"Accept-Encoding": "gzip"})
     self.assertIn(self.server.web_version.encode(), gzip.decompress(body))
     self.assertNotIn(b"__VERSION__", gzip.decompress(body))
+    self.assertIn(f'data-version="{self.server.web_version}"', self.request("GET", "/")[1].decode())  # the same one, or it always seems to be old
     self.assertIn("javascript", response.headers["Content-Type"])
 
   def test_the_list_says_how_far_and_what_happened(self):

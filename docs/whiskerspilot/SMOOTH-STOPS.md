@@ -1,6 +1,9 @@
 # Smoother stops
 
-Settings, Whiskers, Driving, **Smoother Stops**. On by default since 2026-12-24. Only for the Sonata with WhiskersPilot's gas and brake. **Never tried on a car.**
+The last meters of a stop. When the braking starts, and that the car stops completely and waits, is in [APPROACH.md](APPROACH.md).
+
+Settings, Whiskers, Driving, **Smoother Stops**. On by default since 2026-12-24. Only for the Sonata with WhiskersPilot's gas and brake. Driven on
+2026-12-29: two stops, at the light "perfect". The body still felt 0.7 to 0.8 m/s² just before standing at the stop sign, because the brakes answer about 0.4 s late.
 
 ## What it does
 
@@ -12,14 +15,14 @@ With the setting on, three things change in the request that goes to the car (`o
 - **Below 2 m/s (4.5 mph)** the braking is let off toward 0.4 m/s² as the car comes to a stop.
 - **Braking builds gradually** in those last meters, so letting off isn't followed by a second lurch. Once standing, the brakes build up to what
   holds the car.
-- **Starting off** behind a car, the push builds at 1.5 m/s³ at most. This never brakes less, it only accelerates a little later.
+- **Starting off** behind a car, the push builds at 2.5 m/s³ at most in Normal and 3.5 in Aggressive mode (1.5 before 2026-12-29, and with Pulling Off on Calm). This never brakes less, it only accelerates a little later.
 
 The planner is unchanged and sees what the car does.
 
 ## When it keeps its hands off
 
 It passes the request through at once, and for the rest of that stop, when the plan or the request is 2 m/s² or more of braking, the forward
-collision warning is up, the car ahead is closer than 4 m or would be reached within 3 s, or nothing fresh is known about the car ahead. It never
+collision warning is up, the car ahead is so close that standing 3.5 m behind it takes more than 1.5 m/s² (until 2026-12-29: within 3 s, so it was off at every stop behind a car), or nothing fresh is known about the car ahead. It never
 asks for more braking than openpilot does.
 
 ## What it costs

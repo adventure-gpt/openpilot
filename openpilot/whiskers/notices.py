@@ -13,14 +13,15 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.selfdrived.events import Alert
 from openpilot.whiskers import features
 from openpilot.whiskers.bookmark_notes import ListeningNotice
-from openpilot.whiskers.departures import GreenLight, LeadDeparture
+from openpilot.whiskers.departures import GreenLight, LeadDeparture, WaitingForGas
 from openpilot.whiskers.rain_ice import RainIce
 from openpilot.whiskers.road_notices import RoadNotices
 from openpilot.whiskers.speed_chime import SpeedChime
 from openpilot.whiskers.stop_ahead import StopAhead
 from openpilot.whiskers.tight_turn import TightTurnWarning
 
-SERVICES = ['whiskersNavState', 'whiskersMapInfo', 'whiskersCarState', 'whiskersRoadConditions']  # what selfdrived has to receive for them
+SERVICES = ['whiskersNavState', 'whiskersMapInfo', 'whiskersCarState', 'whiskersRoadConditions', 'whiskersSpeedPlan',
+            'whiskersRoadSigns']  # what selfdrived has to receive for them
 
 
 class Source(Protocol):
@@ -37,6 +38,7 @@ SOURCES: tuple[tuple[str, type[Source]], ...] = (
   ("WhiskersSpeedChime", SpeedChime),
   ("WhiskersLeadDeparture", LeadDeparture),
   ("WhiskersGreenLight", GreenLight),
+  ("WhiskersFullStop", WaitingForGas),
   ("WhiskersBookmarkNotes", ListeningNotice),
 )
 

@@ -108,6 +108,12 @@ def get_alert(sm: messaging.SubMaster) -> Alert | None:
                visual_alert=ss.alertHudVisual, alert_type=ss.alertType)
 
 
+def critical_alert() -> bool:
+  """WhiskersPilot: the alert on the screen now is one that needs all of it."""
+  alert = get_alert(ui_state.sm)
+  return alert is not None and alert.status == AlertStatus.critical
+
+
 class AlertRenderer(Widget):
   def __init__(self):
     super().__init__()

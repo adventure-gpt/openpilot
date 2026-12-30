@@ -1,3 +1,4 @@
+import copy
 import random
 
 from openpilot.common.test import OpenpilotTestCase
@@ -17,6 +18,7 @@ class TestAlertManager(OpenpilotTestCase):
         event = random.choice([e for e in EVENTS.values() if len(e)])
         alert = random.choice(list(event.values()))
 
+      alert = copy.copy(alert)  # WhiskersPilot: the real one stays as it is, for the tests that run after this in the same process
       alert.duration = duration
 
       # check two cases:

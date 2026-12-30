@@ -23,9 +23,13 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+class Slow extends Error {}  // the PC is there, but can't say it right now
+
 async function get(path, query = {}, patience = 60000) {
   const answer = await fetch(`${path}?${new URLSearchParams(query)}`, {cache: "no-store", signal: AbortSignal.timeout(patience)});
   if (answer.status === 401) location.replace("/login");
+  if (answer.status === 502 || answer.status === 504) throw new Slow("Your PC is on, but this page's program isn't running there. It starts again by itself.");  // only Tailscale answers
+  if (answer.status === 503) throw new Slow((await answer.json().catch(() => ({}))).error || "Your PC is very busy right now.");
   if (!answer.ok) throw new Error(answer.status === 404 ? "It isn't there anymore." : "The page's program had a problem with this.");
   return answer.json();
 }
@@ -38,7 +42,7 @@ const ago = (t) => now() - t < 60 ? "just now" : `${lasts(now() - t)} ago`;
 const day = (t) => new Date(t * 1000).toDateString() === new Date().toDateString() ? "Today" : new Date(t * 1000).toLocaleDateString([], {weekday: "long", month: "long", day: "numeric"});
 const hour = (t) => new Date(t * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
 const clock = (t) => t ? `${new Date(t * 1000).toLocaleDateString([], {month: "short", day: "numeric"})}, ${hour(t)}` : "";
-const when = (t, text) => el("time", {dateTime: new Date(t * 1000).toISOString(), title: clock(t)}, text || ago(t));
+const when = (t, text) => !t ? "" : el("time", {dateTime: new Date(t * 1000).toISOString(), title: clock(t)}, text || ago(t));
 
 const NAMES = {claude: "Claude", dsh: "DeepSeek"};
 const inScope = (x) => everything || x.ours;
@@ -132,7 +136,7 @@ function scopeButton() {
   }}, "All projects");
 }
 
-const checkLine = (t, name, c) => el("div", {}, el("span", {className: `state ${!t.newest ? "old" : c.state === "waiting" ? "waiting-check" : c.state}`}, STATES[c.state] || c.state), " ",
+const checkLine = (t, name, c) => el("div", {className: "check"}, el("span", {className: `state ${!t.newest ? "old" : c.state === "waiting" ? "waiting-check" : c.state}`}, STATES[c.state] || c.state), " ",
   c.log ? el("a", {href: address("tests", "log", t.id, name)}, name) : name, c.why ? el("span", {className: "meta"}, `: ${c.why}`) : "");
 
 function branchList(words) {
@@ -223,6 +227,9 @@ async function search() {
 // *** details ***
 
 const back = () => el("a", {className: "button back", href: here()}, "Back");
+// On a phone the head is this one bar, so that what one came to read has the screen. More shows the rest
+const bar = (title, line, ...more) => el("div", {className: "bar"}, back(), el("div", {className: "name"}, title, line), ...more);
+const about = (open) => { document.querySelector(".head").classList.toggle("open", open); $("more").setAttribute("aria-expanded", String(open)); $("more").textContent = open ? "Less" : "More"; };
 const panel = (...children) => $("detail").replaceChildren(...children);
 
 function openDetail() {
@@ -240,9 +247,11 @@ async function openText(mine) {
     const got = await (plan ? get("/api/plan", {name: at.id}) : get("/api/log", {run: at.id, check: at.extra}));
     if (mine !== turn) return;
     const session = plan && (plans instanceof Array ? plans : hits?.hits || []).find((p) => (p.name === at.id || p.id === at.id) && p.session)?.session;
-    const box = el("div", {className: "scroll", tabIndex: 0}, el("div", {className: "column"}, plan ? el("div", {className: "text"}, ...rich(got.text)) : el("pre", {className: "log"}, got.text || "The log is empty.")));
-    panel(el("div", {className: "head"}, back(), el("h2", {}, plan ? at.id : `${at.extra} log`), el("p", {className: "meta line"}, plan ? "" : `${at.id}${got.whole ? "" : ", only its end"}`),
-      session ? el("a", {href: here("session", session)}, "Open its conversation") : ""), box);
+    const first = plan ? got.text.split("\n").find((l) => l.trim()) || "" : "", title = first.replace(/^[#\s]+|[*`]/g, "").trim().slice(0, 140);
+    const text = first.startsWith("#") ? got.text.replace(first, () => "") : got.text;  // its heading is the title already
+    const box = el("div", {className: "scroll", tabIndex: 0}, el("div", {className: "column"}, plan ? el("div", {className: "text"}, ...rich(text)) : el("pre", {className: "log"}, text || "The log is empty.")));
+    panel(el("div", {className: "head"}, bar(el("h2", {}, plan ? title || at.id : `${at.extra} log`), el("p", {className: "meta line"}, plan ? at.id.split("/").pop() : `${at.id}${got.whole ? "" : ", only its end"}`),
+      session ? el("a", {className: "button", href: here("session", session)}, "Conversation") : "")), box);
     if (!plan) box.scrollTop = box.scrollHeight;
   } catch (e) {
     if (mine === turn) panel(el("div", {className: "head"}, back()), failure(e, openDetail));
@@ -271,12 +280,21 @@ function inline(text) {
   return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|https?:\/\/[^\s<>()"'`*]+)/).map((piece, i) => i % 2 === 0 ? piece :
     piece[0] === "`" ? el("code", {}, piece.slice(1, -1)) : piece[0] === "*" ? el("strong", {}, piece.slice(2, -2)) : link(piece, piece)).filter((x) => x !== "");
 }
+const ITEM = /^(\s*)(?:[-*+]|(\d{1,3})[.)])\s+(\S.*)$/;
 function rich(text) {
   const out = [], lines = text.split("\n");
-  let words = [];
-  const flush = () => { const t = words.join("\n").trim(); if (t) out.push(el("p", {}, ...inline(t))); words = []; };
+  let words = [], items = null, said = [];
+  const item = () => { if (said.length) items.lastElementChild.append(...inline(said.join("\n"))); said = []; };
+  const flush = () => { item(); items = null; const t = words.join("\n").trim(); if (t) out.push(el("p", {}, ...inline(t))); words = []; };
   for (let i = 0; i < lines.length; i++) {
-    if (/^\s*```/.test(lines[i])) {
+    const [, space = "", number, rest] = lines[i].match(ITEM) || [];
+    if (rest) {
+      const kind = number ? "ol" : "ul";
+      if (items?.localName !== kind) { flush(); out.push(items = el(kind)); }
+      item();
+      items.append(el("li", {className: `deep${Math.min(space.replace(/\t/g, "  ").length >> 1, 3)}`, ...(number ? {value: Number(number)} : {})}));
+      said = [rest];
+    } else if (/^\s*```/.test(lines[i])) {
       flush();
       const code = [];
       while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
@@ -290,8 +308,8 @@ function rich(text) {
       for (i += 2; i < lines.length && lines[i].trim().startsWith("|"); i++) table.append(el("tr", {}, ...cells(lines[i]).map((c) => el("td", {}, ...inline(c)))));
       i--;
       out.push(el("div", {className: "table"}, table));
-    } else if (lines[i].trim()) words.push(lines[i]);
-    else flush();
+    } else if (!lines[i].trim()) flush();
+    else (items ? said : words).push(items ? lines[i].trim() : lines[i]);  // an item goes on in the next line
   }
   flush();
   return out;
@@ -301,7 +319,7 @@ function entry(e) {
   const name = `${WHO[e.who]}${e.tool ? ` ${e.tool}` : ""}`, first = e.text.trim().split("\n")[0].slice(0, 200);
   const props = {className: `entry ${e.who}${e.error ? " error" : ""}`, "data-at": e.at};
   if (["tool", "result"].includes(e.who) || (e.who === "note" && e.text.length > 200))
-    return el("article", props, el("details", {}, el("summary", {title: clock(e.at)}, el("b", {}, e.error ? `${name}, error` : name), ` ${first || "(empty)"}`), el("pre", {}, e.text || "(empty)")));
+    return el("article", props, el("details", {}, el("summary", {title: clock(e.at)}, el("b", {}, e.error ? `${name}, error` : name), ` ${first || (e.who === "tool" ? "" : "(empty)")}`), el("pre", {}, e.text || "(empty)")));
   return el("article", props, el("p", {className: "meta"}, el("b", {}, name), ` ${hour(e.at)}`), el("div", {className: "body text"}, ...(e.who === "agent" ? rich(e.text) : [el("p", {}, e.text)])));
 }
 
@@ -316,7 +334,7 @@ function group(steps) {
   const calls = steps.filter((e) => e.who === "tool"), wrong = steps.filter((e) => e.error).length, last = calls.at(-1);
   const said = [calls.length === 1 ? "1 step" : `${calls.length || steps.length} steps`, wrong ? `${wrong} with an error` : ""].filter(Boolean).join(", ");
   const fold = el("details", {className: "steps-done", open: unfolded.has(steps[0]), ontoggle: (e) => { if (e.target === fold) fold.open ? unfolded.add(steps[0]) : unfolded.delete(steps[0]); }},
-    el("summary", {}, el("b", {}, said), last ? ` ${steps.length > 2 ? "last: " : ""}${last.tool}: ${last.text.trim().split("\n")[0].slice(0, 160)}` : ""), ...steps.map(node));
+    el("summary", {}, el("b", {}, said), last ? ` ${steps.length > 2 ? "last: " : ""}${[last.tool, last.text.trim().split("\n")[0].slice(0, 160)].filter(Boolean).join(": ")}` : ""), ...steps.map(node));
   node(steps[0]).group = {count: steps.length, node: fold};
   return fold;
 }
@@ -366,10 +384,11 @@ async function openSession(mine) {
   const load = el("div", {id: "chat"}, skeleton());
   const only = el("input", {type: "search", placeholder: "Search this chat", "aria-label": "Search this conversation"});
   const older = el("button", {id: "older", hidden: true, onclick: showEarlier}, "Show earlier");
-  panel(el("div", {className: "head"}, back(), el("h2", {id: "title"}, session()?.name || "Conversation"), el("p", {id: "line", className: "meta line"}), el("p", {id: "why", className: "why soft"}),
+  const more = el("button", {id: "more", type: "button", "aria-expanded": "false", onclick: () => about($("more").getAttribute("aria-expanded") !== "true")}, "More");
+  panel(el("div", {className: "head"}, bar(el("h2", {id: "title"}, session()?.name || "Conversation"), el("p", {id: "line", className: "meta line"}), more), el("div", {className: "rest"}, el("p", {id: "why", className: "why soft"}),
     el("details", {className: "about"}, el("summary", {}, "Progress and details"), el("div", {id: "facts"}), el("div", {id: "extras"})),
     el("div", {className: "tools"}, el("form", {role: "search", onsubmit: (e) => { e.preventDefault(); findHere(only.value.trim()); }}, only),
-      el("button", {id: "quiet", "aria-pressed": String(quiet), onclick: () => { quiet = !quiet; $("quiet").setAttribute("aria-pressed", String(quiet)); if (chat) { const end = atEnd(); fillChat(); if (end) toNewest(); } }}, "Only messages"))),
+      el("button", {id: "quiet", "aria-pressed": String(quiet), onclick: () => { quiet = !quiet; $("quiet").setAttribute("aria-pressed", String(quiet)); about(false); if (chat) { const end = atEnd(); fillChat(); if (end) toNewest(); } }}, "Only messages")))),
   el("div", {className: "scroll", tabIndex: 0, "aria-label": "Conversation, the newest at the end", onscroll: newestButton}, el("div", {className: "column"}, older, load)),
   el("button", {id: "newest", hidden: true, onclick: toNewest}, "Newest"));
   if (data) fillHead();
@@ -421,6 +440,7 @@ async function showEarlier() {
 async function findHere(words) {
   if (words.length < 2) return openDetail();
   const mine = ++turn, id = at.id, load = $("chat");
+  about(false);
   chat = null;
   $("older").hidden = true;
   $("newest").hidden = true;
@@ -465,6 +485,17 @@ function renew() {
   location.replace(`/?v=${data.version}${location.hash}`);
 }
 
+// The list is always the last one there is. While the PC has no time to make a new one, this says from when it is
+const LATE = 30;  // seconds
+let late = false;
+function sayLate() {
+  if (late || data.age > LATE) $("offline").hidden = !(data.age > LATE);
+  late = data.age > LATE;
+  if (!late) return;
+  $("offline").textContent = `Your PC is very busy right now. What you see is from ${hour(data.at)}, ${ago(data.at)}.`;
+  $("status").textContent = "Busy";
+}
+
 const LOST = PHONE ? "Your PC can't be reached." : "No connection to the page's program.";
 let busy = false, timer = 0;
 async function tick() {
@@ -473,7 +504,7 @@ async function tick() {
     busy = true;
     try {
       const got = await get("/api/overview", data?.tag ? {have: data.tag} : {}, 15000);
-      data = got.same ? {...data, at: got.at} : got;
+      data = got.same ? {...data, at: got.at, age: got.age} : got;
       if (data.version !== VERSION) renew();
       if (lostSince) {
         lostSince = 0;
@@ -482,13 +513,15 @@ async function tick() {
       $("status").className = "";
       document.body.classList.remove("offline");
       draw();
-    } catch {
+      sayLate();
+    } catch (e) {
+      const why = e instanceof Slow ? e.message : LOST;
       lostSince ||= data?.at || now();
       $("status").className = "lost";
-      $("status").textContent = "Not connected";
+      $("status").textContent = e instanceof Slow ? "Waiting" : "Not connected";
       document.body.classList.add("offline");
       $("offline").hidden = false;
-      $("offline").textContent = data ? `${LOST} What you see is from ${hour(data.at)}, ${ago(data.at)}.` : PHONE ? `${LOST} It may be off, or your phone has no connection.` : `${LOST} Start it with: pipeline ops`;
+      $("offline").textContent = data ? `${why} What you see is from ${hour(data.at)}, ${ago(data.at)}.` : e instanceof Slow ? why : PHONE ? `${LOST} It may be off, or your phone has no connection.` : `${LOST} Start it with: pipeline ops`;
       if (!data) $("list").replaceChildren(empty(PHONE ? "Nothing to show yet. It connects by itself as soon as your PC answers." : "Nothing to show yet. It connects by itself as soon as the program runs."));
     }
     if (!lostSince) await follow().catch(() => {});  // the next round asks again
@@ -504,6 +537,7 @@ $("search").addEventListener("submit", (e) => {
 });
 $("search").q.addEventListener("input", () => { if (at.page !== "search") draw(true); });
 window.addEventListener("hashchange", route);
+window.addEventListener("online", tick);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
 document.addEventListener("keydown", (e) => {
   const typing = e.target.closest?.("input");

@@ -24,4 +24,7 @@ openpilot/selfdrive/assets/whiskers/drive_preview/* -filter -diff -merge -text
 openpilot/common/tests/fixtures/qrcode_*.npz -filter -diff -merge -text
 # WhiskersPilot: the spoken directions and the test recordings of the voice commands, ordinary files too
 openpilot/selfdrive/assets/whiskers/voice/*.wav -filter -diff -merge -text
+openpilot/selfdrive/assets/whiskers/chimes/*.wav -filter -diff -merge -text
 openpilot/whiskers/tests/voice_data/*.wav -filter -diff -merge -text
+# WhiskersPilot: the network for stop signs and lights, an ordinary file
+openpilot/selfdrive/modeld/models/road_signs_?.onnx -filter -diff -merge -text

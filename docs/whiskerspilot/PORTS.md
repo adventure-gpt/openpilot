@@ -54,9 +54,33 @@ The computer's copy leaves a note in `/dev/shm` with every request and counts as
 
 Car: the real drain, and whether the 3X comes back on the next start every time.
 
-## Engage and disengage chimes (`WhiskersChimeVolume`: normal, quiet, off only)
+## Engage and disengage chimes (`WhiskersChimeStyle`: current, soft, off)
 
-Quiet plays the two chimes at 0.4 of the usual loudness (about 8 dB less). Off Only drops the engage chime. The disengage chime is never silent, and
-this includes disengagements such as "Speed too low". Every other sound is byte for byte the same in every setting.
+Settings, Whiskers, Alerts, "Engage and Disengage Chimes", also on the phone page. The next chime has a change, without a restart, also while driving.
+
+| Choice | On | Off |
+|---|---|---|
+| Current (default) | Upstream's `engage.wav`, A5 then B5 | Upstream's `disengage.wav`, A5 then G5 |
+| Soft | E5 up to B5 | B5 down to E5 |
+| Off | nothing | nothing when the driver does it |
+
+Soft is about 5 dB quieter than Current, starts more slowly (25 ms instead of 16) and has no click between the notes. It is made from sine waves by
+`openpilot/tools/whiskers/make_chimes.py`: nothing is sampled or taken from anywhere, and the same numbers give the same files. `--check` measures them.
+
+**With Off, look at the screen.** Pressing cancel, braking, the parking brake and the main button end WhiskersPilot without a sound. So does the car's
+own cruise control ending by itself, if that is what drives: openpilot gets the same event for it as for the cancel button. What still sounds:
+
+- every warning, prompt and refusal, byte for byte the same in every style, also when it comes together with a disengagement;
+- an end that WhiskersPilot decided on and that has only this chime, such as "Speed too low", and cruise that was on at the start. They play Current's.
+
+A missing or broken file, an unknown value or a setting that can't be read means the usual chime. The sounds are ordinary files in git, not LFS.
+Code: `whiskers/chime_style.py`, in `soundd.py` where a sound starts. Tests: `test_chimes.py`, also with the real selfdrived in front of soundd.
+
+Car: how Soft sounds from the 3X's speaker, and whether it is heard over the road.
+
+## Engage and disengage volume (`WhiskersChimeVolume`: normal, quiet, off only)
+
+Quiet plays the two chimes, in either style, at 0.4 of the usual loudness (about 8 dB less). Off Only drops the engage chime. This setting never
+silences the disengage chime, only the style Off above does. Every other sound is byte for byte the same in every setting.
 
 Car: whether "quiet" is the right amount.

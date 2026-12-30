@@ -1,6 +1,6 @@
 """How loud the engage and disengage chimes are (WhiskersPilot): WhiskersChimeVolume, for selfdrive/ui/soundd.py.
 
-Only these two sounds. Turning off is never silent, and no warning or prompt changes.
+Only these two sounds, and no warning or prompt changes. Which sounds they are, or none, is chime_style.py's.
 """
 from __future__ import annotations
 

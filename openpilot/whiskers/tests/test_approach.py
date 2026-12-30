@@ -1,0 +1,1193 @@
+"""One rule for stops, curves, cars ahead and clear road (approach.py), alone and inside the real planner and LongControl."""
+import contextlib
+import itertools
+import math
+import unittest
+from unittest import mock
+from dataclasses import replace
+
+import numpy as np
+
+from openpilot.cereal import log, messaging
+from openpilot.common.params import Params
+from openpilot.common.realtime import DT_MDL
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import get_T_FOLLOW
+from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner, get_cruise_accel
+from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.tools.whiskers.approach_check import Recording
+from openpilot.tools.whiskers.lead_scenarios import MPH, Scenario, simulate, sonata
+from openpilot.whiskers import approach, driving_mode
+from openpilot.whiskers.approach import HARDEST, Approach, Bend, Line, PlannerApproach, Settings, World
+from openpilot.whiskers.departures import WAITING, WaitingForGas
+
+T = np.array(ModelConstants.T_IDXS)
+ONLY = {name: Settings(**{other: other == name for other in Settings.PARAMS}) for name in Settings.PARAMS}
+
+
+def plan_to_stop(v: float, distance: float) -> tuple[np.ndarray, np.ndarray]:
+  """The model's plan: an even slowdown that stands after this many meters."""
+  if v < 0.05 or distance < 0.05:
+    return np.zeros(len(T)), np.zeros(len(T))
+  a = v ** 2 / (2 * distance)
+  t = np.minimum(T, v / a)
+  return v * t - a * t ** 2 / 2, v - a * t
+
+
+def world(v: float, **kwargs) -> World:
+  return World(**{"v": v, "a_model": 0.0, "v_set": 20.0, "x": v * T, "speeds": np.full(len(T), v), "yaw_rates": np.zeros(len(T)), **kwargs})
+
+
+def known(v: float, **kwargs) -> World:
+  """The same where the map knows the road, and has nothing on it."""
+  return world(v, **{"reach": 1000.0, **kwargs})
+
+
+def bend(v: float, radius: float, distance: float, **kwargs) -> World:
+  return world(v, yaw_rates=np.where(v * T >= distance, v / radius, 0.0), **kwargs)
+
+
+class Car:
+  """A car that follows what it is asked with the Sonata's lag."""
+
+  def __init__(self, v: float, settings: Settings | None = None):
+    self.rule, self.v, self.a, self.x, self.t = Approach(settings or Settings(), DT_MDL), v, 0.0, 0.0, 0.0
+    self.asked: list[float] = []
+
+  def step(self, w: World, planned: float) -> float:
+    w = replace(w, a=self.a) if w.a == 0.0 else w
+    least = self.rule.floor(w)
+    planned = planned if least is None else max(planned, least)
+    out = self.rule.cap(w, planned)
+    self.asked.append(out)
+    self.a += ((min(out, -0.3) if self.rule.hold else out) - self.a) * DT_MDL / 0.4
+    self.v = max(self.v + self.a * DT_MDL, 0.0)
+    self.a = max(self.a, 0.0) if self.v == 0.0 else self.a
+    self.x += self.v * DT_MDL
+    self.t += DT_MDL
+    return out
+
+
+class TestStop(unittest.TestCase):
+  def roll_through(self, settings: Settings, line: float = 60.0, slowest: float = 0.6) -> tuple[Car, float]:
+    """The model plans the stop, but wants to go on again before the car stands. Returns the car and its lowest speed."""
+    car, lowest, going = Car(12.0, settings), 12.0, False
+    while car.t < 30.0:
+      going = going or car.v < slowest
+      x, speeds = plan_to_stop(car.v, line - car.x)
+      w = world(car.v) if going else world(car.v, x=x, speeds=speeds)
+      if going:
+        w = world(car.v, x=np.cumsum(np.full(len(T), 0.5)), speeds=car.v + T)
+      planned = 0.8 if going else -car.v ** 2 / (2 * max(line - car.x, 0.5))
+      car.step(w, planned)
+      lowest = min(lowest, car.v)
+    return car, lowest
+
+  def test_rolling_stop_becomes_a_complete_one(self):
+    off, slowest = self.roll_through(Settings(stop=False, even=False))
+    assert slowest > 0.1 and off.v > 5.0, "the car has to roll through without the setting, or this tests nothing"
+    car, slowest = self.roll_through(ONLY["stop"])
+    assert slowest == 0.0 and car.v == 0.0 and car.rule.hold
+    assert abs(car.x - 60.0) < 3.0
+    assert min(car.asked) >= -approach.HARDEST
+
+  def test_a_plan_to_roll_through_is_a_stop(self):
+    """As at a stop sign of the first drives: the plan never went below 1.6 m/s, and the car rolled through at 4 mph."""
+    car = Car(7.5, ONLY["stop"])
+    while car.t < 25.0:
+      left = 40.0 - car.x
+      x, speeds = plan_to_stop(car.v, left + 1.7)
+      low = speeds < 1.7
+      speeds = np.where(low, 1.7 + 0.8 * (T - T[low.argmax()]), speeds) if low.any() and left > 0.0 else speeds if left > 0.0 else car.v + 0.8 * T
+      x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+      car.step(world(car.v, x=x, speeds=speeds), -0.6 if car.v > 1.7 and left > 0.0 else 0.6)
+    assert car.v == 0.0 and car.rule.hold and abs(car.x - 40.0) < 4.0, car.x
+
+  def test_creeping_up_to_the_line_doesnt_stop_short(self):
+    """In the first row now, 14 m before the line: the car moves up to it first."""
+    car = Car(1.0, ONLY["stop"])
+    while car.t < 25.0:
+      left = max(14.0 - car.x, 0.0)
+      x, speeds = plan_to_stop(max(car.v, 0.05), left)
+      car.step(world(car.v, x=x, speeds=speeds), float(np.clip(0.4 * (min(3.0, math.sqrt(1.2 * left)) - car.v), -1.0, 0.8)))
+    assert car.v == 0.0 and car.rule.hold and 10.5 < car.x < 15.0, car.x
+
+  def test_pulling_away_slowly_is_no_stop(self):
+    for push in (0.3, 0.8):
+      rule = Approach(ONLY["stop"], DT_MDL)
+      rule.cap(world(3.0), 0.0)
+      for v in np.arange(0.3, 6.0, push * DT_MDL):
+        assert rule.cap(world(float(v), x=v * T + push * T ** 2 / 2, speeds=v + push * T), push) == push, v
+
+  def test_only_the_gas_pedal_releases_it(self):
+    car, _ = self.roll_through(ONLY["stop"])
+    for _ in range(1200):
+      assert car.step(world(0.0, x=T ** 2, speeds=2 * T), 1.5) < 0.0
+    assert car.rule.hold and car.v == 0.0
+    car.rule.reset(0.5, gas=True)
+    assert not car.rule.hold
+    # and the same line doesn't stop the car again as soon as the pedal is let go
+    x, speeds = plan_to_stop(1.0, 1.0)
+    for _ in range(20):
+      car.rule.cap(world(1.0, x=x, speeds=speeds), 0.5)
+    assert not car.rule.hold and car.rule.stop_at is None
+
+  def test_never_held_while_rolling(self):
+    """Holding above 0.3 m/s would clamp the brakes."""
+    car = Car(8.0, ONLY["stop"])
+    while car.t < 15.0:
+      x, speeds = plan_to_stop(car.v, 30.0 - car.x)
+      before = car.v
+      car.step(world(car.v, x=x, speeds=speeds), -car.v ** 2 / (2 * max(30.0 - car.x, 0.5)))
+      assert not car.rule.hold or before < approach.STANDING or before == 0.0
+    assert car.rule.hold
+
+  def test_stop_and_go_is_left_alone(self):
+    """Behind a car the lead planner and the model go on by themselves."""
+    rule = Approach(ONLY["stop"], DT_MDL)
+    for v in [*np.linspace(8, 0, 100), *np.zeros(200)]:
+      x, speeds = plan_to_stop(v, 4 * v)
+      rule.cap(world(v, x=x, speeds=speeds, leads=((4 * v + 5.0, 0.0),)), -0.5 if v else 0.0)
+      assert not rule.hold and rule.stop_at is None
+    assert rule.cap(world(0.0, x=T, speeds=np.ones(len(T)), leads=((6.0, 1.0),)), 0.7) == 0.7
+
+  def test_camera_loses_the_standing_car_for_a_moment(self):
+    """It did on the first drives, for up to 1.4 s at a time. That is no stop of our own."""
+    rule = Approach(ONLY["stop"], DT_MDL)
+    still = {"x": np.zeros(len(T)), "speeds": np.zeros(len(T))}
+    rule.cap(world(3.0), 0.0)
+    for i in range(600):
+      rule.cap(world(0.0, leads=((6.0, 0.0),) if i % 40 < 10 else (), **still), 0.0)
+      assert not rule.hold and rule.stop_at is None, i
+    for _ in range(100):  # gone for good, and the model still wants to stand: now it is the first row
+      rule.cap(world(0.0, **still), 0.0)
+    assert rule.hold
+
+  def test_second_in_line_stops_again_at_the_line(self):
+    rule = Approach(ONLY["stop"], DT_MDL)
+    for v in [*np.linspace(5, 0, 100), *np.zeros(40)]:
+      x, speeds = plan_to_stop(v, 2 * v)
+      rule.cap(world(v, x=x, speeds=speeds, leads=((2 * v + 5.0, 0.0),)), -0.5 if v else 0.0)
+    assert not rule.hold
+    # the car ahead goes, this one moves up, and stands in the first row
+    for v in [*np.linspace(0, 2, 40), *np.linspace(2, 0, 40), *np.zeros(20)]:
+      x, speeds = plan_to_stop(v, 2 * v)
+      rule.cap(world(v, x=x, speeds=speeds), -0.3)
+    assert rule.hold
+
+  def test_light_turns_green_on_the_way(self):
+    car = Car(12.0, ONLY["stop"])
+    for _ in range(40):
+      x, speeds = plan_to_stop(car.v, 40.0 - car.x)
+      car.step(world(car.v, x=x, speeds=speeds), -1.0)
+    assert car.rule.stop_at is not None
+    for _ in range(50):
+      car.step(world(car.v), 0.5)
+    assert car.rule.stop_at is None and car.asked[-1] == 0.5 and car.v > 5.0
+
+  def test_one_frame_starts_no_stop(self):
+    rule = Approach(Settings(), DT_MDL)
+    x, speeds = plan_to_stop(12.0, 30.0)
+    for i in range(200):
+      out = rule.cap(world(12.0, x=x, speeds=speeds) if i % 5 == 0 else world(12.0), 0.2)
+      assert out == 0.2 and rule.stop_at is None
+
+  def test_stop_sign_on_the_map_makes_a_slow_roll_a_stop(self):
+    speeds = np.maximum(10.0 - 1.5 * T, 3.0)
+    x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+    where = float(x[speeds.argmin()])
+    for signs, expected in (((), False), ((Line(where + 100.0),), False), ((Line(where + 2.0),), True), ((Line(where + 2.0, sure=False),), True)):
+      rule = Approach(ONLY["stop"], DT_MDL)
+      for _ in range(10):
+        rule.cap(world(10.0, x=x, speeds=speeds, lines=signs), -0.5)
+      assert (rule.stop_at is not None) == expected, signs
+
+  def test_parked_when_engaged(self):
+    """Engaging at a standstill isn't a stop that was made: the car may go."""
+    rule = Approach(Settings(), DT_MDL)
+    for _ in range(100):
+      rule.cap(world(0.0, x=np.zeros(len(T)), speeds=np.zeros(len(T))), 0.0)
+    assert not rule.hold
+
+
+class TestSlower(unittest.TestCase):
+  def drive(self, settings: Settings) -> Car:
+    """As on the first drives: the plan shows the stop early, the request comes late."""
+    car = Car(16.0, settings)
+    while car.v > 1.0 and car.t < 40.0:
+      left = 150.0 - car.x
+      x, speeds = plan_to_stop(car.v, left)
+      even = car.v ** 2 / (2 * max(left, 0.5))
+      car.step(world(car.v, x=x, speeds=speeds), -even if left < 40.0 else -0.15)
+    return car
+
+  def test_earlier_and_softer(self):
+    before, after = self.drive(Settings(even=False, stop=False)), self.drive(ONLY["even"])
+    assert min(before.asked) < -2.3
+    assert min(after.asked) > -1.6
+    assert np.abs(np.diff(after.asked)).max() <= approach.JERK_ON * DT_MDL + 1e-6
+
+  def test_hard_braking_of_the_plan_is_not_drawn_out(self):
+    """What the planner brakes for more than this wants ends when the planner says so."""
+    rule = Approach(ONLY["even"], DT_MDL)
+    x, speeds = plan_to_stop(15.0, 120.0)
+    w = world(15.0, x=x, speeds=speeds)
+    for planned in [-0.1] * 40 + [-3.5] * 20:
+      assert rule.cap(w, planned) >= min(planned, -approach.HARDEST)
+    assert -1.2 < rule.cap(w, -0.1) < -0.6
+
+  def test_one_frame_without_does_not_let_go(self):
+    rule = Approach(ONLY["even"], DT_MDL)
+    x, speeds = plan_to_stop(15.0, 120.0)
+    asked = [rule.cap(world(15.0) if i % 12 == 11 else world(15.0, x=x, speeds=speeds), 0.0) for i in range(200)]
+    assert max(asked[60:]) < -0.85 and np.abs(np.diff(asked[60:])).max() < 0.03
+
+  def test_curve(self):
+    for v, radius in ((18.0, 80.0), (16.0, 60.0), (13.0, 30.0)):
+      car = Car(v, ONLY["curve"])
+      while car.x < 100.0:
+        car.step(bend(car.v, radius, max(100.0 - car.x, 0.0)), 0.0)
+      assert car.v ** 2 / radius < 2.3 < v ** 2 / radius, (v, radius)
+      assert min(car.asked) >= -approach.CURVE_HARDEST.max() - 1e-6
+
+  def test_gentle_bends_and_straights_are_left_alone(self):
+    for radius in (400.0, 1000.0, 1e6):
+      rule = Approach(Settings(floor=False), DT_MDL)
+      for _ in range(100):
+        assert rule.cap(bend(16.0, radius, 40.0), 0.3) == 0.3, radius
+
+  def test_only_ever_slower(self):
+    rng = np.random.default_rng(0)
+    rule = Approach(Settings(), DT_MDL)
+    for _ in range(4000):
+      v = float(rng.uniform(0, 35))
+      w = world(v, speeds=rng.uniform(-1, 35, len(T)), x=np.sort(rng.uniform(-2, 300, len(T))), yaw_rates=rng.normal(0, 0.3, len(T)),
+                roll=float(rng.normal(0, 0.1)), leads=((float(rng.uniform(0, 150)), float(rng.uniform(-3, 35))),) if rng.random() < 0.5 else ())
+      planned = float(rng.uniform(-3.5, 2.0))
+      out = rule.cap(w, planned)
+      assert math.isfinite(out) and out <= planned and out >= min(planned, -approach.HARDEST) - 1e-6
+      least = rule.floor(w)
+      assert least is None or 0.0 <= least <= approach.FLOOR_PUSH
+
+
+class TestMap(unittest.TestCase):
+  """What the map adds: stops that the model misses, bends as they are, and doubt about what neither knows"""
+
+  def approach(self, line: Line, v: float = 15.0, start: float = 300.0, gas_at: float | None = None, seconds: float = 45.0, gas_for: float = 0.5) -> Car:
+    """The model sees nothing at all, as before the sign that it drove past at 39 mph"""
+    car = Car(v, ONLY["stop"])
+    while car.t < seconds:
+      ahead = replace(line, distance=start - car.x)
+      if gas_at is not None and gas_at <= car.t < gas_at + gas_for:
+        car.rule.reset(car.v, True, (ahead,))
+        car.x, car.t = car.x + car.v * DT_MDL, car.t + DT_MDL
+        continue
+      car.step(world(car.v, lines=(ahead,), reach=500.0), 0.0 if car.v > 14.0 else 0.4)
+    return car
+
+  def test_a_stop_sign_that_the_model_never_sees(self):
+    for v in (9.0, 15.0, 20.0, 27.0):
+      car = self.approach(Line(0.0), v)
+      assert car.v == 0.0 and car.rule.hold and 294.0 < car.x <= 300.0, (v, car.x)
+      assert min(car.asked) > -1.9, (v, min(car.asked))
+
+  def test_the_gas_pedal_waves_it_through(self):
+    car = self.approach(Line(0.0), gas_at=17.0, gas_for=1.2)
+    assert car.x > 400.0 and not car.rule.hold
+
+  def test_a_tap_does_not_wave_a_sign_on_the_map_through(self):
+    car = self.approach(Line(0.0), gas_at=17.0, gas_for=0.4)
+    assert car.rule.hold and 294.0 < car.x <= 300.0, car.x
+
+  def test_the_gas_pedal_long_before_a_sign_does_not(self):
+    """On 2026-12-29 half a second of gas 765 m before a stop sign waved it through, and the car rolled over the line."""
+    for start in (250.0, 765.0):
+      car = self.approach(Line(0.0), start=start, gas_at=3.0, seconds=90.0)
+      assert car.v == 0.0 and car.rule.hold and start - 6.0 < car.x <= start, (start, car.x)
+
+  def test_the_road_ends(self):
+    """No sign is known, but the car has to turn: slow, and no stop of its own"""
+    car, slowest = Car(15.0, ONLY["stop"]), 15.0
+    while car.x < 300.0:
+      car.step(world(car.v, lines=(Line(300.0 - car.x, sure=False, ends=True),), reach=300.0 - car.x), 0.0)
+      slowest = min(slowest, car.v)
+    assert 3.0 < car.v < 6.5 and slowest > 3.0 and min(car.asked) > -1.9, (car.v, min(car.asked))
+
+  def test_a_crossing_that_may_have_a_sign_only_lifts(self):
+    car = Car(15.0, ONLY["stop"])
+    while car.x < 320.0:
+      car.step(world(car.v, lines=(Line(300.0 - car.x, sure=False),), reach=500.0), 0.0)
+    assert min(car.asked) == -approach.LIFT and car.v > 11.0
+
+  def test_lights_and_yields_never_brake_alone(self):
+    for kind in ("signal", "yield", "railroad"):
+      rule = Approach(Settings(), DT_MDL)
+      for distance in np.arange(200.0, -10.0, -0.75):
+        assert rule.cap(world(15.0, lines=(Line(float(distance), kind),), reach=500.0), 0.0) == 0.0, (kind, distance)
+
+  def test_rolling_on_at_a_yield_is_no_stop(self):
+    """The model planned 6 mph at a yield where the driver went on at 19. That counted as a stop, as it does at a light."""
+    for kind, planned, stops in (("yield", 2.7, False), ("signal", 2.7, True), ("yield", 1.0, True)):
+      speeds = np.maximum(8.0 - 1.2 * T, planned)
+      x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+      rule = Approach(ONLY["stop"], DT_MDL)
+      for _ in range(20):
+        rule.cap(known(8.0, x=x, speeds=speeds, lines=(Line(float(x[speeds.argmin()]), kind, False),)), 0.0)
+      assert (rule.stop_at is not None) == stops, (kind, planned)
+
+  def test_a_sign_that_is_told_too_late_is_no_full_braking(self):
+    rule = Approach(ONLY["stop"], DT_MDL)
+    for distance in np.arange(25.0, -10.0, -0.75):
+      assert rule.cap(world(15.0, lines=(Line(float(distance)),), reach=500.0), 0.0) == 0.0, distance
+
+  def test_an_imagined_stop(self):
+    """The plan shows a stop 90 m ahead for two seconds. The map knows the road and nothing on it."""
+    x, speeds = plan_to_stop(15.0, 90.0)
+    known = world(15.0, a_model=-0.5, x=x, speeds=speeds, reach=1000.0)
+    for w, expected in ((known, True), (replace(known, reach=0.0), False), (replace(known, reach=60.0), False), (replace(known, hint=0.5), False),
+                        (replace(known, lines=(Line(85.0, "signal"),)), False), (replace(known, bends=(Bend(70.0, 100.0, 12.0),)), False),
+                        (replace(known, bends=(Bend(-40.0, 100.0, 93.0),)), True)):
+      rule, asked = Approach(Settings(), DT_MDL), []
+      for _ in range(40):
+        rule.floor(w)
+        least = rule.calm(w)
+        asked.append(rule.cap(w, w.a_model if least is None else max(w.a_model, least)))
+      assert (min(asked[:30]) > -0.4) == expected, (w.reach, w.lines, w.bends, min(asked))
+
+  def test_the_model_gets_its_way(self):
+    """At once when it asks for more or sees something near, and after two seconds in any case"""
+    x, speeds = plan_to_stop(15.0, 110.0)
+    far = world(15.0, a_model=-0.5, x=x, speeds=speeds, reach=1000.0)
+    rule = Approach(Settings(), DT_MDL)
+    least = [rule.calm(far) for _ in range(60)]
+    assert least[0] == approach.CALM_LIFT and least[-1] == -0.5
+    x, speeds = plan_to_stop(15.0, 60.0)
+    for w in (replace(far, a_model=-1.2), replace(far, x=x, speeds=speeds, a_model=-0.8)):
+      least = Approach(Settings(), DT_MDL).calm(w)
+      assert least is not None and abs(least - w.a_model) < 1e-6
+    assert Approach(Settings(calm=False), DT_MDL).calm(far) is None
+
+  def test_bends_as_they_are(self):
+    """2.5 m/s^2 by the map's radius and 1.6 by the model's is a bend of 2.0. The map alone never brakes, and the model alone needs a clear one."""
+    v = 16.0
+    def asked(model: float, on_map: float | None, reach: float = 800.0) -> float:
+      bends = () if on_map is None else (Bend(50.0, 90.0, v ** 2 / on_map),)
+      rule = Approach(ONLY["curve"], DT_MDL)
+      return min(rule.cap(bend(v, v ** 2 / model, 50.0, bends=bends, reach=reach), 0.0) for _ in range(20))
+    assert asked(1.9, 3.4) < -0.3 and asked(1.9, None, 0.0) < -0.3
+    assert asked(1.6, 1.7) == 0.0 and asked(0.2, 4.0) == 0.0 and asked(1.8, None) == 0.0
+
+  def test_no_push_toward_what_the_map_knows(self):
+    """From any speed, at every distance: where Keep Up Speed still pushes, the car can stop or slow down for it gently"""
+    for thing, slow, name in ((lambda d: {"lines": (Line(d),)}, 0.0, "sign"), (lambda d: {"bends": (Bend(d, d + 40.0, 40.0),)}, 9.2, "bend")):
+      for v in (10.0, 14.0, 18.0):
+        for distance in range(20, 400, 20):
+          rule = Approach(Settings(), DT_MDL)
+          least = [rule.floor(world(v, **thing(float(distance)), reach=600.0)) for _ in range(60)][-1]
+          if least:
+            assert (v ** 2 - slow ** 2) / (2 * distance) < 0.6, (name, v, distance)
+
+  def learned(self, lamp=None, seconds: float = 45.0, at: float = 300.0, others: tuple = (), **stop) -> Car:
+    """The same with messages: a stop sign that is on no map, and a light there that the camera sees. lamp: by the m that the car has driven"""
+    planner, sm = PlannerApproach(sonata(), DT_MDL), Recording()
+    car, frame = Car(15.0, ONLY["stop"]), 0
+    planner.rule = car.rule  # not from the settings on this computer, that another test may have left off
+    while car.t < seconds and car.x < at + 60.0:
+      sm.updated = dict.fromkeys(sm.updated, False)
+      messages = []
+      if frame % 20 == 0:
+        m = messaging.new_message('whiskersMapInfo', valid=True)
+        m.whiskersMapInfo.reach = 1000.0
+        m.whiskersMapInfo.stops = [{"kind": "stopSign", "facesUs": True, "basis": "learned"} | stop | {"distance": at - car.x},
+                                   *({"kind": "stopSign", "facesUs": True, "distance": other - car.x} for other in others)]
+        messages.append(m)
+      seen = lamp(car.x) if lamp is not None else None
+      if frame % 5 == 0 and seen is not None:
+        m = messaging.new_message('whiskersRoadSigns', valid=True)
+        m.whiskersRoadSigns.looking = True
+        m.whiskersRoadSigns.stops = [{"id": 4, "kind": "signal", "distance": at + 10.0 - car.x, "camera": True, "strong": True, "lamp": seen,
+                                      "action": "stop" if seen == "red" else "nothing"}]
+        messages.append(m)
+      sm.update([m.as_reader() for m in messages])
+      lines, bends, reach, _ = planner._map(sm, car.v)
+      car.step(world(car.v, lines=lines, bends=bends, reach=reach), 0.0 if car.v > 14.0 else 0.4)
+      frame += 1
+    return car
+
+  def test_a_learned_stop_at_a_green_light(self):
+    stops = self.learned()
+    assert stops.v == 0.0 and stops.rule.hold and 294.0 < stops.x <= 300.0
+    for seen_from in (150.0, 220.0, 250.0, 275.0):  # before it brakes, while it does, and with the stop already made up its mind about
+      car = self.learned(lambda x, seen_from=seen_from: "green" if x > seen_from else None)
+      assert car.x > 340.0 and not car.rule.hold, (seen_from, car.x, car.v)
+      assert max(np.diff(car.asked)) <= approach.JERK_OFF * DT_MDL + 0.01, "softly"
+    assert min(self.learned(lambda x: "green").asked) == 0.0
+    assert self.learned(lambda x: "green" if x > 250.0 else None, others=(500.0,)).x > 340.0, "with another sign farther on"
+
+  def test_a_learned_stop_at_another_light(self):
+    """The brakes are never let go in front of a red light, and what can't be read changes nothing"""
+    stops = self.learned()
+    for lamp in (lambda x: "red", lambda x: "other", lambda x: "yellow", lambda x: "red" if x < 260.0 else "other", lambda x: "green" if x < 180.0 else "red"):
+      assert self.learned(lamp).asked == stops.asked
+
+  def test_a_sign_on_the_map_at_a_green_light(self):
+    for basis in ("mapped", "published"):
+      assert self.learned(lambda x: "green", basis=basis).asked == self.learned(basis=basis).asked == self.learned().asked
+
+  def test_stopped_there_once(self):
+    slow = self.learned(facesUs=False)
+    assert min(slow.asked) < -1.0 and slow.x > 340.0, "slows down as where the road ends"
+    assert slow.asked == self.learned(facesUs=False, roadEnds=True).asked == self.learned(facesUs=False, roadEnds=True, basis="expected").asked
+    assert min(self.learned(lambda x: "green", facesUs=False).asked) == 0.0
+    assert self.learned(lambda x: "green", facesUs=False, roadEnds=True).asked == slow.asked, "it still has to turn"
+
+  def test_map_messages_count_down(self):
+    planner, sm = PlannerApproach(sonata(), DT_MDL), Recording()
+    m = messaging.new_message('whiskersMapInfo', valid=True)
+    info = m.whiskersMapInfo
+    info.stops = [{"distance": 100.0, "kind": "stopSign", "facesUs": True}, {"distance": 200.0, "kind": "stopSign", "facesUs": False, "roadEnds": True}]
+    info.curves = [{"start": 50.0, "end": 80.0, "radius": 40.0}]
+    info.reach, info.speedLimit = 300.0, 15.0
+    sm.update([m.as_reader()])
+    planner._map(sm, 10.0)
+    sm.update([])
+    for _ in range(19):
+      lines, bends, reach, limit = planner._map(sm, 10.0)
+    assert [(line.kind, line.sure, line.ends) for line in lines] == [("stopSign", True, False), ("stopSign", False, True)]
+    assert abs(lines[0].distance - 90.0) < 0.6 and abs(bends[0].start - 40.0) < 0.6 and abs(reach - 290.0) < 0.6 and limit == 15.0
+    for _ in range(round(approach.MAP_STALE / DT_MDL) + 1):
+      told = planner._map(sm, 10.0)
+    assert told == approach.NO_MAP
+
+  def test_a_sign_stays_while_the_car_brakes_for_it(self):
+    """No GPS for a while: the sign that the car brakes for already is still there. Nothing else of the map is"""
+    planner, sm = PlannerApproach(sonata(), DT_MDL), Recording()
+    m = messaging.new_message('whiskersMapInfo', valid=True)
+    m.whiskersMapInfo.stops = [{"distance": 60.0, "kind": "stopSign", "facesUs": True}, {"distance": 200.0, "kind": "stopSign", "facesUs": True}]
+    m.whiskersMapInfo.reach = 300.0
+    sm.update([m.as_reader()])
+    seen = []
+    for _ in range(round(9.0 / DT_MDL)):
+      lines, _, reach, _ = planner._map(sm, 5.0)
+      sm.update([])
+      planner.rule.sign, planner.rule.demands["sign"].active = next(iter(lines), None), bool(lines)
+      seen.append(([round(line.distance) for line in lines], reach > 0.0))
+    at = [seen[round(t / DT_MDL)] for t in (2.6, 4.0, 7.6, 8.6)]
+    assert at == [([47, 187], True), ([40], False), ([22], False), ([], False)], at
+
+
+class TestStopSign(unittest.TestCase):
+  """The stop sign of 2026-12-29: from 20 mph the car began 58 m before it and took 13 s, half of them below 10 mph. The light of that drive was right."""
+
+  def stop(self, kind: str | None, v: float = 9.0, line: float = 90.0, sure: bool = False, seen: float = 60.0,
+           as_before: bool = False) -> Car:
+    """Up to a line that the map may know. The model plans the stop from this far, and brakes for it by itself only at the end, as it did there.
+    as_before: evenly, as at a light"""
+    car = Car(v, Settings())
+    even_only = {"SIGN_LATER": 0.0, "SIGN_BEFORE": 0.0, "SIGN_STEADY": 1.0, "SIGN_END": ((0.0, 0.1), (HARDEST, HARDEST))} if as_before else {}
+    with mock.patch.multiple(approach, **even_only) if even_only else contextlib.nullcontext():
+      while car.t < 40.0 and not (car.v == 0.0 and car.rule.hold):
+        left = line - car.x
+        x, speeds = plan_to_stop(car.v, max(left, 0.0)) if left < seen else (car.v * T, np.full(len(T), car.v))
+        lines = (Line(left, kind, sure, not sure and kind == "stopSign"),) if kind else ()
+        even = car.v ** 2 / (2 * max(left, 0.5))
+        car.step(world(car.v, x=x, speeds=speeds, lines=lines, reach=400.0 if kind else 0.0), float(np.interp(left, [15.0, 30.0], [-even, 0.0])))
+        car.speeds = [*getattr(car, "speeds", []), car.v]
+    assert car.v == 0.0 and car.rule.hold, (kind, v, car.v)
+    return car
+
+  @staticmethod
+  def braking(car: Car) -> tuple[float, float]:
+    """s from the first braking to standing, and s of it below 10 mph"""
+    begun = next(i for i, a in enumerate(car.asked) if a < -0.1)
+    return (len(car.asked) - begun) * DT_MDL, sum(v < 10 * MPH for v in car.speeds) * DT_MDL
+
+  def test_it_does_not_creep_up_to_a_sign(self):
+    before, after = self.stop("stopSign", as_before=True), self.stop("stopSign")
+    (long_before, slow_before), (long, slow) = self.braking(before), self.braking(after)
+    assert long < long_before - 0.5 and slow < 0.85 * slow_before, (long_before, slow_before, long, slow)
+    assert abs(after.x - 90.0) < 2.5 and abs(before.x - 90.0) < 2.5, "and it stands at the same place"
+    assert min(after.asked) > -2.0
+
+  def test_the_braking_only_grows(self):
+    """Never brakes, lets up and brakes again."""
+    for sure in (False, True):
+      car = self.stop("stopSign", sure=sure)
+      hardest = int(np.argmin(car.asked))
+      assert np.diff(car.asked[:hardest]).max() < 0.03, sure
+
+  def test_no_jolt_in_the_last_meters(self):
+    """At 4 mph the model's place jumped from 2.5 m to half a meter ahead, and back. That asked for a jolt."""
+    asked = {}
+    for kind in ("stopSign", "signal"):
+      rule = Approach(ONLY["stop"], DT_MDL)
+      for i in range(40):
+        left = 2.5 if i < 30 else 0.5
+        x, speeds = plan_to_stop(1.8, left)
+        a = rule.cap(world(1.8, x=x, speeds=speeds, lines=(Line(left, kind, False, kind == "stopSign"),)), 0.0)
+      asked[kind] = a
+    assert -1.4 < asked["stopSign"] <= -approach.LAST_METERS and asked["signal"] < -1.5, asked
+
+  def test_lights_and_everything_else_as_before(self):
+    """A light may turn green, so there it brakes early and evenly."""
+    for kind in ("signal", "yield", None):
+      for v in (9.0, 10.5, 16.0):
+        before, after = self.stop(kind, v, as_before=True), self.stop(kind, v)
+        assert before.asked == after.asked and before.x == after.x, (kind, v)
+    both = (Line(45.0), Line(50.0, "signal"))
+    x, speeds = plan_to_stop(10.0, 48.0)
+    rule = Approach(Settings(), DT_MDL)
+    assert not rule._at_sign(world(10.0, x=x, speeds=speeds, lines=both), 48.0), "a sign beside a light is for another road"
+
+  def test_every_speed_and_every_distance(self):
+    for v in (4.0, 7.0, 9.0, 12.0, 16.0, 20.0, 25.0):
+      for seen in (0.6, 1.0, 1.6, 2.1):  # the stop is first planned when stopping evenly takes this much
+        for sure in (False, True):
+          first = v ** 2 / (2 * seen)
+          car = self.stop("stopSign", v, max(first, 5.0) + 30.0, sure, first)
+          assert abs(car.x - max(first, 5.0) - 30.0) < 4.0, (v, seen, sure, car.x - max(first, 5.0) - 30.0)
+          assert min(car.asked) >= -HARDEST
+
+  def test_the_gas_pedal_still_waves_it_through(self):
+    x, speeds = plan_to_stop(9.0, 25.0)
+    rule = Approach(Settings(), DT_MDL)
+    rule.reset(9.0, True, (Line(25.0, "stopSign", False, True),))
+    for _ in range(5):
+      assert rule.cap(world(9.0, x=x, speeds=speeds, lines=(Line(25.0, "stopSign", False, True),)), 0.2) == 0.2
+
+
+class TestLeadStops(unittest.TestCase):
+  """Cars that stop ahead. On 2026-12-29 the braking for them began weak and ended hardest, with 2.6 m/s^2 at 6 mph"""
+
+  def follow(self, brakes: float, v: float = 15.0, gap: float = 35.0, until: float = 0.0, told: bool = True) -> tuple[list[tuple[float, float]], float]:
+    """Behind a car that slows down, with a plan that only begins to stop when that car stands. The own (speed, braking) of every frame, and the last gap"""
+    car, lead, x, frames = Car(v, ONLY["lead"]), v, gap, []
+    while car.t < 40.0 and (car.v > 0.05 or car.t < 1.0):
+      slowing = car.t > 1.0 and lead > until
+      lead = max(lead - brakes * DT_MDL, until) if slowing else lead
+      x += lead * DT_MDL
+      w = world(car.v, leads=((x - car.x, lead),), lead_accels=(-brakes if slowing and told else 0.0,), a=car.a)
+      car.step(w, -min(car.v ** 2 / (2 * max(x - car.x - 4.0, 0.3)), 3.5) if lead < 0.5 else 0.0)
+      frames.append((car.v, -car.a))
+    return frames, x - car.x
+
+  def test_firm_first_and_gentle_at_the_end(self):
+    for v, brakes in itertools.product((9.0, 13.0, 17.0), (1.0, 1.5, 2.0)):
+      frames, gap = self.follow(brakes, v, gap=6.0 + 1.8 * v)
+      fast = max(a for speed, a in frames if speed > 4.0)
+      slow = max(a for speed, a in frames if speed < 1.5)
+      assert frames[-1][0] <= 0.05 and 3.0 < gap < 12.0, (v, brakes, gap)
+      assert slow < 0.75 * fast and slow < 1.5, (v, brakes, fast, slow)
+      assert fast < approach.LEAD_STOP_HARDEST, (v, brakes, fast)
+
+  def test_it_counts_on_the_car_ahead_to_go_on_braking(self):
+    """Told of its braking it begins earlier than from the speed alone"""
+    told, untold = (next(k for k, (_, a) in enumerate(self.follow(1.5, told=t)[0]) if a > 0.8) for t in (True, False))
+    assert told < untold - 0.4 / DT_MDL, (told, untold)
+
+  def test_a_steady_car_ahead_is_no_stop(self):
+    rule = Approach(ONLY["lead"], DT_MDL)
+    for _ in range(50):
+      assert rule._lead_stops(world(15.0, leads=((40.0, 14.0),), lead_accels=(-0.3,))) == 0.0
+
+  def test_almost_as_fast_is_no_reason_to_brake(self):
+    """0.7 m/s^2 for 0.5 m/s, and pulling again after: 2026-12-29 at 48 mph, 34 m behind"""
+    for slower, most in ((0.3, 0.15), (0.5, 0.2), (1.0, 0.4), (2.5, 0.7)):
+      rule = Approach(ONLY["lead"], DT_MDL)
+      asked = [rule._lead(world(21.5, follow=1.45, leads=((34.0, 21.5 - slower),))) for _ in range(20)]
+      assert 0.0 < max(asked) <= most, (slower, asked[-1])
+
+  def test_one_noisy_frame_is_no_stop(self):
+    rule = Approach(ONLY["lead"], DT_MDL)
+    for k in range(50):
+      assert rule._lead_stops(world(15.0, leads=((25.0, 13.0),), lead_accels=(-4.0 if k % 5 == 0 else 0.0,))) == 0.0
+
+  def test_no_pulling_up_to_a_car_that_is_too_close(self):
+    def pulls(distance: float, lead: float, settings: Settings) -> float:
+      rule = Approach(settings, DT_MDL)
+      return [rule.cap(world(15.0, leads=((distance, lead),), lead_accels=(0.0,)), 0.5) for _ in range(40)][-1]
+    assert pulls(24.0, 15.0, ONLY["lead"]) < 0.05
+    assert pulls(24.0, 17.0, ONLY["lead"]) == 0.5  # that one drives away
+    assert pulls(45.0, 15.0, ONLY["lead"]) == 0.5
+    assert pulls(24.0, 15.0, ONLY["stop"]) == 0.5
+
+  def test_pulling_eases_off_and_comes_back_without_a_jolt(self):
+    rule = Approach(ONLY["lead"], DT_MDL)
+    out = [rule.cap(world(15.0, leads=((24.0 if 20 <= k < 60 else 45.0, 15.0),), lead_accels=(0.0,)), 0.5) for k in range(100)]
+    assert min(out) < 0.05 and out[0] == out[-1] == 0.5
+    assert max(abs(b - a) for a, b in itertools.pairwise(out)) <= approach.CROWD_JERK * DT_MDL + 1e-6
+
+
+class TestMissingSign(unittest.TestCase):
+  """Signs that the map lacks, as at 2:57 and 16:13 of drive 0000000e: the model comes down to 3 to 5 mph on a straight road and drives on. And the light
+  braking of the model long before a sign, for which the driver took the gas pedal three times that day"""
+
+  LOW = 1.7  # m/s
+
+  def drive(self, turns: float = 0.0, turns_after: float = 1e3, start: float = 9.0, lines: tuple = (), firm: float = 1.5, off: float = 0.0):
+    """turns: radians/s that the plan turns with, from turns_after m before the slowest place on. Returns the car, and (m to the line, m/s) of each frame"""
+    car, path, line = Car(start, ONLY["stop"]), [], 110.0
+    while car.t < 45.0 and car.x < line + 20.0 and not car.rule.hold:
+      left = line - car.x
+      if 0.0 < left < 65.0 and car.v > self.LOW:
+        need = (car.v ** 2 - self.LOW ** 2) / (2 * max(left, 0.5))
+        speeds = np.maximum(car.v - need * T, self.LOW)
+        after = T - 2 * left / (car.v + self.LOW)
+        speeds, model = np.where(after > 0.0, self.LOW + 1.2 * np.maximum(after, 0.0), speeds), -need
+      else:
+        speeds, model = car.v + (1.2 * T if left <= 0.0 else 0.0 * T), 1.2 if left <= 0.0 or car.v < self.LOW else 0.0
+      x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+      w = replace(known(car.v, x=x, speeds=speeds, yaw_rates=np.where(x > left - turns_after, turns, 0.0)), a_model=model, firm=firm,
+                  lines=tuple(replace(sign, distance=left + off) for sign in lines))
+      least = car.rule.wait(w)
+      car.step(w, max(model, least) if least is not None else model)
+      path.append((left, car.v))
+    return car, path
+
+  def test_a_complete_stop(self):
+    for start in (9.0, 11.0, 14.0):
+      car, _ = self.drive(start=start)
+      assert car.rule.hold and car.v < approach.STANDING and abs(car.x - 110.0) < 2.0, (start, car.v, car.x)
+
+  def test_a_turn_is_none(self):
+    car, path = self.drive(turns=0.4, turns_after=5.0)
+    assert not car.rule.hold and min(v for _, v in path) > 1.0
+
+  def test_no_stop_where_the_road_bends_after_all(self):
+    rule = Approach(ONLY["stop"], DT_MDL)
+    speeds = np.where(T < 5.25, 8.0 - 1.2 * T, 1.7 + 1.2 * (T - 5.25))
+    x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+    for _ in range(approach.STRAIGHT_FRAMES):
+      rule.cap(known(8.0, x=x, speeds=speeds), 0.0)
+    assert rule.stop_at is not None and rule.unmapped
+    for _ in range(approach.BENT_FRAMES):
+      rule.cap(known(8.0, x=x, speeds=speeds, yaw_rates=np.full(len(T), 0.1)), 0.0)
+    assert rule.stop_at is None
+
+  def test_a_light_that_the_map_lacks_is_no_sign(self):
+    """The model plans to stand there by itself: braking as before, nothing held back, and off again when it turns green"""
+    car = Car(14.0, ONLY["stop"])
+    while car.x < 75.0:
+      left = 100.0 - car.x
+      x, speeds = plan_to_stop(car.v, left)
+      w = replace(known(car.v, x=x, speeds=speeds), a_model=-car.v ** 2 / (2 * left))
+      assert car.rule.wait(w) is None and not car.rule.unmapped
+      car.step(w, w.a_model)
+    assert car.rule.stop_at is not None
+    for _ in range(approach.GIVE_UP_FRAMES + 30):  # it lets go of the brakes within about a second
+      out = car.step(replace(known(car.v, speeds=car.v + T), a_model=1.0), 1.0)
+    assert out == 1.0 and car.rule.stop_at is None
+
+  def test_going_on_after_waiting(self):
+    """It looked like a sign and was none, such as a light that turned green: the car goes as soon as the model does"""
+    rule = Approach(ONLY["stop"], DT_MDL)
+    speeds = np.where(T < 5.25, 8.0 - 1.2 * T, 1.7 + 1.2 * (T - 5.25))
+    x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+    w = replace(known(8.0, x=x, speeds=speeds), a_model=-1.1)
+    for _ in range(approach.STRAIGHT_FRAMES + 4):
+      rule.cap(w, -1.1)
+      rule.wait(w)
+    assert rule.unmapped
+    w = replace(known(8.0, speeds=8.0 + T), a_model=1.0)
+    outs = []
+    for _ in range(approach.GIVE_UP_FRAMES + 30):
+      assert rule.wait(w) is None
+      outs.append(rule.cap(w, 1.0))
+    assert outs[-1] == 1.0 and rule.stop_at is None
+
+  def test_not_early_and_not_at_a_crawl(self):
+    for lines in ((), (Line(0.0),)):
+      car, path = self.drive(lines=lines)
+      assert next(v for left, v in path if left < 25.0) > 6.2, "12 mph with 25 m left was too slow"
+      # 4.2 until 2026-12-29: that meant 1.7 to 2.2 m/s^2 at 5 to 7 mph with the real model
+      assert car.rule.hold and sum(v < 4.47 for _, v in path) * DT_MDL < 4.5 and min(car.asked) > -1.9
+
+  def test_lets_go_toward_the_end(self):
+    """As the driver does: hardest before the last few mph, less than 1.0 m/s^2 in the last second, and no second bite"""
+    for lines in ((), (Line(0.0),)):
+      for start in (9.0, 11.0, 14.0):
+        car, path = self.drive(start=start, lines=lines)
+        speeds = np.array([v for _, v in path])
+        felt = -np.diff(speeds) / DT_MDL
+        assert car.rule.hold and speeds[int(felt.argmax())] > 3.0 and felt[-20:].max() < 1.0, (start, len(lines))
+        slow = felt[speeds[:-1] < 4.47]
+        assert (slow - np.minimum.accumulate(slow)).max() < 0.15, (start, len(lines))
+
+  def test_a_line_that_the_model_puts_too_far_away(self):
+    """2 and 3 m too far until 8 m before it: the place may only come nearer slowly at the end, but it has to"""
+    for sign, too_far, start in itertools.product((True, False), (0.0, 2.0, 3.0), (9.0, 13.0)):
+      car = Car(start, ONLY["stop"])
+      while car.t < 40.0 and car.x < 90.0 and not car.rule.hold:
+        left = 80.0 - car.x
+        x, speeds = plan_to_stop(car.v, max(left + (too_far if left > 8.0 else 0.0), 0.3))
+        w = known(car.v, x=x, speeds=speeds, a=car.a, lines=(Line(left),) if sign else ())
+        car.step(w, -car.v ** 2 / (2 * max(left, 0.5)) if left < 40.0 else 0.0)
+      assert car.rule.hold and 76.0 < car.x < 80.3, (sign, too_far, start, car.x)
+
+  def test_a_sign_that_the_map_has_too_far_away(self):
+    """8 m too far, as tried at 0e 16:13: the place that stays put on the road wins, and nothing else changes"""
+    for off, start in itertools.product((0.0, 8.0, 12.0), (9.0, 11.0)):
+      car, _ = self.drive(start=start, lines=(Line(off),), off=off)
+      assert car.rule.hold and 105.0 < car.x < 111.0, (off, start, car.x)
+
+  def test_missing_braking_is_asked_for_early(self):
+    rule = Approach(ONLY["stop"], DT_MDL)
+    for has, short in ((1.5, 0.0), (1.1, 0.4), (0.2, approach.SHORT_MOST)):
+      rule.asks.clear()
+      rule.short = 0.0
+      for _ in range(60):
+        rule.last = 1.5
+        rule._feel(world(9.0, a=-has))
+      assert abs(rule.short - short) < 0.05, (has, rule.short)
+
+  def test_firm_begins_later_than_gentle(self):
+    speeds = [next(v for left, v in self.drive(lines=(Line(0.0),), firm=firm)[1] if left < 20.0) for firm in (1.2, 1.5, 1.9)]
+    assert speeds == sorted(speeds) and speeds[-1] > speeds[0] + 0.3, speeds
+
+  def test_the_model_gets_its_way_for_something_nearer(self):
+    """Hard braking, a plan that slows down before the sign, or a car ahead: nothing is held back"""
+    rule = Approach(ONLY["stop"], DT_MDL)
+    x, speeds = plan_to_stop(9.0, 50.0)
+    w = replace(known(9.0, x=x, speeds=speeds), a_model=-1.1, lines=(Line(50.0),), firm=1.5)
+    for _ in range(10):
+      rule.cap(w, -1.1)
+    held = [rule.wait(w) for _ in range(10)][-1]  # it lets go of the brakes gradually
+    assert held is not None and held > -1.0
+    assert rule.wait(replace(w, a_model=-2.0)) == -2.0
+    x, speeds = plan_to_stop(9.0, 25.0)
+    assert rule.wait(replace(w, x=x, speeds=speeds)) is None
+    assert rule.wait(replace(w, leads=((60.0, 9.0),))) is None
+
+
+class TestReview(unittest.TestCase):
+  """What a review of the later braking at signs found, 2026-12-29"""
+
+  def to_the_sign(self, start: float = 13.4, grip: float = 9.0, firm: float = 1.5, rule: Approach | None = None, ahead=None, slowest: float = 1.4) -> Car:
+    """A certain sign at 180 m, where the model rolls on at slowest m/s, or doesn't see it (0). grip: the most the tires give"""
+    car, line = Car(start, ONLY["stop"]), 180.0
+    car.rule = rule or car.rule
+    while car.t < 60.0 and car.x < line + 40.0 and not car.rule.hold:
+      left, x, speeds, model = line - car.x, car.v * T, np.full(len(T), car.v), 0.0
+      if slowest and left < 65.0:
+        rolls = left > 0.0 and car.v > slowest
+        need = (car.v ** 2 - slowest ** 2) / (2 * max(left, 0.5)) if rolls else 0.0
+        until = 2 * max(left, 0.0) / (car.v + slowest) if rolls else 0.0
+        speeds, model = np.where(until > T, car.v - need * T, (slowest if rolls else car.v) + 1.2 * (T - until)), -need if rolls else 1.2
+        x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+      leads = ahead(car, left) if ahead is not None else ()
+      w = world(car.v, x=x, speeds=speeds, a_model=model, firm=firm, lines=(Line(left),), reach=1000.0, leads=leads, lead_accels=(0.0,) * len(leads))
+      least = car.rule.wait(replace(w, a=car.a))
+      before = car.v
+      car.step(w, max(model, least) if least is not None else model)
+      if car.a < -grip:
+        car.a, car.v = -grip, max(before - grip * DT_MDL, 0.0)
+    return car
+
+  def test_a_car_that_crosses_takes_no_stop_away(self):
+    for seconds in (0.1, 0.7, 1.4):
+      began: list[float] = []
+
+      def crossing(car, left, seconds=seconds, began=began):
+        if car.v < 0.8 and car.t > 2.0 and not began:
+          began.append(car.t)
+        return ((8.0, 2.0),) if began and car.t - began[0] < seconds else ()
+
+      car = self.to_the_sign(ahead=crossing)
+      assert began and car.rule.hold and abs(car.x - 180.0) < 3.0, (seconds, car.x)
+
+  def test_the_car_ahead_in_the_queue_still_counts(self):
+    """It stands at the line, and the place behind it is no stop of ours"""
+    rule = Approach(ONLY["stop"], DT_MDL)
+    x, speeds = plan_to_stop(6.0, 25.0)
+    for _ in range(30):
+      rule.cap(world(6.0, x=x, speeds=speeds, lines=(Line(25.0),), reach=1000.0), -0.7)
+    assert rule.stop_at is not None and rule.by_sign
+    rule.cap(world(6.0, x=x, speeds=speeds, lines=(Line(25.0),), reach=1000.0, leads=((20.0, 0.0),), lead_accels=(0.0,)), -0.7)
+    assert rule.stop_at is None
+
+  def test_a_certain_sign_farther_on_is_not_this_one(self):
+    """At a crossing that only should have a sign, the model rolls at 5.6 mph, and the next certain sign is 300 m on"""
+    rule = Approach(ONLY["stop"], DT_MDL)
+    speeds = np.where(T < 5.0, 10.0 - 1.4 * T, 3.0 + 1.2 * (T - 5.0))
+    x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+    where = float(x[speeds.argmin()])
+    for _ in range(30):
+      rule.cap(world(10.0, x=x, speeds=speeds, lines=(Line(where, sure=False), Line(where + 300.0)), reach=1000.0), -1.4)
+    assert rule.stop_at is not None and rule.stop_at < where + 5.0
+
+  def test_firm_stands_before_the_line_too(self):
+    for kind in driving_mode.STOPPING:
+      for start in (11.2, 13.4, 15.6):
+        for slowest in (0.0, 1.4):
+          car = self.to_the_sign(start, firm=kind.firm, slowest=slowest)
+          assert car.rule.hold and 176.0 < car.x < 180.5, (kind, start, slowest, car.x)
+
+  def test_snow(self):
+    """Gentle holds the line with 1.3 m/s^2 of grip, as with the wipers on near freezing. After a stop that slid the next one begins earlier"""
+    car = self.to_the_sign(grip=1.3, firm=driving_mode.STOPPING[0].firm, slowest=0.0)
+    assert car.rule.hold and car.x < 180.0, car.x
+    slid = self.to_the_sign(grip=1.3, firm=1.65, slowest=0.0)
+    assert slid.x > 180.0 and slid.rule.grip < 1.5
+    slid.rule.reset(0.0, True, (Line(0.0),))
+    assert slid.rule.grip < 1.5, "the driver's gas pedal is no reason to forget it"
+    rule = Approach(ONLY["stop"], DT_MDL)
+    rule.grip = slid.rule.grip
+    assert self.to_the_sign(grip=1.3, firm=1.65, slowest=0.0, rule=rule).x < 180.0
+
+  def test_a_dry_road_is_no_snow(self):
+    for start in (9.0, 13.4, 17.0):
+      assert self.to_the_sign(start, firm=1.6).rule.grip == math.inf
+    rule = Approach(ONLY["stop"], DT_MDL)
+    for _ in range(60):
+      rule.cap(world(10.0, a=2.0), 0.0)
+    assert rule.grip == math.inf, "speeding up, as downhill, is no braking that falls short"
+    for _ in range(60):
+      rule.cap(world(10.0, a=-1.66), -2.19)
+    assert rule.grip == math.inf, "the most that the brakes fell short on the dry drives of 2026-12-29"
+
+
+class TestFixedPlace(unittest.TestCase):
+  """0000000e, 16:13: a sign on no map after a bend, behind a car that goes on through. The model rolled at 5 mph, and so did the car"""
+
+  def drive(self, slowest: float = 2.2, bend: float = 0.0, moving: float = 0.0, ahead=None, tap: tuple[float, float] | None = None) -> Car:
+    """The line is at 120 m. bend: 1/m around it. moving: m/s, the place moves along, as in traffic. tap: m before the line, s"""
+    car, tapped = Car(13.0, ONLY["stop"]), 0.0
+    while car.t < 45.0 and car.x < 170.0 and not car.rule.hold:
+      left = 120.0 + moving * car.t - car.x
+      rolls, speeds, model = 0.0 < left < 60.0 and car.v > slowest, np.minimum(car.v + 1.2 * T, 13.0), 1.2 if car.v < 13.0 else 0.0
+      if rolls:
+        need, until = (car.v ** 2 - slowest ** 2) / (2 * max(left, 0.5)), 2 * left / (car.v + slowest)
+        speeds, model = np.where(until > T, car.v - need * T, np.minimum(slowest + 1.2 * (T - until), 13.0)), -need
+      x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+      yaw = np.where(np.abs(x - left) < 12.0, bend * speeds, np.where(x < left - 12.0, speeds / 120.0, 0.0))
+      leads = ahead(car, left) if ahead is not None else ()
+      w = world(car.v, x=x, speeds=speeds, yaw_rates=yaw, a_model=model, reach=1000.0, leads=leads, lead_accels=(0.0,) * len(leads))
+      if tap is not None and left < tap[0] and tapped < tap[1]:
+        tapped += DT_MDL
+        car.rule.reset(car.v, True, ())
+        car.v += 1.0 * DT_MDL
+        car.x += car.v * DT_MDL
+        car.t += DT_MDL
+        continue
+      least = car.rule.wait(replace(w, a=car.a))
+      car.step(w, max(model, least) if least is not None else model)
+    return car
+
+  def test_it_stands_before_the_line(self):
+    for slowest in (1.6, 2.0, 2.4):
+      car = self.drive(slowest)
+      assert car.rule.hold and 115.0 < car.x < 120.5, (slowest, car.x)
+
+  def test_behind_a_car_that_goes_on(self):
+    car = self.drive(ahead=lambda car, left: ((max(left + 5.0, 22.0), 7.0),) if left > 4.0 else ())
+    assert car.rule.hold and 115.0 < car.x < 120.5, car.x
+
+  def test_not_in_a_corner(self):
+    """0000000e, 2:20: a right angle by a house, taken at 10 mph"""
+    for slowest in (1.8, 2.4):
+      assert not self.drive(slowest, bend=1 / 10.0).rule.hold, slowest
+
+  def test_not_in_traffic(self):
+    assert not self.drive(moving=3.0, ahead=lambda car, left: ((max(left, 1.0) + 5.0, 3.0),)).rule.hold
+
+  def test_a_tap_only_moves_it_up(self):
+    """0000000e, 17:11: 0.4 s of the gas pedal at 3 mph, and the car went on over the line"""
+    car = self.drive(tap=(4.0, 0.4))
+    assert car.rule.hold and car.x < 121.0, car.x
+    assert not self.drive(tap=(12.0, 1.3)).rule.hold, "a real press is the driver's word"
+
+  def tapped(self, v: float, at: float, seconds: float, lines: tuple = (), by_sign: bool = False) -> Approach:
+    rule = Approach(ONLY["stop"], DT_MDL)
+    rule.stop_at, rule.by_sign, rule.unmapped, rule.moved = at, by_sign, not by_sign, True
+    for _ in range(round(seconds / DT_MDL)):
+      rule.reset(v, True, lines)
+    return rule
+
+  def test_at_speed_any_press_ends_a_stop_that_no_map_knows(self):
+    for v, at in ((17.9, 60.0), (8.0, 20.0), (3.5, 5.0), (2.5, 12.0)):
+      assert self.tapped(v, at, 0.1).stop_at is None, (v, at)
+    assert self.tapped(2.0, 5.0, 0.4).stop_at is not None
+
+  def test_a_sign_on_the_map_stays_after_a_tap(self):
+    for v, at in ((15.0, 60.0), (8.0, 20.0), (2.0, 5.0)):
+      sign = (Line(at + 2.0),)
+      rule = self.tapped(v, at, 0.4, sign, by_sign=True)
+      assert rule.stop_at is not None and rule.dismissed <= 0.0, (v, at)
+      assert self.tapped(v, at, 1.2, sign, by_sign=True).stop_at is None, "a real press"
+    learned = (replace(Line(22.0), learned=True),)
+    assert self.tapped(8.0, 20.0, 0.1, learned, by_sign=True).stop_at is None
+
+  def test_before_the_stop_is_settled(self):
+    """The car slows down for a sign on the map that the model doesn't see yet. A tap only pauses that, a real press ends it for this sign"""
+    for seconds, stays in ((0.3, True), (1.3, False)):
+      rule = Approach(ONLY["stop"], DT_MDL)
+      for _ in range(12):
+        rule.cap(known(14.0, lines=(Line(62.0),)), 0.0)
+      assert rule.demands["sign"].active
+      for _ in range(round(seconds / DT_MDL)):
+        rule.reset(14.0, True, (Line(60.0),))
+      assert (rule.dismissed <= 0.0) == stays, (seconds, rule.dismissed)
+
+
+class TestMovingUp(unittest.TestCase):
+  """On 2026-12-29 a second of gas at a stop sign, to move up and look, ended in 1.65 m/s^2 and the brake pedal."""
+
+  def off(self, kind: str) -> list[tuple[float, float]]:
+    rule, out = Approach(ONLY["stop"], DT_MDL), []
+    lines = (Line(3.0, kind, True),)
+    rule.reset(1.0, True, lines)
+    v = 1.3
+    for _ in range(200):
+      out.append((v, rule.cap(known(v), 1.6)))
+      v += out[-1][1] * DT_MDL
+    return out
+
+  def test_gently_at_a_sign(self):
+    pulls = self.off("stopSign")
+    assert max(a for v, a in pulls if v < approach.GO_GENTLY_BELOW) == approach.GO_GENTLY
+    assert pulls[-1][1] == 1.6
+
+  def test_as_ever_at_a_light(self):
+    assert min(a for _, a in self.off("trafficLight")) == 1.6
+
+
+class TestCoast(unittest.TestCase):
+  def test_down_to_the_set_speed(self):
+    for fast, most in ((0.9, 0.2), (2.2, 0.4), (6.0, 0.51)):
+      a = v = 0.0
+      v, lowest, below = 15.0 + fast, 0.0, 0.0
+      for _ in range(800):
+        a = get_cruise_accel(15.0, v, a, a, DT_MDL, too_fast=approach.COAST)
+        v, lowest = v + a * DT_MDL, min(lowest, a)
+        below = min(below, v - 15.0)
+      assert -most <= lowest < 0.0 and abs(v - 15.0) < 0.3 and below > -0.2, (fast, lowest, v, below)
+
+  def test_an_unresponsive_driver_is_not_coasted(self):
+    planner, sm = LongitudinalPlanner(sonata()), Recording()
+    for service in ('carState', 'controlsState', 'modelV2', 'radarState', 'selfdriveState', 'vehicleParameters'):
+      m = messaging.new_message(service, valid=True)
+      if service == 'carState':
+        m.carState.vEgo, m.carState.vCruise = 5.0, 54.0
+      elif service == 'controlsState':
+        m.controlsState.longControlState, m.controlsState.forceDecel = 'pid', True
+      elif service == 'modelV2':
+        m.modelV2.position.t = T.tolist()
+        m.modelV2.position.x, m.modelV2.velocity.x, m.modelV2.acceleration.x = (5.0 * T).tolist(), [5.0] * len(T), [0.0] * len(T)
+        m.modelV2.init('leadsV3', 3)
+      sm.update([m.as_reader()])
+    for _ in range(60):
+      planner.update(sm)
+    assert planner.a_cruise < -1.1
+
+
+class TestFloor(unittest.TestCase):
+  def least(self, w: World, frames: int = 100) -> float | None:
+    rule = Approach(Settings(), DT_MDL)
+    out = None
+    for _ in range(frames):
+      out = rule.floor(w)
+      rule.cap(w, 0.0)
+    return out
+
+  def test_clear_road(self):
+    assert self.least(known(15.0)) is not None
+    little, much = self.least(known(18.0)), self.least(known(15.0))
+    assert 0.0 < little <= approach.FLOOR_PUSH[1][0] < much <= approach.FLOOR_PUSH[1][1], "more only where much is missing"
+    assert self.least(known(20.0)) is None, "at the set speed there is nothing to do"
+    assert self.least(known(15.0), 20) is None, "the road has to be clear for a while"
+    assert self.least(known(15.0, leads=((80.0, 15.0),))) is not None, "a car that is far ahead and no slower"
+
+  def test_a_model_that_objects_ends_in_a_steady_speed(self):
+    """The model wants 13 m/s here and brakes more the faster it goes. The car settles in between and doesn't surge."""
+    car = Car(13.0, Settings())
+    speeds = []
+    for _ in range(1200):
+      a_model = 0.12 * (13.0 - car.v)
+      car.step(known(car.v, a_model=a_model), a_model)
+      speeds.append(car.v)
+    assert 14.0 < speeds[-1] < 17.5
+    assert np.ptp(speeds[-400:]) < 0.1 and np.abs(np.diff(car.asked[-400:])).max() < 0.02
+
+  def test_at_once_after_the_gas_pedal(self):
+    """After a light, with 40 mph set, he pressed the gas four times: each time the car waited before it helped again."""
+    def first(gas: bool, **kwargs) -> int | None:
+      rule = Approach(Settings(), DT_MDL)
+      for _ in range(20):
+        rule.reset(15.0, gas)
+      for i in range(100):
+        if rule.floor(known(15.0, **kwargs)) is not None:
+          return i
+        rule.cap(known(15.0, **kwargs), 0.0)
+      return None
+    assert first(True) <= 1 < 20 < first(False)
+    for reason in ({"lines": (Line(100.0),)}, {"leads": ((40.0, 15.0),)}, {"bends": (Bend(40.0, 90.0, 30.0),)}, {"a_model": -0.7}):
+      assert first(True, **reason) is None, "the gas pedal is no reason to speed up toward something"
+
+  def test_any_reason_keeps_it_off(self):
+    slower = np.maximum(15.0 - 0.5 * T, 0.0)
+    for name, reason in {"car ahead": {"leads": ((50.0, 15.0),)}, "slower car": {"leads": ((90.0, 13.0),)}, "a hint of one": {"hint": 0.3},
+                         "driver": {"busy": True}, "turn": {"turn": 150.0}, "stop line": {"lines": (Line(120.0),)},
+                         "light": {"lines": (Line(100.0, "signal"),)}, "bend on the map": {"bends": (Bend(60.0, 90.0, 30.0),)},
+                         "model brakes": {"a_model": -0.7}, "model objects": {"a_model": -0.55},
+                         "model plans less": {"speeds": slower},
+                         "no set speed": {"v_set": math.inf}}.items():
+      assert self.least(replace(known(15.0), **reason)) is None, name
+    assert self.least(known(approach.FLOOR_SPEED - 0.1)) is None, "slow"
+    assert self.least(known(15.0, reach=0.0)) is None, "no map: a stop sign that the model hasn't seen yet would be sped up to"
+    assert self.least(known(15.0, reach=100.0)) is None and self.least(known(15.0, reach=200.0)) is not None, "the map ends soon"
+    assert self.least(bend(15.0, 90.0, 40.0, reach=1000.0)) is None, "curve"
+
+
+class TestPlanner(OpenpilotTestCase):  # with settings of its own: tests that run at the same time change these
+  def setUp(self):
+    self.params = Params()
+    for param in Settings.PARAMS.values():
+      self.params.remove(param)
+    self.addCleanup(lambda: [self.params.remove(param) for param in Settings.PARAMS.values()])
+
+  def turn(self, on: bool) -> None:
+    for param in Settings.PARAMS.values():
+      self.params.put_bool(param, on, block=True)
+
+  def test_off_is_out_of_the_way(self):
+    self.turn(False)
+    planner = PlannerApproach(sonata(), DT_MDL)
+    assert not planner.enabled and planner.lead_room == 0.0 and planner.cap(1.2) == 1.2 and not planner.hold
+
+  def test_defaults(self):
+    settings = PlannerApproach(sonata(), DT_MDL).settings
+    assert all(getattr(settings, name) for name in Settings.PARAMS)
+
+  def test_other_cars_are_left_alone(self):
+    CP = sonata()
+    CP.brand = "toyota"
+    assert not PlannerApproach(CP, DT_MDL).enabled
+    CP = sonata()
+    CP.openpilotLongitudinalControl = False
+    assert not PlannerApproach(CP, DT_MDL).enabled
+
+  def test_failure_leaves_the_plan(self):
+    planner = PlannerApproach(sonata(), DT_MDL)
+    assert planner.floor({}, 20.0, 1.45, 0.3, False) == 0.3
+    assert not planner.enabled and planner.cap(-0.4) == -0.4
+
+  def test_it_stays_on(self):
+    """Any error turns it off for the drive, without a sound. So a drive past every kind of thing has to leave it on."""
+    planner, sm = PlannerApproach(sonata(), DT_MDL), Recording()
+    for frame in range(1200):
+      distance = 300.0 - 0.7 * (frame % 600)
+      v = 14.0 if frame < 900 else 0.0
+      m, CS, info = messaging.new_message('modelV2'), messaging.new_message('carState'), messaging.new_message('whiskersMapInfo', valid=frame % 400 < 300)
+      m.modelV2.velocity.x, m.modelV2.position.x = [v] * len(T), (v * T).tolist()
+      m.modelV2.orientationRate.z = [0.1 if frame % 300 > 200 else 0.0] * len(T)
+      CS.carState.vEgo = v
+      info.whiskersMapInfo.reach = 1000.0
+      info.whiskersMapInfo.stops = [{"distance": distance, "kind": ("stopSign", "signal", "yield", "railroad")[frame // 600 % 4], "facesUs": frame % 2 == 0}]
+      info.whiskersMapInfo.curves = [{"start": distance, "end": distance + 60.0, "radius": 50.0}]
+      sm.update([x.as_reader() for x in ([m, CS, info] if frame % 20 == 0 else [m, CS])])
+      if frame % 500 > 480:
+        planner.reset(sm)
+      else:
+        asked = planner.cap(planner.floor(sm, 20.0, 1.45, -0.4 if frame % 100 > 50 else 0.2, False))
+        assert planner.enabled and math.isfinite(asked), frame
+      planner.fill(messaging.new_message('whiskersSpeedPlan').whiskersSpeedPlan.approach)
+
+  def test_one_broken_plan(self):
+    """One frame of the model that isn't a number doesn't let the brakes off."""
+    planner, sm, asked = PlannerApproach(sonata(), DT_MDL), Recording(), 0.0
+    for frame in range(60):
+      m = messaging.new_message('modelV2')
+      slowing = np.maximum(12.0 - 1.5 * T, 0.0)
+      m.modelV2.velocity.x = slowing.tolist()
+      where = np.concatenate(([0.0], np.cumsum(np.diff(T) * (slowing[1:] + slowing[:-1]) / 2)))
+      m.modelV2.position.x = [float('nan')] * len(T) if frame == 40 else where.tolist()
+      m.modelV2.orientationRate.z = [0.0] * len(T)
+      CS = messaging.new_message('carState')
+      CS.carState.vEgo = 12.0
+      sm.update([m.as_reader(), CS.as_reader()])
+      before, asked = asked, planner.cap(planner.floor(sm, 20.0, 1.45, -0.1, False))
+      assert planner.enabled and -HARDEST <= asked <= before + 0.01, (frame, before, asked)
+    assert asked < -1.0, "still braking for the stop"
+
+  def test_the_map_doesnt_know_for_a_moment(self):
+    """After a bad GPS fix the map says so for a second or more. A sign that was 60 m ahead is still there"""
+    planner, sm, left = PlannerApproach(sonata(), DT_MDL), Recording(), 60.0
+    for frame in range(100):
+      m, CS = messaging.new_message('modelV2'), messaging.new_message('carState')
+      CS.carState.vEgo = 10.0
+      messages = [m, CS]
+      if frame % 20 == 0:
+        info = messaging.new_message('whiskersMapInfo', valid=frame == 0)
+        if frame == 0:
+          info.whiskersMapInfo.reach, info.whiskersMapInfo.stops = 1000.0, [{"distance": left, "kind": "stopSign", "facesUs": True}]
+        messages.append(info)
+      sm.update([x.as_reader() for x in messages])
+      lines = planner._map(sm, 10.0)[0]
+      if frame * DT_MDL < approach.MAP_STALE - 0.1:
+        assert len(lines) == 1 and abs(lines[0].distance - (left - 10.0 * DT_MDL * frame)) < 1.0, frame
+    assert not lines, "and after a while it is gone"
+
+  def test_gentle_when_slippery(self):
+    """Wipers near freezing. Not in the rain, and not on a cold dry day"""
+    for wipers, degrees, slippery in (("off", -5.0, False), ("low", 9.0, False), ("low", 1.0, True)):
+      planner, sm = PlannerApproach(sonata(), DT_MDL), Recording()
+      m, CS, state = messaging.new_message('modelV2'), messaging.new_message('carState'), messaging.new_message('whiskersCarState')
+      state.whiskersCarState.wipers, state.whiskersCarState.outsideTempValid, state.whiskersCarState.outsideTemp = wipers, True, degrees
+      sm.update([x.as_reader() for x in (m, CS, state)])
+      assert (planner._look(sm, 20.0, 1.45).firm == driving_mode.STOPPING[0].firm) == slippery, (wipers, degrees)
+
+  def test_easing_off_is_not_undone(self):
+    """The planner lowers the model's request for a sharp curve or for the steering's limit. Keep Up Speed leaves it there."""
+    self.turn(True)
+    for eased in (False, True):
+      planner = PlannerApproach(sonata(), DT_MDL)
+      with mock.patch.object(planner, "_look", side_effect=lambda *_: known(15.0)):
+        for _ in range(100):
+          asked = planner.floor(None, 20.0, 1.45, -0.3, eased)
+          planner.cap(asked)
+      assert (asked == -0.3) == eased, (eased, asked)
+
+  def test_stopped_car_is_approached_softer(self):
+    """The whole chain: radard, planner, LongControl, and the Sonata's brakes. The camera only, as in the operator's car."""
+    s = Scenario("", 45 * MPH, 200.0, [(0, 0)], detect=110.0)
+    self.turn(False)
+    before = simulate(s, points=False)
+    self.turn(True)
+    after = simulate(s, points=False)
+    assert not after.collided and after.max_brake > before.max_brake and after.min_ttc > before.min_ttc
+    assert after.stopped_gap is not None and 2.0 < after.stopped_gap < 12.0
+
+  def test_steady_gap_is_larger(self):
+    s = Scenario("", 20.0, 45.0, [(0, 18.0)], duration=60.0)
+    self.turn(False)
+    before = simulate(s).trace[-1][1]
+    self.turn(True)
+    after = simulate(s).trace[-1][1]
+    assert abs(after - before - approach.LEAD_ROOM * 18.0) < 2.0, (before, after)
+
+  def test_message(self):
+    planner = LongitudinalPlanner(sonata())
+    planner.approach.rule.holding = True
+    msg = messaging.new_message('whiskersSpeedPlan')
+    planner.approach.fill(msg.whiskersSpeedPlan.approach)
+    assert log.Event.from_bytes(msg.to_bytes()).__enter__().whiskersSpeedPlan.approach.holding
+    assert get_T_FOLLOW(log.LongitudinalPersonality.standard) == 1.45
+
+
+class TestNotice(unittest.TestCase):
+  def test_press_the_gas(self):
+    sm = messaging.SubMaster(['whiskersSpeedPlan'])
+    CS = messaging.new_message('carState').carState
+    msg = messaging.new_message('whiskersSpeedPlan', valid=True)
+    notice = WaitingForGas()
+    for i, holding in enumerate((False, True)):
+      msg.whiskersSpeedPlan.approach.holding = holding
+      sm.update_msgs(1.0 + i, [msg.as_reader()])
+      sm.alive['whiskersSpeedPlan'] = True
+      assert notice.update(sm, CS, True, "", False) == (WAITING if holding else None)
+    CS.gasPressed = True
+    assert notice.update(sm, CS, True, "", False) is None
+
+
+if __name__ == "__main__":
+  unittest.main()

@@ -242,11 +242,23 @@ struct WhiskersMapInfo @0xcb9fd56c7057593a {
   onRoute @5 :Bool;              # distances are along the active route
   roadName @6 :Text;
   source @7 :Text;               # the map file, for the log
+  reach @8 :Float32;             # m of road ahead that this is about. No curve within it means straight, beyond it the map doesn't say
+  usualStops @9 :List(Stop);     # where every drive so far has stopped, for the warning and the screen. The planner must not use them:
+                                 # they are in stops too when the driver has let the car stop there (WhiskersLearnedStops)
 
   struct Stop {
     distance @0 :Float32;        # m to where the car has to stand, negative once it is past
     kind @1 :Kind;
     facesUs @2 :Bool;            # the map says that it is for our direction. If false, it may be for the crossing road
+    basis @3 :Basis;
+    roadEnds @4 :Bool;           # with an expected one: the road ends there, at another one, so the car has to turn off and slow down in any case
+  }
+
+  enum Basis {
+    mapped @0;                   # in OpenStreetMap
+    published @1;                # in a state's or a city's own list
+    expected @2;                 # nobody has seen one, but where roads meet like this there usually is. facesUs is false
+    learned @3;                  # the car has stopped there before
   }
 
   struct Curve {
@@ -273,6 +285,27 @@ struct WhiskersSpeedPlan @0xc2243c65e0340384 {
   mapCurve @3 :Wish;
   earlySlowdown @4 :Wish;
   unansweredStop @5 :Wish;
+  approach @6 :Approach;
+  learnedCurve @7 :Wish;
+  learnedStop @8 :Wish;
+  seenStop @9 :Wish;
+  cameraSlowdown @10 :Wish;
+
+  struct Approach {              # whiskers/approach.py: one rule for stops, curves and cars ahead
+    reason @0 :Text;             # what decides now: even, curve, lead, stop or nothing
+    holding @1 :Bool;            # standing after a stop, until the driver presses the gas
+    stopping @2 :Bool;           # a complete stop is being made...
+    stopDistance @3 :Float32;    # ...in this many m
+    even @4 :Float32;            # m/s^2 of braking that each part asks for, 0 for none
+    curve @5 :Float32;
+    lead @6 :Float32;
+    stop @7 :Float32;
+    curveSpeed @8 :Float32;      # m/s, the lowest that the bends in the model's plan allow
+    push @9 :Float32;            # m/s^2 of Keep Up Speed, 0 while it is off
+    sign @10 :Float32;           # m/s^2 of braking for a stop sign on the map, or the end of the road
+    junction @11 :Float32;       # and for a crossing that should have a stop sign
+    signDistance @12 :Float32;   # m to the one on the map, 0 for none
+  }
 
   struct Wish {
     active @0 :Bool;
@@ -287,6 +320,10 @@ struct WhiskersSpeedPlan @0xc2243c65e0340384 {
     mapCurve @1;
     earlySlowdown @2;
     unansweredStop @3;
+    learnedCurve @4;
+    learnedStop @5;
+    seenStop @6;
+    cameraSlowdown @7;
   }
 }
 
@@ -376,14 +413,143 @@ struct WhiskersRoadConditions @0xbd443b539493bc68 {
   }
 }
 
-struct CustomReserved16 @0xfc6241ed8877b611 {
+# WhiskersPilot: what keeps the car's sides between the lines, from controlsd with every picture. See whiskers/lane_guard.py.
+struct WhiskersLaneGuard @0xfc6241ed8877b611 {
+  accel @0 :Float32;             # m/s^2 of lateral acceleration added to the driving model's, to the right positive
+  wanted @1 :Float32;            # the same before the limit on how fast it may change
+  left @2 :Side;
+  right @3 :Side;
+  ready @4 :Bool;                # WhiskersPilot steers, and the driver neither steers nor signals nor changes lanes
+
+  struct Side {
+    trust @0 :Float32;           # 0 to 1: how much this side counts
+    gap @1 :Float32;             # m between the car's side and the line, negative over it. Means nothing without trust
+    edge @2 :Bool;               # it is the road's edge, because there is no line
+  }
 }
 
-struct CustomReserved17 @0xa30662f84033036c {
+# WhiskersPilot: stop signs and traffic lights that the road camera sees, joined with the map's, from signsd a few times a second. See
+# whiskers/road_signs.py. Not valid while neither the camera nor the map can say anything.
+struct WhiskersRoadSigns @0xa30662f84033036c {
+  frameId @0 :UInt32;            # the road camera's picture that was looked at last
+  stops @1 :List(Stop);          # places where the car may have to stand, nearest first
+  seen @2 :List(Seen);           # everything the network found in that picture
+  looking @3 :Bool;              # the camera is being looked at. If false, all of this is from the map
+  executionTime @4 :Float32;     # s for one picture, all pieces of the network together
+  slowestPart @6 :Float32;       # s for the slowest of them. More than the driving model leaves free is too long
+  why @5 :Text;                  # why it isn't looking
+
+  struct Stop {
+    id @0 :UInt32;               # the same for the same place
+    kind @1 :WhiskersMapInfo.Kind;
+    distance @2 :Float32;        # m to where the car has to stand, negative once it is past
+    action @3 :Action;
+    lamp @4 :Lamp;               # of a light
+    camera @5 :Bool;             # the camera sees it
+    strong @6 :Bool;             # and has for longer
+    onMap @7 :Bool;
+    sure @8 :Bool;               # the map is sure that it is there and for our direction
+    clearLooks @9 :UInt16;       # pictures in a row with a clear view of the map's place and no sign there
+    side @10 :Float32;           # m to the right of straight ahead
+    height @11 :Float32;         # m, how large the sign or light really is, from how it grew
+    why @12 :Text;               # for the log
+  }
+
+  struct Seen {
+    kind @0 :WhiskersMapInfo.Kind;
+    score @1 :Float32;
+    lamp @2 :Lamp;
+    left @3 :Float32;            # pixels of the network's picture, 1920 x 1088
+    top @4 :Float32;
+    right @5 :Float32;
+    bottom @6 :Float32;
+  }
+
+  enum Action {
+    nothing @0;                  # the driving model decides
+    slow @1;
+    stop @2;
+  }
+
+  enum Lamp {
+    other @0;                    # off, turned away, or not clear
+    red @1;
+    yellow @2;
+    green @3;
+  }
 }
 
-struct CustomReserved18 @0xc86a3d38d13eb3ef {
+# WhiskersPilot: what keeps the car to the right on roads without lane lines, from controlsd with every picture. See whiskers/keep_right.py.
+struct WhiskersKeepRight @0xc86a3d38d13eb3ef {
+  accel @0 :Float32;             # m/s^2 of lateral acceleration added to the driving model's, to the right positive
+  wanted @1 :Float32;            # the same before the limit on how fast it may change
+  ready @2 :Bool;                # WhiskersPilot steers, and neither the driver nor a signal, a blind spot or a one-way road speaks against it
+  unmarked @3 :Float32;          # 0 to 1: no lane lines
+  trust @4 :Float32;             # 0 to 1: how much the road's edges count
+  width @5 :Float32;             # m between the road's edges, 0 where they aren't clear
+  gap @6 :Float32;               # m between the car's right side and the road's edge, two seconds ahead at most
+  target @7 :Float32;            # m that it should be there
+  givingWay @8 :Bool;            # the driving model goes around something
 }
 
-struct CustomReserved19 @0xa4f1eb3323f5f582 {
+# WhiskersPilot: what earlier drives of the road that the car is on have in common, from roadmemd once a second. See whiskers/road_memory.py. Not
+# valid on a road that it doesn't remember. No places, names or times: only how far ahead things are, and how well they are known.
+struct WhiskersRoadMemory @0xa4f1eb3323f5f582 {
+  here @0 :Seen;                 # this place
+  until @1 :Float32;             # m ahead for which it is clear where the way goes
+  fork @2 :Bool;                 # it ends there because some drives went one way and some another
+  usualSpeed @3 :Float32;        # m/s, without a car ahead. NaN for this and the next five: not known
+  speedByHand @4 :Float32;       # m/s, when a person had the pedals
+  setSpeed @5 :Float32;          # m/s, what was set
+  lanePosition @6 :Float32;      # m that the car sits to the right of the lane's middle while WhiskersPilot steers...
+  lanePositionByHand @7 :Float32;  # ...and while a person does
+  laneWidth @8 :Float32;         # m
+  stops @9 :List(Stop);          # nearest first
+  curves @10 :List(Curve);
+  spots @11 :List(Spot);
+  disputed @12 :List(Float32);   # m to stop signs on the map that people always drove past without slowing down. For the log: the sign stays
+  drives @13 :UInt16;            # learned so far
+  roadLength @14 :Float32;       # km, the same
+
+  struct Seen {
+    passes @0 :UInt8;            # drives over it
+    times @1 :UInt8;             # of them it was so in this many...
+    days @2 :UInt8;              # ...on this many days
+    learned @3 :Bool;            # three times, on two days, and in four of five
+  }
+
+  struct Stop {
+    distance @0 :Float32;        # m to where the first in line stands, negative once it is past
+    seen @1 :Seen;
+    always @2 :Bool;             # every drive stopped here, as at a stop sign. Otherwise it is a light, or depends on the traffic
+    sure @3 :Bool;               # and often enough to act on it
+    spread @4 :Float32;          # m between the drives
+    brakedFrom @5 :Float32;      # m before the line. NaN: not known
+  }
+
+  struct Curve {
+    start @0 :Float32;           # m, negative inside it
+    tight @1 :Float32;           # m to where it is half as tight as it gets
+    end @2 :Float32;             # m
+    radius @3 :Float32;          # m, as driven, where it is tightest
+    heading @4 :Float32;         # degrees to the right
+    seen @5 :Seen;
+    speed @6 :Float32;           # m/s that suits it: as people took it, or what is comfortable in such a bend
+    room @7 :Float32;            # m, the least there was between the car and the line on the inside while WhiskersPilot steered. NaN: not known
+    cuts @8 :Bool;               # it gets too close to that line here, and not only once
+  }
+
+  struct Spot {
+    start @0 :Float32;           # m
+    end @1 :Float32;             # m
+    kind @2 :Kind;
+    seen @3 :Seen;
+    size @4 :Float32;            # rough: m/s^2 of the jolt. slow: m/s under the set speed
+
+    enum Kind {
+      rough @0;
+      slow @1;                   # WhiskersPilot stays under the set speed for no reason that can be seen
+      help @2;                   # the driver steered or braked against it
+    }
+  }
 }

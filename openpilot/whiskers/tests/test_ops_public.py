@@ -4,6 +4,7 @@ import gzip
 import http.client
 import json
 import socket
+import socketserver
 import tempfile
 import threading
 import time
@@ -45,12 +46,24 @@ class TestPublic(unittest.TestCase):
     self.account = public.AgentsAccount(self.tmp / "account")
     self.account.path.parent.mkdir()
     self.account.set_password(PASSWORD, NAME)
-    self.http = public.PublicServer(ops, HOST, self.account, port=0)
-    self.http.quiet = True
-    threading.Thread(target=self.http.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
-    self.addCleanup(self.http.server_close)
-    self.addCleanup(self.http.shutdown)
+    self.ops, self.inside = ops, server.LocalServer(("127.0.0.1", 0), server.BaseHTTPRequestHandler)
+    ops.port = self.inside.server_port
+    self.inside.RequestHandlerClass = server.handler(ops)
+    self.serve(self.inside)
+    self.enterContext(mock.patch.object(public, "STATUS", self.tmp / "status.json"))
+    self.http = self.door(ops.port)
     self.cookie = self.csrf = ""
+
+  def serve(self, http):
+    threading.Thread(target=http.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+    self.addCleanup(http.server_close)
+    self.addCleanup(http.shutdown)
+    return http
+
+  def door(self, port):
+    door = public.PublicServer(public.Reader(port), HOST, self.account, port=0)
+    door.quiet = True
+    return self.serve(door)
 
   def ask(self, path, body=None, method=None, **headers):
     c = http.client.HTTPConnection("127.0.0.1", self.http.server_port, timeout=20)
@@ -118,7 +131,7 @@ class TestPublic(unittest.TestCase):
     got = json.loads(self.ask("/api/overview")[1])
     self.assertEqual([s["id"] for s in got["sessions"]], [f"claude:{OURS}"])
     self.assertNotIn("dsh", got)
-    self.assertEqual(json.loads(self.ask(f"/api/overview?have={got['tag']}")[1]).keys(), {"at", "same"})
+    self.assertEqual(json.loads(self.ask(f"/api/overview?have={got['tag']}")[1]).keys(), {"at", "age", "same"})
     self.assertEqual(self.ask(f"/api/chat?id=claude:{OURS}")[0], 200)
     for path in (f"/api/chat?id=claude:{THEIRS}", f"/api/chat?id=claude:{THEIRS}/{OURS}", "/api/chat", "/api/chat?id=dsh:x",
                  f"/api/search?q=tulip&id=claude:{THEIRS}",
@@ -129,7 +142,8 @@ class TestPublic(unittest.TestCase):
       body = self.ask(path)[1].decode()
       self.assertIn("WhiskersPilot", body)
       self.assertNotIn("worldGame", body)
-    self.http.view.everything = True
+    (self.tmp / "chosen.json").write_text(json.dumps({"public_all": True}))
+    self.http.reader.renew()
     self.assertEqual(len(json.loads(self.ask("/api/overview")[1])["sessions"]), 2)
 
   def test_the_password_itself_is_never_shown(self):
@@ -199,7 +213,13 @@ class TestPublic(unittest.TestCase):
     self.cookie = self.answer.headers["Set-Cookie"].split(";")[0]
     self.assertEqual(self.ask("/api/overview")[0], 200)
     self.csrf = json.loads(self.ask("/api/session")[1])["csrf"]
-    self.assertEqual(self.ask("/api/account/passkeys/remove", {"id": passkey.b64(phone.id)})[0], 200)
+    key = {"id": passkey.b64(phone.id)}
+    renamed = json.loads(self.ask("/api/account/passkeys/rename", key | {"title": " My phone "})[1])["passkeys"]
+    self.assertEqual([p["title"] for p in renamed], ["My phone"])
+    self.assertEqual(self.ask("/api/account/passkeys/rename", key)[0], 400)  # without a name it is no way to remove it
+    with mock.patch.object(public, "now", return_value=public.now() + 700):
+      self.assertEqual(self.ask("/api/account/passkeys/rename", key | {"title": "x"})[0], 403)
+    self.assertEqual(self.ask("/api/account/passkeys/remove", key)[0], 200)
     self.assertEqual(self.ask("/api/overview")[0], 401)  # and what it signed in is signed out
 
   def test_a_new_passkey_needs_a_fresh_sign_in(self):
@@ -211,9 +231,116 @@ class TestPublic(unittest.TestCase):
   def test_off_until_turned_on(self):
     with mock.patch.object(public, "CHOSEN", self.tmp / "on.json"), mock.patch.object(public, "FOLDER", self.tmp / "nobody"):
       (self.tmp / "nobody").mkdir()
-      self.assertIsNone(public.start(self.http.view.ops))
+      self.assertEqual(public.host(), "")
       (self.tmp / "on.json").write_text(json.dumps({"public_host": HOST}))
-      self.assertIsNone(public.start(self.http.view.ops))  # nobody could sign in
+      self.assertEqual(public.host(), "")  # nobody could sign in
+      public.FOLDER = self.tmp / "account"
+      self.assertEqual(public.host(), HOST)
+
+  def test_health_tells_everybody_only_ok(self):
+    (self.tmp / "status.json").write_text(json.dumps({"events": [{"at": 1, "text": "door: ended"}]}))
+    self.assertEqual(self.ask("/health"), (200, b"ok"))
+    self.assertEqual(self.ask("/health", Host="evil.example")[0], 421)
+    status, body = self.ask("/api/health")
+    self.assertEqual(status, 401)
+    self.assertNotIn(b"door", body)
+    self.sign_in()
+    said = json.loads(self.ask("/api/health")[1])
+    self.assertEqual(said["kept"]["events"][0]["text"], "door: ended")
+
+  def test_the_computers_own_page_gives_the_door_only_what_may_leave(self):
+    self.http.reader.port = self.ops.port
+    self.assertEqual(self.http.reader.ask("/api/overview", {})[0], 200)
+    self.assertEqual(self.http.reader.ask("/api/chat", {"id": f"claude:{THEIRS}"})[0], 404)
+    self.assertEqual(self.http.reader.ask("/../api/overview", {})[0], 404)
+
+  # *** a computer that is busy ***
+
+  def stuck(self):
+    """A reader that takes every question and never answers."""
+    self.release = threading.Event()
+
+    class Silent(socketserver.BaseRequestHandler):
+      def handle(handler):
+        self.release.wait(30)
+
+    class Taking(socketserver.ThreadingTCPServer):
+      daemon_threads, block_on_close = True, False
+
+    server_ = self.serve(Taking(("127.0.0.1", 0), Silent))
+    self.addCleanup(self.release.set)
+    return server_.server_address[1]
+
+  def quick(self, path, *more, within=1.0, **headers):
+    began = time.monotonic()
+    answer = self.ask(path, *more, **headers)
+    self.assertLess(time.monotonic() - began, within, path)
+    return answer
+
+  def test_while_the_reader_is_stuck_the_page_still_comes(self):
+    self.sign_in()
+    before = json.loads(self.ask("/api/overview")[1])
+    had = self.http.reader.last
+    self.http = self.door(self.stuck())
+    self.http.reader.last, self.http.reader.tag = had | {"at": had["at"] - 100}, "x"
+    for path in ("/login", "/health", "/", "/ops.js", "/api/session", "/api/account"):
+      self.assertEqual(self.quick(path)[0], 200)
+    status, body = self.quick("/api/overview", within=public.MOMENT + 1)
+    now = json.loads(body)
+    self.assertEqual((status, now["sessions"]), (200, before["sessions"]))
+    self.assertGreaterEqual(now["age"], 100)  # and it says how old that is
+
+  def test_waiting_for_conversations_leaves_room_for_the_rest(self):
+    self.sign_in()
+    self.http.reader.port = self.stuck()
+    waiting = [threading.Thread(target=self.ask, args=(f"/api/chat?id=claude:{OURS}",), daemon=True) for _ in range(public.READING + 4)]
+    for t in waiting:
+      t.start()
+    time.sleep(0.3)
+    for _ in range(3):
+      self.assertEqual(self.quick("/health")[0], 200)
+      self.assertEqual(self.quick("/api/session")[0], 200)
+    self.release.set()
+    for t in waiting:
+      t.join(20)
+      self.assertFalse(t.is_alive())
+
+  def test_without_the_reader_it_says_so(self):
+    with socket.socket() as s:
+      s.bind(("127.0.0.1", 0))
+      nobody = s.getsockname()[1]
+    self.enterContext(mock.patch.object(public, "FIRST", 0.3))
+    self.http = self.door(nobody)
+    self.sign_in()
+    for path in ("/api/overview", f"/api/chat?id=claude:{OURS}"):
+      status, body = self.quick(path, within=4)  # Windows tries a closed port for two seconds
+      self.assertEqual(status, 503)
+      self.assertIn("Your PC is just starting this page", json.loads(body)["error"])
+
+  def test_who_makes_the_list_makes_nobody_else_wait(self):
+    hold, made = threading.Event(), []
+
+    def make():
+      made.append(1)
+      if len(made) > 1:
+        hold.wait(20)
+      return len(made)
+
+    kept = server.Kept(make, -1)  # too old at once
+    self.assertEqual(kept(), 1)
+    slow = threading.Thread(target=kept, daemon=True)
+    slow.start()
+    end = time.monotonic() + 20
+    while len(made) < 2 and time.monotonic() < end:
+      time.sleep(0.01)
+    self.assertEqual([kept() for _ in range(5)], [1] * 5)
+    hold.set()
+    slow.join(20)
+    self.assertEqual(kept.busy(), 0)
+
+  def test_one_port_for_one_program(self):
+    with self.assertRaises(OSError):
+      public.PublicServer(public.Reader(1), HOST, self.account, port=self.http.server_port)
 
 
 if __name__ == "__main__":

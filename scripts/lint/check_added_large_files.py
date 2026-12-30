@@ -4,7 +4,8 @@ import math
 import os
 import subprocess
 
-IN_GIT = "openpilot/selfdrive/assets/whiskers/"  # WhiskersPilot: not in LFS, see .gitattributes
+# WhiskersPilot: not in LFS, see .gitattributes
+IN_GIT = ("openpilot/selfdrive/assets/whiskers/", "openpilot/selfdrive/modeld/models/road_signs_")
 
 
 def lfs_files(filenames: list[str]) -> set[str]:

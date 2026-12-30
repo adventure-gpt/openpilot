@@ -47,6 +47,7 @@ class Curve:
 
 
 class MapCurves:
+  SERVICE = 'whiskersMapInfo'
   hold = False
 
   def __init__(self, CP, dt: float):
@@ -135,10 +136,10 @@ class MapCurves:
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float | None:
     self.odometer += max(v_ego, 0.0) * self.dt
     self.age += self.dt
-    if sm.updated['whiskersMapInfo']:
+    if sm.updated[self.SERVICE]:
       self.age = 0.0
-      self._read(sm['whiskersMapInfo'])
-    if self.age > STALE_SECONDS or not sm.valid['whiskersMapInfo']:
+      self._read(sm[self.SERVICE])
+    if self.age > STALE_SECONDS or not sm.valid[self.SERVICE]:
       for curve in self.curves:
         curve.listed = False
     self.curves = [c for c in self.curves if c.end > self.odometer - SAME_CURVE]

@@ -22,9 +22,9 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers import stop_colors, wheel_button
-from openpilot.selfdrive.ui.whiskers.overlays import side_view, steering_bar, stopped_timer
+from openpilot.selfdrive.ui.whiskers.overlays import side_view, slowing, steering_bar, stopped_timer
 from openpilot.system.manager.process_config import managed_processes
-from openpilot.whiskers import features, phone_settings
+from openpilot.whiskers import approach, features, phone_settings
 from openpilot.whiskers.features import FEATURES, Place
 from openpilot.whiskers.navweb import NavServer, get_token
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
@@ -150,6 +150,33 @@ class TestStoppedTimer(OpenpilotTestCase):
     received(sm, message('carState', standstill=True, gearShifter='drive'), now=1030.0)
     assert clock.update(received(sm, now=1040.0), 1040.0, 0.0) is None
     assert self.run_clock(clock, 10, start=1100.0) == 10, "what was not watched is not counted"
+
+
+class TestSlowingReason(OpenpilotTestCase):
+  def shown(self, reasons: list[str], enabled: bool = True, holding: bool = False, metric: bool = False) -> list[str]:
+    """What is on the screen after each tenth of a second with this reason"""
+    sm, reason, out = messaging.SubMaster(['whiskersSpeedPlan', 'selfdriveState']), slowing.Reason(), []
+    for i, name in enumerate(reasons):
+      plan = messaging.new_message('whiskersSpeedPlan', valid=True)
+      approach = plan.whiskersSpeedPlan.approach
+      approach.reason, approach.holding, approach.signDistance = name, holding, 91.0
+      received(sm, plan, message('selfdriveState', enabled=enabled), now=100.0 + i / 10)
+      out.append(reason.update(sm, 100.0 + i / 10, metric))
+    return out
+
+  def test_says_what_it_slows_down_for(self):
+    for name, text in (("curve", "Slowing for a curve"), ("lead", "Slowing for the car ahead"), ("sign", "Slowing for a stop sign, 300 ft")):
+      assert self.shown([name] * 10)[-1] == text
+    assert self.shown(["sign"] * 10, metric=True)[-1] == "Slowing for a stop sign, 90 m"
+    assert set(approach.Approach(approach.Settings(), 0.05).asked) == set(slowing.WORDS)
+
+  def test_no_flicker(self):
+    assert not any(self.shown(["nothing", "curve", "nothing", "even"] * 5)), "too short to be read"
+    shown = self.shown(["curve"] * 10 + ["nothing"] * 30)
+    assert shown[9] and shown[20] and not shown[-1]
+
+  def test_not_when_the_driver_has_it_or_the_car_stands(self):
+    assert not any(self.shown(["curve"] * 10, enabled=False)) and not any(self.shown(["stop"] * 10, holding=True))
 
 
 class TestSteeringBar(OpenpilotTestCase):

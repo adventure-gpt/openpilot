@@ -8,6 +8,7 @@
   python openpilot/tools/whiskers/cloud/cloud_deploy.py settings   the backups of the 3X's settings; `settings restore` puts one back
   python openpilot/tools/whiskers/cloud/cloud_deploy.py account    name and password for signing in from the internet; asks for them
   python openpilot/tools/whiskers/cloud/cloud_deploy.py public     whether it is on the internet; `public on` and `public off` change it
+  python openpilot/tools/whiskers/cloud/cloud_deploy.py archive    whether it shows the archive on this PC; `archive on` and `archive off` change it
   python openpilot/tools/whiskers/cloud/cloud_deploy.py rollback   the version before this one
   python openpilot/tools/whiskers/cloud/cloud_deploy.py remove     take it off the server again; --data also deletes what it stored
 
@@ -34,14 +35,18 @@ from datetime import datetime
 from pathlib import Path
 
 CONFIG = Path.home() / ".config" / "whiskerspilot" / "cloud.json"
+ARCHIVE = CONFIG.with_name("archive-service.json")  # pipeline/archive_service.py makes it
 HERE = Path(__file__).parent
 TEXT = (".py", ".html", ".js", ".css", ".webmanifest", ".txt")
-FILES = ("server.py", "store.py", "account.py", "passkey.py",
+FILES = ("server.py", "store.py", "account.py", "passkey.py", "media.py", "story.py", "desktop.py", "encode.py", "cut.py",
+         "formats.py", "shares.py",
          *sorted(p.relative_to(HERE).as_posix() for p in (HERE / "web").rglob("*") if p.is_file() and p.suffix in (*TEXT, ".png", ".webp", ".woff2")))
 NAME = "whiskers-cloud"
 USER = "whiskerscloud"
 CODE, DATA = f"/opt/{NAME}", f"/var/lib/{NAME}"
 UNIT = f"/etc/systemd/system/{NAME}.service"
+ENCODER = f"{NAME}-encode"  # makes the compressed copies. A service of its own, so that it can't take the pages' time
+ENCODER_UNIT = f"/etc/systemd/system/{ENCODER}.service"
 NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -65,7 +70,7 @@ RestartSec=15
 # whatever else this machine does goes first
 Nice=15
 IOSchedulingClass=idle
-CPUQuota=50%
+CPUQuota=100%
 MemoryMax=512M
 UMask=0077
 NoNewPrivileges=yes
@@ -91,19 +96,62 @@ WantedBy=multi-user.target
 """
 
 
+def encoder_unit(config: dict) -> str:
+  return f"""[Unit]
+Description=WhiskersCloud: smaller copies of full-size videos
+After={NAME}.service
+
+[Service]
+User={USER}
+Group={USER}
+ExecStart=/usr/bin/python3 -B -E -s {CODE}/encode.py --data {DATA} --floor-gb {config['floor_gb']}
+Restart=always
+RestartSec=60
+# only what nobody else wants of this machine, and never more than half of it
+Nice=19
+CPUWeight=1
+IOSchedulingClass=idle
+CPUQuota=200%
+MemoryMax=1600M
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths={DATA}
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
 # runs as root on the server, from the folder the files were unpacked into
 INSTALL = f"""set -eu
 id {USER} >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin {USER}
 chmod -R u=rwX,go=rX "$1/code"
 chown -R root:root "$1/code"
 if [ -d {CODE} ] && [ ! -f {CODE}/{NAME}.service ]; then cp {UNIT} {CODE}/{NAME}.service; fi  # for going back: a version and its unit belong together
+if [ -d {CODE} ] && [ -f {ENCODER_UNIT} ] && [ ! -f {CODE}/{ENCODER}.service ]; then cp {ENCODER_UNIT} {CODE}/{ENCODER}.service; fi
 cp "$1/{NAME}.service" "$1/code/{NAME}.service"
+cp "$1/{ENCODER}.service" "$1/code/{ENCODER}.service"
+systemctl stop {ENCODER} 2>/dev/null || true
 if [ -d {CODE} ]; then rm -rf {CODE}.previous && mv {CODE} {CODE}.previous; fi
 mv "$1/code" {CODE}
 install -m 644 "$1/{NAME}.service" {UNIT}
+install -m 644 "$1/{ENCODER}.service" {ENCODER_UNIT}
 systemctl daemon-reload
-systemctl enable --quiet {NAME}
-systemctl restart {NAME}
+systemctl enable --quiet {NAME} {ENCODER}
+systemctl restart {NAME} {ENCODER}
 """
 
 # is it up, with its tokens, and did anything else on the machine notice?
@@ -178,11 +226,24 @@ def bundle(config: dict) -> bytes:
       add(f"code/{name}", content.replace(b"\r\n", b"\n") if name.endswith(TEXT) else content)
     add("code/VERSION", (version() + "\n").encode())
     add(f"{NAME}.service", unit(config).encode())
+    add(f"{ENCODER}.service", encoder_unit(config).encode())
     add("install.sh", INSTALL.encode())
   return data.getvalue()
 
 
-def deploy(server: Server) -> None:
+def goes_back(running: str) -> bool:
+  """Is the version that runs there one that this checkout doesn't have? On 2026-12-25 an old checkout replaced the new viewer, unnoticed for days."""
+  commit = running.split(" ", maxsplit=1)[0]
+  if not commit or commit == "unknown":
+    return False
+  done = subprocess.run(["git", "-C", str(HERE), "merge-base", "--is-ancestor", commit, "HEAD"], capture_output=True, creationflags=NO_WINDOW)
+  return done.returncode != 0
+
+
+def deploy(server: Server, anyway: bool = False) -> None:
+  running = server.run(f"cat {CODE}/VERSION 2>/dev/null || true").strip()
+  if goes_back(running) and not anyway:
+    raise SystemExit(f"This would take something away: the server runs {running!r}, which this checkout doesn't have. Update it first, or add --anyway.")
   print("before:", server.neighbors(), sep="\n")
   server.run('d=$(mktemp -d) && tar xzf - -C "$d" && sudo -n bash "$d/install.sh" "$d"; status=$?; rm -rf "$d"; exit $status', bundle(server.config))
   try:
@@ -199,7 +260,13 @@ def rollback(server: Server) -> None:
   server.run("sudo -n bash -s", f"""set -eu
 test -d {CODE}.previous || {{ echo "there is no version before this one"; exit 1; }}
 mv {CODE} {CODE}.undone && mv {CODE}.previous {CODE} && mv {CODE}.undone {CODE}.previous
-if [ -f {CODE}/{NAME}.service ]; then install -m 644 {CODE}/{NAME}.service {UNIT}; systemctl daemon-reload; fi
+if [ -f {CODE}/{NAME}.service ]; then install -m 644 {CODE}/{NAME}.service {UNIT}; fi
+systemctl disable --now --quiet {ENCODER} 2>/dev/null || true
+if [ -f {CODE}/{ENCODER}.service ]; then
+  install -m 644 {CODE}/{ENCODER}.service {ENCODER_UNIT}; systemctl daemon-reload; systemctl enable --now --quiet {ENCODER}
+else  # that version had none
+  rm -f {ENCODER_UNIT}; systemctl daemon-reload
+fi
 systemctl restart {NAME}
 """.encode())
   print(server.check())
@@ -208,6 +275,7 @@ systemctl restart {NAME}
 
 def status(server: Server) -> None:
   print(server.run(f"""echo "service: $(systemctl is-active {NAME})"
+echo "copies: $(systemctl is-active {ENCODER})"
 echo "version: $(cat {CODE}/VERSION 2>/dev/null || echo not installed)"
 echo "stored: $(sudo -n du -sh {DATA} 2>/dev/null | cut -f1)"
 df -h --output=avail / | tail -1 | sed 's/^ */free: /'""").strip())
@@ -221,8 +289,8 @@ df -h --output=avail / | tail -1 | sed 's/^ */free: /'""").strip())
 def remove(server: Server, data: bool) -> None:
   server.run("sudo -n bash -s", f"""set -u
 tailscale funnel --https=443 off >/dev/null 2>&1 || true
-systemctl disable --now --quiet {NAME} 2>/dev/null || true
-rm -rf {UNIT} {CODE} {CODE}.previous
+systemctl disable --now --quiet {NAME} {ENCODER} 2>/dev/null || true
+rm -rf {UNIT} {ENCODER_UNIT} {CODE} {CODE}.previous
 systemctl daemon-reload
 {f'rm -rf {DATA}; userdel {USER} 2>/dev/null || true' if data else 'true'}
 """.encode())
@@ -254,6 +322,36 @@ def public(server: Server, action: str) -> None:
   elif action == "off":
     server.run("sudo -n tailscale funnel --https=443 off")
   print(server.run("tailscale funnel status").strip())
+
+
+# asks the PC as the server does, from where it does. Says nothing but how that went
+ARCHIVE_CHECK = f"""import sys
+sys.path.insert(0, "{CODE}")
+from pathlib import Path
+from desktop import Desktop
+found = Desktop(Path("{DATA}")).drives()
+if not found["set"]:
+  print("no archive is set up")
+elif found["available"]:
+  print(len(found["drives"]), "drives in the archive on the PC,", round(found.get("free", 0) / 1e9), "GB free there")
+else:
+  print("the archive is set up, but:", found["says"])
+"""
+
+
+def archive(server: Server, action: str) -> None:
+  """Where this PC's archive is, and its token. Over the input, and into a file that only the service can read."""
+  place = f"{DATA}/desktop.json"
+  if action == "on":
+    try:
+      known = json.loads(ARCHIVE.read_text(encoding="utf-8"))
+      given = {key: known[key] for key in ("address", "port", "token")}
+    except (OSError, ValueError, KeyError) as e:
+      raise SystemExit("start the archive's service first: python -m openpilot.tools.whiskers.pipeline archive start-with-windows") from e
+    server.run(f"cd / && sudo -n -u {USER} sh -c 'umask 077; cat > {place}.new && mv {place}.new {place}'", json.dumps(given).encode())
+  elif action == "off":
+    server.run(f"sudo -n rm -f {place}")
+  print(server.run(f"cd / && sudo -n -u {USER} python3 -B -E -s -", ARCHIVE_CHECK.encode()).strip())
 
 
 # *** the 3X ***
@@ -311,9 +409,10 @@ def restore(server: Server, args) -> None:
 
 def main() -> int:
   parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-  parser.add_argument("command", choices=("deploy", "status", "link", "pair", "settings", "account", "public", "rollback", "remove"))
-  parser.add_argument("action", nargs="?", default="list", help="settings: restore. account: show, sign-out, remove-passkeys. public: on, off")
+  parser.add_argument("command", choices=("deploy", "status", "link", "pair", "settings", "account", "public", "archive", "rollback", "remove"))
+  parser.add_argument("action", nargs="?", default="list", help="settings: restore. account: show, sign-out, remove-passkeys. public, archive: on, off")
   parser.add_argument("--data", action="store_true", help="remove: also delete the stored drives, settings and tokens")
+  parser.add_argument("--anyway", action="store_true", help="deploy: also over a version that this checkout doesn't have")
   parser.add_argument("--enable", action="store_true", help="pair: also turn WhiskersCloud on")
   parser.add_argument("--back", type=int, default=0, help="settings restore: how many backups before the newest")
   calibration = parser.add_mutually_exclusive_group()
@@ -323,13 +422,14 @@ def main() -> int:
   parser.add_argument("--key", help="the 3X's SSH key, as for device.py")
   parser.add_argument("--port", type=int, default=22, help="the 3X's SSH port")
   args = parser.parse_args()
-  actions = {"settings": ("list", "restore"), "account": ("list", "show", "sign-out", "remove-passkeys"), "public": ("list", "on", "off")}
+  actions = {"settings": ("list", "restore"), "account": ("list", "show", "sign-out", "remove-passkeys"), "public": ("list", "on", "off"),
+             "archive": ("list", "on", "off")}
   if args.action not in actions.get(args.command, ("list",)):
     parser.error(f"{args.command} has no {args.action}")
   server = Server(load_config())
 
   if args.command == "deploy":
-    deploy(server)
+    deploy(server, args.anyway)
   elif args.command == "status":
     status(server)
   elif args.command == "rollback":
@@ -338,6 +438,8 @@ def main() -> int:
     account(server, args.action)
   elif args.command == "public":
     public(server, args.action)
+  elif args.command == "archive":
+    archive(server, args.action)
   elif args.command == "remove":
     remove(server, args.data)
   elif args.command == "link":

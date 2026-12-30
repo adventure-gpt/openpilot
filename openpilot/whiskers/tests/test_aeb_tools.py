@@ -2,11 +2,12 @@
 import unittest
 from unittest import mock
 
-from opendbc.car.hyundai.values import HyundaiSafetyFlags
+from opendbc.car.hyundai.values import HyundaiFlags, HyundaiSafetyFlags
 from opendbc.car.structs import car
 from opendbc.car.uds import MessageTimeoutError, NegativeResponseError
 from openpilot.cereal import messaging
 from openpilot.tools.whiskers import aeb_check, radar_read
+from openpilot.whiskers.factory_aeb import switched_off
 
 FCA11_ON, FCA11_WARNS = bytes.fromhex("00004900a07ffe29"), bytes.fromhex("0f004900008a1c8e")  # from a public log of a Sonata
 FCA11_BRAKES = bytes([0x0F, 0, 0x59]) + FCA11_WARNS[3:]
@@ -30,6 +31,15 @@ def log(can, seconds=10, long=True, param=0):
       x.address, x.dat, x.src = addr, dat, src
     msgs.append(m.as_reader())
   return msgs
+
+
+class TestSwitchedOff(unittest.TestCase):
+  def test_when_the_screen_says_so(self):
+    for brand, long, flags, off in (("hyundai", True, 0, True), ("hyundai", False, 0, False), ("hyundai", True, HyundaiFlags.KEEP_RADAR, False),
+                                    ("hyundai", True, HyundaiFlags.CAMERA_SCC, False), ("hyundai", True, HyundaiFlags.CANFD, False),
+                                    ("toyota", True, 0, False)):
+      CP = car.CarParams.new_message(brand=brand, openpilotLongitudinalControl=long, flags=int(flags))
+      assert switched_off(CP) is off, (brand, long, flags)
 
 
 class TestAebCheck(unittest.TestCase):
@@ -73,7 +83,8 @@ class TestAebCheck(unittest.TestCase):
   def test_radar_points(self):
     points, on = (0x500, bytes(8), 1), (FCA11, FCA11_ON, 0)
     for can, words in ((lambda t: [on], "reports objects: no"), (lambda t: [on, points], "reports objects: yes, 50"),
-                       (lambda t: [on, (0x500, bytes(8), 0)], "reports objects: no")):
+                       (lambda t: [on, (0x500, bytes(8), 0)], "reports objects: no"),
+                       (lambda t: [on, (0x5ED, bytes(8), 1)], "that setting is off in the radar")):
       self.assertIn(words, aeb_check.text(self.check(can)))
 
   def test_events_and_garbled_messages(self):

@@ -1,0 +1,291 @@
+"""Stopping for signs and red lights: camera and map through signsd's logic and message to the planner's source and a car with lag, in one loop."""
+import math
+
+import numpy as np
+
+import openpilot.cereal.messaging as messaging
+from openpilot.common.params import Params
+from openpilot.common.realtime import DT_MDL
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.whiskers import seen_stops, signsd, slowdowns
+from openpilot.whiskers.road_signs import LIGHT_TO_LINE, MAP_LIGHT_TO_LINE
+from openpilot.whiskers.seen_stops import ALONE, HARDEST, SeenStops
+from openpilot.whiskers.tests.test_dm_off import sonata_cp
+from openpilot.whiskers.tests.test_road_signs import GREEN, OFF, RED, Thing
+
+SERVICES = ('modelV2', 'carState', 'whiskersMapInfo', 'extrinsicsCalibration', 'radarState', 'whiskersRoadSigns')
+
+
+class Messages(dict):
+  def __init__(self):
+    super().__init__()
+    self.updated, self.valid = dict.fromkeys(SERVICES, False), dict.fromkeys(SERVICES, True)
+    for name in SERVICES:
+      self.send(messaging.new_message(name, valid=True))
+    self.updated = dict.fromkeys(SERVICES, False)
+
+  def send(self, msg):
+    name = msg.which()
+    self[name], self.updated[name], self.valid[name] = getattr(msg.as_reader(), name), True, msg.valid
+
+
+class Drive:
+  """A straight road, cruise at the speed at the start, a car that follows the plan with a third of a second of lag"""
+  def __init__(self, things=(), mapped=(), speed=13.0, level=1, seed=0):
+    Params().put("WhiskersSeenStops", level, block=True)
+    self.things, self.mapped, self.v, self.cruise = list(things), list(mapped), speed, speed
+    self.at, self.a, self.time, self.frame = 0.0, 0.0, 100.0, 0
+    self.sm, self.signs, self.source = Messages(), signsd.RoadSigns(), SeenStops(None, DT_MDL)
+    self.rng, self.alive, self.log = np.random.default_rng(seed), True, []
+    self.signs.stops.eye.height = 1.22
+
+  def step(self, gas=False):
+    self.sm.updated = dict.fromkeys(SERVICES, False)
+    self.time += DT_MDL
+    CS = messaging.new_message('carState', valid=True)
+    CS.carState.vEgo = self.v
+    self.sm.send(CS)
+    model = messaging.new_message('modelV2', valid=True)
+    model.modelV2.position.x = np.linspace(0, 100, 33).tolist()
+    model.modelV2.position.y = [0.0] * 33
+    self.sm.send(model)
+    if self.frame % 20 == 0:
+      info = messaging.new_message('whiskersMapInfo', valid=True)
+      info.whiskersMapInfo.stops = [{'distance': place - self.at, 'kind': kind, 'facesUs': True} for place, kind in self.mapped if -5 < place - self.at < 300]
+      self.sm.send(info)
+    if self.alive:
+      self.signs.drive(self.sm, self.time)
+      if self.frame % 5 == 0:
+        seen = [s for t in self.things if (s := t.seen(self.signs.stops.eye, self.at, self.rng)) is not None]
+        self.signs.look(self.sm, seen, self.time)
+        self.sm.send(signsd.message(self.signs, self.signs.decide(self.sm, self.time), seen, self.frame, True, [0.008] * 4, ""))
+    planned = float(np.clip((self.cruise - self.v) * 0.5, -1.0, 1.0))
+    if gas:
+      self.source.reset()
+      wanted, hold = 1.0, False
+    else:
+      wanted, hold = self.source.update(self.sm, self.v, self.a, planned), self.source.hold
+    accel = planned if wanted is None else min(wanted, planned) if not gas else wanted
+    self.a += (accel - self.a) * DT_MDL / 0.3
+    self.v = max(self.v + self.a * DT_MDL, 0.0)
+    self.at += self.v * DT_MDL
+    self.frame += 1
+    self.log.append((self.at, self.v, accel, hold, wanted is not None and wanted < planned - 1e-6))
+    return self
+
+  def run(self, seconds=40.0, until=math.inf):
+    for _ in range(int(seconds / DT_MDL)):
+      if self.at >= until:
+        break
+      self.step()
+    return self
+
+  @property
+  def hardest(self):
+    return -min(a for _, _, a, _, _ in self.log)
+
+  @property
+  def asked(self):
+    return any(asked for *_, asked in self.log)
+
+
+def sign(place=250.0, **kwargs):
+  return Thing("stopSign", place, **kwargs)
+
+
+def lights(lamps, place=270.0):
+  return [Thing("signal", place, side=side, up=5.5, height=1.05, lamps=lamps) for side in (0.0, 4.0)]
+
+
+class Told:
+  """The source alone: what signsd says is written here, and the car does what the source asks for"""
+  def __init__(self, speed: float):
+    self.source, self.sm, self.v, self.x = SeenStops(None, DT_MDL), Messages(), speed, 0.0
+    self.source.level, self.asked, self.frame = 2, [], 0
+
+  def run(self, seconds: float, *stops: tuple[float, dict]):
+    """stops: for each its place, and what differs from a red light that only the camera sees"""
+    for _ in range(round(seconds / DT_MDL)):
+      self.sm.updated = dict.fromkeys(SERVICES, False)
+      if self.frame % 5 == 0:
+        msg = messaging.new_message('whiskersRoadSigns', valid=True)
+        msg.whiskersRoadSigns.stops = [{"id": 5, "kind": "signal", "action": "stop", "camera": True, "distance": place - self.x, **stop}
+                                       for place, stop in stops]
+        self.sm.send(msg)
+      wanted = self.source.update(self.sm, self.v, 0.0, 0.0)
+      self.asked.append(-min(wanted or 0.0, 0.0))
+      self.v = max(self.v + min(wanted or 0.0, 0.0) * DT_MDL, 0.0)
+      self.x += self.v * DT_MDL
+      self.frame += 1
+    return self
+
+
+class TestSeenStops(OpenpilotTestCase):
+  def test_sign_on_the_map(self):
+    for speed in (7.0, 11.0, 15.6, 20.0, 24.0):
+      for camera in (True, False):
+        for off in (-8.0, 0.0, 8.0):
+          with self.subTest(speed=speed, camera=camera, off=off):
+            drive = Drive([sign()] if camera else [], [(250.0 + off, "stopSign")], speed)
+            if not camera:  # hidden: the camera says nothing, but it doesn't have a clear view either
+              drive.signs.stops._clear_views = lambda *_: None
+            drive.run(70)
+            line = 248.0 if camera else 250.0 + off
+            self.assertLess(drive.v, 0.1)
+            self.assertTrue(drive.source.hold)
+            self.assertLess(abs(drive.at - line), 5.5 if camera else 3.0)
+            self.assertLess(drive.hardest, HARDEST + 0.01)
+            jerks = np.diff([a for _, _, a, _, _ in drive.log]) / DT_MDL
+            self.assertGreater(jerks.min(), -seen_stops.JERK_ON - 0.01)
+
+  def test_only_the_camera(self):
+    self.assertFalse(Drive([sign()], level=1).run(until=300).asked)
+    drive = Drive([sign()], level=2).run()
+    self.assertLess(drive.v, 0.1)
+    self.assertLess(abs(drive.at - 248.0), 4.0)
+    self.assertLess(drive.hardest, ALONE + 0.01)
+
+  def test_nothing_there(self):
+    self.assertFalse(Drive([], [], level=2).run(until=300).asked)
+    self.assertFalse(Drive(lights(GREEN) + lights(OFF, 400.0), [(255.0, "signal")], level=2).run(until=420).asked)
+    self.assertFalse(Drive([sign(height=0.28)], level=2).run(until=300).asked)  # the small one on a stop-ahead sign
+
+  def test_wrong_map(self):
+    """No sign where the map has one, in a clear view: slower, but no stop"""
+    drive = Drive([], [(250.0, "stopSign")]).run(60, until=300)
+    self.assertGreaterEqual(drive.at, 300)
+    slowest = min(v for _, v, *_ in drive.log)
+    self.assertTrue(3.5 < slowest < 7.5, slowest)
+    self.assertGreater(drive.v, slowest + 2)
+
+  def test_gas(self):
+    """The driver drives on, while braking or standing: the same sign doesn't stop the car again"""
+    for standing in (False, True):
+      drive = Drive([sign()], [(250.0, "stopSign")])
+      drive.run(60 if standing else 100, until=math.inf if standing else 205.0)
+      self.assertEqual(standing, drive.source.hold)
+      self.assertTrue(drive.asked)
+      for _ in range(30):
+        drive.step(gas=True)
+      drive.log = []
+      drive.run(until=330)
+      self.assertFalse(drive.asked)
+      self.assertGreaterEqual(drive.at, 330)
+
+  def test_red_light(self):
+    for mapped, level, place in (([(255.0, "signal")], 1, 255.0 - MAP_LIGHT_TO_LINE), ([], 2, 270.0 - LIGHT_TO_LINE)):
+      drive = Drive(lights(RED), mapped, level=level).run(60)
+      self.assertLess(drive.v, 0.1)
+      self.assertAlmostEqual(drive.at, place, delta=5.0)
+      self.assertTrue(drive.source.hold)
+    self.assertFalse(Drive(lights(RED), [], level=1).run(until=300).asked)
+
+  def test_turns_green(self):
+    drive = Drive(lights(RED), [(255.0, "signal")]).run(until=215)
+    self.assertLess(drive.a, -0.5)
+    for light in drive.things:
+      light.lamps = GREEN
+    start = drive.time
+    while drive.source.active is not None:
+      drive.step()
+    self.assertLess(drive.time - start, 1.2)
+    drive.log = []
+    drive.run(until=330)
+    self.assertGreaterEqual(drive.at, 330)
+    self.assertLess(drive.hardest, 1.6)
+
+  def test_told_twice(self):
+    """One junction with the same number at two places, as on the recorded drives: the map's point lies farther on, or its lights in two rows"""
+    for order in (1, -1):
+      source, sm, v, x = SeenStops(None, DT_MDL), Messages(), 13.0, 0.0
+      source.level = 2
+      asked = []
+      for frame in range(400):
+        sm.updated = dict.fromkeys(SERVICES, False)
+        if frame % 5 == 0:
+          msg = messaging.new_message('whiskersRoadSigns', valid=True)
+          both = [{"id": 5, "kind": "signal", "distance": 100.0 - x, "action": "stop", "camera": True, "onMap": True},
+                  {"id": 5, "kind": "signal", "distance": 132.0 - x, "action": "stop", "camera": True}]
+          msg.whiskersRoadSigns.stops = both[::order] if frame > 100 else both[:1]  # the second only comes later, and nothing may change
+          sm.send(msg)
+        wanted = source.update(sm, v, 0.0, 0.0)
+        asked.append(wanted or 0.0)
+        v = max(v + (wanted or 0.0) * DT_MDL, 0.0)
+        x += v * DT_MDL
+      self.assertTrue(source.hold and 97.0 < x <= 100.5, (order, x))
+      self.assertGreater(min(asked), -HARDEST)
+
+  def test_too_late(self):
+    """First seen right in front of a fast car: this isn't the one to slam the brakes"""
+    drive = Drive([], [(250.0, "stopSign")], speed=20.0)
+    drive.mapped = []
+    drive.run(until=205)
+    drive.mapped, drive.things = [(250.0, "stopSign")], [sign()]
+    drive.run(until=300)
+    self.assertFalse(drive.asked)
+
+  def test_how_hard(self):
+    """What the camera sees may take HARDEST, a ramp at a time. What only the map says may not: then the same stop is begun earlier or not at all"""
+    drive = Told(16.0).run(1.0, (75.0, {}))
+    self.assertLess(max(drive.asked), 1.2)
+    self.assertTrue(ALONE + 0.1 < max(drive.run(12.0, (75.0, {})).asked) < HARDEST + 0.01)
+    self.assertTrue(drive.source.hold)
+    alone = {"camera": False, "onMap": True, "kind": "stopSign"}
+    self.assertEqual(max(Told(16.0).run(4.0, (75.0, alone)).asked), 0.0)
+    self.assertTrue(0.5 < max(Told(16.0).run(12.0, (95.0, alone)).asked) < ALONE + 0.01)
+
+  def test_not_too_late_for_good(self):
+    """Told far too near at first, as from afar: nothing yet. With the right place it is a stop like any other"""
+    drive = Told(16.0).run(1.0, (30.0, {}))
+    self.assertEqual(max(drive.asked), 0.0)
+    drive.run(20.0, (100.0, {}))
+    self.assertTrue(drive.source.hold and 96.0 < drive.x < 101.0, drive.x)
+
+  def test_slower_when_both_agree(self):
+    """Too late to stop at the line, but not by much: with map and camera the car brakes all the same, with the camera alone it doesn't begin"""
+    both, camera = (Told(16.0).run(2.0, (62.0, {"onMap": mapped})) for mapped in (True, False))
+    self.assertGreater(max(both.asked), 1.5)
+    self.assertEqual(max(camera.asked), 0.0)
+
+  def test_the_end_of_a_stop(self):
+    """The light's place moves behind the car, or it isn't told anymore, at a walking pace at the line: the car comes to a stand. Green ends it"""
+    red, green = {"onMap": True}, {"onMap": True, "action": "nothing"}
+    for then, stands in (([], True), ([(60.0, green)], False), ([(60.0, green), (57.0, red)], True)):
+      drive = Told(11.0)
+      while drive.v > 2.5:
+        drive.run(DT_MDL, (60.0, red))
+      self.assertGreater(drive.x, 55.0)
+      drive.asked = []
+      drive.run(6.0, *then)
+      self.assertEqual(drive.v < 0.1, stands, then)
+      self.assertEqual(drive.source.hold, stands, then)
+
+  def test_signsd_ends(self):
+    drive = Drive([sign()], [(250.0, "stopSign")]).run(until=200)
+    self.assertTrue(drive.asked)
+    drive.alive = False
+    drive.log = []
+    drive.run(30, until=330)
+    self.assertGreaterEqual(drive.at, 330)
+    self.assertFalse(drive.log[-1][-1])
+
+  def test_in_plannerd(self):
+    """Off by default. On, it is one of the sources, and says in the log what it did"""
+    params = Params()
+    params.remove("WhiskersSeenStops")
+    self.assertNotIn("seenStop", slowdowns.Slowdowns(sonata_cp(), DT_MDL).sources)
+    params.put("WhiskersSeenStops", 1, block=True)
+    CP = sonata_cp()
+    CP.openpilotLongitudinalControl = True
+    down = slowdowns.Slowdowns(CP, DT_MDL)
+    self.assertIn("seenStop", down.sources)
+    drive = Drive([sign()], [(250.0, "stopSign")]).run(until=215)
+    down.sources["seenStop"] = drive.source
+    self.assertLess(down.update(drive.sm, drive.v, drive.a, 0.0), -0.4)
+    self.assertEqual(down.slowed_by, "seenStop")
+    plan = messaging.new_message('whiskersSpeedPlan')
+    down.fill(plan.whiskersSpeedPlan)
+    wish = plan.whiskersSpeedPlan.seenStop
+    self.assertTrue(wish.active)
+    self.assertEqual((wish.speed, str(plan.whiskersSpeedPlan.slowedBy)), (0.0, "seenStop"))
+    self.assertAlmostEqual(wish.distance, 248 - drive.at, delta=4.0)

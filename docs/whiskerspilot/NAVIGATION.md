@@ -3,25 +3,120 @@
 ## Setting a destination
 
 - **Home screen**: Search, Home, Work, or Use Phone.
+- **Driving screen, before you drive**: the same four, beside the camera. See [below](#where-to-before-you-drive).
 - **Phone**: Use Phone on the home screen, or Settings, Whiskers, Navigation, Set From Your Phone, shows a QR code. The phone has to be on the same network as the
-  3X. No app and no account. The page only answers private-network addresses that have the code's token.
+  3X. No app and no account. The page only answers private-network addresses that have the code's token. Once the phone has set a destination, the code closes by
+  itself and the map is there.
 - comma connect doesn't work with this build, see [NO-COMMA-SERVERS.md](NO-COMMA-SERVERS.md).
 
-Typing on the 3X is only possible while the car is stopped. The destination is forgotten when the car is turned off.
+Typing on the 3X is only possible while the car is stopped. Once it moves, or a critical alert comes, the keyboard, the search results and the phone's
+code close by themselves, and nothing is set. The destination is forgotten when the car is turned off.
+
+To end the route while driving, hold the cruise control's **cancel button** on the steering wheel for 5 seconds. A short press only cancels cruise, as always, and holding
+it cancels cruise too. The setting is "Hold Cancel to End the Route" in Settings, Whiskers, Navigation, on by default. Tested with simulated button presses only: the
+recorded drives have none of this button yet.
+
+If nobody knows the house number, but the offline map has a road by that name within 25 km, the search offers the road first and says so. It leads to the middle of the road.
+
+## Where To? Before You Drive
+
+Settings, Whiskers, Navigation; on by default. When the car is on and hasn't been driven yet, the driving screen is shared:
+
+| | What is on the screen |
+|---|---|
+| Not driven yet, no destination | Camera and "Where to?", half and half |
+| Not driven yet, with a destination | Camera and the map, so that "No route" or "Waiting for GPS" shows before you leave. Tapping the map shows the card with End Route and Show Map |
+| Driving, with a destination | Camera and the map, as always |
+| Driving, without one | The camera alone |
+| A critical alert, at any time | The camera alone |
+
+**Driving** starts with the first of these, and then holds until the car is switched off. A light, a stop sign, Park or reverse never bring the card back:
+
+- 4.5 mph (2 m/s) in a forward gear for half a second
+- 11 mph (5 m/s) in any gear but reverse, or by GPS if the car doesn't tell its speed
+- WhiskersPilot is engaged
+
+Backing out, rolling in neutral and creeping don't count. While the car rolls, Search and Use Phone are off; Home and Work still work with one tap. The
+night screen doesn't fade the picture before you drive. The card comes once each time the car is switched on, not after a stop in Park.
+
+The decision is in `selfdrive/ui/whiskers/drive_start.py`. It runs with every frame of the screen, also under the keyboard, and only believes car data from
+since the car was switched on. The param `WhiskersDriveStarted` keeps the answer if the screen's process restarts at a light. If anything in the card fails,
+such as a saved place that can't be read, the screen goes on with the camera alone until the next start, and doesn't restart.
+
+`python openpilot/tools/whiskers/start_check.py <segment folders>` says when the card made room in recorded drives, by the same code. The Sonata's logs that
+were copied from the 3X on 2026-12-28, seven times switched on:
+
+| | The card was up | It made room |
+|---|---|---|
+| Backed out, then drove off | 63 s and 44 s | at 5.6 and 5.9 mph in Drive, 11 and 10 s after the car first rolled |
+| Drove straight off | 25 s | at 5.6 mph in Drive, 2.3 s and 3 m after it first rolled |
+| Not driven, four times | until the car was off | |
+
+It never came back during a drive. The real `ui.py`, fed with the second of these drives by `replay`, did the same on a PC: the card with the ignition, still there in
+reverse, the camera alone at 6.1 mph in Drive; with a destination, set before the ignition or on the phone page before leaving, the map from then on. The screen itself
+wasn't in the car yet.
 
 ## What needs the internet
 
 | Part | Default | Alternatives |
 |---|---|---|
 | Search | Mapbox if a token is set, then Photon, then Nominatim (OpenStreetMap, no account) | Typed coordinates need nothing; addresses in the [map details file](MAP-DETAILS.md) |
-| Routes | Mapbox if a token is set, then Valhalla (OpenStreetMap, no account) | Your own Valhalla server, set as **Route Server** |
-| Map | A `.pmtiles` file on the device, then a URL if one is set | See below |
+| Routes | Mapbox if a token is set, then Valhalla (OpenStreetMap, no account): your server, the 3X itself, the public one | **Route Provider** |
+| Map | A `.pmtiles` file on the device, then a URL if one is set. Where that ends, Mapbox if a token is set | See below |
+| Live traffic | Mapbox if a token is set | **Live Traffic**: Off, On, Reroute |
 
 Your position and destination are sent to whichever route and search service is used. The public OpenStreetMap
 servers are free and fair-use. They have no live traffic; Mapbox does.
 
-**Without a map file there is no route following**: the route model needs the map. Until you put one on the device there are
+**Without a map there is no route following**: the route model needs it. Until there is a map file, a URL or a Mapbox token there are
 directions, but no map. Upstream's source, comma's hosted map, isn't used.
+
+## The free map and Mapbox together
+
+Both are used, each for what it is better at, and either one works without the other:
+
+| | With a connection | Without one |
+|---|---|---|
+| Routes | Mapbox, with traffic. If it fails: your server, the 3X itself, the public Valhalla | The router on the 3X |
+| Map | The file on the 3X. Mapbox where it ends | The file on the 3X, and Mapbox's tiles from the last 30 days |
+| Search | Mapbox: businesses too | Addresses from the details file |
+| Arrival time | Corrected every 4 minutes for today's traffic | From when the route was made |
+
+### Why Mapbox comes first
+
+Compared on 2026-12-28 on 35 trips between public town centers in New England, 2,538 km, with the free router (Valhalla, OpenStreetMap):
+
+| | Mapbox | Free |
+|---|---|---|
+| Turns and exits with lanes | 55% of 411 | 41% of 386 |
+| Driving time at 8:00 on a weekday, 25 trips | 62 min on average | 2.0 min more (3.2%); over 5 min more on 6 trips |
+| At 17:00 | 65 min | 2.7 min more (4.2%); over 5 min more on 6 trips, 16 at worst |
+| Live traffic, businesses in the search | Yes | No |
+| Stop signs and lights | OpenStreetMap's | The same ones: [MAP-DETAILS.md](MAP-DETAILS.md#stop-signs-and-lights-how-many-are-missing) |
+| Without a connection or a token | No | Yes |
+
+The times are Mapbox's own forecast for both ways, the only one there is for free, so they lean its way; half of the trips cost nothing extra. Ten of the 35
+trips are left out of the times because the free way couldn't be traced exactly. So **Auto** asks Mapbox first when there is a token and falls back to the
+free router. Stops, lights, limits and curves always come from the file on the 3X.
+
+- **Route Provider** (Settings, Whiskers, Navigation): **Auto** is the order above. **Mapbox** is the same today. **Valhalla** asks only your route server and the 3X.
+  **Offline** asks nobody but the 3X. With Valhalla or Offline, live traffic and Mapbox's map are off too: both would tell Mapbox where the trip goes. Searching for
+  a place still asks the search services.
+- **Live Traffic** (On). Mapbox is asked every 4 minutes, and 45 seconds after a route from elsewhere, how long the rest of the same way takes. The panel
+  and the phone page say when it is at least 3 minutes and a tenth longer than usual. **Reroute** also takes another way that saves that much, but not within
+  500 m of a turn and never instead of a way you chose in the preview or usually take. It is off because a route that changes by itself has not been tried in the car.
+- **Use Bypass Lanes at Intersections** (on). Next to some intersections a short link road takes one of the turns. It is on the map, but routers charge for using a
+  link, so Mapbox and Valhalla can both send the route through the middle, where hardly anybody who turns there drives, and the route model gets a picture of a
+  turn that the road doesn't have. With a [details file](MAP-DETAILS.md), `navd` finds such a link and asks the same router for the same route over it. One-way roads and
+  forbidden turns stay the router's business. The result is only taken when it is no longer, at most 15 seconds slower by the router's own count, and the same
+  everywhere else. It is uncommon: on 40 random trips between towns with Mapbox, 2,672 km with 236 turns, one such link was left out. At a real intersection where
+  every router leaves it out, both of its turns now use it, with Mapbox, the public Valhalla and the 3X's own router, and the other ten ways through stay as they were.
+- **Mapbox's map** is drawn by the same code as the offline one. Along five routes in cities, on highways and in the country, 200 pictures from both had a median 97 to
+  98% of their road surface in common (at worst 76%, where one of them has a driveway more). Tiles are kept for 30 days, at most 64 MB. If one can't be fetched the
+  offline map goes on, and mapsd never waits for the network. **Mapbox's Map Where Yours Ends** (on) turns it off.
+- **The check behind lane changes to the left** (is this road one-way?) uses OpenStreetMap's map only, never Mapbox's.
+- What Mapbox calls 3D Lanes, Autopilot Map and ADAS data is only sold to companies by contract. With an ordinary token there are lanes before turns, speed limits,
+  congestion and closed roads, which is what is used here.
 
 ## Offline maps
 
@@ -33,7 +128,8 @@ python openpilot/tools/whiskers/maps.py install home.pmtiles --host <3X address>
 ```
 
 A 60 km radius around a city is about 95 MB and 150 km about 340 MB. The newest file in
-`/data/media/0/navigation` is used automatically. Routes still need the internet. Speed limits, stop signs and address search need a second file, see [MAP-DETAILS.md](MAP-DETAILS.md).
+`/data/media/0/navigation` is used automatically. Speed limits, stop signs, bypass lanes and address search need a second file, and routes without a connection a
+router: [OFFLINE-MAPS.md](OFFLINE-MAPS.md) makes all three for a whole region.
 
 ## Mapbox (optional)
 
@@ -48,9 +144,11 @@ Over SSH, for example `echo -n "pk.abc" > /data/params/d/MapboxToken`:
 | Param | Values |
 |---|---|
 | `MapboxToken` | A Mapbox public token |
-| `NavRoutingProvider` | `auto`, `mapbox`, `valhalla` |
+| `NavRoutingProvider` | `auto`, `mapbox`, `valhalla`, `offline` |
 | `NavValhallaUrl` | Your server, default `https://valhalla1.openstreetmap.de` |
-| `NavTilesSource` | `auto`, `local`, `http` |
+| `NavTilesSource` | `auto`, `local`, `http`, `mapbox` |
+| `WhiskersLiveTraffic` | `off`, `time`, `reroute` |
+| `WhiskersBypassLanes`, `WhiskersMapboxMap` | `1`, `0` |
 | `NavTilesUrl`, `NavTilesPath` | A PMTiles URL or file |
 | `NavGeocoder` | `auto`, `mapbox`, `photon`, `nominatim` |
 | `WhiskersDrivingModel` | `auto`, `stock`, `knav`, `knav_memory`, `knav_steer`: see [ROUTE-MODELS.md](ROUTE-MODELS.md) |
@@ -74,8 +172,8 @@ the route drawn on it, and the next maneuver with its distance.
   instruction, **and** WhiskersPilot is steering. Until you engage, and while your turn signal pauses the steering, it says "Ready to
   follow the route". Everything else says "Directions only" and why.
 
-Between GPS fixes, the map and the distance to the next turn move on with the car, for at most 1.5 seconds. GPS is always a little
-late, and without this the model would see the turn a few meters too far away.
+Between GPS fixes, the map and the distance to the next turn move on with the car, for at most 1.5 seconds. On the 3X they also
+count the 0.6 seconds that a fix is already old when it arrives. Without this the model would see the turn a few meters too far away.
 
 Steering limits, panda safety and your override are the same with either model.
 
@@ -95,7 +193,8 @@ message. It doesn't steer, brake, slow down or disengage, and WhiskersPilot goes
 - Without a route, after a missed turn until there is a new route, or when `navd` stops, it says nothing.
 
 **The limit** is in Settings, Whiskers, Driving, Tight Turn Warning, as an angle at the steering wheel. Nobody has measured what this Sonata can do, so
-it starts at 90°: the Sonata's steering reports a fault when it is asked for torque beyond that for longer. How many turns that is, by the estimate, on
+it started at 90°: the Sonata's steering reports a fault when it is asked for torque beyond that for longer. Since the first drives it is 135°, the
+operator's choice. How many turns that is, by the estimate, on
 14 routes of about 250 km together through cities, suburbs, mountains and highways:
 
 | Limit | Radius | Turns announced on the 14 routes |

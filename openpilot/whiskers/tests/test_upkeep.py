@@ -1,6 +1,7 @@
 """Safe start, the settings backup and the faster GPS start (whiskers/safe_start.py, cloud_settings.py, settings_store.py, gps_aid.py, upkeep.py)."""
 import base64
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -273,6 +274,13 @@ class TestSettingsBackup(OpenpilotTestCase):
     private = cloud_settings.backup(self.params, private=True)
     assert private["private"]["NavFavorites"] and "pk." not in json.dumps(private)
     assert cloud_settings.backup(self.params, secrets=True)["secrets"]["MapboxToken"] == "pk.planted"
+
+  def test_tests_on_a_real_device_leave_its_file_alone(self):
+    with patch.object(cloud_settings, "PC", False):
+      assert Path("/data") not in (cloud_settings.backup_file().parent, gps_aid.folder().parent)
+      with patch.dict("os.environ"):
+        del os.environ["OPENPILOT_PREFIX"]
+        assert str(cloud_settings.backup_file()) == "/data/whiskers_settings_backup.json" and str(gps_aid.folder()) == "/data/whiskers_gps"
 
   def test_file_follows_changes(self):
     keeper, path = self.keeper(), cloud_settings.backup_file()

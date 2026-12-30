@@ -37,6 +37,14 @@ def format_duration(seconds: float) -> str:
   return f"{minutes} min" if minutes < 60 else f"{minutes // 60} h {minutes % 60:02d} min"
 
 
+def traffic_note(ni) -> str:
+  """How much longer than usual the rest of the way takes, if it is worth a line."""
+  delay = ni.timeRemaining - ni.timeRemainingTypical
+  if ni.timeRemainingTypical <= 0.0 or delay < max(180.0, 0.1 * ni.timeRemainingTypical):
+    return ""
+  return f"Traffic: {format_duration(delay)} longer than usual"
+
+
 def format_arrival(seconds: float, metric: bool, now: datetime.datetime | None = None) -> str:
   arrival = (now or datetime.datetime.now()) + datetime.timedelta(seconds=max(0.0, seconds))
   return f"{arrival:%H:%M}" if metric else f"{arrival:%I:%M %p}".lstrip('0')

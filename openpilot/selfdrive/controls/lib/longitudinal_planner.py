@@ -11,13 +11,15 @@ from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.accel_boost import AccelBoost
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed, steering_at_limit
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
-from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource
+from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource, get_T_FOLLOW
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDXS as T_IDXS_MPC
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
-from openpilot.whiskers import features
+from openpilot.whiskers import driving_mode, features
+from openpilot.whiskers.approach import PlannerApproach
 from openpilot.whiskers.hard_brake import HardBrake, braking_limit
+from openpilot.whiskers.second_witness import witnessed
 from openpilot.whiskers.slowdowns import Slowdowns
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
@@ -27,12 +29,12 @@ A_FORCE_DECEL_MIN = -1.2  # unresponsive driver, soft disable
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 
 
-def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, a_min=A_CRUISE_MIN):
+def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, a_min=A_CRUISE_MIN, too_fast=1.0):
   if not np.isfinite(a_cruise_prev):
     a_cruise_prev = a_target_prev if np.isfinite(a_target_prev) else 0.0
   if not np.isfinite(a_target_prev):
     a_target_prev = a_cruise_prev
-  target_accel = np.clip(v_cruise - v_ego, a_min, ACCEL_MAX)
+  target_accel = np.clip((v_cruise - v_ego) * (too_fast if v_cruise < v_ego else 1.0), a_min, ACCEL_MAX)
   j_cruise = np.interp(v_ego, J_CRUISE_BP, J_CRUISE_VALS)
   target_accel = float(np.clip(target_accel, min(a_cruise_prev, a_target_prev) - j_cruise * dt, a_cruise_prev + j_cruise * dt))
 
@@ -49,8 +51,11 @@ class LongitudinalPlanner:
     self.curve_speed = CurveSpeed(dt)
     self.hard_brake = HardBrake(CP, braking_limit(CP), dt)  # WhiskersPilot
     self.slowdowns = Slowdowns(CP, dt)  # WhiskersPilot
-    params = Params()  # WhiskersPilot: both are read once, when the drive starts
+    self.approach = PlannerApproach(CP, dt)  # WhiskersPilot
+    params = Params()  # WhiskersPilot: all are read once, when the drive starts
+    self.modes = driving_mode.Modes.create(CP, params)
     self.long_follow = features.on(params, "WhiskersLongFollow")
+    self.second_witness = features.on(params, "WhiskersSecondWitness")
     self.ease_at_steering_limit = features.on(params, "WhiskersSteerLimitSlowdown")
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
@@ -88,6 +93,7 @@ class LongitudinalPlanner:
       self.curve_speed.reset()
       self.hard_brake.reset()
       self.slowdowns.reset()
+      self.approach.reset(sm)
 
     # Prevent divergence, smooth in current v_ego
     self.v_desired_filter.x = max(0.0, self.v_desired_filter.update(v_ego))
@@ -95,10 +101,11 @@ class LongitudinalPlanner:
     # No change cost when user is controlling the speed, or when standstill
     prev_accel_constraint = not (reset_state or sm['carState'].standstill)
 
-    self.mpc.set_weights(prev_accel_constraint, personality=personality)
+    # WhiskersPilot: how it stops is a setting of its own
+    self.mpc.set_weights(prev_accel_constraint, personality=self.modes.for_lead(personality, sm['radarState']) if self.modes is not None else personality)
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, max(self.output_a_target, ACCEL_MIN))  # WhiskersPilot: hard braking is outside the MPC's range
-      self.mpc.update(sm['modelV2'], sm['radarState'], personality=personality, long_follow=self.long_follow)
+      self.mpc.update(sm['modelV2'], sm['radarState'], personality=personality, long_follow=self.long_follow, room=self.approach.lead_room)
     else:
       self.mpc.set_cur_state(v_ego, sm['carState'].aEgo)
       self.mpc.update(None, sm['radarState'], personality=personality, long_follow=self.long_follow)
@@ -126,12 +133,18 @@ class LongitudinalPlanner:
     output_a_target_e2e = sm['modelV2'].action.desiredAcceleration + curve_offset
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
 
-    a_cruise = get_cruise_accel(v_cruise, self.v_desired_filter.x, self.a_cruise, self.output_a_target, self.dt, a_cruise_min)
+    a_cruise = get_cruise_accel(v_cruise, self.v_desired_filter.x, self.a_cruise, self.output_a_target, self.dt, a_cruise_min,
+                                1.0 if sm['controlsState'].forceDecel else self.approach.coast)  # WhiskersPilot
     if np.isfinite(a_cruise):
       self.a_cruise = a_cruise
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
-    output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
+    output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset,
+                                                  self.modes.pulling_off(personality)[:2] if self.modes is not None else None)
+
+    # WhiskersPilot: Keep Up Speed. It raises the model's request alone, so cruise, the lead planner and everything below still have their say
+    if self.approach.enabled and not reset_state:
+      output_a_target_e2e = self.approach.floor(sm, v_cruise, get_T_FOLLOW(personality, self.long_follow), output_a_target_e2e, curve_offset < 0.0)
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),
@@ -146,8 +159,15 @@ class LongitudinalPlanner:
       self.output_a_target = self.slowdowns.update(sm, v_ego, sm['carState'].aEgo, self.output_a_target)
       self.output_should_stop = self.output_should_stop or self.slowdowns.hold
 
+    # WhiskersPilot: one rule for stops, curves and the car ahead. It only ever makes the plan slower
+    if self.approach.enabled and not reset_state:
+      self.output_a_target = self.approach.cap(float(self.output_a_target))
+      self.output_should_stop = self.output_should_stop or self.approach.hold
+
     # WhiskersPilot: only when ACCEL_MIN doesn't stop the car in time, and only on a car set up for it
-    hard_brake = self.hard_brake.update(v_ego, sm['carState'].aEgo, sm['radarState']) if not reset_state else None
+    hard_brake = None
+    if not reset_state:
+      hard_brake = self.hard_brake.update(v_ego, sm['carState'].aEgo, sm['radarState'], witnessed(sm) if self.second_witness else None)
     if hard_brake is not None:
       self.output_a_target = hard_brake
       self.fcw = True
@@ -178,7 +198,8 @@ class LongitudinalPlanner:
 
     pm.send('longitudinalPlan', plan_send)
 
-    if self.slowdowns.sources:  # WhiskersPilot
+    if self.slowdowns.sources or self.approach.enabled:  # WhiskersPilot
       msg = messaging.new_message('whiskersSpeedPlan', valid=plan_send.valid)
       self.slowdowns.fill(msg.whiskersSpeedPlan)
+      self.approach.fill(msg.whiskersSpeedPlan.approach)
       pm.send('whiskersSpeedPlan', msg)

@@ -75,12 +75,14 @@ class TestSmoothStops(unittest.TestCase):
     self.assertTrue(lead_is_close(3.0, 0.0))
     self.assertTrue(lead_is_close(10.0, 5.0))
     self.assertFalse(lead_is_close(6.0, 0.5))
+    self.assertFalse(lead_is_close(9.0, 3.2))  # the usual stop behind a car: within 3 s, and with 1 m/s^2 it stands 4 m away
+    self.assertTrue(lead_is_close(6.0, 3.2))
     self.assertFalse(lead_is_close(6.0, -1.0))
 
 
 def end_decel(trace) -> float:
-  """The braking when the car came to a stop, m/s^2"""
-  return next((-a for (_, _, v, _, a, _), (_, _, after, _, _, _) in itertools.pairwise(trace) if v > 0.05 and after <= 0.01), 0.0)
+  """The braking when the car came to a stop, m/s^2: in the last frame above a crawl, however the speed gets from there to nothing"""
+  return next((-a for (_, _, v, _, a, _), (_, _, after, _, _, _) in itertools.pairwise(trace) if v > 0.05 >= after), 0.0)
 
 
 def stops() -> list[Scenario]:
@@ -119,7 +121,7 @@ class TestController(OpenpilotTestCase):
     sm = Messages()
     state = log.RadarState()
     state.leadOne.present, state.leadOne.dRel, state.leadOne.vRel = True, d, v_rel
-    sm.receive(radarState=state, longitudinalPlan=log.LongitudinalPlan(aTarget=a_target))
+    sm.receive(radarState=state, longitudinalPlan=log.LongitudinalPlan(aTarget=a_target), selfdriveState=log.SelfdriveState())
     return sm
 
   def test_off(self):

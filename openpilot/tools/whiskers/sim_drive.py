@@ -44,16 +44,24 @@ from openpilot.cereal import messaging
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params, ParamKeyType
 from openpilot.common.prefix import OpenpilotPrefix
+from openpilot.common.realtime import DT_MDL
 from openpilot.whiskers.tight_turn import ALERT_TYPE
 
 SIM_DIR = Path(BASEDIR) / "openpilot/tools/sim"
 SERVICES = ['selfdriveState', 'onroadEvents', 'managerState', 'driverMonitoringState', 'carState', 'modelV2', 'whiskersModelState', 'radarState',
-            'whiskersLaneChange', 'longitudinalPlan', 'whiskersBrakeTest', 'whiskersSpeedPlan']
+            'radarTracks', 'whiskersLaneChange', 'longitudinalPlan', 'whiskersBrakeTest', 'whiskersSpeedPlan',
+            'whiskersRoadMemory', 'whiskersKeepRight']
 LANE = 3.6
+NOTICING_FRAMES = 100  # 5 s
 STRAIGHT = [(1000, 0)]
 SCENARIOS = {
   "straight": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 25.},
   "curves": {"road": [(300, 0), (250, 600), (200, 0), (250, -700)], "speed": 20., "lead": None, "lead_gap": 0., "seconds": 45.},
+  # a lane of 3 m, where the driving model cuts the curves to 16 cm from the line: Stay Between the Lines keeps it 29 cm away (measured once each)
+  "narrow": {"road": [(130, 0), (200, 350), (60, 0), (200, -350)], "speed": 17., "lead": None, "lead_gap": 0., "seconds": 30., "lane": 3.0},
+  # a country road without lines, 7 m wide, and the car starts with its left side in the middle: Keep Right Without Lines moves it over
+  "unmarked": {"road": [(260, 0), (120, 200), (60, 0), (120, -200)], "speed": 11., "lead": None, "lead_gap": 0., "seconds": 45., "lane": 3.5,
+               "lines": False, "place": -0.8},
   "follow": {"road": STRAIGHT, "speed": 20., "lead": [(0, 20.), (8, 20.), (14, 12.), (22, 12.), (28, 20.)], "lead_gap": 35., "seconds": 40.},
   "stopping": {"road": STRAIGHT, "speed": 15., "lead": [(0, 15.), (6, 15.), (14, 0.)], "lead_gap": 30., "seconds": 30.},
   "stopped": {"road": STRAIGHT, "speed": 15., "lead": [(0, 15.), (0.1, 0.)], "lead_gap": 170., "seconds": 30.},
@@ -80,25 +88,47 @@ SCENARIOS = {
   # the map knows curves that are too fast to take at this speed: the car slows down before them and drives on
   "map_curve": {"road": [(500, 0), (150, 140), (400, 0), (150, -140)], "speed": 25., "lead": None, "lead_gap": 0., "seconds": 45.,
                 "map_info": {"curves": True}},
-  # a stop sign that only the map knows about: one warning, and the car drives on, because the warning never brakes
-  "map_stop": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30., "map_info": {"stop": 300.}},
+  # a road that was driven five times, with a stop that neither the camera nor a map knows: roadmemd, mapinfod and the planner between them stop there
+  "known_road": {"road": [(450, 0), (150, 140), (400, 0), (150, -140)], "speed": 25., "lead": None, "lead_gap": 0., "seconds": 60., "stops": [850.]},
+  # a stop sign that only the map knows about: the car stops at it by itself, and waits for the gas. No warning, there is nothing to warn of
+  "map_stop": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 45., "map_info": {"stop": 300.}},
+  # the same with Complete Stop off: one warning, and the car drives on, because the warning never brakes
+  "map_stop_off": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30., "map_info": {"stop": 300.}},
 }
 LANE_CHANGE_PARAMS = {"signal": ["WhiskersAutoLaneChange"], "signal_two_way": ["WhiskersAutoLaneChange"], "route": ["WhiskersRouteLaneChange"]}
 LANES_MOVED = {"signal": -1, "route": -1}  # where the car should be at the end; 0 for the others
 BRAKE_TESTS = {"brake_test": "LongitudinalManeuverMode", "one_stop": "WhiskersBrakeTest"}
 EMERGENCIES = ("revealed", "panic")  # the usual limit can't avoid these, so a collision is a result and not a failure
+# may end with the car waiting for the gas (approach.py). Behind a car that moves on it must not
+HOLDS = ("nobody", "map_stop", "known_road", *BRAKE_TESTS, *EMERGENCIES)
 
 
 def write_sim_map(path: Path, one_way: bool) -> None:
   """The straight test road, for roadd."""
-  from openpilot.tools.sim.lib.common import GPSState
+  from openpilot.tools.whiskers.simple_world import on_earth
   from openpilot.tools.whiskers.small_map import write_map
-  points = []
-  for x in (-500, 5000):
-    gps = GPSState()
-    gps.from_xy((x, 0.0))
-    points.append((gps.longitude, gps.latitude))
+  points = [on_earth((x, 0.0))[::-1] for x in (-500, 5000)]
   write_map(path, [(np.array(points), {"kind": "highway", "kind_detail": "trunk"} | ({"oneway": "yes"} if one_way else {}))])
+
+
+def remember_road(road, pattern: list[tuple[float, float]], stops: list[float]) -> None:
+  """Five made-up drives of the whole road for roadmemd, on five days, by hand. Each stopped at these places of the road's pattern, and took its curves at
+  29 mph."""
+  from openpilot.tools.whiskers.simple_world import on_earth
+  from openpilot.whiskers import road_memory
+  from openpilot.whiskers.tests.test_road_memory import Way
+  from openpilot.whiskers.tests.test_road_memory import drive as made_up
+  way = object.__new__(Way)
+  way.course, way.bend = road.heading, np.gradient(road.heading)
+  way.lat, way.lon = np.array([on_earth(xy) for xy in road.points]).T
+  again = sum(length for length, _ in pattern)
+  places = [at + n * again for n in range(int(len(way) // again)) for at in stops]
+  memory = road_memory.Memory()
+  for i in range(5):
+    arrays = made_up(way, day=20000 + i, speed=20.0, stops=[(at, 3.0) for at in places], seed=i, curve_speed=13.0, long_on=0.0, lat_on=0.0)
+    memory.add(road_memory.passes_of(arrays, f"made up {i}"))
+  road_memory.folder().mkdir(parents=True, exist_ok=True)
+  memory.save(road_memory.folder() / "roads.npz")
 
 
 def put_setting(params: Params, setting: str) -> None:
@@ -115,8 +145,11 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
           settings: tuple[str, ...] = (), car_model: str = "simple", seed: int | None = None) -> dict:
   from openpilot.tools.sim.bridge.common import QueueMessageType
   from openpilot.tools.whiskers.simple_world import Road, SimpleBridge
-  scenario = SCENARIOS[name]
+  from openpilot.whiskers import new_defaults
+  scenario = dict(SCENARIOS[name])
+  stops = scenario.pop("stops", None)
   params = Params()
+  new_defaults.follow(params)  # or manager does it when it starts, over what is chosen here: --strong-braking could not be left out
   for param in LANE_CHANGE_PARAMS.get(name, []):
     params.put_bool(param, True, block=True)
   params.put_bool("WhiskersStrongBraking", strong_braking, block=True)
@@ -126,7 +159,14 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     os.environ["WHISKERS_ASK_AFTER"] = "8"
   if "map_info" in scenario:
     params.put_bool("WhiskersMapCurves", "curves" in scenario["map_info"], block=True)
+    params.put_bool("WhiskersCurveSpeed", "curves" not in scenario["map_info"], block=True)  # or it slows down first, and the map has nothing to do
     os.environ["BLOCK"] += ",mapinfod"  # simple_world.py speaks for it
+  params.put_bool("WhiskersFullStop", name != "map_stop_off", block=True)
+  if stops is not None:
+    remember_road(Road(scenario["road"]), scenario["road"], stops)
+    for param in ("WhiskersRoadMemory", "WhiskersLearnedCurves", "WhiskersLearnedStops", "WhiskersLearnedMargin"):
+      params.put_bool(param, True, block=True)
+    params.put_bool("WhiskersCurveSpeed", False, block=True)  # as above
   params.put_bool("WhiskersRadarOnCameraSide", radar == "camera", block=True)
   for setting in settings:
     put_setting(params, setting)
@@ -147,6 +187,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   sm = messaging.SubMaster(SERVICES)
   before, during, dm_levels, model_ms = Counter(), Counter(), Counter(), []
   model_t: list[float] = []
+  noticing: list[list] = []  # frame by frame, from when any sensor has a car ahead
   alerts: list[tuple[float, str]] = []
   chimes: list[float] = []  # of the tight turn warning
   sound = ""
@@ -158,7 +199,11 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   brakes_for: Counter = Counter()  # what the planner braked for
   test_steps: list[tuple[float, str]] = []  # of the one-stop brake test: (seconds, step)
   test_braked, model_warned = 0.0, 0
+  kept_right: list[float] = []  # m/s^2
   map_curve: dict = {"frames": 0, "hardest": 0.0, "why": []}
+  known: dict = {"curve_frames": 0, "stop_frames": 0, "hardest": 0.0, "why": [], "stopped_before_line_m": None, "on_a_known_road": 0.0}
+  known_frames = memory_frames = 0
+  approach: Counter = Counter()  # frames that approach.py slowed down for each reason, and that it held the car
   begin = time.monotonic()
   try:
     while process.is_alive():
@@ -171,16 +216,38 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
       if sm.updated['modelV2'] and engaged_at is not None:
         model_ms.append(sm['modelV2'].modelExecutionTime * 1e3)
         model_t.append(sm.logMonoTime['modelV2'] * 1e-9)
+        if len(noticing) < NOTICING_FRAMES and len(sm['modelV2'].leadsV3):
+          seen, lead = sm['modelV2'].leadsV3[0], sm['radarState'].leadOne
+          ahead = [p.dRel for p in sm['radarTracks'].points if abs(p.yRel) < 1.5]
+          if noticing or ahead or seen.prob > 0.1 or lead.present:
+            noticing.append([round(model_t[-1] - model_t[0], 2), round(min(ahead), 1) if ahead else None, round(seen.prob, 2), round(seen.x[0], 1),
+                             round(seen.v[0], 1), round(lead.modelProb, 2) if lead.present else None, round(lead.vLead, 1) if lead.present else None,
+                             round(sm['longitudinalPlan'].aTarget, 1)])
       if sm.updated['longitudinalPlan'] and engaged_at is not None and sm['longitudinalPlan'].aTarget < -0.5 and sm['carState'].vEgo > 0.5:
         plan = sm['longitudinalPlan']
         brakes_for["hard braking" if plan.aTarget < ACCEL_MIN - 1e-3 else str(plan.longitudinalPlanSource)] += 1
       if sm.updated['whiskersSpeedPlan'] and engaged_at is not None:
         plan = sm['whiskersSpeedPlan']
+        approach.update([str(plan.approach.reason)] * (plan.approach.reason not in ("", "nothing")) + ["held"] * plan.approach.holding)
         if plan.slowedBy == 'mapCurve':
           map_curve["frames"] += 1
           map_curve["hardest"] = round(min(map_curve["hardest"], plan.accel), 2)
         if plan.mapCurve.why and plan.mapCurve.why not in map_curve["why"]:
           map_curve["why"].append(str(plan.mapCurve.why))
+        for field, wish in (("curve", plan.learnedCurve), ("stop", plan.learnedStop)):
+          if plan.slowedBy == ("learnedCurve" if field == "curve" else "learnedStop"):
+            known[f"{field}_frames"] += 1
+            known["hardest"] = round(min(known["hardest"], plan.accel), 2)
+          if wish.why and wish.why not in known["why"]:
+            known["why"].append(str(wish.why))
+        if plan.learnedStop.active and sm['carState'].vEgo < 0.1 and known["stopped_before_line_m"] is None:
+          known["stopped_before_line_m"] = round(plan.learnedStop.distance, 1)
+      if sm.updated['whiskersRoadMemory'] and engaged_at is not None:
+        memory_frames += 1
+        known_frames += sm.valid['whiskersRoadMemory']
+        known["on_a_known_road"] = round(known_frames / memory_frames, 2)
+      if sm.updated['whiskersKeepRight'] and engaged_at is not None:
+        kept_right.append(sm['whiskersKeepRight'].accel)
       if sm.updated['managerState']:
         if name in BRAKE_TESTS and not manager_up:  # the manager clears it when it starts
           params.put_bool(BRAKE_TESTS[name], True, block=True)
@@ -242,6 +309,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   return {
     "scenario": name, "engaged_after_s": round(engaged_at, 1) if engaged_at else None, "engaged_share": round(engaged_frames / frames, 3) if frames else 0.0,
     "drive": ended, "lead_seen_share": round(lead_frames / frames, 2) if frames else 0.0, "first_lead": first_lead,
+    "noticing: s, radar m, model sure, m, m/s, lead sure, m/s, asks m/s^2": [" ".join(map(str, row)) for row in noticing],
     "radar_points": points, "lead_by_radar_share": round(radar_lead_frames / lead_frames, 2) if lead_frames else None,
     "model_ms_median": round(float(np.median(model_ms)), 1) if model_ms else None, "model_hz": round(len(model_ms) / max(frames / 100, 1e-6), 1),
     # the longest the car drove on an old plan, and how much of the time it did for over 0.15 s: what a busy PC does to a run
@@ -249,7 +317,10 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     "model_late_share": round(float(sum(g for g in np.diff(model_t) if g > 0.15) / max(model_t[-1] - model_t[0], 1e-6)), 3) if len(model_t) > 1 else None,
     "dm_messages_by_alert_level": dict(dm_levels), "events_before_engaging": dict(before.most_common(8)), "events_while_driving": dict(during.most_common(6)),
     "braked_for": dict(brakes_for.most_common()),
-    "map_curve": map_curve, "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "tight_turn_chimes": chimes,
+    "approach_s": {reason: round(n * DT_MDL, 1) for reason, n in approach.most_common()},
+    "keep_right": {"messages": len(kept_right), "steers_s": round(float(np.sum(np.abs(kept_right) > 0.02)) * DT_MDL, 1),
+                   "most": round(float(np.max(np.abs(kept_right))), 2)} if kept_right else None,
+    "map_curve": map_curve, "known_road": known, "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "tight_turn_chimes": chimes,
     "tight_turn_shown": [(at, alerts[i + 1][0] if i + 1 < len(alerts) else None) for i, (at, text) in enumerate(alerts) if text == "You Steer"],
     "processes_down": down,
     "speed_end": round(speed_end, 2), "stop_began_s": stop_began, "hardest_after_stop_began": round(hardest, 2),
@@ -279,7 +350,8 @@ def both_ways(log: Path) -> list[int]:
 
 def main() -> int:
   p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-  p.add_argument("scenario", help=f"one of {', '.join(SCENARIOS)}, with +Param=value for each setting to choose")
+  p.add_argument("scenario", help=f"one of {', '.join(SCENARIOS)}, with +Param=value for each setting to choose, and +radar=gateway or " +
+                                  "+radar-points=on for these options")
   p.add_argument("--set", dest="settings", action="append", default=[], metavar="Param=value", help="choose a setting for the drive")
   p.add_argument("--startup", type=float, default=120)
   p.add_argument("--log", type=lambda path: Path(path).resolve(), default=Path("/tmp/whiskers_sim.log"))  # manager runs in another folder
@@ -296,6 +368,9 @@ def main() -> int:
   name, *chosen = args.scenario.split("+")
   if name not in SCENARIOS or not all("=" in c for c in [*chosen, *args.settings]):
     p.error(f"unknown scenario or setting in {args.scenario!r}")
+  for option in [c for c in chosen if c.startswith("radar")]:  # whiskers-ci only gives a scenario's name
+    chosen.remove(option)
+    p.parse_args([args.scenario, f"--{option}"], namespace=args)
   if args.rate < 1.0 and "SLOW_CLOCK_RATE" not in os.environ:
     slow_down(args.rate)
   points = args.radar_points or ("both" if name in EMERGENCIES and not args.honda else "off")
@@ -312,15 +387,27 @@ def main() -> int:
     steps = [step for _, step in result["one_stop"]["steps"]] if result["one_stop"] else []
     braked = (braked and steps == ["speedUp", "hold", "brake", "done", "finished", "off"] and end["speed_min"] == 0.0 and end["speed_end"] > 5.0 and
               panda["blocked_by_gas"] < 6)
+  if name == "known_road":
+    found = result["known_road"]
+    braked = (found["curve_frames"] > 20 and found["stop_frames"] > 20 and found["hardest"] >= -2.3 and found["on_a_known_road"] > 0.8 and
+              end.get("speed_min") == 0.0 and found["stopped_before_line_m"] is not None and found["stopped_before_line_m"] < 4.0)
   shown = result["tight_turn_shown"]  # in two parts if a more urgent alert came in between
   told = len(result["tight_turn_chimes"]) == 1 and shown[-1][1] is not None if name == "tight_turn" else not shown
   answered = name != "nobody" or (result["stop_began_s"] is not None and result["speed_end"] < 0.3 and
                                            -2.5 < result["hardest_after_stop_began"] < -0.5 and result["alerts"][-1][1].startswith("Stopped"))
   stop_warnings = [text for _, text in result["alerts"]].count("Stop Sign Ahead")
-  told = told and stop_warnings == (name == "map_stop")
+  told = told and stop_warnings == (name == "map_stop_off")
+  if name == "narrow":
+    told = told and (end.get("line_gap_min_m") or 0.0) > 0.2
+  if name == "unmarked" and "WhiskersKeepRight=0" not in (*chosen, *args.settings):
+    room = end.get("road_edge_m") or {"least": 0.0, "last_10_s": 9.0}
+    told = told and room["least"] > 0.4 and room["last_10_s"] < 1.6 and (result["keep_right"] or {}).get("steers_s", 0.0) > 3.0
   if name == "map_curve":
     braked = result["map_curve"]["frames"] > 20 and result["map_curve"]["hardest"] >= -1.6 and end.get("speed_min", 99.) < 21.
-  ok = (braked and told and answered and
+  if name == "map_stop":
+    braked = result["speed_end"] < 0.3 and 285 < end.get("distance_m", 0.0) <= 301 and bool(result["approach_s"].get("held"))
+  held_right = name in HOLDS or not result["approach_s"].get("held")
+  ok = (braked and told and answered and held_right and
         result["engaged_after_s"] is not None and result["engaged_share"] > 0.95 and set(result["dm_messages_by_alert_level"]) == {"none"} and
         end.get("reason") in (("timeout", "collision") if name in EMERGENCIES else ("timeout",)) and
         abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0 and not panda.get("blocked") and not panda.get("relay_malfunction"))

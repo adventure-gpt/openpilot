@@ -5,13 +5,18 @@ python -m openpilot.tools.whiskers.pipeline update              new drives: sign
 ... drives | events [KIND] | query "select ..." [--places] [--csv | --json]
 ... habits [--driver NAME] [--places] | next                    the drives that come back, and where one probably goes now
 ... place NAME NUMBER | label DRIVE NAME | style NAME            names for places and drivers. Said by people, never guessed
+... private NAME [--no]                                          this driver's drives stay here, and out of lists that aren't about them
 ... device FILE                                                  what was learned, for the 3X's usual routes
-... archive init FOLDER | run | prune [--really]
+... twin | twin routes [--driver NAME] [--json] | twin check     every road as it was really driven: stops, curves, speeds, rough spots. twin.py
+... twin page [FILE] | twin device FILE [--unlabeled]            the same as a page, and for the 3X
+... archive init FOLDER | run | copies | prune [--really]
+... archive start-with-windows | not-with-windows | status | serve    shows the archive to WhiskersCloud's Archive page: archive_service.py
 ... dashboard [FILE]                                             one local page about all of this
 ... backlog | compare SETTING KIND [--least N]
 ... gate [CHECK...] | guard | task new|run|show ...
+... dream ...                                                    scores every drive, opens tickets, tries fixes on the recordings. `dream -h`
 ... ops | ops password | public-on | public-off | status          all agents on one page, here and on a phone: ops/public.py
-... ops start-with-windows | not-with-windows                    keeps the page running while somebody is signed in to Windows
+... ops start-with-windows | not-with-windows                    keeps the page running while somebody is signed in to Windows: ops/keeper.py
 ... install | uninstall                                          update every 30 minutes (Windows)
 """
 
@@ -31,8 +36,9 @@ if __package__ in (None, ""):
 from openpilot.tools.whiskers.pipeline import hosts
 
 TASK = "WhiskersPilot pipeline"
+SERVICE = ("start-with-windows", "not-with-windows", "status", "serve")  # of the archive
 PAGE = ("run", "password", "public-on", "public-off", "status", "sign-out", "start-with-windows", "not-with-windows")
-NEEDS_NUMPY = {"update", "habits", "next", "device", "style", "place", "dashboard", "spots", "backlog", "ops"}
+NEEDS_NUMPY = {"update", "habits", "next", "device", "style", "place", "dashboard", "spots", "backlog", "ops", "dream", "twin"}
 
 
 def with_numpy() -> int | None:
@@ -72,10 +78,14 @@ def with_numpy() -> int | None:
 
 
 def update(db, use_3x: bool) -> None:
-  from openpilot.tools.whiskers.pipeline import archive, collect, facts, gate, habits
+  from openpilot.tools.whiskers.pipeline import archive, collect, facts, gate, habits, twin
 
   collect.collect(use_3x=use_3x, jobs=2)
   print(f"{facts.update(db, collect.SIGNALS)} drives looked at, {habits.learn(db, collect.SIGNALS)} new trips")
+  try:
+    print(f"{twin.learn(collect.SIGNALS)} new drives in the memory of roads")
+  except Exception as e:  # the archive doesn't have to wait for it
+    print(f"the memory of roads: {type(e).__name__}")
   try:
     archive.root()
     if gate.gaming():
@@ -107,34 +117,40 @@ with open(r"{hosts.HOME / 'update.log'}", "w", encoding="utf-8") as log:
   ).returncode
 
 
-def keep_running(on: bool) -> int:
-  """The agents page: when somebody signs in to Windows, and again within five minutes if it ended. Without an administrator's rights."""
-  if sys.platform != "win32":
-    raise SystemExit("only on Windows")
-  name = "WhiskersPilot agents page"
-  if not on:
-    return subprocess.run(["schtasks", "/delete", "/tn", name, "/f"]).returncode
-  runner, python = hosts.HOME / "agents-page.pyw", Path(sys.base_prefix)
-  runner.parent.mkdir(parents=True, exist_ok=True)
-  runner.write_text(
-    f"""import os, socket, subprocess, sys
-with socket.socket() as s:
-  if s.connect_ex(("127.0.0.1", 8377)) == 0:
-    sys.exit()  # it runs already
-with open(r"{hosts.HOME / 'agents-page.log'}", "a", encoding="utf-8") as log:
-  sys.exit(subprocess.run([r"{python / 'python.exe'}", "-W", "ignore", "-m", "openpilot.tools.whiskers.pipeline", "ops"], cwd=r"{hosts.REPO}",
-                          env=os.environ | {{"PYTHONPATH": r"{hosts.REPO}", "PYTHONUTF8": "1"}}, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                          creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS).returncode)
-""",
-    encoding="utf-8",
-  )
-  script = f"""$ErrorActionPreference = 'Stop'
-$a = New-ScheduledTaskAction -Execute '{python / "pythonw.exe"}' -Argument '"{runner}"'
-$t = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
-$s = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
-Register-ScheduledTask -TaskName '{name}' -Action $a -Trigger $t -Settings $s -Force | Out-Null
-Start-ScheduledTask -TaskName '{name}'"""
-  return subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script]).returncode
+def twin_command(db, args) -> int:
+  from openpilot.tools.whiskers.pipeline import collect, twin
+
+  target = args.file.resolve() if args.file else None
+  if target is not None and hosts.REPO in target.parents:
+    print("not into the repository: it says where the car goes")
+    return 1
+  if args.action == "learn":
+    print(f"{twin.learn(collect.SIGNALS, args.everything)} new drives")
+  elif args.action == "check":
+    print(json.dumps({"each_drive_from_the_others": twin.check(collect.SIGNALS), "a_made_up_commute": twin.commute(collect.SIGNALS)}, indent=1))
+  elif args.action == "device":
+    if target is None:
+      print("twin device FILE")
+      return 1
+    memory, about = twin.for_device(db, twin.read(), args.unlabeled)
+    print(json.dumps(about | {"bytes": memory.save(target)}))
+    if about["without_a_label"] and not args.unlabeled:
+      print("Drives without a label are left out: they could be anybody's. `pipeline label DRIVE NAME`, or --unlabeled")
+  else:
+    memory = twin.visible(db, twin.read(), args.driver)
+    if args.action == "show":
+      print("\n".join(twin.summary(memory)))
+      return 0
+    found = twin.routes(db, memory, args.driver)
+    if args.action == "routes":
+      print(json.dumps(found, indent=1) if args.json else "\n".join(twin.lines(found)) or "no ways yet")
+    else:
+      from openpilot.tools.whiskers.pipeline import twin_page
+
+      target = target or hosts.HOME / "roads.html"
+      target.write_text(twin_page.page(found, twin.summary(memory)), encoding="utf-8")
+      print(target)
+  return 0
 
 
 def main() -> int:
@@ -160,8 +176,12 @@ def main() -> int:
   add("place", "name", ("number".split(), {"type": int}))
   add("label", "drive", "driver", note="")
   add("style", "driver")
+  add("private", (["driver"], {"nargs": "?"}), no=False)
+  add("twin", (["action"], {"nargs": "?", "default": "show", "choices": ["show", "learn", "routes", "check", "page", "device"]}),
+      (["file"], {"nargs": "?", "type": Path}), driver=None, json=False, unlabeled=False, everything=False)
   add("device", "file")
-  add("archive", (["action"], {"choices": ["init", "run", "prune"]}), (["folder"], {"nargs": "?", "type": Path}), small=False, really=False, free_gb=200)
+  add("archive", (["action"], {"choices": ["init", "run", "copies", "prune", *SERVICE]}), (["folder"], {"nargs": "?", "type": Path}), small=False, really=False,
+      free_gb=200, minutes=0.0)
   add("backlog", json=False)
   add("spots")
   add("dashboard", (["file"], {"nargs": "?", "type": Path, "default": hosts.HOME / "dashboard.html"}))
@@ -176,6 +196,7 @@ def main() -> int:
   )
   add("install")
   add("uninstall")
+  add("dream", (["what"], {"nargs": argparse.REMAINDER}))
   add(
     "task",
     (["action"], {"choices": ["new", "run", "show"]}),
@@ -185,10 +206,15 @@ def main() -> int:
     evidence="",
     budget=10.0,
   )
-  args = p.parse_args()
+  # what comes after "dream" is its own, also -h
+  args = argparse.Namespace(command="dream", what=sys.argv[2:]) if sys.argv[1:2] == ["dream"] else p.parse_args()
 
   if args.command in NEEDS_NUMPY and (code := with_numpy()) is not None:
     return code
+  if args.command == "dream":
+    from openpilot.tools.whiskers.pipeline.dream import commands
+
+    return commands.main(args.what)
   from openpilot.tools.whiskers.pipeline import agents, archive, gate, improve, store
 
   form = "csv" if getattr(args, "csv", False) else "json" if getattr(args, "json", False) else "text"
@@ -196,14 +222,17 @@ def main() -> int:
     case "gate":
       return 0 if gate.run(only=args.check or None)["ready"] else 1
     case "ops":
-      from openpilot.tools.whiskers.pipeline.ops import public, server
+      from openpilot.tools.whiskers.pipeline.ops import keeper, public, server
 
       if args.action.endswith("-with-windows"):
-        return keep_running(args.action.startswith("start"))
+        return keeper.install() if args.action.startswith("start") else keeper.uninstall()
       if args.action != "run":
-        return public.command(args.action, args.from_cloud)
-      server.serve(args.port)
-      return 0
+        code = public.command(args.action, args.from_cloud)
+        return keeper.report() if args.action == "status" else code
+      if args.port != server.PORT:  # to try something, next to the one that runs: only the computer's own page
+        server.serve(args.port)
+        return 0
+      return keeper.run()
     case "guard":
       problems = gate.guard()
       print("\n".join(problems) or "nothing private")
@@ -222,6 +251,11 @@ def main() -> int:
         print(e)
         return 1
       return 0
+    case "archive" if args.action in SERVICE:
+      from openpilot.tools.whiskers.pipeline import archive_service
+
+      return {"start-with-windows": archive_service.install, "not-with-windows": archive_service.uninstall,
+              "status": archive_service.status, "serve": archive_service.serve}[args.action]()  # fmt: skip
   db = store.connect()
   match args.command:
     case "update":
@@ -278,6 +312,16 @@ def main() -> int:
       from openpilot.tools.whiskers.pipeline import habits
 
       print(json.dumps(habits.style(db, args.driver.strip().lower()), indent=1))
+    case "private":
+      from openpilot.tools.whiskers.pipeline import habits
+
+      if args.driver:
+        name = args.driver.strip().lower()
+        with db:
+          db.execute("delete from private where driver=?" if args.no else "insert or ignore into private values(?)", (name,))
+      print(", ".join(sorted(habits.private(db))) or "nobody")
+    case "twin":
+      return twin_command(db, args)
     case "device":
       from openpilot.tools.whiskers.pipeline import habits
 
@@ -291,7 +335,9 @@ def main() -> int:
         if args.action == "init":
           archive.init(args.folder or p.error("archive init FOLDER"), args.small)
         elif args.action == "run":
-          print(json.dumps(archive.run(), indent=1))
+          print(json.dumps(archive.run(minutes=args.minutes), indent=1))
+        elif args.action == "copies":
+          print(json.dumps(archive.copies(args.minutes, gate.gaming), indent=1))
         else:
           chosen = archive.prune(db, args.free_gb * archive.GB, args.really)
           print(f"{len(chosen)} files {'removed' if args.really else 'would go. Add --really'}")

@@ -1,4 +1,4 @@
-"""Decode road polylines from Protomaps MVT tiles without a protobuf runtime."""
+"""Decode road polylines from Protomaps MVT tiles without a protobuf runtime. WhiskersPilot: from Mapbox Streets v8 tiles too."""
 from dataclasses import dataclass
 
 import numpy as np
@@ -14,6 +14,14 @@ class Road:
   tunnel: bool
   bridge: bool
   oneway: bool = False  # WhiskersPilot: driven from the first point to the last only
+
+
+# WhiskersPilot: Mapbox's road classes as Protomaps' (kind, kind_detail), where it has other names or more than one. Every other class that is no
+# road for cars, such as paths, ferries and railways, is left out, as it is from Protomaps' roads by kind.
+MAPBOX_ROADS = {'motorway': 'highway', 'motorway_link': 'highway', 'trunk': 'major_road', 'trunk_link': 'major_road', 'primary': 'major_road',
+                'primary_link': 'major_road', 'secondary': 'major_road', 'secondary_link': 'major_road', 'tertiary': 'major_road',
+                'tertiary_link': 'major_road', 'street': 'minor_road', 'street_limited': 'minor_road', 'service': 'minor_road', 'track': 'other'}
+MAPBOX_DETAIL = {'street': 'residential', 'street_limited': 'residential'}
 
 
 def fields(data: bytes):
@@ -97,8 +105,9 @@ def decode_roads(data: bytes) -> list[Road]:
       continue
     layer_fields = list(fields(layer))
     name = next((v.decode('utf-8') for n, w, v in layer_fields if n == 1 and w == 2), '')
-    if name != 'roads':
+    if name not in ('roads', 'road'):
       continue
+    mapbox = name == 'road'
     version = next((v for n, w, v in layer_fields if n == 15 and w == 0), 1)
     extent = next((v for n, w, v in layer_fields if n == 5 and w == 0), 4096)
     if version not in (1, 2) or extent <= 0:
@@ -127,6 +136,12 @@ def decode_roads(data: bytes) -> list[Road]:
         if tags[i] >= len(keys) or tags[i + 1] >= len(values):
           raise ValueError("MVT tag index out of bounds")
         properties[keys[tags[i]]] = values[tags[i + 1]]
+      if mapbox:
+        road_class, structure = str(properties.get('class') or ''), properties.get('structure')
+        if road_class in MAPBOX_ROADS:
+          roads.extend(Road(points / extent, MAPBOX_ROADS[road_class], MAPBOX_DETAIL.get(road_class, road_class), structure == 'tunnel',
+                            structure == 'bridge', properties.get('oneway') == 'true') for points in decode_lines(geometry))
+        continue
       kind = properties.get('kind', '')
       if kind in ('highway', 'major_road', 'minor_road', 'other'):
         roads.extend(Road(points / extent, kind, properties.get('kind_detail', ''), properties.get('is_tunnel') is True,

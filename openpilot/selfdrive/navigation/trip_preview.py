@@ -11,7 +11,7 @@ import numpy as np
 
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
-from openpilot.selfdrive.navigation import destinations, usual_routes
+from openpilot.selfdrive.navigation import bypass, destinations, usual_routes
 from openpilot.selfdrive.navigation.providers import RouteRequest, RoutingError, make_providers, mapbox_token, param_str
 from openpilot.selfdrive.navigation.route import cumulative_distance
 from openpilot.selfdrive.navigation.tight_turns import CarShape, angle_limit, find_turns
@@ -101,6 +101,8 @@ def ways(params: Params, request: RouteRequest) -> list[tuple[str, list[dict], l
       cloudlog.error(f"trip preview: {provider.name} failed ({type(e).__name__})")
       errors.append(f"{provider.name}: unexpected error")
       continue
+    if features.on(params, "WhiskersBypassLanes"):  # as navd does
+      routes[0] = bypass.improve(provider, request, routes[0])
     plain = usual_routes.path_of(routes[0])
     found: list[tuple[str, list[dict], list | None]] = [("Fastest", routes[0], None)]
     if features.on(params, "WhiskersUsualRoutes"):

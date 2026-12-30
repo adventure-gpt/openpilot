@@ -21,20 +21,28 @@ From the WhiskersPilot environment (`source .venv/bin/activate`):
 | Upstream regression | `python openpilot/selfdrive/test/process_replay/test_processes.py` | Every control process on 16 recorded cars, including a Sonata, against upstream's own output |
 | Stopped and slow cars | `python openpilot/tools/whiskers/lead_scenarios.py` | Whether the planner avoids everything that braking can avoid, with the usual limit and with Stronger Emergency Braking, and with and without the radar's object reports |
 | Stopped-car scorecard | `lead_scenarios.py --scorecard --compare` | The same 32 tests at Euro NCAP and IIHS speeds every time, and what changed since the committed `scorecard.json`. After a wanted change, add `--save-reference`. See [RADAR.md](RADAR.md) |
+| Stops, curves and cars ahead | `approach_check.py <a drive's rlog files>` | What the rule of [APPROACH.md](APPROACH.md) asks for on a recorded drive, false alarms, and stops it didn't see |
 | panda's safety code | `bash opendbc_repo/opendbc/safety/tests/test.sh` | Every car's limits, with 100% of the lines and branches covered. Run it after any change in `opendbc_repo` |
 | Navigation, end to end | `python openpilot/tools/whiskers/nav_sim.py ...` | A trip through the real navd, mapsd and screen |
 | Model switching | `python openpilot/tools/whiskers/switch_check.py` | Switches only while disengaged |
 | Whole stack, closed loop | `. $WHISKERS_LAB/gpu.env; python openpilot/tools/whiskers/sim_drive.py curves` | All processes together; engages and stays engaged. A result only counts near `model_hz` 20 and `model_late_share` 0: a busy PC (a game, say) starves the model of pictures and the car leaves its lane. Then add `--rate 0.25`: slow motion, every clock in every process alike |
+| Any situation, closed loop | `python -m openpilot.tools.whiskers.worldsim suite` | What the driving model, planner and steering of this checkout do with stopped cars, cut-ins, braking leads, signs, curves and lane changes, on generated roads or on your own recorded drives with things added. Verdicts, films and numbers, and a comparison of two branches. Doesn't need real time or a graphics card. See [WORLD-SIM.md](WORLD-SIM.md) |
 | Lane changes, closed loop | `sim_drive.py signal`, `signal_two_way`, `signal_off`, `route` | The car changes lanes on a signal alone and for the route, and not on a two-way road or with the settings off |
+| A narrow lane, closed loop | `sim_drive.py narrow`, and `narrow+WhiskersLaneGuard=0` to compare | Stay Between the Lines keeps the car more than 20 cm from the lines. Without it the driving model cuts the curve closer, and the run fails |
+| A road without lines, closed loop | `sim_drive.py unmarked`, and `unmarked+WhiskersKeepRight=0` to compare | Keep Right Without Lines never brings the car within 40 cm of the right edge. The model alone comes to 55 cm there |
+| Lanes and roads without lines, on recorded drives | `python -m openpilot.tools.whiskers.lab.lane_replay run OUT.npz <drive> --minutes 1`, then `score OUT.npz` | The real driving model steers a car through the recorded video, with a setting on and off: crossings, distances, where in the road it is without lines |
 | Emergencies, closed loop | `sim_drive.py revealed`, `panic`, each with `--strong-braking` or `--radar gateway` | Each runs twice, with the radar's object reports off and on (`--radar-points off`, `on` or `both`; every other scenario has them off unless told). How hard the Sonata hits a stopped car it sees late, and how WhiskersPilot behaves while the car's own emergency braking acts |
 | One-stop brake test | `sim_drive.py one_stop` | That it goes through its steps once, brakes at 6 m/s² and hands back, with panda's safety code in between |
 | Install | `openpilot/tools/whiskers/install_rehearsal.sh /tmp/rehearsal` | The device's own install steps against GitHub, then a clean build |
 
 `sim_drive.py` drives a simulated Sonata: real Hyundai CAN messages, with panda's real safety code between WhiskersPilot and the car. A run
-fails if panda blocks anything or sees two senders. `--honda` is upstream's simulated Civic, without panda.
+fails if panda blocks anything or sees two senders, or if the car waits for the gas after a stop behind another car. `approach_s` is how long
+[APPROACH.md](APPROACH.md)'s rule slowed it down for each reason. `--honda` is upstream's simulated Civic, without panda.
 
-In process replay the startup alert's text and driver monitoring are the only expected differences; `replay_check.py` fails on any other. Run it with `WHISKERS_DM=1` to include
-dmonitoringd, whose upstream logic is unchanged when DM is turned back on.
+Process replay runs twice. With the settings off that change the driving (`replay_upstream.py`), the startup alert's text and driver monitoring are the
+only expected differences from upstream, and `replay_check.py` fails on any other. With the settings as they come, `replay_check.py --settings` lists
+what they change on which of the 16 recorded cars, for you to read. A replay is open loop: the car doesn't answer, so a small wish for the steering can
+show as a large torque. Run it with `WHISKERS_DM=1` to include dmonitoringd, whose upstream logic is unchanged when DM is turned back on.
 
 ## Does the model follow routes?
 
@@ -102,7 +110,8 @@ python -m openpilot.tools.whiskers.lab.worldmodel_check
 comma's public world model (`commaai/worldmodel-4B`) predicts what the cameras would see next, given how the car moves. That is
 the simulator the step above needs. It runs on the RTX 5070 Ti in 4.3 GB, 7 to 10 times slower than real time, and what it
 predicts follows the real recording closely when given the car's real motion. The first run spends several minutes tuning
-itself to the GPU.
+itself to the GPU. On an RTX 4070 Laptop with 8 GB it takes 5.5 GB and 6.4 s per picture, 32 times slower than real time.
+[WhiskersSim](WORLD-SIM.md) can drive in it.
 
 What is missing is the training loop around it. The world model works at 5 pictures a second and the car's model needs 20, so
 the two have to be bridged, and the route map has to follow the simulated car. The `rl/` folder of
@@ -169,6 +178,9 @@ RT-DETRv2 (Apache-2.0, not the AGPL detectors) over the road video. For every ap
 car did, and what the driving model planned (its `modelV2` in the log), ending in a verdict such as "ignored by the model". `signs.json` next to
 the drive. Distances come from the size in the picture and are rough; whether a light is red is guessed from the lit lamp's color. Sideways and
 far-off signs are left out, so a missing one isn't proof.
+
+The small network that looks for signs and lights in the car has its own labels, training and judgment in `lab/signs`:
+[ROAD-SIGNS.md](ROAD-SIGNS.md#new-drives-make-it-better).
 
 ### Every take-over as a test (idea 36)
 

@@ -139,6 +139,7 @@ function render() {
     $('state').textContent = `To ${label(destination)}`;
     $('title').textContent = `${distance(Math.max(0, instruction.distance))}: ${instruction.text || instruction.type}`;
     $('detail').textContent = `${Math.max(1, Math.round(instruction.timeRemaining / 60))} min, ${distance(instruction.distanceRemaining)}, arrive ${eta}. ` +
+      (instruction.delay >= 180 ? `Traffic: ${Math.round(instruction.delay / 60)} min longer than usual. ` : '') +
       (!(model && model.routeConditioned) ? 'Map and directions only.' : model.steering ? 'WhiskersPilot is following the route.' : 'Ready to follow the route.');
   } else {
     $('state').textContent = 'Destination set'; $('title').textContent = label(destination);

@@ -21,9 +21,11 @@ HOUSES = [("1200", "North Main Street", "Springfield", "IL", "62701", 39.80, -89
 def make(folder: Path) -> None:
   build = builder.Builder()
   build.add(("way", [1, 2], [(-89.66, 39.79), (-89.53, 39.85)], {"highway": "residential"}))
+  build.add(("way", [3, 4], [(-89.70, 39.70), (-89.70, 39.71)], {"highway": "residential", "name": "Larkspur Lane"}))  # no house on it
+  build.add(("way", [5, 6], [(-89.655, 39.80), (-89.655, 39.801)], {"highway": "residential", "name": "Aster Way"}))  # in Springfield
   for number, street, city, state, postcode, lat, lon in HOUSES:
-    build.addresses.append((lat, lon, {"addr:housenumber": number, "addr:street": street, "addr:city": city, "addr:state": state,
-                                       "addr:postcode": postcode}))
+    build.add_address(lat, lon, {"addr:housenumber": number, "addr:street": street, "addr:city": city, "addr:state": state,
+                                 "addr:postcode": postcode})
   build.write(folder / ("town" + md.SUFFIX))
 
 
@@ -67,6 +69,23 @@ class TestSpelling(SearchTestCase):
     for query in ("coffee", "1200 Nothing Road", "", "12", "street"):
       assert self.find(query) == [] or query == "street", query
 
+  def test_a_road_without_houses(self):
+    near = (39.72, -89.70)
+    for query in ("3 Larkspur Lane", "3 larkspur ln, springfield il"):
+      assert self.find(query, near) == []
+      road, = offline_search.roads_near(query, near, self.folder)
+      assert road.name == "Larkspur Lane" and road.note.startswith("the map has the road, but no number 3")
+      assert ("which town" in road.note) is ("springfield" in query) and abs(road.latitude - 39.705) < 0.006
+    for query, where in (("3 Larkspur Lane", (41.0, -89.70)), ("3 Lark Lane", near), ("3 Lane", near), ("3", near)):
+      assert offline_search.roads_near(query, where, self.folder) == [], query
+
+  def test_the_town_of_a_road_without_houses(self):
+    near = (39.83, -89.60)  # between the two towns
+    for query in ("9 aster way", "9 Aster Way, Springfield, IL", "9 aster way springfeild"):
+      road, = offline_search.roads_near(query, near, self.folder)
+      assert (road.name, road.details) == ("Aster Way", "Springfield, IL"), query
+    assert offline_search.roads_near("9 Aster Way, Riverton, IL", near, self.folder) == [], "that is another town's"
+
   def test_bad_files(self):
     (self.folder / ("broken" + md.SUFFIX)).write_bytes(b"not a database")
     assert self.find("7 fifth avenue")[0].name == "7 Fifth Avenue"
@@ -95,6 +114,15 @@ class TestWithTheOnlineSearch(SearchTestCase):
 
   def test_nothing_online(self):
     assert self.search(lambda url, params: {'features': []})[0].name == "1200 North Main Street"
+
+  def test_a_road_whose_houses_nobody_knows(self):
+    """The operator's own address, 2026-12-29: the road is on the map, none of its houses is"""
+    elsewhere = {'features': [{'geometry': {'coordinates': [-71.0, 42.0]}, 'properties': {
+      'countrycode': 'US', 'housenumber': '3', 'street': 'Larkspur Road', 'city': 'Boston', 'state': 'Massachusetts'}}]}
+    for online in (self.offline, lambda url, params: {'features': []}, lambda url, params: elsewhere):
+      with patch.object(geocode, "_get", side_effect=online):
+        first = geocode.search("3 Larkspur Lane, Springfield, IL", (39.72, -89.70), self.params)[0]
+      assert first.name == "Larkspur Lane" and "no number 3" in first.note and first.distance < 3000
 
   def test_online_comes_first(self):
     found = {'features': [{'geometry': {'coordinates': [-89.0, 39.0]}, 'properties': {
