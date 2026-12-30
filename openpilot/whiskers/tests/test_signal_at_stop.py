@@ -1,4 +1,4 @@
-"""A turn signal in front of a stop sign or a light is for the turn. With real messages and upstream's state machine."""
+"""Whether a turn signal is for a turn or a lane change. With real messages and upstream's state machine."""
 from openpilot.cereal import log, messaging
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
@@ -7,6 +7,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.whiskers.route_turn import NoSignal
 from openpilot.whiskers.signal_at_stop import PARAM, SignalAtStop
+from openpilot.whiskers.tests.test_lane_change import model
 
 PENDING, CHANGING = log.LaneChangeState.preLaneChange, log.LaneChangeState.laneChangeStarting
 
@@ -18,10 +19,19 @@ class FakeSM(dict):
 
 
 class TestSignalAtStop(OpenpilotTestCase):
-  def drive(self, kind="stopSign", mph=30.0, signal=80.0, a=0.0, faces=True, on=True, until=-60.0, nudge=None, route=False, planned=None, plans=True):
+  def drive(self, kind="stopSign", mph=40.0, signal=80.0, a=0.0, faces=True, on=True, until=-60.0, nudge=None, route=False,
+            planned=None, plans=True, slows_to=None, one_way=False, lanes=True):
     """Lane change states on the way past a stop, with the signal on from `signal` m before it."""
     Params().put_bool(PARAM, on, block=True)
     rule, helper, sm, states = SignalAtStop(Params()), DesireHelper(), FakeSM(), set()
+    for name in ("whiskersNavState", "whiskersRoad"):
+      sm[name], sm.valid[name] = getattr(messaging.new_message(name), name), False
+    if one_way:
+      road = messaging.new_message('whiskersRoad').whiskersRoad
+      road.oneWay = True
+      sm['whiskersRoad'], sm.valid['whiskersRoad'] = road, True
+    beside = model() if lanes else model(right=False)
+    helper.speed_min = 10 * CV.MPH_TO_MS
     d, v, frame = 200.0, mph * CV.MPH_TO_MS, 0
     while d > until:
       sm.updated['whiskersMapInfo'] = frame % 20 == 0
@@ -39,12 +49,15 @@ class TestSignalAtStop(OpenpilotTestCase):
         else:
           plan.seenStop.active, plan.seenStop.distance = 0.0 < d < 90.0, max(d, 0.0)
         sm['whiskersSpeedPlan'], sm.valid['whiskersSpeedPlan'] = plan, True
+      if slows_to is not None and d < signal:
+        a = -1.0 if v > slows_to * CV.MPH_TO_MS else 0.0
+        v = max(v + a * DT_MDL, slows_to * CV.MPH_TO_MS)
       CS = messaging.new_message('carState').carState
       CS.vEgo, CS.aEgo, CS.rightBlinker = v, a, d < signal
       if nudge is not None and nudge > d > nudge - 5.0:
         CS.steeringPressed, CS.steeringTorque = True, -200.0
       sm['carState'] = CS
-      turn = rule.update(sm, route and 30.0 > d > 0.0, helper.lane_change_state == CHANGING)
+      turn = rule.update(sm, beside, route and 30.0 > d > 0.0, helper.lane_change_state == CHANGING)
       helper.update(NoSignal(CS) if turn else CS, True, 0.5)
       states.add(helper.lane_change_state)
       d, frame = d - v * DT_MDL, frame + 1
@@ -68,6 +81,15 @@ class TestSignalAtStop(OpenpilotTestCase):
       assert self.drive("yield", signal=55.0, planned=planned) == {log.LaneChangeState.off}, planned
       assert PENDING in self.drive("yield", signal=130.0, planned=planned)
     assert PENDING in self.drive("yield", signal=55.0, planned="approach", plans=False), "an old message says nothing"
+
+  def test_speed(self):
+    off = {log.LaneChangeState.off}
+    assert self.drive("yield", mph=34, slows_to=12) == off, "slowing in town"
+    assert PENDING in self.drive("yield", mph=34), "but not at a steady speed"
+    assert PENDING in self.drive("yield", mph=34, slows_to=12, one_way=True), "in a jam"
+    assert self.drive("yield", mph=14, lanes=False) == off, "no lane there"
+    assert PENDING in self.drive("yield", mph=14), "there is one"
+    assert self.drive("yield", mph=14, lanes=False, on=False) != off
 
   def test_lane_change_under_way_goes_on(self):
     assert CHANGING in self.drive(signal=150.0, nudge=130.0)

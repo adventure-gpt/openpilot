@@ -191,9 +191,10 @@ FEATURES: tuple[Feature, ...] = (
     "stays on. Steering comes back a second after the signal ends. Below this speed a signal does not start a lane change. With 10 mph it starts one " +
     "from 10 mph on, otherwise from 20 mph on."), default=0, next_drive=True,
     choices=((0, tr_noop("Off")), (10, tr_noop("10 mph")), (20, tr_noop("20 mph")), (25, tr_noop("25 mph")), (30, tr_noop("30 mph")))),
-  Feature("WhiskersSignalAtStop", Place.DRIVING, tr_noop("Signal at a Stop Is for the Turn"), tr_noop(
-    "Close to a stop sign, or slow in front of a traffic light, your turn signal says that you are going to turn there. It doesn't start a lane change " +
-    "until you switch it off and on again. Needs the map on this device."), default=True, next_drive=True),
+  Feature("WhiskersSignalAtStop", Place.DRIVING, tr_noop("Tell Turns from Lane Changes"), tr_noop(
+    "Below 35 mph while you slow down, and close to a stop, your turn signal is taken for a turn: it doesn't start or offer a lane change until " +
+    "you switch it off and on again. On one-way roads and highways only close to a stop. Finds more stops with the map on this device."),
+    default=True, next_drive=True),
   Feature("WhiskersSetSpeedButtons", Place.DRIVING, tr_noop("Work the Car's Own Cruise Control"), tr_noop(
     "With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves. " +
     "Speed limits are only shown. It does nothing while WhiskersPilot's own gas and brake are on. Do the parked check in the guide first."),

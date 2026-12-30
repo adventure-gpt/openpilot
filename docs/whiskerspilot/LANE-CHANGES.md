@@ -83,11 +83,16 @@ road the car could be on there goes one way (`whiskersRoad`). It runs only with 
 
 The operator, 2026-12-30: "Ideally it'd just figure out that i'm approaching a stop/light and know that the signal isn't for lane changing."
 
-**Signal at a Stop Is for the Turn** (Settings, Driving; `WhiskersSignalAtStop`; on, because it can only keep a lane change from beginning). Your signal doesn't start or offer one
+**Tell Turns from Lane Changes** (Settings, Driving; `WhiskersSignalAtStop`; on, because it can only keep a lane change from beginning). Your signal doesn't start or offer one
 
+- below 35 mph while the car slows down, and once it has slowed to less than 20 mph with the signal on. Below 20 mph in any case, unless the driving model sees another lane on
+  that side. Not on one-way roads and highways, for the sake of traffic jams;
 - from 60 m or 6 s before a stop sign for your direction, and before any stop that WhiskersPilot is making, also one that no map has;
 - from 50 m or 5 s before a light on the map, while the car is slower than 25 mph or slowing down. Past a green one at full speed it is for the lane, as always;
 - in a turn of the route, as before.
+
+The speeds come from 64 signals on four drives: every lane change was signaled at 35 mph or more, and below that every signal was for a turn or for pulling in or out. That is one
+driver, so take them for a start.
 
 It stays that way until the signal goes out, also behind the corner. A lane change that is under way goes on. The code is `signal_at_stop.py`.
 

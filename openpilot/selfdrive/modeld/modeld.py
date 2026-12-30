@@ -631,7 +631,7 @@ def run_modeld(demo=False):
       last_model = modelv2_send.modelV2
       # WhiskersPilot
       changing = DH.lane_change_state == log.LaneChangeState.laneChangeStarting
-      DH.signal_for_turn = signal_at_stop.update(sm, turn_desire.for_turn(sm['carState']), changing)
+      DH.signal_for_turn = signal_at_stop.update(sm, modelv2_send.modelV2, turn_desire.for_turn(sm['carState']), changing)
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, modelv2_send.modelV2, sm)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
