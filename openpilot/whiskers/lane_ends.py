@@ -9,7 +9,8 @@ braked, let it past and went in behind.
 * The car's own blind spot sensors see somebody on either side. Not one that we are passing: slowing down would keep it there.
 * Then the car eases off, no more than GENTLE and no more than SHED slower altogether, until the other one is past. It never brakes harder, and never steers.
 
-Counted on 464 recorded minutes, 182 of them over 35 mph: a lane narrowed like that twice, and once a car was beside ours. That was this van.
+Counted on 464 recorded minutes, 182 of them over 35 mph: a lane narrowed like that 4 times, and once a car was beside ours. That was this van. With looser
+numbers (0.4 m narrower, under 3.2 m) it is 20 times, and still only this one with a car beside us.
 """
 from __future__ import annotations
 
