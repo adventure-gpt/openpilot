@@ -1,5 +1,6 @@
 """One rule for stops, curves, cars ahead and clear road (approach.py), alone and inside the real planner and LongControl."""
 import contextlib
+import copy
 import itertools
 import math
 import unittest
@@ -1000,6 +1001,40 @@ class TestMovingUp(unittest.TestCase):
       return car
     assert not (car := off()).rule.hold and car.x > 30.0, car.x
 
+  def test_braked_a_little_too_much(self):
+    """65 mph, 35 m behind a car that brakes to 10 mph in 5 s: down to 0.03 m/s with the planner still braking lightly, and then it stood for good"""
+    rule, v, distance = Approach(ONLY["stop"], DT_MDL), 4.3, 7.2
+    for i in range(80):  # the same car has been ahead all along: from 28 m at 65 mph to 7.2 m at 4.3 m/s
+      before = float(np.interp(i, [0, 79], [29.0, 4.4]))
+      speeds = np.maximum(before - 3.5 * T, 2.0)
+      x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+      rule.cap(known(before, x=x, speeds=speeds, leads=((float(np.interp(i, [0, 79], [28.0, 7.2])), max(before - 5.0, 4.4)),), lead_accels=(-3.0,)), -3.5)
+    out = []
+    for i in range(140):
+      t = i * DT_MDL
+      planned = float(np.interp(t, [0.0, 0.6, 1.4, 1.6, 2.0, 3.0], [-2.7, -1.3, -0.2, -0.04, 0.2, 0.4]))
+      v = float(np.interp(t, [0.0, 0.6, 1.4, 1.6], [4.3, 1.95, 0.23, 0.0]))
+      distance += (4.4 - v) * DT_MDL
+      speeds = np.interp(v, [0.0, 0.9, 1.4, 4.3], [0.0, 0.0, 0.4, 2.3]) + 1.2 * np.maximum(T - v / 2.0, 0.0)
+      x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+      out.append((planned, rule.cap(known(v, x=x, speeds=speeds, leads=((distance, 4.4),), lead_accels=(0.0,)), planned)))
+      if distance > 24.0:
+        break
+    assert not rule.hold and rule.stop_at is None and out[-1][0] == out[-1][1] > 0.3, out[-1]
+
+    # the brakes have let go, it rolls at last, and the distance to the car ahead jumps, as it did in the simulator. Then that car is far ahead
+    def rolls(planned=0.5, lines=(), leads=lambda i: ((16.6 + 0.2 * i, 3.9),)) -> Approach:
+      after = copy.deepcopy(rule)
+      for i in range(60):
+        v = 0.012 * i
+        speeds = 0.2 * v + 1.2 * np.maximum(T - 0.3, 0.0)
+        x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+        after.cap(known(v, x=x, speeds=speeds, leads=leads(i), lead_accels=(0.0,) * len(leads(i)), lines=lines), planned)
+      return after
+    assert not (after := rolls()).hold and after.stop_at is None
+    assert rolls(planned=0.0).hold, "the model doesn't want to go any more"
+    assert rolls(lines=(Line(0.5),)).hold, "a line of the map counts"
+
   def test_it_stays_standing_at_a_crossing(self):
     """0000000e, 4:25: engaged again while standing, with cross traffic. The model asked for 0.03 to 0.15 m/s^2, and could ask for more"""
     def asked(planned: float, ahead=lambda t: (), lines: tuple = (), waited: float = 0.0) -> float:
@@ -1019,6 +1054,7 @@ class TestMovingUp(unittest.TestCase):
       assert asked(planned, lambda t: ((14.0, 0.0),)) < -0.3, "one that stands on the other side"
       assert asked(planned, lambda t: ((12.0, 2.0),), (Line(5.0),)) < -0.3, "a stop sign on the map before it"
     assert asked(0.7, lambda t: ((10.0 + 2.0 * t, 2.0),), waited=3.5) == 0.7, "behind a car that drives on the model goes"
+    assert asked(0.25, lambda t: ((10.0 + 2.0 * t, 2.0),), waited=3.5) < -0.3, "not for a faint wish"
     assert asked(0.7, lambda t: (), waited=3.5) < -0.3 and asked(0.1, lambda t: ((10.0 + 2.0 * t, 2.0),), waited=3.5) < -0.3
 
   def test_hard_braking_for_traffic_makes_no_line(self):
