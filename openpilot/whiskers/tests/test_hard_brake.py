@@ -141,18 +141,20 @@ class TestHardBrake(unittest.TestCase):
 
   def test_it_holds_on_until_we_are_as_slow(self):
     """Close behind a car that has braked hard the camera model says 15 m when it is 8, and the braking that would have been enough was eased off"""
-    def asked(after: bool, present: bool = True, v: float = 9.0, v_lead: float = 2.5) -> list[float | None]:
+    def asked(after: bool, present: bool = True, v: float = 9.0, v_lead: float = 2.5, sensor: bool = False) -> list[float | None]:
       brake = HardBrake(sonata(strong=True), braking_limit(sonata(strong=True)))
       for _ in range(CONFIRM_FRAMES):
         first = brake.update(14.0, -4.5, radar(lead(19.0, 5.0, -5.0)), seen=Seen(5.0, 0.0, 0.0, True))
       assert first is not None and first < -4.5
-      return [first, *(brake.update(v, -4.5, radar({**lead(40.0, v_lead), "present": present}), seen=Seen(0.0, 0.0, 0.0, after)) for _ in range(20))]
+      ahead = radar({**lead(40.0, v_lead), "present": present, "radar": sensor})
+      return [first, *(brake.update(v, -4.5, ahead, seen=Seen(0.0, 0.0, 0.0, after)) for _ in range(20))]
     held = asked(True)
     assert all(a is not None for a in held) and held[-1] < held[0] + 0.4
     assert asked(False)[1] is None, "we are as slow, or it is another car"
     assert asked(True, present=False)[1] is None
     assert asked(True, v_lead=7.0)[1] is None, "it drives on"
     assert asked(True, v=2.5)[1] is None, "the usual limit is enough from here"
+    assert asked(True, sensor=True)[1] is None, "a sensor measures the distance, and it is enough"
 
   def test_it_never_begins_by_holding(self):
     brake = HardBrake(sonata(strong=True), braking_limit(sonata(strong=True)))
