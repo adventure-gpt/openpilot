@@ -92,6 +92,26 @@ def releases(text: str, known: Callable[[str], str]) -> tuple[list[dict], list[s
   return installed, named
 
 
+def refused(text: str, known: Callable[[str], str]) -> set[str]:
+  """What the log says never to install: the commits right after those words, not the good one that the line may go on to name."""
+  return {c for said in re.findall(r"NEVER INSTALL\b([^:;(]*)", text) for s in SHA.findall(said) if (c := known(s))}
+
+
+def built(car: str, has: Callable[[str], frozenset[str]], cwd: Path = REPO) -> str:
+  """The next version from its branch, which is there before the log names it: whiskerspilot-home7 comes after home6."""
+  heads = (line.split() for line in git("for-each-ref", "--format=%(objectname) %(refname:short) %(committerdate:unix)",
+                                       "refs/remotes/origin/whiskerspilot-home*", "refs/heads/whiskerspilot-home*", cwd=cwd).splitlines())  # fmt: skip
+  numbered = [(int(m[1]), int(at), c) for c, name, at in heads if (m := re.search(r"whiskerspilot-home(\d+)$", name))]
+  return max((v for v in numbered if v[2] != car and car in has(v[2])), default=(0, 0, ""))[2]
+
+
+def fetch(cwd: Path = REPO) -> None:
+  """Some sessions build in a folder of their own, so their branches are only on GitHub."""
+  what = "+refs/heads/whiskerspilot*:refs/remotes/origin/whiskerspilot*"
+  subprocess.run(["git", "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "origin", what], cwd=cwd, capture_output=True,
+                 timeout=60, check=False, stdin=subprocess.DEVNULL, creationflags=hosts.NO_WINDOW)  # fmt: skip
+
+
 def following(car: str, named: list[str], has: Callable[[str], frozenset[str]]) -> str:
   """The version that is meant to be next: of those the log names, the one that is built on the car's and has most of the others in it."""
   later = [c for c in dict.fromkeys(named) if c != car and car in has(c)]
@@ -256,7 +276,10 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
 
   installed, named = releases(read(LOG), known)
   car = installed[-1]["commit"] if installed else ""
-  after = following(car, named, has) if car else ""
+  never = refused(read(LOG), known)
+  after = built(car, has, cwd) if car else ""
+  if not after or after in never:
+    after = following(car, [c for c in named if c not in never], has) if car else ""
   items = [i for i in read_json(FOLDER / "improvements.json").get("items", []) if isinstance(i, dict)]
   live = known(m[-1]) if (m := CLOUD.findall(read(RELEASE / "handoff" / "whiskerspilot-cloudshare.md"))) else ""
   status = {}

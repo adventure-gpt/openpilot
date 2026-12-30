@@ -119,6 +119,19 @@ class TestProgress(unittest.TestCase):
       self.assertEqual({k: v["state"] for k, v in progress.tests().items()}, {"a": "failed", "b": "running"})
     self.assertEqual(sorted(asked), [1, 2, 3, 3, 4, 4])  # what is finished is asked for once
 
+  def test_the_next_version_is_known_from_its_branch(self):
+    self.log(f"- 23:55Z INSTALLED {self.car[:9]} (every file verified)")
+    self.assertIsNone(self.look()["next"])
+    homes = []
+    for n in (9, 10):  # ten comes after nine
+      self.git("checkout", "-q", "-B", f"whiskerspilot-home{n}", self.car)
+      homes.append(self.commit(f"Version {n} stops softly"))
+    self.git("branch", "whiskerspilot-home11", self.old)  # isn't built on what the car has
+    self.assertEqual(self.look()["next"]["commit"], homes[1][:9])
+    self.log(f"- 23:55Z INSTALLED {self.car[:9]} (every file verified)", f"- 01:10Z: {self.next[:9]} is good",
+             f"- 01:20Z: NEVER INSTALL whiskerspilot-home10 {homes[1][:9]} or older: it is too fast. {self.next[:9]} instead")  # fmt: skip
+    self.assertEqual(self.look()["next"]["commit"], self.next[:9])
+
   def test_our_commits_can_be_read(self):
     redact = Redactor()
     redact.learn(f"password hunter-77x {self.car[:9]}")

@@ -197,6 +197,10 @@ class Ops:
       runs = self.runs()
     except Exception:  # GitHub can't be asked: everything else is known without it
       runs = {}
+    try:
+      progress.fetch()
+    except Exception:  # without a connection the branches of this PC still count
+      pass
     return progress.look(runs, self.sources.redact)
 
   @property
