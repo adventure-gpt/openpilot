@@ -110,6 +110,10 @@ class MapboxTiles:
       raise TileOnItsWay("a map tile is on its way from Mapbox")
     return self.fetching.pop(tile).result() or None
 
+  def held(self, z: int, x: int, y: int) -> bytes | None:
+    """The tile if it is here, however old it is, without asking for it. Empty where Mapbox has nothing."""
+    return self._cached((z, x, y), older=True)
+
   def prefetch(self, tiles) -> None:
     """Starts to fetch what isn't here yet, in the order given."""
     wanted = [t for t in tiles if t not in self.fetching and self._cached(t) is None][:MAX_PREFETCH]

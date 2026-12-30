@@ -509,6 +509,33 @@ class TestMapboxTiles(OpenpilotTestCase):
     self.answers = [404]
     assert archive.get(1, 0, 1) is None and not archive.failed
 
+  def test_the_map_on_the_device_stands_in_for_mapbox(self):
+    """A valley without a signal, with Mapbox's map chosen."""
+    (self.folder / "home.pmtiles").write_bytes(make_archive())  # one tile, at zoom 0
+    params = Params()
+    params.put("MapboxToken", SECRET, block=True)
+    params.put("NavTilesSource", "mapbox", block=True)
+    archive, name = tile_sources.open_tiles(params)
+    self.addCleanup(archive.close)
+    now, here = [100.0], archive.other.get(0, 0, 0)
+    archive.first, archive.clock = self.tiles(), lambda: now[0]
+    assert here and name.startswith("mapbox + local:")
+    self.answers = [b'theirs']
+    assert archive.get(1, 1, 1) == b'theirs' and archive.get(0, 0, 0) == b'theirs', "with a connection it is Mapbox's"
+    for path in archive.first.cache.glob("0-0-0"):
+      path.unlink()
+    self.answers = [requests.ConnectionError()]
+    assert archive.get(0, 0, 0) == here
+    asked = len(self.asked)
+    assert archive.get(0, 0, 0) == here and archive.get(1, 1, 1) == b'theirs' and len(self.asked) == asked, "each tile, what was fetched stays"
+    assert archive.get(1, 0, 1) is None and not tile_sources.failed_tiles(archive)
+    now[0] += archive.RETRY + 1
+    with self.assertRaises(OSError):  # neither has it: asked for again later, as before
+      archive.get(1, 0, 0)
+    now[0] += archive.RETRY + 1
+    self.answers = [b'theirs again']
+    assert archive.get(0, 0, 0) == b'theirs again'
+
   def test_who_gets_it(self):
     params = Params()
     params.put("MapboxToken", SECRET, block=True)
@@ -518,7 +545,7 @@ class TestMapboxTiles(OpenpilotTestCase):
     with self.assertRaisesRegex(OSError, "no map tile source"):  # the check behind lane changes to the left
       tile_sources.open_tiles(params, osm_only=True)
     (self.folder / "home.pmtiles").write_bytes(make_archive())
-    for choice, osm_only, expected in (("auto", True, ["local"]), ("local", False, ["local"]), ("mapbox", False, ["mapbox"]),
+    for choice, osm_only, expected in (("auto", True, ["local"]), ("local", False, ["local"]), ("mapbox", False, ["mapbox", "local"]),
                                        ("mapbox", True, ["local"]),  # the picture is Mapbox's, one-way roads are still known
                                        ("auto", False, ["local", "mapbox"])):
       params.put("NavTilesSource", choice, block=True)

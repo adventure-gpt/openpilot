@@ -78,7 +78,7 @@ Both are used, each for what it is better at, and either one works without the o
 | | With a connection | Without one |
 |---|---|---|
 | Routes | Mapbox, with traffic. If it fails: your server, the 3X itself, the public Valhalla | The router on the 3X |
-| Map | The file on the 3X. Mapbox where it ends | The file on the 3X, and Mapbox's tiles from the last 30 days |
+| Map | The file on the 3X. Mapbox where it ends. With `NavTilesSource` on `mapbox` always Mapbox | The file on the 3X, and Mapbox's tiles from the last 30 days |
 | Search | Mapbox: businesses too | Addresses from the details file |
 | Arrival time | Corrected every 4 minutes for today's traffic | From when the route was made |
 
