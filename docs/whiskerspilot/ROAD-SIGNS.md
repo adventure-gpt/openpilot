@@ -67,8 +67,14 @@ from above (`stop_line.py`, no network) moves a known stop nearer, or up to 10 m
 - Above 60 mph it only stops for what both know.
 - **DO NOT ENTER signs** look like stop signs to the network, with a score of up to 0.92, and stand at every ramp of a highway. `white_bar` reads what is on the
   sign: their bar has a dark gap above and below, where a stop sign has its letters. Of 293 looks at 13 of them 98 % were told, and none of 585 looks at 29
-  stop signs was taken for one. On 136 minutes of ten newer drives that the network had never seen, day and night, it had braked once for nothing, for these signs
-  in a parking lot, and doesn't now. The other 50 stops stay exactly as they were.
+  stop signs was taken for one. Four more in drives 3 and 7, which weren't used to make it, were all told.
+- **A shop's sign**, red with a white border and a white word, had up to 0.83. It is an oval: wider than 1.15 times its height and higher than 0.85 m (`OVAL`).
+  Real ones look as wide when a bend blurs them, but none of them seemed higher than 0.81 m then.
+- Checked with both on 186 minutes of 13 drives, day and night, ten of them new to the network: it brakes for 44 stop signs and 19 red lights, all real, and for
+  nothing else but two moments of 0.2 s with 0.7 m/s² at most. Before, it also braked for two DO NOT ENTER signs in a parking lot and for the shop's sign, up to
+  2.2 m/s². Of 65 places where the car stood, none was at a sign or light it knew nothing of, except behind other cars. The drives are replayed as they were
+  driven, so this says when it would brake and not how the stop goes on.
+- Known to come late: a sign behind leaves in a bend (drive 0e, 16:11), believed 16 m before it. Its first look, half covered, is taken for another sign.
 - A sign that isn't on the map counts only once it is 18 pixels high, 110 m away, so that this can be told.
 - The driving model goes first. If it loses pictures or takes more than 42 of its 50 ms, or a piece of the network takes more than 40 ms, the network looks
   half as often, then not at all for that drive.

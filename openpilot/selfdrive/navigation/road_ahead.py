@@ -36,9 +36,10 @@ CURVE_HEADING = 15.0    # degrees: less than this in all is a kink, not a curve
 CURVE_WINDOW = 10.0     # meters either side of a point of the line over which its bend is taken
 # One point of the line that is a little off makes a tight bend out of a gentle one. In 183 bends of 18 recorded drives the car's own turning was wider
 # than what these 10 m say by 1.14 in the median and by 2.1 in every tenth bend. 15 m say it right, but take two opposite bends that are close
-# together for none, so that counts only up to a limit: 1.02 and 1.6
+# together for none, and a short tight one for a gentle one. So a bend of 60 m is believed, and from 90 m on the 15 m count up to a limit. Too slow by
+# 6 mph and more: 23 of 133 bends instead of 35. Too fast: 5 as before, and 7 if tight ones were widened too
 WIDER_WINDOW = 15.0
-WIDER_MOST = 1.7
+WIDER_MOST = ((60.0, 90.0), (1.0, 1.7))  # m by the 10 m, and how much wider it can be at most
 CURVE_GAP = 30.0        # meters of straight that still belong to one curve
 TIGHTEST = 5.0          # meters
 # the main lanes of a motorway are built for more than their limit, with this much to the side at most. The map has a point every 50 to 100 m there, and
@@ -371,7 +372,8 @@ def find_curves(points: np.ndarray, distances: np.ndarray, ramps: Iterable[float
     heading = float(bend[group].sum())
     if abs(heading) >= CURVE_HEADING:
       tightest = float(np.abs(curvature[group]).max())
-      radius = max(1.0 / float(np.clip(np.abs(wider[group]).max(), tightest / WIDER_MOST, tightest)), TIGHTEST)
+      most = float(np.interp(1.0 / tightest, *WIDER_MOST))
+      radius = max(1.0 / float(np.clip(np.abs(wider[group]).max(), tightest / most, tightest)), TIGHTEST)
       curves.append(Curve(float(corner[group[0]] - before[group[0]]), float(corner[group[-1]] + after[group[-1]]), radius, heading))
   return curves
 

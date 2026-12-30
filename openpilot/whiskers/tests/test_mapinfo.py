@@ -521,6 +521,12 @@ class TestCurves(unittest.TestCase):
     curves = road_ahead.find_curves(points, distances)
     assert first.radius > 170 and min(c.radius for c in curves) > 130, f"0.7 m don't make it a bend of 100 m: {curves}"
 
+  def test_a_short_tight_bend_stays_tight(self):
+    for radius in (40, 60):
+      points, distances = self.arc(radius, 35, 12)
+      curve, = road_ahead.find_curves(points, distances)
+      assert curve.radius < 1.15 * radius, f"{radius} m: {curve}"
+
   def test_a_corner_stays_one(self):
     for east, north in ((200, 200), (150, 330), (100, 50)):
       points = np.array([at(0, 0), at(0, 200), at(east, north)])
