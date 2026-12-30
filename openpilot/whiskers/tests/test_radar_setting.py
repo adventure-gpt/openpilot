@@ -180,6 +180,12 @@ class TestChange(OpenpilotTestCase):
   def test_only_while_it_stands(self):
     wheels, stopped, engine = (0x386, bytes(8), 0), (0x316, bytes(8), 0), (0x316, bytes([0, 0, 0x20, 0x0B, 0, 0, 0, 0]), 0)
     standing([wheels, stopped])
+    # the 2020 Sonata: 0 with the engine off, 914 rpm at idle, as recorded in the car
+    standing([wheels, (0x366, bytes(8), 0)])
+    with self.assertRaisesRegex(Refused, "engine runs"):
+      standing([wheels, (0x366, bytes.fromhex("0e480e0e0c0001"), 0)])
+    with self.assertRaisesRegex(Refused, "engine runs"):  # either of them is enough
+      standing([wheels, stopped, (0x366, bytes.fromhex("0e480e0e0c0001"), 0)])
     # the wheels' top bits are a counter and a checksum
     standing([(0x386, bytes([0, 0x40, 0, 0x80, 0, 0xC0, 0, 0x40]), 0), stopped])
     for messages in ([], [wheels], [stopped], [wheels, engine], [(0x386, bytes([0, 0, 40, 0, 0, 0, 0, 0]), 0), stopped]):

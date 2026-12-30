@@ -27,7 +27,8 @@ import time
 from pathlib import Path
 
 ORIGINAL = Path("/data/radar_settings.json")  # written by radar_read.py, which never replaces it
-WHL_SPD11, EMS11 = 0x386, 0x316
+WHL_SPD11 = 0x386
+ENGINE_SPEED = {0x316: 2, 0x366: 1}  # EMS11, and EMS_366 on the 2020 Sonata, which has no EMS11: the byte where it starts
 
 
 class Refused(Exception):
@@ -42,7 +43,7 @@ def judge_text(found: dict[str, str]) -> str:
 def standing(messages: list[tuple[int, bytes, int]]) -> None:
   """Refuses unless the car says that it stands, with the engine off"""
   wheels = [int.from_bytes(dat[i:i + 2], "little") & 0x3FFF for addr, dat, bus in messages if addr == WHL_SPD11 and bus == 0 for i in range(0, 8, 2)]
-  engine = [int.from_bytes(dat[2:4], "little") for addr, dat, bus in messages if addr == EMS11 and bus == 0]
+  engine = [int.from_bytes(dat[ENGINE_SPEED[addr]:ENGINE_SPEED[addr] + 2], "little") for addr, dat, bus in messages if addr in ENGINE_SPEED and bus == 0]
   if not wheels or not engine:
     raise Refused("the car is silent. Turn the ignition on, with the engine off")
   if any(wheels):
