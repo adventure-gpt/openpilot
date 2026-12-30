@@ -1,4 +1,4 @@
-"""Tells the driver early about a turn on the route that the car may not be able to steer (WhiskersPilot).
+"""Tells the driver early about a turn on the route that the car may not be able to steer, and at the turn if it isn't turning (WhiskersPilot).
 
 navd says which turns those are, see selfdrive/navigation/tight_turns.py. This class, in selfdrived, only decides when to say so. It returns an
 alert for the screen and the speaker; nothing about the driving depends on it.
@@ -7,13 +7,20 @@ alert for the screen and the speaker; nothing about the driving depends on it.
 * One chime for each turn, when it is announced. Turns that follow each other closely share one.
 * The text stays until the turn is done, but not while the car stands, nor once the driver steers.
 * Any other alert goes first, see PRIORITY. A chime that was drowned out by one comes after it.
+* With "Try Tight Turns" on, the car may well turn, so the text asks to be ready instead.
+
+YourTurn is the other half: at the corner, with nothing of the turn in the driving model's path, it says so. On 2026-12-29 the car drove straight on at such a
+place, and nothing told the driver before they braked.
 """
 from __future__ import annotations
 
 import math
 
+from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.selfdrived.events import ET, Alert, AlertSize, AlertStatus, AudibleAlert, Priority, VisualAlert
+from openpilot.whiskers import features
+from openpilot.whiskers.route_turn import PLANNED, TRY_PARAM, NextTurn, planned_share, signal_side
 
 ALERT_TYPE = f"tightTurn/{ET.WARNING}"
 PRIORITY = Priority.LOWER  # below "Take Control", collision warnings, lane changes and everything else for the moment
@@ -25,6 +32,11 @@ SAME_WARNING = 50.0        # meters after a turn in which another one is still p
 HANDS_ON_SECONDS = 3.0     # after the driver last steered
 STALE_SECONDS = 3.0        # navd sends once a second. Without news for longer, nothing is known about the road ahead
 HERE = 15.0                # meters; closer than this a distance says nothing
+
+NOT_TURNING = f"notTurning/{ET.WARNING}"
+LATE_SECONDS = 2.5         # before the turn, the model should have begun to plan it...
+LATE_DISTANCE = 12.0       # ...or this many meters before it
+SURE_SECONDS = 0.3
 
 
 def distance_text(meters: float, metric: bool) -> str:
@@ -42,6 +54,10 @@ class TightTurnWarning:
     self.warned_to = -math.inf   # on the odometer: turns that start before this have been announced
     self.saying: float | None = None  # on the odometer, the start of the turn that is being announced
     self.heard = 0.0             # seconds that the announcement under way was on the screen
+    self.tries = False
+
+  def read_settings(self, params: Params) -> None:
+    self.tries = features.on(params, TRY_PARAM)
 
   def _track(self, sm, CS) -> None:
     self.odometer += max(CS.vEgo, 0.0) * DT_CTRL
@@ -79,7 +95,39 @@ class TightTurnWarning:
       if CS.standstill or self.since_steered < HANDS_ON_SECONDS:
         return None
     distance = start - self.odometer
-    alert = Alert("You Steer", f"Tight Turn in {distance_text(distance, metric)}" if distance > HERE else "Tight Turn", AlertStatus.userPrompt, AlertSize.mid,
+    alert = Alert("Be Ready to Steer" if self.tries else "You Steer",
+                  f"Tight Turn in {distance_text(distance, metric)}" if distance > HERE else "Tight Turn", AlertStatus.userPrompt, AlertSize.mid,
                   PRIORITY, VisualAlert.none, AudibleAlert.prompt if chime else AudibleAlert.none, .2)
     alert.alert_type, alert.event_type = ALERT_TYPE, ET.WARNING
+    return alert
+
+
+class YourTurn:
+  """The car is at a turn of the route and is about to drive straight on."""
+
+  def __init__(self):
+    self.next = NextTurn(DT_CTRL)
+    self.missing = 0.0   # s
+    self.saying = self.chimed = False
+
+  def update(self, sm, CS, engaged: bool, shown: str, metric: bool) -> Alert | None:
+    turn = self.next.update(sm, CS.vEgo)
+    if turn is None or turn.start > max(LATE_SECONDS * CS.vEgo, LATE_DISTANCE) or turn.end < 0.0:
+      self.missing, self.saying, self.chimed = 0.0, False, False
+      return None
+    signal = signal_side(CS)
+    planned = max(planned_share(sm['modelV2'], turn), 0.0) > PLANNED or turn.side * sm['modelV2'].action.desiredCurvature > 0.02
+    if not engaged or CS.steeringPressed or CS.standstill or planned or not sm.valid['modelV2'] or signal == -turn.side or turn.start < -HERE:
+      self.missing, self.saying = 0.0, False
+      return None
+    self.missing += DT_CTRL
+    self.saying = self.saying or self.missing >= SURE_SECONDS
+    if not self.saying:
+      return None
+    # without the driver's signal they may well want to go straight on, so nothing is heard
+    chime = signal == turn.side and not self.chimed
+    self.chimed = self.chimed or (chime and shown == NOT_TURNING)
+    alert = Alert("You Turn", "Not Turning by Itself", AlertStatus.userPrompt, AlertSize.mid, PRIORITY, VisualAlert.none,
+                  AudibleAlert.prompt if chime else AudibleAlert.none, .2)
+    alert.alert_type, alert.event_type = NOT_TURNING, ET.WARNING
     return alert

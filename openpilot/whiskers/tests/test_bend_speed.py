@@ -1,0 +1,94 @@
+"""Slowing down a little before tight bends that the map and the model both show: bend_speed.py, with real messages."""
+import math
+
+import numpy as np
+
+from openpilot.cereal import messaging
+from openpilot.common.realtime import DT_MDL
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.whiskers.bend_speed import HARDEST, HOLDS, OUT, BendSpeed
+from openpilot.whiskers.tests.test_route_turn import FakeSM
+from openpilot.whiskers.tests.test_steering_torque import car_params
+
+T = np.array(ModelConstants.T_IDXS)
+
+
+class Drive:
+  """20 Hz: a car on a road with one bend. share: how much of the bend the model has in its path before the car is in it."""
+  def __init__(self, radius=60.0, heading=60.0, speed=15.0, share=0.5, side=1, at=150.0):
+    self.radius, self.heading, self.set, self.v, self.share, self.side, self.at = radius, heading, speed, speed, share, side, at
+    self.length = radius * math.radians(heading)
+    self.x = self.a = 0.0
+    self.frame, self.sm, self.map_says, self.log = 0, FakeSM(), True, []
+
+  def step(self, source):
+    sm, d = self.sm, self.at - self.x
+    sm.updated = dict.fromkeys(sm.updated, False)
+    if self.frame % 20 == 0 and self.map_says:
+      msg = messaging.new_message('whiskersMapInfo', valid=True)
+      if d + self.length > 0:
+        msg.whiskersMapInfo.curves = [{"start": max(d, 0.0), "end": d + self.length, "radius": self.radius, "heading": self.side * self.heading}]
+      sm.put('whiskersMapInfo', msg)
+    x = max(self.v, 1.0) * T
+    msg = messaging.new_message('modelV2')
+    msg.modelV2.position.x, msg.modelV2.velocity.x = x.tolist(), np.full(len(T), max(self.v, 1.0)).tolist()
+    seen = self.share if d > 0 else 1.0
+    msg.modelV2.orientationRate.z = np.where((x > d) & (x < d + self.length), self.side * seen * self.v / self.radius, 0.0).tolist()
+    sm.put('modelV2', msg)
+    planned = float(np.clip((self.set - self.v) * 0.5, -1.2, 1.5))
+    wish = source.update(sm, self.v, self.a, planned)
+    self.log.append((d, self.v, planned, wish))
+    self.a += ((planned if wish is None else min(planned, wish)) - self.a) * DT_MDL / 0.3
+    self.v += self.a * DT_MDL
+    self.x += self.v * DT_MDL
+    self.frame += 1
+
+  def through(self):
+    source = BendSpeed(car_params(), DT_MDL)
+    while self.x < self.at + self.length + 100:
+      self.step(source)
+    return source
+
+  def speeds(self, near, far):
+    return [v for d, v, *_ in self.log if near <= d <= far]
+
+
+class TestBendSpeed(OpenpilotTestCase):
+  def test_slower_before_it(self):
+    for side in (1, -1):
+      drive = Drive(side=side)
+      source = drive.through()
+      wanted = math.sqrt(HOLDS * 60.0)
+      assert min(drive.speeds(-drive.length, 0)) < wanted + 1.0 and min(drive.speeds(-200, 200)) > wanted - 0.7, "to what the steering holds, not further"
+      assert min(wish for *_, wish in drive.log if wish is not None) >= -HARDEST[1] - 1e-6 and "60 m bend" in source.why
+      assert not any(wish < -0.1 for d, *_, wish in drive.log if wish is not None and d < -32.0), "no braking from the tight part on"
+      inside = [planned if wish is None else min(planned, wish) for d, _, planned, wish in drive.log if -drive.length < d < 0]
+      assert max(inside) <= OUT + 0.01, "no leap out of it"
+
+  def test_only_what_both_show(self):
+    for drive in (Drive(share=0.1), Drive(radius=130.0), Drive(radius=25.0), Drive(heading=15.0), Drive(speed=11.0)):
+      drive.through()
+      assert all(wish is None or wish >= planned for d, _, planned, wish in drive.log if d > 0), (drive.radius, drive.share)
+    drive = Drive()
+    drive.map_says = False
+    drive.sm.put('whiskersMapInfo', messaging.new_message('whiskersMapInfo'), False)
+    source = drive.through()
+    assert all(wish is None for *_, wish in drive.log) and source.active is None
+
+  def test_a_hint_is_a_gentle_reason(self):
+    hint, sure = Drive(share=0.32), Drive(share=0.7)
+    hint.through()
+    sure.through()
+    hardest = [min((wish for d, *_, wish in drive.log if wish is not None and d > 5), default=0.0) for drive in (hint, sure)]
+    assert -HARDEST[0] - 0.1 < hardest[0] < 0 and hardest[1] < hardest[0]
+
+  def test_the_model_changes_its_mind(self):
+    drive, source = Drive(), BendSpeed(car_params(), DT_MDL)
+    while drive.x < drive.at - 40:
+      drive.step(source)
+    assert source.active is not None
+    drive.share = 0.0
+    for _ in range(20):
+      drive.step(source)
+    assert source.active is None

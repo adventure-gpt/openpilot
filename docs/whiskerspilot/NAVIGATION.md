@@ -183,7 +183,8 @@ Lane changes for the route are separate from the model and off by default: see [
 
 The route model draws a turn; whether the car's power steering can turn the wheel that far is another question. So `navd` looks for the turns on
 the route that need a lot of steering wheel, and WhiskersPilot says so early: "You Steer: Tight Turn in 600 ft", with one chime. **It is only a
-message. It doesn't steer, brake, slow down or disengage, and WhiskersPilot goes on trying to make the turn.**
+message. It doesn't steer, brake, slow down or disengage.** Slowing down for the turn and trying it are settings of their own: [TURNS.md](TURNS.md). With "Try Tight
+Turns" on, the text is "Be Ready to Steer".
 
 - While WhiskersPilot steers, 10 seconds ahead, but at least 600 feet and at most a quarter mile. The text stays until the turn is done, except while
   the car stands or once you steer.

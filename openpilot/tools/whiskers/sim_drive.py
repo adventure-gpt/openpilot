@@ -40,7 +40,7 @@ os.environ["BLOCK"] = "soundd"  # no audio device
 import numpy as np
 
 from opendbc.car.interfaces import ACCEL_MIN
-from openpilot.cereal import messaging
+from openpilot.cereal import log as schema, messaging
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params, ParamKeyType
 from openpilot.common.prefix import OpenpilotPrefix
@@ -83,6 +83,10 @@ SCENARIOS = {
   # a turn that is too tight for the car: it says so once, goes on driving as if nothing had been said, and is quiet after it. Nobody takes the turn
   "tight_turn": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30.,
                  "route": {"type": "turn", "modifier": "right", "distance": 300., "lanes": []}},
+  # the same with the driver's signal: the car slows down for the turn, says "You Turn" and drives on, because there is no road to turn into. The usual driving
+  # model is not told to turn, also with Try Tight Turns. (It doesn't stay in its lane on a drawn right angle, told or not, so that can't be tried here.)
+  "corner": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 45., "signals": [(14., 27., "right")], "map_info": {},
+             "route": {"type": "turn", "modifier": "right", "distance": 300., "lanes": []}},
   # nobody answers "Are You There?": the car stops in its lane and stays there. The question comes after seconds instead of half an hour
   "nobody": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 75.},
   # the map knows curves that are too fast to take at this speed: the car slows down before them and drives on
@@ -162,6 +166,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     params.put_bool("WhiskersCurveSpeed", "curves" not in scenario["map_info"], block=True)  # or it slows down first, and the map has nothing to do
     os.environ["BLOCK"] += ",mapinfod"  # simple_world.py speaks for it
   params.put_bool("WhiskersFullStop", name != "map_stop_off", block=True)
+  if name == "corner":
+    params.put_bool("WhiskersTryTurns", True, block=True)
   if stops is not None:
     remember_road(Road(scenario["road"]), scenario["road"], stops)
     for param in ("WhiskersRoadMemory", "WhiskersLearnedCurves", "WhiskersLearnedStops", "WhiskersLearnedMargin"):
@@ -200,6 +206,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   test_steps: list[tuple[float, str]] = []  # of the one-stop brake test: (seconds, step)
   test_braked, model_warned = 0.0, 0
   kept_right: list[float] = []  # m/s^2
+  corner: dict = {"frames": 0, "hardest": 0.0, "why": [], "speed_after": None, "model_turns": 0.0}
   map_curve: dict = {"frames": 0, "hardest": 0.0, "why": []}
   known: dict = {"curve_frames": 0, "stop_frames": 0, "hardest": 0.0, "why": [], "stopped_before_line_m": None, "on_a_known_road": 0.0}
   known_frames = memory_frames = 0
@@ -216,6 +223,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
       if sm.updated['modelV2'] and engaged_at is not None:
         model_ms.append(sm['modelV2'].modelExecutionTime * 1e3)
         model_t.append(sm.logMonoTime['modelV2'] * 1e-9)
+        if len(sm['modelV2'].meta.desireState) > schema.Desire.turnRight:
+          corner["model_turns"] = max(corner["model_turns"], round(sm['modelV2'].meta.desireState[schema.Desire.turnRight], 2))
         if len(noticing) < NOTICING_FRAMES and len(sm['modelV2'].leadsV3):
           seen, lead = sm['modelV2'].leadsV3[0], sm['radarState'].leadOne
           ahead = [p.dRel for p in sm['radarTracks'].points if abs(p.yRel) < 1.5]
@@ -229,6 +238,11 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
       if sm.updated['whiskersSpeedPlan'] and engaged_at is not None:
         plan = sm['whiskersSpeedPlan']
         approach.update([str(plan.approach.reason)] * (plan.approach.reason not in ("", "nothing")) + ["held"] * plan.approach.holding)
+        if plan.slowedBy == 'routeTurn':
+          corner["frames"] += 1
+          corner["hardest"], corner["speed_after"] = round(min(corner["hardest"], plan.accel), 2), round(sm['carState'].vEgo, 1)
+        if plan.routeTurn.why and plan.routeTurn.why not in corner["why"]:
+          corner["why"].append(str(plan.routeTurn.why))
         if plan.slowedBy == 'mapCurve':
           map_curve["frames"] += 1
           map_curve["hardest"] = round(min(map_curve["hardest"], plan.accel), 2)
@@ -320,8 +334,9 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     "approach_s": {reason: round(n * DT_MDL, 1) for reason, n in approach.most_common()},
     "keep_right": {"messages": len(kept_right), "steers_s": round(float(np.sum(np.abs(kept_right) > 0.02)) * DT_MDL, 1),
                    "most": round(float(np.max(np.abs(kept_right))), 2)} if kept_right else None,
-    "map_curve": map_curve, "known_road": known, "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "tight_turn_chimes": chimes,
-    "tight_turn_shown": [(at, alerts[i + 1][0] if i + 1 < len(alerts) else None) for i, (at, text) in enumerate(alerts) if text == "You Steer"],
+    "corner": corner, "map_curve": map_curve, "known_road": known, "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "tight_turn_chimes": chimes,
+    "tight_turn_shown": [(at, alerts[i + 1][0] if i + 1 < len(alerts) else None) for i, (at, text) in enumerate(alerts)
+                         if text in ("You Steer", "Be Ready to Steer")],
     "processes_down": down,
     "speed_end": round(speed_end, 2), "stop_began_s": stop_began, "hardest_after_stop_began": round(hardest, 2),
     "one_stop": {"steps": test_steps, "braked": test_braked, "result": params.get("WhiskersBrakeTestResult"), "still_on": params.get_bool("WhiskersBrakeTest"),
@@ -392,7 +407,7 @@ def main() -> int:
     braked = (found["curve_frames"] > 20 and found["stop_frames"] > 20 and found["hardest"] >= -2.3 and found["on_a_known_road"] > 0.8 and
               end.get("speed_min") == 0.0 and found["stopped_before_line_m"] is not None and found["stopped_before_line_m"] < 4.0)
   shown = result["tight_turn_shown"]  # in two parts if a more urgent alert came in between
-  told = len(result["tight_turn_chimes"]) == 1 and shown[-1][1] is not None if name == "tight_turn" else not shown
+  told = len(result["tight_turn_chimes"]) == 1 and shown[-1][1] is not None if name in ("tight_turn", "corner") else not shown
   answered = name != "nobody" or (result["stop_began_s"] is not None and result["speed_end"] < 0.3 and
                                            -2.5 < result["hardest_after_stop_began"] < -0.5 and result["alerts"][-1][1].startswith("Stopped"))
   stop_warnings = [text for _, text in result["alerts"]].count("Stop Sign Ahead")
@@ -404,13 +419,17 @@ def main() -> int:
     told = told and room["least"] > 0.4 and room["last_10_s"] < 1.6 and (result["keep_right"] or {}).get("steers_s", 0.0) > 3.0
   if name == "map_curve":
     braked = result["map_curve"]["frames"] > 20 and result["map_curve"]["hardest"] >= -1.6 and end.get("speed_min", 99.) < 21.
+  if name == "corner":
+    braked = (result["corner"]["frames"] > 20 and result["corner"]["hardest"] >= -2.4 and end.get("speed_min", 99.) < 6.5 and
+              result["corner"]["model_turns"] < 0.5 and "You Turn" in [text for _, text in result["alerts"]] and end.get("distance_m", 0.0) > 330)
   if name == "map_stop":
     braked = result["speed_end"] < 0.3 and 285 < end.get("distance_m", 0.0) <= 301 and bool(result["approach_s"].get("held"))
+  in_place = abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0
   held_right = name in HOLDS or not result["approach_s"].get("held")
   ok = (braked and told and answered and held_right and
         result["engaged_after_s"] is not None and result["engaged_share"] > 0.95 and set(result["dm_messages_by_alert_level"]) == {"none"} and
         end.get("reason") in (("timeout", "collision") if name in EMERGENCIES else ("timeout",)) and
-        abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0 and not panda.get("blocked") and not panda.get("relay_malfunction"))
+        in_place and not panda.get("blocked") and not panda.get("relay_malfunction"))
   print("PASS" if ok else f"FAIL (manager log: {args.log})")
   return 0 if ok else 1
 

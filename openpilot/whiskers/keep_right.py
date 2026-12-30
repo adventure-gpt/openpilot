@@ -9,8 +9,10 @@ steering, by the road's edges as the model reports them, so that the car sits ab
   model alone would drive, also if the edges are wrong.
 * It lets go for the driver, for a turn signal, next to a car in the right blind spot, in turns at junctions, on a one-way road if the map says so, and
   when the model's path goes around something. It doesn't push to the right in tight curves.
-* Only with the usual driving model. The route model turns a small push into a swing: on a recorded winding road it took the car up to 2.7 m to the right,
-  where it stays within 0.8 m when nobody pushes it.
+* It takes on some of the driver's own place: each time they steer to the left there and let go, it asks for half of what they have more at the right, for the
+  rest of the drive. On 2026-12-29 the driver did that at seven places on such roads. At four of them this hadn't steered at all.
+* With the route model it steers half as much. That model turns a push into a swing: with all of it the car went up to 2.7 m to the right on a recorded winding
+  road, where it stays within 0.8 m when nobody pushes it.
 """
 from __future__ import annotations
 
@@ -28,7 +30,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.whiskers import features
 from openpilot.whiskers.lane_guard import CAR
-from openpilot.whiskers.models import STOCK
+from openpilot.whiskers.models import ROUTE_MODELS, STOCK
 
 PARAM = "WhiskersKeepRight"
 HALF_WIDTH = 0.93           # m, half of the Sonata, without its mirrors
@@ -36,6 +38,8 @@ HALF_WIDTH = 0.93           # m, half of the Sonata, without its mirrors
 # where the car belongs: its right side this far from the road's right edge
 ROOM_SHARE = 0.65           # of what the right half of the road leaves beside the car
 GAP = (0.8, 1.4)            # m, at least and at most: people walk and ride there
+MORE = 0.6                  # m that the driver can add to that at most, and never so much that the car's left side is over the road's middle
+NUDGE = 0.3                 # s: shorter isn't steering
 
 # when it is a road without lines
 NO_LINE = (0.3, 0.45)       # how sure the model is of the surer line beside the car: from no line to a line
@@ -63,6 +67,7 @@ WIDEN = 0.1                 # ...and m/s after that: the mouth of a driveway or 
 # moves over by a meter, the model sees the right edge come only 0.3 m closer and the left one go 0.6 m away. So steering until the edges are where they
 # should be would go on past the place. This much for each meter that is missing at first ends up there, and can't end up far beyond.
 GAIN = 0.3                  # 1/s^2
+ROUTE_GAIN = 0.15           # with the route model
 MOST_OFF = 1.0              # m
 TOO_CLOSE = 0.5             # m beside the right edge: closer than this it steers back
 MAX_JERK = 0.3              # m/s^3
@@ -221,10 +226,13 @@ class KeepRight:
   def __init__(self):
     self.edges = Edges()
     self.wait = HANDS_OFF               # seconds
+    self.gain = GAIN
+    self.more = 0.0                     # m that the driver wants more at the right than this would keep. For the whole drive
     self.reset()
 
   def reset(self) -> None:
     self.edges.reset()
+    self.hand = [0.0, 0.0]              # seconds that the driver has been steering now, to the left and to the right
     self.unmarked = self.share = 0.0
     self.width = self.gap = self.room = 0.0
     self.right = math.nan
@@ -237,9 +245,22 @@ class KeepRight:
     lefts, rights = self.edges.beside(*(np.array([of(spot, values) for spot in SOON]) for values in (picture.x, picture.y, picture.heading)))
     return [(*right, *left) for right, left in zip(rights, lefts, strict=True) if right and left]
 
-  def update(self, model, v_ego: float, curvature: float, hands_off: bool, to_the_left: bool = False) -> float:
+  def _follow_the_driver(self, to_the_left: bool, to_the_right: bool, usual: float) -> None:
+    """usual: the room at the right that this would keep, m. When the driver lets go of the wheel, the room there is now is where they wanted the car."""
+    if to_the_left or to_the_right:
+      self.hand[0 if to_the_left else 1] += DT_MDL
+      return
+    left, right = self.hand
+    self.hand = [0.0, 0.0]
+    if max(left, right) < NUDGE:
+      return
+    chosen = min(max(self.room - usual, 0.0), MORE, max(self.width / 2 - 2 * HALF_WIDTH - usual, 0.0))
+    if (left > right) == (chosen > self.more):  # what they did and where the car is now tell the same
+      self.more += (chosen - self.more) / 2
+
+  def update(self, model, v_ego: float, curvature: float, hands_off: bool, to_the_left: bool = False, to_the_right: bool = False) -> float:
     """With every new modelV2. curvature: what the car drives now. hands_off: WhiskersPilot steers, and nothing speaks against moving over.
-    to_the_left: the driver steers that way. Returns the curvature to add to the model's."""
+    to_the_left, to_the_right: the driver steers that way. Returns the curvature to add to the model's."""
     self.wait = max(self.wait - DT_MDL, 0.0) if hands_off else max(self.wait, AFTER_LEFT if to_the_left else HANDS_OFF)
     lines, stds, wanted = list(model.laneLineProbs), list(model.roadEdgeStds), model.action.desiredCurvature
     if len(lines) != 4 or len(stds) != 2 or not all(map(math.isfinite, (v_ego, curvature, wanted, *stds, *lines))):
@@ -270,15 +291,19 @@ class KeepRight:
       # Farther out than it was, and that isn't the car moving over: the road has become wider
       right = median([min(right, max(self.right, self.width - left) + BULGE) for right, left in zip(rights, lefts, strict=True)])
       self.right = min(self.right + step, right)
-      self.gap = min(max(ROOM_SHARE * (self.width / 2 - 2 * HALF_WIDTH), GAP[0]), GAP[1])
+      usual = min(max(ROOM_SHARE * (self.width / 2 - 2 * HALF_WIDTH), GAP[0]), GAP[1])
       self.room = room = right - HALF_WIDTH
+      if self.unmarked >= 1.0:
+        self._follow_the_driver(to_the_left, to_the_right, usual)
+      self.gap = usual + min(self.more, max(self.width / 2 - 2 * HALF_WIDTH - usual, 0.0))
       coming = of(LATER, picture.heading) / max(v_ego * AHEAD, 1.0)
       missing = max(room - self.gap, 0.0) * at(max(wanted, coming), RIGHT_CURVE, (1.0, 0.0)) * at(max(-wanted, -coming), LEFT_CURVE, (1.0, 0.0))
-      push = GAIN * min(max(missing + min(room - TOO_CLOSE, 0.0), -MOST_OFF), MOST_OFF)
+      push = self.gain * min(max(missing + min(room - TOO_CLOSE, 0.0), -MOST_OFF), MOST_OFF)
       share = at(median(right_spreads), SPREAD[0], (1.0, 0.0)) * at(median(left_spreads), SPREAD[1], (1.0, 0.0))
       share *= at(self.width, ROAD_WIDTH, (0.0, 1.0, 1.0, 0.0))
     else:
       self.width = self.gap = self.room = 0.0
+      self.hand = [0.0, 0.0]
     self.share += min(max(share - self.share, -DT_MDL / FALL), DT_MDL / RISE)
     use = self.share * self.unmarked * (at(v_ego, SPEED, (0.0, 1.0, 1.0, 0.0)) * at(abs(wanted), CURVATURE, (1.0, 0.0)))
     self.around += (around - self.around) * DT_MDL / AROUND_LAG
@@ -318,11 +343,14 @@ class KeepRightControl:
         self.keeper.accel = self.curvature = 0.0
       if sm.updated['modelV2']:
         one_way = sm.alive['whiskersRoad'] and sm.valid['whiskersRoad'] and sm['whiskersRoad'].oneWay
-        usual_model = sm.alive['whiskersModelState'] and sm.valid['whiskersModelState'] and sm['whiskersModelState'].activeModel == STOCK
-        self.ready = bool(lat_active and usual_model and not (CS.steeringPressed or CS.leftBlinker or CS.rightBlinker or CS.rightBlindspot or one_way) and
+        active = sm['whiskersModelState'].activeModel if sm.alive['whiskersModelState'] and sm.valid['whiskersModelState'] else ""
+        self.keeper.gain = GAIN if active == STOCK else ROUTE_GAIN
+        signals = CS.leftBlinker or CS.rightBlinker or CS.rightBlindspot
+        self.ready = bool(lat_active and (active == STOCK or active in ROUTE_MODELS) and not (CS.steeringPressed or signals or one_way) and
                           model.meta.laneChangeState == log.LaneChangeState.off)
         # carState's steering torque is positive to the left
-        added = self.keeper.update(model, CS.vEgo, curvature, self.ready, bool(lat_active and CS.steeringPressed and CS.steeringTorque > 0))
+        hand = lat_active and CS.steeringPressed
+        added = self.keeper.update(model, CS.vEgo, curvature, self.ready, bool(hand and CS.steeringTorque > 0), bool(hand and CS.steeringTorque < 0))
         self.curvature = added if math.isfinite(added) else 0.0
         self.new = True
       return self.curvature if lat_active else 0.0

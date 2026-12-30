@@ -14,7 +14,8 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
 from openpilot.selfdrive.modeld.fill_model_msg import PublishState, fill_model_msg
 from openpilot.whiskers import keep_right
-from openpilot.whiskers.keep_right import AFTER_LEFT, GAIN, GIVE_WAY, HALF_WIDTH, IN_A_BEND, MAX_JERK, MOST_OFF, OUT, PARAM, KeepRight, KeepRightControl
+from openpilot.whiskers.keep_right import (AFTER_LEFT, GAIN, GIVE_WAY, HALF_WIDTH, IN_A_BEND, MAX_JERK, MORE, MOST_OFF, OUT, PARAM, ROUTE_GAIN,
+                                           KeepRight, KeepRightControl)
 from openpilot.whiskers.lane_guard import LaneGuard
 from openpilot.whiskers.models import KNAV, KNAV_MEMORY, KNAV_STEER, STOCK
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
@@ -105,6 +106,31 @@ class TestKeepRight(unittest.TestCase):
     after(seconds=AFTER_LEFT - 0.2, keeper=keeper)
     assert keeper.accel == 0.0
     assert after(seconds=3.0, keeper=keeper) > 0.05
+
+  def test_learns_the_drivers_place(self):
+    def nudge(keeper, room, to_the_left, seconds=0.6, line=0.05):
+      after(seconds=2.0, keeper=keeper, line=line, room=1.2)
+      for _ in range(round(seconds / DT_MDL)):
+        keeper.update(road(room=room, line=line), V, 0.0, False, to_the_left=to_the_left, to_the_right=not to_the_left)
+      after(seconds=0.5, keeper=keeper, room=room, line=line)
+    keeper = KeepRight()
+    after(keeper=keeper)
+    usual = keeper.gap
+    nudge(keeper, 2.0, True)
+    first = keeper.gap
+    assert usual + 0.1 < first < usual + MORE, "halfway to where they let go"
+    nudge(keeper, 2.0, True)
+    assert first < keeper.gap <= 7.0 / 2 - 2 * HALF_WIDTH + 0.01, "never with the left side over the middle"
+    second = keeper.gap
+    after(seconds=15.0, keeper=keeper, line=0.9)               # a road with lines, and then another one without
+    after(seconds=5.0, keeper=keeper)
+    self.assertAlmostEqual(keeper.gap, second, places=2)
+    nudge(keeper, 0.9, False)
+    assert keeper.gap < second, "to the right they take some of it back"
+    for change in ({"seconds": 0.15}, {"to_the_left": False}, {"room": 0.8}, {"line": 0.9}):
+      keeper = KeepRight()
+      nudge(keeper, **({"room": 2.0, "to_the_left": True} | change))
+      assert keeper.more == 0.0, change
 
   def test_gives_way_when_the_model_goes_around_something(self):
     keeper = KeepRight()
@@ -286,21 +312,27 @@ class TestInControlsd(OpenpilotTestCase):
       getattr(sm, field)['whiskersRoad'] = False
       assert self.run_for(control, sm) > 0
 
-  def test_only_with_the_usual_driving_model(self):
-    for name in (KNAV, KNAV_MEMORY, KNAV_STEER, "big", ""):
+  def test_the_driving_models(self):
+    """Half as much with a route model, and nothing without knowing which one drives."""
+    for name in (KNAV, KNAV_MEMORY, KNAV_STEER):
+      control, usual, sm = self.control(), self.control(), SM(road())
+      full = self.run_for(usual, sm)
+      sm['whiskersModelState'].activeModel = name
+      self.assertAlmostEqual(self.run_for(control, sm), full * ROUTE_GAIN / GAIN, places=6, msg=name)
+    for name in ("big", ""):
       control, sm = self.control(), SM(road())
       sm['whiskersModelState'].activeModel = name
       assert self.run_for(control, sm) == 0.0, name
-    for field in ("alive", "valid"):                           # not known which one drives
+    for field in ("alive", "valid"):
       control, sm = self.control(), SM(road())
       getattr(sm, field)['whiskersModelState'] = False
       assert self.run_for(control, sm) == 0.0, field
     control, sm = self.control(), SM(road())                   # a destination is set on the way, and reached
-    assert self.run_for(control, sm) > 0
+    full = self.run_for(control, sm)
     sm['whiskersModelState'].activeModel = KNAV
-    assert self.run_for(control, sm, 1.0) == 0.0
+    assert 0 < self.run_for(control, sm, 1.0) < full
     sm['whiskersModelState'].activeModel = STOCK
-    assert self.run_for(control, sm) > 0
+    assert self.run_for(control, sm) == full
 
   def test_a_nudge_to_the_left_lasts(self):
     for torque, resumes in ((-300.0, True), (300.0, False)):   # positive is to the left

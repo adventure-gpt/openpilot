@@ -11,7 +11,8 @@ from typing import Protocol
 from opendbc.car.interfaces import ACCEL_MIN
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
-from openpilot.whiskers import features
+from openpilot.whiskers import features, route_turn
+from openpilot.whiskers.bend_speed import BendSpeed
 from openpilot.whiskers.early_slowdown import EarlySlowdownSource
 from openpilot.whiskers.learned_road import LearnedCurves, LearnedStops
 from openpilot.whiskers.map_curves import MapCurves
@@ -20,7 +21,7 @@ from openpilot.whiskers.camera_slowdown import CameraSlowdown
 from openpilot.whiskers.unanswered_stop import UnansweredStop
 
 # what plannerd has to receive for them, and may go without
-SERVICES = ['whiskersMapInfo', 'whiskersAttention', 'radarTracks', 'whiskersRoadMemory', 'whiskersRoadSigns']
+SERVICES = ['whiskersMapInfo', 'whiskersAttention', 'radarTracks', 'whiskersRoadMemory', 'whiskersRoadSigns', *route_turn.SERVICES]
 
 
 class Source(Protocol):
@@ -46,6 +47,8 @@ SOURCES: tuple[tuple[str, str, type[Source]], ...] = (  # the setting, the field
   ("WhiskersLearnedStops", "learnedStop", LearnedStops),
   ("WhiskersSeenStops", "seenStop", SeenStops),
   ("WhiskersCameraSlowdown", "cameraSlowdown", CameraSlowdown),
+  (route_turn.SPEED_PARAM, "routeTurn", route_turn.TurnSpeed),
+  ("WhiskersBendSpeed", "tightBend", BendSpeed),
 )
 
 
