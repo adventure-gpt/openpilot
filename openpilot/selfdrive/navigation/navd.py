@@ -22,6 +22,7 @@ from openpilot.selfdrive.navigation.tight_turns import CarShape, RouteTurns, ang
 from openpilot.selfdrive.navigation import bypass, usual_routes
 from openpilot.selfdrive.navigation.cancel_button import CancelButton
 from openpilot.selfdrive.navigation.destinations import clear_destination
+from openpilot.selfdrive.navigation.unfinished_trip import SETTING as CONTINUE_TRIP, UnfinishedTrip
 from openpilot.whiskers import features
 
 REROUTE_DISTANCE = 25
@@ -126,6 +127,7 @@ class RouteEngine:
     self.route_lanes: RouteLanes | None = None  # WhiskersPilot
     self.route_turns: RouteTurns | None = None  # WhiskersPilot
 
+    self.trip: UnfinishedTrip | None = None  # WhiskersPilot
     self.recompute_hold = 0
     self.reroute_counter = 0
 
@@ -150,6 +152,7 @@ class RouteEngine:
       if self.sm.frame % POSITION_SAVE_PERIOD == 0:
         self.params.put("NavLastPosition", {'latitude': gps.latitude, 'longitude': gps.longitude})
       self.record_drive(gps)
+    self.remember_trip()
     route = self.route
     try:
       self.recompute_route(gps_ok=source is not None)
@@ -160,6 +163,19 @@ class RouteEngine:
     # mapsd dedupes repeats, so a periodic resend is how a restarted mapsd gets the route
     if self.route is not route or self.sm.frame % ROUTE_RESEND_PERIOD == 0:
       self.send_route()
+
+  def remember_trip(self):
+    """WhiskersPilot: so that it goes on after a stop. Nothing that goes wrong with it may reach the route."""
+    try:
+      on = features.on(self.params, CONTINUE_TRIP)
+      if self.trip is None:
+        self.trip = UnfinishedTrip(self.params)
+        if self.trip.go_on(on):
+          cloudlog.warning("navd: goes on with the trip from before the stop")
+      if on:
+        self.trip.update(self.last_position, self.route is not None and self.step_idx == len(self.route) - 1)
+    except Exception as e:
+      cloudlog.error(f"unfinished trip: {type(e).__name__}")
 
   def record_drive(self, gps):
     """WhiskersPilot: for the usual routes. Nothing that goes wrong with it may reach the route."""
@@ -381,7 +397,7 @@ class RouteEngine:
 
         # Clear route if driving away from destination
         if np.linalg.norm(local_meters(self.last_position, self.nav_destination)) > REROUTE_DISTANCE:
-          self.params.remove("NavDestination")
+          clear_destination(self.params)
           self.clear_route()
 
   def heading(self) -> float | None:

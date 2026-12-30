@@ -10,7 +10,11 @@
 - comma connect doesn't work with this build, see [NO-COMMA-SERVERS.md](NO-COMMA-SERVERS.md).
 
 Typing on the 3X is only possible while the car is stopped. Once it moves, or a critical alert comes, the keyboard, the search results and the phone's
-code close by themselves, and nothing is set. The destination is forgotten when the car is turned off.
+code close by themselves, and nothing is set.
+
+When the car is switched off on the way, the route is back if it is switched on again within 90 minutes: "Continue Your Trip After a Stop" in Settings, Whiskers,
+Navigation, on by default. Not when the car was within 500 m of the destination, on the route's last step, or when the driver ended the route. A way that was
+chosen in the preview isn't kept, the router looks for the best one from there. After a longer stop the destination is the first one in the recent places.
 
 To end the route while driving, hold the cruise control's **cancel button** on the steering wheel for 5 seconds. A short press only cancels cruise, as always, and holding
 it cancels cruise too. The setting is "Hold Cancel to End the Route" in Settings, Whiskers, Navigation, on by default. Tested with simulated button presses only: the

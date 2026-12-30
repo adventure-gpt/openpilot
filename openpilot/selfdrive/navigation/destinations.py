@@ -7,6 +7,7 @@ place_name/place_details that navd ignores.
 from __future__ import annotations
 
 from openpilot.common.params import Params
+from openpilot.selfdrive.navigation import unfinished_trip
 from openpilot.selfdrive.navigation.geocode import valid_coordinates
 
 MAX_RECENTS = 20
@@ -43,6 +44,7 @@ def set_destination(params: Params, place: dict) -> None:
 
 def clear_destination(params: Params) -> None:
   params.remove("NavDestination")
+  unfinished_trip.forget(params)
 
 
 def _stored_recents(params: Params) -> list[dict]:
