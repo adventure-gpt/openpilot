@@ -28,6 +28,9 @@ MIN_CLOSING = 1.5       # m/s
 STOP_MARGIN = 2.0       # m, the gap to keep; the usual planner aims for 6 m, this only cares about not hitting
 LEAD_BRAKE_MAX = 9.0    # m/s^2, about what tires allow
 RESERVE = 1.1           # ask for slightly more than needed, for grade and brake temperature
+# The brakes take most of a second to get there, and until then the need grows. So for a car that a sensor measures it asks for more, until the car
+# brakes as hard as it has to
+RESERVE_BEHIND = 1.3
 
 # The lead planner takes most of a second to believe in hard braking. What it takes to stay clear is asked for at once, up to the usual 3.5 m/s^2
 LEAST = 1.0             # m/s^2, less is the planner's
@@ -142,6 +145,6 @@ class HardBrake:
         need.clear()
 
     # the mildest of the last frames has to call for it, so no single frame can
-    need = max((min(n) for n in self.needs if calls_for_it(n)), default=0.0)
+    need, sensor = max(((min(n), o != -1) for n, o in zip(self.needs, self.objects, strict=True) if calls_for_it(n)), default=(0.0, False))
     self.active = need > 0.0
-    return max(-need * RESERVE, self.limit) if self.active else None
+    return max(-need * (RESERVE_BEHIND if sensor and a_ego > -need else RESERVE), self.limit) if self.active else None
