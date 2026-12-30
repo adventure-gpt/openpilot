@@ -5,6 +5,9 @@ Research of 2026-12-30. **Nothing has been bought, installed or changed on the 3
 ## The answer
 
 **One small computer under the passenger seat, a Jetson, on one USB cable to the 3X, with the 3X still doing the driving.** Before buying, a free test on recorded drives.
+After comparing [about 30 options](#options-compared) it is still the only one under $800 that runs the big model, takes cameras, takes the 2 TB disk inside and sleeps on 12 V.
+
+**First buy, when you say so: a $35 USB case for the 2 TB disk,** so that it can hold drives on the 3X until there is a Jetson. Prices by budget are [below](#by-budget).
 
 How this fits with the cameras, the 2 TB disk, the radar box and steering, in any order: [HARDWARE-ARCHITECTURE.md](HARDWARE-ARCHITECTURE.md).
 
@@ -55,7 +58,8 @@ Read over SSH on 2026-12-30, car parked, nothing changed:
 | Its USB-C controller is free, SuperSpeed (5 Gbit/s), and can be host or device | **One** port for everything: GPU box, or computer, or network adapter |
 | Its kernel has the parts for acting as a USB device and for network over USB | JetLink's cable link should work, and camera results can share the cable. The two together are untested on a 3X |
 | No USB camera driver (UVC) | Cameras go on the box, never on the 3X |
-| Disk 90% full, 9 GB free; 1.8 of 3.6 GB memory available | Models and recordings live on the box |
+| Disk always about 90% full on purpose: it holds 66 GB of drives, then deletes the oldest. 1.8 of 3.6 GB memory available | About 4.6 hours of driving at full rate. Models and more recordings live elsewhere |
+| It can switch on 5 V for something on that port, has the driver for USB disks and can format one (read, not tried) | A disk there should work until a computer needs the port |
 | The big model isn't on it, only placeholders | Chestnut wouldn't work today by just plugging it in |
 
 The other USB-C socket is the harness (power and CAN). **Never plug a computer in there.**
@@ -63,24 +67,96 @@ The other USB-C socket is the harness (power and CAN). **Never plug a computer i
 Wi-Fi is fine for showing pictures and copying files, not for driving: too uneven for a 50 ms deadline. CAN is far too slow for pictures and has no reason to be used:
 **the box gets no wire to the car's CAN**.
 
-## Options, ranked
+## Options, compared
 
-The order is my judgment for this car: use for driving, cameras, effort, price, and whether it copes with a car's power.
+Widened on 2026-12-30: about 30 options in eight groups. Three questions decide nearly everything:
 
-| | Option | Cost, all in | Big model | Cameras | For | Against |
-|---|---|---|---|---|---|---|
-| **1** | **Jetson Orin Nano Super 8 GB** | **$440 to $590** with our own disk | Yes, 25 ms | Yes, USB | Runs from 12 V, sleeps at 0.3 W, the 3X wakes it; 14 to 20 W; JetLink's main target | Stock is spotty; no video encoder; 8 GB is the ceiling |
-| - | The laptop we have | about $15 | Yes, 22 ms in the model | Yes, USB | Works as proof on the desk | **Ruled out for the car by Bryan** |
-| 3 | Used laptop with RTX 3060 | $300 to $650 | Should, not timed | Yes, USB, and a video encoder | Battery is its own backup, 6 GB of video memory | Old battery in a hot car; waking and sleeping by itself is fiddly |
-| 4 | Chestnut, own graphics card | about $740 | Yes | **No** | Most powerful; the code is already in our fork | RX 9060 is $429 now; 100 W; takes the only port |
-| 5 | Chestnut, ready to drive | $899 | Yes | **No** | comma's own, 30 days to return it | As above. comma names only the comma four; StarPilot says the 3X works |
-| 6 | N150 mini PC | $190 to $350 | No | Yes, and it encodes video | Cheapest if only cameras are wanted | Dead end for driving models |
-| 7 | Raspberry Pi 5 with Hailo-8 | $320 to $400 | No | Yes | 26 TOPS for small detectors | Costs nearly as much as the Jetson now; big models don't run on it with JetLink |
-| 8 | Orin NX 16 GB with camera inputs | $1,639 and up | Yes | Yes, the good kind | The full version in CAMERAS.md | Three times the price |
-| 9 | Mini PC with a graphics card | $800 and up | Yes | Yes | Most room to grow | 150 W and more, big, mostly needs mains power |
-| 10 | iPhone 15 Pro or newer | $0 with a cable | Yes, experimental | No | JetLink has an app | Must stay open and unlocked; charging through the 3X can make it restart |
-| - | comma four | $999 | No | No | | Not more computing, just another device |
-| - | Computing in the cloud | | | | | Dead spots and delay: never for driving |
+1. **Does the big model answer in time?** 50 ms a picture, cable and 3X included. After 46 ms the 3X no longer uses the answer.
+2. **Can cameras and the 2 TB disk plug in?**
+3. **Does it live in a car,** on 12 V, asleep when parked?
+
+"Measured" is somebody's real run of comma's big model of about 770 MB, "estimate" is mine. Prices are for the device alone, seen 2026-12-30 unless noted. The detector column is one common test
+(YOLO11m, pictures a second), collected by one site from makers' own tables: good for comparing, not exact.
+
+### Jetsons
+
+| Option | Price | Big model | Detector | Cameras | 2 TB disk | Power | In the car |
+|---|---|---|---|---|---|---|---|
+| **Orin Nano Super kit, 8 GB** | **$399**, in stock at SparkFun. Used ones ask more | **25 ms measured**, cable included | 110 | USB; can't compress video | **Yes, inside** | 14 to 20 W, 0.3 W asleep | 12 V, wakes by itself. **Rated 0 to 35 °C only** |
+| Same chip in a sealed box (Seeed Industrial, Advantech) | $806 to $899 | As above if it can run at the Super speed (not checked) | 31 to 110 | USB, network | Yes (size not checked) | About the same | **Best body:** no fan, made for heat and cold |
+| Bare module on another board | $459 and $129 | As above | 110 | Depends on the board | Yes | Same | More money for the same thing |
+| Orin NX 16 GB (Seeed J4012) | $1,503 | About the same: same memory speed, and the detector is no faster | 103 | USB, and it compresses video; car cameras with the right board | Yes | Up to 40 W | Good. You pay for video and memory, not for speed |
+| AGX Orin 64 GB | $3,499; an old model used perhaps $700 to $1,050 (one doubtful source) | About half the time (estimate) | 213 | Many | Yes | 15 to 60 W | Big and dear |
+| AGX Thor | $5,499 | JetLink doesn't list it | 455 | Many | Yes | More than 60 W | Pointless here |
+
+### Phones and Apple
+
+| Option | Price | Big model | Cameras and disk | In the car |
+|---|---|---|---|---|
+| iPhone 18 Pro | $0 if it is your phone | **14 ms measured** (in the phone) | No | The app must stay open. Charging it through the 3X can restart the 3X. Your phone is then busy |
+| Android with Snapdragon 8 Gen 3 | Galaxy S24 Ultra about $390 used, old listing | 33 ms measured | No | Needs a hub with its own power; heat unknown |
+| MacBook Air M1, used | $380 to $430 | 25 to 30 ms measured on an M1 iPad and an M1 Pro, not on this one | USB cameras, disk only outside | Own battery, no fan. Still a laptop in the car |
+| Mac mini | $779 to $899 new, $435 used M1 | Newest not measured | USB, disk outside | Needs mains power, so an inverter. No |
+
+### PCs
+
+| Option | Price | Big model | Cameras and disk | In the car |
+|---|---|---|---|---|
+| Intel N150 or N305 mini PC | $285 to $360 | **No** | Yes, and it compresses video | Cheap and cool. Only cameras and storage |
+| AMD mini PC with strong built-in graphics (HX 370) | $870 to $1,560 | **No** (estimate): even Intel's Arc B580, a full graphics card, takes **39 ms measured** | Yes | Dearer than a Jetson and slower |
+| Mini PC with RTX 4060 | $1,000 refurbished | About 25 ms (estimate; 22 ms in the model on our RTX 4070 laptop) | Yes, all | 100 W and more, fans, needs a strong converter |
+| Used laptop, RTX 3060 | about $700 | About 30 ms (estimate) | Yes, all | Own battery. Waking and heat are fiddly. **You ruled out a laptop in the car** |
+| Used laptop, RTX A2000 or 3050 | $355 to $720 | Not known; some have only 4 GB for graphics | Yes, all | As above |
+
+### Graphics card on the 3X's own USB port
+
+| Option | Price | Big model | Cameras and disk | In the car |
+|---|---|---|---|---|
+| Chestnut, ready to drive | $899 | **Yes, with lots of room:** an owner saw the slightly larger card 3 to 9% busy at 25 to 30 W | **No**, and the port is gone | comma's own. comma names only the comma four |
+| Chestnut board, own card | $249 and a used RX 7600 at about $270, plus supply and case: about $600 (estimate) | Should; that card's family is supported | No | Loose parts in a car |
+| ADT-UT3G adapter, own card | $110 to $283 and the card | Same chip as Chestnut's, comma tried it on a 3X in 2025 | No | As above, less finished |
+| Thunderbolt graphics box | from about $300 with a card | The 3X can't use Thunderbolt; only behind a mini PC | | No |
+
+### Small boards and add-on chips
+
+| Option | Price | Big model | Detector | Cameras and disk | Verdict |
+|---|---|---|---|---|---|
+| Raspberry Pi 5, 2 or 4 GB | $78 to $110 | No | A few | USB; disk with an M.2 board | Storage only. A dead end once a Jetson comes |
+| Pi 5 8 GB with Hailo-8 | $175 to $180 and $110 | No | 55 | USB | $290 before case and disk, for cameras only |
+| Pi 5 8 GB with Hailo-10H | and $200 | No | 70 (derived) | USB | As dear as the Jetson, does less |
+| RK3588 board (Orange Pi 5 Plus, 16 GB) | $354 to $435 | No | 17 | USB, and it compresses video | Memory prices killed the bargain |
+| **Radxa Dragon Q6A** (Qualcomm QCS6490) | $199 to $250 in the US | **83 to 98 ms** with normal tools. **29 ms** with a program written for it | Not looked up | Compresses video; takes only short 30 mm disks, **not yours** | **Watch this one**, see below |
+| Qualcomm IQ-9075 kit | €610 to €1,050 | Nobody has tried | Not found | Yes | A test board for engineers |
+| Hailo-8, DEEPX, MemryX cards | $149 to $200 | No | 55 and up | Need a computer around them | Would take the Jetson's slot without helping it |
+| Google Coral | $60 to $140 | No | Far less | | Being discontinued |
+| comma four | $999 | No | | | A second device, no added computing |
+
+**The cheap surprise.** In December somebody ran comma's big model on a $200 Dragon Q6A in 29 ms, with recorded drives only. An independent lab gets 83 to 98 ms from the same chip, and the code
+of the fast version is no longer public. If it comes back, that would halve the price of the big model. Today it can't be bought as a solution.
+
+### Our own circuit board
+
+| Idea | Verdict |
+|---|---|
+| Own board under a Jetson module | **No.** The module alone costs $459, the whole kit $399 |
+| Own graphics card dock | **No.** Chestnut's board is $249 with working software |
+| Soldering into the 3X | **No.** All camera inputs are taken, and a broken 3X ends everything |
+| **Power board** | **Maybe, later:** clean shutdown, battery guard, engine start. Designed as [WPS-1](https://github.com/adventure-gpt/openpilot/blob/whiskerspilot-cameras/docs/whiskerspilot/cameras/BOARD.md), $262 to $987 for two. It gives 24 V, and the Jetson kit takes 20 V at most, so it needs a 19 V setting. A bought M4-ATX does most of it for about $100 |
+
+With a Jetson that sleeps by itself, first find out whether power is a problem at all.
+
+## By budget
+
+| Budget | Buy | You get |
+|---|---|---|
+| **$0** | Nothing. Test the big model on recorded drives; try a USB stick you have on the parked 3X | Whether the big model is worth it, and whether a disk on the 3X works |
+| **about $35** | **First buy:** a USB case for the 2 TB disk | **The holdover storage**, on the 3X, copying while parked: [how](HARDWARE-ARCHITECTURE.md#the-disk-as-a-holdover) |
+| **about $455** | Orin Nano Super kit, the disk moves inside | Storage, big model, sign camera and cameras in one box. **The one to aim for** |
+| about $900 | The same in a sealed box, if the kit can't take the cold or heat. Or Chestnut, if you only want the big model and never cameras or the disk | |
+| $1,500 and up | Orin NX with car-grade cameras | The full camera plan |
+
+**Why the case first:** the storage is what you want most, and it is the only part that works without a Jetson. The case stays useful at home afterwards.
+**Skip it if you want the Jetson within a few weeks,** or if the disk is already in a case.
 
 ### Shopping list for the Jetson
 
@@ -140,17 +216,6 @@ The two arrows between the box and the 3X are one USB 3 cable.
   to the small model is part of the work.
 - **Room.** The kit is about 10 x 8 x 4 cm with fan (estimate). Fix it with a bracket: a loose box is a projectile. Keep off the side airbag wires under the seat.
 
-## A board of our own?
-
-| Idea | Verdict |
-|---|---|
-| Own carrier board for the Jetson | **No.** The bare module costs $459, more than the whole kit with its board. Antmicro's open design (KiCad) exists if size ever matters |
-| Own GPU dock | **No.** Chestnut's bare board is $249 with working firmware |
-| Soldering into the 3X | **No.** All camera inputs are taken, and a broken 3X ends everything |
-| **Power board: clean shutdown, battery guard, engine start** | **Maybe, later.** Already designed as [WPS-1 in the camera plan](https://github.com/adventure-gpt/openpilot/blob/whiskerspilot-cameras/docs/whiskerspilot/cameras/BOARD.md), $262 to $987 for two. It gives 24 V, and the Jetson kit takes 20 V at most, so it needs a 19 V setting. A bought M4-ATX does most of it for about $100 |
-
-With a Jetson that sleeps by itself, first find out whether power is a problem at all.
-
 ## Steps
 
 | | Do | Passes if | Stop if |
@@ -194,6 +259,13 @@ Seen on 2026-12-30. Prices change.
 - Jetson: [price rise to $399](https://hwbusters.com/news/nvidia-jetson-prices-jump-up-to-101-the-249-orin-nano-super-is-now-399/), [Seeed $449](https://www.seeedstudio.com/NVIDIAr-Jetson-Orintm-Nano-Super-Developer-Kit-Bundle.html),
   [SparkFun $399](https://www.sparkfun.com/nvidia-jetson-orin-nano-developer-kit.html),
   [sockets](https://docs.nvidia.com/jetson/orin-nano-devkit/user-guide/latest/hardware_layout.html), [open carrier board](https://openhardware.antmicro.com/boards/jetson-orin-baseboard)
+- Wider comparison, from search summaries unless marked: [detector table](https://edgeaistack.ai/benchmarks/hailo-8/yolo11/m/) (read), [Jetson prices](https://www.cnx-software.com/2026/07/22/nvidia-increases-the-price-of-jetson-modules-and-devkits-by-up-to-101/),
+  [Seeed bundles](https://www.seeedstudio.com/reComputer-Super-Bundle.html), [sealed Orin Nano](https://hackster.io/products/buy/116824), [used Jetsons, doubtful](https://qscompute.com/blog/used-refurbished-jetson-orin-market-guide-2026),
+  [Pi 5 prices, October](https://www.phoronix.com/news/Raspberry-Pi-5-2GB-Price-77.50), [Hailo-10H](https://www.raspberrypi.com/products/ai-hat-plus-2/), [Orange Pi](https://pricehistory.app/p/orange-pi-5-plus-16gb-rockchip-rk3588-BtshZ1zp),
+  [HX 370](https://www.starryhope.com/minipcs/processor/amd-ryzen-ai-9-hx-370/), [N150](https://www.starryhope.com/minipcs/processor/intel-processor-n150/), [used MacBook Air](https://dealhunter.io/prices/apple-macbook-air-m1), [Mac mini](https://www.macprices.net/2026/12/19/save-150-on-apples-m5-pro-mac-mini-now-1549-at-amazon-and-bh/),
+  [used RX 7600](https://www.pcprice.watch/guides/rx7600-used-price-2026), [ADT-UT3G](https://www.newegg.com/p/3C6-06GK-01AS8), [Coral](https://physicalailab.io/en/google-coral-tpu-edge-tpu-status-coral-npu/)
+- Dragon Q6A (all read): [29 ms](https://huggingface.co/karelnagel/openpilot-big-npu), [83 to 98 ms](https://huggingface.co/Xylolabs/openpilot-QCS6490), [price](https://ameridroid.com/products/radxa-dragon-q6a)
+- JetLink's timings of other machines (read): [Arc B580](https://github.com/zoompilot/jetlink/blob/main/docs/linux-pc.md), [phones and iPads](https://github.com/zoompilot/jetlink/blob/main/docs/backends.md), [Macs](https://github.com/zoompilot/jetlink/blob/main/docs/mac-performance.md)
 - Others, all from search summaries: [RX 9060](https://www.tomshardware.com/pc-components/gpus/best-gaming-graphics-card-gpu-deals-nvidia-rtx-amd-intel), [used RTX 3060 laptops](https://www.ebay.com/sch/i.html?_nkw=gaming+laptop+rtx+3060&_sop=12),
   [Hailo board](https://www.sparkfun.com/raspberry-pi-ai-hat-26-tops.html), [Pi 5 price](https://physicalfleet.io/jetson/compare/orin-nano-vs-raspberry-pi-5), [N150](https://www.bestbuy.com/product/geekom-air12-lite-mini-pc-intel-13th-alder-lake-n150-16gb-ddr4-ram-512gb-m-2-nvme-pcie-ssd-windows-11-pro-pre-installed-all-black/J3GW66828J),
   [M4-ATX](https://www.mini-box.com/M4-ATX), [fuses](https://fuse-box.info/?p=49575)
