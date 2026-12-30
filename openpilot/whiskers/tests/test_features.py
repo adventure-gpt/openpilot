@@ -46,6 +46,7 @@ class TestList(OpenpilotTestCase):
                "WhiskersStopNormal", "WhiskersStopAggressive", "WhiskersGoNormal", "WhiskersGoAggressive",  # what he liked of each driving mode
                "WhiskersUnansweredStop",  # the operator's choice, 2026-12-29
                "WhiskersAutoSetSpeed", "WhiskersLimitOver", "WhiskersSignalPause",  # his choice, 2026-12-30: "assume my next drives ARE TEST drives"
+               "WhiskersFinishTurn",  # gives the steering back after the driver's own beginning, instead of a second after the signal
                "WhiskersSignalAtStop",  # keeps a lane change from beginning, and never begins one
                "WhiskersCrawlSeen"}  # takes braking away that only the radar's object reports would add
     assert {feature.param for feature in features.of(Place.DRIVING) if feature.default} == gentler, "what drives differently is off until it was tried"

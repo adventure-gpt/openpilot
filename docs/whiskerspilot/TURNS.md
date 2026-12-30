@@ -5,6 +5,7 @@ From the operator's notes of 2026-12-29 (7, 10, 11, 12) and the audit of that da
 | Setting (Settings, Whiskers) | Default | What it does |
 |---|---|---|
 | Slow Down for Your Turns | Off: the operator's choice, 2026-12-29 | Slows down to 8 to 12 mph for a corner on the route, and says "You Turn" there if the car is about to drive straight on |
+| Finish the Turn You Start | **On** | You begin the turn while your signal pauses the steering, let go of the wheel, and WhiskersPilot steers the rest |
 | Try Tight Turns | **Off** | Tells the driving model to turn at such a corner while you signal that way |
 | Slow Down Before Tight Bends | On | A little slower before bends that need all the steering has |
 | Take Control Only When Needed | Off | "Take Control, Turn Exceeds Steering Limit" only when the car is really about to leave its lane. Off in the release: 0.7 s before the line is too late for a hand |
@@ -43,14 +44,30 @@ has some meters too far ahead: there the model's path counts earlier. The new on
 **Telling the model to turn.** Slowing down is enough for some turns, as for the one of the complaint, and not for others. The model has an input for "turn left" and "turn right" that openpilot
 uses for the turn signal below 20 mph, and that was switched off with a map. Try Tight Turns uses it, 40 m before the corner.
 
+**From a stop: you begin it, the car finishes it (2026-12-30).** `WhiskersFinishTurn`, on. Below 10 mph your signal pauses the steering (Pause Steering on Signal). At a turn of
+the route you steer into it. Once the car has turned 30 degrees, you have let go of the wheel for 0.3 seconds, and the driving model plans the rest of the turn, WhiskersPilot
+takes the steering back, instead of a second after the signal goes out. Keep your hand on it and it stays yours.
+
+Why not all by itself: measured with the route model on recorded pictures of five corners, the car standing 1 to 15 m before them and pulling away with the gas.
+
+| Who turns | Made | Beside his way |
+|---|---|---|
+| The model alone, not told | 3 of 9 starts | 1.4 to 3.4 m |
+| Told to turn (Try Tight Turns) | **0 of 9** | runs wide, or cuts the corner |
+| Told only once it rolls with 6 mph | 0 of 9 | the same |
+| He does the first 15 degrees, then the model | 3 of 5 starts, at 4 corners | 2.9 to 3.4 m |
+| **He does the first 35 degrees, then the model** | **5 of 5 starts, at 4 corners** | 0.6 to 3.2 m |
+
+Standing 2 m earlier or later decided whether the model made it alone: it begins the turn at the wrong place by a few meters. 6 or 8 mph instead of 11 didn't help.
+Not known: how it feels when the steering comes back, and corners other than these. 3 m is a lane's width: be ready to steer.
+
 **At a sign or a light, your gas is the go-ahead (2026-12-30).** With Try Tight Turns on, signal as early as you like: the signal is for the others. The car keeps its lane, stops as
 before, and says "Press the Gas to Turn Right Once Clear". When you have looked and press the gas, it tries the turn, however tight it is. Details:
 
 - At a stop sign the gas counts once the car has stood. At a light it also counts while the car rolls up to a green one. A foot that has been on the gas all the way says nothing.
 - If the car stands again, as in a queue, it takes the gas again. Rolling along behind another car is no go-ahead.
 - Pause Steering on Signal doesn't pause the steering for such a turn. It did, and so a signal at 20 mph and less canceled the turn that it was meant for.
-- It needs a destination and the driving model for routes, like the rest of Try Tight Turns. **From a stop, with the gas, it has not been tried with the driving model yet**, neither
-  in the simulator nor on the road: the table below is from corners without a sign.
+- It needs a destination and the driving model for routes, like the rest of Try Tight Turns. **From a stop, with the gas, it doesn't work yet: 0 of 9 (see below).**
 
 **It makes about half of the turns.** Four recorded turns of the route without a light or a sign, driven again by the real route model from the recorded pictures, with all the car's limits and today's
 steering torque. The driver signals 60 m before. A run ends 5 m beside the driver's own path:

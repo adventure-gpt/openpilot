@@ -191,6 +191,11 @@ FEATURES: tuple[Feature, ...] = (
     "stays on. Steering comes back a second after the signal ends. Below this speed a signal does not start a lane change. With 10 mph it starts one " +
     "from 10 mph on, otherwise from 20 mph on."), default=10, next_drive=True,
     choices=((0, tr_noop("Off")), (10, tr_noop("10 mph")), (20, tr_noop("20 mph")), (25, tr_noop("25 mph")), (30, tr_noop("30 mph")))),
+  Feature("WhiskersFinishTurn", Place.DRIVING, tr_noop("Finish the Turn You Start"), tr_noop(
+    "While your turn signal pauses the steering at a turn on your route: once you have steered about a third of the turn and let go of the wheel, " +
+    "WhiskersPilot steers the rest, if the driving model plans it. Keep your hand on the wheel to do it all yourself. It can end up a few feet beside the " +
+    "way that you would take: be ready to steer. Needs Pause Steering on Signal, a destination and the driving model for routes."),
+    default=True, next_drive=True),
   Feature("WhiskersSignalAtStop", Place.DRIVING, tr_noop("Tell Turns from Lane Changes"), tr_noop(
     "Below 35 mph while you slow down, and close to a stop, your turn signal is taken for a turn: it doesn't start or offer a lane change until " +
     "you switch it off and on again. On one-way roads and highways only close to a stop. Finds more stops with the map on this device."),
