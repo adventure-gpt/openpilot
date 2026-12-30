@@ -95,11 +95,16 @@ def versions(db) -> dict[str, str]:
   return found
 
 
+# WhiskersSim draws the road, says itself what mapinfod would say, and has no screen
+NOT_IN_THE_SIMULATOR = re.compile(r"docs/|[^/]*\.md$|openpilot/selfdrive/ui/|openpilot/(.*/)?tests/|"
+                                  r"openpilot/selfdrive/navigation/(navd|mapinfod|road_ahead|map_details|destinations|unfinished_trip)\.py$")
+
+
 def twin(commit: str, ledger: list[dict]) -> str:
-  """The commit with the same files that was driven already, as after taking a version back. Otherwise the commit itself."""
+  """The commit that was driven already and drives the same, as after taking a version back or a change to the screen. Otherwise the commit itself."""
   def files(c: str) -> str:
     try:
-      return run("git", "rev-parse", f"{c}^{{tree}}")
+      return "\n".join(line for line in run("git", "ls-tree", "-r", c).splitlines() if not NOT_IN_THE_SIMULATOR.match(line.partition("\t")[2]))
     except RuntimeError:  # not here, or no longer
       return c
   mine = files(commit)

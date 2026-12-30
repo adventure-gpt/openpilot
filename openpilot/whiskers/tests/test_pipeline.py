@@ -1046,17 +1046,20 @@ class TestHunt(Temporary):
     self.assertEqual(hunt.screen(self.tmp / "0000001c--aa"), {"late": 10.0, "worst": 2, "minutes": {1: 0.0, 2: 20.0}, "work": 36.0})
     self.assertIsNone(hunt.screen(self.tmp / "nothing"))
 
-  def test_a_version_with_the_same_files_was_driven_already(self):
-    trees = {"a": "1", "b": "2", "c": "2"}
+  def test_a_version_that_drives_the_same_was_driven_already(self):
+    """The same files, or others that the simulator doesn't use: the screen, the maps, tests and texts. Everything else counts"""
+    files = {"openpilot/whiskers/approach.py": 1, "openpilot/selfdrive/navigation/route.py": 1, "openpilot/selfdrive/navigation/road_ahead.py": 1,
+             "openpilot/selfdrive/ui/ui.py": 1, "openpilot/whiskers/tests/test_ui.py": 1, "docs/whiskerspilot/MAPS.md": 1, "STATUS.md": 1}
+    trees = {"a": files, "b": files | {"openpilot/whiskers/approach.py": 2}, "c": files | dict.fromkeys(list(files)[2:], 3),
+             "d": files | {"openpilot/selfdrive/navigation/route.py": 2}, "e": files | {"openpilot/whiskers/approach.py": 2, "STATUS.md": 2}}
 
     def git(*command, timeout=60):
-      commit = command[-1].removesuffix("^{tree}")
-      if commit not in trees:
+      if command[-1] not in trees:
         raise RuntimeError("unknown commit")
-      return trees[commit]
+      return "\n".join(f"100644 blob {blob}\t{name}" for name, blob in trees[command[-1]].items())
     with mock.patch.object(hunt, "run", git):
       ledger = [{"commit": "gone"}, {"commit": "a"}, {"commit": "b"}]
-      self.assertEqual([hunt.twin(c, ledger) for c in ("a", "b", "c", "d")], ["a", "b", "b", "d"])
+      self.assertEqual([hunt.twin(c, ledger) for c in "abcdex"], ["a", "b", "a", "d", "b", "x"])
 
   def test_which_versions(self):
     """What is on the 3X, not what its newest drive had. A branch that is already in the car isn't the next version."""
