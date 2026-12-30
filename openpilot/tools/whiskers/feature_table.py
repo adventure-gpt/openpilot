@@ -29,7 +29,7 @@ def text() -> str:
   for place in Place:
     parts.append(f"\n## {place.capitalize()}\n\n| Feature | What it does | Default | Tried in the car | Param |\n|---|---|---|---|---|\n")
     for feature in of(place):
-      tried = "Waiting: " + feature.waits_for if feature.waits_for else "No" if feature.untried else "Doesn't matter"
+      tried = "Waiting: " + feature.waits_for if feature.waits_for else "No" if feature.untried else "Yes"
       parts.append(f"| {feature.title} | {feature.description} | {shown(feature, feature.default)} | {tried} | `{feature.param}` |\n")
   return "".join(parts)
 
