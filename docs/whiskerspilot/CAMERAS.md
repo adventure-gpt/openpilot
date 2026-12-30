@@ -200,6 +200,8 @@ Prices are from late December 2026; Nvidia raised its modules by up to 101% in J
 
 Added 2026-12-30, after Bryan asked why the kits cost so much and said jank is fine.
 
+**On hold: nothing gets ordered until Bryan explicitly says so (2026-12-30). What follows is a plan on paper.**
+
 **Buy first: one $31 webcam from Walmart and a $16 cable, about $57 with a home-made mount, and test it on a PC at home. Then a Jetson Orin Nano Super as the car's
 camera computer.** Everything, five cameras included, comes to about $1,131. No laptop in the car (Bryan, 2026-12-30). The $589 kit is no longer the first purchase:
 it is only worth buying if the cheap camera fails at night and the reason is the camera. How to test: [CAMERAS-C1-TEST.md](CAMERAS-C1-TEST.md).
