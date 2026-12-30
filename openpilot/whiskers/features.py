@@ -44,7 +44,7 @@ class Feature:
   choices: tuple[tuple[Value, str], ...] = ()  # more than on and off: each value and its button
   parked: bool = False      # can only be changed while the car is off
   next_drive: bool = False  # read once, when the drive starts
-  untried: bool = True      # nobody has used it in the car yet, and Settings says so
+  untried: bool = True      # nobody has used it in the car yet, and Settings says so. After the first drive with it, set this to False
   waits_for: str = ""       # not usable yet, and why. The switch is there but can't be turned on
 
 
@@ -53,26 +53,26 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersFullStop", Place.DRIVING, tr_noop("Complete Stop, Then Wait for You"), tr_noop(
     "When WhiskersPilot plans to stop and no car ahead is the reason, it stops completely and stays until you press the gas, also when a light turns " +
     "green. Behind other cars it goes on by itself. Also slows down for stop signs that the map on this device knows and the camera may miss; the gas " +
-    "pedal waves one through. It can still miss a sign or a light: be ready to brake."), default=True, next_drive=True),
+    "pedal waves one through. It can still miss a sign or a light: be ready to brake."), default=True, next_drive=True, untried=False),
   Feature("WhiskersEarlyBraking", Place.DRIVING, tr_noop("Brake Earlier and Evenly"), tr_noop(
-    "Starts to slow down as soon as the driving model plans to, at an even pace, instead of late and hard."), default=True, next_drive=True),
+    "Starts to slow down as soon as the driving model plans to, at an even pace, instead of late and hard."), default=True, next_drive=True, untried=False),
   Feature("WhiskersCurveSpeed", Place.DRIVING, tr_noop("Slow Down for Curves"), tr_noop(
     "Slows down gently before curves that the camera sees, with or without a route. The map on this device helps to tell how sharp they are, and never " +
-    "brakes for a curve alone."), default=True, next_drive=True),
+    "brakes for a curve alone."), default=True, next_drive=True, untried=False),
   Feature("WhiskersLeadRoom", Place.DRIVING, tr_noop("More Room Behind Cars"), tr_noop(
     "Keeps about a third of a second more to the car ahead in every personality, and starts to slow down earlier for a slower or stopped one."),
-    default=True, next_drive=True),
+    default=True, next_drive=True, untried=False),
   Feature("WhiskersKeepSpeed", Place.DRIVING, tr_noop("Keep Up Speed"), tr_noop(
     "On clear road, speeds up gently toward your set speed when the driving model is content with less. Not when there is a car, stop, light, curve or " +
     "turn ahead that it would have to slow down for again. Needs the map details of the area on this device. The model may be slow for a " +
     "reason that this doesn't know: watch the road."),
-    default=True, next_drive=True),
+    default=True, next_drive=True, untried=False),
   Feature("WhiskersCalmModel", Place.DRIVING, tr_noop("Fewer False Slowdowns"), tr_noop(
     "When the driving model brakes lightly for something far ahead, and neither the map nor the camera's search for cars knows a reason, the car only " +
     "lifts off until the model has meant it for two seconds. Firmer braking, and braking for anything near, is never held back. Needs the map on " +
-    "this device."), default=True, next_drive=True),
+    "this device."), default=True, next_drive=True, untried=False),
   Feature("WhiskersCoastDown", Place.DRIVING, tr_noop("Ease Down to the Set Speed"), tr_noop(
-    "Coasts down when you lower the set speed or let go of the gas above it, instead of braking for every mph."), default=True, next_drive=True),
+    "Coasts down when you lower the set speed or let go of the gas above it, instead of braking for every mph."), default=True, next_drive=True, untried=False),
   Feature("WhiskersTurnSpeed", Place.DRIVING, tr_noop("Slow Down for Your Turns"), tr_noop(
     "Slows down to about 10 mph for a turn on your route once you signal that way, or once the driving model plans to turn, and only a little without that. " +
     "The car may then turn by itself: it doesn't wait for oncoming cars, and it may cut the corner, so be ready to brake and steer. Says so when it isn't " +
@@ -80,7 +80,7 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersTryTurns", Place.DRIVING, tr_noop("Try Tight Turns"), tr_noop(
     "Turns at corners on your route by itself when you signal that way, as far as the steering can. Not at traffic lights, and at stop signs only after it " +
     "has stopped. It can't be trusted to wait for oncoming cars, bicycles or people: signal only when the way is clear, and be ready to brake and steer. " +
-    "Needs a destination, the map on this device and the driving model for routes. Not tried on the road yet."), next_drive=True),
+    "Needs a destination, the map on this device and the driving model for routes."), next_drive=True),
   Feature("WhiskersBendSpeed", Place.DRIVING, tr_noop("Slow Down Before Tight Bends"), tr_noop(
     "Slows down a little before a tight bend that the map and the camera both show, to what the steering can hold. That keeps it from running wide, and from " +
     "braking hard in the bend. It also slows down for some bends that don't need it."), next_drive=True),
@@ -109,10 +109,10 @@ FEATURES: tuple[Feature, ...] = (
     "Needs a radar that reports objects, or one of the settings above."), next_drive=True),
   Feature("WhiskersCameraSlowdown", Place.DRIVING, tr_noop("Slow Down for Cars Far Ahead"), tr_noop(
     "Starts to brake lightly when the Sonata's own front camera sees a car far ahead slow down and WhiskersPilot's camera doesn't yet. The gap you keep " +
-    "stays as it is. Not tried on the road yet: it can also slow down a little for nothing. It does nothing if the radar reports " +
+    "stays as it is. It can also slow down a little for nothing. It does nothing if the radar reports " +
     "objects, or with Follow Cars with the Car's Own Radar."), next_drive=True),
   Feature("WhiskersSmoothStops", Place.DRIVING, tr_noop("Smoother Stops"), tr_noop(
-    "Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened."), default=True, next_drive=True),
+    "Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened."), default=True, next_drive=True, untried=False),
   Feature("WhiskersStopNormal", Place.DRIVING, tr_noop("Stopping in Normal Mode"), tr_noop(
     "How the car comes to a stop at signs and behind cars while the driving mode is Normal. Gentle begins earliest, Firm latest. The distance to other " +
     "cars doesn't change. At a red light with nobody ahead it is the same in all three. On snow or ice choose " +
@@ -129,15 +129,15 @@ FEATURES: tuple[Feature, ...] = (
     default=2, choices=((0, tr_noop("Calm")), (1, tr_noop("Brisk")), (2, tr_noop("Strong"))), next_drive=True),
   Feature("WhiskersLearnedSteering", Place.DRIVING, tr_noop("Learned Steering"), tr_noop(
     "Adds a small correction from a steering model learned on other Sonatas, mostly felt at low speed. It stays close to the standard " +
-    "steering."), default=True, next_drive=True),
+    "steering."), default=True, next_drive=True, untried=False),
   Feature("WhiskersLaneGuard", Place.DRIVING, tr_noop("Stay Between the Lines"), tr_noop(
     "Steers a little toward the middle of the lane when the driving model gets close to a line or cuts a curve. It only acts on lines that the camera " +
     "sees clearly, and it is weaker than your hand. In turns at junctions there are no lines to go by: there you still have to watch the corner. " +
     "Around parked cars and cyclists, steer yourself: it holds the car in the lane and doesn't know that they are there."),
-    default=True, next_drive=True),
+    default=True, next_drive=True, untried=False),
   Feature("WhiskersLaneGuardRoom", Place.DRIVING, tr_noop("More Room Around Parked Cars"), tr_noop(
     "On straight roads, Stay Between the Lines lets the car go up to the center line, so it can move over when the driving model goes around something. " +
-    "The model often doesn't, and doesn't always see parked cars, cyclists or people: steer around them yourself. Not tried on the road yet. " +
+    "The model often doesn't, and doesn't always see parked cars, cyclists or people: steer around them yourself. " +
     "Needs Stay Between the Lines."), next_drive=True),
   Feature("WhiskersLearnedCurves", Place.DRIVING, tr_noop("Slow Down for Curves It Knows"), tr_noop(
     "Slows down gently before a curve on a road that this car has driven at least three times, before the camera sees it and without a route. It goes by how " +
@@ -153,7 +153,7 @@ FEATURES: tuple[Feature, ...] = (
     "On a two-way road without lane lines, steers a little to the right of the middle, where the driving model alone drives down the middle. It goes by the " +
     "edges of the road that the camera sees and is much weaker than your hand. It gives room when the model steers around something, but it can't see " +
     "parked cars or people itself: watch the right side. Half as strong with a destination set. Steer it to where you want it, and it goes less far."),
-    default=True, next_drive=True),
+    default=True, next_drive=True, untried=False),
   Feature("WhiskersUnansweredStop", Place.DRIVING, tr_noop("Stop if Nobody Answers"), tr_noop(
     "If nobody touches the wheel, a pedal or a button for several seconds while \"Are You There?\" or the steering limit warning asks you to take over, " +
     "WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. " +
@@ -169,10 +169,10 @@ FEATURES: tuple[Feature, ...] = (
     "emergency braking check is done."), next_drive=True, parked=True),
   Feature("WhiskersLongFollow", Place.DRIVING, tr_noop("Relaxed Follows Farther"), tr_noop(
     "The Relaxed driving personality keeps 1.75 seconds to the car ahead. Without this it keeps the same 1.45 seconds as Standard."),
-    default=True, next_drive=True),
+    default=True, next_drive=True, untried=False),
   Feature("WhiskersSteerLimitSlowdown", Place.DRIVING, tr_noop("Ease Off When Steering Is at Its Limit"), tr_noop(
     "In a curve where the car's steering motor already gives all it can and that isn't enough, WhiskersPilot slows down a little. It still asks you to " +
-    "take over."), default=True, next_drive=True),
+    "take over."), default=True, next_drive=True, untried=False),
   Feature("WhiskersSignalPause", Place.DRIVING, tr_noop("Pause Steering on Signal"), tr_noop(
     "Below this speed your own turn signal pauses the steering, for turning at a corner, also at a turn on your route: you steer. Speed control " +
     "stays on. Steering comes back a second after the signal ends. Below this speed a signal does not start a lane change."),
@@ -197,7 +197,7 @@ FEATURES: tuple[Feature, ...] = (
     "Warns you when the map shows a stop sign ahead and the car isn't slowing down for it, also while you drive by hand. Traffic lights are only shown, " +
     "because the map doesn't know their color. It never brakes. A missing sign on the map means nothing."), default=True),
   Feature("WhiskersGreenLight", Place.ALERTS, tr_noop("Green Light Chime"), tr_noop(
-    "A quiet chime when you stand at a light and the driving model sees that it may go. Look before you drive: it can be wrong."), default=True),
+    "A quiet chime when you stand at a light and the driving model sees that it may go. Look before you drive: it can be wrong."), default=True, untried=False),
   Feature("WhiskersSignCamera", Place.ALERTS, tr_noop("Look for Signs and Lights"), tr_noop(
     "Looks for stop signs and traffic lights in the road camera's picture, four times a second, and joins them with the map. They are shown, and Stop " +
     "Ahead Warning also warns of signs that the map doesn't have and of red lights. It never brakes by itself. It pauses when the driving model needs " +
@@ -206,7 +206,7 @@ FEATURES: tuple[Feature, ...] = (
     "A quiet chime when you stand still and the car in front of you has driven off."), default=True),
   Feature("WhiskersRainIce", Place.ALERTS, tr_noop("Rain and Ice"), tr_noop(
     "Reminds you once to leave more room when the wipers have run for a while, and warns once when it is close to freezing outside. It changes nothing " +
-    "about the driving."), default=True),
+    "about the driving."), default=True, untried=False),
   Feature("WhiskersLightsOff", Place.ALERTS, tr_noop("Headlights Are Off"), tr_noop(
     "Warns with a sound when you drive in the dark with the headlights off or with only the parking lights on, and again every two minutes. It can't " +
     "switch them on."), default=True),
@@ -227,30 +227,30 @@ FEATURES: tuple[Feature, ...] = (
     default="normal", choices=(("normal", tr_noop("Normal")), ("quiet", tr_noop("Quiet")), ("off_only", tr_noop("Off Only")))),
   # *** Screen ***
   Feature("WhiskersBlindSpotMarks", Place.SCREEN, tr_noop("Blind Spot Marks"), tr_noop(
-    "A mark at the edge of the screen while a car is in your blind spot, stronger when you signal that way."), default=True),
+    "A mark at the edge of the screen while a car is in your blind spot, stronger when you signal that way."), default=True, untried=False),
   Feature("WhiskersLeadMarker", Place.SCREEN, tr_noop("Distance to the Car Ahead"), tr_noop(
-    "Shows the distance to the car that WhiskersPilot follows, and whether the radar measured it or the camera estimated it."), default=True),
+    "Shows the distance to the car that WhiskersPilot follows, and whether the radar measured it or the camera estimated it."), default=True, untried=False),
   Feature("WhiskersSpeedLimitSign", Place.SCREEN, tr_noop("Speed Limit"), tr_noop(
     "Shows the speed limit from the map or from the car's own navigation. It is only shown: WhiskersPilot doesn't change its speed for it. The map can be " +
-    "wrong or out of date."), default=True),
+    "wrong or out of date."), default=True, untried=False),
   Feature("WhiskersOutsideTemp", Place.SCREEN, tr_noop("Outside Temperature"), tr_noop(
-    "Shows the temperature that the car measures, in blue when it is close to freezing."), default=True),
+    "Shows the temperature that the car measures, in blue when it is close to freezing."), default=True, untried=False),
   Feature("WhiskersTirePressure", Place.SCREEN, tr_noop("Tire Pressure"), tr_noop(
     "Shows which tire is low, and nothing while all four are fine."), default=True),
   Feature("WhiskersStopColors", Place.SCREEN, tr_noop("Path Shows Slowing and Stopping"), tr_noop(
     "The path on the road turns amber while WhiskersPilot slows down, and striped red when it is going to stop or brakes hard. It shows only when " +
-    "WhiskersPilot controls the speed."), default=True),
+    "WhiskersPilot controls the speed."), default=True, untried=False),
   Feature("WhiskersSlowingReason", Place.SCREEN, tr_noop("Why It Slows Down"), tr_noop(
     "Says below your speed what WhiskersPilot slows down for: a curve, a stop sign, the car ahead. It says nothing when the driving model brakes by " +
-    "itself, which doesn't tell why."), default=True),
+    "itself, which doesn't tell why."), default=True, untried=False),
   Feature("WhiskersKnownRoad", Place.SCREEN, tr_noop("Known Road"), tr_noop(
     "On a road that this car remembers, a small sign says how often it was driven, and what comes next: a usual stop, a tight curve or rough road. Needs " +
     "Learn the Roads You Drive."), default=True),
   Feature("WhiskersSteeringBar", Place.SCREEN, tr_noop("Steering Effort"), tr_noop(
-    "A bar at the bottom shows how much of the car's steering WhiskersPilot is using. When it is full, be ready to steer."), default=True),
+    "A bar at the bottom shows how much of the car's steering WhiskersPilot is using. When it is full, be ready to steer."), default=True, untried=False),
   Feature("WhiskersStoppedTimer", Place.SCREEN, tr_noop("Time at a Stop"), tr_noop(
     "Shows under your speed how long you have been standing, after five seconds. Not in park or reverse, and not in the first minute of a drive."),
-    default=True),
+    default=True, untried=False),
   Feature("WhiskersSideView", Place.SCREEN, tr_noop("Side Window on Your Turn Signal"), tr_noop(
     "Shows the side window as the cabin camera sees it while your turn signal is on. It is no blind spot check: look over your shoulder.")),
   Feature("WhiskersNightScreen", Place.SCREEN, tr_noop("Calm Night Screen"), tr_noop(
@@ -263,21 +263,22 @@ FEATURES: tuple[Feature, ...] = (
     "How bright the screen is while you drive in the dark. Auto is the darkest that the display does well. Dimmer darkens everything a little more, " +
     "alerts too."), default=0, choices=((0, tr_noop("Auto")), (18, tr_noop("Dimmer")), (45, tr_noop("Brighter")), (65, tr_noop("Bright")))),
   Feature("WhiskersLargeText", Place.SCREEN, tr_noop("Larger Text While Driving"), tr_noop(
-    "Speeds, distances, directions and alerts on the driving screen are about a quarter larger, where they fit."), default=True),
+    "Speeds, distances, directions and alerts on the driving screen are about a quarter larger, where they fit."), default=True, untried=False),
 
   # *** Navigation ***
   Feature("WhiskersStartScreen", Place.NAVIGATION, tr_noop("Where To? Before You Drive"), tr_noop(
     "When the car is on and hasn't been driven yet, half of the screen asks where to go: Search, Use Phone, Home and Work. It makes room for the road " +
-    "as you pull away, and comes back the next time you switch the car on."), default=True),
+    "as you pull away, and comes back the next time you switch the car on."), default=True, untried=False),
   Feature("WhiskersMapInfo", Place.NAVIGATION, tr_noop("Road Details from the Map"), tr_noop(
     "Reads speed limits, stop signs, traffic lights and curves from the map on this device. The speed limit, the stop warning and the curve slowdown need " +
     "it. It needs a map details file, see docs/whiskerspilot/MAP-DETAILS.md, and does nothing without one. The map can be wrong or incomplete."),
-    default=True),
+    default=True, untried=False),
   Feature("WhiskersLearnStops", Place.NAVIGATION, tr_noop("Learn Stop Signs"), tr_noop(
     "Remembers where you came to a full stop at a crossing that the map isn't sure about. After the second time it counts as a stop sign. If the " +
-    "car slows down for one that isn't there, press the gas: it learns that too. The places stay on this device."), default=True, next_drive=True),
+    "car slows down for one that isn't there, press the gas: it learns that too. The places stay on this device."),
+    default=True, next_drive=True, untried=False),
   Feature("WhiskersSpokenDirections", Place.NAVIGATION, tr_noop("Spoken Directions"), tr_noop(
-    "Says the next turn out loud. An alert always goes first."), default=True),
+    "Says the next turn out loud. An alert always goes first."), default=True, untried=False),
   Feature("WhiskersPhoneShare", Place.NAVIGATION, tr_noop("Places Shared from Your Phone"), tr_noop(
     "Accepts a place that you share from Google Maps, Apple Maps or another app. The link is opened on this device to find out where it leads."),
     default=True),
@@ -300,7 +301,7 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersLiveTraffic", Place.NAVIGATION, tr_noop("Live Traffic"), tr_noop(
     "Asks Mapbox every few minutes how long the rest of the way takes in today's traffic, which sends it your position. Reroute also takes a way that " +
     "saves at least 3 minutes and a tenth of the time, never close to a turn and never instead of a way you chose. It needs a Mapbox token."),
-    default="time", choices=(("off", tr_noop("Off")), ("time", tr_noop("On")), ("reroute", tr_noop("Reroute")))),
+    default="time", choices=(("off", tr_noop("Off")), ("time", tr_noop("On")), ("reroute", tr_noop("Reroute"))), untried=False),
   Feature("WhiskersMapboxMap", Place.NAVIGATION, tr_noop("Mapbox's Map Where Yours Ends"), tr_noop(
     "Past the edge of the offline map, or without one, the map comes from Mapbox while there is a connection. It needs a Mapbox token, and Route " +
     "Provider on Auto or Mapbox. It tells Mapbox which part of the map you see."), default=True),
@@ -331,7 +332,7 @@ FEATURES: tuple[Feature, ...] = (
     "off. Everybody in the car can be heard on it."), next_drive=True),
   Feature("WhiskersDriveSummary", Place.DRIVES, tr_noop("Summary After Each Drive"), tr_noop(
     "Shows how the last drive went on the home screen: time, distance, how much of it WhiskersPilot drove, take-overs, hard braking and warnings."),
-    default=True, next_drive=True),
+    default=True, next_drive=True, untried=False),
   Feature("WhiskersAutoClip", Place.DRIVES, tr_noop("Keep Hard Moments"), tr_noop(
     "Keeps the video around a hard jolt, very hard braking, a warning or a sudden take-over for longer when the storage is full: up to an hour of " +
     "it. What you bookmarked or kept yourself always comes first."), default=True, next_drive=True),

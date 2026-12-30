@@ -73,6 +73,10 @@ class TestList(OpenpilotTestCase):
         assert not features.on(params, feature.param), f"{feature.param} can't work yet, and may not look as if it did"
     assert set(json.loads(json.dumps(features.settings(params)))) == {feature.param for feature in FEATURES}
 
+  def test_nobody_has_tried_it_is_said_once(self):
+    for feature in FEATURES:
+      assert "tried" not in feature.description.lower(), f"{feature.param}: Settings adds that sentence by itself, while untried is set"
+
   def test_guide(self):
     assert feature_table.DOC.read_text(encoding="utf-8") == feature_table.text(), "run openpilot/tools/whiskers/feature_table.py"
 

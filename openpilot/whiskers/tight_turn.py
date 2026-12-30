@@ -6,7 +6,8 @@ alert for the screen and the speaker; nothing about the driving depends on it.
 * Only while WhiskersPilot is steering. Whoever drives by hand doesn't need to be told to steer.
 * One chime for each turn, when it is announced. Turns that follow each other closely share one.
 * The text stays until the turn is done, but not while the car stands, nor once the driver steers.
-* Any other alert goes first, see PRIORITY. A chime that was drowned out by one comes after it.
+* No chime while the driver has the wheel in hand. If they still have it at the turn, they are taking it.
+* Any other alert goes first, see PRIORITY. A chime that was drowned out by one comes after it. Right after engaging only the text is there.
 * With "Try Tight Turns" on, the car may well turn, so the text asks to be ready instead.
 
 YourTurn is the other half: at the corner, with nothing of the turn in the driving model's path, it says so. On 2026-12-29 the car drove straight on at such a
@@ -27,9 +28,11 @@ PRIORITY = Priority.LOWER  # below "Take Control", collision warnings, lane chan
 
 LEAD_SECONDS = 10.0        # how early a turn is announced...
 LEAD_DISTANCE = (180.0, 400.0)  # ...and at least and at most how many meters before it; the first is 600 feet
-CHIME_SECONDS = 1.0        # shown for this long, the announcement has been heard
+CHIME_SECONDS = 0.3        # shown for this long, the announcement has been heard: soundd plays a chime to its end
+ENGAGE_SECONDS = 1.0       # after engaging, so that this chime doesn't cut that one off
 SAME_WARNING = 50.0        # meters after a turn in which another one is still part of the same announcement. Covers the GPS error too
 HANDS_ON_SECONDS = 3.0     # after the driver last steered
+STILL_STEERING = 0.5       # s. The same for the chime, short: whoever lets go before the turn has to hear it at once
 STALE_SECONDS = 3.0        # navd sends once a second. Without news for longer, nothing is known about the road ahead
 HERE = 15.0                # meters; closer than this a distance says nothing
 
@@ -54,6 +57,7 @@ class TightTurnWarning:
     self.warned_to = -math.inf   # on the odometer: turns that start before this have been announced
     self.saying: float | None = None  # on the odometer, the start of the turn that is being announced
     self.heard = 0.0             # seconds that the announcement under way was on the screen
+    self.engaged_for = 0.0       # s
     self.tries = False
 
   def read_settings(self, params: Params) -> None:
@@ -73,6 +77,7 @@ class TightTurnWarning:
   def update(self, sm, CS, engaged: bool, shown: str, metric: bool) -> Alert | None:
     """The alert to show now, if any, given the type of the one that is on the screen."""
     self._track(sm, CS)
+    self.engaged_for = self.engaged_for + DT_CTRL if engaged else 0.0
     lead = min(max(CS.vEgo * LEAD_SECONDS, LEAD_DISTANCE[0]), LEAD_DISTANCE[1])
     # a turn stays the one to talk about when the GPS moves it a little further away, or the car slows down for it
     saying = self.saying
@@ -84,9 +89,14 @@ class TightTurnWarning:
     # nor does the GPS interrupt an announcement by bringing back the turn before it
     start, end = ahead[0] if saying is None else min(ahead, key=lambda turn: abs(turn[0] - saying))
     chime = start > self.warned_to
+    if chime and self.since_steered < STILL_STEERING and start - self.odometer <= HERE:
+      chime, self.warned_to = False, end + SAME_WARNING
     if chime:
+      if self.since_steered < STILL_STEERING:
+        return None
       self.saying = start
-      self.heard = self.heard + DT_CTRL if shown == ALERT_TYPE else 0.0
+      chime = self.engaged_for >= ENGAGE_SECONDS
+      self.heard += DT_CTRL if chime and shown == ALERT_TYPE else 0.0
       if self.heard >= CHIME_SECONDS:
         self.warned_to, self.heard, self.saying = end + SAME_WARNING, 0.0, None
     else:
