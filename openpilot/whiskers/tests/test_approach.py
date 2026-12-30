@@ -250,6 +250,30 @@ class TestSlower(unittest.TestCase):
       assert car.v ** 2 / radius < 2.3 < v ** 2 / radius, (v, radius)
       assert min(car.asked) >= -approach.CURVE_HARDEST.max() - 1e-6
 
+  def test_gas_eases_off_in_a_bend(self):
+    """In a turn of 25 m the model wants 1 m/s^2 of gas: the car takes up speed to what the turn allows and stays there. It never brakes away what it has just
+    gained, as it did on the drives of 2026-12-29, and on the straight after the turn it has all the gas back within a second"""
+    car = Car(5.0, ONLY["curve"])
+    for _ in range(200):
+      car.step(bend(car.v, 25.0, 0.0), 1.0)
+    assert min(car.asked) >= 0.0, min(car.asked)
+    assert 1.8 < car.v ** 2 / 25.0 < 2.6, car.v
+    assert max(car.asked[:10]) == 1.0, "slow enough for all of it"
+    for _ in range(20):
+      car.step(bend(car.v, 1e6, 0.0), 1.0)
+    assert car.asked[-1] == 1.0
+
+  def test_no_brakes_on_the_way_out_of_a_bend(self):
+    """The model pulls out of the bend and the car is 2 mph faster than the rule would like: it coasts. Clearly too fast, or with a model that doesn't
+    pull out, it brakes as before"""
+    def hardest(v: float, model: float) -> float:
+      rule = Approach(ONLY["curve"], DT_MDL)
+      ends = np.where(v * T < 15.0, v / 25.0, 0.0)
+      return min(rule.cap(replace(world(v, yaw_rates=ends), a_model=model), model) for _ in range(20))
+    assert hardest(7.9, 0.5) >= 0.0
+    assert hardest(7.9, -0.1) < -0.4
+    assert hardest(10.5, 0.5) < -0.8
+
   def test_gentle_bends_and_straights_are_left_alone(self):
     for radius in (400.0, 1000.0, 1e6):
       rule = Approach(Settings(floor=False), DT_MDL)

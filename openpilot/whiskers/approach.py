@@ -61,6 +61,17 @@ CURVE_MARGIN = 1.0       # m/s too fast for a bend is no reason to brake in it
 CURVE_START = 0.35       # m/s^2
 CURVE_HARDEST = np.interp(T, [2.5, 4.5], [1.5, 0.7])  # far away it is only a lift of the foot
 CURVE_MIN = 5.0          # m/s, never slower than this for a curve
+# The gas eases off on the way to a bend's speed, so that nothing has to be braked away in the bend. Without it the model pulled off with 1 m/s^2 in the
+# bend, the rule above braked with as much once it was CURVE_MARGIN too fast, and let go again
+GAS_TIME = 1.2           # s in which the rest up to the bend's speed may be gained
+GAS_OVER = 0.4           # m/s that may stay over it, less than CURVE_MARGIN
+GAS_EASE = 0.25          # m/s^2 of slowing down before the bend that nobody minds, less than CURVE_START
+GAS_LAG = 0.4            # s until the car does what it is asked
+GAS_JERK = (4.0, 2.0)    # m/s^3 off and on
+# Where the model already pulls out of the bend that the car is in, braking for the last 2 mph is a lurch: only the gas waits there
+OUT_MODEL = (0.0, 0.3)   # m/s^2 that the model asks for
+OUT_WITHIN = 2.5         # s ahead that belong to the bend the car is in
+OUT_FASTER = 1.2         # times the bend's speed that it takes to brake there, about 2.7 m/s^2 sideways
 CURVE_POINTS = 28        # of the plan, 7.7 s
 
 # a complete stop
@@ -378,6 +389,7 @@ class Approach:
     self.out: float | None = None      # what cap() asks for, also while it eases off
     self.reason = "nothing"
     self.curve_speed = 0.0
+    self.gas: float | None = None  # m/s^2 of gas that a bend leaves, None: as much as planned
     self.lead_history: list[tuple[float, float]] = []
     self.lead_brakes: list[float] = []
     self.pull: float | None = None     # m/s^2, what it may pull with behind a car that is too close
@@ -539,11 +551,20 @@ class Approach:
   def _curve(self, w: World) -> float:
     x, planned = w.x[:CURVE_POINTS], np.maximum(w.speeds[:CURVE_POINTS], 3.0)
     allowed = self._curve_speeds(w)[:CURVE_POINTS]
+    self.curve_speed = float(allowed.min())
+    allowed = allowed * np.where(T[:CURVE_POINTS] < OUT_WITHIN, np.interp(w.a_model, OUT_MODEL, (1.0, OUT_FASTER)), 1.0)
     # nothing gets slower at once: a bend that is here already counts as a second away
     need = np.where(allowed < np.maximum(w.v, planned) - CURVE_MARGIN, (w.v ** 2 - allowed ** 2) / (2 * np.maximum(x, max(8.0, w.v))), 0.0)
-    self.curve_speed = float(allowed.min())
     worth = np.interp(w.v / allowed, *CURVE_WORTH)
     return float(np.clip(need, 0.0, np.minimum(CURVE_HARDEST[:CURVE_POINTS], worth)).max())
+
+  def _easy_gas(self, w: World, planned: float) -> float:
+    """The plan's gas, no more than the bends ahead let the car keep"""
+    speeds = np.sqrt(self._curve_speeds(w)[:CURVE_POINTS] ** 2 + 2 * GAS_EASE * np.maximum(w.x[:CURVE_POINTS], 0.0))
+    most = max((float(speeds.min()) + GAS_OVER - w.v - max(w.a, 0.0) * GAS_LAG) / GAS_TIME, 0.0)
+    was = self.gas if self.gas is not None else planned
+    self.gas = float(np.clip(min(planned, most), was - GAS_JERK[0] * self.dt, was + GAS_JERK[1] * self.dt)) if most < planned or was < planned else None
+    return planned if self.gas is None else max(min(planned, self.gas), 0.0)
 
   @staticmethod
   def _curve_speeds(w: World, less: float = 0.0) -> np.ndarray:
@@ -754,10 +775,11 @@ class Approach:
     self._drive_on(w.v)
     if planned > 0.0:
       planned = self._uncrowded(w, planned)
+      planned = self._easy_gas(w, planned) if self.on.curve else planned
       if self.go_gently > 0.0 and w.v < GO_GENTLY_BELOW:
         planned = min(planned, GO_GENTLY)
     else:
-      self.pull = None
+      self.pull = self.gas = None
 
     self.asked["even"] = min(self.demands["even"].update(self._even(w) if self.on.even else 0.0), HARDEST)
     self.asked["curve"] = self.demands["curve"].update(self._curve(w) if self.on.curve else 0.0)
