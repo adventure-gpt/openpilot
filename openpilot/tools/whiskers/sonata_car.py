@@ -283,7 +283,7 @@ class SonataCar:
     button = self.button if now - self.pressed_at < 0.2 else Buttons.NONE
     out = [("TCS11", 0, {}), ("SAS11", 0, {"SAS_Angle": state.steering_angle}), ("LVR12", 0, {"CF_Lvr_Gear": 5}),
            ("MDPS12", 0, {"CR_Mdps_StrColTq": state.user_torque / 100, "CR_Mdps_OutTq": self.torque * 38, "CF_Mdps_ToiActive": self.torque != 0}),
-           ("EMS16", 0, {"CF_Ems_AclAct": state.user_gas > 0, "AliveCounter": f % 4}), ("LKAS11", 2, {"CF_Lkas_MsgCount": f % 16})]
+           ("EMS16", 0, {"CF_Ems_AclAct": state.user_gas > 0 or self.world.gas_pressed, "AliveCounter": f % 4}), ("LKAS11", 2, {"CF_Lkas_MsgCount": f % 16})]
     if f % 2 == 0:
       n = f // 2
       out += [("WHL_SPD11", 0, {f"WHL_SPD_{w}": kph for w in ("FL", "FR", "RL", "RR")} |
@@ -294,7 +294,7 @@ class SonataCar:
     if f % 5 == 0:
       out += [("LCA11", 0, {"CF_Lca_Stat": 2 if v > 8 else 1}), ("LFAHDA_MFC", 2, {})]
     if f % 10 == 0:
-      out += [("CGW1", 0, {"CF_Gway_DrvSeatBeltSw": 1, "CF_Gway_TurnSigLh": state.left_blinker, "CF_Gway_TurnSigRh": state.right_blinker}),
+      out += [("CGW1", 0, {"CF_Gway_DrvSeatBeltSw": 1, "CF_Gway_TurnSigLh": self.world.side == "left", "CF_Gway_TurnSigRh": self.world.side == "right"}),
               ("CLU15", 0, {"CF_Clu_VehicleSpeed": kph}), ("TCS15", 0, {})]
     if f % 20 == 0:
       out += [("CGW2", 0, {})]
