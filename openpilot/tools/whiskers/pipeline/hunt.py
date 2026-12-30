@@ -61,7 +61,9 @@ OF_THE_DRIVING = (features.Place.DRIVING, features.Place.ALERTS)  # these tabs i
 ALSO = ("WhiskersIgnoreRadarPoints", "WhiskersLaneEnds", "WhiskersLimitPress", "WhiskersAutoSetSpeed", "WhiskersLimitOver", "WhiskersSignalAtStop",
         "WhiskersLimoStop", "WhiskersLowSpeedTorqueRate")  # not in this branch's list yet
 IN_THE_CAR = "car-settings.json"
-RADAR = "--radar 110 --real-radar"  # what the car's own radar reports, as untidy as it does
+# The car's own radar, as untidy as it is. It has a standing car first from 62 to 164 m on, by chance: no --radar here, which would cut the good half off (at
+# 65 mph the end of a queue was hit at 22 mph with 110 m, at 4 mph without that)
+RADAR = "--real-radar"
 
 
 def batches() -> list[dict]:

@@ -3,7 +3,7 @@
 # The settings that the car has are added to each, and its radar where a batch says nothing about radar (hunt.py).
 
 # Branches where the next version is put together. The first that has something the car doesn't have yet is compared with the car's
-next = ["whiskerspilot-home7", "whiskerspilot-home6"]
+next = ["whiskerspilot-home10", "whiskerspilot-home9b", "whiskerspilot-home7"]
 
 [[batch]]
 name = "with-radar"

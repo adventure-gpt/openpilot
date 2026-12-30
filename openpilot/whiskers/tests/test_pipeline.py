@@ -1126,7 +1126,7 @@ class TestHunt(Temporary):
       self.assertEqual(hunt.start(None, self.said.append), 1)  # nothing known about the car yet
       hunt.collect(self.said.append)
       with mock.patch.object(hunt, "car_settings", return_value=car):
-        self.assertEqual(hunt.words(todo[0], "c", car), "suite --radar 110 --real-radar --set WhiskersSeenStops=2 --set WhiskersTurnSpeed=1")
+        self.assertEqual(hunt.words(todo[0], "c", car), "suite --real-radar --set WhiskersSeenStops=2 --set WhiskersTurnSpeed=1")
         self.assertEqual(hunt.words({"sim": "suite radar=60"}, "c", car | {"WhiskersSeenStops": "0"}), "suite radar=60 --set WhiskersTurnSpeed=1")
         self.assertNotIn("radar", hunt.words(todo[0], "c", car | {"WhiskersIgnoreRadarPoints": "1"}))
         self.assertEqual(hunt.start(None, self.said.append), 1)  # so it counts as not driven
