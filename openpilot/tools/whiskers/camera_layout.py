@@ -113,8 +113,8 @@ def fitted(cams: list[Cam], lens: Lens, pitch: float) -> list[Cam]:
 USB_REAR = fitted(REAR_GLASS, WEBCAM, -3)
 CHEAP: dict[str, tuple[str, list[Cam]]] = {
   "C1": ("One behind the rear glass", USB_REAR),
-  "C2": ("Three behind glass", USB_REAR + fitted(QUARTER_GLASS, WEBCAM, -15)),
-  "C3": ("Four outside, one behind glass", fitted(GRILLE, USB_FISHEYE, -15) + fitted(TRUNK, USB_FISHEYE, -20) +
+  "C3": ("Three behind glass", USB_REAR + fitted(QUARTER_GLASS, WEBCAM, -15)),
+  "C4": ("Four outside, one behind glass", fitted(GRILLE, USB_FISHEYE, -15) + fitted(TRUNK, USB_FISHEYE, -20) +
          fitted(MIRROR_DOWN, USB_FISHEYE, -25) + USB_REAR),
 }
 

@@ -354,4 +354,4 @@ fork as an archive/redirect.
 6. Look in his first logs for how the Sonata's turn signals and blind spot status work.
 7. Later: connect the fine-tuning to comma's public world model for closed-loop training. A far-out goal, not a current one.
 8. Surround cameras: researched and designed 2026-12-30, nothing bought or built ([CAMERAS.md](docs/whiskerspilot/CAMERAS.md)). Next: measure the car, then one
-   cheap USB camera behind the rear glass on a laptop (about $57; three $199, five $614). Bryan decides on buying. LiDAR: not started.
+   $31 webcam tested on a PC, then a Jetson Orin Nano Super in the car ($602; five cameras $1,131). No laptop in the car. LiDAR: not started.

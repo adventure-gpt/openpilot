@@ -2,15 +2,16 @@ step,item,part,supplier,qty,low,expected,high,basis,source
 C1,USB webcam 1440p; 85 degrees,onn 1440p webcam with autofocus,Walmart,1,31.43,31.43,82.99,listed 2026-12-30; high is the IMX323 camera with a 2.8 to 12 mm lens,https://www.walmart.com/ip/957953734
 C1,Active USB 2.0 extension 16 ft,Monoprice 16 ft active,Monoprice at Walmart,1,15.62,15.62,37.99,listed 2026-12-30,https://www.walmart.com/ip/40500580
 C1,Mount with a light shield,cardboard or 3D print; tape,own,1,5,10,25,estimate,
-C2,USB webcam for each rear side window,onn 1440p webcam with autofocus,Walmart,2,31.43,31.43,82.99,listed 2026-12-30,https://www.walmart.com/ip/957953734
-C2,Active USB 2.0 extension 16 ft,Monoprice 16 ft active,Monoprice at Walmart,2,15.62,15.62,37.99,listed 2026-12-30,https://www.walmart.com/ip/40500580
-C2,Mount with a light shield,3D print; tape,own,2,5,10,25,estimate,
-C2,USB-C car charger 100 W for the laptop,Tripp Lite dual port,CDW,1,27.99,27.99,54.99,listed; high is ALOGIC at Staples,https://www.cdw.com/product/eaton-tripp-lite-series-car-power-adapter-usb-c-100-watt/9180447
-C3,USB fisheye for nose; tail and both mirrors,Arducam IMX291 160 degrees,Arducam,4,31.50,60.99,74.12,listed; low is another reseller,https://www.electrohubmart.com/product/arducam-1080p-low-light-wdr-ultra-wide-angle-usb-camera-module/
-C3,Weatherproof box with a window; gasket; drying bag,3D print in ASA,own,4,8,15,30,estimate,
-C3,Active USB 2.0 extension 16 ft,Monoprice 16 ft active,Monoprice at Walmart,2,15.62,15.62,37.99,listed; the other two come from C2,https://www.walmart.com/ip/40500580
-C3,Powered USB hub with 7 to 24 V input,CoolGear CG-U3MICRO4PH or similar,Newegg,1,30,40,80,estimate; no price seen,
-C3,Outdoor tape; sealant; clips; fuse,,several,1,20,40,80,estimate,
-C4,Mini PC Intel N150; 16 GB; 512 GB,Beelink Mini S13 or similar,Beelink,1,284.99,349,399,listed; low was sold out,https://minipc.sh/processors/intel-n150
-C4,12 V supply that survives starting the engine; fuse; wiring,,several,1,20,40,80,estimate,
-C4,USB Ethernet adapter and cable for the 3X,RTL8153 type,several,1,10,15,25,estimate,
+C2,Computer: Jetson Orin Nano Super kit; with fan and 19 V supply,SparkFun DEV-22098,SparkFun,1,399,399,500,listed and in stock 2026-12-30; Seeed asks $449,https://www.sparkfun.com/nvidia-jetson-orin-nano-developer-kit.html
+C2,Disk 500 GB NVMe for system and recordings,,several,1,60,90,130,estimate,
+C2,USB 3 cable A to C 3 m; Jetson to 3X,,several,1,12,18,35,"estimate, from COMPUTE.md",
+C2,12 V lead with 5.5 x 2.5 mm plug,,several,1,10,13,25,"estimate, from COMPUTE.md",
+C2,Fuse tap; wire; bracket,,several,1,17,25,80,"estimate, from COMPUTE.md",
+C3,USB webcam for each rear side window,onn 1440p webcam with autofocus,Walmart,2,31.43,31.43,82.99,listed 2026-12-30,https://www.walmart.com/ip/957953734
+C3,Active USB 2.0 extension 16 ft,Monoprice 16 ft active,Monoprice at Walmart,2,15.62,15.62,37.99,listed 2026-12-30,https://www.walmart.com/ip/40500580
+C3,Mount with a light shield,3D print; tape,own,2,5,10,25,estimate,
+C4,USB fisheye for nose; tail and both mirrors,Arducam IMX291 160 degrees,Arducam,4,31.50,60.99,74.12,listed; low is another reseller,https://www.electrohubmart.com/product/arducam-1080p-low-light-wdr-ultra-wide-angle-usb-camera-module/
+C4,Weatherproof box with a window; gasket; drying bag,3D print in ASA,own,4,8,15,30,estimate,
+C4,Active USB 2.0 extension 16 ft,Monoprice 16 ft active,Monoprice at Walmart,2,15.62,15.62,37.99,listed; the other two come from C3,https://www.walmart.com/ip/40500580
+C4,Powered USB hub with 7 to 24 V input,CoolGear CG-U3MICRO4PH or similar,Newegg,1,30,40,80,estimate; no price seen,
+C4,Outdoor tape; sealant; clips; fuse,,several,1,20,40,80,estimate,

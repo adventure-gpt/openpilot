@@ -19,7 +19,8 @@ camera with a longer lens looking back from behind the rear glass. Later, two mo
 | Score, of 100 | 68 | **98** | 99 |
 
 - **Cost, done by Bryan with some shop help: about $5,800** (from $4,900 to $8,700). With fenders and the board of our own about $7,500 ($6,400 to $11,300).
-- **There is a cheap way, and it goes first: one USB camera behind the rear glass on the laptop we have, about $57.** Three for about $200, five for about $610.
+- **There is a cheap way, and it goes first: USB webcams on a small computer of their own in the car.** The first webcam is tested on a PC at home, about $57.
+  With the computer $602, with three cameras $716, with five $1,131.
   See [The cheap way](#the-cheap-way). No hole, no wire outside, and it starts on the biggest doubt: whether a camera sees a fast car early enough at night.
 - **The 3X can't take the cameras itself.** They need a computer and a disk of their own. The 3X gets results over Ethernet, not video.
 - **At first the cameras may only say "wait".** They can hold back a lane change that the car's own blind spot radar would allow, never the reverse.
@@ -176,7 +177,7 @@ Everything with part number, seller, price range, source and whether the price w
 
 | Step | Low | Expected | High |
 |---|---|---|---|
-| 1. Rear glass camera on a laptop | $599 | $614 | $700 |
+| 1. Rear glass camera, USB 3 kit | $599 | $614 | $700 |
 | 2. Computer, four fisheyes, install | $4,269 | $5,177 | $8,039 |
 | **Arrangement G, steps 1 and 2** | **$4,868** | **$5,791** | **$8,739** |
 | 3. Fenders (arrangement H) | $1,228 | $1,278 | $1,540 |
@@ -199,8 +200,9 @@ Prices are from late December 2026; Nvidia raised its modules by up to 101% in J
 
 Added 2026-12-30, after Bryan asked why the kits cost so much and said jank is fine.
 
-**Buy first: one $31 webcam from Walmart and a $16 cable, behind the rear glass, on the laptop we have. About $57 with a home-made mount.** It replaces the $589 kit
-as the first purchase. The kit is only worth buying if the cheap camera fails at night and the reason is the camera. How to test it: [CAMERAS-C1-TEST.md](CAMERAS-C1-TEST.md).
+**Buy first: one $31 webcam from Walmart and a $16 cable, about $57 with a home-made mount, and test it on a PC at home. Then a Jetson Orin Nano Super as the car's
+camera computer.** Everything, five cameras included, comes to about $1,131. No laptop in the car (Bryan, 2026-12-30). The $589 kit is no longer the first purchase:
+it is only worth buying if the cheap camera fails at night and the reason is the camera. How to test: [CAMERAS-C1-TEST.md](CAMERAS-C1-TEST.md).
 
 Prices were checked in the shops on 2026-12-30. The Arducam camera first meant for this was on backorder ($71.55), its version with an adjustable lens was estimated for
 February 24 without returns, and the maker of a similar one asks $50 for shipping. The webcam has more pixels and sees more of the next lane.
@@ -222,44 +224,43 @@ Each row includes the ones above it. Prices: [parts-cheap.csv](cameras/parts-che
 
 | Step | What | Low | Expected | High |
 |---|---|---|---|---|
-| **C1** | One camera behind the rear glass, on the laptop | $52 | $57 | $146 |
-| **C2** | Two more behind the rear side windows, and a car charger for the laptop | $184 | $199 | $493 |
-| **C3** | Outside: four fisheyes at the nose, the tail and under the mirrors, in printed boxes | $423 | $614 | $1,145 |
-| **C4** | A small computer that stays in the car, instead of the laptop | $738 | $1,018 | $1,649 |
+| **C1** | One webcam, tested on a PC at home | $52 | $57 | $146 |
+| **C2** | The Jetson in the car, with that webcam behind the rear glass | $550 | $602 | $916 |
+| **C3** | Two more webcams behind the rear side windows | $654 | $716 | $1,208 |
+| **C4** | Outside: four fisheyes at the nose, the tail and under the mirrors, in printed boxes | $893 | $1,131 | $1,860 |
 
-**No laptop in the car** (Bryan, 2026-12-30). So the webcam is first tried on the desktop, and rides along once there is a small computer for it: a Jetson, about $500
-([prices](#together-with-the-extra-computer)). That makes one camera in the car about $557, three about $671 and five about $1,086; the laptop's charger drops out.
-
-0. **Free, today:** film through the rear glass with a phone on one day drive and one night drive, and run the detector on it. It shows what tint, defroster
+0. **Free:** film through the rear glass with a phone on one day drive and one night drive, and run the detector on it. It shows what tint, defroster
    lines and headlights do.
-1. **C1.** Passes if it finds cars coming up in the next lane at 80 m by day and 60 m at night, as in step 1 below.
-2. **C2.** Only after C1 passes. No hole and no water, and it covers most of the blind spot. This is about the $200 version.
-3. **C3.** Boxes with a clear window, a gasket and a drying bag, on outdoor tape. Nothing is cut. Test each box under a garden hose first, then a car wash.
-4. **C4.** Only once the cameras have proved useful.
+1. **C1, at home.** Shows the real width of the picture, its delay, whether it runs for hours, and what headlights do to it at night. It can't show glass, tint and motion.
+2. **C2, in the car.** The Jetson runs on the bench first, from the supply in its box. Then the real test: passes if it finds cars coming up in the next lane at
+   80 m by day and 60 m at night, as in step 1 below.
+3. **C3.** Only after C2 passes. No hole and no water, and it covers most of the blind spot.
+4. **C4.** The mirror fisheyes take over from the side window webcams, which become spares. Boxes with a clear window, a gasket and a drying bag, on outdoor tape. Nothing is cut. Test each box under a garden hose first, then a car wash.
 
 ### What you lose
 
 | | Next lane beside and behind | Seen by two cameras | Road within 2 m | Car behind is 25 pixels wide at | Score |
 |---|---|---|---|---|---|
 | C1 | 48% | 0% | 0% | 115 m | 34 |
-| C2 | 87% | 27% | 21% | 115 m | 55 |
-| C3 | 95% | 58% | 86% | 115 m | 78 |
+| C3 | 87% | 27% | 21% | 115 m | 55 |
+| C4 | 95% | 58% | 86% | 115 m | 78 |
 | A, as first described | 99% | 63% | 47% | 60 m | 68 |
 | **G, $5,791** | 100% | 77% | 100% | 120 m | 98 |
 
-This is the same geometry program as above. It knows nothing about glare, dirt or noise. Sellers give only one angle; it is
+C2 sees the same as C1. This is the same geometry program as above. It knows nothing about glare, dirt or noise. Sellers give only one angle; it is
 taken as the diagonal. If the webcam's 85 degrees are its width, a car behind is 25 pixels wide at 100 m instead of 115 m.
 
 - **Timing.** USB cameras don't take their pictures together. At 30 pictures a second two can be 33 ms apart, plus a delay in the camera that has to be measured by
   filming a clock. An unnoticed 100 ms is 1.5 m for a car closing at 15 m/s. Stamp every picture on arrival with one clock, and compare that clock with the 3X's.
   Fine for "a car is there", poor for measuring its speed across two cameras.
 - **Five on one hub.** Compressed (MJPEG or H.264) it should fit: one user measured about 16 Mbit/s a camera, of about 280 usable. In practice some cameras reserve
-  the whole port anyway, and people report two to four 1080p cameras on a hub. The laptop has two separate USB controllers: split them, and test two before buying five.
+  the whole port anyway, and people report two to four 1080p cameras on a hub. How the Jetson's four sockets share is not checked: test two
+  on it before buying five.
 - **Night.** Unknown, and the biggest doubt: the webcam's sensor isn't named, and headlights behind may wash out the picture or automatic exposure may smear it.
-  C1 is there to find out. If it fails: a low-light camera with a lens of 2.8 to 12 mm ($83 at Walmart, about two weeks).
+  C1 and C2 are there to find out. If it fails: a low-light camera with a lens of 2.8 to 12 mm ($83 at Walmart, about two weeks).
 - **Weather.** The fisheye boards for outside are rated -20 to 70 °C and not sealed at all. A box in the sun or a New Hampshire cold snap can go past either. Expect fog, dirt and salt.
 - **Plugs and cables.** USB plugs shake loose, and about 5 m is the limit without an active cable. Glue or tie every plug, and restart a camera that goes quiet by itself.
-- **Trust.** Good for recording, a picture on a screen and learning. **C1 to C3 may not hold back or allow a lane change**; the car's own radar stays in charge.
+- **Trust.** Good for recording, a picture on a screen and learning. **None of these steps may hold back or allow a lane change**; the car's own radar stays in charge.
 - **Microphones.** These cameras have one. Never record it (New Hampshire needs everyone's consent), or remove it.
 
 **What makes it dependable outdoors:** sealed cameras, locking plugs, a computer that starts and stops with the car, and a check that notices a dead, dirty or moved
@@ -269,46 +270,27 @@ camera. C3 and C4 get part of the way. The first of these is what the $459 camer
 
 | Option | Price | Verdict |
 |---|---|---|
-| **USB webcam, 1440p** | $31 | **Chosen for behind glass.** Here in a day, returnable, straight into the laptop |
-| USB fisheye boards, 1080p | $61 to $74 | **Chosen for outside (C3).** Weeks to get; the box is ours to make |
+| **USB webcam, 1440p** | $31 | **Chosen for behind glass.** Here in a day, returnable, straight into the Jetson |
+| USB fisheye boards, 1080p | $61 to $74 | **Chosen for outside (C4).** Weeks to get; the box is ours to make |
 | An old phone | free if there is one | For the first look, or as a recorder. Heat, battery and Wi-Fi make it a poor permanent camera |
 | Security cameras over Ethernet (Amcrest 5 MP, IP67) | $65 to $80 each, plus a powered switch | Already waterproof, and the cable can be long. But bulky, and their delay isn't stated. Second choice for the tail |
 | Backup cameras (AHD 1080p, IP69K) | $25 to $46 each | The cheapest waterproof ones, and small. The catch is getting them into a computer: $158 for each camera with the converter I found |
 | Truck recorder with four AHD cameras | $298 | Cheapest way to only *record* all around. No sign that a computer can read it live |
 | Better night USB camera (IMX462) | $199 | Only if C1 fails at night |
 
-### Together with the extra computer
+### The computer
 
-A separate study looks at adding compute to the car. **These USB cameras work with nearly anything it may choose:** a laptop, a mini PC, a Raspberry Pi or a Jetson,
-as long as that computer has USB ports and Linux's normal webcam driver. So C1 can be bought before that choice is made. Three things matter for it:
+**Jetson Orin Nano Super 8 GB, the first pick of the compute study** (`COMPUTE.md` on the branch `whiskerspilot-compute`). It takes the cameras and can also run
+openpilot's big driving model. On 2026-12-30 [SparkFun](https://www.sparkfun.com/nvidia-jetson-orin-nano-developer-kit.html) had it in stock at $399, its 19 V supply
+included; Seeed asks $449, one per customer. It was $249 until July and sells out now and then.
 
-- **Not into the 3X.** Its system has no webcam driver, and it has little room left. It gets results only.
-- **A graphics card in a dock is not enough.** Cameras need a computer to plug into, and comma's Chestnut dock also takes the 3X's only free USB-C port.
-- **The compute study's first pick is a Jetson Orin Nano Super 8 GB**, about $450 to $550 with disk, 12 V lead and cable (its figures, 2026-12-30). It takes the cameras
-  and can also run openpilot's big driving model. With it instead of the mini PC, C4 comes to about $1,060 to $1,160. The mini PC stays the fallback if only cameras are
-  wanted; it is weak: a small detector ran at 21 pictures a second on a board of that class, so about 4 a second for each of five cameras.
-
-The Jetson, priced again on 2026-12-30:
-
-| Part | Price | Basis |
-|---|---|---|
-| Orin Nano Super developer kit, with fan and wall adapter | $399.00 | [SparkFun](https://www.sparkfun.com/nvidia-jetson-orin-nano-developer-kit.html), in stock; closed December 31 to January 4. Seeed asks $449 |
-| 256 GB NVMe disk | $44.99 | Timetec at Newegg |
-| USB 3 cable to the 3X, 3 m | $18 | estimate |
-| 12 V lead, 5.5/2.5 mm plug | $13 | estimate |
-| Fuse tap, wire, mount | $25 | estimate |
-| **Total, before shipping** | **about $500** | |
-
-It takes 9 to 19 V, so it runs from the car directly. Starting the engine can pull the voltage below that: it may restart then. A supply that rides through costs about $100 more.
-
-With the Jetson:
-
-- **One cable to the 3X for everything.** The big model needs that USB-C port, so there is no separate Ethernet adapter. Camera results would share the cable as a
-  network over USB. Designed, not tested. Until then results go over Wi-Fi: fine for recording and pictures, not for driving decisions.
-- **It can't compress video itself.** Record the cameras' own H.264 or MJPEG as it comes.
-- **Its USB ports may share one USB 2 bus.** Not checked: test before buying five cameras.
-
-The study is `COMPUTE.md` on the branch `whiskerspilot-compute`.
+- **Under the passenger seat, on fused 12 V, one USB cable to the 3X.** That is the 3X's only free port, so camera results share the cable with the big model, as a network
+  over USB. Designed, not tested. Until then results go over Wi-Fi: fine for recording and pictures, not for driving decisions.
+- **It can't compress video.** The webcam's own MJPEG is recorded as it comes, estimated at 20 to 45 GB an hour. Hence a 500 GB disk and not a memory card.
+- **Its sockets may share one USB 2 bus.** Not checked: test two cameras, then buy more.
+- **No camera goes into the 3X.** Its system has no webcam driver and little room left. It gets results only.
+- **comma's Chestnut dock doesn't replace it:** it takes no cameras and uses the same port.
+- **Fallback if only cameras are wanted:** an N150 mini PC, about $349, which does compress video but can't run the big model.
 
 ## Steps
 
@@ -317,7 +299,7 @@ With the $5,800 parts. The cheap way's C1 comes before step 1 and may replace it
 | | Do | Passes if | Stop or change if |
 |---|---|---|---|
 | 0, free | Score arrangements (done). Measure the car with a tape, put the real places in the program. Run the detector on the 3X's recorded wide camera, day and night | G still leads; cars found at 25 pixels | 25 pixels is too few: longer rear lens |
-| 1, $614 | Rear glass camera on the laptop, ordinary drives with day, night and rain | A car coming up in the next lane is found at 80 m by day and 60 m at night, in 95 of 100 cases; no false one in an hour | Glass or tint spoils the night: move it outside |
+| 1, $614 | Rear glass camera on the car's computer, ordinary drives with day, night and rain | A car coming up in the next lane is found at 80 m by day and 60 m at night, in 95 of 100 cases; no false one in an hour | Glass or tint spoils the night: move it outside |
 | 2a, bench | Box, one fisheye, then four. Network to the 3X on the desk | A day without a lost picture; under 150 ms from light to message; 3X drives the simulator the same with the cable pulled | 3X's port doesn't feed the adapter: powered hub |
 | 2b, car | Nose and tail first, then donor mirrors. Record only | A month without water, rattle or a false low battery | |
 | 2c, car | Side view and rear view on the screen, then the view from above | Bryan likes it | |
