@@ -44,6 +44,14 @@ ID = re.compile(r"(claude|dsh):([A-Za-z0-9-]{8,60})(?:/(agent-[A-Za-z0-9-]{1,60}
 NOISE = re.compile(r"<(system-reminder|local-command-caveat|command-[a-z]+)(?: [^>]*)?>.*?</\1(?: [^>]*)?>", re.S)
 OWN_NOTES = {"time-context", "agent-instructions", "runtime-context", "skill-catalog", "repeat-tool-reminder"}  # what DSH tells its model each turn
 LIMIT = re.compile(r"\W*(?:API Error: *)?(?:rate.?limited\b|You've hit your\b|You have used your\b|Credit balance is too low|(?:402|429)\b)", re.I)
+# A blocked session only really needs the person when it asks for something
+# physical or personal: their game, laptop, photos, a drive, their car, or a
+# choice about their own things. A question the assistant can answer, or a
+# message to relay to another session, is not the person's to solve.
+HUMAN_NEEDS = re.compile(
+  r"(?<![-\w])(?:yours?|yourself|you|which|game|laptop|photos?|drive|driving|VIN|SSH|plug|buy|say yes|turn on|parked|physical|in person)(?![-\w])",
+  re.I,
+)
 RESETS = re.compile(r"resets (?:([A-Z][a-z]{2}) (\d{1,2}),? (?:at )?)?(\d{1,2})(?::(\d\d))? ?([ap])m(?: \(([\w/+-]+)\))?")
 UNTIL = re.compile(r"until (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)")
 MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec"
@@ -107,12 +115,22 @@ def resets(text: str, said: float) -> float | None:
   return at.timestamp()
 
 
-def place(state: str, updated: float, now: float) -> str:
+def needs_human(why: str) -> bool:
+  """Whether a blocked session is waiting on the person, not on the assistant."""
+  return bool(HUMAN_NEEDS.search(why or ""))
+
+
+def place(state: str, updated: float, now: float, why: str = "") -> str:
   """Where on the page a session belongs. Only what is new can need a person."""
   if state in ("working", "waiting"):
     return "working"
-  if now - updated < ASKING and state in ("blocked", "failed", "limit"):
-    return "limit" if state == "limit" else "attention"
+  if now - updated < ASKING:
+    if state == "blocked":
+      return "attention" if needs_human(why) else "assistant"
+    if state == "failed":
+      return "failed"
+    if state == "limit":
+      return "limit"
   return "earlier"
 
 
@@ -596,8 +614,8 @@ class Sources:
         rows.append(self._claude_row(path.stem, {}, None, now))
     rows += self._dsh_rows(now)
     for r in rows:
-      r["place"] = place(r["state"], r["updated"], now)
-    order = ("attention", "working", "limit", "earlier")
+      r["place"] = place(r["state"], r["updated"], now, r.get("why", ""))
+    order = ("attention", "assistant", "working", "failed", "limit", "earlier")
     return sorted(rows, key=lambda r: (order.index(r["place"]), -r["updated"]))
 
   def _claude_row(self, session: str, job: dict, running: dict | None, now: float) -> dict:

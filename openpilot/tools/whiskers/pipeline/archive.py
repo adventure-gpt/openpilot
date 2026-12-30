@@ -3,13 +3,15 @@
   archive init E:\\WhiskersArchive     once, when the disk is there
   archive run                         what isn't in it yet. Can be stopped at any time
   archive copies                      compressed copies of the full-size videos that have none yet, made here
+  archive keep-all | make-room        whether the oldest full-size videos may go when the disk is full. They may, unless keep-all was said
 
 It copies from WhiskersCloud's server first, which is quick, and from the 3X what only that has. Logs of all drives come first, then the small video, then the
 compressed copies that the server made, then the full-size video. Each file is compared by SHA-256 with its original before it counts. Nothing is ever
 deleted on the 3X or the server.
 
-When the disk is nearly full it stops and says so. `archive prune` then removes the oldest full-size video, never a log, a small video, a compressed copy,
-a labeled or kept drive, or a minute in which something happened, and only from this archive.
+When the disk gets full, the oldest full-size videos make room by themselves, only in this archive (Room, below). A minute in which something happened stays
+longer than a plain one. Never deleted: logs, small videos, compressed copies, bookmarked minutes, drives that are kept in WhiskersCloud, and anything of the
+last two weeks. The last 60 GB are for logs and small videos only, so that these still come when nothing is left to delete. health() says how it is going.
 The layout is WhiskersCloud's, <drive>/files/<minute>/<file> and <drive>/view/<minute>/<copy>, so signals.py reads it as it is, and archive_service.py plays it.
 """
 
@@ -25,7 +27,9 @@ import sys
 import tarfile
 import time
 from collections.abc import Callable, Generator
+from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 
 import subprocess
 
@@ -37,12 +41,31 @@ GB = 1_000_000_000
 MARKER = ".whiskers-archive"  # without it a folder isn't the archive: a disk that isn't plugged in must not become a folder on C:
 SMALLEST_DISK = 500 * GB
 FLOOR = 60 * GB
+DAY = 86400.0
+DRIVING = 257_000_000  # bytes a minute with all cameras and their copies, measured on 267 minutes. 216 MB of it are full-size video
 CONFIG = hosts.HOME / "archive.json"
 COPIES = tuple(f"{view}.{size}.h264" for view in ("road", "wide", "cabin") for size in ("hd", "sd"))  # WhiskersCloud's encode.py makes them
 STAGES = (("rlog.zst", "qlog.zst", "record.json", "report.json", "report.html"), ("qcamera.ts",), COPIES, ("fcamera.hevc", "ecamera.hevc", "dcamera.hevc"))
 FULL_VIDEO = STAGES[3]
 BATCH = {"oracle": 400_000_000, "3x": 40_000_000}  # bytes: over the 3X's Wi-Fi a batch must not take hours
 SAFE = re.compile(r"[\w-]+--[\w-]+/(files/(\d+/)?[\w.]+|view/\d+/(road|wide|cabin)\.(hd|sd)\.h264)")
+FIRST = datetime(2026, 12, 1).timestamp()  # the 3X arrived after that: a drive before it had a wrong clock
+CHOSEN = ("bookmark", "mark")  # somebody pressed a button for it
+HAPPENED = ("stop", "rolling_stop", "hard_brake", "jolt", "closing_fast", "close_following", "car_aeb", "car_collision_warning", "warning_collision",
+            "disengaged")  # fmt: skip
+
+
+class Limits(NamedTuple):
+  """Bytes and seconds."""
+
+  logs: int = FLOOR  # stays free for logs and small videos. Nothing larger is copied into it
+  last: int = 5 * GB  # here those stop as well: a disk without any room can't even take the list of what is on it
+  spare: int = 20 * GB  # how much more than what is needed goes at once, about 80 minutes of driving
+  young: float = 14 * DAY  # whatever else fills the disk, the last two weeks stay
+  longer: float = 60 * DAY  # so much later than a plain minute goes one in which something happened, or of a labeled drive
+
+
+LIMITS = Limits()
 
 
 class NotReady(Exception):
@@ -60,13 +83,33 @@ def init(root: Path, small: bool = False) -> None:
     raise NotReady(f"that is the system's disk ({root.anchor}). Give a folder on the new one, or --small if it is meant")
   (root / MARKER).write_text("WhiskersPilot drive archive\n", encoding="utf-8")
   CONFIG.parent.mkdir(parents=True, exist_ok=True)
-  CONFIG.write_text(json.dumps({"root": str(root)}), encoding="utf-8")
+  CONFIG.write_text(json.dumps(read(CONFIG, {}) | {"root": str(root)}), encoding="utf-8")
+
+
+def read(path: Path, default):
+  """What was written down. Something else in its place counts as nothing."""
+  for _ in range(100):
+    try:
+      found = json.loads(path.read_text(encoding="utf-8"))
+      return found if isinstance(found, type(default)) else default
+    except PermissionError:  # Windows, while it is being replaced
+      time.sleep(0.01)
+    except (OSError, ValueError):
+      break
+  return default
+
+
+def write(path: Path, value) -> None:
+  """In one step: after a crash it is the old one or the new one."""
+  new = path.with_name(path.name + ".partial")
+  new.write_text(json.dumps(value), encoding="utf-8")
+  patiently(lambda: os.replace(new, path))
 
 
 def root() -> Path:
   try:
-    where = Path(json.loads(CONFIG.read_text(encoding="utf-8"))["root"])
-  except (OSError, ValueError, KeyError):
+    where = Path(read(CONFIG, {})["root"])
+  except (KeyError, TypeError):
     raise NotReady("no archive yet: archive init FOLDER, on the new disk") from None
   if not (where / MARKER).is_file():
     raise NotReady(f"{where} isn't there. Is the disk connected?")
@@ -142,10 +185,16 @@ def wanted(there: dict[str, tuple[int, str]], where: Path) -> list[str]:
   return out
 
 
+def together(name: str) -> tuple:
+  """What may be in one batch: things for which the same room counts, and of the full video only one drive."""
+  drive, file = name.split("/", 1)[0], name.rsplit("/", 1)[1]
+  return (2, drive) if file in FULL_VIDEO else (1,) if file in COPIES else (0,)
+
+
 def batches(names: list[str], there: dict, limit: int):
   batch, size = [], 0
   for name in names:
-    if batch and size + there[name][0] > limit:
+    if batch and (size + there[name][0] > limit or together(name) != together(batch[0])):
       yield batch
       batch, size = [], 0
     batch.append(name)
@@ -213,41 +262,60 @@ def copy(host: Host, names: list[str], there: dict[str, tuple[int, str]], where:
   return done, wrong
 
 
-def run(only: list[str] | None = None, limit: int = 0, floor: int = FLOOR, minutes: float = 0, say=print) -> dict:
+def run(only: list[str] | None = None, limit: int = 0, minutes: float = 0, say=print, db=None, limits: Limits = LIMITS) -> dict:
+  """With db, which knows what happened in the drives, the oldest full-size videos make room. Without it nothing is deleted."""
   with only_one(root()):
-    return _run(only, limit, floor, minutes, say)
+    return _run(only, limit, minutes, say, db, limits)
 
 
-def _run(only: list[str] | None, limit: int, floor: int, minutes: float, say) -> dict:
+def _run(only: list[str] | None, limit: int, minutes: float, say, db, limits: Limits) -> dict:
   where, began = root(), time.monotonic()
-  result: dict = {"copied": 0, "files": 0, "wrong": [], "left": 0, "stopped": ""}
+  result: dict = {"copied": 0, "files": 0, "wrong": [], "left": 0, "stopped": "", "deleted": 0, "too_old": 0}
+  room, asked = Room(where, db, limits, say), False
   for host in (hosts.oracle(), hosts.threex()):
     if host is None:
       continue
     try:
       there = listing(host)
-      names = [n for n in wanted(there, where) if (not only or n.split("/")[0] in only) and not removed(where, n)]
+      if host.name == "oracle":
+        asked = True
+        try:
+          room.keep(kept(host))
+        except RuntimeError as e:  # then what it said the last time counts
+          say(f"which drives are kept isn't known: {e}")
+      gone = {n for n in pruned(where) if n.split("/", 1)[0] not in room.kept()}  # one that was kept since may come back
+      names = [n for n in wanted(there, where) if (not only or n.split("/")[0] in only) and n not in gone]
+      left = len(names)
       for batch in batches(names, there, BATCH[host.name]):
-        size = sum(there[n][0] for n in batch)
-        if shutil.disk_usage(where).free - size < floor:
-          result["stopped"] = "the archive's disk is nearly full: see archive prune"
-          break
+        size, sort = sum(there[n][0] for n in batch), together(batch[0])[0]
         if minutes and time.monotonic() - began > minutes * 60:
           result["stopped"] = "the time for this run is over"
           break
         if limit and result["copied"] + size > limit:
           result["stopped"] = "as much as was asked for"
           break
+        fits = room.make(size, sort, batch[0].split("/")[0])
+        if fits == "older":  # than everything that could go for it
+          room.forget(batch)
+          result["too_old"] += len(batch)
+          left -= len(batch)
+          continue
+        if not fits:
+          result["stopped"] = "the archive's disk is full"
+          break
         done, wrong = copy(host, batch, there, where)
         result["copied"] += done
         result["files"] += len(batch) - len(wrong)
         result["wrong"] += wrong
-        names = names[len(batch) :]
-        say(f"{host.name}: {done / GB:.2f} GB, {len(names)} files left")
-      result["left"] += len(names)
+        left -= len(batch)
+        say(f"{host.name}: {done / GB:.2f} GB, {left} files left")
+      result["left"] += left
     except (Unreachable, RuntimeError) as e:
       result.setdefault("errors", []).append(str(e))
       say(str(e))
+  room.make(0)  # the logs' room, also when nothing came
+  result["deleted"] = len(room.gone)
+  room.done(asked or hosts.oracle() is None)
   return result
 
 
@@ -268,7 +336,7 @@ def copies(minutes: float = 0, quiet: Callable[[], bool] = lambda: False, floor:
       if quiet():
         result["stopped"] = "the game is running"
       elif shutil.disk_usage(where).free < floor:
-        result["stopped"] = "the archive's disk is nearly full: see archive prune"
+        result["stopped"] = "the archive's disk is nearly full"
       elif minutes and time.monotonic() - began > minutes * 60:
         result["stopped"] = "the time for this run is over"
       if result["stopped"]:
@@ -289,41 +357,227 @@ def copies(minutes: float = 0, quiet: Callable[[], bool] = lambda: False, floor:
   return result
 
 
-def removed(where: Path, name: str) -> bool:
-  """What prune took isn't fetched again."""
-  try:
-    return name in json.loads((where / "pruned.json").read_text(encoding="utf-8"))
-  except (OSError, ValueError):
-    return False
+# *** room ***
+
+
+def pruned(where: Path) -> set[str]:
+  """What was deleted to make room, or was too old to come when there was none. It isn't fetched again."""
+  return set(read(where / "pruned.json", []))
+
+
+def kept(server: Host) -> list[str]:
+  """The drives that somebody keeps, in WhiskersCloud or on the 3X, which tells it."""
+  text = server.run(f"{server.reader}grep -rlE --include=meta.json '\"keep\": *true' {server.drives}; test $? -le 1", timeout=120)
+  return sorted(line.removeprefix(f"{server.drives}/").split("/")[0] for line in text.splitlines() if line.startswith(f"{server.drives}/"))
+
+
+class Video(NamedTuple):
+  name: str
+  size: int
+  when: float  # it was driven
+  goes: float  # its turn: the smallest first
+
+
+def videos(db, where: Path, held: set[str], limits: Limits) -> list[Video]:
+  """The full-size videos that may be deleted, in the order in which they go: the oldest first, and what tells something later. A drive that the
+  pipeline hasn't looked at isn't among them, because nobody knows yet what happened in it."""
+  known = {r[0]: r[1] or 0 for r in db.execute("select drive, started from drives")}
+  labeled = {r[0] for r in db.execute("select drive from labels")}
+  chosen, happened = set(), set()
+  for drive, minute, second, kind in db.execute("select drive, minute, second, kind from events"):
+    if kind in CHOSEN:
+      chosen |= {(drive, minute)} | ({(drive, minute - 1)} if (second or 0) < 20 else set())  # what it was pressed for came before it
+    elif kind in HAPPENED:
+      happened.add((drive, minute))
+  now, found = time.time(), []  # noqa: TID251
+  for path in where.glob("*/files/*/*camera.hevc"):
+    name = path.relative_to(where).as_posix()
+    drive, _, minute, file = name.split("/")
+    if file not in FULL_VIDEO or not SAFE.fullmatch(name) or drive not in known or drive in held or (drive, int(minute)) in chosen:
+      continue
+    try:
+      stat = path.lstat()
+    except OSError:
+      continue
+    # with a wrong clock a new drive must not look like the oldest one: then it counts when it was copied
+    when = known[drive] if known[drive] > FIRST else stat.st_mtime
+    if now - when >= limits.young:
+      tells = drive in labeled or (drive, int(minute)) in happened
+      found.append(Video(name, stat.st_size, when, when + (limits.longer if tells else 0)))
+  return sorted(found, key=lambda v: (v.goes, v.name))
+
+
+class Room:
+  """How much is free on the archive's disk, and what goes when that isn't enough. Only for who has the archive for himself: only_one.
+
+  room.json has what health() tells: when the server was last asked, how much was deleted, what doesn't fit, and which drives are kept."""
+
+  def __init__(self, where: Path, db=None, limits: Limits = LIMITS, say=print):
+    self.where, self.db, self.limits, self.say = where, db, limits, say
+    self.note = read(where / "room.json", {})
+    if hosts.oracle() is None:  # there is no cloud, so nothing is kept in it
+      self.note.setdefault("kept", [])
+    self.gone: set[str] = set()  # what this run deleted
+    self.newest = 0.0  # of it
+    self.full = self.stuck = ""
+    self._videos: list[Video] | None = None
+
+  def free(self) -> int:
+    return shutil.disk_usage(self.where).free
+
+  def keep(self, drives: list[str]) -> None:
+    if drives != self.note.get("kept"):
+      self.note["kept"], self._videos = drives, None
+      write(self.where / "room.json", self.note)  # before anything is deleted: the next run may not reach the server
+
+  def knows(self) -> bool:
+    """Whether it was ever told which drives are kept. Before that, nothing is deleted."""
+    return isinstance(self.note.get("kept"), list)
+
+  def kept(self) -> set[str]:
+    return set(self.note["kept"]) if self.knows() else set()
+
+  def videos(self) -> list[Video]:
+    if self._videos is None:
+      may = self.db is not None and self.knows() and not read(CONFIG, {}).get("keep_all")
+      self._videos = videos(self.db, self.where, self.kept(), self.limits) if may else []
+    return self._videos
+
+  def when(self, drive: str) -> float:
+    """When a drive was, for what is still to come. One that nobody knows yet counts as new, and so does one with something that is never deleted."""
+    row = self.db.execute("select started from drives where drive=?", (drive,)).fetchone() if self.db is not None else None
+    if row is None or (row[0] or 0) <= FIRST or drive in self.kept():
+      return time.time()  # noqa: TID251
+    kinds = {r[0] for r in self.db.execute("select distinct kind from events where drive=?", (drive,))}
+    return time.time() if kinds & set(CHOSEN) else row[0]  # noqa: TID251
+
+  def make(self, size: int, sort: int = 0, drive: str = "") -> str:
+    """Room for so many bytes. sort: 0 for logs and small videos, 1 for compressed copies, 2 for full-size video of a drive, for which only older video goes.
+    Gives back "fits", "older" if the disk has only newer full-size video, or nothing: it is full."""
+    mine = self.when(drive) if sort == 2 else float("inf")
+    if mine < self.newest:
+      return "older"
+    lacking = self.limits.logs + size - self.free()
+    if lacking > 0 and not self.stuck:
+      going, total = [], 0
+      for video in self.videos():
+        if total >= lacking + self.limits.spare:
+          break
+        if video.when < mine:
+          going.append(video)
+          total += video.size
+      if going and (sort != 2 or total >= lacking):  # a full-size video that doesn't fit all the same isn't worth any of them
+        self.delete(going)
+    left = self.free() - size
+    if left < self.limits.logs and not self.full and sort != 2:  # the logs' room is in use already
+      self.full = "video"
+    if left >= (self.limits.logs if sort else self.limits.last):
+      return "fits"
+    if sort == 2 and any(v.when >= mine for v in self.videos()):
+      return "older"
+    self.full = "video" if sort else "logs"
+    return ""
+
+  def forget(self, names: list[str]) -> None:
+    write(self.where / "pruned.json", sorted(pruned(self.where) | set(names)))
+
+  def delete(self, going: list[Video]) -> None:
+    """First it is written down, then it goes: what is gone without a note would be fetched again."""
+    if not (self.where / MARKER).is_file():
+      raise NotReady(f"{self.where} isn't there anymore")
+    inside, before, deleted = self.where.resolve(), self.free(), []
+    self.forget([v.name for v in going])
+    for video in going:
+      path = self.where / video.name
+      if path.is_symlink() or inside not in path.resolve().parents:  # a link out of the archive
+        continue
+      try:
+        path.unlink()
+      except FileNotFoundError:
+        continue
+      except PermissionError:  # somebody is watching it. It goes the next time
+        continue
+      deleted.append(video)
+    self.gone |= {v.name for v in deleted}
+    self._videos = [v for v in self.videos() if v.name not in {g.name for g in going}]
+    if not deleted:
+      return
+    self.newest = max(self.newest, *(v.when for v in deleted))
+    size, total = sum(v.size for v in deleted), self.deleted(self.note)
+    self.note["deleted"] = {"files": total["files"] + len(deleted), "bytes": total["bytes"] + size, "last": time.time()}  # noqa: TID251
+    write(self.where / "room.json", self.note)
+    self.say(f"the archive's disk is getting full: {len(deleted)} of the oldest full-size videos went, {size / GB:.1f} GB")
+    if self.free() - before < size / 2:  # something else fills the disk as fast, or keeps what was deleted. Deleting more wouldn't help
+      self.stuck = "stuck"
+
+  @staticmethod
+  def deleted(note: dict) -> dict:
+    """How much went so far, also if somebody wrote something strange into the file."""
+    found = note.get("deleted")
+    whole = isinstance(found, dict) and all(isinstance(found.get(k), int | float) for k in ("files", "bytes", "last"))
+    return found if whole and found else {"files": 0, "bytes": 0, "last": 0.0}
+
+  def done(self, asked: bool) -> None:
+    self.note.update(full=self.full, stuck=bool(self.stuck))
+    if asked:
+      self.note["asked"] = time.time()  # noqa: TID251
+    write(self.where / "room.json", self.note)
+
+
+def keep_all(on: bool) -> None:
+  """Whether nothing is deleted by itself, also when the disk is full."""
+  root()
+  write(CONFIG, read(CONFIG, {}) | {"keep_all": on})
 
 
 def prune(db, need: int, really: bool = False) -> list[str]:
-  """The oldest full-size video that nothing speaks for, until so many bytes are free. Without really, only what it would take."""
+  """By hand: the oldest full-size videos, in the same order but also of the last two weeks, until so many bytes are free. Without really, only what
+  would go."""
   where = root()
-  held = {r[0] for r in db.execute("select drive from labels")}
-  happened = {
-    (r[0], str(r[1]))
-    for r in db.execute("""select distinct drive, minute from events where kind in
-    ('bookmark','mark','stop','rolling_stop','hard_brake','jolt','closing_fast','close_following','car_aeb','car_collision_warning','warning_collision','disengaged')""")
-  }
-  chosen, free = [], shutil.disk_usage(where).free
-  known = {r[0] for r in db.execute("select drive from drives")}
-  for path in sorted(where.glob("*/files/*/*.hevc")):
-    if free >= need:
-      break
-    drive, minute = path.parts[-4], path.parts[-2]
-    if path.name in FULL_VIDEO and drive in known and drive not in held and (drive, minute) not in happened:
-      chosen.append(path.relative_to(where).as_posix())
-      free += path.stat().st_size
-  if really and chosen:
-    with only_one(where):
-      note = where / "pruned.json"
-      old = json.loads(note.read_text(encoding="utf-8")) if note.is_file() else []
-      note.with_suffix(".partial").write_text(json.dumps(sorted({*old, *chosen})), encoding="utf-8")
-      patiently(lambda: os.replace(note.with_suffix(".partial"), note))
-      for name in list(chosen):
-        try:
-          (where / name).unlink()
-        except PermissionError:  # somebody is watching it. It goes the next time
-          chosen.remove(name)
-  return chosen
+  with only_one(where) if really else contextlib.nullcontext():
+    room = Room(where, db, LIMITS._replace(young=0), say=lambda _: None)
+    if not room.knows():
+      raise NotReady("it doesn't know yet which drives are kept: archive run, once")
+    going, free = [], room.free()
+    for video in videos(db, where, room.kept(), room.limits):
+      if free >= need:
+        break
+      going.append(video)
+      free += video.size
+    if really and going:
+      room.delete(going)
+      return [v.name for v in going if v.name in room.gone]
+  return [v.name for v in going]
+
+
+def day(t: float) -> str:
+  return f"{datetime.fromtimestamp(t):%B} {datetime.fromtimestamp(t).day}"
+
+
+def health(where: Path | None = None, up: float = DAY) -> dict:
+  """How the archive is doing, in a few words for a person. problem: somebody should look. up: seconds since this computer began to look after it; after
+  it was off for days, the first copy takes a while."""
+  try:
+    where = where or root()
+    note, disk = read(where / "room.json", {}), shutil.disk_usage(where)
+  except (NotReady, OSError):
+    return {"problem": True, "text": "The archive's disk isn't connected."}
+  keep_all, deleted, asked = bool(read(CONFIG, {}).get("keep_all")), Room.deleted(note), note.get("asked")
+  text, problem = [f"{disk.free / GB:,.0f} of {disk.total / GB:,.0f} GB free."], True
+  if note.get("full") == "logs":
+    text.append("It is full. Nothing is saved anymore, not even logs.")
+  elif note.get("stuck"):
+    text.append("Old videos were deleted, but that didn't make room. Something else fills the disk.")
+  elif note.get("full"):
+    why = "deleting old videos is turned off" if keep_all else "no old video is left that may go"
+    text.append(f"It is full, and {why}. New full-size videos aren't saved. Logs still are.")
+  elif isinstance(asked, int | float) and time.time() - asked > DAY and up > DAY / 12:  # noqa: TID251
+    text.append(f"Nothing new was copied since {day(asked)}.")
+  else:
+    problem = False
+  if deleted["files"]:
+    text.append(f"The oldest full-size videos make room: {deleted['files']:,} went so far, the last on {day(deleted['last'])}. Logs and small videos stay.")
+  elif not problem:
+    hours, then = max(0, disk.free - FLOOR) / DRIVING / 60, "no more videos are saved" if keep_all else "the oldest full-size videos make room"
+    text.append(f"That is about {hours:,.0f} hours of driving. Then {then}.")
+  return {"problem": problem, "text": " ".join(text)}

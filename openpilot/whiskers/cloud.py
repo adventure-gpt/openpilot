@@ -331,6 +331,25 @@ def keep_as_there(index: dict) -> None:
     cloudlog.exception("cloud: couldn't note what is kept there")
 
 
+def note_archive(index: dict) -> None:
+  """How the archive on the operator's computer is doing, as the server last heard. For the Health page."""
+  said = index.get("archive")
+  if not isinstance(said, dict):  # an older server
+    return
+  path = drive_records.folder() / "archive.json"
+  try:
+    if json.loads(path.read_text()) == said:
+      return
+  except (OSError, ValueError):
+    pass
+  try:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with atomic_write(str(path), overwrite=True) as f:
+      json.dump(said, f)
+  except OSError:
+    cloudlog.exception("cloud: couldn't note how the archive is")
+
+
 def note_uploaded(drive: str, rel: str, size: int) -> None:
   """Next to the drive's record. Its own file, so that nothing has to be shared with anything else that writes there."""
   path = drive_records.folder() / f"{drive}.cloud"
@@ -417,6 +436,7 @@ class Uploader:
       if status != 200:
         raise Failed(f"the server said {status}")
       keep_as_there(index)
+      note_archive(index)
       now = self.clock()
       self._no_room = {drive: until for drive, until in self._no_room.items() if until > now}
       full = self.conditions.full_quality()

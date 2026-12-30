@@ -189,7 +189,7 @@ def collect(use_3x: bool = True, jobs: int = 1, minutes_on_3x: int = 0, say=prin
         install(device)
         said |= extract(device, sorted(missing), limit=minutes_on_3x)
         said["fetched"] = fetch(device)
-        say(f"3x: {said['made']} minutes read, {said['fetched']} fetched, {said['left']} left")
+        say(f"3x: {said['made']} minutes read, {said['fetched']} fetched, {len(said['failed'])} unreadable, {said['left']} left")
       result["hosts"]["3x"] = said
     except (Unreachable, RuntimeError, ValueError) as e:
       result["hosts"]["3x"] = {"error": str(e)}
