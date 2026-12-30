@@ -26,6 +26,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.whiskers import driving_mode, features
 from openpilot.whiskers.lead_braking import NOTHING, Seen, SourcesBraking
+from openpilot.whiskers.map_curves import MOST_LATERAL, WIDE, Slippery
 from openpilot.whiskers.seen_lights import SeenLights
 
 T = np.array(ModelConstants.T_IDXS)
@@ -52,6 +53,7 @@ LATERAL = np.interp(T, [1.5, 4.0], [1.9, 1.4])
 # of the two was right on average from 2 to 6 s ahead. Where the map has no bend, the model's own counts, without the allowance above
 LATERAL_MAP = 1.9
 LATERAL_NO_BEND = np.interp(T, [1.5, 4.0], [1.9, 2.1])
+# All of these are more in wide bends, as in map_curves.py: 67 to 59 mph for an interchange that was driven with 2.0 and no more (0000001d, 13:39)
 BEND_FROM = np.interp(T, [1.5, 3.0], [0.0, 1.0])  # nearer than this the model has it right by itself
 MODEL_AT_LEAST = 1.6     # times the model's bend, more is not taken from the map
 BEND_REACH = 8.0         # m either side of the map's bend
@@ -178,8 +180,6 @@ SIGN_EASE = ((0.0, 0.3, 1.2), (0.45, 0.5, 1.0))
 # on snow the car may brake with less than it is asked for. Then the next stops of the drive begin earlier. The first one can't know: with 1.5 m/s^2 of grip
 # it holds the line up to World.firm = 1.35, and with 1.3 up to 1.2. So with the wipers on near freezing, and for a while after, it is as on Gentle. Not in
 # the rest of the year: 1.35 on every dry day gave the creeping back (5.4 s below 10 mph instead of 4.8), and rain leaves far more grip than a stop takes
-SLIPPERY_FOR = 1800.0    # s that the wipers have been off
-SLIPPERY_COLD = 3.0      # degrees C
 # Snow also lies there with the wipers off, as when setting off again after a break. With 1.5 m/s^2 of grip the first stop with 1.9 slid 5 to 9 m past the
 # line, with 1.5 it holds down to 1.3. So when it is freezing that is all until the car has braked with as much. In 100 recorded minutes on dry roads it did
 # 50 times, so the first stop or two of a drive are the only ones that take longer
@@ -363,6 +363,7 @@ class World:
   reach: float = 0.0                # m of road ahead that the map answers for: no bend there means straight. 0 without a map
   limit: float = 0.0                # m/s, the map's speed limit, 0 where it doesn't say
   firm: float = 1.5                 # m/s^2 that a stop may take, and...
+  slippery: bool = False            # wipers on and near freezing
   spare: float = 1.0                # s that are kept behind a car that is stopping: driving_mode.py
 
 
@@ -654,8 +655,9 @@ class Approach:
       both = size + BEND_FROM * (np.maximum(both, 0.8 * size) - size)
       curvature = np.where(known & (bend > 0.0), np.sign(curvature) * both, curvature)
       lateral = np.where(known, np.where(bend > 0.0, LATERAL_MAP, LATERAL_NO_BEND), LATERAL)
-    lateral = lateral - less
+    lateral = lateral + (0.0 if w.slippery else np.interp(1.0 / np.maximum(np.abs(curvature), 1e-5), *WIDE)) - less
     banked = np.clip(lateral + np.sign(curvature) * ACCELERATION_DUE_TO_GRAVITY * w.roll * BANK_FROM, BANK_SHARE[0] * lateral, BANK_SHARE[1] * lateral)
+    banked = np.minimum(banked, MOST_LATERAL)
     return np.maximum(np.sqrt(banked / np.maximum(np.abs(curvature), 1e-5)), CURVE_MIN)
 
   def _lead(self, w: World) -> float:
@@ -1020,7 +1022,7 @@ class PlannerApproach:
     self.map: tuple[tuple[Line, ...], tuple[Bend, ...], float, float] = NO_MAP
     self.lights = SeenLights()
     self.braking = SourcesBraking(dt, late=not ours or has_camera_objects(CP))
-    self.slippery_for = 0.0           # s that are left of driving as on a slippery road
+    self.weather = Slippery(dt)       # wipers on and near freezing
     self.gripped = 0.0                # s in a row that the car slows down with PROVEN
     self.proven_for = 0.0             # s that this still counts as the road's grip
 
@@ -1100,24 +1102,23 @@ class PlannerApproach:
     if 'navInstruction' in getattr(sm, 'data', {}) and sm.alive['navInstruction'] and sm.valid['navInstruction']:
       turn = sm['navInstruction'].maneuverDistance
     stopping = self.modes.stopping(sm['selfdriveState'].personality)
-    self.slippery_for = max(self.slippery_for - self.dt, 0.0)
+    slippery = self.weather.update(sm)
     if 'whiskersCarState' in getattr(sm, 'data', {}) and sm.alive['whiskersCarState']:
       state = sm['whiskersCarState']
-      if str(state.wipers) in ("intermittent", "low", "high") and state.outsideTempValid and state.outsideTemp <= SLIPPERY_COLD:
-        self.slippery_for = SLIPPERY_FOR
       freezing = state.outsideTempValid and state.outsideTemp <= FREEZING
     else:
       freezing = False
     self.gripped = self.gripped + self.dt if v > GRIP_ABOVE and PROVEN[0] <= -CS.aEgo <= PROVEN[1] else 0.0
     self.proven_for = PROVEN_FOR if self.gripped >= PROVEN_TIME else max(self.proven_for - self.dt, 0.0)
-    gentle = driving_mode.STOPPING[0].firm if self.slippery_for > 0.0 else UNPROVEN if freezing and self.proven_for <= 0.0 else math.inf
+    gentle = driving_mode.STOPPING[0].firm if slippery else UNPROVEN if freezing and self.proven_for <= 0.0 else math.inf
     return World(
       v=v, a_model=model.action.desiredAcceleration, v_set=v_set, x=x, speeds=speeds, yaw_rates=yaw_rates, roll=sm['vehicleParameters'].roll,
       leads=tuple((lead.dRel, lead.vLead) for lead in (radar.leadOne, radar.leadTwo) if lead.present),
       lead_accels=tuple(lead.aLeadK for lead in (radar.leadOne, radar.leadTwo) if lead.present), a=CS.aEgo,
       hint=model.leadsV3[0].prob if len(model.leadsV3) else 0.0, follow=follow,
       busy=CS.leftBlinker or CS.rightBlinker or CS.steeringPressed or CS.gasPressed or str(model.meta.laneChangeState) != 'off',
-      turn=turn, lines=lines, bends=bends, reach=reach, limit=limit, firm=min(stopping.firm, gentle), spare=stopping.spare)
+      turn=turn, lines=lines, bends=bends, reach=reach, limit=limit, firm=min(stopping.firm, gentle), spare=stopping.spare,
+      slippery=slippery)
 
   def floor(self, sm, v_set: float, follow: float, a_model: float, eased: bool) -> float:
     """The model's request, raised on clear road. Comes first in a frame.
