@@ -96,8 +96,9 @@ def versions(db) -> dict[str, str]:
 
 
 # WhiskersSim draws the road, says itself what mapinfod would say, and has no screen
-NOT_IN_THE_SIMULATOR = re.compile(r"docs/|[^/]*\.md$|openpilot/selfdrive/ui/|openpilot/(.*/)?tests/|"
-                                  r"openpilot/selfdrive/navigation/(navd|mapinfod|road_ahead|map_details|destinations|unfinished_trip)\.py$")
+NOT_IN_THE_SIMULATOR = re.compile("|".join((
+  r"docs/", r"[^/]*\.md$", r"openpilot/selfdrive/ui/", r"openpilot/(.*/)?tests/",
+  r"openpilot/selfdrive/navigation/(navd|mapinfod|road_ahead|map_details|destinations|unfinished_trip)\.py$")))
 
 
 def twin(commit: str, ledger: list[dict]) -> str:

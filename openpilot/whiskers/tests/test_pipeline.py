@@ -974,7 +974,7 @@ class TestHunt(Temporary):
     self.asked: list[tuple[str, ...]] = []
 
   def github(self, *command, timeout=60):
-    if command[:2] == ("git", "rev-parse"):  # every commit has other files
+    if command[:2] == ("git", "ls-tree"):  # every commit has other files
       return command[-1]
     self.asked.append(command)
     if command[:3] == ("gh", "workflow", "run"):
