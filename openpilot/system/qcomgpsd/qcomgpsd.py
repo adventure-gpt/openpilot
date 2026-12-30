@@ -135,7 +135,7 @@ def setup_quectel(diag: ModemDiag):
   if system_time_valid():
     time_str = datetime.datetime.now(datetime.UTC).replace(tzinfo=None).strftime("%Y/%m/%d,%H:%M:%S")
     at_cmd(f"AT+QGPSXTRATIME=0,\"{time_str}\",1,1,1000")
-    gps_aid.at_start(Params(), at_cmd)  # WhiskersPilot: whether it has orbit data for a faster first fix
+    gps_aid.inject(Params(), at_cmd)  # WhiskersPilot: orbit data for a faster first fix, if that is on
 
   at_cmd("AT+QGPSCFG=\"outport\",\"usbnmea\"")
   at_cmd("AT+QGPS=1")

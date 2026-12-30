@@ -6,13 +6,10 @@ assistance data ("gpsOneXTRA": where the satellites are, for the next few days) 
 WhiskersFastGps on:
 
 * while parked on Wi-Fi, the file is downloaded from Qualcomm's public server, at most once a day (fetch(), started by upkeep.py)
-* right after that, still parked, the chip gets it with Quectel's own commands: file upload, then AT+QGPSXTRADATA (load()). It keeps it for a week
+* before the GPS starts, qcomgpsd hands it to the chip with Quectel's own commands: file upload, then AT+QGPSXTRADATA (inject())
 
-When the car starts, nothing is sent (at_start()): until 2026-12-30 the upload came then, went wrong, and cost three drives their GPS.
-
-Tried on the 3X's own modem that day: it says OK to every file, but takes only the third kind (xtra3), and says ERROR for up to 2 s while it reads one.
-So what counts is the date that it gives afterwards. Qualcomm's servers answer the same name with different kinds, so the kind is looked at, too.
-With the setting off, nothing is downloaded and the chip gets no command from here, except once to switch the assistance off again if we turned it on.
+Which commands a firmware takes is only certain on the device, so every step's answer is kept in WhiskersGpsAid. With the setting off, nothing is
+downloaded and the chip gets no command from here, except once to switch the assistance off again if it was turned on by us.
 
 How long the first fix took is noted in every case, setting on or off (first_fix()), so that the two can be compared. The receiver keeps its last
 position itself; its commands have no way to give it one.
@@ -21,7 +18,6 @@ qcomgpsd imports this: nothing here may raise into it, and nothing heavy is impo
 """
 from __future__ import annotations
 
-import datetime
 import fcntl
 import os
 import sys
@@ -34,12 +30,11 @@ from openpilot.whiskers import features
 from openpilot.whiskers.cloud_settings import data_folder, write_durably
 
 FEATURE, STATE = "WhiskersFastGps", "WhiskersGpsAid"
-FILE = "xtra3.bin"  # here and in the modem
-URLS = tuple(f"https://xtrapath{n}.izatcloud.net/{name}.bin" for name in ("xtra3gr", "xtra3grcej") for n in (1, 2, 3))
-KIND = 3  # the only one that the 3X's modem takes, although Quectel's application note names xtra2.bin
-SIZES = (5_000, 120_000)  # bytes; 23 to 48 kB
+FILE = "xtra2.bin"  # the file that Quectel's GNSS application note names for this chip: GPS and GLONASS
+URLS = tuple(f"https://xtrapath{n}.izatcloud.net/{FILE}" for n in (1, 2, 3))
+SIZES = (5_000, 120_000)  # bytes; around 35 kB
 FRESH = 24 * 3600  # download again when it is older
-READS = 6.0  # s until the modem has read a file. It took less than 2
+USABLE = 72 * 3600  # never hand older data to the chip
 RETRY = 3600
 AT_PORT, AT_LOCK = "/dev/modem_at0", "/dev/shm/modem.lock"  # as qcomgpsd
 WAITS = 10  # s without a byte until the modem gives up on a file
@@ -71,20 +66,15 @@ def wanted(params: Params, started: bool, now: float | None = None) -> bool:
   """Whether to try a download. Cheap: manager asks every minute."""
   if started or not features.on(params, FEATURE):
     return False
-  old, saved = age(now), state(params)
-  missing = old is None or old > FRESH or saved.get("loaded", 0) < saved.get("downloaded", 0)
-  return missing and (time.time() if now is None else now) - saved.get("tried", 0) > RETRY  # noqa: TID251
+  old = age(now)
+  tried = state(params).get("tried", 0)
+  return (old is None or old > FRESH) and (time.time() if now is None else now) - tried > RETRY  # noqa: TID251
 
 
 def on_wifi() -> bool:
   from openpilot.cereal import log
   from openpilot.common.hardware import HARDWARE
   return HARDWARE.get_network_type() in (log.DeviceState.NetworkType.wifi, log.DeviceState.NetworkType.ethernet)
-
-
-def kind(data: bytes) -> int:
-  """1, 2 or 3, as in the names xtra.bin, xtra2.bin and xtra3gr.bin."""
-  return data[6] if len(data) > 6 and data[:1] == b"\x01" else 0
 
 
 def fetch(params: Params, get=None, wifi=on_wifi) -> bool:
@@ -109,9 +99,6 @@ def fetch(params: Params, get=None, wifi=on_wifi) -> bool:
       continue
     if not SIZES[0] <= len(data) <= SIZES[1]:
       problem = f"a file of {len(data)} bytes isn't what was expected"
-      continue
-    if kind(data) != KIND:
-      problem = f"a file of kind {kind(data)}, the modem takes only {KIND}"
       continue
     write_durably(folder() / FILE, data)
     note(params, downloaded=time.time(), bytes=len(data), error="")  # noqa: TID251
@@ -181,70 +168,49 @@ def upload(data: bytes, name: str, port: str = AT_PORT, lock: str = AT_LOCK, ser
     raise RuntimeError(f"the modem took {took[:40]} of {len(data)} bytes")
 
 
-def good_until(answer: str) -> float:
-  """What AT+QGPSXTRADATA? says: "+QGPSXTRADATA: <minutes it is good for>,"<from when, UTC>"". 0 if it says nothing."""
-  try:
-    minutes, _, begins = answer.partition(":")[2].partition(",")
-    begins = datetime.datetime.strptime(begins.strip().strip('"'), "%Y/%m/%d,%H:%M:%S").replace(tzinfo=datetime.UTC)
-    return begins.timestamp() + int(minutes) * 60
-  except ValueError:
-    return 0.0
+def loaded(answer: str) -> bool:
+  """Whether AT+QGPSXTRADATA? says that there is data: "+QGPSXTRADATA: <minutes it is good for>,<from when>"."""
+  minutes = answer.partition(":")[2].split(",")[0].strip()
+  return answer.startswith("+QGPSXTRADATA:") and minutes.isdigit() and int(minutes) > 0
 
 
-def load(params: Params, at_cmd=None, send=upload, now: float | None = None, sleep=time.sleep) -> bool:
-  """Hands the file to the modem, which keeps it. Only while parked. at_cmd is qcomgpsd's. It returns only the lines before the modem's OK or ERROR,
-  so whether something worked is asked for afterwards. Doesn't raise."""
-  now = time.time() if now is None else now  # noqa: TID251
+def inject(params: Params, at_cmd, send=upload, now: float | None = None) -> None:
+  """Called by qcomgpsd after it set the time and before it starts the GPS. at_cmd is its own, for single commands. It returns only the lines
+  before the modem's OK or ERROR, so whether something worked is asked for afterwards."""
   try:
-    if at_cmd is None:
-      from openpilot.system.qcomgpsd.qcomgpsd import at_cmd
-    data = (folder() / FILE).read_bytes()
-    if not params.get_bool("IsOffroad"):
-      note(params, error="the car was started, next time")
-      return False
+    if not features.on(params, FEATURE):
+      if state(params).get("enabledByUs"):
+        at_cmd("AT+QGPSXTRA=0")
+        note(params, enabledByUs=False, injected=False)
+      return
+
+    note(params, injected=False)
     if "+QGPSXTRA: 1" not in at_cmd("AT+QGPSXTRA?"):
       at_cmd("AT+QGPSXTRA=1")
       took = "+QGPSXTRA: 1" in at_cmd("AT+QGPSXTRA?")
       note(params, enabledByUs=took, error="assistance turned on, it works after the next restart" if took else "the modem refused to turn assistance on")
-      return False
-    at_cmd(f"AT+QGPSXTRATIME=0,\"{datetime.datetime.fromtimestamp(now, datetime.UTC):%Y/%m/%d,%H:%M:%S}\",1,1,1000")
+      return
+    old = age(now)
+    if old is None or old > USABLE:
+      note(params, error="no orbit data that is recent enough" + ("" if old is None else f" ({old / 3600:.0f} hours old)"))
+      return
     at_cmd(f'AT+QFDEL="UFS:{FILE}"')  # what is left of an upload that broke off: the modem refuses a name that it has
-    send(data, FILE)
+    send((folder() / FILE).read_bytes(), FILE)
     try:
       at_cmd(f'AT+QGPSXTRADATA="UFS:{FILE}"')
-      answer = at_cmd("AT+QGPSXTRADATA?")
-      for _ in range(round(READS / 0.5)):
-        if answer:
-          break
-        sleep(0.5)
-        answer = at_cmd("AT+QGPSXTRADATA?")
+      valid = at_cmd("AT+QGPSXTRADATA?")
     finally:
       at_cmd(f'AT+QFDEL="UFS:{FILE}"')
-    if (until := good_until(answer)) < now + FRESH:
-      note(params, error=f"the modem didn't take the data: {answer[:80] or 'no answer'}")
-      return False
-    note(params, loaded=now, goodUntil=until, error="")
-    return True
+    if not loaded(valid):
+      note(params, error=f"the modem didn't take the data: {valid[:80] or 'no answer'}")
+    else:
+      note(params, injected=True, error="", validity=valid[:80])
   except Exception as e:
     cloudlog.exception("couldn't hand the GPS its orbit data")
     try:
-      note(params, error=f"{type(e).__name__}: {e}"[:200])
+      note(params, injected=False, error=f"{type(e).__name__}: {e}"[:200])
     except Exception:
       pass
-    return False
-
-
-def at_start(params: Params, at_cmd, now: float | None = None) -> None:
-  """Called by qcomgpsd before it starts the GPS, which waits for nothing here: with the setting on, the modem isn't even asked. Doesn't raise."""
-  try:
-    saved = state(params)
-    if features.on(params, FEATURE):
-      note(params, injected=saved.get("goodUntil", 0) > (time.time() if now is None else now))  # noqa: TID251
-    elif saved.get("enabledByUs"):
-      at_cmd("AT+QGPSXTRA=0")
-      note(params, enabledByUs=False, injected=False)
-  except Exception:
-    cloudlog.exception("couldn't look after the GPS's orbit data")
 
 
 class FirstFix:
@@ -268,5 +234,4 @@ class FirstFix:
 if __name__ == "__main__":
   if sys.argv[1:] == ["fetch"]:
     os.nice(10)
-    if fetch(Params()):
-      load(Params())
+    fetch(Params())
