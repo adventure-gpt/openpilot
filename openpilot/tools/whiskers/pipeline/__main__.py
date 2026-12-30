@@ -96,7 +96,8 @@ def update(db, use_3x: bool) -> None:
     if gate.gaming():
       print("archive: waiting, the game is running")
     else:
-      print("archive:", json.dumps(archive.run(minutes=60, db=db)))
+      # Bryan, 2026-12-30: the 3X's cellular service is usable for uploads too: don't wait for Wi-Fi
+      print("archive:", json.dumps(archive.run(minutes=60, db=db, paid=True)))
   except archive.NotReady as e:
     print(f"archive: {e}")
   if use_3x:  # last: reading an afternoon's logs there takes most of an hour, and the 3X may not stay on Wi-Fi that long

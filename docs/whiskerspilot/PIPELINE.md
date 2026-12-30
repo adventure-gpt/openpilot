@@ -59,9 +59,9 @@ After `make-room` the oldest full-size videos make room by themselves, during th
 - **60 GB are for logs and small video only**, about seven weeks of them at 75 minutes a day. When the archive grows into that room, the oldest full-size videos
   are deleted first, until 20 GB more than that are free. Other programs can still fill that room: a disk has no way to keep them out.
 - **Order:** the oldest first. A minute in which something happened (a stop, hard braking, taking over), or of a labeled drive, stays 60 days longer than a plain one.
-- **Only over Wi-Fi:** what is only on the 3X (full-size video and full logs, about 14 GB for an hour of driving) waits while the 3X is on its SIM card or on a phone's
-  hotspot. Health says how much waits. A full 3X deletes its oldest recordings, also those, so the 3X's oldest drives are copied first.
-  `pipeline archive run --cellular` copies all the same.
+- **Over cellular too (the operator, 2026-12-30: "the cell service should be usable for uploads"):** the half-hourly run copies what is only on the 3X (full-size video and
+  full logs, about 14 GB for an hour of driving) over Wi-Fi or the 3X's SIM card, whichever it is on. A plain `pipeline archive run` still waits for Wi-Fi, and
+  `--cellular` lifts that. A full 3X deletes its oldest recordings, also those that weren't copied, so its oldest drives are copied first.
 - **If the runs stop:** Health says so when this PC hasn't looked for new drives for 3 hours. After `pipeline install`, start the task once and read
   `whiskers-lab\pipeline\update.log`: the task's own result says nothing about a Python that is gone.
 - **Never deleted:** logs, small video, HD copies, bookmarked minutes, drives that are kept in WhiskersCloud or on the 3X, drives that the pipeline hasn't looked at,

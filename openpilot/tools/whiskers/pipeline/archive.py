@@ -653,5 +653,5 @@ def health(where: Path | None = None, up: float = DAY) -> dict:
   elif not problem:
     text.append(f"That is about {hours:,.0f} hours of driving. Then {'no more videos are saved' if stops else 'the oldest full-size videos make room'}.")
   if isinstance(waits := note.get("waits"), int | float) and waits >= GB / 10:
-    text.append(f"{waits / GB:,.1f} GB of full-size recordings are only on the 3X. They are copied when it is on Wi-Fi. A full 3X deletes its oldest.")
+    text.append(f"{waits / GB:,.1f} GB of full-size recordings are only on the 3X. They are copied while it is online. A full 3X deletes its oldest.")
   return {"problem": problem, "text": " ".join(text)}
