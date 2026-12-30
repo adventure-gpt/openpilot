@@ -102,6 +102,7 @@ class SimpleWorld(World):
     self.status_q, self.road, self.seconds, self.trace, self.lane = status_q, road, seconds, trace, lane
     self.car = None  # a SonataCar, when the bridge uses one
     self.reveal, self.gas = reveal, gas
+    self.side = ""  # the turn signal that is on. The car asks here and for gas_pressed: the bridge sets both to nothing for a moment in every round
     self.VM = VehicleModel(HyundaiInterface.get_non_essential_params(HYUNDAI.HYUNDAI_SONATA) if sonata else
                            CarInterface.get_non_essential_params(CAR.HONDA_CIVIC_2022))
     self.accel_lag = SONATA_ACCEL_LAG if sonata else ACCEL_LAG  # sonata_car.py changes both lags for the fitted car
@@ -232,7 +233,7 @@ class SimpleWorld(World):
       state.user_gas = 0.3
     if self.map_info is not None and self.engaged_at is not None and time.monotonic() - self.map_sent >= 1.0:  # as mapinfod, once a second
       self._send_map()
-    side = self._signal()
+    self.side = side = self._signal()
     state.left_blinker, state.right_blinker = side == "left", side == "right"
     state.velocity = vec3(self.v * math.cos(self.yaw), self.v * math.sin(self.yaw), 0.0)
     state.bearing = state.imu.bearing = math.degrees(self.yaw) % 360
