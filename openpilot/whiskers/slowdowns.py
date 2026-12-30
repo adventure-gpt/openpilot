@@ -14,6 +14,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features, route_turn
 from openpilot.whiskers.bend_speed import BendSpeed
 from openpilot.whiskers.early_slowdown import EarlySlowdownSource
+from openpilot.whiskers.lane_ends import LaneEnds
 from openpilot.whiskers.learned_road import LearnedCurves, LearnedStops
 from openpilot.whiskers.map_curves import MapCurves
 from openpilot.whiskers.seen_stops import SeenStops
@@ -49,6 +50,7 @@ SOURCES: tuple[tuple[str, str, type[Source]], ...] = (  # the setting, the field
   ("WhiskersCameraSlowdown", "cameraSlowdown", CameraSlowdown),
   (route_turn.SPEED_PARAM, "routeTurn", route_turn.TurnSpeed),
   ("WhiskersBendSpeed", "tightBend", BendSpeed),
+  ("WhiskersLaneEnds", "laneEnds", LaneEnds),
 )
 
 
@@ -60,10 +62,17 @@ class Slowdowns:
     self.planned = self.accel = 0.0
     self.hold = False
 
-  def reset(self) -> None:
+  def reset(self, sm=None) -> None:
+    """The driver has the speed. A source with watch() goes on looking at the road meanwhile"""
     self.slowed_by, self.hold = "nothing", False
-    for source in self.sources.values():
+    for field, source in list(self.sources.items()):
       source.reset()
+      if sm is not None and hasattr(source, "watch"):
+        try:
+          source.watch(sm)
+        except Exception:
+          cloudlog.exception(f"{field} failed, and is off for this drive")
+          del self.sources[field]
 
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float:
     self.slowed_by, self.hold, self.planned, accel = "nothing", False, float(planned), planned
