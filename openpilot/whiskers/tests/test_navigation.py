@@ -637,6 +637,8 @@ class TestMissedTurn(OpenpilotTestCase):
 
   def setUp(self):
     super().setUp()
+    put = Params.put  # these drives take no time, and the writer in the background can lose a value that comes in the moment it ends
+    self.enterContext(patch.object(Params, "put", lambda params, key, value, block=False: put(params, key, value, block=True)))
     self.params = Params()
     self.params.put("NavDestination", self.place(4000., -1000.), block=True)
     self.answer = self.way(self.CORNERS)  # or an exception
