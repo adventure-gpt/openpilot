@@ -17,6 +17,7 @@ from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
 from openpilot.tools.whiskers.lead_scenarios import MPH, Scenario, sonata, simulate
 from openpilot.whiskers.hard_brake import (CONFIRM_FRAMES, MIN_LEAD_PROB, RESERVE, STOP_MARGIN, HardBrake, allow_hard_braking, braking_limit, can_brake_harder,
                                            required_decel)
+from openpilot.whiskers.lead_braking import Seen
 
 NO_LEAD: dict = {}
 
@@ -112,6 +113,32 @@ class TestHardBrake(unittest.TestCase):
 
   def test_second_lead_counts(self):
     self.assertIsNotNone(self.run_law(*[radar(lead(80, 20.0), lead(35))] * CONFIRM_FRAMES)[-1])
+
+  def test_braking_seen_in_the_speed(self):
+    """The camera reports 0.5 m/s^2 while the nearest car's speed falls with 5: that counts, for that car only, and never less than the camera's"""
+    def last(one, two, braking):
+      CP = sonata()
+      law = HardBrake(CP, -6.0)
+      return [law.update(20.0, 0.0, radar(one, two), seen=Seen(braking)) for _ in range(CONFIRM_FRAMES)][-1]
+    near = lead(30.0, 16.0, -0.5)
+    assert last(near, NO_LEAD, 0.0) is None
+    assert last(near, NO_LEAD, 5.0) < ACCEL_MIN
+    assert last(NO_LEAD, near, 5.0) is None
+    hard = lead(30.0, 16.0, -5.0)
+    assert last(hard, NO_LEAD, 0.0) == last(hard, NO_LEAD, 3.0) == last(near, NO_LEAD, 5.0)
+
+  def test_at_least_what_it_takes(self):
+    """The lead planner's gentle start isn't waited for, but a car just over the threshold for a moment is no reason for a jab, and nothing goes past 3.5"""
+    def asked(braking: float, frames: int, planned: float = -0.5, gap: float = 34.0) -> list[float]:
+      brake = HardBrake(sonata(strong=False), ACCEL_MIN)
+      one = radar(lead(gap, 17.0, -0.5)).leadOne
+      return [brake.least(19.8, -0.3, one, Seen(braking, 0.0, 0.0, braking > 0.0), planned) for _ in range(frames)]
+    assert asked(4.5, 10)[-1] < -2.5
+    assert min(np.diff([-0.5, *asked(4.5, 10)])) > -0.51, "not at one blow"
+    assert min(asked(2.6, 6)) > -1.6
+    assert asked(0.0, 10) == [-0.5] * 10
+    assert asked(4.5, 10, planned=-3.4)[-1] <= -3.4
+    assert min(asked(6.0, 30, gap=12.0)) == ACCEL_MIN
 
   def test_never_below_the_limit(self):
     for d in (3, 10, 30, 45):
