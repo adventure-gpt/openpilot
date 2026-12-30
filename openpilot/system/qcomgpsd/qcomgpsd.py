@@ -178,7 +178,7 @@ def wait_for_modem():
       if "+QGPS:" in resp:
         return
     except Exception:
-      pass
+      gps_aid.free_the_modem()  # WhiskersPilot: it may be waiting for the rest of a file
     time.sleep(0.5)
 
 

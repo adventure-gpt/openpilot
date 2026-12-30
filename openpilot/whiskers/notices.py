@@ -16,6 +16,7 @@ from openpilot.whiskers.bookmark_notes import ListeningNotice
 from openpilot.whiskers.departures import GreenLight, LeadDeparture, WaitingForGas
 from openpilot.whiskers.lights_off import LightsOff
 from openpilot.whiskers.lines_hidden import LinesHidden
+from openpilot.whiskers.no_gps import NoGps
 from openpilot.whiskers.rain_ice import RainIce
 from openpilot.whiskers.road_notices import RoadNotices
 from openpilot.whiskers.sign_camera_off import SignCameraOff
@@ -39,6 +40,7 @@ SOURCES: tuple[tuple[str, type[Source]], ...] = (
   ("WhiskersTurnSpeed", YourTurn),
   ("WhiskersLightsOff", LightsOff),
   ("WhiskersSignCamera", SignCameraOff),
+  ("WhiskersMapInfo", NoGps),
   ("", TightTurnWarning),
   ("WhiskersRainIce", RainIce),
   ("WhiskersRoadConditions", RoadNotices),

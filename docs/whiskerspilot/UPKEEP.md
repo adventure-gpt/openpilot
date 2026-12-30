@@ -87,7 +87,18 @@ handed it Qualcomm's assistance data until April 2026, and dropped that together
 * before the GPS starts, it is uploaded to the modem and injected with `AT+QGPSXTRADATA`. The first time, the assistance has to be switched on,
   which the modem takes over after a restart.
 
-**Not tried on the modem**: the 3X was only read. The Health page's GPS line and the `WhiskersGpsAid` setting show what the modem answered and how long
-the last first fix took, which is noted with the switch off too. Compare a few cold starts with and without; if it is under 30 seconds without, leave
-it off. The receiver keeps its last position itself, and its commands have no way to give it one; the time is already set by openpilot when the clock
-is right.
+**Leave it off.** Without it the first position came 1 to 34 s after the start in 23 of 24 recorded drives (128 s in the first), and always before the car
+moved, so there is little to gain. The `WhiskersGpsAid` setting says how long the last one took.
+
+It has also cost the GPS once. On 2026-12-30 it was switched on in the car, and the drive of 45 minutes that morning had no GPS: no navigation and no
+stop signs, limits or bends from the map. The upload took the empty line before the modem's `CONNECT` for no answer and gave up, and the modem took every
+later command for a part of the file. It does so until it hears nothing for ten seconds, and AGNOS's own modem service asks it something every five. Now:
+
+* the upload reads the answers right, checks the size that the modem took, and deletes what is left of an earlier one first
+* after an upload that fails, the port is held in silence until the modem listens again
+* `qcomgpsd` does the same whenever the modem doesn't answer at its start, whoever left it like that, with the switch on or off
+* the driver is told: "No GPS" after 45 s of driving without a position, "GPS Lost" after 150 s, "The Map Stopped Working" when its process is gone
+  (`whiskers/no_gps.py`, with Road Details from the Map)
+
+`test_upkeep.py` runs this against a modem on a real serial line that answers as this one did. **The mended upload hasn't run on the 3X's modem yet.** The
+receiver keeps its last position itself, and its commands have no way to give it one; the time is already set by openpilot when the clock is right.
