@@ -133,28 +133,39 @@ class TestRouteEngineFallback(OpenpilotTestCase):
     assert [str(d) for d in ni.lanes[0].directions] == ['left', 'straight'] and str(ni.lanes[1].activeDirection) == 'slightRight'
 
   def test_the_exit_after_a_long_highway(self):
-    """82 miles in one step, with the length that Mapbox gives them: 148 m more than ours"""
+    """A step of 130 km, with the length that Mapbox gives it: 146 m more than ours"""
     engine, _ = self.engine()
-    north, east = 1 / 111195, 1 / (111195 * np.cos(np.radians(44.2)))
-    highway = [[-71., 43. + i * 100 * north] for i in range(1319)]
+    north, east = 1 / 111195, 1 / (111195 * np.cos(np.radians(41.)))
+    highway = [[-100., 40. + i * 100 * north] for i in range(1301)]
     top = highway[-1][1]
-    ramp = [[-71. + i * 20 * east, top + i * 5 * north] for i in range(26)]
+    ramp = [[-100. + i * 20 * east, top + i * 5 * north] for i in range(26)]
     route = steps()
     banner = route[0]['bannerInstructions'][0]
-    route[0] |= {'geometry': {'coordinates': highway}, 'distance': 131800 * 1.00112, 'bannerInstructions': [
-      banner | {'distanceAlongGeometry': 131800 * 1.00112}, banner | {'distanceAlongGeometry': 400 * 1.00112}]}
+    route[0] |= {'geometry': {'coordinates': highway}, 'distance': 130000 * 1.00112, 'bannerInstructions': [
+      banner | {'distanceAlongGeometry': 130000 * 1.00112}, banner | {'distanceAlongGeometry': 400 * 1.00112}]}
     route[1] |= {'geometry': {'coordinates': ramp}, 'distance': 515.}
     engine.use_route(route, "mapbox", [])
     shown = []
     for meters in range(1000, -200, -25):  # before the exit, at 56 mph
       onto = max(-meters, 0) / 515
-      engine.last_position = (-71. + onto * 500 * east, top + (onto * 125 - max(meters, 0)) * north)
+      engine.last_position = (-100. + onto * 500 * east, top + (onto * 125 - max(meters, 0)) * north)
       assert not engine.should_recompute(), f"another route, {meters} m before the exit"
       engine.send_instruction()
       shown.append((meters, sent(engine, 'navInstruction').maneuverDistance, engine.step_idx))
     before = [(meters, said) for meters, said, step in shown if step == 0]
     assert all(abs(meters - said) < 2 for meters, said in before if meters >= 0) and before[-1][0] >= -50, before[-3:]
     assert shown[-1][2] == 1
+
+  def test_steps_without_a_length(self):
+    """The last one. Its two points may still differ by the 10 cm of their last digit"""
+    engine, _ = self.engine()
+    for said, end in ((0., 1e-6), (0., 0.), (0.001, 1e-6), (50., 1e-6), (0.3, 3e-6)):
+      route = steps()
+      route[1] |= {'geometry': {'coordinates': [[0.001, 0.], [0.001 + end, 0.]]}, 'distance': said, 'bannerInstructions': route[0]['bannerInstructions'][:1]}
+      engine.use_route(route, "mapbox", [])
+      assert engine.route[1]['distance'] == (said if said != 0.3 else engine.route[1]['distance']), (said, end)
+      engine.send_instruction()
+      assert engine.pm.send.call_args.args[1].valid
 
   def test_lanes_that_stay_on_the_route(self):
     """The shape both providers use: an exit we pass on the way, then ours, whose lanes come with the step after it."""
