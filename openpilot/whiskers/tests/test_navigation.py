@@ -220,6 +220,20 @@ class TestRouteEngineFallback(OpenpilotTestCase):
     engine = self.on_route([(0., 0.), (2000., 0.)], [(2000., 0.), (2000., 500.)])
     assert not any(wanted or off for wanted, _, off in self.drive(engine, [(1000., 0.), (980., 0.)], 2.)), "backing up, or the heading of a car that stands"
 
+  def test_no_heading_from_a_car_that_stands(self):
+    """The first route is asked for in the parking lot, where the GPS gives any heading. At a light it is the one from before"""
+    engine, params = self.engine()
+    engine.last_bearing = None
+    params.put("NavDestination", {'latitude': 0., 'longitude': 0.002}, block=True)
+    asked = []
+    with patch.object(navd, 'latest_gps_source', return_value='gpsLocation'), patch.object(navd, 'traveled_since_fix', return_value=0.), \
+         patch.object(engine, 'ask', lambda provider, request, chosen, first: asked.append(request.bearing) or (steps(), False)):
+      for speed, heading in ((0.1, 123.), (8., 90.), (0., 301.)):
+        engine.sm.__getitem__.return_value = MagicMock(longitude=0., latitude=0., bearingDeg=heading, speed=speed)
+        engine.nav_destination, engine.recompute_hold = None, 0  # asks again
+        engine.update()
+    assert asked == [None, 90., 90.]
+
   def test_lanes_that_stay_on_the_route(self):
     """The shape both providers use: an exit we pass on the way, then ours, whose lanes come with the step after it."""
     def intersection(lon, classes, lanes):
