@@ -1035,6 +1035,29 @@ class TestMovingUp(unittest.TestCase):
     assert rolls(planned=0.0).hold, "the model doesn't want to go any more"
     assert rolls(lines=(Line(0.5),)).hold, "a line of the map counts"
 
+  def test_the_car_ahead_drives_over_the_line(self):
+    """In a row at a sign that no map has: the car ahead goes, ours moves up to the line behind it, and there it stands until the driver presses the gas"""
+    def wants(v: float, left: float) -> float:
+      return float(np.clip((min(math.sqrt(1.6 * max(left, 0.0)), 3.0) - v) / 0.5, -2.0, 1.0))
+    for line in (1.5, 2.0, 3.0, 4.5, 6.0, 8.0):
+      for pull in (0.8, 2.0):
+        car, lead, speed = Car(0.0, ONLY["stop"]), 6.0, 0.0
+        car.rule.moved = True
+        while car.t < 16.0 and not (car.rule.hold and car.v < 0.05):
+          speed = min(speed + pull * DT_MDL, 13.0) if car.t > 4.0 else 0.0
+          lead += speed * DT_MDL
+          goes = lead - 6.0 > 2.0  # when the car ahead has gone so far the model wants to go as well, up to the line
+          v, x, speeds, places = car.v, 0.0, [car.v], [0.0]
+          for step in np.diff(T):  # its plan
+            for _ in range(round(step / 0.02) or 1):
+              v = max(v + wants(v, line - car.x - x) * 0.02, 0.0) if goes else 0.0
+              x += v * 0.02
+            speeds.append(v)
+            places.append(x)
+          leads = ((lead - car.x, speed),)
+          car.step(known(car.v, x=np.array(places), speeds=np.array(speeds), leads=leads, lead_accels=(0.0,)), wants(car.v, line - car.x) if goes else -0.2)
+        assert car.rule.hold and car.x < line + 0.5, (line, pull, car.x, car.t)
+
   def test_it_stays_standing_at_a_crossing(self):
     """0000000e, 4:25: engaged again while standing, with cross traffic. The model asked for 0.03 to 0.15 m/s^2, and could ask for more"""
     def asked(planned: float, ahead=lambda t: (), lines: tuple = (), waited: float = 0.0) -> float:
