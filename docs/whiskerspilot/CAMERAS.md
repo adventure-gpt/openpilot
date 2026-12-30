@@ -275,11 +275,20 @@ camera. C3 and C4 get part of the way. The first of these is what the $459 camer
 A separate study looks at adding compute to the car. **These USB cameras work with nearly anything it may choose:** a laptop, a mini PC, a Raspberry Pi or a Jetson,
 as long as that computer has USB ports and Linux's normal webcam driver. So C1 can be bought before that choice is made. Three things matter for it:
 
-- **Not into the 3X.** Its system has no webcam driver, and it has little room left. It gets results only, over Ethernet through its USB-C port. If
-  the extra compute needs that same port, the two need a hub or another way in.
-- **A graphics card in a dock is not enough.** Cameras need a computer to plug into.
-- **The mini PC in C4 is a placeholder, and a weak one.** A small detector ran at 21 pictures a second on a board of that class, so about 4 a second for each of five
-  cameras. The laptop's RTX 4070 is far stronger. If the compute study picks something better, it replaces C4's $349.
+- **Not into the 3X.** Its system has no webcam driver, and it has little room left. It gets results only.
+- **A graphics card in a dock is not enough.** Cameras need a computer to plug into, and comma's Chestnut dock also takes the 3X's only free USB-C port.
+- **The compute study's first pick is a Jetson Orin Nano Super 8 GB**, about $450 to $550 with disk, 12 V lead and cable (its figures, 2026-12-30). It takes the cameras
+  and can also run openpilot's big driving model. With it instead of the mini PC, C4 comes to about $1,110 to $1,210. The mini PC stays the fallback if only cameras are
+  wanted; it is weak: a small detector ran at 21 pictures a second on a board of that class, so about 4 a second for each of five cameras.
+
+With the Jetson:
+
+- **One cable to the 3X for everything.** The big model needs that USB-C port, so there is no separate Ethernet adapter. Camera results would share the cable as a
+  network over USB. Designed, not tested. Until then results go over Wi-Fi: fine for recording and pictures, not for driving decisions.
+- **It can't compress video itself.** Record the cameras' own H.264 or MJPEG as it comes.
+- **Its USB ports may share one USB 2 bus.** Not checked: test before buying five cameras.
+
+The study is `COMPUTE.md` on the branch `whiskerspilot-compute`.
 
 ## Steps
 
