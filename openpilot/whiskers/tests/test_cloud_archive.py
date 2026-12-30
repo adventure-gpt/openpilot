@@ -573,7 +573,7 @@ class TestArchive(ArchiveTest):
     self.assertTrue((b"log" * 100_000).startswith(story.unzstd_package(packed[:-9])))
     self.assertEqual(story.unzstd_package(b"not zstd at all"), b"")
     self.file(f"{HERE}/files/0/qlog.zst", packed)
-    self.assertEqual(self.patiently(f"/archive/api/story/{HERE}")[:2], (200, b'{"speed": [], "places": [], "engaged": []}'))
+    self.assertEqual(self.patiently(f"/archive/api/story/{HERE}")[:2], (200, b'{"speed": [], "places": [], "engaged": [], "known": []}'))
 
   # *** who may ask, and for what ***
 
