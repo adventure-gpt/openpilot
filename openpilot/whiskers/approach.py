@@ -247,6 +247,11 @@ LEAD_LAG = 0.6           # s
 LEAD_STOP_GAP = 3.5      # m, what is left of that at the end comes on top
 LEAD_COUNTED = 2.0       # m/s^2: more than this it doesn't count on, as hard braking is often just a tap
 LEAD_STOP_HARDEST = 2.4  # m/s^2, more is for the planner
+# braking evenly to a stop from the first moment on held back too much: 4.6 s behind a car that slowed down it already braked with 0.7 to 1.1, and at 20 mph
+# it was still 33 to 43 m back ("a little too cautious", drive 0000001a). So, as at a stop sign: later, and with this much in the end
+LEAD_FIRM = 1.5          # m/s^2
+LEAD_LATER = 0.6         # share of what is missing to that that it asks for less
+LEAD_LATER_ABOVE = ((5.0, 9.0), (0.0, 1.0))  # m/s, share: the end stays as it is
 LEAD_END = ((0.5, 2.5), (0.5, 1.5))  # m/s, m/s^2: no more than this at the end, for the sake of that
 # with the gap already short it still pulled at 0.3 to 0.5 m/s^2, and had to brake for it 3 s later
 CROWD_ROOM = 0.2         # s more than openpilot keeps: closer than that it pulls no more...
@@ -283,7 +288,8 @@ FLOOR_FADE = (-0.5, -0.2)  # m/s^2, over about a second: less push the more the 
 FLOOR_PLAN = 0.85        # and so has one that plans to come down to this share of the speed
 FLOOR_TURN = 200.0       # m to the route's next maneuver
 FLOOR_HINT = 0.2         # the camera's certainty of a car ahead
-FLOOR_LEAD = 4.0         # s behind a car that is not slower: then the road is clear enough
+FLOOR_LEAD = 2.4         # s behind a car that is not slower: then the road is clear enough. With 4.0 nobody closed the gap in between: the model asked for
+#                          nothing, and behind traffic that slows down and speeds up again 2 s grew to 4 and more (simulated). The lead planner has its say
 FLOOR_REACH = 10.0       # s of road ahead that the map has to know. Where it doesn't, a stop sign that the model hasn't seen yet would be sped up to
 # never faster than a speed from which everything that the map knows ahead can be reached without braking hard
 EASE_BEND = 0.5          # m/s^2 to a bend of the map...
@@ -578,7 +584,8 @@ class Approach:
     if self.on.stop and planned < STOP_PLANNED_MAP and (self._at_line(w, where) or (self.unmapped and self.stop_at is not None)):
       need = self._later(w, need)
     self.doubted = min(self.doubted + self.dt, SURE_AFTER) if need > EVEN_KEEP else max(self.doubted - self.dt, 0.0)
-    need *= self._not_leaving(w, where)
+    if w.leads and where >= w.leads[0][0] - LEAD_NEAR_STOP:
+      need = self._behind_later(w, need) * self._not_leaving(w, where)
     if where > w.reach or self._explained(w, where, planned):
       return need
     return need * float(np.interp(self.doubted, [0.5, SURE_AFTER], [0.0, 1.0]))
@@ -661,7 +668,12 @@ class Approach:
       stands = distance + max(speed, 0.0) ** 2 / (2 * min(max(brakes, LEAD_BRAKES), LEAD_COUNTED))
       left = stands - LEAD_STOP_GAP - (w.v + v) / 2 * LEAD_LAG - w.spare * v
       need = max(need, min(v ** 2 / (2 * max(left, 1.0)), float(np.interp(w.v, *LEAD_END)) if w.v < LEAD_END[0][-1] else LEAD_STOP_HARDEST))
-    return need
+    return self._behind_later(w, need)
+
+  @staticmethod
+  def _behind_later(w: World, need: float) -> float:
+    """What to brake with behind a car ahead, where braking evenly from here takes this much"""
+    return max(need - LEAD_LATER * max(LEAD_FIRM - need, 0.0) * float(np.interp(w.v, *LEAD_LATER_ABOVE)), 0.0)
 
   def _uncrowded(self, w: World, planned: float) -> float:
     """The plan, without pulling up to a car that is too close already"""
