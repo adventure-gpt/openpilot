@@ -27,7 +27,7 @@ def made_up(folder: Path) -> Path:
   corner = [{"title": "The same corner", "clips": [*clips, gone]}, {"title": "The screen", "clips": [screen]}]
   items = [
     text | sign | {"id": "a", "title": "No stop for nothing", "groups": corner},
-    text | {"id": "c", "title": "In the car", "commits": ["0123456ab"], "topic": "screens", "short": "New.",
+    text | {"id": "c", "title": "In the car", "commits": ["0123456ab"], "topic": "screens", "short": "New.", "beware": "It waits for nobody.", "always": True,
             "switch": "WhiskersNew", "groups": []},
     text | {"id": "b", "title": "Nothing to see", "commits": ["abcdef012"], "topic": "night", "short": "Numbers.",
             "groups": [{"title": "Lost", "clips": [gone]}]},

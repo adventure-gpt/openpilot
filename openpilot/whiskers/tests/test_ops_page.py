@@ -470,6 +470,7 @@ class TestPage(PageCase):
     self.assertEqual(self.page.locator(".version code").all_text_contents(), ["0123456ab", "123456abc"])
     self.assertIn("No stop for nothing", self.page.locator(".version.next").inner_text())  # what the next one brings
     self.assertIn("It may stop there.", self.page.locator(".beware").inner_text())  # not in the car yet
+    self.assertIn("It waits for nobody.", self.page.locator(".beware").inner_text())  # just because it is in the car
     self.assertIn("Switched on for your drives", self.page.locator(".better").first.inner_text())
     self.page.click("#part-now > summary")
     self.assertEqual(self.page.locator(".busy").all_text_contents()[0][:4], "busy")  # who is at work

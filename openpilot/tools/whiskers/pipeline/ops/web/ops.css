@@ -138,7 +138,7 @@ th { color: var(--muted); font-weight: 600; }
 .betters .choice { flex-wrap: wrap; }
 .betters .choice button { flex: none; white-space: nowrap; }
 .betters .choice .meta { margin-left: 7px; }
-.versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 6px; }
+.versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 6px; align-items: start; }
 .version { padding: 13px 16px 14px; border-radius: 12px; background: var(--panel); color: var(--soft); }
 .version.car { box-shadow: inset 0 0 0 1px var(--green); }
 .version h3 { font-size: 17px; color: var(--text); }

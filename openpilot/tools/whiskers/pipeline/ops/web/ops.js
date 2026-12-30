@@ -281,7 +281,7 @@ function versionNow(status, items) {
   if (!v) return status === "next" && better.car ? el("div", {className: "version"}, el("h3", {}, "Next version"), el("p", {}, "None is chosen yet. What is being built is below.")) : "";
   const brings = items.filter((i) => i.status === "next");
   return el("div", {className: `version ${status}`}, el("h3", {}, HOW[status], " ", el("code", {}, v.commit)),
-    el("p", {}, status === "car" ? `Installed ${clock(v.at)}. ` : `${count(v.changes.length, "change")} more than your car has. `, tested(v.tests)),
+    el("p", {}, status === "car" ? `Installed ${clock(v.at)}. ` : `${count(v.changes.length, "change")} more than your car has. It is only installed once its checks are done. `, tested(v.tests)),
     status === "next" ? el("ul", {}, ...(brings.length ? brings.map((i) => i.title) : v.changes.slice(0, 5).map((c) => c.text)).map((t) => el("li", {}, t))) : "");
 }
 
@@ -323,7 +323,8 @@ function betterList(words) {
   const topics = (some) => order.map((t) => [t, some.filter((i) => i.topic === t)]).filter(([, of]) => of.length);
   const chips = el("div", {className: "chips"}, el("div", {className: "choice", role: "group", "aria-label": "Topic"}, ...["", ...order].map((key) =>
     el("button", {"aria-pressed": String(only === key), onclick: () => { only = key; draw(true); }}, key ? TOPICS[key] : "All", el("span", {className: "meta"}, String(key ? fits.filter((i) => i.topic === key).length : fits.length))))));
-  const warnings = better.items.filter((i) => i.beware && i.status !== "car"), old = now() - better.at > 1200, faults = better.found.filter((f) => has(words, f.what, f.state));
+  // always: what one has to know just because it is in the car
+  const warnings = better.items.filter((i) => i.beware && (i.always || i.status !== "car")), old = now() - better.at > 1200, faults = better.found.filter((f) => has(words, f.what, f.state));
   const jump = (id, how, text) => el("button", {type: "button", className: `how ${how}`, onclick: () => goTo(id)}, text), working = only ? "" : workingNow(words);
   return [el("div", {className: "betters"}, better.at && !old && !better.problems.length ? "" : el("p", {className: "beware"}, better.at ? `This was put together ${ago(better.at)}${better.problems.length ? `, without ${better.problems.join(", ")}` : ""}, so it may be out of date.` : "Where each one is now isn't known at the moment."),
     el("div", {className: "versions"}, versionNow("car", better.items), versionNow("next", better.items)),
