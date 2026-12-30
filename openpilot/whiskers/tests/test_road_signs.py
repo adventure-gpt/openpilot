@@ -1,5 +1,6 @@
 """Stop signs and lights from the camera, joined with the map's: what the car is told to do about each (road_signs.py). A made-up road, seen through the
 real camera's geometry, with the kinds of things that fooled a big detector on real drives."""
+import itertools
 import math
 import unittest
 from types import SimpleNamespace
@@ -287,6 +288,38 @@ class TestLights(unittest.TestCase):
     lights = [Thing("signal", 220.0, side=side, up=5.5, height=height, lamps=lamps) for side, height, lamps in
               ((-2.0, 1.35, RED), (1.0, 1.05, GREEN), (4.0, 1.05, GREEN))]
     self.assertEqual(Road(lights).drive(185).actions(), {"nothing"})
+
+  def test_dim_red_beside_a_green_one(self):
+    """At night the cross street's red ones seem small and near, 0000012 at 0:36. A green one over our way that is taller in the picture can't hang
+    behind them"""
+    def track(lamp, place, beside, height, when=36.0, score=0.6, faces=0.55):
+      lamps = GREEN if lamp == "green" else RED
+      return SimpleNamespace(kind="signal", lamp=lamp, place=place, beside=beside, strong=True, score=score, faces=faces,
+                             last=SimpleNamespace(time=when, seen=SimpleNamespace(height=height, lamps=lamps)))
+    red = [track("red", 45.0, -1.5, 27.0, faces=0.52), track("red", 52.0, 3.0, 26.0)]
+    stops = Stops(Eye())
+    for green, overruled in ((track("green", 95.0, -7.3, 46.0), True), (track("green", 113.0, 16.7, 63.0, faces=0.4), True),
+                             (track("green", 95.0, -7.3, 20.0), False),              # it hangs behind them: the next junction's
+                             (track("green", 95.0, -7.3, 46.0, score=0.4), False),   # not surely a light
+                             (track("green", 95.0, -7.3, 46.0, faces=0.25), False),  # turned to another road
+                             (track("green", 95.0, 60.0, 46.0), False),              # nowhere near our way
+                             (track("green", 95.0, -7.3, 46.0, when=35.0), False)):  # not in the same picture
+      stops.tracks = [*red, green]
+      self.assertEqual(stops._green_is_nearer(red, 0.0), overruled, vars(green))
+    # and the next junction's green one, smaller in the picture than our red ones, never lets the car through, on its own and with the map
+    for mapped in ([], [(200.0, "signal", True)]):
+      road = Road([Thing("signal", 330.0, side=-2.0, up=5.5, height=1.05, lamps=GREEN), self.light(RED), self.light(RED, side=4.0)], mapped).drive(195)
+      self.assertEqual([s.action for s in road.told[-1][1] if s.place < 230], ["stop"])
+
+  def test_the_number_of_a_red_light_is_given_once(self):
+    """Its lights are taken for another place for a moment: the red one stays, and the other place gets a number of its own"""
+    stops = rs.Stops(rs.Eye())
+    red = rs.Stop(9, "signal", 50.0, action="stop", lamp="red", camera=True)
+    stops.red, stops.known, stops.ids = {9: (1.0, red)}, {21: 9, 27: 9}, itertools.count(10)
+    told = [rs.Stop(9, "signal", 112.0, lamp="green", camera=True)]
+    stops._still_red(told, 25.0, 1.1)
+    self.assertEqual(sorted((s.id, s.action) for s in told), [(9, "stop"), (10, "nothing")])
+    self.assertEqual(stops.known, {21: 10, 27: 10})
 
   def test_numbers(self):
     """No two places have the same one, and a place keeps its own"""

@@ -36,6 +36,12 @@ yellow "stop ahead" sign, one on a truck, one for the side road. Then it is join
 where the car has always stopped. Green, red and green at once, or a lamp it can't make out do nothing. Yellow counts as red if the light was
 green just before; one that only flashes yellow does nothing. A light that was red stays so for up to two seconds while its color can't be made out.
 
+**A lit green light over our way that is at least as tall in the picture as every red one of a junction overrules them.** Lights are about the same size, so
+the red ones can't hang nearer, whatever their place seems to be: they are the same junction's, for another road or lane. On the first night drive
+(2026-12-29) the cross street's dim red ones seemed up to 70 m nearer than our green one, and it wanted to stop for them four times, 3.3 s in all. With this
+it doesn't, and on drives 3 and 7 nothing changed. On drive 2 a false stop that was there before asks for 2.0 m/s² instead of 1.8. That is one night drive
+and one junction, in a replay.
+
 **A light that no map has** looks like a stop sign to a car that only knows where it always stopped. With Look for Signs and Lights on, a green light
 there calls the stop off, and Learn Stop Signs forgets the place once it is passed (`openpilot/whiskers/seen_lights.py`). A red one never ends any
 braking, a sign on the map is never called off, and neither is one that the camera sees. On drives 2, 3 and 7 every one of the 9 signs and 9 lights was
