@@ -75,6 +75,9 @@ SCENARIOS = {
   # First on an empty road, then behind a slow car, where the standing things are close to the speed of the car ahead
   "clutter": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 35., "clutter": CLUTTER},
   "clutter_slow": {"road": STRAIGHT, "speed": 8., "lead": [(0, 8.)], "lead_gap": 16., "seconds": 45., "clutter": CLUTTER_SLOW},
+  # behind a car that drives as fast, with bridges and signs in line with it, one after the other: nothing of them may count
+  "clutter_follow": {"road": STRAIGHT, "speed": 20., "lead": [(0, 20.)], "lead_gap": 45., "seconds": 40.,
+                     "clutter": [(100. + 45. * i, side, 120.) for i, side in enumerate((0.0, 0.4, -0.5, 0.0, 0.3, 0.0, -0.3, 0.0, 0.5, 0.0, 0.0, -0.4))]},
   # and at a crawl, where upstream stops for an object of the radar that the camera doesn't see
   "clutter_crawl": {"road": STRAIGHT, "speed": 3., "lead": None, "lead_gap": 0., "seconds": 25., "clutter": [(28., 0.0, 24.), (60., 0.0, 24.)]},
   # the brake test of docs/whiskerspilot/BRAKING.md. It turns Stronger Emergency Braking on by itself
@@ -109,8 +112,8 @@ SCENARIOS = {
   "map_stop_off": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30., "map_info": {"stop": 300.}},
 }
 EVERYTHING = ("LowSpeedTorque", "SecondWitness", "EarlySlowdown", "FactoryCameraLead", "RadarLead", "RunsWide", "LaneGuardRoom", "LearnedCurves",
-              "LearnedStops", "LearnedMargin", "RoadMemory", "AutoLaneChange", "RouteLaneChange", "TurnSignals", "SteerWhileBraking", "SetSpeedButtons",
-              "DashDistance", "TryTurns", "TurnSpeed", "BendSpeed", "MapCurves", "CameraSlowdown", "SignCamera")
+              "LearnedMargin", "RoadMemory", "TurnSignals", "SteerWhileBraking", "SetSpeedButtons",
+              "DashDistance", "TurnSpeed", "BendSpeed", "MapCurves", "CameraSlowdown", "SignCamera")
 LANE_CHANGE_PARAMS = {"signal": ["WhiskersAutoLaneChange"], "signal_two_way": ["WhiskersAutoLaneChange"], "route": ["WhiskersRouteLaneChange"]}
 LANES_MOVED = {"signal": -1, "route": -1}  # where the car should be at the end; 0 for the others
 BRAKE_TESTS = {"brake_test": "LongitudinalManeuverMode", "one_stop": "WhiskersBrakeTest"}
@@ -394,7 +397,7 @@ def main() -> int:
   p.add_argument("--rate", type=float, default=1.0, help="slow motion for a busy PC, such as 0.4: see model_hz, which should be 20")
   args = p.parse_args()
   # +everything: all that is on in the car on 2026-12-30, its name is short enough for a run on GitHub
-  name, *chosen = args.scenario.replace("+everything", "+radar-points=on+" + "+".join(f"Whiskers{k}=1" for k in EVERYTHING) + "+WhiskersSeenStops=2").split("+")
+  name, *chosen = args.scenario.replace("+everything", "+radar-points=on+" + "+".join(f"Whiskers{k}=1" for k in EVERYTHING) + "+WhiskersSeenStops=2+WhiskersSignalPause=20+WhiskersDrivingModel=stock").split("+")
   if name not in SCENARIOS or not all("=" in c for c in [*chosen, *args.settings]):
     p.error(f"unknown scenario or setting in {args.scenario!r}")
   for option in [c for c in chosen if c.startswith("radar")]:  # whiskers-ci only gives a scenario's name
