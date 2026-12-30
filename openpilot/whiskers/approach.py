@@ -251,10 +251,12 @@ LEAD_STOP_HARDEST = 2.4  # m/s^2, more is for the planner
 # it was still 33 to 43 m back ("a little too cautious", drive 0000001a). So, as at a stop sign: later, and with this much in the end
 LEAD_FIRM = 1.5          # m/s^2
 LEAD_LATER = 0.6         # share of what is missing to that that it asks for less
-LEAD_LATER_ABOVE = ((5.0, 9.0), (0.0, 1.0))  # m/s, share: the end stays as it is
-# s that the car ahead has been the same one, share. The camera takes a standing car that it has only just seen for one that drives 12 to 20 m/s, so little
-# seems to be needed: from 55 mph every one of 30 simulated approaches lost speed later, and 8 of 9 hits were harder
-LEAD_LATER_KNOWN = ((3.0, 4.5), (0.0, 1.0))
+# m/s, share: the end stays as it is, and so do fast roads. When we close in fast the camera takes the car ahead for faster than it is, by 6 to 10 m/s in
+# recorded drives and more for a standing one in the simulator, so little seems to be needed: from 55 mph all of 30 approaches lost speed later, and 8 of 9
+# hits were harder
+LEAD_LATER_ABOVE = ((5.0, 9.0, 21.5, 25.0), (0.0, 1.0, 1.0, 0.0))
+LEAD_LATER_KNOWN = ((3.0, 4.5), (0.0, 1.0))  # s that the car ahead has been the same one, share: not for one that only just came into view
+LEAD_SAME = 0.1          # share of its distance that the camera's distance may jump by from one frame to the next, and 2 m at least: far away it does
 LEAD_END = ((0.5, 2.5), (0.5, 1.5))  # m/s, m/s^2: no more than this at the end, for the sake of that
 # with the gap already short it still pulled at 0.3 to 0.5 m/s^2, and had to brake for it 3 s later
 CROWD_ROOM = 0.2         # s more than openpilot keeps: closer than that it pulls no more...
@@ -435,6 +437,7 @@ class Approach:
     self.lead_left = 0.0               # s that a standing car ahead still counts
     self.led_for = 0.0                 # s that the car ahead has been the same one...
     self.led_at = math.inf             # ...and m to it in the last frame
+    self.known_for = 0.0               # the same, with jumps as large as the camera makes far away
     self.pulling = 0.0                 # s left of setting off behind it
     self.out: float | None = None      # what cap() asks for, also while it eases off
     self.reason = "nothing"
@@ -675,7 +678,7 @@ class Approach:
 
   def _behind_later(self, w: World, need: float) -> float:
     """What to brake with behind a car ahead, where braking evenly from here takes this much"""
-    share = float(np.interp(w.v, *LEAD_LATER_ABOVE) * np.interp(self.led_for, *LEAD_LATER_KNOWN))
+    share = float(np.interp(w.v, *LEAD_LATER_ABOVE) * np.interp(self.known_for, *LEAD_LATER_KNOWN))
     return max(need - LEAD_LATER * max(LEAD_FIRM - need, 0.0) * share, 0.0)
 
   def _uncrowded(self, w: World, planned: float) -> float:
@@ -872,6 +875,7 @@ class Approach:
     self._drive_on(w.v)
     ahead = w.leads[0][0] if w.leads else math.inf
     self.led_for = self.led_for + self.dt if w.leads and abs(ahead - self.led_at) < PULLS_JUMP else 0.0
+    self.known_for = self.known_for + self.dt if w.leads and abs(ahead - self.led_at) < max(PULLS_JUMP, LEAD_SAME * ahead) else 0.0
     self.led_at = ahead
     if planned > 0.0:
       planned = self._uncrowded(w, planned)

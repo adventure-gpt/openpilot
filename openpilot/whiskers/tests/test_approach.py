@@ -642,25 +642,30 @@ class TestLeadStops(unittest.TestCase):
   def test_it_begins_later_than_even(self):
     """Drive 0000001a, "a little too cautious": 4.6 s behind a car that slowed down it already braked with 0.7 to 1.1 m/s^2"""
     rule, firm = Approach(ONLY["lead"], DT_MDL), approach.LEAD_FIRM
-    later, rule.led_for = rule._behind_later, 10.0
-    for v in (9.0, 15.0, 25.0):
+    later, rule.known_for = rule._behind_later, 10.0
+    for v in (9.0, 15.0, 21.0):
       asked = [later(world(v), need) for need in np.arange(0.0, 3.0, 0.05)]
       assert all(b >= a for a, b in itertools.pairwise(asked)) and min(asked) >= 0.0, v
       assert later(world(v), 0.8) < 0.5 and later(world(v), 0.5) == 0.0, v
       for need in (firm, 2.0, approach.LEAD_STOP_HARDEST):  # where it is needed nothing is held back
         assert later(world(v), need) == need, (v, need)
     for need in (0.3, 0.8, 1.4):
-      assert later(world(5.0), need) == need  # nor at the end
+      assert later(world(5.0), need) == need == later(world(25.0), need)  # nor at the end, nor on a fast road
 
   def test_a_car_that_was_only_just_seen_is_braked_for_at_once(self):
-    """The camera takes a standing car for one that drives 12 to 20 m/s, at first"""
-    def asked(followed: float) -> float:
+    """The camera takes a standing car for one that drives, at first. Its distance jumps, and that is no other car"""
+    def asked(followed: float, jumps: float = 4.0, other: bool = False) -> float:
       rule = Approach(ONLY["even"], DT_MDL)
-      x, speeds = plan_to_stop(24.0, 330.0)
-      for k in range(round((followed + 1.0) / DT_MDL)):
-        rule.cap(world(24.0, x=x, speeds=speeds, leads=((110.0 - k * 0.3, 16.0),)), 0.0)
+      x, speeds = plan_to_stop(20.0, 230.0)
+      frames = round((followed + 1.0) / DT_MDL)
+      for k in range(frames):
+        distance = 90.0 - k * 0.2 + jumps * (k % 2) - (40.0 if other and k < frames - 20 else 0.0)
+        rule.cap(world(20.0, x=x, speeds=speeds, leads=((distance, 14.0),)), 0.0)
       return rule.asked["even"]
-    assert asked(0.5) > 0.7 and asked(5.0) < 0.5, (asked(0.5), asked(5.0))
+    at_once, later = asked(0.5), asked(5.0)
+    assert at_once > 0.7 and later < 0.5, (at_once, later)
+    assert asked(5.0, jumps=0.0) == later
+    assert asked(5.0, other=True) == at_once  # the car in front has left the lane, and there is another one
 
   def test_a_steady_car_ahead_is_no_stop(self):
     rule = Approach(ONLY["lead"], DT_MDL)
