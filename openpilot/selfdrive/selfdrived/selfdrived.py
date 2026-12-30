@@ -26,7 +26,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroa
 from openpilot.common.version import get_build_metadata
 from openpilot.whiskers.hard_brake import braking_limit
 from openpilot.whiskers import notices
-from openpilot.whiskers.brake_pause import HARD_BRAKING, BrakePause, SteeringRefused
+from openpilot.whiskers.brake_pause import BrakePause, SteeringRefused, TakenOver
 from openpilot.whiskers.steering_only import SteeringOnly
 from openpilot.whiskers.runs_wide import RunsWide
 from openpilot.whiskers.attention import Attention
@@ -154,6 +154,7 @@ class SelfdriveD:
     self.runs_wide = RunsWide(self.params)  # WhiskersPilot
     self.brake_pause = BrakePause(self.CP)  # WhiskersPilot: Keep Steering After Braking
     self.steering_only, self.steering_refused = SteeringOnly(), SteeringRefused()
+    self.taken_over = TakenOver()
     self.lane_change_prompt = LaneChangePrompt()  # WhiskersPilot
     self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
@@ -283,9 +284,9 @@ class SelfdriveD:
           self.events.add(EventName.pcmEnable)
 
       # Disable on rising edge of accelerator or brake. Also disable on brake when speed > 0
-      # WhiskersPilot: with Keep Steering After Braking the brake only pauses. Hard braking and the main button, which panda takes for off, still end it all
+      # WhiskersPilot: with Keep Steering After Braking the brake only pauses, until the driver takes over for good
       paused = self.brake_pause.update(CS, self.enabled)
-      if paused and ((CS.brakePressed and CS.aEgo < HARD_BRAKING) or any(b.type == ButtonType.mainCruise and b.pressed for b in CS.buttonEvents)):
+      if self.taken_over.update(CS, paused):
         self.events.add(EventName.pedalPressed)
       if (CS.gasPressed and not self.CS_prev.gasPressed and self.disengage_on_accelerator) or \
         (CS.brakePressed and not paused and (not self.CS_prev.brakePressed or not CS.standstill)) or \

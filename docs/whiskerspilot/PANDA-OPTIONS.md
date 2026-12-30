@@ -45,7 +45,8 @@ the brake and comes back when you let go. **Set** (the speed now) or **Resume** 
 **What you see and hear:** on the brake, the sound of switching off and "Speed Control Off". When you let go, the sound of switching on and "Steering Only",
 which stays there as long as that is so. Braking again after that is quiet.
 
-**What ends the steering, too:** Cancel, the cruise control's main button, and hard braking (more than 4 m/s²).
+**What ends the steering, too:** Cancel, the cruise control's main button, hard braking (more than 4 m/s²), and turning a corner by hand (the wheel past 45° with
+your hand on it for half a second).
 
 **At a stop**, with your foot on the brake: Set or Resume, let go of the brake, and the car drives, as it does without this.
 
@@ -60,7 +61,8 @@ cruise control that goes on with the brake pressed. Steering doesn't depend on t
 **What could go wrong**
 
 - **You think it is off and it is still steering.** This is the real risk, and the most misunderstood mode in other forks. To drive by hand after braking,
-  press Cancel.
+  press Cancel, or just take the next corner. On drives 20 and 21 Bryan braked and drove on by hand for up to two minutes; the corner rule would have ended it in
+  each of the three long cases.
 - You brake moderately to avoid something, let go, and the steering comes back while you are still recovering. Your hand is stronger.
 - Set or Resume pressed while rolling with the foot on the brake does nothing. Press it again after letting go.
 
@@ -69,6 +71,9 @@ The car's own emergency braking is unaffected either way: panda still blocks eve
 **New since the version of 2026-12-24** (branch `whiskerspilot-panda-options`): differences between panda and WhiskersPilot no longer add up over a drive, which
 after a dozen brakings would have ended in "Take Control"; Set at a stop with the foot on the brake works again; the main button and hard braking switch
 WhiskersPilot off, too; it says so if panda stops the steering; the car is told that the cruise is off; and the sounds.
+
+**Tested on recorded drives:** drives 20 and 21 through this panda code, with the option and without. The speed control is allowed at exactly the same times, every
+steering message that was sent is accepted, and "steering only" follows each brake press while engaged and nothing else.
 
 **First time:** an empty road. Brake lightly, let go, see "Steering Only" and feel that it steers. Set: the speed is back. Brake again, let go, then Cancel:
 steering must stop. Not driven in a car yet.

@@ -202,6 +202,17 @@ class TestSelfdrived(OpenpilotTestCase):
       self.drive(state)
       self.assertFalse(sd.enabled, name)
 
+  def test_a_corner_by_hand_ends_it(self):
+    for angle, seconds, on in ((-60.0, 0.6, False), (-60.0, 0.3, True), (20.0, 3.0, True)):
+      sd = self.start(with_option())
+      turn = cs(v=6.0)
+      turn.steeringPressed, turn.steeringAngleDeg = True, angle
+      self.drive(turn, 2.0)
+      self.assertTrue(sd.enabled, "before the brake a hand on the wheel changes nothing")
+      self.drive(cs(brake=True, a=-2.0), 0.2)
+      self.drive(turn, seconds)
+      self.assertEqual(sd.enabled, on, (angle, seconds))
+
   def test_without_the_option_the_brake_ends_it_all(self):
     sd = self.start(sonata())
     self.assertEqual(self.drive(cs(brake=True)), {"pedalPressed"})

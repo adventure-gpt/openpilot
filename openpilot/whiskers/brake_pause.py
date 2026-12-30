@@ -4,7 +4,8 @@ when the brake is let go. Set or Resume brings the speed control back.
 card decides once per drive and puts it into CarParams' safety parameter. panda, card, selfdrived, controlsd and the car controller all read it from there.
 panda enforces it: after a brake press it lets steering through only while the brake is up, and no gas or braking until Set or Resume.
 
-What ends the steering as well: Cancel, the cruise control's main button, hard braking, and panda refusing it.
+What ends the steering as well: Cancel, the cruise control's main button, hard braking, panda refusing it, and the driver turning the wheel through a corner.
+That last one because people brake and then simply drive on by hand: on drives 20 and 21 for up to two minutes, through corners and into the driveway.
 """
 from __future__ import annotations
 
@@ -20,6 +21,8 @@ SPEED_BUTTONS = (ButtonType.accelCruise, ButtonType.decelCruise)
 PARAM = "WhiskersSteerWhileBraking"
 
 HARD_BRAKING = -4.0   # m/s^2: something is wrong, and the wheel is the driver's until they engage again
+BY_HAND = 45.0        # degrees of the wheel, with the driver's hand on it
+BY_HAND_SECONDS = 0.5
 REFUSED = 50          # messages in a second. Steering goes out 100 times a second, and a few are refused at every press of the brake
 
 
@@ -55,6 +58,19 @@ class BrakePause:
       if self._pressed is not None and not CS.brakePressed:
         self.paused, self.resumed_by, self._pressed = False, self._pressed, None
     return self.paused
+
+
+class TakenOver:
+  """Whether the driver has taken over for good while only the steering is on"""
+
+  def __init__(self):
+    self._by_hand = 0.0  # s
+
+  def update(self, CS, paused: bool) -> bool:
+    turning = paused and CS.steeringPressed and abs(CS.steeringAngleDeg) > BY_HAND
+    self._by_hand = self._by_hand + DT_CTRL if turning else 0.0
+    return paused and (self._by_hand >= BY_HAND_SECONDS or (CS.brakePressed and CS.aEgo < HARD_BRAKING) or
+                       any(b.type == ButtonType.mainCruise and b.pressed for b in CS.buttonEvents))
 
 
 class SteeringRefused:

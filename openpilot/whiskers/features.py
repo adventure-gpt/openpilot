@@ -195,7 +195,7 @@ FEATURES: tuple[Feature, ...] = (
     "steering fault, turn it off. Try it in an empty lot first."), next_drive=True, parked=True),
   Feature("WhiskersSteerWhileBraking", Place.DRIVING, tr_noop("Keep Steering After Braking"), tr_noop(
     "The brake only ends the speed control. Steering pauses while you brake and comes back when you let go: the screen says \"Steering Only\". Set or " +
-    "Resume brings the speed control back, Cancel ends the steering. Hard braking ends everything. Needs WhiskersPilot's gas and brake."),
+    "Resume brings the speed control back, Cancel ends the steering. Hard braking or turning a corner by hand ends everything. Needs WhiskersPilot's gas and brake."),
     next_drive=True, parked=True),
 
   # *** Alerts ***
