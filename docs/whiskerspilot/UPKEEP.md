@@ -82,15 +82,20 @@ is a fraction of a second, only at a start that installs an update.
 The 3X has no u-blox: there is no `/dev/ttyHS0`, and the receiver is the one in its Quectel EG25-G modem (firmware `EG25GGBR07A08M2G`). Upstream
 handed it Qualcomm's assistance data until April 2026, and dropped that together with ModemManager. With the switch on:
 
-* parked on Wi-Fi (not metered), `xtra2.bin` (about 35 kB) is downloaded from `xtrapath1.izatcloud.net`, at most daily. Qualcomm sees your
+* parked on Wi-Fi (not metered), `xtra3gr.bin` (23 kB) is downloaded from `xtrapath1.izatcloud.net`, at most daily. Qualcomm sees your
   internet address.
-* before the GPS starts, it is uploaded to the modem and injected with `AT+QGPSXTRADATA`. The first time, the assistance has to be switched on,
-  which the modem takes over after a restart.
+* right after that, still parked, it is uploaded to the modem and handed over with `AT+QGPSXTRADATA`. The modem keeps it for a week. The first time, the
+  assistance has to be switched on, which the modem takes over after a restart.
+* when the car starts, nothing is sent and nothing is waited for.
 
-**Leave it off.** Without it the first position came 1 to 34 s after the start in 23 of 24 recorded drives (128 s in the first), and always before the car
-moved, so there is little to gain. The `WhiskersGpsAid` setting says how long the last one took.
+Tried on the 3X's modem on 2026-12-30: it says OK to every kind of file but takes only the third (`xtra3...`). The `xtra2.bin` that Quectel's note names
+left the data from June 2025 in it, or none, so until then the switch never made anything faster. Qualcomm's servers answer the same name with
+different kinds, so the seventh byte is looked at before a file is used, and the date that the modem gives afterwards decides.
 
-It has also cost the GPS once. On 2026-12-30 it was switched on in the car, and the drive of 45 minutes that morning had no GPS: no navigation and no
+**There is little to gain.** Without it the first position came 1 to 34 s after the start in 23 of 24 recorded drives (128 s in the first), and always before the car
+moved, so what is left is a start in a new place or after weeks. The `WhiskersGpsAid` setting says how long the last one took.
+
+It has cost the GPS once. On 2026-12-30 it was switched on in the car, and the drive of 45 minutes that morning had no GPS: no navigation and no
 stop signs, limits or bends from the map. The upload took the empty line before the modem's `CONNECT` for no answer and gave up, and the modem took every
 later command for a part of the file. It does so until it hears nothing for ten seconds, and AGNOS's own modem service asks it something every five. Now:
 
