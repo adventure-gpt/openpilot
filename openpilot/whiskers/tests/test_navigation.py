@@ -487,12 +487,17 @@ class TestUnfinishedTrip(OpenpilotTestCase):
       assert destinations.label(self.params.get("NavDestination")) == after and (self.params.get(unfinished_trip.PARAM) is None) == (not after)
       destinations.clear_destination(self.params)
 
-  def test_the_same_place_chosen_again_nearby_stays(self):
+  def test_a_place_nearby_chosen_before_the_first_position_stays(self):
     self.go(self.FAR, "Far")
-    assert self.switch_off() == "Far"
-    self.drive()
+    self.params.clear_all(ParamKeyFlag.CLEAR_ON_OFFROAD_TRANSITION)
+    self.start()
+    self.engine.last_position = None
+    self.drive(2)
+    assert destinations.label(self.params.get("NavDestination")) == "Far"
     self.go(self.STORE, "Store")
-    assert destinations.label(self.params.get("NavDestination")) == "Store", "only a trip that was put back is taken away"
+    self.engine.last_position = self.HERE
+    self.drive(5)
+    assert destinations.label(self.params.get("NavDestination")) == "Store", "only the trip that was put back is taken away"
 
   def test_the_driver_ended_it(self):
     self.go(self.FAR, "Far")

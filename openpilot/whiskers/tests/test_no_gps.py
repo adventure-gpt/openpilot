@@ -11,7 +11,13 @@ class TestNoGps(OpenpilotTestCase):
   def setUp(self):
     super().setUp()
     self.source, self.shown, self.text = NoGps(), "", ""
-    self.sm = messaging.SubMaster(['gpsLocation', 'whiskersMapInfo'])
+    self.sm = messaging.SubMaster(['gpsLocation', 'whiskersMapInfo', 'managerState'])
+    self.manager(("qcomgpsd", True), ("ubloxd", False), ("mapinfod", True))
+
+  def manager(self, *processes):
+    msg = messaging.new_message('managerState')
+    msg.managerState.processes = [{"name": name, "shouldBeRunning": wanted, "running": False} for name, wanted in processes]
+    self.sm.data['managerState'] = msg.as_reader().managerState
 
   def drive(self, seconds, gps=True, fix=True, map_there=True, speed=12.0, covered=False) -> float:
     """Seconds that it was on the screen"""
@@ -56,6 +62,14 @@ class TestNoGps(OpenpilotTestCase):
     self.drive(60)
     assert abs(self.drive(60, map_there=False) - 6) < 0.1 and self.text == "The Map Stopped Working"
     assert self.drive(600, map_there=False) == 0
+
+  def test_where_there_is_no_gps_and_no_map(self):
+    """A replay or a simulation: openpilot's recorded drives said that the map had stopped working"""
+    for processes in ((), (("qcomgpsd", False), ("mapinfod", False)), (("modeld", True),)):
+      self.manager(*processes)
+      assert self.drive(300, gps=False, map_there=False) == 0, processes
+    self.manager(("mapinfod", True))
+    assert self.drive(10, gps=False, map_there=False) > 5 and self.text == "The Map Stopped Working"
 
   def test_it_is_a_notice(self):
     assert ("WhiskersMapInfo", NoGps) in notices.SOURCES

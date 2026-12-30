@@ -31,7 +31,7 @@ class UnfinishedTrip:
     self.params, self.clock = params, clock
     self.noted: dict | None = None  # the destination in the note
     self.updates = self.without = 0
-    self.back = False  # the trip was put back, and there was no position since
+    self.back: dict | None = None  # the destination that was put back, until there is a position
 
   def go_on(self, wanted: bool) -> bool:
     """Once, when navd starts: puts the destination of the trip back."""
@@ -42,7 +42,7 @@ class UnfinishedTrip:
       place, away = dict(trip["place"]), self.clock() - float(trip["time"])
       if wanted and 0 <= away <= STOP and np.isfinite([float(place["latitude"]), float(place["longitude"])]).all():
         self.params.put("NavDestination", place, block=True)
-        self.back = True
+        self.back = place
         return True
     except (KeyError, TypeError, ValueError):
       pass
@@ -60,9 +60,10 @@ class UnfinishedTrip:
       return
     self.without = 0
     self.updates += 1
-    if self.back and position is not None:
-      self.back = False
-      if self.near(position, destination):  # it was reached without a position, and the route would lead back to where the car stood
+    if self.back is not None and position is not None:
+      put_back, self.back = self.back, None
+      # it was reached without a position, and the route would lead back to where the car stood. Not one that was chosen since
+      if destination == put_back and self.near(position, destination):
         self.params.remove("NavDestination")
         forget(self.params)
         return
