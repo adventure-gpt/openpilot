@@ -214,8 +214,10 @@ FEATURES: tuple[Feature, ...] = (
     "and your hand is still stronger. The panda enforces it. If the wheel jerks, or the car ever shows a steering fault, turn it off. Try it in an empty " +
     "lot first."), next_drive=True, parked=True),
   Feature("WhiskersSteerWhileBraking", Place.DRIVING, tr_noop("Keep Steering After Braking"), tr_noop(
-    "Touching the brake only ends the speed control. Steering pauses while you brake and comes back afterwards."),
-    next_drive=True, parked=True, waits_for=tr_noop("It waits for ten ordinary drives, and needs a change to the panda's safety code.")),
+    "The brake only ends the speed control. Steering pauses while you brake and comes back when you let go: the screen says \"Steering Only\". Set or " +
+    "Resume brings the speed control back, Cancel ends the steering. Hard braking or turning a corner by hand ends everything. " +
+    "Needs WhiskersPilot's gas and brake."),
+    next_drive=True, parked=True),
 
   # *** Alerts ***
   Feature("WhiskersRunsWide", Place.ALERTS, tr_noop("Take Control Only When Needed"), tr_noop(

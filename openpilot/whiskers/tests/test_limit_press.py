@@ -10,6 +10,7 @@ from openpilot.common.realtime import DT_CTRL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.car.cruise import VCruiseHelper
 from openpilot.whiskers.limit_press import AHEAD_SECONDS, AUTO_PARAM, OVER_PARAM, PARAM, SHOWN_SECONDS, LimitPress
+from openpilot.whiskers.tests.test_brake_pause import with_option
 
 ButtonType = car.CarState.ButtonEvent.Type
 UP, DOWN = ButtonType.accelCruise, ButtonType.decelCruise
@@ -25,12 +26,12 @@ class Messages(dict):
 
 class Drive:
   """card's loop around the set speed"""
-  def __init__(self, choice: int = 2, metric: bool = False, pcm: bool = False, over: int | None = None):
+  def __init__(self, choice: int = 2, metric: bool = False, pcm: bool = False, over: int | None = None, CP=None):
     params = Params()
     params.put_bool(AUTO_PARAM, over is not None, block=True)
     params.put(OVER_PARAM, over or 0, block=True)
     params.put(PARAM, choice, block=True)
-    CP = car.CarParams.new_message(pcmCruise=pcm)
+    CP = CP or car.CarParams.new_message(pcmCruise=pcm)
     self.helper, self.metric = VCruiseHelper(CP), metric
     self.press_for_limit = self.helper.limit_press = LimitPress(params, not pcm)
     self.sm = Messages()
@@ -39,16 +40,16 @@ class Drive:
     self.map_sends = True
     self.on_route = False
 
-  def step(self, events=(), enabled: bool = True, gas: bool = False, standstill: bool = False) -> None:
+  def step(self, events=(), enabled: bool = True, gas: bool = False, standstill: bool = False, brake: bool = False) -> None:
     unit = CV.KPH_TO_MS if self.metric else MPH
     self.sm.updated['whiskersMapInfo'] = self.frame % 100 == 0 and self.map_sends
     if self.sm.updated['whiskersMapInfo']:
       self.sm.valid['whiskersMapInfo'] = True
       self.sm['whiskersMapInfo'] = SimpleNamespace(speedLimit=self.limit * unit, nextSpeedLimit=self.next * unit, nextSpeedLimitDistance=self.away,
                                                         onRoute=self.on_route)
-    CS = car.CarState.new_message(vEgo=self.v, gasPressed=gas, cruiseState={"available": True, "standstill": standstill},
+    CS = car.CarState.new_message(vEgo=self.v, gasPressed=gas, brakePressed=brake, cruiseState={"available": True, "standstill": standstill},
                                   buttonEvents=[{"type": kind, "pressed": down} for kind, down in events])
-    new = self.press_for_limit.update(self.sm, CS.vEgo, self.helper.v_cruise_kph, enabled, self.metric)
+    new = self.press_for_limit.update(self.sm, CS.vEgo, self.helper.v_cruise_kph, self.helper.has_speed_control(enabled), self.metric)
     if new is not None:  # as card does
       self.helper.v_cruise_kph = new
     self.helper.update_v_cruise(CS, enabled, self.metric)
@@ -361,6 +362,19 @@ class TestByItself(OpenpilotTestCase):
     d.limit, d.next = 55, 0
     d.go(2.5)
     assert d.speed == 60
+
+  def test_after_braking_with_only_the_steering_on(self):
+    drive = self.on_the_road(CP=with_option())
+    drive.go(2.0)
+    self.assertEqual(drive.speed, 40)
+    drive.go(1.0, brake=True)
+    drive.v, drive.limit = 20 * MPH, 45
+    drive.go(5.0)
+    self.assertEqual(drive.speed, 40, "a new limit changes nothing while the speed control is off")
+    drive.press(DOWN)
+    self.assertEqual(drive.speed, 25, "Set takes the speed of now, or the lowest one")
+    drive.go(3.0)
+    self.assertEqual(drive.speed, 50, "and that is not the driver's own choice for this limit")
 
   def test_no_limit(self):
     d = self.on_the_road()

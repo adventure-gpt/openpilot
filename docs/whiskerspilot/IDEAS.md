@@ -33,7 +33,7 @@ the car later; the tag then says both. Nothing here needs new hardware. Everythi
 | 12 | Slow down for curves on the map | Built, off | [STOP-AHEAD](STOP-AHEAD.md) |
 | 13 | Smoother stops | Built, on | [SMOOTH-STOPS](SMOOTH-STOPS.md) |
 | 14 | Rain and ice | Built, on. It only reminds | [CAR-INFO](CAR-INFO.md) |
-| 15 | Steering stays on while you brake | **Held** until ten ordinary drives; on a branch | [PANDA-OPTIONS](PANDA-OPTIONS.md) |
+| 15 | Steering stays on while you brake | Built, off by default; not driven yet | [PANDA-OPTIONS](PANDA-OPTIONS.md) |
 | 16 | A steering model for the Sonata | Built, off | [SIMULATED-CAR](SIMULATED-CAR.md) |
 | 17 | The distance on the dash | Built, off, last to try | [AEB](AEB.md) |
 | 18 | Stop if nobody answers | Built, on since 2026-12-29 | [ATTENTION](ATTENTION.md) |

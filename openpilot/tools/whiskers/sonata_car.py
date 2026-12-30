@@ -277,6 +277,7 @@ class SonataCar:
   def _messages(self, state, now: float) -> list[tuple[int, bytes, int]]:
     f, v = self.frame, state.speed
     kph = v * 3.6
+    braking = state.user_brake > 0 or self.world.brake_pressed  # the bridge's other thread clears user_brake at every step, and a press may not flicker
     if state.cruise_button and self.panda.CP is not None and now - self.pressed_at > 0.7:  # one that panda misses would be a mismatch for the whole drive
       self.pressed_at, self.button = now, {CruiseButtons.CANCEL: Buttons.CANCEL, CruiseButtons.RES_ACCEL: Buttons.RES_ACCEL}.get(state.cruise_button,
                                                                                                                               Buttons.SET_DECEL)
@@ -288,7 +289,7 @@ class SonataCar:
       n = f // 2
       out += [("WHL_SPD11", 0, {f"WHL_SPD_{w}": kph for w in ("FL", "FR", "RL", "RR")} |
                {"WHL_SPD_AliveCounter_LSB": n % 16 & 3, "WHL_SPD_AliveCounter_MSB": n % 16 >> 2}),
-              ("TCS13", 0, {"AliveCounterTCS": n % 8, "DriverOverride": 2 if state.user_brake > 0 else 0, "StandStill": v < 0.1, "ACC_EQUIP": 1,
+              ("TCS13", 0, {"AliveCounterTCS": n % 8, "DriverOverride": 2 if braking else 0, "StandStill": v < 0.1, "ACC_EQUIP": 1,
                             "ACC_REQ": self.accel_request != 0}),
               ("CLU11", 0, {"CF_Clu_CruiseSwState": button, "CF_Clu_SPEED_UNIT": 1, "CF_Clu_Vanz": v * 2.237, "CF_Clu_AliveCnt1": n % 16})]
     if f % 5 == 0:

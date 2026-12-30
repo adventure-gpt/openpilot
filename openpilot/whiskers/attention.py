@@ -172,7 +172,8 @@ class Attention:
     late = self.idle - self.ask_after if self.ask_after else -1.0
     unanswered = late - ASK_SECONDS - AGAIN_SECONDS
     self.since_alert = max(unanswered, self.turn, 0.0)
-    nothing_else = not events.contains(ET.SOFT_DISABLE) and not events.contains(ET.IMMEDIATE_DISABLE)
+    # nor after the driver's brake with Keep Steering After Braking: without the speed control it can't stop
+    nothing_else = not any(events.contains(kind) for kind in (ET.SOFT_DISABLE, ET.IMMEDIATE_DISABLE, ET.OVERRIDE_LONGITUDINAL))
     if self.may_stop and nothing_else and (unanswered >= STOP_AFTER_ASKING or self.turn >= STOP_AFTER_TURN):
       self.state = "stopping"
       cloudlog.event("attention.stopping", turn=self.turn, idle=self.idle, v_ego=CS.vEgo)

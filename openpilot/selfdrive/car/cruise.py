@@ -4,6 +4,7 @@ import numpy as np
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL
+from openpilot.whiskers.brake_pause import BrakePause
 
 
 # WARNING: this value was determined based on the model's training distribution,
@@ -37,6 +38,8 @@ class VCruiseHelper:
     self.button_timers = {ButtonType.decelCruise: 0, ButtonType.accelCruise: 0}
     self.button_change_states = {btn: {"standstill": False, "enabled": False} for btn in self.button_timers}
     self.limit_press = None  # WhiskersPilot: see whiskers/limit_press.py
+    self.brake_pause = BrakePause(CP)  # WhiskersPilot
+    self.initial_speed = V_CRUISE_INITIAL
 
   @property
   def v_cruise_initialized(self):
@@ -64,10 +67,25 @@ class VCruiseHelper:
       self.v_cruise_kph = V_CRUISE_UNSET
       self.v_cruise_cluster_kph = V_CRUISE_UNSET
 
+  def has_speed_control(self, enabled) -> bool:
+    """WhiskersPilot, for limit_press.py: Set or Resume after a brake press has to look like engaging again. Otherwise the speed that Set takes, which after
+    braking is a low one, counts as the driver's own choice for this limit."""
+    return enabled and not self.brake_pause.paused
+
+  def _paused_by_brake(self, CS, enabled) -> bool:
+    """WhiskersPilot, Keep Steering After Braking: whether this step's buttons are about bringing the speed control back. They set the speed as an engagement
+    does, Set the speed now and Resume the one from before, and don't add or take off a step."""
+    was_paused = self.brake_pause.paused
+    paused = self.brake_pause.update(CS, enabled)
+    if self.brake_pause.resumed_by == ButtonType.decelCruise:
+      self.v_cruise_kph = int(round(np.clip(max(CS.vEgo * CV.MS_TO_KPH, self.initial_speed), V_CRUISE_INITIAL, V_CRUISE_MAX)))
+    return enabled and (paused or was_paused)
+
   def _update_v_cruise_non_pcm(self, CS, enabled, is_metric):
     # handle button presses. TODO: this should be in state_control, but a decelCruise press
     # would have the effect of both enabling and changing speed is checked after the state transition
-    if not enabled:
+    paused = self._paused_by_brake(CS, enabled)  # WhiskersPilot
+    if not enabled or paused:
       return
 
     long_press = False

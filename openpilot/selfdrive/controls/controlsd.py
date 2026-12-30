@@ -21,6 +21,7 @@ from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl, LongCtrlState
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
+from openpilot.whiskers.brake_pause import steers_after_braking
 from openpilot.whiskers.keep_right import KeepRightControl
 from openpilot.whiskers.lane_change import route_signals
 from openpilot.whiskers.lane_guard import LaneGuardControl
@@ -56,6 +57,7 @@ class Controls:
 
     self.signal_pause = SignalPause(self.params)  # WhiskersPilot
     self.lane_guard = LaneGuardControl(self.CP, self.params)  # WhiskersPilot: Stay Between the Lines
+    self.pause_steering_on_brake = steers_after_braking(self.CP)  # WhiskersPilot
     self.set_speed = SetSpeed() if presses_set_speed(self.CP) else None  # WhiskersPilot: off unless chosen
     self.steer_limited_by_safety = False
     self.curvature = 0.0
@@ -114,6 +116,8 @@ class Controls:
     paused_for_signal = self.signal_pause.update(self.sm)  # WhiskersPilot: every time, to follow the signal also while not engaged
     CC.latActive = not paused_for_signal and self.sm['selfdriveState'].active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                    (not standstill or self.CP.steerAtStandstill)
+    if self.pause_steering_on_brake and CS.brakePressed:  # WhiskersPilot: panda doesn't let it steer now either
+      CC.latActive = False
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and self.CP.openpilotLongitudinalControl
 
     actuators = CC.actuators
