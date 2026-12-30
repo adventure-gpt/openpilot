@@ -697,7 +697,7 @@ def put_program(where: Path = PROGRAM) -> Path:
   tools = Path("openpilot") / "tools" / "whiskers"
   wanted = [Path("openpilot/__init__.py"), Path("openpilot/tools/__init__.py"), tools / "__init__.py",
             Path("openpilot/whiskers/__init__.py"), Path("openpilot/whiskers/road_memory.py"),
-            Path("openpilot/selfdrive/navigation/map_details.py"),  # twin.py asks the maps with it
+            *(Path("openpilot/selfdrive/navigation") / name for name in ("map_details.py", "road_ahead.py")),  # the road memory asks the maps with them
             *(Path(folder) / name for name, folder in hosts.SCHEMA.items()),
             *(p.relative_to(hosts.REPO) for folder in ("cloud", "pipeline") for p in sorted((hosts.REPO / tools / folder).glob("*.py")))]  # fmt: skip
   digest = hashlib.sha256()

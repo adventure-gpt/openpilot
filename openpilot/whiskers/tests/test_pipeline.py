@@ -1160,7 +1160,8 @@ import json, sys
 from openpilot.tools.whiskers.pipeline import __main__, archive, collect, facts, gate, habits, hosts, store, twin
 from openpilot.tools.whiskers.pipeline import archive_service, dashboard
 assert len(hosts.bundle()) == 1 + len(hosts.SCHEMA), sorted(hosts.bundle())
-assert twin.ask_maps(None, hosts.REPO) == 0, "a folder without maps, but all of its code"
+from openpilot.whiskers import road_memory
+assert twin.ask_maps(None, hosts.REPO) == 0 == road_memory.ask_map(road_memory.Memory(), None, ""), "no maps and no roads, but all of its code"
 print(hosts.REPO)
 """
     env = os.environ | {"PYTHONPATH": str(where), "PYTHONUTF8": "1"}
