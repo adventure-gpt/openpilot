@@ -47,7 +47,7 @@ def _runs(p: argparse.ArgumentParser, one: bool = False) -> None:
   p.add_argument("--route", action=argparse.BooleanOptionalAction, default=None, help="whether a route is on. Without this only where a drive had one")
   p.add_argument("--sign-network", metavar="FILE",
                  help="another network for the sign camera, if the version has one. For a recorded drive take one that never saw that drive. " +
-                 "perfect: recognizes every drawn sign and light, for the code that decides")
+                 "perfect: recognizes every drawn sign and light, for the code that decides. blind: doesn't look, only the map's stops are known")
   p.add_argument("--device", choices=("auto", "cpu"), default="auto", help="auto uses a graphics card if onnxruntime can")
   p.add_argument("--jobs", type=int, default=1, help="how many runs at once")
   p.add_argument("--threads", type=int, default=2, help="processor threads for the driving model, for each run")

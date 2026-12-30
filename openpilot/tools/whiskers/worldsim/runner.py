@@ -40,7 +40,7 @@ class Options:
   video: bool = False
   out: Path | None = None
   world_model: Any = None   # dream.py's, to dream the pictures instead
-  sign_network: Path | str | None = None  # for the version's sign camera, instead of its own; or signs.PERFECT
+  sign_network: Path | str | None = None  # for the version's sign camera, instead of its own; or signs.PERFECT or signs.BLIND
 
 
 @dataclass

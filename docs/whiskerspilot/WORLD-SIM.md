@@ -253,6 +253,7 @@ right: by 9 cm to each side in the median, with a period of 3 to 8 s, and by 8 c
 - **On a recorded drive the sign camera's own network has an advantage: it was trained with that drive.** Take one that wasn't, with `--sign-network`.
 - **The sign camera's network measures small drawn signs too tall:** 1.5 times at 130 m, 1.1 at 90 m, right from 70 m. So it first puts a drawn sign too near. Whether
   it does that with real ones isn't measured. For the code that decides use `--model perfect --sign-network perfect`.
+  `--sign-network blind` is a camera that has stopped looking, as in the car on 2026-12-30: only the map's stops are known.
 - **Drawn cars are seen, but not as real ones are.** Their distance comes out 5 to 19% too far, and on a recorded road one that stands is recognized as standing
   15 m later than a real one. So a crash here is a warning, and a narrow pass isn't proof.
 - **On drawn roads the route model weaves more than on real ones.** Started 40 cm beside the middle, from 50 mph up it goes on swinging by 0.3 to 0.6 m to each side,

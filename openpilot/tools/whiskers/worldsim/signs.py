@@ -38,6 +38,7 @@ def there_is_one() -> bool:
 
 
 PERFECT = "perfect"
+BLIND = "blind"              # signsd has stopped looking, as on the drive of 2026-12-30, and only tells what the map has
 SIZES = {"stop-sign": (0.381, 2.1, 2.862), "light": (0.19, 5.1, 6.17)}  # m: half the width, the lower and the upper end, as shapes.py draws them
 
 
@@ -82,9 +83,10 @@ def network(file: Path | None = None, threads: int = 1) -> Callable[[Any], list]
 
 class SignCamera:
   def __init__(self, of: Path | str | None = None):
-    """of: the file of another network than the version's own, or PERFECT"""
+    """of: the file of another network than the version's own, PERFECT or BLIND"""
     from openpilot.whiskers import signsd
-    self.code, self.find = signsd, perfect if of == PERFECT else network(Path(of) if of else None)
+    self.code, self.blind = signsd, of == BLIND
+    self.find = perfect if of in (PERFECT, BLIND) else network(Path(of) if of else None)
     self.signs = signsd.RoadSigns()
     self.coming: tuple[int, float, list] | None = None  # picture, its time and what is found in it
     self.seen: list = []
@@ -106,7 +108,7 @@ class SignCamera:
       self.frame, when, self.seen = self.coming
       self.coming, looked = None, True
       self.signs.look(mail, self.seen, when)
-    if self.coming is None and mail.frame % EVERY == 0:
+    if self.coming is None and mail.frame % EVERY == 0 and not self.blind:
       self.coming = mail.frame, now, self.find(camera)
       if self.signs.wants_line(mail):
         half = WHOLE.height // 2
@@ -114,7 +116,7 @@ class SignCamera:
     if looked or now - self.sent > SEND:
       self.sent = now
       self.stops = self.signs.decide(mail, now)
-      self.letter = self.code.message(self.signs, self.stops, self.seen, self.frame, True, [0.01], "")
+      self.letter = self.code.message(self.signs, self.stops, self.seen, self.frame, not self.blind, [0.01], "it is blind" if self.blind else "")
 
   def sees(self, kind: str, distance: float) -> bool:
     """Whether the camera has the stop sign or light whose line is this far from the camera now."""

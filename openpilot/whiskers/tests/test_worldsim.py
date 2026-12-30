@@ -749,6 +749,16 @@ class TestSigns(unittest.TestCase):
         self.assertEqual(done["verdict"], "pass", done["why"])
         self.assertAlmostEqual(done["metrics"]["slowest_mph"], slowest, delta=2.0)
 
+  @unittest.skipUnless(HAS_SIGN_CAMERA, "this version has no sign camera")
+  def test_a_camera_that_has_stopped_looking(self):
+    """As in the car on 2026-12-30: the map's stop signs still count, red lights don't."""
+    scenes = [sc.make(name=thing, things=[thing], speed="30mph", seconds=22, settings={"WhiskersSignCamera": "1", "WhiskersSeenStops": "2"})
+              for thing in ("stop-sign ahead=150 map=yes", "light ahead=150 state=red")]
+    sign, light = pool.run_all(scenes, Options(model="perfect", sign_network=signs.BLIND), say=None)
+    self.assertEqual(sign["verdict"], "pass", sign["why"])
+    self.assertAlmostEqual(sign["metrics"]["slowest_mph"], 0.0, delta=0.5)
+    self.assertGreater(light["metrics"]["slowest_mph"], 26.0)
+
 
 class TestRecordedDrive(unittest.TestCase):
   @classmethod
