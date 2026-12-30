@@ -167,6 +167,10 @@ class LongitudinalPlanner:
       self.output_a_target = self.approach.cap(float(self.output_a_target))
       self.output_should_stop = self.output_should_stop or self.approach.hold
 
+    # WhiskersPilot: no less than it takes to stay clear of a car ahead that brakes hard
+    if not reset_state and self.approach.enabled:
+      self.output_a_target = self.hard_brake.least(v_ego, sm['carState'].aEgo, sm['radarState'].leadOne, lead_braking, float(self.output_a_target))
+
     # WhiskersPilot: only when ACCEL_MIN doesn't stop the car in time, and only on a car set up for it
     hard_brake = None
     if not reset_state:

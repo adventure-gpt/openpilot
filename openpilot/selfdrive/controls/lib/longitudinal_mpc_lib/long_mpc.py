@@ -292,8 +292,8 @@ class LongitudinalMpc:
   def process_lead(self, model_lead, radar_lead, seen=NOTHING):
     v_ego = self.x0[1]
     if radar_lead is not None and radar_lead.present:
-      x_lead = radar_lead.dRel
-      v_lead = radar_lead.vLead - seen.slower  # WhiskersPilot: lead_braking.py
+      x_lead = radar_lead.dRel - seen.nearer  # WhiskersPilot: lead_braking.py
+      v_lead = radar_lead.vLead - seen.slower
       a_lead = min(radar_lead.aLeadK, -seen.braking) if seen.braking > 0.0 else radar_lead.aLeadK
       a_lead_tau = radar_lead.aLeadTau
       model_prob = radar_lead.modelProb

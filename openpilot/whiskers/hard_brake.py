@@ -29,6 +29,10 @@ STOP_MARGIN = 2.0       # m, the gap to keep; the usual planner aims for 6 m, th
 LEAD_BRAKE_MAX = 9.0    # m/s^2, about what tires allow
 RESERVE = 1.1           # ask for slightly more than needed, for grade and brake temperature
 
+# The lead planner takes most of a second to believe in hard braking. What it takes to stay clear is asked for at once, up to the usual 3.5 m/s^2
+LEAST = 1.0             # m/s^2, less is the planner's
+LEAST_ON, LEAST_OFF = 10.0, 3.0  # m/s^3
+
 
 def can_brake_harder(CP) -> bool:
   """Whether this car has a stronger limit to choose. WhiskersPilot has to control the speed, and only this fork's car is prepared."""
@@ -87,6 +91,7 @@ class HardBrake:
     self.needs: list[deque[float]] = [deque(maxlen=CONFIRM_FRAMES), deque(maxlen=CONFIRM_FRAMES)]
     self.objects = [-1, -1]  # the sensor's object that each lead was in the last frame, -1 for the camera's word alone
     self.active = False
+    self.asked = 0.0
 
   @property
   def enabled(self) -> bool:
@@ -97,6 +102,17 @@ class HardBrake:
       need.clear()
     self.objects = [-1, -1]
     self.active = False
+    self.asked = 0.0
+
+  def least(self, v_ego: float, a_ego: float, lead, seen: Seen, planned: float) -> float:
+    """The plan, or what it takes to stay clear of a car ahead whose speed shows that it brakes hard, down to ACCEL_MIN. Needs no stronger limit"""
+    need = 0.0
+    if seen.after and lead.present and v_ego > MIN_SPEED:
+      need = RESERVE * required_decel(v_ego, a_ego, lead.dRel - seen.nearer, max(lead.vLead - seen.slower, 0.0), min(lead.aLeadK, -seen.braking), self.delay)
+      need = min(need, -ACCEL_MIN) if need > LEAST else 0.0
+    before = max(self.asked, min(-planned, -ACCEL_MIN), 0.0)
+    self.asked = min(need, before + LEAST_ON * DT_MDL) if need > self.asked else max(need, self.asked - LEAST_OFF * DT_MDL)
+    return min(planned, -self.asked) if self.asked > 0.0 else planned
 
   def update(self, v_ego: float, a_ego: float, radar_state, witnessed: tuple[bool, bool] | None = None, seen: Seen = NOTHING) -> float | None:
     """The acceleration to ask for, below ACCEL_MIN, or None while the usual limit is enough.
@@ -110,9 +126,10 @@ class HardBrake:
       goes_on = measured != -1 and measured == self.objects[i] and calls_for_it(need)
       sure = HARD_BRAKE_PROB if witnessed is not None and (witnessed[i] or goes_on) else MIN_LEAD_PROB
       self.objects[i] = measured
-      if lead.present and lead.modelProb >= sure and v_ego > MIN_SPEED and v_ego - lead.vLead > MIN_CLOSING:
-        braking, slower = seen if i == 0 else NOTHING
-        need.append(required_decel(v_ego, a_ego, lead.dRel, max(lead.vLead - slower, 0.0), min(lead.aLeadK, -braking) if braking else lead.aLeadK, self.delay))
+      if lead.present and lead.modelProb >= sure and v_ego > MIN_SPEED and v_ego - lead.vLead + (seen.slower if i == 0 else 0.0) > MIN_CLOSING:
+        braking, slower, nearer, _ = seen if i == 0 else NOTHING
+        need.append(required_decel(v_ego, a_ego, lead.dRel - nearer, max(lead.vLead - slower, 0.0), min(lead.aLeadK, -braking) if braking else lead.aLeadK,
+                                   self.delay))
       else:
         need.clear()
 
