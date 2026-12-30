@@ -841,10 +841,10 @@ def is_done(path: Path, target: Path) -> bool:
 
 def save(target: Path, signals: dict[str, np.ndarray], about: dict) -> None:
   target.parent.mkdir(parents=True, exist_ok=True)
-  partial = target.with_name(target.name + ".partial")
+  partial = target.with_name(f"{target.name}.{os.getpid()}.partial")  # two rounds of the pipeline at once must not take each other's file away
   with open(partial, "wb") as f:
     np.savez_compressed(f, **signals)
-  written = target.with_suffix(".json.partial")
+  written = target.with_suffix(f".json.{os.getpid()}.partial")
   written.write_text(json.dumps(about, separators=(",", ":"), default=str), encoding="utf-8")
   os.replace(partial, target)
   os.replace(written, target.with_suffix(".json"))

@@ -14,6 +14,7 @@ import tarfile
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -378,6 +379,16 @@ class TestTwin(Temporary):
     self.assertNotIn("<script>\"", text)
     self.assertIn("\\u003cscript>", text)
     self.assertIn("No way", twin_page.page([], ["nothing"]))
+
+
+class TestWrite(Temporary):
+  def test_two_at_once(self):
+    path = self.tmp / "seen" / "seen.json"
+    path.parent.mkdir()
+    with ThreadPoolExecutor(6) as pool:
+      list(pool.map(lambda i: archive.write(path, {"by": i}), range(300)))
+    self.assertIn(archive.read(path, {})["by"], range(300))
+    self.assertEqual([p.name for p in path.parent.iterdir()], ["seen.json"])
 
 
 class TestArchive(Temporary):

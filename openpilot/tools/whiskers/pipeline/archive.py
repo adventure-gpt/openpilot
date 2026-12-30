@@ -26,6 +26,7 @@ import re
 import shutil
 import sys
 import tarfile
+import threading
 import time
 from collections.abc import Callable, Generator
 from datetime import datetime
@@ -103,10 +104,15 @@ def read(path: Path, default):
 
 
 def write(path: Path, value) -> None:
-  """In one step: after a crash it is the old one or the new one."""
-  new = path.with_name(path.name + ".partial")
-  new.write_text(json.dumps(value), encoding="utf-8")
-  patiently(lambda: os.replace(new, path))
+  """In one step: after a crash it is the old one or the new one. Two at once don't take each other's file away: the last one stays."""
+  new = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.partial")
+  try:
+    new.write_text(json.dumps(value), encoding="utf-8")
+    patiently(lambda: os.replace(new, path))
+  except BaseException:
+    with contextlib.suppress(OSError):
+      new.unlink()
+    raise
 
 
 def root() -> Path:
