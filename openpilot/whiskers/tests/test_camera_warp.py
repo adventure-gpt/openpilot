@@ -9,9 +9,10 @@ from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
-from msgq.visionipc import VisionIpcServer, VisionStreamType
+from msgq.visionipc import VisionIpcServer
 
 from openpilot.cereal import messaging
+from openpilot.cereal.visionipc import VisionStreamType
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.modeld.constants import ModelConstants
