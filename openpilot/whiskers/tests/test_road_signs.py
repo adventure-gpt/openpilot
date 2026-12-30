@@ -623,20 +623,22 @@ class TestProcess(OpenpilotTestCase):
 class TestSignCameraOff(OpenpilotTestCase):
   def setUp(self):
     super().setUp()
-    self.source, self.shown = SignCameraOff(), ""
+    self.source, self.shown, self.text = SignCameraOff(), "", ""
     self.sm = messaging.SubMaster(['whiskersRoadSigns'])
 
-  def drive(self, seconds, looking=False, why="a look took too long", speed=12.0, alive=True, covered=False) -> float:
+  def drive(self, seconds, looking=False, why="a look took too long", speed=12.0, alive=True, covered=False, engaged=True, stops=()) -> float:
     """Seconds that it was on the screen"""
     msg = messaging.new_message('whiskersRoadSigns', valid=False)
+    msg.whiskersRoadSigns.stops = [{"kind": kind, "distance": 40.0, "action": action, "camera": seen} for kind, action, seen in stops]
     msg.whiskersRoadSigns.looking, msg.whiskersRoadSigns.why = looking, why
     self.sm.data['whiskersRoadSigns'] = msg.as_reader().whiskersRoadSigns
-    self.sm.alive['whiskersRoadSigns'] = alive
+    self.sm.alive['whiskersRoadSigns'] = self.sm.updated['whiskersRoadSigns'] = alive
     CS = messaging.new_message('carState').carState
     CS.vEgo = speed
     on = 0
     for _ in range(round(seconds * 100)):
-      alert = self.source.update(self.sm, CS, True, self.shown, False)
+      alert = self.source.update(self.sm, CS, engaged, self.shown, False)
+      self.text = alert.alert_text_1 if alert is not None else self.text
       self.shown = alert.alert_type if alert is not None and not covered else ""
       on += bool(self.shown)
     return on / 100
@@ -653,6 +655,24 @@ class TestSignCameraOff(OpenpilotTestCase):
     for name, how in (("not started yet", {"alive": False}), ("it still loads", {"why": ""}), ("switched off", {"why": SWITCHED_OFF}),
                       ("it looks", {"looking": True, "why": ""})):
       assert self.drive(30, **how) == 0, name
+
+  def test_it_was_stopping(self):
+    """The car lets go of the brakes then, so it is said at once, and each time"""
+    look = {"looking": True, "why": ""}
+    light, sign = ("signal", "Brake for the Light Yourself"), ("stopSign", "Brake for the Stop Sign Yourself")
+    for kind, text in (light, sign, light):
+      assert self.drive(5, stops=[(kind, "stop", True)], **look) == 0
+      assert self.drive(0.5) > 0.4 and self.text == text
+      assert abs(self.drive(55) - 5.5) < 0.1 and self.text == text
+    assert self.drive(5, **look) == 0 and self.drive(60) == 0, "nothing was ahead"
+
+  def test_what_is_no_stop_of_the_camera(self):
+    look = {"looking": True, "why": ""}
+    assert abs(self.drive(60) - 6) < 0.1
+    for name, stops, engaged in (("the map's own", ("stopSign", "stop", False), True), ("a green light", ("signal", "nothing", True), True),
+                                 ("he brakes himself", ("signal", "stop", True), False)):
+      self.drive(5, stops=[stops], engaged=engaged, **look)
+      assert self.drive(60, engaged=engaged) == 0, name
 
   def test_signsd_never_came(self):
     assert self.drive(59, alive=False) == 0 and abs(self.drive(30, alive=False) - 6) < 0.1
