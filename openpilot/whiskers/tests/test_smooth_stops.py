@@ -86,14 +86,14 @@ class TestSmoothStops(unittest.TestCase):
 def last_meters(limo: bool, slope: float = 0.0, close: bool = False, plan: float = -0.6) -> tuple[float, float, float]:
   """The Sonata's own brakes as measured on 2026-12-30: rolling slowly it slows by half of what is asked, and told to stop it adds 0.6 m/s^2 after
   0.1 s. The hardest braking of the last 0.4 m/s, how far it goes from 1.5 m/s on, and how fast it still was when told"""
-  control, smooth, v, x, told, hardest, told_at = LongControl(sonata()), SmoothStops(), 1.5, 0.0, 0.0, 0.0, 0.0
+  control, smooth, v, x, told, hardest, told_at = LongControl(sonata()), SmoothStops(limo=limo), 1.5, 0.0, 0.0, 0.0, 0.0
   for _ in range(1500):
     state = car.CarState(vEgo=v, aEgo=plan)
     stop = v < 0.3
     wanted = float(control.update(True, state, plan, stop, (-3.5, 2.0)))
     stopping = control.long_control_state == LongCtrlState.stopping
     out = smooth.update(v, wanted, plan, False, close, stopping=stopping)
-    tell = stopping and not (limo and smooth.rolls_in)
+    tell = stopping and not smooth.rolls_in
     told_at = v if tell and told == 0.0 else told_at
     told = told + DT_CTRL if tell else 0.0
     braking = -out * float(np.interp(v, [0.0, 0.3, 1.0], [0.45, 0.45, 0.85])) + (0.6 if told > 0.1 else 0.0) - slope
@@ -124,14 +124,14 @@ class TestLimoStop(unittest.TestCase):
   def test_told_at_once_when_it_matters(self):
     self.assertGreater(last_meters(True, close=True)[2], 0.25)
     for urgent in ({"fcw": True}, {"close": True}, {"planned": -HARD - 0.1}):
-      s = SmoothStops()
+      s = SmoothStops(limo=True)
       s.update(0.28, -0.5, urgent.get("planned", -0.5), urgent.get("fcw", False), urgent.get("close", False), stopping=True)
       self.assertFalse(s.rolls_in, urgent)
       s.update(0.28, -0.5, -0.5, False, False, stopping=True)
       self.assertFalse(s.rolls_in, f"and for the rest of the stop: {urgent}")
 
   def test_not_for_long_and_only_once(self):
-    s = SmoothStops()
+    s = SmoothStops(limo=True)
     for limit, v in ((ROLL_TIME, 0.1), (ROLL_ROOM / 0.4, 0.4)):
       s.update(1.0, -0.5, -0.5, False, False)
       frames = 0
@@ -144,8 +144,38 @@ class TestLimoStop(unittest.TestCase):
       s.update(v, -0.5, -0.5, False, False, stopping=True)
       self.assertFalse(s.rolls_in)
 
-  def test_only_to_stop(self):
+  def test_a_flicker_of_the_plan_lets_nothing_go(self):
+    """0000021, 38:08: off for 0.3 s at 0.19 m/s, with up to +0.05 asked"""
+    s = SmoothStops(limo=True)
+    run_in = [s.update(0.28, -0.45, -0.45, False, False, stopping=True) for _ in range(20)]
+    for _ in range(30):
+      self.assertLessEqual(s.update(0.19, 0.05, 0.05, False, False), run_in[-1])
+      self.assertTrue(s.halting and s.rolls_in)
+    for _ in range(60):
+      out = s.update(0.19, 0.05, 0.05, False, False)
+    self.assertFalse(s.halting, "not for longer than a flicker")
+    self.assertGreater(out, run_in[-1])
+
+  def test_driving_off_is_never_held(self):
+    for goes in ({"planned": 0.3}, {"lead_goes": True}):
+      s = SmoothStops(limo=True)
+      for _ in range(20):
+        s.update(0.05, -0.45, -0.45, False, False, stopping=True)
+      s.update(0.05, 0.3, goes.get("planned", 0.1), False, False, lead_goes=goes.get("lead_goes", False))
+      self.assertFalse(s.halting, goes)
+    s = SmoothStops(limo=True)
+    for _ in range(500):
+      s.update(0.0, -0.45, -0.45, False, False, stopping=True)
+    s.update(0.0, 0.05, 0.05, False, False)
+    self.assertFalse(s.halting, "it has stood for long: this is the start")
+
+  def test_off(self):
     s = SmoothStops()
+    s.update(0.28, -0.45, -0.45, False, False, stopping=True)
+    self.assertFalse(s.halting or s.rolls_in)
+
+  def test_only_to_stop(self):
+    s = SmoothStops(limo=True)
     s.update(0.28, -0.5, -0.5, False, False)
     self.assertFalse(s.rolls_in)
 
@@ -171,7 +201,7 @@ class TestClosedLoop(unittest.TestCase):
     for points in (True, False):
       for s in stops():
         without = simulate(s, sonata(), points=points)
-        with_it = simulate(s, sonata(), points=points, smooth=SmoothStops())
+        with_it = simulate(s, sonata(), points=points, smooth=SmoothStops(limo=True))
         longer = without.min_gap - with_it.min_gap
         print(f"{s.name:45s} points {points!s:5s} closest {without.min_gap:5.2f} -> {with_it.min_gap:5.2f} m, at the stop " +
               f"{end_decel(without.trace):.2f} -> {end_decel(with_it.trace):.2f} m/s^2, impact {without.impact_mph:.1f} -> {with_it.impact_mph:.1f}")
@@ -215,14 +245,17 @@ class TestController(OpenpilotTestCase):
 
   def test_the_car_is_told_once_it_stands(self):
     Params().put_bool("WhiskersSmoothStops", True, block=True)
-    extras = LongExtras(sonata(), Params())
-    extras.accel(self.sm(), car.CarState(vEgo=0.28), -0.45, True, True)
-    self.assertTrue(extras.rolls_in)
-    extras.accel(self.sm(), car.CarState(vEgo=0.05), -0.45, True, True)
-    self.assertFalse(extras.rolls_in)
-    extras.accel(self.sm(), car.CarState(vEgo=0.28), -0.45, True, True)
-    extras.accel(self.sm(), car.CarState(vEgo=0.28), -0.45, False, False)  # the driver takes over
-    self.assertFalse(extras.rolls_in)
+    for on in (True, False):
+      Params().put_bool("WhiskersLimoStop", on, block=True)
+      extras = LongExtras(sonata(), Params())
+      extras.accel(self.sm(), car.CarState(vEgo=0.28), -0.45, True, True)
+      self.assertEqual(extras.stop_state(LongCtrlState.stopping), LongCtrlState.pid if on else LongCtrlState.stopping)
+      extras.accel(self.sm(), car.CarState(vEgo=0.05), -0.45, True, True)
+      self.assertEqual(extras.stop_state(LongCtrlState.stopping), LongCtrlState.stopping)
+      extras.accel(self.sm(a_target=0.05), car.CarState(vEgo=0.05), 0.05, True, False)
+      self.assertEqual(extras.stop_state(LongCtrlState.pid), LongCtrlState.stopping if on else LongCtrlState.pid)
+      extras.accel(self.sm(), car.CarState(vEgo=0.28), -0.45, False, False)  # the driver takes over
+      self.assertEqual(extras.stop_state(LongCtrlState.off), LongCtrlState.off)
 
   def test_stale_radar_changes_nothing(self):
     Params().put_bool("WhiskersSmoothStops", True, block=True)

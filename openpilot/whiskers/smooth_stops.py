@@ -6,8 +6,8 @@ It changes the acceleration that openpilot asks of the car (controlsd, after Lon
 - Braking builds no faster than BUILD while the car is below V_SOFT, so letting off isn't followed by a second lurch.
 - Starting off: the push builds no faster than START_JERK. This never brakes less, only accelerates later.
 - The limo stop: openpilot tells the car to stop and hold (StopReq) at 0.28 m/s, still rolling. The car's own brake controller then grabs, whatever is asked:
-  in 8 of 9 stops of 2026-12-30 the body went from 0.3 to 0.9 m/s^2 to 1.0 to 1.2 within 0.45 s, with 0.45 asked. Rolls that slowly, the same 0.45 slows
-  the car by 0.2 only. So it is told once it stands. For ROLL_TIME and ROLL_ROOM at most, and at once if anything below is urgent.
+  in 8 of 9 stops of 2026-12-30 the body went from 0.3 to 0.9 m/s^2 to 1.0 to 1.2 within 0.45 s, with 0.45 asked. Rolling that slowly, the same 0.45 slows
+  the car by 0.2 only. So it is told once it stands (setting WhiskersLimoStop). For ROLL_TIME and ROLL_ROOM at most, and at once if anything below is urgent.
 
 Letting off the brake lengthens the stop. What that costs is counted while it happens, and at MAX_EXTRA meters the request is passed through
 unchanged for the rest of the stop. It is also passed through, at once, whenever the plan or the request is HARD or more, the forward collision
@@ -27,6 +27,11 @@ CAP_BP = [0.0, 0.5, V_SOFT]
 CAP_V = [0.4, 0.5, 2.0]  # m/s^2 of braking allowed at these speeds
 STOPPED = 0.05          # m/s
 MOVING = 3.0            # m/s, above this the stop is over and the next one starts from nothing
+FLICKER_SPEED = 0.35    # m/s. The plan's stop goes off and on again while the car comes to rest, in 4 of 5 stops: 0.05 to 0.6 s long, and the brakes let go
+FLICKER = 0.7           # s
+HALT = 3.0              # s from the first time it is to stop. Later it is the plan that starts to drive off
+GOES = 0.25             # m/s^2. The flickers ask for up to 0.18
+LEAD_GOES = 0.15        # m/s
 HARD = 2.0              # m/s^2 of braking from which on nothing is changed
 BUILD = 2.0             # m/s^3, braking builds no faster than this below V_SOFT, and no faster than HOLD_BUILD once standing
 HOLD_BUILD = 1.5        # m/s^3
@@ -49,8 +54,10 @@ def lead_is_close(distance: float, closing: float) -> bool:
 
 
 class SmoothStops:
-  def __init__(self, dt: float = DT_CTRL):
+  def __init__(self, dt: float = DT_CTRL, limo: bool = False):
+    """limo: the setting WhiskersLimoStop"""
     self.dt = dt
+    self.limo = limo
     self.reset()
 
   def reset(self) -> None:
@@ -65,10 +72,20 @@ class SmoothStops:
     self.roll_time = self.rolled = 0.0
     self.rolls_in = False   # it is to stop, but isn't told yet
     self.told = False
+    self.halting = False    # it is to stop, also while the plan flickers
+    self.halt_time = self.not_stopping = 0.0
 
   def _new_stop(self) -> None:
     self.extra_speed = self.extra = self.soft_time = 0.0
     self.off = self.urgent = self.held = False
+
+  def _halts(self, v_ego: float, stopping: bool, planned: float, lead_goes: bool) -> bool:
+    """Whether the car is coming to rest, over a flicker of the plan"""
+    self.not_stopping = 0.0 if stopping else self.not_stopping + self.dt
+    if self.halting or stopping:
+      self.halt_time += self.dt
+    goes = lead_goes or planned > GOES or self.not_stopping > FLICKER or self.halt_time > HALT or v_ego > FLICKER_SPEED or self.urgent
+    return stopping or (self.halting and not goes)
 
   def _roll_in(self, v_ego: float, stopping: bool) -> bool:
     if v_ego > ROLL_FROM:
@@ -94,7 +111,7 @@ class SmoothStops:
     return out
 
   def update(self, v_ego: float, wanted: float, planned: float, fcw: bool, close: bool, start_jerk: float = START_JERK,
-             stopping: bool = False) -> float:
+             stopping: bool = False, lead_goes: bool = False) -> float:
     """wanted: LongControl's acceleration. planned: the plan's. close: the car ahead is close, or isn't known.
     stopping: LongControl is to stop the car. Whether it may be told already is the opposite of rolls_in"""
     if v_ego > MOVING:
@@ -108,7 +125,11 @@ class SmoothStops:
     emergency = fcw or close or min(wanted, planned) < -HARD
     if emergency:
       self.off = self.urgent = True
-    self.rolls_in = self._roll_in(v_ego, stopping)
+    if self.limo:
+      self.halting = self._halts(v_ego, stopping, planned, lead_goes)
+      self.rolls_in = self._roll_in(v_ego, self.halting)
+      if self.halting and not stopping:
+        wanted = min(wanted, last)  # what it braked with goes on: the only place where this asks for more than the plan
 
     if wanted > 0.0 and v_ego < START_SPEED:
       out = min(wanted, max(last, 0.0) + start_jerk * self.dt)
