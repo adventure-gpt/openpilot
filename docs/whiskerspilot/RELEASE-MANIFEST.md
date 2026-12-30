@@ -21,7 +21,7 @@ What is in this version, how it was checked and what is open, as of 23:58 UTC. *
 | Way back | `device.py rollback` brings `70238cbd3` |
 
 **Red: needless stops.** Of the places tried on video, this version stops at two bends without a sign for the car: at one of them `70238cbd3` does too, at the other it rolled through at 5 mph, and this one is below 1 mph for 3 s. That was found
-after it was installed: until then only a part of that drive had been run. **Red: a car ahead that brakes hard** is hit in the simulator, with 4 and 6 m/s² in 8 of 8 runs; the versions before did as well, see below. **Be ready to brake.**
+after it was installed: until then only a part of that drive had been run. The second one was seen without a map, as that drive was recorded before the car had one; with the map it is being run again. No fix is proven yet. **Red: a car ahead that brakes hard** is hit in the simulator, with 4 and 6 m/s² in 8 of 8 runs; the versions before did as well, see below. **Be ready to brake.**
 
 ## In the car from 18:43 to 23:53 UTC: `70238cbd3`
 
