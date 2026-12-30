@@ -27,7 +27,7 @@ li > button { width: 100%; text-align: left; border: 0; border-radius: 0; backgr
 ul li b { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .places { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .places button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-summary { cursor: pointer; font-weight: 600; } summary span { font-weight: 400; color: var(--dim); }
+summary { cursor: pointer; font-weight: 600; } .card > summary { margin: -16px; padding: 16px; } summary span { font-weight: 400; color: var(--dim); }
 .warn { color: var(--warn); } .far { white-space: nowrap; }
 #message { white-space: pre-line; margin: 0; }
 details ol { padding-left: 22px; margin: 8px 0 16px; } details li { border: 0; margin-bottom: 6px; } details h3 { font-size: 17px; margin: 16px 0 4px; }
@@ -228,43 +228,92 @@ update('/api/status').then(extras);
 setInterval(() => { if (!document.hidden) update('/api/status').then(extras); }, 2000);
 </script>
 <script>
-// Settings (whiskers/phone_settings.py). Everything it needs is in this block, the line above and the rules below.
+// Settings (whiskers/phone_settings.py). Everything it needs is in this block, the line above and the rules below. As on the device, the tabs are closed at
+// first and a tap on a setting's name tells what it does: all of it at once would be 30 screens long.
 (() => {
   const style = document.createElement('style');
-  style.textContent = `#settings h2 { margin: 18px 0 0; } .setting { border-top: 1px solid var(--line); padding: 12px 0; }
-    .setting b { display: block; } .setting p { margin: 4px 0 10px; font-size: 15px; } .setting .options { display: flex; flex-wrap: wrap; gap: 8px; }
-    .setting button[aria-pressed="true"] { background: var(--go); border-color: var(--go); color: var(--on-go); }`;
+  style.textContent = `#settings-find { width: 100%; margin: 12px 0 4px; } .tab { border-top: 1px solid var(--line); } .tab > summary { padding: 14px 0; }
+    .setting { border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: start; padding: 4px 0; }
+    .setting summary { padding: 12px 0; font-weight: 400; } .setting p { margin: 0 0 12px; font-size: 15px; }
+    .setting .options { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 12px; }
+    .setting .options button[aria-pressed="true"] { background: var(--go); border-color: var(--go); color: var(--on-go); }
+    .switch { width: 60px; height: 48px; min-height: 48px; padding: 0; border: 0; background: none; display: grid; place-items: center; }
+    .switch i { width: 54px; height: 32px; border-radius: 16px; border: 1px solid var(--dim); background: var(--bg); display: block; position: relative; }
+    .switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--dim); transition: left .15s; }
+    .switch[aria-checked="true"] i { background: var(--go); border-color: var(--go); } .switch[aria-checked="true"] i::after { left: 25px; background: var(--on-go); }
+    @media (prefers-reduced-motion: reduce) { .switch i::after { transition: none; } }`;
   document.head.append(style);
-  const box = $('settings-box'), rows = $('settings'), note = $('settings-note');
+  const box = $('settings-box'), tabs = $('settings'), note = $('settings-note');
   const element = (tag, text, className) => { const e = document.createElement(tag); if (text) e.textContent = text; if (className) e.className = className; return e; };
+  const find = Object.assign(element('input'), { id: 'settings-find', type: 'search', placeholder: 'Find a setting', autocomplete: 'off', hidden: true });
+  find.setAttribute('aria-label', 'Find a setting');
+  const nothing = element('p', 'No setting like that.', 'dim');
+  nothing.hidden = true;
+  tabs.before(find, nothing);
+  let rows = new Map(), names = '';
 
-  function show({ settings, onroad }) {
-    note.textContent = onroad ? 'The car is on: some of these can only be changed while it is off.' : '';
-    let tab = '';
-    rows.replaceChildren(...settings.flatMap(s => {
-      const row = element('div', '', 'setting'), options = element('div', '', 'options');
-      row.append(element('b', s.title), element('p', s.description, 'dim'));
-      const choices = s.choices.length ? s.choices : [{ value: false, label: 'Off' }, { value: true, label: 'On' }];
-      for (const choice of choices) {
+  function build(s) {
+    const row = element('div', '', 'setting'), about = element('details'), text = element('p', '', 'dim');
+    about.append(element('summary', s.title), text);
+    row.append(about);
+    const buttons = [];
+    if (s.choices.length) {
+      const options = element('div', '', 'options');
+      for (const choice of s.choices) {
         const button = element('button', choice.label);
-        button.type = 'button';
-        button.setAttribute('aria-pressed', String(choice.value === s.value));
         button.setAttribute('aria-label', `${s.title}: ${choice.label}`);
-        button.disabled = !!s.locked;
         button.onclick = () => set(s.param, choice.value);
         options.append(button);
+        buttons.push(button);
       }
       row.append(options);
-      if (s.locked) row.append(element('p', s.locked, 'dim'));
-      const heading = s.tab === tab ? [] : [element('h2', s.tab)];
-      tab = s.tab;
-      return [...heading, row];
-    }));
+    } else {
+      const button = element('button', '', 'switch');
+      button.append(element('i'));
+      button.setAttribute('role', 'switch');
+      button.setAttribute('aria-label', s.title);
+      button.onclick = () => set(s.param, button.getAttribute('aria-checked') !== 'true');
+      row.append(button);
+      buttons.push(button);
+    }
+    buttons.forEach(b => { b.type = 'button'; });
+    return { row, buttons, update(now) {
+      text.textContent = [now.description, now.locked].filter(Boolean).join(' ');
+      this.words = `${now.title} ${now.description}`.toLowerCase();
+      buttons.forEach((b, i) => {
+        b.disabled = !!now.locked;
+        if (now.choices.length) b.setAttribute('aria-pressed', String(now.choices[i].value === now.value));
+        else b.setAttribute('aria-checked', String(!!now.value));
+      });
+    } };
   }
+  function show({ settings, onroad }) {
+    note.textContent = onroad ? 'The car is on: some of these can only be changed while it is off.' : '';
+    if (names !== settings.map(s => s.param).join()) {  // the rows stay otherwise, and with them what is open and where the finger is
+      names = settings.map(s => s.param).join();
+      rows = new Map(settings.map(s => [s.param, build(s)]));
+      tabs.replaceChildren(...[...new Set(settings.map(s => s.tab))].map(name => {
+        const tab = element('details', '', 'tab');
+        tab.append(element('summary', name), ...settings.filter(s => s.tab === name).map(s => rows.get(s.param).row));
+        return tab;
+      }));
+      find.hidden = !settings.length;
+    }
+    settings.forEach(s => rows.get(s.param).update(s));
+  }
+  find.addEventListener('input', () => {
+    const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
+    rows.forEach(r => { r.row.hidden = !words.every(w => r.words.includes(w)); });
+    tabs.querySelectorAll('.tab').forEach(tab => {
+      tab.open = words.length > 0;
+      tab.hidden = !tab.querySelector('.setting:not([hidden])');
+    });
+    nothing.hidden = [...rows.values()].some(r => !r.row.hidden);
+  });
   async function load(body) {
     try { show(await call('/api/settings', body)); if (body) fail(); }
     catch (e) {
-      if (!body) { rows.replaceChildren(); note.textContent = e.message; }
+      if (!body) { tabs.replaceChildren(); names = ''; find.hidden = true; note.textContent = e.message; }
       else { fail(e); load(); }  // show what is really set; the reason stays on the page
     }
   }

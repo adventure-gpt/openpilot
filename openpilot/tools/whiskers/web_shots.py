@@ -53,8 +53,10 @@ def main() -> int:
           params.put_bool("IsOffroad", dark, block=True)  # some settings are only for a parked car
           shot("phone_waiting", signed_in, "The route starts when the car is on", width, dark)
           shot("phone_preview", signed_in.replace("/#", "/?preview#"), "Road Closed on University Ave", width, dark)
-          shot("phone_settings", signed_in, "Balboa Park", width, dark,
-               "document.querySelectorAll('details').forEach(d => { d.open = true; })", "Larger Text While Driving")
+          shot("phone_settings", signed_in, "Balboa Park", width, dark, "document.getElementById('settings-box').open = true", "Drives")
+          shot("phone_everything_open", signed_in, "Balboa Park", width, dark,
+               "document.querySelectorAll('details').forEach(d => { d.open = true; }); " +
+               "setTimeout(() => document.querySelectorAll('#settings details').forEach(d => { d.open = true; }), 1000)", "Larger Text While Driving")
           shot("phone_health", f"{phone}/health", "Storage", width, dark)
 
   print(f"{len(list(out.glob('*.png')))} pictures in {out}")
