@@ -51,14 +51,6 @@ class TestSetting(OpenpilotTestCase):
       self.assertEqual(CP.safetyConfigs[-1].safetyParam, before | FLAG if works else before)
       self.assertEqual(presses_set_speed(CP), works)
 
-  def test_steering_after_braking_does_nothing(self):
-    """Held back until there are ten ordinary drives: even a stored "on" changes nothing"""
-    Params().put_bool("WhiskersSteerWhileBraking", True, block=True)
-    for CP in (sonata(), stock_cruise()):
-      before = CP.safetyConfigs[-1].safetyParam
-      allow(CP, Params())
-      self.assertEqual(CP.safetyConfigs[-1].safetyParam, before)
-
 
 class TestParkedCheck(unittest.TestCase):
   def test_parked_check(self):

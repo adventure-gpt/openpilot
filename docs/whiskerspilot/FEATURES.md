@@ -50,7 +50,7 @@ comma's servers have rows of their own there.
 | Pause Steering on Signal | Below this speed your own turn signal pauses the steering, for turning at a corner, also at a turn on your route: you steer. Speed control stays on. Steering comes back a second after the signal ends. Below this speed a signal does not start a lane change. | Off | No | `WhiskersSignalPause` |
 | Work the Car's Own Cruise Control | With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves. Speed limits are only shown. It does nothing while WhiskersPilot's own gas and brake are on. Do the parked check in the guide first. | Off | No | `WhiskersSetSpeedButtons` |
 | More Steering Power Below 40 mph | Lets WhiskersPilot turn the wheel about 6% harder in tight bends and slow turns, less and less up to 40 mph, where it is the usual limit again. The panda enforces it, and your hand is still stronger. This is the most that power steering of this kind is known to accept: if the car ever shows a steering fault, turn it off. Try it in an empty lot first. | Off | No | `WhiskersLowSpeedTorque` |
-| Keep Steering After Braking | Touching the brake only ends the speed control. Steering pauses while you brake and comes back afterwards. | Off | Waiting: It waits for ten ordinary drives, and needs a change to the panda's safety code. | `WhiskersSteerWhileBraking` |
+| Keep Steering After Braking | The brake only ends the speed control. Steering pauses while you brake and comes back when you let go: the screen says "Steering Only". Set or Resume brings the speed control back, Cancel ends the steering. Hard braking ends everything. Needs WhiskersPilot's gas and brake. | Off | No | `WhiskersSteerWhileBraking` |
 
 ## Alerts
 

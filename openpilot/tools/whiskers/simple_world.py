@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 
 from opendbc.car.honda.interface import CarInterface
-from opendbc.car.honda.values import CAR
+from opendbc.car.honda.values import CAR, CruiseButtons
 from opendbc.car.hyundai.interface import CarInterface as HyundaiInterface
 from opendbc.car.hyundai.values import CAR as HYUNDAI
 from opendbc.car.vehicle_model import VehicleModel
@@ -33,6 +33,7 @@ CAR_WIDTH, CAR_HEIGHT, CAR_LENGTH = 1.85, 1.45, 4.7
 FRONT = 1.7  # camera to front bumper
 STEER_LAG, ACCEL_LAG = 0.12, 0.25
 SONATA_ACCEL_LAG = 0.4  # measured, see lead_scenarios.py
+DRIVER_BRAKES = 2.0  # m/s^2
 FAR = 260.0
 DRAW_W, DRAW_H = W // 2, H // 2  # drawn at half size and enlarged, to keep up with 20 Hz on a CPU
 
@@ -89,11 +90,13 @@ class SimpleWorld(World):
   def __init__(self, status_q, road: Road, speed: float, lead: list[tuple[float, float]] | None, lead_gap: float, seconds: float,
                trace: str | None = None, signals: list[tuple[float, float, str]] | None = None, route: dict | None = None,
                reveal: float | None = None, sonata: bool = False, gas: tuple[float, float] | None = None, map_info: dict | None = None,
+               brake: list[tuple[float, float]] | None = None, presses: list[tuple[float, str]] | None = None,
                lane: float = LANE, lines: bool = True, place: float = 0.0, clutter: list[tuple[float, float, float]] | None = None):
     """lead: (seconds after engaging, speed) breakpoints for the car ahead, or None. signals: when the driver holds the turn
     signal, (from, to, side) in seconds after engaging. route: the next maneuver as navd would describe it, with a driver who
     signals when asked to. reveal: the car ahead can't be seen until it is this close, as when traffic in between changes lanes.
-    gas: when the driver's foot is on the gas, (from, to) in seconds after engaging.
+    gas: when the driver's foot is on the gas, (from, to) in seconds after engaging. brake: the same for the brake, any number of times.
+    presses: the driver's buttons, (seconds after engaging, "set", "resume" or "cancel").
     map_info: what mapinfod would say: {"stop": m after engaging, to a stop sign} and, with "curves", the road's own curves,
     "reach": m of road ahead that the map answers for. Without it the car takes it that there is no map.
     clutter: standing things that only the radar reports: (m after engaging, m to the left, from how far the radar has it). Nothing is there to hit.
@@ -101,7 +104,7 @@ class SimpleWorld(World):
     super().__init__(True)
     self.status_q, self.road, self.seconds, self.trace, self.lane = status_q, road, seconds, trace, lane
     self.car = None  # a SonataCar, when the bridge uses one
-    self.reveal, self.gas = reveal, gas
+    self.reveal, self.gas, self.brake, self.presses = reveal, gas, brake or [], presses or []
     self.VM = VehicleModel(HyundaiInterface.get_non_essential_params(HYUNDAI.HYUNDAI_SONATA) if sonata else
                            CarInterface.get_non_essential_params(CAR.HONDA_CIVIC_2022))
     self.accel_lag = SONATA_ACCEL_LAG if sonata else ACCEL_LAG  # sonata_car.py changes both lags for the fitted car
@@ -163,6 +166,8 @@ class SimpleWorld(World):
       wanted_accel, wanted_steer = float(throttle_out) * 1.6 - float(brake_out) * 4.0, float(steer_angle)  # the bridge's scaling
     if self.gas_pressed:
       wanted_accel = max(wanted_accel, 0.0) + 1.5
+    if self.brake_pressed:
+      wanted_accel = -DRIVER_BRAKES
     self.a += (wanted_accel - self.a) * min(dt / self.accel_lag, 1.0)
     self.steer += (wanted_steer - self.steer) * min(dt / self.steer_lag, 1.0)
     self.v = max(0.0, self.v + self.a * dt)
@@ -225,12 +230,21 @@ class SimpleWorld(World):
   def gas_pressed(self) -> bool:
     return self.gas is not None and self.engaged_at is not None and self.gas[0] <= time.monotonic() - self.engaged_at < self.gas[1]
 
+  @property
+  def brake_pressed(self) -> bool:
+    return self.engaged_at is not None and any(a <= time.monotonic() - self.engaged_at < b for a, b in self.brake)
+
   def read_sensors(self, state: SimulatorState):
     if state.is_engaged and self.engaged_at is None:
       self.engaged_at = time.monotonic()
       self.engaged_s = self.s
     if self.gas_pressed:
       state.user_gas = 0.3
+    if self.brake_pressed:
+      state.user_brake = 0.3
+    for at, button in self.presses:
+      if self.engaged_at is not None and at <= time.monotonic() - self.engaged_at < at + 0.1:
+        state.cruise_button = {"set": CruiseButtons.DECEL_SET, "resume": CruiseButtons.RES_ACCEL, "cancel": CruiseButtons.CANCEL}[button]
     if self.map_info is not None and self.engaged_at is not None and time.monotonic() - self.map_sent >= 1.0:  # as mapinfod, once a second
       self._send_map()
     side = self._signal()

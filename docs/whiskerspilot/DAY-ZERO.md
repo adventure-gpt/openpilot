@@ -383,7 +383,7 @@ thing per drive, or nobody can tell what did it.
 11. **Real Distance on the Dash** last, after the emergency braking check: other systems of the car read the same messages.
 
 **Work the Car's Own Cruise Control** has a [parked check](PANDA-OPTIONS.md#the-parked-check) of its own, before its first curve. **Keep Steering After
-Braking** can't be turned on yet: it waits until there are ten ordinary drives.
+Braking** needs one try on an empty road first: [what to do](PANDA-OPTIONS.md#2-keep-steering-after-braking).
 
 ## What it can't do
 

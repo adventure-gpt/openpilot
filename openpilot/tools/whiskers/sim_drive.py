@@ -51,7 +51,7 @@ from openpilot.whiskers.tight_turn import ALERT_TYPE
 SIM_DIR = Path(BASEDIR) / "openpilot/tools/sim"
 SERVICES = ['selfdriveState', 'onroadEvents', 'managerState', 'driverMonitoringState', 'carState', 'modelV2', 'whiskersModelState', 'radarState',
             'radarTracks', 'whiskersLaneChange', 'longitudinalPlan', 'whiskersBrakeTest', 'whiskersSpeedPlan',
-            'whiskersRoadMemory', 'whiskersKeepRight']
+            'whiskersRoadMemory', 'whiskersKeepRight', 'carControl']
 LANE = 3.6
 NOTICING_FRAMES = 100  # 5 s
 STRAIGHT = [(1000, 0)]
@@ -102,6 +102,10 @@ SCENARIOS = {
   # the driver answers that slowdown with the gas, in front of the corner, and lets go: the car doesn't brake for the corner a second time
   "corner_gas": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 45., "signals": [(14., 27., "right")], "map_info": {"reach": 600.},
                  "route": {"type": "turn", "modifier": "right", "distance": 300., "lanes": []}, "gas": (20., 22.)},
+  # Keep Steering After Braking: the driver brakes twice, the car steers through the bend without the speed control, and Set brings that back. Later the brake
+  # again and then Cancel, which ends everything
+  "brake": {"road": [(260, 0), (300, 500), (900, 0)], "speed": 20., "lead": None, "lead_gap": 0., "seconds": 40.,
+            "brake": [(6., 7.5), (10., 10.5), (30., 31.)], "presses": [(20., "set"), (37., "cancel")]},
   # nobody answers "Are You There?": the car stops in its lane and stays there. The question comes after seconds instead of half an hour
   "nobody": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 75.},
   # the map knows curves that are too fast to take at this speed: the car slows down before them and drives on
@@ -172,6 +176,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   for param in LANE_CHANGE_PARAMS.get(name, []):
     params.put_bool(param, True, block=True)
   params.put_bool("WhiskersStrongBraking", strong_braking, block=True)
+  if name == "brake":
+    params.put_bool("WhiskersSteerWhileBraking", True, block=True)
   if name == "nobody":
     params.put("WhiskersAttentionCheck", 30, block=True)
     params.put_bool("WhiskersUnansweredStop", True, block=True)
@@ -227,6 +233,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   known: dict = {"curve_frames": 0, "stop_frames": 0, "hardest": 0.0, "why": [], "stopped_before_line_m": None, "on_a_known_road": 0.0}
   known_frames = memory_frames = 0
   approach: Counter = Counter()  # frames that approach.py slowed down for each reason, and that it held the car
+  control: list[tuple[float, bool, bool, bool, bool]] = []  # when it changed: (seconds, on, steering, speed control, the driver's brake)
   begin = time.monotonic()
   try:
     while process.is_alive():
@@ -302,6 +309,10 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
         state = (sm['whiskersLaneChange'].lanesLeft, str(sm['whiskersLaneChange'].waitingFor))
         if not lanes_left or lanes_left[-1][1:] != state:
           lanes_left.append((round(now - engaged_at, 1), *state))
+      if sm.updated['carControl'] and engaged_at is not None:
+        CC = sm['carControl']
+        if not control or control[-1][1:] != (CC.enabled, CC.latActive, CC.longActive, sm['carState'].brakePressed):
+          control.append((round(now - engaged_at, 1), CC.enabled, CC.latActive, CC.longActive, sm['carState'].brakePressed))
       if sm.updated['selfdriveState'] and engaged_at is not None:
         text = sm['selfdriveState'].alertText1
         if not alerts or alerts[-1][1] != text:
@@ -353,7 +364,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     "corner": corner, "map_curve": map_curve, "known_road": known, "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "tight_turn_chimes": chimes,
     "tight_turn_shown": [(at, alerts[i + 1][0] if i + 1 < len(alerts) else None) for i, (at, text) in enumerate(alerts)
                          if text in ("You Steer", "Be Ready to Steer")],
-    "processes_down": down,
+    "control": control, "processes_down": down,
     "speed_end": round(speed_end, 2), "stop_began_s": stop_began, "hardest_after_stop_began": round(hardest, 2),
     "one_stop": {"steps": test_steps, "braked": test_braked, "result": params.get("WhiskersBrakeTestResult"), "still_on": params.get_bool("WhiskersBrakeTest"),
                  "frames_model_would_warn": model_warned} if test_steps else None,
@@ -448,12 +459,21 @@ def main() -> int:
     braked = end.get("speed_min", 0.0) > speed - 2.0 and end.get("hardest_brake", -9.0) > -1.0 and not panda.get("aeb_braked_s")
     if name == "clutter_crawl":  # the driving model itself may stop at this speed on a drawn road, also without a radar. What counts is the car ahead
       braked = result["lead_seen_share"] == 0.0 and not {"lead0", "lead1"} & set(result["braked_for"])
+  blocked, share = panda.get("blocked") or {}, 0.95
+  if name == "brake":
+    modes = [mode for _, *mode in result["control"] if mode != [True, False, False, False]]  # in the moment the brake is let go
+    settled = [mode for i, mode in enumerate(modes) if i == 0 or mode != modes[i - 1]]
+    on, braking, steering, off = [True, True, True, False], [True, False, False, True], [True, True, False, False], [False, False, False, False]
+    braked = [mode for mode in settled if mode in (on, braking, steering, off)] == [on, braking, steering, braking, steering, on, braking, steering, off]
+    texts = [text for _, text in result["alerts"]]
+    told = told and "Steering Only" in texts and "Speed Control Off" in texts
+    blocked, share = {} if sum(blocked.values()) < 40 else blocked, 0.8  # panda feels the driver's foot a moment before WhiskersPilot does
   in_place = abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0
   held_right = name in HOLDS or not result["approach_s"].get("held")
   ok = (braked and told and answered and held_right and
-        result["engaged_after_s"] is not None and result["engaged_share"] > 0.95 and set(result["dm_messages_by_alert_level"]) == {"none"} and
+        result["engaged_after_s"] is not None and result["engaged_share"] > share and set(result["dm_messages_by_alert_level"]) == {"none"} and
         end.get("reason") in (("timeout", "collision") if name in EMERGENCIES else ("timeout",)) and
-        in_place and not panda.get("blocked") and not panda.get("relay_malfunction"))
+        in_place and not blocked and not panda.get("relay_malfunction"))
   print("PASS" if ok else f"FAIL (manager log: {args.log})")
   return 0 if ok else 1
 

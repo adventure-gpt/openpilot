@@ -1,11 +1,11 @@
 # Options that need a change to panda's safety code
 
-Decided on 2026-12-24, the last one on 2026-12-29:
+Decided on 2026-12-24, the last one on 2026-12-29, and steering after braking on 2026-12-30:
 
 | Option | Decision | In this version |
 |---|---|---|
 | Work the Car's Own Cruise Control | **Approved**, after the parked check below | Yes, off by default |
-| Keep Steering After Braking | **Held** until there are ten ordinary drives | No. Its switch can't be turned on, and its safety code is not in panda's firmware |
+| Keep Steering After Braking | **Approved** on 2026-12-30: "bring it up to today's version so it can go into a coming install" | Yes, off by default. It is already on in Bryan's 3X, where the switch did nothing before |
 | More Steering Power Below 40 mph | **Approved**: "fix these turn limits, including the car's limit" | Yes, off by default, slow speeds only |
 
 None has been tried in a car.
@@ -39,31 +39,39 @@ an empty one, one curve. The set speed has to step down by 1 and come back. If i
 
 ## 2. Keep steering after braking
 
-Today any touch of the brake switches everything off. With this, the brake ends only the speed control. The steering pauses while your foot is on
-the brake and comes back when you let go. Set (the speed now) or Resume (the speed from before) brings the speed control back. The screen says
-"Steering Only", and the outline is the one you see when you press the gas.
+Without this, any touch of the brake switches everything off. With it, the brake ends only the speed control. The steering pauses while your foot is on
+the brake and comes back when you let go. **Set** (the speed now) or **Resume** (the speed from before) brings the speed control back.
+
+**What you see and hear:** on the brake, the sound of switching off and "Speed Control Off". When you let go, the sound of switching on and "Steering Only",
+which stays there as long as that is so. Braking again after that is quiet.
+
+**What ends the steering, too:** Cancel, the cruise control's main button, and hard braking (more than 4 m/s²).
+
+**At a stop**, with your foot on the brake: Set or Resume, let go of the brake, and the car drives, as it does without this.
 
 **What changes in panda** (`safety/safety.h`, `safety/lateral.h`): with bit 32768, and only where WhiskersPilot controls the speed, a brake press
 that ends controls leaves a "steering only" state. Steering commands are accepted in that state while the brake is **not** pressed, with all the usual
-torque limits. Gas and brake commands are not accepted. Cancel, the cruise main button, losing WhiskersPilot's heartbeat for three seconds, losing
-the car's messages and changing safety mode all end it.
+torque limits. Gas and brake commands are not accepted. Cancel, the main button, losing WhiskersPilot's heartbeat for three seconds, losing the car's
+messages and changing safety mode all end it.
+
+**What the car is told:** the same as without it. After the brake the cruise messages say "off" until you press Set or Resume, so the car never hears of a
+cruise control that goes on with the brake pressed. Steering doesn't depend on those messages.
 
 **What could go wrong**
 
-- **You think it is off and it is still steering.** This is the real risk, and the most misunderstood mode in other forks.
-- You brake hard to avoid something, let go, and the steering comes back while you are still recovering.
-- While braking, WhiskersPilot tells the car that the driver overrides the cruise. Whether the car objects to that with the brake pressed is not
-  known; it might show a cruise fault.
-- Set or Resume pressed while still on the brake is ignored by the car's rules; press it again after letting go.
-- Holding Set down straight after braking is treated as one press.
+- **You think it is off and it is still steering.** This is the real risk, and the most misunderstood mode in other forks. To drive by hand after braking,
+  press Cancel.
+- You brake moderately to avoid something, let go, and the steering comes back while you are still recovering. Your hand is stronger.
+- Set or Resume pressed while rolling with the foot on the brake does nothing. Press it again after letting go.
 
 The car's own emergency braking is unaffected either way: panda still blocks every braking command of that kind from WhiskersPilot.
 
-The code is on the branch `whiskerspilot-panda-options` of `adventure-gpt/opendbc` and `adventure-gpt/openpilot`, tested off the car (runs 51617344702 and
-51620357464). Nobody touched the brake in its simulated drives, so they never reached the new state.
+**New since the version of 2026-12-24** (branch `whiskerspilot-panda-options`): differences between panda and WhiskersPilot no longer add up over a drive, which
+after a dozen brakings would have ended in "Take Control"; Set at a stop with the foot on the brake works again; the main button and hard braking switch
+WhiskersPilot off, too; it says so if panda stops the steering; the car is told that the cruise is off; and the sounds.
 
-Before it is turned on for the first time: an empty road, brake lightly, let go, and confirm the outline and the "Steering Only" message. Then
-Cancel: steering must stop.
+**First time:** an empty road. Brake lightly, let go, see "Steering Only" and feel that it steers. Set: the speed is back. Brake again, let go, then Cancel:
+steering must stop. Not driven in a car yet.
 
 ## 3. More steering power below 40 mph
 
