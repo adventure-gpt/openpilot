@@ -250,7 +250,7 @@ LEAD_STOP_HARDEST = 2.4  # m/s^2, more is for the planner
 # braking evenly to a stop from the first moment on held back too much: 4.6 s behind a car that slowed down it already braked with 0.7 to 1.1, and at 20 mph
 # it was still 33 to 43 m back ("a little too cautious", drive 0000001a). So, as at a stop sign: later, and with this much in the end
 LEAD_FIRM = 1.5          # m/s^2
-LEAD_LATER = 0.6         # share of what is missing to that that it asks for less
+LEAD_LATER = 0.0         # share of what is missing to that that it asks for less
 # m/s, share: the end stays as it is, and so do fast roads. When we close in fast the camera takes the car ahead for faster than it is, by 6 to 10 m/s in
 # recorded drives and more for a standing one in the simulator, so little seems to be needed: from 55 mph all of 30 approaches lost speed later, and 8 of 9
 # hits were harder
