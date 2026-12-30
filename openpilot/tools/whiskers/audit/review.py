@@ -86,6 +86,7 @@ def name_of(path):
 
 
 def known():
+  """Drives that are here in full. One that is still arriving would get its review from a few minutes, and never another"""
   names, now = set(), datetime.datetime.now().timestamp()
   for root in DRIVES:
     paths = glob.glob(f"{root}/*--*--*/rlog.zst") + glob.glob(f"{root}/*--*/files/*/rlog.zst")
@@ -93,19 +94,21 @@ def known():
     for path in paths:
       newest[name_of(path)] = max(newest.get(name_of(path), 0.0), os.path.getmtime(path))
     names |= {name for name, at in newest.items() if now - at > FINISHED}
-  return sorted(names)
+  return sorted(names - short_only().keys())
+
+
+def short_logs():
+  """{drive: its short logs, in the order of the minutes}"""
+  short = {}
+  for root in DRIVES:
+    for path in glob.glob(f"{root}/*--*--*/qlog.zst") + glob.glob(f"{root}/*--*/files/*/qlog.zst"):
+      short.setdefault(name_of(path), {}).setdefault(int(os.path.basename(os.path.dirname(path)).rsplit("--", 1)[-1]), path)
+  return {name: [path for _, path in sorted(paths.items())] for name, paths in sorted(short.items())}
 
 
 def short_only():
-  """{drive: its short logs} of those without a full one: nothing here can judge them, but nobody should have to notice that by themselves"""
-  full, short = set(), {}
-  for root in DRIVES:
-    for path in glob.glob(f"{root}/*--*--*/?log.zst") + glob.glob(f"{root}/*--*/files/*/?log.zst"):
-      if path.endswith("rlog.zst"):
-        full.add(name_of(path))
-      else:
-        short.setdefault(name_of(path), []).append(path)
-  return {name: sorted(paths) for name, paths in sorted(short.items()) if name not in full}
+  """Those without the full logs, or with only a part of them. The last minute may be missing"""
+  return {name: paths for name, paths in short_logs().items() if not (full := len(minutes(name))) or full < len(paths) - 1}
 
 
 def glance(paths):
@@ -120,7 +123,7 @@ def glance(paths):
       else:
         engaged.append(m.selfdriveState.enabled)
   what = "parked all the time" if max(speeds) < 1.0 else f"up to {max(speeds) * 2.237:.0f} mph, engaged {100 * sum(engaged) / len(engaged):.0f}%"
-  return f"{len(paths)} min, {what}{silent.of_short(paths)}. Only the short logs are here, so it has NO review"
+  return f"{len(paths)} min, {what}{silent.of_short(paths)}. Not all full logs are here. What the short ones tell: audit/short.py"
 
 
 def workers():

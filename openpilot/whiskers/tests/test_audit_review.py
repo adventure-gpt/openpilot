@@ -9,7 +9,7 @@ from unittest import mock
 
 import numpy as np
 
-from openpilot.tools.whiskers.audit import faults, hands, review, silent
+from openpilot.tools.whiskers.audit import faults, hands, review, short, silent
 from openpilot.tools.whiskers.audit.drive import Drive
 from openpilot.tools.whiskers.audit.full import C_NAMES, R_NAMES
 
@@ -230,6 +230,36 @@ class TestReview(unittest.TestCase):
     with mock.patch.object(review, "DRIVES", [str(self.tmp / "near"), str(self.tmp / "far")]):
       short = review.short_only()
     self.assertEqual({name: len(paths) for name, paths in short.items()}, {"0000000c--2222222222": 2, "0000000d--1111111111": 1}, "0e has a full one")
+
+  def test_a_drive_that_is_still_arriving_waits(self):
+    for minute in range(5):
+      (folder := self.tmp / f"0000001a--1111111111/files/{minute}").mkdir(parents=True)
+      (folder / "qlog.zst").touch()
+      if minute != 1:
+        (folder / "rlog.zst").touch()
+        os.utime(folder / "rlog.zst", (0, 0))
+    with mock.patch.object(review, "DRIVES", [str(self.tmp)]):
+      self.assertEqual(review.known(), ["0000001a--1111111111"], "one minute may be missing")
+      for minute in (2, 3, 4):
+        (self.tmp / f"0000001a--1111111111/files/{minute}/rlog.zst").unlink()
+      self.assertEqual((review.known(), list(review.short_only())), ([], ["0000001a--1111111111"]))
+
+  def test_the_story_of_the_short_logs(self):
+    t = np.arange(0.0, 120.0, 0.1)
+    v = np.interp(t, [0, 10, 50, 60, 80, 90, 120], [0, 20, 20, 0, 0, 27, 27])
+    a = np.gradient(v, t)
+    on = ((t > 5) & (t < 110)).astype(float)
+    foot = ((t > 80) & (t < 81)).astype(float)
+    ahead, brake = np.where((t > 48) & (t < 62), 90.0, np.nan), ((t > 109.9) & (t < 112)).astype(float)
+    d = {"car": np.stack([t, v, a, on, foot, brake, 0 * t, ahead, 0 * t], 1), "alerts": [(70.0, "Something")], "lost": [], "slowed": {},
+         "places": {(1, "stopSign"): [(50.0, 60.0, 5.0, False), (59.0, 1.0, 6.0, False)]},
+         "model": np.array([(s, 34.0, 0.5 * (40 < s < 41), 0) for s in t[::5]])}
+    text = "\n".join(short.story(d))
+    for part in ("ended while driving: 1:49.9 at 60 mph (brake)", "1 times to start, 0 while driving",
+                 "braked with more than 3 s to the car ahead: 0:49.9 for 8 s",
+                 "NOT ON THE MAP, the car went down to 0 mph, engaged", "lost pictures at: 0:40.5", '1:10.0 "Something"'):
+      self.assertIn(part, text)
+    self.assertIn("parked all the time", short.story(d | {"car": d["car"] * ([1.0, 0.0] + [1.0] * 7)})[0])
 
   def test_what_a_drive_lacked(self):
     """0000001a had no GPS for 45 minutes, and the reviews of the two starts before it, 00000018 and 00000019, had said nothing of it"""
