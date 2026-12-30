@@ -159,6 +159,14 @@ class TestSearch(OpenpilotTestCase):
     self.assertEqual([p.state for p in places], ['nh', 'me'])
     self.assertEqual((len(services.asked), places[0].note), (1, ''))
 
+  def test_a_business_with_its_address_is_what_was_asked_for(self):
+    query = "Hardware Store, 9 Cherry Rd, Dover, NH"
+    store = mapbox(43.2, -70.9, 'poi', 'Hardware Store', '9', 'Cherry Rd', 'Dover', 'NH')
+    services = Services({f"{query.removesuffix(', NH')}, New Hampshire": {'mapbox': {'features': [store]}}})
+    Params().put("MapboxToken", "pk.test", block=True)
+    places = self.search(query, services)
+    self.assertEqual((places[0].name, places[0].note, len(services.asked)), ("Hardware Store", '', 1))
+
   def test_a_name_alone_is_left_to_the_first_service(self):
     found = {'features': [photon(1, 2, name='Cafe One'), photon(3, 4, name='The Bean')]}
     services = Services({"coffee": {'photon': found}})
