@@ -16,7 +16,7 @@ import requests
 import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.selfdrive.navigation import destinations, geocode, tile_sources
+from openpilot.selfdrive.navigation import destinations, geocode, navd, tile_sources
 from openpilot.selfdrive.navigation.helpers import FIX_AGE, MAX_ADVANCE_SECONDS
 from openpilot.selfdrive.navigation.mapsd import MAX_ROUTE_DISTANCE, MapsD
 from openpilot.selfdrive.navigation.navd import RouteEngine, set_banner
