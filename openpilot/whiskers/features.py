@@ -278,7 +278,7 @@ FEATURES: tuple[Feature, ...] = (
     "car slows down for one that isn't there, press the gas: it learns that too. The places stay on this device."),
     default=True, next_drive=True, untried=False),
   Feature("WhiskersSpokenDirections", Place.NAVIGATION, tr_noop("Spoken Directions"), tr_noop(
-    "Says the next turn out loud. An alert always goes first."), default=True, untried=False),
+    "Says the next turn out loud. An alert always goes first."), untried=False),
   Feature("WhiskersPhoneShare", Place.NAVIGATION, tr_noop("Places Shared from Your Phone"), tr_noop(
     "Accepts a place that you share from Google Maps, Apple Maps or another app. The link is opened on this device to find out where it leads."),
     default=True),

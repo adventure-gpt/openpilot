@@ -164,6 +164,7 @@ class TestProcess(OpenpilotTestCase):
     super().setUp()
     self.params = Params()
     self.params.put_bool("NavigationEnabled", True, block=True)
+    self.params.put_bool("WhiskersSpokenDirections", True, block=True)
     destinations.set_destination(self.params, destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego"))
     self.sm = messaging.SubMaster(SERVICES)
     self.voiced = Voiced(self.sm, self.params)
@@ -192,7 +193,14 @@ class TestProcess(OpenpilotTestCase):
     self.sm.update_msgs(now, [m.as_reader() for m in messages])
     return self.voiced.update(now)
 
-  def test_default_on(self):
+  def test_off_by_default(self):
+    self.params.remove("WhiskersSpokenDirections")
+    self.voiced = Voiced(self.sm, self.params)
+    now = time.monotonic()
+    assert self.feed(now, 140) is None and self.feed(now + 5, 40) is None
+    assert self.command(now + 10, "bookmarked")[1] == ["heard", "bookmarked"], "voice commands are still answered"
+
+  def test_says_the_turn(self):
     assert self.feed(time.monotonic(), 140) == (1, ["in_500_feet", "turn_left"])
 
   def test_setting_off_and_on(self):
