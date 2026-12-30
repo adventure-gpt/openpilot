@@ -42,7 +42,7 @@ class RealRadar:
 
   def _point(self, key: object, ahead: float, right: float, v: float, dt: float) -> tuple[int, float, float, float]:
     e = self.rng.normal(size=3)
-    return self._number(key, dt), round(ahead + 0.05 * e[0], 1), float(right + 0.12 * e[1]), float(v + 0.05 * e[2])
+    return self._number(key, dt), round(float(ahead + 0.05 * e[0]), 1), float(right + 0.12 * e[1]), float(v + 0.05 * e[2])
 
   def points(self, cars: list[tuple[int, float, float, float]], s: float, v_ego: float, far: float, dt: float) -> list[tuple[int, float, float, float]]:
     """cars: number, m ahead of the bumper, m to the right, relative speed, for the exact radar"""

@@ -115,6 +115,7 @@ class TestLanguage(unittest.TestCase):
       cars = [(1, 30.0, 0.0, 0.0)] + ([(2, 1000.0 - s, 0.0, -25.0)] if s < 1000 else [])
       points = radar.points(cars, s, 25.0, 150.0, 0.05)
       self.assertEqual(len({p[0] for p in points}), len(points))
+      self.assertTrue(all(type(x) in (int, float) for p in points for x in p))  # a message takes no numbers of numpy's
       moving = [p for p in points if p[3] > -5]
       self.assertEqual(len(moving), 1)
       self.assertAlmostEqual(moving[0][1], 30.0, delta=0.4)
