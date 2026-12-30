@@ -30,6 +30,21 @@ SLIP = 1.0       # m/s by which the distance may be corrected upward
 OTHER_CAR = 8.0  # m that the distance grows in one frame, or a quarter of it: that is another car
 LONGEST = 8.0    # s
 
+# On a fast road the camera takes a car that stands or crawls far ahead for a moving one, by up to 10 m/s on recorded drives, while the distance it gives
+# falls as it should. The distance alone is no witness: on 92 recorded minutes over 34 mph it fell like that 43 times, 40 of them behind cars that drove
+# on, and then the camera saw them as fast as ours. With these limits it is left with four, each time behind traffic that was 13 to 27 mph slower than we
+SHRINK_FRAMES = 14       # 0.7 s
+SHRINK_CONFIRM = 3       # frames
+SHRINK_ABOVE = 17.0      # m/s of our own, 38 mph
+SHRINK_FAR = 25.0        # m, closer than that the camera knows
+SHRINK_PROB = 0.5
+SHRINK_SEEN = 0.85       # the camera has to see it slower than this share of our speed...
+SHRINK_SHARE = 0.6       # ...and by the distance it is slower than this one...
+SHRINK_LESS = 4.0        # m/s, ...and so much slower than the camera says
+SHRINK_SPREAD = 1.5      # m around the line: a distance that jumps says nothing
+SHRINK_DOUBT = 3.0       # m/s that it is taken for faster than by the distance
+SHRINK_FADES = 6.0       # m/s^2
+
 
 class LeadBraking:
   def __init__(self, dt: float):
@@ -90,6 +105,39 @@ class Followed:
     if not self.on:
       return NOTHING
     return Seen(braking, max(lead.vLead - self.speed, 0.0), max(lead.dRel - self.gap, 0.0), True)
+
+
+class Shrinking:
+  """How much slower a far car is than the camera says, by its distance"""
+  def __init__(self, dt: float):
+    self.dt = dt
+    self.places: deque[float] = deque(maxlen=SHRINK_FRAMES)
+    self.driven = self.slower = 0.0
+    self.frames = 0
+    steps = np.arange(SHRINK_FRAMES) - (SHRINK_FRAMES - 1) / 2
+    self.steps = steps * dt
+    self.weights = steps / (steps @ steps) / dt
+
+  def update(self, lead, v_ego: float) -> float:
+    """m/s. Not for a car that a sensor measures"""
+    self.driven += v_ego * self.dt
+    if not lead.present or lead.radar or lead.modelProb < SHRINK_PROB or not np.isfinite(lead.dRel + lead.vLead):
+      self.places.clear()
+      self.frames, self.slower = 0, 0.0
+      return 0.0
+    self.places.append(self.driven + lead.dRel)
+    says = 0.0
+    if len(self.places) == SHRINK_FRAMES and v_ego > SHRINK_ABOVE and lead.dRel > SHRINK_FAR and lead.vLead < SHRINK_SEEN * v_ego:
+      places = np.array(self.places) - self.places[0]
+      speed = float(self.weights @ places)
+      spread = float(np.std(places - speed * self.steps))
+      if speed < SHRINK_SHARE * v_ego and lead.vLead - speed > SHRINK_LESS and spread < SHRINK_SPREAD:
+        says = lead.vLead - max(speed, 0.0) - SHRINK_DOUBT
+    self.frames = self.frames + 1 if says > 0.0 else 0
+    self.slower = max(says if self.frames >= SHRINK_CONFIRM else 0.0, self.slower - SHRINK_FADES * self.dt, 0.0)
+    return self.slower
+
+
 NOBODY = SimpleNamespace(present=False, modelProb=0.0, dRel=0.0, vLead=0.0)
 
 
@@ -99,8 +147,13 @@ class SourcesBraking:
   def __init__(self, dt: float):
     self.lead, self.seen = LeadBraking(dt), LeadBraking(dt)
     self.followed = Followed(dt)
+    self.shrinking = Shrinking(dt)
 
   def update(self, lead, model, v_ego: float) -> Seen:
+    said = self._by_speed(lead, model, v_ego)
+    return said._replace(slower=max(said.slower, min(self.shrinking.update(lead, v_ego), max(lead.vLead, 0.0))))
+
+  def _by_speed(self, lead, model, v_ego: float) -> Seen:
     braking, seen = self.lead.update(lead, v_ego), NOBODY
     if lead.present and len(model.leadsV3) and len(model.leadsV3[0].x):
       view = model.leadsV3[0]

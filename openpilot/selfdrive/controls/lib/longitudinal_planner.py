@@ -22,6 +22,7 @@ from openpilot.whiskers.hard_brake import HardBrake, braking_limit
 from openpilot.whiskers.lead_braking import NOTHING
 from openpilot.whiskers.second_witness import witnessed
 from openpilot.whiskers.slowdowns import Slowdowns
+from openpilot.whiskers.start_behind import StartBehind
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -53,6 +54,7 @@ class LongitudinalPlanner:
     self.hard_brake = HardBrake(CP, braking_limit(CP), dt)  # WhiskersPilot
     self.slowdowns = Slowdowns(CP, dt)  # WhiskersPilot
     self.approach = PlannerApproach(CP, dt)  # WhiskersPilot
+    self.start_behind = StartBehind(dt)  # WhiskersPilot
     params = Params()  # WhiskersPilot: all are read once, when the drive starts
     self.modes = driving_mode.Modes.create(CP, params)
     self.long_follow = features.on(params, "WhiskersLongFollow")
@@ -95,6 +97,7 @@ class LongitudinalPlanner:
       self.hard_brake.reset()
       self.slowdowns.reset()
       self.approach.reset(sm)
+      self.start_behind.reset()
 
     # Prevent divergence, smooth in current v_ego
     self.v_desired_filter.x = max(0.0, self.v_desired_filter.update(v_ego))
@@ -156,6 +159,11 @@ class LongitudinalPlanner:
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
+
+    # WhiskersPilot: with the car ahead, when it drives off. Before everything that slows down
+    if self.modes is not None and not reset_state:
+      self.output_a_target = self.start_behind.update(v_ego, sm['radarState'].leadOne, sm['modelV2'].action.desiredAcceleration, self.output_should_stop,
+                                                      float(self.output_a_target), float(self.a_cruise), self.modes.pulling_off(personality).behind)
 
     # WhiskersPilot: reasons to go slower, each with its own setting. Without any the plan stays as it is
     if self.slowdowns.sources and not reset_state:
