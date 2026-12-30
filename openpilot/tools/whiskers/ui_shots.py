@@ -213,6 +213,13 @@ def check_brake_test(params: Params, developer, shot) -> None:
   shot_below("settings_brake_test")
   developer._on_brake_test(False)
   assert not params.get_bool("WhiskersBrakeTest")
+  for confirmed in (False, True):
+    developer._on_lot_test(True)
+    answer(confirmed)
+    assert params.get_bool("WhiskersSteeringLotTest") == confirmed
+  shot_below("settings_lot_test")
+  others["LongitudinalManeuverMode"](False)
+  assert not params.get_bool("WhiskersSteeringLotTest")
   params.put("WhiskersBrakeTestResult", {"asked": "?"}, block=True)  # a damaged result is left out
   assert usable() and "Last test" not in toggle.description
   toggle._set_description_visible(False)

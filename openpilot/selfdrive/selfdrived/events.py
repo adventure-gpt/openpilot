@@ -8,6 +8,7 @@ from collections.abc import Callable
 from openpilot.cereal import log
 from opendbc.car.structs import car
 import openpilot.cereal.messaging as messaging
+from openpilot.whiskers import steering_lot_test
 from openpilot.whiskers.brake_test_text import brake_test_text
 from openpilot.whiskers.policy import FORK_NAME, driver_monitoring_enabled
 from openpilot.common.constants import CV
@@ -381,10 +382,19 @@ def wrong_car_mode_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubM
 
 
 def joystick_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  if steering_lot_test.running(CP):
+    return steering_lot_alert(CP, CS, sm, metric, soft_disable_time, personality)
   gb = sm['carControl'].actuators.accel / 4.
   steer = sm['carControl'].actuators.torque
   vals = f"Gas: {round(gb * 100.)}%, Steer: {round(steer * 100.)}%"
   return NormalPermanentAlert("Joystick Mode", vals)
+
+
+def steering_lot_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  """WhiskersPilot: the step of the steering test on an empty lot, or that joystick mode is on"""
+  if not steering_lot_test.running(CP):
+    return NormalPermanentAlert("Joystick Mode")
+  return NormalPermanentAlert(sm['alertDebug'].alertText1 or "Lot Test", sm['alertDebug'].alertText2)
 
 
 def longitudinal_maneuver_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
@@ -439,7 +449,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   EventName.joystickDebug: {
     ET.WARNING: joystick_alert,
-    ET.PERMANENT: NormalPermanentAlert("Joystick Mode"),
+    ET.PERMANENT: steering_lot_alert,
   },
 
   EventName.longitudinalManeuver: {

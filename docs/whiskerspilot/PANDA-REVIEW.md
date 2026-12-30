@@ -89,3 +89,7 @@ A hand against the steering takes strength away from the 3X: in 18% of the time 
 - Each has a switch of its own and its own bit in panda, off by default. Without it panda does what it did.
 - All of opendbc's safety tests, with full coverage, and the deliberate-bug test before anything is installed.
 - What insurance or your state says about such changes to your own car I haven't looked into.
+
+## Added 2026-12-30: the lot test
+
+The operator said yes to the steps 409 to 512. They are built in a separate test version, branch `whiskerspilot-steering-lot-test`, with the procedure in `STEERING-LOT-TEST.md` there.

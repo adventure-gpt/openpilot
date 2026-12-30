@@ -5,7 +5,7 @@ they can't disagree. Requests stay in the units that the learned steering values
 """
 from __future__ import annotations
 
-from opendbc.car.hyundai.values import CarControllerParams, HyundaiFlags, allow_low_speed_torque, allow_low_speed_torque_rate, steer_max
+from opendbc.car.hyundai.values import CarControllerParams, HyundaiFlags, allow_low_speed_torque, allow_low_speed_torque_rate, steer_max, steering_lot_test
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features
 
@@ -28,7 +28,8 @@ class TorqueLimit:
   def __init__(self, CP):
     self.CP = CP
     self.usual = CarControllerParams(CP).STEER_MAX if CP.brand == "hyundai" and not CP.flags & HyundaiFlags.CANFD else 0
-    self.raised = bool(self.usual) and steer_max(CP, self.usual, 0.0) > self.usual
+    # not in the lot test: only that test may ask for its steps, never the driving model
+    self.raised = bool(self.usual) and not steering_lot_test(CP) and steer_max(CP, self.usual, 0.0) > self.usual
 
   def at(self, v_ego: float) -> float:
     return steer_max(self.CP, self.usual, v_ego) / self.usual if self.raised else 1.0

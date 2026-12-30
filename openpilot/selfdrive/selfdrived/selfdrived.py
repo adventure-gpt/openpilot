@@ -25,7 +25,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroa
 
 from openpilot.common.version import get_build_metadata
 from openpilot.whiskers.hard_brake import braking_limit
-from openpilot.whiskers import notices
+from openpilot.whiskers import notices, steering_lot_test
 from openpilot.whiskers.runs_wide import RunsWide
 from openpilot.whiskers.attention import Attention
 from openpilot.whiskers.lane_change_prompt import LaneChangePrompt
@@ -205,7 +205,7 @@ class SelfdriveD:
     if self.sm.recv_frame['lateralManeuverPlan'] > 0:
       self.events.add(EventName.lateralManeuver)
       self.startup_event = None
-    elif self.sm.recv_frame['alertDebug'] > 0:
+    elif self.sm.recv_frame['alertDebug'] > 0 and not steering_lot_test.running(self.CP):
       self.events.add(EventName.longitudinalManeuver)
       self.startup_event = None
 

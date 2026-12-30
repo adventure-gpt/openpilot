@@ -278,6 +278,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // *** what belongs to them ***
     {"WhiskersBrakeTest", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},  // the one-stop brake test, for one drive
     {"WhiskersBrakeTestResult", {PERSISTENT, JSON}},  // of the last one; see whiskers/brake_test.py
+    {"WhiskersSteeringLotTest", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},  // steps up to 512, one session on an empty lot
+    {"WhiskersSteeringLotTestResult", {PERSISTENT, JSON}},  // of the last one; see whiskers/steering_lot_test.py
     {"WhiskersBlindTestState", {PERSISTENT, JSON}},  // which of the two is on now, and the marks so far
     {"WhiskersCalendarNext", {CLEAR_ON_MANAGER_START | DONT_LOG, JSON}},  // the next appointment with a place
     {"WhiskersCalendarUrl", {PERSISTENT | DONT_LOG, STRING}},  // a private calendar address

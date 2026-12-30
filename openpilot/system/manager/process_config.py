@@ -7,6 +7,7 @@ from openpilot.common.params import Params
 from openpilot.common.hardware import PC, COMMA_HARDWARE
 from openpilot.system.manager.process import PythonProcess, NativeProcess, DaemonProcess
 from openpilot.whiskers import processes as whiskers
+from openpilot.whiskers.steering_lot_test import running as lot_test_running
 from openpilot.whiskers.policy import COMMA_DRIVES, COMMA_REMOTE, comma_allowed, driver_monitoring_enabled, shadow_dm_enabled
 
 WEBCAM = os.getenv("USE_WEBCAM") is not None
@@ -38,10 +39,13 @@ def ublox(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and use_ublox
 
 def joystick(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return started and params.get_bool("JoystickDebugMode")
+  return started and (params.get_bool("JoystickDebugMode") or lot_test_running(CP))
+
+def gamepad(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return joystick(started, params, CP) and not lot_test_running(CP)  # WhiskersPilot: the lot test asks for the torque itself
 
 def not_joystick(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return started and not params.get_bool("JoystickDebugMode")
+  return started and not joystick(started, params, CP)
 
 def long_maneuver(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("LongitudinalManeuverMode")
@@ -151,7 +155,7 @@ procs = [
 
   # debug procs
   PythonProcess("webrtcd", "openpilot.system.webrtc.webrtcd", or_(livestream, notcar)),
-  PythonProcess("joystick", "openpilot.tools.joystick.joystick_control", and_(joystick, iscar)),
+  PythonProcess("joystick", "openpilot.tools.joystick.joystick_control", and_(gamepad, iscar)),
 ]
 
 managed_processes = {p.name: p for p in procs}

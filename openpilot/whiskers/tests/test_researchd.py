@@ -91,7 +91,8 @@ class TestMode(ResearcherTest):
                 "WhiskersAutoLaneChange": {"autoLaneChange"}, "WhiskersRouteLaneChange": {"routeLaneChange"}, "WhiskersTurnSignals": {"turnSignals"},
                 "NavigationEnabled": {"navigation"}, "OpenpilotEnabledToggle": {"openpilotEnabled"},
                 "WhiskersRadarOnCameraSide": {"radarOnCameraSide"}, "RecordFront": {"recordCabin"}, "RecordAudio": {"recordAudio"},
-                "LongitudinalManeuverMode": {"maneuver"}, "JoystickDebugMode": {"maneuver"}, "WhiskersBrakeTest": {"maneuver"}}
+                "LongitudinalManeuverMode": {"maneuver"}, "JoystickDebugMode": {"maneuver"}, "WhiskersBrakeTest": {"maneuver"},
+                "WhiskersSteeringLotTest": {"maneuver"}}
 
     def mode() -> dict:
       msg = messaging.new_message("whiskersDriveMode")

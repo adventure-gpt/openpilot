@@ -89,7 +89,8 @@ class SimpleWorld(World):
   def __init__(self, status_q, road: Road, speed: float, lead: list[tuple[float, float]] | None, lead_gap: float, seconds: float,
                trace: str | None = None, signals: list[tuple[float, float, str]] | None = None, route: dict | None = None,
                reveal: float | None = None, sonata: bool = False, gas: tuple[float, float] | None = None, map_info: dict | None = None,
-               lane: float = LANE, lines: bool = True, place: float = 0.0, clutter: list[tuple[float, float, float]] | None = None):
+               lane: float = LANE, lines: bool = True, place: float = 0.0, clutter: list[tuple[float, float, float]] | None = None,
+               open_lot: bool = False, steering_fault_above: float = math.inf):
     """lead: (seconds after engaging, speed) breakpoints for the car ahead, or None. signals: when the driver holds the turn
     signal, (from, to, side) in seconds after engaging. route: the next maneuver as navd would describe it, with a driver who
     signals when asked to. reveal: the car ahead can't be seen until it is this close, as when traffic in between changes lanes.
@@ -97,9 +98,11 @@ class SimpleWorld(World):
     map_info: what mapinfod would say: {"stop": m after engaging, to a stop sign} and, with "curves", the road's own curves,
     "reach": m of road ahead that the map answers for. Without it the car takes it that there is no map.
     clutter: standing things that only the radar reports: (m after engaging, m to the left, from how far the radar has it). Nothing is there to hit.
-    lines: without them it is a country road of two lanes' width. place: m to the right of the lane's middle, where the car is until it is engaged."""
+    lines: without them it is a country road of two lanes' width. place: m to the right of the lane's middle, where the car is until it is engaged.
+    open_lot: there is no lane to leave. steering_fault_above: the torque request at which the Sonata's power steering reports a fault."""
     super().__init__(True)
     self.status_q, self.road, self.seconds, self.trace, self.lane = status_q, road, seconds, trace, lane
+    self.open_lot, self.steering_fault_above = open_lot, steering_fault_above
     self.car = None  # a SonataCar, when the bridge uses one
     self.reveal, self.gas = reveal, gas
     self.VM = VehicleModel(HyundaiInterface.get_non_essential_params(HYUNDAI.HYUNDAI_SONATA) if sonata else
@@ -201,7 +204,7 @@ class SimpleWorld(World):
     t = time.monotonic() - self.engaged_at
     self.history.append((t, self.v, self.offset, self.gap, self.a, self.steer, self._road_curvature(), self.yaw_rate / max(self.v, 0.1)))
     left_lane = self.offset > self.lane / 2 or self.offset < -self.lane / 2 - self.lane * self.may_change_lanes
-    reason = "collision" if self.gap <= 0 else "left_lane" if left_lane else "timeout" if t > self.seconds else None
+    reason = "collision" if self.gap <= 0 else "left_lane" if left_lane and not self.open_lot else "timeout" if t > self.seconds else None
     if reason is not None:
       self.done = True
       h = np.array(self.history)

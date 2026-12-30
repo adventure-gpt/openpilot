@@ -34,6 +34,12 @@ DESCRIPTIONS = {
     "holds it for three seconds, stops once, and waits for you. Gas, brake, any button or a hand steering ends it. It turns itself off as it " +
     "starts, or when you turn the car off. Never tried in a car."
   ),
+  'lot_test': tr_noop(
+    "Steps the steering strength up from 409 to 512 to find out how much the car takes. <b>Only for a dry, empty lot, never for driving:</b> WhiskersPilot " +
+    "sees nothing while this is on and steers in circles. With the car off, turn this on and start the car. Press Set at 5 to 8 mph, foot over the " +
+    "brake, hands loose. The turn signal picks the side. It ends at the first steering fault. It turns itself off when you turn the car off. " +
+    "Never tried in a car."
+  ),
 }
 
 
@@ -84,6 +90,14 @@ class DeveloperLayout(Widget):
       callback=self._on_brake_test,
     )
 
+    self._lot_test_toggle = toggle_item(
+      lambda: tr("Steering Strength Lot Test"),
+      description=lambda: tr(DESCRIPTIONS["lot_test"]),
+      initial_state=self._params.get_bool("WhiskersSteeringLotTest"),
+      callback=self._on_lot_test,
+      enabled=ui_state.is_offroad,
+    )
+
     self._lat_maneuver_toggle = toggle_item(
       lambda: tr("Lateral Maneuver Mode"),
       description="",
@@ -113,6 +127,7 @@ class DeveloperLayout(Widget):
       self._ssh_keys,
       self._joystick_toggle,
       self._brake_test_toggle,
+      self._lot_test_toggle,
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
       self._alpha_long_toggle,
@@ -135,7 +150,8 @@ class DeveloperLayout(Widget):
 
     # Hide non-release toggles on release builds
     # TODO: we can do an onroad cycle, but alpha long toggle requires a deinit function to re-enable radar and not fault
-    for item in (self._joystick_toggle, self._brake_test_toggle, self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle):
+    for item in (self._joystick_toggle, self._brake_test_toggle, self._lot_test_toggle, self._long_maneuver_toggle, self._lat_maneuver_toggle,
+                 self._alpha_long_toggle):
       item.set_visible(not self._is_release)
 
     # CP gating
@@ -167,6 +183,7 @@ class DeveloperLayout(Widget):
       ("SshEnabled", self._ssh_toggle),
       ("JoystickDebugMode", self._joystick_toggle),
       ("WhiskersBrakeTest", self._brake_test_toggle),
+      ("WhiskersSteeringLotTest", self._lot_test_toggle),
       ("LongitudinalManeuverMode", self._long_maneuver_toggle),
       ("LateralManeuverMode", self._lat_maneuver_toggle),
       ("AlphaLongitudinalEnabled", self._alpha_long_toggle),
@@ -212,6 +229,8 @@ class DeveloperLayout(Widget):
       if result != DialogResult.CONFIRM:
         self._brake_test_toggle.action_item.set_state(False)
         return
+      self._brake_test_off()  # and the lot test
+      self._brake_test_toggle.action_item.set_state(True)
       self._params.put_bool("WhiskersBrakeTest", True, block=True)
       for key, item in (("JoystickDebugMode", self._joystick_toggle), ("LongitudinalManeuverMode", self._long_maneuver_toggle),
                         ("LateralManeuverMode", self._lat_maneuver_toggle)):
@@ -224,9 +243,25 @@ class DeveloperLayout(Widget):
     else:
       self._params.put_bool("WhiskersBrakeTest", False, block=True)
 
+  def _on_lot_test(self, state: bool):
+    def turn_on(result: DialogResult):
+      if result != DialogResult.CONFIRM:
+        self._lot_test_toggle.action_item.set_state(False)
+        return
+      self._on_joystick_debug_mode(False)  # the others off, and this one with them
+      self._params.put_bool("WhiskersSteeringLotTest", True, block=True)
+      self._lot_test_toggle.action_item.set_state(True)
+
+    if state:
+      gui_app.push_widget(ConfirmDialog(f"<h1>{self._lot_test_toggle.title}</h1><br><p>{tr(DESCRIPTIONS['lot_test'])}</p>", tr("Turn On"), rich=True,
+                                        callback=turn_on))
+    else:
+      self._params.put_bool("WhiskersSteeringLotTest", False, block=True)
+
   def _brake_test_off(self):
-    self._params.put_bool("WhiskersBrakeTest", False, block=True)
-    self._brake_test_toggle.action_item.set_state(False)
+    for param, item in (("WhiskersBrakeTest", self._brake_test_toggle), ("WhiskersSteeringLotTest", self._lot_test_toggle)):
+      self._params.put_bool(param, False, block=True)
+      item.action_item.set_state(False)
 
   def _on_joystick_debug_mode(self, state: bool):
     self._brake_test_off()
