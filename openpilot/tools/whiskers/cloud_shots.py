@@ -33,6 +33,7 @@ from openpilot.tools.whiskers import fake_drives
 from openpilot.tools.whiskers.browser import COMPUTER, PHONE, READY, SIDEWAYS, SMALL, Page, chrome, find_browser, running, shoot
 from openpilot.tools.whiskers.cloud import account, desktop, server, store
 from openpilot.tools.whiskers.pipeline import archive_service
+from openpilot.tools.whiskers.pipeline import archive as archive_files
 from openpilot.tools.whiskers.pipeline.archive import MARKER
 from openpilot.whiskers.tests import cloud_media as made
 
@@ -832,7 +833,7 @@ class Archive(App):
 
   def walk(self, page: Page, web: PublicServer, data: store.Store, pc: archive_service.ArchiveServer, folder: Path) -> None:
     self.on_the_phone(page)
-    self.watch(page, data)
+    self.watch(page, data, folder / "disk")
 
   @staticmethod
   def no_notch(page: Page) -> None:
@@ -865,7 +866,7 @@ class Archive(App):
       self.shot(page, "archive_drive", f"/#/archive/{MARKED}", "Part of the recording is missing", width,
                 "document.querySelectorAll('details').forEach((d) => { d.open = true; })", "Smooth stops")
 
-  def watch(self, page: Page, data: store.Store) -> None:
+  def watch(self, page: Page, data: store.Store, disk: Path) -> None:
     page.show(f"{SITE}/#/archive/{MARKED}", PHONE, False)
     page.wait_for("Hard braking")
     self.until(page, ON_TOP, "the large Play button isn't on top of the picture", 5)
@@ -894,7 +895,11 @@ class Archive(App):
     page.run("[...document.querySelectorAll('.cameras .chip')].find((c) => c.innerText.trim() === 'Wide').click()")
     self.expect(page.wait_for("this browser can't play that"), "nothing says why a camera has no picture")
     self.shot(page, "archive_only_original", "", "Hard braking")
-    self.shot(page, "archive_status", "/#/status", "Archive on your PC")
+    self.shot(page, "archive_status", "/#/status", "Then the oldest full-size videos make room")
+    archive_files.write(disk / "room.json", {"full": "video", "deleted": {"files": 1234, "bytes": 1, "last": store.now()}})
+    self.shot(page, "archive_status_full", "/#/status", "1,234 went so far")
+    said = page.run("document.querySelector('.bar')?.textContent || ''")
+    self.expect(said.startswith("Archive on your PC: "), f"Status doesn't say at the top that the archive is full: {said}")
 
 
 class ArchiveAway(Archive):

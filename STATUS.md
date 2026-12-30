@@ -110,6 +110,9 @@ an archive for the 2 TB disk, checks on the Oracle server instead of GitHub Acti
 - Run on all ten recordings so far (139 minutes, 85 km). Three events compared with the video: a stop sign rolled through, and a line crossed in one and
   the same curve on two drives.
 - **Learning is proven only with copies**: no drive has come back yet. The five real trips, repeated with GPS noise, are all learned and kept apart.
+- **2026-12-29:** the scheduled update runs on the PC every 30 minutes; its first run by itself copied 47 files, none wrong. When the archive's disk is full, the oldest
+  full-size videos make room by themselves, 60 GB stay for logs, and WhiskersCloud's Status and the 3X's Health page say how it is
+  ([PIPELINE.md](docs/whiskerspilot/PIPELINE.md#when-it-gets-full)). Tested with 200 days on a small made-up disk and 125 on a real file system of 40 MB. Not installed yet, on the PC, the server or the 3X.
 - The archive copied and verified 14 files from the server into a test folder, and one small log from the 3X. 16.7 GB, most of the longest drive, is only
   on the 3X. The archive is on the 2 TB disk since 2026-12-28.
 - `pipeline ops`: one local, read-only page about all Claude and DeepSeek sessions. Reworked after the operator rejected the first one: ages come from the last message, a

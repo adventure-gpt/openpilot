@@ -16,7 +16,9 @@ phone or computer  ── HTTPS, signed in ──>  WhiskersCloud's server  ─�
   A file that was compared with its original says *checked*, and shows its SHA-256 under the mouse.
 - A name and a note belong to the drive wherever it is. They stay when the cloud's copy has gone.
 - Nothing can be kept or deleted here: the archive is only for reading.
-- **Status** says whether the PC is there, how much room its disk has, and what is still to come.
+- **Status** says whether the PC is there, how much room its disk has, and what is still to come. If the archive has a problem, that is at the top. The 3X's Health
+  page says the same under Copies, from the last time that the PC answered; the server asks it every hour.
+- When the disk is full, the oldest full-size videos make room by themselves: [PIPELINE.md](PIPELINE.md#when-it-gets-full).
 
 An original has to be looked through once before it can be played, a second or two for each minute. The PC does that by itself in the background, but not while a game
 runs. Who is faster sees "Your PC is getting this ready: 12 of 56", and then it plays.

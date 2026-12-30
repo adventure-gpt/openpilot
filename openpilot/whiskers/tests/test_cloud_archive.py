@@ -175,6 +175,28 @@ class TestServer(ArchiveTest):
     self.assertEqual((second["drive"], second["title"], second["cloud"], second["lacks"]), (ONLY_THERE, "", False, 0))
     self.assertTrue(self.json(f"/api/drives/{HERE}")[1]["archived"])
 
+  def test_how_the_archive_is_doing(self):
+    """In the PC's own words on the Status page, and for the 3X's Health page, also after the PC was turned off."""
+    device = {"Authorization": f"Bearer {'d' * 43}"}
+    self.assertEqual(json.loads(self.request("GET", "/api/device/index", headers=device)[1])["archive"], {})
+    before = self.json("/api/health")[1]["problems"]
+    self.assertFalse(any("Archive" in p for p in before))
+    for health, expected in (({"problem": False, "text": "71 of 2,000 GB free."}, []),
+                             ({"problem": True, "text": "It is full. " + "x" * 1000}, ["Archive on your PC: It is full. " + "x" * 388]),
+                             ({"problem": True, "text": ["<b>"]}, []), ("nonsense", []), (None, [])):  # fmt: skip
+      with mock.patch.dict(LIST, health=health):
+        self.assertEqual(self.json("/archive/api/drives")[0], 200)
+      self.connect(1)
+      self.server.desktop.drives()
+      said = self.json("/api/health")[1]
+      self.assertEqual([p for p in said["problems"] if p not in before], expected)
+      told = json.loads(self.request("GET", "/api/device/index", headers=device)[1])["archive"]
+      self.assertEqual(told, said["archive"])
+      self.assertEqual(sorted(told), ["at", "problem", "text"] if isinstance(health, dict) and isinstance(health["text"], str) else [])
+      self.connect(self.pc.server_address[1])
+    (self.root / "desktop.json").unlink()  # not set up anymore
+    self.assertEqual(self.json("/api/health")[1]["archive"], {})
+
   def test_while_the_pc_is_off_the_last_list_stays(self):
     self.assertTrue(self.json("/archive/api/drives")[1]["available"])
     self.connect(1)  # nobody listens there
@@ -432,6 +454,12 @@ class TestArchive(ArchiveTest):
     self.pc.shelf._known = (0.0, {})  # the helper may have asked already, and that counts for half a minute
     self.put(HERE, "Named in the cloud", m0__qcamera_ts=b"1", m1__qcamera_ts=b"1", m2__qcamera_ts=b"1", m0__rlog_zst=b"1")
     line = self.lines()[HERE]
+    self.assertRegex(self.json("/archive/api/drives")[1]["health"]["text"], r"^[\d,]+ of [\d,]+ GB free\. ")
+    archive.write(self.disk / "room.json", {"full": "video", "asked": store.now(), "deleted": {"files": 1200, "bytes": 5, "last": 1_798_000_000}})
+    health = self.json("/archive/api/drives")[1]["health"]
+    self.assertTrue(health["problem"])
+    self.assertIn("New full-size videos aren't saved. Logs still are. The oldest full-size videos make room: 1,200 went so far, the last on", health["text"])
+    self.assertIn(f"Archive on your PC: {health['text']}", self.json("/api/health")[1]["problems"])
     self.assertEqual({k: line[k] for k in ("title", "minutes", "originals", "marks", "meters", "engagedMeters", "driver", "cloud", "lacks", "copying")},
                      {"title": "Named in the cloud", "minutes": 2, "originals": 6, "marks": 1, "meters": 1000, "engagedMeters": 900, "driver": "robin",
                       "cloud": True, "lacks": 2, "copying": False})

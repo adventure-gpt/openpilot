@@ -486,7 +486,7 @@ class Handler(server.Handler):
     if path == "/api/drives":
       disk = shutil.disk_usage(shelf.drives)
       return self.json({"drives": shelf.lines(), "free": disk.free, "total": disk.total, "floor": archive.FLOOR, "preparing": self.app.helper.left,
-                        "version": self.app.version, "now": now()})  # fmt: skip
+                        "health": archive.health(shelf.drives, now() - self.app.started), "version": self.app.version, "now": now()})  # fmt: skip
     drive = check_drive(parts[2] if parts[0] == "api" else parts[1].removesuffix(".jpg").removesuffix(".mp4") if len(parts) == 2 else parts[1])
     if not shelf.about(drive)["files"]:
       raise Refused(404, "no such drive")
@@ -689,6 +689,32 @@ def serve() -> int:
 # *** Windows ***
 
 
+def put_program(where: Path = PROGRAM) -> Path:
+  """A copy of the program that no checkout can change: for this service, and for the scheduled `pipeline update`, which also needs what the logs are
+  read with on the server and the 3X. A service that runs sees the new VERSION, and starts anew."""
+  if hosts.REPO.resolve() == where.resolve():  # started from the copy itself
+    return where
+  tools = Path("openpilot") / "tools" / "whiskers"
+  wanted = [Path("openpilot/__init__.py"), Path("openpilot/tools/__init__.py"), tools / "__init__.py",
+            Path("openpilot/whiskers/__init__.py"), Path("openpilot/whiskers/road_memory.py"),
+            *(Path(folder) / name for name, folder in hosts.SCHEMA.items()),
+            *(p.relative_to(hosts.REPO) for folder in ("cloud", "pipeline") for p in sorted((hosts.REPO / tools / folder).glob("*.py")))]  # fmt: skip
+  digest = hashlib.sha256()
+  for rel in wanted:
+    content = (hosts.REPO / rel).read_bytes()
+    digest.update(content)
+    target = where / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.is_file() or target.read_bytes() != content:
+      target.with_suffix(".new").write_bytes(content)
+      os.replace(target.with_suffix(".new"), target)
+  for old in (where / tools).rglob("*.py"):
+    if old.relative_to(where) not in wanted:
+      old.unlink()
+  (where / "VERSION").write_text(f"{digest.hexdigest()[:12]}\n", encoding="utf-8")  # last
+  return where
+
+
 def install() -> int:
   """Its own copy of the program, and a task that keeps it running. Without an administrator's rights."""
   if sys.platform != "win32":
@@ -700,21 +726,6 @@ def install() -> int:
   config = settings()
   address = own_address()
   write_json(CONFIG, {**config, **({"address": address} if address else {}), "ffmpeg": shutil.which("ffmpeg") or config.get("ffmpeg", "")})
-  tools = Path("openpilot") / "tools" / "whiskers"
-  wanted = [Path("openpilot/__init__.py"), Path("openpilot/tools/__init__.py"), tools / "__init__.py",
-            *(p.relative_to(hosts.REPO) for folder in ("cloud", "pipeline") for p in sorted((hosts.REPO / tools / folder).glob("*.py")))]  # fmt: skip
-  digest = hashlib.sha256()
-  for rel in wanted:
-    content = (hosts.REPO / rel).read_bytes()
-    digest.update(content)
-    target = PROGRAM / rel
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if not target.is_file() or target.read_bytes() != content:
-      target.with_suffix(".new").write_bytes(content)
-      os.replace(target.with_suffix(".new"), target)
-  for old in (PROGRAM / tools).rglob("*.py"):
-    if old.relative_to(PROGRAM) not in wanted:
-      old.unlink()
   python = Path(sys.base_prefix)
   launcher = PROGRAM / "archive.pyw"
   launcher.write_text(
@@ -732,7 +743,7 @@ while True:
 """,
     encoding="utf-8",
   )
-  (PROGRAM / "VERSION").write_text(f"{digest.hexdigest()[:12]}\n", encoding="utf-8")  # last: a running one sees it, and starts anew
+  put_program()
   script = f"""$ErrorActionPreference = 'Stop'
 $a = New-ScheduledTaskAction -Execute '{python / "pythonw.exe"}' -Argument '"{launcher}"'
 $t = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
@@ -772,6 +783,7 @@ def status() -> int:
   drives, left = said["drives"], said["preparing"]
   print(f"it runs on {address}:{port}, version {said['version']}")
   print(f"{len(drives)} drives, {sum(d['size'] for d in drives) / 1e9:.1f} GB, {said['free'] / 1e9:.0f} of {said['total'] / 1e9:.0f} GB free")
+  print(said["health"]["text"])
   print(f"{sum(d['checked'] for d in drives)} of {sum(d['all'] for d in drives)} files compared with their original")
   print("looking through the videos waits until the game is over" if left is None else f"{left} videos still to be looked through")
   return 0
