@@ -61,6 +61,7 @@ class Cam:
   yaw: float
   pitch: float  # down is negative
   lens: Lens
+  roof_hides: bool = True  # False is the best case for a camera inside: no roof, pillars, seats or people in its way
 
 
 def pair(name: str, x: float, y: float, z: float, yaw: float, pitch: float, lens: Lens) -> list[Cam]:
@@ -118,13 +119,25 @@ CHEAP: dict[str, tuple[str, list[Cam]]] = {
          fitted(MIRROR_DOWN, USB_FISHEYE, -25) + USB_REAR),
 }
 
+# What comma's own devices see, for comparison: the outside cameras and the device's. The comma four's lenses are from common/transformations/camera.py
+FOUR_WIDE = Lens("four wide", 115.3, 83.6, 1344, 760)
+FOUR_NARROW = Lens("four road", 61.0, 36.8, 1344, 760)
+CABIN = Cam("3X cabin", 0.45, 0, 1.25, 180, 0, DEVICE_WIDE, roof_hides=False)
+COMMA: dict[str, tuple[str, list[Cam], list[Cam]]] = {
+  "A1": ("3X, road cameras", [], DEVICE),
+  "A2": ("3X with its cabin camera, best case", [CABIN], DEVICE),
+  "A3": ("3X, its wide camera moved to the rear glass", fitted(REAR_GLASS, DEVICE_WIDE, -3), DEVICE[1:]),
+  "D1": ("comma four instead of the 3X", [], [replace(DEVICE[0], lens=FOUR_WIDE), replace(DEVICE[1], lens=FOUR_NARROW)]),
+  "D2": ("3X and a comma four looking back", fitted(REAR_GLASS, FOUR_WIDE, -3) + fitted(REAR_GLASS, FOUR_NARROW, -3), DEVICE),
+}
 
-def hidden(origin: np.ndarray, points: np.ndarray) -> np.ndarray:
+
+def hidden(origin: np.ndarray, points: np.ndarray, body: np.ndarray = BODY) -> np.ndarray:
   """Whether the car's own body is between the camera and each point."""
   d = points - origin
   d = np.where(np.abs(d) < 1e-9, 1e-9, d)
   out = np.zeros(len(points), bool)
-  for x0, x1, half, z0, z1 in BODY:
+  for x0, x1, half, z0, z1 in body:
     a = (np.array([x0, -half, z0]) - origin) / d
     b = (np.array([x1, half, z1]) - origin) / d
     enter, leave = np.minimum(a, b).max(axis=1), np.maximum(a, b).min(axis=1)
@@ -150,7 +163,7 @@ def sees(cam: Cam, points: np.ndarray) -> np.ndarray:
     inside = (axis <= cam.lens.hfov / 2) & (np.abs(axis * np.sin(roll)) <= cam.lens.vfov / 2)
   else:
     inside = (np.abs(h) <= cam.lens.hfov / 2) & (np.abs(v) <= cam.lens.vfov / 2)
-  inside[inside] = ~hidden(np.array([cam.x, cam.y, cam.z]), points[inside])
+  inside[inside] = ~hidden(np.array([cam.x, cam.y, cam.z]), points[inside], BODY if cam.roof_hides else BODY[:-1])
   return inside
 
 
@@ -206,8 +219,8 @@ PLACES = {
 }
 
 
-def scores(outside: list[Cam]) -> dict[str, float]:
-  cams = outside + DEVICE
+def scores(outside: list[Cam], device: list[Cam] = DEVICE) -> dict[str, float]:
+  cams = outside + device
   return {
     "ring": share(cams, "ring"),
     "ring2": share(cams, "ring", 2),

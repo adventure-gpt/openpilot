@@ -123,6 +123,17 @@ class TestDocument(unittest.TestCase):
       wanted = f"| {key} | " + " | ".join([*(f"{s[k]:.0%}" for k in ("blind", "blind2", "near")), f"{s['behind_m']:.0f} m", f"{layout.total(s):.0f}"]) + " |"
       self.assertIn(wanted, self.text)
 
+  def test_comma_cameras(self):
+    """The comparison with comma's own cameras has the program's numbers, and the USB rows are the cheap way's."""
+    rows = {key: layout.scores(cams, device) for key, (_, cams, device) in layout.COMMA.items()}
+    rows |= {key: layout.scores(layout.CHEAP[cheap][1]) for key, cheap in (("B, one", "C1"), ("C, three", "C3"), ("C, five", "C4"))}
+    for key, s in rows.items():
+      row = re.search(rf"^\| \**{key}\** \|.*\|$", self.text, re.M)
+      assert row is not None, key
+      cells = [c.strip(" *") for c in row[0].strip("|").split("|")]
+      shares = [f"{s[k]:.0%}" for k in ("ring", "blind", "blind2", "near")]
+      self.assertEqual(cells[2:7] + cells[8:], [*shares, f"{s['behind_m']:.0f} m", f"{layout.total(s):.0f}"], key)
+
   def test_links(self):
     for page in ("CAMERAS.md", "CAMERAS-C1-TEST.md", "HARDWARE-METHOD.md", "cameras/BOARD.md"):
       for target in re.findall(r"\]\((?!http)([^)#]+)\)", (DOCS / page).read_text(encoding="utf-8")):

@@ -22,6 +22,7 @@ camera with a longer lens looking back from behind the rear glass. Later, two mo
 - **There is a cheap way, and it goes first: USB webcams on a small computer of their own in the car.** The first webcam is tested on a PC at home, about $57.
   With the computer $602, with three cameras $716, with five $1,131.
   See [The cheap way](#the-cheap-way). No hole, no wire outside, and it starts on the biggest doubt: whether a camera sees a fast car early enough at night.
+- **The 3X's own cameras are no substitute:** they score 6 of 100. They cover the front, not the next lane or behind. See [the comparison](#compared-with-the-3xs-own-cameras).
 - **The 3X can't take the cameras itself.** They need a computer and a disk of their own. The 3X gets results over Ethernet, not video.
 - **At first the cameras may only say "wait".** They can hold back a lane change that the car's own blind spot radar would allow, never the reverse.
 
@@ -202,7 +203,7 @@ Added 2026-12-30, after Bryan asked why the kits cost so much and said jank is f
 
 **On hold: nothing gets ordered until Bryan explicitly says so (2026-12-30). What follows is a plan on paper.**
 
-**Buy first: one $31 webcam from Walmart and a $16 cable, about $57 with a home-made mount, and test it on a PC at home. Then a Jetson Orin Nano Super as the car's
+**The first purchase would be one $31 webcam from Walmart and a $16 cable, about $57 with a home-made mount, tested on a PC at home. Then a Jetson Orin Nano Super as the car's
 camera computer.** Everything, five cameras included, comes to about $1,131. No laptop in the car (Bryan, 2026-12-30). The $589 kit is no longer the first purchase:
 it is only worth buying if the cheap camera fails at night and the reason is the camera. How to test: [CAMERAS-C1-TEST.md](CAMERAS-C1-TEST.md).
 
@@ -267,6 +268,55 @@ taken as the diagonal. If the webcam's 85 degrees are its width, a car behind is
 
 **What makes it dependable outdoors:** sealed cameras, locking plugs, a computer that starts and stops with the car, and a check that notices a dead, dirty or moved
 camera. C3 and C4 get part of the way. The first of these is what the $459 cameras are for, so they can replace the cheap ones one place at a time.
+
+### Compared with the 3X's own cameras
+
+Added 2026-12-30, after Bryan asked whether the cameras already in the 3X are an option.
+
+**The two road cameras already cover the front and the driving. They cannot see the next lane beside the car, or anything behind it.** The third, the cabin camera, faces
+backward and gets glimpses of both through the car's windows. It costs nothing to look at what it has recorded, so do that first. It doesn't replace a camera at the glass.
+
+| 3X camera | Faces | Picture | Job | Use it for something else? |
+|---|---|---|---|---|
+| Road | Forward | 1928 x 1208, about 40° wide | Driving model, screen, recording | No, driving needs it |
+| Wide road | Forward | The same, about 119° wide | Driving model, screen, recording | No. Turned around, the driving model loses its wide view, and it scores less than a webcam |
+| Cabin | Back, into the car | The same lens as the wide one | Recorded by default. With driver monitoring off, driving doesn't use it | **Yes, a little** |
+
+All three take 20 pictures a second. The road cameras' high dynamic range sensor beats what I expect of a webcam at night, but it points forward. The cabin camera has infrared
+light for the driver's face; it doesn't reach far outside and may reflect in the glass.
+
+**The cabin camera today:** the switch "Side Window on Your Turn Signal" (off by default) already shows its view of the side window. It is no blind spot check.
+Seats, heads, pillars and the roof are in the way, and at best a car behind is 25 pixels wide only up to 40 m. A lane change needs 100 m.
+
+| | Option | All around, 30 m | Next lane | By two | Road within 2 m | Behind | Cost | Score |
+|---|---|---|---|---|---|---|---|---|
+| A1 | 3X, road cameras only | 32% | 0% | 0% | 0% | 0 m | $0 | 6 |
+| A2 | 3X with its cabin camera, **best case** | 66% | 62% | 0% | 0% | 40 m | $0 | 29 |
+| A3 | 3X, its wide camera moved to the rear glass | 43% | 65% | 0% | 0% | 40 m | not an option | 25 |
+| **B, one** | **3X and one USB webcam behind the rear glass** | 53% | 48% | 0% | 0% | 115 m | $57 tested at home, $602 in the car | 34 |
+| C, three | 3X and three webcams behind glass | 83% | 87% | 27% | 21% | 115 m | $716 | 55 |
+| C, five | 3X and five USB cameras, four outside | 100% | 95% | 58% | 86% | 115 m | $1,131 | 78 |
+| D1 | comma four instead of the 3X | 31% | 0% | 0% | 0% | 0 m | $999, or $699 after trading in a comma device | 6 |
+| D2 | 3X and a comma four looking back from the rear glass | 63% | 64% | 36% | 0% | 82 m | $999 and a mount | 41 |
+
+Same program and weights as the tables above. "Next lane" is the lane beside and behind, from the front seats to 8 m behind the bumper.
+**A2's 29 is a ceiling, not an estimate:** it assumes no roof, no pillars, no seats and nobody in the car. How much is left of it only the recordings can show.
+
+| | Gained | Lost or missing |
+|---|---|---|
+| A, 3X only | Free, already installed, all pictures on one clock | Nothing dependable beside or behind |
+| B, one webcam | Sees a car coming from far behind, almost three times as far as the cabin camera at its best | Half of the next lane, everything right beside the car; needs a computer in the car |
+| C, more webcams | Most of the next lane with three; the road beside the car, nose and tail with five | Water, dirt and cable work with five; pictures not taken together |
+| D, comma four | A second one is a finished device with good cameras | As a replacement it looks the same three ways as the 3X, so it adds nothing here. As a second one it costs more than three webcams with their computer and scores less, and software to use it from the rear glass doesn't exist |
+
+**Recommendation:**
+
+1. **First, free:** watch the cabin camera's recordings of a few lane changes by day and at night, and count how often a car in the next lane can be seen. If it often can,
+   the side window view is worth improving as a picture for the driver.
+2. **Then B, when Bryan says to order.** It adds what the 3X lacks most: far behind.
+3. **C with three** if B passes in the car, and five only after that. **Not A3, D1 or D2.**
+
+Whatever the choice, the 3X's road cameras stay as they are, and none of these may hold back or allow a lane change.
 
 ### Other cheap cameras
 
@@ -365,6 +415,8 @@ Seen on 2026-12-30 (UTC). Shop prices change.
   and [mini PCs](https://minipc.sh/processors/intel-n150) from search results, not opened: look again before buying.
   USB limits: [OpenPnP](https://github.com/openpnp/openpnp/wiki/USB-Camera-Troubleshooting-FAQ), Nvidia's forum ([1](https://forums.developer.nvidia.com/t/jetson-orin-nx-8gb-multiple-usb-cameras/263444), [2](https://forums.developer.nvidia.com/t/running-multiple-usb-cam-on-nano-error-failed-to-allocate-required-memory/115830)), also from search results.
   Detector speed: [DigiKey](https://www.digikey.com/en/maker/tutorials/2025/yolo11-speed-boosted-by-7x-with-openvino-on-lattepanda-mu)
+- comma four: [price, trade-in and cameras](https://comma.ai/shop/comma-four). It gives no angles; those, and the 3X's, are from the focal lengths in
+  `openpilot/common/transformations/camera.py`, which itself doubts the wide one. Directions are from `openpilot/system/camerad/cameras/hw.h`.
 - Board quotes and assembly fees: see [BOARD.md](cameras/BOARD.md)
 
 For the next hardware project: [HARDWARE-METHOD.md](HARDWARE-METHOD.md).
