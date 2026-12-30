@@ -110,6 +110,9 @@ BARE_BEND = 40.0         # m of radius
 BARE_BEND_SOON = 15.0    # m, it begins at most this far behind the place
 BARE_BEND_EASY = 0.5     # m/s^2 on the way to it
 BARE_BEND_PLANNED = 0.5  # m/s, instead of STOP_PLANNED_BARE there when the car is slower than GIVE_UP_SPEED: rolling through a corner isn't stopping
+# After the car ahead has driven off, the slowest place of the plan is the car's own: it has just begun to roll. That was taken for a line, and in a jam the
+# car stood until the driver pressed the gas (simulated, 1 of 6 jams)
+PULLS_OFF = 1.0          # m, no stop begins this close while the car is being asked to go, except at a sign on the map
 GIVE_UP_SPEED = 3.0      # m/s, faster than this a stop is called off when the model wants to go...
 GIVE_UP_FRAMES = 10      # ...for this long, as when a light turns green
 GO_PLANNED = 5.0         # m/s, the slowest point of a plan that goes
@@ -650,6 +653,10 @@ class Approach:
     planned_speeds = np.maximum(w.speeds, 0.0)
     slowest = float(planned_speeds.min())
     where = float(w.x[int(planned_speeds.argmin())])
+    if w.leads and planned < -HARDEST:
+      # no stop at a line takes this much: the plan slows down for the car ahead. With 10 mph at the slowest that looked like a line, and behind highway
+      # traffic that had braked hard and rolled on the car came to a stop
+      self.marks.clear()
     marked = self._marked(w, slowest, where)
     near = [speed for distance, speed in w.leads if distance < max(where, 0.0) + LEAD_NEAR_STOP]  # that is the other car's stop, not ours
     settled = self.stop_at is not None and (self.by_sign or self.unmapped)
@@ -677,6 +684,7 @@ class Approach:
       low = STOP_PLANNED_MAP if "stopSign" in backed else LIGHT_PLANNED if "signal" in backed and not w.busy else \
             least if bare and not rolls else STOP_PLANNED
       stops = slowest < min(low, STOP_SLOWER * w.v) and (where < BACKED_WITHIN if backed else where < STOP_WITHIN and w.v < STOP_ENTRY)
+      stops = stops and not (self.stop_at is None and planned > 0.0 and where < PULLS_OFF and "stopSign" not in backed)
       self.stop_seen, self.roll_seen = (self.stop_seen + 1, self.roll_seen + rolls) if stops else (0, 0)
       # the model sees the line itself, the map only knows about where it is: near it, and if the model stands there, the model's place counts
       stands = self.stop_seen - self.roll_seen >= STOP_FRAMES

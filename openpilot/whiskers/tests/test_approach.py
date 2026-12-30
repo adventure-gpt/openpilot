@@ -985,6 +985,36 @@ class TestMovingUp(unittest.TestCase):
   def test_as_ever_at_a_light(self):
     assert min(a for _, a in self.off("trafficLight")) == 1.6
 
+  def test_pulling_off_behind_a_car_is_no_stop(self):
+    """In a jam the car ahead drove off, ours began to roll, and with the plan's slowest place being where it was it stood until the driver pressed the gas"""
+    def off(lines: tuple = ()) -> Car:
+      car, lead, speed = Car(0.0, ONLY["stop"]), 8.0, 0.0
+      car.rule.moved = True
+      while car.t < 15.0 and not car.rule.hold:
+        speed = min(speed + 1.0 * DT_MDL, 13.0) if car.t > 2.0 else 0.0
+        lead += speed * DT_MDL
+        speeds = np.minimum(0.4 * car.v + 1.2 * T, 13.0) if car.t > 3.5 else np.zeros(len(T))
+        x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+        car.step(known(car.v, x=x, speeds=speeds, lines=lines, leads=((lead - car.x, speed),), lead_accels=(0.0,)), 0.7 if car.t > 3.5 else -0.2)
+      return car
+    assert not (car := off()).rule.hold and car.x > 30.0, car.x
+    assert not (car := off((Line(3.0, "signal"),))).rule.hold and car.x > 30.0, "also at a light that has turned green"
+
+  def test_hard_braking_for_traffic_makes_no_line(self):
+    """65 mph behind a car that brakes to 10 mph with 5 m/s^2 and rolls on: the plan's slowest place stayed where it was, as at a sign on no map"""
+    def behind(planned: float) -> float | None:
+      rule, x, v = Approach(ONLY["stop"], DT_MDL), 0.0, 13.0
+      while x < 30.0:
+        left = 40.0 - x
+        speeds = np.where(T < 2 * left / (v + 2.5), v - (v ** 2 - 2.5 ** 2) / (2 * left) * T, 2.5 + 0.5 * T)
+        points = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+        rule.cap(known(v, x=points, speeds=np.maximum(speeds, 2.5), leads=((left - 1.0, 4.5),), lead_accels=(-4.0,)), planned)
+        x += v * DT_MDL
+        v = max(v - 3.0 * DT_MDL, 5.0)
+      return rule.stop_at
+    assert behind(-3.5) is None
+    assert behind(-1.5) is not None, "a sign on no map behind a car that goes on"
+
 
 class TestCoast(unittest.TestCase):
   def test_down_to_the_set_speed(self):
