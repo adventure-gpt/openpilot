@@ -59,6 +59,7 @@ SIGN_HEIGHTS = (0.5, 1.35)       # m, the real size that a stop sign can have: 3
 SIGN_SCORE = 0.7                 # of the network, usually. The sign on a yellow one had up to 0.68 from afar, and less the nearer it came
 SIGN_FACES = 0.84                # width to height, less is turned away by more than some 33 degrees: it is for another road
 SIGN_FACES_MAP = 0.6             # with the map saying that there is one
+OVAL = (1.15, 0.85)              # so much wider than high, and higher than this: a shop's sign. In a bend a real one is drawn out as wide, but it isn't that large
 SIGN_SIDE = (-4.8, 6.0)          # m to the right of the car's path. One that faces us this close on the left is on a median: where there is none,
                                  # that is the oncoming lane. Farther left only with another one on the right
 SIGN_SIDE_MAP = 11.0             # and to the right with the map: across a turning lane, or beside a wide junction
@@ -627,6 +628,8 @@ class Stops:
       return "do not enter"
     if track.faces < (SIGN_FACES_MAP if on_map else SIGN_FACES):
       return "turned away"
+    if not on_map and track.faces > OVAL[0] and track.real > OVAL[1]:
+      return "not a stop sign's shape"
     if not on_map and track.score < (SURE if track.believed else SIGN_SCORE):
       return "not clear enough"
     if track.proven < (PROVEN_MAP if on_map or track.believed else PROVEN_SIGN):

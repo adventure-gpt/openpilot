@@ -139,6 +139,15 @@ class TestStopSigns(unittest.TestCase):
           road = Road([sign], mapped=[(215.0, "stopSign", True)], speed=speed, seed=seed).drive(170)
           self.assertEqual({s.why for s in road.told[-1][1] if s.on_map}, {"map"}, "it says nothing about the map's stop sign behind it")
 
+  def test_a_shop_sign(self):
+    """Red, with a white border and a white word of four letters, scored up to 0.83 on a recorded drive. But it is an oval of 1.4 by 1.15 m"""
+    for speed, seed in itertools.product((9.0, 13.0, 20.0), range(5)):
+      with self.subTest(speed=speed, seed=seed):
+        road = Road([Thing("stopSign", 200.0, height=1.15, faces=1.24)], speed=speed, seed=seed).drive(190)
+        self.assertNotIn("stop", {s.action for at, stops in road.told if at > 130 for s in stops})
+        drawn_out = Road([Thing("stopSign", 200.0, faces=1.24)], speed=speed, seed=seed).drive(185)
+        self.assertEqual({s.action for s in drawn_out.told[-1][1]}, {"stop"}, "a real one, blurred by a bend")
+
   def test_one_bad_look_at_a_stop_sign(self):
     sign = Thing("stopSign", 200.0)
     road = Road([sign]).drive(120)
