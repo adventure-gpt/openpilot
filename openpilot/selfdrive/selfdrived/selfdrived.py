@@ -28,6 +28,7 @@ from openpilot.whiskers.hard_brake import braking_limit
 from openpilot.whiskers import notices
 from openpilot.whiskers.runs_wide import RunsWide
 from openpilot.whiskers.attention import Attention
+from openpilot.whiskers.lane_change_prompt import LaneChangePrompt
 from openpilot.whiskers.models import RouteModelFailure
 from openpilot.whiskers.policy import COMMA_ACCOUNT, comma_allowed, driver_monitoring_enabled
 from openpilot.whiskers.processes import NOT_NEEDED_TO_DRIVE
@@ -149,6 +150,7 @@ class SelfdriveD:
     self.notices = notices.Notices(self.params)
     self.attention = Attention(self.CP, self.params)  # WhiskersPilot
     self.runs_wide = RunsWide(self.params)  # WhiskersPilot
+    self.lane_change_prompt = LaneChangePrompt()  # WhiskersPilot
     self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
@@ -344,12 +346,14 @@ class SelfdriveD:
     # ******************************************************************************************
 
     # Handle lane change
+    just_changed = self.lane_change_prompt.hidden(self.sm.frame * DT_CTRL, self.sm['modelV2'].meta.laneChangeState,
+                                                  self.sm['modelV2'].meta.laneChangeDirection)  # WhiskersPilot
     if self.sm['modelV2'].meta.laneChangeState == LaneChangeState.preLaneChange:
       direction = self.sm['modelV2'].meta.laneChangeDirection
       if (CS.leftBlindspot and direction == LaneChangeDirection.left) or \
          (CS.rightBlindspot and direction == LaneChangeDirection.right):
         self.events.add(EventName.laneChangeBlocked)
-      else:
+      elif not just_changed:
         if direction == LaneChangeDirection.left:
           self.events.add(EventName.preLaneChangeLeft)
         else:
