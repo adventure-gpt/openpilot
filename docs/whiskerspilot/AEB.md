@@ -106,16 +106,17 @@ Prices from comma's shop on 2026-12-22:
 
 In this order. The first needs nothing but the 3X. The wiring diagram isn't on the list any more: see [The radar's plug](#the-radars-plug).
 
-1. **A drive with WhiskersPilot's gas and brake off.** That is drive 1 of [DAY-ZERO.md](DAY-ZERO.md), 20 minutes or more, in the mode
-   Factory AEB of [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md). While parked with the
-   engine on, also go into the car's settings, Driver Assistance, and switch Forward Safety off and on once. Then:
+1. **A drive with WhiskersPilot's gas and brake off.** Not urgent: any drive in the coming weeks. That is drive 1 of [DAY-ZERO.md](DAY-ZERO.md), 20 minutes
+   or more, in the mode Factory AEB of [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md). **Leave Forward Safety in the car's settings alone.** With
+   WhiskersPilot's gas and brake on the radar's emergency braking is silent, and the car then lets you switch it off but not on again (it happened on
+   2026-12-30; it came back in the mode Factory AEB). Then:
 
    ```
    python openpilot/tools/whiskers/aeb_check.py <the log files>
    ```
 
    It shows whether your car's messages match the public ones, which radar you have, and what "on" and "off" look like. The seven seconds at each start of your
-   drives already say "on"; a whole drive also shows warnings and the switch in the settings.
+   drives already say "on"; a whole drive also shows warnings.
 2. **Nothing about the plug for now.** Photos of the radar's label and plug are welcome when the front of the car is open anyway. They are a check before the box
    goes in, not something to wait for.
 3. **The radar's settings**, read only, 5 minutes. Over SSH on the 3X, parked, ignition on, engine off:
@@ -178,13 +179,22 @@ the maker's last kits are gone, and Mr. One has stopped making theirs.
 - At first the radar reported `FCA_Failinfo` 3 for a moment, a couple of times a minute, also when parked. `aeb_check.py` would show that as a fault.
 - The cause they found: passing everything from the car on to a radar that isn't awake yet or is slow to take it. Their
   [firmware](https://github.com/alanbixby/escc-panda) passes messages to the radar only while it has been heard in the last 0.2 s, and drops them when the
-  queue is nearly full. Ours passes everything. It is the first thing to look at if the fault shows up.
+  queue is nearly full. **Ours does the same since 2026-12-30,** written anew: nothing for a radar that sleeps, except diagnostics and, until it is heard for the
+  first time, one message a second. What still waits for it when it falls silent is thrown away. The box counts all of this, and the faults that the radar
+  reports; `flash.py --status` shows them.
 - Collision warnings came through on their car. An emergency stop hasn't happened.
 
 ## When the hardware is in
 
 Flash the box on a computer with `openpilot/tools/whiskers/radar_gateway/flash.py`, whose text explains the first-time step. Never plug its USB
 into the 3X: WhiskersPilot would overwrite its software.
+
+**First on the table, not in the car.** `radar_gateway/bench.py` plays the car and the radar to the box and looks at what comes out the other side: nothing for a
+sleeping radar, every message unchanged as a plain wire, no emergency braking message lost while WhiskersPilot drives, the hand-back when it stops, the
+radar going off and coming back, twice the car's load, and with `--unplug` a box without power. It needs a second panda, or two cheap USB to CAN adapters, and two
+120 ohm resistors. `bench.py --simulate` does the same with the box's code on a computer, and passes. **No real box has been on the table yet.**
+
+Then in the car. At every step `flash.py --status` on a laptop next to the box must say 0 faults of the radar and 0 messages dropped for want of room.
 
 1. Parked, 3X unplugged, engine on: no new warnings, and the factory cruise works on a short drive. The box is now only a wire.
 2. 3X plugged in, WhiskersPilot's gas and brake on, engine on: the forward safety warning that WhiskersPilot normally causes should **not** appear.

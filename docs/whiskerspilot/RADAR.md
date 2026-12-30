@@ -69,7 +69,32 @@ the 3X restarts, they are missing, and the brakes report a cruise fault (`ACCEna
 engage". Seen on 2026-12-30.
 
 `on` also turns on Settings, Whiskers, Driving, **Ignore the Radar's Object Reports** (`WhiskersIgnoreRadarPoints`), before it writes. Without it, WhiskersPilot
-follows and brakes on the reports from the next start. Versions before 403163439 don't have this setting.
+follows and brakes on the reports from the next start. Versions before 403163439 don't have this setting, so while it is on:
+
+- `device.py deploy` and `rollback` refuse a version without it, and the 3X's own updater holds one back and says so on the home screen.
+- It stays on after a reset, after a restored copy of old settings, and when three failed starts in a row put the extra features back to their defaults. Only you can
+  turn it off.
+- After **Reset Device** or a fresh install, which erase everything, look: it must be on before the next drive.
+
+The reports go on while WhiskersPilot does gas and brake. It silences the radar's cruise and emergency braking, not these (seen twice on 2026-12-30, parked). So every
+drive records them.
+
+## Are they good enough to use?
+
+```
+python openpilot/tools/whiskers/reports_check.py <the log files of all drives since they are on>
+```
+
+It runs the real code that picks the car ahead over the drives twice, with the camera alone and with the reports, and says GOOD, NOT GOOD or NOT ENOUGH:
+
+| It looks at | Good enough | Which drives count |
+|---|---|---|
+| The reports against the lead of the car's own cruise radar | Distance within 1 m or 5%, closing speed within 0.5 m/s, both 90% of the time, for 5 minutes behind a car | Only with the radar's cruise on: the mode Factory AEB |
+| The reported speed against how the reported distance changes | Within 0.5 m/s 90% of the time | Any |
+| Moments in which the reports call for braking and the camera alone doesn't | None that nothing else pointed at, in 2 hours | Any |
+
+The limits were chosen before the first drive. Look at every moment that it calls FOR NOTHING in the video before you believe it either way. GOOD means that **Ignore the
+Radar's Object Reports** may be turned off for a first careful drive. `radar_check.py` and `witness_check.py` read the ignored reports too.
 
 Upstream's script `tools/scripts/car/hyundai_enable_radar_points.py` does it. It knows 11 radars, two of them Sonata 99110-L0000. Three
 things about it, checked in the code and against a simulated radar in `test_radar_points.py`:
@@ -346,7 +371,7 @@ To measure a drive again: `longfix-tools\camreal.py` and `camreal_sum.py` in `wh
 
 ## What only the car can answer
 
-1. Whether its radar reports objects, and whether upstream's script knows it.
+1. Whether its radar reports objects, and whether upstream's script knows it. Yes to both, since 2026-12-30.
 2. Whether switching them on leaves the car's own emergency braking alone.
 3. How early the camera is sure of a real stopped car, and how well it judges closing speed and braking.
 4. Early Slowdown's false alarms. With points on, a few hours of ordinary driving answer 3 and 4 (full logs, `rlog`):

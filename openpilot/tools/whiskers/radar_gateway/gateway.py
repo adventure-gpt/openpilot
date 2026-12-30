@@ -9,6 +9,7 @@ from cffi import FFI
 
 HEADER = Path(__file__).with_name("gateway.h")
 CAR, RADAR, DROP = 0, 2, -1
+QUEUE = 415  # places in panda's queue towards the radar
 
 
 @cache
@@ -18,7 +19,7 @@ def _library():
   assert state is not None
   ffi.cdef(state.group(0) + """
     void init(gateway_state *s, uint32_t now);
-    int forward(gateway_state *s, int bus, uint32_t addr, bool extended, uint32_t now);
+    int forward(gateway_state *s, int bus, uint32_t addr, bool extended, uint32_t room, uint32_t now);
     void listen(gateway_state *s, int bus, uint32_t addr, bool extended, const uint8_t *data, uint32_t now);
     void hello(gateway_state *s, uint8_t *out, uint32_t now);
     bool hello_due(gateway_state *s, uint32_t now);
@@ -27,7 +28,8 @@ def _library():
     source, library = Path(folder) / "gateway.c", Path(folder) / "gateway.so"
     source.write_text(f'''#include "{HEADER}"
       void init(gateway_state *s, uint32_t now) {{ gateway_init(s, now); }}
-      int forward(gateway_state *s, int bus, uint32_t addr, bool extended, uint32_t now) {{ return gateway_forward(s, bus, addr, extended, now); }}
+      int forward(gateway_state *s, int bus, uint32_t addr, bool extended, uint32_t room, uint32_t now) {{
+        return gateway_forward(s, bus, addr, extended, room, now); }}
       void listen(gateway_state *s, int bus, uint32_t addr, bool extended, const uint8_t *data, uint32_t now) {{
         gateway_listen(s, bus, addr, extended, data, now); }}
       void hello(gateway_state *s, uint8_t *out, uint32_t now) {{ gateway_hello(s, out, now); }}
@@ -48,8 +50,8 @@ class Gateway:
   def _us(now: float) -> int:
     return round(now * 1e6) & 0xFFFFFFFF
 
-  def forward(self, bus: int, addr: int, now: float, extended: bool = False) -> int:
-    return self.lib.forward(self.state, bus, addr, extended, self._us(now))
+  def forward(self, bus: int, addr: int, now: float, extended: bool = False, room: int = QUEUE) -> int:
+    return self.lib.forward(self.state, bus, addr, extended, room, self._us(now))
 
   def pass_on(self, bus: int, addr: int, dat: bytes, now: float) -> int:
     """What the firmware does with a message: where it goes, and a look inside"""

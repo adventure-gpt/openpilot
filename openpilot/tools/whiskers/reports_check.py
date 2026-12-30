@@ -4,9 +4,11 @@
   python openpilot/tools/whiskers/reports_check.py <route or log files>
 
 For drives with "Ignore the Radar's Object Reports" on: the reports are in the car's raw messages. It runs the real radard over the drive twice, with the
-camera alone and with the reports as WhiskersPilot would get them, and looks at two things:
+camera alone and with the reports as WhiskersPilot would get them, and looks at three things:
 
   how well     the reports against the lead of the car's own cruise radar (SCC11). Only in drives in which that stayed on: Factory AEB, or by hand with it
+  by itself    the speed it reports for the car ahead against how its distance changes, and its distance against the camera's. Any drive counts, also with
+               WhiskersPilot's gas and brake, which silences SCC11 but not the reports. It can show that they are wrong. It can't show that they are right
   for nothing  every moment in which the reports call for braking and the camera alone doesn't. Any drive counts. It was for nothing if the driver didn't
                brake, the cruise radar had no car there and the camera didn't come to it within 5 s. Look at every one of these
 
@@ -15,6 +17,7 @@ It needs full logs (rlog) and only reads. docs/whiskerspilot/RADAR.md.
 """
 import argparse
 import sys
+from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 
@@ -37,6 +40,8 @@ SAME_CAR = 8.0, 0.3          # as in lead_check.py: further apart, the cruise ra
 BRAKES = 1.0                 # m/s^2: what counts as braking
 LATER = 5.0                  # s, for the driver to brake or the camera to see it
 APART = 0.5                  # s without it end a moment
+WINDOW = 1.0                 # s over which the distance has to change as fast as the reported speed says
+ITSELF = 60.0                # s of that before it can count against the reports
 
 
 @dataclass
@@ -50,8 +55,8 @@ class Moment:
   why: str = ""              # what else pointed at it. Empty: nothing, it was for nothing
 
   def line(self) -> str:
-    return f"  {self.at:7.1f} s at {self.v_ego * 3.6:3.0f} km/h: {self.distance:5.1f} m ahead, {self.speed * 3.6:3.0f} km/h, calls for {self.needs:.1f} m/s^2 " + \
-           f"for {self.lasted:.1f} s: {self.why or 'FOR NOTHING, look at it'}"
+    return f"  {self.at:7.1f} s at {self.v_ego * 3.6:3.0f} km/h: {self.distance:5.1f} m ahead, {self.speed * 3.6:3.0f} km/h, calls for " + \
+           f"{self.needs:.1f} m/s^2 for {self.lasted:.1f} s: {self.why or 'FOR NOTHING, look at it'}"
 
 
 @dataclass
@@ -61,8 +66,10 @@ class Report:
   without: float = 0.0       # and without them
   cars: int = 0              # frames in which the cruise radar has a car ahead
   used: int = 0              # of those, WhiskersPilot follows it by the radar
-  rows: list[tuple[float, float, float, float, float]] = field(default_factory=list)  # distance and relative speed: cruise radar, reports. And the camera's share
+  rows: list[tuple[float, float, float, float, float]] = field(default_factory=list)  # distance, relative speed: cruise radar, reports. Then prob
   camera: list[tuple[float, float]] = field(default_factory=list)                     # the camera's errors in the same frames, where it had the car
+  itself: list[tuple[float, float]] = field(default_factory=list)  # relative speed of the car ahead: from the distance, as reported
+  beside: list[tuple[float, float]] = field(default_factory=list)  # its distance: the camera's, the reports'
   moments: list[Moment] = field(default_factory=list)
 
 
@@ -72,6 +79,8 @@ def check(path: str) -> Report:
   radards = {on: (RadarD(CP.radarDelay), Messages()) for on in (False, True)}
   delay = CP.longitudinalActuatorDelay + DT_MDL
   state, t0, last, waiting = None, None, None, []
+  followed: deque[tuple[float, float, float]] = deque()  # the one object that it follows now: time, distance, relative speed
+  track = None
   for m in LogReader(path, sort_by_time=True):
     which, now = m.which(), m.logMonoTime * 1e-9
     if which == "can":
@@ -103,6 +112,17 @@ def check(path: str) -> Report:
       def same(d: float, scc=scc, fresh=fresh) -> bool:
         return bool(fresh) and abs(d - scc["ACC_ObjDist"]) < max(SAME_CAR[0], SAME_CAR[1] * scc["ACC_ObjDist"])
       with_reports, alone = leads[True], leads[False]
+      if not (with_reports.present and with_reports.radar) or with_reports.radarTrackId != track:
+        followed.clear()
+      track = with_reports.radarTrackId if with_reports.present and with_reports.radar else None
+      if track is not None and (not followed or objects.at > followed[-1][0]):
+        followed.append((objects.at, with_reports.dRel, with_reports.vRel))
+        if followed[-1][0] - followed[0][0] >= WINDOW:
+          first, end = followed[0], followed[-1]
+          r.itself.append(((end[1] - first[1]) / (end[0] - first[0]), float(np.mean([x[2] for x in followed]))))
+          followed.popleft()
+        if alone.present and alone.modelProb > 0.9:
+          r.beside.append((alone.dRel, with_reports.dRel))
       if fresh:
         r.cars += 1
         if with_reports.present and with_reports.radar and same(with_reports.dRel):
@@ -137,10 +157,16 @@ def within(rows: list[tuple[float, float, float, float, float]]) -> tuple[float,
   return float(np.mean(np.abs(a[:, 2] - a[:, 0]) <= np.maximum(DISTANCE[0], DISTANCE[1] * a[:, 0]))), float(np.mean(np.abs(a[:, 3] - a[:, 1]) <= SPEED))
 
 
+def fits(itself: list[tuple[float, float]]) -> float:
+  a = np.array(itself)
+  return float(np.mean(np.abs(a[:, 0] - a[:, 1]) <= SPEED))
+
+
 def verdict(reports: list[Report]) -> tuple[str, list[str]]:
   """good, not good, or not enough, and why"""
   rows = [row for r in reports for row in r.rows]
   driven, behind = sum(r.driven for r in reports), len(rows) * DT_MDL
+  itself = [x for r in reports for x in r.itself]
   nothing = sum(not x.why for r in reports for x in r.moments)
   wrong, missing = [], []
   if not driven:
@@ -149,6 +175,8 @@ def verdict(reports: list[Report]) -> tuple[str, list[str]]:
     for name, share in zip(("distance", "closing speed"), within(rows), strict=True):
       if share < SHARE:
         wrong.append(f"the {name} is right only {share:.0%} of the time, and {SHARE:.0%} is needed")
+  if len(itself) * DT_MDL >= ITSELF and (share := fits(itself)) < SHARE:
+    wrong.append(f"the speed that it reports fits how the distance changes only {share:.0%} of the time, and {SHARE:.0%} is needed")
   if nothing:
     wrong.append(f"{nothing} times it would have braked for nothing, as far as this can tell")
   if behind < NEEDED[0]:
@@ -167,15 +195,22 @@ def text(reports: list[Report]) -> str:
   cars = sum(r.cars for r in reports)
   if rows:
     a, (distance, speed) = np.array(rows), within(rows)
-    lines += [f"The cruise radar had a car ahead for {cars * DT_MDL:.0f} s, and WhiskersPilot would have followed it by the reports {len(rows) / cars:.0%} of that",
+    lines += [f"The cruise radar had a car ahead for {cars * DT_MDL:.0f} s, {len(rows) / cars:.0%} of it followed by the reports",
               f"  distance right {distance:.0%} of the time, middle error {np.median(np.abs(a[:, 2] - a[:, 0])):.1f} m",
               f"  closing speed right {speed:.0%} of the time, middle error {np.median(np.abs(a[:, 3] - a[:, 1])):.2f} m/s"]
     if len(camera):
-      lines.append(f"  the camera alone at the same moments: middle errors {np.median(np.abs(camera[:, 0])):.1f} m and {np.median(np.abs(camera[:, 1])):.2f} m/s")
+      off = np.median(np.abs(camera), axis=0)
+      lines.append(f"  the camera alone at the same moments: middle errors {off[0]:.1f} m and {off[1]:.2f} m/s")
   elif cars:
     lines.append(f"The cruise radar had a car ahead for {cars * DT_MDL:.0f} s, and the reports never had it")
   else:
     lines.append("The car's own cruise radar never had a car ahead, or was off, so the reports can't be compared with it")
+  itself, beside = [x for r in reports for x in r.itself], np.array([x for r in reports for x in r.beside])
+  if itself:
+    lines.append(f"By itself: for {len(itself) * DT_MDL:.0f} s behind a car the reported speed fits how the distance changes {fits(itself):.0%} of the time")
+  if len(beside):
+    far = beside[:, 1] - beside[:, 0]
+    lines.append(f"  its distance is {np.median(far):+.1f} m from the camera's in the middle, and within {np.percentile(np.abs(far), 90):.1f} m for 90%")
   result, why = verdict(reports)
   return "\n".join([*lines, f"THE REPORTS ARE {result.upper()}" + "".join(f"\n  {x}" for x in why)])
 
