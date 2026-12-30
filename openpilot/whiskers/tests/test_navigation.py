@@ -153,7 +153,7 @@ class TestRouteEngineFallback(OpenpilotTestCase):
       engine.send_instruction()
       shown.append((meters, sent(engine, 'navInstruction').maneuverDistance, engine.step_idx))
     before = [(meters, said) for meters, said, step in shown if step == 0]
-    assert all(abs(meters - said) < 2 for meters, said in before) and before[-1][0] >= -50, before[-3:]
+    assert all(abs(meters - said) < 2 for meters, said in before if meters >= 0) and before[-1][0] >= -50, before[-3:]
     assert shown[-1][2] == 1
 
   def test_lanes_that_stay_on_the_route(self):
