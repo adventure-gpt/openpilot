@@ -22,6 +22,7 @@ from openpilot.whiskers.sign_camera_off import SignCameraOff
 from openpilot.whiskers.speed_chime import SpeedChime
 from openpilot.whiskers.stop_ahead import StopAhead
 from openpilot.whiskers.tight_turn import TightTurnWarning, YourTurn
+from openpilot.whiskers.video_stopped import VideoStopped
 from openpilot.whiskers.wifi_sign_in import WifiSignIn
 
 SERVICES = ['whiskersNavState', 'whiskersMapInfo', 'whiskersCarState', 'whiskersRoadConditions', 'whiskersSpeedPlan',
@@ -40,6 +41,7 @@ SOURCES: tuple[tuple[str, type[Source]], ...] = (
   ("WhiskersLightsOff", LightsOff),
   ("WhiskersSignCamera", SignCameraOff),
   ("WhiskersMapInfo", NoGps),
+  ("", VideoStopped),
   ("", TightTurnWarning),
   ("WhiskersRainIce", RainIce),
   ("WhiskersRoadConditions", RoadNotices),

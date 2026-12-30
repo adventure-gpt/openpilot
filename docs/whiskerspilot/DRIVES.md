@@ -15,6 +15,10 @@ Home, **Your Drives**. The newest drive is first; a tile has the time it started
 - The 3X's clock runs in UTC. The desktop copy below tells it the computer's time zone, once. Until then the times say UTC. The time of arrival in
   navigation follows the same setting.
 
+**If the video recorder hangs** during a drive, as it did 8 seconds into one on 2026-12-30, it is started again within seconds, up to three times in a drive. The screen
+says "Video Recording Stopped" once, and "No Video for the Rest of This Drive" if that didn't help. The driving doesn't depend on it. The minute in which it
+happened is shorter than the others, and some seconds are missing before the next one. Not seen on the 3X yet: tested with a simulated encoder.
+
 A minute without a video is left out, and a drive without any says "No video". A drive recorded before the clock was set says "Unknown date".
 
 ## On the desktop

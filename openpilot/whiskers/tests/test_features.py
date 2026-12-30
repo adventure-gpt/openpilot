@@ -151,7 +151,7 @@ class TestProcesses(OpenpilotTestCase):
     params.put_bool("NavigationEnabled", True, block=True)
 
     def running(started: bool) -> set[str]:
-      return {name for name in processes.NOT_NEEDED_TO_DRIVE - {"researchd"} if managed_processes[name].should_run(started, params, CP)}
+      return {name for name in processes.NOT_NEEDED_TO_DRIVE - {"encoderd", "researchd"} if managed_processes[name].should_run(started, params, CP)}
     assert running(True) == {"mapinfod"} and running(False) == set(), "nothing is said unless somebody turns it on"
     params.put_bool("WhiskersSpokenDirections", True, block=True)
     assert running(True) == {"mapinfod", "voiced"} and running(False) == set()

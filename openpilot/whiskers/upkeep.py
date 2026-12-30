@@ -1,4 +1,5 @@
-"""What manager looks after on the side (WhiskersPilot): the failed-start count, the settings backup file and the GPS orbit data.
+"""What manager looks after on the side (WhiskersPilot): the failed-start count, the settings backup file, the GPS orbit data
+and the video encoder.
 
 tick() is called once a round of manager's loop. It reads a few files now and then, and never raises.
 """
@@ -13,6 +14,7 @@ import time
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import cloud_settings, features, gps_aid, safe_start
+from openpilot.whiskers.video_restart import VideoRestart
 
 BACKUP_EVERY = 10  # seconds. A change is in the file at most this much later, however many there were
 AID_EVERY = 60
@@ -22,6 +24,7 @@ class Upkeep:
   def __init__(self, params: Params, now=time.monotonic, spawn=subprocess.Popen):
     self.params, self.now, self.spawn = params, now, spawn
     self.watch = safe_start.Watch(params, now)
+    self.video = VideoRestart()
     self.backup_due = self.aid_due = now() + BACKUP_EVERY
     self.written: bytes | None = None
     self.fetch: subprocess.Popen | None = None
@@ -29,6 +32,10 @@ class Upkeep:
   def tick(self, started: bool, processes) -> None:
     """Before this round's processes are started."""
     self.watch.step(started, processes)
+    try:
+      self.video.step(started, processes)
+    except Exception:
+      cloudlog.exception("couldn't look after the video encoder")
     now = self.now()
     try:
       if now >= self.backup_due:

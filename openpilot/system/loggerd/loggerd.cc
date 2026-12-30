@@ -57,6 +57,7 @@ struct RemoteEncoder {
   std::unique_ptr<VideoWriter> writer;
   int encoderd_segment_offset;
   int current_segment = -1;
+  int64_t last_encode_id = -1;
   std::vector<Message *> q;
   int dropped_frames = 0;
   bool recording = false;
@@ -127,7 +128,16 @@ int handle_encoder_msg(LoggerdState *s, Message *msg, std::string &name, struct 
     re.encoderd_segment_offset = idx.getSegmentNum();
     ++s->max_waiting;  // only count encoders that publish so a disabled/missing camera doesn't stall rotation
     LOGD("%s: has encoderd offset %d", name.c_str(), re.encoderd_segment_offset);
+  } else if (idx.getEncodeId() <= re.last_encode_id) {
+    // WhiskersPilot: encoderd was started again, and counts frames and segments from 0. Its first frame, a keyframe, begins the files of
+    // the next segment, so that no file has a gap in it. All encoders come here, so the segment ends as it always does
+    int segment = s->logger.segment() + (re.current_segment == s->logger.segment() ? 1 : 0);
+    LOGW("%s: encoderd was restarted, going on with segment %d", name.c_str(), segment);
+    re.encoderd_segment_offset = idx.getSegmentNum() - segment;
+    for (auto qmsg : re.q) delete qmsg;
+    re.q.clear();
   }
+  re.last_encode_id = idx.getEncodeId();
   int offset_segment_num = idx.getSegmentNum() - re.encoderd_segment_offset;
 
   if (offset_segment_num == s->logger.segment()) {
