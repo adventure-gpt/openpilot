@@ -644,6 +644,21 @@ class TestLeadStops(unittest.TestCase):
     for k in range(50):
       assert rule._lead_stops(world(15.0, leads=((25.0, 13.0),), lead_accels=(-4.0 if k % 5 == 0 else 0.0,))) == 0.0
 
+  def test_no_early_braking_behind_a_car_that_drives_away(self):
+    """The queue at S 1390 of drive 0000000d: the model planned to stand behind the car ahead some time, which was still faster than ours"""
+    def asked(speed: float, brakes: float = 0.4, v: float = 7.0, stands: float = 24.0, distance: float = 25.0) -> float:
+      x, speeds = plan_to_stop(v, stands)
+      rule = Approach(ONLY["even"], DT_MDL)
+      for _ in range(20):
+        rule.cap(world(v, x=x, speeds=speeds, leads=((distance, speed),), lead_accels=(-brakes,)), -0.15)
+      return rule.asked["even"]
+    evenly = asked(5.0)
+    assert evenly > 0.8
+    assert asked(8.0) == 0.0
+    assert 0.0 < asked(7.2) < evenly            # no step in between
+    assert asked(8.0, brakes=2.0) == evenly     # it is slower than ours soon
+    assert asked(8.0, distance=45.0) == evenly  # our own stop, well before that car
+
   def test_no_pulling_up_to_a_car_that_is_too_close(self):
     def pulls(distance: float, lead: float, settings: Settings) -> float:
       rule = Approach(settings, DT_MDL)
