@@ -14,7 +14,7 @@ Three settings:
 
 Why the third: from a stop the model begins the turn at the wrong place by a few meters, and then leaves the road. In 9 simulated starts at five recorded
 corners it made 3 turns by itself, and none when it was told to turn. Stopping 2 m earlier or later decided it. Once the driver had done the first 30
-or 35 degrees it finished 10 of 11 starts at six corners, 0.6 to 3.2 m beside his way; after 15 degrees 6 of 11.
+or 35 degrees it finished 8 of 9 starts at five corners, 0.6 to 3.2 m beside his way; after 15 degrees 6 of 9.
 
 What the second one needs, because the model then turns even where it would have stopped: with a recorded red light ahead it stood by itself, and drove
 through the light once it had been told to turn. So it is told only

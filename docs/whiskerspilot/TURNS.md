@@ -55,8 +55,8 @@ Why not all by itself: measured with the route model on recorded pictures of six
 | The model alone, not told | 3 of 9 starts | 1.4 to 3.4 m |
 | Told to turn (Try Tight Turns) | **0 of 9** | runs wide, or cuts the corner |
 | Told only once it rolls with 6 mph | 0 of 9 | the same |
-| He does the first 15 degrees, then the model | 6 of 11 starts, at six corners | 1.5 to 3.4 m |
-| **He does the first 30 or 35 degrees, then the model** | **10 of 11 starts, at six corners** | 0.6 to 3.2 m; the eleventh turned, 3.8 m wide |
+| He does the first 15 degrees, then the model | 6 of 9 starts, at five corners | 1.5 to 3.4 m |
+| **He does the first 30 or 35 degrees, then the model** | **8 of 9 starts, at five corners** | 0.6 to 3.2 m; the ninth turned, 3.8 m wide |
 
 Standing 2 m earlier or later decided whether the model made it alone: it begins the turn at the wrong place by a few meters. 6 or 8 mph instead of 11 didn't help.
 Not known: how it feels when the steering comes back, and corners other than these. 3 m is a lane's width: be ready to steer.
