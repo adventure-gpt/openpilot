@@ -140,10 +140,12 @@ def sonata(params: Params):
   """The car's description with what card.py adds to it."""
   from opendbc.car.car_helpers import interfaces
   from opendbc.car.hyundai.values import CAR
+  from openpilot.whiskers import steering_torque
   from openpilot.whiskers.hard_brake import allow_hard_braking
   CP = interfaces[CAR.HYUNDAI_SONATA].get_params(CAR.HYUNDAI_SONATA, {i: {} for i in range(8)}, [], alpha_long=True, is_release=False, docs=False)
   if params.get_bool("WhiskersStrongBraking"):
     allow_hard_braking(CP)
+  steering_torque.allow(CP, params)
   return CP
 
 

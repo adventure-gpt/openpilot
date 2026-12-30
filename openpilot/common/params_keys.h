@@ -210,6 +210,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersSignalPause", {PERSISTENT, INT, "0"}},  // mph
     {"WhiskersSetSpeedButtons", {PERSISTENT, BOOL, "0"}},
     {"WhiskersSteerWhileBraking", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLowSpeedTorque", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersRunsWide", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersTurnSpeed", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersTryTurns", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersBendSpeed", {PERSISTENT, BOOL, "0"}},
     {"WhiskersStopAhead", {PERSISTENT, BOOL, "1"}},
     {"WhiskersGreenLight", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSignCamera", {PERSISTENT, BOOL, "0"}},
@@ -230,6 +235,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersStoppedTimer", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSideView", {PERSISTENT, BOOL, "0"}},
     {"WhiskersNightScreen", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersDayBrightness", {PERSISTENT, INT, "0"}},  // percent, 0 automatic
+    {"WhiskersNightBrightness", {PERSISTENT, INT, "0"}},
     {"WhiskersLargeText", {PERSISTENT, BOOL, "1"}},
     {"WhiskersStartScreen", {PERSISTENT, BOOL, "1"}},
     {"WhiskersMapInfo", {PERSISTENT, BOOL, "1"}},

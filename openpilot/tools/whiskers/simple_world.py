@@ -94,7 +94,8 @@ class SimpleWorld(World):
     signal, (from, to, side) in seconds after engaging. route: the next maneuver as navd would describe it, with a driver who
     signals when asked to. reveal: the car ahead can't be seen until it is this close, as when traffic in between changes lanes.
     gas: when the driver's foot is on the gas, (from, to) in seconds after engaging.
-    map_info: what mapinfod would say: {"stop": m after engaging, to a stop sign} and, with "curves", the road's own curves.
+    map_info: what mapinfod would say: {"stop": m after engaging, to a stop sign} and, with "curves", the road's own curves,
+    "reach": m of road ahead that the map answers for. Without it the car takes it that there is no map.
     clutter: standing things that only the radar reports: (m after engaging, m to the left, from how far the radar has it). Nothing is there to hit.
     lines: without them it is a country road of two lanes' width. place: m to the right of the lane's middle, where the car is until it is engaged."""
     super().__init__(True)
@@ -260,7 +261,8 @@ class SimpleWorld(World):
       if asked != "none" and self.asked_at is None:
         self.asked_at, self.asked_side = now, asked
       # a driver takes a moment to react, then taps the stalk
-      return self.asked_side if self.asked_at is not None and 1.0 < now - self.asked_at < 4.0 else ""
+      if self.asked_at is not None and 1.0 < now - self.asked_at < 4.0:
+        return self.asked_side
     return next((side for start, end, side in self.signals if start <= t < end), "")
 
   def _send_route(self, distance: float) -> None:
@@ -282,6 +284,7 @@ class SimpleWorld(World):
     message = messaging.new_message('whiskersMapInfo', valid=True)
     info = message.whiskersMapInfo
     info.onRoute = True
+    info.reach = self.map_info.get("reach", 0.0)
     if "stop" in self.map_info:
       info.stops = [{"distance": self.map_info["stop"] - (self.s - self.engaged_s), "kind": "stopSign", "facesUs": True}]
     if self.map_info.get("curves"):

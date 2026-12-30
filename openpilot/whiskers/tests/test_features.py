@@ -22,7 +22,8 @@ from openpilot.whiskers.tests.test_dm_off import sonata_cp
 # decided with the operator, or because nobody has tried it in the car: a change here is a decision, not a cleanup
 OFF = {"WhiskersMapCurves", "WhiskersFactoryCameraLead", "WhiskersCameraSlowdown", "WhiskersRadarLead", "WhiskersSecondWitness", "WhiskersEarlySlowdown",
        "WhiskersIgnoreRadarPoints", "WhiskersDashDistance",
-       "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersTailnetPage",
+       "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersLowSpeedTorque", "WhiskersTryTurns",
+       "WhiskersTurnSpeed", "WhiskersRunsWide", "WhiskersTailnetPage",
        "WhiskersRoadConditions", "WhiskersUsualRoutes", "WhiskersFastGps", "WhiskersVoiceCommands",
        "WhiskersBookmarkNotes", "WhiskersSignalPause", "WhiskersSideView",
        "WhiskersRoadMemory", "WhiskersLearnedCurves", "WhiskersLearnedStops", "WhiskersLearnedMargin"}
@@ -221,7 +222,10 @@ class TestSlowdowns(OpenpilotTestCase):
       return slowdowns.Slowdowns(long_cp(), DT_MDL)
 
   def test_off(self):
-    Params().put_bool("WhiskersUnansweredStop", False, block=True)  # the one that is on by default
+    params = Params()
+    assert set(slowdowns.Slowdowns(long_cp(), DT_MDL).sources) == {"unansweredStop"}, "what is on by default"
+    for param, _, _ in slowdowns.SOURCES:
+      params.put_bool(param, False, block=True)
     assert slowdowns.Slowdowns(long_cp(), DT_MDL).sources == {}, "with every setting off the plan isn't touched"
 
   def test_not_with_the_cars_own_cruise(self):

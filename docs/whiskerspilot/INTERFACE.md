@@ -41,7 +41,7 @@ Six entries: Device, Network, Toggles, Software, Developer and Whiskers, and Fir
 
 - **Driving**: driving model, lane changes, turn signals, tight turn warning, stronger braking, driver monitoring.
 - **Alerts**: stop ahead, green light, car ahead left, rain and ice, Are You There?, the chimes.
-- **Screen**: what the driving screen shows, the night screen, larger text.
+- **Screen**: what the driving screen shows, the night screen, brightness by day and at night, larger text.
 - **Navigation**: destination, phone, home and work, recent places, navigation on and off, directions service, map.
 - **Drives**: your own cloud, the summary after a drive, spoken notes, kept moments, the blind comparison.
 - **Research**: the mode of the next drives, comma's servers and what for, shadow driver monitoring, keeping the last drive, and whether it was recorded completely.
@@ -60,6 +60,9 @@ works. Upstream has that only on the comma four. See [ESIM.md](ESIM.md).
 Next to it, or by itself while you drive, the navigation panel says "Tight turn: you steer" under the maneuver. It is a message and changes nothing about
 the driving. Any other alert takes its place while there is one. Off, 90°, 135° or 180° in Settings, Whiskers, Driving. See
 [NAVIGATION.md](NAVIGATION.md#tight-turns).
+
+At the corner itself, "You Turn: Not Turning by Itself" says that the car is about to drive straight on where the route turns, with a chime if you signal that way. See
+[TURNS.md](TURNS.md).
 
 ## Colors and artwork
 

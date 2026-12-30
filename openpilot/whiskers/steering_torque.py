@@ -1,0 +1,31 @@
+"""A little more steering torque below 40 mph (WhiskersPilot): WhiskersLowSpeedTorque. The numbers and why no more: opendbc's hyundai/values.py.
+
+card decides once per drive and puts it into CarParams' safety parameter. The steering controller, the car controller and panda all read it from there, so
+they can't disagree. Requests stay in the units that the learned steering values are in: 1.0 is the usual 384, and at low speed there is 409 / 384 = 1.065.
+"""
+from __future__ import annotations
+
+from opendbc.car.hyundai.values import CarControllerParams, HyundaiFlags, allow_low_speed_torque, steer_max
+from openpilot.common.swaglog import cloudlog
+from openpilot.whiskers import features
+
+PARAM = "WhiskersLowSpeedTorque"
+
+
+def allow(CP, params) -> bool:
+  """For card, before anything reads CarParams."""
+  allowed = features.on(params, PARAM) and allow_low_speed_torque(CP)
+  if allowed:
+    cloudlog.event("more steering torque at low speed", most=CarControllerParams.STEER_MAX_LOW_SPEED[1][0])
+  return allowed
+
+
+class TorqueLimit:
+  """The most that may be asked for, 1.0 being the usual limit"""
+  def __init__(self, CP):
+    self.CP = CP
+    self.usual = CarControllerParams(CP).STEER_MAX if CP.brand == "hyundai" and not CP.flags & HyundaiFlags.CANFD else 0
+    self.raised = bool(self.usual) and steer_max(CP, self.usual, 0.0) > self.usual
+
+  def at(self, v_ego: float) -> float:
+    return steer_max(self.CP, self.usual, v_ego) / self.usual if self.raised else 1.0
