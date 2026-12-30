@@ -54,7 +54,7 @@ from openpilot.whiskers.models import KNAV, ROUTE_MODELS, STOCK, ModelSelector, 
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 
-NAV_SERVICES = ["navInstruction", "whiskersNavState", "whiskersCarState", "whiskersRoad", "whiskersMapInfo"]  # WhiskersPilot: optional
+NAV_SERVICES = ["navInstruction", "whiskersNavState", "whiskersCarState", "whiskersRoad", "whiskersMapInfo", "whiskersSpeedPlan"]  # WhiskersPilot: optional
 LAT_SMOOTH_SECONDS = 0.0
 LONG_SMOOTH_SECONDS = 0.3
 MIN_LAT_CONTROL_SPEED = 0.3

@@ -125,8 +125,8 @@ class TestSpeed(Case):
       Params().put("WhiskersSignalPause", pause, block=True)
       for mph in (9, 11, 19, 21):
         a = self.assist()
-        self.run_for(a, 1.0, car(v=mph * CV.MPH_TO_MS))
-        states = self.run_for(a, 1.0, car(LEFT, v=mph * CV.MPH_TO_MS))
+        self.run_for(a, 1.0, car(speed=mph * CV.MPH_TO_MS))
+        states = self.run_for(a, 1.0, car(LEFT, speed=mph * CV.MPH_TO_MS))
         assert (PENDING in states) == (mph > least), (pause, mph)
     Params().put("WhiskersSignalPause", 0, block=True)
 

@@ -5,6 +5,7 @@ The operator, 2026-12-30: "Ideally it'd just figure out that i'm approaching a s
 * A stop sign for the car's direction counts from SIGN on. Nobody changes lanes in the last meters before one.
 * A light counts from LIGHT on, but only while the car is slow or slowing down: on a wide road with a light at every block, people do change lanes in
   front of a green one.
+* Any stop that the planner is making, for what the camera sees or the driving model wants, counts from SIGN on: that has the lights that no map has.
 * Once a signal is for a turn it stays that until it goes out, also behind the corner. The same goes for the turn of a route, which route_turn.py knows.
 * A lane change that is under way goes on.
 """
@@ -25,6 +26,7 @@ LIGHT = (50.0, 5.0)
 SLOW = 25 * CV.MPH_TO_MS
 SLOWING = -0.7           # m/s^2
 PASSED = -5.0            # m
+PLAN_STALE = 0.5         # s
 
 
 class SignalAtStop:
@@ -35,9 +37,19 @@ class SignalAtStop:
     except Exception:
       cloudlog.exception("signal_at_stop: no setting, and off for this drive")
     self.age = math.inf   # s since the map last spoke
+    self.plan_age = math.inf  # and the planner
     self.side = NONE      # the signal that is for a turn
 
+  def _planned(self, sm, v: float) -> bool:
+    if self.plan_age > PLAN_STALE or not sm.valid['whiskersSpeedPlan']:
+      return False
+    plan, near = sm['whiskersSpeedPlan'], max(SIGN[0], SIGN[1] * v)
+    approach, seen = plan.approach, plan.seenStop
+    return approach.holding or (approach.stopping and approach.stopDistance < near) or (seen.active and seen.distance < near)
+
   def _here(self, sm, CS) -> bool:
+    if self._planned(sm, max(CS.vEgo, 0.0)):
+      return True
     if self.age > MAP_STALE or not sm.valid['whiskersMapInfo']:
       return False
     v = max(CS.vEgo, 0.0)
@@ -54,6 +66,7 @@ class SignalAtStop:
       return for_route_turn
     CS = sm['carState']
     self.age = 0.0 if sm.updated['whiskersMapInfo'] else self.age + DT_MDL
+    self.plan_age = 0.0 if sm.updated['whiskersSpeedPlan'] else self.plan_age + DT_MDL
     side = signal_side(CS)
     if side == NONE or side != self.side:
       self.side = NONE

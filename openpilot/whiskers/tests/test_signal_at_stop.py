@@ -18,7 +18,7 @@ class FakeSM(dict):
 
 
 class TestSignalAtStop(OpenpilotTestCase):
-  def drive(self, kind="stopSign", mph=30.0, signal=80.0, a=0.0, faces=True, on=True, until=-60.0, nudge=None, route=False):
+  def drive(self, kind="stopSign", mph=30.0, signal=80.0, a=0.0, faces=True, on=True, until=-60.0, nudge=None, route=False, planned=None, plans=True):
     """Lane change states on the way past a stop, with the signal on from `signal` m before it."""
     Params().put_bool(PARAM, on, block=True)
     rule, helper, sm, states = SignalAtStop(Params()), DesireHelper(), FakeSM(), set()
@@ -30,6 +30,15 @@ class TestSignalAtStop(OpenpilotTestCase):
         if d > -10:
           msg.whiskersMapInfo.stops = [{"distance": d, "kind": kind, "facesUs": faces}]
         sm['whiskersMapInfo'], sm.valid['whiskersMapInfo'] = msg.whiskersMapInfo, True
+      sm.updated['whiskersSpeedPlan'] = planned is not None and (plans or frame < 10)
+      if sm.updated['whiskersSpeedPlan']:
+        msg = messaging.new_message('whiskersSpeedPlan')
+        plan = msg.whiskersSpeedPlan
+        if planned == "approach":
+          plan.approach.stopping, plan.approach.stopDistance = 0.0 < d < 90.0 or not plans, max(d, 0.0) if plans else 1.0
+        else:
+          plan.seenStop.active, plan.seenStop.distance = 0.0 < d < 90.0, max(d, 0.0)
+        sm['whiskersSpeedPlan'], sm.valid['whiskersSpeedPlan'] = plan, True
       CS = messaging.new_message('carState').carState
       CS.vEgo, CS.aEgo, CS.rightBlinker = v, a, d < signal
       if nudge is not None and nudge > d > nudge - 5.0:
@@ -53,6 +62,12 @@ class TestSignalAtStop(OpenpilotTestCase):
     assert self.drive("signal", mph=22, signal=45) == {log.LaneChangeState.off}
     assert self.drive("signal", mph=35, signal=45, a=-1.5) == {log.LaneChangeState.off}
     assert PENDING in self.drive("signal", mph=40, signal=60), "past a green light at full speed"
+
+  def test_stop_that_only_the_planner_knows(self):
+    for planned in ("approach", "seen"):
+      assert self.drive("yield", signal=55.0, planned=planned) == {log.LaneChangeState.off}, planned
+      assert PENDING in self.drive("yield", signal=130.0, planned=planned)
+    assert PENDING in self.drive("yield", signal=55.0, planned="approach", plans=False), "an old message says nothing"
 
   def test_lane_change_under_way_goes_on(self):
     assert CHANGING in self.drive(signal=150.0, nudge=130.0)

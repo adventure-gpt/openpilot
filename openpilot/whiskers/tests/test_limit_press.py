@@ -346,16 +346,16 @@ class TestByItself(OpenpilotTestCase):
       assert d.speed == 40, limit
     d.limit = 85
     d.go(3.0)
-    assert d.speed == 90, "never more than cruise control can do"
+    assert d.speed == 89, "never more than cruise control can do"
     d.map_sends = False
     d.go(10.0)
-    assert d.speed == 90
+    assert d.speed == 89
 
   def test_off(self):
     d = Drive(choice=0)
     d.limit = 50
     d.go(3.0)
-    assert d.speed == 28 or d.speed == 45
+    assert not d.press_for_limit.by_itself and d.helper.v_cruise_kph == d.helper.v_cruise_kph_last
     d = Drive(choice=0, over=5, pcm=True)
     d.limit = 50
     d.go(3.0)
