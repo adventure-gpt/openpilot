@@ -9,7 +9,11 @@ from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
+from msgq.visionipc import VisionIpcServer, VisionStreamType
 
+from openpilot.cereal import messaging
+from openpilot.common.params import Params
+from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.modeld.helpers import knav_path, model_path
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
@@ -56,6 +60,80 @@ def compare(name: str) -> None:
     before = said[1]["plan"].copy()
   assert len(warp.blobs) == 2 * BUFFERS, "each buffer is mapped once"
   print("SAME")
+
+
+def modeld(direct: bool) -> None:
+  """The real process, with or without the copies. It says which it was"""
+  from openpilot.selfdrive.modeld.modeld import main
+  load = CameraWarp.load
+  def chosen(width, height):
+    warp = load(width, height) if direct else None
+    print("copied" if warp is None else "direct", flush=True)
+    return warp
+  with mock.patch.object(CameraWarp, "load", chosen):
+    main(demo=True)
+
+
+class TestProcess(OpenpilotTestCase):
+  """modeld itself, on the camera's own buffers as VisionIpc hands them over"""
+  SENT = ("deviceState", "narrowRoadCameraState", "extrinsicsCalibration")
+
+  def setUp(self):
+    super().setUp()
+    if not model_path(f"driving_warp_{CAMERA[0]}x{CAMERA[1]}").is_file():
+      self.skipTest("models not built here")
+    Params().put("WhiskersDrivingModel", "stock", block=True)
+    stride, height, _, self.size = get_nv12_info(*CAMERA)
+    self.pm = messaging.PubMaster(list(self.SENT))
+    self.cameras = VisionIpcServer("camerad")
+    for stream in (VisionStreamType.VISION_STREAM_NARROW_ROAD, VisionStreamType.VISION_STREAM_WIDE_ROAD):
+      self.cameras.create_buffers_with_sizes(stream, BUFFERS, *CAMERA, self.size, stride, stride * height)
+    self.cameras.start_listener()
+
+  def answers(self, direct: bool) -> list[str]:
+    with tempfile.TemporaryFile("w+") as out:
+      child = subprocess.Popen([sys.executable, "-c", f"from {__spec__.name} import modeld; modeld({direct})"], stdout=out, stderr=subprocess.STDOUT)
+      try:
+        for service in self.SENT:
+          for _ in range(120):
+            if self.pm.wait_for_readers_to_update(service, timeout=1) or child.poll() is not None:
+              break
+        said, rng = [], np.random.default_rng(2)
+        sock = messaging.sub_sock("modelV2", timeout=20000)
+        for i in range(PICTURES if child.poll() is None else 0):
+          device, camera, calibration = (messaging.new_message(s, valid=True) for s in self.SENT)
+          device.deviceState.deviceType, camera.narrowRoadCameraState.sensor, camera.narrowRoadCameraState.frameId = "tizi", "ox03c10", i
+          calibration.extrinsicsCalibration.rpyCalib = [0., .01 * i, 0.]
+          for service, message in zip(self.SENT, (device, camera, calibration), strict=True):
+            self.pm.send(service, message)
+          at = 10 ** 9 + i * 50 * 10 ** 6
+          for stream in (VisionStreamType.VISION_STREAM_WIDE_ROAD, VisionStreamType.VISION_STREAM_NARROW_ROAD):
+            picture = np.repeat(rng.integers(0, 256, self.size // 64 + 1, dtype=np.uint8), 64)[:self.size]
+            self.cameras.send(stream, picture.tobytes(), i, at, at)
+          answer = messaging.recv_one(sock)
+          if answer is None:
+            break
+          assert answer.modelV2.frameId == i
+          said.append(str({k: v for k, v in answer.modelV2.to_dict().items() if k != "modelExecutionTime"}))
+      finally:
+        child.send_signal(signal.SIGINT)
+        try:
+          code = child.wait(20)
+        except subprocess.TimeoutExpired:
+          child.kill()
+          code = child.wait()
+      out.seek(0)
+      words = out.read()
+    if code == -signal.SIGILL:
+      self.skipTest("built for the processor of another computer")
+    assert len(said) == PICTURES and ("direct" if direct else "copied") in words.splitlines(), words[-3000:]
+    return said
+
+  def test_modeld_itself_says_the_same_without_copies(self):
+    direct, copied = self.answers(True), self.answers(False)
+    assert len(set(direct)) == PICTURES, "the pictures don't reach the model"
+    for i in range(PICTURES):
+      assert direct[i] == copied[i], f"picture {i}"
 
 
 class TestCameraWarp(unittest.TestCase):
