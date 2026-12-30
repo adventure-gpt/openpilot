@@ -22,12 +22,15 @@ from openpilot.common.realtime import config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features
 from openpilot.whiskers.road_signs import PARTS, PICTURE_H, Eye, MapStop, Path, Pose, Seen, Stop, Stops, look_for_bars, read
+from openpilot.whiskers.sign_camera_off import SWITCHED_OFF
 from openpilot.whiskers.stop_line import FARTHEST, StopLine, find, from_above
 
 EVERY = 5                # pictures of the camera, 20 a second
 # measured on the 3X on 2026-12-29 (model_timing.py): a piece takes 17 ms, the slowest 28, more than the 18 that are free. Still the driving model beside it
 # took 32.5 instead of 32.1 ms, 34.2 at most: it hardly waits for a piece. So what counts is how long the driving model takes, not whether both fit in a row
-PIECE_MOST = 0.040       # s for a piece of the network. Longer than that, a look is no longer done when the next one begins
+# In the car, 2026-12-30: 55, 13, 20 and 19 ms, the first with the picture's preparation, beside the screen and the cameras. The driving model took 34.1 instead
+# of 33.6 ms and lost no picture, and a look was done every 0.25 s. The limit was 40 ms then, and the camera part turned itself off after 15 s
+PIECE_MOST = 0.080       # s for a piece of the network. Past two of the driving model's pictures, a look is no longer done when the next one begins
 MODEL_MOST = 0.042       # s for the driving model, of the 0.050 between two pictures
 DROPS = 4.0              # percent of the driving model's pictures lost, modelV2.frameDropPerc
 TROUBLE = 3.0            # s of either before looking less often
@@ -244,7 +247,7 @@ def main():
   pm = messaging.PubMaster(['whiskersRoadSigns'])
   camera = features.on(Params(), "WhiskersSignCamera")
   signs, pace, network, matrix, client = RoadSigns(), Pace(), None, np.eye(3, dtype=np.float32), None
-  why = "" if camera else "Look for Signs and Lights is off"
+  why = "" if camera else SWITCHED_OFF
   seen: list[Seen] = []
   frame, when, looked_at, sent_at = 0, 0.0, 0.0, 0.0
   took: list[float] = []  # s for each piece of the last look
