@@ -95,6 +95,17 @@ def versions(db) -> dict[str, str]:
   return found
 
 
+def twin(commit: str, ledger: list[dict]) -> str:
+  """The commit with the same files that was driven already, as after taking a version back. Otherwise the commit itself."""
+  def files(c: str) -> str:
+    try:
+      return run("git", "rev-parse", f"{c}^{{tree}}")
+    except RuntimeError:  # not here, or no longer
+      return c
+  mine = files(commit)
+  return next((c for c in dict.fromkeys(r["commit"] for r in ledger) if files(c) == mine), commit)
+
+
 def due(ledger: list[dict], wanted: dict[str, str], todo: list[dict]) -> list[tuple[dict, str]]:
   """(batch, commit) that nobody has driven yet, batch by batch, so that a comparison is complete as early as possible."""
   there = {(r["batch"], r["sim"], r["commit"]) for r in ledger if r["state"] != "failed" or r.get("tries", 1) >= 2}
@@ -136,7 +147,7 @@ def _start(db, say, most: int) -> int:
   if free <= 0:
     say("enough is running already")
     return 0
-  going = due(ledger, versions(db), batches())
+  going = due(ledger, {which: twin(c, ledger) for which, c in versions(db).items()}, batches())
   for batch, commit in going[:free]:
     url = run("gh", "workflow", "run", "whiskers-ci.yml", "-R", FORK, "--ref", SIMULATOR, "-f", f"worldsim={batch['sim']}", "-f", f"worldsim_ref={commit}",
               "-f", "lint=false", "-f", "tests=test_worldsim")

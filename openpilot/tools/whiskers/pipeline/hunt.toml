@@ -2,12 +2,12 @@
 # is public. `sim` is what comes after `python -m openpilot.tools.whiskers.worldsim`; docs/whiskerspilot/WORLD-SIM.md explains the words.
 
 # Branches where the next version is put together. The first that has something the car doesn't have yet is compared with the car's
-next = ["whiskerspilot-ahead", "whiskerspilot-screen"]
+next = ["whiskerspilot-longfix-calm-rollon", "whiskerspilot-ahead"]
 
 [[batch]]
 name = "snow-covered"
 sim = 'sweep "open road" "gentle curves" "curves 45 mph" "stopped car 35 mph" "stop sign known to the map" look=snow grip=2.5 speed=25mph,40mph'
-why = "no lines, only wheel tracks, and tires that give a third: does it find the lane, and where does it stop"
+why = "no lines, only wheel tracks, and tires that give a third: does it find the lane, does it say so if not, and where does it stop"
 
 [[batch]]
 name = "snow-falling"

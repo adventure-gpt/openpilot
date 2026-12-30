@@ -482,7 +482,7 @@ def _row(t, s, d, ego: Ego, stack, thought, scene: Scene, pose: Pose, near: tupl
                d - j.CAR_WIDTH / 2 + left, right - d - j.CAR_WIDTH / 2, scene.track.lines_known(s), float(np.clip(1 - speeds.min() / max(ego.v, 1.0), 0, 1)),
                str(model.meta.laneChangeState), off[1], off[2], scene.world.traffic(), getattr(scene.world, "j", frame),
                _soon(model.meta.disengagePredictions.brakeDisengageProbs), _soon(model.meta.disengagePredictions.steerOverrideProbs),
-               *(stack.signs.nearest() if stack.signs is not None else ()))
+               *(stack.signs.nearest() if stack.signs is not None else ()), line_p=max([float(p) for p in model.laneLineProbs][1:3], default=0.0))
 
 
 def _soon(chances) -> float:

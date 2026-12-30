@@ -83,6 +83,7 @@ class Row:
   driver_steers: float = 0.0   # ...and take the wheel
   sign: float = math.inf       # m to the line of the next stop that the version's sign camera tells...
   sign_says: str = ""          # ...and what to do there
+  line_p: float = 1.0          # how sure the model is of the lane's lines: the surer of the two
 
 
 @dataclass

@@ -974,6 +974,8 @@ class TestHunt(Temporary):
     self.asked: list[tuple[str, ...]] = []
 
   def github(self, *command, timeout=60):
+    if command[:2] == ("git", "rev-parse"):  # every commit has other files
+      return command[-1]
     self.asked.append(command)
     if command[:3] == ("gh", "workflow", "run"):
       return f"https://github.com/x/y/actions/runs/{100 + len(self.asked)}"
@@ -1043,6 +1045,18 @@ class TestHunt(Temporary):
     minute(4, 200, name="rlog.zst.partial")
     self.assertEqual(hunt.screen(self.tmp / "0000001c--aa"), {"late": 10.0, "worst": 2, "minutes": {1: 0.0, 2: 20.0}, "work": 36.0})
     self.assertIsNone(hunt.screen(self.tmp / "nothing"))
+
+  def test_a_version_with_the_same_files_was_driven_already(self):
+    trees = {"a": "1", "b": "2", "c": "2"}
+
+    def git(*command, timeout=60):
+      commit = command[-1].removesuffix("^{tree}")
+      if commit not in trees:
+        raise RuntimeError("unknown commit")
+      return trees[commit]
+    with mock.patch.object(hunt, "run", git):
+      ledger = [{"commit": "gone"}, {"commit": "a"}, {"commit": "b"}]
+      self.assertEqual([hunt.twin(c, ledger) for c in ("a", "b", "c", "d")], ["a", "b", "b", "d"])
 
   def test_which_versions(self):
     """What is on the 3X, not what its newest drive had. A branch that is already in the car isn't the next version."""
