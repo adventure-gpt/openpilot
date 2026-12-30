@@ -78,11 +78,12 @@ class PlacesTestCase(OpenpilotTestCase):
 class TestNames(PlacesTestCase):
   def test_what_people_call_them(self):
     for query, name in (("dunkins", "Dunkin'"), ("Dunkin's", "Dunkin'"), ("the 99", "Ninety Nine Restaurant & Pub"),
-                        ("99 Restaurants", "Ninety Nine Restaurant & Pub"), ("cumbies", "Cumberland Farms"), ("macdonalds", "McDonald's"), ("99 cent market", "99 Cent Market")):
+                        ("99 Restaurants", "Ninety Nine Restaurant & Pub"), ("cumbies", "Cumberland Farms"), ("macdonalds", "McDonald's"),
+                        ("99 cent market", "99 Cent Market")):
       assert self.names(query)[0] == name, (query, self.names(query))
 
   def test_words_that_no_name_has(self):
-    for query, name in (("mcdonald's drive thru", "McDonald's"), ("mcdonalds restaurant", "McDonald's"), ("home depot store", "The Home Depot")):
+    for query, name in (("mcdonald's drive through", "McDonald's"), ("mcdonalds restaurant", "McDonald's"), ("home depot store", "The Home Depot")):
       found = places.search(query, HERE)
       assert found[0].name == name and not found[0].missing, (query, found)
     assert self.names("cheap gas") == self.names("gas") == self.names("24 hour gas") != []
@@ -208,6 +209,15 @@ class TestTogether(PlacesTestCase):
     self.online(lambda query: [geocode.Place("Fenmoor", "Eastfield, New Hampshire", 44.14, -71.30, kinds="park"),
                                geocode.Place("Fenmoor Park", "4 Elm St, Eastfield, New Hampshire", 44.1701, -71.30, kinds="stadium")])
     assert geocode.search("fenmoor park", HERE, self.params)[0].name == "Fenmoor Park"
+
+  def test_hours_are_not_a_house_number(self):
+    asked = []
+    self.online(lambda query: asked.append(query) or [geocode.Place("24 Gas", "24 Hour Rd, Melbourne", -37.8, 145.0, house="24")])
+    for query in ("24 hour gas", "24hr gas", "gas open 24 hours", "gas 24/7"):
+      assert geocode.search(query, HERE, self.params)[0].name == "Gas station", query
+    assert asked == ["gas"] * 4
+    geocode.search("24 Elm Street, Eastfield NH", HERE, self.params)
+    assert asked[-1] == "24 Elm Street, Eastfield NH", "a house number stays"
 
   def test_a_town_that_both_know(self):
     self.online(lambda query: [geocode.Place("Westfield", "New Hampshire, United States", 44.401, -71.601)])

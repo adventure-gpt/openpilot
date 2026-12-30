@@ -111,13 +111,15 @@ ALIASES = {"dunkin donuts": "dunkin", "dunkin donut": "dunkin", "dunks": "dunkin
            "mc donalds": "mcdonalds", "wal mart": "walmart", "711": "7 eleven", "bk": "burger king", "kentucky fried chicken": "kfc",
            "home depo": "home depot", "bjs wholesale": "bjs", "dunkins": "dunkin", "macdonalds": "mcdonalds", "game stop": "gamestop",
            "cumbys": "cumberland farms", "cumbies": "cumberland farms", "bww": "buffalo wild wings", "bdubs": "buffalo wild wings",
-           "99 restaurants?": "ninety nine restaurant", "99s": "ninety nine restaurant"}
+           "5 guys": "five guys", "99 restaurants?": "ninety nine restaurant", "99s": "ninety nine restaurant"}
 WHOLE_ALIASES = {"99": "ninety nine restaurant", "the 99": "ninety nine restaurant"}  # only if nothing else was typed
-# says nothing about which place, if there is none that has it in its name: "cheap gas", "hyundai dealer", "mcdonalds drive thru"
+# says nothing about which place, if there is none that has it in its name: "cheap gas", "hyundai dealer"
 WEAK = {"cheap", "cheapest", "best", "good", "great", "any", "some", "a", "an", "my", "for", "to", "go", "24", "7", "hour", "hours", "late", "night", "open",
         "today", "dealer", "dealers", "dealership", "store", "stores", "shop", "shops", "restaurant", "restaurants", "place", "places", "location",
         "locations", "drive", "dr", "thru", "through"}  # codespell:ignore thru
-HERE = re.compile(r"\b(?:near(?:est)?(?: to)? (?:me|here|by)|nearby|nearest|closest|around (?:here|me)|close (?:by|to me)|open now)\b", re.IGNORECASE)
+# "24 hour pharmacy" would be house number 24 of a street in Australia
+HERE = re.compile(r"\b(?:near(?:est)?(?: to)? (?:me|here|by)|nearby|nearest|closest|around (?:here|me)|close (?:by|to me)|"
+                  r"open (?:now|late|today|24 ?hours)|24[ -]?(?:hours?|hrs?|h)|24/7)\b", re.IGNORECASE)
 LINKS = {"in", "near", "by", "around"}  # "coffee in Lincoln"
 
 
@@ -146,7 +148,7 @@ class Wanted:
 
 
 def clean(query: str) -> str:
-  """The query without "near me": closest first is how it's done anyway, and "me" would be Maine."""
+  """The query without "near me" and "24 hour": closest first is how it's done anyway, "me" would be Maine, and nobody here knows opening hours."""
   return " ".join(HERE.sub(" ", query).split()) or query.strip()
 
 
