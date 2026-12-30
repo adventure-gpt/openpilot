@@ -249,7 +249,7 @@ model took a typical 0.55 s from 25 to 50% and 1.65 s to 80%, and at 45 mph the 
 - **Stands** (2026-12-29). The driving model often takes a standing car far ahead for one that drives: at 65 mph it gave the last car of a queue 45 mph. Upstream then refuses the
   radar's standing object for about 2 s. But the model's own distance to that car shrinks as fast as for a standing one. When it does for 0.6 s, by more than half of what a
   standing car's would, at the place of an object that stands straight ahead, the object counts. Not when the model sees the car about as fast as ours (over 80%): then it drives,
-  and the object is a bridge or a sign.
+  and the object is a bridge or a sign. The radar may have only a sign behind the car and not the car itself. So the car counts as never farther away than the camera says.
 
 **A sensor alone never brakes.** Radars report bridges, signs and parked cars, 74 an hour (above), and in Bryan's drives a car that was turning off lay in the
 path for two seconds while the model rightly saw nobody.
@@ -308,6 +308,22 @@ Every drive ran at 20 Hz without a late frame.
 | and Trust a Car Two Sensors See, before the rule "stands" | 32 mph | |
 | with the rule "stands" | 7 mph | |
 | and the braking of `whiskerspilot-longfix-lead` a08a5b825, and more reserve until the car brakes as hard as asked | | **stops three times**, 1.2 to 1.8 m short |
+
+**The same with an untidy radar** (`--real-radar`: late, noisy, with bridges and signs, as in the 93 public minutes), 8 different radars per scene, all of the 3X's settings on:
+
+| | The version of 2026-12-30, 03:43 UTC | With "stands", longfix-lead and the reserve |
+|---|---|---|
+| End of a queue, 65 mph | hits 7 of 8, at 16 to 53 mph | hits 4 of 8, at 16 to 43 mph |
+| Standing car, 55 mph | hits 1 of 8, at 21 mph; another time the car steers around it | hits 1 of 8, at 14 mph; the same |
+| Traffic brakes hard to a crawl, 70 mph | hits 1 of 8, at 17 mph; otherwise 4.3 to 10.7 m left | hits none of 8, 10.7 to 14.4 m left, once 0.5 m |
+
+So a queue at highway speed is **not** solved: it is sometimes prevented, and otherwise the impact is lower. In the simulator the camera is sure of the car at 117 m and later, when full braking
+would have had to begin already. A rule that braked by the camera's distance alone, without waiting for its speed, was tried and dropped (branch `whiskerspilot-radaraeb-try-early`): 5 of 8 hit instead of 4.
+
+**Open: the brakes let go when the driving model changes its mind.** In one of the 8 runs with the standing car the model decided to steer around it, 21 m before it at 27 mph. Its certainty of
+a car ahead fell from 80 to 27%, and below 50% nothing in WhiskersPilot follows a car, although the radar still had it straight ahead. The car passed at 17 mph with half a meter to spare, in the next lane and without a turn
+signal. On Bryan's drives the certainty fell like that in 3 of 28 approaches to a car that stood or crept, each time at 15 mph while he was braking. Whether the car should keep braking then can be judged
+from recordings with both the driving model and the radar's reports. The first of those comes from the drive of 2026-12-30.
 
 - With the setting the distance of the car ahead no longer jumps between radar and camera: 1 time instead of 9 in front of a stopped truck, 0 instead of 8 behind a car that brakes hard.
 - On the 93 public minutes above, "stands" changes nothing. With a camera that takes every car for a 30% slower one than ours, it spoke for one frame, about the right car.

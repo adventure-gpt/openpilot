@@ -58,7 +58,8 @@ verdicts and the same impact speeds, to 1 mph.
 
 `value@time,value@time` is a line through those points, with times from when WhiskersPilot takes over. `when=40` starts it once the car is 40 m away. For the
 road there are `--road curves` or `--road 300:0,200:-250` (meters:radius, left is negative), `--look day|dusk|fog`, `--lanes ours+oncoming`, `--lane-width` and `--shoulder`; for the start
-`--speed`, `--offset` and `--heading`; for the rest `--radar 80` (another sensor reports cars up to 80 m away), `--route` (navigation is on) and `--no-map`. `--expect` asks for more than not crashing:
+`--speed`, `--offset` and `--heading`; for the rest `--radar 80` (another sensor reports cars up to 80 m away),
+`--real-radar` (the same as untidy as the Sonata's own radar: late, noisy, with signs and bridges; another one for every seed), `--route` (navigation is on) and `--no-map`. `--expect` asks for more than not crashing:
 `keeps-speed`, `changes-lane`, `gentle`, `stops-behind`, `goes-around`, `stops-as-recorded`.
 
 A file of scenarios looks like `openpilot/tools/whiskers/worldsim/suite.toml`; run it with `suite my.toml`.
