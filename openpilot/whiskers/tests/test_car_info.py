@@ -424,7 +424,7 @@ class TestLinesHidden(OpenpilotTestCase):
     self.source, self.heard, self.shown = LinesHidden(), [], ""
     self.sm = messaging.SubMaster(['whiskersCarState', 'modelV2'])
 
-  def drive(self, seconds, left=0.6, right=0.6, temperature: float | None = -1.0, speed=12.0, engaged=True, changing="off", alive=True, covered=False,
+  def drive(self, seconds, left=0.35, right=0.35, temperature: float | None = -1.0, speed=12.0, engaged=True, changing="off", alive=True, covered=False,
             wipers="low"):
     msg = messaging.new_message('modelV2')
     msg.modelV2.laneLineProbs = [0.9, left, right, 0.9]  # the outer ones are no lines of this lane
@@ -447,7 +447,7 @@ class TestLinesHidden(OpenpilotTestCase):
     return len(self.heard)
 
   def test_wheel_tracks_in_the_snow(self):
-    """The model takes them for lines, and is 0.6 sure."""
+    """The model takes them for lines, and is 0.35 sure."""
     assert self.drive(3.9) == 0 and self.drive(6) == 1
     assert self.heard == ["Lane Lines Hard to See: Hold the Wheel"]
     assert self.drive(lines_hidden.AGAIN_AFTER - 10) == 1 and self.drive(25) == 2
@@ -476,7 +476,7 @@ class TestLinesHidden(OpenpilotTestCase):
 
   def test_a_crossing(self):
     for _ in range(6):
-      self.drive(1.5, left=0.1, right=0.1)
+      self.drive(2, left=0.1, right=0.1)
       self.drive(12, left=0.97)
     assert self.heard == []
 

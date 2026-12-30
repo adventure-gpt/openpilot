@@ -1,11 +1,12 @@
 """Says in the cold that the driving model hardly sees the lane's lines, as on a road covered with snow (WhiskersPilot).
 
-Without lines the model has no lane to hold. On a simulated road covered with snow it left the lane in every bend, by 1.6 to 3.3 m and already at 25 mph,
-and nothing told the driver. It isn't blind then: it takes wheel tracks for lines, and is about 0.65 sure of them. On real roads without snow it is more
-than 0.86 sure of a line for 90% of the time, but not always: worn paint, wide crossings and streets without any are there in summer too.
+Without lines the model has only wheel tracks to go by. On a simulated road covered with snow it drove 0.3 to 0.8 m left of the lane's middle, up to 1.0 m
+and onto the line in the middle of the road, and nothing told the driver. It was 0.3 to 0.4 sure of the lines then, and 0.9 and more on a wet road in
+falling snow that shows them. On real roads without snow it is more than 0.86 sure for 90% of the time, but not always: worn paint, wide crossings and
+streets without any are there in summer too.
 
 So how sure it has to be depends on the weather. With the wipers on near freezing, or not long ago, there may be snow on the road: little is enough to say
-it. In the cold alone the lines have to be gone. 132 recorded engaged minutes above 24 mph, all without snow, would have had it 14 times with the first rule
+it. In the cold alone the lines have to be gone. 132 recorded engaged minutes above 24 mph, all without snow, would have had it 5 times with the first rule
 and never with the second.
 It says something and changes nothing about the driving. The numbers come from drawings of snow and drives without it: look again after a drive in snow.
 """
@@ -17,7 +18,7 @@ from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.selfdrived.events import Alert, AlertSize, AlertStatus, AudibleAlert, Priority, VisualAlert
 
 ALERT_TYPE = "whiskersLinesHidden/warning"
-SURE_IN_SNOW = 0.7       # of 1, the surer of the lane's two lines
+SURE_IN_SNOW = 0.5       # of 1, the surer of the lane's two lines
 SURE_IN_THE_COLD = 0.3
 AVERAGED = 4.0           # s, and at least so long since it steers at this speed
 FAST = 10.7              # m/s, 24 mph. Slower, it is a parking lot, a turn or a street without paint
