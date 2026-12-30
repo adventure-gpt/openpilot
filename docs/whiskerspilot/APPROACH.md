@@ -190,6 +190,20 @@ where care isn't wrong, and nothing tells them from a real stop in that second.
   added in the file on the 3X only, not in this repository.
 - **A light.** The map has most of them but never their color. The model has to see red.
 - **A bend that both draw too wide.**
+- **A car ahead that brakes very hard.** The camera notices the braking late. Since 2026-12-29 the braking is also read from the car's falling speed (`lead_braking.py`), which
+  shows it about half a second earlier. Speed at the impact in WhiskersSim, with Stronger Emergency Braking on:
+
+  | Our speed, braking of the car ahead | Before | Now |
+  | --- | --- | --- |
+  | 25 mph, 4 m/s² | 5 mph | no impact, 1.5 m left |
+  | 25 mph, 6 m/s² | 9 mph | 3 mph |
+  | 35 mph, 4 m/s² | 12 mph | 5 mph |
+  | 45 mph, 4 m/s² | 17 mph | 6 mph |
+  | 45 mph, 6 m/s² | 24 mph | 14 mph |
+
+  **So it still hits the car ahead in four of the five.** No limit was raised. On 161 recorded minutes it spoke 8 times, each time for a car that really slowed hard, and
+  emergency braking stepped in 0 times, as before. It goes on and off with More Room Behind Cars, and needs the camera at least 90% sure of the car.
+  Not tried in the car.
 
 **Be ready to brake at every sign and light.**
 

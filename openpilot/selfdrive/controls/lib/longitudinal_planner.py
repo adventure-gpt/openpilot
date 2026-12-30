@@ -103,10 +103,11 @@ class LongitudinalPlanner:
 
     # WhiskersPilot: how it stops is a setting of its own
     self.mpc.set_weights(prev_accel_constraint, personality=self.modes.for_lead(personality, sm['radarState']) if self.modes is not None else personality)
+    lead_braking = self.approach.lead_braking(sm) if self.CP.openpilotLongitudinalControl else 0.0  # WhiskersPilot: by its speed
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, max(self.output_a_target, ACCEL_MIN))  # WhiskersPilot: hard braking is outside the MPC's range
       self.mpc.update(sm['modelV2'], sm['radarState'], personality=personality, long_follow=self.long_follow, room=self.approach.lead_room,
-                      braking=self.approach.lead_braking(sm))
+                      braking=lead_braking)
     else:
       self.mpc.set_cur_state(v_ego, sm['carState'].aEgo)
       self.mpc.update(None, sm['radarState'], personality=personality, long_follow=self.long_follow)
@@ -168,7 +169,8 @@ class LongitudinalPlanner:
     # WhiskersPilot: only when ACCEL_MIN doesn't stop the car in time, and only on a car set up for it
     hard_brake = None
     if not reset_state:
-      hard_brake = self.hard_brake.update(v_ego, sm['carState'].aEgo, sm['radarState'], witnessed(sm) if self.second_witness else None)
+      hard_brake = self.hard_brake.update(v_ego, sm['carState'].aEgo, sm['radarState'], witnessed(sm) if self.second_witness else None,
+                                          braking=lead_braking)
     if hard_brake is not None:
       self.output_a_target = hard_brake
       self.fcw = True

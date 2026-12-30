@@ -97,9 +97,10 @@ class HardBrake:
     self.objects = [-1, -1]
     self.active = False
 
-  def update(self, v_ego: float, a_ego: float, radar_state, witnessed: tuple[bool, bool] | None = None) -> float | None:
+  def update(self, v_ego: float, a_ego: float, radar_state, witnessed: tuple[bool, bool] | None = None, braking: float = 0.0) -> float | None:
     """The acceleration to ask for, below ACCEL_MIN, or None while the usual limit is enough.
-    witnessed: from second_witness.py, for each lead. None with its setting off"""
+    witnessed: from second_witness.py, for each lead. None with its setting off.
+    braking: m/s^2 that the nearest lead brakes with by its speed, from lead_braking.py, where the camera's report is late"""
     if not self.enabled:
       return None
 
@@ -109,7 +110,7 @@ class HardBrake:
       sure = HARD_BRAKE_PROB if witnessed is not None and (witnessed[i] or goes_on) else MIN_LEAD_PROB
       self.objects[i] = measured
       if lead.present and lead.modelProb >= sure and v_ego > MIN_SPEED and v_ego - lead.vLead > MIN_CLOSING:
-        need.append(required_decel(v_ego, a_ego, lead.dRel, max(lead.vLead, 0.0), lead.aLeadK, self.delay))
+        need.append(required_decel(v_ego, a_ego, lead.dRel, max(lead.vLead, 0.0), min(lead.aLeadK, -braking) if i == 0 else lead.aLeadK, self.delay))
       else:
         need.clear()
 

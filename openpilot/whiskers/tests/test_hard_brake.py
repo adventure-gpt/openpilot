@@ -113,6 +113,19 @@ class TestHardBrake(unittest.TestCase):
   def test_second_lead_counts(self):
     self.assertIsNotNone(self.run_law(*[radar(lead(80, 20.0), lead(35))] * CONFIRM_FRAMES)[-1])
 
+  def test_braking_seen_in_the_speed(self):
+    """The camera reports 0.5 m/s^2 while the nearest car's speed falls with 5: that counts, for that car only, and never less than the camera's"""
+    def last(one, two, braking):
+      CP = sonata()
+      law = HardBrake(CP, -6.0)
+      return [law.update(20.0, 0.0, radar(one, two), braking=braking) for _ in range(CONFIRM_FRAMES)][-1]
+    near = lead(30.0, 16.0, -0.5)
+    assert last(near, NO_LEAD, 0.0) is None
+    assert last(near, NO_LEAD, 5.0) < ACCEL_MIN
+    assert last(NO_LEAD, near, 5.0) is None
+    hard = lead(30.0, 16.0, -5.0)
+    assert last(hard, NO_LEAD, 0.0) == last(hard, NO_LEAD, 3.0) == last(near, NO_LEAD, 5.0)
+
   def test_never_below_the_limit(self):
     for d in (3, 10, 30, 45):
       self.assertGreaterEqual(self.run_law(*[radar(lead(d))] * 10)[-1], -6.0)
