@@ -37,6 +37,8 @@ EVEN_START = 0.6         # m/s^2, begin when an even slowdown takes this much...
 EVEN_KEEP = 0.3          # ...and go on until it takes less than this
 AGREED = 6               # frames in a row that have to say so. The mildest of them counts
 WORTH = 2.0              # m/s, smaller slowdowns are left to the model
+EVEN_LEAD_SOON = 1.0     # s: behind a car that is no slower than ours by then there is nothing to brake for yet. The model plans to stand behind it some
+EVEN_LEAD = ((-0.5, 0.5), (1.0, 0.0))  # time, and our car fell back from 15 mph on, crept for 9 s and stood 14 m behind the queue (0d, S 1390). m/s, share
 SURE_AFTER = 4.0         # s, where the map knows the road and has no reason there, and nobody is ahead: only a slowdown planned for this long counts in full
 REASON_BEND = 1.2        # m/s^2 sideways by the map's radius: a bend is a reason for the speed that gives this much, and not for less
 REASON_NEAR = (-40.0, 30.0)   # m from the slowest place of the plan to something on the map that explains it
@@ -217,6 +219,9 @@ ROLL_NEAR = 30.0         # m, the place counts from here on
 ROLL_STANDS = 0.5        # m/s
 # m/s, m/s^2: no more than this for the last 2 m, where the model's place is only noise. The model may ask for more
 SIGN_END = ((0.3, 1.2, 2.5), (0.9, 1.9, 2.3))
+# The same for the speed at which the brakes have answered: at 3 mph the car still slowed down with 2.1 m/s^2, and ended with 1.4 (0e 16:13)
+SIGN_END_SOON = ((0.2, 0.8, 1.8), (0.7, 1.4, 2.3))
+SIGN_END_LAG = 0.35      # s
 END_SPEED = 5.0          # m/s where the road ends and the car has to turn, stop sign or not
 LIFT = 0.4               # m/s^2 before a crossing where there should be a stop sign, by the look of the roads, but the map has none
 LIFT_START = 1.2         # m/s^2, begin when stopping there would take this much
@@ -573,9 +578,18 @@ class Approach:
     if self.on.stop and planned < STOP_PLANNED_MAP and (self._at_line(w, where) or (self.unmapped and self.stop_at is not None)):
       need = self._later(w, need)
     self.doubted = min(self.doubted + self.dt, SURE_AFTER) if need > EVEN_KEEP else max(self.doubted - self.dt, 0.0)
+    need *= self._not_leaving(w, where)
     if where > w.reach or self._explained(w, where, planned):
       return need
     return need * float(np.interp(self.doubted, [0.5, SURE_AFTER], [0.0, 1.0]))
+
+  @staticmethod
+  def _not_leaving(w: World, where: float) -> float:
+    """How much a slowdown counts that the model plans behind the car ahead: nothing while that car drives away from ours"""
+    if not w.leads or not w.lead_accels or where < w.leads[0][0] - LEAD_NEAR_STOP:
+      return 1.0  # a stop of our own, before that car
+    soon = w.leads[0][1] + min(w.lead_accels[0], 0.0) * EVEN_LEAD_SOON
+    return float(np.interp(soon - w.v, *EVEN_LEAD))
 
   def _explained(self, w: World, where: float, planned: float) -> bool:
     """Whether anything that is known makes sense of slowing down to this speed at this distance."""
@@ -826,7 +840,7 @@ class Approach:
     if even <= EVEN_KEEP and w.v >= 4.0:
       return 0.0
     if at_line and w.v < SIGN_END[0][-1]:
-      even = min(even, float(np.interp(w.v, *SIGN_END)))
+      even = min(even, float(np.interp(w.v, *SIGN_END)), float(np.interp(w.v + min(w.a, 0.0) * SIGN_END_LAG, *SIGN_END_SOON)))
     return min(max(even, LAST_METERS if last else 0.0), HARDEST)
 
   # *** what the planner uses ***

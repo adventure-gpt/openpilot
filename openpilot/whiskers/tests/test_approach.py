@@ -509,7 +509,8 @@ class TestStopSign(unittest.TestCase):
     """Up to a line that the map may know. The model plans the stop from this far, and brakes for it by itself only at the end, as it did there.
     as_before: evenly, as at a light"""
     car = Car(v, Settings())
-    even_only = {"SIGN_LATER": 0.0, "SIGN_BEFORE": 0.0, "SIGN_STEADY": 1.0, "SIGN_END": ((0.0, 0.1), (HARDEST, HARDEST))} if as_before else {}
+    even_only = {"SIGN_LATER": 0.0, "SIGN_BEFORE": 0.0, "SIGN_STEADY": 1.0,
+                 **dict.fromkeys(("SIGN_END", "SIGN_END_SOON"), ((0.0, 0.1), (HARDEST, HARDEST)))} if as_before else {}
     with mock.patch.multiple(approach, **even_only) if even_only else contextlib.nullcontext():
       while car.t < 40.0 and not (car.v == 0.0 and car.rule.hold):
         left = line - car.x
@@ -552,6 +553,17 @@ class TestStopSign(unittest.TestCase):
         a = rule.cap(world(1.8, x=x, speeds=speeds, lines=(Line(left, kind, False, kind == "stopSign"),)), 0.0)
       asked[kind] = a
     assert all(-2.15 < a <= -approach.LAST_METERS for a in asked.values()), f"without a limit {-approach.HARDEST}: {asked}"
+
+  def test_the_end_counts_on_brakes_that_are_late(self):
+    """0e 16:13: at 3 mph the car still slowed down with 2.1 m/s^2, and ended with 1.4. What it brakes with now decides how soon it eases off"""
+    def asked(a: float) -> float:
+      rule = Approach(ONLY["stop"], DT_MDL)
+      for _ in range(40):
+        x, speeds = plan_to_stop(1.4, 0.5)
+        out = rule.cap(world(1.4, a=a, x=x, speeds=speeds, lines=(Line(0.5, "stopSign", False, True),)), 0.0)
+      return -out
+    gently, hard = asked(-0.5), asked(-2.1)
+    assert approach.LAST_METERS <= hard < 1.4 < gently, (gently, hard)
 
   def test_a_stop_from_12_mph_begins_sooner(self):
     """0f 4:05: the brakes are late, and with only two seconds left 1.9 m/s^2 came too late as well. It became 2.0, and a jolt at the end"""
@@ -643,6 +655,21 @@ class TestLeadStops(unittest.TestCase):
     rule = Approach(ONLY["lead"], DT_MDL)
     for k in range(50):
       assert rule._lead_stops(world(15.0, leads=((25.0, 13.0),), lead_accels=(-4.0 if k % 5 == 0 else 0.0,))) == 0.0
+
+  def test_no_early_braking_behind_a_car_that_drives_away(self):
+    """The queue at S 1390 of drive 0000000d: the model planned to stand behind the car ahead some time, which was still faster than ours"""
+    def asked(speed: float, brakes: float = 0.4, v: float = 7.0, stands: float = 24.0, distance: float = 25.0) -> float:
+      x, speeds = plan_to_stop(v, stands)
+      rule = Approach(ONLY["even"], DT_MDL)
+      for _ in range(20):
+        rule.cap(world(v, x=x, speeds=speeds, leads=((distance, speed),), lead_accels=(-brakes,)), -0.15)
+      return rule.asked["even"]
+    evenly = asked(5.0)
+    assert evenly > 0.8
+    assert asked(8.0) == 0.0
+    assert 0.0 < asked(7.2) < evenly            # no step in between
+    assert asked(8.0, brakes=2.0) == evenly     # it is slower than ours soon
+    assert asked(8.0, distance=45.0) == evenly  # our own stop, well before that car
 
   def test_no_pulling_up_to_a_car_that_is_too_close(self):
     def pulls(distance: float, lead: float, settings: Settings) -> float:
