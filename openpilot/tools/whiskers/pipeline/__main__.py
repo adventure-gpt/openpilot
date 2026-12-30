@@ -112,19 +112,19 @@ def schedule(on: bool) -> int:
   from openpilot.tools.whiskers.pipeline import archive_service
 
   program = archive_service.put_program()
-  runner = hosts.HOME / "update.pyw"
+  runner, python = hosts.HOME / "update.pyw", Path(sys.base_prefix)  # sys.executable may be one of uv's, which is gone when this ends
   runner.parent.mkdir(parents=True, exist_ok=True)
   runner.write_text(
     f'''import subprocess, sys
 with open(r"{hosts.HOME / 'update.log'}", "w", encoding="utf-8") as log:
-  sys.exit(subprocess.run([r"{Path(sys.executable).with_name('python.exe')}", "-m", "openpilot.tools.whiskers.pipeline", "update"],
+  sys.exit(subprocess.run([r"{python / 'python.exe'}", "-m", "openpilot.tools.whiskers.pipeline", "update"],
                           cwd=r"{program}", stdin=subprocess.DEVNULL,
                           stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS, timeout=7200).returncode)
 ''',
     encoding="utf-8",
   )
   return subprocess.run(
-    ["schtasks", "/create", "/tn", TASK, "/sc", "minute", "/mo", "30", "/f", "/tr", f'"{Path(sys.executable).with_name("pythonw.exe")}" "{runner}"']
+    ["schtasks", "/create", "/tn", TASK, "/sc", "minute", "/mo", "30", "/f", "/tr", f'"{python / "pythonw.exe"}" "{runner}"']
   ).returncode
 
 

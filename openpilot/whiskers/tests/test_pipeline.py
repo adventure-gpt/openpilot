@@ -384,6 +384,7 @@ class TestArchive(Temporary):
   def setUp(self):
     super().setUp()
     self.enterContext(mock.patch.object(archive, "CONFIG", self.tmp / "archive.json"))
+    self.enterContext(mock.patch.object(archive, "RAN", self.tmp / "collected.json"))
     self.enterContext(mock.patch.object(archive.hosts, "oracle", return_value=None))
     self.enterContext(mock.patch.object(archive.hosts, "threex", return_value=None))
     self.where = self.tmp / "disk"
@@ -459,6 +460,29 @@ class TestArchive(Temporary):
       self.assertEqual((archive.run(say=lambda _: None)["left"], len(copied), way), (0, 4, []))
       self.assertNotIn("only on the 3X", archive.health(where)["text"])
       self.assertEqual((archive.run(say=lambda _: None, paid=True)["left"], len(copied)), (0, 7))  # somebody asked for it
+
+  def test_health_says_when_the_runs_stop(self):
+    """On 2026-12-30 two were missed, and nothing said so."""
+    where, now = self.fresh(), time.time()  # noqa: TID251
+    archive.RAN.write_text(json.dumps({"at": now - 4 * 3600}))
+    said = archive.health(where)
+    self.assertTrue(said["problem"])
+    self.assertIn("The PC hasn't looked for new drives since", said["text"])
+    self.assertNotIn("hasn't looked", archive.health(where, up=600)["text"])  # it was just turned on
+    archive.RAN.write_text(json.dumps({"at": now - 3600}))
+    self.assertNotIn("hasn't looked", archive.health(where)["text"])
+
+  def test_the_task_has_a_python_that_stays(self):
+    """uv's own is deleted when the command that made the task ends: on 2026-12-30 every run after that failed."""
+    asked = []
+    with (mock.patch.object(program.sys, "platform", "win32"), mock.patch.object(program.sys, "executable", str(self.tmp / "uv" / "python.exe")),
+          mock.patch.object(program.hosts, "HOME", self.tmp), mock.patch.object(archive_service, "put_program", return_value=self.tmp / "program"),
+          mock.patch.object(program.subprocess, "run", side_effect=lambda command: asked.append(command) or mock.Mock(returncode=0))):  # fmt: skip
+      self.assertEqual(program.schedule(True), 0)
+    lasting = str(Path(sys.base_prefix) / "python")
+    self.assertIn(lasting, asked[0][-1])
+    self.assertIn(lasting, (self.tmp / "update.pyw").read_text())
+    self.assertNotIn(str(self.tmp / "uv"), asked[0][-1] + (self.tmp / "update.pyw").read_text())
 
   def test_the_copy_comes_before_reading_on_the_3x(self):
     """Reading an afternoon there takes most of an hour, and the Wi-Fi may be gone by then."""
@@ -606,6 +630,7 @@ class Disk(Temporary):
     self.said: list[str] = []
     for what in (
       mock.patch.object(archive, "CONFIG", self.tmp / "archive.json"),
+      mock.patch.object(archive, "RAN", self.tmp / "collected.json"),
       mock.patch.object(archive, "GB", 1000 * self.SIZE),
       mock.patch.object(archive, "FLOOR", self.LIMITS.logs),
       mock.patch.object(archive, "DRIVING", 257 * self.SIZE),

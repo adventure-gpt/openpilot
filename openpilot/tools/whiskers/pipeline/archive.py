@@ -49,6 +49,7 @@ CONFIG = hosts.HOME / "archive.json"
 COPIES = tuple(f"{view}.{size}.h264" for view in ("road", "wide", "cabin") for size in ("hd", "sd"))  # WhiskersCloud's encode.py makes them
 STAGES = (("rlog.zst", "qlog.zst", "record.json", "report.json", "report.html"), ("qcamera.ts",), COPIES, ("fcamera.hevc", "ecamera.hevc", "dcamera.hevc"))
 FULL_VIDEO = STAGES[3]
+RAN = hosts.HOME / "collected.json"  # written at the beginning of each half-hourly run
 BATCH = {"oracle": 400_000_000, "3x": 40_000_000}  # bytes: over the 3X's Wi-Fi a batch must not take hours
 SAFE = re.compile(r"[\w-]+--[\w-]+/(files/(\d+/)?[\w.]+|view/\d+/(road|wide|cabin)\.(hd|sd)\.h264)")
 FIRST = datetime(2026, 12, 1).timestamp()  # the 3X arrived after that: a drive before it had a wrong clock
@@ -635,6 +636,8 @@ def health(where: Path | None = None, up: float = DAY) -> dict:
     text.append(f"It is full, and {why}. New full-size videos aren't saved. Logs still are.")
   elif isinstance(asked, int | float) and time.time() - asked > DAY and up > DAY / 12:  # noqa: TID251
     text.append(f"Nothing new was copied since {day(asked)}.")
+  elif isinstance(ran := read(RAN, {}).get("at"), int | float) and time.time() - ran > DAY / 8 and up > DAY / 8:  # noqa: TID251
+    text.append(f"The PC hasn't looked for new drives since {datetime.fromtimestamp(ran):%H:%M on %b} {datetime.fromtimestamp(ran).day}.")
   elif stops and hours < SOON:
     text.append(f"It is full soon: after about {hours:,.0f} hours of driving no more videos are saved. Nothing is deleted.")
   else:
