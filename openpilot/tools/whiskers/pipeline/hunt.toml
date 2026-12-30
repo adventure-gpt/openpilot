@@ -2,7 +2,7 @@
 # is public. `sim` is what comes after `python -m openpilot.tools.whiskers.worldsim`; docs/whiskerspilot/WORLD-SIM.md explains the words.
 
 # Branches where the next version is put together. The first that has something the car doesn't have yet is compared with the car's
-next = ["whiskerspilot-pipeline-next-drive", "whiskerspilot-after-drive"]
+next = ["whiskerspilot-pipeline-next-drive-gap", "whiskerspilot-pipeline-next-drive", "whiskerspilot-after-drive"]
 
 [[batch]]
 name = "with-radar"
