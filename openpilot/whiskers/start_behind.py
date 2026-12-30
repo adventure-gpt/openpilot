@@ -72,7 +72,9 @@ class StartBehind:
 
     if most > 0.0:
       most = min(most + float(np.interp(v_ego, WEAK_BP, WEAK_V)), max(most, MOST))
-    room = lead.dRel + lead.vLead ** 2 / (2 * LEAD_STOPS) - v_ego ** 2 / (2 * STOPS) - LATE * v_ego
+    # until our own brakes answer it still gets faster with what is asked for now
+    v_late = v_ego + LATE * max(planned if self.out is None else self.out, 0.0)
+    room = lead.dRel + lead.vLead ** 2 / (2 * LEAD_STOPS) - v_late ** 2 / (2 * STOPS) - LATE * (v_ego + v_late) / 2
     pulls = max(lead.aLeadK, min(model_accel, MODEL_PULL) if lead.radar else 0.0, 0.0)
     wanted = min(most, cruise, pulls + LEAD_PULLS, GAIN * max(lead.vLead - v_ego, 0.0)) if self.moves_for > LEAD_FOR and room > ROOM else 0.0
     if self.lets_go:

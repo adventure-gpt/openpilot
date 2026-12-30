@@ -66,6 +66,12 @@ class TestStartBehind(unittest.TestCase):
     plan, lets_go = self.rolling(lead(0.3, 0.2, radar_sees=True))
     assert lets_go and plan == start_behind.MOVES_US
 
+  def test_it_counts_the_speed_it_still_gains(self):
+    """Close behind a car it can still stop from the speed it has, but not from the one it will have when the brakes answer"""
+    close = lead(2.0, distance=4.7)
+    assert self.start(close, v=1.0, planned=0.2, frames=60)[-1] < 1.0
+    assert self.start(lead(2.0, distance=12.0), v=1.0, planned=0.2, frames=60)[-1] == 1.5
+
   def test_what_still_holds_it(self):
     for name, out in {"the model stops": self.rolling(lead(0.3, 0.2, radar_sees=True), model_stops=True),
                       "the model hesitates": self.rolling(lead(0.3, 0.2, radar_sees=True), model=0.1),
