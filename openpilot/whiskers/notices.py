@@ -14,6 +14,7 @@ from openpilot.selfdrive.selfdrived.events import Alert
 from openpilot.whiskers import features
 from openpilot.whiskers.bookmark_notes import ListeningNotice
 from openpilot.whiskers.departures import GreenLight, LeadDeparture, WaitingForGas
+from openpilot.whiskers.lights_off import LightsOff
 from openpilot.whiskers.rain_ice import RainIce
 from openpilot.whiskers.road_notices import RoadNotices
 from openpilot.whiskers.speed_chime import SpeedChime
@@ -32,6 +33,7 @@ class Source(Protocol):
 # the most urgent first. Without a setting here, the source has its own
 SOURCES: tuple[tuple[str, type[Source]], ...] = (
   ("WhiskersStopAhead", StopAhead),
+  ("WhiskersLightsOff", LightsOff),
   ("", TightTurnWarning),
   ("WhiskersRainIce", RainIce),
   ("WhiskersRoadConditions", RoadNotices),

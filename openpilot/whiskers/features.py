@@ -184,6 +184,9 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersRainIce", Place.ALERTS, tr_noop("Rain and Ice"), tr_noop(
     "Reminds you once to leave more room when the wipers have run for a while, and warns once when it is close to freezing outside. It changes nothing " +
     "about the driving."), default=True),
+  Feature("WhiskersLightsOff", Place.ALERTS, tr_noop("Headlights Are Off"), tr_noop(
+    "Warns with a sound when you drive in the dark with the headlights off or with only the parking lights on, and again every two minutes. It can't " +
+    "switch them on."), default=True),
   Feature("WhiskersAttentionCheck", Place.ALERTS, tr_noop("Are You There?"), tr_noop(
     "Asks when WhiskersPilot has been on for this long and you haven't touched the wheel, a pedal or a button, and then asks you to take over. " +
     "Touch the wheel to answer. No camera is involved."),

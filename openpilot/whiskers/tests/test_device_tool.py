@@ -383,6 +383,41 @@ class TestRollback(Agent):
     assert self.state() == "failed: there is no previous version" and self.runs() == self.first
 
 
+class TestRadarReports(Agent):
+  """The radar's object reports are on in the car since 2026-12-30. A version without the setting to ignore them would follow and brake on them."""
+
+  def with_setting(self, text):
+    keys = self.origin / "openpilot/common/params_keys.h"
+    keys.parent.mkdir(parents=True, exist_ok=True)
+    keys.write_text('{"WhiskersIgnoreRadarPoints", {PERSISTENT, BOOL, "0"}},')
+    return self.commit(text)
+
+  def test_no_way_back_to_a_version_that_brakes_on_them(self):
+    second = self.with_setting("second")
+    self.deploy()
+    self.param("WhiskersIgnoreRadarPoints").write_text("1")
+    self.job("rollback", "0", ok=False)
+    assert self.runs() == second and "radar" in self.state() and "systemctl stop" not in self.calls()
+    self.param("WhiskersIgnoreRadarPoints").write_text("0")
+    self.job("rollback", "0")
+    assert self.runs() == self.first
+
+  def test_not_installed_either(self):
+    self.param("WhiskersIgnoreRadarPoints").write_text("1")
+    self.commit("second")
+    self.deploy(ok=False)
+    assert self.runs() == self.first and "radar" in self.state() and "build" not in self.calls()
+    third = self.with_setting("third")
+    self.deploy()
+    assert self.runs() == third
+
+  def test_a_reset_keeps_it(self):
+    self.param("WhiskersIgnoreRadarPoints").write_text("1")
+    self.with_setting("second")
+    self.deploy(fresh=1, reset=1, keep_settings=0)
+    assert self.param("WhiskersIgnoreRadarPoints").read_text() == "1" and not self.param("MapboxToken").exists()
+
+
 class TestReset(Agent):
   def test_reset(self):
     self.deploy(fresh=1, reset=1, keep_settings=0, reboot=1)

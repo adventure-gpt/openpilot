@@ -129,6 +129,11 @@ begin() {  # <command> [arguments], called over SSH
 parked() { [ "$(get IsOffroad)" != 0 ]; }
 
 # the car is on and WhiskersPilot may be driving it. Without its manager nothing drives, and IsOffroad only says how it was when that ended
+radar_safe() {  # <version>. With its object reports on, the radar must not meet a version that can't ignore them: it would follow and brake on them
+  [ "$(get WhiskersIgnoreRadarPoints)" != 1 ] || grep -qs WhiskersIgnoreRadarPoints "$1/openpilot/common/params_keys.h" ||
+    die "$(version_of "$1") can't ignore the radar's object reports, and would brake on them. Take a newer version, or first turn them off with radar_points.py restore"
+}
+
 in_use() { ! parked && pgrep -f 'manager\.py' > /dev/null; }
 
 stop_openpilot() {
@@ -225,6 +230,7 @@ fetch() {  # <ref> <fresh>
   if [ "$os" != "$(< "$ROOT/VERSION")" ]; then
     die "this version needs AGNOS $os and the device has $(< "$ROOT/VERSION"). That download is only on comma's server, so it takes the operator: NO-COMMA-SERVERS.md"
   fi
+  radar_safe "$NEXT"
   cd "$DEV"
 }
 
@@ -345,6 +351,8 @@ reset_data() {  # <keep settings> <erase recordings and maps>
   for name in "${ACCESS[@]}" HasAcceptedTerms; do  # the terms stay accepted if they were
     if [ -s "$PARAMS/d/$name" ]; then cp "$PARAMS/d/$name" "$fresh/$name"; fi
   done
+  # what the radar was told stays in the radar, so this has to stay too
+  if [ "$(get WhiskersIgnoreRadarPoints)" = 1 ]; then cp "$PARAMS/d/WhiskersIgnoreRadarPoints" "$fresh/"; fi
   # Drives are numbered, and the lowest numbers are deleted first when space runs low. Starting over would make the new drives the oldest
   if [ "$2" != 1 ] && [ -s "$PARAMS/d/RouteCount" ]; then cp "$PARAMS/d/RouteCount" "$fresh/RouteCount"; fi
   ln -s "$fresh" "$PARAMS/d.new"
@@ -494,6 +502,7 @@ deploy() {  # <ref> <fresh> <reset> <keep settings> <erase recordings and maps> 
 rollback() {  # <with the settings from before>
   parked || die "the car is on"
   [ -d "$PREVIOUS" ] || die "there is no previous version"
+  radar_safe "$PREVIOUS"
   save_access
   write_continue
   ACTIVATING=1
