@@ -1,5 +1,5 @@
 """A light early slowdown when the car's own camera sees the car ahead slowing down, and WhiskersPilot's camera doesn't yet (WhiskersPilot). Setting
-WhiskersCameraSlowdown, off by default.
+WhiskersCameraSlowdown, on by default.
 
 On 2026-12-29 WhiskersPilot's camera took a car 80 to 115 m ahead to be 10 mph and more too fast for 2 to 4 s, twice in 34 minutes, and the driver braked
 first. The Sonata's own camera had it right. But taking the car ahead from there (WhiskersFactoryCameraLead) asks for needless braking four times as
