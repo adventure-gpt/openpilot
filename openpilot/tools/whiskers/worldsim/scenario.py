@@ -126,6 +126,7 @@ class Scenario:
   map: bool = True                  # whether there is a map of the road. On a generated one it knows the curves, and signs and lights that say map=yes
   route: bool | None = None         # whether a route is on, so that the route model steers. A recorded drive has one where it had one then
   radar: float = 0.0                # m, how far away another sensor reports cars: the car's radar (most Sonatas' doesn't) or its own camera
+  real_radar: bool = False          # that sensor as untidy as the car's own radar: radar.py
   personality: str = "standard"
   settings: tuple[tuple[str, str], ...] = ()
   disturb: float = 0.0              # how much the steering, brakes and wind differ from the usual car. 1 is the spread seen between cars
@@ -191,7 +192,7 @@ def _typed(key: str, value: Any) -> Any:
   if key == "radar":
     text = str(value).lower()
     return RADAR if text in (*YES, "true") else 0.0 if text in ("no", "false", "off") else number(value)
-  if key in ("map", "route"):
+  if key in ("map", "route", "real_radar"):
     return value if isinstance(value, bool) else str(value).lower() in YES
   if key == "settings":
     return tuple((str(k), str(v)) for k, v in dict(value).items())
