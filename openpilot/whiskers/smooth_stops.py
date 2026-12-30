@@ -44,6 +44,7 @@ ROLL_FROM = 0.6         # m/s, slower than this the car may roll in without bein
 STANDS = 0.07           # m/s. The wheels' reading falls behind: it still said 0.13 when the body had come to rest
 ROLL_TIME = 2.0         # s
 ROLL_ROOM = 0.35        # m. From 0.28 m/s it takes about 0.2, where the grab took 0.07
+ROLL_GAINS = 0.1        # m/s that it may get faster meanwhile: on a slope the light braking may not do
 CLOSE = 3.5             # m to the car ahead
 CLOSE_BRAKING = 1.5     # m/s^2 that it takes to stay that far away. It was 3 s to contact, and so every stop behind a car ended with full braking
 
@@ -70,6 +71,7 @@ class SmoothStops:
 
   def _new_roll(self) -> None:
     self.roll_time = self.rolled = 0.0
+    self.slowest = ROLL_FROM
     self.rolls_in = False   # it is to stop, but isn't told yet
     self.told = False
     self.halting = False    # it is to stop, also while the plan flickers
@@ -94,7 +96,9 @@ class SmoothStops:
       return False
     self.roll_time += self.dt
     self.rolled += v_ego * self.dt
-    self.told = self.urgent or v_ego < STANDS or self.roll_time > ROLL_TIME or self.rolled > ROLL_ROOM
+    self.slowest = min(self.slowest, v_ego)
+    self.told = self.urgent or v_ego < STANDS or self.roll_time > ROLL_TIME or self.rolled > ROLL_ROOM or \
+                v_ego > self.slowest + ROLL_GAINS
     return not self.told
 
   def _softened(self, v_ego: float, wanted: float, last: float) -> float:

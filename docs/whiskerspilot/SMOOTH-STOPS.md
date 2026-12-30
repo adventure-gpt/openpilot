@@ -20,7 +20,7 @@ With the setting on, three things change in the request that goes to the car (`o
 - **The limo stop** (setting Limo Stop, on, since 2026-12-30, never driven): the car is told to stop and hold (`StopReq`) once it stands, no longer at 0.28 m/s. Bryan: "when the motion fully ceases it's
   kinda a hard jolt". In 8 of 9 stops of that day the body went from 0.3 to 0.9 m/s² to 1.0 to 1.2 within 0.45 s of that message, with 0.45 asked before and after: the car's own brake
   controller grabs. Without the message the same 0.45 slows a car that rolls at 0.2 to 0.45 m/s by 0.22 m/s² (95 moments). It then rolls in for about 0.15 m more. It is told anyway after
-  2 s or 0.35 m, and at once in every case below. The plan's stop also flickered in 4 of 5 stops while the car came to rest, for up to 0.6 s, and the brakes let go: the braking now goes on
+  2 s or 0.35 m, when it gains 0.1 m/s on a slope, and at once in every case below. The plan's stop also flickered in 4 of 5 stops while the car came to rest, for up to 0.6 s, and the brakes let go: the braking now goes on
   over that, for 0.7 s at most, unless the car ahead moves or the plan asks for more than 0.25 m/s².
 
 The planner is unchanged and sees what the car does.

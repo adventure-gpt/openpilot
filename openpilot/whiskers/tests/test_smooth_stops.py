@@ -149,7 +149,7 @@ class TestLimoStop(unittest.TestCase):
     s = SmoothStops(limo=True)
     run_in = [s.update(0.28, -0.45, -0.45, False, False, stopping=True) for _ in range(20)]
     for _ in range(30):
-      self.assertLessEqual(s.update(0.19, 0.05, 0.05, False, False), run_in[-1])
+      self.assertLess(s.update(0.19, 0.05, 0.05, False, False), -0.4)
       self.assertTrue(s.halting and s.rolls_in)
     for _ in range(60):
       out = s.update(0.19, 0.05, 0.05, False, False)
@@ -168,6 +168,14 @@ class TestLimoStop(unittest.TestCase):
       s.update(0.0, -0.45, -0.45, False, False, stopping=True)
     s.update(0.0, 0.05, 0.05, False, False)
     self.assertFalse(s.halting, "it has stood for long: this is the start")
+
+  def test_gaining_speed_on_a_slope(self):
+    s = SmoothStops(limo=True)
+    for v in (0.28, 0.2, 0.25):
+      s.update(v, -0.45, -0.45, False, False, stopping=True)
+      self.assertTrue(s.rolls_in)
+    s.update(0.32, -0.45, -0.45, False, False, stopping=True)
+    self.assertFalse(s.rolls_in)
 
   def test_off(self):
     s = SmoothStops()
