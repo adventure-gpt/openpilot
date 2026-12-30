@@ -693,3 +693,9 @@ dialog.ready { width: min(560px, calc(100vw - 32px)); }
   .bench .try { position: static; }
   .try .stage, .try .cinema .stage, .bench:not(.editor) .try .stage { max-height: max(180px, calc(100dvh - 150px)); min-height: 0; }
 }
+.about-link .tags + p { margin-top: 10px; }
+@media (max-width: 459px) {  /* equal buttons in two columns, instead of rows of which one is left alone in the last */
+  .link .actions, .columns .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .link .actions > *, .columns .actions > * { justify-content: center; white-space: nowrap; }
+  .link .actions > :last-child:nth-child(odd), .columns .actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}

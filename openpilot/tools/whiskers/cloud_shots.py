@@ -101,6 +101,9 @@ DRAWN = """(() => { const c = document.querySelector('canvas.film'), d = c.getCo
 INSIDE = """(() => { const r = document.querySelector('.cinema .stage').getBoundingClientRect();
   return [...document.querySelectorAll('.cinema video')].map((v) => v.getBoundingClientRect())
     .every((v) => v.height > 40 && v.top >= r.top - 1 && v.bottom <= r.bottom + 1 && v.left >= r.left - 1 && v.right <= r.right + 1); })()"""
+EVEN = """[...document.querySelectorAll('.link .actions, .columns .actions')].every((row) => { const rows = {}, r = row.getBoundingClientRect();
+  for (const b of row.children) if (b.checkVisibility()) (rows[Math.round(b.getBoundingClientRect().top)] ||= []).push(b.getBoundingClientRect());
+  return Object.values(rows).every((all) => all.at(-1).right > r.right - 2 && all[0].left < r.left + 2); })"""  # no button alone beside nothing
 PLACE = "Number(document.querySelector('.timeline').getAttribute('aria-valuenow'))"
 COVERED = """(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), tab = box('#tabs a'), wrong = [];
   if (box('.brand').top < TOP) wrong.push('the brand is under the clock');
@@ -1118,6 +1121,7 @@ class Sharing(Archive):
     self.expect(page.run("performance.getEntriesByType('resource').filter((e) => e.name.includes('/cut/')).length") == 0,
                 "a video is made anew only because another layout was chosen")
     self.look(page, "player_format", "Coffee run")
+    self.expect(page.run(EVEN), "the buttons of a drive leave a gap on a phone")
     self.no_notch(page)
     name = f"(() => {{ const n = {layout}.querySelector(':scope > span:last-child'); return n.clientWidth > 50 && n.scrollWidth <= n.clientWidth; }})()"
     for width, height, *_ in WINDOWS[:2]:
@@ -1612,6 +1616,8 @@ class Sharing(Archive):
   def list_and_end(self, page: Page, cloud: str) -> None:
     page.show_as_is(f"{SITE}/#/links")
     self.look(page, "links", "Opened 1 time")
+    self.expect(page.run(EVEN), "the buttons of a link leave a gap on a phone")
+    self.expect(page.run("!document.querySelector('.about-link').innerText.includes('.0')"), "a link's times have tenths that say nothing")
     self.sizes(page, "links", "Opened 1 time")
     self.header(page)
     self.no_notch(page)

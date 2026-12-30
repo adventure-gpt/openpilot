@@ -119,6 +119,8 @@ async function linksPage(alive) {
     return el("div", {class: "being"}, el("p", {class: "muted"}, "Being made: " + Math.floor(100 * made) + " %. It can be watched already."), meter(made, "Made"));
   }
 
+  const moment = (t) => tenths(t).replace(/\.0$/, "");
+
   // what stays the same for a link stays on the page while its video is being made: no picture loads twice, and no button goes away under a finger
   function one(first) {
     let s = first, missing = 0;
@@ -129,7 +131,7 @@ async function linksPage(alive) {
     const update = (now_) => {
       if (missing && missing < 20 || Boolean(now_.password) !== Boolean(s.password)) { s = now_; ask_(); }
       s = now_;
-      fill(about, el("h2", {}, s.title || "Shared video"), el("p", {class: "soft"}, el("a", {href: from.drive + s.drive}, driveName(s)), ", " + (s.then?.length ? count(s.then.length + 1, "part") + " from " + tenths(s.start) + " to " + tenths(s.then[s.then.length - 1][1]) : tenths(s.start) + " to " + tenths(s.end))),
+      fill(about, el("h2", {}, s.title || "Shared video"), el("p", {class: "soft"}, el("a", {href: from.drive + s.drive}, driveName(s)), ", " + (s.then?.length ? count(s.then.length + 1, "part") + " from " + moment(s.start) + " to " + moment(s.then[s.then.length - 1][1]) : moment(s.start) + " to " + moment(s.end))),
       el("p", {class: "muted"}, what(s) + ". " + s.videos.map((v) => v.name + ([v.parts ? clock(v.seconds) + " with cuts of its own" : null, v.size ? bytes(v.size) : null].filter(Boolean).join(", ").replace(/.+/, " ($&)"))).join(", ") + "."),
       el("div", {class: "tags"}, el("em", {class: "tag" + (s.source === "archive" ? "" : " cyan")}, s.source === "archive" ? "Archive" : "Cloud"), s.password ? el("em", {class: "tag"}, "Password") : null, s.download ? null : el("em", {class: "tag"}, "Only watching"),
         el("em", {class: "tag"}, s.expires ? "Until " + dated(s.expires) : "Never ends"), el("em", {class: "tag"}, s.views ? "Opened " + count(s.views, "time") + ", last " + ago(s.seen, data.now) : "Not opened yet")), incomplete(s), being(s));
