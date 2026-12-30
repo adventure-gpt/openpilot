@@ -5,11 +5,11 @@ Research of 2026-12-30. **Nothing has been bought, installed or changed on the 3
 ## The answer
 
 **One small computer under the passenger seat, a Jetson, on one USB cable to the 3X, with the 3X still doing the driving.** Before buying, a free test on recorded drives.
-After comparing [about 45 options](COMPUTE-OPTIONS.md) it is still the only one under $800 that runs the big model, takes cameras, takes the 2 TB disk inside and sleeps on 12 V.
+After comparing [64 options](COMPUTE-OPTIONS.md) it is still the only one under $800 that runs the big model, takes cameras, takes the 2 TB disk inside and sleeps on 12 V.
 
 **First buy, when you say so: the Jetson, with Bryan's spare 2 TB disk inside.** A $35 USB case would let the disk work on the 3X before that, and is only worth it if the Jetson is far off. Prices by budget are [below](#by-budget).
 
-**Cold decides which box:** the $399 kit is rated from 0 °C, Seeed's boxes with the same chip from -10 or -20 °C for $616 to $999. See [Weather](COMPUTE-OPTIONS.md#weather).
+**Cold decides which box:** the $399 kit is rated from 0 °C, Seeed's boxes with the same chip from -10 or -20 °C for about $825 to $1,055 all in. See [Weather](COMPUTE-OPTIONS.md#weather).
 
 How this fits with the cameras, the 2 TB disk, the radar box and steering, in any order: [HARDWARE-ARCHITECTURE.md](HARDWARE-ARCHITECTURE.md).
 
@@ -154,7 +154,7 @@ With a Jetson that sleeps by itself, first find out whether power is a problem a
 | **$0** | Nothing. Test the big model on recorded drives; try a USB stick you have on the parked 3X | Whether the big model is worth it, and whether a disk on the 3X works |
 | about $35 | Optional: a USB case for the 2 TB disk | **The holdover storage**, on the 3X, copying while parked: [how](HARDWARE-ARCHITECTURE.md#the-disk-as-a-holdover) |
 | **about $455** | Orin Nano Super kit, the disk moves inside | Storage, big model, sign camera and cameras in one box. **The one to aim for** |
-| about $670 to $1,055 | The same chip in a Seeed box, if the kit can't take the cold or heat. Or Chestnut, if you only want the big model and never cameras or the disk | |
+| about $825 to $1,055 | The same chip in a Seeed box, if the kit can't take the cold or heat. Or Chestnut, if you only want the big model and never cameras or the disk | |
 | $1,500 and up | Orin NX with car-grade cameras | The full camera plan |
 
 **The disk belongs in the Jetson.** The case is only a bridge: storage on the 3X while there is no Jetson. Skip it if the Jetson comes within a few weeks.
