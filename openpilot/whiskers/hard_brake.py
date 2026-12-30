@@ -42,7 +42,9 @@ LEAST_COUNTS = 2.0
 # less than asked
 SEEN_MARGIN = 4.0
 # Harder braking than usual goes on until our car is as slow as the one ahead. Close behind it the camera model puts it 7 m too far away, and the braking that
-# would just have been enough was eased from 5.3 to 3.5 m/s^2 for that: a hit at 8 to 10 mph, 5 of 5 times (simulated, 45 mph, 6 m/s^2)
+# would just have been enough was eased from 5.3 to 3.5 m/s^2 for that: a hit at 8 to 10 mph, 5 of 5 times (simulated, 45 mph, 6 m/s^2).
+# Not for a car that a sensor measures: its distance is right. And the brakes take a second to let go, so behind traffic that crept on at 10 mph our car came
+# to a stop and was left behind, 9 of 9 times
 LETS_GO = 0.3           # m/s^3
 HOLDS_BEHIND = 5.0      # m/s, only behind a car that has almost stopped. One that slows down for a moment and drives on would get a jab for nothing
 
@@ -153,7 +155,7 @@ class HardBrake:
     need, sensor = max(((min(n), o != -1) for n, o in zip(self.needs, self.objects, strict=True) if calls_for_it(n)), default=(0.0, False))
     reserve = RESERVE_BEHIND if sensor and a_ego > -need else RESERVE
     ahead = radar_state.leadOne
-    holds = seen.after and ahead.present and ahead.vLead - seen.slower < HOLDS_BEHIND and v_ego > MIN_SPEED
+    holds = seen.after and ahead.present and not ahead.radar and ahead.vLead - seen.slower < HOLDS_BEHIND and v_ego > MIN_SPEED
     held = self.strong - LETS_GO * DT_MDL if holds else 0.0
     asked = min(max(need * reserve, held), -self.limit)
     self.active = asked > -ACCEL_MIN
