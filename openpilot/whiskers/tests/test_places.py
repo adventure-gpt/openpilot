@@ -27,8 +27,15 @@ NODES = [({"amenity": "fast_food", "name": "McDonald's", "brand": "McDonald's", 
          ({"amenity": "bench", "name": "Bear Bench"}, 44.05, -71.13),
          ({"place": "town", "name": "Eastfield"}, 44.05, -71.13),
          ({"place": "town", "name": "Westfield"}, 44.40, -71.60),
-         ({"aeroway": "aerodrome", "name": "Eastfield Field International Airport"}, 44.20, -71.13),
+         ({"aeroway": "aerodrome", "name": "Eastfield Field International Airport", "iata": "EFX"}, 44.20, -71.13),
          ({"tourism": "hotel", "name": "Field Airport Inn"}, 44.19, -71.13),
+         ({"office": "lawyer", "name": "McDonald & Smith"}, 44.051, -71.13),
+         ({"amenity": "post_office", "name": "The UPS Store"}, 44.051, -71.13),
+         ({"amenity": "post_office", "name": "Eastfield Post Office"}, 44.06, -71.13),
+         ({"amenity": "restaurant", "name": "Smoke", "cuisine": "barbecue"}, 44.06, -71.13),
+         ({"amenity": "restaurant", "name": "BBQ Shack"}, 44.30, -71.13),
+         ({"tourism": "zoo", "name": "Animal Farm"}, 44.15, -71.13),
+         ({"leisure": "fitness_centre", "name": "The Zoo"}, 44.051, -71.13),
          ({"shop": "gift", "name": "Westfield Gifts"}, 44.06, -71.14)]
 
 
@@ -95,6 +102,13 @@ class TestKinds(PlacesTestCase):
     assert self.names("gas") == self.names("gas station near me") == ["Gas station", "Irving"]
     assert self.names("coffee") == ["The Early Bird", "Dunkin'"]
     assert self.names("hardware store") == ["The Home Depot"]
+
+  def test_what_people_mean(self):
+    assert self.names("mcdonald")[0] == "McDonald's"  # not the lawyer next door
+    assert self.names("post office") == ["Eastfield Post Office"]
+    assert self.names("bbq")[0] == "Smoke"
+    assert self.names("zoo") == ["Animal Farm"]
+    assert self.names("mexican food") == []
 
   def test_in_a_town(self):
     for query in ("fast food in westfield", "fast food westfield nh"):
