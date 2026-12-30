@@ -103,6 +103,12 @@ FIXED_MISSES = 4         # frames without
 BENT_FRAMES = 6          # in a row that the plan bends after all: it was no sign...
 BENT_AT_LEAST = 8.0      # m, ...unless the car is this close. Many turn right after the line
 STRAIGHT_TURN = 30.0     # m, no maneuver of the route nearer than this to that place
+# where the map draws a bend this tight and has nothing to stop for, slowing down is for the bend, however straight the plan looks for a while: a junction where
+# the road bends (00000007, 27:03) became a stop, and a corner (0000000e, 2:20) at walking pace. At the two signs that no map has there was none, or one of 72 m
+BARE_BEND = 40.0         # m of radius
+BARE_BEND_SOON = 15.0    # m, it begins at most this far behind the place
+BARE_BEND_EASY = 0.5     # m/s^2 on the way to it
+BARE_BEND_PLANNED = 0.5  # m/s, instead of STOP_PLANNED_BARE there when the car is slower than GIVE_UP_SPEED: rolling through a corner isn't stopping
 GIVE_UP_SPEED = 3.0      # m/s, faster than this a stop is called off when the model wants to go...
 GIVE_UP_FRAMES = 10      # ...for this long, as when a light turns green
 GO_PLANNED = 5.0         # m/s, the slowest point of a plan that goes
@@ -464,6 +470,15 @@ class Approach:
     turned = np.interp([where - FIXED_AROUND, where + FIXED_AROUND], np.maximum.accumulate(w.x), heading)
     return not w.busy and abs(w.turn - where) > STRAIGHT_TURN and abs(float(turned[1] - turned[0])) < FIXED_BEND
 
+  @staticmethod
+  def _bare_bends(w: World) -> list[Bend]:
+    """The map's tight bends without anything to stop for, also not a sign that the car is past by the map: it may be a few meters off"""
+    return [bend for bend in w.bends if bend.radius < BARE_BEND and not any(
+      line.kind != "railroad" and -MAP_NEAR < line.distance - bend.start and line.distance - bend.end < MAP_NEAR for line in w.lines)]
+
+  def _in_bend(self, w: World, where: float) -> bool:
+    return any(bend.start - BARE_BEND_SOON < where < bend.end for bend in self._bare_bends(w))
+
   def _marked(self, w: World, slowest: float, where: float) -> float | None:
     """m to a place on the road that the model slows down for, and that isn't a corner. None: there is none, or not for sure yet"""
     if (slowest < min(FIXED_PLANNED, STOP_SLOWER * w.v) and w.speeds[-1] > slowest + STRAIGHT_ON and where < FIXED_WITHIN and w.v < FIXED_ENTRY
@@ -492,6 +507,14 @@ class Approach:
   def _planned(w: World) -> tuple[float, float, float]:
     """(m/s^2 that it takes to slow down evenly for what the model plans, m to the farthest place where it takes that, the speed it plans there)"""
     x, planned = w.x[PLAN_FROM:], np.maximum(w.speeds[PLAN_FROM:], 0.0)
+    # in a tight bend of the map without anything to stop for, 3 mph planned from far away isn't what it takes: the driver took these at this much sideways.
+    # The model may still come down to what it wants, by itself
+    if not (w.leads or w.hint > FLOOR_HINT or w.busy):
+      for bend in Approach._bare_bends(w):
+        begins = bend.start - BARE_BEND_SOON
+        if begins < x[planned.argmin()] < bend.end:  # also on the way there, where the plan is slow already
+          easy = np.sqrt(REASON_BEND * bend.radius + 2 * BARE_BEND_EASY * np.maximum(begins - x, 0.0))
+          planned = np.where(x < bend.end, np.maximum(planned, easy), planned)
     needs = np.where(planned < w.v - WORTH, (w.v ** 2 - planned ** 2) / (2 * np.maximum(x, 3.0)), 0.0)
     most = int(np.flatnonzero(needs >= 0.9 * needs.max())[-1] if needs.any() else planned.argmin())
     return float(needs.max()), float(x[most]), float(planned[most])
@@ -647,9 +670,11 @@ class Approach:
       backed = {line.kind for line in self._ahead(w) if line.kind != "railroad" and abs(line.distance - where) < MAP_NEAR}
       bare = not backed and where < w.reach
       # a stop that the model makes by itself, such as at a red light that the map lacks, stays as it was
-      rolls = bare and slowest >= STOP_PLANNED_BARE and planned_speeds[-1] > slowest + STRAIGHT_ON and self._straight(w, where)
+      rolls = (bare and slowest >= STOP_PLANNED_BARE and planned_speeds[-1] > slowest + STRAIGHT_ON and self._straight(w, where)
+               and not self._in_bend(w, where))
+      least = BARE_BEND_PLANNED if self.stop_at is None and w.v < GIVE_UP_SPEED and self._in_bend(w, where) else STOP_PLANNED_BARE
       low = STOP_PLANNED_MAP if "stopSign" in backed else LIGHT_PLANNED if "signal" in backed and not w.busy else \
-            STOP_PLANNED_BARE if bare and not rolls else STOP_PLANNED
+            least if bare and not rolls else STOP_PLANNED
       stops = slowest < min(low, STOP_SLOWER * w.v) and (where < BACKED_WITHIN if backed else where < STOP_WITHIN and w.v < STOP_ENTRY)
       self.stop_seen, self.roll_seen = (self.stop_seen + 1, self.roll_seen + rolls) if stops else (0, 0)
       # the model sees the line itself, the map only knows about where it is: near it, and if the model stands there, the model's place counts
@@ -666,7 +691,7 @@ class Approach:
           place = self._steadied(place)
         self.stop_at = place
         self.by_sign = self.by_sign or abs(sign - where) < MAP_NEAR
-      elif marked is not None and self.stop_at is None and (bare or "stopSign" in backed):
+      elif marked is not None and self.stop_at is None and ("stopSign" in backed or (bare and not self._in_bend(w, marked))):
         self.stop_at, self.unmapped, self.fixed = max(marked, 0.0), bare, True
         self.by_sign = abs(sign - marked) < MAP_NEAR
       elif marked is not None and self.fixed:

@@ -316,7 +316,7 @@ To check any drive: `openpilot/tools/whiskers/approach_check.py` as below.
 
 ## The audit's notes of 2026-12-29: the last 40 m, a tap of the gas, the second sign
 
-**From recorded pictures, WhiskersSim on generated roads and a simple simulation. Not driven, and the closed loop on the recorded video is still to come.**
+**From the closed loop on recorded video, recorded pictures, WhiskersSim on generated roads and a simple simulation. Not driven.**
 
 | Note | Now |
 |---|---|
@@ -325,7 +325,26 @@ To check any drive: `openpilot/tools/whiskers/approach_check.py` as below.
 | The last 40 m took too long | It begins later than evenly, brakes firmly once, and eases off from 6 mph |
 | As on Gentle for ten minutes after the wipers, also in warm rain | Only with the wipers on at 3 °C or colder, and for 30 minutes after. And, as before, begins earlier once the brakes gave clearly less than asked |
 
-The real driving model on a generated road, a sign that the map has, 130 m ahead, Even:
+In the closed loop with the real driving model on the recorded video of drive 0e, neither missing sign on the map. The place is from the bumper to the line:
+
+| Sign | Stands: `70238cbd3` | `0f35ae7ef` | `d4a739a84` | Hardest braking: `70238cbd3` | `0f35ae7ef` | `d4a739a84` | Below 10 mph, first and last |
+|---|---|---|---|---|---|---|---|
+| 2:31 | 3.8 m before | 2.1 m | 2.6 m | 0.85 m/s² | 1.66 | 1.36 | 13.6 → 5.6 s |
+| 2:57, on no map | 2.2 m before | 3.2 m | 3.9 m | 1.11 | 2.00 | 1.38 | 6.1 → 4.2 s |
+| 3:57 | 0.4 m before, then crept over it | 1.2 m | 3.0 m | 1.48 | 2.20 | 1.64 | 4.0 → 3.8 s |
+| 16:13, on no map | doesn't stop, 7.5 mph at the line | 0.7 m | 1.5 m | 2.10 | 2.53 at 5 mph | 2.36 at 7 mph | 3.1 → 2.9 s |
+
+- **Why `0f35ae7ef` braked hard at the end:** the slowest place of a plan that rolls lies some 3 m past the line from far away and comes nearer in the last 10 m, and the brakes give 0.3 to 0.5 m/s² less than asked.
+- **A sign 8 m too far on the map (16:13):** 0.2 m before the line. `70238cbd3` stands 3.9 m past it. 8 m too near: 0.6 m before, but 7.6 s below 10 mph. At the right place: 1.7 m before, 1.63 m/s².
+- **Other drives,** parts of 7, 0c, 0d, 0e and 0f, looked at once after the values were chosen on 0e: 31 full stops instead of 28, none lost, and no needless one that `70238cbd3` doesn't have.
+- **Needless stops in tight bends:** `d4a739a84` stopped at a corner by a house (0e, 2:20, as `70238cbd3` did) and at a junction where the road bends (drive 7, 27:03, where `70238cbd3` slowed to 5.3 mph). Both were
+  driven at 10 to 11 mph. Where the map has a bend under 40 m of radius and no line within 25 m of it, a plan that only rolls is no stop any more, and braking evenly is only for the speed that gives 1.2 m/s² sideways.
+  In the closed loop the car now takes them at 5.8 and 7.9 mph; the rest is the model's own braking. A stop where the model plans to stand stays complete.
+  **The price:** a real sign in such a bend that no map has is then left to the model. On the 8 recorded drives looked through there is none: of 7 real stops in a tight bend, the map has the line at 6, and at the other the model stands.
+- **Not solved: 16:13 still ends firmly,** as the sign is settled only 20 m before the line, and 2:57 stands further back than wanted.
+- A line that the model has 2 m too far until 8 m before it: 0.2 to 0.7 m before the line in the simple simulation. If it stays 2 m too far to the end, the car stands 0.4 to 1.2 m past it.
+
+The real driving model on a generated road with `0f35ae7ef`, a sign that the map has, 130 m ahead, Even:
 
 | | 25 mph: `70238cbd3` | now | 35 mph: `70238cbd3` | now |
 |---|---|---|---|---|
@@ -336,7 +355,7 @@ The real driving model on a generated road, a sign that the map has, 130 m ahead
 
 - **Not later than this:** beginning 0.3 m/s² later gave 3.5 s, but up to 1.8 m/s² at 11 mph. With brakes as weak as measured it asked for 2.2 to 2.5, all it may, and with 1.5 m/s² of grip it stood 5 to 7 m past the
   line. Now it asks for 1.7 to 1.9 there, and stands before the line with that grip too.
-- **Away from signs nothing changed:** on the drives 0d, 0e and 0f no request differs by more than 0.07 m/s², and the corner by a house (0e, 2:20) gets no stop. The two signs that no map has are settled 36 and 18 m before.
+- **Away from signs nothing changed:** on 99,775 recorded pictures of the drives 0c to 0f no request differs by more than 0.07 m/s². The two signs that no map has are settled 36 and 18 m before.
 - **Snow without the wipers on can't be known** until the brakes gave less than asked once. On snow or ice choose Gentle.
 - **A model that only slows to 8 mph** where the map merely expects a sign is still not stopped for.
 
