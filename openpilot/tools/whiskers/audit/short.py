@@ -9,28 +9,45 @@ and whether what the sign camera stopped for was real, with a look at the small 
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 
 import numpy as np
 
 MPH = 2.23694
-KINDS = ("carState", "selfdriveState", "radarState", "drivingModelData", "narrowRoadEncodeIdx", "whiskersRoadSigns", "whiskersSpeedPlan")
+KINDS = ("carState", "selfdriveState", "radarState", "drivingModelData", "narrowRoadEncodeIdx", "whiskersRoadSigns", "whiskersSpeedPlan",
+         "errorLogMessage")
 CAR = ("t", "v", "a", "engaged", "gas", "brake", "steer", "ahead", "their_v")
 FAST = 55 / MPH
 HARD = -2.0          # m/s^2
 EARLY = (-0.5, 3.0)  # m/s^2 of braking with more than so many seconds to the car ahead: what a driver calls holding back
 SLOW_MODEL = 42.0    # ms, of 50
+NO_VIDEO = 3.0       # s without a picture recorded
+OFTEN = 30           # times the same error: that is worth a line
 
 
 def at(t: float) -> str:
   return f"{int(t // 60)}:{t % 60:04.1f}"
 
 
+def who_and_what(line: str) -> str:
+  """Which program said it, and its first words: numbers and names of files come later in the line"""
+  try:
+    entry = json.loads(line)
+    words = entry.get("msg", "")
+    words = str(words.get("event", words)) if isinstance(words, dict) else str(words)
+    return f"{entry.get('ctx', {}).get('daemon') or entry.get('filename', '?')}: {words[:60]}"
+  except (ValueError, AttributeError):
+    return line[:60]
+
+
 def gather(paths: list[str]) -> dict:
   from openpilot.tools.whiskers.audit import logs
 
   car, alerts, places, model, lost, slowed = [], [], {}, [], [], {}
+  dark, errors = [], {}  # (from, to) without video; an error: [first, last, how often]
+  recorded = now = None
   engaged = looking = False
   ahead, said, picture, v = (np.nan, np.nan), "", None, 0.0
   for path in paths:
@@ -39,6 +56,8 @@ def gather(paths: list[str]) -> dict:
     for t, m in logs.only(path, KINDS):
       began = began or t
       now, what = minute * 60 + (t - began) * 1e-9, m.which()
+      if recorded is None:
+        recorded = now
       if what == "carState":
         c = m.carState
         v = c.vEgo
@@ -56,6 +75,12 @@ def gather(paths: list[str]) -> dict:
         if picture is not None and m.narrowRoadEncodeIdx.frameId > picture + 1:
           lost.append((now, m.narrowRoadEncodeIdx.frameId - picture - 1))
         picture = m.narrowRoadEncodeIdx.frameId
+        if now - recorded > NO_VIDEO:
+          dark.append((recorded, now))
+        recorded = now
+      elif what == "errorLogMessage":
+        known = errors.setdefault(who_and_what(m.errorLogMessage), [now, now, 0])
+        known[1], known[2] = now, known[2] + 1
       elif what == "whiskersRoadSigns":
         looking = m.valid and m.whiskersRoadSigns.looking
         for s in m.whiskersRoadSigns.stops:
@@ -65,8 +90,10 @@ def gather(paths: list[str]) -> dict:
         reason = str(m.whiskersSpeedPlan.slowedBy)
         if engaged and reason != "nothing":
           slowed.setdefault(reason, []).append(now)
+  if recorded is not None and now - recorded > NO_VIDEO:
+    dark.append((recorded, now))
   return {"car": np.array(car, float).reshape(-1, len(CAR)), "alerts": alerts, "places": places, "model": np.array(model, float).reshape(-1, 4),
-          "lost": lost, "slowed": slowed}
+          "lost": lost, "dark": dark, "errors": errors, "slowed": slowed}
 
 
 def spells(t: np.ndarray, mask: np.ndarray, least: float) -> list[tuple[int, int]]:
@@ -113,6 +140,9 @@ def story(d: dict) -> list[str]:
         out.append(f"driving model {name}: {np.median(m[k, 1]):.1f} ms, at most {m[k, 1].max():.1f}, over {SLOW_MODEL:.0f}: {slow:.1f}%")
     jumps = [k + 1 for k in np.flatnonzero(np.diff(m[:, 2]) > 0.2)]
     out.append("driving model lost pictures at: " + (", ".join(at(m[k, 0]) for k in jumps) or "never"))
+  # 44 minutes were without video, and this said that no picture was lost: none came, so none was missing
+  out += [f"NO VIDEO from {at(first)} to {at(last)}, {(last - first) / 60:.1f} min" for first, last in d["dark"]]
+  out += [f"{often} times from {at(first)} to {at(last)}: \"{what}\"" for what, (first, last, often) in d["errors"].items() if often >= OFTEN]
   out.append("video lost pictures at: " + (", ".join(f"{at(s)} ({n})" for s, n in d["lost"]) or "never"))
   return out + [f"{at(s)} \"{text}\"" for s, text in d["alerts"]]
 

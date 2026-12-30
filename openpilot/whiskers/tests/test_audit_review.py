@@ -252,6 +252,7 @@ class TestReview(unittest.TestCase):
     foot = ((t > 80) & (t < 81)).astype(float)
     ahead, brake = np.where((t > 48) & (t < 62), 90.0, np.nan), ((t > 109.9) & (t < 112)).astype(float)
     d = {"car": np.stack([t, v, a, on, foot, brake, 0 * t, ahead, 0 * t], 1), "alerts": [(70.0, "Something")], "lost": [], "slowed": {},
+         "dark": [], "errors": {},
          "places": {(1, "stopSign"): [(50.0, 60.0, 5.0, False), (59.0, 1.0, 6.0, False)]},
          "model": np.array([(s, 34.0, 0.5 * (40 < s < 41), 0) for s in t[::5]])}
     text = "\n".join(short.story(d))
@@ -260,6 +261,17 @@ class TestReview(unittest.TestCase):
                  "NOT ON THE MAP, the car went down to 0 mph, engaged", "lost pictures at: 0:40.5", '1:10.0 "Something"'):
       self.assertIn(part, text)
     self.assertIn("parked all the time", short.story(d | {"car": d["car"] * ([1.0, 0.0] + [1.0] * 7)})[0])
+    text = "\n".join(short.story(d | {"dark": [(7.8, 2605.5)], "errors": {"encoderd: encoder dequeue poll timeout": [8.8, 2605.4, 10393],
+                                                                           "roadinfo.py: road info request failed": [5.0, 5.0, 2]}}))
+    self.assertIn("NO VIDEO from 0:07.8 to 43:25.5, 43.3 min", text)
+    self.assertIn('10393 times from 0:08.8 to 43:25.4: "encoderd: encoder dequeue poll timeout"', text)
+    self.assertNotIn("road info", text, "once or twice is no news")
+
+  def test_who_said_an_error(self):
+    line = json.dumps({"ctx": {"daemon": "encoderd"}, "msg": "encoder dequeue poll timeout", "filename": "v4l_encoder.cc"})
+    self.assertEqual(short.who_and_what(line), "encoderd: encoder dequeue poll timeout")
+    self.assertEqual(short.who_and_what(json.dumps({"ctx": {}, "filename": "a.py", "msg": {"event": "failed", "host": "x"}})), "a.py: failed")
+    self.assertEqual(short.who_and_what("no json"), "no json")
 
   def test_what_a_drive_lacked(self):
     """0000001a had no GPS for 45 minutes, and the reviews of the two starts before it, 00000018 and 00000019, had said nothing of it"""
