@@ -268,9 +268,11 @@ def _merge(query: str, near, online: list[Place], own: list[device_places.Found]
 
   def rank(p: Place) -> float:
     away = device_places.kilometers(near, (p.latitude, p.longitude)) if near is not None else 0.0
-    exact = bool(wanted.kind) or set(address.words(p.name)) - address.FILLER <= set(wanted.words)
+    own = set(address.words(p.name)) - address.FILLER
+    asked = set(wanted.words)
+    exact, whole, part = bool(wanted.kind) or own <= asked, not wanted.kind and own == asked, not wanted.kind and own < asked
     begins = tuple(address.words(p.name)[:len(wanted.words)]) == wanted.words
-    return device_places.order(device_places.Found(p.name, '', p.latitude, p.longitude, away, exact, begins=begins))
+    return device_places.order(device_places.Found(p.name, '', p.latitude, p.longitude, away, exact, begins=begins, whole=whole, part=part))
 
   good = [(rank(p), p) for p in online if answers(p)]
   for found in own:

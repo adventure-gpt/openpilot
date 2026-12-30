@@ -36,7 +36,20 @@ NODES = [({"amenity": "fast_food", "name": "McDonald's", "brand": "McDonald's", 
          ({"amenity": "restaurant", "name": "BBQ Shack"}, 44.30, -71.13),
          ({"tourism": "zoo", "name": "Animal Farm"}, 44.15, -71.13),
          ({"leisure": "fitness_centre", "name": "The Zoo"}, 44.051, -71.13),
-         ({"shop": "gift", "name": "Westfield Gifts"}, 44.06, -71.14)]
+         ({"shop": "gift", "name": "Westfield Gifts"}, 44.06, -71.14),
+         ({"amenity": "restaurant", "name": "Ninety Nine Restaurant & Pub"}, 44.10, -71.13),
+         ({"shop": "variety_store", "name": "99 Cent Market"}, 44.055, -71.13),
+         ({"shop": "convenience", "name": "Cumberland Farms"}, 44.12, -71.13),
+         ({"shop": "carpet", "name": "Dunkins Rugs"}, 44.05, -71.13),
+         ({"amenity": "restaurant", "name": "Pizza Corner", "cuisine": "pizza"}, 44.402, -71.60),
+         ({"amenity": "restaurant", "name": "Gold House", "cuisine": "pizza", "addr:housenumber": "148;150", "addr:street": "Mill Street"}, 44.401, -71.60),
+         ({"amenity": "restaurant", "name": "Oven", "cuisine": "pizza"}, 44.05, -71.14),
+         ({"leisure": "park", "name": "Fenmoor"}, 44.15, -71.30),
+         ({"leisure": "stadium", "name": "Fenmoor Park"}, 44.17, -71.30),
+         ({"natural": "peak", "name": "Mount Example"}, 44.27, -71.30),
+         ({"tourism": "museum", "name": "Mount Example Museum"}, 44.06, -71.13),
+         ({"place": "village", "name": "Mount Example"}, 42.10, -73.45),
+         ({"natural": "peak", "name": "Eastfield"}, 44.0501, -71.13)]
 
 
 def make(folder: Path) -> None:
@@ -63,6 +76,24 @@ class PlacesTestCase(OpenpilotTestCase):
 
 
 class TestNames(PlacesTestCase):
+  def test_what_people_call_them(self):
+    for query, name in (("dunkins", "Dunkin'"), ("Dunkin's", "Dunkin'"), ("the 99", "Ninety Nine Restaurant & Pub"),
+                        ("99 Restaurants", "Ninety Nine Restaurant & Pub"), ("cumbies", "Cumberland Farms"), ("macdonalds", "McDonald's"), ("99 cent market", "99 Cent Market")):
+      assert self.names(query)[0] == name, (query, self.names(query))
+
+  def test_words_that_no_name_has(self):
+    for query, name in (("mcdonald's drive thru", "McDonald's"), ("mcdonalds restaurant", "McDonald's"), ("home depot store", "The Home Depot")):
+      found = places.search(query, HERE)
+      assert found[0].name == name and not found[0].missing, (query, found)
+    assert self.names("cheap gas") == self.names("gas") == self.names("24 hour gas") != []
+    assert places.search("dealer", HERE) == [], "such a word alone finds nothing"
+
+  def test_all_that_was_typed_comes_first(self):
+    assert self.names("fenmoor park")[:2] == ["Fenmoor Park", "Fenmoor"], "also when the other one is closer"
+    found = places.search("mount example", HERE)
+    assert (found[0].name, round(found[0].latitude, 2)) == ("Mount Example", 44.27), found
+    assert places.search("eastfield", HERE)[0].details == "Town, NH", "but a hill doesn't come before the town of its name"
+
   def test_however_it_is_typed(self):
     for query in ("McDonald's", "mcdonalds", "MCDONALD’S", "mc donalds", "mcdonlds", "mcdonalds near me", "nearest mcdonalds"):
       found = places.search(query, HERE)
@@ -114,6 +145,10 @@ class TestKinds(PlacesTestCase):
     for query in ("fast food in westfield", "fast food westfield nh"):
       found = places.search(query, HERE)
       assert len(found) == 1 and "Westfield" in found[0].details, (query, found)
+    for query in ("pizza in westfield", "pizza westfield", "pizza westfield nh"):  # not only those that have it in their name
+      found = places.search(query, HERE)
+      assert [(p.name, p.details) for p in found] == [("Gold House", "148 Mill Street, Westfield NH"),
+                                                      ("Pizza Corner", "Restaurant, Westfield NH")], (query, found)
 
 
 class TestFiles(PlacesTestCase):
@@ -168,6 +203,11 @@ class TestTogether(PlacesTestCase):
                                geocode.Place("McDonald's", "1 New Rd, Eastfield, New Hampshire", 44.08, -71.13, kinds="fast_food")])
     found = geocode.search("mcdonalds", HERE, self.params)
     assert [round(p.latitude, 4) for p in found] == [44.0605, 44.08, 44.4, 40.0], found
+
+  def test_all_that_was_typed_comes_first(self):
+    self.online(lambda query: [geocode.Place("Fenmoor", "Eastfield, New Hampshire", 44.14, -71.30, kinds="park"),
+                               geocode.Place("Fenmoor Park", "4 Elm St, Eastfield, New Hampshire", 44.1701, -71.30, kinds="stadium")])
+    assert geocode.search("fenmoor park", HERE, self.params)[0].name == "Fenmoor Park"
 
   def test_a_town_that_both_know(self):
     self.online(lambda query: [geocode.Place("Westfield", "New Hampshire, United States", 44.401, -71.601)])
