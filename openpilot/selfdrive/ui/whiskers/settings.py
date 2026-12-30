@@ -261,7 +261,8 @@ class DrivingLayout(Widget):
   def _model_description(self) -> str:
     return tr("Auto follows the route with comma's experimental route model while a destination is set, and uses the stock model otherwise. " +
               "A route model can steer into turns and exits, including wrong ones: watch every maneuver. " +
-              "comma's newer route models are too slow for the comma 3X, so they aren't listed on one. Nobody has driven any of them in this car. " +
+              "While it drives there is no time to look for stop signs and lights with the camera, so only the map knows them then. " +
+              "comma's newer route models are too slow for the comma 3X, so they aren't listed on one. " +
               "Switching models only happens while WhiskersPilot is disengaged.") + " " + tr(RESTART)
 
   def _model_status(self) -> str:
