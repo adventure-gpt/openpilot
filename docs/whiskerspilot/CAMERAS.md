@@ -19,8 +19,8 @@ camera with a longer lens looking back from behind the rear glass. Later, two mo
 | Score, of 100 | 68 | **98** | 99 |
 
 - **Cost, done by Bryan with some shop help: about $5,800** (from $4,900 to $8,700). With fenders and the board of our own about $7,500 ($6,400 to $11,300).
-- **First step: one camera behind the rear glass on a laptop, about $610.** No hole, no wire outside, and it answers the biggest doubt: whether a camera sees a
-  fast car early enough at night.
+- **There is a cheap way, and it goes first: one USB camera behind the rear glass on the laptop we have, about $102.** Three for about $310, five for about $660.
+  See [The cheap way](#the-cheap-way). No hole, no wire outside, and it starts on the biggest doubt: whether a camera sees a fast car early enough at night.
 - **The 3X can't take the cameras itself.** They need a computer and a disk of their own. The 3X gets results over Ethernet, not video.
 - **At first the cameras may only say "wait".** They can hold back a lane change that the car's own blind spot radar would allow, never the reverse.
 
@@ -195,7 +195,95 @@ Prices are from late December 2026; Nvidia raised its modules by up to 101% in J
 | RK3588 board with analog car cameras | Much cheaper cameras, but softer pictures, no frame sync I could confirm, and no price or driver I could verify |
 | Finished "360°" parking kits | A picture on a screen, no data for WhiskersPilot |
 
+## The cheap way
+
+Added 2026-12-30, after Bryan asked why the kits cost so much and said jank is fine.
+
+**Buy first: one $56 USB camera with a longer lens, behind the rear glass, on the laptop we have. About $102 in all.** It replaces the $589 kit as the first
+purchase. The kit is only worth buying if the cheap camera fails at night and the reason is the camera.
+
+### Why the other plan costs $5,800
+
+Nothing in it is made for Hyundais. The money goes to three things:
+
+- **Car-grade cameras, $459 each.** They are sealed, handle sun and headlights in one picture, take all pictures at the same moment, and send video over a thin
+  5 m cable with a locking plug (GMSL2). The $589 kit is one of those plus a converter to USB.
+- **A computer with inputs for that cable, $1,639.** The 3X has no free camera input, so the cameras need a computer of their own. Nvidia doubled some prices in July.
+- **The rest, about $1,700:** disk $380, spare mirrors $300, shop help $300, then cables, power and small parts.
+
+A webcam sensor sees well enough to learn from. What the extra money buys is weatherproofing, exact timing and plugs that stay in.
+
+### The plan
+
+Each row includes the ones above it. Prices: [parts-cheap.csv](cameras/parts-cheap.csv).
+
+| Step | What | Low | Expected | High |
+|---|---|---|---|---|
+| **C1** | One camera behind the rear glass, on the laptop | $95 | $102 | $179 |
+| **C2** | Two more behind the rear side windows, and a car charger for the laptop | $297 | $314 | $542 |
+| **C3** | Outside: nose, tail, and the two side cameras moved under the mirrors, in printed boxes | $514 | $658 | $1,141 |
+| **C4** | A small computer that stays in the car, instead of the laptop | $829 | $1,062 | $1,645 |
+
+0. **Free, today:** film through the rear glass with a phone on one day drive and one night drive, and run the detector on it. It shows what tint, defroster
+   lines and headlights do.
+1. **C1.** Passes if it finds cars coming up in the next lane at 80 m by day and 60 m at night, as in step 1 below.
+2. **C2.** Only after C1 passes. No hole and no water, and it covers most of the blind spot. This is about the $300 version.
+3. **C3.** Boxes with a clear window, a gasket and a drying bag, on outdoor tape. Nothing is cut. Test each box under a garden hose first, then a car wash.
+4. **C4.** Only once the cameras have proved useful.
+
+### What you lose
+
+| | Next lane beside and behind | Seen by two cameras | Road within 2 m | Car behind is 25 pixels wide at | Score |
+|---|---|---|---|---|---|
+| C1 | 30% | 0% | 0% | 132 m | 29 |
+| C2 | 90% | 20% | 24% | 132 m | 56 |
+| C3 | 95% | 45% | 86% | 132 m | 77 |
+| A, as first described | 99% | 63% | 47% | 60 m | 68 |
+| **G, $5,791** | 100% | 77% | 100% | 120 m | 98 |
+
+This is the same geometry program as above. It knows nothing about glare, dirt or noise. C1 beats G at distance only because its lens is narrower. The width
+of the USB pictures is an estimate, because sellers give only the diagonal.
+
+- **Timing.** USB cameras don't take their pictures together. At 30 pictures a second two can be 33 ms apart, plus a delay in the camera that has to be measured by
+  filming a clock. An unnoticed 100 ms is 1.5 m for a car closing at 15 m/s. Stamp every picture on arrival with one clock, and compare that clock with the 3X's.
+  Fine for "a car is there", poor for measuring its speed across two cameras.
+- **Five on one hub.** Compressed (MJPEG or H.264) it should fit: one user measured about 16 Mbit/s a camera, of about 280 usable. In practice some cameras reserve
+  the whole port anyway, and people report two to four 1080p cameras on a hub. The laptop has two separate USB controllers: split them, and test two before buying five.
+- **Night.** The sensor (Sony IMX291) is a low-light one, but handles bright and dark in one picture less well: 80 dB by the seller. Headlights
+  behind may wash out the picture, and automatic exposure may smear it. C1 is there to find out.
+- **Weather.** The boards are rated -20 to 70 °C and not sealed at all. A box in the sun or a New Hampshire cold snap can go past either. Expect fog, dirt and salt.
+- **Plugs and cables.** USB plugs shake loose, and about 5 m is the limit without an active cable. Glue or tie every plug, and restart a camera that goes quiet by itself.
+- **Trust.** Good for recording, a picture on a screen and learning. **C1 to C3 may not hold back or allow a lane change**; the car's own radar stays in charge.
+- **Microphones.** These cameras have one. Never record it (New Hampshire needs everyone's consent), or remove it.
+
+**What makes it dependable outdoors:** sealed cameras, locking plugs, a computer that starts and stops with the car, and a check that notices a dead, dirty or moved
+camera. C3 and C4 get part of the way. The first of these is what the $459 cameras are for, so they can replace the cheap ones one place at a time.
+
+### Other cheap cameras
+
+| Option | Price | Verdict |
+|---|---|---|
+| **USB boards, 1080p** | $56 to $61 | **Chosen.** No driver needed, changeable lens, straight into the laptop |
+| An old phone | free if there is one | For the first look, or as a recorder. Heat, battery and Wi-Fi make it a poor permanent camera |
+| Security cameras over Ethernet (Amcrest 5 MP, IP67) | $65 to $80 each, plus a powered switch | Already waterproof, and the cable can be long. But bulky, and their delay isn't stated. Second choice for the tail |
+| Backup cameras (AHD 1080p, IP69K) | $25 to $46 each | The cheapest waterproof ones, and small. The catch is getting them into a computer: $158 for each camera with the converter I found |
+| Truck recorder with four AHD cameras | $298 | Cheapest way to only *record* all around. No sign that a computer can read it live |
+| Better night USB camera (IMX462) | $199 | Only if C1 fails at night |
+
+### Together with the extra computer
+
+A separate study looks at adding compute to the car. **These USB cameras work with nearly anything it may choose:** a laptop, a mini PC, a Raspberry Pi or a Jetson,
+as long as that computer has USB ports and Linux's normal webcam driver. So C1 can be bought before that choice is made. Three things matter for it:
+
+- **Not into the 3X.** Its system has no webcam driver, and it has little room left. It gets results only, over Ethernet through its USB-C port. If
+  the extra compute needs that same port, the two need a hub or another way in.
+- **A graphics card in a dock is not enough.** Cameras need a computer to plug into.
+- **The mini PC in C4 is a placeholder, and a weak one.** A small detector ran at 21 pictures a second on a board of that class, so about 4 a second for each of five
+  cameras. The laptop's RTX 4070 is far stronger. If the compute study picks something better, it replaces C4's $349.
+
 ## Steps
+
+With the $5,800 parts. The cheap way's C1 comes before step 1 and may replace it.
 
 | | Do | Passes if | Stop or change if |
 |---|---|---|---|
@@ -256,6 +344,12 @@ Seen on 2026-12-30 (UTC). Shop prices change.
 - Tesla's places: [Not a Tesla App](https://www.notateslaapp.com/news/1452/tesla-guide-number-of-cameras-their-locations-uses-and-how-to-view-them)
 - Models on other arrangements: [UniDrive](https://arxiv.org/html/2410.13864v1), [cross-rig benchmark](https://arxiv.org/abs/2606.27554) (figures read through a summary, not checked in the tables)
 - Law: [FMVSS 111](https://www.govinfo.gov/content/pkg/FR-2014-04-07/html/2014-07469.htm), [NH RSA 570-A:2](https://gc.nh.gov/rsa/html/LVIII/570-A/570-A-2.htm)
+- The cheap way: [Arducam at RobotShop](https://www.robotshop.com/products/arducam-2mp-imx291-1080p-fisheye-low-light-usb-camera-with-microphone-h264-uvc) (page read);
+  Arducam's own shop prices, [Amcrest](https://amcrest.com/ip-cameras/poe-cameras/weather-resistant/ip67-weatherproof.html), [backup camera](https://www.ebay.com/itm/407327410524),
+  [AHD to USB](https://www.newegg.com/p/2VR-00K1-00003), [truck recorder](https://www.ebay.com/itm/366689463700), [IMX462](https://www.robotshop.com/products/arducam-2mp-sony-starvis-imx462-ultra-low-light-manual-focus-usb-30-camera-module-w-encolsure)
+  and [mini PCs](https://minipc.sh/processors/intel-n150) from search results, not opened: look again before buying.
+  USB limits: [OpenPnP](https://github.com/openpnp/openpnp/wiki/USB-Camera-Troubleshooting-FAQ), Nvidia's forum ([1](https://forums.developer.nvidia.com/t/jetson-orin-nx-8gb-multiple-usb-cameras/263444), [2](https://forums.developer.nvidia.com/t/running-multiple-usb-cam-on-nano-error-failed-to-allocate-required-memory/115830)), also from search results.
+  Detector speed: [DigiKey](https://www.digikey.com/en/maker/tutorials/2025/yolo11-speed-boosted-by-7x-with-openvino-on-lattepanda-mu)
 - Board quotes and assembly fees: see [BOARD.md](cameras/BOARD.md)
 
 For the next hardware project: [HARDWARE-METHOD.md](HARDWARE-METHOD.md).

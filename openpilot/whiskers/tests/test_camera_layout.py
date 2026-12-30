@@ -102,6 +102,27 @@ class TestDocument(unittest.TestCase):
     for prices in (*sums.values(), both, [sum(x) for x in zip(*sums.values(), strict=True)]):
       self.assertRegex(self.text, r"\| " + r" \| ".join(rf"\**\${p:,.0f}\**" for p in prices) + r" \|")
 
+  def test_cheap_way(self):
+    """Its parts list, added up step by step, and its coverage are what the page says."""
+    so_far = {}
+    prices = [0.0, 0.0, 0.0]
+    with open(DOCS / "cameras/parts-cheap.csv", encoding="utf-8", newline="") as f:
+      for r in csv.DictReader(f):
+        row = [float(r[k]) for k in ("low", "expected", "high")]
+        self.assertEqual(row, sorted(row), r["item"])
+        self.assertTrue(r["source"] or r["basis"].startswith("estimate"), r["item"])
+        prices = [a + int(r["qty"]) * b for a, b in zip(prices, row, strict=True)]
+        so_far[r["step"]] = prices
+    for step, total in so_far.items():
+      found = re.search(rf"^\| \**{step}\** \|.*\|$", self.text, re.M)
+      assert found is not None, step
+      cells = [c.strip(" *") for c in found[0].strip("|").split("|")]
+      self.assertEqual(cells[-3:], [f"${p:,.0f}" for p in total], step)
+    for key, (_, cams) in layout.CHEAP.items():
+      s = layout.scores(cams)
+      wanted = f"| {key} | " + " | ".join([*(f"{s[k]:.0%}" for k in ("blind", "blind2", "near")), f"{s['behind_m']:.0f} m", f"{layout.total(s):.0f}"]) + " |"
+      self.assertIn(wanted, self.text)
+
   def test_links(self):
     for page in ("CAMERAS.md", "HARDWARE-METHOD.md", "cameras/BOARD.md"):
       for target in re.findall(r"\]\((?!http)([^)#]+)\)", (DOCS / page).read_text(encoding="utf-8")):

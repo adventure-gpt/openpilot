@@ -1,0 +1,18 @@
+step,item,part,supplier,qty,low,expected,high,basis,source
+C1,USB camera 1080p; IMX291; M12 lens,Arducam IMX291 100 degrees,Arducam,1,55.99,55.99,74.12,listed; high is RobotShop's price for the fisheye version,https://www.robotshop.com/products/arducam-2mp-imx291-1080p-fisheye-low-light-usb-camera-with-microphone-h264-uvc
+C1,Longer lens 6 mm (55 degrees),Arducam M2506ZH04 or similar M12,Arducam,1,8,10,25,estimate from the 8 mm lens listed at $9.99,https://www.arducam.com/m2506zh04-2.html
+C1,Active USB 2.0 extension 5 m,C2G 5 m active,Walmart,1,26,26,55,listed; high is StarTech,https://www.walmart.com/ip/29811477
+C1,Mount with a light shield,cardboard or 3D print; tape,own,1,5,10,25,estimate,
+C2,USB camera for each rear side window,Arducam IMX291 100 degrees,Arducam,2,55.99,55.99,74.12,listed,https://www.robotshop.com/products/arducam-2mp-imx291-1080p-fisheye-low-light-usb-camera-with-microphone-h264-uvc
+C2,Active USB 2.0 extension 5 m,C2G 5 m active,Walmart,2,26,26,55,listed,https://www.walmart.com/ip/29811477
+C2,Mount with a light shield,3D print; tape,own,2,5,10,25,estimate,
+C2,USB-C car charger 100 W for the laptop,Tripp Lite dual port,CDW,1,27.99,27.99,54.99,listed; high is ALOGIC at Staples,https://www.cdw.com/product/eaton-tripp-lite-series-car-power-adapter-usb-c-100-watt/9180447
+C3,USB fisheye for nose and tail,Arducam IMX291 160 degrees,Arducam,2,31.50,60.99,74.12,listed; low is another reseller,https://www.electrohubmart.com/product/arducam-1080p-low-light-wdr-ultra-wide-angle-usb-camera-module/
+C3,Fisheye lens for the two side cameras,M12,Arducam or similar,2,10,15,30,estimate,
+C3,Weatherproof box with a window; gasket; drying bag,3D print in ASA,own,4,8,15,30,estimate,
+C3,Active USB 2.0 extension 5 m,C2G 5 m active,Walmart,2,26,26,55,listed,https://www.walmart.com/ip/29811477
+C3,Powered USB hub with 7 to 24 V input,CoolGear CG-U3MICRO4PH or similar,Newegg,1,30,40,80,estimate; no price seen,
+C3,Outdoor tape; sealant; clips; fuse,,several,1,20,40,80,estimate,
+C4,Mini PC Intel N150; 16 GB; 512 GB,Beelink Mini S13 or similar,Beelink,1,284.99,349,399,listed; low was sold out,https://minipc.sh/processors/intel-n150
+C4,12 V supply that survives starting the engine; fuse; wiring,,several,1,20,40,80,estimate,
+C4,USB Ethernet adapter and cable for the 3X,RTL8153 type,several,1,10,15,25,estimate,

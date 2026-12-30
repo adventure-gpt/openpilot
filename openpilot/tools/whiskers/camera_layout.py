@@ -101,6 +101,24 @@ LAYOUTS: dict[str, tuple[str, list[Cam]]] = {
   "J": ("Fisheyes, fenders, pillars (8)", GRILLE + MIRROR_DOWN + TRUNK + FENDER_BACK_LONG + PILLAR_FRONT),
 }
 
+# The cheap way: 1080p USB cameras. Sellers give the diagonal angle, so the width of the picture is an estimate.
+USB_LONG = Lens("USB 6 mm", 55, 33, 1920, 1080)
+USB_WIDE = Lens("USB 100", 90, 50, 1920, 1080)
+USB_FISHEYE = Lens("USB 160", 140, 78, 1920, 1080, True)
+
+
+def fitted(cams: list[Cam], lens: Lens, pitch: float) -> list[Cam]:
+  return [replace(c, lens=lens, pitch=pitch) for c in cams]
+
+
+USB_REAR = fitted(REAR_GLASS, USB_LONG, -3)
+CHEAP: dict[str, tuple[str, list[Cam]]] = {
+  "C1": ("One behind the rear glass", USB_REAR),
+  "C2": ("Three behind glass", USB_REAR + fitted(QUARTER_GLASS, USB_WIDE, -15)),
+  "C3": ("Four outside, one behind glass", fitted(GRILLE, USB_FISHEYE, -15) + fitted(TRUNK, USB_FISHEYE, -20) +
+         fitted(MIRROR_DOWN, USB_FISHEYE, -25) + USB_REAR),
+}
+
 
 def hidden(origin: np.ndarray, points: np.ndarray) -> np.ndarray:
   """Whether the car's own body is between the camera and each point."""
