@@ -83,7 +83,7 @@ FEATURES: tuple[Feature, ...] = (
     "Needs a destination, the map on this device and the driving model for routes. Not tried on the road yet."), next_drive=True),
   Feature("WhiskersBendSpeed", Place.DRIVING, tr_noop("Slow Down Before Tight Bends"), tr_noop(
     "Slows down a little before a tight bend that the map and the camera both show, to what the steering can hold. That keeps it from running wide, and from " +
-    "braking hard in the bend."), default=True, next_drive=True),
+    "braking hard in the bend. It also slows down for some bends that don't need it."), next_drive=True),
   Feature("WhiskersMapCurves", Place.DRIVING, tr_noop("Slow Down for Curves on the Map"), tr_noop(
     "Starts to slow down for ramps and sharp curves on your route before the camera can see them. It only acts when the map and the camera agree " +
     "that the road bends, and it never speeds up."), next_drive=True),

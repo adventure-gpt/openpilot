@@ -44,8 +44,7 @@ class TestList(OpenpilotTestCase):
                "WhiskersKeepSpeed", "WhiskersCalmModel", "WhiskersCoastDown",  # and after them: hold the speed...
                "WhiskersLaneGuard", "WhiskersKeepRight",  # ...and the place in the road
                "WhiskersStopNormal", "WhiskersStopAggressive", "WhiskersGoNormal", "WhiskersGoAggressive",  # what he liked of each driving mode
-               "WhiskersUnansweredStop",  # the operator's choice, 2026-12-29
-               "WhiskersBendSpeed"}  # his note of 2026-12-29: tight bends
+               "WhiskersUnansweredStop"}  # the operator's choice, 2026-12-29
     assert {feature.param for feature in features.of(Place.DRIVING) if feature.default} == gentler, "what drives differently is off until it was tried"
 
   def test_complete(self):

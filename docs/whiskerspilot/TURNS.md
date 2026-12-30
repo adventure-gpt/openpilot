@@ -82,6 +82,9 @@ In the bend the driving model decides again, and pulling out of it takes 1.0 m/s
 **It is a help, not a cure:** in none of the 20 does the time come below the 0.4 s that the audit asked for, because the bend is in the model's path only 30 to 50 m before it. In 8 of the 36 it slowed down by about 1.5 mph for nothing, once by 7 mph where the map has a
 radius of 82 m and the road 177 m. Slowing down for the map alone was tried on `whiskerspilot-longfix` and taken back, because it did that in 10 bends.
 
+**Off by default since 2026-12-30.** With the real driving model on 85 minutes of recorded drives there were 21 more slowdowns. Of the 18 that were measured against the real road,
+8 were needed and 10 were not, by 3 to 7 mph, mostly where the road is much wider than the map says. No stop was new and none was lost.
+
 ## "Take Control, Turn Exceeds Steering Limit"
 
 openpilot shows it as soon as the steering gives all it has and the car turns a fifth less than asked. In 21 places on four drives the steering was at its limit; the alert came four
