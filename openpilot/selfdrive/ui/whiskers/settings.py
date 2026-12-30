@@ -71,7 +71,7 @@ class NavigationLayout(Widget):
     self._maps = text_item(lambda: tr("Map Tiles"), lambda: self._map_source,
                            lambda: tr("Offline maps are used when a .pmtiles file is in /data/media/0/navigation, and Mapbox's where they end if that " +
                                       "is on and a token is set. Speed limits, stops, bypass lanes and offline address search need a .details.sqlite " +
-                                      "file beside it, see docs/whiskerspilot/OFFLINE-MAPS.md."))
+                                      "file beside it."))
     self._preview = button_item(lambda: tr("Preview the Trip"), lambda: tr("SHOW"), lambda: tr(
       "The whole way on a map before you drive it: distance, arrival, turns the car may not make, tolls, other ways, and roadwork and weather " +
       "if that is on. Only while the car is stopped."), callback=lambda: gui_app.push_widget(PreviewDialog(self._params)),
@@ -168,7 +168,7 @@ class NavigationLayout(Widget):
     public = not current or current.rstrip('/') == DEFAULT_VALHALLA
     return (tr("The free public OpenStreetMap server is used: {}.").format(DEFAULT_VALHALLA.removeprefix("https://")) if public
             else tr("Your server: {}").format(display_text(current))) + " " + tr(
-      "You can run your own Valhalla server, see docs/whiskerspilot/MAP-DETAILS.md. Leave it empty for the public one.")
+      "You can run your own Valhalla server. Leave it empty for the public one.")
 
   def _on_server(self):
     keyboard = Keyboard(max_text_size=100, min_text_size=0)

@@ -9,7 +9,7 @@ from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.list_view import ListItem, multiple_button_item, toggle_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
-from openpilot.whiskers.features import Feature, Place, of, on, value
+from openpilot.whiskers.features import Feature, Place, new, of, on, value
 
 BUTTON_WIDTHS = {2: 255, 3: 220, 4: 180}
 
@@ -18,10 +18,10 @@ def description(feature: Feature) -> str:
   text = tr(feature.description)
   if feature.waits_for:
     return text + " " + tr("Not available yet.") + " " + tr(feature.waits_for)
-  if feature.next_drive:
+  if feature.next_drive and ui_state.started:  # parked, every change is for the next drive
     text += " " + tr("Applies from the next drive.")
-  if feature.untried:
-    text += " " + tr("Nobody has tried this in the car yet.")
+  if new(feature):
+    text += " " + tr("New: nobody has driven with it yet.")
   return text
 
 

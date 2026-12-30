@@ -1,6 +1,7 @@
-"""Looks for what would bother the driver before the driver does: `pipeline hunt drives | start | collect | report`.
+"""Looks for what would bother the driver before the driver does: `pipeline hunt drives | settings | start | collect | report`.
 
 drives   what the screen and the speaker said in the newest drives, and which of it is a nag: the same thing at every start, or again and again.
+settings which features have been driven with by now, although Settings still calls them new, and the other way around.
 start    the next simulations of hunt.toml on GitHub, for the version in the car and the next one. At most two runs at once.
 collect  fetches what is finished.
 report   what got worse from the car's version to the next one, and what passed but wouldn't feel good. A simulator's "pass" only means that nothing was hit.
@@ -20,6 +21,7 @@ from pathlib import Path
 
 from openpilot.tools.whiskers.pipeline import hosts
 from openpilot.tools.whiskers.pipeline.archive import read, write
+from openpilot.whiskers import features
 
 HOME = hosts.HOME / "hunt"
 LEDGER = HOME / "runs.json"
@@ -45,6 +47,7 @@ ORDINARY = {  # said because the driver did something, or on the screen only
   "laneChange", "personalityChanged", "userBookmark", "preEnableStandstill", "startupMaster", "startup", "calibrationIncomplete",
 }  # fmt: skip
 START = 90.0  # s that count as the start of a drive
+DRIVEN = 25.0  # km with WhiskersPilot driving
 
 
 def batches() -> list[dict]:
@@ -213,6 +216,28 @@ def nags(db, since: str = "") -> list[tuple[str, int, int, int]]:
     if kind and kind.split("/")[0] not in ORDINARY:
       said[kind].append((drive, minute * 60 + (second or 0)))
   return sorted(((kind, len({d for d, _ in at}), len(at), sum(t < START for _, t in at)) for kind, at in said.items()), key=lambda v: (-v[1], -v[2]))
+
+
+def driven_with(db) -> dict[str, float]:
+  """km that WhiskersPilot drove with each feature on, whatever its choice was."""
+  km: dict[str, float] = defaultdict(float)
+  for param, value, distance in db.execute("select name, value, engaged_km from settings join drives using(drive) where engaged_km > 0"):
+    if param in features.BY_PARAM and value not in ("False", "0", ""):
+      km[param] += distance
+  return dict(km)
+
+
+def settings(db, say=print) -> tuple[list[str], list[str]]:
+  km = driven_with(db)
+  ready = [f.param for f in features.FEATURES if features.new(f) and km.get(f.param, 0) >= DRIVEN]
+  early = [param for param in sorted(features.DRIVEN_WITH) if km.get(param, 0) < DRIVEN]
+  for param in ready:
+    say(f"{features.BY_PARAM[param].title}: driven {km[param]:.0f} km, add {param} to DRIVEN_WITH in whiskers/features.py")
+  for param in early:
+    say(f"{features.BY_PARAM[param].title}: only {km.get(param, 0):.0f} km, {param} doesn't belong in DRIVEN_WITH")
+  if not ready + early:
+    say("Settings says it right")
+  return ready, early
 
 
 def drives(db, say=print) -> None:

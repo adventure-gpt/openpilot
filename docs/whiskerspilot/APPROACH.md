@@ -13,8 +13,8 @@ driven yet.** Their numbers are from the real driving model on recorded video.
 | Keep Up Speed | on | On clear road that the map knows, speeds up gently when the model is content with less than the set speed |
 | Fewer False Slowdowns | on | Light braking for something far away that neither the map nor the camera explains is only a lift of the foot for the first two seconds |
 | Ease Down to the Set Speed | on | Coasts when you lower the set speed or let go of the gas above it |
-| Stopping in Normal Mode, in Aggressive Mode | Even, Even | Gentle, Even or Firm: how early a stop at a sign or behind a car begins, and how hard it may be |
-| Pulling Off in Normal Mode, in Aggressive Mode | Brisk, Strong | Calm, Brisk or Strong: how quickly it pulls off and speeds up. Before, Normal was Calm and Aggressive Brisk |
+| Stopping in Standard Mode, in Aggressive Mode | Even, Even | Gentle, Even or Firm: how early a stop at a sign or behind a car begins, and how hard it may be |
+| Pulling Off in Standard Mode, in Aggressive Mode | Brisk, Strong | Calm, Brisk or Strong: how quickly it pulls off and speeds up. Before, Standard was Calm and Aggressive Brisk |
 | Learn Stop Signs (Navigation) | on | Two full stops at a crossing that the map only guesses about make it a stop sign, and one time without a stop outweighs four with one: [what it learns](#learn-stop-signs). Not where the camera sees a traffic light, if Look for Signs and Lights is on ([ROAD-SIGNS.md](ROAD-SIGNS.md)) |
 | Why It Slows Down | on | The screen names the reason |
 

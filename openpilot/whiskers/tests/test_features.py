@@ -71,6 +71,26 @@ class TestList(OpenpilotTestCase):
         assert not features.on(params, feature.param), f"{feature.param} can't work yet, and may not look as if it did"
     assert set(json.loads(json.dumps(features.settings(params)))) == {feature.param for feature in FEATURES}
 
+  def test_texts_for_people(self):
+    """On the car's screen and on the phone: no file names, no word that isn't on the button it talks about, and only true sentences."""
+    from openpilot.selfdrive.ui.ui_state import ui_state
+    from openpilot.selfdrive.ui.whiskers import feature_items
+    from openpilot.whiskers import phone_settings
+    assert set(features.BY_PARAM) >= features.DRIVEN_WITH
+    for feature in FEATURES:
+      for started in (False, True):
+        with patch.object(ui_state, "started", started):
+          texts = (feature_items.description(feature), phone_settings.description(feature, started))
+        for text in texts:
+          assert ".md" not in text and "docs/" not in text and "Not tried" not in text, feature.param
+          assert ("New: " in text) == features.new(feature), feature.param
+          assert ("Applies from the next drive." in text) <= (started and feature.next_drive), feature.param
+      if feature.param in ("WhiskersFullStop", "WhiskersRainIce"):
+        assert not features.new(feature)
+      assert "Normal" not in feature.title, "openpilot's button says Standard"
+    with open(f"{BASEDIR}/openpilot/selfdrive/ui/whiskers/settings.py", encoding="utf-8") as f:
+      assert "docs/whiskerspilot" not in f.read()
+
   def test_guide(self):
     assert feature_table.DOC.read_text(encoding="utf-8") == feature_table.text(), "run openpilot/tools/whiskers/feature_table.py"
 

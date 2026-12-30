@@ -38,19 +38,19 @@ def locked(feature: Feature, on: bool) -> str:
   return ""
 
 
-def description(feature: Feature) -> str:
+def description(feature: Feature, on: bool) -> str:
   text = feature.description
-  if feature.next_drive:
+  if feature.next_drive and on:
     text += " Applies from the next drive."
-  if feature.untried and not feature.waits_for:
-    text += " Nobody has tried this in the car yet."
+  if features.new(feature):
+    text += " New: nobody has driven with it yet."
   return text
 
 
 def listing(params) -> dict[str, Any]:
   on = car_on(params)
   return {'onroad': on, 'settings': [
-    {'param': f.param, 'tab': TABS[f.place], 'title': f.title, 'description': description(f), 'value': features.value(params, f.param),
+    {'param': f.param, 'tab': TABS[f.place], 'title': f.title, 'description': description(f, on), 'value': features.value(params, f.param),
      'choices': [{'value': value, 'label': label} for value, label in f.choices], 'locked': locked(f, on)}
     for f in FEATURES if f.param != SWITCH]}
 

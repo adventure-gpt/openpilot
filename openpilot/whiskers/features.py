@@ -44,7 +44,7 @@ class Feature:
   choices: tuple[tuple[Value, str], ...] = ()  # more than on and off: each value and its button
   parked: bool = False      # can only be changed while the car is off
   next_drive: bool = False  # read once, when the drive starts
-  untried: bool = True      # nobody has used it in the car yet, and Settings says so
+  untried: bool = True      # new until the car has been driven with it, see DRIVEN_WITH. False for what isn't about driving
   waits_for: str = ""       # not usable yet, and why. The switch is there but can't be turned on
 
 
@@ -81,7 +81,7 @@ FEATURES: tuple[Feature, ...] = (
     "sooner that it brakes. It does nothing if the radar reports objects, which is better."), next_drive=True),
   Feature("WhiskersRadarLead", Place.DRIVING, tr_noop("Follow Cars with the Car's Own Radar"), tr_noop(
     "Takes the distance and speed of the car ahead from the front radar. Only with the extra hardware that keeps the radar and the factory emergency " +
-    "braking on, see docs/whiskerspilot/AEB.md. Without it, it does nothing."), next_drive=True),
+    "braking on. Without it, it does nothing."), next_drive=True),
   Feature("WhiskersIgnoreRadarPoints", Place.DRIVING, tr_noop("Ignore the Radar's Object Reports"), tr_noop(
     "For the first drives after the radar was told to report the objects it sees: they are recorded, and WhiskersPilot follows and brakes as if there " +
     "were none. It does nothing if the radar doesn't report objects."), next_drive=True),
@@ -94,23 +94,23 @@ FEATURES: tuple[Feature, ...] = (
     "Needs a radar that reports objects, or one of the settings above."), next_drive=True),
   Feature("WhiskersCameraSlowdown", Place.DRIVING, tr_noop("Slow Down for Cars Far Ahead"), tr_noop(
     "Starts to brake lightly when the Sonata's own front camera sees a car far ahead slow down and WhiskersPilot's camera doesn't yet. The gap you keep " +
-    "stays as it is. Not tried on the road yet: it can also slow down a little for nothing. It does nothing if the radar reports " +
+    "stays as it is. It can also slow down a little for nothing. It does nothing if the radar reports " +
     "objects, or with Follow Cars with the Car's Own Radar."), next_drive=True),
   Feature("WhiskersSmoothStops", Place.DRIVING, tr_noop("Smoother Stops"), tr_noop(
     "Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened."), default=True, next_drive=True),
-  Feature("WhiskersStopNormal", Place.DRIVING, tr_noop("Stopping in Normal Mode"), tr_noop(
-    "How the car comes to a stop at signs and behind cars while the driving mode is Normal. Gentle begins earliest, Firm latest. The distance to other " +
-    "cars doesn't change. At a red light with nobody ahead it is the same in all three. On snow or ice choose " +
+  Feature("WhiskersStopNormal", Place.DRIVING, tr_noop("Stopping in Standard Mode"), tr_noop(
+    "How the car comes to a stop at signs and behind cars while the driving personality is Standard. Gentle begins earliest, Firm latest. The " +
+    "distance to other cars doesn't change. At a red light with nobody ahead it is the same in all three. On snow or ice choose " +
     "Gentle. The car does that by itself only while the wipers run near freezing and for half an hour after, or once it has braked with less than it wanted."),
     default=1, choices=((0, tr_noop("Gentle")), (1, tr_noop("Even")), (2, tr_noop("Firm"))), next_drive=True),
   Feature("WhiskersStopAggressive", Place.DRIVING, tr_noop("Stopping in Aggressive Mode"), tr_noop(
-    "The same for the Aggressive driving mode. Only Firm still brakes behind cars as quickly as that mode did before."),
+    "The same for the Aggressive personality. Only Firm still brakes behind cars as quickly as it did before."),
     default=1, choices=((0, tr_noop("Gentle")), (1, tr_noop("Even")), (2, tr_noop("Firm"))), next_drive=True),
-  Feature("WhiskersGoNormal", Place.DRIVING, tr_noop("Pulling Off in Normal Mode"), tr_noop(
-    "How quickly the car pulls off and speeds up on clear road while the driving mode is Normal. Calm is as it was before."),
+  Feature("WhiskersGoNormal", Place.DRIVING, tr_noop("Pulling Off in Standard Mode"), tr_noop(
+    "How quickly the car pulls off and speeds up on clear road while the driving personality is Standard. Calm is as it was before."),
     default=1, choices=((0, tr_noop("Calm")), (1, tr_noop("Brisk")), (2, tr_noop("Strong"))), next_drive=True),
   Feature("WhiskersGoAggressive", Place.DRIVING, tr_noop("Pulling Off in Aggressive Mode"), tr_noop(
-    "The same for the Aggressive driving mode, where Brisk is as it was before."),
+    "The same for the Aggressive personality, where Brisk is as it was before."),
     default=2, choices=((0, tr_noop("Calm")), (1, tr_noop("Brisk")), (2, tr_noop("Strong"))), next_drive=True),
   Feature("WhiskersLearnedSteering", Place.DRIVING, tr_noop("Learned Steering"), tr_noop(
     "Adds a small correction from a steering model learned on other Sonatas, mostly felt at low speed. It stays close to the standard " +
@@ -122,7 +122,7 @@ FEATURES: tuple[Feature, ...] = (
     default=True, next_drive=True),
   Feature("WhiskersLaneGuardRoom", Place.DRIVING, tr_noop("More Room Around Parked Cars"), tr_noop(
     "On straight roads, Stay Between the Lines lets the car go up to the center line, so it can move over when the driving model goes around something. " +
-    "The model often doesn't, and doesn't always see parked cars, cyclists or people: steer around them yourself. Not tried on the road yet. " +
+    "The model often doesn't, and doesn't always see parked cars, cyclists or people: steer around them yourself. " +
     "Needs Stay Between the Lines."), next_drive=True),
   Feature("WhiskersLearnedCurves", Place.DRIVING, tr_noop("Slow Down for Curves It Knows"), tr_noop(
     "Slows down gently before a curve on a road that this car has driven at least three times, before the camera sees it and without a route. It goes by how " +
@@ -242,7 +242,7 @@ FEATURES: tuple[Feature, ...] = (
     "as you pull away, and comes back the next time you switch the car on."), default=True),
   Feature("WhiskersMapInfo", Place.NAVIGATION, tr_noop("Road Details from the Map"), tr_noop(
     "Reads speed limits, stop signs, traffic lights and curves from the map on this device. The speed limit, the stop warning and the curve slowdown need " +
-    "it. It needs a map details file, see docs/whiskerspilot/MAP-DETAILS.md, and does nothing without one. The map can be wrong or incomplete."),
+    "it. It needs a map details file and does nothing without one. The map can be wrong or incomplete."),
     default=True),
   Feature("WhiskersLearnStops", Place.NAVIGATION, tr_noop("Learn Stop Signs"), tr_noop(
     "Remembers where you came to a full stop at a crossing that the map isn't sure about. After the second time it counts as a stop sign. If the " +
@@ -288,8 +288,8 @@ FEATURES: tuple[Feature, ...] = (
 
   # *** Drives ***
   Feature("WhiskersCloud", Place.DRIVES, tr_noop("Your Own Cloud"), tr_noop(
-    "Copies your drives to your own WhiskersCloud server while the car is parked. Nothing goes to comma. It needs an address and a token, see " +
-    "docs/whiskerspilot/CLOUD.md."), default=True, untried=False),
+    "Copies your drives to your own WhiskersCloud server while the car is parked. Nothing goes to comma. It needs an address " +
+    "and a token."), default=True, untried=False),
   Feature("WhiskersCloudVideo", Place.DRIVES, tr_noop("What the Cloud Gets"), tr_noop(
     "Auto: full on unmetered Wi-Fi, such as at home, and small on cellular, metered Wi-Fi or a phone's hotspot. Small is the short log and the " +
     "small road video, about 150 MB an hour. Full adds the full logs and videos, over 10 GB an hour; the server only has room for the newest hour or two."),
@@ -333,6 +333,25 @@ FEATURES: tuple[Feature, ...] = (
     "One page on your phone that says whether all is well: storage, temperature, version, errors, GPS and the last copy."), default=True),
 )
 BY_PARAM = {feature.param: feature for feature in FEATURES}
+
+# The car has gone at least 25 km with these on while WhiskersPilot was driving, up to and with the drives of 2026-12-29. That is all it says: some of them
+# wait for something rare. The others are called new in Settings. `python -m openpilot.tools.whiskers.pipeline hunt settings` names what belongs here
+DRIVEN_WITH = frozenset({
+  "WhiskersFullStop", "WhiskersEarlyBraking", "WhiskersCurveSpeed", "WhiskersLeadRoom", "WhiskersKeepSpeed", "WhiskersCalmModel", "WhiskersCoastDown",
+  "WhiskersSmoothStops", "WhiskersLearnedSteering", "WhiskersLaneGuard", "WhiskersKeepRight", "WhiskersLongFollow", "WhiskersSteerLimitSlowdown",
+  "WhiskersStopAhead", "WhiskersGreenLight", "WhiskersLeadDeparture", "WhiskersRainIce", "WhiskersAttentionCheck", "WhiskersChimeStyle",
+  "WhiskersChimeVolume", "WhiskersBlindSpotMarks", "WhiskersLeadMarker", "WhiskersSpeedLimitSign", "WhiskersOutsideTemp", "WhiskersTirePressure",
+  "WhiskersStopColors", "WhiskersSlowingReason", "WhiskersSteeringBar", "WhiskersStoppedTimer", "WhiskersNightScreen", "WhiskersLargeText",
+  "WhiskersStartScreen", "WhiskersMapInfo", "WhiskersLearnStops", "WhiskersSpokenDirections", "WhiskersPhoneShare", "WhiskersBypassLanes",
+  "WhiskersLiveTraffic", "WhiskersMapboxMap", "WhiskersOfflineSearch", "WhiskersDriveSummary", "WhiskersAutoClip", "WhiskersWheelBookmark",
+  "WhiskersSafeStart", "WhiskersHealthPage",
+})  # fmt: skip
+
+
+def new(feature: Feature) -> bool:
+  """Whether Settings says that nobody has driven with it."""
+  return feature.untried and not feature.waits_for and feature.param not in DRIVEN_WITH
+
 
 
 def of(place: Place) -> list[Feature]:

@@ -1007,6 +1007,16 @@ class TestHunt(Temporary):
     np.savez(self.tmp / "x.npz", t=t, v=np.full(len(t), 9.0), a=np.zeros(len(t)))
     self.assertIsNone(hunt.left_at_stop(self.tmp / "x.npz"))
 
+  def test_what_has_been_driven_with(self):
+    for drive, km in (("00000001--a", 20.0), ("00000002--b", 10.0), ("00000003--c", 0.0)):
+      self.db.execute("insert into drives(drive, engaged_km) values(?, ?)", (drive, km))
+      for param, value in (("WhiskersMapCurves", "True"), ("WhiskersFullStop", "True" if km > 15 else "False"), ("WhiskersSeenStops", "0"), ("Gone", "True")):
+        self.db.execute("insert into settings(drive, name, value) values(?, ?, ?)", (drive, param, value))
+    ready, early = hunt.settings(self.db, self.said.append)
+    self.assertEqual(ready, ["WhiskersMapCurves"])
+    self.assertIn("WhiskersFullStop", early)
+    self.assertEqual(hunt.driven_with(self.db), {"WhiskersMapCurves": 30.0, "WhiskersFullStop": 20.0})
+
   def test_nags(self):
     for drive in ("00000001--a", "00000002--b", "00000003--c"):
       for minute, kind in ((0, "whiskersIce/warning"), (3, "steerOverride/overrideLateral")):

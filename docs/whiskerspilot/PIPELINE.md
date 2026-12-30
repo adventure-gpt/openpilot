@@ -198,6 +198,21 @@ Open the address, sign in, then Share, Add to Home Screen. It works while this c
 
 [Dream Drive](DREAM-DRIVE.md) builds on all of this: `pipeline dream run` scores every drive, opens tickets with video, and tries fixes on the recorded roads.
 
+## Looking for trouble first
+
+`python -m openpilot.tools.whiskers.pipeline hunt ...` looks for what would bother the driver before the driver has to say it.
+
+| Command | What it does |
+|---|---|
+| `hunt drives` | What the screen and the speaker said in drives that came in since the last look, and how often at the start of a drive. The same notice at every start is a nag |
+| `hunt settings` | Which features have been driven with for 25 km and may lose the word "New" in Settings (`DRIVEN_WITH` in `whiskers/features.py`) |
+| `hunt start` | Starts the next simulations of `pipeline/hunt.toml` on GitHub, for the version in the car and the next one. Two at a time, nothing twice |
+| `hunt collect`, `hunt report` | Fetches them, and says what the next version makes worse, what both do badly, and what it mends |
+
+The simulator's "pass" means that nothing was hit. The report also reads how it would have felt: braking that is left when the car stands (heads nod above
+1.0 m/s²), uneven braking, hard braking, sideways force in bends, distance to the line. The roads are generated ones, because GitHub is public: they show a
+difference between two versions, not how the car drives. Results and the list of findings are in `whiskers-lab/pipeline/hunt`.
+
 ## What to improve
 
 `pipeline backlog` ranks what WhiskersPilot itself did badly, with moments to look at. `pipeline compare SETTING KIND` counts something for each kilometer with a setting one
