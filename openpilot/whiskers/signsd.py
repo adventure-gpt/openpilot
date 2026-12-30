@@ -21,7 +21,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features
-from openpilot.whiskers.road_signs import PARTS, Eye, MapStop, Path, Pose, Seen, Stop, Stops, read
+from openpilot.whiskers.road_signs import PARTS, PICTURE_H, Eye, MapStop, Path, Pose, Seen, Stop, Stops, look_for_bars, read
 from openpilot.whiskers.stop_line import FARTHEST, StopLine, find, from_above
 
 EVERY = 5                # pictures of the camera, 20 a second
@@ -249,6 +249,7 @@ def main():
   frame, when, looked_at, sent_at = 0, 0.0, 0.0, 0.0
   took: list[float] = []  # s for each piece of the last look
   taking: list[float] = []  # and of the one at hand
+  picture = np.zeros((0, 0), np.uint8)  # its brightness: the camera's own buffer is in use again when the network is done
 
   while True:
     sm.update(100)
@@ -281,12 +282,13 @@ def main():
           output = network.step()
           taking = [time.monotonic() - start]
           frame, when = client.frame_id, min(client.timestamp_sof * 1e-9, now)
+          whole = np.frombuffer(buf.data, np.uint8, buf.stride * buf.height).reshape(buf.height, buf.stride)[:, :buf.width]
+          picture = whole[:math.ceil(matrix[1, 1] * PICTURE_H + matrix[1, 2])].copy()
           if signs.wants_line(sm):
             first = buf.height // 2
-            rows = np.frombuffer(buf.data, np.uint8, buf.stride * buf.height).reshape(buf.height, buf.stride)[first:, :buf.width]
-            signs.look_for_line(sm, rows, first, matrix, when)
+            signs.look_for_line(sm, whole[first:], first, matrix, when)
         if output is not None:
-          seen, took = read(output), taking
+          seen, took = look_for_bars(read(output), picture, matrix), taking
           if now - when < TOO_OLD:
             signs.look(sm, seen, when)
           if looked_at > 0.0:  # the first one is slow, everything is loaded then
