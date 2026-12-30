@@ -361,7 +361,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     "approach_s": {reason: round(n * DT_MDL, 1) for reason, n in approach.most_common()},
     "keep_right": {"messages": len(kept_right), "steers_s": round(float(np.sum(np.abs(kept_right) > 0.02)) * DT_MDL, 1),
                    "most": round(float(np.max(np.abs(kept_right))), 2)} if kept_right else None,
-    "set_speeds_mph": set_speeds, "corner": corner, "map_curve": map_curve, "known_road": known, "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "tight_turn_chimes": chimes,
+    "set_speeds_mph": set_speeds,
+    "corner": corner, "map_curve": map_curve, "known_road": known, "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "tight_turn_chimes": chimes,
     "tight_turn_shown": [(at, alerts[i + 1][0] if i + 1 < len(alerts) else None) for i, (at, text) in enumerate(alerts)
                          if text in ("You Steer", "Be Ready to Steer")],
     "processes_down": down,
