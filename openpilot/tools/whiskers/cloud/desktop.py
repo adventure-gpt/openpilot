@@ -12,6 +12,7 @@ import contextlib
 import http.client
 import json
 import re
+import socket
 import threading
 import time
 from pathlib import Path
@@ -52,7 +53,8 @@ WHY = {
   "stopped": "Your PC is on, but its archive service isn't running.",
   "refused": "Your PC doesn't accept this server. Set up its archive service again.",
   "disk": "The archive's disk isn't connected to your PC.",
-  "broken": "Your PC didn't answer in time.",
+  "slow": "Your PC is on, but too busy with something else to answer.",
+  "broken": "Your PC's answer couldn't be read.",
   "busy": "Too much is being asked of your PC at once.",
 }
 
@@ -155,6 +157,8 @@ class Desktop:
         try:
           connection.request(method, path, headers=sent)
           answer = connection.getresponse()
+        except socket.timeout:  # noqa: UP041, two classes before Python 3.10
+          raise self._failed("slow") from None
         except (OSError, http.client.HTTPException):
           raise self._failed("broken") from None
       self._rest = (0.0, "")
@@ -178,6 +182,8 @@ class Desktop:
     """The JSON of an answer. Refused if the PC says no, in its own words: not here, or still preparing it."""
     try:
       value = json.loads(answer.read(MOST))
+    except socket.timeout:  # noqa: UP041, two classes before Python 3.10
+      raise Away("slow") from None
     except (OSError, ValueError, http.client.HTTPException):
       raise Away("broken") from None
     # unmade: it tried, and can't read the video. Asking again is of no use, and the page has to know

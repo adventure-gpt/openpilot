@@ -254,7 +254,8 @@ class TestServer(ArchiveTest):
     self.addCleanup(self.pc.wait.set)
     with mock.patch.object(desktop, "ANSWER", 0.3):
       began = time.monotonic()
-      self.assertEqual(self.json(f"/archive/api/drives/{HERE}")[1]["pc"], "broken")
+      self.assertEqual(self.json(f"/archive/api/drives/{HERE}")[1]["pc"], "slow")  # it took the call, so it is on
+      self.assertEqual(self.json("/archive/api/drives")[1]["why"], "slow")
       self.assertLess(time.monotonic() - began, 5)
 
   def test_ranges_and_headers_that_go_on(self):

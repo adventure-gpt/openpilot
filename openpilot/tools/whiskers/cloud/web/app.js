@@ -371,7 +371,7 @@ function chosen(drives, from) {
   return by ? found.sort((a, b) => by(b) - by(a)) : order === "oldest" ? found.reverse() : found;  // the server sends the newest first
 }
 
-const AWAY = {off: "Your PC is away", stopped: "Not running on your PC", disk: "The disk isn't connected", refused: "Your PC refuses", broken: "Your PC doesn't answer", busy: "Your PC is busy"};
+const AWAY = {off: "Your PC is away", stopped: "Not running on your PC", disk: "The disk isn't connected", refused: "Your PC refuses", slow: "Your PC is busy", broken: "Your PC doesn't answer", busy: "Your PC is busy"};
 
 // what is above the list of the archive: whether the PC is there, and if not, what that means
 function archiveState(data, old) {
