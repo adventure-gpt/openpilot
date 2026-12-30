@@ -21,6 +21,7 @@ JUMP = 1.0       # m/s from one frame to the next: another car, or a guess
 JUMP_GAP = 4.0   # m, the same
 SAME_CAR = 5.0   # m between the sources, or a quarter of the distance
 RADAR_TO_CAMERA = 1.52  # m, radard's
+CONFIRMS = 0.6   # m/s^2 of braking by the radar: the view of a car isn't just putting itself right
 SLOWEST = 4.0    # m/s of our own: below it the stop is made already
 
 # From there on until we are as slow as it is, the car ahead can only do what a car can. Close behind it the camera model says for seconds that
@@ -144,8 +145,10 @@ NOBODY = SimpleNamespace(present=False, modelProb=0.0, dRel=0.0, vLead=0.0)
 class SourcesBraking:
   """LeadBraking for the car ahead, and while the car's own camera or radar measures it, for the driving model's view of that car too: the list of the
   car's own camera says how fast it is 0.3 s late."""
-  def __init__(self, dt: float):
-    self.lead, self.seen = LeadBraking(dt), LeadBraking(dt)
+  def __init__(self, dt: float, late: bool = True):
+    """late: whether it is that list and not the radar"""
+    self.late = late
+    self.lead, self.seen, self.below = LeadBraking(dt), LeadBraking(dt), LeadBraking(dt)
     self.followed = Followed(dt)
     self.shrinking = Shrinking(dt)
 
@@ -161,6 +164,13 @@ class SourcesBraking:
       if abs(gap - lead.dRel) < max(0.25 * gap, SAME_CAR):  # as radard decides that they are the same car
         seen = SimpleNamespace(present=True, modelProb=view.prob, dRel=gap, vLead=view.v[0] + (v_ego - model.velocity.x[0] if len(model.velocity.x) else 0.0))
     by_view = self.seen.update(seen, v_ego)
+    if lead.radar and not self.late:
+      # A view that falls to the measured speed is putting itself right: 19.5 to 16.6 m/s in 0.4 s behind a car that drove 17.4, and ours jabbed with
+      # 2.4 m/s^2 (drive 00000021, 40:55). It counts when the radar sees that car brake, too, or for what it falls below the measured speed. Not with
+      # the list: that car has braked for 0.3 s before the list says so, and then it was hit 9 times instead of 7 in 81 simulated cases
+      below = self.below.update(SimpleNamespace(present=seen.present, modelProb=seen.modelProb, dRel=seen.dRel, vLead=min(seen.vLead, lead.vLead)), v_ego)
+      if lead.aLeadK > -CONFIRMS:
+        by_view = below
     if not lead.present or not lead.radar or by_view == 0.0:
       return self.followed.update(lead, braking, lead.vLead, v_ego)
     return self.followed.update(lead, max(braking, by_view), min(lead.vLead, seen.vLead), v_ego)

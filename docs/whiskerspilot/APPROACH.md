@@ -228,7 +228,9 @@ where care isn't wrong, and nothing tells them from a real stop in that second.
 
   **That is a simulator on a dry road by day, and 1 to 2 m is little: worn or wet brakes use it up.** On 15 recorded minutes behind cars in the closed loop the gaps, the
   jerk and the surges stayed the same. One place brakes earlier, where the car ahead really braked. With the car's own camera or radar as the
-  source, the driving model's view of the same car counts too, because that camera reports speeds 0.3 s late. No limit was raised. On 171 recorded minutes, 27 of them behind cars, it spoke 8 times: in one
+  source, the driving model's view of the same car counts too, because that camera reports speeds 0.3 s late. **With the radar only if the radar sees that car brake with 0.6 m/s², too, or for what the view falls below the radar's speed.** The view often puts itself right from too
+  fast, and that looked like hard braking: on 2026-12-30 (drive 00000021, 40:55) ours jabbed with 2.4 m/s² behind a car that drove steadily. On four drives, 155 minutes behind cars, the rule
+  spoke 30 times before and 16 times now: 14 of 17 false alarms are gone, and the 13 real slowdowns are kept, not one of them later. In a simulated repeat of that moment ours brakes with 0.56 instead of 1.28 m/s². No limit was raised. On 171 recorded minutes, 27 of them behind cars, it spoke 8 times: in one
   slowdown that stayed hard for two seconds and in 7 of about 43 ordinary ones, during their hardest part. It spoke 0 times at 162 changes of the car ahead and 0 times
   while crawling. There are only about 2 minutes behind cars at night. Emergency braking stepped in 0 times, as before. It goes on and off with More Room Behind Cars, and needs the camera at least 90% sure of the car.
   Not tried in the car.
