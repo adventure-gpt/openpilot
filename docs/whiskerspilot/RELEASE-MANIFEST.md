@@ -1,12 +1,29 @@
 # Release manifest, 2026-12-29
 
-What is in this version, how it was checked and what is open, as of 23:58 UTC. **What is in the car now is `b6da0c259`, not driven yet.** The drives before it: [the first](#the-first-drive-measured), three on `f4595ebf1`, and a short one on `fb8da624c`: 13 minutes, no swing, no alerts of a fault, no stop sign finished without the driver, more than 4 mph under the set speed for 15% of the time on a clear road, mostly for curves and stops.
+What is in this version, how it was checked and what is open, as of 2026-12-30 01:10 UTC. **What is in the car now is `403163439`, not driven yet.** The drives before it: [the first](#the-first-drive-measured), three on `f4595ebf1`, and a short one on `fb8da624c`: 13 minutes, no swing, no alerts of a fault, no stop sign finished without the driver, more than 4 mph under the set speed for 15% of the time on a clear road, mostly for curves and stops.
 
 - Green: done, and checked as far as it matters.
 - Yellow: in use, but something can only be seen on the road, on the 3X or on a real iPhone.
 - Red: not in this version, or not solved.
 
-## In the car since 23:53 UTC: `b6da0c259`, not driven yet
+## In the car since 2026-12-30 01:07 UTC: `403163439`, not driven yet
+
+`b6da0c259` plus `67efdc91f` of `whiskerspilot-longfix`, a fix for Calm Night Screen, and `8f86afd0b` of `whiskerspilot-radaraeb`. opendbc and panda are unchanged.
+
+| | |
+|---|---|
+| CI | [Green on this commit](https://github.com/adventure-gpt/openpilot/actions/runs/52646747270): build, lint, all tests, process replay, upstream's tests, screens, four drives in simulation |
+| Read back from the 3X | Every file of the repository and its submodules equals the commit, no errors in the log, settings kept, updates held |
+| No stop at a tight bend where neither map nor camera has a sign | With the real driving model on the video of the five complete drives of 2026-12-28 and 29, both versions with the map, against the stops version that was in the car: 25 parts, 18 identical. One needless stop is gone (slowest 5.9 mph, driven at 10), none is new, no real stop is lost. The hardest braking at a real stop is at most 0.10 m/s² higher |
+| Calm Night Screen | It never came on in the first night drive, because the car reports "lights off" in the dark. Now the camera decides then: calm for 59 % of that drive and never in a day drive, by calculation from the recordings |
+| Ignore the Radar's Object Reports | New, off. The radar's reports are off as well: nothing has been written to it |
+| Way back | `device.py rollback` brings `b6da0c259` |
+
+**Red, not new: past the line at a stop sign that the map lacks.** At one real sign with a painted line the bumper stands 1.4 to 2 m past it. The version before does the same within 0.1 m.
+**Red, not new: needless stops in parking lots,** at two places on these drives. **Red, not new: a car ahead that brakes hard** is hit in the simulator. A first
+improvement exists, isn't in this version, and still hits in four of five scenes. **Be ready to brake.**
+
+## In the car from 23:53 to 01:07 UTC: `b6da0c259`, never driven
 
 `70238cbd3` plus the stops of `whiskerspilot-longfix` (`d4a739a84`), `whiskerspilot-notes`, `whiskerspilot-premortem`, and a fix for the map. The operator's decision: it stays, the needless stops below are fixed next.
 
@@ -20,8 +37,7 @@ What is in this version, how it was checked and what is open, as of 23:58 UTC. *
 | New defaults | Are You There? after 10 minutes, Stop if Nobody Answers on. Holding the cancel button ends the route |
 | Way back | `device.py rollback` brings `70238cbd3` |
 
-**Red: a needless stop** at a tight bend without a sign, on video of 2026-12-29; `70238cbd3` does it too. A second one, reported after the install, was seen without a map only: with the map this version goes through at 8 mph.
-A fix for both is being tested on the complete drives. **Red: a car ahead that brakes hard** is hit in the simulator, with 4 and 6 m/s² in 8 of 8 runs; the versions before did as well, see below. **Be ready to brake.**
+**Red: a needless stop** at a tight bend without a sign, on video. Fixed in the version above.
 
 ## In the car from 18:43 to 23:53 UTC: `70238cbd3`
 
