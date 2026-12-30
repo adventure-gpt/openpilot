@@ -101,9 +101,12 @@ DRAWN = """(() => { const c = document.querySelector('canvas.film'), d = c.getCo
 INSIDE = """(() => { const r = document.querySelector('.cinema .stage').getBoundingClientRect();
   return [...document.querySelectorAll('.cinema video')].map((v) => v.getBoundingClientRect())
     .every((v) => v.height > 40 && v.top >= r.top - 1 && v.bottom <= r.bottom + 1 && v.left >= r.left - 1 && v.right <= r.right + 1); })()"""
-EVEN = """[...document.querySelectorAll('.link .actions, .columns .actions')].every((row) => { const rows = {}, r = row.getBoundingClientRect();
+EVEN = """[...document.querySelectorAll('.link .actions, .format .actions, .columns .actions, dialog.ready .actions')].every((row) => {
+  if (!row.checkVisibility()) return true;
+  const rows = {}, r = row.getBoundingClientRect();
   for (const b of row.children) if (b.checkVisibility()) (rows[Math.round(b.getBoundingClientRect().top)] ||= []).push(b.getBoundingClientRect());
-  return Object.values(rows).every((all) => all.at(-1).right > r.right - 2 && all[0].left < r.left + 2); })"""  # no button alone beside nothing
+  const all_ = Object.values(rows);
+  return all_.length < 2 || all_.every((all) => all.at(-1).right > r.right - 2 && all[0].left < r.left + 2); })"""  # no button alone beside nothing
 PLACE = "Number(document.querySelector('.timeline').getAttribute('aria-valuenow'))"
 COVERED = """(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), tab = box('#tabs a'), wrong = [];
   if (box('.brand').top < TOP) wrong.push('the brand is under the clock');
@@ -650,6 +653,10 @@ class App(Part):
       page.wait_for("Hard braking")
       page.run("document.querySelector('.keep').click()")
       self.look(page, "app_offline_kept", "1 change will be sent")
+      self.expect(page.run("!document.querySelector('iframe') && document.body.innerText.includes('The report needs a connection')"),
+                  "without a connection the report is a broken page")
+      page.run("connection(true)")
+      self.expect(page.run("document.querySelectorAll('iframe').length") == 1, "the report doesn't come back with the connection")
       page.show_as_is(f"{SITE}/#/drive/00000003--aaaaaaaaaa")
       self.look(page, "app_offline_never_seen", "There is no copy of this page")
       page.show_as_is(f"{SITE}/")  # closed and opened again
@@ -824,6 +831,8 @@ class Desktop(Part):
     self.until(page, "document.querySelector('.keep').innerText === 'Kept'", "S doesn't keep")
     self.key(page, "?")
     self.look(page, "desktop_shortcuts", "Previous or next mark")
+    self.expect(page.run("(() => { const d = document.querySelector('dialog.help'); return d.scrollTop === 0 && d.scrollHeight <= d.clientHeight + 1; })()"),
+                "the shortcuts aren't all in view")
     page.run(press("Close", "dialog"))
     self.key(page, "N", shift=True)
     self.until(page, f"location.hash.startsWith('#/drive/') && !location.hash.endsWith('{MARKED}')", "Shift+N doesn't go to the next drive")
@@ -1046,6 +1055,9 @@ class Sharing(Archive):
   def formats(self, page: Page) -> None:
     page.show_as_is(f"{SITE}/#/formats")
     self.look(page, "formats", "Upright for phones")
+    self.expect(page.run(EVEN), "the buttons of a format leave a gap on a phone")
+    self.expect(page.run("(() => { const [a, b] = [...document.querySelector('.between').children].map((e) => e.getBoundingClientRect()); " +
+                         "return Math.abs(a.top + a.height / 2 - b.top - b.height / 2) < 6; })()"), "New format isn't beside the two pages of Share")
     page.show_as_is(f"{SITE}/#/formats/new")
     self.expect(page.wait_for("A real sample of 3 seconds", 40), "a new format shows no sample")
     page.run(press("Side by side"))
@@ -1478,6 +1490,7 @@ class Sharing(Archive):
                                   "document.querySelector('.top .brand').getBoundingClientRect().left]; })()")
       self.expect(tabs == 5 and notch >= side, f"the header at {width}: {tabs} pages, begins at {notch:.0f}, so this proves nothing")
       self.expect(gap >= 16, f"the header at {width} with {side} at the side: only {gap:.0f} pixels between the name and the pages")
+      self.expect(page.run(EVEN), f"the buttons of a link leave a gap at {width}")
       if width in (768, 812):
         page.screen(self.out / f"header_{width}.png")
     self.screen(page, *IPHONE, {**NOTCH, "left": 0, "leftMax": 0, "right": 0, "rightMax": 0})
@@ -1499,6 +1512,12 @@ class Sharing(Archive):
                              "return getComputedStyle(document.querySelector('.top')).position !== 'static' && " +
                              "!(a && b && a.bottom > b.top && a.top < b.bottom && a.right > b.left && a.left < b.right); })()"),
                     f"{name} at {width} x {height}: the menu or the header lies over the page")
+      if flat and name == "editor":  # cutting needs both: the picture and the line
+        page.run("document.querySelector('.showing').scrollIntoView()")
+        time.sleep(0.3)
+        page.screen(self.out / f"{name}_{width}x{height}_line.png")
+        places = page.run("['.stage', '.line'].map((s) => document.querySelector(s).getBoundingClientRect()).map((r) => [r.top, r.bottom])")
+        self.expect(all(top >= 0 and bottom <= height - 21 for top, bottom in places), f"the picture and the line aren't in view together: {places}")
       tall = page.run("(() => { const r = document.querySelector('.stage')?.getBoundingClientRect(); return r ? [r.height, r.top, r.bottom] : null; })()")
       if tall:
         self.expect(tall[0] >= (180 if flat else 200), f"{name} at {width} x {height}: the picture is only {tall[0]:.0f} high")
@@ -1564,6 +1583,7 @@ class Sharing(Archive):
     if not page.run("document.querySelector('dialog.ready') !== null"):
       raise RuntimeError(f"no link: {page.run('document.querySelector(\".link-form .problem\").innerText')}")
     self.look(page, f"editor_{source}_ready", "Your link is ready", tabs=False)
+    self.expect(page.run(EVEN), "the buttons below a new link leave a gap on a phone")
     address = page.run("document.querySelector('dialog.ready input').value")
     self.expect(bool(re.fullmatch(re.escape(SITE) + r"/s/[A-Za-z0-9_-]{22}", address)), "that is no address for a link")
     self.no_notch(page)

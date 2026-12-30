@@ -62,6 +62,7 @@ function connection(is) {
   if (connected === is) return;
   connected = is;
   notice();
+  here.connection?.();
 }
 
 async function reach(path, options, patience) {
@@ -230,8 +231,8 @@ const SHORTCUTS = [["Drives", [["/", "Search"], ["← ↑ ↓ →", "From drive 
 function shortcuts() {
   if (document.querySelector("dialog[open]")) return;
   const box = el("dialog", {class: "help", "aria-labelledby": "help", onclick: (event) => { if (event.target === box) box.close(); }, onclose: () => box.remove()},
-    el("div", {class: "inside"}, el("h2", {id: "help"}, "Keyboard shortcuts"), SHORTCUTS.map(([title, keys]) => [el("h3", {}, title), el("dl", {class: "facts"}, keys.map(([key, what]) =>
-      el("div", {}, el("dt", {}, what), el("dd", {}, key.split(" ").map((k) => el("kbd", {}, k))))))]),
+    el("div", {class: "inside"}, el("h2", {id: "help", tabindex: "-1", autofocus: ""}, "Keyboard shortcuts"), el("div", {class: "keys"}, SHORTCUTS.map(([title, keys]) => el("section", {}, el("h3", {}, title), el("dl", {class: "facts"}, keys.map(([key, what]) =>
+      el("div", {}, el("dt", {}, what), el("dd", {}, key.split(" ").map((k) => el("kbd", {}, k))))))))),
     el("div", {class: "actions"}, el("button", {class: "main", onclick: () => box.close()}, "Close"))));
   document.body.append(box);
   box.showModal();
@@ -550,6 +551,20 @@ function settings(mode) {
     el("dl", {class: "facts"}, all.map(([key, v]) => el("div", {}, el("dt", {}, words(key)), el("dd", {class: v === true ? "good" : v === false ? "muted" : ""}, plain(v))))));
 }
 
+// a report's own page. Without a connection a browser would show its broken page there: then what is known of it, until there is one
+function reportPage(src, known) {
+  const box = el("div", {});
+  let there = false;
+  here.connection = () => {
+    if (there) return;
+    const rows = connected ? [] : reportRows(known).slice(0, 80);
+    fill(box, connected ? el("iframe", {src, sandbox: "", title: "Drive report", loading: "lazy", onload: () => { there = connected; }}) :
+      rows.length ? facts(rows) : el("p", {class: "soft"}, "The report needs a connection."));
+  };
+  here.connection();
+  return box;
+}
+
 // a report that came without its page: what it says, as rows
 function reportRows(value, name = "", deep = 0) {
   if (Array.isArray(value)) return [[name, value.length && value.length < 12 && value.every((v) => typeof v !== "object") ? value.map(plain).join(", ") : count(value.length, "entry", "entries")]];
@@ -699,7 +714,7 @@ async function drive(alive, name, from) {
             [["On your PC", d.saved ? "Yes, checked" : d.keep ? d.saving ? "Being saved" : "Not yet" : null], ["Archive", d.archived ? el("a", {href: ARCHIVE.drive + name}, "Also on your PC") : null]],
           ["Drive", el("code", {}, d.drive)]])),
         available(d), settings(mode))),
-    d.files["report.html"] ? panel("Drive report", el("iframe", {src: d.base + "/report/" + name, sandbox: "", title: "Drive report", loading: "lazy"})) :
+    d.files["report.html"] ? panel("Drive report", reportPage(d.base + "/report/" + name, d.reportData)) :
       d.files["report.json"] ? panel("Drive report", facts(reportRows(d.reportData).slice(0, 80))) : null,
     panel("Files", files(d)));
 }

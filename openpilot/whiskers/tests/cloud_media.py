@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import bz2
+import functools
 import os
 import shutil
 import struct
@@ -167,10 +168,17 @@ def film(program: str, folder: Path, seconds: list, sound: bool = True, views: t
     list(pool.map(lambda arguments: ffmpeg(program, *arguments), jobs))
 
 
+@functools.lru_cache(None)  # the server has Python 3.8
+def as_they_are(program: str) -> tuple:
+  """Every picture once, whatever its time. The server's ffmpeg 4 only knows the old name of this, and ffmpeg 9 only the new one."""
+  return ("-vsync", "0") if b"-fps_mode" not in ffmpeg(program, "-h", "full") else ("-fps_mode", "passthrough")
+
+
 def seen(program: str, video: Path, box: tuple | None = None) -> list:
   """(camera, number) of each picture of a video, in a part of it: x, y, width, height. The camera is None where it is black."""
   cut = f"crop={box[2]}:{box[3]}:{box[0]}:{box[1]}," if box else ""
-  data = ffmpeg(program, "-i", str(video), "-an", "-vf", f"{cut}scale={BARS * 8}:32:flags=area", "-vsync", "0", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1")
+  data = ffmpeg(program, "-i", str(video), "-an", "-vf", f"{cut}scale={BARS * 8}:32:flags=area", *as_they_are(program), "-f",
+                 "rawvideo", "-pix_fmt", "rgb24", "pipe:1")
   size, found = BARS * 8 * 32 * 3, []
 
   def at(picture: bytes, x: int, y: int) -> tuple:

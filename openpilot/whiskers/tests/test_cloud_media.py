@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import bz2
+import contextlib
 import http.client
 import json
 import re
@@ -12,6 +13,7 @@ import struct
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -352,23 +354,29 @@ class Copies(unittest.TestCase):
   @unittest.skipUnless(hasattr(signal, "SIGSTOP"), "only on the server's system")
   def test_the_copies_stand_still_while_somebody_watches(self):
     """A video in a format is made while it is watched. That is slower than it plays, as soon as copies are made at the same time."""
-    with subprocess.Popen(["sleep", "30"]) as process:
-      state = lambda: Path(f"/proc/{process.pid}/stat").read_text().rsplit(")", 1)[1].split()[0]  # noqa: E731
-      self.addCleanup(process.kill)
+    with subprocess.Popen(["sleep", "30"]) as process, contextlib.ExitStack() as leaving:
+      leaving.callback(process.kill)  # before it is waited for: one that stands still never ends
+
+      def stands(still: bool) -> bool:  # on a busy machine it takes a moment
+        for _ in range(200):
+          if (Path(f"/proc/{process.pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "T") == still:
+            return True
+          time.sleep(0.01)
+        return False
       self.encoder.processes.add(process)
       self.encoder.give_way()
-      self.assertNotEqual(state(), "T")
+      self.assertTrue(stands(False))
       self.encoder.kitchen.turn(cut.NOW)
       self.encoder.kitchen.running = 0
       self.encoder.give_way()
-      self.assertEqual((state(), self.encoder.busy()), ("T", True))
+      self.assertEqual((stands(True), self.encoder.busy()), (True, True))
       self.encoder.kitchen.watching -= encode.REST
       self.encoder.give_way()
-      self.assertEqual((state() != "T", self.encoder.busy()), (True, False))
+      self.assertEqual((stands(False), self.encoder.busy()), (True, False))
       self.encoder.kitchen.turn(cut.LATER)  # a link's video, for which nobody waits
       self.encoder.give_way()
-      self.assertNotEqual(state(), "T")
-      process.kill()
+      time.sleep(0.1)  # long enough to be stopped, if that were still to come
+      self.assertTrue(stands(False))
 
   def test_it_waits_while_others_work_or_the_disk_is_full(self):
     shutil.copy(self.root / "v.hevc", self.files / "fcamera.hevc")
