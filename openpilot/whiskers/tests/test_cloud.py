@@ -120,6 +120,21 @@ class CloudTest(OpenpilotTestCase):
     assert drive_records.kept() == {OLD}  # nothing is un-kept from afar, and nothing kept again
     assert self.store.meta(NEW)["keep"] and not self.store.meta(OLD)["keep"]
 
+  def test_what_it_hears_about_the_archive(self):
+    self.loop.step()
+    note = drive_records.folder() / "archive.json"
+    assert json.loads(note.read_text()) == {}  # there is none
+    said = {"text": "71 of 2,000 GB free.", "problem": False, "at": 1_798_000_000.0}
+    with mock.patch.object(type(self.server.desktop), "health", return_value=said):
+      self.now += cloud.AGAIN + 1
+      self.loop.step()
+    assert json.loads(note.read_text()) == said and drive_records.recorded() == []
+    changed = note.stat().st_mtime_ns
+    cloud.note_archive({"archive": said})
+    for older in ({}, {"archive": None}, {"archive": "x"}):  # a server that doesn't say it
+      cloud.note_archive(older)
+    assert note.stat().st_mtime_ns == changed
+
   def test_auto_quality(self):
     self.params.put("WhiskersCloudVideo", "auto", block=True)
     for network, metered, expected in ((NetworkType.wifi, False, True), (NetworkType.ethernet, False, True),

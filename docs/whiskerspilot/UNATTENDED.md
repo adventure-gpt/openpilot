@@ -111,6 +111,7 @@ back is tested with stand-ins only. The way there worked on the 3X on 2026-12-24
 | That you accepted the terms, if you did | You already have. If you hadn't, it asks. |
 | Recorded drives and offline maps | They can't be downloaded again. `--erase-media` erases them too. |
 | The previous version and its settings | For the rollback |
+| Ignore the Radar's Object Reports, if it is on, also after a reset | The reports stay on in the radar. `deploy` and `rollback` refuse a version that can't ignore them |
 
 `--keep-settings` keeps the settings as well. The Mapbox token is a setting: without that option it has to be entered again on the phone page.
 

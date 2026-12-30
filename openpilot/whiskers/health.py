@@ -205,6 +205,15 @@ def pc_copy() -> float | None:
     return None
 
 
+def archive() -> dict:
+  """What cloud.py heard about the archive on the operator's computer: text, problem, at. Empty if there is none."""
+  try:
+    said = json.loads((drive_records.folder() / "archive.json").read_text())
+    return {"text": str(said["text"])[:400], "problem": bool(said["problem"]), "at": float(said["at"])}
+  except (OSError, ValueError, KeyError, TypeError):
+    return {}
+
+
 def copies(params: Params) -> tuple[str, str]:
   now = time.time()  # noqa: TID251
   pc = pc_copy()
@@ -217,7 +226,9 @@ def copies(params: Params) -> tuple[str, str]:
     recent |= isinstance(last, int | float) and now - last < 7 * 86400
   else:
     parts.append("Cloud copies are off.")
-  return GREEN if recent else AMBER, " ".join(parts)
+  if kept := archive():
+    parts.append(f"The archive on your computer, {ago(now - kept['at'])}: {kept['text']}")
+  return GREEN if recent and not kept.get("problem") else AMBER, " ".join(parts)
 
 
 def temperature(sm) -> tuple[str, str]:

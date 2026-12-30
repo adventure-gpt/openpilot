@@ -14,6 +14,7 @@ from openpilot.selfdrive.pandad import can_list_to_can_capnp
 from openpilot.selfdrive.selfdrived.events import AudibleAlert
 from openpilot.whiskers import notices, rain_ice
 from openpilot.whiskers.car_state import MESSAGES, CarSignals
+from openpilot.whiskers.lights_off import LightsOff
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
 
 MPH = 0.44704
@@ -301,6 +302,64 @@ class TestIce(OpenpilotTestCase):
       alert = drive.source.update(drive.sm, None, False, "", False) or alert
     assert alert.audible_alert == AudibleAlert.none
     assert alert.alert_text_2 == "" and alert.event_type is None, "an event type would have it cleared while not engaged"
+
+
+class TestLightsOff(OpenpilotTestCase):
+  """The messages are real ones, the car's go through the parser."""
+  SWITCH = {"off": (0, 0), "parking": (1, 0), "low": (2, 1), "auto": (3, 1)}  # as measured in the car: the switch, the low beam
+
+  def setUp(self):
+    super().setUp()
+    self.source, self.heard, self.shown = LightsOff(), [], ""
+    self.sm = messaging.SubMaster(['whiskersCarState', 'wideRoadCameraState'])
+
+  def drive(self, seconds, switch="off", sensor=1, light=2.0, speed=10.0, camera=True, covered=False):
+    position, low = self.SWITCH[switch]
+    state = Bus().send(car(CGW1={"CF_Gway_LightSwState": position, "CF_Gway_HeadLampLow": low}, CGW2={"CF_Gway_AutoLightValue": sensor}), 0.3)
+    assert state.lightSwitch == switch and state.darkOutside == bool(sensor)
+    picture = messaging.new_message('wideRoadCameraState')
+    picture.wideRoadCameraState.exposureValPercent = 100.0 - light
+    self.sm.data.update({'whiskersCarState': state, 'wideRoadCameraState': picture.wideRoadCameraState.as_reader()})
+    for name, known in (('whiskersCarState', True), ('wideRoadCameraState', camera)):
+      self.sm.alive[name] = self.sm.valid[name] = known
+    CS = messaging.new_message('carState').carState
+    CS.vEgo = speed
+    texts = set()
+    for _ in range(round(seconds * 100)):
+      alert = self.source.update(self.sm, CS, False, self.shown, False)
+      if alert is not None and not self.shown and not covered:
+        self.heard.append(alert.alert_text_1)
+      self.shown = alert.alert_type if alert is not None and not covered else ""
+      texts |= {alert.alert_text_1} if alert is not None else set()
+    return texts
+
+  def test_switch_positions(self):
+    for switch, expected in (("off", {"Headlights Are Off"}), ("parking", {"Only Parking Lights Are On"}), ("low", set()), ("auto", set())):
+      self.source = LightsOff()
+      assert self.drive(5, switch) == expected, switch
+
+  def test_only_in_the_dark_and_moving(self):
+    for name, how in (("parked", {"speed": 1.0}), ("rain by day", {"light": 60.0}), ("the sensor says day", {"sensor": 0}), ("no camera", {"camera": False})):
+      assert not self.drive(10, **how), name
+    assert not self.drive(2.5) and not self.drive(1, light=30.0) and not self.drive(2.5), "a bridge"
+
+  def test_again_every_two_minutes_until_they_are_on(self):
+    self.drive(250)
+    assert self.heard == ["Headlights Are Off"] * 2
+    assert not self.drive(200, "low")
+    assert self.drive(4) == {"Headlights Are Off"}
+
+  def test_waits_for_other_alerts(self):
+    self.drive(10, covered=True)
+    self.drive(5)
+    assert self.heard == ["Headlights Are Off"]
+
+  def test_it_has_a_setting(self):
+    params = Params()
+    params.remove("WhiskersLightsOff")
+    assert notices.Notices(params).on["WhiskersLightsOff"]
+    params.put_bool("WhiskersLightsOff", False, block=True)
+    assert not notices.Notices(params).on["WhiskersLightsOff"]
 
 
 class TestSetting(OpenpilotTestCase):

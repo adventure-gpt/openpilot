@@ -624,7 +624,8 @@ class TestMissingSign(unittest.TestCase):
 
   LOW = 1.7  # m/s
 
-  def drive(self, turns: float = 0.0, turns_after: float = 1e3, start: float = 9.0, lines: tuple = (), firm: float = 1.5, off: float = 0.0):
+  def drive(self, turns: float = 0.0, turns_after: float = 1e3, start: float = 9.0, lines: tuple = (), firm: float = 1.5, off: float = 0.0,
+            bends: tuple = ()):
     """turns: radians/s that the plan turns with, from turns_after m before the slowest place on. Returns the car, and (m to the line, m/s) of each frame"""
     car, path, line = Car(start, ONLY["stop"]), [], 110.0
     while car.t < 45.0 and car.x < line + 20.0 and not car.rule.hold:
@@ -638,7 +639,8 @@ class TestMissingSign(unittest.TestCase):
         speeds, model = car.v + (1.2 * T if left <= 0.0 else 0.0 * T), 1.2 if left <= 0.0 or car.v < self.LOW else 0.0
       x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
       w = replace(known(car.v, x=x, speeds=speeds, yaw_rates=np.where(x > left - turns_after, turns, 0.0)), a_model=model, firm=firm,
-                  lines=tuple(replace(sign, distance=left + off) for sign in lines))
+                  lines=tuple(replace(sign, distance=left + off) for sign in lines),
+                  bends=tuple(replace(b, start=left + b.start, end=left + b.end) for b in bends))
       least = car.rule.wait(w)
       car.step(w, max(model, least) if least is not None else model)
       path.append((left, car.v))
@@ -652,6 +654,39 @@ class TestMissingSign(unittest.TestCase):
   def test_a_turn_is_none(self):
     car, path = self.drive(turns=0.4, turns_after=5.0)
     assert not car.rule.hold and min(v for _, v in path) > 1.0
+
+  def test_no_stop_for_a_tight_bend_of_the_map(self):
+    """As at 00000007, 27:03 (radius 26 m) and 0000000e, 2:20 (16 m): the plan rolls straight on for a while, and it is a corner. A wide bend is no reason"""
+    for b, stops in ((Bend(-29.0, 25.0, 26.0), False), (Bend(9.0, 29.0, 16.0), False), (Bend(-59.0, 169.0, 72.0), True), (Bend(20.0, 40.0, 16.0), True)):
+      for start in (7.0, 9.0, 11.0):
+        car, path = self.drive(start=start, bends=(b,))
+        assert car.rule.hold == stops and (stops or min(v for _, v in path) > 1.0), (b, start)
+
+  def test_a_sign_in_a_tight_bend(self):
+    """Also one that the car is past already by the map, as at 0000000c, 2:21"""
+    for off in (-3.0, 0.0, 3.0):
+      car, _ = self.drive(lines=(Line(0.0),), off=off, bends=(Bend(5.0, 25.0, 12.0),))
+      assert car.rule.hold and 105.0 < car.x < 111.5, (off, car.x)
+
+  def test_a_model_that_stands_in_a_tight_bend(self):
+    """As at 00000007, 1:47, where the map has nothing either: that stop stays complete"""
+    for start in (7.0, 11.0):
+      car = Car(start, ONLY["stop"])
+      while car.t < 40.0 and car.x < 90.0 and not car.rule.hold:
+        left = 80.0 - car.x
+        x, speeds = plan_to_stop(car.v, max(left, 0.3))
+        car.step(known(car.v, x=x, speeds=speeds, bends=(Bend(left - 20.0, left + 5.0, 33.0),)), -car.v ** 2 / (2 * max(left, 0.5)) if left < 40.0 else 0.0)
+      assert car.rule.hold and abs(car.x - 80.0) < 3.0, (start, car.x)
+
+  def test_a_bend_takes_no_more_than_its_speed(self):
+    """3 mph planned in a corner of 16 m: braking evenly is for the 10 mph it is driven with, unless a sign, a car or the turn signal is a reason"""
+    speeds = 8.0 - 6.5 * (np.minimum(T, 5.0) / 5.0) ** 2  # braking harder toward the corner
+    x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+    w = known(8.0, x=x, speeds=speeds, bends=(Bend(25.0, 45.0, 16.0),))
+    plain = Approach._planned(replace(w, bends=()))[0]
+    assert Approach._planned(w)[0] < 0.9 * plain
+    for reason in ({"lines": (Line(24.0),)}, {"leads": ((30.0, 2.0),)}, {"busy": True}, {"bends": (Bend(25.0, 45.0, 60.0),)}):
+      assert Approach._planned(replace(w, **reason))[0] == plain, reason
 
   def test_no_stop_where_the_road_bends_after_all(self):
     rule = Approach(ONLY["stop"], DT_MDL)

@@ -1,14 +1,16 @@
 # Attention: "Are You There?", stopping when nobody answers, and the chimes at a stop
 
 Driver monitoring stays off. Nothing here uses the cabin camera. What counts is the wheel, the pedals and the buttons, as the car reports them.
-None of this has been tried in a car. Ten minutes and the stop on are the operator's choice of 2026-12-29; before, it was an hour and off.
+None of this has been tried in a car. The question off and the stop on are the operator's choice of
+2026-12-29. **With the question off, nothing notices a driver who falls asleep or is unwell while the car drives on normally.** The stop then only follows the
+steering limit warning.
 
 ## Settings (Settings, Whiskers)
 
 | Setting | Default | What it does |
 |---|---|---|
-| Are You There? (`WhiskersAttentionCheck`) | 10 min; or Off, 30 min, 1 h | Asks after that long engaged without any input |
-| Stop if Nobody Answers (`WhiskersUnansweredStop`) | On | Brings the car to a stop when a take-over alert goes unanswered. Needs openpilot's speed control. Read when the drive starts |
+| Are You There? (`WhiskersAttentionCheck`) | Off; or 10 min, 30 min, 1 h | Asks after that long engaged without any input |
+| Stop if Nobody Answers (`WhiskersUnansweredStop`) | On | Brings the car to a stop when a take-over alert goes unanswered: the steering limit warning, and Are You There? if it is on. Needs openpilot's speed control. Read when the drive starts |
 | Green Light Chime (`WhiskersGreenLight`) | On | One quiet chime, "Light May Be Green" |
 | Car Ahead Has Left (`WhiskersLeadDeparture`) | On | One quiet chime, "Car Ahead Has Left" |
 
@@ -38,7 +40,7 @@ A stop needs steering, brakes and a view of the road, and time.
 
 | Alert | Steering and brakes | Stop | Why |
 |---|---|---|---|
-| "Are You There?" left unanswered | yes | after 8 s of "TAKE CONTROL" | |
+| "Are You There?" left unanswered, if it is on | yes | after 8 s of "TAKE CONTROL" | |
 | Take Control, Turn Exceeds Steering Limit | yes; steering at its limit, and slowing helps | after 6 s of the alert | |
 | Soft disables (communication, process, model, camera, localizer, calibration) | unreliable, or what openpilot sees is | no | openpilot brakes for its 3 s (upstream's forced deceleration) and then stops controlling |
 | Soft disables (steering unavailable or time limit, ESP off or active, radar, overheating, memory, excessive actuation) | partly or no | no | the same, and no case for keeping control longer |

@@ -129,7 +129,7 @@ class TestPhone(PageCase):
     self.sign_in()
     self.until("document.querySelector('#status').textContent.startsWith('1 working')")
     names = {n for part in self.parts().values() for n in part}
-    self.assertEqual(names, {"asks-now", "limited-now", "limited-long-ago", "asked-long-ago", "busy", "deep-one"})
+    self.assertEqual(names, {"asks-now", "assistant-now", "limited-now", "limited-long-ago", "asked-long-ago", "busy", "deep-one"})
     self.assertEqual(self.page.locator("#scope").count(), 0)
     self.shot("sessions")
     for session, source, last in ((ASKS, "claude", "message 119"), (DEEP, "dsh", "deep 199")):
@@ -272,7 +272,7 @@ class TestPhone(PageCase):
     self.until("document.querySelector('#offline').textContent.startsWith('Your PC is very busy right now. What you see is from')", 20)
     self.assertFalse(self.page.evaluate("document.querySelector('#offline').hidden"))
     self.assertFalse(self.page.evaluate("document.body.classList.contains('offline')"))
-    self.assertEqual(len({n for part in self.parts().values() for n in part}), 6)
+    self.assertEqual(len({n for part in self.parts().values() for n in part}), 7)
     self.shot("pc-busy")
     self.page.goto(self.url)
     self.page.wait_for_selector(".row")  # opens at once, with the last list

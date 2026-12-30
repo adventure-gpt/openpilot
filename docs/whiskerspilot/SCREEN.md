@@ -7,7 +7,7 @@ the outline and navigation stay, a little dimmer. Alerts keep their colors.
 
 | | |
 |---|---|
-| Dark | The car says its headlights are on (and the camera doesn't see bright day), or, if the car says nothing, the camera's exposure says so |
+| Dark | The car says its headlights are on (and the camera doesn't see bright day), or the camera's exposure says so. That the car says "off" doesn't count: the Sonata does so in the dark too |
 | Headlights off | Never calm |
 | Before the car is driven | Never calm while the screen [asks where to go](NAVIGATION.md#where-to-before-you-drive) |
 | Takes | 8 seconds of dark to start, 4 seconds of light to end, so that an underpass or a lit junction changes nothing |

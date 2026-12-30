@@ -81,7 +81,7 @@ class TestNewDefaults(OpenpilotTestCase):
     for param, before in new_defaults.BEFORE.items():
       params.put(param, before, block=True)
     params.put("WhiskersSpeedChime", 10, block=True)  # chosen
-    assert set(new_defaults.follow(params)) == set(new_defaults.BEFORE) - {"WhiskersSpeedChime"}
+    assert set(new_defaults.follow(params)) == set(new_defaults.BEFORE) - {"WhiskersSpeedChime", "WhiskersAttentionCheck"}  # the latter is off again
     assert params.get("WhiskersSpeedChime") == 10
     now = {feature.param: feature.default for feature in FEATURES} | new_defaults.ALSO
     assert all(params.get(param) == now[param] for param in new_defaults.BEFORE if param != "WhiskersSpeedChime")
@@ -89,11 +89,12 @@ class TestNewDefaults(OpenpilotTestCase):
     assert not new_defaults.follow(params) and params.get("WhiskersNightScreen") is False, "turned off since, so it stays off"
 
   def test_attention_follows_unless_it_was_chosen(self):
-    """2026-12-29: from an hour to ten minutes, and the stop on. What the device had written down before is what counts."""
-    for minutes, after in ((60, 10), (30, 30), (0, 0)):
+    """2026-12-29: from an hour to ten minutes and the stop on, then the question off and the stop still on. What the device had written down before is
+    what counts."""
+    for known, minutes, after in ((60, 60, 0), (10, 10, 0), (10, 30, 30), (10, 60, 60), (10, 0, 0)):
       params = Params()
       params.put(new_defaults.PARAM, {feature.param: feature.default for feature in FEATURES} | new_defaults.ALSO |
-                 {"WhiskersAttentionCheck": 60, "WhiskersUnansweredStop": False}, block=True)
+                 {"WhiskersAttentionCheck": known, "WhiskersUnansweredStop": False}, block=True)
       params.put("WhiskersAttentionCheck", minutes, block=True)
       params.put_bool("WhiskersUnansweredStop", False, block=True)
       new_defaults.follow(params)

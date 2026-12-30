@@ -184,10 +184,13 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersRainIce", Place.ALERTS, tr_noop("Rain and Ice"), tr_noop(
     "Reminds you once to leave more room when the wipers have run for a while, and warns once when it is close to freezing outside. It changes nothing " +
     "about the driving."), default=True),
+  Feature("WhiskersLightsOff", Place.ALERTS, tr_noop("Headlights Are Off"), tr_noop(
+    "Warns with a sound when you drive in the dark with the headlights off or with only the parking lights on, and again every two minutes. It can't " +
+    "switch them on."), default=True),
   Feature("WhiskersAttentionCheck", Place.ALERTS, tr_noop("Are You There?"), tr_noop(
     "Asks when WhiskersPilot has been on for this long and you haven't touched the wheel, a pedal or a button, and then asks you to take over. " +
     "Touch the wheel to answer. No camera is involved."),
-    default=10, choices=((0, tr_noop("Off")), (10, tr_noop("10 min")), (30, tr_noop("30 min")), (60, tr_noop("1 h")))),
+    default=0, choices=((0, tr_noop("Off")), (10, tr_noop("10 min")), (30, tr_noop("30 min")), (60, tr_noop("1 h")))),
 
   Feature("WhiskersSpeedChime", Place.ALERTS, tr_noop("Chime Over the Speed Limit"), tr_noop(
     "One chime when you have been this much over the speed limit for a few seconds. The limit comes from the map or the car, and either can be wrong."),

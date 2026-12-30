@@ -9,7 +9,8 @@ python -m openpilot.tools.whiskers.pipeline update              new drives: sign
 ... device FILE                                                  what was learned, for the 3X's usual routes
 ... twin | twin routes [--driver NAME] [--json] | twin check     every road as it was really driven: stops, curves, speeds, rough spots. twin.py
 ... twin page [FILE] | twin device FILE [--unlabeled]            the same as a page, and for the 3X
-... archive init FOLDER | run | copies | prune [--really]
+... archive init FOLDER | run | copies | prune [--really]        when its disk is full, the oldest full-size videos make room by themselves
+... archive keep-all | make-room                                 they don't, or do again
 ... archive start-with-windows | not-with-windows | status | serve    shows the archive to WhiskersCloud's Archive page: archive_service.py
 ... dashboard [FILE]                                             one local page about all of this
 ... backlog | compare SETTING KIND [--least N]
@@ -91,7 +92,7 @@ def update(db, use_3x: bool) -> None:
     if gate.gaming():
       print("archive: waiting, the game is running")
     else:
-      print("archive:", json.dumps(archive.run(minutes=60)))
+      print("archive:", json.dumps(archive.run(minutes=60, db=db)))
   except archive.NotReady as e:
     print(f"archive: {e}")
 
@@ -101,13 +102,16 @@ def schedule(on: bool) -> int:
     raise SystemExit("only on Windows")
   if not on:
     return subprocess.run(["schtasks", "/delete", "/tn", TASK, "/f"]).returncode
+  from openpilot.tools.whiskers.pipeline import archive_service
+
+  program = archive_service.put_program()
   runner = hosts.HOME / "update.pyw"
   runner.parent.mkdir(parents=True, exist_ok=True)
   runner.write_text(
     f'''import subprocess, sys
 with open(r"{hosts.HOME / 'update.log'}", "w", encoding="utf-8") as log:
   sys.exit(subprocess.run([r"{Path(sys.executable).with_name('python.exe')}", "-m", "openpilot.tools.whiskers.pipeline", "update"],
-                          cwd=r"{hosts.REPO}", stdin=subprocess.DEVNULL,
+                          cwd=r"{program}", stdin=subprocess.DEVNULL,
                           stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS, timeout=7200).returncode)
 ''',
     encoding="utf-8",
@@ -180,8 +184,8 @@ def main() -> int:
   add("twin", (["action"], {"nargs": "?", "default": "show", "choices": ["show", "learn", "routes", "check", "page", "device"]}),
       (["file"], {"nargs": "?", "type": Path}), driver=None, json=False, unlabeled=False, everything=False)
   add("device", "file")
-  add("archive", (["action"], {"choices": ["init", "run", "copies", "prune", *SERVICE]}), (["folder"], {"nargs": "?", "type": Path}), small=False, really=False,
-      free_gb=200, minutes=0.0)
+  add("archive", (["action"], {"choices": ["init", "run", "copies", "prune", "keep-all", "make-room", *SERVICE]}),
+      (["folder"], {"nargs": "?", "type": Path}), small=False, really=False, free_gb=200, minutes=0.0)
   add("backlog", json=False)
   add("spots")
   add("dashboard", (["file"], {"nargs": "?", "type": Path, "default": hosts.HOME / "dashboard.html"}))
@@ -335,9 +339,13 @@ def main() -> int:
         if args.action == "init":
           archive.init(args.folder or p.error("archive init FOLDER"), args.small)
         elif args.action == "run":
-          print(json.dumps(archive.run(minutes=args.minutes), indent=1))
+          print(json.dumps(archive.run(minutes=args.minutes, db=db), indent=1))
+          print(archive.health()["text"])
         elif args.action == "copies":
           print(json.dumps(archive.copies(args.minutes, gate.gaming), indent=1))
+        elif args.action in ("keep-all", "make-room"):
+          archive.keep_all(args.action == "keep-all")
+          print(archive.health()["text"])
         else:
           chosen = archive.prune(db, args.free_gb * archive.GB, args.really)
           print(f"{len(chosen)} files {'removed' if args.really else 'would go. Add --really'}")

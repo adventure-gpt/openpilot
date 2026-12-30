@@ -1,21 +1,27 @@
 """tools/whiskers/pipeline, without a device or a server. All drives here are made up, in the middle of the Atlantic."""
 
+import contextlib
 import hashlib
 import io
 import json
+import os
 import random
+import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
 
 from openpilot.tools.whiskers.cloud import encode
-from openpilot.tools.whiskers.pipeline import agents, archive, dashboard, facts, gate, habits, hosts, improve, signals, store, twin, twin_page
+from openpilot.tools.whiskers.pipeline import agents, archive, archive_service, dashboard, facts, gate, habits, hosts, improve, signals, store, twin, twin_page
 from openpilot.whiskers import road_memory as rm
 
 HOME, WORK, SHOP = (30.0, -40.0), (30.05, -40.05), (30.02, -39.95)
@@ -375,6 +381,8 @@ class TestArchive(Temporary):
   def setUp(self):
     super().setUp()
     self.enterContext(mock.patch.object(archive, "CONFIG", self.tmp / "archive.json"))
+    self.enterContext(mock.patch.object(archive.hosts, "oracle", return_value=None))
+    self.enterContext(mock.patch.object(archive.hosts, "threex", return_value=None))
     self.where = self.tmp / "disk"
 
   def test_needs_the_right_disk(self):
@@ -472,8 +480,7 @@ class TestArchive(Temporary):
     archive.init(self.where, small=True)
     with archive.only_one(self.where), self.assertRaises(archive.NotReady):
       archive.run()
-    with mock.patch.object(archive.hosts, "oracle", return_value=None), mock.patch.object(archive.hosts, "threex", return_value=None):
-      self.assertEqual(archive.run()["files"], 0)
+    self.assertEqual(archive.run()["files"], 0)
 
   def test_copies_are_made_here_but_not_beside_a_game(self):
     folder = self.fresh() / "00000001--abc" / "files" / "3"
@@ -525,14 +532,421 @@ class TestArchive(Temporary):
           p.write_bytes(b"x")
       if d[7] != "3":  # the third was never looked at
         self.db.execute("insert into drives(drive) values(?)", (d,))
-    self.db.execute("insert into events(drive,minute,kind) values('00000001--abc',0,'bookmark')")
-    self.db.execute("insert into labels values('00000002--abc','robin','')")
+    self.db.execute("insert into events(drive,minute,second,kind) values('00000001--abc',0,30,'bookmark')")
+    archive.write(self.where / "room.json", {"kept": ["00000002--abc"]})
     expected = ["00000001--abc/files/1/fcamera.hevc"]
     self.assertEqual(archive.prune(self.db, 1 << 60), expected)
     self.assertTrue((self.where / expected[0]).exists())
     archive.prune(self.db, 1 << 60, really=True)
     self.assertFalse((self.where / expected[0]).exists())
-    self.assertTrue(archive.removed(self.where, expected[0]))
+    self.assertEqual(archive.pruned(self.where), set(expected))
+
+
+# one evening of driving, at a millionth of its size: 75 minutes as if they were one
+EVENING = {"files/0/rlog.zst": 860, "files/0/qlog.zst": 30, "files/record.json": 2, "files/0/qcamera.ts": 190, "view/0/road.hd.h264": 1770,
+           "view/0/road.sd.h264": 275, "files/0/fcamera.hevc": 5400, "files/0/ecamera.hevc": 5400, "files/0/dcamera.hevc": 5400}
+FULL = {n for n in EVENING if n.endswith(".hevc")}
+
+
+class Disk(Temporary):
+  """A small made-up disk with the archive on it, and a server whose drives the 3X brought. Every day has a drive."""
+
+  TOTAL = 2_000_000  # for the 2 TB
+  LIMITS = archive.Limits(logs=60_000, last=5_000, spare=20_000)
+  SIZE = 1  # bytes for each of those above
+
+  def setUp(self):
+    super().setUp()
+    self.where, self.other = self.disk() / "WhiskersArchive", 0
+    self.start = self.clock = time.time()  # noqa: TID251
+    self.server: dict[str, int] = {}  # what it has, and how large
+    self.kept: list[str] = []
+    self.copied: dict[str, int] = {}  # how often each file came
+    self.said: list[str] = []
+    for what in (
+      mock.patch.object(archive, "CONFIG", self.tmp / "archive.json"),
+      mock.patch.object(archive, "GB", 1000 * self.SIZE),
+      mock.patch.object(archive, "FLOOR", self.LIMITS.logs),
+      mock.patch.object(archive, "DRIVING", 257 * self.SIZE),
+      mock.patch.object(archive, "BATCH", {"oracle": 4000 * self.SIZE}),
+      mock.patch.object(archive, "time", SimpleNamespace(time=lambda: self.clock, monotonic=time.monotonic, sleep=time.sleep)),
+      mock.patch.object(archive.hosts, "threex", return_value=None),
+    ):
+      self.enterContext(what)
+    self.connect()
+    archive.init(self.where, small=True)
+
+  def disk(self) -> Path:
+    return self.tmp / "disk"
+
+  def connect(self) -> None:
+    """Stand-ins for the server, and for the disk's own idea of how full it is."""
+    self.taken, unlink = 0, Path.unlink
+
+    def delete(path, missing_ok=False):
+      size = path.stat().st_size if path.suffix == ".hevc" else 0
+      unlink(path, missing_ok)
+      self.taken -= size
+
+    self.enterContext(mock.patch.object(Path, "unlink", delete))
+    host = SimpleNamespace(name="oracle")
+    self.enterContext(mock.patch.object(archive.hosts, "oracle", side_effect=lambda: host))
+    self.enterContext(mock.patch.object(archive, "listing", lambda _: {n: (size, n) for n, size in self.server.items()}))
+    self.enterContext(mock.patch.object(archive, "kept", lambda _: sorted(self.kept)))
+    self.enterContext(mock.patch.object(archive, "copy", self.copy))
+    self.enterContext(mock.patch.object(archive.shutil, "disk_usage", lambda _: SimpleNamespace(total=self.TOTAL, free=self.TOTAL - self.used())))
+
+  def used(self) -> int:
+    return self.other + self.taken
+
+  def copy(self, _host, names, there, where):
+    size = sum(there[n][0] for n in names)
+    self.assertLessEqual(self.used() + size, self.TOTAL, "there is no such disk")
+    for name in names:
+      path = where / name
+      path.parent.mkdir(parents=True, exist_ok=True)
+      path.write_bytes(b"x" * there[name][0])
+      os.utime(path, (self.clock, self.clock))
+      self.copied[name] = self.copied.get(name, 0) + 1
+    self.taken += size
+    return size, []
+
+  def drive(self, day: int, *events: str, started: float | None = None, known: bool = True, times: int = 1) -> str:
+    name = f"{day:08x}--made0up0dr"
+    self.server.update({f"{name}/{n}": size * times for n, size in EVENING.items()})
+    if known:
+      self.db.execute("insert into drives(drive, started) values(?,?)", (name, self.clock if started is None else started))
+      self.db.executemany("insert into events(drive,minute,second,kind) values(?,0,30,?)", [(name, e) for e in events])
+    return name
+
+  def run_(self) -> dict:
+    return archive.run(db=self.db, limits=self.LIMITS, say=self.said.append)
+
+  def here(self, *names) -> set[str]:
+    """The full-size videos on the disk."""
+    return {p.relative_to(self.where).as_posix() for p in self.where.glob("*/files/*/*.hevc")}
+
+  def free(self) -> int:
+    return archive.shutil.disk_usage(self.where).free
+
+  def everything_small_is_here(self) -> None:
+    lost = [n for n in self.server if not n.endswith(".hevc") and not (self.where / n).is_file()]
+    self.assertEqual(lost, [])
+
+
+class TestRoom(Disk):
+  def test_200_days(self):
+    foreign = [self.disk() / "Photos" / "00000000--old" / "files" / "0" / "fcamera.hevc", self.where / "notes" / "files" / "0" / "fcamera.hevc",
+               self.where / "00000001--made0up0dr" / "files" / "0" / "mine.hevc"]  # fmt: skip
+    for path in foreign:
+      path.parent.mkdir(parents=True)
+      path.write_bytes(b"not the archive's")
+    drives, went = [], []
+    for i in range(100):  # every other day, and then twice as much
+      self.clock = self.start + 2 * i * archive.DAY
+      drives.append(self.drive(i, *(["bookmark"] if i == 3 else ["hard_brake"] if i % 5 == 0 else []), times=2))
+      if i == 4:
+        self.kept.append(drives[4])
+      before = self.here()
+      said, here = self.run_(), self.here()
+      self.assertEqual((said["stopped"], said["left"], said["too_old"], said["deleted"]), ("", 0, 0, len(before - here)), i)
+      self.assertGreaterEqual(self.free(), self.LIMITS.logs, i)
+      self.assertLessEqual({f"{d}/{n}" for d in drives[-7:] for n in FULL}, here, i)
+      if before - here:
+        went.append((i, len(before - here)))
+        plain = [f"{d}/files/0/fcamera.hevc" for j, d in enumerate(drives) if j % 5 and j not in (3, 4)]
+        gone = [n for n in plain if n not in here]
+        self.assertEqual(gone, plain[: len(gone)], "not the oldest first")
+      health = archive.health(self.where)
+      self.assertFalse(health["problem"], health)
+      self.assertIn("The oldest full-size videos make room:" if went else "Then the oldest full-size videos make room.", health["text"])
+    self.everything_small_is_here()
+    self.assertTrue(40 <= went[0][0] < 55, went)  # full after about 90 days, and it goes on
+    self.assertLess(max(n for _, n in went), 13, "it deletes a little every time")
+    self.assertLessEqual({f"{drives[i]}/{n}" for i in (3, 4) for n in FULL}, here, "bookmarked or kept, and gone")
+    left = [j for j, d in enumerate(drives) if f"{d}/files/0/fcamera.hevc" in here]
+    first = next(j for j in left if j % 5 and j not in (3, 4))
+    self.assertLess(next(j for j in left if j % 5 == 0), first - 20, "what tells something stays longer")
+    self.assertNotIn(0, left)  # but not for ever
+    self.assertEqual({n: c for n, c in self.copied.items() if c != 1}, {}, "copied again after it went")
+    self.assertTrue(all(p.read_bytes() == b"not the archive's" for p in foreign))
+    self.assertEqual(sum(n for _, n in went), json.loads((self.where / "room.json").read_text())["deleted"]["files"])
+
+  def fill(self, days: int = 60) -> list[str]:
+    names = []
+    for day in range(days):
+      self.clock = self.start + day * archive.DAY
+      names.append(self.drive(day))
+    self.run_()
+    return names
+
+  def test_something_else_grows_on_the_disk(self):
+    names = self.fill()
+    for day in range(60, 80):  # as much every day as four evenings of driving
+      self.clock = self.start + day * archive.DAY
+      self.other += 60_000
+      names.append(self.drive(day))
+      self.run_()
+      self.assertGreaterEqual(self.free(), self.LIMITS.logs)
+      self.assertEqual({f"{d}/{n}" for d in names[-14:] for n in FULL} - self.here(), set())
+    self.assertFalse(archive.health(self.where)["problem"])
+    self.assertNotIn(f"{names[0]}/files/0/fcamera.hevc", self.here())
+    self.everything_small_is_here()
+
+  def test_only_the_last_two_weeks_are_left(self):
+    names = self.fill(10)
+    self.other = self.free() - 40_000  # less than the logs' room
+    self.clock += archive.DAY
+    names.append(self.drive(10))
+    said = self.run_()
+    self.assertEqual((said["deleted"], said["stopped"], said["left"]), (0, "the archive's disk is full", 5))
+    self.assertEqual(len(self.here()), 30)
+    self.assertTrue(all((self.where / names[10] / n).is_file() for n in ("files/0/rlog.zst", "files/0/qlog.zst", "files/0/qcamera.ts")))
+    health = archive.health(self.where)
+    self.assertTrue(health["problem"])
+    self.assertIn("It is full, and no old video is left that may go. New full-size videos aren't saved. Logs still are.", health["text"])
+    self.other += self.free() - 5_500  # and now there is no room for logs either
+    names.append(self.drive(11))
+    self.assertEqual(self.run_()["stopped"], "the archive's disk is full")
+    self.assertGreaterEqual(self.free(), self.LIMITS.last)
+    self.assertIn("not even logs", archive.health(self.where)["text"])
+    self.other = 0  # somebody makes room: everything comes after all
+    said = self.run_()
+    self.assertEqual((said["left"], archive.health(self.where)["problem"]), (0, False))
+    self.assertEqual(len(self.here()), 36)
+
+  def test_nothing_to_copy_and_the_logs_room_is_needed(self):
+    self.fill()
+    self.clock += 30 * archive.DAY
+    self.other = self.free() - 50_000
+    self.assertEqual(self.run_()["files"], 0)
+    self.assertGreaterEqual(self.free(), self.LIMITS.logs)
+
+  def test_older_than_all_that_is_there(self):
+    names = self.fill()
+    self.other = self.free() - self.LIMITS.logs - 100
+    self.clock += 20 * archive.DAY
+    late = self.drive(1000, started=self.start - 10 * archive.DAY)  # an old drive that came to the server only now
+    said = self.run_()
+    self.everything_small_is_here()
+    self.assertEqual((said["too_old"], said["left"]), (3, 0))
+    self.assertNotIn(f"{late}/files/0/fcamera.hevc", self.here())
+    self.assertLess(said["deleted"], 9)  # only for its small files
+    self.assertEqual(self.run_()["files"], 0)  # and it doesn't come the next time either
+    self.assertFalse(archive.health(self.where)["problem"])
+    self.assertIn(f"{names[-1]}/files/0/fcamera.hevc", self.here())
+    self.kept.append(late)  # but it does when somebody keeps it, and so does one with a bookmark
+    marked = self.drive(1001, "bookmark", started=self.start - 11 * archive.DAY)
+    self.assertEqual((self.run_()["left"], archive.health(self.where)["problem"]), (0, False))
+    self.assertLessEqual({f"{d}/{n}" for d in (late, marked) for n in FULL}, self.here())
+
+  def test_the_server_does_not_say_what_is_kept(self):
+    names = self.fill()
+    self.kept.append(names[0])
+    self.run_()
+    self.clock += 20 * archive.DAY
+    self.other = self.free() - 50_000
+    names.append(self.drive(60))
+    with mock.patch.object(archive, "kept", side_effect=RuntimeError("oracle: grep failed")):
+      said = self.run_()
+    self.assertEqual((said["left"], said.get("errors")), (0, None))
+    self.assertGreater(said["deleted"], 0)
+    self.assertLessEqual({f"{d}/{n}" for d in (names[0], names[-1]) for n in FULL}, self.here())
+
+  def test_a_wrong_clock_and_a_drive_nobody_looked_at(self):
+    names = self.fill()
+    self.clock += 20 * archive.DAY
+    wrong, unknown = self.drive(1001, started=1e9), self.drive(1002, known=False)
+    self.run_()
+    self.clock += 20 * archive.DAY
+    self.other = self.free() - self.LIMITS.logs + 200_000
+    said = self.run_()
+    self.assertGreater(said["deleted"], 30)
+    self.assertNotIn(f"{names[0]}/files/0/fcamera.hevc", self.here())
+    self.assertTrue({f"{d}/{n}" for d in (wrong, unknown) for n in FULL} <= self.here())
+
+  def test_kept_is_not_known(self):
+    """The server never answered. What is kept there isn't known, so nothing goes. Afterwards the last answer counts."""
+    names = self.fill()
+    self.clock += 20 * archive.DAY
+    self.other = self.free() - 50_000
+    with mock.patch.object(archive, "listing", side_effect=hosts.Unreachable("oracle: no answer")):
+      before = self.here()
+      archive.write(self.where / "room.json", {})
+      self.run_()
+      self.assertEqual(self.here(), before)
+      self.assertTrue(archive.health(self.where)["problem"])
+      with self.assertRaises(archive.NotReady):
+        archive.prune(self.db, 1 << 40)
+      archive.write(self.where / "room.json", {"kept": names[:1]})
+      self.assertGreater(self.run_()["deleted"], 0)
+    self.assertIn(f"{names[0]}/files/0/fcamera.hevc", self.here())
+    self.assertNotIn(f"{names[1]}/files/0/fcamera.hevc", self.here())
+
+  def test_turned_off(self):
+    self.fill()
+    self.clock += 20 * archive.DAY
+    self.other = self.free() - 50_000
+    archive.keep_all(True)
+    self.assertEqual(self.run_()["deleted"], 0)
+    self.assertIn("deleting old videos is turned off", archive.health(self.where)["text"])
+    archive.init(self.where, small=True)  # again: the choice stays
+    self.assertEqual(self.run_()["deleted"], 0)
+    archive.keep_all(False)
+    self.assertGreater(self.run_()["deleted"], 0)
+    self.assertFalse(archive.health(self.where)["problem"])
+    self.assertEqual(archive.run(limits=self.LIMITS, say=self.said.append)["deleted"], 0)  # without the drives' facts
+
+  def test_deleting_that_makes_no_room_ends(self):
+    self.fill()
+    self.clock += 20 * archive.DAY
+    with mock.patch.object(archive.shutil, "disk_usage", lambda _: SimpleNamespace(total=self.TOTAL, free=30_000)):
+      said = self.run_()
+      self.drive(200)
+      self.assertLess(said["deleted"], 12)  # once for the logs' room, and not again and again
+      self.assertIn("didn't make room", archive.health(self.where)["text"])
+
+  def test_the_disk_goes_away(self):
+    self.fill()
+    self.clock += 20 * archive.DAY
+    self.other, before = self.free() - 50_000, self.here()
+    room = archive.Room(self.where, self.db, self.LIMITS, self.said.append)
+    going = room.videos()[:3]
+    (self.where / archive.MARKER).unlink()
+    with self.assertRaises(archive.NotReady):
+      room.delete(going)
+    self.assertEqual(self.here(), before)
+    with mock.patch.object(archive.shutil, "disk_usage", side_effect=FileNotFoundError):
+      self.assertEqual(archive.health(self.where), {"problem": True, "text": "The archive's disk isn't connected."})
+    self.assertEqual(archive.health()["text"], "The archive's disk isn't connected.")
+
+  def test_somebody_watches_and_a_link_leads_out(self):
+    names = self.fill()
+    room = archive.Room(self.where, self.db, self.LIMITS, self.said.append)
+    unlink = Path.unlink
+    video = archive.Video(f"{names[0]}/files/0/fcamera.hevc", 5400, 0, 0)
+    with mock.patch.object(Path, "unlink", side_effect=PermissionError):
+      room.delete([video])
+    self.assertEqual((room.gone, len(self.here())), (set(), 180))
+    with mock.patch.object(Path, "unlink", unlink), mock.patch.object(Path, "resolve", lambda p: self.tmp / "elsewhere" / p.name if p.suffix else p):
+      room.delete([video])
+    self.assertEqual((room.gone, len(self.here())), (set(), 180))
+
+  def test_health_when_nothing_comes_anymore(self):
+    self.fill(2)
+    text = archive.health(self.where)["text"]
+    self.assertRegex(text, r"^1,9\d\d of 2,000 GB free\. That is about 12\d hours of driving\. Then the oldest full-size videos make room\.$")
+    self.clock += 2 * archive.DAY
+    self.assertIn("Nothing new was copied since", archive.health(self.where)["text"])
+    self.assertFalse(archive.health(self.where, up=600)["problem"])  # the computer was just turned on
+    with mock.patch.object(archive, "listing", side_effect=hosts.Unreachable("oracle: no answer")):
+      self.run_()
+    self.assertTrue(archive.health(self.where)["problem"])
+    self.run_()
+    self.assertFalse(archive.health(self.where)["problem"])
+    for strange in ("[]", "{", '{"deleted": 5, "asked": "x"}'):
+      (self.where / "room.json").write_text(strange)
+      self.assertIn("GB free", archive.health(self.where)["text"])
+
+
+def small_disk_possible() -> bool:
+  return sys.platform == "linux" and os.geteuid() == 0 and shutil.which("mount") is not None and shutil.which("tar") is not None
+
+
+@unittest.skipUnless(small_disk_possible(), "needs Linux and root, for a file system of its own")
+class TestSmallDisk(Disk):
+  """The same with a real file system of 40 MB, and with the real way there: the list, tar, both hashes."""
+
+  SIZE = 20
+  TOTAL = 2_000_000 * SIZE
+  LIMITS = archive.Limits(logs=60_000 * SIZE, last=5_000 * SIZE, spare=20_000 * SIZE)
+
+  def disk(self) -> Path:
+    where = self.tmp / "disk"
+    if not where.is_dir():
+      where.mkdir()
+      done = subprocess.run(["mount", "-t", "tmpfs", "-o", f"size={self.TOTAL}", "tmpfs", str(where)], capture_output=True, text=True)
+      if done.returncode:
+        self.skipTest(done.stderr.strip())  # a container may not
+      self.addCleanup(subprocess.run, ["umount", "-l", str(where)], check=True)
+    return where
+
+  def connect(self) -> None:
+    self.there = self.tmp / "server"
+    self.there.mkdir()
+    host = hosts.Host("oracle", ["bash", "-c"], "", str(self.there), "")
+    self.enterContext(mock.patch.object(archive.hosts, "oracle", side_effect=lambda: host))
+
+  def drive(self, day: int, *events: str, started: float | None = None, known: bool = True) -> str:
+    name = super().drive(day, *events, started=started, known=known)
+    for rel, size in EVENING.items():
+      path = self.there / name / rel
+      path.parent.mkdir(parents=True, exist_ok=True)
+      path.write_bytes(random.Random(f"{day}{rel}").randbytes(size * self.SIZE))
+    (self.there / name / "meta.json").write_text(json.dumps({"keep": day == 4, "files": {}}))
+    return name
+
+  def test_125_days(self):
+    names = []
+    for day in range(125):
+      self.clock = self.start + day * archive.DAY
+      names.append(self.drive(day, *(["bookmark"] if day == 3 else [])))
+      if day % 5 == 4 or day > 100:
+        said = self.run_()
+        self.assertEqual((said["wrong"], said["stopped"], said["left"], said.get("errors")), ([], "", 0, None), day)
+        self.assertGreaterEqual(self.free(), self.LIMITS.logs)
+        self.everything_small_is_here()
+    self.assertEqual(json.loads((self.where / "room.json").read_text())["kept"], [names[4]])
+    gone = archive.pruned(self.where)
+    self.assertGreater(len(gone), 60)
+    self.assertFalse(gone & self.here())
+    self.assertTrue({f"{names[i]}/{n}" for i in (3, 4, *range(111, 125)) for n in FULL} <= self.here())
+    for name in names:  # what is left is what was recorded
+      sums = json.loads((self.where / name / "sha256.json").read_text())
+      for path in (p for p in (self.where / name).rglob("*") if p.is_file() and p.name != "sha256.json"):
+        rel = path.relative_to(self.where / name).as_posix()
+        self.assertEqual(sums[rel.removeprefix("files/")], hashlib.sha256((self.there / name / rel).read_bytes()).hexdigest())
+        self.assertEqual(path.read_bytes(), (self.there / name / rel).read_bytes())
+    ballast = self.where.parent / "something else"  # now it fills up from outside, and only the newest two weeks are left
+    ballast.write_bytes(b"x" * (self.free() - 30_000 * self.SIZE))
+    with contextlib.suppress(OSError):
+      for day in range(125, 128):
+        self.clock += archive.DAY
+        names.append(self.drive(day))
+        self.run_()
+    self.everything_small_is_here()
+    self.assertGreaterEqual(self.free(), self.LIMITS.last)
+
+
+class TestSchema(unittest.TestCase):
+  def test_wherever_the_script_is(self):
+    """On the 3X it is only two folders below the top. Until 2026-12-29 that alone made every log there unreadable."""
+    for place in ("/data/whiskers_pipeline/bundle/signals.py", "/signals.py"):
+      with mock.patch.object(signals, "__file__", place), self.assertRaisesRegex(SystemExit, "no message definitions"):
+        signals.load_schema()
+
+
+class TestProgram(Temporary):
+  def test_the_copy_can_do_all_of_an_update(self):
+    """What Windows' tasks run is a copy. On 2026-12-29 five files were missing in it that the server needs to read logs."""
+    where = archive_service.put_program(self.tmp / "program")
+    script = """
+import json, sys
+from openpilot.tools.whiskers.pipeline import __main__, archive, collect, facts, gate, habits, hosts, store, twin
+from openpilot.tools.whiskers.pipeline import archive_service, dashboard
+assert len(hosts.bundle()) == 1 + len(hosts.SCHEMA), sorted(hosts.bundle())
+print(hosts.REPO)
+"""
+    env = os.environ | {"PYTHONPATH": str(where), "PYTHONUTF8": "1"}
+    done = subprocess.run([sys.executable, "-W", "ignore", "-c", script], env=env, cwd=self.tmp, capture_output=True, text=True)
+    self.assertEqual(done.returncode, 0, done.stderr)
+    self.assertEqual(Path(done.stdout.strip()).resolve(), where.resolve())
+    version = (where / "VERSION").read_text()
+    (where / "openpilot" / "tools" / "whiskers" / "pipeline" / "old.py").write_text("")
+    (where / "openpilot" / "tools" / "whiskers" / "pipeline" / "archive.py").write_text("")
+    self.assertEqual((archive_service.put_program(where) / "VERSION").read_text(), version)
+    self.assertFalse((where / "openpilot" / "tools" / "whiskers" / "pipeline" / "old.py").exists())
+    self.assertTrue((where / "openpilot" / "tools" / "whiskers" / "pipeline" / "archive.py").stat().st_size)
 
 
 class TestImprove(Temporary):

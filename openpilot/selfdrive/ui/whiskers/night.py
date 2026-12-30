@@ -42,11 +42,10 @@ class Darkness:
 
   @staticmethod
   def evidence(lights: str, light: float) -> bool | None:
-    """True for dark, False for not, None for no opinion. The headlights if the car says, else the camera's exposure."""
+    """True for dark, False for not, None for no opinion. Headlights that are on say it, else the camera's exposure does. "off" says nothing: this
+    Sonata said it for a whole drive in the dark (2026-12-29), and the calm screen never came"""
     if lights == 'on':
       return light < DAYLIGHT  # also when the exposure is unknown (-1)
-    if lights == 'off':
-      return False
     if light < 0:
       return None
     return True if light < DARK_LIGHT else False if light > BRIGHT_LIGHT else None
@@ -56,7 +55,7 @@ class Darkness:
       self._since = None
     self._last = now
     evidence = self.evidence(lights, light)
-    if evidence is None and light < 0 and lights == 'unknown':
+    if evidence is None and light < 0:
       self.dark, self._since = False, None  # nothing to go by: show the picture
     elif evidence is None or evidence == self.dark:
       self._since = None
