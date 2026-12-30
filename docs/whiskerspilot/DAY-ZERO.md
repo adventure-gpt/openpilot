@@ -357,7 +357,7 @@ thing per drive, or nobody can tell what did it.
    Too far right for you? Steer it to where you want it and let go: from then on it should stay nearer to that place.
    Steer around people, cyclists and parked cars yourself. Too close to the edge, or wandering: turn it off and bookmark the moment.
    [What to know first](LANE-GUARD.md#roads-without-lines).
-5. **Are You There?**, then on an empty road **Stop if Nobody Answers**, with somebody watching the traffic behind. Don't answer the question: it asks, asks
+5. **Are You There?** (off by default, turn it on for this), then on an empty road **Stop if Nobody Answers**, with somebody watching the traffic behind. Don't answer the question: it asks, asks
    you to take over, then brakes gently to a stop in its lane. Any touch has to end it. The hazard lights stay off, so do this only where nobody follows.
 6. **Follow Cars with the Car's Own Camera**, only if `lead_check.py` said so after drive 1 and the radar doesn't report objects. Follow a car at 30 to 45 mph, foot
    over the brake. The mark on the car ahead says "Car's Camera". It must not brake for anything that isn't there, also when creeping in a queue.
