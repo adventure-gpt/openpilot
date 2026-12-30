@@ -13,7 +13,7 @@ from openpilot.selfdrive.controls.lib.curve_speed import MAX_LAT_ACCEL
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.tools.whiskers.lead_scenarios import sonata
 from openpilot.whiskers import slowdowns
-from openpilot.whiskers.map_curves import JERK, LATERAL, MAX_DECEL, MAX_SECONDS, PUSHED, MapCurves
+from openpilot.whiskers.map_curves import JERK, LATERAL, MAX_DECEL, MAX_SECONDS, MOST_LATERAL, PUSHED, WIDE, MapCurves, lateral
 
 MPH = CV.MPH_TO_MS
 RAMP = 122.0  # m radius: 35 mph at 2 m/s^2
@@ -114,12 +114,30 @@ class TestCurve(unittest.TestCase):
   def test_at_several_speeds_and_radii(self):
     for speed, radius in ((25, 30), (35, 60), (45, 60), (55, 150), (70, 122), (75, 250), (80, 400)):
       drive = Drive(at=600, radius=radius, speed=speed * MPH, length=max(radius * 0.8, 50)).until(x=800)
-      target = max(math.sqrt(LATERAL * radius), 7.0)
+      target = max(math.sqrt(lateral(radius) * radius), 7.0)
       if speed * MPH <= target + 1.5:
         assert not drive.braked, (speed, radius)
         continue
       assert drive.speed_at(600) <= target + 1.5, (speed, radius, drive.speed_at(600), target)
       self.check_gentle(drive)
+
+  def test_ramp_of_an_interchange(self):
+    """0x21, 10:24: 300 m on the map, 63 mph. It braked to 52, and the driver drove it with 64 and more"""
+    assert not Drive(radius=300.0, length=400.0, speed=63 * MPH).until(x=950).braked
+    assert Drive(radius=300.0, length=400.0, speed=75 * MPH).until(x=950).speed_at(500) < 64 * MPH, "it still slows down for what is too fast"
+
+  def test_more_in_wide_bends(self):
+    assert lateral(30.0) == lateral(120.0) == LATERAL, "corners and tight ramps as before"
+    assert LATERAL < lateral(200.0) < lateral(300.0) == lateral(499.0) == LATERAL + WIDE[1][1] < MOST_LATERAL == MAX_LAT_ACCEL
+
+  def test_not_when_slippery(self):
+    drive = Drive(radius=300.0, length=400.0, speed=63 * MPH)
+    drive.sm.data = drive.sm
+    drive.sm.alive = {'whiskersCarState': True}
+    msg = messaging.new_message('whiskersCarState', valid=True)
+    msg.whiskersCarState.wipers, msg.whiskersCarState.outsideTempValid, msg.whiskersCarState.outsideTemp = "low", True, 1.0
+    drive.sm._set('whiskersCarState', msg)
+    assert drive.until(x=950).speed_at(500) <= math.sqrt(LATERAL * 300.0) + 1.0
 
   def test_advisory_sign(self):
     drive = Drive(advisory=25 * MPH).until(x=510)
