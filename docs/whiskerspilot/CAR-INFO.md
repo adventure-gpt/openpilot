@@ -17,7 +17,7 @@ All in Settings > Whiskers, all on by default. Each stays hidden until it has so
 | Rain and Ice (`WhiskersRainIce`) | "Rain: Leave More Room" after a minute of wiping; "Ice Possible" after 10 s at 3 C or below. No sound |
 | Headlights Are Off (`WhiskersLightsOff`) | "Headlights Are Off" or "Only Parking Lights Are On", with a sound, after 3 s of driving above 5 mph in the dark. For 6 s, and again every 2 minutes |
 
-Each notice but the last is said once a drive, and again only after its reason has been gone for 30 minutes (dry wipers, or above 5 C). Pauses of up to 20 s
+Rain and ice are said once the car moves, then not again before the reason has been gone for 30 minutes (dry wipers, or above 5 C). A stop on the way doesn't count as a new drive, up to 3 hours. Pauses of up to 20 s
 between wipes are the same rain, so washing the windshield or a single wipe says nothing.
 
 ## Where it comes from

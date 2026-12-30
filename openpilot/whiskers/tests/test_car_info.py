@@ -1,7 +1,10 @@
 """What the car's own sensors say: from CAN frames to whiskersCarState, the rain and ice notices, and what the screen makes of it."""
 import os
+import tempfile
 import time
 import unittest
+from pathlib import Path
+from unittest import mock
 
 os.environ.setdefault("RAYLIB_BACKEND", "headless")  # before raylib is imported
 
@@ -193,15 +196,17 @@ class TestCard(OpenpilotTestCase):
 class Drive:
   """The rain and ice notice on a clock of its own, hearing whiskersCarState as selfdrived does."""
 
-  def __init__(self, source: rain_ice.RainIce | None = None):
-    self.now = 0.0
-    self.source = source or rain_ice.RainIce()
+  def __init__(self, source: rain_ice.RainIce | None = None, memory: Path | None = None, now: float = 0.0):
+    self.now = now
+    self.source = source or rain_ice.RainIce(memory=memory or Path(tempfile.mkdtemp()) / "memory.json")
     self.source.clock = lambda: self.now
     self.sm = messaging.SubMaster(['whiskersCarState'])
     self.said: list[tuple[float, str]] = []
     self.alert_type = ""
 
-  def run(self, seconds: float, wipers="off", temperature: float | None = 20.0, heard=True, valid=True, covered=False, step=0.5, board=None):
+  def run(self, seconds: float, wipers="off", temperature: float | None = 20.0, heard=True, valid=True, covered=False, step=0.5, board=None, speed=15.0):
+    car = messaging.new_message('carState').carState
+    car.vEgo = speed
     for _ in range(round(seconds / step)):
       self.now += step
       msg = messaging.new_message('whiskersCarState', valid=valid)
@@ -210,9 +215,9 @@ class Drive:
         msg.whiskersCarState.outsideTempValid, msg.whiskersCarState.outsideTemp = True, temperature
       self.sm.update_msgs(self.now, [msg.as_reader()] if heard else [])
       if board is None:
-        alert = self.source.update(self.sm, None, False, "other" if covered else self.alert_type, False)
+        alert = self.source.update(self.sm, car, False, "other" if covered else self.alert_type, False)
       else:
-        alert = board.update(self.sm, None, False, self.alert_type, False)
+        alert = board.update(self.sm, car, False, self.alert_type, False)
       if alert is not None and (not self.said or self.alert_type != alert.alert_type):
         self.said.append((self.now, alert.alert_text_1))
       self.alert_type = "" if alert is None else alert.alert_type
@@ -299,9 +304,59 @@ class TestIce(OpenpilotTestCase):
     alert = None
     for _ in range(4):
       drive.run(0.5, temperature=0)
-      alert = drive.source.update(drive.sm, None, False, "", False) or alert
+      alert = drive.source.update(drive.sm, messaging.new_message('carState', carState={'vEgo': 15.0}).carState, False, "", False) or alert
     assert alert.audible_alert == AudibleAlert.none
     assert alert.alert_text_2 == "" and alert.event_type is None, "an event type would have it cleared while not engaged"
+
+
+class TestStopsOnTheWay(OpenpilotTestCase):
+  """Every start of the car is a new process that knows nothing. The evening of 2026-12-29: five starts in 35 minutes, all of them in the cold."""
+
+  def setUp(self):
+    super().setUp()
+    folder = tempfile.TemporaryDirectory()
+    self.addCleanup(folder.cleanup)
+    self.memory = Path(folder.name) / "memory.json"
+
+  def start(self, now: float) -> Drive:
+    return Drive(memory=self.memory, now=now)
+
+  def test_not_while_parked(self):
+    drive = self.start(100)
+    assert drive.run(900, temperature=0, wipers="low", speed=0.0) == []
+    assert drive.run(2, temperature=0, wipers="low") == ["Ice Possible"], "but at once when it drives off"
+    drive.run(10, temperature=0, wipers="low")
+    assert [text for _, text in drive.said] == ["Ice Possible", "Rain: Leave More Room"]
+
+  def test_five_starts_say_it_once(self):
+    said = []
+    for minute in (15, 18, 21, 38, 49):
+      said += self.start(minute * 60.0).run(150, temperature=1, wipers="low")
+    assert said == ["Ice Possible", "Rain: Leave More Room"]
+
+  def test_the_next_morning_and_after_a_restart_it_is_said_again(self):
+    assert self.start(100).run(60, temperature=1) == ["Ice Possible"]
+    assert self.start(160 + rain_ice.SAME_TRIP - 60).run(60, temperature=1) == []
+    assert self.start(400 + 2 * rain_ice.SAME_TRIP).run(60, temperature=1) == ["Ice Possible"]
+    assert self.start(20).run(60, temperature=1) == ["Ice Possible"], "the clock began anew"
+
+  def test_cut_off_before_it_was_read(self):
+    assert self.start(100).run(12, temperature=1) == ["Ice Possible"]
+    assert self.start(200).run(60, temperature=1) == ["Ice Possible"]
+
+  def test_warm_for_long_in_between(self):
+    self.start(100).run(60, temperature=1)
+    drive = self.start(200)
+    drive.run(rain_ice.AGAIN_AFTER + 30, temperature=12)
+    assert drive.run(30, temperature=1) == ["Ice Possible"]
+
+  def test_a_damaged_or_forbidden_memory(self):
+    for text in ("", "{", "[]", "5", "null", '{"whiskersIce/warning": "x"}', '{"whiskersIce/warning": null}', '{"other": 1}'):
+      self.memory.write_text(text)
+      assert self.start(100).run(60, temperature=1) == ["Ice Possible"], text
+    self.memory = self.memory.parent / "no such folder" / "memory.json"
+    for _ in range(2):
+      assert self.start(100).run(60, temperature=1) == ["Ice Possible"]
 
 
 class TestLightsOff(OpenpilotTestCase):
@@ -364,6 +419,9 @@ class TestLightsOff(OpenpilotTestCase):
 
 class TestSetting(OpenpilotTestCase):
   def test_on_by_default_and_can_be_switched_off(self):
+    folder = tempfile.TemporaryDirectory()
+    self.addCleanup(folder.cleanup)
+    self.enterContext(mock.patch.object(rain_ice.Paths, "shm_path", return_value=folder.name))
     params = Params()
     for value, expected in ((None, ["Ice Possible"]), (True, ["Ice Possible"]), (False, [])):
       if value is None:
@@ -372,6 +430,7 @@ class TestSetting(OpenpilotTestCase):
         params.put_bool("WhiskersRainIce", value, block=True)
       board = notices.Notices(params)
       board.sources = [(name, source) for name, source in board.sources if name == "WhiskersRainIce"]  # the others want other messages
+      (Path(folder.name) / "whiskers_rain_ice.json").unlink(missing_ok=True)
       drive = Drive(board.sources[0][1])
       assert drive.run(30, temperature=-2, board=board) == expected, value
 
