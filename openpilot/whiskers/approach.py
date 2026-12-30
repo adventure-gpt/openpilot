@@ -25,7 +25,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.whiskers import driving_mode, features
 from openpilot.whiskers.lead_braking import NOTHING, Seen, SourcesBraking
-from openpilot.whiskers.map_curves import WIDE, Slippery
+from openpilot.whiskers.map_curves import MOST_LATERAL, WIDE, Slippery
 from openpilot.whiskers.seen_lights import SeenLights
 
 T = np.array(ModelConstants.T_IDXS)
@@ -656,6 +656,7 @@ class Approach:
       lateral = np.where(known, np.where(bend > 0.0, LATERAL_MAP, LATERAL_NO_BEND), LATERAL)
     lateral = lateral + (0.0 if w.slippery else np.interp(1.0 / np.maximum(np.abs(curvature), 1e-5), *WIDE)) - less
     banked = np.clip(lateral + np.sign(curvature) * ACCELERATION_DUE_TO_GRAVITY * w.roll * BANK_FROM, BANK_SHARE[0] * lateral, BANK_SHARE[1] * lateral)
+    banked = np.minimum(banked, MOST_LATERAL)
     return np.maximum(np.sqrt(banked / np.maximum(np.abs(curvature), 1e-5)), CURVE_MIN)
 
   def _lead(self, w: World) -> float:
