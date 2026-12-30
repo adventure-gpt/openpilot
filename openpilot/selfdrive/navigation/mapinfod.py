@@ -76,7 +76,7 @@ class RouteAhead:
     inside = (distance > first) & (distance < last)
     at = np.r_[max(first, 0.0), distance[inside], min(last, distance[-1])]
     line = np.column_stack([np.interp(at, distance, route[:, axis]) for axis in (0, 1)])
-    self.curves = road_ahead.with_advisories(road_ahead.find_curves(line, at), self.pieces)
+    self.curves = road_ahead.with_advisories(road_ahead.find_curves(line, at, road_ahead.ramp_ends(self.pieces)), self.pieces)
     self.since, self.details = progress, details
 
   def on_highway(self, here: float) -> bool:
@@ -90,7 +90,7 @@ def along_road(details: md.MapDetails, at: road_ahead.Match, moved: float) -> Ah
   pieces = road_ahead.follow(details, at)
   limit, following, distance = road_ahead.speed_limits(pieces, moved)
   line, distances = road_ahead.line_of(pieces)
-  found = road_ahead.with_advisories(road_ahead.find_curves(line, distances), pieces)
+  found = road_ahead.with_advisories(road_ahead.find_curves(line, distances, road_ahead.ramp_ends(pieces)), pieces)
   curves = [road_ahead.Curve(c.start - moved, c.end - moved, c.radius, c.heading, c.advisory) for c in found if c.end > moved]
   return Ahead(limit, following, distance, road_ahead.stops_on(pieces, moved), curves[:road_ahead.MAX_CURVES], False, at.edge.name or at.edge.ref,
                details.path.name, min(max(pieces[-1].end - moved, 0.0), road_ahead.HORIZON), (line, distances - moved))

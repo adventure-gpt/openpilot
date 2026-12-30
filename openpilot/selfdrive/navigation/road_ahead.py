@@ -7,7 +7,9 @@ Distances are in meters from the car. Everything is only as good as the map.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import pairwise
 
 import numpy as np
 
@@ -34,6 +36,16 @@ CURVE_HEADING = 15.0    # degrees: less than this in all is a kink, not a curve
 CURVE_WINDOW = 10.0     # meters either side of a point of the line over which its bend is taken
 CURVE_GAP = 30.0        # meters of straight that still belong to one curve
 TIGHTEST = 5.0          # meters
+# the main lanes of a motorway are built for more than their limit, with this much to the side at most. The map has a point every 50 to 100 m there, and
+# where those aren't quite in the middle, find_curves sees bends of 300 m that would have taken the car from 75 to 57 mph on an interstate
+BUILT_FOR = 1.6         # m/s^2 at the limit
+MOTORWAY_LIMIT = 24.6   # m/s, 55 mph, where the map has none
+# a ramp is drawn from the middle of the highway over to its own lane, such as 32 degrees to the right and within 30 m as much to the left, and at its end
+# back again. That is a lane change and no curve, and it would have had the car brake from 70 to 34 mph on the highway, 490 m before an exit
+JOG = 60.0              # meters around where the ramp begins or ends, and the longest of them
+JOG_EVEN = 0.35         # as straight afterwards as before, but for this share
+JOG_BEND = 30.0         # degrees: a lone corner is no curve up to this...
+JOG_ALONE = 45.0        # ...and without much of the same bend within these meters
 
 
 def turn_between(first: float, second: float) -> float:
@@ -278,8 +290,36 @@ def line_of(pieces: list[Piece]) -> tuple[np.ndarray, np.ndarray]:
   return np.concatenate(points), np.concatenate(distances)
 
 
-def find_curves(points: np.ndarray, distances: np.ndarray) -> list[Curve]:
-  """The curves of a (longitude, latitude) line. distances: what to call each point; the curves' start and end are in the same.
+def ramp_ends(pieces: list[Piece]) -> list[float]:
+  """Where the way goes from a highway onto a ramp, from a ramp onto a highway, or from one ramp onto another"""
+  return [after.start for before, after in pairwise(pieces) if (before.edge.flags | after.edge.flags) & md.LINK and
+          all(p.edge.rank >= md.TRUNK and p.edge.one_way for p in (before, after))]
+
+
+def without_jogs(bend: np.ndarray, corner: np.ndarray, ends: Iterable[float]) -> np.ndarray:
+  bend = bend.copy()
+  for end in ends:
+    near = np.flatnonzero((np.abs(corner - end) < JOG) & (np.abs(bend) > 0.5))
+    size, jog = 0.0, None
+    for i, first in enumerate(near):  # over and back
+      for last in near[i + 1:]:
+        if corner[last] - corner[first] > JOG:
+          break
+        part = bend[first:last + 1]
+        right, left = part[part > 0].sum(), -part[part < 0].sum()
+        if abs(right - left) <= JOG_EVEN * max(right, left) and min(right, left) > size:
+          size, jog = min(right, left), slice(first, last + 1)
+    if jog is not None:
+      bend[jog] = 0.0
+    for i in near:  # only over
+      beside = (np.abs(corner - corner[i]) < JOG_ALONE) & (np.sign(bend) == np.sign(bend[i]))
+      if 0.0 < abs(bend[i]) < JOG_BEND and np.abs(bend[beside]).sum() < 1.4 * abs(bend[i]):
+        bend[i] = 0.0
+  return bend
+
+
+def find_curves(points: np.ndarray, distances: np.ndarray, ramps: Iterable[float] = ()) -> list[Curve]:
+  """The curves of a (longitude, latitude) line. distances: what to call each point; the curves' start and end are in the same. ramps: from ramp_ends.
 
   A map draws a curve as straight stretches between points. The bend at a point is taken to be spread over half of each stretch beside it,
   so that evenly spaced points on a circle give its radius exactly, and a lone corner a tight one."""
@@ -295,6 +335,7 @@ def find_curves(points: np.ndarray, distances: np.ndarray) -> list[Curve]:
   headings = np.degrees(np.arctan2(steps[:, 0], steps[:, 1]))
   bend = (np.diff(headings) + 180.0) % 360.0 - 180.0
   corner = at[1:]
+  bend = without_jogs(bend, corner, ramps)
   cap = np.where(np.abs(bend) < 25.0, 40.0, 10.0)  # a long straight before a slight bend isn't part of it; a sharp corner is short
   before, after = np.minimum(length[:-1] / 2, cap), np.minimum(length[1:] / 2, cap)
   spread = before + after
@@ -332,5 +373,13 @@ def with_advisories(curves: list[Curve], pieces: list[Piece]) -> list[Curve]:
   for curve in curves:
     signed = [p.edge.advisory[0 if p.direction > 0 else 1] for p in pieces if p.start < curve.end and p.end > curve.start]
     advisory = min((v for v in signed if v), default=0.0)
-    out.append(Curve(curve.start, curve.end, curve.radius, curve.heading, advisory))
+    out.append(Curve(curve.start, curve.end, max(curve.radius, least_radius(curve, pieces)), curve.heading, advisory))
   return out
+
+
+def least_radius(curve: Curve, pieces: list[Piece]) -> float:
+  """What a curve has at least there, whatever the map's line looks like. Only for the main lanes of a motorway: ramps and other roads can be tight."""
+  under = [p for p in pieces if p.start < curve.end and p.end > curve.start]
+  if not under or not all(p.edge.rank == md.MOTORWAY and highway(p.edge) for p in under):
+    return 0.0
+  return min(p.edge.speed[0 if p.direction > 0 else 1] or MOTORWAY_LIMIT for p in under) ** 2 / BUILT_FOR
