@@ -14,7 +14,7 @@ driven yet.** Their numbers are from the real driving model on recorded video.
 | Fewer False Slowdowns | on | Light braking for something far away that neither the map nor the camera explains is only a lift of the foot for the first two seconds |
 | Ease Down to the Set Speed | on | Coasts when you lower the set speed or let go of the gas above it |
 | Stopping in Normal Mode, in Aggressive Mode | Even, Even | Gentle, Even or Firm: how early a stop at a sign or behind a car begins, and how hard it may be |
-| Pulling Off in Normal Mode, in Aggressive Mode | Brisk, Strong | Calm, Brisk or Strong: how quickly it pulls off and speeds up. Before, Normal was Calm and Aggressive Brisk |
+| Pulling Off in Normal Mode, in Aggressive Mode | Brisk, Strong | Calm, Brisk or Strong: how quickly it pulls off, also behind a car that drives off, and speeds up. Before, Normal was Calm and Aggressive Brisk |
 | Learn Stop Signs (Navigation) | on | Two full stops at a crossing that the map only guesses about make it a stop sign, and one time without a stop outweighs four with one: [what it learns](#learn-stop-signs). Not where the camera sees a traffic light, if Look for Signs and Lights is on ([ROAD-SIGNS.md](ROAD-SIGNS.md)) |
 | Why It Slows Down | on | The screen names the reason |
 
@@ -56,6 +56,10 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
   12 m. Braking or canceling turns WhiskersPilot off as always.
 - **Behind another car there is no hold**, so stop-and-go traffic works as before. A standing car that the camera loses counts for 3 s more. When it has gone and
   you come up to the line yourself, that is a stop of your own.
+- **With the car ahead, not well after it** (`start_behind.py`, not with Calm). On 2026-12-30 the car ahead drove off, ours let go of the brake 0.5 s later, rolled after 1.6 s and had all its gas after 4.2 s; at
+  five of six such starts the driver pressed the gas. The lead planner builds the gas with 0.5 m/s³. Now it may be 2.5, up to 1.5 m/s² (2.0 with Strong), but no more than 0.5 above what that car pulls
+  with, nor 1.0 for each m/s that it is faster. Only from a standstill to 13 mph, once openpilot has let go of the brake by itself, the model wants to go, and there is room should that car stop again. Everything that
+  slows down has its say after it. That start on the bench: 5.6 instead of 3.7 mph after 4 s. Not driven yet.
 - **Pulling off behind a car is no stop.** The slowest place of the plan is then the car's own, and that was taken for a line: in a jam the car ahead drove off, ours rolled at 1 mph, braked again and stood until the
   driver pressed the gas (simulated 2026-12-30: 1 of 6 jams; none of 24 with the version before). No stop begins within 1 m, and none is held, while the same car has been ahead for 3 s, is within
   25 m and drives on, with no line of the map before it. It sets off when the model asks for more than 0.3 m/s², and for 4 s after that only the model

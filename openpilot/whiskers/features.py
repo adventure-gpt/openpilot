@@ -122,10 +122,11 @@ FEATURES: tuple[Feature, ...] = (
     "The same for the Aggressive driving mode. Only Firm still brakes behind cars as quickly as that mode did before."),
     default=1, choices=((0, tr_noop("Gentle")), (1, tr_noop("Even")), (2, tr_noop("Firm"))), next_drive=True),
   Feature("WhiskersGoNormal", Place.DRIVING, tr_noop("Pulling Off in Normal Mode"), tr_noop(
-    "How quickly the car pulls off and speeds up on clear road while the driving mode is Normal. Calm is as it was before."),
+    "How quickly the car pulls off and speeds up on clear road, and behind a car that drives off, while the driving mode is Normal. " +
+    "Calm is as it was before."),
     default=1, choices=((0, tr_noop("Calm")), (1, tr_noop("Brisk")), (2, tr_noop("Strong"))), next_drive=True),
   Feature("WhiskersGoAggressive", Place.DRIVING, tr_noop("Pulling Off in Aggressive Mode"), tr_noop(
-    "The same for the Aggressive driving mode, where Brisk is as it was before."),
+    "The same for the Aggressive driving mode."),
     default=2, choices=((0, tr_noop("Calm")), (1, tr_noop("Brisk")), (2, tr_noop("Strong"))), next_drive=True),
   Feature("WhiskersLearnedSteering", Place.DRIVING, tr_noop("Learned Steering"), tr_noop(
     "Adds a small correction from a steering model learned on other Sonatas, mostly felt at low speed. It stays close to the standard " +
