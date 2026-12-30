@@ -2,6 +2,7 @@
 #include <string>
 #include <sys/ioctl.h>
 #include <poll.h>
+#include <unistd.h>
 #include <utility>
 
 #include "system/loggerd/encoder/v4l_encoder.h"
@@ -70,6 +71,22 @@ static void request_buffers(int fd, v4l2_buf_type buf_type, unsigned int count) 
   util::safe_ioctl(fd, VIDIOC_REQBUFS, &reqbuf, "VIDIOC_REQBUFS failed");
 }
 
+// WhiskersPilot: on 2026-12-30 the encoder hardware stopped for good 8 s into a drive, without an error, and 43 minutes went unrecorded.
+// It doesn't come back by itself, and closing the encoder waits for it forever. When the process ends, the kernel resets the hardware, and
+// manager starts encoderd again (whiskers/video_restart.py). Called after a second in which nothing came back.
+void V4LEncoder::nothing_came() {
+  if (encoder_info.is_live || packet_callback) return;  // only what records the drive
+  if (extras.empty() && !waiting_for_end) {  // nothing to encode: the cameras aren't running
+    silent_polls = 0;
+    return;
+  }
+  // it has been silent for 1.8 s and then went on. This counts polls, not time, so that a busy CPU isn't taken for a dead encoder
+  if (++silent_polls < 3) return;
+  LOGE("%s: the video encoder hangs with %zu frames, ending encoderd", encoder_info.publish_name, extras.size());
+  util::sleep_for(100);  // for the log message to get out
+  _exit(1);  // no destructors: they would wait for the encoder
+}
+
 void V4LEncoder::dequeue_handler(V4LEncoder *e) {
   std::string dequeue_thread_name = "dq-"+std::string(e->encoder_info.publish_name);
   util::set_thread_name(dequeue_thread_name.c_str());
@@ -98,8 +115,16 @@ void V4LEncoder::dequeue_handler(V4LEncoder *e) {
       continue;
     } else if (rc == 0) {
       LOGE("encoder dequeue poll timeout");
+      e->nothing_came();
+      continue;
+    } else if (!(pfd.revents & (POLLIN | POLLRDNORM | POLLOUT | POLLWRNORM))) {
+      // WhiskersPilot: only an error, which poll returns at once every time
+      LOGE("encoder poll error %x", pfd.revents);
+      util::sleep_for(1000);
+      e->nothing_came();
       continue;
     }
+    e->silent_polls = 0;
 
     if (env_debug_encoder >= 2) {
       printf("%20s poll %x at %.2f ms\n", e->encoder_info.publish_name, pfd.revents, millis_since_boot());
@@ -306,6 +331,8 @@ V4LEncoder::V4LEncoder(const EncoderInfo &encoder_info, int in_width, int in_hei
 }
 
 void V4LEncoder::encoder_open() {
+  this->silent_polls = 0;
+  this->waiting_for_end = false;
   dequeue_handler_thread = std::thread(V4LEncoder::dequeue_handler, this);
   this->is_open = true;
   this->counter = 0;
@@ -335,6 +362,7 @@ void V4LEncoder::encoder_close() {
     for (int i = 0; i < BUF_IN_COUNT; i++) free_buf_in.pop();
     for (int i = 0; i < BUF_IN_COUNT; i++) free_buf_in.push(i);
     // no frames, stop the encoder
+    this->waiting_for_end = true;
     struct v4l2_encoder_cmd encoder_cmd = { .cmd = V4L2_ENC_CMD_STOP };
     util::safe_ioctl(fd, VIDIOC_ENCODER_CMD, &encoder_cmd, "VIDIOC_ENCODER_CMD failed");
     // join waits for V4L2_QCOM_BUF_FLAG_EOS

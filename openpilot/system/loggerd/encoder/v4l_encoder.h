@@ -41,6 +41,9 @@ private:
   InputDoneCallback input_done_callback;
 
   static void dequeue_handler(V4LEncoder *e);
+  void nothing_came();  // WhiskersPilot
+  int silent_polls = 0;
+  std::atomic<bool> waiting_for_end = false;
   std::thread dequeue_handler_thread;
 
   VisionBuf buf_out[BUF_OUT_COUNT];
