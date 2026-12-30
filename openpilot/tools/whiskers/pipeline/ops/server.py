@@ -24,6 +24,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from openpilot.tools.whiskers.pipeline import gate, hosts
+from openpilot.tools.whiskers.pipeline.ops import improvements
 from openpilot.tools.whiskers.pipeline.ops.sources import REPO, Sources, excerpt, read_json
 
 PORT = 8377
@@ -38,7 +39,7 @@ KINDS = {".webmanifest": "application/manifest+json",
          ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".png": "image/png", ".woff2": "font/woff2"}
 HEADERS = {
   "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; " +
-  "img-src 'self' data:; font-src 'self'; base-uri 'none'; " +
+  "img-src 'self' data:; media-src 'self'; font-src 'self'; base-uri 'none'; " +
   "form-action 'none'; frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
   "Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-origin",
@@ -276,6 +277,8 @@ class Ops:
         return self.search(q.get("q", "")[:200], q.get("id") or None, q.get("all") == "1")
       case "/api/plans":
         return self.plans()
+      case "/api/improvements":
+        return improvements.listing()
       case "/api/log":
         return self.log(q.get("run", ""), q.get("check", ""))
       case "/api/plan":
@@ -340,6 +343,11 @@ def handler(ops: Ops) -> type[BaseHTTPRequestHandler]:
         return self.reply(HTTPStatus.OK, body, KINDS[file.suffix] + ("; charset=utf-8" if file.parent == WEB else ""))
       if url.path == "/health":  # for keeper.py: that it answers at all, and that nothing in it is stuck
         return self.reply(HTTPStatus.OK, json.dumps({"busy": round(max(k.busy() for k in ops.kept), 1)}).encode(), "application/json")
+      if url.path.startswith("/media/"):
+        if (got := improvements.media(url.path.removeprefix("/media/"), self.headers.get("Range"))) is None:
+          return self.reply(HTTPStatus.NOT_FOUND, b"{}", "application/json")
+        status, body, kind, more = got
+        return self.reply(HTTPStatus(status), body, kind, more)
       q = {k: v[0] for k, v in parse_qs(url.query).items()}
       try:
         if url.path.startswith("/phone/"):
@@ -356,9 +364,9 @@ def handler(ops: Ops) -> type[BaseHTTPRequestHandler]:
         return self.reply(HTTPStatus.NOT_FOUND, b"{}", "application/json")
       self.reply(HTTPStatus.OK, json.dumps(value).encode(), "application/json")
 
-    def reply(self, status: HTTPStatus, body: bytes, kind: str) -> None:
+    def reply(self, status: HTTPStatus, body: bytes, kind: str, more: dict[str, str] | None = None) -> None:
       self.send_response(status)
-      for name, value in {**HEADERS, "Content-Type": kind, "Content-Length": str(len(body))}.items():
+      for name, value in {**HEADERS, "Content-Type": kind, "Content-Length": str(len(body)), **(more or {})}.items():
         self.send_header(name, value)
       try:
         self.end_headers()  # the first that is sent

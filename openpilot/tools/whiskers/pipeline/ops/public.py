@@ -38,7 +38,7 @@ from openpilot.tools.whiskers.cloud import passkey
 from openpilot.tools.whiskers.cloud.account import FRESH, SESSION_LIFE, Account, Limiter
 from openpilot.tools.whiskers.cloud.store import Refused, now, write_json
 from openpilot.tools.whiskers.pipeline import hosts
-from openpilot.tools.whiskers.pipeline.ops import server
+from openpilot.tools.whiskers.pipeline.ops import improvements, server
 from openpilot.tools.whiskers.pipeline.ops.sources import CHOSEN, read_json
 
 PORT, OUTSIDE = 8378, 8443  # 443 of this computer's name may already lead to something else that is private
@@ -235,6 +235,14 @@ class Handler(BaseHTTPRequestHandler):
       return self.page("/")
     if url.path == "/api/account":
       return self.json({"passkeys": account.passkeys()})
+    if url.path == "/api/improvements":  # from this computer's disk: the reader has nothing to do with it, and isn't waited for
+      return self.json(improvements.listing())
+    if url.path.startswith("/media/"):
+      if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+        raise Refused(403, "not from this site")
+      if (got := improvements.media(url.path.removeprefix("/media/"), self.headers.get("Range"))) is None:
+        raise Refused(404, "no such thing")
+      return self.reply(*got)
     q = {k: v[0] for k, v in parse_qs(url.query).items()}
     if url.path == "/api/overview":
       return self.json(app.reader.overview(q.get("have")))

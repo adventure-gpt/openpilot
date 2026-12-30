@@ -16,8 +16,9 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from openpilot.tools.whiskers.pipeline.ops import server, sources
+from openpilot.tools.whiskers.pipeline.ops import improvements, server, sources
 from openpilot.tools.whiskers.pipeline.ops.redact import Redactor
+from openpilot.whiskers.tests.test_ops_improvements import made_up
 
 try:
   import zstandard
@@ -64,6 +65,7 @@ class PageCase(unittest.TestCase):
     (self.claude / "plans" / "other.md").write_text("# The tulip shop\n")
     (self.claude / "plans" / f"{BUSY}-drafts" / "a.md").write_text("# The tulip plan\n\n## Steps\n1. **Dig**\n")
     shutil.copytree(server.WEB, self.web)
+    self.enterContext(mock.patch.object(improvements, "FOLDER", made_up(self.tmp / "improvements")))
     files = {k: self.web / v.name if v.parent == server.WEB else v for k, v in server.FILES.items()}
     self.enterContext(mock.patch.multiple(server, WEB=self.web, FILES=files))
     self.enterContext(mock.patch.object(server.gate, "EVIDENCE", self.tmp / "evidence"))
@@ -454,6 +456,38 @@ class TestPage(PageCase):
     self.assertLessEqual(mark["y"] + mark["height"], row_["y"] + row_["height"] + 1)  # in the two lines that are shown
     self.shot("phone-search")
 
+  def test_improvements_load_a_clip_only_when_it_is_wanted(self):
+    asked = []
+    self.page.on("request", lambda r: asked.append(r.url) if "/media/" in r.url else None)
+    self.open()
+    self.assertEqual(asked, [])  # the overview knows nothing of them
+    self.page.click("nav a[data-page=improvements]")
+    self.page.wait_for_selector(".better")
+    self.assertEqual(self.page.locator(".better h3").all_text_contents(), ["No stop for nothing", "Nothing to see"])
+    self.assertEqual(self.page.locator(".tags .kind").all_text_contents(), ["REAL DRIVE", "SIM", "SIM", "SCREEN"])
+    self.assertIn("There is no picture of this.", self.page.locator(".better").nth(1).inner_text())
+    self.assertFalse([u for u in asked if u.endswith(".mp4")])
+    self.assertTrue(self.page.evaluate("""(() => { document.querySelectorAll('.play')[1].click();
+      const v = document.querySelector('video'); return v.muted && v.playsInline && v.controls; })()"""))
+    self.page.wait_for_selector(".failed:has-text('Try it again')")  # the made-up one is no film
+    self.assertEqual((self.page.locator(".play").count(), len([u for u in asked if u.endswith(".mp4")]) > 0), (3, True))
+    self.page.click(".choice button:has-text('Being tested')")
+    self.assertEqual(self.page.locator(".better").count(), 1)
+    self.page.click(".choice button:has-text('All')")
+    self.page.fill("#search input", "to see")
+    self.assertEqual(self.page.locator(".better").count(), 1)
+    self.shot("improvements")
+
+  def test_an_improvement_that_plays_isnt_made_anew(self):
+    self.open()
+    self.page.click("nav a[data-page=improvements]")
+    self.page.wait_for_selector(".better")
+    self.page.evaluate("document.querySelector('.better').mine = true")
+    self.say(BUSY, row("assistant", "something new", NOW + 5))
+    self.page.wait_for_timeout(4000)
+    self.page.evaluate("draw()")
+    self.assertTrue(self.page.evaluate("document.querySelector('.better').mine"))
+
   def test_phone(self):
     self.page.set_viewport_size({"width": 390, "height": 844})
     self.open()
@@ -470,7 +504,7 @@ class TestPage(PageCase):
     self.assertEqual(small, [])
     self.page.click(".back")
     self.page.wait_for_selector("#list")
-    for page in ("sessions", "branches", "tests", "plans"):
+    for page in ("sessions", "branches", "tests", "plans", "improvements"):
       self.page.click(f"nav a[data-page={page}]")
       self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth"), page)
 

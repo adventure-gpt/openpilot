@@ -121,6 +121,20 @@ DSH's own page is linked, not read: it asks for a sign-in, and its session files
   This can't be perfect: a password typed as ordinary words without saying so stays visible.
 - **On the computer** it listens on 127.0.0.1 and refuses requests from other websites.
 
+### Improvements
+
+The page Improvements shows what got better in plain words: whether it is in the car, in the next version, being tested or not solved, with short clips and pictures. Each says on the picture
+itself what it is, **REAL DRIVE** or **SIM**, and pictures of the screen say SCREEN. An improvement without a picture shows its numbers and says so.
+
+    python openpilot/tools/whiskers/pipeline/improvement_clips.py        makes the clips and the list from whiskers-lab/improvements/recipe.json
+
+- The clips show real places. They, the recipe and the list stay in `whiskers-lab/improvements` and never go into the repository. From outside they are only for who is signed in.
+- Three kinds of clips: a part of a drive with its recorded speed; the same part at the speed that a version chose in the closed loop, which shows the recorded pictures in another order and at
+  another pace, so other cars on it are where they were that day; and WhiskersSim's drawn roads.
+- Nothing of a clip is loaded before its button is pressed, and the list of sessions doesn't know of the page. Changed words show at the next visit, without `start-with-windows`; a clip that is
+  already made isn't made again.
+- After an install or a new result, change the status in the recipe. Nothing does that by itself: the page says as of when it is.
+
 ### On a phone
 
 ```

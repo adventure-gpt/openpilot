@@ -3,7 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const STATES = {blocked: "Blocked", failed: "Failed", limit: "Usage limit", working: "Working", waiting: "Waiting", idle: "Idle", done: "Done", stopped: "Stopped", passed: "Passed", unknown: "Not finished"};
 const WHO = {person: "You", agent: "Agent", tool: "Tool", result: "Result", note: "Note"};
-const PAGES = ["sessions", "branches", "tests", "plans", "search"];
+const PAGES = ["sessions", "branches", "tests", "plans", "improvements", "search"];
 const VERSION = document.querySelector("meta[name=version]").content;
 const PHONE = document.querySelector("meta[name=place]").content === "phone";  // through public.py, from anywhere, after signing in
 const MANY = 12;
@@ -86,6 +86,7 @@ function route() {
   if (!samePage) { all = allOthers = false; $("list").scrollTop = 0; if (at.page !== "search") $("search").q.value = ""; }
   if (at.page === "search" && !samePage) search();
   if (at.page === "plans") loadPlans();
+  if (at.page === "improvements") loadBetter();
   document.body.classList.toggle("reading", Boolean(at.id));
   draw(true);
   openDetail();
@@ -187,6 +188,70 @@ function searchList() {
   return out;
 }
 
+// *** what got better: clips from the simulator and from real drives. Nothing of a clip is loaded before it is wanted ***
+
+const HOW = {car: "In your car", next: "Next version", testing: "Being tested", open: "Not solved yet"};
+let better = null, betterSign = "", only = "";
+
+async function loadBetter() {
+  let got;
+  try { got = await get("/api/improvements"); } catch (e) { got = better && !(better instanceof Error) ? better : e; }
+  const sign = got instanceof Error ? got.message : JSON.stringify(got);
+  if (sign === betterSign) return;  // a clip that plays goes on
+  better = got;
+  betterSign = sign;
+  if (at.page === "improvements") draw(true);
+}
+
+function player(c) {
+  const facts = `${c.kind}. ${[c.role, c.version, c.when].filter(Boolean).join(", ")}`, shape = {width: c.width, height: c.height};
+  const poster = el("img", {loading: "lazy", decoding: "async", ...shape, alt: `${facts}. ${c.caption}`, src: `/media/${c.poster}`});  // lazy before the address, or it is loaded at once
+  const frame = el("div", {className: "frame"});
+  if (!c.src) frame.append(el("a", {href: `/media/${c.poster}`, target: "_blank"}, poster));
+  else {
+    const start = el("button", {type: "button", className: "play", "aria-label": `Play: ${facts}`, onclick: () => frame.play()}, poster, el("span", {className: "go", "aria-hidden": "true"}, `${Math.round(c.seconds)} s`));
+    frame.append(start);
+    frame.play = (again) => {
+      let v = frame.querySelector("video");
+      if (!v) {
+        v = el("video", {src: `/media/${c.src}`, poster: `/media/${c.poster}`, controls: true, preload: "auto", ...shape, "aria-label": facts});
+        v.muted = true;  // there is no sound in them, and a phone only starts what is muted
+        v.playsInline = true;
+        v.setAttribute("playsinline", "");
+        v.addEventListener("error", () => { v.replaceWith(start); note.textContent = "That clip didn't load. Try it again."; });
+        start.replaceWith(v);
+        note.textContent = "";
+      }
+      if (again) v.currentTime = 0;
+      v.play().catch(() => {});  // then its own controls are there
+    };
+  }
+  const note = el("span", {className: "failed", role: "status"});
+  return el("figure", {className: "clip"}, el("p", {className: "tags"}, el("b", {className: `kind ${c.kind === "SIM" ? "sim" : c.kind === "REAL DRIVE" ? "real" : ""}`}, c.kind), el("strong", {}, c.role), c.version ? el("span", {}, c.version) : ""),
+    frame, el("figcaption", {}, c.caption, el("span", {className: "meta"}, c.when), note));
+}
+
+function clips(g) {
+  const all_ = g.clips.map(player), moving = all_.filter((_, i) => g.clips[i].src);
+  return el("div", {className: "clips"}, el("div", {className: "over"}, el("h4", {}, g.title), moving.length > 1 ? el("button", {type: "button", onclick: () => { for (const f of moving) f.querySelector(".frame").play(true); }}, moving.length > 2 ? "Play all" : "Play both") : ""),
+    el("div", {className: "side"}, ...all_));
+}
+
+const card = (i) => el("article", {className: "better", id: `better-${i.id}`}, el("p", {className: `how ${i.status}`}, HOW[i.status] || i.status, i.switch ? el("span", {}, i.switch) : ""), el("h3", {}, i.title), el("p", {}, i.what), el("p", {className: "result"}, i.result),
+  ...i.groups.map(clips), i.groups.some((g) => g.clips.length) ? "" : el("p", {className: "meta"}, "There is no picture of this."), el("p", {className: "meta"}, i.proof));
+
+function betterList(words) {
+  if (better instanceof Error) return [failure(better, () => { betterSign = ""; loadBetter(); })];
+  if (!better) return [skeleton()];
+  if (!better.items.length) return [empty("Nothing to show here yet.")];
+  const fits = better.items.filter((i) => has(words, i.title, i.what, i.result, i.proof, HOW[i.status])), items = fits.filter((i) => !only || i.status === only);
+  const chips = el("div", {className: "chips"}, el("div", {className: "choice", role: "group", "aria-label": "Which improvements"}, ...["", ...Object.keys(HOW)].map((key) =>
+    el("button", {"aria-pressed": String(only === key), onclick: () => { only = key; draw(true); }}, key ? HOW[key] : "All", el("span", {className: "meta"}, String(key ? fits.filter((i) => i.status === key).length : fits.length))))));
+  return [el("div", {className: "betters"}, chips, el("dl", {className: "versions"}, ...better.versions.flatMap((v) => [el("dt", {}, HOW[v.status], " ", el("code", {}, v.commit)), el("dd", {}, v.text)])),
+    el("p", {className: "meta"}, el("b", {className: "kind real"}, "REAL DRIVE"), " is your own recording. ", el("b", {className: "kind sim"}, "SIM"), ` is simulated, never the car on the road. As of ${clock(better.updated)}.`),
+    ...(items.length ? items.map(card) : [empty(words ? `No improvement fits "${words}".` : "None right now.")]))];
+}
+
 // Whether something else is to be shown there than the last time: what is made anew under a finger loses the touch, and a selection
 const shown = new WeakMap();
 function changed(node, ...what) {
@@ -196,15 +261,15 @@ function changed(node, ...what) {
 
 function draw(now_) {
   for (const a of document.querySelectorAll("nav a")) a.dataset.page === at.page ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
-  if (!data && at.page !== "search" && at.page !== "plans") return;
+  if (!data && !["search", "plans", "improvements"].includes(at.page)) return;
   const words = at.page === "search" ? "" : $("search").q.value.trim();
-  document.querySelector("main").classList.toggle("broad", ["branches", "tests"].includes(at.page) && !at.id);
+  document.querySelector("main").classList.toggle("broad", ["branches", "tests", "improvements"].includes(at.page) && !at.id);
   // only when something changed, or a label's age did: a list that is made anew under the pointer loses clicks
-  const sign = JSON.stringify([at, words, source, all, allOthers, everything, plans?.length, hits?.hits?.length, data?.sessions, data?.branches, data?.tests, Math.floor(Date.now() / 30000)]);
+  const sign = at.page === "improvements" ? JSON.stringify([at, words, only, betterSign]) : JSON.stringify([at, words, source, all, allOthers, everything, plans?.length, hits?.hits?.length, data?.sessions, data?.branches, data?.tests, Math.floor(Date.now() / 30000)]);
   if (now_ || sign !== drawn) {
     drawn = sign;
     const box = $("list"), top = box.scrollTop, focused = box.contains(document.activeElement) ? [...box.querySelectorAll("a, button")].indexOf(document.activeElement) : -1;
-    box.replaceChildren(...{sessions: sessionList, branches: branchList, tests: testList, plans: planList, search: searchList}[at.page](words).flat());
+    box.replaceChildren(...{sessions: sessionList, branches: branchList, tests: testList, plans: planList, improvements: betterList, search: searchList}[at.page](words).flat());
     box.scrollTop = top;
     if (focused >= 0) box.querySelectorAll("a, button")[focused]?.focus({preventScroll: true});
   }

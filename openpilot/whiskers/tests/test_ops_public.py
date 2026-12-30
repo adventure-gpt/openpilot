@@ -15,14 +15,16 @@ from unittest import mock
 
 from openpilot.tools.whiskers.cloud import account as accounts
 from openpilot.tools.whiskers.cloud import passkey
-from openpilot.tools.whiskers.pipeline.ops import public, server, sources
+from openpilot.tools.whiskers.pipeline.ops import improvements, public, server, sources
 from openpilot.tools.whiskers.pipeline.ops.redact import Redactor
 from openpilot.whiskers.tests.test_cloud_login import FAST, Authenticator, needs_cryptography
+from openpilot.whiskers.tests.test_ops_improvements import CLIP, FILM, made_up
 
 HOST = "pc.example.ts.net:8443"
 NAME, PASSWORD, ORIGIN = "someone@example.com", "correct horse battery", f"https://{HOST}"
 OURS, THEIRS = "aaaaaaaa-0000-4000-8000-000000000001", "aaaaaaaa-0000-4000-8000-000000000002"
-DATA = ("/api/overview", "/api/plans", "/api/search?q=tulip", f"/api/chat?id=claude:{OURS}", "/api/plan?name=x", "/api/log?run=a/b&check=c", "/api/account")
+DATA = ("/api/improvements", "/media/a-1-1-0123456789.mp4",
+        "/api/overview", "/api/plans", "/api/search?q=tulip", f"/api/chat?id=claude:{OURS}", "/api/plan?name=x", "/api/log?run=a/b&check=c", "/api/account")
 
 
 class TestPublic(unittest.TestCase):
@@ -31,6 +33,7 @@ class TestPublic(unittest.TestCase):
     self.addCleanup(folder.cleanup)
     self.tmp = Path(folder.name)
     self.enterContext(mock.patch.object(accounts, "SCRYPT", FAST))
+    self.enterContext(mock.patch.object(improvements, "FOLDER", made_up(self.tmp / "improvements")))
     self.enterContext(mock.patch.object(server.gate, "EVIDENCE", self.tmp / "evidence"))
     for session, project in ((OURS, "C--x-Documents-WhiskersPilot"), (THEIRS, "C--x-Documents-worldGame")):
       path = self.tmp / "claude" / "projects" / project / f"{session}.jsonl"
@@ -99,6 +102,24 @@ class TestPublic(unittest.TestCase):
     for path in ("/nothing", "/../account.json", "/account.json", "/index.html", "/ops/public.py", "//etc/passwd"):
       self.assertIn(self.ask(path)[0], (401, 404), path)
     self.assertEqual(json.loads(self.ask("/api/session")[1]).keys(), {"signedIn", "passkeys"})
+
+  def test_clips_are_only_for_who_is_signed_in(self):
+    self.assertEqual((self.ask("/api/improvements")[0], self.ask(f"/media/{CLIP}")[0]), (401, 401))
+    self.assertEqual(self.ask(f"/media/{CLIP}", Range="bytes=0-1")[0], 401)
+    self.sign_in()
+    self.assertEqual(len(json.loads(self.ask("/api/improvements")[1])["items"]), 2)
+    self.assertEqual(self.ask(f"/media/{CLIP}"), (200, FILM))
+    self.assertTrue(self.answer.headers["Cache-Control"].startswith("private"))
+    self.assertEqual(self.ask(f"/media/{CLIP}", Range="bytes=0-1"), (206, FILM[:2]))
+    self.assertEqual(self.answer.headers["Content-Range"], f"bytes 0-1/{len(FILM)}")
+    self.assertEqual(self.ask(f"/media/{CLIP}", Sec_Fetch_Site="cross-site")[0], 403)
+    for name in ("../improvements.json", "..%2Fimprovements.json", "nothing-0123456789.mp4", ""):
+      self.assertEqual(self.ask(f"/media/{name}")[0], 404, name)
+
+  def test_clips_dont_wait_for_the_reader(self):
+    self.sign_in()
+    with mock.patch.object(public.Reader, "ask", side_effect=AssertionError("asked the reader")):
+      self.assertEqual((self.ask("/api/improvements")[0], self.ask(f"/media/{CLIP}")[0]), (200, 200))
 
   def test_what_everybody_gets_is_only_the_look(self):
     for path in public.LOOKS:
