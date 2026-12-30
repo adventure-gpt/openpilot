@@ -6,12 +6,14 @@ Research of 2026-12-30. **Nothing has been bought, installed or changed on the 3
 
 **One small computer under the passenger seat, a Jetson, on one USB cable to the 3X, with the 3X still doing the driving.** Before buying, a free test on recorded drives.
 
+How this fits with the cameras, the 2 TB disk, the radar box and steering, in any order: [HARDWARE-ARCHITECTURE.md](HARDWARE-ARCHITECTURE.md).
+
 Changed the same day: Bryan ruled out the laptop as the computer in the car (passed on by the cameras session), so the Jetson is the first one there.
 
 | | Do | Cost | What it gives |
 |---|---|---|---|
 | **1. Cheapest useful step** | Run comma's big models over our recorded drives at home, next to today's model | **$0** | Tells whether the big model would do better at our stops, bends and turns before anything is bought |
-| **2. Recommended** | Jetson Orin Nano Super 8 GB, first parked on a cable, then on test drives | **about $545** ($510 to $720) | Big model, sign camera beside it, and USB ports for the new cameras |
+| **2. Recommended** | Jetson Orin Nano Super 8 GB, first parked on a cable, then on test drives | **about $455** ($440 to $590) with Bryan's own 2 TB disk | Big model, sign camera beside it, and USB ports for the new cameras |
 | **3. With it** | One to five USB cameras on the same box ([CAMERAS.md](https://github.com/adventure-gpt/openpilot/blob/whiskerspilot-cameras/docs/whiskerspilot/CAMERAS.md), the cheap way) | about $60 a camera, plus mounts and cables | Blind spots, rear view, recording |
 
 This isn't an invention: [JetLink](https://github.com/zoompilot/jetlink) (open source, MIT) already runs big models this way, names the comma 3X as supported, and
@@ -67,7 +69,7 @@ The order is my judgment for this car: use for driving, cameras, effort, price, 
 
 | | Option | Cost, all in | Big model | Cameras | For | Against |
 |---|---|---|---|---|---|---|
-| **1** | **Jetson Orin Nano Super 8 GB** | **$510 to $720** | Yes, 25 ms | Yes, USB | Runs from 12 V, sleeps at 0.3 W, the 3X wakes it; 14 to 20 W; JetLink's main target | Stock is spotty; no video encoder; 8 GB is the ceiling |
+| **1** | **Jetson Orin Nano Super 8 GB** | **$440 to $590** with our own disk | Yes, 25 ms | Yes, USB | Runs from 12 V, sleeps at 0.3 W, the 3X wakes it; 14 to 20 W; JetLink's main target | Stock is spotty; no video encoder; 8 GB is the ceiling |
 | - | The laptop we have | about $15 | Yes, 22 ms in the model | Yes, USB | Works as proof on the desk | **Ruled out for the car by Bryan** |
 | 3 | Used laptop with RTX 3060 | $300 to $650 | Should, not timed | Yes, USB, and a video encoder | Battery is its own backup, 6 GB of video memory | Old battery in a hot car; waking and sleeping by itself is fiddly |
 | 4 | Chestnut, own graphics card | about $740 | Yes | **No** | Most powerful; the code is already in our fork | RX 9060 is $429 now; 100 W; takes the only port |
@@ -85,11 +87,11 @@ The order is my judgment for this car: use for driving, cameras, effort, price, 
 | Part | Low | Expected | High | Basis |
 |---|---|---|---|---|
 | Orin Nano Super developer kit, with fan and mains supply | $399 | $399 | $449 | Listed 2026-12-30: SparkFun (in stock, reported by the cameras session; nothing ships before January 5), Seeed |
-| 500 GB NVMe disk: the Jetson can't compress video, so camera recordings are large | $70 | $90 | $130 | Estimate |
+| NVMe disk | $0 | $0 | $0 | Bryan's own 2 TB, if it is a spare one with chips on one side only. Otherwise $45 for 256 GB, about $90 for 500 GB |
 | USB 3 cable, A to C, 3 m | $12 | $18 | $35 | Estimate |
 | 12 V lead, 5.5/2.5 mm plug, center positive, 25 W or more | $10 | $13 | $25 | Estimate |
 | Fuse tap, wire, mount, strips | $17 | $25 | $80 | Estimate |
-| **Total** | **$508** | **$545** | **$719** | |
+| **Total** | **$438** | **$455** | **$589** | |
 
 It was $249 until July 2026. NVIDIA's own shop was reported sold out, so check stock again before ordering.
 
@@ -133,7 +135,8 @@ The two arrows between the box and the 3X are one USB 3 cable.
   the same way. The small model drives until then. An always-on fused wire avoids it.
 - **Engine start** pulls the voltage down; comma has an open bug where Chestnut fails on it. A Jetson that restarts comes back in 45 to 100 s, or 27 s once set up as JetLink says.
 - **Parked.** 0.3 W asleep is about 7 Wh a day, against roughly 700 Wh in the battery: a week is nothing. A laptop or Chestnut must be switched with the ignition.
-- **Heat.** Under the seat, on its side, fan free, never on the dash or in the sun. JetLink hasn't tested long hot use. A temperature limit that hands back
+- **Heat and cold.** NVIDIA rates the kit for **0 to 35 °C only**. A winter night here and a car in the sun are both outside that, so it needs a test in January and limits at both ends.
+  Under the seat, on its side, fan free, never on the dash or in the sun. JetLink hasn't tested long hot use. A temperature limit that hands back
   to the small model is part of the work.
 - **Room.** The kit is about 10 x 8 x 4 cm with fan (estimate). Fix it with a bracket: a loose box is a projectile. Keep off the side airbag wires under the seat.
 
@@ -144,7 +147,7 @@ The two arrows between the box and the 3X are one USB 3 cable.
 | Own carrier board for the Jetson | **No.** The bare module costs $459, more than the whole kit with its board. Antmicro's open design (KiCad) exists if size ever matters |
 | Own GPU dock | **No.** Chestnut's bare board is $249 with working firmware |
 | Soldering into the 3X | **No.** All camera inputs are taken, and a broken 3X ends everything |
-| **Power board: clean shutdown, battery guard, engine start** | **Maybe, later.** Already designed as [WPS-1 in the camera plan](https://github.com/adventure-gpt/openpilot/blob/whiskerspilot-cameras/docs/whiskerspilot/cameras/BOARD.md), $262 to $987 for two. It gives 24 V, so a Jetson kit needs a 12 V version. A bought M4-ATX does most of it for about $100 |
+| **Power board: clean shutdown, battery guard, engine start** | **Maybe, later.** Already designed as [WPS-1 in the camera plan](https://github.com/adventure-gpt/openpilot/blob/whiskerspilot-cameras/docs/whiskerspilot/cameras/BOARD.md), $262 to $987 for two. It gives 24 V, and the Jetson kit takes 20 V at most, so it needs a 19 V setting. A bought M4-ATX does most of it for about $100 |
 
 With a Jetson that sleeps by itself, first find out whether power is a problem at all.
 
@@ -153,7 +156,7 @@ With a Jetson that sleeps by itself, first find out whether power is a problem a
 | | Do | Passes if | Stop if |
 |---|---|---|---|
 | 1, free | At home: newest big model and the big route model over our recorded drives, next to today's model: stops, bends, turns, cars ahead | Better in the places Bryan complained about, no new faults | It isn't: then only signs and cameras justify a box |
-| 2a, about $545 | JetLink into WhiskersPilot on its own branch. Jetson and 3X on a cable, parked | An hour without a late picture; cable pulled ten times, small model back each time; 3X doesn't restart | The 3X's port or power doesn't hold: Chestnut wouldn't do better |
+| 2a, about $455 | JetLink into WhiskersPilot on its own branch. Jetson and 3X on a cable, parked | An hour without a late picture; cable pulled ten times, small model back each time; 3X doesn't restart | The 3X's port or power doesn't hold: Chestnut wouldn't do better |
 | 2b | Test drives | No loss of the link in five drives, and Bryan likes the driving | Keep the box for signs and cameras |
 | 2c | The sign camera on it | Same as 2a, plus a cold morning, a remote start and a week parked | Heat or power fails: power board |
 | 3 | Cameras on the Jetson: one, then more | CAMERAS.md | USB can't carry five: a USB card in its M.2 slot, or fewer |
@@ -174,7 +177,7 @@ With a Jetson that sleeps by itself, first find out whether power is a problem a
 - Whether JetLink holds its timing on our 3X, beside our own processes.
 - How much time the 3X really gains when the model runs elsewhere.
 - Whether the car's outlet is on when parked, and the fuse in it. A look and a multimeter.
-- Whether the Jetson's four USB sockets carry five cameras at once.
+- Whether the Jetson carries five cameras at once. Its four USB-A sockets share one USB 2 link; the USB-C socket has its own.
 
 ## Sources
 
