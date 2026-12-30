@@ -28,7 +28,7 @@ go straight on. One second after the driver had braked it planned the turn. Of 1
 
 **It used to brake for turns that were over (mended 2026-12-30).** The rule looked at the map only while it had the speed. When the driver let go of a pedal, it went on with the turn from
 before that. On drive 21 it braked at 6:05 for a corner passed 1 minute 45 earlier, at 23:50 in a left turn, and at 23:53 behind it. On drive 23 it did so at 1:59 on a straight road,
-10 s after the turn. He answered with the gas each time, and each press made it forget again where in the turn the car was. Now it follows the route also while the driver has the speed.
+four seconds after the turn. He answered with the gas each time, and each press made it forget again where in the turn the car was. Now it follows the route also while the driver has the speed.
 Replayed on the full logs with the pedals as they were:
 
 | Drives | The old rule asks for the brakes | The new one |
