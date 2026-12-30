@@ -219,6 +219,9 @@ ROLL_NEAR = 30.0         # m, the place counts from here on
 ROLL_STANDS = 0.5        # m/s
 # m/s, m/s^2: no more than this for the last 2 m, where the model's place is only noise. The model may ask for more
 SIGN_END = ((0.3, 1.2, 2.5), (0.9, 1.9, 2.3))
+# The same for the speed at which the brakes have answered: at 3 mph the car still slowed down with 2.1 m/s^2, and ended with 1.4 (0e 16:13)
+SIGN_END_SOON = ((0.2, 0.8, 1.8), (0.7, 1.4, 2.3))
+SIGN_END_LAG = 0.35      # s
 END_SPEED = 5.0          # m/s where the road ends and the car has to turn, stop sign or not
 LIFT = 0.4               # m/s^2 before a crossing where there should be a stop sign, by the look of the roads, but the map has none
 LIFT_START = 1.2         # m/s^2, begin when stopping there would take this much
@@ -837,7 +840,7 @@ class Approach:
     if even <= EVEN_KEEP and w.v >= 4.0:
       return 0.0
     if at_line and w.v < SIGN_END[0][-1]:
-      even = min(even, float(np.interp(w.v, *SIGN_END)))
+      even = min(even, float(np.interp(w.v, *SIGN_END)), float(np.interp(w.v + min(w.a, 0.0) * SIGN_END_LAG, *SIGN_END_SOON)))
     return min(max(even, LAST_METERS if last else 0.0), HARDEST)
 
   # *** what the planner uses ***
