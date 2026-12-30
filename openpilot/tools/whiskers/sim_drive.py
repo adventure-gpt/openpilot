@@ -123,6 +123,9 @@ SCENARIOS = {
   # the set speed follows the limit: up from the start, further up at the sign, and down in time for the lower one
   "limits": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 60.,
              "map_info": {"reach": 600., "limits": [(0., 30), (200., 45), (700., 30)]}},
+  # from a street with 30 onto a ramp that bends, and from it onto a highway with 65: up for the merge after the bend and not in it
+  "ramp": {"road": [(200, 0), (120, 110), (2500, 0)], "speed": 13., "lead": None, "lead_gap": 0., "seconds": 55.,
+           "map_info": {"curves": True, "reach": 1500., "limits": [(0., 30), (60., 0), (700., 65)], "highway": (60., 700., 65)}},
   # the same with Complete Stop off: one warning, and the car drives on, because the warning never brakes
   "map_stop_off": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30., "map_info": {"stop": 300.}},
 }
@@ -198,7 +201,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   if name in ("corner", "corner_gas"):
     params.put_bool("WhiskersTryTurns", True, block=True)
     params.put_bool("WhiskersTurnSpeed", True, block=True)
-  if name == "limits":
+  if name in ("limits", "ramp"):
     params.put_bool("WhiskersAutoSetSpeed", True, block=True)
     params.put("WhiskersLimitOver", 5, block=True)
   if stops is not None:
@@ -468,6 +471,8 @@ def main() -> int:
     told = told and any("Signal Left" in text for _, text in result["alerts"])
   if name == "limits":
     braked = [mph for _, mph in result["set_speeds_mph"]][-3:] == [35, 50, 35] and abs(result["speed_end"] * CV.MS_TO_MPH - 35) < 3
+  if name == "ramp":
+    braked = [mph for _, mph in result["set_speeds_mph"]][-2:] == [35, 70] and result["speed_end"] * CV.MS_TO_MPH > 58
   if name in ("map_stop", "stop_signal"):
     braked = result["speed_end"] < 0.3 and 285 < end.get("distance_m", 0.0) <= 301 and bool(result["approach_s"].get("held"))
   if name.startswith("clutter"):  # it goes on as if nothing were there

@@ -14,6 +14,9 @@ By itself (WhiskersAutoSetSpeed, which the operator asked for on 2026-12-30): th
 * A much lower one while the car is still fast is only offered, unless the car follows a route. The map takes the road beside a highway for the car's
   now and then, and nobody wants to brake from 70 to 35 there. It is taken once the car is nearly that slow, as at the end of an exit.
 * Where the map knows no limit, the set speed stays.
+* On a ramp onto a highway the higher set speed of the highway is there as soon as the last tight curve is nearly over. The map has no limits for ramps, so
+  the street's stayed. On all four such ramps of three recorded drives the driver took over the gas for more than half of the ramp, and pressed + up from
+  30 or 35 mph where WhiskersPilot had the speed. The curve itself is the business of the settings that slow down for curves.
 """
 from __future__ import annotations
 
@@ -37,6 +40,9 @@ RETURN_SECONDS = 20.0    # that the driver's own speed for a limit is kept while
 MUCH_LOWER = {True: 32, False: 20}  # by metric, than what is set
 NEARLY = 10 * CV.MPH_TO_MS          # that the car may be faster than a much lower one when it is taken
 TAKEN_SHOWN = 6.0        # s that the screen says so
+RAMP_CURVE_LEFT = 30.0   # m of a ramp's last tight curve that may be left. The driver began to speed up 30 to 70 m before its end
+RAMP_CURVE_LATERAL = 2.5  # m/s^2 to the side: a curve is tight...
+RAMP_CURVE_TIGHT = 0.7   # ...if that is reached below this share of the highway's limit
 LIMITS = (15 * CV.MPH_TO_MS, 85 * CV.MPH_TO_MS)
 
 
@@ -70,7 +76,19 @@ class LimitPress:
     limit, following = road.speedLimit, road.nextSpeedLimit
     if following > 0.0 and road.nextSpeedLimitDistance < AHEAD_SECONDS * v_ego and not (self.auto and following > limit > 0.0):
       limit = following
+    if self.auto and self._speeds_up_for(road, metric):
+      limit = road.highwayLimit
     return round(limit * unit) if LIMITS[0] <= limit <= LIMITS[1] else 0
+
+  def _speeds_up_for(self, road, metric: bool) -> bool:
+    """On a ramp onto a highway that allows more than what is set, with no tight curve left before it"""
+    if not road.highwayDistance > 0.0 or not road.highwayLimit > 0.0:
+      return False
+    unit = 1.0 if metric else IMPERIAL_INCREMENT
+    if round(road.highwayLimit * (CV.MS_TO_KPH if metric else CV.MS_TO_MPH)) + self.over[metric] < round(self.set_speed / unit):
+      return False
+    tight = (RAMP_CURVE_TIGHT * road.highwayLimit) ** 2 / RAMP_CURVE_LATERAL
+    return all(c.end <= RAMP_CURVE_LEFT or c.start >= road.highwayDistance or c.radius >= tight for c in road.curves)
 
   def update(self, sm, v_ego: float, set_speed: float, enabled: bool, metric: bool) -> float | None:
     """Once a frame, before the buttons. set_speed: km/h, as in carState. Returns the one to take by itself now, or None."""

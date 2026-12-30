@@ -15,6 +15,9 @@ import numpy as np
 
 from openpilot.selfdrive.navigation import map_details as md
 
+BESIDE = 12.0           # meters: a road as close beside a ramp as this, and going the same way, may be the one that the car is on
+BESIDE_ANGLE = 25.0     # degrees
+
 HORIZON = 1500.0        # meters ahead worth knowing
 BEHIND = 20.0           # meters: a stop just passed is still told, with a distance below zero
 MATCH_ANGLE = 40.0      # degrees between the car's heading and the road's
@@ -305,6 +308,33 @@ def speed_limits(pieces: list[Piece], here: float = 0.0, horizon: float = HORIZO
     if limit and abs(limit - current) > 0.1 and distance <= horizon:
       return current, limit, max(distance, 0.0)
   return current, 0.0, 0.0
+
+
+def onto_highway(pieces: list[Piece], here: float = 0.0) -> tuple[float, float]:
+  """(meters to where the ramp under the car becomes a highway, the limit there in m/s or 0), or zeros where it leads elsewhere or the car is on no ramp.
+  Ramps have no limit on the map as a rule, and the one of the street before them is too slow for a merge."""
+  ahead = [p for p in pieces if p.end - here > 0.0]
+  if not ahead or ahead[0].start - here > 0.0 or not ahead[0].edge.flags & md.LINK:
+    return 0.0, 0.0
+  after = next((i for i, p in enumerate(ahead) if not p.edge.flags & md.LINK), None)
+  if after is None or not highway(ahead[after].edge):
+    return 0.0, 0.0
+  limits = [p.edge.speed[0 if p.direction > 0 else 1] for p in ahead[after:] if highway(p.edge)]
+  return max(ahead[after].start - here, 0.1), next((limit for limit in limits if limit), 0.0)
+
+
+def surely_on(details: md.MapDetails, at: Match, longitude: float, latitude: float, heading: float) -> bool:
+  """Whether no street is so close beside the car's ramp, and going the same way, that it might be on that instead. The highway itself may be."""
+  near = details.near(latitude, longitude, at.lateral + BESIDE)
+  scale = np.array([md.METERS_PER_DEGREE * math.cos(math.radians(latitude)), md.METERS_PER_DEGREE])
+  starts, ends = (near.start - (longitude, latitude)) * scale, (near.end - (longitude, latitude)) * scale
+  along = ends - starts
+  t = np.clip(-(starts * along).sum(axis=1) / np.maximum((along * along).sum(axis=1), 1e-9), 0.0, 1.0)
+  off = np.abs((near.bearing - heading + 180.0) % 360.0 - 180.0)
+  off = np.where(near.one_way, off, np.minimum(off, 180.0 - off))
+  beside = (np.linalg.norm(starts + t[:, None] * along, axis=1) <= at.lateral + BESIDE) & (off <= BESIDE_ANGLE)
+  others = (details.edge(int(i)) for i in set(near.edge[beside]) - {at.edge.id})
+  return all(e.flags & md.LINK or highway(e) for e in others)
 
 
 def line_of(pieces: list[Piece]) -> tuple[np.ndarray, np.ndarray]:

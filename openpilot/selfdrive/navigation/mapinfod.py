@@ -39,6 +39,7 @@ ROUTE_WINDOW = road_ahead.HORIZON + 500.0   # meters of route looked up at once
 ROUTE_REFRESH = 300.0       # meters driven before it is looked up again
 ROUTE_TIMEOUT = 25.0        # s; navd repeats the route every 10
 OFF_THE_HIGHWAY = 15.0      # meters from the route's line, along a highway: nearer than this it is another lane or the GPS, not an exit
+ON_RAMP = 3                 # looks, one a second
 JUST_ONTO = 30.0            # meters onto another road from the end of the last one, when one look is enough to believe it
 
 
@@ -55,6 +56,7 @@ class Ahead:
   reach: float = 0.0
   line: tuple | None = None  # the way ahead: (longitude, latitude) points, and how far from the car each is
   usual: list = field(default_factory=list)  # stops from road memory
+  highway: tuple[float, float] = (0.0, 0.0)  # from a ramp: meters to it, and its limit
 
 
 class RouteAhead:
@@ -98,7 +100,8 @@ def along_road(details: md.MapDetails, at: road_ahead.Match, moved: float, shown
   found = road_ahead.curves_on(line, distances, pieces)
   curves = [road_ahead.Curve(c.start - moved, c.end - moved, c.radius, c.heading, c.advisory) for c in found if c.end > moved]
   return Ahead(limit, following, distance, road_ahead.stops_on(pieces, moved), curves[:road_ahead.MAX_CURVES], False, at.edge.name or at.edge.ref,
-               details.path.name, min(max(pieces[-1].end - moved, 0.0), road_ahead.HORIZON), (line, distances - moved))
+               details.path.name, min(max(pieces[-1].end - moved, 0.0), road_ahead.HORIZON), (line, distances - moved),
+               highway=road_ahead.onto_highway(pieces, moved))
 
 
 def off_the_line(route: Ahead, road: Ahead) -> Ahead:
@@ -107,7 +110,7 @@ def off_the_line(route: Ahead, road: Ahead) -> Ahead:
   if road.speed_limit:
     # driving on past a turn of the route, the sign said the limit of the road not taken for 5 s
     route = replace(route, speed_limit=road.speed_limit, next_limit=road.next_limit, next_distance=road.next_distance)
-  return replace(route, line=road.line, stops=road_ahead.merge([*road.stops, *(s for s in route.stops if s.distance > road.reach)]),
+  return replace(route, line=road.line, highway=road.highway, stops=road_ahead.merge([*road.stops, *(s for s in route.stops if s.distance > road.reach)]),
                  curves=[*road.curves, *(c for c in route.curves if c.start > road.reach)][:road_ahead.MAX_CURVES])
 
 
@@ -131,6 +134,8 @@ class MapInfo:
     self.route: RouteAhead | None = None
     self.route_key: bytes | None = None
     self.shown = 0.0  # the speed limit it said last
+    self.ramp_looks = 0  # in a row at which the car was surely on a ramp, coming from a street
+    self.left_highway = False  # and on nothing but ramps since
 
   def open_details(self, latitude: float, longitude: float) -> md.MapDetails | None:
     """The newest details file with roads at a place. Covering it is not enough: a state's rectangle takes in parts of its neighbors."""
@@ -175,8 +180,13 @@ class MapInfo:
 
   def update(self, sm) -> Ahead | None:
     """What is ahead, or None when there is no telling."""
+    looks = self.ramp_looks
     ahead = self.look(sm)
+    if self.ramp_looks == looks:  # it couldn't look
+      self.ramp_looks = 0
     self.shown = ahead.speed_limit if ahead is not None else 0.0
+    if ahead is not None and self.ramp_looks < ON_RAMP:  # a set speed goes up for it, so it has to be sure
+      ahead = replace(ahead, highway=(0.0, 0.0))
     return ahead
 
   def look(self, sm) -> Ahead | None:
@@ -200,6 +210,12 @@ class MapInfo:
     radius = min(max(2.0 * error, 20.0), 35.0)
     at = road_ahead.match(details, gps.longitude, gps.latitude, self.heading, radius, self.previous, road_ahead.RAMP_HOLD)
     before, self.previous = self.previous, (at.edge, at.direction) if at is not None else None
+    if at is not None and not at.edge.flags & md.LINK:
+      self.left_highway = road_ahead.highway(at.edge)
+    # not on an exit: some lead back onto the highway too, and one of those would have sped up a car that was braking for the street at its end
+    ramp = (at is not None and bool(at.edge.flags & md.LINK) and not self.left_highway and
+            road_ahead.surely_on(details, at, gps.longitude, gps.latitude, self.heading))
+    self.ramp_looks = self.ramp_looks + 1 if ramp else 0
     moved = traveled_since_fix(sm, source)
     name = (at.edge.name or at.edge.ref) if at is not None else ""
 
@@ -226,7 +242,7 @@ class MapInfo:
                   if c.end > here and c.start < here + road_ahead.HORIZON]
         ahead = Ahead(limit, following, distance, road_ahead.stops_on(self.route.pieces, here), curves[:road_ahead.MAX_CURVES], True, name,
                       details.path.name, min(max(float(tracker.distance[-1]) - here, 0.0), road_ahead.HORIZON),
-                      (tracker.route, tracker.distance - here))
+                      (tracker.route, tracker.distance - here), highway=road_ahead.onto_highway(self.route.pieces, here))
         # beside an exit the GPS and the lane can fit the ramp better than the highway. Its stop sign had the car brake at 70 mph
         exit_beside = at is not None and at.edge.flags & md.LINK and aside < OFF_THE_HIGHWAY and self.route.on_highway(here)
         if at is not None and at.edge.rank > md.SERVICE and not exit_beside and not self.route.has(at.edge, here) and really_on(at, before):
@@ -280,6 +296,7 @@ def message(ahead: Ahead | None):
   info.curves = [{'start': float(c.start), 'end': float(c.end), 'radius': float(c.radius), 'heading': float(c.heading),
                   'advisorySpeed': float(c.advisory)} for c in ahead.curves]
   info.onRoute, info.roadName, info.source, info.reach = ahead.on_route, ahead.road_name, ahead.source, float(ahead.reach)
+  info.highwayDistance, info.highwayLimit = (float(x) for x in ahead.highway)
   return msg
 
 
