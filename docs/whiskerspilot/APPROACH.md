@@ -206,6 +206,8 @@ where care isn't wrong, and nothing tells them from a real stop in that second.
   added in the file on the 3X only, not in this repository.
 - **A light.** The map has most of them but never their color. The model has to see red.
 - **A bend that both draw too wide.**
+- **The last meters behind a standing car, even braking** (`lead_ease.py`, part of Keep Up Speed, since 2026-12-30, never driven). At 10 mph the lead planner brakes harder than it takes, then lets off
+  all the way: 5 to 6 s down to 1 mph where Bryan takes 3 to 4 (drives 1a, 21). Below 11 mph, for a measured car that stands, it now asks for the even braking that ends 5 m behind it plus 15 %.
 - **A slower car far ahead, no harder than it takes** (`lead_ease.py`, part of Keep Up Speed). The lead planner takes a slower car for too close at 3 s already. On 2026-12-30 (drive 0000001d) it
   braked with 0.8 m/s² for one 11 mph slower, where 0.3 were enough, and the driver pressed the gas. For a car that a sensor measures, more than 2.4 s ahead (fully from 3.2), it now asks for the braking that
   ends at the usual distance, or behind that car if it brakes to a stop, plus 15 %. On the bench that is 0.68 instead of 0.80, and 0.55 instead of 0.78. From 1.6 m/s² on nothing changes.
