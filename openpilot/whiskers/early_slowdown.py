@@ -1,4 +1,4 @@
-"""A slight early slowdown when radar and camera both hint at a standing car (WhiskersPilot). Setting WhiskersEarlySlowdown, off by default.
+"""A slight early slowdown when radar and camera both hint at a standing car (WhiskersPilot). Setting WhiskersEarlySlowdown, on by default.
 
 radard ignores a radar object until the camera is more than 50% sure of a car. Here, a standing radar object that has been in the path for a
 second may start a mild slowdown while the camera is still between 25 and 50%, if both mean the same thing: the camera's distance fits the

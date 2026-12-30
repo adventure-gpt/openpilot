@@ -10,7 +10,7 @@ driver: in the middle of a lane, where most driving happens, it adds nothing, an
   Lines are never guessed, not from the other line, not from the map.
 * The road's edge counts where there is no line on that side, with a smaller margin.
 * A lane with little room gets a margin that fits, so the two sides never pull against each other.
-* With More Room Around Parked Cars (off by default), on a straight road the model may go up to the center line, but not over it. It hardly ever cuts
+* With More Room Around Parked Cars (on by default), on a straight road the model may go up to the center line, but not over it. It hardly ever cuts
   there, and when it moves over it is going around something: a parked car, somebody at the edge. It doesn't report those, so nothing here could ask
   what it is. Toward the edge, where those are, the margin stays.
 * It is off while the driver steers, signals, or changes lanes, at walking pace and in sharp turns, and it comes and goes gradually.

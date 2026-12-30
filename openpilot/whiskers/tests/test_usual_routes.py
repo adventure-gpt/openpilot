@@ -183,6 +183,7 @@ class TestFromTheComputer(OpenpilotTestCase):
   def test_named_place_is_offered_only_with_the_setting(self):
     self.install()
     params = Params()
+    params.put_bool("WhiskersUsualRoutes", False, block=True)
     self.assertEqual(destinations.recents(params), [])
     params.put_bool("WhiskersUsualRoutes", True, block=True)
     self.assertEqual([p["place_name"] for p in destinations.recents(params)], ["Shop"])
@@ -214,7 +215,8 @@ class TestNavd(OpenpilotTestCase):
     for i in range(3):
       drive(BACK_WAY, start=1e6 + i * 1e5)
 
-  def test_off_by_default_nothing_changes(self):
+  def test_off_nothing_changes(self):
+    self.params.put_bool("WhiskersUsualRoutes", False, block=True)
     assert not features.on(self.params, "WhiskersUsualRoutes")
     self.learned()
     self.engine.calculate_route(tuple(at(5000)))

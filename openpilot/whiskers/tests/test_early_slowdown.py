@@ -82,8 +82,9 @@ class TestSource(unittest.TestCase):
 
 
 class TestSetting(OpenpilotTestCase):
-  def test_off_by_default_and_only_with_openpilot_longitudinal(self):
+  def test_only_when_on_and_with_openpilot_longitudinal(self):
     params = Params()
+    params.put_bool("WhiskersEarlySlowdown", False, block=True)
     self.assertNotIn("earlySlowdown", slowdowns.Slowdowns(sonata(), DT_MDL, params).sources)
     params.put_bool("WhiskersEarlySlowdown", True, block=True)
     self.assertIsInstance(slowdowns.Slowdowns(sonata(), DT_MDL, params).sources["earlySlowdown"], EarlySlowdownSource)

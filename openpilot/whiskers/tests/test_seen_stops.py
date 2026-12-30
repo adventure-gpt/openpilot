@@ -270,9 +270,9 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertFalse(drive.log[-1][-1])
 
   def test_in_plannerd(self):
-    """Off by default. On, it is one of the sources, and says in the log what it did"""
+    """Off, it isn't there. On, it is one of the sources, and says in the log what it did"""
     params = Params()
-    params.remove("WhiskersSeenStops")
+    params.put("WhiskersSeenStops", 0, block=True)
     self.assertNotIn("seenStop", slowdowns.Slowdowns(sonata_cp(), DT_MDL).sources)
     params.put("WhiskersSeenStops", 1, block=True)
     CP = sonata_cp()

@@ -282,9 +282,9 @@ class TestInControlsd(OpenpilotTestCase):
     return added * V ** 2
 
   def test_room_only_when_chosen(self):
-    self.assertEqual(self.guard().guard.straight_margin, (0.45, 0.45), "off by default: as it was driven")
-    Params().put_bool("WhiskersLaneGuardRoom", True, block=True)
-    self.assertEqual(self.guard().guard.straight_margin, (0.10, 0.45))
+    self.assertEqual(self.guard().guard.straight_margin, (0.10, 0.45), "on by default")
+    Params().put_bool("WhiskersLaneGuardRoom", False, block=True)
+    self.assertEqual(self.guard().guard.straight_margin, (0.45, 0.45))
 
   def test_every_picture_once(self):
     control, sm = self.guard(), self.messages()

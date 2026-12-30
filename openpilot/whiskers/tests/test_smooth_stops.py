@@ -252,6 +252,7 @@ class TestController(OpenpilotTestCase):
 
   def test_off(self):
     Params().put_bool("WhiskersSmoothStops", False, block=True)
+    Params().put_bool("WhiskersDashDistance", False, block=True)
     extras = LongExtras(sonata(), Params())
     self.assertEqual(extras.services, [])
     self.assertEqual(extras.accel(None, None, -0.8, True), -0.8)

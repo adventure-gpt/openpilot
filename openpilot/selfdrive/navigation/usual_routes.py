@@ -1,4 +1,4 @@
-"""The way the driver usually takes between places, learned on the device (WhiskersPilot, the WhiskersUsualRoutes setting, off by default).
+"""The way the driver usually takes between places, learned on the device (WhiskersPilot, the WhiskersUsualRoutes setting, on by default).
 
 While it is on, navd hands every GPS position to TripRecorder, which keeps a thin line of the drive: a point about every 200 m. A finished drive is
 filed under where it started and where it ended. When a route is asked for between places that have been driven the same way three times and more

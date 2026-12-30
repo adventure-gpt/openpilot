@@ -28,6 +28,7 @@ class TestDashDistance(OpenpilotTestCase):
     return hud
 
   def test_off_leaves_the_message_alone(self):
+    Params().put_bool("WhiskersDashDistance", False, block=True)
     hud = self.hud(LongExtras(sonata(), Params()), radar())
     self.assertEqual((hud.realLeadData, hud.leadDistance, hud.leadRelSpeed), (False, 0.0, 0.0))
 

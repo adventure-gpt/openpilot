@@ -295,7 +295,8 @@ class TestInThePlanner(OpenpilotTestCase):
   def test_the_settings(self):
     from openpilot.tools.whiskers.lead_scenarios import sonata
     for param, field in (("WhiskersLearnedCurves", "learnedCurve"), ("WhiskersLearnedStops", "learnedStop")):
-      assert field not in slowdowns.Slowdowns(sonata(), DT_MDL).sources, "off by default"
+      Params().put_bool(param, False, block=True)
+      assert field not in slowdowns.Slowdowns(sonata(), DT_MDL).sources
       Params().put_bool(param, True, block=True)
       sources = slowdowns.Slowdowns(sonata(), DT_MDL)
       assert field in sources.sources

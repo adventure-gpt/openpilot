@@ -155,6 +155,7 @@ def simulate(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG, points: bool | 
   CP = CP or sonata()
   planner, control, radard = LongitudinalPlanner(CP, init_v=s.ego), LongControl(CP), RadarD(CP.radarDelay, second_witness=witness, crawl_seen=True)
   planner.second_witness = witness
+  planner.slowdowns.sources.pop("earlySlowdown", None)  # on by default, but here it is what the caller says
   sm: Any = Messages()
   lead_t, lead_v = zip(*s.lead, strict=True)
   x, v, a, command = 0.0, s.ego, 0.0, 0.0
