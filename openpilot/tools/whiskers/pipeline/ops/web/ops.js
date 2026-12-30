@@ -324,7 +324,8 @@ function betterList(words) {
   const chips = el("div", {className: "chips"}, el("div", {className: "choice", role: "group", "aria-label": "Topic"}, ...["", ...order].map((key) =>
     el("button", {"aria-pressed": String(only === key), onclick: () => { only = key; draw(true); }}, key ? TOPICS[key] : "All", el("span", {className: "meta"}, String(key ? fits.filter((i) => i.topic === key).length : fits.length))))));
   // always: what one has to know just because it is in the car
-  const warnings = better.items.filter((i) => i.beware && (i.always || i.status !== "car")), old = now() - better.at > 1200, faults = better.found.filter((f) => has(words, f.what, f.state));
+  const warnings = better.items.filter((i) => i.beware && (i.always || i.status !== "car")), old = now() - better.at > 1200, rank = ["open", "testing", "next", "car"],
+    seen = better.found.filter((f) => has(words, f.what, f.state)), faults = rank.flatMap((s) => seen.filter((f) => f.status === s)), checks = seen.filter((f) => !f.status);
   const jump = (id, how, text) => el("button", {type: "button", className: `how ${how}`, onclick: () => goTo(id)}, text), working = only ? "" : workingNow(words);
   return [el("div", {className: "betters"}, better.at && !old && !better.problems.length ? "" : el("p", {className: "beware"}, better.at ? `This was put together ${ago(better.at)}${better.problems.length ? `, without ${better.problems.join(", ")}` : ""}, so it may be out of date.` : "Where each one is now isn't known at the moment."),
     el("div", {className: "versions"}, versionNow("car", better.items), versionNow("next", better.items)),
@@ -336,7 +337,8 @@ function betterList(words) {
     ...only ? [] : [askedFor(words),
       better.versions.length ? el("section", {}, el("h3", {className: "how"}, "Every change, by version"), ...better.versions.map((v) => [v, v.changes.filter((c) => has(words, c.text, c.commit))]).filter(([, c]) => c.length)
         .map(([v, c]) => folded(`version-${v.commit}`, el("span", {}, el("b", {}, clock(v.at)), " ", el("code", {}, v.commit)), c.length, () => [lines(c)]))) : "",
-      faults.length ? el("section", {}, folded("found", "Faults we looked for and found ourselves", faults.length, () => faults.map((f) => el("div", {className: "ask"}, el("p", {}, f.what), el("p", {className: "meta"}, f.status ? el("span", {className: `how ${f.status}`}, `${SHORT[f.status]}. `) : "", f.state))))) : ""],
+      ...[["found", "Faults we looked for and found ourselves", faults], ["checked", "Checked, with nothing to mend, and notes", checks]].map(([key, title, some]) => some.length ? el("section", {}, folded(key, title, some.length,
+        () => some.map((f) => el("div", {className: "ask"}, el("p", {}, f.what), el("p", {className: "meta"}, f.status ? el("span", {className: `how ${f.status}`}, `${SHORT[f.status]}. `) : "", f.state))))) : "")],
     el("p", {className: "meta legend"}, badge("REAL DRIVE"), " is your own recording. ", badge("SIM"), ` is simulated, never the car on the road. This page follows the versions by itself. As of ${clock(better.at)}.`))];
 }
 

@@ -13,7 +13,7 @@ import re
 import subprocess
 import time
 from collections.abc import Callable
-from functools import lru_cache
+from functools import cache, lru_cache
 from pathlib import Path
 
 from openpilot.tools.whiskers.pipeline import gate, hosts
@@ -31,6 +31,12 @@ SHA = re.compile(r"(?<![0-9A-Za-z-])(?:\d{9}|(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0
 STAMP = re.compile(r"^(?:- |## )(?:(\d{4}-\d\d-\d\d)[ T])?(\d\d):(\d\d)(?::\d\d)?Z")
 INSTALLED = re.compile(r"^(?:- |## ).{0,40}Z:? INSTALLED(?: on the 3X[^:]{0,60}:)?(?: whiskerspilot-[\w-]+)? ([0-9a-f]{9,40})\b")  # as the release writes it
 DULL = re.compile(r"(docs?|tests?|lint|status|release manifest|merge|revert \"|.{0,30}: (spelling|lint)|spelling)\b", re.IGNORECASE)  # nothing one would notice
+ORDINARY = re.compile(rf"{SHA.pattern}|(?P<time>\b\d\d?:\d\dZ|\b\d\d?-hour)\b")
+SAID = re.compile(r"MENDED|FIXED|OPEN|Mended in")  # where a row without a cell for it says its state
+FINE = re.compile(r"\W*(done|good|enough|all right|no change|nothing to do|tell the operator)\b", re.IGNORECASE)
+MENDED = re.compile(r"^\W*(?:fixed|mended)|\bMend(?=:? [0-9a-f]{9})", re.IGNORECASE)
+OPEN = re.compile(r"\W*(open|better|not solved|small|wish)\b|.*\b(is|not) (open|solved)\b", re.IGNORECASE)
+NOT_YET = re.compile(r",? (?:but )?not (?:ready )?(?:in|for) the car(?: yet)?\b(?=[:.,;]|$)", re.IGNORECASE)  # it was so when it was written
 CLOUD = re.compile(r"\blive\b[^.|]*?\bas\b\W+([0-9a-f]{9,40})")
 
 
@@ -47,6 +53,12 @@ def commits(cwd: Path = REPO) -> dict[str, str]:
 def inside(version: str, cwd: Path = REPO) -> frozenset[str]:
   """All of our commits that a version has."""
   return frozenset(git("rev-list", f"--since={BEGAN}", version, cwd=cwd).split())
+
+
+def subjects(cwd: Path = REPO) -> dict[str, str]:
+  """What each of our commits is called, if that says something."""
+  lines = (line.split("\t", 1) for line in git("log", "--all", "--no-merges", f"--since={BEGAN}", "--format=%H%x09%s", cwd=cwd).splitlines())
+  return {c: s for c, s in lines if len(s) > 20 and not DULL.match(s)}
 
 
 def dated(text: str, day: datetime.date) -> list[tuple[float, str]]:
@@ -117,8 +129,12 @@ def rows(text: str) -> list[dict]:
       head = []
     elif not head:
       head = [c.lower() for c in cells]
-    elif "state" in head and len(cells) >= len(head) and not set(cells[0]) <= set("-: "):
-      out.append(dict(zip(head, cells, strict=False)))
+    elif "state" in head and not set(cells[0]) <= set("-: "):
+      row = dict(zip(head, cells, strict=False))
+      if len(cells) < len(head):  # in a hurry the state is written into another cell
+        said = " ".join(cells[1:])
+        row["state"] = said[m.start() :] if (m := SAID.search(said)) else cells[-1]
+      out.append(row)
   return out
 
 
@@ -130,14 +146,22 @@ def place(commits: list[str], car: str, following_: str, has: Callable[[str], fr
 
 
 def found(text: str, known: Callable[[str], str], where: Callable[[list[str]], str]) -> list[dict]:
-  out = []
+  """Without a status: a check that found nothing, or a row that doesn't say."""
+  out: list[dict] = []
+  last = ""
   for r in rows(text):
-    what, state = r.get("what he would notice") or r.get("finding") or "", r["state"]
+    what, state = (re.sub(r"[*`]", "", t) for t in (r.get("what he would notice") or r.get("finding") or "", r["state"]))
+    if not what or what.startswith("No new drives"):
+      continue
     commits = [c for s in SHA.findall(state) if (c := known(s))]
-    mended = re.match(r"\W*(fixed|mended)", state, re.IGNORECASE)  # else a commit there is only where it was looked for
-    fine = re.match(r"(done|all right|no change|tell the operator)", state, re.IGNORECASE)
-    if what:
-      out.append({"what": re.sub(r"[*`]", "", what), "state": re.sub(r"[*`]", "", state), "status": "" if fine else where(commits if mended else [])})
+    if what.startswith("Checked") or "nothing to mend" in what or FINE.match(state):
+      status = ""
+    elif MENDED.search(state):  # else a commit there is only where it was looked for. The first is the mend, others are what it was built on or what has it
+      status = where(commits[:1]) if commits else last if "same commit" in state else ""
+      last = status
+    else:
+      status = "open" if OPEN.match(state) else ""
+    out.append({"what": what, "state": NOT_YET.sub("", state) if status == "car" else state, "status": status})
   return out
 
 
@@ -165,6 +189,20 @@ def beside(version: str, car: str, has: Callable[[str], frozenset[str]]) -> str:
   return "car" if version == car else "older" if version in has(car) else "newer" if car in has(version) else "other"
 
 
+def hiding(text: Callable[[str], str], known: Callable[[str], str]) -> Callable[[str], str]:
+  """Hides what may be a secret, but no commit of ours and no time: to that rule they look like passwords."""
+
+  def hidden(whole: str) -> str:
+    out, end = "", 0
+    for m in ORDINARY.finditer(whole):
+      if m["time"] or known(m[0]):
+        out += text(whole[end : m.start()]) + m[0]
+        end = m.end()
+    return out + text(whole[end:])
+
+  return hidden
+
+
 def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = REPO) -> dict:
   """Everything the page has to know, from what is there at this moment."""
   problems: list[str] = []
@@ -179,6 +217,15 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
   ours = commits(cwd)
   known = lambda s: c if (c := ours.get(s[:9], "")).startswith(s) else ""  # noqa: E731 - a number of another kind can look like one
   has = lambda version: inside(version, cwd)  # noqa: E731
+  text = hiding(text, known)
+  called = subjects(cwd)
+
+  @cache
+  def holds(version: str) -> frozenset[str]:
+    """Also what was taken over one by one: such a copy has the same words and another number."""
+    there = {called[c] for c in has(version) if c in called}
+    return has(version) | {c for c, s in called.items() if s in there}
+
   installed, named = releases(read(LOG), known)
   car = installed[-1]["commit"] if installed else ""
   after = following(car, named, has) if car else ""
@@ -194,7 +241,7 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
     elif i.get("where") == "pc":  # a tool runs from where it was written
       status[i["id"]] = "live" if all(map(known, i["commits"])) else "testing"
     else:
-      status[i["id"]] = place(came, car, after, has)
+      status[i["id"]] = place(came, car, after, holds)
   used = {c["version"] for i in items for g in i.get("groups", []) for c in g.get("clips", []) if c.get("version")}
   filmed = {v: beside(c, car, has) for v in used if car and (c := known(v))}
   versions = []
@@ -202,7 +249,7 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
     before = installed[n - 1]["commit"] if n else ""
     if before and before != v["commit"]:
       versions.append(v | {"commit": v["commit"][:9], "changes": changes([v["commit"], f"^{before}"], text, cwd)})
-  mended = lambda commits: place(commits, car, after, has)  # noqa: E731
+  mended = lambda commits: place(commits, car, after, holds)  # noqa: E731
   value = {
     "at": time.time(),  # noqa: TID251
     "car": {"commit": car[:9], "at": installed[-1]["at"], "tests": runs.get(car)} if car else None,

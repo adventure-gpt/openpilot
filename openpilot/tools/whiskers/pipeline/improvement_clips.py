@@ -36,6 +36,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 LAB = Path.home() / "whiskers-lab"
+ARCHIVE = Path("D:/WhiskersArchive")
 WIDTH, FPS, SEGMENT = 640, 20, 1200  # a minute of a drive has 1200 pictures
 MPH = 2.23694
 BUMPER = 1.52  # meters from the camera to it
@@ -61,6 +62,8 @@ def road(drive: str, first: int, last: int) -> dict[int, np.ndarray]:
   for n in range(first // SEGMENT, last // SEGMENT + 1):
     folder = LAB / "drives" / f"{drive}--{n}"
     a, b = max(first - n * SEGMENT, 0), min(last - n * SEGMENT, SEGMENT - 1)
+    if not folder.is_dir():  # only the archive has it
+      folder = ARCHIVE / drive / "files" / str(n)
     full = folder / "fcamera.hevc"
     source = ["-f", "hevc", "-r", str(FPS), "-i", str(full)] if full.is_file() else ["-i", str(folder / "qcamera.ts")]
     # by number, not by time: seeking in these files gives pictures from seconds away
@@ -76,6 +79,8 @@ def road(drive: str, first: int, last: int) -> dict[int, np.ndarray]:
 def recorded(drive: str) -> tuple[np.ndarray, dict[str, np.ndarray]] | None:
   """Time in the drive's video, and speed, who drove and pedals then. None if nobody has taken them out of the log yet."""
   path = LAB / "drives" / "work" / f"{drive[:8]}.npz"
+  if not path.is_file():
+    path = LAB / "improvements" / "logs" / f"{drive[:8]}.npz"  # from the compact log: four values a second
   if not path.is_file():
     return None
   z = np.load(path)

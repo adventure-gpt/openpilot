@@ -1,6 +1,7 @@
 """What the Improvements page finds out by itself: with a made-up repository, release log and hunt's list."""
 
 import json
+import re
 import subprocess
 import tempfile
 import unittest
@@ -105,6 +106,32 @@ class TestProgress(unittest.TestCase):
   def test_a_commit_in_an_open_fault_doesnt_mend_it(self):
     found = {f["what"]: f["status"] for f in self.look()["found"]}
     self.assertEqual(found, {"It hits the car": "open", "A chime": "next", "Nothing": ""})
+
+  def test_a_copy_of_a_commit_counts(self):
+    words = "The camera pauses instead of giving up"
+    self.git("checkout", "-q", "whiskerspilot-idea")
+    first = self.commit(words)
+    self.items({"id": "camera", "commits": [first[:9]]})
+    self.assertEqual(self.look()["status"], {"camera": "testing"})
+    self.git("checkout", "-q", self.next)
+    copied = self.commit(words)
+    self.log(f"- 2026-12-30 00:55Z INSTALLED {copied[:9]} (every file verified)")
+    self.assertEqual(self.look()["status"], {"camera": "car"})
+
+  def test_faults_as_they_are_written_in_a_hurry(self):
+    car, later = self.car[:9], self.next[:9]
+    (self.release / "HUNT.md").write_text("\n".join([
+      "| # | What he would notice | Evidence | Owner | State |", "|---|---|---|---|---|",
+      f"| 1 | It lags | seen in {car}, **MENDED** in {later} (= {car} and more) |",
+      "| 2 | Another | a log | me | MENDED in the same commit |",
+      f"| 3 | A chime | a log | me | MENDED, not in the car: {car}, tests green at 12:44Z after the 2-hour drive |",
+      "| 4 | It hits | a run. **OPEN** |",
+      "| 5 | Checked, good: heat | logs | me | small |", "| 6 | No new drives, newest 17 | | | |"]), encoding="utf-8")  # fmt: skip
+    odd = lambda t: re.sub(r"\S*(?:\d\S*[a-z]|[a-z]\S*\d)\S*", "***", t, flags=re.IGNORECASE)  # noqa: E731
+    found = progress.look({}, odd, self.repo)["found"]
+    status = {"It lags": "next", "Another": "next", "A chime": "car", "It hits": "open", "Checked, good: heat": ""}
+    self.assertEqual({f["what"]: f["status"] for f in found}, status)
+    self.assertEqual(found[2]["state"], f"MENDED: {car}, tests green at 12:44Z after the 2-hour drive")
 
   def test_without_the_log_it_says_so_and_claims_nothing(self):
     (self.release / "MATRIX.md").unlink()
