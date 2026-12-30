@@ -75,8 +75,8 @@ mode, and then a change to panda's list, which is a separate decision.
 and you can move in behind it. You still have to steer into the next lane yourself.
 
 It works above 35 mph, with both lines of the lane clearly visible, and it leaves a car alone that you are passing. While you press the gas, it does nothing.
-It was built after a lane ended at 65 mph on 2026-12-30 with a van beside the car. Tested on that recording and in simulation, not yet on the road. In 94
-recorded minutes of other drives it never slowed the car down. The code is `openpilot/whiskers/lane_ends.py`.
+It was built after a lane ended at 65 mph on 2026-12-30 with a van beside the car. Tested on that recording and in simulation, not yet on the road. In 114
+recorded minutes of other drives, 26 of them over 35 mph, it never slowed the car down. The code is `openpilot/whiskers/lane_ends.py`.
 
 ## How it works
 
