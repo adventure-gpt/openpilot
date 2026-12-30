@@ -312,8 +312,8 @@ FEATURES: tuple[Feature, ...] = (
     "Past the edge of the offline map, or without one, the map comes from Mapbox while there is a connection. It needs a Mapbox token, and Route " +
     "Provider on Auto or Mapbox. It tells Mapbox which part of the map you see."), default=True, untried=False),
   Feature("WhiskersOfflineSearch", Place.NAVIGATION, tr_noop("Search Without a Connection"), tr_noop(
-    "Finds addresses in the map details file on this device when there is no connection or the online search finds nothing. It only knows the " +
-    "houses that OpenStreetMap has. Without such a file it does nothing."), default=True, untried=False),
+    "Finds businesses, sights and towns in the places file on this device, by name or by kind, such as gas or coffee, also with a weak signal or none. " +
+    "Addresses come from the map details file when the online search doesn't answer. Both only know what OpenStreetMap has."), default=True, untried=False),
   Feature("WhiskersFastGps", Place.NAVIGATION, tr_noop("Faster GPS Start"), tr_noop(
     "While parked on Wi-Fi, downloads the orbit data of the GPS satellites from Qualcomm, whose chip is in the 3X, so that the first position comes " +
     "sooner. Qualcomm sees your internet address, and nothing else is sent. The first time it needs a restart of the device.")),

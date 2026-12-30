@@ -84,8 +84,25 @@ turn across traffic. That is a small sample.
 
 Setting **Search Without a Connection** (`WhiskersOfflineSearch`, on). When there is no connection, or no online service finds anything, search looks through
 the addresses of the details files. It forgives abbreviations, a missing "Street", city or state, and a small typing mistake, and says so when only the closest
-house number on the street is there. It finds addresses only, no businesses, and OpenStreetMap lacks many US houses. Choosing a result still needs a route:
+house number on the street is there. OpenStreetMap lacks many US houses. Choosing a result still needs a route:
 without a connection that takes the router on the device, see [OFFLINE-MAPS.md](OFFLINE-MAPS.md).
+
+### Businesses, sights and towns
+
+These are in a third file, `<name>.places.sqlite`, made on the PC from the same extracts, one per state, and used by the same setting:
+
+```
+pip install osmium
+python openpilot/tools/whiskers/map_places.py vermont-latest.osm.pbf new-hampshire-latest.osm.pbf --out home.places.sqlite
+python openpilot/tools/whiskers/maps.py install home.places.sqlite --host <3X address>
+```
+
+- By name ("mcdonalds", "dunkin donuts", "mcdonlds"), by kind ("gas", "coffee near me", "restroom"), and either with a town ("gas in Lincoln", "mcdonalds lincoln nh").
+- Closest first. A name that is just what was typed comes before one that only has it in it, and a town before the businesses named after it.
+- It is asked every time, also with a connection: its places and the online ones are one list. If it knows the answer, an online search that takes longer than 3.5 s
+  isn't waited for; if nobody knows it, the search ends after 16 s.
+- Large places, such as ski areas, are driven to at their largest parking lot, if the map has one there.
+- It only knows what OpenStreetMap has. It doesn't know opening hours, and a business that closed may still be in it.
 
 ## Routes without Mapbox
 
