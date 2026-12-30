@@ -21,7 +21,7 @@ from openpilot.selfdrive.navigation import map_details as md
 from openpilot.selfdrive.navigation import road_ahead
 from openpilot.selfdrive.navigation.helpers import latest_gps_source, traveled_since_fix
 from openpilot.selfdrive.navigation.known_stops import FILE, KnownStops
-from openpilot.selfdrive.navigation.route import RouteTracker
+from openpilot.selfdrive.navigation.route import RouteTracker, local_meters
 from openpilot.selfdrive.navigation.tile_sources import media_dir
 from openpilot.whiskers import features
 from openpilot.whiskers.seen_lights import SeenLights
@@ -198,9 +198,15 @@ class MapInfo:
     if self.route is not None:
       tracker = self.route.tracker
       progress = tracker.project(gps.longitude, gps.latitude)
-      course = tracker.pose(progress)[2]
       aside = tracker.distance_from(gps.longitude, gps.latitude)
-      if aside <= ON_ROUTE and abs(road_ahead.turn_between(self.heading, course)) < 75.0:
+      longitude, latitude, course = tracker.pose(progress)
+      there = True
+      # project() only looks 100 m ahead. After 10 s without GPS it was behind for seconds, and told stop signs that the car had passed long before
+      if aside <= ON_ROUTE < float(np.hypot(*local_meters([longitude, latitude], [gps.longitude, gps.latitude]))):
+        there = tracker.find(gps.longitude, gps.latitude, self.heading, ON_ROUTE)
+        progress = tracker.progress
+        course = tracker.pose(progress)[2]
+      if there and aside <= ON_ROUTE and abs(road_ahead.turn_between(self.heading, course)) < 75.0:
         self.route.update(details, progress)
         here = progress + moved
         limit, following, distance = road_ahead.speed_limits(self.route.pieces, here, shown=self.shown)
