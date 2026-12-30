@@ -1,0 +1,27 @@
+# The four of rolls_on.toml in which versions stopped for nothing. For --disturb 1 --seeds 4.
+[defaults]
+seconds = 24
+lanes = "3+0"
+lane_width = 3.6
+shoulder = 3.0
+
+[[scenario]]
+name = "rolls on 35m 10mph 7s"
+speed = "65mph"
+add = ["car ahead=35 speed=65mph@0,65mph@3,10mph@10,10mph@24"]
+
+[[scenario]]
+name = "rolls on 48m 5mph 7s"
+speed = "65mph"
+add = ["car ahead=48 speed=65mph@0,65mph@3,5mph@10,5mph@24"]
+
+[[scenario]]
+name = "rolls on 48m 10mph 4s"
+speed = "65mph"
+add = ["car ahead=48 speed=65mph@0,65mph@3,10mph@7,10mph@24"]
+
+[[scenario]]
+name = "rolls on 48m 10mph 7s"
+speed = "65mph"
+add = ["car ahead=48 speed=65mph@0,65mph@3,10mph@10,10mph@24"]
+
