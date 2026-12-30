@@ -25,6 +25,7 @@ from openpilot.selfdrive.car.cruise import VCruiseHelper
 from openpilot.whiskers import camera_objects, radar_setting, steering_torque
 from openpilot.whiskers.car_state import CarSignals, blind_spots_watched
 from openpilot.whiskers.hard_brake import allow_hard_braking
+from openpilot.whiskers.limit_press import LimitPress
 from openpilot.whiskers.set_speed import allow as allow_set_speed_buttons
 
 REPLAY = "REPLAY" in os.environ
@@ -71,7 +72,7 @@ class Car:
 
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
-    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents'])
+    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'whiskersMapInfo'])
     self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'whiskersCarState'])
 
     self.can_rcv_cum_timeout_counter = 0
@@ -174,6 +175,7 @@ class Car:
     self.params.put("CarParamsPersistent", cp_bytes)
 
     self.v_cruise_helper = VCruiseHelper(self.CP)
+    self.v_cruise_helper.limit_press = LimitPress(self.params, not self.CP.pcmCruise)  # WhiskersPilot
 
     self.is_metric = self.params.get_bool("IsMetric")
     self.initial_cruise_speed = self.params.get("InitialCruiseSpeedKph", return_default=True)
@@ -205,6 +207,7 @@ class Car:
     if can_rcv_valid and REPLAY:
       self.can_log_mono_time = messaging.log_from_bytes(can_strs[0]).logMonoTime
 
+    self.v_cruise_helper.limit_press.update(self.sm, CS.vEgo, self.v_cruise_helper.v_cruise_kph, self.sm['carControl'].enabled, self.is_metric)
     self.v_cruise_helper.update_v_cruise(CS, self.sm['carControl'].enabled, self.is_metric)
     if self.sm['carControl'].enabled and not self.CC_prev.enabled:
       # Use CarState w/ buttons from the step selfdrived enables on
@@ -245,6 +248,7 @@ class Car:
       whiskers_send = messaging.new_message('whiskersCarState', valid=CS.canValid)
       whiskers_send.whiskersCarState.blindSpotsWatched = blind_spots_watched(self.CI)
       self.car_signals.fill(whiskers_send.whiskersCarState)
+      whiskers_send.whiskersCarState.setSpeedOffer = float(self.v_cruise_helper.limit_press.offer)
       self.pm.send('whiskersCarState', whiskers_send)
 
     if RD is not None:

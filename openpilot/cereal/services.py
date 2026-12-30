@@ -53,7 +53,7 @@ _services: dict[str, tuple] = {
   "gpsLocationExternal": (True, 10., 10),
   "gpsLocation": (True, 1., 1),
   "navInstruction": (True, 1., 10),
-  "navRoute": (True, 0.),
+  "navRoute": (True, 0., None, QueueSize.MEDIUM),  # WhiskersPilot: 250 KB hold 10600 points, some 500 miles, and a longer route stopped navd
   "ubloxGnss": (True, 10.),
   "qcomGnss": (True, 2.),
   "clocks": (True, 0.1, 1),

@@ -18,7 +18,10 @@ SETTINGS_EVERY = 1.0  # seconds between two looks at the setting
 # The camera's exposure as the backlight code reads it (ui_state.light_sensor): 0 is as dark as the camera can tell, 100 is bright day
 DARK_LIGHT = 8.0       # darker than this is night
 BRIGHT_LIGHT = 25.0    # brighter than this is not; in between nothing changes
-DAYLIGHT = 60.0        # headlights that are on by day, in the rain, don't make it night
+# With the headlights on it is night in lit streets too, but not by day in the rain. Far apart: at dawn the brightness goes up and down by a third with
+# every tree and overpass, and one limit for both made the picture come and go 3 to 9 times
+LIGHTS_ON_DARK = 40.0
+LIGHTS_ON_BRIGHT = 70.0
 ENTER_AFTER = 8.0      # seconds it has to be dark: an underpass or a shadow is over before that
 LEAVE_AFTER = 4.0      # and light: a lit junction or an oncoming car is over before that
 TAP_HOLD = 15.0        # the picture stays this long after a tap
@@ -45,7 +48,7 @@ class Darkness:
     """True for dark, False for not, None for no opinion. Headlights that are on say it, else the camera's exposure does. "off" says nothing: this
     Sonata said it for a whole drive in the dark (2026-12-29), and the calm screen never came"""
     if lights == 'on':
-      return light < DAYLIGHT  # also when the exposure is unknown (-1)
+      return True if light < LIGHTS_ON_DARK else False if light > LIGHTS_ON_BRIGHT else None  # dark also when the exposure is unknown (-1)
     if light < 0:
       return None
     return True if light < DARK_LIGHT else False if light > BRIGHT_LIGHT else None

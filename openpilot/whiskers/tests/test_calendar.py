@@ -1,7 +1,9 @@
 """The next appointment as a suggestion: reading a calendar feed, its repeats and time zones, and when it is fetched."""
 from __future__ import annotations
 
+import os
 import threading
+import time
 import unittest
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
@@ -143,6 +145,20 @@ class TestWatcher(OpenpilotTestCase):
     self.assertEqual((stored['place_name'], stored['latitude']), ("Boston Public Library", 42.3493))
     self.assertTrue(stored['place_details'].startswith("From your calendar, "))
     self.assertNotIn("Dentist", str(stored) + str(log.mock_calls))
+
+  def test_the_time_is_that_of_the_place_and_not_of_the_device(self):
+    """The device's clock is UTC. An appointment without a time zone is local as well"""
+    self.addCleanup(time.tzset)
+    self.enterContext(patch.dict(os.environ, {"TZ": "UTC"}))
+    time.tzset()
+    self.params.put("WhiskersCalendarUrl", URL, block=True)
+    self.params.put("WhiskersTimeZone", "America/New_York", block=True)
+    for start in (":20260105T140000Z", ";TZID=America/New_York:20260105T090000", ":20260105T090000"):
+      self.fetch.return_value = calendar(event(start))
+      Watcher(self.params).step(True, datetime(2026, 1, 5, 13, tzinfo=UTC), 0)
+      stored = self.params.get("WhiskersCalendarNext")
+      self.assertEqual(stored['place_details'], "From your calendar, 9:00 AM", start)
+      self.assertEqual(stored['start'], datetime(2026, 1, 5, 14, tzinfo=UTC).timestamp(), start)
 
   def test_in_recent_destinations_but_never_saved_there(self):
     self.params.put("WhiskersCalendarUrl", URL, block=True)

@@ -67,6 +67,10 @@ FEATURES: tuple[Feature, ...] = (
     "turn ahead that it would have to slow down for again. Needs the map details of the area on this device. The model may be slow for a " +
     "reason that this doesn't know: watch the road."),
     default=True, next_drive=True, untried=False),
+  Feature("WhiskersLimitPress", Place.DRIVING, tr_noop("New Speed Limit with One Press"), tr_noop(
+    "When the speed limit on the map changes, the limit sign offers the new set speed for 20 seconds. One short press of + or - on the steering wheel takes " +
+    "it, instead of several. Without that press nothing changes. The map can be wrong: look at the number first."),
+    default=0, choices=((0, tr_noop("Off")), (1, tr_noop("The limit")), (2, tr_noop("5 over"))), next_drive=True),
   Feature("WhiskersCalmModel", Place.DRIVING, tr_noop("Fewer False Slowdowns"), tr_noop(
     "When the driving model brakes lightly for something far ahead, and neither the map nor the camera's search for cars knows a reason, the car only " +
     "lifts off until the model has meant it for two seconds. Firmer braking, and braking for anything near, is never held back. Needs the map on " +
@@ -94,8 +98,8 @@ FEATURES: tuple[Feature, ...] = (
     "Takes the distance and speed of the car ahead from the front radar. Only with the extra hardware that keeps the radar and the factory emergency " +
     "braking on, see docs/whiskerspilot/AEB.md. Without it, it does nothing."), next_drive=True),
   Feature("WhiskersIgnoreRadarPoints", Place.DRIVING, tr_noop("Ignore the Radar's Object Reports"), tr_noop(
-    "For the first drives after the radar was told to report the objects it sees: they are recorded, and WhiskersPilot follows and brakes as if there " +
-    "were none. It does nothing if the radar doesn't report objects."), next_drive=True),
+    "WhiskersPilot follows and brakes by its camera alone, as if the radar reported nothing. The camera notices hard braking ahead later: keep more " +
+    "distance, and brake yourself in fast traffic. The reports are still recorded. It does nothing if the radar doesn't report objects."), next_drive=True),
   Feature("WhiskersCrawlSeen", Place.DRIVING, tr_noop("Below 9 mph, Stop Only for Cars the Camera Saw"), tr_noop(
     "Without it, WhiskersPilot also stops at walking pace for things that only the radar reports, such as signs and parked cars beside the road in a turn. " +
     "The car in front still counts when the camera loses it in the last few feet. It does nothing if the radar doesn't report objects."),
@@ -231,7 +235,7 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersLeadMarker", Place.SCREEN, tr_noop("Distance to the Car Ahead"), tr_noop(
     "Shows the distance to the car that WhiskersPilot follows, and whether the radar measured it or the camera estimated it."), default=True, untried=False),
   Feature("WhiskersSpeedLimitSign", Place.SCREEN, tr_noop("Speed Limit"), tr_noop(
-    "Shows the speed limit from the map or from the car's own navigation. It is only shown: WhiskersPilot doesn't change its speed for it. The map can be " +
+    "Shows the speed limit from the map or from the car's own navigation. WhiskersPilot doesn't change its speed for it by itself. The map can be " +
     "wrong or out of date."), default=True, untried=False),
   Feature("WhiskersOutsideTemp", Place.SCREEN, tr_noop("Outside Temperature"), tr_noop(
     "Shows the temperature that the car measures, in blue when it is close to freezing."), default=True, untried=False),

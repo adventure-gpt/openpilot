@@ -451,6 +451,24 @@ class TestRoute(MapTestCase):
     assert not car.drive(0, 100, route=route).on_route
     assert not car.drive(0, 100, bearing=180, route=[(0, 0), (0, 800)]).on_route, "driving it backwards"
 
+  def test_the_limit_past_a_turn_that_the_driver_does_not_take(self):
+    """Real drives: straight on where the route turned, the sign said the limit of the road not taken for 5 s"""
+    town = Town()
+    town.road((0, 0), (0, 400), name="Main Street", maxspeed="35 mph")
+    town.road((0, 400), (0, 800), name="Main Street", maxspeed="35 mph")
+    town.road((0, 400), (300, 400), name="Oak Avenue", maxspeed="40 mph")
+    town.road((-300, 400), (0, 400), name="Oak Avenue", maxspeed="40 mph")
+    route = [(0, 0), (0, 400), (300, 400)]
+    car = self.car(town)
+    ahead = car.drive(0, 380, route=route)
+    assert ahead.on_route and round(ahead.speed_limit / MPH) == 35 and round(ahead.next_limit / MPH) == 40, ahead
+    for north in (398, 405, 415, 425, 440, 455):
+      assert round(car.drive(0, north).speed_limit / MPH) == 35, north
+    car = self.car(town)
+    car.drive(0, 380, route=route)
+    said = [round(car.drive(east, 400, bearing=90).speed_limit / MPH) for east in (10, 20, 60)]
+    assert said == [40, 40, 40], "and the new one at once where the driver takes it"
+
   def test_after_a_time_without_gps(self):
     """It was behind for seconds, and told stop signs that the car had passed in the tunnel."""
     town = Town()

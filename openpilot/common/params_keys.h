@@ -223,6 +223,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersLightsOff", {PERSISTENT, BOOL, "1"}},
     {"WhiskersWifiCheck", {PERSISTENT, BOOL, "1"}},
     {"WhiskersAttentionCheck", {PERSISTENT, INT, "0"}},
+    {"WhiskersLimitPress", {PERSISTENT, INT, "0"}},  // 1: the limit, 2: 5 over
     {"WhiskersSpeedChime", {PERSISTENT, INT, "5"}},  // mph over the limit
     {"WhiskersChimeStyle", {PERSISTENT, STRING, "current"}},  // current | soft | off
     {"WhiskersChimeVolume", {PERSISTENT, STRING, "normal"}},  // normal | quiet | off_only

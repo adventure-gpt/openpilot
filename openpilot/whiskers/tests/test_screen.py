@@ -38,7 +38,8 @@ class TestDarkness(unittest.TestCase):
     return start + steps * FRAME
 
   def test_headlights_that_are_on_come_first(self):
-    assert night.Darkness.evidence('on', 40.) is True and night.Darkness.evidence('on', -1.) is True
+    assert night.Darkness.evidence('on', 35.) is True and night.Darkness.evidence('on', -1.) is True, "in a lit street"
+    assert night.Darkness.evidence('on', 55.) is None, "half light"
     assert night.Darkness.evidence('on', 90.) is False, "lights on in the rain by day"
     for lights in ('unknown', 'off'):  # the Sonata says "off" in the dark as well
       assert night.Darkness.evidence(lights, 0.) is True and night.Darkness.evidence(lights, 90.) is False
@@ -72,6 +73,18 @@ class TestDarkness(unittest.TestCase):
     t = self.run_for(d, 20., light=0., start=t)
     self.run_for(d, 20., light=15., start=t)
     assert d.dark
+
+  def test_dawn_and_dusk_with_the_headlights_on_change_it_once(self):
+    """The exposure halves every 4.4 minutes, and every half minute 12 s of road under trees need 1.7 times as much of it"""
+    for dawn in (True, False):
+      d, seen = night.Darkness(), []
+      for i in range(36 * 60 * 2):
+        t = i / 2
+        exposure = 100. * 2 ** (2. - (t if dawn else 36 * 60 - t) / 264.) * (1.7 if t % 30. < 12. else 1.)
+        dark = d.update('on', 100. - min(exposure, 100.), t)
+        if not seen or seen[-1] != dark:
+          seen.append(dark)
+      assert seen == ([False, True, False] if dawn else [False, True]), seen  # it starts with the picture
 
   def test_nothing_to_go_by_shows_the_picture(self):
     d = night.Darkness()

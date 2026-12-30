@@ -92,6 +92,7 @@ struct WhiskersCarState @0xda96579883444c35 {
   dashSpeedLimit @7 :Float32;    # m/s, from the car's own navigation. 0 if there is none
   lightSwitch @8 :LightSwitch;
   darkOutside @9 :Bool;          # the car's own light sensor. Also in the rain by day. False too if the car doesn't say
+  setSpeedOffer @10 :Float32;    # km/h like carState.vCruise: what one press of the set speed button takes, for a new speed limit. 0 if nothing
 
   enum LightSwitch {
     unknown @0;

@@ -33,6 +33,23 @@ The log has it in `whiskersSpeedPlan.mapCurve`, with why it began or ended.
 
 The map has to reach far enough: from 65 to 35 mph at this gentleness takes some 400 m. With less notice it brakes at 1.5 m/s^2 and arrives faster.
 
+## A new speed limit with one press
+
+**New Speed Limit with One Press** (Settings, Driving; `WhiskersLimitPress`; off, "The limit" or "5 over"). When the limit on the map changes, or you turn
+WhiskersPilot on, a blue plate under the limit sign shows a set speed and the button for it, for 20 seconds of driving. One short press of that button takes it.
+
+- It comes when the limit has been the same for a second, and up to 8 s before the sign. Not if your set speed is within 3 mph of it, and once for each limit.
+- Without the press nothing changes. The other button, a long press and + from a stop do what they always did. A press that began before the plate had been
+  there for half a second counts as an ordinary one.
+- Only with WhiskersPilot's own gas and brake, and where the map knows the limit: all of the highways looked at, but in towns only half of the time (10 to
+  81 % by drive).
+- **The map can be wrong.** At 41 limit signs that the road videos of seven drives show, it had the sign's number at 24, one that was 5 mph too high or too
+  low at 5, and none at 12. So the plate shows the number that a press takes, and the sign at the road counts.
+
+**What it would have been worth**, from six recorded drives with 59 changes of the set speed: in 17 of them the plate would have been there, in 11 with the
+number you chose or within 3 mph. A third of all changes are made right after turning it on, on roads whose limit the map doesn't know. Nobody has
+driven with it: what it changes by being there can't be told from recordings.
+
 ## Speed limit chime
 
 The limit is the car's own (`whiskersCarState.dashSpeedLimit`), else the map's. One chime for each limit, again after 2 s below it or at a new limit.

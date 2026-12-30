@@ -3,6 +3,7 @@ import numpy as np
 
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
+from openpilot.common.realtime import DT_CTRL
 
 
 # WARNING: this value was determined based on the model's training distribution,
@@ -35,6 +36,7 @@ class VCruiseHelper:
     self.v_cruise_kph_last = 0
     self.button_timers = {ButtonType.decelCruise: 0, ButtonType.accelCruise: 0}
     self.button_change_states = {btn: {"standstill": False, "enabled": False} for btn in self.button_timers}
+    self.limit_press = None  # WhiskersPilot: see whiskers/limit_press.py
 
   @property
   def v_cruise_initialized(self):
@@ -70,6 +72,7 @@ class VCruiseHelper:
 
     long_press = False
     button_type = None
+    held = 0.0  # WhiskersPilot
 
     v_cruise_delta = 1. if is_metric else IMPERIAL_INCREMENT
 
@@ -78,6 +81,7 @@ class VCruiseHelper:
         if self.button_timers[b.type.raw] > CRUISE_LONG_PRESS:
           return  # end long press
         button_type = b.type.raw
+        held = self.button_timers[button_type] * DT_CTRL
         break
     else:
       for k, timer in self.button_timers.items():
@@ -99,7 +103,10 @@ class VCruiseHelper:
       return
 
     v_cruise_delta = v_cruise_delta * (5 if long_press else 1)
-    if long_press and self.v_cruise_kph % v_cruise_delta != 0:  # partial interval
+    offered = self.limit_press.take(button_type == ButtonType.accelCruise, held) if self.limit_press is not None and not long_press else None
+    if offered is not None:  # WhiskersPilot: the new speed limit
+      self.v_cruise_kph = offered
+    elif long_press and self.v_cruise_kph % v_cruise_delta != 0:  # partial interval
       self.v_cruise_kph = CRUISE_NEAREST_FUNC[button_type](self.v_cruise_kph / v_cruise_delta) * v_cruise_delta
     else:
       self.v_cruise_kph += v_cruise_delta * CRUISE_INTERVAL_SIGN[button_type]

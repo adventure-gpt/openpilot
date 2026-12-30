@@ -520,6 +520,40 @@ class TestRouteTracking(unittest.TestCase):
     self.assertAlmostEqual(tracker.progress, 150, delta=0.5)
     self.assertAlmostEqual(RouteTracker(route).snap(9 * m, 150 * m)[2], 180, places=3)
 
+  def test_found_again_after_a_gap(self):
+    # north 1000 m, a ramp's loop, and on to the north: after a tunnel the car is 3 km on, and the window's end comes no nearer to it
+    m = METER
+    loop = [(80 * np.sin(a) * m, (1000 + 80 * (1 - np.cos(a))) * m) for a in np.linspace(0, 2 * np.pi, 25)[1:]]
+    route = np.array([[0, 0], [0, 1000 * m], *loop, [0, 6000 * m]])
+    tracker = RouteTracker(route)
+    tracker.project(0, 950 * m)
+    for i in range(4):
+      tracker.project(0, (4000 + 30 * i) * m)
+    self.assertAlmostEqual(tracker.project(0, 4120 * m), RouteTracker(route).project(0, 4120 * m), delta=0.1)
+
+  def test_one_odd_fix_or_another_road_change_nothing(self):
+    m = METER
+    route = np.array([[0, 0], [0, 3000 * m]])
+    tracker = RouteTracker(route)
+    tracker.project(0, 500 * m)
+    tracker.project(0, 2500 * m)
+    self.assertLess(tracker.progress, 3000.0)
+    tracker = RouteTracker(np.array([[0, 0], [0, 1000 * m], [1000 * m, 1000 * m]]))
+    tracker.project(0, 500 * m)
+    for i in range(1, 10):  # to the side, on a road that isn't the route's
+      tracker.project(30 * i * m, 500 * m)
+    self.assertLess(tracker.progress, 620.0)
+
+  def test_the_route_of_a_long_trip_arrives(self):
+    with OpenpilotPrefix():
+      pm, sm = messaging.PubMaster(['navRoute']), messaging.SubMaster(['navRoute'])
+      time.sleep(0.2)
+      msg = messaging.new_message('navRoute', valid=True)
+      msg.navRoute.coordinates = [{'longitude': -71.0 + i * 1e-5, 'latitude': 43.0} for i in range(40000)]
+      pm.send('navRoute', msg)
+      sm.update(1000)
+      self.assertEqual(len(sm['navRoute'].coordinates), 40000)
+
 
 if __name__ == '__main__':
   unittest.main()
