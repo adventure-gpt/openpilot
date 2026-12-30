@@ -42,6 +42,10 @@ SEEN_MARGIN = 4.0
 # would just have been enough was eased from 5.3 to 3.5 m/s^2 for that: a hit at 8 to 10 mph, 5 of 5 times (simulated, 45 mph, 6 m/s^2)
 LETS_GO = 0.3           # m/s^3
 HOLDS_BEHIND = 5.0      # m/s, only behind a car that has almost stopped. One that slows down for a moment and drives on would get a jab for nothing
+# The brakes take about a second to let go. Behind traffic that braked to 10 mph and rolled on our car was held until it was as slow, so it stopped, stood 12 s
+# and was left behind. So the hold ends as soon as that second is enough, unless the car ahead is about to stop
+LETS_GO_IN = 1.0        # s
+STOPS = 1.5             # m/s
 
 
 def can_brake_harder(CP) -> bool:
@@ -149,7 +153,9 @@ class HardBrake:
     # the mildest of the last frames has to call for it, so no single frame can
     need = max((min(n) for n in self.needs if calls_for_it(n)), default=0.0)
     ahead = radar_state.leadOne
-    holds = seen.after and ahead.present and ahead.vLead - seen.slower < HOLDS_BEHIND and v_ego > MIN_SPEED
+    its_speed = max(ahead.vLead - seen.slower, 0.0) if ahead.present else 0.0
+    slow_enough = its_speed > STOPS and v_ego + min(a_ego, 0.0) * LETS_GO_IN <= its_speed
+    holds = seen.after and ahead.present and its_speed < HOLDS_BEHIND and v_ego > MIN_SPEED and not slow_enough
     held = self.strong - LETS_GO * DT_MDL if holds else 0.0
     asked = min(max(need * RESERVE, held), -self.limit)
     self.active = asked > -ACCEL_MIN

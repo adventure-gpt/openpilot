@@ -142,6 +142,17 @@ class TestHardBrake(unittest.TestCase):
     assert asked(True, v_lead=7.0)[1] is None, "it drives on"
     assert asked(True, v=2.5)[1] is None, "the usual limit is enough from here"
 
+  def test_it_lets_go_in_time_for_traffic_that_rolls_on(self):
+    """The brakes take a second to let go. Held until we were as slow as the car at 10 mph, ours stood still for 12 s"""
+    def goes_on(v: float, v_lead: float) -> bool:
+      brake = HardBrake(sonata(strong=True), braking_limit(sonata(strong=True)))
+      for _ in range(CONFIRM_FRAMES):
+        brake.update(14.0, -4.5, radar(lead(19.0, 5.0, -5.0)), seen=Seen(5.0, 0.0, 0.0, True))
+      return brake.update(v, -4.5, radar(lead(40.0, v_lead)), seen=Seen(0.0, 0.0, 0.0, True)) is not None
+    assert goes_on(10.0, 4.5)
+    assert not goes_on(8.5, 4.5), "4 m/s in a second"
+    assert goes_on(5.0, 1.0), "it stops, and so do we"
+
   def test_it_never_begins_by_holding(self):
     brake = HardBrake(sonata(strong=True), braking_limit(sonata(strong=True)))
     assert all(brake.update(14.0, 0.0, radar(lead(40.0, 12.0, 0.0)), seen=Seen(3.0, 0.0, 0.0, True)) is None for _ in range(20))
