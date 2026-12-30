@@ -166,6 +166,14 @@ SIGN_EASE = ((0.0, 0.3, 1.2), (0.45, 0.5, 1.0))
 # the rest of the year: 1.35 on every dry day gave the creeping back (5.4 s below 10 mph instead of 4.8), and rain leaves far more grip than a stop takes
 SLIPPERY_FOR = 1800.0    # s that the wipers have been off
 SLIPPERY_COLD = 3.0      # degrees C
+# Snow also lies there with the wipers off, as when setting off again after a break. With 1.5 m/s^2 of grip the first stop with 1.9 slid 5 to 9 m past the
+# line, with 1.5 it holds down to 1.3. So when it is freezing that is all until the car has braked with as much. In 100 recorded minutes on dry roads it did
+# 50 times, so the first stop or two of a drive are the only ones that take longer
+FREEZING = 1.0           # degrees C
+UNPROVEN = 1.5           # m/s^2, World.firm until then
+PROVEN = (1.5, 4.0)      # m/s^2 that the car has slowed down with. More looks like wheels that lock
+PROVEN_TIME = 0.5        # s without a break
+PROVEN_FOR = 900.0       # s that it counts
 GRIP_MISSING = 0.6       # m/s^2 less in the last 0.3 s than was asked for all of the 0.7 s before. On a dry road the brakes were up to 0.52 short...
 GRIP_AT_MOST = 1.6       # m/s^2, ...and still gave this much there: 1.66 of 2.19, 1.74 of 2.24. More than this is enough for our stops
 GRIP_FRAMES = 20, 6
@@ -930,6 +938,8 @@ class PlannerApproach:
     self.map: tuple[tuple[Line, ...], tuple[Bend, ...], float, float] = NO_MAP
     self.lights = SeenLights()
     self.slippery_for = 0.0           # s that are left of driving as on a slippery road
+    self.gripped = 0.0                # s in a row that the car slows down with PROVEN
+    self.proven_for = 0.0             # s that this still counts as the road's grip
 
   @property
   def enabled(self) -> bool:
@@ -1002,7 +1012,12 @@ class PlannerApproach:
       state = sm['whiskersCarState']
       if str(state.wipers) in ("intermittent", "low", "high") and state.outsideTempValid and state.outsideTemp <= SLIPPERY_COLD:
         self.slippery_for = SLIPPERY_FOR
-    gentle = driving_mode.STOPPING[0].firm if self.slippery_for > 0.0 else math.inf
+      freezing = state.outsideTempValid and state.outsideTemp <= FREEZING
+    else:
+      freezing = False
+    self.gripped = self.gripped + self.dt if v > GRIP_ABOVE and PROVEN[0] <= -CS.aEgo <= PROVEN[1] else 0.0
+    self.proven_for = PROVEN_FOR if self.gripped >= PROVEN_TIME else max(self.proven_for - self.dt, 0.0)
+    gentle = driving_mode.STOPPING[0].firm if self.slippery_for > 0.0 else UNPROVEN if freezing and self.proven_for <= 0.0 else math.inf
     return World(
       v=v, a_model=model.action.desiredAcceleration, v_set=v_set, x=x, speeds=speeds, yaw_rates=yaw_rates, roll=sm['vehicleParameters'].roll,
       leads=tuple((lead.dRel, lead.vLead) for lead in (radar.leadOne, radar.leadTwo) if lead.present),

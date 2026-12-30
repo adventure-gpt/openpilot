@@ -1245,6 +1245,33 @@ class TestPlanner(OpenpilotTestCase):  # with settings of its own: tests that ru
       sm.update([x.as_reader() for x in (m, CS, state)])
       assert (planner._look(sm, 20.0, 1.45).firm == driving_mode.STOPPING[0].firm) == slippery, (wipers, degrees)
 
+  def test_freezing_and_nothing_known_about_the_road(self):
+    """Snow that lies there with the wipers off. As before until the car has braked as hard as that, then as on any road"""
+    def firm(planner, sm, degrees: float, slowing: float = 0.0, seconds: float = DT_MDL, v: float = 10.0) -> float:
+      for _ in range(round(seconds / DT_MDL)):
+        m, CS, state = messaging.new_message('modelV2'), messaging.new_message('carState'), messaging.new_message('whiskersCarState')
+        CS.carState.vEgo, CS.carState.aEgo = v, -slowing
+        state.whiskersCarState.wipers, state.whiskersCarState.outsideTempValid, state.whiskersCarState.outsideTemp = "off", True, degrees
+        sm.update([x.as_reader() for x in (m, CS, state)])
+        world = planner._look(sm, 20.0, 1.45)
+      return world.firm
+    planner, sm = PlannerApproach(sonata(), DT_MDL), Recording()
+    usual = firm(planner, sm, 5.0)
+    assert usual > approach.UNPROVEN
+    assert firm(planner, sm, -0.6) == approach.UNPROVEN
+    assert firm(planner, sm, -0.6, slowing=1.0, seconds=3.0) == approach.UNPROVEN, "too little to show anything"
+    assert firm(planner, sm, -0.6, slowing=6.0, seconds=3.0) == approach.UNPROVEN, "wheels that lock"
+    assert firm(planner, sm, -0.6, slowing=1.7, seconds=0.3) == approach.UNPROVEN
+    assert firm(planner, sm, -0.6) == approach.UNPROVEN
+    assert firm(planner, sm, -0.6, slowing=1.7, seconds=0.7) == usual
+    assert firm(planner, sm, -0.6, seconds=60.0) == usual
+    assert firm(planner, sm, -0.6, seconds=approach.PROVEN_FOR) == approach.UNPROVEN, "that was a while ago"
+
+  def test_the_first_stop_on_unknown_snow(self):
+    """With 1.3 m/s^2 of grip, less than snow that has been driven on gives"""
+    for start in (11.2, 13.4, 17.9):
+      assert TestReview().to_the_sign(start, grip=1.3, firm=approach.UNPROVEN, slowest=0.0).x < 180.0, start
+
   def test_easing_off_is_not_undone(self):
     """The planner lowers the model's request for a sharp curve or for the steering's limit. Keep Up Speed leaves it there."""
     self.turn(True)
