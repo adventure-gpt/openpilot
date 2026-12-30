@@ -12,7 +12,8 @@ that setting is the first thing to do with the car, and until it is known, the "
 
 ## Decided on 2026-12-29: switch them on
 
-Bryan left the decision to Claude. **The radar's reports are on since 2026-12-30, 01:36 UTC.** WhiskersPilot records them and doesn't use them yet (step 3). The order:
+Bryan left the decision to Claude. **The radar's reports are on since 2026-12-30, 01:36 UTC, and WhiskersPilot uses them since 03:35 UTC that day**: Bryan wants promising new
+things on for his next drive, and the public drives and simulations below speak for it. So step 5 was taken before step 4. No drive with them yet. The order was:
 
 1. **Done, 2026-12-29:** at a normal start of the car the radar named its exact version, which is on upstream's list, and its setting: 000000010000, the factory
    value. The start went as always, and the radar was silenced after 6.5 s as before.
@@ -97,7 +98,9 @@ speed. So this says how good the reports are and whether the wrong object gets p
   setting **Below 9 mph, Stop Only for Cars the Camera Saw** (`crawl_lead.py`), on by default, leaves none of them. In the simulator the car stops for such a thing
   without it (`sim_drive.py clutter_crawl`).
 - A stricter comparison of the radar with the camera above 9 mph was tried and left out: it changed little and made the car ahead jump between the two more often.
-- **Trust a Car Two Sensors See** on top: no more false braking, and fewer jumps.
+- **Trust a Car Two Sensors See** on top: no more false braking, and fewer jumps between the two (35 instead of 46).
+- **Standing cars:** in 5 of 6 approaches the reports had the standing or stopping car first, 62 to 164 m away (104 m in the middle). The car's own cruise radar had it at 46 m.
+- **Things that stand straight ahead without being a car** are reported 10% of the time above 27 mph, up to 172 m away: bridges, signs. That is why the radar alone never brakes.
 
 ## Are they good enough to use?
 
@@ -243,6 +246,11 @@ model took a typical 0.55 s from 25 to 50% and 1.65 s to 80%, and at 45 mph the 
 - **Stronger Emergency Braking** starts at 50% instead of 80% when a sensor agrees, or when the car's own collision warning is on. Once it brakes
   for something a sensor measures, it goes on for that same thing down to 50%: in the last 2 m a car fills the picture, and the model gets unsure of it.
 
+- **Stands** (2026-12-29). The driving model often takes a standing car far ahead for one that drives: at 65 mph it gave the last car of a queue 45 mph. Upstream then refuses the
+  radar's standing object for about 2 s. But the model's own distance to that car shrinks as fast as for a standing one. When it does for 0.6 s, by more than half of what a
+  standing car's would, at the place of an object that stands straight ahead, the object counts. Not when the model sees the car about as fast as ours (over 80%): then it drives,
+  and the object is a bridge or a sign.
+
 **A sensor alone never brakes.** Radars report bridges, signs and parked cars, 74 an hour (above), and in Bryan's drives a car that was turning off lay in the
 path for two seconds while the model rightly saw nobody.
 
@@ -290,6 +298,22 @@ Every drive ran at 20 Hz without a late frame.
 - The one car that brakes at 6.7 m/s² isn't hit with radar reports, 1.7 m short with the setting and without. With the car's own camera and the setting it is hit at 10.
 - A stopped car seen from far away, a car that stops, and following: never harder than 2.3 m/s² with the setting, and nothing blocked by panda.
 - **The simulated car brakes at 6 m/s² when asked. No log shows that the real one follows more than about 4,** see [BRAKING.md](BRAKING.md). Drawn pictures aren't a road either.
+
+**The end of a queue at 65 mph** (WhiskersSim, 2026-12-29, Stronger Emergency Braking on, the 3X's settings, the radar exact):
+
+| | Impact | Three cars that differ a little |
+|---|---|---|
+| Camera alone | 42 mph | 36, 41, 31 mph |
+| With the radar's reports | 34 mph | 24, 33, 18 mph |
+| and Trust a Car Two Sensors See, before the rule "stands" | 32 mph | |
+| with the rule "stands" | 7 mph | |
+| and the braking of `whiskerspilot-longfix-lead` a08a5b825, and more reserve until the car brakes as hard as asked | | **stops three times**, 1.2 to 1.8 m short |
+
+- With the setting the distance of the car ahead no longer jumps between radar and camera: 1 time instead of 9 in front of a stopped truck, 0 instead of 8 behind a car that brakes hard.
+- On the 93 public minutes above, "stands" changes nothing. With a camera that takes every car for a 30% slower one than ours, it spoke for one frame, about the right car.
+- On Bryan's drives, 4.4 minutes behind a car above 18 mph, the model's distance to a moving car shrank like a standing one's 12 times, 4 s in all. In 10 of them the model saw
+  the car as fast as ours. Hence the 80%.
+- This needs braking at 5.3 m/s². No log shows that the real car follows more than about 4 ([BRAKING.md](BRAKING.md)).
 
 ## How early can the radar see a standing car?
 
