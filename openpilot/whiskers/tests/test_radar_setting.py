@@ -9,7 +9,7 @@ from opendbc.car import structs
 from opendbc.car.can_definitions import CanData
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.hyundai.values import CAR, HyundaiFlags, use_camera_objects
-from opendbc.car.uds import NegativeResponseError
+from opendbc.car.uds import MessageTimeoutError, NegativeResponseError
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.tools.whiskers import radar_points
@@ -123,12 +123,16 @@ class TestIgnore(unittest.TestCase):
 class Uds:
   """The radar for the tool that changes it. keeps: what it has after a write, by what was written"""
 
-  def __init__(self, value: bytes = OFF, firmware: bytes = SONATA, keeps=None, refuses: bool = False):
+  def __init__(self, value: bytes = OFF, firmware: bytes = SONATA, keeps=None, refuses: bool = False, silent: int = 0):
     self.values, self.keeps, self.refuses = {0xF100: firmware, 0x0142: value}, keeps or {}, refuses
+    self.silent, self.busy = silent, 0  # so many requests after a write get no answer
     self.written: list[bytes] = []
 
   def diagnostic_session_control(self, session):
     assert session == 7
+    if self.busy:
+      self.busy -= 1
+      raise MessageTimeoutError("timeout waiting for response")
 
   def read_data_by_identifier(self, i):
     return self.values[i]
@@ -139,6 +143,7 @@ class Uds:
     if self.refuses:
       raise NegativeResponseError("no", 0x2E, 0x33)
     self.values[i] = self.keeps.get(value, value)
+    self.busy = self.silent
 
 
 def saved(value: bytes = OFF, firmware: bytes = SONATA) -> dict[str, str]:
@@ -146,6 +151,29 @@ def saved(value: bytes = OFF, firmware: bytes = SONATA) -> dict[str, str]:
 
 
 class TestChange(OpenpilotTestCase):
+  def setUp(self):
+    super().setUp()
+    self.enterContext(mock.patch.object(radar_points, "READ_BACK_PAUSE", 0))
+
+  def test_it_is_silent_while_it_stores_the_value(self):
+    """As in the car on 2026-12-30: the write was taken, the first question after it got no answer, and the change was undone for nothing"""
+    uds = Uds(silent=5)
+    self.assertIn("done", change(uds, "on", saved()))
+    self.assertEqual((uds.written, uds.values[0x0142]), ([ON], ON))
+    self.assertIn("done", change(uds, "restore", saved()))
+    self.assertEqual(uds.values[0x0142], OFF)
+
+    uds = Uds()
+    uds.busy = 1  # before the write, as with the ignition off: nothing is changed
+    with self.assertRaisesRegex(Refused, "doesn't answer"):
+      change(uds, "on", saved())
+    self.assertEqual(uds.written, [])
+
+    uds = Uds(silent=1000)  # for good: nobody knows what it has, so the change is undone and it says so
+    with self.assertRaisesRegex(SystemExit, "PROBLEM.*unknown"):
+      change(uds, "on", saved())
+    self.assertEqual(uds.written, [ON, OFF])
+
   def test_on_and_back(self):
     uds = Uds()
     self.assertIn("done", change(uds, "on", saved()))
@@ -180,6 +208,12 @@ class TestChange(OpenpilotTestCase):
   def test_only_while_it_stands(self):
     wheels, stopped, engine = (0x386, bytes(8), 0), (0x316, bytes(8), 0), (0x316, bytes([0, 0, 0x20, 0x0B, 0, 0, 0, 0]), 0)
     standing([wheels, stopped])
+    # the 2020 Sonata: 0 with the engine off, 914 rpm at idle, as recorded in the car
+    standing([wheels, (0x366, bytes(8), 0)])
+    with self.assertRaisesRegex(Refused, "engine runs"):
+      standing([wheels, (0x366, bytes.fromhex("0e480e0e0c0001"), 0)])
+    with self.assertRaisesRegex(Refused, "engine runs"):  # either of them is enough
+      standing([wheels, stopped, (0x366, bytes.fromhex("0e480e0e0c0001"), 0)])
     # the wheels' top bits are a counter and a checksum
     standing([(0x386, bytes([0, 0x40, 0, 0x80, 0, 0xC0, 0, 0x40]), 0), stopped])
     for messages in ([], [wheels], [stopped], [wheels, engine], [(0x386, bytes([0, 0, 40, 0, 0, 0, 0, 0]), 0), stopped]):

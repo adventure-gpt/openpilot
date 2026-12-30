@@ -12,13 +12,19 @@ that setting is the first thing to do with the car, and until it is known, the "
 
 ## Decided on 2026-12-29: switch them on
 
-Bryan left the decision to Claude. **The radar's reports get switched on, in this order.** Nothing in the radar has been changed yet: it has no power while the car
-is off.
+Bryan left the decision to Claude. **The radar's reports are on since 2026-12-30, 01:36 UTC.** WhiskersPilot records them and doesn't use them yet (step 3). The order:
 
 1. **Done, 2026-12-29:** at a normal start of the car the radar named its exact version, which is on upstream's list, and its setting: 000000010000, the factory
    value. The start went as always, and the radar was silenced after 6.5 s as before.
-2. Next: a WhiskersPilot with the setting of step 3 goes on the 3X. Then the radar's setting is written: parked, ignition on, engine off, over SSH.
+2. **Done, 2026-12-30:** 403163439, which has the setting of step 3, went on the 3X. Then the radar's setting was written: parked, ignition on, engine off, over
+   SSH. The first attempt was undone by the tool: the radar takes the write and is silent while it stores it, and the tool asked only once. The second stayed:
+   000000010000 -> 000000010001. After switching the car off and starting it normally: 32 objects 20 times a second from the first 0.1 s, the radar's emergency
+   braking on (2) with fault 0 in 397 of 398 messages until WhiskersPilot silenced it after 8 s (the first message is its start), the brakes' cruise ready in
+   3,065 of 3,065. Of the radar's 52 values 46 are the same. Besides the setting, five differ (0x0109, 0x0171, 0x0173, 0x0175, 0x0190); they look like measurements, which
+   isn't confirmed.
 3. **Ignore the Radar's Object Reports** is on from then on. The reports are recorded, and WhiskersPilot drives as before.
+   **Don't go back to a version before 403163439 (b6da0c259 is the one before it), and don't install a branch without this setting:** it would follow and brake on
+   the reports. A factory reset turns the setting off too: turn it on again before driving with WhiskersPilot's gas and brake, or `restore` the radar.
 4. A drive in the mode Factory AEB has to say **AEB ON**, no fault, objects reported. If not, the old value goes back.
 5. The recorded reports are compared with the camera. Only then is the setting of step 3 turned off.
 
@@ -55,10 +61,15 @@ The steps are in [DAY-ZERO.md](DAY-ZERO.md#read-the-radar-first).
 
 `openpilot/tools/whiskers/radar_points.py on --change-my-radar`, on the 3X, parked, ignition on, engine off. It writes only if `radar_read.py` has saved the
 original values, the radar is on upstream's list, and the setting has the factory value. Then it reads the setting back, and undoes it if it isn't right.
-`restore` puts the saved value back. Tested against a simulated radar only.
+`restore` puts the saved value back. Done in the car on 2026-12-30; `restore` by itself is tested against a simulated radar only, but the
+first attempt wrote the old value back in the same way.
+
+**Stop WhiskersPilot before the ignition comes on, not after.** Once it has silenced the radar it sends the radar's messages itself. When it is stopped then, or
+the 3X restarts, they are missing, and the brakes report a cruise fault (`ACCEnable` 3) that stayed when the engine was started: "Cruise Fault: Restart the car to
+engage". Seen on 2026-12-30.
 
 `on` also turns on Settings, Whiskers, Driving, **Ignore the Radar's Object Reports** (`WhiskersIgnoreRadarPoints`), before it writes. Without it, WhiskersPilot
-follows and brakes on the reports from the next start. The version on the 3X of 2026-12-29 (70238cbd3) doesn't have this setting yet: install the next one first.
+follows and brakes on the reports from the next start. Versions before 403163439 don't have this setting.
 
 Upstream's script `tools/scripts/car/hyundai_enable_radar_points.py` does it. It knows 11 radars, two of them Sonata 99110-L0000. Three
 things about it, checked in the code and against a simulated radar in `test_radar_points.py`:
