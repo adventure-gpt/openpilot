@@ -104,6 +104,7 @@ CLEAR_LOOKS = 7                  # that many looks at the place without a sign c
 CLEAR_SPEED = 1.5                # m/s
 RED_SECONDS = 0.6                # of red before it counts, or of yellow
 WAS_GREEN = 6.0                  # s: a yellow that was green this long ago or less is about to be red. One that never was may flash all night
+BLIND = 1.5                      # s without a look, after which nobody knows a light's color any more. signsd pauses when the driving model needs the time
 STILL_RED = 2.0                  # s that a red light stays one while its color can't be made out: a wiper, spray, a car in front
 CAMERA_ERROR, MAP_ERROR = (2.0, 0.08), 15.0  # m, and for the camera a share of the distance: how much either counts for a sign's place
 KEEP_BEHIND = 6.0                # m that a passed stop is still told, for the log
@@ -498,6 +499,7 @@ class Stops:
     self.known: dict[int, int] = {}  # a track's or line's stop, so that one place keeps its number...
     self.taken: set[int] = set()     # ...and no two have the same one
     self.passed = -math.inf          # the last sign that the car has gone past
+    self.looked = -math.inf          # s
     self.red: dict[int, tuple[float, Stop]] = {}  # by number, the lights that the car was told to stop for, and when last
 
   # *** what comes in ***
@@ -526,6 +528,7 @@ class Stops:
   def look(self, seen: Sequence[Seen], at: float, time: float, speed: float, blocked: float = math.inf, pose: Pose | None = None,
            path: Path | None = None) -> None:
     """One picture. blocked: m to a car ahead that may hide what is behind it. Without a pose the car has always gone straight"""
+    self.looked = time
     left, pose, path = list(seen), pose if pose is not None else Pose(at), path if path is not None else Path()
     for track in sorted(self.tracks, key=lambda t: -t.evidence):
       expected = track.expects(pose, self.eye)
@@ -572,6 +575,8 @@ class Stops:
 
   def update(self, at: float, time: float) -> list[Stop]:
     """Every place where the car may have to stand, nearest first"""
+    if time - self.looked > BLIND:  # a sign that was clearly seen stays where it is, but a red light would stay red forever
+      self.tracks = [t for t in self.tracks if t.kind == "stopSign" and t.strong]
     used: set[int] = set()
     self.taken = set()
     signs = [n.sign for n in self.lines if n.sign is not None] + \

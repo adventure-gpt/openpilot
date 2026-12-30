@@ -76,8 +76,11 @@ from above (`stop_line.py`, no network) moves a known stop nearer, or up to 10 m
   driven, so this says when it would brake and not how the stop goes on.
 - Known to come late: a sign behind leaves in a bend (drive 0e, 16:11), believed 16 m before it. Its first look, half covered, is taken for another sign.
 - A sign that isn't on the map counts only once it is 18 pixels high, 110 m away, so that this can be told.
-- The driving model goes first. If it loses pictures or takes more than 42 of its 50 ms, or a look takes more than 160 ms, the network looks
-  half as often, then not at all for that drive. Then the screen says "Camera Stopped Looking for Signs", once.
+- The driving model goes first. If it loses pictures or takes more than 42 of its 50 ms for 3 s, or a look takes more than 160 ms, the camera part pauses for a
+  minute and tries again, four times at most. In the middle of a stop for something that it sees it waits 8 s longer with that. While it pauses, a light seen
+  before counts for 3.5 s, a sign stays where it was, and the map's stops go on. The screen says "Camera Stopped Looking for Signs", once in a drive, also
+  when it fails or no picture comes. Looking half as often instead was worse: over 186 recorded minutes it braked for three wrong red lights, two of them the
+  red hand for pedestrians, and late for real signs.
 
 ## How it was checked
 

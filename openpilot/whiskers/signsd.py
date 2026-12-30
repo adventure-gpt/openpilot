@@ -6,8 +6,8 @@ This process only moves things around, four times a second: picture in, message 
 
 The graphics unit belongs to the driving model, which leaves some 19 of 50 ms free. So the network is in pieces, and one of them is run right after the
 driving model is done with a picture: a look takes four pictures, and what it finds is known 0.15 s after the picture. Pace watches what that costs: if the
-driving model loses pictures or gets slow, or a look takes too long, it looks half as often, then not at all for the rest of the drive. Without the
-network, whether it wasn't built or has paused, the map's stops are still sent.
+driving model loses pictures or gets slow, or a look takes too long, it pauses for a minute, and after a few pauses for the rest of the drive. Without the
+network, whether it wasn't built or has paused, the map's stops are still sent, and sign_camera_off.py tells the driver.
 """
 from __future__ import annotations
 
@@ -33,8 +33,11 @@ EVERY = 5                # pictures of the camera, 20 a second
 LOOK_MOST = 0.160        # s for all pieces of a look
 MODEL_MOST = 0.042       # s for the driving model, of the 0.050 between two pictures
 DROPS = 4.0              # percent of the driving model's pictures lost, modelV2.frameDropPerc
-TROUBLE = 3.0            # s of either before looking less often
-HOLD_OFF = 60.0          # s after which it may look as often as before again, once
+TROUBLE = 3.0            # s of either before it pauses...
+PUT_OFF = 8.0            # ...so much later while the car stops for something that the camera sees
+PAUSE = 60.0             # s until it tries again...
+MOST_PAUSES = 4          # ...but after so many pauses not in this drive
+NO_PICTURE = 10.0        # s without a picture from the camera, or without a look being done, until that is said
 MAP_STALE = 3.0          # s
 TOO_OLD = 0.5            # s, a picture whose pieces took that long says nothing about now
 LINE_NEAR = 30.0         # m to a stop from where on a painted line is looked for
@@ -42,35 +45,32 @@ SERVICES = ['modelV2', 'carState', 'whiskersMapInfo', 'extrinsicsCalibration', '
 
 
 class Pace:
-  """How often to look, so that the driving model never waits."""
+  """Whether to look at all, so that the driving model never waits. Looking half as often is no way out: over 186 recorded minutes that braked for three
+  wrong red lights, two of them a crossing's red hand, and late for real signs."""
   def __init__(self):
-    self.every = EVERY
     self.trouble = 0.0
-    self.since_trouble = 0.0
-    self.times_slowed = 0
+    self.pauses = 0
+    self.until = 0.0
     self.stopped = ""
 
-  def update(self, dt: float, look: float, model_seconds: float, drops: float) -> None:
-    """Once for each look. dt: s since the last one, look: s for all of its pieces, model_seconds: s that the driving model takes"""
-    if self.stopped:
-      return
+  def update(self, now: float, dt: float, look: float, model_seconds: float, drops: float, stopping: bool = False) -> None:
+    """Once for each look. dt: s since the last one, look: s for all of its pieces, model_seconds: s that the driving model takes,
+    stopping: the car is on its way to a sign or light that the camera sees, and would let go of the brakes without it"""
     dt = min(dt, 2.0)
     too_long = look > LOOK_MOST or model_seconds > MODEL_MOST
-    if too_long or drops > DROPS:
-      self.trouble += dt
-      self.since_trouble = 0.0
-    else:
-      self.trouble = max(self.trouble - dt, 0.0)
-      self.since_trouble += dt
-    if self.trouble > TROUBLE:
+    self.trouble = self.trouble + dt if too_long or drops > DROPS else max(self.trouble - dt, 0.0)
+    if self.trouble > (TROUBLE + PUT_OFF if stopping else TROUBLE):
       self.trouble = 0.0
-      self.times_slowed += 1
-      if self.every > EVERY or self.times_slowed > 2:
-        self.stopped = "a look took too long" if too_long else "the driving model lost pictures"
-      else:
-        self.every = 2 * EVERY
-    elif self.every > EVERY and self.since_trouble > HOLD_OFF:
-      self.every, self.since_trouble = EVERY, 0.0
+      self.pauses += 1
+      self.until = now + PAUSE if self.pauses < MOST_PAUSES else math.inf
+      self.stopped = "a look took too long" if too_long else "the driving model lost pictures"
+
+  def again(self, now: float) -> bool:
+    """Whether a pause is over"""
+    if not self.stopped or now < self.until:
+      return False
+    self.stopped = ""
+    return True
 
 
 class Network:
@@ -252,6 +252,8 @@ def main():
   frame, when, looked_at, sent_at = 0, 0.0, 0.0, 0.0
   took: list[float] = []  # s for each piece of the last look
   taking: list[float] = []  # and of the one at hand
+  stops: list[Stop] = []
+  waiting = time.monotonic()  # for the first look or the next one, since then
   picture = np.zeros((0, 0), np.uint8)  # its brightness: the camera's own buffer is in use again when the network is done
 
   while True:
@@ -262,24 +264,27 @@ def main():
     if not sm.updated['modelV2']:
       continue
 
+    if pace.again(now):
+      cloudlog.warning("signsd: looking again")
+      why, looked_at, waiting = "", 0.0, now
     if not why:
       try:
         if client is None:
           client = VisionIpcClient("camerad", VisionStreamType.VISION_STREAM_NARROW_ROAD, True)
-        if not client.is_connected() and not client.connect(False):
-          continue
-        if network is None:
+        there = client.is_connected() or client.connect(False)
+        if there and network is None:
           assert client.width and client.height
           focal = 2648.0 if client.width == 1928 else 1522.0 * 3 / 4
           signs.stops.eye, matrix = Eye.of_camera(client.width, client.height, focal)
           network = Network(client.width, client.height)
+          waiting = time.monotonic()
           cloudlog.warning("signsd: looking for signs and lights")
         # one piece after each of the driving model's pictures, so that it never waits for more than that
         buf, output, start = None, None, time.monotonic()
-        if network.busy:
+        if network is not None and network.busy:
           output = network.step()
           taking.append(time.monotonic() - start)
-        elif sm['modelV2'].frameId % pace.every == 0 and (buf := client.recv(20)) is not None:
+        elif network is not None and there and sm['modelV2'].frameId % EVERY == 0 and (buf := client.recv(20)) is not None:
           start = time.monotonic()
           network.start(buf.data, matrix)
           output = network.step()
@@ -295,10 +300,11 @@ def main():
           if now - when < TOO_OLD:
             signs.look(sm, seen, when)
           if looked_at > 0.0:  # the first one is slow, everything is loaded then
-            pace.update(now - looked_at, sum(took), sm['modelV2'].modelExecutionTime, sm['modelV2'].frameDropPerc)
-          looked_at = now
+            stopping = any(s.camera and s.action == "stop" and s.place > signs.odometer for s in stops)
+            pace.update(now, now - looked_at, sum(took), sm['modelV2'].modelExecutionTime, sm['modelV2'].frameDropPerc, stopping)
+          looked_at = waiting = now
           if pace.stopped:
-            why = pace.stopped
+            why, seen = pace.stopped, []
             cloudlog.error(f"signsd: no longer looking, {why}, pieces of {[round(t * 1e3) for t in took]} ms")
       except Exception:
         cloudlog.exception("signsd: the camera part failed, and is off for this drive")
@@ -306,7 +312,9 @@ def main():
 
     if now - sent_at > 0.24 or looked_at == now:
       sent_at = now
-      pm.send('whiskersRoadSigns', message(signs, signs.decide(sm, now), seen, frame, not why and network is not None, took, why))
+      stops = signs.decide(sm, now)
+      blind = why or ("no picture from the camera" if now - waiting > NO_PICTURE else "")
+      pm.send('whiskersRoadSigns', message(signs, stops, seen, frame, not blind and network is not None, took, blind))
 
 
 if __name__ == "__main__":

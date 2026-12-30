@@ -2,15 +2,18 @@
 real camera's geometry, with the kinds of things that fooled a big detector on real drives."""
 import itertools
 import math
+import time
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 
 from openpilot.cereal import messaging
+from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.whiskers import notices, road_signs as rs, signsd, stop_line
-from openpilot.whiskers.road_signs import Eye, MapStop, Path, Pose, Seen, Stops
+from openpilot.whiskers.road_signs import Eye, MapStop, Path, Pose, Seen, Stop, Stops
 from openpilot.whiskers.sign_camera_off import SWITCHED_OFF, SignCameraOff
 
 RED, GREEN, OFF = (0.95, 0.02, 0.01, 0.02), (0.01, 0.01, 0.95, 0.03), (0.02, 0.02, 0.02, 0.94)
@@ -449,28 +452,172 @@ class TestPath(unittest.TestCase):
 
 
 class TestPace(unittest.TestCase):
-  def looks(self, pace: signsd.Pace, seconds: float, look: float, model=0.031, drops=0.0) -> signsd.Pace:
+  def setUp(self):
+    self.pace, self.now = signsd.Pace(), 100.0
+
+  def looks(self, seconds: float, look: float = 0.068, model=0.031, drops=0.0, stopping=False) -> str:
+    """Why it paused, if it did"""
     for _ in range(round(seconds / 0.25)):
-      pace.update(0.25, look, model, drops)
-    return pace
+      self.now += 0.25
+      self.pace.update(self.now, 0.25, look, model, drops, stopping)
+      if self.pace.stopped:
+        break
+    return self.pace.stopped
+
+  def test_as_measured(self):
+    assert not self.looks(60.0, 0.068, model=0.0342), "on the desk: the driving model hardly waits for a piece"
+    assert not self.looks(600.0, sum((0.057, 0.013, 0.020, 0.019)), model=0.0365), "in the car, where it was off after 15 s"
 
   def test_the_driving_model_goes_first(self):
-    pace = self.looks(signsd.Pace(), 60.0, 0.068, model=0.0342)
-    assert pace.every == signsd.EVERY and not pace.stopped, "as measured on the desk: the driving model hardly waits for a piece"
-    pace = self.looks(signsd.Pace(), 600.0, sum((0.057, 0.013, 0.020, 0.019)), model=0.0365)
-    assert pace.every == signsd.EVERY and not pace.stopped, "as measured in the car, where it was off after 15 s"
-    pace = self.looks(signsd.Pace(), 4.0, 0.200)
-    assert pace.every == 2 * signsd.EVERY and not pace.stopped, "a look isn't done when the next one begins"
-    assert self.looks(pace, 4.0, 0.200).stopped == "a look took too long"
-    assert self.looks(signsd.Pace(), 8.0, 0.068, model=0.043).stopped, "a slower driving model leaves less"
-    assert self.looks(signsd.Pace(), 8.0, 0.068, drops=10.0).stopped == "the driving model lost pictures"
+    for how, why in (({"look": 0.2}, "a look took too long"), ({"model": 0.043}, "a look took too long"), ({"drops": 10.0}, "the driving model lost pictures")):
+      with self.subTest(how):
+        self.setUp()
+        began = self.now
+        assert self.looks(60.0, **how) == why and self.now - began < 4.0
 
   def test_one_slow_look_is_nothing(self):
-    pace = signsd.Pace()
     for _ in range(200):
-      self.looks(pace, 0.5, 0.400)
-      self.looks(pace, 5.0, 0.068)
-    assert pace.every == signsd.EVERY and not pace.stopped
+      assert not self.looks(0.5, 0.400) and not self.looks(5.0)
+
+  def test_it_tries_again(self):
+    for pause in range(1, signsd.MOST_PAUSES + 1):
+      assert self.looks(10.0, 0.2)
+      assert not self.pace.again(self.now + signsd.PAUSE - 1)
+      self.now += signsd.PAUSE + 1
+      assert self.pace.again(self.now) == (pause < signsd.MOST_PAUSES), "but not all day"
+      assert not self.pace.again(self.now), "once"
+
+  def test_not_in_the_middle_of_a_stop(self):
+    assert not self.looks(signsd.TROUBLE + signsd.PUT_OFF - 1, 0.2, stopping=True)
+    assert self.looks(2.0, 0.2, stopping=True), "but not forever"
+
+
+class TestBlind(unittest.TestCase):
+  """Looking stops while something is in sight"""
+  def stop_looking(self, thing: Thing, mapped=()) -> tuple[Road, list[tuple[float, list[Stop]]]]:
+    road = Road([thing], mapped).drive(140)
+    self.assertIn("stop", {s.action for s in road.told[-1][1]})
+    after = [(t, road.stops.update(road.at + 5.0 * t, road.time + t)) for t in np.arange(0.25, 8.0, 0.25)]
+    return road, after
+
+  def test_a_red_light_does_not_stay_red(self):
+    _, after = self.stop_looking(Thing("signal", 200.0, side=0.5, up=5.5, height=1.0, lamps=RED))
+    for t, stops in after:
+      actions = {s.action for s in stops if s.kind == "signal"}
+      if t < rs.BLIND:
+        self.assertIn("stop", actions, t)
+      if t > rs.BLIND + rs.STILL_RED + 0.3:
+        self.assertNotIn("stop", actions, t)
+
+  def test_a_sign_stays(self):
+    _, after = self.stop_looking(Thing("stopSign", 200.0))
+    self.assertTrue(all("stop" in {s.action for s in stops} for _, stops in after))
+
+  def test_the_map_stays(self):
+    stops = Stops(Eye())
+    stops.map([MapStop(80.0, "stopSign", True)], 0.0)
+    self.assertEqual([(s.action, s.why) for s in stops.update(0.0, 100.0)], [("stop", "map")])
+
+
+class FakeNetwork:
+  """Finds nothing. seconds: how long a piece takes"""
+  seconds = 0.001
+
+  def __init__(self, width, height):
+    self.left = 0
+
+  @property
+  def busy(self):
+    return self.left > 0
+
+  def start(self, data, matrix):
+    self.left = rs.PARTS
+
+  def step(self):
+    time.sleep(self.seconds)
+    self.left -= 1
+    return None if self.busy else np.zeros(1)
+
+
+class FakeCamera:
+  width, height = 1928, 1208
+  there, frames = True, True
+  frame_id = 1
+
+  def __init__(self, *_):
+    self.timestamp_sof = 0
+
+  def is_connected(self):
+    return self.there
+
+  def connect(self, wait):
+    return self.there
+
+  def recv(self, ms):
+    self.timestamp_sof = time.monotonic() * 1e9
+    return SimpleNamespace(data=np.zeros(1928 * 1208 * 3 // 2, np.uint8), stride=1928, height=1208, width=1928) if self.frames else None
+
+
+class Enough(BaseException):
+  """Ends signsd's endless loop"""
+
+
+class TestProcess(OpenpilotTestCase):
+  """signsd's own loop, with a made-up camera and network. Its parts were all tested when it turned itself off in the car and nobody was told"""
+  def run_it(self, pictures: int, setting=True, each=None, **limits) -> list:
+    """What it said to each of the driving model's pictures: (looking, why)"""
+    Params().put_bool("WhiskersSignCamera", setting, block=True)
+    said, frame = [], itertools.count()
+
+    class Model(messaging.SubMaster):
+      def update(self, timeout=0):
+        n = next(frame)
+        if n >= pictures:
+          raise Enough
+        if each is not None:
+          each(n)
+        msg = messaging.new_message('modelV2')
+        msg.modelV2.frameId, msg.modelV2.modelExecutionTime = n, 0.034
+        self.update_msgs(time.monotonic(), [msg.as_reader()])
+
+    class Mail:
+      def __init__(self, _):
+        pass
+
+      def send(self, _, msg):
+        said.append((msg.whiskersRoadSigns.looking, msg.whiskersRoadSigns.why))
+
+    with mock.patch.object(messaging, "SubMaster", Model), mock.patch.object(messaging, "PubMaster", Mail), \
+         mock.patch("msgq.visionipc.VisionIpcClient", FakeCamera), \
+         mock.patch.object(signsd, "config_realtime_process"), mock.patch.object(signsd, "read", lambda output: []), \
+         mock.patch.multiple(signsd, Network=FakeNetwork, **limits), self.assertRaises(Enough):
+      signsd.main()
+    return said
+
+  def test_it_looks(self):
+    said = self.run_it(200)
+    self.assertGreater(len(said), 30)
+    self.assertEqual(set(said), {(True, "")})
+
+  def test_switched_off(self):
+    said = self.run_it(200, setting=False, each=lambda n: time.sleep(0.002))
+    self.assertEqual(set(said), {(False, SWITCHED_OFF)})
+
+  def test_it_pauses_and_looks_again(self):
+    slow = lambda n: setattr(FakeNetwork, "seconds", 0.02 if n < 60 else 0.001)  # noqa: E731
+    self.addCleanup(setattr, FakeNetwork, "seconds", 0.001)
+    said = [s for s, _ in itertools.groupby(self.run_it(700, each=lambda n: (slow(n), time.sleep(0.002)), LOOK_MOST=0.05, TROUBLE=0.3, PAUSE=0.5))]
+    self.assertEqual(said, [(True, ""), (False, "a look took too long"), (True, "")])
+
+  def test_no_camera(self):
+    for name in ("there", "frames"):
+      with self.subTest(name), mock.patch.object(FakeCamera, name, False):
+        said = self.run_it(300, each=lambda n: time.sleep(0.003), NO_PICTURE=0.3)
+        self.assertEqual(said[-1], (False, "no picture from the camera"))
+
+  def test_it_fails(self):
+    with mock.patch.object(FakeNetwork, "step", side_effect=RuntimeError("no memory")):
+      self.assertEqual(self.run_it(200, each=lambda n: time.sleep(0.002))[-1], (False, "it failed"))
 
 
 class TestSignCameraOff(OpenpilotTestCase):
@@ -506,6 +653,9 @@ class TestSignCameraOff(OpenpilotTestCase):
     for name, how in (("not started yet", {"alive": False}), ("it still loads", {"why": ""}), ("switched off", {"why": SWITCHED_OFF}),
                       ("it looks", {"looking": True, "why": ""})):
       assert self.drive(30, **how) == 0, name
+
+  def test_signsd_never_came(self):
+    assert self.drive(59, alive=False) == 0 and abs(self.drive(30, alive=False) - 6) < 0.1
 
   def test_signsd_is_gone(self):
     self.drive(30, looking=True, why="")
