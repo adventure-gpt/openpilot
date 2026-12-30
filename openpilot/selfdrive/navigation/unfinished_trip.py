@@ -31,6 +31,7 @@ class UnfinishedTrip:
     self.params, self.clock = params, clock
     self.noted: dict | None = None  # the destination in the note
     self.updates = self.without = 0
+    self.back = False  # the trip was put back, and there was no position since
 
   def go_on(self, wanted: bool) -> bool:
     """Once, when navd starts: puts the destination of the trip back."""
@@ -41,6 +42,7 @@ class UnfinishedTrip:
       place, away = dict(trip["place"]), self.clock() - float(trip["time"])
       if wanted and 0 <= away <= STOP and np.isfinite([float(place["latitude"]), float(place["longitude"])]).all():
         self.params.put("NavDestination", place, block=True)
+        self.back = True
         return True
     except (KeyError, TypeError, ValueError):
       pass
@@ -58,12 +60,22 @@ class UnfinishedTrip:
       return
     self.without = 0
     self.updates += 1
+    if self.back and position is not None:
+      self.back = False
+      if self.near(position, destination):  # it was reached without a position, and the route would lead back to where the car stood
+        self.params.remove("NavDestination")
+        forget(self.params)
+        return
     # a way that was chosen goes through places that may lie behind the car by now
     place = {k: v for k, v in destination.items() if k != "via"}
     if place == self.noted and self.updates % NOTE_EVERY:
       return
     self.noted = place
-    if arrived or (position is not None and np.linalg.norm(local_meters(position, (place["longitude"], place["latitude"]))) < THERE):
+    if arrived or (position is not None and self.near(position, place)):
       forget(self.params)
     else:
       self.params.put(PARAM, {"place": place, "time": self.clock()})
+
+  @staticmethod
+  def near(position: tuple[float, float], place: dict) -> bool:
+    return bool(np.linalg.norm(local_meters(position, (place["longitude"], place["latitude"]))) < THERE)

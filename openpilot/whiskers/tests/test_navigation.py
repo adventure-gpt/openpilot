@@ -470,6 +470,30 @@ class TestUnfinishedTrip(OpenpilotTestCase):
     self.go(self.FAR, "Far")
     assert self.switch_off() == "", "on the last step of the route"
 
+  def test_a_drive_without_gps(self):
+    """2026-12-30: 45 minutes with a destination and not one position"""
+    for place, name, after in ((self.FAR, "Far", "Far"), (self.STORE, "Store", "")):
+      self.engine.last_position = None
+      self.go(place, name)
+      self.drive(60)
+      self.params.clear_all(ParamKeyFlag.CLEAR_ON_OFFROAD_TRANSITION)
+      self.now += 1200
+      self.start()
+      self.engine.last_position = None
+      self.drive(5)
+      assert destinations.label(self.params.get("NavDestination")) == name, "nobody knows yet where the car is"
+      self.engine.last_position = self.HERE
+      self.drive(5)
+      assert destinations.label(self.params.get("NavDestination")) == after and (self.params.get(unfinished_trip.PARAM) is None) == (not after)
+      destinations.clear_destination(self.params)
+
+  def test_the_same_place_chosen_again_nearby_stays(self):
+    self.go(self.FAR, "Far")
+    assert self.switch_off() == "Far"
+    self.drive()
+    self.go(self.STORE, "Store")
+    assert destinations.label(self.params.get("NavDestination")) == "Store", "only a trip that was put back is taken away"
+
   def test_the_driver_ended_it(self):
     self.go(self.FAR, "Far")
     destinations.clear_destination(self.params)
