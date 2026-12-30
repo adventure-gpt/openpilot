@@ -52,6 +52,13 @@ JOG = 60.0              # meters around where the ramp begins or ends, and the l
 JOG_EVEN = 0.35         # as straight afterwards as before, but for this share
 JOG_BEND = 30.0         # degrees: a lone corner is no curve up to this...
 JOG_ALONE = 45.0        # ...and without much of the same bend within these meters
+# Where a two-way road parts into two halves, or they come together again, the map goes from the middle of the road over to the middle of the half, such
+# as 14 degrees one way and 18 back within 14 m. On a state road that would have had the car brake from 50 to 23 mph
+SPLIT_BEND = 45.0       # degrees each way at most: a US highway has 38 and 38 back within 12 m...
+SPLIT_SHIFT = 8.0       # ...and meters over to the side, more is a bend of the road
+NEAR_ROUNDABOUT = 100.0 # meters: the halves before a roundabout do bend
+
+LIMIT_STRETCH = 100.0   # meters: another limit for less than this, and then the old one again, is a bridge that was forgotten when the limit was changed
 
 
 def turn_between(first: float, second: float) -> float:
@@ -269,12 +276,30 @@ def merge(found: list[Stop]) -> list[Stop]:
   return sorted(left, key=lambda s: s.distance)[:MAX_STOPS]
 
 
-def speed_limits(pieces: list[Piece], here: float = 0.0, horizon: float = HORIZON) -> tuple[float, float, float]:
-  """(the limit here, the next different one, its distance) in m/s and meters, 0 where the map says nothing."""
+def without_forgotten(ahead: list[Piece], shown: float) -> list[float]:
+  """The limit on each piece of the way ahead, without short stretches that differ from the same road before and after them"""
+  stretches: list[list] = []  # [limit, pieces]
+  for piece in ahead:
+    limit = piece.edge.speed[0 if piece.direction > 0 else 1]
+    if stretches and abs(stretches[-1][0] - limit) <= 0.1:
+      stretches[-1][1].append(piece)
+    else:
+      stretches.append([limit, [piece]])
+  before = shown
+  for stretch, (after, beyond) in pairwise(stretches):
+    under = stretch[1]
+    if before and abs(after - before) <= 0.1 and under[-1].end - under[0].start <= LIMIT_STRETCH and same_road(under[0].edge, beyond[0].edge):
+      stretch[0] = before
+    before = stretch[0]
+  return [limit for limit, under in stretches for _ in under]
+
+
+def speed_limits(pieces: list[Piece], here: float = 0.0, horizon: float = HORIZON, shown: float = 0.0) -> tuple[float, float, float]:
+  """(the limit here, the next different one, its distance) in m/s and meters, 0 where the map says nothing. shown: the limit a moment ago."""
   ahead = [p for p in pieces if p.end - here > 0.0]
   if not ahead:
     return 0.0, 0.0, 0.0
-  limits = [(p.edge.speed[0 if p.direction > 0 else 1], p.start - here) for p in ahead]
+  limits = [(limit, p.start - here) for limit, p in zip(without_forgotten(ahead, shown), ahead, strict=True)]
   current = limits[0][0] if limits[0][1] <= BEHIND else 0.0
   for limit, distance in limits[1 if current else 0:]:
     if limit and abs(limit - current) > 0.1 and distance <= horizon:
@@ -302,9 +327,17 @@ def ramp_ends(pieces: list[Piece]) -> list[float]:
           all(p.edge.rank >= md.TRUNK and p.edge.one_way for p in (before, after))]
 
 
-def without_jogs(bend: np.ndarray, corner: np.ndarray, ends: Iterable[float]) -> np.ndarray:
+def splits(pieces: list[Piece]) -> list[float]:
+  """Where a two-way road parts into two one-way halves, or they come together again"""
+  round_ones = [p for p in pieces if p.edge.flags & md.ROUNDABOUT]
+  return [after.start for before, after in pairwise(pieces) if before.edge.one_way != after.edge.one_way and same_road(before.edge, after.edge) and
+          not (before.edge.flags | after.edge.flags) & md.LINK and
+          all(p.start - after.start > NEAR_ROUNDABOUT or after.start - p.end > NEAR_ROUNDABOUT for p in round_ones)]
+
+
+def without_jogs(bend: np.ndarray, corner: np.ndarray, ends: Iterable[float], parted: Iterable[float] = ()) -> np.ndarray:
   bend = bend.copy()
-  for end in ends:
+  for end, split in [*((e, False) for e in ends), *((e, True) for e in parted)]:
     near = np.flatnonzero((np.abs(corner - end) < JOG) & (np.abs(bend) > 0.5))
     size, jog = 0.0, None
     for i, first in enumerate(near):  # over and back
@@ -313,19 +346,28 @@ def without_jogs(bend: np.ndarray, corner: np.ndarray, ends: Iterable[float]) ->
           break
         part = bend[first:last + 1]
         right, left = part[part > 0].sum(), -part[part < 0].sum()
+        if split and (max(right, left) > SPLIT_BEND or
+                      abs((np.diff(corner[first:last + 1]) * np.sin(np.radians(np.cumsum(part[:-1])))).sum()) > SPLIT_SHIFT):
+          continue
         if abs(right - left) <= JOG_EVEN * max(right, left) and min(right, left) > size:
           size, jog = min(right, left), slice(first, last + 1)
     if jog is not None:
       bend[jog] = 0.0
-    for i in near:  # only over
+    for i in near if not split else ():  # only over
       beside = (np.abs(corner - corner[i]) < JOG_ALONE) & (np.sign(bend) == np.sign(bend[i]))
       if 0.0 < abs(bend[i]) < JOG_BEND and np.abs(bend[beside]).sum() < 1.4 * abs(bend[i]):
         bend[i] = 0.0
   return bend
 
 
-def find_curves(points: np.ndarray, distances: np.ndarray, ramps: Iterable[float] = ()) -> list[Curve]:
-  """The curves of a (longitude, latitude) line. distances: what to call each point; the curves' start and end are in the same. ramps: from ramp_ends.
+def curves_on(points: np.ndarray, distances: np.ndarray, pieces: list[Piece]) -> list[Curve]:
+  """The curves of the way along these pieces of road"""
+  return with_advisories(find_curves(points, distances, ramp_ends(pieces), splits(pieces)), pieces)
+
+
+def find_curves(points: np.ndarray, distances: np.ndarray, ramps: Iterable[float] = (), parted: Iterable[float] = ()) -> list[Curve]:
+  """The curves of a (longitude, latitude) line. distances: what to call each point; the curves' start and end are in the same.
+  ramps: from ramp_ends, parted: from splits.
 
   A map draws a curve as straight stretches between points. The bend at a point is taken to be spread over half of each stretch beside it,
   so that evenly spaced points on a circle give its radius exactly, and a lone corner a tight one."""
@@ -341,7 +383,7 @@ def find_curves(points: np.ndarray, distances: np.ndarray, ramps: Iterable[float
   headings = np.degrees(np.arctan2(steps[:, 0], steps[:, 1]))
   bend = (np.diff(headings) + 180.0) % 360.0 - 180.0
   corner = at[1:]
-  bend = without_jogs(bend, corner, ramps)
+  bend = without_jogs(bend, corner, ramps, parted)
   cap = np.where(np.abs(bend) < 25.0, 40.0, 10.0)  # a long straight before a slight bend isn't part of it; a sharp corner is short
   before, after = np.minimum(length[:-1] / 2, cap), np.minimum(length[1:] / 2, cap)
   spread = before + after
