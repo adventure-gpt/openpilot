@@ -217,7 +217,13 @@ def check_brake_test(params: Params, developer, shot) -> None:
     developer._on_lot_test(True)
     answer(confirmed)
     assert params.get_bool("WhiskersSteeringLotTest") == confirmed
-  shot_below("settings_lot_test")
+  toggle._set_description_visible(False)
+  developer._lot_test_toggle._set_description_visible(True)
+  shot("settings_lot_test")  # the row gets its height when it is drawn
+  scroll_to(developer._scroller, developer._lot_test_toggle)
+  shot("settings_lot_test")
+  developer._scroller.scroll_panel.set_offset(0)
+  developer._lot_test_toggle._set_description_visible(False)
   others["LongitudinalManeuverMode"](False)
   assert not params.get_bool("WhiskersSteeringLotTest")
   params.put("WhiskersBrakeTestResult", {"asked": "?"}, block=True)  # a damaged result is left out

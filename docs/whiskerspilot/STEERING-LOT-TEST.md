@@ -36,7 +36,7 @@ Nothing here has been tried in a car. That the car accepts 512 is a hope.
 4. When it is clear to the left, signal **left**. The car turns left and lets go after about 4 s. Signal off. Then **right**. The screen says what is next and moves on by itself.
 5. **Brake at once** if a warning light comes on in the dash, the wheel jerks, anything smells or sounds wrong, or something is in the way. After a warning light the session is over, whatever the screen says. After any
    other braking, press Set again and it goes on with the same step.
-6. **Lot Test Done** or **Lot Test Over**: brake, switch the car off. The whole series takes about three minutes. Don't start it a second time after a fault.
+6. After a steering fault the screen first says **TAKE CONTROL IMMEDIATELY**, with its alarm: hold the wheel and brake. **Lot Test Done** or **Lot Test Over**: brake, switch the car off. The whole series takes about three minutes. Don't start it a second time after a fault.
 7. If a steering warning is still on after switching the car off and on, or the wheel is heavy: don't drive on, call.
 
 ## After
