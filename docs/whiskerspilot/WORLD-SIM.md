@@ -121,6 +121,10 @@ software is that of `80384ce00` on the 3X.
 | Sharp left curve | leaves the road | stays in its lane | stays in its lane |
 | Drawn stop sign, red light, light that turns green | in doubt | in doubt | in doubt |
 
+**Starting again after a stop was wrong until 2026-12-30.** The simulated cruise reported that it stands, which the Sonata's never does with openpilot's own gas and brakes, and so no car ever let go of its brakes again. Older results
+about starting, such as a light that turns green or a jam that goes on, say nothing about the car. Since then a run also fails when the car comes to a full stop behind one that drives on, or stays standing
+for more than 5 s after the one ahead has gone.
+
 Cut-ins, slower cars, curves, a lane change on the signal and an oncoming car over the line pass everywhere.
 
 **Every crash that is left goes away with perfect sight.** The planner would stop in time; the driving model sees too late, not at all, or misjudges what it sees.
