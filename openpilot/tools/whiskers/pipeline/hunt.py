@@ -60,21 +60,30 @@ def run(*command: str, timeout: float = 60) -> str:
     raise RuntimeError(f"{' '.join(command[:3])}: {done.stderr.strip()[-300:]}")
   return done.stdout.strip()
 
-NEXT = ("whiskerspilot-morning", "whiskerspilot-release-next", "whiskerspilot-release")  # where the next version is put together: the first that there is
+INSTALLED = "whiskerspilot-release"  # moved to what is on the 3X after each install. Its newest drive may be several versions older
+NEXT = ("whiskerspilot-candidate", "whiskerspilot-morning", "whiskerspilot-release-next")  # the next version: the first with something new
 
 
 def versions(db) -> dict[str, str]:
-  """The version in the car, from its newest drive, and the one that comes next."""
+  """The version in the car, and the one that comes next."""
   run("git", "fetch", "-q", "origin")
-  row = db.execute("select version from drives where version != '' order by drive desc limit 1").fetchone()
-  found = {"car": run("git", "rev-parse", f"{row[0]}^{{commit}}")} if row else {}
+  try:
+    found = {"car": run("git", "rev-parse", f"origin/{INSTALLED}^{{commit}}")}
+  except RuntimeError:
+    row = db.execute("select version from drives where version != '' order by drive desc limit 1").fetchone()
+    found = {"car": run("git", "rev-parse", f"{row[0]}^{{commit}}")} if row else {}
   for branch in NEXT:
     try:
       head = run("git", "rev-parse", f"origin/{branch}^{{commit}}")
     except RuntimeError:
       continue
-    if head != found.get("car"):
-      return found | {"next": head}
+    try:
+      if "car" in found:
+        run("git", "merge-base", "--is-ancestor", head, found["car"])
+        continue  # already in the car
+    except RuntimeError:
+      pass
+    return found | {"next": head}
   return found
 
 

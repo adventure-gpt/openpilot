@@ -2,14 +2,14 @@
 # is public. `sim` is what comes after `python -m openpilot.tools.whiskers.worldsim`; docs/whiskerspilot/WORLD-SIM.md explains the words.
 
 [[batch]]
-name = "suite"
-sim = "suite"
-why = "the built-in scenes"
-
-[[batch]]
 name = "with-radar"
 sim = 'sweep "lead brakes hard" "lead brakes to a stop" "stopped car 55 mph" radar=40,80,150'
 why = "the scenes that end in a crash by camera alone, with reports from the car's radar: how far does it have to see"
+
+[[batch]]
+name = "suite"
+sim = "suite"
+why = "the built-in scenes"
 
 [[batch]]
 name = "bends"

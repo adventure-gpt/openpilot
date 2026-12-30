@@ -1021,6 +1021,28 @@ class TestHunt(Temporary):
     self.assertIn('worldsim=sweep "x y" speed=1', sum(self.asked, ()))
     hunt.report(self.said.append)
 
+  def test_which_versions(self):
+    """What is on the 3X, not what its newest drive had. A branch that is already in the car isn't the next version."""
+    heads = {"origin/whiskerspilot-release": "b", "origin/whiskerspilot-candidate": "c", "origin/whiskerspilot-morning": "a", "old": "d"}
+    older = {("a", "b"), ("b", "b")}
+
+    def git(*command, timeout=60):
+      if command[1] == "rev-parse" and command[2].split("^")[0] in heads:
+        return heads[command[2].split("^")[0]]
+      if command[1] == "fetch" or (command[1] == "merge-base" and command[3:] in older):
+        return ""
+      raise RuntimeError("git")
+    db = mock.Mock()
+    db.execute.return_value.fetchone.return_value = ("old",)
+    with mock.patch.object(hunt, "run", git):
+      self.assertEqual(hunt.versions(db), {"car": "b", "next": "c"})
+      del heads["origin/whiskerspilot-candidate"]
+      self.assertEqual(hunt.versions(db), {"car": "b"})
+      del heads["origin/whiskerspilot-release"]
+      self.assertEqual(hunt.versions(db), {"car": "d", "next": "a"})
+      db.execute.return_value.fetchone.return_value = None
+      self.assertEqual(hunt.versions(db), {"next": "a"})
+
   def test_a_run_without_results_is_tried_once_more(self):
     def nothing(*command, timeout=60):
       if command[:3] == ("gh", "run", "download"):
