@@ -247,6 +247,23 @@ LEAD_LAG = 0.6           # s
 LEAD_STOP_GAP = 3.5      # m, what is left of that at the end comes on top
 LEAD_COUNTED = 2.0       # m/s^2: more than this it doesn't count on, as hard braking is often just a tap
 LEAD_STOP_HARDEST = 2.4  # m/s^2, more is for the planner
+# braking evenly to a stop from the first moment on held back too much: 4.6 s behind a car that slowed down it already braked with 0.7 to 1.1, and at 20 mph
+# it was still 33 to 43 m back ("a little too cautious", drive 0000001a). So, as at a stop sign: later, and with this much in the end
+LEAD_FIRM = 1.5          # m/s^2
+LEAD_LATER = 0.6         # share of what is missing to that that it asks for less
+# m/s, share: the end stays as it is, and so do fast roads. When we close in fast the camera takes the car ahead for faster than it is, by 6 to 10 m/s in
+# recorded drives and more for a standing one in the simulator, so little seems to be needed: from 55 mph all of 30 approaches lost speed later, and 8 of 9
+# hits were harder
+LEAD_LATER_ABOVE = ((5.0, 9.0, 21.5, 25.0), (0.0, 1.0, 1.0, 0.0))
+LEAD_LATER_KNOWN = ((3.0, 4.5), (0.0, 1.0))  # s that the car ahead has been the same one, share: not for one that only just came into view
+# s behind it, share. 2 s behind a car that slows down gently the 0.3 m/s^2 that were held back were missing when it then braked hard: 2 hits of 12 instead
+# of 1 from 45 mph (simulated). The driver minded the early braking from 2.6 s on
+LEAD_LATER_HEADWAY = ((2.4, 3.2), (0.0, 1.0))
+LEAD_SAME = 0.1          # share of its distance that the camera's distance may jump by from one frame to the next, and 2 m at least: far away it does
+# behind a car that stands the last 2 mph took 2.4 and 3.4 s, with 0.15 to 0.3 m/s^2 (drive 0000001a): rolling up at walking pace. So it ends the stop
+FINISH = 0.55            # m/s^2
+FINISH_BELOW = 1.0       # m/s
+FINISH_WITHIN = 7.5      # m from that car
 LEAD_END = ((0.5, 2.5), (0.5, 1.5))  # m/s, m/s^2: no more than this at the end, for the sake of that
 # with the gap already short it still pulled at 0.3 to 0.5 m/s^2, and had to brake for it 3 s later
 CROWD_ROOM = 0.2         # s more than openpilot keeps: closer than that it pulls no more...
@@ -283,7 +300,8 @@ FLOOR_FADE = (-0.5, -0.2)  # m/s^2, over about a second: less push the more the 
 FLOOR_PLAN = 0.85        # and so has one that plans to come down to this share of the speed
 FLOOR_TURN = 200.0       # m to the route's next maneuver
 FLOOR_HINT = 0.2         # the camera's certainty of a car ahead
-FLOOR_LEAD = 4.0         # s behind a car that is not slower: then the road is clear enough
+FLOOR_LEAD = 2.4         # s behind a car that is not slower: then the road is clear enough. With 4.0 nobody closed the gap in between: the model asked for
+#                          nothing, and behind traffic that slows down and speeds up again 2 s grew to 4 and more (simulated). The lead planner has its say
 FLOOR_REACH = 10.0       # s of road ahead that the map has to know. Where it doesn't, a stop sign that the model hasn't seen yet would be sped up to
 # never faster than a speed from which everything that the map knows ahead can be reached without braking hard
 EASE_BEND = 0.5          # m/s^2 to a bend of the map...
@@ -426,6 +444,7 @@ class Approach:
     self.lead_left = 0.0               # s that a standing car ahead still counts
     self.led_for = 0.0                 # s that the car ahead has been the same one...
     self.led_at = math.inf             # ...and m to it in the last frame
+    self.known_for = 0.0               # the same, with jumps as large as the camera makes far away
     self.pulling = 0.0                 # s left of setting off behind it
     self.out: float | None = None      # what cap() asks for, also while it eases off
     self.reason = "nothing"
@@ -578,7 +597,8 @@ class Approach:
     if self.on.stop and planned < STOP_PLANNED_MAP and (self._at_line(w, where) or (self.unmapped and self.stop_at is not None)):
       need = self._later(w, need)
     self.doubted = min(self.doubted + self.dt, SURE_AFTER) if need > EVEN_KEEP else max(self.doubted - self.dt, 0.0)
-    need *= self._not_leaving(w, where)
+    if w.leads and where >= w.leads[0][0] - LEAD_NEAR_STOP:
+      need = self._behind_later(w, need) * self._not_leaving(w, where)
     if where > w.reach or self._explained(w, where, planned):
       return need
     return need * float(np.interp(self.doubted, [0.5, SURE_AFTER], [0.0, 1.0]))
@@ -661,7 +681,18 @@ class Approach:
       stands = distance + max(speed, 0.0) ** 2 / (2 * min(max(brakes, LEAD_BRAKES), LEAD_COUNTED))
       left = stands - LEAD_STOP_GAP - (w.v + v) / 2 * LEAD_LAG - w.spare * v
       need = max(need, min(v ** 2 / (2 * max(left, 1.0)), float(np.interp(w.v, *LEAD_END)) if w.v < LEAD_END[0][-1] else LEAD_STOP_HARDEST))
-    return need
+    return self._behind_later(w, need)
+
+  def _behind_later(self, w: World, need: float) -> float:
+    """What to brake with behind a car ahead, where braking evenly from here takes this much"""
+    headway = w.leads[0][0] / max(w.v, 1.0) if w.leads else 0.0
+    share = float(np.interp(w.v, *LEAD_LATER_ABOVE) * np.interp(self.known_for, *LEAD_LATER_KNOWN) * np.interp(headway, *LEAD_LATER_HEADWAY))
+    return max(need - LEAD_LATER * max(LEAD_FIRM - need, 0.0) * share, 0.0)
+
+  @staticmethod
+  def _finishing(w: World, planned: float) -> bool:
+    """Whether only the last bit of a stop behind a standing car is left. Not while the plan pulls up to it"""
+    return bool(w.leads) and planned < 0.0 and w.v < FINISH_BELOW and w.leads[0][0] < FINISH_WITHIN and w.leads[0][1] < LEAD_STANDS / 5
 
   def _uncrowded(self, w: World, planned: float) -> float:
     """The plan, without pulling up to a car that is too close already"""
@@ -857,6 +888,7 @@ class Approach:
     self._drive_on(w.v)
     ahead = w.leads[0][0] if w.leads else math.inf
     self.led_for = self.led_for + self.dt if w.leads and abs(ahead - self.led_at) < PULLS_JUMP else 0.0
+    self.known_for = self.known_for + self.dt if w.leads and abs(ahead - self.led_at) < max(PULLS_JUMP, LEAD_SAME * ahead) else 0.0
     self.led_at = ahead
     if planned > 0.0:
       planned = self._uncrowded(w, planned)
@@ -869,6 +901,8 @@ class Approach:
     self.asked["even"] = min(self.demands["even"].update(self._even(w) if self.on.even else 0.0), HARDEST)
     self.asked["curve"] = self.demands["curve"].update(self._curve(w) if self.on.curve else 0.0)
     self.asked["lead"] = self.demands["lead"].update(self._lead(w) if self.on.lead else 0.0)
+    if self.on.lead and self._finishing(w, planned):
+      self.asked["lead"] = max(self.asked["lead"], FINISH)
     self._feel(w)
     self.demands["sign"].start = self._firm(w) - SIGN_SOON
     sign, lift = self._sign(w) if self.on.stop else (0.0, 0.0)

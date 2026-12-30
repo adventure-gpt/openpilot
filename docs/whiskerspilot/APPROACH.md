@@ -14,7 +14,7 @@ driven yet.** Their numbers are from the real driving model on recorded video.
 | Fewer False Slowdowns | on | Light braking for something far away that neither the map nor the camera explains is only a lift of the foot for the first two seconds |
 | Ease Down to the Set Speed | on | Coasts when you lower the set speed or let go of the gas above it |
 | Stopping in Normal Mode, in Aggressive Mode | Even, Even | Gentle, Even or Firm: how early a stop at a sign or behind a car begins, and how hard it may be |
-| Pulling Off in Normal Mode, in Aggressive Mode | Brisk, Strong | Calm, Brisk or Strong: how quickly it pulls off and speeds up. Before, Normal was Calm and Aggressive Brisk |
+| Pulling Off in Normal Mode, in Aggressive Mode | Brisk, Strong | Calm, Brisk or Strong: how quickly it pulls off, also behind a car that drives off, and speeds up. Before, Normal was Calm and Aggressive Brisk |
 | Learn Stop Signs (Navigation) | on | Two full stops at a crossing that the map only guesses about make it a stop sign, and one time without a stop outweighs four with one: [what it learns](#learn-stop-signs). Not where the camera sees a traffic light, if Look for Signs and Lights is on ([ROAD-SIGNS.md](ROAD-SIGNS.md)) |
 | Why It Slows Down | on | The screen names the reason |
 
@@ -56,6 +56,10 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
   12 m. Braking or canceling turns WhiskersPilot off as always.
 - **Behind another car there is no hold**, so stop-and-go traffic works as before. A standing car that the camera loses counts for 3 s more. When it has gone and
   you come up to the line yourself, that is a stop of your own.
+- **With the car ahead, not well after it** (`start_behind.py`, not with Calm). On 2026-12-30 the car ahead drove off, ours let go of the brake 0.5 s later, rolled after 1.6 s and had all its gas after 4.2 s; at
+  five of six such starts the driver pressed the gas. The lead planner builds the gas with 0.5 m/s³. Now it may be 2.5, up to 1.5 m/s² (2.0 with Strong), but no more than 0.5 above what that car pulls
+  with, nor 1.0 for each m/s that it is faster. Only from a standstill to 13 mph, once openpilot has let go of the brake by itself, the model wants to go, and there is room should that car stop again. Everything that
+  slows down has its say after it. That start on the bench: 5.6 instead of 3.7 mph after 4 s. Not driven yet.
 - **Pulling off behind a car is no stop.** The slowest place of the plan is then the car's own, and that was taken for a line: in a jam the car ahead drove off, ours rolled at 1 mph, braked again and stood until the
   driver pressed the gas (simulated 2026-12-30: 1 of 6 jams; none of 24 with the version before). No stop begins within 1 m, and none is held, while the same car has been ahead for 3 s, is within
   25 m and drives on, with no line of the map before it. It sets off when the model asks for more than 0.3 m/s², and for 4 s after that only the model
@@ -68,8 +72,15 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
   room alone it brakes with 0.7 m/s² at most, and by 0.35 for each m/s that the other is slower. **Behind a car that stops** it counts on that car to go on braking (from
   0.5 m/s², at most 2), and on its own brakes to answer 0.6 s late, and aims for a place that leaves 1 s of the current speed to spare: firm first, 2.4 at most, then
   gentle. Already closer than 0.2 s more than openpilot keeps, it doesn't pull any more unless that car is faster.
+  It begins a little later than an even slowdown would ("a little too cautious", 2026-12-30: 4.6 s behind a car that slowed down it already braked with 0.7 to
+  1.1 m/s²): where less than 1.5 is needed it asks for 0.6 of the difference less. Below 11 mph, and where 1.5 or more is needed, nothing changes, nor for a car that has
+  been ahead for less than 3 s, nor above 56 mph (from 48 mph on it fades), because there the camera takes a standing car for a moving one at first. Nor less than 2.4 s behind it (fully from 3.2 s on): 2 s behind a car that slowed down gently and then braked hard, the braking
+  held back was missing, 2 hits of 12 instead of 1 from 45 mph (simulated). Measured before that limit: the six approaches of that drive
+  as simulator scenes: 1 to 9 m nearer at 20 mph, hardest braking 0.05 to 0.26 m/s² more, the 16 scenes with a car that brakes at 1.5 to 6 m/s² within 0.03. Not driven yet.
+  Below 2 mph, within 7.5 m of a car that stands, it ends the stop with 0.55 m/s² instead of rolling up with 0.15 to 0.3: on 2026-12-30 that took 2.4 and 3.4 s. Worked out from that drive's log it takes 1.5 s,
+  and the car stands 0.5 to 0.9 m farther back. Recorded video hardly shows it.
 - **After the gas pedal at a stop sign** it sets off with 0.8 m/s² at most, for 12 m or up to 9 mph, because that press may only be to move up and look. For more, stay on the gas.
-- **Keep Up Speed** raises only the model's request, to 0.4 m/s² at most, and to 0.7 where 10 mph or more are missing. It never passes the set speed and never overrules cruise or the lead planner. **It does nothing unless
+- **Keep Up Speed** raises only the model's request, to 0.4 m/s² at most, and to 0.7 where 10 mph or more are missing. It never passes the set speed and never overrules cruise or the lead planner. Behind a car that is no slower it works from 2.4 s on (4 s until 2026-12-30). **It does nothing unless
   the map knows the next 10 s of road.** Any reason to be slow turns it off: a car or a hint of one, a stop, a curve, a turn within 200 m, a sign, light, yield or crossing that
   the car would have to slow down for, your signal, hand or foot, or a plan that slows down. It fades the more the model objects, so the car settles instead of surging. After you let go of the gas it helps at once instead of after 1.5 s.
 - **Fewer False Slowdowns** also raises only the model's request, to −0.2 m/s², for 1.5 to 2.5 s, and never one below −1.0 or one for something near.
@@ -195,6 +206,9 @@ where care isn't wrong, and nothing tells them from a real stop in that second.
   added in the file on the 3X only, not in this repository.
 - **A light.** The map has most of them but never their color. The model has to see red.
 - **A bend that both draw too wide.**
+- **A standing or crawling car far ahead on a fast road.** The camera first takes it for a moving one, but the distance it gives falls as it should. Over 38 mph,
+  when the camera sees that car clearly slower than ours and the distance says it is slower still, the distance counts, with 3 m/s taken off (`Shrinking` in
+  `lead_braking.py`). On all recorded drives that is 5 times in 34 minutes over 38 mph, 4 s in all, each time behind slow traffic, and it calls for 1.6 m/s² at most.
 - **A car ahead that brakes very hard.** The camera notices the braking late. Since 2026-12-29 the braking is also read from the car's falling speed (`lead_braking.py`), which
   shows it about half a second earlier. What that speed calls for is then asked for at once, up to the usual 3.5 m/s², and harder braking goes on until our car is as slow
   as one that almost stands: close behind it the driving model puts it up to 11 m too far away. WhiskersSim, camera only, Stronger Emergency Braking on, five
