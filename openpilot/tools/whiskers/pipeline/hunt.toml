@@ -1,0 +1,42 @@
+# What `pipeline hunt start` drives in the simulator on GitHub, for the version in the car and for the next one, in this order. Generated roads only: GitHub
+# is public. `sim` is what comes after `python -m openpilot.tools.whiskers.worldsim`; docs/whiskerspilot/WORLD-SIM.md explains the words.
+
+[[batch]]
+name = "suite"
+sim = "suite"
+why = "the built-in scenes"
+
+[[batch]]
+name = "bends"
+sim = 'sweep "gentle curves" "curves 45 mph" speed=25mph,35mph,45mph lane_width=3.0,3.4'
+why = "ordinary bends at ordinary speeds, in lanes as narrow as the operator's"
+
+[[batch]]
+name = "stopping-behind-cars"
+sim = 'sweep "stopped car 35 mph" speed=25mph,30mph,35mph,40mph ahead=70,100,140'
+why = "the most common stop of all: how early, how even, how soft at the end"
+
+[[batch]]
+name = "stop-signs"
+sim = 'sweep "stop sign known to the map" speed=25mph,30mph,35mph,40mph,45mph ahead=130,200'
+why = "stands at the line, without a jolt"
+
+[[batch]]
+name = "following"
+sim = 'sweep "lead brakes to a stop" speed=25mph,30mph,35mph set.WhiskersGoNormal=1,2'
+why = "traffic that stops ahead at town speeds"
+
+[[batch]]
+name = "cut-ins"
+sim = 'sweep "cut-in from the left" "cut-in close and slower" speed=35mph,45mph,55mph,65mph'
+why = "somebody pulls in: enough braking, not too much"
+
+[[batch]]
+name = "dusk-and-fog"
+sim = 'sweep "stopped car 35 mph" "slow car 55 mph" "curves 45 mph" "stop sign known to the map" look=dusk,fog'
+why = "the same when it is hard to see"
+
+[[batch]]
+name = "other-cars"
+sim = "suite --disturb 1 --seeds 3"
+why = "whether a result was luck: three cars that brake and steer a little differently"

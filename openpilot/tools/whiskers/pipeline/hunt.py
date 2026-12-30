@@ -1,0 +1,226 @@
+"""Looks for what would bother the driver before the driver does: `pipeline hunt drives | start | collect | report`.
+
+drives   what the screen and the speaker said in the newest drives, and which of it is a nag: the same thing at every start, or again and again.
+start    the next simulations of hunt.toml on GitHub, for the version in the car and the next one. At most two runs at once.
+collect  fetches what is finished.
+report   what got worse from the car's version to the next one, and what passed but wouldn't feel good. A simulator's "pass" only means that nothing was hit.
+
+The list of runs, the results and FINDINGS.md are in whiskers-lab/pipeline/hunt, outside the repository. Nothing here changes a branch or installs anything.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import time
+import tomllib
+from collections import defaultdict
+from pathlib import Path
+
+from openpilot.tools.whiskers.pipeline import hosts
+from openpilot.tools.whiskers.pipeline.archive import read, write
+
+HOME = hosts.HOME / "hunt"
+LEDGER = HOME / "runs.json"
+LIST = Path(__file__).with_name("hunt.toml")
+FORK = "adventure-gpt/openpilot"
+SIMULATOR = "whiskerspilot-pipeline"  # the branch whose simulator drives them all, or a difference could be the simulator's
+AT_ONCE = 2
+SHARES = (1, 2, 3)
+GIVE_UP = 4 * 3600.0  # s
+
+# what a passenger notices although nothing was hit. (what to say, the metric, from where on, whether more is worse)
+FEEL = (
+  ("nods at the end of the stop", "left_at_stop", 1.0, True),  # m/s^2. The operator's own stops: 0.94 in the middle
+  ("uneven", "jerk_95", 1.5, True),  # m/s^3
+  ("brakes hard", "hardest_brake", 3.0, True),  # m/s^2
+  ("fast through the bend", "side_accel_most", 2.5, True),
+  ("close to the line", "line_least_m", 0.25, False),
+)
+CHANGES_LANE = ("lane change", "starts at the line")  # there the line is crossed, or close, by design
+
+ORDINARY = {  # said because the driver did something, or on the screen only
+  "steerOverride", "gasPressedOverride", "buttonEnable", "pedalPressed", "buttonCancel", "reverseGear", "preLaneChangeLeft", "preLaneChangeRight",
+  "laneChange", "personalityChanged", "userBookmark", "preEnableStandstill", "startupMaster", "startup", "calibrationIncomplete",
+}  # fmt: skip
+START = 90.0  # s that count as the start of a drive
+
+
+def batches() -> list[dict]:
+  return tomllib.loads(LIST.read_text(encoding="utf-8"))["batch"]
+
+
+def run(*command: str, timeout: float = 60) -> str:
+  done = subprocess.run(command, cwd=hosts.REPO, capture_output=True, text=True, encoding="utf-8", timeout=timeout, creationflags=hosts.NO_WINDOW)
+  if done.returncode:
+    raise RuntimeError(f"{' '.join(command[:3])}: {done.stderr.strip()[-300:]}")
+  return done.stdout.strip()
+
+
+def versions(db) -> dict[str, str]:
+  """The version in the car, from its newest drive, and the one that comes next."""
+  run("git", "fetch", "-q", "origin")
+  row = db.execute("select version from drives where version != '' order by drive desc limit 1").fetchone()
+  found = {"car": run("git", "rev-parse", f"{row[0]}^{{commit}}")} if row else {}
+  for branch in ("whiskerspilot-release-next", "whiskerspilot-release"):
+    try:
+      head = run("git", "rev-parse", f"origin/{branch}^{{commit}}")
+    except RuntimeError:
+      continue
+    if head != found.get("car"):
+      return found | {"next": head}
+  return found
+
+
+def due(ledger: list[dict], wanted: dict[str, str], todo: list[dict]) -> list[tuple[dict, str]]:
+  """(batch, commit) that nobody has driven yet, batch by batch, so that a comparison is complete as early as possible."""
+  there = {(r["batch"], r["sim"], r["commit"]) for r in ledger if r["state"] != "failed" or r.get("tries", 1) >= 2}
+  return [(b, c) for b in todo for c in dict.fromkeys(wanted.values()) if (b["name"], b["sim"], c) not in there]
+
+
+def start(db, say=print, most: int = AT_ONCE) -> int:
+  HOME.mkdir(parents=True, exist_ok=True)
+  ledger = read(LEDGER, [])
+  free = most - sum(r["state"] == "running" for r in ledger)
+  if free <= 0:
+    say("enough is running already")
+    return 0
+  going = due(ledger, versions(db), batches())
+  for batch, commit in going[:free]:
+    url = run("gh", "workflow", "run", "whiskers-ci.yml", "-R", FORK, "--ref", SIMULATOR, "-f", f"worldsim={batch['sim']}", "-f", f"worldsim_ref={commit}",
+              "-f", "lint=false", "-f", "tests=test_worldsim")
+    number = re.search(r"/runs/(\d+)", url)
+    if number is None:
+      raise RuntimeError(f"GitHub didn't say which run it is: {url[:200]}")
+    tries = 1 + sum((r["batch"], r["commit"]) == (batch["name"], commit) for r in ledger)
+    ledger.append({"batch": batch["name"], "sim": batch["sim"], "commit": commit, "run": int(number[1]), "state": "running", "began": time.time(),  # noqa: TID251
+                   "tries": tries})
+    write(LEDGER, ledger)
+    say(f"started: {batch['name']} with {commit[:9]}, run {number[1]}")
+  if not going:
+    say("everything in hunt.toml has been driven with these versions")
+  return min(free, len(going))
+
+
+def folder(entry: dict) -> Path:
+  return HOME / "results" / entry["batch"] / entry["commit"][:9]
+
+
+def collect(say=print) -> list[dict]:
+  """The runs that are finished now. One without results counts as failed, and is tried once more."""
+  ledger, finished = read(LEDGER, []), []
+  for entry in ledger:
+    if entry["state"] != "running":
+      continue
+    try:
+      seen = json.loads(run("gh", "run", "view", str(entry["run"]), "-R", FORK, "--json", "status,conclusion"))
+      if seen["status"] != "completed":
+        if time.time() - entry["began"] > GIVE_UP:  # noqa: TID251
+          entry["state"] = "failed"
+        continue
+      into = folder(entry)
+      for share in SHARES:
+        if not (into / f"worldsim-{share}" / "results.json").is_file():
+          run("gh", "run", "download", str(entry["run"]), "-R", FORK, "-n", f"worldsim-{share}", "-D", str(into / f"worldsim-{share}"), timeout=300)
+      entry["state"] = "done"
+      finished.append(entry)
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+      say(f"{entry['batch']} {entry['commit'][:9]}: {e}")
+      if "no artifact" in str(e) or "no valid artifacts" in str(e):
+        entry["state"] = "failed"
+  write(LEDGER, ledger)
+  for entry in finished:
+    say(f"finished: {entry['batch']} with {entry['commit'][:9]}, {len(results(folder(entry)))} drives")
+  return finished
+
+
+def left_at_stop(trace: Path) -> float | None:
+  """m/s^2 of braking that were left just before the car stood, which is what makes heads nod. None if it never stopped. The largest jerk of a run is
+  this too, but it depends on the simulator's step."""
+  import numpy as np
+  with np.load(trace, allow_pickle=True) as z:
+    t, v, a = z["t"], z["v"], z["a"]
+  stands = np.flatnonzero((v[1:] < 0.1) & (v[:-1] >= 0.1)) + 1
+  if not len(stands):
+    return None
+  before = (t >= t[stands[0]] - 0.6) & (t < t[stands[0]] - 0.05)
+  return round(float(-a[before].mean()), 2) if before.any() else None
+
+
+def results(where: Path) -> dict[str, dict]:
+  found = {}
+  for path in sorted(where.glob("*/results.json")):
+    for r in json.loads(path.read_text(encoding="utf-8"))["runs"]:
+      trace = path.parent / (r.get("trace") or "none")
+      if trace.is_file():
+        r["metrics"]["left_at_stop"] = left_at_stop(trace)
+      found[r["name"]] = r
+  return found
+
+
+def feel(drive: dict) -> list[str]:
+  """What a passenger would have noticed."""
+  notes = []
+  for words, metric, limit, more in FEEL:
+    value = drive["metrics"].get(metric)
+    if value is None or (metric == "line_least_m" and drive["name"].startswith(CHANGES_LANE)):
+      continue
+    if value > limit if more else value < limit:
+      notes.append(f"{words} ({value:g})")
+  return notes
+
+
+def judge(car: dict[str, dict], following: dict[str, dict]) -> dict[str, list[str]]:
+  """By how much it matters: what the next version makes worse, what both do badly, and what it mends."""
+  order = {"fail": 0, "doubtful": 1, "pass": 2}
+  said: dict[str, list[str]] = {"worse": [], "both": [], "better": []}
+  for name, now in sorted(car.items()):
+    then = following.get(name)
+    if then is None or "broken" in (now["verdict"], then["verdict"]):
+      continue
+    step = order[then["verdict"]] - order[now["verdict"]]
+    before, after = feel(now), feel(then)
+    what = "; ".join([*(then["why"] if then["verdict"] == "fail" else []), *after])
+    if step < 0 or (step == 0 and len(after) > len(before)):
+      said["worse"].append(f"{name}: {what}")
+    elif step > 0 or len(after) < len(before):
+      said["better"].append(f"{name}: was {'; '.join([*(now['why'] if now['verdict'] == 'fail' else []), *before])}")
+    elif what:
+      said["both"].append(f"{name}: {what}")
+  return said
+
+
+def report(say=print) -> None:
+  done: dict[str, list[dict]] = defaultdict(list)
+  for entry in read(LEDGER, []):
+    if entry["state"] == "done":
+      done[entry["batch"]].append(entry)
+  for name, entries in done.items():
+    one, two = entries[-2:] if len(entries) > 1 else (entries[-1], entries[-1])
+    a, b = results(folder(one)), results(folder(two))
+    say(f"\n{name}: {one['commit'][:9]}" + (f" against {two['commit'][:9]}" if one is not two else " alone") + f", {len(b)} drives")
+    for title, lines in judge(a, b).items():
+      for line in lines:
+        say(f"  {title:6} {line}")
+
+
+def nags(db, since: str = "") -> list[tuple[str, int, int, int]]:
+  """(what was said, in how many drives, how often, how often at a start), the most frequent first. Only from drives after this one."""
+  said: dict[str, list[tuple[str, float]]] = defaultdict(list)
+  for drive, minute, second, facts in db.execute("select drive, minute, second, facts from events where kind='alert' and drive > ?", (since,)):
+    kind = json.loads(facts).get("text", "")
+    if kind and kind.split("/")[0] not in ORDINARY:
+      said[kind].append((drive, minute * 60 + (second or 0)))
+  return sorted(((kind, len({d for d, _ in at}), len(at), sum(t < START for _, t in at)) for kind, at in said.items()), key=lambda v: (-v[1], -v[2]))
+
+
+def drives(db, say=print) -> None:
+  HOME.mkdir(parents=True, exist_ok=True)
+  known = read(HOME / "seen.json", {}).get("drive", "")
+  newest = (db.execute("select max(drive) from drives").fetchone() or ("",))[0] or ""
+  fresh = [r[0][:8] for r in db.execute("select drive from drives where drive > ? order by drive", (known,))]
+  say(f"new drives: {', '.join(fresh) or 'none'}")
+  for kind, count, times, early in nags(db, known) if fresh else []:
+    say(f"  {kind}: {times} times in {count} of them" + (f", {early} at the start" if early else ""))
+  write(HOME / "seen.json", {"drive": newest})

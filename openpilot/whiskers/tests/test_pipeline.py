@@ -21,7 +21,8 @@ from unittest import mock
 import numpy as np
 
 from openpilot.tools.whiskers.cloud import encode
-from openpilot.tools.whiskers.pipeline import agents, archive, archive_service, dashboard, facts, gate, habits, hosts, improve, signals, store, twin, twin_page
+from openpilot.tools.whiskers.pipeline import agents, archive, archive_service, dashboard, facts, gate, habits, hosts, hunt, improve, signals, store
+from openpilot.tools.whiskers.pipeline import twin, twin_page
 from openpilot.whiskers import road_memory as rm
 
 HOME, WORK, SHOP = (30.0, -40.0), (30.05, -40.05), (30.02, -39.95)
@@ -916,6 +917,102 @@ class TestSmallDisk(Disk):
         self.run_()
     self.everything_small_is_here()
     self.assertGreaterEqual(self.free(), self.LIMITS.last)
+
+
+class TestHunt(Temporary):
+  """What it starts, and what it calls bad although nothing was hit. GitHub is made up."""
+
+  def setUp(self):
+    super().setUp()
+    for name, value in (("HOME", self.tmp), ("LEDGER", self.tmp / "runs.json")):
+      self.enterContext(mock.patch.object(hunt, name, value))
+    self.said: list[str] = []
+    self.asked: list[tuple[str, ...]] = []
+
+  def github(self, *command, timeout=60):
+    self.asked.append(command)
+    if command[:3] == ("gh", "workflow", "run"):
+      return f"https://github.com/x/y/actions/runs/{100 + len(self.asked)}"
+    if command[:3] == ("gh", "run", "view"):
+      return json.dumps({"status": "completed", "conclusion": "success"})
+    where = Path(command[command.index("-D") + 1])
+    where.mkdir(parents=True)
+    share = int(command[command.index("-n") + 1][-1])
+    (where / "results.json").write_text(json.dumps({"runs": [self.drive(f"scene {share}")]}))
+    return ""
+
+  @staticmethod
+  def drive(name, verdict="pass", **metrics):
+    return {"name": name, "verdict": verdict, "why": ["hit car 32 at 8 mph"] if verdict == "fail" else [], "metrics": metrics}
+
+  def test_every_simulation_in_the_list_exists(self):
+    """GitHub would say it after ten minutes of building."""
+    import shlex
+
+    from openpilot.tools.whiskers.worldsim import __main__ as simulator
+    names = [b["name"] for b in hunt.batches()]
+    self.assertEqual(len(names), len(set(names)))
+    for batch in hunt.batches():
+      words = shlex.split(batch["sim"])
+      self.assertIn(words[0], ("suite", "sweep"), batch)
+      if words[0] == "sweep":
+        scenes = [w for w in words[1:] if "=" not in w]
+        combos = simulator.combinations([w for w in words[1:] if "=" in w])
+        made = [s.with_values(c) for s in simulator.pick(scenes, simulator.suites()) for c in combos]
+        self.assertEqual(len({m.name for m in made}), len(scenes) * len(combos))
+        self.assertLessEqual(len(made), 30, "more takes GitHub too long")
+
+  def test_two_at_once_and_nothing_twice(self):
+    todo = [{"name": "a", "sim": "suite"}, {"name": "b", "sim": 'sweep "x y" speed=1'}]
+    with mock.patch.object(hunt, "run", self.github), mock.patch.object(hunt, "versions", return_value={"car": "c" * 40, "next": "d" * 40}), \
+         mock.patch.object(hunt, "batches", return_value=todo):
+      self.assertEqual(hunt.start(None, self.said.append), 2)
+      self.assertEqual(hunt.start(None, self.said.append), 0)
+      self.assertEqual([(r["batch"], r["commit"][0]) for r in json.loads((self.tmp / "runs.json").read_text())], [("a", "c"), ("a", "d")])
+      self.assertEqual(len(hunt.collect(self.said.append)), 2)
+      self.assertEqual(sorted(hunt.results(self.tmp / "results/a" / ("c" * 9))), ["scene 1", "scene 2", "scene 3"])
+      self.assertEqual(hunt.start(None, self.said.append), 2)
+      hunt.collect(self.said.append)
+      self.assertEqual(hunt.start(None, self.said.append), 0)
+    self.assertIn('worldsim=sweep "x y" speed=1', sum(self.asked, ()))
+    hunt.report(self.said.append)
+
+  def test_a_run_without_results_is_tried_once_more(self):
+    def nothing(*command, timeout=60):
+      if command[:3] == ("gh", "run", "download"):
+        raise RuntimeError("gh run download: no artifact matches any of the names")
+      return self.github(*command)
+    with mock.patch.object(hunt, "run", nothing), mock.patch.object(hunt, "versions", return_value={"car": "c" * 40}), \
+         mock.patch.object(hunt, "batches", return_value=[{"name": "a", "sim": "suite"}]):
+      for expected in (1, 1, 0):
+        self.assertEqual(hunt.start(None, self.said.append), expected)
+        self.assertEqual(hunt.collect(self.said.append), [])
+
+  def test_feel_and_what_got_worse(self):
+    car = {n: self.drive(n, **m) for n, m in {"nod": {"left_at_stop": 1.4}, "bend": {"side_accel_most": 2.0}, "same": {"jerk_95": 1.7},
+                                               "lane change left": {"line_least_m": -2.9}}.items()} | {"hit": self.drive("hit", "fail")}
+    following = {n: self.drive(n, **m) for n, m in {"nod": {"left_at_stop": 0.5}, "bend": {"side_accel_most": 2.8}, "same": {"jerk_95": 1.7},
+                                                     "lane change left": {"line_least_m": -2.9}, "only there": {}}.items()} | {"hit": self.drive("hit")}
+    said = hunt.judge(car, following)
+    self.assertEqual(said, {"worse": ["bend: fast through the bend (2.8)"], "both": ["same: uneven (1.7)"],
+                            "better": ["hit: was hit car 32 at 8 mph", "nod: was nods at the end of the stop (1.4)"]})
+
+  def test_what_is_left_of_the_braking_when_it_stands(self):
+    for left in (0.4, 1.5):
+      t = np.arange(0, 12, 0.1)
+      a = np.where(t < 5, 0.0, -left)
+      v = np.maximum(5 * left - np.maximum(t - 5, 0) * left, 0)
+      np.savez(self.tmp / "x.npz", t=t, v=v, a=np.where(v > 0.01, a, 0))
+      self.assertAlmostEqual(hunt.left_at_stop(self.tmp / "x.npz"), left, delta=0.05)
+    np.savez(self.tmp / "x.npz", t=t, v=np.full(len(t), 9.0), a=np.zeros(len(t)))
+    self.assertIsNone(hunt.left_at_stop(self.tmp / "x.npz"))
+
+  def test_nags(self):
+    for drive in ("00000001--a", "00000002--b", "00000003--c"):
+      for minute, kind in ((0, "whiskersIce/warning"), (3, "steerOverride/overrideLateral")):
+        self.db.execute("insert into events(drive, minute, second, kind, facts) values(?, ?, 15, 'alert', ?)", (drive, minute, json.dumps({"text": kind})))
+    self.assertEqual(hunt.nags(self.db), [("whiskersIce/warning", 3, 3, 3)])
+    self.assertEqual(hunt.nags(self.db, "00000002--b"), [("whiskersIce/warning", 1, 1, 1)])
 
 
 class TestSchema(unittest.TestCase):

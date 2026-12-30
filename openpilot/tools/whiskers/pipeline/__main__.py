@@ -15,6 +15,7 @@ python -m openpilot.tools.whiskers.pipeline update              new drives: sign
 ... dashboard [FILE]                                             one local page about all of this
 ... backlog | compare SETTING KIND [--least N]
 ... gate [CHECK...] | guard | task new|run|show ...
+... hunt drives | start | collect | report                       what would bother the driver: nags in new drives, simulations on GitHub. hunt.py
 ... dream ...                                                    scores every drive, opens tickets, tries fixes on the recordings. `dream -h`
 ... ops | ops password | public-on | public-off | status          all agents on one page, here and on a phone: ops/public.py
 ... ops start-with-windows | not-with-windows                    keeps the page running while somebody is signed in to Windows: ops/keeper.py
@@ -192,6 +193,7 @@ def main() -> int:
   add("compare", "setting", "kind", least=0.0)
   add("gate", (["check"], {"nargs": "*"}))
   add("guard")
+  add("hunt", (["action"], {"choices": ["drives", "start", "collect", "report"]}))
   add(
     "ops",
     (["action"], {"nargs": "?", "default": "run", "choices": PAGE}),
@@ -241,6 +243,14 @@ def main() -> int:
       problems = gate.guard()
       print("\n".join(problems) or "nothing private")
       return bool(problems)
+    case "hunt":
+      from openpilot.tools.whiskers.pipeline import hunt
+
+      if args.action in ("drives", "start"):
+        getattr(hunt, args.action)(store.connect(read_only=args.action == "start"))
+      else:
+        getattr(hunt, args.action)()
+      return 0
     case "install" | "uninstall":
       return schedule(args.command == "install")
     case "task":

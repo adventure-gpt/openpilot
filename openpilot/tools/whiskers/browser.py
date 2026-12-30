@@ -108,7 +108,7 @@ class Page:
 def chrome(program: str, *options: str) -> Generator[int]:
   """Its debugging port."""
   with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
-    process = subprocess.Popen([program, "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--remote-debugging-port=0",
+    process = subprocess.Popen([program, "--headless=new", "--mute-audio", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--remote-debugging-port=0",
                                 f"--user-data-dir={profile}", *options, "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
       ready = Path(profile) / "DevToolsActivePort"
