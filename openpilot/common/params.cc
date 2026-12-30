@@ -227,7 +227,10 @@ void Params::clearAll(ParamKeyFlag key_flag) {
 void Params::putNonBlocking(const std::string &key, const std::string &val) {
    queue.push(std::make_pair(key, val));
   // start thread on demand
-  if (!future.valid() || future.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready) {
+  // WhiskersPilot: not by whether the thread is done. One that had found the queue empty but was still ending left the value unwritten
+  std::scoped_lock lk(writer_lock);
+  if (!writing) {
+    writing = true;
     future = std::async(std::launch::async, &Params::asyncWriteThread, this);
   }
 }
@@ -235,8 +238,15 @@ void Params::putNonBlocking(const std::string &key, const std::string &val) {
 void Params::asyncWriteThread() {
   // TODO: write the latest one if a key has multiple values in the queue.
   std::pair<std::string, std::string> p;
-  while (queue.try_pop(p, 0)) {
-    // Params::put is Thread-Safe
-    put(p.first, p.second);
+  while (true) {
+    while (queue.try_pop(p, 0)) {
+      // Params::put is Thread-Safe
+      put(p.first, p.second);
+    }
+    std::scoped_lock lk(writer_lock);
+    if (queue.empty()) {
+      writing = false;
+      return;
+    }
   }
 }
