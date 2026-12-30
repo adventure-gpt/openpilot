@@ -39,6 +39,7 @@ ROUTE_WINDOW = road_ahead.HORIZON + 500.0   # meters of route looked up at once
 ROUTE_REFRESH = 300.0       # meters driven before it is looked up again
 ROUTE_TIMEOUT = 25.0        # s; navd repeats the route every 10
 OFF_THE_HIGHWAY = 15.0      # meters from the route's line, along a highway: nearer than this it is another lane or the GPS, not an exit
+ON_THE_RAMP = 3.0           # meters that the car may be nearer to the highway's line than to the route's, which has just left it by a ramp
 JUST_ONTO = 30.0            # meters onto another road from the end of the last one, when one look is enough to believe it
 
 
@@ -81,6 +82,9 @@ class RouteAhead:
 
   def on_highway(self, here: float) -> bool:
     return any(p.start <= here < p.end and road_ahead.highway(p.edge) for p in self.pieces)
+
+  def on_ramp(self, here: float) -> bool:
+    return any(p.start <= here < p.end and p.edge.flags & md.LINK for p in self.pieces)
 
   def has(self, edge: md.Edge, here: float) -> bool:
     return any(p.edge.id == edge.id and p.start - here < 100.0 and p.end - here > -60.0 for p in self.pieces)
@@ -229,7 +233,12 @@ class MapInfo:
                       (tracker.route, tracker.distance - here))
         # beside an exit the GPS and the lane can fit the ramp better than the highway. Its stop sign had the car brake at 70 mph
         exit_beside = at is not None and at.edge.flags & md.LINK and aside < OFF_THE_HIGHWAY and self.route.on_highway(here)
-        if at is not None and at.edge.rank > md.SERVICE and not exit_beside and not self.route.has(at.edge, here) and really_on(at, before):
+        # and on a ramp that the route takes, the highway beside it. For 9 s the map told the bends of the lanes not taken, let the car speed up from 58 to
+        # 63 mph, and then braked for the ramp. That was so 24 times in 291 recorded miles, for up to 15 s
+        highway_beside = at is not None and road_ahead.highway(at.edge) and self.route.on_ramp(here) and \
+                         aside < min(OFF_THE_HIGHWAY, at.lateral + ON_THE_RAMP)
+        if at is not None and at.edge.rank > md.SERVICE and not (exit_beside or highway_beside) and not self.route.has(at.edge, here) and \
+           really_on(at, before):
           return off_the_line(ahead, along_road(details, at, moved, self.shown))
         return ahead
 

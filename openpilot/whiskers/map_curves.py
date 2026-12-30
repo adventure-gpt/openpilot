@@ -6,6 +6,7 @@ From 65 mph to a 35 mph ramp takes some 300 m of gentle braking, and the driving
 * The speed for a curve is what LATERAL gives in its radius, below what openpilot's own curve_speed.py tolerates, or what the advisory sign says.
 * Braking begins when it takes START, is never more than MAX_DECEL, and comes and goes at JERK. It can only make the plan slower.
 * Once the model can see the curve, a path that is clearly straight ends it: the map is wrong, or the car isn't going that way.
+* A driver who gives gas meanwhile wants to be faster in that curve: up to PUSHED times as fast. It braked again a second after the foot had left the pedal.
 * It ends behind the curve, when the plan brakes by itself for a curve the model sees, when the map is silent, and after MAX_SECONDS at the latest.
 """
 from __future__ import annotations
@@ -18,6 +19,9 @@ from openpilot.common.constants import CV
 
 LATERAL = 2.0              # m/s^2 sideways in a curve. curve_speed.py steps in at 2.8
 ADVISORY_OVER = 1.1        # the signed advisory speed, and this much of it, is also enough to slow down to
+PUSHED = 1.18              # with the driver's gas in front of it: 2.8 m/s^2 sideways, where curve_speed.py steps in
+PUSHED_SECONDS = 20.0      # of gas, until it is forgotten what it was for
+BRAKED = 1.0               # m/s slower than before: that wasn't the gas
 MIN_TARGET = 7.0           # m/s, the map's lines can't be trusted to ask for less
 MIN_OVER = 1.5             # m/s, don't start for less
 MAX_RADIUS = 500.0         # m, wider curves need no help...
@@ -53,11 +57,21 @@ class MapCurves:
   def __init__(self, CP, dt: float):
     self.dt = dt
     self.why = ""
+    self.active: Curve | None = None
+    self.pushed: tuple[float, float, float] | None = None  # the curve that the driver gave gas for: radius, heading, and the speed then
+    self.without = 0.0  # s since
+    self.v = 0.0
     self.reset()
 
   def reset(self) -> None:
+    """With every plan while the driver has the speed"""
+    self.without += self.dt
+    if self.active is not None:
+      self.pushed, self.without = (self.active.radius, self.active.heading, self.v), 0.0
+    elif self.without > PUSHED_SECONDS:
+      self.pushed = None
     self.curves: list[Curve] = []
-    self.active: Curve | None = None
+    self.active = None
     self.accel: float | None = None  # what is asked for, also while it eases off
     self.odometer = 0.0
     self.age = math.inf
@@ -79,6 +93,8 @@ class MapCurves:
       target = math.sqrt(LATERAL * c.radius)
       if c.advisorySpeed > 0:
         target = min(target, ADVISORY_OVER * c.advisorySpeed)
+      if self.pushed is not None and abs(c.radius - self.pushed[0]) < 0.1 * c.radius and abs(abs(c.heading) - self.pushed[1]) < 5.0:
+        target *= PUSHED
       curve.start, curve.end, curve.radius, curve.heading = start, self.odometer + c.end, c.radius, abs(c.heading)
       curve.target, curve.listed = max(target, MIN_TARGET), True
 
@@ -134,6 +150,9 @@ class MapCurves:
     return float(np.clip((allowed - v_ego) * 0.5, -MAX_DECEL, 1.0))
 
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float | None:
+    if self.pushed is not None and math.isinf(self.age) and v_ego < self.pushed[2] - BRAKED:
+      self.pushed = None
+    self.v = v_ego
     self.odometer += max(v_ego, 0.0) * self.dt
     self.age += self.dt
     if sm.updated[self.SERVICE]:

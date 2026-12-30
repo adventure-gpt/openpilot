@@ -10,7 +10,7 @@ import difflib
 import math
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from openpilot.common.swaglog import cloudlog
@@ -109,8 +109,17 @@ SPOKEN = {phrase: kind for kind, phrases in KINDS.items() for phrase in phrases.
 # what people type for a name that is written another way
 ALIASES = {"dunkin donuts": "dunkin", "dunkin donut": "dunkin", "dunks": "dunkin", "micky ds": "mcdonalds", "mickey ds": "mcdonalds", "mcds": "mcdonalds",
            "mc donalds": "mcdonalds", "wal mart": "walmart", "711": "7 eleven", "bk": "burger king", "kentucky fried chicken": "kfc",
-           "home depo": "home depot", "bjs wholesale": "bjs"}
-HERE = re.compile(r"\b(?:near(?:est)?(?: to)? (?:me|here|by)|nearby|nearest|closest|around (?:here|me)|close (?:by|to me)|open now)\b", re.IGNORECASE)
+           "home depo": "home depot", "bjs wholesale": "bjs", "dunkins": "dunkin", "macdonalds": "mcdonalds", "game stop": "gamestop",
+           "cumbys": "cumberland farms", "cumbies": "cumberland farms", "bww": "buffalo wild wings", "bdubs": "buffalo wild wings",
+           "5 guys": "five guys", "99 restaurants?": "ninety nine restaurant", "99s": "ninety nine restaurant"}
+WHOLE_ALIASES = {"99": "ninety nine restaurant", "the 99": "ninety nine restaurant"}  # only if nothing else was typed
+# says nothing about which place, if there is none that has it in its name: "cheap gas", "hyundai dealer"
+WEAK = {"cheap", "cheapest", "best", "good", "great", "any", "some", "a", "an", "my", "for", "to", "go", "24", "7", "hour", "hours", "late", "night", "open",
+        "today", "dealer", "dealers", "dealership", "store", "stores", "shop", "shops", "restaurant", "restaurants", "place", "places", "location",
+        "locations", "drive", "dr", "thru", "through"}  # codespell:ignore thru
+# "24 hour pharmacy" would be house number 24 of a street in Australia
+HERE = re.compile(r"\b(?:near(?:est)?(?: to)? (?:me|here|by)|nearby|nearest|closest|around (?:here|me)|close (?:by|to me)|" +
+                  r"open (?:now|late|today|24 ?hours)|24[ -]?(?:hours?|hrs?|h)|24/7)\b", re.IGNORECASE)
 LINKS = {"in", "near", "by", "around"}  # "coffee in Lincoln"
 
 
@@ -121,12 +130,14 @@ class Found:
   latitude: float
   longitude: float
   away: float | None  # km
-  exact: bool         # the name is just what was typed, or the kind was asked for
+  exact: bool         # the name is just what was typed or a part of it, or the kind was asked for
   town: bool = False
   missing: str = ""   # the word that is not there
   begins: bool = False  # the name begins with what was typed: "Walmart Supercenter"
   remote: bool = False
   office: bool = False
+  whole: bool = False  # the name is all that was typed and nothing else: "Fenway Park"
+  part: bool = False   # it is only a part of that: "Fenway"
 
 
 @dataclass(frozen=True)
@@ -137,7 +148,7 @@ class Wanted:
 
 
 def clean(query: str) -> str:
-  """The query without "near me": closest first is how it's done anyway, and "me" would be Maine."""
+  """The query without "near me" and "24 hour": closest first is how it's done anyway, "me" would be Maine, and nobody here knows opening hours."""
   return " ".join(HERE.sub(" ", query).split()) or query.strip()
 
 
@@ -153,6 +164,7 @@ def understand(query: str) -> Wanted:
   text = " ".join(re.split(r"[^a-z0-9]+", address.plain(clean(query)))).strip()
   if text in SPOKEN:
     return Wanted(SPOKEN[text])
+  text = WHOLE_ALIASES.get(text, text)
   for typed, name in ALIASES.items():
     text = re.sub(rf"\b{typed}\b", name, text)
   asked = address.parse(clean(query))
@@ -182,6 +194,15 @@ def kind_and_town(wanted: Wanted) -> Wanted | None:
   return None
 
 
+def without_weak(wanted: Wanted) -> Wanted | None:
+  """What is left of "cheap gas" and "hyundai dealer" without the words that no name has."""
+  left = tuple(w for w in wanted.words if w not in WEAK)
+  if not left or left == wanted.words:
+    return None
+  kind = SPOKEN.get(" ".join(left))
+  return Wanted(kind, (), wanted.state) if kind else Wanted("", left, wanted.state)
+
+
 def name_and_kind(wanted: Wanted) -> tuple[Wanted, str] | None:
   """"cannon mountain ski area", "shaws supermarket": a name with its kind behind it."""
   for n in range(1, len(wanted.words)):
@@ -197,6 +218,11 @@ def kilometers(first: tuple[float, float], second: tuple[float, float]) -> float
 
 def singular(words) -> set[str]:
   return {w.removesuffix("s") if len(w) > 3 else w for w in words}
+
+
+def shown(text: str) -> str:
+  """The map has several values in one, "148;150 Federal Street". The first one is enough."""
+  return re.sub(r"\s*;[^\s,;]*", "", text) if re.match(r"\d", text) else text.split(";", maxsplit=1)[0].strip()
 
 
 def same_name(first: str, second: str) -> bool:
@@ -282,11 +308,16 @@ class Places:
       ids = self.having([["=" + wanted.kind], *groups, *([["@" + wanted.state]] if wanted.state else [])]) if all(groups) else set()
     else:
       ids = self.named(wanted.words, wanted.state)
+      if (other := kind_and_town(wanted)) is not None:  # "pizza littleton" is every pizza place there, not only "Littleton Pizza"
+        of_kind = self.in_town(other)
+        ids |= of_kind
       if not ids and len(wanted.words) > 1 and (other := kind_and_town(wanted)) is not None and (found := self.search(other, near)):
         return found
       if (split := name_and_kind(wanted)) is not None:
-        of_kind = self.having([["=" + split[1]]], self.named(split[0].words, wanted.state))
+        of_kind |= self.having([["=" + split[1]]], self.named(split[0].words, wanted.state))
         ids |= of_kind
+      if not ids and (other := without_weak(wanted)) is not None and (found := self.search(other, near)):
+        return found
       if not ids and len(wanted.words) > 1:  # without the word that says least
         for word in sorted(wanted.words, key=lambda w: -max(self.uses(w), self.uses("@" + w)) or -math.inf):
           if ids := self.named(tuple(w for w in wanted.words if w != word), wanted.state):
@@ -294,20 +325,33 @@ class Places:
             break
     asked = singular(wanted.words)
     found = []
+    peaks, towns = [], []  # km to those with just this name
     for ident, lat, lon, name, label, street, town, state in self.rows(ids):
       latitude, longitude = lat * COORDINATE, lon * COORDINATE
       ordered = [w for w in address.words(name) if w not in address.FILLER]
       own = singular(ordered)
-      where = ", ".join(x for x in (street or label, " ".join(x for x in (town if label != TOWN else "", state.upper()) if x)) if x)
-      found.append(Found(name, where, latitude, longitude, kilometers(near, (latitude, longitude)) if near else None,
+      where = ", ".join(x for x in (shown(street) or label, " ".join(x for x in (town if label != TOWN else "", state.upper()) if x)) if x)
+      away = kilometers(near, (latitude, longitude)) if near else None
+      whole = not wanted.kind and not missing and own == asked
+      if whole and away is not None and label in (TOWN, "Peak"):
+        (towns if label == TOWN else peaks).append(away)
+      found.append(Found(shown(name), where, latitude, longitude, away,
                          bool(wanted.kind) or ident in of_kind or (not missing and bool(own) and own <= asked), label == TOWN, missing,
-                         tuple(ordered[:len(wanted.words)]) == wanted.words, label in NO_ROAD, label in OFFICES))
+                         tuple(ordered[:len(wanted.words)]) == wanted.words, label in NO_ROAD, label in OFFICES, whole,
+                         not wanted.kind and bool(own) and own < asked))
+    if "mt" in asked and peaks and towns and min(peaks) < min(towns):  # Mount Washington is the mountain, not a village two states away
+      found = [replace(p, town=not p.town, remote=False) if p.whole and (p.town or p.remote) else p for p in found]
     return found
+
+  def in_town(self, wanted: Wanted) -> set[int]:
+    """The places of a kind in the town of just this name."""
+    ids = self.having([["=" + wanted.kind], *(["@" + w] for w in wanted.words), *([["@" + wanted.state]] if wanted.state else [])])
+    return {row[0] for row in self.rows(ids) if tuple(address.words(row[6])) == wanted.words}
 
 
 def order(place: Found) -> float:
   """Closest first, but what was typed beats what only has it in its name, and a town by that name beats its businesses."""
-  factor = 1.0 if place.exact else 1.2 if place.begins and not place.office else 3.0
+  factor = 0.95 if place.whole else 1.25 if place.part else 1.0 if place.exact else 1.15 if place.begins and not place.office else 3.0
   return ((place.away or 0.0) + 2.0) * factor * (0.05 if place.town and place.exact else 3.0 if place.remote else 1.0)
 
 
