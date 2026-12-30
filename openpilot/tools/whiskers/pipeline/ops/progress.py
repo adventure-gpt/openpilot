@@ -97,12 +97,12 @@ def refused(text: str, known: Callable[[str], str]) -> set[str]:
   return {c for said in re.findall(r"NEVER INSTALL\b([^:;(]*)", text) for s in SHA.findall(said) if (c := known(s))}
 
 
-def built(car: str, has: Callable[[str], frozenset[str]], cwd: Path = REPO) -> str:
-  """The next version from its branch, which is there before the log names it: whiskerspilot-home7 comes after home6."""
+def built(car: str, bad: set[str], has: Callable[[str], frozenset[str]], cwd: Path = REPO) -> str:
+  """The next version from its branch, which is there before the log names it. Several are built ahead: after home6 comes 7, and 8 only if that one is bad."""
   heads = (line.split() for line in git("for-each-ref", "--format=%(objectname) %(refname:short) %(committerdate:unix)",
                                        "refs/remotes/origin/whiskerspilot-home*", "refs/heads/whiskerspilot-home*", cwd=cwd).splitlines())  # fmt: skip
-  numbered = [(int(m[1]), int(at), c) for c, name, at in heads if (m := re.search(r"whiskerspilot-home(\d+)$", name))]
-  return max((v for v in numbered if v[2] != car and car in has(v[2])), default=(0, 0, ""))[2]
+  numbered = [(int(m[1]), -int(at), c) for c, name, at in heads if (m := re.search(r"whiskerspilot-home(\d+)$", name))]
+  return min((v for v in numbered if v[2] != car and v[2] not in bad and car in has(v[2])), default=(0, 0, ""))[2]
 
 
 def fetch(cwd: Path = REPO) -> None:
@@ -277,8 +277,8 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
   installed, named = releases(read(LOG), known)
   car = installed[-1]["commit"] if installed else ""
   never = refused(read(LOG), known)
-  after = built(car, has, cwd) if car else ""
-  if not after or after in never:
+  after = built(car, never | {c for c, r in runs.items() if r["state"] == "failed"}, has, cwd) if car else ""
+  if not after:
     after = following(car, [c for c in named if c not in never], has) if car else ""
   items = [i for i in read_json(FOLDER / "improvements.json").get("items", []) if isinstance(i, dict)]
   live = known(m[-1]) if (m := CLOUD.findall(read(RELEASE / "handoff" / "whiskerspilot-cloudshare.md"))) else ""

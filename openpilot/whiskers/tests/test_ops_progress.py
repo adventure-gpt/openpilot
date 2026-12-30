@@ -123,13 +123,15 @@ class TestProgress(unittest.TestCase):
     self.log(f"- 23:55Z INSTALLED {self.car[:9]} (every file verified)")
     self.assertIsNone(self.look()["next"])
     homes = []
-    for n in (9, 10):  # ten comes after nine
+    for n in (9, 10):  # nine comes before ten
       self.git("checkout", "-q", "-B", f"whiskerspilot-home{n}", self.car)
       homes.append(self.commit(f"Version {n} stops softly"))
     self.git("branch", "whiskerspilot-home11", self.old)  # isn't built on what the car has
-    self.assertEqual(self.look()["next"]["commit"], homes[1][:9])
+    self.assertEqual(self.look()["next"]["commit"], homes[0][:9])
+    failed = progress.look({homes[0]: {"state": "failed", "link": "x"}}, str, self.repo)
+    self.assertEqual(failed["next"]["commit"], homes[1][:9])
     self.log(f"- 23:55Z INSTALLED {self.car[:9]} (every file verified)", f"- 01:10Z: {self.next[:9]} is good",
-             f"- 01:20Z: NEVER INSTALL whiskerspilot-home10 {homes[1][:9]} or older: it is too fast. {self.next[:9]} instead")  # fmt: skip
+             f"- 01:20Z: NEVER INSTALL {homes[0][:9]}, {homes[1][:9]} or older: it is too fast. {self.next[:9]} instead")  # fmt: skip
     self.assertEqual(self.look()["next"]["commit"], self.next[:9])
 
   def test_our_commits_can_be_read(self):
