@@ -23,6 +23,7 @@ from openpilot.whiskers.tests.test_dm_off import sonata_cp
 OFF = {"WhiskersMapCurves", "WhiskersFactoryCameraLead", "WhiskersCameraSlowdown", "WhiskersRadarLead", "WhiskersSecondWitness", "WhiskersEarlySlowdown",
        "WhiskersIgnoreRadarPoints", "WhiskersDashDistance",
        "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersLowSpeedTorque", "WhiskersTryTurns", "WhiskersLimitPress",
+       "WhiskersLowSpeedTorqueRate",
        "WhiskersTurnSpeed", "WhiskersRunsWide", "WhiskersTailnetPage",
        "WhiskersRoadConditions", "WhiskersUsualRoutes", "WhiskersFastGps", "WhiskersVoiceCommands",
        "WhiskersBookmarkNotes", "WhiskersSignalPause", "WhiskersSideView",

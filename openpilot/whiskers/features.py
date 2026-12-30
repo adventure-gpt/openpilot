@@ -190,6 +190,10 @@ FEATURES: tuple[Feature, ...] = (
     "Lets WhiskersPilot turn the wheel about 6% harder in tight bends and slow turns, less and less up to 40 mph, where it is the usual limit again. The " +
     "panda enforces it, and your hand is still stronger. This is the most that power steering of this kind is known to accept: if the car ever shows a " +
     "steering fault, turn it off. Try it in an empty lot first."), next_drive=True, parked=True),
+  Feature("WhiskersLowSpeedTorqueRate", Place.DRIVING, tr_noop("Quicker Steering Below 34 mph"), tr_noop(
+    "Lets the steering build up its strength a third faster at low speed: from nothing to all of it in 1.0 instead of 1.3 seconds. It doesn't steer harder, " +
+    "and your hand is still stronger. The panda enforces it. If the wheel jerks, or the car ever shows a steering fault, turn it off. Try it in an empty " +
+    "lot first."), next_drive=True, parked=True),
   Feature("WhiskersSteerWhileBraking", Place.DRIVING, tr_noop("Keep Steering After Braking"), tr_noop(
     "Touching the brake only ends the speed control. Steering pauses while you brake and comes back afterwards."),
     next_drive=True, parked=True, waits_for=tr_noop("It waits for ten ordinary drives, and needs a change to the panda's safety code.")),
