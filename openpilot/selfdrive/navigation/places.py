@@ -239,11 +239,12 @@ class Places:
     numbers, rows = sorted(ids), []
     for i in range(0, len(numbers), 500):
       part = numbers[i:i + 500]
-      rows += self.db.execute(f"SELECT lat, lon, name, label, street, town, state FROM place WHERE id IN ({','.join('?' * len(part))})", part)
+      rows += self.db.execute(f"SELECT id, lat, lon, name, label, street, town, state FROM place WHERE id IN ({','.join('?' * len(part))})", part)
     return rows
 
   def search(self, wanted: Wanted, near: tuple[float, float] | None) -> list[Found]:
     missing = ""
+    of_kind: set[int] = set()  # "logan airport" is the airport, not a hotel that has it in its name
     if wanted.kind:
       groups = [self.spellings(w, ("@",)) for w in wanted.words]
       ids = self.having([["=" + wanted.kind], *groups, *([["@" + wanted.state]] if wanted.state else [])]) if all(groups) else set()
@@ -251,9 +252,9 @@ class Places:
       ids = self.named(wanted.words, wanted.state)
       if not ids and len(wanted.words) > 1 and (other := kind_and_town(wanted)) is not None and (found := self.search(other, near)):
         return found
-      if not ids and (split := name_and_kind(wanted)) is not None:
-        wanted, kind = split
-        ids = self.having([["=" + kind]], self.named(wanted.words, wanted.state))
+      if (split := name_and_kind(wanted)) is not None:
+        of_kind = self.having([["=" + split[1]]], self.named(split[0].words, wanted.state))
+        ids |= of_kind
       if not ids and len(wanted.words) > 1:  # without the word that says least
         for word in sorted(wanted.words, key=lambda w: -max(self.uses(w), self.uses("@" + w)) or -math.inf):
           if ids := self.named(tuple(w for w in wanted.words if w != word), wanted.state):
@@ -261,13 +262,13 @@ class Places:
             break
     asked = set(wanted.words)
     found = []
-    for lat, lon, name, label, street, town, state in self.rows(ids):
+    for ident, lat, lon, name, label, street, town, state in self.rows(ids):
       latitude, longitude = lat * COORDINATE, lon * COORDINATE
       ordered = [w for w in address.words(name) if w not in address.FILLER]
       own = set(ordered)
       where = ", ".join(x for x in (street or label, " ".join(x for x in (town if label != TOWN else "", state.upper()) if x)) if x)
       found.append(Found(name, where, latitude, longitude, kilometers(near, (latitude, longitude)) if near else None,
-                         bool(wanted.kind) or (not missing and bool(own) and own <= asked), label == TOWN, missing,
+                         bool(wanted.kind) or ident in of_kind or (not missing and bool(own) and own <= asked), label == TOWN, missing,
                          tuple(ordered[:len(wanted.words)]) == wanted.words, label in NO_ROAD))
     return found
 
