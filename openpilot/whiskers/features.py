@@ -82,6 +82,9 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersRadarLead", Place.DRIVING, tr_noop("Follow Cars with the Car's Own Radar"), tr_noop(
     "Takes the distance and speed of the car ahead from the front radar. Only with the extra hardware that keeps the radar and the factory emergency " +
     "braking on, see docs/whiskerspilot/AEB.md. Without it, it does nothing."), next_drive=True),
+  Feature("WhiskersIgnoreRadarPoints", Place.DRIVING, tr_noop("Ignore the Radar's Object Reports"), tr_noop(
+    "For the first drives after the radar was told to report the objects it sees: they are recorded, and WhiskersPilot follows and brakes as if there " +
+    "were none. It does nothing if the radar doesn't report objects."), next_drive=True),
   Feature("WhiskersSecondWitness", Place.DRIVING, tr_noop("Trust a Car Two Sensors See"), tr_noop(
     "Follows and brakes for a car sooner when the radar or the car's own camera measures it where WhiskersPilot's camera has only a hint of one, and " +
     "notices sooner when somebody cuts in. A sensor alone never brakes. Needs a radar that reports objects, or one of the settings above."),

@@ -15,6 +15,9 @@ it: public drives of Sonatas with the setting on, whose radar says that its emer
 Why not upstream's script (tools/scripts/car/hyundai_enable_radar_points.py): that one writes first and checks afterwards, and its way back is the
 value from its list, not the one that was there. Here nothing is written unless the radar is on upstream's list, has the factory value, and
 radar_read.py has saved its original values. The new value is read back, and if it isn't what was asked for, the original is written again.
+
+on also turns on the setting "Ignore the Radar's Object Reports", before it writes: WhiskersPilot records the reports and drives as before, until that
+setting is turned off.
 """
 import argparse
 import json
@@ -101,12 +104,16 @@ def on_the_car(action: str, bus: int) -> int:
     raise Refused("run radar_read.py first: it saves the radar's original values")
   from opendbc.car.structs import CarParams
   from opendbc.car.uds import UdsClient
+  from openpilot.common.params import Params
+  from openpilot.whiskers.radar_setting import IGNORE
   from panda import Panda
   with Panda() as panda:
     panda.set_safety_mode(CarParams.SafetyModel.elm327)
     panda.can_clear(0xFFFF)
     time.sleep(0.5)
     standing([(m[0], bytes(m[1]), m[2]) for m in panda.can_recv()])
+    if action == "on":
+      Params().put_bool(IGNORE, True, block=True)
     print(change(UdsClient(panda, 0x7D0, bus=bus, timeout=0.5), action, json.loads(ORIGINAL.read_text())["found"]))
   return 0
 

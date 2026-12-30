@@ -8,6 +8,10 @@ isn't repeated. From the PC:
   python openpilot/tools/whiskers/radar_points.py answer
 
 It is left out where the radar stays on next to WhiskersPilot: a diagnostic session might interrupt the emergency braking that is being kept.
+
+With the setting WhiskersIgnoreRadarPoints, WhiskersPilot drives as if the radar reported no objects. They are in the recordings all the same. For
+the first drives after radar_points.py has switched them on: otherwise upstream follows and brakes on them from the next start, with no way to tell it
+not to but the radar's own setting.
 """
 import datetime
 
@@ -16,10 +20,17 @@ from opendbc.car.isotp_parallel_query import IsoTpParallelQuery
 from openpilot.common.swaglog import cloudlog
 
 ASK, ANSWER = "WhiskersReadRadar", "WhiskersRadarSetting"
+IGNORE = "WhiskersIgnoreRadarPoints"
 RADAR = 0x7D0
 SESSION = 0x07  # the one upstream's hyundai_enable_radar_points.py reads this radar with
 FIRMWARE, POINTS = 0xF100, 0x0142
 TIMEOUT = 0.2   # s
+
+
+def ignore_points(CP) -> None:
+  """Call it before the RadarInterface is made, and before the car's camera takes the radar's place"""
+  if CP.brand == "hyundai":
+    CP.radarUnavailable = True
 
 
 def may_ask(CP) -> bool:

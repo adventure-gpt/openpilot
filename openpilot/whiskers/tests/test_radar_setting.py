@@ -1,9 +1,14 @@
 """Reading the radar's setting for object reports at a start, and changing it with a way back. The radar here answers like the real one, over ISO-TP."""
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
+from opendbc.car import structs
 from opendbc.car.can_definitions import CanData
-from opendbc.car.hyundai.values import CAR, HyundaiFlags
+from opendbc.car.car_helpers import interfaces
+from opendbc.car.hyundai.values import CAR, HyundaiFlags, use_camera_objects
 from opendbc.car.uds import NegativeResponseError
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
@@ -92,6 +97,29 @@ class TestReadOnce(OpenpilotTestCase):
     self.assertEqual(CP.carFingerprint, CAR.HYUNDAI_SONATA)
 
 
+class TestIgnore(unittest.TestCase):
+  def test_the_reports_reach_nobody(self):
+    """And then the car's own camera may take their place, which it doesn't next to a radar that is listened to"""
+    for ignore in (False, True):
+      CP = sonata()
+      CP.radarUnavailable = False
+      if ignore:
+        radar_setting.ignore_points(CP)
+      points = [(0, [CanData(0x500 + i, bytes([0, 0, 0x40, 0x10, 0, 0, 0, 0]), 1) for i in range(32)])]
+      radar = interfaces[CP.carFingerprint].RadarInterface(CP)
+      self.assertEqual(radar.rcp is None, ignore)
+      if ignore:
+        for _ in range(20):
+          seen = radar.update(points)
+          self.assertFalse(seen is not None and len(seen.points))
+      self.assertEqual(use_camera_objects(CP), ignore)
+
+  def test_other_brands_are_left_alone(self):
+    CP = structs.CarParams(brand="toyota", radarUnavailable=False)
+    radar_setting.ignore_points(CP)
+    self.assertFalse(CP.radarUnavailable)
+
+
 class Uds:
   """The radar for the tool that changes it. keeps: what it has after a write, by what was written"""
 
@@ -117,7 +145,7 @@ def saved(value: bytes = OFF, firmware: bytes = SONATA) -> dict[str, str]:
   return {"0xf100": firmware.hex(), "0x0142": value.hex()}
 
 
-class TestChange(unittest.TestCase):
+class TestChange(OpenpilotTestCase):
   def test_on_and_back(self):
     uds = Uds()
     self.assertIn("done", change(uds, "on", saved()))
@@ -157,6 +185,30 @@ class TestChange(unittest.TestCase):
     for messages in ([], [wheels], [stopped], [wheels, engine], [(0x386, bytes([0, 0, 40, 0, 0, 0, 0, 0]), 0), stopped]):
       with self.assertRaises(Refused):
         standing(messages)
+
+  def test_on_does_not_change_the_driving(self):
+    """WhiskersPilot is told to ignore the reports before the radar is told to send them, and only when it may be"""
+    stands, runs = [(0x386, bytes(8), 0), (0x316, bytes(8), 0)], [(0x386, bytes(8), 0), (0x316, bytes([0, 0, 0x20, 0x0B, 0, 0, 0, 0]), 0)]
+    for action, messages, ignored in (("on", runs, False), ("restore", stands, False), ("on", stands, True)):
+      Params().remove(radar_setting.IGNORE)
+      uds, panda, ignored_at_write = Uds(OFF if action == "on" else ON), mock.MagicMock(), []
+
+      def write(i, value, before=ignored_at_write, to_radar=uds.write_data_by_identifier):
+        before.append(Params().get_bool(radar_setting.IGNORE))
+        to_radar(i, value)
+      uds.write_data_by_identifier = write
+      panda.Panda.return_value.__enter__.return_value.can_recv.return_value = messages
+      with tempfile.TemporaryDirectory() as folder, mock.patch.dict("sys.modules", panda=panda), mock.patch("opendbc.car.uds.UdsClient", return_value=uds), \
+           mock.patch.object(radar_points, "ORIGINAL", Path(folder) / "original.json"), mock.patch.object(radar_points.subprocess, "run"), \
+           mock.patch.object(radar_points.time, "sleep"), mock.patch("builtins.print"):
+        radar_points.ORIGINAL.write_text(json.dumps({"found": saved()}))
+        if messages is runs:
+          with self.assertRaises(Refused):
+            radar_points.on_the_car(action, 0)
+        else:
+          radar_points.on_the_car(action, 0)
+      self.assertEqual(ignored_at_write, [] if messages is runs else [ignored])
+      self.assertEqual(Params().get_bool(radar_setting.IGNORE), ignored)
 
   def test_needs_the_word(self):
     for action in ("on", "restore"):
