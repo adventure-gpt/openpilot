@@ -76,6 +76,8 @@ comma's servers have rows of their own there.
 | Time at a Stop | Shows under your speed how long you have been standing, after five seconds. Not in park or reverse, and not in the first minute of a drive. | On | No | `WhiskersStoppedTimer` |
 | Side Window on Your Turn Signal | Shows the side window as the cabin camera sees it while your turn signal is on. It is no blind spot check: look over your shoulder. | Off | No | `WhiskersSideView` |
 | Calm Night Screen | When it is dark, the camera picture fades to a dark screen with the path, the car ahead, your speed and directions. Alerts stay as bright as ever and bring the picture back at once, and so do your turn signal, a turn on your route and a tap on the screen. | On | No | `WhiskersNightScreen` |
+| Brightness by Day | How bright the screen is while you drive by day. Auto follows the light outside. Dim is hard to read in the sun. | Auto | No | `WhiskersDayBrightness` |
+| Brightness at Night | How bright the screen is while you drive in the dark. Auto is the darkest that the display does well. Dimmer darkens everything a little more, alerts too. | Auto | No | `WhiskersNightBrightness` |
 | Larger Text While Driving | Speeds, distances, directions and alerts on the driving screen are about a quarter larger, where they fit. | On | No | `WhiskersLargeText` |
 
 ## Navigation

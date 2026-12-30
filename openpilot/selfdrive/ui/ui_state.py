@@ -17,6 +17,8 @@ from openpilot.common.hardware import HARDWARE, PC
 from openpilot.common.hardware.usb import cable_connected, get_usb_state, is_chestnut_usb_id, usb_host_connected
 from openpilot.selfdrive.modeld.helpers import chestnut_compiled
 from openpilot.selfdrive.selfdrived.alertmanager import OFFROAD_ALERTS
+from openpilot.selfdrive.ui.whiskers.brightness import Brightness
+from openpilot.selfdrive.ui.whiskers.night import read_inputs
 
 BACKLIGHT_OFFROAD = 65 if HARDWARE.get_device_type() == "mici" else 50
 BACKLIGHT_MIN = 30  # the lowest backlight the display shows properly
@@ -317,6 +319,7 @@ class Device:
     self._brightness_thread: threading.Thread | None = None
     self._brightness_event = threading.Event()
     self._brightness_target: int = 0
+    self._chosen_brightness = Brightness()  # WhiskersPilot
 
   @property
   def awake(self) -> bool:
@@ -381,6 +384,11 @@ class Device:
         clipped_brightness = ((clipped_brightness + 16.0) / 116.0) ** 3.0
 
       clipped_brightness = float(np.interp(clipped_brightness, [0, 1], [BRIGHTNESS_MIN, 100]))
+
+      # WhiskersPilot
+      clipped_brightness = self._chosen_brightness.update(read_inputs(ui_state.sm)[0], ui_state.light_sensor, clipped_brightness, time.monotonic())
+      if self._chosen_brightness.changed:
+        self._brightness_filter.x = clipped_brightness
 
     brightness = self._brightness_filter.update(clipped_brightness)
     gui_app.set_dim(1 - brightness / BACKLIGHT_MIN)

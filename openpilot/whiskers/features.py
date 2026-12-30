@@ -233,6 +233,12 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersNightScreen", Place.SCREEN, tr_noop("Calm Night Screen"), tr_noop(
     "When it is dark, the camera picture fades to a dark screen with the path, the car ahead, your speed and directions. Alerts stay as bright as " +
     "ever and bring the picture back at once, and so do your turn signal, a turn on your route and a tap on the screen."), default=True),
+  Feature("WhiskersDayBrightness", Place.SCREEN, tr_noop("Brightness by Day"), tr_noop(
+    "How bright the screen is while you drive by day. Auto follows the light outside. Dim is hard to read in the sun."),
+    default=0, choices=((0, tr_noop("Auto")), (50, tr_noop("Dim")), (75, tr_noop("Medium")), (100, tr_noop("Full")))),
+  Feature("WhiskersNightBrightness", Place.SCREEN, tr_noop("Brightness at Night"), tr_noop(
+    "How bright the screen is while you drive in the dark. Auto is the darkest that the display does well. Dimmer darkens everything a little more, " +
+    "alerts too."), default=0, choices=((0, tr_noop("Auto")), (18, tr_noop("Dimmer")), (45, tr_noop("Brighter")), (65, tr_noop("Bright")))),
   Feature("WhiskersLargeText", Place.SCREEN, tr_noop("Larger Text While Driving"), tr_noop(
     "Speeds, distances, directions and alerts on the driving screen are about a quarter larger, where they fit."), default=True),
 
