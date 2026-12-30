@@ -205,6 +205,9 @@ where care isn't wrong, and nothing tells them from a real stop in that second.
   added in the file on the 3X only, not in this repository.
 - **A light.** The map has most of them but never their color. The model has to see red.
 - **A bend that both draw too wide.**
+- **A standing or crawling car far ahead on a fast road.** The camera first takes it for a moving one, but the distance it gives falls as it should. Over 38 mph,
+  when the camera sees that car clearly slower than ours and the distance says it is slower still, the distance counts, with 3 m/s taken off (`Shrinking` in
+  `lead_braking.py`). On all recorded drives that is 5 times in 34 minutes over 38 mph, 4 s in all, each time behind slow traffic, and it calls for 1.6 m/s² at most.
 - **A car ahead that brakes very hard.** The camera notices the braking late. Since 2026-12-29 the braking is also read from the car's falling speed (`lead_braking.py`), which
   shows it about half a second earlier. What that speed calls for is then asked for at once, up to the usual 3.5 m/s², and harder braking goes on until our car is as slow
   as one that almost stands: close behind it the driving model puts it up to 11 m too far away. WhiskersSim, camera only, Stronger Emergency Braking on, five

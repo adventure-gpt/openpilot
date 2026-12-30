@@ -6,7 +6,7 @@ import numpy as np
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc
-from openpilot.whiskers.lead_braking import FRAMES, HARDEST, NOTHING, Followed, LeadBraking, Seen, SourcesBraking
+from openpilot.whiskers.lead_braking import FRAMES, HARDEST, NOTHING, Followed, LeadBraking, Seen, Shrinking, SourcesBraking
 
 
 def lead(gap: float, speed: float, prob: float = 0.99, present: bool = True):
@@ -24,6 +24,37 @@ def follow(braking: float, seconds: float = 2.0, v: float = 20.0, gap: float = 3
     if k * DT_MDL >= 2.0:
       said.append(out)
   return said
+
+
+class TestShrinking(unittest.TestCase):
+  @staticmethod
+  def said(v: float, true: float, camera: float, gap: float = 110.0, seconds: float = 1.5, noise: float = 0.0, radar: bool = False) -> list[float]:
+    rng, rule, out = np.random.default_rng(0), Shrinking(DT_MDL), []
+    for _ in range(int(seconds / DT_MDL)):
+      gap += (true - v) * DT_MDL
+      out.append(rule.update(SimpleNamespace(present=True, radar=radar, modelProb=0.8, dRel=gap + noise * rng.standard_normal(), vLead=camera), v))
+    return out
+
+  def test_a_standing_car_that_looks_like_a_moving_one(self):
+    out = self.said(24.5, 0.0, 17.0)
+    first = next(k for k, x in enumerate(out) if x > 0.0) * DT_MDL
+    assert first < 0.9 and abs(out[-1] - 14.0) < 0.1, (first, out[-1])
+
+  def test_only_then(self):
+    for what in ({"v": 24.5, "true": 0.0, "camera": 23.0}, {"v": 24.5, "true": 15.0, "camera": 17.0}, {"v": 15.0, "true": 0.0, "camera": 9.0},
+                 {"v": 24.5, "true": 0.0, "camera": 17.0, "radar": True}, {"v": 24.5, "true": 0.0, "camera": 17.0, "noise": 4.0},
+                 {"v": 24.5, "true": 0.0, "camera": 3.0}):
+      assert max(self.said(**what)) == 0.0, what
+
+  def test_it_fades(self):
+    rule, gap = Shrinking(DT_MDL), 110.0
+    for _ in range(25):
+      gap -= 24.5 * DT_MDL
+      rule.update(SimpleNamespace(present=True, radar=False, modelProb=0.8, dRel=gap, vLead=17.0), 24.5)
+    before = rule.slower
+    after = rule.update(SimpleNamespace(present=True, radar=False, modelProb=0.8, dRel=gap + 10.0, vLead=17.0), 24.5)
+    assert before - 0.5 < after < before
+    assert rule.update(SimpleNamespace(present=False, radar=False, modelProb=0.0, dRel=0.0, vLead=0.0), 24.5) == 0.0
 
 
 class TestLeadBraking(unittest.TestCase):
