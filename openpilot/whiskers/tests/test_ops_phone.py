@@ -164,10 +164,10 @@ class TestPhone(PageCase):
     self.sign_in()
     for width, height in ((320, 568), (393, 852), (440, 956), (667, 375), (844, 390), (852, 393)):
       self.page.set_viewport_size({"width": width, "height": height})
-      for place in ("", "#/branches", "#/tests", "#/plans", "#/improvements", f"#/sessions/session/claude%3A{ASKS}", "account"):
+      for place in ("", "#/branches", "#/tests", "#/plans", "#/improvements", "#/hardware", f"#/sessions/session/claude%3A{ASKS}", "account"):
         with self.subTest(width=width, place=place):
           self.page.goto(self.url + place)
-          known = {"account": "#who:not(:empty)", "#/tests": ".check a", "#/improvements": ".better"}
+          known = {"account": "#who:not(:empty)", "#/tests": ".check a", "#/improvements": ".better", "#/hardware": ".gear"}
           there = "#chat article" if "session/" in place else known.get(place, "#list > *:not(.skeleton):not(.chips)")
           self.page.wait_for_selector(there)
           self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth"))
@@ -177,6 +177,14 @@ class TestPhone(PageCase):
             self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth"))
             self.assertEqual(self.page.evaluate(SMALL), [])
             self.assertLess(max(b["height"] for b in (x.bounding_box() for x in self.page.locator(".choice button").all())), 50)
+          if place == "#/hardware":
+            for project in ("cameras", "steering", "plan"):
+              self.page.click(f"#hw-{project} > summary")
+            self.page.click("#gear-bill > summary")
+            self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+            beyond = "[...document.querySelectorAll('.gears *')].filter((e) => !e.closest('svg') && e.getBoundingClientRect().right > innerWidth + 1).length"
+            self.assertEqual((self.page.evaluate(SMALL), self.page.evaluate(beyond)), ([], 0))
+            self.shot(f"hardware-{width}x{height}")
           if place == "#/tests":
             self.assertEqual(self.page.locator(".check a").count(), 2)
             self.shot(f"tests-{width}x{height}")

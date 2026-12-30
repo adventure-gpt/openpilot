@@ -24,13 +24,13 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from openpilot.tools.whiskers.pipeline import gate, hosts
-from openpilot.tools.whiskers.pipeline.ops import improvements, progress
+from openpilot.tools.whiskers.pipeline.ops import hardware, improvements, progress
 from openpilot.tools.whiskers.pipeline.ops.sources import REPO, Sources, excerpt, read_json
 
 PORT = 8377
 WEB = Path(__file__).resolve().parent / "web"
 CLOUD = WEB.parents[2] / "cloud" / "web" / "assets"  # the same look
-FILES = {"/": WEB / "index.html", "/ops.js": WEB / "ops.js", "/ops.css": WEB / "ops.css",
+FILES = {"/": WEB / "index.html", "/ops.js": WEB / "ops.js", "/hardware.js": WEB / "hardware.js", "/ops.css": WEB / "ops.css",
          "/badge.webp": CLOUD / "badge.webp", "/inter.woff2": CLOUD / "inter.woff2",
          "/icon.png": WEB / "icon-192.png",
          "/manifest.webmanifest": WEB / "manifest.webmanifest",
@@ -292,6 +292,8 @@ class Ops:
         return self.plans()
       case "/api/improvements":
         return improvements.listing()
+      case "/api/hardware":
+        return hardware.listing()
       case "/api/log":
         return self.log(q.get("run", ""), q.get("check", ""))
       case "/api/plan":

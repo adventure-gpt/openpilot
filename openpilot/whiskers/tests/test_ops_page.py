@@ -504,6 +504,50 @@ class TestPage(PageCase):
     self.page.click(".ask button")  # from the wish to what became of it
     self.assertEqual(self.page.evaluate("[document.activeElement.id, document.activeElement.open]"), ["better-a", True])
 
+  def test_hardware_adds_up_what_is_chosen(self):
+    self.open()
+    self.page.click("nav a[data-page=improvements]")
+    self.page.click(".gearcard")
+    self.page.wait_for_selector(".gear")
+    self.assertIn("Nothing is ordered", self.page.locator(".hero").inner_text())
+    total, on = (lambda: self.page.inner_text(".total .big")), (lambda: self.page.locator(".part-row[aria-pressed=true] b").all_text_contents())
+    self.assertEqual((total(), self.page.locator(".map .hub").count()), ("$1,275", 1))
+    self.page.click("[data-key=set0]")
+    self.assertEqual((total(), len(on()), self.page.locator(".map .hub").count()), ("$35", 1, 0))
+    self.page.click("[data-key=c4]")  # brings what it needs
+    self.assertEqual((total(), len(on())), ("$1,076", 5))
+    self.page.click("[data-key=sight]")
+    self.assertIn("95%", self.page.inner_text(".sees"))
+    self.page.click("[data-key=jetson]")  # and what needs it goes with it
+    self.assertEqual((total(), len(on())), ("$92", 2))
+    self.page.click("[data-key=full]")  # instead of the webcams
+    self.assertEqual((total(), len(on())), ("$5,826", 2))
+    self.page.reload()
+    self.page.wait_for_selector(".gear")
+    self.assertEqual(total(), "$5,826")  # kept
+    self.page.click("#hw-radar > summary")
+    self.assertIn("no price yet", self.page.inner_text("#hw-radar"))
+    self.assertEqual(self.page.locator("#hw-radar .from a").first.get_attribute("href")[:46], "https://github.com/adventure-gpt/openpilot/blo")
+    self.page.click(".choice button:has-text('Cameras')")
+    self.assertEqual((self.page.locator(".gear").count(), self.page.locator(".builder").count()), (2, 0))
+    self.page.click(".choice button:has-text('All')")
+    self.page.fill("#search input", "quickener")
+    self.assertEqual(self.page.locator(".gear").count(), 0)
+    self.assertIn("No project fits", self.page.inner_text("#list"))
+    self.page.fill("#search input", "torque interceptor")
+    self.assertEqual(self.page.locator(".gear[open] mark").all_text_contents(), ["Torque interceptor"])
+    self.shot("hardware-search")
+
+  def test_a_changed_document_shows(self):
+    state = self.tmp / "improvements" / improvements.STATE
+    state.write_text(json.dumps(json.loads(state.read_text(encoding="utf-8")) | {"documents": ["compute"]}), encoding="utf-8")
+    self.open()
+    self.page.click("nav a[data-page=hardware]")
+    self.page.click("#hw-compute > summary")
+    self.assertIn("Changed since this page was written: More computing power", self.page.inner_text("#hw-compute .beware"))
+    self.page.click("#hw-radar > summary")
+    self.assertEqual(self.page.locator("#hw-radar .beware").count(), 0)
+
   def test_old_improvements_say_so(self):
     state = self.tmp / "improvements" / improvements.STATE
     state.write_text(json.dumps(json.loads(state.read_text(encoding="utf-8")) | {"at": NOW - 7200}), encoding="utf-8")
@@ -538,7 +582,7 @@ class TestPage(PageCase):
     self.assertEqual(small, [])
     self.page.click(".back")
     self.page.wait_for_selector("#list")
-    for page in ("sessions", "branches", "tests", "plans", "improvements"):
+    for page in ("sessions", "branches", "tests", "plans", "improvements", "hardware"):
       self.page.click(f"nav a[data-page={page}]")
       self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth"), page)
 

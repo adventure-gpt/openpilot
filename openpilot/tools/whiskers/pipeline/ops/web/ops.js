@@ -3,7 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const STATES = {blocked: "Blocked", failed: "Failed", limit: "Usage limit", working: "Working", waiting: "Waiting", idle: "Idle", done: "Done", stopped: "Stopped", passed: "Passed", unknown: "Not finished"};
 const WHO = {person: "You", agent: "Agent", tool: "Tool", result: "Result", note: "Note"};
-const PAGES = ["sessions", "branches", "tests", "plans", "improvements", "search"];
+const PAGES = ["sessions", "branches", "tests", "plans", "improvements", "hardware", "search"];
 const VERSION = document.querySelector("meta[name=version]").content;
 const PHONE = document.querySelector("meta[name=place]").content === "phone";  // through public.py, from anywhere, after signing in
 const MANY = 12;
@@ -87,6 +87,7 @@ function route() {
   if (at.page === "search" && !samePage) search();
   if (at.page === "plans") loadPlans();
   if (at.page === "improvements") loadBetter();
+  if (at.page === "hardware") loadGear();
   document.body.classList.toggle("reading", Boolean(at.id));
   draw(true);
   openDetail();
@@ -328,6 +329,7 @@ function betterList(words) {
     seen = better.found.filter((f) => has(words, f.what, f.state)), faults = rank.flatMap((s) => seen.filter((f) => f.status === s)), checks = seen.filter((f) => !f.status);
   const jump = (id, how, text) => el("button", {type: "button", className: `how ${how}`, onclick: () => goTo(id)}, text), working = only ? "" : workingNow(words);
   return [el("div", {className: "betters"}, better.at && !old && !better.problems.length ? "" : el("p", {className: "beware"}, better.at ? `This was put together ${ago(better.at)}${better.problems.length ? `, without ${better.problems.join(", ")}` : ""}, so it may be out of date.` : "Where each one is now isn't known at the moment."),
+    gearCard(),
     el("div", {className: "versions"}, versionNow("car", better.items), versionNow("next", better.items)),
     warnings.length ? el("div", {className: "beware"}, el("h3", {}, "Be ready to brake or steer yourself"), el("ul", {}, ...warnings.map((i) => el("li", {}, i.beware)))) : "",
     chips, el("p", {className: "jumps"}, ...parts.map(([status, some]) => jump(`part-${status}`, status, `${some.length} ${SHORT[status]}`)), better.asked.length && !only ? jump("asked", "", "What you asked for") : ""),
@@ -351,15 +353,15 @@ function changed(node, ...what) {
 
 function draw(now_) {
   for (const a of document.querySelectorAll("nav a")) a.dataset.page === at.page ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
-  if (!data && !["search", "plans", "improvements"].includes(at.page)) return;
+  if (!data && !["search", "plans", "improvements", "hardware"].includes(at.page)) return;
   const words = at.page === "search" ? "" : $("search").q.value.trim();
-  document.querySelector("main").classList.toggle("broad", ["branches", "tests", "improvements"].includes(at.page) && !at.id);
+  document.querySelector("main").classList.toggle("broad", ["branches", "tests", "improvements", "hardware"].includes(at.page) && !at.id);
   // only when something changed, or a label's age did: a list that is made anew under the pointer loses clicks
-  const sign = at.page === "improvements" ? JSON.stringify([at, words, only, betterSign, data?.sessions.filter((s) => s.ours && s.place === "working").map((s) => [s.id, s.name])]) : JSON.stringify([at, words, source, all, allOthers, everything, plans?.length, hits?.hits?.length, data?.sessions, data?.branches, data?.tests, Math.floor(Date.now() / 30000)]);
+  const sign = at.page === "improvements" ? JSON.stringify([at, words, only, betterSign, data?.sessions.filter((s) => s.ours && s.place === "working").map((s) => [s.id, s.name])]) : at.page === "hardware" ? JSON.stringify([at, words, gearTopic, gearSign]) : JSON.stringify([at, words, source, all, allOthers, everything, plans?.length, hits?.hits?.length, data?.sessions, data?.branches, data?.tests, Math.floor(Date.now() / 30000)]);
   if (now_ || sign !== drawn) {
     drawn = sign;
     const box = $("list"), top = box.scrollTop, focused = box.contains(document.activeElement) ? [...box.querySelectorAll("a, button")].indexOf(document.activeElement) : -1;
-    box.replaceChildren(...{sessions: sessionList, branches: branchList, tests: testList, plans: planList, improvements: betterList, search: searchList}[at.page](words).flat());
+    box.replaceChildren(...{sessions: sessionList, branches: branchList, tests: testList, plans: planList, improvements: betterList, hardware: gearList, search: searchList}[at.page](words).flat());
     box.scrollTop = top;
     if (focused >= 0) box.querySelectorAll("a, button")[focused]?.focus({preventScroll: true});
   }

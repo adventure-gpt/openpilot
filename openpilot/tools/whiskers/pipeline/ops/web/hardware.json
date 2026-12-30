@@ -1,0 +1,2716 @@
+{
+ "checked": "2026-12-30",
+ "hold": "Nothing gets ordered until you say so. Earlier approvals are withdrawn, and a good price or a passed test is not a yes.",
+ "next": {
+  "part": "case",
+  "text": "Drives are then safe on a long trip, before there is a Jetson. The case stays useful at home. Skip it if you want the Jetson within a few weeks, or if the disk is already in a case."
+ },
+ "free": {
+  "you": [
+   [
+    "Say which 2 TB disk it is",
+    "A photo of both sides is enough. Is it a spare one, or the one with the archive?",
+    "storage"
+   ],
+   [
+    "One session in an empty lot",
+    "The steering strength test. Approved, the test version is built.",
+    "steering"
+   ],
+   [
+    "A drive in the mode Factory AEB",
+    "20 minutes or more. It comes before any radar part.",
+    "radar"
+   ],
+   [
+    "An old USB stick in the parked 3X",
+    "Plug it in. We look whether its port feeds a disk and GPS stays as good.",
+    "storage"
+   ]
+  ],
+  "us": [
+   [
+    "The big driving model on your recorded drives",
+    "Next to today's model, at your stops, bends and turns.",
+    "compute"
+   ],
+   [
+    "What the cabin camera sees at lane changes",
+    "Counted in the recordings, by day and at night.",
+    "cameras"
+   ]
+  ]
+ },
+ "sets": [
+  [
+   "First buy",
+   [
+    "case"
+   ]
+  ],
+  [
+   "Just the Jetson",
+   [
+    "jetson"
+   ]
+  ],
+  [
+   "Cheap way, everything",
+   [
+    "case",
+    "jetson",
+    "c1",
+    "c3",
+    "c4",
+    "radar"
+   ]
+  ],
+  [
+   "Full way, everything",
+   [
+    "full",
+    "fenders",
+    "radar",
+    "board"
+   ]
+  ]
+ ],
+ "parts": {
+  "case": {
+   "title": "USB case for your 2 TB disk",
+   "note": "The first buy, when you say so. Holds drives on the 3X while there is no connection home.",
+   "project": "storage",
+   "source": "plan",
+   "lines": [
+    {
+     "item": "USB-C case for an M.2 NVMe disk (Insignia)",
+     "shop": "Best Buy",
+     "qty": 1,
+     "low": 35,
+     "expected": 35,
+     "high": 35,
+     "basis": "seen in a search summary",
+     "link": "https://www.bestbuy.com/product/insignia-m-2-nvme-to-usb-c-ssd-enclosure-black/J2FPJKSYR3/sku/6500317"
+    }
+   ]
+  },
+  "jetson": {
+   "title": "Jetson Orin Nano Super",
+   "note": "The computer under the passenger seat. Your own 2 TB disk goes inside it, for $0.",
+   "project": "compute",
+   "source": "compute",
+   "instead": [
+    "full",
+    "fenders"
+   ],
+   "lines": [
+    {
+     "item": "Jetson Orin Nano Super developer kit, 8 GB, with fan and mains supply",
+     "shop": "SparkFun, or Seeed at $449",
+     "qty": 1,
+     "low": 399,
+     "expected": 399,
+     "high": 449,
+     "basis": "listed 2026-12-30, in stock, ships from January 5",
+     "link": "https://www.sparkfun.com/nvidia-jetson-orin-nano-developer-kit.html"
+    },
+    {
+     "item": "USB 3 cable, A to C, 3 m, to the 3X",
+     "shop": "several",
+     "qty": 1,
+     "low": 12,
+     "expected": 18,
+     "high": 35,
+     "basis": "estimate"
+    },
+    {
+     "item": "12 V lead, 5.5/2.5 mm plug, 25 W or more",
+     "shop": "several",
+     "qty": 1,
+     "low": 10,
+     "expected": 13,
+     "high": 25,
+     "basis": "estimate"
+    },
+    {
+     "item": "Fuse tap, wire, mount, strips",
+     "shop": "several",
+     "qty": 1,
+     "low": 17,
+     "expected": 25,
+     "high": 80,
+     "basis": "estimate"
+    }
+   ]
+  },
+  "disk": {
+   "title": "A new 500 GB disk",
+   "note": "Only if your 2 TB disk is the one that holds the archive.",
+   "project": "storage",
+   "source": "cheap",
+   "needs": [
+    "jetson"
+   ],
+   "lines": [
+    {
+     "item": "Disk 500 GB NVMe for system and recordings",
+     "shop": "several",
+     "qty": 1,
+     "low": 60.0,
+     "expected": 90.0,
+     "high": 130.0,
+     "basis": "estimate"
+    }
+   ]
+  },
+  "c1": {
+   "title": "One webcam looking back",
+   "note": "Step C1. Tested on a PC at home first, then behind the rear window.",
+   "project": "cameras",
+   "source": "cheap",
+   "instead": [
+    "full",
+    "fenders"
+   ],
+   "lines": [
+    {
+     "item": "USB webcam 1440p, 85 degrees (onn 1440p webcam with autofocus)",
+     "shop": "Walmart",
+     "qty": 1,
+     "low": 31.43,
+     "expected": 31.43,
+     "high": 82.99,
+     "basis": "listed 2026-12-30, high is the IMX323 camera with a 2.8 to 12 mm lens",
+     "link": "https://www.walmart.com/ip/957953734"
+    },
+    {
+     "item": "Active USB 2.0 extension 16 ft (Monoprice 16 ft active)",
+     "shop": "Monoprice at Walmart",
+     "qty": 1,
+     "low": 15.62,
+     "expected": 15.62,
+     "high": 37.99,
+     "basis": "listed 2026-12-30",
+     "link": "https://www.walmart.com/ip/40500580"
+    },
+    {
+     "item": "Mount with a light shield (cardboard or 3D print, tape)",
+     "shop": "own",
+     "qty": 1,
+     "low": 5.0,
+     "expected": 10.0,
+     "high": 25.0,
+     "basis": "estimate"
+    }
+   ]
+  },
+  "c3": {
+   "title": "Two more webcams, side windows",
+   "note": "Step C3. Covers most of the blind spot, without a hole.",
+   "project": "cameras",
+   "source": "cheap",
+   "needs": [
+    "jetson",
+    "c1"
+   ],
+   "instead": [
+    "full",
+    "fenders"
+   ],
+   "lines": [
+    {
+     "item": "USB webcam for each rear side window (onn 1440p webcam with autofocus)",
+     "shop": "Walmart",
+     "qty": 2,
+     "low": 31.43,
+     "expected": 31.43,
+     "high": 82.99,
+     "basis": "listed 2026-12-30",
+     "link": "https://www.walmart.com/ip/957953734"
+    },
+    {
+     "item": "Active USB 2.0 extension 16 ft (Monoprice 16 ft active)",
+     "shop": "Monoprice at Walmart",
+     "qty": 2,
+     "low": 15.62,
+     "expected": 15.62,
+     "high": 37.99,
+     "basis": "listed 2026-12-30",
+     "link": "https://www.walmart.com/ip/40500580"
+    },
+    {
+     "item": "Mount with a light shield (3D print, tape)",
+     "shop": "own",
+     "qty": 2,
+     "low": 5.0,
+     "expected": 10.0,
+     "high": 25.0,
+     "basis": "estimate"
+    }
+   ]
+  },
+  "c4": {
+   "title": "Four cameras outside",
+   "note": "Step C4. Nose, tail and under both mirrors, in printed boxes.",
+   "project": "cameras",
+   "source": "cheap",
+   "needs": [
+    "jetson",
+    "c3"
+   ],
+   "instead": [
+    "full",
+    "fenders"
+   ],
+   "lines": [
+    {
+     "item": "USB fisheye for nose, tail and both mirrors (Arducam IMX291 160 degrees)",
+     "shop": "Arducam",
+     "qty": 4,
+     "low": 31.5,
+     "expected": 60.99,
+     "high": 74.12,
+     "basis": "listed, low is another reseller",
+     "link": "https://www.electrohubmart.com/product/arducam-1080p-low-light-wdr-ultra-wide-angle-usb-camera-module/"
+    },
+    {
+     "item": "Weatherproof box with a window, gasket, drying bag (3D print in ASA)",
+     "shop": "own",
+     "qty": 4,
+     "low": 8.0,
+     "expected": 15.0,
+     "high": 30.0,
+     "basis": "estimate"
+    },
+    {
+     "item": "Active USB 2.0 extension 16 ft (Monoprice 16 ft active)",
+     "shop": "Monoprice at Walmart",
+     "qty": 2,
+     "low": 15.62,
+     "expected": 15.62,
+     "high": 37.99,
+     "basis": "listed, the other two come from C3",
+     "link": "https://www.walmart.com/ip/40500580"
+    },
+    {
+     "item": "Powered USB hub with 7 to 24 V input (CoolGear CG-U3MICRO4PH or similar)",
+     "shop": "Newegg",
+     "qty": 1,
+     "low": 30.0,
+     "expected": 40.0,
+     "high": 80.0,
+     "basis": "estimate, no price seen"
+    },
+    {
+     "item": "Outdoor tape, sealant, clips, fuse",
+     "shop": "several",
+     "qty": 1,
+     "low": 20.0,
+     "expected": 40.0,
+     "high": 80.0,
+     "basis": "estimate"
+    }
+   ]
+  },
+  "radar": {
+   "title": "Radar box",
+   "note": "Keeps the factory emergency braking on while WhiskersPilot drives.",
+   "project": "radar",
+   "source": "aeb",
+   "lines": [
+    {
+     "item": "Red panda, the box's computer",
+     "shop": "comma, out of stock",
+     "qty": 1,
+     "low": 99,
+     "expected": 99,
+     "high": 99,
+     "basis": "listed 2026-12-22",
+     "link": "https://comma.ai/shop/red-panda"
+    },
+    {
+     "item": "Harness box, with the relay that joins the wires when anything fails",
+     "shop": "comma",
+     "qty": 1,
+     "low": 50,
+     "expected": 50,
+     "high": 50,
+     "basis": "listed 2026-12-22",
+     "link": "https://comma.ai/shop/harness-box"
+    },
+    {
+     "item": "Harness connector, \"Developer\"",
+     "shop": "comma",
+     "qty": 1,
+     "low": 50,
+     "expected": 50,
+     "high": 50,
+     "basis": "listed 2026-12-22",
+     "link": "https://comma.ai/shop/harness-connector"
+    },
+    {
+     "item": "Plug and socket for the radar (7282-8850-30 and 7283-8850-30)",
+     "shop": "not chosen",
+     "qty": 1,
+     "low": null,
+     "expected": null,
+     "high": null,
+     "basis": "\"a few dollars\", no price written down"
+    }
+   ]
+  },
+  "board": {
+   "title": "Our own power board, two of them",
+   "note": "Only if the Jetson turns out to have a power problem.",
+   "project": "board",
+   "source": "parts",
+   "needs": [
+    "jetson|full"
+   ],
+   "lines": [
+    {
+     "item": "Five bare boards 100x80 mm, 4 layers, ENIG, 2 oz outside (quote of 2026-12-30)",
+     "shop": "JLCPCB",
+     "qty": 1,
+     "low": 61.3,
+     "expected": 61.3,
+     "high": 177.46,
+     "basis": "quoted, high is PCBWay",
+     "link": "https://cart.jlcpcb.com/quote"
+    },
+    {
+     "item": "Assembly of two on one side: setup, stencil, feeders, fixtures, handling (from the published fees)",
+     "shop": "JLCPCB",
+     "qty": 1,
+     "low": 95.0,
+     "expected": 115.0,
+     "high": 190.0,
+     "basis": "calculated",
+     "link": "https://jlcpcb.com/help/article/pcb-assembly-price"
+    },
+    {
+     "item": "Parts for one board (see board-bom.csv)",
+     "shop": "LCSC and Mouser",
+     "qty": 2,
+     "low": 40.0,
+     "expected": 52.0,
+     "high": 80.0,
+     "basis": "estimate from the BOM"
+    },
+    {
+     "item": "Shipping",
+     "shop": "JLCPCB",
+     "qty": 1,
+     "low": 25.54,
+     "expected": 30.0,
+     "high": 60.0,
+     "basis": "quoted for the bare boards",
+     "link": "https://cart.jlcpcb.com/quote"
+    },
+    {
+     "item": "A second round after the first test (same again without new parts)",
+     "shop": "JLCPCB",
+     "qty": 1,
+     "low": 0.0,
+     "expected": 120.0,
+     "high": 400.0,
+     "basis": "estimate"
+    }
+   ]
+  },
+  "full": {
+   "title": "Car-grade cameras, arrangement G",
+   "note": "Five sealed cameras and a bigger computer, in place of the Jetson and the webcams.",
+   "project": "full",
+   "source": "parts",
+   "instead": [
+    "jetson",
+    "disk",
+    "c1",
+    "c3",
+    "c4"
+   ],
+   "lines": [
+    {
+     "item": "Rear glass camera: USB 3 kit with camera, deserializer, 3 m coax (LI-USB30-VENUS-ISX031-GMSL2-060H)",
+     "shop": "Leopard Imaging",
+     "qty": 1,
+     "low": 589.0,
+     "expected": 589.0,
+     "high": 650.0,
+     "basis": "listed, stock not shown",
+     "link": "https://leopardimaging.com/product/automation-cameras/usb-3-0-cameras/usb-3-0-fakra-cameras/li-usb30-venus-isx031-gmsl2/li-usb30-venus-isx031-gmsl2-195h/"
+    },
+    {
+     "item": "Mount behind the rear glass with a light shield (3D print and VHB tape)",
+     "shop": "own or print service",
+     "qty": 1,
+     "low": 10.0,
+     "expected": 25.0,
+     "high": 50.0,
+     "basis": "estimate"
+    },
+    {
+     "item": "Camera computer: Orin NX 16 GB with four GMSL2 inputs (Seeed 100026552 (reComputer Robotics J4012 with GMSL))",
+     "shop": "Seeed Studio",
+     "qty": 1,
+     "low": 1639.0,
+     "expected": 1639.0,
+     "high": 2060.0,
+     "basis": "listed, high is RobotShop",
+     "link": "https://files.seeedstudio.com/Bazaar/product_pdf/100026552.pdf"
+    },
+    {
+     "item": "Fisheye camera 3 MP, 190 degrees, IP67 (Sensing SG3S-ISX031C-GMSL2F-H190XA (Seeed 101090101))",
+     "shop": "Seeed Studio",
+     "qty": 4,
+     "low": 459.0,
+     "expected": 459.0,
+     "high": 549.0,
+     "basis": "listed, high is another reseller",
+     "link": "https://www.seeedstudio.com/SG3S-ISX031C-GMSL2F-p-6245.html"
+    },
+    {
+     "item": "Recording disk 2 TB NVMe (Samsung 990 Pro 2 TB)",
+     "shop": "several",
+     "qty": 1,
+     "low": 306.0,
+     "expected": 380.0,
+     "high": 499.0,
+     "basis": "listed, December 2026 range",
+     "link": "https://lowpi.com/us/blog/ssd-prices-december-2026"
+    },
+    {
+     "item": "Camera cable 5 m, FAKRA Z female both ends, waterproof (Waveshare FAKRA-Dual-Female-Cable-174-L5M)",
+     "shop": "Waveshare",
+     "qty": 4,
+     "low": 10.31,
+     "expected": 10.99,
+     "high": 25.0,
+     "basis": "listed",
+     "link": "https://www.waveshare.com/fakra-dual-female-cable-174-l5m.htm"
+    },
+    {
+     "item": "Mini-FAKRA 4 in 1 to four FAKRA Z (to match the Seeed GMSL board, ask if included)",
+     "shop": "Seeed or Amphenol reseller",
+     "qty": 1,
+     "low": 0.0,
+     "expected": 30.0,
+     "high": 60.0,
+     "basis": "estimate"
+    },
+    {
+     "item": "12 V to 24 V converter 10 A, IP67, 9 to 20 V in (no brand, as listed at Newegg)",
+     "shop": "Newegg",
+     "qty": 1,
+     "low": 21.0,
+     "expected": 48.0,
+     "high": 90.0,
+     "basis": "listed",
+     "link": "https://www.newegg.com/p/3C6-03VM-03EC2?item=9SIC8DRM690340&negg_topt=0"
+    },
+    {
+     "item": "Fuse tap, 15 A fuse, ignition relay, 14 AWG wire, loom, ring terminals",
+     "shop": "auto parts store",
+     "qty": 1,
+     "low": 30.0,
+     "expected": 50.0,
+     "high": 90.0,
+     "basis": "estimate"
+    },
+    {
+     "item": "USB 3 gigabit Ethernet adapter with RTL8153, USB-C, and a short cable (any with RTL8153)",
+     "shop": "several",
+     "qty": 1,
+     "low": 15.0,
+     "expected": 25.0,
+     "high": 40.0,
+     "basis": "estimate"
+    },
+    {
+     "item": "Donor mirrors to drill, so the car's own stay whole (aftermarket or used 87610-L0040 and 87620-L0040)",
+     "shop": "eBay",
+     "qty": 2,
+     "low": 103.0,
+     "expected": 150.0,
+     "high": 247.0,
+     "basis": "listed, high is new from Hyundai",
+     "link": "https://www.hyundaipartsdeal.com/genuine/hyundai-mirror-assy-outside-rr-view-rh~87620-l0040.html"
+    },
+    {
+     "item": "Mounts for nose, tail and mirrors in ASA (3D print)",
+     "shop": "own or print service",
+     "qty": 1,
+     "low": 30.0,
+     "expected": 80.0,
+     "high": 200.0,
+     "basis": "estimate"
+    },
+    {
+     "item": "Grommets, butyl, dielectric grease, clips",
+     "shop": "auto parts store",
+     "qty": 1,
+     "low": 20.0,
+     "expected": 40.0,
+     "high": 70.0,
+     "basis": "estimate"
+    },
+    {
+     "item": "Calibration board and tags, rigid (ChArUco board on aluminum composite)",
+     "shop": "print shop",
+     "qty": 1,
+     "low": 25.0,
+     "expected": 45.0,
+     "high": 90.0,
+     "basis": "estimate"
+    },
+    {
+     "item": "Trim tools, step drill, crimper, multimeter",
+     "shop": "hardware store",
+     "qty": 1,
+     "low": 0.0,
+     "expected": 60.0,
+     "high": 150.0,
+     "basis": "estimate"
+    },
+    {
+     "item": "Shop help with the door wiring",
+     "shop": "local shop",
+     "qty": 1,
+     "low": 0.0,
+     "expected": 300.0,
+     "high": 1200.0,
+     "basis": "estimate"
+    },
+    {
+     "item": "Shipping, duties and price movement on step 2",
+     "shop": "",
+     "qty": 1,
+     "low": 100.0,
+     "expected": 300.0,
+     "high": 700.0,
+     "basis": "estimate"
+    }
+   ]
+  },
+  "fenders": {
+   "title": "Fender cameras, arrangement H",
+   "note": "Two more, looking back along the car. Only if G shows they are needed.",
+   "project": "full",
+   "source": "parts",
+   "needs": [
+    "full"
+   ],
+   "lines": [
+    {
+     "item": "Fender cameras 60 degrees: USB 3 kit (LI-USB30-VENUS-ISX031-GMSL2-060H, ask for the glued waterproof lens)",
+     "shop": "Leopard Imaging",
+     "qty": 2,
+     "low": 589.0,
+     "expected": 589.0,
+     "high": 650.0,
+     "basis": "listed",
+     "link": "https://leopardimaging.com/product/automation-cameras/usb-3-0-cameras/usb-3-0-fakra-cameras/li-usb30-venus-isx031-gmsl2/li-usb30-venus-isx031-gmsl2-195h/"
+    },
+    {
+     "item": "Fender pods, seals, cables (3D print in ASA)",
+     "shop": "own or print service",
+     "qty": 2,
+     "low": 25.0,
+     "expected": 50.0,
+     "high": 120.0,
+     "basis": "estimate"
+    }
+   ]
+  }
+ },
+ "projects": [
+  {
+   "id": "storage",
+   "topic": "computer",
+   "title": "2 TB disk for drives and clips",
+   "status": "hold",
+   "parts": [
+    "case"
+   ],
+   "more": [
+    "disk"
+   ],
+   "sources": [
+    "plan",
+    "compute"
+   ],
+   "need": "Lose no video on long trips, when nothing can be sent home.",
+   "gist": "118 hours of full recordings on board, against 4.6 hours on the 3X today.",
+   "text": [
+    "The 3X keeps the last 66 GB, about 4.6 hours at full rate, and then deletes the oldest, copied or not. Your 2 TB disk would hold everything until it is home.",
+    "It can start on the 3X in a $35 USB case, copying only while parked. Later it moves into the Jetson and copies during the drive. Same folders in both places, so nothing has to be converted."
+   ],
+   "tables": [
+    {
+     "title": "What 1,700 GB holds",
+     "head": [
+      "What is recorded",
+      "Per hour",
+      "Holds",
+      "At 75 minutes a day"
+     ],
+     "rows": [
+      [
+       "The 3X, everything (measured)",
+       "14.4 GB",
+       "118 hours",
+       "3 months"
+      ],
+      [
+       "And five cameras that compress well",
+       "27.9 GB",
+       "61 hours",
+       "7 weeks"
+      ],
+      [
+       "And one plain webcam instead",
+       "34 to 59 GB",
+       "29 to 49 hours",
+       "3 to 6 weeks"
+      ]
+     ],
+     "pick": 0,
+     "note": "The other 300 GB: 100 for the system and models, 200 always free."
+    },
+    {
+     "title": "Where it lives",
+     "head": [
+      "",
+      "On the 3X, in a USB case",
+      "In the Jetson"
+     ],
+     "rows": [
+      [
+       "Cost",
+       "About $35",
+       "$0 on top of the Jetson"
+      ],
+      [
+       "Copies",
+       "Only while parked, about 6 minutes for each hour driven",
+       "During the drive, each minute as it is finished"
+      ],
+      [
+       "Camera clips",
+       "No",
+       "Yes, written straight to it"
+      ],
+      [
+       "Gets home",
+       "Carry the disk to the PC, or the 3X's slow Wi-Fi",
+       "The Jetson's own Wi-Fi, or carry the disk"
+      ]
+     ]
+    },
+    {
+     "title": "Getting an hour of driving home",
+     "head": [
+      "Way",
+      "Time",
+      ""
+     ],
+     "rows": [
+      [
+       "Carry the disk to the PC",
+       "About 6 minutes",
+       "Best after a long trip"
+      ],
+      [
+       "Jetson on home Wi-Fi",
+       "About 8 minutes (estimate)",
+       "The normal way"
+      ],
+      [
+       "The 3X on home Wi-Fi",
+       "5 hours",
+       "Too slow for full video"
+      ]
+     ]
+    },
+    {
+     "title": "When a minute of driving may be deleted",
+     "head": [
+      "",
+      "State"
+     ],
+     "rows": [
+      [
+       "1",
+       "Recorded on the 3X"
+      ],
+      [
+       "2",
+       "Copied to the disk, read back and compared by SHA-256"
+      ],
+      [
+       "3",
+       "Copied to the archive and compared, with a receipt"
+      ],
+      [
+       "4",
+       "Only now may it be deleted, and only when room is needed"
+      ]
+     ]
+    }
+   ],
+   "decided": [
+    "The disk is mainly on-board storage for when there is no connection to the archive (you, December 30).",
+    "The 3X never records straight to the disk, so a loose plug can't cost a recording.",
+    "Sound is never recorded by the new cameras, and recordings in the Jetson get encrypted."
+   ],
+   "open": [
+    "**Which disk is it?** The desktop's drive D: is also a 2 TB NVMe in a Best Buy case, and it holds the drive archive. If that is the one, it stays where it is.",
+    "Are its chips on one side only, and is it 80 mm long at most, without a tall heatsink? The Jetson needs that. A photo of both sides is enough.",
+    "Does the 3X's port feed this disk without a restart, and does it disturb GPS? An old USB stick is enough for a first try.",
+    "It is erased before its first use, so somebody has to look at what is on it."
+   ],
+   "needs": [
+    "Nothing. It works before there is a Jetson."
+   ]
+  },
+  {
+   "id": "compute",
+   "topic": "computer",
+   "title": "Jetson: a computer under the seat",
+   "status": "hold",
+   "parts": [
+    "jetson"
+   ],
+   "more": [
+    "disk"
+   ],
+   "sources": [
+    "compute",
+    "plan"
+   ],
+   "need": "More computing in the car, ideally cheap: new hardware or a circuit board of our own is fine.",
+   "gist": "One small computer on one USB cable. The 3X still does the driving.",
+   "text": [
+    "Of about 30 options it is the only one under $800 that runs comma's big driving model, takes cameras, takes the 2 TB disk inside and sleeps on 12 V.",
+    "Before buying, a free test: the big model on your recorded drives, next to today's model. In comma's own tests, known only at second hand, the big model was better on highways (78% against 73%) and worse in turns (51% against 54%)."
+   ],
+   "tables": [
+    {
+     "title": "What it would buy",
+     "head": [
+      "Use",
+      "Worth it?",
+      "Why"
+     ],
+     "rows": [
+      [
+       "Sign camera while navigating",
+       "**Yes**, a real problem today",
+       "With a route the model takes 46 of every 50 ms on the 3X, so the sign camera has to pause"
+      ],
+      [
+       "New cameras",
+       "**Yes**, impossible without it",
+       "The 3X has no free camera input, no driver for USB cameras and no room for them"
+      ],
+      [
+       "Bigger driving model",
+       "Probably, not proven",
+       "766 MB against 70 MB on the 3X. Our stops were tuned on the small one"
+      ],
+      [
+       "Big model that follows the route",
+       "Promising",
+       "An experiment of comma's from October, not a release"
+      ],
+      [
+       "More recording",
+       "Later",
+       "The box has its own disk"
+      ],
+      [
+       "Talking assistant offline",
+       "Not a reason to buy",
+       "The phone does it better"
+      ]
+     ]
+    },
+    {
+     "title": "The options that matter",
+     "head": [
+      "Option",
+      "Price",
+      "Big model",
+      "Cameras",
+      "2 TB disk",
+      "In the car"
+     ],
+     "rows": [
+      [
+       "**Jetson Orin Nano Super kit**",
+       "$399",
+       "25 ms measured, with cable",
+       "USB",
+       "Yes, inside",
+       "12 V, 0.3 W asleep. Rated 0 to 35 °C only"
+      ],
+      [
+       "The same chip in a sealed box",
+       "$806 to $899",
+       "The same, if it reaches that speed",
+       "USB, network",
+       "Yes",
+       "Best body: no fan, made for heat and cold"
+      ],
+      [
+       "Orin NX 16 GB (Seeed J4012)",
+       "$1,503",
+       "About the same",
+       "USB, and car cameras with the right board",
+       "Yes",
+       "Good. You pay for video and memory, not speed"
+      ],
+      [
+       "AGX Orin 64 GB",
+       "$3,499",
+       "About half the time (estimate)",
+       "Many",
+       "Yes",
+       "Big and dear"
+      ],
+      [
+       "comma's Chestnut",
+       "$899",
+       "Yes, with lots of room",
+       "None",
+       "No",
+       "Takes the 3X's only free port"
+      ],
+      [
+       "iPhone 18 Pro",
+       "$0 if it is your phone",
+       "14 ms measured",
+       "None",
+       "No",
+       "Your phone is then busy"
+      ],
+      [
+       "Used MacBook Air M1",
+       "$380 to $430",
+       "25 to 30 ms on similar ones",
+       "USB",
+       "Outside",
+       "Still a laptop in the car"
+      ],
+      [
+       "Mini PC with RTX 4060",
+       "$1,000 refurbished",
+       "About 25 ms (estimate)",
+       "Yes",
+       "Yes",
+       "100 W and more"
+      ],
+      [
+       "Intel N150 mini PC",
+       "$285 to $360",
+       "No",
+       "Yes",
+       "Yes",
+       "Only cameras and storage"
+      ],
+      [
+       "Raspberry Pi 5 with Hailo-8",
+       "About $290",
+       "No",
+       "USB",
+       "With an extra board",
+       "Cameras only"
+      ],
+      [
+       "Radxa Dragon Q6A",
+       "$199 to $250",
+       "29 ms once, 83 to 98 with normal tools",
+       "Yes",
+       "Short ones only",
+       "Watch this one"
+      ]
+     ],
+     "pick": 0,
+     "note": "The big model has to answer within 50 ms, cable and 3X included. All of the about 30 options are in the document."
+    },
+    {
+     "title": "By budget",
+     "head": [
+      "Budget",
+      "Buy",
+      "You get"
+     ],
+     "rows": [
+      [
+       "$0",
+       "Nothing",
+       "Whether the big model is worth it, and whether a disk on the 3X works"
+      ],
+      [
+       "About $35",
+       "The USB case",
+       "Storage for drives, copying while parked"
+      ],
+      [
+       "**About $455**",
+       "The Jetson, with your disk inside",
+       "Storage, big model, sign camera and cameras in one box. **The one to aim for**"
+      ],
+      [
+       "About $900",
+       "The same in a sealed box, if the kit can't take the cold or heat",
+       "Or Chestnut, if you never want cameras or the disk"
+      ],
+      [
+       "$1,500 and up",
+       "Orin NX with car-grade cameras",
+       "The full camera plan"
+      ]
+     ],
+     "pick": 2
+    },
+    {
+     "title": "Steps, and when to stop",
+     "head": [
+      "",
+      "Do",
+      "Passes if"
+     ],
+     "rows": [
+      [
+       "1, free",
+       "Big models over recorded drives at home",
+       "Better in the places you complained about, no new faults"
+      ],
+      [
+       "2a",
+       "Jetson and 3X on a cable, parked",
+       "An hour without a late picture. Cable pulled ten times, small model back each time"
+      ],
+      [
+       "2b",
+       "Test drives",
+       "The link never drops in five drives, and you like the driving"
+      ],
+      [
+       "2c",
+       "The sign camera on it",
+       "Also after a cold morning, a remote start and a week parked"
+      ],
+      [
+       "3",
+       "Cameras: one, then more",
+       "The camera plan's own tests"
+      ]
+     ]
+    }
+   ],
+   "decided": [
+    "No laptop as the computer in the car (you, December 30).",
+    "Not Chestnut first: it takes the only free port and can't take cameras.",
+    "The box never gets a wire to the car's CAN. With the cable out, WhiskersPilot drives as today."
+   ],
+   "open": [
+    "Is the big model better at our stops, bends and turns? The free test answers it.",
+    "Does JetLink, the open source link between the two, hold its timing on our 3X? It is young and isn't in WhiskersPilot yet: adding it is the work of step 2.",
+    "Cold and heat: the kit is rated for 0 to 35 °C, and a winter night or a car in the sun is outside that.",
+    "Can it carry five cameras at once? Its four USB-A sockets share one USB 2 link."
+   ],
+   "needs": [
+    "Nothing. Without your disk it starts from a memory card."
+   ]
+  },
+  {
+   "id": "cameras",
+   "topic": "cameras",
+   "title": "Cameras around the car, the cheap way",
+   "status": "hold",
+   "parts": [
+    "c1",
+    "c3",
+    "c4"
+   ],
+   "more": [
+    "jetson"
+   ],
+   "sources": [
+    "cameras",
+    "c1",
+    "cheap"
+   ],
+   "need": "Side, rear side and rear cameras. Jank is fine.",
+   "gist": "USB webcams on the Jetson. The first one is tested on a PC at home, for about $57. The Jetson comes on top.",
+   "text": [
+    "The 3X's own cameras cover the front and the driving. They can't see the next lane beside the car, or anything behind it.",
+    "No hole and no wire outside until the last step. It starts on the biggest doubt: whether a cheap camera sees a fast car early enough at night."
+   ],
+   "tables": [
+    {
+     "title": "What each step sees",
+     "head": [
+      "Step",
+      "All in, with the Jetson",
+      "Next lane",
+      "By two cameras",
+      "Road within 2 m",
+      "Car behind seen at",
+      "Score of 100"
+     ],
+     "rows": [
+      [
+       "3X alone, today",
+       "$0",
+       "0%",
+       "0%",
+       "0%",
+       "0 m",
+       "6"
+      ],
+      [
+       "3X with its cabin camera, best case",
+       "$0",
+       "62%",
+       "0%",
+       "0%",
+       "40 m",
+       "29"
+      ],
+      [
+       "C2, one webcam",
+       "$602",
+       "48%",
+       "0%",
+       "0%",
+       "115 m",
+       "34"
+      ],
+      [
+       "C3, three",
+       "$716",
+       "87%",
+       "27%",
+       "21%",
+       "115 m",
+       "55"
+      ],
+      [
+       "C4, five",
+       "$1,131",
+       "95%",
+       "58%",
+       "86%",
+       "115 m",
+       "78"
+      ],
+      [
+       "Car-grade, arrangement G",
+       "$5,791",
+       "100%",
+       "77%",
+       "100%",
+       "120 m",
+       "98"
+      ]
+     ],
+     "note": "Geometry from a simple model of the car, not pictures. The prices include a $90 disk, which your own would save."
+    },
+    {
+     "title": "What you lose against car-grade cameras",
+     "head": [
+      "",
+      ""
+     ],
+     "rows": [
+      [
+       "Night",
+       "Unknown, and the biggest doubt. If it fails: a low-light camera for $83"
+      ],
+      [
+       "Timing",
+       "Pictures up to 33 ms apart. Fine for \"a car is there\", poor for its speed"
+      ],
+      [
+       "Weather",
+       "The outside boards aren't sealed. Expect fog, dirt and salt"
+      ],
+      [
+       "Plugs",
+       "USB plugs shake loose: every one gets glued or tied"
+      ]
+     ]
+    },
+    {
+     "title": "Steps, and when to stop",
+     "head": [
+      "",
+      "Do",
+      "Passes if"
+     ],
+     "rows": [
+      [
+       "Free",
+       "Watch the cabin camera's recordings of a few lane changes, day and night",
+       "Tells how often a car in the next lane can be seen"
+      ],
+      [
+       "Free",
+       "Film through the rear window with a phone, day and night",
+       "Shows what tint, defroster lines and headlights do"
+      ],
+      [
+       "C1",
+       "One webcam on a PC at home",
+       "Under 150 ms delay, steady for two hours, headlights don't hide the car beside them"
+      ],
+      [
+       "C2",
+       "The same one in the car, on the Jetson",
+       "Finds cars coming up at 80 m by day and 60 m at night"
+      ],
+      [
+       "C3",
+       "Two more behind the side windows",
+       "Only after C2 passes"
+      ],
+      [
+       "C4",
+       "Four outside, in printed boxes on outdoor tape",
+       "Each box survives a garden hose, then a car wash"
+      ]
+     ]
+    }
+   ],
+   "decided": [
+    "Order nothing until you say so. Earlier approvals are withdrawn (you, December 30).",
+    "None of these may hold back or allow a lane change. The car's own radar stays in charge.",
+    "Their microphones are never recorded: New Hampshire needs everyone's consent.",
+    "No camera goes into the 3X."
+   ],
+   "open": [
+    "Does a $31 webcam see at night?",
+    "How much data does it make? The camera plan names two different numbers, and at the higher one three webcams may not fit on one USB link. C1 measures it."
+   ],
+   "needs": [
+    "C1 at home: any PC.",
+    "From C2 on: the Jetson in the car."
+   ]
+  },
+  {
+   "id": "full",
+   "topic": "cameras",
+   "title": "Car-grade cameras, the full plan",
+   "status": "later",
+   "parts": [
+    "full"
+   ],
+   "more": [
+    "fenders"
+   ],
+   "sources": [
+    "cameras",
+    "parts",
+    "board"
+   ],
+   "need": "The cameras at their full potential: sealed, exactly timed, plugs that stay in.",
+   "gist": "Five cameras see the whole next lane, everything beside the car and 120 m back.",
+   "text": [
+    "Four fisheyes where Hyundai puts them on the Limited (nose, tail and under both mirrors) and one longer lens behind the rear window. It scores 98 of 100 against 68 for side, rear side and rear cameras as first described.",
+    "**Why it costs so much:** nothing in it is made for Hyundais. The money goes to sealed car cameras at $459 each, a computer with inputs for their cable ($1,639), and about $1,700 for the rest."
+   ],
+   "tables": [
+    {
+     "title": "Arrangements compared",
+     "head": [
+      "",
+      "Arrangement",
+      "Cameras",
+      "Next lane",
+      "Road within 2 m",
+      "Behind",
+      "Score"
+     ],
+     "rows": [
+      [
+       "A",
+       "As first described: side, rear side, rear",
+       "5",
+       "99%",
+       "47%",
+       "60 m",
+       "68"
+      ],
+      [
+       "B",
+       "Tesla style: door pillar, fender, rear",
+       "5",
+       "100%",
+       "81%",
+       "60 m",
+       "70"
+      ],
+      [
+       "C",
+       "Factory surround view: four fisheyes",
+       "4",
+       "100%",
+       "100%",
+       "42 m",
+       "89"
+      ],
+      [
+       "D",
+       "Ring on the roof",
+       "6",
+       "99%",
+       "48%",
+       "58 m",
+       "67"
+      ],
+      [
+       "E",
+       "Bumper corners and rear",
+       "5",
+       "75%",
+       "41%",
+       "60 m",
+       "70"
+      ],
+      [
+       "F",
+       "Everything behind glass",
+       "5",
+       "99%",
+       "63%",
+       "120 m",
+       "72"
+      ],
+      [
+       "**G**",
+       "**Fisheyes and one long look back**",
+       "5",
+       "100%",
+       "100%",
+       "120 m",
+       "98"
+      ],
+      [
+       "H",
+       "G and fenders looking back",
+       "7",
+       "100%",
+       "100%",
+       "120 m",
+       "99"
+      ],
+      [
+       "I",
+       "G and mirrors looking back",
+       "7",
+       "100%",
+       "100%",
+       "120 m",
+       "98"
+      ],
+      [
+       "J",
+       "Fisheyes, fenders and pillars",
+       "8",
+       "100%",
+       "100%",
+       "118 m",
+       "100"
+      ]
+     ],
+     "pick": 6
+    },
+    {
+     "title": "Checked and not chosen",
+     "head": [
+      "Option",
+      "Why not"
+     ],
+     "rows": [
+      [
+       "Leopard's 8-camera board",
+       "Its camera page marks this computer as not compatible"
+      ],
+      [
+       "Leopard's waterproof box",
+       "**The best fit on paper**, shown at CES from January 6. No price yet: ask before buying"
+      ],
+      [
+       "D3's 8-camera carrier",
+       "$1,999 to $3,199, cameras $499 to $549 each"
+      ],
+      [
+       "Hyundai's own parts",
+       "The control unit alone is $1,235, and nothing documents its cameras' signal"
+      ],
+      [
+       "Finished 360° parking kits",
+       "A picture on a screen, no data for WhiskersPilot"
+      ]
+     ]
+    }
+   ],
+   "decided": [
+    "The cheap way goes first.",
+    "At first the cameras may only say \"wait\": they can hold back a lane change, never allow one.",
+    "Nothing original gets cut: donor mirrors get the holes."
+   ],
+   "open": [
+    "Leopard's box at CES could replace the computer in this plan.",
+    "The door wiring for the mirrors is the most work, and the likeliest place for water.",
+    "New Hampshire's inspection of added cameras hasn't been checked."
+   ],
+   "needs": [
+    "The cheap way's answers. Its bigger computer takes the Jetson's place, on the same power wire and the same cable."
+   ]
+  },
+  {
+   "id": "radar",
+   "topic": "radar",
+   "title": "Factory emergency braking, kept on",
+   "status": "hold",
+   "parts": [
+    "radar"
+   ],
+   "more": [],
+   "sources": [
+    "aeb",
+    "radar",
+    "plan"
+   ],
+   "need": "Keep the Sonata's own emergency braking while WhiskersPilot controls the speed.",
+   "gist": "A small box behind the front bumper. Software built and simulated, never on a car.",
+   "text": [
+    "One radar sends both the factory cruise and the emergency braking, on wires that don't pass through the 3X. WhiskersPilot has to silence the cruise part, so today the emergency braking goes off with it, for the whole drive.",
+    "The box sits between the radar and its plug and holds back only the cruise messages. If it loses power, the radar is connected as from the factory. Two Sonatas in public logs already drive with such a box."
+   ],
+   "tables": [
+    {
+     "title": "Three ways to keep it",
+     "head": [
+      "Way",
+      "What it takes",
+      "State"
+     ],
+     "rows": [
+      [
+       "**A. A box in the radar's wires**",
+       "About $200 in parts, bumper cover off",
+       "The one to aim for. Builds, and passes its tests in simulation"
+      ],
+      [
+       "B. The radar's wires moved to the 3X's side",
+       "Two wires from the bumper to the windshield",
+       "Simulated only. No Sonata known that is wired like this"
+      ],
+      [
+       "C. No hardware",
+       "Turn WhiskersPilot's gas and brake off",
+       "Works today, with the factory cruise and its weak spot for stopped cars"
+      ]
+     ],
+     "pick": 0
+    },
+    {
+     "title": "In simulation",
+     "head": [
+      "",
+      "Without it",
+      "With it"
+     ],
+     "rows": [
+      [
+       "Stopped car appears 65 m ahead at 45 mph",
+       "Hit at 27 mph",
+       "Stops 1.6 to 2.7 m short"
+      ],
+      [
+       "Car ahead brakes hard",
+       "Hit at 25 to 27 mph",
+       "Hit at 13 to 14 mph"
+      ]
+     ],
+     "note": "The simulated radar brakes by a rule we made up. It shows that the two get along, not how well the Sonata stops."
+    },
+    {
+     "title": "The radar's plug, seen from the wire side with the latch on top",
+     "head": [
+      "Place",
+      "What it is"
+     ],
+     "rows": [
+      [
+       "1st from the left",
+       "Ground"
+      ],
+      [
+       "2nd and 3rd",
+       "The radar's private wires. Leave them straight through"
+      ],
+      [
+       "4th and 5th",
+       "The car's CAN. **The box goes here**"
+      ],
+      [
+       "6th",
+       "12 V, only with the ignition on. The box runs from this one"
+      ]
+     ],
+     "note": "Harness makers count from the other end: go by the place, never by the number. Not checked on your car yet."
+    }
+   ],
+   "decided": [
+    "Losing it is accepted for now, and you want it kept (hardware at the radar).",
+    "A box or moved wires, never both.",
+    "The box's USB goes to a laptop only. In the 3X, openpilot would overwrite its software."
+   ],
+   "open": [
+    "**A drive of 20 minutes or more in the mode Factory AEB** shows whether your car's messages match. It comes before any purchase.",
+    "comma's red panda is out of stock. Used ones exist.",
+    "No real box has been on a table yet: the bench test comes before the car.",
+    "Whether the brakes obey it while WhiskersPilot asks for something else can only be shown by a real event."
+   ],
+   "needs": [
+    "A drive in the mode Factory AEB, then a bench test. Nothing from the computer or the cameras."
+   ]
+  },
+  {
+   "id": "steering",
+   "topic": "steering",
+   "title": "Full steering strength",
+   "status": "approved",
+   "parts": [],
+   "more": [],
+   "sources": [
+    "steering",
+    "lot"
+   ],
+   "free": "$0",
+   "need": "Unlock the steering motor's full strength first: lock to lock, or enough for most turns.",
+   "gist": "The motor is used to about a seventh. The next step is an empty lot, not a part.",
+   "text": [
+    "At its limit WhiskersPilot gets 14 to 15 from the motor. When you turn the wheel at parking speed, the same motor reports up to 100. The limit is the lane-keeping input of the power steering and the cap on it: 384, and 409 below 34 mph.",
+    "About 510 would hold most ordinary corners. Whether this car accepts that is unknown until the lot test: 409, 432, 456, 480, 512, one step at a time at 5 to 8 mph."
+   ],
+   "tables": [
+    {
+     "title": "The options, in the order to try them",
+     "head": [
+      "Option",
+      "Gain",
+      "Money",
+      "Verdict"
+     ],
+     "rows": [
+      [
+       "More Steering Power, 409",
+       "About 5% measured",
+       "$0",
+       "**Keep.** On since December 30"
+      ],
+      [
+       "**Find the real limit in an empty lot**",
+       "Up to 33% at 512, if the car accepts it",
+       "$0",
+       "**Do first.** Approved, test version built"
+      ],
+      [
+       "Quicker Steering Below 34 mph",
+       "Full strength after 1.0 instead of 1.3 s",
+       "$0",
+       "Tested together with the lot test"
+      ],
+      [
+       "Tire pressure and alignment",
+       "Small. 28 instead of 35 psi costs about 12% when parking",
+       "$0 to about $200 (estimate)",
+       "Do it if due anyway"
+      ],
+      [
+       "Firmware of the power steering, on a used column on a bench",
+       "Perhaps 1.5 to 3 times (estimate)",
+       "$175, up to about $900 with bench gear",
+       "Only if the car refuses more than about 410. **Never in the car**"
+      ],
+      [
+       "Rack from the N Line",
+       "About 7% from the ratio at best",
+       "About $2,500 to $5,000 (estimate)",
+       "No"
+      ],
+      [
+       "Parking-assist column or hack",
+       "Full lock, at parking speed only",
+       "$300 to $1,600 for the part",
+       "No"
+      ],
+      [
+       "Motor on the steering wheel",
+       "Large",
+       "$300 to $620",
+       "No on the road. Closed test site only"
+      ],
+      [
+       "Torque interceptor",
+       "Large",
+       "None sold for Hyundai",
+       "No"
+      ],
+      [
+       "Own motor controller",
+       "All of the motor",
+       "About $600 to $1,200, bench only (estimate)",
+       "No. It takes the driver's power steering away"
+      ],
+      [
+       "Quicker steering ratio",
+       "**Worse:** a third less force",
+       "$134 to $175 and adapters",
+       "No"
+      ],
+      [
+       "Rear-wheel steering",
+       "Tighter circle, no more force",
+       "$5,000 to $20,000 and more (estimate)",
+       "No kit exists"
+      ]
+     ],
+     "pick": 1
+    },
+    {
+     "title": "How much a corner needs",
+     "head": [
+      "",
+      "Against today's 384"
+     ],
+     "rows": [
+      [
+       "Hold the wheel in a corner, 7 to 15 mph",
+       "1.1 to 1.4 times"
+      ],
+      [
+       "Turn in as fast as you do",
+       "1.7 to 3.5 times"
+      ]
+     ],
+     "note": "An estimate, good to perhaps a quarter."
+    }
+   ],
+   "decided": [
+    "First unlock the motor's strength. Other methods only if that isn't enough (you, December 30).",
+    "The lot test is approved, for one session. Its version is never for ordinary driving and never merged.",
+    "There is no 180° limit on this car: the 3X steered with the wheel at up to 363°."
+   ],
+   "open": [
+    "**Does the power steering accept 512?** A hope, not a finding.",
+    "If all steps pass, at most 480 to begin with. More for driving is a new decision of yours.",
+    "More torque doesn't make the driving model choose the corner."
+   ],
+   "needs": [
+    "A dry, flat, empty lot in daylight, about 200 by 200 feet. No hardware.",
+    "The ordinary version goes back on before the next drive."
+   ]
+  },
+  {
+   "id": "panda",
+   "topic": "panda",
+   "title": "Panda: what the 3X may ask of the car",
+   "status": "approved",
+   "parts": [],
+   "more": [],
+   "sources": [
+    "panda",
+    "options"
+   ],
+   "free": "$0",
+   "need": "Find what else could be changed or pushed further at the panda, with the car as it is.",
+   "gist": "Two worth doing, one lot test, two parked tests. All software.",
+   "text": [
+    "panda is the 3X's guard between the software and the car. Every option has a switch of its own and its own permission in panda. Without it, panda does what it did."
+   ],
+   "tables": [
+    {
+     "title": "The options, ranked",
+     "head": [
+      "Option",
+      "What you get",
+      "Risk",
+      "Verdict"
+     ],
+     "rows": [
+      [
+       "**Keep Steering After Braking**",
+       "Steering comes back when you let go of the brake. Today it takes 6.6 s, in the middle",
+       "Medium: you think it is off and it steers",
+       "**Approved.** Built, goes into a coming version once its checks are done"
+      ],
+      [
+       "**Quicker Steering Below 34 mph**",
+       "Full strength in 1.0 instead of 1.3 s. Behind by a tenth to a sixth less",
+       "Low to medium",
+       "**Do it**, empty lot first"
+      ],
+      [
+       "More than 409 at very low speed",
+       "Perhaps holds ordinary corners",
+       "Medium: a steering fault in the turn",
+       "Lot test, see Full steering strength"
+      ],
+      [
+       "The car's own warnings on its dash",
+       "Collision and Take Control warnings from the car too",
+       "Low",
+       "Worth a parked test"
+      ],
+      [
+       "Factory emergency braking while you drive by hand",
+       "The car's own protection whenever WhiskersPilot is off",
+       "Medium to high: a cruise fault until restart",
+       "Parked experiment"
+      ],
+      [
+       "Set-speed buttons",
+       "Slows for curves with the factory cruise",
+       "Low",
+       "Approved, off. Only for factory cruise days"
+      ],
+      [
+       "Emergency braking with our gas and brake",
+       "Protection all the time",
+       "",
+       "Needs hardware: the radar box"
+      ],
+      [
+       "Turn signals, hazards, horn",
+       "Signals by itself",
+       "High",
+       "Not now"
+      ],
+      [
+       "More gas, or more than 6 m/s² of braking",
+       "Nothing you would notice",
+       "High",
+       "No"
+      ],
+      [
+       "Your hand taking less steering away",
+       "Steers on with a hand on the wheel",
+       "**High**",
+       "**No.** It is what makes your hand win, always"
+      ]
+     ]
+    }
+   ],
+   "decided": [
+    "Keep Steering After Braking goes in (you, December 30).",
+    "Up to 6 m/s² of braking and the set-speed buttons were approved on December 24.",
+    "Your hand always wins."
+   ],
+   "open": [
+    "Does the dash show our warnings while the same message says \"emergency braking off\"? Two minutes, parked.",
+    "All 16 permission bits are taken once the branches are merged. The next hardware that needs one has to share."
+   ],
+   "needs": [
+    "Nothing to buy. The changed panda software installs itself at the first start of a new version."
+   ]
+  },
+  {
+   "id": "board",
+   "topic": "computer",
+   "title": "Our own power board (WPS-1)",
+   "status": "later",
+   "parts": [
+    "board"
+   ],
+   "more": [],
+   "sources": [
+    "board",
+    "parts",
+    "plan"
+   ],
+   "need": "Shut the computer down cleanly, never drain the battery, ride through starting the engine.",
+   "gist": "Designed on paper. Only worth it if the Jetson has a power problem.",
+   "text": [
+    "A 100 by 80 mm board between the battery and the camera computer. It asks the computer to shut down, waits, then cuts the power. It has no connection to the car's CAN.",
+    "The Jetson sleeps at 0.3 W by itself, so first find out whether power is a problem at all."
+   ],
+   "tables": [
+    {
+     "title": "Against what can be bought",
+     "head": [
+      "",
+      "What it does",
+      "Money"
+     ],
+     "rows": [
+      [
+       "Plain 12 V lead",
+       "Fine to begin with",
+       "$13, in the Jetson's list"
+      ],
+      [
+       "19 V car converter",
+       "Evens out dips and spikes",
+       "About $25 (estimate)"
+      ],
+      [
+       "M4-ATX, bought",
+       "Most of what the board does",
+       "About $100"
+      ],
+      [
+       "**Our board**",
+       "All of it, and one clock for all cameras",
+       "$262 to $987 for two"
+      ]
+     ]
+    }
+   ],
+   "decided": [
+    "Not before a Jetson proves to have a power problem.",
+    "It gives 24 V, and the Jetson kit takes 20 V at most. So it has to get a choice of 19 or 24 V, with a different plug for each."
+   ],
+   "open": [
+    "Nothing has been routed, ordered or built. The part values are first choices, to be checked while drawing it."
+   ],
+   "needs": [
+    "The Jetson, or the full plan's computer, in the car."
+   ]
+  },
+  {
+   "id": "plan",
+   "topic": "together",
+   "title": "One plan: any project, in any order",
+   "status": "done",
+   "parts": [],
+   "more": [],
+   "sources": [
+    "plan"
+   ],
+   "need": "One architecture, so that nothing has to be bought twice or done in a fixed order.",
+   "gist": "It works in any order, if two groups never touch each other.",
+   "text": [
+    "**Seeing and thinking:** the Jetson with the disk and the cameras. One USB cable goes to the 3X.",
+    "**The car side:** the box at the radar, and steering. It is wired to the car's CAN and never to the Jetson.",
+    "Only the cameras have to wait for something: in the car they need the Jetson. The radar box fits in whenever the bumper is off anyway."
+   ],
+   "tables": [
+    {
+     "title": "The rules that keep every order possible",
+     "head": [
+      "",
+      ""
+     ],
+     "rows": [
+      [
+       "1",
+       "The 3X's free USB-C port has one user at a time: first the disk, later only the cable to the Jetson"
+      ],
+      [
+       "2",
+       "The 3X must drive exactly as today with that cable pulled out"
+      ],
+      [
+       "3",
+       "The Jetson gets no wire to the car's CAN"
+      ],
+      [
+       "4",
+       "Anything new on CAN is its own small device with its own fuse, and leaves the car as from the factory without power"
+      ],
+      [
+       "5",
+       "Never power anything from the 3X or its harness"
+      ],
+      [
+       "6",
+       "Cameras only ever add caution. Missing or doubtful means \"unknown\", never \"clear\""
+      ],
+      [
+       "7",
+       "Data from any computer to the 3X has one format, so a later computer can take the Jetson's place"
+      ],
+      [
+       "8",
+       "Plugs, not splices. Label both ends, and leave a pull string in every wall"
+      ]
+     ]
+    },
+    {
+     "title": "Who gets which port",
+     "head": [
+      "Port",
+      "For",
+      "Kept free for"
+     ],
+     "rows": [
+      [
+       "3X, USB-C",
+       "The disk until there is a Jetson, then the cable to it",
+       "Nothing else"
+      ],
+      [
+       "3X, harness port",
+       "Harness only. **Never plug a computer in**",
+       ""
+      ],
+      [
+       "Jetson, USB-A 1",
+       "Cable to the 3X",
+       ""
+      ],
+      [
+       "Jetson, USB-A 2 to 4",
+       "First cameras",
+       ""
+      ],
+      [
+       "Jetson, USB-C",
+       "Second group of cameras, on a hub with its own power",
+       "Setting up the Jetson again"
+      ],
+      [
+       "Jetson, long M.2 slot",
+       "**The 2 TB disk**",
+       ""
+      ],
+      [
+       "Jetson, short M.2 slot",
+       "Empty",
+       "A USB card or a second disk"
+      ],
+      [
+       "Jetson, network socket",
+       "Empty",
+       "Network cameras, a LiDAR, copying at home"
+      ]
+     ]
+    },
+    {
+     "title": "Power",
+     "head": [
+      "User",
+      "Draw",
+      "From",
+      "Car off"
+     ],
+     "rows": [
+      [
+       "Jetson with disk",
+       "14 to 20 W, up to about 37 W at its limit",
+       "Own fused 12 V wire, always on",
+       "Sleeps at 0.3 W, the 3X wakes it"
+      ],
+      [
+       "Cameras",
+       "About 1.5 W each",
+       "Jetson or powered hub",
+       "Off"
+      ],
+      [
+       "Radar box",
+       "Small, not measured",
+       "The radar's own plug",
+       "Off with the ignition"
+      ],
+      [
+       "3X",
+       "As today",
+       "Its harness",
+       "As today"
+      ]
+     ]
+    },
+    {
+     "title": "If this comes first, or the other",
+     "head": [
+      "",
+      "This first",
+      "The other first"
+     ],
+     "rows": [
+      [
+       "Jetson and disk",
+       "Memory card first, the disk goes in later",
+       "Disk works on the 3X, then moves in with what is on it"
+      ],
+      [
+       "Jetson and cameras",
+       "Plug the cameras in later",
+       "Webcam is tested on the PC, then moves over"
+      ],
+      [
+       "Radar box and nose camera",
+       "Lay a string, leave the middle of the grille free",
+       "Camera 30 to 45 cm beside the radar, nothing in front of it"
+      ],
+      [
+       "Radar box and the rest",
+       "No contact",
+       "No contact"
+      ],
+      [
+       "Steering and the rest",
+       "Software only",
+       "Repeat the short steering check after a change to panda"
+      ]
+     ]
+    },
+    {
+     "title": "Conflicts found, and what settles them",
+     "head": [
+      "Conflict",
+      "Settled by"
+     ],
+     "rows": [
+      [
+       "The full camera plan uses Ethernet to the 3X, the Jetson needs the same port",
+       "A network over the one USB cable, for every computer"
+      ],
+      [
+       "Two numbers for a webcam's data",
+       "Measure it in C1, then cameras that compress or two groups"
+      ],
+      [
+       "Our board gives 24 V, the Jetson takes 20 V at most",
+       "A choice of 19 or 24 V, with different plugs"
+      ],
+      [
+       "Always on, or only with the ignition?",
+       "Constant 12 V to the seat. The Jetson sleeps, the rest is switched"
+      ],
+      [
+       "Cold and heat: the kit is rated 0 to 35 °C",
+       "No start below 0 °C, a stop when hot, and the 3X drives alone. A test in January decides"
+      ],
+      [
+       "openpilot would overwrite the radar box over USB",
+       "Its USB goes to a laptop only"
+      ],
+      [
+       "Two ways to keep the radar on",
+       "One or the other, never both"
+      ],
+      [
+       "All 16 permission bits in panda are taken",
+       "Share a bit that only other cars use, or add a second field"
+      ],
+      [
+       "Chestnut takes the 3X's port",
+       "Not bought, or it ends the camera and storage plans"
+      ],
+      [
+       "Disk and Jetson want the same port",
+       "The disk moves into the Jetson, with the same folders"
+      ],
+      [
+       "USB 3 can disturb GPS",
+       "Compare the reception before the first drive, and use a shielded cable"
+      ]
+     ]
+    },
+    {
+     "title": "Lost by changing course",
+     "head": [
+      "Part",
+      "Money"
+     ],
+     "rows": [
+      [
+       "The first webcam, when a better one replaces it",
+       "$31"
+      ],
+      [
+       "USB case, still useful at home",
+       "$35"
+      ],
+      [
+       "Memory card (estimate)",
+       "About $10"
+      ],
+      [
+       "12 V lead",
+       "$13"
+      ]
+     ],
+     "note": "Nothing else has to be bought twice."
+    }
+   ],
+   "decided": [
+    "Two sides that never touch, one cable, any order.",
+    "A disk or computer that is pulled out leaves today's WhiskersPilot."
+   ],
+   "open": [
+    "All of it comes from documents. None has been tried with our 3X.",
+    "Voltage at the seat while the engine starts, and with the car off.",
+    "The whole box in a cold car in the morning, and once in the sun."
+   ],
+   "needs": [
+    "Nothing. It is a plan on paper."
+   ]
+  }
+ ],
+ "sources": {
+  "plan": {
+   "title": "One plan for all car hardware",
+   "branch": "whiskerspilot-compute",
+   "path": "docs/whiskerspilot/HARDWARE-ARCHITECTURE.md",
+   "blob": "c3f29fb0f1257ee6658aaaa76446a15f01a5a827"
+  },
+  "compute": {
+   "title": "More computing power in the car",
+   "branch": "whiskerspilot-compute",
+   "path": "docs/whiskerspilot/COMPUTE.md",
+   "blob": "15ea84336dea41296859af4be88eda8f7af240e5"
+  },
+  "cameras": {
+   "title": "Cameras all around the car",
+   "branch": "whiskerspilot-cameras",
+   "path": "docs/whiskerspilot/CAMERAS.md",
+   "blob": "3a48b9fd1d40ca475922f4cf2cdfc8419020e0ac"
+  },
+  "c1": {
+   "title": "First camera test, at home and in the car",
+   "branch": "whiskerspilot-cameras",
+   "path": "docs/whiskerspilot/CAMERAS-C1-TEST.md",
+   "blob": "07ffe4c90702a3b02654256af16866c1879317e0"
+  },
+  "cheap": {
+   "title": "Parts list, the cheap cameras",
+   "branch": "whiskerspilot-cameras",
+   "path": "docs/whiskerspilot/cameras/parts-cheap.csv",
+   "blob": "c1e2f2868f9a69d14201bcd1573515c4f4b7af21"
+  },
+  "parts": {
+   "title": "Parts list, the full cameras",
+   "branch": "whiskerspilot-cameras",
+   "path": "docs/whiskerspilot/cameras/parts.csv",
+   "blob": "caccb97ae676916b2a3c0fcab9e73a44c73738cc"
+  },
+  "board": {
+   "title": "Our own power board",
+   "branch": "whiskerspilot-cameras",
+   "path": "docs/whiskerspilot/cameras/BOARD.md",
+   "blob": "67013b03d0f6648b11ad4a8305c92be8c4ab5e7f"
+  },
+  "steering": {
+   "title": "What steering hardware can and can't do",
+   "branch": "whiskerspilot-steering-hardware",
+   "path": "docs/whiskerspilot/STEERING-HARDWARE.md",
+   "blob": "1228aa8b05c94eceb5e63f0da23b75e9eb0adfd0"
+  },
+  "lot": {
+   "title": "The empty-lot steering test",
+   "branch": "whiskerspilot-steering-lot-test",
+   "path": "docs/whiskerspilot/STEERING-LOT-TEST.md",
+   "blob": "519842b8a1c40a88fa4790f95e983b591e65ca78"
+  },
+  "panda": {
+   "title": "What else could change at the panda",
+   "branch": "whiskerspilot-panda-deep",
+   "path": "docs/whiskerspilot/PANDA-REVIEW.md",
+   "blob": "a15384bc6cbe9245ee8b38f42787093081273838"
+  },
+  "options": {
+   "title": "Panda options, one by one",
+   "branch": "whiskerspilot-steer-after-brake",
+   "path": "docs/whiskerspilot/PANDA-OPTIONS.md",
+   "blob": "3f8b2e6873ae67512f51f77df758cd3c64a30a2e"
+  },
+  "aeb": {
+   "title": "The Sonata's own emergency braking",
+   "branch": "whiskerspilot-radaraeb",
+   "path": "docs/whiskerspilot/AEB.md",
+   "blob": "0160f96ededfca1d7e000a50fe0a3b70be19edd5"
+  },
+  "radar": {
+   "title": "The radar's object reports",
+   "branch": "whiskerspilot-radaraeb",
+   "path": "docs/whiskerspilot/RADAR.md",
+   "blob": "7a8f6d6b9321a5dc5625564b845732b273ffaa8b"
+  }
+ },
+ "coverage": {
+  "3X": {
+   "seen": [
+    "111111111111111111112222222222222222222211111111111111111111",
+    "111111111111111111112222222222222222222211111111111111111111",
+    "111111111111111111112222222222222222222211111111111111111111",
+    "111111111111111111111222222222222222222111111111111111111111",
+    "111111111111111111111222222222222222222111111111111111111111",
+    "111111111111111111111122222222222222221111111111111111111111",
+    "111111111111111111111122222222222222221111111111111111111111",
+    "111111111111111111111122222222222222221111111111111111111111",
+    "111111111111111111111112222222222222211111111111111111111111",
+    "111111111111111111111112222222222222211111111111111111111111",
+    "111111111111111111111112222222222222211111111111111111111111",
+    "011111111111111111111111222222222222111111111111111111111110",
+    "001111111111111111111111222222222222111111111111111111111100",
+    "000011111111111111111111222222222222111111111111111111110000",
+    "000000111111111111111111122222222221111111111111111111000000",
+    "000000001111111111111111122222222221111111111111111100000000",
+    "000000000111111111111111112222222211111111111111111000000000",
+    "000000000001111111111111112222222211111111111111100000000000",
+    "000000000000011111111111112222222211111111111110000000000000",
+    "000000000000001111111111111222222111111111111100000000000000",
+    "000000000000000011111111111222222111111111110000000000000000",
+    "000000000000000000111111111222222111111111000000000000000000",
+    "000000000000000000011111111000000111111110000000000000000000",
+    "000000000000000000000111111000000111111000000000000000000000",
+    "000000000000000000000001111000000111100000000000000000000000",
+    "000000000000000000000000111000000111000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000"
+   ],
+   "cameras": [],
+   "score": 6,
+   "lane": 0,
+   "two": 0,
+   "near": 0,
+   "behind": 0
+  },
+  "C1": {
+   "seen": [
+    "111111111111111111112222222222222222222211111111111111111111",
+    "111111111111111111112222222222222222222211111111111111111111",
+    "111111111111111111112222222222222222222211111111111111111111",
+    "111111111111111111111222222222222222222111111111111111111111",
+    "111111111111111111111222222222222222222111111111111111111111",
+    "111111111111111111111122222222222222221111111111111111111111",
+    "111111111111111111111122222222222222221111111111111111111111",
+    "111111111111111111111122222222222222221111111111111111111111",
+    "111111111111111111111112222222222222211111111111111111111111",
+    "111111111111111111111112222222222222211111111111111111111111",
+    "111111111111111111111112222222222222211111111111111111111111",
+    "011111111111111111111111222222222222111111111111111111111110",
+    "001111111111111111111111222222222222111111111111111111111100",
+    "000011111111111111111111222222222222111111111111111111110000",
+    "000000111111111111111111122222222221111111111111111111000000",
+    "000000001111111111111111122222222221111111111111111100000000",
+    "000000000111111111111111112222222211111111111111111000000000",
+    "000000000001111111111111112222222211111111111111100000000000",
+    "000000000000011111111111112222222211111111111110000000000000",
+    "000000000000001111111111111222222111111111111100000000000000",
+    "000000000000000011111111111222222111111111110000000000000000",
+    "000000000000000000111111111222222111111111000000000000000000",
+    "000000000000000000011111111000000111111110000000000000000000",
+    "000000000000000000000111111000000111111000000000000000000000",
+    "000000000000000000000001111000000111100000000000000000000000",
+    "000000000000000000000000111000000111000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000010000000010000000000000000000000000",
+    "000000000000000000000000111111111111000000000000000000000000",
+    "000000000000000000000000111111111111000000000000000000000000",
+    "000000000000000000000001111111111111100000000000000000000000",
+    "000000000000000000000011111111111111110000000000000000000000",
+    "000000000000000000000111111111111111111000000000000000000000",
+    "000000000000000000000111111111111111111000000000000000000000",
+    "000000000000000000001111111111111111111100000000000000000000",
+    "000000000000000000011111111111111111111110000000000000000000",
+    "000000000000000000111111111111111111111111000000000000000000",
+    "000000000000000001111111111111111111111111100000000000000000",
+    "000000000000000001111111111111111111111111100000000000000000",
+    "000000000000000011111111111111111111111111110000000000000000",
+    "000000000000000111111111111111111111111111111000000000000000",
+    "000000000000001111111111111111111111111111111100000000000000",
+    "000000000000011111111111111111111111111111111110000000000000",
+    "000000000000011111111111111111111111111111111110000000000000",
+    "000000000000111111111111111111111111111111111111000000000000",
+    "000000000001111111111111111111111111111111111111100000000000",
+    "000000000011111111111111111111111111111111111111110000000000",
+    "000000000111111111111111111111111111111111111111111000000000",
+    "000000000111111111111111111111111111111111111111111000000000"
+   ],
+   "cameras": [
+    [
+     "rear glass",
+     -1.05,
+     0,
+     180,
+     77
+    ]
+   ],
+   "score": 34,
+   "lane": 48,
+   "two": 0,
+   "near": 0,
+   "behind": 115
+  },
+  "C3": {
+   "seen": [
+    "111111111111111111112222222222222222222211111111111111111111",
+    "111111111111111111112222222222222222222211111111111111111111",
+    "111111111111111111112222222222222222222211111111111111111111",
+    "111111111111111111111222222222222222222111111111111111111111",
+    "111111111111111111111222222222222222222111111111111111111111",
+    "111111111111111111111122222222222222221111111111111111111111",
+    "111111111111111111111122222222222222221111111111111111111111",
+    "111111111111111111111122222222222222221111111111111111111111",
+    "111111111111111111111112222222222222211111111111111111111111",
+    "111111111111111111111112222222222222211111111111111111111111",
+    "111111111111111111111112222222222222211111111111111111111111",
+    "011111111111111111111111222222222222111111111111111111111110",
+    "001111111111111111111111222222222222111111111111111111111100",
+    "000011111111111111111111222222222222111111111111111111110000",
+    "000000111111111111111111122222222221111111111111111111000000",
+    "000000001111111111111111122222222221111111111111111100000000",
+    "000000000111111111111111112222222211111111111111111000000000",
+    "000000000001111111111111112222222211111111111111100000000000",
+    "000000000000011111111111112222222211111111111110000000000000",
+    "000000000000001111111111111222222111111111111100000000000000",
+    "000000000000000011111111111222222111111111110000000000000000",
+    "000000000000000000111111111222222111111111000000000000000000",
+    "000000000000000000011111111000000111111110000000000000000000",
+    "000000000000000000000111111000000111111000000000000000000000",
+    "000000000000000000000001111000000111100000000000000000000000",
+    "000000000000000000000000111000000111000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "111111000000000000000000000000000000000000000000000000111111",
+    "111111111111111111111111110000000011111111111111111111111111",
+    "111111111111111111111111111000000111111111111111111111111111",
+    "111111111111111111111111111100001111111111111111111111111111",
+    "111111111111111111111111111000000111111111111111111111111111",
+    "111111111111111111111111111000000111111111111111111111111111",
+    "111111111111111111111111111000000111111111111111111111111111",
+    "111111111111111111111111120000000021111111111111111111111111",
+    "111111111111111111111111221111111122111111111111111111111111",
+    "111111111111111111111111221111111122111111111111111111111111",
+    "111111111111111111111112211111111112211111111111111111111111",
+    "111111111111111111111122211111111112221111111111111111111111",
+    "111111111111111111111222211111111112222111111111111111111111",
+    "111111111111111111111222211111111112222111111111111111111111",
+    "111111111111111111112222111111111111222211111111111111111111",
+    "111111111111111111122222111111111111222221111111111111111111",
+    "111111111111111111222222111111111111222222111111111111111111",
+    "111111111111111112222221111111111111122222211111111111111111",
+    "111111111111111112222221111111111111122222211111111111111111",
+    "111111111111111122222221111111111111122222221111111111111111",
+    "111111111111111222222211111111111111112222222111111111111111",
+    "111111111111112222222211111111111111112222222211111111111111",
+    "111111111111122222222211111111111111112222222221111111111111",
+    "111111111111122222222111111111111111111222222221111111111111",
+    "111111111111222222222111111111111111111222222222111111111111",
+    "111111111112222222222111111111111111111222222222211111111111",
+    "111111111122222222221111111111111111111122222222221111111111",
+    "111111111222222222221111111111111111111122222222222111111111",
+    "111111111222222222221111111111111111111122222222222111111111"
+   ],
+   "cameras": [
+    [
+     "rear glass",
+     -1.05,
+     0,
+     180,
+     77
+    ],
+    [
+     "rear side glass L",
+     -1.05,
+     0.77,
+     125,
+     77
+    ],
+    [
+     "rear side glass R",
+     -1.05,
+     -0.77,
+     -125,
+     77
+    ]
+   ],
+   "score": 55,
+   "lane": 87,
+   "two": 27,
+   "near": 21,
+   "behind": 115
+  },
+  "C4": {
+   "seen": [
+    "333333333333333322223333333333333333333322223333333333333333",
+    "333333333333333332223333333333333333333322233333333333333333",
+    "333333333333333332223333333333333333333322233333333333333333",
+    "333333333333333333222333333333333333333222333333333333333333",
+    "333333333333333333222333333333333333333222333333333333333333",
+    "333333333333333333222233333333333333332222333333333333333333",
+    "333333333333333333322233333333333333332223333333333333333333",
+    "333333333333333333322233333333333333332223333333333333333333",
+    "333333333333333333332223333333333333322233333333333333333333",
+    "333333333333333333332223333333333333322233333333333333333333",
+    "333333333333333333332223333333333333322233333333333333333333",
+    "233333333333333333333222333333333333222333333333333333333332",
+    "223333333333333333333222333333333333222333333333333333333321",
+    "112233333333333333333322333333333333223333333333333333331111",
+    "111112333333333333333322233333333332223333333333333333111111",
+    "111111113333333333333332233333333332233333333333333211111111",
+    "111111111233333333333332223333333322233333333333222111111111",
+    "111111111112233333333332223333333322233333333322211111111111",
+    "111111111111122333333333223333333322333333322221111111111111",
+    "111111111111112222333333222333333222333322222211111111111111",
+    "111111111111111122222333322333333223332222221111111111111111",
+    "111111111111111111222223322333333222222222111111111111111111",
+    "111111111111111111122222212111110112222221111111111111111111",
+    "111111111111111111111222221000000122222111111111111111111111",
+    "111111111111111111111112221000000122211111111111111111111111",
+    "111111111111111111111111222000000222111111111111111111111111",
+    "111111111111111111111111111000000111111111111111111111111111",
+    "111111111111111111111111111000000111111111111111111111111111",
+    "111111111111111111111111111000000111111111111111111111111111",
+    "111111111111111111111111111000000111111111111111111111111111",
+    "111111111111111111111111111000000111111111111111111111111111",
+    "111111111111111111111111110000000011111111111111111111111111",
+    "111111111111111111111111110000000011111111111111111111111111",
+    "111111111111111111111111110000000011111111111111111111111111",
+    "111111111111111111111111100000000001111111111111111111111111",
+    "111111111111111111111111100000000001111111111111111111111111",
+    "111111111111111111111111000001100000111111111111111111111111",
+    "111111111111111111111111001111111100111111111111111111111111",
+    "111111111111111111111111121111111121111111111111111111111111",
+    "111111111111111111111221222222222222122111111111111111111111",
+    "111111111111111111122221222222222222122221111111111111111111",
+    "111111111111111122222212222222222222212222221111111111111111",
+    "111111111111122222222222222222222222222222222221111111111111",
+    "111111111112222222222222222222222222222222222222211111111111",
+    "111111112222222222222222222222222222222222222222222211111111",
+    "111111222222222222223222222222222222222322222222222222111111",
+    "111222222222222222232222222222222222222232222222222222222111",
+    "122222222222222222332222222222222222222233222222222222222221",
+    "222222222222222223322222222222222222222223322222222222222222",
+    "222222222222222223322222222222222222222223322222222222222222",
+    "222222222222222233322222222222222222222223332222222222222222",
+    "222222222222222333222222222222222222222222333222222222222222",
+    "222222222222223333222222222222222222222222333322222222222222",
+    "222222222222233332222222222222222222222222233332222222222222",
+    "222222222222233332222222222222222222222222233332222222222222",
+    "222222222222333332222222222222222222222222233333222222222222",
+    "222222222223333322222222222222222222222222223333322222222222",
+    "222222222233333322222222222222222222222222223333332222222222",
+    "222222222333333222222222222222222222222222222333333222222222",
+    "222222222333333222222222222222222222222222222333333222222222"
+   ],
+   "cameras": [
+    [
+     "grille",
+     2.47,
+     0.3,
+     0,
+     140
+    ],
+    [
+     "trunk",
+     -2.47,
+     0,
+     180,
+     140
+    ],
+    [
+     "mirror down L",
+     0.72,
+     1.0,
+     90,
+     140
+    ],
+    [
+     "mirror down R",
+     0.72,
+     -1.0,
+     -90,
+     140
+    ],
+    [
+     "rear glass",
+     -1.05,
+     0,
+     180,
+     77
+    ]
+   ],
+   "score": 78,
+   "lane": 95,
+   "two": 58,
+   "near": 86,
+   "behind": 115
+  },
+  "G": {
+   "seen": [
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "233333333333333333333333333333333333333333333333333333333332",
+    "223333333333333333333333333333333333333333333333333333333322",
+    "222233333333333333333333333333333333333333333333333333332222",
+    "222222333333333333333333333333333333333333333333333333222222",
+    "222222223333333333333333333333333333333333333333333322222222",
+    "222222222333333333333333333333333333333333333333333222222222",
+    "222222222223333333333333333333333333333333333333322222222222",
+    "222222222222233333333333333333333333333333333332222222222222",
+    "222222222222223333333333333333333333333333333322222222222222",
+    "222222222222222233333333333333333333333333332222222222222222",
+    "222222222222222222333333333333333333333333222222222222222222",
+    "222222222222222222233333333211112333333332222222222222222222",
+    "222222222222222222222333333211112333333222222222222222222222",
+    "222222221111111111111112222100001222211111111111111111111111",
+    "111111111111111111111111222100001222111111111111111111111111",
+    "111111111111111111111111111100001111111111111111111111111111",
+    "111111111111111111111111111100001111111111111111111111111111",
+    "111111111111111111111111111100001111111111111111111111111111",
+    "111111111111111111111111111100001111111111111111111111111111",
+    "111111111111111111111111111100001111111111111111111111111111",
+    "111111111111111111111111111100001111111111111111111111111111",
+    "111111111111111111111111111100001111111111111111111111111111",
+    "222211111111111111111111111100001111111111111111111111112222",
+    "222222222222221111111111111100001111111111111122222222222222",
+    "222222222222222222222222111100001111222222222222222222222222",
+    "222222222222222222222222222211112222222222222222222222222222",
+    "222222222222222222222222222211112222222222222222222222222222",
+    "222222222222222222222222222211112222222222222222222222222222",
+    "222222222222222222222222223322223322222222222222222222222222",
+    "222222222222222222222222233322223332222222222222222222222222",
+    "222222222222222222222222233322223332222222222222222222222222",
+    "222222222222222222222222333322223333222222222222222222222222",
+    "222222222222222222222222333322223333222222222222222222222222",
+    "222222222222222222222223333332233333322222222222222222222222",
+    "222222222222222222222223333332233333322222222222222222222222",
+    "222222222222222222222233333332233333332222222222222222222222",
+    "222222222222222222222333333332233333333222222222222222222222",
+    "222222222222222222222333333332233333333222222222222222222222",
+    "222222222222222222223333333332233333333322222222222222222222",
+    "222222222222222222223333333332233333333322222222222222222222",
+    "222222222222222222233333333332233333333332222222222222222222",
+    "222222222222222222333333333332233333333333222222222222222222",
+    "222222222222222222333333333332233333333333222222222222222222",
+    "222222222222222223333333333332233333333333322222222222222222",
+    "222222222222222223333333333332233333333333322222222222222222",
+    "222222222222222233333333333332233333333333332222222222222222",
+    "222222222222222233333333333332233333333333332222222222222222",
+    "222222222222222333333333333332233333333333333222222222222222",
+    "222222222222223333333333333333333333333333333322222222222222"
+   ],
+   "cameras": [
+    [
+     "grille",
+     2.47,
+     0.3,
+     0,
+     190
+    ],
+    [
+     "mirror down L",
+     0.72,
+     1.0,
+     90,
+     190
+    ],
+    [
+     "mirror down R",
+     0.72,
+     -1.0,
+     -90,
+     190
+    ],
+    [
+     "trunk",
+     -2.47,
+     0,
+     180,
+     190
+    ],
+    [
+     "rear glass",
+     -1.05,
+     0,
+     180,
+     60
+    ]
+   ],
+   "score": 98,
+   "lane": 100,
+   "two": 77,
+   "near": 100,
+   "behind": 120
+  },
+  "H": {
+   "seen": [
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333",
+    "233333333333333333333333333333333333333333333333333333333332",
+    "223333333333333333333333333333333333333333333333333333333322",
+    "222233333333333333333333333333333333333333333333333333332222",
+    "222222333333333333333333333333333333333333333333333333222222",
+    "222222223333333333333333333333333333333333333333333322222222",
+    "222222222333333333333333333333333333333333333333333222222222",
+    "222222222223333333333333333333333333333333333333322222222222",
+    "222222222222233333333333333333333333333333333332222222222222",
+    "222222222222223333333333333333333333333333333322222222222222",
+    "222222222222222233333333333333333333333333332222222222222222",
+    "222222222222222222333333333333333333333333222222222222222222",
+    "222222222222222222233333333211112333333332222222222222222222",
+    "222222222222222222222333333211112333333222222222222222222222",
+    "222222221111111111111112222100001222211111111111111111111111",
+    "111111111111111111111111222100001222111111111111111111111111",
+    "111111111111111111111111111100001111111111111111111111111111",
+    "111111111111111111111111111200002111111111111111111111111111",
+    "111111111111111111111111112200002211111111111111111111111111",
+    "111111111111111111111111122200002221111111111111111111111111",
+    "111111111111111111111111222200002222111111111111111111111111",
+    "111111111111111111111112222200002222211111111111111111111111",
+    "111111111111111111111122222200002222221111111111111111111111",
+    "222211111111111111111222222200002222222111111111111111112222",
+    "222222222222221111122222222200002222222221111122222222222222",
+    "222222222222222222333333222200002222333333222222222222222222",
+    "222222222222222223333333333311113333333333322222222222222222",
+    "222222222222222233333333333311113333333333332222222222222222",
+    "222222222222222333333333333311113333333333333222222222222222",
+    "222222222222223333333333333322223333333333333322222222222222",
+    "222222222222233333333333333322223333333333333332222222222222",
+    "222222222222333333333333333322223333333333333333222222222222",
+    "222222222223333333333333333322223333333333333333322222222222",
+    "222222222333333333333333333322223333333333333333333222222222",
+    "222222223333333333333333333332233333333333333333333322222222",
+    "222222233333333333333333333332233333333333333333333332222222",
+    "222222333333333333333333333332233333333333333333333333222222",
+    "222223333333333333333333333332233333333333333333333333322222",
+    "222233333333333333333333333332233333333333333333333333332222",
+    "222333333333333333333333333332233333333333333333333333333222",
+    "223333333333333333333333333332233333333333333333333333333322",
+    "233333333333333333333333333332233333333333333333333333333332",
+    "333333333333333333333333333332233333333333333333333333333333",
+    "333333333333333333333333333332233333333333333333333333333333",
+    "333333333333333333333333333332233333333333333333333333333333",
+    "333333333333333333333333333332233333333333333333333333333333",
+    "333333333333333333333333333332233333333333333333333333333333",
+    "333333333333333333333333333332233333333333333333333333333333",
+    "333333333333333333333333333332233333333333333333333333333333",
+    "333333333333333333333333333333333333333333333333333333333333"
+   ],
+   "cameras": [
+    [
+     "grille",
+     2.47,
+     0.3,
+     0,
+     190
+    ],
+    [
+     "mirror down L",
+     0.72,
+     1.0,
+     90,
+     190
+    ],
+    [
+     "mirror down R",
+     0.72,
+     -1.0,
+     -90,
+     190
+    ],
+    [
+     "trunk",
+     -2.47,
+     0,
+     180,
+     190
+    ],
+    [
+     "fender back 60 L",
+     1.15,
+     0.9600000000000001,
+     162,
+     60
+    ],
+    [
+     "fender back 60 R",
+     1.15,
+     -0.9600000000000001,
+     -162,
+     60
+    ],
+    [
+     "rear glass",
+     -1.05,
+     0,
+     180,
+     60
+    ]
+   ],
+   "score": 99,
+   "lane": 100,
+   "two": 89,
+   "near": 100,
+   "behind": 120
+  }
+ }
+}

@@ -23,7 +23,7 @@ from openpilot.whiskers.tests.test_ops_improvements import CLIP, FILM, made_up
 HOST = "pc.example.ts.net:8443"
 NAME, PASSWORD, ORIGIN = "someone@example.com", "correct horse battery", f"https://{HOST}"
 OURS, THEIRS = "aaaaaaaa-0000-4000-8000-000000000001", "aaaaaaaa-0000-4000-8000-000000000002"
-DATA = ("/api/improvements", "/media/a-1-1-0123456789.mp4",
+DATA = ("/api/hardware", "/api/improvements", "/media/a-1-1-0123456789.mp4",
         "/api/overview", "/api/plans", "/api/search?q=tulip", f"/api/chat?id=claude:{OURS}", "/api/plan?name=x", "/api/log?run=a/b&check=c", "/api/account")
 
 

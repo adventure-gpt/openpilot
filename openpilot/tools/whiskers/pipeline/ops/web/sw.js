@@ -2,7 +2,7 @@
 // Lets the page on the Home Screen open while the PC is off, and say so. It keeps only the page itself, never what is in the sessions.
 
 const V = "VERSION", SHELL = `agents-${V}`;  // the server puts in the version: it changes with any of these files
-const PARTS = [...["ops.css", "ops.js", "common.js", "login.js", "account.js"].map((n) => `/${n}?v=${V}`), "/login", "/account", "/badge.webp", "/inter.woff2", "/driving.webp", "/night.webp", "/icon.png"];
+const PARTS = [...["ops.css", "ops.js", "hardware.js", "common.js", "login.js", "account.js"].map((n) => `/${n}?v=${V}`), "/login", "/account", "/badge.webp", "/inter.woff2", "/driving.webp", "/night.webp", "/icon.png"];
 const PATIENCE = 6000;
 
 self.addEventListener("install", (event) => {

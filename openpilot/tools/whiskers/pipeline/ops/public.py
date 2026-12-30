@@ -38,7 +38,7 @@ from openpilot.tools.whiskers.cloud import passkey
 from openpilot.tools.whiskers.cloud.account import FRESH, SESSION_LIFE, Account, Limiter
 from openpilot.tools.whiskers.cloud.store import Refused, now, write_json
 from openpilot.tools.whiskers.pipeline import hosts
-from openpilot.tools.whiskers.pipeline.ops import improvements, server
+from openpilot.tools.whiskers.pipeline.ops import hardware, improvements, server
 from openpilot.tools.whiskers.pipeline.ops.sources import CHOSEN, read_json
 
 PORT, OUTSIDE = 8378, 8443  # 443 of this computer's name may already lead to something else that is private
@@ -57,6 +57,7 @@ HTML, SCRIPT = "text/html; charset=utf-8", "text/javascript; charset=utf-8"
 LOOKS = {
   "/login": (WEB / "login.html", HTML), "/account": (WEB / "account.html", HTML), "/login.js": (CLOUD.parent / "login.js", SCRIPT),
   "/common.js": (CLOUD.parent / "common.js", SCRIPT), "/account.js": (WEB / "account.js", SCRIPT), "/ops.js": (WEB / "ops.js", SCRIPT),
+  "/hardware.js": (WEB / "hardware.js", SCRIPT),
   "/sw.js": (WEB / "sw.js", SCRIPT), "/ops.css": (WEB / "ops.css", "text/css; charset=utf-8"),
   "/manifest.webmanifest": (WEB / "manifest.webmanifest", "application/manifest+json"),
   "/badge.webp": (CLOUD / "badge.webp", "image/webp"), "/inter.woff2": (CLOUD / "inter.woff2", "font/woff2"),
@@ -237,6 +238,8 @@ class Handler(BaseHTTPRequestHandler):
       return self.json({"passkeys": account.passkeys()})
     if url.path == "/api/improvements":  # from this computer's disk: the reader has nothing to do with it, and isn't waited for
       return self.json(improvements.listing())
+    if url.path == "/api/hardware":
+      return self.json(hardware.listing())
     if url.path.startswith("/media/"):
       if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
         raise Refused(403, "not from this site")

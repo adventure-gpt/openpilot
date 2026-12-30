@@ -18,6 +18,7 @@ from functools import cache, lru_cache
 from pathlib import Path
 
 from openpilot.tools.whiskers.pipeline import gate, hosts
+from openpilot.tools.whiskers.pipeline.ops import hardware
 from openpilot.tools.whiskers.pipeline.ops.improvements import FOLDER, STATE
 from openpilot.tools.whiskers.pipeline.ops.sources import REPO, read_json
 
@@ -309,7 +310,7 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
     "status": status, "switched": switched(read(SETTINGS)), "filmed": filmed, "versions": versions[::-1],
     "branches": branches(car, after, runs, text, cwd) if car else [],
     "found": [f | {k: text(f[k]) for k in ("what", "state")} for path in FOUND.values() for f in found(read(path), known, mended)],
-    "problems": problems,
+    "problems": problems, "documents": hardware.newer(lambda *words: git(*words, cwd=cwd)),
   }  # fmt: skip
   if FOLDER.is_dir():  # public.py reads it from there: it doesn't wait for whoever makes this
     new = FOLDER / f"{STATE}.new"

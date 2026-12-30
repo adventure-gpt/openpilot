@@ -526,7 +526,7 @@ class TestServer(Files):
         return e.code, e.read(), e.headers
 
   def test_pages(self):
-    for path in ("/", "/ops.js", "/ops.css", "/api/overview", "/api/plans", f"/api/chat?id=claude:{SESSION}"):
+    for path in ("/", "/ops.js", "/hardware.js", "/ops.css", "/api/hardware", "/api/overview", "/api/plans", f"/api/chat?id=claude:{SESSION}"):
       status, _, headers = self.ask(path)
       self.assertEqual(status, 200, path)
       self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
@@ -600,7 +600,7 @@ class TestServer(Files):
     self.assertEqual(made.call_args.args[0][0], "127.0.0.1")
 
   def test_the_page_never_makes_html_from_text(self):
-    script = (server.WEB / "ops.js").read_text(encoding="utf-8")
+    script = "".join((server.WEB / name).read_text(encoding="utf-8") for name in ("ops.js", "hardware.js"))
     for bad in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
       self.assertNotIn(bad, script)
 
