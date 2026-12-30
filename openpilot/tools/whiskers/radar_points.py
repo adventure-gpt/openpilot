@@ -28,6 +28,7 @@ from pathlib import Path
 
 ORIGINAL = Path("/data/radar_settings.json")  # written by radar_read.py, which never replaces it
 WHL_SPD11 = 0x386
+READ_BACK_TRIES, READ_BACK_PAUSE = 10, 0.5  # s
 ENGINE_SPEED = {0x316: 2, 0x366: 1}  # EMS11, and EMS_366 on the 2020 Sonata, which has no EMS11: the byte where it starts
 
 
@@ -82,10 +83,15 @@ def change(uds, action: str, original: dict[str, str]) -> str:
       uds.write_data_by_identifier(points_id, value)
     except Exception as e:
       error = f" ({e})"
-    try:
-      return bytes(uds.read_data_by_identifier(points_id)).hex()
-    except Exception as e:
-      return f"unknown: {e}{error}"
+    # it doesn't answer while it stores the value: seen in the car on 2026-12-30, when it had taken the write and the first read timed out
+    for _ in range(READ_BACK_TRIES):
+      time.sleep(READ_BACK_PAUSE)
+      try:
+        uds.diagnostic_session_control(SESSION)
+        return bytes(uds.read_data_by_identifier(points_id)).hex()
+      except Exception as e:
+        why = e
+    return f"unknown: {why}{error}"
 
   after = write(wanted)
   if after == wanted.hex():
