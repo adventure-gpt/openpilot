@@ -1,0 +1,21 @@
+ref,what,part,qty,each,basis
+U1,Reverse battery; overvoltage cut and switch for the whole board,LM74800-Q1 (WSON-12),1,3.20,estimate
+Q1 Q2,Input MOSFETs back to back 60 V under 4 mohm,PowerPAK or TOLL; AEC-Q101,2,1.40,estimate
+D1,Load dump clamp,SM8S24A,1,1.60,estimate
+U2,Boost controller 12 V to 24 V; synchronous,LM5122-Q1 (HTSSOP-20),1,5.50,estimate
+Q3 Q4,Boost MOSFETs 60 V low charge,AEC-Q101,2,1.30,estimate
+L1,10 uH 20 A saturation shielded,Coilcraft XAL1510-103 or equal,1,4.50,estimate
+R1,Current shunt 3 mohm 3 W,2512 four-terminal,1,0.60,estimate
+C1,Input and output bulk; 50 V polymer and 1210 X7R,,12,0.55,estimate
+U3,Always-on 5 V with 10 uA own use,LM5164-Q1 (LM5164QDDARQ1),1,5.77,listed at Digi-Key
+U4,3.3 V regulator,TLV767 or equal,1,0.70,estimate
+U5,Controller with USB and timers,STM32G0B1CBT6,1,4.94,listed at Mouser
+U6,Voltage and current meter,INA228 or INA238,1,2.60,estimate
+U7 U8,Two switched and guarded 12 V outputs,TPS2H160-Q1 (one chip has both),1,3.10,estimate
+U9,Sync line buffers with series resistors,SN74LVC2G17 and protection,1,0.60,estimate
+J1,Power in and ignition; 4 pins,Molex Mini-Fit Jr 5566-04,1,0.90,estimate
+J2,24 V out,Molex Mini-Fit Jr 5566-02,1,0.70,estimate
+J3,Two 12 V outputs,Molex Mini-Fit Jr 5566-04,1,0.90,estimate
+J4,Sync; serial; power-off request,JST GH 8 pins locking,1,0.60,estimate
+J5,USB-C for firmware and as a second data path,16-pin,1,0.40,estimate
+X,Resistors; capacitors; LEDs; crystal,,60,0.03,estimate

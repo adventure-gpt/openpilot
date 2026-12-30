@@ -1,0 +1,25 @@
+step,item,part,supplier,qty,low,expected,high,basis,source
+1,Rear glass camera: USB 3 kit with camera; deserializer; 3 m coax,LI-USB30-VENUS-ISX031-GMSL2-060H,Leopard Imaging,1,589,589,650,listed; stock not shown,https://leopardimaging.com/product/automation-cameras/usb-3-0-cameras/usb-3-0-fakra-cameras/li-usb30-venus-isx031-gmsl2/li-usb30-venus-isx031-gmsl2-195h/
+1,Mount behind the rear glass with a light shield,3D print and VHB tape,own or print service,1,10,25,50,estimate,
+2,Camera computer: Orin NX 16 GB with four GMSL2 inputs,Seeed 100026552 (reComputer Robotics J4012 with GMSL),Seeed Studio,1,1639,1639,2060,listed; high is RobotShop,https://files.seeedstudio.com/Bazaar/product_pdf/100026552.pdf
+2,Fisheye camera 3 MP; 190 degrees; IP67,Sensing SG3S-ISX031C-GMSL2F-H190XA (Seeed 101090101),Seeed Studio,4,459,459,549,listed; high is another reseller,https://www.seeedstudio.com/SG3S-ISX031C-GMSL2F-p-6245.html
+2,Recording disk 2 TB NVMe,Samsung 990 Pro 2 TB,several,1,306,380,499,listed; December 2026 range,https://lowpi.com/us/blog/ssd-prices-december-2026
+2,Camera cable 5 m; FAKRA Z female both ends; waterproof,Waveshare FAKRA-Dual-Female-Cable-174-L5M,Waveshare,4,10.31,10.99,25,listed,https://www.waveshare.com/fakra-dual-female-cable-174-l5m.htm
+2,Mini-FAKRA 4 in 1 to four FAKRA Z,to match the Seeed GMSL board; ask if included,Seeed or Amphenol reseller,1,0,30,60,estimate,
+2,12 V to 24 V converter 10 A; IP67; 9 to 20 V in,no brand; as listed at Newegg,Newegg,1,21,48,90,listed,https://www.newegg.com/p/3C6-03VM-03EC2?item=9SIC8DRM690340&negg_topt=0
+2,Fuse tap; 15 A fuse; ignition relay; 14 AWG wire; loom; ring terminals,,auto parts store,1,30,50,90,estimate,
+2,USB 3 gigabit Ethernet adapter with RTL8153; USB-C; and a short cable,any with RTL8153,several,1,15,25,40,estimate,
+2,Donor mirrors to drill; so the car's own stay whole,aftermarket or used 87610-L0040 and 87620-L0040,eBay,2,103,150,247,listed; high is new from Hyundai,https://www.hyundaipartsdeal.com/genuine/hyundai-mirror-assy-outside-rr-view-rh~87620-l0040.html
+2,Mounts for nose; tail and mirrors in ASA,3D print,own or print service,1,30,80,200,estimate,
+2,Grommets; butyl; dielectric grease; clips,,auto parts store,1,20,40,70,estimate,
+2,Calibration board and tags; rigid,ChArUco board on aluminum composite,print shop,1,25,45,90,estimate,
+2,Trim tools; step drill; crimper; multimeter,only what is missing,hardware store,1,0,60,150,estimate,
+2,Shop help with the door wiring,,local shop,1,0,300,1200,estimate,
+2,Shipping; duties and price movement on step 2,,,1,100,300,700,estimate,
+3,Fender cameras 60 degrees: USB 3 kit,LI-USB30-VENUS-ISX031-GMSL2-060H; ask for the glued waterproof lens,Leopard Imaging,2,589,589,650,listed,https://leopardimaging.com/product/automation-cameras/usb-3-0-cameras/usb-3-0-fakra-cameras/li-usb30-venus-isx031-gmsl2/li-usb30-venus-isx031-gmsl2-195h/
+3,Fender pods; seals; cables,3D print in ASA,own or print service,2,25,50,120,estimate,
+board,Five bare boards 100x80 mm; 4 layers; ENIG; 2 oz outside,quote of 2026-12-30,JLCPCB,1,61.30,61.30,177.46,quoted; high is PCBWay,https://cart.jlcpcb.com/quote
+board,Assembly of two on one side: setup; stencil; feeders; fixtures; handling,from the published fees,JLCPCB,1,95,115,190,calculated,https://jlcpcb.com/help/article/pcb-assembly-price
+board,Parts for one board,see board-bom.csv,LCSC and Mouser,2,40,52,80,estimate from the BOM,
+board,Shipping,,JLCPCB,1,25.54,30,60,quoted for the bare boards,https://cart.jlcpcb.com/quote
+board,A second round after the first test,same again without new parts,JLCPCB,1,0,120,400,estimate,

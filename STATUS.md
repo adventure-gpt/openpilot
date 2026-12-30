@@ -353,4 +353,5 @@ fork as an archive/redirect.
    the factory AEB, and who builds the harness.
 6. Look in his first logs for how the Sonata's turn signals and blind spot status work.
 7. Later: connect the fine-tuning to comma's public world model for closed-loop training. A far-out goal, not a current one.
-8. Surround cameras and LiDAR: not started.
+8. Surround cameras: researched and designed 2026-12-30, nothing bought or built ([CAMERAS.md](docs/whiskerspilot/CAMERAS.md)). Next: measure the car, then one
+   camera behind the rear glass on a laptop. LiDAR: not started.

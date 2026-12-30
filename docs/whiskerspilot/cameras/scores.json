@@ -1,0 +1,550 @@
+{
+ "3X": {
+  "title": "3X alone",
+  "cameras": 0,
+  "ring": 0.325,
+  "ring2": 0.10833333333333334,
+  "blind": 0.0,
+  "blind2": 0.0,
+  "near": 0.0,
+  "behind_m": 0.0,
+  "front_out_m": 9.9,
+  "rear_out_m": 9.9,
+  "score": 5.958333333333334
+ },
+ "A": {
+  "title": "As described: side, rear side, rear (5)",
+  "cameras": 5,
+  "ring": 1.0,
+  "ring2": 0.6833333333333333,
+  "blind": 0.9871794871794872,
+  "blind2": 0.627039627039627,
+  "near": 0.47076566125290026,
+  "behind_m": 60.0,
+  "front_out_m": 2.7,
+  "rear_out_m": 0.7000000000000002,
+  "score": 67.50880426611285,
+  "worst_loss": "rear quarter R",
+  "score_after_loss": 51.52691325173923,
+  "blind_after_loss": 0.8152680652680653,
+  "score_5deg_off": 64.42584275739728
+ },
+ "B": {
+  "title": "Tesla style: pillar, fender, rear (5)",
+  "cameras": 5,
+  "ring": 1.0,
+  "ring2": 0.65,
+  "blind": 1.0,
+  "blind2": 0.6346153846153846,
+  "near": 0.8109048723897911,
+  "behind_m": 60.0,
+  "front_out_m": 2.7,
+  "rear_out_m": 2.2,
+  "score": 69.60972693200071,
+  "worst_loss": "fender back R",
+  "score_after_loss": 50.66843556031491,
+  "blind_after_loss": 0.6346153846153846,
+  "score_5deg_off": 69.11398601398601
+ },
+ "C": {
+  "title": "Factory surround view: four fisheyes (4)",
+  "cameras": 4,
+  "ring": 1.0,
+  "ring2": 0.9861111111111112,
+  "blind": 1.0,
+  "blind2": 0.7663170163170163,
+  "near": 1.0,
+  "behind_m": 42.5,
+  "front_out_m": 0.0,
+  "rear_out_m": 0.0,
+  "score": 88.89928127428128,
+  "worst_loss": "trunk",
+  "score_after_loss": 69.6637664346481,
+  "blind_after_loss": 1.0,
+  "score_5deg_off": 88.60168997668998
+ },
+ "D": {
+  "title": "Roof ring (6)",
+  "cameras": 6,
+  "ring": 1.0,
+  "ring2": 0.7416666666666667,
+  "blind": 0.9877622377622378,
+  "blind2": 0.6451048951048951,
+  "near": 0.4839907192575406,
+  "behind_m": 57.5,
+  "front_out_m": 2.4,
+  "rear_out_m": 1.6000000000000003,
+  "score": 66.70782116182349,
+  "worst_loss": "roof 240",
+  "score_after_loss": 48.62057447579489,
+  "blind_after_loss": 0.7266899766899767,
+  "score_5deg_off": 65.93393469768179
+ },
+ "E": {
+  "title": "Four corners and rear (5)",
+  "cameras": 5,
+  "ring": 0.9833333333333333,
+  "ring2": 0.5472222222222223,
+  "blind": 0.7476689976689976,
+  "blind2": 0.48776223776223776,
+  "near": 0.4060324825986079,
+  "behind_m": 60.0,
+  "front_out_m": 0.0,
+  "rear_out_m": 0.0,
+  "score": 70.14371179220367,
+  "worst_loss": "rear corner R",
+  "score_after_loss": 51.28278997362524,
+  "blind_after_loss": 0.4935897435897436,
+  "score_5deg_off": 69.58985581317367
+ },
+ "F": {
+  "title": "All behind glass (5)",
+  "cameras": 5,
+  "ring": 1.0,
+  "ring2": 0.625,
+  "blind": 0.9912587412587412,
+  "blind2": 0.4114219114219114,
+  "near": 0.6252900232018561,
+  "behind_m": 120.0,
+  "front_out_m": 2.7,
+  "rear_out_m": 1.4000000000000001,
+  "score": 71.76874428742178,
+  "worst_loss": "rear side glass R",
+  "score_after_loss": 50.82667510370526,
+  "blind_after_loss": 0.49242424242424243,
+  "score_5deg_off": 70.76919949089323
+ },
+ "G": {
+  "title": "Fisheyes and one look back (5)",
+  "cameras": 5,
+  "ring": 1.0,
+  "ring2": 0.9861111111111112,
+  "blind": 1.0,
+  "blind2": 0.7663170163170163,
+  "near": 1.0,
+  "behind_m": 120.0,
+  "front_out_m": 0.0,
+  "rear_out_m": 0.0,
+  "score": 97.52428127428128,
+  "worst_loss": "mirror down R",
+  "score_after_loss": 82.73537016605462,
+  "blind_after_loss": 0.7663170163170163,
+  "score_5deg_off": 97.22668997668998
+ },
+ "H": {
+  "title": "Fisheyes, fenders, rear glass (7)",
+  "cameras": 7,
+  "ring": 1.0,
+  "ring2": 0.9861111111111112,
+  "blind": 1.0,
+  "blind2": 0.8857808857808858,
+  "near": 1.0,
+  "behind_m": 120.0,
+  "front_out_m": 0.0,
+  "rear_out_m": 0.0,
+  "score": 98.71891996891996,
+  "worst_loss": "grille",
+  "score_after_loss": 88.98356807410171,
+  "blind_after_loss": 1.0,
+  "score_5deg_off": 98.31060606060606
+ },
+ "I": {
+  "title": "Fisheyes, mirrors back, rear glass (7)",
+  "cameras": 7,
+  "ring": 1.0,
+  "ring2": 0.9861111111111112,
+  "blind": 1.0,
+  "blind2": 0.8473193473193473,
+  "near": 1.0,
+  "behind_m": 120.0,
+  "front_out_m": 0.0,
+  "rear_out_m": 0.0,
+  "score": 98.33430458430459,
+  "worst_loss": "grille",
+  "score_after_loss": 88.59895268948632,
+  "blind_after_loss": 1.0,
+  "score_5deg_off": 97.9667832167832
+ },
+ "J": {
+  "title": "Fisheyes, fenders, pillars (8)",
+  "cameras": 8,
+  "ring": 1.0,
+  "ring2": 1.0,
+  "blind": 1.0,
+  "blind2": 0.9935897435897436,
+  "near": 1.0,
+  "behind_m": 117.5,
+  "front_out_m": 0.0,
+  "rear_out_m": 0.0,
+  "score": 99.93589743589742,
+  "worst_loss": "grille",
+  "score_after_loss": 91.78387887441251,
+  "blind_after_loss": 1.0,
+  "score_5deg_off": 99.9067599067599
+ },
+ "wins": {
+  "5": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "E": 0.0,
+   "F": 0.0,
+   "G": 1.0
+  },
+  "7": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0,
+   "E": 0.0,
+   "F": 0.0,
+   "G": 0.0,
+   "H": 1.0,
+   "I": 0.0
+  }
+ },
+ "search": {
+  "1": [
+   {
+    "score": 44.44379972309206,
+    "mounts": [
+     "trunk"
+    ]
+   },
+   {
+    "score": 30.361305361305362,
+    "mounts": [
+     "rear glass"
+    ]
+   },
+   {
+    "score": 30.236450710928672,
+    "mounts": [
+     "rear wide"
+    ]
+   },
+   {
+    "score": 24.74245939675174,
+    "mounts": [
+     "grille"
+    ]
+   }
+  ],
+  "2": [
+   {
+    "score": 63.227925786510475,
+    "mounts": [
+     "grille",
+     "trunk"
+    ]
+   },
+   {
+    "score": 59.92841453982985,
+    "mounts": [
+     "mirror down"
+    ]
+   },
+   {
+    "score": 58.16611907041141,
+    "mounts": [
+     "trunk",
+     "rear glass"
+    ]
+   },
+   {
+    "score": 54.58803049232283,
+    "mounts": [
+     "trunk",
+     "rear wide"
+    ]
+   },
+   {
+    "score": 49.14543142472377,
+    "mounts": [
+     "grille",
+     "rear glass"
+    ]
+   }
+  ],
+  "3": [
+   {
+    "score": 79.16392937946301,
+    "mounts": [
+     "trunk",
+     "mirror down"
+    ]
+   },
+   {
+    "score": 76.95024513382982,
+    "mounts": [
+     "grille",
+     "trunk",
+     "rear glass"
+    ]
+   },
+   {
+    "score": 73.94240055381586,
+    "mounts": [
+     "mirror down",
+     "rear glass"
+    ]
+   },
+   {
+    "score": 73.37215655574124,
+    "mounts": [
+     "grille",
+     "trunk",
+     "rear wide"
+    ]
+   },
+   {
+    "score": 71.11605211493843,
+    "mounts": [
+     "mirror down",
+     "rear wide"
+    ]
+   }
+  ],
+  "4": [
+   {
+    "score": 88.89928127428128,
+    "mounts": [
+     "grille",
+     "trunk",
+     "mirror down"
+    ]
+   },
+   {
+    "score": 87.78892937946301,
+    "mounts": [
+     "trunk",
+     "mirror down",
+     "rear glass"
+    ]
+   },
+   {
+    "score": 87.59575520509395,
+    "mounts": [
+     "grille",
+     "trunk",
+     "fender back 60"
+    ]
+   },
+   {
+    "score": 86.24814696131402,
+    "mounts": [
+     "grille",
+     "trunk",
+     "fender back"
+    ]
+   },
+   {
+    "score": 85.50707435771241,
+    "mounts": [
+     "grille",
+     "trunk",
+     "mirror back"
+    ]
+   }
+  ],
+  "5": [
+   {
+    "score": 97.52428127428128,
+    "mounts": [
+     "grille",
+     "trunk",
+     "mirror down",
+     "rear glass"
+    ]
+   },
+   {
+    "score": 92.99814696131402,
+    "mounts": [
+     "grille",
+     "trunk",
+     "fender back",
+     "rear glass"
+    ]
+   },
+   {
+    "score": 91.52428127428128,
+    "mounts": [
+     "grille",
+     "trunk",
+     "mirror down",
+     "rear wide"
+    ]
+   },
+   {
+    "score": 90.1738674447491,
+    "mounts": [
+     "grille",
+     "mirror down",
+     "fender back 60"
+    ]
+   },
+   {
+    "score": 90.09665772484799,
+    "mounts": [
+     "grille",
+     "trunk",
+     "pillar side",
+     "rear glass"
+    ]
+   }
+  ],
+  "6": [
+   {
+    "score": 98.71891996891996,
+    "mounts": [
+     "grille",
+     "trunk",
+     "mirror down",
+     "fender back 60"
+    ]
+   },
+   {
+    "score": 98.33430458430459,
+    "mounts": [
+     "grille",
+     "trunk",
+     "mirror down",
+     "mirror back"
+    ]
+   },
+   {
+    "score": 97.52428127428128,
+    "mounts": [
+     "grille",
+     "trunk",
+     "mirror down",
+     "rear glass",
+     "rear wide"
+    ]
+   },
+   {
+    "score": 96.58785381929233,
+    "mounts": [
+     "grille",
+     "trunk",
+     "fender back 60",
+     "pillar side"
+    ]
+   },
+   {
+    "score": 96.37559604612969,
+    "mounts": [
+     "trunk",
+     "mirror down",
+     "front corner",
+     "rear glass"
+    ]
+   }
+  ],
+  "7": [
+   {
+    "score": 99.86111111111111,
+    "mounts": [
+     "grille",
+     "trunk",
+     "mirror down",
+     "fender back",
+     "rear glass"
+    ]
+   },
+   {
+    "score": 99.75524475524476,
+    "mounts": [
+     "grille",
+     "trunk",
+     "mirror down",
+     "pillar side",
+     "rear glass"
+    ]
+   },
+   {
+    "score": 99.25990675990676,
+    "mounts": [
+     "grille",
+     "trunk",
+     "mirror down",
+     "rear side glass",
+     "rear glass"
+    ]
+   },
+   {
+    "score": 99.07342657342657,
+    "mounts": [
+     "grille",
+     "trunk",
+     "mirror down",
+     "pillar front",
+     "rear glass"
+    ]
+   },
+   {
+    "score": 98.71891996891996,
+    "mounts": [
+     "grille",
+     "trunk",
+     "mirror down",
+     "fender back 60",
+     "rear wide"
+    ]
+   }
+  ],
+  "8": [
+   {
+    "score": 100.0,
+    "mounts": [
+     "grille",
+     "trunk",
+     "mirror down",
+     "fender back 60",
+     "pillar side"
+    ]
+   },
+   {
+    "score": 99.9825174825175,
+    "mounts": [
+     "grille",
+     "trunk",
+     "mirror down",
+     "mirror back",
+     "pillar side"
+    ]
+   },
+   {
+    "score": 99.93589743589742,
+    "mounts": [
+     "grille",
+     "trunk",
+     "mirror down",
+     "fender back 60",
+     "pillar front"
+    ]
+   },
+   {
+    "score": 99.86111111111111,
+    "mounts": [
+     "grille",
+     "trunk",
+     "mirror down",
+     "mirror back",
+     "fender back"
+    ]
+   },
+   {
+    "score": 99.86111111111111,
+    "mounts": [
+     "grille",
+     "trunk",
+     "mirror down",
+     "fender back",
+     "rear glass",
+     "rear wide"
+    ]
+   }
+  ]
+ }
+}
