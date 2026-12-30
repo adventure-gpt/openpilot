@@ -127,6 +127,19 @@ class TestHardBrake(unittest.TestCase):
     hard = lead(30.0, 16.0, -5.0)
     assert last(hard, NO_LEAD, 0.0) == last(hard, NO_LEAD, 3.0) == last(near, NO_LEAD, 5.0)
 
+  def test_at_least_what_it_takes(self):
+    """The lead planner's gentle start isn't waited for, but a car just over the threshold for a moment is no reason for a jab, and nothing goes past 3.5"""
+    def asked(braking: float, frames: int, planned: float = -0.5, gap: float = 34.0) -> list[float]:
+      brake = HardBrake(sonata(strong=False), ACCEL_MIN)
+      one = radar(lead(gap, 17.0, -0.5)).leadOne
+      return [brake.least(19.8, -0.3, one, Seen(braking, 0.0, 0.0, braking > 0.0), planned) for _ in range(frames)]
+    assert asked(4.5, 10)[-1] < -2.5
+    assert min(np.diff([-0.5, *asked(4.5, 10)])) > -0.51, "not at one blow"
+    assert min(asked(2.6, 6)) > -1.6
+    assert asked(0.0, 10) == [-0.5] * 10
+    assert asked(4.5, 10, planned=-3.4)[-1] <= -3.4
+    assert min(asked(6.0, 30, gap=12.0)) == ACCEL_MIN
+
   def test_never_below_the_limit(self):
     for d in (3, 10, 30, 45):
       self.assertGreaterEqual(self.run_law(*[radar(lead(d))] * 10)[-1], -6.0)

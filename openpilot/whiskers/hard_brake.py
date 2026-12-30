@@ -18,7 +18,7 @@ from collections import deque
 from opendbc.car.hyundai.values import HyundaiFlags, HyundaiSafetyFlags, min_accel
 from opendbc.car.interfaces import ACCEL_MIN
 from openpilot.common.realtime import DT_MDL
-from openpilot.whiskers.lead_braking import NOTHING, Seen
+from openpilot.whiskers.lead_braking import HARD, NOTHING, Seen
 from openpilot.whiskers.second_witness import HARD_BRAKE_PROB
 
 CONFIRM_FRAMES = 4      # 0.2 s of agreement
@@ -32,6 +32,12 @@ RESERVE = 1.1           # ask for slightly more than needed, for grade and brake
 # The lead planner takes most of a second to believe in hard braking. What it takes to stay clear is asked for at once, up to the usual 3.5 m/s^2
 LEAST = 1.0             # m/s^2, less is the planner's
 LEAST_ON, LEAST_OFF = 10.0, 3.0  # m/s^3
+# Each m/s^2 over lead_braking's threshold counts this much, up to all of it. In 14 recorded minutes behind cars three of nine
+# were just over it for 0.3 s, for a car that lost 4 mph. With all of it counted each would have been a jab of 2 m/s^2
+LEAST_COUNTS = 2.0
+# m to keep behind a car that is seen to brake hard, instead of STOP_MARGIN: the camera places it 1 to 1.5 m too far away, and the brakes give 0.2 to 0.4 m/s^2
+# less than asked
+SEEN_MARGIN = 4.0
 
 
 def can_brake_harder(CP) -> bool:
@@ -50,14 +56,14 @@ def braking_limit(CP) -> float:
   return min_accel(CP) if CP.brand == "hyundai" else ACCEL_MIN
 
 
-def required_decel(v_ego: float, a_ego: float, d_rel: float, v_lead: float, a_lead: float, delay: float) -> float:
-  """The constant deceleration (positive, m/s^2) that just keeps STOP_MARGIN to the lead, starting after the delay.
+def required_decel(v_ego: float, a_ego: float, d_rel: float, v_lead: float, a_lead: float, delay: float, margin: float = STOP_MARGIN) -> float:
+  """The constant deceleration (positive, m/s^2) that just keeps the margin to the lead, starting after the delay.
   Assumes the lead keeps braking as it does now, and never that it speeds up. Infinite when it is too late."""
   brake_lead = min(max(-a_lead, 0.0), LEAD_BRAKE_MAX)
 
   # where both are when the brakes start to answer
   v = max(v_ego + a_ego * delay, 0.0)
-  gap = d_rel - (v_ego + v) / 2 * delay - STOP_MARGIN
+  gap = d_rel - (v_ego + v) / 2 * delay - margin
   lead_moves = min(delay, v_lead / brake_lead) if brake_lead > 0 else delay
   gap += v_lead * lead_moves - brake_lead * lead_moves ** 2 / 2
   v_lead = max(v_lead - brake_lead * delay, 0.0)
@@ -108,7 +114,9 @@ class HardBrake:
     """The plan, or what it takes to stay clear of a car ahead whose speed shows that it brakes hard, down to ACCEL_MIN. Needs no stronger limit"""
     need = 0.0
     if seen.after and lead.present and v_ego > MIN_SPEED:
-      need = RESERVE * required_decel(v_ego, a_ego, lead.dRel - seen.nearer, max(lead.vLead - seen.slower, 0.0), min(lead.aLeadK, -seen.braking), self.delay)
+      braking = min(seen.braking, LEAST_COUNTS * max(seen.braking - HARD, 0.0))
+      need = RESERVE * required_decel(v_ego, a_ego, lead.dRel - seen.nearer, max(lead.vLead - seen.slower, 0.0), min(lead.aLeadK, -braking), self.delay,
+                                      SEEN_MARGIN)
       need = min(need, -ACCEL_MIN) if need > LEAST else 0.0
     before = max(self.asked, min(-planned, -ACCEL_MIN), 0.0)
     self.asked = min(need, before + LEAST_ON * DT_MDL) if need > self.asked else max(need, self.asked - LEAST_OFF * DT_MDL)
@@ -127,9 +135,9 @@ class HardBrake:
       sure = HARD_BRAKE_PROB if witnessed is not None and (witnessed[i] or goes_on) else MIN_LEAD_PROB
       self.objects[i] = measured
       if lead.present and lead.modelProb >= sure and v_ego > MIN_SPEED and v_ego - lead.vLead + (seen.slower if i == 0 else 0.0) > MIN_CLOSING:
-        braking, slower, nearer, _ = seen if i == 0 else NOTHING
+        braking, slower, nearer, after = seen if i == 0 else NOTHING
         need.append(required_decel(v_ego, a_ego, lead.dRel - nearer, max(lead.vLead - slower, 0.0), min(lead.aLeadK, -braking) if braking else lead.aLeadK,
-                                   self.delay))
+                                   self.delay, SEEN_MARGIN if after else STOP_MARGIN))
       else:
         need.clear()
 

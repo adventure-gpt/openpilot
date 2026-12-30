@@ -6,7 +6,7 @@ import numpy as np
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc
-from openpilot.whiskers.lead_braking import FRAMES, HARDEST, NOTHING, LeadBraking, Seen, SourcesBraking
+from openpilot.whiskers.lead_braking import FRAMES, HARDEST, NOTHING, Followed, LeadBraking, Seen, SourcesBraking
 
 
 def lead(gap: float, speed: float, prob: float = 0.99, present: bool = True):
@@ -74,11 +74,28 @@ class TestLeadBraking(unittest.TestCase):
         lead_one = log.RadarState.LeadData.new_message(present=True, radar=radar, modelProb=0.99, dRel=gap, vLead=20.0)
         out = rule.update(lead_one, model, 20.0)
       return out
-    braking, slower = said(37.0, True)
+    braking, slower, *_ = said(37.0, True)
     self.assertAlmostEqual(braking, 4.0, delta=0.1)
     self.assertAlmostEqual(slower, 3.0, delta=0.1)
     assert said(37.0, False) == said(20.0, True) == NOTHING
     assert SourcesBraking(DT_MDL).update(log.RadarState.LeadData.new_message(), log.ModelDataV2.new_message(), 20.0) == NOTHING
+
+  def test_a_car_that_brakes_hard_does_not_drive_off(self):
+    """Close behind it the camera model said for two seconds that it was 16 m away and gained speed, while it stood 3 m ahead (simulated, 45 mph)"""
+    rule, v, gap, speed = Followed(DT_MDL), 18.0, 30.0, 12.0
+    for k in range(60):
+      v, speed, gap = max(v - 5.0 * DT_MDL, 0.0), max(speed - 6.0 * DT_MDL, 0.0), gap + (speed - v) * DT_MDL
+      says = lead(max(gap, 16.0), speed if k < 40 else 0.3 * (k - 40))
+      seen = rule.update(says, 6.0 if k < 35 else 0.0, says.vLead, v)
+      assert seen.after and abs(says.dRel - seen.nearer - gap) < 5.0, (k, seen, gap)
+    assert seen.nearer > 3.0 and says.vLead - seen.slower < 2.1
+    assert rule.update(lead(45.0, 15.0), 0.0, 15.0, v) == NOTHING, "another car"
+    assert not rule.update(lead(0.0, 0.0, present=False), 0.0, 0.0, v).after
+
+  def test_it_ends_when_we_are_as_slow(self):
+    rule = Followed(DT_MDL)
+    assert rule.update(lead(20.0, 8.0), 4.0, 8.0, 12.0).after
+    assert rule.update(lead(20.0, 8.0), 0.0, 8.0, 7.5) == NOTHING
 
   def test_the_planner_counts_on_it(self):
     """The camera says 0.5 m/s^2 while the car ahead brakes with 4: with the braking from its speed the planner asks for more, without it nothing changes"""
