@@ -110,9 +110,14 @@ BARE_BEND = 40.0         # m of radius
 BARE_BEND_SOON = 15.0    # m, it begins at most this far behind the place
 BARE_BEND_EASY = 0.5     # m/s^2 on the way to it
 BARE_BEND_PLANNED = 0.5  # m/s, instead of STOP_PLANNED_BARE there when the car is slower than GIVE_UP_SPEED: rolling through a corner isn't stopping
-# After the car ahead has driven off, the slowest place of the plan is the car's own: it has just begun to roll. That was taken for a line, and in a jam the
-# car stood until the driver pressed the gas (simulated, 1 of 6 jams)
-PULLS_OFF = 1.0          # m, no stop begins this close while the car is being asked to go, except at a sign on the map
+# Behind a car that drives on, the slowest place of the plan can be the car's own: it has just begun to roll. That was taken for a line, and in a jam the car
+# stood until the driver pressed the gas (simulated). So no stop begins within PULLS_OFF...
+PULLS_OFF = 1.0          # m
+PULLS_WITH = 0.3         # m/s^2, ...when the model clearly wants to go,...
+PULLS_BEHIND = 25.0      # m, ...the car ahead is this close,...
+PULLS_AFTER = 3.0        # s, ...has been the same one for this long, unlike those that cross the road,...
+PULLS_JUMP = 2.0         # m from one frame to the next: another car
+PULLS_LEAD = 1.0         # m/s, ...and drives. Without all of that the car would have set off by itself where the driver engages again at a crossing (0e 4:25)
 GIVE_UP_SPEED = 3.0      # m/s, faster than this a stop is called off when the model wants to go...
 GIVE_UP_FRAMES = 10      # ...for this long, as when a light turns green
 GO_PLANNED = 5.0         # m/s, the slowest point of a plan that goes
@@ -379,6 +384,8 @@ class Approach:
     self.doubted = self.questioned = 0.0  # s that a slowdown, or a braking of the model, without a reason on the map has lasted
     self.push = self.feels = 0.0       # feels: the model's request over the last second
     self.lead_left = 0.0               # s that a standing car ahead still counts
+    self.led_for = 0.0                 # s that the car ahead has been the same one...
+    self.led_at = math.inf             # ...and m to it in the last frame
     self.out: float | None = None      # what cap() asks for, also while it eases off
     self.reason = "nothing"
     self.curve_speed = 0.0
@@ -646,6 +653,13 @@ class Approach:
       return self.stop_at + SIGN_STEADY * off
     return self.stop_at + (max(SIGN_STEADY * off, -SIGN_NEARER) if self.stop_at < SIGN_CLOSE else SIGN_FOLLOW * off)
 
+  def _behind_one_that_drives(self, w: World) -> bool:
+    """Whether the car ahead drives on, and the map has no line between it and us"""
+    if not w.leads or self.led_for < PULLS_AFTER:
+      return False
+    distance, speed = w.leads[0]
+    return distance < PULLS_BEHIND and speed > PULLS_LEAD and not any(line.distance < distance for line in self._ahead(w))
+
   def _stop(self, w: World, planned: float) -> float:
     """A stop that the model plans, or the map knows, made complete: once it is settled, the car stands before it goes on."""
     if self.holding:
@@ -684,7 +698,7 @@ class Approach:
       low = STOP_PLANNED_MAP if "stopSign" in backed else LIGHT_PLANNED if "signal" in backed and not w.busy else \
             least if bare and not rolls else STOP_PLANNED
       stops = slowest < min(low, STOP_SLOWER * w.v) and (where < BACKED_WITHIN if backed else where < STOP_WITHIN and w.v < STOP_ENTRY)
-      stops = stops and not (self.stop_at is None and planned > 0.0 and where < PULLS_OFF and "stopSign" not in backed)
+      stops = stops and not (self.stop_at is None and where < PULLS_OFF and planned > PULLS_WITH and self._behind_one_that_drives(w))
       self.stop_seen, self.roll_seen = (self.stop_seen + 1, self.roll_seen + rolls) if stops else (0, 0)
       # the model sees the line itself, the map only knows about where it is: near it, and if the model stands there, the model's place counts
       stands = self.stop_seen - self.roll_seen >= STOP_FRAMES
@@ -761,6 +775,9 @@ class Approach:
   def _cap(self, w: World, planned: float) -> float:
     self.moved = self.moved or w.v > 1.0
     self._drive_on(w.v)
+    ahead = w.leads[0][0] if w.leads else math.inf
+    self.led_for = self.led_for + self.dt if w.leads and abs(ahead - self.led_at) < PULLS_JUMP else 0.0
+    self.led_at = ahead
     if planned > 0.0:
       planned = self._uncrowded(w, planned)
       if self.go_gently > 0.0 and w.v < GO_GENTLY_BELOW:

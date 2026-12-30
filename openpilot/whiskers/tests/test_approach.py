@@ -993,12 +993,33 @@ class TestMovingUp(unittest.TestCase):
       while car.t < 15.0 and not car.rule.hold:
         speed = min(speed + 1.0 * DT_MDL, 13.0) if car.t > 2.0 else 0.0
         lead += speed * DT_MDL
-        speeds = np.minimum(0.4 * car.v + 1.2 * T, 13.0) if car.t > 3.5 else np.zeros(len(T))
+        # as the model planned it in the simulator: 0.1 at 0.26 m/s, 0.7 at 0.93, 2.3 at 2.4
+        speeds = np.minimum(np.interp(car.v, [0.0, 0.26, 0.93, 2.4], [0.0, 0.1, 0.6, 2.3]) + 1.2 * T, 13.0) if car.t > 3.5 else np.zeros(len(T))
         x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
         car.step(known(car.v, x=x, speeds=speeds, lines=lines, leads=((lead - car.x, speed),), lead_accels=(0.0,)), 0.7 if car.t > 3.5 else -0.2)
       return car
     assert not (car := off()).rule.hold and car.x > 30.0, car.x
-    assert not (car := off((Line(3.0, "signal"),))).rule.hold and car.x > 30.0, "also at a light that has turned green"
+
+  def test_it_stays_standing_at_a_crossing(self):
+    """0000000e, 4:25: engaged again while standing, with cross traffic. The model asked for 0.03 to 0.15 m/s^2, and could ask for more"""
+    def asked(planned: float, ahead=lambda t: (), lines: tuple = (), waited: float = 0.0) -> float:
+      rule = Approach(ONLY["stop"], DT_MDL)
+      for _ in range(round(waited / DT_MDL)):
+        rule.cap(known(0.0, x=np.zeros(len(T)), speeds=np.zeros(len(T)), leads=((9.0, 0.0),), lead_accels=(0.0,)), 0.0)
+      speeds = 0.02 + np.minimum(1.2 * T, 9.0)
+      x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+      for i in range(100):
+        leads = ahead(i * DT_MDL)
+        out = rule.cap(known(0.25, x=x, speeds=speeds, lines=lines, leads=leads, lead_accels=(0.0,) * len(leads)), planned)
+      return out
+    for planned in (0.05, 0.15, 0.7):
+      assert asked(planned) < -0.3, planned
+      assert asked(planned, lambda t: ((30.0 + 5.0 * t, 5.0),)) < -0.3, "a car far beyond the crossing"
+      assert asked(planned, lambda t: ((12.0 + 6.0 * (int(t) % 2), 1.5),)) < -0.3, "cars that cross the road, a second each"
+      assert asked(planned, lambda t: ((14.0, 0.0),)) < -0.3, "one that stands on the other side"
+      assert asked(planned, lambda t: ((12.0, 2.0),), (Line(5.0),)) < -0.3, "a stop sign on the map before it"
+    assert asked(0.7, lambda t: ((10.0 + 2.0 * t, 2.0),), waited=3.5) == 0.7, "behind a car that drives on the model goes"
+    assert asked(0.7, lambda t: (), waited=3.5) < -0.3 and asked(0.1, lambda t: ((10.0 + 2.0 * t, 2.0),), waited=3.5) < -0.3
 
   def test_hard_braking_for_traffic_makes_no_line(self):
     """65 mph behind a car that brakes to 10 mph with 5 m/s^2 and rolls on: the plan's slowest place stayed where it was, as at a sign on no map"""

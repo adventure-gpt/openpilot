@@ -57,7 +57,8 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
 - **Behind another car there is no hold**, so stop-and-go traffic works as before. A standing car that the camera loses counts for 3 s more. When it has gone and
   you come up to the line yourself, that is a stop of your own.
 - **Pulling off behind a car is no stop.** The slowest place of the plan is then the car's own, and that was taken for a line: in a jam the car ahead drove off, ours rolled at 1 mph, braked again and stood until the
-  driver pressed the gas (simulated 2026-12-30, about every sixth jam, in every version before). No stop begins within 1 m while the car is asked to go, except at a stop sign on the map. Nor does the plan's
+  driver pressed the gas (simulated 2026-12-30: 1 of 6 jams; none of 24 with the version before). No stop begins within 1 m while the model clearly wants to go and the same car has been ahead for 3 s, is within
+  25 m and drives on, with no line of the map before it. Without a car ahead nothing changes: at a crossing (0e 4:25) a first try would have let the car set off by itself. Nor does the plan's
   slowest place count as a sign on no map while the car brakes with more than 2.5 m/s² for the car ahead: behind highway traffic that braked hard and rolled on it came to a full stop.
 - **Curves** are taken at 1.9 m/s² sideways. With a map the bend is the geometric mean of the model's, which is too straight, and the map's, which is too tight: over 62 bends
   that was right on average from 2 to 6 s ahead. Without one the model's own counts, at 1.4 when it is 4 s away. At most 1.5 m/s² of braking, 0.7 far away, and less when the
