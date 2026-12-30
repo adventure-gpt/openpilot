@@ -155,7 +155,7 @@ h3.how { font-size: 20px; line-height: 1.25; font-weight: 700; letter-spacing: -
 h3.how .meta { margin-left: 8px; font-weight: 500; }
 .beware h3 { color: inherit; } .beware ul { margin-top: 4px; padding-left: 18px; }
 .topic { margin-top: 18px; font-size: 14px; font-weight: 650; color: var(--soft); }
-.run.failed { color: var(--red); } .run.passed { color: var(--green); }
+.run { display: inline-flex; align-items: center; min-height: 44px; margin: -10px 0; } .run.failed { color: var(--red); } .run.passed { color: var(--green); }
 .busy { display: grid; gap: 1px; padding: 10px 0; border-bottom: 1px solid var(--line); color: var(--soft); text-decoration: none; } .busy b { color: var(--text); }
 .folded { border-bottom: 1px solid var(--line); }
 .folded > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 10px 24px 10px 0; position: relative; cursor: pointer; list-style: none; color: var(--soft); }
@@ -200,7 +200,7 @@ h3.how .meta { margin-left: 8px; font-weight: 500; }
 .kind.sim { background: var(--magenta); color: #1d0218; }
 .kind.real { background: var(--text); color: var(--ink); }
 .frame { border-radius: 10px; overflow: hidden; background: var(--well); }
-.frame a { display: block; }
+.frame a { display: block; min-height: 44px; }
 .clip.wide { grid-column: span 1; max-width: 480px; }
 .frame img, .frame video { display: block; width: 100%; height: auto; }
 .play { position: relative; display: block; width: 100%; padding: 0; border-radius: 10px; background: none; }

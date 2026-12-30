@@ -43,6 +43,7 @@ class TestPublic(unittest.TestCase):
       plan = self.tmp / "claude" / "plans" / f"{session}-drafts" / "a.md"
       plan.parent.mkdir(parents=True)
       plan.write_text(f"# tulip plan of {project}\n")
+    self.enterContext(mock.patch.multiple(server.progress, look=mock.Mock(return_value={}), tests=dict))  # not the real branches
     ops = server.Ops(sources.Sources(self.tmp / "claude", self.tmp / "dsh", Redactor(), chosen=self.tmp / "chosen.json"), port=0)
     ops.branches, ops.gaming = (list), (lambda: False)
     for path in (self.tmp / "claude" / "projects").glob("*/*.jsonl"):

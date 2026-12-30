@@ -76,6 +76,18 @@ class TestProgress(unittest.TestCase):
     got = self.look()
     self.assertEqual((got["car"]["commit"], got["next"], got["status"]["radar"], got["filmed"]), (self.next[:9], None, "car", {self.car[:9]: "older"}))
 
+  def test_somebody_reads_the_old_state(self):
+    replace, tries = progress.os.replace, []
+    def busy(*names):
+      tries.append(names)
+      if len(tries) < 3:
+        raise PermissionError
+      replace(*names)
+
+    with mock.patch.object(progress.os, "replace", busy):
+      self.look()
+    self.assertEqual(json.loads((self.list / improvements.STATE).read_text())["car"]["commit"], self.car[:9])
+
   def test_a_finished_run_counts_more_than_a_new_one(self):
     runs = [("running", ""), ("completed", "cancelled"), ("completed", "success"), ("completed", "failure")]  # codespell:ignore cancelled
     rows = [{"headSha": "a", "status": s, "conclusion": c, "workflowName": "whiskers-ci", "databaseId": n} for n, (s, c) in enumerate(runs)]

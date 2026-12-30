@@ -504,6 +504,7 @@ class TestServer(Files):
   def setUp(self):
     super().setUp()
     self.transcript([row("user", "<img src=x onerror=alert(1)>")])
+    self.enterContext(mock.patch.multiple(server.progress, look=mock.Mock(return_value={}), tests=dict))  # not the real branches
     ops = server.Ops(self.sources, port=0)
     ops.branches, ops.results, ops.gaming = (list), (list), (lambda: False)
     self.http = ThreadingHTTPServer(("127.0.0.1", 0), server.BaseHTTPRequestHandler)
@@ -534,6 +535,7 @@ class TestServer(Files):
       self.assertEqual(self.ask(path)[0], 404, path)
 
   def test_only_a_failure_of_the_newest_commit_is_an_alert(self):
+    self.enterContext(mock.patch.multiple(server.progress, look=mock.Mock(return_value={}), tests=dict))  # not the real branches
     ops = server.Ops(self.sources)
     ops.results = lambda: [{"id": "b/x", "branch": "b", "commit": "abc", "at": 1, "finished": True,
                             "checks": {"lint": {"state": "failed", "why": "x", "log": False}}}]

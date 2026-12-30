@@ -216,5 +216,12 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
   if FOLDER.is_dir():  # public.py reads it from there: it doesn't wait for whoever makes this
     new = FOLDER / f"{STATE}.new"
     new.write_text(json.dumps(value), encoding="utf-8")
-    os.replace(new, FOLDER / STATE)
+    for left in range(9, -1, -1):  # Windows refuses it while somebody reads the old one, which takes a moment
+      try:
+        os.replace(new, FOLDER / STATE)
+        break
+      except PermissionError:
+        if not left:
+          raise
+        time.sleep(0.1)
   return value

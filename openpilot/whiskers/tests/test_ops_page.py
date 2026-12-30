@@ -16,7 +16,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from openpilot.tools.whiskers.pipeline.ops import improvements, server, sources
+from openpilot.tools.whiskers.pipeline.ops import improvements, progress, server, sources
 from openpilot.tools.whiskers.pipeline.ops.redact import Redactor
 from openpilot.whiskers.tests.test_ops_improvements import made_up
 
@@ -66,6 +66,7 @@ class PageCase(unittest.TestCase):
     (self.claude / "plans" / f"{BUSY}-drafts" / "a.md").write_text("# The tulip plan\n\n## Steps\n1. **Dig**\n")
     shutil.copytree(server.WEB, self.web)
     self.enterContext(mock.patch.object(improvements, "FOLDER", made_up(self.tmp / "improvements")))
+    self.enterContext(mock.patch.multiple(progress, look=mock.Mock(return_value={}), tests=dict))  # not the real branches
     files = {k: self.web / v.name if v.parent == server.WEB else v for k, v in server.FILES.items()}
     self.enterContext(mock.patch.multiple(server, WEB=self.web, FILES=files))
     self.enterContext(mock.patch.object(server.gate, "EVIDENCE", self.tmp / "evidence"))
