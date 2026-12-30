@@ -77,7 +77,7 @@ Ordered by what I would do.
 |---|---|---|---|---|---|---|
 | A | More Steering Power, 409 | +6.5% requested, about +5% measured | $0 | Done, on since 2026-12-30 | Low so far | **Keep** |
 | B | Find the unit's real limit, then raise the cap at low speed only | Up to +33% at 512, if accepted | $0 | Software, then about 30 minutes in an empty lot | Medium: a fault takes the 3X's steering away for a moment | **Do first** |
-| C | Let torque rise faster at low speed (4 instead of 3) | Full torque after 1.0 instead of 1.3 s | $0 | With B | Low to medium | **Test with B** |
+| C | Let torque rise faster at low speed (4 instead of 3) | Full torque after 1.0 instead of 1.3 s; 11 to 17% less shortfall (replayed) | $0 | With B | Low to medium | **Test with B** |
 | D | Tire pressure, alignment, steering joints | Small; up to about 12% when parking if tires are low | $0 to about $200 (estimate) | One shop visit | Very low | **Do it if due anyway** |
 | E | Change the power steering's firmware, on a spare unit | Perhaps 1.5 to 3 times (estimate) | $175 used column, about $500 to $900 with bench gear (estimate) | Months, may fail | Low on the bench, **very high in the car** | Only if B fails |
 | F | Rack-mounted power steering from the N Line | About 7% from the ratio at best; more torque unproven | $500 used or $2,260 new, plus column, wiring, labor: about $2,500 to $5,000 (estimate) | Several days, coding | High | No |
@@ -96,7 +96,10 @@ What others report differs by car: a 2023 Niro EV is said to run at 409 instead 
 - It is only for the lot, and the normal version goes back on afterwards. A fault, or output that no longer follows the request, ends the series. The final value stays two steps below that point.
 - Why low speed: the same torque turns the car much more sharply at speed. European rules use 3 m/s² sideways as the maximum for lane-keeping systems [5]; that is a sensible ceiling here too. Panda should not allow
   more torque where the car could exceed it.
-- The faster rise fits panda's existing check over 250 ms (112 there; 4 per 10 ms makes 100), but the check per message has to change.
+- **The faster rise is built, off by default and not driven:** branch `whiskerspilot-panda-deep`, switch `WhiskersLowSpeedTorqueRate`, 4 per message below 34 mph. panda's check over 250 ms has to go from 112 to 150 for it:
+  its window is a little longer than 250 ms, and a few messages arriving together would pass 112 and cut the torque to zero. (An earlier version of this page said 112 was enough. That was wrong.)
+- It helps less than the time to full torque suggests: with today's recorded requests replayed, the average shortfall is about 11% smaller at 11 to 22 mph and 17% at 22 to 34 mph.
+- The steps above 409 are not built. The panda review (`PANDA-REVIEW.md` in the handoff folder) has both tests and asks the operator once, for one session in the lot.
 
 ### D. Less load on the steering
 Low tires, worn joints and wrong alignment make the wheel heavier. Set the pressure on the door sticker, cold. If the car pulls or the tires wear unevenly, have the alignment checked and set **to Hyundai's values**.
