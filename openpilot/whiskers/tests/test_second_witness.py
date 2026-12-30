@@ -19,7 +19,7 @@ from openpilot.tools.whiskers.lead_scenarios import MPH, Camera, Messages, Scena
 from openpilot.tools.whiskers.sonata_car import FactoryCameraList
 from openpilot.whiskers import second_witness
 from openpilot.whiskers.hard_brake import CONFIRM_FRAMES, HardBrake
-from openpilot.whiskers.second_witness import FRAMES, HARD_BRAKE_PROB, HINT, OLD_ENOUGH, witnessed
+from openpilot.whiskers.second_witness import FRAMES, HARD_BRAKE_PROB, HINT, OLD_ENOUGH, STANDS_FRAMES, witnessed
 
 V = 20.0
 Point = tuple[float, float, float]  # distance, side (left positive), speed over ground
@@ -187,6 +187,50 @@ class TestStays(unittest.TestCase):
 
   def test_only_a_car_that_was_followed(self):
     lead = Drive().run(30, 0.98, (19.2, 0.0, 3.5), {1: (12.2, 0.0, 0.0)}, v=10.0)
+    self.assertFalse(lead.radar)
+
+
+class TestStands(unittest.TestCase):
+  """The end of a queue at 65 mph: the car stands, and the model takes it for one that drives"""
+  V = 29.0
+
+  def approach(self, share: float = 0.8, says: float = 20.0, on: bool = True, frames: int = 30, renumber: int = 99, side: float = 0.0, first: float = 125.0):
+    """share: how much of our speed the model's distance shrinks with. says: the speed it gives the car. The object stands, straight ahead"""
+    drive, self.radar_since = Drive(on), None
+    for i in range(frames):
+      went = self.V * DT_MDL * i
+      lead = drive.step(0.9, (first - share * went, 0.0, says), {2 if i >= renumber else 1: (first - went, side, 0.0)}, v=self.V)
+      if lead.radar and self.radar_since is None:
+        self.radar_since = i
+    return lead
+
+  def test_a_car_that_stands(self):
+    lead = self.approach()
+    self.assertTrue(lead.radar)
+    self.assertAlmostEqual(lead.vLead, 0.0, places=3)
+    self.assertGreater(lead.modelProb, 0.8)  # so HardBrake counts on it
+    self.assertLessEqual(self.radar_since, STANDS_FRAMES + 1)
+    self.assertFalse(self.approach(on=False).radar)  # radard alone keeps to the model's 45 mph
+
+  def test_stays_through_a_new_number(self):
+    self.assertTrue(self.approach(renumber=20).radar)
+
+  def test_a_bridge_over_a_car_that_drives(self):
+    for name, how in (("the model's distance hardly shrinks", {"share": 0.3}), ("the model sees it as fast as us", {"says": 27.0}),
+                      ("beside the path", {"side": 2.0})):
+      with self.subTest(name):
+        self.approach(**how)
+        self.assertIsNone(self.radar_since)
+
+  def test_not_before_it_is_sure(self):
+    self.approach(frames=STANDS_FRAMES)
+    self.assertIsNone(self.radar_since)
+
+  def test_the_model_changes_to_another_car(self):
+    drive = Drive()
+    for i in range(30):
+      went = self.V * DT_MDL * i
+      lead = drive.step(0.9, (125.0 - 0.8 * went, 0.0, 20.0) if i < 25 else (60.0, 0.0, 28.0), {1: (125.0 - went, 0.0, 0.0)}, v=self.V)
     self.assertFalse(lead.radar)
 
 
