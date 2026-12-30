@@ -12,7 +12,7 @@ import numpy as np
 from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.whiskers import notices, road_signs as rs, signsd, stop_line
+from openpilot.whiskers import notices, road_signs as rs, sign_camera_off, signsd, stop_line
 from openpilot.whiskers.road_signs import Eye, MapStop, Path, Pose, Seen, Stop, Stops
 from openpilot.whiskers.sign_camera_off import NO_ROOM, SWITCHED_OFF, SignCameraOff
 
@@ -723,7 +723,7 @@ class TestSignCameraOff(OpenpilotTestCase):
     on = 0
     for _ in range(round(seconds * 100)):
       alert = self.source.update(self.sm, CS, engaged, self.shown, False)
-      self.text = alert.alert_text_1 if alert is not None else self.text
+      self.text = f"{alert.alert_text_1}: {alert.alert_text_2}" if alert is not None else self.text
       self.shown = alert.alert_type if alert is not None and not covered else ""
       on += bool(self.shown)
     return on / 100
@@ -736,9 +736,14 @@ class TestSignCameraOff(OpenpilotTestCase):
     look = {"looking": True, "why": ""}
     for _ in range(2):
       assert self.drive(90, **look) == 0
-      assert abs(self.drive(600, why=NO_ROOM) - 6) < 0.1 and "Route Model" in self.text
+      assert abs(self.drive(600, why=NO_ROOM) - 6) < 0.1 and "route model" in self.text
     for _ in range(5):
       assert self.drive(50, **look) == 0 and self.drive(60) == 0
+
+  def test_the_title_is_the_largest(self):
+    """Beside the map one of 35 letters came out smaller than the line below it, on every drive with a destination"""
+    for first, _ in (sign_camera_off.OFF, sign_camera_off.OFF_FOR_THE_ROUTE, *sign_camera_off.LOST.values()):
+      assert len(first) <= 15, first
 
   def test_not_before_he_drives(self):
     assert self.drive(60, speed=0.0) == 0
@@ -753,11 +758,10 @@ class TestSignCameraOff(OpenpilotTestCase):
   def test_it_was_stopping(self):
     """The car lets go of the brakes then, so it is said at once, and each time"""
     look = {"looking": True, "why": ""}
-    light, sign = ("signal", "Brake for the Light Yourself"), ("stopSign", "Brake for the Stop Sign Yourself")
-    for kind, text in (light, sign, light):
+    for kind, text in (("signal", "You Brake: Light ahead"), ("stopSign", "You Brake: Stop sign ahead"), ("signal", "You Brake: Light ahead")):
       assert self.drive(5, stops=[(kind, "stop", True)], **look) == 0
-      assert self.drive(0.5) > 0.4 and self.text == text
-      assert abs(self.drive(55) - 5.5) < 0.1 and self.text == text
+      assert self.drive(0.5) > 0.4 and self.text.startswith(text)
+      assert abs(self.drive(55) - 5.5) < 0.1 and self.text.startswith(text)
     assert self.drive(5, **look) == 0 and self.drive(60) == 0, "nothing was ahead"
 
   def test_what_is_no_stop_of_the_camera(self):

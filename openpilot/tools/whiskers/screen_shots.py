@@ -50,6 +50,7 @@ def road_picture(night: bool) -> np.ndarray:
 def every_alert(CP) -> list:
   """Each different alert that selfdrived can send, from events.py, with the callbacks filled in as for a Sonata."""
   from openpilot.selfdrive.selfdrived.events import EVENTS
+  from openpilot.whiskers import sign_camera_off
   CS = messaging.new_message('carState').carState
   sm = messaging.SubMaster(['extrinsicsCalibration', 'deviceState', 'modelV2', 'longitudinalPlan', 'driverMonitoringState', 'vehicleParameters',
                             'testJoystick', 'whiskersModelState', 'whiskersNavState', 'managerState', 'carOutput', 'pandaStates'])
@@ -63,6 +64,8 @@ def every_alert(CP) -> list:
           continue  # one that needs more than these messages: its texts are built like the others'
       if alert.alert_size != log.SelfdriveState.AlertSize.none and alert.alert_text_1:
         found[(alert.alert_text_1, alert.alert_text_2, str(alert.alert_size))] = alert
+  for first, second in (sign_camera_off.OFF, sign_camera_off.OFF_FOR_THE_ROUTE, *sign_camera_off.LOST.values()):  # a notice, in no list of events.py
+    found[(first, second, "mid")] = sign_camera_off.notice(first, second)
   return list(found.values())
 
 
@@ -218,6 +221,8 @@ def run(layout, shot, checker) -> None:
                                      minEnableSpeed=14.))
   critical = [a for a in alerts if a.alert_status == log.SelfdriveState.AlertStatus.critical]
   prompts = [a for a in alerts if a.alert_status == log.SelfdriveState.AlertStatus.userPrompt]
+  from openpilot.whiskers import sign_camera_off
+  sign_camera = {"off": sign_camera_off.OFF_FOR_THE_ROUTE, "lost": sign_camera_off.LOST["stopSign"]}
   for index, alert in enumerate((critical[0], prompts[0])):
     calm()
     scene.alert = alert
@@ -260,6 +265,9 @@ def run(layout, shot, checker) -> None:
       for name, alert in longest.items():
         scene.alert = alert
         picture(f"screen_alert_{name}_{suffix}", 4)
+      for name, texts in sign_camera.items():
+        scene.alert = sign_camera_off.notice(*texts)
+        picture(f"screen_alert_sign_camera_{name}_{suffix}", 4)
       scene.alert = None
   navigate(False)
   setting("WhiskersLargeText", False)

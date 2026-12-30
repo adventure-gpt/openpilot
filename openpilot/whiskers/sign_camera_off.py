@@ -18,7 +18,16 @@ SHOW_SECONDS = 6.0       # on the screen, and again if the car was stopping for 
 LOOKED_SECONDS = 60.0    # ...if it had looked for so long since: a route was set, for which the route model needs the time
 
 
-LOST = {"signal": "Brake for the Light Yourself", "stopSign": "Brake for the Stop Sign Yourself"}
+# what to do goes first, and in few words: beside the map a title of more than some 15 letters gets smaller, one of 35 smaller than the line below it
+OFF = "Sign Camera Off", "Brake yourself at stop signs and lights"
+OFF_FOR_THE_ROUTE = "Sign Camera Off", "The route model is on. Brake yourself at stop signs and lights"
+LOST = {"signal": ("You Brake", "Light ahead, and the camera stopped looking"), "stopSign": ("You Brake", "Stop sign ahead, and the camera stopped looking")}
+
+
+def notice(first: str, second: str) -> Alert:
+  alert = Alert(first, second, AlertStatus.userPrompt, AlertSize.mid, Priority.LOWER, VisualAlert.none, AudibleAlert.prompt, .2)
+  alert.alert_type = ALERT_TYPE
+  return alert
 
 
 class SignCameraOff:
@@ -56,11 +65,4 @@ class SignCameraOff:
       self.shown += DT_CTRL
     if (self.off < OFF_SECONDS and not self.lost) or self.shown >= SHOW_SECONDS or (CS.vEgo <= MOVING and shown != ALERT_TYPE):
       return None
-    first, second = "Camera Stopped Looking for Signs", "Brake yourself at stop signs and lights"
-    if signs.why == NO_ROOM:
-      first = "No Sign Camera with the Route Model"
-    if self.lost:
-      first, second = LOST.get(self.lost, LOST["stopSign"]), "The camera stopped looking"
-    alert = Alert(first, second, AlertStatus.userPrompt, AlertSize.mid, Priority.LOWER, VisualAlert.none, AudibleAlert.prompt, .2)
-    alert.alert_type = ALERT_TYPE
-    return alert
+    return notice(*(LOST.get(self.lost, LOST["stopSign"]) if self.lost else OFF_FOR_THE_ROUTE if signs.why == NO_ROOM else OFF))
