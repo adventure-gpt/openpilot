@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
+import threading
 import time
+from concurrent.futures import Future, wait
 from dataclasses import replace
+from functools import partial
 
 import numpy as np
 
@@ -11,20 +14,34 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source, traveled_since_fix
 from openpilot.selfdrive.navigation.lane_guides import RouteLanes
 from openpilot.selfdrive.navigation.live_traffic import CLEAR_OF_TURN, MIN_LEFT, LiveTraffic, Traffic, typical_of
+from openpilot.selfdrive.navigation.offline_router import OfflineValhalla
 from openpilot.selfdrive.navigation.providers import (MapboxDirections, RouteRequest, RoutingError, make_providers, mapbox_token,
                                                       param_str)
-from openpilot.selfdrive.navigation.route import along_path, cumulative_distance, local_meters
+from openpilot.selfdrive.navigation.route import along_path, apart, cumulative_distance, local_meters, projected
 from openpilot.selfdrive.navigation.tight_turns import CarShape, RouteTurns, angle_limit
 from openpilot.selfdrive.navigation import bypass, usual_routes
 from openpilot.selfdrive.navigation.cancel_button import CancelButton
 from openpilot.selfdrive.navigation.destinations import clear_destination
+from openpilot.selfdrive.navigation.unfinished_trip import SETTING as CONTINUE_TRIP, UnfinishedTrip
 from openpilot.whiskers import features
 
 REROUTE_DISTANCE = 25
 MANEUVER_TRANSITION_THRESHOLD = 10
 REROUTE_COUNTER_MIN = 3
+# WhiskersPilot: along_path hardly grows on the first 30 to 60 m after a sharp turn. In recorded drives the old instruction stayed for 2 to 13 s then, and
+# the car counted as off the route
+TURN_BEHIND = 40.0  # m from the end of the step, within which a car that drives along the next one has made the turn. After a U-turn it goes back there
+WRONG_WAY = 120.0  # degrees between the car's heading and the route's
+HEADING_SPEED = 4.0  # m/s, below it a GPS heading says little
+# A car that stands gets any heading from the GPS. Six first routes of recorded drives were asked for with one that was 75 to 173 degrees wrong, and one of
+# them began the wrong way
+STANDS = 2.0  # m/s
 ROUTE_RESEND_PERIOD = 10  # updates (seconds); a restarted mapsd gets the route within this
 RECOMPUTE_HOLD = 10  # updates (seconds) between route requests
+# WhiskersPilot: seconds for a route from the internet when the 3X can find one by itself. On a connection that is there but dead, Mapbox takes 8 to 16 s to
+# fail, and nothing is said to the driver meanwhile. In recorded drives a route took 3.1 s at most. The first one may take longer: the car often stands
+ANSWER_WITHIN = 5.0
+FIRST_ANSWER_WITHIN = 12.0
 POSITION_SAVE_PERIOD = 30  # updates (seconds) between writes of the last position, used to bias searches while parked
 
 
@@ -64,6 +81,31 @@ def set_lanes(instruction, banner):
       lane.activeDirection = active_direction
 
 
+def in_background(question) -> Future:
+  answer: Future = Future()
+
+  def work():
+    try:
+      answer.set_result(question())
+    except Exception as e:
+      answer.set_exception(e)
+  threading.Thread(target=work, name="route", daemon=True).start()
+  return answer
+
+
+def use_own_meters(step: dict, geometry: np.ndarray):
+  """WhiskersPilot: a step's length and its banners' distances as along_path measures them.
+  Mapbox takes the earth for 0.1% larger. On a step of 130 km of highway that is 146 m: at the exit it said 500 ft to go, never came to the next
+  instruction, and had to ask for a new route."""
+  own = float(cumulative_distance(geometry)[-1]) if len(geometry) > 1 else 0.0
+  said = step['distance']
+  if said <= 0.0 or not 0.5 < own / said < 2.0:  # the last step has no length
+    return
+  for banner in step.get('bannerInstructions') or []:
+    banner['distanceAlongGeometry'] *= own / said
+  step['distance'] = own
+
+
 class RouteEngine:
   def __init__(self, sm, pm, params=None):
     self.sm = sm
@@ -71,7 +113,8 @@ class RouteEngine:
     self.params = params if params is not None else Params()
 
     self.last_position = None  # (longitude, latitude)
-    self.last_bearing = None
+    self.last_bearing = None  # WhiskersPilot: while it last drove. None until then, and the router may begin either way
+    self.last_speed = 0.0  # WhiskersPilot
     self.traveled = 0.0  # WhiskersPilot: meters driven since the last fix
 
     self.nav_destination = None
@@ -84,6 +127,7 @@ class RouteEngine:
     self.route_lanes: RouteLanes | None = None  # WhiskersPilot
     self.route_turns: RouteTurns | None = None  # WhiskersPilot
 
+    self.trip: UnfinishedTrip | None = None  # WhiskersPilot
     self.recompute_hold = 0
     self.reroute_counter = 0
 
@@ -102,10 +146,13 @@ class RouteEngine:
     self.traveled = traveled_since_fix(self.sm, source) if source is not None else 0.0
     if source is not None:
       gps = self.sm[source]
-      self.last_position, self.last_bearing = (gps.longitude, gps.latitude), gps.bearingDeg
+      self.last_position, self.last_speed = (gps.longitude, gps.latitude), gps.speed
+      if gps.speed > STANDS:
+        self.last_bearing = gps.bearingDeg
       if self.sm.frame % POSITION_SAVE_PERIOD == 0:
         self.params.put("NavLastPosition", {'latitude': gps.latitude, 'longitude': gps.longitude})
       self.record_drive(gps)
+    self.remember_trip()
     route = self.route
     try:
       self.recompute_route(gps_ok=source is not None)
@@ -116,6 +163,19 @@ class RouteEngine:
     # mapsd dedupes repeats, so a periodic resend is how a restarted mapsd gets the route
     if self.route is not route or self.sm.frame % ROUTE_RESEND_PERIOD == 0:
       self.send_route()
+
+  def remember_trip(self):
+    """WhiskersPilot: so that it goes on after a stop. Nothing that goes wrong with it may reach the route."""
+    try:
+      on = features.on(self.params, CONTINUE_TRIP)
+      if self.trip is None:
+        self.trip = UnfinishedTrip(self.params)
+        if self.trip.go_on(on):
+          cloudlog.warning("navd: goes on with the trip from before the stop")
+      if on:
+        self.trip.update(self.last_position, self.route is not None and self.step_idx == len(self.route) - 1)
+    except Exception as e:
+      cloudlog.error(f"unfinished trip: {type(e).__name__}")
 
   def record_drive(self, gps):
     """WhiskersPilot: for the usual routes. Nothing that goes wrong with it may reach the route."""
@@ -169,23 +229,19 @@ class RouteEngine:
     first = self.routed_for != (destination, str(self.via))
     chosen = usual_routes.chosen_via(self.via) if first else ()
     providers = make_providers(param_str(self.params, "NavRoutingProvider"), self.mapbox_token, param_str(self.params, "NavValhallaUrl"))
+    questions = [(p, partial(self.ask, p, request, chosen, first)) for p in providers]
+    own = next((i for i, p in enumerate(providers) if p.name == OfflineValhalla.name), 0)
+    patience = FIRST_ANSWER_WITHIN if first else ANSWER_WITHIN
     errors = []
-    for provider in providers:
+    for i, (provider, question) in enumerate(questions):
       try:
-        asked = replace(request, via=chosen)
-        try:
-          steps = provider.route(asked)
-        except RoutingError:
-          if not chosen:
-            raise
-          asked = request
-          steps = provider.route(asked)
-        drivers_way, usual = bool(asked.via) or (first and self.via is not None), steps
-        if first and self.via is None and features.on(self.params, "WhiskersUsualRoutes"):  # an empty list: the router's own was chosen
-          usual = usual_routes.prefer(provider, request, steps)
-          drivers_way = usual is not steps
-        # a usual way has points of its own that only usual_routes knows
-        steps = self.improve_route(provider, asked, steps) if usual is steps else usual
+        if i < own:
+          answer = in_background(question)
+          if not wait([answer], patience).done:
+            questions.insert(own + 1, (provider, answer.result))  # still wanted if the 3X has no route: its map ends somewhere
+            raise RoutingError(f"{provider.name} takes long")
+          question = answer.result
+        steps, drivers_way = question()
       except RoutingError as e:
         cloudlog.event("route request failed", provider=provider.name, error=str(e))
         errors.append(str(e))
@@ -203,12 +259,31 @@ class RouteEngine:
     self.clear_route()
     self.set_status("error", errors or ["no routing provider available"])
 
+  def ask(self, provider, request: RouteRequest, chosen, first: bool) -> tuple[list[dict], bool]:
+    """(the route, whether it is a way that the driver chose or usually takes). May run on a thread: it changes nothing here."""
+    asked = replace(request, via=chosen)
+    try:
+      steps = provider.route(asked)
+    except RoutingError:
+      if not chosen:
+        raise
+      asked = request
+      steps = provider.route(asked)
+    drivers_way, usual = bool(asked.via) or (first and self.via is not None), steps
+    if first and self.via is None and features.on(self.params, "WhiskersUsualRoutes"):  # an empty list: the router's own was chosen
+      usual = usual_routes.prefer(provider, request, steps)
+      drivers_way = usual is not steps
+    # a usual way has points of its own that only usual_routes knows
+    return self.improve_route(provider, asked, steps) if usual is steps else usual, drivers_way
+
   def improve_route(self, provider, request: RouteRequest, steps: list[dict]) -> list[dict]:
     return bypass.improve(provider, request, steps) if features.on(self.params, "WhiskersBypassLanes") else steps
 
   def use_route(self, steps: list[dict], provider: str, errors: list[str]):
     self.route = steps
     self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
+    for step, geometry in zip(self.route, self.route_geometry, strict=True):
+      use_own_meters(step, geometry)
     self.route_lanes = RouteLanes(self.route, self.route_geometry)
     self.route_turns = RouteTurns(self.route, self.route_geometry, CarShape.read(self.params))
     self.step_idx = 0
@@ -310,10 +385,10 @@ class RouteEngine:
     msg.navInstruction.allManeuvers = maneuvers
 
     self.pm.send('navInstruction', msg)
-    self.send_nav_state(along_geometry + self.traveled, off_route <= REROUTE_DISTANCE)
+    self.send_nav_state(along_geometry + self.traveled, off_route <= REROUTE_DISTANCE and not self.wrong_way())
 
     # Transition to next route segment
-    if distance_to_maneuver_along_geometry < -MANEUVER_TRANSITION_THRESHOLD:
+    if distance_to_maneuver_along_geometry < -MANEUVER_TRANSITION_THRESHOLD or self.turned():
       if self.step_idx + 1 < len(self.route):
         self.step_idx += 1
         self.recompute_hold = 0
@@ -322,8 +397,31 @@ class RouteEngine:
 
         # Clear route if driving away from destination
         if np.linalg.norm(local_meters(self.last_position, self.nav_destination)) > REROUTE_DISTANCE:
-          self.params.remove("NavDestination")
+          clear_destination(self.params)
           self.clear_route()
+
+  def heading(self) -> float | None:
+    return self.last_bearing if self.last_bearing is not None and self.last_speed > HEADING_SPEED else None
+
+  def turned(self) -> bool:
+    """WhiskersPilot: the car has made the turn at the end of this step and drives along the next one."""
+    assert self.route_geometry is not None and self.step_idx is not None
+    heading = self.heading()
+    here, *following = self.route_geometry[self.step_idx:self.step_idx + 2]
+    if heading is None or not following or min(len(here), len(following[0])) < 2:
+      return False
+    _, left, _, before = projected(here, self.last_position)
+    along, more, off, after = projected(following[0], self.last_position)
+    if along + more < 1.0:  # the last step has no length and no heading
+      return False
+    return left < TURN_BEHIND and along >= min(MANEUVER_TRANSITION_THRESHOLD, along + more) and off <= REROUTE_DISTANCE and \
+           apart(heading, after) < apart(heading, before)
+
+  def wrong_way(self) -> bool:
+    """WhiskersPilot: back along the route's own line, where the distance to the next turn only grew and no new route ever came."""
+    assert self.route_geometry is not None and self.step_idx is not None
+    heading, here = self.heading(), self.route_geometry[self.step_idx]
+    return heading is not None and len(here) > 1 and apart(heading, projected(here, self.last_position)[3]) > WRONG_WAY
 
   def send_nav_state(self, along: float, on_route: bool):
     """WhiskersPilot: the lanes that stay on the route, for lane changes, and the turns that the car may be unable to make."""
@@ -366,8 +464,7 @@ class RouteEngine:
     if self.step_idx == len(self.route) - 1:
       return False
 
-    # TODO: Check for going wrong way in segment
-    if along_path(self.route_geometry[self.step_idx], self.last_position)[1] > REROUTE_DISTANCE:
+    if along_path(self.route_geometry[self.step_idx], self.last_position)[1] > REROUTE_DISTANCE or self.wrong_way():
       self.reroute_counter += 1
     else:
       self.reroute_counter = 0

@@ -60,6 +60,7 @@ def main():
           pass
 
       extra_cpu = time.monotonic() - extra_start
+      gui_app.frame_work = cpu_time + extra_cpu  # WhiskersPilot: map_view.py takes what is left
       msg = messaging.new_message('uiDebug')
       msg.uiDebug.cpuTimeMillis = (cpu_time + extra_cpu) * 1000
       msg.uiDebug.frameTimeMillis = frame_time * 1000

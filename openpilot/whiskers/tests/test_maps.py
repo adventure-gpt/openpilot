@@ -1,4 +1,5 @@
 """The map integration: bypass lanes, live traffic, the router on the device, and Mapbox's tiles beyond the offline map. Made-up places only."""
+import contextlib
 import json
 import subprocess
 import tempfile
@@ -17,7 +18,7 @@ import requests
 import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.selfdrive.navigation import bypass, live_traffic, mapbox_tiles, offline_router, tile_sources
+from openpilot.selfdrive.navigation import bypass, live_traffic, mapbox_tiles, navd, offline_router, tile_sources
 from openpilot.selfdrive.navigation import map_details as md
 from openpilot.selfdrive.navigation.mapbox_tiles import MapboxTiles, TileOnItsWay
 from openpilot.selfdrive.navigation.mapsd import MapsD
@@ -268,6 +269,39 @@ class TestNavd(OpenpilotTestCase):
     self.calculate(router)
     assert self.engine.route is THROUGH and len(router.asked) == 1
 
+  def test_a_dead_connection(self):
+    """Nobody waits for Mapbox to give up while the 3X can find a way by itself. It takes 8 to 16 seconds."""
+    self.params.put_bool("WhiskersBypassLanes", False, block=True)
+    go = threading.Event()
+    self.addCleanup(go.set)
+
+    class Slow(Router):
+      def route(self, request):
+        go.wait(20)
+        return super().route(request)
+
+    class Nothing(Router):
+      def route(self, request):
+        raise RoutingError("not on this map")
+
+    def ask(own):
+      mapbox, here, public = Slow(plain=route(*OTHER)), own(), Router(plain=route(*OURS))
+      mapbox.name, here.name, public.name = "mapbox", "offline", "valhalla"
+      with patch("openpilot.selfdrive.navigation.navd.make_providers", return_value=[mapbox, here, public]):
+        self.engine.calculate_route(at(*EAST))
+
+    with patch.object(navd, "ANSWER_WITHIN", 0.1), patch.object(navd, "FIRST_ANSWER_WITHIN", 1.0):
+      for least, most in ((1.0, 15.0), (0.1, 0.9)):  # the first route, then one after a missed turn
+        began = time.monotonic()
+        ask(Router)
+        assert least <= time.monotonic() - began < most
+        assert self.engine.provider == "offline" and self.engine.route is THROUGH and self.engine.status["errors"] == ["mapbox takes long"]
+      threading.Timer(0.3, go.set).start()
+      ask(Nothing)
+      assert self.engine.provider == "mapbox" and self.engine.route is not THROUGH, "where the 3X's map ends, a late answer is still wanted"
+    ask(Nothing)
+    assert self.engine.provider == "mapbox" and self.engine.status["errors"] == []
+
   def drive(self, mapbox, plain=None, provider="mapbox"):
     self.engine.last_position = at(0, 0)
     first = Router(plain=plain or route(*OURS, speed=10.0, typical=10.0))
@@ -509,6 +543,110 @@ class TestMapboxTiles(OpenpilotTestCase):
     self.answers = [404]
     assert archive.get(1, 0, 1) is None and not archive.failed
 
+  def test_the_map_on_the_device_stands_in_for_mapbox(self):
+    """A valley without a signal, with Mapbox's map chosen."""
+    (self.folder / "home.pmtiles").write_bytes(make_archive())  # one tile, at zoom 0
+    params = Params()
+    params.put("MapboxToken", SECRET, block=True)
+    params.put("NavTilesSource", "mapbox", block=True)
+    archive, name = tile_sources.open_tiles(params)
+    self.addCleanup(archive.close)
+    now, here = [100.0], archive.other.get(0, 0, 0)
+    archive.first, archive.clock = self.tiles(), lambda: now[0]
+    assert here and name.startswith("mapbox + local:")
+    self.answers = [b'theirs']
+    assert archive.get(1, 1, 1) == b'theirs' and archive.get(0, 0, 0) == b'theirs', "with a connection it is Mapbox's"
+    for path in archive.first.cache.glob("0-0-0"):
+      path.unlink()
+    self.answers = [requests.ConnectionError()]
+    assert archive.get(0, 0, 0) == here
+    asked = len(self.asked)
+    assert archive.get(0, 0, 0) == here and archive.get(1, 1, 1) == b'theirs' and len(self.asked) == asked, "each tile, what was fetched stays"
+    assert archive.get(1, 0, 1) is None and not tile_sources.failed_tiles(archive)
+    now[0] += archive.RETRY + 1
+    with self.assertRaises(OSError):  # neither has it: asked for again later, as before
+      archive.get(1, 0, 0)
+    now[0] += archive.RETRY + 1
+    self.answers = [b'theirs again']
+    assert archive.get(0, 0, 0) == b'theirs again'
+
+  def slow_mapbox(self):
+    """Mapbox's map as the screen opens it, with the map on the device behind it, and Mapbox answering when it is told to."""
+    (self.folder / "home.pmtiles").write_bytes(make_archive())  # one tile, at zoom 0
+    params = Params()
+    params.put("MapboxToken", SECRET, block=True)
+    params.put("NavTilesSource", "mapbox", block=True)
+    archive, _ = tile_sources.open_tiles(params, wait=False)
+    self.addCleanup(archive.close)
+    now, go = [100.0], threading.Event()
+    self.addCleanup(go.set)
+    archive.first, archive.clock = self.tiles(wait=False), lambda: now[0]
+    fetch = archive.first._fetch
+    archive.first._fetch = lambda tile: (go.wait(20), fetch(tile))[1]
+    return archive, now, go
+
+  def wait_for(self, archive, *tile):
+    deadline = time.monotonic() + 5
+    while not archive.arrived(*tile):
+      assert time.monotonic() < deadline
+      time.sleep(0.01)
+
+  def test_the_map_on_the_device_stands_in_while_mapbox_is_slow(self):
+    archive, now, go = self.slow_mapbox()
+    here = archive.other.get(0, 0, 0)
+    self.answers = [b'theirs']
+    for _ in range(3):
+      with self.assertRaises(TileOnItsWay):  # with a good signal it is here in a moment, and nothing is drawn twice
+        archive.get(0, 0, 0)
+    now[0] += archive.PATIENCE
+    assert archive.get(0, 0, 0) == here and tile_sources.standing_in(archive) == {(0, 0, 0)} and not archive.arrived(0, 0, 0)
+    go.set()
+    self.wait_for(archive, 0, 0, 0)
+    assert archive.get(0, 0, 0) == b'theirs' and not tile_sources.standing_in(archive) and len(self.asked) == 1
+
+  def test_failures_of_an_outage_end_with_it(self):
+    """Six questions that failed together are one outage of 30 seconds, not six in a row."""
+    archive, now, go = self.slow_mapbox()
+    self.answers = [requests.ConnectionError()]
+    tiles = [(3, x, 0) for x in range(6)]
+    for tile in tiles:
+      with self.assertRaises(TileOnItsWay):
+        archive.get(*tile)
+    go.set()
+    for tile in tiles:
+      self.wait_for(archive, *tile)
+    with self.assertRaises(OSError):  # neither has it
+      archive.get(*tiles[0])
+    now[0] += archive.RETRY + 1
+    self.answers = [b'theirs']
+    for tile in tiles:
+      with contextlib.suppress(TileOnItsWay):
+        archive.get(*tile)
+      self.wait_for(archive, *tile)
+      assert archive.get(*tile) == b'theirs'
+
+  def test_the_driving_model_gets_the_map_on_the_device(self):
+    """Whatever the screen shows. Without such a map it gets Mapbox's."""
+    params = Params()
+    params.put("MapboxToken", SECRET, block=True)
+    for choice in ("auto", "mapbox"):
+      params.put("NavTilesSource", choice, block=True)
+      archive, name = tile_sources.open_tiles(params, wait=False, driving=True)
+      archive.close()
+      assert name == "mapbox" and isinstance(archive, MapboxTiles), choice
+    (self.folder / "home.pmtiles").write_bytes(make_archive())
+    for choice in ("auto", "mapbox"):
+      params.put("NavTilesSource", choice, block=True)
+      archive, name = tile_sources.open_tiles(params, wait=False, driving=True)
+      archive.close()
+      assert name.startswith("local:") and name.endswith(" + mapbox"), choice
+    source = patch('openpilot.selfdrive.navigation.mapsd.latest_gps_source', return_value=None)
+    with source, patch.object(tile_sources, "candidates", side_effect=OSError) as asked:
+      d = MapsD()
+      d.tracker = MagicMock()
+      d.update(MagicMock(updated={'navRoute': False}))
+    assert asked.call_args.args[3] is True, "mapsd asks for the model's map"
+
   def test_who_gets_it(self):
     params = Params()
     params.put("MapboxToken", SECRET, block=True)
@@ -518,7 +656,7 @@ class TestMapboxTiles(OpenpilotTestCase):
     with self.assertRaisesRegex(OSError, "no map tile source"):  # the check behind lane changes to the left
       tile_sources.open_tiles(params, osm_only=True)
     (self.folder / "home.pmtiles").write_bytes(make_archive())
-    for choice, osm_only, expected in (("auto", True, ["local"]), ("local", False, ["local"]), ("mapbox", False, ["mapbox"]),
+    for choice, osm_only, expected in (("auto", True, ["local"]), ("local", False, ["local"]), ("mapbox", False, ["mapbox", "local"]),
                                        ("mapbox", True, ["local"]),  # the picture is Mapbox's, one-way roads are still known
                                        ("auto", False, ["local", "mapbox"])):
       params.put("NavTilesSource", choice, block=True)

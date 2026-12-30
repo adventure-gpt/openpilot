@@ -1,4 +1,5 @@
 """WhiskersPilot navigation backends: routing fallback, tile sources, destination search and the phone page."""
+import itertools
 import json
 import os
 import re
@@ -13,9 +14,9 @@ import numpy as np
 import requests
 
 import openpilot.cereal.messaging as messaging
-from openpilot.common.params import Params
+from openpilot.common.params import ParamKeyFlag, Params
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.selfdrive.navigation import destinations, geocode, tile_sources
+from openpilot.selfdrive.navigation import destinations, geocode, navd, tile_sources, unfinished_trip
 from openpilot.selfdrive.navigation.helpers import FIX_AGE, MAX_ADVANCE_SECONDS
 from openpilot.selfdrive.navigation.mapsd import MAX_ROUTE_DISTANCE, MapsD
 from openpilot.selfdrive.navigation.navd import RouteEngine, set_banner
@@ -131,6 +132,107 @@ class TestRouteEngineFallback(OpenpilotTestCase):
     self.assertAlmostEqual(ni.allManeuvers[1].distance, 2 * DISTANCE, delta=0.5)
     assert [lane.active for lane in ni.lanes] == [False, True]
     assert [str(d) for d in ni.lanes[0].directions] == ['left', 'straight'] and str(ni.lanes[1].activeDirection) == 'slightRight'
+
+  def test_the_exit_after_a_long_highway(self):
+    """A step of 130 km, with the length that Mapbox gives it: 146 m more than ours"""
+    engine, _ = self.engine()
+    north, east = 1 / 111195, 1 / (111195 * np.cos(np.radians(41.)))
+    highway = [[-100., 40. + i * 100 * north] for i in range(1301)]
+    top = highway[-1][1]
+    ramp = [[-100. + i * 20 * east, top + i * 5 * north] for i in range(26)]
+    route = steps()
+    banner = route[0]['bannerInstructions'][0]
+    route[0] |= {'geometry': {'coordinates': highway}, 'distance': 130000 * 1.00112, 'bannerInstructions': [
+      banner | {'distanceAlongGeometry': 130000 * 1.00112}, banner | {'distanceAlongGeometry': 400 * 1.00112}]}
+    route[1] |= {'geometry': {'coordinates': ramp}, 'distance': 515.}
+    engine.use_route(route, "mapbox", [])
+    shown = []
+    for meters in range(1000, -200, -25):  # before the exit, at 56 mph
+      onto = max(-meters, 0) / 515
+      engine.last_position = (-100. + onto * 500 * east, top + (onto * 125 - max(meters, 0)) * north)
+      assert not engine.should_recompute(), f"another route, {meters} m before the exit"
+      engine.send_instruction()
+      shown.append((meters, sent(engine, 'navInstruction').maneuverDistance, engine.step_idx))
+    before = [(meters, said) for meters, said, step in shown if step == 0]
+    assert all(abs(meters - said) < 2 for meters, said in before if meters >= 0) and before[-1][0] >= -50, before[-3:]
+    assert shown[-1][2] == 1
+
+  def test_steps_without_a_length(self):
+    """The last one. Its two points may still differ by the 10 cm of their last digit"""
+    engine, _ = self.engine()
+    for said, end in ((0., 1e-6), (0., 0.), (0.001, 1e-6), (50., 1e-6), (0.3, 3e-6)):
+      route = steps()
+      route[1] |= {'geometry': {'coordinates': [[0.001, 0.], [0.001 + end, 0.]]}, 'distance': said, 'bannerInstructions': route[0]['bannerInstructions'][:1]}
+      engine.use_route(route, "mapbox", [])
+      assert engine.route[1]['distance'] == (said if said != 0.3 else engine.route[1]['distance']), (said, end)
+      engine.send_instruction()
+      assert engine.pm.send.call_args.args[1].valid
+
+  def drive(self, engine, path, speed=10.):
+    """Once a second along (east, north) in meters: whether a new route was wanted, the step, and whether it counted as off the route"""
+    seen = []
+    for a, b in itertools.pairwise(path):
+      length = np.hypot(b[0] - a[0], b[1] - a[1])
+      for along in np.arange(0., length, speed):
+        x, y = (a[i] + (b[i] - a[i]) * along / length for i in (0, 1))
+        engine.last_position, engine.last_speed = (x / 111195, y / 111195), speed
+        engine.last_bearing = float(np.degrees(np.arctan2(b[0] - a[0], b[1] - a[1])) % 360)
+        wanted = engine.should_recompute()
+        engine.send_instruction()
+        seen.append((wanted, engine.step_idx, sent(engine, 'whiskersNavState').offRoute))
+    return seen
+
+  def on_route(self, *lines):
+    engine, _ = self.engine()
+    route = []
+    for line in [*lines, [lines[-1][-1]] * 2]:
+      length = float(sum(np.hypot(b[0] - a[0], b[1] - a[1]) for a, b in itertools.pairwise(line)))
+      route.append(steps()[0] | {'geometry': {'coordinates': [[x / 111195, y / 111195] for x, y in line]}, 'distance': length})
+    engine.use_route(route, "mapbox", [])
+    return engine
+
+  def test_the_next_instruction_after_a_sharp_turn(self):
+    """After a long straight street: the distance past its end hardly grows on the first 60 m of the next one"""
+    for side in (1, -1):
+      engine = self.on_route([(0., 0.), (400., 0.)], [(400., 0.), (400., side * 500.)])
+      seen = self.drive(engine, [(300., -3.), (396., -3.), (396., side * 200.)])
+      assert not any(wanted or off for wanted, _, off in seen), "it is on the route all the time"
+      turned = next(i for i, (_, step, _) in enumerate(seen) if step == 1)
+      assert 11 <= turned <= 13, turned  # it turns after 10 s
+
+  def test_a_turn_isnt_over_before_it(self):
+    """Past the street into which the route turns only 12 m later, and slowly up to a turn that nearly goes back"""
+    engine = self.on_route([(0., 0.), (400., 0.)], [(400., 0.), (0., 100.)])
+    assert {step for _, step, _ in self.drive(engine, [(300., 0.), (400., 0.)], 5.)} == {0}
+    engine = self.on_route([(0., 0.), (400., 0.)], [(400., 0.), (400., 12.)], [(400., 12.), (800., 12.)])
+    assert self.drive(engine, [(300., 0.), (400., 0.), (400., 12.), (460., 12.)], 5.)[-1][1] == 2
+
+  def test_u_turn(self):
+    engine = self.on_route([(0., 0.), (400., 0.)], [(400., 0.), (-400., 0.)])
+    seen = self.drive(engine, [(300., 0.), (400., 0.), (200., 0.)], 12.)
+    assert not any(wanted for wanted, _, _ in seen) and seen[8][1] == 0 and seen[-1][1] == 1
+
+  def test_the_wrong_way(self):
+    """In a recorded drive the car turned round and drove back 860 m along the route's line: the distance only grew, and no new route came"""
+    engine = self.on_route([(0., 0.), (2000., 0.)], [(2000., 0.), (2000., 500.)])
+    seen = self.drive(engine, [(1000., 0.), (900., 0.)])
+    assert [wanted for wanted, _, _ in seen[:4]] == [False, False, False, True] and all(off for _, _, off in seen)
+    engine = self.on_route([(0., 0.), (2000., 0.)], [(2000., 0.), (2000., 500.)])
+    assert not any(wanted or off for wanted, _, off in self.drive(engine, [(1000., 0.), (980., 0.)], 2.)), "backing up, or the heading of a car that stands"
+
+  def test_no_heading_from_a_car_that_stands(self):
+    """The first route is asked for in the parking lot, where the GPS gives any heading. At a light it is the one from before"""
+    engine, params = self.engine()
+    engine.last_bearing = None
+    params.put("NavDestination", {'latitude': 0., 'longitude': 0.002}, block=True)
+    asked = []
+    with patch.object(navd, 'latest_gps_source', return_value='gpsLocation'), patch.object(navd, 'traveled_since_fix', return_value=0.), \
+         patch.object(engine, 'ask', lambda provider, request, chosen, first: asked.append(request.bearing) or (steps(), False)):
+      for speed, heading in ((0.1, 123.), (8., 90.), (0., 301.)):
+        engine.sm.__getitem__.return_value = MagicMock(longitude=0., latitude=0., bearingDeg=heading, speed=speed)
+        engine.nav_destination, engine.recompute_hold = None, 0  # asks again
+        engine.update()
+    assert asked == [None, 90., 90.]
 
   def test_lanes_that_stay_on_the_route(self):
     """The shape both providers use: an exit we pass on the way, then ours, whose lanes come with the step after it."""
@@ -305,6 +407,126 @@ class TestDestinations(OpenpilotTestCase):
       places = geocode.search("target", (32.75, -117.17), Params())
     assert [(p.name, p.details) for p in places] == [('Target', '1 Main St, Town, CA'), ('9 Oak St', 'Town, CA'), ('Town', 'CA')]
     assert (places[0].latitude, places[0].longitude) == (32.7, -117.1) and get.call_args.kwargs['params']['proximity'] == "-117.17,32.75"
+
+
+class TestUnfinishedTrip(OpenpilotTestCase):
+  """Real parameters and the real navd, with the manager's own clearing when the car is switched off."""
+  HERE, STORE, FAR = (-71.50, 43.10), (43.103, -71.50), (43.90, -71.50)
+
+  def setUp(self):
+    super().setUp()
+    self.params = Params()
+    for key in ("NavDestination", unfinished_trip.PARAM, unfinished_trip.SETTING):
+      self.params.remove(key)
+    self.now = 1_800_000_000.0
+    self.enterContext(patch.object(navd, "UnfinishedTrip", lambda params: unfinished_trip.UnfinishedTrip(params, clock=lambda: self.now)))
+    self.start()
+
+  def start(self):
+    sm = MagicMock()
+    sm.frame = 1
+    self.engine = RouteEngine(sm, MagicMock(), params=self.params)
+    self.engine.last_position = self.HERE
+
+  def drive(self, seconds=3):
+    for _ in range(seconds):
+      self.engine.remember_trip()
+      self.now += 1
+    time.sleep(0.1)  # the note is written in the background
+
+  def switch_off(self, minutes=5.0, lives_on=3):
+    self.params.clear_all(ParamKeyFlag.CLEAR_ON_OFFROAD_TRANSITION)
+    self.drive(lives_on)
+    self.now += minutes * 60
+    self.start()
+    self.drive(1)
+    return destinations.label(self.params.get("NavDestination"))
+
+  def go(self, place, name):
+    destinations.set_destination(self.params, destinations.make_place(*place, name))
+    self.drive()
+
+  def test_a_gas_station(self):
+    self.go(self.FAR, "Far")
+    for _ in range(3):
+      assert self.switch_off() == "Far"
+      self.drive()
+
+  def test_a_chosen_way_does_not_lead_back(self):
+    self.go(self.FAR, "Far")
+    self.params.put("NavDestination", self.params.get("NavDestination") | {"via": [[-71.5, 43.0, 0.0]]}, block=True)
+    self.drive()
+    assert self.switch_off() == "Far" and "via" not in self.params.get("NavDestination")
+
+  def test_a_long_stop_or_a_wrong_clock(self):
+    for minutes in (91, -600):
+      self.go(self.FAR, "Far")
+      assert self.switch_off(minutes) == "" and self.params.get(unfinished_trip.PARAM) is None, minutes
+
+  def test_arrived(self):
+    self.go(self.STORE, "Store")
+    assert self.switch_off() == "", "330 m away: on its parking lot"
+    self.engine.route, self.engine.step_idx = [{}, {}], 1
+    self.go(self.FAR, "Far")
+    assert self.switch_off() == "", "on the last step of the route"
+
+  def test_a_drive_without_gps(self):
+    """2026-12-30: 45 minutes with a destination and not one position"""
+    for place, name, after in ((self.FAR, "Far", "Far"), (self.STORE, "Store", "")):
+      self.engine.last_position = None
+      self.go(place, name)
+      self.drive(60)
+      self.params.clear_all(ParamKeyFlag.CLEAR_ON_OFFROAD_TRANSITION)
+      self.now += 1200
+      self.start()
+      self.engine.last_position = None
+      self.drive(5)
+      assert destinations.label(self.params.get("NavDestination")) == name, "nobody knows yet where the car is"
+      self.engine.last_position = self.HERE
+      self.drive(5)
+      assert destinations.label(self.params.get("NavDestination")) == after and (self.params.get(unfinished_trip.PARAM) is None) == (not after)
+      destinations.clear_destination(self.params)
+
+  def test_a_place_nearby_chosen_before_the_first_position_stays(self):
+    self.go(self.FAR, "Far")
+    self.params.clear_all(ParamKeyFlag.CLEAR_ON_OFFROAD_TRANSITION)
+    self.start()
+    self.engine.last_position = None
+    self.drive(2)
+    assert destinations.label(self.params.get("NavDestination")) == "Far"
+    self.go(self.STORE, "Store")
+    self.engine.last_position = self.HERE
+    self.drive(5)
+    assert destinations.label(self.params.get("NavDestination")) == "Store", "only the trip that was put back is taken away"
+
+  def test_the_driver_ended_it(self):
+    self.go(self.FAR, "Far")
+    destinations.clear_destination(self.params)
+    assert self.switch_off() == ""
+    self.go(self.FAR, "Far")
+    self.params.remove("NavDestination")  # by somebody who doesn't know of the note
+    self.drive(unfinished_trip.ENDED_AFTER)
+    assert self.switch_off() == ""
+
+  def test_a_new_destination_wins(self):
+    self.go(self.FAR, "Far")
+    self.params.clear_all(ParamKeyFlag.CLEAR_ON_OFFROAD_TRANSITION)
+    destinations.set_destination(self.params, destinations.make_place(*self.STORE, "Store"))  # on the start screen, before navd runs
+    self.start()
+    self.drive(1)
+    assert destinations.label(self.params.get("NavDestination")) == "Store"
+
+  def test_a_damaged_note(self):
+    for note in ({}, {"place": {}, "time": self.now}, {"place": {"latitude": "x", "longitude": 1.0}, "time": self.now}, {"place": None, "time": None}):
+      self.params.put(unfinished_trip.PARAM, note, block=True)
+      self.start()
+      self.drive(1)
+      assert self.params.get("NavDestination") is None and self.params.get(unfinished_trip.PARAM) is None, note
+
+  def test_switched_off_in_settings(self):
+    self.go(self.FAR, "Far")
+    self.params.put_bool(unfinished_trip.SETTING, False, block=True)
+    assert self.switch_off() == "" and self.params.get(unfinished_trip.PARAM) is None
 
 
 class TestPhonePage(OpenpilotTestCase):

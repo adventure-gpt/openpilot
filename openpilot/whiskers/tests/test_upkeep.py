@@ -2,17 +2,23 @@
 import base64
 import json
 import os
+import pty
+import select
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import tty
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
+from openpilot.common.serial import Serial
 from openpilot.common.test import OpenpilotTestCase
+from openpilot.system.qcomgpsd import qcomgpsd
 from openpilot.tools.whiskers import settings_store
 from openpilot.whiskers import cloud_settings, features, gps_aid, safe_start, upkeep
 from openpilot.whiskers.features import FEATURES
@@ -425,7 +431,8 @@ class TestGpsAid(OpenpilotTestCase):
     send = MagicMock()
     gps_aid.inject(self.params, self.at, send)
     assert send.call_args.args == (b"x" * 30000, "xtra2.bin")
-    assert 'AT+QGPSXTRADATA="UFS:xtra2.bin"' in self.commands and self.commands[-1] == 'AT+QFDEL="UFS:xtra2.bin"'
+    assert 'AT+QGPSXTRADATA="UFS:xtra2.bin"' in self.commands
+    assert [i for i, c in enumerate(self.commands) if c == 'AT+QFDEL="UFS:xtra2.bin"'] == [1, len(self.commands) - 1], "before it and after it"
     assert self.params.get("WhiskersGpsAid")["injected"]
 
   def test_inject_stale_refused_or_broken(self):
@@ -476,6 +483,14 @@ class TestGpsAid(OpenpilotTestCase):
       with self.assertRaises(TimeoutError):
         gps_aid.upload(b"abc", "xtra2.bin", lock=f"{folder}/lock", serial=lambda *a, **k: port)
 
+  def test_upload_that_the_modem_cut_short(self):
+    lines = iter([b"\r\n", b"CONNECT\r\n", b"\r\n", b"+QFUPL: 2,1a\r\n", b"\r\n", b"OK\r\n"])
+    port = MagicMock()
+    port.__enter__.return_value = port
+    port.readline.side_effect = lambda: next(lines, b"")
+    with tempfile.TemporaryDirectory() as folder, self.assertRaisesRegex(RuntimeError, "of 3 bytes"):
+      gps_aid.upload(b"abc", "xtra2.bin", lock=f"{folder}/lock", serial=lambda *a, **k: port)
+
   def test_first_fix_is_noted_with_or_without(self):
     clock = Clock()
     first = gps_aid.FirstFix(clock)
@@ -501,6 +516,115 @@ class TestGpsAid(OpenpilotTestCase):
     spawn.return_value.poll.return_value = 0
     clock.t += upkeep.AID_EVERY + 1
     keeper.tick(False, [])  # does not raise
+
+
+class Modem(threading.Thread):
+  """The 3X's modem at the other end of a real serial line, as far as files go, with what it said on 2026-12-30: an empty line around every answer, and
+  while it waits for a file it takes everything for the file until nothing comes for a while."""
+  def __init__(self, patience: float):
+    super().__init__(daemon=True)
+    self.patience = patience
+    self.ours, self.theirs = pty.openpty()
+    tty.setraw(self.theirs)
+    self.port = os.ttyname(self.theirs)
+    self.files: dict[str, bytes] = {}
+    self.waiting: tuple[str, int] | None = None  # for this file, of this size
+    self.got = b""
+    self.mute_connect = self.ended = False
+
+  def say(self, text: str) -> None:
+    os.write(self.ours, f"\r\n{text}\r\n".encode())
+
+  def command(self, line: str) -> None:
+    name = line.partition('"UFS:')[2].partition('"')[0]
+    if line.startswith("AT+QFUPL") and name in self.files:
+      self.say("+CME ERROR: 407")
+    elif line.startswith("AT+QFUPL"):
+      self.waiting = (name, int(line.split(",")[1]))
+      if not self.mute_connect:
+        self.say("CONNECT")
+    elif line.startswith("AT+QFDEL"):
+      self.say("OK" if self.files.pop(name, None) is not None else "+CME ERROR: 405")
+    else:
+      self.say({"AT+QGPS?": "+QGPS: 0\r\n", "AT+QGPSXTRA?": "+QGPSXTRA: 1\r\n",
+                "AT+QGPSXTRADATA?": '+QGPSXTRADATA: 10080,"2026/12/30,04:00:00"\r\n'}.get(line, "") + "\r\nOK")
+
+  def run(self) -> None:
+    while not self.ended:
+      waiting = self.waiting
+      ready, _, _ = select.select([self.ours], [], [], self.patience if waiting else 0.05)
+      self.got += os.read(self.ours, 4096) if ready else b""
+      if waiting:
+        name, size = waiting
+        if len(self.got) < size and ready:
+          continue
+        self.files[name], self.got, self.waiting = self.got[:size], self.got[size:], None
+        done = len(self.files[name]) == size
+        self.say(f"+QFUPL: {len(self.files[name])},196e\r\n")
+        self.say("OK" if done else "+CME ERROR: 421")
+      while b"\r" in self.got and not self.waiting:
+        line, _, self.got = self.got.partition(b"\r")
+        self.command(line.decode(errors="replace").strip())
+
+  def end(self) -> None:
+    self.ended = True
+    self.join()
+    os.close(self.ours)
+    os.close(self.theirs)
+
+
+class TestOnASerialLine(OpenpilotTestCase):
+  """With the real Serial and qcomgpsd's own commands. The tests with stand-ins passed while the upload could not work"""
+  DATA = bytes(i * 7 % 256 for i in range(34335))  # as large as Qualcomm's
+
+  def setUp(self):
+    super().setUp()
+    self.modem = Modem(patience=0.6)
+    self.modem.start()
+    self.addCleanup(self.modem.end)
+    folder = tempfile.TemporaryDirectory()
+    self.addCleanup(folder.cleanup)
+    self.lock = f"{folder.name}/lock"
+    self.where = {"port": self.modem.port, "lock": self.lock}
+    quick = lambda *a, **k: Serial(*a, **(k | {"timeout": 0.2}))  # noqa: E731
+    for what, value in (("AT_PORT", self.modem.port), ("AT_LOCK", self.lock), ("Serial", quick)):
+      changed = patch.object(qcomgpsd, what, value)
+      changed.start()
+      self.addCleanup(changed.stop)
+    waits = patch("openpilot.common.utils.time.sleep")
+    waits.start()
+    self.addCleanup(waits.stop)
+
+  def upload(self, data=DATA):
+    gps_aid.upload(data, gps_aid.FILE, timeout=0.3, quiet=1.5, **self.where)
+
+  def test_upload(self):
+    self.upload()
+    assert self.modem.files == {gps_aid.FILE: self.DATA} and qcomgpsd.at_cmd("AT+QGPS?") == "+QGPS: 0"
+
+  def test_one_that_fails_leaves_a_modem_that_listens(self):
+    self.modem.mute_connect = True
+    with self.assertRaisesRegex(TimeoutError, "CONNECT"):
+      self.upload()
+    assert self.modem.waiting is None and qcomgpsd.at_cmd("AT+QGPS?") == "+QGPS: 0"
+
+  def test_what_is_left_of_a_broken_one_does_not_stop_the_next(self):
+    self.modem.files[gps_aid.FILE] = b"x" * 8097
+    params = Params()
+    params.put_bool(gps_aid.FEATURE, True, block=True)
+    gps_aid.write_durably(gps_aid.folder() / gps_aid.FILE, self.DATA)
+    took = []
+    gps_aid.inject(params, qcomgpsd.at_cmd, lambda data, name: (self.upload(data), took.append(dict(self.modem.files))))
+    assert took == [{gps_aid.FILE: self.DATA}] and not self.modem.files and gps_aid.state(params)["injected"], gps_aid.state(params)
+
+  def test_the_gps_starts_with_a_modem_that_waits_for_a_file(self):
+    """Whoever left it like that: qcomgpsd asked it in vain for 45 minutes"""
+    self.modem.waiting = (gps_aid.FILE, len(self.DATA))
+    with self.assertRaisesRegex(Exception, "after retry"):
+      qcomgpsd.at_cmd("AT+QGPS?")
+    with patch.object(gps_aid.free_the_modem, "__defaults__", (self.modem.port, self.lock, None, 1.5)):
+      qcomgpsd.wait_for_modem()
+    assert self.modem.waiting is None and qcomgpsd.at_cmd("AT+QGPS?") == "+QGPS: 0"
 
 
 class TestPlaces(unittest.TestCase):

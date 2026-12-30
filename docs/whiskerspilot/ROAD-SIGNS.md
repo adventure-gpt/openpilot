@@ -74,10 +74,25 @@ from above (`stop_line.py`, no network) moves a known stop nearer, or up to 10 m
   nothing else but two moments of 0.2 s with 0.7 m/s² at most. Before, it also braked for two DO NOT ENTER signs in a parking lot and for the shop's sign, up to
   2.2 m/s². Of 65 places where the car stood, none was at a sign or light it knew nothing of, except behind other cars. The drives are replayed as they were
   driven, so this says when it would brake and not how the stop goes on.
+- **That was one pass, and partly luck.** In the car the looks fall on other pictures. Eight passes over the same minutes with a tenth of the looks left out by
+  chance, and nine with pauses, braked for four wrong things, each of them known to the camera alone, all in drive 0e: the red hand of a crossing at
+  5:54 (4 of 8 passes) and 1:38 (2 of 8), up to 1.5 m/s² at 25 mph; the side street's stop sign at a fork at 6:04 (2 of 8), up to 1.5 m/s² at 32 mph; and the
+  tail lights of a truck ahead at 6:18 (1 of 9), up to 1.9 m/s² at 35 mph. Since then:
+  - What isn't on the map has to be within some 5 m of our way (`LIGHT_SIDE_ALONE`, `SIGN_SIDE_ALONE`). Being believed once, beside our own red light,
+    doesn't free a red hand of that.
+  - What shows in most looks in the body of the car ahead, at that car's distance and below 1.3 m, is its tail light (`ON_CAR`). Real lights over a car
+    were at 1.3 m or higher there, by the middle of their looks.
+  - Now none of the four is left in the same passes, nor in 17 new ones, and no real sign or light got lost. The rules were
+    made from these very drives, so the next ones have to confirm them.
+  - With **On Map** none of the four would have happened. It would also not have braked for 11 of 32 real stop signs and 6 of 22 red lights.
+- After every change of a rule: `evaluate.py passes condensed/ looks/`. It drives them 17 times that way and lists what it braked for while the driver drove on.
 - Known to come late: a sign behind leaves in a bend (drive 0e, 16:11), believed 16 m before it. Its first look, half covered, is taken for another sign.
 - A sign that isn't on the map counts only once it is 18 pixels high, 110 m away, so that this can be told.
-- The driving model goes first. If it loses pictures or takes more than 42 of its 50 ms, or a piece of the network takes more than 40 ms, the network looks
-  half as often, then not at all for that drive.
+- The driving model goes first. If it loses pictures or takes more than 42 of its 50 ms for 3 s, or a look takes more than 160 ms, the camera part pauses for a
+  minute and tries again, four times at most. In the middle of a stop for something that it sees it waits 8 s longer with that. While it pauses, a light seen
+  before counts for 3.5 s, a sign stays where it was, and the map's stops go on. The screen says "Camera Stopped Looking for Signs", once in a drive, also
+  when it fails or no picture comes. If the car was stopping for something that only the camera sees, it says "Brake for the Light Yourself" at once, each time. Looking half as often instead was worse: over 186 recorded minutes it braked for three wrong red lights, two of them the
+  red hand for pedestrians, and late for real signs.
 
 ## How it was checked
 
@@ -174,7 +189,7 @@ python -m openpilot.tools.whiskers.lab.signs.train --out runs/new.pt --without <
 The most is learned from what only the small network sees (`todo ... --small`): its own mistakes. Training gives them a share of their own.
 
 Then the judgment, with the same code that runs on the 3X: `evaluate.py record`, then `draft`, which guesses from the drive what there was, for you to
-correct in `truth.json` with the video beside it, then `judge`. It counts
+correct in `truth.json` with the video beside it, then `judge`, and `passes` for what happens by chance. `judge` counts
 stop signs and red lights known in time, and false stops, with the map, without it, and with the map's places moved by 15 m. `again.py` drives the same
 roads at other speeds and says where the car stands. Before a new network
 goes into `openpilot/selfdrive/modeld/models/` (`--export new.onnx` also writes `new_1.onnx` to `new_4.onnx`, they are `road_signs_1.onnx` and so on
@@ -188,7 +203,10 @@ and [comma10k](https://github.com/commaai/comma10k) (MIT, from GitHub), and from
 
 - [ ] **Time.** Measured on the parked 3X on 2026-12-29 with `model_timing.py`: a piece takes 17 ms, the slowest 28. The driving model beside it takes 32.5 ms
       instead of 32.1, 34.2 at most. By the first rule, a piece no longer than what is free, the camera part would have turned itself off within
-      seconds. Not measured while driving, with the cameras and the recording at work. So look at it after the first drives: `whiskersRoadSigns.slowestPart` and `modelV2.frameDropPerc`.
+      seconds. **In the car on 2026-12-30** the first piece took 55 ms, and by the limit of 40 ms for a piece the camera part was off after 15 s, on both
+      drives of that morning. The driving model hardly noticed: 34.1 instead of 33.6 ms, no picture lost. Now the whole look counts, 109 ms then, 160 at most.
+      That was 8 s in a parked car. While driving, warm and with the map on the screen, it isn't measured: after the next drive, look at
+      `whiskersRoadSigns.executionTime`, `modelV2.modelExecutionTime` and `modelV2.frameDropPerc`.
 - [ ] **Looking only, for at least five drives**, with Look for Signs and Lights on and Stop for Signs off. Every sign and light the car passes is
       a test, in sun, at night and in rain. Then judge those drives as above.
 - [ ] Then **On Map**, below 30 mph, with nobody behind, foot over the brake: does it begin early enough, and stand at the line? Lights above all: where

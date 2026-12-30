@@ -10,7 +10,11 @@
 - comma connect doesn't work with this build, see [NO-COMMA-SERVERS.md](NO-COMMA-SERVERS.md).
 
 Typing on the 3X is only possible while the car is stopped. Once it moves, or a critical alert comes, the keyboard, the search results and the phone's
-code close by themselves, and nothing is set. The destination is forgotten when the car is turned off.
+code close by themselves, and nothing is set.
+
+When the car is switched off on the way, the route is back if it is switched on again within 90 minutes: "Continue Your Trip After a Stop" in Settings, Whiskers,
+Navigation, on by default. Not when the car was within 500 m of the destination, on the route's last step, or when the driver ended the route. A way that was
+chosen in the preview isn't kept, the router looks for the best one from there. After a longer stop the destination is the first one in the recent places.
 
 To end the route while driving, hold the cruise control's **cancel button** on the steering wheel for 5 seconds. A short press only cancels cruise, as always, and holding
 it cancels cruise too. The setting is "Hold Cancel to End the Route" in Settings, Whiskers, Navigation, on by default. Tested with simulated button presses only: the
@@ -78,7 +82,7 @@ Both are used, each for what it is better at, and either one works without the o
 | | With a connection | Without one |
 |---|---|---|
 | Routes | Mapbox, with traffic. If it fails: your server, the 3X itself, the public Valhalla | The router on the 3X |
-| Map | The file on the 3X. Mapbox where it ends | The file on the 3X, and Mapbox's tiles from the last 30 days |
+| Map | The file on the 3X. Mapbox where it ends. With `NavTilesSource` on `mapbox` the screen always shows Mapbox; the driving model gets the file first | The file on the 3X, and Mapbox's tiles from the last 30 days |
 | Search | Mapbox: businesses too | Addresses from the details file |
 | Arrival time | Corrected every 4 minutes for today's traffic | From when the route was made |
 
@@ -114,6 +118,7 @@ free router. Stops, lights, limits and curves always come from the file on the 3
 - **Mapbox's map** is drawn by the same code as the offline one. Along five routes in cities, on highways and in the country, 200 pictures from both had a median 97 to
   98% of their road surface in common (at worst 76%, where one of them has a driveway more). Tiles are kept for 30 days, at most 64 MB. If one can't be fetched the
   offline map goes on, and mapsd never waits for the network. **Mapbox's Map Where Yours Ends** (on) turns it off.
+- **A slow signal** doesn't leave holes in the map: the screen asks for the whole view at once, and after a second the map on the 3X stands in until Mapbox's is there.
 - **The check behind lane changes to the left** (is this road one-way?) uses OpenStreetMap's map only, never Mapbox's.
 - What Mapbox calls 3D Lanes, Autopilot Map and ADAS data is only sold to companies by contract. With an ordinary token there are lanes before turns, speed limits,
   congestion and closed roads, which is what is used here.

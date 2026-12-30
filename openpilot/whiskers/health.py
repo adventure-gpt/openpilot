@@ -36,7 +36,7 @@ SERVICES = ['deviceState', 'managerState', 'gpsLocation', 'gpsLocationExternal']
 # *** what may not leave the device ***
 
 SECRET_PARAMS = (*cloud_settings.SECRETS, *cloud_settings.PRIVATE, "AssistNowToken", "GithubSshKeys", "GithubUsername", "HardwareSerial", "DongleId",
-                 "NavDestination", "NavLastPosition", "NavStatus", "WhiskersCalendarNext", "WhiskersCloudProxy")
+                 "NavDestination", "NavLastPosition", "NavStatus", "NavUnfinishedTrip", "WhiskersCalendarNext", "WhiskersCloudProxy")
 # settings that say something about where the operator is
 LEFT_OUT_SETTINGS = ("NavTilesPath", "WhiskersTimeZone", cloud_settings.CALIBRATION)
 # what these log may name a street or a place, so only where it happened and what kind of error it was are taken

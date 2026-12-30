@@ -76,7 +76,7 @@ class RouteAhead:
     inside = (distance > first) & (distance < last)
     at = np.r_[max(first, 0.0), distance[inside], min(last, distance[-1])]
     line = np.column_stack([np.interp(at, distance, route[:, axis]) for axis in (0, 1)])
-    self.curves = road_ahead.with_advisories(road_ahead.find_curves(line, at, road_ahead.ramp_ends(self.pieces)), self.pieces)
+    self.curves = road_ahead.curves_on(line, at, self.pieces)
     self.since, self.details = progress, details
 
   def on_highway(self, here: float) -> bool:
@@ -86,11 +86,11 @@ class RouteAhead:
     return any(p.edge.id == edge.id and p.start - here < 100.0 and p.end - here > -60.0 for p in self.pieces)
 
 
-def along_road(details: md.MapDetails, at: road_ahead.Match, moved: float) -> Ahead:
+def along_road(details: md.MapDetails, at: road_ahead.Match, moved: float, shown: float = 0.0) -> Ahead:
   pieces = road_ahead.follow(details, at)
-  limit, following, distance = road_ahead.speed_limits(pieces, moved)
+  limit, following, distance = road_ahead.speed_limits(pieces, moved, shown=shown)
   line, distances = road_ahead.line_of(pieces)
-  found = road_ahead.with_advisories(road_ahead.find_curves(line, distances, road_ahead.ramp_ends(pieces)), pieces)
+  found = road_ahead.curves_on(line, distances, pieces)
   curves = [road_ahead.Curve(c.start - moved, c.end - moved, c.radius, c.heading, c.advisory) for c in found if c.end > moved]
   return Ahead(limit, following, distance, road_ahead.stops_on(pieces, moved), curves[:road_ahead.MAX_CURVES], False, at.edge.name or at.edge.ref,
                details.path.name, min(max(pieces[-1].end - moved, 0.0), road_ahead.HORIZON), (line, distances - moved))
@@ -122,6 +122,7 @@ class MapInfo:
     self.previous: tuple | None = None
     self.route: RouteAhead | None = None
     self.route_key: bytes | None = None
+    self.shown = 0.0  # the speed limit it said last
 
   def open_details(self, latitude: float, longitude: float) -> md.MapDetails | None:
     """The newest details file with roads at a place. Covering it is not enough: a state's rectangle takes in parts of its neighbors."""
@@ -166,6 +167,11 @@ class MapInfo:
 
   def update(self, sm) -> Ahead | None:
     """What is ahead, or None when there is no telling."""
+    ahead = self.look(sm)
+    self.shown = ahead.speed_limit if ahead is not None else 0.0
+    return ahead
+
+  def look(self, sm) -> Ahead | None:
     source = latest_gps_source(sm)
     if source is None:
       self.previous = self.heading = None
@@ -197,7 +203,7 @@ class MapInfo:
       if aside <= ON_ROUTE and abs(road_ahead.turn_between(self.heading, course)) < 75.0:
         self.route.update(details, progress)
         here = progress + moved
-        limit, following, distance = road_ahead.speed_limits(self.route.pieces, here)
+        limit, following, distance = road_ahead.speed_limits(self.route.pieces, here, shown=self.shown)
         curves = [road_ahead.Curve(c.start - here, c.end - here, c.radius, c.heading, c.advisory) for c in self.route.curves
                   if c.end > here and c.start < here + road_ahead.HORIZON]
         ahead = Ahead(limit, following, distance, road_ahead.stops_on(self.route.pieces, here), curves[:road_ahead.MAX_CURVES], True, name,
@@ -206,10 +212,10 @@ class MapInfo:
         # beside an exit the GPS and the lane can fit the ramp better than the highway. Its stop sign had the car brake at 70 mph
         exit_beside = at is not None and at.edge.flags & md.LINK and aside < OFF_THE_HIGHWAY and self.route.on_highway(here)
         if at is not None and at.edge.rank > md.SERVICE and not exit_beside and not self.route.has(at.edge, here) and really_on(at, before):
-          return off_the_line(ahead, along_road(details, at, moved))
+          return off_the_line(ahead, along_road(details, at, moved, self.shown))
         return ahead
 
-    return along_road(details, at, moved) if at is not None else None
+    return along_road(details, at, moved, self.shown) if at is not None else None
 
   def close(self) -> None:
     if self.details is not None:

@@ -46,6 +46,22 @@ def along_path(path: np.ndarray, point) -> tuple[float, float]:
   return float(cumulative_distance(path)[segment] + np.linalg.norm(local_meters(point, path[segment]))), lateral
 
 
+def projected(path: np.ndarray, point) -> tuple[float, float, float, float]:
+  """(meters along the path to the spot nearest to a point, meters from there to the path's end, the point's distance from it, the path's compass heading
+  there). Unlike along_path it never goes past the end."""
+  local, p = local_meters(path, path[0]), local_meters(point, path[0])
+  segment, part, lateral = nearest_segment(local[:-1], local[1:], p)
+  distance = cumulative_distance(path)
+  along = float(distance[segment] + part * (distance[segment + 1] - distance[segment]))
+  east, north = local[segment + 1] - local[segment]
+  return along, float(distance[-1]) - along, lateral, float(np.degrees(np.arctan2(east, north)))
+
+
+def apart(a: float, b: float) -> float:
+  """Degrees between two headings, 0 to 180."""
+  return abs((a - b + 180.0) % 360.0 - 180.0)
+
+
 class RouteTracker:
   """Progress of the ego along a route, in meters, and the map pose at that progress."""
 

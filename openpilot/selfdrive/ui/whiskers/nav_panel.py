@@ -128,6 +128,13 @@ class Pose:
     return longitude, latitude, self.bearing, speed
 
 
+def route_key(coordinates) -> tuple:
+  """Tells a new route from the same one again, which navd sends every ten seconds. To read all points of a long one takes a frame's time."""
+  count = len(coordinates)
+  some = [coordinates[i] for i in range(0, count, max(1, count // 32))] + ([coordinates[count - 1]] if count else [])
+  return count, *((c.longitude, c.latitude) for c in some)
+
+
 def _label(rect: rl.Rectangle, text: str, normal: int, color: rl.Color, weight: FontWeight = FontWeight.NORMAL, **kwargs) -> None:
   """A label of the panel. With larger text it is larger where that fits, and never smaller than without."""
   size = large_text.size(normal)
@@ -143,6 +150,7 @@ class NavigationPanel(Widget):
     self.pose = Pose()
     self.clock = time.monotonic  # the drive preview's stands still while it is paused
     self._route = np.empty((0, 2))
+    self._route_key: tuple = ()
     self._params = Params()
     self._place = ('', '')  # its name and details
     self._place_at: float | None = None
@@ -155,7 +163,8 @@ class NavigationPanel(Widget):
 
   def _update_state(self):
     sm = ui_state.sm
-    if sm.updated['navRoute']:
+    if sm.updated['navRoute'] and (key := route_key(sm['navRoute'].coordinates)) != self._route_key:
+      self._route_key = key
       route = np.array([(c.longitude, c.latitude) for c in sm['navRoute'].coordinates], dtype=np.float64).reshape((-1, 2))
       if not np.array_equal(route, self._route):
         self._route = route
