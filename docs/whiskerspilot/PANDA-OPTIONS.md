@@ -76,6 +76,10 @@ WhiskersPilot off, too; it says so if panda stops the steering; the car is told 
 **Tested on recorded drives:** drives 20 and 21 through this panda code, with the option and without. The speed control is allowed at exactly the same times, every
 steering message that was sent is accepted, and "steering only" follows each brake press while engaged and nothing else.
 
+**Tested off the car** on 2026-12-30: whiskers-ci run 52852585678 (on home6) is all green, with opendbc's safety tests with full coverage, the mutation test and all WhiskersPilot
+tests. After merging the later panda work, 52856742557 has the panda tests and 52860008852 the feature's own tests and the simulated drive `brake`: brake, steering only, Set, brake,
+steering only, Cancel, with panda's real safety code, at most 0.33 m from the middle of the lane.
+
 **First time:** an empty road. Brake lightly, let go, see "Steering Only" and feel that it steers. Set: the speed is back. Brake again, let go, then Cancel:
 steering must stop. Not driven in a car yet.
 
