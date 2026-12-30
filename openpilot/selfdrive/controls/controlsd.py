@@ -136,7 +136,8 @@ class Controls:
     pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, CS.vEgo, CS.vCruise * CV.KPH_TO_MS)
     actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits))
     # WhiskersPilot: Smoother Stops. The car is told to stop and hold once it stands, or its brakes grab
-    actuators.accel = float(self.long_extras.accel(self.sm, CS, actuators.accel, CC.longActive, self.LoC.long_control_state == LongCtrlState.stopping))
+    pitch = float(self.calibrated_pose.orientation.pitch) if self.calibrated_pose is not None else 0.0
+    actuators.accel = float(self.long_extras.accel(self.sm, CS, actuators.accel, CC.longActive, self.LoC.long_control_state == LongCtrlState.stopping, pitch))
     actuators.longControlState = self.long_extras.stop_state(self.LoC.long_control_state)
 
     # Steering PID loop and lateral MPC

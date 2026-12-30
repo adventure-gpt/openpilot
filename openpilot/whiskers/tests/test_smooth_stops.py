@@ -84,23 +84,25 @@ class TestSmoothStops(unittest.TestCase):
 
 
 def last_meters(limo: bool, slope: float = 0.0, close: bool = False, plan: float = -0.6) -> tuple[float, float, float]:
-  """The Sonata's own brakes as measured on 2026-12-30: rolling slowly it slows by half of what is asked, and told to stop it adds 0.6 m/s^2 after
-  0.1 s. The hardest braking of the last 0.4 m/s, how far it goes from 1.5 m/s on, and how fast it still was when told"""
-  control, smooth, v, x, told, hardest, told_at = LongControl(sonata()), SmoothStops(limo=limo), 1.5, 0.0, 0.0, 0.0, 0.0
+  """The Sonata's own brakes as measured on 2026-12-30: rolling slowly it slows by half of what is asked, and told to stop it adds 0.6 m/s^2 within
+  0.25 s. The speed is read 0.3 s late: 0.10 m/s when the body came to rest from 0.3 m/s^2. slope: m/s^2, downhill is positive.
+  The hardest braking of the last 0.4 m/s, how far it goes from 1.5 m/s on, and how fast it still was when told"""
+  control, smooth, v, seen, x, told, hardest, told_at = LongControl(sonata()), SmoothStops(limo=limo), 1.5, 1.5, 0.0, 0.0, 0.0, 0.0
   for _ in range(1500):
-    state = car.CarState(vEgo=v, aEgo=plan)
-    stop = v < 0.3
-    wanted = float(control.update(True, state, plan, stop, (-3.5, 2.0)))
+    seen += (v - seen) * DT_CTRL / 0.3
+    state = car.CarState(vEgo=seen, aEgo=plan)
+    wanted = float(control.update(True, state, plan, seen < 0.3, (-3.5, 2.0)))
     stopping = control.long_control_state == LongCtrlState.stopping
-    out = smooth.update(v, wanted, plan, False, close, stopping=stopping)
-    tell = stopping and not smooth.rolls_in
+    out = smooth.update(seen, wanted, plan, False, close, stopping=stopping, pitch=-slope / 9.81)
+    tell = (stopping or smooth.halting) and not smooth.rolls_in
     told_at = v if tell and told == 0.0 else told_at
     told = told + DT_CTRL if tell else 0.0
-    braking = -out * float(np.interp(v, [0.0, 0.3, 1.0], [0.45, 0.45, 0.85])) + (0.6 if told > 0.1 else 0.0) - slope
+    braking = -out * float(np.interp(v, [0.0, 0.3, 1.0], [0.45, 0.45, 0.85])) + 0.6 * float(np.clip((told - 0.05) / 0.2, 0.0, 1.0)) - slope
     hardest = max(hardest, braking) if v < 0.4 else 0.0
     v, x = max(v - braking * DT_CTRL, 0.0), x + v * DT_CTRL
     if v == 0.0:
       break
+  assert v == 0.0, "it never stops"
   return hardest, x, told_at
 
 
@@ -115,14 +117,30 @@ class TestLimoStop(unittest.TestCase):
     self.assertLess(x - x_before, 0.3)
 
   def test_it_still_stops_downhill(self):
-    """where the gentle braking doesn't slow the car it is told after a third of a meter, as before"""
-    _, x_before, _ = last_meters(False, slope=0.25)
-    _, x, told_at = last_meters(True, slope=0.25)
-    self.assertGreater(told_at, 0.1)
-    self.assertLess(x - x_before, ROLL_ROOM + 0.1)
+    """where the light braking hardly slows the car it is told after a third of a meter, and still doesn't stop harder than before"""
+    for slope in (0.05, 0.1, 0.15, 0.2, 0.25):
+      before, x_before, _ = last_meters(False, slope=slope)
+      after, x, _ = last_meters(True, slope=slope)
+      print(f"downhill {slope:.2f}: {before:.2f} -> {after:.2f} m/s^2, {x - x_before:.2f} m further")
+      self.assertLess(after, before)
+      self.assertLess(x - x_before, ROLL_ROOM + 0.1)
+
+  def test_uphill_it_is_told_at_once(self):
+    """or it could roll back between standing and being held"""
+    for pitch, waits in ((0.0, True), (0.03, True), (0.06, False)):
+      s = SmoothStops(limo=True)
+      s.update(0.28, -0.45, -0.45, False, False, stopping=True, pitch=pitch)
+      self.assertEqual(s.rolls_in, waits, pitch)
+
+  def test_the_controllers_own_ramp_is_no_emergency(self):
+    s = SmoothStops(limo=True)
+    for k in range(190):
+      out = s.update(0.15, max(-0.45 - k * DT_CTRL, -2.01), -0.45, False, False, stopping=True)
+      self.assertTrue(s.rolls_in, k)
+      self.assertGreater(out, -0.5)
 
   def test_told_at_once_when_it_matters(self):
-    self.assertGreater(last_meters(True, close=True)[2], 0.25)
+    self.assertAlmostEqual(last_meters(True, close=True)[2], last_meters(False, close=True)[2])
     for urgent in ({"fcw": True}, {"close": True}, {"planned": -HARD - 0.1}):
       s = SmoothStops(limo=True)
       s.update(0.28, -0.5, urgent.get("planned", -0.5), urgent.get("fcw", False), urgent.get("close", False), stopping=True)
@@ -171,10 +189,10 @@ class TestLimoStop(unittest.TestCase):
 
   def test_gaining_speed_on_a_slope(self):
     s = SmoothStops(limo=True)
-    for v in (0.28, 0.2, 0.25):
+    for v in (0.28, 0.2, 0.22):
       s.update(v, -0.45, -0.45, False, False, stopping=True)
       self.assertTrue(s.rolls_in)
-    s.update(0.32, -0.45, -0.45, False, False, stopping=True)
+    s.update(0.24, -0.45, -0.45, False, False, stopping=True)
     self.assertFalse(s.rolls_in)
 
   def test_off(self):

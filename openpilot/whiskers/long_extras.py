@@ -29,8 +29,8 @@ class LongExtras:
       return state
     return LongCtrlState.pid if self.smooth.rolls_in else LongCtrlState.stopping
 
-  def accel(self, sm, CS, wanted: float, active: bool, stopping: bool = False) -> float:
-    """active: openpilot controls the speed now. stopping: it is to stop"""
+  def accel(self, sm, CS, wanted: float, active: bool, stopping: bool = False, pitch: float = 0.0) -> float:
+    """active: openpilot controls the speed now. stopping: it is to stop. pitch: rad, uphill is positive"""
     if self.smooth is None:
       return wanted
     try:
@@ -43,7 +43,7 @@ class LongExtras:
       plan = sm['longitudinalPlan']
       return self.smooth.update(CS.vEgo, wanted, plan.aTarget, plan.fcw, close,
                                 self.modes.pulling_off(sm['selfdriveState'].personality).jerk, stopping,
-                                lead.present and lead.vLead > LEAD_GOES)
+                                lead.present and lead.vLead > LEAD_GOES, pitch)
     except Exception:
       cloudlog.exception("smooth stops failed, and are off for this drive")
       self.smooth = None

@@ -41,10 +41,12 @@ START_SPEED = 5.0       # m/s
 MAX_EXTRA = 0.25        # m that the softening may add to the stop, by its own count
 MAX_SOFT_TIME = 3.0     # s of softening in one stop
 ROLL_FROM = 0.6         # m/s, slower than this the car may roll in without being told to stop
-STANDS = 0.07           # m/s. The wheels' reading falls behind: it still said 0.13 when the body had come to rest
+STANDS = 0.07           # m/s. The reading falls behind: 0.10 to 0.15 in most stops when the body had come to rest, 0.07 some 0.2 s later
 ROLL_TIME = 2.0         # s
 ROLL_ROOM = 0.35        # m. From 0.28 m/s it takes about 0.2, where the grab took 0.07
-ROLL_GAINS = 0.1        # m/s that it may get faster meanwhile: on a slope the light braking may not do
+ROLL_GAINS = 0.03       # m/s that it may get faster meanwhile: on a slope the light braking may not do
+UPHILL = 0.04           # rad. Steeper, and it could roll back before it is told
+TOLD_SOFT = 0.5         # s that the light braking goes on for after it was told while rolling: its own brakes come on top
 CLOSE = 3.5             # m to the car ahead
 CLOSE_BRAKING = 1.5     # m/s^2 that it takes to stay that far away. It was 3 s to contact, and so every stop behind a car ended with full braking
 
@@ -74,6 +76,7 @@ class SmoothStops:
     self.slowest = ROLL_FROM
     self.rolls_in = False   # it is to stop, but isn't told yet
     self.told = False
+    self.told_for = 0.0
     self.halting = False    # it is to stop, also while the plan flickers
     self.halt_time = self.not_stopping = 0.0
 
@@ -89,16 +92,18 @@ class SmoothStops:
     goes = lead_goes or planned > GOES or self.not_stopping > FLICKER or self.halt_time > HALT or v_ego > FLICKER_SPEED or self.urgent
     return stopping or (self.halting and not goes)
 
-  def _roll_in(self, v_ego: float, stopping: bool) -> bool:
+  def _roll_in(self, v_ego: float, stopping: bool, uphill: bool) -> bool:
     if v_ego > ROLL_FROM:
       self._new_roll()
+    if self.told:
+      self.told_for += self.dt
     if not stopping or v_ego > ROLL_FROM or self.told:
       return False
     self.roll_time += self.dt
     self.rolled += v_ego * self.dt
     self.slowest = min(self.slowest, v_ego)
     self.told = self.urgent or v_ego < STANDS or self.roll_time > ROLL_TIME or self.rolled > ROLL_ROOM or \
-                v_ego > self.slowest + ROLL_GAINS
+                v_ego > self.slowest + ROLL_GAINS or uphill
     return not self.told
 
   def _softened(self, v_ego: float, wanted: float, last: float) -> float:
@@ -115,9 +120,10 @@ class SmoothStops:
     return out
 
   def update(self, v_ego: float, wanted: float, planned: float, fcw: bool, close: bool, start_jerk: float = START_JERK,
-             stopping: bool = False, lead_goes: bool = False) -> float:
+             stopping: bool = False, lead_goes: bool = False, pitch: float = 0.0) -> float:
     """wanted: LongControl's acceleration. planned: the plan's. close: the car ahead is close, or isn't known.
-    stopping: LongControl is to stop the car. Whether it may be told already is the opposite of rolls_in"""
+    stopping: LongControl is to stop the car. Whether it may be told already is the opposite of rolls_in.
+    pitch: rad, uphill is positive"""
     if v_ego > MOVING:
       self._new_stop()
     elif v_ego < STOPPED:
@@ -126,12 +132,14 @@ class SmoothStops:
       self.held = False
 
     last = wanted if self.out is None else self.out
-    emergency = fcw or close or min(wanted, planned) < -HARD
+    # LongControl brakes harder and harder while it is to stop, and is at HARD after 1.5 s: that says nothing about the road
+    ramps = self.limo and stopping and last > -HARD
+    emergency = fcw or close or (planned if ramps else min(wanted, planned)) < -HARD
     if emergency:
       self.off = self.urgent = True
     if self.limo:
       self.halting = self._halts(v_ego, stopping, planned, lead_goes)
-      self.rolls_in = self._roll_in(v_ego, self.halting)
+      self.rolls_in = self._roll_in(v_ego, self.halting, pitch > UPHILL)
       if self.halting and not stopping:
         wanted = min(wanted, last)  # what it braked with goes on: the only place where this asks for more than the plan
 
@@ -139,9 +147,11 @@ class SmoothStops:
       out = min(wanted, max(last, 0.0) + start_jerk * self.dt)
     elif emergency or wanted >= 0.0 or v_ego >= V_SOFT:
       out = wanted
-    elif self.rolls_in:
+    elif self.rolls_in or (self.halting and not self.held and not self.urgent and self.told_for < TOLD_SOFT):
       # its own limits, or the budget below runs out on the last centimeters and ends them with full braking
-      out = min(max(wanted, -float(np.interp(v_ego, CAP_BP, CAP_V)), last - BUILD * self.dt), last + RELEASE_BACK * self.dt)
+      # Where the plan wants more braking than that but no stop yet, downhill, it gets it
+      light = max(float(np.interp(v_ego, CAP_BP, CAP_V)), 0.0 if stopping else -planned)
+      out = min(max(wanted, -light, last - BUILD * self.dt), last + RELEASE_BACK * self.dt)
     elif self.held:
       # standing: the brakes may build to what holds the car. Rolling is not held, so nothing is taken away then
       out = max(wanted, last - HOLD_BUILD * self.dt) if v_ego < STOPPED else wanted
