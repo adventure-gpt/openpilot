@@ -133,8 +133,8 @@ for cam_w, cam_h in camera_configs:
   script = File('#openpilot/selfdrive/modeld/compile_camera_warp.py')
   cmd = (f'{tg_flags} {mac_brew_string} {taskset}timeout -k 10 900 python3 "{script.abspath}" '
          f'--frame {cam_w},{cam_h},{stride},{y_height},{uv_height},{stride * (y_height + uv_height)} '
-         f'--warp-to {model_w}x{model_h} --reference "{warp_path}" --output "{camera_warp}"')
-  lenv.Command(camera_warp, tinygrad_files + warp_deps + [script, warp_path, Value(cmd)], Action(warp_optional, "  [WARP, optional] $TARGET"))
+         f'--warp-to {model_w}x{model_h} --output "{camera_warp}"')
+  lenv.Command(camera_warp, tinygrad_files + warp_deps + [script, Value(cmd)], Action(warp_optional, "  [WARP, optional] $TARGET"))
 
 dm_w, dm_h = DM_INPUT_SIZE
 for cam_w, cam_h in camera_configs:

@@ -1,7 +1,7 @@
 """Compiles the driving model's warp for the camera's own two buffers, see whiskers/camera_warp.py (WhiskersPilot).
 
-The kernels are those of tinygrad's compile_warp.py with --frames 2, which wants both pictures copied into one buffer first. That one's artifact is
---reference: on the device that compiled them both have to make the same picture, to the last bit. Otherwise nothing is written.
+The kernels are those of tinygrad's compile_warp.py with --frames 2, which wants both pictures copied into one buffer first. Here that one is run too, on
+the device that compiles this one, and both have to make the same picture, to the last bit. Otherwise nothing is written.
 """
 import argparse
 
@@ -28,7 +28,6 @@ def main() -> None:
   p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   p.add_argument('--frame', type=parse_frame, required=True, help='width,height,stride,y_height,uv_height,buffer_size')
   p.add_argument('--warp-to', type=parse_size, required=True)
-  p.add_argument('--reference', required=True)
   p.add_argument('--output', required=True)
   args = p.parse_args()
   device, size, warp = Device.DEFAULT, args.frame.size, make_frame_prepare(args.frame, *args.warp_to)
@@ -37,12 +36,14 @@ def main() -> None:
   def run(img, big_img, M_inv):
     return Tensor.stack(warp(img, M_inv[0]), warp(big_img, M_inv[1]))
 
+  def with_copies(input_frame, M_inv):
+    return Tensor.stack(*(warp(input_frame[i], M_inv[i]) for i in range(2)))
+
   rng = np.random.default_rng(42)
   pictures = rng.integers(0, 256, (PICTURES, 2, size), dtype=np.uint8)
   transforms = np.stack([matrices(rng, args.frame.width, args.frame.height, *args.warp_to) for _ in range(PICTURES)])
-  reference = load_artifact(args.reference)['run']
   M_inv = [Tensor(m, device='NPY').to(device).realize() for m in transforms]
-  wanted = [benchmark(reference, input_frame=Tensor(both, device='NPY').to(device).realize(), M_inv=m)[0]
+  wanted = [benchmark(with_copies, input_frame=Tensor(both, device='NPY').to(device).realize(), M_inv=m)[0]
             for both, m in zip(pictures, M_inv, strict=True)]
   blobs = [[Tensor.from_blob(one.ctypes.data, (size,), dtype='uint8', device=device) for one in both] for both in pictures]
 
