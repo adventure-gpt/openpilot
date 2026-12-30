@@ -280,6 +280,9 @@ class TestText(OpenpilotTestCase):
       assert at(2025, 12, 23, 17, 42, metric=True) == ("Tue, Dec 23, 2025", "17:42")
       assert at(2026, 12, 24, 1, 0) == ("Thu, Dec 24", "1:00 AM"), "the clock was ahead"
       assert format_start(None, False, now) == ("Unknown date", "")
+      new_year = datetime.datetime(2027, 1, 1, 9, 0)
+      assert format_start(datetime.datetime(2026, 12, 23, 22, 27).timestamp(), False, new_year, short=True) == ("Dec 23", "10:27 PM")
+      assert format_start(datetime.datetime(2026, 12, 31, 22, 27).timestamp(), False, new_year) == ("Yesterday", "10:27 PM")
     with mock.patch.object(time, "tzname", ("UTC", "UTC")):
       assert format_start(datetime.datetime(2026, 12, 23, 1, 27).timestamp(), False, now) == ("Today", "1:27 AM UTC")
       assert format_start(datetime.datetime(2026, 12, 23, 1, 27).timestamp(), False, now, short=True) == ("Today", "1:27 AM")
