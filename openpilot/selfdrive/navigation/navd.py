@@ -87,7 +87,7 @@ def in_background(question) -> Future:
 
 def use_own_meters(step: dict, geometry: np.ndarray):
   """WhiskersPilot: a step's length and its banners' distances as along_path measures them.
-  Mapbox takes the earth for 0.1% larger. On a step of 82 miles of highway that is 148 m: at the exit it said 500 ft to go, never came to the next
+  Mapbox takes the earth for 0.1% larger. On a step of 130 km of highway that is 146 m: at the exit it said 500 ft to go, never came to the next
   instruction, and had to ask for a new route."""
   own = float(cumulative_distance(geometry)[-1]) if len(geometry) > 1 else 0.0
   if not 0.5 < own / max(step['distance'], 0.1) < 2.0:
