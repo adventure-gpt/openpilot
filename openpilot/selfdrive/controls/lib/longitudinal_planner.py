@@ -20,6 +20,7 @@ from openpilot.whiskers import driving_mode, features
 from openpilot.whiskers.approach import PlannerApproach
 from openpilot.whiskers.hard_brake import HardBrake, braking_limit
 from openpilot.whiskers.lead_braking import NOTHING
+from openpilot.whiskers.lead_ease import LeadEase
 from openpilot.whiskers.second_witness import witnessed
 from openpilot.whiskers.slowdowns import Slowdowns
 from openpilot.whiskers.start_behind import StartBehind
@@ -55,6 +56,7 @@ class LongitudinalPlanner:
     self.slowdowns = Slowdowns(CP, dt)  # WhiskersPilot
     self.approach = PlannerApproach(CP, dt)  # WhiskersPilot
     self.start_behind = StartBehind(dt)  # WhiskersPilot
+    self.lead_ease = LeadEase(dt, CP.longitudinalActuatorDelay)
     params = Params()  # WhiskersPilot: all are read once, when the drive starts
     self.modes = driving_mode.Modes.create(CP, params)
     self.long_follow = features.on(params, "WhiskersLongFollow")
@@ -98,6 +100,7 @@ class LongitudinalPlanner:
       self.slowdowns.reset()
       self.approach.reset(sm)
       self.start_behind.reset()
+      self.lead_ease.reset()
 
     # Prevent divergence, smooth in current v_ego
     self.v_desired_filter.x = max(0.0, self.v_desired_filter.update(v_ego))
@@ -132,6 +135,13 @@ class LongitudinalPlanner:
     output_a_target_mpc = get_accel_from_plan(self.v_desired_trajectory, self.a_desired_trajectory, CONTROL_N_T_IDX,
                                               action_t=action_t)
     output_should_stop_mpc = should_stop(v_ego, output_a_target_mpc)
+    # WhiskersPilot: Keep Up Speed. No harder than it takes behind a measured car, while there is road left
+    if self.CP.openpilotLongitudinalControl and self.approach.enabled and self.approach.settings.floor and not reset_state and \
+       self.mpc.source == LongitudinalPlanSource.lead0:
+      output_a_target_mpc = self.lead_ease.update(v_ego, sm['carState'].aEgo, sm['radarState'].leadOne, lead_braking.after,
+                                                  get_T_FOLLOW(personality, self.long_follow) + self.approach.lead_room, output_a_target_mpc)
+    else:
+      self.lead_ease.reset()
     # WhiskersPilot: ease off as for a sharp curve while the steering is at its limit, never on an old message
     saturated = self.ease_at_steering_limit and getattr(sm, "alive", {}).get("controlsState", False) and \
                 getattr(sm, "valid", {}).get("controlsState", False) and steering_at_limit(sm['controlsState'].lateralControlState)
