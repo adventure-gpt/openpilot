@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from openpilot.cereal import messaging
+from openpilot.common.test import OpenpilotTestCase
 from openpilot.whiskers import notices, road_signs as rs, signsd, stop_line
 from openpilot.whiskers.road_signs import Eye, MapStop, Path, Pose, Seen, Stops
 from openpilot.whiskers.sign_camera_off import SWITCHED_OFF, SignCameraOff
@@ -448,33 +449,33 @@ class TestPath(unittest.TestCase):
 
 
 class TestPace(unittest.TestCase):
-  def looks(self, pace: signsd.Pace, seconds: float, slowest: float, model=0.031, drops=0.0) -> signsd.Pace:
+  def looks(self, pace: signsd.Pace, seconds: float, look: float, model=0.031, drops=0.0) -> signsd.Pace:
     for _ in range(round(seconds / 0.25)):
-      pace.update(0.25, slowest, model, drops)
+      pace.update(0.25, look, model, drops)
     return pace
 
   def test_the_driving_model_goes_first(self):
-    assert self.looks(signsd.Pace(), 60.0, 0.010).every == signsd.EVERY
-    pace = self.looks(signsd.Pace(), 60.0, 0.028, model=0.0342)
-    assert pace.every == signsd.EVERY and not pace.stopped, "as measured on the 3X: the driving model hardly waits for a piece"
-    pace = self.looks(signsd.Pace(), 600.0, 0.057, model=0.0354)
+    pace = self.looks(signsd.Pace(), 60.0, 0.068, model=0.0342)
+    assert pace.every == signsd.EVERY and not pace.stopped, "as measured on the desk: the driving model hardly waits for a piece"
+    pace = self.looks(signsd.Pace(), 600.0, sum((0.057, 0.013, 0.020, 0.019)), model=0.0365)
     assert pace.every == signsd.EVERY and not pace.stopped, "as measured in the car, where it was off after 15 s"
-    pace = self.looks(signsd.Pace(), 4.0, 0.085)
+    pace = self.looks(signsd.Pace(), 4.0, 0.200)
     assert pace.every == 2 * signsd.EVERY and not pace.stopped, "a look isn't done when the next one begins"
-    assert self.looks(pace, 4.0, 0.085).stopped == "a look took too long"
-    assert self.looks(signsd.Pace(), 8.0, 0.010, model=0.043).stopped, "a slower driving model leaves less"
-    assert self.looks(signsd.Pace(), 8.0, 0.010, drops=10.0).stopped == "the driving model lost pictures"
+    assert self.looks(pace, 4.0, 0.200).stopped == "a look took too long"
+    assert self.looks(signsd.Pace(), 8.0, 0.068, model=0.043).stopped, "a slower driving model leaves less"
+    assert self.looks(signsd.Pace(), 8.0, 0.068, drops=10.0).stopped == "the driving model lost pictures"
 
   def test_one_slow_look_is_nothing(self):
     pace = signsd.Pace()
     for _ in range(200):
-      self.looks(pace, 0.5, 0.100)
-      self.looks(pace, 5.0, 0.010)
+      self.looks(pace, 0.5, 0.400)
+      self.looks(pace, 5.0, 0.068)
     assert pace.every == signsd.EVERY and not pace.stopped
 
 
-class TestSignCameraOff(unittest.TestCase):
+class TestSignCameraOff(OpenpilotTestCase):
   def setUp(self):
+    super().setUp()
     self.source, self.shown = SignCameraOff(), ""
     self.sm = messaging.SubMaster(['whiskersRoadSigns'])
 

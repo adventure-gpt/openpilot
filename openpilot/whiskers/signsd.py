@@ -6,7 +6,7 @@ This process only moves things around, four times a second: picture in, message 
 
 The graphics unit belongs to the driving model, which leaves some 19 of 50 ms free. So the network is in pieces, and one of them is run right after the
 driving model is done with a picture: a look takes four pictures, and what it finds is known 0.15 s after the picture. Pace watches what that costs: if the
-driving model loses pictures or gets slow, or a piece takes too long, it looks half as often, then not at all for the rest of the drive. Without the
+driving model loses pictures or gets slow, or a look takes too long, it looks half as often, then not at all for the rest of the drive. Without the
 network, whether it wasn't built or has paused, the map's stops are still sent.
 """
 from __future__ import annotations
@@ -26,11 +26,11 @@ from openpilot.whiskers.sign_camera_off import SWITCHED_OFF
 from openpilot.whiskers.stop_line import FARTHEST, StopLine, find, from_above
 
 EVERY = 5                # pictures of the camera, 20 a second
-# measured on the 3X on 2026-12-29 (model_timing.py): a piece takes 17 ms, the slowest 28, more than the 18 that are free. Still the driving model beside it
-# took 32.5 instead of 32.1 ms, 34.2 at most: it hardly waits for a piece. So what counts is how long the driving model takes, not whether both fit in a row
-# In the car, 2026-12-30: 55, 13, 20 and 19 ms, the first with the picture's preparation, beside the screen and the cameras. The driving model took 34.1 instead
-# of 33.6 ms and lost no picture, and a look was done every 0.25 s. The limit was 40 ms then, and the camera part turned itself off after 15 s
-PIECE_MOST = 0.080       # s for a piece of the network. Past two of the driving model's pictures, a look is no longer done when the next one begins
+# What counts is how long the driving model takes, and that a look is done when the next one begins, 0.25 s later. Not how long one piece takes: on the desk
+# (2026-12-29, model_timing.py) the slowest took 28 ms, and in the car (2026-12-30) 57, the first one, with the picture's preparation, beside the screen and
+# the cameras. The limit was 40 ms for a piece, so the camera part turned itself off after 15 s. But the driving model took 34.1 instead of 33.6 ms and lost
+# no picture, and a whole look took 109 ms at most
+LOOK_MOST = 0.160        # s for all pieces of a look
 MODEL_MOST = 0.042       # s for the driving model, of the 0.050 between two pictures
 DROPS = 4.0              # percent of the driving model's pictures lost, modelV2.frameDropPerc
 TROUBLE = 3.0            # s of either before looking less often
@@ -50,12 +50,12 @@ class Pace:
     self.times_slowed = 0
     self.stopped = ""
 
-  def update(self, dt: float, slowest: float, model_seconds: float, drops: float) -> None:
-    """Once for each look. dt: s since the last one, slowest: s for the network's slowest piece, model_seconds: s that the driving model takes"""
+  def update(self, dt: float, look: float, model_seconds: float, drops: float) -> None:
+    """Once for each look. dt: s since the last one, look: s for all of its pieces, model_seconds: s that the driving model takes"""
     if self.stopped:
       return
     dt = min(dt, 2.0)
-    too_long = slowest > PIECE_MOST or model_seconds > MODEL_MOST
+    too_long = look > LOOK_MOST or model_seconds > MODEL_MOST
     if too_long or drops > DROPS:
       self.trouble += dt
       self.since_trouble = 0.0
@@ -295,7 +295,7 @@ def main():
           if now - when < TOO_OLD:
             signs.look(sm, seen, when)
           if looked_at > 0.0:  # the first one is slow, everything is loaded then
-            pace.update(now - looked_at, max(took), sm['modelV2'].modelExecutionTime, sm['modelV2'].frameDropPerc)
+            pace.update(now - looked_at, sum(took), sm['modelV2'].modelExecutionTime, sm['modelV2'].frameDropPerc)
           looked_at = now
           if pace.stopped:
             why = pace.stopped
