@@ -105,7 +105,8 @@ class LongitudinalPlanner:
     self.mpc.set_weights(prev_accel_constraint, personality=self.modes.for_lead(personality, sm['radarState']) if self.modes is not None else personality)
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, max(self.output_a_target, ACCEL_MIN))  # WhiskersPilot: hard braking is outside the MPC's range
-      self.mpc.update(sm['modelV2'], sm['radarState'], personality=personality, long_follow=self.long_follow, room=self.approach.lead_room)
+      self.mpc.update(sm['modelV2'], sm['radarState'], personality=personality, long_follow=self.long_follow, room=self.approach.lead_room,
+                      braking=self.approach.lead_braking(sm))
     else:
       self.mpc.set_cur_state(v_ego, sm['carState'].aEgo)
       self.mpc.update(None, sm['radarState'], personality=personality, long_follow=self.long_follow)

@@ -1,0 +1,81 @@
+import unittest
+from types import SimpleNamespace
+
+import numpy as np
+
+from openpilot.cereal import log
+from openpilot.common.realtime import DT_MDL
+from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc
+from openpilot.whiskers.lead_braking import FRAMES, HARDEST, LeadBraking
+
+
+def lead(gap: float, speed: float, prob: float = 0.99, present: bool = True):
+  return SimpleNamespace(present=present, modelProb=prob, dRel=gap, vLead=speed)
+
+
+def follow(braking: float, seconds: float = 2.0, v: float = 20.0, gap: float = 37.0, noise: float = 0.0, seed: int = 0) -> list[float]:
+  """What it says from the moment on that the car ahead begins to brake, after two seconds at our speed"""
+  rng, rule, said, speed = np.random.default_rng(seed), LeadBraking(DT_MDL), [], v
+  for k in range(int((2.0 + seconds) / DT_MDL)):
+    if k * DT_MDL >= 2.0:
+      speed = max(speed - braking * DT_MDL, 0.0)
+    gap += (speed - v) * DT_MDL
+    out = rule.update(lead(gap, speed + noise * rng.standard_normal()), v)
+    if k * DT_MDL >= 2.0:
+      said.append(out)
+  return said
+
+
+class TestLeadBraking(unittest.TestCase):
+  def test_hard_braking_within_a_second(self):
+    for braking in (4.0, 6.0):
+      said = follow(braking)
+      first = next(k for k, a in enumerate(said) if a > 0.0) * DT_MDL
+      assert first < 0.7, (braking, first)
+      assert abs(said[FRAMES + 2] - braking) < 0.2
+
+  def test_easy_braking_is_the_cameras(self):
+    for braking in (0.0, 1.0, 2.0):
+      assert max(follow(braking)) == 0.0, braking
+
+  def test_a_noisy_speed_is_no_braking(self):
+    for seed in range(20):
+      assert max(follow(0.0, seconds=20.0, noise=0.25, seed=seed)) == 0.0, seed
+
+  def test_not_for_another_car_or_a_guess(self):
+    rule = LeadBraking(DT_MDL)
+    for k in range(FRAMES):
+      rule.update(lead(37.0, 20.0 - 4.0 * k * DT_MDL), 20.0)
+    assert rule.active
+    for other in (lead(20.0, 17.0), lead(37.0, 12.0), lead(37.0, 17.0, prob=0.6), lead(0.0, 0.0, present=False), lead(float("nan"), 17.0)):
+      rule = LeadBraking(DT_MDL)
+      for k in range(FRAMES):
+        rule.update(lead(37.0, 20.0 - 4.0 * k * DT_MDL), 20.0)
+      assert rule.update(other, 20.0) == 0.0 and not rule.active, other
+
+  def test_far_away_or_faster_or_nearly_standing(self):
+    for v, gap, speed in ((20.0, 60.0, 19.0), (15.0, 30.0, 22.0), (3.0, 6.0, 5.0)):
+      rule = LeadBraking(DT_MDL)
+      assert max(rule.update(lead(gap, speed - 4.0 * k * DT_MDL), v) for k in range(FRAMES + 4)) == 0.0, v
+
+  def test_never_more_than_a_car_can(self):
+    rule = LeadBraking(DT_MDL)
+    assert max(rule.update(lead(37.0, 25.0 - 15.0 * k * DT_MDL), 24.0) for k in range(FRAMES + 4)) == HARDEST
+
+  def test_the_planner_counts_on_it(self):
+    """The camera says 0.5 m/s^2 while the car ahead brakes with 4: with the braking from its speed the planner asks for more, without it nothing changes"""
+    asked = {}
+    for braking in (0.0, 4.0):
+      mpc = LongitudinalMpc()
+      radar = log.RadarState.new_message()
+      radar.leadOne = {"present": True, "dRel": 30.0, "vLead": 16.0, "vLeadK": 16.0, "aLeadK": -0.5, "aLeadTau": 0.3, "modelProb": 0.4}
+      for _ in range(10):
+        mpc.set_weights(True, personality=log.LongitudinalPersonality.standard)
+        mpc.set_cur_state(20.0, 0.0)
+        mpc.update(None, radar, braking=braking)
+      asked[braking] = float(mpc.a_solution[1])
+    assert asked[4.0] < asked[0.0] - 0.2, asked
+
+
+if __name__ == "__main__":
+  unittest.main()
