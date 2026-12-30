@@ -75,6 +75,9 @@ SCENARIOS = {
   # First on an empty road, then behind a slow car, where the standing things are close to the speed of the car ahead
   "clutter": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 35., "clutter": CLUTTER},
   "clutter_slow": {"road": STRAIGHT, "speed": 8., "lead": [(0, 8.)], "lead_gap": 16., "seconds": 45., "clutter": CLUTTER_SLOW},
+  # behind a car that drives as fast, with bridges and signs in line with it, one after the other: nothing of them may count
+  "clutter_follow": {"road": STRAIGHT, "speed": 20., "lead": [(0, 20.)], "lead_gap": 45., "seconds": 40.,
+                     "clutter": [(100. + 45. * i, side, 120.) for i, side in enumerate((0.0, 0.4, -0.5, 0.0, 0.3, 0.0, -0.3, 0.0, 0.5, 0.0, 0.0, -0.4))]},
   # and at a crawl, where upstream stops for an object of the radar that the camera doesn't see
   "clutter_crawl": {"road": STRAIGHT, "speed": 3., "lead": None, "lead_gap": 0., "seconds": 25., "clutter": [(28., 0.0, 24.), (60., 0.0, 24.)]},
   # the brake test of docs/whiskerspilot/BRAKING.md. It turns Stronger Emergency Braking on by itself
