@@ -19,6 +19,7 @@ From the WhiskersPilot environment (`source .venv/bin/activate`):
 |---|---|---|
 | Unit tests | `python tools/test_runner.py openpilot/whiskers openpilot/selfdrive/navigation` | Fork behavior: DM off, release gate, model selection, routes, phone page, screens |
 | Upstream regression | `python openpilot/selfdrive/test/process_replay/test_processes.py` | Every control process on 16 recorded cars, including a Sonata, against upstream's own output |
+| Lost pictures | `python openpilot/tools/whiskers/lost_pictures.py rlog.zst` | What the driver is told when the model loses pictures: one or two in a row nothing, from three on a fault |
 | Stopped and slow cars | `python openpilot/tools/whiskers/lead_scenarios.py` | Whether the planner avoids everything that braking can avoid, with the usual limit and with Stronger Emergency Braking, and with and without the radar's object reports |
 | Stopped-car scorecard | `lead_scenarios.py --scorecard --compare` | The same 32 tests at Euro NCAP and IIHS speeds every time, and what changed since the committed `scorecard.json`. After a wanted change, add `--save-reference`. See [RADAR.md](RADAR.md) |
 | Stops, curves and cars ahead | `approach_check.py <a drive's rlog files>` | What the rule of [APPROACH.md](APPROACH.md) asks for on a recorded drive, false alarms, and stops it didn't see |
