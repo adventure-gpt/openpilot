@@ -95,20 +95,25 @@ class SimpleWorld(World):
                trace: str | None = None, signals: list[tuple[float, float, str]] | None = None, route: dict | None = None,
                reveal: float | None = None, sonata: bool = False, gas: tuple[float, float] | None = None, map_info: dict | None = None,
                brake: list[tuple[float, float]] | None = None, presses: list[tuple[float, str]] | None = None,
-               lane: float = LANE, lines: bool = True, place: float = 0.0, clutter: list[tuple[float, float, float]] | None = None):
+               lane: float = LANE, lines: bool = True, place: float = 0.0, clutter: list[tuple[float, float, float]] | None = None,
+               open_lot: bool = False, steering_fault_above: float = math.inf, motor_when_standing: bool = True):
     """lead: (seconds after engaging, speed) breakpoints for the car ahead, or None. signals: when the driver holds the turn
     signal, (from, to, side) in seconds after engaging. route: the next maneuver as navd would describe it, with a driver who
     signals when asked to, and with "nudge" turns the wheel a little that way after it.
     reveal: the car ahead can't be seen until it is this close, as when traffic in between changes lanes.
-    gas: when the driver's foot is on the gas, (from, to) in seconds after engaging. brake: the same for the brake, any number of times.
+    gas: when the driver's foot is on the gas, (from, to) in seconds after engaging. brake: the same for the brake, any number of times;
+    from -math.inf on means that the foot is on it before engaging.
     presses: the driver's buttons, (seconds after engaging, "set", "resume" or "cancel").
     map_info: what mapinfod would say: {"stop": m after engaging, to a stop sign} and, with "curves", the road's own curves,
     "limits": [(m after engaging, mph)],
     "reach": m of road ahead that the map answers for. Without it the car takes it that there is no map.
     clutter: standing things that only the radar reports: (m after engaging, m to the left, from how far the radar has it). Nothing is there to hit.
-    lines: without them it is a country road of two lanes' width. place: m to the right of the lane's middle, where the car is until it is engaged."""
+    lines: without them it is a country road of two lanes' width. place: m to the right of the lane's middle, where the car is until it is engaged.
+    open_lot: a parking space. There is no lane to leave, and the tires hold the wheel while the car stands. steering_fault_above: the torque request at
+    which the Sonata's power steering reports a fault. motor_when_standing: whether it answers requests while the car stands."""
     super().__init__(True)
     self.status_q, self.road, self.seconds, self.trace, self.lane = status_q, road, seconds, trace, lane
+    self.open_lot, self.steering_fault_above, self.motor_when_standing = open_lot, steering_fault_above, motor_when_standing
     self.car = None  # a SonataCar, when the bridge uses one
     self.reveal, self.gas, self.brake, self.presses = reveal, gas, brake or [], presses or []
     self.VM = VehicleModel(HyundaiInterface.get_non_essential_params(HYUNDAI.HYUNDAI_SONATA) if sonata else
@@ -212,7 +217,7 @@ class SimpleWorld(World):
     t = time.monotonic() - self.engaged_at
     self.history.append((t, self.v, self.offset, self.gap, self.a, self.steer, self._road_curvature(), self.yaw_rate / max(self.v, 0.1)))
     left_lane = self.offset > self.lane / 2 or self.offset < -self.lane / 2 - self.lane * self.may_change_lanes
-    reason = "collision" if self.gap <= 0 else "left_lane" if left_lane else "timeout" if t > self.seconds else None
+    reason = "collision" if self.gap <= 0 else "left_lane" if left_lane and not self.open_lot else "timeout" if t > self.seconds else None
     if reason is not None:
       self.done = True
       h = np.array(self.history)
@@ -238,7 +243,8 @@ class SimpleWorld(World):
 
   @property
   def brake_pressed(self) -> bool:
-    return self.engaged_at is not None and any(a <= time.monotonic() - self.engaged_at < b for a, b in self.brake)
+    t = time.monotonic() - self.engaged_at if self.engaged_at is not None else -math.inf
+    return any(a <= t < b for a, b in self.brake)
 
   def read_sensors(self, state: SimulatorState):
     if state.is_engaged and self.engaged_at is None:

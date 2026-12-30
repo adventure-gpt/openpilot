@@ -49,7 +49,8 @@ FILES = ("rlog.zst", "qlog.zst", "qcamera.ts", "fcamera.hevc", "ecamera.hevc")
 WANDERS = {"calibrationPercent", "calibrationRpy"}  # not worth a line in the history
 NOT_KNOWN_YET = (None, "", "unknown")
 # the brake test turns itself off when it brakes, so that is a change of mode too
-MANEUVERS = {"LongitudinalManeuverMode": "longitudinal", "LateralManeuverMode": "lateral", "JoystickDebugMode": "joystick", "WhiskersBrakeTest": "brakeTest"}
+MANEUVERS = {"LongitudinalManeuverMode": "longitudinal", "LateralManeuverMode": "lateral", "JoystickDebugMode": "joystick", "WhiskersBrakeTest": "brakeTest",
+             "WhiskersSteeringLotTest": "joystick"}
 PERSONALITIES = {number: name for name, number in log.LongitudinalPersonality.schema.enumerants.items()}
 MARK_KINDS = frozenset(custom.WhiskersMark.Kind.schema.enumerants)
 EVENT_MARKS = {"fcw": "openpilotWarning", "stockAeb": "factoryBraking", "stockFcw": "factoryWarning"}

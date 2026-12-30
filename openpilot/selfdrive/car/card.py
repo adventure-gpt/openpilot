@@ -22,7 +22,7 @@ from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.whiskers import brake_pause, camera_objects, radar_setting, steering_torque
+from openpilot.whiskers import brake_pause, camera_objects, radar_setting, steering_lot_test, steering_torque
 from openpilot.whiskers.car_state import CarSignals, blind_spots_watched
 from openpilot.whiskers.hard_brake import allow_hard_braking
 from openpilot.whiskers.limit_press import LimitPress
@@ -132,7 +132,8 @@ class Car:
       allow_hard_braking(self.CP)
     allow_set_speed_buttons(self.CP, self.params)  # WhiskersPilot
     steering_torque.allow(self.CP, self.params)  # WhiskersPilot
-    brake_pause.allow(self.CP, self.params)  # WhiskersPilot
+    if not steering_lot_test.allow(self.CP, self.params):  # WhiskersPilot: this test version only. In the test the brake ends everything, as without the option
+      brake_pause.allow(self.CP, self.params)  # WhiskersPilot
 
     self.CP.alternativeExperience = 0
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")

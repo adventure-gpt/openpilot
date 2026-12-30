@@ -270,7 +270,8 @@ class SonataCar:
     """Where the torque turns the wheel in the end, degrees, left positive. The world adds the lag"""
     lat_accel = self.torque * LAT_ACCEL_FACTOR if self.steering is None else self.steering.lat_accel(self.torques[0], v)
     curvature = lat_accel / max(v, 5.0) ** 2
-    return math.degrees(self.world.VM.get_steer_from_curvature(curvature, max(v, 5.0), 0.0))
+    held = 1.0 if not self.world.open_lot else 0.05 if v < 0.1 else 0.6  # by the tires
+    return held * math.degrees(self.world.VM.get_steer_from_curvature(curvature, max(v, 5.0), 0.0))
 
   # what the car says
 
@@ -282,8 +283,10 @@ class SonataCar:
       self.pressed_at, self.button = now, {CruiseButtons.CANCEL: Buttons.CANCEL, CruiseButtons.RES_ACCEL: Buttons.RES_ACCEL}.get(state.cruise_button,
                                                                                                                               Buttons.SET_DECEL)
     button = self.button if now - self.pressed_at < 0.2 else Buttons.NONE
+    answers = v > 0.1 or self.world.motor_when_standing
     out = [("TCS11", 0, {}), ("SAS11", 0, {"SAS_Angle": state.steering_angle}), ("LVR12", 0, {"CF_Lvr_Gear": 5}),
-           ("MDPS12", 0, {"CR_Mdps_StrColTq": state.user_torque / 100, "CR_Mdps_OutTq": self.torque * 38, "CF_Mdps_ToiActive": self.torque != 0}),
+           ("MDPS12", 0, {"CR_Mdps_StrColTq": state.user_torque / 100, "CR_Mdps_OutTq": self.torque * 14.4 * answers, "CF_Mdps_ToiActive": self.torque != 0,
+                           "CF_Mdps_ToiFlt": abs(self.torque) * 384 > self.world.steering_fault_above}),
            ("EMS16", 0, {"CF_Ems_AclAct": state.user_gas > 0, "AliveCounter": f % 4}), ("LKAS11", 2, {"CF_Lkas_MsgCount": f % 16})]
     if f % 2 == 0:
       n = f // 2

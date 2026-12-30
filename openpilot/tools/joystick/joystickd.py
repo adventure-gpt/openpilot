@@ -10,6 +10,7 @@ from openpilot.common.realtime import DT_CTRL, Ratekeeper
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.controls.lib.drive_helpers import should_stop
+from openpilot.whiskers import steering_lot_test
 
 LongCtrlState = car.CarControl.Actuators.LongControlState
 MAX_LAT_ACCEL = 3.0
@@ -21,8 +22,11 @@ def joystickd_thread():
   CP = messaging.log_from_bytes(params.get("CarParams", block=True), car.CarParams)
   VM = VehicleModel(CP)
 
-  sm = messaging.SubMaster(['carState', 'onroadEvents', 'vehicleParameters', 'selfdriveState', 'testJoystick'], frequency=1. / DT_CTRL)
-  pm = messaging.PubMaster(['carControl', 'controlsState'])
+  sm = messaging.SubMaster(['carState', 'onroadEvents', 'vehicleParameters', 'selfdriveState', 'testJoystick', 'carOutput'] +
+                           (['can'] if steering_lot_test.running(CP) else []), frequency=1. / DT_CTRL)
+  # WhiskersPilot: in a parking space, the steps of the steering test instead of a joystick
+  lot_test = steering_lot_test.SteeringLotTest(lambda result: params.put(steering_lot_test.RESULT, result)) if steering_lot_test.running(CP) else None
+  pm = messaging.PubMaster(['carControl', 'controlsState'] + (['alertDebug'] if lot_test is not None else []))
 
   rk = Ratekeeper(100, print_delay_threshold=None)
   while 1:
@@ -59,6 +63,24 @@ def joystickd_thread():
 
       actuators.torque = float(np.clip(joystick_axes[1], -1, 1))
       actuators.steeringAngleDeg, actuators.curvature = actuators.torque * max_angle, actuators.torque * -max_curvature
+
+    if lot_test is not None:
+      CS = sm['carState']
+      light = steering_lot_test.warning_light(sm['can'])
+      torque, accel, steer = lot_test.update(CS, sm['selfdriveState'].active and sm.alive['carState'] and sm.alive['carOutput'],
+                                             sm['carOutput'].actuatorsOutput.torqueOutputCan, light)
+      CC.latActive = CC.latActive and steer  # without, the car controller drops the torque at once
+      actuators.torque = torque if CC.latActive else 0.0
+      actuators.steeringAngleDeg = actuators.curvature = 0.0
+      if CC.longActive:
+        actuators.accel = accel
+        actuators.longControlState = LongCtrlState.stopping if should_stop(CS.vEgo, accel) else LongCtrlState.pid
+        CC.cruiseControl.resume = accel > 0.0
+      if sm.frame % 5 == 0:
+        alert_msg = messaging.new_message('alertDebug')
+        alert_msg.valid = True
+        alert_msg.alertDebug.alertText1, alert_msg.alertDebug.alertText2 = lot_test.text(CS, CC.latActive)
+        pm.send('alertDebug', alert_msg)
 
     pm.send('carControl', cc_msg)
 

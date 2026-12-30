@@ -24,6 +24,7 @@ the Sonata drives: the pictures are drawings, and the driving model learned from
 """
 import argparse
 import json
+import math
 import os
 import signal
 import subprocess
@@ -58,6 +59,7 @@ NOTICING_FRAMES = 100  # 5 s
 STRAIGHT = [(1000, 0)]
 CLUTTER = [(150., 0.0, 110.), (260., -2.6, 60.), (300., 0.3, 45.), (380., 2.8, 80.), (450., 0.0, 120.), (452., -3.5, 90.), (560., -1.9, 40.), (640., 0.0, 25.)]
 CLUTTER_SLOW = [(60. + 20. * i, side, 50.) for i, side in enumerate((0.0, -2.4, 0.4, 2.6, -1.9, 0.0, -2.2, 0.0, 1.9, -2.6, 0.2, 0.0, -2.0, 2.4))]
+LOT = {"road": [(4000, 0)], "speed": 0., "lead": None, "lead_gap": 0., "seconds": 58., "open_lot": True, "brake": [(-math.inf, math.inf)]}
 SCENARIOS = {
   "straight": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 25.},
   "curves": {"road": [(300, 0), (250, 600), (200, 0), (250, -700)], "speed": 20., "lead": None, "lead_gap": 0., "seconds": 45.},
@@ -85,6 +87,14 @@ SCENARIOS = {
   "brake_test": {"road": [(4000, 0)], "speed": 11., "lead": None, "lead_gap": 0., "seconds": 125.},
   # the same document's short version, one stop: engaging with Set starts it, and the gas drives on afterwards
   "one_stop": {"road": [(4000, 0)], "speed": 10., "lead": None, "lead_gap": 0., "seconds": 40., "gas": (17., 20.)},
+  # the steps of steering torque in a parking space (whiskers/steering_lot_test.py), standing on the brake: with a car that takes them all, with one whose
+  # power steering reports a fault at 480, and with a foot that comes off the brake once. In the last one the motor does nothing while the car stands, and the
+  # driver goes on rolling, 5 m at a time
+  "lot": LOT,
+  "lot_fault": LOT | {"seconds": 45., "steering_fault_above": 470.},
+  "lot_foot": LOT | {"seconds": 70., "brake": [(-math.inf, 15.), (17., math.inf)], "presses": [(18.5, "set")]},
+  "lot_creep": LOT | {"seconds": 135., "brake": [(-math.inf, 6.)], "motor_when_standing": False,
+                      "presses": [(7. + 16. * i + at, button) for i in range(8) for at, button in ((0., "cancel"), (1.5, "set"))]},
   # the driver signals and never touches the wheel: with the setting on the car changes lanes, with it off it stays
   "signal": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 35., "signals": [(12., 14., "left")]},
   "signal_off": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 35., "signals": [(12., 14., "left")]},
@@ -134,10 +144,11 @@ LANE_CHANGE_PARAMS = {"signal": ["WhiskersAutoLaneChange"], "signal_two_way": ["
                       "route": ["WhiskersAutoLaneChange", "WhiskersRouteLaneChange"],
                       "route_nudge": ["WhiskersRouteLaneChange"], "route_no_nudge": ["WhiskersRouteLaneChange"]}
 LANES_MOVED = {"signal": -1, "route": -1, "route_nudge": -1}  # where the car should be at the end; 0 for the others
+LOT_TESTS = ("lot", "lot_fault", "lot_creep", "lot_foot")
 BRAKE_TESTS = {"brake_test": "LongitudinalManeuverMode", "one_stop": "WhiskersBrakeTest"}
 EMERGENCIES = ("revealed", "panic")  # the usual limit can't avoid these, so a collision is a result and not a failure
 # may end with the car waiting for the gas (approach.py). Behind a car that moves on it must not
-HOLDS = ("nobody", "map_stop", "stop_signal", "known_road", *BRAKE_TESTS, *EMERGENCIES)
+HOLDS = ("nobody", *LOT_TESTS, "map_stop", "stop_signal", "known_road", *BRAKE_TESTS, *EMERGENCIES)
 
 
 def write_sim_map(path: Path, one_way: bool) -> None:
@@ -306,6 +317,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
       if sm.updated['managerState']:
         if name in BRAKE_TESTS and not manager_up:  # the manager clears it when it starts
           params.put_bool(BRAKE_TESTS[name], True, block=True)
+        if name in LOT_TESTS and not manager_up:
+          params.put_bool("WhiskersSteeringLotTest", True, block=True)
         manager_up = True
         down = sorted(p.name for p in sm['managerState'].processes if p.shouldBeRunning and not p.running)
       if sm.updated['carState'] and engaged_at is not None:
@@ -385,6 +398,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     "corner": corner, "map_curve": map_curve, "known_road": known, "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "tight_turn_chimes": chimes,
     "tight_turn_shown": [(at, alerts[i + 1][0] if i + 1 < len(alerts) else None) for i, (at, text) in enumerate(alerts)
                          if text in ("You Steer", "Be Ready to Steer")],
+    "lot_test": params.get("WhiskersSteeringLotTestResult") if name in LOT_TESTS else None,
     "control": control, "processes_down": down,
     "speed_end": round(speed_end, 2), "stop_began_s": stop_began, "hardest_after_stop_began": round(hardest, 2),
     "one_stop": {"steps": test_steps, "braked": test_braked, "result": params.get("WhiskersBrakeTestResult"), "still_on": params.get_bool("WhiskersBrakeTest"),
@@ -495,7 +509,16 @@ def main() -> int:
     texts = [text for _, text in result["alerts"]]
     told = told and "Steering Only" in texts and "Speed Control Off" in texts
     blocked, share = {} if sum(blocked.values()) < 40 else blocked, 0.8  # panda feels the driver's foot a moment before WhiskersPilot does
-  in_place = abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0
+  if name in LOT_TESTS:
+    lot = result["lot_test"] or {}
+    passed = {mode: [step["torque"] for step in lot.get(mode, {}).get("passed", [])] for mode in ("standing", "rolling")}
+    levels = [409, 432, 456, *([480, 512] if name != "lot_fault" else [])]
+    braked = (lot.get("end") == ("fault" if name == "lot_fault" else "done") and
+              passed == ({"standing": [], "rolling": levels} if name == "lot_creep" else {"standing": levels, "rolling": []}) and
+              end.get("speed_max", 99.) < (0.9 if name == "lot_creep" else 0.1) and end.get("distance_m", 99.) < 45 and result["speed_end"] < 0.3)
+    if name in ("lot_foot", "lot_creep"):  # as in "brake"
+      blocked, share = {} if sum(blocked.values()) < 40 else blocked, 0.5
+  in_place = name in LOT_TESTS or abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0
   held_right = name in HOLDS or not result["approach_s"].get("held")
   ok = (braked and told and answered and held_right and
         result["engaged_after_s"] is not None and result["engaged_share"] > share and set(result["dm_messages_by_alert_level"]) == {"none"} and

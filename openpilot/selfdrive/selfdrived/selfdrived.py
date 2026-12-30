@@ -25,7 +25,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroa
 
 from openpilot.common.version import get_build_metadata
 from openpilot.whiskers.hard_brake import braking_limit
-from openpilot.whiskers import notices
+from openpilot.whiskers import notices, steering_lot_test
 from openpilot.whiskers.brake_pause import BrakePause, SteeringRefused, TakenOver
 from openpilot.whiskers.steering_only import SteeringOnly
 from openpilot.whiskers.runs_wide import RunsWide
@@ -210,7 +210,7 @@ class SelfdriveD:
     if self.sm.recv_frame['lateralManeuverPlan'] > 0:
       self.events.add(EventName.lateralManeuver)
       self.startup_event = None
-    elif self.sm.recv_frame['alertDebug'] > 0:
+    elif self.sm.recv_frame['alertDebug'] > 0 and not steering_lot_test.running(self.CP):
       self.events.add(EventName.longitudinalManeuver)
       self.startup_event = None
 
@@ -276,6 +276,8 @@ class SelfdriveD:
     if CS.canValid:
       car_events = self.car_events.update(CS, self.CS_prev, self.sm['carControl']).to_msg()
       self.events.add_from_msg(car_events)
+      if steering_lot_test.running(self.CP) and EventName.preEnableStandstill in self.events.names:
+        self.events.events.remove(EventName.preEnableStandstill)  # WhiskersPilot: that test steers while the driver stands on the brake
 
       if self.CP.notCar:
         # wait for everything to init first
