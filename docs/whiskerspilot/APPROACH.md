@@ -209,6 +209,8 @@ where care isn't wrong, and nothing tells them from a real stop in that second.
 - **A slower car far ahead, no harder than it takes** (`lead_ease.py`, part of Keep Up Speed). The lead planner takes a slower car for too close at 3 s already. On 2026-12-30 (drive 0000001d) it
   braked with 0.8 m/s² for one 11 mph slower, where 0.3 were enough, and the driver pressed the gas. For a car that a sensor measures, more than 2.4 s ahead (fully from 3.2), it now asks for the braking that
   ends at the usual distance, or behind that car if it brakes to a stop, plus 15 %. On the bench that is 0.68 instead of 0.80, and 0.55 instead of 0.78. From 1.6 m/s² on nothing changes.
+- **Another car is no braking** (`radard.py`). When the lead went from one car to another in the next lane, as far away but slower, the difference in speed was taken for braking: at 64 mph ours braked with
+  1.1 m/s² for nothing (drive 0000001a, 37:16). Now a car 2 m to the side, or 4 % of the distance if that is more, is another one. Once in 195 minutes.
 - **A standing or crawling car far ahead on a fast road.** The camera first takes it for a moving one, but the distance it gives falls as it should. Over 38 mph,
   when the camera sees that car clearly slower than ours and the distance says it is slower still, the distance counts, with 3 m/s taken off (`Shrinking` in
   `lead_braking.py`). On all recorded drives that is 5 times in 34 minutes over 38 mph, 4 s in all, each time behind slow traffic, and it calls for 1.6 m/s² at most.

@@ -22,7 +22,7 @@ class TestLeadKalmanAcrossTrackIds(OpenpilotTestCase):
     self.frame = 0
 
   def step(self, leads, points):
-    """leads: up to two (distance, speed) the camera is sure of. points: {track id: (distance, speed)} the radar reports."""
+    """leads: up to two (distance, speed) the camera is sure of. points: {track id: (distance, speed[, y])} the radar reports."""
     self.frame += 1
     cs = messaging.new_message('carState', valid=True)
     cs.carState.vEgo = V_EGO
@@ -34,8 +34,8 @@ class TestLeadKalmanAcrossTrackIds(OpenpilotTestCase):
       lead.x, lead.y, lead.v, lead.a = [distance + RADAR_TO_CAMERA], [0.0], [speed], [0.0]
       lead.xStd, lead.yStd, lead.vStd = [1.0], [0.5], [1.0]
     rt = messaging.new_message('radarTracks', valid=True)
-    for point, (track_id, (distance, speed)) in zip(rt.radarTracks.init('points', len(points)), points.items(), strict=True):
-      point.trackId, point.dRel, point.vRel = track_id, distance, speed - V_EGO
+    for point, (track_id, (distance, speed, *y)) in zip(rt.radarTracks.init('points', len(points)), points.items(), strict=True):
+      point.trackId, point.dRel, point.vRel, point.yRel = track_id, distance, speed - V_EGO, y[0] if y else 0.0
     self.sm.update_msgs(self.frame * DT_MDL, [m.as_reader() for m in (cs, mv, rt)])
     self.radard.update(self.sm, self.sm['radarTracks'])
     return self.radard.radar_state
@@ -60,6 +60,16 @@ class TestLeadKalmanAcrossTrackIds(OpenpilotTestCase):
     _, distance, speed = self.brake(1)
     state = self.step([(distance - 20, speed + 5)], {2: (distance - 20, speed + 5)})
     assert state.leadOne.radarTrackId == 2 and state.leadOne.aLeadK == 0.0
+
+  def test_a_slower_car_in_another_lane_is_no_braking(self):
+    """Drive 0000001a, 37:16: in a bend the lead went from one car to another 4.2 m to the side, as far away and 1.5 m/s slower"""
+    def braking(y, distance=74.0):
+      self.radard = RadarD()
+      for _ in range(40):
+        self.step([(distance, V_EGO)], {1: (distance, V_EGO)})
+      return min(self.step([(distance, V_EGO - 1.5)], {2: (distance, V_EGO - 1.5, y)}).leadOne.aLeadK for _ in range(20))
+    assert braking(4.2) == 0.0 == braking(-4.2)
+    assert braking(1.5) < -1.0  # the same car with a new id: its lower speed counts
 
   def test_lead_that_moves_to_second_place_keeps_the_braking(self):
     """A cut-in in front of the braking car, which changes its id in the same frame: the second lead takes what was the first one's."""
