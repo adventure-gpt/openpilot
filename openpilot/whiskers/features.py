@@ -203,6 +203,9 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersRainIce", Place.ALERTS, tr_noop("Rain and Ice"), tr_noop(
     "Reminds you once to leave more room when the wipers have run for a while, and warns once when it is close to freezing outside. It changes nothing " +
     "about the driving."), default=True),
+  Feature("WhiskersLightsOff", Place.ALERTS, tr_noop("Headlights Are Off"), tr_noop(
+    "Warns with a sound when you drive in the dark with the headlights off or with only the parking lights on, and again every two minutes. It can't " +
+    "switch them on."), default=True),
   Feature("WhiskersAttentionCheck", Place.ALERTS, tr_noop("Are You There?"), tr_noop(
     "Asks when WhiskersPilot has been on for this long and you haven't touched the wheel, a pedal or a button, and then asks you to take over. " +
     "Touch the wheel to answer. No camera is involved."),
@@ -249,6 +252,12 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersNightScreen", Place.SCREEN, tr_noop("Calm Night Screen"), tr_noop(
     "When it is dark, the camera picture fades to a dark screen with the path, the car ahead, your speed and directions. Alerts stay as bright as " +
     "ever and bring the picture back at once, and so do your turn signal, a turn on your route and a tap on the screen."), default=True),
+  Feature("WhiskersDayBrightness", Place.SCREEN, tr_noop("Brightness by Day"), tr_noop(
+    "How bright the screen is while you drive by day. Auto follows the light outside. Dim is hard to read in the sun."),
+    default=0, choices=((0, tr_noop("Auto")), (50, tr_noop("Dim")), (75, tr_noop("Medium")), (100, tr_noop("Full")))),
+  Feature("WhiskersNightBrightness", Place.SCREEN, tr_noop("Brightness at Night"), tr_noop(
+    "How bright the screen is while you drive in the dark. Auto is the darkest that the display does well. Dimmer darkens everything a little more, " +
+    "alerts too."), default=0, choices=((0, tr_noop("Auto")), (18, tr_noop("Dimmer")), (45, tr_noop("Brighter")), (65, tr_noop("Bright")))),
   Feature("WhiskersLargeText", Place.SCREEN, tr_noop("Larger Text While Driving"), tr_noop(
     "Speeds, distances, directions and alerts on the driving screen are about a quarter larger, where they fit."), default=True),
 

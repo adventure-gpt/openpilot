@@ -59,6 +59,7 @@ comma's servers have rows of their own there.
 | Look for Signs and Lights | Looks for stop signs and traffic lights in the road camera's picture, four times a second, and joins them with the map. They are shown, and Stop Ahead Warning also warns of signs that the map doesn't have and of red lights. It never brakes by itself. It pauses when the driving model needs the time. | Off | No | `WhiskersSignCamera` |
 | Car Ahead Has Left | A quiet chime when you stand still and the car in front of you has driven off. | On | No | `WhiskersLeadDeparture` |
 | Rain and Ice | Reminds you once to leave more room when the wipers have run for a while, and warns once when it is close to freezing outside. It changes nothing about the driving. | On | No | `WhiskersRainIce` |
+| Headlights Are Off | Warns with a sound when you drive in the dark with the headlights off or with only the parking lights on, and again every two minutes. It can't switch them on. | On | No | `WhiskersLightsOff` |
 | Are You There? | Asks when WhiskersPilot has been on for this long and you haven't touched the wheel, a pedal or a button, and then asks you to take over. Touch the wheel to answer. No camera is involved. | Off | No | `WhiskersAttentionCheck` |
 | Chime Over the Speed Limit | One chime when you have been this much over the speed limit for a few seconds. The limit comes from the map or the car, and either can be wrong. | 5 mph | No | `WhiskersSpeedChime` |
 | Engage and Disengage Chimes | The sound for turning WhiskersPilot on and off. Soft is two gentle notes, up for on and down for off. With Off you hear nothing, also when you brake or cancel or the car's own cruise control ends, so look at the screen. Warnings always sound, and so does WhiskersPilot ending by itself. | Current | No | `WhiskersChimeStyle` |
@@ -80,6 +81,8 @@ comma's servers have rows of their own there.
 | Time at a Stop | Shows under your speed how long you have been standing, after five seconds. Not in park or reverse, and not in the first minute of a drive. | On | No | `WhiskersStoppedTimer` |
 | Side Window on Your Turn Signal | Shows the side window as the cabin camera sees it while your turn signal is on. It is no blind spot check: look over your shoulder. | Off | No | `WhiskersSideView` |
 | Calm Night Screen | When it is dark, the camera picture fades to a dark screen with the path, the car ahead, your speed and directions. Alerts stay as bright as ever and bring the picture back at once, and so do your turn signal, a turn on your route and a tap on the screen. | On | No | `WhiskersNightScreen` |
+| Brightness by Day | How bright the screen is while you drive by day. Auto follows the light outside. Dim is hard to read in the sun. | Auto | No | `WhiskersDayBrightness` |
+| Brightness at Night | How bright the screen is while you drive in the dark. Auto is the darkest that the display does well. Dimmer darkens everything a little more, alerts too. | Auto | No | `WhiskersNightBrightness` |
 | Larger Text While Driving | Speeds, distances, directions and alerts on the driving screen are about a quarter larger, where they fit. | On | No | `WhiskersLargeText` |
 
 ## Navigation

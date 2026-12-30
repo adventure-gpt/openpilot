@@ -90,6 +90,16 @@ struct WhiskersCarState @0xda96579883444c35 {
   tirePressures @5 :List(Float32);  # kPa: front left, front right, rear left, rear right. Empty if the car doesn't say
   tireLow @6 :List(Bool);        # the car's own warning, in the same order. Empty if the car doesn't say
   dashSpeedLimit @7 :Float32;    # m/s, from the car's own navigation. 0 if there is none
+  lightSwitch @8 :LightSwitch;
+  darkOutside @9 :Bool;          # the car's own light sensor. Also in the rain by day. False too if the car doesn't say
+
+  enum LightSwitch {
+    unknown @0;
+    off @1;
+    parking @2;
+    low @3;
+    auto @4;
+  }
 
   enum Wipers {
     unknown @0;

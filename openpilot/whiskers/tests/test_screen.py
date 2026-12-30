@@ -1,13 +1,18 @@
 """The calm night screen, the larger text and the colors: the decisions, without a screen. The drawing is checked by ui_shots.py."""
 import importlib.util
+import os
 import unittest
+from unittest import mock
+
+os.environ.setdefault("RAYLIB_BACKEND", "headless")  # before raylib is imported
 
 import numpy as np
 
 from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
-from openpilot.selfdrive.ui.whiskers import large_text, night
+from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.ui.whiskers import brightness, large_text, night
 from openpilot.tools.whiskers import color_check
 
 FRAME = 0.05  # 20 frames a second
@@ -209,6 +214,70 @@ class TestLayoutCheck(unittest.TestCase):
     found = " ".join(check.check("screen"))
     assert "sticks out" in found and "overlaps" in found and "drawn over" in found
     assert not LayoutCheck(1000, 500).check("empty")
+
+
+
+class TestBrightness(OpenpilotTestCase):
+  def setUp(self):
+    super().setUp()
+    self.params, self.now = Params(), 100.0
+    self.choose(0, 0)
+    self.source = brightness.Brightness(self.params)
+
+  def choose(self, day, at_night):
+    self.params.put(brightness.DAY, day, block=True)
+    self.params.put(brightness.NIGHT, at_night, block=True)
+
+  def run_for(self, seconds, light, automatic=60.0, lights="off"):
+    levels = []
+    for _ in range(round(seconds * 10)):
+      self.now += 0.1
+      levels.append(self.source.update(lights, light, automatic, self.now))
+    return levels
+
+  def test_automatic_without_a_choice(self):
+    assert set(self.run_for(20, 90.0) + self.run_for(20, 0.0)) == {60.0}
+
+  def test_day_and_night_apart(self):
+    self.choose(100, 18)
+    assert set(self.run_for(20, 90.0)) == {100.0}
+    levels = self.run_for(20, 0.0)
+    assert levels[0] == 100.0 and levels[-1] == 18.0, "a bridge isn't night"
+    assert self.run_for(20, 90.0)[-1] == 100.0
+    self.choose(0, 45)
+    assert self.run_for(20, 90.0)[-1] == 60.0 and self.run_for(20, 0.0)[-1] == 45.0
+
+  def test_a_choice_shows_at_once(self):
+    self.run_for(5, 90.0)
+    self.choose(75, 0)
+    changes = 0
+    for _ in range(20):
+      self.run_for(0.1, 90.0)
+      changes += self.source.changed
+    assert changes == 1
+
+  def test_the_device_uses_it(self):
+    """Through openpilot's own backlight code, with the darkening below what the display does."""
+    from openpilot.selfdrive.ui import ui_state as module
+    device, state = module.Device(), module.ui_state
+    before = state.started, state.light_sensor
+    self.addCleanup(lambda: (setattr(state, "started", before[0]), setattr(state, "light_sensor", before[1])))
+    state.started, state.light_sensor = True, 90.0
+    with mock.patch.object(module.gui_app, "set_dim") as dim, mock.patch.object(module.time, "monotonic", side_effect=lambda: self.now):
+      for day, expected in ((50, 50), (100, 100)):
+        self.choose(day, 18)
+        self.now += 2
+        device._update_brightness()
+        self.now += 2
+        device._update_brightness()
+        assert device._brightness_target == expected
+        assert dim.call_args.args[0] <= 0
+      state.light_sensor = 0.0
+      for _ in range(3000):
+        self.now += 0.05
+        device._update_brightness()
+      assert device._brightness_target == module.BACKLIGHT_MIN
+      self.assertAlmostEqual(dim.call_args.args[0], 0.4, places=1)
 
 
 if __name__ == "__main__":

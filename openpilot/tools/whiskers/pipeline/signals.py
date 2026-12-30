@@ -167,11 +167,12 @@ def load_schema(folder: Path | None = None):
 
   capnp.remove_import_hook()
   here = Path(__file__).resolve().parent
-  places = [(folder, folder)] if folder else [(here / "schema", here / "schema"), (here.parents[2] / "cereal", here.parents[3] / "opendbc_repo/opendbc/car")]
+  checkouts = [(up / "openpilot/cereal", up / "opendbc_repo/opendbc/car") for up in here.parents]
+  places = [(folder, folder)] if folder else [(here / "schema", here / "schema"), *checkouts]
   for messages, car in places:
     if (messages / "log.capnp").is_file() and (car / "car.capnp").is_file():
       return capnp.load(str(messages / "log.capnp"), imports=[str(messages), str(car)])
-  raise SystemExit(f"no message definitions in {', '.join(str(p[0]) for p in places)}")
+  raise SystemExit(f"no message definitions in {places[0][0]}")
 
 
 def decompress(path: Path) -> tuple[bytes, bool]:

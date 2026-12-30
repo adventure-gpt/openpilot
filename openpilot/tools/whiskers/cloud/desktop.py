@@ -218,6 +218,14 @@ class Desktop:
     return {**known, "drives": [dict(d) for d in known.get("drives", [])], "at": known.get("at"), "available": said is not None, "why": why,
             "says": WHY.get(why, ""), "set": bool(self.config())}
 
+  def health(self) -> dict:
+    """How the archive was doing the last time, in the PC's words: text, problem, and when that was. Empty if it never said."""
+    known = self.known() if self.config() else {}
+    said = known.get("health")
+    if not isinstance(said, dict) or not isinstance(said.get("text"), str) or not isinstance(known.get("at"), (int, float)):
+      return {}
+    return {"text": said["text"][:400], "problem": bool(said.get("problem")), "at": known["at"]}
+
   def names(self) -> set:
     return {d["drive"] for d in self.known().get("drives", [])} if self.config() else set()
 

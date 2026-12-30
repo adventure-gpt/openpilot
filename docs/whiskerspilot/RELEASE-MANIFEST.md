@@ -16,9 +16,9 @@ What is in this version, how it was checked and what is open, as of 2026-12-30 0
 | Read back from the 3X | Every file of the repository and its submodules equals the commit, no errors in the log, settings kept, updates held |
 | No stop at a tight bend where neither map nor camera has a sign | With the real driving model on the video of the five complete drives of 2026-12-28 and 29, both versions with the map, against the stops version that was in the car: 25 parts, 18 identical. One needless stop is gone (slowest 5.9 mph, driven at 10), none is new, no real stop is lost. The hardest braking at a real stop is at most 0.10 m/s² higher |
 | Calm Night Screen | It never came on in the first night drive, because the car reports "lights off" in the dark. Now the camera decides then: calm for 59 % of that drive and never in a day drive, by calculation from the recordings |
-| Ignore the Radar's Object Reports | New, off. The radar's reports are off as well: nothing has been written to it |
+| Ignore the Radar's Object Reports | New, **on in the car, and has to stay on**: the radar reports objects since 2026-12-30, and nobody has compared them with the camera yet |
 | Are You There? | Off, set on the 3X on 2026-12-30; off by default from the next version on. Stop if Nobody Answers stays on, and then acts on the steering limit warning only |
-| Way back | `device.py rollback` brings `b6da0c259` |
+| Way back | **None for now.** `device.py rollback` would bring `b6da0c259`, which can't ignore the radar's reports and would brake on them. The same goes for everything older and for the branch `whiskerspilot`. The tool refuses it in the next version |
 
 **Red, not new: past the line at a stop sign that the map lacks.** At one real sign with a painted line the bumper stands 1.4 to 2 m past it. The version before does the same within 0.1 m.
 **Red, not new: needless stops in parking lots,** at two places on these drives. **Red, not new: a car ahead that brakes hard** is hit in the simulator. A first

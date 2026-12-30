@@ -41,7 +41,7 @@ Six entries: Device, Network, Toggles, Software, Developer and Whiskers, and Fir
 
 - **Driving**: driving model, lane changes, turn signals, tight turn warning, stronger braking, driver monitoring.
 - **Alerts**: stop ahead, green light, car ahead left, rain and ice, Are You There?, the chimes.
-- **Screen**: what the driving screen shows, the night screen, larger text.
+- **Screen**: what the driving screen shows, the night screen, brightness by day and at night, larger text.
 - **Navigation**: destination, phone, home and work, recent places, navigation on and off, directions service, map.
 - **Drives**: your own cloud, the summary after a drive, spoken notes, kept moments, the blind comparison.
 - **Research**: the mode of the next drives, comma's servers and what for, shadow driver monitoring, keeping the last drive, and whether it was recorded completely.

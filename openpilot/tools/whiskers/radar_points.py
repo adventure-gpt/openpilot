@@ -59,7 +59,10 @@ def change(uds, action: str, original: dict[str, str]) -> str:
   firmware_id, points_id = int(FIRMWARE, 16), int(POINTS, 16)
   if FIRMWARE not in original or POINTS not in original:
     raise Refused("the saved original values aren't complete. Run radar_read.py first")
-  uds.diagnostic_session_control(SESSION)
+  try:
+    uds.diagnostic_session_control(SESSION)
+  except Exception as e:  # just after the car is switched off its messages go on, and the radar has no power
+    raise Refused(f"the radar doesn't answer ({e}). Is the ignition on?") from e
   now = {name: bytes(uds.read_data_by_identifier(i)).hex() for name, i in ((FIRMWARE, firmware_id), (POINTS, points_id))}
   if now[FIRMWARE] != original[FIRMWARE]:
     raise Refused("this isn't the radar that the saved values are from")

@@ -218,6 +218,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersSignCamera", {PERSISTENT, BOOL, "0"}},
     {"WhiskersLeadDeparture", {PERSISTENT, BOOL, "1"}},
     {"WhiskersRainIce", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersLightsOff", {PERSISTENT, BOOL, "1"}},
     {"WhiskersAttentionCheck", {PERSISTENT, INT, "0"}},
     {"WhiskersSpeedChime", {PERSISTENT, INT, "5"}},  // mph over the limit
     {"WhiskersChimeStyle", {PERSISTENT, STRING, "current"}},  // current | soft | off
@@ -232,6 +233,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersStoppedTimer", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSideView", {PERSISTENT, BOOL, "0"}},
     {"WhiskersNightScreen", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersDayBrightness", {PERSISTENT, INT, "0"}},  // percent, 0 automatic
+    {"WhiskersNightBrightness", {PERSISTENT, INT, "0"}},
     {"WhiskersLargeText", {PERSISTENT, BOOL, "1"}},
     {"WhiskersStartScreen", {PERSISTENT, BOOL, "1"}},
     {"WhiskersMapInfo", {PERSISTENT, BOOL, "1"}},

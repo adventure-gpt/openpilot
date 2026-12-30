@@ -443,7 +443,7 @@ class Handler(BaseHTTPRequestHandler):
     store = self.app.store
     if method == "GET" and path == "index":
       store.seen()
-      return self.json(store.index())
+      return self.json({**store.index(), "archive": self.app.desktop.health()})
     if method == "POST" and path == "status":
       try:
         status = json.loads(self.body(65536))
@@ -958,9 +958,12 @@ class Handler(BaseHTTPRequestHandler):
       problems.append(f"{unsafe} kept drives aren't on the PC yet, and it hasn't been here for days.")
     if pc.get("problem"):
       problems.append(f"PC: {pc['problem']}")
+    archive = self.app.desktop.health()
+    if archive.get("problem"):
+      problems.append(f"Archive on your PC: {archive['text']}")
     return {"ok": not problems, "problems": problems, "started": self.app.started, "version": self.app.web_version, "received": store.received,
             "failures": self.app.failures, "device": device.get("seen"), "pc": pc.get("seen"), "encoder": encoder, "check": check,
-            "backup": newest[0].stat().st_mtime if newest else None, "kept": len(kept), "unsafe": unsafe, "now": now()}
+            "backup": newest[0].stat().st_mtime if newest else None, "archive": archive, "kept": len(kept), "unsafe": unsafe, "now": now()}
 
 
 class PublicHandler(Handler):
@@ -1179,7 +1182,7 @@ def main() -> None:
 
   def tidy():
     while True:
-      for task in (server.shares.tidy, store.clean, back_up, check):
+      for task in (server.shares.tidy, store.clean, back_up, server.desktop.drives, check):  # the PC's archive: how it is, also when nobody looks
         try:
           task()
         except Exception:  # the next one is still worth it, and so is the next hour
