@@ -124,7 +124,7 @@ class TestDocument(unittest.TestCase):
       self.assertIn(wanted, self.text)
 
   def test_links(self):
-    for page in ("CAMERAS.md", "HARDWARE-METHOD.md", "cameras/BOARD.md"):
+    for page in ("CAMERAS.md", "CAMERAS-C1-TEST.md", "HARDWARE-METHOD.md", "cameras/BOARD.md"):
       for target in re.findall(r"\]\((?!http)([^)#]+)\)", (DOCS / page).read_text(encoding="utf-8")):
         self.assertTrue(((DOCS / page).parent / target).is_file(), f"{page}: {target}")
 
