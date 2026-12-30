@@ -675,6 +675,24 @@ class TestMissingSign(unittest.TestCase):
       car, _ = self.drive(start=start)
       assert car.rule.hold and car.v < approach.STANDING and abs(car.x - 110.0) < 2.0, (start, car.v, car.x)
 
+  def test_a_rolling_plan_does_not_take_the_line_along(self):
+    """0c 1:08, a stop sign that the map only expects as the road ends there. The plan never stood, and its slowest place moved from 96 to 112 m while the
+    car came closer: it stopped 10 to 14 m behind where the driver slowed down, in the cross street"""
+    for lines in ((), (Line(0.0, "stopSign", False, True),)):
+      for start in (7.0, 9.0):
+        for away in (0.0, 0.25, 0.4):  # m that the place moves for each that the car drives within 30 m
+          car = Car(start, ONLY["stop"])
+          while car.t < 45.0 and car.x < 140.0 and not car.rule.hold:
+            place = 110.0 + away * max(car.x - 80.0, 0.0) - car.x
+            speeds, model = np.full(len(T), car.v), 0.0
+            if 0.0 < place < 45.0 and car.v > self.LOW:
+              model = -(car.v ** 2 - self.LOW ** 2) / (2 * max(place, 0.5))
+              after = T - 2 * place / (car.v + self.LOW)
+              speeds = np.where(after > 0.0, self.LOW + 1.2 * np.maximum(after, 0.0), np.maximum(car.v + model * T, self.LOW))
+            x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+            car.step(replace(known(car.v, x=x, speeds=speeds), a_model=model, lines=tuple(replace(sign, distance=110.0 - car.x) for sign in lines)), model)
+          assert car.rule.hold and 105.0 < car.x < 114.0, (lines, start, away, car.x)
+
   def test_a_turn_is_none(self):
     car, path = self.drive(turns=0.4, turns_after=5.0)
     assert not car.rule.hold and min(v for _, v in path) > 1.0

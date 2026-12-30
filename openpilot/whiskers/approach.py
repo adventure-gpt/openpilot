@@ -186,6 +186,10 @@ SIGN_PAST = ((10.0, 25.0), (0.0, 1.5))  # m to a line that no map knows, m that 
 SIGN_FOLLOW = 0.3        # as SIGN_STEADY, for a place that comes nearer
 SIGN_CLOSE = 10.0        # m. From here on it comes nearer by no more than...
 SIGN_NEARER = 0.05       # ...this from picture to picture: 2.6 m within 13 m of road (0e 2:57) meant ever more braking, and standing short of the line
+# A plan that only rolls there moves its slowest place on with the car: at a sign that the map lacks (0c 1:08) from 1 m before the driver's place, seen from
+# 30 m away, to 14 m past it, into the cross street. So it may come nearer, but go away by no more than this. A plan that stands for a while may move it
+ROLL_AWAY = 2.0          # m
+ROLL_STANDS = 0.5        # m/s
 SIGN_END = ((0.5, 2.5), (LAST_METERS, 1.5))  # m/s, m/s^2: no more than this for the last 2 m, where the model's place is only noise. The model may ask for more
 END_SPEED = 5.0          # m/s where the road ends and the car has to turn, stop sign or not
 LIFT = 0.4               # m/s^2 before a crossing where there should be a stop sign, by the look of the roads, but the map has none
@@ -379,6 +383,9 @@ class Approach:
     self.marks: deque[tuple[float, float]] = deque()  # (m driven, m from the start to the plan's slowest place), while that looks like a line
     self.missed = 0
     self.fixed = False                 # the stop was settled by that
+    self.nearest: float | None = None  # m from the start to that place, the nearest it has been: ROLL_AWAY
+    self.level = 0.0                   # and where it is now, without the jumps
+    self.full = 0                      # frames in a row with a plan that stands
     self.firmly = False                # it has begun to brake with World.firm for the line
     self.stop_seen = self.roll_seen = self.go_seen = self.bent = 0  # frames in a row. roll_seen: those of stop_seen that only slow down there
     self.holding = False
@@ -663,6 +670,18 @@ class Approach:
       return self.stop_at + SIGN_STEADY * off
     return self.stop_at + (max(SIGN_STEADY * off, -SIGN_NEARER) if self.stop_at < SIGN_CLOSE else SIGN_FOLLOW * off)
 
+  def _stay(self, slowest: float) -> None:
+    """Keeps the place of a stop from moving away with a plan that only rolls, unless the map is sure of a sign. A sign that it only expects, as where the road
+    ends, is no reason: there it happened"""
+    self.full = self.full + 1 if slowest < ROLL_STANDS else 0
+    if self.stop_at is None or self.by_sign or self.full >= STOP_FRAMES:
+      self.nearest = None
+      return
+    place = self.odometer + self.stop_at
+    self.level = place if self.nearest is None else self.level + SIGN_STEADY * (place - self.level)
+    self.nearest = self.level if self.nearest is None else min(self.nearest, self.level)
+    self.stop_at = min(self.stop_at, max(self.nearest + ROLL_AWAY - self.odometer, 0.0))
+
   def _stop(self, w: World, planned: float) -> float:
     """A stop that the model plans, or the map knows, made complete: once it is settled, the car stands before it goes on."""
     if self.holding:
@@ -726,6 +745,7 @@ class Approach:
       if self.by_sign and at is not None and abs(sign - at) >= MAP_NEAR and any(line.green and abs(line.distance - at) < MAP_NEAR for line in w.lines):
         self.by_sign, self.stop_at = False, at if stops else None
 
+    self._stay(slowest)
     if self.stop_at is not None:
       self.go_seen = self.go_seen + 1 if w.v > GIVE_UP_SPEED and slowest > min(GO_PLANNED, 0.8 * w.v) and not self.by_sign else 0
       straight = self._straight_there if self.fixed else self._straight
