@@ -1,16 +1,22 @@
-"""A slight early slowdown when radar and camera both hint at a standing car (WhiskersPilot). Setting WhiskersEarlySlowdown, off by default.
+"""Slowing down earlier for a car that stands or almost stands far ahead (WhiskersPilot). Setting WhiskersEarlySlowdown, off by default. Two rules:
 
-radard ignores a radar object until the camera is more than 50% sure of a car. Here, a standing radar object that has been in the path for a
-second may start a mild slowdown while the camera is still between 25 and 50%, if both mean the same thing: the camera's distance fits the
-radar's, and the camera also takes it for something slow.
+ByDistance, with the camera alone. Far away the driving model is sure of the car, but takes a standing one for one that drives at half our speed. Its
+distance to that car is better: it shrinks nearly as fast as it should. So when the distance says that waiting any longer costs hard braking, and the
+model's speed doesn't yet, this one brakes, at most HARDEST. On Bryan's drives, 21 minutes behind a car above 29 mph, it speaks 5 times, each time while
+our car slowed down anyway.
+
+EarlySlowdown, a slight one when radar and camera both hint at a standing car: radard ignores a radar object until the camera is more than 50% sure
+of a car. Here, a standing radar object that has been in the path for a second may start a mild slowdown while the camera is still between 25 and 50%,
+if both mean the same thing: the camera's distance fits the radar's, and the camera also takes it for something slow.
 
 The radar alone never brakes. On ordinary public drives it reports about 70 standing objects an hour in the car's path that are driven past.
 What a false one can do is bounded: at most GENTLE, for at most PATIENCE, once per object, and after one that nobody confirmed nothing for
 COOLDOWN. After that the camera has to be sure, and the usual planner takes over.
 
-EarlySlowdown is the rule; EarlySlowdownSource connects it to plannerd (slowdowns.py). Needs a radar that reports objects, which most Sonatas of
-this model don't. Never tried in a car. Why, and what has to be known first: docs/whiskerspilot/RADAR.md.
+It needs a radar that reports objects, which most Sonatas of this model don't. EarlySlowdownSource connects both to plannerd (slowdowns.py). Never
+tried in a car. Why, and what has to be known first: docs/whiskerspilot/RADAR.md.
 """
+from collections import deque
 from collections.abc import Iterable
 from typing import NamedTuple
 
@@ -92,6 +98,59 @@ class EarlySlowdown:
     return self.accel
 
 
+FRAMES = 12           # of the model's distance, 0.6 s
+FAST = 13.0           # m/s, only from here on
+CLOSES = 0.5          # by the distance we close in with at least this share of our speed
+SLOWER = 0.8          # and the model, too, sees the car slower than this share of it
+WAITED = 2.0          # m/s^2 that the stop behind it takes by now
+LET_GO = 1.0          # and it goes on until it takes less than this
+OFF = 3.0             # m/s that the model takes the car for faster than its own distance says. Otherwise the plan does it
+GAP = 4.0             # m to keep behind it
+DELAY = 0.5           # s until the brakes answer
+RESERVE = 1.1
+HARDEST = -3.0        # m/s^2
+BRAKE_JERK = 4.0      # m/s^3
+
+
+def takes(closing: float, distance: float) -> float:
+  """The braking (positive, m/s^2) that takes the closing speed away before the car ahead"""
+  return max(closing, 0.0) ** 2 / (2 * max(distance - GAP - closing * DELAY, 0.5))
+
+
+class ByDistance:
+  def __init__(self, dt: float = DT_MDL):
+    self.dt = dt
+    self.seen: deque[float] = deque(maxlen=FRAMES + 1)  # the model's distance, while it is the same car
+    steps = np.arange(FRAMES + 1) - FRAMES / 2
+    self.weights = steps / (steps @ steps) / dt
+    self.active = False
+    self.distance = self.accel = 0.0
+
+  def pause(self) -> None:
+    self.seen.clear()
+    self.active, self.accel = False, 0.0
+
+  def update(self, v_ego: float, model) -> float | None:
+    lead = model.leadsV3[0]
+    self.distance = distance = lead.x[0] - RADAR_TO_CAMERA
+    if lead.prob < HINT or (self.seen and abs(distance - self.seen[-1]) > max(5.0, 0.25 * self.seen[-1])):
+      self.seen.clear()
+    self.seen.append(distance)
+    need = 0.0
+    if len(self.seen) > FRAMES and lead.prob > SURE:
+      closing = min(-float(self.weights @ np.array(self.seen)), v_ego)
+      speed = v_ego + lead.v[0] - (model.velocity.x[0] if len(model.velocity.x) else v_ego)  # what the model says
+      need = takes(closing, distance)
+      if not self.active:
+        self.active = v_ego > FAST and closing > CLOSES * v_ego and speed < SLOWER * v_ego and need > WAITED and closing - (v_ego - speed) > OFF
+    self.active = self.active and need > LET_GO
+    if not self.active:
+      self.accel = 0.0
+      return None
+    self.accel = max(self.accel - BRAKE_JERK * self.dt, -need * RESERVE, HARDEST)
+    return self.accel
+
+
 class Track(NamedTuple):
   """One radar object, in the shape of radard's"""
   identifier: int
@@ -101,15 +160,20 @@ class Track(NamedTuple):
 
 
 class EarlySlowdownSource:
-  """EarlySlowdown as one of plannerd's slowdowns, see slowdowns.py."""
+  """Both as one of plannerd's slowdowns, see slowdowns.py."""
   hold = False
 
   def __init__(self, CP, dt: float):
     self.logic = EarlySlowdown(dt)
+    self.by_distance = ByDistance(dt)
     self.distance = 0.0
     self.why = ""
 
   def reset(self) -> None:
+    self.by_distance.pause()
+    self._reset_radar()
+
+  def _reset_radar(self) -> None:
     self.logic.pause()
     self.distance, self.why = 0.0, ""
 
@@ -119,8 +183,17 @@ class EarlySlowdownSource:
 
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float | None:
     model = sm['modelV2']
-    if not self._fresh(sm) or not len(model.leadsV3) or not len(model.leadsV3[0].x):
+    if not len(model.leadsV3) or not len(model.leadsV3[0].x):
       self.reset()
+      return None
+    by_distance, with_radar = self.by_distance.update(v_ego, model), self._with_radar(sm, model, v_ego)
+    if by_distance is not None:
+      self.distance, self.why = self.by_distance.distance, "distance"
+    return min((accel for accel in (by_distance, with_radar) if accel is not None), default=None)
+
+  def _with_radar(self, sm, model, v_ego: float) -> float | None:
+    if not self._fresh(sm):
+      self._reset_radar()
       return None
     tracks = [Track(p.trackId, p.dRel, p.yRel, p.vRel + v_ego) for p in sm['radarTracks'].points]
     accel = self.logic.update(v_ego, tracks, model)
@@ -132,5 +205,5 @@ class EarlySlowdownSource:
     return accel
 
   def fill(self, wish) -> None:
-    active = self.logic.track is not None
-    wish.active, wish.accel, wish.distance, wish.why = active, self.logic.accel, self.distance, self.why
+    wish.active = self.logic.track is not None or self.by_distance.active
+    wish.accel, wish.distance, wish.why = min(self.logic.accel, self.by_distance.accel), self.distance, self.why

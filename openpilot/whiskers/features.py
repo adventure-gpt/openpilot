@@ -105,8 +105,9 @@ FEATURES: tuple[Feature, ...] = (
     "notices sooner when somebody cuts in. A sensor alone never brakes. Needs a radar that reports objects, or one of the settings above."),
     next_drive=True),
   Feature("WhiskersEarlySlowdown", Place.DRIVING, tr_noop("Early Slowdown for Stopped Cars"), tr_noop(
-    "Lifts off gently when the radar sees something standing in your lane and the camera is not sure about it yet. The radar alone never brakes. " +
-    "Needs a radar that reports objects, or one of the settings above."), next_drive=True),
+    "Brakes earlier above 29 mph when the car ahead comes closer so fast that it must be standing, although the camera takes it for a moving one. " +
+    "If the radar reports objects, it also lifts off gently for something standing in your lane that the camera is not sure about yet. " +
+    "The radar alone never brakes."), next_drive=True),
   Feature("WhiskersCameraSlowdown", Place.DRIVING, tr_noop("Slow Down for Cars Far Ahead"), tr_noop(
     "Starts to brake lightly when the Sonata's own front camera sees a car far ahead slow down and WhiskersPilot's camera doesn't yet. The gap you keep " +
     "stays as it is. It can also slow down a little for nothing. It does nothing if the radar reports " +

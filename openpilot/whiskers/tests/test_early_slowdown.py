@@ -9,7 +9,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.tools.whiskers.lead_scenarios import TYPICAL, Messages, Scenario, simulate, sonata
 from openpilot.whiskers import slowdowns
-from openpilot.whiskers.early_slowdown import GENTLE, STALE, EarlySlowdownSource
+from openpilot.whiskers.early_slowdown import FAST, FRAMES, GENTLE, HARDEST, STALE, WAITED, EarlySlowdownSource
 
 SPEED = 20.0
 
@@ -79,6 +79,56 @@ class TestSource(unittest.TestCase):
     wish = custom.WhiskersSpeedPlan.Wish.new_message()
     source.fill(wish)
     self.assertFalse(wish.active)
+
+
+class TestByDistance(unittest.TestCase):
+  """The end of a queue at 65 mph: the model is sure of the car, 120 m away, and says that it does 45 mph. Its distance shrinks as if it stood"""
+  V = 29.0
+
+  @staticmethod
+  def receive(sm: Messages, k: int, seen: log.ModelDataV2) -> None:
+    sm.receive(modelV2=seen, radarTracks=car.RadarData())
+    sm.logMonoTime['modelV2'] = sm.logMonoTime['radarTracks'] = int(k * DT_MDL * 1e9)
+
+  def approach(self, share: float = 0.8, says: float = 20.0, prob: float = 0.9, v: float = V, first: float = 125.0, frames: int = 50, jump: float = 0.0):
+    """share: how much of our speed the distance shrinks with. says: the speed that the model gives the car. No radar at all"""
+    source, sm, out = EarlySlowdownSource(sonata(), DT_MDL), Messages(), []
+    for k in range(frames):
+      self.receive(sm, k, model(prob, first - share * v * k * DT_MDL + jump * (k % 8 == 7), says))
+      out.append(source.update(sm, v, 0.0, 0.0))
+    return source, out
+
+  def test_brakes_before_it_is_late(self):
+    source, out = self.approach()
+    first = next(k for k, a in enumerate(out) if a is not None)
+    self.assertGreaterEqual(first, FRAMES)
+    self.assertLess(first, 26)
+    self.assertGreater(out[first], -0.3)  # it begins softly
+    self.assertLess(min(out[first:]), -WAITED)
+    self.assertGreaterEqual(min(out[first:]), HARDEST)
+    self.assertNotIn(None, out[first:])
+    wish = custom.WhiskersSpeedPlan.Wish.new_message()
+    source.fill(wish)
+    self.assertTrue(wish.active)
+    self.assertEqual(wish.why, "distance")
+    self.assertAlmostEqual(wish.accel, out[-1], 5)
+
+  def test_silent(self):
+    for name, how in (("a car that drives", {"share": 0.3}), ("the model says it is as fast as we are", {"says": 27.0}), ("not sure", {"prob": 0.4}),
+                      ("far enough away", {"first": 300.0}), ("in town", {"v": FAST - 1.0, "says": 6.0, "first": 60.0}), ("the distance jumps", {"jump": 40.0}),
+                      ("the model knows it already", {"says": 1.0, "share": 1.0})):
+      with self.subTest(name):
+        self.assertEqual(set(self.approach(**how)[1]), {None})
+
+  def test_ends(self):
+    source, _ = self.approach()
+    sm = Messages()
+    for k in range(3):  # the car is gone
+      self.receive(sm, k, model(0.1, 60.0, 20.0))
+      self.assertIsNone(source.update(sm, self.V, 0.0, 0.0))
+    source, _ = self.approach()
+    source.reset()
+    self.assertFalse(source.by_distance.active)
 
 
 class TestSetting(OpenpilotTestCase):

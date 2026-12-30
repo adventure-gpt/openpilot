@@ -197,8 +197,19 @@ and results in which the car ahead brakes depend on it. The simulator assumes th
 
 ## Camera and radar together: Early Slowdown
 
-Settings, Whiskers, Driving, **Early Slowdown for Stopped Cars**. Off by default. **Never tried on a car**, and it does nothing unless the radar reports
-objects.
+Settings, Whiskers, Driving, **Early Slowdown for Stopped Cars**. Off by default. **Never tried on a car.** It has two rules. The first needs no radar.
+
+**By distance** (2026-12-30). Far away the driving model is sure of a standing car, but says that it drives at half our speed. Its distance to that car is better: it shrinks nearly as
+fast as it should. The rule brakes, with at most 3 m/s² and building up over 0.75 s, when all of this is true:
+
+- above 29 mph, the model is more than 50% sure of one and the same car for 0.6 s;
+- by the distance we close in with more than half our speed, and with 7 mph more than by the model's speed;
+- the stop behind it already takes 2 m/s². Until then there is time to wait for the model. It ends below 1 m/s².
+
+On Bryan's drives, 21.7 minutes behind a car above 29 mph, that is so 5 times for 0.1 to 1.3 s. Our car slowed down each time, by 1.1 to 3.1 m/s². That is how rare it is there, not a proof
+for other roads.
+
+**Radar and camera.** The second rule does nothing unless the radar reports objects.
 
 `openpilot/whiskers/early_slowdown.py`, run by plannerd as one of its slowdowns. radard ignores a radar object until the camera is more than 50% sure
 of a car. With the setting on, a standing object starts a slight slowdown from 25%, if the radar has had it in the path for a second, the camera's
