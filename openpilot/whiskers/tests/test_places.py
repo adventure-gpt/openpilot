@@ -27,6 +27,8 @@ NODES = [({"amenity": "fast_food", "name": "McDonald's", "brand": "McDonald's", 
          ({"amenity": "bench", "name": "Bear Bench"}, 44.05, -71.13),
          ({"place": "town", "name": "Eastfield"}, 44.05, -71.13),
          ({"place": "town", "name": "Westfield"}, 44.40, -71.60),
+         ({"aeroway": "aerodrome", "name": "Eastfield Field International Airport"}, 44.20, -71.13),
+         ({"tourism": "hotel", "name": "Field Airport Inn"}, 44.19, -71.13),
          ({"shop": "gift", "name": "Westfield Gifts"}, 44.06, -71.14)]
 
 
@@ -75,6 +77,9 @@ class TestNames(PlacesTestCase):
     for query in ("bear mountain", "bear mountain ski area", "ski"):
       first = places.search(query, HERE)[0]
       assert first.details.startswith("Ski area") and abs(first.latitude - 44.0905) < 1e-5 and abs(first.longitude + 71.195) < 1e-5, (query, first)
+
+  def test_a_name_with_its_kind(self):
+    assert self.names("field airport") == ["Eastfield Field International Airport", "Field Airport Inn"]
 
   def test_nothing_and_not_quite(self):
     assert self.names("zzzz") == self.names("bench") == self.names("") == self.names("!?") == []
