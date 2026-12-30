@@ -67,6 +67,11 @@ class VCruiseHelper:
       self.v_cruise_kph = V_CRUISE_UNSET
       self.v_cruise_cluster_kph = V_CRUISE_UNSET
 
+  def has_speed_control(self, enabled) -> bool:
+    """WhiskersPilot, for limit_press.py: Set or Resume after a brake press has to look like engaging again. Otherwise the speed that Set takes, which after
+    braking is a low one, counts as the driver's own choice for this limit."""
+    return enabled and not self.brake_pause.paused
+
   def _paused_by_brake(self, CS, enabled) -> bool:
     """WhiskersPilot, Keep Steering After Braking: whether this step's buttons are about bringing the speed control back. They set the speed as an engagement
     does, Set the speed now and Resume the one from before, and don't add or take off a step."""

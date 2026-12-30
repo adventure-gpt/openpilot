@@ -110,6 +110,16 @@ class TestSetSpeed(unittest.TestCase):
       helper.update_v_cruise(cs(button=button), True, True)
       self.assertEqual(helper.v_cruise_kph, expected + (1 if button == RESUME else -1), "and the next press is a step again")
 
+  def test_looks_like_engaging_again_to_the_speed_limit(self):
+    helper = VCruiseHelper(with_option())
+    helper.v_cruise_kph = 100
+    seen = []
+    for state in (cs(), cs(brake=True), cs(), cs(button=SET, pressed=True), cs(button=SET), cs()):
+      seen.append((helper.has_speed_control(True), helper.v_cruise_kph))  # card asks before the buttons
+      helper.update_v_cruise(state, True, True)
+    self.assertEqual(seen, [(True, 100), (True, 100), (False, 100), (False, 100), (False, 100), (True, 72)], "the new speed comes with it, not before or after")
+    self.assertFalse(helper.has_speed_control(False))
+
   def test_without_the_option(self):
     helper = VCruiseHelper(sonata())
     helper.v_cruise_kph = 100
