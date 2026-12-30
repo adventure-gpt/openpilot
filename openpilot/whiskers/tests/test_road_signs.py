@@ -22,6 +22,8 @@ YELLOW = (0.02, 0.94, 0.02, 0.02)
 
 class Thing:
   """Something beside the road, at a place on the odometer"""
+  share = 1.0  # of the way to that place, where it is in truth
+
   def __init__(self, kind, place, side=4.0, up=2.2, height=0.75, faces=1.0, lamps=OFF, score=0.8, bar=0.0):
     self.kind, self.place, self.side, self.up, self.height, self.faces, self.lamps, self.score = kind, place, side, up, height, faces, lamps, score
     self.bar = bar
@@ -41,6 +43,17 @@ class Thing:
     return Seen(self.kind, self.score, (u - w / 2, v - h / 2, u + w / 2, v + h / 2), self.lamps, self.bar if h >= rs.BAR_HEIGHT else None)
 
 
+class TailLight(Thing):
+  """On a truck that is `share` of the way to a place on the road ahead, and brakes: it grows like a traffic light that hangs there, 1.05 m high"""
+  def __init__(self, place, share, side, up):
+    super().__init__("signal", place, side=side, up=up, height=1.05 * share, lamps=RED)
+    self.share = share
+
+  def seen(self, eye: Eye, at: float, rng) -> Seen | None:
+    gap = Thing(self.kind, at + self.share * (self.place - at), self.side, self.up, self.height, lamps=self.lamps)
+    return gap.seen(eye, at, rng)
+
+
 class Road:
   """Drives toward it and keeps what was decided, as signsd does: four looks a second"""
   def __init__(self, things=(), mapped=(), speed=13.0, start=0.0, blocked=math.inf, seed=0):
@@ -54,7 +67,7 @@ class Road:
       self.time += dt
       if round(self.time / dt) % 4 == 0:
         self.stops.map([MapStop(place - self.at, kind, sure) for place, kind, sure in self.mapped if -5 < place - self.at < 300], self.at)
-      seen = [s for t in self.things if (s := t.seen(self.stops.eye, self.at, self.rng)) is not None and t.place - self.at < self.blocked]
+      seen = [s for t in self.things if (s := t.seen(self.stops.eye, self.at, self.rng)) is not None and t.share * (t.place - self.at) < self.blocked]
       self.stops.look(seen, self.at, self.time, self.speed, self.blocked)
       self.told.append((self.at, self.stops.update(self.at, self.time)))
     return self
@@ -202,6 +215,7 @@ class TestStopSigns(unittest.TestCase):
       "at a side street, turned away": Thing("stopSign", 200.0, faces=0.45),
       "left of the road": Thing("stopSign", 200.0, side=-7.0),
       "far to the right, another road's": Thing("stopSign", 200.0, side=22.0),
+      "the side street's at a fork, 0000000e at 6:04": Thing("stopSign", 200.0, side=7.2),
       "a billboard": Thing("stopSign", 200.0, height=2.0, up=6.0),
       "a glimpse": Thing("stopSign", 200.0, score=0.3),
     }.items():
@@ -419,6 +433,45 @@ class TestLights(unittest.TestCase):
     for _, stops in road.told:
       self.assertEqual(len({s.id for s in stops}), len(stops))
     self.assertEqual(len({s.id for at, stops in road.told if at > 110 for s in stops if s.kind == "signal" and s.place < 230 and s.action == "stop"}), 1)
+
+  def test_red_hand(self):
+    """A crossing's signal at the side of the road, 0000000e at 1:38 and 5:54: only the map may say that it is ours"""
+    for side in (7.5, 9.0, -7.5):
+      for seed in range(4):
+        with self.subTest(side=side, seed=seed):
+          self.assertNotIn("stop", Road([self.light(RED, side=side)], seed=seed).drive(200).actions())
+    self.assertIn("stop", Road([self.light(RED, side=7.5)], [(200.0, "signal", True)]).drive(200).actions())
+    self.assertIn("stop", Road([self.light(RED, side=4.5)]).drive(200).actions())
+
+  def test_red_hand_that_was_believed(self):
+    """The car was told to stop, for the red light and with it for the red hand beside it. Then the light turns green, and the car goes past it"""
+    ours, hand = self.light(RED, place=200.0), self.light(RED, side=10.0, place=230.0)
+    road = Road([ours, hand], [(200.0, "signal", True)]).drive(140)
+    self.assertEqual(road.told[-1][1][0].action, "stop")
+    self.assertTrue(any(t.believed and t.beside > 6.0 for t in road.stops.tracks))
+    ours.lamps, told = GREEN, len(road.told)
+    road.drive(215)
+    self.assertEqual({s.action for at, stops in road.told[told:] if at > 150 for s in stops}, {"nothing"})
+
+  def test_tail_lights_high_on_a_truck(self):
+    """0000000e at 6:18: they grow while it brakes, as a light does that hangs 100 m away"""
+    for up in (0.7, 1.1):
+      for seed in range(4):
+        with self.subTest(up=up, seed=seed):
+          road = Road([TailLight(220.0, 0.3, side, up) for side in (-1.1, 1.1)], seed=seed)
+          for at in np.arange(100.0, 175.0, 3.0):
+            road.blocked = 0.3 * (220.0 - at) + 1.0
+            road.at = max(road.at, at - 3.0)
+            road.drive(at)
+          self.assertNotIn("stop", road.actions())
+
+  def test_a_light_over_the_car_ahead(self):
+    """Only what shows in that car's body is a part of it"""
+    for mapped in ([], [(200.0, "signal", True)]):
+      road = Road([self.light(RED), self.light(RED, side=4.0)], mapped)
+      look = road.stops.look
+      road.stops.look = lambda seen, at, time, speed, blocked, look=look: look(seen, at, time, speed, 25.0)
+      self.assertEqual(road.drive(185).told[-1][1][0].action, "stop")
 
   def test_brake_lights(self):
     self.assertNotIn("stop", Road([Thing("signal", 220.0, side=0.8, up=0.9, height=0.5, lamps=RED)]).drive(200).actions())

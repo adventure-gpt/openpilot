@@ -62,6 +62,7 @@ SIGN_FACES_MAP = 0.6             # with the map saying that there is one
 OVAL = (1.15, 0.85)              # wider than high by this, and higher than this: a shop's sign. In a bend a real one is drawn out as wide, but isn't as large
 SIGN_SIDE = (-4.8, 6.0)          # m to the right of the car's path. One that faces us this close on the left is on a median: where there is none,
                                  # that is the oncoming lane. Farther left only with another one on the right
+SIGN_SIDE_ALONE = 4.8            # m to the right for one that isn't on the map, until the car was told to stop for it: at a fork the side street's faces us
 SIGN_SIDE_MAP = 11.0             # and to the right with the map: across a turning lane, or beside a wide junction
 SIDE_ERROR = 0.025               # and this much more for each meter ahead, but on the left only where the map has a stop sign as well: from far away
                                  # one across the road would pass for one on a median
@@ -78,6 +79,10 @@ LIGHT_FACES_US = 0.33            # and one turned to another road looks narrower
 GREEN_SURE = 0.9                 # how sure the network is of a green lamp that overrules a red one
 LIGHT_SCORE, LIGHT_SCORE_MAP = 0.55, 0.45  # of the network, usually, before a red one counts
 LIGHT_SIDE = 9.0                 # m to either side of the car's path
+LIGHT_SIDE_ALONE = 5.0           # and for one that isn't on the map: the red hand of a crossing hangs at its side, and looks like a red light to the network
+ALONE_ERROR = 0.01               # this much more for each meter ahead, for both
+ON_CAR = (1.5, 1.3)              # m to either side of our way, and above the road, where the car ahead is: what shows there in most looks is its tail light.
+                                 # The middle of the looks at a real light over it was never lower
 LIGHT_TOGETHER = 14.0            # m, lights this close together are for one junction
 OTHER_LANE = 3.0                 # m to the side: a red light may be for a turning lane, if a green one is nearer to our path and not more than
 SAME_JUNCTION = 60.0             # this much farther on. From afar the places of one junction's lights differ by that much
@@ -318,6 +323,7 @@ class Look:
   seen: Seen
   pose: Pose
   path: Path
+  car: float = math.inf           # m to the car ahead
 
 
 class Track:
@@ -337,6 +343,7 @@ class Track:
     self.place = self.real = self.up = 0.0
     self.ahead = self.side = 0.0  # m from the car at the last look
     self.beside = 0.0             # m to the right of the way that the car takes
+    self.on_car: list[bool] = []  # for each look past a car ahead: did it show in that car's body?
     self.proven = 0.0             # how likely its real size is one that a stop sign or traffic light can have
     self.believed = False         # the car was told to stop for it
     self.look(look, eye, first=True)
@@ -358,6 +365,9 @@ class Track:
       self.yellow_since = None
     if self.lamp == "green":
       self.green_at = look.time
+    if self.kind == "signal" and math.isfinite(look.car):
+      side, up = eye.beside(look.seen, max(look.car, 1.0))
+      self.on_car = [*self.on_car[-11:], abs(side - look.path.side(look.car)) < ON_CAR[0] and up < ON_CAR[1]]
     self._locate(eye)
 
   def missed(self) -> None:
@@ -437,6 +447,11 @@ class Track:
     """A DO NOT ENTER sign"""
     bars = [k.seen.bar > BAR for k in self.looks if k.seen.bar is not None][-BAR_LOOKS:]
     return sum(bars) >= 2 and sum(bars) > len(bars) / 2
+
+  @property
+  def tail_light(self) -> bool:
+    """It is part of the car ahead. By its size it seemed to hang 100 m away, high above the road"""
+    return sum(self.on_car) > len(self.on_car) / 2
 
   @property
   def turned_yellow(self) -> float:
@@ -545,12 +560,12 @@ class Stops:
           best, best_miss = one, miss
       if best is not None:
         left.remove(best)
-        track.look(Look(at, time, best, pose, path), self.eye)
+        track.look(Look(at, time, best, pose, path, blocked), self.eye)
       elif track.place - at < blocked + 5.0:
         track.missed()
     for one in left:
       if one.score >= SURE and not one.cut:
-        self.tracks.append(Track(Look(at, time, one, pose, path), self.eye))
+        self.tracks.append(Track(Look(at, time, one, pose, path, blocked), self.eye))
     self.tracks = [t for t in self.tracks if self._keep(t, at, time, pose)]
     self._clear_views(at, speed, blocked)
 
@@ -643,6 +658,8 @@ class Stops:
       return "wrong height"
     if track.believed and ahead < BELIEVED_NEAR:
       return ""
+    if not on_map and not track.believed and track.beside > SIGN_SIDE_ALONE + ALONE_ERROR * ahead:
+      return "beside another road"
     more = BELIEVED_SIDE if track.believed else 0.0
     if not SIGN_SIDE[0] - (SIDE_ERROR * ahead if on_map else 0.0) - more <= track.beside <= \
            (SIGN_SIDE_MAP if on_map else SIGN_SIDE[1]) + SIDE_ERROR * ahead + more:
@@ -696,7 +713,7 @@ class Stops:
 
   def _lights(self, at: float, time: float) -> list[Stop]:
     """One entry for each junction with lights that the camera sees or the map has"""
-    lights = [t for t in self.tracks if t.kind == "signal" and t.confirmed and
+    lights = [t for t in self.tracks if t.kind == "signal" and t.confirmed and not t.tail_light and
               t.up >= LIGHT_UP - UP_GRADE * max(t.place - t.last.at, 0.0) and
               (t.believed or abs(t.beside) < LIGHT_SIDE + 0.06 * max(t.place - at, 0.0))]  # behind a bend they seem to hang beside the road
     groups: list[list[Track]] = []
@@ -782,7 +799,9 @@ class Stops:
   @staticmethod
   def _clear_lights(stop: Stop, lit: list[Track]) -> list[Track]:
     """Those that certainly are traffic lights"""
-    return [t for t in lit if t.strong and t.proven >= (PROVEN_MAP if stop.on_map or t.believed else PROVEN_LIGHT) and
+    # a crossing's red hand can have been believed beside our own red light, which has turned green since: so that alone doesn't help it
+    ours = [t for t in lit if stop.on_map or abs(t.beside) < LIGHT_SIDE_ALONE + ALONE_ERROR * max(t.place - t.last.at, 0.0) + BELIEVED_SIDE * t.believed]
+    return [t for t in ours if t.strong and t.proven >= (PROVEN_MAP if stop.on_map or t.believed else PROVEN_LIGHT) and
             t.score >= (LIGHT_SCORE_MAP if stop.on_map or t.believed else LIGHT_SCORE) and LIGHT_SHAPE[0] <= t.faces <= LIGHT_SHAPE[1]]
 
   @staticmethod

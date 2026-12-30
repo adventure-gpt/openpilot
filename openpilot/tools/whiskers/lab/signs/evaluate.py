@@ -5,6 +5,7 @@
   python -m openpilot.tools.whiskers.lab.signs.watch road_signs.onnx looks/ /path/to/<drive>/files/*/fcamera.hevc
   python -m openpilot.tools.whiskers.lab.signs.evaluate draft condensed/ looks/ truth.json      # what there probably was, for you to correct
   python -m openpilot.tools.whiskers.lab.signs.evaluate judge condensed/ looks/ --truth truth.json
+  python -m openpilot.tools.whiskers.lab.signs.evaluate passes condensed/ looks/                # what it brakes for by chance: after every change
   python -m openpilot.tools.whiskers.lab.signs.evaluate lines condensed/ out/ /path/to/<drive>/files/*/fcamera.hevc   # painted lines, to look at
   python -m openpilot.tools.whiskers.lab.signs.evaluate places condensed/ looks/ places.csv        # what the camera says about the map
   python -m openpilot.tools.whiskers.lab.signs.evaluate pictures $WHISKERS_LAB/signs looks/ --only comma10k    # the network alone, on single pictures
@@ -20,6 +21,10 @@ stood, so without your look the judgment would only agree with itself.
 
 The drives are replayed as they were driven: the car doesn't slow down when the planner would have. So this says when it would have begun to brake, how
 hard that is, and for what, but not how the drive goes on. test_seen_stops.py drives in a closed loop, with made-up signs.
+
+One pass proves little: in the car the looks fall on other pictures than here. On 2026-12-30 one pass over 186 minutes had looked clean, and eight with a
+tenth of the looks left out braked for three wrong things. So "passes" does that, and lets the camera part pause at shifted times. It needs no truth: it lists
+what was braked for although the driver didn't slow down. Look at those seconds in the video.
 """
 from __future__ import annotations
 
@@ -29,6 +34,7 @@ import json
 import math
 import os
 import pickle
+import random
 from collections import Counter
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
@@ -173,11 +179,31 @@ class Settings:
   drop_map: tuple[str, ...] = ()  # kinds that the map doesn't have
   low: float = 0.25
   every: int = 1           # of the pictures that the network looked at: 2 is what signsd does when the driving model needs the time
+  miss: float = 0.0        # share of the looks that are left out by chance, and...
+  seed: int = 0            # ...which ones
+  pause_at: float | None = None  # s from the first look until signsd pauses for the first time, then again after each LOOKING s
+
+
+LOOKING = 30.0  # s between two pauses, with Settings.pause_at
+
+
+class Pauses:
+  """When signsd wouldn't look, as its Pace does it: later while the car stops for something that the camera sees"""
+  def __init__(self, first: float | None):
+    self.first, self.next, self.until = first, math.inf, -math.inf
+
+  def now(self, when: float, stopping: bool) -> bool:
+    if self.first is not None and self.next == math.inf:
+      self.next = when + self.first
+    if when >= self.next + signsd.PUT_OFF * stopping:
+      self.until = when + signsd.PAUSE
+      self.next = self.until + LOOKING
+    return when < self.until
 
 
 def replay(drive: Drive, settings: Settings) -> Iterator[Moment]:
   """Camera and map through signsd's code and the planner's source"""
-  signs = signsd.RoadSigns()
+  signs, chance, pauses = signsd.RoadSigns(), random.Random(settings.seed), Pauses(settings.pause_at)
   with mock.patch.object(seen_stops.features, "value", lambda params, param: settings.level):
     source = seen_stops.SeenStops(None, DT_MDL, params=object())  # type: ignore[arg-type]
   sm = Box(updated=dict.fromkeys(signsd.SERVICES, False), valid=dict.fromkeys(signsd.SERVICES, True), data={})
@@ -209,6 +235,10 @@ def replay(drive: Drive, settings: Settings) -> Iterator[Moment]:
     signs.drive(to_signs, now)
     looked_at = number - (PARTS - 1)  # the last piece of the network is done that many pictures later
     look = drive.seen.get(looked_at) if settings.use_camera and looked_at // signsd.EVERY % settings.every == 0 else None
+    if look is not None and settings.miss > 0.0 and chance.random() < settings.miss:
+      look = None
+    if look is not None and pauses.now(now, any(s.camera and s.action == "stop" and s.place > signs.odometer for s in stops)):
+      look = None
     if look is not None:
       seen = [s for s in look[1] if s.score > settings.low]
       signs.look(to_signs, seen, min(look[0], now))
@@ -351,6 +381,80 @@ def judge(drive: Drive, truth: list[dict], settings: Settings) -> tuple[list[Fou
                         stop.place < t.place < now.at + EARLY), None)
           wrong.append(False_(now.second, stop.kind if stop else "?", stop.why if stop else "?", now.want, 0.0, {now.stop}, early))
   return things, wrong, {"seconds": seconds, "meters": meters}
+
+
+# *** by chance ***
+
+SAME = 6.0       # s, two brakings for the same kind of thing this close together are for one place
+DROVE_ON = 0.6   # of its speed: a driver who never went slower in the next AFTER seconds didn't stop for anything
+AFTER = 14.0     # s
+
+
+@dataclass
+class Braking:
+  second: float
+  until: float
+  kind: str
+  speed: float          # m/s
+  hardest: float        # m/s^2
+  on_map: bool
+  why: str
+  slowest: float = 0.0  # m/s that the driver then had, up to AFTER seconds later
+
+
+def brakings(drive: Drive, settings: Settings) -> list[Braking]:
+  out: list[Braking] = []
+  seconds, speeds = [], []
+  for now in replay(drive, settings):
+    seconds.append(now.second)
+    speeds.append(now.speed)
+    if int(now.second // 60) not in drive.watched or now.stop is None or now.want is None or now.want > -0.3:
+      continue
+    stop = next((s for s in now.stops if s.id == now.stop), None)
+    if not out or now.second - out[-1].until > 2.0 or (stop is not None and stop.kind != out[-1].kind):
+      out.append(Braking(now.second, now.second, stop.kind if stop else "?", now.speed, now.want, False, stop.why if stop else "it is gone"))
+    out[-1].until, out[-1].hardest = now.second, min(out[-1].hardest, now.want)
+    out[-1].on_map = out[-1].on_map or (stop is not None and stop.on_map)
+  for one in out:
+    first, last = np.searchsorted(seconds, (one.second, one.second + AFTER))
+    one.slowest = min(speeds[first:last], default=0.0)
+  return out
+
+
+def chances(count: int, level: int) -> dict[str, Settings]:
+  """As recorded, then with a tenth of the looks left out, then with pauses that begin at shifted times"""
+  missing = {f"missing looks {n + 1}": Settings(level=level, miss=0.1, seed=n + 1) for n in range(count)}
+  return {"as recorded": Settings(level=level), **missing,
+          **{f"pauses {n + 1}": Settings(level=level, pause_at=(LOOKING + signsd.PAUSE) * n / count) for n in range(count)}}
+
+
+def passes(files: list[Path], looks: Path, count: int, level: int, workers: int) -> int:
+  """The number of places that it braked for although the driver drove on, in any pass"""
+  ways = chances(count, level)
+  with ProcessPoolExecutor(workers) as pool:
+    jobs = {(f.stem, title): pool.submit(brakings_one, f, looks, way) for f in files for title, way in ways.items()}
+    done = {key: job.result() for key, job in jobs.items()}
+  places_: list[tuple[str, list[tuple[str, Braking]]]] = []
+  for (name, title), found in done.items():
+    for one in found:
+      same = next((p for n, p in places_ if n == name and p[0][1].kind == one.kind and abs(p[0][1].second - one.second) < SAME), None)
+      if same is None:
+        places_.append((name, [(title, one)]))
+      else:
+        same.append((title, one))
+  drove_on = [(name, p) for name, p in places_ if max(b.slowest / max(b.speed, 1.0) for _, b in p) > DROVE_ON]
+  always = sum(len({title for title, _ in p}) == len(ways) for _, p in places_)
+  print(f"{len(files)} drives, {len(ways)} passes: braked for {len(places_)} places, for {always} of them in every pass.")
+  print(f"The driver did not slow down much at {len(drove_on)}. Slow ones are mostly stops that were rolled through; look at each in the video:")
+  for name, p in sorted(drove_on, key=lambda x: -max(b.speed for _, b in x[1])):
+    worst = min((b for _, b in p), key=lambda b: b.hardest)
+    print(f"  {name[:8]} {int(worst.second // 60)}:{worst.second % 60:04.1f} {worst.kind:8} in {len({t for t, _ in p}):2} of {len(ways)}, " +
+          f"{worst.speed * 2.237:2.0f} mph, up to {-worst.hardest:.1f} m/s^2, {'on the map' if any(b.on_map for _, b in p) else 'CAMERA ALONE'}: {worst.why}")
+  return len(drove_on)
+
+
+def brakings_one(file: Path, looks: Path, settings: Settings) -> list[Braking]:
+  return brakings(Drive(file, looks), settings)
 
 
 # *** painted lines ***
@@ -499,6 +603,13 @@ def main() -> int:
   a.add_argument("--only", nargs="*", default=[], help="drives, by the start of their name")
   a.add_argument("--json", type=Path)
   a.add_argument("--workers", type=int, default=min(6, os.cpu_count() or 1))
+  a = sub.add_parser("passes")
+  a.add_argument("condensed", type=Path)
+  a.add_argument("looks", type=Path)
+  a.add_argument("--only", nargs="*", default=[], help="drives, by the start of their name")
+  a.add_argument("--count", type=int, default=8, help="of passes with missing looks, and of passes with pauses")
+  a.add_argument("--level", type=int, default=2, choices=(1, 2), help="1: only for what the map has")
+  a.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 1))
   a = sub.add_parser("draft")
   a.add_argument("condensed", type=Path)
   a.add_argument("looks", type=Path)
@@ -533,6 +644,10 @@ def main() -> int:
         rows = places(Drive(file, args.looks))
         writer.writerows((*row[:3], "signal" if row[3] == "signal" else "stop", int(row[4]), row[5]) for row in rows)
         print(f"{file.stem}: {len(rows)} places")
+    return 0
+  if args.what == "passes":
+    files = [f for f in sorted(args.condensed.glob("*.pkl")) if not args.only or f.name.startswith(tuple(args.only))]
+    passes(files, args.looks, args.count, args.level, args.workers)
     return 0
   if args.what == "draft":
     truth = json.loads(args.truth.read_text()) if args.truth.is_file() else {}
