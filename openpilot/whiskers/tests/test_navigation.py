@@ -1,4 +1,5 @@
 """WhiskersPilot navigation backends: routing fallback, tile sources, destination search and the phone page."""
+import itertools
 import json
 import os
 import re
@@ -170,7 +171,7 @@ class TestRouteEngineFallback(OpenpilotTestCase):
   def drive(self, engine, path, speed=10.):
     """Once a second along (east, north) in meters: whether a new route was wanted, the step, and whether it counted as off the route"""
     seen = []
-    for a, b in zip(path[:-1], path[1:], strict=True):
+    for a, b in itertools.pairwise(path):
       length = np.hypot(b[0] - a[0], b[1] - a[1])
       for along in np.arange(0., length, speed):
         x, y = (a[i] + (b[i] - a[i]) * along / length for i in (0, 1))
@@ -185,7 +186,7 @@ class TestRouteEngineFallback(OpenpilotTestCase):
     engine, _ = self.engine()
     route = []
     for line in [*lines, [lines[-1][-1]] * 2]:
-      length = float(sum(np.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(line[:-1], line[1:], strict=True)))
+      length = float(sum(np.hypot(b[0] - a[0], b[1] - a[1]) for a, b in itertools.pairwise(line)))
       route.append(steps()[0] | {'geometry': {'coordinates': [[x / 111195, y / 111195] for x, y in line]}, 'distance': length})
     engine.use_route(route, "mapbox", [])
     return engine
