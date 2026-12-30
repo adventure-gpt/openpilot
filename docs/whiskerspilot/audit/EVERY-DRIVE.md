@@ -26,6 +26,28 @@ runs it uses two processes instead of six.
 Without a build of this tree it needs the message definitions of the version that drove, in `AUDIT_SCHEMA` (or the newest `~/whiskers-lab/audit/src_*`):
 `openpilot/cereal/*.capnp` and `car/car.capnp`.
 
+## The quality review: a must for every drive
+
+A drive without a fault can still be a dull or nervous one. So every report begins with **How it drove** (`quality.py`): what a passenger feels, measured, next to an aim, earlier
+drives and the driver's own hands in the same drive. Then the three things that were farthest from their aim, with the moments, and what would have been better.
+
+| Measured | Aim | Close |
+|---|---|---|
+| Jolt when the car comes to stand, by the 3X's accelerometer | 0.8 m/s² | 1.0 |
+| Seconds from 5 mph to standing | 3.5 | 4.5 |
+| Braked again right after letting go; braking over 2 m/s²; abrupt changes; from gas to brake within 3 s (per 10 min) | 1; 0.5; 0.5; 2 | 2.5; 1.5; 2; 5 |
+| Starts behind a car that the driver had to make | 10 % | 30 % |
+| Seconds until it follows the car ahead; seconds behind it at 10 mph | 1.2; 1.5 | 2; 2.5 |
+| Sudden sideways changes, per 10 min | 0.5 | 2 |
+| Wheel moving, and wandering in the lane, on straight road | 0.25°; 10 cm | 0.45°; 16 cm |
+| Driver stepped in, per 10 miles | 3 | 8 |
+
+The aims are the auditor's choice, a careful chauffeur, and not proven by anybody's taste yet. When the driver says how something felt, move the aim to fit.
+
+**The numbers are half of it. The reviewer writes the other half** in `judgement.md` in the drive's folder and runs the review again: would a passenger have noticed, the best
+and worst moments and what a chauffeur would have done, timing, hesitation, what the driver had to do and why, and at most three changes with an owner and a test. Until
+that is there the report says **NOT WRITTEN YET**, and the drive doesn't count as reviewed.
+
 ## What it looks for
 
 | | Found when |

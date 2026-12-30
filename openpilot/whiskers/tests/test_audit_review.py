@@ -9,7 +9,7 @@ from unittest import mock
 
 import numpy as np
 
-from openpilot.tools.whiskers.audit import faults, hands, review, short, silent
+from openpilot.tools.whiskers.audit import faults, hands, quality, review, short, silent
 from openpilot.tools.whiskers.audit.drive import Drive
 from openpilot.tools.whiskers.audit.full import C_NAMES, R_NAMES
 
@@ -304,6 +304,52 @@ class TestReview(unittest.TestCase):
     there = json.loads(path.read_text(encoding="utf8"))
     self.assertEqual([x["id"] for x in there], ["audit-01", "review-0000000f-271"])
     self.assertEqual((there[1]["kind"], there[1]["severity"]), ("closing_fast", 5))
+
+  def felt(self, stop, brake, clamp=0.0, slope=0.3):
+    """The accelerometer around a stop: braking, a clamp in the last 0.4 s, and the swing back"""
+    t = np.arange(stop - 6, stop + 4, 0.0096)
+    x = np.where(t < stop, -brake - clamp * (t > stop - 0.4), 0.3 * brake * np.exp(-(t - stop) / 0.15) * (t >= stop)) + slope
+    return np.stack([t, x], 1)
+
+  def test_the_jolt_is_measured_on_the_body(self):
+    gentle, clamped = (quality.jump(self.felt(50.0, 0.3, clamp), 49.9)[0] for clamp in (0.0, 0.6))
+    self.assertAlmostEqual(gentle, 0.39, delta=0.1)
+    self.assertGreater(clamped, gentle + 0.5)
+    self.assertIsNone(quality.jump(self.felt(50.0, 0.3), 80.0))  # nothing recorded there
+    gap = self.felt(50.0, 0.3)
+    self.assertIsNone(quality.jump(gap[(gap[:, 0] < 49.5) | (gap[:, 0] > 49.8)], 49.9))
+
+  def test_who_finished_the_stop(self):
+    v = speeds(120, (0, 15), (40, 15), (50, 0), (60, 0), (70, 15), (90, 15), (100, 0), (120, 0))
+    d = self.drive(v, standstill=(v < 0.05).astype(float), brake=between(120, 92, 101))
+    A = np.concatenate([self.felt(100 + 49.9, 0.3), self.felt(100 + 99.9, 1.0)])
+    first, second = quality.stops(d, A)
+    self.assertEqual((first["ours"], first["own"], second["ours"], second["own"]), (True, False, False, True))
+    self.assertLess(first["jump"], second["jump"])
+
+  def test_quality_of_a_calm_and_a_nervous_drive(self):
+    calm = self.drive(np.full(6000, 25.0))
+    faults.find(calm)
+    q = quality.look(calm, np.zeros((0, 2)), [])
+    self.assertEqual(quality.improvements(q), [])
+    self.assertIsNone(q["rows"]["stop_jump"]["value"])
+    self.assertIn("not enough to say", "\n".join(quality.report(q, [])))
+    t = np.arange(6000) * DT
+    nervous = self.drive(25.0 + 2.0 * np.sin(t))
+    faults.find(nervous)
+    keys = {m.key for m in quality.improvements(quality.look(nervous, np.zeros((0, 2)), []))}
+    self.assertIn("hunting", keys)
+
+  def test_a_review_without_a_judgement_says_so(self):
+    d = self.drive(np.full(6000, 25.0))
+    q = quality.look(d, np.zeros((0, 2)), faults.find(d))
+    self.assertIn("NOT WRITTEN YET", "\n".join(quality.report(q, [])))
+    self.assertNotIn("NOT WRITTEN YET", "\n".join(quality.report(q, [], "It felt calm.")))
+
+  def test_what_the_device_marks_isnt_the_driver(self):
+    notes = [(20, "mark", '(kind = recordingIncomplete, detail = "qcamera.ts")'), (40, "mark", '(kind = bookmark, detail = "")')]
+    d = self.drive(np.full(2400, 15.0), notes=notes)
+    self.assertEqual([f["at"] for f in faults.find(d) if f["kind"] == "marked by the driver"], ["0:40.0"])
 
   def test_the_report(self):
     other = speeds(300, (0, 15), (20, 15), (30, 0), (300, 0))

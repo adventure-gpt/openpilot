@@ -146,11 +146,11 @@ def quietly():
 
 def extract(job):
   which, path, dst = job
-  from openpilot.tools.whiskers.audit import full, hands, second_eye
+  from openpilot.tools.whiskers.audit import full, hands, quality, second_eye
 
   if not os.path.exists(dst):
     try:
-      {"full": full, "eye": second_eye, "hands": hands}[which].one(path, dst)
+      {"full": full, "eye": second_eye, "hands": hands, "body": quality}[which].one(path, dst)
     except Exception as e:
       return f"{os.path.basename(dst)}: {type(e).__name__} {str(e)[:100]}"
   return None
@@ -219,7 +219,7 @@ def table(rows, columns):
   return lines
 
 
-def report(name, d, found, score, others, strips, lacked=()):
+def report(name, d, found, score, others, strips, lacked=(), judgement=None):
   yes = lambda key: lambda r: "yes" if r.get(key) else ""  # noqa: E731
   get = lambda key: lambda r: r.get(key)  # noqa: E731
   out = [f"# Drive {name}", ""]
@@ -229,6 +229,10 @@ def report(name, d, found, score, others, strips, lacked=()):
   out += [f"{len(found)} things found. Private: pictures and times of a real drive.", ""]
   if lacked:
     out += ["## What was missing", "", "Read this first: what is missing explains much of the rest.", "", *(f"- **{x}**" for x in lacked), ""]
+  if "quality" in score:
+    from openpilot.tools.whiskers.audit import quality
+
+    out += quality.report(score["quality"], [o["quality"] for o in others.values() if "quality" in o], judgement)
   for by, title in (("felt", "What was most likely felt"), ("danger", "What was most dangerous")):
     out += [f"## {title}", ""]
     for k, (kind, all_, total) in enumerate(g for g in grouped(found, by) if g[2] >= 3):
@@ -331,7 +335,7 @@ def to_dream(name, found, score, path):
 
 
 def review(drive, strips=12, dream=None):
-  from openpilot.tools.whiskers.audit import faults, hands, silent
+  from openpilot.tools.whiskers.audit import faults, hands, quality, silent
   from openpilot.tools.whiskers.audit.cars import second_eye
   from openpilot.tools.whiskers.audit.drive import Drive
 
@@ -341,9 +345,9 @@ def review(drive, strips=12, dream=None):
     return None
   t0, name = time.monotonic(), name_of(next(iter(logs.values())))
   out = f"{HOME}/reviews/{name}"
-  for sub in ("full", "eye", "hands", "pictures"):
+  for sub in ("full", "eye", "hands", "body", "pictures"):
     os.makedirs(f"{out}/{sub}", exist_ok=True)
-  jobs = [(which, path, f"{out}/{which}/{name}--{minute}.npz") for which in ("full", "eye", "hands") for minute, path in logs.items()]
+  jobs = [(which, path, f"{out}/{which}/{name}--{minute}.npz") for which in ("full", "eye", "hands", "body") for minute, path in logs.items()]
   todo = [job for job in jobs if not os.path.exists(job[2])]
   problems = []
   with multiprocessing.Pool(workers(), initializer=quietly) as pool:
@@ -372,6 +376,7 @@ def review(drive, strips=12, dream=None):
     d.hands = hands.find(hands.load(f"{out}/hands"))
   found = faults.find(d)
   score = faults.score(d, found) | {"drive": name, "not_read": len(problems), "lacked": lacked}
+  score["quality"] = quality.look(d, quality.load(f"{out}/body"), found)
   others = {}
   for path in glob.glob(f"{HOME}/reviews/*/score.json"):
     with open(path, encoding="utf8") as f:
@@ -384,7 +389,7 @@ def review(drive, strips=12, dream=None):
     file = f"pictures/{re.sub(':', '_', f['at'])}.jpg"
     if os.path.exists(f"{out}/{file}") or pictures(logs, f["t"], f"{out}/{file}"):
       links[id(f)] = file
-  text = report(name, d, found, score, dict(sorted(others.items())), links, lacked)
+  text = report(name, d, found, score, dict(sorted(others.items())), links, lacked, quality.written(out))
   for file, content in (("report.md", text), ("faults.json", json.dumps(found, indent=1)), ("score.json", json.dumps(score, indent=1))):
     with open(f"{out}/{file}", "w", encoding="utf8") as f:
       f.write(content)

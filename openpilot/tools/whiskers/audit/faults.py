@@ -657,6 +657,8 @@ def messages(d):
       detail = re.search(r'detail = "([^"]*)"', text)
       if what and what[1] == "modeChanged":
         out.append(fault(d, d.at(t), d.at(t), "the driver changed the mode", detail[1] if detail else "", 4, 0))
+      elif what and what[1] == "recordingIncomplete":  # the 3X writes that itself, once a minute: silent.py tells it
+        continue
       elif what:
         out.append(fault(d, d.at(t), d.at(t), "marked by the driver", f"{what[1]} {detail[1] if detail else ''}", 9, 3))
   for name, all_ in seen.items():
