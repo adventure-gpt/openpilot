@@ -96,7 +96,7 @@ python openpilot/tools/whiskers/radar_points.py ask
 ```
 
 Start the car once, as always, and wait until WhiskersPilot is ready. Then `python openpilot/tools/whiskers/radar_points.py answer` says **ON**, **OFF** or
-**UNKNOWN**. Bryan's radar should say OFF: in his drives of 2026-12-28 its private wires carry what they carry on every public Sonata without object reports.
+**UNKNOWN**. Bryan's radar said OFF on 2026-12-29, and that upstream's script knows it.
 
 **The complete way**, needed before the setting may be changed, because it saves the original values. Five minutes. Parked, **ignition on, engine off** (press
 start twice without the brake):
@@ -336,7 +336,8 @@ thing per drive, or nobody can tell what did it.
 - [ ] Keep Up Speed (on): on a clear road it comes back to the set speed gently, and it never speeds up toward a sign, a curve or a car. After a stop sign with 35 mph set it should pull away from 24 mph
   more briskly than on 2026-12-29, without a jolt. Needs the map details file.
 - [ ] Braking for nothing: press the lane-keeping button for a bookmark. The screen says below the speed why it slows down; no reason there means the driving model did.
-- [ ] A stop sign that isn't there: the gas pedal dismisses it for this time. Bookmark it, so that it can be taken out of the map.
+- [ ] A short tap of the gas while it rolls up to a sign: it moves up a little and still stops. A press of more than a second drives on.
+- [ ] A stop sign that isn't there: holding the gas pedal for a second dismisses it for this time. Bookmark it, so that it can be taken out of the map.
 
 **Then, if you want them, in this order.** Each needs the ones before it to have gone well:
 

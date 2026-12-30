@@ -128,6 +128,9 @@ begin() {  # <command> [arguments], called over SSH
 
 parked() { [ "$(get IsOffroad)" != 0 ]; }
 
+# the car is on and WhiskersPilot may be driving it. Without its manager nothing drives, and IsOffroad only says how it was when that ended
+in_use() { ! parked && pgrep -f 'manager\.py' > /dev/null; }
+
 stop_openpilot() {
   say "stopping WhiskersPilot"
   sudo systemctl stop comma
@@ -435,19 +438,28 @@ EOF
 
 watch() {
   say "start $(< "$TRIAL"): waiting until it runs steadily"
-  if healthy && still_online; then
-    restore_access
-    rm -f "$TRIAL"
-    say "$(version_of "$INSTALL") runs"
-    state "ok"
-    return
-  fi
-  if [ ! -d "$PREVIOUS" ]; then
-    rm -f "$TRIAL"
-    die "it doesn't run, and there is no earlier version to go back to"
-  fi
+  local drove=0
+  while true; do
+    # away from home there is no Wi-Fi to come back
+    if healthy && { [ "$drove" = 1 ] || still_online; }; then
+      restore_access
+      rm -f "$TRIAL"
+      say "$(version_of "$INSTALL") runs"
+      state "ok"
+      return
+    fi
+    if [ ! -d "$PREVIOUS" ]; then
+      rm -f "$TRIAL"
+      die "it doesn't run, and there is no earlier version to go back to"
+    fi
+    { screen 25; openpilot_log 5 1; } || true
+    in_use || break  # right before it is stopped: never while the car is on
+    drove=1
+    say "something is wrong, but the car is on: deciding once it is off"
+    state "trial: something is wrong, deciding once the car is off"
+    while in_use; do sleep "${WHISKERS_CAR_POLL:-5}"; done
+  done
   say "it doesn't run, going back to the version before"
-  { screen 25; openpilot_log 5 1; } || true
   stop_openpilot
   restore_params
   swap_back "$FAILED"

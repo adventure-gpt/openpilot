@@ -12,6 +12,12 @@
 Typing on the 3X is only possible while the car is stopped. Once it moves, or a critical alert comes, the keyboard, the search results and the phone's
 code close by themselves, and nothing is set. The destination is forgotten when the car is turned off.
 
+To end the route while driving, hold the cruise control's **cancel button** on the steering wheel for 5 seconds. A short press only cancels cruise, as always, and holding
+it cancels cruise too. The setting is "Hold Cancel to End the Route" in Settings, Whiskers, Navigation, on by default. Tested with simulated button presses only: the
+recorded drives have none of this button yet.
+
+If nobody knows the house number, but the offline map has a road by that name within 25 km, the search offers the road first and says so. It leads to the middle of the road.
+
 ## Where To? Before You Drive
 
 Settings, Whiskers, Navigation; on by default. When the car is on and hasn't been driven yet, the driving screen is shared:

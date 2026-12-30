@@ -80,6 +80,7 @@ class Drive:
 class TestAskAndStop(OpenpilotTestCase):
   def test_off(self):
     Params().put("WhiskersAttentionCheck", 0, block=True)
+    Params().put_bool("WhiskersUnansweredStop", False, block=True)
     att = Attention(long_cp(), Params())
     assert att.ask_after == 0 and not att.may_stop
     sm, events = SM(), Events()
@@ -87,7 +88,7 @@ class TestAskAndStop(OpenpilotTestCase):
     assert att.update(sm, car_state(), True, State.enabled, events, "") is None and att.state == "fine"
 
   def test_each_choice(self):
-    for minutes in (30, 60, 120):
+    for minutes in (10, 30, 60):
       drive = Drive(minutes)
       assert drive.att.ask_after == minutes * 60
       drive.att.idle = minutes * 60 - 1.0

@@ -33,6 +33,7 @@ from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.whiskers import comma_servers, road_memory, theme
 from openpilot.whiskers.car_state import has_blind_spot_sensors
+from openpilot.whiskers.factory_aeb import switched_off, understood
 from openpilot.whiskers.features import Place
 from openpilot.whiskers.hard_brake import can_brake_harder
 from openpilot.whiskers.lane_change import turn_signals_supported
@@ -239,8 +240,10 @@ class DrivingLayout(Widget):
                                        self._params.get_bool("WhiskersStrongBraking"),
                                        callback=lambda state: self._params.put_bool("WhiskersStrongBraking", state, block=True),
                                        enabled=ui_state.is_offroad)
+    self._factory_aeb = text_item(lambda: tr("The Car's Own Emergency Braking"), self._factory_aeb_state, self._factory_aeb_description)
     self._features = FeatureItems(Place.DRIVING, self._params)
     self._scroller = Scroller([
+      self._factory_aeb,
       self._model,
       text_item(lambda: tr("Route Model"), self._model_status, lambda: tr("Whether the route-following model is ready, as of the last drive.")),
       *self._lane_changes.values(),
@@ -303,6 +306,18 @@ class DrivingLayout(Widget):
         self._set_model(modes[names.index(dialog.selection)])
     dialog._callback = chosen
     gui_app.push_widget(dialog)
+
+  @staticmethod
+  def _factory_aeb_state() -> str:
+    if ui_state.CP is None or not understood(ui_state.CP):
+      return tr("Not known")
+    return tr("OFF, also when you drive") if switched_off(ui_state.CP) else tr("Not turned off")
+
+  @staticmethod
+  def _factory_aeb_description() -> str:
+    return tr("While WhiskersPilot controls the gas and brake, this device turns off the car's radar, and with it the car's own emergency braking and " +
+              "collision warning. They stay off until the car is switched off, also for somebody who drives by hand. To keep them, turn off " +
+              "WhiskersPilot's gas and brake in Developer.") + " " + tr(RESTART)
 
   @staticmethod
   def _strong_braking_description() -> str:

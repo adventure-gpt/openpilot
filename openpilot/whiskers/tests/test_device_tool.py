@@ -30,6 +30,7 @@ STAND_INS = {
   # one line for each health check, the other scripts do nothing
   "python": 'grep -q STEADY || exit 0; read -r result < "$WHISKERS_ROOT/health"; sed -i 1d "$WHISKERS_ROOT/health"; exit "$result"',
   "tmux": "echo the screen",
+  "pgrep": '[ -e "$WHISKERS_ROOT/manager" ]',
   "ip": 'cat "$WHISKERS_ROOT/route" 2>/dev/null || true',  # the default route, if there is one
 }
 SECRETS = {"GithubSshKeys": b"ssh-ed25519 AAAAtest", "SshEnabled": b"1", "GithubUsername": b"adventure-gpt", "AdbEnabled": b"1"}
@@ -53,6 +54,7 @@ class Agent(unittest.TestCase):
       (self.root / "bin" / name).chmod(0o755)
     (self.root / "etc/profile").touch()
     (self.root / "calls").touch()
+    (self.root / "manager").touch()
     (self.root / "run/systemd/timesync/synchronized").touch()
     (self.root / "VERSION").write_text("20.8\n")
     self.build_result(0)
@@ -91,7 +93,7 @@ class Agent(unittest.TestCase):
 
   def agent(self, *args):
     env = {**os.environ, "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}", "WHISKERS_ROOT": str(self.root), "WHISKERS_URL": f"file://{self.origin}",
-           "WHISKERS_CLOCK_TIMEOUT": "2", "WHISKERS_NETWORK_TIMEOUT": "1",
+           "WHISKERS_CLOCK_TIMEOUT": "2", "WHISKERS_NETWORK_TIMEOUT": "1", "WHISKERS_CAR_POLL": "0.1",
            "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*"}
     return subprocess.run([str(device.AGENT), *args], env=env, cwd=self.root, capture_output=True, text=True)
 
@@ -293,6 +295,48 @@ class TestTrial(Agent):
     assert self.watch() == 0
     self.job("rollback", "0")
     assert self.runs() == self.first and self.state() == "ok" and self.calls().splitlines()[-1] == "reboot"
+
+  def drive_away(self, *health):
+    """The watch of a new version while the car is on. Returns the thread, once the watch has found something and waits"""
+    (self.root / "calls").write_text("")
+    self.param("IsOffroad").write_bytes(b"0")
+    self.health(*health)
+    watch = threading.Thread(target=self.watch)
+    watch.start()
+    self.addCleanup(watch.join, 10)
+    self.addCleanup(self.param("IsOffroad").write_bytes, b"1")
+    deadline = time.monotonic() + 20
+    while "car is off" not in self.state() and time.monotonic() < deadline:
+      time.sleep(0.05)
+    time.sleep(0.5)
+    assert watch.is_alive() and "car is off" in self.state(), self.log()
+    assert "systemctl" not in self.calls() and self.runs() == self.second, "never while the car is on"
+    assert (self.dev / "trial").exists()
+    return watch
+
+  def test_out_of_wifi_on_the_road(self):
+    (self.root / "route").write_text("default via 192.168.1.1")
+    self.deploy()
+    (self.root / "route").unlink()
+    watch = self.drive_away(0, 0)
+    self.param("IsOffroad").write_bytes(b"1")
+    watch.join(10)
+    assert self.state() == "ok" and self.runs() == self.second and "systemctl" not in self.calls()
+
+  def test_a_process_that_dies_on_the_road(self):
+    self.deploy()
+    watch = self.drive_away(1, 1, 0)
+    self.param("IsOffroad").write_bytes(b"1")
+    watch.join(10)
+    assert "rolled back" in self.state() and self.runs() == self.first
+
+  def test_nothing_drives_without_the_manager(self):
+    self.deploy()
+    self.param("IsOffroad").write_bytes(b"0")
+    (self.root / "manager").unlink()
+    self.health(1, 0)
+    self.watch()
+    assert self.runs() == self.first
 
   def test_no_wifi_before_is_not_missed(self):
     self.deploy()

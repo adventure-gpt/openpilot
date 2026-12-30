@@ -26,6 +26,7 @@ from openpilot.selfdrive.ui.whiskers.onroad import CARD_FRACTION, PANEL_FRACTION
 from openpilot.system.ui.lib.application import MouseEvent, MousePos, gui_app
 from openpilot.system.ui.widgets import DialogResult
 from openpilot.system.ui.widgets.keyboard import ENTER_KEY, Keyboard
+from openpilot.whiskers.tests.test_dm_off import sonata_cp
 
 PARK = destinations.make_place(32.7317, -117.1465, "Balboa Park", "San Diego")
 OFFICE = destinations.make_place(32.7157, -117.1611, "1549 El Prado", "San Diego")
@@ -387,6 +388,29 @@ class TestPage(unittest.TestCase):
     layout._set_mode_for_state()
     self.run_frames(3)
     assert self.whole()
+
+  def test_the_cars_own_emergency_braking(self):
+    """Said until the car is driven, in the place of no alert, and only if it is off."""
+    self.addCleanup(setattr, ui_state, "CP", ui_state.CP)
+    for long_control in (True, False):
+      with self.subTest(long_control), mock.patch.object(view, "_draw_aeb_note", wraps=view._draw_aeb_note) as drawn:
+        ui_state.CP = sonata_cp()
+        ui_state.CP.openpilotLongitudinalControl = long_control
+        self.switch_on()
+        drawn.reset_mock()
+        self.run_frames(2)
+        assert drawn.called == long_control
+        self.critical = True
+        self.run_frames(2)
+        drawn.reset_mock()
+        self.run_frames(2)
+        assert not drawn.called
+        self.critical = False
+        self.pull_away()
+        drawn.reset_mock()
+        self.run_frames(2)
+        assert not drawn.called
+      self.switch_off()
 
   def test_a_failing_card_costs_no_road(self):
     """Not even a restart of the screen: three of those would put every setting back."""

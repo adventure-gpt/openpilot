@@ -92,8 +92,26 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersEarlySlowdown", Place.DRIVING, tr_noop("Early Slowdown for Stopped Cars"), tr_noop(
     "Lifts off gently when the radar sees something standing in your lane and the camera is not sure about it yet. The radar alone never brakes. " +
     "Needs a radar that reports objects, or one of the settings above."), next_drive=True),
+  Feature("WhiskersCameraSlowdown", Place.DRIVING, tr_noop("Slow Down for Cars Far Ahead"), tr_noop(
+    "Starts to brake lightly when the Sonata's own front camera sees a car far ahead slow down and WhiskersPilot's camera doesn't yet. The gap you keep " +
+    "stays as it is. Not tried on the road yet: it can also slow down a little for nothing. It does nothing if the radar reports " +
+    "objects, or with Follow Cars with the Car's Own Radar."), next_drive=True),
   Feature("WhiskersSmoothStops", Place.DRIVING, tr_noop("Smoother Stops"), tr_noop(
     "Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened."), default=True, next_drive=True),
+  Feature("WhiskersStopNormal", Place.DRIVING, tr_noop("Stopping in Normal Mode"), tr_noop(
+    "How the car comes to a stop at signs and behind cars while the driving mode is Normal. Gentle begins earliest, Firm latest. The distance to other " +
+    "cars doesn't change. At a red light with nobody ahead it is the same in all three. On snow or ice choose " +
+    "Gentle. The car does that by itself only while the wipers run near freezing and for half an hour after, or once it has braked with less than it wanted."),
+    default=1, choices=((0, tr_noop("Gentle")), (1, tr_noop("Even")), (2, tr_noop("Firm"))), next_drive=True),
+  Feature("WhiskersStopAggressive", Place.DRIVING, tr_noop("Stopping in Aggressive Mode"), tr_noop(
+    "The same for the Aggressive driving mode. Only Firm still brakes behind cars as quickly as that mode did before."),
+    default=1, choices=((0, tr_noop("Gentle")), (1, tr_noop("Even")), (2, tr_noop("Firm"))), next_drive=True),
+  Feature("WhiskersGoNormal", Place.DRIVING, tr_noop("Pulling Off in Normal Mode"), tr_noop(
+    "How quickly the car pulls off and speeds up on clear road while the driving mode is Normal. Calm is as it was before."),
+    default=1, choices=((0, tr_noop("Calm")), (1, tr_noop("Brisk")), (2, tr_noop("Strong"))), next_drive=True),
+  Feature("WhiskersGoAggressive", Place.DRIVING, tr_noop("Pulling Off in Aggressive Mode"), tr_noop(
+    "The same for the Aggressive driving mode, where Brisk is as it was before."),
+    default=2, choices=((0, tr_noop("Calm")), (1, tr_noop("Brisk")), (2, tr_noop("Strong"))), next_drive=True),
   Feature("WhiskersLearnedSteering", Place.DRIVING, tr_noop("Learned Steering"), tr_noop(
     "Adds a small correction from a steering model learned on other Sonatas, mostly felt at low speed. It stays close to the standard " +
     "steering."), default=True, next_drive=True),
@@ -124,7 +142,7 @@ FEATURES: tuple[Feature, ...] = (
     "If nobody touches the wheel, a pedal or a button for several seconds while \"Are You There?\" or the steering limit warning asks you to take over, " +
     "WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. " +
     "Needs WhiskersPilot to control the gas and brakes."),
-    next_drive=True),
+    default=True, next_drive=True),
   Feature("WhiskersSeenStops", Place.DRIVING, tr_noop("Stop for Signs and Red Lights"), tr_noop(
     "Brakes gently for stop signs on the map and for red lights that the road camera sees, stops completely, and waits until you press the gas. " +
     "With All, also for a sign or light that the map doesn't have. The gas pedal always goes first. It can miss signs and lights and it can " +
@@ -167,9 +185,9 @@ FEATURES: tuple[Feature, ...] = (
     "Reminds you once to leave more room when the wipers have run for a while, and warns once when it is close to freezing outside. It changes nothing " +
     "about the driving."), default=True),
   Feature("WhiskersAttentionCheck", Place.ALERTS, tr_noop("Are You There?"), tr_noop(
-    "Asks after a long time engaged in which you haven't touched the wheel, a pedal or a button, and then asks you to take over. Touch the wheel to " +
-    "answer. No camera is involved."),
-    default=60, choices=((0, tr_noop("Off")), (30, tr_noop("30 min")), (60, tr_noop("1 h")), (120, tr_noop("2 h")))),
+    "Asks when WhiskersPilot has been on for this long and you haven't touched the wheel, a pedal or a button, and then asks you to take over. " +
+    "Touch the wheel to answer. No camera is involved."),
+    default=10, choices=((0, tr_noop("Off")), (10, tr_noop("10 min")), (30, tr_noop("30 min")), (60, tr_noop("1 h")))),
 
   Feature("WhiskersSpeedChime", Place.ALERTS, tr_noop("Chime Over the Speed Limit"), tr_noop(
     "One chime when you have been this much over the speed limit for a few seconds. The limit comes from the map or the car, and either can be wrong."),
@@ -236,6 +254,9 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersRoadConditions", Place.NAVIGATION, tr_noop("Roadwork and Weather"), tr_noop(
     "Shows roadwork and severe weather on the way. Your rough position goes to the National Weather Service, and the roadwork list comes from your " +
     "state's public feed.")),
+  Feature("WhiskersCancelButtonRoute", Place.NAVIGATION, tr_noop("Hold Cancel to End the Route"), tr_noop(
+    "Hold the cruise control's cancel button on the steering wheel for 5 seconds to end navigation. A short press only cancels cruise, as always. " +
+    "Holding it cancels cruise too."), default=True),
   Feature("WhiskersUsualRoutes", Place.NAVIGATION, tr_noop("Prefer Roads You Really Take"), tr_noop(
     "Uses your own recorded way to a place you often drive to, instead of the router's. The routes stay on your devices.")),
   Feature("WhiskersRoadMemory", Place.NAVIGATION, tr_noop("Learn the Roads You Drive"), tr_noop(

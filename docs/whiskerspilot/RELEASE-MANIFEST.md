@@ -1,12 +1,29 @@
 # Release manifest, 2026-12-29
 
-What is in this version, how it was checked and what is open, as of 18:50 UTC. **What is in the car now is `70238cbd3`, not driven yet.** The drives before it: [the first](#the-first-drive-measured), three on `f4595ebf1`, and a short one on `fb8da624c`: 13 minutes, no swing, no alerts of a fault, no stop sign finished without the driver, more than 4 mph under the set speed for 15% of the time on a clear road, mostly for curves and stops.
+What is in this version, how it was checked and what is open, as of 23:58 UTC. **What is in the car now is `b6da0c259`, not driven yet.** The drives before it: [the first](#the-first-drive-measured), three on `f4595ebf1`, and a short one on `fb8da624c`: 13 minutes, no swing, no alerts of a fault, no stop sign finished without the driver, more than 4 mph under the set speed for 15% of the time on a clear road, mostly for curves and stops.
 
 - Green: done, and checked as far as it matters.
 - Yellow: in use, but something can only be seen on the road, on the 3X or on a real iPhone.
 - Red: not in this version, or not solved.
 
-## In the car since 18:43 UTC: `70238cbd3`, not driven yet
+## In the car since 23:53 UTC: `b6da0c259`, not driven yet
+
+`70238cbd3` plus the stops of `whiskerspilot-longfix` (`d4a739a84`), `whiskerspilot-notes`, `whiskerspilot-premortem`, and a fix for the map. The operator's decision: it stays, the needless stops below are fixed next.
+
+| | |
+|---|---|
+| CI | [Green on this commit](https://github.com/adventure-gpt/openpilot/actions/runs/52638496997): build, lint, WhiskersPilot's tests. [Everything](https://github.com/adventure-gpt/openpilot/actions/runs/52637732191) (process replay, opendbc, upstream's tests, screens, three drives in simulation) and [WhiskersSim's suite](https://github.com/adventure-gpt/openpilot/actions/runs/52637736124) green on `ac2df08b4`, which lacks only the fix for the map |
+| Read back from the 3X | Every file of the repository and its submodules equals the commit, no errors in the log, settings kept, updates held |
+| Stop signs that the map doesn't have | With the real driving model on the video of 2026-12-29: before the line at all four signs of one drive, by 1.5 to 3.9 m. `70238cbd3` rolls through one of them, and stands past the line at another if the map has it 8 m too far. The hardest braking there is still 2.4 m/s² at 7 mph |
+| Stop signs that the map has | If the map drops out for up to 4 s, or a car crosses in front, it stands before the line and stays, by calculation |
+| Mapbox chosen as the map | One-way roads were no longer known then, for Keep Right Without Lines and lane changes to the left. Fixed. **Open:** without a signal, no map picture where it hasn't been loaded before |
+| New defaults | Are You There? after 10 minutes, Stop if Nobody Answers on. Holding the cancel button ends the route |
+| Way back | `device.py rollback` brings `70238cbd3` |
+
+**Red: needless stops.** Of the places tried on video, this version stops at two bends without a sign for the car: at one of them `70238cbd3` does too, at the other it rolled through at 5 mph, and this one is below 1 mph for 3 s. That was found
+after it was installed: until then only a part of that drive had been run. **Red: a car ahead that brakes hard** is hit in the simulator, with 4 and 6 m/s² in 8 of 8 runs; the versions before did as well, see below. **Be ready to brake.**
+
+## In the car from 18:43 to 23:53 UTC: `70238cbd3`
 
 Stopping behind cars: brakes earlier and lets up at the end. [All 22 jobs green](https://github.com/adventure-gpt/openpilot/actions/runs/52582403839), and in the [simulator](https://github.com/adventure-gpt/openpilot/actions/runs/52582409021) no verdict changed; behind a standing truck at 45 mph it stops
 5.0 instead of 1.0 m away. With the real model on 52 minutes of video the hardest braking behind four stopping cars went from 1.56 to 1.18 m/s² on average. **It still hits**, as the versions before: a car that
@@ -17,7 +34,7 @@ are as they were, updates held. `device.py rollback` brings `fb8da624c`.
 Those two are on the car's own map since 19:34 UTC. Others that are missing can still be rolled.
 
 **Red: stop signs that the map does have,** found by reading and calculating on 2026-12-29, all in this version. A stop sign that the map only expects can be rolled at about 5 mph if a certain one is farther on; it
-happened on a drive (`0000000c`, 1:10). If the map drops out for 2 to 3 s just before a sign that the driving model doesn't see, the car goes over the line at 4 to 16 mph. A car that crosses in front can
+happened on a drive (`0000000c`, 1:10). If the map drops out for 2 to 3 s just before a sign that the driving model doesn't see, the car goes over the line at 13 to 23 mph, coming at 30. A car that crosses in front can
 cancel the stop, and the car may drive off by itself. **Be ready to brake at every stop sign.** Fixes are being made on `whiskerspilot-longfix`.
 
 **Red: braking for nothing.** The audit counts 13 times in 70 minutes with WhiskersPilot on, over the five drives of 2026-12-29: 1 in 5.4 minutes, the limit is 1 in 30. The first drive's 0 in 7.6 minutes, below, was too little to judge by.

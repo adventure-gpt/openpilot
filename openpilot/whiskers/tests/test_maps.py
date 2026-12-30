@@ -519,6 +519,7 @@ class TestMapboxTiles(OpenpilotTestCase):
       tile_sources.open_tiles(params, osm_only=True)
     (self.folder / "home.pmtiles").write_bytes(make_archive())
     for choice, osm_only, expected in (("auto", True, ["local"]), ("local", False, ["local"]), ("mapbox", False, ["mapbox"]),
+                                       ("mapbox", True, ["local"]),  # the picture is Mapbox's, one-way roads are still known
                                        ("auto", False, ["local", "mapbox"])):
       params.put("NavTilesSource", choice, block=True)
       archive, name = tile_sources.open_tiles(params, osm_only=osm_only)

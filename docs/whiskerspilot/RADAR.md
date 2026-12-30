@@ -15,8 +15,9 @@ that setting is the first thing to do with the car, and until it is known, the "
 Bryan left the decision to Claude. **The radar's reports get switched on, in this order.** Nothing in the radar has been changed yet: it has no power while the car
 is off.
 
-1. The next normal start of the car reads the radar's exact version and its setting. This is armed on the 3X since 2026-12-29 and only reads.
-2. If the version is on upstream's list and the setting has the factory value, the setting is written: parked, ignition on, engine off, over SSH.
+1. **Done, 2026-12-29:** at a normal start of the car the radar named its exact version, which is on upstream's list, and its setting: 000000010000, the factory
+   value. The start went as always, and the radar was silenced after 6.5 s as before.
+2. Next: a WhiskersPilot with the setting of step 3 goes on the 3X. Then the radar's setting is written: parked, ignition on, engine off, over SSH.
 3. **Ignore the Radar's Object Reports** is on from then on. The reports are recorded, and WhiskersPilot drives as before.
 4. A drive in the mode Factory AEB has to say **AEB ON**, no fault, objects reported. If not, the old value goes back.
 5. The recorded reports are compared with the camera. Only then is the setting of step 3 turned off.
@@ -36,8 +37,7 @@ Why:
 - **It helps where it matters,** in simulation: a stopped car 65 m ahead at 45 mph is hit at 10 mph instead of 25, and the table below has 5 hits instead of 7.
 - **There is a way back,** and until step 5 nothing about the driving changes.
 
-What could still stop it: in normal use our radar names its version without the build date that upstream's list has. All Sonatas in upstream's own list of versions
-do the same, so the date probably only shows in the diagnostic session. Step 1 settles it. If the version doesn't match exactly, nothing is written.
+In normal use the radar names its version without the build date that upstream's list has. The date only shows in the diagnostic session, where it matches.
 
 ## Is it on?
 
@@ -301,6 +301,37 @@ In the simulator, `lead_scenarios.py --sources` compares the three sources, and 
 
 **Only on this model.** Hyundai's other models use the same addresses with another layout: decoded this way, a Niro, an Optima, a Nexo and a 2019 Santa Fe
 show nonsense. It is limited to `HYUNDAI_SONATA` (2020 to 2023, not the hybrid, of which there was too little to check).
+
+## Slow Down for Cars Far Ahead: the same camera, but not as the lead
+
+Settings, Whiskers, Driving (`WhiskersCameraSlowdown`, `openpilot/whiskers/camera_slowdown.py`). Off by default. **Never tried on a car**, and not yet run through the whole planner.
+
+**Why.** On 2026-12-29, drive `0000000e`, WhiskersPilot's camera twice took a slowing car 75 to 115 m ahead to be much faster than it was, and the driver braked. The car's own camera had it
+sooner. Following that camera (`WhiskersFactoryCameraLead`) isn't the answer: with the rule for cars ahead of [APPROACH.md](APPROACH.md), it asked for more than 0.6 m/s² 66 times instead of 37 in 106
+minutes, and 32 of them were needless instead of 8. Its speed is 7 to 8 mph wrong for moments, which looks like braking. Keeping hold of the car while the two cameras disagree stops most of
+the switching between them, but not that (33 needless).
+
+**What it does.** The lead stays WhiskersPilot's own. The car's camera only adds light braking, 1.2 m/s² at most, for a car that WhiskersPilot's camera sees too, beyond 50 m, after 1.5 s without
+a jump, and it counts braking only as far as both halves of that time show it.
+
+**Measured** with the code itself on the logs of drives `0000000b` to `0000000f`, 104 minutes. The car's speed is the recorded one, so this shows when it would have asked, not what the car
+would have done. "Needless" means that the car then lost less than a fifth of its speed until 6 s after the request:
+
+| | Requests over 0.6 m/s² | Needless | Needless over 1.2 |
+|---|---|---|---|
+| WhiskersPilot's camera alone | 37 | 8 | 0 |
+| With this setting | 44 | 10 | 0 |
+
+- Drive `0000000e` at 1198 s, 39 mph: over 0.6 m/s² about 1.4 s before the driver's foot.
+- At 1361 s, 51 mph: light braking begins 0.3 s before the foot and passes 0.6 at about the same time as it. That helps little.
+- The two extra needless ones ask for 0.7 and 0.8, behind cars at a steady speed at 33 and 34 mph.
+
+**The values were chosen on these same drives**, so expect less on others. They stay as they are until Bryan's next drive has been measured with them.
+
+**With the other settings.** With only this one on, radard gets none of these cars, so Trust a Car Two Sensors See does nothing, as without it. Early Slowdown for Stopped Cars does get them.
+With Follow Cars with the Car's Own Camera on as well, both work. With a radar that reports objects, or with Follow Cars with the Car's Own Radar on, this one does nothing.
+
+To measure a drive again: `longfix-tools\camreal.py` and `camreal_sum.py` in `whiskers-lab`.
 
 ## What only the car can answer
 

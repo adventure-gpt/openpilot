@@ -16,6 +16,8 @@ from openpilot.selfdrive.navigation.providers import (MapboxDirections, RouteReq
 from openpilot.selfdrive.navigation.route import along_path, cumulative_distance, local_meters
 from openpilot.selfdrive.navigation.tight_turns import CarShape, RouteTurns, angle_limit
 from openpilot.selfdrive.navigation import bypass, usual_routes
+from openpilot.selfdrive.navigation.cancel_button import CancelButton
+from openpilot.selfdrive.navigation.destinations import clear_destination
 from openpilot.whiskers import features
 
 REROUTE_DISTANCE = 25
@@ -372,13 +374,26 @@ class RouteEngine:
     return self.reroute_counter > REROUTE_COUNTER_MIN
 
 
+def cancel_with_button(params, button: CancelButton, messages) -> None:
+  """WhiskersPilot: ends the route when the driver held the cancel button. Nothing that goes wrong with it may reach the route."""
+  try:
+    if button.held((m.logMonoTime * 1e-9, m.carState) for m in messages) and features.on(params, "WhiskersCancelButtonRoute"):
+      if params.get("NavDestination") is not None:
+        cloudlog.warning("navd: the driver ended the route with the cancel button")
+        clear_destination(params)
+  except Exception:
+    cloudlog.exception("navd: the cancel button")
+
+
 def main():
   pm = messaging.PubMaster(['navInstruction', 'navRoute', 'whiskersNavState'])
   sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal'])
 
   rk = Ratekeeper(1.0)
   route_engine = RouteEngine(sm, pm)
+  car_state, button = messaging.sub_sock('carState'), CancelButton()
   while True:
+    cancel_with_button(route_engine.params, button, messaging.drain_sock(car_state))
     route_engine.update()
     rk.keep_time()
 

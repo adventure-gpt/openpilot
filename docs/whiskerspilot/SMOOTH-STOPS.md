@@ -15,7 +15,7 @@ With the setting on, three things change in the request that goes to the car (`o
 - **Below 2 m/s (4.5 mph)** the braking is let off toward 0.4 m/s² as the car comes to a stop.
 - **Braking builds gradually** in those last meters, so letting off isn't followed by a second lurch. Once standing, the brakes build up to what
   holds the car.
-- **Starting off** behind a car, the push builds at 1.5 m/s³ at most. This never brakes less, it only accelerates a little later.
+- **Starting off** behind a car, the push builds at 2.5 m/s³ at most in Normal and 3.5 in Aggressive mode (1.5 before 2026-12-29, and with Pulling Off on Calm). This never brakes less, it only accelerates a little later.
 
 The planner is unchanged and sees what the car does.
 

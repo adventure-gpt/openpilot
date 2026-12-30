@@ -177,6 +177,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // *** the settings in whiskers/features.py, with the same defaults ***
     {"WhiskersMapCurves", {PERSISTENT, BOOL, "0"}},
     {"WhiskersFactoryCameraLead", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersCameraSlowdown", {PERSISTENT, BOOL, "0"}},
     {"WhiskersRadarLead", {PERSISTENT, BOOL, "0"}},
     {"WhiskersIgnoreRadarPoints", {PERSISTENT, BOOL, "0"}},
     {"WhiskersSecondWitness", {PERSISTENT, BOOL, "0"}},
@@ -191,11 +192,15 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersSlowingReason", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLearnStops", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSmoothStops", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersStopNormal", {PERSISTENT, INT, "1"}},  // 0 gentle, 1 even, 2 firm: whiskers/driving_mode.py
+    {"WhiskersStopAggressive", {PERSISTENT, INT, "1"}},
+    {"WhiskersGoNormal", {PERSISTENT, INT, "1"}},  // 0 calm, 1 brisk, 2 strong
+    {"WhiskersGoAggressive", {PERSISTENT, INT, "2"}},
     {"WhiskersLearnedSteering", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLaneGuard", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLaneGuardRoom", {PERSISTENT, BOOL, "0"}},
     {"WhiskersKeepRight", {PERSISTENT, BOOL, "1"}},
-    {"WhiskersUnansweredStop", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersUnansweredStop", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSeenStops", {PERSISTENT, INT, "0"}},  // 0 off, 1 what the map has too, 2 also what only the camera sees
     {"WhiskersDashDistance", {PERSISTENT, BOOL, "0"}},
     {"WhiskersLongFollow", {PERSISTENT, BOOL, "1"}},
@@ -208,7 +213,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersSignCamera", {PERSISTENT, BOOL, "0"}},
     {"WhiskersLeadDeparture", {PERSISTENT, BOOL, "1"}},
     {"WhiskersRainIce", {PERSISTENT, BOOL, "1"}},
-    {"WhiskersAttentionCheck", {PERSISTENT, INT, "60"}},
+    {"WhiskersAttentionCheck", {PERSISTENT, INT, "10"}},
     {"WhiskersSpeedChime", {PERSISTENT, INT, "5"}},  // mph over the limit
     {"WhiskersChimeStyle", {PERSISTENT, STRING, "current"}},  // current | soft | off
     {"WhiskersChimeVolume", {PERSISTENT, STRING, "normal"}},  // normal | quiet | off_only
@@ -230,6 +235,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersTailnetPage", {PERSISTENT, BOOL, "0"}},
     {"WhiskersRoadConditions", {PERSISTENT, BOOL, "0"}},
     {"WhiskersUsualRoutes", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersCancelButtonRoute", {PERSISTENT, BOOL, "1"}},
     {"WhiskersRoadMemory", {PERSISTENT, BOOL, "0"}},
     {"WhiskersLearnedCurves", {PERSISTENT, BOOL, "0"}},
     {"WhiskersLearnedStops", {PERSISTENT, BOOL, "0"}},
