@@ -31,6 +31,7 @@ BOOT_HEALTHY = 90  # seconds of manager without a dead process
 DRIVE_HEALTHY = 120  # seconds of a drive without one
 ALERT = "Offroad_WhiskersSafeStart"
 ASIDE, COUNT, SWITCH = "WhiskersSettingsAside", "WhiskersFailedStarts", "WhiskersSafeStart"
+STAYS = "WhiskersIgnoreRadarPoints"  # what the radar was told stays in the radar: with this off, WhiskersPilot would brake on its reports
 ALSO = ("WhiskersDrivingModel", "WhiskersAutoLaneChange", "WhiskersRouteLaneChange", "WhiskersTurnSignals")
 ALERT_TEXT = ("WhiskersPilot failed to start {} times in a row, so it is using the standard settings for the extra features. Your settings are kept: " +
               "you can put them back with the button below.")
@@ -90,7 +91,7 @@ def write_counts(params: Params, counts: dict[str, int]) -> None:
 def resettable() -> list[str]:
   try:
     from openpilot.whiskers.features import FEATURES
-    return [feature.param for feature in FEATURES if feature.param != SWITCH] + list(ALSO)
+    return [feature.param for feature in FEATURES if feature.param not in (SWITCH, STAYS)] + list(ALSO)
   except Exception as e:  # the list of features is what is broken
     log(f"no list of features: {e}")
     return list(ALSO)

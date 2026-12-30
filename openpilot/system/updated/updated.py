@@ -17,7 +17,6 @@ from openpilot.common.params import Params
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.common.markdown import parse_markdown
 from openpilot.common.swaglog import cloudlog
-from openpilot.whiskers import radar_reports
 from openpilot.whiskers.policy import TESTED_AGNOS, os_download_allowed, own_branch
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.common.hardware import AGNOS, HARDWARE
@@ -237,11 +236,13 @@ def new_os_version(path: str) -> str | None:
 
 
 def would_follow_the_radar(params: Params, path: str) -> bool:
-  """WhiskersPilot: this car's radar reports objects, and the fetched version is from before the setting that ignores them."""
-  if not radar_reports.on(params):
+  """WhiskersPilot: this car's radar reports objects, which are ignored, and the fetched version is from before that setting. It would brake on them.
+  device_agent.sh has the same rule for the operator's tool."""
+  setting = "WhiskersIgnoreRadarPoints"
+  if not params.get_bool(setting):
     return False
   try:
-    return radar_reports.IGNORE not in run(["git", "show", f"FETCH_HEAD:{radar_reports.KNOWS_IT}"], path)
+    return setting not in run(["git", "show", "FETCH_HEAD:openpilot/common/params_keys.h"], path)
   except subprocess.CalledProcessError:  # it doesn't even have that file
     return True
 

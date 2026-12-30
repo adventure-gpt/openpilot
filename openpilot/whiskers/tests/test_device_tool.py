@@ -417,6 +417,24 @@ class TestRadarReports(Agent):
     self.deploy(fresh=1, reset=1, keep_settings=0)
     assert self.param("WhiskersIgnoreRadarPoints").read_text() == "1" and not self.param("MapboxToken").exists()
 
+  def test_the_way_back_for_the_radar_survives_a_reset(self):
+    for name in ("radar_settings.json", "radar_settings-2.json"):
+      (self.data / name).write_text("what the radar had")
+    self.deploy(fresh=1, reset=1, keep_settings=0)
+    assert (self.data / "radar_settings.json").read_text() == "what the radar had" and (self.data / "radar_settings-2.json").exists()
+
+  def test_the_settings_from_before_the_radar_was_changed(self):
+    self.param("WhiskersIgnoreRadarPoints").write_text("0")
+    self.with_setting("second")
+    self.deploy()
+    third = self.with_setting("third")
+    self.deploy()
+    self.param("WhiskersIgnoreRadarPoints").write_text("1")
+    self.param("MapboxToken").write_text("new")
+    self.job("rollback", "1")
+    assert self.runs() != third and self.param("MapboxToken").read_text() == "pk.test"
+    assert self.param("WhiskersIgnoreRadarPoints").read_text() == "1"
+
 
 class TestReset(Agent):
   def test_reset(self):
