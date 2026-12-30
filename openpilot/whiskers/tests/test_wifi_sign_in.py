@@ -12,6 +12,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest import TestCase, mock, skipUnless
 
 from openpilot.system import networkd
@@ -163,16 +164,17 @@ class TestDecision(TestCase):
     with mock.patch.object(networkd, "check_internet", lambda *_: go.wait(5) and ""):
       for _ in range(50):
         self.internet.step("wlan0", [HERE])
-      assert self.internet.thread.is_alive() and self.internet.state == ""
+      thread = self.internet.thread
+      assert thread is not None and thread.is_alive() and self.internet.state == ""
       go.set()
-      self.internet.thread.join()
+      thread.join()
 
   def test_told(self):
     """What selfdrived and the screen get"""
     with tempfile.TemporaryDirectory() as folder, mock.patch.object(networkd, "WIFI_INTERNET", Path(folder) / "wifi_internet"):
       daemon = object.__new__(Networkd)
       daemon.told_internet = ""
-      dhcp = SimpleNamespace(bound="10.0.0.2", router=HERE, default_metric="600", internet=SimpleNamespace(state=SIGN_IN))
+      dhcp: Any = SimpleNamespace(bound="10.0.0.2", router=HERE, default_metric="600", internet=SimpleNamespace(state=SIGN_IN))
       daemon.leases = {"wlan0": dhcp}
       daemon.tell_internet()
       assert networkd.WIFI_INTERNET.read_text() == "sign-in" == daemon.wifi_internet()
@@ -190,7 +192,7 @@ class TestMessage(TestCase):
     file, on, text, shown = Path(folder) / "wifi_internet", 0, "", ""
     file.write_text(state)
     with mock.patch.object(wifi_sign_in, "WIFI_INTERNET", file):
-      source.read_settings(None)
+      source.read_settings(mock.Mock())
       for _ in range(round(seconds * 100)):
         alert = source.update(None, None, False, shown, False)
         shown = alert.alert_type if alert is not None else ""
@@ -212,7 +214,7 @@ class TestMessage(TestCase):
     from openpilot.whiskers import wifi_sign_in
     with mock.patch.object(wifi_sign_in, "WIFI_INTERNET", Path("/nowhere/wifi_internet")):
       source = wifi_sign_in.WifiSignIn()
-      source.read_settings(None)
+      source.read_settings(mock.Mock())
       assert source.update(None, None, False, "", False) is None
 
 
@@ -274,16 +276,16 @@ def scenario():
   print("SUPPORTED", flush=True)
 
   names: list[list[str]] = []
-  networkd.set_dns = lambda iface, servers: names.append(servers)
-  networkd.CHECK_TIMEOUT, networkd.CHECK_PERIOD, networkd.CHECK_AGAIN, networkd.CONFIRM = 0.4, 0.3, 0.2, 0.05
-  networkd.WIFI_CHECK = Path("/nowhere")
+  for name, value in (("set_dns", lambda iface, servers: names.append(servers)), ("CHECK_TIMEOUT", 0.4), ("CHECK_PERIOD", 0.3), ("CHECK_AGAIN", 0.2),
+                      ("CONFIRM", 0.05), ("WIFI_CHECK", Path("/nowhere"))):
+    setattr(networkd, name, value)
 
   def cellular(on: bool):
     ip("route", *(("add", "default", "via", CELLULAR) if on else ("del", "default")), "dev", "ppp0", "metric", "1000")
 
   with mock.patch.object(Path, "read_text", return_value="02:00:00:00:00:02"):  # /sys is still the computer's
     dhcp = Dhcp("wlan0", "")
-  dhcp.ask = lambda *_, **__: setattr(dhcp, "next_send", float("inf"))  # the address comes from here, not from a router
+  setattr(dhcp, "ask", lambda *_, **__: setattr(dhcp, "next_send", float("inf")))  # noqa: B010  # the address comes from here, not from a router
   dhcp.next_send, dhcp.expires = float("inf"), float("inf")
   lease = {1: b"\xff\xff\xff\0", 3: socket.inet_aton(HERE), 6: socket.inet_aton(HERE)}
 

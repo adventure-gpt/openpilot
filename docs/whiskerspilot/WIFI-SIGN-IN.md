@@ -27,4 +27,4 @@ It can't sign in. A network that knows these two addresses and lets only them th
 
 `whiskers/tests/test_wifi_sign_in.py`, most of all `TestRoutes`: Linux's own routes in a network of its own, with a restaurant's Wi-Fi on one side and
 cellular on the other, and a plain connection that shows which way everything goes. It needs Linux and the right to make such a network, and is skipped
-elsewhere. Not checked yet: a real sign-in page, and the 3X.
+elsewhere, also on GitHub: run it in WSL as root. Not checked yet: a real sign-in page, and the 3X.
