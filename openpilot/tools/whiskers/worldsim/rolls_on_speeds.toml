@@ -1,0 +1,96 @@
+# Traffic that brakes hard within 5 s and rolls on, from 45, 55 and 75 mph. Meant for camera only (no --radar) and --radar.
+[defaults]
+seconds = 24
+lanes = "3+0"
+lane_width = 3.6
+shoulder = 3.0
+
+[[scenario]]
+name = "from 45, 28m, 5mph"
+speed = "45mph"
+add = ["car ahead=28 speed=45mph@0,45mph@3,5mph@8,5mph@24"]
+
+[[scenario]]
+name = "from 45, 28m, 10mph"
+speed = "45mph"
+add = ["car ahead=28 speed=45mph@0,45mph@3,10mph@8,10mph@24"]
+
+[[scenario]]
+name = "from 45, 28m, 20mph"
+speed = "45mph"
+add = ["car ahead=28 speed=45mph@0,45mph@3,20mph@8,20mph@24"]
+
+[[scenario]]
+name = "from 45, 45m, 5mph"
+speed = "45mph"
+add = ["car ahead=45 speed=45mph@0,45mph@3,5mph@8,5mph@24"]
+
+[[scenario]]
+name = "from 45, 45m, 10mph"
+speed = "45mph"
+add = ["car ahead=45 speed=45mph@0,45mph@3,10mph@8,10mph@24"]
+
+[[scenario]]
+name = "from 45, 45m, 20mph"
+speed = "45mph"
+add = ["car ahead=45 speed=45mph@0,45mph@3,20mph@8,20mph@24"]
+
+[[scenario]]
+name = "from 55, 35m, 5mph"
+speed = "55mph"
+add = ["car ahead=35 speed=55mph@0,55mph@3,5mph@8,5mph@24"]
+
+[[scenario]]
+name = "from 55, 35m, 10mph"
+speed = "55mph"
+add = ["car ahead=35 speed=55mph@0,55mph@3,10mph@8,10mph@24"]
+
+[[scenario]]
+name = "from 55, 35m, 20mph"
+speed = "55mph"
+add = ["car ahead=35 speed=55mph@0,55mph@3,20mph@8,20mph@24"]
+
+[[scenario]]
+name = "from 55, 55m, 5mph"
+speed = "55mph"
+add = ["car ahead=55 speed=55mph@0,55mph@3,5mph@8,5mph@24"]
+
+[[scenario]]
+name = "from 55, 55m, 10mph"
+speed = "55mph"
+add = ["car ahead=55 speed=55mph@0,55mph@3,10mph@8,10mph@24"]
+
+[[scenario]]
+name = "from 55, 55m, 20mph"
+speed = "55mph"
+add = ["car ahead=55 speed=55mph@0,55mph@3,20mph@8,20mph@24"]
+
+[[scenario]]
+name = "from 75, 45m, 5mph"
+speed = "75mph"
+add = ["car ahead=45 speed=75mph@0,75mph@3,5mph@8,5mph@24"]
+
+[[scenario]]
+name = "from 75, 45m, 10mph"
+speed = "75mph"
+add = ["car ahead=45 speed=75mph@0,75mph@3,10mph@8,10mph@24"]
+
+[[scenario]]
+name = "from 75, 45m, 20mph"
+speed = "75mph"
+add = ["car ahead=45 speed=75mph@0,75mph@3,20mph@8,20mph@24"]
+
+[[scenario]]
+name = "from 75, 80m, 5mph"
+speed = "75mph"
+add = ["car ahead=80 speed=75mph@0,75mph@3,5mph@8,5mph@24"]
+
+[[scenario]]
+name = "from 75, 80m, 10mph"
+speed = "75mph"
+add = ["car ahead=80 speed=75mph@0,75mph@3,10mph@8,10mph@24"]
+
+[[scenario]]
+name = "from 75, 80m, 20mph"
+speed = "75mph"
+add = ["car ahead=80 speed=75mph@0,75mph@3,20mph@8,20mph@24"]
