@@ -60,10 +60,17 @@ class Slowdowns:
     self.planned = self.accel = 0.0
     self.hold = False
 
-  def reset(self) -> None:
+  def reset(self, sm=None, v_ego: float = 0.0) -> None:
+    """With every plan while the driver has the speed. A source with watch() sees what happens meanwhile."""
     self.slowed_by, self.hold = "nothing", False
-    for source in self.sources.values():
-      source.reset()
+    for field, source in list(self.sources.items()):
+      try:
+        if sm is not None and hasattr(source, "watch"):
+          source.watch(sm, v_ego)
+        source.reset()
+      except Exception:
+        cloudlog.exception(f"{field} failed, and is off for this drive")
+        del self.sources[field]
 
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float:
     self.slowed_by, self.hold, self.planned, accel = "nothing", False, float(planned), planned

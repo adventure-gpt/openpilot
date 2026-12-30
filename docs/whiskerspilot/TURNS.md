@@ -22,6 +22,13 @@ go straight on. One second after the driver had braked it planned the turn. Of 1
 
 - in full, with up to 2.3 m/s², once you signal that way or the model's path has a third of the turn in it;
 - for the route alone only gently (1.0 m/s², never below 23 mph), and not any more 30 m before the corner. In three of 28 turns of the route the driver went another way.
+- after your own gas in front of the turn or in it, the map's corner asks for no less than 21 mph. What the driving model sees of the corner still counts. The next turn begins
+  anew.
+
+**What the gas used to do (mended 2026-12-30).** Each press made the rule forget where in the turn the car was. On drive 21 it braked at 23:50 in a left turn and at 23:53 behind it. Replayed
+on the full logs of drives 7, c, d and e with the pedals as they were: 43 times the old rule would have asked for the brakes, now 29. Most of the 14 were at 22 to 37 mph with a straight wheel,
+5 to 14 m behind the turn. On drive e it then took itself to be slowing for the next turn, 759 m ahead, and held the car back for 40 s. Without a press of the gas both rules ask
+for the same, except in turns that the map has some meters too far ahead: there the model's path counts earlier. Not driven yet.
 - It holds the speed through the turn and pulls away once the path is straight again, without a leap.
 
 **Telling the model to turn.** Slowing down is enough for some turns, as for the one of the complaint, and not for others. The model has an input for "turn left" and "turn right" that openpilot

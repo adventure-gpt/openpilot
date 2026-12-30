@@ -74,6 +74,14 @@ EASE = 1.0               # 1/s, the last bit of it gently
 STRAIGHT = 12.0          # degrees that are left in the model's path when the turn is done
 MIN_OVER = 0.7           # m/s
 
+# The driver's gas in front of a turn or in it. The first three times that this rule slowed the car on the road, on 2026-12-30, he answered with the gas each
+# time: 8 mph were for a corner "of 9 m" that he took at 22, with 34 m at its tightest, and twice it braked in and after a left turn that it had
+# forgotten when he pressed the pedal
+GAS_SPEED = 9.5          # m/s, 21 mph: the map's radius asks for no less than this after it, only the model's path does
+GAS_NEAR = 10.0          # m before the turn: from here on the gas is for it, also when nothing had slowed down yet
+SAME_TURN = 35.0         # m before the turn, where counting what the car has turned begins, and that a turn can jump away without being another one
+BEGUN = 20.0             # degrees that the car has turned: it is in the turn, also where the map has it a little farther ahead
+
 # what the Sonata's steering motor can hold in a slow turn, from the ones it made without a hand on drives 7 and c to f, 2026-12:
 # torque = 120 + 80 * sideways acceleration + 1.0 * degrees at the wheel
 MOTOR = (120.0, 80.0, 1.0)
@@ -146,12 +154,12 @@ class NextTurn:
     return self.turn
 
 
-def planned_share(model, turn: Turn) -> float:
-  """How much of the turn is in the model's path. The car may already be in it: then only the rest can be."""
+def planned_share(model, turn: Turn, turned: float = 0.0) -> float:
+  """How much of the turn is in the model's path. The car may already be in it: then only the rest can be. turned: degrees that it has done for sure."""
   x, heading = model.position.x, model.orientation.z
   if len(x) < 2 or len(heading) != len(x):
     return 0.0
-  left = turn.heading * min(max(turn.end, 0.0) / max(turn.end - turn.start, 1.0), 1.0)
+  left = min(turn.heading * min(max(turn.end, 0.0) / max(turn.end - turn.start, 1.0), 1.0), turn.heading - turned)
   return math.degrees(max(turn.side * h for h in heading)) / max(left, 20.0)
 
 
@@ -184,13 +192,41 @@ class TurnSpeed:
     self.wheel = math.degrees(CP.steerRatio) if CP.steerRatio > 0 else math.degrees(15.3)
     self.wheelbase = CP.wheelbase if CP.wheelbase > 0 else 2.84
     self.next, self.meant = NextTurn(dt), Meant(dt)
+    self.turned = self.gas = False
+    self.done = 0.0  # degrees that the car has turned that way
+    self.last: Turn | None = None
     self.reset()
 
   def reset(self) -> None:
+    """The turn itself isn't forgotten: a driver who gives gas in it is still in it, or past it, when he lets go."""
     self.accel: float | None = None
-    self.active = self.turned = False
+    self.active = False
     self.speed = self.distance = 0.0
     self.why = ""
+
+  def _follow(self, sm, v_ego: float) -> tuple[Turn | None, bool, bool]:
+    """(the turn, whether it is meant, whether the car is turning), and how far it has come in it"""
+    model = sm['modelV2']
+    turn, last = self.next.update(sm, v_ego), self.last
+    meant = self.meant.update(turn, sm['carState'], model, v_ego)
+    if turn is None or last is None or turn.side != last.side or turn.start > last.start + SAME_TURN:
+      # another one. Slowing down for the last one isn't slowing down for this one: it held the car back for 40 s, from 759 m before the next turn on
+      self.active = self.turned = self.gas = False
+      self.done = 0.0
+    self.last = turn
+    turning = turn is not None and turn.side * model.action.desiredCurvature > 0.02
+    if turn is not None:
+      if turn.start < SAME_TURN:
+        self.done = max(self.done + math.degrees(turn.side * sm['controlsState'].curvature * max(v_ego, 0.0) * self.dt), 0.0)
+      self.turned = turn.start < 10.0 and (self.turned or turning)
+    return turn, meant, turning
+
+  def watch(self, sm, v_ego: float) -> None:
+    """With every plan while the driver has the speed"""
+    was_active = self.active
+    turn, _, _ = self._follow(sm, v_ego)
+    if turn is not None and sm['carState'].gasPressed and (was_active or turn.start < GAS_NEAR):
+      self.gas = True
 
   def _holds(self, curvature: float) -> float:
     """m/s: the fastest that the motor can hold the wheel in a turn this tight"""
@@ -200,28 +236,26 @@ class TurnSpeed:
     return math.sqrt(min(max(lateral, HOLDS[0]), HOLDS[1]) / curvature)
 
   def _target(self, turn: Turn, model) -> float:
-    if len(model.orientationRate.z) == len(model.velocity.x) == len(ModelConstants.T_IDXS) and planned_share(model, turn) > COMMITTED:
+    most = GAS_SPEED if self.gas else SPEEDS[1]
+    if len(model.orientationRate.z) == len(model.velocity.x) == len(ModelConstants.T_IDXS) and planned_share(model, turn, self.done) > COMMITTED:
       far = LOOK if turn.start < 5.0 else 2 * LOOK
       path = [turn.side * r / max(v, 1.0) for t, r, v in zip(ModelConstants.T_IDXS, model.orientationRate.z, model.velocity.x, strict=True) if t <= far]
       speed = self._holds(max(sum(path[i:i + TIGHT_FOR]) / TIGHT_FOR for i in range(len(path) - TIGHT_FOR + 1)))
+    elif self.gas:
+      return GAS_SPEED
     else:
       speed = math.sqrt(LATERAL * turn.radius)
-    return float(np.clip(speed, *SPEEDS))
+    return float(np.clip(speed, SPEEDS[0], most))
 
   def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float | None:
     model = sm['modelV2']
-    turn = self.next.update(sm, v_ego)
-    meant = self.meant.update(turn, sm['carState'], model, v_ego)
+    turn, meant, turning = self._follow(sm, v_ego)
     wanted = None
-    if turn is None:
-      self.turned = False
     if turn is not None and sm.valid['modelV2'] and (meant or (turn.start > ALONE_UNTIL and signal_side(sm['carState']) != -turn.side)):
       target, ahead = self._target(turn, model), turn.start - BEFORE
       required = (v_ego ** 2 - target ** 2) / (2 * max(ahead, 1.0))
-      turning = turn.side * model.action.desiredCurvature > 0.02
-      self.turned = turn.start < 10.0 and (self.turned or turning)
       left = math.degrees(max((turn.side * h for h in model.orientation.z), default=0.0))
-      if ahead > 0:
+      if ahead > 0 and not (self.turned and self.done > BEGUN):
         if self.active or (v_ego > target + MIN_OVER and required >= START):
           if not meant:
             target, required = max(target, ALONE_SPEED), min(required, ALONE)

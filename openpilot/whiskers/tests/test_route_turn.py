@@ -10,8 +10,8 @@ from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.selfdrive.modeld.constants import ModelConstants
-from openpilot.whiskers.route_turn import (ALONE, ALONE_SPEED, HARDEST, LEFT, NONE, OUT, RIGHT, SPEED_PARAM, SPEEDS, TELL_DISTANCE, TRY_PARAM, NextTurn,
-                                           NoSignal, TurnDesire, TurnSpeed)
+from openpilot.whiskers.route_turn import (ALONE, ALONE_SPEED, GAS_SPEED, HARDEST, LEFT, NONE, OUT, RIGHT, SPEED_PARAM, SPEEDS, TELL_DISTANCE, TRY_PARAM,
+                                           NextTurn, NoSignal, TurnDesire, TurnSpeed)
 from openpilot.whiskers.tests.test_steering_torque import car_params
 from openpilot.whiskers.tight_turn import NOT_TURNING, YourTurn
 
@@ -37,6 +37,7 @@ class Drive:
     self.frame = 0
     self.sm = FakeSM()
     self.map_valid, self.nav_valid, self.off_route, self.straight_after = True, True, False, 0.0
+    self.lag = 0.0  # m that the map has the turn farther ahead than it is
     self.log = []
 
   def messages(self):
@@ -47,11 +48,12 @@ class Drive:
       msg = messaging.new_message('whiskersNavState', valid=self.nav_valid)
       msg.whiskersNavState.offRoute = self.off_route
       if d > -LENGTH - 20:
-        msg.whiskersNavState.turns = [{"start": d, "end": d + LENGTH, "radius": self.radius, "heading": self.side * self.heading, "tight": True}]
+        msg.whiskersNavState.turns = [{"start": d + self.lag, "end": d + self.lag + LENGTH, "radius": self.radius,
+                                       "heading": self.side * self.heading, "tight": True}]
       sm.put('whiskersNavState', msg, self.nav_valid)
       msg = messaging.new_message('navInstruction', valid=self.nav_valid)
       msg.navInstruction.maneuverType, msg.navInstruction.maneuverModifier = 'turn', 'right' if self.side == RIGHT else 'left'
-      msg.navInstruction.maneuverDistance = max(d + LENGTH / 2, 0.0)
+      msg.navInstruction.maneuverDistance = max(d + self.lag + LENGTH / 2, 0.0)
       sm.put('navInstruction', msg, self.nav_valid)
       msg = messaging.new_message('whiskersMapInfo', valid=self.map_valid)
       msg.whiskersMapInfo.stops = [{"distance": d - 4.0, "kind": kind} for kind in self.at_corner]
@@ -72,13 +74,24 @@ class Drive:
     model.orientation.z = np.r_[0.0, np.cumsum(np.diff(T) * rate[1:])].tolist()
     model.action.desiredCurvature = self.side * math.radians(self.heading) / LENGTH if -LENGTH < d < 0 and self.plans else 0.0
     sm.put('modelV2', msg)
+    msg = messaging.new_message('controlsState')
+    msg.controlsState.curvature = model.action.desiredCurvature
+    sm.put('controlsState', msg)
 
-  def step(self, source=None):
+  def step(self, source=None, gas=False):
     self.messages()
     planned = float(np.clip((self.set - self.v) * 0.5, -1.2, 1.2))
-    wish = source.update(self.sm, self.v, self.a, planned) if source is not None else None
+    if gas:  # as slowdowns.py does while the driver has the speed
+      msg = self.sm['carState'].as_builder()
+      msg.gasPressed = True
+      self.sm['carState'] = msg.as_reader()
+      source.watch(self.sm, self.v)
+      source.reset()
+      wish = None
+    else:
+      wish = source.update(self.sm, self.v, self.a, planned) if source is not None else None
     self.log.append((self.at - self.x, self.v, planned, wish))
-    accel = planned if wish is None else min(planned, wish)
+    accel = 1.0 if gas else planned if wish is None else min(planned, wish)
     self.a += (accel - self.a) * min(self.dt / 0.3, 1.0)
     self.v = max(self.v + self.a * self.dt, 0.0)
     self.x += self.v * self.dt
@@ -137,6 +150,61 @@ class TestTurnSpeed(OpenpilotTestCase):
     wish = messaging.new_message('whiskersSpeedPlan').whiskersSpeedPlan.routeTurn
     source.fill(wish)
     assert "right turn of 13 m" in wish.why
+
+  def test_the_drivers_gas_in_a_turn(self):
+    """2026-12-30, drive 21, 23:50 and 23:53: he gave gas in a left turn, and the car braked in it, and once more when it was behind him"""
+    for lag in (0.0, 14.0, 24.0):
+      for until in (-10.0, -LENGTH - 1.0):  # lets go in the middle, or right after it
+        drive, source = Drive(side=LEFT, speed=12.0, plans=30.0, at=60.0), TurnSpeed(car_params(), DT_MDL)
+        drive.v, drive.lag = 5.0, lag
+        while drive.x < drive.at + 60:
+          drive.step(source, gas=until < drive.at - drive.x < 12.0)
+        after = [(d, wish) for d, _, planned, wish in drive.log if d < -LENGTH - 1.0 and wish is not None and wish < min(planned, 0.0)]
+        assert all(b > a for (_, a), (_, b) in itertools.pairwise(after)) and min([d for d, _ in after], default=0.0) > -LENGTH - 10.0, \
+          f"{lag} {until}: once the turn is over, braking for it only fades: {after}"
+        inside = [wish for d, *_, wish in drive.log if d < until and wish is not None]
+        assert min(inside, default=0.0) > -HARDEST
+
+  def test_the_drivers_gas_before_a_turn(self):
+    """6:05 of the same drive: down to 8 mph for a corner "of 9 m" that was one of 34. He knows better, but it still isn't a road for 33 mph"""
+    lowest = {}
+    for gas in (False, True):
+      drive, source = Drive(speed=15.0, plans=0.0, radius=9.0), TurnSpeed(car_params(), DT_MDL)
+      left = 25
+      while drive.x < drive.at - 1.0:
+        press = gas and left > 0 and (source.active or left < 25)
+        left -= press
+        drive.step(source, gas=press)
+      lowest[gas] = drive.v
+    assert lowest[False] < 5.0 and GAS_SPEED - 0.5 < lowest[True] < GAS_SPEED + 1.0, lowest
+
+  def test_the_path_counts_after_the_gas(self):
+    """What the model sees of a corner that is really tight slows the car all the same"""
+    drive, source = Drive(speed=13.0, plans=35.0, radius=13.0), TurnSpeed(car_params(), DT_MDL)
+    while drive.x < drive.at - 1.0:
+      drive.step(source, gas=70.0 < drive.at - drive.x < 80.0 and source.last is not None)
+      source.gas = True
+    assert drive.v < 6.5, drive.v
+
+  def test_the_gas_is_for_one_turn(self):
+    drive, source = Drive(plans=30.0, at=60.0), TurnSpeed(car_params(), DT_MDL)
+    while drive.x < drive.at + 5.0:
+      drive.step(source, gas=drive.at - drive.x < 5.0)
+    assert source.gas and source.done > 10.0
+    drive.at += 160.0  # the next one, the same way
+    while drive.x < drive.at - 60.0:
+      drive.step(source)
+    assert not source.gas and source.done == 0.0 and not source.turned
+
+  def test_another_turn_begins_anew(self):
+    """Drive e, 31:40: after a turn that it hadn't seen end, it held the car back for the next one, 759 m ahead"""
+    drive, source = Drive(at=150.0), TurnSpeed(car_params(), DT_MDL)
+    while not source.active:
+      drive.step(source)
+    drive.at += 700.0  # another route
+    while drive.at - drive.x > 150.0:
+      drive.step(source)
+    assert not [d for d, wish in drive.slowed if 160.0 < d < 690.0]
 
   def test_navd_goes_away(self):
     drive = Drive(plans=0.0)

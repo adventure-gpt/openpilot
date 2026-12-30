@@ -97,7 +97,7 @@ class LongitudinalPlanner:
       self.accel_boost.reset()
       self.curve_speed.reset()
       self.hard_brake.reset()
-      self.slowdowns.reset()
+      self.slowdowns.reset(sm, v_ego)
       self.approach.reset(sm)
       self.start_behind.reset()
       self.lead_ease.reset()
