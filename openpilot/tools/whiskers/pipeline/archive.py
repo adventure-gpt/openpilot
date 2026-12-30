@@ -3,14 +3,15 @@
   archive init E:\\WhiskersArchive     once, when the disk is there
   archive run                         what isn't in it yet. Can be stopped at any time
   archive copies                      compressed copies of the full-size videos that have none yet, made here
-  archive keep-all | make-room        whether the oldest full-size videos may go when the disk is full. They may, unless keep-all was said
+  archive keep-all | make-room        whether the oldest full-size videos may go when the disk is full. They may not, until make-room was said
 
 It copies from WhiskersCloud's server first, which is quick, and from the 3X what only that has. Logs of all drives come first, then the small video, then the
 compressed copies that the server made, then the full-size video. Each file is compared by SHA-256 with its original before it counts. Nothing is ever
 deleted on the 3X or the server.
 
-When the disk gets full, the oldest full-size videos make room by themselves, only in this archive (Room, below). A minute in which something happened stays
-longer than a plain one. Never deleted: logs, small videos, compressed copies, bookmarked minutes, drives that are kept in WhiskersCloud, and anything of the
+When the disk gets full, new full-size video isn't copied anymore. After make-room the oldest full-size videos make room by themselves, only in this archive
+(Room, below), and only for what the archive itself has grown, never for what others put on the disk. A minute in which something happened stays longer than a
+plain one. Never deleted: logs, small videos, compressed copies, bookmarked minutes, drives that are kept in WhiskersCloud, and anything of the
 last two weeks. The last 60 GB are for logs and small videos only, so that these still come when nothing is left to delete. health() says how it is going.
 The layout is WhiskersCloud's, <drive>/files/<minute>/<file> and <drive>/view/<minute>/<copy>, so signals.py reads it as it is, and archive_service.py plays it.
 """
@@ -43,6 +44,7 @@ SMALLEST_DISK = 500 * GB
 FLOOR = 60 * GB
 DAY = 86400.0
 DRIVING = 257_000_000  # bytes a minute with all cameras and their copies, measured on 267 minutes. 216 MB of it are full-size video
+SOON = 20.0  # hours of driving. When there is room for less and nothing will make more, Health says so
 CONFIG = hosts.HOME / "archive.json"
 COPIES = tuple(f"{view}.{size}.h264" for view in ("road", "wide", "cabin") for size in ("hd", "sd"))  # WhiskersCloud's encode.py makes them
 STAGES = (("rlog.zst", "qlog.zst", "record.json", "report.json", "report.html"), ("qcamera.ts",), COPIES, ("fcamera.hevc", "ecamera.hevc", "dcamera.hevc"))
@@ -304,6 +306,7 @@ def _run(only: list[str] | None, limit: int, minutes: float, say, db, limits: Li
           result["stopped"] = "the archive's disk is full"
           break
         done, wrong = copy(host, batch, there, where)
+        room.came(done)
         result["copied"] += done
         result["files"] += len(batch) - len(wrong)
         result["wrong"] += wrong
@@ -365,6 +368,26 @@ def pruned(where: Path) -> set[str]:
   return set(read(where / "pruned.json", []))
 
 
+def own(where: Path) -> int:
+  """The bytes of all drives in the archive. What else is on the disk belongs to somebody else."""
+  total, folders = 0, [str(where)]
+  while folders:
+    with contextlib.suppress(OSError), os.scandir(folders.pop()) as entries:
+      for entry in entries:
+        if entry.is_dir(follow_symlinks=False):
+          folders.append(entry.path)
+        elif SAFE.fullmatch(Path(entry.path).relative_to(where).as_posix()):
+          total += entry.stat(follow_symlinks=False).st_size
+  return total
+
+
+def allowed() -> int | None:
+  """The bytes that others had on the disk when somebody turned deleting on (archive make-room), or None: nobody did, so nothing is ever deleted."""
+  config = read(CONFIG, {})
+  others = config.get("others")
+  return int(others) if isinstance(others, int | float) and not config.get("keep_all") else None
+
+
 def kept(server: Host) -> list[str]:
   """The drives that somebody keeps, in WhiskersCloud or on the 3X, which tells it."""
   text = server.run(f"{server.reader}grep -rlE --include=meta.json '\"keep\": *true' {server.drives}; test $? -le 1", timeout=120)
@@ -410,7 +433,11 @@ def videos(db, where: Path, held: set[str], limits: Limits) -> list[Video]:
 class Room:
   """How much is free on the archive's disk, and what goes when that isn't enough. Only for who has the archive for himself: only_one.
 
-  room.json has what health() tells: when the server was last asked, how much was deleted, what doesn't fit, and which drives are kept."""
+  Videos go only after somebody turned that on, and only for what the archive itself has grown. Whatever others put on the disk since then never costs a
+  drive: then new full-size video isn't copied anymore, and Health says why.
+
+  room.json has what health() tells: when the server was last asked, how much was deleted, what doesn't fit, what others have on the disk, and which
+  drives are kept."""
 
   def __init__(self, where: Path, db=None, limits: Limits = LIMITS, say=print):
     self.where, self.db, self.limits, self.say = where, db, limits, say
@@ -421,9 +448,21 @@ class Room:
     self.newest = 0.0  # of it
     self.full = self.stuck = ""
     self._videos: list[Video] | None = None
+    self._own: int | None = None
 
   def free(self) -> int:
     return shutil.disk_usage(self.where).free
+
+  def others(self) -> int:
+    """The bytes that aren't the archive's. It is read once what the archive has: nobody else writes to it during a run."""
+    if self._own is None:
+      self._own = own(self.where)
+    disk = shutil.disk_usage(self.where)
+    return max(0, disk.total - disk.free - self._own)
+
+  def came(self, size: int) -> None:
+    if self._own is not None:
+      self._own += size
 
   def keep(self, drives: list[str]) -> None:
     if drives != self.note.get("kept"):
@@ -439,7 +478,7 @@ class Room:
 
   def videos(self) -> list[Video]:
     if self._videos is None:
-      may = self.db is not None and self.knows() and not read(CONFIG, {}).get("keep_all")
+      may = self.db is not None and self.knows() and allowed() is not None
       self._videos = videos(self.db, self.where, self.kept(), self.limits) if may else []
     return self._videos
 
@@ -458,6 +497,8 @@ class Room:
     if mine < self.newest:
       return "older"
     lacking = self.limits.logs + size - self.free()
+    if lacking > 0 and not self.stuck and (others := allowed()) is not None:
+      lacking -= max(0, self.others() - others)  # that much is lacking because of somebody else
     if lacking > 0 and not self.stuck:
       going, total = [], 0
       for video in self.videos():
@@ -504,6 +545,7 @@ class Room:
       return
     self.newest = max(self.newest, *(v.when for v in deleted))
     size, total = sum(v.size for v in deleted), self.deleted(self.note)
+    self.came(-size)
     self.note["deleted"] = {"files": total["files"] + len(deleted), "bytes": total["bytes"] + size, "last": time.time()}  # noqa: TID251
     write(self.where / "room.json", self.note)
     self.say(f"the archive's disk is getting full: {len(deleted)} of the oldest full-size videos went, {size / GB:.1f} GB")
@@ -518,16 +560,18 @@ class Room:
     return found if whole and found else {"files": 0, "bytes": 0, "last": 0.0}
 
   def done(self, asked: bool) -> None:
-    self.note.update(full=self.full, stuck=bool(self.stuck))
+    self.note.update(full=self.full, stuck=bool(self.stuck), others=self.others())
     if asked:
       self.note["asked"] = time.time()  # noqa: TID251
     write(self.where / "room.json", self.note)
 
 
 def keep_all(on: bool) -> None:
-  """Whether nothing is deleted by itself, also when the disk is full."""
-  root()
-  write(CONFIG, read(CONFIG, {}) | {"keep_all": on})
+  """Whether nothing is deleted by itself, also when the disk is full. That is so until somebody turns it off, and then what others have on the disk at
+  that moment is theirs."""
+  where = root()
+  config = {k: v for k, v in read(CONFIG, {}).items() if k != "others"} | {"keep_all": on}
+  write(CONFIG, config if on else config | {"others": Room(where).others()})
 
 
 def prune(db, need: int, really: bool = False) -> list[str]:
@@ -562,22 +606,29 @@ def health(where: Path | None = None, up: float = DAY) -> dict:
     note, disk = read(where / "room.json", {}), shutil.disk_usage(where)
   except (NotReady, OSError):
     return {"problem": True, "text": "The archive's disk isn't connected."}
-  keep_all, deleted, asked = bool(read(CONFIG, {}).get("keep_all")), Room.deleted(note), note.get("asked")
+  others, deleted, asked = note.get("others"), Room.deleted(note), note.get("asked")
+  others, may = others if isinstance(others, int | float) else 0, allowed()
+  theirs = may is not None and others - may > GB  # they took more since, and for that nothing is deleted
+  stops = may is None or theirs
   text, problem = [f"{disk.free / GB:,.0f} of {disk.total / GB:,.0f} GB free."], True
+  if others >= 50 * GB:
+    text.append(f"Other files take {others / GB:,.0f} GB.")
+  hours = max(0, disk.free - FLOOR) / DRIVING / 60
   if note.get("full") == "logs":
     text.append("It is full. Nothing is saved anymore, not even logs.")
   elif note.get("stuck"):
     text.append("Old videos were deleted, but that didn't make room. Something else fills the disk.")
   elif note.get("full"):
-    why = "deleting old videos is turned off" if keep_all else "no old video is left that may go"
+    why = "deleting old videos is turned off" if may is None else "no drive is deleted for other files" if theirs else "no old video is left that may go"
     text.append(f"It is full, and {why}. New full-size videos aren't saved. Logs still are.")
   elif isinstance(asked, int | float) and time.time() - asked > DAY and up > DAY / 12:  # noqa: TID251
     text.append(f"Nothing new was copied since {day(asked)}.")
+  elif stops and hours < SOON:
+    text.append(f"It is full soon: after about {hours:,.0f} hours of driving no more videos are saved. Nothing is deleted.")
   else:
     problem = False
   if deleted["files"]:
     text.append(f"The oldest full-size videos make room: {deleted['files']:,} went so far, the last on {day(deleted['last'])}. Logs and small videos stay.")
   elif not problem:
-    hours, then = max(0, disk.free - FLOOR) / DRIVING / 60, "no more videos are saved" if keep_all else "the oldest full-size videos make room"
-    text.append(f"That is about {hours:,.0f} hours of driving. Then {then}.")
+    text.append(f"That is about {hours:,.0f} hours of driving. Then {'no more videos are saved' if stops else 'the oldest full-size videos make room'}.")
   return {"problem": problem, "text": " ".join(text)}

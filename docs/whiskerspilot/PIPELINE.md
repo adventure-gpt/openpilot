@@ -49,10 +49,15 @@ pipeline archive run                         or wait for the scheduled update
 
 ### When it gets full
 
-The oldest full-size videos make room by themselves. This needs nobody, and happens during the scheduled update:
+**Nothing is deleted until somebody turns that on** with `archive make-room`. Until then the last 60 GB are for logs and small video only: new full-size video isn't copied into them,
+and logs still come, down to 5 GB. Health says so beforehand, when there is room for less than 20 hours of driving.
 
-- **60 GB are for logs and small video only**, about seven weeks of them at 75 minutes a day. When a copy would go into that room, the oldest full-size videos
-  are deleted first, until 20 GB more than that are free.
+After `make-room` the oldest full-size videos make room by themselves, during the scheduled update:
+
+- **Only for what the archive itself has grown.** What other files take on the disk at the moment of `make-room` is theirs. If they take more later, no drive is deleted for it:
+  new full-size video isn't copied anymore, and Health says how much the others take. `make-room` once more accepts that, and the archive makes do with the rest.
+- **60 GB are for logs and small video only**, about seven weeks of them at 75 minutes a day. When the archive grows into that room, the oldest full-size videos
+  are deleted first, until 20 GB more than that are free. Other programs can still fill that room: a disk has no way to keep them out.
 - **Order:** the oldest first. A minute in which something happened (a stop, hard braking, taking over), or of a labeled drive, stays 60 days longer than a plain one.
 - **Never deleted:** logs, small video, HD copies, bookmarked minutes, drives that are kept in WhiskersCloud or on the 3X, drives that the pipeline hasn't looked at,
   anything of the last 14 days, and every file that the archive didn't write itself.
@@ -60,15 +65,15 @@ The oldest full-size videos make room by themselves. This needs nobody, and happ
 - If nothing is left that may go, new full-size video isn't copied anymore, and logs still are, down to 5 GB.
 - What went is listed in `pruned.json` and isn't fetched again, unless somebody keeps the drive and the server or the 3X still has it. `room.json` has the count.
 
-At 75 minutes a day the disk is full after about 90 days. From then on the logs, small videos and copies of all drives stay, 1.1 TB a year, so the time for which there is
+At 75 minutes a day the disk is full after about 90 days, if nothing else is on it. From then on, with `make-room`, the logs, small videos and copies of all drives stay, 1.1 TB a year, so the time for which there is
 full-size video gets shorter: after about a year and a half only the last two weeks would fit, and Health says so.
 
 **Health** says how it is: in WhiskersCloud under Status, on the 3X's Health page under Copies, in `pipeline archive status` and on the dashboard. It warns when the archive is
-full, when deleting doesn't help because something else fills the disk, and when nothing was copied for a day.
+full or will be soon, when something else fills the disk, and when nothing was copied for a day.
 
 ```
-pipeline archive keep-all        never delete anything by itself. Health warns when it is full
-pipeline archive make-room       as before
+pipeline archive keep-all        never delete anything by itself. That is how it starts
+pipeline archive make-room       the oldest full-size videos make room, but not for what others put on the disk from now on
 pipeline archive prune           which videos would go to have 200 GB free (--free-gb). --really deletes them, also those of the last 14 days
 ```
 

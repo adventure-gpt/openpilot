@@ -576,6 +576,7 @@ class Disk(Temporary):
       self.enterContext(what)
     self.connect()
     archive.init(self.where, small=True)
+    archive.keep_all(False)  # somebody turned deleting on
 
   def disk(self) -> Path:
     return self.tmp / "disk"
@@ -682,17 +683,52 @@ class TestRoom(Disk):
     return names
 
   def test_something_else_grows_on_the_disk(self):
+    """Other projects move their things there. No drive goes for that, logs still come, and Health says what it is."""
     names = self.fill()
+    before = self.here()
     for day in range(60, 80):  # as much every day as four evenings of driving
       self.clock = self.start + day * archive.DAY
-      self.other += 60_000
+      self.other += min(60_000, self.free() - 2 * self.LIMITS.last)
       names.append(self.drive(day))
-      self.run_()
-      self.assertGreaterEqual(self.free(), self.LIMITS.logs)
-      self.assertEqual({f"{d}/{n}" for d in names[-14:] for n in FULL} - self.here(), set())
-    self.assertFalse(archive.health(self.where)["problem"])
-    self.assertNotIn(f"{names[0]}/files/0/fcamera.hevc", self.here())
+      self.assertEqual(self.run_()["deleted"], 0)
+    self.assertLess(self.free(), self.LIMITS.logs)
+    self.assertEqual(before - self.here(), set())
     self.everything_small_is_here()
+    with mock.patch.object(archive, "GB", 1000):
+      said = archive.health(self.where)
+    self.assertTrue(said["problem"])
+    self.assertIn("no drive is deleted for other files", said["text"])
+    archive.keep_all(False)  # what they have by now is theirs: from here on the archive makes do with the rest
+    self.assertGreater(self.run_()["deleted"], 0)
+    self.assertGreaterEqual(self.free(), self.LIMITS.logs)
+
+  def test_only_what_the_archive_grew_goes_beside_others(self):
+    """Both grow at once. What goes is never more than what the archive itself needed."""
+    self.fill()
+    self.clock += 20 * archive.DAY
+    self.other += self.free() - self.LIMITS.logs  # full to the logs' room, by others
+    self.drive(90)
+    before = self.free()
+    self.assertEqual(self.run_()["deleted"], 0)
+    self.assertLess(self.free(), before)  # the logs came
+
+  def test_nothing_goes_before_somebody_turned_it_on(self):
+    self.fill()
+    self.clock += 20 * archive.DAY
+    self.other = self.free() - 50_000
+    for config in ({"root": str(self.where)}, {"root": str(self.where), "others": "much"}, {"root": str(self.where), "others": 0, "keep_all": True}):
+      archive.write(archive.CONFIG, config)
+      self.assertEqual(self.run_()["deleted"], 0, config)
+
+  def test_said_before_it_is_full(self):
+    archive.keep_all(True)
+    for free, problem in ((1700, False), (200, True)):
+      with mock.patch.object(archive.shutil, "disk_usage", lambda _, free=free: SimpleNamespace(total=2000 * archive.GB, free=free * archive.GB)):
+        archive.write(self.where / "room.json", {"asked": archive.time.time(), "others": 250 * archive.GB})
+        said = archive.health(self.where)
+      self.assertEqual(said["problem"], problem)
+      self.assertIn("Other files take 250 GB", said["text"])
+    self.assertIn("full soon", said["text"])
 
   def test_only_the_last_two_weeks_are_left(self):
     names = self.fill(10)

@@ -9,8 +9,8 @@ python -m openpilot.tools.whiskers.pipeline update              new drives: sign
 ... device FILE                                                  what was learned, for the 3X's usual routes
 ... twin | twin routes [--driver NAME] [--json] | twin check     every road as it was really driven: stops, curves, speeds, rough spots. twin.py
 ... twin page [FILE] | twin device FILE [--unlabeled]            the same as a page, and for the 3X
-... archive init FOLDER | run | copies | prune [--really]        when its disk is full, the oldest full-size videos make room by themselves
-... archive keep-all | make-room                                 they don't, or do again
+... archive init FOLDER | run | copies | prune [--really]        the drives on a disk of their own. Nothing there is deleted by itself
+... archive keep-all | make-room                                 unless make-room was said: then the oldest full-size videos go
 ... archive start-with-windows | not-with-windows | status | serve    shows the archive to WhiskersCloud's Archive page: archive_service.py
 ... dashboard [FILE]                                             one local page about all of this
 ... backlog | compare SETTING KIND [--least N]
