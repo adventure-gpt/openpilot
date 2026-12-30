@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from opendbc.car.hyundai.values import has_camera_objects
 from openpilot.common.constants import ACCELERATION_DUE_TO_GRAVITY
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
@@ -1018,7 +1019,7 @@ class PlannerApproach:
     self.driven = 0.0                 # m since the map's last message
     self.map: tuple[tuple[Line, ...], tuple[Bend, ...], float, float] = NO_MAP
     self.lights = SeenLights()
-    self.braking = SourcesBraking(dt)
+    self.braking = SourcesBraking(dt, late=not ours or has_camera_objects(CP))
     self.slippery_for = 0.0           # s that are left of driving as on a slippery road
     self.gripped = 0.0                # s in a row that the car slows down with PROVEN
     self.proven_for = 0.0             # s that this still counts as the road's grip
