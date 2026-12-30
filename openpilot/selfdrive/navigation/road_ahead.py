@@ -34,6 +34,11 @@ ROUTE_LATERAL = 15.0    # meters from the route's line to the road it means
 CURVE_RADIUS = 600.0    # meters: gentler than this needs no slowing at any legal speed
 CURVE_HEADING = 15.0    # degrees: less than this in all is a kink, not a curve
 CURVE_WINDOW = 10.0     # meters either side of a point of the line over which its bend is taken
+# One point of the line that is a little off makes a tight bend out of a gentle one. In 183 bends of 18 recorded drives the car's own turning was wider
+# than what these 10 m say by 1.14 in the median and by 2.1 in every tenth bend. 15 m say it right, but take two opposite bends that are close
+# together for none, so that counts only up to a limit: 1.02 and 1.6
+WIDER_WINDOW = 15.0
+WIDER_MOST = 1.7
 CURVE_GAP = 30.0        # meters of straight that still belong to one curve
 TIGHTEST = 5.0          # meters
 # the main lanes of a motorway are built for more than their limit, with this much to the side at most. The map has a point every 50 to 100 m there, and
@@ -341,8 +346,11 @@ def find_curves(points: np.ndarray, distances: np.ndarray, ramps: Iterable[float
   spread = before + after
 
   total_bend, total_spread = np.r_[0.0, np.cumsum(bend)], np.r_[0.0, np.cumsum(spread)]
-  low, high = np.searchsorted(corner, corner - CURVE_WINDOW), np.searchsorted(corner, corner + CURVE_WINDOW, side='right')
-  curvature = np.radians(total_bend[high] - total_bend[low]) / (total_spread[high] - total_spread[low])
+
+  def curvature_over(window: float) -> np.ndarray:
+    low, high = np.searchsorted(corner, corner - window), np.searchsorted(corner, corner + window, side='right')
+    return np.radians(total_bend[high] - total_bend[low]) / (total_spread[high] - total_spread[low])
+  curvature, wider = curvature_over(CURVE_WINDOW), curvature_over(WIDER_WINDOW)
 
   groups: list[list[int]] = []
   for i in np.flatnonzero((np.abs(curvature) > 1.0 / CURVE_RADIUS) & (np.abs(bend) > 0.5)):
@@ -362,7 +370,8 @@ def find_curves(points: np.ndarray, distances: np.ndarray, ramps: Iterable[float
         group.insert(0, i) if step < 0 else group.append(i)
     heading = float(bend[group].sum())
     if abs(heading) >= CURVE_HEADING:
-      radius = max(float(1.0 / np.abs(curvature[group]).max()), TIGHTEST)
+      tightest = float(np.abs(curvature[group]).max())
+      radius = max(1.0 / float(np.clip(np.abs(wider[group]).max(), tightest / WIDER_MOST, tightest)), TIGHTEST)
       curves.append(Curve(float(corner[group[0]] - before[group[0]]), float(corner[group[-1]] + after[group[-1]]), radius, heading))
   return curves
 
