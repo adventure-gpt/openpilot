@@ -108,6 +108,9 @@ SCENARIOS = {
   # the same with Complete Stop off: one warning, and the car drives on, because the warning never brakes
   "map_stop_off": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30., "map_info": {"stop": 300.}},
 }
+EVERYTHING = ("LowSpeedTorque", "SecondWitness", "EarlySlowdown", "FactoryCameraLead", "RadarLead", "RunsWide", "LaneGuardRoom", "LearnedCurves",
+              "LearnedStops", "LearnedMargin", "RoadMemory", "AutoLaneChange", "RouteLaneChange", "TurnSignals", "SteerWhileBraking", "SetSpeedButtons",
+              "DashDistance", "TryTurns", "TurnSpeed", "BendSpeed", "MapCurves", "CameraSlowdown", "SignCamera")
 LANE_CHANGE_PARAMS = {"signal": ["WhiskersAutoLaneChange"], "signal_two_way": ["WhiskersAutoLaneChange"], "route": ["WhiskersRouteLaneChange"]}
 LANES_MOVED = {"signal": -1, "route": -1}  # where the car should be at the end; 0 for the others
 BRAKE_TESTS = {"brake_test": "LongitudinalManeuverMode", "one_stop": "WhiskersBrakeTest"}
@@ -390,7 +393,8 @@ def main() -> int:
                  help="whether the radar reports the objects it sees. If not given: both in turn for the emergencies, and off for the others")
   p.add_argument("--rate", type=float, default=1.0, help="slow motion for a busy PC, such as 0.4: see model_hz, which should be 20")
   args = p.parse_args()
-  name, *chosen = args.scenario.split("+")
+  # +everything: all that is on in the car on 2026-12-30, its name is short enough for a run on GitHub
+  name, *chosen = args.scenario.replace("+everything", "+radar-points=on+" + "+".join(f"Whiskers{k}=1" for k in EVERYTHING) + "+WhiskersSeenStops=2").split("+")
   if name not in SCENARIOS or not all("=" in c for c in [*chosen, *args.settings]):
     p.error(f"unknown scenario or setting in {args.scenario!r}")
   for option in [c for c in chosen if c.startswith("radar")]:  # whiskers-ci only gives a scenario's name
