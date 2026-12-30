@@ -4,7 +4,7 @@ Ideas 22 and 46. Neither has been heard or used in the car yet.
 
 ## Spoken directions
 
-Settings > Whiskers > Navigation > **Spoken Directions**, on by default. They need Navigation and a destination.
+Settings > Whiskers > Navigation > **Spoken Directions**, off by default since 2026-12-29. They need Navigation and a destination.
 
 - A maneuver is said twice below about 29 mph ("In five hundred feet, turn left." and at the turn "Turn left."), three times from there
   (early at a quarter mile, or two miles on a highway). With metric units the distances are meters and kilometers.
