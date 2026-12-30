@@ -163,6 +163,12 @@ class TestChange(OpenpilotTestCase):
     self.assertIn("done", change(uds, "restore", saved()))
     self.assertEqual(uds.values[0x0142], OFF)
 
+    uds = Uds()
+    uds.busy = 1  # before the write, as with the ignition off: nothing is changed
+    with self.assertRaisesRegex(Refused, "doesn't answer"):
+      change(uds, "on", saved())
+    self.assertEqual(uds.written, [])
+
     uds = Uds(silent=1000)  # for good: nobody knows what it has, so the change is undone and it says so
     with self.assertRaisesRegex(SystemExit, "PROBLEM.*unknown"):
       change(uds, "on", saved())
