@@ -10,6 +10,35 @@ drives of 2026-12-28 have it, and none of the reports. So the "camera only" numb
 distance by camera alone, and **Stronger Emergency Braking loses most of its value**: it brakes later and less hard than it could. So reading
 that setting is the first thing to do with the car, and until it is known, the "camera only" numbers below are the ones that count.
 
+## Decided on 2026-12-29: switch them on
+
+Bryan left the decision to Claude. **The radar's reports get switched on, in this order.** Nothing in the radar has been changed yet: it has no power while the car
+is off.
+
+1. **Done, 2026-12-29:** at a normal start of the car the radar named its exact version, which is on upstream's list, and its setting: 000000010000, the factory
+   value. The start went as always, and the radar was silenced after 6.5 s as before.
+2. Next: a WhiskersPilot with the setting of step 3 goes on the 3X. Then the radar's setting is written: parked, ignition on, engine off, over SSH.
+3. **Ignore the Radar's Object Reports** is on from then on. The reports are recorded, and WhiskersPilot drives as before.
+4. A drive in the mode Factory AEB has to say **AEB ON**, no fault, objects reported. If not, the old value goes back.
+5. The recorded reports are compared with the camera. Only then is the setting of step 3 turned off.
+
+Why:
+
+- **It doesn't seem to disturb the factory's emergency braking.** Public one-minute logs of Sonatas with the factory cruise and exactly the radar version that ours
+  names (F-CUP 1.00 1.00 99110-L0000):
+
+  | Object reports | Cars | Minutes | The radar says emergency braking is on | Faults, of the radar or the brakes' cruise |
+  |---|---|---|---|---|
+  | on | 3 | 68 | 204,001 of 204,001 messages | 0 |
+  | off | 9 | 77 | 231,187 of 231,187 messages | 0 |
+
+  With the other versions of this radar it is 314,727 of 314,727 with the reports on. None of these minutes has a collision warning in it, so they show that it
+  says it is armed, not that it brakes.
+- **It helps where it matters,** in simulation: a stopped car 65 m ahead at 45 mph is hit at 10 mph instead of 25, and the table below has 5 hits instead of 7.
+- **There is a way back,** and until step 5 nothing about the driving changes.
+
+In normal use the radar names its version without the build date that upstream's list has. The date only shows in the diagnostic session, where it matches.
+
 ## Is it on?
 
 - In public logs, 13 of 40 cars of our platform report objects (CAN 0x500 to 0x51F, bus 1). The same part numbers and firmware appear in both
@@ -27,6 +56,9 @@ The steps are in [DAY-ZERO.md](DAY-ZERO.md#read-the-radar-first).
 `openpilot/tools/whiskers/radar_points.py on --change-my-radar`, on the 3X, parked, ignition on, engine off. It writes only if `radar_read.py` has saved the
 original values, the radar is on upstream's list, and the setting has the factory value. Then it reads the setting back, and undoes it if it isn't right.
 `restore` puts the saved value back. Tested against a simulated radar only.
+
+`on` also turns on Settings, Whiskers, Driving, **Ignore the Radar's Object Reports** (`WhiskersIgnoreRadarPoints`), before it writes. Without it, WhiskersPilot
+follows and brakes on the reports from the next start. The version on the 3X of 2026-12-29 (70238cbd3) doesn't have this setting yet: install the next one first.
 
 Upstream's script `tools/scripts/car/hyundai_enable_radar_points.py` does it. It knows 11 radars, two of them Sonata 99110-L0000. Three
 things about it, checked in the code and against a simulated radar in `test_radar_points.py`:

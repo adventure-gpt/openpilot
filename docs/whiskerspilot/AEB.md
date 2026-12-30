@@ -96,16 +96,15 @@ Prices from comma's shop on 2026-12-22:
 | [Red panda](https://comma.ai/shop/red-panda), the box's computer | $99, **out of stock**. Used ones exist |
 | [Harness box](https://comma.ai/shop/harness-box), with the relay that joins the wires when anything fails | $50 |
 | [Harness connector](https://comma.ai/shop/harness-connector), "Developer": the harness box's plug with open wires | $50 |
-| A plug and a socket that fit the radar's connector | Not identified yet, see below. Without them the car's own wires would have to be cut |
+| A plug and a socket that fit the radar's connector | Identified, see [The radar's plug](#the-radars-plug): 7282-8850-30 and 7283-8850-30, a few dollars. No wire of the car has to be cut |
 | Not this one | The "ADAS Driving ECU Interceptor" ($399) of sunnypilot's shop is for another computer, behind the dash of newer cars |
 | Ready-made | [Circuit-Pro's openpilot fork](https://github.com/Circuit-Pro/openpilot) mentions a radar harness from a seller on Discord. I haven't checked the seller, the price or whether it fits your car |
 
-**Don't buy anything yet.** The first two items below decide what fits.
+**Don't buy anything yet.** Item 1 below comes first.
 
 ## What I need from you
 
-In this order. The first needs nothing but the 3X. I searched for the radar's plug on 2026-12-28 and found no pinout and no ready harness for this car: item 2
-can only come from the car.
+In this order. The first needs nothing but the 3X. The wiring diagram isn't on the list any more: see [The radar's plug](#the-radars-plug).
 
 1. **A drive with WhiskersPilot's gas and brake off.** That is drive 1 of [DAY-ZERO.md](DAY-ZERO.md), 20 minutes or more, in the mode
    Factory AEB of [RESEARCH-LOGGING.md](RESEARCH-LOGGING.md). While parked with the
@@ -117,13 +116,8 @@ can only come from the car.
 
    It shows whether your car's messages match the public ones, which radar you have, and what "on" and "off" look like. The seven seconds at each start of your
    drives already say "on"; a whole drive also shows warnings and the switch in the settings.
-2. **The radar and its plug.** The radar is behind the lower front bumper. I need:
-   - a photo of the label. The part number starts with 99110; public logs of 2020 Sonatas show 99110-L0000 and 99110-L1000,
-   - photos of the plug from both sides, sharp enough to count the pins and see the wire colors,
-   - the wiring diagram "Smart Cruise Control" or "Forward Collision-Avoidance Assist" for your VIN. A dealer can print it, or you can
-     look it up with a short subscription to [Hyundai's service site](https://www.hyundaitechinfo.com). It must show which two pins are the
-     radar's **C-CAN** high and low, and which supply is on only with the ignition: the box has to run from that one, or it empties the
-     battery. The radar has a second pair of CAN wires, to the camera, that must be left alone.
+2. **Nothing about the plug for now.** Photos of the radar's label and plug are welcome when the front of the car is open anyway. They are a check before the box
+   goes in, not something to wait for.
 3. **The radar's settings**, read only, 5 minutes. Over SSH on the 3X, parked, ignition on, engine off:
 
    ```
@@ -138,9 +132,54 @@ can only come from the car.
 
    A long shot: if the radar can be told that the car has no factory cruise, no box would be needed. Nobody seems to have found such a
    setting. The tool only reads.
-4. **Before the box goes in:** with the ignition off for ten minutes, the resistance between those two pins at the plug, once with the
-   radar plugged in and once without. 60 ohms both times is good. If it jumps to 120, the radar ends the bus and the box has to
+4. **Before the box goes in:** the checks under [The radar's plug](#the-radars-plug), and with the ignition off for ten minutes the resistance between the
+   two C-CAN pins, 4 and 5, once with the radar plugged in and once without. 60 ohms both times is good. If it jumps to 120, the radar ends the bus and the box has to
    replace that.
+
+## The radar's plug
+
+Found on 2026-12-29, without the car. **Not checked on Bryan's car yet.** The radar sits in the middle of the front, behind the grille, on top of the
+bumper beam. Its plug points to the car's right side. To get at it, the bumper cover has to come off.
+
+One row of six pins. Look at the car's plug **from the side where the wires go in, with the latch on top**:
+
+| From the left | Hyundai's number | What it is |
+|---|---|---|
+| 1st | 1 | ground |
+| 2nd | 2 | L-CAN high, the radar's private wires: object reports, bus 1. Leave them connected straight through |
+| 3rd | 3 | L-CAN low |
+| 4th | 4 | **C-CAN high**, the car's bus: cruise and emergency braking. The box goes here |
+| 5th | 5 | **C-CAN low** |
+| 6th | 6 | 12 V, on only with the ignition. The box runs from this one, so it can't empty the battery |
+
+**The trap: harness makers count from the other end.** In their drawings pin 1 is the 12 V and pin 6 the ground. Go by the position, never by the number alone.
+Counted from the wrong end, plus and minus are swapped.
+
+Where it is from:
+
+- Hyundai's service manual for the [Elantra](https://www.helantra7.com/hyundai_elantra_cn7_front_radar_unit-3920.html). Its page on the radar uses the Sonata's
+  pictures: the photo shows a Sonata of this generation, and the circuit diagram's file name has the Sonata's prefix too.
+- Kia's service manual for the [K5](https://www.kioptima.com/kia_optima_dl3_front_radar_unit-371.html), the Sonata's sister car: the same six pins, with a drawing
+  of the socket.
+- A [harness for this plug](https://community.sunnypilot.ai/t/enhanced-smart-cruise-control-escc-harness-module-for-hkg-can-vehicles-2020-2022-pallisade/3917)
+  whose maker has it in a 2023 Sonata Hybrid since the summer. By position it matches the two manuals pin for pin.
+- A seller of plugs lists the same [6-pin plug](https://findpigtails.com/connector/hyundai/sonata/2020/front-radar-sonar-sensor/) for the 2020 Sonata.
+
+What is missing is Hyundai's own page for the 2020 Sonata. It is only on their paid service site, and none of the open copies has it. So the colors of the car's
+wires are unknown, and before anything is connected, a multimeter has to agree: 12 V between the 6th and the 1st only with the ignition on, and about 2.5 V to
+ground on the four in between.
+
+**The harness.** Vehicle side 7282-8850-30, radar side 7283-8850-30 (also sold as DJ7061K-0.6-11 and -21, or MG643284-5), 26-pin plug 501646-2600 for the
+panda. The maker's page has the whole pin table. It puts the car on bus 0 and the radar on bus 2, which is what our box expects. Nobody sells it ready-made now:
+the maker's last kits are gone, and Mr. One has stopped making theirs.
+
+**What the maker learned with a red panda,** which our box will have to show as well:
+
+- At first the radar reported `FCA_Failinfo` 3 for a moment, a couple of times a minute, also when parked. `aeb_check.py` would show that as a fault.
+- The cause they found: passing everything from the car on to a radar that isn't awake yet or is slow to take it. Their
+  [firmware](https://github.com/alanbixby/escc-panda) passes messages to the radar only while it has been heard in the last 0.2 s, and drops them when the
+  queue is nearly full. Ours passes everything. It is the first thing to look at if the fault shows up.
+- Collision warnings came through on their car. An emergency stop hasn't happened.
 
 ## When the hardware is in
 
