@@ -96,6 +96,33 @@ def known():
   return sorted(names)
 
 
+def short_only():
+  """{drive: its short logs} of those without a full one: nothing here can judge them, but nobody should have to notice that by themselves"""
+  full, short = set(), {}
+  for root in DRIVES:
+    for path in glob.glob(f"{root}/*--*--*/?log.zst") + glob.glob(f"{root}/*--*/files/*/?log.zst"):
+      if path.endswith("rlog.zst"):
+        full.add(name_of(path))
+      else:
+        short.setdefault(name_of(path), []).append(path)
+  return {name: sorted(paths) for name, paths in sorted(short.items()) if name not in full}
+
+
+def glance(paths):
+  """What the short logs alone tell: one line"""
+  from openpilot.tools.whiskers.audit import logs
+
+  speeds, engaged = [0.0], [0]
+  for path in paths:
+    for _, m in logs.only(path, ("carState", "selfdriveState")):
+      if m.which() == "carState":
+        speeds.append(m.carState.vEgo)
+      else:
+        engaged.append(m.selfdriveState.enabled)
+  what = "parked all the time" if max(speeds) < 1.0 else f"up to {max(speeds) * 2.237:.0f} mph, engaged {100 * sum(engaged) / len(engaged):.0f}%"
+  return f"{len(paths)} min, {what}. Only the short logs are here, so it has NO review"
+
+
 def workers():
   try:
     busy = BUSY in subprocess.run(["tasklist"], capture_output=True, text=True, timeout=20).stdout if os.name == "nt" else False
@@ -367,6 +394,9 @@ def main():
   if "AUDIT_SCHEMA" not in os.environ and (sources := sorted(glob.glob(f"{HOME}/src_*"), key=os.path.getmtime)):
     os.environ["AUDIT_SCHEMA"] = sources[-1]
   drives = args.drives + ([n for n in known() if not os.path.exists(f"{HOME}/reviews/{n}/score.json")] if args.new else [])
+  if args.new:
+    for name, paths in short_only().items():
+      print(f"{name}: {glance(paths)}", flush=True)
   if not drives:
     print("nothing new" if args.new else p.format_usage())
   failed = 0

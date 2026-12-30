@@ -222,6 +222,15 @@ class TestReview(unittest.TestCase):
       (self.tmp / f"near/{NAME}--11/rlog.zst").write_bytes(b"")
       self.assertEqual(review.known(), ["0000000e--9876543210"], "a drive that still grows waits")
 
+  def test_a_drive_with_only_short_logs_is_named(self):
+    for file in ("near/0000000d--1111111111--0/qlog.zst", "far/0000000c--2222222222/files/0/qlog.zst", "far/0000000c--2222222222/files/1/qlog.zst",
+                 "near/0000000e--3333333333--0/qlog.zst", "far/0000000e--3333333333/files/0/rlog.zst"):
+      (self.tmp / file).parent.mkdir(parents=True, exist_ok=True)
+      (self.tmp / file).touch()
+    with mock.patch.object(review, "DRIVES", [str(self.tmp / "near"), str(self.tmp / "far")]):
+      short = review.short_only()
+    self.assertEqual({name: len(paths) for name, paths in short.items()}, {"0000000c--2222222222": 2, "0000000d--1111111111": 1}, "0e has a full one")
+
   def test_dream_drives_list_keeps_what_others_wrote(self):
     path = self.tmp / "audit.json"
     path.write_text(json.dumps([{"id": "audit-01", "what": "theirs"}]), encoding="utf8")
