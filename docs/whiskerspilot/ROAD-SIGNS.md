@@ -93,6 +93,7 @@ from above (`stop_line.py`, no network) moves a known stop nearer, or up to 10 m
   before counts for 3.5 s, a sign stays where it was, and the map's stops go on. The screen says "Camera Stopped Looking for Signs", once in a drive, also
   when it fails or no picture comes. If the car was stopping for something that only the camera sees, it says "Brake for the Light Yourself" at once, each time. Looking half as often instead was worse: over 186 recorded minutes it braked for three wrong red lights, two of them the
   red hand for pedestrians, and late for real signs.
+- While the route model drives (Driving Model on Auto, with a destination) it doesn't look at all: see [ROUTE-MODELS](ROUTE-MODELS.md#the-setting).
 
 ## How it was checked
 
