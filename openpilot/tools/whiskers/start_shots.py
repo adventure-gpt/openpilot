@@ -143,6 +143,10 @@ def check_start(stage) -> None:
   ui_state.update_params()
   stage.shot("start_no_route", 8, fix, True)
   halves(PANEL_FRACTION)
+  params.put("NavStatus", {"state": "lost", "provider": None, "errors": ["no answer from the route server"]}, block=True)
+  ui_state.update_params()
+  stage.shot("start_off_the_route", 8, fix, True)
+  halves(PANEL_FRACTION)
   params.remove("NavStatus")
   go(None)
 

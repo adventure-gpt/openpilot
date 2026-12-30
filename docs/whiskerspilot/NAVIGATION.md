@@ -120,6 +120,11 @@ free router. Stops, lights, limits and curves always come from the file on the 3
   offline map goes on, and mapsd never waits for the network. **Mapbox's Map Where Yours Ends** (on) turns it off.
 - **A slow signal** doesn't leave holes in the map: the screen asks for the whole view at once, and after a second the map on the 3X stands in until
   Mapbox's is there.
+- **A missed turn without a connection** doesn't take the route away. `navd` looks for the new one in the background while the directions go on. If there is
+  none yet after 8 seconds, or nobody has one, the panel says "Off the route", the old route stays on the map as a line, and nothing else in the car uses it. The
+  search goes on every 10 seconds, and where the car comes back onto the old route in its direction, the directions continue from there. With a
+  router on the 3X ([OFFLINE-MAPS.md](OFFLINE-MAPS.md)) there normally is a new route after about 6 seconds, also without a connection.
+- **After a time without GPS**, as in a tunnel, the stop signs, limits and bends are looked up where the car is on the route, at once.
 - **The check behind lane changes to the left** (is this road one-way?) uses OpenStreetMap's map only, never Mapbox's.
 - What Mapbox calls 3D Lanes, Autopilot Map and ADAS data is only sold to companies by contract. With an ordinary token there are lanes before turns, speed limits,
   congestion and closed roads, which is what is used here.

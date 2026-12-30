@@ -97,6 +97,8 @@ class NavigationLayout(Widget):
     status = ui_state.nav_status
     if ui_state.nav_destination_set and status and status.get('state') == 'error':
       return tr("No route: ") + display_text('; '.join(status.get('errors') or []))
+    if ui_state.nav_destination_set and status and status.get('state') == 'lost':
+      return tr("Off the route, and no new one yet. The old one goes on where the car comes back to it.")
     if ui_state.nav_destination_set:
       return tr("The route starts when the car is on and has a GPS fix.")
     return tr("Search for an address or place. Typing is only available while the car is stopped.")

@@ -451,6 +451,33 @@ class TestRoute(MapTestCase):
     assert not car.drive(0, 100, route=route).on_route
     assert not car.drive(0, 100, bearing=180, route=[(0, 0), (0, 800)]).on_route, "driving it backwards"
 
+  def test_after_a_time_without_gps(self):
+    """It was behind for seconds, and told stop signs that the car had passed in the tunnel."""
+    town = Town()
+    signs = (990, 1390, 1790)
+    places = sorted({(0, y) for y in range(0, 6001, 50)} | {(0, y) for y in signs})
+    town.road(*places, highway="secondary", name="Main Street")
+    for y in signs:
+      town.node(0, y, highway="stop", direction="forward")
+      town.road((-200, y + 10), (0, y + 10), (200, y + 10))
+    for gap in (300, 900, 2500):
+      car = self.car(town)
+      car.drive(0, 700, speed=29.0, route=places)
+      for y in np.arange(700 + gap, 1000 + gap, 29.0):
+        told = [d for _, d, faces in self.stops(car.drive(0, y, speed=29.0)) if faces and d > 0]
+        assert np.allclose(told, [s - y for s in signs if s - y > 0], atol=8), (gap, y, told)
+
+  def test_the_other_way_on_the_same_road(self):
+    """To the end of a road and back: a car that turns around early is on the way back, not on the way there."""
+    town = Town()
+    town.road(*[(0, y) for y in range(0, 2001, 50)], name="Main Street")
+    town.node(0, 500, highway="stop", direction="backward")
+    town.road((-200, 490), (0, 490), (200, 490))
+    car = self.car(town)
+    car.drive(0, 900, route=[*((0, y) for y in range(0, 2001, 50)), *((0, y) for y in range(1950, -1, -50))])
+    ahead = car.drive(0, 800, bearing=180)
+    assert ahead.on_route and [(d, faces) for _, d, faces in self.stops(ahead) if d > 0] == [(300, True)], ahead.stops
+
   def test_the_bypass_lane_that_the_route_leaves_out(self):
     """A real drive: the route went through the middle of the intersection, the driver took the bypass, and the stop sign at its end was not told."""
     town = Town()
