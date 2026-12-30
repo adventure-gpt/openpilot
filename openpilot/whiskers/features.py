@@ -85,6 +85,10 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersIgnoreRadarPoints", Place.DRIVING, tr_noop("Ignore the Radar's Object Reports"), tr_noop(
     "For the first drives after the radar was told to report the objects it sees: they are recorded, and WhiskersPilot follows and brakes as if there " +
     "were none. It does nothing if the radar doesn't report objects."), next_drive=True),
+  Feature("WhiskersCrawlSeen", Place.DRIVING, tr_noop("Below 9 mph, Stop Only for Cars the Camera Saw"), tr_noop(
+    "Without it, WhiskersPilot also stops at walking pace for things that only the radar reports, such as signs and parked cars beside the road in a turn. " +
+    "The car in front still counts when the camera loses it in the last few feet. It does nothing if the radar doesn't report objects."),
+    default=True, next_drive=True),
   Feature("WhiskersSecondWitness", Place.DRIVING, tr_noop("Trust a Car Two Sensors See"), tr_noop(
     "Follows and brakes for a car sooner when the radar or the car's own camera measures it where WhiskersPilot's camera has only a hint of one, and " +
     "notices sooner when somebody cuts in. A sensor alone never brakes. Needs a radar that reports objects, or one of the settings above."),

@@ -15,6 +15,7 @@ from openpilot.common.realtime import DT_MDL, Priority, config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.simple_kalman import KF1D
 from openpilot.whiskers import camera_objects, features
+from openpilot.whiskers.crawl_lead import CrawlLead
 from openpilot.whiskers.second_witness import SecondWitness
 
 
@@ -181,7 +182,7 @@ def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capn
 
 
 class RadarD:
-  def __init__(self, delay: float = 0.0, second_witness: bool = False):
+  def __init__(self, delay: float = 0.0, second_witness: bool = False, crawl_seen: bool = False):
     self.tracks: dict[int, Track] = {}
     self.lead_tracks: list[Track | None] = [None, None]
     self.kalman_params = KalmanParams(DT_MDL)
@@ -196,6 +197,7 @@ class RadarD:
 
     self.ready = False
     self.second_witness = SecondWitness() if second_witness else None  # WhiskersPilot
+    self.crawl_lead = CrawlLead() if crawl_seen else None  # WhiskersPilot
 
   def update(self, sm: messaging.SubMaster, rr: car.RadarData):
     self.ready = sm.seen['modelV2']
@@ -246,8 +248,11 @@ class RadarD:
         else:
           self.lead_prob_filters[i].update(lead_prob)
 
-      leads = [get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x, low_speed_override=True),
+      leads = [get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x,
+                        low_speed_override=self.crawl_lead is None),
                get_lead(self.v_ego, self.ready, self.tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False)]
+      if self.crawl_lead is not None:  # WhiskersPilot
+        leads[0] = self.crawl_lead.choose(self.v_ego, leads, self.tracks)
       if self.second_witness is not None and self.ready:  # WhiskersPilot
         leads[0] = self.second_witness.choose(self.v_ego, sm['modelV2'], self.tracks.values(), leads[0])
       previous = list(self.lead_tracks)  # WhiskersPilot: each lead reads both as they were last frame
@@ -307,7 +312,8 @@ def main() -> None:
 
   # WhiskersPilot: the car's own camera is only for camera_slowdown.py in plannerd then, and the lead stays the driving model's
   not_ours, no_tracks = has_camera_objects(CP) and camera_objects.only_for_slowdown(params), car.RadarData()
-  RD = RadarD(CP.radarDelay, second_witness=features.on(params, "WhiskersSecondWitness"))
+  RD = RadarD(CP.radarDelay, second_witness=features.on(params, "WhiskersSecondWitness"),
+              crawl_seen=CP.brand == "hyundai" and features.on(params, "WhiskersCrawlSeen"))
 
   while 1:
     sm.update()

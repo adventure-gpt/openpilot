@@ -36,8 +36,9 @@ class RecordedDrive(unittest.TestCase):
   """As WhiskersPilot records it with the setting on: radarTracks is there and empty, and the reports are on bus 1"""
 
   def record(self, seconds: float, ego, lead, prob, cruise_radar: bool = True, reports: bool = True, off: float = 0.0, fast: float = 0.0,
-             brakes=lambda t: False) -> str:
-    """ego(t): speed. lead(t): (distance, speed). prob: of the distance, how sure the camera is. off, fast: how wrong the reported distance and speed are"""
+             brakes=lambda t: False, camera=None) -> str:
+    """ego(t): speed. lead(t): (distance, speed). prob: of the distance, how sure the camera is. off, fast: how wrong the reported distance and speed are.
+    camera(t): distance and speed of the car that it sees, if that isn't what the radar has"""
     reporting, cruise, wheels = Radar("stock", True, reports), Radar("stock", True, False), CANPacker("hyundai_can_generated")
     msgs = []
     for frame in range(1, round(seconds / DT)):
@@ -50,7 +51,8 @@ class RecordedDrive(unittest.TestCase):
       if frame % 5 == 0:
         state, tracks = messaging.new_message("carState", valid=True), messaging.new_message("radarTracks", valid=True)
         state.carState.vEgo, state.carState.brakePressed = v, brakes(now)
-        new = [state, tracks, model_message(d * 1.04, v_lead + 0.8, prob(d), v)]
+        seen = (d * 1.04, v_lead + 0.8) if camera is None else camera(now)
+        new = [state, tracks, model_message(*seen, prob(d), v)]
         for msg in new:
           msg.logMonoTime = round(now * 1e9)
         msgs += new
@@ -125,10 +127,16 @@ class TestReportsCheck(RecordedDrive):
     self.assertEqual(report.driven, 0.0)
     self.assertIn("no objects", verdict([report])[1][0])
 
+  def test_walking_pace(self):
+    """Below 4 m/s upstream brakes for an object of the radar that the camera doesn't see at all. WhiskersCrawlSeen takes that away"""
+    path = self.record(12.0, lambda t: 3.0, lambda t: (max(25.0 - 3.0 * t, 1.0), 0.0), lambda d: 0.0, cruise_radar=False)
+    self.assertEqual(reports_check.check(path).moments, [])
+
   def test_braking_for_nothing(self):
-    """Below 4 m/s upstream brakes for an object of the radar that the camera doesn't see at all"""
+    """The camera is sure of a car that drives on, and the only object near it stands"""
     def drive(**kw) -> Report:
-      return reports_check.check(self.record(12.0, lambda t: 3.0, lambda t: (max(25.0 - 3.0 * t, 1.0), 0.0), lambda d: 0.0, cruise_radar=False, **kw))
+      return reports_check.check(self.record(14.0, lambda t: 8.0, lambda t: (14.0 - 8.0 * (t - 7.0), 0.0) if 7.0 < t < 7.5 else (90.0, 8.0), lambda d: 0.95,
+                                             cruise_radar=False, camera=lambda t: (15.0, 8.0), **kw))
     report = drive()
     self.assertEqual([x.why for x in report.moments], [""])
     result, why = verdict([report])
@@ -136,7 +144,7 @@ class TestReportsCheck(RecordedDrive):
     self.assertIn("1 times it would have braked for nothing", why[0])
     self.assertIn("FOR NOTHING", reports_check.text([report]))
 
-    report = drive(brakes=lambda t: t > 7.0)  # the driver did too
+    report = drive(brakes=lambda t: t > 7.3)  # the driver did too
     self.assertEqual([x.why for x in report.moments], ["the driver braked"])
 
   def test_verdict(self):

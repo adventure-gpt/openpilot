@@ -76,7 +76,7 @@ class Report:
 def check(path: str) -> Report:
   r, CP, objects = Report(path), sonata(), RadarObjects()
   cruise = [CANParser("hyundai_can_generated", [("SCC11", 50)], bus) for bus in (0, 2)]  # 2: moved to the camera side of the harness
-  radards = {on: (RadarD(CP.radarDelay), Messages()) for on in (False, True)}
+  radards = {on: (RadarD(CP.radarDelay, crawl_seen=True), Messages()) for on in (False, True)}
   delay = CP.longitudinalActuatorDelay + DT_MDL
   state, t0, last, waiting = None, None, None, []
   followed: deque[tuple[float, float, float]] = deque()  # the one object that it follows now: time, distance, relative speed

@@ -71,7 +71,7 @@ def check(path: str) -> Report:
   CP = sonata(strong=True)
   use_camera_objects(CP)
   camera = interfaces[CAR.HYUNDAI_SONATA].RadarInterface(CP)
-  ways = {on: (RadarD(CP.radarDelay, second_witness=on), Messages(), HardBrake(CP, -6.0)) for on in (False, True)}
+  ways = {on: (RadarD(CP.radarDelay, second_witness=on, crawl_seen=True), Messages(), HardBrake(CP, -6.0)) for on in (False, True)}
   listed = points = car.RadarData()
   points_at = -1e18
   raw = RadarObjects()
