@@ -39,9 +39,9 @@ KINDS = {
   "charging": "charging|charger|chargers|ev charger|ev charging|ev|charging station|charging stations|car charger",
   "coffee": "coffee|coffee shop|coffee shops|cafe|cafes|espresso",
   "food": "food|eat|restaurant|restaurants|lunch|dinner|places to eat|somewhere to eat|diner|diners",
-  "fastfood": "fast food|burger|burgers|drive thru|drive through",
+  "fastfood": "fast food|burger|burgers|drive thru|drive through",  # codespell:ignore thru
   "pizza": "pizza|pizzeria",
-  "bakery": "bakery|donut|donuts|doughnuts|bagel|bagels",
+  "bakery": "bakery|donut|donuts|doughnuts|bagel|bagels",  # codespell:ignore doughnuts
   "icecream": "ice cream|icecream",
   "bar": "bar|bars|pub|pubs|brewery|breweries|beer",
   "grocery": "grocery|groceries|grocery store|grocery stores|supermarket|supermarkets|food store",
