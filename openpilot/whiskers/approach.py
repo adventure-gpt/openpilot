@@ -257,6 +257,10 @@ LEAD_LATER = 0.6         # share of what is missing to that that it asks for les
 LEAD_LATER_ABOVE = ((5.0, 9.0, 21.5, 25.0), (0.0, 1.0, 1.0, 0.0))
 LEAD_LATER_KNOWN = ((3.0, 4.5), (0.0, 1.0))  # s that the car ahead has been the same one, share: not for one that only just came into view
 LEAD_SAME = 0.1          # share of its distance that the camera's distance may jump by from one frame to the next, and 2 m at least: far away it does
+# behind a car that stands the last 2 mph took 2.4 and 3.4 s, with 0.15 to 0.3 m/s^2 (drive 0000001a): rolling up at walking pace. So it ends the stop
+FINISH = 0.55            # m/s^2
+FINISH_BELOW = 1.0       # m/s
+FINISH_WITHIN = 7.5      # m from that car
 LEAD_END = ((0.5, 2.5), (0.5, 1.5))  # m/s, m/s^2: no more than this at the end, for the sake of that
 # with the gap already short it still pulled at 0.3 to 0.5 m/s^2, and had to brake for it 3 s later
 CROWD_ROOM = 0.2         # s more than openpilot keeps: closer than that it pulls no more...
@@ -681,6 +685,11 @@ class Approach:
     share = float(np.interp(w.v, *LEAD_LATER_ABOVE) * np.interp(self.known_for, *LEAD_LATER_KNOWN))
     return max(need - LEAD_LATER * max(LEAD_FIRM - need, 0.0) * share, 0.0)
 
+  @staticmethod
+  def _finishing(w: World, planned: float) -> bool:
+    """Whether only the last bit of a stop behind a standing car is left. Not while the plan pulls up to it"""
+    return bool(w.leads) and planned < 0.0 and w.v < FINISH_BELOW and w.leads[0][0] < FINISH_WITHIN and w.leads[0][1] < LEAD_STANDS / 5
+
   def _uncrowded(self, w: World, planned: float) -> float:
     """The plan, without pulling up to a car that is too close already"""
     near = LEAD_GAP + (w.follow + CROWD_ROOM) * w.v if w.v >= CROWD_ABOVE else 0.0
@@ -888,6 +897,8 @@ class Approach:
     self.asked["even"] = min(self.demands["even"].update(self._even(w) if self.on.even else 0.0), HARDEST)
     self.asked["curve"] = self.demands["curve"].update(self._curve(w) if self.on.curve else 0.0)
     self.asked["lead"] = self.demands["lead"].update(self._lead(w) if self.on.lead else 0.0)
+    if self.on.lead and self._finishing(w, planned):
+      self.asked["lead"] = max(self.asked["lead"], FINISH)
     self._feel(w)
     self.demands["sign"].start = self._firm(w) - SIGN_SOON
     sign, lift = self._sign(w) if self.on.stop else (0.0, 0.0)

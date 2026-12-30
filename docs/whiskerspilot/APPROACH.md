@@ -76,6 +76,8 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
   1.1 m/s²): where less than 1.5 is needed it asks for 0.6 of the difference less. Below 11 mph, and where 1.5 or more is needed, nothing changes, nor for a car that has
   been ahead for less than 3 s, nor above 56 mph (from 48 mph on it fades), because there the camera takes a standing car for a moving one at first. The six approaches of that drive
   as simulator scenes: 1 to 9 m nearer at 20 mph, hardest braking 0.05 to 0.26 m/s² more, the 16 scenes with a car that brakes at 1.5 to 6 m/s² within 0.03. Not driven yet.
+  Below 2 mph, within 7.5 m of a car that stands, it ends the stop with 0.55 m/s² instead of rolling up with 0.15 to 0.3: on 2026-12-30 that took 2.4 and 3.4 s. Worked out from that drive's log it takes 1.5 s,
+  and the car stands 0.5 to 0.9 m farther back. Recorded video hardly shows it.
 - **After the gas pedal at a stop sign** it sets off with 0.8 m/s² at most, for 12 m or up to 9 mph, because that press may only be to move up and look. For more, stay on the gas.
 - **Keep Up Speed** raises only the model's request, to 0.4 m/s² at most, and to 0.7 where 10 mph or more are missing. It never passes the set speed and never overrules cruise or the lead planner. Behind a car that is no slower it works from 2.4 s on (4 s until 2026-12-30). **It does nothing unless
   the map knows the next 10 s of road.** Any reason to be slow turns it off: a car or a hint of one, a stop, a curve, a turn within 200 m, a sign, light, yield or crossing that

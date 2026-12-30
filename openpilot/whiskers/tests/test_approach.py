@@ -667,6 +667,17 @@ class TestLeadStops(unittest.TestCase):
     assert asked(5.0, jumps=0.0) == later
     assert asked(5.0, other=True) == at_once  # the car in front has left the lane, and there is another one
 
+  def test_it_ends_a_stop_behind_a_standing_car(self):
+    """Drive 0000001a: with the car ahead standing, the last 2 mph took 2.4 and 3.4 s"""
+    def asked(v: float, distance: float = 6.0, lead: float = 0.0, plan: float = -0.2, settings: Settings = ONLY["lead"]) -> float:
+      rule = Approach(settings, DT_MDL)
+      return [-rule.cap(world(v, leads=((distance, lead),), lead_accels=(0.0,)), plan) for _ in range(40)][-1]
+    assert asked(0.8) >= approach.FINISH
+    assert asked(0.8, distance=9.0) < approach.FINISH    # there is room to pull up
+    assert asked(0.8, plan=0.3) <= 0.0                   # and it does
+    assert asked(0.8, lead=0.6) < approach.FINISH        # that car rolls on
+    assert asked(0.8, settings=ONLY["stop"]) == 0.2
+
   def test_a_steady_car_ahead_is_no_stop(self):
     rule = Approach(ONLY["lead"], DT_MDL)
     for _ in range(50):
