@@ -73,6 +73,8 @@ SIGN_UP = (0.8, 5.0)             # m of its middle above the road, and
 UP_GRADE = 0.04                  # this much more either way for each meter ahead, for hills
 LIGHT_UP = 2.2                   # m: brake lights are lower
 LIGHT_SHAPE = (0.2, 0.62)        # width to height: a light is a tall box
+LIGHT_FACES_US = 0.33            # and one turned to another road looks narrower
+GREEN_SURE = 0.9                 # how sure the network is of a green lamp that overrules a red one
 LIGHT_SCORE, LIGHT_SCORE_MAP = 0.55, 0.45  # of the network, usually, before a red one counts
 LIGHT_SIDE = 9.0                 # m to either side of the car's path
 LIGHT_TOGETHER = 14.0            # m, lights this close together are for one junction
@@ -652,11 +654,29 @@ class Stops:
         if side > OTHER_LANE and any(t.lamp in ("green", "yellow") and t.turned_yellow == math.inf and abs(t.beside) < side and
                                      -20.0 < t.place - stop.place - LIGHT_TO_LINE < SAME_JUNCTION for t in lights):
           stop.action, stop.why = "nothing", "red for another lane"
+        elif self._green_is_nearer(group, at):
+          stop.action, stop.why = "nothing", "red for another road"
       out.append(stop)
     for line in lines:
       out.append(Stop(self._number(-line.id), "signal", line.place, on_map=True, sure=line.sure, why="no light seen"))
     self._still_red(out, at, time)
     return out
+
+  def _green_is_nearer(self, group: list[Track], at: float) -> bool:
+    """Is a clearly lit green one over our way at least as tall in the picture as every red one here? Then the red ones can't hang nearer, wherever their
+    size seems to put them: they are the same junction's, for another lane or road. At night the dim ones across it seemed 70 m nearer than ours."""
+    red = [t for t in group if t.lamp == "red" and t.strong]
+    if not red:
+      return False
+    tall, near = max(t.last.seen.height for t in red), min(t.place for t in red)
+    for t in self.tracks:
+      if t.kind == "signal" and t.lamp == "green" and t.last.seen.lamps[2] > GREEN_SURE and t.strong and t.score >= LIGHT_SCORE and \
+         LIGHT_FACES_US <= t.faces <= LIGHT_SHAPE[1] and t.place > near and t.last.seen.height >= tall and \
+         all(abs(t.last.time - r.last.time) < 0.3 for r in red):
+        ahead = max(near - at, 1.0)  # where it hangs if it is at the red ones' place
+        if abs(t.beside) * ahead / max(t.place - at, 1.0) < LIGHT_SIDE + 0.06 * ahead:
+          return True
+    return False
 
   @staticmethod
   def _one_arm(a: Track, b: Track) -> bool:
@@ -676,7 +696,7 @@ class Stops:
       if since == time:
         continue
       near = [s for s in stops if abs(s.place - red.place) < MATCH + MATCH_SHARE * max(red.place - at, 0.0)]
-      over = any(s.lamp in ("green", "yellow") or s.why == "red for another lane" for s in near)
+      over = any(s.lamp in ("green", "yellow") or s.why.startswith("red for another") for s in near)
       if over or time - since > STILL_RED or red.place < at - KEEP_BEHIND:
         del self.red[number]
         continue
@@ -684,6 +704,10 @@ class Stops:
       if stop is None:
         stop = Stop(number, "signal", red.place, camera=True, strong=red.strong, on_map=red.on_map, sure=red.sure, side=red.side, real=red.real)
         stops.append(stop)
+      for other in stops:
+        if other is not stop and other.id == number:  # the lights that had it are now taken for another place
+          other.id = next(self.ids)
+          self.known = {k: other.id if v == number else v for k, v in self.known.items()}
       stop.id, stop.place, stop.action, stop.lamp, stop.why = number, red.place, "stop", red.lamp, "red a moment ago"
 
   @staticmethod
