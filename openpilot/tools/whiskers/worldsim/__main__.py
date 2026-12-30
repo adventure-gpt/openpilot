@@ -52,7 +52,7 @@ def _runs(p: argparse.ArgumentParser, one: bool = False) -> None:
   p.add_argument("--jobs", type=int, default=1, help="how many runs at once")
   p.add_argument("--threads", type=int, default=2, help="processor threads for the driving model, for each run")
   p.add_argument("--video", action="store_true", help="write a film of each run")
-  p.add_argument("--set", action="append", default=[], metavar="Setting=1", help="a WhiskersPilot setting for these runs")
+  p.add_argument("--set", action="append", default=[], metavar="Setting=1", help="a WhiskersPilot setting for these runs, or @file with one on each line")
   p.add_argument("--disturb", type=float, help="how much this car differs from the usual one: 1 is the spread seen between cars")
   p.add_argument("--seeds", type=int, default=1, help="how many differently disturbed cars")
   p.add_argument("--radar", nargs="?", type=float, const=sc.RADAR, metavar="METERS",
@@ -127,7 +127,8 @@ def shared(scenarios: list[sc.Scenario], share: str | None) -> list[sc.Scenario]
 
 
 def adjusted(scenarios: list[sc.Scenario], args) -> list[sc.Scenario]:
-  settings = tuple(tuple(s.partition("=")[::2]) for s in args.set)
+  lines = [line for one in args.set for line in (Path(one[1:]).read_text(encoding="utf-8").splitlines() if one.startswith("@") else [one])]
+  settings = tuple(tuple(line.strip().partition("=")[::2]) for line in lines if line.strip() and not line.startswith("#"))
   out = []
   for s in scenarios:
     s = replace(s, settings=(*s.settings, *settings))

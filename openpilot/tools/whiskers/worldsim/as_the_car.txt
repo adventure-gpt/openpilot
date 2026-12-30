@@ -1,0 +1,25 @@
+# What the operator's car has set and the software doesn't by itself, 2026-12-30: --set @openpilot/tools/whiskers/worldsim/as_the_car.txt
+WhiskersBendSpeed=1
+WhiskersCameraSlowdown=1
+WhiskersDashDistance=1
+WhiskersEarlySlowdown=1
+WhiskersLaneEnds=1
+WhiskersLaneGuardRoom=1
+WhiskersLearnedCurves=1
+WhiskersLearnedMargin=1
+WhiskersLimitPress=1
+WhiskersLimoStop=1
+WhiskersLowSpeedTorque=1
+WhiskersLowSpeedTorqueRate=1
+WhiskersMapCurves=1
+WhiskersRadarLead=1
+WhiskersRoadMemory=1
+WhiskersRunsWide=1
+WhiskersSecondWitness=1
+WhiskersSeenStops=2
+WhiskersSetSpeedButtons=1
+WhiskersSignCamera=1
+WhiskersSpeedChime=0
+WhiskersSteerWhileBraking=1
+WhiskersTurnSignals=1
+WhiskersTurnSpeed=1
