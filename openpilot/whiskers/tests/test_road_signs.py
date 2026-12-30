@@ -368,9 +368,11 @@ class TestPace(unittest.TestCase):
 
   def test_the_driving_model_goes_first(self):
     assert self.looks(signsd.Pace(), 60.0, 0.010).every == signsd.EVERY
-    pace = self.looks(signsd.Pace(), 4.0, 0.025)
-    assert pace.every == 2 * signsd.EVERY and not pace.stopped, "31 and 25 ms are more than 50"
-    assert self.looks(pace, 4.0, 0.025).stopped == "a look took too long"
+    pace = self.looks(signsd.Pace(), 60.0, 0.028, model=0.0342)
+    assert pace.every == signsd.EVERY and not pace.stopped, "as measured on the 3X: the driving model hardly waits for a piece"
+    pace = self.looks(signsd.Pace(), 4.0, 0.045)
+    assert pace.every == 2 * signsd.EVERY and not pace.stopped, "a look isn't done when the next one begins"
+    assert self.looks(pace, 4.0, 0.045).stopped == "a look took too long"
     assert self.looks(signsd.Pace(), 8.0, 0.010, model=0.043).stopped, "a slower driving model leaves less"
     assert self.looks(signsd.Pace(), 8.0, 0.010, drops=10.0).stopped == "the driving model lost pictures"
 

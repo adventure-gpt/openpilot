@@ -41,6 +41,10 @@ LEAST_COUNTS = 2.0
 # m to keep behind a car that is seen to brake hard, instead of STOP_MARGIN: the camera places it 1 to 1.5 m too far away, and the brakes give 0.2 to 0.4 m/s^2
 # less than asked
 SEEN_MARGIN = 4.0
+# Harder braking than usual goes on until our car is as slow as the one ahead. Close behind it the camera model puts it 7 m too far away, and the braking that
+# would just have been enough was eased from 5.3 to 3.5 m/s^2 for that: a hit at 8 to 10 mph, 5 of 5 times (simulated, 45 mph, 6 m/s^2)
+LETS_GO = 0.3           # m/s^3
+HOLDS_BEHIND = 5.0      # m/s, only behind a car that has almost stopped. One that slows down for a moment and drives on would get a jab for nothing
 
 
 def can_brake_harder(CP) -> bool:
@@ -101,6 +105,7 @@ class HardBrake:
     self.objects = [-1, -1]  # the sensor's object that each lead was in the last frame, -1 for the camera's word alone
     self.active = False
     self.asked = 0.0
+    self.strong = 0.0  # m/s^2, what update() asked for last
 
   @property
   def enabled(self) -> bool:
@@ -111,7 +116,7 @@ class HardBrake:
       need.clear()
     self.objects = [-1, -1]
     self.active = False
-    self.asked = 0.0
+    self.asked = self.strong = 0.0
 
   def least(self, v_ego: float, a_ego: float, lead, seen: Seen, planned: float) -> float:
     """The plan, or what it takes to stay clear of a car ahead whose speed shows that it brakes hard, down to ACCEL_MIN. Needs no stronger limit"""
@@ -146,5 +151,11 @@ class HardBrake:
 
     # the mildest of the last frames has to call for it, so no single frame can
     need, sensor = max(((min(n), o != -1) for n, o in zip(self.needs, self.objects, strict=True) if calls_for_it(n)), default=(0.0, False))
-    self.active = need > 0.0
-    return max(-need * (RESERVE_BEHIND if sensor and a_ego > -need else RESERVE), self.limit) if self.active else None
+    reserve = RESERVE_BEHIND if sensor and a_ego > -need else RESERVE
+    ahead = radar_state.leadOne
+    holds = seen.after and ahead.present and ahead.vLead - seen.slower < HOLDS_BEHIND and v_ego > MIN_SPEED
+    held = self.strong - LETS_GO * DT_MDL if holds else 0.0
+    asked = min(max(need * reserve, held), -self.limit)
+    self.active = asked > -ACCEL_MIN
+    self.strong = asked if self.active else 0.0
+    return -asked if self.active else None

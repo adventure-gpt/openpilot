@@ -164,7 +164,7 @@ def fit(asked: Asked, name: str, house: str, street: str, town: str, state: str,
   """How well a place answers the query."""
   name_words = words(name)
   found: set[str] = set()
-  for part in (name_words, words(street), words(town)):
+  for part in (name_words, words(house), words(street), words(town)):  # the number can also stand behind a name
     found |= set(part) | {a + b for a, b in itertools.pairwise(part)}  # "Newcastle" is also "New Castle"
   missing = [w for w in asked.words if w not in found]
   # "Delaware" or "New York" at the end can also be the town
