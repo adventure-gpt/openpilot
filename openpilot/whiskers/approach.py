@@ -190,6 +190,8 @@ SIGN_NEARER = 0.05       # ...this from picture to picture: 2.6 m within 13 m of
 # A plan that only rolls there moves its slowest place on with the car: at a sign that the map lacks (0c 1:08) from 1 m before the driver's place, seen from
 # 30 m away, to 14 m past it, into the cross street. So it may come nearer, but go away by no more than this. A plan that stands for a while may move it
 ROLL_AWAY = 2.0          # m
+# From 50 m away the model has been 9 m short, and the car stopped there, too early, and again at the line
+ROLL_NEAR = 30.0         # m, the place counts from here on
 ROLL_STANDS = 0.5        # m/s
 # m/s, m/s^2: no more than this for the last 2 m, where the model's place is only noise. The model may ask for more
 SIGN_END = ((0.3, 1.2, 2.5), (0.9, 1.9, 2.3))
@@ -679,6 +681,8 @@ class Approach:
     self.full = self.full + 1 if slowest < ROLL_STANDS else 0
     if self.stop_at is None or self.by_sign or self.full >= STOP_FRAMES:
       self.nearest = None
+      return
+    if self.nearest is None and self.stop_at > ROLL_NEAR:
       return
     place = self.odometer + self.stop_at
     self.level = place if self.nearest is None else self.level + SIGN_STEADY * (place - self.level)
