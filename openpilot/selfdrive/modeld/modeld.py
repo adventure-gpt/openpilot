@@ -183,8 +183,7 @@ class ModelState:
 
     stride, y_height, uv_height, _ = get_nv12_info(cam_w, cam_h)
     self.frame_copy_size = stride * (y_height + uv_height)
-    if chestnut:
-      self.camera_warp = None
+    self.camera_warp = None if chestnut else type(self).camera_warp  # its own from here on: pack_inputs depends on it
     self.pack_inputs()
     self.run_warp = load_model(f'driving_warp_{cam_w}x{cam_h}', chestnut)['run']
     self.run_model = jits['run']
