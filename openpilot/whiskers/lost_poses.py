@@ -4,8 +4,11 @@ When modeld loses a picture, it marks the next pose of the camera as not valid. 
 and so did everything after them, for up to a quarter of a second. That is "TAKE CONTROL IMMEDIATELY", for 50 ms without a pose: on 2026-12-30 it came up
 at a standstill, the only picture lost in 45 minutes. For the model itself openpilot allows 1% of lost pictures (modeldLagging).
 
-So one pose may be bad, if the ones before it were good. Two in a row are a fault, as before, and so is anything else that isn't valid. A bad pose is
-never used: locationd skips it, and goes on with the gyroscope and the accelerometer.
+So one pose may be bad, if the one before it was good. Two in a row are a fault, as before, and so is anything else that isn't valid. locationd skips a bad
+pose, and goes on with the gyroscope and the accelerometer. calibrationd averages it in with the others, as upstream does.
+
+This does not see a long gap: however many pictures are lost in a row, only the first pose after them is bad. That is for modeldLagging, from three on,
+and for selfdrived's check that the model is alive. Whoever loosens the 1% there has to think of this here.
 """
 from __future__ import annotations
 

@@ -15,6 +15,12 @@ LOST = 150.0         # s of driving after the last position: longer than a tunne
 MAP_GONE = 20.0      # s of driving without a word from the map's process, which sends every second, also without a map
 SHOW_SECONDS = 6.0   # on the screen, once for each reason in a drive
 SECOND = "No stop signs or limits from the map: brake yourself"
+GPS, MAP = frozenset({"qcomgpsd", "ubloxd"}), frozenset({"mapinfod"})
+
+
+def expected(sm, names: frozenset[str]) -> bool:
+  """Whether one of these should be running, says manager. Also when it has crashed or hangs."""
+  return any(p.shouldBeRunning for p in sm['managerState'].processes if p.name in names)
 
 
 class NoGps:
@@ -35,9 +41,10 @@ class NoGps:
     elif moving:
       self.silent += DT_CTRL
 
-    if self.without > (LOST if self.fixed else NEVER_YET):
+    # only where they belong: a replay, a simulation or a PC has no such process
+    if self.without > (LOST if self.fixed else NEVER_YET) and expected(sm, GPS):
       reason = "GPS Lost" if self.fixed else "No GPS"
-    elif self.silent > MAP_GONE:
+    elif self.silent > MAP_GONE and expected(sm, MAP):
       reason = "The Map Stopped Working"
     else:
       return None
