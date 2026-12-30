@@ -1,4 +1,5 @@
-"""Below the speed limit: the set speed that one press of the button on the steering wheel takes, and which button (WhiskersPilot)."""
+"""Below the speed limit: the set speed that one press of the button on the steering wheel takes, and which button. Or for a moment the new one, when it
+follows the limit by itself (WhiskersPilot)."""
 from __future__ import annotations
 
 import raylib_nb as rl
@@ -7,6 +8,7 @@ from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers.overlays import Overlay, Zones
 from openpilot.selfdrive.ui.whiskers.overlays.car_data import centered, current, plate
+from openpilot.system.ui.lib.multilang import tr
 from openpilot.whiskers import limit_press, theme
 
 TOP, HEIGHT = 158, 70  # from the top of the sign's zone: capital letters 2.6 mm high, to be read at a glance
@@ -19,12 +21,25 @@ def offered() -> float:
   return car.setSpeedOffer if car is not None else 0.0
 
 
+def by_itself() -> bool:
+  car = current('whiskersCarState')
+  return car is not None and car.setSpeedByLimit
+
+
 class SetSpeedOffer(Overlay):
-  PARAMS = (limit_press.PARAM,)
+  PARAMS = (limit_press.PARAM, limit_press.AUTO_PARAM)
 
   def render(self, zones: Zones) -> None:
     offer, car = offered(), current('carState')
-    if not offer or car is None:
+    if car is None:
+      return
+    if not offer:
+      if by_itself():
+        zone = zones.speed_limit
+        box = rl.Rectangle(zone.x, zone.y + TOP, zone.width, HEIGHT)
+        plate(box, theme.CYAN)
+        number = round(car.vCruiseCluster * (1.0 if ui_state.is_metric else CV.KPH_TO_MPH))
+        centered(tr("Set {}").format(number), box.x + 8, box.width - 16, box.y + 7, 44, theme.ON_CYAN)
       return
     zone = zones.speed_limit
     box = rl.Rectangle(zone.x, zone.y + TOP, zone.width, HEIGHT)

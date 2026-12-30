@@ -174,6 +174,16 @@ class TestSignalPause(OpenpilotTestCase):
     assert not drive.step(1.0, right=True, mph=40)
     assert drive.step(right=True, mph=24)
 
+  def test_not_at_a_turn_that_whiskerspilot_makes(self):
+    drive = Drive()
+    assert drive.step(1.0, right=True, mph=10)
+    drive.sm['whiskersLaneChange'].turnOurs = True
+    assert not drive.step(1.0, right=True, mph=10), "the signal is on for the others"
+    drive.sm['whiskersLaneChange'].turnOurs = False
+    assert not drive.step(3.0, right=True, mph=10), "and doesn't take the steering away in the middle of the turn"
+    drive.step(2.0)
+    assert drive.step(1.0, right=True, mph=10), "the next one does"
+
   def test_no_flapping_around_the_speed(self):
     drive = Drive()
     assert drive.step(left=True, mph=24)

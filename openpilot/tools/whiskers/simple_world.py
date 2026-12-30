@@ -22,6 +22,7 @@ from opendbc.car.hyundai.interface import CarInterface as HyundaiInterface
 from opendbc.car.hyundai.values import CAR as HYUNDAI
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.cereal import messaging
+from openpilot.common.constants import CV
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.tools.sim.bridge.common import QueueMessage, QueueMessageType, SimulatorBridge
@@ -85,6 +86,9 @@ class Road:
     return i + float(d @ (math.cos(h), math.sin(h))), float(d @ (-math.sin(h), math.cos(h)))
 
 
+NUDGE = 30000.0  # as the simulated Sonata has it: 300 at the wheel, where 150 counts as steering
+
+
 class SimpleWorld(World):
   def __init__(self, status_q, road: Road, speed: float, lead: list[tuple[float, float]] | None, lead_gap: float, seconds: float,
                trace: str | None = None, signals: list[tuple[float, float, str]] | None = None, route: dict | None = None,
@@ -92,9 +96,11 @@ class SimpleWorld(World):
                lane: float = LANE, lines: bool = True, place: float = 0.0, clutter: list[tuple[float, float, float]] | None = None):
     """lead: (seconds after engaging, speed) breakpoints for the car ahead, or None. signals: when the driver holds the turn
     signal, (from, to, side) in seconds after engaging. route: the next maneuver as navd would describe it, with a driver who
-    signals when asked to. reveal: the car ahead can't be seen until it is this close, as when traffic in between changes lanes.
+    signals when asked to, and with "nudge" turns the wheel a little that way after it.
+    reveal: the car ahead can't be seen until it is this close, as when traffic in between changes lanes.
     gas: when the driver's foot is on the gas, (from, to) in seconds after engaging.
     map_info: what mapinfod would say: {"stop": m after engaging, to a stop sign} and, with "curves", the road's own curves,
+    "limits": [(m after engaging, mph)],
     "reach": m of road ahead that the map answers for. Without it the car takes it that there is no map.
     clutter: standing things that only the radar reports: (m after engaging, m to the left, from how far the radar has it). Nothing is there to hit.
     lines: without them it is a country road of two lanes' width. place: m to the right of the lane's middle, where the car is until it is engaged."""
@@ -231,6 +237,8 @@ class SimpleWorld(World):
       self.engaged_s = self.s
     if self.gas_pressed:
       state.user_gas = 0.3
+    if self.route is not None and self.route.get("nudge") and self.asked_at is not None and 2.5 < time.monotonic() - self.asked_at < 3.1:
+      state.user_torque = NUDGE if self.asked_side == "left" else -NUDGE
     if self.map_info is not None and self.engaged_at is not None and time.monotonic() - self.map_sent >= 1.0:  # as mapinfod, once a second
       self._send_map()
     side = self._signal()
@@ -288,6 +296,12 @@ class SimpleWorld(World):
     info.reach = self.map_info.get("reach", 0.0)
     if "stop" in self.map_info:
       info.stops = [{"distance": self.map_info["stop"] - (self.s - self.engaged_s), "kind": "stopSign", "facesUs": True}]
+    if "limits" in self.map_info:  # (m after engaging, mph)
+      driven = self.s - self.engaged_s
+      info.speedLimit = next((mph * CV.MPH_TO_MS for at, mph in reversed(self.map_info["limits"]) if at <= driven), 0.0)
+      ahead = next(((at - driven, mph) for at, mph in self.map_info["limits"] if at > driven), None)
+      if ahead is not None:
+        info.nextSpeedLimitDistance, info.nextSpeedLimit = ahead[0], ahead[1] * CV.MPH_TO_MS
     if self.map_info.get("curves"):
       info.curves = [{"start": start - self.s, "end": end - self.s, "radius": radius, "heading": heading}
                      for start, end, radius, heading in self.road.curves() if end > self.s and start < self.s + 600]

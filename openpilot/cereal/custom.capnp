@@ -60,6 +60,8 @@ struct WhiskersLaneChange @0xf35cc4560bbf6ec2 {
   assisted @6 :Bool;             # the lane change under way was started without a nudge
   lanesLeft @7 :Int8;            # lanes seen on each side of the car's, at least; -1 if unknown
   lanesRight @8 :Int8;
+  turnOurs @9 :Bool;             # the driver's signal is for a turn of the route that WhiskersPilot is going to make
+  turnWaits @10 :Bool;           # and it makes it once the driver presses the gas: there is a sign or a light
 
   enum Side {
     none @0;
@@ -93,6 +95,7 @@ struct WhiskersCarState @0xda96579883444c35 {
   lightSwitch @8 :LightSwitch;
   darkOutside @9 :Bool;          # the car's own light sensor. Also in the rain by day. False too if the car doesn't say
   setSpeedOffer @10 :Float32;    # km/h like carState.vCruise: what one press of the set speed button takes, for a new speed limit. 0 if nothing
+  setSpeedByLimit @11 :Bool;     # the set speed has just changed by itself for a new speed limit
 
   enum LightSwitch {
     unknown @0;

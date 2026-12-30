@@ -26,7 +26,7 @@ OFF = {"WhiskersMapCurves", "WhiskersFactoryCameraLead", "WhiskersCameraSlowdown
        "WhiskersLowSpeedTorqueRate",
        "WhiskersTurnSpeed", "WhiskersRunsWide", "WhiskersLaneEnds", "WhiskersTailnetPage",
        "WhiskersRoadConditions", "WhiskersUsualRoutes", "WhiskersFastGps", "WhiskersVoiceCommands",
-       "WhiskersBookmarkNotes", "WhiskersSignalPause", "WhiskersSideView",
+       "WhiskersBookmarkNotes", "WhiskersSideView",
        "WhiskersRoadMemory", "WhiskersLearnedCurves", "WhiskersLearnedStops", "WhiskersLearnedMargin"}
 
 
@@ -47,6 +47,8 @@ class TestList(OpenpilotTestCase):
                "WhiskersStopNormal", "WhiskersStopAggressive", "WhiskersGoNormal", "WhiskersGoAggressive",  # what he liked of each driving mode
                "WhiskersLimoStop",  # he asked for it, 2026-12-30
                "WhiskersUnansweredStop",  # the operator's choice, 2026-12-29
+               "WhiskersAutoSetSpeed", "WhiskersLimitOver", "WhiskersSignalPause",  # his choice, 2026-12-30: "assume my next drives ARE TEST drives"
+               "WhiskersSignalAtStop",  # keeps a lane change from beginning, and never begins one
                "WhiskersCrawlSeen"}  # takes braking away that only the radar's object reports would add
     assert {feature.param for feature in features.of(Place.DRIVING) if feature.default} == gentler, "what drives differently is off until it was tried"
 
@@ -55,7 +57,7 @@ class TestList(OpenpilotTestCase):
     for feature in FEATURES:
       assert feature.title and feature.description.endswith("."), feature.param
       if feature.choices:
-        assert feature.default in [choice for choice, _ in feature.choices] and 2 <= len(feature.choices) <= 4, feature.param
+        assert feature.default in [choice for choice, _ in feature.choices] and 2 <= len(feature.choices) <= 7, feature.param
       else:
         assert isinstance(feature.default, bool), feature.param
 

@@ -1,17 +1,22 @@
 # Lane changes and turn signals
 
-Three settings in Settings, Whiskers, Driving. All are **off** until you turn them on, and with all of them off, lane changes work exactly
-as in upstream openpilot: signal, then nudge the wheel.
+Three settings in Settings, Whiskers, Driving. **Lane Changes for Your Route** is on since 2026-12-30, the other two are off until you turn them on. With all of them off,
+lane changes work exactly as in upstream openpilot: signal, then nudge the wheel. Only the least speed is 10 mph instead of 20 while Pause Steering on Signal is at 10, as it comes.
 
 | Setting | What it does |
 |---|---|
 | **Lane Change on Turn Signal** | Above 40 mph, your turn signal alone starts the lane change. No nudge. |
-| **Lane Changes for Your Route** | When the route needs another lane, WhiskersPilot asks for your turn signal ("Signal Right to Change Lanes"), then changes lanes by itself once it's clear, one lane at a time. |
+| **Lane Changes for Your Route** | When the route needs another lane, WhiskersPilot asks for your turn signal ("Signal Right to Change Lanes"), and your nudge of the wheel starts the change, one lane at a time. With Lane Change on Turn Signal on too, it goes by itself once it's clear. |
 | **Turn Signals for Your Route** | Reminds you to signal for the route's turns. Not for one that is over, nor within 10 seconds after your own signal to that side. It can't put the Sonata's signals on by itself: see below. |
+
+The operator, 2026-12-30: "the signal requested, human enabling the signal, then nudging the wheel to confirm it's good." Until then the route's lane changes needed no nudge.
 
 The car never changes lanes without its own turn signal on. You are responsible for looking first, every time.
 
 ## What it waits for
+
+With a nudge the wheel is your word that the lane is free, as in upstream: only the car's own blind spot warning and 20 mph (or 10, see the end) hold it back. The whole list is
+for a lane change without a nudge.
 
 | It needs | Otherwise |
 |---|---|
@@ -26,6 +31,10 @@ The car never changes lanes without its own turn signal on. You are responsible 
 
 **A signal for a turn of the route is not for a lane.** Within 200 m or 12 seconds of a turn of the route, a signal that way starts no lane change, also with the usual nudge
 ([TURNS.md](TURNS.md)).
+
+**It knows its lane where that can be told (2026-12-30).** The driving model sees one lane beside the car at most. Where the road ends right beside the car, it is in the
+outermost lane, and the map says how many there are. So from the far lane of a highway it asks 25 seconds earlier for each further lane (65 s before an exit two lanes away
+instead of 40), and it asks for an exit of two lanes from there, too. Before, it took itself to be in the right lane already. In a middle lane it still goes by what it sees.
 
 **To stop a lane change:** turn the wheel the other way, signal the other way, or brake or cancel as always. In the first second and
 a half a car appearing in the blind spot stops it too. Stopping one, or signaling away from what the route wants, also stops the
@@ -88,3 +97,23 @@ road the car could be on there goes one way (`whiskersRoad`). It runs only with 
 `selfdrived` shows the alerts.
 
 `python -m openpilot.tools.whiskers.lab.lane_check` checks it against real highway video.
+
+## When a turn signal isn't for a lane change
+
+The operator, 2026-12-30: "Ideally it'd just figure out that i'm approaching a stop/light and know that the signal isn't for lane changing."
+
+**Tell Turns from Lane Changes** (Settings, Driving; `WhiskersSignalAtStop`; on, because it can only keep a lane change from beginning). Your signal doesn't start or offer one
+
+- below 35 mph while the car slows down, and once it has slowed to less than 20 mph with the signal on. Below 20 mph in any case, unless the driving model sees another lane on
+  that side. Not on one-way roads and highways, for the sake of traffic jams;
+- from 60 m or 6 s before a stop sign for your direction, and before any stop that WhiskersPilot is making, also one that no map has;
+- from 50 m or 5 s before a light on the map, while the car is slower than 25 mph or slowing down. Past a green one at full speed it is for the lane, as always;
+- in a turn of the route, as before.
+
+The speeds come from 64 signals on four drives: every lane change was signaled at 35 mph or more, and below that every signal was for a turn or for pulling in or out. That is one
+driver, so take them for a start.
+
+It stays that way until the signal goes out, also behind the corner. A lane change that is under way goes on. The code is `signal_at_stop.py`.
+
+**From 10 mph.** Pause Steering on Signal has a 10 mph choice. With it a signal below 10 mph means that you steer, and from 10 mph on it is for a lane change, with your nudge as always.
+It is the default since 2026-12-30. With every other choice, and with Off, lane changes begin at 20 mph, as in openpilot. How well the driving model changes lanes between 10 and 20 mph isn't known: nobody has tried it.

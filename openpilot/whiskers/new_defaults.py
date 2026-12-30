@@ -11,12 +11,13 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers.features import FEATURES, Value
 
 PARAM = "WhiskersDefaults"  # the defaults that this device has followed so far
-ALSO: dict[str, Value] = {"WhiskersStrongBraking": True}  # those that aren't in features.py
+ALSO: dict[str, Value] = {"WhiskersStrongBraking": True, "WhiskersRouteLaneChange": True}  # those that aren't in features.py
 # what changed on 2026-12-23 and 24, before anything was written down
 BEFORE: dict[str, Value] = {
   "WhiskersSmoothStops": False, "WhiskersLongFollow": False, "WhiskersGreenLight": False, "WhiskersAttentionCheck": 0, "WhiskersSpeedChime": 0,
   "WhiskersSteeringBar": False, "WhiskersStoppedTimer": False, "WhiskersNightScreen": False, "WhiskersLargeText": False,
   "WhiskersCloud": False, "WhiskersCloudCellular": False, "WhiskersCloudVideo": "small", "WhiskersStrongBraking": False,
+  "WhiskersRouteLaneChange": False,  # until 2026-12-30: then it began to wait for the nudge
 }
 
 

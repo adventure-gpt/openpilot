@@ -1,11 +1,21 @@
-"""One press of the set speed button takes a new speed limit (WhiskersPilot).
+"""The set speed and the speed limit on the map (WhiskersPilot): one press takes a new limit, or it is taken by itself.
 
-The map changes nothing by itself. When the limit changes, or WhiskersPilot is turned on, the limit sign offers a set speed for a while, and a short press
-toward it (+ for a higher one, - for a lower one) takes it instead of changing the set speed by 1. Any other press is what it always was, and
-ends the offer.
+With One Press the map changes nothing by itself. When the limit changes, or WhiskersPilot is turned on, the limit sign offers a set speed for a while,
+and a short press toward it (+ for a higher one, - for a lower one) takes it instead of changing the set speed by 1. Any other press is what it always was,
+and ends the offer.
 
 Why not by itself: in the recorded drives many changes of the set speed by hand were to a new limit plus about 5 mph, made within seconds of it. But not
 all new limits were followed, or not at once, and of 29 limit signs in the road videos for which the map knows a limit, it was 5 mph off at 5.
+
+By itself (WhiskersAutoSetSpeed, which the operator asked for on 2026-12-30): the set speed becomes the limit plus WhiskersLimitOver.
+* A higher limit counts from its sign on, a lower one AHEAD_SECONDS before it.
+* What the driver sets with the buttons stays until the limit changes, also when they turn WhiskersPilot off and on again in between, and it is back
+  if the old limit is back within RETURN_SECONDS: at a crossing the map can take another road for the car's.
+* A much lower one while the car is still fast is only offered, unless the car follows a route. The map takes the road beside a highway for the car's
+  now and then, and nobody wants to brake from 70 to 35 there. It is taken once the car is nearly that slow, as at the end of an exit.
+* The other way around, too: on the road beside a highway its limit is only offered, and taken once the car is nearly that fast. On four recorded drives all
+  five entries of a highway without a route were at 53 mph or more when the limit changed, and less than 20 mph below the new set speed.
+* Where the map knows no limit, the set speed stays.
 """
 from __future__ import annotations
 
@@ -13,10 +23,11 @@ import math
 
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL
-from openpilot.selfdrive.car.cruise import IMPERIAL_INCREMENT
+from openpilot.selfdrive.car.cruise import IMPERIAL_INCREMENT, V_CRUISE_MAX, V_CRUISE_MIN
 from openpilot.whiskers import features
 
 PARAM = "WhiskersLimitPress"
+AUTO_PARAM, OVER_PARAM = "WhiskersAutoSetSpeed", "WhiskersLimitOver"
 OVER = {1: (0, 0), 2: (5, 5)}  # by the setting's value: mph, km/h above the limit
 STALE_SECONDS = 3.0      # the map sends once a second
 SETTLED_SECONDS = 1.0    # the same limit for this long. At a crossing the map can take another road for the car's for a moment
@@ -24,13 +35,25 @@ SHOWN_SECONDS = 20.0     # of driving. In the recorded drives the set speed was 
 AHEAD_SECONDS = 8.0      # before the next limit. In the recorded drives often as soon as the sign could be seen, up to 20 s early
 SEEN_SECONDS = 0.5       # offered for this long when the button goes down: a press that was already on its way means what it always did
 LEAST = {True: 5, False: 3}  # by metric: a set speed this close is left alone
+RETURN_SECONDS = 20.0    # that the driver's own speed for a limit is kept while the map shows another one
+MUCH_LOWER = {True: 32, False: 20}  # by metric, than what is set
+NEARLY = 10 * CV.MPH_TO_MS          # that the car may be faster than a much lower one when it is taken
+HIGHWAY = {True: 90, False: 55}     # by metric: limits from here on, when much higher than what is set, are for a car that is...
+ON_IT = 20 * CV.MPH_TO_MS           # ...at most this much slower
+TAKEN_SHOWN = 6.0        # s that the screen says so
 LIMITS = (15 * CV.MPH_TO_MS, 85 * CV.MPH_TO_MS)
 
 
 class LimitPress:
   def __init__(self, params, own_cruise: bool = True):
     # with the car's own cruise control the buttons go to the car, and nobody could take what is offered
+    self.auto = own_cruise and features.on(params, AUTO_PARAM)
     self.choice = int(features.value(params, PARAM)) if own_cruise else 0
+    self.over = (int(features.value(params, OVER_PARAM)),) * 2 if self.auto else OVER.get(self.choice, (0, 0))
+    self.own: tuple[int, float] | None = None  # the limit at which the driver chose a speed of their own, and that speed, km/h
+    self.own_age = 0.0               # s that the map has shown another limit since
+    self.waits = 0.0                 # km/h, a much lower or higher set speed, to be taken once the car is nearly that slow or fast
+    self.taken = math.inf            # s since the last one was taken by itself
     self.offer = 0.0                 # km/h, the set speed that a press takes, 0: none
     self.up = False                  # with + rather than with -
     self.shown = 0.0                 # s that it has been there, and...
@@ -49,37 +72,74 @@ class LimitPress:
       return 0
     road = sm['whiskersMapInfo']
     limit, following = road.speedLimit, road.nextSpeedLimit
-    if following > 0.0 and road.nextSpeedLimitDistance < AHEAD_SECONDS * v_ego:
+    if following > 0.0 and road.nextSpeedLimitDistance < AHEAD_SECONDS * v_ego and not (self.auto and following > limit > 0.0):
       limit = following
     return round(limit * unit) if LIMITS[0] <= limit <= LIMITS[1] else 0
 
-  def update(self, sm, v_ego: float, set_speed: float, enabled: bool, metric: bool) -> None:
-    """Once a frame, before the buttons. set_speed: km/h, as in carState."""
-    if not self.choice:
-      return
+  def update(self, sm, v_ego: float, set_speed: float, enabled: bool, metric: bool) -> float | None:
+    """Once a frame, before the buttons. set_speed: km/h, as in carState. Returns the one to take by itself now, or None."""
+    if not self.choice and not self.auto:
+      return None
+    self.taken += DT_CTRL
     limit = self._read(sm, v_ego, metric)
     self.settled = self.settled + DT_CTRL if limit == self.last else 0.0
     self.last = limit
     began, self.engaged = enabled and not self.engaged, enabled
-    if self.offer and (not enabled or set_speed != self.set_speed):  # the driver chose something
-      self.offer = 0.0
+    chosen = enabled and set_speed != self.set_speed  # by the driver
+    if not enabled or chosen:
+      self.offer = self.waits = 0.0
+    if chosen and not began and self.limit:  # not what it starts with
+      self.own, self.own_age, self.taken = (self.limit, set_speed), 0.0, math.inf
     self.set_speed = set_speed
+    if self.own is not None and limit and limit != self.own[0]:
+      self.own_age += DT_CTRL
+      if self.own_age > RETURN_SECONDS:
+        self.own = None
+    elif limit:
+      self.own_age = 0.0
     if began:
       self.limit, self.settled = 0, 0.0  # offer the limit of here, too, once the set speed is there
     if enabled and limit and limit != self.limit and self.settled >= SETTLED_SECONDS:
       self.limit = limit
       self._make(limit, set_speed, metric)
+      if self.auto and self.offer:
+        away = MUCH_LOWER[metric] * (1.0 if metric else IMPERIAL_INCREMENT)
+        much = self.offer < set_speed - away or (self.offer > set_speed + away and limit >= HIGHWAY[metric])
+        if not much or sm['whiskersMapInfo'].onRoute or self._nearly(self.offer, v_ego):
+          return self._take_by_itself(self.offer)
+        self.waits = self.offer
+    elif self.waits and self._nearly(self.waits, v_ego) and (limit == self.limit or not self.up):
+      return self._take_by_itself(self.waits)
     elif self.offer:
       self.shown += DT_CTRL
       self.driven += DT_CTRL if v_ego > 1.0 else 0.0
       if self.driven > SHOWN_SECONDS or not limit:
         self.offer = 0.0
+    return None
+
+  def _nearly(self, speed: float, v_ego: float) -> bool:
+    away = v_ego - speed * CV.KPH_TO_MS
+    return away >= -ON_IT if self.up else away <= NEARLY
+
+  def _take_by_itself(self, speed: float) -> float:
+    self.set_speed = speed  # so that it isn't taken for the driver's
+    self.offer = self.waits = self.taken = 0.0
+    return speed
+
+  @property
+  def by_itself(self) -> bool:
+    """For the screen: the set speed has just changed for a new limit."""
+    return self.taken < TAKEN_SHOWN
 
   def _make(self, limit: int, set_speed: float, metric: bool) -> None:
     unit = 1.0 if metric else IMPERIAL_INCREMENT  # the steps of the buttons, so that a long press goes on from there
-    wanted = limit + OVER[self.choice][metric]
+    wanted = limit + self.over[metric]
+    if self.auto and self.own is not None and self.own[0] == limit:
+      wanted = round(self.own[1] / unit)
+    wanted = max(min(wanted, int(V_CRUISE_MAX / unit)), math.ceil(V_CRUISE_MIN / unit))
     away = wanted - round(set_speed / unit)
-    self.offer = round(wanted * unit, 1) if abs(away) >= LEAST[metric] else 0.0
+    self.offer = round(wanted * unit, 1) if abs(away) >= (1 if self.auto else LEAST[metric]) else 0.0
+    self.waits = 0.0
     self.up = away > 0
     self.shown = self.driven = 0.0
 

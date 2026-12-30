@@ -207,7 +207,9 @@ class Car:
     if can_rcv_valid and REPLAY:
       self.can_log_mono_time = messaging.log_from_bytes(can_strs[0]).logMonoTime
 
-    self.v_cruise_helper.limit_press.update(self.sm, CS.vEgo, self.v_cruise_helper.v_cruise_kph, self.sm['carControl'].enabled, self.is_metric)
+    limit = self.v_cruise_helper.limit_press.update(self.sm, CS.vEgo, self.v_cruise_helper.v_cruise_kph, self.sm['carControl'].enabled, self.is_metric)
+    if limit is not None:
+      self.v_cruise_helper.v_cruise_kph = limit
     self.v_cruise_helper.update_v_cruise(CS, self.sm['carControl'].enabled, self.is_metric)
     if self.sm['carControl'].enabled and not self.CC_prev.enabled:
       # Use CarState w/ buttons from the step selfdrived enables on
@@ -249,6 +251,7 @@ class Car:
       whiskers_send.whiskersCarState.blindSpotsWatched = blind_spots_watched(self.CI)
       self.car_signals.fill(whiskers_send.whiskersCarState)
       whiskers_send.whiskersCarState.setSpeedOffer = float(self.v_cruise_helper.limit_press.offer)
+      whiskers_send.whiskersCarState.setSpeedByLimit = self.v_cruise_helper.limit_press.by_itself
       self.pm.send('whiskersCarState', whiskers_send)
 
     if RD is not None:
