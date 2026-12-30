@@ -60,13 +60,15 @@ def run(*command: str, timeout: float = 60) -> str:
     raise RuntimeError(f"{' '.join(command[:3])}: {done.stderr.strip()[-300:]}")
   return done.stdout.strip()
 
+NEXT = ("whiskerspilot-morning", "whiskerspilot-release-next", "whiskerspilot-release")  # where the next version is put together: the first that there is
+
 
 def versions(db) -> dict[str, str]:
   """The version in the car, from its newest drive, and the one that comes next."""
   run("git", "fetch", "-q", "origin")
   row = db.execute("select version from drives where version != '' order by drive desc limit 1").fetchone()
   found = {"car": run("git", "rev-parse", f"{row[0]}^{{commit}}")} if row else {}
-  for branch in ("whiskerspilot-release-next", "whiskerspilot-release"):
+  for branch in NEXT:
     try:
       head = run("git", "rev-parse", f"origin/{branch}^{{commit}}")
     except RuntimeError:
