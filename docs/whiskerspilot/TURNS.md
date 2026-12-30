@@ -48,15 +48,15 @@ uses for the turn signal below 20 mph, and that was switched off with a map. Try
 the route you steer into it. Once the car has turned 30 degrees, you have let go of the wheel for 0.3 seconds, and the driving model plans the rest of the turn, WhiskersPilot
 takes the steering back, instead of a second after the signal goes out. Keep your hand on it and it stays yours.
 
-Why not all by itself: measured with the route model on recorded pictures of five corners, the car standing 1 to 15 m before them and pulling away with the gas.
+Why not all by itself: measured with the route model on recorded pictures of six corners, the car standing 1 to 20 m before them and pulling away with the gas.
 
 | Who turns | Made | Beside his way |
 |---|---|---|
 | The model alone, not told | 3 of 9 starts | 1.4 to 3.4 m |
 | Told to turn (Try Tight Turns) | **0 of 9** | runs wide, or cuts the corner |
 | Told only once it rolls with 6 mph | 0 of 9 | the same |
-| He does the first 15 degrees, then the model | 3 of 5 starts, at 4 corners | 2.9 to 3.4 m |
-| **He does the first 35 degrees, then the model** | **5 of 5 starts, at 4 corners** | 0.6 to 3.2 m |
+| He does the first 15 degrees, then the model | 6 of 11 starts, at six corners | 1.5 to 3.4 m |
+| **He does the first 30 or 35 degrees, then the model** | **10 of 11 starts, at six corners** | 0.6 to 3.2 m; the eleventh turned, 3.8 m wide |
 
 Standing 2 m earlier or later decided whether the model made it alone: it begins the turn at the wrong place by a few meters. 6 or 8 mph instead of 11 didn't help.
 Not known: how it feels when the steering comes back, and corners other than these. 3 m is a lane's width: be ready to steer.
