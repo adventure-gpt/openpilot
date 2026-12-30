@@ -17,6 +17,7 @@ from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
 from openpilot.tools.whiskers.lead_scenarios import MPH, Scenario, sonata, simulate
 from openpilot.whiskers.hard_brake import (CONFIRM_FRAMES, MIN_LEAD_PROB, RESERVE, STOP_MARGIN, HardBrake, allow_hard_braking, braking_limit, can_brake_harder,
                                            required_decel)
+from openpilot.whiskers.lead_braking import Seen
 
 NO_LEAD: dict = {}
 
@@ -118,7 +119,7 @@ class TestHardBrake(unittest.TestCase):
     def last(one, two, braking):
       CP = sonata()
       law = HardBrake(CP, -6.0)
-      return [law.update(20.0, 0.0, radar(one, two), braking=braking) for _ in range(CONFIRM_FRAMES)][-1]
+      return [law.update(20.0, 0.0, radar(one, two), seen=Seen(braking)) for _ in range(CONFIRM_FRAMES)][-1]
     near = lead(30.0, 16.0, -0.5)
     assert last(near, NO_LEAD, 0.0) is None
     assert last(near, NO_LEAD, 5.0) < ACCEL_MIN

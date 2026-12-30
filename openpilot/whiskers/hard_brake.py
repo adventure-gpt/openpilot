@@ -18,6 +18,7 @@ from collections import deque
 from opendbc.car.hyundai.values import HyundaiFlags, HyundaiSafetyFlags, min_accel
 from opendbc.car.interfaces import ACCEL_MIN
 from openpilot.common.realtime import DT_MDL
+from openpilot.whiskers.lead_braking import NOTHING, Seen
 from openpilot.whiskers.second_witness import HARD_BRAKE_PROB
 
 CONFIRM_FRAMES = 4      # 0.2 s of agreement
@@ -97,10 +98,10 @@ class HardBrake:
     self.objects = [-1, -1]
     self.active = False
 
-  def update(self, v_ego: float, a_ego: float, radar_state, witnessed: tuple[bool, bool] | None = None, braking: float = 0.0) -> float | None:
+  def update(self, v_ego: float, a_ego: float, radar_state, witnessed: tuple[bool, bool] | None = None, seen: Seen = NOTHING) -> float | None:
     """The acceleration to ask for, below ACCEL_MIN, or None while the usual limit is enough.
     witnessed: from second_witness.py, for each lead. None with its setting off.
-    braking: m/s^2 that the nearest lead brakes with by its speed, from lead_braking.py, where the camera's report is late"""
+    seen: how the nearest lead brakes by its speed, from lead_braking.py, where the reports are late"""
     if not self.enabled:
       return None
 
@@ -110,7 +111,8 @@ class HardBrake:
       sure = HARD_BRAKE_PROB if witnessed is not None and (witnessed[i] or goes_on) else MIN_LEAD_PROB
       self.objects[i] = measured
       if lead.present and lead.modelProb >= sure and v_ego > MIN_SPEED and v_ego - lead.vLead > MIN_CLOSING:
-        need.append(required_decel(v_ego, a_ego, lead.dRel, max(lead.vLead, 0.0), min(lead.aLeadK, -braking) if i == 0 else lead.aLeadK, self.delay))
+        braking, slower = seen if i == 0 else NOTHING
+        need.append(required_decel(v_ego, a_ego, lead.dRel, max(lead.vLead - slower, 0.0), min(lead.aLeadK, -braking) if braking else lead.aLeadK, self.delay))
       else:
         need.clear()
 

@@ -24,7 +24,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.whiskers import driving_mode, features
-from openpilot.whiskers.lead_braking import LeadBraking
+from openpilot.whiskers.lead_braking import NOTHING, Seen, SourcesBraking
 from openpilot.whiskers.seen_lights import SeenLights
 
 T = np.array(ModelConstants.T_IDXS)
@@ -878,7 +878,7 @@ class PlannerApproach:
     self.driven = 0.0                 # m since the map's last message
     self.map: tuple[tuple[Line, ...], tuple[Bend, ...], float, float] = NO_MAP
     self.lights = SeenLights()
-    self.braking = LeadBraking(dt)
+    self.braking = SourcesBraking(dt)
     self.slippery_for = 0.0           # s that are left of driving as on a slippery road
 
   @property
@@ -890,15 +890,15 @@ class PlannerApproach:
     """s more for the lead planner"""
     return LEAD_ROOM if self.rule is not None and self.settings.lead else 0.0
 
-  def lead_braking(self, sm) -> float:
-    """m/s^2 that the car ahead brakes with by its speed, for the lead planner, which only knows what the camera reports"""
+  def lead_braking(self, sm) -> Seen:
+    """How the car ahead brakes by its speed, for the lead planner, which only knows what the camera reports"""
     if self.rule is None or not self.settings.lead:
-      return 0.0
+      return NOTHING
     try:
-      return self.braking.update(sm['radarState'].leadOne, sm['carState'].vEgo)
+      return self.braking.update(sm['radarState'].leadOne, sm['modelV2'], sm['carState'].vEgo)
     except Exception:
       self._failed()
-      return 0.0
+      return NOTHING
 
   @property
   def hold(self) -> bool:

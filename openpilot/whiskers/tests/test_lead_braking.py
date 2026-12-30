@@ -6,7 +6,7 @@ import numpy as np
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc
-from openpilot.whiskers.lead_braking import FRAMES, HARDEST, LeadBraking
+from openpilot.whiskers.lead_braking import FRAMES, HARDEST, NOTHING, LeadBraking, Seen, SourcesBraking
 
 
 def lead(gap: float, speed: float, prob: float = 0.99, present: bool = True):
@@ -62,6 +62,24 @@ class TestLeadBraking(unittest.TestCase):
     rule = LeadBraking(DT_MDL)
     assert max(rule.update(lead(37.0, 25.0 - 15.0 * k * DT_MDL), 24.0) for k in range(FRAMES + 4)) == HARDEST
 
+  def test_the_cars_own_camera_is_late(self):
+    """Its list still says 20 m/s while the driving model sees that car lose speed: that counts, but not for another car, and not without the list"""
+    def said(gap, radar):
+      rule, out = SourcesBraking(DT_MDL), NOTHING
+      for k in range(FRAMES):
+        model = log.ModelDataV2.new_message()
+        model.velocity.x = [20.0]
+        view = model.init("leadsV3", 1)[0]
+        view.prob, view.x, view.v = 0.99, [38.52], [20.0 - 4.0 * k * DT_MDL]
+        lead_one = log.RadarState.LeadData.new_message(present=True, radar=radar, modelProb=0.99, dRel=gap, vLead=20.0)
+        out = rule.update(lead_one, model, 20.0)
+      return out
+    braking, slower = said(37.0, True)
+    self.assertAlmostEqual(braking, 4.0, delta=0.1)
+    self.assertAlmostEqual(slower, 3.0, delta=0.1)
+    assert said(37.0, False) == said(20.0, True) == NOTHING
+    assert SourcesBraking(DT_MDL).update(log.RadarState.LeadData.new_message(), log.ModelDataV2.new_message(), 20.0) == NOTHING
+
   def test_the_planner_counts_on_it(self):
     """The camera says 0.5 m/s^2 while the car ahead brakes with 4: with the braking from its speed the planner asks for more, without it nothing changes"""
     asked = {}
@@ -72,7 +90,7 @@ class TestLeadBraking(unittest.TestCase):
       for _ in range(10):
         mpc.set_weights(True, personality=log.LongitudinalPersonality.standard)
         mpc.set_cur_state(20.0, 0.0)
-        mpc.update(None, radar, braking=braking)
+        mpc.update(None, radar, seen=Seen(braking))
       asked[braking] = float(mpc.a_solution[1])
     assert asked[4.0] < asked[0.0] - 0.2, asked
 
