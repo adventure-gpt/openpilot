@@ -7,6 +7,7 @@ Decided on 2026-12-24, the last one on 2026-12-29:
 | Work the Car's Own Cruise Control | **Approved**, after the parked check below | Yes, off by default |
 | Keep Steering After Braking | **Held** until there are ten ordinary drives | No. Its switch can't be turned on, and its safety code is not in panda's firmware |
 | More Steering Power Below 40 mph | **Approved**: "fix these turn limits, including the car's limit" | Yes, off by default, slow speeds only |
+| Quicker Steering Below 34 mph | **Not decided**, built 2026-12-30 on `whiskerspilot-panda-deep` | On that branch only, off by default |
 
 None has been tried in a car.
 
@@ -80,6 +81,18 @@ walking pace. With the switch on it is **409** up to 34 mph, 384 again from 40 m
 
 **First in an empty lot, about ten minutes:** at 5 to 15 mph let it steer through tighter and tighter circles, both ways. No warning on the dash, no jerk, no moment without steering. Then
 one of the bends where it ran wide. Claude reads the torque and any fault from the recording. Not in traffic before that.
+
+## 4. Quicker steering below 34 mph
+
+`WhiskersLowSpeedTorqueRate`, safety parameter bit 1024. The torque request may rise by 4 per message instead of 3: full strength after 1.0 instead of 1.3 s. Why: [PANDA-REVIEW.md](PANDA-REVIEW.md).
+
+- **What changes in panda** (`safety/modes/hyundai.h`): below 16 m/s by the wheels, 4 per message, and 150 instead of 112 over 250 ms. With 112, three messages that arrive bunched together would be enough for panda to
+  drop the steering to zero for a moment. WhiskersPilot itself goes back to 3 at 15 m/s, so the two never disagree at the border.
+- **What stays:** the most torque, how fast it falls, what the driver's hand takes away, the cut at large angles. Only the 2020 Sonata.
+- **What could go wrong:** the wheel feels jerky or swings at walking pace, or the power steering reports a fault. Then turn it off.
+- Upstream would use bit 1024 next. After every upstream sync check that it is still free.
+
+**First in an empty lot:** 5 to 25 mph, gentle and then tight curves both ways, with the switch off and then on. No swinging, no warning on the dash.
 
 ## How far the set-speed option is tested
 
