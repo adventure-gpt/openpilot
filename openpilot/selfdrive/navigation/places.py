@@ -118,7 +118,7 @@ WEAK = {"cheap", "cheapest", "best", "good", "great", "any", "some", "a", "an", 
         "today", "dealer", "dealers", "dealership", "store", "stores", "shop", "shops", "restaurant", "restaurants", "place", "places", "location",
         "locations", "drive", "dr", "thru", "through"}  # codespell:ignore thru
 # "24 hour pharmacy" would be house number 24 of a street in Australia
-HERE = re.compile(r"\b(?:near(?:est)?(?: to)? (?:me|here|by)|nearby|nearest|closest|around (?:here|me)|close (?:by|to me)|"
+HERE = re.compile(r"\b(?:near(?:est)?(?: to)? (?:me|here|by)|nearby|nearest|closest|around (?:here|me)|close (?:by|to me)|" +
                   r"open (?:now|late|today|24 ?hours)|24[ -]?(?:hours?|hrs?|h)|24/7)\b", re.IGNORECASE)
 LINKS = {"in", "near", "by", "around"}  # "coffee in Lincoln"
 
@@ -222,7 +222,7 @@ def singular(words) -> set[str]:
 
 def shown(text: str) -> str:
   """The map has several values in one, "148;150 Federal Street". The first one is enough."""
-  return re.sub(r"\s*;[^\s,;]*", "", text) if re.match(r"\d", text) else text.split(";")[0].strip()
+  return re.sub(r"\s*;[^\s,;]*", "", text) if re.match(r"\d", text) else text.split(";", maxsplit=1)[0].strip()
 
 
 def same_name(first: str, second: str) -> bool:

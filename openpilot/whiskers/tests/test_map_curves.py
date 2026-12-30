@@ -13,7 +13,7 @@ from openpilot.selfdrive.controls.lib.curve_speed import MAX_LAT_ACCEL
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.tools.whiskers.lead_scenarios import sonata
 from openpilot.whiskers import slowdowns
-from openpilot.whiskers.map_curves import JERK, LATERAL, MAX_DECEL, MAX_SECONDS, MapCurves
+from openpilot.whiskers.map_curves import JERK, LATERAL, MAX_DECEL, MAX_SECONDS, PUSHED, MapCurves
 
 MPH = CV.MPH_TO_MS
 RAMP = 122.0  # m radius: 35 mph at 2 m/s^2
@@ -218,6 +218,34 @@ class TestCurve(unittest.TestCase):
     assert wish.active and wish.accel < 0 and abs(wish.speed - math.sqrt(LATERAL * RAMP)) < 0.1 and 0 < wish.distance < 200 and "mph curve" in wish.why
     drive.source.reset()
     assert drive.source.active is None and drive.source.accel is None
+
+  def test_gas_in_front_of_a_curve(self):
+    """The driver presses the gas for a second while it slows down. It used to brake again a second later, down to the same speed"""
+    def pedal(drive, seconds, accel):
+      for _ in range(round(seconds / DT_MDL)):
+        drive.source.reset()
+        drive.v += accel * DT_MDL
+        drive.x += drive.v * DT_MDL
+    fast = math.sqrt(LATERAL * RAMP)
+    drive = Drive().until(x=270)
+    begun, at = drive.v, drive.x
+    pedal(drive, 1.0, 0.5)
+    drive.until(x=700)
+    assert drive.speed_at(500) <= PUSHED * fast + 1.0 and PUSHED ** 2 * LATERAL <= MAX_LAT_ACCEL + 0.01
+    assert min(v for x, v, *_ in drive.log if at < x < 640) >= PUSHED * fast - 1.0, "as slow as if nobody had pressed it"
+    assert begun < 65 * MPH
+
+    drive = Drive().until(x=270)  # with the brake it is as before
+    pedal(drive, 1.0, -2.0)
+    drive.until(x=700)
+    assert drive.speed_at(520) <= fast + 1.0
+
+    drive = Drive().until(x=270)  # and so is the next curve
+    pedal(drive, 1.0, 0.5)
+    drive.radius = 80.0
+    drive.at += 150.0
+    drive.until(x=700)
+    assert drive.speed_at(drive.at + 1) <= math.sqrt(LATERAL * 80.0) + 1.5
 
 
 class TestInThePlanner(OpenpilotTestCase):
