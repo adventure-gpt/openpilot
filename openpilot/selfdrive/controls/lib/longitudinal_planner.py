@@ -173,7 +173,9 @@ class LongitudinalPlanner:
     # WhiskersPilot: with the car ahead, when it drives off. Before everything that slows down
     if self.modes is not None and not reset_state:
       self.output_a_target = self.start_behind.update(v_ego, sm['radarState'].leadOne, sm['modelV2'].action.desiredAcceleration, self.output_should_stop,
-                                                      float(self.output_a_target), float(self.a_cruise), self.modes.pulling_off(personality).behind)
+                                                      float(self.output_a_target), float(self.a_cruise), self.modes.pulling_off(personality).behind,
+                                                      model_stops=bool(output_should_stop_e2e))
+      self.output_should_stop = self.output_should_stop and not self.start_behind.lets_go
 
     # WhiskersPilot: reasons to go slower, each with its own setting. Without any the plan stays as it is
     if self.slowdowns.sources and not reset_state:
