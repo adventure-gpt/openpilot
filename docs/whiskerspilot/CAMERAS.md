@@ -227,6 +227,9 @@ Each row includes the ones above it. Prices: [parts-cheap.csv](cameras/parts-che
 | **C3** | Outside: four fisheyes at the nose, the tail and under the mirrors, in printed boxes | $423 | $614 | $1,145 |
 | **C4** | A small computer that stays in the car, instead of the laptop | $738 | $1,018 | $1,649 |
 
+**No laptop in the car** (Bryan, 2026-12-30). So the webcam is first tried on the desktop, and rides along once there is a small computer for it: a Jetson, about $500
+([prices](#together-with-the-extra-computer)). That makes one camera in the car about $557, three about $671 and five about $1,086; the laptop's charger drops out.
+
 0. **Free, today:** film through the rear glass with a phone on one day drive and one night drive, and run the detector on it. It shows what tint, defroster
    lines and headlights do.
 1. **C1.** Passes if it finds cars coming up in the next lane at 80 m by day and 60 m at night, as in step 1 below.
@@ -284,6 +287,19 @@ as long as that computer has USB ports and Linux's normal webcam driver. So C1 c
 - **The compute study's first pick is a Jetson Orin Nano Super 8 GB**, about $450 to $550 with disk, 12 V lead and cable (its figures, 2026-12-30). It takes the cameras
   and can also run openpilot's big driving model. With it instead of the mini PC, C4 comes to about $1,060 to $1,160. The mini PC stays the fallback if only cameras are
   wanted; it is weak: a small detector ran at 21 pictures a second on a board of that class, so about 4 a second for each of five cameras.
+
+The Jetson, priced again on 2026-12-30:
+
+| Part | Price | Basis |
+|---|---|---|
+| Orin Nano Super developer kit, with fan and wall adapter | $399.00 | [SparkFun](https://www.sparkfun.com/nvidia-jetson-orin-nano-developer-kit.html), in stock; closed December 31 to January 4. Seeed asks $449 |
+| 256 GB NVMe disk | $44.99 | Timetec at Newegg |
+| USB 3 cable to the 3X, 3 m | $18 | estimate |
+| 12 V lead, 5.5/2.5 mm plug | $13 | estimate |
+| Fuse tap, wire, mount | $25 | estimate |
+| **Total, before shipping** | **about $500** | |
+
+It takes 9 to 19 V, so it runs from the car directly. Starting the engine can pull the voltage below that: it may restart then. A supply that rides through costs about $100 more.
 
 With the Jetson:
 

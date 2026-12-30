@@ -1,6 +1,6 @@
 # First camera test (C1)
 
-One webcam behind the rear glass, recording to the laptop. It answers one question: **does a cheap camera see a car coming up from behind early enough, by day and by
+One webcam: first on the desktop, then behind the rear glass. It answers one question: **does a cheap camera see a car coming up from behind early enough, by day and by
 night?** It has no connection to the 3X or the car, and changes nothing about how the car drives. Background: [CAMERAS.md](CAMERAS.md).
 
 ## Parts
@@ -17,6 +17,28 @@ The webcam's own cord is 6 ft. With the laptop on the back seat it probably reac
 
 Film through the rear glass with a phone, fixed in the middle at the top, 1080p or better, no zoom: 10 minutes by day, 10 at night, on a road with two lanes each way.
 Someone has to be in the car for this. Start and stop it parked.
+
+## First on the desktop
+
+Needs nothing in the car. The webcam looks out of a window at a street, lens close to the glass, cardboard around it. Record with the command below, 10 minutes each:
+by day, at dusk and at night with headlights coming towards it. **No sound.** While Bryan plays, only record here; run the detector on the laptop.
+
+| Check | Passes at |
+|---|---|
+| What it can do: `-list_options true` | 2560x1440 at 30 pictures a second, MJPEG |
+| Lost pictures in 10 minutes | fewer than 1 in 1,000 |
+| Width of view: two marks 2 m apart, seen from 3 m | written down; decides between 100 and 115 m in CAMERAS.md |
+| Focus fixed at far, exposure fixed | both can be set and stay set after unplugging |
+| Sharpness: a parked car at a measured 50 m | wide enough: about 57 pixels expected |
+| Night: a car beside another one's headlights | still found |
+| Long cable, once it is here | same results |
+| Delay, with the clock below | known to 20 ms, under 150 ms |
+
+Passes: plan the mount. Fails at night: send it back before January 31 and take the low-light camera.
+
+**In the car, no laptop.** The recording computer is the Jetson (about $500, [CAMERAS.md](CAMERAS.md)). It has no video encoder, so it stores the webcam's own MJPEG: about 20 to
+45 GB an hour (estimate). Where the steps below say laptop, read Jetson; the command there is `ffmpeg -f v4l2 -input_format mjpeg -video_size 2560x1440 -framerate 30 -i /dev/video0
+-an -c copy`, with the same ending. Not tried yet. Before there is a Jetson, only a phone can show how the rear glass behaves.
 
 ## Mount
 
