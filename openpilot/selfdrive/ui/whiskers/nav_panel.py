@@ -285,8 +285,11 @@ class NavigationPanel(Widget):
 
   def _idle_lines(self, width: float) -> list[str]:
     """What the banner says below its title, in one line or two. Only what is longer still is cut off."""
-    detail = self._idle_text()[1]
-    lines = wrap_text(gui_app.font(FontWeight.NORMAL), detail, 40, int(width) - 2) if detail else []
+    detail, font = self._idle_text()[1], gui_app.font(FontWeight.NORMAL)
+    lines = wrap_text(font, detail, 40, int(width) - 2) if detail else []
+    first, dot, second = detail.partition('. ')
+    if len(lines) == 2 and dot and max(measure_text_cached(font, part, 40).x for part in (first + '.', second)) <= width - 2:
+      return [first + '.', second]  # a sentence each
     return lines if len(lines) < 3 else [lines[0], ' '.join(lines[1:])]
 
   def _idle_text(self) -> tuple[str, str]:
@@ -325,7 +328,12 @@ class NavigationPanel(Widget):
         size = 66  # a long way to go: all of it matters more than the larger time
       gui_label(rl.Rectangle(rect.x + MARGIN, rect.y + 14, inner, 94 if big else 76), arrival, size, WHITE, FontWeight.BOLD)
       x = measure_text_cached(font, arrival, size).x + 34
-      _label(rl.Rectangle(rect.x + MARGIN + x, rect.y + (28 if big else 22), inner - x, 76 if big else 66), rest, 48, SOFT)
+      wide = measure_text_cached(gui_app.font(FontWeight.NORMAL), rest, 48).x
+      place = rl.Rectangle(rect.x + MARGIN + x, rect.y + (28 if big else 22), inner - x, 76 if big else 66)
+      if wide > place.width - 2:  # "10:04 AM  13 h 05 min  •  780 mi": a little smaller rather than "780..."
+        gui_label(place, rest, int(48 * (place.width - 2) / wide), SOFT)
+      else:
+        _label(place, rest, 48, SOFT)
     text, following = route_use_status(sm['whiskersModelState'], sm.alive['whiskersModelState'], steers(sm))
     if not self.routing:
       return
