@@ -9,7 +9,7 @@ from unittest import mock
 
 import numpy as np
 
-from openpilot.tools.whiskers.audit import faults, hands, review
+from openpilot.tools.whiskers.audit import faults, hands, review, silent
 from openpilot.tools.whiskers.audit.drive import Drive
 from openpilot.tools.whiskers.audit.full import C_NAMES, R_NAMES
 
@@ -230,6 +230,25 @@ class TestReview(unittest.TestCase):
     with mock.patch.object(review, "DRIVES", [str(self.tmp / "near"), str(self.tmp / "far")]):
       short = review.short_only()
     self.assertEqual({name: len(paths) for name, paths in short.items()}, {"0000000c--2222222222": 2, "0000000d--1111111111": 1}, "0e has a full one")
+
+  def test_what_a_drive_lacked(self):
+    """0000001a had no GPS for 45 minutes, and the reviews of the two starts before it, 00000018 and 00000019, had said nothing of it"""
+    def drive(minutes=6, top=20.0, **changed):
+      usual = {"gpsLocation": 60, "whiskersMapInfo": 60, "modelV2": 1200, "whiskersNavState": 60, "thumbnail": 1}
+      return {n: {"all": usual | changed, "good": {k: (usual | changed)[k] for k in ("gpsLocation", "whiskersMapInfo")}, "top": top} for n in range(minutes)}
+    before = [drive(), drive(), drive()]
+    self.assertEqual(silent.missing(drive(), before), [])
+    self.assertEqual(silent.missing(drive(whiskersNavState=0, thumbnail=0), before), [])  # no route, and a rare message
+    self.assertIn("no GPS", " ".join(silent.missing(drive(gpsLocation=0, whiskersMapInfo=0), before)))
+    self.assertIn("no GPS", " ".join(silent.missing(drive(minutes=1, gpsLocation=0), before)))
+    self.assertEqual(len(silent.missing(drive(modelV2=300), before)), 1)
+    # parked off the road the map has nothing, and that is right
+    self.assertEqual(silent.missing(drive(top=1.0) | {n: {**m, "good": {"gpsLocation": 60}} for n, m in drive(top=1.0).items()}, before), [])
+    # from the middle on, and with a message that the drives before didn't have
+    signs = drive()
+    for n, m in signs.items():
+      m["all"], m["good"] = m["all"] | {"whiskersRoadSigns": 240}, m["good"] | {"whiskersRoadSigns": 240 if n < 2 else 0}
+    self.assertEqual(silent.missing(signs, before), ["the sign camera wasn't looking, in minute 2 to 4 (whiskersRoadSigns)"])
 
   def test_dream_drives_list_keeps_what_others_wrote(self):
     path = self.tmp / "audit.json"

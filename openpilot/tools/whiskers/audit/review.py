@@ -110,7 +110,7 @@ def short_only():
 
 def glance(paths):
   """What the short logs alone tell: one line"""
-  from openpilot.tools.whiskers.audit import logs
+  from openpilot.tools.whiskers.audit import logs, silent
 
   speeds, engaged = [0.0], [0]
   for path in paths:
@@ -120,7 +120,7 @@ def glance(paths):
       else:
         engaged.append(m.selfdriveState.enabled)
   what = "parked all the time" if max(speeds) < 1.0 else f"up to {max(speeds) * 2.237:.0f} mph, engaged {100 * sum(engaged) / len(engaged):.0f}%"
-  return f"{len(paths)} min, {what}. Only the short logs are here, so it has NO review"
+  return f"{len(paths)} min, {what}{silent.of_short(paths)}. Only the short logs are here, so it has NO review"
 
 
 def workers():
@@ -216,7 +216,7 @@ def table(rows, columns):
   return lines
 
 
-def report(name, d, found, score, others, strips):
+def report(name, d, found, score, others, strips, lacked=()):
   yes = lambda key: lambda r: "yes" if r.get(key) else ""  # noqa: E731
   get = lambda key: lambda r: r.get(key)  # noqa: E731
   out = [f"# Drive {name}", ""]
@@ -224,6 +224,8 @@ def report(name, d, found, score, others, strips):
     f"Version {score['commit']}, {score['minutes']} min, engaged {score['engaged_min']} min, {score['behind_car_min']} min behind a car. Times: the video's."
   ]
   out += [f"{len(found)} things found. Private: pictures and times of a real drive.", ""]
+  if lacked:
+    out += ["## What was missing", "", "Read this first: what is missing explains much of the rest.", "", *(f"- **{x}**" for x in lacked), ""]
   for by, title in (("felt", "What was most likely felt"), ("danger", "What was most dangerous")):
     out += [f"## {title}", ""]
     for k, (kind, all_, total) in enumerate(g for g in grouped(found, by) if g[2] >= 3):
@@ -326,7 +328,7 @@ def to_dream(name, found, score, path):
 
 
 def review(drive, strips=12, dream=None):
-  from openpilot.tools.whiskers.audit import faults, hands
+  from openpilot.tools.whiskers.audit import faults, hands, silent
   from openpilot.tools.whiskers.audit.cars import second_eye
   from openpilot.tools.whiskers.audit.drive import Drive
 
@@ -341,9 +343,15 @@ def review(drive, strips=12, dream=None):
   jobs = [(which, path, f"{out}/{which}/{name}--{minute}.npz") for which in ("full", "eye", "hands") for minute, path in logs.items()]
   todo = [job for job in jobs if not os.path.exists(job[2])]
   problems = []
-  if todo:
-    with multiprocessing.Pool(workers(), initializer=quietly) as pool:
+  with multiprocessing.Pool(workers(), initializer=quietly) as pool:
+    if todo:
       problems = [p for p in pool.imap_unordered(extract, todo) if p]
+    try:
+      lacked = silent.of(name, logs, f"{HOME}/reviews", {n: minutes(n) for n in known()}, pool.map)
+    except Exception as e:  # the review goes on without
+      lacked = [f"what was missing could not be found out: {type(e).__name__} {str(e)[:100]}"]
+  for line in lacked:
+    print(f"{name}: MISSING: {line}", flush=True)
   for p in problems:
     print("not read:", p, flush=True)
   try:
@@ -353,14 +361,14 @@ def review(drive, strips=12, dream=None):
     short = True
   if short:
     with open(f"{out}/score.json", "w", encoding="utf8") as f:
-      json.dump({"drive": name, "engaged_min": 0, "not_read": len(problems)}, f)
-    print(f"{name}: under a minute with pictures, nothing to look at", flush=True)
+      json.dump({"drive": name, "engaged_min": 0, "not_read": len(problems), "lacked": lacked}, f)
+    print(f"{name}: under a minute with pictures, nothing {'else ' if lacked else ''}to look at", flush=True)
     return out
   second_eye(d, f"{out}/eye")
   if any(f.endswith(".npz") for f in os.listdir(f"{out}/hands")):
     d.hands = hands.find(hands.load(f"{out}/hands"))
   found = faults.find(d)
-  score = faults.score(d, found) | {"drive": name, "not_read": len(problems)}
+  score = faults.score(d, found) | {"drive": name, "not_read": len(problems), "lacked": lacked}
   others = {}
   for path in glob.glob(f"{HOME}/reviews/*/score.json"):
     with open(path, encoding="utf8") as f:
@@ -373,7 +381,7 @@ def review(drive, strips=12, dream=None):
     file = f"pictures/{re.sub(':', '_', f['at'])}.jpg"
     if os.path.exists(f"{out}/{file}") or pictures(logs, f["t"], f"{out}/{file}"):
       links[id(f)] = file
-  text = report(name, d, found, score, dict(sorted(others.items())), links)
+  text = report(name, d, found, score, dict(sorted(others.items())), links, lacked)
   for file, content in (("report.md", text), ("faults.json", json.dumps(found, indent=1)), ("score.json", json.dumps(score, indent=1))):
     with open(f"{out}/{file}", "w", encoding="utf8") as f:
       f.write(content)
