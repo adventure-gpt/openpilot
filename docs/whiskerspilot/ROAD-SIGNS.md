@@ -65,6 +65,11 @@ from above (`stop_line.py`, no network) moves a known stop nearer, or up to 10 m
 - For a sign that the map doesn't have, more is asked: it has to face the car, stand within 6 m of its way, be clear, and have grown as a sign of that
   size does. A red light has to have a light's shape and height.
 - Above 60 mph it only stops for what both know.
+- **DO NOT ENTER signs** look like stop signs to the network, with a score of up to 0.92, and stand at every ramp of a highway. `white_bar` reads what is on the
+  sign: their bar has a dark gap above and below, where a stop sign has its letters. Of 293 looks at 13 of them 98 % were told, and none of 585 looks at 29
+  stop signs was taken for one. On 136 minutes of ten newer drives that the network had never seen, day and night, it had braked once for nothing, for these signs
+  in a parking lot, and doesn't now. The other 50 stops stay exactly as they were.
+- A sign that isn't on the map counts only once it is 18 pixels high, 110 m away, so that this can be told.
 - The driving model goes first. If it loses pictures or takes more than 42 of its 50 ms, or a piece of the network takes more than 40 ms, the network looks
   half as often, then not at all for that drive.
 
