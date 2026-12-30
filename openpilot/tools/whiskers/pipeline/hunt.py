@@ -54,6 +54,10 @@ def batches() -> list[dict]:
   return tomllib.loads(LIST.read_text(encoding="utf-8"))["batch"]
 
 
+def candidates() -> list[str]:
+  return tomllib.loads(LIST.read_text(encoding="utf-8"))["next"]
+
+
 def run(*command: str, timeout: float = 60) -> str:
   done = subprocess.run(command, cwd=hosts.REPO, capture_output=True, text=True, encoding="utf-8", timeout=timeout, creationflags=hosts.NO_WINDOW)
   if done.returncode:
@@ -61,7 +65,6 @@ def run(*command: str, timeout: float = 60) -> str:
   return done.stdout.strip()
 
 INSTALLED = "whiskerspilot-release"  # moved to what is on the 3X after each install. Its newest drive may be several versions older
-NEXT = ("whiskerspilot-candidate", "whiskerspilot-morning", "whiskerspilot-release-next")  # the next version: the first with something new
 
 
 def versions(db) -> dict[str, str]:
@@ -72,7 +75,7 @@ def versions(db) -> dict[str, str]:
   except RuntimeError:
     row = db.execute("select version from drives where version != '' order by drive desc limit 1").fetchone()
     found = {"car": run("git", "rev-parse", f"{row[0]}^{{commit}}")} if row else {}
-  for branch in NEXT:
+  for branch in candidates():
     try:
       head = run("git", "rev-parse", f"origin/{branch}^{{commit}}")
     except RuntimeError:

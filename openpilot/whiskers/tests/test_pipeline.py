@@ -1034,7 +1034,9 @@ class TestHunt(Temporary):
       raise RuntimeError("git")
     db = mock.Mock()
     db.execute.return_value.fetchone.return_value = ("old",)
-    with mock.patch.object(hunt, "run", git):
+    self.assertTrue(hunt.candidates())
+    names = ["whiskerspilot-gone", "whiskerspilot-candidate", "whiskerspilot-morning"]
+    with mock.patch.object(hunt, "run", git), mock.patch.object(hunt, "candidates", return_value=names):
       self.assertEqual(hunt.versions(db), {"car": "b", "next": "c"})
       del heads["origin/whiskerspilot-candidate"]
       self.assertEqual(hunt.versions(db), {"car": "b"})
