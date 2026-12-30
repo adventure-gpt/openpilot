@@ -1,4 +1,5 @@
 """The map integration: bypass lanes, live traffic, the router on the device, and Mapbox's tiles beyond the offline map. Made-up places only."""
+import contextlib
 import json
 import subprocess
 import tempfile
@@ -568,6 +569,61 @@ class TestMapboxTiles(OpenpilotTestCase):
     now[0] += archive.RETRY + 1
     self.answers = [b'theirs again']
     assert archive.get(0, 0, 0) == b'theirs again'
+
+  def slow_mapbox(self):
+    """Mapbox's map as the screen opens it, with the map on the device behind it, and Mapbox answering when it is told to."""
+    (self.folder / "home.pmtiles").write_bytes(make_archive())  # one tile, at zoom 0
+    params = Params()
+    params.put("MapboxToken", SECRET, block=True)
+    params.put("NavTilesSource", "mapbox", block=True)
+    archive, _ = tile_sources.open_tiles(params, wait=False)
+    self.addCleanup(archive.close)
+    now, go = [100.0], threading.Event()
+    self.addCleanup(go.set)
+    archive.first, archive.clock = self.tiles(wait=False), lambda: now[0]
+    fetch = archive.first._fetch
+    archive.first._fetch = lambda tile: (go.wait(20), fetch(tile))[1]
+    return archive, now, go
+
+  def wait_for(self, archive, *tile):
+    deadline = time.monotonic() + 5
+    while not archive.arrived(*tile):
+      assert time.monotonic() < deadline
+      time.sleep(0.01)
+
+  def test_the_map_on_the_device_stands_in_while_mapbox_is_slow(self):
+    archive, now, go = self.slow_mapbox()
+    here = archive.other.get(0, 0, 0)
+    self.answers = [b'theirs']
+    for _ in range(3):
+      with self.assertRaises(TileOnItsWay):  # with a good signal it is here in a moment, and nothing is drawn twice
+        archive.get(0, 0, 0)
+    now[0] += archive.PATIENCE
+    assert archive.get(0, 0, 0) == here and tile_sources.standing_in(archive) == {(0, 0, 0)} and not archive.arrived(0, 0, 0)
+    go.set()
+    self.wait_for(archive, 0, 0, 0)
+    assert archive.get(0, 0, 0) == b'theirs' and not tile_sources.standing_in(archive) and len(self.asked) == 1
+
+  def test_failures_of_an_outage_end_with_it(self):
+    """Six questions that failed together are one outage of 30 seconds, not six in a row."""
+    archive, now, go = self.slow_mapbox()
+    self.answers = [requests.ConnectionError()]
+    tiles = [(3, x, 0) for x in range(6)]
+    for tile in tiles:
+      with self.assertRaises(TileOnItsWay):
+        archive.get(*tile)
+    go.set()
+    for tile in tiles:
+      self.wait_for(archive, *tile)
+    with self.assertRaises(OSError):  # neither has it
+      archive.get(*tiles[0])
+    now[0] += archive.RETRY + 1
+    self.answers = [b'theirs']
+    for tile in tiles:
+      with contextlib.suppress(TileOnItsWay):
+        archive.get(*tile)
+      self.wait_for(archive, *tile)
+      assert archive.get(*tile) == b'theirs'
 
   def test_the_driving_model_gets_the_map_on_the_device(self):
     """Whatever the screen shows. Without such a map it gets Mapbox's."""

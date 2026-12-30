@@ -118,6 +118,7 @@ free router. Stops, lights, limits and curves always come from the file on the 3
 - **Mapbox's map** is drawn by the same code as the offline one. Along five routes in cities, on highways and in the country, 200 pictures from both had a median 97 to
   98% of their road surface in common (at worst 76%, where one of them has a driveway more). Tiles are kept for 30 days, at most 64 MB. If one can't be fetched the
   offline map goes on, and mapsd never waits for the network. **Mapbox's Map Where Yours Ends** (on) turns it off.
+- **A slow signal** doesn't leave holes in the map: the screen asks for the whole view at once, and after a second the map on the 3X stands in until Mapbox's is there.
 - **The check behind lane changes to the left** (is this road one-way?) uses OpenStreetMap's map only, never Mapbox's.
 - What Mapbox calls 3D Lanes, Autopilot Map and ADAS data is only sold to companies by contract. With an ordinary token there are lanes before turns, speed limits,
   congestion and closed roads, which is what is used here.
