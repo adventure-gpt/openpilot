@@ -22,6 +22,7 @@ from opendbc.car.hyundai.interface import CarInterface as HyundaiInterface
 from opendbc.car.hyundai.values import CAR as HYUNDAI
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.cereal import messaging
+from openpilot.common.constants import CV
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.tools.sim.bridge.common import QueueMessage, QueueMessageType, SimulatorBridge
@@ -95,6 +96,7 @@ class SimpleWorld(World):
     signals when asked to. reveal: the car ahead can't be seen until it is this close, as when traffic in between changes lanes.
     gas: when the driver's foot is on the gas, (from, to) in seconds after engaging.
     map_info: what mapinfod would say: {"stop": m after engaging, to a stop sign} and, with "curves", the road's own curves,
+    "limits": [(m after engaging, mph)],
     "reach": m of road ahead that the map answers for. Without it the car takes it that there is no map.
     clutter: standing things that only the radar reports: (m after engaging, m to the left, from how far the radar has it). Nothing is there to hit.
     lines: without them it is a country road of two lanes' width. place: m to the right of the lane's middle, where the car is until it is engaged."""
@@ -288,6 +290,12 @@ class SimpleWorld(World):
     info.reach = self.map_info.get("reach", 0.0)
     if "stop" in self.map_info:
       info.stops = [{"distance": self.map_info["stop"] - (self.s - self.engaged_s), "kind": "stopSign", "facesUs": True}]
+    if "limits" in self.map_info:  # (m after engaging, mph)
+      driven = self.s - self.engaged_s
+      info.speedLimit = next((mph * CV.MPH_TO_MS for at, mph in reversed(self.map_info["limits"]) if at <= driven), 0.0)
+      ahead = next(((at - driven, mph) for at, mph in self.map_info["limits"] if at > driven), None)
+      if ahead is not None:
+        info.nextSpeedLimitDistance, info.nextSpeedLimit = ahead[0], ahead[1] * CV.MPH_TO_MS
     if self.map_info.get("curves"):
       info.curves = [{"start": start - self.s, "end": end - self.s, "radius": radius, "heading": heading}
                      for start, end, radius, heading in self.road.curves() if end > self.s and start < self.s + 600]

@@ -42,6 +42,7 @@ import numpy as np
 
 from opendbc.car.interfaces import ACCEL_MIN
 from openpilot.cereal import log as schema, messaging
+from openpilot.common.constants import CV
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params, ParamKeyType
 from openpilot.common.prefix import OpenpilotPrefix
@@ -111,6 +112,11 @@ SCENARIOS = {
   "known_road": {"road": [(450, 0), (150, 140), (400, 0), (150, -140)], "speed": 25., "lead": None, "lead_gap": 0., "seconds": 60., "stops": [850.]},
   # a stop sign that only the map knows about: the car stops at it by itself, and waits for the gas. No warning, there is nothing to warn of
   "map_stop": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 45., "map_info": {"stop": 300.}},
+  # the driver signals in front of that sign: it is for the turn, so nothing is said about a lane change, and the car stops as before
+  "stop_signal": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 45., "map_info": {"stop": 300.}, "signals": [(18.5, 45., "right")]},
+  # the set speed follows the limit: up from the start, further up at the sign, and down in time for the lower one
+  "limits": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 60.,
+             "map_info": {"reach": 600., "limits": [(0., 30), (200., 45), (700., 30)]}},
   # the same with Complete Stop off: one warning, and the car drives on, because the warning never brakes
   "map_stop_off": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30., "map_info": {"stop": 300.}},
 }
@@ -119,7 +125,7 @@ LANES_MOVED = {"signal": -1, "route": -1}  # where the car should be at the end;
 BRAKE_TESTS = {"brake_test": "LongitudinalManeuverMode", "one_stop": "WhiskersBrakeTest"}
 EMERGENCIES = ("revealed", "panic")  # the usual limit can't avoid these, so a collision is a result and not a failure
 # may end with the car waiting for the gas (approach.py). Behind a car that moves on it must not
-HOLDS = ("nobody", "map_stop", "known_road", *BRAKE_TESTS, *EMERGENCIES)
+HOLDS = ("nobody", "map_stop", "stop_signal", "known_road", *BRAKE_TESTS, *EMERGENCIES)
 
 
 def write_sim_map(path: Path, one_way: bool) -> None:
@@ -184,6 +190,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   if name in ("corner", "corner_gas"):
     params.put_bool("WhiskersTryTurns", True, block=True)
     params.put_bool("WhiskersTurnSpeed", True, block=True)
+  if name == "limits":
+    params.put_bool("WhiskersAutoSetSpeed", True, block=True)
   if stops is not None:
     remember_road(Road(scenario["road"]), scenario["road"], stops)
     for param in ("WhiskersRoadMemory", "WhiskersLearnedCurves", "WhiskersLearnedStops", "WhiskersLearnedMargin"):
@@ -211,6 +219,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   model_t: list[float] = []
   noticing: list[list] = []  # frame by frame, from when any sensor has a car ahead
   alerts: list[tuple[float, str]] = []
+  set_speeds: list[tuple[float, int]] = []  # when it changed: (seconds, mph)
   chimes: list[float] = []  # of the tight turn warning
   sound = ""
   lanes_left: list[tuple[float, int, str]] = []  # when it changed: (seconds, lanes seen to the left, what holds the change)
@@ -285,6 +294,8 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
         down = sorted(p.name for p in sm['managerState'].processes if p.shouldBeRunning and not p.running)
       if sm.updated['carState'] and engaged_at is not None:
         speed_end = sm['carState'].vEgo
+        if (mph := round(sm['carState'].vCruise * CV.KPH_TO_MPH)) != (set_speeds[-1][1] if set_speeds else 0):
+          set_speeds.append((round(now - engaged_at, 1), mph))
         if stop_began is not None:
           hardest = min(hardest, sm['carState'].aEgo)
         elif sm.seen['selfdriveState'] and sm['selfdriveState'].alertText1.startswith("Stopping"):
@@ -350,7 +361,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     "approach_s": {reason: round(n * DT_MDL, 1) for reason, n in approach.most_common()},
     "keep_right": {"messages": len(kept_right), "steers_s": round(float(np.sum(np.abs(kept_right) > 0.02)) * DT_MDL, 1),
                    "most": round(float(np.max(np.abs(kept_right))), 2)} if kept_right else None,
-    "corner": corner, "map_curve": map_curve, "known_road": known, "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "tight_turn_chimes": chimes,
+    "set_speeds_mph": set_speeds, "corner": corner, "map_curve": map_curve, "known_road": known, "alerts": [a for a in alerts if a[1]], "lanes_left": lanes_left, "tight_turn_chimes": chimes,
     "tight_turn_shown": [(at, alerts[i + 1][0] if i + 1 < len(alerts) else None) for i, (at, text) in enumerate(alerts)
                          if text in ("You Steer", "Be Ready to Steer")],
     "processes_down": down,
@@ -441,7 +452,11 @@ def main() -> int:
   if name == "corner_gas":  # it did slow down for it before the gas, and not below 21 mph after it
     braked = (result["corner"]["frames"] > 5 and result["corner"]["hardest"] >= -2.4 and (end.get("speed_min_after_gas") or 0.0) > 8.8 and
               end.get("distance_m", 0.0) > 400)
-  if name == "map_stop":
+  if name == "stop_signal":
+    told = told and not any("Lane" in text for _, text in result["alerts"])
+  if name == "limits":
+    braked = [mph for _, mph in result["set_speeds_mph"]][-3:] == [35, 50, 35] and abs(result["speed_end"] * CV.MS_TO_MPH - 35) < 3
+  if name in ("map_stop", "stop_signal"):
     braked = result["speed_end"] < 0.3 and 285 < end.get("distance_m", 0.0) <= 301 and bool(result["approach_s"].get("held"))
   if name.startswith("clutter"):  # it goes on as if nothing were there
     speed = SCENARIOS[name]["speed"]

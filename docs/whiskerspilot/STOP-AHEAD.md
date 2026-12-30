@@ -50,6 +50,22 @@ WhiskersPilot on, a blue plate under the limit sign shows a set speed and the bu
 number you chose or within 3 mph. A third of all changes are made right after turning it on, on roads whose limit the map doesn't know. Nobody has
 driven with it: what it changes by being there can't be told from recordings.
 
+## The set speed follows the limit
+
+**Set Speed Follows the Limit** and **Over or Under the Limit** (Settings, Driving; `WhiskersAutoSetSpeed`, off; `WhiskersLimitOver`, -5, 0, +3, +5, +7, +10 or
++15, +5 unless chosen). The operator's wish of 2026-12-30. The set speed becomes the limit plus that number, and the plate under the sign says "Set 50" for 6 s.
+
+- A higher limit counts from its sign on, a lower one up to 8 s before it, and the car coasts down to it (Ease Down to the Set Speed).
+- **What you set with + and - stays until the limit changes**, also when you turn WhiskersPilot off and on again. If the map shows another limit for less than 20 s, as
+  at a crossing, your own speed comes back with the old limit.
+- A limit that is more than 20 mph below the set speed is only offered, for a press of -, while the car is fast and has no route: the map now and then takes the road
+  beside a highway for yours. It is taken once the car is within 10 mph of it, as at the end of an exit. On a route it is taken at once.
+- Where the map knows no limit, nothing changes. **In towns that is half of the time** (see above), and work zones aren't on the map at all.
+- Never more than 90 mph. Curves, stops, turns and cars ahead slow the car down as before: this only sets the upper limit.
+- With it on, New Speed Limit with One Press has nothing left to do, whatever it is set to.
+
+Tested with the real button code, the driving of the whole system in a simulator (`sim_drive.py limits`), and not on the road.
+
 ## Speed limit chime
 
 The limit is the car's own (`whiskersCarState.dashSpeedLimit`), else the map's. One chime for each limit, again after 2 s below it or at a new limit.

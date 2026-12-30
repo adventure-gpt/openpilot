@@ -78,3 +78,18 @@ road the car could be on there goes one way (`whiskersRoad`). It runs only with 
 `selfdrived` shows the alerts.
 
 `python -m openpilot.tools.whiskers.lab.lane_check` checks it against real highway video.
+
+## When a turn signal isn't for a lane change
+
+The operator, 2026-12-30: "Ideally it'd just figure out that i'm approaching a stop/light and know that the signal isn't for lane changing."
+
+**Signal at a Stop Is for the Turn** (Settings, Driving; `WhiskersSignalAtStop`; on, because it can only keep a lane change from beginning). Your signal doesn't start or offer one
+
+- from 60 m or 6 s before a stop sign for your direction, and before any stop that WhiskersPilot is making, also one that no map has;
+- from 50 m or 5 s before a light on the map, while the car is slower than 25 mph or slowing down. Past a green one at full speed it is for the lane, as always;
+- in a turn of the route, as before.
+
+It stays that way until the signal goes out, also behind the corner. A lane change that is under way goes on. The code is `signal_at_stop.py`.
+
+**From 10 mph.** Pause Steering on Signal has a 10 mph choice. With it a signal below 10 mph means that you steer, and from 10 mph on it is for a lane change, with your nudge as always.
+With every other choice, and with Off, lane changes begin at 20 mph, as in openpilot. How well the driving model changes lanes between 10 and 20 mph isn't known: nobody has tried it.
