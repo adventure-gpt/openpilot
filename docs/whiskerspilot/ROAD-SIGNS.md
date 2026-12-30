@@ -65,7 +65,18 @@ from above (`stop_line.py`, no network) moves a known stop nearer, or up to 10 m
 - For a sign that the map doesn't have, more is asked: it has to face the car, stand within 6 m of its way, be clear, and have grown as a sign of that
   size does. A red light has to have a light's shape and height.
 - Above 60 mph it only stops for what both know.
-- The driving model goes first. If it loses pictures, or a piece of the network takes longer than what the driving model leaves free, the network looks
+- **DO NOT ENTER signs** look like stop signs to the network, with a score of up to 0.92, and stand at every ramp of a highway. `white_bar` reads what is on the
+  sign: their bar has a dark gap above and below, where a stop sign has its letters. Of 293 looks at 13 of them 98 % were told, and none of 585 looks at 29
+  stop signs was taken for one. Four more in drives 3 and 7, which weren't used to make it, were all told.
+- **A shop's sign**, red with a white border and a white word, had up to 0.83. It is an oval: wider than 1.15 times its height and higher than 0.85 m (`OVAL`).
+  Real ones look as wide when a bend blurs them, but none of them seemed higher than 0.81 m then.
+- Checked with both on 186 minutes of 13 drives, day and night, ten of them new to the network: it brakes for 44 stop signs and 19 red lights, all real, and for
+  nothing else but two moments of 0.2 s with 0.7 m/s² at most. Before, it also braked for two DO NOT ENTER signs in a parking lot and for the shop's sign, up to
+  2.2 m/s². Of 65 places where the car stood, none was at a sign or light it knew nothing of, except behind other cars. The drives are replayed as they were
+  driven, so this says when it would brake and not how the stop goes on.
+- Known to come late: a sign behind leaves in a bend (drive 0e, 16:11), believed 16 m before it. Its first look, half covered, is taken for another sign.
+- A sign that isn't on the map counts only once it is 18 pixels high, 110 m away, so that this can be told.
+- The driving model goes first. If it loses pictures or takes more than 42 of its 50 ms, or a piece of the network takes more than 40 ms, the network looks
   half as often, then not at all for that drive.
 
 ## How it was checked
@@ -175,9 +186,9 @@ and [comma10k](https://github.com/commaai/comma10k) (MIT, from GitHub), and from
 
 ## What only the car can answer
 
-- [ ] **Time.** Nothing was measured on the 3X yet. On a PC's processor a piece takes a fifth of what the driving model takes, or less, which would be some
-      6 ms on the 3X, where 19 are free. On the desk first: `model_timing.py` times the pieces as "signs", and the driving model beside them as
-      "stock+signs". Then in drives: `whiskersRoadSigns.slowestPart` and `modelV2.frameDropPerc`.
+- [ ] **Time.** Measured on the parked 3X on 2026-12-29 with `model_timing.py`: a piece takes 17 ms, the slowest 28. The driving model beside it takes 32.5 ms
+      instead of 32.1, 34.2 at most. By the first rule, a piece no longer than what is free, the camera part would have turned itself off within
+      seconds. Not measured while driving, with the cameras and the recording at work. So look at it after the first drives: `whiskersRoadSigns.slowestPart` and `modelV2.frameDropPerc`.
 - [ ] **Looking only, for at least five drives**, with Look for Signs and Lights on and Stop for Signs off. Every sign and light the car passes is
       a test, in sun, at night and in rain. Then judge those drives as above.
 - [ ] Then **On Map**, below 30 mph, with nobody behind, foot over the brake: does it begin early enough, and stand at the line? Lights above all: where

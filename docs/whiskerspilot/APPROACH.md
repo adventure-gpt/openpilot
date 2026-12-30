@@ -56,6 +56,11 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
   12 m. Braking or canceling turns WhiskersPilot off as always.
 - **Behind another car there is no hold**, so stop-and-go traffic works as before. A standing car that the camera loses counts for 3 s more. When it has gone and
   you come up to the line yourself, that is a stop of your own.
+- **Pulling off behind a car is no stop.** The slowest place of the plan is then the car's own, and that was taken for a line: in a jam the car ahead drove off, ours rolled at 1 mph, braked again and stood until the
+  driver pressed the gas (simulated 2026-12-30: 1 of 6 jams; none of 24 with the version before). No stop begins within 1 m, and none is held, while the same car has been ahead for 3 s, is within
+  25 m and drives on, with no line of the map before it. It sets off when the model asks for more than 0.3 m/s², and for 4 s after that only the model
+  asking for less than 0.1 m/s², or a line of the map within 25 m, makes it stop again. Without a car ahead nothing changes: at a crossing (0e 4:25) a first try would have let the car set off by itself. Nor does the plan's
+  slowest place count as a sign on no map while the car brakes with more than 2.5 m/s² for the car ahead: behind highway traffic that braked hard and rolled on it came to a full stop.
 - **Curves** are taken at 1.9 m/s² sideways. With a map the bend is the geometric mean of the model's, which is too straight, and the map's, which is too tight: over 62 bends
   that was right on average from 2 to 6 s ahead. Without one the model's own counts, at 1.4 when it is 4 s away. At most 1.5 m/s² of braking, 0.7 far away, and less when the
   car is only a little too fast. The slope of the road here counts for the next second, not for a bend farther on.
@@ -190,6 +195,24 @@ where care isn't wrong, and nothing tells them from a real stop in that second.
   added in the file on the 3X only, not in this repository.
 - **A light.** The map has most of them but never their color. The model has to see red.
 - **A bend that both draw too wide.**
+- **A car ahead that brakes very hard.** The camera notices the braking late. Since 2026-12-29 the braking is also read from the car's falling speed (`lead_braking.py`), which
+  shows it about half a second earlier. What that speed calls for is then asked for at once, up to the usual 3.5 m/s², and harder braking goes on until our car is as slow
+  as one that almost stands: close behind it the driving model puts it up to 11 m too far away. WhiskersSim, camera only, Stronger Emergency Braking on, five
+  cars each that brake and accelerate a little differently:
+
+  | Our speed, braking of the car ahead | Before (one run) | Now, closest in five runs |
+  | --- | --- | --- |
+  | 25 mph, 6 m/s² | hit at 9 mph | 3.0 to 3.5 m |
+  | 35 mph, 4 m/s² | hit at 12 mph | 2.1 to 2.5 m |
+  | 35 mph, 6 m/s² | not run | 1.6 to 2.5 m |
+  | 45 mph, 6 m/s² | hit at 24 mph | 1.0 to 2.1 m |
+
+  **That is a simulator on a dry road by day, and 1 to 2 m is little: worn or wet brakes use it up.** On 15 recorded minutes behind cars in the closed loop the gaps, the
+  jerk and the surges stayed the same. One place brakes earlier, where the car ahead really braked. With the car's own camera or radar as the
+  source, the driving model's view of the same car counts too, because that camera reports speeds 0.3 s late. No limit was raised. On 171 recorded minutes, 27 of them behind cars, it spoke 8 times: in one
+  slowdown that stayed hard for two seconds and in 7 of about 43 ordinary ones, during their hardest part. It spoke 0 times at 162 changes of the car ahead and 0 times
+  while crawling. There are only about 2 minutes behind cars at night. Emergency braking stepped in 0 times, as before. It goes on and off with More Room Behind Cars, and needs the camera at least 90% sure of the car.
+  Not tried in the car.
 
 **Be ready to brake at every sign and light.**
 
@@ -337,10 +360,13 @@ In the closed loop with the real driving model on the recorded video of drive 0e
 - **Why `0f35ae7ef` braked hard at the end:** the slowest place of a plan that rolls lies some 3 m past the line from far away and comes nearer in the last 10 m, and the brakes give 0.3 to 0.5 m/s² less than asked.
 - **A sign 8 m too far on the map (16:13):** 0.2 m before the line. `70238cbd3` stands 3.9 m past it. 8 m too near: 0.6 m before, but 7.6 s below 10 mph. At the right place: 1.7 m before, 1.63 m/s².
 - **Other drives,** parts of 7, 0c, 0d, 0e and 0f, looked at once after the values were chosen on 0e: 31 full stops instead of 28, none lost, and no needless one that `70238cbd3` doesn't have.
-- **Needless stops in tight bends:** `d4a739a84` stopped at a corner by a house (0e, 2:20, as `70238cbd3` did) and at a junction where the road bends (drive 7, 27:03, where `70238cbd3` slowed to 5.3 mph). Both were
-  driven at 10 to 11 mph. Where the map has a bend under 40 m of radius and no line within 25 m of it, a plan that only rolls is no stop any more, and braking evenly is only for the speed that gives 1.2 m/s² sideways.
-  In the closed loop the car now takes them at 5.8 and 7.9 mph; the rest is the model's own braking. A stop where the model plans to stand stays complete.
-  **The price:** a real sign in such a bend that no map has is then left to the model. On the 8 recorded drives looked through there is none: of 7 real stops in a tight bend, the map has the line at 6, and at the other the model stands.
+- **A needless stop in a tight bend:** `d4a739a84` stopped at a corner by a house (0e, 2:20, as `70238cbd3` did) that was driven at 10 mph. Where the map has a bend under 40 m of radius and no line within 25 m of it,
+  a plan that only rolls is no stop any more, and braking evenly is only for the speed that gives 1.2 m/s² sideways. In the closed loop the car now takes it at 5.9 mph; the rest is the model's own braking.
+  A junction where the road bends (drive 7, 27:03, driven at 10.8 mph) is taken at 11.5 mph instead of 8.0. **Without a map the rule can't help:** there both versions still stop at 27:03, and drive 7 was recorded without one.
+  A run on drive 7 in the closed loop needs a map filled in afterwards; the log of each run now says in how many frames there was a map and the rule was at work.
+  **The price:** a real sign in such a bend that no map has is left to the model. The 8 recorded drives looked through have 7 real stops in or right at a tight bend. The map has the line at 6. The 7th is a real stop sign
+  (drive 7, 1:47, a way out of a parking lot): the model plans to stand there, and the car stops as with `d4a739a84`.
+  **The next sign** (0e, 2:31) takes 7.2 s below 10 mph instead of 5.6: without the stop 60 m before it, the car arrives there rolling at about 10 mph.
 - **Not solved: 16:13 still ends firmly,** as the sign is settled only 20 m before the line, and 2:57 stands further back than wanted.
 - A line that the model has 2 m too far until 8 m before it: 0.2 to 0.7 m before the line in the simple simulation. If it stays 2 m too far to the end, the car stands 0.4 to 1.2 m past it.
 

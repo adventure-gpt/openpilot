@@ -514,6 +514,25 @@ class TestCurves(unittest.TestCase):
       self.assertAlmostEqual(curve.start, 200, delta=40)
       self.assertAlmostEqual(curve.end, 200 + np.radians(abs(degrees)) * radius, delta=45)
 
+  def test_a_point_that_is_a_little_off(self):
+    points, distances = self.arc(180, 35, 11)
+    first, = road_ahead.find_curves(points, distances)
+    points[len(points) // 2] += np.array(at(0.7, 0)) - at(0, 0)
+    curves = road_ahead.find_curves(points, distances)
+    assert first.radius > 170 and min(c.radius for c in curves) > 130, f"0.7 m don't make it a bend of 100 m: {curves}"
+
+  def test_a_short_tight_bend_stays_tight(self):
+    for radius in (40, 60):
+      points, distances = self.arc(radius, 35, 12)
+      curve, = road_ahead.find_curves(points, distances)
+      assert curve.radius < 1.15 * radius, f"{radius} m: {curve}"
+
+  def test_a_corner_stays_one(self):
+    for east, north in ((200, 200), (150, 330), (100, 50)):
+      points = np.array([at(0, 0), at(0, 200), at(east, north)])
+      curve, = road_ahead.find_curves(points, md.lengths_along(points))
+      assert curve.radius < 25, f"{east} {north}: {curve}"
+
   def test_straight_and_gentle(self):
     straight = np.array([at(0, n) for n in range(0, 500, 50)])
     assert road_ahead.find_curves(straight, md.lengths_along(straight)) == []
@@ -533,6 +552,49 @@ class TestCurves(unittest.TestCase):
     curve, = car.drive(0, 50).curves
     self.assertAlmostEqual(curve.advisory, 30 * MPH, 2)
     self.assertAlmostEqual(curve.radius, 100, delta=10)
+
+
+class TestMotorwayCurves(MapTestCase):
+  def bend(self, highway: str, radius: float, **tags) -> Car:
+    town = Town()
+    bend = [(radius * (1 - np.cos(a)), 400 + radius * np.sin(a)) for a in np.linspace(0, np.pi / 6, 6)]
+    end = np.array(bend[-1]) + 600 * np.array([0.5, 0.75 ** 0.5])
+    town.road((0, 0), *bend, tuple(end), name="Freeway", highway=highway, oneway="yes", **tags)
+    return self.car(town)
+
+  def test_no_tighter_than_the_road_is_built_for(self):
+    """Drawn with 300 m, for which Slow Down for Curves on the Map goes from 75 to 55 mph"""
+    curve, = self.bend("motorway", 300, maxspeed="70 mph").drive(0, 100, speed=33.0).curves
+    assert math.sqrt(2.0 * curve.radius) > 75 * MPH, curve
+    curve, = self.bend("motorway", 300).drive(0, 100, speed=28.0).curves
+    assert 60 * MPH < math.sqrt(2.0 * curve.radius) < 65 * MPH, curve
+
+  def test_ramps_and_other_roads_are_as_drawn(self):
+    for highway in ("motorway_link", "trunk", "primary"):
+      curve, = self.bend(highway, 150, maxspeed="55 mph").drive(0, 100, speed=25.0).curves
+      self.assertAlmostEqual(curve.radius, 150, delta=15, msg=highway)
+
+  def exit(self, *ramp) -> list:
+    """The curves on the way off a highway at 700 m"""
+    town = Town()
+    town.road((0, 0), (0, 700), (0, 1600), name="Freeway", highway="motorway", oneway="yes", maxspeed="65 mph")
+    town.road((0, 700), *ramp, highway="motorway_link", oneway="yes")
+    return self.car(town).drive(0, 200, speed=29.0, route=[(0, 0), (0, 700), *ramp]).curves
+
+  def test_the_way_over_to_an_exit_is_no_curve(self):
+    """How exits are drawn: from the middle of the highway, over to the lane beside it, and on"""
+    assert self.exit((1, 725), (18, 770), (50, 870), (100, 1000), (170, 1150)) == []
+    assert self.exit((3, 705), (5, 709), (8, 717), (11, 730), (20, 800), (32, 900), (45, 1000)) == [], "32 degrees over, and back in small steps"
+
+  def test_an_exit_that_curves_at_once(self):
+    loop = [(8 + 60 * (1 - np.cos(a)), 730 + 60 * np.sin(a)) for a in np.linspace(0, 1.4 * np.pi, 22)]
+    curve, = self.exit((8, 730), *loop[1:])
+    self.assertAlmostEqual(curve.radius, 60, delta=12)
+    assert curve.heading > 200 and 440 < curve.start < 560, curve
+
+  def test_a_signed_speed_counts(self):
+    curve, = self.bend("motorway", 300, maxspeed="65 mph", maxspeed__advisory="45 mph").drive(0, 100, speed=29.0).curves
+    self.assertAlmostEqual(curve.advisory, 45 * MPH, 2)
 
 
 class TestNothingToSay(MapTestCase):

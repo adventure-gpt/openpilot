@@ -16,8 +16,9 @@ YELLOW = (0.02, 0.94, 0.02, 0.02)
 
 class Thing:
   """Something beside the road, at a place on the odometer"""
-  def __init__(self, kind, place, side=4.0, up=2.2, height=0.75, faces=1.0, lamps=OFF, score=0.8):
+  def __init__(self, kind, place, side=4.0, up=2.2, height=0.75, faces=1.0, lamps=OFF, score=0.8, bar=0.0):
     self.kind, self.place, self.side, self.up, self.height, self.faces, self.lamps, self.score = kind, place, side, up, height, faces, lamps, score
+    self.bar = bar
 
   def seen(self, eye: Eye, at: float, rng) -> Seen | None:
     ahead = self.place - at
@@ -31,7 +32,7 @@ class Thing:
     w = h * self.faces * (0.4 if self.kind == "signal" else 1.0)
     if not (w / 2 < u < rs.PICTURE_W - w / 2 and h / 2 < v < rs.PICTURE_H):
       return None
-    return Seen(self.kind, self.score, (u - w / 2, v - h / 2, u + w / 2, v + h / 2), self.lamps)
+    return Seen(self.kind, self.score, (u - w / 2, v - h / 2, u + w / 2, v + h / 2), self.lamps, self.bar if h >= rs.BAR_HEIGHT else None)
 
 
 class Road:
@@ -59,6 +60,60 @@ class Road:
     return next((at for at, stops in self.told if any(s.action == action for s in stops)), math.inf)
 
 
+class TestBars(unittest.TestCase):
+  """What is written on the sign, drawn in the camera's picture and blurred as by a bumpy road"""
+  @staticmethod
+  def picture(what: str, size: float, blur: int, tilt: float = 0.0) -> tuple[np.ndarray, tuple[float, float, float, float]]:
+    fine, n = 8, 60
+    y, x = np.mgrid[0:n * fine, 0:n * fine] / fine - n / 2
+    x, y = (x * math.cos(tilt) + y * math.sin(tilt)) / size, (y * math.cos(tilt) - x * math.sin(tilt)) / size  # -0.5 to 0.5 is the sign
+    out = np.full(x.shape, 90.0)
+    if what == "stop":
+      sign = (np.abs(x) < 0.5) & (np.abs(y) < 0.5) & (np.abs(x) + np.abs(y) < 0.7)
+      inside = (np.abs(x) < 0.47) & (np.abs(y) < 0.47) & (np.abs(x) + np.abs(y) < 0.66)
+      out[sign], out[inside] = 190.0, 70.0
+      row, column = (y + 0.17) / 0.34, (x + 0.40) / 0.205  # four letters, a third as high as the sign
+      letter, within = np.floor(column), (column - np.floor(column)) / 0.8
+      up, line = (row >= 0) & (row < 1) & (within < 1) & (letter >= 0) & (letter < 4), 0.2
+      top, mid, low = row < line, np.abs(row - 0.5) < line / 2, row > 1 - line
+      left, right = within < 0.28, within > 0.72
+      strokes = [top | mid | low | (left & (row < 0.5)) | (right & (row > 0.5)), top | (np.abs(within - 0.5) < 0.14), top | low | left | right,
+                 top | mid | left | (right & (row < 0.5))]
+      for i, stroke in enumerate(strokes):
+        out[up & (letter == i) & stroke] = 190.0
+    else:
+      out[(np.abs(x) < 0.5) & (np.abs(y) < 0.5)] = 190.0
+      out[np.hypot(x, y) < 0.47] = 70.0
+      out[(np.abs(x) < 0.38) & (np.abs(y) < 0.08)] = 190.0
+      for at in (-0.27, 0.25):  # DO NOT above, ENTER below
+        out[(np.abs(x) < 0.24) & (np.abs(y - at) < 0.06) & (np.floor(x / 0.035) % 2 == 0)] = 190.0
+    small = out.reshape(n, fine, n, fine).mean((1, 3))
+    small = np.stack([np.convolve(line, np.ones(blur) / blur, "same") for line in small])
+    whole = np.full((200, 300), 90, np.uint8)
+    whole[80:140, 120:180] = small + np.random.default_rng(3).normal(0, 2, small.shape)
+    return whole, (150 - size / 2, 110 - size / 2, 150 + size / 2, 110 + size / 2)
+
+  def test_stop_and_do_not_enter(self):
+    for size, blur, tilt in itertools.product((19, 24, 33, 50), (1, 3, 5), (0.0, 0.04)):
+      with self.subTest(size=size, blur=blur, tilt=tilt):
+        self.assertLess(rs.white_bar(*self.picture("stop", size, blur, tilt)), 0.35)
+        self.assertGreater(rs.white_bar(*self.picture("enter", size, blur, tilt)), rs.BAR)
+
+  def test_at_the_edge_and_flat(self):
+    whole = np.full((100, 100), 80, np.uint8)
+    for box in ((-5, -5, 20, 20), (85, 85, 120, 130), (50, 50, 50.2, 50.2)):
+      self.assertEqual(rs.white_bar(whole, box), 0.0)
+
+  def test_only_what_can_be_read(self):
+    whole, box = self.picture("enter", 40, 1)
+    matrix = np.array([[0.5, 0, 4], [0, 0.5, 0], [0, 0, 1]])  # a camera with half as many pixels
+    there = tuple((v - (4, 0)[i % 2]) * 2 for i, v in enumerate(box))
+    far = (100.0, 100.0, 110.0, 110.0)
+    seen = rs.look_for_bars([Seen("stopSign", 0.9, there), Seen("signal", 0.9, there), Seen("stopSign", 0.9, far)], whole, matrix)
+    self.assertGreater(seen[0].bar, rs.BAR)
+    self.assertEqual([s.bar for s in seen[1:]], [None, None])
+
+
 class TestStopSigns(unittest.TestCase):
   def test_camera_only(self):
     for speed in (9.0, 13.0, 20.0):
@@ -71,6 +126,36 @@ class TestStopSigns(unittest.TestCase):
           self.assertTrue(stops[0].alone)
           self.assertAlmostEqual(stops[0].place, 200 - rs.SIGN_TO_LINE, delta=2.5)
           self.assertAlmostEqual(stops[0].real, 0.75, delta=0.12)
+
+  def test_do_not_enter(self):
+    """The network gives it as much as a stop sign, 0.92 on a recorded drive. Beside the car's own road, at the ramps of a highway"""
+    for speed in (6.0, 13.0, 20.0):
+      for seed in range(5):
+        with self.subTest(speed=speed, seed=seed):
+          sign = Thing("stopSign", 200.0, score=0.92, bar=0.78)
+          road = Road([sign], speed=speed, seed=seed).drive(196)
+          self.assertEqual(road.actions(), {"nothing"})
+          self.assertEqual({s.why for s in road.told[-1][1]}, {"do not enter"})
+          road = Road([sign], mapped=[(215.0, "stopSign", True)], speed=speed, seed=seed).drive(170)
+          self.assertEqual({s.why for s in road.told[-1][1] if s.on_map}, {"map"}, "it says nothing about the map's stop sign behind it")
+
+  def test_a_shop_sign(self):
+    """Red, with a white border and a white word of four letters, scored up to 0.83 on a recorded drive. But it is an oval of 1.4 by 1.15 m"""
+    for speed, seed in itertools.product((9.0, 13.0, 20.0), range(5)):
+      with self.subTest(speed=speed, seed=seed):
+        road = Road([Thing("stopSign", 200.0, height=1.15, faces=1.24)], speed=speed, seed=seed).drive(190)
+        self.assertNotIn("stop", {s.action for at, stops in road.told if at > 130 for s in stops})
+        drawn_out = Road([Thing("stopSign", 200.0, faces=1.24)], speed=speed, seed=seed).drive(185)
+        self.assertEqual({s.action for s in drawn_out.told[-1][1]}, {"stop"}, "a real one, blurred by a bend")
+
+  def test_one_bad_look_at_a_stop_sign(self):
+    sign = Thing("stopSign", 200.0)
+    road = Road([sign]).drive(120)
+    sign.bar = 0.9
+    road.drive(121)
+    sign.bar = 0.0
+    self.assertLess(road.first("stop"), 200 - 55)
+    self.assertEqual({s.action for _, stops in road.drive(190).told[-15:] for s in stops}, {"stop"})
 
   def test_map_and_camera(self):
     for off in (-14.0, 0.0, 14.0):  # the map's point is rarely where the sign is
@@ -368,9 +453,11 @@ class TestPace(unittest.TestCase):
 
   def test_the_driving_model_goes_first(self):
     assert self.looks(signsd.Pace(), 60.0, 0.010).every == signsd.EVERY
-    pace = self.looks(signsd.Pace(), 4.0, 0.025)
-    assert pace.every == 2 * signsd.EVERY and not pace.stopped, "31 and 25 ms are more than 50"
-    assert self.looks(pace, 4.0, 0.025).stopped == "a look took too long"
+    pace = self.looks(signsd.Pace(), 60.0, 0.028, model=0.0342)
+    assert pace.every == signsd.EVERY and not pace.stopped, "as measured on the 3X: the driving model hardly waits for a piece"
+    pace = self.looks(signsd.Pace(), 4.0, 0.045)
+    assert pace.every == 2 * signsd.EVERY and not pace.stopped, "a look isn't done when the next one begins"
+    assert self.looks(pace, 4.0, 0.045).stopped == "a look took too long"
     assert self.looks(signsd.Pace(), 8.0, 0.010, model=0.043).stopped, "a slower driving model leaves less"
     assert self.looks(signsd.Pace(), 8.0, 0.010, drops=10.0).stopped == "the driving model lost pictures"
 
