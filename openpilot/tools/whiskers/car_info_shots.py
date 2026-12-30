@@ -12,7 +12,7 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 WIDTH, HEIGHT = 1928, 1208
 SERVICES = ['carState', 'carParams', 'extrinsicsCalibration', 'modelV2', 'radarState', 'whiskersCarState', 'whiskersMapInfo']
 PARAMS = ("WhiskersBlindSpotMarks", "WhiskersLeadMarker", "WhiskersSpeedLimitSign", "WhiskersOutsideTemp", "WhiskersTirePressure")
-OFFER = "WhiskersLimitPress"  # off unless chosen
+OFFER, FOLLOWS = "WhiskersLimitPress", "WhiskersAutoSetSpeed"  # off unless chosen
 PSI, MPH = 6.894757, 0.44704
 
 
@@ -79,6 +79,7 @@ def messages(data: dict):
   state.tirePressures = [p * PSI for p in data["psi"]]
   state.dashSpeedLimit = data["limit"] * MPH
   state.setSpeedOffer = data.get("offer", 0) * 1.6
+  state.setSpeedByLimit = data.get("by_limit", False)
   yield 'whiskersCarState', m
 
   m = messaging.new_message('whiskersMapInfo', valid=True)
@@ -138,6 +139,9 @@ def check_car_info(params, view, shot, selfdrive) -> None:
   picture("car_info_offer_up", EVERYTHING | {"offer": 70})
   picture("car_info_offer_down", EVERYTHING | {"limit": 35, "next": None, "offer": 40}, DARK)
   params.put(OFFER, 0, block=True)
+  params.put_bool(FOLLOWS, True, block=True)
+  picture("car_info_set_by_limit", EVERYTHING | {"limit": 60, "by_limit": True})
+  params.put_bool(FOLLOWS, False, block=True)
   long = EVERYTHING | {"lead": (118.0, -12.0, False), "temperature": -40.0, "low": (True, True, True, True), "psi": (20, 21, 22, 23), "limit": 85,
                        "next": (75, 340.0)}
   picture("car_info_long", long, DARK)
