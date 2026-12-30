@@ -8,6 +8,12 @@ METERS_PER_DEGREE = 2 * np.pi * 6371008.8 / 360  # mean Earth radius, as Mapbox 
 PROJECTION_WINDOW = (-30.0, 100.0)  # meters around the previous progress to search; a loop cannot capture the ego
 HEADING_HALF_WINDOW = 50.0  # meters; the heading is the chord of the route this far behind and ahead
 
+# WhiskersPilot: after some seconds without GPS, as in a tunnel, the car is farther on than the window reaches. The progress then ran after it at 100 m a fix,
+# and beside a ramp or in a loop it never got there: bends, limits and stops were told for another place, up to kilometers away
+LOST = 60.0       # meters from the nearest spot in the window...
+FOUND = 25.0      # ...and this close to another part of the route...
+LOST_FIXES = 3    # ...for so many fixes in a row: a single odd one changes nothing
+
 
 def local_meters(points, origin) -> np.ndarray:
   """Equirectangular east/north meters of (longitude, latitude) points around an origin."""
@@ -49,6 +55,7 @@ class RouteTracker:
     self.distance = cumulative_distance(self.route)
     self.heading_half_window = float(heading_half_window)
     self.progress = -np.inf  # the first fix may land anywhere on the route
+    self.lost = 0  # fixes in a row
 
   def project(self, longitude: float, latitude: float) -> float:
     """Advance to the nearest spot on the route within the window ahead of the previous progress."""
@@ -56,10 +63,25 @@ class RouteTracker:
     if not len(near):  # only before the first fix, when the progress is still -inf
       near = np.arange(len(self.path) - 1)
     point = local_meters([longitude, latitude], self.route[0])
-    segment, along, _ = nearest_segment(self.path[near], self.path[near + 1], point)
+    segment, along, aside = nearest_segment(self.path[near], self.path[near + 1], point)
     segment = near[segment]
+    self.lost = self.lost + 1 if aside > LOST else 0
+    if self.lost >= LOST_FIXES and (found := self._elsewhere(point)) is not None:
+      self.lost, self.progress = 0, found
+      return self.progress
     self.progress = max(self.progress, self.distance[segment] + along * (self.distance[segment + 1] - self.distance[segment]))
     return self.progress
+
+  def _elsewhere(self, point: np.ndarray) -> float | None:
+    """WhiskersPilot: the progress where the route passes this point, or None if it doesn't. Where it does so twice, the next time from here on"""
+    ab = self.path[1:] - self.path[:-1]
+    t = np.clip(((point - self.path[:-1]) * ab).sum(axis=1) / np.maximum((ab * ab).sum(axis=1), 1e-12), 0, 1)
+    close = np.linalg.norm(self.path[:-1] + t[:, None] * ab - point, axis=1) <= FOUND
+    passes = self.distance[:-1][close] + t[close] * np.diff(self.distance)[close]
+    if not len(passes):
+      return None
+    ahead = passes[passes >= self.progress]
+    return float(ahead.min() if len(ahead) else passes.max())
 
   def distance_from(self, longitude: float, latitude: float) -> float:
     """WhiskersPilot: meters from a point to the closest spot anywhere on the route."""
