@@ -45,15 +45,11 @@ ID = re.compile(r"(claude|dsh):([A-Za-z0-9-]{8,60})(?:/(agent-[A-Za-z0-9-]{1,60}
 NOISE = re.compile(r"<(system-reminder|local-command-caveat|command-[a-z]+)(?: [^>]*)?>.*?</\1(?: [^>]*)?>", re.S)
 OWN_NOTES = {"time-context", "agent-instructions", "runtime-context", "skill-catalog", "repeat-tool-reminder"}  # what DSH tells its model each turn
 LIMIT = re.compile(r"\W*(?:API Error: *)?(?:rate.?limited\b|You've hit your\b|You have used your\b|Credit balance is too low|(?:402|429)\b)", re.I)
-# A blocked session only really needs the person when it asks for something
-# physical or personal: their game, laptop, photos, a drive, their car, or a
-# choice about their own things. A question the assistant can answer, or a
-# message to relay to another session, is not the person's to solve.
-HUMAN_NEEDS = re.compile(
-  r"(?<![-\w])(?:you|your|yours|yourself|which|game|laptop|photo|photos|drive|driving|"
-  r"VIN|SSH|plug|buy|say yes|turn on|parked|physical|in person)(?![-\w])",
-  re.I,
-)
+# Bryan, 2026-12-30: the lead answers what it can. A question is his only when the session says so, "Needs you: ...", for
+# what only he can do (his card, something at the car). A guess from words like "buy" or "which" showed him questions
+# that only needed the lead's yes. In this project "the lead" is also the car ahead.
+FOR_BRYAN = re.compile(r"\b(?:needs? (?:you|bryan)|for bryan|(?:bryan|you)[- ]only)\b", re.I)
+FOR_THE_LEAD = re.compile(r"\b(?:needs? (?:the )?(?:assistant|lead)|for the (?:assistant|lead)|(?:assistant|lead)[- ]only)\b(?! (?:car|vehicle)\b)", re.I)
 RESETS = re.compile(r"resets (?:([A-Z][a-z]{2}) (\d{1,2}),? (?:at )?)?(\d{1,2})(?::(\d\d))? ?([ap])m(?: \(([\w/+-]+)\))?")
 UNTIL = re.compile(r"until (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)")
 MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec"
@@ -126,8 +122,9 @@ def resets(text: str, said: float) -> float | None:
 
 
 def needs_human(why: str) -> bool:
-  """Whether a blocked session is waiting on the person, not on the assistant."""
-  return bool(HUMAN_NEEDS.search(why or ""))
+  """Whether a blocked session says that it waits for Bryan. Without a word about it, the lead answers. With both, the first one counts."""
+  bryan, lead = FOR_BRYAN.search(why or ""), FOR_THE_LEAD.search(why or "")
+  return bryan is not None and (lead is None or bryan.start() < lead.start())
 
 
 def place(state: str, updated: float, now: float, why: str = "") -> str:

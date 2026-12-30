@@ -152,7 +152,7 @@ class TestSessions(Files):
     path = self.transcript([row("user", "hi"), {"type": "data-flow-records", "records": []}])
     stamp = "2030-03-17T17:46:40Z"
     self.job(state="blocked", needs=f"rate limited — wait and retry · {limit}", updatedAt=stamp)
-    self.job(OTHER, state="blocked", needs="Which disk?", updatedAt=stamp)
+    self.job(OTHER, state="blocked", needs="Needs you: Which disk?", updatedAt=stamp)
     for days, places in ((0.1, {"limit", "attention"}), (4.5, {"earlier"})):
       now = 1.9e9 + days * 86400
       os.utime(path, (now, now))
@@ -194,6 +194,19 @@ class TestSessions(Files):
                            ("Which speed limit do you want?", False), ("Raise the usage limit in the docs, yes or no?", False)):  # fmt: skip
       self.assertEqual(bool(sources.LIMIT.match(text)), is_limit, text)
 
+  def test_only_what_says_so_is_bryans(self):
+    """An install that only needed the lead's yes stood under "Needs you" on 2026-12-30: a guess from words like "buy" or "you" isn't enough."""
+    his = ("Needs you: your card, for the 2 TB disk", "needs you: hold the 3X at the car", "Two choices for Bryan", "Bryan only: sign in",
+      "You only: approve the payment", "Needs you: drive once, distance for the lead car looks short", "Needs you: is the gap for the lead long enough?")
+    leads = ("Can I install home10 with Keep Steering After Braking switched on?", "Which camera should I buy?", "Which disk?", "Should you turn on SSH?",
+      "send the exact model of the 2 TB NVMe (photo of both sides)", "close your game so the speed control run can start",
+      "It waits for you to approve bash.", "approve the held messages when they arrive", "answer the 7 questions: radar setting, Mapbox default",
+      "Needs the assistant: merge it, not for Bryan", "For the lead: buy nothing yet?", "", None)
+    for text in his + leads:
+      with self.subTest(text):
+        self.assertEqual(sources.needs_human(text), text in his)
+        self.assertEqual(sources.place("blocked", 100, 101, text), "attention" if text in his else "assistant")
+
   def test_when_a_limit_ends(self):
     said = sources.datetime(2026, 12, 24, 1, 0).timestamp()
     local = lambda *a: sources.datetime(*a).timestamp()  # noqa: E731
@@ -217,26 +230,6 @@ class TestSessions(Files):
     self.transcript([row("assistant", [{"type": "text", "text": "API Error: it broke"}], isApiErrorMessage=True)])
     self.live(status="idle")
     self.assertEqual([self.sources.sessions(1.9e9 + d * 86400)[0]["place"] for d in (0, 5)], ["failed", "earlier"])
-
-  def test_only_a_personal_block_is_a_question_for_you(self):
-    """A question the assistant can answer, or a message to relay, is not the person's to solve."""
-    cases = {
-      "Which disk?": True,
-      "close your game so the speed control run can start": True,
-      "whether Worldline may use the laptop (it won't start there until you say yes)": True,
-      "send photos of the radar label and its plug": True,
-      "Do a 20+ minute drive with openpilot's gas and brake off": True,
-      "turn on the set-speed option with the car off, start the car, stay parked": True,
-      "Should I merge both branches and install them on the 3X?": False,
-      "Should a tap on the gas far from a stop sign only pause the braking, so the car still stops at the sign?": False,
-      "point the stop-sign session to the audit file": False,
-      "point the stop-sign session (bryan-stop-sign-feedback) and the longfix session (bryan-drive-feedback-review) to whiskerspilot-premium-audit-drives-c-d.md, or approve the held messages when they arrive": False,
-      "approve the held messages when they arrive": False,
-      "answer the 7 questions: radar setting, Mapbox default": False,
-    }
-    for why, human in cases.items():
-      with self.subTest(why):
-        self.assertEqual(sources.needs_human(why), human)
 
   def test_nothing_of_the_programs_sign_ins(self):
     self.transcript(

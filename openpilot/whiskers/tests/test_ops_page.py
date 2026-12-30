@@ -71,7 +71,7 @@ class PageCase(unittest.TestCase):
     self.enterContext(mock.patch.multiple(server, WEB=self.web, FILES=files))
     self.enterContext(mock.patch.object(server.gate, "EVIDENCE", self.tmp / "evidence"))
     self.enterContext(mock.patch.object(sources, "alive", side_effect=lambda pid: pid == 1))
-    for session, name, state, needs, days in ((ASKS, "asks-now", "blocked", "Which disk?", 0.1),
+    for session, name, state, needs, days in ((ASKS, "asks-now", "blocked", "Needs you: Which disk?", 0.1),
         (ASSISTANT, "assistant-now", "blocked", "Should I merge both branches and install them on the 3X?", 0.1),
         (LIMITED, "limited-now", "blocked", LIMIT, 0.2),
         (OLD_LIMIT, "limited-long-ago", "blocked", LIMIT, 4.7), (OLD_QUESTION, "asked-long-ago", "blocked", "Which car?", 4.6),
