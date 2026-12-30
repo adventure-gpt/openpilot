@@ -71,6 +71,13 @@ FEATURES: tuple[Feature, ...] = (
     "When the speed limit on the map changes, the limit sign offers the new set speed for 20 seconds. One short press of + or - on the steering wheel takes " +
     "it, instead of several. Without that press nothing changes. The map can be wrong: look at the number first."),
     default=0, choices=((0, tr_noop("Off")), (1, tr_noop("The limit")), (2, tr_noop("5 over"))), next_drive=True),
+  Feature("WhiskersAutoSetSpeed", Place.DRIVING, tr_noop("Set Speed Follows the Limit"), tr_noop(
+    "When the speed limit on the map changes, the set speed becomes the new limit plus the number below. What you set with + and - stays until the next " +
+    "change. A much lower limit is only offered while the car is fast, unless you follow a route. The map can be wrong, and it can miss work zones: " +
+    "watch the signs. Needs WhiskersPilot's gas and brake and the map on this device."), next_drive=True),
+  Feature("WhiskersLimitOver", Place.DRIVING, tr_noop("Over or Under the Limit"), tr_noop(
+    "For Set Speed Follows the Limit: how much is added to the limit, in mph, or km/h with metric units. 0 is the limit itself."),
+    default=5, choices=((-5, "-5"), (0, "0"), (3, "+3"), (5, "+5"), (7, "+7"), (10, "+10"), (15, "+15")), next_drive=True),
   Feature("WhiskersCalmModel", Place.DRIVING, tr_noop("Fewer False Slowdowns"), tr_noop(
     "When the driving model brakes lightly for something far ahead, and neither the map nor the camera's search for cars knows a reason, the car only " +
     "lifts off until the model has meant it for two seconds. Firmer braking, and braking for anything near, is never held back. Needs the map on " +
@@ -82,8 +89,9 @@ FEATURES: tuple[Feature, ...] = (
     "The car may then turn by itself: it doesn't wait for oncoming cars, and it may cut the corner, so be ready to brake and steer. Says so when it isn't " +
     "going to turn."), next_drive=True),
   Feature("WhiskersTryTurns", Place.DRIVING, tr_noop("Try Tight Turns"), tr_noop(
-    "Turns at corners on your route by itself when you signal that way, as far as the steering can. Not at traffic lights, and at stop signs only after it " +
-    "has stopped. It can't be trusted to wait for oncoming cars, bicycles or people: signal only when the way is clear, and be ready to brake and steer. " +
+    "Turns at corners on your route by itself when you signal that way, as far as the steering can. At a stop sign or a traffic light it waits for your gas: " +
+    "press it once the way is clear, and it tries the turn. It can't see oncoming cars, bicycles or people for you: look first, and be ready to brake and " +
+    "steer. Your signal doesn't pause the steering there. " +
     "Needs a destination, the map on this device and the driving model for routes."), next_drive=True),
   Feature("WhiskersBendSpeed", Place.DRIVING, tr_noop("Slow Down Before Tight Bends"), tr_noop(
     "Slows down a little before a tight bend that the map and the camera both show, to what the steering can hold. That keeps it from running wide, and from " +
@@ -180,8 +188,12 @@ FEATURES: tuple[Feature, ...] = (
     "take over."), default=True, next_drive=True, untried=False),
   Feature("WhiskersSignalPause", Place.DRIVING, tr_noop("Pause Steering on Signal"), tr_noop(
     "Below this speed your own turn signal pauses the steering, for turning at a corner, also at a turn on your route: you steer. Speed control " +
-    "stays on. Steering comes back a second after the signal ends. Below this speed a signal does not start a lane change."),
-    default=0, choices=((0, tr_noop("Off")), (20, tr_noop("20 mph")), (25, tr_noop("25 mph")), (30, tr_noop("30 mph"))), next_drive=True),
+    "stays on. Steering comes back a second after the signal ends. Below this speed a signal does not start a lane change. With 10 mph it starts one " +
+    "from 10 mph on, otherwise from 20 mph on."), default=0, next_drive=True,
+    choices=((0, tr_noop("Off")), (10, tr_noop("10 mph")), (20, tr_noop("20 mph")), (25, tr_noop("25 mph")), (30, tr_noop("30 mph")))),
+  Feature("WhiskersSignalAtStop", Place.DRIVING, tr_noop("Signal at a Stop Is for the Turn"), tr_noop(
+    "Close to a stop sign, or slow in front of a traffic light, your turn signal says that you are going to turn there. It doesn't start a lane change " +
+    "until you switch it off and on again. Needs the map on this device."), default=True, next_drive=True),
   Feature("WhiskersSetSpeedButtons", Place.DRIVING, tr_noop("Work the Car's Own Cruise Control"), tr_noop(
     "With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves. " +
     "Speed limits are only shown. It does nothing while WhiskersPilot's own gas and brake are on. Do the parked check in the guide first."),
@@ -236,7 +248,8 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersLeadMarker", Place.SCREEN, tr_noop("Distance to the Car Ahead"), tr_noop(
     "Shows the distance to the car that WhiskersPilot follows, and whether the radar measured it or the camera estimated it."), default=True, untried=False),
   Feature("WhiskersSpeedLimitSign", Place.SCREEN, tr_noop("Speed Limit"), tr_noop(
-    "Shows the speed limit from the map or from the car's own navigation. WhiskersPilot doesn't change its speed for it by itself. The map can be " +
+    "Shows the speed limit from the map or from the car's own navigation. WhiskersPilot changes its speed for it only with Set Speed " +
+    "Follows the Limit. The map can be " +
     "wrong or out of date."), default=True, untried=False),
   Feature("WhiskersOutsideTemp", Place.SCREEN, tr_noop("Outside Temperature"), tr_noop(
     "Shows the temperature that the car measures, in blue when it is close to freezing."), default=True, untried=False),

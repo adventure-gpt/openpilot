@@ -9,7 +9,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.whiskers.limit_press import AHEAD_SECONDS, PARAM, SHOWN_SECONDS, LimitPress
+from openpilot.whiskers.limit_press import AHEAD_SECONDS, AUTO_PARAM, OVER_PARAM, PARAM, SHOWN_SECONDS, LimitPress
 
 ButtonType = car.CarState.ButtonEvent.Type
 UP, DOWN = ButtonType.accelCruise, ButtonType.decelCruise
@@ -25,8 +25,10 @@ class Messages(dict):
 
 class Drive:
   """card's loop around the set speed"""
-  def __init__(self, choice: int = 2, metric: bool = False, pcm: bool = False):
+  def __init__(self, choice: int = 2, metric: bool = False, pcm: bool = False, over: int | None = None):
     params = Params()
+    params.put_bool(AUTO_PARAM, over is not None, block=True)
+    params.put(OVER_PARAM, over or 0, block=True)
     params.put(PARAM, choice, block=True)
     CP = car.CarParams.new_message(pcmCruise=pcm)
     self.helper, self.metric = VCruiseHelper(CP), metric
@@ -35,16 +37,20 @@ class Drive:
     self.limit, self.next, self.away = 0.0, 0.0, 0.0
     self.frame, self.was, self.v = 0, False, 45 * MPH
     self.map_sends = True
+    self.on_route = False
 
   def step(self, events=(), enabled: bool = True, gas: bool = False, standstill: bool = False) -> None:
     unit = CV.KPH_TO_MS if self.metric else MPH
     self.sm.updated['whiskersMapInfo'] = self.frame % 100 == 0 and self.map_sends
     if self.sm.updated['whiskersMapInfo']:
       self.sm.valid['whiskersMapInfo'] = True
-      self.sm['whiskersMapInfo'] = SimpleNamespace(speedLimit=self.limit * unit, nextSpeedLimit=self.next * unit, nextSpeedLimitDistance=self.away)
+      self.sm['whiskersMapInfo'] = SimpleNamespace(speedLimit=self.limit * unit, nextSpeedLimit=self.next * unit, nextSpeedLimitDistance=self.away,
+                                                        onRoute=self.on_route)
     CS = car.CarState.new_message(vEgo=self.v, gasPressed=gas, cruiseState={"available": True, "standstill": standstill},
                                   buttonEvents=[{"type": kind, "pressed": down} for kind, down in events])
-    self.press_for_limit.update(self.sm, CS.vEgo, self.helper.v_cruise_kph, enabled, self.metric)
+    new = self.press_for_limit.update(self.sm, CS.vEgo, self.helper.v_cruise_kph, enabled, self.metric)
+    if new is not None:  # as card does
+      self.helper.v_cruise_kph = new
     self.helper.update_v_cruise(CS, enabled, self.metric)
     if enabled and not self.was:
       self.helper.initialize_v_cruise(CS, 40)
@@ -227,3 +233,130 @@ class TestLimitPress(OpenpilotTestCase):
       d.limit = 50
       d.go(3.0)
       assert d.offer == 0, kwargs
+
+
+class TestByItself(OpenpilotTestCase):
+  def on_the_road(self, limit: float = 35, over: int = 5, v: float | None = None, **kwargs) -> Drive:
+    d = Drive(choice=0, over=over, **kwargs)
+    d.limit, d.v = limit, (limit if v is None else v) * (CV.KPH_TO_MS if d.metric else MPH)
+    d.go(3.0)
+    return d
+
+  def test_limit_plus(self):
+    for over in (-5, 0, 3, 5, 15):
+      d = self.on_the_road(over=over)
+      assert d.speed == 35 + over, "from the start"
+      d.limit = 50
+      d.go(2.5)
+      assert d.speed == 50 + over and d.press_for_limit.by_itself and not d.offer
+      d.limit = 45
+      d.go(2.5)
+      assert d.speed == 45 + over
+      d.go(30.0)
+      assert d.speed == 45 + over and not d.press_for_limit.by_itself
+    d = self.on_the_road(50, 5, metric=True)
+    d.limit = 80
+    d.go(2.5)
+    assert d.speed == 85
+
+  def test_what_the_driver_sets_stays(self):
+    d = self.on_the_road()
+    for _ in range(4):
+      d.press(UP)
+    d.go(60.0)
+    assert d.speed == 44
+    d.go(5.0, enabled=False)
+    d.go(3.0)
+    assert d.speed == 44, "also after turning it off and on"
+    d.limit = 55
+    d.go(2.5)
+    assert d.speed == 60, "until the limit changes"
+    d.press(DOWN)
+    assert d.speed == 59
+
+  def test_another_road_for_a_moment(self):
+    d = self.on_the_road()
+    for _ in range(4):
+      d.press(UP)
+    d.limit = 25
+    d.go(5.0)
+    assert d.speed == 30
+    d.limit = 35
+    d.go(3.0)
+    assert d.speed == 44, "back to the driver's own, not to 40"
+    d.limit = 25
+    d.go(60.0)
+    d.limit = 35
+    d.go(3.0)
+    assert d.speed == 40, "a road that they come back to later starts anew"
+
+  def test_road_beside_a_highway(self):
+    d = self.on_the_road(65)
+    assert d.speed == 70
+    d.limit = 35
+    for _ in range(3000):
+      d.step()
+      assert d.speed == 70, "nobody brakes from 70 to 40 for a guess"
+    d.limit = 65
+    d.go(3.0)
+    assert d.speed == 70
+    d.limit = 35  # an exit after all
+    d.go(30.0)
+    d.v = 49 * MPH
+    d.go(0.1)
+    assert d.speed == 40
+    d = self.on_the_road(65)
+    d.limit, d.on_route = 35, True
+    d.go(2.5)
+    assert d.speed == 40, "the route goes there"
+
+  def test_much_lower_is_offered_to_a_press(self):
+    d = self.on_the_road(65)
+    d.limit = 35
+    d.go(3.0)
+    assert d.offer == 40
+    d.press(DOWN)
+    assert d.speed == 40
+    d = self.on_the_road(65)
+    d.limit = 35
+    d.go(3.0)
+    d.press(UP)
+    d.v = 40 * MPH
+    d.go(5.0)
+    assert d.speed == 71, "the driver has chosen"
+
+  def test_lower_ones_in_time_and_higher_ones_at_the_sign(self):
+    d = self.on_the_road(45)
+    d.next, d.away = 35, (AHEAD_SECONDS - 1) * d.v
+    d.go(2.5)
+    assert d.speed == 40
+    d = self.on_the_road(45)
+    d.next, d.away = 55, 1.0 * d.v
+    d.go(2.5)
+    assert d.speed == 50
+    d.limit, d.next = 55, 0
+    d.go(2.5)
+    assert d.speed == 60
+
+  def test_no_limit(self):
+    d = self.on_the_road()
+    for limit in (0, 5, 120):
+      d.limit = limit
+      d.go(10.0)
+      assert d.speed == 40, limit
+    d.limit = 85
+    d.go(3.0)
+    assert d.speed == 90, "never more than cruise control can do"
+    d.map_sends = False
+    d.go(10.0)
+    assert d.speed == 90
+
+  def test_off(self):
+    d = Drive(choice=0)
+    d.limit = 50
+    d.go(3.0)
+    assert d.speed == 28 or d.speed == 45
+    d = Drive(choice=0, over=5, pcm=True)
+    d.limit = 50
+    d.go(3.0)
+    assert not d.press_for_limit.auto and not d.offer, "the car's own cruise control takes no set speed from here"

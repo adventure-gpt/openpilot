@@ -22,7 +22,7 @@ from openpilot.whiskers.tests.test_dm_off import sonata_cp
 # decided with the operator, or because nobody has tried it in the car: a change here is a decision, not a cleanup
 OFF = {"WhiskersMapCurves", "WhiskersFactoryCameraLead", "WhiskersCameraSlowdown", "WhiskersRadarLead", "WhiskersSecondWitness", "WhiskersEarlySlowdown",
        "WhiskersIgnoreRadarPoints", "WhiskersDashDistance",
-       "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersLowSpeedTorque", "WhiskersTryTurns", "WhiskersLimitPress",
+       "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersLowSpeedTorque", "WhiskersTryTurns", "WhiskersLimitPress", "WhiskersAutoSetSpeed",
        "WhiskersTurnSpeed", "WhiskersRunsWide", "WhiskersTailnetPage",
        "WhiskersRoadConditions", "WhiskersUsualRoutes", "WhiskersFastGps", "WhiskersVoiceCommands",
        "WhiskersBookmarkNotes", "WhiskersSignalPause", "WhiskersSideView",
@@ -45,6 +45,8 @@ class TestList(OpenpilotTestCase):
                "WhiskersLaneGuard", "WhiskersKeepRight",  # ...and the place in the road
                "WhiskersStopNormal", "WhiskersStopAggressive", "WhiskersGoNormal", "WhiskersGoAggressive",  # what he liked of each driving mode
                "WhiskersUnansweredStop",  # the operator's choice, 2026-12-29
+               "WhiskersLimitOver",  # a number for a setting that is off
+               "WhiskersSignalAtStop",  # keeps a lane change from beginning, and never begins one
                "WhiskersCrawlSeen"}  # takes braking away that only the radar's object reports would add
     assert {feature.param for feature in features.of(Place.DRIVING) if feature.default} == gentler, "what drives differently is off until it was tried"
 
@@ -53,7 +55,7 @@ class TestList(OpenpilotTestCase):
     for feature in FEATURES:
       assert feature.title and feature.description.endswith("."), feature.param
       if feature.choices:
-        assert feature.default in [choice for choice, _ in feature.choices] and 2 <= len(feature.choices) <= 4, feature.param
+        assert feature.default in [choice for choice, _ in feature.choices] and 2 <= len(feature.choices) <= 7, feature.param
       else:
         assert isinstance(feature.default, bool), feature.param
 

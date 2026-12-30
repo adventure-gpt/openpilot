@@ -49,6 +49,7 @@ from openpilot.common.git import get_commit
 from openpilot.whiskers.lane_change import LaneChangeAssist
 from openpilot.whiskers.model_guard import ModelGuard
 from openpilot.whiskers.route_turn import TurnDesire
+from openpilot.whiskers.signal_at_stop import SignalAtStop
 from openpilot.whiskers.models import KNAV, ROUTE_MODELS, STOCK, ModelSelector, normalize_mode, route_model_for
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
@@ -465,6 +466,7 @@ def run_modeld(demo=False):
 
   DH = LaneChangeAssist(CP, params)  # WhiskersPilot: upstream's DesireHelper, unless one of the lane change settings is on
   turn_desire = TurnDesire(params)  # WhiskersPilot: turns of the route
+  signal_at_stop = SignalAtStop(params)  # WhiskersPilot
   last_model = None
 
   while True:
@@ -627,16 +629,19 @@ def run_modeld(demo=False):
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       last_model = modelv2_send.modelV2
-      DH.signal_for_turn = turn_desire.for_turn(sm['carState'])  # WhiskersPilot
+      # WhiskersPilot
+      changing = DH.lane_change_state == log.LaneChangeState.laneChangeStarting
+      DH.signal_for_turn = signal_at_stop.update(sm, turn_desire.for_turn(sm['carState']), changing)
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, modelv2_send.modelV2, sm)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
 
       fill_driving_model_data(drivingdata_send, modelv2_send)
       fill_pose_msg(posenet_send, model_output, meta_main.frame_id, vipc_dropped_frames, meta_main.timestamp_eof, extrinsics_calibration_seen)
-      if DH.settings.any:  # before modelV2, which selfdrived shows it with
+      if DH.settings.any or turn_desire.tries:  # before modelV2, which selfdrived shows it with
         lane_change_send = messaging.new_message('whiskersLaneChange', valid=True)
         DH.fill(lane_change_send.whiskersLaneChange)
+        lane_change_send.whiskersLaneChange.turnOurs, lane_change_send.whiskersLaneChange.turnWaits = turn_desire.takes, turn_desire.waits
         pm.send('whiskersLaneChange', lane_change_send)
       pm.send('modelV2', modelv2_send)
       pm.send('drivingModelData', drivingdata_send)

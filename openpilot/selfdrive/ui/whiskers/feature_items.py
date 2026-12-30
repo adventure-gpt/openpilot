@@ -11,7 +11,7 @@ from openpilot.system.ui.widgets.list_view import ListItem, multiple_button_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.whiskers.features import Feature, Place, of, on, value
 
-BUTTON_WIDTHS = {2: 255, 3: 220, 4: 180}
+BUTTON_WIDTHS = {2: 255, 3: 220, 4: 180, 5: 150, 7: 105}
 
 
 def description(feature: Feature) -> str:

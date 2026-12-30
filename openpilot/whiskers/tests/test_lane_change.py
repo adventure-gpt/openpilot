@@ -119,6 +119,18 @@ class TestCars(unittest.TestCase):
     assert not blind_spots_watched(civic)
 
 
+class TestSpeed(Case):
+  def test_from_10_mph_with_the_pause_at_10(self):
+    for pause, least in ((0, 20), (10, 10), (20, 20), (30, 20)):
+      Params().put("WhiskersSignalPause", pause, block=True)
+      for mph in (9, 11, 19, 21):
+        a = self.assist()
+        self.run_for(a, 1.0, car(v=mph * CV.MPH_TO_MS))
+        states = self.run_for(a, 1.0, car(LEFT, v=mph * CV.MPH_TO_MS))
+        assert (PENDING in states) == (mph > least), (pause, mph)
+    Params().put("WhiskersSignalPause", 0, block=True)
+
+
 class TestBlinkerOnly(Case):
   def test_signal_alone_changes_lanes(self):
     for side, desire in ((LEFT, log.Desire.laneChangeLeft), (RIGHT, log.Desire.laneChangeRight)):

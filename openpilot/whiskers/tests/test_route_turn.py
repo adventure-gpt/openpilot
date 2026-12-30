@@ -23,6 +23,7 @@ class FakeSM(dict):
   def __init__(self):
     super().__init__()
     self.updated, self.valid = {}, {}
+    self.put('whiskersLaneChange', messaging.new_message('whiskersLaneChange'), False)
 
   def put(self, name, msg, valid=True):
     self[name], self.updated[name], self.valid[name] = getattr(msg.as_reader(), name), True, valid
@@ -39,6 +40,7 @@ class Drive:
     self.map_valid, self.nav_valid, self.off_route, self.straight_after = True, True, False, 0.0
     self.lag = 0.0  # m that the map has the turn farther ahead than it is
     self.log = []
+    self.gas = False
 
   def messages(self):
     sm = self.sm
@@ -62,6 +64,7 @@ class Drive:
     on = d < abs(self.signal) and d > -LENGTH
     side = self.side if self.signal > 0 else -self.side
     msg.carState.vEgo, msg.carState.leftBlinker, msg.carState.rightBlinker = self.v, on and side == LEFT, on and side == RIGHT
+    msg.carState.gasPressed = self.gas
     sm.put('carState', msg)
     msg = messaging.new_message('modelV2')
     v = np.full(len(T), max(self.v, 0.0))
@@ -292,8 +295,9 @@ class TestTurnDesire(OpenpilotTestCase):
   def test_after_the_stop_sign(self):
     Params().put_bool(TRY_PARAM, True, block=True)
     drive, desire, last = Drive(at_corner=["stopSign"], speed=8.0), TurnDesire(Params()), None
-    said = []
+    said, waited = [], []
     for frame in range(1400):
+      drive.gas = 700 <= frame < 720  # what lets go of a complete stop
       d = drive.at - drive.x
       if d < 6.0 and frame < 700:
         drive.v = drive.a = 0.0  # it stands at the sign
@@ -305,9 +309,47 @@ class TestTurnDesire(OpenpilotTestCase):
       drive.x += drive.v * DT_MDL
       drive.frame += 1
       said.append((frame, d, tell))
+      waited.append(desire.waits)
     first = next(frame for frame, _, tell in said if tell != log.Desire.none)
     assert first >= 700, "only once it pulls away"
+    assert waited[699] and not any(waited[701:]) and not waited[0], "it says what it waits for"
     assert all(tell == log.Desire.none for _, d, tell in said if d < -LENGTH - 5), "and not after the turn"
+
+  def at_a_corner(self, corner, gas, stands=(200, 700), plan_stops=False):
+    """Frames of being told. The car stands in front of the corner in these frames, and the gas is pressed in those."""
+    Params().put_bool(TRY_PARAM, True, block=True)
+    drive, desire, last, told, takes = Drive(at_corner=corner, speed=5.0, stops=True if plan_stops else None), TurnDesire(Params()), None, [], []
+    for frame in range(1300):
+      d = drive.at - drive.x
+      if d < 6.0 and frame < stands[1] and stands[0] < stands[1]:
+        drive.v = 0.0
+      else:
+        drive.v = 4.0 if d < 6.0 else 5.0
+      drive.gas = gas[0] <= frame < gas[1]
+      drive.messages()
+      if desire.update(drive.sm, last, True, True) != log.Desire.none:
+        told.append(frame)
+      takes.append(desire.takes)
+      last = drive.sm['modelV2']
+      drive.x, drive.frame = drive.x + drive.v * DT_MDL, drive.frame + 1
+    assert any(takes), "the signal is for a turn that WhiskersPilot makes, so it doesn't pause the steering"
+    return told
+
+  def test_gas_is_the_go_ahead(self):
+    for corner in (["signal"], ["stopSign"], ["signal", "stopSign"]):
+      told = self.at_a_corner(corner, gas=(700, 715))
+      assert told and 700 <= told[0] < 710, (corner, told[:1])
+      assert not self.at_a_corner(corner, gas=(0, 0)), "it moves along, as behind a car, and nobody has said that the way is clear"
+      assert not self.at_a_corner(corner, gas=(300, 320), stands=(200, 700)), "it stood again since"
+    told = self.at_a_corner(["signal"], gas=(700, 715), plan_stops=True)
+    assert told and told[0] < 710, "the model still wants to stand there"
+
+  def test_green_light_without_standing(self):
+    never = (1, 0)
+    assert self.at_a_corner(["signal"], gas=(500, 510), stands=never)
+    assert not self.at_a_corner(["signal"], gas=(0, 0), stands=never)
+    assert not self.at_a_corner(["signal"], gas=(0, 1300), stands=never), "a foot that is on the gas all the way says nothing about the corner"
+    assert not self.at_a_corner(["stopSign"], gas=(500, 510), stands=never), "a stop sign takes a stop"
 
   def test_signal_is_not_for_a_lane_change(self):
     for param in (True, False):
@@ -343,6 +385,16 @@ class TestYourTurn(OpenpilotTestCase):
         out.append((drive.at - drive.x, alert))
       drive.x, drive.frame = drive.x + drive.v * DT_CTRL, drive.frame + 1
     return out
+
+  def test_press_the_gas(self):
+    drive, notice = Drive(dt=DT_CTRL, speed=0.0, at=6.0, side=LEFT), YourTurn()
+    drive.messages()
+    msg = messaging.new_message('whiskersLaneChange', valid=True)
+    msg.whiskersLaneChange.turnWaits = True
+    drive.sm.put('whiskersLaneChange', msg)
+    alert = notice.update(drive.sm, drive.sm['carState'], True, "", False)
+    assert alert.alert_text_1 == "Press the Gas to Turn Left Once Clear"
+    assert notice.update(drive.sm, drive.sm['carState'], False, "", False) is None
 
   def test_not_turning(self):
     out = self.said(plans=0.0)

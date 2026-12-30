@@ -30,8 +30,9 @@ from openpilot.common.constants import CV
 from openpilot.common.hardware import PC
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
-from openpilot.selfdrive.controls.lib.desire_helper import LANE_CHANGE_SPEED_MIN, DesireHelper
+from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.selfdrive.navigation.helpers import MAX_ADVANCE_SECONDS
+from openpilot.whiskers import features
 from openpilot.whiskers.route_turn import SIGNAL_DISTANCE as TURN_AHEAD_DISTANCE, SIGNAL_SECONDS as TURN_AHEAD_SECONDS, NoSignal
 
 LaneChangeState = log.LaneChangeState
@@ -235,6 +236,9 @@ class LaneChangeAssist(DesireHelper):
     self.signals_supported = turn_signals_supported(CP)
     self.params = params if params is not None else Params()
     self.settings = Settings()
+    pause = float(features.value(self.params, "WhiskersSignalPause")) * CV.MPH_TO_MS  # like controlsd, once a drive
+    if pause:  # below it the driver steers for a corner; from there on the signal is for the lane, also below upstream's 20 mph
+      self.speed_min = min(self.speed_min, pause)
     self.frame = 0
     self.signal_for_turn = False  # from modeld: the driver signals for a turn of the route that is here
     self.lanes = LaneView()
@@ -311,7 +315,7 @@ class LaneChangeAssist(DesireHelper):
     self.maneuver, self.maneuver_distance = maneuver, guidance.distance
 
     wanted, waits = NONE, False
-    if self.settings.route and v_ego >= LANE_CHANGE_SPEED_MIN and not self.declined and not self.changing and self.since_change >= SETTLE_SECONDS:
+    if self.settings.route and v_ego >= self.speed_min and not self.declined and not self.changing and self.since_change >= SETTLE_SECONDS:
       wanted, waits = guidance.lane_change(self.lanes, v_ego)
     if self.declined or self.changing:
       self.request, self.request_time = NONE, 0.0
@@ -361,7 +365,7 @@ class LaneChangeAssist(DesireHelper):
       return "blindSpotSensors"
     if self.signal == LEFT and not (self.one_way or guidance.motorway):
       return "oncoming"
-    if CS.vEgo < (LANE_CHANGE_SPEED_MIN if by_route else AUTO_SPEED_MIN):
+    if CS.vEgo < (self.speed_min if by_route else AUTO_SPEED_MIN):
       return "speed"
     if self.braked or CS.aEgo < SLOWING:
       return "slowing"
