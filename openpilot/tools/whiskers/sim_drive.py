@@ -99,6 +99,9 @@ SCENARIOS = {
   # model is not told to turn, also with Try Tight Turns. (It doesn't stay in its lane on a drawn right angle, told or not, so that can't be tried here.)
   "corner": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 45., "signals": [(14., 27., "right")], "map_info": {"reach": 600.},
              "route": {"type": "turn", "modifier": "right", "distance": 300., "lanes": []}},
+  # the driver answers that slowdown with the gas, in front of the corner, and lets go: the car doesn't brake for the corner a second time
+  "corner_gas": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 45., "signals": [(14., 27., "right")], "map_info": {"reach": 600.},
+                 "route": {"type": "turn", "modifier": "right", "distance": 300., "lanes": []}, "gas": (20., 22.)},
   # nobody answers "Are You There?": the car stops in its lane and stays there. The question comes after seconds instead of half an hour
   "nobody": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 75.},
   # the map knows curves that are too fast to take at this speed: the car slows down before them and drives on
@@ -178,7 +181,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     params.put_bool("WhiskersCurveSpeed", "curves" not in scenario["map_info"], block=True)  # or it slows down first, and the map has nothing to do
     os.environ["BLOCK"] += ",mapinfod"  # simple_world.py speaks for it
   params.put_bool("WhiskersFullStop", name != "map_stop_off", block=True)
-  if name == "corner":
+  if name in ("corner", "corner_gas"):
     params.put_bool("WhiskersTryTurns", True, block=True)
     params.put_bool("WhiskersTurnSpeed", True, block=True)
   if stops is not None:
@@ -424,7 +427,7 @@ def main() -> int:
   answered = name != "nobody" or (result["stop_began_s"] is not None and result["speed_end"] < 0.3 and
                                            -2.5 < result["hardest_after_stop_began"] < -0.5 and result["alerts"][-1][1].startswith("Stopped"))
   stop_warnings = [text for _, text in result["alerts"]].count("Stop Sign Ahead")
-  told = told and stop_warnings == (name == "map_stop_off")
+  told = (told or name == "corner_gas") and stop_warnings == (name == "map_stop_off")  # with a foot on the gas it may keep "You Turn" to itself
   if name == "narrow":
     told = told and (end.get("line_gap_min_m") or 0.0) > 0.2
   if name == "unmarked" and "WhiskersKeepRight=0" not in (*chosen, *args.settings):
@@ -435,6 +438,9 @@ def main() -> int:
   if name == "corner":
     braked = (result["corner"]["frames"] > 20 and result["corner"]["hardest"] >= -2.4 and end.get("speed_min", 99.) < 6.5 and
               result["corner"]["model_turns"] < 0.5 and "You Turn" in [text for _, text in result["alerts"]] and end.get("distance_m", 0.0) > 330)
+  if name == "corner_gas":  # it did slow down for it before the gas, and not below 21 mph after it
+    braked = (result["corner"]["frames"] > 5 and result["corner"]["hardest"] >= -2.4 and (end.get("speed_min_after_gas") or 0.0) > 8.8 and
+              end.get("distance_m", 0.0) > 400)
   if name == "map_stop":
     braked = result["speed_end"] < 0.3 and 285 < end.get("distance_m", 0.0) <= 301 and bool(result["approach_s"].get("held"))
   if name.startswith("clutter"):  # it goes on as if nothing were there

@@ -210,6 +210,7 @@ class SimpleWorld(World):
       self.status_q.put(QueueMessage(QueueMessageType.TERMINATION_INFO, {
         "reason": reason, "seconds": round(t, 1), "distance_m": round(float(np.trapezoid(h[:, 1], h[:, 0]))), "speed_min": round(float(h[:, 1].min()), 1),
         "speed_max": round(float(h[:, 1].max()), 1), "speed_end": round(self.v, 1),
+        "speed_min_after_gas": round(float(h[h[:, 0] > self.gas[1], 1].min()), 1) if self.gas is not None and t > self.gas[1] else None,
         "lane_offset_max_m": round(float(np.abs(h[:, 2]).max()), 2),
         "lane_offset_end_m": round(self.offset, 2),
         "road_edge_m": None if self.lines else {"least": round(float((self.lane - CAR_WIDTH) / 2 - h[:, 2].max()), 2),
