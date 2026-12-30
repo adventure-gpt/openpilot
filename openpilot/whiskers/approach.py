@@ -238,6 +238,11 @@ CROWD_CATCH = 0.8        # 1/s, ...than for how much faster that car is
 CROWD_JERK = 1.0         # m/s^3
 CROWD_ABOVE = 4.0        # m/s. Slower than that it is pulling off, where every car is close
 LEAD_HISTORY = 25        # frames of distance, from which the closing speed is checked
+# After hard braking for traffic that rolls on, the plan still has a slowest place, and it was taken for a line that no map has: from 65 mph the car came to
+# a full stop 17 m behind a car that drove on at 10 mph (simulated). So for a while nothing between us and a car that drives is a line, unless the map has one
+TRAFFIC_FOR = 10.0       # s after the plan braked with more than HARDEST for a car ahead
+TRAFFIC_WITHIN = 40.0    # m to that car
+TRAFFIC_DRIVES = 1.0     # m/s
 LEAD_NEAR_STOP = 10.0    # m, a car this close to where the car would stop is why it stops
 LEAD_OVER_LINE = 2.0     # m past our place at a sign, or, if it drives faster than this...
 LEAD_LEAVES = 2.5        # m/s
@@ -408,6 +413,7 @@ class Approach:
     self.doubted = self.questioned = 0.0  # s that a slowdown, or a braking of the model, without a reason on the map has lasted
     self.push = self.feels = 0.0       # feels: the model's request over the last second
     self.lead_left = 0.0               # s that a standing car ahead still counts
+    self.traffic = 0.0                 # s that are left of TRAFFIC_FOR
     self.out: float | None = None      # what cap() asks for, also while it eases off
     self.reason = "nothing"
     self.curve_speed = 0.0
@@ -700,8 +706,17 @@ class Approach:
     self.nearest = self.level if self.nearest is None else min(self.nearest, self.level)
     self.stop_at = min(self.stop_at, max(self.nearest + ROLL_AWAY - self.odometer, 0.0))
 
+  def _in_traffic(self, w: World, planned: float) -> bool:
+    """Whether we have just braked hard for a car that drives on, with no line of the map before it"""
+    self.traffic = TRAFFIC_FOR if w.leads and planned < -HARDEST else max(self.traffic - self.dt, 0.0)
+    if self.traffic <= 0.0 or not w.leads:
+      return False
+    distance, speed = w.leads[0]
+    return distance < TRAFFIC_WITHIN and speed > TRAFFIC_DRIVES and not any(line.distance < distance for line in self._ahead(w))
+
   def _stop(self, w: World, planned: float) -> float:
     """A stop that the model plans, or the map knows, made complete: once it is settled, the car stands before it goes on."""
+    in_traffic = self._in_traffic(w, planned)
     if self.holding:
       return LAST_METERS
     planned_speeds = np.maximum(w.speeds, 0.0)
@@ -719,7 +734,9 @@ class Approach:
       self.lead_left = LEAD_LOST if min(near) < 1.0 else 0.0  # one that drives off is gone
     else:
       self.lead_left = max(self.lead_left - self.dt, 0.0)
-    behind = bool(near) or (self.lead_left > 0.0 and w.v < 2.0)
+    behind = bool(near) or (self.lead_left > 0.0 and w.v < 2.0) or in_traffic
+    if in_traffic:
+      self.marks.clear()
 
     if behind or self.past_line > 0.0:
       self.stop_at, self.stop_seen, self.roll_seen, self.by_sign, self.unmapped, self.fixed = None, 0, 0, False, False, False

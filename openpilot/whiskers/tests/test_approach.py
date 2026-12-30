@@ -597,6 +597,44 @@ class TestStopSign(unittest.TestCase):
       assert rule.cap(world(9.0, x=x, speeds=speeds, lines=(Line(25.0, "stopSign", False, True),)), 0.2) == 0.2
 
 
+class TestTraffic(unittest.TestCase):
+  """65 mph, the car ahead brakes to 10 mph and rolls on (simulated). The plan's slowest place was taken for a line, and our car came to a full stop"""
+
+  def rolls_on(self, braked: float, speed: float = 4.5, gap: float = 14.0, lines: tuple = (), seconds: float = 6.0) -> Approach:
+    """Behind a car that drives away, with a plan that is slowest 3 m ahead and then goes on, after a second of braking"""
+    rule = Approach(ONLY["stop"], DT_MDL)
+    for _ in range(20):
+      rule.cap(known(12.0, leads=((15.0, 6.0),)), -braked)
+    v = 1.5
+    for _ in range(round(seconds / DT_MDL)):
+      plan = np.interp(T, [0.0, 1.0, 2.0, 10.0], [v, 0.2, 0.2, 4.0])
+      x = np.cumsum(plan * np.diff(T, prepend=0.0))
+      out = rule.cap(known(v, speeds=plan, x=x, leads=((gap, speed),), lines=lines), 0.3)
+      v, gap = max(v + out * DT_MDL, 0.0), gap + (speed - v) * DT_MDL
+    self.v = v
+    return rule
+
+  def test_traffic_that_rolls_on_is_no_line(self):
+    rule = self.rolls_on(3.5)
+    assert not rule.holding and self.v > 2.5
+
+  def test_without_the_hard_braking_it_stops_as_before(self):
+    """A sign on no map behind a car that goes on through, as on drive 0e at 16:13"""
+    assert self.rolls_on(1.5).holding
+
+  def test_a_line_of_the_map_counts(self):
+    assert self.rolls_on(3.5, lines=(Line(3.0, sure=True),), seconds=2.0).holding
+
+  def test_a_car_that_stands_is_no_traffic(self):
+    rule = Approach(ONLY["stop"], DT_MDL)
+    assert not rule._in_traffic(world(10.0, leads=((15.0, 0.3),)), -3.5)
+    assert rule._in_traffic(world(10.0, leads=((15.0, 4.0),)), 0.0)
+    assert not rule._in_traffic(world(10.0), 0.0)
+    for _ in range(round(approach.TRAFFIC_FOR / DT_MDL)):
+      rule._in_traffic(world(10.0), 0.0)
+    assert not rule._in_traffic(world(10.0, leads=((15.0, 4.0),)), 0.0), "that was a while ago"
+
+
 class TestLeadStops(unittest.TestCase):
   """Cars that stop ahead. On 2026-12-29 the braking for them began weak and ended hardest, with 2.6 m/s^2 at 6 mph"""
 
