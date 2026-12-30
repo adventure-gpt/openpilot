@@ -216,7 +216,7 @@ Open the address, sign in, then Share, Add to Home Screen. It works while this c
 |---|---|
 | `hunt drives` | What the screen and the speaker said in drives that came in since the last look, and how often at the start of a drive. The same notice at every start is a nag |
 | `hunt settings` | Which features have been driven with for 25 km and may lose the word "New" in Settings (`untried` in `whiskers/features.py`) |
-| `hunt start` | Starts the next simulations of `pipeline/hunt.toml` on GitHub, for the version in the car and the next one. Two at a time, nothing twice |
+| `hunt start` | Starts the next simulations of `pipeline/hunt.toml` on GitHub, for the version in the car and the next one. Two at a time, nothing twice. Both drive with the settings that the car has: they are read from the parked 3X, and what differs from a version's defaults is passed on, with reports of the car's own radar. A setting that is changed in the car means driving again |
 | `hunt collect`, `hunt report` | Fetches them, and says what the next version makes worse, what both do badly, and what it mends |
 
 The simulator's "pass" means that nothing was hit. The report also reads how it would have felt: braking that is left when the car stands (heads nod above

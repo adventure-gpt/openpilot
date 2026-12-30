@@ -48,7 +48,7 @@ on:
       - whiskerspilot
 
 concurrency:
-  group: whiskers-ci-${{ github.ref }}-${{ github.event_name }}-${{ inputs.tests }}-${{ inputs.sim }}-${{ inputs.shots }}-${{ inputs.demo }}-${{ inputs.demo_args }}-${{ inputs.worldsim }}-${{ inputs.worldsim_ref }}
+  group: whiskers-ci-${{ github.ref }}-${{ github.event_name }}-${{ inputs.tests }}-${{ inputs.sim }}-${{ inputs.shots }}-${{ inputs.demo }}-${{ inputs.demo_args }}-${{ inputs.worldsim && github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 env:

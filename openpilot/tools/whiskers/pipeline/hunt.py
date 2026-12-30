@@ -3,7 +3,7 @@
 drives   what the screen and the speaker said in the newest drives, and which of it is a nag: the same thing at every start, or again and again.
          And how many of the screen's frames came late.
 settings which features have been driven with by now, although Settings still calls them new.
-start    the next simulations of hunt.toml on GitHub, for the version in the car and the next one. At most two runs at once.
+start    the next simulations of hunt.toml on GitHub, for the version in the car and the next one, with the settings that the car has. At most two at once.
 collect  fetches what is finished.
 report   what got worse from the car's version to the next one, and what passed but wouldn't feel good. A simulator's "pass" only means that nothing was hit.
 
@@ -12,6 +12,7 @@ The list of runs, the results and FINDINGS.md are in whiskers-lab/pipeline/hunt,
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -54,6 +55,14 @@ START = 90.0  # s that count as the start of a drive
 LATE_FRAME = 60.0  # ms. At 20 pictures a second one is 50 ms, a late one 67
 DRIVEN = 25.0  # km with WhiskersPilot driving
 
+# The simulator starts from a version's defaults, as on a new device. On 2026-12-30 the car had 27 other settings, and all that had been compared until then
+# was a car that nobody drives. So whatever the car has and a version's defaults don't is passed on.
+OF_THE_DRIVING = (features.Place.DRIVING, features.Place.ALERTS)  # these tabs in Settings
+ALSO = ("WhiskersIgnoreRadarPoints", "WhiskersLaneEnds", "WhiskersLimitPress", "WhiskersAutoSetSpeed", "WhiskersLimitOver", "WhiskersSignalAtStop",
+        "WhiskersLimoStop", "WhiskersLowSpeedTorqueRate")  # not in this branch's list yet
+IN_THE_CAR = "car-settings.json"
+RADAR = "--radar 110 --real-radar"  # what the car's own radar reports, as untidy as it does
+
 
 def batches() -> list[dict]:
   return tomllib.loads(LIST.read_text(encoding="utf-8"))["batch"]
@@ -95,6 +104,43 @@ def versions(db) -> dict[str, str]:
   return found
 
 
+def car_settings() -> dict[str, str]:
+  """The settings about driving as the car has them: read while it is parked, otherwise as they were then. Nothing private is among them."""
+  kept = HOME / IN_THE_CAR
+  host = hosts.threex()
+  if host is not None:
+    names = " ".join(sorted({f.param for f in features.FEATURES if f.place in OF_THE_DRIVING} | set(ALSO)))
+    try:
+      said = host.run('cd /data/params/d && [ "$(cat IsOffroad)" = 1 ] && ' +
+                      f'for k in {names}; do [ -f $k ] && printf "%s=%s\n" $k "$(cat $k)"; done; true', timeout=30)
+      found = dict(line.split("=", 1) for line in said.splitlines() if "=" in line)
+      if found:
+        write(kept, found)
+    except (hosts.Unreachable, RuntimeError):
+      pass
+  return read(kept, {})
+
+
+KEY = re.compile(r'\{"(\w+)",\s*\{[^,]*,\s*\w+(?:,\s*"([^"]*)")?\s*\}\}')
+
+
+def differing(commit: str, car: dict[str, str]) -> str:
+  """The words for the simulator that make this version drive with the car's settings. One that the version doesn't know is left out."""
+  if not car:
+    return ""
+  try:
+    known = dict(KEY.findall(run("git", "show", f"{commit}:openpilot/common/params_keys.h")))
+  except RuntimeError:
+    return ""
+  return " ".join(f"--set {name}={value}" for name, value in sorted(car.items()) if name in known and value != known[name] and re.fullmatch(r"[\w.-]+", value))
+
+
+def words(batch: dict, commit: str, car: dict[str, str]) -> str:
+  """What this batch is with the car's settings, and with its radar unless the batch is about the radar."""
+  radar = RADAR if car and car.get("WhiskersIgnoreRadarPoints", "0") != "1" and "radar" not in batch["sim"] else ""
+  return " ".join(w for w in (batch["sim"], radar, differing(commit, car)) if w)
+
+
 # WhiskersSim draws the road, says itself what mapinfod would say, and has no screen
 NOT_IN_THE_SIMULATOR = re.compile("|".join((
   r"docs/", r"[^/]*\.md$", r"openpilot/selfdrive/ui/", r"openpilot/(.*/)?tests/",
@@ -112,10 +158,11 @@ def twin(commit: str, ledger: list[dict]) -> str:
   return next((c for c in dict.fromkeys(r["commit"] for r in ledger) if files(c) == mine), commit)
 
 
-def due(ledger: list[dict], wanted: dict[str, str], todo: list[dict]) -> list[tuple[dict, str]]:
-  """(batch, commit) that nobody has driven yet, batch by batch, so that a comparison is complete as early as possible."""
+def due(ledger: list[dict], wanted: dict[str, str], todo: list[dict], car: dict[str, str]) -> list[tuple[dict, str, str]]:
+  """(batch, commit, its words) that nobody has driven yet, batch by batch, so that a comparison is complete as early as possible."""
   there = {(r["batch"], r["sim"], r["commit"]) for r in ledger if r["state"] != "failed" or r.get("tries", 1) >= 2}
-  return [(b, c) for b in todo for c in dict.fromkeys(wanted.values()) if (b["name"], b["sim"], c) not in there]
+  every = [(b, c, words(b, c, car)) for b in todo for c in dict.fromkeys(wanted.values())]
+  return [(b, c, sim) for b, c, sim in every if (b["name"], sim, c) not in there]
 
 
 @contextmanager
@@ -153,16 +200,17 @@ def _start(db, say, most: int) -> int:
   if free <= 0:
     say("enough is running already")
     return 0
-  going = due(ledger, {which: twin(c, ledger) for which, c in versions(db).items()}, batches())
-  for batch, commit in going[:free]:
-    url = run("gh", "workflow", "run", "whiskers-ci.yml", "-R", FORK, "--ref", SIMULATOR, "-f", f"worldsim={batch['sim']}", "-f", f"worldsim_ref={commit}",
+  car = car_settings()
+  going = due(ledger, {which: twin(c, ledger) for which, c in versions(db).items()}, batches(), car)
+  for batch, commit, sim in going[:free]:
+    url = run("gh", "workflow", "run", "whiskers-ci.yml", "-R", FORK, "--ref", SIMULATOR, "-f", f"worldsim={sim}", "-f", f"worldsim_ref={commit}",
               "-f", "lint=false", "-f", "tests=test_worldsim")
     number = re.search(r"/runs/(\d+)", url)
     if number is None:
       raise RuntimeError(f"GitHub didn't say which run it is: {url[:200]}")
-    tries = 1 + sum((r["batch"], r["commit"]) == (batch["name"], commit) for r in ledger)
-    ledger.append({"batch": batch["name"], "sim": batch["sim"], "commit": commit, "run": int(number[1]), "state": "running", "began": time.time(),  # noqa: TID251
-                   "tries": tries})
+    tries = 1 + sum((r["batch"], r["commit"], r["sim"]) == (batch["name"], commit, sim) for r in ledger)
+    ledger.append({"batch": batch["name"], "sim": sim, "commit": commit, "run": int(number[1]), "state": "running", "began": time.time(),  # noqa: TID251
+                   "tries": tries, "as_the_car": bool(car)})
     write(LEDGER, ledger)
     say(f"started: {batch['name']} with {commit[:9]}, run {number[1]}")
   if not going:
@@ -171,7 +219,8 @@ def _start(db, say, most: int) -> int:
 
 
 def folder(entry: dict) -> Path:
-  return HOME / "results" / entry["batch"] / entry["commit"][:9]
+  mark = "-" + hashlib.sha256(entry["sim"].encode()).hexdigest()[:6] if entry.get("as_the_car") else ""
+  return HOME / "results" / entry["batch"] / (entry["commit"][:9] + mark)
 
 
 def collect(say=print) -> list[dict]:
@@ -272,6 +321,7 @@ def report(say=print) -> None:
     if entry["state"] == "done":
       done[entry["batch"]].append(entry)
   for name, entries in done.items():
+    entries = [e for e in entries if e.get("as_the_car") == entries[-1].get("as_the_car")]  # never one with the car's settings against one without
     one, two = entries[-2:] if len(entries) > 1 else (entries[-1], entries[-1])
     a, b = results(folder(one)), results(folder(two))
     say(f"\n{name}: {one['commit'][:9]}" + (f" against {two['commit'][:9]}" if one is not two else " alone") + f", {len(b)} drives")

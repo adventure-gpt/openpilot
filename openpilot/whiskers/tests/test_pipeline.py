@@ -1053,6 +1053,7 @@ class TestHunt(Temporary):
     super().setUp()
     for name, value in (("HOME", self.tmp), ("LEDGER", self.tmp / "runs.json")):
       self.enterContext(mock.patch.object(hunt, name, value))
+    self.enterContext(mock.patch.object(hosts, "threex", return_value=None))  # never the real one
     self.said: list[str] = []
     self.asked: list[tuple[str, ...]] = []
 
@@ -1084,6 +1085,8 @@ class TestHunt(Temporary):
     for batch in hunt.batches():
       words = shlex.split(batch["sim"])
       self.assertIn(words[0], ("suite", "sweep"), batch)
+      if words[0] == "suite" and len(words) > 1 and words[1].endswith(".toml"):
+        self.assertTrue(simulator.suites([Path(hosts.REPO) / words[1]]), batch)
       if words[0] == "sweep":
         scenes = [w for w in words[1:] if "=" not in w]
         combos = simulator.combinations([w for w in words[1:] if "=" in w])
@@ -1105,6 +1108,48 @@ class TestHunt(Temporary):
       self.assertEqual(hunt.start(None, self.said.append), 0)
     self.assertIn('worldsim=sweep "x y" speed=1', sum(self.asked, ()))
     hunt.report(self.said.append)
+
+  KEYS = """    {"WhiskersTurnSpeed", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersSeenStops", {PERSISTENT | BACKUP, INT, "0"}},  // 0 off, 1 what the map has too
+    {"WhiskersFullStop", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersMapNote", {PERSISTENT, STRING}},
+"""
+
+  def test_drives_with_the_settings_of_the_car(self):
+    car = {"WhiskersTurnSpeed": "1", "WhiskersSeenStops": "2", "WhiskersFullStop": "1", "WhiskersOnlyLater": "1", "WhiskersMapNote": "a; b"}
+
+    def git(*command, timeout=60):
+      return self.KEYS if command[:2] == ("git", "show") else self.github(*command)
+    todo = [{"name": "a", "sim": "suite"}]
+    with mock.patch.object(hunt, "run", git), mock.patch.object(hunt, "versions", return_value={"car": "c" * 40}), \
+         mock.patch.object(hunt, "batches", return_value=todo):
+      self.assertEqual(hunt.start(None, self.said.append), 1)  # nothing known about the car yet
+      hunt.collect(self.said.append)
+      with mock.patch.object(hunt, "car_settings", return_value=car):
+        self.assertEqual(hunt.words(todo[0], "c", car), "suite --radar 110 --real-radar --set WhiskersSeenStops=2 --set WhiskersTurnSpeed=1")
+        self.assertEqual(hunt.words({"sim": "suite radar=60"}, "c", car | {"WhiskersSeenStops": "0"}), "suite radar=60 --set WhiskersTurnSpeed=1")
+        self.assertNotIn("radar", hunt.words(todo[0], "c", car | {"WhiskersIgnoreRadarPoints": "1"}))
+        self.assertEqual(hunt.start(None, self.said.append), 1)  # so it counts as not driven
+        hunt.collect(self.said.append)
+        self.assertEqual(hunt.start(None, self.said.append), 0)
+      with mock.patch.object(hunt, "car_settings", return_value=car | {"WhiskersTurnSpeed": "0"}):
+        self.assertEqual(hunt.start(None, self.said.append), 1)  # switched off in the car
+    folders = {hunt.folder(r) for r in json.loads((self.tmp / "runs.json").read_text())}
+    self.assertEqual(len(folders), 3, "each keeps its own results")
+
+  def test_reads_the_settings_of_the_parked_car(self):
+    car = mock.Mock()
+    car.run.return_value = "WhiskersTurnSpeed=1\nWhiskersSeenStops=2\n"
+    with mock.patch.object(hosts, "threex", return_value=car):
+      self.assertEqual(hunt.car_settings(), {"WhiskersTurnSpeed": "1", "WhiskersSeenStops": "2"})
+      asked = car.run.call_args.args[0]
+      self.assertIn('"$(cat IsOffroad)" = 1', asked)
+      for private in ("Token", "NavDestination", "Places", "python"):
+        self.assertNotIn(private, asked)
+      car.run.return_value = ""  # it drives
+      self.assertEqual(hunt.car_settings()["WhiskersSeenStops"], "2")
+      car.run.side_effect = hosts.Unreachable("no answer")
+      self.assertEqual(hunt.car_settings()["WhiskersSeenStops"], "2")
 
   def test_late_frames_of_the_screen(self):
     """From recorded minutes. The first one has the start, a log that broke off is left out, and one that is still being copied too."""

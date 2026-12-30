@@ -1,5 +1,6 @@
 # What `pipeline hunt start` drives in the simulator on GitHub, for the version in the car and for the next one, in this order. Generated roads only: GitHub
 # is public. `sim` is what comes after `python -m openpilot.tools.whiskers.worldsim`; docs/whiskerspilot/WORLD-SIM.md explains the words.
+# The settings that the car has are added to each, and its radar where a batch says nothing about radar (hunt.py).
 
 # Branches where the next version is put together. The first that has something the car doesn't have yet is compared with the car's
 next = ["whiskerspilot-home7", "whiskerspilot-home6"]
@@ -13,6 +14,11 @@ why = "the scenes that end in a crash by camera alone, with reports as untidy as
 name = "suite"
 sim = "suite"
 why = "the built-in scenes"
+
+[[batch]]
+name = "highway"
+sim = "suite openpilot/tools/whiskers/worldsim/highway.toml"
+why = "65 to 75 mph, where most of the operator's miles are"
 
 [[batch]]
 name = "snow-covered"
