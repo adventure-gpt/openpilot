@@ -1243,6 +1243,13 @@ class TestFloor(unittest.TestCase):
     assert self.least(known(15.0), 20) is None, "the road has to be clear for a while"
     assert self.least(known(15.0, leads=((80.0, 15.0),))) is not None, "a car that is far ahead and no slower"
 
+  def test_the_gap_does_not_grow(self):
+    """3 s behind traffic that drives on, the model content: with 4 s here the gap grew every time that traffic slowed down for a moment"""
+    for v in (15.0, 28.0):
+      assert self.least(known(v, v_set=v + 3.0, leads=((3.0 * v, v),))) is not None
+      assert self.least(known(v, v_set=v + 3.0, leads=((2.2 * v, v),))) is None, "near enough"
+      assert self.least(known(v, v_set=v + 3.0, leads=((3.0 * v, v - 1.0),))) is None, "a slower one is caught up with anyway"
+
   def test_a_model_that_objects_ends_in_a_steady_speed(self):
     """The model wants 13 m/s here and brakes more the faster it goes. The car settles in between and doesn't surge."""
     car = Car(13.0, Settings())
@@ -1266,12 +1273,12 @@ class TestFloor(unittest.TestCase):
         rule.cap(known(15.0, **kwargs), 0.0)
       return None
     assert first(True) <= 1 < 20 < first(False)
-    for reason in ({"lines": (Line(100.0),)}, {"leads": ((40.0, 15.0),)}, {"bends": (Bend(40.0, 90.0, 30.0),)}, {"a_model": -0.7}):
+    for reason in ({"lines": (Line(100.0),)}, {"leads": ((33.0, 15.0),)}, {"bends": (Bend(40.0, 90.0, 30.0),)}, {"a_model": -0.7}):
       assert first(True, **reason) is None, "the gas pedal is no reason to speed up toward something"
 
   def test_any_reason_keeps_it_off(self):
     slower = np.maximum(15.0 - 0.5 * T, 0.0)
-    for name, reason in {"car ahead": {"leads": ((50.0, 15.0),)}, "slower car": {"leads": ((90.0, 13.0),)}, "a hint of one": {"hint": 0.3},
+    for name, reason in {"car ahead": {"leads": ((33.0, 15.0),)}, "slower car": {"leads": ((90.0, 13.0),)}, "a hint of one": {"hint": 0.3},
                          "driver": {"busy": True}, "turn": {"turn": 150.0}, "stop line": {"lines": (Line(120.0),)},
                          "light": {"lines": (Line(100.0, "signal"),)}, "bend on the map": {"bends": (Bend(60.0, 90.0, 30.0),)},
                          "model brakes": {"a_model": -0.7}, "model objects": {"a_model": -0.55},

@@ -283,7 +283,8 @@ FLOOR_FADE = (-0.5, -0.2)  # m/s^2, over about a second: less push the more the 
 FLOOR_PLAN = 0.85        # and so has one that plans to come down to this share of the speed
 FLOOR_TURN = 200.0       # m to the route's next maneuver
 FLOOR_HINT = 0.2         # the camera's certainty of a car ahead
-FLOOR_LEAD = 4.0         # s behind a car that is not slower: then the road is clear enough
+FLOOR_LEAD = 2.4         # s behind a car that is not slower: then the road is clear enough. With 4.0 nobody closed the gap in between: the model asked for
+#                          nothing, and behind traffic that slows down and speeds up again 2 s grew to 4 and more (simulated). The lead planner has its say
 FLOOR_REACH = 10.0       # s of road ahead that the map has to know. Where it doesn't, a stop sign that the model hasn't seen yet would be sped up to
 # never faster than a speed from which everything that the map knows ahead can be reached without braking hard
 EASE_BEND = 0.5          # m/s^2 to a bend of the map...
