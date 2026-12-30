@@ -11,6 +11,7 @@ instead, it runs on the graphics card, some 30 times as fast, and its scores are
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import time
 from collections.abc import Callable, Iterator
@@ -18,10 +19,11 @@ from pathlib import Path
 
 import numpy as np
 
-from openpilot.whiskers.road_signs import INPUT_H, INPUT_W, PICTURE_H, PICTURE_W, read
+from openpilot.whiskers.road_signs import INPUT_H, INPUT_W, PICTURE_H, PICTURE_W, look_for_bars, read
 
 EVERY = 5
 LOWEST = 0.08
+COLUMNS = 12  # picture, kind, score, 4 lamps, left, top, right, bottom, and white_bar's answer, which files from before 2026-12-30 don't have
 
 
 def planes_of(frame) -> np.ndarray:
@@ -66,8 +68,17 @@ def inputs(source: Path, threads: int) -> Iterator[tuple[int, np.ndarray]]:
         yield i, planes_of(frame)
 
 
-def rows_of(output: np.ndarray, frame: int, low: float = LOWEST) -> list[list[float]]:
-  return [[frame, 0 if s.kind == "stopSign" else 1, s.score, *s.lamps, *s.box] for s in read(output, low)]
+def brightness(planes: np.ndarray) -> np.ndarray:
+  """The picture again, out of the network's input"""
+  picture = np.empty((PICTURE_H, PICTURE_W), np.uint8)
+  for i, (down, right) in enumerate(((0, 0), (1, 0), (0, 1), (1, 1))):
+    picture[down::2, right::2] = planes[0, i]
+  return picture
+
+
+def rows_of(output: np.ndarray, planes: np.ndarray, frame: int, low: float = LOWEST) -> list[list[float]]:
+  seen = look_for_bars(read(output, low), brightness(planes), np.eye(3))
+  return [[frame, 0 if s.kind == "stopSign" else 1, s.score, *s.lamps, *s.box, math.nan if s.bar is None else s.bar] for s in seen]
 
 
 def runner(network: Path, threads: int) -> Callable[[np.ndarray], np.ndarray]:
@@ -121,9 +132,9 @@ def main() -> int:
     start, rows, frames = time.monotonic(), [], []
     for i, planes in inputs(video, args.threads):
       frames.append(i)
-      rows += rows_of(run(planes), i)
+      rows += rows_of(run(planes), planes, i)
     part = target.with_suffix(".part.npz")
-    np.savez_compressed(part, rows=np.array(rows, np.float32).reshape(-1, 11), frames=np.array(frames))
+    np.savez_compressed(part, rows=np.array(rows, np.float32).reshape(-1, COLUMNS), frames=np.array(frames))
     os.replace(part, target)
     print(f"{target.stem}: {len(frames)} pictures, {len(rows)} things, {time.monotonic() - start:.0f} s", flush=True)
   print("WATCHED ALL")

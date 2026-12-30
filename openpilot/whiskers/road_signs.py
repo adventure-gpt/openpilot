@@ -23,7 +23,7 @@ import itertools
 import math
 import statistics
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -95,6 +95,9 @@ MAP_LIGHT_TO_LINE = 10.0         # m before the map's point of a light: it was u
 BUMPER = 2.5                     # m from the camera to the bumper and a little: how far before a painted line the camera should stand
 PAINT_NEARER = {"stopSign": 8.0, "signal": 14.0}  # m, a line this much nearer than the planned place is the one that belongs to it...
 PAINT_FARTHER = {"stopSign": 0.0, "signal": 10.0}  # ...or this much farther, which is still well before the lamps
+BAR_HEIGHT = 18.0                # pixels of a sign's height from where on its writing can be told from the bar of a DO NOT ENTER sign, see white_bar
+BAR = 0.5                        # of 293 looks at 13 of those signs 98 % had more, and of 585 looks at 29 stop signs none had more than 0.24
+BAR_LOOKS = 6                    # the last ones count, and two of them have to have it. A sign that isn't on the map counts once two could be read
 CLEAR = (18.0, 45.0)             # m, a sign at this distance is large enough and still in the picture
 CLEAR_LOOKS = 7                  # that many looks at the place without a sign contradict the map
 CLEAR_SPEED = 1.5                # m/s
@@ -112,6 +115,7 @@ class Seen:
   score: float
   box: tuple[float, float, float, float]
   lamps: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 1.0)
+  bar: float | None = None         # from white_bar, None if nobody looked or it is too small
 
   @property
   def height(self) -> float:
@@ -150,6 +154,50 @@ def read(output: np.ndarray, low: float = LOW) -> list[Seen]:
     if all(other.kind != seen.kind or overlap(seen.box, other.box) < 0.4 for other in kept):
       kept.append(seen)
   return kept
+
+
+GRID = 48                        # a sign's picture is brought to so many rows and columns
+BARS = [(middle, half) for middle in np.arange(0.43, 0.58, 0.021) for half in (0.052, 0.073)]  # where the bar may be, and half its height
+
+
+def _rows(chosen: list[np.ndarray]) -> np.ndarray:
+  return np.array([row / row.sum() for row in chosen], np.float32)
+
+
+_AT = (np.arange(GRID) + 0.5) / GRID
+_BAR = _rows([np.abs(_AT - m) <= h for m, h in BARS])
+_ABOVE = _rows([(np.abs(_AT - m) > h + 0.025) & (np.abs(_AT - m) <= h + 0.088) & (_AT < m) for m, h in BARS])
+_BELOW = _rows([(np.abs(_AT - m) > h + 0.025) & (np.abs(_AT - m) <= h + 0.088) & (_AT > m) for m, h in BARS])
+
+
+def white_bar(picture: np.ndarray, box: Sequence[float]) -> float:
+  """How much a sign looks like DO NOT ENTER: 1 is a white bar across its middle, 0 none. To the network that is a stop sign too, with a score of up to 0.92,
+  and they stand at every ramp of a highway. But their bar has a dark gap above and below, exactly where a stop sign has its letters, also when it is blurred.
+
+  picture: brightness, rows and columns. box: left, top, right, bottom in it"""
+  height, width = picture.shape
+  x = np.clip(box[0] + _AT * (box[2] - box[0]) - 0.5, 0, width - 1.001)
+  y = np.clip(box[1] + _AT * (box[3] - box[1]) - 0.5, 0, height - 1.001)
+  column, row = x.astype(int), y.astype(int)
+  part = picture[row[0]:row[-1] + 2, column[0]:column[-1] + 2].astype(np.float32)
+  across, down, column, row = (x - column).astype(np.float32), (y - row).astype(np.float32)[:, None], column - column[0], row - row[0]
+  lines = part[row] * (1 - down) + part[row + 1] * down
+  sign = lines[:, column] * (1 - across) + lines[:, column + 1] * across
+
+  middle = sign[:, 11:37].mean(1)                                   # the brightness of each row
+  dark = float(np.percentile(middle[7:41], 15))                     # the red of the sign
+  bar, gaps = _BAR @ middle, np.maximum(_ABOVE @ middle, _BELOW @ middle)
+  even = np.percentile(_BAR @ sign[:, 8:40], 15, axis=1)            # a bar is white all the way
+  contrast = bar - dark
+  bars = np.where(contrast > 6.0, np.minimum(bar, even) - gaps, 0.0) / np.maximum(contrast, 6.0)
+  return float(max(bars.max(), 0.0))
+
+
+def look_for_bars(seen: list[Seen], picture: np.ndarray, matrix: np.ndarray) -> list[Seen]:
+  """Tells DO NOT ENTER from stop signs. picture: the brightness of the camera's whole picture, matrix: from Eye.of_camera"""
+  scale, left, top = float(matrix[0, 0]), float(matrix[0, 2]), float(matrix[1, 2])
+  return [replace(s, bar=white_bar(picture, [scale * v + (left, top)[i % 2] for i, v in enumerate(s.box)]))
+          if s.kind == "stopSign" and s.height >= BAR_HEIGHT and not s.cut else s for s in seen]
 
 
 def overlap(a: Sequence[float], b: Sequence[float]) -> float:
@@ -378,6 +426,17 @@ class Track:
     return float(np.median(recent)) if recent else 1.0
 
   @property
+  def readable(self) -> bool:
+    """It has been large enough to tell what is written on it, see white_bar"""
+    return sum(k.seen.height >= BAR_HEIGHT and not k.seen.cut for k in self.looks) >= 2
+
+  @property
+  def no_entry(self) -> bool:
+    """A DO NOT ENTER sign"""
+    bars = [k.seen.bar > BAR for k in self.looks if k.seen.bar is not None][-BAR_LOOKS:]
+    return sum(bars) >= 2 and sum(bars) > len(bars) / 2
+
+  @property
   def turned_yellow(self) -> float:
     """When it did, inf if it isn't yellow or wasn't green before"""
     return self.yellow_since if self.yellow_since is not None and self.yellow_since - self.green_at < WAS_GREEN else math.inf
@@ -564,6 +623,8 @@ class Stops:
   def _plausible_sign(self, track: Track, on_map: bool) -> str:
     """Empty if it can be a stop sign for this car, else why not"""
     ahead = max(track.place - track.last.at, 1.0)
+    if track.no_entry:
+      return "do not enter"
     if track.faces < (SIGN_FACES_MAP if on_map else SIGN_FACES):
       return "turned away"
     if not on_map and track.score < (SURE if track.believed else SIGN_SCORE):
@@ -618,7 +679,7 @@ class Stops:
       stop.why = why
     elif not track.strong:
       stop.why = "not sure yet"
-    elif stop.place - at > REACH and not track.believed:
+    elif not track.believed and (stop.place - at > REACH or not track.readable):  # 0.75 m are 18 pixels from 110 m away
       stop.why = "far away"
     else:
       stop.action, stop.why = "stop", "camera"
