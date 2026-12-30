@@ -18,7 +18,7 @@ Bryan left the decision to Claude. **The radar's reports are on since 2026-12-30
    value. The start went as always, and the radar was silenced after 6.5 s as before.
 2. **Done, 2026-12-30:** 403163439, which has the setting of step 3, went on the 3X. Then the radar's setting was written: parked, ignition on, engine off, over
    SSH. The first attempt was undone by the tool: the radar takes the write and is silent while it stores it, and the tool asked only once. The second stayed:
-   000000010000 -> 000000010001. After switching the car off and starting it normally: 32 objects 20 times a second from the first 0.1 s, the radar's emergency
+   000000010000 -> 000000010001. After switching the car off and starting it normally: all 32 object messages 20 times a second from the first 0.1 s, the radar's emergency
    braking on (2) with fault 0 in 397 of 398 messages until WhiskersPilot silenced it after 8 s (the first message is its start), the brakes' cruise ready in
    3,065 of 3,065. Of the radar's 52 values 46 are the same. Besides the setting, five differ (0x0109, 0x0171, 0x0173, 0x0175, 0x0190); they look like measurements, which
    isn't confirmed.
@@ -69,7 +69,52 @@ the 3X restarts, they are missing, and the brakes report a cruise fault (`ACCEna
 engage". Seen on 2026-12-30.
 
 `on` also turns on Settings, Whiskers, Driving, **Ignore the Radar's Object Reports** (`WhiskersIgnoreRadarPoints`), before it writes. Without it, WhiskersPilot
-follows and brakes on the reports from the next start. Versions before 403163439 don't have this setting.
+follows and brakes on the reports from the next start. Versions before 403163439 don't have this setting, so while it is on:
+
+- `device.py deploy` and `rollback` refuse a version without it, and the 3X's own updater holds one back and says so on the home screen.
+- It stays on after a reset, after a restored copy of old settings, and when three failed starts in a row put the extra features back to their defaults. Only you can
+  turn it off.
+- After **Reset Device** or a fresh install, which erase everything, look: it must be on before the next drive.
+
+The reports go on while WhiskersPilot does gas and brake. It silences the radar's cruise and emergency braking, not these (seen twice on 2026-12-30, parked). So every
+drive records them.
+
+**No object has been in them yet.** In 21 minutes parked every message was empty, also while the 3X's camera thought that something was 15 m ahead. That is most
+likely normal: public Sonatas with this radar report nothing either until the car first moves, one of them for a whole minute, and then 10 to 20 objects. The first
+minute of driving shows it.
+
+## On public drives: what WhiskersPilot would do with them
+
+93 minutes of 7 Sonatas with this radar, their reports on and their own cruise radar recorded, 52 of them behind a car above 9 mph (2026-12-30). WhiskersPilot's own code
+picked the car ahead from the reports. The camera was a stand-in that sees the car that the cruise radar follows, 5 to 10% too far away and with 60 to 85% of the closing
+speed. So this says how good the reports are and whether the wrong object gets picked, not what happens when the real camera is wrong about which car it is.
+
+- **Right:** the distance is typically 0.2 m from the cruise radar's, the closing speed 0.05 m/s. The camera errors of 5 to 10% in distance and 15 to 40% in closing speed are gone.
+- **Too hard:** 9 moments, 3 s in all, the longest 0.6 s. Stronger Emergency Braking never stepped in falsely.
+- **Too soft:** 4 s in all.
+- **Below 9 mph upstream stops for anything that the radar has within 25 m straight ahead,** also when the camera sees nothing, and stays stopped until you press the gas. 24
+  times while rolling without a car there for the cruise radar, 11 of them real braking, and 9 of those the driver drove past: things beside the road, in turns and car parks. The
+  setting **Below 9 mph, Stop Only for Cars the Camera Saw** (`crawl_lead.py`), on by default, leaves none of them. In the simulator the car stops for such a thing
+  without it (`sim_drive.py clutter_crawl`).
+- A stricter comparison of the radar with the camera above 9 mph was tried and left out: it changed little and made the car ahead jump between the two more often.
+- **Trust a Car Two Sensors See** on top: no more false braking, and fewer jumps.
+
+## Are they good enough to use?
+
+```
+python openpilot/tools/whiskers/reports_check.py <the log files of all drives since they are on>
+```
+
+It runs the real code that picks the car ahead over the drives twice, with the camera alone and with the reports, and says GOOD, NOT GOOD or NOT ENOUGH:
+
+| It looks at | Good enough | Which drives count |
+|---|---|---|
+| The reports against the lead of the car's own cruise radar | Distance within 1 m or 5%, closing speed within 0.5 m/s, both 90% of the time, for 5 minutes behind a car | Only with the radar's cruise on: the mode Factory AEB |
+| The reported speed against how the reported distance changes | Within 0.5 m/s 90% of the time | Any |
+| Moments in which the reports call for braking and the camera alone doesn't | None that nothing else pointed at, in 2 hours | Any |
+
+The limits were chosen before the first drive. Look at every moment that it calls FOR NOTHING in the video before you believe it either way. GOOD means that **Ignore the
+Radar's Object Reports** may be turned off for a first careful drive. `radar_check.py` and `witness_check.py` read the ignored reports too.
 
 Upstream's script `tools/scripts/car/hyundai_enable_radar_points.py` does it. It knows 11 radars, two of them Sonata 99110-L0000. Three
 things about it, checked in the code and against a simulated radar in `test_radar_points.py`:
@@ -82,7 +127,7 @@ That is why `radar_read.py` comes first: it says whether the script may be used,
 
 What it could do to the car's own emergency braking isn't known; the script itself warns that AEB "might be affected". The setting stays in the
 car, also without the 3X. It also wakes an upstream rule that isn't used without points: below 4 m/s (9 mph), an object within 25 m counts
-even if the camera doesn't see it.
+even if the camera doesn't see it. This fork asks that the camera saw it before, see above.
 
 ## The scorecard
 
@@ -346,7 +391,7 @@ To measure a drive again: `longfix-tools\camreal.py` and `camreal_sum.py` in `wh
 
 ## What only the car can answer
 
-1. Whether its radar reports objects, and whether upstream's script knows it.
+1. Whether its radar reports objects while driving. The messages are there since 2026-12-30, empty so far, parked.
 2. Whether switching them on leaves the car's own emergency braking alone.
 3. How early the camera is sure of a real stopped car, and how well it judges closing speed and braking.
 4. Early Slowdown's false alarms. With points on, a few hours of ordinary driving answer 3 and 4 (full logs, `rlog`):

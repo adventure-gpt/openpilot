@@ -37,6 +37,7 @@ SETTINGS = (
   "WhiskersTimeZone", "WhiskersTurnSignals", "WhiskersStrongBraking",
 )
 PRIVATE = ("NavFavorites", "NavRecents", "NavValhallaUrl")
+STAYS_ON = "WhiskersIgnoreRadarPoints"  # about what the car's radar was told, not a preference: a copy from before that must not turn it off
 SECRETS = ("MapboxToken", "NavTilesUrl", "NavWebToken", "WhiskersCalendarUrl", "WhiskersCloudToken", "WhiskersCloudUrl", "WhiskersShareToken")
 
 
@@ -84,7 +85,7 @@ def restore(params: Params, data: dict, calibration: bool = False) -> tuple[list
   for part, keys in allowed.items():
     values = data.get(part)
     for name, value in (values.items() if isinstance(values, dict) else ()):
-      if name not in keys:
+      if name not in keys or (name == STAYS_ON and params.get_bool(name)):
         continue
       try:
         if name == CALIBRATION:

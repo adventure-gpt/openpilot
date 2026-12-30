@@ -89,13 +89,14 @@ class SimpleWorld(World):
   def __init__(self, status_q, road: Road, speed: float, lead: list[tuple[float, float]] | None, lead_gap: float, seconds: float,
                trace: str | None = None, signals: list[tuple[float, float, str]] | None = None, route: dict | None = None,
                reveal: float | None = None, sonata: bool = False, gas: tuple[float, float] | None = None, map_info: dict | None = None,
-               lane: float = LANE, lines: bool = True, place: float = 0.0):
+               lane: float = LANE, lines: bool = True, place: float = 0.0, clutter: list[tuple[float, float, float]] | None = None):
     """lead: (seconds after engaging, speed) breakpoints for the car ahead, or None. signals: when the driver holds the turn
     signal, (from, to, side) in seconds after engaging. route: the next maneuver as navd would describe it, with a driver who
     signals when asked to. reveal: the car ahead can't be seen until it is this close, as when traffic in between changes lanes.
     gas: when the driver's foot is on the gas, (from, to) in seconds after engaging.
     map_info: what mapinfod would say: {"stop": m after engaging, to a stop sign} and, with "curves", the road's own curves,
     "reach": m of road ahead that the map answers for. Without it the car takes it that there is no map.
+    clutter: standing things that only the radar reports: (m after engaging, m to the left, from how far the radar has it). Nothing is there to hit.
     lines: without them it is a country road of two lanes' width. place: m to the right of the lane's middle, where the car is until it is engaged."""
     super().__init__(True)
     self.status_q, self.road, self.seconds, self.trace, self.lane = status_q, road, seconds, trace, lane
@@ -107,7 +108,7 @@ class SimpleWorld(World):
     self.steer_lag = STEER_LAG
     self.lead_v = 0.0
     self.lead, self.lead_s = lead, 20.0 + FRONT + lead_gap
-    self.lines, self.place = lines, place
+    self.lines, self.place, self.clutter = lines, place, clutter or []
     self.s, self.offset = 20.0, place
     self.xy, self.yaw = road.at(self.s, place), float(road.heading[20])
     self.v, self.a, self.steer = speed, 0.0, 0.0
@@ -126,10 +127,10 @@ class SimpleWorld(World):
       self.nav_sm = messaging.SubMaster(['whiskersLaneChange'])
       self.asked_at: float | None = None
       self.nav_sent = -math.inf
-    self.map_info = map_info
+    self.map_info, self.engaged_s = map_info, 0.0
     if map_info is not None:
       self.map_pm = messaging.PubMaster(['whiskersMapInfo'])
-      self.map_sent, self.engaged_s = -math.inf, 0.0
+      self.map_sent = -math.inf
     camera = DEVICE_CAMERAS[("pc", "unknown")]
     half = np.array([[0.5], [0.5], [1.0]])
     self.intrinsics = {"narrow": camera.narrow_road.intrinsics * half, "wide": camera.wide_road.intrinsics * half}
@@ -185,6 +186,14 @@ class SimpleWorld(World):
   @property
   def visible_gap(self) -> float:
     return self.gap if self.reveal is None or self.gap <= self.reveal else math.inf
+
+  @property
+  def radar_clutter(self) -> list[tuple[float, float]]:
+    """(distance, side) of each that the radar has now. The scenarios with them are on straight roads"""
+    if self.engaged_at is None:
+      return []
+    there = [(self.engaged_s + at - self.s - FRONT, side + self.offset, seen_from) for at, side, seen_from in self.clutter]
+    return [(d, side) for d, side, seen_from in there if 0.5 < d < seen_from]
 
   def read_state(self):
     if self.engaged_at is None or self.done:

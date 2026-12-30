@@ -26,7 +26,8 @@ static bool intercepting = false;
 
 // called by comma's CAN receive interrupt for every message
 static int gateway_fwd_hook(int bus, uint32_t addr) {
-  return intercepting ? gateway_forward(&gateway, bus, addr, addr > 0x7FFU, microsecond_timer_get()) : GATEWAY_DROP;
+  const uint32_t room = can_slots_empty(can_queues[GATEWAY_BUS_RADAR]);
+  return intercepting ? gateway_forward(&gateway, bus, addr, addr > 0x7FFU, room, microsecond_timer_get()) : GATEWAY_DROP;
 }
 #define safety_fwd_hook gateway_fwd_hook
 
@@ -62,8 +63,9 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
       break;
     case 0xba: {  // the gateway's state
       ENTER_CRITICAL();
-      const uint32_t state[4] = {(intercepting ? 1U : 0U) | (gateway.openpilot_seen ? 2U : 0U) | (gateway.radar_seen ? 4U : 0U),
-                                 gateway.held_back, gateway.passed_to_car, faults};
+      const uint32_t state[8] = {(intercepting ? 1U : 0U) | (gateway.openpilot_seen ? 2U : 0U) | (gateway.radar_seen ? 4U : 0U) | (gateway.awake ? 8U : 0U),
+                                 gateway.held_back, gateway.passed_to_car, faults, gateway.passed_to_radar, gateway.asleep, gateway.no_room,
+                                 gateway.radar_faults};
       EXIT_CRITICAL();
       (void)memcpy(resp, (const uint8_t *)state, sizeof(state));
       resp_len = sizeof(state);
@@ -139,6 +141,18 @@ static void hardware_watchdog_init(void) {
   IWDG1->KR = 0xAAAAU;
 }
 
+// What is still waiting for the radar when it goes quiet would reach it late, all at once, when it wakes up
+static void forget_old_messages(void) {
+  static bool was_awake = false;
+  ENTER_CRITICAL();
+  gateway_tick(&gateway, microsecond_timer_get());
+  if (was_awake && !gateway.awake) {
+    can_clear(can_queues[GATEWAY_BUS_RADAR]);
+  }
+  was_awake = gateway.awake;
+  EXIT_CRITICAL();
+}
+
 static volatile bool main_loop_alive = false;
 
 // 8 Hz
@@ -202,6 +216,7 @@ int main(void) {
 
   while (true) {
     main_loop_alive = true;
+    forget_old_messages();
 
     ENTER_CRITICAL();
     const bool hello = intercepting && gateway_hello_due(&gateway, microsecond_timer_get());

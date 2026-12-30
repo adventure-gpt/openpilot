@@ -4,7 +4,8 @@
   python openpilot/tools/whiskers/witness_check.py <route or log files>
 
 It runs the real radard twice over WhiskersPilot's own full logs (rlog), with the setting off and on, whatever it was in the drive. Both get the radar's
-objects if the radar reported any, and the list of the Sonata's own camera if not. Every moment with a different car ahead is a line:
+objects if the radar reported any, also when WhiskersPilot ignored them, and the list of the Sonata's own camera if not. Every moment with a different
+car ahead is a line:
 
   confirm   the model was unsure and a sensor confirmed it. "sure after" is how much later the model would have come to it alone, "never" that it
             didn't within 5 s: look at those, they are either false or gone again
@@ -27,6 +28,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.radard import RadarD
 from openpilot.tools.lib.logreader import LogReader
 from openpilot.tools.whiskers.lead_scenarios import Messages, sonata
+from openpilot.tools.whiskers.radar_objects import RadarObjects
 from openpilot.whiskers.hard_brake import HardBrake, required_decel
 from openpilot.whiskers.second_witness import witnessed
 
@@ -69,9 +71,10 @@ def check(path: str) -> Report:
   CP = sonata(strong=True)
   use_camera_objects(CP)
   camera = interfaces[CAR.HYUNDAI_SONATA].RadarInterface(CP)
-  ways = {on: (RadarD(CP.radarDelay, second_witness=on), Messages(), HardBrake(CP, -6.0)) for on in (False, True)}
+  ways = {on: (RadarD(CP.radarDelay, second_witness=on, crawl_seen=True), Messages(), HardBrake(CP, -6.0)) for on in (False, True)}
   listed = points = car.RadarData()
   points_at = -1e18
+  raw = RadarObjects()
   car_state, t0, open_moments = None, None, []
   last: dict[str, Moment] = {}
   delay = CP.longitudinalActuatorDelay + DT_MDL
@@ -80,15 +83,18 @@ def check(path: str) -> Report:
     if which == "can":
       data = camera.update([(m.logMonoTime, [(c.address, bytes(c.dat), c.src) for c in m.can if len(c.dat) <= 8])])
       listed = data if data is not None else listed
+      raw.update(m)
     elif which == "radarTracks" and len(m.radarTracks.points):
       points, points_at = m.radarTracks, now
     elif which == "carState":
       car_state = m.carState
     elif which == "modelV2" and car_state is not None and len(m.modelV2.leadsV3) > 1:
       t0 = now if t0 is None else t0
-      seen = points if now - points_at < 1.0 else listed
+      recorded, ignored = now - points_at < 1.0, raw.there(now)
+      seen = points if recorded else raw.current(now) if ignored else listed
       if len(seen.points):
-        r.source = "the radar's objects, as recorded" if seen is points else "the list of the car's own camera"
+        r.source = "the radar's objects, as recorded" if recorded else "the radar's objects, which WhiskersPilot ignored" if ignored else \
+                   "the list of the car's own camera"
       leads, brakes, v = {}, {}, car_state.vEgo
       for on, (radard, sm, law) in ways.items():
         sm.receive(modelV2=m.modelV2, carState=car_state)

@@ -11,6 +11,7 @@ panda's real safety code between it and WhiskersPilot (sonata_car.py), or upstre
   python openpilot/tools/whiskers/sim_drive.py revealed --strong-braking   # Stronger Emergency Braking on
   python openpilot/tools/whiskers/sim_drive.py revealed --radar gateway    # the radar and its AEB stay on
   python openpilot/tools/whiskers/sim_drive.py revealed --radar-points off # only once: a radar that doesn't report objects
+  python openpilot/tools/whiskers/sim_drive.py clutter --radar-points on   # a radar full of things that aren't in the way
   python openpilot/tools/whiskers/sim_drive.py follow --set WhiskersSmoothStops=1
   python openpilot/tools/whiskers/sim_drive.py follow+WhiskersSmoothStops=1  # the same, as one word, for CI's sim input
 
@@ -54,6 +55,8 @@ SERVICES = ['selfdriveState', 'onroadEvents', 'managerState', 'driverMonitoringS
 LANE = 3.6
 NOTICING_FRAMES = 100  # 5 s
 STRAIGHT = [(1000, 0)]
+CLUTTER = [(150., 0.0, 110.), (260., -2.6, 60.), (300., 0.3, 45.), (380., 2.8, 80.), (450., 0.0, 120.), (452., -3.5, 90.), (560., -1.9, 40.), (640., 0.0, 25.)]
+CLUTTER_SLOW = [(60. + 20. * i, side, 50.) for i, side in enumerate((0.0, -2.4, 0.4, 2.6, -1.9, 0.0, -2.2, 0.0, 1.9, -2.6, 0.2, 0.0, -2.0, 2.4))]
 SCENARIOS = {
   "straight": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 25.},
   "curves": {"road": [(300, 0), (250, 600), (200, 0), (250, -700)], "speed": 20., "lead": None, "lead_gap": 0., "seconds": 45.},
@@ -68,6 +71,12 @@ SCENARIOS = {
   # emergencies: traffic ahead changes lanes and there is a stopped car, and a car ahead that brakes as hard as it can
   "revealed": {"road": STRAIGHT, "speed": 20., "lead": [(0, 0.)], "lead_gap": 260., "reveal": 65., "seconds": 25.},
   "panic": {"road": STRAIGHT, "speed": 20., "lead": [(0, 20.), (7, 20.), (10, 0.)], "lead_gap": 32., "seconds": 25.},
+  # what a radar reports and nobody has to brake for: signs over the road, a manhole cover, parked cars and posts beside it. The camera sees none of it.
+  # First on an empty road, then behind a slow car, where the standing things are close to the speed of the car ahead
+  "clutter": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 35., "clutter": CLUTTER},
+  "clutter_slow": {"road": STRAIGHT, "speed": 8., "lead": [(0, 8.)], "lead_gap": 16., "seconds": 45., "clutter": CLUTTER_SLOW},
+  # and at a crawl, where upstream stops for an object of the radar that the camera doesn't see
+  "clutter_crawl": {"road": STRAIGHT, "speed": 3., "lead": None, "lead_gap": 0., "seconds": 25., "clutter": [(28., 0.0, 24.), (60., 0.0, 24.)]},
   # the brake test of docs/whiskerspilot/BRAKING.md. It turns Stronger Emergency Braking on by itself
   "brake_test": {"road": [(4000, 0)], "speed": 11., "lead": None, "lead_gap": 0., "seconds": 125.},
   # the same document's short version, one stop: engaging with Set starts it, and the gas drives on afterwards
@@ -425,6 +434,11 @@ def main() -> int:
               result["corner"]["model_turns"] < 0.5 and "You Turn" in [text for _, text in result["alerts"]] and end.get("distance_m", 0.0) > 330)
   if name == "map_stop":
     braked = result["speed_end"] < 0.3 and 285 < end.get("distance_m", 0.0) <= 301 and bool(result["approach_s"].get("held"))
+  if name.startswith("clutter"):  # it goes on as if nothing were there
+    speed = SCENARIOS[name]["speed"]
+    braked = end.get("speed_min", 0.0) > speed - 2.0 and end.get("hardest_brake", -9.0) > -1.0 and not panda.get("aeb_braked_s")
+    if name == "clutter_crawl":  # the driving model itself may stop at this speed on a drawn road, also without a radar. What counts is the car ahead
+      braked = result["lead_seen_share"] == 0.0 and not {"lead0", "lead1"} & set(result["braked_for"])
   in_place = abs(end["lane_offset_end_m"] - LANE * LANES_MOVED.get(name, 0)) < 1.0
   held_right = name in HOLDS or not result["approach_s"].get("held")
   ok = (braked and told and answered and held_right and

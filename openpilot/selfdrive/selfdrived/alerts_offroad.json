@@ -62,6 +62,11 @@
     "severity": 0,
     "_comment": "WhiskersPilot. Set extra field to the AGNOS version"
   },
+  "Offroad_WhiskersRadarReports": {
+    "text": "Update not installed. The version on %1 is from before the setting Ignore the Radar's Object Reports, and would follow and brake on this car's radar reports. Choose a newer branch in Settings, Software.",
+    "severity": 0,
+    "_comment": "WhiskersPilot. Set extra field to the branch"
+  },
   "Offroad_WhiskersRecording": {
     "text": "Your last drive wasn't recorded completely. Missing: %1.",
     "severity": 0,

@@ -153,7 +153,7 @@ def simulate(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG, points: bool | 
   witness: what the setting WhiskersSecondWitness does in radard and plannerd (openpilot/whiskers/second_witness.py).
   smooth: a SmoothStops, what the setting WhiskersSmoothStops does in controlsd (openpilot/whiskers/smooth_stops.py)."""
   CP = CP or sonata()
-  planner, control, radard = LongitudinalPlanner(CP, init_v=s.ego), LongControl(CP), RadarD(CP.radarDelay, second_witness=witness)
+  planner, control, radard = LongitudinalPlanner(CP, init_v=s.ego), LongControl(CP), RadarD(CP.radarDelay, second_witness=witness, crawl_seen=True)
   planner.second_witness = witness
   sm: Any = Messages()
   lead_t, lead_v = zip(*s.lead, strict=True)

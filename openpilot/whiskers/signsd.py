@@ -6,7 +6,7 @@ This process only moves things around, four times a second: picture in, message 
 
 The graphics unit belongs to the driving model, which leaves some 19 of 50 ms free. So the network is in pieces, and one of them is run right after the
 driving model is done with a picture: a look takes four pictures, and what it finds is known 0.15 s after the picture. Pace watches what that costs: if the
-driving model loses pictures or a piece takes longer than what is free, it looks half as often, then not at all for the rest of the drive. Without the
+driving model loses pictures or gets slow, or a piece takes too long, it looks half as often, then not at all for the rest of the drive. Without the
 network, whether it wasn't built or has paused, the map's stops are still sent.
 """
 from __future__ import annotations
@@ -25,7 +25,10 @@ from openpilot.whiskers.road_signs import PARTS, Eye, MapStop, Path, Pose, Seen,
 from openpilot.whiskers.stop_line import FARTHEST, StopLine, find, from_above
 
 EVERY = 5                # pictures of the camera, 20 a second
-FRAME = 0.050            # s between the driving model's pictures. What it leaves of that is for a piece of the network
+# measured on the 3X on 2026-12-29 (model_timing.py): a piece takes 17 ms, the slowest 28, more than the 18 that are free. Still the driving model beside it
+# took 32.5 instead of 32.1 ms, 34.2 at most: it hardly waits for a piece. So what counts is how long the driving model takes, not whether both fit in a row
+PIECE_MOST = 0.040       # s for a piece of the network. Longer than that, a look is no longer done when the next one begins
+MODEL_MOST = 0.042       # s for the driving model, of the 0.050 between two pictures
 DROPS = 4.0              # percent of the driving model's pictures lost, modelV2.frameDropPerc
 TROUBLE = 3.0            # s of either before looking less often
 HOLD_OFF = 60.0          # s after which it may look as often as before again, once
@@ -49,7 +52,7 @@ class Pace:
     if self.stopped:
       return
     dt = min(dt, 2.0)
-    too_long = slowest > FRAME - model_seconds
+    too_long = slowest > PIECE_MOST or model_seconds > MODEL_MOST
     if too_long or drops > DROPS:
       self.trouble += dt
       self.since_trouble = 0.0

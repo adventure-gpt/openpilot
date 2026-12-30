@@ -16,15 +16,23 @@ from pathlib import Path
 from panda import Panda
 
 
+def read_state(p: Panda) -> dict[str, int]:
+  names = ("flags", "held_back", "passed_to_car", "faults", "passed_to_radar", "asleep", "no_room", "radar_faults")  # as in main.c
+  return dict(zip(names, struct.unpack("<8I", p._handle.controlRead(Panda.REQUEST_IN, 0xba, 0, 0, 32)), strict=True))
+
+
 def status(p: Panda) -> str:
-  flags, held_back, passed, faults = struct.unpack("<IIII", p._handle.controlRead(Panda.REQUEST_IN, 0xba, 0, 0, 16))
+  s = read_state(p)
+  flags = s["flags"]
   return "\n".join([
     f"firmware               {p.get_version()}",
     f"in the wires           {'yes' if flags & 1 else 'NO: the relay joins the car and the radar'}",
-    f"radar's FCA11          {'heard' if flags & 4 else 'NOT heard'}",
+    f"radar                  {'awake' if flags & 8 else 'NOT awake: the car' + chr(39) + 's messages stay here'}",
+    f"radar's FCA11          {'heard' if flags & 4 else 'NOT heard'}, {s['radar_faults']} times with a fault",
     f"WhiskersPilot's SCC12  {'heard, holding back the radar' + chr(39) + 's' if flags & 2 else 'not heard, everything passes'}",
-    f"held back              {held_back} messages, passed to the car {passed}",
-    f"faults                 {faults:#x}",
+    f"held back              {s['held_back']} messages, passed to the car {s['passed_to_car']}",
+    f"to the radar           {s['passed_to_radar']} messages, kept from it asleep {s['asleep']}, for want of room {s['no_room']}",
+    f"faults                 {s['faults']:#x}",
   ])
 
 
