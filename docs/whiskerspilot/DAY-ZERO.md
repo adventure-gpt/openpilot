@@ -171,9 +171,10 @@ Do it only if **all** of these are true:
 - [ ] `aeb_check.py` said **AEB ON** for drive 1.
 - [ ] Settings, Whiskers, Driving has **Ignore the Radar's Object Reports**. If not, update WhiskersPilot first.
 
-Then, parked, ignition on, engine off, over SSH as above:
+Then, parked, with a charged battery (the ignition without the engine drains it within minutes), over SSH as above:
 
-1. `tmux kill-session -t comma`
+1. With the car still **off**: `tmux kill-session -t comma`. Then ignition on, engine off. The other way round the brakes report a cruise fault until the car is
+   switched off and on.
 2. `cd /data/openpilot && PYTHONPATH=$PWD /usr/local/venv/bin/python openpilot/tools/whiskers/radar_points.py on --change-my-radar`. It writes only if the
    radar is a known one with the factory value and the original values are saved, reads the result back, and undoes it if it isn't right.
 3. Switch the car off, open the driver's door, wait a minute, ignition on again. No new warning light?
