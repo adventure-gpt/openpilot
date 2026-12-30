@@ -168,6 +168,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   params.put_bool("WhiskersFullStop", name != "map_stop_off", block=True)
   if name == "corner":
     params.put_bool("WhiskersTryTurns", True, block=True)
+    params.put_bool("WhiskersTurnSpeed", True, block=True)
   if stops is not None:
     remember_road(Road(scenario["road"]), scenario["road"], stops)
     for param in ("WhiskersRoadMemory", "WhiskersLearnedCurves", "WhiskersLearnedStops", "WhiskersLearnedMargin"):

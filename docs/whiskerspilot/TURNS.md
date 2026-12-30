@@ -4,7 +4,7 @@ From the operator's notes of 2026-12-29 (7, 10, 11, 12) and the audit of that da
 
 | Setting (Settings, Whiskers) | Default | What it does |
 |---|---|---|
-| Slow Down for Your Turns | On | Slows down to 8 to 12 mph for a corner on the route, and says "You Turn" there if the car is about to drive straight on |
+| Slow Down for Your Turns | Off: the operator's choice, 2026-12-29 | Slows down to 8 to 12 mph for a corner on the route, and says "You Turn" there if the car is about to drive straight on |
 | Try Tight Turns | **Off** | Tells the driving model to turn at such a corner while you signal that way |
 | Slow Down Before Tight Bends | On | A little slower before bends that need all the steering has |
 | Take Control Only When Needed | Off | "Take Control, Turn Exceeds Steering Limit" only when the car is really about to leave its lane. Off in the release: 0.7 s before the line is too late for a hand |

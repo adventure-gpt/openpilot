@@ -23,7 +23,7 @@ from openpilot.whiskers.tests.test_dm_off import sonata_cp
 OFF = {"WhiskersMapCurves", "WhiskersFactoryCameraLead", "WhiskersCameraSlowdown", "WhiskersRadarLead", "WhiskersSecondWitness", "WhiskersEarlySlowdown",
        "WhiskersDashDistance",
        "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersLowSpeedTorque", "WhiskersTryTurns",
-       "WhiskersRunsWide", "WhiskersTailnetPage",
+       "WhiskersTurnSpeed", "WhiskersRunsWide", "WhiskersTailnetPage",
        "WhiskersRoadConditions", "WhiskersUsualRoutes", "WhiskersFastGps", "WhiskersVoiceCommands",
        "WhiskersBookmarkNotes", "WhiskersSignalPause", "WhiskersSideView",
        "WhiskersRoadMemory", "WhiskersLearnedCurves", "WhiskersLearnedStops", "WhiskersLearnedMargin"}
@@ -45,7 +45,7 @@ class TestList(OpenpilotTestCase):
                "WhiskersLaneGuard", "WhiskersKeepRight",  # ...and the place in the road
                "WhiskersStopNormal", "WhiskersStopAggressive", "WhiskersGoNormal", "WhiskersGoAggressive",  # what he liked of each driving mode
                "WhiskersUnansweredStop",  # the operator's choice, 2026-12-29
-               "WhiskersTurnSpeed", "WhiskersBendSpeed"}  # his notes of 2026-12-29: turns and tight bends
+               "WhiskersBendSpeed"}  # his note of 2026-12-29: tight bends
     assert {feature.param for feature in features.of(Place.DRIVING) if feature.default} == gentler, "what drives differently is off until it was tried"
 
   def test_complete(self):
@@ -222,7 +222,7 @@ class TestSlowdowns(OpenpilotTestCase):
 
   def test_off(self):
     params = Params()
-    assert set(slowdowns.Slowdowns(long_cp(), DT_MDL).sources) == {"routeTurn", "tightBend", "unansweredStop"}, "what is on by default"
+    assert set(slowdowns.Slowdowns(long_cp(), DT_MDL).sources) == {"tightBend", "unansweredStop"}, "what is on by default"
     for param, _, _ in slowdowns.SOURCES:
       params.put_bool(param, False, block=True)
     assert slowdowns.Slowdowns(long_cp(), DT_MDL).sources == {}, "with every setting off the plan isn't touched"
