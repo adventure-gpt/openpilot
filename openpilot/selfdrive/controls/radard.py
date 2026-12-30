@@ -264,7 +264,10 @@ class RadarD:
   def same_object(self, lead_track: Track, track: Track) -> bool:
     d_pred = lead_track.dRel + (lead_track.vLeadK - self.v_ego) * DT_MDL
     v_pred = lead_track.vLeadK + lead_track.aLeadK * DT_MDL
-    return abs(track.dRel - d_pred) < max(2.5, 0.08 * track.dRel) and abs(track.vLead - v_pred) < 2.0
+    # WhiskersPilot: nor is a car in another lane the same one. Its lower speed was taken for 2 m/s^2 of braking, and ours braked with 1.1 at 64 mph
+    # (drive 0000001a, 37:16, 4.2 m to the side). The same car never moved this far in 0.25 s, in 31,000 pairs on three drives
+    beside = abs(track.yRel - lead_track.yRel) > max(2.0, 0.04 * track.dRel)
+    return abs(track.dRel - d_pred) < max(2.5, 0.08 * track.dRel) and abs(track.vLead - v_pred) < 2.0 and not beside
 
   def update_lead_track(self, i: int, lead: dict[str, Any], previous: list[Track | None]):
     # radars can give the lead a new track id at any time (e.g. while it brakes). keep one Kalman per lead,

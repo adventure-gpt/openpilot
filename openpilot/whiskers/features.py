@@ -73,9 +73,9 @@ FEATURES: tuple[Feature, ...] = (
     default=0, choices=((0, tr_noop("Off")), (1, tr_noop("The limit")), (2, tr_noop("5 over"))), next_drive=True),
   Feature("WhiskersAutoSetSpeed", Place.DRIVING, tr_noop("Set Speed Follows the Limit"), tr_noop(
     "When the speed limit on the map changes, the set speed becomes the new limit plus the number below. What you set with + and - stays until the next " +
-    "change. On a ramp onto a highway it goes up after the last tight curve. A much lower limit is only offered while the car is fast, unless you " +
-    "follow a route. The map can be wrong, and it can miss work zones: watch the signs. Needs WhiskersPilot's gas and brake and the map on this " +
-    "device."), default=True, next_drive=True),
+    "change. On a ramp onto a highway it goes up after the last tight curve. A much lower limit, or a highway's while you are much slower, is only " +
+    "offered at first, unless you follow a route. The map can be wrong, and it can miss work zones: watch the signs. Needs WhiskersPilot's gas and " +
+    "brake and the map on this device."), default=True, next_drive=True),
   Feature("WhiskersLimitOver", Place.DRIVING, tr_noop("Over or Under the Limit"), tr_noop(
     "For Set Speed Follows the Limit: how much is added to the limit, in mph, or km/h with metric units. 0 is the limit itself."),
     default=5, choices=((-5, "-5"), (0, "0"), (3, "+3"), (5, "+5"), (7, "+7"), (10, "+10"), (15, "+15")), next_drive=True),
@@ -97,6 +97,9 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersBendSpeed", Place.DRIVING, tr_noop("Slow Down Before Tight Bends"), tr_noop(
     "Slows down a little before a tight bend that the map and the camera both show, to what the steering can hold. That keeps it from running wide, and from " +
     "braking hard in the bend. It also slows down for some bends that don't need it."), next_drive=True),
+  Feature("WhiskersLaneEnds", Place.DRIVING, tr_noop("Make Room Where Your Lane Ends"), tr_noop(
+    "Eases off a little when your lane gets narrower and the blind spot sensors see a car beside you, until that car is past. It never brakes hard and " +
+    "doesn't steer for it: change lanes yourself, and brake yourself if it gets tight."), next_drive=True),
   Feature("WhiskersMapCurves", Place.DRIVING, tr_noop("Slow Down for Curves on the Map"), tr_noop(
     "Starts to slow down for ramps and sharp curves on your route before the camera can see them. It only acts when the map and the camera agree " +
     "that the road bends, and it never speeds up."), next_drive=True),
@@ -126,6 +129,9 @@ FEATURES: tuple[Feature, ...] = (
     "objects, or with Follow Cars with the Car's Own Radar."), next_drive=True),
   Feature("WhiskersSmoothStops", Place.DRIVING, tr_noop("Smoother Stops"), tr_noop(
     "Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened."), default=True, next_drive=True, untried=False),
+  Feature("WhiskersLimoStop", Place.DRIVING, tr_noop("Limo Stop"), tr_noop(
+    "Takes away the jolt when the car comes to rest. The car rolls the last few inches on light braking, and only then its brakes clamp to hold it. " +
+    "Never close behind a car or in an emergency. Needs Smoother Stops."), default=True, next_drive=True),
   Feature("WhiskersStopNormal", Place.DRIVING, tr_noop("Stopping in Normal Mode"), tr_noop(
     "How the car comes to a stop at signs and behind cars while the driving mode is Normal. Gentle begins earliest, Firm latest. The distance to other " +
     "cars doesn't change. At a red light with nobody ahead it is the same in all three. On snow or ice choose " +
@@ -204,6 +210,10 @@ FEATURES: tuple[Feature, ...] = (
     "Lets WhiskersPilot turn the wheel about 6% harder in tight bends and slow turns, less and less up to 40 mph, where it is the usual limit again. The " +
     "panda enforces it, and your hand is still stronger. This is the most that power steering of this kind is known to accept: if the car ever shows a " +
     "steering fault, turn it off. Try it in an empty lot first."), next_drive=True, parked=True),
+  Feature("WhiskersLowSpeedTorqueRate", Place.DRIVING, tr_noop("Quicker Steering Below 34 mph"), tr_noop(
+    "Lets the steering build up its strength a third faster at low speed: from nothing to all of it in 1.0 instead of 1.3 seconds. It doesn't steer harder, " +
+    "and your hand is still stronger. The panda enforces it. If the wheel jerks, or the car ever shows a steering fault, turn it off. Try it in an empty " +
+    "lot first."), next_drive=True, parked=True),
   Feature("WhiskersSteerWhileBraking", Place.DRIVING, tr_noop("Keep Steering After Braking"), tr_noop(
     "Touching the brake only ends the speed control. Steering pauses while you brake and comes back afterwards."),
     next_drive=True, parked=True, waits_for=tr_noop("It waits for ten ordinary drives, and needs a change to the panda's safety code.")),

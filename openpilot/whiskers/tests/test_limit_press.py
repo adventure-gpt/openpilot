@@ -313,6 +313,30 @@ class TestByItself(OpenpilotTestCase):
     d.go(2.5)
     assert d.speed == 40, "the route goes there"
 
+  def test_highway_beside_the_road(self):
+    d = self.on_the_road(35)
+    d.v = 40 * MPH
+    d.limit = 65
+    for _ in range(3000):
+      d.step()
+      assert d.speed == 40, "nobody speeds up from 40 to 70 for a guess"
+    d.limit = 0
+    d.go(2.0)
+    d.v = 52 * MPH
+    d.go(2.0)
+    assert d.speed == 40, "nor later, where the map knows nothing"
+    d.limit = 65
+    d.go(2.0)
+    assert d.speed == 70, "on the highway"
+    for route, v, limit, speed in ((True, 40, 65, 70), (False, 53, 65, 70), (False, 40, 50, 55), (False, 49, 65, 40)):
+      d = self.on_the_road(35)
+      d.v, d.limit, d.on_route = v * MPH, limit, route
+      d.go(2.5)
+      assert d.speed == speed, (route, v, limit)
+    assert d.offer
+    d.press(UP)
+    assert d.speed == 70, "one press takes it"
+
   def test_much_lower_is_offered_to_a_press(self):
     d = self.on_the_road(65)
     d.limit = 35
@@ -366,6 +390,16 @@ class TestByItself(OpenpilotTestCase):
     d.go(3.0)
     assert d.speed == 70, "a wide one, and one that is on the highway already"
 
+  def test_ramp_that_curves_until_shortly_before_the_highway(self):
+    # its limit is near enough to be offered before the curve is over
+    d = self.on_the_road(30, v=36)
+    d.limit, d.next, d.away, d.highway, d.curves = 0, 65, 110.0, (110.0, 65), [(-25.0, 50.0, 59.0)]
+    d.go(3.0)
+    assert d.speed == 35 and d.offer
+    d.away, d.highway, d.curves = 80.0, (80.0, 65), [(-25.0, 20.0, 59.0)]
+    d.go(1.5)
+    assert d.speed == 70
+
   def test_what_the_driver_sets_on_a_ramp_stays(self):
     d = self.on_the_road(30, v=28)
     d.limit, d.highway = 0, (400.0, 65)
@@ -390,7 +424,7 @@ class TestByItself(OpenpilotTestCase):
       d.limit = limit
       d.go(10.0)
       assert d.speed == 40, limit
-    d.limit = 85
+    d.limit, d.v = 85, 75 * MPH
     d.go(3.0)
     assert d.speed == 89, "never more than cruise control can do"
     d.map_sends = False

@@ -7,7 +7,8 @@ from __future__ import annotations
 from openpilot.common.params import Params
 from openpilot.whiskers import features
 
-NOT_NEEDED_TO_DRIVE = frozenset({"researchd", "mapinfod", "voiced", "listend", "roadinfod", "cloudd", "roadmemd", "signsd"})
+# encoderd is upstream's, and only records: video_restart.py starts it again, and video_stopped.py tells the driver
+NOT_NEEDED_TO_DRIVE = frozenset({"encoderd", "researchd", "mapinfod", "voiced", "listend", "roadinfod", "cloudd", "roadmemd", "signsd"})
 
 
 def map_info(started: bool, params: Params, CP) -> bool:

@@ -37,12 +37,15 @@ ROUTE_LATERAL = 15.0    # meters from the route's line to the road it means
 CURVE_RADIUS = 600.0    # meters: gentler than this needs no slowing at any legal speed
 CURVE_HEADING = 15.0    # degrees: less than this in all is a kink, not a curve
 CURVE_WINDOW = 10.0     # meters either side of a point of the line over which its bend is taken
-# One point of the line that is a little off makes a tight bend out of a gentle one. In 183 bends of 18 recorded drives the car's own turning was wider
-# than what these 10 m say by 1.14 in the median and by 2.1 in every tenth bend. 15 m say it right, but take two opposite bends that are close
-# together for none, and a short tight one for a gentle one. So a bend of 60 m is believed, and from 90 m on the 15 m count up to a limit. Too slow by
-# 6 mph and more: 23 of 133 bends instead of 35. Too fast: 5 as before, and 7 if tight ones were widened too
-WIDER_WINDOW = 15.0
-WIDER_MOST = ((60.0, 90.0), (1.0, 1.7))  # m by the 10 m, and how much wider it can be at most
+# One point of the line that is a little off makes a tight bend out of a gentle one. On a ramp of 300 m that turned 3 to 5 degrees at every point, one
+# point had 11 and the next none: 118 m by these 10 m, and the car braked from 63 to 52 mph on the highway while the car ahead kept its 65. So a bend
+# is only as tight as it stays for LASTS at the speed that it asks for: 25 m at 23 mph, 55 m at 50. That is as much as a point 1.5 m beside the road
+# can feign. In 319 bends of 291 recorded miles it was too slow by 6 mph and more in 36, and is in 17. Too fast by as much: 24 instead of 12, nearly all
+# of them bends for 45 mph and more on roads driven at 30 to 38. A bend of 60 m is believed as before
+LASTS = 2.5             # s
+LATERAL = 2.0           # m/s^2 sideways, as in whiskers/map_curves.py
+STEP = 2.0              # m
+WIDER_MOST = ((60.0, 90.0), (1.0, 2.5))  # m by the 10 m, and how much wider it can be at most
 CURVE_GAP = 30.0        # meters of straight that still belong to one curve
 TIGHTEST = 5.0          # meters
 # the main lanes of a motorway are built for more than their limit, with this much to the side at most. The map has a point every 50 to 100 m there, and
@@ -419,11 +422,26 @@ def find_curves(points: np.ndarray, distances: np.ndarray, ramps: Iterable[float
   spread = before + after
 
   total_bend, total_spread = np.r_[0.0, np.cumsum(bend)], np.r_[0.0, np.cumsum(spread)]
+  # how far the road has turned by where: each bend evenly over its stretches
+  turning_at = np.column_stack([corner - before, corner + after]).ravel()
+  turned = np.column_stack([total_bend[:-1], total_bend[1:]]).ravel()
+
+  def lasting(tightest: float, start: float, end: float, side: float) -> float:
+    """The radius that this curve has for LASTS, from its tightest on"""
+    radius = tightest
+    for wider in np.geomspace(tightest, tightest * np.interp(tightest, *WIDER_MOST), 16)[1:]:
+      steps = max(round(LASTS * math.sqrt(LATERAL * wider) / STEP), 1)
+      at = np.arange(start - STEP * steps, end + STEP * (steps + 1), STEP)
+      heading = np.interp(at, turning_at, turned) * side
+      if math.radians((heading[steps:] - heading[:-steps]).max()) / (STEP * steps) >= 1.0 / wider:
+        break
+      radius = float(wider)
+    return radius
 
   def curvature_over(window: float) -> np.ndarray:
     low, high = np.searchsorted(corner, corner - window), np.searchsorted(corner, corner + window, side='right')
     return np.radians(total_bend[high] - total_bend[low]) / (total_spread[high] - total_spread[low])
-  curvature, wider = curvature_over(CURVE_WINDOW), curvature_over(WIDER_WINDOW)
+  curvature = curvature_over(CURVE_WINDOW)
 
   groups: list[list[int]] = []
   for i in np.flatnonzero((np.abs(curvature) > 1.0 / CURVE_RADIUS) & (np.abs(bend) > 0.5)):
@@ -443,10 +461,9 @@ def find_curves(points: np.ndarray, distances: np.ndarray, ramps: Iterable[float
         group.insert(0, i) if step < 0 else group.append(i)
     heading = float(bend[group].sum())
     if abs(heading) >= CURVE_HEADING:
-      tightest = float(np.abs(curvature[group]).max())
-      most = float(np.interp(1.0 / tightest, *WIDER_MOST))
-      radius = max(1.0 / float(np.clip(np.abs(wider[group]).max(), tightest / most, tightest)), TIGHTEST)
-      curves.append(Curve(float(corner[group[0]] - before[group[0]]), float(corner[group[-1]] + after[group[-1]]), radius, heading))
+      start, end = float(corner[group[0]] - before[group[0]]), float(corner[group[-1]] + after[group[-1]])
+      radius = lasting(max(1.0 / float(np.abs(curvature[group]).max()), TIGHTEST), start, end, math.copysign(1.0, heading))
+      curves.append(Curve(start, end, radius, heading))
   return curves
 
 

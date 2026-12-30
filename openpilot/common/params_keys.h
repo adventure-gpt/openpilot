@@ -194,6 +194,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersSlowingReason", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLearnStops", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSmoothStops", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersLimoStop", {PERSISTENT, BOOL, "1"}},
     {"WhiskersStopNormal", {PERSISTENT, INT, "1"}},  // 0 gentle, 1 even, 2 firm: whiskers/driving_mode.py
     {"WhiskersStopAggressive", {PERSISTENT, INT, "1"}},
     {"WhiskersGoNormal", {PERSISTENT, INT, "1"}},  // 0 calm, 1 brisk, 2 strong
@@ -211,10 +212,12 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersSetSpeedButtons", {PERSISTENT, BOOL, "0"}},
     {"WhiskersSteerWhileBraking", {PERSISTENT, BOOL, "0"}},
     {"WhiskersLowSpeedTorque", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLowSpeedTorqueRate", {PERSISTENT, BOOL, "0"}},
     {"WhiskersRunsWide", {PERSISTENT, BOOL, "0"}},
     {"WhiskersTurnSpeed", {PERSISTENT, BOOL, "0"}},
     {"WhiskersTryTurns", {PERSISTENT, BOOL, "0"}},
     {"WhiskersBendSpeed", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLaneEnds", {PERSISTENT, BOOL, "0"}},
     {"WhiskersStopAhead", {PERSISTENT, BOOL, "1"}},
     {"WhiskersGreenLight", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSignCamera", {PERSISTENT, BOOL, "0"}},

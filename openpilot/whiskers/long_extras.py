@@ -7,14 +7,15 @@ from __future__ import annotations
 
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.whiskers import dash_distance, driving_mode, features
-from openpilot.whiskers.smooth_stops import SmoothStops, lead_is_close
+from openpilot.whiskers.smooth_stops import LEAD_GOES, SmoothStops, lead_is_close
 
 
 class LongExtras:
   def __init__(self, CP, params: Params):
     ours = CP.brand == "hyundai" and CP.openpilotLongitudinalControl
-    self.smooth = SmoothStops() if ours and features.on(params, "WhiskersSmoothStops") else None
+    self.smooth = SmoothStops(limo=features.on(params, "WhiskersLimoStop")) if ours and features.on(params, "WhiskersSmoothStops") else None
     self.modes = driving_mode.Modes.create(CP, params)
     self.dash = ours and features.on(params, "WhiskersDashDistance")
 
@@ -22,8 +23,18 @@ class LongExtras:
   def services(self) -> list[str]:
     return ["radarState"] if self.smooth is not None or self.dash else []
 
-  def accel(self, sm, CS, wanted: float, active: bool) -> float:
-    """active: openpilot controls the speed now."""
+  @property
+  def limo(self) -> bool:
+    return self.smooth is not None and self.smooth.limo
+
+  def stop_state(self, state):
+    """What the car is told. Not yet to stop and hold while it still rolls, or its own brakes grab, and steadily once it stands"""
+    if self.smooth is None or not self.smooth.halting or state not in (LongCtrlState.pid, LongCtrlState.stopping):
+      return state
+    return LongCtrlState.pid if self.smooth.rolls_in else LongCtrlState.stopping
+
+  def accel(self, sm, CS, wanted: float, active: bool, stopping: bool = False, pitch: float = 0.0) -> float:
+    """active: openpilot controls the speed now. stopping: it is to stop. pitch: rad, uphill is positive"""
     if self.smooth is None:
       return wanted
     try:
@@ -35,7 +46,8 @@ class LongExtras:
       close = not known or (lead.present and lead_is_close(lead.dRel, -lead.vRel))
       plan = sm['longitudinalPlan']
       return self.smooth.update(CS.vEgo, wanted, plan.aTarget, plan.fcw, close,
-                                self.modes.pulling_off(sm['selfdriveState'].personality).jerk)
+                                self.modes.pulling_off(sm['selfdriveState'].personality).jerk, stopping,
+                                lead.present and lead.vLead > LEAD_GOES, pitch)
     except Exception:
       cloudlog.exception("smooth stops failed, and are off for this drive")
       self.smooth = None

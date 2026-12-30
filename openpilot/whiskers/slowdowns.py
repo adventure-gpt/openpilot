@@ -14,6 +14,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features, route_turn
 from openpilot.whiskers.bend_speed import BendSpeed
 from openpilot.whiskers.early_slowdown import EarlySlowdownSource
+from openpilot.whiskers.lane_ends import LaneEnds
 from openpilot.whiskers.learned_road import LearnedCurves, LearnedStops
 from openpilot.whiskers.map_curves import MapCurves
 from openpilot.whiskers.seen_stops import SeenStops
@@ -49,6 +50,7 @@ SOURCES: tuple[tuple[str, str, type[Source]], ...] = (  # the setting, the field
   ("WhiskersCameraSlowdown", "cameraSlowdown", CameraSlowdown),
   (route_turn.SPEED_PARAM, "routeTurn", route_turn.TurnSpeed),
   ("WhiskersBendSpeed", "tightBend", BendSpeed),
+  ("WhiskersLaneEnds", "laneEnds", LaneEnds),
 )
 
 

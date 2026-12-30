@@ -23,7 +23,8 @@ from openpilot.whiskers.tests.test_dm_off import sonata_cp
 OFF = {"WhiskersMapCurves", "WhiskersFactoryCameraLead", "WhiskersCameraSlowdown", "WhiskersRadarLead", "WhiskersSecondWitness", "WhiskersEarlySlowdown",
        "WhiskersIgnoreRadarPoints", "WhiskersDashDistance",
        "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersLowSpeedTorque", "WhiskersTryTurns", "WhiskersLimitPress",
-       "WhiskersTurnSpeed", "WhiskersRunsWide", "WhiskersTailnetPage",
+       "WhiskersLowSpeedTorqueRate",
+       "WhiskersTurnSpeed", "WhiskersRunsWide", "WhiskersLaneEnds", "WhiskersTailnetPage",
        "WhiskersRoadConditions", "WhiskersUsualRoutes", "WhiskersFastGps", "WhiskersVoiceCommands",
        "WhiskersBookmarkNotes", "WhiskersSideView",
        "WhiskersRoadMemory", "WhiskersLearnedCurves", "WhiskersLearnedStops", "WhiskersLearnedMargin"}
@@ -44,6 +45,7 @@ class TestList(OpenpilotTestCase):
                "WhiskersKeepSpeed", "WhiskersCalmModel", "WhiskersCoastDown",  # and after them: hold the speed...
                "WhiskersLaneGuard", "WhiskersKeepRight",  # ...and the place in the road
                "WhiskersStopNormal", "WhiskersStopAggressive", "WhiskersGoNormal", "WhiskersGoAggressive",  # what he liked of each driving mode
+               "WhiskersLimoStop",  # he asked for it, 2026-12-30
                "WhiskersUnansweredStop",  # the operator's choice, 2026-12-29
                "WhiskersAutoSetSpeed", "WhiskersLimitOver", "WhiskersSignalPause",  # his choice, 2026-12-30: "assume my next drives ARE TEST drives"
                "WhiskersSignalAtStop",  # keeps a lane change from beginning, and never begins one
@@ -153,7 +155,7 @@ class TestProcesses(OpenpilotTestCase):
     params.put_bool("NavigationEnabled", True, block=True)
 
     def running(started: bool) -> set[str]:
-      return {name for name in processes.NOT_NEEDED_TO_DRIVE - {"researchd"} if managed_processes[name].should_run(started, params, CP)}
+      return {name for name in processes.NOT_NEEDED_TO_DRIVE - {"encoderd", "researchd"} if managed_processes[name].should_run(started, params, CP)}
     assert running(True) == {"mapinfod"} and running(False) == set(), "nothing is said unless somebody turns it on"
     params.put_bool("WhiskersSpokenDirections", True, block=True)
     assert running(True) == {"mapinfod", "voiced"} and running(False) == set()

@@ -5,15 +5,18 @@ they can't disagree. Requests stay in the units that the learned steering values
 """
 from __future__ import annotations
 
-from opendbc.car.hyundai.values import CarControllerParams, HyundaiFlags, allow_low_speed_torque, steer_max
+from opendbc.car.hyundai.values import CarControllerParams, HyundaiFlags, allow_low_speed_torque, allow_low_speed_torque_rate, steer_max
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features
 
 PARAM = "WhiskersLowSpeedTorque"
+RATE_PARAM = "WhiskersLowSpeedTorqueRate"  # a third faster to full torque, a switch of its own. Only the car controller and panda know of it
 
 
 def allow(CP, params) -> bool:
-  """For card, before anything reads CarParams."""
+  """For card, before anything reads CarParams. Returns whether more torque is allowed."""
+  if features.on(params, RATE_PARAM) and allow_low_speed_torque_rate(CP):
+    cloudlog.event("steering torque rises faster at low speed", per_message=CarControllerParams.STEER_DELTA_UP_LOW_SPEED)
   allowed = features.on(params, PARAM) and allow_low_speed_torque(CP)
   if allowed:
     cloudlog.event("more steering torque at low speed", most=CarControllerParams.STEER_MAX_LOW_SPEED[1][0])
