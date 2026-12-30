@@ -16,8 +16,7 @@ Only the cameras have to wait for something else: in the car they need the Jetso
 **The 2 TB disk is the holdover storage** for drives and clips when there is no connection home: about 118 hours of the 3X's full recordings, against 4.6 hours on the 3X itself. It belongs in the Jetson (step
 about **$455**). Until then it can sit on the 3X in a $35 USB case, copying only while parked. [How it works](#the-disk-as-a-holdover).
 
-**One question first: which disk is it?** The desktop's drive D: is itself a 2 TB NVMe in a Best Buy case, and it holds the drive archive. If that is the one, leave it
-where it is: see [below](#which-disk).
+**The disk is a spare, unused one** (Bryan, 2026-12-30), not the desktop's drive D:, which stays where it is. Its exact model is still needed to confirm that it fits: see [below](#which-disk).
 
 ## The picture
 
@@ -139,10 +138,7 @@ the only one until the archive has it.
 
 ### Which disk?
 
-| If it is | Then |
-|---|---|
-| **A spare one** | Use it as above |
-| **Drive D: on the desktop**, also a 2 TB NVMe, in a Best Buy case | **Leave it.** It holds the drive archive, and drive C: has only 93 GB free. The Jetson then gets a small disk (256 GB, $45 at the last look, about 7 hours) |
+Bryan's spare 2 TB disk. The desktop's drive D: is a different one and keeps the drive archive. No small disk is bought unless this one turns out not to fit.
 
 - **For the Jetson it must have chips on one side only**, be NVMe, 80 mm long at most, and without a tall heatsink. Look at the back: only a label is fine. The WD SN850X is described as one-sided; many others aren't.
 - **Before the first use it is erased.** Look at what is on it first.
@@ -168,7 +164,7 @@ the only one until the archive has it.
 
 | Project | Needs first | Useful alone? | Leaves ready for the others |
 |---|---|---|---|
-| **Disk** | Nothing: a $35 case on the 3X, then the Jetson | Yes, holds drives until there is a connection | Storage for all, same folders in both places |
+| **Disk** | The Jetson. Before that it can work on the 3X in a $35 case | Yes, holds drives until there is a connection | Storage for all, same folders in both places |
 | **Jetson**, $455 with your disk | Nothing. Without the disk it starts from a memory card, 64 GB or more | Yes: big model and sign camera, **if** the free test at home says so | Power wire, cable to the 3X, sockets |
 | **C1**, one webcam at home, $57 | Any PC | Yes, answers whether it sees at night | The same webcam goes into the car |
 | **C2 to C4**, cameras in the car | The Jetson. The big model isn't needed | Yes: rear view, recording | |
@@ -187,7 +183,7 @@ the only one until the archive has it.
 | Radar box and Jetson, cameras behind glass, or steering | No contact | No contact |
 | Steering and the rest | Software only. Repeat the short steering check after each change to panda | Same |
 
-If you want an order anyway: the free tests (big model at home, a USB stick on the parked 3X), the $35 case, then the Jetson, then cameras. The radar box fits in whenever the bumper is off anyway.
+If you want an order anyway: the free tests (big model at home, a USB stick on the parked 3X), the Jetson with the disk, then cameras. The $35 case only if the Jetson is far off. The radar box fits in whenever the bumper is off anyway.
 
 ## Conflicts found, and what settles them
 
@@ -197,7 +193,7 @@ If you want an order anyway: the free tests (big model at home, a USB stick on t
 | 2 | **Webcam data.** The camera plan says about 16 Mbit/s for each webcam in one place and 20 to 45 GB an hour in another, which is 44 to 100 Mbit/s. At the higher number three webcams need 130 to 300 of about 280 | Measure it in C1. Then cameras that compress themselves (H.264), or two groups as above |
 | 3 | **The power board gives 24 V; the Jetson kit is limited to 20 V.** The full plan's computer takes 19 to 54 V | Board changed to a choice of 19 or 24 V, with a different plug for each. 19 V is the lowest the big one accepts, so it gets 24 |
 | 4 | **Always on or only with the ignition?** JetLink wants constant power for its sleep, the camera plan switches everything off | Constant 12 V to the seat. The Jetson sleeps; anything without a sleep mode is switched behind the fuse block |
-| 5 | **Cold and heat.** The kit is rated for **0 to 35 °C only**. A New Hampshire winter night and a car in the sun are both outside that | Under the seat, fan free. No start below 0 °C and a stop when hot, with the 3X driving alone meanwhile. A test in January decides. The full plan's computer is rated -20 to 60 °C |
+| 5 | **Cold and heat.** The kit is rated for **0 to 35 °C only**. A New Hampshire winter night and a car in the sun are both outside that | Under the seat, fan free. No start below 0 °C and a stop when hot, with the 3X driving alone meanwhile. A test in January decides, or the same chip in a Seeed box rated from -10 or -20 °C ([weather](COMPUTE-OPTIONS.md#weather)). The full plan's computer is rated -20 to 60 °C |
 | 6 | **Radar box and the 3X's USB.** openpilot would overwrite the box's software | Its USB goes to a laptop only. Not to the 3X, and not to the Jetson |
 | 7 | **Two ways to keep the radar on**, a box or moved wires | One or the other, never both |
 | 8 | **Switches in panda.** I compared all our branches: radar box, steering after braking, faster torque, 409 and stronger braking each have their own bit, so they can be merged. But all 16 bits are now taken | The next hardware that needs panda's permission reuses a bit that only CAN FD cars use, as the lot test does, or gets a second field |
@@ -217,7 +213,7 @@ If you want an order anyway: the free tests (big model at home, a USB stick on t
 
 ## Checks before money or wires
 
-1. Which 2 TB disk, what is on it, and are its chips on one side? A photo of both sides is enough.
+1. The spare 2 TB disk's exact model: NVMe and not SATA, 80 mm at most, chips on one side, no tall heatsink. A photo of both sides is enough.
 2. The free test of the big model on recorded drives.
 3. When the Jetson is there: `lsusb -t` with two webcams and the 3X, all running for an hour. Confirms or refutes the two groups.
 4. Voltage at the seat while the engine starts, and with the car off.

@@ -5,9 +5,11 @@ Research of 2026-12-30. **Nothing has been bought, installed or changed on the 3
 ## The answer
 
 **One small computer under the passenger seat, a Jetson, on one USB cable to the 3X, with the 3X still doing the driving.** Before buying, a free test on recorded drives.
-After comparing [about 30 options](#options-compared) it is still the only one under $800 that runs the big model, takes cameras, takes the 2 TB disk inside and sleeps on 12 V.
+After comparing [about 45 options](COMPUTE-OPTIONS.md) it is still the only one under $800 that runs the big model, takes cameras, takes the 2 TB disk inside and sleeps on 12 V.
 
-**First buy, when you say so: a $35 USB case for the 2 TB disk,** so that it can hold drives on the 3X until there is a Jetson. Prices by budget are [below](#by-budget).
+**First buy, when you say so: the Jetson, with Bryan's spare 2 TB disk inside.** A $35 USB case would let the disk work on the 3X before that, and is only worth it if the Jetson is far off. Prices by budget are [below](#by-budget).
+
+**Cold decides which box:** the $399 kit is rated from 0 °C, Seeed's boxes with the same chip from -10 or -20 °C for $616 to $999. See [Weather](COMPUTE-OPTIONS.md#weather).
 
 How this fits with the cameras, the 2 TB disk, the radar box and steering, in any order: [HARDWARE-ARCHITECTURE.md](HARDWARE-ARCHITECTURE.md).
 
@@ -69,7 +71,7 @@ Wi-Fi is fine for showing pictures and copying files, not for driving: too uneve
 
 ## Options, compared
 
-Widened on 2026-12-30: about 30 options in eight groups. Three questions decide nearly everything:
+The short version. Every option with price, size, power, temperature and availability: [COMPUTE-OPTIONS.md](COMPUTE-OPTIONS.md). Three questions decide nearly everything:
 
 1. **Does the big model answer in time?** 50 ms a picture, cable and 3X included. After 46 ms the 3X no longer uses the answer.
 2. **Can cameras and the 2 TB disk plug in?**
@@ -83,7 +85,7 @@ Widened on 2026-12-30: about 30 options in eight groups. Three questions decide 
 | Option | Price | Big model | Detector | Cameras | 2 TB disk | Power | In the car |
 |---|---|---|---|---|---|---|---|
 | **Orin Nano Super kit, 8 GB** | **$399**, in stock at SparkFun. Used ones ask more | **25 ms measured**, cable included | 110 | USB; can't compress video | **Yes, inside** | 14 to 20 W, 0.3 W asleep | 12 V, wakes by itself. **Rated 0 to 35 °C only** |
-| Same chip in a sealed box (Seeed Industrial, Advantech) | $806 to $899 | As above if it can run at the Super speed (not checked) | 31 to 110 | USB, network | Yes (size not checked) | About the same | **Best body:** no fan, made for heat and cold |
+| Same chip in a box (Seeed Super, Seeed Industrial, Advantech) | $616 to $999 | As above if it can run at the Super speed (not checked) | 31 to 110 | USB, network | Yes, 80 mm in Seeed's | About the same | **Best body:** Super -10 to 60 °C with fan, Industrial -20 to 60 °C without |
 | Bare module on another board | $459 and $129 | As above | 110 | Depends on the board | Yes | Same | More money for the same thing |
 | Orin NX 16 GB (Seeed J4012) | $1,503 | About the same: same memory speed, and the detector is no faster | 103 | USB, and it compresses video; car cameras with the right board | Yes | Up to 40 W | Good. You pay for video and memory, not for speed |
 | AGX Orin 64 GB | $3,499; an old model used perhaps $700 to $1,050 (one doubtful source) | About half the time (estimate) | 213 | Many | Yes | 15 to 60 W | Big and dear |
@@ -150,20 +152,19 @@ With a Jetson that sleeps by itself, first find out whether power is a problem a
 | Budget | Buy | You get |
 |---|---|---|
 | **$0** | Nothing. Test the big model on recorded drives; try a USB stick you have on the parked 3X | Whether the big model is worth it, and whether a disk on the 3X works |
-| **about $35** | **First buy:** a USB case for the 2 TB disk | **The holdover storage**, on the 3X, copying while parked: [how](HARDWARE-ARCHITECTURE.md#the-disk-as-a-holdover) |
+| about $35 | Optional: a USB case for the 2 TB disk | **The holdover storage**, on the 3X, copying while parked: [how](HARDWARE-ARCHITECTURE.md#the-disk-as-a-holdover) |
 | **about $455** | Orin Nano Super kit, the disk moves inside | Storage, big model, sign camera and cameras in one box. **The one to aim for** |
-| about $900 | The same in a sealed box, if the kit can't take the cold or heat. Or Chestnut, if you only want the big model and never cameras or the disk | |
+| about $670 to $1,055 | The same chip in a Seeed box, if the kit can't take the cold or heat. Or Chestnut, if you only want the big model and never cameras or the disk | |
 | $1,500 and up | Orin NX with car-grade cameras | The full camera plan |
 
-**Why the case first:** the storage is what you want most, and it is the only part that works without a Jetson. The case stays useful at home afterwards.
-**Skip it if you want the Jetson within a few weeks,** or if the disk is already in a case.
+**The disk belongs in the Jetson.** The case is only a bridge: storage on the 3X while there is no Jetson. Skip it if the Jetson comes within a few weeks.
 
 ### Shopping list for the Jetson
 
 | Part | Low | Expected | High | Basis |
 |---|---|---|---|---|
 | Orin Nano Super developer kit, with fan and mains supply | $399 | $399 | $449 | Listed 2026-12-30: SparkFun (in stock, reported by the cameras session; nothing ships before January 5), Seeed |
-| NVMe disk | $0 | $0 | $0 | Bryan's own 2 TB, if it is a spare one with chips on one side only. Otherwise $45 for 256 GB, about $90 for 500 GB |
+| NVMe disk | $0 | $0 | $0 | Bryan's own spare 2 TB, expected to fit. Its exact model still has to confirm: NVMe, 80 mm at most, chips on one side, no tall heatsink |
 | USB 3 cable, A to C, 3 m | $12 | $18 | $35 | Estimate |
 | 12 V lead, 5.5/2.5 mm plug, center positive, 25 W or more | $10 | $13 | $25 | Estimate |
 | Fuse tap, wire, mount, strips | $17 | $25 | $80 | Estimate |
