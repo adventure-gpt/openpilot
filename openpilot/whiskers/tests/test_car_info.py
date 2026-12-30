@@ -424,11 +424,13 @@ class TestLinesHidden(OpenpilotTestCase):
     self.source, self.heard, self.shown = LinesHidden(), [], ""
     self.sm = messaging.SubMaster(['whiskersCarState', 'modelV2'])
 
-  def drive(self, seconds, left=0.1, right=0.1, temperature: float | None = -1.0, speed=12.0, engaged=True, changing="off", alive=True, covered=False):
+  def drive(self, seconds, left=0.6, right=0.6, temperature: float | None = -1.0, speed=12.0, engaged=True, changing="off", alive=True, covered=False,
+            wipers="low"):
     msg = messaging.new_message('modelV2')
     msg.modelV2.laneLineProbs = [0.9, left, right, 0.9]  # the outer ones are no lines of this lane
     msg.modelV2.meta.laneChangeState = changing
     state = messaging.new_message('whiskersCarState')
+    state.whiskersCarState.wipers = wipers
     if temperature is not None:
       state.whiskersCarState.outsideTempValid, state.whiskersCarState.outsideTemp = True, temperature
     self.sm.data.update({'modelV2': msg.as_reader().modelV2, 'whiskersCarState': state.as_reader().whiskersCarState})
@@ -444,38 +446,48 @@ class TestLinesHidden(OpenpilotTestCase):
       self.shown = alert.alert_type if alert is not None and not covered else ""
     return len(self.heard)
 
-  def test_a_road_covered_with_snow(self):
-    assert self.drive(3.9) == 0 and self.drive(1) == 1
-    assert self.heard == ["No Lane Lines: Steer Yourself"]
-    assert self.drive(lines_hidden.AGAIN_AFTER - 5) == 1 and self.drive(20) == 2, "again every two minutes"
+  def test_wheel_tracks_in_the_snow(self):
+    """The model takes them for lines, and is 0.6 sure."""
+    assert self.drive(3.9) == 0 and self.drive(6) == 1
+    assert self.heard == ["Lane Lines Hard to See: Hold the Wheel"]
+    assert self.drive(lines_hidden.AGAIN_AFTER - 10) == 1 and self.drive(25) == 2
+
+  def test_dry_and_cold_the_lines_have_to_be_gone(self):
+    assert self.drive(60, wipers="off") == 0
+    assert self.drive(15, wipers="off", left=0.1, right=0.05) == 1
+
+  def test_snow_that_fell_a_while_ago(self):
+    self.drive(1, engaged=False)
+    assert self.drive(lines_hidden.WIPED_WITHIN / 2, wipers="off", left=0.95) == 0
+    assert self.drive(15, wipers="off") == 1
+    self.source = LinesHidden()
+    self.drive(1, engaged=False)
+    self.drive(lines_hidden.WIPED_WITHIN, wipers="off", left=0.95)
+    assert self.drive(15, wipers="off") == 1
 
   def test_one_line_is_enough(self):
-    for name, how in (("left", {"left": 0.8}), ("right", {"right": 0.8})):
+    for name, how in (("left", {"left": 0.95}), ("right", {"right": 0.95})):
       assert self.drive(30, **how) == 0, name
 
   def test_when_it_does_not_matter(self):
     for name, how in (("warm", {"temperature": 12.0}), ("no thermometer", {"temperature": None}), ("he steers", {"engaged": False}), ("slow", {"speed": 9.0}),
                       ("changing lanes", {"changing": "laneChangeStarting"}), ("no word from the model", {"alive": False})):
-      assert self.drive(30, **how) == 0, name
+      assert self.drive(30, left=0.0, right=0.0, **how) == 0, name
 
-  def test_lines_that_come_and_go(self):
+  def test_a_crossing(self):
     for _ in range(6):
-      self.drive(3)
-      self.drive(3, left=0.9)
-    assert self.heard == [], "as often there as not"
-    for _ in range(4):
-      self.drive(3)
-      self.drive(1, left=0.9)
-    assert len(self.heard) == 1
+      self.drive(1.5, left=0.1, right=0.1)
+      self.drive(12, left=0.97)
+    assert self.heard == []
 
   def test_it_ends_when_he_takes_over(self):
-    self.drive(5)
+    self.drive(8)
     assert self.shown
     self.drive(0.1, engaged=False)
     assert not self.shown
 
   def test_waits_for_other_alerts(self):
-    self.drive(10, covered=True)
+    self.drive(15, covered=True)
     self.drive(3)
     assert len(self.heard) == 1
 
