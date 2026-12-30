@@ -13,8 +13,9 @@ recordings; prices are listings found that day; **estimate** means nobody has me
    safety limit, so it needs the operator's yes.
 4. **If the power steering refuses more than about 410, only its firmware is left.** Nobody was found who has done that for this car. The way in is a used column on a workbench, from about $175,
    never the one in the car.
-5. **Don't buy:** a torque interceptor, a motor for the steering wheel, a parking-assist hack, or the N Line's rack for this purpose.
-6. **Physical changes** ([below](#physical-ways-to-turn-better)) mostly don't help. A quicker steering ratio makes it **worse**: the 3X would lose a third of its force. More steering lock
+5. **Don't buy:** a torque interceptor, a motor for the steering wheel, a parking-assist hack, a separate motor controller, or the N Line's rack for this purpose.
+6. **There is no 180° cap on this car.** Its lane-keeping input still moved the motor with the wheel at 180 to 363°, with hardly any hand on it. The other claims from the Gemini chat are checked [below](#the-gemini-chat-checked).
+7. **Physical changes** ([below](#physical-ways-to-turn-better)) mostly don't help. A quicker steering ratio makes it **worse**: the 3X would lose a third of its force. More steering lock
    and rear-wheel steering make U-turns tighter, but no kit was found and the 3X doesn't use the lock it has. The only physical thing with a big gain is a motor that turns the steering wheel, and that belongs on a closed test site.
 
 ## What the car has
@@ -26,7 +27,7 @@ recordings; prices are listings found that day; **estimate** means nobody has me
 | Steering ratio, lock to lock | 13.27 to 1, 2.6 turns, so about 470° each way [2]. Measured: up to 481° |
 | Turning circle | 35.9 ft from curb to curb [2] |
 | How the 3X steers | A torque request 100 times a second (`LKAS11`), the way the factory lane keeping does. There is no "go to this angle" |
-| Parking steering | None: the unit reports its parking function (`CF_Mdps_SPAS_FUNC`) as 0 in all four minutes looked at, and its lane-keeping function as 1 |
+| Parking steering | None: the unit reports its parking function (`CF_Mdps_SPAS_FUNC`) as 0 in all ten minutes looked at, and its lane-keeping function as 1 |
 
 ## Where the turning really stops
 
@@ -34,7 +35,7 @@ recordings; prices are listings found that day; **estimate** means nobody has me
 |---|---|---|---|
 | **Torque request** | 384; 409 up to 34 mph with More Steering Power | openpilot and panda | **Yes, first** |
 | **How fast torque may rise** | 3 per 10 ms: 1.3 s from nothing to 384 | openpilot and panda | **Yes, second.** At 10 mph the car rolls 19 ft in that time |
-| Torque above 85° of wheel | The request is dropped for 2 of every 91 messages, as the unit faults without that | The power steering; worked around | Little. Hands-off turns to about 180° are in the recordings |
+| Torque above 85° of wheel | The request is dropped for 2 of every 91 messages, as the unit faults without that | The power steering; worked around | Little. It still steers at 180 to 363° ([measured](#does-it-steer-past-180)) |
 | Driver's hand | More than 0.4 Nm **against** the 3X takes torque away | openpilot and panda | Not when the hand helps |
 | What the unit accepts | Unknown above 409 | Power steering firmware | **The open question** |
 | Motor strength | About 7 times what is used now | Motor | No |
@@ -56,6 +57,29 @@ recordings; prices are listings found that day; **estimate** means nobody has me
 - **Output still followed the request at 409, and there was no steering fault** in those three minutes. Five seconds is little, and none of it was below 20 mph.
 - At the limit the car held 1.4 to 1.7 m/s² sideways at 16 to 21 mph and mostly 1.9 to 2.4 at 24 to 34 mph.
 - The unit of the motor's output isn't documented. Only the ratios are used here. 100 looks like the top of the scale.
+
+### Does it steer past 180°?
+
+**Yes.** In ten recorded minutes from seven drives the 3X was steering for 24.7 s with the wheel past 180°. The power steering reported the 3X's request as active for 24.1 s of that. The rest fits the short cuts openpilot makes on purpose
+above 85°. The unit's lane-keeping fault flag never came on.
+
+| Drive | Wheel | Speed | Request | Motor output | Driver's hand | Length |
+|---|---|---|---|---|---|---|
+| 0x0c, minute 1 | 345 to **363°**, still turning in | 5 mph | 293 to 384 | 12 to 17 | 0.2 Nm | 0.3 s |
+| 0x01, minute 56 | 224°, held | 10 mph | 384 | 13 to 16 | 0.2 Nm | 0.4 s |
+| 0x07, minute 1 | 188 to 180° | 11 mph | 233 to 384 | 8 to 16 | 0.2 Nm | 0.4 s |
+
+- With the hand under 0.5 Nm, a request of 300 or more gave a middle output of 14.4 past 180° and 13.5 below 60°. **The strength is the same at every wheel angle.**
+- What this doesn't show: a long turn past 180° with no hand at all. These are fractions of a second, and the driver was turning the wheel just before or after most of them. The 24.7 s include turning by hand.
+- Drive 0x23, with nothing above 62°, had no such moment. That is why it couldn't answer the question.
+
+**Lot test for the long turn** (no new panda limit needed, today's 384 is enough): dry, empty lot, second person at the laptop with openpilot's joystick mode, 5 to 8 mph, hands around the wheel without holding it, foot over the brake. Raise the torque
+step by step in one direction until the wheel is past 180°, hold two seconds, then the other direction. Stop at a dash warning or a jerk. Pass: the wheel holds or keeps turning, and the output follows the request. Joystick mode hasn't been tried on this car yet.
+
+### 384/409 or the unit's own cap?
+
+**openpilot's and panda's.** At 384 and at 409 the output still followed the request, so the unit hasn't said no yet. Where it would is unknown until test B.
+"Turn Exceeds Steering Limit" is openpilot's own message about its own request, not a report from the power steering.
 
 ### How much more a corner needs
 
@@ -84,6 +108,7 @@ Ordered by what I would do.
 | G | Column of a Sonata with parking assist | Full lock, at parking speed only | $300 to $1,600 for the part | Column swap and new software | High | No |
 | H | Motor on the steering wheel | Large: the car's own power steering helps it like a hand | $300 to $620 | Custom mount | **Very high** | No on the road |
 | I | Torque interceptor | Large | No product for Hyundai | New electronics | **Very high** | No |
+| K | Full bypass with an own motor controller | All of the motor | $600 to $1,200 for a bench (estimate) | Months | **Extreme** in the car | No; bench only as a hobby |
 | J | Bigger motor, other gears, stronger battery, better angle sensor | None | | | | Pointless |
 
 ### A. 409, already on
@@ -128,6 +153,35 @@ Cars with Remote Smart Parking Assist are steered by their own computer to large
 say 2019 and older, "newer vehicles needing more work" [10]. This unit reports no such function. comma says of faked parking mode that it "should never be used outside a private test environment" [6]. A column from a Limited might have it,
 but I couldn't confirm which part number does, or what messages it needs.
 
+**Does this car have it? Everything points to no:**
+- Cars.com: Smart Park comes only on the Limited [24]. One preview calls it optional without naming a trim, so the window sticker has the last word.
+- The parking messages (`SPAS11` 0x390, `SPAS12` 0x4F4, `RSPA11` 0x38C) don't appear on any of the three buses the 3X sees, in 17 full minutes from nine drives.
+- The unit says "no parking function" in every message of six more minutes, and its parking state stays at 1. The old fork waits for 2 before it asks for anything [25]. Whether that is a missing part, missing program or only a setting can't be told from outside.
+
+**Can the 3X reach the power steering? Yes to talk, no to fool it:**
+
+| Bus at the 3X | What is on it |
+|---|---|
+| 0, the car | Power steering (0x251, 0x381), steering angle (0x2B0), engine with speed (0x366), wheel speeds (0x386) |
+| 1 | The radar. **WhiskersPilot uses it**, so it isn't free |
+| 2 | The factory camera with its lane-keeping request (0x340) |
+
+- A parking request sent on bus 0 would reach the unit. A false speed would reach the stability control, the dash and everything else as well, next to the true one. **That must never be done on bus 0.**
+- So the power steering's two CAN wires would have to be cut and led through a second device under the dash, which passes everything on and changes the speed only for the power steering.
+- Gemini names the wheel speeds (`WHL_SPD11`) as the message to fake. The old fork fakes the **engine's** speed instead (`EMS_366` or `EMS11`) [25]. This car has 0x366, and its speed byte follows the real speed. Which one this unit listens to is unknown.
+- That fork goes to 360°, not to full lock, and by its own notes changes back to lane-keeping torque at 30 mph. Its panda check for the driver's hand is **commented out as "bugged"** [25]. That is the check that lets a person win.
+
+| Cost of an attempt | Money |
+|---|---|
+| Two-bus board: ESP32-CAN-X2 $49.95, or Teensy 4.0 with two CAN in a case $125 [26] | $50 to $125 |
+| Plugs, wire, fuse so nothing in the car is cut (estimate; the plug isn't identified) | $30 to $100 |
+| Used column of the same type, to try it on a bench first [7] | $175 |
+| 12 V supply and CAN adapter for the bench (estimate) | $150 to $300 |
+| **Bench attempt** | **about $400 to $700** |
+| If the unit really lacks the function: column from a Limited | plus $300 to $1,600 |
+
+**Verdict: no.** The likely result is a unit that ignores the request. If it works, the car has a power steering that believes it is parked while it drives, fed by a hobby board that must never fail.
+
 ### H. Motor on the steering wheel
 Motors for tractor steering (Keya KY170 and KY173, 12 V, 7 Nm, 13 Nm peak, about $299 to $616 [11]) are strong enough: the driver uses 2 to 3.5 Nm. The car's power steering would help it like a hand, without a firmware change.
 But it sits in front of the airbag, can fight or injure the driver's hands, isn't built for cars, and panda doesn't guard it. Only for a private test site, and not in this car.
@@ -136,12 +190,47 @@ But it sits in front of the airbag, can fight or injure the driver's hands, isn'
 A box between the torque sensor and the computer that fakes the driver's hand. It is sold for certain Mazdas; I found none for Hyundai. comma: "Unless you have experience with ASIL-D hardware and software engineering,
 you shouldn't be messing with this" [6]. Here the sensor's harness belongs to the column: if it is damaged, Hyundai has the whole column replaced [1].
 
+### K. Full bypass: own motor controller (VESC, ODrive)
+Take the motor away from Hyundai's computer and drive it with a separate controller. Gemini is right that this alone removes every limit of the unit. It also removes the unit: **no power steering for the driver** unless we write that too, from the torque
+sensor up, and the car would very likely show faults for the missing power steering.
+
+| Part | Money |
+|---|---|
+| Used column, never the one in the car [7] | $175 |
+| Controller: ODrive S1 $149, Pro $229 [27]; VESC-type 75 V, 200 to 300 A, $235 to $310 [28] | $149 to $310 |
+| Motor angle sensor, reading the torque sensor, contactor, fuse, emergency stop, supply (estimate) | $300 to $700 |
+| **Bench only** | **about $600 to $1,200** |
+
+- Not checked: whether these controllers give full current at 12 V, and whether the motor's wires can be reached without destroying the power pack. The motor has an 80 A fuse [29].
+- **In the car: no.** A single wrong command at full motor power is stronger than a driver, and nothing in a hobby controller is built to notice its own failure. A sensible version needs two independent channels, which is the professional system at $50,000 and up below.
+
+## The Gemini chat, checked
+
+| Claim | On this car |
+|---|---|
+| Motor on the column, classic CAN | **True**, read from the car |
+| The motor is far stronger than what is used | **True**: about a seventh is used. "60 to 80 A, 700 to 1000 W" fits the 80 A fuse [29], but wasn't measured |
+| Raise 384 to 409 | **Done already**, up to 34 mph |
+| Lane keeping stops at 180° | **False here**: it steered at up to 363° |
+| Parking mode goes to full lock with full torque | **Unproven.** The public code stops at 360°, and this car reports no parking mode |
+| Parking mode is refused above about 10 mph | Plausible, not checked. The old fork fakes the speed for that reason |
+| Fake the wheel speeds for the power steering | Needs its CAN wires separated; the old fork fakes the engine's speed instead |
+| Ready-made two-bus boards are enough, no own circuit board | **True** for the electronics, and the smallest part of the problem |
+| Community firmware doesn't run on the 3X's panda | True as it stands, and beside the point: our panda firmware is our own, but its three buses are all in use |
+| Other motor or winding doesn't help | **True** |
+| Tie rods and lock stops limit the angle | True at 470°, which the 3X doesn't use |
+| Only a full bypass gives full control | True, and it takes away what protects the driver (option K) |
+| Without limits the driver can't take over | **True, and the reason for most of the "no" here** |
+
+**The Reddit thread wasn't read.** Reddit refuses the tool used here, and a search didn't find its text. What is known of it comes from the notes on the chat: mostly single experiences, a 180° cap reported by one owner of a **2025 Ioniq 5**, others with Hyundai and Kia
+reporting 90° turns. That one report may be right for that car, which is a newer type. It isn't right for this one.
+
 ## Physical ways to turn better
 
 "Turning better" is two different things, and almost every part helps only one of them:
 
 - **Steering force:** how hard the 3X can turn the wheel. This is what fails in corners today. Holding a corner needs 1.1 to 1.4 times 384.
-- **Tighter circle:** how sharply the car turns at full lock, 35.9 ft now. That matters for U-turns and parking by hand. The 3X stops at about 120 to 190° of 470°, so for the 3X it changes nothing.
+- **Tighter circle:** how sharply the car turns at full lock, 35.9 ft now. That matters for U-turns and parking by hand. The 3X's own turns mostly end at 120 to 190° of 470°, so for the 3X it changes nothing.
 
 Figures here are calculated from wheelbase, ratio and turning circle unless a source is given. None was tried on a car.
 
@@ -220,7 +309,7 @@ It works on the driver's side of the torque sensor, so **the car's own power ste
 ## Law, insurance, warranty
 
 Not legal advice.
-- The federal rule against disabling safety equipment names manufacturers, distributors, dealers, rental companies and repair businesses, not owners [12]. A **shop** may therefore refuse E, H and I. State inspection rules can still apply to the owner; not checked, except that Massachusetts
+- The federal rule against disabling safety equipment names manufacturers, distributors, dealers, rental companies and repair businesses, not owners [12]. A **shop** may therefore refuse E, G, H, I and K. State inspection rules can still apply to the owner; not checked, except that Massachusetts
   forbids changes to steering or suspension that impair safe operation: https://www.mass.gov/doc/540-cmr-6-alteration-of-motor-vehicle-height/download (search excerpt).
 - After a crash, changed steering is what an insurer or lawyer asks about first. The driver stays responsible.
 - A changed column can cost the warranty on the steering.
@@ -233,7 +322,7 @@ Not legal advice.
 | **Recommended: A, B, C** | **$0** | The real limit of this car, and up to a third more torque below 20 mph |
 | With D | up to about $200 (estimate) | The same, with the steering as light as Hyundai meant it |
 | If B stops near 409 and curiosity wins: E, bench only | $175, then up to about $900 (estimate) | Knowledge and a spare column. Perhaps nothing for driving |
-| F, G, H, I, and the physical changes above | $0 | Don't, except tires and alignment |
+| F, G, H, I, K, and the physical changes above | $0 | Don't, except tires and alignment |
 
 If full city corners without a hand are the goal, the better buy is some day **a car whose steering takes angle commands**, not parts for this one.
 
@@ -285,6 +374,12 @@ If yes, that version is built with the steps from B, checked with opendbc's safe
 21. University of Pittsburgh's estimate: http://www.vaat.pitt.edu/index.php/14-adaptive-driving/32-advanced-electronic-vehicle-interface-technology-2-0-aevit-by-electronic-mobility-controls-emc
 22. https://www.ebay.com/itm/197592619132 (search excerpt)
 23. https://www.abdynamics.com/track-testing/driving-robots/sr15-orbit/
+24. https://www.cars.com/articles/smart-park-feature-in-the-2020-hyundai-sonata-5-questions-answered-419062 ; "optional": https://www.jdpower.com/cars/new-car-previews/2020-hyundai-sonata-preview (search excerpts)
+25. Code read, branch `stable`: https://github.com/Circuit-Pro/openpilot/blob/stable/selfdrive/car/hyundai/spas_rspa_controller.py and https://github.com/Circuit-Pro/openpilot/blob/stable/panda/board/safety/safety_hyundai_community.h
+26. https://www.cnx-software.com/2024/06/17/autosport-labs-esp32-can-x2-board-combines-two-can-bus-transceivers-with-automotive-grade-power-supply/ and https://www.tindie.com/products/electroneering/automotive-teensy-40-with-dual-canbus-hat (search excerpts)
+27. https://eu.odriverobotics.com/shop/odrive-s1 (€149; the US shop shows $149) and https://shop.odriverobotics.com/products/odrive-pro (search excerpts)
+28. Maytech 75/200 and FRCESC 75300, reseller pages seen as search excerpts: https://reach.dog/shop/michobbycom/products/in-stock-maytech-75200-200a-75v-vesc-for-electric-skateboard-efoil-robots-speed-controller-based-on-v75-300
+29. https://car-box.info/hyundai/sonata/dn8-2019-2023.html (search excerpt)
 
 Sources 14 to 18, 21 and 22 were seen as search excerpts, except the mobility shop page in 17. The tire rule of thumb is from memory; the search confirmed only that pressure matters.
 
