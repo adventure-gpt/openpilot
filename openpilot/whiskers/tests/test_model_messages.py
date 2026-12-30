@@ -7,8 +7,11 @@ from openpilot.cereal import log, messaging
 from openpilot.selfdrive.modeld import fill_model_msg as fill
 from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
 
-SHAPES = {"plan": (33, 15), "plan_stds": (33, 15), "lane_lines": (4, 33, 2), "lane_lines_stds": (4, 33, 2), "lane_lines_prob": (8,),
-          "road_edges": (2, 33, 2), "road_edges_stds": (2, 33, 2), "lead": (3, 6, 4), "lead_stds": (3, 6, 4), "lead_prob": (3,), "desire_state": (8,), "desire_pred": (4, 8), "meta": (55,)}
+SHAPES = {
+  "plan": (33, 15), "plan_stds": (33, 15), "lane_lines": (4, 33, 2), "lane_lines_stds": (4, 33, 2), "lane_lines_prob": (8,),
+  "road_edges": (2, 33, 2), "road_edges_stds": (2, 33, 2), "lead": (3, 6, 4), "lead_stds": (3, 6, 4), "lead_prob": (3,),
+  "desire_state": (8,), "desire_pred": (4, 8), "meta": (55,),
+}
 
 
 def output(seed: int) -> dict:
