@@ -196,6 +196,20 @@ class TestTurnSpeed(OpenpilotTestCase):
       drive.step(source)
     assert not source.gas and source.done == 0.0 and not source.turned
 
+  def test_no_turn_from_before_the_drivers_part(self):
+    """Drive 21, 6:05: he had driven himself for a while, and it braked with 1.8 m/s^2 for a corner that he had passed long before. The map had none there"""
+    for ahead in (40.0, 5.0):
+      drive, source = Drive(at=150.0), TurnSpeed(car_params(), DT_MDL)
+      while drive.at - drive.x > ahead:
+        drive.step(source)
+      drive.at = drive.x - 1000.0  # he takes another way
+      for _ in range(round(8.0 / DT_MDL)):
+        drive.step(source, gas=True)
+      drive.log.clear()
+      for _ in range(round(5.0 / DT_MDL)):
+        drive.step(source)
+      assert not drive.slowed, f"{ahead}: {drive.slowed[:3]}"
+
   def test_another_turn_begins_anew(self):
     """Drive e, 31:40: after a turn that it hadn't seen end, it held the car back for the next one, 759 m ahead"""
     drive, source = Drive(at=150.0), TurnSpeed(car_params(), DT_MDL)

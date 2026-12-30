@@ -75,8 +75,8 @@ STRAIGHT = 12.0          # degrees that are left in the model's path when the tu
 MIN_OVER = 0.7           # m/s
 
 # The driver's gas in front of a turn or in it. The first three times that this rule slowed the car on the road, on 2026-12-30, he answered with the gas each
-# time: 8 mph were for a corner "of 9 m" that he took at 22, with 34 m at its tightest, and twice it braked in and after a left turn that it had
-# forgotten when he pressed the pedal
+# time: it looked at the map only while it had the speed. When he let go of a pedal it began with the turn from before it, one that he had passed long ago,
+# or anew in a turn that was over. That is what watch() is for
 GAS_SPEED = 9.5          # m/s, 21 mph: the map's radius asks for no less than this after it, only the model's path does
 GAS_NEAR = 10.0          # m before the turn: from here on the gas is for it, also when nothing had slowed down yet
 SAME_TURN = 35.0         # m before the turn, where counting what the car has turned begins, and that a turn can jump away without being another one

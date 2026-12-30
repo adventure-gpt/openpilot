@@ -26,10 +26,19 @@ go straight on. One second after the driver had braked it planned the turn. Of 1
   anew.
 - It holds the speed through the turn and pulls away once the path is straight again, without a leap.
 
-**What the gas used to do (mended 2026-12-30).** Each press made the rule forget where in the turn the car was. On drive 21 it braked at 23:50 in a left turn and at 23:53 behind it. Replayed
-on the full logs of drives 7, c, d and e with the pedals as they were: 43 times the old rule would have asked for the brakes, now 29. Most of the 14 were at 22 to 37 mph with a straight wheel,
-5 to 14 m behind the turn. On drive e it then took itself to be slowing for the next turn, 759 m ahead, and held the car back for 40 s. Without a press of the gas both rules ask
-for the same, except in turns that the map has some meters too far ahead: there the model's path counts earlier. Not driven yet.
+**It used to brake for turns that were over (mended 2026-12-30).** The rule looked at the map only while it had the speed. When the driver let go of a pedal, it went on with the turn from
+before that. On drive 21 it braked at 6:05 for a corner passed 1 minute 45 earlier, at 23:50 in a left turn, and at 23:53 behind it. On drive 23 it did so at 1:59 on a straight road,
+10 s after the turn. He answered with the gas each time, and each press made it forget again where in the turn the car was. Now it follows the route also while the driver has the speed.
+Replayed on the full logs with the pedals as they were:
+
+| Drives | The old rule asks for the brakes | The new one |
+|---|---|---|
+| 7, c, d, e | 43 times | 29 times |
+| 21 (19 of its 44 minutes) | 3 times, as on the road | never |
+| 23 (3 of its 4 minutes) | 6 times | 3 times, all of them in front of a real turn or in it |
+
+On drive e it had also taken itself to be slowing for the next turn, 759 m ahead, and held the car back for 40 s. Without a pedal both rules ask for the same, except in turns that the map
+has some meters too far ahead: there the model's path counts earlier. The new one has not been on the road yet.
 
 **Telling the model to turn.** Slowing down is enough for some turns, as for the one of the complaint, and not for others. The model has an input for "turn left" and "turn right" that openpilot
 uses for the turn signal below 20 mph, and that was switched off with a map. Try Tight Turns uses it, 40 m before the corner.
