@@ -19,7 +19,7 @@ import raylib_nb as rl
 from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.renderer import EARTH_CIRCUMFERENCE, MAJOR, MEDIUM, MINOR, STREET, TRACK, MapRenderer, mercator
-from openpilot.selfdrive.navigation.tile_sources import failed_tiles
+from openpilot.selfdrive.navigation.tile_sources import TileOnItsWay, failed_tiles, standing_in
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.whiskers import theme
 
@@ -28,6 +28,7 @@ STEP_SECONDS = 0.005 if COMMA_HARDWARE else math.inf  # of a redraw in one frame
 LEAST_SECONDS = 0.001  # and at least, so that the map keeps up when the rest of the screen takes long
 FRAME_SECONDS = 0.043  # own work in a frame. The next one comes 17 ms late after more than 45.3 ms: 24 % did, in recorded drives with a route
 RETRY_SECONDS = 10
+LOOK_SECONDS = 0.2  # whether a tile that is on its way has arrived
 CACHED_TILES = 48
 MAX_VIEW_TILES = 30
 EGO_FRACTION = 0.72  # how far down the view the car sits
@@ -75,15 +76,16 @@ class TileLoader:
   def __init__(self, open_archive=None):
     if open_archive is None:
       from openpilot.selfdrive.navigation.tile_sources import open_tiles
-      open_archive = open_tiles
+      open_archive = lambda: open_tiles(wait=False)  # noqa: E731 - the whole view is asked for at once, not one tile after the other
     self._open_archive = open_archive
     self._lock = threading.Condition()
     self._tiles: OrderedDict[tuple[int, int], tuple | None] = OrderedDict()
     self._wanted: list[tuple[int, int]] = []
-    self._later: dict[tuple[int, int], float] = {}  # tiles past the edge of the offline map that couldn't be fetched, and when to try again
+    self._later: dict[tuple[int, int], float] = {}  # tiles that couldn't be fetched, are on their way, or are to be replaced, and when to look again
     self._stopped = False
     self._thread: threading.Thread | None = None
     self.zoom = 15
+    self.version = 0  # counts the tiles that came, so that the map is drawn again also where the car stands
     self.source = ''
     self.error = ''
 
@@ -100,10 +102,15 @@ class TileLoader:
           if self._tiles[tile] is not None:
             loaded.append(self._tiles[tile])
       now = time.monotonic()
-      self._wanted = [tile for tile in tiles if tile not in self._tiles and self._later.get(tile, 0.0) <= now]
+      self._wanted = [tile for tile in tiles if (tile not in self._tiles or tile in self._later) and self._later.get(tile, 0.0) <= now]
       if self._wanted:
         self._lock.notify()
       return loaded
+
+  def _look_again(self, tile: tuple[int, int], seconds: float) -> None:
+    with self._lock:
+      now = time.monotonic()
+      self._later = {t: at for t, at in self._later.items() if at > now or t in self._tiles} | {tile: now + seconds}
 
   def _run(self) -> None:
     renderer = None
@@ -119,12 +126,19 @@ class TileLoader:
           archive, self.source = self._open_archive()
           renderer = MapRenderer(archive)
           self.zoom = renderer.zoom
+        key = (renderer.zoom, *tile)
+        if key in standing_in(renderer.archive) and tile in self._tiles and not renderer.archive.arrived(*key):
+          self._look_again(tile, LOOK_SECONDS)  # without reading the one that stands in once more
+          continue
         roads = renderer._load_roads(*tile)
         self.error = ''
-        if roads is None and (renderer.zoom, *tile) in failed_tiles(renderer.archive):
-          with self._lock:
-            self._later = {t: at for t, at in self._later.items() if at > time.monotonic()} | {tile: time.monotonic() + RETRY_SECONDS}
+        if roads is None and key in failed_tiles(renderer.archive):
+          self._look_again(tile, RETRY_SECONDS)
           continue
+        replaced = key in standing_in(renderer.archive)  # by Mapbox's, when it is there
+      except TileOnItsWay:
+        self._look_again(tile, LOOK_SECONDS)
+        continue
       except Exception as e:
         cloudlog.exception("map view: failed to load a tile")
         self.error = str(e)[:120]
@@ -136,8 +150,13 @@ class TileLoader:
         continue
       with self._lock:
         self._tiles[tile] = roads
+        self.version += 1
+        self._later.pop(tile, None)
+        if replaced:
+          self._later[tile] = time.monotonic() + LOOK_SECONDS
         while len(self._tiles) > CACHED_TILES:
-          self._tiles.popitem(last=False)
+          gone, _ = self._tiles.popitem(last=False)
+          self._later.pop(gone, None)
     if renderer is not None:
       renderer.archive.close()
 
@@ -186,7 +205,7 @@ class MapView:
     width, height = int(rect.width), int(rect.height)
     if width <= 0 or height <= 0:
       return
-    key = (round(longitude, 6), round(latitude, 6), round(bearing, 1), width, height)
+    key = (round(longitude, 6), round(latitude, 6), round(bearing, 1), width, height, self.loader.version)
     due = now - self._drawn_at >= 1 / REDRAW_HZ
     fresh = self._buffer is None or self._buffer.shape[:2] != (height, width)
     if fresh:

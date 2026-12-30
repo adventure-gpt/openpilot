@@ -69,19 +69,44 @@ class Beyond:
 
 
 class WithoutConnection:
-  """Mapbox's map, and the one on the device for as long as Mapbox doesn't answer: in a valley without a signal the panel isn't empty."""
+  """Mapbox's map, and the one on the device for as long as Mapbox doesn't answer: in a valley without a signal the panel isn't empty.
+
+  Where Mapbox is asked without waiting, the device's map also stands in while an answer takes long. Those tiles are in standing_in until Mapbox's
+  is there. With 3 s for each answer the view was only full after 30 s, and with 9 s the road was missing for a third of the time."""
 
   RETRY = 30.0  # seconds. Each question to a server that can't be reached takes seconds, and a view has up to 30 tiles
+  PATIENCE = 1.0  # seconds. With a good signal the answer is here before, and nothing is drawn twice
 
   def __init__(self, first: MapboxTiles, other: PMTiles, clock=time.monotonic):
     self.first, self.other, self.clock = first, other, clock
     self.min_zoom, self.max_zoom = first.min_zoom, first.max_zoom
     self.again = 0.0
+    self.asked: dict[tuple[int, int, int], float] = {}  # when, of the tiles that are on their way
+    self.standing_in: set[tuple[int, int, int]] = set()
 
   def get(self, z: int, x: int, y: int) -> bytes | None:
+    try:
+      tile = self._get(z, x, y)
+    except TileOnItsWay:
+      if self.clock() - self.asked.setdefault((z, x, y), self.clock()) < self.PATIENCE:
+        raise
+      self.standing_in.add((z, x, y))
+      held = self.first.held(z, x, y)
+      return (held or None) if held is not None else self.other.get(z, x, y)
+    self.asked.pop((z, x, y), None)
+    self.standing_in.discard((z, x, y))
+    return tile
+
+  def arrived(self, z: int, x: int, y: int) -> bool:
+    return self.first.arrived(z, x, y)
+
+  def _get(self, z: int, x: int, y: int) -> bytes | None:
     if self.clock() < self.again:
       held = self.first.held(z, x, y)
       return (held or None) if held is not None else self.other.get(z, x, y)
+    if self.again:
+      self.again = 0.0
+      self.first.forget_failures()
     try:
       return self.first.get(z, x, y)
     except TileOnItsWay:
@@ -89,6 +114,7 @@ class WithoutConnection:
     except OSError as e:
       cloudlog.warning(f"the map on the device stands in: {e}")
       self.again = self.clock() + self.RETRY
+      self.first.forget_failures()
       tile = self.other.get(z, x, y)
       if tile is None:  # not here either
         raise
@@ -104,6 +130,11 @@ class WithoutConnection:
 
 def failed_tiles(archive) -> set[tuple[int, int, int]]:
   return getattr(archive, "failed", set())
+
+
+def standing_in(archive) -> set[tuple[int, int, int]]:
+  """The tiles that are from the map on the device, and only until Mapbox's is there."""
+  return getattr(archive, "standing_in", set())
 
 
 def local_archive(params: Params) -> Path | None:

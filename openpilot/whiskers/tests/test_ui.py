@@ -122,6 +122,58 @@ class TestTileLoader(unittest.TestCase):
     assert not loader._thread.is_alive()
 
 
+  def test_a_slow_signal(self):
+    """The whole view is asked for at once, the map on the device stands in, and Mapbox's replaces it. Nothing is read again while it is on its way."""
+    from openpilot.selfdrive.navigation.tile_sources import TileOnItsWay
+    from openpilot.selfdrive.ui.whiskers import map_view
+
+    class Slow:
+      min_zoom, max_zoom = 0, 15
+
+      def __init__(self):
+        self.standing_in, self.read, self.asked, self.here, self.patient = set(), [], set(), False, True
+
+      def arrived(self, *tile):
+        return self.here
+
+      def get(self, *tile):
+        self.asked.add(tile)
+        if not self.here and self.patient:
+          raise TileOnItsWay("on its way")
+        self.read.append(tile)
+        (self.standing_in.discard if self.here else self.standing_in.add)(tile)
+        return b''
+
+      def close(self):
+        pass
+
+    archive, view = Slow(), [(x, 7) for x in range(12)]
+    loader = map_view.TileLoader(lambda: (archive, "slow"))
+    self.addCleanup(loader.close)
+
+    def until(done):
+      deadline = time.monotonic() + 5
+      while not done():
+        assert time.monotonic() < deadline
+        loaded = loader.get(view)
+        time.sleep(0.005)
+      return loaded
+
+    with mock.patch.object(map_view, "LOOK_SECONDS", 0.02):
+      until(lambda: len(archive.asked) == 12)
+      assert not loader._tiles and not loader.error
+      archive.patient = False
+      until(lambda: len(loader._tiles) == 12)
+      version, began = loader.version, time.monotonic()
+      until(lambda: time.monotonic() - began > 0.2)
+      assert len(archive.read) == 12 and loader.version == version == 12
+      archive.here = True
+      until(lambda: loader.version == 24)
+      began = time.monotonic()
+      assert len(until(lambda: time.monotonic() - began > 0.1)) == 12
+      assert len(archive.read) == 24 and not loader._later, "and then it is done"
+
+
 class TestMapInPieces(unittest.TestCase):
   """On the 3X a redraw of the map is spread over several frames of the screen."""
   PLACE = (-71.0655, 42.3550, 30.0, 12.0)
@@ -142,7 +194,7 @@ class TestMapInPieces(unittest.TestCase):
     starts = mercator(np.array([[longitude - 0.002, latitude], [longitude, latitude - 0.002], [longitude + 0.001, latitude - 0.002]]))
     ends = mercator(np.array([[longitude + 0.002, latitude], [longitude, latitude + 0.002], [longitude + 0.001, latitude + 0.002]]))
     tile = (starts, ends, np.array([MAJOR, STREET, STREET]), np.zeros(3, dtype=int))
-    view = MapView(SimpleNamespace(zoom=15, get=lambda tiles: [tile]))
+    view = MapView(SimpleNamespace(zoom=15, version=1, get=lambda tiles: [tile]))
     view.set_route(np.array([[longitude, latitude - 0.001], [longitude, latitude + 0.0005]]))
     view._buffer, view._next = np.zeros((400, 500, 4), dtype=np.uint8), np.zeros((400, 500, 4), dtype=np.uint8)
     return view
