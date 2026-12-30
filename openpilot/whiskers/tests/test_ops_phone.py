@@ -272,7 +272,7 @@ class TestPhone(PageCase):
     self.until("document.querySelector('#offline').textContent.startsWith('Your PC is very busy right now. What you see is from')", 20)
     self.assertFalse(self.page.evaluate("document.querySelector('#offline').hidden"))
     self.assertFalse(self.page.evaluate("document.body.classList.contains('offline')"))
-    self.assertEqual(len({n for part in self.parts().values() for n in part}), 6)
+    self.assertEqual(len({n for part in self.parts().values() for n in part}), 7)
     self.shot("pc-busy")
     self.page.goto(self.url)
     self.page.wait_for_selector(".row")  # opens at once, with the last list

@@ -49,8 +49,7 @@ LIMIT = re.compile(r"\W*(?:API Error: *)?(?:rate.?limited\b|You've hit your\b|Yo
 # choice about their own things. A question the assistant can answer, or a
 # message to relay to another session, is not the person's to solve.
 HUMAN_NEEDS = re.compile(
-  r"(?<![-\w])(?:you|your|yours|yourself|which|game|laptop|photo|photos|drive|driving|"
-  r"VIN|SSH|plug|buy|say yes|turn on|parked|physical|in person)(?![-\w])",
+  r"(?<![-\w])(?:yours?|yourself|you|which|game|laptop|photos?|drive|driving|VIN|SSH|plug|buy|say yes|turn on|parked|physical|in person)(?![-\w])",
   re.I,
 )
 RESETS = re.compile(r"resets (?:([A-Z][a-z]{2}) (\d{1,2}),? (?:at )?)?(\d{1,2})(?::(\d\d))? ?([ap])m(?: \(([\w/+-]+)\))?")
