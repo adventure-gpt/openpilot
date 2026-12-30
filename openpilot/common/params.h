@@ -2,6 +2,7 @@
 
 #include <future>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -87,4 +88,6 @@ private:
   // for nonblocking write
   std::future<void> future;
   SafeQueue<std::pair<std::string, std::string>> queue;
+  std::mutex writer_lock;  // WhiskersPilot: for writing
+  bool writing = false;  // the thread is there, and looks into the queue once more before it ends
 };
