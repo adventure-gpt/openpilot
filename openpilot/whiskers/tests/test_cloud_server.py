@@ -335,7 +335,7 @@ class ServerTest(unittest.TestCase):
     self.assertEqual(len(set(wanted)), 4, "a maskable icon needs more room around it than the other one: Android cuts it down to a circle")
     for icon in manifest["icons"]:
       self.assertEqual(icon["sizes"], "{}x{}".format(*self.picture(icon["src"])))
-    wanted += re.findall(r'(?:href|src)="(/[^"#]+)"', (server.WEB / "share.html").read_text(encoding="utf-8"))
+    wanted += re.findall(r'(?:href|src)="(/[^"#]+)"', (server.WEB / "share.html").read_text(encoding="utf-8").replace("/fresh/__VERSION__/", "/"))
     for page in ("index.html", "login.html"):
       text = (server.WEB / page).read_text(encoding="utf-8")
       self.assertEqual(self.picture(re.findall(r'rel="apple-touch-icon" sizes="180x180" href="(.*?)"', text)[0]), (180, 180))

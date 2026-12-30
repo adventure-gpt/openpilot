@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
+import threading
 import time
+from concurrent.futures import Future, wait
 from dataclasses import replace
+from functools import partial
 
 import numpy as np
 
@@ -11,11 +14,14 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source, traveled_since_fix
 from openpilot.selfdrive.navigation.lane_guides import RouteLanes
 from openpilot.selfdrive.navigation.live_traffic import CLEAR_OF_TURN, MIN_LEFT, LiveTraffic, Traffic, typical_of
+from openpilot.selfdrive.navigation.offline_router import OfflineValhalla
 from openpilot.selfdrive.navigation.providers import (MapboxDirections, RouteRequest, RoutingError, make_providers, mapbox_token,
                                                       param_str)
 from openpilot.selfdrive.navigation.route import along_path, cumulative_distance, local_meters
 from openpilot.selfdrive.navigation.tight_turns import CarShape, RouteTurns, angle_limit
 from openpilot.selfdrive.navigation import bypass, usual_routes
+from openpilot.selfdrive.navigation.cancel_button import CancelButton
+from openpilot.selfdrive.navigation.destinations import clear_destination
 from openpilot.whiskers import features
 
 REROUTE_DISTANCE = 25
@@ -23,6 +29,10 @@ MANEUVER_TRANSITION_THRESHOLD = 10
 REROUTE_COUNTER_MIN = 3
 ROUTE_RESEND_PERIOD = 10  # updates (seconds); a restarted mapsd gets the route within this
 RECOMPUTE_HOLD = 10  # updates (seconds) between route requests
+# WhiskersPilot: seconds for a route from the internet when the 3X can find one by itself. On a connection that is there but dead, Mapbox takes 8 to 16 s to
+# fail, and nothing is said to the driver meanwhile. In recorded drives a route took 3.1 s at most. The first one may take longer: the car often stands
+ANSWER_WITHIN = 5.0
+FIRST_ANSWER_WITHIN = 12.0
 POSITION_SAVE_PERIOD = 30  # updates (seconds) between writes of the last position, used to bias searches while parked
 
 
@@ -60,6 +70,18 @@ def set_lanes(instruction, banner):
     active_direction = LANE_DIRECTIONS.get(component.get('active_direction') or '')
     if active_direction is not None:
       lane.activeDirection = active_direction
+
+
+def in_background(question) -> Future:
+  answer: Future = Future()
+
+  def work():
+    try:
+      answer.set_result(question())
+    except Exception as e:
+      answer.set_exception(e)
+  threading.Thread(target=work, name="route", daemon=True).start()
+  return answer
 
 
 class RouteEngine:
@@ -167,23 +189,19 @@ class RouteEngine:
     first = self.routed_for != (destination, str(self.via))
     chosen = usual_routes.chosen_via(self.via) if first else ()
     providers = make_providers(param_str(self.params, "NavRoutingProvider"), self.mapbox_token, param_str(self.params, "NavValhallaUrl"))
+    questions = [(p, partial(self.ask, p, request, chosen, first)) for p in providers]
+    own = next((i for i, p in enumerate(providers) if p.name == OfflineValhalla.name), 0)
+    patience = FIRST_ANSWER_WITHIN if first else ANSWER_WITHIN
     errors = []
-    for provider in providers:
+    for i, (provider, question) in enumerate(questions):
       try:
-        asked = replace(request, via=chosen)
-        try:
-          steps = provider.route(asked)
-        except RoutingError:
-          if not chosen:
-            raise
-          asked = request
-          steps = provider.route(asked)
-        drivers_way, usual = bool(asked.via) or (first and self.via is not None), steps
-        if first and self.via is None and features.on(self.params, "WhiskersUsualRoutes"):  # an empty list: the router's own was chosen
-          usual = usual_routes.prefer(provider, request, steps)
-          drivers_way = usual is not steps
-        # a usual way has points of its own that only usual_routes knows
-        steps = self.improve_route(provider, asked, steps) if usual is steps else usual
+        if i < own:
+          answer = in_background(question)
+          if not wait([answer], patience).done:
+            questions.insert(own + 1, (provider, answer.result))  # still wanted if the 3X has no route: its map ends somewhere
+            raise RoutingError(f"{provider.name} takes long")
+          question = answer.result
+        steps, drivers_way = question()
       except RoutingError as e:
         cloudlog.event("route request failed", provider=provider.name, error=str(e))
         errors.append(str(e))
@@ -200,6 +218,23 @@ class RouteEngine:
     cloudlog.warning("failed to get route")
     self.clear_route()
     self.set_status("error", errors or ["no routing provider available"])
+
+  def ask(self, provider, request: RouteRequest, chosen, first: bool) -> tuple[list[dict], bool]:
+    """(the route, whether it is a way that the driver chose or usually takes). May run on a thread: it changes nothing here."""
+    asked = replace(request, via=chosen)
+    try:
+      steps = provider.route(asked)
+    except RoutingError:
+      if not chosen:
+        raise
+      asked = request
+      steps = provider.route(asked)
+    drivers_way, usual = bool(asked.via) or (first and self.via is not None), steps
+    if first and self.via is None and features.on(self.params, "WhiskersUsualRoutes"):  # an empty list: the router's own was chosen
+      usual = usual_routes.prefer(provider, request, steps)
+      drivers_way = usual is not steps
+    # a usual way has points of its own that only usual_routes knows
+    return self.improve_route(provider, asked, steps) if usual is steps else usual, drivers_way
 
   def improve_route(self, provider, request: RouteRequest, steps: list[dict]) -> list[dict]:
     return bypass.improve(provider, request, steps) if features.on(self.params, "WhiskersBypassLanes") else steps
@@ -372,13 +407,26 @@ class RouteEngine:
     return self.reroute_counter > REROUTE_COUNTER_MIN
 
 
+def cancel_with_button(params, button: CancelButton, messages) -> None:
+  """WhiskersPilot: ends the route when the driver held the cancel button. Nothing that goes wrong with it may reach the route."""
+  try:
+    if button.held((m.logMonoTime * 1e-9, m.carState) for m in messages) and features.on(params, "WhiskersCancelButtonRoute"):
+      if params.get("NavDestination") is not None:
+        cloudlog.warning("navd: the driver ended the route with the cancel button")
+        clear_destination(params)
+  except Exception:
+    cloudlog.exception("navd: the cancel button")
+
+
 def main():
   pm = messaging.PubMaster(['navInstruction', 'navRoute', 'whiskersNavState'])
   sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal'])
 
   rk = Ratekeeper(1.0)
   route_engine = RouteEngine(sm, pm)
+  car_state, button = messaging.sub_sock('carState'), CancelButton()
   while True:
+    cancel_with_button(route_engine.params, button, messaging.drain_sock(car_state))
     route_engine.update()
     rk.keep_time()
 

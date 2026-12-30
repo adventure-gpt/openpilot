@@ -18,7 +18,7 @@ from pathlib import Path
 
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import custom, log
-from opendbc.car.hyundai.values import HyundaiFlags
+from opendbc.car.hyundai.values import HyundaiFlags, has_camera_objects
 from opendbc.car.structs import car
 from openpilot.common.hardware import HARDWARE, PC
 from openpilot.common.hardware.hw import Paths
@@ -299,7 +299,8 @@ class Researcher:
     self.extras.step(now, lambda kind: self.mark(kind, now))
     if sm.seen.get("radarState") and sm.updated.get("radarState"):
       self.extras.radar(sm["radarState"])
-    if sm.seen.get("radarTracks") and (points := len(sm["radarTracks"].points)) > self.record.radar_points:
+    from_radar = self.CP is not None and not has_camera_objects(self.CP)
+    if from_radar and sm.seen.get("radarTracks") and (points := len(sm["radarTracks"].points)) > self.record.radar_points:
       self.record.radar_points, self.record.changed = points, True
     if self.frame % RATE == 1:
       if self.CP is None:

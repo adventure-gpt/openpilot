@@ -14,6 +14,7 @@ Each part has its own setting. With all of them off the planner doesn't use this
 from __future__ import annotations
 
 import math
+from collections import deque
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -22,7 +23,9 @@ from openpilot.common.constants import ACCELERATION_DUE_TO_GRAVITY
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.constants import ModelConstants
-from openpilot.whiskers import features
+from openpilot.whiskers import driving_mode, features
+from openpilot.whiskers.lead_braking import NOTHING, Seen, SourcesBraking
+from openpilot.whiskers.seen_lights import SeenLights
 
 T = np.array(ModelConstants.T_IDXS)
 HARDEST = 2.5            # m/s^2 of braking. More is the planner's and Stronger Emergency Braking's business
@@ -73,8 +76,40 @@ STOP_FRAMES = 6
 STOP_ENTRY = 13.0        # m/s
 MAP_NEAR = 25.0          # m between the model's stop and the map's
 STOP_PLANNED_BARE = 1.0  # m/s, where the map knows the road and has nothing to stop for: a tight bend or a turn looks much like a stop
-LIGHT_PLANNED = 3.0      # m/s, the same at a light, where turning on green is slow too
+LIGHT_PLANNED = 3.0      # m/s, the same at a light, where turning on green is slow too. Not at a yield, where rolling on at 7 mph is what it's for
 BACKED_WITHIN = 70.0     # m, instead of STOP_WITHIN, and at any speed, for a stop where the map has a line
+# a stop sign that the map lacks: the model comes down to 3 to 5 mph at it and drives on, and STOP_PLANNED_BARE let it (twice on 2026-12-29). What tells it
+# from a turn or a bend is that its plan goes straight on past that place. On 107 recorded minutes only a van in the way looked the same for this long
+STRAIGHT = math.radians(10.0)  # that the plan turns...
+STRAIGHT_PAST = 6.0      # m, ...up to this far behind its slowest place
+STRAIGHT_FRAMES = 16     # in a row...
+STRAIGHT_ON = 0.5        # m/s faster again after the slowest place, still within the plan. On the way to a red light the plan ends before the car stands
+STRAIGHT_SOON = 15.0     # m, ...and only STOP_FRAMES closer than this: the car has nearly stopped there anyway, and waiting made it hard
+# a stronger sign of a line, and earlier: the plan's slowest place stays where it is on the road while the car comes up to it, and the plan is straight there.
+# In two hours of recordings that was at 12 stop signs, 2 of them on no map, and one other place. In a corner the plan bends right there, and in traffic the
+# place moves along with the car ahead. It holds behind a car too, once that one is past it, and where the road bends on the way (0000000e, 16:13)
+FIXED_PLANNED = 2.9      # m/s
+FIXED_WITHIN = 60.0      # m
+FIXED_ENTRY = 14.0       # m/s
+FIXED_FRAMES = 12        # at least,
+FIXED_DRIVEN = 10.0, 25.0  # m that the car came closer meanwhile, at least and at most
+FIXED_SPREAD = 1.8       # m, standard deviation...
+FIXED_DRIFT = 4.0        # ...and from the first to the last of them
+FIXED_AWAY = 1.0         # m/s that it moves away: that is traffic
+FIXED_BEND = math.radians(10.0)  # that the plan turns within...
+FIXED_AROUND = 6.0       # m before and after it
+# m that the map's sign lies beyond such a place: then the map is off, and the place counts. With a sign 8 m too far (0e 16:13) the car stood 6 m past the line
+FIXED_MAP_OFF = 4.0, 15.0
+FIXED_MISSES = 4         # frames without
+BENT_FRAMES = 6          # in a row that the plan bends after all: it was no sign...
+BENT_AT_LEAST = 8.0      # m, ...unless the car is this close. Many turn right after the line
+STRAIGHT_TURN = 30.0     # m, no maneuver of the route nearer than this to that place
+# where the map draws a bend this tight and has nothing to stop for, slowing down is for the bend, however straight the plan looks for a while: a junction where
+# the road bends (00000007, 27:03) became a stop, and a corner (0000000e, 2:20) at walking pace. At the two signs that no map has there was none, or one of 72 m
+BARE_BEND = 40.0         # m of radius
+BARE_BEND_SOON = 15.0    # m, it begins at most this far behind the place
+BARE_BEND_EASY = 0.5     # m/s^2 on the way to it
+BARE_BEND_PLANNED = 0.5  # m/s, instead of STOP_PLANNED_BARE there when the car is slower than GIVE_UP_SPEED: rolling through a corner isn't stopping
 GIVE_UP_SPEED = 3.0      # m/s, faster than this a stop is called off when the model wants to go...
 GIVE_UP_FRAMES = 10      # ...for this long, as when a light turns green
 GO_PLANNED = 5.0         # m/s, the slowest point of a plan that goes
@@ -82,19 +117,72 @@ LAST_METERS = 0.8        # m/s^2, at least, once the car should stand, or crawls
 LAST_DISTANCE = 3.0      # ...this close to where it should
 STANDING = 0.3           # m/s, as openpilot's own should_stop: held only from here on, or the brakes would clamp
 STOOD = 0.5              # s of standing without anybody ahead that is a stop as well
+TAP = 1.0                # s, a shorter press of the gas pedal while moving only moves the car up: the stop stays (0000000e, 17:11)...
+TAP_SPEED = 3.0          # m/s, ...slower than this
+TAP_NEAR = 10.0          # m, ...and this close to the line. Or at any speed for a sign that is on the map. Any other stop may be a mistake: a press ends it
 AFTER_GAS = 12.0         # m that the driver's gas pedal is good for: the same line doesn't stop the car again
-MAP_STALE = 3.0          # s
+MAP_STALE = 3.0          # s, and...
+MAP_SIGN_STALE = 8.0     # ...this long for a sign that the car brakes for already. With 3 s it drove over the line at 15 mph when the map was gone for 4
+SIGN_SAME = 3.0          # m
 
 # stops that the map knows, whether the model sees them or not
-SIGN_START = 1.0         # m/s^2, begin when stopping evenly takes this much...
-SIGN_KEEP = 0.4
+SIGN_KEEP = 0.4          # m/s^2, go on until it takes less than this. When it begins: SIGN_SOON
 SIGN_LATEST = 3.2        # ...and not at all when it is told so late that it takes this much. Then it is the model's, or a mistake
 SIGN_SHORT = 2.0         # m before the map's line
-SIGN_LAG = 0.3           # s that the car's brakes are behind. The model sees the line come closer than planned, the map's distance alone doesn't show it
+SIGN_LAG = 0.2           # s that the car's brakes are behind. The model sees the line come closer than planned, the map's distance alone doesn't show it
+# a red light may turn green, so slowing down early pays off there. At a stop sign it only creeps: from 20 mph and 58 m away, even braking took 13 s, 6 of
+# them below 10 mph, where the driver takes 2. So while there is room to spare it brakes more lightly, and evenly from World.firm on
+SIGN_LATER = 1.0         # by this much less than evenly, for each m/s^2 that is missing to it
+# that alone never catches up before the end, and was hardest at 7 mph. So once it takes about World.firm, it brakes with a little more than that takes, and
+# eases off from there: hardest at first, as the driver does
+FIRMLY_FROM = 0.4        # m/s^2 before World.firm
+FIRMLY = 1.05            # times what it takes
+# above 1.2 m/s^2 the Sonata's brakes give up to 0.5 less than asked. Left alone that is made up for in the last meters: 2.5 m/s^2 at 5 mph. So what was
+# missing is asked for on top while the car is still fast
+SHORT_LAG = 8            # frames that the brakes take
+SHORT_TIME = 0.5         # s
+SHORT_MOST = 0.5         # m/s^2
+SHORT_ASKED = 1.2        # m/s^2, from here on
+SHORT_SPEEDS = ((3.0, 5.0), (0.0, 1.0))  # m/s, and the share of it
+FIRMLY_UNTIL = 0.25      # of World.firm: the line turned out to be farther away
+# and not evenly to the end: the driver brakes hardest at 14 to 23 mph and has 0.9 m/s^2 left in the last second. This share of it, by speed
+SIGN_EASE = ((0.0, 2.5), (0.7, 1.0))
+# on snow the car may brake with less than it is asked for. Then the next stops of the drive begin earlier. The first one can't know: with 1.5 m/s^2 of grip
+# it holds the line up to World.firm = 1.35, and with 1.3 up to 1.2. So with the wipers on near freezing, and for a while after, it is as on Gentle. Not in
+# the rest of the year: 1.35 on every dry day gave the creeping back (5.4 s below 10 mph instead of 4.8), and rain leaves far more grip than a stop takes
+SLIPPERY_FOR = 1800.0    # s that the wipers have been off
+SLIPPERY_COLD = 3.0      # degrees C
+GRIP_MISSING = 0.6       # m/s^2 less in the last 0.3 s than was asked for all of the 0.7 s before. On a dry road the brakes were up to 0.52 short...
+GRIP_AT_MOST = 1.6       # m/s^2, ...and still gave this much there: 1.66 of 2.19, 1.74 of 2.24. More than this is enough for our stops
+GRIP_FRAMES = 20, 6
+GRIP_ASKED = 1.2         # m/s^2, less than that says nothing about the road
+GRIP_LEAST = 1.1
+GRIP_ABOVE = 3.0         # m/s
+GRIP_SHARE = 0.7         # of what it had then
+SIGN_SOON = 0.45         # m/s^2 before World.firm, begin for a sign on the map
+# the model itself brakes for a sign from 60 m on: at 12 mph with 25 m left the driver took the gas pedal, three times on 2026-12-29. Once the place where
+# the car has to stand is settled, it gets no more than what it takes to stand there
+WAIT_NEED = 1.1          # times what stopping there takes: a plan that has to brake harder than this sees something nearer
+WAIT_MODEL = (-1.7, -1.2)  # m/s^2, over this the model gets its way, as it may know better
+# what stopping there takes, in World.firm, and the share of the model's braking that stays: letting go of it in the middle is felt
+WAIT_GIVES = ((0.35, 0.6), (0.0, 0.8))
+WAIT_JERK = 1.0          # m/s^3, to let go of what it was braking with
+SIGN_BEFORE = 1.5        # m that it plans to stand before the model's place at such a sign, because the brakes answer late...
+SIGN_BEFORE_SHARE = 0.25  # ...and no more than this share of what is left, so that the last meters don't get harder
+SIGN_STEADY = 0.1        # of each new place that the model sees: from picture to picture it jumps by 1 to 2 m, and close to the line each jump was a jolt
+# where a plan that only rolls is slowest lies 3 m past the line from 20 to 30 m away, on it from 13 to 18, and 1 to 3 m before it at the end (0e). So take that
+# off in the distance, follow it quickly when it comes nearer, and hold the place at the end
+SIGN_PAST = ((10.0, 25.0), (0.0, 1.5))  # m to a line that no map knows, m that it is nearer
+SIGN_FOLLOW = 0.3        # as SIGN_STEADY, for a place that comes nearer
+SIGN_CLOSE = 10.0        # m. From here on it comes nearer by no more than...
+SIGN_NEARER = 0.05       # ...this from picture to picture: 2.6 m within 13 m of road (0e 2:57) meant ever more braking, and standing short of the line
+SIGN_END = ((0.5, 2.5), (LAST_METERS, 1.5))  # m/s, m/s^2: no more than this for the last 2 m, where the model's place is only noise. The model may ask for more
 END_SPEED = 5.0          # m/s where the road ends and the car has to turn, stop sign or not
 LIFT = 0.4               # m/s^2 before a crossing where there should be a stop sign, by the look of the roads, but the map has none
 LIFT_START = 1.2         # m/s^2, begin when stopping there would take this much
 DISMISSED = 15.0         # m past a sign that the driver's gas pedal is good for
+GO_GENTLY = 0.8          # m/s^2 after the gas pedal at a stop sign, for AFTER_GAS. He pressed it to move up and look, and it shot off with 1.65
+GO_GENTLY_BELOW = 4.0    # m/s
 DISMISS_NEAR = 30.0      # m, it is that sign that the driver means
 
 # the car ahead
@@ -104,9 +192,27 @@ LEAD_START = 0.5         # m/s^2
 LEAD_KEEP = 0.2
 LEAD_HARDEST = 2.0
 LEAD_EASY = 0.7          # m/s^2, no more than this for the sake of the extra room...
+LEAD_SETTLE = 0.35       # 1/s, and no more than this times how much slower that car is: at almost its speed it braked with 0.7, and pulled again after
 LEAD_CLOSE = 0.5         # ...and more only to stay out of this many s less than openpilot keeps
+# behind a car that stops, the braking began weak and ended hardest: 2.6 m/s^2 at 6 to 10 mph where 1.2 to 1.4 all the way would have done. So it counts on
+# that car to go on braking, on its own brakes to answer late, and keeps something to spare that shrinks with the speed: firm first, gentle at the end
+LEAD_BRAKES = 0.5        # m/s^2 of the car ahead, from here on it is taken to be stopping...
+LEAD_STANDS = 1.5        # m/s, ...and slower than this to have stopped
+LEAD_LAG = 0.6           # s
+LEAD_STOP_GAP = 3.5      # m, what is left of that at the end comes on top
+LEAD_COUNTED = 2.0       # m/s^2: more than this it doesn't count on, as hard braking is often just a tap
+LEAD_STOP_HARDEST = 2.4  # m/s^2, more is for the planner
+LEAD_END = ((0.5, 2.5), (0.5, 1.5))  # m/s, m/s^2: no more than this at the end, for the sake of that
+# with the gap already short it still pulled at 0.3 to 0.5 m/s^2, and had to brake for it 3 s later
+CROWD_ROOM = 0.2         # s more than openpilot keeps: closer than that it pulls no more...
+CROWD_CATCH = 0.8        # 1/s, ...than for how much faster that car is
+CROWD_JERK = 1.0         # m/s^3
+CROWD_ABOVE = 4.0        # m/s. Slower than that it is pulling off, where every car is close
 LEAD_HISTORY = 25        # frames of distance, from which the closing speed is checked
 LEAD_NEAR_STOP = 10.0    # m, a car this close to where the car would stop is why it stops
+LEAD_OVER_LINE = 2.0     # m past our place at a sign, or, if it drives faster than this...
+LEAD_LEAVES = 2.5        # m/s
+LEAD_LEAVING = -2.0      # ...this
 LEAD_LOST = 3.0          # s that a standing car ahead still counts after the camera lost it. Behind one it did so for up to 1.4 s at a time
 
 # a model that brakes lightly for something far away that nothing else knows of. Of nine brakings for nothing on the first drives four were this: it saw a
@@ -121,11 +227,11 @@ CALM_SPEED = 8.0         # m/s, below it the model is never questioned
 COAST = 0.15             # m/s^2 for each m/s too fast, up to the planner's 0.5
 
 # not dawdling
-FLOOR_PUSH = 0.4         # m/s^2 at most
+FLOOR_PUSH = ((2.5, 4.5), (0.4, 0.7))  # m/s, m/s^2: at most this, by how much is missing. After a stop sign with 35 mph set, 0.4 took 16 s from 24 to 30 mph
 FLOOR_GAIN = 0.25        # 1/s
 FLOOR_ENOUGH = 0.7       # m/s under it is close enough
 FLOOR_JERK = 0.4         # m/s^3 on, and twice that off. With a reason to be slow it is off at once
-FLOOR_SPEED = 8.0        # m/s
+FLOOR_SPEED = 8.0        # m/s. From 5.5 on was tried on 50 recorded minutes: no faster, and it pushed just before braking for turns
 FLOOR_CLEAR = 1.5        # s without any reason
 FLOOR_MODEL = -0.6       # m/s^2, a model that brakes more than this has a reason
 FLOOR_FADE = (-0.5, -0.2)  # m/s^2, over about a second: less push the more the model objects, and none at the first. A plain limit would surge
@@ -143,6 +249,15 @@ LINE_BEFORE = 10.0       # m
 OVER_LIMIT = 4.5         # m/s over the map's speed limit, where the push ends whatever is set
 
 
+EASE_SPEEDS = np.linspace(0.0, 45.0, 451)
+EASE_AWAY = np.concatenate(([0.0], np.cumsum(np.diff(EASE_SPEEDS ** 2) / 2 / np.interp((EASE_SPEEDS[1:] + EASE_SPEEDS[:-1]) / 2, *SIGN_EASE))))
+
+
+def eased(v: float) -> tuple[float, float]:
+  """For a stop that lets go toward the end: (m that it takes from this speed with 1 m/s^2 at its hardest, the share of its hardest braking now)"""
+  return float(np.interp(v, EASE_SPEEDS, EASE_AWAY)), float(np.interp(v, *SIGN_EASE))
+
+
 @dataclass(frozen=True)
 class Line:
   """Something on the map that may stop us"""
@@ -150,6 +265,8 @@ class Line:
   kind: str = "stopSign"            # or signal, yield, railroad
   sure: bool = True                 # a stop sign, and it is for us
   ends: bool = False                # not sure, but the road ends there and the car has to turn
+  learned: bool = False             # on no map: the car has stopped there before. If it isn't sure, that was once, and it only slows down
+  green: bool = False               # one of those, called off: the camera sees a green light there
 
 
 @dataclass(frozen=True)
@@ -171,6 +288,8 @@ class World:
   yaw_rates: np.ndarray
   roll: float = 0.0
   leads: tuple = ()                 # (distance, speed) of the cars that radard is sure of
+  lead_accels: tuple = ()           # m/s^2 of the same cars
+  a: float = 0.0                    # our own
   hint: float = 0.0                 # the camera's certainty of a car ahead, before radard believes it
   follow: float = 1.45              # s that openpilot keeps to the car ahead
   busy: bool = False                # the driver signals, steers or uses the gas, a lane change is under way, or the planner already eases off
@@ -179,6 +298,8 @@ class World:
   bends: tuple = ()                 # Bend, from the map
   reach: float = 0.0                # m of road ahead that the map answers for: no bend there means straight. 0 without a map
   limit: float = 0.0                # m/s, the map's speed limit, 0 where it doesn't say
+  firm: float = 1.5                 # m/s^2 that a stop may take, and...
+  spare: float = 1.0                # s that are kept behind a car that is stopping: driving_mode.py
 
 
 @dataclass
@@ -225,17 +346,31 @@ class Approach:
     self.on, self.dt = settings, dt
     self.past_line = 0.0  # m that are left of the driver's gas pedal
     self.dismissed = 0.0  # m ahead of the car up to which the map's stops don't count: the driver went on with the gas pedal
+    self.go_gently = 0.0  # m that are left of setting off gently
+    self.gas_for = 0.0    # s that the driver has pressed the gas pedal
+    self.grip = math.inf  # m/s^2, the most that the car had when it fell short, for the rest of the drive
+    self.odometer = 0.0
     self.moved = False    # driven by WhiskersPilot since it was engaged: only then a stop is one it made
     self._clear()
 
   def _clear(self) -> None:
     self.demands = {"even": Demand(EVEN_START, EVEN_KEEP), "curve": Demand(CURVE_START, EVEN_KEEP), "lead": Demand(LEAD_START, LEAD_KEEP),
-                    "sign": Demand(SIGN_START, SIGN_KEEP), "junction": Demand(LIFT, LIFT)}
+                    "sign": Demand(World.firm - SIGN_SOON, SIGN_KEEP), "junction": Demand(LIFT, LIFT)}
     self.asked = dict.fromkeys((*self.demands, "stop"), 0.0)
     self.stop_at: float | None = None  # m left to where the car has to stand. None: no stop is being made
-    self.by_sign = False               # and that is at a stop sign on the map, which nothing but the driver calls off
+    self.by_sign = False               # and that is at a stop sign on the map, which only the driver calls off, or a green light at a learned one
     self.sign: Line | None = None      # the one on the map that the car slows down for
-    self.stop_seen = self.go_seen = 0
+    self.unmapped = False              # at a place where the map knows the road and has nothing
+    self.history: deque[tuple[float, float]] = deque(maxlen=GRIP_FRAMES[0])  # m/s^2 of braking that was asked for, and that the car had
+    self.asks: deque[float] = deque(maxlen=SHORT_LAG)  # m/s^2 that the last frames asked for
+    self.short = 0.0                   # m/s^2 that the brakes gave less
+    self.last = 0.0                    # what was asked for in the frame before
+    self.waits: float | None = None    # m/s^2, the least that the model may ask for on the way there
+    self.marks: deque[tuple[float, float]] = deque()  # (m driven, m from the start to the plan's slowest place), while that looks like a line
+    self.missed = 0
+    self.fixed = False                 # the stop was settled by that
+    self.firmly = False                # it has begun to brake with World.firm for the line
+    self.stop_seen = self.roll_seen = self.go_seen = self.bent = 0  # frames in a row. roll_seen: those of stop_seen that only slow down there
     self.holding = False
     self.stood = self.clear_for = 0.0
     self.doubted = self.questioned = 0.0  # s that a slowdown, or a braking of the model, without a reason on the map has lasted
@@ -245,19 +380,48 @@ class Approach:
     self.reason = "nothing"
     self.curve_speed = 0.0
     self.lead_history: list[tuple[float, float]] = []
+    self.lead_brakes: list[float] = []
+    self.pull: float | None = None     # m/s^2, what it may pull with behind a car that is too close
 
   def reset(self, v_ego: float = 0.0, gas: bool = False, lines: tuple = ()) -> None:
     """The driver has the speed. Called with every frame of it."""
+    self.history.clear()
     self._drive_on(v_ego)
+    self.gas_for = self.gas_for + self.dt if gas else 0.0
+    if gas and self.gas_for < TAP and v_ego > STANDING and not self.holding and self._only_a_tap(v_ego, lines):
+      sign, slowing = self.sign, self.demands["sign"].active
+      stop = self.stop_at, self.by_sign, self.unmapped, self.fixed
+      self._clear()
+      self.stop_at, self.by_sign, self.unmapped, self.fixed = stop
+      self.sign, self.demands["sign"].active = sign, slowing
+      self.moved = True
+      return
     if gas:
       self.past_line = AFTER_GAS
-      meant = [line.distance for line in (*lines, *([self.sign] if self.sign is not None else [])) if line.distance < DISMISS_NEAR or line is self.sign]
+      # self.sign is the next one on the map at any distance: it is meant only while the car slows down for it. Without that, the gas pedal 765 m before a
+      # stop sign waved it through (2026-12-29), and the car rolled over the line
+      slowing = [self.sign.distance] if self.sign is not None and self.demands["sign"].active else []
+      meant = slowing + [line.distance for line in lines if line.distance < DISMISS_NEAR]
       self.dismissed = max([self.dismissed, *(distance + DISMISSED for distance in meant)])
+      if self.by_sign or any(line.sure and line.kind == "stopSign" and -2.0 < line.distance < AFTER_GAS for line in lines):
+        self.go_gently = AFTER_GAS
     self.moved = False
     self._clear()
+    self.clear_for = FLOOR_CLEAR if gas else 0.0  # who presses the gas has seen that the road is clear, and wants to go faster
+
+  def _only_a_tap(self, v_ego: float, lines: tuple) -> bool:
+    """Whether a short press of the gas pedal leaves the stop as it is"""
+    at = self.stop_at if self.stop_at is not None else self.sign.distance if self.sign is not None and self.demands["sign"].active else None
+    if at is None or at <= 0.0:
+      return False
+    # at a learned place the pedal is how the driver corrects the car
+    known = any(line.kind == "stopSign" and line.sure and not line.learned and abs(line.distance - at) < MAP_NEAR for line in lines)
+    return known or (v_ego < TAP_SPEED and at < TAP_NEAR)
 
   def _drive_on(self, v: float) -> None:
     driven = max(v, 0.0) * self.dt
+    self.odometer += driven
+    self.go_gently = max(self.go_gently - driven, 0.0)
     self.past_line, self.dismissed = max(self.past_line - driven, 0.0), max(self.dismissed - driven, 0.0)
     if self.stop_at is not None:
       self.stop_at = max(self.stop_at - driven, 0.0)
@@ -266,18 +430,100 @@ class Approach:
     """What the map has on the way that the driver hasn't waved through"""
     return [line for line in w.lines if line.distance > max(self.dismissed, -2.0)]
 
+  def _at_sign(self, w: World, where: float) -> bool:
+    """Whether the car stops there for a stop sign or the end of the road, by the map, and not for a light"""
+    near = {line.kind for line in self._ahead(w) if abs(line.distance - where) < MAP_NEAR}
+    return "stopSign" in near and "signal" not in near
+
+  def _firm(self, w: World) -> float:
+    return min(w.firm, GRIP_SHARE * self.grip)
+
+  def _feel(self, w: World) -> None:
+    """Whether the car brakes with what it is asked for"""
+    self.history.append((self.last, -w.a))
+    self.asks.append(self.last)
+    asked = self.asks[0]
+    missing = float(np.clip(asked + w.a, 0.0, SHORT_MOST)) if len(self.asks) == SHORT_LAG and min(self.asks) > SHORT_ASKED else 0.0
+    self.short += (missing - self.short) * self.dt / SHORT_TIME
+    if w.v < GRIP_ABOVE:
+      self.history.clear()
+    if len(self.history) == self.history.maxlen:
+      asked = min(asked for asked, _ in list(self.history)[:-GRIP_FRAMES[1]])
+      has = max(has for _, has in list(self.history)[-GRIP_FRAMES[1]:])
+      if asked > GRIP_ASKED and has < GRIP_AT_MOST and asked - has > GRIP_MISSING:
+        self.grip = min(self.grip, max(has, GRIP_LEAST))
+
+  def _later(self, w: World, even: float) -> float:
+    """What to brake with at a stop sign, where braking evenly from here takes this much"""
+    return even * FIRMLY if self.firmly else max(even - SIGN_LATER * max(self._firm(w) - even, 0.0), 0.0)
+
+  @staticmethod
+  def _straight(w: World, where: float) -> bool:
+    """Whether the plan goes straight on to its slowest place and past it, and no turn of the route is there"""
+    past = min(int(np.searchsorted(w.x, where + STRAIGHT_PAST)) + 1, len(T))
+    heading = np.cumsum(np.diff(T[:past]) * (w.yaw_rates[1:past] + w.yaw_rates[:past - 1]) / 2)
+    return not w.busy and abs(w.turn - where) > STRAIGHT_TURN and (len(heading) == 0 or float(np.abs(heading).max()) < STRAIGHT)
+
+  @staticmethod
+  def _straight_there(w: World, where: float) -> bool:
+    """Whether the plan is straight around its slowest place, however the road gets there"""
+    heading = np.concatenate(([0.0], np.cumsum(np.diff(T) * (w.yaw_rates[1:] + w.yaw_rates[:-1]) / 2)))
+    turned = np.interp([where - FIXED_AROUND, where + FIXED_AROUND], np.maximum.accumulate(w.x), heading)
+    return not w.busy and abs(w.turn - where) > STRAIGHT_TURN and abs(float(turned[1] - turned[0])) < FIXED_BEND
+
+  @staticmethod
+  def _bare_bends(w: World) -> list[Bend]:
+    """The map's tight bends without anything to stop for, also not a sign that the car is past by the map: it may be a few meters off"""
+    return [bend for bend in w.bends if bend.radius < BARE_BEND and not any(
+      line.kind != "railroad" and -MAP_NEAR < line.distance - bend.start and line.distance - bend.end < MAP_NEAR for line in w.lines)]
+
+  def _in_bend(self, w: World, where: float) -> bool:
+    return any(bend.start - BARE_BEND_SOON < where < bend.end for bend in self._bare_bends(w))
+
+  def _marked(self, w: World, slowest: float, where: float) -> float | None:
+    """m to a place on the road that the model slows down for, and that isn't a corner. None: there is none, or not for sure yet"""
+    if (slowest < min(FIXED_PLANNED, STOP_SLOWER * w.v) and w.speeds[-1] > slowest + STRAIGHT_ON and where < FIXED_WITHIN and w.v < FIXED_ENTRY
+        and self._straight_there(w, where)):
+      self.marks.append((self.odometer, self.odometer + where))
+      self.missed = 0
+    else:
+      self.missed += 1
+      if self.missed > FIXED_MISSES:
+        self.marks.clear()
+      return None
+    while self.odometer - self.marks[0][0] > FIXED_DRIVEN[1]:
+      self.marks.popleft()
+    if len(self.marks) < FIXED_FRAMES or self.odometer - self.marks[0][0] < FIXED_DRIVEN[0]:
+      return None
+    places = np.array([place for _, place in self.marks])
+    half = FIXED_FRAMES // 2
+    drift = float(np.median(places[-half:]) - np.median(places[:half]))
+    if float(np.std(places)) > FIXED_SPREAD or abs(drift) > FIXED_DRIFT or drift > FIXED_AWAY * (len(places) - half) * self.dt:
+      return None
+    return float(np.median(places[-FIXED_FRAMES:])) - self.odometer
+
   # *** what there is to slow down for: m/s^2 of braking, 0 for nothing ***
 
   @staticmethod
   def _planned(w: World) -> tuple[float, float, float]:
     """(m/s^2 that it takes to slow down evenly for what the model plans, m to the farthest place where it takes that, the speed it plans there)"""
     x, planned = w.x[PLAN_FROM:], np.maximum(w.speeds[PLAN_FROM:], 0.0)
+    # in a tight bend of the map without anything to stop for, 3 mph planned from far away isn't what it takes: the driver took these at this much sideways.
+    # The model may still come down to what it wants, by itself
+    if not (w.leads or w.hint > FLOOR_HINT or w.busy):
+      for bend in Approach._bare_bends(w):
+        begins = bend.start - BARE_BEND_SOON
+        if begins < x[planned.argmin()] < bend.end:  # also on the way there, where the plan is slow already
+          easy = np.sqrt(REASON_BEND * bend.radius + 2 * BARE_BEND_EASY * np.maximum(begins - x, 0.0))
+          planned = np.where(x < bend.end, np.maximum(planned, easy), planned)
     needs = np.where(planned < w.v - WORTH, (w.v ** 2 - planned ** 2) / (2 * np.maximum(x, 3.0)), 0.0)
     most = int(np.flatnonzero(needs >= 0.9 * needs.max())[-1] if needs.any() else planned.argmin())
     return float(needs.max()), float(x[most]), float(planned[most])
 
   def _even(self, w: World) -> float:
     need, where, planned = self._planned(w)
+    if self.on.stop and planned < STOP_PLANNED_MAP and (self._at_sign(w, where) or (self.unmapped and self.stop_at is not None)):
+      need = self._later(w, need)
     self.doubted = min(self.doubted + self.dt, SURE_AFTER) if need > EVEN_KEEP else max(self.doubted - self.dt, 0.0)
     if where > w.reach or self._explained(w, where, planned):
       return need
@@ -327,8 +573,38 @@ class Approach:
       speed = max(min(speed, self._lead_speed(speed, w.v)) if i == 0 else speed, 0.0)
       if speed < w.v:
         room, close = (distance - LEAD_GAP - max(w.follow + more, 0.5) * speed for more in (LEAD_ROOM, -LEAD_CLOSE))
-        need = max(need, *(min((w.v - speed) ** 2 / (2 * max(left, 1.0)), most) for left, most in ((room, LEAD_EASY), (close, LEAD_HARDEST))))
-    return min(need, LEAD_HARDEST)
+        need = max(need, *(min((w.v - speed) ** 2 / (2 * max(left, 1.0)), most)
+                           for left, most in ((room, min(LEAD_EASY, LEAD_SETTLE * (w.v - speed))), (close, LEAD_HARDEST))))
+    return max(min(need, LEAD_HARDEST), self._lead_stops(w))
+
+  def _lead_stops(self, w: World) -> float:
+    """What it takes to stand behind a car that is stopping, if that goes on as it is"""
+    now = max((-a for a in w.lead_accels), default=0.0)
+    self.lead_brakes = [*self.lead_brakes[-4:], now] if w.leads else []
+    brakes = float(np.median(self.lead_brakes)) if len(self.lead_brakes) == 5 else 0.0
+    v = max(w.v + min(w.a, 0.0) * LEAD_LAG, 0.0)  # when the brakes have answered
+    need = 0.0
+    for distance, speed in w.leads:
+      if speed >= w.v or (brakes < LEAD_BRAKES and speed > LEAD_STANDS):
+        continue
+      stands = distance + max(speed, 0.0) ** 2 / (2 * min(max(brakes, LEAD_BRAKES), LEAD_COUNTED))
+      left = stands - LEAD_STOP_GAP - (w.v + v) / 2 * LEAD_LAG - w.spare * v
+      need = max(need, min(v ** 2 / (2 * max(left, 1.0)), float(np.interp(w.v, *LEAD_END)) if w.v < LEAD_END[0][-1] else LEAD_STOP_HARDEST))
+    return need
+
+  def _uncrowded(self, w: World, planned: float) -> float:
+    """The plan, without pulling up to a car that is too close already"""
+    near = LEAD_GAP + (w.follow + CROWD_ROOM) * w.v if w.v >= CROWD_ABOVE else 0.0
+    crowded = [CROWD_CATCH * max(speed - w.v, 0.0) for distance, speed in w.leads if distance < near]
+    last = planned if self.pull is None else self.pull
+    if self.on.lead and crowded and min(crowded) < planned:
+      self.pull = max(min(crowded), min(last, planned) - CROWD_JERK * self.dt)
+    elif self.pull is not None:
+      self.pull = last + CROWD_JERK * self.dt
+    if self.pull is None or self.pull >= planned:
+      self.pull = None
+      return planned
+    return self.pull
 
   def _lead_speed(self, said: float, v_ego: float) -> float:
     """The camera takes a car that is far away to be faster than it is. How fast the distance shrinks says so too, once there is enough of it.
@@ -350,14 +626,22 @@ class Approach:
       if line.kind != "stopSign":
         continue
       left = max(line.distance - SIGN_SHORT, 0.5)
-      even = w.v ** 2 / (2 * max(left - SIGN_LAG * w.v, 0.5))
-      if line.sure or line.ends:
+      even = eased(w.v)[0] / max(left - SIGN_LAG * w.v, 0.5)
+      if line.sure or line.ends or line.learned:
         even = even if line.sure else max(w.v ** 2 - END_SPEED ** 2, 0.0) / (2 * max(left, 5.0))
         if even > need and (even < SIGN_LATEST or self.demands["sign"].active):
           need, self.sign = even, line
       elif even > LIFT_START and left > 8.0 and w.v > END_SPEED:
         lift = LIFT
     return need, lift
+
+  def _steadied(self, place: float) -> float:
+    """The place of the stop, with a new one that the model sees. stop_at has moved on with the car already"""
+    assert self.stop_at is not None
+    off = place - self.stop_at
+    if off >= 0.0:
+      return self.stop_at + SIGN_STEADY * off
+    return self.stop_at + (max(SIGN_STEADY * off, -SIGN_NEARER) if self.stop_at < SIGN_CLOSE else SIGN_FOLLOW * off)
 
   def _stop(self, w: World, planned: float) -> float:
     """A stop that the model plans, or the map knows, made complete: once it is settled, the car stands before it goes on."""
@@ -366,7 +650,14 @@ class Approach:
     planned_speeds = np.maximum(w.speeds, 0.0)
     slowest = float(planned_speeds.min())
     where = float(w.x[int(planned_speeds.argmin())])
+    marked = self._marked(w, slowest, where)
     near = [speed for distance, speed in w.leads if distance < max(where, 0.0) + LEAD_NEAR_STOP]  # that is the other car's stop, not ours
+    settled = self.stop_at is not None and (self.by_sign or self.unmapped)
+    line = self.stop_at if settled else marked
+    if line is not None:
+      # unless it is over the line already: one that crosses the road, or has just gone, doesn't take the stop away. A car in the queue stands before the line
+      standing = LEAD_OVER_LINE if settled else LEAD_NEAR_STOP
+      near = [speed for distance, speed in w.leads if distance < line + (LEAD_LEAVING if speed > LEAD_LEAVES else standing)]
     if near:
       self.lead_left = LEAD_LOST if min(near) < 1.0 else 0.0  # one that drives off is gone
     else:
@@ -374,25 +665,54 @@ class Approach:
     behind = bool(near) or (self.lead_left > 0.0 and w.v < 2.0)
 
     if behind or self.past_line > 0.0:
-      self.stop_at, self.stop_seen, self.by_sign = None, 0, False
+      self.stop_at, self.stop_seen, self.roll_seen, self.by_sign, self.unmapped, self.fixed = None, 0, 0, False, False, False
     else:
       sign = min((line.distance for line in self._ahead(w) if line.kind == "stopSign" and line.sure), default=math.inf)
       backed = {line.kind for line in self._ahead(w) if line.kind != "railroad" and abs(line.distance - where) < MAP_NEAR}
-      low = STOP_PLANNED_MAP if "stopSign" in backed else LIGHT_PLANNED if backed and not w.busy else \
-            STOP_PLANNED_BARE if not backed and where < w.reach else STOP_PLANNED
+      bare = not backed and where < w.reach
+      # a stop that the model makes by itself, such as at a red light that the map lacks, stays as it was
+      rolls = (bare and slowest >= STOP_PLANNED_BARE and planned_speeds[-1] > slowest + STRAIGHT_ON and self._straight(w, where)
+               and not self._in_bend(w, where))
+      least = BARE_BEND_PLANNED if self.stop_at is None and w.v < GIVE_UP_SPEED and self._in_bend(w, where) else STOP_PLANNED_BARE
+      low = STOP_PLANNED_MAP if "stopSign" in backed else LIGHT_PLANNED if "signal" in backed and not w.busy else \
+            least if bare and not rolls else STOP_PLANNED
       stops = slowest < min(low, STOP_SLOWER * w.v) and (where < BACKED_WITHIN if backed else where < STOP_WITHIN and w.v < STOP_ENTRY)
-      self.stop_seen = self.stop_seen + 1 if stops else 0
+      self.stop_seen, self.roll_seen = (self.stop_seen + 1, self.roll_seen + rolls) if stops else (0, 0)
       # the model sees the line itself, the map only knows about where it is: near it, and if the model stands there, the model's place counts
-      if stops and self.stop_seen >= STOP_FRAMES:
-        self.stop_at = max(where if slowest < STOP_PLANNED or not math.isfinite(sign) else sign, 0.0)
+      stands = self.stop_seen - self.roll_seen >= STOP_FRAMES
+      placed = marked if marked is not None else self.stop_at if self.fixed else None
+      if placed is not None and FIXED_MAP_OFF[0] < sign - placed < FIXED_MAP_OFF[1]:
+        if marked is not None:
+          self.stop_at = max(self._steadied(marked) if self.stop_at is not None and self.fixed else marked, 0.0)
+        self.by_sign, self.unmapped, self.fixed = True, False, True
+      elif stops and (self.stop_at is not None or stands or self.stop_seen >= (STRAIGHT_FRAMES if where > STRAIGHT_SOON else STOP_FRAMES)):
+        place = max(where if slowest < STOP_PLANNED or abs(sign - where) >= MAP_NEAR else sign, 0.0)
+        self.unmapped = bare and (not stands if self.stop_at is None else self.unmapped)
+        if self.stop_at is not None and (self.unmapped or self._at_sign(w, where)):
+          place = self._steadied(place)
+        self.stop_at = place
         self.by_sign = self.by_sign or abs(sign - where) < MAP_NEAR
+      elif marked is not None and self.stop_at is None and ("stopSign" in backed or (bare and not self._in_bend(w, marked))):
+        self.stop_at, self.unmapped, self.fixed = max(marked, 0.0), bare, True
+        self.by_sign = abs(sign - marked) < MAP_NEAR
+      elif marked is not None and self.fixed:
+        self.stop_at = max(self._steadied(marked), 0.0)
       elif self.demands["sign"].active and sign < STOP_WITHIN:
-        self.stop_at, self.by_sign = max(sign - SIGN_SHORT, 0.0), True
+        # where the model has seen the line that stays the place: the map's, 2 m nearer from one frame to the next, braked with 2.2 m/s^2 just before standing
+        if self.stop_at is None or abs(sign - self.stop_at) >= MAP_NEAR:
+          self.stop_at = max(sign - SIGN_SHORT, 0.0)
+        self.by_sign, self.unmapped = True, False
+      at = self.stop_at
+      if self.by_sign and at is not None and abs(sign - at) >= MAP_NEAR and any(line.green and abs(line.distance - at) < MAP_NEAR for line in w.lines):
+        self.by_sign, self.stop_at = False, at if stops else None
 
     if self.stop_at is not None:
       self.go_seen = self.go_seen + 1 if w.v > GIVE_UP_SPEED and slowest > min(GO_PLANNED, 0.8 * w.v) and not self.by_sign else 0
-      if self.go_seen >= GIVE_UP_FRAMES:
-        self.stop_at = None
+      straight = self._straight_there if self.fixed else self._straight
+      self.bent = self.bent + 1 if self.unmapped and self.stop_at > BENT_AT_LEAST and not straight(w, where) else 0
+      if self.go_seen >= GIVE_UP_FRAMES or self.bent >= BENT_FRAMES:
+        self.stop_at, self.unmapped, self.fixed, self.bent, self.stop_seen, self.roll_seen = None, False, False, 0, 0, 0
+        self.marks.clear()
 
     # standing in the first row counts as well, however it came to that, such as moving up after the car ahead has gone
     self.stood = self.stood + self.dt if w.v < STANDING and not behind and planned < 0.1 else 0.0
@@ -401,22 +721,50 @@ class Approach:
     if self.holding:
       return LAST_METERS
     if self.stop_at is None:
+      self.firmly = False
       return 0.0
-    even = w.v ** 2 / (2 * max(self.stop_at - (SIGN_LAG * w.v if self.by_sign else 0.0), 0.5))
+    at_sign = self.unmapped or self._at_sign(w, self.stop_at)
+    before = SIGN_LAG * w.v if self.by_sign else min(SIGN_BEFORE, SIGN_BEFORE_SHARE * self.stop_at) if at_sign else 0.0
+    before = max(before, SIGN_LAG * w.v, float(np.interp(self.stop_at, *SIGN_PAST))) if self.unmapped else before
+    even = w.v ** 2 / (2 * max(self.stop_at - before, 0.5))
+    if at_sign:
+      far, share = eased(w.v)
+      even = far / max(self.stop_at - before, 0.5)
+      self.firmly = even > self._firm(w) * FIRMLY_UNTIL if self.firmly else even > self._firm(w) - FIRMLY_FROM
+      even = share * self._later(w, even)
+      even += self.short * float(np.interp(w.v, *SHORT_SPEEDS)) if self.firmly else 0.0
     # far from the line this is the same even braking as for any slowdown. The last meters are where a rolling stop is made a full one
     last = self.stop_at < 1.0 or (w.v < 2.0 and self.stop_at < LAST_DISTANCE)
-    return min(max(even, LAST_METERS if last else 0.0), HARDEST) if even > EVEN_KEEP or w.v < 4.0 else 0.0
+    if even <= EVEN_KEEP and w.v >= 4.0:
+      return 0.0
+    if at_sign and w.v < SIGN_END[0][-1]:
+      even = min(even, float(np.interp(w.v, *SIGN_END)))
+    return min(max(even, LAST_METERS if last else 0.0), HARDEST)
 
   # *** what the planner uses ***
 
   def cap(self, w: World, planned: float) -> float:
     """The acceleration to ask for, never more than planned."""
+    self.gas_for = 0.0
+    out = self._cap(w, planned)
+    self.last = -out
+    return out
+
+  def _cap(self, w: World, planned: float) -> float:
     self.moved = self.moved or w.v > 1.0
     self._drive_on(w.v)
+    if planned > 0.0:
+      planned = self._uncrowded(w, planned)
+      if self.go_gently > 0.0 and w.v < GO_GENTLY_BELOW:
+        planned = min(planned, GO_GENTLY)
+    else:
+      self.pull = None
 
     self.asked["even"] = min(self.demands["even"].update(self._even(w) if self.on.even else 0.0), HARDEST)
     self.asked["curve"] = self.demands["curve"].update(self._curve(w) if self.on.curve else 0.0)
     self.asked["lead"] = self.demands["lead"].update(self._lead(w) if self.on.lead else 0.0)
+    self._feel(w)
+    self.demands["sign"].start = self._firm(w) - SIGN_SOON
     sign, lift = self._sign(w) if self.on.stop else (0.0, 0.0)
     self.asked["sign"] = min(self.demands["sign"].update(sign), HARDEST)
     self.asked["junction"] = self.demands["junction"].update(lift)
@@ -465,6 +813,24 @@ class Approach:
     meant = max(np.interp(self.questioned, CALM_FOR, (0.0, 1.0)), np.interp(w.a_model, CALM_MODEL, (1.0, 0.0)), np.interp(need, CALM_NEED, (0.0, 1.0)))
     return float(CALM_LIFT + meant * (w.a_model - CALM_LIFT))
 
+  def wait(self, w: World) -> float | None:
+    """The least that the model may ask for on the way to a stop sign, on the map or not, or None. Runs after cap() of the frame before, which settled where"""
+    at = self.stop_at
+    if (not self.on.stop or at is None or self.holding or w.leads or w.a_model >= 0.0 or not (self.unmapped or self._at_sign(w, at))
+        or (float(self._curve_speeds(w).min()) < w.v + CURVE_MARGIN and at > 10.0)):
+      self.waits = None
+      return None
+    even = w.v ** 2 / (2 * max(at - max(SIGN_LAG * w.v, min(SIGN_BEFORE, SIGN_BEFORE_SHARE * at)), 0.5))
+    if self._planned(w)[0] > WAIT_NEED * even:
+      self.waits = None
+      return None
+    far, share = eased(w.v)
+    least = -share * self._later(w, far * even * 2 / max(w.v ** 2, 0.1))
+    least = min(least, float(np.interp(even / self._firm(w), *WAIT_GIVES)) * w.a_model)
+    least = float(least + np.interp(w.a_model, WAIT_MODEL, (1.0, 0.0)) * min(w.a_model - least, 0.0))
+    self.waits = min(least, (w.a_model if self.waits is None else self.waits) + WAIT_JERK * self.dt)
+    return self.waits
+
   def floor(self, w: World) -> float | None:
     """The least that the model may ask for on clear road, or None. Runs after cap() of the frame before: a reason there keeps it off."""
     if not self.on.floor:
@@ -484,7 +850,8 @@ class Approach:
       self.clear_for = self.push = 0.0
       return None
     self.clear_for += self.dt
-    wanted = float(np.clip(FLOOR_GAIN * (min(target, from_here) - FLOOR_ENOUGH - w.v), 0.0, FLOOR_PUSH) * np.interp(self.feels, FLOOR_FADE, (0.0, 1.0)))
+    missing = min(target, from_here) - w.v
+    wanted = float(np.clip(FLOOR_GAIN * (missing - FLOOR_ENOUGH), 0.0, np.interp(missing, *FLOOR_PUSH)) * np.interp(self.feels, FLOOR_FADE, (0.0, 1.0)))
     if self.clear_for < FLOOR_CLEAR:
       return None
     self.push = float(np.clip(wanted, self.push - 2 * FLOOR_JERK * self.dt, self.push + FLOOR_JERK * self.dt))
@@ -492,7 +859,7 @@ class Approach:
 
 
 NO_MAP: tuple = ((), (), 0.0, 0.0)  # lines, bends, reach, limit
-SERVICES = ['whiskersMapInfo', 'navInstruction']  # what plannerd receives for it, and may go without
+SERVICES = ['whiskersMapInfo', 'navInstruction', 'whiskersRoadSigns', 'whiskersCarState']  # what plannerd receives for it, and may go without
 
 
 class PlannerApproach:
@@ -502,6 +869,7 @@ class PlannerApproach:
   def __init__(self, CP, dt: float, params: Params | None = None):
     settings = Settings.read(params if params is not None else Params())
     self.settings = settings
+    self.modes = driving_mode.Modes.create(CP, params if params is not None else Params())
     ours = CP.brand == "hyundai" and CP.openpilotLongitudinalControl
     self.rule: Approach | None = Approach(settings, dt) if settings.any and ours else None
     self.dt = dt
@@ -509,6 +877,9 @@ class PlannerApproach:
     self.map_age = math.inf
     self.driven = 0.0                 # m since the map's last message
     self.map: tuple[tuple[Line, ...], tuple[Bend, ...], float, float] = NO_MAP
+    self.lights = SeenLights()
+    self.braking = SourcesBraking(dt)
+    self.slippery_for = 0.0           # s that are left of driving as on a slippery road
 
   @property
   def enabled(self) -> bool:
@@ -518,6 +889,16 @@ class PlannerApproach:
   def lead_room(self) -> float:
     """s more for the lead planner"""
     return LEAD_ROOM if self.rule is not None and self.settings.lead else 0.0
+
+  def lead_braking(self, sm) -> Seen:
+    """How the car ahead brakes by its speed, for the lead planner, which only knows what the camera reports"""
+    if self.rule is None or not self.settings.lead:
+      return NOTHING
+    try:
+      return self.braking.update(sm['radarState'].leadOne, sm['modelV2'], sm['carState'].vEgo)
+    except Exception:
+      self._failed()
+      return NOTHING
 
   @property
   def hold(self) -> bool:
@@ -540,17 +921,28 @@ class PlannerApproach:
     """(lines, bends, reach, limit), counted down from the map's last message"""
     self.map_age += self.dt
     self.driven += max(v, 0.0) * self.dt
-    if 'whiskersMapInfo' in getattr(sm, 'data', {}) and sm.updated['whiskersMapInfo']:
+    # a message that says it doesn't know, as after a bad GPS fix, takes nothing back: a sign that was 60 m ahead is still there
+    if 'whiskersMapInfo' in getattr(sm, 'data', {}) and sm.updated['whiskersMapInfo'] and sm.valid['whiskersMapInfo']:
       info = sm['whiskersMapInfo']
-      self.map_age, self.driven = 0.0 if sm.valid['whiskersMapInfo'] else math.inf, 0.0
-      self.map = (tuple(Line(s.distance, str(s.kind), s.facesUs, s.roadEnds) for s in info.stops if math.isfinite(s.distance)),
+      self.map_age, self.driven = 0.0, 0.0
+      self.map = (tuple(Line(s.distance, str(s.kind), s.facesUs, s.roadEnds, s.basis == 'learned') for s in info.stops if math.isfinite(s.distance)),
                   tuple(Bend(c.start, c.end, c.radius) for c in info.curves if math.isfinite(c.start + c.end + c.radius)), info.reach, info.speedLimit)
     if self.map_age > MAP_STALE:
-      self.map = NO_MAP
+      braking = self.rule is not None and self.rule.demands["sign"].active and self.rule.sign is not None and self.map_age <= MAP_SIGN_STALE
+      at = self.rule.sign.distance if braking else math.inf
+      # both a frame apart at most: this very sign, and nothing else of the map
+      self.map = (tuple(line for line in self.map[0] if line.sure and abs(line.distance - self.driven - at) < SIGN_SAME), *NO_MAP[1:])
+    self.lights.update(sm, v, self.dt)
     lines, bends, reach, limit = self.map
     d = self.driven
-    return (tuple(replace(line, distance=line.distance - d) for line in lines),
+    return (tuple(self._seen(replace(line, distance=line.distance - d)) for line in lines),
             tuple(replace(bend, start=bend.start - d, end=bend.end - d) for bend in bends), max(reach - d, 0.0), limit)
+
+  def _seen(self, line: Line) -> Line:
+    """A learned stop is a light like those on the map once the camera has seen it green. Where the road ends the car still has to turn"""
+    if not line.learned or not self.lights.go(line.distance):
+      return line
+    return replace(line, kind="stopSign" if line.ends else "signal", sure=False, learned=False, green=True)
 
   def _look(self, sm, v_set: float, follow: float) -> World:
     CS, model, radar = sm['carState'], sm['modelV2'], sm['radarState']
@@ -564,12 +956,20 @@ class PlannerApproach:
     turn = math.inf
     if 'navInstruction' in getattr(sm, 'data', {}) and sm.alive['navInstruction'] and sm.valid['navInstruction']:
       turn = sm['navInstruction'].maneuverDistance
+    stopping = self.modes.stopping(sm['selfdriveState'].personality)
+    self.slippery_for = max(self.slippery_for - self.dt, 0.0)
+    if 'whiskersCarState' in getattr(sm, 'data', {}) and sm.alive['whiskersCarState']:
+      state = sm['whiskersCarState']
+      if str(state.wipers) in ("intermittent", "low", "high") and state.outsideTempValid and state.outsideTemp <= SLIPPERY_COLD:
+        self.slippery_for = SLIPPERY_FOR
+    gentle = driving_mode.STOPPING[0].firm if self.slippery_for > 0.0 else math.inf
     return World(
       v=v, a_model=model.action.desiredAcceleration, v_set=v_set, x=x, speeds=speeds, yaw_rates=yaw_rates, roll=sm['vehicleParameters'].roll,
       leads=tuple((lead.dRel, lead.vLead) for lead in (radar.leadOne, radar.leadTwo) if lead.present),
+      lead_accels=tuple(lead.aLeadK for lead in (radar.leadOne, radar.leadTwo) if lead.present), a=CS.aEgo,
       hint=model.leadsV3[0].prob if len(model.leadsV3) else 0.0, follow=follow,
       busy=CS.leftBlinker or CS.rightBlinker or CS.steeringPressed or CS.gasPressed or str(model.meta.laneChangeState) != 'off',
-      turn=turn, lines=lines, bends=bends, reach=reach, limit=limit)
+      turn=turn, lines=lines, bends=bends, reach=reach, limit=limit, firm=min(stopping.firm, gentle), spare=stopping.spare)
 
   def floor(self, sm, v_set: float, follow: float, a_model: float, eased: bool) -> float:
     """The model's request, raised on clear road. Comes first in a frame.
@@ -579,7 +979,7 @@ class PlannerApproach:
     try:
       self.world = self._look(sm, v_set, follow)
       self.world.busy = self.world.busy or eased
-      least = [least for least in (self.rule.floor(self.world), self.rule.calm(self.world)) if least is not None]
+      least = [least for least in (self.rule.floor(self.world), self.rule.calm(self.world), self.rule.wait(self.world)) if least is not None]
       return max([a_model, *least])
     except Exception:
       self._failed()

@@ -13,13 +13,18 @@ When it decides to brake is made up: enough to see how WhiskersPilot behaves whi
 real system acts.
 
 Next to those, a Sonata's radar can report every object it sees on bus 1. In public logs 13 of 40 cars of this model do, and the others'
-bus 1 has none of these messages (docs/whiskerspilot/RADAR.md). Both kinds are here. The ones reported are perfect, up to 150 m: a real radar
-often finds a standing car later than that, and reports standing things that aren't in the way.
+bus 1 has none of these messages (docs/whiskerspilot/RADAR.md). Both kinds are here. The car ahead is reported perfectly, up to 150 m: a real radar
+often finds a standing car later than that. It also reports standing things that aren't in the way, bridges and signs and parked cars: the scenarios
+with clutter have them, and there the camera sees nothing.
+
+The car's own camera always sends its list of the cars ahead on bus 1, as in all public logs of this model. WhiskersPilot reads it only with the
+setting WhiskersFactoryCameraLead.
 """
 import math
 import time
 import traceback
 from collections import Counter, deque
+from collections.abc import Sequence
 
 from opendbc.can.dbc import DBC
 from opendbc.can.packer import CANPacker
@@ -31,7 +36,7 @@ from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.selfdrive.pandad.pandad_api_impl import can_list_to_can_capnp
 from openpilot.tools.whiskers.radar_gateway.gateway import CAR, RADAR, Gateway
-from openpilot.tools.whiskers.sonata_model import KINDS, Brakes, fitted
+from openpilot.tools.whiskers.sonata_model import KINDS, Brakes, FactoryCamera, fitted
 
 LAT_ACCEL_FACTOR = 2.96  # m/s^2 at full torque, opendbc's measured value for this car
 BRAKE_DELAY = 0.1        # s. With the world's lag, the best fit to 101 braking episodes
@@ -145,13 +150,19 @@ class Radar:
     elif closing <= 0.0:
       self.braking = False
 
-  def send(self, now: float, frame: int, v: float, gap: float, v_lead: float) -> list[tuple[int, bytes, int]]:
+  def send(self, now: float, frame: int, v: float, gap: float, v_lead: float, clutter: Sequence[tuple[float, float]] = ()) -> list[tuple[int, bytes, int]]:
+    """clutter: standing things, (distance, side with left positive). Only the reports have them: the car's own cruise and emergency braking know better"""
     reply, self.reply = self.reply, []
     seen = gap < 150.0
     msgs = []
     if self.points and frame % 5 == 0:  # these stay on when the radar is told to be quiet, as in public logs
-      for i in range(32):
-        track = {"STATE": 3, "LONG_DIST": gap, "REL_SPEED": v_lead - v} if i == 0 and seen else {}
+      tracks: list[dict[str, float]] = [{}] * 32
+      if seen:
+        tracks[0] = {"STATE": 3, "LONG_DIST": gap, "REL_SPEED": v_lead - v}
+      for i, (d, side) in enumerate(clutter[:31], 1):
+        # RadarInterface takes half of the sine for the side, as upstream has always done
+        tracks[i] = {"STATE": 3, "LONG_DIST": math.hypot(d, 2 * side), "AZIMUTH": -math.degrees(math.atan2(2 * side, d)), "REL_SPEED": -v}
+      for i, track in enumerate(tracks):
         msgs.append(self.tracks.make_can_msg(f"RADAR_TRACK_{0x500 + i:x}", 1, track))
     if now < self.quiet_until:
       self.braking = self.warning = False
@@ -171,13 +182,29 @@ class Radar:
       if count % 10 == 0:
         out.append(self.packer.make_can_msg("FCA12", 0, {"FCA_DrvSetState": 2, "FCA_USM": 3}))
       if self.wiring == "gateway":
-        out = [m for m in out if self.gateway.forward(RADAR, m[0], now) == CAR]
+        out = [m for m in out if self.gateway.pass_on(RADAR, m[0], m[1], now) == CAR]
         if self.gateway.hello_due(now):
-          out.append(Gateway.HELLO)
+          out.append(self.gateway.hello(now))
       elif self.wiring == "camera":
         out = [(addr, dat, 2) for addr, dat, _ in out]
       msgs += [(addr, with_checksum(addr, dat), bus) for addr, dat, bus in out]
     return reply + msgs
+
+
+class FactoryCameraList:
+  """The list of the car's own camera, with the car ahead in it"""
+
+  def __init__(self):
+    self.camera = FactoryCamera(3 * 0.01)
+    self.packer = CANPacker("hyundai_camera_objects_generated")
+
+  def send(self, frame: int, gap: float, v_lead: float) -> list[tuple[int, bytes, int]]:
+    if frame % 3 != 0:
+      return []
+    ahead = self.camera.see(gap, v_lead)
+    empty = {"LAT_DIST": 0.0, "ABS_SPEED": -100.0, "LAT_SPEED": 0.0, "COUNTER": frame // 3 % 4}
+    first = empty if ahead is None else empty | {"OBJECT_ID": 1, "CLASS": 2, "LONG_DIST": ahead[0], "ABS_SPEED": ahead[1]}
+    return [self.packer.make_can_msg(f"CAMERA_OBJECT_{i}", 1, empty if i else first) for i in range(10)]
 
 
 class SonataCar:
@@ -199,6 +226,7 @@ class SonataCar:
     self.sendcan = messaging.sub_sock('sendcan', conflate=False)
     self.packer = CANPacker("hyundai_can_generated")
     self.panda, self.radar = Panda(), Radar(radar_wiring, aeb, radar_points)
+    self.factory_camera = FactoryCameraList()
     self.params, self.obd_multiplexing = Params(), False
     self.frame = 0
     self.pressed_at = -math.inf
@@ -272,7 +300,8 @@ class SonataCar:
       out += [("CGW2", 0, {})]
     msgs = [(addr, with_checksum(addr, dat) if bus == 0 else dat, bus) for addr, dat, bus in (self.packer.make_can_msg(*m) for m in out)]
     has_lead = math.isfinite(self.world.visible_gap)
-    msgs += self.radar.send(now, f, v, self.world.visible_gap, self.world.lead_v if has_lead else 0.0)
+    msgs += self.radar.send(now, f, v, self.world.visible_gap, self.world.lead_v if has_lead else 0.0, self.world.radar_clutter)
+    msgs += self.factory_camera.send(f, self.world.visible_gap, self.world.lead_v if has_lead else 0.0)
     return msgs
 
   def _send_panda_state(self, state) -> None:

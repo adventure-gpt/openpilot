@@ -39,6 +39,12 @@ def understood(CP) -> bool:
   return CP.brand == "hyundai" and not CP.flags & HyundaiFlags.CANFD
 
 
+def switched_off(CP) -> bool:
+  """WhiskersPilot keeps the car's own emergency braking off for as long as the car is on, engaged or not: it silences the radar that sends it, see
+  disable_ecu in opendbc's Hyundai interface. Not with a radar gateway, or with the radar on the camera's side of the harness (AEB.md)."""
+  return understood(CP) and CP.openpilotLongitudinalControl and not CP.flags & (HyundaiFlags.CAMERA_SCC | HyundaiFlags.KEEP_RADAR)
+
+
 class FactoryAeb:
   """The state of the car's AEB. Feed it every frame; fill() writes a whiskersFactoryAeb message and starts over with what only lasts a moment."""
 

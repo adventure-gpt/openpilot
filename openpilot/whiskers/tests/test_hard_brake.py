@@ -11,21 +11,25 @@ from opendbc.car.hyundai.values import CAR, HyundaiSafetyFlags
 from opendbc.car.honda.interface import CarInterface as Honda
 from opendbc.car.honda.values import CAR as HONDA
 from opendbc.car.interfaces import ACCEL_MIN
+from openpilot.cereal import messaging
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
 from openpilot.tools.whiskers.lead_scenarios import MPH, Scenario, sonata, simulate
-from openpilot.whiskers.hard_brake import (CONFIRM_FRAMES, MIN_LEAD_PROB, RESERVE, STOP_MARGIN, HardBrake, allow_hard_braking, braking_limit, can_brake_harder,
-                                           required_decel)
+from openpilot.whiskers.hard_brake import (CONFIRM_FRAMES, MIN_LEAD_PROB, RESERVE, RESERVE_BEHIND, STOP_MARGIN, HardBrake, allow_hard_braking, braking_limit,
+                                           can_brake_harder, required_decel)
+from openpilot.whiskers.lead_braking import Seen
 
-NO_LEAD = SimpleNamespace(present=False, modelProb=0.0, dRel=0.0, vLead=0.0, aLeadK=0.0)
-
-
-def lead(d_rel: float, v_lead: float = 0.0, a_lead: float = 0.0, prob: float = 0.99) -> SimpleNamespace:
-  return SimpleNamespace(present=True, modelProb=prob, dRel=d_rel, vLead=v_lead, aLeadK=a_lead)
+NO_LEAD: dict = {}
 
 
-def radar(one=NO_LEAD, two=NO_LEAD) -> SimpleNamespace:
-  return SimpleNamespace(leadOne=one, leadTwo=two)
+def lead(d_rel: float, v_lead: float = 0.0, a_lead: float = 0.0, prob: float = 0.99) -> dict:
+  return {"present": True, "modelProb": prob, "dRel": d_rel, "vLead": v_lead, "aLeadK": a_lead}
+
+
+def radar(one: dict = NO_LEAD, two: dict = NO_LEAD):
+  message = messaging.new_message("radarState")
+  message.radarState.leadOne, message.radarState.leadTwo = one, two
+  return message.radarState
 
 
 def closest(v, a, d, v_lead, a_lead, delay, decel) -> float:
@@ -84,6 +88,18 @@ class TestHardBrake(unittest.TestCase):
         self.assertAlmostEqual(out, max(-need * RESERVE, -6.0))
         self.assertLess(out, ACCEL_MIN)
 
+  def test_more_until_the_car_brakes_that_hard(self):
+    """Only for a car that a sensor measures"""
+    delay = self.CP.longitudinalActuatorDelay + DT_MDL
+    measured = lead(55.0) | {"radar": True, "radarTrackId": 7}
+    for a_ego, seen, reserve in ((0.0, measured, RESERVE_BEHIND), (-2.0, measured, RESERVE_BEHIND), (-5.5, measured, RESERVE), (0.0, lead(55.0), RESERVE)):
+      need = required_decel(20.0, a_ego, 55.0, 0.0, 0.0, delay)
+      out = self.run_law(*[radar(seen)] * CONFIRM_FRAMES, a_ego=a_ego)[-1]
+      if need > -ACCEL_MIN:
+        self.assertAlmostEqual(out, max(-need * reserve, -6.0), places=5)
+      else:  # what calls for it stays the same
+        self.assertIsNone(out)
+
   def test_off_by_default(self):
     for CP in (sonata(), Honda.get_non_essential_params(HONDA.HONDA_CIVIC_2022)):
       self.assertEqual(braking_limit(CP), ACCEL_MIN)
@@ -109,6 +125,51 @@ class TestHardBrake(unittest.TestCase):
 
   def test_second_lead_counts(self):
     self.assertIsNotNone(self.run_law(*[radar(lead(80, 20.0), lead(35))] * CONFIRM_FRAMES)[-1])
+
+  def test_braking_seen_in_the_speed(self):
+    """The camera reports 0.5 m/s^2 while the nearest car's speed falls with 5: that counts, for that car only, and never less than the camera's"""
+    def last(one, two, braking):
+      CP = sonata()
+      law = HardBrake(CP, -6.0)
+      return [law.update(20.0, 0.0, radar(one, two), seen=Seen(braking)) for _ in range(CONFIRM_FRAMES)][-1]
+    near = lead(30.0, 16.0, -0.5)
+    assert last(near, NO_LEAD, 0.0) is None
+    assert last(near, NO_LEAD, 5.0) < ACCEL_MIN
+    assert last(NO_LEAD, near, 5.0) is None
+    hard = lead(30.0, 16.0, -5.0)
+    assert last(hard, NO_LEAD, 0.0) == last(hard, NO_LEAD, 3.0) == last(near, NO_LEAD, 5.0)
+
+  def test_it_holds_on_until_we_are_as_slow(self):
+    """Close behind a car that has braked hard the camera model says 15 m when it is 8, and the braking that would have been enough was eased off"""
+    def asked(after: bool, present: bool = True, v: float = 9.0, v_lead: float = 2.5) -> list[float | None]:
+      brake = HardBrake(sonata(strong=True), braking_limit(sonata(strong=True)))
+      for _ in range(CONFIRM_FRAMES):
+        first = brake.update(14.0, -4.5, radar(lead(19.0, 5.0, -5.0)), seen=Seen(5.0, 0.0, 0.0, True))
+      assert first is not None and first < -4.5
+      return [first, *(brake.update(v, -4.5, radar({**lead(40.0, v_lead), "present": present}), seen=Seen(0.0, 0.0, 0.0, after)) for _ in range(20))]
+    held = asked(True)
+    assert all(a is not None for a in held) and held[-1] < held[0] + 0.4
+    assert asked(False)[1] is None, "we are as slow, or it is another car"
+    assert asked(True, present=False)[1] is None
+    assert asked(True, v_lead=7.0)[1] is None, "it drives on"
+    assert asked(True, v=2.5)[1] is None, "the usual limit is enough from here"
+
+  def test_it_never_begins_by_holding(self):
+    brake = HardBrake(sonata(strong=True), braking_limit(sonata(strong=True)))
+    assert all(brake.update(14.0, 0.0, radar(lead(40.0, 12.0, 0.0)), seen=Seen(3.0, 0.0, 0.0, True)) is None for _ in range(20))
+
+  def test_at_least_what_it_takes(self):
+    """The lead planner's gentle start isn't waited for, but a car just over the threshold for a moment is no reason for a jab, and nothing goes past 3.5"""
+    def asked(braking: float, frames: int, planned: float = -0.5, gap: float = 34.0) -> list[float]:
+      brake = HardBrake(sonata(strong=False), ACCEL_MIN)
+      one = radar(lead(gap, 17.0, -0.5)).leadOne
+      return [brake.least(19.8, -0.3, one, Seen(braking, 0.0, 0.0, braking > 0.0), planned) for _ in range(frames)]
+    assert asked(4.5, 10)[-1] < -2.5
+    assert min(np.diff([-0.5, *asked(4.5, 10)])) > -0.51, "not at one blow"
+    assert min(asked(2.6, 6)) > -1.6
+    assert asked(0.0, 10) == [-0.5] * 10
+    assert asked(4.5, 10, planned=-3.4)[-1] <= -3.4
+    assert min(asked(6.0, 30, gap=12.0)) == ACCEL_MIN
 
   def test_never_below_the_limit(self):
     for d in (3, 10, 30, 45):

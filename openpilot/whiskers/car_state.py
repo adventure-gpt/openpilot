@@ -14,6 +14,7 @@ from openpilot.common.constants import CV
 from openpilot.common.swaglog import cloudlog
 
 LCA_WATCHING = 2  # LCA11.CF_Lca_Stat
+LIGHT_SWITCH = {0: "off", 1: "parking", 2: "low", 3: "auto"}  # CGW1.CF_Gway_LightSwState, turned through in our car on 2026-12-29
 
 MESSAGES = ("CLU11", "CGW1", "CGW2", "DATC11", "TPMS11", "Navi_HU")
 MAX_AGE = {"CLU11": 1.0, "CGW1": 2.0, "CGW2": 2.0, "DATC11": 5.0, "TPMS11": 3.0, "Navi_HU": 3.0}  # s. Older than this counts as not said
@@ -80,6 +81,8 @@ class CarSignals:
     try:
       state.wipers = self.wipers()
       state.headlights = self.headlights()
+      state.lightSwitch = self.light_switch()
+      state.darkOutside = self.dark_outside()
       temperature = self.outside_temperature()
       if temperature is not None:
         state.outsideTempValid, state.outsideTemp = True, temperature
@@ -117,6 +120,14 @@ class CarSignals:
     if switches is None:
       return "unknown"
     return "on" if switches["CF_Gway_HeadLampLow"] or switches["CF_Gway_HeadLampHigh"] else "off"
+
+  def light_switch(self) -> str:
+    switches = self._get("CGW1")
+    return "unknown" if switches is None else LIGHT_SWITCH.get(int(switches["CF_Gway_LightSwState"]), "unknown")
+
+  def dark_outside(self) -> bool:
+    body = self._get("CGW2")
+    return body is not None and bool(body["CF_Gway_AutoLightValue"])
 
   def outside_temperature(self) -> float | None:
     climate = self._get("DATC11")

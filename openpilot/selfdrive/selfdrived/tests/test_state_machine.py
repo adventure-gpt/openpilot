@@ -24,6 +24,7 @@ def make_event(event_types: list[str | None]):
 
 class TestStateMachine(OpenpilotTestCase):
   def setup_method(self):
+    self.addCleanup(EVENTS.__setitem__, 0, EVENTS[0])  # WhiskersPilot: make_event() writes over a real one
     self.events = Events()
     self.state_machine = StateMachine()
     self.state_machine.soft_disable_timer = int(SOFT_DISABLE_TIME / DT_CTRL)

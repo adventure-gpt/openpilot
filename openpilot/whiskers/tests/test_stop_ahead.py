@@ -21,7 +21,8 @@ SPEEDS = (9., 11., 15.6, 20., 25., 31.)  # m/s, 20 to 70 mph
 
 class FakeSM(dict):
   """What the warning reads, as real messages."""
-  SERVICES = ('whiskersMapInfo', 'whiskersNavState', 'whiskersCarState', 'carControl', 'longitudinalPlan', 'gpsLocation', 'gpsLocationExternal')
+  SERVICES = ('whiskersMapInfo', 'whiskersNavState', 'whiskersCarState', 'carControl', 'longitudinalPlan', 'gpsLocation', 'gpsLocationExternal',
+              'whiskersRoadSigns')
 
   def __init__(self):
     super().__init__()
@@ -57,6 +58,9 @@ class Drive:
     self.x, self.frame, self.mapd, self.latitude = 0.0, 0, True, 32.0
     self.warnings: list[tuple[float, float]] = []  # (position, speed) where each began
     self.showing = False
+    self.usual: float | None = None  # where every drive has stopped, from road memory
+    self.camera: list[dict] | None = None  # what signsd says while it looks at the camera
+    self.titles: set[str] = set()
     self.sound_frames = 0
     self.texts: list[str] = []
 
@@ -67,7 +71,11 @@ class Drive:
     if self.mapd and self.frame % 100 == 0:
       ahead = [{"distance": s["at"] - self.x + self.rng.uniform(-self.noise, self.noise), "kind": s["kind"], "facesUs": s["facesUs"]}
                for s in self.stops if -10 < s["at"] - self.x < 500]
+      if self.usual is not None:
+        self.map_info["usualStops"] = [{"distance": self.usual - self.x, "kind": "stopSign", "facesUs": True, "basis": "learned"}]
       self.sm.send('whiskersMapInfo', stops=ahead, **self.map_info)
+    if self.camera is not None and self.frame % 25 == 0:
+      self.sm.send('whiskersRoadSigns', looking=True, stops=[s | {"distance": s["distance"] - self.x} for s in self.camera])
     CS = car_state(vEgo=self.v, aEgo=self.a, standstill=self.v < 0.1, brakePressed=self.brake, gasPressed=self.gas)
     alert = self.warner.update(self.sm, CS, self.engaged, self.manager.current_alert.alert_type, False)
     self.manager.add_many(self.frame, [alert] if alert is not None else [])
@@ -78,6 +86,7 @@ class Drive:
       self.warnings.append((self.x, self.v))
     if showing:
       self.texts.append(current.alert_text_2)
+      self.titles.add(current.alert_text_1)
       self.sound_frames += current.audible_alert == AudibleAlert.prompt
     self.showing = showing
     self.v = max(self.v + self.a * DT_CTRL, 0.0)
@@ -154,6 +163,19 @@ class TestApproach(unittest.TestCase):
     drive.sm.send('carControl', longActive=True)
     drive.sm.send('longitudinalPlan', aTarget=0.1)
     assert len(drive.until(x=420).warnings) == 1
+
+  def test_openpilot_brakes_too_little(self):
+    """It slows down, but the car won't stand at the line: the driver has to know"""
+    for share, warned in ((0.6, True), (1.0, False)):
+      drive = Drive([90], 20.0)  # known this late, stopping takes 2.2 m/s^2
+      drive.engaged = True
+      drive.sm.send('carControl', longActive=True)
+
+      def plan(d, share=share):
+        d.a = -share * d.v ** 2 / (2 * max(90 - d.x, 1.0))
+        d.sm.send('longitudinalPlan', aTarget=d.a, shouldStop=False)
+      drive.until(x=80, driver=plan)
+      assert bool(drive.warnings) == warned, (share, drive.warnings)
 
   def test_plan_counts_only_when_it_drives(self):
     drive = Drive([400], 15.0)
@@ -245,6 +267,39 @@ class TestApproach(unittest.TestCase):
     elsewhere = Drive([300], 15.0, warner=warner)
     elsewhere.latitude = 32.1
     assert len(elsewhere.until(x=360).warnings) == 1
+
+  def test_a_usual_stop(self):
+    """A place where every drive has stopped is warned about like a sign, and once, also if the map has one there."""
+    crossing = {"at": 306, "kind": "stopSign", "facesUs": False}
+    for signs, title in (([], "You Always Stop Here"), ([306], "Stop Sign Ahead"), ([crossing], "You Always Stop Here")):
+      drive, titles = Drive(signs, 15.0), set()
+      drive.usual = 300.0
+      drive.until(x=360, driver=lambda d, titles=titles: titles.add(d.manager.current_alert.alert_text_1))
+      assert len(drive.warnings) == 1 and titles - {""} == {title}, (signs, drive.warnings, titles)
+
+  def test_a_usual_stop_next_to_the_camera(self):
+    """signsd says nothing about the usual stops, and takes over from the map while it looks. What it lists without a sign in sight is on the map"""
+    sign = {"distance": 300.0, "kind": "stopSign", "action": "stop"}
+    light = {"distance": 300.0, "kind": "signal", "action": "stop", "camera": True, "strong": True, "lamp": "red"}
+    green = light | {"action": "nothing", "lamp": "green"}
+    for camera, usual, titles in (([], 300.0, {"You Always Stop Here"}), ([sign | {"camera": True}], 310.0, {"Stop Sign Ahead"}),
+                                  ([sign | {"onMap": True, "sure": True}], 310.0, {"Stop Sign Ahead"}), ([light], None, {"Red Light Ahead"}),
+                                  ([green], None, set()), ([green], 290.0, set()),
+                                  ([green | {"lamp": "other"}], 290.0, {"You Always Stop Here"}),
+                                  ([light], 290.0, {"Red Light Ahead"}), ([], None, set())):
+      with self.subTest(camera=camera, usual=usual):
+        drive = Drive([], 20.0)
+        drive.camera, drive.usual = camera, usual
+        drive.until(x=330.0)
+        self.assertEqual((drive.titles, len(drive.warnings)), (titles, len(titles)))
+
+  def test_usual_stops_end_with_the_map(self):
+    drive = Drive([], 20.0)
+    drive.camera, drive.usual = [], 300.0
+    drive.until(x=100.0)
+    drive.mapd = False
+    drive.until(x=330.0)
+    self.assertEqual(drive.warnings, [])
 
   def test_a_rolling_stop_is_not_a_wrong_sign(self):
     warner = StopAhead()

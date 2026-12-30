@@ -128,6 +128,14 @@ begin() {  # <command> [arguments], called over SSH
 
 parked() { [ "$(get IsOffroad)" != 0 ]; }
 
+radar_safe() {  # <version>. With its object reports on, the radar must not meet a version that can't ignore them: it would follow and brake on them
+  [ "$(get WhiskersIgnoreRadarPoints)" != 1 ] || grep -qs WhiskersIgnoreRadarPoints "$1/openpilot/common/params_keys.h" ||
+    die "$(version_of "$1") can't ignore the radar's object reports, and would brake on them. Take a newer version, or first turn them off with radar_points.py restore"
+}
+
+# the car is on and WhiskersPilot may be driving it. Without its manager nothing drives, and IsOffroad only says how it was when that ended
+in_use() { ! parked && pgrep -f 'manager\.py' > /dev/null; }
+
 stop_openpilot() {
   say "stopping WhiskersPilot"
   sudo systemctl stop comma
@@ -222,6 +230,7 @@ fetch() {  # <ref> <fresh>
   if [ "$os" != "$(< "$ROOT/VERSION")" ]; then
     die "this version needs AGNOS $os and the device has $(< "$ROOT/VERSION"). That download is only on comma's server, so it takes the operator: NO-COMMA-SERVERS.md"
   fi
+  radar_safe "$NEXT"
   cd "$DEV"
 }
 
@@ -330,7 +339,7 @@ reset_data() {  # <keep settings> <erase recordings and maps>
   say "erasing everything but Wi-Fi, SSH access and the way back"
   # etc: Wi-Fi profiles and this device's SSH identity. data, misc, persist and ssh are the operating system's own, and it is using them
   find "$DATA" -mindepth 1 -maxdepth 1 ! -name "$(basename "$DEV")" ! -name openpilot ! -name "$(basename "$CONTINUE")" ! -name params ! -name media \
-    ! -name etc ! -name data ! -name misc ! -name persist ! -name ssh ! -name tmp ! -name lost+found \
+    ! -name etc ! -name data ! -name misc ! -name persist ! -name ssh ! -name tmp ! -name lost+found ! -name 'radar_settings*.json' \
     ! -name scons_cache -exec sudo rm -rf {} +
   sudo find "$DATA/tmp" -mindepth 1 -delete 2>/dev/null || true
   if [ "$2" = 1 ]; then sudo rm -rf "$DATA/media/0"; fi
@@ -342,6 +351,8 @@ reset_data() {  # <keep settings> <erase recordings and maps>
   for name in "${ACCESS[@]}" HasAcceptedTerms; do  # the terms stay accepted if they were
     if [ -s "$PARAMS/d/$name" ]; then cp "$PARAMS/d/$name" "$fresh/$name"; fi
   done
+  # what the radar was told stays in the radar, so this has to stay too
+  if [ "$(get WhiskersIgnoreRadarPoints)" = 1 ]; then cp "$PARAMS/d/WhiskersIgnoreRadarPoints" "$fresh/"; fi
   # Drives are numbered, and the lowest numbers are deleted first when space runs low. Starting over would make the new drives the oldest
   if [ "$2" != 1 ] && [ -s "$PARAMS/d/RouteCount" ]; then cp "$PARAMS/d/RouteCount" "$fresh/RouteCount"; fi
   ln -s "$fresh" "$PARAMS/d.new"
@@ -360,8 +371,11 @@ swap_back() {  # <where the current version goes>
 }
 
 restore_params() {
+  local file name ignored; ignored=$(get WhiskersIgnoreRadarPoints)
   for file in "$DEV/previous_params"/*; do
-    if [ -f "$file" ]; then put_file "$(basename "$file")" "$file"; fi
+    name=$(basename "$file")
+    if [ "$name" = WhiskersIgnoreRadarPoints ] && [ "$ignored" = 1 ]; then continue; fi  # saved before the radar was told to report
+    if [ -f "$file" ]; then put_file "$name" "$file"; fi
   done
 }
 
@@ -435,19 +449,28 @@ EOF
 
 watch() {
   say "start $(< "$TRIAL"): waiting until it runs steadily"
-  if healthy && still_online; then
-    restore_access
-    rm -f "$TRIAL"
-    say "$(version_of "$INSTALL") runs"
-    state "ok"
-    return
-  fi
-  if [ ! -d "$PREVIOUS" ]; then
-    rm -f "$TRIAL"
-    die "it doesn't run, and there is no earlier version to go back to"
-  fi
+  local drove=0
+  while true; do
+    # away from home there is no Wi-Fi to come back
+    if healthy && { [ "$drove" = 1 ] || still_online; }; then
+      restore_access
+      rm -f "$TRIAL"
+      say "$(version_of "$INSTALL") runs"
+      state "ok"
+      return
+    fi
+    if [ ! -d "$PREVIOUS" ]; then
+      rm -f "$TRIAL"
+      die "it doesn't run, and there is no earlier version to go back to"
+    fi
+    { screen 25; openpilot_log 5 1; } || true
+    in_use || break  # right before it is stopped: never while the car is on
+    drove=1
+    say "something is wrong, but the car is on: deciding once it is off"
+    state "trial: something is wrong, deciding once the car is off"
+    while in_use; do sleep "${WHISKERS_CAR_POLL:-5}"; done
+  done
   say "it doesn't run, going back to the version before"
-  { screen 25; openpilot_log 5 1; } || true
   stop_openpilot
   restore_params
   swap_back "$FAILED"
@@ -482,6 +505,7 @@ deploy() {  # <ref> <fresh> <reset> <keep settings> <erase recordings and maps> 
 rollback() {  # <with the settings from before>
   parked || die "the car is on"
   [ -d "$PREVIOUS" ] || die "there is no previous version"
+  radar_safe "$PREVIOUS"
   save_access
   write_continue
   ACTIVATING=1

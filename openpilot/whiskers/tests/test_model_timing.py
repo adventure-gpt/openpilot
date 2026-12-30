@@ -1,6 +1,8 @@
 """model_timing.py, which is run over SSH on the parked 3X: it restores what it changes, refuses while the car is on, and here times
 every model built by CI through modeld's own ModelState."""
+import os
 import signal
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,8 +24,10 @@ class TestPieces(OpenpilotTestCase):
       note, real = Path(folder) / "note", Path(folder) / "real"
       note.write_text("compile failed (1)")
       real.write_bytes(b"x" * 4096)
-      with mock.patch.object(model_timing, "model_path", lambda _: real), mock.patch.object(model_timing, "knav_path", lambda _: note):
-        assert list(model_timing.installed_models()) == [STOCK]
+      for signs, names in ((note, [STOCK]), (Path(folder) / "none", [STOCK]), (real, [STOCK, model_timing.SIGNS, model_timing.BESIDE])):
+        with mock.patch.object(model_timing, "model_path", lambda name, signs=signs: signs if name.startswith('road_signs') else real), \
+             mock.patch.object(model_timing, "knav_path", lambda _: note):
+          assert list(model_timing.installed_models()) == names
 
   def clocks(self, before: str, car_comes_on=False) -> list[bool]:
     calls: list[bool] = []
@@ -48,6 +52,14 @@ class TestPieces(OpenpilotTestCase):
     assert "park" in str(stop.exception)
 
 
+class TestBeside(unittest.TestCase):
+  def test_a_network_that_does_not_start(self):
+    """says how it ended, so that a computer without its instructions is told from a mistake, and nothing waits for it"""
+    with self.assertRaises(ChildProcessError) as error:
+      model_timing.beside([sys.executable, "-c", "import sys; sys.exit(3)"], dict(os.environ))
+    assert str(error.exception) == "exit 3"
+
+
 class TestEveryBuiltModel(OpenpilotTestCase):
   def test_loads_and_runs_in_modelds_own_code(self):
     models = model_timing.installed_models()
@@ -56,7 +68,7 @@ class TestEveryBuiltModel(OpenpilotTestCase):
     Params().put_bool("IsOffroad", True, block=True)
     results = model_timing.run(Params(), 5)
     print(model_timing.report(results))
-    if all(r.get("error") == f"exit {-signal.SIGILL}" for r in results):
+    if any(r.get("error") == f"exit {-signal.SIGILL}" for r in results):  # a small network may do without the instruction that is missing
       self.skipTest("built for the processor of another computer")  # GitHub's differ, and the build is shared
     assert [r["model"] for r in results] == list(models) and not [r for r in results if "error" in r], results
     assert all(r["median_ms"] > 0 and r["peak_ram_mb"] > 0 for r in results)

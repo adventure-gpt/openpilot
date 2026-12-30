@@ -76,9 +76,14 @@ class DriveStart:
     return self._latch.driving
 
   @property
+  def before_driving(self) -> bool:
+    """The car is on and hasn't been driven yet, whatever the setting says."""
+    return bool(self._ignition) and not self.driving and not self._failed and ui_state.started
+
+  @property
   def parked(self) -> bool:
     """The car is on and hasn't been driven yet, and the screen for that is wanted."""
-    return bool(self._ignition) and not self.driving and self._on and not self._failed and ui_state.started and ui_state.navigation_enabled
+    return self.before_driving and self._on and ui_state.navigation_enabled
 
   def fail(self) -> None:
     """For an except block. What asks where to go must never cost the road: without it, the screen is the camera alone, as while driving."""

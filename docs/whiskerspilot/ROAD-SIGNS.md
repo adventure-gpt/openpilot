@@ -1,0 +1,192 @@
+# Stop signs and traffic lights: camera and map together
+
+The map misses stop signs, has some in the wrong place, and never knows what color a light is. So the road camera looks for both, and what it sees is
+joined with the map. Two settings, both **off**, and **never tried in the car**:
+
+| Setting | Default | What it does |
+|---|---|---|
+| Look for Signs and Lights (Settings, Whiskers, Alerts) | off | The camera looks for stop signs and lights and shows them. Stop Ahead Warning then also warns of signs that the map doesn't have and of red lights. It never brakes |
+| Stop for Signs and Red Lights (Settings, Whiskers, Driving) | off | **On Map** brakes for the map's stop signs and for its lights while the camera sees them red. **All** also brakes for what only the camera sees. Needs WhiskersPilot's gas and brake, and the setting above |
+
+**It can miss a sign or a light, and it can stop for a wrong one. From about 35 mph on it is mostly too late for what the map doesn't have**
+([at other speeds](#at-other-speeds)). openpilot's driving model stops for many of them by itself, as before; this only adds to it.
+
+## What it does
+
+`signsd` takes a picture of the road camera four times a second and gives it to a small network (350,000 weights, made for this). The network says where
+stop signs and lights are in the picture and which lamp is lit.
+
+The graphics chip belongs to the driving model, which needs 30.8 of every 50 ms on the 3X
+([upstream's own measurement](IDEAS.md)). The whole network at once would make it wait. So the network is cut into four pieces of about the same size, and
+one of them runs after each picture that the driving model has finished. What is in a picture is known 0.15 s after it was taken.
+
+`openpilot/whiskers/road_signs.py` follows each thing over many pictures. A real sign stands still on the ground and grows in the picture as the car comes
+closer, at the pace that fits a sign's real size. That gives its distance, and leaves out red octagons that are something else: the small one on a
+yellow "stop ahead" sign, one on a truck, one for the side road. Then it is joined with the map:
+
+| | Camera sees it | Not yet | Had a clear view of nothing |
+|---|---|---|---|
+| Stop sign the map is sure of | stop | stop | slow down to 10 mph |
+| Stop sign the map only expects, or a place where the car has always stopped | stop | nothing | nothing |
+| Stop sign the map doesn't have | stop, with **All** | | |
+| Light, on the map | stop at red | nothing | nothing |
+| Light the map doesn't have | the same, with **All** | | |
+
+"Nothing" means that the driving model decides, as without this, or another setting: Complete Stop and Stop Where You Always Stop go on stopping
+where the car has always stopped. Green, red and green at once, or a lamp it can't make out do nothing. Yellow counts as red if the light was
+green just before; one that only flashes yellow does nothing. A light that was red stays so for up to two seconds while its color can't be made out.
+
+**A lit green light over our way that is at least as tall in the picture as every red one of a junction overrules them.** Lights are about the same size, so
+the red ones can't hang nearer, whatever their place seems to be: they are the same junction's, for another road or lane. On the first night drive
+(2026-12-29) the cross street's dim red ones seemed up to 70 m nearer than our green one, and it wanted to stop for them four times, 3.3 s in all. With this
+it doesn't, and on drives 3 and 7 nothing changed. On drive 2 a false stop that was there before asks for 2.0 m/s² instead of 1.8. That is one night drive
+and one junction, in a replay.
+
+**A light that no map has** looks like a stop sign to a car that only knows where it always stopped. With Look for Signs and Lights on, a green light
+there calls the stop off, and Learn Stop Signs forgets the place once it is passed (`openpilot/whiskers/seen_lights.py`). A red one never ends any
+braking, a sign on the map is never called off, and neither is one that the camera sees. On drives 2, 3 and 7 every one of the 9 signs and 9 lights was
+taken as if it had been learned: the 9 signs were braked for exactly as without the camera, and no light would have been learned. **With the setting off,
+as it is by default, nothing of this helps:** the car can brake at such a light while it is green. The gas pedal drives on.
+
+Where to stop comes from the sign or light itself, 2 m before the sign and 20 m before the lamps, and from the map. For a sign, the nearer it is the more
+the camera's place counts. For a light, that is the middle of both from afar and the nearer one in the last 30 m. The 20 m, and 10 m before the map's
+point, come from nine lights on these drives: the lamps seemed 3 m behind the line from afar and 14 m from near, give or take 10. A painted line seen
+from above (`stop_line.py`, no network) moves a known stop nearer, or up to 10 m farther for a light, which is still well before the lamps.
+
+## What keeps a wrong one harmless
+
+- It only ever makes the plan slower. At most 2.2 m/s² for what the camera sees, 1.7 for what only the map says, and never at once: the brakes take a
+  second and a half to get there.
+- A stop that would take more than that isn't begun. Only if camera and map agree and it is nearly enough, the car brakes all the same and crosses the line
+  slower. Stop Ahead Warning speaks up in both cases.
+- **The gas pedal ends it at once**, and the same sign doesn't stop the car again.
+- A light that turns green lets go of the brakes within half a second. Once the car stands, it waits for the gas pedal: it never drives off by itself.
+  A car that is about to stand at the line does so, also if the light can't be seen anymore from there.
+- For a sign that the map doesn't have, more is asked: it has to face the car, stand within 6 m of its way, be clear, and have grown as a sign of that
+  size does. A red light has to have a light's shape and height.
+- Above 60 mph it only stops for what both know.
+- **DO NOT ENTER signs** look like stop signs to the network, with a score of up to 0.92, and stand at every ramp of a highway. `white_bar` reads what is on the
+  sign: their bar has a dark gap above and below, where a stop sign has its letters. Of 293 looks at 13 of them 98 % were told, and none of 585 looks at 29
+  stop signs was taken for one. On 136 minutes of ten newer drives that the network had never seen, day and night, it had braked once for nothing, for these signs
+  in a parking lot, and doesn't now. The other 50 stops stay exactly as they were.
+- A sign that isn't on the map counts only once it is 18 pixels high, 110 m away, so that this can be told.
+- The driving model goes first. If it loses pictures or takes more than 42 of its 50 ms, or a piece of the network takes more than 40 ms, the network looks
+  half as often, then not at all for that drive.
+
+## How it was checked
+
+On recorded drives and pictures, 2026-12-29. **This is not a road test, and few signs were on these drives.**
+
+**Two drives, each judged with a network that had never seen that drive**, by the code that runs on the 3X, with the 0.15 s that the four pieces take:
+
+| | Drive 3 (11.8 miles, 23 min) | Drive 7 (12.8 miles, 27 min) |
+|---|---|---|
+| Map alone, as before | stop signs 2 of 2, red lights 0 of 2 | stop signs 1 of 5, red lights 0 of 3 |
+| **On Map** | 2 of 2, 2 of 2, no false braking | 2 of 5 (the map lacks three), 3 of 3, no false braking |
+| **All** | 2 of 2, 2 of 2, no false braking | 5 of 5, 3 of 3, false braking once |
+| Camera without any map | 2 of 2, 2 of 2, false braking once | 5 of 5, 3 of 3, false braking three times |
+| Map's places 15 m too far or too near | 2 of 2, 2 of 2, false braking never or once | 5 of 5, 3 of 3, false braking once |
+| Half as many pictures, without any map | 2 of 2, 2 of 2, false braking once | 5 of 5, 2 of 3, no false braking |
+
+"Of 5" are the places where the car had to stop. One counts if the setting brakes for it, and if it was known early enough for that: with 2.2 m/s² for what
+the camera sees, with 1.7 for what only the map has.
+
+- The false braking with **All** was 0.1 s at up to 0.5 m/s², for a light that really was red for the car's lane but seemed nearer than it was. A second pair
+  of networks, which also hasn't seen drive 2 (3 drives, 25 miles), did it twice: the same light, 2.8 s at up to 0.5 m/s², and 0.9 s at up to 1.8 m/s² for
+  one that was red and turned green just before the car was there.
+- Without the map there were 7 for both networks together, five of them at such lights. One was 0.2 s at 2.2 m/s²: in a replay the car doesn't slow down, so
+  what is asked for grows. One was for another road's red lights while the car turned, 1.7 s at 0.6 m/s², the last lasted 0.2 s before a red light. The
+  rules before had only 2, but stopped for less: the next table.
+- The camera clearly saw some 50 other stop signs on these two drives, for side roads and the other direction. The car would not have braked for any.
+- Without the map, a stop sign was known 18 to 92 m before the line, a red light 97 to 200 m. Two of the stop signs on drive 7 were hidden until then and
+  took 1.6 m/s².
+- 30 m before a light, its line was told up to 13 m too far with the map and 26 m without.
+- 11 painted lines were found on drives 2, 3 and 7. One was the crossing road's own, one was too faint to tell, the others were stop lines and crosswalks.
+
+### At other speeds
+
+A replay can't say how a stop ends, or what happens on a faster road. `again.py` drives the recorded roads again with a simulated car at any speed: it sees
+what the network made of the picture taken at that place, brakes as the code asks, with the Sonata's own delay, and is followed to the line. How often it
+stood there, no more than 3 m past the last right place, of 19 (ten places, nine of them judged with two networks each):
+
+| mph | 15 | 20 | 25 | 30 | 35 | 40 | 45 | 55 | Braked for nothing, at 15 speeds |
+|---|---|---|---|---|---|---|---|---|---|
+| With the map | 17 | 15 | 12 | 11 | 11 | 9 | 8 | 6 | 2 times |
+| the rules before | 16 | 12 | 11 | 10 | 11 | 8 | 6 | 4 | 5 times |
+| Without any map | 15 | 13 | 10 | 9 | 3 | 0 | 0 | 0 | never |
+| the rules before | 13 | 11 | 7 | 7 | 0 | 0 | 0 | 0 | 4 times |
+
+- **The table above is about knowing in time at the speed that the car had, this one about the stop itself.** Three of the ten places aren't on the map,
+  and the camera was never certain of those from more than 45 m away. From 30 mph on nothing here stops for them.
+- Without the map, a sign is certain from 70 to 95 m. Stopping with 2.2 m/s² takes 66 m from 35 mph and 104 m from 45 mph. So on faster roads only the
+  map's word, or the driver, is in time. It takes a network that sees farther to change that.
+- At one of the two red lights here the lamps hang 46 m behind the line. The simulated car crosses that line at 5 to 14 mph and stands after it. At the
+  other it stands up to 45 mph.
+- What it braked for wrongly: 1.1 s, 4 mph lost, for a red light that seemed too near, and 2.1 s, 5 mph lost, for an oncoming truck. The rules
+  before also braked for the small sign on a yellow "stop ahead" sign.
+- In WhiskersSim (29 scenes on generated roads, the driving model included, [run](https://github.com/adventure-gpt/openpilot/actions/runs/52519509221))
+  the car crosses the line of a red light at 7 mph, before at 14, and stands after it. It still runs a stop sign that only the camera sees, at 34 mph: the
+  drawn sign doesn't grow in the network's eyes as real ones did, so it is certain at 27 m only. The scenes without a stop are as before.
+- Other cars are where they were, and the lights have the color they had. Painted lines, which correct the place, take no part.
+- The rules were chosen on these same roads, with only two red lights that count here. So these numbers are more likely too good than too bad.
+
+### Single pictures
+
+**1,804 road pictures of comma10k** from 177 other cars' devices, none of them in the training, with 22 stop signs and 2,193 lights of 12 pixels or more, one picture
+at a time. In the car a thing has to hold up over many pictures, so this is about the network alone:
+
+| Score from | Stop signs: right of what it says, found of what is there | Lights |
+|---|---|---|
+| 0.30 | 20 % (85 wrong), 95 % (21 of 22) | 62 %, 82 % |
+| 0.45 | 42 % (22 wrong), 73 % (16 of 22) | 88 %, 68 % |
+| 0.60 | 70 % (7 wrong), 73 % (16 of 22) | 98 %, 49 % |
+
+- A red light was read as red in 420 of 421 pictures. A green one was read as red in 4 of 298.
+- Missed: signs at night, seen from the side, or behind a car. Wrong: red shop signs, the back of a red truck, orange construction signs.
+
+**What this doesn't show**
+
+- All of the car's own video in full resolution is from one rainy day. No sun, snow or night on our roads.
+- The rules were made while looking at drive 7 and changed after judging drive 3: its first run had one false braking, 0.4 s at 1 m/s² for the red arrow of a
+  turning lane. So only the network meets these drives for the first time, not the rules. The next drives are the first real test of both.
+- 7 stop signs and 5 red lights are too few to say how often it misses one.
+- The network in this repository was trained with these drives too. Its own numbers on them would prove nothing.
+- Drive 1 has only small video, so its two stop signs that the map lacks can't be judged.
+
+## New drives make it better
+
+Everything here runs on the PC, and the pictures stay there: they show where you live.
+
+```
+python -m openpilot.tools.whiskers.lab.signs.label teacher <drive>/files/*/fcamera.hevc   # a big detector looks at everything
+python -m openpilot.tools.whiskers.lab.signs.watch new.onnx looks/ <drive>/files/*/fcamera.hevc  # and the small one
+python -m openpilot.tools.whiskers.lab.signs.label todo stopSign      # sheets with only what they disagree on, or neither is sure of
+python -m openpilot.tools.whiskers.lab.signs.label say 3=wrong 4-9=yes 12=red
+python -m openpilot.tools.whiskers.lab.signs.train --out runs/new.pt --without <drive to test on> --export new.onnx
+```
+
+The most is learned from what only the small network sees (`todo ... --small`): its own mistakes. Training gives them a share of their own.
+
+Then the judgment, with the same code that runs on the 3X: `evaluate.py record`, then `draft`, which guesses from the drive what there was, for you to
+correct in `truth.json` with the video beside it, then `judge`. It counts
+stop signs and red lights known in time, and false stops, with the map, without it, and with the map's places moved by 15 m. `again.py` drives the same
+roads at other speeds and says where the car stands. Before a new network
+goes into `openpilot/selfdrive/modeld/models/` (`--export new.onnx` also writes `new_1.onnx` to `new_4.onnx`, they are `road_signs_1.onnx` and so on
+there), train one without a drive and judge it on that drive. `evaluate.py places` writes
+what the camera saw as places for the map. That list names where you drive and stays on the PC.
+
+The big detector is D-FINE-L (Apache-2.0). The network starts from ImageNet's weights of MobileNetV4 (Apache-2.0). It learned from COCO, Open Images
+and [comma10k](https://github.com/commaai/comma10k) (MIT, from GitHub), and from this car's own drives. No picture is in this repository.
+
+## What only the car can answer
+
+- [ ] **Time.** Measured on the parked 3X on 2026-12-29 with `model_timing.py`: a piece takes 17 ms, the slowest 28. The driving model beside it takes 32.5 ms
+      instead of 32.1, 34.2 at most. By the first rule, a piece no longer than what is free, the camera part would have turned itself off within
+      seconds. Not measured while driving, with the cameras and the recording at work. So look at it after the first drives: `whiskersRoadSigns.slowestPart` and `modelV2.frameDropPerc`.
+- [ ] **Looking only, for at least five drives**, with Look for Signs and Lights on and Stop for Signs off. Every sign and light the car passes is
+      a test, in sun, at night and in rain. Then judge those drives as above.
+- [ ] Then **On Map**, below 30 mph, with nobody behind, foot over the brake: does it begin early enough, and stand at the line? Lights above all: where
+      their line is comes from nine of them.
+- [ ] **All** last, and only when the drives before had no false stop that would have braked.
+- [ ] Night, low sun, snow on signs, flashing lights, arrows for another lane, temporary lights and flaggers' signs: hardly any or none of these were
+      in the recorded drives.

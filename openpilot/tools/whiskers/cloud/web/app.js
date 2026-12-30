@@ -723,8 +723,9 @@ async function statusPage(alive) {
     for (const path of session.archive ? [ARCHIVE.list + "?known=1", ARCHIVE.list] : []) {
       const said = await get(path), old = path !== ARCHIVE.list;
       if (!alive()) return;
-      fill(store, panel("Archive on your PC", el("p", {class: "large"}, el("i", {class: "dot" + (said.available ? " green" : " grey")}), said.available ? "On" : old ? "Looking for it" : AWAY[said.why] || AWAY.broken),
+      fill(store, panel("Archive on your PC", el("p", {class: "large"}, el("i", {class: "dot" + (said.available ? said.health && said.health.problem ? " amber" : " green" : " grey")}), said.available ? "On" : old ? "Looking for it" : AWAY[said.why] || AWAY.broken),
         said.available || old ? null : el("p", {class: "soft"}, said.says),
+        said.health && said.health.text ? el("p", {class: said.health.problem ? "problem" : "soft"}, said.health.text) : null,
         facts([["Drives", String(said.drives.length)], ["Size", bytes(said.drives.reduce((sum, d) => sum + d.size, 0))], ["Free there", said.free ? bytes(said.free) + " of " + bytes(said.total) : null],
           ["Still to be copied", said.available ? count(said.drives.reduce((sum, d) => sum + d.lacks, 0), "file") : null], ["Being looked through", said.available && said.preparing ? count(said.preparing, "video") : null],
           ["Seen", said.available ? null : said.at ? ago(said.at, said.now) : "never"]]),

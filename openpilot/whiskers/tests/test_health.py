@@ -80,6 +80,21 @@ class TestLines(OpenpilotTestCase):
     assert "14 objects" in lines["Radar"][1] and lines["Copies"][0] == "green" and "2 hours ago" in lines["Copies"][1]
     assert "25 seconds" in lines["GPS"][1] and "orbit data" in lines["GPS"][1]
 
+  def test_the_archive_on_the_computer(self):
+    folder = drive_records.folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    now = time.time()  # noqa: TID251
+    (folder / "last_pc_copy").write_text(str(int(now)))
+    (folder / "archive.json").write_text(json.dumps({"text": "71 of 2,000 GB free.", "problem": False, "at": now - 7200}))
+    state, text = self.lines()["Copies"]
+    assert state == "green" and text.endswith("The archive on your computer, 2 hours ago: 71 of 2,000 GB free."), text
+    (folder / "archive.json").write_text(json.dumps({"text": "It is full.", "problem": True, "at": now}))
+    state, text = self.lines()["Copies"]
+    assert state == "amber" and text.endswith("The archive on your computer, just now: It is full."), text
+    for nothing in ("{}", "[]", "{", '{"text": 5}', '{"text": "x", "problem": true, "at": null}'):
+      (folder / "archive.json").write_text(nothing)
+      assert "archive" not in self.lines()["Copies"][1] and self.lines()["Copies"][0] == "green"
+
   def test_bad_input_and_stale_messages(self):
     params = Params()
     Path(params.get_param_path("WhiskersGpsAid")).write_bytes(b"{")

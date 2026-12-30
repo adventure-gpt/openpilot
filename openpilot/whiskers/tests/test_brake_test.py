@@ -629,11 +629,12 @@ class TestPlannerd(OpenpilotTestCase):
     params.put("CarParams", sonata(strong=True).to_bytes(), block=True)
     params.put_bool("WhiskersBrakeTest", turned_on, block=True)
     pm = messaging.PubMaster(self.SERVICES)
-    plans, tests = messaging.sub_sock('longitudinalPlan', timeout=20000), messaging.sub_sock('whiskersBrakeTest')
     planned, tested = [], []
     managed_processes['plannerd'].start()
     try:
       assert pm.wait_for_readers_to_update('modelV2', 20)
+      # only now: a new publisher drops the readers that were there before it, and on a busy computer the first plan was gone
+      plans, tests = messaging.sub_sock('longitudinalPlan', timeout=20000), messaging.sub_sock('whiskersBrakeTest')
       time.sleep(0.5)
       v, frame = 22 * MPH, 0
       while frame < seconds / DT_MDL:

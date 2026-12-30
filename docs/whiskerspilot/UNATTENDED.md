@@ -13,7 +13,7 @@ On Windows in the project folder, with `PYTHONUTF8=1` set, or in WSL in `/root/w
 
 ```
 python openpilot/tools/whiskers/device.py --host <address> status   # the first time; the address is remembered
-python openpilot/tools/whiskers/device.py deploy                    # the newest whiskerspilot from GitHub
+python openpilot/tools/whiskers/device.py deploy --ref <commit>     # that version from GitHub, always say which
 python openpilot/tools/whiskers/device.py deploy --ref my-branch    # another branch, or a commit
 python openpilot/tools/whiskers/device.py deploy --clean            # download and build everything from nothing
 python openpilot/tools/whiskers/device.py rollback                  # back to the version before; again: forward
@@ -111,6 +111,7 @@ back is tested with stand-ins only. The way there worked on the 3X on 2026-12-24
 | That you accepted the terms, if you did | You already have. If you hadn't, it asks. |
 | Recorded drives and offline maps | They can't be downloaded again. `--erase-media` erases them too. |
 | The previous version and its settings | For the rollback |
+| Ignore the Radar's Object Reports, if it is on, also after a reset | The reports stay on in the radar. `deploy` and `rollback` refuse a version that can't ignore them |
 
 `--keep-settings` keeps the settings as well. The Mapbox token is a setting: without that option it has to be entered again on the phone page.
 

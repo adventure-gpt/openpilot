@@ -12,6 +12,12 @@
 Typing on the 3X is only possible while the car is stopped. Once it moves, or a critical alert comes, the keyboard, the search results and the phone's
 code close by themselves, and nothing is set. The destination is forgotten when the car is turned off.
 
+To end the route while driving, hold the cruise control's **cancel button** on the steering wheel for 5 seconds. A short press only cancels cruise, as always, and holding
+it cancels cruise too. The setting is "Hold Cancel to End the Route" in Settings, Whiskers, Navigation, on by default. Tested with simulated button presses only: the
+recorded drives have none of this button yet.
+
+If nobody knows the house number, but the offline map has a road by that name within 25 km, the search offers the road first and says so. It leads to the middle of the road.
+
 ## Where To? Before You Drive
 
 Settings, Whiskers, Navigation; on by default. When the car is on and hasn't been driven yet, the driving screen is shared:
@@ -72,7 +78,7 @@ Both are used, each for what it is better at, and either one works without the o
 | | With a connection | Without one |
 |---|---|---|
 | Routes | Mapbox, with traffic. If it fails: your server, the 3X itself, the public Valhalla | The router on the 3X |
-| Map | The file on the 3X. Mapbox where it ends | The file on the 3X, and Mapbox's tiles from the last 30 days |
+| Map | The file on the 3X. Mapbox where it ends. With `NavTilesSource` on `mapbox` the screen always shows Mapbox; the driving model gets the file first | The file on the 3X, and Mapbox's tiles from the last 30 days |
 | Search | Mapbox: businesses too | Addresses from the details file |
 | Arrival time | Corrected every 4 minutes for today's traffic | From when the route was made |
 
@@ -166,8 +172,8 @@ the route drawn on it, and the next maneuver with its distance.
   instruction, **and** WhiskersPilot is steering. Until you engage, and while your turn signal pauses the steering, it says "Ready to
   follow the route". Everything else says "Directions only" and why.
 
-Between GPS fixes, the map and the distance to the next turn move on with the car, for at most 1.5 seconds. GPS is always a little
-late, and without this the model would see the turn a few meters too far away.
+Between GPS fixes, the map and the distance to the next turn move on with the car, for at most 1.5 seconds. On the 3X they also
+count the 0.6 seconds that a fix is already old when it arrives. Without this the model would see the turn a few meters too far away.
 
 Steering limits, panda safety and your override are the same with either model.
 
@@ -177,7 +183,8 @@ Lane changes for the route are separate from the model and off by default: see [
 
 The route model draws a turn; whether the car's power steering can turn the wheel that far is another question. So `navd` looks for the turns on
 the route that need a lot of steering wheel, and WhiskersPilot says so early: "You Steer: Tight Turn in 600 ft", with one chime. **It is only a
-message. It doesn't steer, brake, slow down or disengage, and WhiskersPilot goes on trying to make the turn.**
+message. It doesn't steer, brake, slow down or disengage.** Slowing down for the turn and trying it are settings of their own: [TURNS.md](TURNS.md). With "Try Tight
+Turns" on, the text is "Be Ready to Steer".
 
 - While WhiskersPilot steers, 10 seconds ahead, but at least 600 feet and at most a quarter mile. The text stays until the turn is done, except while
   the car stands or once you steer.

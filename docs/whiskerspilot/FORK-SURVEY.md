@@ -225,6 +225,8 @@ Value for this driver against cost. "Short 3" is number 3 above.
 - **Cloud services of the forks** (sunnylink, FrogPilot API, carrot_man phone apps, Konik). A third party gets drives or places; WhiskersCloud is ours.
 - **Web dashboards with a live HUD (dragonpilot dashy).** Non-commercial license.
 - **Speed cameras, traffic light CAN stops, Korean navigation links (CarrotPilot).** Country or car specific, or scraping.
+- **Emergency braking by letting 0x160 through (sunnypilot `hkg-canfd-radar-tracks`).** Only for CAN FD cars whose camera sends it. Why, and what there is for the
+  Sonata: [AEB.md](AEB.md#what-sunnypilots-branch-for-can-fd-cars-does-and-why-it-cant-do-that-here).
 - **Hiding interface elements, always showing the set speed.** Upstream's screen is already small and always shows the set speed box.
 - **Plugin framework (`OxygenLiu/openpilot-plugins`).** A layer we don't need in our own fork.
 - **mapd and comma's connect web app.** Already part of ideas 3 and 21.

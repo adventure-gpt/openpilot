@@ -2,8 +2,10 @@
 
   drives   one row a drive          minutes  one row a minute, "facts" is JSON      events   one row for each thing that happened, "facts" is JSON
   settings what each drive ran with     trips, names: habits.py          labels   who drove, as somebody said. Never guessed
+  private  drivers whose drives stay on this computer, and out of every list that isn't about them
 
-drives, minutes, events and settings are made anew from the signals whenever the detectors change. Labels and names are people's, and are never overwritten.
+drives, minutes, events and settings are made anew from the signals whenever the detectors change. Labels, names and private are people's, and are never
+overwritten.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ create index if not exists events_kind on events(kind, severity);
 create index if not exists events_drive on events(drive, t);
 create table if not exists settings(drive text, name text, value text, primary key(drive, name));
 create table if not exists labels(drive text primary key, driver text, note text);
+create table if not exists private(driver text primary key);
 create table if not exists trips(id text primary key, drive text, start real, stop real, km real, line text, partial int, source text);
 create table if not exists names(name text primary key, lat real, lon real);
 """

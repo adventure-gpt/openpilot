@@ -1,4 +1,5 @@
 """Road details from the map: which stop faces the car, the limit for its direction, and never anything from a road it isn't on."""
+import math
 import tempfile
 import time
 import tracemalloc
@@ -10,6 +11,7 @@ import numpy as np
 import openpilot.cereal.messaging as messaging
 from openpilot.selfdrive.navigation import map_details as md
 from openpilot.selfdrive.navigation import road_ahead
+from openpilot.selfdrive.navigation.helpers import FIX_AGE
 from openpilot.selfdrive.navigation.mapinfod import MAX_POSITION_ERROR, MapInfo, message
 from openpilot.tools.whiskers import map_details as builder
 
@@ -61,7 +63,10 @@ class Car:
 
   def drive(self, east: float, north: float, bearing: float = 0.0, speed: float = 15.0, accuracy: float = 3.0, fix: bool = True,
             age: float = 0.0, route: list | None = None):
+    """The car is there now. Its receiver says where it was a moment ago."""
     now = time.monotonic()
+    late = speed * FIX_AGE['gpsLocation']
+    east, north = east - late * math.sin(math.radians(bearing)), north - late * math.cos(math.radians(bearing))
     gps = messaging.new_message('gpsLocation', valid=True)
     gps.gpsLocation.longitude, gps.gpsLocation.latitude = at(east, north)
     gps.gpsLocation.bearingDeg, gps.gpsLocation.speed, gps.gpsLocation.hasFix = bearing % 360, speed, fix
@@ -435,6 +440,52 @@ class TestRoute(MapTestCase):
     car.drive(0, 330, route=route)
     assert self.stops(car.drive(25, 391, bearing=52)) == [], "one odd fix, not where the last road ends"
 
+  def highway(self) -> Town:
+    """An exit that starts beside the right lane, and comes to a stop sign"""
+    town = Town()
+    town.road((0, 0), (0, 600), (0, 2000), name="Freeway", highway="motorway", oneway="yes", maxspeed="65 mph")
+    town.road((0, 600), (6, 680), (9, 760), sign := (60, 1000), (80, 1040), highway="motorway_link", oneway="yes")
+    town.road((-300, 1040), (80, 1040), (400, 1040), name="Oak Avenue", highway="secondary")
+    town.node(*sign, highway="stop", direction="forward")
+    return town
+
+  def test_an_exit_beside_the_highway(self):
+    """The right lane and a GPS that is off by a few meters fit the exit better. The car braked at 70 mph for the stop sign at its end."""
+    for route in ([(0, 0), (0, 2000)], None):
+      car = self.car(self.highway())
+      for north in range(500, 860, 30):
+        ahead = car.drive(9, north, bearing=2, speed=31.0, route=route)
+        assert self.stops(ahead) == [] and ahead.road_name == "Freeway", (north, ahead)
+
+  def test_the_highway_bends_and_the_exit_goes_straight(self):
+    town = Town()
+    town.road((0, 0), (0, 600), (-9, 612), (-60, 760), (-300, 1500), name="Freeway", highway="motorway", oneway="yes", maxspeed="55 mph")
+    town.road((0, 600), (0, 700), sign := (0, 800), (0, 840), highway="motorway_link", oneway="yes")
+    town.road((-30, 840), (0, 840), (300, 840), name="Oak Avenue", highway="secondary")
+    town.node(*sign, highway="stop", direction="forward")
+    assert self.stops(self.car(town).drive(0, 400, speed=25.0)) == []
+
+  def test_taking_the_exit(self):
+    """Also if the route goes on"""
+    for route in ([(0, 0), (0, 2000)], None):
+      car = self.car(self.highway())
+      for north in range(500, 760, 25):
+        car.drive(float(np.interp(north, [600, 680, 760], [0, 6, 9])), north, bearing=4 if north > 600 else 0, speed=25.0, route=route)
+      for north in (800, 825, 850):
+        ahead = car.drive(9 + 51 * (north - 760) / 240, north, bearing=12, speed=20.0)
+      (kind, distance, sure), = self.stops(ahead)
+      assert kind == "stopSign" and sure and 120 < distance < 175, ahead
+
+  def test_no_stop_sign_on_a_highway(self):
+    """The states' lists have some of a ramp or a side road that ended up on the main lanes"""
+    for kind, there in (("motorway", False), ("trunk", False), ("primary", True)):
+      town = Town()
+      town.road((0, 0), (0, 400), (0, 1200), name="Freeway", highway=kind, oneway="yes", maxspeed="55 mph")
+      town.road((0, 400), (300, 400), name="Oak Avenue", highway="secondary")
+      town.signs = [(6, 391, 4.0, md.STOP)]
+      ahead = self.car(town).drive(0, 100)
+      assert any(s.kind == md.STOP and s.basis == md.LISTED for s in ahead.stops) == there, (kind, ahead)
+
   def test_navd_gone(self):
     car = self.car(self.town())
     assert car.drive(0, 100, route=[(0, 0), (0, 800)]).on_route
@@ -463,6 +514,19 @@ class TestCurves(unittest.TestCase):
       self.assertAlmostEqual(curve.start, 200, delta=40)
       self.assertAlmostEqual(curve.end, 200 + np.radians(abs(degrees)) * radius, delta=45)
 
+  def test_a_point_that_is_a_little_off(self):
+    points, distances = self.arc(180, 35, 11)
+    first, = road_ahead.find_curves(points, distances)
+    points[len(points) // 2] += np.array(at(0.7, 0)) - at(0, 0)
+    curves = road_ahead.find_curves(points, distances)
+    assert first.radius > 170 and min(c.radius for c in curves) > 130, f"0.7 m don't make it a bend of 100 m: {curves}"
+
+  def test_a_corner_stays_one(self):
+    for east, north in ((200, 200), (150, 330), (100, 50)):
+      points = np.array([at(0, 0), at(0, 200), at(east, north)])
+      curve, = road_ahead.find_curves(points, md.lengths_along(points))
+      assert curve.radius < 25, f"{east} {north}: {curve}"
+
   def test_straight_and_gentle(self):
     straight = np.array([at(0, n) for n in range(0, 500, 50)])
     assert road_ahead.find_curves(straight, md.lengths_along(straight)) == []
@@ -482,6 +546,49 @@ class TestCurves(unittest.TestCase):
     curve, = car.drive(0, 50).curves
     self.assertAlmostEqual(curve.advisory, 30 * MPH, 2)
     self.assertAlmostEqual(curve.radius, 100, delta=10)
+
+
+class TestMotorwayCurves(MapTestCase):
+  def bend(self, highway: str, radius: float, **tags) -> Car:
+    town = Town()
+    bend = [(radius * (1 - np.cos(a)), 400 + radius * np.sin(a)) for a in np.linspace(0, np.pi / 6, 6)]
+    end = np.array(bend[-1]) + 600 * np.array([0.5, 0.75 ** 0.5])
+    town.road((0, 0), *bend, tuple(end), name="Freeway", highway=highway, oneway="yes", **tags)
+    return self.car(town)
+
+  def test_no_tighter_than_the_road_is_built_for(self):
+    """Drawn with 300 m, for which Slow Down for Curves on the Map goes from 75 to 55 mph"""
+    curve, = self.bend("motorway", 300, maxspeed="70 mph").drive(0, 100, speed=33.0).curves
+    assert math.sqrt(2.0 * curve.radius) > 75 * MPH, curve
+    curve, = self.bend("motorway", 300).drive(0, 100, speed=28.0).curves
+    assert 60 * MPH < math.sqrt(2.0 * curve.radius) < 65 * MPH, curve
+
+  def test_ramps_and_other_roads_are_as_drawn(self):
+    for highway in ("motorway_link", "trunk", "primary"):
+      curve, = self.bend(highway, 150, maxspeed="55 mph").drive(0, 100, speed=25.0).curves
+      self.assertAlmostEqual(curve.radius, 150, delta=15, msg=highway)
+
+  def exit(self, *ramp) -> list:
+    """The curves on the way off a highway at 700 m"""
+    town = Town()
+    town.road((0, 0), (0, 700), (0, 1600), name="Freeway", highway="motorway", oneway="yes", maxspeed="65 mph")
+    town.road((0, 700), *ramp, highway="motorway_link", oneway="yes")
+    return self.car(town).drive(0, 200, speed=29.0, route=[(0, 0), (0, 700), *ramp]).curves
+
+  def test_the_way_over_to_an_exit_is_no_curve(self):
+    """How exits are drawn: from the middle of the highway, over to the lane beside it, and on"""
+    assert self.exit((1, 725), (18, 770), (50, 870), (100, 1000), (170, 1150)) == []
+    assert self.exit((3, 705), (5, 709), (8, 717), (11, 730), (20, 800), (32, 900), (45, 1000)) == [], "32 degrees over, and back in small steps"
+
+  def test_an_exit_that_curves_at_once(self):
+    loop = [(8 + 60 * (1 - np.cos(a)), 730 + 60 * np.sin(a)) for a in np.linspace(0, 1.4 * np.pi, 22)]
+    curve, = self.exit((8, 730), *loop[1:])
+    self.assertAlmostEqual(curve.radius, 60, delta=12)
+    assert curve.heading > 200 and 440 < curve.start < 560, curve
+
+  def test_a_signed_speed_counts(self):
+    curve, = self.bend("motorway", 300, maxspeed="65 mph", maxspeed__advisory="45 mph").drive(0, 100, speed=29.0).curves
+    self.assertAlmostEqual(curve.advisory, 45 * MPH, 2)
 
 
 class TestNothingToSay(MapTestCase):

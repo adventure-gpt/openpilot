@@ -65,6 +65,9 @@ PAGES = {"/": ("index.html", HTML), **{f"/{name}": (name, SCRIPT) for name in ("
          **WATCHING, **LOOKS}
 SIGN_IN_PAGES = {"/login": ("login.html", HTML), "/login.js": ("login.js", SCRIPT), **WATCHING, **LOOKS}
 SHARE_PAGE = "share.html"
+# The page of a link asks for its own files here. Under their plain names the web app's service worker would answer whoever has the app, with the files of
+# the version that the app has, and that can be an older one
+OWN_FILE = re.compile(r"/fresh/[0-9a-f]+(/[a-z]+\.(?:js|css))")
 COOKIE = "__Host-whiskers"  # browsers take this name only over HTTPS, for this very site
 PUBLIC_AT_ONCE = 64
 TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
@@ -378,7 +381,8 @@ class Handler(BaseHTTPRequestHandler):
         raise Refused(411, "a length is needed")
       url = urlsplit(self.path)
       path, query = unquote(url.path), {k: v[-1] for k, v in parse_qs(url.query).items()}
-      self.answer(method, path, query)
+      fresh = OWN_FILE.fullmatch(path)
+      self.answer(method, fresh[1] if fresh else path, query)
       if 0 < self.body_left <= 1 << 16:  # nobody wanted it, but closing over an unread body can cut off the answer
         self.read_body(self.body_left)
     except (Refused, media.Bad) as error:
@@ -439,7 +443,7 @@ class Handler(BaseHTTPRequestHandler):
     store = self.app.store
     if method == "GET" and path == "index":
       store.seen()
-      return self.json(store.index())
+      return self.json({**store.index(), "archive": self.app.desktop.health()})
     if method == "POST" and path == "status":
       try:
         status = json.loads(self.body(65536))
@@ -621,6 +625,8 @@ class Handler(BaseHTTPRequestHandler):
       return self.json({"share": shares.create(fields), "site": self.app.site})
     if not what:
       return self.json({"share": shares.change(which, fields), "site": self.app.site})
+    if what == "again":
+      return self.json({"share": shares.again(which, fields), "site": self.app.site})
     if what == "end":
       shares.end(which)
     elif what == "forget":
@@ -673,7 +679,8 @@ class Handler(BaseHTTPRequestHandler):
         ("type", "video.other"), ("site_name", "WhiskersCloud"), ("title", title), ("url", place), ("image", f"{place}/poster.jpg"),
         ("image:width", first["width"]), ("image:height", first["height"])) if self.app.site or name not in ("url", "image")) + \
         '<meta name="twitter:card" content="summary_large_image">\n'
-    text = (WEB / SHARE_PAGE).read_text(encoding="utf-8").replace("__TITLE__", html.escape(title)).replace("__MORE__", more)
+    text = (WEB / SHARE_PAGE).read_text(encoding="utf-8").replace("__VERSION__", self.app.web_version)
+    text = text.replace("__TITLE__", html.escape(title)).replace("__MORE__", more)
     self.reply(200 if share is not None else 404, text.encode(), HTML, {**NO_STORE, "X-Robots-Tag": "noindex, nofollow"} if not self.app.secure else NO_STORE)
 
   def shared(self, name: str, share: dict, what: list, query: dict):
@@ -951,9 +958,12 @@ class Handler(BaseHTTPRequestHandler):
       problems.append(f"{unsafe} kept drives aren't on the PC yet, and it hasn't been here for days.")
     if pc.get("problem"):
       problems.append(f"PC: {pc['problem']}")
+    archive = self.app.desktop.health()
+    if archive.get("problem"):
+      problems.append(f"Archive on your PC: {archive['text']}")
     return {"ok": not problems, "problems": problems, "started": self.app.started, "version": self.app.web_version, "received": store.received,
             "failures": self.app.failures, "device": device.get("seen"), "pc": pc.get("seen"), "encoder": encoder, "check": check,
-            "backup": newest[0].stat().st_mtime if newest else None, "kept": len(kept), "unsafe": unsafe, "now": now()}
+            "backup": newest[0].stat().st_mtime if newest else None, "archive": archive, "kept": len(kept), "unsafe": unsafe, "now": now()}
 
 
 class PublicHandler(Handler):
@@ -1172,7 +1182,7 @@ def main() -> None:
 
   def tidy():
     while True:
-      for task in (server.shares.tidy, store.clean, back_up, check):
+      for task in (server.shares.tidy, store.clean, back_up, server.desktop.drives, check):  # the PC's archive: how it is, also when nobody looks
         try:
           task()
         except Exception:  # the next one is still worth it, and so is the next hour

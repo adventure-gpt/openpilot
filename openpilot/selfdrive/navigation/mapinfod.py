@@ -8,7 +8,7 @@ place, a good GPS fix, or a road under the car that goes its way. Information on
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -24,9 +24,11 @@ from openpilot.selfdrive.navigation.known_stops import FILE, KnownStops
 from openpilot.selfdrive.navigation.route import RouteTracker
 from openpilot.selfdrive.navigation.tile_sources import media_dir
 from openpilot.whiskers import features
+from openpilot.whiskers.seen_lights import SeenLights
 
 RATE = 1.0
 LOOKS = 10                  # at the car's speed for each of these, so that a short stop isn't missed
+MEMORY_STALE = 3.0          # s; roadmemd sends once a second
 RESCAN_SECONDS = 30.0       # to notice a file copied over, or driving out of one into another
 MAX_POSITION_ERROR = 20.0   # meters
 TYPICAL_POSITION_ERROR = 5.0
@@ -36,6 +38,7 @@ ON_ROUTE = 40.0             # meters from the route's line
 ROUTE_WINDOW = road_ahead.HORIZON + 500.0   # meters of route looked up at once
 ROUTE_REFRESH = 300.0       # meters driven before it is looked up again
 ROUTE_TIMEOUT = 25.0        # s; navd repeats the route every 10
+OFF_THE_HIGHWAY = 15.0      # meters from the route's line, along a highway: nearer than this it is another lane or the GPS, not an exit
 JUST_ONTO = 30.0            # meters onto another road from the end of the last one, when one look is enough to believe it
 
 
@@ -51,6 +54,7 @@ class Ahead:
   source: str
   reach: float = 0.0
   line: tuple | None = None  # the way ahead: (longitude, latitude) points, and how far from the car each is
+  usual: list = field(default_factory=list)  # stops from road memory
 
 
 class RouteAhead:
@@ -72,8 +76,11 @@ class RouteAhead:
     inside = (distance > first) & (distance < last)
     at = np.r_[max(first, 0.0), distance[inside], min(last, distance[-1])]
     line = np.column_stack([np.interp(at, distance, route[:, axis]) for axis in (0, 1)])
-    self.curves = road_ahead.with_advisories(road_ahead.find_curves(line, at), self.pieces)
+    self.curves = road_ahead.with_advisories(road_ahead.find_curves(line, at, road_ahead.ramp_ends(self.pieces)), self.pieces)
     self.since, self.details = progress, details
+
+  def on_highway(self, here: float) -> bool:
+    return any(p.start <= here < p.end and road_ahead.highway(p.edge) for p in self.pieces)
 
   def has(self, edge: md.Edge, here: float) -> bool:
     return any(p.edge.id == edge.id and p.start - here < 100.0 and p.end - here > -60.0 for p in self.pieces)
@@ -83,7 +90,7 @@ def along_road(details: md.MapDetails, at: road_ahead.Match, moved: float) -> Ah
   pieces = road_ahead.follow(details, at)
   limit, following, distance = road_ahead.speed_limits(pieces, moved)
   line, distances = road_ahead.line_of(pieces)
-  found = road_ahead.with_advisories(road_ahead.find_curves(line, distances), pieces)
+  found = road_ahead.with_advisories(road_ahead.find_curves(line, distances, road_ahead.ramp_ends(pieces)), pieces)
   curves = [road_ahead.Curve(c.start - moved, c.end - moved, c.radius, c.heading, c.advisory) for c in found if c.end > moved]
   return Ahead(limit, following, distance, road_ahead.stops_on(pieces, moved), curves[:road_ahead.MAX_CURVES], False, at.edge.name or at.edge.ref,
                details.path.name, min(max(pieces[-1].end - moved, 0.0), road_ahead.HORIZON), (line, distances - moved))
@@ -177,7 +184,7 @@ class MapInfo:
     self.set_route(sm)
 
     radius = min(max(2.0 * error, 20.0), 35.0)
-    at = road_ahead.match(details, gps.longitude, gps.latitude, self.heading, radius, self.previous)
+    at = road_ahead.match(details, gps.longitude, gps.latitude, self.heading, radius, self.previous, road_ahead.RAMP_HOLD)
     before, self.previous = self.previous, (at.edge, at.direction) if at is not None else None
     moved = traveled_since_fix(sm, source)
     name = (at.edge.name or at.edge.ref) if at is not None else ""
@@ -186,7 +193,8 @@ class MapInfo:
       tracker = self.route.tracker
       progress = tracker.project(gps.longitude, gps.latitude)
       course = tracker.pose(progress)[2]
-      if tracker.distance_from(gps.longitude, gps.latitude) <= ON_ROUTE and abs(road_ahead.turn_between(self.heading, course)) < 75.0:
+      aside = tracker.distance_from(gps.longitude, gps.latitude)
+      if aside <= ON_ROUTE and abs(road_ahead.turn_between(self.heading, course)) < 75.0:
         self.route.update(details, progress)
         here = progress + moved
         limit, following, distance = road_ahead.speed_limits(self.route.pieces, here)
@@ -195,7 +203,9 @@ class MapInfo:
         ahead = Ahead(limit, following, distance, road_ahead.stops_on(self.route.pieces, here), curves[:road_ahead.MAX_CURVES], True, name,
                       details.path.name, min(max(float(tracker.distance[-1]) - here, 0.0), road_ahead.HORIZON),
                       (tracker.route, tracker.distance - here))
-        if at is not None and at.edge.rank > md.SERVICE and not self.route.has(at.edge, here) and really_on(at, before):
+        # beside an exit the GPS and the lane can fit the ramp better than the highway. Its stop sign had the car brake at 70 mph
+        exit_beside = at is not None and at.edge.flags & md.LINK and aside < OFF_THE_HIGHWAY and self.route.on_highway(here)
+        if at is not None and at.edge.rank > md.SERVICE and not exit_beside and not self.route.has(at.edge, here) and really_on(at, before):
           return off_the_line(ahead, along_road(details, at, moved))
         return ahead
 
@@ -208,6 +218,32 @@ class MapInfo:
     self.previous = None
 
 
+def driven(known: KnownStops, car) -> None:
+  """Often: how the car is driven, for the stops that it learns"""
+  if car.updated['carState'] and car.valid['carState']:
+    CS, CC, lead = car['carState'], car['carControl'], car['radarState'].leadOne
+    known.drive(CS.vEgo, lead.dRel if car.alive['radarState'] and lead.present else None, CS.gasPressed, CC.longActive, CC.enabled)
+
+
+def with_learned(ahead: Ahead | None, sm, drives: bool = False) -> Ahead | None:
+  """Adds the places where every drive so far has stopped, from roadmemd, as stop signs that the car has seen itself. With a map or without one.
+  What the map says stays as it is: that no drive stopped at a sign is told in whiskersRoadMemory, and changes nothing.
+  The planner brakes for what is in stops, so they are only there if the driver wants that (drives)."""
+  age = time.monotonic() - sm.recv_time['whiskersRoadMemory']
+  if not sm.valid['whiskersRoadMemory'] or not sm.seen['whiskersRoadMemory'] or age > MEMORY_STALE:
+    return ahead
+  source = latest_gps_source(sm)
+  gone = age * max(float(sm[source].speed), 0.0) if source is not None else 0.0
+  lights = [s.distance for s in ahead.stops if s.kind == md.SIGNAL] if ahead is not None else []
+  learned = [road_ahead.Stop(float(s.distance) - gone, md.STOP, True, md.LEARNED) for s in sm['whiskersRoadMemory'].stops
+             if s.sure and np.isfinite(s.distance) and all(abs(s.distance - gone - light) > road_ahead.MERGE for light in lights)]
+  if not learned:
+    return ahead
+  if ahead is None:
+    ahead = Ahead(0.0, 0.0, 0.0, [], [], False, "", "learned")
+  return replace(ahead, usual=learned[:road_ahead.MAX_STOPS], stops=road_ahead.merge([*ahead.stops, *learned]) if drives else ahead.stops)
+
+
 def message(ahead: Ahead | None):
   msg = messaging.new_message('whiskersMapInfo', valid=ahead is not None)
   if ahead is None:
@@ -215,8 +251,8 @@ def message(ahead: Ahead | None):
   info = msg.whiskersMapInfo
   # float(): capnp doesn't take NumPy's numbers
   info.speedLimit, info.nextSpeedLimit, info.nextSpeedLimitDistance = float(ahead.speed_limit), float(ahead.next_limit), float(ahead.next_distance)
-  info.stops = [{'distance': float(s.distance), 'kind': md.KINDS[s.kind], 'facesUs': bool(s.faces_us), 'basis': md.BASES[s.basis],
-                 'roadEnds': bool(s.road_ends)} for s in ahead.stops]
+  info.stops, info.usualStops = ([{'distance': float(s.distance), 'kind': md.KINDS[s.kind], 'facesUs': bool(s.faces_us), 'basis': md.BASES[s.basis],
+                                   'roadEnds': bool(s.road_ends)} for s in stops] for stops in (ahead.stops, ahead.usual))
   info.curves = [{'start': float(c.start), 'end': float(c.end), 'radius': float(c.radius), 'heading': float(c.heading),
                   'advisorySpeed': float(c.advisory)} for c in ahead.curves]
   info.onRoute, info.roadName, info.source, info.reach = ahead.on_route, ahead.road_name, ahead.source, float(ahead.reach)
@@ -224,16 +260,18 @@ def message(ahead: Ahead | None):
 
 
 def main():
-  sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute'])
-  car = messaging.SubMaster(['carState', 'radarState'])
+  sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute', 'whiskersRoadMemory'])
+  car = messaging.SubMaster(['carState', 'carControl', 'radarState', 'whiskersRoadSigns'])
   pm = messaging.PubMaster(['whiskersMapInfo'])
   mapinfo, rk = MapInfo(), Ratekeeper(RATE * LOOKS)
   known = KnownStops(media_dir().parent / "whiskers" / FILE) if features.on(Params(), "WhiskersLearnStops") else None
+  drives = features.on(Params(), "WhiskersLearnedStops")
+  lights = SeenLights()
   while True:
     car.update(0)
-    if known is not None and car.updated['carState'] and car.valid['carState']:
-      lead = car['radarState'].leadOne
-      known.drive(car['carState'].vEgo, lead.dRel if car.alive['radarState'] and lead.present else None)
+    lights.update(car, car['carState'].vEgo, 1 / (RATE * LOOKS))
+    if known is not None:
+      driven(known, car)
     if rk.frame % LOOKS:
       rk.keep_time()
       continue
@@ -241,7 +279,8 @@ def main():
     try:
       ahead = mapinfo.update(sm)
       if ahead is not None and known is not None:
-        ahead = replace(ahead, stops=known.tell(ahead.stops, ahead.line))
+        ahead = replace(ahead, stops=known.tell(ahead.stops, ahead.line, lights))
+      ahead = with_learned(ahead, sm, drives)
     except Exception:  # a damaged file: say nothing, and try again with a fresh look
       cloudlog.exception("mapinfod.failed")
       mapinfo.close()

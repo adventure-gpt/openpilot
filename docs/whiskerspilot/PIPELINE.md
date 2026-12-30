@@ -41,12 +41,41 @@ pipeline archive run                         or wait for the scheduled update
 - Only one run at a time writes to it.
 - From the server first, which is fast, then from the parked 3X what only that has. Each file's SHA-256 is compared with the original's.
 - It refuses the system's disk, a disk under 500 GB and a folder in the repository. If the disk isn't connected it does nothing: it never makes the folder on C:.
-- It stops with 60 GB left. `archive prune` shows which full-size video could go, oldest first, and `--really` removes it. Logs, small video, labeled drives and
-  minutes in which something happened always stay. Nothing is ever deleted on the 3X or the server.
-- A drive takes about 0.23 GB a minute (measured on a 28 minute drive), so 1.9 TB is about 140 hours of full video, and practically endless logs.
+- Nothing is ever deleted on the 3X or the server.
+- A drive takes about 257 MB a minute with everything (measured on 267 minutes): 216 MB full-size video, 27 MB HD and small copies, 14 MB logs and small video.
 - A copy that breaks off keeps every file that had arrived whole. The scheduled update copies for at most an hour, and not while the game runs.
 - On the 3X every copy ends within seconds when the car is started or its battery falls below 11.9 V.
 - The 3X's Wi-Fi can be very slow (14 to 18 kB/s was seen), and then full video from it takes days.
+
+### When it gets full
+
+The oldest full-size videos make room by themselves. This needs nobody, and happens during the scheduled update:
+
+- **60 GB are for logs and small video only**, about seven weeks of them at 75 minutes a day. When a copy would go into that room, the oldest full-size videos
+  are deleted first, until 20 GB more than that are free.
+- **Order:** the oldest first. A minute in which something happened (a stop, hard braking, taking over), or of a labeled drive, stays 60 days longer than a plain one.
+- **Never deleted:** logs, small video, HD copies, bookmarked minutes, drives that are kept in WhiskersCloud or on the 3X, drives that the pipeline hasn't looked at,
+  anything of the last 14 days, and every file that the archive didn't write itself.
+- If it doesn't know which drives are kept, because the server never answered, nothing is deleted.
+- If nothing is left that may go, new full-size video isn't copied anymore, and logs still are, down to 5 GB.
+- What went is listed in `pruned.json` and isn't fetched again, unless somebody keeps the drive and the server or the 3X still has it. `room.json` has the count.
+
+At 75 minutes a day the disk is full after about 90 days. From then on the logs, small videos and copies of all drives stay, 1.1 TB a year, so the time for which there is
+full-size video gets shorter: after about a year and a half only the last two weeks would fit, and Health says so.
+
+**Health** says how it is: in WhiskersCloud under Status, on the 3X's Health page under Copies, in `pipeline archive status` and on the dashboard. It warns when the archive is
+full, when deleting doesn't help because something else fills the disk, and when nothing was copied for a day.
+
+```
+pipeline archive keep-all        never delete anything by itself. Health warns when it is full
+pipeline archive make-room       as before
+pipeline archive prune           which videos would go to have 200 GB free (--free-gb). --really deletes them, also those of the last 14 days
+```
+
+### The scheduled update
+
+`pipeline install` makes the Windows task *WhiskersPilot pipeline*, every 30 minutes. Like the archive's service it runs from the copy in `%LOCALAPPDATA%\WhiskersPilot\archive`,
+whatever is checked out, so run `install` again after a change. Its last run: `~/whiskers-lab/pipeline/update.log`.
 
 ## Common drives
 
@@ -67,6 +96,10 @@ pipeline spots                      where the same thing goes wrong on several d
 - A drive that isn't here from start to end teaches no place, and is read again when the rest arrives.
 - **It never guesses who drives.** The car has no way to know. Without a label a drive counts as "not labeled".
 - Learned drives stay when recordings are removed.
+
+**A driver can be private:** `pipeline private robin` leaves their drives out of every list and file that isn't asked for by their name. `--no` takes it back.
+
+**The roads themselves**, with their stops, curves, speeds and rough spots: `pipeline twin`, `twin routes`, `twin page`. [ROAD-MEMORY.md](ROAD-MEMORY.md).
 
 **On the 3X.** Prefer Roads You Really Take (`WhiskersUsualRoutes`, off) learns the same thing there, from when it is turned on. `pipeline device FILE` writes everything
 learned here in its format, `routes.json` in `/data/media/0/realdata_usual`, so that it knows the earlier drives too. Do it while parked, and only with the setting on.

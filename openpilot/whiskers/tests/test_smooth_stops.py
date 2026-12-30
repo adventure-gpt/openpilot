@@ -75,6 +75,8 @@ class TestSmoothStops(unittest.TestCase):
     self.assertTrue(lead_is_close(3.0, 0.0))
     self.assertTrue(lead_is_close(10.0, 5.0))
     self.assertFalse(lead_is_close(6.0, 0.5))
+    self.assertFalse(lead_is_close(9.0, 3.2))  # the usual stop behind a car: within 3 s, and with 1 m/s^2 it stands 4 m away
+    self.assertTrue(lead_is_close(6.0, 3.2))
     self.assertFalse(lead_is_close(6.0, -1.0))
 
 
@@ -119,7 +121,7 @@ class TestController(OpenpilotTestCase):
     sm = Messages()
     state = log.RadarState()
     state.leadOne.present, state.leadOne.dRel, state.leadOne.vRel = True, d, v_rel
-    sm.receive(radarState=state, longitudinalPlan=log.LongitudinalPlan(aTarget=a_target))
+    sm.receive(radarState=state, longitudinalPlan=log.LongitudinalPlan(aTarget=a_target), selfdriveState=log.SelfdriveState())
     return sm
 
   def test_off(self):

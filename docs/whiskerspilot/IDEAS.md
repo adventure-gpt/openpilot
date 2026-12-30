@@ -20,7 +20,7 @@ the car later; the tag then says both. Nothing here needs new hardware. Everythi
 | # | Idea | State on 2026-12-24 | More |
 |---|---|---|---|
 | 1 | Radar's object reports | Steps and checks ready, waits for the car | [DAY-ZERO](DAY-ZERO.md) |
-| 2 | Scorecard, camera and radar together | Built. Early Slowdown is off | [RADAR](RADAR.md) |
+| 2 | Scorecard, camera and radar together | Built. Early Slowdown is off, and so is the car's own camera as a source | [RADAR](RADAR.md) |
 | 3 | Own the map data | Built: a details file with limits, stops, lights and curves; a router on the device, or a server of your own | [MAP-DETAILS](MAP-DETAILS.md), [OFFLINE-MAPS](OFFLINE-MAPS.md) |
 | 4 | Stop ahead | Built, on. It warns and never brakes | [STOP-AHEAD](STOP-AHEAD.md) |
 | 5 | Turns the car can't make | Built, on at 90° | [NAVIGATION](NAVIGATION.md) |
@@ -36,7 +36,7 @@ the car later; the tag then says both. Nothing here needs new hardware. Everythi
 | 15 | Steering stays on while you brake | **Held** until ten ordinary drives; on a branch | [PANDA-OPTIONS](PANDA-OPTIONS.md) |
 | 16 | A steering model for the Sonata | Built, off | [SIMULATED-CAR](SIMULATED-CAR.md) |
 | 17 | The distance on the dash | Built, off, last to try | [AEB](AEB.md) |
-| 18 | Stop if nobody answers | Built, off | [ATTENTION](ATTENTION.md) |
+| 18 | Stop if nobody answers | Built, on since 2026-12-29 | [ATTENTION](ATTENTION.md) |
 | 19 | Could driver monitoring be bearable | A desktop tool that replays it on your drives. Needs your drives | [LAB](LAB.md) |
 | 20 | One hour without input | Built, off | [ATTENTION](ATTENTION.md) |
 | 21 | Connect's features without comma | Built: WhiskersCloud on your own server, off until it is linked | [CLOUD](CLOUD.md) |
@@ -108,8 +108,10 @@ cars on our exact platform (`HYUNDAI_SONATA`, 2020 to 2023) send them and 27 don
 both groups, so it is a setting, and owners of the 13 most likely switched it on. The points also keep coming when openpilot silences the
 radar's cruise: seen on 6 cars without extra hardware.
 
-**How.** Upstream has the script, `tools/scripts/car/hyundai_enable_radar_points.py`. It writes the radar's diagnostic setting 0x0142. No
-WhiskersPilot document mentions it yet.
+**2026-12-29:** the reports are off in Bryan's radar, as his drives show without touching the car. `radar_points.py` reads the setting at a normal start, and
+changes it with checks and a way back; use it instead of upstream's script. Decision 1 is made, yes: [RADAR.md](RADAR.md#decided-on-2026-12-29-switch-them-on).
+
+**How.** Upstream has the script, `tools/scripts/car/hyundai_enable_radar_points.py`. It writes the radar's diagnostic setting 0x0142.
 
 1. Our `openpilot/tools/whiskers/radar_read.py` already reads that setting and changes nothing. Run it first and keep the file.
 2. Run `aeb_check.py` on a drive from before.

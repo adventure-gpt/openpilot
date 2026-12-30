@@ -69,6 +69,14 @@ class TestSafeStart(OpenpilotTestCase):
     self.assert_changed()
     assert self.params.get("WhiskersSettingsAside") is None and self.params.get("WhiskersFailedStarts") == 0
 
+  def test_the_radars_reports_stay_ignored(self):
+    """Its default is off, and the reports are a setting inside the car's radar: they don't go off with it"""
+    self.params.put_bool("WhiskersIgnoreRadarPoints", True, block=True)
+    for _ in range(4):
+      safe_start.boot(self.params)
+    self.assert_standard()
+    assert self.params.get_bool("WhiskersIgnoreRadarPoints")
+
   def test_keep(self):
     for _ in range(4):
       safe_start.boot(self.params)
@@ -302,6 +310,13 @@ class TestSettingsBackup(OpenpilotTestCase):
     keeper = self.keeper()
     self.step(keeper)
     assert not cloud_settings.backup_file().exists()
+
+  def test_an_old_copy_does_not_let_the_radars_reports_in(self):
+    old = {"settings": {"WhiskersIgnoreRadarPoints": False}}
+    self.params.put_bool("WhiskersIgnoreRadarPoints", True, block=True)
+    assert cloud_settings.restore(self.params, old) == ([], []) and self.params.get_bool("WhiskersIgnoreRadarPoints")
+    self.params.remove("WhiskersIgnoreRadarPoints")
+    assert cloud_settings.restore(self.params, {"settings": {"WhiskersIgnoreRadarPoints": True}})[0] == ["WhiskersIgnoreRadarPoints"], "a reset"
 
   def test_restore_after_reset(self):
     saved = cloud_settings.backup(self.params, private=True, secrets=True)

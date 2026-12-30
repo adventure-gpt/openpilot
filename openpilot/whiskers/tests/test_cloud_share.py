@@ -449,6 +449,102 @@ class TestLinks(Doors):
     self.assertNotIn(share["token"], said.getvalue())
     self.assertNotIn(share["token"], (self.root / "events.jsonl").read_text())
 
+  def test_a_camera_that_has_not_come_yet(self):
+    """The 3X sends the small video of the road first. A format with more cameras shows what there is and says so, and the rest only comes when its owner
+    wants it: a cabin that turns up by itself in a link that was already sent would be a bad surprise."""
+    drive, away = self.store.drives / DRIVE, self.root.parent / "away"
+    late = [p for p in drive.rglob("*") if p.is_file() and re.match(r"wide|cabin|ecamera|dcamera", p.name)]
+    self.assertTrue(late)
+
+    def move(there: bool) -> None:
+      for path in late:
+        kept = away / path.relative_to(drive)
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(path if there else kept), str(kept if there else path))
+      self.private.cutter._cuts.clear()
+    move(True)
+    format_ = {"layout": "pip", "cameras": ["road", "wide", "cabin"], "width": 640, "height": 400, "inset": 30, "corner": "bottom-right"}
+    share = self.link(recipe=format_, extra=({"layout": "side", "cameras": ["cabin", "road"], "width": 640, "height": 200},))
+    self.assertEqual([(v["name"], v["cameras"], v["layout"], v["lacking"]) for v in share["videos"]],
+                     [("Standard", ["road"], "single", ["wide", "cabin"]), ("Other 0", ["road"], "single", ["cabin"])])
+    about = json.loads(self.stranger(f"/s/{share['token']}/about.json")[1])
+    self.assertEqual([v["name"] for v in about["videos"]], ["Road", "Road"])  # and not a name that promises more
+    self.assertEqual(self.owner("/api/shares")["shares"][0]["come"], [])
+    # one from before a link remembered that. Its format is chosen once more while they still aren't there: it knows it now, and its finished video stays
+    old = self.link(recipe={**format_, "layout": "single", "cameras": ["road"], "start": 1.234, "end": 63}, title="Sent long ago")
+    self.finish()
+    folder = self.root / "shares" / old["id"]
+    files = {p: p.stat().st_mtime_ns for p in folder.rglob("*") if p.is_file()}
+    self.assertNotIn("lacking", old["videos"][0])
+    whole = {**SMALL, **format_}
+    told = self.owner(f"/api/shares/{old['id']}/again", {"videos": [{"name": "Small cabin", "recipe": whole}]})["share"]
+    self.assertEqual((told["token"], told["videos"][0]["lacking"], told["videos"][0]["made"]), (old["token"], ["wide", "cabin"], told["videos"][0]["of"]))
+    self.assertEqual({p: p.stat().st_mtime_ns for p in folder.rglob("*") if p.is_file()}, files)
+    self.assertEqual(self.stranger(f"/s/{old['token']}/0/video.mp4")[0], 200)
+    self.owner(f"/api/shares/{old['id']}/end", {})
+    self.owner(f"/api/shares/{old['id']}/forget", {})
+    move(False)
+    before, _ = self.play(share["token"])
+    self.assertEqual(self.numbers(before), [("road", n) for n in range(20, 100)])
+    small = made.seen(FFMPEG, before, (440, 268, 192, 120))
+    self.assertNotIn("wide", [camera for camera, _ in small])
+    told = self.owner("/api/shares")["shares"][0]
+    self.assertEqual((told["come"], told["videos"][0]["lacking"]), (["wide", "cabin"], ["wide", "cabin"]))
+    self.assertEqual(self.stranger(f"/api/shares/{share['id']}/again", {})[0], 401)
+    fresh = self.owner(f"/api/shares/{share['id']}/again", {})["share"]
+    self.assertEqual((fresh["token"], fresh["start"], fresh["end"]), (share["token"], share["start"], share["end"]))
+    self.assertEqual([(v["name"], v["cameras"], v["layout"], v.get("lacking")) for v in fresh["videos"]],
+                     [("Standard", ["road", "wide", "cabin"], "pip", None), ("Other 0", ["cabin", "road"], "side", None)])
+    self.finish()
+    after, _ = self.play(share["token"], 1)
+    self.assertEqual(self.numbers(after, (0, 0, 320, 200)), [("cabin", n) for n in range(20, 100)])
+    self.assertEqual(self.stranger(f"/s/{share['token']}/0/video.mp4")[0], 200)
+    self.assertEqual([v["name"] for v in json.loads(self.stranger(f"/s/{share['token']}/about.json")[1])["videos"]], ["Standard", "Other 0"])
+    self.assertNotIn("come", self.owner("/api/shares")["shares"][0])
+
+  def test_another_format_for_a_link_that_was_sent(self):
+    share = self.link(recipe={"sound": False, "muted": [[2, 3]]}, title="Sent", password="a long secret")
+    record = self.shares.shares[share["id"]]
+    other = {**SMALL, "layout": "side", "cameras": ["cabin", "road"], "width": 640, "sound": True, "start": 0, "end": 60, "muted": []}
+    fragment, changed = self.private.cutter.fragment, []
+
+    def one(*args, **kwargs):  # in the middle of making the old one
+      if not changed:
+        changed.append(self.owner(f"/api/shares/{share['id']}/again", {"videos": [{"name": "Cabin first", "recipe": other}]})["share"])
+      return fragment(*args, **kwargs)
+    with mock.patch.object(self.private.cutter, "fragment", one):
+      self.assertTrue(self.shares.make(share["id"], record, threading.Event()), "it goes on with the new one")
+    self.finish()
+    told = self.owner("/api/shares")["shares"][0]
+    self.assertEqual([told[k] for k in ("token", "title", "password", "start", "end", "muted", "sound", "views")],
+                     [share["token"], "Sent", True, share["start"], share["end"], [[2, 3]], False, 0])
+    self.assertEqual((told["videos"][0]["name"], told["cameras"], told["videos"][0]["made"]), ("Cabin first", ["cabin", "road"], told["videos"][0]["of"]))
+    _, _, headers = self.stranger(f"/s/{share['token']}/open", {"password": "a long secret"})
+    cookie = headers["Set-Cookie"].partition(";")[0]
+    video, _ = self.play(share["token"], cookie=cookie)
+    self.assertEqual(self.numbers(video, (0, 0, 320, 200)), [("cabin", n) for n in range(20, 100)])
+    self.assertEqual(self.tracks(video), ["video"])  # who left the sound out doesn't get it back with another format
+    for wrong in ([], "all", [{}], [{"recipe": other}] * 5, [{"recipe": {**other, "layout": "circle"}}]):
+      self.owner(f"/api/shares/{share['id']}/again", {"videos": wrong}, 400)
+    self.owner("/api/shares/000000000000/again", {}, 404)
+    self.owner(f"/api/drives/{DRIVE}/delete", {})
+    self.owner(f"/api/shares/{share['id']}/again", {}, 409)
+    self.assertEqual(self.stranger(f"/s/{share['token']}/0/video.mp4", cookie=cookie)[0], 200)  # what there is of it stays
+    self.owner(f"/api/shares/{share['id']}/end", {})
+    self.owner(f"/api/shares/{share['id']}/again", {}, 409)
+
+  def test_its_page_has_this_version_s_files(self):
+    """The app's service worker answers for the plain names, with the files of the version that the app has."""
+    page = self.stranger(f"/s/{self.link()['token']}")[1].decode()
+    wanted = re.findall(r'(?:src|href)="(/[^"]+\.(?:js|css))"', page)
+    self.assertEqual(len(wanted), 5)
+    for path in wanted:
+      self.assertTrue(path.startswith(f"/fresh/{self.private.web_version}/"), path)
+      status, data, _ = self.stranger(path)
+      self.assertEqual((status, data), (200, (WEB / path.rpartition("/")[2]).read_bytes()), path)
+    for path in ("/fresh/0a/app.js", "/fresh/0a/editor.js", "/fresh/0a/index.html", "/fresh/0a/../app.js", "/fresh/x/feed.js"):
+      self.assertIn(self.stranger(path)[0], (401, 404), path)
+
   def test_it_outlives_the_drive(self):
     share, late = self.link(), self.link(recipe={"width": 322})
     self.shares.make(share["id"], self.shares.shares[share["id"]], threading.Event())

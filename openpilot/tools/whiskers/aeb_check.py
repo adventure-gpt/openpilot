@@ -18,6 +18,7 @@ from openpilot.whiskers.factory_aeb import CAMERA, CAR, FCA11, FCA12, SCC12, SEN
 
 INTERCEPTOR = 0x2AB
 RADAR_POINTS, RADAR_BUS = 0x500, 1  # the first of the 32 objects that some radars report
+RADAR_LINK = 0x5ED  # on the same wires, 20 times a second. In public logs it is there exactly on the Sonatas whose radar doesn't report objects
 SOURCE = {CAR: "the car", CAMERA: "the camera side", SENT: "WhiskersPilot"}
 STATUS = {0: "nothing", 1: "off", 2: "on", 3: "3"}
 ACC_ENABLE = {0: "ready", 1: "temporary fault", 2: "permanent fault", 3: "permanent fault, no communication"}
@@ -37,6 +38,7 @@ class Report:
   faults: set[str] = field(default_factory=set)
   garbled: int = 0
   points: int = 0  # radar messages with objects
+  link: int = 0    # and messages from a radar that reports none
 
   def verdict(self) -> str:
     from_radar = self.frames[FCA11, CAR] + self.frames[FCA11, CAMERA]
@@ -79,6 +81,7 @@ def check(path: str) -> Report:
       t0 = now if t0 is None else t0
       for c in m.can:
         r.points += c.address == RADAR_POINTS and c.src == RADAR_BUS
+        r.link += c.address == RADAR_LINK and c.src == RADAR_BUS
         if c.address not in (FCA11, FCA12, SCC12, TCS13, INTERCEPTOR) or c.src not in (CAR, CAMERA, SENT):
           continue
         if c.src == CAMERA and (c.address, CAR) in r.frames:
@@ -109,9 +112,10 @@ def text(r: Report) -> str:
   def seen(name: str, names: dict[int, str] | None = None) -> str:
     return ", ".join(f"{(names or {}).get(v, v)}{'' if len(r.values[name]) == 1 else f' {n / sum(r.values[name].values()):.0%}'}"
                      for v, n in r.values[name].most_common()) or "not seen"
+  points = f"yes, {r.points / max(r.seconds, 1):.0f} times a second" if r.points else "no, that setting is off in the radar" if r.link else "no"
   lines = [r.path, f"  AEB {r.verdict()}",
            f"  car {r.car}, radar {r.radar_fw}" + (f", radar wired {r.wiring}" if r.wiring else ""),
-           f"  radar reports objects: {'yes, ' + str(round(r.points / max(r.seconds, 1))) + ' times a second' if r.points else 'no'}",
+           f"  radar reports objects: {points}",
            f"  gas and brake by {'WhiskersPilot' if r.openpilot_speed else 'the car or the driver'}, {r.seconds:.0f} s",
            f"  FCA11: status {seen('FCA_Status', STATUS)}, driver's setting {seen('FCA_DrvSetStatus')}, fault {seen('FCA_Failinfo')}",
            f"  FCA12: setting {seen('FCA_USM')}, state {seen('FCA_DrvSetState')}",

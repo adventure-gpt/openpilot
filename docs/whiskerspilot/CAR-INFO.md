@@ -15,8 +15,9 @@ All in Settings > Whiskers, all on by default. Each stays hidden until it has so
 | Outside Temperature (`WhiskersOutsideTemp`) | Top right, light blue at 3 C (37 F) and below |
 | Tire Pressure (`WhiskersTirePressure`) | Only while the car warns: all four wheels from above, the low ones in color, in psi or kPa |
 | Rain and Ice (`WhiskersRainIce`) | "Rain: Leave More Room" after a minute of wiping; "Ice Possible" after 10 s at 3 C or below. No sound |
+| Headlights Are Off (`WhiskersLightsOff`) | "Headlights Are Off" or "Only Parking Lights Are On", with a sound, after 3 s of driving above 5 mph in the dark. For 6 s, and again every 2 minutes |
 
-Each notice is said once a drive, and again only after its reason has been gone for 30 minutes (dry wipers, or above 5 C). Pauses of up to 20 s
+Each notice but the last is said once a drive, and again only after its reason has been gone for 30 minutes (dry wipers, or above 5 C). Pauses of up to 20 s
 between wipes are the same rain, so washing the windshield or a single wipe says nothing.
 
 ## Where it comes from
@@ -35,7 +36,9 @@ messages below are on bus 0 in all 40.
 | Low tire | `TPMS11.POS_*_W_LAMP` | High. In the 3 cars with `TREAD_W_LAMP` these name the low wheels; one has 26 psi where the others have 33 to 38 |
 | Wiper switches | `CGW1.CF_Gway_Wiper{Int,Low,High}Sw` | Medium. From the DBC: all 40 had them off |
 | Wiper arm | `CGW2.CF_Gway_WiperParkPosition`, 1 at rest | High in one car: with a rain sensor wiping in auto it left rest every 1.3 s. One other shows a single wipe |
-| Headlights | `CGW1.CF_Gway_HeadLamp{Low,High}` | Medium. Low beam set in 15 cars, high beam in none |
+| Headlights | `CGW1.CF_Gway_HeadLamp{Low,High}` | High for low beam: on in our car with the switch at low and at auto in the dark (2026-12-29). High beam not seen yet |
+| Light switch | `CGW1.CF_Gway_LightSwState` | High, turned through in our car: 0 off, 1 parking, 2 low, 3 auto |
+| Dark outside | `CGW2.CF_Gway_AutoLightValue` | High in the dark. Also on in the rain by day, so the warning needs the road camera to agree |
 | Speed limit | `Navi_HU.SpeedLim_Nav_Clu`, 5 Hz, unit from `CLU11.CF_Clu_SPEED_UNIT` | Medium. 25 to 65 mph, and 110 in a km/h car; 0 or 255 in 22 of 40. Only cars with built-in navigation |
 | Blind spots | `carState`, from `LCA11` | As upstream reads it |
 

@@ -1,12 +1,106 @@
 # Release manifest, 2026-12-29
 
-What is in this version, how it was checked and what is open, as of 14:20 UTC. **It has had its first drive, 21 minutes without a destination, on 2026-12-29.** [Measured below](#the-first-drive-measured).
+What is in this version, how it was checked and what is open, as of 2026-12-30 01:10 UTC. **What is in the car now is `403163439`, not driven yet.** The drives before it: [the first](#the-first-drive-measured), three on `f4595ebf1`, and a short one on `fb8da624c`: 13 minutes, no swing, no alerts of a fault, no stop sign finished without the driver, more than 4 mph under the set speed for 15% of the time on a clear road, mostly for curves and stops.
 
 - Green: done, and checked as far as it matters.
 - Yellow: in use, but something can only be seen on the road, on the 3X or on a real iPhone.
 - Red: not in this version, or not solved.
 
-## The build in the car
+## In the car since 2026-12-30 01:07 UTC: `403163439`, not driven yet
+
+`b6da0c259` plus `67efdc91f` of `whiskerspilot-longfix`, a fix for Calm Night Screen, and `8f86afd0b` of `whiskerspilot-radaraeb`. opendbc and panda are unchanged.
+
+| | |
+|---|---|
+| CI | [Green on this commit](https://github.com/adventure-gpt/openpilot/actions/runs/52646747270): build, lint, all tests, process replay, upstream's tests, screens, four drives in simulation |
+| Read back from the 3X | Every file of the repository and its submodules equals the commit, no errors in the log, settings kept, updates held |
+| No stop at a tight bend where neither map nor camera has a sign | With the real driving model on the video of the five complete drives of 2026-12-28 and 29, both versions with the map, against the stops version that was in the car: 25 parts, 18 identical. One needless stop is gone (slowest 5.9 mph, driven at 10), none is new, no real stop is lost. The hardest braking at a real stop is at most 0.10 m/s² higher |
+| Calm Night Screen | It never came on in the first night drive, because the car reports "lights off" in the dark. Now the camera decides then: calm for 59 % of that drive and never in a day drive, by calculation from the recordings |
+| Ignore the Radar's Object Reports | New, **on in the car, and has to stay on**: the radar reports objects since 2026-12-30, and nobody has compared them with the camera yet |
+| Are You There? | Off, set on the 3X on 2026-12-30; off by default from the next version on. Stop if Nobody Answers stays on, and then acts on the steering limit warning only |
+| Way back | **None for now.** `device.py rollback` would bring `b6da0c259`, which can't ignore the radar's reports and would brake on them. The same goes for everything older and for the branch `whiskerspilot`. The tool refuses it in the next version |
+
+**Red, not new: past the line at a stop sign that the map lacks.** At one real sign with a painted line the bumper stands 1.4 to 2 m past it. The version before does the same within 0.1 m.
+**Red, not new: needless stops in parking lots,** at two places on these drives. **Red, not new: a car ahead that brakes hard** is hit in the simulator. A first
+improvement exists, isn't in this version, and still hits in four of five scenes. **Be ready to brake.**
+
+## In the car from 23:53 to 01:07 UTC: `b6da0c259`, never driven
+
+`70238cbd3` plus the stops of `whiskerspilot-longfix` (`d4a739a84`), `whiskerspilot-notes`, `whiskerspilot-premortem`, and a fix for the map. The operator's decision: it stays, the needless stops below are fixed next.
+
+| | |
+|---|---|
+| CI | [Green on this commit](https://github.com/adventure-gpt/openpilot/actions/runs/52638496997): build, lint, WhiskersPilot's tests. [Everything](https://github.com/adventure-gpt/openpilot/actions/runs/52637732191) (process replay, opendbc, upstream's tests, screens, three drives in simulation) and [WhiskersSim's suite](https://github.com/adventure-gpt/openpilot/actions/runs/52637736124) green on `ac2df08b4`, which lacks only the fix for the map |
+| Read back from the 3X | Every file of the repository and its submodules equals the commit, no errors in the log, settings kept, updates held |
+| Stop signs that the map doesn't have | With the real driving model on the video of 2026-12-29: before the line at all four signs of one drive, by 1.5 to 3.9 m. `70238cbd3` rolls through one of them, and stands past the line at another if the map has it 8 m too far. The hardest braking there is still 2.4 m/s² at 7 mph |
+| Stop signs that the map has | If the map drops out for up to 4 s, or a car crosses in front, it stands before the line and stays, by calculation |
+| Mapbox chosen as the map | One-way roads were no longer known then, for Keep Right Without Lines and lane changes to the left. Fixed. **Open:** without a signal, no map picture where it hasn't been loaded before |
+| New defaults | Are You There? after 10 minutes (off again since 2026-12-30, the operator's choice, see above), Stop if Nobody Answers on. Holding the cancel button ends the route |
+| Way back | `device.py rollback` brings `70238cbd3` |
+
+**Red: a needless stop** at a tight bend without a sign, on video. Fixed in the version above.
+
+## In the car from 18:43 to 23:53 UTC: `70238cbd3`
+
+Stopping behind cars: brakes earlier and lets up at the end. [All 22 jobs green](https://github.com/adventure-gpt/openpilot/actions/runs/52582403839), and in the [simulator](https://github.com/adventure-gpt/openpilot/actions/runs/52582409021) no verdict changed; behind a standing truck at 45 mph it stops
+5.0 instead of 1.0 m away. With the real model on 52 minutes of video the hardest braking behind four stopping cars went from 1.56 to 1.18 m/s² on average. **It still hits**, as the versions before: a car that
+brakes with 3 m/s² from 1.6 s ahead (8 mph), one that brakes harder (23 mph) and a standing car at 55 mph (28 mph, was 32). Every file read back from the 3X equals the commit, the settings
+are as they were, updates held. `device.py rollback` brings `fb8da624c`.
+
+**Red: stop signs that the map doesn't have.** On 2026-12-29 the car rolled through two of them, at 3.7 and 3.5 mph, seen in the road video. The driving model slowed down by itself and drove on. This version does the same.
+Those two are on the car's own map since 19:34 UTC. Others that are missing can still be rolled.
+
+**Red: stop signs that the map does have,** found by reading and calculating on 2026-12-29, all in this version. A stop sign that the map only expects can be rolled at about 5 mph if a certain one is farther on; it
+happened on a drive (`0000000c`, 1:10). If the map drops out for 2 to 3 s just before a sign that the driving model doesn't see, the car goes over the line at 13 to 23 mph, coming at 30. A car that crosses in front can
+cancel the stop, and the car may drive off by itself. **Be ready to brake at every stop sign.** Fixes are being made on `whiskerspilot-longfix`.
+
+**Red: braking for nothing.** The audit counts 13 times in 70 minutes with WhiskersPilot on, over the five drives of 2026-12-29: 1 in 5.4 minutes, the limit is 1 in 30. The first drive's 0 in 7.6 minutes, below, was too little to judge by.
+
+**Red: turns of the route.** Nothing slows the car down for them. On 2026-12-29 it went on toward a right-angle turn at 33 mph until the driver braked.
+
+**Red: narrow S-bends with a destination set.** On one drive of 2026-12-29 the car went over the center line there, by about 15 cm for 0.7 s, at 28 mph in a lane of about 2.9 m. Not solved, also in this
+version: hands on the wheel. [LANE-GUARD.md](LANE-GUARD.md)
+
+## In the car from 18:28 to 18:43 UTC: `fb8da624c`, all of it also in the version now
+
+| | |
+|---|---|
+| Commit | `fb8da624c` of `whiskerspilot-release`, opendbc `6f7e87a9`: all finished branches, their new settings off (radaraeb, routetwin, visionstops, guardgap), and worldsim, visualqa, cloudshare |
+| Read back from the 3X | Every file of the repository and its submodules equals the commit. Keep Right Without Lines on, updates held, the new settings off, every process runs, no alerts |
+| Rolled stop sign on the map, fixed | One of the 12 stops on `f4595ebf1` rolled over the line at 4 mph. The gas pedal, pressed 765 m before, had waved the next mapped sign through at any distance, in every version since 2026-12-28. Now only the sign that the car slows down for, or one within 30 m |
+| Keep Right with a destination, fixed | In `f4595ebf1` it could swing the car up to 2.1 m to the right with a destination set, in simulation only. Now it acts only with the usual driving model, and by the pavement's end |
+| Keep Up Speed | Up to 0.7 instead of 0.4 m/s² where the car is much too slow |
+| CI | [52578220864](https://github.com/adventure-gpt/openpilot/actions/runs/52578220864): 21 green, one red: two tests shared their settings. The test is corrected and [green](https://github.com/adventure-gpt/openpilot/actions/runs/52580946449) |
+| Simulator | [52578226314](https://github.com/adventure-gpt/openpilot/actions/runs/52578226314): 29 scenes, all as with `f4595ebf1` |
+| Way back | `device.py rollback` brings `f4595ebf1` |
+
+## In the car from 16:18 to 18:28 UTC: `f4595ebf1`
+
+Two drives with a destination are measured, 37 minutes and 13.8 miles: 10 of 12 stops complete without the driver's foot, one finished by foot, one rolled. Keep Right Without Lines steered for 5 s, without a swing. The driver
+braked by foot six times at 30 to 53 mph. The control program took 19 to 25% of a core. No dropped frames.
+
+The third drive, 34 minutes and 15.8 miles: four stops complete without the driver's foot, one finished by foot. Keep Right steered for 39 s, at most 0.18 m/s², without a swing; at least 0.40 m of room to the right.
+Twice the car ahead slowed hard and WhiskersPilot asked for no braking yet when the driver braked, at 39 and at 51 mph; **not solved: calculated from the recording, `70238cbd3` brakes
+just as late there.** The camera notices for 2 to 4 s too late that a car far ahead is slow. How fast the gap shrinks
+doesn't settle it: on six drives it overstated the difference, and braking for it would have added about as many needless brakings as it caught real ones. Faster building up of the
+braking didn't help either. The Sonata's own camera had both cars as slow 4.5 and 1.5 s before the driver braked (radard replayed with that setting on, off by default). **That setting stays off:** calculated over 106
+minutes, needless requests of more than 0.6 m/s² went from 8 to 32. A more careful use of that camera, only as a second witness, is on
+`whiskerspilot-longfix` and not merged: 10 needless instead of 8, tuned on the same drives. It would have asked for more than 0.6 m/s² 1.4 s before the driver's foot in the first case, and no earlier than the foot in the second. More than 4 mph under the
+set speed for 19% of the time on a clear road, but that is mostly right: of 223 such seconds on this drive and the next, 185 were curves, stops, turns or already speeding up. About 3% of the clear road is left. The control program took 21 to 26% of a core, no process missing, no dropped frames.
+
+| | |
+|---|---|
+| Commit | `f4595ebf1` of `whiskerspilot-release` = `146f568b5` + the stop sign fix (`whiskerspilot-longfix` `355640de1`) + Keep Right Without Lines (`whiskerspilot-latfix` `a1bd6427f`). opendbc `5e330d24` and panda as before. Later commits here only change notes |
+| Read back from the 3X | Every file of the repository and its submodules equals the commit. No alerts, updates held, Keep Right Without Lines on |
+| CI | [52556888062](https://github.com/adventure-gpt/openpilot/actions/runs/52556888062): all 21 jobs green, among them opendbc's safety tests, both process replays and nine simulated drives |
+| Simulator | [52556902335](https://github.com/adventure-gpt/openpilot/actions/runs/52556902335): 29 scenes, 17 pass, 9 fail, 3 in doubt, as before the two fixes. Standing cars at 55 mph, hard braking ahead and people at the edge stay unsolved |
+| Stop sign, calculated from the first drive | Stands 0.9 m further forward, 11.4 instead of 12.9 s, lets up less in between, complete and held. The traffic light is the same. [APPROACH.md](APPROACH.md) |
+| Road without lines, calculated from the first drive | On its worst stretch 1.41 instead of 1.86 m to the right edge, over the middle 29 instead of 76% of the time. No steering in 2,736 s on roads with lines. [LANE-GUARD.md](LANE-GUARD.md) |
+| **What gets worse** | It passes a person at the right edge of such a road with 0.84 instead of 1.29 m, one coming toward it with 0.86 instead of 1.51 m: the driving model doesn't react to them. The operator knows this and chose to have it on: the driver steers around people |
+| Time on the 3X | The new steering code: 1.9 ms median, 4.8 ms at most, 20 times a second, measured parked. The whole program with it is not measured while driving yet |
+| Way back | The switch in Settings, Whiskers, Driving for Keep Right Without Lines; `device.py rollback` brings `146f568b5` |
+
+## The build of the first drive
 
 | | |
 |---|---|
@@ -34,7 +128,7 @@ little, and there was no car ahead in it.
 | | Calculated before | This drive | |
 |---|---|---|---|
 | Clear road, more than 4 mph too slow (limit 1%) | 8.2% | 8.4% of 6.0 min | Red, as calculated |
-| Braking for nothing (limit 1 in 30 min) | 1 in 91 min | 0 in 7.6 min. Two touches of half a second that weren't needed | Too short to say |
+| Braking for nothing (limit 1 in 30 min) | 1 in 91 min | 0 in 7.6 min. Two touches of half a second that weren't needed | Too short to say. All five drives: 13 in 70 min, red |
 | Complete stops | 20 of 20 | 2 of 2: a traffic light, and a stop sign that the map only expected. Both held until the gas | Green, little data |
 | How the stops feel | | The light: 23 mph to 0 in 8 s with one even press, "perfect". The sign: 20 mph to 0 in 14 s, brakes, lets up and brakes again | Yellow: the sign |
 | Jerk, p99.9 (limit 1.5 m/s³) | 1.2 | 1.07 | Green |
@@ -129,8 +223,9 @@ the map, and made a roll of one complete stop.
 - At stop signs that the map doesn't know, the car depends on the driving model alone: in the calculation it crossed the line at 9 and 12 mph at two of three.
 - A stop sign that the map only guesses at can still be rolled through, see the harder test.
 - Learn Stop Signs, on by default, can take a traffic light that the map doesn't have for a stop sign, and then the car brakes there at green too, until the driver presses the gas. It
-  takes a crossing where the map expects a sign and two stops there with no car ahead. At 09:29 UTC the 3X had learned no place at all. Being fixed for the next version.
-- Mapped stops come 2 to 4 m late, because the 3X's GPS position is about 0.6 s old when it arrives. First item for the next version.
+  takes a crossing where the map expects a sign and two stops there with no car ahead. Less likely with every branch merged: one pass without a stop outweighs four with one, the gas pedal
+  corrects it, and the car's own stops don't confirm it. Certain only with the camera looking for lights.
+- The 3X's GPS position is about 0.6 s old when it arrives. Corrected in the car since `f4595ebf1`; not tried on a drive with a destination.
 - Right turns at junctions: Stay Between the Lines doesn't act there.
 - A stopped car that appears 65 m ahead at 45 mph is still hit in the simulator.
 - The start screen's bright button with a destination set is End Route: one tap ends the route.
@@ -143,8 +238,8 @@ the map, and made a roll of one complete stop.
 
 | Branch | State | Commit | Evidence, and what is missing |
 |---|---|---|---|
-| longfix | Yellow | `2a6ba1f5d` | In the car (`a04249771`; after it only guides and comments). Not driven |
-| latfix | Yellow | `ff8efd7aa` | In the car. Not driven; junctions unproven |
+| longfix | Yellow | `36e4a99ca` | In the car. The stop sign fix isn't driven. Next: too slow after a stop and at 20 mph, needless brakings, the stops that aren't complete |
+| latfix | Yellow | `23c99885e` | In the car, Keep Right Without Lines on. Not driven. Tight curves without lines are still 46% over the middle, and people at the edge get less room |
 | maps | Yellow | `919924a32` | In the car. New Hampshire, Maine, Connecticut and Rhode Island have no official lists of stop signs |
 | startscreen | Yellow | `fbdce1b08` | In the car. Nobody has looked at it on the 3X itself |
 | chimes | Yellow | `a93109f07` | In the car. Nobody has heard Soft from the 3X's speaker |
@@ -152,16 +247,17 @@ the map, and made a roll of one complete stop.
 | cloudarchive, with cloudaaa | Yellow | `3f79d6bd4` | Final and live, answers, nothing without a sign-in. CI and Safari on a Mac green. Merged after the build for the car. Not tried on a real iPhone |
 | cloudshare | Yellow | `233bad938` | Final, merged after the build for the car. [Tests and pictures](https://github.com/adventure-gpt/openpilot/actions/runs/52469039476) on the merge before the last change, [Chrome](https://github.com/adventure-gpt/openpilot/actions/runs/52470718337), [Safari on a Mac and a simulated iPhone](https://github.com/adventure-gpt/openpilot/actions/runs/52470714782) on this one (that run is red for two jobs that GitHub cancelled). What a stranger with a link can reach was read by a second session. Live since 2026-12-29 07:35 UTC, version before `3f79d6bd4` (`cloud_deploy.py rollback`). Checked after it: the server's 62 files equal the commit; from the public internet nothing but the sign-in page answers without a sign-in, and a wrong link and an ended one get 404. A second session walked through it with real drives. After an update the app shows its old version once more, without saying so. Not tried on a real iPhone; the editor's silent start there is a precaution, not a proven repair |
 | cloudbrand | Yellow | `4ba5d4ab6` | Final, merged and deployed with cloudshare. The app has to be added to the Home Screen again |
-| cloudshare, the next version | Yellow | `2ad8d1be8` | **Live since 14:16 UTC**, all 62 files on the server equal the commit, checked again from the internet. Way back: `233bad938`. Says when there is a new version, fits a phone held sideways, and the header's icon no longer lies on the name on an iPad. All tests, [Chrome](https://github.com/adventure-gpt/openpilot/actions/runs/52485827250), [Safari on a Mac and a simulated iPhone](https://github.com/adventure-gpt/openpilot/actions/runs/52485830621) passed. Not tried on a real iPhone |
-| routetwin | Red | `102bc16cd` | Learns the roads that are driven. Final, off by default, on the trial branch. Where every drive had a red light that no map has, Stop Where You Always Stop would have braked at green too: solved there if the camera looks for lights, not without it |
-| radaraeb | Red for this drive | `38e019929` | Final and green, with opendbc `6f7e87a9`; off by default. Its opendbc part was read: nothing in `opendbc/safety` differs, it only adds two sources for the cars ahead, unused while the settings are off. Merged after the drive. Never tried on a car |
-| visionstops | Red | `f659f87aa` | Stop signs and red lights by camera. Final, off by default, on the trial branch. On two recorded drives it saw 7 of 7 stop signs and 5 of 5 red lights, with two short brakings for nothing. Where the map doesn't know the stop, it is in time only up to 35 mph: in the simulator it crosses the line at 7 mph from 40, and at 20 from 45. So All stays off. Never on the 3X, and its computing time there isn't measured |
+| cloudshare, video formats | Yellow | `f157c40a9` | **Live**, all 62 files on the server equal the commit, nothing private open from outside. Way back: `b979be90a`. Not tried on a real iPhone |
+| cloudshare, the next version | Yellow | `2ad8d1be8` | Live from 14:16 UTC until the row above, all 62 files on the server equal the commit, checked again from the internet. Way back: `233bad938`. Says when there is a new version, fits a phone held sideways, and the header's icon no longer lies on the name on an iPad. All tests, [Chrome](https://github.com/adventure-gpt/openpilot/actions/runs/52485827250), [Safari on a Mac and a simulated iPhone](https://github.com/adventure-gpt/openpilot/actions/runs/52485830621) passed. Not tried on a real iPhone |
+| routetwin | Yellow | `102bc16cd` | Merged, off by default. Learns the roads that are driven. Needs repeat drives. Stop Where You Always Stop can brake at green at a light that the map doesn't have, unless the camera looks for lights; its text says so |
+| radaraeb | Yellow | `38e019929` | Merged with opendbc `6f7e87a9`, off by default. Nothing in `opendbc/safety` differs. Never tried on a car. Keeping the car's own emergency braking takes hardware ([AEB.md](AEB.md)) |
+| visionstops | Yellow | `59aca51da` | Merged, off by default. Where only the camera knows the stop, it is in time up to about 35 mph; without a map 7 short needless brakings instead of 2. So All stays off. Its computing time on the 3X isn't measured |
 | dreamdrive | Green | `fea2ae373` | Final, merged after the build for the car. A tool for the PC that scores drives and replays fixes on recorded roads; nothing in the car, installs nothing by itself. Its replay of 15.4 minutes of real drives, this build against the one before: mixed. All 3 stops with too little braking are gone, over a line 0.69% of the time instead of 2.84%, fast curves at 2.85 m/s² sideways instead of 3.42. The same: too slow at 3 clear places. Worse: steering changes faster, 0.77 m/s³ instead of 0.69 |
 | agentsaccess | Yellow | `5f6413cd4` | Final, merged after the build for the car, in use on the PC: also on a phone held sideways, answers in 0.04 s, nothing without a sign-in over the public address either, only port 8443 is public. Not tried on a real iPhone or on cellular |
 | premium-audit | Green | `f6d114869` | [The report](audit/2026-12-29-PREMIUM-AUDIT.md) and its measuring scripts |
-| guardgap | Red | `7baec6e3c` | Stay Between the Lines may go up to 10 cm from the center line on a straight road, to leave room for what is at the edge. Final, on the trial branch, part of a setting that is on by default. In the simulator, lanes of 3.2 and 3.4 m: 0 of 54 parked cars and 0 of 36 cyclists hit, instead of 6 and 7. With a destination still 18 and 12, instead of 25 and 17 |
-| worldsim | Green | `e092ab7c0` | WhiskersSim, a tool for the PC and GitHub. On the trial branch |
-| visualqa | Green | `b5b4eaa0f` | Scripts and a report about the dashboards. Nothing to merge |
+| guardgap | Yellow | `7baec6e3c` | Merged behind a setting of its own, More Room Around Parked Cars, off by default. With it off the lane guard is the one that was driven. In the simulator, lanes of 3.2 and 3.4 m: 0 of 54 parked cars and 0 of 36 cyclists hit, instead of 6 and 7. With a destination 18 and 12, instead of 25 and 17 |
+| worldsim | Green | `8a0083420` | Merged. WhiskersSim, a tool for the PC and GitHub |
+| visualqa | Green | `a666bcd99` | Merged. Scripts and a report about the dashboards |
 
 The PC crashed at 06:14 UTC because a memory page came back damaged, which nobody has traced yet. Nothing for the car was built there: all 4,002 files of the software on the 3X were
 read again after it and equal their commits, and its map file is intact.
@@ -173,10 +269,8 @@ The PC's archive disk: 870 files, all with the right checksum. The originals of 
 1. The recording of the first drive against the calculation above, and the fixes for what the operator noticed. They come before everything below.
 2. Making room for parked cars, cyclists and people, and slowing down for them, without giving up what keeps the car in its lane. The room is solved in part, see guardgap above; slowing down is open.
 3. The GPS position's age in the map code, with a check of navigation, which uses the same function.
-4. Merge radaraeb, routetwin, visionstops, guardgap and worldsim. They are joined on `whiskerspilot-release-trial` (`1aae0e577`), a branch only for tests and never for the 3X. There, with
-   default settings, none of 29 simulated scenes is worse than in this version, 18 pass instead of 17, and at the edge of the lane the car leaves 7 to 26 cm more room. Eight still fail,
-   among them a car ahead that brakes to a stop and a stopped car at 55 mph.
-   [The tests](https://github.com/adventure-gpt/openpilot/actions/runs/52503963570).
+4. Done: radaraeb, routetwin, visionstops, guardgap, worldsim and visualqa are merged, each off by default. Not merged on purpose: `whiskerspilot-panda-options`, whose steering after
+   braking the operator holds until ten ordinary drives.
 5. Then Follow Cars with the Car's Own Camera as the first setting to try: no hardware, and with an ideal second sensor that sees 40 m far, both crashes behind a braking car are gone in
    the simulator. First the new recording has to show how reliable that camera is.
 6. The start screen: Show Map as the bright button instead of End Route.

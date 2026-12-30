@@ -111,6 +111,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"Offroad_UpdateFailed", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_WhiskersOsUntested", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_WhiskersOsUpdate", {CLEAR_ON_MANAGER_START, JSON}},
+    {"Offroad_WhiskersRadarReports", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_WhiskersRecording", {PERSISTENT, JSON}},
     {"Offroad_WhiskersStorage", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_DriverMonitoringUncertain", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, JSON}},
@@ -158,6 +159,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersStrongBraking", {PERSISTENT, BOOL, "1"}},  // on by default (untested on the car); up to 6 m/s^2 instead of 3.5 when nothing less avoids the car ahead
     {"WhiskersOsDownload", {PERSISTENT, BOOL, "0"}},  // updates may download AGNOS from comma's file server
     {"WhiskersRadarOnCameraSide", {PERSISTENT, BOOL, "0"}},  // only for a rewired radar, see docs/whiskerspilot/AEB.md
+    {"WhiskersReadRadar", {PERSISTENT, BOOL, "0"}},  // read the radar's settings once at the next start, see whiskers/radar_setting.py
+    {"WhiskersRadarSetting", {PERSISTENT, JSON}},  // and what it said
     {"WhiskersRouteModelGuard", {PERSISTENT, JSON}},
     {"WhiskersTimeZone", {PERSISTENT, STRING}},  // such as America/New_York, from the operator's computer; see tools/whiskers/dashcam_sync.py
     {"WhiskersSetupLater", {PERSISTENT, BOOL, "0"}},  // the optional part of the setup was put off; see whiskers/setup_status.py
@@ -174,6 +177,12 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersModelStatus", {CLEAR_ON_MANAGER_START, JSON}},  // last modeld model selection, for settings
     // *** the settings in whiskers/features.py, with the same defaults ***
     {"WhiskersMapCurves", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersFactoryCameraLead", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersCameraSlowdown", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersRadarLead", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersIgnoreRadarPoints", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersCrawlSeen", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersSecondWitness", {PERSISTENT, BOOL, "0"}},
     {"WhiskersEarlySlowdown", {PERSISTENT, BOOL, "0"}},
     {"WhiskersFullStop", {PERSISTENT, BOOL, "1"}},
     {"WhiskersEarlyBraking", {PERSISTENT, BOOL, "1"}},
@@ -185,20 +194,34 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersSlowingReason", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLearnStops", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSmoothStops", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersStopNormal", {PERSISTENT, INT, "1"}},  // 0 gentle, 1 even, 2 firm: whiskers/driving_mode.py
+    {"WhiskersStopAggressive", {PERSISTENT, INT, "1"}},
+    {"WhiskersGoNormal", {PERSISTENT, INT, "1"}},  // 0 calm, 1 brisk, 2 strong
+    {"WhiskersGoAggressive", {PERSISTENT, INT, "2"}},
     {"WhiskersLearnedSteering", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLaneGuard", {PERSISTENT, BOOL, "1"}},
-    {"WhiskersUnansweredStop", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLaneGuardRoom", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersKeepRight", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersUnansweredStop", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersSeenStops", {PERSISTENT, INT, "0"}},  // 0 off, 1 what the map has too, 2 also what only the camera sees
     {"WhiskersDashDistance", {PERSISTENT, BOOL, "0"}},
     {"WhiskersLongFollow", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSteerLimitSlowdown", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSignalPause", {PERSISTENT, INT, "0"}},  // mph
     {"WhiskersSetSpeedButtons", {PERSISTENT, BOOL, "0"}},
     {"WhiskersSteerWhileBraking", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLowSpeedTorque", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersRunsWide", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersTurnSpeed", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersTryTurns", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersBendSpeed", {PERSISTENT, BOOL, "0"}},
     {"WhiskersStopAhead", {PERSISTENT, BOOL, "1"}},
     {"WhiskersGreenLight", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersSignCamera", {PERSISTENT, BOOL, "0"}},
     {"WhiskersLeadDeparture", {PERSISTENT, BOOL, "1"}},
     {"WhiskersRainIce", {PERSISTENT, BOOL, "1"}},
-    {"WhiskersAttentionCheck", {PERSISTENT, INT, "60"}},
+    {"WhiskersLightsOff", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersAttentionCheck", {PERSISTENT, INT, "0"}},
     {"WhiskersSpeedChime", {PERSISTENT, INT, "5"}},  // mph over the limit
     {"WhiskersChimeStyle", {PERSISTENT, STRING, "current"}},  // current | soft | off
     {"WhiskersChimeVolume", {PERSISTENT, STRING, "normal"}},  // normal | quiet | off_only
@@ -212,14 +235,22 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersStoppedTimer", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSideView", {PERSISTENT, BOOL, "0"}},
     {"WhiskersNightScreen", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersDayBrightness", {PERSISTENT, INT, "0"}},  // percent, 0 automatic
+    {"WhiskersNightBrightness", {PERSISTENT, INT, "0"}},
     {"WhiskersLargeText", {PERSISTENT, BOOL, "1"}},
     {"WhiskersStartScreen", {PERSISTENT, BOOL, "1"}},
     {"WhiskersMapInfo", {PERSISTENT, BOOL, "1"}},
-    {"WhiskersSpokenDirections", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersSpokenDirections", {PERSISTENT, BOOL, "0"}},
     {"WhiskersPhoneShare", {PERSISTENT, BOOL, "1"}},
     {"WhiskersTailnetPage", {PERSISTENT, BOOL, "0"}},
     {"WhiskersRoadConditions", {PERSISTENT, BOOL, "0"}},
     {"WhiskersUsualRoutes", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersCancelButtonRoute", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersRoadMemory", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLearnedCurves", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLearnedStops", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLearnedMargin", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersKnownRoad", {PERSISTENT, BOOL, "1"}},
     {"WhiskersBypassLanes", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLiveTraffic", {PERSISTENT, STRING, "time"}},  // off | time | reroute
     {"WhiskersMapboxMap", {PERSISTENT, BOOL, "1"}},

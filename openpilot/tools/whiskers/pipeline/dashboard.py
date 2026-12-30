@@ -35,7 +35,7 @@ def page(db) -> str:
     checks.append({"branch": r["branch"], "commit": r["commit"][:9], **states})
   tasks = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(agents.TASKS.glob("*.json"))]
   try:
-    where = f"Archive: {archive.root()}"
+    where = f"Archive: {archive.root()}. {archive.health()['text']}"
   except archive.NotReady as e:
     where = f"Archive: {e}"
   common = [{"drives": line} for line in habits.lines(habits.from_store(db))]

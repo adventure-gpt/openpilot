@@ -30,6 +30,7 @@ STAND_INS = {
   # one line for each health check, the other scripts do nothing
   "python": 'grep -q STEADY || exit 0; read -r result < "$WHISKERS_ROOT/health"; sed -i 1d "$WHISKERS_ROOT/health"; exit "$result"',
   "tmux": "echo the screen",
+  "pgrep": '[ -e "$WHISKERS_ROOT/manager" ]',
   "ip": 'cat "$WHISKERS_ROOT/route" 2>/dev/null || true',  # the default route, if there is one
 }
 SECRETS = {"GithubSshKeys": b"ssh-ed25519 AAAAtest", "SshEnabled": b"1", "GithubUsername": b"adventure-gpt", "AdbEnabled": b"1"}
@@ -53,6 +54,7 @@ class Agent(unittest.TestCase):
       (self.root / "bin" / name).chmod(0o755)
     (self.root / "etc/profile").touch()
     (self.root / "calls").touch()
+    (self.root / "manager").touch()
     (self.root / "run/systemd/timesync/synchronized").touch()
     (self.root / "VERSION").write_text("20.8\n")
     self.build_result(0)
@@ -91,7 +93,7 @@ class Agent(unittest.TestCase):
 
   def agent(self, *args):
     env = {**os.environ, "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}", "WHISKERS_ROOT": str(self.root), "WHISKERS_URL": f"file://{self.origin}",
-           "WHISKERS_CLOCK_TIMEOUT": "2", "WHISKERS_NETWORK_TIMEOUT": "1",
+           "WHISKERS_CLOCK_TIMEOUT": "2", "WHISKERS_NETWORK_TIMEOUT": "1", "WHISKERS_CAR_POLL": "0.1",
            "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*"}
     return subprocess.run([str(device.AGENT), *args], env=env, cwd=self.root, capture_output=True, text=True)
 
@@ -294,6 +296,48 @@ class TestTrial(Agent):
     self.job("rollback", "0")
     assert self.runs() == self.first and self.state() == "ok" and self.calls().splitlines()[-1] == "reboot"
 
+  def drive_away(self, *health):
+    """The watch of a new version while the car is on. Returns the thread, once the watch has found something and waits"""
+    (self.root / "calls").write_text("")
+    self.param("IsOffroad").write_bytes(b"0")
+    self.health(*health)
+    watch = threading.Thread(target=self.watch)
+    watch.start()
+    self.addCleanup(watch.join, 10)
+    self.addCleanup(self.param("IsOffroad").write_bytes, b"1")
+    deadline = time.monotonic() + 20
+    while "car is off" not in self.state() and time.monotonic() < deadline:
+      time.sleep(0.05)
+    time.sleep(0.5)
+    assert watch.is_alive() and "car is off" in self.state(), self.log()
+    assert "systemctl" not in self.calls() and self.runs() == self.second, "never while the car is on"
+    assert (self.dev / "trial").exists()
+    return watch
+
+  def test_out_of_wifi_on_the_road(self):
+    (self.root / "route").write_text("default via 192.168.1.1")
+    self.deploy()
+    (self.root / "route").unlink()
+    watch = self.drive_away(0, 0)
+    self.param("IsOffroad").write_bytes(b"1")
+    watch.join(10)
+    assert self.state() == "ok" and self.runs() == self.second and "systemctl" not in self.calls()
+
+  def test_a_process_that_dies_on_the_road(self):
+    self.deploy()
+    watch = self.drive_away(1, 1, 0)
+    self.param("IsOffroad").write_bytes(b"1")
+    watch.join(10)
+    assert "rolled back" in self.state() and self.runs() == self.first
+
+  def test_nothing_drives_without_the_manager(self):
+    self.deploy()
+    self.param("IsOffroad").write_bytes(b"0")
+    (self.root / "manager").unlink()
+    self.health(1, 0)
+    self.watch()
+    assert self.runs() == self.first
+
   def test_no_wifi_before_is_not_missed(self):
     self.deploy()
     self.start()
@@ -337,6 +381,59 @@ class TestRollback(Agent):
   def test_nothing_to_go_back_to(self):
     self.job("rollback", "0", ok=False)
     assert self.state() == "failed: there is no previous version" and self.runs() == self.first
+
+
+class TestRadarReports(Agent):
+  """The radar's object reports are on in the car since 2026-12-30. A version without the setting to ignore them would follow and brake on them."""
+
+  def with_setting(self, text):
+    keys = self.origin / "openpilot/common/params_keys.h"
+    keys.parent.mkdir(parents=True, exist_ok=True)
+    keys.write_text('{"WhiskersIgnoreRadarPoints", {PERSISTENT, BOOL, "0"}},')
+    return self.commit(text)
+
+  def test_no_way_back_to_a_version_that_brakes_on_them(self):
+    second = self.with_setting("second")
+    self.deploy()
+    self.param("WhiskersIgnoreRadarPoints").write_text("1")
+    self.job("rollback", "0", ok=False)
+    assert self.runs() == second and "radar" in self.state() and "systemctl stop" not in self.calls()
+    self.param("WhiskersIgnoreRadarPoints").write_text("0")
+    self.job("rollback", "0")
+    assert self.runs() == self.first
+
+  def test_not_installed_either(self):
+    self.param("WhiskersIgnoreRadarPoints").write_text("1")
+    self.commit("second")
+    self.deploy(ok=False)
+    assert self.runs() == self.first and "radar" in self.state() and "build" not in self.calls()
+    third = self.with_setting("third")
+    self.deploy()
+    assert self.runs() == third
+
+  def test_a_reset_keeps_it(self):
+    self.param("WhiskersIgnoreRadarPoints").write_text("1")
+    self.with_setting("second")
+    self.deploy(fresh=1, reset=1, keep_settings=0)
+    assert self.param("WhiskersIgnoreRadarPoints").read_text() == "1" and not self.param("MapboxToken").exists()
+
+  def test_the_way_back_for_the_radar_survives_a_reset(self):
+    for name in ("radar_settings.json", "radar_settings-2.json"):
+      (self.data / name).write_text("what the radar had")
+    self.deploy(fresh=1, reset=1, keep_settings=0)
+    assert (self.data / "radar_settings.json").read_text() == "what the radar had" and (self.data / "radar_settings-2.json").exists()
+
+  def test_the_settings_from_before_the_radar_was_changed(self):
+    self.param("WhiskersIgnoreRadarPoints").write_text("0")
+    self.with_setting("second")
+    self.deploy()
+    third = self.with_setting("third")
+    self.deploy()
+    self.param("WhiskersIgnoreRadarPoints").write_text("1")
+    self.param("MapboxToken").write_text("new")
+    self.job("rollback", "1")
+    assert self.runs() != third and self.param("MapboxToken").read_text() == "pk.test"
+    assert self.param("WhiskersIgnoreRadarPoints").read_text() == "1"
 
 
 class TestReset(Agent):

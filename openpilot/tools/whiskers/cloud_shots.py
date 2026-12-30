@@ -33,6 +33,7 @@ from openpilot.tools.whiskers import fake_drives
 from openpilot.tools.whiskers.browser import COMPUTER, PHONE, READY, SIDEWAYS, SMALL, Page, chrome, find_browser, running, shoot
 from openpilot.tools.whiskers.cloud import account, desktop, server, store
 from openpilot.tools.whiskers.pipeline import archive_service
+from openpilot.tools.whiskers.pipeline import archive as archive_files
 from openpilot.tools.whiskers.pipeline.archive import MARKER
 from openpilot.whiskers.tests import cloud_media as made
 
@@ -43,6 +44,7 @@ MARKED, OLDEST = "0000000a--bbbbbbbbbb", "00000001--aaaaaaaaaa"
 LONG_NAME = "The long way home from the coast with a stop at the store and then the scenic road"[:80]
 FFMPEG = made.complete() or fake_drives.FFMPEG  # links and formats take more than openpilot's own can do
 TALK = "0000000b--dddddddddd"  # three cameras that look different, and sound
+SMALL_ONLY = "0000000c--dddddddddd"  # the same, as the 3X sends it first: only the small video of the road
 ONLY_THERE, COMING, SECRET = "00000000--eeeeeeeeee", "00000002--aaaaaaaaaa", "s" * 43  # in the archive on the PC
 KINDS = ("bookmark", "hardBraking", "strongTakeover", "jolt", "takeControl", "factoryWarning", "factoryBraking", "factoryAebLost", "openpilotWarning")
 #         days ago, hour, minutes besides the last 20 seconds, look, miles, share by WhiskersPilot, marks, kept
@@ -72,6 +74,22 @@ VIDEOS = """[...document.querySelectorAll('.stage video')].map((v) => { const q 
   }).join('; ')"""
 ON_TOP = """(() => { const r = document.querySelector('.stage').getBoundingClientRect();
   return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button')?.className === 'big'; })()"""  # what a finger would hit
+# Chrome with the manners of an iPhone: it says it is Apple's, plays HLS itself, as Chrome can by now, and allows sound only to a video whose play() was
+# called in a press. Not Apple's own player, but the same code of ours, and a Mac isn't always to be had
+AS_APPLE = """if (location.protocol.startsWith('http') && !window.refused_) {
+  Object.defineProperty(navigator, 'vendor', {get: () => 'Apple Computer, Inc.'});
+  Object.defineProperty(navigator, 'maxTouchPoints', {get: () => 5});
+  window.refused_ = 0;
+  let pressed = false;
+  const allowed = new WeakSet(), play = HTMLMediaElement.prototype.play;
+  addEventListener('click', (e) => { if (e.isTrusted) { pressed = true; setTimeout(() => { pressed = false; }, 0); } }, true);
+  HTMLMediaElement.prototype.play = function () {
+    if (pressed) allowed.add(this);
+    if (this.muted || allowed.has(this)) return play.call(this);
+    refused_++;
+    return Promise.reject(new DOMException('not in a press', 'NotAllowedError'));
+  };
+}"""
 PLACE = "Number(document.querySelector('.timeline').getAttribute('aria-valuenow'))"
 COVERED = """(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), tab = box('#tabs a'), wrong = [];
   if (box('.brand').top < TOP) wrong.push('the brand is under the clock');
@@ -217,6 +235,14 @@ def put_film(film: Path, data: store.Store | None = None, disk: Path | None = No
     shutil.copytree(film, disk / TALK)
     hashes = {p.relative_to(film).as_posix().replace("files/", "", 1): hashlib.sha256(p.read_bytes()).hexdigest() for p in film.rglob("*") if p.is_file()}
     (disk / TALK / "sha256.json").write_text(json.dumps(hashes))
+
+
+def put_small(film: Path, data: store.Store) -> None:
+  shutil.copytree(film / "files", data.drives / SMALL_ONLY / "files")
+  rels = [p.relative_to(film / "files").as_posix() for p in (film / "files").rglob("*") if p.is_file()]
+  files = {rel: {"size": (film / "files" / rel).stat().st_size, "sha256": ""} for rel in rels}
+  store.write_json(data.drives / SMALL_ONLY / "meta.json", {"time": time.time() - 3600, "title": "Just now", "files": files,  # noqa: TID251
+                                                            "durations": {"0": 60.0, "1": 30.0}})
 
 
 def the_pc(folder: Path, data: store.Store, port: int = 0) -> archive_service.ArchiveServer:
@@ -807,7 +833,7 @@ class Archive(App):
 
   def walk(self, page: Page, web: PublicServer, data: store.Store, pc: archive_service.ArchiveServer, folder: Path) -> None:
     self.on_the_phone(page)
-    self.watch(page, data)
+    self.watch(page, data, folder / "disk")
 
   @staticmethod
   def no_notch(page: Page) -> None:
@@ -840,7 +866,7 @@ class Archive(App):
       self.shot(page, "archive_drive", f"/#/archive/{MARKED}", "Part of the recording is missing", width,
                 "document.querySelectorAll('details').forEach((d) => { d.open = true; })", "Smooth stops")
 
-  def watch(self, page: Page, data: store.Store) -> None:
+  def watch(self, page: Page, data: store.Store, disk: Path) -> None:
     page.show(f"{SITE}/#/archive/{MARKED}", PHONE, False)
     page.wait_for("Hard braking")
     self.until(page, ON_TOP, "the large Play button isn't on top of the picture", 5)
@@ -869,7 +895,11 @@ class Archive(App):
     page.run("[...document.querySelectorAll('.cameras .chip')].find((c) => c.innerText.trim() === 'Wide').click()")
     self.expect(page.wait_for("this browser can't play that"), "nothing says why a camera has no picture")
     self.shot(page, "archive_only_original", "", "Hard braking")
-    self.shot(page, "archive_status", "/#/status", "Archive on your PC")
+    self.shot(page, "archive_status", "/#/status", "Then the oldest full-size videos make room")
+    archive_files.write(disk / "room.json", {"full": "video", "deleted": {"files": 1234, "bytes": 1, "last": store.now()}})
+    self.shot(page, "archive_status_full", "/#/status", "1,234 went so far")
+    said = page.run("[...document.querySelectorAll('.bar')].map((b) => b.textContent)")
+    self.expect(any(s.startswith("Archive on your PC: ") for s in said), f"Status doesn't say at the top that the archive is full: {said}")
 
 
 class ArchiveAway(Archive):
@@ -951,13 +981,18 @@ class Sharing(Archive):
   def walk(self, page: Page, web: PublicServer, data: store.Store, pc: archive_service.ArchiveServer, folder: Path) -> None:
     film = make_film(folder / "film", Path(self.out) / "videos")
     put_film(film, data, folder / "disk")
+    put_small(film, data)
     stop = threading.Event()
     threading.Thread(target=web.shares.run, args=(stop,), daemon=True).start()
     try:
       self.formats(page)
+      self.own_format(page)
+      self.first_one(page)
       self.past_the_end(page)
+      self.as_apple(page)
       cloud = self.edit(page, "cloud")
       self.watched(page, cloud, "link_cloud", {"road", "cabin"})
+      self.missing(page, data, film)
       archive = self.edit(page, "archive")
       self.watched(page, archive, "link_archive", {"road", "cabin"})
       pc.end()
@@ -1003,6 +1038,220 @@ class Sharing(Archive):
     page.run(press("Save format"))
     self.expect(page.wait_for("Used first"), "saving a format doesn't lead back to the list")
     self.expect("Both roads" in page.run("document.body.innerText"), "the new format isn't in the list")
+
+  def own_format(self, page: Page) -> None:
+    """A format of one's own: what the preview shows while it is made, changing, duplicating and deleting it, and choosing it in the player."""
+    sample = "(() => { const v = document.querySelector('.sample.on video'); return Boolean(v && !v.paused && v.muted && v.currentTime > 0.3); })()"
+    page.show_as_is(f"{SITE}/#/formats/new")
+    self.until(page, sample, "the sample of a new format doesn't play by itself, or not without sound", 40)
+    page.run(press("Picture in picture"))
+    self.expect(page.run("document.querySelector('.try .stage').checkVisibility()"), "after a change there is no picture until the next sample")
+    self.until(page, "document.querySelectorAll('.board video').length === 3 && [...document.querySelectorAll('.board video')].every((v) => v.readyState > 1)",
+               "the preview of picture in picture doesn't show three cameras")  # the newest drive has only the road, so it has to take another one
+    self.until(page, sample, "the sample of picture in picture doesn't play by itself, or not without sound", 40)
+    self.look(page, "format_pip", "A real sample of 3 seconds")
+    page.run("const name = document.querySelector('#format-name'); name.value = 'Cabin small'; name.dispatchEvent(new Event('input', {bubbles: true}))")
+    page.run(press("Save format"))
+    self.expect(page.wait_for("Used first") and "Cabin small" in page.run("document.body.innerText"), "the format isn't saved")
+    one = "[...document.querySelectorAll('.format')].find((f) => f.querySelector('h2').innerText.startsWith('NAME'))"
+    page.run(f"[...{one.replace('NAME', 'Cabin small')}.querySelectorAll('a')].find((a) => a.innerText.trim() === 'Edit').click()")
+    self.until(page, "document.getElementById('format-name')?.value === 'Cabin small'", "a format can't be opened again")
+    page.run(press("Top left"))
+    self.until(page, sample, "after a change there is no new sample", 40)
+    page.run(press("Save changes"))
+    self.until(page, "document.querySelectorAll('.format').length > 5", "changing a format doesn't lead back to the list")
+    page.run(f"[...{one.replace('NAME', 'Cabin small')}.querySelectorAll('a')].find((a) => a.innerText.trim() === 'Duplicate').click()")
+    self.until(page, "document.getElementById('format-name')?.value === 'Cabin small 2'", "a format can't be duplicated")
+    self.expect(page.run("[...document.querySelectorAll('.corners .choice')].find((b) => b.getAttribute('aria-pressed') === 'true').innerText") == "Top left",
+                "the duplicate isn't like the one it was made from")
+    page.run(press("Save format"))
+    self.until(page, f"Boolean({one.replace('NAME', 'Cabin small 2')})", "the duplicate isn't in the list")
+    page.run(f"{one.replace('NAME', 'Cabin small 2')}.querySelector('.danger').click()")
+    page.run(answer("Delete"))
+    self.until(page, f"!{one.replace('NAME', 'Cabin small 2')} && Boolean({one.replace('NAME', 'Cabin small')})",
+               "the duplicate can't be deleted, or both are gone")
+    page.show_as_is(f"{SITE}/#/drive/{TALK}")
+    choose = ("(() => { const s = document.querySelector('.viewing select'), o = [...s.options].find((o) => o.text.startsWith('Cabin small')); " +
+              "if (!o) return null; s.value = o.value; s.dispatchEvent(new Event('change')); return o.text; })()")
+    self.until(page, "[...document.querySelectorAll('.viewing select option')].some((o) => o.text.startsWith('Cabin small'))",
+               "the player doesn't offer the format")
+    self.expect(page.run(choose) == "Cabin small", "the player says something is missing in a drive that has everything")
+    page.run("document.querySelector('.player .tool[aria-label=Play]')?.click()")
+    self.until(page, "document.querySelector('.player video').currentTime > 0.4", "the player doesn't play a format", 40)
+    self.expect(page.run("document.querySelectorAll('.player .stage video').length") == 1, "the player shows a format as several videos")
+    self.look(page, "player_format", "Coffee run")
+    page.show_as_is(f"{SITE}/#/drive/{SMALL_ONLY}")
+    self.until(page, "[...document.querySelectorAll('.viewing select option')].some((o) => o.text === 'Cabin small, without Wide and Cabin')",
+               "the player doesn't say which cameras a format lacks")
+    page.run("const q = document.querySelector('.viewing select'); q.value = 'auto'; q.dispatchEvent(new Event('change'))")
+
+  def as_apple(self, page: Page) -> None:
+    """The result with its sound after one press, and the sample without any, in a browser that is as strict about sound as an iPhone."""
+    script = page.call("Page.addScriptToEvaluateOnNewDocument", source=AS_APPLE)["identifier"]
+    page.show_as_is(f"{SITE}/?apple#/edit/cloud/{TALK}")
+    page.wait_for("about ")
+    if page.run("APPLE && IPHONE"):
+      x, y = page.run("(() => { const b = [...document.querySelectorAll('.crumbs button')].find((b) => b.innerText.trim() === 'Result'); " +
+                      "const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+      for kind in ("mousePressed", "mouseReleased"):
+        page.call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", clickCount=1)
+      self.until(page, "(() => { const v = document.querySelector('.cinema video'); return v && !v.paused && !v.muted && v.currentTime > 1; })()",
+                 "the result doesn't play with sound after one press, where only the press itself allows it", 40)
+      page.show_as_is(f"{SITE}/?apple2#/formats/new")
+      self.until(page, "document.querySelector('.board video')?.readyState > 1", "the preview of a format shows nothing with Apple's player", 30)
+      page.run(press("Picture in picture"))
+      self.until(page, "(() => { const v = document.querySelector('.sample.on video'); return v && !v.paused && v.muted && v.currentTime > 0.3; })()",
+                 "the sample doesn't play by itself with Apple's player", 40)
+      self.expect(page.run("refused_") == 0, "something was started that an iPhone refuses")
+    else:
+      print("this Chrome can't play HLS, so it can't stand in for an iPhone", flush=True)
+    page.call("Page.removeScriptToEvaluateOnNewDocument", identifier=script)
+    page.show_as_is(f"{SITE}/?chrome#/formats")
+    self.expect(not page.run("APPLE"), "the browser still says that it is Apple's")
+
+  PICKED = "document.querySelector('.pick[aria-pressed=true] > span:last-child')?.firstChild.textContent"
+
+  def first_one(self, page: Page) -> None:
+    """The format that is used first is where the editor begins, also for a drive whose editor was open before. What was really changed there stays."""
+    page.show_as_is(f"{SITE}/#/edit/cloud/{TALK}")
+    self.until(page, f"{self.PICKED} === 'Standard'", "the editor doesn't begin with the format that is used first")
+    page.wait_for("about ")
+    page.show_as_is(f"{SITE}/#/formats")
+    page.wait_for("Cabin small")
+    first = ("[...[...document.querySelectorAll('.format')].find((f) => f.innerText.includes('NAME')).querySelectorAll('button')]" +
+             ".find((b) => b.innerText.trim() === 'Use first').click()")
+    page.run(first.replace("NAME", "Cabin small"))
+    self.until(page, "document.querySelector('.format:has(em)')?.innerText.includes('Cabin small')", "another format can't be used first")
+    page.show_as_is(f"{SITE}/#/edit/cloud/{TALK}")
+    self.until(page, f"{self.PICKED} === 'Cabin small'", "who had only looked into the editor doesn't get the format that is used first now")
+    self.until(page, "document.querySelectorAll('.board video').length === 3", "the editor doesn't show the cameras of the format that is used first")
+    page.run("[...document.querySelectorAll('.pick')].find((b) => b.innerText.startsWith('Small file')).click(); " +
+             "const end = document.querySelectorAll('.trim input')[1]; end.value = '0:20'; end.dispatchEvent(new Event('change', {bubbles: true}))")
+    page.show_as_is(f"{SITE}/#/edit/cloud/{TALK}")
+    self.until(page, f"{self.PICKED} === 'Small file' && document.querySelectorAll('.trim input')[1].value === '0:20.0'",
+               "what was chosen in the editor is gone after a reload")
+    page.show_as_is(f"{SITE}/#/formats")
+    page.wait_for("Cabin small")
+    page.run(first.replace("NAME", "Best quality"))
+    self.until(page, "document.querySelector('.format:has(em)')?.innerText.includes('Best quality')", "a third format can't be used first")
+    page.show_as_is(f"{SITE}/#/edit/cloud/{TALK}")
+    self.until(page, f"{self.PICKED} === 'Best quality' && document.querySelectorAll('.trim input')[1].value === '0:20.0'",
+               "a format that is used first since then isn't, or the part that was chosen is gone")
+    page.show_as_is(f"{SITE}/#/formats")
+    page.wait_for("Cabin small")
+    page.run(first.replace("NAME", "Cabin small"))
+    self.until(page, "document.querySelector('.format:has(em)')?.innerText.includes('Cabin small')", "the format can't be used first again")
+
+  def missing(self, page: Page, data: store.Store, film: Path) -> None:
+    """A drive of which only the road has arrived: every place says so, and the link gets the other cameras with one press when they are here."""
+    page.show_as_is(f"{SITE}/#/edit/cloud/{SMALL_ONLY}")
+    self.until(page, f"{self.PICKED} === 'Cabin small'", "the editor of a drive with one camera doesn't begin with the format that is used first")
+    self.expect(page.wait_for("No video from Wide and Cabin here"), "the editor leaves cameras out without a word")
+    self.expect(page.run("document.querySelector('.pick[aria-pressed=true]').innerText.includes('without Wide and Cabin')"), "the chosen format doesn't say it")
+    page.run("document.querySelector('.editing').scrollIntoView({block: 'start', behavior: 'instant'})")
+    self.look(page, "editor_missing", "No video from Wide and Cabin here")
+    page.run("document.getElementById('link-title').value = 'Just now'")
+    page.run(press("Create link"))
+    self.until(page, "document.querySelector('dialog.ready') !== null", "there is no link to a drive with one camera")
+    address = page.run("document.querySelector('dialog.ready input').value")
+    page.run(press("Done", "dialog"))
+    self.expect(page.wait_for("Without Wide and Cabin."), "the list of links doesn't say what is missing")
+    self.look(page, "links_missing", "it can be added here")
+    shutil.copytree(film / "view", data.drives / SMALL_ONLY / "view")  # now they have come
+    page.show_as_is(f"{SITE}/#/links")
+    self.until(page, "[...document.querySelectorAll('.link button')].some((b) => b.innerText.trim() === 'Add Wide and Cabin')",
+               "nothing says that the cameras have come", 45)
+    self.look(page, "links_arrived", "is here now")
+    page.run(press("Add Wide and Cabin"))
+    self.expect(page.wait_for("The cabin camera shows who is in the car"), "nothing asks before the cabin gets into a link that was sent")
+    page.run(answer("Add"))
+    self.until(page, "document.querySelector('.link') && ![...document.querySelectorAll('.link')].some((l) => l.innerText.includes('Without Wide'))",
+               "the cameras can't be added")
+    page.show_as_is(address)
+    page.wait_for("Just now")
+    self.play(page, "the link doesn't play with its new cameras")
+    self.expect(self.corner(page), "the small camera isn't in the picture")
+    page.screen(self.out / "link_with_cameras.png")
+
+  @staticmethod
+  def corner(page: Page) -> bool:
+    """Whether the small picture at the top left, of the day, is brighter than the dusk of the road next to it."""
+    return page.run("(() => { const v = document.querySelector('.stage video'), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 64; " +
+                    "c.height = 40; g.drawImage(v, 0, 0, 64, 40); const at = (x, y) => [...g.getImageData(x, y, 4, 2).data].filter((_, i) => i % 4 === 2)" +
+                    ".reduce((a, b) => a + b, 0) / 8; return at(6, 4) > at(30, 4) + 40; })()")
+
+  def moments(self, page: Page, name: str) -> None:
+    """Going to another moment with a finger, a mouse and keys, before Play, while it plays and while it is paused. The line and the picture never disagree,
+    and all of the video can still be reached after its end was looked at."""
+    total = page.run("Number(document.querySelector('.cinema .timeline').getAttribute('aria-valuemax'))")
+
+    def place(part: float) -> list:
+      return page.run("(() => { const r = document.querySelector('.cinema .timeline').getBoundingClientRect(); " +
+                      f"return [r.left + r.width * {part}, r.top + r.height / 2]; }})()")
+
+    def drag(a: float, b: float, finger: bool, down: int = 0) -> None:
+      page.run("document.querySelector('.cinema .timeline').scrollIntoView({block: 'center', behavior: 'instant'})")
+      (x, y), (to, _) = place(a), place(b)
+      points = [(x + (to - x) * i / 8, y + down * i / 8) for i in range(9)]
+      for i, (px, py) in enumerate(points):
+        if finger:
+          page.call("Input.dispatchTouchEvent", type="touchMove" if i else "touchStart", touchPoints=[{"x": px, "y": py}])
+        else:
+          page.call("Input.dispatchMouseEvent", type="mouseMoved" if i else "mousePressed", x=px, y=py, button="left", buttons=1, clickCount=1)
+      if finger:
+        page.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+      else:
+        page.call("Input.dispatchMouseEvent", type="mouseReleased", x=points[-1][0], y=points[-1][1], button="left", clickCount=1)
+
+    def at(part: float, what: str, playing: bool = False, more: float = 0.35) -> None:
+      low, high = part * total - 0.35, part * total + (4 if playing else more)
+      self.until(page, "(() => { const v = document.querySelector('.cinema video'); return v.readyState > 1 && !v.seeking && " +
+                       f"v.paused === {json.dumps(not playing)} && " +
+                       f"v.currentTime >= {low} && v.currentTime <= {high} && Math.abs({PLACE} - v.currentTime) < 1.1; " + "})()", f"{name}: {what}", 25)
+
+    def key(which: str) -> None:
+      page.run("document.querySelector('.cinema .timeline').focus()")
+      page.call("Input.dispatchKeyEvent", type="keyDown", key=which)
+      page.call("Input.dispatchKeyEvent", type="keyUp", key=which)
+    toggle = "document.querySelector('.cinema .controls .tool').click()"
+    for finger in (True, False):
+      who = "a finger" if finger else "a mouse"
+      page.call("Emulation.setTouchEmulationEnabled", enabled=finger)
+      drag(0.05, 0.5, finger)
+      at(0.5, f"{who} doesn't get to the middle while nothing plays")
+      drag(0.5, 0.9, finger, 90)
+      at(0.9, f"{who} that goes down a little while it moves loses the line")
+      drag(0.3, 0.31, finger, 120)
+      at(0.31, f"{who} that goes almost straight down leaves the line where the video isn't")
+      page.call("Runtime.evaluate", expression=toggle, userGesture=True)
+      at(0.31, f"it doesn't play from where {who} went", True)
+      drag(0.4, 0.1, finger)
+      at(0.1, f"{who} can't go back while it plays, or it stops playing", True)
+      page.run(toggle)
+      drag(0.2, 0.6, finger)
+      at(0.6, f"{who} can't move the line again after it was paused")
+      drag(0.6, 1.0, finger)
+      at(1, f"{who} doesn't get to the end")
+      drag(1.0, 0.0, finger)
+      at(0, f"{who} doesn't get back to the beginning")
+    key("End")
+    at(1, "the key End doesn't go to the end")
+    whole = page.run("document.querySelector('.cinema video').duration")
+    self.expect(abs(whole - total) < 1, f"{name}: the video is only {whole} s long after its end was looked at")
+    key("Home")
+    at(0, "the key Home doesn't go to the beginning")
+    key("ArrowRight")
+    at(5 / total, "an arrow doesn't go five seconds on")
+    drag(0.1, 0.8, False)
+    at(0.8, "after the keys the mouse can't move the line")
+    self.expect(page.run("getSelection().toString()") == "", f"{name}: dragging marks text")
+    if page.run("floats"):
+      self.expect(page.run("document.querySelector('.cinema .tool:has(.i-float)') !== null"), f"{name}: nothing lets the video float in a small window")
+      page.call("Runtime.evaluate", expression="document.querySelector('.cinema .tool:has(.i-float)').click()", userGesture=True)
+      self.until(page, "document.pictureInPictureElement === document.querySelector('.cinema video')", f"{name}: the video doesn't float in a small window", 10)
+      page.call("Runtime.evaluate", expression="document.querySelector('.cinema .tool:has(.i-float)').click()", userGesture=True)
+      self.until(page, "document.pictureInPictureElement === null", f"{name}: the small window doesn't go away again", 10)
+    page.call("Emulation.setTouchEmulationEnabled", enabled=True)
 
   def header(self, page: Page) -> None:
     """The name and all five pages next to each other: a tablet held upright, and phones held sideways with their notch at the side."""
@@ -1086,6 +1335,9 @@ class Sharing(Archive):
     at, _, all_ = page.run("document.querySelector('.cinema .time').innerText").partition(" / ")
     self.expect(at.rjust(6) <= all_.rjust(6), f"the result is further than its end: {at} of {all_}")
     self.look(page, f"editor_{source}_result", "This is exactly what gets sent")
+    if source == "cloud":
+      page.run("document.querySelector('.cinema .controls .tool[aria-label=Pause]')?.click()")
+      self.moments(page, "the result")
     page.run("document.getElementById('link-title').value = 'Dusk on the highway'")
     page.run(press("Create link"))
     self.until(page, "document.querySelector('dialog.ready') !== null", "there is no link")
@@ -1117,6 +1369,8 @@ class Sharing(Archive):
     self.expect(page.run("(() => { const v = document.querySelector('.stage video'); return v.videoWidth === 720 && v.videoHeight === 1280; })()"),
                 "that isn't the chosen format")
     self.look(page, name, "can be watched until", tabs=False)
+    page.run("document.querySelector('.cinema .controls .tool[aria-label=Pause]')?.click()")
+    self.moments(page, name)
     if name == "link_cloud":
       self.sizes(page, name, "can be watched until")
       flat = {"latency": 0, "downloadThroughput": -1, "uploadThroughput": -1}
@@ -1150,10 +1404,11 @@ class Sharing(Archive):
     self.screen(page, *IPHONE, NOTCH)
     page.show_as_is(f"{SITE}/#/links")
     page.wait_for("Opened 1 time")
-    page.run("[...document.querySelectorAll('.link')].find((l) => l.innerText.includes('Cloud')).querySelector('.danger').click()")
+    page.run("[...document.querySelectorAll('.link')].find((l) => l.innerText.includes('Cloud') && !l.innerText.includes('Just now'))" +
+             ".querySelector('.danger').click()")
     self.look(page, "link_end", "stops working", tabs=False)
     page.run(answer("End link"))
-    self.until(page, "document.querySelectorAll('.link').length === 1", "the link doesn't leave the list")
+    self.until(page, "document.querySelectorAll('.link').length === 2", "the link doesn't leave the list")
     page.show_as_is(cloud)
     self.look(page, "link_ended", "doesn't work anymore", tabs=False)
 

@@ -2673,9 +2673,9 @@ struct Event {
     whiskersSpeech @140 :Custom.WhiskersSpeech;
     whiskersRoadConditions @141 :Custom.WhiskersRoadConditions;
     whiskersLaneGuard @142 :Custom.WhiskersLaneGuard;
-    customReserved17 @143 :Custom.CustomReserved17;
-    customReserved18 @144 :Custom.CustomReserved18;
-    customReserved19 @145 :Custom.CustomReserved19;
+    whiskersRoadSigns @143 :Custom.WhiskersRoadSigns;
+    whiskersKeepRight @144 :Custom.WhiskersKeepRight;
+    whiskersRoadMemory @145 :Custom.WhiskersRoadMemory;
 
     # *********** legacy + deprecated ***********
     model @9 :Deprecated.ModelData; # TODO: rename modelV2 and mark this as deprecated

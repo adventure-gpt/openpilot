@@ -10,6 +10,9 @@ driver: in the middle of a lane, where most driving happens, it adds nothing, an
   Lines are never guessed, not from the other line, not from the map.
 * The road's edge counts where there is no line on that side, with a smaller margin.
 * A lane with little room gets a margin that fits, so the two sides never pull against each other.
+* With More Room Around Parked Cars (off by default), on a straight road the model may go up to the center line, but not over it. It hardly ever cuts
+  there, and when it moves over it is going around something: a parked car, somebody at the edge. It doesn't report those, so nothing here could ask
+  what it is. Toward the edge, where those are, the margin stays.
 * It is off while the driver steers, signals, or changes lanes, at walking pace and in sharp turns, and it comes and goes gradually.
 * It comes before openpilot's own limits on lateral acceleration and jerk (clip_curvature) and panda's on torque, which are as they were.
 """
@@ -27,11 +30,13 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features
 
 PARAM = "WhiskersLaneGuard"
+ROOM_PARAM = "WhiskersLaneGuardRoom"
 CAR = "HYUNDAI_SONATA"      # the margins are this car's, and nobody has measured another one
 
 HALF_WIDTH = 0.93           # m, half of the Sonata, without its mirrors
 LINE_MARGIN = 0.45          # m to keep between the car's side and a line...
-EDGE_MARGIN = 0.35          # ...or the road's edge
+STRAIGHT_MARGIN = (0.10, 0.45)  # ...and on a straight road with ROOM_PARAM, to the left and to the right line
+EDGE_MARGIN = 0.35          # and the road's edge, everywhere
 ROOM_SHARE = 0.8            # of what a narrow lane leaves on each side of a centered car
 
 # how sure of a line
@@ -42,6 +47,12 @@ TRUST_RISE = 0.8            # seconds until a line that is there counts in full.
 TRUST_FALL = 0.3            # ...and until one that is gone doesn't at all
 JUMP = 0.35                 # m; a line that moves this much from one frame to the next is another line
 LANE_WIDTH = (2.3, 5.0)     # m; two lines closer or farther than this aren't one lane
+
+# how straight the road is, by its lines: the model's path bends when it goes around something
+ROAD_BEND = (0.0004, 0.0008)  # 1/m, from straight to a bend: a radius of 2500 m, and 1250 m
+ROAD_AT = (0.0, 20.0, 40.0, 60.0)  # m ahead, so a bend counts before the car is in it
+STRAIGHTER = 1.5            # seconds until the margin of a bend has become a straight road's...
+TIGHTER = 0.5               # ...and back
 
 # where to look: the model's path at these times, and no farther than the lines are precise
 TIMES = (1.0, 1.5, 2.0, 2.5)  # not sooner: the car answers about half a second late
@@ -79,9 +90,13 @@ class Side:
 
 
 class LaneGuard:
-  def __init__(self, on: bool = True):
+  def __init__(self, on: bool = True, room: bool = False):
+    """room: ROOM_PARAM, up to the center line on a straight road"""
     self.on = on
+    self.room = room
+    self.straight_margin = STRAIGHT_MARGIN if room else (LINE_MARGIN, LINE_MARGIN)
     self.lines, self.edges = (Side(), Side()), (Side(), Side())
+    self.extra = (0.0, 0.0)             # m more to keep from the left and the right line, see learned_road.LearnedMargin
     self.reset()
 
   def reset(self) -> None:
@@ -91,6 +106,17 @@ class LaneGuard:
     self.wanted = 0.0                   # before the limit on its change
     self.gaps = [math.nan, math.nan]    # m between the car's sides and the line or edge now, for the log
     self.since_driver = 0.0
+    self.straight = 0.0                 # 1 on a straight road, 0 in a bend and until it is known
+
+  def _see_road(self, model) -> None:
+    """How straight the road ahead is, by the lines that count. Without one the margin of a line doesn't matter."""
+    sure = [side for side in (LEFT, RIGHT) if self.lines[side].trust > 0]
+    straight = 0.0
+    if sure:
+      y = np.mean([np.interp(ROAD_AT, model.laneLines[1 + side].x, model.laneLines[1 + side].y) for side in sure], axis=0)
+      bend = float(np.max(np.abs(np.diff(y, 2)))) / (ROAD_AT[1] - ROAD_AT[0]) ** 2
+      straight = float(np.interp(bend, ROAD_BEND, (1, 0))) if math.isfinite(bend) else 0.0
+    self.straight += float(np.clip(straight - self.straight, -DT_MDL / TIGHTER, DT_MDL / STRAIGHTER))
 
   def uses_line(self, side: int) -> bool:
     return self.lines[side].trust >= min(self.edges[side].trust, 0.5)
@@ -98,7 +124,8 @@ class LaneGuard:
   def _barrier(self, side: int, model, x: np.ndarray) -> tuple[np.ndarray, float, float]:
     """(where it is at x, how much it counts, the margin to keep) for a side's line, or else the road's edge."""
     if self.uses_line(side):
-      shape, trust, margin = model.laneLines[1 + side], self.lines[side].trust, LINE_MARGIN
+      shape, trust = model.laneLines[1 + side], self.lines[side].trust
+      margin = LINE_MARGIN + (self.straight_margin[side] - LINE_MARGIN) * self.straight + self.extra[side]
     else:
       shape, trust, margin = model.roadEdges[side], self.edges[side].trust, EDGE_MARGIN
     return np.interp(x, shape.x, shape.y), trust, margin
@@ -152,6 +179,8 @@ class LaneGuard:
       sure = np.interp(model.laneLineProbs[1 + side], LINE_PROB, (0, 1)) * np.interp(model.laneLineStds[1 + side], LINE_STD, (1, 0))
       self.lines[side].update(line.y[0], float(sure))
       self.edges[side].update(edge.y[0], float(np.interp(model.roadEdgeStds[side], EDGE_STD, (1, 0))))
+    if self.room:                       # otherwise the margin is the same on every road
+      self._see_road(model)
 
     self.since_driver = self.since_driver + DT_MDL if hands_off else 0.0
     curvature = abs(model.action.desiredCurvature)
@@ -181,7 +210,7 @@ class LaneGuardControl:
     self.new = self.ready = False
     try:
       if CP.carFingerprint == CAR and features.on(params, PARAM):
-        self.guard = LaneGuard()
+        self.guard = LaneGuard(room=features.on(params, ROOM_PARAM))
     except Exception:
       cloudlog.exception("the lane guard has no setting, and is off for this drive")
 

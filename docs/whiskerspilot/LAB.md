@@ -29,7 +29,10 @@ From the WhiskersPilot environment (`source .venv/bin/activate`):
 | Any situation, closed loop | `python -m openpilot.tools.whiskers.worldsim suite` | What the driving model, planner and steering of this checkout do with stopped cars, cut-ins, braking leads, signs, curves and lane changes, on generated roads or on your own recorded drives with things added. Verdicts, films and numbers, and a comparison of two branches. Doesn't need real time or a graphics card. See [WORLD-SIM.md](WORLD-SIM.md) |
 | Lane changes, closed loop | `sim_drive.py signal`, `signal_two_way`, `signal_off`, `route` | The car changes lanes on a signal alone and for the route, and not on a two-way road or with the settings off |
 | A narrow lane, closed loop | `sim_drive.py narrow`, and `narrow+WhiskersLaneGuard=0` to compare | Stay Between the Lines keeps the car more than 20 cm from the lines. Without it the driving model cuts the curve closer, and the run fails |
+| A road without lines, closed loop | `sim_drive.py unmarked`, and `unmarked+WhiskersKeepRight=0` to compare | Keep Right Without Lines never brings the car within 40 cm of the right edge. The model alone comes to 55 cm there |
+| Lanes and roads without lines, on recorded drives | `python -m openpilot.tools.whiskers.lab.lane_replay run OUT.npz <drive> --minutes 1`, then `score OUT.npz` | The real driving model steers a car through the recorded video, with a setting on and off: crossings, distances, where in the road it is without lines |
 | Emergencies, closed loop | `sim_drive.py revealed`, `panic`, each with `--strong-braking` or `--radar gateway` | Each runs twice, with the radar's object reports off and on (`--radar-points off`, `on` or `both`; every other scenario has them off unless told). How hard the Sonata hits a stopped car it sees late, and how WhiskersPilot behaves while the car's own emergency braking acts |
+| Things that only the radar reports, closed loop | `sim_drive.py clutter`, `clutter_slow`, `clutter_follow`, `clutter_crawl`, with `--radar-points on` | Signs over the road, posts and parked cars beside it, on an empty road at 45 mph, behind a slow car and at a crawl. It has to go on without braking. At a crawl that takes the setting Below 9 mph, Stop Only for Cars the Camera Saw (`+WhiskersCrawlSeen=0` to compare) |
 | One-stop brake test | `sim_drive.py one_stop` | That it goes through its steps once, brakes at 6 m/s² and hands back, with panda's safety code in between |
 | Install | `openpilot/tools/whiskers/install_rehearsal.sh /tmp/rehearsal` | The device's own install steps against GitHub, then a clean build |
 
@@ -176,6 +179,9 @@ RT-DETRv2 (Apache-2.0, not the AGPL detectors) over the road video. For every ap
 car did, and what the driving model planned (its `modelV2` in the log), ending in a verdict such as "ignored by the model". `signs.json` next to
 the drive. Distances come from the size in the picture and are rough; whether a light is red is guessed from the lit lamp's color. Sideways and
 far-off signs are left out, so a missing one isn't proof.
+
+The small network that looks for signs and lights in the car has its own labels, training and judgment in `lab/signs`:
+[ROAD-SIGNS.md](ROAD-SIGNS.md#new-drives-make-it-better).
 
 ### Every take-over as a test (idea 36)
 

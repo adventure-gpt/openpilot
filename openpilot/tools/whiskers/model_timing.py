@@ -7,6 +7,9 @@ Each model runs in its own process through modeld's own ModelState, on made-up p
 params, no files, no tinygrad cache. If the screen was off, the big CPU cores are switched on for the run, as they are
 while driving, and off again afterwards. It refuses to run while the car is on, and stops if the car comes on.
 
+Where the network for stop signs and lights is built, it is timed too ("signs"), and the stock model once more with it at work beside it, four times a
+second: both share the graphics unit. Look for Signs and Lights is worth turning on if the stock model's times hardly change.
+
 What it can't see: the rest of openpilot also runs while driving (camera, encoders, logging), so real frames are a little
 slower than these. A model fits if 99 frames in 100 stay well under 48 ms, where modeld gives a route model up.
 """
@@ -31,11 +34,14 @@ BIG_CORE = Path("/sys/devices/system/cpu/cpu4/online")
 CAMERAS = ((1928, 1208), (1344, 760))  # the 3X's two sensors; the larger is the slower
 SKIP = 20  # frames before the timing settles
 FRAME = 0.05
+SIGNS, BESIDE = "signs", "stock+signs"
 
 
 def installed_models() -> dict[str, Path]:
   """The compiled driving models that are really there: an optional one that didn't build is a short note instead."""
-  paths = {STOCK: model_path('driving')} | {name: knav_path(name) for name in ROUTE_MODELS}
+  paths = {STOCK: model_path('driving')} | {name: knav_path(name) for name in ROUTE_MODELS} | {SIGNS: model_path('road_signs_1')}
+  if paths[SIGNS].is_file() and paths[SIGNS].stat().st_size >= 1024:
+    paths[BESIDE] = paths[STOCK]
   return {name: path for name, path in paths.items() if path.is_file() and path.stat().st_size >= 1024}
 
 
@@ -89,6 +95,47 @@ def measure(name: str, path: Path, camera: tuple[int, int], frames: int) -> dict
           "gpu_buffers_mb": round(GlobalCounters.mem_used / 1e6), "file_mb": round(path.stat().st_size / 1e6)}
 
 
+def measure_signs(camera: tuple[int, int], frames: int) -> dict:
+  """signsd's network as signsd runs it: a piece for each picture of the driving model, a new look every fifth. The times are those of the pieces"""
+  from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
+  from openpilot.whiskers.road_signs import PARTS, Eye
+  from openpilot.whiskers.signsd import EVERY, Network
+  if COMMA_HARDWARE:
+    from openpilot.common.realtime import config_realtime_process
+    config_realtime_process([0, 1, 2, 3], 5)  # signsd's
+  start = time.monotonic()
+  network, matrix = Network(*camera), Eye.of_camera(*camera, 2648.0)[1]
+  picture = np.random.default_rng(0).integers(0, 256, get_nv12_info(*camera)[3], dtype=np.uint8)
+  for _ in range(3):
+    network(picture, matrix)
+  loaded = time.monotonic() - start
+  print("ready", flush=True)
+  times = []
+  for frame in range(max(frames, 2 * EVERY)):
+    began = time.perf_counter()
+    if frame % EVERY == 0:
+      network.start(picture, matrix)
+    if network.busy:
+      network.step()
+      times.append(time.perf_counter() - began)
+    time.sleep(max(began + FRAME - time.perf_counter(), 0.0))
+  from tinygrad.helpers import GlobalCounters
+  size = sum(model_path(f'road_signs_{n + 1}').stat().st_size for n in range(PARTS))
+  return {"model": SIGNS, "load_s": round(loaded, 1), **summarize(times),
+          "peak_ram_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024),
+          "gpu_buffers_mb": round(GlobalCounters.mem_used / 1e6), "file_mb": round(size / 1e6)}
+
+
+def beside(command: list[str], env: dict[str, str]) -> subprocess.Popen:
+  """signsd's network at work in a process of its own, until it is stopped"""
+  other = subprocess.Popen([*command, "--frames", "1000000"], env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+  assert other.stdout is not None
+  while line := other.stdout.readline():
+    if line.strip() == "ready":
+      return other
+  raise ChildProcessError(f"exit {other.wait()}")
+
+
 def onroad(params: Params) -> bool:
   return not params.get_bool("IsOffroad")
 
@@ -127,12 +174,22 @@ def run(params: Params, frames: int, only: list[str] | None = None) -> list[dict
         print("the car came on: stopping")
         break
       print(f"{name}...", file=sys.stderr, flush=True)
-      child = subprocess.run([sys.executable, __file__, "--one", name, str(path), *map(str, camera), "--frames", str(frames)],
-                             env=env, capture_output=True, text=True, timeout=900)
+      command = [sys.executable, __file__, "--one", name.partition("+")[0], str(path), *map(str, camera)]
+      try:
+        other = beside([sys.executable, __file__, "--one", SIGNS, str(path), *map(str, camera)], env) if name == BESIDE else None
+      except ChildProcessError as e:  # the other results still count
+        results.append({"model": name, "error": str(e)})
+        continue
+      try:
+        child = subprocess.run([*command, "--frames", str(frames)], env=env, capture_output=True, text=True, timeout=900)
+      finally:
+        if other is not None:
+          other.kill()
+          other.wait()
       if child.returncode != 0:
         results.append({"model": name, "error": (child.stderr.strip().splitlines() or [f"exit {child.returncode}"])[-1]})
       else:
-        results.append(json.loads(child.stdout.strip().splitlines()[-1]))
+        results.append(json.loads(child.stdout.strip().splitlines()[-1]) | {"model": name})
   return results
 
 
@@ -158,7 +215,8 @@ def main() -> int:
   args = p.parse_args()
   if args.one:
     name, path, width, height = args.one
-    print(json.dumps(measure(name, Path(path), (int(width), int(height)), args.frames)))
+    camera = int(width), int(height)
+    print(json.dumps(measure_signs(camera, args.frames) if name == SIGNS else measure(name, Path(path), camera, args.frames)))
     return 0
   params = Params()
   if onroad(params):

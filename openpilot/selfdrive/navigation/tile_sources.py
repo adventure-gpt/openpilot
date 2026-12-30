@@ -6,7 +6,8 @@ NavTilesSource = auto | local | http | mapbox
          (/data/media/0/navigation on the device, ~/.comma/navigation on PC). Fully offline. Make one with
          `openpilot/tools/whiskers/maps.py extract` (a region of the Protomaps planet build).
 * http:  NavTilesUrl, any HTTP(S) server that serves byte ranges (Caddy/nginx/S3/R2...). Cached on disk.
-* mapbox: Mapbox's own tiles, with the token that routes and search use. See mapbox_tiles.py.
+* mapbox: Mapbox's own tiles, with the token that routes and search use. See mapbox_tiles.py. While there is no connection, the screen
+         shows the file on the device.
 
 auto takes local, or http if there is none and a URL is set, and Mapbox for the places that this map doesn't cover, if there is a token and the
 WhiskersMapboxMap setting is on. So at home
@@ -15,6 +16,7 @@ policy.comma_servers_allowed().
 """
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 from openpilot.common.hardware import PC
@@ -66,6 +68,40 @@ class Beyond:
     self.other.close()
 
 
+class WithoutConnection:
+  """Mapbox's map, and the one on the device for as long as Mapbox doesn't answer: in a valley without a signal the panel isn't empty."""
+
+  RETRY = 30.0  # seconds. Each question to a server that can't be reached takes seconds, and a view has up to 30 tiles
+
+  def __init__(self, first: MapboxTiles, other: PMTiles, clock=time.monotonic):
+    self.first, self.other, self.clock = first, other, clock
+    self.min_zoom, self.max_zoom = first.min_zoom, first.max_zoom
+    self.again = 0.0
+
+  def get(self, z: int, x: int, y: int) -> bytes | None:
+    if self.clock() < self.again:
+      held = self.first.held(z, x, y)
+      return (held or None) if held is not None else self.other.get(z, x, y)
+    try:
+      return self.first.get(z, x, y)
+    except TileOnItsWay:
+      raise
+    except OSError as e:
+      cloudlog.warning(f"the map on the device stands in: {e}")
+      self.again = self.clock() + self.RETRY
+      tile = self.other.get(z, x, y)
+      if tile is None:  # not here either
+        raise
+      return tile
+
+  def prefetch(self, tiles) -> None:
+    self.first.prefetch(tiles)
+
+  def close(self) -> None:
+    self.first.close()
+    self.other.close()
+
+
 def failed_tiles(archive) -> set[tuple[int, int, int]]:
   return getattr(archive, "failed", set())
 
@@ -88,9 +124,12 @@ def may_ask_mapbox(params: Params) -> bool:
   return features.on(params, "WhiskersMapboxMap") and param_str(params, "NavRoutingProvider").lower() in ("", "auto", "mapbox")
 
 
-def candidates(params: Params, wait: bool = True) -> list[tuple[str, object]]:
-  """(description, factory) of the tile sources to try, in order."""
+def candidates(params: Params, wait: bool = True, osm_only: bool = False, driving: bool = False) -> list[tuple[str, object]]:
+  """(description, factory) of the tile sources to try, in order. With osm_only never Mapbox's. driving: for the driving model, which gets the map
+  on the device first, whatever the screen shows. That is the map it has always driven with, and it needs no signal."""
   choice = param_str(params, "NavTilesSource").lower()
+  if (osm_only or driving) and choice == "mapbox":
+    choice = "auto"  # that is what the driver wants to look at. What the car needs to know about the road still comes from the map on the device
   url = param_str(params, "NavTilesUrl")
   out: list[tuple[str, object]] = []
   if choice not in ("http", "mapbox"):
@@ -102,17 +141,17 @@ def candidates(params: Params, wait: bool = True) -> list[tuple[str, object]]:
       from openpilot.selfdrive.navigation.tiles import RemoteTiles
       return PMTiles(RemoteTiles(u))
     out.append((f"http:{url}", http))
-  if (choice == "mapbox" or (choice in ("", "auto") and may_ask_mapbox(params))) and (token := mapbox_token(params)):
+  if not osm_only and (choice == "mapbox" or (choice in ("", "auto") and may_ask_mapbox(params))) and (token := mapbox_token(params)):
     out.append(("mapbox", lambda t=token: MapboxTiles(t, wait)))
   return out
 
 
-def open_tiles(params: Params | None = None, osm_only: bool = False, wait: bool = True) -> tuple:
+def open_tiles(params: Params | None = None, osm_only: bool = False, wait: bool = True, driving: bool = False) -> tuple:
   """The first tile source that opens, and its description. With osm_only never Mapbox's, not even beyond the edge of the first. Without wait,
   a tile that Mapbox has yet to send raises TileOnItsWay."""
   params = params if params is not None else Params()
   errors = []
-  sources = [(name, factory) for name, factory in candidates(params, wait) if name != "mapbox" or not osm_only]
+  sources = candidates(params, wait, osm_only, driving)
   for name, factory in sources:
     try:
       archive = factory()
@@ -124,6 +163,11 @@ def open_tiles(params: Params | None = None, osm_only: bool = False, wait: bool 
         return Beyond(archive, sources[-1][1]()), f"{name} + mapbox"
       except Exception as e:
         cloudlog.error(f"no Mapbox tiles beyond the first map ({type(e).__name__})")
+    if name == "mapbox" and not driving and (path := local_archive(params)) is not None:
+      try:
+        return WithoutConnection(archive, PMTiles(LocalTiles(path))), f"{name} + local:{path}"
+      except Exception as e:
+        cloudlog.error(f"the map on the device can't stand in for Mapbox ({type(e).__name__})")
     return archive, name
   raise OSError("no map tile source available" + (f" ({'; '.join(errors)})" if errors else
                                                    " (no .pmtiles file, no NavTilesUrl, no Mapbox token)"))
