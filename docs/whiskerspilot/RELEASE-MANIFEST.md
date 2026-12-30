@@ -17,6 +17,7 @@ What is in this version, how it was checked and what is open, as of 2026-12-30 0
 | No stop at a tight bend where neither map nor camera has a sign | With the real driving model on the video of the five complete drives of 2026-12-28 and 29, both versions with the map, against the stops version that was in the car: 25 parts, 18 identical. One needless stop is gone (slowest 5.9 mph, driven at 10), none is new, no real stop is lost. The hardest braking at a real stop is at most 0.10 m/s² higher |
 | Calm Night Screen | It never came on in the first night drive, because the car reports "lights off" in the dark. Now the camera decides then: calm for 59 % of that drive and never in a day drive, by calculation from the recordings |
 | Ignore the Radar's Object Reports | New, off. The radar's reports are off as well: nothing has been written to it |
+| Are You There? | Off, set on the 3X on 2026-12-30; off by default from the next version on. Stop if Nobody Answers stays on, and then acts on the steering limit warning only |
 | Way back | `device.py rollback` brings `b6da0c259` |
 
 **Red, not new: past the line at a stop sign that the map lacks.** At one real sign with a painted line the bumper stands 1.4 to 2 m past it. The version before does the same within 0.1 m.
@@ -34,7 +35,7 @@ improvement exists, isn't in this version, and still hits in four of five scenes
 | Stop signs that the map doesn't have | With the real driving model on the video of 2026-12-29: before the line at all four signs of one drive, by 1.5 to 3.9 m. `70238cbd3` rolls through one of them, and stands past the line at another if the map has it 8 m too far. The hardest braking there is still 2.4 m/s² at 7 mph |
 | Stop signs that the map has | If the map drops out for up to 4 s, or a car crosses in front, it stands before the line and stays, by calculation |
 | Mapbox chosen as the map | One-way roads were no longer known then, for Keep Right Without Lines and lane changes to the left. Fixed. **Open:** without a signal, no map picture where it hasn't been loaded before |
-| New defaults | Are You There? after 10 minutes, Stop if Nobody Answers on. Holding the cancel button ends the route |
+| New defaults | Are You There? after 10 minutes (off again since 2026-12-30, the operator's choice, see above), Stop if Nobody Answers on. Holding the cancel button ends the route |
 | Way back | `device.py rollback` brings `70238cbd3` |
 
 **Red: a needless stop** at a tight bend without a sign, on video. Fixed in the version above.
