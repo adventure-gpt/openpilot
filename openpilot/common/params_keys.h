@@ -212,6 +212,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersSetSpeedButtons", {PERSISTENT, BOOL, "0"}},
     {"WhiskersSteerWhileBraking", {PERSISTENT, BOOL, "0"}},
     {"WhiskersLowSpeedTorque", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLowSpeedTorqueRate", {PERSISTENT, BOOL, "0"}},
     {"WhiskersRunsWide", {PERSISTENT, BOOL, "0"}},
     {"WhiskersTurnSpeed", {PERSISTENT, BOOL, "0"}},
     {"WhiskersTryTurns", {PERSISTENT, BOOL, "0"}},

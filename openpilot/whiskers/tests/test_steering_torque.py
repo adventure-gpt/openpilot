@@ -9,7 +9,7 @@ from openpilot.common.realtime import DT_CTRL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.whiskers import steering_torque
-from openpilot.whiskers.steering_torque import PARAM, TorqueLimit
+from openpilot.whiskers.steering_torque import PARAM, RATE_PARAM, TorqueLimit
 
 
 def car_params(name=HYUNDAI.HYUNDAI_SONATA):
@@ -30,6 +30,20 @@ class TestSteeringTorque(OpenpilotTestCase):
       before = [c.safetyParam for c in CP.safetyConfigs]
       assert not steering_torque.allow(CP, Params()), name
       assert [c.safetyParam for c in CP.safetyConfigs] == before and TorqueLimit(CP).at(5.0) == 1.0, name
+
+  def test_the_faster_rise_has_its_own_switch(self):
+    more, faster = HyundaiSafetyFlags.LOW_SPEED_TORQUE, HyundaiSafetyFlags.LOW_SPEED_TORQUE_RATE
+    for torque, rate in ((False, False), (False, True), (True, False), (True, True)):
+      Params().put_bool(PARAM, torque, block=True)
+      Params().put_bool(RATE_PARAM, rate, block=True)
+      CP = car_params()
+      assert steering_torque.allow(CP, Params()) == torque
+      assert CP.safetyConfigs[-1].safetyParam & (more | faster) == more * torque + faster * rate
+      assert TorqueLimit(CP).raised == torque
+    other = car_params(HYUNDAI.HYUNDAI_SONATA_LF)
+    before = other.safetyConfigs[-1].safetyParam
+    steering_torque.allow(other, Params())
+    assert other.safetyConfigs[-1].safetyParam == before
 
   def test_the_limit(self):
     Params().put_bool(PARAM, True, block=True)
