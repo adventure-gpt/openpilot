@@ -273,6 +273,24 @@ class TestVerdicts(unittest.TestCase):
     self.assertEqual(r["verdict"], "fail")
     self.assertIn("0.1 m to spare", r["why"][0])
 
+  def test_stops_behind_traffic(self):
+    v, s = braking(2.0, 4.0)
+    self.assertEqual(verdict(drive(v=v, s=s, gap=lambda t: 40 - s(t) + 40 - 0.1 * t, gap_v=0.0, gap_name="car"))["verdict"], "pass", "it stands, too")
+    crawls = verdict(drive(180, v=v, s=s, gap=12.0, gap_v=4.5, gap_name="car"))
+    self.assertEqual((crawls["verdict"], len(crawls["why"])), ("fail", 1))
+    self.assertIn("full stop at 7.0 s, 12 m behind car, which drives on at 10 mph", crawls["why"][0])
+    gone = drive(400, v=v, s=s, gap=lambda t: 5.0 + 5 * max(t - 9, 0), gap_v=lambda t: 5.0 if t > 9 else 0.0, gap_name="car")
+    self.assertIn("still stood 10 s after car had driven off", verdict(gone)["why"][0])
+    self.assertEqual(verdict(gone[:270])["verdict"], "pass", "it may take a moment")
+
+  def test_the_cruise_never_stands(self):
+    """As in the Sonata with WhiskersPilot's own gas and brakes. It once did here, and after a stop the brakes never let go"""
+    driver, sent = object.__new__(stack.Stack), []
+    driver.VM, driver.mail = SimpleNamespace(get_steer_from_curvature=lambda *_: 0.0), SimpleNamespace(put=sent.append)
+    driver._car_state(stack.Senses(v=0.0, a=0.0, curvature=0.0, set_speed=20.0))
+    self.assertTrue(sent[0].carState.standstill)
+    self.assertFalse(sent[0].carState.cruiseState.standstill)
+
   def test_over_the_line(self):
     over = drive(line_left=lambda t: -0.3 if 4 < t < 5 else 0.8)
     r = verdict(over)
