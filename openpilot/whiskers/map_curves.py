@@ -3,7 +3,7 @@
 From 65 mph to a 35 mph ramp takes some 300 m of gentle braking, and the driving model looks about 100 m ahead. The map knows the curve before that.
 
 * Only on the active route, and only for a curve that asks for less than the current speed.
-* The speed for a curve is what LATERAL gives in its radius, below what openpilot's own curve_speed.py tolerates, or what the advisory sign says.
+* The speed for a curve is what lateral() gives in its radius, below what openpilot's own curve_speed.py tolerates, or what the advisory sign says.
 * Braking begins when it takes START, is never more than MAX_DECEL, and comes and goes at JERK. It can only make the plan slower.
 * Once the model can see the curve, a path that is clearly straight ends it: the map is wrong, or the car isn't going that way.
 * A driver who gives gas meanwhile wants to be faster in that curve: up to PUSHED times as fast. It braked again a second after the foot had left the pedal.
@@ -18,6 +18,13 @@ import numpy as np
 from openpilot.common.constants import CV
 
 LATERAL = 2.0              # m/s^2 sideways in a curve. curve_speed.py steps in at 2.8
+# More in the wide ones. On 2026-12-30 it braked from 63 to 52 mph on the ramp of an interchange, and the driver held the gas for ten seconds, up to 68. The map
+# has that ramp with 300 m, the car turned with 390, and its bank of 3 to 4 degrees took 0.6 of the 2.0 m/s^2 that this gave at 63 mph: ramps and
+# highways are banked, and corners aren't. The steering held 2.4 to 2.8 m/s^2 above 45 mph with at most 80% of its power on that day's drives
+WIDE = ((120.0, 250.0), (0.0, 0.5))  # m of radius: 35 mph and 56 mph; m/s^2 more
+MOST_LATERAL = 2.8         # m/s^2, also after the driver's gas
+SLIPPERY_FOR = 1800.0      # s that the wipers have been off
+SLIPPERY_COLD = 3.0        # degrees C
 ADVISORY_OVER = 1.1        # the signed advisory speed, and this much of it, is also enough to slow down to
 PUSHED = 1.18              # with the driver's gas in front of it: 2.8 m/s^2 sideways, where curve_speed.py steps in
 PUSHED_SECONDS = 20.0      # of gas, until it is forgotten what it was for
@@ -41,6 +48,25 @@ STRAIGHT_SECONDS = 0.5
 TAKEN_SECONDS = 1.0        # the plan brakes at least as hard for this long
 
 
+def lateral(radius: float, slippery: bool = False) -> float:
+  """m/s^2 sideways that a bend of this radius may give"""
+  return LATERAL + (0.0 if slippery else float(np.interp(radius, *WIDE)))
+
+
+class Slippery:
+  """Wipers on and near freezing, and a while after that: nothing is driven faster than it used to be then."""
+  def __init__(self, dt: float):
+    self.dt, self.left = dt, 0.0
+
+  def update(self, sm) -> bool:
+    self.left = max(self.left - self.dt, 0.0)
+    if 'whiskersCarState' in getattr(sm, 'data', {}) and sm.alive['whiskersCarState']:
+      state = sm['whiskersCarState']
+      if str(state.wipers) in ("intermittent", "low", "high") and state.outsideTempValid and state.outsideTemp <= SLIPPERY_COLD:
+        self.left = SLIPPERY_FOR
+    return self.left > 0.0
+
+
 class Curve:
   def __init__(self):
     self.start = self.end = 0.0  # on the odometer
@@ -58,6 +84,7 @@ class MapCurves:
     self.dt = dt
     self.why = ""
     self.active: Curve | None = None
+    self.weather, self.slippery = Slippery(dt), False
     self.pushed: tuple[float, float, float] | None = None  # the curve that the driver gave gas for: radius, heading, and the speed then
     self.without = 0.0  # s since
     self.v = 0.0
@@ -90,11 +117,11 @@ class MapCurves:
       curve = min(near, key=lambda k: abs(k.start - start)) if near else Curve()
       if not near:
         self.curves.append(curve)
-      target = math.sqrt(LATERAL * c.radius)
+      target = math.sqrt(lateral(c.radius, self.slippery) * c.radius)
       if c.advisorySpeed > 0:
         target = min(target, ADVISORY_OVER * c.advisorySpeed)
       if self.pushed is not None and abs(c.radius - self.pushed[0]) < 0.1 * c.radius and abs(abs(c.heading) - self.pushed[1]) < 5.0:
-        target *= PUSHED
+        target = min(target * PUSHED, max(math.sqrt(MOST_LATERAL * c.radius), target))
       curve.start, curve.end, curve.radius, curve.heading = start, self.odometer + c.end, c.radius, abs(c.heading)
       curve.target, curve.listed = max(target, MIN_TARGET), True
 
@@ -153,6 +180,7 @@ class MapCurves:
     if self.pushed is not None and math.isinf(self.age) and v_ego < self.pushed[2] - BRAKED:
       self.pushed = None
     self.v = v_ego
+    self.slippery = self.weather.update(sm)
     self.odometer += max(v_ego, 0.0) * self.dt
     self.age += self.dt
     if sm.updated[self.SERVICE]:
