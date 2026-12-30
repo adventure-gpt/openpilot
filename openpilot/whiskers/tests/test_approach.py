@@ -552,6 +552,21 @@ class TestStopSign(unittest.TestCase):
       asked[kind] = a
     assert all(-2.15 < a <= -approach.LAST_METERS for a in asked.values()), f"without a limit {-approach.HARDEST}: {asked}"
 
+  def test_a_stop_from_12_mph_begins_sooner(self):
+    """0f 4:05: the brakes are late, and with only two seconds left 1.9 m/s^2 came too late as well. It became 2.0, and a jolt at the end"""
+    def begins(v: float, left: float) -> float:
+      rule = Approach(ONLY["stop"], DT_MDL)
+      for frame in range(30, -1, -1):
+        away = left + frame * v * DT_MDL
+        x, speeds = plan_to_stop(v, away)
+        a = rule.cap(world(v, x=x, speeds=speeds, lines=(Line(away),), firm=1.9), 0.0)
+      return a
+    now = begins(5.2, 12.0), begins(11.0, 45.0)
+    with mock.patch.object(approach, "FIRM_SLOWLY", ((4.0, 8.0), (9.0, 9.0))):
+      before = begins(5.2, 12.0), begins(11.0, 45.0)
+    assert now[0] < before[0] - 0.3 and now[0] > -1.6, (now, before)
+    assert now[1] == before[1] < 0.0, "from more than 16 mph as before"
+
   def test_a_light_is_no_reason_to_creep(self):
     """0e 17:40: 6.4 s below 10 mph up to a red light on the map, where the driver takes 2.7"""
     before, after = self.stop("signal", as_before=True), self.stop("signal")

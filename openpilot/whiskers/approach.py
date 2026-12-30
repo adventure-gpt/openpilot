@@ -146,6 +146,9 @@ SIGN_LATER = 1.0         # by this much less than evenly, for each m/s^2 that is
 # that alone never catches up before the end, and was hardest at 7 mph. So once it takes about World.firm, it brakes with a little more than that takes, and
 # eases off from there: hardest at first, as the driver does
 FIRMLY_FROM = 0.4        # m/s^2 before World.firm
+# From 12 mph there are only two seconds of that, too few for the brakes to come and go: held back at first, it had to make up for it with 2.0 m/s^2 and
+# ended with a jolt (0f 4:05). There the driver takes 1.4. So a stop that begins below 16 mph begins with less, and sooner
+FIRM_SLOWLY = ((5.0, 7.0), (1.5, 2.0))  # m/s, m/s^2
 FIRMLY = 1.05            # times what it takes
 # above 1.2 m/s^2 the Sonata's brakes give up to 0.5 less than asked. Left alone that is made up for in the last meters: 2.5 m/s^2 at 5 mph. So what was
 # missing is asked for on top while the car is still fast
@@ -459,7 +462,7 @@ class Approach:
     return "stopSign" in near or "signal" in near
 
   def _firm(self, w: World) -> float:
-    return min(w.firm, GRIP_SHARE * self.grip)
+    return min(w.firm, GRIP_SHARE * self.grip, math.inf if self.firmly else float(np.interp(w.v, *FIRM_SLOWLY)))
 
   def _feel(self, w: World) -> None:
     """Whether the car brakes with what it is asked for"""
