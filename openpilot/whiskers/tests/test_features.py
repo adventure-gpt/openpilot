@@ -22,7 +22,8 @@ from openpilot.whiskers.tests.test_dm_off import sonata_cp
 # decided with the operator, or because nobody has tried it in the car: a change here is a decision, not a cleanup
 OFF = {"WhiskersMapCurves", "WhiskersFactoryCameraLead", "WhiskersCameraSlowdown", "WhiskersRadarLead", "WhiskersSecondWitness", "WhiskersEarlySlowdown",
        "WhiskersIgnoreRadarPoints", "WhiskersDashDistance",
-       "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersTailnetPage",
+       "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersLowSpeedTorque", "WhiskersTryTurns",
+       "WhiskersTurnSpeed", "WhiskersRunsWide", "WhiskersTailnetPage",
        "WhiskersRoadConditions", "WhiskersUsualRoutes", "WhiskersFastGps", "WhiskersVoiceCommands",
        "WhiskersBookmarkNotes", "WhiskersSignalPause", "WhiskersSideView",
        "WhiskersRoadMemory", "WhiskersLearnedCurves", "WhiskersLearnedStops", "WhiskersLearnedMargin"}
@@ -43,7 +44,8 @@ class TestList(OpenpilotTestCase):
                "WhiskersKeepSpeed", "WhiskersCalmModel", "WhiskersCoastDown",  # and after them: hold the speed...
                "WhiskersLaneGuard", "WhiskersKeepRight",  # ...and the place in the road
                "WhiskersStopNormal", "WhiskersStopAggressive", "WhiskersGoNormal", "WhiskersGoAggressive",  # what he liked of each driving mode
-               "WhiskersUnansweredStop"}  # the operator's choice, 2026-12-29
+               "WhiskersUnansweredStop",  # the operator's choice, 2026-12-29
+               "WhiskersCrawlSeen"}  # takes braking away that only the radar's object reports would add
     assert {feature.param for feature in features.of(Place.DRIVING) if feature.default} == gentler, "what drives differently is off until it was tried"
 
   def test_complete(self):
@@ -71,22 +73,23 @@ class TestList(OpenpilotTestCase):
         assert not features.on(params, feature.param), f"{feature.param} can't work yet, and may not look as if it did"
     assert set(json.loads(json.dumps(features.settings(params)))) == {feature.param for feature in FEATURES}
 
+  def test_nobody_has_tried_it_is_said_once(self):
+    for feature in FEATURES:
+      assert "tried" not in feature.description.lower(), f"{feature.param}: Settings adds that sentence by itself, while untried is set"
+
   def test_texts_for_people(self):
     """On the car's screen and on the phone: no file names, no word that isn't on the button it talks about, and only true sentences."""
     from openpilot.selfdrive.ui.ui_state import ui_state
     from openpilot.selfdrive.ui.whiskers import feature_items
     from openpilot.whiskers import phone_settings
-    assert set(features.BY_PARAM) >= features.DRIVEN_WITH
     for feature in FEATURES:
       for started in (False, True):
         with patch.object(ui_state, "started", started):
           texts = (feature_items.description(feature), phone_settings.description(feature, started))
         for text in texts:
-          assert ".md" not in text and "docs/" not in text and "Not tried" not in text, feature.param
-          assert ("New: " in text) == features.new(feature), feature.param
+          assert ".md" not in text and "docs/" not in text, feature.param
+          assert ("nobody has driven with it" in text) == (feature.untried and not feature.waits_for), feature.param
           assert ("Applies from the next drive." in text) <= (started and feature.next_drive), feature.param
-      if feature.param in ("WhiskersFullStop", "WhiskersRainIce"):
-        assert not features.new(feature)
       assert "Normal" not in feature.title, "openpilot's button says Standard"
     with open(f"{BASEDIR}/openpilot/selfdrive/ui/whiskers/settings.py", encoding="utf-8") as f:
       assert "docs/whiskerspilot" not in f.read()
@@ -240,7 +243,10 @@ class TestSlowdowns(OpenpilotTestCase):
       return slowdowns.Slowdowns(long_cp(), DT_MDL)
 
   def test_off(self):
-    Params().put_bool("WhiskersUnansweredStop", False, block=True)  # the one that is on by default
+    params = Params()
+    assert set(slowdowns.Slowdowns(long_cp(), DT_MDL).sources) == {"unansweredStop"}, "what is on by default"
+    for param, _, _ in slowdowns.SOURCES:
+      params.put_bool(param, False, block=True)
     assert slowdowns.Slowdowns(long_cp(), DT_MDL).sources == {}, "with every setting off the plan isn't touched"
 
   def test_not_with_the_cars_own_cruise(self):

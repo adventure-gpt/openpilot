@@ -235,6 +235,17 @@ def new_os_version(path: str) -> str | None:
   return found[1] if found is not None and found[1] != HARDWARE.get_os_version() else None
 
 
+def would_follow_the_radar(params: Params, path: str) -> bool:
+  """WhiskersPilot: this car's radar reports objects, which are ignored, and the fetched version is from before that setting. It would brake on them."""
+  setting = "WhiskersIgnoreRadarPoints"
+  if not params.get_bool(setting):
+    return False
+  try:
+    return setting not in run(["git", "show", "FETCH_HEAD:openpilot/common/params_keys.h"], path)
+  except subprocess.CalledProcessError:  # it doesn't even have that file
+    return True
+
+
 def set_os_alerts(untested: str | None = None, held: str | None = None) -> None:
   """WhiskersPilot: why an update that needs another AGNOS waits, or nothing to clear both."""
   set_offroad_alert("Offroad_WhiskersOsUntested", untested is not None, extra_text=untested)
@@ -416,6 +427,12 @@ class Updater:
       cloudlog.warning(f"update held, it needs AGNOS {os_version}" + (", which isn't tested on a 3X" if untested else ""))
       return
 
+    too_old = would_follow_the_radar(self.params, OVERLAY_MERGED)
+    set_offroad_alert("Offroad_WhiskersRadarReports", too_old, extra_text=branch if too_old else None)
+    if too_old:
+      cloudlog.warning(f"update held, {branch} would follow and brake on the radar's object reports")
+      return
+
     cloudlog.info("git reset in progress")
     # Check out without running the installed LFS client, the new checkout installs its own below
     nolfs = ["-c", "filter.lfs.process=", "-c", "filter.lfs.required=false", "-c", "core.hooksPath=/dev/null"]
@@ -516,6 +533,7 @@ def main() -> None:
           if updater.newest_is_installed:
             cloudlog.info("skipping fetch, the newest version is installed")
             set_os_alerts()
+            set_offroad_alert("Offroad_WhiskersRadarReports", False)
           else:
             updater.fetch_update()
           write_time_to_param(params, "UpdaterLastFetchTime")

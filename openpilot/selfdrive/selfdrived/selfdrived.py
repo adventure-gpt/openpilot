@@ -26,6 +26,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroa
 from openpilot.common.version import get_build_metadata
 from openpilot.whiskers.hard_brake import braking_limit
 from openpilot.whiskers import notices
+from openpilot.whiskers.runs_wide import RunsWide
 from openpilot.whiskers.attention import Attention
 from openpilot.whiskers.models import RouteModelFailure
 from openpilot.whiskers.policy import COMMA_ACCOUNT, comma_allowed, driver_monitoring_enabled
@@ -147,6 +148,7 @@ class SelfdriveD:
     self.route_model = RouteModelFailure()
     self.notices = notices.Notices(self.params)
     self.attention = Attention(self.CP, self.params)  # WhiskersPilot
+    self.runs_wide = RunsWide(self.params)  # WhiskersPilot
     self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
@@ -477,8 +479,13 @@ class SelfdriveD:
       undershooting = abs(desired_lateral_accel) / abs(1e-3 + actual_lateral_accel) > 1.2
       turning = abs(desired_lateral_accel) > 1.0
       # TODO: lac.saturated includes speed and other checks, should be pulled out
-      if undershooting and turning and lac.saturated:
+      # WhiskersPilot: only when the car is about to leave its lane or its path, see runs_wide.py
+      if undershooting and turning and lac.saturated and self.runs_wide.leaving(self.sm['modelV2'], CS.vEgo, controlstate.curvature):
         self.events.add(EventName.steerSaturated)
+
+    if self.runs_wide.slow_turn(self.sm['modelV2'], CS.vEgo, controlstate.curvature, getattr(lac, 'output', 0.0),
+                                lac.active and not CS.steeringPressed and not self.CP.notCar):  # WhiskersPilot
+      self.events.add(EventName.steerSaturated)
 
     # Check for FCW
     stock_long_is_braking = self.enabled and not self.CP.openpilotLongitudinalControl and CS.aEgo < -1.25

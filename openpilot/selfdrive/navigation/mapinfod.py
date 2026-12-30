@@ -38,6 +38,7 @@ ON_ROUTE = 40.0             # meters from the route's line
 ROUTE_WINDOW = road_ahead.HORIZON + 500.0   # meters of route looked up at once
 ROUTE_REFRESH = 300.0       # meters driven before it is looked up again
 ROUTE_TIMEOUT = 25.0        # s; navd repeats the route every 10
+OFF_THE_HIGHWAY = 15.0      # meters from the route's line, along a highway: nearer than this it is another lane or the GPS, not an exit
 JUST_ONTO = 30.0            # meters onto another road from the end of the last one, when one look is enough to believe it
 
 
@@ -77,6 +78,9 @@ class RouteAhead:
     line = np.column_stack([np.interp(at, distance, route[:, axis]) for axis in (0, 1)])
     self.curves = road_ahead.with_advisories(road_ahead.find_curves(line, at), self.pieces)
     self.since, self.details = progress, details
+
+  def on_highway(self, here: float) -> bool:
+    return any(p.start <= here < p.end and road_ahead.highway(p.edge) for p in self.pieces)
 
   def has(self, edge: md.Edge, here: float) -> bool:
     return any(p.edge.id == edge.id and p.start - here < 100.0 and p.end - here > -60.0 for p in self.pieces)
@@ -180,7 +184,7 @@ class MapInfo:
     self.set_route(sm)
 
     radius = min(max(2.0 * error, 20.0), 35.0)
-    at = road_ahead.match(details, gps.longitude, gps.latitude, self.heading, radius, self.previous)
+    at = road_ahead.match(details, gps.longitude, gps.latitude, self.heading, radius, self.previous, road_ahead.RAMP_HOLD)
     before, self.previous = self.previous, (at.edge, at.direction) if at is not None else None
     moved = traveled_since_fix(sm, source)
     name = (at.edge.name or at.edge.ref) if at is not None else ""
@@ -189,7 +193,8 @@ class MapInfo:
       tracker = self.route.tracker
       progress = tracker.project(gps.longitude, gps.latitude)
       course = tracker.pose(progress)[2]
-      if tracker.distance_from(gps.longitude, gps.latitude) <= ON_ROUTE and abs(road_ahead.turn_between(self.heading, course)) < 75.0:
+      aside = tracker.distance_from(gps.longitude, gps.latitude)
+      if aside <= ON_ROUTE and abs(road_ahead.turn_between(self.heading, course)) < 75.0:
         self.route.update(details, progress)
         here = progress + moved
         limit, following, distance = road_ahead.speed_limits(self.route.pieces, here)
@@ -198,7 +203,9 @@ class MapInfo:
         ahead = Ahead(limit, following, distance, road_ahead.stops_on(self.route.pieces, here), curves[:road_ahead.MAX_CURVES], True, name,
                       details.path.name, min(max(float(tracker.distance[-1]) - here, 0.0), road_ahead.HORIZON),
                       (tracker.route, tracker.distance - here))
-        if at is not None and at.edge.rank > md.SERVICE and not self.route.has(at.edge, here) and really_on(at, before):
+        # beside an exit the GPS and the lane can fit the ramp better than the highway. Its stop sign had the car brake at 70 mph
+        exit_beside = at is not None and at.edge.flags & md.LINK and aside < OFF_THE_HIGHWAY and self.route.on_highway(here)
+        if at is not None and at.edge.rank > md.SERVICE and not exit_beside and not self.route.has(at.edge, here) and really_on(at, before):
           return off_the_line(ahead, along_road(details, at, moved))
         return ahead
 

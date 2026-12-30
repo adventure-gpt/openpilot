@@ -128,12 +128,12 @@ begin() {  # <command> [arguments], called over SSH
 
 parked() { [ "$(get IsOffroad)" != 0 ]; }
 
-# the car is on and WhiskersPilot may be driving it. Without its manager nothing drives, and IsOffroad only says how it was when that ended
 radar_safe() {  # <version>. With its object reports on, the radar must not meet a version that can't ignore them: it would follow and brake on them
   [ "$(get WhiskersIgnoreRadarPoints)" != 1 ] || grep -qs WhiskersIgnoreRadarPoints "$1/openpilot/common/params_keys.h" ||
     die "$(version_of "$1") can't ignore the radar's object reports, and would brake on them. Take a newer version, or first turn them off with radar_points.py restore"
 }
 
+# the car is on and WhiskersPilot may be driving it. Without its manager nothing drives, and IsOffroad only says how it was when that ended
 in_use() { ! parked && pgrep -f 'manager\.py' > /dev/null; }
 
 stop_openpilot() {
@@ -339,7 +339,7 @@ reset_data() {  # <keep settings> <erase recordings and maps>
   say "erasing everything but Wi-Fi, SSH access and the way back"
   # etc: Wi-Fi profiles and this device's SSH identity. data, misc, persist and ssh are the operating system's own, and it is using them
   find "$DATA" -mindepth 1 -maxdepth 1 ! -name "$(basename "$DEV")" ! -name openpilot ! -name "$(basename "$CONTINUE")" ! -name params ! -name media \
-    ! -name etc ! -name data ! -name misc ! -name persist ! -name ssh ! -name tmp ! -name lost+found \
+    ! -name etc ! -name data ! -name misc ! -name persist ! -name ssh ! -name tmp ! -name lost+found ! -name 'radar_settings*.json' \
     ! -name scons_cache -exec sudo rm -rf {} +
   sudo find "$DATA/tmp" -mindepth 1 -delete 2>/dev/null || true
   if [ "$2" = 1 ]; then sudo rm -rf "$DATA/media/0"; fi
@@ -371,8 +371,11 @@ swap_back() {  # <where the current version goes>
 }
 
 restore_params() {
+  local file name ignored; ignored=$(get WhiskersIgnoreRadarPoints)
   for file in "$DEV/previous_params"/*; do
-    if [ -f "$file" ]; then put_file "$(basename "$file")" "$file"; fi
+    name=$(basename "$file")
+    if [ "$name" = WhiskersIgnoreRadarPoints ] && [ "$ignored" = 1 ]; then continue; fi  # saved before the radar was told to report
+    if [ -f "$file" ]; then put_file "$name" "$file"; fi
   done
 }
 

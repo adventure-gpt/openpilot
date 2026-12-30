@@ -19,10 +19,10 @@ from openpilot.whiskers.rain_ice import RainIce
 from openpilot.whiskers.road_notices import RoadNotices
 from openpilot.whiskers.speed_chime import SpeedChime
 from openpilot.whiskers.stop_ahead import StopAhead
-from openpilot.whiskers.tight_turn import TightTurnWarning
+from openpilot.whiskers.tight_turn import TightTurnWarning, YourTurn
 
 SERVICES = ['whiskersNavState', 'whiskersMapInfo', 'whiskersCarState', 'whiskersRoadConditions', 'whiskersSpeedPlan',
-            'whiskersRoadSigns']  # what selfdrived has to receive for them
+            'whiskersRoadSigns', 'navInstruction']  # what selfdrived has to receive for them
 
 
 class Source(Protocol):
@@ -33,6 +33,7 @@ class Source(Protocol):
 # the most urgent first. Without a setting here, the source has its own
 SOURCES: tuple[tuple[str, type[Source]], ...] = (
   ("WhiskersStopAhead", StopAhead),
+  ("WhiskersTurnSpeed", YourTurn),
   ("WhiskersLightsOff", LightsOff),
   ("", TightTurnWarning),
   ("WhiskersRainIce", RainIce),

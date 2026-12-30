@@ -142,7 +142,7 @@ output goes under its own names, never as the real thing. To see how the two dif
 
 Same road, about 20 minutes each, in this order. The first one is also what [AEB.md](AEB.md) asks for.
 
-1. `aeb`: normal driving with the car's cruise control. While parked with the engine on, switch Forward Safety off and on once.
+1. `aeb`: normal driving with the car's cruise control. Leave Forward Safety in the car's settings alone.
 2. `longitudinal`.
 3. `dm`, then `shadow-dm`.
 4. `comma`, if you want to know what a normal device sends.

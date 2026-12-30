@@ -4,12 +4,11 @@ Written by `openpilot/tools/whiskers/feature_table.py` from `openpilot/whiskers/
 switch in Settings, Whiskers. The driving model, driver monitoring, lane changes, the tight turn warning, Stronger Emergency Braking, the brake test and
 comma's servers have rows of their own there.
 
-"Driven with" says whether the car has gone at least 25 km with it on while WhiskersPilot was driving. Before that it has only been tested off the road.
-It doesn't say that it worked every time, and some wait for something rare. Settings calls the others new.
+"Tried in the car" says whether anybody has used it on the road. Until then it has only been tested on the desk.
 
 ## Driving
 
-| Feature | What it does | Default | Driven with | Param |
+| Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
 | Complete Stop, Then Wait for You | When WhiskersPilot plans to stop and no car ahead is the reason, it stops completely and stays until you press the gas, also when a light turns green. Behind other cars it goes on by itself. Also slows down for stop signs that the map on this device knows and the camera may miss; the gas pedal waves one through. It can still miss a sign or a light: be ready to brake. | On | Yes | `WhiskersFullStop` |
 | Brake Earlier and Evenly | Starts to slow down as soon as the driving model plans to, at an even pace, instead of late and hard. | On | Yes | `WhiskersEarlyBraking` |
@@ -18,10 +17,14 @@ It doesn't say that it worked every time, and some wait for something rare. Sett
 | Keep Up Speed | On clear road, speeds up gently toward your set speed when the driving model is content with less. Not when there is a car, stop, light, curve or turn ahead that it would have to slow down for again. Needs the map details of the area on this device. The model may be slow for a reason that this doesn't know: watch the road. | On | Yes | `WhiskersKeepSpeed` |
 | Fewer False Slowdowns | When the driving model brakes lightly for something far ahead, and neither the map nor the camera's search for cars knows a reason, the car only lifts off until the model has meant it for two seconds. Firmer braking, and braking for anything near, is never held back. Needs the map on this device. | On | Yes | `WhiskersCalmModel` |
 | Ease Down to the Set Speed | Coasts down when you lower the set speed or let go of the gas above it, instead of braking for every mph. | On | Yes | `WhiskersCoastDown` |
+| Slow Down for Your Turns | Slows down to about 10 mph for a turn on your route once you signal that way, or once the driving model plans to turn, and only a little without that. The car may then turn by itself: it doesn't wait for oncoming cars, and it may cut the corner, so be ready to brake and steer. Says so when it isn't going to turn. | Off | No | `WhiskersTurnSpeed` |
+| Try Tight Turns | Turns at corners on your route by itself when you signal that way, as far as the steering can. Not at traffic lights, and at stop signs only after it has stopped. It can't be trusted to wait for oncoming cars, bicycles or people: signal only when the way is clear, and be ready to brake and steer. Needs a destination, the map on this device and the driving model for routes. | Off | No | `WhiskersTryTurns` |
+| Slow Down Before Tight Bends | Slows down a little before a tight bend that the map and the camera both show, to what the steering can hold. That keeps it from running wide, and from braking hard in the bend. It also slows down for some bends that don't need it. | Off | No | `WhiskersBendSpeed` |
 | Slow Down for Curves on the Map | Starts to slow down for ramps and sharp curves on your route before the camera can see them. It only acts when the map and the camera agree that the road bends, and it never speeds up. | Off | No | `WhiskersMapCurves` |
 | Follow Cars with the Car's Own Camera | Takes the distance and speed of the car ahead from the Sonata's own front camera when WhiskersPilot's camera sees the same car. Meant to notice sooner that it brakes. It does nothing if the radar reports objects, which is better. | Off | No | `WhiskersFactoryCameraLead` |
 | Follow Cars with the Car's Own Radar | Takes the distance and speed of the car ahead from the front radar. Only with the extra hardware that keeps the radar and the factory emergency braking on. Without it, it does nothing. | Off | No | `WhiskersRadarLead` |
 | Ignore the Radar's Object Reports | For the first drives after the radar was told to report the objects it sees: they are recorded, and WhiskersPilot follows and brakes as if there were none. It does nothing if the radar doesn't report objects. | Off | No | `WhiskersIgnoreRadarPoints` |
+| Below 9 mph, Stop Only for Cars the Camera Saw | Without it, WhiskersPilot also stops at walking pace for things that only the radar reports, such as signs and parked cars beside the road in a turn. The car in front still counts when the camera loses it in the last few feet. It does nothing if the radar doesn't report objects. | On | No | `WhiskersCrawlSeen` |
 | Trust a Car Two Sensors See | Follows and brakes for a car sooner when the radar or the car's own camera measures it where WhiskersPilot's camera has only a hint of one, and notices sooner when somebody cuts in. A sensor alone never brakes. Needs a radar that reports objects, or one of the settings above. | Off | No | `WhiskersSecondWitness` |
 | Early Slowdown for Stopped Cars | Lifts off gently when the radar sees something standing in your lane and the camera is not sure about it yet. The radar alone never brakes. Needs a radar that reports objects, or one of the settings above. | Off | No | `WhiskersEarlySlowdown` |
 | Slow Down for Cars Far Ahead | Starts to brake lightly when the Sonata's own front camera sees a car far ahead slow down and WhiskersPilot's camera doesn't yet. The gap you keep stays as it is. It can also slow down a little for nothing. It does nothing if the radar reports objects, or with Follow Cars with the Car's Own Radar. | Off | No | `WhiskersCameraSlowdown` |
@@ -36,7 +39,7 @@ It doesn't say that it worked every time, and some wait for something rare. Sett
 | Slow Down for Curves It Knows | Slows down gently before a curve on a road that this car has driven at least three times, before the camera sees it and without a route. It goes by how people took the curve, if they did. Needs Learn the Roads You Drive. | Off | No | `WhiskersLearnedCurves` |
 | Stop Where You Always Stop | Stops evenly at a line where every drive so far has stopped, five times or three with a stop sign on the map, also if the camera doesn't see why. A traffic light that the map doesn't have can become such a place, and then it brakes at green too, unless Look for Signs and Lights is on. The gas pedal drives on. Needs Learn the Roads You Drive. | Off | No | `WhiskersLearnedStops` |
 | More Room Where It Cut a Curve | Stay Between the Lines keeps a little farther from the inner line in curves where WhiskersPilot came too close to it on earlier drives. Needs Learn the Roads You Drive. | Off | No | `WhiskersLearnedMargin` |
-| Keep Right Without Lines | On a two-way road without lane lines, steers a little to the right of the middle, where the driving model alone drives down the middle. It goes by the edges of the road that the camera sees and is much weaker than your hand. It gives room when the model steers around something, but it can't see parked cars or people itself: watch the right side. Not while the route model drives. | On | Yes | `WhiskersKeepRight` |
+| Keep Right Without Lines | On a two-way road without lane lines, steers a little to the right of the middle, where the driving model alone drives down the middle. It goes by the edges of the road that the camera sees and is much weaker than your hand. It gives room when the model steers around something, but it can't see parked cars or people itself: watch the right side. Half as strong with a destination set. Steer it to where you want it, and it goes less far. | On | Yes | `WhiskersKeepRight` |
 | Stop if Nobody Answers | If nobody touches the wheel, a pedal or a button for several seconds while "Are You There?" or the steering limit warning asks you to take over, WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. Needs WhiskersPilot to control the gas and brakes. | On | No | `WhiskersUnansweredStop` |
 | Stop for Signs and Red Lights | Brakes gently for stop signs on the map and for red lights that the road camera sees, stops completely, and waits until you press the gas. With All, also for a sign or light that the map doesn't have. The gas pedal always goes first. It can miss signs and lights and it can stop for a wrong one: watch the road behind you, too. Needs WhiskersPilot's gas and brake, and Look for Signs and Lights. | Off | No | `WhiskersSeenStops` |
 | Real Distance on the Dash | Tells the car's own display the real distance to the car ahead. Other systems of the car read the same messages, so leave it off until the emergency braking check is done. | Off | No | `WhiskersDashDistance` |
@@ -44,12 +47,14 @@ It doesn't say that it worked every time, and some wait for something rare. Sett
 | Ease Off When Steering Is at Its Limit | In a curve where the car's steering motor already gives all it can and that isn't enough, WhiskersPilot slows down a little. It still asks you to take over. | On | Yes | `WhiskersSteerLimitSlowdown` |
 | Pause Steering on Signal | Below this speed your own turn signal pauses the steering, for turning at a corner, also at a turn on your route: you steer. Speed control stays on. Steering comes back a second after the signal ends. Below this speed a signal does not start a lane change. | Off | No | `WhiskersSignalPause` |
 | Work the Car's Own Cruise Control | With the car's own cruise control and emergency braking on, WhiskersPilot presses its set-speed buttons to slow down for curves. Speed limits are only shown. It does nothing while WhiskersPilot's own gas and brake are on. Do the parked check in the guide first. | Off | No | `WhiskersSetSpeedButtons` |
+| More Steering Power Below 40 mph | Lets WhiskersPilot turn the wheel about 6% harder in tight bends and slow turns, less and less up to 40 mph, where it is the usual limit again. The panda enforces it, and your hand is still stronger. This is the most that power steering of this kind is known to accept: if the car ever shows a steering fault, turn it off. Try it in an empty lot first. | Off | No | `WhiskersLowSpeedTorque` |
 | Keep Steering After Braking | Touching the brake only ends the speed control. Steering pauses while you brake and comes back afterwards. | Off | Waiting: It waits for ten ordinary drives, and needs a change to the panda's safety code. | `WhiskersSteerWhileBraking` |
 
 ## Alerts
 
-| Feature | What it does | Default | Driven with | Param |
+| Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
+| Take Control Only When Needed | In a bend that takes all the steering has, "Take Control" only comes when the car is about to cross the line on the outside or to leave its path, not as soon as it turns a little less than planned. Also warns in slow turns at corners that the steering can't finish. | Off | No | `WhiskersRunsWide` |
 | Stop Ahead Warning | Warns you when the map shows a stop sign ahead and the car isn't slowing down for it, also while you drive by hand. Traffic lights are only shown, because the map doesn't know their color. It never brakes. A missing sign on the map means nothing. | On | Yes | `WhiskersStopAhead` |
 | Green Light Chime | A quiet chime when you stand at a light and the driving model sees that it may go. Look before you drive: it can be wrong. | On | Yes | `WhiskersGreenLight` |
 | Look for Signs and Lights | Looks for stop signs and traffic lights in the road camera's picture, four times a second, and joins them with the map. They are shown, and Stop Ahead Warning also warns of signs that the map doesn't have and of red lights. It never brakes by itself. It pauses when the driving model needs the time. | Off | No | `WhiskersSignCamera` |
@@ -63,7 +68,7 @@ It doesn't say that it worked every time, and some wait for something rare. Sett
 
 ## Screen
 
-| Feature | What it does | Default | Driven with | Param |
+| Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
 | Blind Spot Marks | A mark at the edge of the screen while a car is in your blind spot, stronger when you signal that way. | On | Yes | `WhiskersBlindSpotMarks` |
 | Distance to the Car Ahead | Shows the distance to the car that WhiskersPilot follows, and whether the radar measured it or the camera estimated it. | On | Yes | `WhiskersLeadMarker` |
@@ -77,11 +82,13 @@ It doesn't say that it worked every time, and some wait for something rare. Sett
 | Time at a Stop | Shows under your speed how long you have been standing, after five seconds. Not in park or reverse, and not in the first minute of a drive. | On | Yes | `WhiskersStoppedTimer` |
 | Side Window on Your Turn Signal | Shows the side window as the cabin camera sees it while your turn signal is on. It is no blind spot check: look over your shoulder. | Off | No | `WhiskersSideView` |
 | Calm Night Screen | When it is dark, the camera picture fades to a dark screen with the path, the car ahead, your speed and directions. Alerts stay as bright as ever and bring the picture back at once, and so do your turn signal, a turn on your route and a tap on the screen. | On | Yes | `WhiskersNightScreen` |
+| Brightness by Day | How bright the screen is while you drive by day. Auto follows the light outside. Dim is hard to read in the sun. | Auto | No | `WhiskersDayBrightness` |
+| Brightness at Night | How bright the screen is while you drive in the dark. Auto is the darkest that the display does well. Dimmer darkens everything a little more, alerts too. | Auto | No | `WhiskersNightBrightness` |
 | Larger Text While Driving | Speeds, distances, directions and alerts on the driving screen are about a quarter larger, where they fit. | On | Yes | `WhiskersLargeText` |
 
 ## Navigation
 
-| Feature | What it does | Default | Driven with | Param |
+| Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
 | Where To? Before You Drive | When the car is on and hasn't been driven yet, half of the screen asks where to go: Search, Use Phone, Home and Work. It makes room for the road as you pull away, and comes back the next time you switch the car on. | On | Yes | `WhiskersStartScreen` |
 | Road Details from the Map | Reads speed limits, stop signs, traffic lights and curves from the map on this device. The speed limit, the stop warning and the curve slowdown need it. It needs a map details file and does nothing without one. The map can be wrong or incomplete. | On | Yes | `WhiskersMapInfo` |
@@ -102,11 +109,11 @@ It doesn't say that it worked every time, and some wait for something rare. Sett
 
 ## Drives
 
-| Feature | What it does | Default | Driven with | Param |
+| Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
-| Your Own Cloud | Copies your drives to your own WhiskersCloud server while the car is parked. Nothing goes to comma. It needs an address and a token. | On | Doesn't matter | `WhiskersCloud` |
-| What the Cloud Gets | Auto: full on unmetered Wi-Fi, such as at home, and small on cellular, metered Wi-Fi or a phone's hotspot. Small is the short log and the small road video, about 150 MB an hour. Full adds the full logs and videos, over 10 GB an hour; the server only has room for the newest hour or two. | Auto | Doesn't matter | `WhiskersCloudVideo` |
-| Cloud over Cellular | Also copies while the device has no Wi-Fi: about 150 MB for each hour of driving. If you choose Full above, it is more than 10 GB. | On | Doesn't matter | `WhiskersCloudCellular` |
+| Your Own Cloud | Copies your drives to your own WhiskersCloud server while the car is parked. Nothing goes to comma. It needs an address and a token. | On | Yes | `WhiskersCloud` |
+| What the Cloud Gets | Auto: full on unmetered Wi-Fi, such as at home, and small on cellular, metered Wi-Fi or a phone's hotspot. Small is the short log and the small road video, about 150 MB an hour. Full adds the full logs and videos, over 10 GB an hour; the server only has room for the newest hour or two. | Auto | Yes | `WhiskersCloudVideo` |
+| Cloud over Cellular | Also copies while the device has no Wi-Fi: about 150 MB for each hour of driving. If you choose Full above, it is more than 10 GB. | On | Yes | `WhiskersCloudCellular` |
 | Spoken Notes | After you tap the flag, a tone sounds and the next 20 seconds of sound are kept with the drive as a note, also while microphone recording is off. Everybody in the car can be heard on it. | Off | No | `WhiskersBookmarkNotes` |
 | Summary After Each Drive | Shows how the last drive went on the home screen: time, distance, how much of it WhiskersPilot drove, take-overs, hard braking and warnings. | On | Yes | `WhiskersDriveSummary` |
 | Keep Hard Moments | Keeps the video around a hard jolt, very hard braking, a warning or a sudden take-over for longer when the storage is full: up to an hour of it. What you bookmarked or kept yourself always comes first. | On | Yes | `WhiskersAutoClip` |
@@ -115,10 +122,10 @@ It doesn't say that it worked every time, and some wait for something rare. Sett
 
 ## Setup
 
-| Feature | What it does | Default | Driven with | Param |
+| Feature | What it does | Default | Tried in the car | Param |
 |---|---|---|---|---|
-| Back Up Settings | Includes your settings and calibration in the copies on your computer and in your own cloud. Favorites and places only go to your computer. Keys and tokens are left out. | On | Doesn't matter | `WhiskersSettingsBackup` |
+| Back Up Settings | Includes your settings and calibration in the copies on your computer and in your own cloud. Favorites and places only go to your computer. Keys and tokens are left out. | On | Yes | `WhiskersSettingsBackup` |
 | Standard Settings After Failed Starts | If WhiskersPilot fails to start three times in a row, it starts with the standard settings, keeps yours aside and tells you. | On | Yes | `WhiskersSafeStart` |
-| Settings on the Phone Page | Lets a paired phone change the switches in these tabs, those under Driving only while the car is off. Tokens, the microphone, access from other networks, lane changes, driver monitoring, Stronger Emergency Braking and comma's servers stay here. | On | Doesn't matter | `WhiskersPhoneSettings` |
-| Shut Down When Parked | How long the 3X stays on after you park. It always shuts down before the car's battery gets low. A copy of your drives that is running keeps it on, but a short time leaves less room to start one. | 30 h | Doesn't matter | `WhiskersShutdownHours` |
+| Settings on the Phone Page | Lets a paired phone change the switches in these tabs, those under Driving only while the car is off. Tokens, the microphone, access from other networks, lane changes, driver monitoring, Stronger Emergency Braking and comma's servers stay here. | On | Yes | `WhiskersPhoneSettings` |
+| Shut Down When Parked | How long the 3X stays on after you park. It always shuts down before the car's battery gets low. A copy of your drives that is running keeps it on, but a short time leaves less room to start one. | 30 h | Yes | `WhiskersShutdownHours` |
 | Health Page | One page on your phone that says whether all is well: storage, temperature, version, errors, GPS and the last copy. | On | Yes | `WhiskersHealthPage` |

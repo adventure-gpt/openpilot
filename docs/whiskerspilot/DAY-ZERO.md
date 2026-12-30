@@ -136,8 +136,9 @@ Purpose: prove the harness, camera calibration and steering, with the car's own 
 - [ ] Brake and cancel both disengage immediately.
 - [ ] No driver-monitoring alerts at any point.
 
-This drive is also what Claude needs to work on keeping the car's emergency braking on later: make it at least 20 minutes, and while parked
-with the engine on switch Forward Safety off and on once in the car's Driver Assistance settings. The rest of that list is in [AEB.md](AEB.md).
+This drive is also what Claude needs to work on keeping the car's emergency braking on later: make it at least 20 minutes. Leave Forward Safety in the car's
+Driver Assistance settings alone: with WhiskersPilot's gas and brake on, the car lets you switch it off but not on again. If that happened, use the mode Factory AEB,
+restart the car, and switch it on. The rest of that list is in [AEB.md](AEB.md).
 
 ### After drive 1: which camera judges better
 
@@ -179,13 +180,20 @@ Then, parked, with a charged battery (the ignition without the engine drains it 
    radar is a known one with the factory value and the original values are saved, reads the result back, and undoes it if it isn't right.
 3. Switch the car off, open the driver's door, wait a minute, ignition on again. No new warning light?
 4. `python openpilot/tools/whiskers/radar_read.py` again. It writes a new file and lists what changed: only `0x0142`, and it now says **ON**.
-5. Restart the 3X, and drive 20 minutes in the mode **Factory AEB** as in drive 1, with Forward Safety switched off and on once while parked.
+5. Restart the 3X, and drive 20 minutes in the mode **Factory AEB** as in drive 1.
    Run `aeb_check.py` on it. This is the "after".
 
 - [ ] **AEB ON** and fault 0, as before.
 - [ ] "radar reports objects: yes".
 
-**Ignore the Radar's Object Reports** is on now, so WhiskersPilot drives as before. Leave it on until Claude has compared the recorded reports with the camera.
+**Ignore the Radar's Object Reports** is on now, so WhiskersPilot drives as before. Leave it on until Claude has compared the recorded reports with the camera:
+
+```
+python openpilot/tools/whiskers/reports_check.py <the log files of all drives since>
+```
+
+It says GOOD, NOT GOOD or NOT ENOUGH, and lists every moment in which WhiskersPilot would have braked for nothing. Drives with WhiskersPilot's gas and brake count
+too: the radar keeps reporting objects then. Only the comparison with the car's own cruise radar needs drives in the mode Factory AEB.
 
 These checks show that the system says it works, not that it would brake. **If anything is different or a warning light is on**, go back:
 step 1, then the command of step 2 with `restore` instead of `on`, restart the car, and check with `radar_read.py` that `0x0142` has its old value.
@@ -236,6 +244,8 @@ Take those turns yourself. What it means: [NAVIGATION.md](NAVIGATION.md#tight-tu
 - [ ] It slows for the turn, and turns the way the route says.
 - [ ] It doesn't turn where the route goes straight.
 - [ ] "You Steer" comes once per tight turn, early enough, and not where the road only bends. Note the ones it missed or made up.
+
+Then the corners and bends of [TURNS.md](TURNS.md#in-the-car): what slows down for them is on, trying them and more steering power are off.
 
 It follows the route it is given, **including a wrong one**. It doesn't know about closed roads, new one-way streets
 or a bad GPS position. Lane changes are still yours: signal, then nudge the wheel.
@@ -351,8 +361,9 @@ thing per drive, or nobody can tell what did it.
    **Stay Between the Lines** (on): first a straight quiet road with clear lines, where you should notice nothing. Then curves both ways at 30 to 40 mph,
    hands on the wheel, also one with a wide shoulder. It should stay inside both lines, and not weave when it lets go. If it weaves, or pushes toward
    anything, steer, turn it off, and bookmark the moment. [LANE-GUARD.md](LANE-GUARD.md).
-   **Keep Right Without Lines** (on): the road without lines where it drove down the middle, by day, without a destination, hands on the wheel. It should move over about half a
+   **Keep Right Without Lines** (on): the road without lines where it drove down the middle, by day, hands on the wheel, first without and then with a destination. It should move over up to half a
    meter within some seconds, stay about a meter or more from the right edge, and drive on as before where lines begin. Look out at the right: is there still that meter?
+   Too far right for you? Steer it to where you want it and let go: from then on it should stay nearer to that place.
    Steer around people, cyclists and parked cars yourself. Too close to the edge, or wandering: turn it off and bookmark the moment.
    [What to know first](LANE-GUARD.md#roads-without-lines).
 5. **Are You There?** (off by default, turn it on for this), then on an empty road **Stop if Nobody Answers**, with somebody watching the traffic behind. Don't answer the question: it asks, asks

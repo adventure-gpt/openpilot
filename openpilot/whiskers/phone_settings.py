@@ -42,7 +42,7 @@ def description(feature: Feature, on: bool) -> str:
   text = feature.description
   if feature.next_drive and on:
     text += " Applies from the next drive."
-  if features.new(feature):
+  if feature.untried and not feature.waits_for:
     text += " New: nobody has driven with it yet."
   return text
 

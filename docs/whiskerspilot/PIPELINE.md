@@ -205,7 +205,7 @@ Open the address, sign in, then Share, Add to Home Screen. It works while this c
 | Command | What it does |
 |---|---|
 | `hunt drives` | What the screen and the speaker said in drives that came in since the last look, and how often at the start of a drive. The same notice at every start is a nag |
-| `hunt settings` | Which features have been driven with for 25 km and may lose the word "New" in Settings (`DRIVEN_WITH` in `whiskers/features.py`) |
+| `hunt settings` | Which features have been driven with for 25 km and may lose the word "New" in Settings (`untried` in `whiskers/features.py`) |
 | `hunt start` | Starts the next simulations of `pipeline/hunt.toml` on GitHub, for the version in the car and the next one. Two at a time, nothing twice |
 | `hunt collect`, `hunt report` | Fetches them, and says what the next version makes worse, what both do badly, and what it mends |
 

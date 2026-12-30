@@ -21,6 +21,7 @@ MAX_CURVES = 8
 SURER = (0, 1, 3, 2)    # by basis, 0 the surest: what the car has seen itself is better than what is only expected
 MERGE = 30.0            # meters: two of a kind this close are one (the signals of a wide intersection)
 
+RAMP_HOLD = 6.0         # meters: a car on a highway is on a ramp beside it only once the ramp fits better by this much
 SAME_ROAD_ANGLE = 35.0  # degrees: the road carries on if it bends no more than this at a junction
 FORK_ANGLE = 30.0       # degrees: another road as important as this one, leaving within this, makes it a fork
 U_TURN = 135.0
@@ -83,9 +84,15 @@ class Curve:
   advisory: float = 0.0   # m/s
 
 
+def highway(edge: md.Edge) -> bool:
+  """The main lanes of one, not a ramp"""
+  return edge.rank >= md.TRUNK and edge.one_way and not edge.flags & md.LINK
+
+
 def match(details: md.MapDetails, longitude: float, latitude: float, heading: float, radius: float,
-          previous: tuple[md.Edge, int] | None = None) -> Match | None:
-  """The road at a place that goes the car's way. previous: where the car was a moment ago, to stay on it rather than jump to its neighbor."""
+          previous: tuple[md.Edge, int] | None = None, ramp_hold: float = 0.0) -> Match | None:
+  """The road at a place that goes the car's way. previous: where the car was a moment ago, to stay on it rather than jump to its neighbor.
+  ramp_hold: for a car, whose GPS is off by meters and whose lane is beside the line of the highway. A ramp starts right there."""
   near = details.near(latitude, longitude, radius)
   if not len(near.edge):
     return None
@@ -107,6 +114,8 @@ def match(details: md.MapDetails, longitude: float, latitude: float, heading: fl
     same = (near.edge[possible] == edge.id) & (backward[possible] == (direction < 0))
     score -= np.where(same, 8.0, 0.0)
     score -= np.where(np.isin(near.edge[possible], details.at(end)) & ~same, 5.0, 0.0)
+    if ramp_hold and highway(edge):
+      score += np.where([details.edge(int(i)).flags & md.LINK for i in near.edge[possible]], ramp_hold, 0.0)
   best = int(possible[int(score.argmin())])
   return Match(details.edge(int(near.edge[best])), -1 if backward[best] else 1, float(near.along[best] + t[best] * near.length[best]),
                float(lateral[best]))
@@ -139,6 +148,8 @@ def continuation(details: md.MapDetails, edge: md.Edge, direction: int) -> tuple
       turn = turn_between(arriving, heading_at_end(other, d, leaving=True))
       if abs(turn) <= U_TURN:
         ways.append((other, d, turn))
+  if highway(edge) and any(highway(w[0]) for w in ways):
+    ways = [w for w in ways if not w[0].flags & md.LINK]  # it goes on, also where it bends and an exit goes straight
   if len(ways) == 1:
     return ways[0][0], ways[0][1]
   ahead = [w for w in ways if abs(w[2]) <= SAME_ROAD_ANGLE and same_road(edge, w[0])]
@@ -211,9 +222,12 @@ def stops_on(pieces: list[Piece], here: float = 0.0, horizon: float = HORIZON) -
   for piece in pieces:
     facing = md.FORWARD if piece.direction > 0 else md.BACKWARD
     sure = md.FORWARD_SURE if piece.direction > 0 else md.BACKWARD_SURE
+    main = highway(piece.edge)
     low, high = sorted((piece.entry, piece.exit))
     for control in piece.edge.controls:
       if control.facing & facing and low - 0.5 <= control.position <= high + 0.5:
+        if main and control.kind == md.STOP and (piece.edge.rank == md.MOTORWAY or control.basis != md.MAPPED):
+          continue  # the states' lists have some of a side road or a ramp there
         distance = piece.distance(control.position) - here
         if -BEHIND <= distance <= horizon:
           found.append(Stop(distance, control.kind, bool(control.facing & sure), control.basis, control.road_ends))

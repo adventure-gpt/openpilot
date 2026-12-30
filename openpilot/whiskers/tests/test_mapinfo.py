@@ -440,6 +440,52 @@ class TestRoute(MapTestCase):
     car.drive(0, 330, route=route)
     assert self.stops(car.drive(25, 391, bearing=52)) == [], "one odd fix, not where the last road ends"
 
+  def highway(self) -> Town:
+    """An exit that starts beside the right lane, and comes to a stop sign"""
+    town = Town()
+    town.road((0, 0), (0, 600), (0, 2000), name="Freeway", highway="motorway", oneway="yes", maxspeed="65 mph")
+    town.road((0, 600), (6, 680), (9, 760), sign := (60, 1000), (80, 1040), highway="motorway_link", oneway="yes")
+    town.road((-300, 1040), (80, 1040), (400, 1040), name="Oak Avenue", highway="secondary")
+    town.node(*sign, highway="stop", direction="forward")
+    return town
+
+  def test_an_exit_beside_the_highway(self):
+    """The right lane and a GPS that is off by a few meters fit the exit better. The car braked at 70 mph for the stop sign at its end."""
+    for route in ([(0, 0), (0, 2000)], None):
+      car = self.car(self.highway())
+      for north in range(500, 860, 30):
+        ahead = car.drive(9, north, bearing=2, speed=31.0, route=route)
+        assert self.stops(ahead) == [] and ahead.road_name == "Freeway", (north, ahead)
+
+  def test_the_highway_bends_and_the_exit_goes_straight(self):
+    town = Town()
+    town.road((0, 0), (0, 600), (-9, 612), (-60, 760), (-300, 1500), name="Freeway", highway="motorway", oneway="yes", maxspeed="55 mph")
+    town.road((0, 600), (0, 700), sign := (0, 800), (0, 840), highway="motorway_link", oneway="yes")
+    town.road((-30, 840), (0, 840), (300, 840), name="Oak Avenue", highway="secondary")
+    town.node(*sign, highway="stop", direction="forward")
+    assert self.stops(self.car(town).drive(0, 400, speed=25.0)) == []
+
+  def test_taking_the_exit(self):
+    """Also if the route goes on"""
+    for route in ([(0, 0), (0, 2000)], None):
+      car = self.car(self.highway())
+      for north in range(500, 760, 25):
+        car.drive(float(np.interp(north, [600, 680, 760], [0, 6, 9])), north, bearing=4 if north > 600 else 0, speed=25.0, route=route)
+      for north in (800, 825, 850):
+        ahead = car.drive(9 + 51 * (north - 760) / 240, north, bearing=12, speed=20.0)
+      (kind, distance, sure), = self.stops(ahead)
+      assert kind == "stopSign" and sure and 120 < distance < 175, ahead
+
+  def test_no_stop_sign_on_a_highway(self):
+    """The states' lists have some of a ramp or a side road that ended up on the main lanes"""
+    for kind, there in (("motorway", False), ("trunk", False), ("primary", True)):
+      town = Town()
+      town.road((0, 0), (0, 400), (0, 1200), name="Freeway", highway=kind, oneway="yes", maxspeed="55 mph")
+      town.road((0, 400), (300, 400), name="Oak Avenue", highway="secondary")
+      town.signs = [(6, 391, 4.0, md.STOP)]
+      ahead = self.car(town).drive(0, 100)
+      assert any(s.kind == md.STOP and s.basis == md.LISTED for s in ahead.stops) == there, (kind, ahead)
+
   def test_navd_gone(self):
     car = self.car(self.town())
     assert car.drive(0, 100, route=[(0, 0), (0, 800)]).on_route

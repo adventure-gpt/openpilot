@@ -9,8 +9,8 @@ On the 3X over SSH, parked, ignition on, engine off, WhiskersPilot stopped. THES
   python openpilot/tools/whiskers/radar_points.py on --change-my-radar
   python openpilot/tools/whiskers/radar_points.py restore --change-my-radar
 
-NEVER TRIED ON A CAR. The radar also does the factory's emergency braking, and nobody knows for sure that this setting leaves it alone. What speaks for
-it: public drives of Sonatas with the setting on, whose radar says that its emergency braking is on and without a fault. docs/whiskerspilot/RADAR.md.
+USED ON ONE CAR, the operator's 2020 Sonata, on 2026-12-30. The radar also does the factory's emergency braking. Afterwards it said that it was on and without
+a fault, as in public drives of Sonatas with the setting on. Whether it still brakes as before, nobody has tried. docs/whiskerspilot/RADAR.md.
 
 Why not upstream's script (tools/scripts/car/hyundai_enable_radar_points.py): that one writes first and checks afterwards, and its way back is the
 value from its list, not the one that was there. Here nothing is written unless the radar is on upstream's list, has the factory value, and

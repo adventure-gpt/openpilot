@@ -1,4 +1,5 @@
 """Turns that the car may not be able to steer: how they are found on the route, and when the driver hears about them."""
+import inspect
 import json
 import math
 import random
@@ -23,7 +24,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import AlertManager
 from openpilot.selfdrive.selfdrived.events import ET, EVENTS, EmptyAlert, Priority
 from openpilot.selfdrive.ui.whiskers.nav_text import turn_note
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
-from openpilot.whiskers.tight_turn import ALERT_TYPE, LEAD_DISTANCE, LEAD_SECONDS, STALE_SECONDS, TightTurnWarning, distance_text
+from openpilot.whiskers.tight_turn import ALERT_TYPE, ENGAGE_SECONDS, LEAD_DISTANCE, LEAD_SECONDS, STALE_SECONDS, TightTurnWarning, distance_text
 
 SONATA = CarShape()
 TORQUE_FAULT = 90  # degrees at the wheel: beyond it the Sonata's steering reports a fault when it is asked for torque for longer. Tight, whatever the limit
@@ -293,7 +294,7 @@ class Drive:
     self.chimes: list[float] = []   # where one started, as soundd would
     self.texts: list[tuple[float, str]] = []
     self.sound = AudibleAlert.none
-    self.cut_short = 0              # announcements that ended because the driver took over or navd stopped
+    self.cut_short = 0              # announcements that ended because the driver took over, took the wheel or navd stopped
 
   def step(self):
     self.sm.updated['whiskersNavState'] = self.navd and self.frame % 100 == 0
@@ -306,7 +307,7 @@ class Drive:
     self.manager.add_many(self.frame, alerts)
     self.manager.process_alerts(self.frame, set() if self.engaged else {ET.WARNING})
     current = self.manager.current_alert
-    if self.sound == AudibleAlert.prompt and not self.showing and (not self.engaged or self.warning.age > STALE_SECONDS):
+    if self.sound == AudibleAlert.prompt and not self.showing and (not self.engaged or self.steering or self.warning.age > STALE_SECONDS):
       self.cut_short += 1
     if current.audible_alert != self.sound and current.audible_alert == AudibleAlert.prompt and current.alert_type == ALERT_TYPE:
       self.chimes.append(self.position)
@@ -349,7 +350,11 @@ class TestWarning(unittest.TestCase):
     assert [distance_text(m, True) for m in (174, 135, 60, 16)] == ["180 m", "140 m", "60 m", "20 m"]
     drive = Drive([(100, 122)])
     alert = drive.step()
-    assert alert.alert_text_1 == "You Steer" and alert.audible_alert == AudibleAlert.prompt and alert.event_type == ET.WARNING
+    assert alert.alert_text_1 == "You Steer" and alert.audible_alert == AudibleAlert.none and alert.event_type == ET.WARNING
+    drive.until(seconds=ENGAGE_SECONDS - 0.02)
+    assert drive.showing and not drive.chimes, "the chime for engaging is heard to its end"
+    drive.until(seconds=0.05)
+    assert drive.showing and drive.sound == AudibleAlert.prompt
 
   def test_only_while_engaged(self):
     drive = Drive([(1000, 1022), (2000, 2022)])
@@ -359,7 +364,7 @@ class TestWarning(unittest.TestCase):
     drive.until(1900)
     drive.engaged = True  # late, and close to the next one
     drive.until(2100)
-    assert len(drive.chimes) == 1 and drive.chimes[0] < 1901
+    assert len(drive.chimes) == 1 and drive.chimes[0] < 1900 + drive.speed * ENGAGE_SECONDS + 1
     drive = Drive([(1000, 1022)])
     drive.until(900)
     drive.engaged = False
@@ -375,11 +380,20 @@ class TestWarning(unittest.TestCase):
     assert not drive.showing
     drive.until(1100)
     assert len(drive.chimes) == 1 and not drive.showing
-    # someone who only rests a hand on the wheel has not heard about the turn yet
+    # someone who steers all the way through the turn doesn't need to be told, on 2026-12-29 it was said to them twice in half a second
     drive = Drive([(1000, 1022)])
     drive.steering = True
+    drive.until(1010)
+    drive.steering = False
     drive.until(1100)
-    assert len(drive.chimes) == 1 and drive.texts[-1][0] - drive.texts[0][0] < 2 * drive.speed
+    assert not drive.chimes
+    # someone who lets go before it does, at once
+    drive = Drive([(1000, 1022)])
+    drive.steering = True
+    drive.until(960)
+    drive.steering = False
+    drive.until(1100)
+    assert len(drive.chimes) == 1 and drive.chimes[0] < 960 + drive.speed
     # and one who lets go again before the turn gets the text back, without another chime
     drive = Drive([(1000, 1022)], 6.0)
     drive.until(900)
@@ -390,6 +404,19 @@ class TestWarning(unittest.TestCase):
     assert not drive.showing
     drive.until(seconds=2)
     assert drive.showing and len(drive.chimes) == 1
+
+  def test_a_nudge_doesnt_repeat_the_chime(self):
+    """soundd plays a chime to its end, so a hand on the wheel in the middle of it is no reason for another one."""
+    drive = Drive([(1000, 1022)])
+    while not drive.chimes:
+      drive.step()
+    drive.until(seconds=0.4)
+    for _ in range(5):
+      drive.steering = not drive.steering
+      drive.until(seconds=0.7)
+    drive.steering = False
+    drive.until(1100)
+    assert len(drive.chimes) == 1
 
   def test_at_a_red_light(self):
     drive = Drive([(1000, 1022)])
@@ -430,7 +457,7 @@ class TestWarning(unittest.TestCase):
     drive.warning.turns = [(start - 20, end + 20) for start, end in drive.warning.turns]
     drive.warning.turns.insert(0, (drive.warning.odometer - 20, drive.warning.odometer + 10))
     drive.navd = False
-    for _ in range(50):
+    for _ in range(20):
       drive.step()
       assert drive.sound == AudibleAlert.prompt
     drive.navd = True
@@ -557,7 +584,8 @@ class TestSelfdrived(OpenpilotTestCase):
     sd, warned = self.run_one(True)
     _, plain = self.run_one(False)
     assert warned[10]['alertText1'] == "You Steer" and warned[10]['alertText2'] == "Tight Turn in 300 ft" and warned[10]['alertType'] == ALERT_TYPE
-    assert warned[10]['alertSound'] == 'prompt' and warned[-1]['alertSound'] == 'none' and warned[-1]['alertSize'] == 'mid'
+    assert warned[10]['alertSound'] == 'none' and warned[110]['alertSound'] == 'prompt'
+    assert warned[-1]['alertSound'] == 'none' and warned[-1]['alertSize'] == 'mid'
     for a, b in zip(warned, plain, strict=True):
       assert {key for key in a if a[key] != b[key]} <= {'alertText1', 'alertText2', 'alertStatus', 'alertSize', 'alertType', 'alertSound'}
       assert a['alertHudVisual'] == 'none', "nothing on the car's own dashboard, which on a Hyundai goes with the steering message"
@@ -567,18 +595,22 @@ class TestSelfdrived(OpenpilotTestCase):
     _, states = self.run_one(True, engaged=False)
     assert all(state['alertType'] != ALERT_TYPE for state in states)
 
-  def test_no_control_process_reads_it(self):
-    """Advisory only. modeld has whiskersNavState for its lanes, and gives nothing of it to the model."""
+  def test_what_drives_by_it(self):
+    """The warning is advisory only. The turns of the route themselves are what route_turn.py slows down for and tells the model about, with settings of
+    their own, and it doesn't go by the warning."""
     readers = set()
     for folder in ("controls", "car", "pandad", "modeld", "locationd", "selfdrived"):
       for file in (Path(BASEDIR) / "openpilot/selfdrive" / folder).rglob("*.py"):
         if "tests" not in file.parts and "whiskersNavState" in file.read_text():
           readers.add(file.name)
     assert readers == {"modeld.py"}
-    from openpilot.whiskers import notices, slowdowns
-    assert "whiskersNavState" in notices.SERVICES and "whiskersNavState" not in slowdowns.SERVICES, "selfdrived has it for its messages, plannerd doesn't"
-    source = (Path(BASEDIR) / "openpilot/whiskers/lane_change.py").read_text()
-    assert ".turns" not in source and "steeringAngleLimit" not in source
+    from openpilot.whiskers import notices, route_turn, slowdowns
+    assert "whiskersNavState" in notices.SERVICES and "whiskersNavState" in route_turn.SERVICES
+    sources = [source for _, _, source in slowdowns.SOURCES if "whiskersNavState" in Path(inspect.getfile(source)).read_text()]
+    assert sources == [route_turn.TurnSpeed], "nothing else slows down for it"
+    for name in ("lane_change.py", "route_turn.py"):
+      source = (Path(BASEDIR) / "openpilot/whiskers" / name).read_text()
+      assert ".tight" not in source and "steeringAngleLimit" not in source, name
 
 
 if __name__ == "__main__":

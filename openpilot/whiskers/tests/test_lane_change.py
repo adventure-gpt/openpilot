@@ -312,6 +312,15 @@ class TestForTheRoute(Case):
     assert self.run_for(a, SIGNAL_STEADY + 0.3, car(RIGHT))[-1] == CHANGING
     assert str(self.message(a).signalPrompt) == NONE
 
+  def test_the_signal_for_a_turn(self):
+    """Close to a turn of the route modeld takes the signal for that turn. Only a lane that the route needs comes before it."""
+    for guides, state in (([(300.0, [False, True])], CHANGING), ([(300.0, [True])], OFF)):
+      a = self.assist("WhiskersRouteLaneChange")
+      self.nav = Nav("turn", "right", 300.0, guides=guides, motorway=False, speed=CITY)
+      self.run_for(a, 3.0, car(speed=CITY))
+      a.signal_for_turn = True
+      assert self.run_for(a, SIGNAL_STEADY + 0.3, car(RIGHT, speed=CITY))[-1] == state, guides
+
   def test_only_when_the_route_needs_it(self):
     lanes = [False, False, True, True]
     for nav in (Nav(), Nav("off ramp", "slight right", 3000.0), Nav("off ramp", "slight right", 100.0),  # too early, too late

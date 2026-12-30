@@ -1,7 +1,7 @@
 """Looks for what would bother the driver before the driver does: `pipeline hunt drives | settings | start | collect | report`.
 
 drives   what the screen and the speaker said in the newest drives, and which of it is a nag: the same thing at every start, or again and again.
-settings which features have been driven with by now, although Settings still calls them new, and the other way around.
+settings which features have been driven with by now, although Settings still calls them new.
 start    the next simulations of hunt.toml on GitHub, for the version in the car and the next one. At most two runs at once.
 collect  fetches what is finished.
 report   what got worse from the car's version to the next one, and what passed but wouldn't feel good. A simulator's "pass" only means that nothing was hit.
@@ -227,17 +227,14 @@ def driven_with(db) -> dict[str, float]:
   return dict(km)
 
 
-def settings(db, say=print) -> tuple[list[str], list[str]]:
+def settings(db, say=print) -> list[str]:
   km = driven_with(db)
-  ready = [f.param for f in features.FEATURES if features.new(f) and km.get(f.param, 0) >= DRIVEN]
-  early = [param for param in sorted(features.DRIVEN_WITH) if km.get(param, 0) < DRIVEN]
+  ready = [f.param for f in features.FEATURES if f.untried and not f.waits_for and km.get(f.param, 0) >= DRIVEN]
   for param in ready:
-    say(f"{features.BY_PARAM[param].title}: driven {km[param]:.0f} km, add {param} to DRIVEN_WITH in whiskers/features.py")
-  for param in early:
-    say(f"{features.BY_PARAM[param].title}: only {km.get(param, 0):.0f} km, {param} doesn't belong in DRIVEN_WITH")
-  if not ready + early:
+    say(f"{features.BY_PARAM[param].title}: driven {km[param]:.0f} km, set untried=False for {param} in whiskers/features.py")
+  if not ready:
     say("Settings says it right")
-  return ready, early
+  return ready
 
 
 def drives(db, say=print) -> None:
