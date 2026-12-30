@@ -59,6 +59,10 @@ in which the driver nearly stopped too.
 **The turn signal.** Within 200 m or 12 seconds of a turn of the route, your signal that way no longer starts a lane change. At four turns of 2026-12-29 it had, and the car waited for a
 nudge into the next lane instead of turning. To get into a turn lane that close to the turn, steer there yourself. Lane changes for the route, if they are on, still come first.
 
+**Without a map the car may stop at the corner.** Slowing down for the turn makes the driving model plan slower still, sometimes nearly to a stand, and without
+a map that counts as a stop sign: in simulation 3 of 8 times on 2026-12-29. It then stands until the gas is pressed. With a map that has no stop there, the
+model has to plan a stop much more clearly. That rule isn't loosened for turns: a real stop sign at a corner that nobody knows of looks the same.
+
 ## Tight bends
 
 **What was wrong.** The model takes bends of 40 to 110 m for much wider ones until it is nearly in them. The car went in with 32 to 34 mph, the steering ran out at 2.0 to 2.2 m/s²,

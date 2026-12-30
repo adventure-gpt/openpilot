@@ -85,7 +85,7 @@ SCENARIOS = {
                  "route": {"type": "turn", "modifier": "right", "distance": 300., "lanes": []}},
   # the same with the driver's signal: the car slows down for the turn, says "You Turn" and drives on, because there is no road to turn into. The usual driving
   # model is not told to turn, also with Try Tight Turns. (It doesn't stay in its lane on a drawn right angle, told or not, so that can't be tried here.)
-  "corner": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 45., "signals": [(14., 27., "right")], "map_info": {},
+  "corner": {"road": STRAIGHT, "speed": 13., "lead": None, "lead_gap": 0., "seconds": 45., "signals": [(14., 27., "right")], "map_info": {"reach": 600.},
              "route": {"type": "turn", "modifier": "right", "distance": 300., "lanes": []}},
   # nobody answers "Are You There?": the car stops in its lane and stays there. The question comes after seconds instead of half an hour
   "nobody": {"road": STRAIGHT, "speed": 20., "lead": None, "lead_gap": 0., "seconds": 75.},

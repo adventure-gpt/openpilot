@@ -94,7 +94,8 @@ class SimpleWorld(World):
     signal, (from, to, side) in seconds after engaging. route: the next maneuver as navd would describe it, with a driver who
     signals when asked to. reveal: the car ahead can't be seen until it is this close, as when traffic in between changes lanes.
     gas: when the driver's foot is on the gas, (from, to) in seconds after engaging.
-    map_info: what mapinfod would say: {"stop": m after engaging, to a stop sign} and, with "curves", the road's own curves.
+    map_info: what mapinfod would say: {"stop": m after engaging, to a stop sign} and, with "curves", the road's own curves,
+    "reach": m of road ahead that the map answers for. Without it the car takes it that there is no map.
     lines: without them it is a country road of two lanes' width. place: m to the right of the lane's middle, where the car is until it is engaged."""
     super().__init__(True)
     self.status_q, self.road, self.seconds, self.trace, self.lane = status_q, road, seconds, trace, lane
@@ -274,6 +275,7 @@ class SimpleWorld(World):
     message = messaging.new_message('whiskersMapInfo', valid=True)
     info = message.whiskersMapInfo
     info.onRoute = True
+    info.reach = self.map_info.get("reach", 0.0)
     if "stop" in self.map_info:
       info.stops = [{"distance": self.map_info["stop"] - (self.s - self.engaged_s), "kind": "stopSign", "facesUs": True}]
     if self.map_info.get("curves"):
