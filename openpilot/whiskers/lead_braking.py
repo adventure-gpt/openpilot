@@ -1,9 +1,9 @@
 """How hard the car ahead brakes, by its speed.
 
 The camera reports the speed of the car ahead and how hard it brakes. The braking comes late, and much too low in the first second, while the
-speed falls already. A speed that falls evenly for most of a second is hard braking: on the drives 0000000b to 0000000f (23 minutes behind cars) that
-was so 6 times, and each time the car ahead really lost 9 to 23 mph. Anything less strict takes the noise of the speed for braking several times a
-minute.
+speed falls already. A speed that falls evenly for most of a second is braking: on 27 recorded minutes behind cars that was so 8 times, each time in a
+real slowdown, in which the car ahead lost 8 to 28 mph in 4 s. Only one of them stayed hard for two seconds. Anything less strict takes the noise of the
+speed for braking several times a minute.
 """
 from collections import deque
 

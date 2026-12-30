@@ -201,8 +201,9 @@ where care isn't wrong, and nothing tells them from a real stop in that second.
   | 45 mph, 4 m/s² | 17 mph | 6 mph |
   | 45 mph, 6 m/s² | 24 mph | 14 mph |
 
-  **So it still hits the car ahead in four of the five.** No limit was raised. On 161 recorded minutes it spoke 8 times, each time for a car that really slowed hard, and
-  emergency braking stepped in 0 times, as before. It goes on and off with More Room Behind Cars, and needs the camera at least 90% sure of the car.
+  **So it still hits the car ahead in four of the five.** No limit was raised. On 171 recorded minutes, 27 of them behind cars, it spoke 8 times: in one
+  slowdown that stayed hard for two seconds and in 7 of about 43 ordinary ones, during their hardest part. It spoke 0 times at 162 changes of the car ahead and 0 times
+  while crawling. There are only about 2 minutes behind cars at night. Emergency braking stepped in 0 times, as before. It goes on and off with More Room Behind Cars, and needs the camera at least 90% sure of the car.
   Not tried in the car.
 
 **Be ready to brake at every sign and light.**
