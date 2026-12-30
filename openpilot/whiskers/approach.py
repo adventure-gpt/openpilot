@@ -256,6 +256,9 @@ LEAD_LATER = 0.6         # share of what is missing to that that it asks for les
 # hits were harder
 LEAD_LATER_ABOVE = ((5.0, 9.0, 21.5, 25.0), (0.0, 1.0, 1.0, 0.0))
 LEAD_LATER_KNOWN = ((3.0, 4.5), (0.0, 1.0))  # s that the car ahead has been the same one, share: not for one that only just came into view
+# s behind it, share. 2 s behind a car that slows down gently the 0.3 m/s^2 that were held back were missing when it then braked hard: 2 hits of 12 instead
+# of 1 from 45 mph (simulated). The driver minded the early braking from 2.6 s on
+LEAD_LATER_HEADWAY = ((2.4, 3.2), (0.0, 1.0))
 LEAD_SAME = 0.1          # share of its distance that the camera's distance may jump by from one frame to the next, and 2 m at least: far away it does
 # behind a car that stands the last 2 mph took 2.4 and 3.4 s, with 0.15 to 0.3 m/s^2 (drive 0000001a): rolling up at walking pace. So it ends the stop
 FINISH = 0.55            # m/s^2
@@ -682,7 +685,8 @@ class Approach:
 
   def _behind_later(self, w: World, need: float) -> float:
     """What to brake with behind a car ahead, where braking evenly from here takes this much"""
-    share = float(np.interp(w.v, *LEAD_LATER_ABOVE) * np.interp(self.known_for, *LEAD_LATER_KNOWN))
+    headway = w.leads[0][0] / max(w.v, 1.0) if w.leads else 0.0
+    share = float(np.interp(w.v, *LEAD_LATER_ABOVE) * np.interp(self.known_for, *LEAD_LATER_KNOWN) * np.interp(headway, *LEAD_LATER_HEADWAY))
     return max(need - LEAD_LATER * max(LEAD_FIRM - need, 0.0) * share, 0.0)
 
   @staticmethod

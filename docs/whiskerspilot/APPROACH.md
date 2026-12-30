@@ -74,7 +74,8 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
   gentle. Already closer than 0.2 s more than openpilot keeps, it doesn't pull any more unless that car is faster.
   It begins a little later than an even slowdown would ("a little too cautious", 2026-12-30: 4.6 s behind a car that slowed down it already braked with 0.7 to
   1.1 m/s²): where less than 1.5 is needed it asks for 0.6 of the difference less. Below 11 mph, and where 1.5 or more is needed, nothing changes, nor for a car that has
-  been ahead for less than 3 s, nor above 56 mph (from 48 mph on it fades), because there the camera takes a standing car for a moving one at first. The six approaches of that drive
+  been ahead for less than 3 s, nor above 56 mph (from 48 mph on it fades), because there the camera takes a standing car for a moving one at first. Nor less than 2.4 s behind it (fully from 3.2 s on): 2 s behind a car that slowed down gently and then braked hard, the braking
+  held back was missing, 2 hits of 12 instead of 1 from 45 mph (simulated). Measured before that limit: the six approaches of that drive
   as simulator scenes: 1 to 9 m nearer at 20 mph, hardest braking 0.05 to 0.26 m/s² more, the 16 scenes with a car that brakes at 1.5 to 6 m/s² within 0.03. Not driven yet.
   Below 2 mph, within 7.5 m of a car that stands, it ends the stop with 0.55 m/s² instead of rolling up with 0.15 to 0.3: on 2026-12-30 that took 2.4 and 3.4 s. Worked out from that drive's log it takes 1.5 s,
   and the car stands 0.5 to 0.9 m farther back. Recorded video hardly shows it.

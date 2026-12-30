@@ -643,14 +643,18 @@ class TestLeadStops(unittest.TestCase):
     """Drive 0000001a, "a little too cautious": 4.6 s behind a car that slowed down it already braked with 0.7 to 1.1 m/s^2"""
     rule, firm = Approach(ONLY["lead"], DT_MDL), approach.LEAD_FIRM
     later, rule.known_for = rule._behind_later, 10.0
+    def behind(v: float, headway: float = 3.5):
+      return world(v, leads=((headway * v, v - 3.0),))
     for v in (9.0, 15.0, 21.0):
-      asked = [later(world(v), need) for need in np.arange(0.0, 3.0, 0.05)]
+      asked = [later(behind(v), need) for need in np.arange(0.0, 3.0, 0.05)]
       assert all(b >= a for a, b in itertools.pairwise(asked)) and min(asked) >= 0.0, v
-      assert later(world(v), 0.8) < 0.5 and later(world(v), 0.5) == 0.0, v
+      assert later(behind(v), 0.8) < 0.5 and later(behind(v), 0.5) == 0.0, v
       for need in (firm, 2.0, approach.LEAD_STOP_HARDEST):  # where it is needed nothing is held back
-        assert later(world(v), need) == need, (v, need)
+        assert later(behind(v), need) == need, (v, need)
     for need in (0.3, 0.8, 1.4):
-      assert later(world(5.0), need) == need == later(world(25.0), need)  # nor at the end, nor on a fast road
+      assert later(behind(5.0), need) == need == later(behind(25.0), need)  # nor at the end, nor on a fast road
+      for v in (9.0, 15.0, 21.0):  # nor close behind it: it may brake hard next
+        assert later(behind(v, 2.3), need) == need, (v, need)
 
   def test_a_car_that_was_only_just_seen_is_braked_for_at_once(self):
     """The camera takes a standing car for one that drives, at first. Its distance jumps, and that is no other car"""
