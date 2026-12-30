@@ -92,6 +92,9 @@ one of the bends where it ran wide. Claude reads the torque and any fault from t
 - **What could go wrong:** the wheel feels jerky or swings at walking pace, or the power steering reports a fault. Then turn it off.
 - Upstream would use bit 1024 next. After every upstream sync check that it is still free.
 
+- **Tested off the car** on 2026-12-30, whiskers-ci run 52848454032 on `0b49197fb`: build with panda's firmware, opendbc's safety tests with full coverage, the mutation test, the Hyundai car tests,
+  all WhiskersPilot tests, and a simulated straight drive with the option off. It was never on in a simulated drive, and never in a car.
+
 **First in an empty lot:** 5 to 25 mph, gentle and then tight curves both ways, with the switch off and then on. No swinging, no warning on the dash.
 
 ## How far the set-speed option is tested
