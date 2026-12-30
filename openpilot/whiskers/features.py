@@ -89,7 +89,7 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersTurnSpeed", Place.DRIVING, tr_noop("Slow Down for Your Turns"), tr_noop(
     "Slows down to about 10 mph for a turn on your route once you signal that way, or once the driving model plans to turn, and only a little without that. " +
     "The car may then turn by itself: it doesn't wait for oncoming cars, and it may cut the corner, so be ready to brake and steer. Says so when it isn't " +
-    "going to turn."), default=True, next_drive=True),
+    "going to turn."), default=True, next_drive=True, untried=False),
   Feature("WhiskersTryTurns", Place.DRIVING, tr_noop("Try Tight Turns"), tr_noop(
     "Turns at corners on your route by itself when you signal that way, as far as the steering can. At a stop sign or a traffic light it waits for your gas: " +
     "press it once the way is clear, and it tries the turn. It can't see oncoming cars, bicycles or people for you: look first, and be ready to brake and " +
@@ -97,13 +97,13 @@ FEATURES: tuple[Feature, ...] = (
     "Needs a destination, the map on this device and the driving model for routes."), next_drive=True),
   Feature("WhiskersBendSpeed", Place.DRIVING, tr_noop("Slow Down Before Tight Bends"), tr_noop(
     "Slows down a little before a tight bend that the map and the camera both show, to what the steering can hold. That keeps it from running wide, and from " +
-    "braking hard in the bend. It also slows down for some bends that don't need it."), default=True, next_drive=True),
+    "braking hard in the bend. It also slows down for some bends that don't need it."), default=True, next_drive=True, untried=False),
   Feature("WhiskersLaneEnds", Place.DRIVING, tr_noop("Make Room Where Your Lane Ends"), tr_noop(
     "Eases off a little when your lane gets narrower and the blind spot sensors see a car beside you, until that car is past. It never brakes hard and " +
     "doesn't steer for it: change lanes yourself, and brake yourself if it gets tight."), default=True, next_drive=True),
   Feature("WhiskersMapCurves", Place.DRIVING, tr_noop("Slow Down for Curves on the Map"), tr_noop(
     "Starts to slow down for ramps and sharp curves on your route before the camera can see them. It only acts when the map and the camera agree " +
-    "that the road bends, and it never speeds up."), default=True, next_drive=True),
+    "that the road bends, and it never speeds up."), default=True, next_drive=True, untried=False),
   Feature("WhiskersFactoryCameraLead", Place.DRIVING, tr_noop("Follow Cars with the Car's Own Camera"), tr_noop(
     "Takes the distance and speed of the car ahead from the Sonata's own front camera when WhiskersPilot's camera sees the same car. Meant to notice " +
     "sooner that it brakes. It does nothing if the radar reports objects, which is better."), next_drive=True),
@@ -184,7 +184,7 @@ FEATURES: tuple[Feature, ...] = (
     "Brakes gently for stop signs on the map and for red lights that the road camera sees, stops completely, and waits until you press the gas. " +
     "With All, also for a sign or light that the map doesn't have. The gas pedal always goes first. It can miss signs and lights and it can " +
     "stop for a wrong one: watch the road behind you, too. Needs WhiskersPilot's gas and brake, and Look for Signs and Lights."),
-    default=2, choices=((0, tr_noop("Off")), (1, tr_noop("On Map")), (2, tr_noop("All"))), next_drive=True),
+    default=2, choices=((0, tr_noop("Off")), (1, tr_noop("On Map")), (2, tr_noop("All"))), next_drive=True, untried=False),
   Feature("WhiskersDashDistance", Place.DRIVING, tr_noop("Real Distance on the Dash"), tr_noop(
     "Tells the car's own display the real distance to the car ahead. Other systems of the car read the same messages, so leave it off until the " +
     "emergency braking check is done."), default=True, next_drive=True, parked=True),
@@ -233,7 +233,7 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersSignCamera", Place.ALERTS, tr_noop("Look for Signs and Lights"), tr_noop(
     "Looks for stop signs and traffic lights in the road camera's picture, four times a second, and joins them with the map. They are shown, and Stop " +
     "Ahead Warning also warns of signs that the map doesn't have and of red lights. It never brakes by itself. It stops looking when the driving model " +
-    "needs the time, as the route model always does, and says so."), default=True, next_drive=True),
+    "needs the time, as the route model always does, and says so."), default=True, next_drive=True, untried=False),
   Feature("WhiskersLeadDeparture", Place.ALERTS, tr_noop("Car Ahead Has Left"), tr_noop(
     "A quiet chime when you stand still and the car in front of you has driven off."), default=True),
   Feature("WhiskersRainIce", Place.ALERTS, tr_noop("Rain and Ice"), tr_noop(
