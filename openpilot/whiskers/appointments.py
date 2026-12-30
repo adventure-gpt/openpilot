@@ -23,6 +23,7 @@ import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.providers import USER_AGENT, param_str
+from openpilot.whiskers.drives import apply_time_zone
 from openpilot.whiskers.share_links import public_host
 
 FETCH_EVERY = 15 * 60
@@ -286,6 +287,7 @@ class Watcher:
       self.params.remove("WhiskersCalendarNext")
     if not url:
       return
+    apply_time_zone(self.params)  # the device's own clock is UTC
     if is_parked and (self.fetched is None or clock - self.fetched >= FETCH_EVERY):
       self.fetched, self.checked = clock, None
       try:
