@@ -22,8 +22,13 @@ class LongExtras:
   def services(self) -> list[str]:
     return ["radarState"] if self.smooth is not None or self.dash else []
 
-  def accel(self, sm, CS, wanted: float, active: bool) -> float:
-    """active: openpilot controls the speed now."""
+  @property
+  def rolls_in(self) -> bool:
+    """The car is to stop, but isn't told to hold yet: its own brakes would grab"""
+    return self.smooth is not None and self.smooth.rolls_in
+
+  def accel(self, sm, CS, wanted: float, active: bool, stopping: bool = False) -> float:
+    """active: openpilot controls the speed now. stopping: it is to stop"""
     if self.smooth is None:
       return wanted
     try:
@@ -35,7 +40,7 @@ class LongExtras:
       close = not known or (lead.present and lead_is_close(lead.dRel, -lead.vRel))
       plan = sm['longitudinalPlan']
       return self.smooth.update(CS.vEgo, wanted, plan.aTarget, plan.fcw, close,
-                                self.modes.pulling_off(sm['selfdriveState'].personality).jerk)
+                                self.modes.pulling_off(sm['selfdriveState'].personality).jerk, stopping)
     except Exception:
       cloudlog.exception("smooth stops failed, and are off for this drive")
       self.smooth = None

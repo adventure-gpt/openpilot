@@ -1,10 +1,13 @@
 """Smoother last meters of a stop, and a gentler start behind a car (WhiskersPilot). Setting WhiskersSmoothStops, on by default.
 
-It changes only the acceleration that openpilot asks of the car (controlsd, after LongControl), and only in three places:
+It changes the acceleration that openpilot asks of the car (controlsd, after LongControl) in three places, and when the car is told to stop:
 
 - Below V_SOFT, while braking: the braking is let off toward SOFT as the car comes to a stop, so the body doesn't nod at the last moment.
 - Braking builds no faster than BUILD while the car is below V_SOFT, so letting off isn't followed by a second lurch.
 - Starting off: the push builds no faster than START_JERK. This never brakes less, only accelerates later.
+- The limo stop: openpilot tells the car to stop and hold (StopReq) at 0.28 m/s, still rolling. The car's own brake controller then grabs, whatever is asked:
+  in 8 of 9 stops of 2026-12-30 the body went from 0.3 to 0.9 m/s^2 to 1.0 to 1.2 within 0.45 s, with 0.45 asked. Rolls that slowly, the same 0.45 slows
+  the car by 0.2 only. So it is told once it stands. For ROLL_TIME and ROLL_ROOM at most, and at once if anything below is urgent.
 
 Letting off the brake lengthens the stop. What that costs is counted while it happens, and at MAX_EXTRA meters the request is passed through
 unchanged for the rest of the stop. It is also passed through, at once, whenever the plan or the request is HARD or more, the forward collision
@@ -32,6 +35,10 @@ START_JERK = 1.5        # m/s^3, unless the driving mode's setting for pulling o
 START_SPEED = 5.0       # m/s
 MAX_EXTRA = 0.25        # m that the softening may add to the stop, by its own count
 MAX_SOFT_TIME = 3.0     # s of softening in one stop
+ROLL_FROM = 0.6         # m/s, slower than this the car may roll in without being told to stop
+STANDS = 0.07           # m/s. The wheels' reading falls behind: it still said 0.13 when the body had come to rest
+ROLL_TIME = 2.0         # s
+ROLL_ROOM = 0.35        # m. From 0.28 m/s it takes about 0.2, where the grab took 0.07
 CLOSE = 3.5             # m to the car ahead
 CLOSE_BRAKING = 1.5     # m/s^2 that it takes to stay that far away. It was 3 s to contact, and so every stop behind a car ended with full braking
 
@@ -50,11 +57,28 @@ class SmoothStops:
     self.out: float | None = None  # the last request; None: nothing to be smooth against yet
     self.extra_speed = self.extra = self.soft_time = 0.0  # what the softening has cost, m/s and m
     self.off = False    # for the rest of this stop
+    self.urgent = False  # the same, for the limo stop
     self.held = False   # it has come to a stop
+    self._new_roll()
+
+  def _new_roll(self) -> None:
+    self.roll_time = self.rolled = 0.0
+    self.rolls_in = False   # it is to stop, but isn't told yet
+    self.told = False
 
   def _new_stop(self) -> None:
     self.extra_speed = self.extra = self.soft_time = 0.0
-    self.off = self.held = False
+    self.off = self.urgent = self.held = False
+
+  def _roll_in(self, v_ego: float, stopping: bool) -> bool:
+    if v_ego > ROLL_FROM:
+      self._new_roll()
+    if not stopping or v_ego > ROLL_FROM or self.told:
+      return False
+    self.roll_time += self.dt
+    self.rolled += v_ego * self.dt
+    self.told = self.urgent or v_ego < STANDS or self.roll_time > ROLL_TIME or self.rolled > ROLL_ROOM
+    return not self.told
 
   def _softened(self, v_ego: float, wanted: float, last: float) -> float:
     """The braking to ask for in the last meters, never more braking than wanted and never more than the budget allows"""
@@ -69,8 +93,10 @@ class SmoothStops:
       self.off = True
     return out
 
-  def update(self, v_ego: float, wanted: float, planned: float, fcw: bool, close: bool, start_jerk: float = START_JERK) -> float:
-    """wanted: LongControl's acceleration. planned: the plan's. close: the car ahead is close, or isn't known."""
+  def update(self, v_ego: float, wanted: float, planned: float, fcw: bool, close: bool, start_jerk: float = START_JERK,
+             stopping: bool = False) -> float:
+    """wanted: LongControl's acceleration. planned: the plan's. close: the car ahead is close, or isn't known.
+    stopping: LongControl is to stop the car. Whether it may be told already is the opposite of rolls_in"""
     if v_ego > MOVING:
       self._new_stop()
     elif v_ego < STOPPED:
@@ -81,12 +107,16 @@ class SmoothStops:
     last = wanted if self.out is None else self.out
     emergency = fcw or close or min(wanted, planned) < -HARD
     if emergency:
-      self.off = True
+      self.off = self.urgent = True
+    self.rolls_in = self._roll_in(v_ego, stopping)
 
     if wanted > 0.0 and v_ego < START_SPEED:
       out = min(wanted, max(last, 0.0) + start_jerk * self.dt)
     elif emergency or wanted >= 0.0 or v_ego >= V_SOFT:
       out = wanted
+    elif self.rolls_in:
+      # its own limits, or the budget below runs out on the last centimeters and ends them with full braking
+      out = min(max(wanted, -float(np.interp(v_ego, CAP_BP, CAP_V)), last - BUILD * self.dt), last + RELEASE_BACK * self.dt)
     elif self.held:
       # standing: the brakes may build to what holds the car. Rolling is not held, so nothing is taken away then
       out = max(wanted, last - HOLD_BUILD * self.dt) if v_ego < STOPPED else wanted

@@ -2,6 +2,8 @@
 import itertools
 import unittest
 
+import numpy as np
+
 from openpilot.cereal import log
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_CTRL
@@ -9,7 +11,8 @@ from openpilot.common.test import OpenpilotTestCase
 from opendbc.car.structs import car
 from openpilot.tools.whiskers.lead_scenarios import MPH, Messages, Scenario, simulate, sonata
 from openpilot.whiskers.long_extras import LongExtras
-from openpilot.whiskers.smooth_stops import HARD, START_JERK, SmoothStops, lead_is_close
+from openpilot.selfdrive.controls.lib.longcontrol import LongControl, LongCtrlState
+from openpilot.whiskers.smooth_stops import HARD, ROLL_ROOM, ROLL_TIME, START_JERK, SmoothStops, lead_is_close
 
 MAX_LONGER = 0.5  # m, what the softening may add to a stop, lag and all. The count inside SmoothStops is 0.25
 
@@ -80,6 +83,73 @@ class TestSmoothStops(unittest.TestCase):
     self.assertFalse(lead_is_close(6.0, -1.0))
 
 
+def last_meters(limo: bool, slope: float = 0.0, close: bool = False, plan: float = -0.6) -> tuple[float, float, float]:
+  """The Sonata's own brakes as measured on 2026-12-30: rolling slowly it slows by half of what is asked, and told to stop it adds 0.6 m/s^2 after
+  0.1 s. The hardest braking of the last 0.4 m/s, how far it goes from 1.5 m/s on, and how fast it still was when told"""
+  control, smooth, v, x, told, hardest, told_at = LongControl(sonata()), SmoothStops(), 1.5, 0.0, 0.0, 0.0, 0.0
+  for _ in range(1500):
+    state = car.CarState(vEgo=v, aEgo=plan)
+    stop = v < 0.3
+    wanted = float(control.update(True, state, plan, stop, (-3.5, 2.0)))
+    stopping = control.long_control_state == LongCtrlState.stopping
+    out = smooth.update(v, wanted, plan, False, close, stopping=stopping)
+    tell = stopping and not (limo and smooth.rolls_in)
+    told_at = v if tell and told == 0.0 else told_at
+    told = told + DT_CTRL if tell else 0.0
+    braking = -out * float(np.interp(v, [0.0, 0.3, 1.0], [0.45, 0.45, 0.85])) + (0.6 if told > 0.1 else 0.0) - slope
+    hardest = max(hardest, braking) if v < 0.4 else 0.0
+    v, x = max(v - braking * DT_CTRL, 0.0), x + v * DT_CTRL
+    if v == 0.0:
+      break
+  return hardest, x, told_at
+
+
+class TestLimoStop(unittest.TestCase):
+  def test_no_grab(self):
+    before, x_before, _ = last_meters(False)
+    after, x, told_at = last_meters(True)
+    print(f"braking felt at the end {before:.2f} -> {after:.2f} m/s^2, {x - x_before:.2f} m further")
+    self.assertGreater(before, 0.75)
+    self.assertLess(after, 0.3)
+    self.assertLess(told_at, 0.1)
+    self.assertLess(x - x_before, 0.3)
+
+  def test_it_still_stops_downhill(self):
+    """where the gentle braking doesn't slow the car it is told after a third of a meter, as before"""
+    _, x_before, _ = last_meters(False, slope=0.25)
+    _, x, told_at = last_meters(True, slope=0.25)
+    self.assertGreater(told_at, 0.1)
+    self.assertLess(x - x_before, ROLL_ROOM + 0.1)
+
+  def test_told_at_once_when_it_matters(self):
+    self.assertGreater(last_meters(True, close=True)[2], 0.25)
+    for urgent in ({"fcw": True}, {"close": True}, {"planned": -HARD - 0.1}):
+      s = SmoothStops()
+      s.update(0.28, -0.5, urgent.get("planned", -0.5), urgent.get("fcw", False), urgent.get("close", False), stopping=True)
+      self.assertFalse(s.rolls_in, urgent)
+      s.update(0.28, -0.5, -0.5, False, False, stopping=True)
+      self.assertFalse(s.rolls_in, f"and for the rest of the stop: {urgent}")
+
+  def test_not_for_long_and_only_once(self):
+    s = SmoothStops()
+    for limit, v in ((ROLL_TIME, 0.1), (ROLL_ROOM / 0.4, 0.4)):
+      s.update(1.0, -0.5, -0.5, False, False)
+      frames = 0
+      while frames < 1000:
+        s.update(v, -0.5, -0.5, False, False, stopping=True)
+        if not s.rolls_in:
+          break
+        frames += 1
+      self.assertAlmostEqual(frames * DT_CTRL, limit, delta=0.05)
+      s.update(v, -0.5, -0.5, False, False, stopping=True)
+      self.assertFalse(s.rolls_in)
+
+  def test_only_to_stop(self):
+    s = SmoothStops()
+    s.update(0.28, -0.5, -0.5, False, False)
+    self.assertFalse(s.rolls_in)
+
+
 def end_decel(trace) -> float:
   """The braking when the car came to a stop, m/s^2: in the last frame above a crawl, however the speed gets from there to nothing"""
   return next((-a for (_, _, v, _, a, _), (_, _, after, _, _, _) in itertools.pairwise(trace) if v > 0.05 >= after), 0.0)
@@ -142,6 +212,17 @@ class TestController(OpenpilotTestCase):
     self.assertGreater(extras.accel(self.sm(), CS, -0.8, True), -0.8)
     self.assertEqual(extras.accel(self.sm(d=3.0), CS, -0.8, True), -0.8)
     self.assertEqual(extras.accel(self.sm(), CS, -0.8, False), -0.8)
+
+  def test_the_car_is_told_once_it_stands(self):
+    Params().put_bool("WhiskersSmoothStops", True, block=True)
+    extras = LongExtras(sonata(), Params())
+    extras.accel(self.sm(), car.CarState(vEgo=0.28), -0.45, True, True)
+    self.assertTrue(extras.rolls_in)
+    extras.accel(self.sm(), car.CarState(vEgo=0.05), -0.45, True, True)
+    self.assertFalse(extras.rolls_in)
+    extras.accel(self.sm(), car.CarState(vEgo=0.28), -0.45, True, True)
+    extras.accel(self.sm(), car.CarState(vEgo=0.28), -0.45, False, False)  # the driver takes over
+    self.assertFalse(extras.rolls_in)
 
   def test_stale_radar_changes_nothing(self):
     Params().put_bool("WhiskersSmoothStops", True, block=True)
