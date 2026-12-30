@@ -222,7 +222,7 @@ class TestSlowdowns(OpenpilotTestCase):
 
   def test_off(self):
     params = Params()
-    assert set(slowdowns.Slowdowns(long_cp(), DT_MDL).sources) == {"tightBend", "unansweredStop"}, "what is on by default"
+    assert set(slowdowns.Slowdowns(long_cp(), DT_MDL).sources) == {"unansweredStop"}, "what is on by default"
     for param, _, _ in slowdowns.SOURCES:
       params.put_bool(param, False, block=True)
     assert slowdowns.Slowdowns(long_cp(), DT_MDL).sources == {}, "with every setting off the plan isn't touched"
