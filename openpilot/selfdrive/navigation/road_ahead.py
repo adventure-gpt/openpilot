@@ -40,11 +40,12 @@ TIGHTEST = 5.0          # meters
 # where those aren't quite in the middle, find_curves sees bends of 300 m that would have taken the car from 75 to 57 mph on an interstate
 BUILT_FOR = 1.6         # m/s^2 at the limit
 MOTORWAY_LIMIT = 24.6   # m/s, 55 mph, where the map has none
-# a ramp is drawn from the middle of the highway: a lone corner takes it over to its own lane, and another one back. That is a lane change, not a curve,
-# and it would have had the car brake from 70 to 34 mph on the highway, 490 m before an exit
-JOG = (-30.0, 60.0)     # meters from where the ramp begins or ends
-JOG_BEND = 30.0         # degrees, more is a corner
-JOG_ALONE = 45.0        # meters without much of the same bend
+# a ramp is drawn from the middle of the highway over to its own lane, such as 32 degrees to the right and within 30 m as much to the left, and at its end
+# back again. That is a lane change and no curve, and it would have had the car brake from 70 to 34 mph on the highway, 490 m before an exit
+JOG = 60.0              # meters around where the ramp begins or ends, and the longest of them
+JOG_EVEN = 0.35         # as straight afterwards as before, but for this share
+JOG_BEND = 30.0         # degrees: a lone corner is no curve up to this...
+JOG_ALONE = 45.0        # ...and without much of the same bend within these meters
 
 
 def turn_between(first: float, second: float) -> float:
@@ -298,9 +299,21 @@ def ramp_ends(pieces: list[Piece]) -> list[float]:
 def without_jogs(bend: np.ndarray, corner: np.ndarray, ends: Iterable[float]) -> np.ndarray:
   bend = bend.copy()
   for end in ends:
-    for i in np.flatnonzero((corner > end + JOG[0]) & (corner < end + JOG[1]) & (np.abs(bend) > 0.5) & (np.abs(bend) < JOG_BEND)):
-      near = (np.abs(corner - corner[i]) < JOG_ALONE) & (np.sign(bend) == np.sign(bend[i]))
-      if np.abs(bend[near]).sum() < 1.4 * abs(bend[i]):
+    near = np.flatnonzero((np.abs(corner - end) < JOG) & (np.abs(bend) > 0.5))
+    size, jog = 0.0, None
+    for i, first in enumerate(near):  # over and back
+      for last in near[i + 1:]:
+        if corner[last] - corner[first] > JOG:
+          break
+        part = bend[first:last + 1]
+        right, left = part[part > 0].sum(), -part[part < 0].sum()
+        if abs(right - left) <= JOG_EVEN * max(right, left) and min(right, left) > size:
+          size, jog = min(right, left), slice(first, last + 1)
+    if jog is not None:
+      bend[jog] = 0.0
+    for i in near:  # only over
+      beside = (np.abs(corner - corner[i]) < JOG_ALONE) & (np.sign(bend) == np.sign(bend[i]))
+      if 0.0 < abs(bend[i]) < JOG_BEND and np.abs(bend[beside]).sum() < 1.4 * abs(bend[i]):
         bend[i] = 0.0
   return bend
 

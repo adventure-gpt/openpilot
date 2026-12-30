@@ -565,6 +565,7 @@ class TestMotorwayCurves(MapTestCase):
   def test_the_way_over_to_an_exit_is_no_curve(self):
     """How exits are drawn: from the middle of the highway, over to the lane beside it, and on"""
     assert self.exit((1, 725), (18, 770), (50, 870), (100, 1000), (170, 1150)) == []
+    assert self.exit((3, 705), (5, 709), (8, 717), (11, 730), (20, 800), (32, 900), (45, 1000)) == [], "32 degrees over, and back in small steps"
 
   def test_an_exit_that_curves_at_once(self):
     loop = [(8 + 60 * (1 - np.cos(a)), 730 + 60 * np.sin(a)) for a in np.linspace(0, 1.4 * np.pi, 22)]
