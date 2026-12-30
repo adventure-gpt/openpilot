@@ -451,7 +451,7 @@ class TestArchive(Temporary):
       way[:] = ["1\n"]
       said = archive.run(say=lambda _: None)
       self.assertEqual((copied, said["left"], said["stopped"]), ([], 3, "the 3X is on cellular, this waits for Wi-Fi"))
-      self.assertIn("3.0 GB of full-size recordings are only on the 3X", archive.health(where)["text"])
+      self.assertRegex(archive.health(where)["text"], r"hours of driving\..* 3\.0 GB of full-size recordings are only on the 3X\. .* deletes its oldest\.$")
       way[:] = ["0\n", "1\n"]  # it drives off after the first
       self.assertEqual((archive.run(say=lambda _: None)["left"], len(copied)), (2, 1))
       self.assertIn("2.0 GB of full-size recordings are only on the 3X", archive.health(where)["text"])

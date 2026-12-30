@@ -625,8 +625,6 @@ def health(where: Path | None = None, up: float = DAY) -> dict:
   text, problem = [f"{disk.free / GB:,.0f} of {disk.total / GB:,.0f} GB free."], True
   if others >= 50 * GB:
     text.append(f"Other files take {others / GB:,.0f} GB.")
-  if isinstance(waits := note.get("waits"), int | float) and waits >= GB / 10:
-    text.append(f"{waits / GB:,.1f} GB of full-size recordings are only on the 3X. They are copied when it is on Wi-Fi. A full 3X deletes its oldest.")
   hours = max(0, disk.free - FLOOR) / DRIVING / 60
   if note.get("full") == "logs":
     text.append("It is full. Nothing is saved anymore, not even logs.")
@@ -645,4 +643,6 @@ def health(where: Path | None = None, up: float = DAY) -> dict:
     text.append(f"The oldest full-size videos make room: {deleted['files']:,} went so far, the last on {day(deleted['last'])}. Logs and small videos stay.")
   elif not problem:
     text.append(f"That is about {hours:,.0f} hours of driving. Then {'no more videos are saved' if stops else 'the oldest full-size videos make room'}.")
+  if isinstance(waits := note.get("waits"), int | float) and waits >= GB / 10:
+    text.append(f"{waits / GB:,.1f} GB of full-size recordings are only on the 3X. They are copied when it is on Wi-Fi. A full 3X deletes its oldest.")
   return {"problem": problem, "text": " ".join(text)}
