@@ -1,7 +1,7 @@
 """tools/whiskers/pipeline, without a device or a server. All drives here are made up, in the middle of the Atlantic."""
 
-import contextlib
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -921,6 +921,11 @@ class TestSmallDisk(Disk):
     self.there.mkdir()
     host = hosts.Host("oracle", ["bash", "-c"], "", str(self.there), "")
     self.enterContext(mock.patch.object(archive.hosts, "oracle", side_effect=lambda: host))
+    # the files here are far smaller than real ones, but a disk still gives each a whole block. For the archive that would be somebody else's: 8 MB of
+    # 1,650 GB on the real one, and most of this one
+    own = lambda where: sum(p.stat().st_blocks * 512 for p in where.rglob("*") if p.is_file() and p.name != "something else")  # noqa: E731
+    self.enterContext(mock.patch.object(archive, "own", side_effect=own))
+    self.enterContext(mock.patch.object(archive.Room, "came", lambda room, size: setattr(room, "_own", None)))  # counted again, in blocks
 
   def drive(self, day: int, *events: str, started: float | None = None, known: bool = True) -> str:
     name = super().drive(day, *events, started=started, known=known)
@@ -952,14 +957,15 @@ class TestSmallDisk(Disk):
         rel = path.relative_to(self.where / name).as_posix()
         self.assertEqual(sums[rel.removeprefix("files/")], hashlib.sha256((self.there / name / rel).read_bytes()).hexdigest())
         self.assertEqual(path.read_bytes(), (self.there / name / rel).read_bytes())
-    ballast = self.where.parent / "something else"  # now it fills up from outside, and only the newest two weeks are left
+    ballast, before = self.where / "something else", self.here()  # now others fill the disk: no drive goes for that, and the logs still come
     ballast.write_bytes(b"x" * (self.free() - 30_000 * self.SIZE))
-    with contextlib.suppress(OSError):
-      for day in range(125, 128):
-        self.clock += archive.DAY
-        names.append(self.drive(day))
-        self.run_()
-    self.everything_small_is_here()
+    for day in range(125, 128):
+      self.clock += archive.DAY
+      names.append(self.drive(day))
+      self.assertEqual(self.run_()["deleted"], 0)
+    self.assertEqual(before - self.here(), set())
+    came = {p.relative_to(self.there).as_posix() for name in names[-3:] for p in (self.there / name).rglob("*") if p.name.endswith((".zst", ".ts"))}
+    self.assertEqual({n for n in came if not (self.where / n.replace("/", "/files/", 1)).is_file() and not (self.where / n).is_file()}, set())
     self.assertGreaterEqual(self.free(), self.LIMITS.last)
 
 
@@ -1149,6 +1155,15 @@ class TestSchema(unittest.TestCase):
     for place in ("/data/whiskers_pipeline/bundle/signals.py", "/signals.py"):
       with mock.patch.object(signals, "__file__", place), self.assertRaisesRegex(SystemExit, "no message definitions"):
         signals.load_schema()
+
+  def test_beside_openpilots_own(self):
+    """Loaded twice, the process ends on the spot. In the test run of 2026-12-30 that took 918 waiting tests with it."""
+    own, ours = "from openpilot.cereal import log", "from openpilot.tools.whiskers.pipeline import signals; mine = signals.load_schema()"
+    for script in (f"{own}\n{ours}", f"{ours}\n{own}", f"{ours}\nassert signals.load_schema() is mine"):
+      if own in script and importlib.util.find_spec("opendbc") is None:
+        continue  # cereal can't be used here
+      done = subprocess.run([sys.executable, "-W", "ignore", "-c", script + "\nmine.Event.new_message().to_bytes()"], capture_output=True, text=True)
+      self.assertEqual(done.returncode, 0, script + done.stderr[-500:])
 
 
 class TestProgram(Temporary):

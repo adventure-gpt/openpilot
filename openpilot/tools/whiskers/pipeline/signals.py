@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -30,6 +31,7 @@ import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -161,6 +163,21 @@ PEAKS = ("a_min", "a_max", "shake", "torque_peak")  # the extremes inside each t
 NAN = float("nan")
 
 
+SCHEMAS: dict[Path, Any] = {}
+
+
+def from_cereal(messages: Path):
+  """openpilot's own, if it is this one and can be imported. A process that loads the same definitions twice ends on the spot, without a word."""
+  try:
+    spec = importlib.util.find_spec("openpilot.cereal")
+    if spec is not None and spec.origin and Path(spec.origin).resolve().parent == messages.resolve():
+      from openpilot.cereal import log
+      return log
+  except ImportError:  # no openpilot here, or no opendbc
+    pass
+  return None
+
+
 def load_schema(folder: Path | None = None):
   """log.capnp from --schema, from beside this file, or from the checkout this file is in."""
   import capnp
@@ -171,7 +188,10 @@ def load_schema(folder: Path | None = None):
   places = [(folder, folder)] if folder else [(here / "schema", here / "schema"), *checkouts]
   for messages, car in places:
     if (messages / "log.capnp").is_file() and (car / "car.capnp").is_file():
-      return capnp.load(str(messages / "log.capnp"), imports=[str(messages), str(car)])
+      where = messages.resolve()
+      if where not in SCHEMAS:
+        SCHEMAS[where] = from_cereal(messages) or capnp.load(str(messages / "log.capnp"), imports=[str(messages), str(car)])
+      return SCHEMAS[where]
   raise SystemExit(f"no message definitions in {places[0][0]}")
 
 
