@@ -135,8 +135,7 @@ class Drive:
       self.watched.add(minute)
       things: dict[int, list[Seen]] = {int(i): [] for i in saved["frames"]}
       for row in saved["rows"].tolist():
-        bar = row[11] if len(row) > 11 and math.isfinite(row[11]) else None
-        things[int(row[0])].append(Seen(KINDS[int(row[1])], row[2], tuple(row[7:11]), tuple(row[3:7]), bar))
+        things[int(row[0])].append(Seen(KINDS[int(row[1])], row[2], tuple(row[7:11]), tuple(row[3:7])))
       for i, found in things.items():
         if (minute, i) in self.data["frames"]:
           number, when = self.data["frames"][(minute, i)]

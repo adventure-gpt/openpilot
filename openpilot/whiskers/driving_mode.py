@@ -33,9 +33,8 @@ class PullingOff(NamedTuple):
   jerk: float   # m/s^3
 
 
-# firm: the driver's own stops are 1.9 to 2.0 from 13 to 4 mph. With 1.9 the bumper stands 0.6 to 2.5 m before four measured lines on recorded video, with 2.2
-# only 0.3 to 1.0 m. On snow: approach.py, SLIPPERY_FOR
-STOPPING = (Stopping(1.2, 1.0, True), Stopping(1.9, 0.8, True), Stopping(2.0, 0.6, False))
+# firm: with 1.9 the car stood 1.5 to 2.7 m past a line in simulation, as its brakes give up to 0.4 less than asked. On snow: approach.py, SLIPPERY_FOR
+STOPPING = (Stopping(1.2, 1.0, True), Stopping(1.5, 0.8, True), Stopping(1.65, 0.6, False))
 PULLING_OFF = (PullingOff(0.15, 0.1, 1.5), PullingOff(0.3, 0.2, 2.5), PullingOff(0.45, 0.3, 3.5))
 RELAXED = STOPPING[0], PullingOff(0.0, 0.0, 1.5)
 CLOSING = 0.5  # m/s

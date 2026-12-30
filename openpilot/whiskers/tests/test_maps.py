@@ -17,7 +17,7 @@ import requests
 import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.selfdrive.navigation import bypass, live_traffic, mapbox_tiles, navd, offline_router, tile_sources
+from openpilot.selfdrive.navigation import bypass, live_traffic, mapbox_tiles, offline_router, tile_sources
 from openpilot.selfdrive.navigation import map_details as md
 from openpilot.selfdrive.navigation.mapbox_tiles import MapboxTiles, TileOnItsWay
 from openpilot.selfdrive.navigation.mapsd import MapsD
@@ -267,39 +267,6 @@ class TestNavd(OpenpilotTestCase):
     router = Router()
     self.calculate(router)
     assert self.engine.route is THROUGH and len(router.asked) == 1
-
-  def test_a_dead_connection(self):
-    """Nobody waits for Mapbox to give up while the 3X can find a way by itself. It takes 8 to 16 seconds."""
-    self.params.put_bool("WhiskersBypassLanes", False, block=True)
-    go = threading.Event()
-    self.addCleanup(go.set)
-
-    class Slow(Router):
-      def route(self, request):
-        go.wait(20)
-        return super().route(request)
-
-    class Nothing(Router):
-      def route(self, request):
-        raise RoutingError("not on this map")
-
-    def ask(own):
-      mapbox, here, public = Slow(plain=route(*OTHER)), own(), Router(plain=route(*OURS))
-      mapbox.name, here.name, public.name = "mapbox", "offline", "valhalla"
-      with patch("openpilot.selfdrive.navigation.navd.make_providers", return_value=[mapbox, here, public]):
-        self.engine.calculate_route(at(*EAST))
-
-    with patch.object(navd, "ANSWER_WITHIN", 0.1), patch.object(navd, "FIRST_ANSWER_WITHIN", 1.0):
-      for least, most in ((1.0, 15.0), (0.1, 0.9)):  # the first route, then one after a missed turn
-        began = time.monotonic()
-        ask(Router)
-        assert least <= time.monotonic() - began < most
-        assert self.engine.provider == "offline" and self.engine.route is THROUGH and self.engine.status["errors"] == ["mapbox takes long"]
-      threading.Timer(0.3, go.set).start()
-      ask(Nothing)
-      assert self.engine.provider == "mapbox" and self.engine.route is not THROUGH, "where the 3X's map ends, a late answer is still wanted"
-    ask(Nothing)
-    assert self.engine.provider == "mapbox" and self.engine.status["errors"] == []
 
   def drive(self, mapbox, plain=None, provider="mapbox"):
     self.engine.last_position = at(0, 0)

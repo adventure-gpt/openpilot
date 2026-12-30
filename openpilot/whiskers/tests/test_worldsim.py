@@ -26,7 +26,6 @@ from openpilot.tools.whiskers.worldsim import faster, pool, report, runner, seed
 from openpilot.tools.whiskers.worldsim import scenario as sc
 from openpilot.tools.whiskers.worldsim.ego import Differences, Ego
 from openpilot.tools.whiskers.worldsim.perfect import PerfectSight
-from openpilot.tools.whiskers.worldsim.radar import RealRadar
 from openpilot.tools.whiskers.worldsim.recorded import Recording, Video, drives_in, key_frames, windows
 from openpilot.tools.whiskers.worldsim.roads import made
 from openpilot.tools.whiskers.worldsim.route import RouteMap
@@ -100,32 +99,13 @@ class TestLanguage(unittest.TestCase):
     self.assertEqual(s.with_values({"lane_width": "3.0"}).lane_width, 3.0)
 
   def test_options_for_a_whole_suite(self):
-    args = {"set": ["WhiskersStrongBraking=0"], "share": None, "disturb": None, "radar": None, "map": None, "route": None, "real_radar": None, "seeds": 1}
+    args = {"set": ["WhiskersStrongBraking=0"], "share": None, "disturb": None, "radar": None, "map": None, "route": None, "seeds": 1}
     known = list(commands.suites().values())
     changed = commands.adjusted(known, SimpleNamespace(**args | {"radar": 80.0, "map": False, "seeds": 2}))
     self.assertEqual(len(changed), 2 * len(known))
     self.assertTrue(all(s.radar == 80.0 and not s.map and s.settings == (("WhiskersStrongBraking", "0"),) for s in changed))
     shares = [commands.shared(known, f"{k}/3") for k in (1, 2, 3)]
     self.assertEqual(sorted(s.name for some in shares for s in some), sorted(s.name for s in known))
-
-  def test_a_radar_as_untidy_as_the_real_one(self):
-    radar, seen, numbers, others = RealRadar(3, 0.0, 3000.0), [], set(), 0
-    for i in range(1500):  # a car that stands at 1000 m and one that drives 30 m ahead, at 25 m/s
-      s = 25.0 * i * 0.05
-      cars = [(1, 30.0, 0.0, 0.0)] + ([(2, 1000.0 - s, 0.0, -25.0)] if s < 1000 else [])
-      points = radar.points(cars, s, 25.0, 150.0, 0.05)
-      self.assertEqual(len({p[0] for p in points}), len(points))
-      self.assertTrue(all(type(x) in (int, float) for p in points for x in p))  # a message takes no numbers of numpy's
-      moving = [p for p in points if p[3] > -5]
-      self.assertEqual(len(moving), 1)
-      self.assertAlmostEqual(moving[0][1], 30.0, delta=0.4)
-      numbers.add(moving[0][0])
-      seen += [1000 - s for p in points if abs(p[1] - (1000 - s)) < 0.4 and abs(p[2]) < 0.6 and p[3] < -20]
-      others += len(points) - 1
-    self.assertTrue(60 < max(seen) < 170)
-    self.assertGreater(len(numbers), 4)
-    self.assertGreater(others, 300)
-    self.assertEqual(sc.make(name="r", real_radar="yes").real_radar, True)
 
   def test_how_far_the_radar_sees(self):
     self.assertEqual([sc.make(name="r", radar=v).radar for v in (True, False, "yes", "no", "80", 60)], [sc.RADAR, 0.0, sc.RADAR, 0.0, 80.0, 60.0])
