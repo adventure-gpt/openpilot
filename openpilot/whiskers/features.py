@@ -94,8 +94,8 @@ FEATURES: tuple[Feature, ...] = (
     "Takes the distance and speed of the car ahead from the front radar. Only with the extra hardware that keeps the radar and the factory emergency " +
     "braking on, see docs/whiskerspilot/AEB.md. Without it, it does nothing."), next_drive=True),
   Feature("WhiskersIgnoreRadarPoints", Place.DRIVING, tr_noop("Ignore the Radar's Object Reports"), tr_noop(
-    "For the first drives after the radar was told to report the objects it sees: they are recorded, and WhiskersPilot follows and brakes as if there " +
-    "were none. It does nothing if the radar doesn't report objects."), next_drive=True),
+    "WhiskersPilot follows and brakes by its camera alone, as if the radar reported nothing. The camera notices hard braking ahead later: keep more " +
+    "distance, and brake yourself in fast traffic. The reports are still recorded. It does nothing if the radar doesn't report objects."), next_drive=True),
   Feature("WhiskersCrawlSeen", Place.DRIVING, tr_noop("Below 9 mph, Stop Only for Cars the Camera Saw"), tr_noop(
     "Without it, WhiskersPilot also stops at walking pace for things that only the radar reports, such as signs and parked cars beside the road in a turn. " +
     "The car in front still counts when the camera loses it in the last few feet. It does nothing if the radar doesn't report objects."),
