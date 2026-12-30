@@ -12,7 +12,7 @@ CLIP, OTHER, POSTER, FILM = "a-1-1-0123456789.mp4", "a-1-2-0123456789.mp4", "a-1
 
 
 def made_up(folder: Path) -> Path:
-  """Two improvements: one with clips, one without."""
+  """Three improvements: one with clips, one in the car and one that has lost its clip."""
   (folder / "media").mkdir(parents=True)
   for name in (CLIP, OTHER, POSTER):
     (folder / "media" / name).write_bytes(FILM)
@@ -21,11 +21,16 @@ def made_up(folder: Path) -> Path:
            shape | {"kind": "SIM", "role": "After", "version": "next version", "src": CLIP}]  # fmt: skip
   gone = shape | {"kind": "SIM", "role": "Gone", "src": "gone-1-1-0123456789.mp4"}
   text = {"what": "It stopped at a corner.", "result": "0 mph before, 6 now.", "proof": "On a recorded drive."}
-  items = [text | {"id": "a", "title": "No stop for nothing", "status": "next", "groups": [{"title": "The same corner", "clips": [*clips, gone]},
-             {"title": "The screen", "clips": [{k: v for k, v in shape.items() if k != "seconds"} | {"kind": "SCREEN", "role": "New"}]}]},
-           text | {"id": "b", "title": "Nothing to see", "status": "testing", "groups": [{"title": "Lost", "clips": [gone]}]}]  # fmt: skip
-  versions = [{"status": "car", "commit": "0123456ab", "text": "Not driven yet."}]
-  (folder / "improvements.json").write_text(json.dumps({"updated": 1798000000, "versions": versions, "items": items}), encoding="utf-8")
+  screen = {k: v for k, v in shape.items() if k != "seconds"} | {"kind": "SCREEN", "role": "New"}
+  corner = [{"title": "The same corner", "clips": [*clips, gone]}, {"title": "The screen", "clips": [screen]}]
+  items = [
+    text | {"id": "a", "title": "No stop for nothing", "status": "next", "topic": "stops", "short": "6 mph, not 0.", "groups": corner},
+    text | {"id": "c", "title": "In the car", "status": "car", "topic": "screens", "short": "New.", "switch": "Starts off", "groups": []},
+    text | {"id": "b", "title": "Nothing to see", "status": "testing", "topic": "night", "short": "Numbers.", "groups": [{"title": "Lost", "clips": [gone]}]},
+  ]
+  versions = [{"status": "car", "commit": "0123456ab", "text": "Not driven yet."}, {"status": "next", "commit": "123456abc", "text": "Waits."}]
+  value = {"updated": 1798000000, "warning": "Be ready to brake.", "versions": versions, "items": items}
+  (folder / "improvements.json").write_text(json.dumps(value), encoding="utf-8")
   return folder
 
 
@@ -38,7 +43,7 @@ class TestImprovements(unittest.TestCase):
 
   def test_a_clip_that_is_gone_isnt_listed(self):
     items = improvements.listing()["items"]
-    self.assertEqual([[c["role"] for g in i["groups"] for c in g["clips"]] for i in items], [["You", "Before", "After", "New"], []])
+    self.assertEqual([[c["role"] for g in i["groups"] for c in g["clips"]] for i in items], [["You", "Before", "After", "New"], [], []])
 
   def test_without_a_folder_it_is_empty(self):
     with mock.patch.object(improvements, "FOLDER", self.folder / "nowhere"):

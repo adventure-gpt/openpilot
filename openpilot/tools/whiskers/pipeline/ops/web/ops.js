@@ -190,8 +190,11 @@ function searchList() {
 
 // *** what got better: clips from the simulator and from real drives. Nothing of a clip is loaded before it is wanted ***
 
-const HOW = {car: "In your car", next: "Next version", testing: "Being tested", open: "Not solved yet"};
-let better = null, betterSign = "", only = "";
+const HOW = {car: "In your car now", next: "Next version", testing: "Being tested", open: "Not solved yet"};
+const TOPICS = {stops: "Stops", turns: "Turns", night: "Night", screens: "Screens"};
+const SHORT = {car: "in your car", next: "next", testing: "being tested", open: "not solved"};
+let better = null, betterSign = "", only = "";  // only: a topic
+const opened = new Set();  // the improvements that are open, also after a filter
 
 async function loadBetter() {
   let got;
@@ -237,19 +240,53 @@ function clips(g) {
     el("div", {className: "side"}, ...all_));
 }
 
-const card = (i) => el("article", {className: "better", id: `better-${i.id}`}, el("p", {className: `how ${i.status}`}, HOW[i.status] || i.status, i.switch ? el("span", {}, i.switch) : ""), el("h3", {}, i.title), el("p", {}, i.what), el("p", {className: "result"}, i.result),
-  ...i.groups.map(clips), i.groups.some((g) => g.clips.length) ? "" : el("p", {className: "meta"}, "There is no picture of this."), el("p", {className: "meta"}, i.proof));
+const goTo = (id) => { const there = $(id); there.scrollIntoView({block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); there.focus({preventScroll: true}); };
+
+// Closed it is a line with a small picture, so that all of them can be seen at a glance. Its clips' pictures aren't loaded before it is opened
+function card(i) {
+  const shown = i.groups.flatMap((g) => g.clips), moving = shown.filter((c) => c.src), pick = moving[moving.length - 1] || shown[shown.length - 1];
+  const kinds = ["REAL DRIVE", "SIM", "SCREEN"].filter((k) => shown.some((c) => c.kind === k));
+  const thumb = el("img", {loading: "lazy", decoding: "async", alt: "", width: 640, height: 400});
+  if (pick?.kind === "SCREEN") thumb.className = "whole";
+  if (pick) thumb.src = `/media/${pick.poster}`;
+  const box = el("details", {className: "better", id: `better-${i.id}`, open: opened.has(i.id)}, el("summary", {}, el("span", {className: "thumb"}, pick ? thumb : "No picture"),
+    el("span", {className: "gist"}, el("h3", {}, i.title), el("span", {className: "short"}, i.short), i.switch ? el("span", {className: "off"}, i.switch) : "",
+      el("span", {className: "tags"}, ...kinds.map((k) => el("b", {className: `kind ${k === "SIM" ? "sim" : k === "REAL DRIVE" ? "real" : ""}`}, k)), el("span", {}, TOPICS[i.topic] || "")))));
+  const fill = () => {
+    if (box.children.length > 1) return;
+    box.append(el("div", {className: "inside"}, el("p", {}, i.what), el("p", {className: "result"}, i.result), ...i.groups.map(clips),
+      shown.length ? "" : el("p", {className: "meta"}, "There is no picture of this."), el("p", {className: "meta"}, i.proof)));
+  };
+  if (box.open) fill();
+  box.firstChild.addEventListener("click", fill);  // toggle comes a moment later, and one would see it grow twice
+  box.addEventListener("toggle", () => {
+    opened[box.open ? "add" : "delete"](i.id);
+    if (box.open) fill(); else for (const v of box.querySelectorAll("video")) v.pause();
+  });
+  return box;
+}
+
+function versionNow(status, items) {
+  const v = better.versions.find((x) => x.status === status);
+  if (!v) return "";
+  const brings = status === "car" ? [] : items.filter((i) => i.status === status);
+  return el("div", {className: `version ${status}`}, el("h2", {}, HOW[status], " ", el("code", {}, v.commit)), el("p", {}, v.text),
+    brings.length ? el("ul", {}, ...brings.map((i) => el("li", {}, i.title))) : "");
+}
 
 function betterList(words) {
   if (better instanceof Error) return [failure(better, () => { betterSign = ""; loadBetter(); })];
   if (!better) return [skeleton()];
   if (!better.items.length) return [empty("Nothing to show here yet.")];
-  const fits = better.items.filter((i) => has(words, i.title, i.what, i.result, i.proof, HOW[i.status])), items = fits.filter((i) => !only || i.status === only);
-  const chips = el("div", {className: "chips"}, el("div", {className: "choice", role: "group", "aria-label": "Which improvements"}, ...["", ...Object.keys(HOW)].map((key) =>
-    el("button", {"aria-pressed": String(only === key), onclick: () => { only = key; draw(true); }}, key ? HOW[key] : "All", el("span", {className: "meta"}, String(key ? fits.filter((i) => i.status === key).length : fits.length))))));
-  return [el("div", {className: "betters"}, chips, el("dl", {className: "versions"}, ...better.versions.flatMap((v) => [el("dt", {}, HOW[v.status], " ", el("code", {}, v.commit)), el("dd", {}, v.text)])),
-    el("p", {className: "meta"}, el("b", {className: "kind real"}, "REAL DRIVE"), " is your own recording. ", el("b", {className: "kind sim"}, "SIM"), ` is simulated, never the car on the road. As of ${clock(better.updated)}.`),
-    ...(items.length ? items.map(card) : [empty(words ? `No improvement fits "${words}".` : "None right now.")]))];
+  const fits = better.items.filter((i) => has(words, i.title, i.short, i.what, i.result, i.proof, HOW[i.status], TOPICS[i.topic])), items = fits.filter((i) => !only || i.topic === only);
+  const order = Object.keys(TOPICS), parts = Object.keys(HOW).map((status) => [status, items.filter((i) => i.status === status).sort((a, b) => order.indexOf(a.topic) - order.indexOf(b.topic))]).filter(([, some]) => some.length);
+  const chips = el("div", {className: "chips"}, el("div", {className: "choice", role: "group", "aria-label": "Topic"}, ...["", ...order].map((key) =>
+    el("button", {"aria-pressed": String(only === key), onclick: () => { only = key; draw(true); }}, key ? TOPICS[key] : "All", el("span", {className: "meta"}, String(key ? fits.filter((i) => i.topic === key).length : fits.length))))));
+  return [el("div", {className: "betters"}, el("div", {className: "versions"}, versionNow("car", better.items), versionNow("next", better.items)), better.warning ? el("p", {className: "beware"}, better.warning) : "",
+    chips, parts.length > 1 ? el("p", {className: "jumps"}, ...parts.map(([status, some]) => el("button", {type: "button", className: `how ${status}`, onclick: () => goTo(`part-${status}`)}, `${some.length} ${SHORT[status]}`))) : "",
+    ...parts.map(([status, some]) => el("section", {}, el("h2", {className: `how ${status}`, id: `part-${status}`, tabIndex: -1}, HOW[status], el("span", {className: "meta"}, String(some.length))), ...some.map(card))),
+    parts.length ? "" : empty(words ? `No improvement fits "${words}".` : "None right now."),
+    el("p", {className: "meta legend"}, el("b", {className: "kind real"}, "REAL DRIVE"), " is your own recording. ", el("b", {className: "kind sim"}, "SIM"), ` is simulated, never the car on the road. As of ${clock(better.updated)}.`))];
 }
 
 // Whether something else is to be shown there than the last time: what is made anew under a finger loses the touch, and a selection

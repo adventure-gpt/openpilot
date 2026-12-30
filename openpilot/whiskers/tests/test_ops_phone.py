@@ -173,6 +173,9 @@ class TestPhone(PageCase):
           self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth"))
           self.assertEqual(self.page.evaluate(SMALL), [])
           if place == "#/improvements":  # each word on its line
+            self.page.click(".better:has-text('No stop for nothing') summary")
+            self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+            self.assertEqual(self.page.evaluate(SMALL), [])
             self.assertLess(max(b["height"] for b in (x.bounding_box() for x in self.page.locator(".choice button").all())), 50)
           if place == "#/tests":
             self.assertEqual(self.page.locator(".check a").count(), 2)

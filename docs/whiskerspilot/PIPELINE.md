@@ -133,7 +133,10 @@ itself what it is, **REAL DRIVE** or **SIM**, and pictures of the screen say SCR
   another pace, so other cars on it are where they were that day; and WhiskersSim's drawn roads.
 - Nothing of a clip is loaded before its button is pressed, and the list of sessions doesn't know of the page. Changed words show at the next visit, without `start-with-windows`; a clip that is
   already made isn't made again.
-- After an install or a new result, change the status in the recipe. Nothing does that by itself: the page says as of when it is.
+- On top is what is in the car, what the next version brings, and what to beware of. Below, the improvements are grouped: in the car, next version, being tested, not solved; the buttons
+  choose a topic. Each is a line that opens. Its clips' pictures are loaded only then.
+- Each improvement in the recipe names the version that first has it. After an install only the two versions in the car and next are changed, and everything moves to its place.
+  Nothing does that by itself: the page says as of when it is.
 
 ### On a phone
 

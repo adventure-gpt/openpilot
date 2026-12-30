@@ -463,17 +463,28 @@ class TestPage(PageCase):
     self.assertEqual(asked, [])  # the overview knows nothing of them
     self.page.click("nav a[data-page=improvements]")
     self.page.wait_for_selector(".better")
-    self.assertEqual(self.page.locator(".better h3").all_text_contents(), ["No stop for nothing", "Nothing to see"])
-    self.assertEqual(self.page.locator(".tags .kind").all_text_contents(), ["REAL DRIVE", "SIM", "SIM", "SCREEN"])
-    self.assertIn("There is no picture of this.", self.page.locator(".better").nth(1).inner_text())
+    self.assertEqual(self.page.locator(".better h3").all_text_contents(), ["In the car", "No stop for nothing", "Nothing to see"])  # the car first
+    self.assertEqual(self.page.locator("h2.how").all_text_contents(), ["In your car now1", "Next version1", "Being tested1"])
+    self.assertEqual(self.page.locator(".version code").all_text_contents(), ["0123456ab", "123456abc"])
+    self.assertIn("No stop for nothing", self.page.locator(".version.next").inner_text())  # what the next one brings
+    self.page.wait_for_timeout(300)
+    self.assertLessEqual(len(set(asked)), 1)  # closed: only the small picture
+    self.page.click(".better:has-text('No stop for nothing') summary")
+    self.assertEqual(self.page.locator(".inside .tags .kind").all_text_contents(), ["REAL DRIVE", "SIM", "SIM", "SCREEN"])
     self.assertFalse([u for u in asked if u.endswith(".mp4")])
     self.assertTrue(self.page.evaluate("""(() => { document.querySelectorAll('.play')[1].click();
       const v = document.querySelector('video'); return v.muted && v.playsInline && v.controls; })()"""))
     self.page.wait_for_selector(".failed:has-text('Try it again')")  # the made-up one is no film
     self.assertEqual((self.page.locator(".play").count(), len([u for u in asked if u.endswith(".mp4")]) > 0), (3, True))
-    self.page.click(".choice button:has-text('Being tested')")
+    self.page.click(".choice button:has-text('Night')")
     self.assertEqual(self.page.locator(".better").count(), 1)
+    self.page.click(".better summary")
+    self.assertIn("There is no picture of this.", self.page.locator(".better").inner_text())
     self.page.click(".choice button:has-text('All')")
+    self.assertEqual(self.page.locator(".better[open]").count(), 2)  # they stay open
+    self.assertEqual(self.page.locator(".better[open] .inside").count(), 2)
+    self.page.click(".jumps button:has-text('being tested')")
+    self.assertEqual(self.page.evaluate("document.activeElement.id"), "part-testing")
     self.page.fill("#search input", "to see")
     self.assertEqual(self.page.locator(".better").count(), 1)
     self.shot("improvements")

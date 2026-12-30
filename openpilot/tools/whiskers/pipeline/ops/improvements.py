@@ -27,7 +27,7 @@ def listing() -> dict:
     for group in item.get("groups", []):
       group["clips"] = [c for c in group.get("clips", []) if all(find(c[k]) for k in ("src", "poster") if k in c)]
     item["groups"] = [g for g in item.get("groups", []) if g["clips"]]
-  return {"updated": value.get("updated"), "versions": value.get("versions", []), "items": items}
+  return {"updated": value.get("updated"), "warning": value.get("warning", ""), "versions": value.get("versions", []), "items": items}
 
 
 def find(name) -> Path | None:

@@ -107,7 +107,7 @@ class TestPublic(unittest.TestCase):
     self.assertEqual((self.ask("/api/improvements")[0], self.ask(f"/media/{CLIP}")[0]), (401, 401))
     self.assertEqual(self.ask(f"/media/{CLIP}", Range="bytes=0-1")[0], 401)
     self.sign_in()
-    self.assertEqual(len(json.loads(self.ask("/api/improvements")[1])["items"]), 2)
+    self.assertEqual(len(json.loads(self.ask("/api/improvements")[1])["items"]), 3)
     self.assertEqual(self.ask(f"/media/{CLIP}"), (200, FILM))
     self.assertTrue(self.answer.headers["Cache-Control"].startswith("private"))
     self.assertEqual(self.ask(f"/media/{CLIP}", Range="bytes=0-1"), (206, FILM[:2]))
