@@ -123,20 +123,29 @@ DSH's own page is linked, not read: it asks for a sign-in, and its session files
 
 ### Improvements
 
-The page Improvements shows what got better in plain words: whether it is in the car, in the next version, being tested or not solved, with short clips and pictures. Each says on the picture
-itself what it is, **REAL DRIVE** or **SIM**, and pictures of the screen say SCREEN. An improvement without a picture shows its numbers and says so.
+The page Improvements shows what got better in plain words, what comes next and what is being worked on, with short clips and pictures. Each says on the picture itself what it is,
+**REAL DRIVE** or **SIM**, and pictures of the screen say SCREEN. An improvement without a picture shows its numbers and says so.
+
+**Where each improvement is, nobody types in.** `ops/progress.py` looks every two minutes, as long as the page's program runs, and writes `whiskers-lab/improvements/state.json`:
+
+- The version in the car is the last `INSTALLED <commit>` line of the release's log, `whiskers-lab/release/MATRIX.md`. Its history of versions, with every change of each, comes from there and from git.
+- The next version is the one that the log names since then, that is built on the car's and has most of the other commits named there in it.
+- An improvement names only the commits it came with. In the car's version: in your car. In the next one: next. In neither: being tested. None: not solved. `where` makes three exceptions:
+  `cloud` goes by WhiskersCloud's version (from its handoff), `pc` is live once it is written, `later` is planned.
+- Branches with work in neither version, the tests on GitHub, the hunt's lists of faults and the switches of `release/settings/apply.sh` are read too. All of it goes through the redaction.
+- When a source can't be read, or the last look is over 20 minutes old, the page says so on top. Without a state it claims of nothing that it is in the car.
+
+Written by hand are only the words and the clips:
 
     python openpilot/tools/whiskers/pipeline/improvement_clips.py        makes the clips and the list from whiskers-lab/improvements/recipe.json
 
 - The clips show real places. They, the recipe and the list stay in `whiskers-lab/improvements` and never go into the repository. From outside they are only for who is signed in.
-- Three kinds of clips: a part of a drive with its recorded speed; the same part at the speed that a version chose in the closed loop, which shows the recorded pictures in another order and at
-  another pace, so other cars on it are where they were that day; and WhiskersSim's drawn roads.
-- Nothing of a clip is loaded before its button is pressed, and the list of sessions doesn't know of the page. Changed words show at the next visit, without `start-with-windows`; a clip that is
+- `compare` puts two or three runs into one film: they begin at the same place and run at the same time, each with its speed, how far it is to the line and how it ends, and below the speeds
+  along the road. On a recorded road it shows the drive itself and versions in the closed loop: these see the recorded pictures in another order and at another pace, so other cars are where they
+  were that day. On a drawn road it shows WhiskersSim's films. The others are `real`, `loop`, `film` and `picture`.
+- A film names the version it was made with, and the page says beside it whether that is the car's, an older or a newer one.
+- Nothing of a clip is loaded before its button is pressed, and the list of sessions doesn't know of the page. Changed words show within a minute, without `start-with-windows`; a clip that is
   already made isn't made again.
-- On top is what is in the car, what the next version brings, and what to beware of. Below, the improvements are grouped: in the car, next version, being tested, not solved; the buttons
-  choose a topic. Each is a line that opens. Its clips' pictures are loaded only then.
-- Each improvement in the recipe names the version that first has it. After an install only the two versions in the car and next are changed, and everything moves to its place.
-  Nothing does that by itself: the page says as of when it is.
 
 ### On a phone
 

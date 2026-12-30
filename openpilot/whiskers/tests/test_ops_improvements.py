@@ -2,6 +2,7 @@
 
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -17,20 +18,33 @@ def made_up(folder: Path) -> Path:
   for name in (CLIP, OTHER, POSTER):
     (folder / "media" / name).write_bytes(FILM)
   shape = {"width": 640, "height": 400, "seconds": 9.5, "caption": "It <b>rolls</b> through.", "when": "Dec 29, drive 14, 2:12 to 2:27", "poster": POSTER}
-  clips = [shape | {"kind": "REAL DRIVE", "role": "You", "src": CLIP}, shape | {"kind": "SIM", "role": "Before", "version": "in your car now", "src": OTHER},
-           shape | {"kind": "SIM", "role": "After", "version": "next version", "src": CLIP}]  # fmt: skip
+  clips = [shape | {"kind": "REAL DRIVE", "role": "You", "src": CLIP}, shape | {"kind": "SIM", "role": "Before", "version": "0123456ab", "src": OTHER},
+           shape | {"kind": "REAL DRIVE + SIM", "wide": True, "role": "After", "version": "123456abc", "src": CLIP}]  # fmt: skip
   gone = shape | {"kind": "SIM", "role": "Gone", "src": "gone-1-1-0123456789.mp4"}
   text = {"what": "It stopped at a corner.", "result": "0 mph before, 6 now.", "proof": "On a recorded drive."}
   screen = {k: v for k, v in shape.items() if k != "seconds"} | {"kind": "SCREEN", "role": "New"}
+  sign = {"commits": ["123456abc"], "beware": "It may stop there.", "topic": "stops", "short": "6 mph, not 0."}
   corner = [{"title": "The same corner", "clips": [*clips, gone]}, {"title": "The screen", "clips": [screen]}]
   items = [
-    text | {"id": "a", "title": "No stop for nothing", "status": "next", "topic": "stops", "short": "6 mph, not 0.", "groups": corner},
-    text | {"id": "c", "title": "In the car", "status": "car", "topic": "screens", "short": "New.", "switch": "Starts off", "groups": []},
-    text | {"id": "b", "title": "Nothing to see", "status": "testing", "topic": "night", "short": "Numbers.", "groups": [{"title": "Lost", "clips": [gone]}]},
+    text | sign | {"id": "a", "title": "No stop for nothing", "groups": corner},
+    text | {"id": "c", "title": "In the car", "commits": ["0123456ab"], "topic": "screens", "short": "New.",
+            "switch": "WhiskersNew", "groups": []},
+    text | {"id": "b", "title": "Nothing to see", "commits": ["abcdef012"], "topic": "night", "short": "Numbers.",
+            "groups": [{"title": "Lost", "clips": [gone]}]},
   ]
-  versions = [{"status": "car", "commit": "0123456ab", "text": "Not driven yet."}, {"status": "next", "commit": "123456abc", "text": "Waits."}]
-  value = {"updated": 1798000000, "warning": "Be ready to brake.", "versions": versions, "items": items}
-  (folder / "improvements.json").write_text(json.dumps(value), encoding="utf-8")
+  asked = [{"n": 3, "said": "It stopped for nothing.", "answer": "", "items": ["a"]},
+           {"n": 0, "said": "Roads like this are fine.", "answer": "Kept as it is.", "items": []}]
+  (folder / "improvements.json").write_text(json.dumps({"items": items, "asked": asked}), encoding="utf-8")
+  now, some = time.time(), [{"commit": "123456abc", "at": 1798000000, "text": "Rolls through the corner"}]  # noqa: TID251 - the page says how old it is
+  car, after = {"commit": "0123456ab", "at": now - 7200}, {"commit": "123456abc", "tests": None, "changes": some}
+  state = {
+    "at": now, "car": car | {"tests": {"state": "passed", "link": "https://x"}}, "next": after, "cloud": None,
+    "status": {"a": "next", "c": "car", "b": "testing"},
+    "switched": {"WhiskersNew": "on"}, "filmed": {"0123456ab": "car", "123456abc": "newer"}, "versions": [car | {"changes": some}],
+    "branches": [{"name": "whiskerspilot-idea", "commit": "abcdef012", "at": int(now - 60), "tests": None, "changes": some}],
+    "found": [{"what": "It nods at the end", "state": "open, longfix", "status": "open"}], "problems": [],
+  }  # fmt: skip
+  (folder / improvements.STATE).write_text(json.dumps(state), encoding="utf-8")
   return folder
 
 
@@ -44,6 +58,14 @@ class TestImprovements(unittest.TestCase):
   def test_a_clip_that_is_gone_isnt_listed(self):
     items = improvements.listing()["items"]
     self.assertEqual([[c["role"] for g in i["groups"] for c in g["clips"]] for i in items], [["You", "Before", "After", "New"], [], []])
+
+  def test_where_each_one_is_comes_from_the_state(self):
+    got = improvements.listing()
+    self.assertEqual([(i["status"], i["switched"]) for i in got["items"]], [("next", ""), ("car", "on"), ("testing", "")])
+    self.assertEqual([c["beside"] for c in got["items"][0]["groups"][0]["clips"]], ["", "car", "newer"])
+    (self.folder / improvements.STATE).unlink()  # nothing is known: then nothing is said to be in the car
+    got = improvements.listing()
+    self.assertEqual(([i["status"] for i in got["items"]], got["car"], got["versions"]), (["testing"] * 3, None, []))
 
   def test_without_a_folder_it_is_empty(self):
     with mock.patch.object(improvements, "FOLDER", self.folder / "nowhere"):

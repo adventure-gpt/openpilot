@@ -463,14 +463,19 @@ class TestPage(PageCase):
     self.assertEqual(asked, [])  # the overview knows nothing of them
     self.page.click("nav a[data-page=improvements]")
     self.page.wait_for_selector(".better")
-    self.assertEqual(self.page.locator(".better h3").all_text_contents(), ["In the car", "No stop for nothing", "Nothing to see"])  # the car first
-    self.assertEqual(self.page.locator("h2.how").all_text_contents(), ["In your car now1", "Next version1", "Being tested1"])
+    self.assertEqual(self.page.locator(".better h4").all_text_contents(), ["In the car", "No stop for nothing", "Nothing to see"])  # the car first
+    parts = self.page.locator("h3.how").all_text_contents()
+    self.assertEqual(parts, ["In your car now1", "Next version1", "Being built and tested1", "Every change, by version"])
     self.assertEqual(self.page.locator(".version code").all_text_contents(), ["0123456ab", "123456abc"])
     self.assertIn("No stop for nothing", self.page.locator(".version.next").inner_text())  # what the next one brings
+    self.assertIn("It may stop there.", self.page.locator(".beware").inner_text())  # not in the car yet
+    self.assertIn("Switched on for your drives", self.page.locator(".better").first.inner_text())
+    self.page.click("#part-now > summary")
+    self.assertEqual(self.page.locator(".busy").all_text_contents()[0][:4], "busy")  # who is at work
     self.page.wait_for_timeout(300)
     self.assertLessEqual(len(set(asked)), 1)  # closed: only the small picture
     self.page.click(".better:has-text('No stop for nothing') summary")
-    self.assertEqual(self.page.locator(".inside .tags .kind").all_text_contents(), ["REAL DRIVE", "SIM", "SIM", "SCREEN"])
+    self.assertEqual(self.page.locator(".inside .tags .kind").all_text_contents(), ["REAL DRIVE", "SIM", "REAL DRIVE", "SIM", "SCREEN"])
     self.assertFalse([u for u in asked if u.endswith(".mp4")])
     self.assertTrue(self.page.evaluate("""(() => { document.querySelectorAll('.play')[1].click();
       const v = document.querySelector('video'); return v.muted && v.playsInline && v.controls; })()"""))
@@ -487,7 +492,23 @@ class TestPage(PageCase):
     self.assertEqual(self.page.evaluate("document.activeElement.id"), "part-testing")
     self.page.fill("#search input", "to see")
     self.assertEqual(self.page.locator(".better").count(), 1)
+    self.page.fill("#search input", "")
+    for title, inside in (("asked", "Kept as it is."), ("found", "It nods at the end"),
+                          ("version-0123456ab", "Rolls through the corner"), ("branch-whiskerspilot-idea", "not in your car")):  # fmt: skip
+      self.page.click(f"#{title} > summary")
+      self.assertIn(inside, self.page.locator(f"#{title}").inner_text())
     self.shot("improvements")
+    self.page.click(".better[open]:has-text('No stop for nothing') summary")
+    self.page.click(".ask button")  # from the wish to what became of it
+    self.assertEqual(self.page.evaluate("[document.activeElement.id, document.activeElement.open]"), ["better-a", True])
+
+  def test_old_improvements_say_so(self):
+    state = self.tmp / "improvements" / improvements.STATE
+    state.write_text(json.dumps(json.loads(state.read_text(encoding="utf-8")) | {"at": NOW - 7200}), encoding="utf-8")
+    self.open()
+    self.page.click("nav a[data-page=improvements]")
+    self.page.wait_for_selector(".better")
+    self.assertIn("may be out of date", self.page.locator(".beware").first.inner_text())
 
   def test_an_improvement_that_plays_isnt_made_anew(self):
     self.open()

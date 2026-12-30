@@ -24,7 +24,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from openpilot.tools.whiskers.pipeline import gate, hosts
-from openpilot.tools.whiskers.pipeline.ops import improvements
+from openpilot.tools.whiskers.pipeline.ops import improvements, progress
 from openpilot.tools.whiskers.pipeline.ops.sources import REPO, Sources, excerpt, read_json
 
 PORT = 8377
@@ -187,8 +187,17 @@ class Ops:
     self.results = Kept(results, 10)
     self.gaming = Kept(gate.gaming, 30)
     self.plans = Kept(self.sources.plans, 10)
+    self.runs = Kept(progress.tests, 240)
+    self.progress = Kept(self.versions, 120)  # for the Improvements page. It reads the file, nobody waits for this
     self.program = program_version()
     self.changed = Kept(lambda: program_version() != self.program, 10)
+
+  def versions(self) -> dict:
+    try:
+      runs = self.runs()
+    except Exception:  # GitHub can't be asked: everything else is known without it
+      runs = {}
+    return progress.look(runs, self.sources.redact)
 
   @property
   def kept(self) -> list[Kept]:
@@ -342,6 +351,7 @@ def handler(ops: Ops) -> type[BaseHTTPRequestHandler]:
           body = body.replace(b"VERSION", web_version().encode())
         return self.reply(HTTPStatus.OK, body, KINDS[file.suffix] + ("; charset=utf-8" if file.parent == WEB else ""))
       if url.path == "/health":  # for keeper.py: that it answers at all, and that nothing in it is stuck
+        ops.progress.begin()  # keeper.py asks all day, so that what is on the Improvements page is never old
         return self.reply(HTTPStatus.OK, json.dumps({"busy": round(max(k.busy() for k in ops.kept), 1)}).encode(), "application/json")
       if url.path.startswith("/media/"):
         if (got := improvements.media(url.path.removeprefix("/media/"), self.headers.get("Range"))) is None:
