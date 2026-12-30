@@ -274,6 +274,7 @@ class TestController(OpenpilotTestCase):
     for on in (True, False):
       Params().put_bool("WhiskersLimoStop", on, block=True)
       extras = LongExtras(sonata(), Params())
+      self.assertEqual(extras.limo, on)
       extras.accel(self.sm(), car.CarState(vEgo=0.28), -0.45, True, True)
       self.assertEqual(extras.stop_state(LongCtrlState.stopping), LongCtrlState.pid if on else LongCtrlState.stopping)
       extras.accel(self.sm(), car.CarState(vEgo=0.05), -0.45, True, True)

@@ -138,7 +138,8 @@ class Controls:
     # WhiskersPilot: Smoother Stops. The car is told to stop and hold once it stands, or its brakes grab
     pitch = float(self.calibrated_pose.orientation.pitch) if self.calibrated_pose is not None else 0.0
     actuators.accel = float(self.long_extras.accel(self.sm, CS, actuators.accel, CC.longActive, self.LoC.long_control_state == LongCtrlState.stopping, pitch))
-    actuators.longControlState = self.long_extras.stop_state(self.LoC.long_control_state)
+    if self.long_extras.limo:  # without it, upstream's from above, which is one step older
+      actuators.longControlState = self.long_extras.stop_state(self.LoC.long_control_state)
 
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage

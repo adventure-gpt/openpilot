@@ -23,6 +23,10 @@ class LongExtras:
   def services(self) -> list[str]:
     return ["radarState"] if self.smooth is not None or self.dash else []
 
+  @property
+  def limo(self) -> bool:
+    return self.smooth is not None and self.smooth.limo
+
   def stop_state(self, state):
     """What the car is told. Not yet to stop and hold while it still rolls, or its own brakes grab, and steadily once it stands"""
     if self.smooth is None or not self.smooth.halting or state not in (LongCtrlState.pid, LongCtrlState.stopping):
