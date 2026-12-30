@@ -257,7 +257,7 @@ function card(i) {
   if (pick?.kind === "SCREEN") thumb.className = "whole";
   if (pick) thumb.src = `/media/${pick.poster}`;
   const box = el("details", {className: "better", id: `better-${i.id}`, tabIndex: -1, open: opened.has(i.id)}, el("summary", {}, pick ? el("span", {className: "thumb"}, thumb) : "",
-    el("span", {className: "gist"}, el("h4", {}, i.title), el("span", {className: "short"}, i.short), i.switched ? el("span", {className: "off"}, `Switched ${i.switched} for your drives`) : "",
+    el("span", {className: "gist"}, el("h4", {}, i.title), el("span", {className: "short"}, i.short), i.switched ? el("span", {className: "off"}, `${["next", "testing"].includes(i.status) ? "Will be switched" : "Switched"} ${i.switched} for your drives`) : "",
       kinds.length ? el("span", {className: "tags"}, ...kinds.map(badge)) : "")));
   const fill = () => {
     if (box.children.length > 1) return;
