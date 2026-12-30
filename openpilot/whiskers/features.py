@@ -362,6 +362,9 @@ FEATURES: tuple[Feature, ...] = (
     "How long the 3X stays on after you park. It always shuts down before the car's battery gets low. A copy of your drives that is running keeps it " +
     "on, but a short time leaves less room to start one."), default=30, untried=False,
     choices=((1, tr_noop("1 h")), (3, tr_noop("3 h")), (8, tr_noop("8 h")), (30, tr_noop("30 h")))),
+  Feature("WhiskersWifiCheck", Place.SETUP, tr_noop("Skip Wi-Fi Without Internet"), tr_noop(
+    "Checks once a minute whether the Wi-Fi reaches the internet, by asking Google or Cloudflare for an empty page. If it needs a sign-in first or has " +
+    "no internet, navigation and the cloud use cellular until it works, and the screen says when a sign-in is needed."), default=True),
   Feature("WhiskersHealthPage", Place.SETUP, tr_noop("Health Page"), tr_noop(
     "One page on your phone that says whether all is well: storage, temperature, version, errors, GPS and the last copy."), default=True),
 )

@@ -779,7 +779,7 @@ NETWORK = {
   "openpilot/system/loggerd/uploader.py": "comma's storage: never starts",
   "openpilot/system/logmessaged.py": "no connection: a socket on the device",
   "openpilot/system/ubloxd/pigeond.py": "GPS assistance: u-blox, with a token of your own",
-  "openpilot/system/networkd.py": "no server: Wi-Fi, DHCP and the hotspot on the local link, and a socket on the device for the screen",
+  "openpilot/system/networkd.py": "does the Wi-Fi have internet: an empty page of Google's or Cloudflare's. Else only the local link and the device",
   "openpilot/system/ui/lib/wifi_manager.py": "no connection: talks to networkd over a socket on the device",
   "openpilot/system/ui/mici_setup.py": "the setup screen, before openpilot is installed",
   "openpilot/system/ui/tici_setup.py": "the setup screen, before openpilot is installed",
