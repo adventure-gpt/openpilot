@@ -13,9 +13,9 @@ import numpy as np
 import requests
 
 import openpilot.cereal.messaging as messaging
-from openpilot.common.params import Params
+from openpilot.common.params import ParamKeyFlag, Params
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.selfdrive.navigation import destinations, geocode, tile_sources
+from openpilot.selfdrive.navigation import destinations, geocode, navd, tile_sources, unfinished_trip
 from openpilot.selfdrive.navigation.helpers import FIX_AGE, MAX_ADVANCE_SECONDS
 from openpilot.selfdrive.navigation.mapsd import MAX_ROUTE_DISTANCE, MapsD
 from openpilot.selfdrive.navigation.navd import RouteEngine, set_banner
@@ -305,6 +305,97 @@ class TestDestinations(OpenpilotTestCase):
       places = geocode.search("target", (32.75, -117.17), Params())
     assert [(p.name, p.details) for p in places] == [('Target', '1 Main St, Town, CA'), ('9 Oak St', 'Town, CA'), ('Town', 'CA')]
     assert (places[0].latitude, places[0].longitude) == (32.7, -117.1) and get.call_args.kwargs['params']['proximity'] == "-117.17,32.75"
+
+
+class TestUnfinishedTrip(OpenpilotTestCase):
+  """Real parameters and the real navd, with the manager's own clearing when the car is switched off."""
+  HERE, STORE, FAR = (-71.50, 43.10), (43.103, -71.50), (43.90, -71.50)
+
+  def setUp(self):
+    super().setUp()
+    self.params = Params()
+    for key in ("NavDestination", unfinished_trip.PARAM, unfinished_trip.SETTING):
+      self.params.remove(key)
+    self.now = 1_800_000_000.0
+    self.enterContext(patch.object(navd, "UnfinishedTrip", lambda params: unfinished_trip.UnfinishedTrip(params, clock=lambda: self.now)))
+    self.start()
+
+  def start(self):
+    sm = MagicMock()
+    sm.frame = 1
+    self.engine = RouteEngine(sm, MagicMock(), params=self.params)
+    self.engine.last_position = self.HERE
+
+  def drive(self, seconds=3):
+    for _ in range(seconds):
+      self.engine.remember_trip()
+      self.now += 1
+    time.sleep(0.1)  # the note is written in the background
+
+  def switch_off(self, minutes=5.0, lives_on=3):
+    self.params.clear_all(ParamKeyFlag.CLEAR_ON_OFFROAD_TRANSITION)
+    self.drive(lives_on)
+    self.now += minutes * 60
+    self.start()
+    self.drive(1)
+    return destinations.label(self.params.get("NavDestination"))
+
+  def go(self, place, name):
+    destinations.set_destination(self.params, destinations.make_place(*place, name))
+    self.drive()
+
+  def test_a_gas_station(self):
+    self.go(self.FAR, "Far")
+    for _ in range(3):
+      assert self.switch_off() == "Far"
+      self.drive()
+
+  def test_a_chosen_way_does_not_lead_back(self):
+    self.go(self.FAR, "Far")
+    self.params.put("NavDestination", self.params.get("NavDestination") | {"via": [[-71.5, 43.0, 0.0]]}, block=True)
+    self.drive()
+    assert self.switch_off() == "Far" and "via" not in self.params.get("NavDestination")
+
+  def test_a_long_stop_or_a_wrong_clock(self):
+    for minutes in (91, -600):
+      self.go(self.FAR, "Far")
+      assert self.switch_off(minutes) == "" and self.params.get(unfinished_trip.PARAM) is None, minutes
+
+  def test_arrived(self):
+    self.go(self.STORE, "Store")
+    assert self.switch_off() == "", "330 m away: on its parking lot"
+    self.engine.route, self.engine.step_idx = [{}, {}], 1
+    self.go(self.FAR, "Far")
+    assert self.switch_off() == "", "on the last step of the route"
+
+  def test_the_driver_ended_it(self):
+    self.go(self.FAR, "Far")
+    destinations.clear_destination(self.params)
+    assert self.switch_off() == ""
+    self.go(self.FAR, "Far")
+    self.params.remove("NavDestination")  # by somebody who doesn't know of the note
+    self.drive(unfinished_trip.ENDED_AFTER)
+    assert self.switch_off() == ""
+
+  def test_a_new_destination_wins(self):
+    self.go(self.FAR, "Far")
+    self.params.clear_all(ParamKeyFlag.CLEAR_ON_OFFROAD_TRANSITION)
+    destinations.set_destination(self.params, destinations.make_place(*self.STORE, "Store"))  # on the start screen, before navd runs
+    self.start()
+    self.drive(1)
+    assert destinations.label(self.params.get("NavDestination")) == "Store"
+
+  def test_a_damaged_note(self):
+    for note in ({}, {"place": {}, "time": self.now}, {"place": {"latitude": "x", "longitude": 1.0}, "time": self.now}, {"place": None, "time": None}):
+      self.params.put(unfinished_trip.PARAM, note, block=True)
+      self.start()
+      self.drive(1)
+      assert self.params.get("NavDestination") is None and self.params.get(unfinished_trip.PARAM) is None, note
+
+  def test_switched_off_in_settings(self):
+    self.go(self.FAR, "Far")
+    self.params.put_bool(unfinished_trip.SETTING, False, block=True)
+    assert self.switch_off() == "" and self.params.get(unfinished_trip.PARAM) is None
 
 
 class TestPhonePage(OpenpilotTestCase):

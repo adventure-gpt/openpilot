@@ -293,6 +293,9 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersCancelButtonRoute", Place.NAVIGATION, tr_noop("Hold Cancel to End the Route"), tr_noop(
     "Hold the cruise control's cancel button on the steering wheel for 5 seconds to end navigation. A short press only cancels cruise, as always. " +
     "Holding it cancels cruise too."), default=True),
+  Feature("WhiskersContinueTrip", Place.NAVIGATION, tr_noop("Continue Your Trip After a Stop"), tr_noop(
+    "When you switch the car off on the way, as at a gas station, the route is back when you switch it on again within 90 minutes. Not when you had " +
+    "nearly arrived or had ended the route yourself."), default=True),
   Feature("WhiskersUsualRoutes", Place.NAVIGATION, tr_noop("Prefer Roads You Really Take"), tr_noop(
     "Uses your own recorded way to a place you often drive to, instead of the router's. The routes stay on your devices.")),
   Feature("WhiskersRoadMemory", Place.NAVIGATION, tr_noop("Learn the Roads You Drive"), tr_noop(

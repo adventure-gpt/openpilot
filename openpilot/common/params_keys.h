@@ -245,6 +245,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersPhoneShare", {PERSISTENT, BOOL, "1"}},
     {"WhiskersTailnetPage", {PERSISTENT, BOOL, "0"}},
     {"WhiskersRoadConditions", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersContinueTrip", {PERSISTENT, BOOL, "1"}},
     {"WhiskersUsualRoutes", {PERSISTENT, BOOL, "0"}},
     {"WhiskersCancelButtonRoute", {PERSISTENT, BOOL, "1"}},
     {"WhiskersRoadMemory", {PERSISTENT, BOOL, "0"}},
@@ -294,6 +295,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"NavGeocoder", {PERSISTENT, STRING, "auto"}},  // auto | mapbox | photon | nominatim
     {"NavLastPosition", {PERSISTENT | DONT_LOG, JSON}},
     {"NavRecents", {PERSISTENT | DONT_LOG, JSON}},
+    {"NavUnfinishedTrip", {PERSISTENT | DONT_LOG, JSON}},  // see navigation/unfinished_trip.py
     {"NavRoutingProvider", {PERSISTENT, STRING, "auto"}},  // auto | mapbox | valhalla | offline
     {"NavStatus", {CLEAR_ON_MANAGER_START, JSON}},
     {"NavTilesPath", {PERSISTENT, STRING}},
