@@ -32,6 +32,9 @@ REROUTE_COUNTER_MIN = 3
 TURN_BEHIND = 40.0  # m from the end of the step, within which a car that drives along the next one has made the turn. After a U-turn it goes back there
 WRONG_WAY = 120.0  # degrees between the car's heading and the route's
 HEADING_SPEED = 4.0  # m/s, below it a GPS heading says little
+# A car that stands gets any heading from the GPS. Six first routes of recorded drives were asked for with one that was 75 to 173 degrees wrong, and one of
+# them began the wrong way
+STANDS = 2.0  # m/s
 ROUTE_RESEND_PERIOD = 10  # updates (seconds); a restarted mapsd gets the route within this
 RECOMPUTE_HOLD = 10  # updates (seconds) between route requests
 # WhiskersPilot: seconds for a route from the internet when the 3X can find one by itself. On a connection that is there but dead, Mapbox takes 8 to 16 s to
@@ -109,7 +112,7 @@ class RouteEngine:
     self.params = params if params is not None else Params()
 
     self.last_position = None  # (longitude, latitude)
-    self.last_bearing = None
+    self.last_bearing = None  # WhiskersPilot: while it last drove. None until then, and the router may begin either way
     self.last_speed = 0.0  # WhiskersPilot
     self.traveled = 0.0  # WhiskersPilot: meters driven since the last fix
 
@@ -141,8 +144,9 @@ class RouteEngine:
     self.traveled = traveled_since_fix(self.sm, source) if source is not None else 0.0
     if source is not None:
       gps = self.sm[source]
-      self.last_position, self.last_bearing = (gps.longitude, gps.latitude), gps.bearingDeg
-      self.last_speed = gps.speed
+      self.last_position, self.last_speed = (gps.longitude, gps.latitude), gps.speed
+      if gps.speed > STANDS:
+        self.last_bearing = gps.bearingDeg
       if self.sm.frame % POSITION_SAVE_PERIOD == 0:
         self.params.put("NavLastPosition", {'latitude': gps.latitude, 'longitude': gps.longitude})
       self.record_drive(gps)
