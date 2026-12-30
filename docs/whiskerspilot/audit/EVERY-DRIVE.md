@@ -69,7 +69,7 @@ python -m openpilot.tools.whiskers.audit.leadloop cases.npz out.json 6:38 10:18
 
 ## What it can't see
 
-- Darkness: whether the headlights are on (the car's message always says "off"), smear and haze in the picture, unlit cars. See `2026-12-29-NIGHT.md`.
+- Darkness: whether the headlights are on (0x541 bits 31, 38 and 39 say it), smear and haze in the picture, unlit cars. See `2026-12-29-NIGHT.md`.
 - Whether something *felt* wrong. It ranks by how hard, how close and how often. A drive with no findings can still feel bad.
 - Stop signs that neither the map nor the driving model saw, and red lights. For those: pictures, or Dream Drive.
 - Cars beside or behind, people, and everything else that no log line mentions.
