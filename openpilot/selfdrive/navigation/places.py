@@ -23,6 +23,7 @@ COORDINATE = 1e-6
 MAX_RESULTS = 12
 SAME_PLACE = 0.15  # km: two entries of one name closer than this are one place
 TOWN = "Town"
+OFFICES = {"Lawyer", "Company", "Insurance", "Estate agent", "Accountant", "Financial advisor"}  # rarely what a name that also fits others means
 NO_ROAD = {"Peak", "Lake", "Spring", "Cave entrance"}  # few go there by car, and what goes by the same name mostly has a parking lot
 
 # in `word`, a plain word is one of the name, "@lincoln" one of the town, "@nh" the state, "=gas" the kind
@@ -39,8 +40,20 @@ KINDS = {
   "charging": "charging|charger|chargers|ev charger|ev charging|ev|charging station|charging stations|car charger",
   "coffee": "coffee|coffee shop|coffee shops|cafe|cafes|espresso",
   "food": "food|eat|restaurant|restaurants|lunch|dinner|places to eat|somewhere to eat|diner|diners",
-  "fastfood": "fast food|burger|burgers|drive thru|drive through",  # codespell:ignore thru
-  "pizza": "pizza|pizzeria",
+  "fastfood": "fast food|drive thru|drive through",  # codespell:ignore thru
+  "burger": "burger|burgers|hamburger|hamburgers|burger place",
+  "pizza": "pizza|pizzeria|pizza place",
+  "chinese": "chinese|chinese food|chinese restaurant",
+  "mexican": "mexican|mexican food|mexican restaurant|tacos",
+  "italian": "italian|italian food|italian restaurant",
+  "japanese": "japanese|sushi|japanese food|japanese restaurant|sushi restaurant|ramen",
+  "thai": "thai|thai food|thai restaurant",
+  "indian": "indian|indian food|indian restaurant",
+  "bbq": "bbq|barbecue|barbeque|bbq restaurant",
+  "seafood": "seafood|seafood restaurant|lobster",
+  "steak": "steak|steakhouse|steak house",
+  "breakfast": "breakfast|brunch|pancakes",  # codespell:ignore brunch
+  "sandwich": "sandwich|sandwiches|subs|deli",
   "bakery": "bakery|donut|donuts|doughnuts|bagel|bagels",  # codespell:ignore doughnuts
   "icecream": "ice cream|icecream",
   "bar": "bar|bars|pub|pubs|brewery|breweries|beer",
@@ -49,7 +62,8 @@ KINDS = {
   "liquor": "liquor|liquor store|wine|beer store",
   "pharmacy": "pharmacy|pharmacies|drugstore|drug store|chemist",
   "hospital": "hospital|hospitals|emergency room|er|emergency",
-  "doctor": "doctor|doctors|clinic|urgent care|walk in clinic",
+  "doctor": "doctor|doctors|clinic|walk in clinic",
+  "dentist": "dentist|dentists",
   "vet": "vet|vets|veterinarian|animal hospital",
   "hotel": "hotel|hotels|motel|motels|inn|lodging|place to stay|hostel|bed and breakfast",
   "camping": "campground|campgrounds|camping|campsite|rv park",
@@ -58,7 +72,18 @@ KINDS = {
   "toilet": "restroom|restrooms|bathroom|bathrooms|toilet|toilets|public restroom",
   "rest": "rest area|rest areas|rest stop|rest stops|service area|service plaza",
   "parking": "parking|parking lot|parking garage|park and ride",
-  "park": "park|parks|state park|playground",
+  "park": "park|parks|state park",
+  "playground": "playground|playgrounds",
+  "dogpark": "dog park|dog parks",
+  "golf": "golf|golf course|golf courses",
+  "bowling": "bowling|bowling alley",
+  "zoo": "zoo|zoos",
+  "aquarium": "aquarium|aquariums",
+  "waterfall": "waterfall|waterfalls",
+  "view": "viewpoint|scenic view|scenic overlook|overlook|lookout",
+  "church": "church|churches",
+  "visitor": "visitor center|visitors center|tourist information|welcome center",
+  "launch": "boat launch|boat ramp",
   "beach": "beach|beaches",
   "trail": "trailhead|trailheads|hiking|trail|trails",
   "ski": "ski|skiing|ski area|ski resort|ski mountain|snowboarding",
@@ -76,7 +101,7 @@ KINDS = {
   "repair": "mechanic|auto repair|car repair|garage|tires|tire shop",
   "carwash": "car wash|carwash",
   "laundry": "laundromat|laundry",
-  "hairdresser": "haircut|barber|barbershop|hair salon",
+  "hairdresser": "haircut|hair cut|haircuts|barber|barbershop|hair salon",
   "mall": "mall|shopping mall|shopping center|outlets",
   "clothes": "clothes|clothing|clothing store",
 }
@@ -101,6 +126,7 @@ class Found:
   missing: str = ""   # the word that is not there
   begins: bool = False  # the name begins with what was typed: "Walmart Supercenter"
   remote: bool = False
+  office: bool = False
 
 
 @dataclass(frozen=True)
@@ -169,6 +195,10 @@ def kilometers(first: tuple[float, float], second: tuple[float, float]) -> float
   return 111.2 * math.hypot(first[0] - second[0], (first[1] - second[1]) * east)
 
 
+def singular(words) -> set[str]:
+  return {w.removesuffix("s") if len(w) > 3 else w for w in words}
+
+
 def same_name(first: str, second: str) -> bool:
   one, two = set(address.words(first)) - address.FILLER, set(address.words(second)) - address.FILLER
   return bool(one and two) and (one <= two or two <= one)
@@ -197,7 +227,9 @@ class Places:
 
   def spellings(self, word: str, marks: tuple[str, ...]) -> list[str]:
     """The word as the file has it, in names ("") or towns ("@"), or the closest spellings there are."""
-    if known := [mark + word for mark in marks if self.uses(mark + word)]:
+    # "mcdonald", "wendy", "lowe"
+    also = [word + "s"] if "" in marks and len(word) > 3 and word.isalpha() and not word.endswith("s") and self.uses(word + "s") else []
+    if known := [mark + word for mark in marks if self.uses(mark + word)] + also:
       return known
     if len(word) < 4 or not word.isalpha():
       return []
@@ -206,7 +238,7 @@ class Places:
       start = mark + word[0]
       vocabulary = [row[0] for row in self.db.execute("SELECT word FROM term WHERE word >= ? AND word < ?", (start, mark + chr(ord(word[0]) + 1)))
                     if abs(len(row[0]) - len(mark) - len(word)) <= 3]
-      close += difflib.get_close_matches(mark + word, vocabulary, n=2, cutoff=0.8)
+      close += difflib.get_close_matches(mark + word, vocabulary, n=1, cutoff=0.8)
     # the start of a longer word: "walgr"
     return close or [row[0] for row in self.db.execute("SELECT word FROM term WHERE word >= ? AND word < ? ORDER BY uses DESC LIMIT 3", (word, word + "~"))]
 
@@ -260,22 +292,22 @@ class Places:
           if ids := self.named(tuple(w for w in wanted.words if w != word), wanted.state):
             missing = word
             break
-    asked = set(wanted.words)
+    asked = singular(wanted.words)
     found = []
     for ident, lat, lon, name, label, street, town, state in self.rows(ids):
       latitude, longitude = lat * COORDINATE, lon * COORDINATE
       ordered = [w for w in address.words(name) if w not in address.FILLER]
-      own = set(ordered)
+      own = singular(ordered)
       where = ", ".join(x for x in (street or label, " ".join(x for x in (town if label != TOWN else "", state.upper()) if x)) if x)
       found.append(Found(name, where, latitude, longitude, kilometers(near, (latitude, longitude)) if near else None,
                          bool(wanted.kind) or ident in of_kind or (not missing and bool(own) and own <= asked), label == TOWN, missing,
-                         tuple(ordered[:len(wanted.words)]) == wanted.words, label in NO_ROAD))
+                         tuple(ordered[:len(wanted.words)]) == wanted.words, label in NO_ROAD, label in OFFICES))
     return found
 
 
 def order(place: Found) -> float:
   """Closest first, but what was typed beats what only has it in its name, and a town by that name beats its businesses."""
-  factor = 1.0 if place.exact else 1.2 if place.begins else 3.0
+  factor = 1.0 if place.exact else 1.2 if place.begins and not place.office else 3.0
   return ((place.away or 0.0) + 2.0) * factor * (0.05 if place.town and place.exact else 3.0 if place.remote else 1.0)
 
 
@@ -289,7 +321,10 @@ def search(query: str, near: tuple[float, float] | None = None, folder: Path | N
     try:
       places = Places(path)
       try:
-        found += places.search(wanted, near)
+        here = places.search(wanted, near)
+        if wanted.kind and not here and not wanted.words:  # nothing of that kind in the file: maybe a name
+          here = places.search(Wanted("", tuple(address.words(clean(query)))), near)
+        found += here
       finally:
         places.close()
     except Exception:

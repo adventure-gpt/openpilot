@@ -97,7 +97,7 @@ python openpilot/tools/whiskers/map_places.py vermont-latest.osm.pbf new-hampshi
 python openpilot/tools/whiskers/maps.py install home.places.sqlite --host <3X address>
 ```
 
-- By name ("mcdonalds", "dunkin donuts", "mcdonlds"), by kind ("gas", "coffee near me", "restroom"), and either with a town ("gas in Lincoln", "mcdonalds lincoln nh").
+- By name ("mcdonalds", "dunkin donuts", "mcdonlds"), by kind ("gas", "coffee near me", "restroom", "mexican food"), and either with a town ("gas in Lincoln", "mcdonalds lincoln nh").
 - Closest first. A name that is just what was typed comes before one that only has it in it, and a town before the businesses named after it.
 - It is asked every time, also with a connection: its places and the online ones are one list. If it knows the answer, an online search that takes longer than 3.5 s
   isn't waited for; if nobody knows it, the search ends after 16 s.
