@@ -222,7 +222,7 @@ class Stories:
   def story(self, drive: str) -> dict:
     """Times in seconds of the drive, as in media.Media.stream's minutes."""
     clock = self.media.clock(drive)
-    speed, places, engaged, open_since, last = [], [], [], None, None
+    speed, places, engaged, known, open_since, last = [], [], [], [], None, None
     for m, (begin, length) in sorted(clock.items()):
       found, small = self.minute(drive, m), self.media.playable(drive, m, "small")
       if found is None or small is None:
@@ -240,6 +240,10 @@ class Stories:
       changes = [[max(start, when(t)), on] for t, on in found["engaged"]]
       if changes:
         changes[0][0] = start if changes[0][0] - start < 1.5 else changes[0][0]  # the first word of a minute only says how things are
+        if known and start - known[-1][1] < 0.5:
+          known[-1][1] = last
+        else:
+          known.append([round(start, 1), last])
       for t, on in changes:
         if on and open_since is None:
           open_since = round(t, 1)
@@ -248,4 +252,31 @@ class Stories:
           open_since = None
     if open_since is not None and last is not None:
       engaged.append([open_since, last])
-    return {"speed": speed, "places": places, "engaged": [e for e in engaged if e[1] > e[0]]}
+    return {"speed": speed, "places": places, "engaged": [e for e in engaged if e[1] > e[0]], "known": known}
+
+  def engaged(self, drive: str, minutes: list) -> dict:
+    """Where openpilot was driving in a video that shows these minutes of a drive (cut.Cut.minutes), in the video's own time: nothing is said about what
+    isn't in it. unsure: where no log says so."""
+    told = self.story(drive)
+    engaged, known = as_shown(told["engaged"], minutes), as_shown(told["known"], minutes)
+    unsure, at, end = [], 0.0, sum(m[3] for m in minutes)
+    for a, b in [*known, [end, end]]:
+      if a - at > 1:
+        unsure.append([round(at, 2), round(a, 2)])
+      at = max(at, b)
+    return {"engaged": engaged, "unsure": unsure}
+
+
+def as_shown(stretches: list, minutes: list) -> list:
+  """Stretches of a drive in the time of a video of parts of it. What goes on over a minute's end, or over something that was cut out, is one stretch."""
+  found: list = []
+  for _, first, at, length, *_ in minutes:
+    for a, b in stretches:
+      begin, end = at + max(a, first) - first, at + min(b, first + length) - first
+      if end - begin < 0.05:
+        continue
+      if found and begin - found[-1][1] < 0.11:  # the drive's own times are only given in tenths
+        found[-1][1] = round(end, 2)
+      else:
+        found.append([round(begin, 2), round(end, 2)])
+  return found

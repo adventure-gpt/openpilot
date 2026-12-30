@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import itertools
 import json
 import math
 import os
@@ -45,6 +46,7 @@ FFMPEG = made.complete() or fake_drives.FFMPEG  # links and formats take more th
 TALK = "0000000b--dddddddddd"  # three cameras that look different, and sound
 SMALL_ONLY = "0000000c--dddddddddd"  # the same, as the 3X sends it first: only the small video of the road
 LONG = "0000000d--dddddddddd"  # ten minutes of that
+DROVE = ((12, 48.5), (55, 72))  # where WhiskersPilot was on in it, by its logs. The long one has its first minute ten times
 ONLY_THERE, COMING, SECRET = "00000000--eeeeeeeeee", "00000002--aaaaaaaaaa", "s" * 43  # in the archive on the PC
 KINDS = ("bookmark", "hardBraking", "strongTakeover", "jolt", "takeControl", "factoryWarning", "factoryBraking", "factoryAebLost", "openpilotWarning")
 #         days ago, hour, minutes besides the last 20 seconds, look, miles, share by WhiskersPilot, marks, kept
@@ -96,6 +98,9 @@ AS_APPLE = """if (location.protocol.startsWith('http') && !window.refused_) {
 }"""
 DRAWN = """(() => { const c = document.querySelector('canvas.film'), d = c.getContext('2d').getImageData(0, c.height >> 1, c.width, 1).data;
   return d.some((x, i) => i % 4 === 0 && x > 40); })()"""  # whether there are pictures on the editor's line
+INSIDE = """(() => { const r = document.querySelector('.cinema .stage').getBoundingClientRect();
+  return [...document.querySelectorAll('.cinema video')].map((v) => v.getBoundingClientRect())
+    .every((v) => v.height > 40 && v.top >= r.top - 1 && v.bottom <= r.bottom + 1 && v.left >= r.left - 1 && v.right <= r.right + 1); })()"""
 PLACE = "Number(document.querySelector('.timeline').getAttribute('aria-valuenow'))"
 COVERED = """(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), tab = box('#tabs a'), wrong = [];
   if (box('.brand').top < TOP) wrong.push('the brand is under the clock');
@@ -225,6 +230,8 @@ def make_film(folder: Path, videos: Path) -> Path:
   with ThreadPoolExecutor(3) as pool:
     list(pool.map(lambda job: one(*job), jobs))
   (new / "files" / "record.json").write_text(json.dumps({**record(TALK), "seconds": 90}))
+  for minute, seconds in ((0, 60), (1, 30)):
+    (new / "files" / str(minute) / "qlog.bz2").write_bytes(made.qlog([(a + 5, b + 5) for a, b in DROVE], 60 * minute + 5, seconds))
   new.rename(folder)
   return folder
 
@@ -996,6 +1003,7 @@ class ArchiveAway(Archive):
 class Sharing(Archive):
   """Links and video formats: the editor on a phone and on a computer, what is behind a link of the cloud and of the archive, and the ways a link ends."""
   LINE = "document.querySelector('.trim') && [...document.querySelectorAll('.trim input')].map((i) => i.value).join(' ')"
+  part: list = []  # of the drive, that the last link shows
   READY_BOARD = "Boolean(document.querySelector('.board video')?.readyState > 2 && document.querySelector('.summary .large'))"
 
   def walk(self, page: Page, web: PublicServer, data: store.Store, pc: archive_service.ArchiveServer, folder: Path) -> None:
@@ -1249,6 +1257,7 @@ class Sharing(Archive):
     page.wait_for("in 2 parts")
     length = 30 - (goes_on - gap)
     page.run("document.getElementById('link-title').value = 'Without the middle'")
+    several = page.run(part)
     page.run(press("Create link"))
     self.until(page, "document.querySelector('dialog.ready') !== null", "there is no link to several parts")
     address = page.run("document.querySelector('dialog.ready input').value")
@@ -1265,6 +1274,8 @@ class Sharing(Archive):
                          "return (t.length === 3 || !about.videos[0].tracks?.length) && t.every((x) => Math.abs(x - t[0]) < 0.4); })()"),
                 "a link whose video isn't made yet doesn't show its cameras, or not on the same time")
     page.screen(self.out / "link_cameras.png")
+    page.run("document.querySelector('.cinema .controls .tool[aria-label=Pause]')?.click()")
+    self.drove(page, "link_several", several, tuple((60 * m + a, 60 * m + b) for m in range(10) for a, b in ((12, 48.5), (55, 60))))
     page.run("[...document.querySelectorAll('.watch .choice')].find((b) => b.innerText.startsWith('Small file')).click()")
     self.until(page, f"Math.abs({said} - {320 - goes_on}) < 1.1", "the other format of the link doesn't have its own cuts")
     self.look(page, "link_parts", "can be watched until", tabs=False)
@@ -1278,6 +1289,12 @@ class Sharing(Archive):
     self.until(page, three, "a link whose video the server hasn't begun with doesn't show its cameras")
     self.until(page, "asked_ > 1", "the page of a link doesn't ask whether its video is made")
     self.expect(page.run(three), "a link whose video the server hasn't begun with gives up its cameras, as if the video were made")
+    self.no_notch(page)
+    page.size(*WINDOWS[0][:2])
+    time.sleep(0.6)
+    page.screen(self.out / "link_unmade_1440.png")
+    self.expect(page.run(INSIDE), "on a computer a link whose video isn't made yet cuts off its cameras")
+    self.screen(page, *IPHONE, NOTCH)
     page.show_as_is(f"{SITE}/#/links")
     page.wait_for("Without the middle")
     page.run("document.querySelector('.link .danger').click()")
@@ -1399,6 +1416,53 @@ class Sharing(Archive):
       self.until(page, "document.pictureInPictureElement === null", f"{name}: the small window doesn't go away again", 10)
     page.call("Emulation.setTouchEmulationEnabled", enabled=True)
 
+  def drove(self, page: Page, name: str, parts: list, on: tuple = DROVE) -> None:
+    """Where WhiskersPilot was on, on the line of a video of these parts of a drive: at the right places to a fraction of a second, told in words as well,
+    at the position, under the mouse and to a screen reader."""
+    right: list = []
+    length = 0.0
+    for first, last in parts:
+      for a, b in on:
+        begin, end = max(a, first) - first + length, min(b, last) - first + length
+        if end > begin and right and begin - right[-1][1] < 0.15:
+          right[-1][1] = end
+        elif end > begin:
+          right.append([begin, end])
+      length += last - first
+    bars = ("(() => { const r = document.querySelector('.cinema .timeline').getBoundingClientRect(); " +
+            "return [...document.querySelectorAll('.cinema .bars:not(.past) .engaged')].map((b) => b.getBoundingClientRect()).map((b) => " +
+            f"[{length} * (b.left - r.left) / r.width, {length} * (b.right - r.left) / r.width]); }})()")
+    self.until(page, f"{bars}.length === {len(right)}", f"{name}: the line doesn't show {len(right)} stretches with WhiskersPilot on", 15)
+    found = page.run(bars)
+    close = length / page.run("document.querySelector('.cinema .timeline').clientWidth") * 1.5 + 0.2  # a pixel and a half
+    self.expect(len(found) == len(right) and all(abs(x - y) < close for one, other in zip(found, right, strict=False) for x, y in zip(one, other, strict=True)),
+                f"{name}: the line shows WhiskersPilot on at {found}, and it was {right}")
+    said = page.run("document.querySelector('.cinema .legend').innerText")
+    minutes, seconds = said.partition("on, ")[2].partition(" of ")[0].split(":")
+    self.expect(abs(60 * int(minutes) + int(seconds) - sum(b - a for a, b in right)) < 1.3, f"{name}: under the line it says {said!r}, and it was {right}")
+    page.run("document.querySelector('.cinema .timeline').scrollIntoView({block: 'center', behavior: 'instant'})")
+    edges = [0, *(t for stretch in right for t in stretch), length]
+    for i, (a, b) in enumerate(itertools.pairwise(edges)):
+      if b - a < 1.2:
+        continue
+      word = "WhiskersPilot on" if i % 2 else "WhiskersPilot off"
+      x, y = page.run("(() => { const r = document.querySelector('.cinema .timeline').getBoundingClientRect(); " +
+                      f"return [r.left + r.width * {(a + b) / 2 / length}, r.top + r.height / 2]; }})()")
+      page.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+      tip = page.run("(() => { const b = document.querySelector('.cinema .bubble'), r = b.getBoundingClientRect(); " +
+                     "return [b.checkVisibility() && b.innerText, r.left >= 0 && r.right <= innerWidth]; })()")
+      self.expect(tip[0] and tip[0].endswith(word) and tip[1], f"{name}: the mouse at {(a + b) / 2:.1f} s says {tip}, not {word!r}")
+      for kind in ("mousePressed", "mouseReleased"):
+        page.call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", clickCount=1)
+      self.until(page, f"document.querySelector('.cinema .by-now').innerText.trim() === '{word}' && " +
+                       f"document.querySelector('.cinema .timeline').getAttribute('aria-valuetext').endsWith(', {word}')",
+                 f"{name}: at {(a + b) / 2:.1f} s it doesn't say {word!r}", 10)
+    self.expect(page.run("document.getElementById(document.querySelector('.cinema .timeline').getAttribute('aria-describedby'))?.innerText") == said,
+                f"{name}: a screen reader isn't told what the line shows")
+    page.screen(self.out / f"{name}_drove.png")
+    page.call("Input.dispatchMouseEvent", type="mouseMoved", x=2, y=2)
+    self.expect(page.run("document.querySelector('.cinema .bubble').hidden"), f"{name}: what the mouse showed stays when it has left")
+
   def header(self, page: Page) -> None:
     """The name and all five pages next to each other: a tablet held upright, and phones held sideways with their notch at the side."""
     for width, height, side in ((760, 1000, 0), (768, 1024, 0), (812, 375, 50), (852, 393, 59), (874, 402, 62), (959, 700, 0), (960, 700, 0), (1024, 768, 0)):
@@ -1472,6 +1536,7 @@ class Sharing(Archive):
     page.run("[...document.querySelectorAll('.tool')].find((b) => b.innerText.trim() === 'Mute part').click()")
     self.until(page, "document.querySelectorAll('.parts > *').length === 1", "no part gets muted")
     page.run("window.scrollTo(0, 0)")
+    self.part = [[sum(60 ** i * float(x) for i, x in enumerate(reversed(t.split(":")))) for t in page.run(self.LINE).split()]]
     self.look(page, f"editor_{source}", "Create link")
     if source == "cloud":
       self.sizes(page, "editor", "Create link")
@@ -1484,6 +1549,11 @@ class Sharing(Archive):
     if source == "cloud":
       page.run("document.querySelector('.cinema .controls .tool[aria-label=Pause]')?.click()")
       self.moments(page, "the result")
+      self.drove(page, "result", self.part)
+      page.run("document.getElementById('link-engaged').click()")
+      self.expect(page.run("document.querySelectorAll('.cinema .bars > *').length === 0 && document.querySelector('.cinema .legend').hidden"),
+                  "the result shows where WhiskersPilot was on although the link won't")
+      page.run("document.getElementById('link-engaged').click()")
     page.run("document.getElementById('link-title').value = 'Dusk on the highway'")
     page.run(press("Create link"))
     self.until(page, "document.querySelector('dialog.ready') !== null", "there is no link")
@@ -1517,6 +1587,7 @@ class Sharing(Archive):
     self.look(page, name, "can be watched until", tabs=False)
     page.run("document.querySelector('.cinema .controls .tool[aria-label=Pause]')?.click()")
     self.moments(page, name)
+    self.drove(page, name, self.part)
     if name == "link_cloud":
       self.sizes(page, name, "can be watched until")
       flat = {"latency": 0, "downloadThroughput": -1, "uploadThroughput": -1}
@@ -1534,6 +1605,7 @@ class Sharing(Archive):
     page.size(*WINDOWS[0][:2])
     Desktop.look(self, page, f"{name}_{WINDOWS[0][0]}", "Dusk on the highway")  # type: ignore[arg-type]
     self.expect(page.run("document.querySelector('.player').getBoundingClientRect().bottom <= innerHeight"), "the controls of a link are below the window")
+    self.drove(page, f"{name}_{WINDOWS[0][0]}", self.part)
     self.screen(page, *IPHONE, NOTCH)
     page.call("Network.setCookies", cookies=[{k: c[k] for k in ("name", "value", "domain", "path", "secure", "httpOnly") if k in c} for c in cookies])
 
@@ -1548,6 +1620,20 @@ class Sharing(Archive):
       self.shot(page, "formats", "/#/formats", "Both roads", width)
       self.shot(page, "format_edit", "/#/formats/new", "Save format", width)
     self.screen(page, *IPHONE, NOTCH)
+    page.show_as_is(f"{SITE}/#/links")
+    page.wait_for("Opened 1 time")
+    ours = "[...document.querySelectorAll('.link')].find((l) => l.innerText.includes('Cloud') && !l.innerText.includes('Just now'))"
+    page.run(f"[...{ours}.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Change').click()")
+    self.until(page, "document.getElementById('change-engaged')?.checked === true", "a link doesn't say that it shows where WhiskersPilot was on")
+    page.run("document.getElementById('change-engaged').click()")
+    self.look(page, "link_change", "They see where WhiskersPilot was on", tabs=False)
+    page.run(press("Save", "dialog"))
+    self.until(page, "document.querySelector('dialog[open]') === null", "a link can't be changed")
+    page.show_as_is(cloud)
+    page.wait_for("Dusk")
+    self.until(page, "document.querySelector('.cinema .time')?.innerText.length > 5", "a changed link doesn't open")
+    self.expect(page.run("document.querySelectorAll('.cinema .bars > *').length === 0 && document.querySelector('.cinema .legend').hidden && " +
+                         "!('engaged' in about.videos[0])"), "a link still tells where WhiskersPilot was on after that was turned off")
     page.show_as_is(f"{SITE}/#/links")
     page.wait_for("Opened 1 time")
     page.run("[...document.querySelectorAll('.link')].find((l) => l.innerText.includes('Cloud') && !l.innerText.includes('Just now'))" +

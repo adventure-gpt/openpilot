@@ -1127,7 +1127,7 @@ class Server(ThreadingHTTPServer):
     if inside is None:
       self.videos, self.media, self.desktop, self.formats = Videos(store), media.Media(store.root), Desktop(store.root), Formats(store.root)
       self.stories = Stories(self.media)
-      self.cutter = cut.Cutter(self.media, kitchen or cut.Kitchen(self.media))
+      self.cutter = cut.Cutter(self.media, kitchen or cut.Kitchen(self.media), stories=self.stories)
       self.shares = Shares(store, self.cutter, self.desktop)
     else:  # the same caches, and one ffmpeg for both doors
       for name in ("videos", "media", "stories", "desktop", "formats", "cutter", "shares"):

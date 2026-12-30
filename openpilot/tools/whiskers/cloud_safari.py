@@ -49,8 +49,17 @@ window.seen = [...document.querySelectorAll('.stage video')].map((v) => { const 
   const each = (now, m) => { log.frames.push([now, m.mediaTime]); v.requestVideoFrameCallback(each); }; v.requestVideoFrameCallback(each); return log; });"""
 
 
+DROVE = ((20, 57), (62, 100))  # where WhiskersPilot was on, in seconds of the drive. The links show 54 to 66
+DROVEN = """(() => { const r = document.querySelector('.cinema .timeline').getBoundingClientRect(), right = [[0, 3], [8, 12]];
+  const found = [...document.querySelectorAll('.cinema .bars:not(.past) .engaged')].map((b) => b.getBoundingClientRect())
+    .map((b) => [12 * (b.left - r.left) / r.width, 12 * (b.right - r.left) / r.width]);
+  return found.length === 2 && found.every((f, i) => f.every((t, k) => Math.abs(t - right[i][k]) < 0.25))
+    && /^WhiskersPilot on, 0:0[67] of 0:1[12]$/.test(document.querySelector('.cinema .legend').innerText.trim()); })()"""
+
+
 def make(folder: Path) -> None:
   import cut  # ty: ignore[import-not-found]
+  from openpilot.whiskers.tests import cloud_media
   drive = folder / "drives" / DRIVE
   jobs = []
 
@@ -77,6 +86,8 @@ def make(folder: Path) -> None:
            "-f", "hevc", drive / "files" / str(m) / "ecamera.hevc")
   if any(job.wait() for job in jobs):
     raise SystemExit("ffmpeg failed")
+  for m in range(MINUTES):
+    (drive / "files" / str(m) / "qlog.bz2").write_bytes(cloud_media.qlog([(1000 + a, 1000 + b) for a, b in DROVE], 1000 + 60 * m, 60))
   meta = {"added": 1_800_000_000, "time": 1_800_000_000, "keep": False, "durations": {str(m): 60 for m in range(MINUTES)},
           "files": {p.relative_to(drive / "files").as_posix(): {"size": p.stat().st_size, "sha256": "0" * 64} for p in (drive / "files").rglob("*")
                     if p.is_file()}}
@@ -311,6 +322,7 @@ def links(browser: Browser, site: str, folder: Path, out: Path, iphone: bool) ->
          f"link, {name}: there is no picture before Play")
     need(browser.until("document.querySelector('a[download]') !== null", 10), f"link, {name}: the finished video can't be saved")
     need(browser.value(fits), f"link, {name}: the page is wider than the screen")
+    need(browser.value(DROVEN), f"link, {name}: the line doesn't show where WhiskersPilot was on")
     browser.picture(out / f"link_{name}_before.png")
     if iphone:
       browser.run(QUIETLY)
@@ -328,7 +340,9 @@ def links(browser: Browser, site: str, folder: Path, out: Path, iphone: bool) ->
     tracks = browser.value("document.querySelector('.stage video').audioTracks?.length ?? -1")
     print(f"sound tracks: {tracks}", flush=True)
     need(tracks < 0 or tracks == (1 if name == "sound" else 0), f"link, {name}: {tracks} sound tracks")
+    need(browser.until("document.querySelector('.by-now').innerText.trim() === 'WhiskersPilot off'", 40), f"link, {name}: doesn't say when it went off")
     need(browser.until("document.querySelector('.stage video').currentTime > 7", 40), f"link, {name}: stops where the minute ends: {browser.value(state)}")
+    need(browser.until("document.querySelector('.by-now').innerText.trim() === 'WhiskersPilot on'", 40), f"link, {name}: doesn't say when it was on again")
     browser.picture(out / f"link_{name}.png")
     need(browser.until("(() => { const v = document.querySelector('.stage video'); return v.ended || v.currentTime > 11.7; })()", 40),
          f"link, {name}: doesn't get to its end: {browser.value(state)}")

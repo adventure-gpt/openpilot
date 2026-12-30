@@ -241,6 +241,24 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
 .have { background: var(--edge); border-radius: 3px; }
 .bars { inset: 0; pointer-events: none; }
 .engaged { top: 32px; height: 3px; border-radius: 2px; background: var(--cyan); }
+.cinema.told .whole { background: var(--pressed); }
+/* on the line of a video that is shared: thicker than the line, not only of another color, and brighter up to where the video is */
+.cinema .engaged, .cinema .unsure { position: absolute; top: 21px; height: 12px; min-width: 2px; border-radius: 3px; }
+.cinema .bars .engaged { opacity: 0.55; }
+.cinema .past .engaged { opacity: 1; }
+.cinema .past { clip-path: inset(0 calc(100% - var(--at, 0%)) 0 0); }
+.cinema .unsure { background: repeating-linear-gradient(-45deg, var(--edge) 0 2px, transparent 2px 5px); }
+.legend { display: flex; flex-wrap: wrap; gap: 0 18px; padding: 0 18px 8px; color: var(--soft); font-size: 14px; font-variant-numeric: tabular-nums; }
+.legend > span, .by-now { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.by-now { margin-left: 10px; color: var(--muted); font-size: 14px; }
+.by-now.on { color: var(--cyan); font-weight: 600; }
+.cinema .sample-of { position: static; flex: none; display: inline-block; width: 18px; height: 12px; min-width: 0; border-radius: 3px; opacity: 1; }
+@media (forced-colors: active) {  /* the browser takes every background away that isn't one of its own colors */
+  .timeline > *, .engaged, .sample-of { forced-color-adjust: none; }
+  .whole, .have { background: GrayText; }
+  .now { background: CanvasText; }
+  .engaged { background: Highlight; }
+}
 .preview { display: block; width: 160px; height: 100px; margin: 2px -4px 4px; border-radius: 5px; background: #000 0 0 / 1920px 100px no-repeat; }
 .mark { top: 10px; width: 4px; height: 12px; margin-left: -2px; border-radius: 2px; background: var(--cyan); }
 .mark.amber { background: var(--amber); } .mark.red { background: #ff5468; }
@@ -325,6 +343,7 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
 html.filled { overflow: hidden; }
 .player.filled { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; border-radius: 0; padding: var(--top) env(safe-area-inset-right, 0px) var(--bottom) env(safe-area-inset-left, 0px); background: #000; }
 .player.filled .stage { flex: 1; aspect-ratio: auto; min-height: 0; max-height: none; }
+html.filled .player.filled { margin: 0; border-radius: 0; }  /* some pages let it go over the edge on a phone */
 @media (max-height: 480px) { .player.filled .viewing { display: none; } }
 textarea { width: 100%; padding: 10px 14px; border: 1px solid var(--edge); border-radius: 11px; background: var(--well); color: var(--text); font: inherit; resize: vertical; }
 .note { margin-top: 14px; color: var(--soft); white-space: pre-wrap; }
@@ -337,7 +356,7 @@ textarea { width: 100%; padding: 10px 14px; border: 1px solid var(--edge); borde
 .events small { display: block; }
 .button.main { background: var(--cyan); color: var(--on-cyan); }
 .player:fullscreen { display: flex; flex-direction: column; border-radius: 0; padding-bottom: var(--bottom); }
-.player:fullscreen .stage { flex: 1; aspect-ratio: auto; min-height: 0; }
+.player:fullscreen .stage { flex: 1; aspect-ratio: auto; min-height: 0; max-height: none; }
 .columns .actions { margin-top: 14px; }
 .keep .icon { width: 20px; height: 20px; }
 .keep[aria-pressed=true] { background: #0c3a4a; color: #a5f1fc; }
@@ -521,13 +540,15 @@ input[type=checkbox]:checked { border-color: var(--cyan); background: var(--cyan
 @media (max-width: 759px) { .bench.editor .try .stage { max-height: min(34dvh, 460px); } }  /* so that the line is in view too */
 .try .stage { width: 100%; max-height: min(38dvh, 460px); }
 .try .player { border-radius: 0; }
-.stage[data-layout=board] { border-radius: 0; container-type: size; }
+.stage[data-layout=board] { border-radius: 0; }
+.stage:has(> .board) { container-type: size; }  /* also on a link's page, while its video isn't made yet */
 .board { position: relative; place-self: center; height: 100%; max-width: 100%; background: #000; }
 @supports (height: 1cqh) { .board { height: min(100cqh, 100cqw / var(--ratio, 1.6)); } }  /* all of it, whatever shape is left for it: also on a full screen */
 .board .tile-view { position: absolute; }
 .board[data-fit=fill] video { object-fit: cover; }
 .stage[data-layout=cut] .screen, .stage[data-layout=cut] video { min-height: 0; }
-.cinema .stage { width: 100%; max-height: calc(100dvh - 290px); }
+.cinema .stage { width: 100%; max-height: calc(100dvh - 290px - var(--more, 0px)); }
+.cinema.told { --more: 32px; }  /* the line that says what the colors mean */
 .try .cinema .stage { max-height: min(38dvh, 460px); }
 .sample .timeline, .sample .controls { display: none; }
 /* the real sample lies over the arrangement and is seen once it moves, so that there is a picture all the time */
@@ -647,7 +668,7 @@ dialog.ready { width: min(560px, calc(100vw - 32px)); }
   .crumbs .segments { order: 3; margin-left: auto; }
   .under { display: flex; align-items: end; justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; }
   .under .trim { flex: 1 1 380px; }
-  .try .stage, .try .cinema .stage { max-height: calc(100dvh - 545px); min-height: 280px; border-radius: 16px 16px 0 0; }
+  .try .stage, .try .cinema .stage { max-height: calc(100dvh - 545px - var(--more, 0px)); min-height: 280px; border-radius: 16px 16px 0 0; }
   .try .stage[data-layout=board], .sample .stage { border-radius: 16px; }
   .bench:not(.editor) .try .stage { max-height: calc(100dvh - 330px); }
   .try .player { border-radius: 16px; }
@@ -667,6 +688,7 @@ dialog.ready { width: min(560px, calc(100vw - 32px)); }
   .crumbs h1, .watch h1 { font-size: 19px; line-height: 1.3; }
   .watch > * + * { margin-top: 4px; }
   .cinema .stage { max-height: max(180px, calc(100dvh - 96px)); }
+  .cinema .legend { display: none; }  /* beside the time it says so as well */
   html:has(.bench) { scroll-padding: 8px 0 calc(var(--tabs) + var(--bottom) + 80px); }
   .bench .try { position: static; }
   .try .stage, .try .cinema .stage, .bench:not(.editor) .try .stage { max-height: max(180px, calc(100dvh - 150px)); min-height: 0; }

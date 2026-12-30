@@ -65,15 +65,17 @@ async function linksPage(alive) {
       effect.hidden = !f;
       if (f) effect.textContent = "Its video is made again, with " + listed_(f.cameras) + " as far as the drive has them. Whoever has the link sees the new one." + (f.cameras.includes("cabin") ? " The cabin camera shows who is in the car." : "");
     });
+    const shows = el("input", {type: "checkbox", id: "change-engaged"});
     const download = el("input", {type: "checkbox", id: "change-download"}), secret = el("select", {id: "change-secret"}, (s.password ? [["", "Keep the password"], ["new", "Another password"], ["none", "No password"]] : [["", "No password"], ["new", "Set a password"]])
       .map(([key, text]) => el("option", {value: key}, text)));
     const password = el("input", {type: "text", id: "change-password", maxlength: 128, autocomplete: "off", autocapitalize: "none", placeholder: "At least 6 characters", "aria-label": "New password", hidden: ""});
     download.checked = s.download;
+    shows.checked = s.engaged !== false;
     secret.addEventListener("change", () => { password.hidden = secret.value !== "new"; });
     const problem = el("p", {class: "problem", role: "alert"});
     const box = el("dialog", {"aria-labelledby": "change", onclick: (event) => { if (event.target === box) box.close(); }, onclose: () => box.remove()}, el("form", {class: "inside form", onsubmit: async (event) => {
       event.preventDefault();
-      const fields = {title: title.value, download: download.checked};
+      const fields = {title: title.value, download: download.checked, engaged: shows.checked};
       if (until.value !== "") fields.expires = Number(until.value);
       if (secret.value) fields.password = secret.value === "new" ? password.value : "";
       if (secret.value === "new" && !password.value) { problem.textContent = "Type the new password."; return; }
@@ -86,7 +88,8 @@ async function linksPage(alive) {
         load();
       } catch (error) { problem.textContent = error instanceof Offline ? "No connection, so it isn't saved." : error.message; }
     }}, el("h2", {id: "change"}, "Change this link"), el("label", {for: "change-title"}, "Title"), title, el("label", {for: "change-until"}, "Works until"), until,
-    el("label", {for: "change-secret"}, "Password"), secret, password, formats.length ? [el("label", {for: "change-format"}, "Format"), format, effect] : null, el("label", {class: "check", for: "change-download"}, download, el("span", {}, "They can save the video")), problem,
+    el("label", {for: "change-secret"}, "Password"), secret, password, formats.length ? [el("label", {for: "change-format"}, "Format"), format, effect] : null, el("label", {class: "check", for: "change-download"}, download, el("span", {}, "They can save the video")),
+    el("label", {class: "check", for: "change-engaged"}, shows, el("span", {}, "They see where WhiskersPilot was on")), problem,
     el("div", {class: "actions"}, el("button", {type: "button", onclick: () => box.close()}, "Cancel"), el("button", {class: "main", type: "submit"}, "Save"))));
     document.body.append(box);
     box.showModal();

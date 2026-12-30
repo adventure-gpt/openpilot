@@ -565,16 +565,20 @@ class Ensemble {
 // quiet: without sound, whatever the video has
 // An arrangement of several cameras takes the server longer to make than somebody takes to watch it. Until it is made, each camera is played by itself, out of
 // what the server has anyway, and they are put where they belong here: so another format is there at once.
+let legends = 0;
 function cinema(base, {title, poster, waits, keys, quiet} = {}) {
   const tool = (name, label, act) => el("button", {class: "tool", type: "button", "aria-label": label, title: label, onclick: act}, icon(name));
   const why = el("span", {class: "why", role: "status"}), big = el("button", {class: "big", type: "button", "aria-label": "Play", onclick: () => toggle()}, icon("play"));
   const trouble = el("div", {class: "trouble", hidden: ""}, el("p", {}), el("button", {type: "button", onclick: () => { trouble.hidden = true; feed.tries = 0; load(feed.position); }}, "Try again"));
   // it tries again by itself as well, and then goes on as it was
   let feed = null, total = 0, wants = false, dragging = false, told = -1, retold = 0, muted = Boolean(quiet), target = 0, following = null, sought = 0;
+  let ways = null, on_ = null;  // where WhiskersPilot was driving, in seconds of this video, and whether it is at this moment
   let sides = [], place_ = "", keeping = null, made = false;  // the cameras beside the first one, below which address all of it is, and whether the video itself is made by now
 
   const time = el("span", {class: "time"}), now = el("div", {class: "now"}), seen = el("div", {class: "have seen"});
-  const slider = el("div", {class: "timeline", role: "slider", tabindex: "0", "aria-label": "Position", "aria-valuemin": 0}, el("div", {class: "whole"}), seen, now);
+  const by = el("span", {class: "by-now", hidden: ""}), legend = el("p", {class: "legend", id: "legend" + ++legends, hidden: ""}), bubble = el("span", {class: "bubble", hidden: ""});
+  const bars = el("div", {class: "bars"}), past = el("div", {class: "bars past"});  // the same ones, brighter up to where the video is
+  const slider = el("div", {class: "timeline", role: "slider", tabindex: "0", "aria-label": "Position", "aria-valuemin": 0}, el("div", {class: "whole"}), seen, bars, past, now, bubble);
   const play = tool("play", "Play", () => toggle()), sound = tool("sound", "Sound off", () => { muted = !muted; hear(); });
   const full = tool("full", "Full screen", () => {
     if (document.fullscreenElement) document.exitFullscreen();
@@ -584,7 +588,7 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
   });
   const over = floats ? tool("float", "Small window over other apps", () => { if (feed) float(feed.video, go); }) : null;
   const screen = el("div", {class: "screen"}), stage = el("div", {class: "stage", "data-layout": "cut"}, screen, el("i", {class: "spinner"}), why, big, trouble);
-  const box = el("div", {class: "player cinema"}, stage, slider, el("div", {class: "controls"}, play, el("span", {class: "said"}, time), sound, over, full));
+  const box = el("div", {class: "player cinema"}, stage, slider, legend, el("div", {class: "controls"}, play, el("span", {class: "said"}, time, by), sound, over, full));
 
   function heard(from, what, more) {
     if (sides.length && (what === "failed" || what === "gone") && [feed, ...sides].includes(from)) return whole();
@@ -600,6 +604,7 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
       sound.disabled = !stream.sound;
       sound.title = stream.sound ? "Sound" : "This video has no sound";
       slider.setAttribute("aria-valuemax", Math.round(total));
+      paint();
       trouble.hidden = true;
       place(at());
       hear();
@@ -629,14 +634,54 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
     sound.setAttribute("aria-label", off ? "Sound on" : "Sound off");
   }
 
+  // *** where WhiskersPilot was driving ***
+
+  const among = (stretches, t) => stretches.some(([a, b]) => t >= a && t < b);
+  // true, false, or null where nobody can say
+  const driven = (t) => !ways || among(ways.unsure, t) ? null : among(ways.engaged, t);
+  const word = (on) => on === null ? "" : on ? "WhiskersPilot on" : "WhiskersPilot off";
+  const sample = (kind) => el("i", {class: "sample-of " + kind, "aria-hidden": "true"});
+
+  function paint() {
+    const known = ways && total > 0, stretch = (kind) => ([a, b]) => {
+      const bar = el("i", {class: kind});
+      bar.style.left = 100 * a / total + "%";
+      bar.style.width = 100 * (Math.min(b, total) - a) / total + "%";
+      return bar;
+    };
+    fill(bars, known ? [...ways.unsure.map(stretch("unsure")), ...ways.engaged.map(stretch("engaged"))] : null);
+    fill(past, known ? ways.engaged.map(stretch("engaged")) : null);
+    const sum = (stretches) => stretches.reduce((all, [a, b]) => all + b - a, 0);
+    const missing = known ? sum(ways.unsure) : 0;
+    legend.hidden = by.hidden = !known || missing > total - 1;  // no log at all: then nothing is said
+    if (known) fill(legend, ways.engaged.length ? el("span", {}, sample("engaged"), "WhiskersPilot on, " + clock(sum(ways.engaged)) + " of " + clock(total)) : el("span", {}, "WhiskersPilot wasn't on in this video"),
+      missing ? el("span", {}, sample("unsure"), "Not recorded, " + clock(missing)) : null);
+    box.classList.toggle("told", !legend.hidden);
+    if (legend.hidden) slider.removeAttribute("aria-describedby"); else slider.setAttribute("aria-describedby", legend.id);
+    told = -1;
+  }
+
+  function peek(event) {  // what is there, before anybody goes there
+    const t = under(event), said_ = word(driven(t));
+    bubble.textContent = clock(t) + (said_ ? "  " + said_ : "");
+    bubble.hidden = !total;
+    const half = bubble.offsetWidth / 2, x = event.clientX - slider.getBoundingClientRect().left;
+    bubble.style.left = Math.max(half - 12, Math.min(slider.clientWidth - half + 12, x)) + "px";
+  }
+
   // times here are those of the video itself, from its beginning
   function place(t) {
+    const on = driven(t);
     now.style.left = seen.style.width = (total ? Math.min(100, 100 * t / total) : 0) + "%";
-    if (Math.floor(t + 0.01) !== told) {
+    slider.style.setProperty("--at", now.style.left);
+    if (Math.floor(t + 0.01) !== told || on !== on_) {
       told = Math.floor(t + 0.01);
+      on_ = on;
       time.textContent = clock(t) + " / " + clock(total);
+      by.textContent = word(on);
+      by.classList.toggle("on", Boolean(on));
       slider.setAttribute("aria-valuenow", told);
-      slider.setAttribute("aria-valuetext", clock(t));
+      slider.setAttribute("aria-valuetext", clock(t) + (on === null ? "" : ", " + word(on)));
     }
     box.dispatchEvent(new CustomEvent("moved", {detail: feed ? feed.outside(t) : 0}));
   }
@@ -751,8 +796,10 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
       if (wants) { feed.playing = false; feed.video.pause(); }  // it goes on when the finger lets go
     }
     place(target = under(event));
+    peek(event);
     following ??= setTimeout(follow, 90);
   }, (event) => {
+    if (event.pointerType !== "mouse") bubble.hidden = true;
     if (!dragging) return;
     clearTimeout(following);
     following = null;
@@ -760,6 +807,8 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
     seek(under(event));
     if (wants) go();
   });
+  slider.addEventListener("pointermove", (event) => { if (!dragging && event.pointerType === "mouse") peek(event); });
+  slider.addEventListener("pointerleave", () => { if (!dragging) bubble.hidden = true; });
   const key = (event) => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || !feed || document.querySelector("dialog[open]")) return false;
     const step = {ArrowLeft: -5, ArrowRight: 5, j: -10, l: 10, Home: -total, End: total, ",": -0.05, ".": 0.05}[event.key] ||
@@ -775,7 +824,15 @@ function cinema(base, {title, poster, waits, keys, quiet} = {}) {
   const everywhere = (event) => { if (!document.activeElement?.matches("input, select, textarea, button, a, summary, [role=slider]") && key(event)) event.preventDefault(); };
   if (keys) document.addEventListener("keydown", everywhere);
   if (title && "mediaSession" in navigator && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({title, artist: "WhiskersCloud"});
-  return {box, open, go, finished: () => { made = true; settle(); }, get arranged() { return sides.length > 0; },
+  // {engaged, unsure}: stretches in seconds of the video. Without them nothing is said about it
+  function drove(told_) {
+    const next = told_?.engaged ? {engaged: told_.engaged, unsure: told_.unsure || []} : null;
+    if (JSON.stringify(next) === JSON.stringify(ways)) return;
+    ways = next;
+    paint();
+    if (feed) place(feed.minutes.length ? at() : 0);
+  }
+  return {box, open, go, drove, finished: () => { made = true; settle(); }, get arranged() { return sides.length > 0; },
     set poster(address) { poster = address; if (sides.length) screen.style.background = '#000 url("' + address + '") center / 100% 100% no-repeat'; else if (feed) feed.video.poster = address; }, pause: () => { if (wants) toggle(); }, get feed() { return feed; }, get playing() { return wants; },
     stop: () => {
       document.removeEventListener("keydown", everywhere);

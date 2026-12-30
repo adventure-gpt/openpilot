@@ -208,6 +208,7 @@ class Shares:
     share = {"token": secrets.token_urlsafe(16), "secret": secrets.token_hex(32), "made": now(), "title": self.titled(fields.get("title")), "source": source,
              "drive": drive, "seconds": round(facts["seconds"], 2), "videos": videos, "sound": facts["sound"], "hasSound": facts["hasSound"],
              "expires": self.until(fields.get("expires", 0)), "download": bool(fields.get("download", True)), "password": self.hashed(fields.get("password")),
+             "engaged": bool(fields.get("engaged", True)),
              "views": 0, "seen": None}
     with self.lock:
       if sum(not self.ended(s) for s in self.shares.values()) >= MOST:
@@ -230,6 +231,8 @@ class Shares:
       changes["expires"] = self.until(fields["expires"])
     if "download" in fields:
       changes["download"] = bool(fields["download"])
+    if "engaged" in fields:
+      changes["engaged"] = bool(fields["engaged"])
     if "password" in fields:
       changes["password"] = self.hashed(fields["password"])
     with self.lock:
@@ -342,7 +345,7 @@ class Shares:
     ended = share.get("ended") or ({"at": share["expires"], "why": why} if why else None)
     return {"id": name, **({"token": share["token"]} if not why else {}), "ended": ended, "videos": videos, "password": share["password"] is not None,
             "start": first["start"], "end": first["end"], "then": first.get("then", []), "muted": first["muted"], "cameras": first["cameras"],
-            **({"lost": True} if share.get("lost") else {}),
+            **({"lost": True} if share.get("lost") else {}), "engaged": share.get("engaged", True),  # older links have nothing about it: shown
             **{k: share[k] for k in ("made", "title", "source", "drive", "seconds", "sound", "hasSound", "expires", "download", "views", "seen")}}
 
   def list(self) -> list:
@@ -403,6 +406,7 @@ class Shares:
     else:
       for n in range(len(share["videos"])):
         left = self.cook(name, share, n, stop) or left
+        self.engaged(name, share, n)  # while the drive is still there: the video stays longer
     return left or not (self.folder / name / "poster.jpg").is_file()
 
   def ask_pc(self, name: str, share: dict) -> bool:
@@ -502,14 +506,17 @@ class Shares:
                # a format is named after what it shows. Without one of its cameras its name would promise what nobody sees
                **({"name": " and ".join(c.capitalize() for c in v["cameras"])} if "lacking" in v else {}),
                **({"seconds": v["seconds"]} if "seconds" in v else {})} for v in self.told(name, share)["videos"]]
+    shown = share.get("engaged", True)
     for n, video in enumerate(videos):
       if share["source"] == "cloud" and video["made"] < max(1, video["of"]):
         video.update(tracks=self.tracks(share, n), fit=share["videos"][n]["recipe"]["fit"])
+      if share["source"] == "cloud" and shown:
+        video.update(self.engaged(name, share, n))
     if share["source"] == "archive":
       for n, video in enumerate(videos):
         try:
           said = self.desktop.json(self.there(share, n, "state.json") + ("?make=1" if share["download"] else ""))
-          video.update({k: said[k] for k in ("made", "of", "size")})
+          video.update({k: said[k] for k in ("made", "of", "size", *(("engaged", "unsure") if shown else ())) if k in said})
           value = share["videos"][n]["recipe"]
           video.update(tracks=[] if hides(value) else said.get("tracks", []), fit=value["fit"])
         except Refused as e:
@@ -519,6 +526,15 @@ class Shares:
             return str(unnamed(e)), videos
           video.update(made=0)
     return LOST if share.get("lost") else "", videos
+
+  def kept_stream(self, name: str, n: int) -> dict:
+    """What there is to say about a finished video, or nothing."""
+    known = self.finished.get((name, n)) or read_json(self.folder / name / str(n) / "about.json", {})
+    if known:
+      self.finished[name, n] = known
+      while len(self.finished) > 8:
+        self.finished.pop(next(iter(self.finished)))
+    return known.get("stream", {})
 
   def watched(self, name: str, share: dict, n: int) -> Watched:
     if not 0 <= n < len(share["videos"]):
@@ -530,12 +546,9 @@ class Shares:
       except Refused as e:
         raise unnamed(e) from None
       return Watched(as_sent(stream), None, folder)
-    known = self.finished.get((name, n)) or read_json(folder / "about.json", {})
-    if known:
-      self.finished[name, n] = known
-      while len(self.finished) > 8:
-        self.finished.pop(next(iter(self.finished)))
-      return Watched(known["stream"], None, folder)
+    stream = self.kept_stream(name, n)
+    if stream:
+      return Watched(stream, None, folder)
     if not self.store.meta(share["drive"]):
       raise Refused(404, GONE)
     if share.get("lost"):  # or it would show whatever part of the drive has come back so far
@@ -545,6 +558,28 @@ class Shares:
       return Watched(as_sent(self.cutter.stream(one)), one, folder)
     except Refused as e:
       raise unnamed(e) from None
+
+  def engaged(self, name: str, share: dict, n: int) -> dict:
+    """Where WhiskersPilot was driving in one of its videos, in that video's own time. Kept with the link once all of it is known, as the drive can be
+    deleted before the link ends."""
+    video = share["videos"][n]
+    known = video.get("engaged", {})
+    if (known and not known["unsure"]) or share.get("lost") or not self.store.meta(share["drive"]):
+      return known
+    try:
+      one = self.cutter.cut(share["drive"], video["recipe"])
+      finished = self.kept_stream(name, n)
+      if finished and abs(finished["seconds"] - one.length / media.CLOCK) > 0.2:  # the drive had less, or another clock, when the video was made
+        return known
+      found = self.cutter.engaged(one)
+    except (Refused, media.Bad, OSError):
+      return known
+    if found and found != known:
+      with self.lock:
+        if self.shares.get(name) is share and share["videos"][n:n + 1] == [video]:  # it may have ended, or be another video by now
+          video["engaged"] = found
+          self.save()
+    return found or known
 
   # An arrangement of cameras takes longer to make than to watch. Until it is finished, a visitor's browser arranges the cameras itself (Cutter.tracks)
 

@@ -2,6 +2,7 @@
 # ruff: noqa: B905, RUF007 - also runs on the server's Python 3.8
 from __future__ import annotations
 
+import bz2
 import http.client
 import json
 import re
@@ -417,6 +418,13 @@ class Log(unittest.TestCase):
     times = [p[0] for p in found["places"]]
     self.assertTrue(all(0.89 < b - a < 1.01 for a, b in zip(times, times[1:])), times)  # about one a second, though a GPS isn't exactly on it
     self.assertGreater(times[-1], 109)
+
+  def test_the_made_up_logs_of_the_other_tests_are_what_cereal_writes(self):
+    data = bz2.decompress(made.qlog([[101, 102.5]], 100, 4))
+    with self.log.Event.from_bytes(data[:48]) as first:
+      self.assertEqual((first.which(), first.logMonoTime), ("selfdriveState", 100_000_000_000))
+    said = [m.selfdriveState.enabled for m in self.log.Event.read_multiple_bytes(data)]
+    self.assertEqual(said, [10 <= i < 25 for i in range(40)])
 
   def test_junk(self):
     for junk in (b"", b"\xff" * 1000, bytes(1000), bytes(range(256)) * 20):

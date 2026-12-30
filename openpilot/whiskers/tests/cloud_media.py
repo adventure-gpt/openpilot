@@ -1,6 +1,7 @@
 """Recordings for the tests of WhiskersCloud, made here: a real one shows where somebody was. Only the standard library."""
 from __future__ import annotations
 
+import bz2
 import os
 import shutil
 import struct
@@ -72,6 +73,18 @@ def hevc(frames: int = 1200, size: int = 900) -> bytes:
 
 def h264(frames: int = 1200, size: int = 500) -> bytes:
   return b"".join((START + SPS + START + PPS if i % 60 == 0 else b"") + START + picture(i, i % 60 == 0, size) for i in range(frames))
+
+
+def qlog(stretches: list, begin: float, length: float, which: int = 128) -> bytes:
+  """A small log (qlog.bz2) that only says whether openpilot was engaged, ten times a second: Event.selfdriveState as cereal writes it. Times are the
+  device's own, in seconds, like those of the small video. test_cloud_media.py reads it with cereal."""
+  out = []
+  for i in range(round(10 * length)):
+    t = begin + i / 10
+    on = any(a - 0.001 <= t < b - 0.001 for a, b in stretches)
+    event = struct.pack("<IHHQH6x", 0, 2, 1, round(t * 1e9), which)  # a pointer to two words of numbers and one pointer, and these numbers
+    out.append(struct.pack("<II", 0, 5) + event + struct.pack("<IHHHBx4x", 0, 1, 0, 0, on))
+  return bz2.compress(b"".join(out))
 
 
 def boxes(data: bytes, at: int = 0, end: int | None = None):

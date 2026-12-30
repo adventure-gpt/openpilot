@@ -40,9 +40,11 @@ from pathlib import Path
 try:
   from openpilot.tools.whiskers.cloud import media
   from openpilot.tools.whiskers.cloud.store import DRIVE, MB, Refused, read_json, write_json
+  from openpilot.tools.whiskers.cloud.story import Stories
 except ImportError:  # on the server, where this folder is all there is
   import media  # ty: ignore[import-not-found]
   from store import DRIVE, MB, Refused, read_json, write_json  # ty: ignore[import-not-found]
+  from story import Stories  # ty: ignore[import-not-found]
 
 CLOCK, FPS = media.CLOCK, media.FPS
 CAMERAS = tuple(media.VIEWS)
@@ -710,6 +712,7 @@ class Cut:
       self.whole[-1][1], before = last, which
       at += times[b] - times[a]
     self.length = at
+    self.engaged: dict | None = None  # Cutter.engaged()
     asc = videos.sound(drive)
     self.has_sound = bool(asc)  # the drive, whatever was chosen
     quiet = not value["sound"] or all(any(a <= first + 0.001 and b >= last - 0.001 for a, b in value["muted"]) for first, last in self.whole)
@@ -775,8 +778,8 @@ class Cut:
 class Cutter:
   """Videos in any format, for the pages, for links and for downloads."""
 
-  def __init__(self, videos: media.Media, kitchen: Kitchen, limit: int = CACHE):
-    self.media, self.kitchen, self.limit = videos, kitchen, limit
+  def __init__(self, videos: media.Media, kitchen: Kitchen, limit: int = CACHE, stories: Stories | None = None):
+    self.media, self.kitchen, self.limit, self.stories = videos, kitchen, limit, stories
     self.lock = threading.Lock()
     self._cuts: OrderedDict = OrderedDict()
     self._ahead: set = set()
@@ -914,6 +917,15 @@ class Cutter:
             "pieces": pieces, "sound": f"mp4a.40.{cut.asc[0] >> 3}" if cut.asc else "", "bitrate": rate + (36000 if cut.asc else 0), "missing": [],
             "qualities": [], "fps": cut.pictures["fps"]}
 
+  def engaged(self, cut: Cut) -> dict:
+    """Where openpilot was driving, in the time of this video, or nothing if nobody can say."""
+    if cut.engaged is None:
+      try:
+        cut.engaged = self.stories.engaged(cut.drive, cut.minutes) if self.stories else {}
+      except (Refused, media.Bad, OSError):  # not looked through yet
+        return {}
+    return cut.engaged
+
   def state(self, cut: Cut, make: bool = False) -> dict:
     """How far it is, how large it will be, and what is in it. make: go on until all of it is there, as long as somebody asks."""
     said = [sizes_of(self.place(cut, n)) for n in range(len(cut.pieces))]
@@ -928,7 +940,7 @@ class Cutter:
             "measured": bool(ready or cut.rate), "tracks": self.tracks(cut) if len(ready) < len(said) else [], "fit": cut.pictures["fit"],
             "pace": round(sum(s["took"] for s in ready) / seconds, 2) if seconds else None, "sound": bool(cut.asc),
             "hasSound": cut.has_sound, "cameras": cut.cameras, "lacking": cut.lacking, "width": cut.recipe["width"], "height": cut.recipe["height"],
-            "problem": problem}
+            "problem": problem, **self.engaged(cut)}
 
   def go_on(self, cut: Cut) -> None:
     with self.lock:

@@ -751,6 +751,97 @@ class TestCamerasOfALink(Doors):
     self.assertEqual(self.numbers(self.shares.folder / share["id"] / "poster.jpg"), [("road", 80)])
 
 
+def drove(files: Path, stretches: list, minutes: tuple = (0, 1)) -> None:
+  """Writes the logs of a drive that was engaged in these stretches, in seconds of the drive. The videos' own clock is five seconds ahead."""
+  for minute in minutes:
+    (files / str(minute) / "qlog.bz2").write_bytes(made.qlog([[a + 5, b + 5] for a, b in stretches], 60 * minute + 5, (8, 6)[minute]))
+
+
+class TestEngaged(Doors):
+  """Where WhiskersPilot was on, on the line below a link's video."""
+  ON = [[2, 4], [6.5, 61], [64, 70]]
+
+  def setUp(self):
+    super().setUp()
+    drove(self.store.drives / DRIVE / "files", self.ON)
+
+  def about(self, token: str, n: int = 0) -> dict:
+    return json.loads(self.stranger(f"/s/{token}/about.json")[1])["videos"][n]
+
+  def same(self, found: list, right: list) -> None:
+    self.assertEqual(len(found), len(right), found)
+    for one, other in zip(found, right):  # noqa: B905 - Python 3.8
+      self.assertAlmostEqual(one[0], other[0], delta=0.11)
+      self.assertAlmostEqual(one[1], other[1], delta=0.11)
+
+  def test_in_the_video_s_own_time(self):
+    for part, right in (({"start": 1, "end": 5}, [[1, 3]]), ({"start": 2.5, "end": 3.5}, [[0, 1]]), ({"start": 4.5, "end": 6}, []),
+                        ({"start": 5, "end": 63}, [[1.5, 4]]),  # over the end of a minute it is one stretch
+                        ({"start": 1, "end": 3, "then": [[6, 8]]}, [[1, 2], [2.5, 4]]), ({"start": 3, "end": 3.9, "then": [[7, 8]]}, [[0, 1.9]]),
+                        ({"start": 0, "end": 0}, [[2, 4], [6.5, 9], [12, 14]])):
+      with self.subTest(part):
+        said = self.about(self.link(recipe=part)["token"])
+        self.same(said["engaged"], right)
+        self.assertEqual(said["unsure"], [])
+    self.assertNotIn(DRIVE.encode(), b"".join(data for _, data, _ in self.heard))
+
+  def test_each_format_has_its_own_parts(self):
+    token = self.link(({"start": 6, "end": 8, "own": True},))["token"]
+    self.same(self.about(token)["engaged"], [[1, 3]])
+    self.same(self.about(token, 1)["engaged"], [[0.5, 2]])
+
+  def test_what_nobody_recorded_is_not_called_off(self):
+    (self.store.drives / DRIVE / "files" / "1" / "qlog.bz2").unlink()
+    share = self.link(recipe={"start": 5, "end": 63})
+    said = self.about(share["token"])
+    self.same(said["engaged"], [[1.5, 3]])
+    self.same(said["unsure"], [[3, 6]])
+    drove(self.store.drives / DRIVE / "files", self.ON)  # the log comes later than the video
+    self.private.cutter._cuts.clear()
+    said = self.about(share["token"])
+    self.same(said["engaged"], [[1.5, 4]])
+    self.assertEqual(said["unsure"], [])
+    for minute in "01":
+      (self.store.drives / DRIVE / "files" / minute / "qlog.bz2").write_bytes(b"junk")
+    said = self.about(self.link(recipe={"start": 2, "end": 7})["token"])
+    self.assertEqual(said["engaged"], [])
+    self.same(said["unsure"], [[0, 5]])
+
+  def test_its_owner_can_leave_it_out(self):
+    share = self.link(engaged=False)
+    self.assertEqual((share["engaged"], "engaged" in self.about(share["token"]), "unsure" in self.about(share["token"])), (False, False, False))
+    self.assertTrue(self.owner(f"/api/shares/{share['id']}", {"engaged": True})["share"]["engaged"])
+    self.same(self.about(share["token"])["engaged"], [[1, 3]])
+    self.owner(f"/api/shares/{share['id']}", {"title": "Something else"})
+    self.assertIn("engaged", self.about(share["token"]))
+    del self.shares.shares[share["id"]]["engaged"]  # one from before this could be chosen
+    self.same(self.about(share["token"])["engaged"], [[1, 3]])
+
+  def test_a_finished_one_keeps_it_when_the_drive_is_deleted(self):
+    share, before = self.link(), None
+    for _ in range(2):
+      self.finish()
+      before = before or self.shares.shares[share["id"]]["videos"][0]["engaged"]
+    self.owner(f"/api/drives/{DRIVE}/delete", {})
+    self.private.cutter._cuts.clear()
+    self.assertEqual(self.about(share["token"])["engaged"], before["engaged"])
+    self.assertEqual(json.loads((self.root / shares.FILE).read_text())["shares"][share["id"]]["videos"][0]["engaged"], before)
+
+  def test_another_part_of_the_drive_has_its_own(self):
+    share = self.link()
+    self.finish()
+    self.same(self.about(share["token"])["engaged"], [[1, 3]])
+    with mock.patch.object(self.private.cutter, "engaged", return_value={"engaged": [[0, 9]], "unsure": []}):
+      self.owner(f"/api/shares/{share['id']}/again", {"videos": [{"name": "Wide", "recipe": {**SMALL, "cameras": ["wide"]}}]})
+      self.assertEqual(self.about(share["token"])["engaged"], [[0, 9]])  # what was known of the old video isn't said of the new one
+
+  def test_the_editor_s_result_says_the_same(self):
+    spec = cut.spec_of(cut.whole_recipe({**SMALL, "start": 1, "end": 5}))
+    said = self.owner(f"/cut/{DRIVE}/{spec}/state.json")
+    self.same(said["engaged"], [[1, 3]])
+    self.assertEqual(said["unsure"], [])
+
+
 @unittest.skipIf(archive_service is None or FFMPEG is None, "the PC's service needs a newer Python, and ffmpeg")
 class TestArchiveLinks(Doors):
   """A drive that is only on the operator's PC, with the service that really runs there."""
@@ -799,6 +890,15 @@ class TestArchiveLinks(Doors):
     self.assertEqual(self.numbers(self.file("saved.mp4", whole), (0, 0, 320, 200))[0], ("cabin", 20))
     status, part, headers = self.stranger(f"/s/{share['token']}/0/video.mp4", headers={"Range": "bytes=100-199"})
     self.assertEqual((status, part), (206, whole[100:200]))
+
+  def test_where_whiskerspilot_was_on(self):
+    drove(self.disk / OTHER / "files", [[2, 4], [6.5, 61]])
+    share = self.shared(start=3, end=7)
+    said = json.loads(self.stranger(f"/s/{share['token']}/about.json")[1])["videos"][0]
+    self.assertEqual([[round(t, 1) for t in stretch] for stretch in said["engaged"]], [[0, 1], [3.5, 4]])
+    self.assertEqual(said["unsure"], [])
+    self.owner(f"/api/shares/{share['id']}", {"engaged": False})
+    self.assertNotIn("engaged", json.loads(self.stranger(f"/s/{share['token']}/about.json")[1])["videos"][0])
 
   def test_a_drive_that_nobody_has_seen_in_the_list_yet(self):
     new = "00000003--cccccccccc"

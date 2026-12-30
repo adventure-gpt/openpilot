@@ -17,7 +17,8 @@ Press **Share** on a drive, or **New link** on the Share page and pick a drive t
 3. **The sound.** On or off for all of it, or **Mute part** for a piece whose ends can be dragged. The line shows where there is sound. If a drive was recorded without
    sound, it says so.
 4. **Result** plays it as a visitor sees it, at once. **Save as a file** is there when the file is made.
-5. **Create link**: a title, how long it works (1 day, 1 week, 30 days, 90 days or forever), a password if you want one, and whether visitors can save the video.
+5. **Create link**: a title, how long it works (1 day, 1 week, 30 days, 90 days or forever), a password if you want one, whether visitors can save the video, and
+   whether they [see where WhiskersPilot was on](#where-whiskerspilot-was-on).
    **Offer other formats too** lets them choose, for example a small one for a bad connection. **Own cuts** gives one of them other parts of the drive than the first has.
 
 It tells you when the cabin camera or the sound is in it. Undo and redo are there, and what you were doing is still there after a reload. A link shows three hours at most.
@@ -38,9 +39,18 @@ Drag the line, press on it, or use the arrow keys, `Page Up`, `Page Down`, `Home
 finger. The button with the small picture in a frame lets the video **float** in a window of its own over other apps, where the browser can do that. That is something else than the
 arrangement **Picture in picture**, which puts small cameras on a large one inside the video.
 
+### Where WhiskersPilot was on
+
+The line below a link's video is thicker and cyan where WhiskersPilot was engaged, bright up to where the video is and dimmer after that. Below it stands for how long it was on, and
+next to the time whether it is on at that moment. The mouse, or a finger that drags, shows the same for the place that it is at, and screen readers are told too. Where
+a part of the drive has no log, the line is striped and it says **Not recorded**, not off. **Result** in the editor shows it as well.
+
+It is on for every link, also for those that were sent before there was this. **They see where WhiskersPilot was on**, in the editor and under **Change**, turns it off for a link. It is
+not in the video itself: a saved file, the small floating window, and the full screen of an iPhone, which is Apple's own player, don't have it.
+
 ## Looking after links
 
-The Share page lists them: what each shows, until when, and how often it was opened. **Change** sets another title, time, password or format. **End link** stops it at once, also for
+The Share page lists them: what each shows, until when, and how often it was opened. **Change** sets another title, time, password or format, and what visitors may see and save. **End link** stops it at once, also for
 who is watching right now. An ended link can't be brought back; make a new one.
 
 | | From the cloud | From the archive |
@@ -72,6 +82,7 @@ there stays until you change which one is used first. Changing a format doesn't 
 
 - The address has 128 random bits. It is in no list, and search engines are told to stay away. Whoever gets it from somebody else can watch too, unless there is a password.
 - Behind a link there is only its own video. No other second, camera or drive can be asked for, and nothing shows the drive's name, the place, the date or whose it is.
+- Where WhiskersPilot was on is told in the video's own time and only for the parts that it shows, or not at all if you turn that off.
 - Muted parts, what was cut out, and cameras that were left out aren't in the file at all. A video without sound has no sound track.
 - A wrong, an ended and an expired address all get the same answer.
 - Passwords are stored as salted scrypt hashes. Wrong ones have to wait, as on the sign-in page.
@@ -102,6 +113,8 @@ Still made anew: other sizes (Best quality, Small file), HEVC, 10 or 5 pictures 
 - `formats.py` keeps the formats in `formats.json`, `shares.py` the links in `shares.json` and their videos in `shares/`. All three are new files beside the existing
   ones. An older version of the program ignores them, so `rollback` works, and links work again after the next `deploy`. What the links take counts as used room, and
   the clean-up doesn't touch it; the Status page shows it as **Behind links**.
+- Where WhiskersPilot was on comes from `selfdriveState.enabled` in the drive's small logs, ten times a second, as in the player (`story.py`). `Stories.engaged()` turns it into the
+  time of the video. The link keeps it in `shares.json`, as its drive may be deleted before it ends. For the archive the PC says it.
 - The page of a link asks for its scripts under an address with the version in it (`/fresh/<version>/feed.js`). Under their plain names the app's service worker would answer
   whoever has the app installed, with the scripts of the version that the app has.
 - In the browser: `kit.js` and `feed.js` are shared by the app and the visitor's page, `formats.js`, `editor.js` and `links.js` are the owner's, `share.html` and `share.js` the visitor's.

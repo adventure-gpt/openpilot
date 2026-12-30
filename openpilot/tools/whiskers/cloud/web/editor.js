@@ -696,6 +696,7 @@ async function editorPage(alive, source, name, query) {
       if (now_.problem) return fill(progress, el("span", {}, now_.problem));
       const done = now_.made === now_.of;
       if (!aim) facts_(now_, where);
+      result.view.drove(shows.checked ? now_ : null);  // as whoever has the link sees it
       if (done) result.view.finished();
       const far = Math.floor(100 * now_.made / now_.of) + " %.";
       fill(progress, el("span", {}, done ? "This is exactly what gets sent: " + bytes(now_.size) + "." : result.view.arranged ? "This is how it looks. The file is being made: " + far : "It plays while it is being made: " + far),
@@ -847,6 +848,7 @@ async function editorPage(alive, source, name, query) {
   const title = el("input", {type: "text", id: "link-title", maxlength: 80, autocomplete: "off", placeholder: "Shared video"});
   const until = el("select", {id: "link-until"}, ENDS.map(([s, text]) => el("option", {value: s, selected: s === 30 * 86400 ? "" : null}, text)));
   const password = el("input", {type: "text", id: "link-password", maxlength: 128, autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "None"});
+  const shows = el("input", {type: "checkbox", id: "link-engaged", checked: "", onchange: () => { if (result) result.view.drove(shows.checked ? told : null); }});
   const download = el("input", {type: "checkbox", id: "link-download", checked: ""}), others = el("div", {class: "choices"}), theirs = el("div", {class: "rows"}), privacy = el("p", {class: "privacy", hidden: ""}), make = el("button", {class: "main wide", type: "submit"}, icon("link"), "Create link");
   const form = el("form", {class: "panel form link-form", onsubmit: async (event) => {
     event.preventDefault();
@@ -855,7 +857,7 @@ async function editorPage(alive, source, name, query) {
     try {
       const chosen_ = whole.find((x) => x.id === format), videos = [{name: chosen_ && same(chosen_) ? chosen_.name : "Video", recipe: recipe(fits(f))},
         ...extra.map((id) => whole.find((x) => x.id === id)).filter(Boolean).map((x) => ({name: x.name, recipe: recipe(fits(among(x, f.cameras)), cuts[x.id]), ...(cuts[x.id] ? {own: true} : {})}))];
-      const answer = await patiently(() => post("/api/shares", {source, drive: name, title: title.value, expires: Number(until.value), password: password.value, download: download.checked, videos}), () => !gone);
+      const answer = await patiently(() => post("/api/shares", {source, drive: name, title: title.value, expires: Number(until.value), password: password.value, download: download.checked, engaged: shows.checked, videos}), () => !gone);
       try { sessionStorage.removeItem(here_); } catch (error) { /* then it is offered once more */ }
       if (alive()) linkReady(answer.share, answer.site, password.value);
     } catch (error) { warning.textContent = error instanceof Offline ? "No connection, so there is no link yet." : error.message; }
@@ -863,6 +865,7 @@ async function editorPage(alive, source, name, query) {
   }}, el("h2", {}, "Link"), summary, el("label", {for: "link-title"}, "Title, seen by whoever has the link"), title,
   el("div", {class: "pair"}, el("div", {}, el("label", {for: "link-until"}, "Works for"), until), el("div", {}, el("label", {for: "link-password"}, "Password"), password)),
   el("label", {class: "check", for: "link-download"}, download, el("span", {}, "They can save the video")),
+  el("label", {class: "check", for: "link-engaged"}, shows, el("span", {}, "They see where WhiskersPilot was on")),
   el("details", {class: "fold"}, el("summary", {}, "Offer other formats too"), el("p", {class: "muted"}, "Whoever has the link can switch between them. They never show a camera or sound that you left out, and the same parts of the drive unless you cut one differently."), others, theirs),
   privacy, warning, make, el("p", {class: "muted"}, source === "archive" ? "It plays from your PC, so only while that is on. You can end it at any time under Share." : "It plays from the cloud at any time, also when the drive is deleted. You can end it at any time under Share."));
 

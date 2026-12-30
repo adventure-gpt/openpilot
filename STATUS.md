@@ -53,6 +53,8 @@ the sound; video formats that are made in the browser and used in the player, th
   is full, kept drives can't stop the uploads, and `cloud_deploy.py restore-state` puts a backup on a new server (tested with
   made-up data, and with the server's real backup in an empty folder on the PC: 10 drives, the account and both passkeys came back; never on a lost server). A backup follows a
   change within the hour, and the PC fetches it.
+- A link's line shows [where WhiskersPilot was on](docs/whiskerspilot/SHARE.md#where-whiskerspilot-was-on), with a switch for each link. For a real drive of 21 minutes it was compared with the full
+  logs, read by openpilot's own `LogReader`: the same five stretches, none more than 0.15 s off.
 
 ## The archive in WhiskersCloud, 2026-12-28 (live)
 
