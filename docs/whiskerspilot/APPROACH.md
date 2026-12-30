@@ -80,7 +80,7 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
   Below 2 mph, within 7.5 m of a car that stands, it ends the stop with 0.55 m/s² instead of rolling up with 0.15 to 0.3: on 2026-12-30 that took 2.4 and 3.4 s. Worked out from that drive's log it takes 1.5 s,
   and the car stands 0.5 to 0.9 m farther back. Recorded video hardly shows it.
 - **After the gas pedal at a stop sign** it sets off with 0.8 m/s² at most, for 12 m or up to 9 mph, because that press may only be to move up and look. For more, stay on the gas.
-- **Keep Up Speed** raises only the model's request, to 0.4 m/s² at most, and to 0.7 where 10 mph or more are missing. It never passes the set speed and never overrules cruise or the lead planner. Behind a car that is no slower it works from 2.4 s on (4 s until 2026-12-30). **It does nothing unless
+- **Keep Up Speed** raises only the model's request, to 0.4 m/s² at most, and to 0.7 where 10 mph or more are missing. It never passes the set speed and never overrules cruise. Of the lead planner it only takes needless braking for a slower car far ahead, see below. Behind a car that is no slower it works from 2.4 s on (4 s until 2026-12-30). **It does nothing unless
   the map knows the next 10 s of road.** Any reason to be slow turns it off: a car or a hint of one, a stop, a curve, a turn within 200 m, a sign, light, yield or crossing that
   the car would have to slow down for, your signal, hand or foot, or a plan that slows down. It fades the more the model objects, so the car settles instead of surging. After you let go of the gas it helps at once instead of after 1.5 s.
 - **Fewer False Slowdowns** also raises only the model's request, to −0.2 m/s², for 1.5 to 2.5 s, and never one below −1.0 or one for something near.
@@ -206,6 +206,9 @@ where care isn't wrong, and nothing tells them from a real stop in that second.
   added in the file on the 3X only, not in this repository.
 - **A light.** The map has most of them but never their color. The model has to see red.
 - **A bend that both draw too wide.**
+- **A slower car far ahead, no harder than it takes** (`lead_ease.py`, part of Keep Up Speed). The lead planner takes a slower car for too close at 3 s already. On 2026-12-30 (drive 0000001d) it
+  braked with 0.8 m/s² for one 11 mph slower, where 0.3 were enough, and the driver pressed the gas. For a car that a sensor measures, more than 2.4 s ahead (fully from 3.2), it now asks for the braking that
+  ends at the usual distance, or behind that car if it brakes to a stop, plus 15 %. On the bench that is 0.68 instead of 0.80, and 0.55 instead of 0.78. From 1.6 m/s² on nothing changes.
 - **A standing or crawling car far ahead on a fast road.** The camera first takes it for a moving one, but the distance it gives falls as it should. Over 38 mph,
   when the camera sees that car clearly slower than ours and the distance says it is slower still, the distance counts, with 3 m/s taken off (`Shrinking` in
   `lead_braking.py`). On all recorded drives that is 5 times in 34 minutes over 38 mph, 4 s in all, each time behind slow traffic, and it calls for 1.6 m/s² at most.

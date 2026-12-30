@@ -64,8 +64,8 @@ FEATURES: tuple[Feature, ...] = (
     default=True, next_drive=True, untried=False),
   Feature("WhiskersKeepSpeed", Place.DRIVING, tr_noop("Keep Up Speed"), tr_noop(
     "On clear road, speeds up gently toward your set speed when the driving model is content with less. Not when there is a car, stop, light, curve or " +
-    "turn ahead that it would have to slow down for again. Needs the map details of the area on this device. The model may be slow for a " +
-    "reason that this doesn't know: watch the road."),
+    "turn ahead that it would have to slow down for again. Also brakes no harder than it takes for a slower car while it is still far ahead. " +
+    "Needs the map details of the area on this device. The model may be slow for a reason that this doesn't know: watch the road."),
     default=True, next_drive=True, untried=False),
   Feature("WhiskersLimitPress", Place.DRIVING, tr_noop("New Speed Limit with One Press"), tr_noop(
     "When the speed limit on the map changes, the limit sign offers the new set speed for 20 seconds. One short press of + or - on the steering wheel takes " +
