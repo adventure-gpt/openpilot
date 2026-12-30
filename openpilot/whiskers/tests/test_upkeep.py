@@ -1,5 +1,6 @@
 """Safe start, the settings backup and the faster GPS start (whiskers/safe_start.py, cloud_settings.py, settings_store.py, gps_aid.py, upkeep.py)."""
 import base64
+import datetime
 import json
 import os
 import pty
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import tty
 import unittest
 from pathlib import Path
@@ -387,12 +389,20 @@ def response(data: bytes):
   return r
 
 
+def orbits(kind: int = 3, size: int = 23080) -> bytes:
+  """A file as Qualcomm's servers send it, as far as anybody here looks at it."""
+  return bytes.fromhex("0132080a001e") + bytes([kind]) + bytes(i * 7 % 256 for i in range(size - 7))
+
+
 class TestGpsAid(OpenpilotTestCase):
+  NOW = datetime.datetime(2026, 12, 30, 17, 53, tzinfo=datetime.UTC).timestamp()
+
   def setUp(self):
     super().setUp()
     self.params = Params()
+    self.params.put_bool("IsOffroad", True, block=True)
     self.commands: list[str] = []
-    self.answers = {"AT+QGPSXTRA?": "+QGPSXTRA: 1", "AT+QGPSXTRADATA?": "+QGPSXTRADATA: 10080,\"2026/12/24,10:00:00\""}
+    self.answers = {"AT+QGPSXTRA?": "+QGPSXTRA: 1", "AT+QGPSXTRADATA?": '+QGPSXTRADATA: 10080,"2026/12/30,12:00:00"'}
 
   def at(self, command: str) -> str:
     self.commands.append(command)
@@ -405,68 +415,104 @@ class TestGpsAid(OpenpilotTestCase):
     assert not features.on(self.params, "WhiskersFastGps")
     get, send = MagicMock(), MagicMock()
     assert not gps_aid.wanted(self.params, False) and not gps_aid.fetch(self.params, get, lambda: True)
-    gps_aid.inject(self.params, self.at, send)
+    gps_aid.at_start(self.params, self.at)
     assert not get.called and not send.called and not self.commands and self.params.get("WhiskersGpsAid") is None
 
   def test_fetch(self):
     self.on()
     assert gps_aid.wanted(self.params, False) and not gps_aid.wanted(self.params, True)
-    get = MagicMock(return_value=response(b"x" * 30000))
+    get = MagicMock(side_effect=[response(orbits(2)), response(orbits())])
     assert not gps_aid.fetch(self.params, get, lambda: False), "only on Wi-Fi"
-    assert gps_aid.fetch(self.params, get, lambda: True)
-    assert get.call_args.args[0].startswith("https://xtrapath") and (gps_aid.folder() / gps_aid.FILE).stat().st_size == 30000
-    assert not gps_aid.wanted(self.params, False), "fresh"
+    assert gps_aid.fetch(self.params, get, lambda: True) and get.call_count == 2, "one server had an older kind under the same name"
+    assert get.call_args.args[0].startswith("https://xtrapath") and (gps_aid.folder() / gps_aid.FILE).read_bytes() == orbits()
+    assert not gps_aid.wanted(self.params, False), "not again for an hour"
+    later = time.time() + 2 * gps_aid.RETRY  # noqa: TID251
+    assert gps_aid.wanted(self.params, False, later), "the modem hasn't got it yet"
+    gps_aid.note(self.params, loaded=time.time())  # noqa: TID251
+    assert not gps_aid.wanted(self.params, False, later) and gps_aid.wanted(self.params, False, later + gps_aid.FRESH)
 
   def test_bad_downloads(self):
     self.on()
-    for data in (b"", b"<html>", b"x" * 500_000):
+    for data in (b"", b"<html>", b"x" * 500_000, b"x" * 30_000, orbits(1), orbits(2)):
       assert not gps_aid.fetch(self.params, MagicMock(return_value=response(data)), lambda: True)
     assert not gps_aid.fetch(self.params, MagicMock(side_effect=OSError), lambda: True)
     assert "failed" in self.params.get("WhiskersGpsAid")["error"] and not (gps_aid.folder() / gps_aid.FILE).exists()
     assert not gps_aid.wanted(self.params, False), "not again for an hour"
 
-  def test_inject(self):
-    self.on()
-    gps_aid.fetch(self.params, MagicMock(return_value=response(b"x" * 30000)), lambda: True)
-    send = MagicMock()
-    gps_aid.inject(self.params, self.at, send)
-    assert send.call_args.args == (b"x" * 30000, "xtra2.bin")
-    assert 'AT+QGPSXTRADATA="UFS:xtra2.bin"' in self.commands
-    assert [i for i, c in enumerate(self.commands) if c == 'AT+QFDEL="UFS:xtra2.bin"'] == [1, len(self.commands) - 1], "before it and after it"
-    assert self.params.get("WhiskersGpsAid")["injected"]
+  def load(self, send=None, **k) -> dict:
+    self.slept = []
+    self.worked = gps_aid.load(self.params, self.at, send or MagicMock(), now=self.NOW, sleep=self.slept.append, **k)
+    return self.params.get("WhiskersGpsAid")
 
-  def test_inject_stale_refused_or_broken(self):
+  def test_load(self):
     self.on()
+    gps_aid.fetch(self.params, MagicMock(return_value=response(orbits())), lambda: True)
     send = MagicMock()
-    gps_aid.inject(self.params, self.at, send)
-    assert not send.called and "no orbit data" in self.params.get("WhiskersGpsAid")["error"]
-    gps_aid.fetch(self.params, MagicMock(return_value=response(b"x" * 30000)), lambda: True)
-    gps_aid.inject(self.params, self.at, send, now=2e9)
-    assert not send.called and "old" in self.params.get("WhiskersGpsAid")["error"]
-    self.answers["AT+QGPSXTRADATA?"] = '+QGPSXTRADATA: 0,"1980/01/06,00:00:00"'
-    gps_aid.inject(self.params, self.at, send)
-    assert send.called and not self.params.get("WhiskersGpsAid")["injected"] and "didn't take" in self.params.get("WhiskersGpsAid")["error"]
-    send.side_effect = TimeoutError("no CONNECT")
-    gps_aid.inject(self.params, self.at, send)  # does not raise
-    assert not self.params.get("WhiskersGpsAid")["injected"]
+    said = self.load(send)
+    assert self.worked and send.call_args.args == (orbits(), "xtra3.bin") and not self.slept
+    assert 'AT+QGPSXTRADATA="UFS:xtra3.bin"' in self.commands and 'AT+QGPSXTRATIME=0,"2026/12/30,17:53:00",1,1,1000' in self.commands
+    assert [i for i, c in enumerate(self.commands) if c == 'AT+QFDEL="UFS:xtra3.bin"'] == [2, len(self.commands) - 1], "before it and after it"
+    assert said["loaded"] == self.NOW and said["goodUntil"] == datetime.datetime(2027, 1, 6, 12, tzinfo=datetime.UTC).timestamp() and not said["error"]
+
+  def test_load_that_the_modem_reads_for_a_while(self):
+    self.on()
+    gps_aid.write_durably(gps_aid.folder() / gps_aid.FILE, orbits())
+    answers = iter(["", "", "", self.answers.pop("AT+QGPSXTRADATA?")])
+    at = self.at
+    self.at = lambda command: next(answers) if command == "AT+QGPSXTRADATA?" else at(command)
+    assert self.load()["goodUntil"] > self.NOW and self.worked and len(self.slept) == 3
+
+  def test_load_refused_or_broken(self):
+    self.on()
+    self.load()
+    assert not self.worked and not self.commands, "nothing was downloaded"
+    gps_aid.write_durably(gps_aid.folder() / gps_aid.FILE, orbits())
+    # the modem's own answers on 2026-12-30, after files that it said OK to
+    for answer in ("", '+QGPSXTRADATA: 10080,"2025/06/13,22:00:00"', '+QGPSXTRADATA: 10080,"1980/01/05,19:00:00"', '+QGPSXTRADATA: 0,"x"'):
+      self.answers["AT+QGPSXTRADATA?"] = answer
+      said = self.load()
+      assert not self.worked and "didn't take" in said["error"] and "loaded" not in said and sum(self.slept) <= gps_aid.READS, answer
+    said = self.load(MagicMock(side_effect=TimeoutError("no CONNECT")))  # does not raise
+    assert not self.worked and "CONNECT" in said["error"]
+
+  def test_not_while_the_car_is_on(self):
+    self.on()
+    gps_aid.write_durably(gps_aid.folder() / gps_aid.FILE, orbits())
+    self.params.put_bool("IsOffroad", False, block=True)
+    assert "started" in self.load()["error"] and not self.worked and not self.commands
+
+  def test_the_start_waits_for_nothing(self):
+    self.on()
+    gps_aid.at_start(self.params, self.at, self.NOW)
+    assert not self.commands and self.params.get("WhiskersGpsAid")["injected"] is False
+    gps_aid.write_durably(gps_aid.folder() / gps_aid.FILE, orbits())
+    self.load()
+    self.commands.clear()
+    for days, aided in ((1, True), (6, True), (7, False)):
+      gps_aid.at_start(self.params, self.at, self.NOW + days * 86400)
+      assert not self.commands and self.params.get("WhiskersGpsAid")["injected"] is aided, days
+    self.params.put("WhiskersGpsAid", {"goodUntil": "x"}, block=True)
+    gps_aid.at_start(self.params, self.at, self.NOW)  # does not raise
 
   def test_turned_on_and_off_again(self):
     self.on()
+    gps_aid.write_durably(gps_aid.folder() / gps_aid.FILE, orbits())
     self.answers["AT+QGPSXTRA?"] = "+QGPSXTRA: 0"
-    gps_aid.inject(self.params, self.at, MagicMock())
-    assert "AT+QGPSXTRA=1" in self.commands and "refused" in self.params.get("WhiskersGpsAid")["error"]
+    assert "refused" in self.load()["error"] and "AT+QGPSXTRA=1" in self.commands
     self.commands.clear()
+    at = self.at
 
     def takes_it(command: str) -> str:
       if command == "AT+QGPSXTRA=1":
         self.answers["AT+QGPSXTRA?"] = "+QGPSXTRA: 1"
-      return self.at(command)
-    gps_aid.inject(self.params, takes_it, MagicMock())
-    assert self.params.get("WhiskersGpsAid")["enabledByUs"] and "restart" in self.params.get("WhiskersGpsAid")["error"]
+      return at(command)
+    self.at = takes_it
+    said = self.load()
+    assert said["enabledByUs"] and "restart" in said["error"] and not self.worked
     self.params.put_bool("WhiskersFastGps", False, block=True)
     self.commands.clear()
-    gps_aid.inject(self.params, self.at, MagicMock())
-    gps_aid.inject(self.params, self.at, MagicMock())
+    gps_aid.at_start(self.params, self.at)
+    gps_aid.at_start(self.params, self.at)
     assert self.commands == ["AT+QGPSXTRA=0"], "once"
 
   def test_upload(self):
@@ -529,6 +575,7 @@ class Modem(threading.Thread):
     self.port = os.ttyname(self.theirs)
     self.files: dict[str, bytes] = {}
     self.waiting: tuple[str, int] | None = None  # for this file, of this size
+    self.orbits, self.reading = "2025/06/13,22:00:00", 0  # from when, and how often it still says ERROR
     self.got = b""
     self.mute_connect = self.ended = False
 
@@ -543,11 +590,18 @@ class Modem(threading.Thread):
       self.waiting = (name, int(line.split(",")[1]))
       if not self.mute_connect:
         self.say("CONNECT")
+    elif line.startswith("AT+QGPSXTRADATA="):  # OK to everything
+      sort = self.files[name][6]
+      self.orbits = {3: f"{datetime.datetime.now(datetime.UTC):%Y/%m/%d},00:00:00", 2: "1980/01/05,19:00:00"}.get(sort, self.orbits)
+      self.reading = 2
+      self.say("OK")
+    elif line == "AT+QGPSXTRADATA?":
+      self.say("ERROR" if self.reading else f'+QGPSXTRADATA: 10080,"{self.orbits}"\r\n\r\nOK')
+      self.reading = max(0, self.reading - 1)
     elif line.startswith("AT+QFDEL"):
       self.say("OK" if self.files.pop(name, None) is not None else "+CME ERROR: 405")
     else:
-      self.say({"AT+QGPS?": "+QGPS: 0\r\n", "AT+QGPSXTRA?": "+QGPSXTRA: 1\r\n",
-                "AT+QGPSXTRADATA?": '+QGPSXTRADATA: 10080,"2026/12/30,04:00:00"\r\n'}.get(line, "") + "\r\nOK")
+      self.say({"AT+QGPS?": "+QGPS: 0\r\n", "AT+QGPSXTRA?": "+QGPSXTRA: 1\r\n"}.get(line, "") + "\r\nOK")
 
   def run(self) -> None:
     while not self.ended:
@@ -612,10 +666,14 @@ class TestOnASerialLine(OpenpilotTestCase):
     self.modem.files[gps_aid.FILE] = b"x" * 8097
     params = Params()
     params.put_bool(gps_aid.FEATURE, True, block=True)
-    gps_aid.write_durably(gps_aid.folder() / gps_aid.FILE, self.DATA)
+    params.put_bool("IsOffroad", True, block=True)
+    gps_aid.write_durably(gps_aid.folder() / gps_aid.FILE, orbits())
     took = []
-    gps_aid.inject(params, qcomgpsd.at_cmd, lambda data, name: (self.upload(data), took.append(dict(self.modem.files))))
-    assert took == [{gps_aid.FILE: self.DATA}] and not self.modem.files and gps_aid.state(params)["injected"], gps_aid.state(params)
+    send = lambda data, name: (self.upload(data), took.append(dict(self.modem.files)))  # noqa: E731
+    assert gps_aid.load(params, qcomgpsd.at_cmd, send, sleep=lambda s: None), gps_aid.state(params)
+    assert took == [{gps_aid.FILE: orbits()}] and not self.modem.files and not gps_aid.state(params)["error"]
+    gps_aid.write_durably(gps_aid.folder() / gps_aid.FILE, orbits(2))
+    assert not gps_aid.load(params, qcomgpsd.at_cmd, send, sleep=lambda s: None) and "1980" in gps_aid.state(params)["error"]
 
   def test_the_gps_starts_with_a_modem_that_waits_for_a_file(self):
     """Whoever left it like that: qcomgpsd asked it in vain for 45 minutes"""
@@ -633,7 +691,7 @@ class TestPlaces(unittest.TestCase):
     launch = (Path(BASEDIR) / "launch_chffrplus.sh").read_text()
     assert launch.index("openpilot.whiskers.safe_start") < launch.index("./manager.py")
     qcom = (Path(BASEDIR) / "openpilot/system/qcomgpsd/qcomgpsd.py").read_text()
-    assert qcom.index("AT+QGPSXTRATIME") < qcom.index("gps_aid.inject") < qcom.index('AT+QGPS=1')
+    assert qcom.index("AT+QGPSXTRATIME") < qcom.index("gps_aid.at_start") < qcom.index('AT+QGPS=1')
     assert Paths.log_root()
 
 
