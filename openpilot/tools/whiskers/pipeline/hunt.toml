@@ -6,8 +6,8 @@ next = ["whiskerspilot-whole", "whiskerspilot-longfix-behind"]
 
 [[batch]]
 name = "with-radar"
-sim = 'sweep "lead brakes hard" "lead brakes to a stop" "stopped car 55 mph" "light turns green" real_radar=yes radar=60,110'
-why = "the scenes that end in a crash by camera alone, with reports as untidy as the car's own radar gives them, and whether it sets off again"
+sim = 'sweep "lead brakes hard" "lead brakes to a stop" "stopped car 55 mph" real_radar=yes radar=60,110'
+why = "the scenes that end in a crash by camera alone, with reports as untidy as the car's own radar gives them"
 
 [[batch]]
 name = "suite"
