@@ -515,7 +515,7 @@ class ArchiveServer(server.Server):
     self.helper = Helper(shelf, self.media, self.videos, self.stopping, playing, say)
     # the video formats that somebody asks for: beside a game one after the other, which it doesn't notice
     kitchen = cut.Kitchen(self.media, self.videos.ffmpeg, lambda: 1 if self.helper.paused else COOKS)
-    self.cutter = cut.Cutter(self.media, kitchen, CUTS)
+    self.cutter = cut.Cutter(self.media, kitchen, CUTS, self.stories)
     self.connected: set[socket.socket] = set()
 
   def process_request(self, request, client_address):

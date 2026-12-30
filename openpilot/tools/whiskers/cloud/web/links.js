@@ -65,15 +65,17 @@ async function linksPage(alive) {
       effect.hidden = !f;
       if (f) effect.textContent = "Its video is made again, with " + listed_(f.cameras) + " as far as the drive has them. Whoever has the link sees the new one." + (f.cameras.includes("cabin") ? " The cabin camera shows who is in the car." : "");
     });
+    const shows = el("input", {type: "checkbox", id: "change-engaged"});
     const download = el("input", {type: "checkbox", id: "change-download"}), secret = el("select", {id: "change-secret"}, (s.password ? [["", "Keep the password"], ["new", "Another password"], ["none", "No password"]] : [["", "No password"], ["new", "Set a password"]])
       .map(([key, text]) => el("option", {value: key}, text)));
     const password = el("input", {type: "text", id: "change-password", maxlength: 128, autocomplete: "off", autocapitalize: "none", placeholder: "At least 6 characters", "aria-label": "New password", hidden: ""});
     download.checked = s.download;
+    shows.checked = s.engaged !== false;
     secret.addEventListener("change", () => { password.hidden = secret.value !== "new"; });
     const problem = el("p", {class: "problem", role: "alert"});
     const box = el("dialog", {"aria-labelledby": "change", onclick: (event) => { if (event.target === box) box.close(); }, onclose: () => box.remove()}, el("form", {class: "inside form", onsubmit: async (event) => {
       event.preventDefault();
-      const fields = {title: title.value, download: download.checked};
+      const fields = {title: title.value, download: download.checked, engaged: shows.checked};
       if (until.value !== "") fields.expires = Number(until.value);
       if (secret.value) fields.password = secret.value === "new" ? password.value : "";
       if (secret.value === "new" && !password.value) { problem.textContent = "Type the new password."; return; }
@@ -86,7 +88,8 @@ async function linksPage(alive) {
         load();
       } catch (error) { problem.textContent = error instanceof Offline ? "No connection, so it isn't saved." : error.message; }
     }}, el("h2", {id: "change"}, "Change this link"), el("label", {for: "change-title"}, "Title"), title, el("label", {for: "change-until"}, "Works until"), until,
-    el("label", {for: "change-secret"}, "Password"), secret, password, formats.length ? [el("label", {for: "change-format"}, "Format"), format, effect] : null, el("label", {class: "check", for: "change-download"}, download, el("span", {}, "They can save the video")), problem,
+    el("label", {for: "change-secret"}, "Password"), secret, password, formats.length ? [el("label", {for: "change-format"}, "Format"), format, effect] : null, el("label", {class: "check", for: "change-download"}, download, el("span", {}, "They can save the video")),
+    el("label", {class: "check", for: "change-engaged"}, shows, el("span", {}, "They see where WhiskersPilot was on")), problem,
     el("div", {class: "actions"}, el("button", {type: "button", onclick: () => box.close()}, "Cancel"), el("button", {class: "main", type: "submit"}, "Save"))));
     document.body.append(box);
     box.showModal();
@@ -108,11 +111,15 @@ async function linksPage(alive) {
   function being(s) {
     const videos = s.videos, trouble = videos.find((v) => v.problem), left = videos.filter((v) => !v.of || v.made < v.of);
     if (s.source === "archive") return el("p", {class: "muted"}, "Plays from your PC, while that is on.");
+    if (s.lost) return el("div", {class: "lacks"}, "Its video was lost with the old server, so whoever has the link can't watch it. When the drive is back, make it again. ",
+      el("button", {type: "button", onclick: act(s.id + "/again", {}, "Its video is being made again.")}, icon("film"), "Make it again"));
     if (trouble) return el("p", {class: "problem"}, trouble.problem);
     if (!left.length) return null;
     const made = videos.reduce((sum, v) => sum + (v.of ? v.made / v.of : 0), 0) / videos.length;
     return el("div", {class: "being"}, el("p", {class: "muted"}, "Being made: " + Math.floor(100 * made) + " %. It can be watched already."), meter(made, "Made"));
   }
+
+  const moment = (t) => tenths(t).replace(/\.0$/, "");
 
   // what stays the same for a link stays on the page while its video is being made: no picture loads twice, and no button goes away under a finger
   function one(first) {
@@ -124,8 +131,8 @@ async function linksPage(alive) {
     const update = (now_) => {
       if (missing && missing < 20 || Boolean(now_.password) !== Boolean(s.password)) { s = now_; ask_(); }
       s = now_;
-      fill(about, el("h2", {}, s.title || "Shared video"), el("p", {class: "soft"}, el("a", {href: from.drive + s.drive}, driveName(s)), ", " + tenths(s.start) + " to " + tenths(s.end)),
-      el("p", {class: "muted"}, what(s) + ". " + s.videos.map((v) => v.name + (v.size ? " (" + bytes(v.size) + ")" : "")).join(", ") + "."),
+      fill(about, el("h2", {}, s.title || "Shared video"), el("p", {class: "soft"}, el("a", {href: from.drive + s.drive}, driveName(s)), ", " + (s.then?.length ? count(s.then.length + 1, "part") + " from " + moment(s.start) + " to " + moment(s.then[s.then.length - 1][1]) : moment(s.start) + " to " + moment(s.end))),
+      el("p", {class: "muted"}, what(s) + ". " + s.videos.map((v) => v.name + ([v.parts ? clock(v.seconds) + " with cuts of its own" : null, v.size ? bytes(v.size) : null].filter(Boolean).join(", ").replace(/.+/, " ($&)"))).join(", ") + "."),
       el("div", {class: "tags"}, el("em", {class: "tag" + (s.source === "archive" ? "" : " cyan")}, s.source === "archive" ? "Archive" : "Cloud"), s.password ? el("em", {class: "tag"}, "Password") : null, s.download ? null : el("em", {class: "tag"}, "Only watching"),
         el("em", {class: "tag"}, s.expires ? "Until " + dated(s.expires) : "Never ends"), el("em", {class: "tag"}, s.views ? "Opened " + count(s.views, "time") + ", last " + ago(s.seen, data.now) : "Not opened yet")), incomplete(s), being(s));
     };

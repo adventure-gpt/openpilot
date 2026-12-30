@@ -12,6 +12,7 @@ import contextlib
 import http.client
 import json
 import re
+import socket
 import threading
 import time
 from pathlib import Path
@@ -37,7 +38,7 @@ CUT = r"video\.json|video\.m3u8|video\.mp4|state\.json|init\.mp4|still\.jpg|\d{1
 ASKED = re.compile(rf"/(?:api/drives/{NAME}|api/story/{NAME}|play/{NAME}/(?:road|wide|cabin)/(?:master\.m3u8|(?:sd|hd|original)\.(?:json|m3u8))|"
                    + rf"play/{NAME}/{MINUTE}/(?:small|(?:road|wide|cabin)-(?:original|hd|sd))/(?:init\.mp4|\d{{1,5}}-\d{{1,5}}\.m4s)|"
                    + rf"strip/{NAME}/{MINUTE}\.jpg|wave/{NAME}/{MINUTE}\.json|thumb/{NAME}\.jpg|save/{NAME}\.mp4|report/{NAME}|files/{NAME}/{FILE}|"
-                   + rf"cut/{NAME}/{SPEC}/(?:{CUT}))", re.ASCII)
+                   + rf"cut/{NAME}/{SPEC}/(?:(?:road|wide|cabin)/)?(?:{CUT}))", re.ASCII)
 QUESTIONS = {"t": r"\d{1,13}", "e": r"\d{1,9}", "v": r"[0-9a-f]{1,20}", "au": r"(?:[0-9a-f]{4}|[0-9a-f]{10})?",
              "from": r"\d{1,6}(?:\.\d{1,3})?", "to": r"\d{1,7}(?:\.\d{1,3})?", "view": r"road|wide|cabin", "quality": r"sd|hd|original", "download": r"1",
              "at": r"\d{1,6}(?:\.\d{1,3})?", "w": r"\d{2,4}", "make": r"1"}
@@ -52,7 +53,8 @@ WHY = {
   "stopped": "Your PC is on, but its archive service isn't running.",
   "refused": "Your PC doesn't accept this server. Set up its archive service again.",
   "disk": "The archive's disk isn't connected to your PC.",
-  "broken": "Your PC didn't answer in time.",
+  "slow": "Your PC is on, but too busy with something else to answer.",
+  "broken": "Your PC's answer couldn't be read.",
   "busy": "Too much is being asked of your PC at once.",
 }
 
@@ -155,6 +157,8 @@ class Desktop:
         try:
           connection.request(method, path, headers=sent)
           answer = connection.getresponse()
+        except socket.timeout:  # noqa: UP041, two classes before Python 3.10
+          raise self._failed("slow") from None
         except (OSError, http.client.HTTPException):
           raise self._failed("broken") from None
       self._rest = (0.0, "")
@@ -178,12 +182,15 @@ class Desktop:
     """The JSON of an answer. Refused if the PC says no, in its own words: not here, or still preparing it."""
     try:
       value = json.loads(answer.read(MOST))
+    except socket.timeout:  # noqa: UP041, two classes before Python 3.10
+      raise Away("slow") from None
     except (OSError, ValueError, http.client.HTTPException):
       raise Away("broken") from None
-    if not isinstance(value, dict) or answer.status not in (200, 400, 404, 409):
+    # unmade: it tried, and can't read the video. Asking again is of no use, and the page has to know
+    if not isinstance(value, dict) or (answer.status not in (200, 400, 404, 409) and not (answer.status == 500 and value.get("unmade") is True)):
       raise Away("broken")
     if answer.status != 200:
-      raise Refused(answer.status, str(value.get("error", ""))[:200], **{k: value[k] for k in ("preparing", "of") if isinstance(value.get(k), int)})
+      raise Refused(answer.status, str(value.get("error", ""))[:200], **{k: value[k] for k in ("preparing", "of", "unmade") if isinstance(value.get(k), int)})
     return value
 
   def json(self, path: str, again: bool = False) -> dict:

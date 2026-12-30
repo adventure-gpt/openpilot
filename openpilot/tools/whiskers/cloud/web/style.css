@@ -241,6 +241,24 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
 .have { background: var(--edge); border-radius: 3px; }
 .bars { inset: 0; pointer-events: none; }
 .engaged { top: 32px; height: 3px; border-radius: 2px; background: var(--cyan); }
+.cinema.told .whole { background: var(--pressed); }
+/* on the line of a video that is shared: thicker than the line, not only of another color, and brighter up to where the video is */
+.cinema .engaged, .cinema .unsure { position: absolute; top: 21px; height: 12px; min-width: 2px; border-radius: 3px; }
+.cinema .bars .engaged { opacity: 0.55; }
+.cinema .past .engaged { opacity: 1; }
+.cinema .past { clip-path: inset(0 calc(100% - var(--at, 0%)) 0 0); }
+.cinema .unsure { background: repeating-linear-gradient(-45deg, var(--edge) 0 2px, transparent 2px 5px); }
+.legend { display: flex; flex-wrap: wrap; gap: 0 18px; padding: 0 18px 8px; color: var(--soft); font-size: 14px; font-variant-numeric: tabular-nums; }
+.legend > span, .by-now { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.by-now { margin-left: 10px; color: var(--muted); font-size: 14px; }
+.by-now.on { color: var(--cyan); font-weight: 600; }
+.cinema .sample-of { position: static; flex: none; display: inline-block; width: 18px; height: 12px; min-width: 0; border-radius: 3px; opacity: 1; }
+@media (forced-colors: active) {  /* the browser takes every background away that isn't one of its own colors */
+  .timeline > *, .engaged, .sample-of { forced-color-adjust: none; }
+  .whole, .have { background: GrayText; }
+  .now { background: CanvasText; }
+  .engaged { background: Highlight; }
+}
 .preview { display: block; width: 160px; height: 100px; margin: 2px -4px 4px; border-radius: 5px; background: #000 0 0 / 1920px 100px no-repeat; }
 .mark { top: 10px; width: 4px; height: 12px; margin-left: -2px; border-radius: 2px; background: var(--cyan); }
 .mark.amber { background: var(--amber); } .mark.red { background: #ff5468; }
@@ -265,7 +283,8 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
 .tile-view video { position: absolute; inset: 0; }
 .name, .name:hover, .name:active { position: absolute; left: 0; top: 0; align-items: flex-start; justify-content: flex-start; min-width: 60px; padding: 8px; background: none !important; }
 .name span { padding: 2px 9px; border-radius: 7px; background: rgb(5 9 22 / 0.720); color: var(--soft); font-size: 13px; }
-.stage[data-layout=single] .name { display: none; }
+.stage[data-layout=single] .name, .player .board .name { display: none; }
+.player .board .tile-view:not(.lead) { cursor: pointer; }
 .lead .name span { color: var(--cyan); }
 .missing { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; background: var(--well); color: var(--muted); text-align: center; font-size: 14px; }
 .tile-view:not(.lead).busy::after { content: ""; position: absolute; right: 10px; top: 10px; width: 16px; height: 16px; border: 2px solid var(--cyan); border-right-color: transparent; border-radius: 50%; animation: turn 0.900s linear infinite; }
@@ -292,12 +311,39 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
 .viewing .chip { background: var(--raised); padding: 8px 14px; border-radius: 11px; }
 .viewing .chip[aria-pressed=true] { background: #0c3a4a; }
 .cameras { display: flex; gap: 6px; }
-.layouts { display: flex; }
+.layouts { display: flex; flex-wrap: wrap; gap: 4px 2px; min-width: 0; }
 .layouts .tool[aria-pressed=true] { color: var(--cyan); }
+.as-format { gap: 8px; padding: 8px 12px 8px 8px; font-size: 14px; white-space: nowrap; }
+.as-format .sketch { width: 38px; height: 26px; }
+.as-format > span:not(.sketch) { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+.as-format[aria-pressed=true] { background: #0c3a4a; }
+@media (max-width: 759px) {  /* one row under the cameras and the quality, to be pushed sideways */
+  .layouts { order: 3; flex: 1 0 100%; flex-wrap: nowrap; margin: 0 -12px; padding: 3px 12px; overflow-x: auto; scrollbar-width: none; }
+  .layouts::-webkit-scrollbar { display: none; }
+  .layouts > * { flex: none; }
+}
+@media (min-width: 1000px) {  /* one row, so that all of the player is in view. One's own formats have their names, the others show them under the mouse */
+  .viewing { flex-wrap: nowrap; }
+  .viewing > * { flex: none; }
+  .viewing .layouts { flex: 0 1 auto; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .viewing .layouts::-webkit-scrollbar { display: none; }
+  .layouts > * { flex: none; }
+  .as-format.known { padding: 8px 6px; }
+  .as-format.known > span:not(.sketch) { display: none; }
+  .controls select { min-height: 40px; margin: 0 6px; padding-top: 6px; padding-bottom: 6px; }
+}
+.layouts.more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
 .viewing select { min-height: 44px; margin-left: auto; }
+@media (max-width: 459px) {  /* the quality stays beside the cameras */
+  .viewing { column-gap: 8px; }
+  .viewing .cameras { gap: 6px; }
+  .viewing .chip { padding: 8px 11px; }
+  .viewing select { flex: 1 1 90px; min-width: 0; max-width: 132px; padding-left: 11px; padding-right: 28px; background-position-x: right 10px; }
+}
 html.filled { overflow: hidden; }
 .player.filled { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; border-radius: 0; padding: var(--top) env(safe-area-inset-right, 0px) var(--bottom) env(safe-area-inset-left, 0px); background: #000; }
 .player.filled .stage { flex: 1; aspect-ratio: auto; min-height: 0; max-height: none; }
+html.filled .player.filled { margin: 0; border-radius: 0; }  /* some pages let it go over the edge on a phone */
 @media (max-height: 480px) { .player.filled .viewing { display: none; } }
 textarea { width: 100%; padding: 10px 14px; border: 1px solid var(--edge); border-radius: 11px; background: var(--well); color: var(--text); font: inherit; resize: vertical; }
 .note { margin-top: 14px; color: var(--soft); white-space: pre-wrap; }
@@ -310,7 +356,7 @@ textarea { width: 100%; padding: 10px 14px; border: 1px solid var(--edge); borde
 .events small { display: block; }
 .button.main { background: var(--cyan); color: var(--on-cyan); }
 .player:fullscreen { display: flex; flex-direction: column; border-radius: 0; padding-bottom: var(--bottom); }
-.player:fullscreen .stage { flex: 1; aspect-ratio: auto; min-height: 0; }
+.player:fullscreen .stage { flex: 1; aspect-ratio: auto; min-height: 0; max-height: none; }
 .columns .actions { margin-top: 14px; }
 .keep .icon { width: 20px; height: 20px; }
 .keep[aria-pressed=true] { background: #0c3a4a; color: #a5f1fc; }
@@ -495,11 +541,14 @@ input[type=checkbox]:checked { border-color: var(--cyan); background: var(--cyan
 .try .stage { width: 100%; max-height: min(38dvh, 460px); }
 .try .player { border-radius: 0; }
 .stage[data-layout=board] { border-radius: 0; }
+.stage:has(> .board) { container-type: size; }  /* also on a link's page, while its video isn't made yet */
 .board { position: relative; place-self: center; height: 100%; max-width: 100%; background: #000; }
+@supports (height: 1cqh) { .board { height: min(100cqh, 100cqw / var(--ratio, 1.6)); } }  /* all of it, whatever shape is left for it: also on a full screen */
 .board .tile-view { position: absolute; }
 .board[data-fit=fill] video { object-fit: cover; }
 .stage[data-layout=cut] .screen, .stage[data-layout=cut] video { min-height: 0; }
-.cinema .stage { width: 100%; max-height: calc(100dvh - 290px); }
+.cinema .stage { width: 100%; max-height: calc(100dvh - 290px - var(--more, 0px)); }
+.cinema.told { --more: 32px; }  /* the line that says what the colors mean */
 .try .cinema .stage { max-height: min(38dvh, 460px); }
 .sample .timeline, .sample .controls { display: none; }
 /* the real sample lies over the arrangement and is seen once it moves, so that there is a picture all the time */
@@ -534,7 +583,14 @@ input[type=checkbox]:checked { border-color: var(--cyan); background: var(--cyan
 .over { position: relative; flex: 1; height: 28px; touch-action: none; cursor: grab; }
 .over > * { position: absolute; top: 11px; height: 6px; border-radius: 3px; }
 .over .have { background: var(--raised); }
-.over .piece { min-width: 3px; background: var(--cyan); }
+.over .pieces { left: 0; right: 0; background: none; }
+.over .piece { position: absolute; top: 0; height: 6px; min-width: 3px; border-radius: 3px; background: var(--cyan); }
+.whose { display: flex; align-items: center; gap: 10px; margin: 10px 0 8px; overflow-x: auto; scrollbar-width: none; }
+.whose .segments button { white-space: nowrap; }
+.parts-list { margin-top: 10px; }
+.parts-list .plain { display: flex; flex-wrap: wrap; gap: 0 12px; min-height: 44px; align-content: center; font-variant-numeric: tabular-nums; }
+.parts-list .plain b { min-width: 52px; }
+.row > button:not(.plain, .tool) { flex: none; }
 .over .window { top: 4px; height: 20px; min-width: 10px; border: 2px solid var(--soft); border-radius: 6px; }
 .line { position: relative; isolation: isolate; height: 156px; touch-action: pan-y; cursor: pointer; overflow: hidden; border-radius: 12px; background: var(--well); }
 .line > * { position: absolute; }
@@ -544,11 +600,12 @@ input[type=checkbox]:checked { border-color: var(--cyan); background: var(--cyan
 .film { left: 0; top: 28px; width: 100%; height: 68px; background: var(--raised); }
 .wave { left: 0; top: 100px; width: 100%; height: 52px; }
 .no-sound { left: 0; right: 0; top: 100px; height: 52px; display: grid; place-items: center; color: var(--soft); font-size: 14px; pointer-events: none; }
-.dim { top: 28px; bottom: 0; background: rgb(5 9 22 / 0.720); pointer-events: none; }
-.dim:first-of-type { left: 0; }
-.line .dim + .dim { right: 0; }
+.clips { inset: 0; pointer-events: none; }
+.clips > * { position: absolute; }
+.dim { top: 28px; bottom: 0; background: rgb(5 9 22 / 0.720); }
+.clips .grip + .dim:not(:last-child) { background: repeating-linear-gradient(135deg, rgb(5 9 22 / 0.860) 0 7px, rgb(5 9 22 / 0.660) 7px 14px); }  /* cut out between two parts */
 .chosen { top: 28px; bottom: 0; border: solid var(--cyan); border-width: 3px 0; pointer-events: none; }
-.grip, .grip:hover, .grip:active { top: 28px; bottom: 0; z-index: 2; width: 44px; min-height: 0; padding: 0; border-radius: 0; background: none !important; touch-action: none; cursor: ew-resize; }
+.grip, .grip:hover, .grip:active { top: 28px; bottom: 0; z-index: 2; width: 44px; min-height: 0; padding: 0; border-radius: 0; background: none !important; touch-action: none; pointer-events: auto; cursor: ew-resize; }
 /* a third of what can be pressed lies inside the chosen part: at the edge of a phone's screen the rest is not there */
 .grip.from { transform: translateX(calc(-100% + 14px)); justify-content: flex-end; padding-right: 14px; }
 .grip.to { transform: translateX(-14px); justify-content: flex-start; padding-left: 14px; }
@@ -611,7 +668,7 @@ dialog.ready { width: min(560px, calc(100vw - 32px)); }
   .crumbs .segments { order: 3; margin-left: auto; }
   .under { display: flex; align-items: end; justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; }
   .under .trim { flex: 1 1 380px; }
-  .try .stage, .try .cinema .stage { max-height: calc(100dvh - 545px); min-height: 280px; border-radius: 16px 16px 0 0; }
+  .try .stage, .try .cinema .stage { max-height: calc(100dvh - 545px - var(--more, 0px)); min-height: 280px; border-radius: 16px 16px 0 0; }
   .try .stage[data-layout=board], .sample .stage { border-radius: 16px; }
   .bench:not(.editor) .try .stage { max-height: calc(100dvh - 330px); }
   .try .player { border-radius: 16px; }
@@ -631,7 +688,14 @@ dialog.ready { width: min(560px, calc(100vw - 32px)); }
   .crumbs h1, .watch h1 { font-size: 19px; line-height: 1.3; }
   .watch > * + * { margin-top: 4px; }
   .cinema .stage { max-height: max(180px, calc(100dvh - 96px)); }
+  .cinema .legend { display: none; }  /* beside the time it says so as well */
   html:has(.bench) { scroll-padding: 8px 0 calc(var(--tabs) + var(--bottom) + 80px); }
   .bench .try { position: static; }
   .try .stage, .try .cinema .stage, .bench:not(.editor) .try .stage { max-height: max(180px, calc(100dvh - 150px)); min-height: 0; }
+}
+.about-link .tags + p { margin-top: 10px; }
+@media (max-width: 459px) {  /* equal buttons in two columns, instead of rows of which one is left alone in the last */
+  .link .actions, .columns .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .link .actions > *, .columns .actions > * { justify-content: center; white-space: nowrap; }
+  .link .actions > :last-child:nth-child(odd), .columns .actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }

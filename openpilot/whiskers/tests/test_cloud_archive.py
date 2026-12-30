@@ -84,6 +84,8 @@ class PretendHandler(BaseHTTPRequestHandler):
       return self.say(409, json.dumps({"error": "getting ready", "preparing": 3, "of": 7, "path": "C:\\private"}).encode())
     if pc.does == "nonsense":
       return self.say(200, b"<html>", "text/html")
+    if pc.does == "can't read it":
+      return self.say(500, json.dumps({"error": "This part of the video couldn't be made.", "unmade": True, "path": "C:\\private"}).encode())
     if pc.does == "fails":
       return self.say(500, b'{"error": "secret details"}')
     if pc.does == "breaks":
@@ -241,6 +243,8 @@ class TestServer(ArchiveTest):
     self.pc.does = "prepares"
     status, said = self.json(paths[1])
     self.assertEqual((status, said), (409, {"error": "getting ready", "preparing": 3, "of": 7}))
+    self.pc.does = "can't read it"  # that isn't a PC that doesn't answer: the page must not go on asking
+    self.assertEqual(self.json(paths[1]), (500, {"error": "This part of the video couldn't be made.", "unmade": True}))
 
   def test_a_connection_that_breaks_is_not_a_whole_file(self):
     self.pc.does = "breaks"
@@ -272,7 +276,8 @@ class TestServer(ArchiveTest):
     self.addCleanup(self.pc.wait.set)
     with mock.patch.object(desktop, "ANSWER", 0.3):
       began = time.monotonic()
-      self.assertEqual(self.json(f"/archive/api/drives/{HERE}")[1]["pc"], "broken")
+      self.assertEqual(self.json(f"/archive/api/drives/{HERE}")[1]["pc"], "slow")  # it took the call, so it is on
+      self.assertEqual(self.json("/archive/api/drives")[1]["why"], "slow")
       self.assertLess(time.monotonic() - began, 5)
 
   def test_ranges_and_headers_that_go_on(self):
@@ -491,7 +496,7 @@ class TestArchive(ArchiveTest):
     data = (self.disk / HERE / "files" / "1" / "ecamera.hevc").read_bytes()
     self.assertEqual(said["hashes"]["1/ecamera.hevc"], hashlib.sha256(data).hexdigest())
     self.assertEqual(said["files"]["1/ecamera.hevc"], len(data))
-    self.assertEqual(said["views"]["cabin"], {"original": 2, "hd": 2, "sd": 2})
+    self.assertEqual(said["views"]["cabin"], {"original": 2, "hd": 2, "sd": 2, "any": 2})
     self.assertEqual(sorted(said["durations"]), ["0", "1"])
     self.assertNotIn(str(self.disk), json.dumps(said))
     self.assertEqual(self.request("GET", f"/archive/api/drives/{ONLY_THERE}")[0], 404)
@@ -597,7 +602,7 @@ class TestArchive(ArchiveTest):
     self.assertTrue((b"log" * 100_000).startswith(story.unzstd_package(packed[:-9])))
     self.assertEqual(story.unzstd_package(b"not zstd at all"), b"")
     self.file(f"{HERE}/files/0/qlog.zst", packed)
-    self.assertEqual(self.patiently(f"/archive/api/story/{HERE}")[:2], (200, b'{"speed": [], "places": [], "engaged": []}'))
+    self.assertEqual(self.patiently(f"/archive/api/story/{HERE}")[:2], (200, b'{"speed": [], "places": [], "engaged": [], "known": []}'))
 
   # *** who may ask, and for what ***
 

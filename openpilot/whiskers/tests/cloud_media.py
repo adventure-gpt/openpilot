@@ -1,6 +1,7 @@
 """Recordings for the tests of WhiskersCloud, made here: a real one shows where somebody was. Only the standard library."""
 from __future__ import annotations
 
+import bz2
 import os
 import shutil
 import struct
@@ -74,6 +75,18 @@ def h264(frames: int = 1200, size: int = 500) -> bytes:
   return b"".join((START + SPS + START + PPS if i % 60 == 0 else b"") + START + picture(i, i % 60 == 0, size) for i in range(frames))
 
 
+def qlog(stretches: list, begin: float, length: float, which: int = 128) -> bytes:
+  """A small log (qlog.bz2) that only says whether openpilot was engaged, ten times a second: Event.selfdriveState as cereal writes it. Times are the
+  device's own, in seconds, like those of the small video. test_cloud_media.py reads it with cereal."""
+  out = []
+  for i in range(round(10 * length)):
+    t = begin + i / 10
+    on = any(a - 0.001 <= t < b - 0.001 for a, b in stretches)
+    event = struct.pack("<IHHQH6x", 0, 2, 1, round(t * 1e9), which)  # a pointer to two words of numbers and one pointer, and these numbers
+    out.append(struct.pack("<II", 0, 5) + event + struct.pack("<IHHHBx4x", 0, 1, 0, 0, on))
+  return bz2.compress(b"".join(out))
+
+
 def boxes(data: bytes, at: int = 0, end: int | None = None):
   """(kind, content) of each box."""
   end = len(data) if end is None else end
@@ -123,8 +136,10 @@ def complete() -> str | None:
   return None
 
 
-def film(program: str, folder: Path, seconds: list, sound: bool = True, views: tuple = ("road", "wide", "cabin"), originals: tuple = ()) -> None:
-  """A drive as it is on the server: the small video, the compressed copies, and the originals of some cameras. seconds: how long each minute is."""
+def film(program: str, folder: Path, seconds: list, sound: bool = True, views: tuple = ("road", "wide", "cabin"), originals: tuple = (),
+         copies: dict | None = None) -> None:
+  """A drive as it is on the server: the small video, the compressed copies, and the originals of some cameras. seconds: how long each minute is. copies: what
+  the encoder is told for "hd" and "sd", or they are only something like the real ones."""
   jobs = []
   for minute, length in enumerate(seconds):
     for view in views:
@@ -146,7 +161,8 @@ def film(program: str, folder: Path, seconds: list, sound: bool = True, views: t
                 ["-f", "hevc" if kind == "original" else "h264"]
         target = folder / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        jobs.append([*arguments, "-c:v", *codec, "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-threads", "2", *shape, str(target)])
+        how = copies[kind] if copies and kind in copies else ["-c:v", *codec, "-preset", "ultrafast"]
+        jobs.append([*arguments, *how, "-pix_fmt", "yuv420p", "-threads", "2", *shape, str(target)])
   with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
     list(pool.map(lambda arguments: ffmpeg(program, *arguments), jobs))
 

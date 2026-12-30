@@ -6,6 +6,7 @@ const ICONS = {
   star: "M12 4l2.5 5.100 5.500.800-4 3.900 1 5.600-5-2.700-5 2.700 1-5.600-4-3.900 5.500-.800z", trash: "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13",
   down: "M12 4v11M7 11l5 5 5-5M5 20h14", rewind: "M4 5v5h5M4.600 10A8 8 0 1 1 4 13", forward: "M20 5v5h-5M19.400 10A8 8 0 1 0 20 13",
   refresh: "M20 5v5h-5M19.400 10A8 8 0 1 0 20 13", full: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  cut: "M9 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM9 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM8.500 8.700L20 17.500M8.500 15.300L20 6.500",
   sound: "M4 10v4h3l5 4V6L7 10zM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11", mute: "M4 10v4h3l5 4V6L7 10zM16 10l4 4M20 10l-4 4",
   grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", list: "M4 6h16M4 12h16M4 18h16", next: "M9 5l7 7-7 7",
   single: "M3 6h18v12H3z", pip: "M3 5h18v14H3zM13 12h6v5h-6z", side: "M3 6h8v12H3zM13 6h8v12h-8z", edit: "M5 19h4L19 9l-4-4L5 15z", check: "M5 12l5 5 9-10", undo: "M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-3",

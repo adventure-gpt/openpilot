@@ -45,8 +45,8 @@ const perMinute = (f) => "about " + bytes((rateOf(f) + (f.sound ? 32000 : 0)) * 
 const playsHevc = () => HEVC;
 
 // a small drawing of an arrangement. lacks: cameras that a drive has nothing from
-function sketch(f, lacks = []) {
-  const box = el("span", {class: "sketch", "aria-hidden": "true"}), scale = Math.min(96 / f.width, 60 / f.height);
+function sketch(f, lacks = [], most = [96, 60]) {
+  const box = el("span", {class: "sketch", "aria-hidden": "true"}), scale = Math.min(most[0] / f.width, most[1] / f.height);
   const inner = el("span", {}, tilesOf(f).map(([camera, x, y, w, h]) => {
     const tile = el("i", {class: "of-" + camera + (lacks.includes(camera) ? " lacking" : "")});
     Object.assign(tile.style, {left: 100 * x / f.width + "%", top: 100 * y / f.height + "%", width: 100 * w / f.width + "%", height: 100 * h / f.height + "%"});
@@ -82,6 +82,7 @@ class Board {
     this.d = d;
     this.say = say || (() => {});
     this.feeds = new Map();
+    this.ensemble = new Ensemble(() => this.hear());
     this.position = 0;
     this.wants = false;
     this.rate = 1;
@@ -92,12 +93,14 @@ class Board {
   }
 
   has(camera) { return Object.values((this.d.views || {})[camera] || {}).some((n) => n > 0); }
+  get lead() { return this.ensemble.lead; }  // the one whose time and sound count
 
   arrange(recipe) {
     this.recipe = recipe;
     const cameras = recipe.cameras.filter((c) => this.has(c)), shown = cameras.length ? {...recipe, cameras} : recipe, tiles = tilesOf(shown);
     const wide = Math.max(200, this.inner.clientWidth || this.box.clientWidth || 600) * Math.min(2, devicePixelRatio || 1);
     this.box.style.aspectRatio = this.inner.style.aspectRatio = recipe.width + " / " + recipe.height;
+    this.inner.style.setProperty("--ratio", recipe.width / recipe.height);
     this.inner.dataset.fit = recipe.fit;
     for (const [camera, feed] of this.feeds) {
       if (tiles.some(([c]) => c === camera)) continue;
@@ -105,7 +108,6 @@ class Board {
       feed.tile.remove();
       this.feeds.delete(camera);
     }
-    this.lead = null;
     tiles.forEach(([camera, x, y, w, h], i) => {
       let feed = this.feeds.get(camera);
       const fresh = !feed;
@@ -116,35 +118,37 @@ class Board {
         feed.tile = el("div", {class: "tile-view"}, feed.video, feed.missing);
         const v = feed.video;
         if (camera === "road") v.poster = this.d.base + "/thumb/" + this.d.drive + ".jpg";
-        v.addEventListener("timeupdate", () => { if (feed === this.lead && !v.seeking && v.readyState > 1 && feed.wanted === null) this.at(feed.position); });
-        v.addEventListener("ended", () => { if (feed === this.lead) this.pause(); });
+        v.addEventListener("timeupdate", () => { if (feed === this.lead && !v.seeking && v.readyState > 1 && feed.wanted === null) this.at(this.ensemble.now()); });
+        v.addEventListener("ended", () => { if (feed === this.lead && !(this.wants && this.ensemble.over())) this.pause(); });
         this.feeds.set(camera, feed);
       }
       Object.assign(feed.tile.style, {left: 100 * x / recipe.width + "%", top: 100 * y / recipe.height + "%", width: 100 * w / recipe.width + "%", height: 100 * h / recipe.height + "%", zIndex: i});
       if (this.inner.children[i] !== feed.tile) this.inner.insertBefore(feed.tile, this.inner.children[i] || null);
-      if (!i) this.lead = feed;
       const small = wide * w / recipe.width < 760, there_ = (this.d.views || {})[camera] || {};
-      const quality = HEVC && camera !== "road" && there_.original > there_.hd ? "original" : "auto", wish = quality + small;
-      if (feed.wish !== wish) {
-        feed.wish = wish;
-        feed.small = small;
+      if (feed.wish !== small) {
+        feed.wish = small;
         feed.ahead = 20;
+        feed.any = minutesOf(there_);
         feed.playing = this.wants;
         feed.missing.hidden = this.has(camera);
         feed.missing.textContent = "No video from the " + VIEWS[camera].toLowerCase() + " camera in this drive";
-        if (this.has(camera)) feed.load(quality, small, this.position);
+        if (this.has(camera)) feed.load("auto", small, this.position);
+        else feed.none = true;
       }
     });
+    this.ensemble.show(tiles.map(([camera]) => this.feeds.get(camera)), this.position);
     this.hear();
   }
 
   heard(feed, what, more) {
     if (what === "peeked") return this.hear();
-    if (what === "ready") { if (feed === this.lead) this.say("ready", feed); feed.missing.hidden = true; }
+    if (what === "ready") feed.missing.hidden = true;
+    if (what === "changed") return feed.load(feed.quality, feed.small, feed.position);
     if (what === "failed" || what === "gone") {
-      feed.missing.textContent = what === "gone" ? "No video from this camera" : more;
+      feed.missing.textContent = what === "gone" ? VIEWS[feed.view] + ": " + whyNot(this.d, feed.view, this.position) : more;
       feed.missing.hidden = false;
     }
+    if (["ready", "failed", "gone"].includes(what)) this.ensemble.learned();
     if (feed !== this.lead) return;
     this.box.classList.toggle("busy", what === "busy");
     this.why.textContent = what === "busy" && more || "";
@@ -156,19 +160,20 @@ class Board {
   }
 
   together() {
-    if (!this.lead?.minutes.length) return;
-    const s = this.lead.position, on = this.lead.peeking === null && !this.lead.video.paused && !this.lead.video.seeking && this.lead.video.readyState > 2;
-    for (const feed of this.feeds.values()) if (feed !== this.lead && feed.minutes.length) feed.follow(s, on, this.rate);
+    for (const feed of this.feeds.values()) {
+      if (!feed.minutes.length || feed.wanted !== null && feed !== this.lead) continue;
+      const gap = !feed.has(this.position) && this.position < this.d.seconds - 1;
+      if (gap) feed.missing.textContent = VIEWS[feed.view] + ": " + whyNot(this.d, feed.view, this.position);
+      feed.missing.hidden = !gap;
+    }
+    this.ensemble.together(this.rate);
   }
 
   // where it lands: a minute that wasn't recorded can't be shown
   seek(s) {
-    if (this.lead?.minutes.length) {
-      const to = this.lead.inside(s);
-      if (to !== null) s = this.lead.outside(to) || s;
-    }
+    s = this.ensemble.landing(s) ?? (this.d.durations[Math.floor(s / 60)] > s % 60 ? s : Math.min(s, Math.max(0, this.ensemble.end - 0.06)));
     this.position = s;
-    for (const feed of this.feeds.values()) feed.seek(s);
+    this.ensemble.seek(s);
     return s;
   }
 
@@ -376,7 +381,7 @@ async function formatPage(alive, which, query) {
       one.box.classList.add("sample");
       one.box.querySelector(".stage").style.aspectRatio = f.width + " / " + f.height;
       one.box.addEventListener("refused", on);  // to save power: then its own picture, with Play on it
-      one.box.addEventListener("failed", () => { if (still()) { one.box.hidden = true; said.textContent += f.codec === "hevc" ? " This browser can't play it." : ""; } });
+      one.box.addEventListener("failed", () => { if (still()) { one.stop(); one.box.hidden = true; said.textContent += f.codec === "hevc" ? " This browser can't play it." : ""; } });
       picture.append(one.box);
       one.open(address, start);
       one.feed.video.loop = true;

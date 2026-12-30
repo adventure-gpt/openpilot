@@ -29,6 +29,10 @@ HERE = Path(__file__).parent
 sys.path[:0] = [str(HERE / "cloud"), str(HERE.parents[2])]
 DRIVE, MINUTES, VIEWER = "00000001--aaaaaaaaaa", 3, "v" * 44
 DRIVER = 5555
+# a simulated iPhone doesn't get the driver's tap, and there a script may only start a video without sound
+QUIETLY = ("HTMLMediaElement.prototype.start_ ||= HTMLMediaElement.prototype.play; " +
+           "HTMLMediaElement.prototype.play = function () { this.muted = true; return this.start_(); };")
+TAPS = "window.taps = 0; document.addEventListener('click', (e) => { if (e.isTrusted) taps++; }, true);"
 WATCH = """window.taps = 0; window.plays = [];
 document.addEventListener('click', (e) => { if (e.isTrusted) taps++; }, true);
 window.seen = [...document.querySelectorAll('.stage video')].map((v) => { const log = {view: v.parentNode.dataset.view, frames: [],
@@ -45,7 +49,17 @@ window.seen = [...document.querySelectorAll('.stage video')].map((v) => { const 
   const each = (now, m) => { log.frames.push([now, m.mediaTime]); v.requestVideoFrameCallback(each); }; v.requestVideoFrameCallback(each); return log; });"""
 
 
+DROVE = ((20, 57), (62, 100))  # where WhiskersPilot was on, in seconds of the drive. The links show 54 to 66
+DROVEN = """(() => { const r = document.querySelector('.cinema .timeline').getBoundingClientRect(), right = [[0, 3], [8, 12]];
+  const found = [...document.querySelectorAll('.cinema .bars:not(.past) .engaged')].map((b) => b.getBoundingClientRect())
+    .map((b) => [12 * (b.left - r.left) / r.width, 12 * (b.right - r.left) / r.width]);
+  return found.length === 2 && found.every((f, i) => f.every((t, k) => Math.abs(t - right[i][k]) < 0.25))
+    && /^WhiskersPilot on, 0:0[67] of 0:1[12]$/.test(document.querySelector('.cinema .legend').innerText.trim()); })()"""
+
+
 def make(folder: Path) -> None:
+  import cut  # ty: ignore[import-not-found]
+  from openpilot.whiskers.tests import cloud_media
   drive = folder / "drives" / DRIVE
   jobs = []
 
@@ -65,14 +79,15 @@ def make(folder: Path) -> None:
     for view in ("road", "wide", "cabin"):
       for name, size in (("hd", "1280x802"), ("sd", "640x400")):
         if view != "road" or name == "hd":
-          ffmpeg(*source(size), "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-bf", "0", "-g", "60", "-sc_threshold", "0", "-pix_fmt", "yuv420p",
-                 "-f", "h264",
+          ffmpeg(*source(size), *cut.copy_options(name), "-pix_fmt", "yuv420p", "-f", "h264",  # as encode.py makes them
                  drive / "view" / str(m) / f"{view}.{name}.h264")
     ffmpeg(*source("1928x1208"), "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none:bframes=0:keyint=30:min-keyint=30:scenecut=0",
            "-pix_fmt", "yuv420p",
            "-f", "hevc", drive / "files" / str(m) / "ecamera.hevc")
   if any(job.wait() for job in jobs):
     raise SystemExit("ffmpeg failed")
+  for m in range(MINUTES):
+    (drive / "files" / str(m) / "qlog.bz2").write_bytes(cloud_media.qlog([(1000 + a, 1000 + b) for a, b in DROVE], 1000 + 60 * m, 60))
   meta = {"added": 1_800_000_000, "time": 1_800_000_000, "keep": False, "durations": {str(m): 60 for m in range(MINUTES)},
           "files": {p.relative_to(drive / "files").as_posix(): {"size": p.stat().st_size, "sha256": "0" * 64} for p in (drive / "files").rglob("*")
                     if p.is_file()}}
@@ -112,7 +127,7 @@ class Browser:
     if iphone:
       wanted |= {"platformName": "iOS", "safari:useSimulator": True, "safari:deviceUDID": self.start_iphone()}
     self.driver = subprocess.Popen(["safaridriver", "-p", str(DRIVER)])
-    self.session = ""
+    self.session, unopened = "", 0
     for i in range(60):  # the driver itself takes minutes on a Mac that is busy with a simulator
       time.sleep(3)
       try:
@@ -120,7 +135,8 @@ class Browser:
         break
       except (OSError, RuntimeError) as e:
         print(f"no browser yet: {e}", flush=True)
-        if i == 59 or self.driver.poll() is not None or (i > 5 and not isinstance(e, ConnectionRefusedError)):
+        unopened += not isinstance(e, ConnectionRefusedError)  # the driver answers, but its Safari doesn't: that has a few tries of its own
+        if i == 59 or self.driver.poll() is not None or unopened > 5:
           raise
 
   @staticmethod
@@ -133,6 +149,7 @@ class Browser:
     print(f"starting {name} with iOS {'.'.join(map(str, system))}", flush=True)
     began = time.monotonic()
     subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=600, stdout=subprocess.DEVNULL)
+    subprocess.Popen(["open", "-g", "-a", "Simulator", "--args", "-CurrentDeviceUDID", udid])  # safaridriver waits for its window too
     for _ in range(3):
       try:
         if subprocess.run(["xcrun", "simctl", "launch", udid, "com.apple.mobilesafari"], timeout=120, check=False).returncode == 0:
@@ -206,6 +223,11 @@ class Browser:
 
   def picture(self, path: Path) -> None:
     path.write_bytes(base64.b64decode(self.call("GET", "/screenshot")))
+    if not self.iphone:  # Safari's own pictures leave the text out on GitHub's Macs with macOS 26: what is really on the screen
+      try:
+        subprocess.run(["screencapture", "-x", str(path.with_name(path.stem + "_screen.png"))], check=False, timeout=30)
+      except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"no picture of the screen: {e}", flush=True)
 
   def close(self) -> None:
     try:
@@ -228,6 +250,27 @@ def serve(folder: Path) -> str:
   web = server.Server("127.0.0.1", 0, data, {"device": "d" * 44, "viewer": VIEWER, "archive": "a" * 44})
   threading.Thread(target=web.serve_forever, daemon=True).start()
   return f"http://127.0.0.1:{web.server_address[1]}"
+
+
+def not_ours(browser: Browser, out: Path) -> None:
+  """A page with nothing but a line of text and a button: if they are missing in its picture too, it is the picture and not our page."""
+  class Words(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+      self.send_response(200)
+      self.send_header("Content-Type", "text/html")
+      self.end_headers()
+      self.wfile.write(b"<!doctype html><title>Words</title><body style='background: #246'><h1 style='color: white'>Words on a page that isn't ours</h1>" +
+                       b"<button>A button</button>")
+
+    def log_message(self, *_):
+      pass
+  words = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Words)
+  threading.Thread(target=words.serve_forever, daemon=True).start()
+  browser.call("POST", "/url", {"url": f"http://127.0.0.1:{words.server_address[1]}/"})
+  browser.until("document.querySelector('button') !== null", 30)
+  time.sleep(1)
+  browser.picture(out / "not_ours.png")
+  words.shutdown()
 
 
 def plain(browser: Browser, site: str) -> None:
@@ -279,10 +322,11 @@ def links(browser: Browser, site: str, folder: Path, out: Path, iphone: bool) ->
          f"link, {name}: there is no picture before Play")
     need(browser.until("document.querySelector('a[download]') !== null", 10), f"link, {name}: the finished video can't be saved")
     need(browser.value(fits), f"link, {name}: the page is wider than the screen")
+    need(browser.value(DROVEN), f"link, {name}: the line doesn't show where WhiskersPilot was on")
     browser.picture(out / f"link_{name}_before.png")
     if iphone:
-      browser.run("document.querySelector('.stage video').muted = true;")
-    browser.run("window.taps = 0; document.addEventListener('click', (e) => { if (e.isTrusted) taps++; }, true);" +
+      browser.run(QUIETLY)
+    browser.run(TAPS +
                 "window.waits = 0; document.querySelector('.stage video').addEventListener('waiting', () => waits++);")
     began = time.monotonic()
     how = browser.start(".stage .big")
@@ -296,7 +340,9 @@ def links(browser: Browser, site: str, folder: Path, out: Path, iphone: bool) ->
     tracks = browser.value("document.querySelector('.stage video').audioTracks?.length ?? -1")
     print(f"sound tracks: {tracks}", flush=True)
     need(tracks < 0 or tracks == (1 if name == "sound" else 0), f"link, {name}: {tracks} sound tracks")
+    need(browser.until("document.querySelector('.by-now').innerText.trim() === 'WhiskersPilot off'", 40), f"link, {name}: doesn't say when it went off")
     need(browser.until("document.querySelector('.stage video').currentTime > 7", 40), f"link, {name}: stops where the minute ends: {browser.value(state)}")
+    need(browser.until("document.querySelector('.by-now').innerText.trim() === 'WhiskersPilot on'", 40), f"link, {name}: doesn't say when it was on again")
     browser.picture(out / f"link_{name}.png")
     need(browser.until("(() => { const v = document.querySelector('.stage video'); return v.ended || v.currentTime > 11.7; })()", 40),
          f"link, {name}: doesn't get to its end: {browser.value(state)}")
@@ -382,8 +428,7 @@ def moving(browser: Browser, site: str, folder: Path, out: Path) -> list[str]:
   browser.call("POST", "/url", {"url": f"{site}{address}?moving"})
   browser.until(f"{video} !== null && {bar} === 0 && document.querySelector('.cinema .time').innerText.includes('0:12')")
   if browser.iphone:
-    browser.run("HTMLMediaElement.prototype.start_ = HTMLMediaElement.prototype.play; " +  # a script may only start a video without sound there
-                "HTMLMediaElement.prototype.play = function () { this.muted = true; return this.start_(); };")
+    browser.run(QUIETLY)
   browser.drag(line, 0.02, 0.5)
   need(at(5.7, 6.3, still), f"before Play, half of it shows the picture that is there: {browser.value(told)}")
   browser.picture(out / "moving_before_play.png")
@@ -405,6 +450,32 @@ def moving(browser: Browser, site: str, folder: Path, out: Path) -> list[str]:
   key("ArrowRight")
   need(at(4.8, 5.2, still), f"an arrow: {browser.value(told)}")
   browser.picture(out / "moving_after.png")
+
+  print("--- a link with three cameras whose video isn't made yet", flush=True)
+  videos = [{"name": "All cameras", "recipe": {"layout": "pip", "cameras": ["road", "wide", "cabin"], "width": 1280, "height": 800, "quality": 24,
+                                                "sound": True, "start": 20, "end": 50, "then": [[70, 170]], "muted": []}}]
+  browser.call("POST", "/url", {"url": f"{site}/?maker"})
+  browser.until("document.body.innerText.includes('Drives')")
+  browser.run("window.link_ = null; fetch('/api/shares', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Whiskers': '1'}, body: " +
+              json.dumps(json.dumps({"source": "cloud", "drive": DRIVE, "title": "Three cameras", "videos": videos})) +
+              "}).then((r) => r.json()).then((said) => { link_ = said.share ? said.share.token : JSON.stringify(said); });")
+  browser.until("window.link_ !== null", 60)
+  browser.call("POST", "/url", {"url": f"{site}/s/{browser.value('link_')}"})
+  every = "[...document.querySelectorAll('.cinema video')]"
+  need(browser.until(f"{every}.length === 3", 60), f"it is there at once, camera by camera: {browser.value(every + '.length')} videos")
+  if browser.iphone:
+    browser.run(QUIETLY)
+  browser.run(TAPS)
+  times = f"JSON.stringify({every}.map((v) => [v.currentTime, v.readyState, v.paused]))"
+  print("started by", browser.start(".stage .big"), flush=True)
+  need(browser.until(f"{every}.length === 3 && {every}.every((v) => v.readyState > 1 && v.currentTime > 3)", 60), f"all three play: {browser.value(times)}")
+  apart = max((browser.value(f"Math.max(...{every}.map((v) => v.currentTime)) - Math.min(...{every}.map((v) => v.currentTime))"), time.sleep(0.5))[0]
+              for _ in range(6))
+  need(apart < 0.5, f"and stay together: {apart:.2f} s apart at most")
+  browser.drag(line, 0.1, 0.5)
+  need(browser.until(f"{every}.every((v) => v.readyState > 1 && !v.seeking && v.currentTime > 60 && v.currentTime < 80)", 60),
+       f"all three go to another moment, over what was cut out: {browser.value(times)}")
+  browser.picture(out / "moving_cameras.png")
 
   print("--- the result in the editor", flush=True)
   browser.call("POST", "/url", {"url": f"{site}/?result#/edit/cloud/{DRIVE}?at=60"})
@@ -466,6 +537,8 @@ def check(folder: Path, out: Path, iphone: bool, only: str = "") -> int:
     browser.until("document.body.innerText.includes('Drives')")
     print("agent:", browser.value("navigator.userAgent"), "vendor:", browser.value("navigator.vendor"), flush=True)
     print("HEVC:", browser.value("document.createElement('video').canPlayType('video/mp4; codecs=\"hvc1.1.6.L150.B0\"')"), flush=True)
+    browser.picture(out / "app.png")
+    not_ours(browser, out)
     if only != "moving":
       failed += links(browser, site, folder, out, iphone)
     failed += moving(browser, site, folder, out)

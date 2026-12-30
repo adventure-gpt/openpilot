@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -31,11 +32,11 @@ except ImportError:  # on the server, where this folder is all there is
   import story  # ty: ignore[import-not-found]
   from store import DRIVE, GB, now, read_json, write_json  # ty: ignore[import-not-found]
 
-SIZES = {"hd": (1280, 25), "sd": (640, 26)}  # width, and x264's quality: lower is better
-GROUP = 60  # pictures from keyframe to keyframe
+SIZES = cut.COPIES  # width, and x264's quality
 AT_ONCE = 2
 BUSY = 2.0  # processors that others use, while this waits
 LONGEST = 1800  # seconds for one minute of one camera
+REST = 12  # seconds that it stands still after somebody waited for a piece of a video (cut.py)
 GENTLY: int = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "IDLE_PRIORITY_CLASS", 0)  # on Windows, for the archive on the PC
 STATE = "encoder.json"
 
@@ -83,21 +84,41 @@ def command(ffmpeg: str, source: Path, view: str, size: tuple, folder: Path) -> 
     more = i + 1 < len(sizes)
     chain.append(f"[{last}]scale={wide}:{high}:flags=bilinear,format=yuv420p" + (f",split[o{i}][n{i}]" if more else f"[o{i}]"))
     last = f"n{i}"
-    outputs += ["-map", f"[o{i}]", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(SIZES[name][1]), "-bf", "0", "-g", str(GROUP), "-sc_threshold", "0",
-                "-threads", "1", "-f", "h264", str(folder / f".{view}.{name}.h264")]
+    outputs += ["-map", f"[o{i}]", *cut.copy_options(name), "-threads", "1", "-f", "h264", str(folder / f".{view}.{name}.h264")]
   return [*cut.gently(), ffmpeg, "-nostdin", "-v", "error", "-y", "-threads", "1", "-r", str(media.FPS), "-f", "hevc", "-i", str(source), "-filter_complex",
           ";".join(chain), *outputs]
 
 
-def encode(root: Path, drive: str, minute: int, view: str, source: Path, ffmpeg: str, drives: Path | None = None) -> str:
-  """Empty if it worked, else what went wrong. Nothing is left behind of a try that failed. drives: if they aren't in root/drives."""
+def encode(root: Path, drive: str, minute: int, view: str, source: Path, ffmpeg: str, drives: Path | None = None, processes: set | None = None,
+           still=lambda: False) -> str:
+  """Empty if it worked, else what went wrong. Nothing is left behind of a try that failed. drives: if they aren't in root/drives. processes: where the
+  running ffmpeg is noted. still: whether it stands still at the moment, which isn't its fault."""
   drives, folder = drives or root / "drives", root / "encoding" / f"{drive}--{minute}--{view}"
   shutil.rmtree(folder, ignore_errors=True)
   folder.mkdir(parents=True, mode=0o700)
   try:
     about = media.index_raw(source, True)
-    subprocess.run(command(ffmpeg, source, view, (about["width"], about["height"]), folder), check=True, timeout=LONGEST, stdout=subprocess.DEVNULL,
-                   stderr=subprocess.PIPE, creationflags=GENTLY)
+    arguments = command(ffmpeg, source, view, (about["width"], about["height"]), folder)
+    with subprocess.Popen(arguments, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=GENTLY) as process:
+      if processes is not None:
+        processes.add(process)
+      try:
+        said, left = None, LONGEST / 5
+        while said is None:
+          try:
+            said = process.communicate(timeout=5)[1]
+          except subprocess.TimeoutExpired:
+            left -= not still()
+            if left <= 0:
+              raise
+      except BaseException:
+        process.kill()
+        raise
+      finally:
+        if processes is not None:
+          processes.discard(process)
+    if process.returncode:
+      raise subprocess.CalledProcessError(process.returncode, arguments[0], stderr=said)
     for size in copies(view):
       made = media.index_raw(folder / f".{view}.{size}.h264", False)
       if len(made["sizes"]) != len(about["sizes"]):  # it would run away from the other cameras, and something would be lost with the original
@@ -154,9 +175,22 @@ class Encoder:
     self.looked: set = set()
     self.load = load or Others()
     self.kitchen = cut.Kitchen(self.media, self.ffmpeg, lambda: AT_ONCE)
+    self.processes: set = set()
+    self.still = False
 
   def busy(self) -> bool:
-    return self.load() > BUSY or self.kitchen.running > 0
+    return self.load() > BUSY or self.kitchen.running > 0 or self.still
+
+  def give_way(self) -> None:
+    """Somebody who watches a video while it is made needs all processors: the copies stand still until then. They are for later, and one takes minutes."""
+    still = time.monotonic() - self.kitchen.watching < REST
+    if hasattr(signal, "SIGSTOP") and (still or self.still):
+      for process in list(self.processes):
+        try:
+          process.send_signal(signal.SIGSTOP if still else signal.SIGCONT)
+        except OSError:
+          pass  # it is done
+    self.still = still
 
   def note(self, left: int, state: str) -> None:
     write_json(self.root / STATE,
@@ -202,7 +236,7 @@ class Encoder:
   def work(self, name: str, job: tuple) -> None:
     begin = time.monotonic()
     try:
-      problem = encode(self.root, *job, self.ffmpeg)
+      problem = encode(self.root, *job, self.ffmpeg, processes=self.processes, still=lambda: self.still)
       if problem:
         print(f"{name}: {problem}", file=sys.stderr, flush=True)
         mark = self.root / "drives" / job[0] / "view" / str(job[1]) / f"{job[2]}.failed"  # so that it isn't tried for ever
@@ -232,6 +266,12 @@ def main() -> None:
     raise SystemExit("there is no ffmpeg")
   if not args.once and hasattr(socket, "AF_UNIX"):
     threading.Thread(target=cut.serve(encoder.kitchen, args.data / cut.SOCKET).serve_forever, daemon=True).start()
+
+  def watch():
+    while True:
+      encoder.give_way()
+      time.sleep(0.5)
+  threading.Thread(target=watch, daemon=True).start()
   while True:
     left, looked = encoder.step(), False
     try:

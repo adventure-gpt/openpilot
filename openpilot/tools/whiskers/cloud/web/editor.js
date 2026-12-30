@@ -1,9 +1,11 @@
 "use strict";
-// Making a video of a part of a drive: from when to when on one line, which cameras, where nothing may be heard, in which format, and for whom.
+// Making a video of a drive: which parts of it on one line, which cameras, where nothing may be heard, in which format, and for whom.
 // While somebody is choosing, the cameras' own videos are arranged in the page (Board in formats.js). "Result" plays what the server makes of it, and that
 // is what a link shows and a file holds, piece for piece.
 
 const FRAME = 0.05, LONGEST_LINK = 3 * 3600;
+const LEAST = 0.5, NEW = 30, MOST_PARTS = 40;  // seconds that a part of the video has at least, and at first
+const HOME = 120;  // the first and the last minutes of a drive can show where somebody lives
 const ENDS = [[86400, "1 day"], [7 * 86400, "1 week"], [30 * 86400, "30 days"], [90 * 86400, "90 days"], [0, "Never"]];
 
 const tenths = (s) => { const t = Math.round(s * 10) / 10; return clock(t) + "." + Math.round(t * 10) % 10; };
@@ -13,6 +15,14 @@ function readTime(text) {  // 1:02:03.5, 2:03 or 12.5
 }
 const framed = (s) => Math.round(s / FRAME) * FRAME;
 const pointSpan = (s) => Math.round(s * 1000) / 1000;
+const marksOf = (d) => (Array.isArray(d.record?.marks) ? d.record.marks : []).map((m) => Number.isFinite(m.seconds) ? m.seconds : (m.segment || 0) * 60);
+const lengthOf = (parts) => parts.reduce((sum, [a, b]) => sum + b - a, 0);
+// in order, and those that touch are one
+const joined = (parts) => [...parts].sort((p, q) => p[0] - q[0]).reduce((all, [a, b]) => {
+  const last = all[all.length - 1];
+  if (last && a - last[1] < FRAME / 2) last[1] = Math.max(last[1], b); else all.push([a, b]);
+  return all;
+}, []);
 
 // a few at a time, and what somebody looks at now first
 function inTurns(most) {
@@ -28,19 +38,20 @@ function inTurns(most) {
 
 // *** the line: pictures, sound, what is chosen, what is muted ***
 
-// cut: {start, end, muted}, changed in place. say("seek", s), say("change"), say("done")
+// cut: {parts, muted}, both pairs of seconds, changed in place. What isn't in one of the parts is left out. say("seek", s), say("change"), say("done")
 // more: what stands beside the small line of the whole drive
 function filmLine(d, cut, say, more) {
-  const total = Math.max(1, d.seconds), marks = (Array.isArray(d.record?.marks) ? d.record.marks : []).map((m) => Number.isFinite(m.seconds) ? m.seconds : (m.segment || 0) * 60);
-  const view = {from: 0, to: total}, strips = new Map(), waves = new Map(), later = inTurns(3);
-  let head = cut.start, queued = false, silent = false, stopped = false, held = null, panning = null;
+  const total = Math.max(1, d.seconds), marks = marksOf(d);
+  const view = {from: 0, to: total}, strips = new Map(), waves = new Map(), failed = new Map(), later = inTurns(3);
+  let head = cut.parts[0][0], queued = false, silent = false, stopped = false, held = null, panning = null;
   const film = el("canvas", {class: "film"}), wave = el("canvas", {class: "wave"}), ruler = el("div", {class: "ruler", "aria-hidden": "true"}), parts = el("div", {class: "parts"});
-  const dims = [el("i", {class: "dim"}), el("i", {class: "dim"})], frame = el("i", {class: "chosen"}), now = el("i", {class: "head"});
-  const grip = (which, label) => el("button", {type: "button", class: "grip " + which, role: "slider", "aria-label": label, "aria-valuemin": 0, "aria-valuemax": Math.round(total)}, el("i", {}));
-  const from = grip("from", "Start of the video"), to = grip("to", "End of the video");
+  const clips = el("div", {class: "clips"}), pieces = el("div", {class: "pieces"}), now = el("i", {class: "head"});
+  let shown = [];  // for each part of the video: its frame, its two handles, and its place on the small line
+  const grip = (clip, end) => el("button", {type: "button", class: "grip " + (end ? "to" : "from"), role: "slider", "data-clip": clip, "data-end": end, "aria-valuemin": 0, "aria-valuemax": Math.round(total),
+    onkeydown: (event) => keyed(event, clip, end)}, el("i", {}));
   const quiet = el("p", {class: "no-sound", hidden: ""}, "This drive was recorded without sound");
-  const main = el("div", {class: "line"}, ruler, film, wave, quiet, parts, dims, frame, from, to, now);
-  const part = el("i", {class: "window"}), piece = el("i", {class: "piece"}), over = el("div", {class: "over", title: "The whole drive"}, piece, part);
+  const main = el("div", {class: "line"}, ruler, film, wave, quiet, parts, clips, now);
+  const part = el("i", {class: "window"}), over = el("div", {class: "over", title: "The whole drive"}, pieces, part);
   const box = el("div", {class: "film-line"}, el("div", {class: "over-row"}, over, more), main);
   // the ends of what is looked at are a little inside, so that the handles always have their place
   const RIM = 20, span = () => view.to - view.from, width = () => main.clientWidth || 600, room = () => Math.max(60, width() - 2 * RIM);
@@ -54,6 +65,12 @@ function filmLine(d, cut, say, more) {
   }
 
   const recorded = (s) => { const m = Math.floor(s / 60); return d.durations[m] > s - 60 * m; };
+  // a computer that is busy, or a connection that breaks for a moment: once more, a few times, and slower each time
+  function anew(known, minute) {
+    const key = (known === strips ? "strip" : "wave") + minute, times = (failed.get(key) || 0) + 1;
+    failed.set(key, times);
+    if (times < 7) setTimeout(() => { known.delete(minute); if (!stopped) draw(); }, 1500 * 2 ** times);
+  }
 
   function strip(minute) {
     if (!strips.has(minute)) {
@@ -62,7 +79,7 @@ function filmLine(d, cut, say, more) {
         if (stopped) return done();
         const picture = new Image();
         picture.onload = () => { strips.set(minute, picture); draw(); done(); };
-        picture.onerror = () => done();
+        picture.onerror = () => { anew(strips, minute); done(); };
         picture.src = d.base + "/strip/" + d.drive + "/" + minute + ".jpg";
       }));
     }
@@ -74,7 +91,9 @@ function filmLine(d, cut, say, more) {
       waves.set(minute, null);
       later(async () => {
         if (stopped) return;
-        waves.set(minute, await patiently(() => get(d.base + "/wave/" + d.drive + "/" + minute + ".json"), () => !stopped));
+        try {
+          waves.set(minute, await patiently(() => get(d.base + "/wave/" + d.drive + "/" + minute + ".json"), () => !stopped));
+        } catch (error) { return anew(waves, minute); }
         const all = Object.keys(d.durations), known = all.map((m) => waves.get(Number(m)));
         quiet.hidden = !(known.every(Boolean) && known.every((w) => !w.sound));
         draw();
@@ -92,7 +111,16 @@ function filmLine(d, cut, say, more) {
     return c;
   }
 
-  const inMuted = (s) => cut.muted.some(([a, b]) => s >= a && s < b);
+  const inMuted = (s) => cut.muted.some(([a, b]) => s >= a && s < b), inVideo = (s) => cut.parts.some(([a, b]) => s >= a && s < b);
+
+  function lay() {  // a frame with two handles for each part, and what is left out around them
+    if (shown.length === cut.parts.length) return;
+    const on = clips.contains(document.activeElement) ? document.activeElement.dataset : null;
+    shown = cut.parts.map((_, i) => ({dim: el("i", {class: "dim"}), frame: el("i", {class: "chosen"}), ends: [grip(i, 0), grip(i, 1)], piece: el("i", {class: "piece"})}));
+    fill(clips, shown.map((one) => [one.dim, one.frame, ...one.ends]), el("i", {class: "dim"}));
+    fill(pieces, shown.map((one) => one.piece));
+    if (on) shown[Math.min(shown.length - 1, Number(on.clip))].ends[Number(on.end)].focus({preventScroll: true});
+  }
 
   function paint() {
     queued = false;
@@ -111,7 +139,7 @@ function filmLine(d, cut, say, more) {
       if (!known) continue;
       let loud = 0;
       for (let i = Math.floor((a - 60 * minute) * 10); i <= (b - 60 * minute) * 10 && i < known.loud.length; i++) loud = Math.max(loud, known.loud[i]);
-      const heard = !silent && known.sound && a >= cut.start && a < cut.end && !inMuted(a), h = known.sound ? Math.max(2, Math.sqrt(loud / 100) * (tall - 8)) : 1;
+      const heard = !silent && known.sound && inVideo(a) && !inMuted(a), h = known.sound ? Math.max(2, Math.sqrt(loud / 100) * (tall - 8)) : 1;
       c.fillStyle = heard ? on : off;
       c.fillRect(px, (tall - h) / 2, step - 1, h);
     }
@@ -129,17 +157,25 @@ function filmLine(d, cut, say, more) {
       times.push(tick);
     }
     fill(ruler, times);
-    const left = Math.max(-60, x(cut.start)), right = Math.min(w + 60, x(cut.end));
-    dims[0].style.width = Math.max(0, left) + "px";
-    dims[1].style.left = Math.max(0, right) + "px";
-    frame.style.left = left + "px";
-    frame.style.width = Math.max(1, right - left) + "px";
-    from.style.left = left + "px";
-    to.style.left = right + "px";
-    for (const [handle, s] of [[from, cut.start], [to, cut.end]]) {
-      handle.setAttribute("aria-valuenow", Math.round(s));
-      handle.setAttribute("aria-valuetext", tenths(s));
-    }
+    lay();
+    const seen = (s) => Math.min(w + 60, Math.max(-60, x(s))), place = (one, a, b) => { one.style.left = a + "px"; one.style.width = Math.max(0, b - a) + "px"; };
+    let before = -60;
+    shown.forEach(({dim, frame, ends, piece}, i) => {
+      const [a, b] = cut.parts[i], left = seen(a), right = seen(b);
+      place(dim, before, left);
+      place(frame, left, Math.max(left + 1, right));
+      ends.forEach((handle, end) => {
+        const s = cut.parts[i][end], name = end ? "End" : "Start";
+        handle.style.left = (end ? right : left) + "px";
+        handle.setAttribute("aria-label", name + (shown.length > 1 ? " of part " + (i + 1) : " of the video"));
+        handle.setAttribute("aria-valuenow", Math.round(s));
+        handle.setAttribute("aria-valuetext", tenths(s));
+      });
+      piece.style.left = 100 * a / total + "%";
+      piece.style.width = 100 * (b - a) / total + "%";
+      before = right;
+    });
+    place(clips.lastChild, before, w + 60);
     if (parts.children.length !== cut.muted.length) fill(parts, cut.muted.map((_, i) => el("span", {class: "muted-part", "data-part": i}, el("i", {"data-edge": 0}), icon("mute"), el("i", {"data-edge": 1}))));
     cut.muted.forEach(([a, b], i) => {
       parts.children[i].style.left = x(a) + "px";
@@ -148,8 +184,6 @@ function filmLine(d, cut, say, more) {
     part.style.left = 100 * view.from / total + "%";
     part.style.width = 100 * span() / total + "%";
     part.hidden = span() > total - 0.01;
-    piece.style.left = 100 * cut.start / total + "%";
-    piece.style.width = 100 * (cut.end - cut.start) / total + "%";
     point();
   }
   function draw() {
@@ -176,8 +210,15 @@ function filmLine(d, cut, say, more) {
 
   function sticks(s) {  // to the playhead, to a mark and to the ends
     const near = 7 / room() * span();
-    const best = [head, ...marks, 0, total].filter((m) => Math.abs(m - s) < near).sort((a, b) => Math.abs(a - s) - Math.abs(b - s))[0];
+    const best = [head, ...marks, 0, total, ...cut.parts.flat().filter((m) => m !== cut.parts[held?.clip]?.[held?.end])].filter((m) => Math.abs(m - s) < near).sort((a, b) => Math.abs(a - s) - Math.abs(b - s))[0];
     return best ?? s;
+  }
+
+  // An end goes as far as the other end of its part and the part beside it. Two parts that touch are one when it is let go
+  function pull(clip, end, s) {
+    const one = cut.parts[clip], low = cut.parts[clip - 1]?.[1] ?? 0, high = cut.parts[clip + 1]?.[0] ?? total;
+    one[end] = pointSpan(end ? Math.min(high, Math.max(s, one[0] + LEAST)) : Math.max(low, Math.min(s, one[1] - LEAST)));
+    return end ? Math.max(one[0], one[1] - FRAME) : one[0];
   }
 
   function moved(px) {
@@ -187,12 +228,8 @@ function filmLine(d, cut, say, more) {
       point();
       return say("seek", head);
     }
-    if (held.what === "from" || held.what === "to") {
-      s = framed(sticks(s - held.off));
-      if (held.what === "from") cut.start = pointSpan(Math.max(0, Math.min(s, cut.end - 0.5)));
-      else cut.end = pointSpan(Math.min(total, Math.max(s, cut.start + 0.5)));
-      head = held.what === "from" ? cut.start : Math.max(cut.start, cut.end - FRAME);
-    } else {
+    if (held.what === "end") head = pull(held.clip, held.end, framed(sticks(s - held.off)));
+    else {
       const one = cut.muted[held.part];
       if (!one) return;
       s = framed(sticks(s));
@@ -218,7 +255,7 @@ function filmLine(d, cut, say, more) {
       return;
     }
     const target = event.target, handle = target.closest(".grip"), edge = target.closest("[data-edge]");
-    held = handle ? {what: handle === from ? "from" : "to", off: at(px) - (handle === from ? cut.start : cut.end)} :
+    held = handle ? {what: "end", clip: Number(handle.dataset.clip), end: Number(handle.dataset.end), off: at(px) - cut.parts[handle.dataset.clip][handle.dataset.end]} :
       edge ? {what: "part", part: Number(edge.parentNode.dataset.part), edge: Number(edge.dataset.edge)} : {what: "head"};
     held.px = px;
     say("hold");
@@ -272,21 +309,17 @@ function filmLine(d, cut, say, more) {
   over.addEventListener("pointermove", (event) => { if (carried !== null) { const s = overAt(event) - carried; look(s - span() / 2, s + span() / 2); } });
   for (const end of ["pointerup", "pointercancel"]) over.addEventListener(end, () => { carried = null; });
 
-  for (const handle of [from, to]) handle.addEventListener("keydown", (event) => {
+  function keyed(event, clip, end) {
     const step = {ArrowLeft: -FRAME, ArrowRight: FRAME, ArrowDown: -1, ArrowUp: 1, PageDown: -10, PageUp: 10}[event.key];
     if (!step) return;
     event.preventDefault();
     event.stopPropagation();
-    held = {what: handle === from ? "from" : "to", off: 0};
-    if (handle === from) cut.start = pointSpan(Math.max(0, Math.min(framed(cut.start + step), cut.end - 0.5)));
-    else cut.end = pointSpan(Math.min(total, Math.max(framed(cut.end + step), cut.start + 0.5)));
-    head = handle === from ? cut.start : Math.max(cut.start, cut.end - FRAME);
-    held = null;
+    head = pull(clip, end, framed(cut.parts[clip][end] + step));
     show_(head);
     say("seek", head);
     say("change");
     say("done");
-  });
+  }
 
   function show_(s) {  // brings a moment into view
     if (s < view.from || s > view.to) look(s - span() / 2, s + span() / 2);
@@ -301,7 +334,7 @@ function filmLine(d, cut, say, more) {
     move(s, follow) { head = s; if (follow && (s > view.to || s < view.from) && !held) look(s - span() * 0.1, s + span() * 0.9); point(); },
     reveal: show_,
     mute(off) { if (silent !== off) { silent = off; draw(); } },
-    fit: () => { const more = Math.max(1, (cut.end - cut.start) * 0.15); look(cut.start - more, cut.end + more); },
+    fit: () => { const a = cut.parts[0][0], b = cut.parts[cut.parts.length - 1][1], more = Math.max(1, (b - a) * 0.15); look(a - more, b + more); },
     stop: () => { stopped = true; watcher.disconnect(); clearInterval(panning); },
   };
 }
@@ -348,9 +381,18 @@ async function editorPage(alive, source, name, query) {
 
   // what is being made. All of it is in cut and f, and every step of it can be undone
   const asked = Number(new URLSearchParams(query).get("at")), around = Number.isFinite(asked) && asked > 0 ? asked : null;
-  const start = around === null ? 0 : Math.max(0, Math.min(around - 10, total - 30)), cut = {start: pointSpan(framed(start)), end: pointSpan(Math.min(total, start + (around === null ? 60 : 30))), muted: [], quiet: false};
+  // Without a moment it begins at the first mark, or else in the middle: the beginning of a drive shows where the car was parked, and mostly that is at home
+  function begin() {
+    const mark = around ?? marksOf(d).find((m) => m > HOME && m < total - HOME), length = mark === undefined ? Math.min(60, Math.max(10, total / 3)) : NEW;
+    let a = mark === undefined ? (total - length) / 2 : mark - 10;
+    if (!(d.durations[Math.floor(a / 60)] > a % 60)) a = 60 * (Object.keys(d.durations).map(Number).sort((p, q) => Math.abs(p * 60 + 30 - a) - Math.abs(q * 60 + 30 - a))[0] ?? 0);
+    a = pointSpan(framed(Math.max(0, Math.min(a, total - length))));
+    return [a, pointSpan(Math.min(total, a + length))];
+  }
+  const cut = {parts: [begin()], muted: [], quiet: false};
+  let cuts = {"": cut.parts}, aim = "";  // the parts of the first video, and of the other formats that have their own. aim: whose are on the line now
   const first = formats.find((x) => x.id === favorite) || formats[0], f = recipeOf(first);  // with all its cameras, also those that this drive has nothing from
-  let format = first.id, extra = [], position = cut.start, result = null, stale = 0, gone = false, whole = null, told = null, timer = null, looping = null;
+  let format = first.id, extra = [], position = cut.parts[0][0], result = null, stale = 0, gone = false, whole = null, told = null, timer = null, looping = null;
   const lacks = (value) => value.cameras.filter((c) => !has(c));
   // What is asked for: the server leaves out a camera that there is nothing from, and says so. With none of them there is still the drive to be seen
   const among = (x, cameras) => { const some = x.cameras.filter((c) => cameras.includes(c)); return {...recipeOf(x), cameras: some.length ? some : cameras.slice(0, 1), ...(some.length < 2 ? {layout: "single"} : {})}; };
@@ -359,9 +401,12 @@ async function editorPage(alive, source, name, query) {
   // What somebody changed here is still there after a reload. The format only if it was chosen here, and since then no other one was made the first one
   try {
     const kept = around === null && JSON.parse(sessionStorage.getItem(here_) || "null");
-    if (kept && kept.cut.end <= total + 0.1) {
-      Object.assign(cut, kept.cut);
-      position = cut.start;
+    if (kept && !kept.cuts && kept.cut) kept.cuts = {"": [[kept.cut.start, kept.cut.end]]};  // from before there were several parts
+    if (kept && Object.values(kept.cuts).every((all) => all.length && all.every(([a, b]) => a < b && b <= total + 0.1))) {
+      Object.assign(cut, {muted: kept.cut.muted || [], quiet: Boolean(kept.cut.quiet), parts: kept.cuts[""]});
+      cuts = kept.cuts;
+      position = cut.parts[0][0];
+      extra = (kept.extra || []).filter((id) => formats.some((x) => x.id === id));
       const known_ = formats.find((x) => x.id === kept.format);
       if (kept.first === first.id && known_ && kept.chosen) {
         format = kept.format;
@@ -373,14 +418,15 @@ async function editorPage(alive, source, name, query) {
   } catch (error) { /* then from the beginning */ }
   const begun = JSON.stringify([f, format]);
 
-  const past = [], future = [], state = () => JSON.stringify({cut, f, format});
+  const past = [], future = [], state = () => JSON.stringify({muted: cut.muted, quiet: cut.quiet, cuts, aim, extra, f, format});
   let present = state();
   const back = (into, out) => () => {
     if (!out.length) return;
     into.push(present);
     present = out.pop();
     const was = JSON.parse(present);
-    Object.assign(cut, was.cut);
+    ({cuts, aim, extra} = was);
+    Object.assign(cut, {muted: was.muted, quiet: was.quiet, parts: cuts[aim]});
     for (const key of Object.keys(f)) f[key] = was.f[key];
     format = was.format;
     parts.draw();
@@ -417,19 +463,41 @@ async function editorPage(alive, source, name, query) {
     position = s;
     time.textContent = tenths(s);
     line.move(s, board.wants);
-    const inPart = cut.muted.findIndex(([a, b]) => s >= a && s < b);
-    muting.classList.toggle("on", inPart >= 0);
-    fill(muting, icon(inPart >= 0 ? "sound" : "mute"), el("span", {}, inPart >= 0 ? "Unmute" : "Mute part"));
-    if (board.silent !== inPart >= 0) { board.silent = inPart >= 0; board.hear(); }
+    const silent = cut.muted.some(([a, b]) => s >= a && s < b);
+    says(muting, silent ? "sound" : "mute", silent ? "Unmute" : "Mute part", silent);
+    const gap = gapAt(s);
+    says(cutting, gap ? gap.short ? "undo" : "plus" : "cut", gap ? gap.short ? "Bring back" : "Add part" : "Cut out", Boolean(gap));
+    if (at_part !== partFor(s)) fields();
+    if (board.silent !== silent) { board.silent = silent; board.hear(); }
+  }
+  // what a button does here. Only when it changes, as this runs with every picture
+  function says(which, picture_, text, on) {
+    if (which.dataset.says === text) return;
+    which.dataset.says = text;
+    which.classList.toggle("on", on);
+    fill(which, icon(picture_), el("span", {}, text));
+  }
+  const inPart = (s) => cut.parts.findIndex(([a, b]) => s >= a - 0.001 && s < b - 0.001);
+  const away = (s, [a, b]) => Math.max(a - s, s - b, 0);
+  function partFor(s) {  // the part that is meant: the one at the playhead, or else the nearest
+    const i = inPart(s);
+    return i >= 0 ? i : cut.parts.reduce((best, one, n) => away(s, one) < away(s, cut.parts[best]) ? n : best, 0);
+  }
+  function gapAt(s) {  // what is left out around this moment. short: between two parts, and little enough to be brought back as a whole
+    if (inPart(s) >= 0) return null;
+    const after = cut.parts.findIndex(([a]) => a > s), n = after < 0 ? cut.parts.length : after, a = cut.parts[n - 1]?.[1] ?? 0, b = cut.parts[n]?.[0] ?? total;
+    return {n, a, b, short: n > 0 && n < cut.parts.length && b - a <= NEW};
   }
   function loop() {  // while it plays: the line moves with every picture, and the end is the end
     looping = requestAnimationFrame(loop);
     if (!board.lead || holding || board.lead.wanted !== null || board.lead.video.seeking) return;
-    const s = board.lead.position;
-    if (position < cut.end && s >= cut.end - 0.02) {
+    const s = board.ensemble.now(), i = cut.parts.findIndex(([, b]) => position < b && s >= b - 0.02);
+    if (i >= 0 && cut.parts[i + 1]) return tell(board.seek(cut.parts[i + 1][0]));  // over what is left out
+    if (i >= 0) {
+      const last = Math.max(cut.parts[i][0], cut.parts[i][1] - FRAME);
       board.pause();
-      board.seek(Math.max(cut.start, cut.end - FRAME));
-      return tell(Math.max(cut.start, cut.end - FRAME));
+      board.seek(last);
+      return tell(last);
     }
     tell(s);
   }
@@ -448,7 +516,8 @@ async function editorPage(alive, source, name, query) {
   function toggle() {
     if (result) return result.view.playing ? result.view.pause() : result.view.go();
     if (board.wants) return board.pause();
-    if (position >= cut.end - 2 * FRAME && position <= cut.end + 0.01) go(cut.start);
+    const end = cut.parts[cut.parts.length - 1][1];
+    if (position >= end - 2 * FRAME && position <= end + 0.01) go(cut.parts[0][0]);
     board.play();
   }
 
@@ -457,9 +526,9 @@ async function editorPage(alive, source, name, query) {
     const at_ = cut.muted.findIndex(([a, b]) => position >= a && position < b);
     if (at_ >= 0) cut.muted.splice(at_, 1);
     else {
-      const long_ = Math.max(1, Math.min(5, (line.view.to - line.view.from) / 8));  // at the end of the video it is the end that is meant, not the nothing after it
-      const last = Math.max(cut.start, ...cut.muted.map(([, x]) => x).filter((x) => x <= position)), a = Math.max(last, Math.min(position, cut.end - long_));
-      const next = Math.min(cut.end, ...cut.muted.map(([x]) => x).filter((x) => x > a));
+      const long_ = few(), [begin_, end_] = cut.parts[partFor(position)];  // at the end of the video it is the end that is meant, not the nothing after it
+      const last = Math.max(begin_, ...cut.muted.map(([, x]) => x).filter((x) => x <= position)), a = Math.max(last, Math.min(position, end_ - long_));
+      const next = Math.min(end_, ...cut.muted.map(([x]) => x).filter((x) => x > a));
       if (next - a < 0.2) return;
       cut.muted.push([pointSpan(a), pointSpan(Math.min(next, a + long_))]);
       cut.muted.sort((p, q) => p[0] - q[0]);
@@ -468,32 +537,121 @@ async function editorPage(alive, source, name, query) {
     cut.quiet = false;
     changed();
   }, "Mute part");
-  const setIn = () => { cut.start = pointSpan(Math.min(position, total - 0.5)); if (cut.end < cut.start + 0.5) cut.end = pointSpan(Math.min(total, cut.start + 30)); changed(); };
-  const setOut = () => { cut.end = pointSpan(Math.max(position, 0.5)); if (cut.start > cut.end - 0.5) cut.start = pointSpan(Math.max(0, cut.end - 30)); changed(); };
+  // seconds that are cut out or muted at first: enough of them to see and to take hold of
+  function few() { return Math.max(1, Math.min(5, (line.view.to - line.view.from) / 8)); }
+  // The part at the playhead begins here. In what is left out it is the next one; after the last one another part begins, unless there is only one
+  const between = (i) => [cut.parts[i - 1]?.[1] ?? 0, cut.parts[i + 1]?.[0] ?? total];
+  function setIn() {
+    const gap = gapAt(position), i = gap ? Math.min(gap.n, cut.parts.length - 1) : inPart(position);
+    if (gap && gap.n === cut.parts.length && gap.n > 1) return add(position);
+    const [, high] = between(i), one = cut.parts[i];
+    one[0] = pointSpan(Math.min(position, high - LEAST));
+    if (one[1] < one[0] + LEAST) one[1] = pointSpan(Math.min(high, one[0] + NEW));
+    changed();
+  }
+  function setOut() {
+    const gap = gapAt(position), i = gap ? Math.max(gap.n - 1, 0) : inPart(position);
+    if (gap && gap.n === 0 && cut.parts.length > 1) return add(position - NEW);
+    const [low] = between(i), one = cut.parts[i];
+    one[1] = pointSpan(Math.max(position, low + LEAST));
+    if (one[0] > one[1] - LEAST) one[0] = pointSpan(Math.max(low, one[1] - NEW));
+    changed();
+  }
+  function add(s) {  // one more part, in what is left out there
+    const gap = gapAt(position);
+    if (!gap || cut.parts.length >= MOST_PARTS) return toast(MOST_PARTS + " parts are the most.");
+    const a = Math.max(gap.a, Math.min(s, gap.b - LEAST)), b = Math.min(gap.b, a + NEW);
+    if (b - a < LEAST) return;
+    cut.parts.push([pointSpan(a), pointSpan(b)]);
+    changed();
+  }
+  const cutting = button("cut", "Cut out a part here, bring it back, or add another one (X)", () => {
+    const gap = gapAt(position);
+    if (gap?.short) { cut.parts.push([gap.a, gap.b]); return changed(); }
+    if (gap) return add(position);
+    const i = inPart(position), [a, b] = cut.parts[i], long_ = few();
+    let from_ = Math.max(a, Math.min(position, b - long_)), to_ = Math.min(b, from_ + long_);
+    if (from_ - a < LEAST) from_ = a;
+    if (b - to_ < LEAST) to_ = b;
+    if (from_ === a && to_ === b && cut.parts.length === 1) return toast("Something has to stay in the video.");
+    const left = [[a, from_], [to_, b]].filter(([p, q]) => q > p).map((one) => one.map(pointSpan));
+    if (cut.parts.length + left.length - 1 > MOST_PARTS) return toast(MOST_PARTS + " parts are the most.");
+    cut.parts.splice(i, 1, ...left);
+    changed();
+  }, "Cut out");
   const undo = button("undo", "Undo (Ctrl+Z)", back(future, past)), redo = button("refresh", "Redo (Ctrl+Y)", back(past, future));
   const bench = el("div", {class: "transport"},
-    el("div", {}, button("rewind", "To the start of the video", () => go(cut.start)), play, button("back", "One picture back (,)", () => { board.pause(); go(position - FRAME); }), time,
+    el("div", {}, button("rewind", "To the start of the video", () => go(cut.parts[0][0])), play, button("back", "One picture back (,)", () => { board.pause(); go(position - FRAME); }), time,
       button("next", "One picture on (.)", () => { board.pause(); go(position + FRAME); })),
     el("div", {}, undo, redo));
-  const tools = el("div", {class: "transport"}, el("div", {}, button("from", "Start here (I)", setIn, "Start here"), button("to", "End here (O)", setOut, "End here"), muting));
+  const tools = el("div", {class: "transport"}, el("div", {}, button("from", "Start here (I)", setIn, "Start here"), button("to", "End here (O)", setOut, "End here"), cutting, muting));
 
   const field = (label, act) => {
     const input = el("input", {type: "text", inputmode: "decimal", autocomplete: "off", "aria-label": label, onchange: () => { const s = readTime(input.value); if (s !== null) act(s); changed(); }, onfocus: () => input.select()});
     return input;
   };
-  const starts = field("Start", (s) => { cut.start = pointSpan(Math.max(0, Math.min(s, total - 0.5))); if (cut.end < cut.start + 0.5) cut.end = pointSpan(Math.min(total, cut.start + 30)); });
-  const ends = field("End", (s) => { cut.end = pointSpan(Math.min(total, Math.max(0.5, s))); if (cut.start > cut.end - 0.5) cut.start = pointSpan(Math.max(0, cut.end - 30)); });
-  const lasts = el("b", {});
+  let at_part = 0;  // whose start and end are in the fields
+  const starts = field("Start", (s) => {
+    const one = cut.parts[at_part], [low, high] = between(at_part);
+    one[0] = pointSpan(Math.max(low, Math.min(s, high - LEAST)));
+    if (one[1] < one[0] + LEAST) one[1] = pointSpan(Math.min(high, one[0] + NEW));
+    position = one[0];
+  });
+  const ends = field("End", (s) => {
+    const one = cut.parts[at_part], [low, high] = between(at_part);
+    one[1] = pointSpan(Math.min(high, Math.max(low + LEAST, s)));
+    if (one[0] > one[1] - LEAST) one[0] = pointSpan(Math.max(low, one[1] - NEW));
+    if (away(position, one) > 0) position = Math.max(one[0], one[1] - FRAME);
+  });
+  const lasts = el("b", {}), names_ = [el("span", {}), el("span", {}), el("span", {})], list = el("div", {class: "rows parts-list", role: "group", "aria-label": "Parts of the video"});
   function fields() {
-    if (document.activeElement !== starts) starts.value = tenths(cut.start);
-    if (document.activeElement !== ends) ends.value = tenths(cut.end);
-    lasts.textContent = tenths(cut.end - cut.start);
+    at_part = partFor(position);
+    const [a, b] = cut.parts[at_part], many = cut.parts.length > 1;
+    if (document.activeElement !== starts) starts.value = tenths(a);
+    if (document.activeElement !== ends) ends.value = tenths(b);
+    lasts.textContent = tenths(lengthOf(cut.parts));
+    names_.forEach((one, i) => { one.textContent = [many ? "Start of part " + (at_part + 1) : "Start", many ? "End of part " + (at_part + 1) : "End", many ? "Length of all" : "Length"][i]; });
+    list.hidden = !many;
+    // while something is dragged the rows stay, and only what they say changes
+    const rows = many ? cut.parts.map(([p, q], i) => [i, "Part " + (i + 1), tenths(p) + " to " + tenths(q), long(q - p)]) : [];
+    if (list.children.length !== rows.length) fill(list, rows.map(([i]) => el("div", {class: "row"},
+      el("button", {type: "button", class: "grow plain", title: "Go there", onclick: () => go(cut.parts[i][0])}, el("b", {}), el("span", {})), el("span", {class: "muted"}),
+      el("button", {type: "button", class: "tool", "aria-label": "Leave part " + (i + 1) + " out", title: "Leave it out", onclick: () => { cut.parts.splice(i, 1); changed(); }}, icon("close")))));
+    rows.forEach(([i, name_, when, much]) => {
+      const row = list.children[i];
+      row.querySelector("b").textContent = name_;
+      row.querySelector(".plain span").textContent = when;
+      row.querySelector(".muted").textContent = much;
+      if (i === at_part) row.setAttribute("aria-current", "true"); else row.removeAttribute("aria-current");
+    });
+  }
+
+  // *** cuts of its own for another format ***
+
+  const nameOf = (id) => whole.find((x) => x.id === (id || format))?.name || "Video";
+  const shownNow = () => { const other = aim && whole.find((x) => x.id === aim); return fits(other ? among(other, f.cameras) : f); };
+  const whose = el("div", {class: "whose", hidden: ""});
+  function take(id) {  // whose parts are on the line
+    if (id === aim || !cuts[id]) return;
+    aim = id;
+    cut.parts = cuts[id];
+    changed();
+    go(cut.parts[0][0]);
+  }
+  function owners() {
+    for (const id of Object.keys(cuts)) if (id && !extra.includes(id)) delete cuts[id];
+    if (!cuts[aim]) aim = "";
+    cut.parts = cuts[aim];
+    const ids = Object.keys(cuts);
+    whose.hidden = ids.length < 2;
+    fill(whose, ids.length < 2 ? null : [el("span", {class: "muted"}, "Parts of"), el("div", {class: "segments", role: "group", "aria-label": "Whose parts are on the line"}, ids.map((id) =>
+      el("button", {type: "button", "aria-pressed": String(id === aim), onclick: () => take(id)}, nameOf(id))))]);
   }
 
   // *** the exact result ***
 
-  const recipe = (value = f) => ({...value, start: cut.start, end: cut.end, muted: cut.muted.map(([a, b]) => [a, b])});
-  const address = (value = f) => base + "/cut/" + name + "/" + specOf(recipe(fits(value))) + "/";
+  const recipe = (value, [[start, end], ...then] = cuts[""]) => ({...value, start, end, muted: cut.muted, ...(then.length ? {then} : {})});
+  const address = (value, all) => base + "/cut/" + name + "/" + specOf(recipe(value, all)) + "/";
   const picture = el("div", {class: "try"}, board.box), progress = el("div", {class: "progress", hidden: ""});
   const modes = ["Edit", "Result"].map((text, i) => el("button", {type: "button", "aria-pressed": String(!i), onclick: () => i ? forward() : back_()}, text));
 
@@ -512,11 +670,11 @@ async function editorPage(alive, source, name, query) {
   function forward() {
     if (result) return;
     board.pause();
-    const where = address(), mine = result = {view: cinema(where, {title: "Result", poster: where + "still.jpg", waits: base ? "Your PC is making this part" : "Making this part of the video"})};
+    const where = address(shownNow(), cut.parts), mine = result = {view: cinema(where, {title: "Result", poster: where + "still.jpg", waits: base ? "Your PC is making this part" : "Making this part of the video"})};
     board.box.hidden = bench.hidden = true;
     picture.append(mine.view.box);
     modes.forEach((m, i) => m.setAttribute("aria-pressed", String(Boolean(i))));
-    mine.view.open(where, cut.start);
+    mine.view.open(where, cut.parts[0][0], told?.where === where && told.made < told.of ? told : null);
     mine.view.go();
     follow(where, () => mine === result && !gone);
   }
@@ -537,8 +695,11 @@ async function editorPage(alive, source, name, query) {
       if (!still()) return;
       if (now_.problem) return fill(progress, el("span", {}, now_.problem));
       const done = now_.made === now_.of;
-      facts_(now_);
-      fill(progress, done ? el("span", {}, "This is exactly what gets sent: " + bytes(now_.size) + ".") : el("span", {}, "It plays while it is being made: " + Math.floor(100 * now_.made / now_.of) + " %."),
+      if (!aim) facts_(now_, where);
+      result.view.drove(shows.checked ? now_ : null);  // as whoever has the link sees it
+      if (done) result.view.finished();
+      const far = Math.floor(100 * now_.made / now_.of) + " %.";
+      fill(progress, el("span", {}, done ? "This is exactly what gets sent: " + bytes(now_.size) + "." : result.view.arranged ? "This is how it looks. The file is being made: " + far : "It plays while it is being made: " + far),
         done ? el("a", {class: "button", href: where + "video.mp4?download=1", download: ""}, icon("down"), "Save as a file") : meter(now_.made / now_.of, "Made"));
       if (done) return;
       await wait(1000);
@@ -549,13 +710,15 @@ async function editorPage(alive, source, name, query) {
   // *** what it comes to ***
 
   const summary = el("div", {class: "summary"}), warning = el("p", {class: "problem", role: "alert"});
-  function facts_(now_) {
-    told = now_;
+  function facts_(now_, where) {
+    told = {...now_, where};
     const muted = !f.sound ? "no sound" : !now_.hasSound ? "no sound: none was recorded" : !now_.sound ? "no sound: all of it is muted" : cut.muted.length ? "sound, with " + count(cut.muted.length, "muted part") : "with sound";
-    const missing = now_.seconds < cut.end - cut.start - 1 ? " (" + long(cut.end - cut.start - now_.seconds) + " of it wasn't recorded)" : "";
-    fill(summary, el("p", {class: "large"}, tenths(now_.seconds), el("span", {class: "muted"}, "about " + bytes(now_.size))),
+    const all = cuts[""], wanted = lengthOf(all), missing = now_.seconds < wanted - 1 ? " (" + long(wanted - now_.seconds) + " of it wasn't recorded)" : "";
+    fill(summary, el("p", {class: "large"}, tenths(now_.seconds) + (all.length > 1 ? " in " + count(all.length, "part") : ""), el("span", {class: "muted"}, "about " + bytes(now_.size))),
       el("p", {class: "soft"}, seenBy(now_.cameras) + ", " + muted + ". " + now_.width + " × " + now_.height + (f.codec === "hevc" ? ", HEVC" : "") + missing + "."));
-    const alarms = [now_.cameras.includes("cabin") ? "The cabin camera shows who is in the car." : null, now_.sound ? "What was said in the car can be heard." : null,
+    const parts_ = Object.values(cuts).flat(), early = parts_.some(([a]) => a < HOME), late = parts_.some(([, b]) => b > total - HOME);
+    const alarms = [early || late ? "It shows the " + (early && late ? "first and the last" : early ? "first" : "last") + " two minutes of the drive, and so perhaps where you live or park. The picture that chats show for a link stays there, also when the link has ended." : null,
+      now_.cameras.includes("cabin") ? "The cabin camera shows who is in the car." : null, now_.sound ? "What was said in the car can be heard." : null,
       now_.lacking.length ? "This part has no video from: " + seenBy(now_.lacking) + "." : null].filter(Boolean);
     fill(privacy, alarms.map((text) => el("span", {}, text)));
     privacy.hidden = !alarms.length;
@@ -566,16 +729,18 @@ async function editorPage(alive, source, name, query) {
   async function estimate() {
     const mine = ++stale, still = () => mine === stale && !gone;
     try {
-      const now_ = await patiently(() => get(address() + "state.json"), still, (text) => fill(summary, el("p", {class: "soft"}, text)));
-      if (still()) facts_(now_);
+      const where = address(fits(f)), now_ = await patiently(() => get(where + "state.json"), still, (text) => fill(summary, el("p", {class: "soft"}, text)));
+      if (still()) facts_(now_, where);
     } catch (error) {
       if (!still()) return;
       fill(summary, el("p", {class: "soft"}, error instanceof Offline ? "No connection at the moment." : error.message));
       make.disabled = !(error instanceof Offline);
+      timer = setTimeout(estimate, 6000);  // a computer that is busy answers later, and nobody should have to change something for that
     }
   }
 
   function changed() {  // one step of the user is over
+    cut.parts = cuts[aim] = joined(cut.parts);
     const next = state();
     touched = true;
     if (next !== present) { past.push(present); present = next; future.length = 0; if (past.length > 200) past.shift(); }
@@ -585,14 +750,15 @@ async function editorPage(alive, source, name, query) {
     if (result) back_();
     if (touched) try {  // who only looked keeps nothing, or a format that is used first from now on wouldn't be
       const mine = whole.find((x) => x.id === format);
-      sessionStorage.setItem(here_, JSON.stringify({cut, f, format, first: first.id, chosen: picked || JSON.stringify([f, format]) !== begun, own: !(mine && same(mine))}));
+      sessionStorage.setItem(here_, JSON.stringify({cut: {muted: cut.muted, quiet: cut.quiet}, cuts, extra, f, format, first: first.id, chosen: picked || JSON.stringify([f, format]) !== begun, own: !(mine && same(mine))}));
     } catch (error) { /* then it is gone after a reload */ }
     undo.disabled = !past.length;
     redo.disabled = !future.length;
+    owners();
     fields();
     line.mute(!f.sound);
     line.draw();
-    board.arrange(fits(f));
+    board.arrange(shownNow());
     tell(position);
     known();
     sounds_();
@@ -618,6 +784,8 @@ async function editorPage(alive, source, name, query) {
     const before = picks.scrollLeft, here_ = picks.contains(document.activeElement);
     fill(picks, whole.map((x) => el("button", {type: "button", class: "pick", "aria-pressed": String(x.id === format), onclick: () => {
       format = x.id;
+      aim = "";
+      cut.parts = cuts[""];
       Object.assign(f, recipeOf(x));
       if (cut.quiet) f.sound = false;  // who left the sound out doesn't get it back with another format
       parts.draw();
@@ -641,16 +809,24 @@ async function editorPage(alive, source, name, query) {
         toast("Saved as a format.");
       } catch (error) { toast(error.message); }
     }}, icon("plus"), "Save as a format"), mine ? el("button", {type: "button", onclick: () => { Object.assign(f, recipeOf(mine)); parts.draw(); changed(); }}, icon("undo"), "Back to “" + mine.name + "”") : null]);
-    fill(others, whole.filter((x) => x.id !== format).map((x) => el("button", {type: "button", class: "choice", "aria-pressed": String(extra.includes(x.id)), onclick: (event) => {
+    if (extra.some((id) => id === format || !whole.some((x) => x.id === id))) { extra = extra.filter((id) => id !== format && whole.some((x) => x.id === id)); owners(); }
+    fill(others, whole.filter((x) => x.id !== format).map((x) => el("button", {type: "button", class: "choice", "aria-pressed": String(extra.includes(x.id)), onclick: () => {
       if (extra.includes(x.id)) extra = extra.filter((id) => id !== x.id);
-      else if (extra.length < 3) extra.push(x.id);
+      else if (extra.length < 3) extra = [...extra, x.id];
       else return toast("Three more is the most.");
-      event.currentTarget.setAttribute("aria-pressed", String(extra.includes(x.id)));
+      changed();
     }}, x.name)));
-    extra = extra.filter((id) => id !== format && whole.some((x) => x.id === id));
+    fill(theirs, extra.map((id) => el("div", {class: "row"}, el("span", {class: "grow"}, nameOf(id), el("small", {}, cuts[id] ? count(cuts[id].length, "part") + " of its own, " + tenths(lengthOf(cuts[id])) : "The same parts of the drive")),
+      el("button", {type: "button", onclick: () => {
+        if (cuts[id]) { delete cuts[id]; if (aim === id) { aim = ""; cut.parts = cuts[""]; } return changed(); }
+        cuts[id] = cuts[""].map((one) => [...one]);
+        take(id);
+        line.box.scrollIntoView({block: "center", behavior: "smooth"});
+        toast("What you cut now is only for “" + nameOf(id) + "”.");
+      }}, cuts[id] ? "Same as the first" : "Own cuts"))));
     gaps();
   }
-  const parts = controls(f, changed, {views: d.views, inEditor: true});
+  const parts = controls(f, () => { aim = ""; cut.parts = cuts[""]; changed(); }, {views: d.views, inEditor: true});
   whole = formats;
 
   // *** the sound ***
@@ -672,15 +848,16 @@ async function editorPage(alive, source, name, query) {
   const title = el("input", {type: "text", id: "link-title", maxlength: 80, autocomplete: "off", placeholder: "Shared video"});
   const until = el("select", {id: "link-until"}, ENDS.map(([s, text]) => el("option", {value: s, selected: s === 30 * 86400 ? "" : null}, text)));
   const password = el("input", {type: "text", id: "link-password", maxlength: 128, autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "None"});
-  const download = el("input", {type: "checkbox", id: "link-download", checked: ""}), others = el("div", {class: "choices"}), privacy = el("p", {class: "privacy", hidden: ""}), make = el("button", {class: "main wide", type: "submit"}, icon("link"), "Create link");
+  const shows = el("input", {type: "checkbox", id: "link-engaged", checked: "", onchange: () => { if (result) result.view.drove(shows.checked ? told : null); }});
+  const download = el("input", {type: "checkbox", id: "link-download", checked: ""}), others = el("div", {class: "choices"}), theirs = el("div", {class: "rows"}), privacy = el("p", {class: "privacy", hidden: ""}), make = el("button", {class: "main wide", type: "submit"}, icon("link"), "Create link");
   const form = el("form", {class: "panel form link-form", onsubmit: async (event) => {
     event.preventDefault();
     warning.textContent = "";
     make.disabled = true;
     try {
       const chosen_ = whole.find((x) => x.id === format), videos = [{name: chosen_ && same(chosen_) ? chosen_.name : "Video", recipe: recipe(fits(f))},
-        ...extra.map((id) => whole.find((x) => x.id === id)).filter(Boolean).map((x) => ({name: x.name, recipe: recipe(fits(among(x, f.cameras)))}))];
-      const answer = await patiently(() => post("/api/shares", {source, drive: name, title: title.value, expires: Number(until.value), password: password.value, download: download.checked, videos}), () => !gone);
+        ...extra.map((id) => whole.find((x) => x.id === id)).filter(Boolean).map((x) => ({name: x.name, recipe: recipe(fits(among(x, f.cameras)), cuts[x.id]), ...(cuts[x.id] ? {own: true} : {})}))];
+      const answer = await patiently(() => post("/api/shares", {source, drive: name, title: title.value, expires: Number(until.value), password: password.value, download: download.checked, engaged: shows.checked, videos}), () => !gone);
       try { sessionStorage.removeItem(here_); } catch (error) { /* then it is offered once more */ }
       if (alive()) linkReady(answer.share, answer.site, password.value);
     } catch (error) { warning.textContent = error instanceof Offline ? "No connection, so there is no link yet." : error.message; }
@@ -688,7 +865,8 @@ async function editorPage(alive, source, name, query) {
   }}, el("h2", {}, "Link"), summary, el("label", {for: "link-title"}, "Title, seen by whoever has the link"), title,
   el("div", {class: "pair"}, el("div", {}, el("label", {for: "link-until"}, "Works for"), until), el("div", {}, el("label", {for: "link-password"}, "Password"), password)),
   el("label", {class: "check", for: "link-download"}, download, el("span", {}, "They can save the video")),
-  el("details", {class: "fold"}, el("summary", {}, "Offer other formats too"), el("p", {class: "muted"}, "Whoever has the link can switch between them. They show the same part, and never a camera or sound that you left out."), others),
+  el("label", {class: "check", for: "link-engaged"}, shows, el("span", {}, "They see where WhiskersPilot was on")),
+  el("details", {class: "fold"}, el("summary", {}, "Offer other formats too"), el("p", {class: "muted"}, "Whoever has the link can switch between them. They never show a camera or sound that you left out, and the same parts of the drive unless you cut one differently."), others, theirs),
   privacy, warning, make, el("p", {class: "muted"}, source === "archive" ? "It plays from your PC, so only while that is on. You can end it at any time under Share." : "It plays from the cloud at any time, also when the drive is deleted. You can end it at any time under Share."));
 
   here.leave = () => { gone = true; stale++; clearTimeout(timer); clearTimeout(soon); cancelAnimationFrame(looping); result?.view.stop(); board.stop(); line.stop(); };
@@ -702,11 +880,12 @@ async function editorPage(alive, source, name, query) {
     else if (key === "i") setIn();
     else if (key === "o") setOut();
     else if (key === "m") muting.click();
+    else if (key === "x") cutting.click();
     else if (key === "," || key === ".") { board.pause(); go(position + (key === "," ? -FRAME : FRAME)); }
     else if (key === "ArrowLeft" || key === "ArrowRight") go(position + (key === "ArrowLeft" ? -1 : 1));
     else if (key === "j" || key === "l") go(position + (key === "j" ? -10 : 10));
-    else if (key === "Home") go(cut.start);
-    else if (key === "End") go(cut.end - FRAME);
+    else if (key === "Home") go(cut.parts[0][0]);
+    else if (key === "End") go(cut.parts[cut.parts.length - 1][1] - FRAME);
     else if (key === "+" || key === "=") line.zoom(1 / 1.7);
     else if (key === "-") line.zoom(1.7);
     else return false;
@@ -717,12 +896,12 @@ async function editorPage(alive, source, name, query) {
   show(el("div", {class: "crumbs"}, el("a", {class: "back", href: from.drive + name}, icon("back"), "The drive"), shown, el("div", {class: "heading"}, el("div", {}, el("h1", {}, "Make a video"),
     el("p", {class: "soft"}, [d.title, dated(d.time || d.added), source === "archive" ? "archive" : null].filter(Boolean).join(", "))))),
   el("div", {class: "bench editor"}, el("div", {class: "showing"},
-    picture, progress, bench, line.box,
-    el("div", {class: "under"}, tools, el("div", {class: "trim"}, el("label", {}, "Start", starts), el("label", {}, "End", ends), el("p", {}, "Length", lasts)))),
+    picture, progress, bench, whose, line.box,
+    el("div", {class: "under"}, tools, el("div", {class: "trim"}, el("label", {}, names_[0], starts), el("label", {}, names_[1], ends), el("p", {}, names_[2], lasts))), list),
   el("div", {class: "editing"}, el("section", {class: "panel"}, el("h2", {}, "Format"), picks, gap, more, parts.front, el("details", {class: "fold"}, el("summary", {}, "Size, quality and codec"), parts.rest)),
     panel("Sound", sound), form)));
   if (total <= 300) line.look(0, total);
-  else line.look(cut.start - (cut.end - cut.start), cut.end + (cut.end - cut.start));
+  else { const a = cut.parts[0][0], b = cut.parts[cut.parts.length - 1][1]; line.look(a - (b - a), b + (b - a)); }
   after();
   board.seek(position);
 }

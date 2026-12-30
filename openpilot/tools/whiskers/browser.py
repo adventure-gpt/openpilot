@@ -61,7 +61,10 @@ class Page:
         return answer["result"]
 
   def run(self, script: str):
-    return self.call("Runtime.evaluate", expression=script, returnByValue=True, awaitPromise=True)["result"].get("value")
+    answer = self.call("Runtime.evaluate", expression=script, returnByValue=True, awaitPromise=True)
+    if answer["result"].get("className") in ("SyntaxError", "DOMException") and "SyntaxError" in answer["result"].get("description", ""):
+      raise ValueError(f"{answer['result']['description'].splitlines()[0]} in {script[:300]}")  # a mistake in the check, which would find nothing wrong
+    return answer["result"].get("value")
 
   def size(self, width: int, height: int = 800) -> None:
     self.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
