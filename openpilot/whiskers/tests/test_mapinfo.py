@@ -330,6 +330,34 @@ class TestLimits(MapTestCase):
     ahead = self.car(town).drive(0, 100)
     assert (ahead.speed_limit, ahead.next_limit, ahead.next_distance, ahead.stops, ahead.curves) == (0.0, 0.0, 0.0, [], [])
 
+  def highway(self, *limits: tuple[float, str]) -> Car:
+    """Stretches of one, with their lengths and limits"""
+    town, north = Town(), 0.0
+    for length, limit in limits:
+      town.road((0, north), (0, north + length), name="Freeway", highway="motorway", oneway="yes", **({"maxspeed": limit} if limit else {}))
+      north += length
+    return self.car(town)
+
+  def said(self, car: Car, *places: float, **how) -> list[tuple[int, int]]:
+    looks = [car.drive(0, north, speed=31.0, **how) for north in places]
+    return [(round(a.speed_limit / MPH), round(a.next_limit / MPH)) for a in looks]
+
+  def test_a_bridge_that_was_forgotten(self):
+    """An interstate: 70 mph since years, and 65 on a dozen bridges of 20 to 84 m"""
+    bridges = ((900, "70 mph"), (45, "65 mph"), (110, "70 mph"), (84, "65 mph"), (900, "70 mph"), (600, "65 mph"), (900, "70 mph"))
+    places = [*range(400, 1700, 31)]
+    route = {"route": [(0, 0), (0, 3500)]}
+    for how in ({}, route):
+      assert set(self.said(self.highway(*bridges), *places, **how)) == {(70, 0), (70, 65)}, how
+    assert self.said(self.highway(*bridges), 800, 2000, 2100, 2580, 2700) == [(70, 65), (70, 65), (65, 70), (65, 70), (70, 0)], "600 m are meant"
+
+  def test_a_gap_in_the_limits(self):
+    assert set(self.said(self.highway((900, "65 mph"), (21, ""), (900, "65 mph")), *range(700, 1100, 9))) == {(65, 0)}
+
+  def test_a_short_stretch_with_another_limit_after_it(self):
+    car = self.highway((900, "70 mph"), (80, "65 mph"), (900, "55 mph"))
+    assert self.said(car, 800, 940, 1000) == [(70, 65), (65, 55), (55, 0)]
+
   def test_a_tag_that_is_no_number(self):
     assert [builder.speed(t) for t in ("35 mph", "35mph", "50", "walk", "none", "US:urban", "", None, "1e9")] == \
       [1565, 1565, 1389, 0, 0, 0, 0, 0, 0]
@@ -591,6 +619,45 @@ class TestMotorwayCurves(MapTestCase):
     curve, = self.exit((8, 730), *loop[1:])
     self.assertAlmostEqual(curve.radius, 60, delta=12)
     assert curve.heading > 200 and 440 < curve.start < 560, curve
+
+  def parted(self, *half, before: float = 700.0, **tags) -> tuple[list, list]:
+    """A two-way road that parts into halves: the curves on the way into one of them, with a route and without"""
+    town = Town()
+    town.road((0, 0), (0, before), name="State Road", highway="primary", maxspeed="50 mph")
+    town.road((0, before), *half, name="State Road", highway="primary", maxspeed="50 mph", oneway="yes", **tags)
+    car = self.car(town)
+    return car.drive(0, 400, speed=23.0, route=[(0, 0), (0, before), *half]).curves, car.drive(0, 400, speed=23.0, route=[]).curves
+
+  def test_a_road_that_parts_does_not_bend(self):
+    """A state road: 14 degrees over and 18 back within 14 m, and then a gentle bend. It was a curve for 23 mph"""
+    way, place, heading = [], np.array([0.0, 700.0]), 0.0
+    for turn, length in ((14, 14), (-18, 20), (-2, 23), (-1, 21), (-5, 20), (-3, 24), (-1, 25), (-5, 24), (0, 300)):
+      heading += turn
+      place = place + length * np.array([math.sin(math.radians(heading)), math.cos(math.radians(heading))])
+      way.append(tuple(place))
+    for curves in self.parted(*way):
+      assert all(math.sqrt(2.0 * c.radius) > 50 * MPH for c in curves), curves
+
+  def test_a_road_that_parts_in_a_steep_jog(self):
+    """A US highway: 38 degrees over and 38 back within 12 m"""
+    for curves in self.parted((7.4, 709.5), (7.4, 1200)):
+      assert curves == []
+
+  def test_what_bends_where_a_road_parts(self):
+    for curves in self.parted((0, 720), (10, 750), (40, 780), (300, 900)):
+      assert min(c.radius for c in curves) < 80, f"to the right and on: {curves}"
+    for curves in self.parted((12, 715), (24, 750), (24, 1200)):
+      assert min(c.radius for c in curves) < 50, f"24 m over to the side: {curves}"
+
+  def test_a_road_that_parts_before_a_roundabout(self):
+    town = Town()
+    ring = [(20 * math.sin(a), 740 - 20 * math.cos(a)) for a in np.linspace(0, 2 * np.pi, 17)[:-1]]
+    town.road((0, 0), (0, 690), name="Main Street", highway="primary")
+    town.road((0, 690), (4, 700), ring[1], name="Main Street", highway="primary", oneway="yes")
+    town.road(*ring, ring[0], name="Main Street", highway="primary", junction="roundabout")
+    town.road(ring[7], (0, 800), (0, 1200), name="Main Street", highway="primary")
+    route = [(0, 0), (0, 690), (4, 700), *ring[1:8], (0, 800), (0, 1200)]
+    assert min(c.radius for c in self.car(town).drive(0, 400, speed=15.0, route=route).curves) < 30
 
   def test_a_signed_speed_counts(self):
     curve, = self.bend("motorway", 300, maxspeed="65 mph", maxspeed__advisory="45 mph").drive(0, 100, speed=29.0).curves
