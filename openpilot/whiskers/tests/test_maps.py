@@ -535,9 +535,28 @@ class TestMapboxTiles(OpenpilotTestCase):
     now[0] += archive.RETRY + 1
     self.answers = [b'theirs again']
     assert archive.get(0, 0, 0) == b'theirs again'
-    driving, name = tile_sources.open_tiles(params, wait=False)
-    driving.close()
-    assert name == "mapbox" and isinstance(driving, MapboxTiles), "what the driving model gets is as before"
+
+  def test_the_driving_model_gets_the_map_on_the_device(self):
+    """Whatever the screen shows. Without such a map it gets Mapbox's."""
+    params = Params()
+    params.put("MapboxToken", SECRET, block=True)
+    for choice in ("auto", "mapbox"):
+      params.put("NavTilesSource", choice, block=True)
+      archive, name = tile_sources.open_tiles(params, wait=False, driving=True)
+      archive.close()
+      assert name == "mapbox" and isinstance(archive, MapboxTiles), choice
+    (self.folder / "home.pmtiles").write_bytes(make_archive())
+    for choice in ("auto", "mapbox"):
+      params.put("NavTilesSource", choice, block=True)
+      archive, name = tile_sources.open_tiles(params, wait=False, driving=True)
+      archive.close()
+      assert name.startswith("local:") and name.endswith(" + mapbox"), choice
+    source = patch('openpilot.selfdrive.navigation.mapsd.latest_gps_source', return_value=None)
+    with source, patch.object(tile_sources, "candidates", side_effect=OSError) as asked:
+      d = MapsD()
+      d.tracker = MagicMock()
+      d.update(MagicMock(updated={'navRoute': False}))
+    assert asked.call_args.args[3] is True, "mapsd asks for the model's map"
 
   def test_who_gets_it(self):
     params = Params()

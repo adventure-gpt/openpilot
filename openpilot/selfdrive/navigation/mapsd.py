@@ -52,7 +52,7 @@ class MapsD:
     try:
       if self.tracker is not None and now >= self.retry_at:
         if self.renderer is None:
-          archive, self.tile_source = open_tiles(wait=False)  # WhiskersPilot: local / http / Mapbox tiles
+          archive, self.tile_source = open_tiles(wait=False, driving=True)  # WhiskersPilot: local / http / Mapbox tiles
           self.renderer = MapRenderer(archive)
           cloudlog.warning(f'mapsd: map tiles from {self.tile_source}')
         if not self.prefetched:
