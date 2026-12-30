@@ -65,7 +65,7 @@ lead, so what it asks for counts whichever of them is in charge. At most 2.5 m/s
   25 m and drives on, with no line of the map before it. It sets off when the model asks for more than 0.3 m/s², and for 4 s after that only the model
   asking for less than 0.1 m/s², or a line of the map within 25 m, makes it stop again. Without a car ahead nothing changes: at a crossing (0e 4:25) a first try would have let the car set off by itself. Nor does the plan's
   slowest place count as a sign on no map while the car brakes with more than 2.5 m/s² for the car ahead: behind highway traffic that braked hard and rolled on it came to a full stop.
-- **Curves** are taken at 1.9 m/s² sideways. With a map the bend is the geometric mean of the model's, which is too straight, and the map's, which is too tight: over 62 bends
+- **Curves** are taken at 1.9 m/s² sideways, and wide ones (ramps, highways) with more, up to 2.4 from 250 m of radius on: see [Ramps](#ramps-and-highway-bends-2026-12-30). With a map the bend is the geometric mean of the model's, which is too straight, and the map's, which is too tight: over 62 bends
   that was right on average from 2 to 6 s ahead. Without one the model's own counts, at 1.4 when it is 4 s away. At most 1.5 m/s² of braking, 0.7 far away, and less when the
   car is only a little too fast. The slope of the road here counts for the next second, not for a bend farther on.
 - **Cars ahead**: 1.8 s instead of 1.45 with Standard, in the lead planner and here. The speed of the car ahead is checked against how fast the gap shrinks. For the extra
@@ -443,3 +443,24 @@ always corrects the car, half of the time late, and stops fully at 80 of 100 vis
 | Real sign certain, share of 100 visits | 98% | 94% |
 | The same, of 600 visits | 83% | 94% |
 | The same, of 100, if you often roll through faster than 9 mph (5 of 100, and 50 full stops) | 87% | 61% |
+
+## Ramps and highway bends (2026-12-30)
+
+"There was at least one turn it slowed for that I would have preferred it not slow for." The likely one, an interchange (00000021, 10:24): from 63 to 52 mph, and then the
+driver's foot on the gas for ten seconds, up to 68. Two rules braked, both with more than 1 m/s²: the one for curves on the map (`map_curves.py`), and the one for bends in the camera's
+plan, which takes the map's word for how tight they are. A badly drawn point had made 118 m of radius out of 300, which `road_ahead.py` no longer falls for. But
+with 300 m both would still have slowed to about 55.
+
+Both allowed 1.9 to 2.0 m/s² sideways in every bend. That suits a corner. A ramp is built for more: it is banked. In nine of ten bends that day above 45 mph
+the bank took at least 0.5 m/s², and on this ramp 0.6 of 2.0. So from 120 m of radius on (35 mph) both allow more, and from 250 m on (55 mph) 0.5 more. Not with the wipers on
+near freezing, nor for half an hour after.
+
+| Steering, that day's drives | Full power at, on flat road |
+|---|---|
+| 20 to 30 mph | about 2.2 m/s² |
+| 30 to 40 mph | about 2.6 |
+| above 50 mph | about 2.8 |
+
+The recorded moments again, with the car's own speed: on the ramp neither rule brakes any more (1.5 and 1.2 before), nor at an interchange that it had slowed for from 67 to 59 mph (0000001d,
+13:37). The slowdown for a 16 mph corner at the end of a ramp (00000021, 22:34) is as before. **Not driven yet.** On a flat bend as wide as a ramp, 2.5 m/s² would take
+nine tenths of the steering's power: that hasn't been seen on the road.
