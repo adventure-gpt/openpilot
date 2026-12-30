@@ -85,6 +85,11 @@ class RouteAhead:
   def has(self, edge: md.Edge, here: float) -> bool:
     return any(p.edge.id == edge.id and p.start - here < 100.0 and p.end - here > -60.0 for p in self.pieces)
 
+  def turned_off(self, edge: md.Edge, here: float) -> bool:
+    """Whether the route has already left the road that the car is on"""
+    piece = next((p for p in self.pieces if p.end > here), None)
+    return piece is not None and piece.edge.id != edge.id and not road_ahead.same_road(edge, piece.edge) and self.has(edge, here)
+
 
 def along_road(details: md.MapDetails, at: road_ahead.Match, moved: float, shown: float = 0.0) -> Ahead:
   pieces = road_ahead.follow(details, at)
@@ -99,6 +104,9 @@ def along_road(details: md.MapDetails, at: road_ahead.Match, moved: float, shown
 def off_the_line(route: Ahead, road: Ahead) -> Ahead:
   """The car is on another road than the route's, such as the bypass lane of an intersection that the route goes through the middle of: what is
   on its own road counts as far as that goes, then what is on the route."""
+  if road.speed_limit:
+    # driving on past a turn of the route, the sign said the limit of the road not taken for 5 s
+    route = replace(route, speed_limit=road.speed_limit, next_limit=road.next_limit, next_distance=road.next_distance)
   return replace(route, line=road.line, stops=road_ahead.merge([*road.stops, *(s for s in route.stops if s.distance > road.reach)]),
                  curves=[*road.curves, *(c for c in route.curves if c.start > road.reach)][:road_ahead.MAX_CURVES])
 
@@ -204,6 +212,10 @@ class MapInfo:
         self.route.update(details, progress)
         here = progress + moved
         limit, following, distance = road_ahead.speed_limits(self.route.pieces, here, shown=self.shown)
+        if at is not None and limit and self.route.turned_off(at.edge, here):  # at the corner, and maybe the driver doesn't take it
+          under = at.edge.speed[0 if at.direction > 0 else 1]
+          if under and abs(under - limit) > 0.1:
+            limit, following, distance = under, limit, 0.0
         curves = [road_ahead.Curve(c.start - here, c.end - here, c.radius, c.heading, c.advisory) for c in self.route.curves
                   if c.end > here and c.start < here + road_ahead.HORIZON]
         ahead = Ahead(limit, following, distance, road_ahead.stops_on(self.route.pieces, here), curves[:road_ahead.MAX_CURVES], True, name,
