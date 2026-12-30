@@ -16,8 +16,8 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.desire_helper import LANE_CHANGE_SPEED_MIN, DesireHelper
 from openpilot.selfdrive.selfdrived.events import ET, EVENTS
 from openpilot.whiskers.car_state import LCA_WATCHING, blind_spots_watched, has_blind_spot_sensors
-from openpilot.whiskers.lane_change import (AUTO_SPEED_MIN, CLEAR_STEADY, LEFT, NONE, RIGHT, SETTLE_SECONDS, SIGNAL_STEADY, Guidance, LaneChangeAssist,
-                                            LaneView, route_signals, turn_signals_supported)
+from openpilot.whiskers.lane_change import (AUTO_SPEED_MIN, CLEAR_STEADY, LEFT, NONE, REQUEST_MORE, REQUEST_SECONDS, RIGHT, SETTLE_SECONDS, SIGNAL_STEADY,
+                                            Guidance, LaneChangeAssist, LaneView, route_signals, turn_signals_supported)
 
 State = log.LaneChangeState
 OFF, PENDING, CHANGING = State.off, State.preLaneChange, State.laneChangeStarting
@@ -117,6 +117,32 @@ class TestCars(unittest.TestCase):
       assert blind_spots_watched(CI) == (status == LCA_WATCHING), status
     civic = interfaces[CIVIC.carFingerprint](CIVIC)
     assert not blind_spots_watched(civic)
+
+
+class TestManyLanes(Case):
+  """Three lanes, and the route leaves on the right."""
+  def asks(self, guides, distance, left=True, right=True, left_edge=9.0, right_edge=9.0) -> str:
+    a = self.assist("WhiskersRouteLaneChange")
+    self.nav = Nav("off ramp", "slight right", distance, guides=[(distance, guides)])
+    self.model = model(left=left, right=right, left_edge=left_edge, right_edge=right_edge)
+    self.run_for(a, 1.5, car())
+    return str(self.message(a).routeRequest)
+
+  def test_two_changes_are_asked_for_earlier(self):
+    one_lane = [False, False, True]
+    leftmost = {"left": False, "left_edge": 3.0}
+    late, early = 0.9 * REQUEST_SECONDS * FAST, (REQUEST_SECONDS + 0.8 * REQUEST_MORE) * FAST
+    assert self.asks(one_lane, late, **leftmost) == self.asks(one_lane, late) == RIGHT
+    assert self.asks(one_lane, early, **leftmost) == RIGHT, "two lanes to go"
+    assert self.asks(one_lane, early) == NONE, "one, as far as anybody can tell"
+    assert self.asks(one_lane, (REQUEST_SECONDS + 1.5 * REQUEST_MORE) * FAST, **leftmost) == NONE
+
+  def test_exit_with_two_lanes(self):
+    leftmost = {"left": False, "left_edge": 3.0}
+    late = 0.9 * REQUEST_SECONDS * FAST
+    assert self.asks([False, True, True], late, **leftmost) == RIGHT, "from the leftmost lane it takes one"
+    assert self.asks([False, True, True], late) == NONE, "from the middle none"
+    assert self.asks([False, True, True], late, right=False, right_edge=3.0) == NONE
 
 
 class TestSpeed(Case):

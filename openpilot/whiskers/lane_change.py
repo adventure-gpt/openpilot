@@ -53,6 +53,8 @@ SETTLE_SECONDS = 4.0       # between two lane changes
 # for the route
 REQUEST_SECONDS = 40.0     # start asking this long before the maneuver
 REQUEST_MIN_DISTANCE = 400.0
+REQUEST_MORE = 25.0        # s earlier for each further lane on a highway: asking, the signal, a gap, the nudge and the lane change itself
+MOST_CHANGES = 3
 TOO_LATE_SECONDS = 6.0     # closer than this, stay in the lane and let navd find another way
 TOO_LATE_DISTANCE = 60.0
 REQUEST_STEADY = 0.5       # seconds the need for a lane change has to last
@@ -171,17 +173,23 @@ class Guidance:
   def side(self) -> str:
     return LEFT if 'left' in self.modifier or self.modifier == 'uturn' else RIGHT if 'right' in self.modifier else NONE
 
+  @staticmethod
+  def lanes_beside(lanes: LaneView, side: str, count: int) -> int:
+    """How many lanes there are on that side of the car. The model sees one at most, so it says "at least". Where the road ends right beside the car on
+    the other side, it is in the outermost of the lanes that the map counts there."""
+    seen = lanes.count[side]
+    return max(seen, count - 1) if seen > 0 and lanes.count[other(side)] == 0 else seen
+
   def lane_change(self, lanes: LaneView, v_ego: float) -> tuple[str, bool]:
     """(the way the route needs a lane change, whether it has to wait for an earlier exit to pass)."""
     side = self.side
     if not self.valid or side == NONE or self.type not in LANE_MANEUVERS or not math.isfinite(self.distance):
       return NONE, False
-    if not max(TOO_LATE_DISTANCE, TOO_LATE_SECONDS * v_ego) < self.distance < max(REQUEST_MIN_DISTANCE, REQUEST_SECONDS * v_ego):
+    if self.distance <= max(TOO_LATE_DISTANCE, TOO_LATE_SECONDS * v_ego):
       return NONE, False
     if side == LEFT and not self.motorway:
       return NONE, False  # what looks like a lane may be for oncoming traffic
-    ours = lanes.count[side]  # lanes between the car's and the maneuver's side of the road
-    if ours < 1:
+    if lanes.count[side] < 1:
       return NONE, False
 
     def from_side(valid: list[bool]) -> list[bool]:
@@ -196,7 +204,12 @@ class Guidance:
       allowed = [0]
     else:
       return NONE, False  # a fork without lane guidance: no telling which lanes go which way
+    # lanes between the car's and the maneuver's side of the road
+    ours = self.lanes_beside(lanes, side, len(here[0])) if here and self.motorway else lanes.count[side]
     if not allowed or ours <= max(allowed):
+      return NONE, False
+    changes = min(ours - max(allowed), MOST_CHANGES)
+    if self.distance >= max(REQUEST_MIN_DISTANCE, (REQUEST_SECONDS + REQUEST_MORE * (changes - 1)) * v_ego):
       return NONE, False
     for distance, valid in self.guides:
       if 0.0 < distance < self.distance - SAME_PLACE:

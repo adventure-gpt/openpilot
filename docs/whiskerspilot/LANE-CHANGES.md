@@ -27,6 +27,10 @@ The car never changes lanes without its own turn signal on. You are responsible 
 **A signal for a turn of the route is not for a lane.** Within 200 m or 12 seconds of a turn of the route, a signal that way starts no lane change, also with the usual nudge
 ([TURNS.md](TURNS.md)).
 
+**It knows its lane where that can be told (2026-12-30).** The driving model sees one lane beside the car at most. Where the road ends right beside the car, it is in the
+outermost lane, and the map says how many there are. So from the far lane of a highway it asks 25 seconds earlier for each further lane (65 s before an exit two lanes away
+instead of 40), and it asks for an exit of two lanes from there, too. Before, it took itself to be in the right lane already. In a middle lane it still goes by what it sees.
+
 **To stop a lane change:** turn the wheel the other way, signal the other way, or brake or cancel as always. In the first second and
 a half a car appearing in the blind spot stops it too. Stopping one, or signaling away from what the route wants, also stops the
 route from asking again until its next turn or exit.
