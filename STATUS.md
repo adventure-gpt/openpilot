@@ -60,7 +60,7 @@ without a reason. [The measurements](docs/whiskerspilot/APPROACH.md#the-drive-of
 the recorded pictures, separate settings for stopping and pulling off in Normal and Aggressive, and five fixes from a review: a map lost for a moment, a sign farther on, crossing cars, Firm, and snow. `docs/whiskerspilot/APPROACH.md`.
 
 **After the audit of the same day, `d4a739a84`, not driven:** in the closed loop on recorded video it stands before the line at all four signs of drive 0e, also at the two that no map has, with 1.4 to 1.6 m/s² at most, and
-2.4 at the late one (16:13). A tap of the gas no longer cancels a stop, the snow rule applies only near freezing. No new needless stop on parts of five drives. Open: a needless stop at a corner (0e, 2:20), as before.
+2.4 at the late one (16:13). A tap of the gas no longer cancels a stop, the snow rule applies only near freezing. In the car since 2026-12-29 evening. It also stopped needlessly in two tight bends (0e, 2:20 and drive 7, 27:03): fixed after it, not driven.
 [The numbers](docs/whiskerspilot/APPROACH.md#the-audits-notes-of-2026-12-29-the-last-40-m-a-tap-of-the-gas-the-second-sign).
 
 **On `whiskerspilot-longfix` since then, not driven yet:** at that stop sign 11.3 s of braking instead of 13.1 and 1 m further forward, the light unchanged; the 3X's position corrected for its age of
