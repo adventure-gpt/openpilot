@@ -355,7 +355,9 @@ def settings(db, say=print) -> list[str]:
   km = driven_with(db)
   ready = [f.param for f in features.FEATURES if f.untried and not f.waits_for and km.get(f.param, 0) >= DRIVEN]
   for param in ready:
-    say(f"{features.BY_PARAM[param].title}: driven {km[param]:.0f} km, set untried=False for {param} in whiskers/features.py")
+    say(f"{features.BY_PARAM[param].title}: on for {km[param]:.0f} km. Set untried=False for {param} in whiskers/features.py if the logs show it at work")
+  if ready:  # on 2026-12-30, 34 had been on for 25 km or more, and the logs showed 5 of them at work
+    say("On isn't at work: whiskersSpeedPlan.slowedBy, whiskersRoadSigns.looking and the like say which of them did something")
   if not ready:
     say("Settings says it right")
   return ready
