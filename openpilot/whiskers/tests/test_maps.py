@@ -535,6 +535,9 @@ class TestMapboxTiles(OpenpilotTestCase):
     now[0] += archive.RETRY + 1
     self.answers = [b'theirs again']
     assert archive.get(0, 0, 0) == b'theirs again'
+    driving, name = tile_sources.open_tiles(params, wait=False)
+    driving.close()
+    assert name == "mapbox" and isinstance(driving, MapboxTiles), "what the driving model gets is as before"
 
   def test_who_gets_it(self):
     params = Params()

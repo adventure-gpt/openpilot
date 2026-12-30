@@ -6,7 +6,8 @@ NavTilesSource = auto | local | http | mapbox
          (/data/media/0/navigation on the device, ~/.comma/navigation on PC). Fully offline. Make one with
          `openpilot/tools/whiskers/maps.py extract` (a region of the Protomaps planet build).
 * http:  NavTilesUrl, any HTTP(S) server that serves byte ranges (Caddy/nginx/S3/R2...). Cached on disk.
-* mapbox: Mapbox's own tiles, with the token that routes and search use. See mapbox_tiles.py. While there is no connection, the file on the device.
+* mapbox: Mapbox's own tiles, with the token that routes and search use. See mapbox_tiles.py. While there is no connection, the screen
+         shows the file on the device.
 
 auto takes local, or http if there is none and a URL is set, and Mapbox for the places that this map doesn't cover, if there is a token and the
 WhiskersMapboxMap setting is on. So at home
@@ -161,7 +162,8 @@ def open_tiles(params: Params | None = None, osm_only: bool = False, wait: bool 
         return Beyond(archive, sources[-1][1]()), f"{name} + mapbox"
       except Exception as e:
         cloudlog.error(f"no Mapbox tiles beyond the first map ({type(e).__name__})")
-    if name == "mapbox" and (path := local_archive(params)) is not None:
+    # only for the screen, which waits. mapsd's pictures go to the driving model: what that one gets in a dead zone stays as it is, no picture
+    if name == "mapbox" and wait and (path := local_archive(params)) is not None:
       try:
         return WithoutConnection(archive, PMTiles(LocalTiles(path))), f"{name} + local:{path}"
       except Exception as e:
