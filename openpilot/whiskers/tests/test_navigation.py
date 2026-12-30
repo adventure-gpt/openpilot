@@ -1,4 +1,5 @@
 """WhiskersPilot navigation backends: routing fallback, tile sources, destination search and the phone page."""
+import itertools
 import json
 import os
 import re
@@ -166,6 +167,58 @@ class TestRouteEngineFallback(OpenpilotTestCase):
       assert engine.route[1]['distance'] == (said if said != 0.3 else engine.route[1]['distance']), (said, end)
       engine.send_instruction()
       assert engine.pm.send.call_args.args[1].valid
+
+  def drive(self, engine, path, speed=10.):
+    """Once a second along (east, north) in meters: whether a new route was wanted, the step, and whether it counted as off the route"""
+    seen = []
+    for a, b in itertools.pairwise(path):
+      length = np.hypot(b[0] - a[0], b[1] - a[1])
+      for along in np.arange(0., length, speed):
+        x, y = (a[i] + (b[i] - a[i]) * along / length for i in (0, 1))
+        engine.last_position, engine.last_speed = (x / 111195, y / 111195), speed
+        engine.last_bearing = float(np.degrees(np.arctan2(b[0] - a[0], b[1] - a[1])) % 360)
+        wanted = engine.should_recompute()
+        engine.send_instruction()
+        seen.append((wanted, engine.step_idx, sent(engine, 'whiskersNavState').offRoute))
+    return seen
+
+  def on_route(self, *lines):
+    engine, _ = self.engine()
+    route = []
+    for line in [*lines, [lines[-1][-1]] * 2]:
+      length = float(sum(np.hypot(b[0] - a[0], b[1] - a[1]) for a, b in itertools.pairwise(line)))
+      route.append(steps()[0] | {'geometry': {'coordinates': [[x / 111195, y / 111195] for x, y in line]}, 'distance': length})
+    engine.use_route(route, "mapbox", [])
+    return engine
+
+  def test_the_next_instruction_after_a_sharp_turn(self):
+    """After a long straight street: the distance past its end hardly grows on the first 60 m of the next one"""
+    for side in (1, -1):
+      engine = self.on_route([(0., 0.), (400., 0.)], [(400., 0.), (400., side * 500.)])
+      seen = self.drive(engine, [(300., -3.), (396., -3.), (396., side * 200.)])
+      assert not any(wanted or off for wanted, _, off in seen), "it is on the route all the time"
+      turned = next(i for i, (_, step, _) in enumerate(seen) if step == 1)
+      assert 11 <= turned <= 13, turned  # it turns after 10 s
+
+  def test_a_turn_isnt_over_before_it(self):
+    """Past the street into which the route turns only 12 m later, and slowly up to a turn that nearly goes back"""
+    engine = self.on_route([(0., 0.), (400., 0.)], [(400., 0.), (0., 100.)])
+    assert {step for _, step, _ in self.drive(engine, [(300., 0.), (400., 0.)], 5.)} == {0}
+    engine = self.on_route([(0., 0.), (400., 0.)], [(400., 0.), (400., 12.)], [(400., 12.), (800., 12.)])
+    assert self.drive(engine, [(300., 0.), (400., 0.), (400., 12.), (460., 12.)], 5.)[-1][1] == 2
+
+  def test_u_turn(self):
+    engine = self.on_route([(0., 0.), (400., 0.)], [(400., 0.), (-400., 0.)])
+    seen = self.drive(engine, [(300., 0.), (400., 0.), (200., 0.)], 12.)
+    assert not any(wanted for wanted, _, _ in seen) and seen[8][1] == 0 and seen[-1][1] == 1
+
+  def test_the_wrong_way(self):
+    """In a recorded drive the car turned round and drove back 860 m along the route's line: the distance only grew, and no new route came"""
+    engine = self.on_route([(0., 0.), (2000., 0.)], [(2000., 0.), (2000., 500.)])
+    seen = self.drive(engine, [(1000., 0.), (900., 0.)])
+    assert [wanted for wanted, _, _ in seen[:4]] == [False, False, False, True] and all(off for _, _, off in seen)
+    engine = self.on_route([(0., 0.), (2000., 0.)], [(2000., 0.), (2000., 500.)])
+    assert not any(wanted or off for wanted, _, off in self.drive(engine, [(1000., 0.), (980., 0.)], 2.)), "backing up, or the heading of a car that stands"
 
   def test_lanes_that_stay_on_the_route(self):
     """The shape both providers use: an exit we pass on the way, then ours, whose lanes come with the step after it."""
