@@ -1068,6 +1068,18 @@ class TestHunt(Temporary):
       db.execute.return_value.fetchone.return_value = None
       self.assertEqual(hunt.versions(db), {"next": "a"})
 
+  def test_one_at_a_time(self):
+    todo = [{"name": "a", "sim": "suite"}]
+    with mock.patch.object(hunt, "run", self.github), mock.patch.object(hunt, "versions", return_value={"car": "c" * 40}), \
+         mock.patch.object(hunt, "batches", return_value=todo):
+      with hunt.alone() as first:
+        self.assertTrue(first)
+        self.assertEqual((hunt.start(None, self.said.append), hunt.collect(self.said.append), self.asked), (0, [], []))
+      (self.tmp / "lock").touch()
+      os.utime(self.tmp / "lock", (0, 0))  # its owner was ended
+      self.assertEqual(hunt.start(None, self.said.append), 1)
+    self.assertFalse((self.tmp / "lock").exists())
+
   def test_a_run_without_results_is_tried_once_more(self):
     def nothing(*command, timeout=60):
       if command[:3] == ("gh", "run", "download"):

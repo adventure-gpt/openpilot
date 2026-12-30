@@ -13,11 +13,13 @@ The list of runs, the results and FINDINGS.md are in whiskers-lab/pipeline/hunt,
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import time
 import tomllib
 from collections import defaultdict
+from contextlib import contextmanager
 from pathlib import Path
 
 from openpilot.tools.whiskers.pipeline import archive, hosts
@@ -32,6 +34,7 @@ SIMULATOR = "whiskerspilot-pipeline"  # the branch whose simulator drives them a
 AT_ONCE = 2
 SHARES = (1, 2, 3)
 GIVE_UP = 4 * 3600.0  # s
+STALE = 900.0  # s, longer than any start or collect takes
 
 # what a passenger notices although nothing was hit. (what to say, the metric, from where on, whether more is worse)
 FEEL = (
@@ -98,8 +101,36 @@ def due(ledger: list[dict], wanted: dict[str, str], todo: list[dict]) -> list[tu
   return [(b, c) for b in todo for c in dict.fromkeys(wanted.values()) if (b["name"], b["sim"], c) not in there]
 
 
-def start(db, say=print, most: int = AT_ONCE) -> int:
+@contextmanager
+def alone():
+  """One at a time. Two that started the same run within a second had GitHub cancel the first, and each wrote its own list."""
   HOME.mkdir(parents=True, exist_ok=True)
+  lock = HOME / "lock"
+  try:
+    if time.time() - lock.stat().st_mtime > STALE:  # noqa: TID251 - the file's time is the clock's
+      lock.unlink()  # left by one that was ended
+  except OSError:
+    pass
+  try:
+    os.close(os.open(lock, os.O_CREAT | os.O_EXCL))
+  except OSError:
+    yield False
+    return
+  try:
+    yield True
+  finally:
+    lock.unlink(missing_ok=True)
+
+
+def start(db, say=print, most: int = AT_ONCE) -> int:
+  with alone() as free:
+    if free:
+      return _start(db, say, most)
+  say("somebody else is at it")
+  return 0
+
+
+def _start(db, say, most: int) -> int:
   ledger = read(LEDGER, [])
   free = most - sum(r["state"] == "running" for r in ledger)
   if free <= 0:
@@ -128,6 +159,14 @@ def folder(entry: dict) -> Path:
 
 def collect(say=print) -> list[dict]:
   """The runs that are finished now. One without results counts as failed, and is tried once more."""
+  with alone() as free:
+    if free:
+      return _collect(say)
+  say("somebody else is at it")
+  return []
+
+
+def _collect(say) -> list[dict]:
   ledger, finished = read(LEDGER, []), []
   for entry in ledger:
     if entry["state"] != "running":
