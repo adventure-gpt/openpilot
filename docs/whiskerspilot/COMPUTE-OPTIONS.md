@@ -8,7 +8,7 @@ The reasons and the plan are in [COMPUTE.md](COMPUTE.md). The same list as data:
 | Budget | Pick |
 |---|---|
 | **$0: test first** | Replay the big model over recorded drives, night and rain included. If it isn't better, only signs and cameras justify a box. |
-| **Cheapest useful: about $35** | A USB case for your 2 TB disk: storage, no computing. Nothing under about $450 runs the big model in time, is sold today, and can stay in the car. Only worth it if the Jetson is far off. |
+| **Cheapest useful: about $35** | A USB case for your 1 TB disk: storage, no computing. Nothing under about $450 runs the big model in time, is sold today, and can stay in the car. Only worth it if the Jetson is far off. |
 | **Sweet spot: about $455** | Jetson Orin Nano Super kit with your own disk inside. The first real buy. The only one that is measured, in stock, and takes cameras too. |
 | **Tougher body: about $800 to $1,800** | The same chip in a Seeed box, if the kit fails in frost or heat: Super J3011, about $825, rated -10 to 60 °C, or the sealed Industrial J3011, about $1,055, rated -20 to 60 °C. The software and the disk move over. |
 | **No limit: $1,700 and up** | Orin NX with car-camera sockets and sealed cameras all around. A faster computer alone adds little: today's largest model already fits in time. |
@@ -18,9 +18,9 @@ The reasons and the plan are in [COMPUTE.md](COMPUTE.md). The same list as data:
 If it has to work this winter without a test, a Seeed box: the Industrial covers an average January night, the Super only milder ones. Otherwise the kit: below 0 °C or when hot, the 3X drives alone as today.
 A thermometer under the passenger seat for a week in January answers it before any money is spent.
 
-## Your 2 TB disk
+## Your 1 TB disk
 
-A spare, unused one, not the desktop's drive D:. It goes into the Jetson, so no small disk is needed. **Expected to fit, not confirmed:** its exact model has to show NVMe and not SATA, 80 mm at most, chips on one side only and no tall heatsink.
+A spare, unused one, not the desktop's drive D:. It goes into the Jetson, so no small disk is needed. It is a Micron 2400: 80 mm and listed as one-sided, so it fits the kit and Seeed's boxes once a look at its back confirms that. It is rated from 0 °C, so even a sealed box shouldn't start in frost with it.
 It fits neither the Dragon Q6A (30 mm) nor AAEON's sealed Jetson (42 mm).
 
 ## How to read it
@@ -44,7 +44,7 @@ It fits neither the Dragon Q6A (30 mm) nor AAEON's sealed Jetson (42 mm).
 
 Technical details:
 
-| Option | Big model, details | Detector | Cameras | 2 TB disk | Link to the 3X |
+| Option | Big model, details | Detector | Cameras | 1 TB disk | Link to the 3X |
 |---|---|---|---|---|---|
 | Tests at home on recorded drives | 22.4 ms typical, 27.0 ms for 99 of 100, model only, on our RTX 4070 laptop. The route model: 25.8 and 33.4 ms | Not measured | Recorded drives only | Not needed | None |
 | Nothing added: the 3X alone | The big model is too large for its chip. It drives on the small model | The sign camera already shares its chip | Its own three | Only from outside, in a USB case | None |
@@ -76,7 +76,7 @@ Prices and stock:
 
 | Option | Verdict | Price | Big model | Why |
 |---|---|---|---|---|
-| **USB case for your 2 TB disk, on the 3X** | Good | $35 | No | Cheapest useful buy: no drive is lost on a long trip. Only worth it if the Jetson is far off, because the disk goes inside that. |
+| **USB case for your 1 TB disk, on the 3X** | Good | $35 | No | Cheapest useful buy: no drive is lost on a long trip. Only worth it if the Jetson is far off, because the disk goes inside that. |
 | **Radxa Dragon Q6A, 12 GB (Qualcomm QCS6490)** | Possible | $306 ($238 to $390) | **83 ms, measured** | Watch it: if the 29 ms program comes back, the big model costs half as much. |
 | **Raspberry Pi 5 8 GB with Hailo-8 (26 TOPS)** | Only with others | $346 ($324 to $430) | No | Good for signs and cameras alone. For $110 more the Jetson does that and the big model. |
 | **Mini PC with Intel N150 (or N100)** | Only with others | $405 ($329 to $690) | No | Records many cameras cheaply, adds no thinking. |
@@ -97,32 +97,32 @@ Prices and stock:
 
 Technical details:
 
-| Option | Big model, details | Detector | Cameras | 2 TB disk | Link to the 3X |
+| Option | Big model, details | Detector | Cameras | 1 TB disk | Link to the 3X |
 |---|---|---|---|---|---|
-| USB case for your 2 TB disk, on the 3X | Adds storage, no computing | No | No | This is the disk | The 3X's only USB port |
+| USB case for your 1 TB disk, on the 3X | Adds storage, no computing | No | No | This is the disk | The 3X's only USB port |
 | Radxa Dragon Q6A, 12 GB (Qualcomm QCS6490) | 83 to 98 ms with the normal tools, too slow. One person got 29 ms with a special program on recorded drives, and its code is no longer public | Not looked up | USB and three camera sockets. Compresses video | Only short 30 mm disks, so not a full-size one | USB 3 to the 3X, our own software |
 | Raspberry Pi 5 8 GB with Hailo-8 (26 TOPS) | Not the big model | 55 pictures a second | USB | The Hailo board takes the disk's connection | Network over USB, our own software |
 | Mini PC with Intel N150 (or N100) | Too slow (estimate): even a separate Intel Arc B580 card needs 39 ms | About 6 or fewer (estimate) | USB, several. Compresses video | Yes on most, check the model | Network over USB, our own software |
 | Vehicle PC with Intel N97 or N305 (Arestech, Teguar, Arbor) | Too slow (estimate), as the other N305 computers | Low | USB, several. Compresses video | Not checked | Network over USB, our own software |
 | Raspberry Pi 5, 2 or 4 GB | No | A few pictures a second | USB, one or two | With an extra M.2 board | Network over USB, our own software |
 | Raspberry Pi 5 8 GB with Hailo-10H | Not the big model, as far as anybody has shown | 70 pictures a second (derived) | USB | The AI board takes the disk's connection | Network over USB, our own software |
-| RK3588 board (Orange Pi 5 Plus 16 GB, Rock 5B+) | Too slow (estimate from the detector) | 17 pictures a second | USB. Compresses video | 2 TB disk goes inside | Network over USB, our own software |
+| RK3588 board (Orange Pi 5 Plus 16 GB, Rock 5B+) | Too slow (estimate from the detector) | 17 pictures a second | USB. Compresses video | 1 TB disk goes inside | Network over USB, our own software |
 | Mini PC with Intel N305 | Too slow (estimate) | Low | USB, several. Compresses video | Yes on most | Network over USB, our own software |
 | Hailo-8 card (M.2) | Nobody has shown the big model on it | 55 pictures a second | Through its computer | Takes the disk's slot | Through its computer |
 | DEEPX DX-M1 card (M.2) | Nobody has shown the big model on it | 50 pictures a second (YOLOv8l, an older test) | Through its computer | Takes the disk's slot | Through its computer |
 | MemryX MX3 card (M.2) | Nobody has shown the big model on it | Not looked up | Through its computer | Takes the disk's slot | Through its computer |
 | Google Coral | No | Far less than the others | Through its computer | No | Through its computer |
-| Used laptop, RTX 3050 or RTX A2000 | Not measured. Some have only 4 GB for graphics | Not looked up | USB | 2 TB disk goes inside on most | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Used laptop, RTX 3050 or RTX A2000 | Not measured. Some have only 4 GB for graphics | Not looked up | USB | 1 TB disk goes inside on most | One USB 3 cable (A to C) to the 3X, with JetLink |
 | Used Galaxy S24 Ultra or other Snapdragon 8 Gen 3 | 33 ms, with the phone's AI chip to itself | Not looked up | No | No | USB hub and the 3X's USB network, JetLink app |
 | Used iPhone 15 Pro | JetLink's oldest supported iPhone, no time found | Not looked up | No | No | USB cable, JetLink app |
-| Used Jetson Xavier NX | JetLink doesn't support it | Not looked up | USB | 2 TB disk goes inside | None |
+| Used Jetson Xavier NX | JetLink doesn't support it | Not looked up | USB | 1 TB disk goes inside | None |
 | Rubik Pi 3 (Qualcomm QCS6490, as the Dragon Q6A) | Same chip as the Dragon Q6A, so too slow with the normal tools (estimate) | Not looked up | USB and camera sockets | Not checked | Our own software |
 
 In the car:
 
 | Option | Power | Parked | Size | Temperature | Weather |
 |---|---|---|---|---|---|
-| USB case for your 2 TB disk, on the 3X | From the 3X, 5 V | The 3X switches it off | About a phone | Depends on the disk. The WD SN850X, for example, is rated 0 to 85 °C in use | Dry inside the car. Copy only while the disk is above 0 °C |
+| USB case for your 1 TB disk, on the 3X | From the 3X, 5 V | The 3X switches it off | About a phone | Your Micron 2400 is rated 0 to 70 °C in use | Dry inside the car. Copy only while the disk is above 0 °C |
 | Radxa Dragon Q6A, 12 GB (Qualcomm QCS6490) | 12 V over USB-C, about 2 to 10 W in reviews | Not known | About a credit card (Raspberry Pi size) | No rating found | No weather rating found |
 | Raspberry Pi 5 8 GB with Hailo-8 (26 TOPS) | 5 V, 5 A | Shut down, no sleep | 9 x 6 cm, stacked | Pi rated 0 to 70 °C, the Hailo board 0 to 50 °C | Fails the cold: an average January night here is about -11 °C |
 | Mini PC with Intel N150 (or N100) | 12 V or 19 V by model. MINIX: 12 V, 12 to 25 W | Normal PC sleep, waking is fiddly | About 12 x 12 x 4 cm | By model: 0 to 35 °C (Gigabyte), 0 to 50 °C without a fan (MINIX) | Fails the cold: an average January night here is about -11 °C |
@@ -145,7 +145,7 @@ Prices and stock:
 
 | Option | Available | Price note | Still to check |
 |---|---|---|---|
-| [USB case for your 2 TB disk, on the 3X](https://www.bestbuy.com/product/insignia-m-2-nvme-to-usb-c-ssd-enclosure-black/J2FPJKSYR3/) | in stock. Best Buy, from a search summary | The case only, the disk is yours. | Whether the 3X's port feeds it; Whether it disturbs GPS |
+| [USB case for your 1 TB disk, on the 3X](https://www.bestbuy.com/product/insignia-m-2-nvme-to-usb-c-ssd-enclosure-black/J2FPJKSYR3/) | in stock. Best Buy, from a search summary | The case only, the disk is yours. | Whether the 3X's port feeds it; Whether it disturbs GPS |
 | [Radxa Dragon Q6A, 12 GB (Qualcomm QCS6490)](https://ameridroid.com/products/radxa-dragon-q6a) | in stock. Ameridroid, US | The board alone, 6 or 12 GB. No case, supply or cooler. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140). | Whether the fast program returns |
 | [Raspberry Pi 5 8 GB with Hailo-8 (26 TOPS)](https://www.sparkfun.com/raspberry-pi-ai-hat-26-tops.html) | in stock | Pi $175 to $180, Hailo board $110. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140). |  |
 | [Mini PC with Intel N150 (or N100)](https://computingforgeeks.com/mini-pc-prices/) | in stock | 16 GB and 500 GB, middle of 12 listings on December 3. Barebones from $235. Plus cable, 12 V lead, fuse and mount (estimate, $39 to $140). | Sockets and temperature of each model |
@@ -183,16 +183,16 @@ Prices and stock:
 
 Technical details:
 
-| Option | Big model, details | Detector | Cameras | 2 TB disk | Link to the 3X |
+| Option | Big model, details | Detector | Cameras | 1 TB disk | Link to the 3X |
 |---|---|---|---|---|---|
-| Jetson Orin Nano Super kit, 8 GB | 24.5 ms typical, 25.8 ms for 99 of 100, cable included, on a comma four. The larger Lebowski model: 37 ms | 110 pictures a second (YOLO11m, makers' figures) | USB cameras; five at once is untested. Four sockets share one USB 2 link, the USB-C has its own. Can't compress video in hardware | 2 TB disk goes inside if it is 80 mm long and has chips on one side | One USB 3 cable (A to C) to the 3X, with JetLink |
-| Orin Nano module on another board | Same chip as the kit | 110 pictures a second (YOLO11m, makers' figures) | Depends on the board | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
-| Yahboom Orin Nano kits | Same chip as the kit | 110 pictures a second (YOLO11m, makers' figures) | USB cameras; five at once is untested | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
-| Seeed Super J3010 (Orin Nano 4 GB) | Nobody has shown the big model in 4 GB | About half the 8 GB one (estimate) | USB cameras; five at once is untested | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Jetson Orin Nano Super kit, 8 GB | 24.5 ms typical, 25.8 ms for 99 of 100, cable included, on a comma four. The larger Lebowski model: 37 ms | 110 pictures a second (YOLO11m, makers' figures) | USB cameras; five at once is untested. Four sockets share one USB 2 link, the USB-C has its own. Can't compress video in hardware | 1 TB disk goes inside if it is 80 mm long and has chips on one side | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Orin Nano module on another board | Same chip as the kit | 110 pictures a second (YOLO11m, makers' figures) | Depends on the board | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Yahboom Orin Nano kits | Same chip as the kit | 110 pictures a second (YOLO11m, makers' figures) | USB cameras; five at once is untested | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Seeed Super J3010 (Orin Nano 4 GB) | Nobody has shown the big model in 4 GB | About half the 8 GB one (estimate) | USB cameras; five at once is untested | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
 | Chestnut board with your own graphics card | Should be fast enough, that card family is supported. No time found | Not used this way | No, and the 3X's port is gone | No | The 3X's USB port, comma's own software |
 | ADT-UT3G adapter with your own graphics card | Same bridge chip as Chestnut. comma tried it on a 3X in May 2025 | Not used this way | No, and the 3X's port is gone | No | The 3X's USB port |
-| Mini PC with a separate graphics card (OCuLink) | As the card. JetLink supports RTX 20 and newer | As the card | USB | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
-| Used laptop, RTX 3060 | About 30 ms, from our own RTX 4070 laptop's 22 | Not looked up | USB | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Mini PC with a separate graphics card (OCuLink) | As the card. JetLink supports RTX 20 and newer | As the card | USB | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Used laptop, RTX 3060 | About 30 ms, from our own RTX 4070 laptop's 22 | Not looked up | USB | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
 | Used MacBook Air M1 (or M2) | M1 iPad 25 ms and M1 Pro 31 ms were measured, this one wasn't | Not looked up | USB | Only outside | One USB 3 cable (A to C) to the 3X, with JetLink |
 | Used Mac mini M1 (or M2) | As the M1 devices that were measured | Not looked up | USB | Only outside | One USB 3 cable (A to C) to the 3X, with JetLink |
 | Thunderbolt graphics box | The 3X can't use Thunderbolt | No | No | No | None. Only behind a mini PC |
@@ -260,25 +260,25 @@ Prices and stock:
 
 Technical details:
 
-| Option | Big model, details | Detector | Cameras | 2 TB disk | Link to the 3X |
+| Option | Big model, details | Detector | Cameras | 1 TB disk | Link to the 3X |
 |---|---|---|---|---|---|
-| Seeed Super J3011 (Orin Nano 8 GB, boxed) | Same chip at the same speed as the kit | 110 pictures a second (YOLO11m, makers' figures) | USB cameras; five at once is untested | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
-| Seeed Industrial J3011 (sealed Orin Nano 8 GB) | 25 ms if it can run at the Super speed. Sold as the slower 40 TOPS version | 31 (derived) to 110 pictures a second, by speed | USB, two network sockets | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
-| Seeed Industrial J4012 (sealed Orin NX 16 GB) | Perhaps 25 ms (estimate), slower if it can't use the Super speed | 103 pictures a second | USB, network. Compresses video | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Seeed Super J3011 (Orin Nano 8 GB, boxed) | Same chip at the same speed as the kit | 110 pictures a second (YOLO11m, makers' figures) | USB cameras; five at once is untested | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Seeed Industrial J3011 (sealed Orin Nano 8 GB) | 25 ms if it can run at the Super speed. Sold as the slower 40 TOPS version | 31 (derived) to 110 pictures a second, by speed | USB, two network sockets | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Seeed Industrial J4012 (sealed Orin NX 16 GB) | Perhaps 25 ms (estimate), slower if it can't use the Super speed | 103 pictures a second | USB, network. Compresses video | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
 | Advantech MIC-713 (sealed Orin Nano) | As the Industrial J3011 | 31 (derived) to 110 pictures a second, by speed | USB, network | Yes, size not checked | One USB 3 cable (A to C) to the 3X, with JetLink |
 | Other sealed Orin Nano boxes (Aetina, Arbor, EnGenius) | As the Industrial J3011 | 31 (derived) to 110 pictures a second, by speed | USB, network | Yes, size not checked | One USB 3 cable (A to C) to the 3X, with JetLink |
 | Chestnut, ready to drive (RX 9060) | Made for the big models. An owner saw a slightly larger card only 3 to 9% busy. No time in ms found | Not used this way | No, and the 3X's port is gone | No | The 3X's USB port, comma's own software |
-| Mini PC with RTX 4060 (ROG NUC 14 and others) | About 25 ms. Our RTX 4070 laptop needs 22 ms in the model | Not looked up | USB, several. Compresses video | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
-| Seeed Super J4012 (Orin NX 16 GB) | About the same as the Nano: same memory speed, not measured | 103 pictures a second | USB cameras; five at once is untested. Compresses video | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
-| Seeed Super J4011 (Orin NX 8 GB) | Not measured. Probably near the Nano's 25 ms, same memory speed | 53 pictures a second (derived, before the Super speed) | USB cameras; five at once is untested. Compresses video | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Mini PC with RTX 4060 (ROG NUC 14 and others) | About 25 ms. Our RTX 4070 laptop needs 22 ms in the model | Not looked up | USB, several. Compresses video | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Seeed Super J4012 (Orin NX 16 GB) | About the same as the Nano: same memory speed, not measured | 103 pictures a second | USB cameras; five at once is untested. Compresses video | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Seeed Super J4011 (Orin NX 8 GB) | Not measured. Probably near the Nano's 25 ms, same memory speed | 53 pictures a second (derived, before the Super speed) | USB cameras; five at once is untested. Compresses video | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
 | comma four | Not by itself, it needs Chestnut or JetLink too | As the 3X | Its own | No | Replaces the 3X |
-| Mini PC, Ryzen AI 9 HX 370 | Too slow (estimate): its graphics are weaker than the Arc B580's 39 ms | Not looked up | USB, several. Compresses video | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
-| Mini PC, Ryzen 7 8845HS | Too slow (estimate), weaker than the HX 370 | Not looked up | USB, several. Compresses video | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
-| Mini PC, Intel Panther Lake with Arc B390 | Probably too slow: said to match an RTX 4050 at best, nobody has tried | Not looked up | USB. Compresses video | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
-| Desktop PC with Intel Arc B580 | 39 ms, 99 of 100 within 44 ms, none over 50 | Not looked up | USB | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
-| Used Intel NUC 11 with RTX 2060 | Not measured. RTX 20 is the oldest JetLink supports, 6 GB of graphics memory | Not looked up | USB, several | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
-| Used HP Z2 Mini G9 with RTX A2000 | Not measured | Not looked up | USB, several | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
-| New laptop, RTX 4060 | About 25 ms | Not looked up | USB | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Mini PC, Ryzen AI 9 HX 370 | Too slow (estimate): its graphics are weaker than the Arc B580's 39 ms | Not looked up | USB, several. Compresses video | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Mini PC, Ryzen 7 8845HS | Too slow (estimate), weaker than the HX 370 | Not looked up | USB, several. Compresses video | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Mini PC, Intel Panther Lake with Arc B390 | Probably too slow: said to match an RTX 4050 at best, nobody has tried | Not looked up | USB. Compresses video | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Desktop PC with Intel Arc B580 | 39 ms, 99 of 100 within 44 ms, none over 50 | Not looked up | USB | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Used Intel NUC 11 with RTX 2060 | Not measured. RTX 20 is the oldest JetLink supports, 6 GB of graphics memory | Not looked up | USB, several | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Used HP Z2 Mini G9 with RTX A2000 | Not measured | Not looked up | USB, several | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| New laptop, RTX 4060 | About 25 ms | Not looked up | USB | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
 | New Mac mini M6 or M5 Pro | Not measured. An M5 Max needs 11 ms | Not looked up | USB | Only outside | One USB 3 cable (A to C) to the 3X, with JetLink |
 | iPad Air M1 | 25.1 ms typical, 26.5 ms at worst | Not looked up | No | No | USB cable, JetLink app |
 | Qualcomm IQ-9075 board | Nobody has tried | Not found | Many | Yes | Our own software |
@@ -351,16 +351,16 @@ Prices and stock:
 
 Technical details:
 
-| Option | Big model, details | Detector | Cameras | 2 TB disk | Link to the 3X |
+| Option | Big model, details | Detector | Cameras | 1 TB disk | Link to the 3X |
 |---|---|---|---|---|---|
-| Seeed Robotics J4012 with car-camera sockets (Orin NX 16 GB) | About the same as the Nano, not measured | 103 pictures a second | Four car-grade cameras (GMSL2) and USB. Compresses video | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
-| Jetson AGX Orin 64 GB kit | About half the Nano's time, from its detector speed. Not measured | 213 pictures a second | Many. Compresses video | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Seeed Robotics J4012 with car-camera sockets (Orin NX 16 GB) | About the same as the Nano, not measured | 103 pictures a second | Four car-grade cameras (GMSL2) and USB. Compresses video | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Jetson AGX Orin 64 GB kit | About half the Nano's time, from its detector speed. Not measured | 213 pictures a second | Many. Compresses video | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
 | OnLogic Karbon 525 (sealed car PC with NVIDIA graphics) | Not measured, depends on the graphics module | Depends on the graphics module | USB, network. Compresses video | Yes | One USB 3 cable (A to C) to the 3X, with JetLink |
 | Neousys Nuvo-9154GC (car PC with camera sockets) | Depends on the RTX card (up to 150 W) | Depends on the card | Four car-grade cameras (GMSL2), network. Compresses video | Yes | One USB 3 cable (A to C) to the 3X, with JetLink |
 | Neousys NRU-160 family (waterproof Orin Nano or NX) | 25 ms if it can run at the Super speed, not checked | As the Orin Nano or NX inside | Car-camera or network sockets, by model | Not checked | One USB 3 cable (A to C) to the 3X, with JetLink |
-| Jetson AGX Orin 32 GB kit, older | Not measured | 73 pictures a second (derived) | Many. Compresses video | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
-| Jetson AGX Thor kit | JetLink's guide doesn't cover it | 455 pictures a second | Many. Compresses video | 2 TB disk goes inside | Not supported by JetLink today |
-| Mini PC, Ryzen AI Max+ 395 (Strix Halo) | Not measured. The strongest built-in graphics, perhaps near the Arc B580's 39 ms | Not looked up | USB, several. Compresses video | 2 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Jetson AGX Orin 32 GB kit, older | Not measured | 73 pictures a second (derived) | Many. Compresses video | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
+| Jetson AGX Thor kit | JetLink's guide doesn't cover it | 455 pictures a second | Many. Compresses video | 1 TB disk goes inside | Not supported by JetLink today |
+| Mini PC, Ryzen AI Max+ 395 (Strix Halo) | Not measured. The strongest built-in graphics, perhaps near the Arc B580's 39 ms | Not looked up | USB, several. Compresses video | 1 TB disk goes inside | One USB 3 cable (A to C) to the 3X, with JetLink |
 
 In the car:
 
@@ -415,7 +415,7 @@ From the sensors session.
 - Whether the sealed Industrial J3011 runs at the Super speed. Ask Seeed before buying.
 - Whether an Orin NX or AGX works with JetLink. Its guide covers only the Orin Nano Super.
 - Engine start: Seeed's boxes want at least 12 V, the kit 9 V. The car's dip hasn't been measured.
-- Exact model of your spare 2 TB disk: 80 mm long, chips on one side, no tall heatsink.
+- The back of your Micron 2400 disk: it must be flat, without chips. It is listed as one-sided.
 - Prices from search summaries and eBay asking prices. Check again on the day. No sold prices were found.
 - Watts in the car are known only for the Jetson kit. Others show none.
 

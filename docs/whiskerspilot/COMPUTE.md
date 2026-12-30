@@ -5,20 +5,20 @@ Research of 2026-12-30. **Nothing has been bought, installed or changed on the 3
 ## The answer
 
 **One small computer under the passenger seat, a Jetson, on one USB cable to the 3X, with the 3X still doing the driving.** Before buying, a free test on recorded drives.
-After comparing [64 options](COMPUTE-OPTIONS.md) it is still the only one under $800 that runs the big model, takes cameras, takes the 2 TB disk inside and sleeps on 12 V.
+After comparing [64 options](COMPUTE-OPTIONS.md) it is still the only one under $800 that runs the big model, takes cameras, takes the 1 TB disk inside and sleeps on 12 V.
 
-**First buy, when you say so: the Jetson, with Bryan's spare 2 TB disk inside.** A $35 USB case would let the disk work on the 3X before that, and is only worth it if the Jetson is far off. Prices by budget are [below](#by-budget).
+**First buy, when you say so: the Jetson, with Bryan's spare 1 TB disk inside.** A $35 USB case would let the disk work on the 3X before that, and is only worth it if the Jetson is far off. Prices by budget are [below](#by-budget).
 
 **Cold decides which box:** the $399 kit is rated from 0 °C, Seeed's boxes with the same chip from -10 or -20 °C for about $825 to $1,055 all in. See [Weather](COMPUTE-OPTIONS.md#weather).
 
-How this fits with the cameras, the 2 TB disk, the radar box and steering, in any order: [HARDWARE-ARCHITECTURE.md](HARDWARE-ARCHITECTURE.md).
+How this fits with the cameras, the 1 TB disk, the radar box and steering, in any order: [HARDWARE-ARCHITECTURE.md](HARDWARE-ARCHITECTURE.md).
 
 Changed the same day: Bryan ruled out the laptop as the computer in the car (passed on by the cameras session), so the Jetson is the first one there.
 
 | | Do | Cost | What it gives |
 |---|---|---|---|
 | **1. Cheapest useful step** | Run comma's big models over our recorded drives at home, next to today's model | **$0** | Tells whether the big model would do better at our stops, bends and turns before anything is bought |
-| **2. Recommended** | Jetson Orin Nano Super 8 GB, first parked on a cable, then on test drives | **about $455** ($440 to $590) with Bryan's own 2 TB disk | Big model, sign camera beside it, and USB ports for the new cameras |
+| **2. Recommended** | Jetson Orin Nano Super 8 GB, first parked on a cable, then on test drives | **about $455** ($440 to $590) with Bryan's own 1 TB disk | Big model, sign camera beside it, and USB ports for the new cameras |
 | **3. With it** | One to five USB cameras on the same box ([CAMERAS.md](https://github.com/adventure-gpt/openpilot/blob/whiskerspilot-cameras/docs/whiskerspilot/CAMERAS.md), the cheap way) | about $60 a camera, plus mounts and cables | Blind spots, rear view, recording |
 
 This isn't an invention: [JetLink](https://github.com/zoompilot/jetlink) (open source, MIT) already runs big models this way, names the comma 3X as supported, and
@@ -74,7 +74,7 @@ Wi-Fi is fine for showing pictures and copying files, not for driving: too uneve
 The short version. Every option with price, size, power, temperature and availability: [COMPUTE-OPTIONS.md](COMPUTE-OPTIONS.md). Three questions decide nearly everything:
 
 1. **Does the big model answer in time?** 50 ms a picture, cable and 3X included. After 46 ms the 3X no longer uses the answer.
-2. **Can cameras and the 2 TB disk plug in?**
+2. **Can cameras and the 1 TB disk plug in?**
 3. **Does it live in a car,** on 12 V, asleep when parked?
 
 "Measured" is somebody's real run of comma's big model of about 770 MB, "estimate" is mine. Prices are for the device alone, seen 2026-12-30 unless noted. The detector column is one common test
@@ -82,7 +82,7 @@ The short version. Every option with price, size, power, temperature and availab
 
 ### Jetsons
 
-| Option | Price | Big model | Detector | Cameras | 2 TB disk | Power | In the car |
+| Option | Price | Big model | Detector | Cameras | 1 TB disk | Power | In the car |
 |---|---|---|---|---|---|---|---|
 | **Orin Nano Super kit, 8 GB** | **$399**, in stock at SparkFun. Used ones ask more | **25 ms measured**, cable included | 110 | USB; can't compress video | **Yes, inside** | 14 to 20 W, 0.3 W asleep | 12 V, wakes by itself. **Rated 0 to 35 °C only** |
 | Same chip in a box (Seeed Super, Seeed Industrial, Advantech) | $616 to $999 | As above if it can run at the Super speed (not checked) | 31 to 110 | USB, network | Yes, 80 mm in Seeed's | About the same | **Best body:** Super -10 to 60 °C with fan, Industrial -20 to 60 °C without |
@@ -152,7 +152,7 @@ With a Jetson that sleeps by itself, first find out whether power is a problem a
 | Budget | Buy | You get |
 |---|---|---|
 | **$0** | Nothing. Test the big model on recorded drives; try a USB stick you have on the parked 3X | Whether the big model is worth it, and whether a disk on the 3X works |
-| about $35 | Optional: a USB case for the 2 TB disk | **The holdover storage**, on the 3X, copying while parked: [how](HARDWARE-ARCHITECTURE.md#the-disk-as-a-holdover) |
+| about $35 | Optional: a USB case for the 1 TB disk | **The holdover storage**, on the 3X, copying while parked: [how](HARDWARE-ARCHITECTURE.md#the-disk-as-a-holdover) |
 | **about $455** | Orin Nano Super kit, the disk moves inside | Storage, big model, sign camera and cameras in one box. **The one to aim for** |
 | about $825 to $1,055 | The same chip in a Seeed box, if the kit can't take the cold or heat. Or Chestnut, if you only want the big model and never cameras or the disk | |
 | $1,500 and up | Orin NX with car-grade cameras | The full camera plan |
@@ -164,7 +164,7 @@ With a Jetson that sleeps by itself, first find out whether power is a problem a
 | Part | Low | Expected | High | Basis |
 |---|---|---|---|---|
 | Orin Nano Super developer kit, with fan and mains supply | $399 | $399 | $449 | Listed 2026-12-30: SparkFun (in stock, reported by the cameras session; nothing ships before January 5), Seeed |
-| NVMe disk | $0 | $0 | $0 | Bryan's own spare 2 TB, expected to fit. Its exact model still has to confirm: NVMe, 80 mm at most, chips on one side, no tall heatsink |
+| NVMe disk | $0 | $0 | $0 | Bryan's own spare one, a Micron 2400 with 1 TB: 80 mm, listed as one-sided. [Good enough as the buffer](HARDWARE-ARCHITECTURE.md#which-disk) |
 | USB 3 cable, A to C, 3 m | $12 | $18 | $35 | Estimate |
 | 12 V lead, 5.5/2.5 mm plug, center positive, 25 W or more | $10 | $13 | $25 | Estimate |
 | Fuse tap, wire, mount, strips | $17 | $25 | $80 | Estimate |

@@ -8,15 +8,15 @@ Plan of 2026-12-30 for the 2020 Sonata with the comma 3X. **Nothing was bought, 
 
 **Yes, the projects fit together in any order, if two groups never touch each other:**
 
-- **The seeing and thinking side:** a Jetson under the passenger seat, with the 2 TB disk and the cameras plugged into it. One USB cable goes to the 3X.
+- **The seeing and thinking side:** a Jetson under the passenger seat, with the 1 TB disk and the cameras plugged into it. One USB cable goes to the 3X.
 - **The car side:** the box at the radar that keeps the factory emergency braking, and steering. It is wired to the car's CAN and never to the Jetson.
 
 Only the cameras have to wait for something else: in the car they need the Jetson. At home they can be tested before.
 
-**The 2 TB disk is the holdover storage** for drives and clips when there is no connection home: about 118 hours of the 3X's full recordings, against 4.6 hours on the 3X itself. It belongs in the Jetson (step
+**The 1 TB disk is the holdover storage** for drives and clips when there is no connection home: about 52 hours of the 3X's full recordings, against 4.6 hours on the 3X itself. It belongs in the Jetson (step
 about **$455**). Until then it can sit on the 3X in a $35 USB case, copying only while parked. [How it works](#the-disk-as-a-holdover).
 
-**The disk is a spare, unused one** (Bryan, 2026-12-30), not the desktop's drive D:, which stays where it is. Its exact model is still needed to confirm that it fits: see [below](#which-disk).
+**The disk is a spare, unused one** (Bryan, 2026-12-30), not the desktop's drive D:, which stays where it is. It is a Micron 2400 with 1 TB (Bryan's photo of the label; earlier versions of this page said 2 TB). **Good enough for this job,** see [below](#which-disk).
 
 ## The picture
 
@@ -24,7 +24,7 @@ about **$455**). Until then it can sit on the 3X in a $35 USB case, copying only
 flowchart LR
   subgraph S[Seeing and thinking]
     CAMS[Cameras] -->|USB| JET[Jetson<br/>under the seat]
-    JET --- SSD[(2 TB disk<br/>inside it)]
+    JET --- SSD[(1 TB disk<br/>inside it)]
   end
   subgraph C[Car side]
     CAR[Car CAN] --- GW[Radar box<br/>behind the bumper] --- RAD[Radar]
@@ -55,7 +55,7 @@ flowchart LR
 | Jetson, USB-A 1 | Cable to the 3X | |
 | Jetson, USB-A 2 to 4 | First cameras | |
 | Jetson, USB-C | Second group of cameras, on a hub with its own power | Setting up the Jetson again |
-| Jetson, long M.2 slot (2280) | **The 2 TB disk** | |
+| Jetson, long M.2 slot (2280) | **The 1 TB disk** | |
 | Jetson, short M.2 slot (2230) | Empty | A USB card if five cameras are too many, or a second disk |
 | Jetson, network socket | Empty | Network cameras, a LiDAR, copying at home |
 | Jetson, camera sockets (2) | Empty | Ribbon cables are too short and fragile for a car |
@@ -70,13 +70,20 @@ Bryan, 2026-12-30: the disk is mainly **on-board storage for when there is no co
 **How much it helps.** The 3X keeps the last 66 GB, about 4.6 hours at full rate, and then deletes the oldest, copied or not. A long trip without a good connection loses video today.
 (An earlier version of this page said 40 minutes. That was wrong.)
 
-| What is recorded | Per hour | 1,700 GB holds | At 75 minutes a day |
-|---|---|---|---|
-| The 3X, everything (measured: 240 MB a minute) | 14.4 GB | **118 hours** | 3 months |
-| And five cameras that compress well | 27.9 GB | 61 hours | 7 weeks |
-| And one plain webcam instead | 34 to 59 GB | 29 to 49 hours | 3 to 6 weeks |
+| 1,000 GB in total | |
+|---|---|
+| System, models, logs of the Jetson | 100 GB |
+| Always free, so the disk stays fast | 150 GB |
+| **Recordings, one shared pool** | **750 GB** |
 
-The other 300 GB: 100 for the system and models, 200 always free. All recordings share one pool, so an empty camera part isn't wasted.
+| What is recorded | Per hour | 750 GB holds | At 75 minutes a day |
+|---|---|---|---|
+| The 3X, everything (measured: 240 MB a minute) | 14.4 GB | **52 hours** | 6 weeks |
+| And five cameras that compress well | 27.9 GB | 27 hours | 3 weeks |
+| And one plain webcam instead | 34 to 59 GB | 13 to 22 hours | 10 to 18 days |
+| And three plain webcams at full rate | up to 150 GB | **5 hours** | 4 days: too little |
+
+Only the first row was measured, the camera rows are estimates. The pool is shared, so an empty camera part isn't wasted.
 
 ### Where it lives
 
@@ -138,13 +145,51 @@ the only one until the archive has it.
 
 ### Which disk?
 
-Bryan's spare 2 TB disk. The desktop's drive D: is a different one and keeps the drive archive. No small disk is bought unless this one turns out not to fit.
+**Bryan's spare Micron 2400, 1 TB** (MTFDKBA1T0QFM, firmware V3MA003, from the label). The desktop's drive D: is a different one and keeps the drive archive. No other disk is needed.
 
-- **For the Jetson it must have chips on one side only**, be NVMe, 80 mm long at most, and without a tall heatsink. Look at the back: only a label is fine. The WD SN850X is described as one-sided; many others aren't.
+| | This disk | For the Jetson |
+|---|---|---|
+| Type | NVMe, PCIe 4.0 x4 | Fits. The slot is PCIe 3.0, so it runs slower than it could, still far faster than needed |
+| Length | 80 mm | Fits the long slot |
+| Chips | On one side, by TechPowerUp's list. Micron itself says so only of the 2 TB one on its shortest board | **Look at the back once:** it must be flat, without chips |
+| Endurance | 300 TB of writing (Micron) | Enough, see below |
+| Temperature in use | 0 to 70 °C (shop data sheets) | **Same cold limit as the kit.** A Seeed box doesn't change that |
+| Memory chips | QLC, the slow and cheap kind, and no memory of its own | Needs the rules below |
+
+**Is it good enough? Yes, as a buffer.** It holds copies on their way to the archive and shouldn't be the only place for anything for long.
+
+**Speed.** QLC disks write fast into a cache and slowly once it is full. Micron's 3,600 MB/s is the cache. For the 1 TB one no test after that was found. A 2 TB one was reported at 50 to 90 MB/s after about 230 GB in one go
+(second hand); with half the chips this one could do about half, 25 to 45 (estimate).
+
+| | Needs | At 25 MB/s, the bad case |
+|---|---|---|
+| The 3X | 4 MB/s | Easy |
+| And five compressing cameras | 8 MB/s | Easy |
+| And one plain webcam | 9 to 16 MB/s | Enough |
+| Catching up on old minutes, held to 20 | 20 MB/s | Enough alone. It has to wait while cameras record |
+| And three plain webcams at full rate | up to 42 MB/s | **Not safe** |
+
+The cache also empties itself whenever the disk rests, and at these rates it should rarely fill up.
+
+**Wear.** At 75 minutes a day the 3X writes 7 TB a year, with five compressing cameras 13, with one plain webcam up to 27. The 300 TB would last 45, 23 and 11 years. With three plain webcams at full rate: 68 TB a year, a bit over 4 years.
+The disk writes somewhat more inside than we send it, so take these as the best case.
+
+**Rules that keep it healthy:**
+
+1. **One-minute files, written from start to end in large blocks,** and never changed afterwards. That is the easiest work for QLC.
+2. **150 GB always free,** and deleted space reported to the disk while parked (`fstrim`). A nearly full QLC disk loses its fast cache.
+3. **No constant small writes:** system logs kept in memory and written now and then, no swap on this disk.
+4. **Cameras must compress,** or save only the minutes around an event. No three plain webcams at full rate.
+5. **Recording comes before catching up.** If the disk falls behind, the copying waits; the 3X still has the last 4.6 hours.
+6. **Watch its health:** wear, errors and temperature read once a day (SMART). Warn at 80% wear or the first media error.
+7. **Not below 0 °C,** the same rule as for the kit.
+
+**Test before trusting it:** write 300 GB in one go at home and note the speed after the cache. It takes one to three hours, uses a thousandth of its life, and replaces the estimate above.
+
 - **Before the first use it is erased.** Look at what is on it first.
-- **Power and heat:** the Jetson's slot can give about 7 W. Recording needs far less than the disk's top speed, so a flat thermal pad should do (estimate).
-- **Wear:** an hour a day with three webcams is at most 55 TB a year. A 2 TB SN850X is rated for 1,200 TB.
-- **Privacy:** months of places and faces. In the Jetson the recordings get encrypted. The 3X lacks the program for that, so until then a stolen disk can be read. Never record sound.
+- **Power cut:** nothing says it has protection against one. That is why each file is forced onto the disk, read back and compared.
+- **Heat:** the Jetson's slot can give about 7 W. Recording needs far less than top speed, so a flat thermal pad should do (estimate).
+- **Privacy:** weeks of places and faces. In the Jetson the recordings get encrypted. The 3X lacks the program for that, so until then a stolen disk can be read. Never record sound.
 
 ## Power
 
@@ -213,7 +258,7 @@ If you want an order anyway: the free tests (big model at home, a USB stick on t
 
 ## Checks before money or wires
 
-1. The spare 2 TB disk's exact model: NVMe and not SATA, 80 mm at most, chips on one side, no tall heatsink. A photo of both sides is enough.
+1. The back of the Micron disk: flat, no chips. Then the 300 GB writing test at home.
 2. The free test of the big model on recorded drives.
 3. When the Jetson is there: `lsusb -t` with two webcams and the 3X, all running for an hour. Confirms or refutes the two groups.
 4. Voltage at the seat while the engine starts, and with the car off.
@@ -226,6 +271,8 @@ If you want an order anyway: the free tests (big model at home, a USB stick on t
 - NVIDIA, [carrier board specification](https://developer.nvidia.com/downloads/assets/embedded/secure/jetson/orin_nano/docs/jetson_orin_nano_devkit_carrier_board_specification_sp.pdf) v1.3: 9 to 20 V, 3.5 A, one hub for
   the USB-A sockets, one-sided disks only, 2.1 A for the slots, 0 to 35 °C. [Slots and sockets](https://docs.nvidia.com/jetson/orin-nano-devkit/user-guide/latest/hardware_layout.html)
 - JetLink [on the Jetson](https://github.com/zoompilot/jetlink/blob/main/docs/jetson.md): constant 12 V, sleep, memory card. [Its power measurements](https://github.com/zoompilot/jetlink/blob/main/docs/jetson-performance.md)
-- [SN850X, one-sided, 1,200 TB](https://www.storagereview.com/review/wd-black-sn850x-ssd-review) and [the Best Buy case, $35](https://www.bestbuy.com/product/insignia-m-2-nvme-to-usb-c-ssd-enclosure-black/J2FPJKSYR3/sku/6500317), both from search summaries
+- Micron 2400: [Micron's product brief](https://www.edgeelectronics.com/media/pdf/2400_ssd_product_brief.pdf) (read: 1 TB in 22x80 mm, 300 TB, speeds, QLC), [Notebookcheck on exactly this model](https://www.notebookcheck.net/Micron-2400-MTFDKBA1T0QFM-SSD-Benchmarks.694061.0.html) (read: 80 mm).
+  From search summaries: [one-sided](https://www.techpowerup.com/ssd-specs/micron-2400-1-tb.d803), [0 to 70 °C](https://www.mouser.com/en/ProductDetail/Micron/MTFDKBA1T0QFM-1BD1AABGB?qs=IKkN%2F947nfBS8lx5tzUX0Q%3D%3D), [the 2 TB one after its cache](https://blog.rottenwifi.com/micron-2400-mtfdkba512qfm-ssd-benchmarks-real-world-results-specs-and-sustained-writes/), which cites Hardwareluxx
+- [The Best Buy case, $35](https://www.bestbuy.com/product/insignia-m-2-nvme-to-usb-c-ssd-enclosure-black/J2FPJKSYR3/sku/6500317), from a search summary
 - sunnypilot's external storage: `deleter.py` in our copy of its repository, and [an owner's report](https://community.sunnypilot.ai/t/external-storage-usb/728)
 - Our own: size of 374 complete recorded minutes in the archive, the desktop's list of disks, the 3X's ports read over SSH, and `HyundaiSafetyFlags` in all twelve WhiskersPilot branches of our opendbc fork, all on 2026-12-30
