@@ -116,6 +116,7 @@ PULLS_OFF = 1.0          # m
 PULLS_BEHIND = 25.0      # m, ...the car ahead is this close,...
 PULLS_AFTER = 3.0        # s, ...has been the same one for this long, unlike those that cross the road,...
 PULLS_JUMP = 2.0         # m from one frame to the next: another car
+PULLS_AGAIN = 1.0        # s for a car that jumped by more but was there all the time. After hard braking its place went from 12 to 1 m, and ours was held
 PULLS_LEAD = 1.0         # m/s, ...and drives. Without all of that the car would have set off by itself where the driver engages again at a crossing (0e 4:25).
 PULLS_WITH = 0.3         # m/s^2 that the model has to ask for before it sets off then. There it asked for 0.15
 PULLS_FOR = 4.0          # s that this holds once it has set off: the brakes need 1 s to let go, and the distance to the car ahead can jump meanwhile...
@@ -783,7 +784,8 @@ class Approach:
     self.moved = self.moved or w.v > 1.0
     self._drive_on(w.v)
     ahead = w.leads[0][0] if w.leads else math.inf
-    self.led_for = self.led_for + self.dt if w.leads and abs(ahead - self.led_at) < PULLS_JUMP else 0.0
+    jumped = min(self.led_for, PULLS_AFTER - PULLS_AGAIN) if math.isfinite(self.led_at) else 0.0  # another place, without having been gone: mostly the same car
+    self.led_for = 0.0 if not w.leads else self.led_for + self.dt if abs(ahead - self.led_at) < PULLS_JUMP else jumped
     self.led_at = ahead
     if planned > 0.0:
       planned = self._uncrowded(w, planned)
