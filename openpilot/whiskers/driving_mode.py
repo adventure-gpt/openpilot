@@ -5,8 +5,8 @@ hated how it stops, and the other way around in Normal. Here the two are apart. 
 
   stopping     how hard a stop may be, and so how late it begins (approach.py). In Aggressive, unless Firm is chosen, the lead planner is also as smooth as in
                Normal while the car closes in on the one ahead. The distance to other cars stays the driving mode's own.
-  pulling off  how much is added to what the driving model asks for (accel_boost.py), and how fast the push builds (smooth_stops.py). Never more
-               than openpilot's limit of 2 m/s^2.
+  pulling off  how much is added to what the driving model asks for (accel_boost.py), how fast the push builds (smooth_stops.py), and how readily it pulls
+               off with the car ahead (start_behind.py). Never more than openpilot's limit of 2 m/s^2.
 
 Only for Hyundai with openpilot's gas and brake, as approach.py. Docs: docs/whiskerspilot/APPROACH.md.
 """
@@ -31,13 +31,14 @@ class PullingOff(NamedTuple):
   bias: float   # m/s^2 added on clear road
   gain: float   # and this share of what the model asks for
   jerk: float   # m/s^3
+  behind: float  # m/s^2 at most for pulling off with the car ahead (start_behind.py), 0 for never
 
 
 # firm: the driver's own stops are 1.9 to 2.0 from 13 to 4 mph. With 1.9 the bumper stands 0.6 to 2.5 m before four measured lines on recorded video, with 2.2
 # only 0.3 to 1.0 m. On snow: approach.py, SLIPPERY_FOR
 STOPPING = (Stopping(1.2, 1.0, True), Stopping(1.9, 0.8, True), Stopping(2.0, 0.6, False))
-PULLING_OFF = (PullingOff(0.15, 0.1, 1.5), PullingOff(0.3, 0.2, 2.5), PullingOff(0.45, 0.3, 3.5))
-RELAXED = STOPPING[0], PullingOff(0.0, 0.0, 1.5)
+PULLING_OFF = (PullingOff(0.15, 0.1, 1.5, 0.0), PullingOff(0.3, 0.2, 2.5, 1.5), PullingOff(0.45, 0.3, 3.5, 2.0))
+RELAXED = STOPPING[0], PullingOff(0.0, 0.0, 1.5, 0.0)
 CLOSING = 0.5  # m/s
 
 
