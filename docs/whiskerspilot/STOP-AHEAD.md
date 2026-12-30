@@ -61,6 +61,8 @@ with one limit and one set speed for 15 s or more, he was over the limit on 28, 
   at a crossing, your own speed comes back with the old limit.
 - A limit that is more than 20 mph below the set speed is only offered, for a press of -, while the car is fast and has no route: the map now and then takes the road
   beside a highway for yours. It is taken once the car is within 10 mph of it, as at the end of an exit. On a route it is taken at once.
+- A limit of 55 mph or more that is more than 20 mph above the set speed is only offered, for a press of +, until the car is within 20 mph of the new set speed: on a road beside a
+  highway it would speed up to 70 otherwise. On the recorded drives that delays none of the five entries of a highway without a route. On a route it is taken at once.
 - Where the map knows no limit, nothing changes. **In towns that is half of the time** (see above), and work zones aren't on the map at all.
 - Never more than 90 mph. Curves, stops, turns and cars ahead slow the car down as before: this only sets the upper limit.
 - With it on, New Speed Limit with One Press has nothing left to do, whatever it is set to.
