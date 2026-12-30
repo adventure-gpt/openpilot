@@ -37,6 +37,8 @@ FRESH = 24 * 3600  # download again when it is older
 USABLE = 72 * 3600  # never hand older data to the chip
 RETRY = 3600
 AT_PORT, AT_LOCK = "/dev/modem_at0", "/dev/shm/modem.lock"  # as qcomgpsd
+WAITS = 10  # s without a byte until the modem gives up on a file
+QUIET = WAITS + 3.0
 
 
 def folder() -> Path:
@@ -105,29 +107,65 @@ def fetch(params: Params, get=None, wifi=on_wifi) -> bool:
   return False
 
 
-def upload(data: bytes, name: str, port: str = AT_PORT, lock: str = AT_LOCK, serial=None) -> None:
-  """AT+QFUPL: the modem answers CONNECT, takes exactly that many bytes and answers with their count. The port is held for all of it."""
+def let_go(ser, quiet: float = QUIET) -> bool:
+  """After an upload that went wrong the modem still waits for the rest of the file, and takes every command from anyone for a part of it, for as long as
+  commands come. It gives up when it hears nothing for WAITS seconds. So hold the port and say nothing. Whether the modem said that it gave up."""
+  end = time.monotonic() + quiet
+  while time.monotonic() < end:
+    line = ser.readline().decode("utf-8", errors="replace").strip()
+    if line in ("OK", "ERROR") or line.startswith("+CME ERROR"):
+      return True
+  return False
+
+
+def free_the_modem(port: str = AT_PORT, lock: str = AT_LOCK, serial=None, quiet: float = QUIET) -> None:
+  """For qcomgpsd, when the modem answers nothing: it may be waiting for the rest of a file, whoever began that. Doesn't raise."""
+  try:
+    if serial is None:
+      from openpilot.common.serial import Serial as serial
+    with os.fdopen(os.open(lock, os.O_CREAT | os.O_RDWR, 0o666), "r+") as held:
+      fcntl.flock(held.fileno(), fcntl.LOCK_EX)
+      with serial(port, baudrate=115200, timeout=1) as ser:
+        cloudlog.warning(f"the modem didn't answer, it was left alone for a while: {'it was waiting for a file' if let_go(ser, quiet) else 'no change'}")
+  except Exception:
+    cloudlog.exception("couldn't free the modem")
+
+
+def upload(data: bytes, name: str, port: str = AT_PORT, lock: str = AT_LOCK, serial=None, timeout: float = 5.0, quiet: float = QUIET) -> None:
+  """AT+QFUPL: the modem answers CONNECT, takes exactly that many bytes and answers with their count. The port is held for all of it, and until the
+  modem listens to commands again if it goes wrong. On 2026-12-30 it was not: the empty line before CONNECT was taken for no answer, and the modem took
+  every command of the next hours for the file. Three starts of the car had no GPS, one of them a drive of 45 minutes."""
   if serial is None:
     from openpilot.common.serial import Serial as serial
 
-  def until(ser, word: str) -> None:
+  def until(ser, word: str) -> str:
     while True:
-      line = ser.readline().decode("utf-8", errors="replace").strip()
-      if not line:
+      raw = ser.readline()
+      if not raw:
         raise TimeoutError(f"no {word} from the modem")
+      line = raw.decode("utf-8", errors="replace").strip()  # empty before and after every answer
       if line.startswith(word):
-        return
+        return line
       if line == "ERROR" or line.startswith("+CME ERROR"):
         raise RuntimeError(line)
 
   with os.fdopen(os.open(lock, os.O_CREAT | os.O_RDWR, 0o666), "r+") as held:
     fcntl.flock(held.fileno(), fcntl.LOCK_EX)
-    with serial(port, baudrate=115200, timeout=5) as ser:
+    with serial(port, baudrate=115200, timeout=timeout) as ser:
       ser.reset_input_buffer()
-      ser.write(f'AT+QFUPL="UFS:{name}",{len(data)},10\r'.encode())
-      until(ser, "CONNECT")
-      ser.write(data)
-      until(ser, "OK")
+      try:
+        ser.write(f'AT+QFUPL="UFS:{name}",{len(data)},{WAITS}\r'.encode())
+        until(ser, "CONNECT")
+        ser.write(data)
+        took = until(ser, "+QFUPL:")
+        until(ser, "OK")
+      except RuntimeError:  # the modem's own answer: it listens to commands
+        raise
+      except Exception:
+        let_go(ser, quiet)
+        raise
+  if took.partition(":")[2].split(",")[0].strip() != str(len(data)):
+    raise RuntimeError(f"the modem took {took[:40]} of {len(data)} bytes")
 
 
 def loaded(answer: str) -> bool:
@@ -156,6 +194,7 @@ def inject(params: Params, at_cmd, send=upload, now: float | None = None) -> Non
     if old is None or old > USABLE:
       note(params, error="no orbit data that is recent enough" + ("" if old is None else f" ({old / 3600:.0f} hours old)"))
       return
+    at_cmd(f'AT+QFDEL="UFS:{FILE}"')  # what is left of an upload that broke off: the modem refuses a name that it has
     send((folder() / FILE).read_bytes(), FILE)
     try:
       at_cmd(f'AT+QGPSXTRADATA="UFS:{FILE}"')
