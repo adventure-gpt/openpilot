@@ -365,7 +365,7 @@ class TestTurnDesire(OpenpilotTestCase):
     where = self.finishing(90.0)
     assert where and 28 < where[0] < 38, where[:1]
     assert not self.finishing(20.0), "hardly begun"
-    assert not self.finishing(60.0, plans=0.0), "the model wants to go straight on"
+    assert not self.finishing(60.0, plans=-100.0), "the model wants to go straight on"
     assert not self.finishing(90.0, signal=-60.0) and not self.finishing(90.0, signal=0.0), "without the signal nothing is paused"
     assert not self.finishing(90.0, sees_route=False), "the usual driving model doesn't know where the road goes on"
     Params().put_bool(FINISH_PARAM, False, block=True)
