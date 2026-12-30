@@ -693,6 +693,21 @@ class TestMissingSign(unittest.TestCase):
             car.step(replace(known(car.v, x=x, speeds=speeds), a_model=model, lines=tuple(replace(sign, distance=110.0 - car.x) for sign in lines)), model)
           assert car.rule.hold and 105.0 < car.x < 114.0, (lines, start, away, car.x)
 
+  def test_a_first_guess_from_afar_does_not_stay(self):
+    """0c 2:14: from 50 m away the plan's slowest place was 9 m short. Held to that the car stood 12 m before the driver's place, and once more at the line"""
+    for start in (7.0, 9.0):
+      car = Car(start, ONLY["stop"])
+      while car.t < 45.0 and car.x < 140.0 and not car.rule.hold:
+        place = (110.0 if car.x > 62.0 else 101.0) - car.x
+        speeds, model = np.full(len(T), car.v), 0.0
+        if 0.0 < place < 55.0 and car.v > self.LOW:
+          model = -(car.v ** 2 - self.LOW ** 2) / (2 * max(place, 0.5))
+          after = T - 2 * place / (car.v + self.LOW)
+          speeds = np.where(after > 0.0, self.LOW + 1.2 * np.maximum(after, 0.0), np.maximum(car.v + model * T, self.LOW))
+        x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+        car.step(replace(known(car.v, x=x, speeds=speeds), a_model=model), model)
+      assert car.rule.hold and 106.0 < car.x < 113.0, (start, car.x)
+
   def test_a_turn_is_none(self):
     car, path = self.drive(turns=0.4, turns_after=5.0)
     assert not car.rule.hold and min(v for _, v in path) > 1.0
