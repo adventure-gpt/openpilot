@@ -120,6 +120,9 @@ FEATURES: tuple[Feature, ...] = (
     "objects, or with Follow Cars with the Car's Own Radar."), next_drive=True),
   Feature("WhiskersSmoothStops", Place.DRIVING, tr_noop("Smoother Stops"), tr_noop(
     "Softer changes in braking and acceleration in stop-and-go traffic. Emergency braking is never softened."), default=True, next_drive=True, untried=False),
+  Feature("WhiskersLimoStop", Place.DRIVING, tr_noop("Limo Stop"), tr_noop(
+    "Takes away the jolt when the car comes to rest. The car rolls the last few inches on light braking, and only then its brakes clamp to hold it. " +
+    "Never close behind a car or in an emergency. Needs Smoother Stops."), default=True, next_drive=True),
   Feature("WhiskersStopNormal", Place.DRIVING, tr_noop("Stopping in Normal Mode"), tr_noop(
     "How the car comes to a stop at signs and behind cars while the driving mode is Normal. Gentle begins earliest, Firm latest. The distance to other " +
     "cars doesn't change. At a red light with nobody ahead it is the same in all three. On snow or ice choose " +
