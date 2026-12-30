@@ -6,6 +6,7 @@ METERS_PER_DEGREE = 2 * np.pi * 6371008.8 / 360  # mean Earth radius, as Mapbox 
 # Training renders the map on the route rather than at the measured position:
 # the ego is projected onto the route, the frame is centered there and headed along the route's tangent.
 PROJECTION_WINDOW = (-30.0, 100.0)  # meters around the previous progress to search; a loop cannot capture the ego
+SAME_WAY = 75.0  # WhiskersPilot: degrees between the car's heading and the route's, less than that is along it
 HEADING_HALF_WINDOW = 50.0  # meters; the heading is the chord of the route this far behind and ahead
 
 # WhiskersPilot: after some seconds without GPS, as in a tunnel, the car is farther on than the window reaches. The progress then ran after it at 100 m a fix,
@@ -102,6 +103,25 @@ class RouteTracker:
   def distance_from(self, longitude: float, latitude: float) -> float:
     """WhiskersPilot: meters from a point to the closest spot anywhere on the route."""
     return nearest_segment(self.path[:-1], self.path[1:], local_meters([longitude, latitude], self.route[0]))[2]
+
+  def find(self, longitude: float, latitude: float, heading: float, within: float) -> bool:
+    """WhiskersPilot: the progress after a time without GPS or beside the route, where project() has lost it: the first place ahead of the last one where
+    the route passes within so many meters in the car's direction, otherwise the last one behind it. False if there is none, and nothing changes."""
+    point = local_meters([longitude, latitude], self.route[0])
+    starts, along = self.path[:-1], np.diff(self.path, axis=0)
+    length = np.linalg.norm(along, axis=1)
+    part = np.clip(((point - starts) * along).sum(axis=1) / np.maximum(length ** 2, 1e-12), 0.0, 1.0)
+    off = np.linalg.norm(starts + part[:, None] * along - point, axis=1)
+    course = np.degrees(np.arctan2(along[:, 0], along[:, 1]))
+    fits = np.flatnonzero((off <= within) & (length > 0.0) & (np.abs((course - heading + 180.0) % 360.0 - 180.0) < SAME_WAY))
+    if not len(fits):
+      return False
+    at = self.distance[:-1] + part * np.diff(self.distance)
+    passes = np.split(fits, np.flatnonzero(np.diff(at[fits]) > 2 * within) + 1)  # the route may come by more than once
+    ahead = [p for p in passes if at[p[-1]] >= self.progress + PROJECTION_WINDOW[0]]
+    nearest = ahead[0] if ahead else passes[-1]
+    self.progress = float(at[nearest[off[nearest].argmin()]])
+    return True
 
   def pose(self, progress: float) -> tuple[float, float, float]:
     """(longitude, latitude, bearing) on the route at a progress, headed along the +-window chord."""

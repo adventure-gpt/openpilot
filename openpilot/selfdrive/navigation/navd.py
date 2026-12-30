@@ -2,7 +2,7 @@
 import threading
 import time
 from concurrent.futures import Future, wait
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 
 import numpy as np
@@ -17,7 +17,7 @@ from openpilot.selfdrive.navigation.live_traffic import CLEAR_OF_TURN, MIN_LEFT,
 from openpilot.selfdrive.navigation.offline_router import OfflineValhalla
 from openpilot.selfdrive.navigation.providers import (MapboxDirections, RouteRequest, RoutingError, make_providers, mapbox_token,
                                                       param_str)
-from openpilot.selfdrive.navigation.route import along_path, apart, cumulative_distance, local_meters, projected
+from openpilot.selfdrive.navigation.route import RouteTracker, along_path, apart, cumulative_distance, local_meters, projected
 from openpilot.selfdrive.navigation.tight_turns import CarShape, RouteTurns, angle_limit
 from openpilot.selfdrive.navigation import bypass, usual_routes
 from openpilot.selfdrive.navigation.cancel_button import CancelButton
@@ -42,12 +42,24 @@ RECOMPUTE_HOLD = 10  # updates (seconds) between route requests
 # fail, and nothing is said to the driver meanwhile. In recorded drives a route took 3.1 s at most. The first one may take longer: the car often stands
 ANSWER_WITHIN = 5.0
 FIRST_ANSWER_WITHIN = 12.0
+AT_ONCE = 0.5  # seconds an update waits for a route. Most take less, and a longer wait held up the directions, for up to half a minute without a connection
+# WhiskersPilot: seconds beside the route until its directions stop while the new one is still being looked for. Then there is only the line on the map
+DIRECTIONS_KEPT = 8.0
 POSITION_SAVE_PERIOD = 30  # updates (seconds) between writes of the last position, used to bias searches while parked
 
 
 LANE_DIRECTIONS = {'left': 'left', 'sharp left': 'left', 'right': 'right', 'sharp right': 'right', 'straight': 'straight',
                    'slight left': 'slightLeft', 'slight right': 'slightRight'}
 MAX_MANEUVERS = 10
+
+
+@dataclass
+class Found:
+  """The answer to a route request"""
+  steps: list[dict] | None  # None: nobody has a route
+  drivers_way: bool = False
+  provider: str = ""
+  errors: list[str] = field(default_factory=list)
 
 
 def set_banner(instruction, banners, distance_to_maneuver):
@@ -138,6 +150,12 @@ class RouteEngine:
     self.live_traffic = LiveTraffic()
     self.drivers_way = False  # the route is a way that the driver chose or usually takes: no faster one replaces it
     self.off_route = 0.0  # meters
+    self.question: Future | None = None  # for the way to nav_destination
+    self.asked_at = 0.0
+    self.missed = False  # it was asked because the car left the route
+    self.last_via = None  # before the question
+    # beside the route, and no other was found so far. The old one stays on the map, without directions, and goes on where the car comes back to it
+    self.lost = False
 
   def update(self):
     self.sm.update(0)
@@ -173,7 +191,7 @@ class RouteEngine:
         if self.trip.go_on(on):
           cloudlog.warning("navd: goes on with the trip from before the stop")
       if on:
-        self.trip.update(self.last_position, self.route is not None and self.step_idx == len(self.route) - 1)
+        self.trip.update(self.last_position, self.route is not None and not self.lost and self.step_idx == len(self.route) - 1)
     except Exception as e:
       cloudlog.error(f"unfinished trip: {type(e).__name__}")
 
@@ -197,12 +215,24 @@ class RouteEngine:
     destination = self.params.get("NavDestination")
     if destination is None:
       self.clear_route()
+      self.question = None
       self.routed_for = None
       self.set_status("idle", [])
       self.recompute_hold = 0
       return
     via = destination.get('via')
     new_destination = (destination['longitude'], destination['latitude'])
+
+    if self.question is not None:
+      if new_destination == self.nav_destination and via == self.via:
+        self.take_answer(0.0)
+        if self.question is not None:
+          return
+        self.recompute_hold = RECOMPUTE_HOLD
+      else:
+        self.question, self.recompute_hold = None, 0  # the driver wants to go somewhere else by now
+    if self.lost and gps_ok and self.back_on_route():
+      return
 
     # Don't recompute when GPS drifts in tunnels
     if not gps_ok and self.step_idx is not None:
@@ -211,13 +241,22 @@ class RouteEngine:
     self.recompute_hold -= 1
     if (self.should_recompute() or new_destination != self.nav_destination or (via != self.via and self.step_idx is not None)) and self.recompute_hold <= 0:
       self.recompute_hold = RECOMPUTE_HOLD
-      self.via = via
-      self.calculate_route(new_destination)
+      self.missed = self.step_idx is not None and new_destination == self.nav_destination and via == self.via
+      self.last_via, self.via = self.via, via
+      self.ask_for_route(new_destination)
+      self.take_answer(AT_ONCE)
       self.reroute_counter = 0
 
   def calculate_route(self, destination):
+    """Waits for it, however long that takes."""
+    self.ask_for_route(destination)
+    self.take_answer(None)
+
+  def ask_for_route(self, destination):
     assert self.last_position is not None
     cloudlog.warning(f"Calculating route {self.last_position} -> {destination}")
+    if self.nav_destination not in (None, destination):
+      self.clear_route()  # it leads somewhere else
     self.nav_destination = destination
 
     lang = self.params.get('LanguageSetting')
@@ -228,6 +267,11 @@ class RouteEngine:
     # WhiskersPilot: a chosen or usual way is for the first route to a destination only. After a missed turn, the router's own
     first = self.routed_for != (destination, str(self.via))
     chosen = usual_routes.chosen_via(self.via) if first else ()
+    self.asked_at = time.monotonic()
+    self.question = in_background(partial(self.find_route, request, chosen, first))
+
+  def find_route(self, request: RouteRequest, chosen, first: bool) -> Found:
+    """Runs on a thread: it changes nothing here."""
     providers = make_providers(param_str(self.params, "NavRoutingProvider"), self.mapbox_token, param_str(self.params, "NavValhallaUrl"))
     questions = [(p, partial(self.ask, p, request, chosen, first)) for p in providers]
     own = next((i for i, p in enumerate(providers) if p.name == OfflineValhalla.name), 0)
@@ -250,14 +294,74 @@ class RouteEngine:
         cloudlog.exception(f"route request failed ({provider.name})")
         errors.append(f"{provider.name}: unexpected error")
         continue
-      self.routed_for = (destination, str(self.via))
-      self.drivers_way = drivers_way
-      self.use_route(steps, provider.name, errors)
-      return
+      return Found(steps, drivers_way, provider.name, errors)
+    return Found(None, errors=errors or ["no routing provider available"])
 
+  def take_answer(self, patience: float | None):
+    """The new route if it is there by then. Without one the old route stays, if it leads to the same place."""
+    assert self.question is not None
+    if not wait([self.question], patience).done:
+      if self.route is not None and not self.lost and time.monotonic() - self.asked_at > DIRECTIONS_KEPT and self.beside_route():
+        self.lose_route([])
+      return
+    question, self.question = self.question, None
+    try:
+      found = question.result()
+    except Exception as e:
+      cloudlog.error(f"navd: looking for a route failed ({type(e).__name__})")
+      found = Found(None, errors=["unexpected error"])
+    if self.missed and self.route is not None and not self.lost and not self.beside_route():
+      return  # the car is back on it by now, and the new one begins with the way there
+    if found.steps is not None:
+      self.routed_for = (self.nav_destination, str(self.via))
+      self.drivers_way = found.drivers_way
+      self.use_route(found.steps, found.provider, found.errors)
+      return
     cloudlog.warning("failed to get route")
-    self.clear_route()
-    self.set_status("error", errors or ["no routing provider available"])
+    if self.route is None:
+      self.clear_route()
+      self.set_status("error", found.errors)
+    elif self.lost or self.beside_route():
+      self.lose_route(found.errors)
+    else:
+      self.via = self.last_via  # another way was chosen: the one before goes on, and it is asked for again
+
+  def beside_route(self) -> bool:
+    assert self.route_geometry is not None and self.step_idx is not None and self.last_position is not None
+    return along_path(self.route_geometry[self.step_idx], self.last_position)[1] > REROUTE_DISTANCE or self.wrong_way()
+
+  def lose_route(self, errors: list[str]):
+    if not self.lost:
+      cloudlog.warning("navd: beside the route, and there is no new one yet")
+    self.lost = True
+    self.set_status("lost", errors)
+
+  def back_on_route(self) -> bool:
+    """After a missed turn without a connection, the driver finds the way back: the old route goes on from there."""
+    assert self.route is not None and self.route_geometry is not None and self.last_position is not None
+    heading = self.heading()
+    whole = np.concatenate(self.route_geometry)
+    if heading is None or len(whole) < 2:
+      return False
+    starts = np.cumsum([0] + [len(geometry) for geometry in self.route_geometry])
+    tracker = RouteTracker(whole)
+    assert self.step_idx is not None
+    tracker.progress = float(tracker.distance[starts[self.step_idx]])
+    if not tracker.find(*self.last_position, heading, REROUTE_DISTANCE):
+      return False
+    # the step that it is in. The arrival is a step without length: never that one
+    i = max(j for j in range(max(len(self.route) - 1, 1)) if j == 0 or tracker.distance[starts[j]] <= tracker.progress)
+    cut = tracker.progress - float(tracker.distance[starts[i]])
+    here, geometry = np.array([tracker.pose(tracker.progress)[:2]]), self.route_geometry[i]
+    left = np.concatenate([here, geometry[cumulative_distance(geometry) > cut + 1.0]]) if len(geometry) > 1 else geometry
+    if len(left) < 2:
+      return False  # just before a turn. A second later it is in the next step
+    step = self.route[i]
+    part = min(max(1.0 - cut / max(step['distance'], 1), 0.0), 1.0)
+    shorter = {key: step[key] * part for key in ('distance', 'duration', 'duration_typical') if step.get(key) is not None}
+    cloudlog.warning("navd: back on the old route")
+    self.use_route([step | shorter | {'geometry': step['geometry'] | {'coordinates': left.tolist()}}, *self.route[i + 1:]], self.provider or "", [])
+    return True
 
   def ask(self, provider, request: RouteRequest, chosen, first: bool) -> tuple[list[dict], bool]:
     """(the route, whether it is a way that the driver chose or usually takes). May run on a thread: it changes nothing here."""
@@ -287,6 +391,7 @@ class RouteEngine:
     self.route_lanes = RouteLanes(self.route, self.route_geometry)
     self.route_turns = RouteTurns(self.route, self.route_geometry, CarShape.read(self.params))
     self.step_idx = 0
+    self.lost = False
     self.off_route = 0.0
     self.provider = provider
     self.live_traffic.new_route(time.monotonic(), live=provider == MapboxDirections.name)
@@ -303,7 +408,7 @@ class RouteEngine:
   def update_traffic(self):
     """WhiskersPilot: the arrival time in today's traffic, and a faster way if that is wanted. See live_traffic.py."""
     wanted = features.value(self.params, "WhiskersLiveTraffic")
-    if self.step_idx is None or not self.mapbox_token or wanted == "off" or self.off_route > REROUTE_DISTANCE:
+    if self.step_idx is None or self.lost or not self.mapbox_token or wanted == "off" or self.off_route > REROUTE_DISTANCE:
       return
     if (param_str(self.params, "NavRoutingProvider") or "auto") not in ("auto", "mapbox"):
       return  # Mapbox isn't to be asked about this trip
@@ -351,7 +456,7 @@ class RouteEngine:
   def send_instruction(self):
     msg = messaging.new_message('navInstruction', valid=True)
 
-    if self.step_idx is None:
+    if self.step_idx is None or self.lost:
       msg.valid = False
       self.pm.send('navInstruction', msg)
       return
@@ -453,10 +558,11 @@ class RouteEngine:
     self.route_lanes = None
     self.route_turns = None
     self.step_idx = None
+    self.lost = False
     self.nav_destination = None
 
   def should_recompute(self):
-    if self.step_idx is None:
+    if self.step_idx is None or self.lost:
       return True
 
     assert self.route is not None and self.route_geometry is not None and self.last_position is not None
@@ -490,8 +596,13 @@ def main():
   route_engine = RouteEngine(sm, pm)
   car_state, button = messaging.sub_sock('carState'), CancelButton()
   while True:
+    began = time.monotonic()
     cancel_with_button(route_engine.params, button, messaging.drain_sock(car_state))
     route_engine.update()
+    # WhiskersPilot: a new route is used when it comes, not up to a second later
+    question = route_engine.question
+    if question is not None and wait([question], max(0.95 - (time.monotonic() - began), 0.0)).done:
+      continue
     rk.keep_time()
 
 

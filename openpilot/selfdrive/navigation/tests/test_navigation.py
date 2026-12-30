@@ -369,11 +369,19 @@ class TestRouteEngine(unittest.TestCase):
     self.assertNotIn('NavDestination', self.values)
 
   def test_failed_request_clears_route(self):
-    self.load_route()
     self.response.raise_for_status.side_effect = requests.HTTPError('test failure')
     self.load_route()
     self.assertIsNone(self.engine.route)
     self.assertEqual(len(self.last_message('navRoute').navRoute.coordinates), 0)
+    self.engine.send_instruction()
+    self.assertFalse(self.last_message('navInstruction').valid)
+
+  def test_failed_request_beside_the_route_keeps_it(self):  # WhiskersPilot: for the map only
+    self.load_route()
+    self.engine.last_position = (0, 0.001)
+    self.response.raise_for_status.side_effect = requests.HTTPError('test failure')
+    self.load_route()
+    self.assertEqual(len(self.last_message('navRoute').navRoute.coordinates), 5)
     self.engine.send_instruction()
     self.assertFalse(self.last_message('navInstruction').valid)
 

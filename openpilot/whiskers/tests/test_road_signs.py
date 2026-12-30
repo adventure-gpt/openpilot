@@ -14,7 +14,7 @@ from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.whiskers import notices, road_signs as rs, signsd, stop_line
 from openpilot.whiskers.road_signs import Eye, MapStop, Path, Pose, Seen, Stop, Stops
-from openpilot.whiskers.sign_camera_off import SWITCHED_OFF, SignCameraOff
+from openpilot.whiskers.sign_camera_off import NO_ROOM, SWITCHED_OFF, SignCameraOff
 
 RED, GREEN, OFF = (0.95, 0.02, 0.01, 0.02), (0.01, 0.01, 0.95, 0.03), (0.02, 0.02, 0.02, 0.94)
 YELLOW = (0.02, 0.94, 0.02, 0.02)
@@ -545,6 +545,23 @@ class TestPace(unittest.TestCase):
     assert self.looks(2.0, 0.2, stopping=True), "but not forever"
 
 
+class TestRoom(unittest.TestCase):
+  def test_beside_the_standard_model(self):
+    """One of five pictures takes longer, with the first piece of a look beside it. No piece may wait for that, or half of the looks are lost"""
+    room = signsd.Room()
+    assert all(room.update(0.044 if n % 5 == 1 else 0.034) for n in range(2000)) and not room.full
+
+  def test_beside_the_route_model(self):
+    room = signsd.Room()
+    assert room.update(0.034)
+    fits = [room.update(0.046) for _ in range(200)]
+    assert fits.count(True) == signsd.SLOW_FRAMES - 1 and room.full
+    for _ in range(50):  # a quick picture now and then is no other model
+      assert not room.update(0.038) and not room.update(0.046) and room.full
+    fits = [room.update(0.034) for _ in range(200)]
+    assert fits.index(True) == signsd.FREE_FRAMES - 1 and all(fits[signsd.FREE_FRAMES:])
+
+
 class TestBlind(unittest.TestCase):
   """Looking stops while something is in sight"""
   def stop_looking(self, thing: Thing, mapped=()) -> tuple[Road, list[tuple[float, list[Stop]]]]:
@@ -573,8 +590,9 @@ class TestBlind(unittest.TestCase):
 
 
 class FakeNetwork:
-  """Finds nothing. seconds: how long a piece takes"""
+  """Finds nothing. seconds: how long a piece takes, steps: how many there were"""
   seconds = 0.001
+  steps = 0
 
   def __init__(self, width, height):
     self.left = 0
@@ -586,7 +604,11 @@ class FakeNetwork:
   def start(self, data, matrix):
     self.left = rs.PARTS
 
+  def drop(self):
+    self.left = 0
+
   def step(self):
+    FakeNetwork.steps += 1
     time.sleep(self.seconds)
     self.left -= 1
     return None if self.busy else np.zeros(1)
@@ -617,8 +639,8 @@ class Enough(BaseException):
 
 class TestProcess(OpenpilotTestCase):
   """signsd's own loop, with a made-up camera and network. Its parts were all tested when it turned itself off in the car and nobody was told"""
-  def run_it(self, pictures: int, setting=True, each=None, **limits) -> list:
-    """What it said to each of the driving model's pictures: (looking, why)"""
+  def run_it(self, pictures: int, setting=True, each=None, model=lambda n: 0.034, **limits) -> list:
+    """What it said to each of the driving model's pictures: (looking, why). model: s that it takes"""
     Params().put_bool("WhiskersSignCamera", setting, block=True)
     said, frame = [], itertools.count()
 
@@ -630,7 +652,7 @@ class TestProcess(OpenpilotTestCase):
         if each is not None:
           each(n)
         msg = messaging.new_message('modelV2')
-        msg.modelV2.frameId, msg.modelV2.modelExecutionTime = n, 0.034
+        msg.modelV2.frameId, msg.modelV2.modelExecutionTime = n, model(n)
         self.update_msgs(time.monotonic(), [msg.as_reader()])
 
     class Mail:
@@ -661,6 +683,16 @@ class TestProcess(OpenpilotTestCase):
     self.addCleanup(setattr, FakeNetwork, "seconds", 0.001)
     said = [s for s, _ in itertools.groupby(self.run_it(700, each=lambda n: (slow(n), time.sleep(0.002)), LOOK_MOST=0.05, TROUBLE=0.3, PAUSE=0.5))]
     self.assertEqual(said, [(True, ""), (False, "a look took too long"), (True, "")])
+
+  def test_not_beside_the_route_model(self):
+    """A route from picture 101 to 300: not one more try, and by itself again afterwards"""
+    steps = {}
+    said = self.run_it(500, each=lambda n: (steps.setdefault(n, FakeNetwork.steps), time.sleep(0.002)), model=lambda n: 0.046 if 100 < n <= 300 else 0.034)
+    self.assertEqual([s for s, _ in itertools.groupby(said)], [(True, ""), (False, NO_ROOM), (True, "")])
+    self.assertGreater(steps[100] - steps[0], 70)
+    self.assertLessEqual(steps[300] - steps[101], signsd.SLOW_FRAMES)
+    self.assertEqual(steps[340], steps[300])
+    self.assertGreater(steps[499] - steps[345], 110)
 
   def test_no_camera(self):
     for name in ("there", "frames"):
@@ -698,6 +730,15 @@ class TestSignCameraOff(OpenpilotTestCase):
 
   def test_it_is_said_once(self):
     assert self.drive(0.9) == 0 and abs(self.drive(60) - 6) < 0.1 and self.drive(3600) == 0
+
+  def test_the_route_model(self):
+    """Said for each route, in its own words, but not for each short pause"""
+    look = {"looking": True, "why": ""}
+    for _ in range(2):
+      assert self.drive(90, **look) == 0
+      assert abs(self.drive(600, why=NO_ROOM) - 6) < 0.1 and "Route Model" in self.text
+    for _ in range(5):
+      assert self.drive(50, **look) == 0 and self.drive(60) == 0
 
   def test_not_before_he_drives(self):
     assert self.drive(60, speed=0.0) == 0

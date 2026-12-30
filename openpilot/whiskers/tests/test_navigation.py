@@ -629,3 +629,152 @@ class TestLiveStatus(OpenpilotTestCase):
       live.update(sm)
       assert live.model is not None and live.model['routeConditioned'] and live.model['steering'] == active
       json.dumps(live.model)
+
+
+class TestMissedTurn(OpenpilotTestCase):
+  """East for 1 km, south for 1 km, east for 3 km. The car misses the first turn, and nobody has a new route, or not at once."""
+  CORNERS = [(0., 0.), (1000., 0.), (1000., -1000.), (4000., -1000.)]
+
+  def setUp(self):
+    super().setUp()
+    put = Params.put  # these drives take no time, and the writer in the background can lose a value that comes in the moment it ends
+    self.enterContext(patch.object(Params, "put", lambda params, key, value, block=False: put(params, key, value, block=True)))
+    self.params = Params()
+    self.params.put("NavDestination", self.place(4000., -1000.), block=True)
+    self.answer = self.way(self.CORNERS)  # or an exception
+    self.asked: list[tuple] = []
+    self.go = threading.Event()
+    self.go.set()
+    self.addCleanup(self.go.set)
+    self.enterContext(patch.object(navd, "make_providers", return_value=[self]))
+    self.enterContext(patch.object(navd, "latest_gps_source", return_value="gpsLocation"))
+    self.enterContext(patch.object(navd, "traveled_since_fix", return_value=0.))
+    self.enterContext(patch.object(navd, "AT_ONCE", 0.1))
+    self.sm = MagicMock()
+    self.sm.frame = 1
+    self.engine = RouteEngine(self.sm, MagicMock(), params=self.params)
+
+  @staticmethod
+  def degrees(east, north):
+    return [east * 0.001 / DISTANCE, north * 0.001 / DISTANCE]
+
+  def place(self, east, north):
+    longitude, latitude = self.degrees(east, north)
+    return {'latitude': latitude, 'longitude': longitude}
+
+  def way(self, corners):
+    out = []
+    for i, (a, b) in enumerate(itertools.pairwise(corners)):
+      n = max(int(np.hypot(b[0] - a[0], b[1] - a[1]) / 100), 1)
+      line = [self.degrees(*np.add(a, np.subtract(b, a) * k / n)) for k in range(n + 1)]
+      meters = float(np.hypot(b[0] - a[0], b[1] - a[1]))
+      out.append({'geometry': {'coordinates': line}, 'distance': meters, 'duration': meters / 10, 'maneuver': {'type': 'turn', 'modifier': 'right'},
+                  'bannerInstructions': [{'distanceAlongGeometry': meters, 'primary': {'text': f"Turn {i + 1}", 'type': 'turn', 'modifier': 'right'}}]})
+    end = self.degrees(*corners[-1])
+    return [*out, {'geometry': {'coordinates': [end, end]}, 'distance': 0, 'duration': 0, 'maneuver': {'type': 'arrive', 'modifier': ''},
+                   'bannerInstructions': []}]
+
+  # a provider
+  name = "offline"
+
+  def route(self, request):
+    self.asked.append(request.destination)
+    answer = self.answer
+    self.go.wait(20)
+    if isinstance(answer, Exception):
+      raise answer
+    return answer
+
+  def drive(self, *places, speed=20.):
+    """Along these places, a second at a time. What was sent for the instruction after each: its text, or None."""
+    said = []
+    for a, b in itertools.pairwise(places):
+      way = np.subtract(b, a)
+      heading = float(np.degrees(np.arctan2(*way)))
+      for along in np.arange(speed, np.hypot(*way) + 0.1, speed):
+        longitude, latitude = self.degrees(*np.add(a, way / np.hypot(*way) * along))
+        self.sm.__getitem__.return_value = MagicMock(longitude=longitude, latitude=latitude, bearingDeg=heading % 360, speed=speed)
+        self.sm.frame += 1
+        began = time.monotonic()
+        self.engine.update()
+        assert time.monotonic() - began < 1.0, "the directions have to go on"
+        message = [c.args[1] for c in self.engine.pm.send.call_args_list if c.args[0] == 'navInstruction'][-1]
+        said.append(message.navInstruction.maneuverPrimaryText if message.valid else None)
+    return said
+
+  def line(self):
+    self.engine.send_route()
+    return sent(self.engine, 'navRoute').coordinates
+
+  def test_without_a_connection(self):
+    assert set(self.drive((0, 0), (980, 0))) == {"Turn 1"}
+    whole = len(self.line())
+    self.answer = RoutingError("no answer")
+    assert self.drive((980, 0), (1400, 0))[-1] is None
+    assert len(self.line()) == whole and self.engine.status == {"state": "lost", "provider": None, "errors": ["no answer"]}
+    assert 2 <= len(self.asked) <= 4, "again every ten seconds"
+    assert set(self.drive((1400, 0), (1400, -980))) == {None}, "a road beside it"
+    assert set(self.drive((1400, -980), (1400, -1300))) == {None}, "only across it"
+    assert set(self.drive((1400, -1300), (1600, -1300), (1600, -1000))) == {None}
+    said = self.drive((1600, -1000), (1800, -1000))
+    assert set(said) == {"Turn 3"}, said
+    instruction, line = sent(self.engine, 'navInstruction'), self.line()
+    self.assertAlmostEqual(instruction.maneuverDistance, 2200, delta=30)
+    self.assertAlmostEqual(instruction.distanceRemaining, 2200, delta=30)
+    self.assertAlmostEqual(instruction.timeRemaining, 220, delta=3)
+    self.assertAlmostEqual(line[0].longitude, self.degrees(1620, 0)[0], delta=0.0003)
+    assert self.engine.status["state"] == "routing" and len(line) < whole, "it starts where the car is"
+    self.drive((1800, -1000), (4020, -1000))
+    assert self.engine.step_idx == len(self.engine.route) - 1, "arrived"
+
+  def test_the_wrong_way_along_it(self):
+    self.drive((0, 0), (980, 0))
+    self.answer = RoutingError("no answer")
+    self.drive((980, 0), (2000, 0), (2000, -1000))
+    assert set(self.drive((2000, -1000), (1200, -1000))) == {None}
+
+  def test_the_new_route_takes_long(self):
+    self.drive((0, 0), (980, 0))
+    self.go.clear()
+    self.answer = self.way([(1100., 0.), (2500., 0.), (2500., -1000.), (4000., -1000.)])
+    with patch.object(navd, "DIRECTIONS_KEPT", 0.05):
+      assert self.drive((980, 0), (1300, 0))[-1] is None and self.engine.status["state"] == "lost" and len(self.asked) == 2
+    self.go.set()
+    time.sleep(0.2)
+    self.drive((1300, 0), (1320, 0))
+    assert self.drive((1320, 0), (1340, 0)) == ["Turn 1"] and self.engine.status["state"] == "routing"
+    self.assertAlmostEqual(sent(self.engine, 'navInstruction').maneuverDistance, 1160, delta=30)
+
+  def test_back_before_the_new_route_comes(self):
+    self.drive((0, 0), (400, 0))
+    self.go.clear()
+    self.answer = self.way([(500., 200.), (4000., 200.), (4000., -1000.)])
+    self.drive((400, 0), (400, 200))
+    assert len(self.asked) == 2
+    self.drive((400, 200), (500, 0))
+    self.go.set()
+    time.sleep(0.2)
+    assert set(self.drive((500, 0), (900, 0))) == {"Turn 1"} and len(self.asked) == 2
+    self.assertAlmostEqual(sent(self.engine, 'navInstruction').maneuverDistance, 100, delta=1)
+
+  def test_somewhere_else_meanwhile(self):
+    self.drive((0, 0), (980, 0))
+    self.go.clear()
+    self.drive((980, 0), (1200, 0))
+    late, self.answer = self.go, self.way([(1200., 0.), (1200., 3000.)])
+    self.go = threading.Event()
+    self.go.set()
+    self.params.put("NavDestination", self.place(1200., 3000.), block=True)
+    late.set()
+    self.drive((1200, 0), (1220, 0))
+    assert self.asked[-1] == tuple(self.degrees(1200., 3000.)) and len(self.engine.route) == 2
+    self.params.remove("NavDestination")
+    self.drive((1220, 0), (1240, 0))
+    assert self.engine.route is None and self.engine.question is None and self.engine.status["state"] == "idle"
+
+  def test_the_chosen_way_has_no_route_yet(self):
+    self.drive((0, 0), (300, 0))
+    self.answer = RoutingError("no answer")
+    self.params.put("NavDestination", self.place(4000., -1000.) | {"via": [[*self.degrees(500., 0.), 90.]]}, block=True)
+    assert set(self.drive((300, 0), (800, 0))) == {"Turn 1"}, "the way before goes on"
+    assert len(self.asked) >= 5, "and it is asked for again"

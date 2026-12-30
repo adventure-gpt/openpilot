@@ -285,6 +285,8 @@ class NavigationPanel(Widget):
       return tr("Waiting for GPS"), tr("The route starts with the first fix")
     if status and status.get('state') == 'error':
       return tr("No route"), display_text('; '.join(status.get('errors') or []))
+    if status and status.get('state') == 'lost':
+      return tr("Off the route"), tr("No new one yet. The old one stays on the map")
     return tr("Finding a route"), ""
 
   def _draw_lanes(self, rect: rl.Rectangle, lanes):

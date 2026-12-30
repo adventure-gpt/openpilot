@@ -8,6 +8,8 @@ The graphics unit belongs to the driving model, which leaves some 19 of 50 ms fr
 driving model is done with a picture: a look takes four pictures, and what it finds is known 0.15 s after the picture. Pace watches what that costs: if the
 driving model loses pictures or gets slow, or a look takes too long, it pauses for a minute, and after a few pauses for the rest of the drive. Without the
 network, whether it wasn't built or has paused, the map's stops are still sent, and sign_camera_off.py tells the driver.
+
+Beside the route model, which drives while a route is on and takes 46 of the 50 ms, there is no room for any piece. Room sees that without trying.
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ from openpilot.common.realtime import config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.whiskers import features
 from openpilot.whiskers.road_signs import PARTS, PICTURE_H, Eye, MapStop, Path, Pose, Seen, Stop, Stops, look_for_bars, read
-from openpilot.whiskers.sign_camera_off import SWITCHED_OFF
+from openpilot.whiskers.sign_camera_off import NO_ROOM, SWITCHED_OFF
 from openpilot.whiskers.stop_line import FARTHEST, StopLine, find, from_above
 
 EVERY = 5                # pictures of the camera, 20 a second
@@ -37,6 +39,13 @@ TROUBLE = 3.0            # s of either before it pauses...
 PUT_OFF = 8.0            # ...so much later while the car stops for something that the camera sees
 PAUSE = 60.0             # s until it tries again...
 MOST_PAUSES = 4          # ...but after so many pauses not in this drive
+# On 0x20 (2026-12-30) the route model drove for three minutes. Each look beside it cost up to 5.6 % of its pictures, and as this tried again after each
+# pause, "Driving Model Lagging" came four times and once "TAKE CONTROL IMMEDIATELY". The standard model takes 33.9 ms, and up to 44 beside the first piece
+# of a look, but never for two pictures in a row (0x1c and 0x1f, 14335 pictures)
+ROOM = 0.040             # s, a driving model that always takes longer has no time for a piece of a look
+SLOW_FRAMES = 2          # of its pictures in a row that took longer: no piece now...
+FULL_FRAMES = 4          # ...and no more looking...
+FREE_FRAMES = 40         # ...until so many in a row didn't
 NO_PICTURE = 10.0        # s without a picture from the camera, or without a look being done, until that is said
 MAP_STALE = 3.0          # s
 TOO_OLD = 0.5            # s, a picture whose pieces took that long says nothing about now
@@ -73,6 +82,21 @@ class Pace:
     return True
 
 
+class Room:
+  """Whether the driving model leaves time for a look, by how long it takes itself"""
+  def __init__(self):
+    self.full = False
+    self.frames = 0  # in a row that say otherwise
+
+  def update(self, model_seconds: float) -> bool:
+    """Once for each of its pictures. Whether a piece may run now"""
+    slow = model_seconds > ROOM
+    self.frames = self.frames + 1 if slow != self.full else 0
+    if self.frames >= (FREE_FRAMES if self.full else FULL_FRAMES):
+      self.full, self.frames = slow, 0
+    return not self.full and self.frames < SLOW_FRAMES
+
+
 class Network:
   """The compiled network and the warp that makes its input, as modeld and dmonitoringmodeld use theirs. In PARTS pieces: the driving model leaves some
   19 of its 50 ms free on the 3X, and the whole network at once would make it wait."""
@@ -97,6 +121,10 @@ class Network:
   @property
   def busy(self) -> bool:
     return self.next < PARTS
+
+  def drop(self) -> None:
+    """The rest of this look isn't wanted anymore"""
+    self.next = PARTS
 
   def start(self, data, matrix: np.ndarray) -> None:
     """A new picture. After this the camera can have its buffer back."""
@@ -246,7 +274,7 @@ def main():
   sm = messaging.SubMaster(SERVICES, poll='modelV2')
   pm = messaging.PubMaster(['whiskersRoadSigns'])
   camera = features.on(Params(), "WhiskersSignCamera")
-  signs, pace, network, matrix, client = RoadSigns(), Pace(), None, np.eye(3, dtype=np.float32), None
+  signs, pace, room, network, matrix, client = RoadSigns(), Pace(), Room(), None, np.eye(3, dtype=np.float32), None
   why = "" if camera else SWITCHED_OFF
   seen: list[Seen] = []
   frame, when, looked_at, sent_at = 0, 0.0, 0.0, 0.0
@@ -267,7 +295,16 @@ def main():
     if pace.again(now):
       cloudlog.warning("signsd: looking again")
       why, looked_at, waiting = "", 0.0, now
-    if not why:
+    fits = room.update(sm['modelV2'].modelExecutionTime)
+    if room.full and not why:
+      why, seen = NO_ROOM, []
+      if network is not None:
+        network.drop()
+      cloudlog.warning("signsd: not looking while the driving model needs all the time")
+    elif why == NO_ROOM and not room.full:
+      why, looked_at, waiting = "", 0.0, now
+      cloudlog.warning("signsd: looking again, the driving model is faster")
+    if not why and fits:
       try:
         if client is None:
           client = VisionIpcClient("camerad", VisionStreamType.VISION_STREAM_NARROW_ROAD, True)
