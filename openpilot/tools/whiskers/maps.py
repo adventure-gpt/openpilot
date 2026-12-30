@@ -11,7 +11,7 @@
   python openpilot/tools/whiskers/maps.py install home.pmtiles valhalla --host 192.168.1.50
 
 mapsd picks the newest *.pmtiles in /data/media/0/navigation automatically (NavTilesSource=auto). The map data is
-OpenStreetMap (ODbL). Speed limits, stop signs and addresses are not in these files: see map_details.py.
+OpenStreetMap (ODbL). Speed limits, stop signs and addresses are not in these files: see map_details.py; businesses: map_places.py.
 Needs the go-pmtiles CLI (https://github.com/protomaps/go-pmtiles/releases) on PATH, or --pmtiles.
 """
 import argparse

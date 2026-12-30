@@ -71,7 +71,7 @@ class NavigationLayout(Widget):
     self._maps = text_item(lambda: tr("Map Tiles"), lambda: self._map_source,
                            lambda: tr("Offline maps are used when a .pmtiles file is in /data/media/0/navigation, and Mapbox's where they end if that " +
                                       "is on and a token is set. Speed limits, stops, bypass lanes and offline address search need a .details.sqlite " +
-                                      "file beside it, see docs/whiskerspilot/OFFLINE-MAPS.md."))
+                                      "file beside it, offline business search a .places.sqlite file. See docs/whiskerspilot/OFFLINE-MAPS.md."))
     self._preview = button_item(lambda: tr("Preview the Trip"), lambda: tr("SHOW"), lambda: tr(
       "The whole way on a map before you drive it: distance, arrival, turns the car may not make, tolls, other ways, and roadwork and weather " +
       "if that is on. Only while the car is stopped."), callback=lambda: gui_app.push_widget(PreviewDialog(self._params)),

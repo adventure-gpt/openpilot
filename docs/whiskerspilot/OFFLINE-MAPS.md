@@ -6,6 +6,7 @@ Three files make navigation work without a connection, all from OpenStreetMap, f
 |---|---|---|
 | `<name>.pmtiles` | The picture of the roads, for the route model and the panel | 1,170 MB |
 | `<name>.details.sqlite` | Speed limits, stops, lights, addresses, bypass lanes: [MAP-DETAILS.md](MAP-DETAILS.md) | 490 MB |
+| `<name>.places.sqlite` | Businesses, sights and towns to search for: [MAP-DETAILS.md](MAP-DETAILS.md#businesses-sights-and-towns) | see there |
 | `valhalla/` (a folder) | Routes | 1,042 MB |
 
 With a Mapbox token as well, Mapbox is asked first for routes, traffic and businesses, and its map goes on where the `.pmtiles` file ends. See
