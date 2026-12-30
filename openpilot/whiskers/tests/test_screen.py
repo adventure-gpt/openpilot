@@ -32,12 +32,19 @@ class TestDarkness(unittest.TestCase):
       darkness.update(lights, light, start + i * FRAME)
     return start + steps * FRAME
 
-  def test_the_headlights_come_first(self):
+  def test_headlights_that_are_on_come_first(self):
     assert night.Darkness.evidence('on', 40.) is True and night.Darkness.evidence('on', -1.) is True
-    assert night.Darkness.evidence('off', 0.) is False
     assert night.Darkness.evidence('on', 90.) is False, "lights on in the rain by day"
-    assert night.Darkness.evidence('unknown', 0.) is True and night.Darkness.evidence('unknown', 90.) is False
-    assert night.Darkness.evidence('unknown', 15.) is None and night.Darkness.evidence('unknown', -1.) is None
+    for lights in ('unknown', 'off'):  # the Sonata says "off" in the dark as well
+      assert night.Darkness.evidence(lights, 0.) is True and night.Darkness.evidence(lights, 90.) is False
+      assert night.Darkness.evidence(lights, 15.) is None and night.Darkness.evidence(lights, -1.) is None
+
+  def test_a_dark_drive_that_says_lights_off(self):
+    d = night.Darkness()
+    t = self.run_for(d, night.ENTER_AFTER + 1, lights='off', light=0.)
+    assert d.dark
+    self.run_for(d, FRAME, lights='off', light=-1., start=t)
+    assert not d.dark
 
   def test_it_takes_a_while_and_an_underpass_does_not_count(self):
     d = night.Darkness()
