@@ -236,8 +236,7 @@ def new_os_version(path: str) -> str | None:
 
 
 def would_follow_the_radar(params: Params, path: str) -> bool:
-  """WhiskersPilot: this car's radar reports objects, which are ignored, and the fetched version is from before that setting. It would brake on them.
-  device_agent.sh has the same rule for the operator's tool."""
+  """WhiskersPilot: this car's radar reports objects, which are ignored, and the fetched version is from before that setting. It would brake on them."""
   setting = "WhiskersIgnoreRadarPoints"
   if not params.get_bool(setting):
     return False
