@@ -3,7 +3,7 @@
 Draws the same Protomaps roads mapsd renders for the model, but for people: larger, colored, at a scale that follows
 the speed. Tiles are read on a background thread; each redraw is a handful of numpy transforms and one rl.cpu call
 per color, into a second buffer, and only when the pose changes or REDRAW_HZ allows. A whole redraw takes 17 ms on the 3X, too much
-for one frame of the screen, so there it is spread over a few, and shown when it is complete.
+for one frame of the screen, so there it is spread over a few, as much in each as the rest of the screen leaves, and shown when it is complete.
 """
 from __future__ import annotations
 
@@ -24,7 +24,9 @@ from openpilot.system.ui.lib.application import gui_app
 from openpilot.whiskers import theme
 
 REDRAW_HZ = 10
-STEP_SECONDS = 0.005 if COMMA_HARDWARE else math.inf  # of a redraw in one frame of the screen
+STEP_SECONDS = 0.005 if COMMA_HARDWARE else math.inf  # of a redraw in one frame of the screen, at most
+LEAST_SECONDS = 0.001  # and at least, so that the map keeps up when the rest of the screen takes long
+FRAME_SECONDS = 0.043  # own work in a frame. The next one comes 17 ms late after more than 45.3 ms: 24 % did, in recorded drives with a route
 RETRY_SECONDS = 10
 CACHED_TILES = 48
 MAX_VIEW_TILES = 30
@@ -154,6 +156,7 @@ class MapView:
     self._next: np.ndarray | None = None  # what is being drawn
     self._redraw: Iterator[None] | None = None
     self._drawn_at = -math.inf
+    self._took = 0.0  # seconds of the redraw in the last frame
     self._drawn_key: tuple | None = None
     self._scale = METERS_PER_PIXEL[0]
     self._pin_at: tuple[float, float] | None = None  # the end of the route, in the shown map
@@ -192,8 +195,11 @@ class MapView:
       assert self._next is not None
       self._redraw = self._steps(self._next, longitude, latitude, bearing, speed)
       self._drawn_at, self._drawn_key = now, key
+    seconds, self._took = self._share(), 0.0
     if self._redraw is not None:
-      self._advance(math.inf if fresh else STEP_SECONDS)
+      began = time.perf_counter()
+      self._advance(math.inf if fresh else seconds)
+      self._took = time.perf_counter() - began
     rl.cpu.target_raylib()
     rl.cpu.blit(self._buffer, width, height, width * 4, False, rl.Rectangle(0, 0, width, height),
                 rl.Rectangle(rect.x, rect.y, width, height), rl.Vector2(0, 0), 0.0, rl.WHITE, False)
@@ -201,16 +207,26 @@ class MapView:
       pin = gui_app.texture(theme.PIN, *PIN_SIZE)
       rl.draw_texture_v(pin, rl.Vector2(rect.x + self._pin_at[0] - pin.width / 2, rect.y + self._pin_at[1] - pin.height), rl.WHITE)
 
+  def _share(self) -> float:
+    """How long to go on with a redraw in this frame: what the rest of the screen leaves, going by the last frame."""
+    if math.isinf(STEP_SECONDS):
+      return STEP_SECONDS
+    rest = gui_app.frame_work - self._took
+    return min(STEP_SECONDS, max(LEAST_SECONDS, FRAME_SECONDS - rest))
+
   def _advance(self, seconds: float) -> None:
     """Goes on with the redraw for about that long. When it is complete, it is what is shown."""
     assert self._next is not None and self._redraw is not None
     height, width = self._next.shape[:2]
     rl.cpu.target(self._next, width, height, width * 4)
     try:
-      until = time.perf_counter() + seconds
+      before = time.perf_counter()
+      until = before + seconds
       for _ in self._redraw:
-        if time.perf_counter() >= until:
+        now = time.perf_counter()
+        if now + (now - before) > until:  # another piece like this one doesn't fit
           return
+        before = now
     except Exception:
       self._redraw = None
       raise

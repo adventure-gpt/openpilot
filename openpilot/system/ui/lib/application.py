@@ -238,6 +238,7 @@ class GuiApplication:
     self._profile_render_frames = PROFILE_RENDER
     self._render_profiler = None
     self._render_profile_start_time = None
+    self.frame_work = 0.0  # WhiskersPilot: seconds of own work in the last frame, set by ui.py
 
   @property
   def frame(self):

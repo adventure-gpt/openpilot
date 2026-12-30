@@ -10,6 +10,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 os.environ.setdefault("RAYLIB_BACKEND", "headless")  # before raylib is imported: without a display it would crash the worker
 
@@ -160,6 +161,45 @@ class TestMapInPieces(unittest.TestCase):
     assert steps > 4
     np.testing.assert_array_equal(pieces._buffer, whole._buffer)
     assert pieces._pin_at == whole._pin_at
+
+  def test_takes_what_the_rest_of_the_screen_leaves(self):
+    """More than about 45 ms of work in a frame and the next one comes 17 ms late."""
+    from openpilot.selfdrive.ui.whiskers import map_view
+    view = self.view()
+    with mock.patch.object(map_view, "STEP_SECONDS", 0.005), mock.patch.object(map_view, "gui_app", SimpleNamespace(frame_work=0.0)) as app:
+      for rest, share in ((0.028, 0.005), (0.0405, 0.0025), (0.048, map_view.LEAST_SECONDS)):  # by day without a route, as recorded with one, busy
+        for took in (0.0, 0.004):  # what the map itself took the last time is no reason to take less
+          app.frame_work, view._took = rest + took, took
+          self.assertAlmostEqual(view._share(), share)
+      app.frame_work, view._took = 0.06, 0.0
+      longitude, latitude, bearing, speed = self.PLACE
+      view._drawn_at = -math.inf
+      view._redraw = view._steps(view._next, longitude, latitude, bearing, speed)
+      frames = 0
+      while view._redraw is not None and frames < 40:  # it always gets on
+        view._advance(view._share())
+        frames += 1
+      assert view._redraw is None
+    assert math.isinf(view._share()) or map_view.STEP_SECONDS < 1  # on a computer it is drawn at once
+
+  def test_the_same_route_again_is_not_read_again(self):
+    from openpilot.selfdrive.ui.whiskers.nav_panel import route_key
+    reads = []
+
+    class Points(list):
+      def __getitem__(self, i):
+        reads.append(i)
+        return super().__getitem__(i)
+
+    def route(n, move=0.0):
+      return Points(SimpleNamespace(longitude=-71 - i * 1e-3 + move * (i >= n // 2), latitude=43 + i * 1e-3) for i in range(n))
+    key = route_key(route(9000))
+    assert len(reads) < 40
+    self.assertEqual(key, route_key(route(9000)))
+    self.assertNotEqual(key, route_key(route(8999)))
+    self.assertNotEqual(key, route_key(route(9000, 0.01)))
+    self.assertEqual(route_key(Points()), (0,))
+    assert route_key(route(1)) and route_key(route(2))
 
 
 class TestSettings(unittest.TestCase):
