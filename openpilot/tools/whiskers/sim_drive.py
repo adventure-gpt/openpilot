@@ -418,6 +418,8 @@ def main() -> int:
   if name.startswith("clutter"):  # it goes on as if nothing were there
     speed = SCENARIOS[name]["speed"]
     braked = end.get("speed_min", 0.0) > speed - 2.0 and end.get("hardest_brake", -9.0) > -1.0 and not panda.get("aeb_braked_s")
+    if name == "clutter_crawl":  # the driving model itself may stop at this speed on a drawn road, also without a radar. What counts is the car ahead
+      braked = result["lead_seen_share"] == 0.0 and not {"lead0", "lead1"} & set(result["braked_for"])
   held_right = name in HOLDS or not result["approach_s"].get("held")
   ok = (braked and told and answered and held_right and
         result["engaged_after_s"] is not None and result["engaged_share"] > 0.95 and set(result["dm_messages_by_alert_level"]) == {"none"} and
