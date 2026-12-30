@@ -127,6 +127,25 @@ class TestHardBrake(unittest.TestCase):
     hard = lead(30.0, 16.0, -5.0)
     assert last(hard, NO_LEAD, 0.0) == last(hard, NO_LEAD, 3.0) == last(near, NO_LEAD, 5.0)
 
+  def test_it_holds_on_until_we_are_as_slow(self):
+    """Close behind a car that has braked hard the camera model says 15 m when it is 8, and the braking that would have been enough was eased off"""
+    def asked(after: bool, present: bool = True, v: float = 9.0, v_lead: float = 2.5) -> list[float | None]:
+      brake = HardBrake(sonata(strong=True), braking_limit(sonata(strong=True)))
+      for _ in range(CONFIRM_FRAMES):
+        first = brake.update(14.0, -4.5, radar(lead(19.0, 5.0, -5.0)), seen=Seen(5.0, 0.0, 0.0, True))
+      assert first is not None and first < -4.5
+      return [first, *(brake.update(v, -4.5, radar({**lead(40.0, v_lead), "present": present}), seen=Seen(0.0, 0.0, 0.0, after)) for _ in range(20))]
+    held = asked(True)
+    assert all(a is not None for a in held) and held[-1] < held[0] + 0.4
+    assert asked(False)[1] is None, "we are as slow, or it is another car"
+    assert asked(True, present=False)[1] is None
+    assert asked(True, v_lead=7.0)[1] is None, "it drives on"
+    assert asked(True, v=2.5)[1] is None, "the usual limit is enough from here"
+
+  def test_it_never_begins_by_holding(self):
+    brake = HardBrake(sonata(strong=True), braking_limit(sonata(strong=True)))
+    assert all(brake.update(14.0, 0.0, radar(lead(40.0, 12.0, 0.0)), seen=Seen(3.0, 0.0, 0.0, True)) is None for _ in range(20))
+
   def test_at_least_what_it_takes(self):
     """The lead planner's gentle start isn't waited for, but a car just over the threshold for a moment is no reason for a jab, and nothing goes past 3.5"""
     def asked(braking: float, frames: int, planned: float = -0.5, gap: float = 34.0) -> list[float]:
