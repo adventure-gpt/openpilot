@@ -1,9 +1,10 @@
 """Lane changes without a nudge, lane changes for the route, and turn signals for the route (WhiskersPilot).
 
-Three settings, all off by default. With all of them off, lane changes are exactly upstream's.
+Three settings. With all of them off, lane changes are exactly upstream's.
 
 * WhiskersAutoLaneChange: the turn signal alone starts a lane change; upstream also wants a nudge of the steering wheel.
-* WhiskersRouteLaneChange: when the route needs another lane, WhiskersPilot asks for the turn signal and then changes lanes.
+* WhiskersRouteLaneChange: when the route needs another lane, WhiskersPilot asks for the turn signal. The nudge then confirms it, as the operator wants it
+  (2026-12-30), unless WhiskersAutoLaneChange is on too. On by default: by itself it only asks.
 * WhiskersTurnSignals: WhiskersPilot puts the turn signal on itself for the route's lane changes and turns, on cars whose lamps it
   can work. On the others, the Sonata among them, it asks the driver to.
 
@@ -372,6 +373,8 @@ class LaneChangeAssist(DesireHelper):
       return None
     if by_route and self.request_waits:
       return "exit"
+    if not self.settings.auto:
+      return None  # the nudge confirms it
     if not by_route and guidance.signaled_turn(TURN_AHEAD_SECONDS, TURN_AHEAD_DISTANCE, CS.vEgo) == self.signal:
       return "turn"
     if not self.blind_spots_watched:

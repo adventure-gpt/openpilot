@@ -52,8 +52,9 @@ driven with it: what it changes by being there can't be told from recordings.
 
 ## The set speed follows the limit
 
-**Set Speed Follows the Limit** and **Over or Under the Limit** (Settings, Driving; `WhiskersAutoSetSpeed`, off; `WhiskersLimitOver`, -5, 0, +3, +5, +7, +10 or
-+15, +5 unless chosen). The operator's wish of 2026-12-30. The set speed becomes the limit plus that number, and the plate under the sign says "Set 50" for 6 s.
+**Set Speed Follows the Limit** and **Over or Under the Limit** (Settings, Driving; `WhiskersAutoSetSpeed`, on; `WhiskersLimitOver`, -5, 0, +3, +5, +7, +10 or
++15, +5 unless chosen). The operator's wish of 2026-12-30, on by default from the same day on, for his test drives. +5 is what he sets himself: on 42 stretches of two drives
+with one limit and one set speed for 15 s or more, he was over the limit on 28, at it on 13 and under it on one, and the middle one is 5 over. The set speed becomes the limit plus that number, and the plate under the sign says "Set 50" for 6 s.
 
 - A higher limit counts from its sign on, a lower one up to 8 s before it, and the car coasts down to it (Ease Down to the Set Speed).
 - **What you set with + and - stays until the limit changes**, also when you turn WhiskersPilot off and on again. If the map shows another limit for less than 20 s, as

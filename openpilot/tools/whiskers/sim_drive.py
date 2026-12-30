@@ -93,6 +93,12 @@ SCENARIOS = {
   # the exit is on the left: WhiskersPilot asks for the signal, the driver taps it, the car changes lanes
   "route": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 40.,
             "route": {"type": "off ramp", "modifier": "slight left", "distance": 1300., "lanes": [True, False]}},
+  # the same with the settings as they come: after the signal the driver's nudge starts it
+  "route_nudge": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 40.,
+                  "route": {"type": "off ramp", "modifier": "slight left", "distance": 1300., "lanes": [True, False], "nudge": True}},
+  # and with the signal, but without the nudge, it stays in its lane
+  "route_no_nudge": {"road": STRAIGHT, "speed": 25., "lead": None, "lead_gap": 0., "seconds": 40.,
+                     "route": {"type": "off ramp", "modifier": "slight left", "distance": 1300., "lanes": [True, False]}},
   # a turn that is too tight for the car: it says so once, goes on driving as if nothing had been said, and is quiet after it. Nobody takes the turn
   "tight_turn": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30.,
                  "route": {"type": "turn", "modifier": "right", "distance": 300., "lanes": []}},
@@ -120,8 +126,10 @@ SCENARIOS = {
   # the same with Complete Stop off: one warning, and the car drives on, because the warning never brakes
   "map_stop_off": {"road": STRAIGHT, "speed": 15., "lead": None, "lead_gap": 0., "seconds": 30., "map_info": {"stop": 300.}},
 }
-LANE_CHANGE_PARAMS = {"signal": ["WhiskersAutoLaneChange"], "signal_two_way": ["WhiskersAutoLaneChange"], "route": ["WhiskersRouteLaneChange"]}
-LANES_MOVED = {"signal": -1, "route": -1}  # where the car should be at the end; 0 for the others
+LANE_CHANGE_PARAMS = {"signal": ["WhiskersAutoLaneChange"], "signal_two_way": ["WhiskersAutoLaneChange"],
+                      "route": ["WhiskersAutoLaneChange", "WhiskersRouteLaneChange"],
+                      "route_nudge": ["WhiskersRouteLaneChange"], "route_no_nudge": ["WhiskersRouteLaneChange"]}
+LANES_MOVED = {"signal": -1, "route": -1, "route_nudge": -1}  # where the car should be at the end; 0 for the others
 BRAKE_TESTS = {"brake_test": "LongitudinalManeuverMode", "one_stop": "WhiskersBrakeTest"}
 EMERGENCIES = ("revealed", "panic")  # the usual limit can't avoid these, so a collision is a result and not a failure
 # may end with the car waiting for the gas (approach.py). Behind a car that moves on it must not
@@ -192,6 +200,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
     params.put_bool("WhiskersTurnSpeed", True, block=True)
   if name == "limits":
     params.put_bool("WhiskersAutoSetSpeed", True, block=True)
+    params.put("WhiskersLimitOver", 5, block=True)
   if stops is not None:
     remember_road(Road(scenario["road"]), scenario["road"], stops)
     for param in ("WhiskersRoadMemory", "WhiskersLearnedCurves", "WhiskersLearnedStops", "WhiskersLearnedMargin"):
@@ -455,6 +464,8 @@ def main() -> int:
               end.get("distance_m", 0.0) > 400)
   if name == "stop_signal":
     told = told and not any("Lane" in text for _, text in result["alerts"])
+  if name in ("route_nudge", "route_no_nudge"):  # it did ask
+    told = told and any("Signal Left" in text for _, text in result["alerts"])
   if name == "limits":
     braked = [mph for _, mph in result["set_speeds_mph"]][-3:] == [35, 50, 35] and abs(result["speed_end"] * CV.MS_TO_MPH - 35) < 3
   if name in ("map_stop", "stop_signal"):

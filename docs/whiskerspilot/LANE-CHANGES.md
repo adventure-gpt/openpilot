@@ -1,17 +1,22 @@
 # Lane changes and turn signals
 
-Three settings in Settings, Whiskers, Driving. All are **off** until you turn them on, and with all of them off, lane changes work exactly
-as in upstream openpilot: signal, then nudge the wheel.
+Three settings in Settings, Whiskers, Driving. **Lane Changes for Your Route** is on since 2026-12-30, the other two are off until you turn them on. With all of them off,
+lane changes work exactly as in upstream openpilot: signal, then nudge the wheel.
 
 | Setting | What it does |
 |---|---|
 | **Lane Change on Turn Signal** | Above 40 mph, your turn signal alone starts the lane change. No nudge. |
-| **Lane Changes for Your Route** | When the route needs another lane, WhiskersPilot asks for your turn signal ("Signal Right to Change Lanes"), then changes lanes by itself once it's clear, one lane at a time. |
+| **Lane Changes for Your Route** | When the route needs another lane, WhiskersPilot asks for your turn signal ("Signal Right to Change Lanes"), and your nudge of the wheel starts the change, one lane at a time. With Lane Change on Turn Signal on too, it goes by itself once it's clear. |
 | **Turn Signals for Your Route** | Reminds you to signal for the route's turns. Not for one that is over, nor within 10 seconds after your own signal to that side. It can't put the Sonata's signals on by itself: see below. |
+
+The operator, 2026-12-30: "the signal requested, human enabling the signal, then nudging the wheel to confirm it's good." Until then the route's lane changes needed no nudge.
 
 The car never changes lanes without its own turn signal on. You are responsible for looking first, every time.
 
 ## What it waits for
+
+With a nudge the wheel is your word that the lane is free, as in upstream: only the car's own blind spot warning and 20 mph (or 10, see the end) hold it back. The whole list is
+for a lane change without a nudge.
 
 | It needs | Otherwise |
 |---|---|

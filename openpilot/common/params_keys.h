@@ -153,7 +153,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersDriverMonitoring", {PERSISTENT, BOOL, "0"}},  // opt back in to driver monitoring; off in this fork
     {"WhiskersDrivingModel", {PERSISTENT, STRING, "auto"}},  // auto | stock | knav
     {"WhiskersAutoLaneChange", {PERSISTENT, BOOL, "0"}},  // the turn signal alone starts a lane change
-    {"WhiskersRouteLaneChange", {PERSISTENT, BOOL, "0"}},  // lane changes for the route
+    {"WhiskersRouteLaneChange", {PERSISTENT, BOOL, "1"}},  // asks for the lane changes of the route
     {"WhiskersTurnSignals", {PERSISTENT, BOOL, "0"}},  // turn signals for the route, or a reminder on cars that don't allow it
     {"WhiskersTightTurnAngle", {PERSISTENT, INT, "135"}},  // degrees at the steering wheel; tighter turns on the route are announced. 0: off
     {"WhiskersStrongBraking", {PERSISTENT, BOOL, "1"}},  // on by default (untested on the car); up to 6 m/s^2 instead of 3.5 when nothing less avoids the car ahead
@@ -207,7 +207,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersDashDistance", {PERSISTENT, BOOL, "0"}},
     {"WhiskersLongFollow", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSteerLimitSlowdown", {PERSISTENT, BOOL, "1"}},
-    {"WhiskersSignalPause", {PERSISTENT, INT, "0"}},  // mph
+    {"WhiskersSignalPause", {PERSISTENT, INT, "10"}},  // mph
     {"WhiskersSetSpeedButtons", {PERSISTENT, BOOL, "0"}},
     {"WhiskersSteerWhileBraking", {PERSISTENT, BOOL, "0"}},
     {"WhiskersLowSpeedTorque", {PERSISTENT, BOOL, "0"}},
@@ -224,7 +224,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersWifiCheck", {PERSISTENT, BOOL, "1"}},
     {"WhiskersAttentionCheck", {PERSISTENT, INT, "0"}},
     {"WhiskersLimitPress", {PERSISTENT, INT, "0"}},  // 1: the limit, 2: 5 over
-    {"WhiskersAutoSetSpeed", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersAutoSetSpeed", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLimitOver", {PERSISTENT, INT, "5"}},  // mph or km/h
     {"WhiskersSignalAtStop", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSpeedChime", {PERSISTENT, INT, "5"}},  // mph over the limit

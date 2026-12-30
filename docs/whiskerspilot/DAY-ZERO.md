@@ -263,8 +263,8 @@ Only after the others have gone well. What each setting does and when it holds b
    - [ ] It doesn't move toward a shoulder when you signal right in the right lane.
    - [ ] On a two-way road above 40 mph, with nobody around, signal left: it must stay in its lane and say "Steer Left to Start Lane Change
          Once Safe". Don't nudge the wheel. If it says "Changing Lanes Left Once Clear", cancel, turn the setting off and tell Claude where.
-3. Turn on **Lane Changes for Your Route**, with a route that leaves the highway.
-   - [ ] It asks for your signal well before the exit, if you aren't in the exit lane yet, and changes lanes when you signal.
+3. **Lane Changes for Your Route** (on by default), with a route that leaves the highway.
+   - [ ] It asks for your signal well before the exit, if you aren't in the exit lane yet, and changes lanes when you signal and nudge the wheel. Without the nudge it stays.
 4. **Turn Signals for Your Route** reminds you to signal before turns. It can't work the Sonata's signals itself.
 
 Going left by itself relies on the map to know a one-way road. The map doesn't know about roadworks with oncoming traffic on your side:

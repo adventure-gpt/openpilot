@@ -74,7 +74,7 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersAutoSetSpeed", Place.DRIVING, tr_noop("Set Speed Follows the Limit"), tr_noop(
     "When the speed limit on the map changes, the set speed becomes the new limit plus the number below. What you set with + and - stays until the next " +
     "change. A much lower limit is only offered while the car is fast, unless you follow a route. The map can be wrong, and it can miss work zones: " +
-    "watch the signs. Needs WhiskersPilot's gas and brake and the map on this device."), next_drive=True),
+    "watch the signs. Needs WhiskersPilot's gas and brake and the map on this device."), default=True, next_drive=True),
   Feature("WhiskersLimitOver", Place.DRIVING, tr_noop("Over or Under the Limit"), tr_noop(
     "For Set Speed Follows the Limit: how much is added to the limit, in mph, or km/h with metric units. 0 is the limit itself."),
     default=5, choices=((-5, "-5"), (0, "0"), (3, "+3"), (5, "+5"), (7, "+7"), (10, "+10"), (15, "+15")), next_drive=True),
@@ -189,7 +189,7 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersSignalPause", Place.DRIVING, tr_noop("Pause Steering on Signal"), tr_noop(
     "Below this speed your own turn signal pauses the steering, for turning at a corner, also at a turn on your route: you steer. Speed control " +
     "stays on. Steering comes back a second after the signal ends. Below this speed a signal does not start a lane change. With 10 mph it starts one " +
-    "from 10 mph on, otherwise from 20 mph on."), default=0, next_drive=True,
+    "from 10 mph on, otherwise from 20 mph on."), default=10, next_drive=True,
     choices=((0, tr_noop("Off")), (10, tr_noop("10 mph")), (20, tr_noop("20 mph")), (25, tr_noop("25 mph")), (30, tr_noop("30 mph")))),
   Feature("WhiskersSignalAtStop", Place.DRIVING, tr_noop("Tell Turns from Lane Changes"), tr_noop(
     "Below 35 mph while you slow down, and close to a stop, your turn signal is taken for a turn: it doesn't start or offer a lane change until " +

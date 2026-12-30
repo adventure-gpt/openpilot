@@ -122,7 +122,7 @@ class TestCars(unittest.TestCase):
 class TestManyLanes(Case):
   """Three lanes, and the route leaves on the right."""
   def asks(self, guides, distance, left=True, right=True, left_edge=9.0, right_edge=9.0) -> str:
-    a = self.assist("WhiskersRouteLaneChange")
+    a = self.assist("WhiskersAutoLaneChange", "WhiskersRouteLaneChange")
     self.nav = Nav("off ramp", "slight right", distance, guides=[(distance, guides)])
     self.model = model(left=left, right=right, left_edge=left_edge, right_edge=right_edge)
     self.run_for(a, 1.5, car())
@@ -210,7 +210,7 @@ class TestBlinkerOnly(Case):
     assert self.run_for(a, 0.5, car(LEFT, torque=1.0))[-1] == CHANGING
 
   def test_off_means_a_nudge(self):
-    a = self.assist("WhiskersRouteLaneChange", "WhiskersTurnSignals")
+    a = self.assist("WhiskersAutoLaneChange", "WhiskersRouteLaneChange", "WhiskersTurnSignals")
     self.run_for(a, 2.0, car())
     assert self.run_for(a, 30.0, car(LEFT)) == [PENDING] and not self.message(a).armed
 
@@ -341,7 +341,7 @@ class TestBlinkerOnly(Case):
 
 class TestForTheRoute(Case):
   def test_asks_for_the_signal_and_goes(self):
-    a = self.assist("WhiskersRouteLaneChange")
+    a = self.assist("WhiskersAutoLaneChange", "WhiskersRouteLaneChange")
     self.nav = Nav("off ramp", "slight right", 900.0, guides=[(900.0, [False, False, False, True])])
     self.run_for(a, 2.0, car())
     msg = self.message(a)
@@ -353,7 +353,7 @@ class TestForTheRoute(Case):
   def test_the_signal_for_a_turn(self):
     """Close to a turn of the route modeld takes the signal for that turn. Only a lane that the route needs comes before it."""
     for guides, state in (([(300.0, [False, True])], CHANGING), ([(300.0, [True])], OFF)):
-      a = self.assist("WhiskersRouteLaneChange")
+      a = self.assist("WhiskersAutoLaneChange", "WhiskersRouteLaneChange")
       self.nav = Nav("turn", "right", 300.0, guides=guides, motorway=False, speed=CITY)
       self.run_for(a, 3.0, car(speed=CITY))
       a.signal_for_turn = True
@@ -364,7 +364,7 @@ class TestForTheRoute(Case):
     for nav in (Nav(), Nav("off ramp", "slight right", 3000.0), Nav("off ramp", "slight right", 100.0),  # too early, too late
                 Nav("continue", "straight", 900.0), Nav("arrive", "right", 900.0), Nav("fork", "slight right", 900.0),
                 Nav("off ramp", "slight right", 900.0, guides=[(900.0, lanes)])):  # already in a lane that works
-      a = self.assist("WhiskersRouteLaneChange")
+      a = self.assist("WhiskersAutoLaneChange", "WhiskersRouteLaneChange")
       self.nav = nav
       self.run_for(a, 3.0, car())
       assert str(self.message(a).routeRequest) == NONE, nav.data
@@ -372,20 +372,32 @@ class TestForTheRoute(Case):
 
   def test_left_only_on_motorways(self):
     for motorway, wanted in ((True, LEFT), (False, NONE)):
-      a = self.assist("WhiskersRouteLaneChange")
+      a = self.assist("WhiskersAutoLaneChange", "WhiskersRouteLaneChange")
       self.nav = Nav("off ramp", "slight left", 900.0, motorway=motorway)
       self.run_for(a, 3.0, car())
       assert str(self.message(a).routeRequest) == wanted
 
   def test_on_streets_the_route_has_to_know_the_lane_too(self):
     for guides, wanted in (((), NONE), ([(300.0, [True])], NONE), ([(300.0, [False, True])], RIGHT)):
-      a = self.assist("WhiskersRouteLaneChange")
+      a = self.assist("WhiskersAutoLaneChange", "WhiskersRouteLaneChange")
       self.nav = Nav("turn", "right", 300.0, motorway=False, guides=guides, speed=CITY)
       self.run_for(a, 2.0, car(speed=CITY))
       assert str(self.message(a).routeRequest) == wanted, guides
 
-  def test_waits_for_an_earlier_exit(self):
+  def test_the_nudge_confirms_it(self):
     a = self.assist("WhiskersRouteLaneChange")
+    self.nav = Nav("off ramp", "slight right", 900.0)
+    self.run_for(a, 2.0, car())
+    assert str(self.message(a).signalPrompt) == RIGHT
+    assert self.run_for(a, 8.0, car(RIGHT)) == [PENDING] and not self.message(a).armed
+    assert CHANGING not in self.run_for(a, 0.5, car(RIGHT, torque=1.0))  # the other way
+    self.run_for(a, 0.5, car(RIGHT))
+    assert CHANGING not in self.run_for(a, 0.5, car(RIGHT, torque=-1.0, blind=(RIGHT,)))
+    self.run_for(a, 0.5, car(RIGHT))
+    assert self.run_for(a, 0.5, car(RIGHT, torque=-1.0))[-1] == CHANGING and not self.message(a).assisted
+
+  def test_waits_for_an_earlier_exit(self):
+    a = self.assist("WhiskersAutoLaneChange", "WhiskersRouteLaneChange")
     ours = (900.0, [False, False, False, True])
     self.nav = Nav("off ramp", "slight right", 900.0, guides=[(200.0, EXIT), ours])
     self.run_for(a, 3.0, car())
@@ -395,7 +407,7 @@ class TestForTheRoute(Case):
     assert self.run_for(a, 1.5, car(RIGHT))[-1] == CHANGING
 
   def test_several_lanes_one_at_a_time(self):
-    a = self.assist("WhiskersRouteLaneChange")
+    a = self.assist("WhiskersAutoLaneChange", "WhiskersRouteLaneChange")
     self.nav = Nav("off ramp", "slight right", 1000.0)
     self.run_for(a, 2.0, car())
     assert self.run_for(a, 2.0, car(RIGHT))[-1] == CHANGING
@@ -408,7 +420,7 @@ class TestForTheRoute(Case):
     assert self.run_for(a, 20.0, car(RIGHT), prob=0.0)[-1] == PENDING and str(self.message(a).routeRequest) == NONE
 
   def test_driver_declines_until_the_next_maneuver(self):
-    a = self.assist("WhiskersRouteLaneChange")
+    a = self.assist("WhiskersAutoLaneChange", "WhiskersRouteLaneChange")
     self.nav = Nav("off ramp", "slight right", 900.0)
     self.run_for(a, 2.0, car())
     assert str(self.message(a).routeRequest) == RIGHT
@@ -420,7 +432,7 @@ class TestForTheRoute(Case):
     assert str(self.message(a).routeRequest) == RIGHT
 
   def test_a_missing_line_does_not_drop_the_request(self):
-    a = self.assist("WhiskersRouteLaneChange")
+    a = self.assist("WhiskersAutoLaneChange", "WhiskersRouteLaneChange")
     self.nav = Nav("off ramp", "slight right", 900.0)
     self.run_for(a, 2.0, car())
     self.model = model(right=False)
@@ -498,7 +510,7 @@ class TestTurnSignals(Case):
     assert self.asked(a, Nav("turn", "right", 40.0, speed=CITY)) == {RIGHT}, "a signal to the other side is none for this turn"
 
   def test_openpilots_own_lane_change_signal(self):
-    a = self.assist("WhiskersRouteLaneChange", "WhiskersTurnSignals", CP=CAN_SIGNAL)
+    a = self.assist("WhiskersAutoLaneChange", "WhiskersRouteLaneChange", "WhiskersTurnSignals", CP=CAN_SIGNAL)
     self.nav = Nav("off ramp", "slight right", 900.0)
     lamp, states, lamps = NONE, [], []
     for i in range(round(30 / DT_MDL)):
@@ -514,7 +526,7 @@ class TestTurnSignals(Case):
     assert states == [OFF, PENDING, CHANGING, OFF] and lamps == [NONE, RIGHT, NONE], (states, lamps)
 
   def test_driver_signals_the_other_way(self):
-    a = self.assist("WhiskersRouteLaneChange", "WhiskersTurnSignals", CP=CAN_SIGNAL)
+    a = self.assist("WhiskersAutoLaneChange", "WhiskersRouteLaneChange", "WhiskersTurnSignals", CP=CAN_SIGNAL)
     self.nav = Nav("off ramp", "slight right", 900.0)
     self.run_for(a, 1.5, car())
     assert str(self.message(a).signalRequest) == RIGHT
