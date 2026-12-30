@@ -104,6 +104,7 @@ class Overlays:
     from openpilot.selfdrive.ui.whiskers.overlays.car_info import CarInfo
     from openpilot.selfdrive.ui.whiskers.overlays.known_road import KnownRoad
     from openpilot.selfdrive.ui.whiskers.overlays.lead_marker import LeadMarker
+    from openpilot.selfdrive.ui.whiskers.overlays.set_speed_offer import SetSpeedOffer
     from openpilot.selfdrive.ui.whiskers.overlays.side_view import SideView
     from openpilot.selfdrive.ui.whiskers.overlays.signal_pause import SignalPauseBadge
     from openpilot.selfdrive.ui.whiskers.overlays.slowing import SlowingReason
@@ -115,8 +116,8 @@ class Overlays:
     self._params = Params()
     self._frame = 0
     self.overlays: list[Overlay] = [kind(view) for kind in (VoiceAnswer,
-                                                             SideView, SteeringBar, BlindSpotMarks, LeadMarker, SpeedLimitSign, CarInfo, StopAheadSign,
-                                                              KnownRoad, StoppedTimer, SlowingReason)]
+                                                             SideView, SteeringBar, BlindSpotMarks, LeadMarker, SpeedLimitSign, SetSpeedOffer, CarInfo,
+                                                             StopAheadSign, KnownRoad, StoppedTimer, SlowingReason)]
     self.failed: list[str] = []
     self.signal_pause = SignalPauseBadge(view)
     self.overlays.append(self.signal_pause)

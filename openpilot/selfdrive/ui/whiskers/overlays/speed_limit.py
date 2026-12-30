@@ -8,6 +8,7 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.whiskers import large_text
 from openpilot.selfdrive.ui.whiskers.overlays import Overlay, Zones
 from openpilot.selfdrive.ui.whiskers.overlays.car_data import Held, centered, current, plate
+from openpilot.selfdrive.ui.whiskers.overlays.set_speed_offer import offered
 from openpilot.system.ui.lib.application import FontWeight
 from openpilot.whiskers import theme
 
@@ -46,7 +47,7 @@ class SpeedLimitSign(Overlay):
       self._draw_round(zone, number)
     else:
       self._draw_us(zone, number)
-    if ahead is not None and self._number(ahead[0]) != self._number(limit):
+    if ahead is not None and self._number(ahead[0]) != self._number(limit) and not offered():
       self._draw_next(zone, self._number(ahead[0]), ahead[1])
 
   @staticmethod
