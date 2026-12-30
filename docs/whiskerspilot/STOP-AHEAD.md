@@ -41,7 +41,10 @@ WhiskersPilot on, a blue plate under the limit sign shows a set speed and the bu
 - It comes when the limit has been the same for a second, and up to 8 s before the sign. Not if your set speed is within 3 mph of it, and once for each limit.
 - Without the press nothing changes. The other button, a long press and + from a stop do what they always did. A press that began before the plate had been
   there for half a second counts as an ordinary one.
-- Only with WhiskersPilot's own gas and brake, and where the map knows the limit: all of the highways looked at, but only a quarter to a half of the way in towns.
+- Only with WhiskersPilot's own gas and brake, and where the map knows the limit: all of the highways looked at, but in towns only half of the time (10 to
+  81 % by drive).
+- **The map can be wrong.** At 41 limit signs that the road videos of seven drives show, it had the sign's number at 24, one that was 5 mph too high or too
+  low at 5, and none at 12. So the plate shows the number that a press takes, and the sign at the road counts.
 
 **What it would have been worth**, from six recorded drives with 59 changes of the set speed: in 17 of them the plate would have been there, in 11 with the
 number you chose or within 3 mph. A third of all changes are made right after turning it on, on roads whose limit the map doesn't know. Nobody has

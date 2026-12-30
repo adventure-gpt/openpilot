@@ -4,8 +4,8 @@ The map changes nothing by itself. When the limit changes, or WhiskersPilot is t
 toward it (+ for a higher one, - for a lower one) takes it instead of changing the set speed by 1. Any other press is what it always was, and
 ends the offer.
 
-Why not by itself: on 0000001a, 45 minutes with 17 changes of the set speed by hand, most of them were a new limit plus about 5 mph, made within seconds
-of it. But for 3.5 minutes on a highway that went from 65 to 55 the driver stayed at 70, with the traffic, and for 3 minutes at 50 where 40 is posted.
+Why not by itself: in the recorded drives many changes of the set speed by hand were to a new limit plus about 5 mph, made within seconds of it. But not
+all new limits were followed, or not at once, and of 29 limit signs in the road videos for which the map knows a limit, it was 5 mph off at 5.
 """
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ PARAM = "WhiskersLimitPress"
 OVER = {1: (0, 0), 2: (5, 5)}  # by the setting's value: mph, km/h above the limit
 STALE_SECONDS = 3.0      # the map sends once a second
 SETTLED_SECONDS = 1.0    # the same limit for this long. At a crossing the map can take another road for the car's for a moment
-SHOWN_SECONDS = 20.0     # of driving. On 0000001a he changed the set speed up to 19 s after the limit did
-AHEAD_SECONDS = 8.0      # before the next limit. He often went for it when he saw the sign, up to 20 s early
+SHOWN_SECONDS = 20.0     # of driving. In the recorded drives the set speed was changed up to 19 s after the limit
+AHEAD_SECONDS = 8.0      # before the next limit. In the recorded drives often as soon as the sign could be seen, up to 20 s early
 SEEN_SECONDS = 0.5       # offered for this long when the button goes down: a press that was already on its way means what it always did
 LEAST = {True: 5, False: 3}  # by metric: a set speed this close is left alone
 LIMITS = (15 * CV.MPH_TO_MS, 85 * CV.MPH_TO_MS)
