@@ -286,9 +286,24 @@ class TestHardBrake(unittest.TestCase):
 
       self.assertLess(ask(0.98, near, {1: near}, 30), ACCEL_MIN)
       self.assertEqual(ask(prob, unsure, {1: near}, 30) is not None, goes_on, (on, prob))
-      # another object, or the same one after a moment without it, is new braking, and that needs the model again
-      self.assertIsNone(ask(prob, unsure, {2: near}, 30), (on, prob))
+      # another object, or the same one after a while without it, is new braking, and that needs the model again
+      self.assertIsNone(ask(prob, unsure, {2: (25.0, 0.0, 0.0)}, 30), (on, prob))
       self.assertIsNone(ask(prob, unsure, {1: near}, 30), (on, prob))
+
+  def test_goes_on_through_a_gap(self):
+    """One frame in which the radar missed the car, renumbered it, or the camera was unsure ended the braking 5 m behind the car"""
+    unsure: Point = (38.0, 0.0, 0.0)
+    near: Point = (30.0, 0.0, 0.0)
+    cases = (({}, 0.6, 3, True), ({}, 0.6, 12, False), ({2: near}, 0.6, 12, True), ({1: near}, 0.3, 3, True), ({1: near}, 0.3, 12, False),
+             ({2: (36.0, 0.0, 0.0)}, 0.6, 3, True))
+    for gap, prob, frames, goes_on in cases:
+      drive, law, out = Drive(), HardBrake(self.CP, -6.0), []
+      after = {2: near} if gap == {2: near} else {1: near}
+      for p, model, points in [(0.98, near, {1: near})] * 30 + [(prob, unsure, gap)] * frames + [(0.6, unsure, after)] * 20:
+        drive.step(p, model, points)
+        out.append(law.update(V, 0.0, drive.sm["radarState"], witnessed(drive.sm)) is not None)
+      self.assertTrue(out[29])
+      self.assertEqual(all(out[29:]), goes_on, (gap, prob, frames, out[29:]))
 
   def test_frames(self):
     """The setting takes away none of HardBrake's own checks"""

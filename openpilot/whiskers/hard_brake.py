@@ -19,7 +19,7 @@ from opendbc.car.hyundai.values import HyundaiFlags, HyundaiSafetyFlags, min_acc
 from opendbc.car.interfaces import ACCEL_MIN
 from openpilot.common.realtime import DT_MDL
 from openpilot.whiskers.lead_braking import HARD, NOTHING, Seen
-from openpilot.whiskers.second_witness import HARD_BRAKE_PROB
+from openpilot.whiskers.second_witness import HARD_BRAKE_PROB, SAME
 
 CONFIRM_FRAMES = 4      # 0.2 s of agreement
 MIN_LEAD_PROB = 0.8     # the camera model's certainty that there is a vehicle
@@ -31,6 +31,9 @@ RESERVE = 1.1           # ask for slightly more than needed, for grade and brake
 # The brakes take most of a second to get there, and until then the need grows. So for a car that a sensor measures it asks for more, until the car
 # brakes as hard as it has to
 RESERVE_BEHIND = 1.3
+# Radars miss a car for a moment, renumber it, or take the sign behind it instead, and the camera model isn't sure of a car that fills the picture. 5 m behind
+# a car one such frame ended the braking for good: a hit with 2 mph (simulated). So it goes on without either of them for this long
+MISSED_FRAMES = 4       # 0.2 s
 
 # The lead planner takes most of a second to believe in hard braking. What it takes to stay clear is asked for at once, up to the usual 3.5 m/s^2
 LEAST = 1.0             # m/s^2, less is the planner's
@@ -105,6 +108,8 @@ class HardBrake:
     self.delay = CP.longitudinalActuatorDelay + dt
     self.needs: list[deque[float]] = [deque(maxlen=CONFIRM_FRAMES), deque(maxlen=CONFIRM_FRAMES)]
     self.objects = [-1, -1]  # the sensor's object that each lead was in the last frame, -1 for the camera's word alone
+    self.places = [(0.0, 0.0), (0.0, 0.0)]  # m, m/s of those objects
+    self.missed = [0, 0]     # frames in a row without them, while the brakes stay on for them
     self.active = False
     self.asked = 0.0
     self.strong = 0.0  # m/s^2, what update() asked for last
@@ -116,7 +121,7 @@ class HardBrake:
   def reset(self) -> None:
     for need in self.needs:
       need.clear()
-    self.objects = [-1, -1]
+    self.objects, self.missed = [-1, -1], [0, 0]
     self.active = False
     self.asked = self.strong = 0.0
 
@@ -132,6 +137,14 @@ class HardBrake:
     self.asked = min(need, before + LEAST_ON * DT_MDL) if need > self.asked else max(need, self.asked - LEAST_OFF * DT_MDL)
     return min(planned, -self.asked) if self.asked > 0.0 else planned
 
+  def _same(self, i: int, lead, v_ego: float) -> bool:
+    """Whether a sensor still measures the object that this lead was, maybe under another number"""
+    if self.objects[i] == -1 or not (lead.present and lead.radar):
+      return False
+    distance, speed = self.places[i]
+    distance += (speed - v_ego) * DT_MDL * (self.missed[i] + 1)
+    return lead.radarTrackId == self.objects[i] or (abs(lead.dRel - distance) < SAME[0] and abs(lead.vLead - speed) < SAME[1])
+
   def update(self, v_ego: float, a_ego: float, radar_state, witnessed: tuple[bool, bool] | None = None, seen: Seen = NOTHING) -> float | None:
     """The acceleration to ask for, below ACCEL_MIN, or None while the usual limit is enough.
     witnessed: from second_witness.py, for each lead. None with its setting off.
@@ -140,10 +153,14 @@ class HardBrake:
       return None
 
     for i, (need, lead) in enumerate(zip(self.needs, (radar_state.leadOne, radar_state.leadTwo), strict=True)):
-      measured = lead.radarTrackId if lead.present and lead.radar else -1
-      goes_on = measured != -1 and measured == self.objects[i] and calls_for_it(need)
-      sure = HARD_BRAKE_PROB if witnessed is not None and (witnessed[i] or goes_on) else MIN_LEAD_PROB
-      self.objects[i] = measured
+      goes_on = witnessed is not None and calls_for_it(need) and self.objects[i] != -1
+      same = self._same(i, lead, v_ego)
+      if goes_on and not (same and lead.modelProb >= HARD_BRAKE_PROB) and self.missed[i] < MISSED_FRAMES and v_ego > MIN_SPEED:
+        self.missed[i] += 1
+        continue
+      self.objects[i] = lead.radarTrackId if lead.present and lead.radar else -1
+      self.places[i], self.missed[i] = (lead.dRel, lead.vLead), 0
+      sure = HARD_BRAKE_PROB if witnessed is not None and (witnessed[i] or (goes_on and same)) else MIN_LEAD_PROB
       if lead.present and lead.modelProb >= sure and v_ego > MIN_SPEED and v_ego - lead.vLead + (seen.slower if i == 0 else 0.0) > MIN_CLOSING:
         braking, slower, nearer, after = seen if i == 0 else NOTHING
         need.append(required_decel(v_ego, a_ego, lead.dRel - nearer, max(lead.vLead - slower, 0.0), min(lead.aLeadK, -braking) if braking else lead.aLeadK,
