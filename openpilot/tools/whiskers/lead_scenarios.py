@@ -42,7 +42,7 @@ from opendbc.car.structs import car
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL, DT_MDL
-from openpilot.selfdrive.controls.lib.longcontrol import LongControl
+from openpilot.selfdrive.controls.lib.longcontrol import LongControl, LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 from openpilot.selfdrive.controls.radard import RADAR_TO_CAMERA, RadarD
 from openpilot.selfdrive.modeld.constants import ModelConstants
@@ -217,7 +217,8 @@ def simulate(s: Scenario, CP=None, brake_lag: float = BRAKE_LAG, points: bool | 
       if smooth is not None:
         lead = radard.radar_state.leadOne
         close = lead.present and lead_is_close(lead.dRel, -lead.vRel)
-        wanted = smooth.update(v, wanted, float(planner.output_a_target), bool(planner.fcw), close)
+        wanted = smooth.update(v, wanted, float(planner.output_a_target), bool(planner.fcw), close,
+                               stopping=control.long_control_state == LongCtrlState.stopping)
       command += float(np.clip(wanted - command, -BRAKE_JERK * DT_CTRL, GAS_JERK * DT_CTRL))
       a = plant.step(command, a, v)
       v += a * DT_CTRL

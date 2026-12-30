@@ -111,6 +111,25 @@ class TestLeadBraking(unittest.TestCase):
     assert said(37.0, False) == said(20.0, True) == NOTHING
     assert SourcesBraking(DT_MDL).update(log.RadarState.LeadData.new_message(), log.ModelDataV2.new_message(), 20.0) == NOTHING
 
+  def test_a_view_that_puts_itself_right_is_no_braking(self):
+    """Drive 00000021, 40:55: the view fell from 19.5 to 16.6 m/s in 0.4 s, on a car that the sensor had at 17.5 all along"""
+    def most(views, falls: float = 0.0, late: bool = False, says: float = 0.0) -> float:
+      rule, out = SourcesBraking(DT_MDL, late=late), []
+      for k, speed in enumerate([20.2] * 8 + views):
+        model = log.ModelDataV2.new_message()
+        model.velocity.x = [17.6]
+        view = model.init("leadsV3", 1)[0]
+        view.prob, view.x, view.v = 1.0, [41.0], [speed]
+        measured = 17.55 - falls * max(k - 14, 0) * DT_MDL
+        lead_one = log.RadarState.LeadData.new_message(present=True, radar=True, modelProb=1.0, dRel=37.5, vLead=measured, aLeadK=says)
+        out.append(rule.update(lead_one, model, 17.6).braking)
+      return max(out)
+    recorded = [19.5, 19.4, 18.8, 18.4, 18.1, 17.8, 17.7, 16.8, 16.7, 17.0, 17.1, 17.0, 17.1, 17.3, 16.8, 17.4, 17.3, 17.0]
+    assert most(recorded, says=-0.5) == 0.0
+    assert most(recorded, says=-1.5) > 2.5, "the radar sees it brake, too"
+    assert most(recorded, late=True) > 2.5, "the list of the car's own camera is late: the view has to do"
+    assert most([19.5 - 0.2 * k for k in range(40)], falls=4.0) > 3.0, "it really brakes"
+
   def test_a_car_that_brakes_hard_does_not_drive_off(self):
     """Close behind it the camera model said for two seconds that it was 16 m away and gained speed, while it stood 3 m ahead (simulated, 45 mph)"""
     rule, v, gap, speed = Followed(DT_MDL), 18.0, 30.0, 12.0

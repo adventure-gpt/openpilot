@@ -17,6 +17,14 @@ With the setting on, three things change in the request that goes to the car (`o
   holds the car.
 - **Starting off** behind a car, the push builds at 2.5 m/s³ at most in Normal and 3.5 in Aggressive mode (1.5 before 2026-12-29, and with Pulling Off on Calm). This never brakes less, it only accelerates a little later.
 
+- **The limo stop** (setting Limo Stop, on, since 2026-12-30, never driven): the car is told to stop and hold (`StopReq`) once it stands, no longer at 0.28 m/s. Bryan: "when the motion fully ceases it's
+  kinda a hard jolt". In 8 of 9 stops of that day the body went from 0.3 to 0.9 m/s² to 1.0 to 1.2 within 0.45 s of that message, with 0.45 asked before and after: the car's own brake
+  controller grabs. Without the message the same 0.45 slows a car that rolls at 0.2 to 0.45 m/s by 0.22 m/s² (95 moments). It then rolls in for about 0.15 m more. It is told anyway after
+  2 s or 0.35 m, when it gains 0.03 m/s downhill, at once uphill of more than 4 % (or it could roll back), and at once in every case below. The plan's stop also flickered in 4 of 5 stops while the car came to rest, for up to 0.6 s, and the brakes let go: the braking now goes on
+  over that, for 0.7 s at most, unless the car ahead moves or the plan asks for more than 0.25 m/s².
+  In the tests' model of the measured brakes, the hardest braking of the last 0.4 m/s goes from 0.80 to 0.25 m/s² on the level, 0.08 m further, and from 0.97 to 0.69 on 1 % downhill;
+  up to 0.38 m further where the light braking just holds the car's speed.
+
 The planner is unchanged and sees what the car does.
 
 ## When it keeps its hands off
@@ -37,5 +45,5 @@ The simulated car's brakes (0.1 s delay, 0.4 s lag) are close to the fit to publ
 ## What only the car can answer
 
 - Whether it feels better. That is taste: compare it with Settings, Blind Comparison, once that offers stops.
-- Whether the car's brake controller adds its own hold or release at standstill (openpilot also sends it a stop request), which this can't shape.
+- Whether it comes to rest gently without the stop message, and whether that message is still felt once it stands.
 - Stops on a slope. The softening ends by itself after 3 s or 0.25 m, so a car that doesn't stop downhill gets the full request again.

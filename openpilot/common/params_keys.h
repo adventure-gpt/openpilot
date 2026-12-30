@@ -176,14 +176,14 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersResearchSaved", {PERSISTENT, JSON}},  // what its settings were before
     {"WhiskersModelStatus", {CLEAR_ON_MANAGER_START, JSON}},  // last modeld model selection, for settings
     // *** the settings in whiskers/features.py, with the same defaults ***
-    {"WhiskersMapCurves", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersMapCurves", {PERSISTENT, BOOL, "1"}},
     {"WhiskersFactoryCameraLead", {PERSISTENT, BOOL, "0"}},
-    {"WhiskersCameraSlowdown", {PERSISTENT, BOOL, "0"}},
-    {"WhiskersRadarLead", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersCameraSlowdown", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersRadarLead", {PERSISTENT, BOOL, "1"}},
     {"WhiskersIgnoreRadarPoints", {PERSISTENT, BOOL, "0"}},
     {"WhiskersCrawlSeen", {PERSISTENT, BOOL, "1"}},
-    {"WhiskersSecondWitness", {PERSISTENT, BOOL, "0"}},
-    {"WhiskersEarlySlowdown", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersSecondWitness", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersEarlySlowdown", {PERSISTENT, BOOL, "1"}},
     {"WhiskersFullStop", {PERSISTENT, BOOL, "1"}},
     {"WhiskersEarlyBraking", {PERSISTENT, BOOL, "1"}},
     {"WhiskersCurveSpeed", {PERSISTENT, BOOL, "1"}},
@@ -194,38 +194,40 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersSlowingReason", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLearnStops", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSmoothStops", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersLimoStop", {PERSISTENT, BOOL, "1"}},
     {"WhiskersStopNormal", {PERSISTENT, INT, "1"}},  // 0 gentle, 1 even, 2 firm: whiskers/driving_mode.py
     {"WhiskersStopAggressive", {PERSISTENT, INT, "1"}},
     {"WhiskersGoNormal", {PERSISTENT, INT, "1"}},  // 0 calm, 1 brisk, 2 strong
     {"WhiskersGoAggressive", {PERSISTENT, INT, "2"}},
     {"WhiskersLearnedSteering", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLaneGuard", {PERSISTENT, BOOL, "1"}},
-    {"WhiskersLaneGuardRoom", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLaneGuardRoom", {PERSISTENT, BOOL, "1"}},
     {"WhiskersKeepRight", {PERSISTENT, BOOL, "1"}},
     {"WhiskersUnansweredStop", {PERSISTENT, BOOL, "1"}},
-    {"WhiskersSeenStops", {PERSISTENT, INT, "0"}},  // 0 off, 1 what the map has too, 2 also what only the camera sees
-    {"WhiskersDashDistance", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersSeenStops", {PERSISTENT, INT, "2"}},  // 0 off, 1 what the map has too, 2 also what only the camera sees
+    {"WhiskersDashDistance", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLongFollow", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSteerLimitSlowdown", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSignalPause", {PERSISTENT, INT, "0"}},  // mph
     {"WhiskersSetSpeedButtons", {PERSISTENT, BOOL, "0"}},
     {"WhiskersSteerWhileBraking", {PERSISTENT, BOOL, "0"}},
     {"WhiskersLowSpeedTorque", {PERSISTENT, BOOL, "0"}},
-    {"WhiskersRunsWide", {PERSISTENT, BOOL, "0"}},
-    {"WhiskersTurnSpeed", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLowSpeedTorqueRate", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersRunsWide", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersTurnSpeed", {PERSISTENT, BOOL, "1"}},
     {"WhiskersTryTurns", {PERSISTENT, BOOL, "0"}},
-    {"WhiskersBendSpeed", {PERSISTENT, BOOL, "0"}},
-    {"WhiskersLaneEnds", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersBendSpeed", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersLaneEnds", {PERSISTENT, BOOL, "1"}},
     {"WhiskersStopAhead", {PERSISTENT, BOOL, "1"}},
     {"WhiskersGreenLight", {PERSISTENT, BOOL, "1"}},
-    {"WhiskersSignCamera", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersSignCamera", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLeadDeparture", {PERSISTENT, BOOL, "1"}},
     {"WhiskersRainIce", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLightsOff", {PERSISTENT, BOOL, "1"}},
     {"WhiskersWifiCheck", {PERSISTENT, BOOL, "1"}},
     {"WhiskersAttentionCheck", {PERSISTENT, INT, "0"}},
-    {"WhiskersLimitPress", {PERSISTENT, INT, "0"}},  // 1: the limit, 2: 5 over
-    {"WhiskersSpeedChime", {PERSISTENT, INT, "5"}},  // mph over the limit
+    {"WhiskersLimitPress", {PERSISTENT, INT, "1"}},  // 1: the limit, 2: 5 over
+    {"WhiskersSpeedChime", {PERSISTENT, INT, "0"}},  // mph over the limit
     {"WhiskersChimeStyle", {PERSISTENT, STRING, "current"}},  // current | soft | off
     {"WhiskersChimeVolume", {PERSISTENT, STRING, "normal"}},  // normal | quiet | off_only
     {"WhiskersBlindSpotMarks", {PERSISTENT, BOOL, "1"}},
@@ -236,7 +238,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersStopColors", {PERSISTENT, BOOL, "1"}},
     {"WhiskersSteeringBar", {PERSISTENT, BOOL, "1"}},
     {"WhiskersStoppedTimer", {PERSISTENT, BOOL, "1"}},
-    {"WhiskersSideView", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersSideView", {PERSISTENT, BOOL, "1"}},
     {"WhiskersNightScreen", {PERSISTENT, BOOL, "1"}},
     {"WhiskersDayBrightness", {PERSISTENT, INT, "0"}},  // percent, 0 automatic
     {"WhiskersNightBrightness", {PERSISTENT, INT, "0"}},
@@ -248,12 +250,12 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersTailnetPage", {PERSISTENT, BOOL, "0"}},
     {"WhiskersRoadConditions", {PERSISTENT, BOOL, "0"}},
     {"WhiskersContinueTrip", {PERSISTENT, BOOL, "1"}},
-    {"WhiskersUsualRoutes", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersUsualRoutes", {PERSISTENT, BOOL, "1"}},
     {"WhiskersCancelButtonRoute", {PERSISTENT, BOOL, "1"}},
-    {"WhiskersRoadMemory", {PERSISTENT, BOOL, "0"}},
-    {"WhiskersLearnedCurves", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersRoadMemory", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersLearnedCurves", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLearnedStops", {PERSISTENT, BOOL, "0"}},
-    {"WhiskersLearnedMargin", {PERSISTENT, BOOL, "0"}},
+    {"WhiskersLearnedMargin", {PERSISTENT, BOOL, "1"}},
     {"WhiskersKnownRoad", {PERSISTENT, BOOL, "1"}},
     {"WhiskersBypassLanes", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLiveTraffic", {PERSISTENT, STRING, "time"}},  // off | time | reroute

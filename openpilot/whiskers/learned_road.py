@@ -1,6 +1,6 @@
 """What the driving does with the roads it remembers (WhiskersPilot). road_memory.py learns them, roadmemd.py says what is ahead (whiskersRoadMemory).
 
-Three settings, all off by default and none of them tried in the car yet. Each only ever does less than openpilot would without it:
+Three settings. Stop Where You Always Stop is off by default, the other two are on since 2026-12-30. Each only ever does less than openpilot would without it:
 
 * LearnedCurves, one of the sources in slowdowns.py: gently down to the speed that suits a curve, before the camera sees it. Like MapCurves, but without a
   route, with the bend as it was driven instead of as it was drawn, and with the speed that people took there if there is one. The camera still has to
