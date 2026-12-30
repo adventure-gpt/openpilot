@@ -1109,6 +1109,27 @@ class TestMovingUp(unittest.TestCase):
     assert rolls(planned=0.0).hold, "the model doesn't want to go any more"
     assert rolls(lines=(Line(0.5),)).hold, "a line of the map counts"
 
+  def test_the_place_of_the_car_ahead_jumps(self):
+    """Simulated: 65 mph, 48 m behind a car that brakes to 10 mph in 4 s. With 0.4 m left its place went from 12 to 1 m. For the rule that was a new car,
+    and ours was held until the driver pressed the gas, with the model wanting to go"""
+    def after(gone: float) -> Approach:
+      rule = Approach(ONLY["stop"], DT_MDL)
+      for i in range(80):
+        v = float(np.interp(i, [0, 79], [20.0, 2.0]))
+        rule.cap(known(v, leads=((float(np.interp(i, [0, 79], [40.0, 12.0])), 8.0),), lead_accels=(0.0,)), -2.0)
+      for _ in range(round(gone / DT_MDL)):
+        rule.cap(known(2.0), -1.0)
+      for i in range(90):
+        t = i * DT_MDL
+        v = float(np.interp(t, [0.0, 0.4, 0.8, 1.0, 1.7, 2.2, 2.6, 4.5], [2.0, 0.9, 0.2, 0.0, 0.0, 0.2, 0.5, 2.0]))
+        planned = float(np.interp(t, [0.0, 0.8, 1.2, 1.6, 2.4], [-0.45, -0.35, 0.22, 0.56, 0.76]))
+        speeds = 0.2 * v + 1.2 * np.maximum(T - 0.3, 0.0)  # it rolls a little faster than planned, so the slowest place is its own
+        x = np.concatenate(([0.0], np.cumsum(np.diff(T) * (speeds[1:] + speeds[:-1]) / 2)))
+        rule.cap(known(v, x=x, speeds=speeds, leads=((0.8 + 4.4 * t, 4.4),), lead_accels=(0.0,)), planned)
+      return rule
+    assert not (rule := after(0.0)).hold and rule.stop_at is None
+    assert after(0.5).led_for < 4.6, "one that wasn't there before counts from its first frame"
+
   def test_the_car_ahead_drives_over_the_line(self):
     """In a row at a sign that no map has: the car ahead goes, ours moves up to the line behind it, and there it stands until the driver presses the gas"""
     def wants(v: float, left: float) -> float:
