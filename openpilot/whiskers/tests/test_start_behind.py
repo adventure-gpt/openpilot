@@ -23,7 +23,7 @@ class TestStartBehind(unittest.TestCase):
     return [rule.update(v, ahead, model, stop, planned, cruise, most) for _ in range(frames)]
 
   def test_it_pulls_off_with_the_car_ahead(self):
-    out = self.start(lead(3.0, accel=2.0))
+    out = self.start(lead(3.0, accel=2.0, distance=12.0))
     assert out[-1] == 1.5 + start_behind.WEAK_V[0] <= start_behind.MOST  # the car gives less than that at first
     assert self.rolls_on(5.5) == 1.5  # and none of that later
     assert all(b - a <= start_behind.JERK * DT_MDL + 1e-6 for a, b in itertools.pairwise([0.2, *out]))
@@ -32,6 +32,13 @@ class TestStartBehind(unittest.TestCase):
     rule = StartBehind(DT_MDL)
     rule.update(0.0, lead(0.0, 0.0), 0.0, True, -0.1, 2.0, 1.5)
     return [rule.update(v, lead(9.0, accel=2.0, distance=30.0), 0.5, False, 0.2, 2.0, 1.5) for _ in range(40)][-1]
+
+  def test_the_stronger_push_needs_room_and_ends_early(self):
+    """A car that stops again 3 to 5 s after it left made for hard braking otherwise"""
+    near, far = (self.start(lead(3.0, accel=2.0, distance=d), frames=60)[-1] for d in (5.0, 12.0))
+    assert 1.5 < near < far
+    pulls = {v: self.start(lead(v + 1.0, accel=2.0, distance=20.0), v=v, planned=0.1, frames=60)[-1] for v in (2.0, 3.0, 3.5)}
+    assert abs(pulls[3.5] - 1.0) < 1e-6 and pulls[3.5] < pulls[3.0] < pulls[2.0]
 
   def test_only_when_everything_says_so(self):
     for name, out in {"held": self.start(lead(3.0), stop=True), "model": self.start(lead(3.0), model=-0.2), "calm": self.start(lead(3.0), most=0.0),

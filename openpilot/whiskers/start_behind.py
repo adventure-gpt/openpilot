@@ -11,6 +11,7 @@ Behind a car that a sensor measures it goes earlier still. On drive 00000021 the
 planner's "stand still" came back for some frames and with it the brake (36:25, 1.2 s lost), and the car doesn't move at all for less than 0.5 m/s^2
 (38:32, 2.7 s at 0.2). So when that car rolls and the driving model wants to go too, the lead planner doesn't hold ours any more, and it begins with
 what moves it. And below 7 mph this car gives only 65 to 75% of what it is asked for (drives 0000001a, 0000001d and 00000021), so there it asks for more.
+The stronger push needs more room than the usual one and ends at 3 m/s: that car may stop again a few seconds later.
 """
 from __future__ import annotations
 
@@ -41,6 +42,8 @@ LATE = 0.8          # s, until our own brakes answer
 WEAK_BP = [3.0, 5.0]  # m/s, up to here the car gives less than it is asked for...
 WEAK_V = [0.5, 0.0]   # m/s^2, ...by about this much
 MOST = 2.0          # m/s^2, openpilot's limit
+EXTRA_ROOM = 7.0    # m, all of the stronger push only with this much room, none of it at ROOM...
+EXTRA_BP = [2.5, 3.5]  # m/s, ...and it ends here. Cars that stop again after 3 to 4 s made for hard braking otherwise
 
 
 class StartBehind:
@@ -70,13 +73,19 @@ class StartBehind:
       self.out = None
       return planned
 
+    usual_most = most
     if most > 0.0:
       most = min(most + float(np.interp(v_ego, WEAK_BP, WEAK_V)), max(most, MOST))
     # until our own brakes answer it still gets faster with what is asked for now
     v_late = v_ego + LATE * max(planned if self.out is None else self.out, 0.0)
     room = lead.dRel + lead.vLead ** 2 / (2 * LEAD_STOPS) - v_late ** 2 / (2 * STOPS) - LATE * (v_ego + v_late) / 2
     pulls = max(lead.aLeadK, min(model_accel, MODEL_PULL) if lead.radar else 0.0, 0.0)
-    wanted = min(most, cruise, pulls + LEAD_PULLS, GAIN * max(lead.vLead - v_ego, 0.0)) if self.moves_for > LEAD_FOR and room > ROOM else 0.0
+    faster = max(lead.vLead - v_ego, 0.0)
+    wanted = 0.0
+    if self.moves_for > LEAD_FOR and room > ROOM:
+      wanted = min(usual_most, cruise, max(lead.aLeadK, 0.0) + LEAD_PULLS, faster)
+      extra = max(min(most, cruise, pulls + LEAD_PULLS, GAIN * faster) - wanted, 0.0)
+      wanted += extra * float(np.interp(room, [ROOM, EXTRA_ROOM], [0.0, 1.0]) * np.interp(v_ego, EXTRA_BP, [1.0, 0.0]))
     if self.lets_go:
       wanted = max(wanted, min(MOVES_US, most, cruise))
     last = max(planned, 0.0) if self.out is None else self.out
