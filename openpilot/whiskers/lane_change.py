@@ -57,6 +57,10 @@ TOO_LATE_DISTANCE = 60.0
 REQUEST_STEADY = 0.5       # seconds the need for a lane change has to last
 SIGNAL_SECONDS = 5.0       # turn signal for a turn: this long before it...
 SIGNAL_DISTANCE = 45.0     # ...and at least the 100 feet most states ask for
+# Asking the driver for that signal, where the car can't put it on by itself. On drives 21 and 23 it was asked for 6 and 14 m behind the turn, when he let
+# WhiskersPilot drive again, and 0.1 s after the signal had gone out that he had used to get into the exit lane
+ASK_UNTIL = (15.0, 1.5)    # m and s before the turn: closer to it, it isn't asked for anew
+SIGNALED = 10.0            # s after his own signal to that side it isn't either
 SAME_PLACE = 50.0          # meters; a lane guide this close to the maneuver describes it
 
 # maneuvers that need the lane on their side, and those that are signaled
@@ -140,6 +144,7 @@ class Guidance:
   text: str = ""
   distance: float = math.inf
   motorway: bool = False
+  off_route: bool = False
   guides: list[tuple[float, list[bool]]] = field(default_factory=list)
 
   @staticmethod
@@ -157,7 +162,7 @@ class Guidance:
     if sm.valid['whiskersNavState'] and sm.alive['whiskersNavState']:
       state = sm['whiskersNavState']
       gone = traveled('whiskersNavState')
-      out.motorway = state.motorway
+      out.motorway, out.off_route = state.motorway, state.offRoute
       out.guides = [(g.distance - gone, list(g.valid)) for g in state.laneGuides]
     return out
 
@@ -245,6 +250,7 @@ class LaneChangeAssist(DesireHelper):
     self.signal_ours = False     # it came on because WhiskersPilot asked the car to
     self.braked = False
     self.clear_time = 0.0
+    self.since_signal = {LEFT: math.inf, RIGHT: math.inf}  # s since the driver last had it on
     # the lane change under way
     self.assisted = False        # started without a nudge
     self.assisted_time = 0.0
@@ -261,6 +267,7 @@ class LaneChangeAssist(DesireHelper):
     self.request_time = 0.0
     self.request_waits = False   # for an earlier exit
     self.turn = NONE             # turn to signal for now
+    self.asking = False          # the driver, for that signal
 
   @property
   def changing(self) -> bool:
@@ -281,6 +288,8 @@ class LaneChangeAssist(DesireHelper):
     else:
       self.signal_time += DT_MDL
     self.early_signal |= signal != NONE and not lateral_active
+    for side in self.since_signal:
+      self.since_signal[side] = 0.0 if side == signal and not self.signal_ours else self.since_signal[side] + DT_MDL
     if not (CS.leftBlinker or CS.rightBlinker) or self.signal == other(self.used_signal):
       self.used_signal = NONE  # hazard lights in between don't make it a new one
     self.braked |= bool(CS.brakePressed)
@@ -314,6 +323,8 @@ class LaneChangeAssist(DesireHelper):
         self.request, self.request_time = wanted, 0.0
     self.request_waits = waits
     self.turn = guidance.signaled_turn(SIGNAL_SECONDS, SIGNAL_DISTANCE, v_ego) if self.settings.signals else NONE
+    self.asking = (self.turn != NONE and not guidance.off_route and guidance.distance > (0.0 if self.asking else max(ASK_UNTIL[0], ASK_UNTIL[1] * v_ego)) and
+                   self.since_signal[self.turn] > SIGNALED)
 
   @property
   def requested(self) -> str:
@@ -432,7 +443,7 @@ class LaneChangeAssist(DesireHelper):
     signal, for_turn = self.wanted_signal
     message.routeRequest = self.request
     message.signalRequest = signal if self.controls_signals else NONE
-    message.signalPrompt = signal if self.signal == NONE and not self.controls_signals else NONE
+    message.signalPrompt = signal if self.signal == NONE and not self.controls_signals and (self.asking or not for_turn) else NONE
     message.forTurn = for_turn
     message.armed = self.armed
     message.waitingFor = self.waiting

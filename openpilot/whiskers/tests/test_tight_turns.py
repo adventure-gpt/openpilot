@@ -24,7 +24,8 @@ from openpilot.selfdrive.selfdrived.alertmanager import AlertManager
 from openpilot.selfdrive.selfdrived.events import ET, EVENTS, EmptyAlert, Priority
 from openpilot.selfdrive.ui.whiskers.nav_text import turn_note
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
-from openpilot.whiskers.tight_turn import ALERT_TYPE, ENGAGE_SECONDS, LEAD_DISTANCE, LEAD_SECONDS, STALE_SECONDS, TightTurnWarning, distance_text
+from openpilot.whiskers.tight_turn import (ALERT_TYPE, ENGAGE_SECONDS, LEAD_DISTANCE, LEAD_SECONDS, READ_SECONDS, STALE_SECONDS, TightTurnWarning,
+                                           distance_text)
 
 SONATA = CarShape()
 TORQUE_FAULT = 90  # degrees at the wheel: beyond it the Sonata's steering reports a fault when it is asked for torque for longer. Tight, whatever the limit
@@ -404,6 +405,22 @@ class TestWarning(unittest.TestCase):
     assert not drive.showing
     drive.until(seconds=2)
     assert drive.showing and len(drive.chimes) == 1
+
+  def test_time_to_read_it(self):
+    """Drive 23, 0:49, 1:23 and 2:27: a touch of the wheel shortly before the chime, and the text was gone when it had sounded"""
+    for touched in (0.6, 1.0, 2.5):
+      drive = Drive([(1000, 1022)])
+      drive.until(1000 - LEAD_DISTANCE[0] - touched * drive.speed)
+      drive.steering = True
+      drive.until(seconds=0.05)
+      drive.steering = False
+      while not drive.chimes:
+        drive.step()
+      for _ in range(round((READ_SECONDS - 0.1) / DT_CTRL)):
+        drive.step()
+        assert drive.showing, f"{touched} s before it, gone after {(drive.position - drive.chimes[0]) / drive.speed:.2f} s"
+      drive.until(1100)
+      assert len(drive.chimes) == 1
 
   def test_a_nudge_doesnt_repeat_the_chime(self):
     """soundd plays a chime to its end, so a hand on the wheel in the middle of it is no reason for another one."""

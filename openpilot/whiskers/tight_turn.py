@@ -5,7 +5,7 @@ alert for the screen and the speaker; nothing about the driving depends on it.
 
 * Only while WhiskersPilot is steering. Whoever drives by hand doesn't need to be told to steer.
 * One chime for each turn, when it is announced. Turns that follow each other closely share one.
-* The text stays until the turn is done, but not while the car stands, nor once the driver steers.
+* The text stays until the turn is done, but not while the car stands, nor once the driver steers. After the chime there is always time to read it.
 * No chime while the driver has the wheel in hand. If they still have it at the turn, they are taking it.
 * Any other alert goes first, see PRIORITY. A chime that was drowned out by one comes after it. Right after engaging only the text is there.
 * With "Try Tight Turns" on, the car may well turn, so the text asks to be ready instead.
@@ -29,6 +29,7 @@ PRIORITY = Priority.LOWER  # below "Take Control", collision warnings, lane chan
 LEAD_SECONDS = 10.0        # how early a turn is announced...
 LEAD_DISTANCE = (180.0, 400.0)  # ...and at least and at most how many meters before it; the first is 600 feet
 CHIME_SECONDS = 0.3        # shown for this long, the announcement has been heard: soundd plays a chime to its end
+READ_SECONDS = 3.0         # the text stays this long after the chime. On drive 23 it was gone 0.3 s after it, three times: he had touched the wheel before
 ENGAGE_SECONDS = 1.0       # after engaging, so that this chime doesn't cut that one off
 SAME_WARNING = 50.0        # meters after a turn in which another one is still part of the same announcement. Covers the GPS error too
 HANDS_ON_SECONDS = 3.0     # after the driver last steered
@@ -57,6 +58,7 @@ class TightTurnWarning:
     self.warned_to = -math.inf   # on the odometer: turns that start before this have been announced
     self.saying: float | None = None  # on the odometer, the start of the turn that is being announced
     self.heard = 0.0             # seconds that the announcement under way was on the screen
+    self.to_read = 0.0           # s
     self.engaged_for = 0.0       # s
     self.tries = False
 
@@ -78,13 +80,14 @@ class TightTurnWarning:
     """The alert to show now, if any, given the type of the one that is on the screen."""
     self._track(sm, CS)
     self.engaged_for = self.engaged_for + DT_CTRL if engaged else 0.0
+    self.to_read = max(self.to_read - DT_CTRL, 0.0)
     lead = min(max(CS.vEgo * LEAD_SECONDS, LEAD_DISTANCE[0]), LEAD_DISTANCE[1])
     # a turn stays the one to talk about when the GPS moves it a little further away, or the car slows down for it
     saying = self.saying
     reach = max(self.odometer + lead, self.warned_to, -math.inf if saying is None else saying + SAME_WARNING)
     ahead = [(start, end) for start, end in self.turns if end > self.odometer and start < reach]
     if not ahead or not engaged:
-      self.heard, self.saying = 0.0, None
+      self.heard, self.saying, self.to_read = 0.0, None, 0.0
       return None
     # nor does the GPS interrupt an announcement by bringing back the turn before it
     start, end = ahead[0] if saying is None else min(ahead, key=lambda turn: abs(turn[0] - saying))
@@ -98,11 +101,11 @@ class TightTurnWarning:
       chime = self.engaged_for >= ENGAGE_SECONDS
       self.heard += DT_CTRL if chime and shown == ALERT_TYPE else 0.0
       if self.heard >= CHIME_SECONDS:
-        self.warned_to, self.heard, self.saying = end + SAME_WARNING, 0.0, None
+        self.warned_to, self.heard, self.saying, self.to_read = end + SAME_WARNING, 0.0, None, READ_SECONDS
     else:
       self.heard, self.saying = 0.0, None
       self.warned_to = max(self.warned_to, end + SAME_WARNING)
-      if CS.standstill or self.since_steered < HANDS_ON_SECONDS:
+      if CS.standstill or (self.since_steered < HANDS_ON_SECONDS and self.to_read <= 0.0):
         return None
     distance = start - self.odometer
     alert = Alert("Be Ready to Steer" if self.tries else "You Steer",

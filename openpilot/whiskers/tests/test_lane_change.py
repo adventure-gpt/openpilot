@@ -61,13 +61,13 @@ def car(signal=NONE, speed=FAST, torque=0.0, blind=(), brake=False, accel=0.0):
 class Nav:
   """The SubMaster modeld would pass, with an optional route."""
   def __init__(self, mtype="", modifier="", distance=0.0, motorway=True, guides=(), speed=FAST, text="Exit 12", watched=True,
-               one_way=True):
+               one_way=True, off_route=False):
     names = ('navInstruction', 'whiskersNavState', 'carState', 'whiskersCarState', 'whiskersRoad')
     self.valid = dict.fromkeys(names, bool(mtype)) | {'whiskersCarState': True, 'whiskersRoad': True}
     self.alive, self.logMonoTime = dict(self.valid), dict.fromkeys(names, 0)
     self.data = {'carState': car(speed=speed)}
     for name, values in (('navInstruction', {'maneuverType': mtype, 'maneuverModifier': modifier, 'maneuverDistance': distance, 'maneuverPrimaryText': text}),
-                         ('whiskersNavState', {'motorway': motorway, 'laneGuides': [{'distance': d, 'valid': v} for d, v in guides]}),
+                         ('whiskersNavState', {'motorway': motorway, 'offRoute': off_route, 'laneGuides': [{'distance': d, 'valid': v} for d, v in guides]}),
                          ('whiskersCarState', {'blindSpotsWatched': watched}), ('whiskersRoad', {'oneWay': one_way})):
       msg = messaging.new_message(name)
       setattr(msg, name, values)
@@ -428,6 +428,36 @@ class TestTurnSignals(Case):
     self.nav = Nav("turn", "right", 50.0, motorway=False, speed=CITY)
     self.run_for(a, 0.5, car(RIGHT, speed=CITY))
     assert str(self.message(a).signalPrompt) == NONE, "no reminder once the signal is on"
+
+  def asked(self, a, nav, seconds=1.0, signal=NONE, speed=CITY) -> set[str]:
+    self.nav, asked = nav, set()
+    for _ in range(round(seconds / DT_MDL)):
+      a.update(car(signal, speed=speed), True, 0.0, self.model, self.nav)
+      asked.add(str(self.message(a).signalPrompt))
+    return asked
+
+  def test_no_reminder_for_a_turn_that_is_over(self):
+    """Drive 23, 0:47, and drive 21, 4:11: he let WhiskersPilot drive again after the turn, and it asked for the signal for it"""
+    for distance in (-14.0, -6.0, 5.0, 12.0):
+      a = self.assist("WhiskersTurnSignals")
+      assert self.asked(a, Nav("turn", "left", distance, motorway=False, speed=CITY)) == {NONE}, distance
+    a = self.assist("WhiskersTurnSignals")
+    nav = Nav("turn", "left", 40.0, motorway=False, speed=CITY, off_route=True)
+    assert self.asked(a, nav) == {NONE}
+    assert self.asked(a, Nav("turn", "left", 40.0, motorway=False, speed=CITY)) == {LEFT}
+    assert self.asked(a, Nav("turn", "left", 8.0, motorway=False, speed=CITY)) == {LEFT}, "it stays until the turn"
+    assert self.asked(a, Nav("turn", "left", -1.0, motorway=False, speed=CITY)) == {NONE}
+
+  def test_no_reminder_right_after_the_signal(self):
+    """Drive 21, 21:52: the signal of his lane change to the exit went out, and 0.1 s later it asked for it"""
+    a = self.assist("WhiskersTurnSignals")
+    assert self.asked(a, Nav("off ramp", "right", 400.0), 3.0, RIGHT, FAST) == {NONE}
+    assert self.asked(a, Nav("off ramp", "right", 100.0), 3.0, NONE, FAST) == {NONE}
+    assert self.asked(a, Nav("off ramp", "right", 900.0), 10.0, NONE, FAST) == {NONE}
+    assert self.asked(a, Nav("off ramp", "right", 100.0), 1.0, NONE, FAST) == {RIGHT}
+    a = self.assist("WhiskersTurnSignals")
+    assert self.asked(a, Nav("turn", "right", 300.0, speed=CITY), 1.0, LEFT) == {NONE}
+    assert self.asked(a, Nav("turn", "right", 40.0, speed=CITY)) == {RIGHT}, "a signal to the other side is none for this turn"
 
   def test_openpilots_own_lane_change_signal(self):
     a = self.assist("WhiskersRouteLaneChange", "WhiskersTurnSignals", CP=CAN_SIGNAL)
