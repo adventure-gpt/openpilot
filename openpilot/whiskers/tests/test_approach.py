@@ -639,6 +639,18 @@ class TestLeadStops(unittest.TestCase):
     told, untold = (next(k for k, (_, a) in enumerate(self.follow(1.5, told=t)[0]) if a > 0.8) for t in (True, False))
     assert told < untold - 0.4 / DT_MDL, (told, untold)
 
+  def test_it_begins_later_than_even(self):
+    """Drive 0000001a, "a little too cautious": 4.6 s behind a car that slowed down it already braked with 0.7 to 1.1 m/s^2"""
+    later, firm = approach.Approach._behind_later, approach.LEAD_FIRM
+    for v in (9.0, 15.0, 25.0):
+      asked = [later(world(v), need) for need in np.arange(0.0, 3.0, 0.05)]
+      assert all(b >= a for a, b in itertools.pairwise(asked)) and min(asked) >= 0.0, v
+      assert later(world(v), 0.8) < 0.5 and later(world(v), 0.5) == 0.0, v
+      for need in (firm, 2.0, approach.LEAD_STOP_HARDEST):  # where it is needed nothing is held back
+        assert later(world(v), need) == need, (v, need)
+    for need in (0.3, 0.8, 1.4):
+      assert later(world(5.0), need) == need  # nor at the end
+
   def test_a_steady_car_ahead_is_no_stop(self):
     rule = Approach(ONLY["lead"], DT_MDL)
     for _ in range(50):
@@ -669,7 +681,9 @@ class TestLeadStops(unittest.TestCase):
     assert asked(8.0) == 0.0
     assert 0.0 < asked(7.2) < evenly            # no step in between
     assert asked(8.0, brakes=2.0) == evenly     # it is slower than ours soon
-    assert asked(8.0, distance=45.0) == evenly  # our own stop, well before that car
+    ours = asked(5.0, distance=45.0)
+    assert asked(8.0, distance=45.0) == ours    # our own stop, well before that car, whatever that one does...
+    assert ours > evenly                        # ...and it is not begun later, as one behind a car is
 
   def test_no_pulling_up_to_a_car_that_is_too_close(self):
     def pulls(distance: float, lead: float, settings: Settings) -> float:
