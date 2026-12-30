@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from openpilot.tools.whiskers.pipeline.ops import improvements, progress
+from openpilot.tools.whiskers.pipeline.ops.redact import Redactor
 
 NAMES = {"GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@example.com", "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@example.com"}
 
@@ -90,10 +91,43 @@ class TestProgress(unittest.TestCase):
 
   def test_a_finished_run_counts_more_than_a_new_one(self):
     runs = [("running", ""), ("completed", "cancelled"), ("completed", "success"), ("completed", "failure")]  # codespell:ignore cancelled
-    rows = [{"headSha": "a", "status": s, "conclusion": c, "workflowName": "whiskers-ci", "databaseId": n} for n, (s, c) in enumerate(runs)]
+    rows = [{"headSha": "a", "status": s, "conclusion": c, "workflowName": "whiskers-ci", "databaseId": n, "event": "push"} for n, (s, c) in enumerate(runs)]
     with mock.patch.object(progress.subprocess, "run", return_value=mock.Mock(stdout=json.dumps([*rows, rows[0] | {"headSha": "b"}]))):
       got = progress.tests()
     self.assertEqual([(k, v["state"], v["link"][-1]) for k, v in got.items()], [("a", "passed", "2"), ("b", "running", "0")])
+
+  def test_simulations_are_not_the_tests(self):
+    """On 2026-12-30 "Its tests passed" stood beside a commit of which only simulations had run."""
+    jobs = {1: ["build", "tests 0", "worldsim 1"], 2: ["lint", "build", *(f"tests {n}" for n in range(4))], 3: ["build"], 4: None}
+    row = {"status": "completed", "conclusion": "success", "workflowName": "whiskers-ci", "event": "workflow_dispatch"}
+    runs = [row | {"headSha": "a", "databaseId": 1}, row | {"headSha": "a", "databaseId": 2, "conclusion": "failure"},
+            row | {"headSha": "b", "databaseId": 3, "status": "in_progress", "conclusion": ""}, row | {"headSha": "c", "databaseId": 4}]  # fmt: skip
+    asked = []
+
+    def gh(*words):
+      if words[0] == "run":
+        return json.dumps(runs)
+      asked.append(number := int(words[1].split("/")[-2]))
+      if jobs[number] is None:
+        raise progress.subprocess.TimeoutExpired("gh", 60)
+      return "\n".join(jobs[number])
+
+    with mock.patch.object(progress, "gh", gh), mock.patch.object(progress, "WHOLE", {}):
+      self.assertEqual({k: (v["state"], v["link"][-1]) for k, v in progress.tests().items()}, {"a": ("failed", "2")})
+      jobs[3] = jobs[2]  # by now it is built
+      self.assertEqual({k: v["state"] for k, v in progress.tests().items()}, {"a": "failed", "b": "running"})
+    self.assertEqual(sorted(asked), [1, 2, 3, 3, 4, 4])  # what is finished is asked for once
+
+  def test_our_commits_can_be_read(self):
+    redact = Redactor()
+    redact.learn(f"password hunter-77x {self.car[:9]}")
+    redact.remember(self.car[:9])
+    text = f"MENDED in {self.car[:9]} for the 2-hour drive, not in 123456abc, password: hunter-77x"
+    self.assertNotIn(self.car[:9], redact(text))
+    known = lambda s: s if s == self.car[:9] else ""  # noqa: E731
+    clean = progress.readable(redact, known)(text)
+    self.assertIn(f"MENDED in {self.car[:9]} for the 2-hour drive", clean)
+    self.assertNotIn("hunter", clean)
 
   def test_the_day_goes_on_after_midnight(self):
     known = lambda s: s if s in (self.old[:9], self.car[:9]) else ""  # noqa: E731

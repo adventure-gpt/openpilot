@@ -38,7 +38,7 @@ CODE = re.compile(r"^(?:[\w.]+\(.*|self\..*|os\..*|None|True|False|null|true|fal
 BLOB = re.compile(r"(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{40,}\b")
 TOKEN = re.compile(r"[^\s\"'`<>,;()\[\]{}]+")
 PLAIN = re.compile(
-  r"https?://.*|[A-Za-z]:[\\/].*|[~./\\].*|[\w.-]+[/\\].*|\d+(?:[.,:/-]\d+)*[a-z%]{0,3}|[\w-]+\.(?:py|md|json|toml|sh|js|html|txt|h|cc|zst)(?::\d+)?"
+  r"https?://.*|[A-Za-z]:[\\/].*|[~./\\].*|[\w.-]+[/\\].*|\d+(?:[.,:/-]\d+)*[a-z%]{0,3}|\d{1,3}-(?:hour|minute|second|mile|day|week|foot|inch|mph)s?|[\w-]+\.(?:py|md|json|toml|sh|js|html|txt|h|cc|zst)(?::\d+)?"
 )
 
 

@@ -13,6 +13,7 @@ import re
 import subprocess
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 
@@ -94,13 +95,40 @@ def changes(span: list[str], text: Callable[[str], str], cwd: Path = REPO) -> li
   return out
 
 
+def gh(*words: str) -> str:
+  return subprocess.run(["gh", *words], capture_output=True, text=True, encoding="utf-8", timeout=60, check=True, stdin=subprocess.DEVNULL,
+                        creationflags=hosts.NO_WINDOW).stdout  # fmt: skip
+
+
+WHOLE: dict[int, bool] = {}  # of the runs that are finished: whether all tests were in it
+
+
+def whole(run: dict) -> bool:
+  """Whether a run has all of our tests. One that somebody started for simulations or for a single test says nothing about the rest, passed or failed."""
+  number = run["databaseId"]
+  if run["event"] != "workflow_dispatch":
+    return True
+  if number not in WHOLE:
+    try:
+      jobs = gh("api", f"repos/{OWNER}/actions/runs/{number}/jobs?per_page=100", "--jq", ".jobs[].name").splitlines()
+    except (subprocess.SubprocessError, OSError):
+      return False  # nothing is claimed, and it is asked again
+    every = {f"tests {n}" for n in range(4)} <= set(jobs)
+    if run["status"] != "completed":  # they are only listed once it is built
+      return every
+    WHOLE[number] = every
+  return WHOLE[number]
+
+
 def tests() -> dict[str, dict]:
   """How each commit's tests on GitHub went: the newest run that is finished, or else the one that runs."""
-  command = ["gh", "run", "list", "-R", OWNER, "-L", "100", "--json", "headSha,status,conclusion,workflowName,databaseId"]
-  p = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", timeout=60, check=True, stdin=subprocess.DEVNULL, creationflags=hosts.NO_WINDOW)
+  asked = json.loads(gh("run", "list", "-R", OWNER, "-L", "100", "--json", "headSha,status,conclusion,workflowName,databaseId,event"))
+  runs = [r for r in asked if r["workflowName"] == "whiskers-ci" and r["conclusion"] != "cancelled"]  # codespell:ignore cancelled
+  with ThreadPoolExecutor(8) as several:
+    counts = list(several.map(whole, runs))
   out: dict[str, dict] = {}
-  for r in json.loads(p.stdout):
-    if r["workflowName"] == "whiskers-ci" and r["conclusion"] != "cancelled":  # codespell:ignore cancelled
+  for r, all_of_them in zip(runs, counts, strict=True):
+    if all_of_them:
       state = "running" if r["status"] != "completed" else "passed" if r["conclusion"] == "success" else "failed"
       new = {"state": state, "link": f"https://github.com/{OWNER}/actions/runs/{r['databaseId']}"}
       if out.get(r["headSha"], {"state": "running"})["state"] == "running" and (state != "running" or r["headSha"] not in out):
@@ -155,6 +183,24 @@ def branches(car: str, following_: str, runs: dict[str, dict], text: Callable[[s
   return out
 
 
+def readable(text: Callable[[str], str], known: Callable[[str], str]) -> Callable[[str], str]:
+  """Takes secrets out, but leaves the names of our own commits, which are public. A commit that a person typed once was hidden everywhere after that."""
+
+  def clean(raw: str) -> str:
+    names: list[str] = []
+
+    def keep(m: re.Match) -> str:
+      if not known(m[0]) or len(names) >= 6000:
+        return m[0]
+      names.append(m[0])
+      return chr(0xE000 + len(names) - 1)  # a letter that nobody uses
+
+    out = text(SHA.sub(keep, re.sub("[\ue000-\uf8ff]", "", raw)))
+    return re.sub("[\ue000-\uf8ff]", lambda m: names[ord(m[0]) - 0xE000], out)
+
+  return clean
+
+
 def switched(text: str) -> dict[str, str]:
   """Of apply.sh: which switches a drive is made with. Only on and off, a number says nothing to a reader."""
   return {n: "on" if v == "True" else "off" for n, v in re.findall(r'"(\w+)":\s*\(?(True|False)\b', text)}
@@ -179,6 +225,7 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
   ours = commits(cwd)
   known = lambda s: c if (c := ours.get(s[:9], "")).startswith(s) else ""  # noqa: E731 - a number of another kind can look like one
   has = lambda version: inside(version, cwd)  # noqa: E731
+  text = readable(text, known)
   installed, named = releases(read(LOG), known)
   car = installed[-1]["commit"] if installed else ""
   after = following(car, named, has) if car else ""
