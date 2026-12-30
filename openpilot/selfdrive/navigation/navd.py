@@ -85,6 +85,18 @@ def in_background(question) -> Future:
   return answer
 
 
+def use_own_meters(step: dict, geometry: np.ndarray):
+  """WhiskersPilot: a step's length and its banners' distances as along_path measures them.
+  Mapbox takes the earth for 0.1% larger. On a step of 82 miles of highway that is 148 m: at the exit it said 500 ft to go, never came to the next
+  instruction, and had to ask for a new route."""
+  own = float(cumulative_distance(geometry)[-1]) if len(geometry) > 1 else 0.0
+  if not 0.5 < own / max(step['distance'], 0.1) < 2.0:
+    return
+  for banner in step.get('bannerInstructions') or []:
+    banner['distanceAlongGeometry'] *= own / step['distance']
+  step['distance'] = own
+
+
 class RouteEngine:
   def __init__(self, sm, pm, params=None):
     self.sm = sm
@@ -258,6 +270,8 @@ class RouteEngine:
   def use_route(self, steps: list[dict], provider: str, errors: list[str]):
     self.route = steps
     self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
+    for step, geometry in zip(self.route, self.route_geometry, strict=True):
+      use_own_meters(step, geometry)
     self.route_lanes = RouteLanes(self.route, self.route_geometry)
     self.route_turns = RouteTurns(self.route, self.route_geometry, CarShape.read(self.params))
     self.step_idx = 0
