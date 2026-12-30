@@ -36,4 +36,4 @@ class SetSpeedOffer(Overlay):
       rl.draw_rectangle_rec(rl.Rectangle(center.x - 3, center.y - 13, 6, 26), theme.CYAN)
     number = round(offer * (1.0 if ui_state.is_metric else CV.KPH_TO_MPH))
     left = center.x + BADGE + 8
-    centered(str(number), left, box.x + box.width - 12 - left, box.y + 6, 58, theme.ON_CYAN)
+    centered(str(number), left, box.x + box.width - 12 - left, box.y - 1, 58, theme.ON_CYAN)
