@@ -3,6 +3,7 @@ from functools import partial
 from typing import cast
 
 import raylib_nb as rl
+from openpilot.system import networkd
 from openpilot.system.ui.lib.application import gui_app, TextAlignment
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.scroll_panel import GuiScrollPanel
@@ -391,6 +392,9 @@ class WifiManagerUI(Widget):
       self._networks_buttons[network.ssid].set_enabled(True)
 
     self._networks_buttons[network.ssid].render(ssid_rect)
+    if self._wifi_manager.internet and self._wifi_manager.connected_ssid == network.ssid:  # WhiskersPilot
+      text = tr("Needs a sign-in") if self._wifi_manager.internet == networkd.SIGN_IN else tr("No internet")
+      gui_label(rl.Rectangle(ssid_rect.x + 20, rect.y + ITEM_HEIGHT - 54, ssid_rect.width - 20, 44), text, font_size=36, color=theme.AMBER)
 
     if status_text:
       status_text_rect = rl.Rectangle(security_icon_rect.x - 410, rect.y, 410, ITEM_HEIGHT)

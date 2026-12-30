@@ -25,6 +25,7 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -33,6 +34,7 @@ from urllib.parse import quote
 
 IFACE = "wlan0"
 METRICS = {"eth": 100, "wlan": 600}  # cellular is 1000
+BEHIND = 2000  # WhiskersPilot: the default route of a Wi-Fi without internet
 CTRL_PATH = f"/run/wpa_supplicant/{IFACE}"
 KEYFILE_DIR = "/data/etc/NetworkManager/system-connections"
 NETPLAN = Path("/data/etc/netplan")
@@ -40,6 +42,8 @@ NETPLAN_KEYFILES = Path("/run/NetworkManager/system-connections")
 RUN = Path("/run/networkd")
 RESOLV_CONF = RUN / "resolv.conf"
 SOCKET = RUN / "socket"
+WIFI_INTERNET = RUN / "wifi_internet"  # WhiskersPilot: for whiskers/wifi_sign_in.py, what Internet.state says and whether something else is used
+WIFI_CHECK = Path("/data/params/d/WhiskersWifiCheck")
 
 CONNECT_TIMEOUT = 30
 ADDRESS_TIMEOUT = 45
@@ -249,6 +253,115 @@ def phone_hotspot(ip: str, opts: dict[int, bytes]) -> bool:
   return b"ANDROID_METERED" in opts.get(43, b"") or ipaddress.ip_address(ip) in ipaddress.ip_network("172.20.10.0/28")
 
 
+# *** WhiskersPilot: whether there is internet behind the Wi-Fi ***
+
+SIGN_IN, NOTHING = "sign-in", "nothing"
+CHECKS = ("connectivitycheck.gstatic.com", "cp.cloudflare.com")  # both say 204 without content, over plain HTTP. A sign-in page can't know that
+CHECK_TIMEOUT = 3
+CHECK_PERIOD, CHECK_AGAIN, CONFIRM = 60, 15, 1  # s: while all is well, while it isn't, and before changing our mind
+
+
+def on_iface(iface: str, kind: int) -> socket.socket:
+  """Goes out there, whichever default route is the best"""
+  sock = socket.socket(socket.AF_INET, kind)
+  sock.settimeout(CHECK_TIMEOUT)
+  try:
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, iface.encode())
+  except OSError:
+    sock.close()
+    raise
+  return sock
+
+
+def look_up(iface: str, server: str, name: str) -> str:
+  """An IPv4 address, from this network's own DNS server. The system's resolver may be asking cellular's"""
+  query = secrets.token_bytes(2) + b"\1\0\0\1" + bytes(6) + b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\0\0\1\0\1"
+  with on_iface(iface, socket.SOCK_DGRAM) as sock:
+    sock.connect((server, 53))
+    sock.send(query)
+    p = sock.recv(4096)
+  if p[:2] != query[:2]:
+    raise ValueError("another answer")
+  i = len(query)  # it repeats the question
+  for _ in range(int.from_bytes(p[6:8], "big")):
+    while 0 < p[i] < 0xc0:
+      i += 1 + p[i]
+    i += 2 if p[i] else 1
+    kind, _, _, size = struct.unpack_from("!HHIH", p, i)
+    i += 10 + size
+    if kind == 1 and size == 4:
+      return socket.inet_ntoa(p[i - 4:i])
+  raise ValueError(f"no address of {name}")
+
+
+def check_internet(iface: str, dns: list[str], host: str) -> str:
+  """"" if the internet answers, SIGN_IN if somebody else does, NOTHING if nobody"""
+  address = ""
+  for server in dns[:2] or ["1.1.1.1"]:
+    with contextlib.suppress(OSError, ValueError, IndexError, struct.error):
+      address = look_up(iface, server, host)
+      break
+  if not address:
+    return NOTHING
+  answer = b""
+  with contextlib.suppress(OSError), on_iface(iface, socket.SOCK_STREAM) as sock:
+    sock.connect((address, 80))
+    sock.sendall(f"GET /generate_204 HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
+    while len(answer) < 12 and (data := sock.recv(4096)):
+      answer += data
+  if not answer:
+    return NOTHING
+  return "" if re.match(rb"HTTP/1\.[01] 204\b", answer) else SIGN_IN
+
+
+def other_way_out() -> bool:
+  """Whether cellular or Ethernet has a default route"""
+  try:
+    routes = [line.split() for line in Path("/proc/net/route").read_text().splitlines()[1:]]
+  except OSError:
+    return False
+  return any(r[1] == "00000000" and r[7] == "00000000" and int(r[3], 16) & 1 and r[0] != IFACE for r in routes)
+
+
+class Internet:
+  """Asks again and again, in a thread: DHCP, the hotspot and the screen don't wait for it. It takes two answers in a row to change our mind"""
+  def __init__(self):
+    self.state = ""  # as check_internet()'s. Until it's known, all is well
+    self.answers: list[str] = []
+    self.thread: threading.Thread | None = None
+    self.changes = self.host = 0
+    self.next = 0.
+
+  def step(self, iface: str, dns: list[str]):
+    if self.thread is not None and self.thread.is_alive():
+      return
+    if self.answers:
+      answer = self.answers.pop()
+      self.changes = self.changes + 1 if bool(answer) != bool(self.state) else 0
+      if self.changes == 2 or (answer and self.state):
+        if answer != self.state:
+          log.warning("%s: %s", iface, {"": "the internet is there", SIGN_IN: "needs a sign-in", NOTHING: "no internet"}[answer])
+        self.state, self.changes = answer, 0
+      if answer:
+        self.host = (self.host + 1) % len(CHECKS)  # one of them may be blocked here
+      self.next = time.monotonic() + (CONFIRM if self.changes else CHECK_AGAIN if self.state else CHECK_PERIOD)
+    if time.monotonic() < self.next:
+      return
+    with contextlib.suppress(OSError):
+      if WIFI_CHECK.read_bytes().strip() == b"0":  # turned off in Settings
+        self.state, self.changes, self.next = "", 0, time.monotonic() + CONFIRM
+        return
+    self.thread = threading.Thread(target=self.ask, args=(iface, dns, CHECKS[self.host]), daemon=True)
+    self.thread.start()
+
+  def ask(self, iface: str, dns: list[str], host: str):
+    answer = NOTHING
+    try:
+      answer = check_internet(iface, dns, host)
+    finally:
+      self.answers.append(answer)
+
+
 class Dhcp:
   """A DHCP client (RFC 2131) for one association. On packet sockets, since the kernel has no address to send from yet."""
   def __init__(self, iface: str, ip: str):
@@ -259,6 +372,8 @@ class Dhcp:
     self.sock.bind((iface, 0x0800))
     self.bound, self.expires = "", 0.
     self.phone = False  # WhiskersPilot
+    self.internet = Internet()  # WhiskersPilot, only for Wi-Fi
+    self.default_metric, self.router, self.dns = self.metric, "", []
     self.start(ip)
 
   def start(self, ip: str):
@@ -301,6 +416,19 @@ class Dhcp:
       if kind == REQUEST and ip == "0.0.0.0" and self.tries >= (3 if 54 in options else 2):
         self.ask(DISCOVER, {}, xid=self.xid)  # servers that don't know the address say nothing. A late ACK is still good
       self.send()
+    if self.iface == IFACE and self.bound and self.router:
+      self.internet.step(self.iface, self.dns)
+      self.prefer(not self.internet.state or not other_way_out())
+
+  def prefer(self, wanted: bool):
+    """WhiskersPilot: a Wi-Fi without internet stays connected, but everything goes out over cellular. If there is nothing better, it stays the first"""
+    metric = self.metric if wanted else str(BEHIND)
+    if metric != self.default_metric:
+      log.warning("%s is %s", self.iface, "used" if wanted else "behind the other connection: it has no internet")
+      run("ip", "route", "replace", "default", "via", self.router, "dev", self.iface, "src", self.bound, "metric", metric, "onlink")
+      run("ip", "route", "del", "default", "dev", self.iface, "metric", self.default_metric, may_fail=True)
+      self.default_metric = metric
+      set_dns(self.iface, self.dns if wanted else [])
 
   def lose(self, why: str):
     log.warning("%s: lease %s", self.iface, why)
@@ -347,10 +475,12 @@ class Dhcp:
     run("ip", "addr", "replace", str(net), "broadcast", "+", "dev", self.iface, "noprefixroute")
     run("ip", "route", "replace", str(net.network), "dev", self.iface, "src", ip, "metric", self.metric)
     if routers:
-      run("ip", "route", "replace", "default", "via", routers[0], "dev", self.iface, "src", ip, "metric", self.metric, "onlink")
+      run("ip", "route", "replace", "default", "via", routers[0], "dev", self.iface, "src", ip, "metric", self.default_metric, "onlink")
     else:
-      run("ip", "route", "del", "default", "dev", self.iface, "metric", self.metric, may_fail=True)  # a renewal may take it away
-    set_dns(self.iface, dns if routers else [])  # a car's or lab's Ethernet doesn't know the internet's names
+      run("ip", "route", "del", "default", "dev", self.iface, "metric", self.default_metric, may_fail=True)  # a renewal may take it away
+    self.router, self.dns = routers[0] if routers else "", dns
+    # a car's or lab's Ethernet doesn't know the internet's names. WhiskersPilot: nor does a Wi-Fi that needs a sign-in
+    set_dns(self.iface, dns if routers and self.default_metric == self.metric else [])
     if ip != self.bound:
       log.info("%s has %s", self.iface, ip)
     self.bound = ip
@@ -466,6 +596,8 @@ class Networkd:
     shutil.chown(SOCKET, "comma")  # 0755, and connecting needs w: only for it and root
     self.server.listen()
     self.clients: dict[socket.socket, Client] = {}
+    self.told_internet = ""  # WhiskersPilot
+    WIFI_INTERNET.unlink(missing_ok=True)
 
   # *** interfaces ***
 
@@ -707,8 +839,27 @@ class Networkd:
       self.wrong_password = ""  # that was for an earlier one
       getattr(self, f"do_{name}")(*args)
 
+  def wifi_internet(self) -> str:
+    """WhiskersPilot: "" if all is well or nothing is known"""
+    dhcp = self.leases.get(IFACE)
+    return dhcp.internet.state if dhcp is not None and dhcp.bound and dhcp.router else ""
+
+  def tell_internet(self):
+    """WhiskersPilot: for selfdrived, which has no connection to us"""
+    state = self.wifi_internet()
+    if state and self.leases[IFACE].default_metric == str(BEHIND):
+      state += " other"
+    if state != self.told_internet:
+      new = WIFI_INTERNET.with_suffix(".new")
+      new.write_text(state)
+      new.rename(WIFI_INTERNET)
+      self.told_internet = state
+
   def publish(self):
-    state = {"ssid": self.ssid, "connected": bool(self.ip), "ip": self.ip, "metered": self.metered,
+    with contextlib.suppress(OSError):  # /run is full
+      self.tell_internet()
+    state = {"internet": self.wifi_internet(),
+             "ssid": self.ssid, "connected": bool(self.ip), "ip": self.ip, "metered": self.metered,
              "networks": self.networks, "saved": list(self.saved), "wrong_password": self.wrong_password,
              "hotspot": self.hotspot is not None, "hotspot_password": self.hotspot_password}
     for sock, client in list(self.clients.items()):

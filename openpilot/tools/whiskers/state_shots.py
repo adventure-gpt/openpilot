@@ -60,7 +60,27 @@ def check_networks(stage) -> None:
   stage.check_metrics("TEMP HIGH", "PANDA OK", "VEHICLE ONLINE", "COMMA OFF")
   now.network, now.strength, now.metered, now.hot = "wifi", "good", False, False
   standard_pages(stage, "page_")
+  check_wifi_list(stage)
   stage.layout._set_mode_for_state()
+
+
+def check_wifi_list(stage) -> None:
+  """A Wi-Fi with a sign-in page, and one without internet."""
+  from openpilot.selfdrive.ui.layouts.settings.settings import PanelType
+  from openpilot.system import networkd
+  from openpilot.system.ui.widgets.network import PanelType as NetworkPanel
+  stage.layout.open_settings(PanelType.NETWORK)
+  network = stage.settings._panels[PanelType.NETWORK].instance
+  network._set_current_panel(NetworkPanel.WIFI)
+  manager = network._wifi_manager
+  long = "The Guests of the Old Mill Diner"  # 32 letters, the longest there can be
+  found = [["1", "-45", "[ESS]", long], ["2", "-60", "[WPA2-PSK-CCMP][ESS]", "Home"], ["3", "-75", "[ESS]", "Library"]]
+  before = manager._state
+  with patch.object(manager, "process_callbacks", lambda: None):  # there is no networkd here
+    for name, internet in (("sign_in", networkd.SIGN_IN), ("no_internet", networkd.NOTHING), ("well", "")):
+      manager._update({**before, "ssid": long, "connected": True, "ip": "10.0.0.2", "networks": found, "saved": [long, "Home"], "internet": internet})
+      stage.shot(f"wifi_{name}")
+  manager._update(before)
 
 
 def check_cloud(stage) -> None:

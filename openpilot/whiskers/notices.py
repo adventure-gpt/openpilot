@@ -22,6 +22,7 @@ from openpilot.whiskers.sign_camera_off import SignCameraOff
 from openpilot.whiskers.speed_chime import SpeedChime
 from openpilot.whiskers.stop_ahead import StopAhead
 from openpilot.whiskers.tight_turn import TightTurnWarning, YourTurn
+from openpilot.whiskers.wifi_sign_in import WifiSignIn
 
 SERVICES = ['whiskersNavState', 'whiskersMapInfo', 'whiskersCarState', 'whiskersRoadConditions', 'whiskersSpeedPlan',
             'whiskersRoadSigns', 'navInstruction']  # what selfdrived has to receive for them
@@ -47,6 +48,7 @@ SOURCES: tuple[tuple[str, type[Source]], ...] = (
   ("WhiskersGreenLight", GreenLight),
   ("WhiskersFullStop", WaitingForGas),
   ("WhiskersBookmarkNotes", ListeningNotice),
+  ("WhiskersWifiCheck", WifiSignIn),
 )
 
 

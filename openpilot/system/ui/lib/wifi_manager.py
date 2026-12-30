@@ -14,7 +14,7 @@ except (ImportError, OSError):
 
 # what networkd sends
 NO_STATE = {"ssid": None, "connected": False, "ip": "", "metered": 0, "networks": [], "saved": [], "wrong_password": None,
-            "hotspot": False, "hotspot_password": "", "seen": 0}
+            "hotspot": False, "hotspot_password": "", "seen": 0, "internet": ""}
 
 
 def normalize_ssid(ssid: str) -> str:
@@ -131,6 +131,11 @@ class WifiManager:
   @property
   def ipv4_address(self) -> str:
     return self._state["ip"]
+
+  @property
+  def internet(self) -> str:
+    """WhiskersPilot: of the Wi-Fi we're on. "" is well, or networkd's SIGN_IN or NOTHING"""
+    return self._state["internet"] if self._state["connected"] and not self._state["hotspot"] else ""
 
   @property
   def current_network_metered(self) -> MeteredType:
