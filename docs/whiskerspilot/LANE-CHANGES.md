@@ -68,6 +68,16 @@ python openpilot/tools/whiskers/signal_finder.py <the drive's rlog.zst>
 A message that changes before the lamp does is a candidate. Trying it means sending it with the car parked and panda in its test
 mode, and then a change to panda's list, which is a separate decision.
 
+## When your own lane ends
+
+**Make Room Where Your Lane Ends** (Settings, Whiskers, Driving, off by default) doesn't change lanes. It only eases off. When your lane has become at least
+0.6 m narrower within ten seconds, and a blind spot sensor sees a car beside you, WhiskersPilot slows down gently, by 5 mph at most, until that car is past
+and you can move in behind it. You still have to steer into the next lane yourself.
+
+It works above 35 mph, with both lines of the lane clearly visible, and it leaves a car alone that you are passing. While you press the gas, it does nothing.
+It was built after a lane ended at 65 mph on 2026-12-30 with a van beside the car. Tested on that recording and in simulation, not yet on the road. In 114
+recorded minutes of other drives, 26 of them over 35 mph, it never slowed the car down. The code is `openpilot/whiskers/lane_ends.py`.
+
 ## How it works
 
 `navd` publishes the lanes that stay on the route (Mapbox and Valhalla both give them) in `whiskersNavState`. `card` publishes whether
