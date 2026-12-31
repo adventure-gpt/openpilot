@@ -26,7 +26,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroa
 from openpilot.common.version import get_build_metadata
 from openpilot.whiskers.hard_brake import braking_limit
 from openpilot.whiskers import notices
-from openpilot.whiskers.brake_pause import BrakePause, SteeringRefused, TakenOver
+from openpilot.whiskers.brake_pause import BrakePause, SteeringRefused, TakenOver, put_out_of_drive
 from openpilot.whiskers.steering_only import NOT_BRAKING, SteeringOnly
 from openpilot.whiskers.runs_wide import RunsWide
 from openpilot.whiskers.attention import Attention
@@ -275,6 +275,9 @@ class SelfdriveD:
     # Add car events, ignore if CAN isn't valid
     if CS.canValid:
       car_events = self.car_events.update(CS, self.CS_prev, self.sm['carControl']).to_msg()
+      if put_out_of_drive(CS, self.brake_pause.paused and self.enabled):  # WhiskersPilot: ends as with Cancel, without the alarm for the wrong gear
+        car_events = [e for e in car_events if e.name not in ("wrongGear", "reverseGear")]
+        self.events.add(EventName.pedalPressed)
       self.events.add_from_msg(car_events)
 
       if self.CP.notCar:
