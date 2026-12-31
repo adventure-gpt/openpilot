@@ -147,6 +147,10 @@ an archive for the 2 TB disk, checks on the Oracle server instead of GitHub Acti
 [DREAM-DRIVE.md](docs/whiskerspilot/DREAM-DRIVE.md): every drive is scored, what bothered becomes a ticket with video, and fixes are driven on the recorded roads with the
 real driving model before a person decides about them. `pipeline dream run | serve | trial | every-night`.
 
+2026-12-31: the nightly trial works again for current versions. From the sign camera on every version had been refused. Replays now run the sign camera's network with the settings that are on
+in the car, and compiled code that a version changes is built on the laptop. Run by the nightly task alone: `1f0c8378b` against `770b72497`, mixed, its own stops brake harder (1.34 to
+1.86 m/s², the middle one). Off the car only.
+
 - On the recorded drives (79 km with WhiskersPilot, 4 drives): 54 of 100. Weakest: stops (the driver braked in every one of them), curves, cutting over the inside line.
 - What it takes a stop for was compared with the independent audit's look at the pictures: the same at 34 of 42 places. The audit's list now counts more than the map.
 - Trial 3, `80384ce00` (installed on 2026-12-29) against `3e827024e` (what the drives ran), on 15.4 minutes of drives 2, 3 and 7: **mixed**. All 3 stops where the old
