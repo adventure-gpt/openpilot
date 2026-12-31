@@ -28,6 +28,7 @@
 - **Also in the car since then:** the speed rises on on-ramps, Finish the Turn You Start, softer braking for cars that cut in, room for cars from a ramp, merging cars count sooner, no braking on motorways for a van's brake lights (HUNT 103).
 - **Route model faster:** 46.5 to 43 ms, no lost pictures in 15 minutes, parked with video (T5).
 - **Steering strength test done** (B7), result below. Bryan saw no steering light and felt no heavy wheel afterwards.
+- **Tailscale key expiry is off** (B3). Confirmed by Bryan 21:00 ET, and checked, see Fixed.
 - **Dropped by Bryan:** Stop if Nobody Answers (B5). Are You There? is off too, so nothing asks him if he falls asleep.
 - **New:** H12 to H17. **Still open:** H4, H6, H10.
 
@@ -60,7 +61,6 @@ Only things that take his hands, his car or his account.
 |---|---|---|
 | B8 | **This morning: the parking steering test**, about a minute, only after somebody says READY. In the seat, doors closed, engine on, Park, parking brake on, belt on, **wheel straight**, foot firmly on the brake, hands off. If a warning light comes on or the wheel moves: let go of the brake pedal and switch off | It tells whether the car can be steered by its own parking function. **No driving until home13 is back and checked.** Owner a25bd625 |
 | B2 | **Memory test of the PC** at the next restart: Windows key, `mdsched.exe`, Enter | A damaged memory page on 2026-12-29 was never explained, no result yet. The restart also helps: 2 GB of memory were free at 00:21 ET |
-| B3 | **Turn off key expiry in Tailscale** for the 3X, the cloud server and the PC, about 2 minutes | All three end on 2027-06-22, and cloud, uploads and remote access with them |
 | B6 | **Tell anybody who borrows the car: its own emergency braking is off** | Also when they drive by hand |
 
 Only if the parking steering stays silent: photos under the dash (engine off, nothing unplugged) and a question at a dealer's parts desk. He has approved both, see TORQUE-INTERCEPTOR.md.
@@ -170,6 +170,8 @@ Only if the parking steering stays silent: photos under the dash (engine off, no
 | P1, P2, P3, P4 | Rolled signs, a crossing car, map gaps, stops past the line | **Run** again tonight, same in both. Firm can still go up to 2 m past the line with weak brakes |
 | N1, L1, L2 | Slowing for route turns, warning in tight corners, signal before a turn | Read. Not proven on a drive |
 | O1, D10, S1, S2 | Installing while driving, braking for exits, warning that emergency braking is off. The stop when nobody answers is there, but off by his choice | Read or team |
+
+**B3 (C2), Tailscale keys that ended on 2027-06-22: done.** Confirmed by Bryan 21:00 ET on 2026-12-30: key expiry is off on all machines. Checked after midnight with `tailscale status --json` on the PC: the 3X, the cloud server and the PC show no end date any more. The PC still showed 2027-06-22 on 2026-12-29.
 
 On the PC and in the cloud: A1, A2, C1, C3, C4 and C5 are done, as this morning.
 
