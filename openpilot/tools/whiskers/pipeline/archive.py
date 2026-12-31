@@ -50,7 +50,7 @@ SOON = 20.0  # hours of driving. When there is room for less and nothing will ma
 CONFIG = hosts.HOME / "archive.json"
 COPIES = tuple(f"{view}.{size}.h264" for view in ("road", "wide", "cabin") for size in ("hd", "sd"))  # WhiskersCloud's encode.py makes them
 STAGES = (("rlog.zst", "qlog.zst", "record.json", "report.json", "report.html"), ("qcamera.ts",), COPIES, ("fcamera.hevc", "ecamera.hevc", "dcamera.hevc"))
-FULL_VIDEO = STAGES[3]
+FULL_VIDEO = STAGES[3]  # in the order in which they come from the 3X
 RAN = hosts.HOME / "collected.json"  # written at the beginning of each half-hourly run
 BATCH = {"oracle": 400_000_000, "3x": 40_000_000}  # bytes: over the 3X's Wi-Fi a batch must not take hours
 SAFE = re.compile(r"[\w-]+--[\w-]+/(files/(\d+/)?[\w.]+|view/\d+/(road|wide|cabin)\.(hd|sd)\.h264)")
@@ -192,11 +192,17 @@ def cellular(host: Host) -> bool:
 
 
 def wanted(there: dict[str, tuple[int, str]], where: Path, oldest_first: bool = False) -> list[str]:
-  """What is missing here: by stage, the newest drives first in each. From the 3X the oldest: those it deletes first."""
+  """What is missing here: by stage, the newest drives first in each. From the 3X the oldest: those it deletes first. And of the full video from there the
+  road before the cabin: over the bad Wi-Fi of 2026-12-31 everything would have taken 40 hours, the road alone 12."""
+
+  def order(name: str) -> tuple:
+    parts = name.split("/")
+    return (FULL_VIDEO.index(parts[-1]) if parts[-1] in FULL_VIDEO else 0, parts[0], int(parts[2]) if len(parts) == 4 and parts[2].isdigit() else -1)
+
   out = []
   for stage in STAGES:
     names = [n for n, (size, _) in there.items() if n.rsplit("/", 1)[1] in stage and not ((where / n).is_file() and (where / n).stat().st_size == size)]
-    out += sorted(sorted(names), key=lambda n: n.split("/")[0], reverse=not oldest_first)
+    out += sorted(sorted(names), key=order) if oldest_first else sorted(sorted(names), key=lambda n: n.split("/")[0], reverse=True)
   return out
 
 

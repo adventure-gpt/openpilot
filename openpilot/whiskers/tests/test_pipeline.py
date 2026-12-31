@@ -597,6 +597,15 @@ class TestArchive(Temporary):
       with self.assertRaises(hosts.Unreachable):  # the time is over, or it is on cellular now
         go(may=False)
 
+  def test_from_the_3x_the_road_comes_before_the_cabin(self):
+    files = ("dcamera.hevc", "ecamera.hevc", "fcamera.hevc", "rlog.zst")
+    names = [f"{d}/files/{m}/{f}" for d in ("00000002--b", "00000001--a") for m in (10, 9) for f in files]
+    found = archive.wanted({n: (1, n) for n in names}, self.where, oldest_first=True)
+    self.assertEqual([n.replace("/files/", " ").replace("/", " ") for n in found[:6]],
+                     ["00000001--a 9 rlog.zst", "00000001--a 10 rlog.zst", "00000002--b 9 rlog.zst", "00000002--b 10 rlog.zst",
+                      "00000001--a 9 fcamera.hevc", "00000001--a 10 fcamera.hevc"])
+    self.assertEqual([n.rsplit("/", 1)[1][0] for n in found[4:]], list("ffffeeeedddd"))
+
   def test_what_a_broken_copy_leaves_is_said(self):
     where = self.fresh()
     device = mock.Mock(run=lambda command, timeout: "0")
