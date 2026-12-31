@@ -45,6 +45,9 @@ MAX_BLOCKED = 3                      # messages that panda refused, in one go at
 HANDS_OFF = round(1.0 / DT_CTRL)     # before it steers again
 MAX_REFUSED = 3                      # per start of the car. Torque after that
 WAIT_AFTER_REFUSED = round(5.0 / DT_CTRL)
+TRY_FASTER = round(60.0 / DT_CTRL)   # after that it may be asked at any speed again
+MAX_DROPPED = 2                      # after it has let go that often while rolling, it stays below that speed until the car is switched off
+AFTER_PAUSE = round(0.2 / DT_CTRL)
 SILENT = round(0.3 / DT_CTRL)        # without MDPS11
 HOLD_BELOW = 0.5                     # m/s. controlsd steers from 0.3 on
 NO_TORQUE = round(0.5 / DT_CTRL)     # torque asked for, and the car says it doesn't take it
@@ -90,6 +93,8 @@ class SpasSteering:
     self.refused = self.wait = 0
     self.max_speed = math.inf        # m/s, lower after the power steering said no or left by itself while rolling
     self.used = False
+    self.dropped_times = self.faster = 0
+    self.not_paused = 0
     self.no_torque = self.tell = self.warn = self.asked = 0
     self.counts = {"sent": 0, "blocked": 0, "fromOthers": 0}
     self.events: list[dict] = []
@@ -134,11 +139,11 @@ class SpasSteering:
       self.answers = AGAIN if self.stat == 7 else FAILED if self.stat in (6, 8) else FIRST
 
   def said_no(self, what: str, CS) -> None:
-    if self.state == "steer" and CS.vEgo > WARN_ABOVE:
-      self.warn = WARN
-    if CS.vEgo > 3.0:                # perhaps only at this speed: try again slower
+    if what != "pandaRefused" and CS.vEgo > 3.0:  # perhaps only at this speed: try again slower
       self.max_speed = min(self.max_speed, 0.8 * CS.vEgo)
-    else:
+      self.dropped_times += self.state == "steer"
+      self.faster = TRY_FASTER
+    elif what != "pandaRefused":
       self.refused += 1
     self.note(what, CS)
     self.wait = WAIT_AFTER_REFUSED
@@ -215,12 +220,16 @@ class SpasSteering:
     self.VM.update_params(max(vp.stiffnessFactor, 0.1), max(vp.steerRatio, 0.1))
     return math.degrees(self.VM.get_steer_from_curvature(-curvature, CS.vEgo, vp.roll)) + vp.angleOffsetDeg
 
-  def update(self, CS, CC, vp, can, torque_taken: bool) -> list[CanData]:
+  def update(self, CS, CC, vp, can, torque_taken: bool, paused: bool = False) -> list[CanData]:
     """Every 10 ms. CS: carState, CC: carControl, vp: vehicleParameters or None if it isn't valid, can: (address, data, bus) of this step,
-    torque_taken: CF_Mdps_ToiActive. Returns what to send"""
+    torque_taken: CF_Mdps_ToiActive, paused: only the steering is on, after braking. panda takes no angle then. Returns what to send"""
     self.frame += 1
     self.read(can)
     self.wait = max(0, self.wait - 1)
+    self.not_paused = 0 if paused else self.not_paused + 1
+    self.faster = max(0, self.faster - 1)
+    if not self.faster and self.dropped_times < MAX_DROPPED:
+      self.max_speed = math.inf
     self.tell = max(0, self.tell - 1)
     self.warn = max(0, self.warn - 1)
     self.no_torque = self.no_torque + 1 if self.used and CC.latActive and not self.owns and not torque_taken else 0
@@ -231,14 +240,18 @@ class SpasSteering:
     self.hands_off = 0 if CS.steeringPressed else self.hands_off + 1
     slow = self.state == "steer" and CS.vEgo < HOLD_BELOW  # it holds the wheel while the car stands, where openpilot's steering is off
     healthy = CS.canValid and vp is not None and self.silence < SILENT and not (self.lamp or CS.steerFaultTemporary or CS.steerFaultPermanent)
-    want = (CC.latActive or slow) and CC.enabled and healthy and self.hands_off >= HANDS_OFF and not CS.brakePressed and CS.vEgo < self.max_speed
+    may_steer = (CC.latActive or slow) and CC.enabled and self.not_paused >= AFTER_PAUSE
+    want = may_steer and healthy and self.hands_off >= HANDS_OFF and not CS.brakePressed and CS.vEgo < self.max_speed
     target = self.command
     if vp is not None and not slow:
       target = self.path(CS, CC.actuators.curvature, vp)
     if self.state == "off":          # nothing steers during the handshake: only where it is straight
       want = want and not slow and not self.wait and self.refused < MAX_REFUSED and abs(CS.steeringAngleDeg - target) < 5.0 and \
              abs(CC.actuators.curvature) * CS.vEgo ** 2 < 0.5
+    steered = self.state == "steer"
     sends = self.machine(want, target, CS)
+    if steered and self.state != "steer" and may_steer and not CS.steeringPressed and not CS.brakePressed and CS.vEgo > WARN_ABOVE:
+      self.warn = WARN               # any end but the driver's
     if self.state == "steer":
       self.by_speed(CS)
       if self.frame % round(10 / DT_CTRL) == 0:

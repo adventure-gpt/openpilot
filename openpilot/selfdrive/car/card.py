@@ -287,7 +287,8 @@ class Car:
       spas_sends = []
       if self.spas is not None:  # WhiskersPilot: by angle where the power steering takes it, by torque otherwise
         known = self.sm.all_alive(['vehicleParameters']) and self.sm.all_valid(['vehicleParameters'])
-        spas_sends = self.spas.update(CS, CC, self.sm['vehicleParameters'] if known else None, self.can_now, bool(self.CI.CS.steer_state))
+        spas_sends = self.spas.update(CS, CC, self.sm['vehicleParameters'] if known else None, self.can_now, bool(self.CI.CS.steer_state),
+                                      self.v_cruise_helper.brake_pause.paused)
         if self.spas.owns:
           CC = CC.as_builder()
           CC.latActive, CC.actuators.torque = False, 0.0

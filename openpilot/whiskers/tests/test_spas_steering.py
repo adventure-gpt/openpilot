@@ -42,6 +42,7 @@ class Car:
   def __init__(self, eps=None, v=0.0):
     self.eps, self.saved, self.sent, self.refused = eps or Eps(), None, [], []
     self.angle, self.t, self.echo, self.hand, self.torque = 0.0, 0, [], 0.0, 0
+    self.paused = False
     self.cs = SimpleNamespace(standstill=v == 0, vEgo=v, vEgoRaw=v, brakePressed=False, steeringPressed=False, canValid=True, steerFaultTemporary=False,
                               steerFaultPermanent=False, steeringTorque=0.0, steeringAngleDeg=0.0)
     self.cc = SimpleNamespace(enabled=False, latActive=False, actuators=SimpleNamespace(curvature=0.0))
@@ -75,10 +76,10 @@ class Car:
       side.brake_pressed = self.cs.brakePressed
       side.vehicle_moving = not self.cs.standstill
       side.vehicle_speed.min = side.vehicle_speed.max = round(self.cs.vEgo * 1000)
-    self.panda.set_controls_allowed(self.cc.enabled)
+    self.panda.set_controls_allowed(self.cc.enabled and not self.paused)
     taken = self.torque > 2 and (self.eps.stat == 1 or self.eps.torque)
     steers = False
-    for m in self.spas.update(self.cs, self.cc, self.vp, can, taken):
+    for m in self.spas.update(self.cs, self.cc, self.vp, can, taken, self.paused):
       passed = self.panda.safety_tx_hook(libsafety_py.make_CANPacket(m.address, m.src, m.dat))
       self.echo.append((m.address, m.dat, 128 if passed else 192))
       state = m.dat[0] & 0xF
@@ -170,6 +171,36 @@ class TestSpasSteering(OpenpilotTestCase):
       car.engage().run(1.5)
       assert car.spas.state == "steer" and not car.refused
 
+  def test_only_steering_after_braking_is_by_torque(self):
+    # Keep Steering After Braking: enabled and latActive are back when the brake is let go, panda takes angles only after Set
+    car = Car(v=20.0).engage().run(1.5)
+    for v in (15.0, 12.0, 10.0):
+      car.cs.brakePressed, car.paused, car.cc.latActive = True, True, False
+      car.run(1)
+      car.cs.vEgo, car.cs.brakePressed, car.cc.latActive = v, False, True
+      car.run(6)
+      assert car.spas.state == "off" and car.torque > 500 and not car.refused
+      car.paused = False
+      car.run(1)
+      car.cs.vEgo = 20.0
+      car.run(1)
+      assert car.spas.state == "steer" and car.spas.max_speed == math.inf
+
+  def test_dropping_out_at_speed(self):
+    # once can be a bump: any speed again after a minute. The second time it stays slower
+    car = Car(v=20.0).engage().run(1.5)
+    for n in (1, 2):
+      car.eps.stat = 1
+      car.run(0.2)
+      assert car.spas.dropped and car.happened().count("epsLeft") == n
+      car.run(50)
+      assert car.spas.state == "off"
+      car.run(20)
+      assert (car.spas.state == "steer") == (n == 1)
+    car.cs.vEgo = 10.0
+    car.run(1)
+    assert car.spas.state == "steer"
+
   def test_never_again_after_a_cancel(self):
     # the power steering doesn't take 3 at Stat 7: torque for the rest of the drive, and only a few tries
     for v in (2.0, 12.0):
@@ -224,6 +255,24 @@ class TestSpasSteering(OpenpilotTestCase):
       if car.spas.dropped:
         break
     assert car.spas.dropped and "notFollowing" in car.happened()
+
+  def test_told_of_every_end_but_the_drivers(self):
+    for change in ("hand", "brake", "off", "path", "speed", "invalid"):
+      car = Car(v=12.0).engage().run(1.5)
+      if change == "hand":
+        car.hand = 200.0
+      elif change == "brake":
+        car.cs.brakePressed, car.paused, car.cc.latActive = True, True, False
+      elif change == "off":
+        car.engage(False)
+      elif change == "path":
+        car.vp = None
+      elif change == "speed":
+        car.spas.max_speed, car.spas.faster = 11.0, 1000
+      else:
+        car.cs.canValid = False
+      car.run(0.1)
+      assert car.spas.state == "cancel" and car.spas.dropped == (change in ("path", "speed", "invalid")), change
 
   def test_starts_only_where_it_is_straight(self):
     car = Car(v=9.0)
