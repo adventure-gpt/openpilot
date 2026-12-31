@@ -490,7 +490,9 @@ def run(
     "settings": results[pairs[0][1]["key"]]["about"]["settings"],
     "on": place.name,
     "newest": db.execute("select max(drive) from drives where engaged_km > 0.5").fetchone()[0],
-    "map": [all(bool(results[pair[k]["key"]]["about"].get("map")) for pair in pairs) for k in (0, 1)],
+    # a stretch where the recording has no GPS says nothing about the map, and must not make every night try the same again
+    "map": [any(bool(results[pair[k]["key"]]["about"].get("map")) for pair in pairs) for k in (0, 1)],
+    "without_map": sorted({b["drive"][:8] for b, a in pairs if a.get("map") and not results[a["key"]]["about"].get("map")}),
     "provider": results[pairs[0][1]["key"]]["about"]["provider"],
     "signs": [all(bool(results[pair[k]["key"]]["about"].get("sign_camera")) for pair in pairs) for k in (0, 1)],
     "car_settings": all(bool(results[j["key"]]["about"].get("car")) for pair in pairs for j in pair),
@@ -543,6 +545,8 @@ def report(db: sqlite3.Connection, trial: int) -> list[str]:
   if "map" in r:
     says = ("what the car's map said on that day, if anything", "the map file that the car has now")
     out.append(f"- the road's map: before {says[r['map'][0]]}, after {says[r['map'][1]]}")
+    if r.get("without_map"):
+      out.append(f"- no map in stretches of {', '.join(r['without_map'])}: the recording doesn't say where the car was")
   if "signs" in r:
     out.append(f"- the sign camera's network: before {('not there or off', 'looked')[r['signs'][0]]}, after {('not there or off', 'looked')[r['signs'][1]]}")
     out.append(f"- both with {'the settings that are on in the car now' if r['car_settings'] else 'the settings of each drive'}")
