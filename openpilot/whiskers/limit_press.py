@@ -209,7 +209,7 @@ class LimitPress:
     self.on_for = self.pressed = math.inf
     # only what they set themselves: a set speed that is still there because a much lower limit was only offered is none of their choice
     self.kept = self.auto and self.own is not None and self.own[1] == set_speed and (
-      self.own[0] < limit and wanted < round(set_speed / unit) or self.own[0] > limit and wanted > round(set_speed / unit))
+      (self.own[0] < limit and wanted < round(set_speed / unit)) or (self.own[0] > limit and wanted > round(set_speed / unit)))
     if self.kept:
       wanted = round(set_speed / unit)
     away = wanted - round(set_speed / unit)
