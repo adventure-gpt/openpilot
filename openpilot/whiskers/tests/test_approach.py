@@ -1268,6 +1268,7 @@ class TestFixedPlace(unittest.TestCase):
     car = self.drive(tap=(4.0, 0.4))
     assert car.rule.hold and car.x < 121.0, car.x
     assert not self.drive(tap=(12.0, 1.3)).rule.hold, "a real press is the driver's word"
+    assert not self.drive(tap=(4.0, 1.6)).rule.hold, "slow and near as well"
 
   def tapped(self, v: float, at: float, seconds: float, lines: tuple = (), by_sign: bool = False) -> Approach:
     rule = Approach(ONLY["stop"], DT_MDL)
@@ -1280,13 +1281,25 @@ class TestFixedPlace(unittest.TestCase):
     for v, at in ((17.9, 60.0), (8.0, 20.0), (3.5, 5.0), (2.5, 12.0)):
       assert self.tapped(v, at, 0.1).stop_at is None, (v, at)
     assert self.tapped(2.0, 5.0, 0.4).stop_at is not None
+    # 0000003a, 2:58: 1.2 s of gas from 5 mph to creep, 8 m before the place where he stood then
+    assert self.tapped(2.3, 9.0, 1.2).stop_at is not None
+    assert self.tapped(2.3, 9.0, 1.6).stop_at is None, "he drives on"
+    assert self.tapped(4.2, 9.0, 1.2, (Line(9.0),), by_sign=True).stop_at is None, "faster, a second is a real press"
+
+  def test_no_gas_toward_the_stop_after_a_tap(self):
+    """0000003a, 2:59: the model wanted 0.5 m/s^2 at 5 mph with 7 m left"""
+    rule = self.tapped(2.2, 8.0, 1.2)
+    assert rule.cap(known(2.2), 0.5) <= 0.0 and rule.stop_at is not None
+    assert self.tapped(0.8, 8.0, 1.2).cap(known(0.8), 0.5) == 0.5, "slow and far from it, it may roll up"
+    rule = self.tapped(2.2, 8.0, 1.6)
+    assert rule.cap(known(2.2), 0.5) == 0.5, "he drives on"
 
   def test_a_sign_on_the_map_stays_after_a_tap(self):
     for v, at in ((15.0, 60.0), (8.0, 20.0), (2.0, 5.0)):
       sign = (Line(at + 2.0),)
       rule = self.tapped(v, at, 0.4, sign, by_sign=True)
       assert rule.stop_at is not None and rule.dismissed <= 0.0, (v, at)
-      assert self.tapped(v, at, 1.2, sign, by_sign=True).stop_at is None, "a real press"
+      assert self.tapped(v, at, 1.6 if v < approach.TAP_SPEED else 1.2, sign, by_sign=True).stop_at is None, "a real press"
     learned = (replace(Line(22.0), learned=True),)
     assert self.tapped(8.0, 20.0, 0.1, learned, by_sign=True).stop_at is None
 

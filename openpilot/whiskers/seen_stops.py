@@ -29,7 +29,7 @@ import numpy as np
 
 from openpilot.common.params import Params
 from openpilot.whiskers import features
-from openpilot.whiskers.approach import TAP, TAP_NEAR, TAP_SPEED
+from openpilot.whiskers.approach import TAP_NEAR, TAP_SPEED, tap_time
 
 START = 0.9          # m/s^2, begin when stopping in time takes this much...
 START_ALONE = 0.8    # ...a little earlier when only one of the two says so, because it may ask for less
@@ -136,9 +136,10 @@ class SeenStops:
       self.leaves = None
     elif self.gas_for <= self.dt:
       self.leaves, self.from_standing = self._made_by_approach(v), v < STANDING
-    if self.leaves is not None and (self.from_standing or self.gas_for >= TAP):
+    if self.leaves is not None and (self.from_standing or self.gas_for >= tap_time(v, self.leaves - self.odometer)):
       self.waved, self.leaves = self.leaves + SAME_PLACE[0], None
-    self.tap = (self.gas_for < TAP if gas else self.tap and self.after_tap < AFTER_TAP) and self._only_a_tap(v)
+    limit = tap_time(v, self.active.place - self.odometer) if self.active is not None else 0.0
+    self.tap = (self.gas_for < limit if gas else self.tap and self.after_tap < AFTER_TAP) and self._only_a_tap(v)
 
   def _made_by_approach(self, v: float) -> float | None:
     """The place, on the odometer, of a stop that is told here and that approach.py makes, or None"""
