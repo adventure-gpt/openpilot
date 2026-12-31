@@ -193,7 +193,7 @@ function project(p, words, most) {
 
 // *** what could be bought: every computer and every sensor that was looked at, with the same list for both ***
 
-const VIEWS = {"": "Projects", computers: "Computers", sensors: "Sensors", weather: "Weather", review: "Review"};
+const GEAR_VIEWS = {"": "Projects", computers: "Computers", sensors: "Sensors", weather: "Weather", review: "Review"};
 const VERDICT = {"first pick": "First pick", good: "Good", possible: "Possible", "only with others": "Only with others", no: "No"};
 const DEADLINE = 46;  // milliseconds. After that the 3X no longer uses the answer
 const picks = {computers: {group: "", wants: new Set(), sort: ""}, sensors: {group: "", wants: new Set(), sort: ""}};
@@ -337,7 +337,7 @@ function reviewView(words) {
 const ready = (view) => !view || Boolean(view === "computers" ? gear.computers?.options : gear.sensors?.sensors);
 const strip = () => {
   const n = {computers: gear.computers?.options?.length, sensors: gear.sensors?.sensors?.length, "": gear.projects.length};
-  return el("div", {className: "views", role: "navigation", "aria-label": "Parts of this page"}, ...Object.entries(VIEWS).filter(([id]) => ready(id)).map(([id, t]) => { const a = viewLink(id, t, n[id] ? el("span", {className: "meta"}, String(n[id])) : ""); if ((at.kind || "") === id) a.setAttribute("aria-current", "true"); return a; }));
+  return el("div", {className: "views", role: "navigation", "aria-label": "Parts of this page"}, ...Object.entries(GEAR_VIEWS).filter(([id]) => ready(id)).map(([id, t]) => { const a = viewLink(id, t, n[id] ? el("span", {className: "meta"}, String(n[id])) : ""); if ((at.kind || "") === id) a.setAttribute("aria-current", "true"); return a; }));
 };
 function computersView(words) {
   const c = gear.computers;

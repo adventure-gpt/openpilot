@@ -94,6 +94,12 @@ class TestHardware(unittest.TestCase):
       if p["id"] != "weather-cameras":
         self.assertEqual([total(*projects[p["id"]]["parts"], of=k) for k in ("low", "expected", "high")], p["total"], p["id"])
 
+  def test_the_two_scripts_share_no_name(self):  # the second one would not run at all, and the whole page stay empty
+    top = re.compile(r"^(?:async )?(?:const|let|function|class) (\w+)", re.M)
+    names = [set(top.findall(hardware.FILE.with_name(f).read_text(encoding="utf-8"))) for f in ("hardware.js", "ops.js")]
+    self.assertTrue(names[0] and names[1])
+    self.assertEqual(names[0] & names[1], set())
+
   def test_a_changed_document_is_noticed(self):
     blobs = {f"refs/remotes/origin/{s['branch']}:{s['path']}": s["blob"] for s in DATA["sources"].values()}
     same = lambda *words: blobs[words[-1]] + "\n"  # noqa: E731
