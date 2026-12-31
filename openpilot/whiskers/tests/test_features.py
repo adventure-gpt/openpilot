@@ -20,7 +20,7 @@ from openpilot.whiskers.features import FEATURES, Place
 from openpilot.whiskers.tests.test_dm_off import sonata_cp
 
 # decided with the operator, or because nobody has tried it in the car: a change here is a decision, not a cleanup
-OFF = {"WhiskersFactoryCameraLead", "WhiskersIgnoreRadarPoints", "WhiskersSetSpeedButtons", "WhiskersSteerWhileBraking", "WhiskersLowSpeedTorque",
+OFF = {"WhiskersFactoryCameraLead", "WhiskersIgnoreRadarPoints", "WhiskersSetSpeedButtons", "WhiskersLowSpeedTorque",
        "WhiskersTryTurns", "WhiskersLowSpeedTorqueRate", "WhiskersTailnetPage", "WhiskersRoadConditions", "WhiskersFastGps",
        "WhiskersVoiceCommands", "WhiskersBookmarkNotes", "WhiskersLearnedStops",
        "WhiskersUnansweredStop"}  # the last: the operator doesn't want it, 2026-12-30

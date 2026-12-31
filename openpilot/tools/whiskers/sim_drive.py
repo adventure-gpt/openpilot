@@ -209,8 +209,7 @@ def drive(name: str, startup: float, log: Path, honda: bool = False, strong_brak
   for param in LANE_CHANGE_PARAMS.get(name, []):
     params.put_bool(param, True, block=True)
   params.put_bool("WhiskersStrongBraking", strong_braking, block=True)
-  if name in ("brake", "new_route", "brake_stop"):
-    params.put_bool("WhiskersSteerWhileBraking", True, block=True)
+  os.environ["WHISKERS_SIM_STEER_AFTER_BRAKING"] = "1" if name in ("brake", "new_route", "brake_stop") else "0"
   if name == "nobody":
     params.put("WhiskersAttentionCheck", 30, block=True)
     params.put_bool("WhiskersUnansweredStop", True, block=True)

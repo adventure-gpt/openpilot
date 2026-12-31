@@ -132,7 +132,7 @@ class Car:
       allow_hard_braking(self.CP)
     allow_set_speed_buttons(self.CP, self.params)  # WhiskersPilot
     steering_torque.allow(self.CP, self.params)  # WhiskersPilot
-    brake_pause.allow(self.CP, self.params)  # WhiskersPilot
+    brake_pause.allow(self.CP)  # WhiskersPilot: only in the simulator
     self.can_now: list = []
     self.spas = spas_steering.create(self.CP, self.params)  # WhiskersPilot
 
