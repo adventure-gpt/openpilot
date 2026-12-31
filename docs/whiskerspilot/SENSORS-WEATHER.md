@@ -254,7 +254,7 @@ A stop from 45 mph takes 54 m. The small one covers about 25 mph, the big one th
 | | Plugs into | Data | Power | Computing |
 |---|---|---|---|---|
 | Webcams, up to five | USB 2, shared by four sockets, and the USB-C one | 16 to 100 Mbit/s each, to be measured | 1.5 W each | One small detector for all |
-| Heat camera | USB 2, one socket kept free | About 20 to 130 Mbit/s raw, by size and pictures a second | A few watts | Shares that detector, trained on heat pictures |
+| Heat camera | USB 2, on the other link than the webcams | About 20 to 130 Mbit/s raw, by size and pictures a second | A few watts | Shares that detector, trained on heat pictures |
 | Two corner radars | One USB socket, own CAN adapter | Under 1 Mbit/s | 7 W each | Next to nothing |
 | LiDAR HAP | The free network socket | About 50 Mbit/s | 12 W, 26 W at start | See below |
 | Exact GPS | USB | Tiny | About 1 W | Nothing |
@@ -262,7 +262,8 @@ A stop from 45 mph takes 54 m. The small one covers about 25 mph, the big one th
 
 - **A LiDAR network doesn't fit beside the big driving model** on the Orin Nano. That model takes about 25 of every 50 ms, and a small LiDAR network [39 ms](https://github.com/hova88/PillarJet). Simple geometry (ground, height, clusters) runs on the processor and is enough for "something stands
   there". Otherwise it takes an Orin NX or leaving the big model out.
-- **Sockets run out in the full set:** cable to the 3X, webcams, heat camera and radar adapter already fill the four USB-A ones. More than one webcam then goes on a powered hub at the USB-C socket.
+- **Two USB links, not five sockets.** The kit's four USB-A sockets share one USB 2 link, about 280 Mbit/s of real use. A raw 640 x 512 heat picture takes up to 130 of that and three webcams 50 to 300, so another USB-A
+  socket doesn't help. The webcams go on a powered hub at the USB-C socket, which has its own link; the heat camera and the radar adapter stay on USB-A. By design, not tested.
 - **Power:** LiDAR, heat camera and radars take about 30 W together, up to 45 W at the start. They get their own fuse on the 12 V feed, not the Jetson's supply, and are switched off when the car is off. A LiDAR left on would take
   about 290 Wh a day of roughly 700 in the battery.
 - **Cold:** the sensors chosen here take -40 °C or are parts for cars. The Jetson kit takes 0 °C. It is the weakest link in winter, see [COMPUTE-OPTIONS.md](COMPUTE-OPTIONS.md#weather).

@@ -1707,7 +1707,7 @@
    },
    "power": {
     "grade": "good",
-    "text": "One network socket and one USB 2 socket stay free for sensors"
+    "text": "One network socket stays free for a LiDAR. Heat camera and webcams go on separate USB links: USB-A and USB-C"
    },
    "space": {
     "grade": "good",
