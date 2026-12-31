@@ -16,7 +16,8 @@
 SETTINGS.json is {name: value} as in the car. Take them from a record's initData, without tokens and keys: this file only wants the switches.
 A drive has 80 minutes in about 6 on one core. "run" needs Linux and a built tree of that version on PYTHONPATH, the others only numpy.
 What it can't show: the pictures are those of the drive as it went. A virtual car that is much slower or faster than the recorded one sees a road that is
-too far on: trust its first 10 to 15 seconds. Steering is as recorded.
+too far on: trust its first 10 to 15 seconds. Steering is as recorded. Where the model slowed down stays at its place on the road (since 2026-12-31, before
+that the virtual car stopped short of it or rolled through); a car that gets there at another speed would still have seen something else.
 A plan that hardly differs in 80 minutes is no proof that nothing changed: look at the places where something had to change."""
 
 import argparse
@@ -36,6 +37,9 @@ NOT_FED = {"can", "sendcan", "radarState", "initData", "carParams", "narrowRoadE
 MOVED = {"carState", "modelV2", "radarTracks", "selfdriveState", "controlsState", "carControl", "whiskersMapInfo"}
 ASKED = {"gpsLocation", "gpsLocationExternal", "navRoute", "whiskersRoadMemory"}  # what the map service listens to
 ANSWERS = .4  # s until the car does what is asked, as measured on the Sonata
+PASSED = 3.  # m beyond the place where the recorded car slowed down: nothing is known any more of what the model would say there
+HARDEST = -3.5  # m/s2, the most that the model asks for
+STEP = .25  # m/s2 from one picture to the next, the most that its request changes: in the last meters the place jumps to and fro
 
 
 class Otherwise(dict):
@@ -114,6 +118,7 @@ class Virtual:
   def __init__(self, now, cs, set_speed):
     self.t, self.v, self.a, self.recorded, self.goal, self.set = now, cs.vEgo, cs.aEgo, cs.vEgo, cs.aEgo, set_speed
     self.ahead = 0.  # m before the recorded car
+    self.asked = None  # what its model asked for in the picture before
 
   def moved(self, kind, message, now):
     m = message.as_builder()
@@ -147,10 +152,41 @@ class Virtual:
       for q in x.leadsV3:
         if len(q.x):
           q.x = [d - self.ahead for d in q.x]
-      more = self.v - self.recorded
-      x.velocity.x = [max(v + more, 0.) for v in x.velocity.x]
-      x.position.x = [d + more * t for d, t in zip(x.position.x, x.position.t, strict=True)]
+      placed = self.same_place(x)
+      self.asked = x.action.desiredAcceleration
+      if not placed:
+        more = self.v - self.recorded
+        x.velocity.x = [max(v + more, 0.) for v in x.velocity.x]
+        x.position.x = [d + more * t for d, t in zip(x.position.x, x.position.t, strict=True)]
     return m, x.as_reader()
+
+  def same_place(self, x):
+    """Where the driving model slows down, for a light, a bend or cars, is a place on the road, not a number of seconds from the car. Its plan is stretched to it,
+    and what it asks for becomes what that takes from here (after longfix's tm_fix.py). False if it doesn't slow down, or if this car has passed the place."""
+    v, d, t = np.maximum(x.velocity.x, 0.), np.maximum.accumulate(x.position.x), np.array(x.position.t)
+    i, his, asked = int(v.argmin()), max(self.recorded, .05), float(x.action.desiredAcceleration)
+    slow, at = float(v[i]), max(float(d[i]), .1)
+    waits = his < 1.5 and slow < 1. and asked < .3  # the recorded car stands or is about to: its plan no longer tells how it got there
+    if not waits and not (i > 0 and slow < his - 1. and asked < .1) or at - self.ahead < -PASSED:
+      return False
+    left = max(at - self.ahead, .1)
+    needs, needed = max(self.v ** 2 - slow ** 2, 0.) / (2 * left), max(his ** 2 - slow ** 2, 0.) / (2 * at)
+    share = 1. if waits or needed < .1 else min(max(-asked, 0.) / needed, 1.4)  # the model asks for less while there is time, and so it stays
+    if self.v > slow:
+      ask = float(max(-share * needs, HARDEST))
+      x.action.desiredAcceleration = ask if self.asked is None else min(max(ask, self.asked - STEP), self.asked + STEP)
+    if waits:
+      speeds = np.maximum(self.v - needs * t, 0.)
+      places = np.where(speeds > 0, np.minimum(self.v * t - needs * t ** 2 / 2, left), left)
+    else:
+      drop = np.clip((v - slow) / (his - slow), 0., 1.2)
+      along = slow + drop * (self.v - slow) if self.v > slow else np.minimum(v, self.v)
+      road = d * left / at
+      when = np.concatenate(([0.], np.cumsum(np.diff(road) / np.maximum((along[1:] + along[:-1]) / 2, .2))))
+      speeds, places = np.interp(t, when, along), np.interp(t, when, road)
+    x.velocity.x, x.position.x = speeds.tolist(), np.maximum.accumulate(places).tolist()
+    x.action.shouldStop = bool(slow < .5 and self.v < .5 and left < 3.)
+    return True
 
 
 def put_settings(params, settings):

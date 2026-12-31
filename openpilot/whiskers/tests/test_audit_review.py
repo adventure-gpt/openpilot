@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
@@ -433,6 +434,58 @@ class TestReview(unittest.TestCase):
     self.assertAlmostEqual(float(d.r1_d[30]), 33.0, places=3)
     self.assertAlmostEqual(float(d.m_a[30]), -0.5, places=3)
     self.assertEqual((d.brake[10], d.brake[30]), (0, 1))
+
+
+class TestVirtualCarAtAStop(unittest.TestCase):
+  """A stop that only the driving model saw: the recorded car slows evenly from 10 m/s and stands after 40 m. Ours is elsewhere on the road when that begins."""
+  T = np.array([10. * (i / 32) ** 2 for i in range(33)])
+
+  def recorded(self, now):
+    """The recorded car and what its model said, at `now` seconds: speed, m driven, message"""
+    v, d = max(10. - 1.25 * now, 0.), 40. - max(10. - 1.25 * now, 0.) ** 2 / 2.5
+    speeds = np.maximum(v - 1.25 * self.T, 0.)
+    plan = SimpleNamespace(velocity=SimpleNamespace(x=speeds.tolist()), position=SimpleNamespace(x=((v ** 2 - speeds ** 2) / 2.5).tolist(), t=self.T.tolist()),
+                           action=SimpleNamespace(desiredAcceleration=-1.25 if v > 0 else 0., shouldStop=v <= 0))
+    return v, d, plan
+
+  def car(self, v, ahead):
+    car = tomorrow.Virtual(0., SimpleNamespace(vEgo=v, aEgo=0.), 50.)
+    car.ahead = ahead
+    return car
+
+  def test_what_it_takes_from_here(self):
+    for v, ahead, asks in ((10., 0., -1.25), (10., 15., -2.), (10., -15., -.909), (12., 0., -1.8), (5., 0., -.3125)):
+      with self.subTest(v=v, ahead=ahead):
+        car, (car.recorded, _, plan) = self.car(v, ahead), self.recorded(0.)
+        self.assertTrue(car.same_place(plan))
+        self.assertAlmostEqual(plan.action.desiredAcceleration, asks, 2)
+        self.assertAlmostEqual(plan.position.x[0], 0., 3)
+        self.assertAlmostEqual(plan.velocity.x[0], v, 3)
+        self.assertLess(plan.position.x[-1], 40. - ahead + .5)
+        self.assertTrue(all(np.diff(plan.position.x) >= 0))
+
+  def test_only_a_slowdown_that_lies_ahead(self):
+    car, (car.recorded, _, plan) = self.car(10., 44.), self.recorded(0.)
+    self.assertFalse(car.same_place(plan), "it is past the place")
+    going = SimpleNamespace(velocity=SimpleNamespace(x=[10.] * 33), position=SimpleNamespace(x=(10. * self.T).tolist(), t=self.T.tolist()),
+                            action=SimpleNamespace(desiredAcceleration=0., shouldStop=False))
+    self.assertFalse(self.car(10., -15.).same_place(going))
+
+  def test_it_stands_where_the_recorded_car_stood(self):
+    for v, ahead in ((10., 0.), (10., 12.), (10., -20.), (12., 0.), (8., -5.)):
+      with self.subTest(v=v, ahead=ahead):
+        car, at = self.car(v, ahead), ahead
+        for i in range(600):
+          car.recorded, d, plan = self.recorded(i * .05)
+          car.ahead = at - d
+          if not car.same_place(plan):
+            break
+          car.v = max(car.v + plan.action.desiredAcceleration * .05, 0.)
+          at += car.v * .05
+          if car.v < .05:
+            break
+        self.assertLess(car.v, .05)
+        self.assertAlmostEqual(at, 40., delta=1.)
 
 
 if __name__ == "__main__":
