@@ -303,13 +303,24 @@ def model(stop=True, far=2., lead_prob=0.):
   return m
 
 
+def signs(*lights):
+  """What the sign camera tells: (id, lamp, m to the line), or with the action as the fourth"""
+  msg = messaging.new_message('whiskersRoadSigns')
+  stops = msg.whiskersRoadSigns.init('stops', len(lights))
+  for stop, (number, lamp, distance, *action) in zip(stops, lights, strict=True):
+    stop.id, stop.kind, stop.lamp, stop.distance, stop.camera = number, "signal", lamp, distance, True
+    stop.action = action[0] if action else "stop" if lamp == "red" else "nothing"
+  return msg.whiskersRoadSigns
+
+
 class Standing:
   def __init__(self, source):
     self.source, self.sm, self.said = source, SM(), []
 
-  def step(self, seconds, lead=None, mdl=None, stale=False, invalid=False, v=0., **cs):
+  def step(self, seconds, lead=None, mdl=None, stale=False, invalid=False, v=0., seen=(), blind=False, **cs):
     self.sm.put('radarState', lead if lead is not None else radar(False), alive=not stale, valid=not invalid)
     self.sm.put('modelV2', mdl if mdl is not None else model(), alive=not stale, valid=not invalid)
+    self.sm.put('whiskersRoadSigns', signs(*seen), alive=not blind, valid=not blind)
     CS = car_state(v=v, **cs)
     heard = 0
     for _ in range(round(seconds / DT_CTRL)):
@@ -386,6 +397,33 @@ class TestGreenLight(OpenpilotTestCase):
     at = Standing(GreenLight())
     at.step(6., lead=radar(d=6.))
     assert at.step(4., mdl=model(**GO)) == 0, "the lead chime covers this one"
+
+  RED, GREEN = {"seen": ((7, "red", 8.),)}, {"seen": ((7, "green", 6.),)}
+
+  def test_the_sign_camera_sees_it(self):
+    """0x3e 3:14: the driving model says "stop" until the driver presses the gas"""
+    at = Standing(GreenLight())
+    assert at.step(6., **self.RED) == 0
+    assert at.step(0.2, **self.GREEN) == 0, "one look can be wrong"
+    assert at.step(0.3, **self.GREEN) > 0 and at.said[0].alert_text_1 == "Light May Be Green"
+    at.step(5., **self.GREEN)
+    assert at.step(2., **self.RED) == 0 and at.step(3., **self.GREEN) == 0, "once per stop"
+
+  def test_the_sign_camera_sees_no_green_for_us(self):
+    for name, before, after in (
+      ("never red while we stood", self.GREEN, self.GREEN),
+      ("the light of another lane was red", {"seen": ((7, "red", 8., "nothing"),)}, self.GREEN),
+      ("another light is green", self.RED, {"seen": ((8, "green", 8.),)}),
+      ("one is still red for us", self.RED, {"seen": ((7, "green", 6.), (8, "red", 8.))}),
+      ("the next junction's", {"seen": ((7, "red", 60.),)}, {"seen": ((7, "green", 60.),)}),
+      ("its color can't be told", self.RED, {"seen": ((7, "other", 8.),)}),
+      ("the camera doesn't look", self.RED, {**self.GREEN, "blind": True}),
+      ("behind a car", {**self.RED, "lead": radar(d=6.)}, {**self.GREEN, "lead": radar(d=6.)}),
+      ("the driver is on the way", self.RED, {**self.GREEN, "gasPressed": True}),
+    ):
+      at = Standing(GreenLight())
+      at.step(6., **before)
+      assert at.step(3., **after) == 0, name
 
 
 class TestNotices(OpenpilotTestCase):
