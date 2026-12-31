@@ -49,6 +49,7 @@ PIXEL_ERROR = (1.5, 0.05)        # of a box's height: pixels, and a share of it
 
 GONE = 1.2                       # s without being seen where it should be, after which a track ends
 CONFIRMED, STRONG = 4.0, 7.5     # evidence, see Track.look
+STRONG_MAP = 5.0                 # the same as STRONG for a light that the map has as well: a far one scores 0.5, and took 4 s to get there
 LOOKS_CONFIRMED, LOOKS_STRONG = 3, 5
 HIT_MOST, MISS = 2.2, 0.9
 EVIDENCE_MOST = 12.0
@@ -77,6 +78,7 @@ SIGN_UP = (0.8, 5.0)             # m of its middle above the road, and
 UP_GRADE = 0.04                  # this much more either way for each meter ahead, for hills
 LIGHT_UP = 2.2                   # m: brake lights are lower
 LIGHT_SHAPE = (0.2, 0.62)        # width to height: a light is a tall box
+LIGHT_BLUR = 2.0                 # pixels that a light on the map may be wider than that: from 200 m away it is 18 pixels high, and its box 0.63 to 0.75
 LIGHT_FACES_US = 0.33            # and one turned to another road looks narrower
 GREEN_SURE = 0.9                 # how sure the network is of a green lamp that overrules a red one
 LIGHT_SCORE, LIGHT_SCORE_MAP = 0.55, 0.45  # of the network, usually, before a red one counts
@@ -94,6 +96,7 @@ ROW_SIZE, ROW_UP = 1.4, 1.2      # lit lamps in one picture hang on one arm if o
 
 MATCH = 16.0                     # m between the map's place and the camera's, and
 MATCH_SHARE = 0.25               # this much more for each meter ahead
+MATCH_FAR = 0.25                 # this much for each meter beyond 60, for a light that seems nearer than the map's
 ONE_SIGN = 40.0                  # m behind a sign that the car has passed, the map's point is still that sign's
 SIGN_TO_LINE = 2.0               # m that the stop line lies before the sign, without better knowledge
 LIGHT_TO_LINE = 20.0             # m before the light's lamps. At nine lights they seemed 3 m behind the line from afar and 14 m from near, give or
@@ -736,7 +739,9 @@ class Stops:
     for group in sorted(groups, key=lambda g: all(t.lamp == "other" for t in g)):  # lit ones choose first: the unlit are often another road's
       lit = [t for t in group if t.lamp != "other"] or group  # the backs of the other direction's lights hang nearer
       place = self._before(lit)
-      line = min((n for n in lines if -20.0 < place + LIGHT_TO_LINE - n.place < 45.0 + MATCH_SHARE * max(place - at, 0.0)),
+      # from afar its boxes are too high, and it seems to be nearer than it is: up to 75 m at 240 m
+      line = min((n for n in lines if -20.0 - MATCH_FAR * max(n.place - at - 60.0, 0.0) < place + LIGHT_TO_LINE - n.place
+                  < 45.0 + MATCH_SHARE * max(place - at, 0.0)),
                  key=lambda n: abs(n.place - place), default=None)
       if line is not None:
         lines.remove(line)
@@ -812,8 +817,11 @@ class Stops:
     """Those that certainly are traffic lights"""
     # a crossing's red hand can have been believed beside our own red light, which has turned green since: so that alone doesn't help it
     ours = [t for t in lit if stop.on_map or abs(t.beside) < LIGHT_SIDE_ALONE + ALONE_ERROR * max(t.place - t.last.at, 0.0) + BELIEVED_SIDE * t.believed]
-    return [t for t in ours if t.strong and t.proven >= (PROVEN_MAP if stop.on_map or t.believed else PROVEN_LIGHT) and
-            t.score >= (LIGHT_SCORE_MAP if stop.on_map or t.believed else LIGHT_SCORE) and LIGHT_SHAPE[0] <= t.faces <= LIGHT_SHAPE[1]]
+    blur = LIGHT_BLUR if stop.on_map else 0.0
+    return [t for t in ours if (t.strong or (stop.on_map and t.evidence >= STRONG_MAP and len(t.looks) >= LOOKS_STRONG)) and
+            t.proven >= (PROVEN_MAP if stop.on_map or t.believed else PROVEN_LIGHT) and
+            t.score >= (LIGHT_SCORE_MAP if stop.on_map or t.believed else LIGHT_SCORE) and
+            LIGHT_SHAPE[0] <= t.faces <= LIGHT_SHAPE[1] + blur / t.last.seen.height]
 
   @staticmethod
   def _before(lights: list[Track]) -> float:
