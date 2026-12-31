@@ -454,6 +454,13 @@ class TestSeenStops(OpenpilotTestCase):
       self.assertLess(told.v, over, kind)
       self.assertLess(max(told.asked), hardest + 0.01)
 
+  def test_too_late_for_yellow_stays_too_late(self):
+    """Yellow 74 or 90 m ahead at 45 mph: it drives on, also when the light turns red on the way, and when the camera lost it for a moment"""
+    for place, lost in ((74.0, 0.0), (90.0, 0.6)):
+      told = Told(20.0).run(0.6, (place, {"kind": "signal", "lamp": "yellow"})).run(lost)
+      told.run(5.0, (place, {"kind": "signal", "lamp": "red"}))
+      self.assertEqual(max(told.asked), 0.0)
+
   def test_not_too_late_for_good(self):
     """Told far too near at first, as from afar: nothing yet. With the right place it is a stop like any other"""
     drive = Told(16.0).run(1.0, (30.0, {}))
