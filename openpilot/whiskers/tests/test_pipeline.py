@@ -1602,6 +1602,80 @@ class TestPush(unittest.TestCase):
       self.assertNotIn("push", [c.args[0] for c in git.call_args_list])
 
 
+class TestFullDisk(unittest.TestCase):
+  """This computer's disk is full in the middle of a file: what was there stays, and the next round goes on."""
+
+  NAME = "00000001--0123456789"
+
+  def setUp(self):
+    folder = tempfile.TemporaryDirectory()
+    self.addCleanup(folder.cleanup)
+    self.folder = Path(folder.name)
+
+  def host(self, record):
+    return SimpleNamespace(name="3x", run=lambda *_, **__: f"@@ {self.NAME}\n{json.dumps(record)}\n")
+
+  @staticmethod
+  def full(path, data):
+    with open(path, "wb") as f:
+      f.write(data[: len(data) // 2])
+    raise OSError(28, "No space left on device")
+
+  def test_record(self):
+    file = self.folder / f"{self.NAME}.json"
+    self.assertEqual(collect.records(self.host({"marks": [1]}), self.folder), 1)
+    with mock.patch.object(Path, "write_bytes", self.full), self.assertRaises(OSError):
+      collect.records(self.host({"marks": [1, 2]}), self.folder)
+    self.assertEqual(json.loads(file.read_text()), {"marks": [1]})
+    self.assertEqual([p.name for p in self.folder.iterdir()], [file.name])
+    self.assertEqual(collect.records(self.host({"marks": [1, 2]}), self.folder), 1)
+    self.assertEqual(json.loads(file.read_text()), {"marks": [1, 2]})
+    collect.records(self.host({"marks": []}), self.folder)  # fewer than here
+    self.assertEqual(json.loads(file.read_text()), {"marks": [1, 2]})
+
+  def test_record_that_was_cut_off_before(self):
+    file = self.folder / f"{self.NAME}.json"
+    for cut in ('{"marks": [1, ', "", "[]"):
+      file.write_text(cut)
+      self.assertEqual(collect.records(self.host({"marks": []}), self.folder), 1)
+      self.assertEqual(json.loads(file.read_text()), {"marks": []})
+
+  def test_signals(self):
+    file, old, new = self.folder / self.NAME / "3.json", b'{"log": "short"}', b'{"log": "full"}'
+    file.parent.mkdir()
+    file.write_bytes(old)
+    file.with_suffix(".npz").write_bytes(b"old arrays")
+
+    def tar(names):
+      out = io.BytesIO()
+      with tarfile.open(fileobj=out, mode="w") as t:
+        for name in names.decode().splitlines():
+          data = new if name.endswith(".json") else b"new arrays"
+          info = tarfile.TarInfo(name)
+          info.size = len(data)
+          t.addfile(info, io.BytesIO(data))
+      return out.getvalue()
+
+    host = SimpleNamespace(folder="/x", run=lambda *_, **__: f"{len(new)} {self.NAME}/3.json\n", raw=lambda _, names, timeout: tar(names))
+    with mock.patch.object(Path, "write_bytes", self.full), self.assertRaises(OSError):
+      collect.fetch(host, self.folder)
+    self.assertEqual((file.read_bytes(), file.with_suffix(".npz").read_bytes(), len(list(file.parent.iterdir()))), (old, b"old arrays", 2))
+    self.assertEqual(collect.fetch(host, self.folder), 1)
+    self.assertEqual((file.read_bytes(), file.with_suffix(".npz").read_bytes()), (new, b"new arrays"))
+
+  def test_the_rest_goes_on(self):
+    said = []
+    with (
+      mock.patch.object(collect.hosts, "HOME", self.folder),
+      mock.patch.object(collect.hosts, "oracle", lambda: self.host({})),
+      mock.patch.object(collect, "install", mock.Mock(side_effect=OSError(28, "No space left on device"))),
+      mock.patch.object(Path, "write_bytes", self.full),
+    ):
+      result = collect.collect(use_3x=False, say=said.append)
+    self.assertIn("No space", result["hosts"]["oracle"]["error"])
+    self.assertEqual((len(said), list(self.folder.iterdir())), (2, []))
+
+
 class TestCiHost(unittest.TestCase):
   def test_script_parses(self):
     try:

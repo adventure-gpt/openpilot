@@ -9,8 +9,10 @@ one, while the car is off and nobody else is using it.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
+import os
 import shlex
 import tarfile
 import time
@@ -35,6 +37,18 @@ def watched(command: str) -> str:
 
 
 BUSY_LOAD = 5.0  # on the 3X's eight cores, of which only four run while parked
+
+
+def put(path: Path, data: bytes) -> None:
+  """In one step: on a full disk the old one stays, not half of the new one."""
+  partial = path.with_name(f"{path.name}.{os.getpid()}.partial")
+  try:
+    partial.write_bytes(data)
+    os.replace(partial, path)
+  except OSError:
+    with contextlib.suppress(OSError):
+      partial.unlink()
+    raise
 
 
 def install(host: Host) -> None:
@@ -80,8 +94,8 @@ def fetch(host: Host, into: Path = SIGNALS) -> int:
       continue
     target = into / name
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.with_suffix(".npz").write_bytes(array)
-    target.write_bytes(got[name])
+    put(target.with_suffix(".npz"), array)
+    put(target, got[name])
     count += 1
   return count
 
@@ -111,6 +125,14 @@ def read_tar(data: bytes) -> dict[str, bytes]:
   return found
 
 
+def marks(record: Path) -> int:
+  """-1: there is none, or it can't be read, and any other is better."""
+  try:
+    return len(json.loads(record.read_text(encoding="utf-8")).get("marks", []))
+  except (OSError, ValueError, AttributeError):
+    return -1
+
+
 def records(host: Host, into: Path = RECORDS) -> int:
   """What the 3X wrote down about each drive: small, and the only thing left of a drive that was deleted."""
   into.mkdir(parents=True, exist_ok=True)
@@ -127,8 +149,8 @@ def records(host: Host, into: Path = RECORDS) -> int:
       continue
     if "/" not in name and record:
       old = into / f"{name.strip()}.json"
-      if not old.is_file() or len(json.loads(old.read_text(encoding="utf-8")).get("marks", [])) <= len(record.get("marks", [])):
-        old.write_text(json.dumps(record, indent=1), encoding="utf-8")
+      if marks(old) <= len(record.get("marks", [])):
+        put(old, json.dumps(record, indent=1).encode())
         count += 1
   return count
 
@@ -169,7 +191,7 @@ def collect(use_3x: bool = True, jobs: int = 1, minutes_on_3x: int = 0, say=prin
       said["fetched"], said["records"] = fetch(cloud), records(cloud)
       result["hosts"]["oracle"] = said
       say(f"oracle: {said['made']} minutes read, {said['fetched']} fetched, {len(said['failed'])} unreadable")
-    except (Unreachable, RuntimeError, ValueError) as e:
+    except (Unreachable, RuntimeError, ValueError, OSError) as e:  # OSError: this computer's disk is full
       result["hosts"]["oracle"] = {"error": str(e)}
       say(f"oracle: {e}")
   if use_3x and (device := hosts.threex()) is not None:
@@ -191,9 +213,12 @@ def collect(use_3x: bool = True, jobs: int = 1, minutes_on_3x: int = 0, say=prin
         said["fetched"] = fetch(device)
         say(f"3x: {said['made']} minutes read, {said['fetched']} fetched, {len(said['failed'])} unreadable, {said['left']} left")
       result["hosts"]["3x"] = said
-    except (Unreachable, RuntimeError, ValueError) as e:
+    except (Unreachable, RuntimeError, ValueError, OSError) as e:  # OSError: this computer's disk is full
       result["hosts"]["3x"] = {"error": str(e)}
       say(f"3x: {e}")
-  hosts.HOME.mkdir(parents=True, exist_ok=True)
-  (hosts.HOME / f"collected{'' if server else '-3x'}.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
+  try:
+    hosts.HOME.mkdir(parents=True, exist_ok=True)
+    put(hosts.HOME / f"collected{'' if server else '-3x'}.json", json.dumps(result, indent=1).encode())
+  except OSError as e:
+    say(f"what was collected couldn't be written down: {e}")
   return result
