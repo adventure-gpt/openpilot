@@ -203,7 +203,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"WhiskersLaneGuard", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLaneGuardRoom", {PERSISTENT, BOOL, "1"}},
     {"WhiskersKeepRight", {PERSISTENT, BOOL, "1"}},
-    {"WhiskersUnansweredStop", {PERSISTENT, BOOL, "1"}},
+    {"WhiskersUnansweredStop", {PERSISTENT, BOOL, "0"}},
     {"WhiskersSeenStops", {PERSISTENT, INT, "2"}},  // 0 off, 1 what the map has too, 2 also what only the camera sees
     {"WhiskersDashDistance", {PERSISTENT, BOOL, "1"}},
     {"WhiskersLongFollow", {PERSISTENT, BOOL, "1"}},

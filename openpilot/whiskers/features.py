@@ -182,8 +182,7 @@ FEATURES: tuple[Feature, ...] = (
   Feature("WhiskersUnansweredStop", Place.DRIVING, tr_noop("Stop if Nobody Answers"), tr_noop(
     "If nobody touches the wheel, a pedal or a button for several seconds while \"Are You There?\" or the steering limit warning asks you to take over, " +
     "WhiskersPilot stays in the lane and brakes gently to a stop. Any touch ends it. It can't switch on the hazard lights. " +
-    "Needs WhiskersPilot to control the gas and brakes."),
-    default=True, next_drive=True),
+    "Needs WhiskersPilot to control the gas and brakes."), next_drive=True),
   Feature("WhiskersSeenStops", Place.DRIVING, tr_noop("Stop for Signs and Red Lights"), tr_noop(
     "Brakes gently for stop signs on the map and for red lights that the road camera sees, stops completely, and waits until you press the gas. " +
     "With All, also for a sign or light that the map doesn't have. The gas pedal always goes first. It can miss signs and lights and it can " +
