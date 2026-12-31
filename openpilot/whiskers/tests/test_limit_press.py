@@ -334,6 +334,60 @@ class TestByItself(OpenpilotTestCase):
     d.press(UP)
     assert d.speed == 70, "one press takes it"
 
+  def joins_a_highway(self, engages_at: float, already_on: bool = False) -> Drive:
+    """As recorded twice on 2026-12-30: 65, then 900 m of 35 in the map, then 65 again, and traffic does 65 all the way. The car drives what is set"""
+    d = Drive(choice=0, over=5)
+    d.limit, d.next, d.v = 65, 35, 18 * MPH
+    d.helper.v_cruise_kph = d.helper.v_cruise_kph_last = 65 * 1.6
+    if already_on:
+      d.go(0.1)
+      d.helper.v_cruise_kph = 65 * 1.6
+    at, engaged = -234.0, already_on
+    for _ in range(9000):
+      d.limit, d.next, d.away = (65, 35, -at) if at < 0 else (35, 65, 900 - at) if at < 900 else (65, 0, 0.0)
+      start = not engaged and d.v >= engages_at * MPH
+      d.step([(UP, False)] if start else (), enabled=engaged or start, gas=not engaged)
+      engaged = engaged or start
+      wanted = (d.helper.v_cruise_kph / 3.6 if engaged else 65 * MPH) - d.v
+      d.v += min(max(0.5 * wanted, -1.0), 1.0 if d.v < 50 * MPH else 0.5) * DT_CTRL
+      at += d.v * DT_CTRL
+    return d
+
+  def test_joining_a_highway_that_the_map_has_wrong(self):
+    for engages_at, already_on in ((25, False), (35, False), (45, False), (48, False), (55, False), (18, True)):
+      with self.subTest(engages_at=engages_at, already_on=already_on):
+        d = self.joins_a_highway(engages_at, already_on)
+        self.assertGreater(d.v, 63 * MPH)
+        self.assertGreaterEqual(d.speed, 65)
+
+  def test_an_old_highway_speed_in_town(self):
+    """Resume after an exit brings back 70: there the 35 of the street is taken at once, also while the car speeds up"""
+    d = Drive(choice=0, over=5)
+    d.limit, d.v = 35, 20 * MPH
+    d.helper.v_cruise_kph = d.helper.v_cruise_kph_last = 70 * 1.6
+    d.go(1.0, enabled=False)
+    d.helper.v_cruise_kph = d.helper.v_cruise_kph_last = 70 * 1.6
+    d.step([(UP, False)])
+    self.assertEqual(d.speed, 70)
+    for _ in range(200):
+      d.v += 1.0 * DT_CTRL
+      d.step()
+    self.assertEqual(d.speed, 40)
+
+  def test_set_means_this_speed(self):
+    d = Drive(choice=0, over=5)
+    d.limit, d.v = 30, 42 * MPH
+    d.go(1.0, enabled=False)
+    d.step([(DOWN, False)])
+    d.go(5.0)
+    self.assertEqual(d.speed, 42, "not lowered by itself...")
+    self.assertAlmostEqual(d.offer, 35)
+    d.press(DOWN)
+    self.assertEqual(d.speed, 35, "...but one press does it")
+    d.limit = 25
+    d.go(3.0)
+    self.assertEqual(d.speed, 30, "and the next limit as always")
+
   def test_much_lower_is_offered_to_a_press(self):
     d = self.on_the_road(65)
     d.limit = 35

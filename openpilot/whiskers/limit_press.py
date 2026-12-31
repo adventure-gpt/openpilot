@@ -15,6 +15,10 @@ By itself (WhiskersAutoSetSpeed, which the operator asked for on 2026-12-30): th
   now and then, and nobody wants to brake from 70 to 35 there. It is taken once the car is nearly that slow, as at the end of an exit.
 * The other way around, too: on the road beside a highway its limit is only offered, and taken once the car is nearly that fast. On four recorded drives all
   five entries of a highway without a route were at 53 mph or more when the limit changed, and less than 20 mph below the new set speed.
+* When WhiskersPilot is turned on, the limit of here counts, not the next one, and what the driver has just taken with Set isn't lowered
+  by more than 5 mph.
+* After a highway's limit a much lower one isn't taken while the car speeds up. On two recorded drives they turned it on at 45 to 48 mph while they joined a
+  highway where the map has 35 mph for 900 m. The set speed fell to 40, and stayed there: by then the car was too slow for the 65 that came back.
 * Where the map knows no limit, the set speed stays.
 """
 from __future__ import annotations
@@ -40,6 +44,10 @@ MUCH_LOWER = {True: 32, False: 20}  # by metric, than what is set
 NEARLY = 10 * CV.MPH_TO_MS          # that the car may be faster than a much lower one when it is taken
 HIGHWAY = {True: 90, False: 55}     # by metric: limits from here on, when much higher than what is set, are for a car that is...
 ON_IT = 20 * CV.MPH_TO_MS           # ...at most this much slower
+CALM_SECONDS = 3.0       # that a car has to have stopped speeding up for. Over 0.15 m/s^2 is speeding up:
+SPEEDS_UP = (2.0, 0.3)   # s, m/s: faster by this than its speed smoothed over that time
+JUST_SET = 1.5 * CV.MPH_TO_KPH      # a set speed this close to the car's as it is turned on comes from Set. Resume brings back an old one
+A_LITTLE = 5.5 * CV.MPH_TO_KPH      # that a speed which the driver has just set may be lowered by
 TAKEN_SHOWN = 6.0        # s that the screen says so
 LIMITS = (15 * CV.MPH_TO_MS, 85 * CV.MPH_TO_MS)
 
@@ -63,6 +71,10 @@ class LimitPress:
     self.settled = 0.0               # ...and since when, s
     self.set_speed = 0.0             # km/h, a moment ago
     self.engaged = False
+    self.just_set = False            # turned on with Set, and no limit has been looked at since
+    self.smooth_v: float | None = None  # m/s
+    self.calm = math.inf             # s since it last sped up
+    self.joins = False               # the much lower limit came after a highway's: the car may be joining that one
 
   def _read(self, sm, v_ego: float, metric: bool) -> int:
     """The limit here, or the next one shortly before it"""
@@ -72,7 +84,8 @@ class LimitPress:
       return 0
     road = sm['whiskersMapInfo']
     limit, following = road.speedLimit, road.nextSpeedLimit
-    if following > 0.0 and road.nextSpeedLimitDistance < AHEAD_SECONDS * v_ego and not (self.auto and following > limit > 0.0):
+    begins = self.auto and not self.limit and limit > 0.0
+    if following > 0.0 and not begins and road.nextSpeedLimitDistance < AHEAD_SECONDS * v_ego and not (self.auto and following > limit > 0.0):
       limit = following
     return round(limit * unit) if LIMITS[0] <= limit <= LIMITS[1] else 0
 
@@ -81,6 +94,8 @@ class LimitPress:
     if not self.choice and not self.auto:
       return None
     self.taken += DT_CTRL
+    self.smooth_v = v_ego if self.smooth_v is None else self.smooth_v + (v_ego - self.smooth_v) * DT_CTRL / SPEEDS_UP[0]
+    self.calm = 0.0 if v_ego - self.smooth_v > SPEEDS_UP[1] else self.calm + DT_CTRL
     limit = self._read(sm, v_ego, metric)
     self.settled = self.settled + DT_CTRL if limit == self.last else 0.0
     self.last = limit
@@ -99,12 +114,15 @@ class LimitPress:
       self.own_age = 0.0
     if began:
       self.limit, self.settled = 0, 0.0  # offer the limit of here, too, once the set speed is there
+      self.just_set = True
     if enabled and limit and limit != self.limit and self.settled >= SETTLED_SECONDS:
-      self.limit = limit
+      just_set, self.just_set = self.just_set and abs(set_speed - v_ego * CV.MS_TO_KPH) < JUST_SET, False
+      from_highway, self.limit = self.limit >= HIGHWAY[metric], limit
       self._make(limit, set_speed, metric)
-      if self.auto and self.offer:
+      if self.auto and self.offer and not (just_set and self.offer < set_speed - A_LITTLE):
         away = MUCH_LOWER[metric] * (1.0 if metric else IMPERIAL_INCREMENT)
         much = self.offer < set_speed - away or (self.offer > set_speed + away and limit >= HIGHWAY[metric])
+        self.joins = from_highway and not self.up
         if not much or sm['whiskersMapInfo'].onRoute or self._nearly(self.offer, v_ego):
           return self._take_by_itself(self.offer)
         self.waits = self.offer
@@ -119,7 +137,9 @@ class LimitPress:
 
   def _nearly(self, speed: float, v_ego: float) -> bool:
     away = v_ego - speed * CV.KPH_TO_MS
-    return away >= -ON_IT if self.up else away <= NEARLY
+    if self.up:
+      return away >= -ON_IT
+    return away <= NEARLY and not (self.joins and self.calm < CALM_SECONDS)
 
   def _take_by_itself(self, speed: float) -> float:
     self.set_speed = speed  # so that it isn't taken for the driver's
