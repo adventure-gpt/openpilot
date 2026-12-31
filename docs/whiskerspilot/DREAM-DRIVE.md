@@ -54,7 +54,14 @@ It says "can't tell" when
 - the replayed model is more than 0.3 m/s² from what the car's own model said on the same pictures, which is checked in every stretch,
 - the change is in code that a replay doesn't run. The report names the changed files that it does run.
 
-A branch that changes compiled code or a driving model is refused: that needs a build.
+A branch that changes compiled code that a replay uses, or a driving model, is refused: that needs a build. What a replay doesn't use refuses nothing: the recorder, tools,
+panda's safety code, and the 3X's own program for the sign camera.
+
+The sign camera is part of a replay. Its network looks at the road camera's picture four times a second, and the version's own code decides what to stop for. It runs with
+onnxruntime and never pauses, so a replay doesn't show stops that the car misses because the 3X was too busy to look.
+
+Both versions drive with the Whiskers settings that are on in the car now (`whiskers-lab/pipeline/hunt/car-settings.json`, read by `pipeline hunt`), not with those of the drive's day.
+The set speed stays the one of the drive, so what sets it by itself isn't judged.
 
 **What a replay can't know.** Other cars drive as they did, so following and gaps aren't tested; [WhiskersSim can](#late-braking-for-a-car-and-closing-in-fast). Pictures are shifted as if the road were flat, good for a meter or two sideways.
 Things that come from outside the camera (the map, GPS) are those of the drive. A win is a win on recorded roads: **the car has the last word.**
@@ -88,8 +95,11 @@ how close it came. `seeds.toml` and the results name your drives: they stay on y
 {"desktop": {"wsl": "Ubuntu-24.04", "tree": "a built checkout", "data": "the recordings", "folder": "/root/dream", "workers": 2, "site": "...", "libs": "..."}}
 ```
 
-A version that needs a map file has to be replayed with it: `"map": "/media/map", "map_since": "COMMIT"` says that the file is in `map` in this place's folder, and
-the first version that the car had it with. Copy a new file there when the car gets one. The report says which version had it. Without it, stops at the map's signs aren't judged.
+A version that needs a map file has to be replayed with it: `"map": "C:/.../newengland.details.sqlite", "map_since": "COMMIT"` names the file on this PC, and
+the first version that the car had it with. It is sent to the place and checked there; for a new map only this path changes. The report says which version had it. Without it, stops at
+the map's signs aren't judged. If it should be there and isn't, the replay fails.
+
+A laptop also gets the minutes of recordings that it lacks, from the archive into `drives` in its folder: some 160 MB each, and only while 20 GB stay free. Nothing deletes them.
 
 `"off": true` in a place's entry leaves it out. A job waits while a computer's processors or memory are short. One that loses a picture or whose driver fails is
 an error, never a short result, and is tried once more. A connection that breaks doesn't end a trial: the job goes on there and is picked up again.
