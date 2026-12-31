@@ -756,7 +756,24 @@ def wheel(d):
   return out
 
 
-FINDERS = (behind_cars, surges, gaps, stands, pedals, braking_for_nothing, too_slow, jerks, signs, rolled, lane, turn_warnings, wheel, messages)
+def brake_ignored(d):
+  """The brake has the last word (foot.py). Bryan, 2026-12-31: pressing it switches everything off, and nothing comes back by itself"""
+  out = []
+  for p in getattr(d, "feet", ()):
+    i, j = d.at(p["t"]), d.at(p["end"])
+    if p["push_s"] > 0.1:
+      faster = f", and the car got {p['faster'] * MPH:.1f} mph faster" if p["faster"] > 0.1 else ""
+      text = f"at {p['v'] * MPH:.0f} mph, for {p['push_s']:.1f} s: up to {p['push']:.0f}% torque for the cruise control, throttle {p['throttle']:.0f}%{faster}"
+      out.append(fault(d, i, j, PUSHED, text, 9, 10, "the car was told 'cruise on'" if p["cruise_s"] > 0.1 else "not from our cruise messages"))
+    if max(p["on_s"], p["cruise_s"], p["steers_s"]) > 0.5 or p["back"] is not None:
+      did = [f"{what} for {p[k]:.1f} s" for k, what in (("on_s", "on"), ("cruise_s", "saying 'cruise on' to the car"), ("steers_s", "steering")) if p[k] > 0.5]
+      did += [f"on or steering again {max(p['back'] - p['end'], 0):.1f} s after it, without a button"] if p["back"] is not None else []
+      out.append(fault(d, i, j, "the brake didn't switch it off", f"at {p['v'] * MPH:.0f} mph: " + ", ".join(did), 5, 5))
+  return out
+
+
+PUSHED = "THE ENGINE PUSHED AGAINST THE BRAKE"
+FINDERS = (brake_ignored, behind_cars, surges, gaps, stands, pedals, braking_for_nothing, too_slow, jerks, signs, rolled, lane, turn_warnings, wheel, messages)
 ROLL = 2.7  # m/s, 6 mph
 SHOOK = "the driver shook the wheel"
 HANDS_BEFORE = 5.0  # s, as in hands.py
@@ -839,6 +856,8 @@ def score(d, found):
     "gas_by_cause": gas_by_cause(d, found),
     "driver_steers": count("the driver steered"),
     "driver_shakes": count(SHOOK),
+    "engine_against_brake": count(PUSHED) if hasattr(d, "feet") else None,
+    "brake_not_off": count("the brake didn't switch it off") if hasattr(d, "feet") else None,
     "driver_nudges": sum(f["kind"] == "nudge" for f in getattr(d, "hands", ())),
     "stops_behind_cars": len(full),
     "stop_hardest_median": median(full, "hardest"),

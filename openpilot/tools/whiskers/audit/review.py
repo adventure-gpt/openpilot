@@ -52,6 +52,8 @@ COMPARED = (
   ("driver_gas", True, True),
   ("driver_steers", True, True),
   ("driver_shakes", True, False),
+  ("engine_against_brake", True, False),
+  ("brake_not_off", True, False),
   ("driver_nudges", True, True),
   ("stops_behind_cars", None, False),
   ("stop_hardest_median", True, False),
@@ -149,11 +151,11 @@ def quietly():
 
 def extract(job):
   which, path, dst = job
-  from openpilot.tools.whiskers.audit import full, hands, quality, second_eye
+  from openpilot.tools.whiskers.audit import foot, full, hands, quality, second_eye
 
   if not os.path.exists(dst):
     try:
-      {"full": full, "eye": second_eye, "hands": hands, "body": quality}[which].one(path, dst)
+      {"full": full, "eye": second_eye, "hands": hands, "body": quality, "foot": foot}[which].one(path, dst)
     except Exception as e:
       if not (isinstance(e, PermissionError) and os.path.exists(dst)):  # Windows, when another review has just made the same file and reads it
         return f"{os.path.basename(dst)}: {type(e).__name__} {str(e)[:100]}"
@@ -342,7 +344,7 @@ def to_dream(name, found, score, path):
 
 
 def review(drive, strips=12, dream=None):
-  from openpilot.tools.whiskers.audit import faults, hands, quality, silent
+  from openpilot.tools.whiskers.audit import faults, foot, hands, quality, silent
   from openpilot.tools.whiskers.audit.cars import second_eye
   from openpilot.tools.whiskers.audit.drive import Drive
 
@@ -352,9 +354,9 @@ def review(drive, strips=12, dream=None):
     return None
   t0, name = time.monotonic(), name_of(next(iter(logs.values())))
   out = f"{HOME}/reviews/{name}"
-  for sub in ("full", "eye", "hands", "body", "pictures"):
+  for sub in ("full", "eye", "hands", "body", "foot", "pictures"):
     os.makedirs(f"{out}/{sub}", exist_ok=True)
-  jobs = [(which, path, f"{out}/{which}/{name}--{minute}.npz") for which in ("full", "eye", "hands", "body") for minute, path in logs.items()]
+  jobs = [(which, path, f"{out}/{which}/{name}--{minute}.npz") for which in ("full", "eye", "hands", "body", "foot") for minute, path in logs.items()]
   todo = [job for job in jobs if not os.path.exists(job[2])]
   problems = []
   with multiprocessing.Pool(workers(), initializer=quietly) as pool:
@@ -381,7 +383,12 @@ def review(drive, strips=12, dream=None):
   second_eye(d, f"{out}/eye")
   if any(f.endswith(".npz") for f in os.listdir(f"{out}/hands")):
     d.hands = hands.find(hands.load(f"{out}/hands"))
+  if any(f.endswith(".npz") for f in os.listdir(f"{out}/foot")):
+    d.feet = foot.find(foot.load(f"{out}/foot"))
   found = faults.find(d)
+  for f in found:
+    if f["kind"] == faults.PUSHED:
+      print(f"{name}: {f['at']} {f['kind']} {f['text']}", flush=True)
   score = faults.score(d, found) | {"drive": name, "not_read": len(problems), "lacked": lacked}
   score["quality"] = quality.look(d, quality.load(f"{out}/body"), found)
   others = {}

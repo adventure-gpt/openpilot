@@ -10,7 +10,7 @@ from unittest import mock
 
 import numpy as np
 
-from openpilot.tools.whiskers.audit import faults, hands, quality, review, short, silent, tomorrow
+from openpilot.tools.whiskers.audit import faults, foot, hands, quality, review, short, silent, tomorrow
 from openpilot.tools.whiskers.audit.drive import Drive
 from openpilot.tools.whiskers.audit.full import C_NAMES, R_NAMES
 
@@ -383,6 +383,40 @@ class TestReview(unittest.TestCase):
     self.assertIn("1 times, limit known in 100% of the drive\n 0:08.0  67 mph, limit 45: set  68 ->  50", said)
     self.assertIn("SLOWER than the driver", said)
 
+  def feet(self, **columns):
+    """As foot.py writes it, at 50 Hz over 40 s: he brakes from 20 to 26 s, WhiskersPilot is on until then"""
+    t = np.arange(2000) * 0.02
+    c = dict.fromkeys(foot.NAMES, np.zeros(len(t))) | {"t": t, "v": np.full(len(t), 13.0), "brake": 1.0 * ((t >= 20) & (t < 26)), "on": 1.0 * (t < 20.05)}
+    c |= {"steers": c["on"], "mode": c["on"], "button": np.full(len(t), 1.0)}
+    return np.stack([(columns.get(n) or (lambda _t, x=c[n]: x))(t) for n in foot.NAMES], 1)
+
+  def braked(self, **columns):
+    d = self.drive(speeds(40, (0, 13), (20, 13), (26, 6), (40, 6)))
+    d.feet = foot.find(self.feet(**columns))
+    self.assertEqual(len(d.feet), 1)
+    found = faults.find(d)
+    ours = [f for f in found if f["kind"] in (faults.PUSHED, "the brake didn't switch it off")]
+    return [(f["kind"], f["at"], f["text"], f["danger"]) for f in ours], faults.score(d, found)
+
+  def test_the_brake_has_the_last_word(self):
+    """Drive 0x3a: "cruise on" under his brake, and the throttle went to 100%"""
+    found, score = self.braked()
+    self.assertEqual((found, score["engine_against_brake"], score["brake_not_off"]), ([], 0, 0))
+    found, score = self.braked(on=lambda t: 1.0 * (t > 0), mode=lambda t: 2.0 * (t > 0), torque=lambda t: 69.0 * ((t > 22) & (t < 25)),
+                               throttle=lambda t: 100.0 * ((t > 22) & (t < 25)))
+    self.assertEqual([f[:2] for f in found], [(faults.PUSHED, "0:20.0"), ("the brake didn't switch it off", "0:20.0")])
+    self.assertIn("for 3.0 s: up to 69% torque for the cruise control, throttle 100%", found[0][2])
+    self.assertIn("on for 5.7 s, saying 'cruise on' to the car for 5.7 s, on or steering again 0.0 s after it, without a button", found[1][2])
+    self.assertEqual((found[0][3], score["engine_against_brake"], score["brake_not_off"]), (10, 1, 1))
+
+  def test_what_the_brake_may_leave(self):
+    """His own gas pedal, a push that ends as the brake begins, Set pressed after the brake"""
+    self.assertEqual(self.braked(torque=lambda t: 50.0 * ((t > 22) & (t < 25)), gas=lambda t: 1.0 * (t > 21))[0], [])
+    self.assertEqual(self.braked(torque=lambda t: 50.0 * (t < 20.1))[0], [])
+    again = {"on": lambda t: 1.0 * ((t < 20.05) | (t > 28)), "steers": lambda t: 1.0 * ((t < 20.05) | (t > 28))}
+    self.assertEqual(self.braked(**again, button=lambda t: np.where(t > 27.9, 27.9, 1.0))[0], [])
+    self.assertIn("on or steering again 2.0 s after it, without a button", self.braked(**again)[0][0][2])
+
   def test_two_reviews_at_once(self):
     """The other one was first with the same minute and holds the file open. Only a file that nobody made is a problem"""
     def other_was_first(_path, dst):
@@ -441,6 +475,7 @@ class TestReview(unittest.TestCase):
       self.assertEqual(full.one(str(path), str(self.tmp / f"{NAME}--0.npz"))[0], 40)
       self.assertEqual(second_eye.one(str(path), str(self.tmp / "eye/eye.npz")), 40)
       self.assertEqual(hands.one(str(path), str(self.tmp / "eye/hands--0.npz")), 40)
+      self.assertEqual(foot.one(str(path), str(self.tmp / "eye/foot--0.npz")), 0)  # WhiskersPilot was never on
     with np.load(self.tmp / "eye/eye.npz") as z:
       self.assertEqual([round(float(x), 1) for x in z["things"][-1, -1]], [5, 1, 40.0, 0.0, 10.0])
     d = Drive(str(self.tmp))
