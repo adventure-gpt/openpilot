@@ -276,6 +276,27 @@ class TestSeenStops(OpenpilotTestCase):
       self.assertEqual(drive.v < 0.1, stands, then)
       self.assertEqual(drive.source.hold, stands, then)
 
+  def test_a_stop_that_approach_makes(self):
+    """Left to it, until that isn't enough, or until it doesn't mean to stop there anymore"""
+    sign = {"onMap": True, "kind": "stopSign"}
+
+    def drive_on(drive, seconds, planned):
+      for _ in range(round(seconds / DT_MDL)):
+        drive.source.planned_stops = (planned - drive.x,) if planned else ()
+        drive.run(DT_MDL, (130.0, sign))
+      return drive
+
+    for planned, begins in ((None, False), (70.0, False), (126.0, True), (150.0, True)):  # a stop somewhere else doesn't count. From afar the places may differ
+      drive = drive_on(Told(15.6), 4.0, planned)
+      self.assertEqual(max(drive.asked) == 0.0, begins, planned)
+    self.assertGreater(drive_on(drive, 0.3, None).asked[-1], 0.2)
+    drive_on(drive, 15.0, None)
+    self.assertTrue(drive.source.hold and 127.0 < drive.x < 131.0, drive.x)
+
+    never = drive_on(Told(15.6), 16.0, 128.0)  # approach.py means to stop and doesn't brake: too late for the line, but slow over it
+    self.assertTrue(0.0 < max(never.asked) < HARDEST + 0.01)
+    self.assertLess(never.v, 3.0)
+
   def test_signsd_ends(self):
     drive = Drive([sign()], [(250.0, "stopSign")]).run(until=200)
     self.assertTrue(drive.asked)
@@ -295,6 +316,8 @@ class TestSeenStops(OpenpilotTestCase):
     CP.openpilotLongitudinalControl = True
     down = slowdowns.Slowdowns(CP, DT_MDL)
     self.assertIn("seenStop", down.sources)
+    down.update(Messages(), 10.0, 0.0, 0.0, (40.0,))
+    self.assertEqual(down.sources["seenStop"].planned_stops, (40.0,))
     drive = Drive([sign()], [(250.0, "stopSign")]).run(until=215)
     down.sources["seenStop"] = drive.source
     self.assertLess(down.update(drive.sm, drive.v, drive.a, 0.0), -0.4)
