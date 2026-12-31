@@ -402,6 +402,10 @@ def longitudinal_maneuver_alert(CP: car.CarParams, CS: car.CarState, sm: messagi
 def longitudinal_maneuver_ready_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   if 'whiskersBrakeTest' in sm.data and sm.alive['whiskersBrakeTest']:
     return brake_test_alert(sm, metric, Priority.LOWER)
+  ad = sm['alertDebug']
+  if ad.alertText1:  # this test version only: whiskers/spas_drive.py talks to the driver of a parked car
+    return Alert(ad.alertText1, ad.alertText2, AlertStatus.userPrompt if 'Active' in ad.alertText1 else AlertStatus.normal, AlertSize.mid,
+                 Priority.LOWER, VisualAlert.none, AudibleAlert.prompt if 'Active' in ad.alertText1 else AudibleAlert.none, 0.2)
   return NormalPermanentAlert("Longitudinal Maneuver Mode", "Ensure road ahead is clear")
 
 
