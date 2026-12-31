@@ -218,8 +218,9 @@ where care isn't wrong, and nothing tells them from a real stop in that second.
 - **Room for cars from an on-ramp** (`merge_room.py`, setting Make Room for Cars from a Ramp). On drive 00000020 Bryan braked twice for such a car while ours did nothing (22:27, 74:50), and once ours braked with
   1.85 m/s² when it was in (57:47), although the radar had it for 3.5 s by then. Now ours eases off when the road's right edge has just moved out from a shoulder's width, and the radar has a slower car there that comes
   nearer: 0.4 to 1.5 m/s², 11 mph and 10 s at most, above 40 mph. In the full logs of four drives, 199 min above 40 mph, it acts for 7 cars: four came into our lane, for two Bryan braked himself (one of the
-  four and one that stayed in the next lane), two did not need it. In a simple calculation with the other cars as recorded, the gap when that car is in, or after 12 s, goes from 1, 12, 21, 25, 35, 38, 44 m to
-  34, 16, 42, 45, 48, 42, 47 m. It can't see cars beside us or behind. Never driven.
+  four and one that stayed in the next lane), two did not need it. With the real radar tracker and planner over those recordings, the others as recorded, without and with it: 23:16 hardest braking 0.78 and 0.54
+  m/s², least gap 27 and 48 m; 45:25 0.56 and 0.40, 42 and 46 m; 74:51 1.98 and 1.83, 12 and 16 m. At 57:46 it gains nothing (0.43 and 0.54, 36 m both): the newer planner is soft there by itself. At 22:24 it goes
+  from 68 to 58 mph for a car that stays beside us; Bryan went to 61. At 49:10 of 0000001d it takes off 5 mph for nothing. It can't see cars beside us or behind. Never driven.
 - **Another car is no braking** (`radard.py`). When the lead went from one car to another in the next lane, as far away but slower, the difference in speed was taken for braking: at 64 mph ours braked with
   1.1 m/s² for nothing (drive 0000001a, 37:16). Now a car 2 m to the side, or 4 % of the distance if that is more, is another one. Once in 195 minutes.
 - **A standing or crawling car far ahead on a fast road.** The camera first takes it for a moving one, but the distance it gives falls as it should. Over 38 mph,
