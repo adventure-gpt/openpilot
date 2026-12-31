@@ -530,6 +530,22 @@ class TestRoute(MapTestCase):
         ahead = car.drive(9, north, bearing=2, speed=31.0, route=route)
         assert self.stops(ahead) == [] and ahead.road_name == "Freeway", (north, ahead)
 
+  def test_on_a_motorway(self):
+    """Its main lanes only, not the ramp, not a divided highway of another kind, and not shortly before it ends"""
+    for route in ([(0, 0), (0, 2000)], None):
+      car = self.car(self.highway())
+      assert car.drive(0, 300, speed=30.0, route=route).motorway
+      assert not car.drive(0, 1900, speed=30.0, route=route).motorway
+    car = self.car(self.highway())
+    for north in range(500, 760, 25):
+      car.drive(float(np.interp(north, [600, 680, 760], [0, 6, 9])), north, bearing=4 if north > 600 else 0, speed=25.0)
+    for north in (800, 825, 850):
+      ahead = car.drive(9 + 51 * (north - 760) / 240, north, bearing=12, speed=20.0)
+    assert not ahead.motorway
+    town = Town()
+    town.road((0, 0), (0, 2000), name="Parkway", highway="trunk", oneway="yes")
+    assert not self.car(town).drive(0, 300, speed=25.0).motorway
+
   def test_the_highway_bends_and_the_exit_goes_straight(self):
     town = Town()
     town.road((0, 0), (0, 600), (-9, 612), (-60, 760), (-300, 1500), name="Freeway", highway="motorway", oneway="yes", maxspeed="55 mph")
