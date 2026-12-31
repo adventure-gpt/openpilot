@@ -363,8 +363,8 @@ class TestTurnDesire(OpenpilotTestCase):
 
   def test_finishes_what_the_driver_began(self):
     where = self.finishing(90.0)
-    assert where and 28 < where[0] < 38, where[:1]
-    assert not self.finishing(20.0), "hardly begun"
+    assert where and 43 < where[0] < 53, where[:1]
+    assert not self.finishing(35.0), "not half of it yet: from there it ran wide and turned too far"
     assert not self.finishing(60.0, plans=-100.0), "the model wants to go straight on"
     assert not self.finishing(90.0, signal=-60.0) and not self.finishing(90.0, signal=0.0), "without the signal nothing is paused"
     assert not self.finishing(90.0, sees_route=False), "the usual driving model doesn't know where the road goes on"

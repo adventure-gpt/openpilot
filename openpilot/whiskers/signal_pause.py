@@ -32,7 +32,7 @@ NONE, LEFT, RIGHT = "none", "left", "right"
 
 RESUME_DELAY = 1.0                 # seconds after the signal ends
 SPEED_HYSTERESIS = 5 * CV.MPH_TO_MS
-LET_GO = 0.3                       # seconds without a hand that steers
+LET_GO = 0.2                       # seconds without a hand that steers. In recorded corners his longest gap was 0.16 s
 
 
 class SignalPause:

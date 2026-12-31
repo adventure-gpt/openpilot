@@ -45,19 +45,21 @@ has some meters too far ahead: there the model's path counts earlier. The new on
 uses for the turn signal below 20 mph, and that was switched off with a map. Try Tight Turns uses it, 40 m before the corner.
 
 **From a stop: you begin it, the car finishes it (2026-12-30).** `WhiskersFinishTurn`, on. Below 10 mph your signal pauses the steering (Pause Steering on Signal). At a turn of
-the route you steer into it. Once the car has turned 30 degrees, you have let go of the wheel for 0.3 seconds, and the driving model plans the rest of the turn, WhiskersPilot
+the route you steer into it. Once the car has turned 45 degrees, you have let go of the wheel for 0.2 seconds, and the driving model plans the rest of the turn, WhiskersPilot
 takes the steering back, instead of a second after the signal goes out. Keep your hand on it and it stays yours.
 
-Why not all by itself: measured with the route model on recorded pictures of six corners, the car standing 1 to 20 m before them and pulling away with the gas.
+Why not all by itself: measured with the route model on recorded pictures of five corners, the car standing 1 to 20 m before them and pulling away with the gas.
 
 | Who turns | Made | Beside his way |
 |---|---|---|
 | The model alone, not told | 3 of 9 starts | 1.4 to 3.4 m |
 | Told to turn (Try Tight Turns) | **0 of 9** | runs wide, or cuts the corner |
 | Told only once it rolls with 6 mph | 0 of 9 | the same |
-| He does the first 15 degrees, then the model | 6 of 9 starts, at five corners | 1.5 to 3.4 m |
-| **He does the first 30 or 35 degrees, then the model** | **8 of 9 starts, at five corners** | 0.6 to 3.2 m; the ninth turned, 3.8 m wide |
+| He does the first 35 degrees and lets go, with the real code | 4 of 8 | three turned 35 degrees too far |
+| **He does the first 50 degrees and lets go, with the real code** | **6 of 6** | 0.2 to 2.7 m |
 
+Why half of it and not a third: after he lets go nobody steers for a moment, the wheel goes back, the car runs wide, and the model then makes too much of it. In a simulation without
+that moment a third looked like enough (8 of 9). Why 0.2 seconds: in the corners that he drove himself his longest gap between two grips was 0.16 seconds.
 Standing 2 m earlier or later decided whether the model made it alone: it begins the turn at the wrong place by a few meters. 6 or 8 mph instead of 11 didn't help.
 Not known: how it feels when the steering comes back, and corners other than these. 3 m is a lane's width: be ready to steer.
 

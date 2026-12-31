@@ -189,7 +189,7 @@ class TestSignalPause(OpenpilotTestCase):
     assert drive.step(1.0, right=True, mph=8)
     drive.sm['whiskersLaneChange'].turnFinish = True
     assert drive.step(2.0, right=True, mph=8, steeringPressed=True), "his hand is on the wheel"
-    assert drive.step(0.25, right=True, mph=8) and not drive.step(0.1, right=True, mph=8)
+    assert drive.step(0.18, right=True, mph=8) and not drive.step(0.05, right=True, mph=8)
     drive.sm['whiskersLaneChange'].turnFinish = False
     assert not drive.step(3.0, right=True, mph=8), "it isn't taken away again in the middle of the turn"
     drive.step(2.0)

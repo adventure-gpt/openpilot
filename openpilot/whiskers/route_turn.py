@@ -12,9 +12,10 @@ Three settings:
 
 * WhiskersFinishTurn: the driver begins the turn, with the steering paused for the signal, and lets go. From FINISH_FROM degrees on it is given back.
 
-Why the third: from a stop the model begins the turn at the wrong place by a few meters, and then leaves the road. In 9 simulated starts at five recorded
-corners it made 3 turns by itself, and none when it was told to turn. Stopping 2 m earlier or later decided it. Once the driver had done the first 30
-or 35 degrees it finished 8 of 9 starts at five corners, 0.6 to 3.2 m beside his way; after 15 degrees 6 of 9.
+Why the third setting: from a stop the model begins the turn at the wrong place by a few meters, and then leaves the road. In 9 simulated starts at five
+recorded corners it made 3 turns by itself, and none when it was told to turn. Stopping 2 m earlier or later decided it. With this
+setting, all of it simulated: when the driver let go at 50 degrees it finished 6 of 6 starts at the same corners, 0.2 to 2.7 m beside his way. At 35
+degrees only 4 of 8: the wheel goes back a little before the steering is there, and the model then makes too much of it.
 
 What the second one needs, because the model then turns even where it would have stopped: with a recorded red light ahead it stood by itself, and drove
 through the light once it had been told to turn. So it is told only
@@ -112,7 +113,7 @@ STOOD_DISTANCE = 25.0    # m before the turn; standing farther away was for some
 MAP_STALE = 3.0
 
 # finishing the driver's
-FINISH_FROM = 30.0       # degrees that the car has turned
+FINISH_FROM = 45.0       # degrees that the car has turned
 NEARLY_DONE = 15.0       # degrees that are left: the model doesn't have to plan those
 
 
