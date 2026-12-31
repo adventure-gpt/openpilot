@@ -1,6 +1,6 @@
 # Our own torque interceptor for the Sonata: design and feasibility
 
-Study of 2026-12-30. **Nothing is built, bought or changed on the car.** "Measured" means this car's own recordings. "Design" is a proposal that nobody has tested. The wider comparison is in
+Study of 2026-12-30, updated that evening after the standstill test. **Nothing is built, bought or changed on the car.** "Measured" means this car's own recordings. "Design" is a proposal that nobody has tested. The wider comparison is in
 [STEERING-HARDWARE.md](STEERING-HARDWARE.md).
 
 ## The short answer
@@ -8,8 +8,25 @@ Study of 2026-12-30. **Nothing is built, bought or changed on the car.** "Measur
 1. **It would very probably work.** It was done on Hyundai's sister cars: the open project OSCC steered a Kia Soul and a Kia Niro this way [1]. On this car the motor already adds its answer to a hand on top of the 3X's request (measured).
 2. **It takes little.** A faked hand of about 1.1 to 1.9 Nm would hold ordinary corners. 2 to 3 Nm would give much of what you use to turn in at walking speed.
 3. **The hard part is not the electronics but one fault.** If the box sends a full-strength signal by mistake, the motor is stronger than you are. So the limit has to be in the hardware, twice, and not only in a program.
-4. **When: only if the free lot test (409 to 512) fails or isn't enough. Then on a bench, not in the car.** The first experiment only listens to the sensor of a used column: about $620.
+4. **It is now the main path to more strength.** The standstill test is done: the lane-keeping input takes 409 and faults at 432 ([below](#why-this-is-now-the-main-path)). The first step costs nothing, the first experiment
+   only listens to the sensor of a used column on a bench: about $640.
 5. **For the road: no**, until it has two independent halves and someone outside has checked it. The people building one for Ford were quoted $50,000 to $150,000 for that check alone [2].
+
+## Why this is now the main path
+
+Bryan ran the test on 2026-12-30 at 21:02 ET, standing in the driveway (measured, route `00000024--ac8b6f1c69`):
+
+| Request | Side | Held | Motor output: middle, highest | Wheel turned | Result |
+|---|---|---|---|---|---|
+| 409 | left | 2 s | 15.3, 17.0 | 9.2° | passed |
+| 409 | right | 2 s | 15.1, 17.1 | 12.5° | passed |
+| 432 | left | **not held** | 16.7, 17.6 while rising from 409 | 10.6° | **temporary fault 0.07 s after passing 409** |
+
+- **409 stands for driving. 432 is not adopted**, and 456 to 512 were never reached. The fault cleared after 0.15 s, there was no permanent fault and no hand on the wheel.
+- **There was no usable hold above 409.** The unit flagged the fault after seven messages above 409, just as the request reached 432. The 2 s with an output above 16.2 in the recording are nearly all from the two holds at 409.
+- **It looks like a check of the number asked for, not of the load:** the output was hardly higher than the peaks at 409, which were held without a fault. One fault doesn't prove that, nor the exact limit between 409 and 432.
+- An interceptor leaves the request at 409 or below and works through the sensor instead, so it doesn't meet this check. Whether the unit has another one for the sum of both is a question for the bench. With a real hand added there was none in the recordings.
+- A short rolling test of 432 is designed in `STEERING-ROLLING-TEST.md` (branch `whiskerspilot-steering-rolling-test`), not approved or driven. By this result I expect the same fault there.
 
 ## What it is
 
@@ -67,7 +84,7 @@ With the 3X at its 14.4 (request 384):
 | Turn in like you, the gentler half | 10 to 20 | 2.0 to 2.5 Nm | 2.3 to 2.9 Nm |
 | Turn in like you, the quickest | 35 | 3.2 Nm | not enough data |
 
-**If 512 passes in the lot, that already does the holding.** An interceptor would then only add quick turning-in. These numbers assume the computer can't tell a faked hand from a real one.
+**512 isn't available: the unit faults at 432.** So holding ordinary corners needs this too, not only quick turning-in. Nothing was measured for a hand at a full standstill. These numbers assume the computer can't tell a faked hand from a real one.
 
 ## Design
 
@@ -142,63 +159,95 @@ Ours would not meet that class, and I wouldn't call it safe because the bench te
 
 ## Cost
 
-| Bench part | Low | Expected | High | Basis |
-|---|---|---|---|---|
-| Used column 56310-L0010, with computer and motor | $175 | $175 | $300 | Listing [11]; shipping not included |
-| 12 V supply, about 60 A | $60 | $100 | $200 | Estimate |
-| Logic analyzer, DSLogic Plus | $149 | $149 | $200 | Search summary [12] |
-| Two-bus CAN board, ESP32-CAN-X2 | $50 | $50 | $50 | $49.95 [13] |
-| Frame, clamps, fuse, emergency stop, torque wrench | $80 | $150 | $300 | Estimate |
-| **First experiment: only listen** | **$514** | **$624** | **$1,050** | |
-| Second sensor cable to cut up | $46 | $60 | $111 | Older Sonata's cable [5] |
-| Two STM32G474 boards | $32 | $36 | $40 | [8] |
-| Relays, drivers, resistors, plugs | $40 | $70 | $120 | Estimate |
-| **Whole bench interceptor** | **$632** | **$790** | **$1,321** | |
+Nothing is ordered. Every purchase is Bryan's decision.
 
+| Part | Low | Expected | High | Basis |
+|---|---|---|---|---|
+| Used column 56310-L0010, with computer and motor | $175 | $175 | $300 | Listing [11]. Other used 2020 columns: $232 [15] |
+| Its shipping, about the size of a suitcase and heavy | $50 | $100 | $200 | Estimate |
+| 12 V: car battery with charger, or a used server supply | $60 | $100 | $200 | Estimate. A 60 A lab supply would be $845 [16] |
+| Two-bus CAN board, ESP32-CAN-X2 | $50 | $50 | $50 | $49.95 [13] |
+| Measuring: multimeter, simple 8-channel logic analyzer, one STM32G474 board | $55 | $66 | $85 | Analyzer $23 [12], board $16 to $20 [8], multimeter estimated |
+| Frame, clamps, fuses 10 and 40 A, emergency stop, torque wrench | $80 | $150 | $300 | Estimate |
+| **Stage 1: wake up and listen** | **$470** | **$641** | **$1,135** | |
+| Second sensor cable to cut up | $46 | $60 | $111 | Older Sonata's cable [5]. Number for this car not confirmed |
+| Second STM32G474 board | $16 | $18 | $20 | [8] |
+| Two bypass relays, two contacts each, closed without power | $10 | $15 | $25 | Estimate |
+| Plugs and wire that fit the sensor cable | $20 | $30 | $60 | Estimate, the plug isn't identified |
+| Watchdog, drivers, resistors, box | $10 | $25 | $35 | Estimate, depends on the signal type |
+| **Stages 1 to 3 together** | **$572** | **$789** | **$1,386** | |
+
+- **Changed from the first version:** the $149 logic analyzer is gone. It only reads digital signals, so it would be blind if the sensor is analog. The STM32G474 board reads both, and is needed later anyway. Shipping is now counted.
+- **Buy stage 1 only, and the column first.** The parts of stage 2 can't be chosen before the signal is known.
 - A proper board with two separate halves: perhaps $500 to $1,500 more in parts and trial boards (estimate). The outside check: $50,000 to $150,000, as quoted to the Ford project [2].
 - For comparison, Mazda's ready-made one is listed at about $314 to $471 [14]. It doesn't fit: other sensor, other plugs.
 - **Your time (estimate):** a weekend to set up the column and listen, then some weekends of bench tests, plus waiting for parts and boards. The programs are my part and are not what takes long. The Ford project has a working bench version and expects production in mid-2027 [2].
 
 ## Against the other ways
 
-| | Lot test to 512 | **Interceptor** | Changed firmware | Own motor controller |
+| | Higher request | **Interceptor** | Changed firmware | Own motor controller |
 |---|---|---|---|---|
-| Money | $0 | $790 bench | $175 to $900 bench | $600 to $1,200 bench |
-| Gain | Up to a third | Two to three times below 12 mph | Perhaps 1.5 to 3 times | All of it |
-| Will it work? | Unknown, known in one session | **Very probably** | Unknown: no way in is published for this unit | Yes, after much work |
+| Money | $0 | $789 bench | $175 to $900 bench | $600 to $1,200 bench |
+| Gain | **None above 409** | Two to three times below 12 mph | Perhaps 1.5 to 3 times | All of it |
+| Will it work? | **No: fault at 432** | **Very probably** | Unknown: no way in is published for this unit | Yes, after much work |
 | Car's own help and speed adjustment | Stays | **Stays** | Stays | Gone |
 | Car's own fault checks | All stay | Stay, but **they are being lied to** | Mostly stay | Gone |
 | Extra parts that can fail | None | Box, relay, plugs | None | Everything |
 | Back to normal | Software | Unplug, original cable back in | Flash or swap | Swap |
-| In the car | Lot only, approved | No, not without the outside check | No | Never |
+| In the car | 409 stays, no more | No, not without the outside check | No | Never |
 
 If a way into the firmware were found, it would be the better one: no extra box, and comma calls a small change there "likely much safer" [9]. The interceptor is the better bet for learning something, as it doesn't depend on breaking a lock.
 
-## Plan and first experiment
+## Bench plan
 
-**Before any money**
-1. **The lot test, 409 to 512.** It is built and approved for one session. If 512 is accepted, stop here unless quick turning-in is worth a bench project to you.
-2. **Photos, $0:** under the dash, engine off, **without unplugging anything**: the cable between the column housing and the power steering's computer, and the label on it. That may settle the part number.
-3. **A dealer's parts desk, $0:** is there a "cable assembly, sensor" (56397) for this VIN, or only the whole column?
+**Stage 0: before any money ($0)**
+1. **Photos** under the dash, engine off, **without unplugging anything**: the cable between the column housing and the power steering's computer, its plug, and the label on the unit.
+2. **A dealer's parts desk:** is there a "cable assembly, sensor" (56397) for this VIN, or only the whole column?
+3. **The wiring diagram** for the power steering in Hyundai's service information (paid access, price not checked): number of wires, supply, signal type. It could answer the biggest question before the column is bought.
+4. **The seller of the column:** photo of the label (56310-L0010 or its successor 56310-L0210), computer and motor included, sensor cable and plugs not cut.
 
-**First experiment, only if the lot test disappoints and you say yes to buying: listen, don't touch** (about $624)
-1. Clamp the used column, supply with a current limit, emergency stop within reach. Hands off the wheel whenever it has power: it can break fingers.
-2. Play the car's recorded CAN messages to it, without its own, and see whether it wakes up without faults. Speed 0 first.
-3. Measure the sensor's wires at the plug: supply, number of signals, analog, PWM or SENT.
-4. Turn the wheel with the torque wrench from −5 to 5 Nm. Record both channels, the reported torque and the motor's output, at several played speeds.
+**Stage 1: the first experiment. Wake up and listen, change nothing (about $641)**
+1. Clamp the column, wheel end free of hands. Emergency stop in the 12 V line. **First power-up with a 10 A fuse**, later 40 A. Hands off whenever it has power: it can break fingers.
+2. Play the car's recorded CAN messages to it, without the unit's own, speed 0. See whether it wakes up without fault codes.
+3. Multimeter on each sensor wire first, then the analyzer: supply, number of signals, analog, PWM or SENT. Probe at the back of the plug, cut nothing.
+4. Turn it with the torque wrench from −5 to 5 Nm, fixed to the frame and not held by hand. Record both channels, the torque the unit reports (0x251) and the motor's output, at played speeds of 0, 10, 20 and 30 mph.
+5. **The 432 question, without the car:** raise the request slowly above 409, with the shaft free and then clamped, at played speeds of 0 and 15 mph. If it always faults at the same number, it is a check of the number.
 
-**It passes if** the signal type is clear, both channels follow the wrench, and the motor's answer matches the table above within about a quarter. Then comes the offset: 0.25 Nm steps up to 3 Nm, wheel end clamped or against a spring. After that
-**every fault in the table above is caused on purpose**, 100 times each. One case above the 3 Nm limit, or one lost bypass, ends the project.
+| Result | Then |
+|---|---|
+| Signal type clear, both channels follow the wrench, motor's answer within about a quarter of the table above | Stage 2 |
+| The unit doesn't wake up after two weekends | Stop, sell the column |
+| Sensor built into the computer without a cable, or packets protected against copying | Stop. The same column can still show whether the firmware can be read |
 
-**It ends early if** the column can't be woken up on the bench, the sensor is built into the computer without a cable, or its packets are protected against copying.
+**Stage 2: add the offset (about $148 more)**
+1. Box in the second cable, with the relay closed: the unit must notice nothing for an hour.
+2. Relay open, offset 0: the box passes the real value on. Again nothing for an hour.
+3. Offset in 0.25 Nm steps up to 3 Nm, both ways, against a spring. Then together with a request of 384 and 409.
 
-**The car is not part of this plan.** It would be a new decision of yours, after all of that and an outside check, first on a closed site.
+**Stage 3: break it on purpose ($0)**
+
+Every fault in the table above, 100 times each: power off, one wire off, one channel wrong, processor stopped, CAN gone, relay stuck, speed missing. **One case above the 3 Nm limit, or one lost bypass, ends the project** until the design is changed.
+
+**Stage 4: a decision, not a step.** Two separate halves on a proper board and an outside check. Without them it stays on the bench. **The car is not part of this plan.**
+
+**Time for Bryan (estimate):** stage 0 an hour, stage 1 one or two weekends, stages 2 and 3 some weekends more, plus delivery times.
+
+### Risks of the project itself
+
+| Risk | How likely (judgment) | What limits it |
+|---|---|---|
+| Injury at the bench: the motor turns a shaft with great force | Real, whenever it has power | Clamp, emergency stop, small fuse first, no hands |
+| The unit misses other computers and stays in a fault state | Medium. The biggest risk to the $641 | All of the car's messages are recorded and can be played |
+| Wrong column, or one with a cut cable | Medium | Label photo before paying |
+| Sensor is SENT with protection, or has no separate cable | Unknown | Stage 0 |
+| It works on the bench, and the wish to try it in the car follows | High | Stage 4 is a separate decision |
 
 ## What is not certain
 
 - Everything about this car's sensor signal. One look at the bench decides between way A and way B.
 - Whether a faked hand looks real to this computer over a longer time. The recordings show real hands only.
 - Above 20 mph with more than 2.5 Nm there is too little data. That is one more reason to stay at zero there.
+- The exact limit of the request, and whether it is the same while rolling. The test had one fault, standing still.
 - OSCC's code replaces the driver's torque instead of adding to it, and says nothing about the 2020 column. Its last change is from 2019.
 - MoreTorque's price page and one paper refused the tool used here. Their facts come from search summaries.
 
@@ -215,8 +264,10 @@ If a way into the firmware were found, it would be the better one: no extra box,
 9. https://blog.comma.ai/safer-control-of-steering/
 10. https://github.com/StarPilotHQ/StarPilot/pull/296
 11. https://ahparts.com/buy-used/2020-hyundai-sonata-shaft-steering-column-assy-56310-l0010-56310l0010/437752-1
-12. https://microcontrollerslab.com/best-logic-analyzers-for-embedded-developers-2026-buying-guide/ (search summary)
+12. 8 channels, 24 MHz, $22.95 in one listing (search summary). Whether its program decodes SENT wasn't confirmed
 13. https://www.cnx-software.com/2024/06/17/autosport-labs-esp32-can-x2-board-combines-two-can-bus-transceivers-with-automotive-grade-power-supply/ (search summary)
 14. https://torqueinterceptor.com/en-us/collections/all (search summary, prices differ between pages)
+15. https://www.morrisrose.com/parts/HYUNDAI/SONATA/D8370/2020/STEERING_COLUMN/927626 (search summary, no part number shown)
+16. B&K Precision 1900B: https://www.digikey.com/en/products/detail/b-k-precision/1900B/5957493 (search summary)
 
-Measurements: `fakehand.py` in `whiskers-lab\steering-hardware`.
+Measurements: `standstill432.py` (standstill test) and `fakehand.py` in `whiskers-lab\steering-hardware`.

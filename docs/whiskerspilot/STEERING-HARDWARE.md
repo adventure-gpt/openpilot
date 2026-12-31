@@ -1,6 +1,6 @@
 # More turning power: what hardware can and can't do
 
-Research of 2026-12-30 for the 2020 Sonata SEL Plus (1.6T) with a comma 3X. Nothing on the car was changed. Numbers marked **measured** come from this car's own
+Research of 2026-12-30, updated that evening with the standstill test, for the 2020 Sonata SEL Plus (1.6T) with a comma 3X. Nothing on the car was changed. Numbers marked **measured** come from this car's own
 recordings; prices are listings found that day; **estimate** means nobody has measured it.
 
 ## The short answer
@@ -9,11 +9,10 @@ recordings; prices are listings found that day; **estimate** means nobody has me
    parking speed, the same motor reports up to 100. WhiskersPilot gets about a seventh of what the motor can give.
 2. **The limit is the lane-keeping input of the power steering's computer**, and the cap that openpilot and panda put on it (384, now 409 at low speed). A bigger motor, other gears
    or a stronger battery would change nothing.
-3. **Spend nothing first.** The cheapest real gain is to find out how far that input goes beyond 409, in an empty lot. About 510 would hold most ordinary corners. This changes a panda
-   safety limit, so it needs the operator's yes.
-4. **If the power steering refuses more than about 410, only its firmware is left.** Nobody was found who has done that for this car. The way in is a used column on a workbench, from about $175,
-   never the one in the car.
-5. **Don't buy:** a motor for the steering wheel, a parking-assist hack, a separate motor controller, or the N Line's rack for this purpose. An own [torque interceptor](TORQUE-INTERCEPTOR.md) is a bench project for later, if the lot test isn't enough.
+3. **409 is the most that input takes.** Tested standing in the driveway on 2026-12-30: 409 passed on both sides, 432 gave a temporary steering fault at once ([result](#b-the-units-real-limit-tested)). **409 stands for driving, 432 is not adopted.** Software alone has nothing more to give here.
+4. **More strength now means hardware**, and the main path is an own [torque interceptor](TORQUE-INTERCEPTOR.md): on a bench, about $640 for the first experiment, **not in the car** without an outside safety check. The same used column would also show whether the
+   firmware can be read, the other way left. Nothing is ordered.
+5. **Don't buy:** a motor for the steering wheel, a parking-assist hack, a separate motor controller, or the N Line's rack for this purpose.
 6. **There is no 180° cap on this car.** Its lane-keeping input still moved the motor with the wheel at 180 to 363°, with hardly any hand on it. The other claims from the Gemini chat are checked [below](#the-gemini-chat-checked).
 7. **Physical changes** ([below](#physical-ways-to-turn-better)) mostly don't help. A quicker steering ratio makes it **worse**: the 3X would lose a third of its force. More steering lock
    and rear-wheel steering make U-turns tighter, but no kit was found and the 3X doesn't use the lock it has. The only physical thing with a big gain is a motor that turns the steering wheel, and that belongs on a closed test site.
@@ -37,7 +36,7 @@ recordings; prices are listings found that day; **estimate** means nobody has me
 | **How fast torque may rise** | 3 per 10 ms: 1.3 s from nothing to 384 | openpilot and panda | **Yes, second.** At 10 mph the car rolls 19 ft in that time |
 | Torque above 85° of wheel | The request is dropped for 2 of every 91 messages, as the unit faults without that | The power steering; worked around | Little. It still steers at 180 to 363° ([measured](#does-it-steer-past-180)) |
 | Driver's hand | More than 0.4 Nm **against** the 3X takes torque away | openpilot and panda | Not when the hand helps |
-| What the unit accepts | Unknown above 409 | Power steering firmware | **The open question** |
+| What the unit accepts | **409 yes, 432 no** (temporary fault, measured) | Power steering firmware | **Yes. It is the end for a higher request** |
 | Motor strength | About 7 times what is used now | Motor | No |
 | Steering lock | 470° | Rack | No: 300° is already a radius of about 7 m |
 
@@ -54,7 +53,7 @@ recordings; prices are listings found that day; **estimate** means nobody has me
 | **409** (5.1 s in three places, at 20 to 32 mph) | **14.7 to 15.3** |
 | Driver turning the wheel, up to 5 mph | up to 100 |
 
-- **Output still followed the request at 409, and there was no steering fault** in those three minutes. Five seconds is little, and none of it was below 20 mph.
+- **Output still followed the request at 409, and there was no steering fault** in those three minutes. Five seconds is little, and none of it was below 20 mph. The standstill test added 2 s on each side at 0 mph, also without a fault.
 - At the limit the car held 1.4 to 1.7 m/s² sideways at 16 to 21 mph and mostly 1.9 to 2.4 at 24 to 34 mph.
 - The unit of the motor's output isn't documented. Only the ratios are used here. 100 looks like the top of the scale.
 
@@ -78,7 +77,7 @@ step by step in one direction until the wheel is past 180°, hold two seconds, t
 
 ### 384/409 or the unit's own cap?
 
-**openpilot's and panda's.** At 384 and at 409 the output still followed the request, so the unit hasn't said no yet. Where it would is unknown until test B.
+**Up to 409 openpilot's and panda's, above that the unit's own.** At 384 and 409 the output followed the request. At 432 the unit gave a fault. The exact number in between isn't known.
 "Turn Exceeds Steering Limit" is openpilot's own message about its own request, not a report from the power steering.
 
 ### How much more a corner needs
@@ -90,7 +89,7 @@ By hand and by the 3X at the same speed and wheel angle, 1 Nm of the driver's ha
 | Hold the wheel in a corner: 160 to 300°, 7 to 15 mph | 16 to 20 | 1.1 to 1.4 times |
 | Turn in as fast as the driver does, usual peaks in 33 corners | 25 to 50 | 1.7 to 3.5 times |
 
-So **a third more would hold most corners**, if the car turns in more slowly than a person. Driving corners like a person takes two to three times as much. More torque also
+So **a third more would hold most corners**, if the car turns in more slowly than a person. The request can't give that, as the unit stops between 409 and 432. Driving corners like a person takes two to three times as much. More torque also
 doesn't make the driving model choose the corner, or wait for oncoming cars: see [TURNS.md](TURNS.md).
 
 ## The options
@@ -100,31 +99,34 @@ Ordered by what I would do.
 | | Option | Gain | Money | Work | Risk | Verdict |
 |---|---|---|---|---|---|---|
 | A | More Steering Power, 409 | +6.5% requested, about +5% measured | $0 | Done, on since 2026-12-30 | Low so far | **Keep** |
-| B | Find the unit's real limit, then raise the cap at low speed only | Up to +33% at 512, if accepted | $0 | Software, then about 30 minutes in an empty lot | Medium: a fault takes the 3X's steering away for a moment | **Do first** |
-| C | Let torque rise faster at low speed (4 instead of 3) | Full torque after 1.0 instead of 1.3 s; 11 to 17% less shortfall (replayed) | $0 | With B | Low to medium | **Test with B** |
+| B | Find the unit's real limit | **None above 409** | $0 | Done 2026-12-30 | | **Done: 432 faults** |
+| C | Let torque rise faster at low speed (4 instead of 3) | Full torque after 1.0 instead of 1.3 s; 11 to 17% less shortfall (replayed) | $0 | Done, on in the drive settings since 2026-12-30 | Low to medium | **Keep, watch the first drives.** No drive looked at yet |
 | D | Tire pressure, alignment, steering joints | Small; up to about 12% when parking if tires are low | $0 to about $200 (estimate) | One shop visit | Very low | **Do it if due anyway** |
-| E | Change the power steering's firmware, on a spare unit | Perhaps 1.5 to 3 times (estimate) | $175 used column, about $500 to $900 with bench gear (estimate) | Months, may fail | Low on the bench, **very high in the car** | Only if B fails |
+| E | Change the power steering's firmware, on a spare unit | Perhaps 1.5 to 3 times (estimate) | $175 used column, about $500 to $900 with bench gear (estimate) | Months, may fail | Low on the bench, **very high in the car** | Second path, same column as I |
 | F | Rack-mounted power steering from the N Line | About 7% from the ratio at best; more torque unproven | $500 used or $2,260 new, plus column, wiring, labor: about $2,500 to $5,000 (estimate) | Several days, coding | High | No |
 | G | Column of a Sonata with parking assist | Full lock, at parking speed only | $300 to $1,600 for the part | Column swap and new software | High | No |
 | H | Motor on the steering wheel | Large: the car's own power steering helps it like a hand | $300 to $620 | Custom mount | **Very high** | No on the road |
-| I | Torque interceptor, our own | Two to three times below 12 mph | About $790 for a bench | New electronics | **Very high** in the car | Bench only, and only if B isn't enough: [own study](TORQUE-INTERCEPTOR.md) |
+| I | Torque interceptor, our own | Two to three times below 12 mph | About $640 to listen, $789 for the bench | New electronics | **Very high** in the car | **Main path, bench only**: [plan](TORQUE-INTERCEPTOR.md#bench-plan) |
 | K | Full bypass with an own motor controller | All of the motor | $600 to $1,200 for a bench (estimate) | Months | **Extreme** in the car | No; bench only as a hobby |
 | J | Bigger motor, other gears, stronger battery, better angle sensor | None | | | | Pointless |
 
 ### A. 409, already on
 It is on in the "drive" settings. Look at every drive for `steerFaultTemporary` while steering. One such fault, and it goes off.
 
-### B and C. Find the real limit (needs the operator's yes)
-What others report differs by car: a 2023 Niro EV is said to run at 409 instead of 270 [3], a 2022 Sorento faults already at 275 to 384 [4]. Neither has this Sonata's unit, so only this car can tell.
+### B. The unit's real limit, tested
+Bryan ran it on 2026-12-30 at 21:02 ET, standing in the driveway with the brake held, on a test version that was taken out again right after.
 
-- A test version with steps 409, 432, 456, 480, 512. **Only below 20 mph, ramping back to 384 by 30 mph**, with an extra safety bit in panda that is off by default, as for 409.
-- It is only for the lot, and the normal version goes back on afterwards. A fault, or output that no longer follows the request, ends the series. The final value stays two steps below that point.
-- Why low speed: the same torque turns the car much more sharply at speed. European rules use 3 m/s² sideways as the maximum for lane-keeping systems [5]; that is a sensible ceiling here too. Panda should not allow
-  more torque where the car could exceed it.
-- **The faster rise is built, off by default and not driven:** branch `whiskerspilot-panda-deep`, switch `WhiskersLowSpeedTorqueRate`, 4 per message below 34 mph. panda's check over 250 ms has to go from 112 to 150 for it:
+- **409: passed**, 2 s each side. Motor output 15.3 left and 15.1 right, the wheel turned 9.2° and 12.5°.
+- **432: temporary steering fault**, 0.07 s after the request passed 409. It cleared after 0.15 s. No permanent fault. 456 to 512 were not tried.
+- The output above 409 peaked at 17.6, against 17.0 and 17.1 during the two holds at 409. So there is **no measured gain** from 432, and the fault doesn't look like overload. It fits a check of the number asked for (judgment, one fault).
+- A rolling test could show whether that differs while driving. It is designed in `STEERING-ROLLING-TEST.md` (branch `whiskerspilot-steering-rolling-test`), not approved or driven. By this result I expect the same fault. The bench can answer it without the car.
+- The test version isn't to be installed again or merged into a driving version.
+
+### C. Faster rise
+- **The faster rise is built, off by default in the code, and on in the drive settings by Bryan's word.** No drive with it has been looked at yet. A steering fault or a jerk: turn it off first. Branch `whiskerspilot-panda-deep`, switch `WhiskersLowSpeedTorqueRate`, 4 per message below 34 mph. panda's check over 250 ms has to go from 112 to 150 for it:
   its window is a little longer than 250 ms, and a few messages arriving together would pass 112 and cut the torque to zero. (An earlier version of this page said 112 was enough. That was wrong.)
 - It helps less than the time to full torque suggests: with today's recorded requests replayed, the average shortfall is about 11% smaller at 11 to 22 mph and 17% at 22 to 34 mph.
-- The steps above 409 are not built. The panda review (`PANDA-REVIEW.md` in the handoff folder) has both tests and asks the operator once, for one session in the lot.
+- It has not been tested at the unit: the standstill test used the usual 3 per message.
 
 ### D. Less load on the steering
 Low tires, worn joints and wrong alignment make the wheel heavier. Set the pressure on the door sticker, cold. If the car pulls or the tires wear unevenly, have the alignment checked and set **to Hyundai's values**.
@@ -137,7 +139,7 @@ table in that firmware "likely much safer" than an interceptor or faked parking 
 For this Sonata **I found no published firmware dump, patch or flashing tool.** So it would be:
 1. Buy a used column with the same number, **56310-L0010** ($175 at A&H [7]).
 2. On the bench: a strong 12 V supply with a fuse, a CAN adapter, the wheel end clamped, an emergency stop. First only learn: does it wake up, take requests, report output, and **at which request does it fault?**
-   That alone answers B without the car, though the unit needs believable speed and engine messages first.
+   That would show the exact limit and whether speed matters, though the unit needs believable speed and engine messages first.
 3. Open the power pack, identify the chip, see whether it can be read. If it is locked, stop there.
 4. Only then look for the limit in the program.
 
@@ -180,7 +182,7 @@ but I couldn't confirm which part number does, or what messages it needs.
 | **Bench attempt** | **about $400 to $700** |
 | If the unit really lacks the function: column from a Limited | plus $300 to $1,600 |
 
-**Verdict: no.** The likely result is a unit that ignores the request. If it works, the car has a power steering that believes it is parked while it drives, fed by a hobby board that must never fail.
+**Verdict: no, and decided so on 2026-12-30.** The likely result is a unit that ignores the request. If it works, the car has a power steering that believes it is parked while it drives, fed by a hobby board that must never fail.
 
 ### H. Motor on the steering wheel
 Motors for tractor steering (Keya KY170 and KY173, 12 V, 7 Nm, 13 Nm peak, about $299 to $616 [11]) are strong enough: the driver uses 2 to 3.5 Nm. The car's power steering would help it like a hand, without a firmware change.
@@ -188,7 +190,7 @@ But it sits in front of the airbag, can fight or injure the driver's hands, isn'
 
 ### I. Torque interceptor
 A box between the torque sensor and the computer that adds to the driver's hand. It is sold for certain Mazdas, none for Hyundai. **Building our own is worked out in [TORQUE-INTERCEPTOR.md](TORQUE-INTERCEPTOR.md).** In short: it was done on a Kia Soul and
-would very probably work here, with 1.1 to 1.9 Nm of faked hand for ordinary corners. The danger is a fault that sends full strength. So: after B, on a bench, not in the car.
+would very probably work here, with 1.1 to 1.9 Nm of faked hand for ordinary corners. The danger is a fault that sends full strength. B is done and gave nothing above 409, so this is the main path now: on a bench, not in the car.
 
 ### K. Full bypass: own motor controller (VESC, ODrive)
 Take the motor away from Hyundai's computer and drive it with a separate controller. Gemini is right that this alone removes every limit of the unit. It also removes the unit: **no power steering for the driver** unless we write that too, from the torque
@@ -294,8 +296,8 @@ It works on the driver's side of the torque sensor, so **the car's own power ste
 2. **The driver as the motor, $0.** The recordings already hold how many Nm the hand adds. In normal corners, pull lightly the way the car already turns, enough to finish the turn. The logs then show how much is missing
    in each corner, and that is what any motor or firmware would have to supply. No part needed.
 3. **Alignment printout, about $100 to $200 (estimate),** only if it pulls or the tires wear unevenly. It also shows the real caster.
-4. **Lot test of the torque limit** (B). If 512 is accepted, every physical idea here is unnecessary for holding corners.
-5. **Only if B fails and the wish stays:** a wheel motor on a bench, with the used column from E, never first in the car.
+4. **Done: the limit of the request** (B). It is 409, so holding ordinary corners needs more than the request can give.
+5. **Next, if the wish stays:** the used column on a bench, listening to its sensor ([plan](TORQUE-INTERCEPTOR.md#bench-plan)).
 
 ## Not possible with the stock car
 
@@ -319,34 +321,26 @@ Not legal advice.
 
 | Plan | Money | What you get |
 |---|---|---|
-| **Recommended: A, B, C** | **$0** | The real limit of this car, and up to a third more torque below 20 mph |
+| **For driving: A** | **$0** | 409, the most this unit takes. With C on top, full torque comes sooner |
 | With D | up to about $200 (estimate) | The same, with the steering as light as Hyundai meant it |
-| If B stops near 409 and curiosity wins: E, bench only | $175, then up to about $900 (estimate) | Knowledge and a spare column. Perhaps nothing for driving |
-| If B isn't enough: I, bench only | about $624 to listen, $790 in all (estimate) | Knowledge, and a working bench model |
+| E, bench only | $175, then up to about $900 (estimate) | Knowledge and a spare column. Perhaps nothing for driving |
+| **For more strength: I, bench only** | about $641 to listen, $789 in all (estimate) | Knowledge, and a working bench model |
 | F, G, H, K, and the physical changes above | $0 | Don't, except tires and alignment |
 
 If full city corners without a hand are the goal, the better buy is some day **a car whose steering takes angle commands**, not parts for this one.
 
 ## First step
 
-**The operator decides one thing: may panda allow more than 409, below 20 mph, in a test version for an empty lot?**
-
-If yes, that version is built with the steps from B, checked with opendbc's safety and mutation tests, and installed only for the test. Then, dry and empty lot, nobody around, hands loosely on the wheel, foot over the brake:
-
-0. **The driving model won't drive circles in an empty lot.** openpilot's joystick mode does: it commands the torque directly, in steps of 5% (`openpilot/tools/joystick`). Today it stops at 384, so the test version has to allow the steps. A second person
-   works the laptop. The driver only drives.
-1. Start at 409, 5 to 8 mph, one tightening circle each way. Then one step up at a time.
-2. Stop at the first dash warning, jerk or moment without steering.
-3. Afterwards the recording is read: request against motor output, wheel angle reached, fault flags.
-4. The normal version goes back on.
+**Costs nothing:** photos of the sensor cable and the unit's label under the dash, engine off, nothing unplugged, and a question at a dealer's parts desk. Then Bryan decides whether the used column is worth about $640 with everything around it. The steps are in
+[TORQUE-INTERCEPTOR.md](TORQUE-INTERCEPTOR.md#bench-plan).
 
 **Meanwhile, free:** check the cold tire pressure. And in a corner, **a light pull in the same direction** helps the 3X: it keeps its full torque and the power steering adds its own. Pulling against it takes torque away.
 
 ## What is not certain
 
-- No bench or lot test was done. That 512 is accepted is a hope, not a finding.
+- The limit rests on one fault, standing still, to the left. The exact number between 409 and 432, and whether it differs while rolling, is open. No bench test was done.
 - The need of a corner rests on one car, 67 minutes and a rough conversion from hand to motor.
-- Today's drives were scanned for faults ten times a second in the small recordings of six drives (283 minutes); only four minutes were read in full. The only faults were at standstill and not steering.
+- Today's drives were scanned for faults ten times a second in the small recordings of six drives (283 minutes); only four minutes were read in full. The only faults were at standstill and not steering, until the standstill test caused one.
 - Whether a fault leaves normal power steering working was not tested. It should, as only the lane-keeping part gives up.
 - Shop pages blocked some lookups, so parts for parking assist are unconfirmed. Check any part by VIN with a dealer before buying.
 
