@@ -55,7 +55,7 @@ async function linksPage(alive) {
     await load();
   };
 
-  function change(s) {
+  function change(s) {  // "Edit" on a link
     const title = el("input", {type: "text", id: "change-title", maxlength: 80, value: s.title, placeholder: "Shared video", autocomplete: "off"});
     const until = el("select", {id: "change-until"}, el("option", {value: ""}, s.expires ? "Until " + dated(s.expires) : "Never ends"), ENDS.map(([seconds, text]) => el("option", {value: seconds}, seconds ? text + " from now" : "Never ends")));
     const format = el("select", {id: "change-format"}, el("option", {value: ""}, "As it is: " + s.videos.map((v) => v.name).join(", ")), formats.map((f) => el("option", {value: f.id}, f.name)));
@@ -65,17 +65,18 @@ async function linksPage(alive) {
       effect.hidden = !f;
       if (f) effect.textContent = "Its video is made again, with " + listed_(f.cameras) + " as far as the drive has them. Whoever has the link sees the new one." + (f.cameras.includes("cabin") ? " The cabin camera shows who is in the car." : "");
     });
-    const shows = el("input", {type: "checkbox", id: "change-engaged"});
+    const shows = el("input", {type: "checkbox", id: "change-engaged"}), touches = el("input", {type: "checkbox", id: "change-touches"});
     const download = el("input", {type: "checkbox", id: "change-download"}), secret = el("select", {id: "change-secret"}, (s.password ? [["", "Keep the password"], ["new", "Another password"], ["none", "No password"]] : [["", "No password"], ["new", "Set a password"]])
       .map(([key, text]) => el("option", {value: key}, text)));
     const password = el("input", {type: "text", id: "change-password", maxlength: 128, autocomplete: "off", autocapitalize: "none", placeholder: "At least 6 characters", "aria-label": "New password", hidden: ""});
     download.checked = s.download;
     shows.checked = s.engaged !== false;
+    touches.checked = Boolean(s.touches);
     secret.addEventListener("change", () => { password.hidden = secret.value !== "new"; });
     const problem = el("p", {class: "problem", role: "alert"});
     const box = el("dialog", {"aria-labelledby": "change", onclick: (event) => { if (event.target === box) box.close(); }, onclose: () => box.remove()}, el("form", {class: "inside form", onsubmit: async (event) => {
       event.preventDefault();
-      const fields = {title: title.value, download: download.checked, engaged: shows.checked};
+      const fields = {title: title.value, download: download.checked, engaged: shows.checked, touches: touches.checked};
       if (until.value !== "") fields.expires = Number(until.value);
       if (secret.value) fields.password = secret.value === "new" ? password.value : "";
       if (secret.value === "new" && !password.value) { problem.textContent = "Type the new password."; return; }
@@ -87,9 +88,11 @@ async function linksPage(alive) {
         toast(made?.share.videos.some((v) => v.made < v.of || !v.of) ? "Saved. Its video is being made again." : "Saved.");
         load();
       } catch (error) { problem.textContent = error instanceof Offline ? "No connection, so it isn't saved." : error.message; }
-    }}, el("h2", {id: "change"}, "Change this link"), el("label", {for: "change-title"}, "Title"), title, el("label", {for: "change-until"}, "Works until"), until,
+    }}, el("h2", {id: "change"}, "Edit this link"), el("label", {for: "change-title"}, "Title"), title, el("label", {for: "change-until"}, "Works until"), until,
     el("label", {for: "change-secret"}, "Password"), secret, password, formats.length ? [el("label", {for: "change-format"}, "Format"), format, effect] : null, el("label", {class: "check", for: "change-download"}, download, el("span", {}, "They can save the video")),
-    el("label", {class: "check", for: "change-engaged"}, shows, el("span", {}, "They see where WhiskersPilot was on")), problem,
+    el("label", {class: "check", for: "change-engaged"}, shows, el("span", {}, "They see where WhiskersPilot was on")),
+    el("label", {class: "check", for: "change-touches"}, touches, el("span", {}, "They see where the wheel, gas or brake were touched while it was on")),
+    el("a", {class: "button", href: "#/edit/" + s.source + "/" + s.drive + "?link=" + s.id, onclick: () => box.close()}, icon("film"), "Change the part, cameras or sound"), problem,
     el("div", {class: "actions"}, el("button", {type: "button", onclick: () => box.close()}, "Cancel"), el("button", {class: "main", type: "submit"}, "Save"))));
     document.body.append(box);
     box.showModal();
@@ -139,7 +142,7 @@ async function linksPage(alive) {
     update(first);
     const node = el("article", {class: "panel link"}, picture, el("div", {class: "grow"}, about,
       el("div", {class: "actions"}, el("button", {class: "main", type: "button", onclick: (event) => copied(url, event.currentTarget)}, icon("copy"), "Copy link"), send(s.title, url), el("a", {class: "button", href: url, target: "_blank", rel: "noopener"}, icon("open"), "Open"),
-        el("button", {type: "button", onclick: () => change(s)}, icon("edit"), "Change"),
+        el("button", {type: "button", onclick: () => change(s)}, icon("edit"), "Edit"),
         el("button", {class: "danger", type: "button", onclick: async () => {
           if (await question({title: "End this link?", text: "It stops working at once, also for who is watching right now. This can't be undone.", action: "End link", danger: true})) act(s.id + "/end", null, "The link has ended.")();
         }}, icon("close"), "End link"))));

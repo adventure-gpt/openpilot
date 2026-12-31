@@ -630,6 +630,8 @@ class Handler(BaseHTTPRequestHandler):
       return self.json({"share": shares.create(fields), "site": self.app.site})
     if not what:
       return self.json({"share": shares.change(which, fields), "site": self.app.site})
+    if what == "edit":
+      return self.json({"share": shares.edit(which, fields), "site": self.app.site})
     if what == "again":
       return self.json({"share": shares.again(which, fields), "site": self.app.site})
     if what == "end":

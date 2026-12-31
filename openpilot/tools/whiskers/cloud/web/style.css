@@ -248,13 +248,20 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
 .cinema .past .engaged { opacity: 1; }
 .cinema .past { clip-path: inset(0 calc(100% - var(--at, 0%)) 0 0); }
 .cinema .unsure { background: repeating-linear-gradient(-45deg, var(--edge) 0 2px, transparent 2px 5px); }
+/* the driver's touches, above the line: told apart by shape as well as color */
+.cinema .touch { position: absolute; top: 9px; height: 8px; min-width: 8px; margin-left: -1px; border-radius: 2px; background: var(--amber); }
+.cinema .touch.steering { border-radius: 4px; }
+.cinema .touch.gas { background: var(--green); clip-path: polygon(0 100%, 4px 0, calc(100% - 4px) 0, 100% 100%); }
+.cinema .touch.brake { background: #ff5468; }
+.cinema .sample-of.touch { width: 9px; height: 9px; min-width: 0; margin: 0; }
 .legend { display: flex; flex-wrap: wrap; gap: 0 18px; padding: 0 18px 8px; color: var(--soft); font-size: 14px; font-variant-numeric: tabular-nums; }
 .legend > span, .by-now { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .by-now { margin-left: 10px; color: var(--muted); font-size: 14px; }
 .by-now.on { color: var(--cyan); font-weight: 600; }
 .cinema .sample-of { position: static; flex: none; display: inline-block; width: 18px; height: 12px; min-width: 0; border-radius: 3px; opacity: 1; }
 @media (forced-colors: active) {  /* the browser takes every background away that isn't one of its own colors */
-  .timeline > *, .engaged, .sample-of { forced-color-adjust: none; }
+  .timeline > *, .engaged, .touch, .sample-of { forced-color-adjust: none; }
+  .touch, .cinema .touch.gas, .cinema .touch.brake { background: CanvasText; }
   .whole, .have { background: GrayText; }
   .now { background: CanvasText; }
   .engaged { background: Highlight; }

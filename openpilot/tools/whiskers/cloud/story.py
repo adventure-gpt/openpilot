@@ -1,4 +1,5 @@
-"""What happened in a drive, out of the small logs (qlog): speed, where openpilot was driving, and the way it went, in step with the video.
+"""What happened in a drive, out of the small logs (qlog): speed, where openpilot was driving, where the driver touched the wheel or a pedal, and the way it
+went, in step with the video.
 
 The server has neither a Python package for zstd nor one for Cap'n Proto. The first is used straight from the system's library, or on Windows, where the
 archive is (pipeline/archive_service.py), from Python's package after all. Of the second only as much
@@ -23,14 +24,20 @@ except ImportError:  # on the server, where this folder is all there is
   import media  # ty: ignore[import-not-found]
 
 LIMIT = 200_000_000  # unpacked
-STORY = 1  # changes when a story has to be made again
+STORY = 2  # changes when a story has to be made again
 LOGS = ("qlog.zst", "qlog.bz2", "qlog")
 
 # cereal: which member of Event it is, and where the numbers are in it. Byte offsets; for a yes or no, the bit
 EVENT_WHICH, EVENT_TIME = 8, 0
 CAR_STATE, SELFDRIVE_STATE, GPS_EXTERNAL, GPS = 21, 128, 47, 20
 V_EGO, ENABLED = 0, 16
+PRESSES = {"gas": 64, "brake": 65, "steering": 66}
 LATITUDE, LONGITUDE, HAS_FIX = 8, 16, 480
+# The driver's touches that count are those while WhiskersPilot was on, as in drive_summary: the brake ends it at once, so a moment after still counts
+ENGAGED_HOLD = 0.7
+AFTER = 2.0  # how much of a press of the brake is shown after it switched WhiskersPilot off
+ONE = 1.0    # presses of the same kind that are closer than this are one
+SAMPLE = 0.1  # the small log has ten of them a second
 
 
 class _Buffer(ctypes.Structure):
@@ -160,14 +167,23 @@ def bit(numbers, at: int) -> bool:
 
 
 def read_minute(path: Path) -> dict:
-  """Twice a second the speed, once a second the place, and when openpilot was switched on and off. Times are the device's own, in seconds."""
+  """Twice a second the speed, once a second the place, when openpilot was switched on and off, and while the wheel and the pedals were pressed.
+  Times are the device's own, in seconds."""
   speeds, places, engaged, last = [], [], [], None
+  presses: dict = {kind: [] for kind in PRESSES}
   for which, nanos, numbers in events(unpack(path), {CAR_STATE, SELFDRIVE_STATE, GPS, GPS_EXTERNAL}):
     t = round(nanos / 1e9, 2)
     if which == CAR_STATE:
       v = number(numbers, "<f", V_EGO)
       if math.isfinite(v) and (not speeds or t - speeds[-1][0] >= 0.5):
         speeds.append([t, round(max(0.0, v), 1)])
+      for kind, at in PRESSES.items():
+        if bit(numbers, at):
+          held = presses[kind]
+          if held and t - held[-1][1] < 0.3:
+            held[-1][1] = round(t + SAMPLE, 2)
+          else:
+            held.append([t, round(t + SAMPLE, 2)])
     elif which == SELFDRIVE_STATE:
       on = bit(numbers, ENABLED)
       if on != last:
@@ -177,7 +193,7 @@ def read_minute(path: Path) -> dict:
       latitude, longitude = number(numbers, "<d", LATITUDE), number(numbers, "<d", LONGITUDE)
       if bit(numbers, HAS_FIX) and abs(latitude) <= 90 and abs(longitude) <= 180 and (latitude or longitude) and (not places or t - places[-1][0] >= 0.9):
         places.append([t, round(latitude, 5), round(longitude, 5)])
-  return {"speed": speeds, "places": places, "engaged": engaged}
+  return {"speed": speeds, "places": places, "engaged": engaged, "presses": presses}
 
 
 class Stories:
@@ -206,7 +222,7 @@ class Stories:
         try:
           found = read_minute(path)
         except (struct.error, IndexError, ValueError):
-          found = {"speed": [], "places": [], "engaged": []}
+          found = {"speed": [], "places": [], "engaged": [], "presses": {}}
       found["stamp"] = stamp
     except OSError:
       return None  # deleted just now
@@ -223,6 +239,7 @@ class Stories:
     """Times in seconds of the drive, as in media.Media.stream's minutes."""
     clock = self.media.clock(drive)
     speed, places, engaged, known, open_since, last = [], [], [], [], None, None
+    presses: dict = {kind: [] for kind in PRESSES}
     for m, (begin, length) in sorted(clock.items()):
       found, small = self.minute(drive, m), self.media.playable(drive, m, "small")
       if found is None or small is None:
@@ -236,6 +253,8 @@ class Stories:
         return round((begin + (since if since < media.WRAP // 2 else since - media.WRAP)) / media.CLOCK, 1)
       speed += [[when(t), v] for t, v in found["speed"]]
       places += [[when(t), a, o] for t, a, o in found["places"]]
+      for kind, held in found["presses"].items():
+        presses[kind] += [[when(a), when(b)] for a, b in held]
       start, last = begin / media.CLOCK, round((begin + length) / media.CLOCK, 1)
       changes = [[max(start, when(t)), on] for t, on in found["engaged"]]
       if changes:
@@ -252,11 +271,13 @@ class Stories:
           open_since = None
     if open_since is not None and last is not None:
       engaged.append([open_since, last])
-    return {"speed": speed, "places": places, "engaged": [e for e in engaged if e[1] > e[0]], "known": known}
+    engaged = [e for e in engaged if e[1] > e[0]]
+    touches = {kind: touched(kind, held, engaged) for kind, held in presses.items()}
+    return {"speed": speed, "places": places, "engaged": engaged, "known": known, "touches": touches}
 
   def engaged(self, drive: str, minutes: list) -> dict:
     """Where openpilot was driving in a video that shows these minutes of a drive (cut.Cut.minutes), in the video's own time: nothing is said about what
-    isn't in it. unsure: where no log says so."""
+    isn't in it. unsure: where no log says so. touches: [from, to, "steering", "gas" or "brake"], where the driver touched the wheel or a pedal meanwhile."""
     told = self.story(drive)
     engaged, known = as_shown(told["engaged"], minutes), as_shown(told["known"], minutes)
     unsure, at, end = [], 0.0, sum(m[3] for m in minutes)
@@ -264,7 +285,34 @@ class Stories:
       if a - at > 1:
         unsure.append([round(at, 2), round(a, 2)])
       at = max(at, b)
-    return {"engaged": engaged, "unsure": unsure}
+    touches = sorted([a, b, kind] for kind, held in told["touches"].items() for a, b in as_shown(held, minutes))
+    return {"engaged": engaged, "unsure": unsure, "touches": touches}
+
+
+def touched(kind: str, held: list, engaged: list) -> list:
+  """Of the presses of one kind, in the drive's time, those that the driver made while WhiskersPilot was on. A hand on the wheel counts while it is on. A
+  pedal has to be pressed anew while it is on, or just after: who engages with the foot still on the gas hasn't stepped in."""
+  joined: list = []
+  for a, b in sorted(held):
+    if joined and a - joined[-1][1] < 0.3:  # over the end of a minute
+      joined[-1][1] = max(joined[-1][1], b)
+    else:
+      joined.append([a, b])
+  found: list = []
+  for a, b in joined:
+    for on, off in engaged:
+      if kind == "steering" and a < off and b > on:
+        begin, end = max(a, on), min(b, off)
+      elif kind != "steering" and on <= a < off + ENGAGED_HOLD:
+        begin, end = a, min(b, off + AFTER)
+      else:
+        continue
+      if found and begin - found[-1][1] < ONE:
+        found[-1][1] = round(max(found[-1][1], end), 1)
+      else:
+        found.append([round(begin, 1), round(end, 1)])
+      break
+  return found
 
 
 def as_shown(stretches: list, minutes: list) -> list:

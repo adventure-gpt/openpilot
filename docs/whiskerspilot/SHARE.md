@@ -18,7 +18,8 @@ Press **Share** on a drive, or **New link** on the Share page and pick a drive t
    sound, it says so.
 4. **Result** plays it as a visitor sees it, at once. **Save as a file** is there when the file is made.
 5. **Create link**: a title, how long it works (1 day, 1 week, 30 days, 90 days or forever), a password if you want one, whether visitors can save the video, and
-   whether they [see where WhiskersPilot was on](#where-whiskerspilot-was-on).
+   whether they [see where WhiskersPilot was on](#where-whiskerspilot-was-on),
+   and whether they [see where the wheel, gas or brake were touched](#where-the-driver-stepped-in).
    **Offer other formats too** lets them choose, for example a small one for a bad connection. **Own cuts** gives one of them other parts of the drive than the first has.
 
 It tells you when the cabin camera or the sound is in it. Undo and redo are there, and what you were doing is still there after a reload. A link shows three hours at most.
@@ -31,7 +32,7 @@ The 3X sends the small video of the road first, and the full videos of all camer
 several cameras can only show the road. The editor says so under the formats, the missing cameras are striped in the little pictures, also in the player.
 
 A link keeps the cameras that it was made with. When the missing ones arrive, the Share page says it and has a button to **add** them: the address stays, and the video is made
-again. Nothing is added by itself, because whoever has the link would suddenly see the cabin. **Change** can also give a link that was sent another **format**.
+again. Nothing is added by itself, because whoever has the link would suddenly see the cabin. **Edit** can also give a link that was sent another **format**.
 
 ### Going to another moment
 
@@ -45,13 +46,25 @@ The line below a link's video is thicker and cyan where WhiskersPilot was engage
 next to the time whether it is on at that moment. The mouse, or a finger that drags, shows the same for the place that it is at, and screen readers are told too. Where
 a part of the drive has no log, the line is striped and it says **Not recorded**, not off. **Result** in the editor shows it as well.
 
-It is on for every link, also for those that were sent before there was this. **They see where WhiskersPilot was on**, in the editor and under **Change**, turns it off for a link. It is
+It is on for every link, also for those that were sent before there was this. **They see where WhiskersPilot was on**, in the editor and under **Edit**, turns it off for a link. It is
 not in the video itself: a saved file, the small floating window, and the full screen of an iPhone, which is Apple's own player, don't have it.
+
+### Where the driver stepped in
+
+**They see where the wheel, gas or brake were touched while it was on** is off unless you turn it on, when you make a link or later. Then small marks stand above the line of the
+link's video: a round amber one where the wheel was nudged, a green wedge where the gas was pressed, a red square where the brake was. Below the line it counts them, and at
+such a moment the word beside the time says which. So the video says how much of the driving WhiskersPilot did by itself.
+
+Only touches while WhiskersPilot was on count: with it off, the driver drives anyway. The brake that switches it off counts, as does another press within 0.7 seconds after, and
+of that press two seconds are shown. A foot that was already on the gas when it was switched on doesn't count. Presses of the same kind less than a second apart are one.
+The marks are not in the video itself.
 
 ## Looking after links
 
-The Share page lists them: what each shows, until when, and how often it was opened. **Change** sets another title, time, password or format, and what visitors may see and save. **End link** stops it at once, also for
-who is watching right now. An ended link can't be brought back; make a new one.
+The Share page lists them: what each shows, until when, and how often it was opened. **Edit** sets another title, time, password or format, and what visitors may see and save.
+**Change the part, cameras or sound** there opens the editor on the link, with its parts, muted places, formats and settings; **Save changes** makes the video again at the same
+address. Whoever has the link sees the new one. While its drive is deleted from the cloud, only the settings can be changed. **End link** stops a link at once, also for who is
+watching right now. An ended link can't be brought back; make a new one.
 
 | | From the cloud | From the archive |
 |---|---|---|
@@ -82,7 +95,7 @@ there stays until you change which one is used first. Changing a format doesn't 
 
 - The address has 128 random bits. It is in no list, and search engines are told to stay away. Whoever gets it from somebody else can watch too, unless there is a password.
 - Behind a link there is only its own video. No other second, camera or drive can be asked for, and nothing shows the drive's name, the place, the date or whose it is.
-- Where WhiskersPilot was on is told in the video's own time and only for the parts that it shows, or not at all if you turn that off.
+- Where WhiskersPilot was on is told in the video's own time and only for the parts that it shows, or not at all if you turn that off. The driver's touches are told the same way, and only if you turn them on.
 - Muted parts, what was cut out, and cameras that were left out aren't in the file at all. A video without sound has no sound track.
 - A wrong, an ended and an expired address all get the same answer.
 - Passwords are stored as salted scrypt hashes. Wrong ones have to wait, as on the sign-in page.
@@ -114,7 +127,7 @@ Still made anew: other sizes (Best quality, Small file), HEVC, 10 or 5 pictures 
   ones. An older version of the program ignores them, so `rollback` works, and links work again after the next `deploy`. What the links take counts as used room, and
   the clean-up doesn't touch it; the Status page shows it as **Behind links**.
 - Where WhiskersPilot was on comes from `selfdriveState.enabled` in the drive's small logs, ten times a second, as in the player (`story.py`). `Stories.engaged()` turns it into the
-  time of the video. The link keeps it in `shares.json`, as its drive may be deleted before it ends. For the archive the PC says it.
+  time of the video. The touches are `steeringPressed`, `gasPressed` and `brakePressed` of `carState` in the same logs (`story.touched()` says which count). The link keeps it in `shares.json`, as its drive may be deleted before it ends. For the archive the PC says it.
 - The page of a link asks for its scripts under an address with the version in it (`/fresh/<version>/feed.js`). Under their plain names the app's service worker would answer
   whoever has the app installed, with the scripts of the version that the app has.
 - In the browser: `kit.js` and `feed.js` are shared by the app and the visitor's page, `formats.js`, `editor.js` and `links.js` are the owner's, `share.html` and `share.js` the visitor's.

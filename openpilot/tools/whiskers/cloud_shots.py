@@ -47,6 +47,8 @@ TALK = "0000000b--dddddddddd"  # three cameras that look different, and sound
 SMALL_ONLY = "0000000c--dddddddddd"  # the same, as the 3X sends it first: only the small video of the road
 LONG = "0000000d--dddddddddd"  # ten minutes of that
 DROVE = ((12, 48.5), (55, 72))  # where WhiskersPilot was on in it, by its logs. The long one has its first minute ten times
+# where the driver touched the wheel and the pedals in it: a brake that ends the first stretch, and a nudge and the gas during the others
+PRESSED = {"steering": ((30, 30.6), (60, 60.6)), "gas": ((58, 59),), "brake": ((48.7, 49.3),)}
 ONLY_THERE, COMING, SECRET = "00000000--eeeeeeeeee", "00000002--aaaaaaaaaa", "s" * 43  # in the archive on the PC
 KINDS = ("bookmark", "hardBraking", "strongTakeover", "jolt", "takeControl", "factoryWarning", "factoryBraking", "factoryAebLost", "openpilotWarning")
 #         days ago, hour, minutes besides the last 20 seconds, look, miles, share by WhiskersPilot, marks, kept
@@ -238,7 +240,8 @@ def make_film(folder: Path, videos: Path) -> Path:
     list(pool.map(lambda job: one(*job), jobs))
   (new / "files" / "record.json").write_text(json.dumps({**record(TALK), "seconds": 90}))
   for minute, seconds in ((0, 60), (1, 30)):
-    (new / "files" / str(minute) / "qlog.bz2").write_bytes(made.qlog([(a + 5, b + 5) for a, b in DROVE], 60 * minute + 5, seconds))
+    presses = {kind: [(a + 5, b + 5) for a, b in held] for kind, held in PRESSED.items()}
+    (new / "files" / str(minute) / "qlog.bz2").write_bytes(made.qlog([(a + 5, b + 5) for a, b in DROVE], 60 * minute + 5, seconds, presses=presses))
   new.rename(folder)
   return folder
 
@@ -1589,6 +1592,13 @@ class Sharing(Archive):
       self.expect(page.run("document.querySelectorAll('.cinema .bars > *').length === 0 && document.querySelector('.cinema .legend').hidden"),
                   "the result shows where WhiskersPilot was on although the link won't")
       page.run("document.getElementById('link-engaged').click()")
+      self.expect(page.run("document.querySelectorAll('.cinema .touch').length === 0"), "the result shows touches that the link won't")
+      page.run("document.getElementById('link-touches').click()")
+      self.until(page, "document.querySelectorAll('.cinema .timeline .touch').length > 0 && " +
+                 "/(Wheel nudged|Gas|Brake) \\d/.test(document.querySelector('.cinema .legend').innerText)",
+                 "the result doesn't show where the wheel and the pedals were touched", 10)
+      page.screen(self.out / "result_touches.png")
+      page.run("document.getElementById('link-touches').click()")
     page.run("document.getElementById('link-title').value = 'Dusk on the highway'")
     page.run(press("Create link"))
     self.until(page, "document.querySelector('dialog.ready') !== null", "there is no link")
@@ -1645,6 +1655,31 @@ class Sharing(Archive):
     self.screen(page, *IPHONE, NOTCH)
     page.call("Network.setCookies", cookies=[{k: c[k] for k in ("name", "value", "domain", "path", "secure", "httpOnly") if k in c} for c in cookies])
 
+  def edit_link(self, page: Page, address: str) -> None:
+    """A link that was sent gets another end, and shows the touches. Its address stays."""
+    page.show_as_is(f"{SITE}/#/links")
+    page.wait_for("Opened")
+    card = f"[...document.querySelectorAll('.link')].find((l) => l.querySelector('a[href={json.dumps(address)}]'))"
+    page.run(f"[...{card}.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Edit').click()")
+    self.until(page, "document.querySelector('dialog #change-touches') !== null", "a link can't be edited")
+    self.look(page, "link_edit", "Change the part, cameras or sound", tabs=False)
+    page.run("document.querySelector('dialog a.button').click()")
+    self.until(page, self.READY_BOARD, "the editor doesn't open on a link", 30)
+    self.until(page, "document.getElementById('link-title')?.value === 'Dusk on the highway' && document.body.innerText.includes('Save changes')",
+               "the editor doesn't begin with what the link says")
+    before = page.run(self.LINE)
+    page.run("(() => { const end = document.querySelector('.trim input[aria-label=End]'), [m, s] = end.value.split(':'); " +
+             "end.value = String(60 * m + Number(s) - 3); end.dispatchEvent(new Event('change')); })()")
+    self.until(page, f"{self.LINE} !== {json.dumps(before)}", "the end of a link's part can't be changed")
+    page.run("document.getElementById('link-touches').click()")
+    self.look(page, "link_editor", "Save changes")
+    page.run(press("Save changes"))
+    self.until(page, "location.hash === '#/links'", "a changed link isn't saved", 30)
+    page.show_as_is(address)
+    page.wait_for("Dusk")
+    self.until(page, "document.querySelectorAll('.cinema .timeline .touch').length > 0", "the edited link doesn't show the touches", 30)
+    self.look(page, "link_touches", "Dusk", tabs=False)
+
   def list_and_end(self, page: Page, cloud: str) -> None:
     page.show_as_is(f"{SITE}/#/links")
     self.look(page, "links", "Opened 1 time")
@@ -1661,7 +1696,7 @@ class Sharing(Archive):
     page.show_as_is(f"{SITE}/#/links")
     page.wait_for("Opened 1 time")
     ours = "[...document.querySelectorAll('.link')].find((l) => l.innerText.includes('Cloud') && !l.innerText.includes('Just now'))"
-    page.run(f"[...{ours}.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Change').click()")
+    page.run(f"[...{ours}.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Edit').click()")
     self.until(page, "document.getElementById('change-engaged')?.checked === true", "a link doesn't say that it shows where WhiskersPilot was on")
     page.run("document.getElementById('change-engaged').click()")
     self.look(page, "link_change", "They see where WhiskersPilot was on", tabs=False)
@@ -1672,6 +1707,7 @@ class Sharing(Archive):
     self.until(page, "document.querySelector('.cinema .time')?.innerText.length > 5", "a changed link doesn't open")
     self.expect(page.run("document.querySelectorAll('.cinema .bars > *').length === 0 && document.querySelector('.cinema .legend').hidden && " +
                          "!('engaged' in about.videos[0])"), "a link still tells where WhiskersPilot was on after that was turned off")
+    self.edit_link(page, cloud)
     page.show_as_is(f"{SITE}/#/links")
     page.wait_for("Opened 1 time")
     page.run("[...document.querySelectorAll('.link')].find((l) => l.innerText.includes('Cloud') && !l.innerText.includes('Just now'))" +

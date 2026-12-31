@@ -22,7 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 try:
-  from openpilot.tools.whiskers.cloud import account, cut, desktop, formats, media, server, shares, store
+  from openpilot.tools.whiskers.cloud import account, cut, desktop, formats, media, server, shares, store, story
   from openpilot.whiskers.tests import cloud_media as made
 except ImportError:  # on the server box
   import account  # ty: ignore[import-not-found]
@@ -34,6 +34,7 @@ except ImportError:  # on the server box
   import server  # ty: ignore[import-not-found]
   import shares  # ty: ignore[import-not-found]
   import store  # ty: ignore[import-not-found]
+  import story  # ty: ignore[import-not-found]
 try:
   from openpilot.tools.whiskers.pipeline import archive, archive_service
 except (ImportError, SyntaxError):
@@ -751,10 +752,11 @@ class TestCamerasOfALink(Doors):
     self.assertEqual(self.numbers(self.shares.folder / share["id"] / "poster.jpg"), [("road", 80)])
 
 
-def drove(files: Path, stretches: list, minutes: tuple = (0, 1)) -> None:
+def drove(files: Path, stretches: list, minutes: tuple = (0, 1), presses: dict | None = None) -> None:
   """Writes the logs of a drive that was engaged in these stretches, in seconds of the drive. The videos' own clock is five seconds ahead."""
   for minute in minutes:
-    (files / str(minute) / "qlog.bz2").write_bytes(made.qlog([[a + 5, b + 5] for a, b in stretches], 60 * minute + 5, (8, 6)[minute]))
+    later = None if presses is None else {kind: [[a + 5, b + 5] for a, b in held] for kind, held in presses.items()}
+    (files / str(minute) / "qlog.bz2").write_bytes(made.qlog([[a + 5, b + 5] for a, b in stretches], 60 * minute + 5, (8, 6)[minute], presses=later))
 
 
 class TestEngaged(Doors):
@@ -840,6 +842,174 @@ class TestEngaged(Doors):
     said = self.owner(f"/cut/{DRIVE}/{spec}/state.json")
     self.same(said["engaged"], [[1, 3]])
     self.assertEqual(said["unsure"], [])
+
+
+class TestWhatCounts(unittest.TestCase):
+  """Which presses of the wheel and the pedals are the driver stepping in: those while WhiskersPilot was on."""
+
+  def test_only_while_it_was_on(self):
+    on = [[10, 20], [30, 40]]
+    self.assertEqual(story.touched("gas", [[5, 6], [12, 13], [25, 26]], on), [[12, 13]])
+    self.assertEqual(story.touched("steering", [[9, 11], [19.5, 22], [22, 23]], on), [[10, 11], [19.5, 20]])
+    self.assertEqual(story.touched("gas", [[9, 11]], on), [], "engaging with the foot on the gas is not stepping in")
+
+  def test_the_brake_that_ends_it_counts_and_is_cut_short(self):
+    self.assertEqual(story.touched("brake", [[20.3, 35]], [[10, 20]]), [[20.3, 22]])
+    self.assertEqual(story.touched("brake", [[21, 22]], [[10, 20]]), [])
+
+  def test_close_ones_are_one_and_a_press_over_a_minute_is_not_two(self):
+    self.assertEqual(story.touched("steering", [[11, 11.5], [12, 12.5], [15, 16]], [[10, 20]]), [[11, 12.5], [15, 16]])
+    self.assertEqual(story.touched("gas", [[59.5, 60.0], [60.0, 61]], [[50, 70]]), [[59.5, 61]])
+
+
+class TestTouches(Doors):
+  ON = [[1, 7], [7.6, 64]]  # the first minute has 8 s of video, the second begins at 60
+  PRESSES = {"gas": [[2, 2.5]], "brake": [[7.0, 7.5]], "steering": [[3.5, 4], [61, 61.5]]}
+  RIGHT = [[1, 1.5, "gas"], [2.5, 3, "steering"]]  # of the part from 1 to 5
+
+  def setUp(self):
+    super().setUp()
+    drove(self.store.drives / DRIVE / "files", self.ON, presses=self.PRESSES)
+
+  def about(self, token: str) -> dict:
+    return json.loads(self.stranger(f"/s/{token}/about.json")[1])["videos"][0]
+
+  def same(self, found: list, right: list) -> None:
+    self.assertEqual([t[2] for t in found], [t[2] for t in right], found)
+    for one, other in zip(found, right):  # noqa: B905 - Python 3.8
+      self.assertAlmostEqual(one[0], other[0], delta=0.11)
+      self.assertAlmostEqual(one[1], other[1], delta=0.11)
+
+  def test_not_told_unless_chosen(self):
+    share = self.link()
+    self.assertEqual((share["touches"], "touches" in self.about(share["token"])), (False, False))
+
+  def test_in_the_video_s_own_time(self):
+    share = self.link(touches=True)
+    self.assertTrue(share["touches"])
+    self.same(self.about(share["token"])["touches"], self.RIGHT)
+    # the brake that ends it is there, and nothing from outside the part
+    later = self.link(recipe={"start": 6, "end": 63}, touches=True)
+    self.same(self.about(later["token"])["touches"], [[1, 1.5, "brake"], [3, 3.5, "steering"]])
+
+  def test_without_where_it_was_on(self):
+    share = self.link(touches=True, engaged=False)
+    said = self.about(share["token"])
+    self.assertNotIn("engaged", said)
+    self.same(said["touches"], self.RIGHT)
+
+  def test_turned_on_and_off_later_and_kept_without_the_drive(self):
+    share = self.link()
+    self.finish()
+    self.owner(f"/api/shares/{share['id']}", {"touches": True})
+    self.same(self.about(share["token"])["touches"], self.RIGHT)
+    self.finish()
+    self.owner(f"/api/drives/{DRIVE}/delete", {})
+    self.private.cutter._cuts.clear()
+    self.same(self.about(share["token"])["touches"], self.RIGHT)
+    self.owner(f"/api/shares/{share['id']}", {"touches": False})
+    self.assertNotIn("touches", self.about(share["token"]))
+
+  def test_what_was_kept_before_there_were_touches_is_looked_at_again(self):
+    share = self.link(touches=True)
+    self.finish()
+    self.about(share["token"])
+    video = self.shares.shares[share["id"]]["videos"][0]
+    video["engaged"] = {k: v for k, v in video["engaged"].items() if k != "touches"}
+    self.private.cutter._cuts.clear()  # as after a restart
+    self.same(self.about(share["token"])["touches"], self.RIGHT)
+
+
+class TestEditing(Doors):
+  """Its owner changes a link that was made: every part of it, at the same address."""
+
+  def edit(self, share: dict, right: int = 200, recipe: dict | None = None, **fields):
+    if recipe is not None:
+      fields["videos"] = [{"name": "Standard", "recipe": {**SMALL, **recipe}}]
+    answer = self.owner(f"/api/shares/{share['id']}/edit", fields, right=right)
+    return answer.get("share", answer)
+
+  def made_of(self, share: dict) -> dict:
+    return {p.name: p.stat().st_mtime_ns for p in (self.shares.folder / share["id"] / "0").glob("*.m4s")}
+
+  def test_another_part_is_made_again_at_the_same_address(self):
+    share = self.link()
+    self.finish()
+    before = self.numbers(self.play(share["token"])[0])
+    changed = self.edit(share, recipe={"start": 2, "end": 4}, title="Shorter")
+    self.assertEqual((changed["token"], changed["title"], changed["start"], changed["end"]), (share["token"], "Shorter", 2, 4))
+    self.assertLess(changed["seconds"], share["seconds"])
+    after = self.numbers(self.play(share["token"])[0])
+    self.assertLess(len(after), len(before))
+    self.assertNotEqual(after[0], before[0])
+    self.finish()
+    self.assertEqual(self.numbers(self.play(share["token"])[0]), after)
+
+  def test_cameras_sound_and_several_parts(self):
+    share = self.link()
+    changed = self.edit(share, recipe={"start": 1, "end": 3, "then": [[5, 6]], "cameras": ["wide"], "sound": False})
+    self.assertEqual((changed["cameras"], changed["sound"], changed["then"]), (["wide"], False, [[5, 6]]))
+    self.assertEqual(changed["videos"][0]["recipe"]["cameras"], ["wide"])
+    self.assertEqual(self.tracks(self.play(share["token"])[0]), ["video"])
+
+  def test_settings_alone_and_an_unchanged_video_keep_the_files(self):
+    share = self.link()
+    self.finish()
+    kept, recipe = self.made_of(share), share["videos"][0]["recipe"]
+    self.assertTrue(kept)
+    changed = self.edit(share, title="New", password="secret one", expires=3600, download=False, touches=True, engaged=False)
+    self.assertEqual((changed["title"], changed["password"], changed["download"], changed["touches"], changed["engaged"]), ("New", True, False, True, False))
+    self.assertEqual(self.made_of(share), kept)
+    changed = self.edit(share, videos=[{"name": "Renamed", "recipe": recipe}])
+    self.assertEqual((changed["videos"][0]["name"], self.made_of(share)), ("Renamed", kept))
+    self.assertEqual(self.stranger(f"/s/{share['token']}/about.json")[1].count(b'"locked": true') +
+                     self.stranger(f"/s/{share['token']}/about.json")[1].count(b'"locked":true'), 1)
+    self.edit(share, password="")
+    self.assertFalse(json.loads(self.stranger(f"/s/{share['token']}/about.json")[1]).get("locked"))
+
+  def test_it_outlasts_a_restart(self):
+    share = self.link()
+    self.edit(share, recipe={"start": 2, "end": 4}, touches=True)
+    saved = json.loads((self.root / shares.FILE).read_text())["shares"][share["id"]]
+    self.assertEqual((saved["videos"][0]["recipe"]["start"], saved["videos"][0]["recipe"]["end"], saved["touches"]), (2, 4, True))
+
+  def test_what_is_wrong_changes_nothing(self):
+    share = self.link()
+    before = json.loads((self.root / shares.FILE).read_text())
+    self.edit(share, right=400, recipe={"start": 2, "end": 4}, title="No", password="abc")
+    self.edit(share, right=400, title="No", videos=[])
+    self.edit(share, right=400, title="No", recipe={"start": 2, "end": 4, "cameras": ["nothing"]})
+    self.assertEqual(json.loads((self.root / shares.FILE).read_text()), before)
+
+  def test_a_deleted_drive_and_an_ended_link(self):
+    share = self.link()
+    self.finish()
+    self.owner(f"/api/drives/{DRIVE}/delete", {})
+    self.edit(share, right=409, recipe={"start": 2, "end": 4})
+    self.assertEqual(self.edit(share, title="Still")["title"], "Still")
+    self.owner(f"/api/shares/{share['id']}/end", {})
+    self.edit(share, right=409, title="Late")
+
+  def test_only_its_owner(self):
+    share = self.link()
+    status, _, _ = self.stranger(f"/api/shares/{share['id']}/edit", {"title": "Mine now"})
+    self.assertIn(status, (401, 403, 404))
+    self.assertEqual(self.owner("/api/shares")["shares"][0]["title"], share["title"])
+
+  def test_a_piece_of_the_old_video_does_not_stay(self):
+    """One that was being made while the part was changed."""
+    share = self.link()
+    make = self.private.cutter.fragment
+
+    def meanwhile(one, which, *more):
+      data = make(one, which, *more)
+      self.private.cutter.fragment = make
+      self.edit(share, recipe={"start": 2, "end": 3})
+      return data
+    self.private.cutter.fragment = meanwhile
+    name = share["id"]
+    self.shares.cook(name, self.shares.shares[name], 0, threading.Event())
+    self.assertEqual(list((self.shares.folder / name).rglob("*.m4s")), [])
 
 
 @unittest.skipIf(archive_service is None or FFMPEG is None, "the PC's service needs a newer Python, and ffmpeg")

@@ -208,7 +208,7 @@ class Shares:
     share = {"token": secrets.token_urlsafe(16), "secret": secrets.token_hex(32), "made": now(), "title": self.titled(fields.get("title")), "source": source,
              "drive": drive, "seconds": round(facts["seconds"], 2), "videos": videos, "sound": facts["sound"], "hasSound": facts["hasSound"],
              "expires": self.until(fields.get("expires", 0)), "download": bool(fields.get("download", True)), "password": self.hashed(fields.get("password")),
-             "engaged": bool(fields.get("engaged", True)),
+             "engaged": bool(fields.get("engaged", True)), "touches": bool(fields.get("touches", False)),
              "views": 0, "seen": None}
     with self.lock:
       if sum(not self.ended(s) for s in self.shares.values()) >= MOST:
@@ -223,24 +223,32 @@ class Shares:
     self.go_on()
     return self.told(name, share)
 
-  def change(self, name: str, fields: dict) -> dict:
+  def settings(self, fields: dict) -> dict:
+    """What a link says and allows, without its videos: only what is in fields."""
     changes: dict = {}
     if "title" in fields:
       changes["title"] = self.titled(fields["title"])
     if "expires" in fields:
       changes["expires"] = self.until(fields["expires"])
-    if "download" in fields:
-      changes["download"] = bool(fields["download"])
-    if "engaged" in fields:
-      changes["engaged"] = bool(fields["engaged"])
+    for flag in ("download", "engaged", "touches"):
+      if flag in fields:
+        changes[flag] = bool(fields[flag])
     if "password" in fields:
       changes["password"] = self.hashed(fields["password"])
+    return changes
+
+  def open_one(self, name: str) -> dict:
+    share = self.shares.get(name)
+    if share is None:
+      raise Refused(404, "This link isn't there anymore.")
+    if self.ended(share):
+      raise Refused(409, "This link has ended. Make a new one.")
+    return share
+
+  def change(self, name: str, fields: dict) -> dict:
+    changes = self.settings(fields)
     with self.lock:
-      share = self.shares.get(name)
-      if share is None:
-        raise Refused(404, "This link isn't there anymore.")
-      if self.ended(share):
-        raise Refused(409, "This link has ended. Make a new one.")
+      share = self.open_one(name)
       share.update(changes)
       self.save()
       return self.told(name, share)
@@ -249,14 +257,9 @@ class Shares:
     """Makes the videos of a link once more, at the same address and of the same part: in another format, with the cameras that were missing, or with
     or without sound. The sound stays as it was unless its owner says so."""
     with self.lock:
-      share = self.shares.get(name)
-      if share is None:
-        raise Refused(404, "This link isn't there anymore.")
-      if self.ended(share):
-        raise Refused(409, "This link has ended. Make a new one.")
+      share = self.open_one(name)
       old, source, drive = share["videos"], share["source"], share["drive"]
-    if source == "cloud" and not self.store.meta(drive):
-      raise Refused(409, "The drive isn't in the cloud anymore, so its video can't be made again.")
+    self.still_there(source, drive)
     first = old[0]["recipe"]
     given = fields.get("videos")
     if given is None:
@@ -269,17 +272,44 @@ class Shares:
     facts, videos, size = self.worked_out(source, drive, given, {k: first[k] for k in WHEN if k in first})
     if share.get("lost") and facts["seconds"] < share["seconds"] - 1:
       raise Refused(409, "Not all of this part of the drive is back yet. The 3X sends what it still has.")
+    return self.replace(name, share, old, facts, videos, size, {})
+
+  def edit(self, name: str, fields: dict) -> dict:
+    """The owner changes a link in every way: its settings, and with videos (as for create) also the part of the drive, the cameras, the sound and the
+    formats. The address stays. All of it happens, or nothing."""
+    changes = self.settings(fields)
+    with self.lock:
+      share = self.open_one(name)
+      old, source, drive = share["videos"], share["source"], share["drive"]
+    given = fields.get("videos")
+    if given is None:
+      return self.change(name, fields)
+    self.formats_in(given)
+    self.still_there(source, drive)
+    facts, videos, size = self.worked_out(source, drive, given, part(given[0]["recipe"]))
+    return self.replace(name, share, old, facts, videos, size, changes)
+
+  def still_there(self, source: str, drive: str) -> None:
+    if source == "cloud" and not self.store.meta(drive):
+      raise Refused(409, "The drive isn't in the cloud anymore, so its video can't be made again.")
+
+  def replace(self, name: str, share: dict, old: list, facts: dict, videos: list, size: int, changes: dict) -> dict:
+    """Puts other videos behind a link. Those that come out as they were stay as they are."""
     with self.lock:
       if self.shares.get(name) is not share or self.ended(share):
         raise Refused(409, "This link has ended. Make a new one.")
-      if share["videos"] is old and not share.get("lost") and [v["recipe"] for v in videos] == [v["recipe"] for v in old]:
-        # the cameras that are asked for aren't there yet: then the video stays, and the link knows what it is meant to show
-        share["videos"] = [{**v, "recipe": o["recipe"]} for v, o in zip(videos, old)]  # noqa: B905 - Python 3.8
+      if share["videos"] is not old:
+        raise Refused(409, "This link was just changed somewhere else. Look at it again.")
+      if not share.get("lost") and [v["recipe"] for v in videos] == [v["recipe"] for v in old]:
+        # only settings or a name are new, or the cameras that are asked for aren't there yet: the videos stay, and the link knows what it is meant to show
+        share["videos"] = [{**v, "recipe": o["recipe"], **({"engaged": o["engaged"]} if "engaged" in o else {})}
+                           for v, o in zip(videos, old)]  # noqa: B905 - Python 3.8
+        share.update(changes)
         self.save()
         return self.told(name, share)
-      if source == "cloud":
-        self.room(size)
-      share.update(videos=videos, seconds=round(facts["seconds"], 2), sound=facts["sound"], hasSound=facts["hasSound"])
+      if share["source"] == "cloud":
+        self.room(max(0, size - tree_size(self.folder / name)))
+      share.update(changes, videos=videos, seconds=round(facts["seconds"], 2), sound=facts["sound"], hasSound=facts["hasSound"])
       for old_state in ("ready", "lost"):
         share.pop(old_state, None)
       self.save()
@@ -288,7 +318,7 @@ class Shares:
       for known in (self.progress, self.finished):
         for key in [k for k in known if k[0] == name]:
           del known[key]
-    self.store.event("shared", drive, name=share["title"])
+    self.store.event("shared", share["drive"], name=share["title"])
     self.go_on()
     return self.told(name, share)
 
@@ -338,6 +368,7 @@ class Shares:
       state = self.progress.get((name, n)) or self.kept(name, n)
       lacking = [c for c in video.get("wanted", {}).get("cameras", ()) if c not in video["recipe"]["cameras"]]
       videos.append({"name": video["name"], **{k: video["recipe"][k] for k in ("layout", "cameras", "width", "height", "fps", "codec")}, **state,
+                     "recipe": video["recipe"], "own": bool(video.get("own")), **({"wanted": video["wanted"]} if "wanted" in video else {}),
                      **({"lacking": lacking} if lacking else {}), **({"seconds": video["seconds"]} if "seconds" in video else {}),
                      **({"parts": len(video["recipe"].get("then", ())) + 1} if video.get("own") else {})})
     first = share["videos"][0]["recipe"]
@@ -346,6 +377,7 @@ class Shares:
     return {"id": name, **({"token": share["token"]} if not why else {}), "ended": ended, "videos": videos, "password": share["password"] is not None,
             "start": first["start"], "end": first["end"], "then": first.get("then", []), "muted": first["muted"], "cameras": first["cameras"],
             **({"lost": True} if share.get("lost") else {}), "engaged": share.get("engaged", True),  # older links have nothing about it: shown
+            "touches": share.get("touches", False),  # and the driver's touches are only shown where somebody chose it
             **{k: share[k] for k in ("made", "title", "source", "drive", "seconds", "sound", "hasSound", "expires", "download", "views", "seen")}}
 
   def list(self) -> list:
@@ -457,11 +489,18 @@ class Shares:
           if not (folder / f"{i + 1}.m4s").is_file():
             self.cutter.ahead(one, i + 1, 1, LATER)
           data = self.cutter.fragment(one, i, LATER)
-          put(path, data)
+          with self.lock:
+            if not self.current(share, n, value):
+              return True
+            put(path, data)
         abouts.append(media.fragment_of(data))
         size += len(data)
         state.update(made=i + 1, size=round(size * len(one.pieces) / (i + 1)), problem="")
-      put(folder / "init.mp4", self.cutter.init(one))
+      head = self.cutter.init(one)
+      with self.lock:
+        if not self.current(share, n, value):
+          return True
+        put(folder / "init.mp4", head)
       stream = self.cutter.stream(one)
       for line, about in zip(stream["pieces"], abouts):  # noqa: B905 - Python 3.8
         line[4] = about["content"][1]
@@ -506,17 +545,18 @@ class Shares:
                # a format is named after what it shows. Without one of its cameras its name would promise what nobody sees
                **({"name": " and ".join(c.capitalize() for c in v["cameras"])} if "lacking" in v else {}),
                **({"seconds": v["seconds"]} if "seconds" in v else {})} for v in self.told(name, share)["videos"]]
-    shown = share.get("engaged", True)
+    shown, touched = share.get("engaged", True), share.get("touches", False)
+    wanted = (*(("engaged",) if shown else ()), *(("touches",) if touched else ()), *(("unsure",) if shown or touched else ()))
     for n, video in enumerate(videos):
       if share["source"] == "cloud" and video["made"] < max(1, video["of"]):
         video.update(tracks=self.tracks(share, n), fit=share["videos"][n]["recipe"]["fit"])
-      if share["source"] == "cloud" and shown:
-        video.update(self.engaged(name, share, n))
+      if share["source"] == "cloud" and wanted:
+        video.update({k: v for k, v in self.engaged(name, share, n).items() if k in wanted})
     if share["source"] == "archive":
       for n, video in enumerate(videos):
         try:
           said = self.desktop.json(self.there(share, n, "state.json") + ("?make=1" if share["download"] else ""))
-          video.update({k: said[k] for k in ("made", "of", "size", *(("engaged", "unsure") if shown else ())) if k in said})
+          video.update({k: said[k] for k in ("made", "of", "size", *wanted) if k in said})
           value = share["videos"][n]["recipe"]
           video.update(tracks=[] if hides(value) else said.get("tracks", []), fit=value["fit"])
         except Refused as e:
@@ -564,7 +604,7 @@ class Shares:
     deleted before the link ends."""
     video = share["videos"][n]
     known = video.get("engaged", {})
-    if (known and not known["unsure"]) or share.get("lost") or not self.store.meta(share["drive"]):
+    if (known and not known["unsure"] and "touches" in known) or share.get("lost") or not self.store.meta(share["drive"]):
       return known
     try:
       one = self.cutter.cut(share["drive"], video["recipe"])

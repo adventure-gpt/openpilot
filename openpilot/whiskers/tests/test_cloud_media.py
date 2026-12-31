@@ -417,6 +417,8 @@ class Log(unittest.TestCase):
         msg.logMonoTime = t
         if kind == "carState":
           msg.carState.vEgo = i / 4
+          msg.carState.gasPressed, msg.carState.brakePressed = 40 <= i < 50, 70 <= i < 72
+          msg.carState.steeringPressed = i in (32, 33, 90)
         elif kind == "selfdriveState":
           msg.selfdriveState.enabled = 30 <= i < 60
         elif kind == "gpsLocationExternal":
@@ -432,6 +434,7 @@ class Log(unittest.TestCase):
       if shutil.which("ldconfig"):
         self.assertEqual(story.read_minute(path), found)
     self.assertEqual(found["engaged"], [[100.0, False], [103.0, True], [106.0, False]])
+    self.assertEqual(found["presses"], {"gas": [[104.0, 105.0]], "brake": [[107.0, 107.2]], "steering": [[103.2, 103.4], [109.0, 109.1]]})
     self.assertEqual(found["speed"][:2], [[100.0, 0.0], [100.5, 1.2]])
     self.assertEqual(found["places"][0], [102.0, 40.02, -75.5])
     times = [p[0] for p in found["places"]]
@@ -444,6 +447,12 @@ class Log(unittest.TestCase):
       self.assertEqual((first.which(), first.logMonoTime), ("selfdriveState", 100_000_000_000))
     said = [m.selfdriveState.enabled for m in self.log.Event.read_multiple_bytes(data)]
     self.assertEqual(said, [10 <= i < 25 for i in range(40)])
+
+  def test_the_made_up_presses_are_what_cereal_writes(self):
+    data = bz2.decompress(made.qlog([], 100, 1, presses={"gas": [[100.1, 100.2]], "brake": [[100.3, 100.4]], "steering": [[100.5, 100.6]]}))
+    said = [(m.carState.gasPressed, m.carState.brakePressed, m.carState.steeringPressed)
+            for m in self.log.Event.read_multiple_bytes(data) if m.which() == "carState"]
+    self.assertEqual(said, [(i == 1, i == 3, i == 5) for i in range(10)])
 
   def test_junk(self):
     for junk in (b"", b"\xff" * 1000, bytes(1000), bytes(range(256)) * 20):
