@@ -97,6 +97,7 @@ struct WhiskersCarState @0xda96579883444c35 {
   darkOutside @9 :Bool;          # the car's own light sensor. Also in the rain by day. False too if the car doesn't say
   setSpeedOffer @10 :Float32;    # km/h like carState.vCruise: what one press of the set speed button takes, for a new speed limit. 0 if nothing
   setSpeedByLimit @11 :Bool;     # the set speed has just changed by itself for a new speed limit
+  angleSteeringDropped @12 :Bool;  # the power steering has just stopped steering by angle, torque takes over: the driver has to help
 
   enum LightSwitch {
     unknown @0;

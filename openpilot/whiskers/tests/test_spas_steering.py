@@ -190,8 +190,9 @@ class TestSpasSteering(OpenpilotTestCase):
     car.cs.vEgo = 5.5
     car.eps.stat = 1
     car.run(0.2)
-    assert "epsLeft" in car.happened() and not car.spas.owns
+    assert "epsLeft" in car.happened() and not car.spas.owns and car.spas.dropped
     car.run(10)
+    assert not car.spas.dropped
     assert car.happened().count("ask") == 1 and car.torque > 900
     car.cs.vEgo = 4.0
     car.run(8)
@@ -204,6 +205,25 @@ class TestSpasSteering(OpenpilotTestCase):
     assert not car.spas.take_over
     car.run(0.3)
     assert car.spas.take_over and "noTorque" in car.happened()
+
+  def test_a_refused_handshake_is_short(self):
+    for eps in (Eps(never=True), Eps(most=5.0)):
+      car = Car(eps, v=29.0).engage().run(0.9)
+      without = 0
+      for _ in range(300):
+        car.step()
+        without += car.spas.owns
+      assert 0 < without <= 34 and car.torque > 100 and not car.spas.dropped, without
+
+  def test_a_wheel_that_does_not_follow_is_told(self):
+    car = Car(v=12.0).engage().run(1.5)
+    car.cc.actuators.curvature = 0.01
+    for _ in range(300):
+      car.angle = 0.0
+      car.step()
+      if car.spas.dropped:
+        break
+    assert car.spas.dropped and "notFollowing" in car.happened()
 
   def test_starts_only_where_it_is_straight(self):
     car = Car(v=9.0)

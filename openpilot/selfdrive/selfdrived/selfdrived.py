@@ -510,6 +510,9 @@ class SelfdriveD:
                                 lac.active and not CS.steeringPressed and not self.CP.notCar):  # WhiskersPilot
       self.events.add(EventName.steerSaturated)
 
+    if self.sm['whiskersCarState'].angleSteeringDropped and self.sm.alive['whiskersCarState']:  # WhiskersPilot, see spas_steering.py
+      self.events.add(EventName.steerSaturated)
+
     # Check for FCW
     stock_long_is_braking = self.enabled and not self.CP.openpilotLongitudinalControl and CS.aEgo < -1.25
     model_fcw = self.sm['modelV2'].meta.hardBrakePredicted and not CS.brakePressed and not stock_long_is_braking and \

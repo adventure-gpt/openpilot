@@ -261,6 +261,7 @@ class Car:
       self.car_signals.fill(whiskers_send.whiskersCarState)
       whiskers_send.whiskersCarState.setSpeedOffer = float(self.v_cruise_helper.limit_press.offer)
       whiskers_send.whiskersCarState.setSpeedByLimit = self.v_cruise_helper.limit_press.by_itself
+      whiskers_send.whiskersCarState.angleSteeringDropped = self.spas is not None and self.spas.dropped
       self.pm.send('whiskersCarState', whiskers_send)
 
     if RD is not None:

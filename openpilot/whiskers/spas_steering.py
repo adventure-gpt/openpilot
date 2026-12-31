@@ -33,7 +33,7 @@ LIMITS = SimpleNamespace(ANGLE_LIMITS=AngleSteeringLimitsVM(MAX_ANGLE, MAX_ANGLE
 FIRST = ((0, (2, 3, 4, 5)), (3, (3,)), (4, (4,)), (5, (5,)))
 AGAIN = ((3, (3,)), (4, (4,)), (5, (5,)))  # from 7
 FAILED = ((2, (2,)), (3, (3,)), (4, (4,)), (5, (5,)))  # from 6 and 8, as the fork
-STEP_MIN, STEP_MAX = round(0.04 / DT_CTRL), round(0.3 / DT_CTRL)
+STEP_MIN, ASK_MAX = round(0.03 / DT_CTRL), round(0.3 / DT_CTRL)  # the whole handshake took 0.16 s on the car. Nothing steers meanwhile
 LEFT = round(0.04 / DT_CTRL)         # out of state 5 for longer than that: it doesn't steer any more
 CANCEL_MIN, CANCEL_MAX = round(0.1 / DT_CTRL), round(1.0 / DT_CTRL)
 MAX_BEHIND = 20.0                    # degrees between the angle asked for and the wheel's, for 0.3 s. With speed less: what 0.5 m/s^2 sideways takes
@@ -49,6 +49,8 @@ SILENT = round(0.3 / DT_CTRL)        # without MDPS11
 HOLD_BELOW = 0.5                     # m/s. controlsd steers from 0.3 on
 NO_TORQUE = round(0.5 / DT_CTRL)     # torque asked for, and the car says it doesn't take it
 TELL = round(2.0 / DT_CTRL)
+WARN = round(1.0 / DT_CTRL)
+WARN_ABOVE = 2.0                     # m/s
 
 
 def crc8(data: bytes) -> int:
@@ -88,7 +90,7 @@ class SpasSteering:
     self.refused = self.wait = 0
     self.max_speed = math.inf        # m/s, lower after the power steering said no or left by itself while rolling
     self.used = False
-    self.no_torque = self.tell = 0
+    self.no_torque = self.tell = self.warn = self.asked = 0
     self.counts = {"sent": 0, "blocked": 0, "fromOthers": 0}
     self.events: list[dict] = []
     self.speeds: dict[str, dict] = {}
@@ -128,10 +130,12 @@ class SpasSteering:
   def go(self, state: str) -> None:
     self.state, self.since, self.step, self.left, self.behind = state, 0, 0, 0, 0
     if state == "ask":
-      self.blocked = 0
+      self.blocked = self.asked = 0
       self.answers = AGAIN if self.stat == 7 else FAILED if self.stat in (6, 8) else FIRST
 
   def said_no(self, what: str, CS) -> None:
+    if self.state == "steer" and CS.vEgo > WARN_ABOVE:
+      self.warn = WARN
     if CS.vEgo > 3.0:                # perhaps only at this speed: try again slower
       self.max_speed = min(self.max_speed, 0.8 * CS.vEgo)
     else:
@@ -157,12 +161,13 @@ class SpasSteering:
     may_be_behind = max(MIN_BEHIND, min(MAX_BEHIND, math.degrees(self.VM_limits.get_steer_from_curvature(BEHIND_ACCEL / v ** 2, v, 0.0))))
     if self.state == "ask":
       self.command = CS.steeringAngleDeg
+      self.asked += 1
       if self.stat in self.answers[self.step][1] and self.since >= STEP_MIN:
         self.since, self.step = 0, self.step + 1
         if self.step == len(self.answers):
           self.go("steer")
           self.note("steers", CS)
-      elif self.since > STEP_MAX:
+      elif self.asked > ASK_MAX:
         self.said_no(f"refusedAfter{self.answers[self.step][0]}", CS)
     elif self.state == "steer":
       self.left = 0 if self.stat == 5 else self.left + 1
@@ -196,6 +201,11 @@ class SpasSteering:
     """Neither angle nor torque: card makes a steering fault of it, openpilot disengages"""
     return self.tell > 0
 
+  @property
+  def dropped(self) -> bool:
+    """Angle steering has just ended by itself while rolling. Torque takes over from nothing: the driver is told"""
+    return self.warn > 0
+
   def lost_control(self, CS) -> list[CanData]:
     """openpilot's controls don't answer any more: let go"""
     self.frame += 1
@@ -212,6 +222,7 @@ class SpasSteering:
     self.read(can)
     self.wait = max(0, self.wait - 1)
     self.tell = max(0, self.tell - 1)
+    self.warn = max(0, self.warn - 1)
     self.no_torque = self.no_torque + 1 if self.used and CC.latActive and not self.owns and not torque_taken else 0
     if self.no_torque > NO_TORQUE:
       self.note("noTorque", CS)
