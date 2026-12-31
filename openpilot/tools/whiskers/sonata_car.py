@@ -43,8 +43,7 @@ BRAKE_DELAY = 0.1        # s. With the world's lag, the best fit to 101 braking 
 BRAKE_JERK = 5.0         # m/s^3; WhiskersPilot asks for more while braking harder than usual, but that is unproven on the car
 G = 9.81
 SCC12, LKAS11, FCA11, RADAR_UDS = 0x421, 0x340, 0x38D, 0x7D0
-SAS11, MDPS11 = 0x2B0, 0x381
-SPAS_IDLE = 2            # the power steering's state for steering by angle. It stays there and so refuses every request, as the car's did while driving
+SAS11, MDPS11, SPAS11 = 0x2B0, 0x381, 0x390
 RADAR_WIRING = ("stock", "gateway", "camera")
 MESSAGES = {m.address: m for m in DBC("hyundai_can_generated").msgs.values()}
 
@@ -234,6 +233,7 @@ class SonataCar:
     self.pressed_at = -math.inf
     self.requests: deque[float] = deque([0.0] * round(BRAKE_DELAY * 100), maxlen=round(BRAKE_DELAY * 100))
     self.accel_request = self.accel_limited = self.torque = 0.0
+    self.spas_state = 1
     self.scc_at = -math.inf
     self.hardest_request = 0.0
     self.aeb_frames = 0
@@ -255,6 +255,9 @@ class SonataCar:
         elif addr == LKAS11:
           torque, active = decode(addr, dat, "CR_Lkas_StrToqReq", "CF_Lkas_ActToi")
           self.torque = torque / CarControllerParams(self.panda.CP).STEER_MAX if active else 0.0
+          self.spas_state = 6 if active else self.spas_state
+        elif addr == SPAS11:  # the power steering gets ready for steering by angle (3) and never goes on to 4, as on every try while driving, 2026-12-31
+          self.spas_state = {0: 2, 1: 2, 2: 2, 3: 3}.get(dat[0] & 0xF, self.spas_state)
     request = self.accel_request if now - self.scc_at < 0.2 else 0.0
     self.accel_limited += min(max(request - self.accel_limited, -BRAKE_JERK * 0.01), 3.0 * 0.01)
     self.requests.append(self.accel_limited)
@@ -302,10 +305,10 @@ class SonataCar:
     if f % 20 == 0:
       out += [("CGW2", 0, {})]
     msgs = [(addr, with_checksum(addr, dat) if bus == 0 else dat, bus) for addr, dat, bus in (self.packer.make_can_msg(*m) for m in out)]
-    # as the 2020 Sonata sends them, and as panda wants them for angle steering: SAS11 has 6 bytes, not the 5 of the DBC. Without them it takes no controls
+    # as the 2020 Sonata sends them, and as panda wants them for angle steering: SAS11 has 6 bytes, not the 5 of the DBC. Without them it allows no controls
     msgs = [(addr, dat.ljust(6, b"\0") if addr == SAS11 else dat, bus) for addr, dat, bus in msgs]
     if f % 2 == 0:
-      msgs.append((MDPS11, bytes([(SPAS_IDLE & 1) << 7, 0x30 | SPAS_IDLE >> 1, 0x40, 0, 0, 0, 0, 5]), 0))
+      msgs.append((MDPS11, bytes([(self.spas_state & 1) << 7, self.spas_state >> 1, 0x40, 0, 0, 0, 0, 0]), 0))
     has_lead = math.isfinite(self.world.visible_gap)
     msgs += self.radar.send(now, f, v, self.world.visible_gap, self.world.lead_v if has_lead else 0.0, self.world.radar_clutter)
     msgs += self.factory_camera.send(f, self.world.visible_gap, self.world.lead_v if has_lead else 0.0)
