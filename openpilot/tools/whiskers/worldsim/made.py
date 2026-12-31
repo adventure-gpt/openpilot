@@ -25,7 +25,7 @@ SKY = {"day": ((112, 152, 205), (206, 216, 226)), "dusk": ((44, 50, 78), (168, 1
        **dict.fromkeys(("snowfall", "snow", "snowy"), ((150, 155, 162), (186, 190, 196)))}
 GAIN = {"day": 1.0, "dusk": 0.42, "night": 1.0, "fog": 0.8, "snowfall": 0.8, "snow": 0.85, "snowy": 0.8}
 HAZE = {"day": 900.0, "dusk": 500.0, "night": 700.0, "fog": 65.0, "snowfall": 170.0, "snow": 220.0, "snowy": 170.0}  # m
-GRAIN = 5.0  # of 255, the noise of a camera that sees little light
+GRAIN = 2.5  # of 255, the noise of a camera that sees little light
 SNOW = (222, 226, 232)
 FLAKES, FALLS, EXPOSURE = (22.0, 24.0, 9.0), 1.2, 0.008  # m, the box of air that repeats around the car; m/s; s that a picture takes
 TRACKS, TRACK_WIDTH, SLUSH = 0.78, 0.42, (136, 139, 144)  # where wheels have been on a snow-covered road: m from the lane's middle, and across
@@ -75,6 +75,10 @@ class MadeWorld:
   @cached_property
   def road_noise(self) -> np.ndarray:
     return _noise(256, self.seed + 1, 16)
+
+  @cached_property
+  def grain(self) -> np.ndarray:
+    return np.tile(np.random.default_rng((self.seed, 7)).normal(0.0, GRAIN, (512, 512)).astype(np.float32), (4, 4))
 
   def edges(self) -> tuple[float, float]:
     """d of the asphalt's left and right edge."""
@@ -164,9 +168,9 @@ class MadeWorld:
     if self.look_of in ("snow", "snowfall"):
       self._flakes(image, view, pose)
     if self.light.headlights:
-      grain = np.random.default_rng((self.seed, round(self.time * 20))).integers(0, 256, 2)
-      tile = np.roll(self.road_noise, tuple(grain), (0, 1))
-      image = np.clip(image + GRAIN * np.tile(tile, (h // 256 + 1, w // 256 + 1))[:h, :w, None], 0, 255).astype(np.uint8)
+      # pixel by pixel. Blotches that jump about steer the driving model off the road, as hard snowflakes once did
+      shift = np.random.default_rng((self.seed, round(self.time * 20))).integers(0, 512, 2)
+      image = np.clip(image + np.roll(self.grain, tuple(shift), (0, 1))[:h, :w, None], 0, 255).astype(np.uint8)
     return to_yuv(image)
 
   # drawing
