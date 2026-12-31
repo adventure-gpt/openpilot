@@ -32,6 +32,7 @@ class SeenLights:
     self.green: list[tuple[float, int]] = []  # m ahead, looks since. Places whose last clear color was green
     self.red: list[tuple[float, int]] = []
     self.signs: list[float] = []              # m to stop signs that the camera sees and that are for us
+    self.reds: list[tuple[float, int]] = []   # like red, with those that signsd isn't sure of or thinks are another road's
 
   def update(self, sm, v_ego: float, dt: float) -> None:
     """Every frame"""
@@ -40,7 +41,8 @@ class SeenLights:
       self.read(sm[SERVICE])
 
   def drive(self, meters: float) -> None:
-    self.green, self.red = ([(place - meters, looks) for place, looks in lights if place - meters > PASSED] for lights in (self.green, self.red))
+    self.green, self.red, self.reds = ([(place - meters, looks) for place, looks in lights if place - meters > PASSED]
+                                       for lights in (self.green, self.red, self.reds))
     self.signs = [place - meters for place in self.signs]
 
   def read(self, message) -> None:
@@ -52,6 +54,8 @@ class SeenLights:
     lights = [s for s in seen if s.kind == 'signal' and s.distance > PASSED]
     red = [s.distance for s in lights if s.action == 'stop']
     green = [s.distance for s in lights if s.lamp == 'green' and s.strong and s.why != RED_AND_GREEN and not near(red, s.distance)]
+    self.reds = [(s.distance, 0) for s in lights if s.lamp == 'red' or s.why == RED_AND_GREEN] + [
+      (place, looks + 1) for place, looks in self.reds if looks < KEPT]
     self.red = [(place, 0) for place in red] + [(place, looks + 1) for place, looks in self.red if looks < KEPT]
     self.green = [(place, 0) for place in green] + [
       (place, 0 if near([s.distance for s in lights], place) else looks + 1) for place, looks in self.green
@@ -65,3 +69,7 @@ class SeenLights:
     """Is it a green one? Then a stop that was only learned is called off"""
     return (near([place for place, _ in self.green], distance) and not near([place for place, _ in self.red], distance)
             and not near(self.signs, distance))
+
+  def clear(self, distance: float) -> bool:
+    """The same for a light on the map, with no red one anywhere up to there. On 0x20 a green one farther on was told where the car came to a red one"""
+    return self.go(distance) and not any(place < distance + NEAR for place, _ in self.reds)

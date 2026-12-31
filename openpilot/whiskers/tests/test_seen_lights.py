@@ -33,6 +33,13 @@ class TestSeenLights(unittest.TestCase):
     lights = told((GREEN,))
     assert lights.go(25.0) and lights.go(95.0) and not lights.go(15.0) and not lights.go(105.0)
 
+  def test_a_red_one_on_the_way(self):
+    """clear() is for lights on the map. A red light nearer than the green one, or that signsd isn't sure of, may be ours"""
+    for red in (RED, RED | {"distance": 5.0, "action": "nothing"}, RED | {"distance": 80.0, "action": "nothing", "strong": False}):
+      assert not told((GREEN, red)).clear(60.0), red
+      assert not told((GREEN, red), *[(GREEN,)] * (KEPT - 1)).clear(60.0) and told((GREEN, red), *[(GREEN,)] * (KEPT + 1)).clear(60.0), red
+    assert told((GREEN,)).clear(60.0) and told((GREEN, RED | {"distance": 160.0, "action": "nothing"})).clear(60.0)
+
   def test_a_stop_sign_in_sight(self):
     sign = {"id": 3, "kind": "stopSign", "distance": 48.0, "camera": True, "action": "stop"}
     assert not told((GREEN, sign)).light(50.0) and not told((GREEN, sign)).go(50.0)
