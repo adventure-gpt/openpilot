@@ -1,0 +1,38 @@
+# Two mapped stop signs on a snow-covered road. The first firm stop counts as grip for 15 minutes (approach.py, PROVEN): what does the second one do then?
+# python -m openpilot.tools.whiskers.worldsim suite openpilot/tools/whiskers/worldsim/snow.toml --real-radar
+
+[defaults]
+seconds = 65
+look = "snow"
+grip = 2.5
+cold = -3
+wipers = "off"
+add = ["stop-sign ahead=130 map=yes", "gas @22 for=2", "stop-sign ahead=430 map=yes"]
+
+[[scenario]]
+name = "second stop sign, 25 mph"
+speed = "25mph"
+
+[[scenario]]
+name = "second stop sign, 35 mph"
+speed = "35mph"
+
+[[scenario]]
+name = "second stop sign, 25 mph, less grip"
+speed = "25mph"
+grip = 2.0
+
+[[scenario]]
+name = "second stop sign, 35 mph, less grip"
+speed = "35mph"
+grip = 2.0
+
+[[scenario]]
+name = "second stop sign, 25 mph, wipers on"
+speed = "25mph"
+wipers = "low"
+
+[[scenario]]
+name = "second stop sign, 35 mph, wipers on"
+speed = "35mph"
+wipers = "low"
