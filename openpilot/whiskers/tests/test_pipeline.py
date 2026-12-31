@@ -531,6 +531,57 @@ class TestArchive(Temporary):
       archive.copy(host, names, {n: (50_000, n) for n in names}, self.where)
     self.assertEqual([(self.where / n).is_file() for n in names], [True, False])
 
+  def test_a_long_video_goes_on_where_it_broke_off(self):
+    """On 2026-12-31 the 3X's Wi-Fi gave 0.1 MB/s, and every try began a video of 75 MB again."""
+    path, name = "00000001--abc--0/fcamera.hevc", "00000001--abc/files/0/fcamera.hevc"
+    video, commands = bytes(range(256)) * 2000, []
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as tar:
+      info = tarfile.TarInfo(path)
+      info.size = len(video)
+      tar.addfile(info, io.BytesIO(video))
+    host = mock.Mock(reader="", drives="/d", ssh=["x"], run=mock.Mock(return_value=f"{hashlib.sha256(video).hexdigest()}  {path}\n"))
+    host.name = "3x"
+    partial = (self.where / name).with_name("fcamera.hevc.partial")
+
+    def answer(data):
+      return mock.patch.object(archive.subprocess, "Popen", side_effect=lambda command, **_: commands.append(command[-1]) or
+                               mock.Mock(stdin=io.BytesIO(), stdout=io.BytesIO(data)))
+
+    def go():
+      return archive.copy(host, [name], {name: (len(video), path)}, self.where)
+
+    with answer(out.getvalue()[:300_000]), self.assertRaises(hosts.Unreachable):
+      go()
+    have = partial.stat().st_size
+    self.assertGreater(have, 0)
+    with answer(video[have : have + 10_000]), self.assertRaises(hosts.Unreachable):
+      go()
+    self.assertEqual(partial.read_bytes(), video[: have + 10_000])
+    with answer(b""), self.assertRaises(hosts.Unreachable):  # nothing came at all
+      go()
+    with answer(video[have + 10_000 :]):
+      self.assertEqual(go(), (len(video), []))
+    self.assertEqual((self.where / name).read_bytes(), video)
+    self.assertIn(f"tail -c +{have + 10_001} /d/{path}", commands[-1])
+    (self.where / name).unlink()
+    partial.write_bytes(b"x" * 500)  # a beginning that was wrong
+    with answer(video[500:]):
+      self.assertEqual(go(), (0, [name]))
+    self.assertFalse(partial.exists() or (self.where / name).exists())
+
+  def test_what_a_broken_copy_leaves_is_said(self):
+    where = self.fresh()
+    device = mock.Mock(run=lambda command, timeout: "0")
+    device.name = "3x"
+    there = {f"00000001--abc/files/{m}/fcamera.hevc": (archive.GB, f"{m}") for m in range(3)}
+    with (mock.patch.object(archive.hosts, "threex", return_value=device), mock.patch.object(archive, "listing", return_value=there),
+          mock.patch.object(archive, "copy", side_effect=[(archive.GB, []), hosts.Unreachable("gone")]),
+          mock.patch.object(archive.Room, "make", return_value="fits")):  # fmt: skip
+      said = archive.run(say=lambda _: None)
+    self.assertEqual((said["left"], said["errors"]), (2, ["gone"]))
+    self.assertIn("2.0 GB of full-size recordings are only on the 3X", archive.health(where)["text"])
+
   def test_the_cloud_s_copies_come_before_full_video(self):
     names = [f"0000000{d}--abc/{f}" for d in (1, 2) for f in ("files/0/fcamera.hevc", "view/0/road.hd.h264", "files/0/qcamera.ts", "files/record.json")]
     order = archive.wanted({n: (4, n) for n in names}, self.where)

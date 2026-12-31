@@ -23,6 +23,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import sys
 import tarfile
@@ -217,11 +218,23 @@ def batches(names: list[str], there: dict, limit: int):
     yield batch
 
 
+def begun(host: Host, names: list[str], there: dict[str, tuple[int, str]], where: Path) -> int:
+  """The bytes that are here already of a single file whose copy broke off. A video of the road has 75 MB: over a bad Wi-Fi it never came in one piece."""
+  if host.name != "3x" or len(names) != 1:
+    return 0
+  partial = (where / names[0]).with_name(Path(names[0]).name + ".partial")
+  size = partial.stat().st_size if partial.is_file() else 0
+  return size if size <= there[names[0]][0] else 0
+
+
 def copy(host: Host, names: list[str], there: dict[str, tuple[int, str]], where: Path) -> tuple[int, list[str]]:
   """One batch. Gives back the bytes that are now safely here, and what arrived differently."""
   paths = {there[n][1]: n for n in names}
   asked = "\0".join(paths).encode()
   command = f"{host.reader}nice -n 19 tar cf - -C {host.drives} --null --verbatim-files-from -T -"
+  have = begun(host, names, there, where)
+  if have:  # the rest of it. The sums below are of the whole file, so a beginning that was wrong is thrown away then
+    asked, command = b"", f"{host.reader}nice -n 19 tail -c +{have + 1} {shlex.quote(f'{host.drives}/{there[names[0]][1]}')}"
   if host.name == "3x":
     command = watched(command)
   hashes: dict[str, str] = {}
@@ -231,7 +244,18 @@ def copy(host: Host, names: list[str], there: dict[str, tuple[int, str]], where:
   try:
     process.stdin.write(asked)
     process.stdin.close()
-    with tarfile.open(fileobj=process.stdout, mode="r|") as tar:
+    if have:
+      partial, digest = (where / names[0]).with_name(Path(names[0]).name + ".partial"), hashlib.sha256()
+      with open(partial, "r+b") as f:
+        while chunk := f.read(1 << 20):
+          digest.update(chunk)
+        while chunk := process.stdout.read(1 << 16):
+          digest.update(chunk)
+          f.write(chunk)
+      if partial.stat().st_size < there[names[0]][0]:
+        raise tarfile.ReadError("unexpected end of data")
+      hashes[names[0]] = digest.hexdigest()
+    with tarfile.open(fileobj=process.stdout, mode="r|") if not have else contextlib.nullcontext([]) as tar:
       for member in tar:
         name = paths.get(member.name.removeprefix("./"))
         if name is None or not member.isfile() or (source := tar.extractfile(member)) is None:
@@ -240,7 +264,7 @@ def copy(host: Host, names: list[str], there: dict[str, tuple[int, str]], where:
         target.parent.mkdir(parents=True, exist_ok=True)
         digest = hashlib.sha256()
         with open(target.with_name(target.name + ".partial"), "wb") as f:
-          while chunk := source.read(1 << 20):
+          while chunk := source.read(1 << 16):  # the last one is lost when it breaks off
             digest.update(chunk)
             f.write(chunk)
         hashes[name] = digest.hexdigest()
@@ -290,6 +314,7 @@ def _run(only: list[str] | None, limit: int, minutes: float, say, db, limits: Li
   for host in (hosts.oracle(), hosts.threex()):
     if host is None:
       continue
+    left = bytes_left = 0
     try:
       there = listing(host)
       if host.name == "oracle":
@@ -302,7 +327,7 @@ def _run(only: list[str] | None, limit: int, minutes: float, say, db, limits: Li
       names = [n for n in wanted(there, where, host.name == "3x") if (not only or n.split("/")[0] in only) and n not in gone]
       left, bytes_left = len(names), sum(there[n][0] for n in names)
       if host.name == "3x":
-        room.note["waits"] = 0
+        room.note["waits"] = bytes_left
       for batch in batches(names, there, BATCH[host.name]):
         size, sort = sum(there[n][0] for n in batch), together(batch[0])[0]
         if minutes and time.monotonic() - began > minutes * 60:
@@ -312,7 +337,7 @@ def _run(only: list[str] | None, limit: int, minutes: float, say, db, limits: Li
           result["stopped"] = "as much as was asked for"
           break
         if not paid and cellular(host):  # asked again for each: the car may drive off, and with it goes the Wi-Fi
-          result["stopped"], room.note["waits"] = "the 3X is on cellular, this waits for Wi-Fi", bytes_left
+          result["stopped"] = "the 3X is on cellular, this waits for Wi-Fi"
           say(f"{host.name}: {bytes_left / GB:.1f} GB wait for Wi-Fi")
           break
         fits = room.make(size, sort, batch[0].split("/")[0])
@@ -320,6 +345,8 @@ def _run(only: list[str] | None, limit: int, minutes: float, say, db, limits: Li
           room.forget(batch)
           result["too_old"] += len(batch)
           left, bytes_left = left - len(batch), bytes_left - size
+          if host.name == "3x":
+            room.note["waits"] = bytes_left
           continue
         if not fits:
           result["stopped"] = "the archive's disk is full"
@@ -330,11 +357,13 @@ def _run(only: list[str] | None, limit: int, minutes: float, say, db, limits: Li
         result["files"] += len(batch) - len(wrong)
         result["wrong"] += wrong
         left, bytes_left = left - len(batch), bytes_left - size
+        if host.name == "3x":
+          room.note["waits"] = bytes_left
         say(f"{host.name}: {done / GB:.2f} GB, {left} files left")
-      result["left"] += left
     except (Unreachable, RuntimeError) as e:
       result.setdefault("errors", []).append(str(e))
       say(str(e))
+    result["left"] += left  # also after a copy that broke off: on 2026-12-31 it said 0 while 32 minutes of video were only on the 3X
   room.make(0)  # the logs' room, also when nothing came
   result["deleted"] = len(room.gone)
   room.done(asked or hosts.oracle() is None)
