@@ -302,7 +302,8 @@ FLOOR_GAIN = 0.25        # 1/s
 FLOOR_ENOUGH = 0.7       # m/s under it is close enough
 FLOOR_JERK = 0.4         # m/s^3 on, and twice that off. With a reason to be slow it is off at once
 FLOOR_SPEED = 8.0        # m/s. From 5.5 on was tried on 50 recorded minutes: no faster, and it pushed just before braking for turns...
-FLOOR_SLOW, FLOOR_FAR = 6.5, 9.0  # m/s, ...but from here on where this much is missing: at 16 mph with 45 set the model stayed at 17 mph on an empty road (simulated)
+# ...but from FLOOR_SLOW on where FLOOR_FAR is missing: with 45 mph set the model stayed at 17 mph on an empty road (simulated)
+FLOOR_SLOW, FLOOR_FAR = 6.5, 9.0  # m/s
 FLOOR_CLEAR = 1.5        # s without any reason
 FLOOR_MODEL = -0.6       # m/s^2, a model that brakes more than this has a reason
 FLOOR_FADE = (-0.5, -0.2)  # m/s^2, over about a second: less push the more the model objects, and none at the first. A plain limit would surge
@@ -311,6 +312,9 @@ FLOOR_TURN = 200.0       # m to the route's next maneuver
 FLOOR_HINT = 0.2         # the camera's certainty of a car ahead
 FLOOR_LEAD = 2.4         # s behind a car that is not slower: then the road is clear enough. With 4.0 nobody closed the gap in between: the model asked for
 #                          nothing, and behind traffic that slows down and speeds up again 2 s grew to 4 and more (simulated). The lead planner has its say
+# ...and that far behind it, up to this much faster than it, by the seconds behind it: a gap doesn't close at its speed. After one light braking of the car
+# ahead 34 m became 54 and stayed so (simulated, 45 mph with 50 set)
+FLOOR_CLOSE = ((2.4, 3.4), (0.0, 1.5))  # m/s
 FLOOR_REACH = 10.0       # s of road ahead that the map has to know. Where it doesn't, a stop sign that the model hasn't seen yet would be sped up to
 # never faster than a speed from which everything that the map knows ahead can be reached without braking hard
 EASE_BEND = 0.5          # m/s^2 to a bend of the map...
@@ -983,6 +987,11 @@ class Approach:
     self.waits = min(least, (w.a_model if self.waits is None else self.waits) + WAIT_JERK * self.dt)
     return self.waits
 
+  @staticmethod
+  def _closing(w: World, distance: float) -> float:
+    """How much faster than a car this far ahead it may drive to close a wide gap, m/s"""
+    return float(np.interp(distance / max(w.v, 1.0), *FLOOR_CLOSE))
+
   def floor(self, w: World) -> float | None:
     """The least that the model may ask for on clear road, or None. Runs after cap() of the frame before: a reason there keeps it off."""
     if not self.on.floor:
@@ -992,8 +1001,10 @@ class Approach:
     target = min(w.v_set, curve, w.limit + OVER_LIMIT if w.limit > 0.0 else math.inf)
     planned = np.maximum(w.speeds, 0.0)
     self.feels += (w.a_model - self.feels) * self.dt / 1.0
+    slowest = FLOOR_SLOW if min(target, from_here) - w.v >= FLOOR_FAR else FLOOR_SPEED
     reasons = (
-      w.v < (FLOOR_SLOW if min(target, from_here) - w.v >= FLOOR_FAR else FLOOR_SPEED), w.reach < FLOOR_REACH * w.v, w.busy, any(distance < FLOOR_LEAD * w.v or speed < w.v for distance, speed in w.leads),
+      w.v < slowest, w.reach < FLOOR_REACH * w.v, w.busy,
+      any(distance < FLOOR_LEAD * w.v or speed + self._closing(w, distance) < w.v for distance, speed in w.leads),
       w.hint > FLOOR_HINT and not w.leads,
       w.turn < FLOOR_TURN, from_here < w.v,
       self.out is not None, self.stop_at is not None, self.holding, w.a_model < FLOOR_MODEL, bool(planned.min() < FLOOR_PLAN * w.v),
@@ -1003,6 +1014,9 @@ class Approach:
       return None
     self.clear_for += self.dt
     missing = min(target, from_here) - w.v
+    for distance, speed in w.leads:
+      if speed < w.v:  # gently, and no faster than that
+        missing = min(missing, speed + self._closing(w, distance) - w.v + FLOOR_ENOUGH)
     most = np.interp(missing, *FLOOR_PUSH) + np.interp(missing, *FLOOR_MORE) * np.interp(w.v, *FLOOR_MORE_AT)
     wanted = float(np.clip(FLOOR_GAIN * (missing - FLOOR_ENOUGH), 0.0, most) * np.interp(self.feels, FLOOR_FADE, (0.0, 1.0)))
     if self.clear_for < FLOOR_CLEAR:
