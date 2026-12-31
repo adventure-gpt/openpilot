@@ -18,7 +18,7 @@ from unittest.mock import patch
 from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.selfdrive.navigation import destinations, trip_preview
-from openpilot.tools.whiskers.browser import PHONE, SMALL, Page, chrome, find_browser, running, shoot
+from openpilot.tools.whiskers.browser import PHONE, SMALL, Page, chrome, find_browser, phone_page_faults, running, shoot
 from openpilot.tools.whiskers.ui_shots import example_trip
 from openpilot.whiskers.navweb import NavServer, get_token
 
@@ -56,6 +56,9 @@ def main() -> int:
           shot("phone_settings", signed_in, "Balboa Park", width, dark,
                "document.querySelectorAll('details').forEach(d => { d.open = true; })", "Larger Text While Driving")
           shot("phone_health", f"{phone}/health", "Storage", width, dark)
+        page.show(signed_in, PHONE, False)
+        page.wait_for("Balboa Park")
+        failed.extend(phone_page_faults(page))
 
   print(f"{len(list(out.glob('*.png')))} pictures in {out}")
   print("\n".join(failed) or "every page fits, without script errors")

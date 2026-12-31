@@ -104,12 +104,15 @@ if (location.hash.length > 1) { localStorage.setItem('navToken', location.hash.s
 const token = localStorage.getItem('navToken') || '';
 let state = null;
 
-async function call(path, body) {
+async function call(path, body, patience = 0) {  // patience: ms after which there is no answer
   const options = { headers: { 'X-Nav-Token': token, 'Accept': 'application/json' } };
   if (body) { options.method = 'POST'; options.headers['Content-Type'] = 'application/json'; options.body = JSON.stringify(body); }
-  let response;
-  try { response = await fetch(path, options); } catch { throw new Error("Can't reach the device. Join the same Wi-Fi network and try again."); }
-  const value = await response.json();
+  const stop = new AbortController(), timer = patience && setTimeout(() => stop.abort(), patience);
+  options.signal = stop.signal;
+  let response, value;
+  try { response = await fetch(path, options); value = await response.json(); }
+  catch { throw new Error("Can't reach the device. Join the same Wi-Fi network and try again."); }
+  finally { clearTimeout(timer); }
   if (!response.ok) throw new Error(value.error || value.message);
   return value;
 }
@@ -129,6 +132,7 @@ function list(node, places) {
     button.onclick = () => go(p); li.append(button); return li;
   }));
 }
+let places = '';
 function render() {
   const { destination, instruction, route, favorites, recents, enabled, model, mapbox } = state;
   $('mapbox-state').textContent = mapbox ? 'token saved' : 'no token';
@@ -145,14 +149,28 @@ function render() {
     $('state').textContent = 'Destination set'; $('title').textContent = label(destination);
     $('detail').textContent = !enabled ? 'Navigation is turned off on the device.' : route && route.state === 'error' ? `No route: ${route.errors.join('; ')}` : route && route.state === 'lost' ? 'Off the route, and no new one yet. The old one goes on where the car comes back to it.' : 'The route starts when the car is on and has a GPS fix.';
   }
+  const next = JSON.stringify([favorites, recents]);
+  if (next === places) return;  // a button that is made again under a finger loses its tap
+  places = next;
   $('favorites').replaceChildren(...['home', 'work'].filter(s => favorites[s]).map(s => {
     const b = document.createElement('button'); b.textContent = s === 'home' ? 'Home' : 'Work'; b.title = label(favorites[s]); b.onclick = () => go(favorites[s]); return b;
   }));
   const been = recents.filter(r => !(r.place_details || '').startsWith('From your calendar'));  // the suggestion has its own card
   $('recents-box').hidden = !been.length; list($('recents'), been.slice(0, 8));
 }
-let pollFailed = false;
-const update = async (path, body) => { try { state = await call(path, body); render(); if (body || pollFailed) fail(); pollFailed = false; return true; } catch (e) { fail(e); pollFailed = !body; return false; } };
+let pollFailed = false, changing = 0, changes = 0;
+async function update(path, body) {
+  const before = changes;
+  if (body) changing++;
+  try {
+    const next = await call(path, body, body ? 0 : 6000);
+    if (body || !changing && before === changes) { state = next; render(); }  // else it may be from before the change
+    if (body || pollFailed) fail();
+    pollFailed = false;
+    return true;
+  } catch (e) { fail(e); pollFailed = !body; return false; }
+  finally { if (body) { changing--; changes++; } }
+}
 const go = async p => {
   const place = { latitude: p.latitude, longitude: p.longitude, place_name: p.place_name, place_details: p.place_details };
   if (await update('/api/destination', place)) { $('results-box').hidden = true; $('message').hidden = true; $('q').value = ''; scrollTo({ top: 0 }); extras(); }
@@ -162,7 +180,7 @@ const go = async p => {
 let shown = '';
 async function extras() {
   let value;
-  try { value = await call('/api/share'); } catch { return; }
+  try { value = await call('/api/share', undefined, 6000); } catch { return; }
   const next = JSON.stringify(value) + (state && state.metric);
   if (next === shown) return;  // keep the buttons still while nothing changes
   shown = next;
@@ -224,8 +242,14 @@ $('search').onsubmit = async event => {
   } catch (e) { fail(e); }
   button.disabled = false; button.textContent = 'Search';
 };
-update('/api/status').then(extras);
-setInterval(() => { if (!document.hidden) update('/api/status').then(extras); }, 2000);
+let polling = false;
+async function poll() {
+  if (polling) return;  // one at a time: a browser has few connections, and the next tap needs one
+  polling = true;
+  try { await update('/api/status'); await extras(); } finally { polling = false; }
+}
+poll();
+setInterval(() => { if (!document.hidden) poll(); }, 2000);
 </script>
 <script>
 // Settings (whiskers/phone_settings.py). Everything it needs is in this block, the line above and the rules below.
