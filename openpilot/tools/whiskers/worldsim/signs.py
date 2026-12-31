@@ -129,4 +129,9 @@ class SignCamera:
     stop = min(ahead, key=lambda s: s.place)
     lamp = f"{stop.lamp} " if stop.kind == "signal" else ""
     why = f" ({stop.why})" if stop.why and stop.action == "nothing" else ""
-    return stop.place - self.signs.odometer, f"{stop.kind} {lamp}{stop.action}{why}"
+    o, k = self.signs.odometer, self.signs.stops
+    tracks = " ".join(f"T{t.id}:{t.lamp[0]} at{t.place - o:.0f} real{t.real:.2f} pr{t.proven:.2f} ev{t.evidence:.0f} n{len(t.looks)} up{t.up:.1f} " +
+                      f"be{t.beside:.1f} sc{t.score:.2f} f{t.faces:.2f} tl{int(t.tail_light)} " +
+                      "box" + "/".join(f"{x:.0f}" for x in t.last.seen.box) for t in k.tracks if t.kind == "signal")
+    lines = " ".join(f"L{n.place - o:.0f}" for n in k.lines)
+    return stop.place - o, f"{stop.kind} {lamp}{stop.action}{why} | {lines} | {tracks}"
