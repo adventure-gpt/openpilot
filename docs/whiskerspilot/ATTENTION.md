@@ -65,8 +65,10 @@ openpilot is never kept engaged past a soft-disable timeout. So for a fault, thi
 ## The chimes at a stop
 
 * Car Ahead Has Left: after 2 s standing behind a car within 15 m, once it is 4 m farther and moving.
-* Light May Be Green: after 4 s standing with nobody ahead, when the driving model has wanted to stand for 2 s and then wants to go for 1 s. It doesn't see the
-  light's color. It can chime at a stop sign or a turn across traffic. Behind a car it stays quiet.
+* Light May Be Green: after 4 s standing with nobody ahead, when the driving model has wanted to stand for 2 s and then wants to go for 1 s. That way it can chime
+  at a stop sign or a turn across traffic, and at a real light it hardly ever comes, because the model says "stop" until the driver presses the gas.
+  So it also comes when the sign camera saw our light red for 1 s while the car stood and then green for 0.3 s, and no other one is red for us. That needs
+  Look for Signs and Lights, and the light has to be in the picture. Behind a car it stays quiet.
 * Both: once per stop, never in park, reverse or neutral, or with the gas pressed.
 
 ## How it was checked
