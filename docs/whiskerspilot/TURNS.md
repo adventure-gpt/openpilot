@@ -119,7 +119,7 @@ without a route nothing told the car, and it kept its speed.
 
 **What it does.** The map on the device knows which roads leave ours, and the signal says on which side. "Slow Down for a Turn You Signal" takes the nearest street there that the car
 can still slow down for gently, and then does what it does for a turn of the route: about 12 mph, held through the turn. A driveway counts only if there is no street. Never on a
-motorway, on a route, or during a lane change. You steer, and you brake for other cars. Your gas ends it, and so does turning the signal off.
+motorway, on a route, or in the first 4 s of a lane change. You steer, and you brake for other cars. Your gas ends it, and so does turning the signal off.
 
 **Tested** with the real map service over eight recorded drives (330 minutes, `gd_sigreplay.py`): it started 15 times
 before a corner. 14 times he turned there, 13 of them within 12 m of the map's place. Once it took the street before the one he meant (30 mph); it can't know that, press the gas. Some 20

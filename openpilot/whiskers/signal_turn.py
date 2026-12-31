@@ -10,7 +10,7 @@ How it slows down, holds the speed in the turn and lets go is TurnSpeed's, also 
   he passes it, and brakes himself if it is that one;
 * driveways and parking lots only if there is no street on that side;
 * the street before the one that he means can be picked, if he signals before it. That was once in 330 recorded minutes, at 30 mph. His gas ends it;
-* none on a motorway, on a route, while changing lanes, or once the signal is off.
+* none on a motorway, on a route, in the first seconds of a lane change, or once the signal is off.
 
 SignalExit does the same for a highway's exits: the curves of the ramp, slowed down for as MapCurves does on a route. A lane change is signaled as well, so
 a ramp counts only when the signal has been on for a second with the ramp close ahead, and behind its beginning only if the signal was still on there.
@@ -41,6 +41,7 @@ EXIT_NEAR = 5.0        # ...with the ramp this many seconds ahead
 EXIT_FLICKER = 1.0     # s without a signal, that still count as with it
 EXIT_UNSURE = 140.0    # m behind the beginning of the ramp until the map has to say that the car is on one. On his drives it took 96 and 124
 CHANGING = ('laneChangeStarting', 'laneChangeFinishing')
+CHANGING_FOR = 4.0     # s of signal. A nudge of the wheel begins a lane change for openpilot, and on 2026-12-29 (0e, 7:55) that lasted 12 s, up to the corner
 
 
 class SignaledTurn:
@@ -93,7 +94,7 @@ class SignaledTurn:
       if same:
         off = min((d - (old.start + old.end) / 2 for d in same), key=abs) * (GPS_SHARE if sm.updated['whiskersMapInfo'] else 0.0)
         new = replace(old, start=old.start + off, end=old.end + off)
-    elif new is not None and str(sm['modelV2'].meta.laneChangeState) in CHANGING:
+    elif new is not None and self.signaled < CHANGING_FOR and str(sm['modelV2'].meta.laneChangeState) in CHANGING:
       new = None
     self.turn = new
     return new

@@ -55,10 +55,15 @@ class TestSignalTurn(OpenpilotTestCase):
 
   def test_not_asked_for(self):
     for name, change in {"no signal": {"signal": 0.0}, "no road there": {"roads": ((0.0, -90.0, False),)}, "a fork": {"roads": ((0.0, 25.0, False),)},
-                         "a route": {"on_route": True}, "motorway": {"motorway": True}, "lane change": {"changing": True},
+                         "a route": {"on_route": True}, "motorway": {"motorway": True}, "lane change": {"changing": True, "until": 90.0},
                          "too close": {"signal": 25.0}, "over before it counts": {"until": 135.0}}.items():
       street = drive(speed=15.0, **change)
       assert not street.slowed, name
+
+  def test_a_nudge_before_the_corner(self):
+    """openpilot takes the signal and a hand on the wheel for a lane change, as long as the signal is on"""
+    street = drive(speed=13.0, changing=True, signal=160.0)
+    assert street.speed_at(0.0) < 6.5, street.speed_at(0.0)
 
   def test_he_changes_his_mind(self):
     street = drive(speed=15.0, until=60.0)
