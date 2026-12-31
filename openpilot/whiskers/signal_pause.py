@@ -11,6 +11,7 @@ route. It comes back a second after the signal ends. These don't pause anything:
   One it asked for ahead of a turn is not excepted: at the turn you steer, unless...
 * ...it is a turn of the route that WhiskersPilot is going to make (WhiskersTryTurns). It keeps the lane up to the sign or the light, waits for your gas
   there, and turns. So the signal can be on for the others all the time;
+* the rest of a turn of the route that you have begun, once you let go of the wheel (WhiskersFinishTurn, see route_turn.py);
 * a stop because nobody answered (attention.py): with nobody there, a signal that was left on must not take the steering away.
 
 Once paused it stays paused until the signal ends, or until the car is clearly faster than the setting, so that it doesn't come and go around
@@ -31,6 +32,7 @@ NONE, LEFT, RIGHT = "none", "left", "right"
 
 RESUME_DELAY = 1.0                 # seconds after the signal ends
 SPEED_HYSTERESIS = 5 * CV.MPH_TO_MS
+LET_GO = 0.2                       # seconds without a hand that steers. In recorded corners his longest gap was 0.16 s
 
 
 class SignalPause:
@@ -48,6 +50,7 @@ class SignalPause:
     self.ours = False   # the signal now on is for something WhiskersPilot does
     self.paused = False
     self.ended = 0.0    # seconds since the signal that paused it ended
+    self.hands_off = 0.0
 
   def update(self, sm) -> bool:
     """Whether steering is paused. Called with every step of controlsd, engaged or not."""
@@ -75,7 +78,8 @@ class SignalPause:
       return self.paused
 
     self.ended = 0.0
-    if self._makes_the_turn(sm):
+    self.hands_off = 0.0 if CS.steeringPressed else self.hands_off + DT_CTRL
+    if self._makes_the_turn(sm) or (self.paused and self.hands_off >= LET_GO and self._finishes_the_turn(sm)):
       self.ours, self.paused = True, False
     if self.paused:
       self.paused = CS.vEgo < self.speed + SPEED_HYSTERESIS
@@ -92,6 +96,10 @@ class SignalPause:
   @staticmethod
   def _makes_the_turn(sm) -> bool:
     return bool(sm.alive['whiskersLaneChange'] and sm.valid['whiskersLaneChange'] and sm['whiskersLaneChange'].turnOurs)
+
+  @staticmethod
+  def _finishes_the_turn(sm) -> bool:
+    return bool(sm.alive['whiskersLaneChange'] and sm.valid['whiskersLaneChange'] and sm['whiskersLaneChange'].turnFinish)
 
   @staticmethod
   def _asked_for(sm, signal: str) -> bool:

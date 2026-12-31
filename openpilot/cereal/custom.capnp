@@ -62,6 +62,7 @@ struct WhiskersLaneChange @0xf35cc4560bbf6ec2 {
   lanesRight @8 :Int8;
   turnOurs @9 :Bool;             # the driver's signal is for a turn of the route that WhiskersPilot is going to make
   turnWaits @10 :Bool;           # and it makes it once the driver presses the gas: there is a sign or a light
+  turnFinish @11 :Bool;          # the driver has begun a turn of the route, and the driving model plans the rest of it
 
   enum Side {
     none @0;

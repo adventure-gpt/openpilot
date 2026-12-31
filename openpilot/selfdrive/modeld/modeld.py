@@ -649,10 +649,11 @@ def run_modeld(demo=False):
 
       fill_driving_model_data(drivingdata_send, modelv2_send, model_output)
       fill_pose_msg(posenet_send, model_output, meta_main.frame_id, vipc_dropped_frames, meta_main.timestamp_eof, extrinsics_calibration_seen)
-      if DH.settings.any or turn_desire.tries:  # before modelV2, which selfdrived shows it with
+      if DH.settings.any or turn_desire.tries or turn_desire.finishes:  # before modelV2, which selfdrived shows it with
         lane_change_send = messaging.new_message('whiskersLaneChange', valid=True)
         DH.fill(lane_change_send.whiskersLaneChange)
         lane_change_send.whiskersLaneChange.turnOurs, lane_change_send.whiskersLaneChange.turnWaits = turn_desire.takes, turn_desire.waits
+        lane_change_send.whiskersLaneChange.turnFinish = turn_desire.finish
         pm.send('whiskersLaneChange', lane_change_send)
       pm.send('modelV2', modelv2_send)
       pm.send('drivingModelData', drivingdata_send)

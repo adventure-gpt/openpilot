@@ -3,14 +3,21 @@
 Until 2026-12-29 nothing slowed down for a turn of the route. On a drive the car went toward a right angle with 33 mph, 64 m before it, and the driving model
 planned straight on. A second after the driver had braked it planned the turn. In turns that the car had slowed for by itself, it made them.
 
-Two settings:
+Three settings:
 
 * WhiskersTurnSpeed: slows down to what the steering can do in the turn, some 8 to 12 mph at a right angle, and holds that until the model's path is
   straight again. Only when the turn is meant, see Meant. In three of 28 the driver went another way, at 30 mph and more, so for the route alone it only
   slows gently, to 23 mph at least, and lets go 30 m before the turn.
 * WhiskersTryTurns: tells the driving model to turn, with the input it was trained with for that. Without it the model often goes straight on.
 
-What that second one needs, because the model then turns even where it would have stopped: with a recorded red light ahead it stood by itself, and drove
+* WhiskersFinishTurn: the driver begins the turn, with the steering paused for the signal, and lets go. From FINISH_FROM degrees on it is given back.
+
+Why the third setting: from a stop the model begins the turn at the wrong place by a few meters, and then leaves the road. In 9 simulated starts at five
+recorded corners it made 3 turns by itself, and none when it was told to turn. Stopping 2 m earlier or later decided it. With this
+setting, all of it simulated: when the driver let go at 50 degrees it finished 6 of 6 starts at the same corners, 0.2 to 2.7 m beside his way. At 35
+degrees only 4 of 8: the wheel goes back a little before the steering is there, and the model then makes too much of it.
+
+What the second one needs, because the model then turns even where it would have stopped: with a recorded red light ahead it stood by itself, and drove
 through the light once it had been told to turn. So it is told only
 
 * with the driver's own turn signal on, like a lane change: the signal says that the way is clear;
@@ -40,6 +47,7 @@ from openpilot.whiskers.steering_torque import TorqueLimit
 
 SPEED_PARAM = "WhiskersTurnSpeed"
 TRY_PARAM = "WhiskersTryTurns"
+FINISH_PARAM = "WhiskersFinishTurn"
 SERVICES = ['whiskersNavState', 'navInstruction']
 
 NONE, LEFT, RIGHT = 0, -1, 1
@@ -103,6 +111,10 @@ STOPS = 2.5              # m/s; a path that is slower than this before the corne
 STOOD = 0.3              # m/s
 STOOD_DISTANCE = 25.0    # m before the turn; standing farther away was for something else
 MAP_STALE = 3.0
+
+# finishing the driver's
+FINISH_FROM = 45.0       # degrees that the car has turned
+NEARLY_DONE = 15.0       # degrees that are left: the model doesn't have to plan those
 
 
 @dataclass(frozen=True)
@@ -293,10 +305,11 @@ class TurnSpeed:
 class TurnDesire:
   """In modeld: tells the driving model to turn, and keeps a turn signal for a turn from being taken for a lane change."""
   def __init__(self, params: Params):
-    self.tries = self.on = False
+    self.tries = self.finishes = self.on = False
     try:
       self.tries = features.on(params, TRY_PARAM)
-      self.on = self.tries or features.on(params, SPEED_PARAM)
+      self.finishes = features.on(params, FINISH_PARAM)
+      self.on = self.tries or self.finishes or features.on(params, SPEED_PARAM)
     except Exception:
       cloudlog.exception("route_turn: no settings, and off for this drive")
     self.next = NextTurn(DT_MDL)
@@ -307,6 +320,9 @@ class TurnDesire:
     self.told = NONE
     self.takes = False    # the driver's signal is for a turn that WhiskersPilot is going to make...
     self.waits = False    # ...once the gas is pressed
+    self.finish = False   # the driver has begun it, and the model plans the rest
+    self.done = 0.0       # degrees that the car has turned in it
+    self.last: Turn | None = None
 
   def _corner(self, sm, turn: Turn) -> set[str] | None:
     """What stands at the corner. None: nobody knows, without the map."""
@@ -326,6 +342,16 @@ class TurnDesire:
     elif pressed and corner == {'signal'}:
       self.go = True
 
+  def _may_finish(self, sm, model, turn: Turn | None, sees_route: bool) -> bool:
+    last, self.last = self.last, turn
+    if turn is None or last is None or turn.side != last.side or turn.start > last.start + SAME_TURN or turn.start > SAME_TURN:
+      self.done = 0.0
+      return False
+    self.done = max(self.done + math.degrees(turn.side * sm['controlsState'].curvature * max(sm['carState'].vEgo, 0.0) * DT_MDL), 0.0)
+    if not (self.finishes and sees_route and model is not None and signal_side(sm['carState']) == turn.side and self.done >= FINISH_FROM):
+      return False
+    return turn.heading - self.done < NEARLY_DONE or planned_share(model, turn, self.done) > COMMITTED
+
   def _stops(self, model, turn: Turn) -> bool:
     if len(model.velocity.x) != len(model.position.x) or len(model.position.x) < 2 or model.action.shouldStop:
       return True
@@ -342,6 +368,7 @@ class TurnDesire:
     v = max(CS.vEgo, 0.0)
     self.map_age = 0.0 if sm.updated['whiskersMapInfo'] else self.map_age + DT_MDL
     turn = self.next.update(sm, v)
+    self.finish = self._may_finish(sm, model, turn, sees_route)
     if turn is None or turn.start > STOOD_DISTANCE:
       self.stood = False
     elif v < STOOD:

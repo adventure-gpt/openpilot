@@ -10,8 +10,8 @@ from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.selfdrive.modeld.constants import ModelConstants
-from openpilot.whiskers.route_turn import (ALONE, ALONE_SPEED, GAS_SPEED, HARDEST, LEFT, NONE, OUT, RIGHT, SPEED_PARAM, SPEEDS, TELL_DISTANCE, TRY_PARAM,
-                                           NextTurn, NoSignal, TurnDesire, TurnSpeed)
+from openpilot.whiskers.route_turn import (ALONE, ALONE_SPEED, FINISH_PARAM, GAS_SPEED, HARDEST, LEFT, NONE, OUT, RIGHT, SPEED_PARAM, SPEEDS, TELL_DISTANCE,
+                                           TRY_PARAM, NextTurn, NoSignal, TurnDesire, TurnSpeed)
 from openpilot.whiskers.tests.test_steering_torque import car_params
 from openpilot.whiskers.tight_turn import NOT_TURNING, YourTurn
 
@@ -344,6 +344,33 @@ class TestTurnDesire(OpenpilotTestCase):
     told = self.at_a_corner(["signal"], gas=(700, 715), plan_stops=True)
     assert told and told[0] < 710, "the model still wants to stand there"
 
+  def finishing(self, turned: float, plans=60.0, signal=60.0, sees_route=True, heading=90.0):
+    """Where the driver, who turns by that many degrees from the corner on, would get the steering back"""
+    drive, desire, last, where = Drive(speed=4.0, plans=plans, signal=signal, heading=heading), TurnDesire(Params()), None, []
+    while drive.x < drive.at + 60:
+      d = drive.at - drive.x
+      drive.messages()
+      done = -d / LENGTH * heading
+      msg = messaging.new_message('controlsState')
+      msg.controlsState.curvature = drive.side * math.radians(heading) / LENGTH if 0 < done < turned else 0.0
+      drive.sm.put('controlsState', msg)
+      assert desire.update(drive.sm, last, False, sees_route) == log.Desire.none, "it is never told"
+      if desire.finish:
+        where.append(done)
+      last = drive.sm['modelV2']
+      drive.x, drive.frame = drive.x + drive.v * DT_MDL, drive.frame + 1
+    return where
+
+  def test_finishes_what_the_driver_began(self):
+    where = self.finishing(90.0)
+    assert where and 43 < where[0] < 53, where[:1]
+    assert not self.finishing(35.0), "not half of it yet: from there it ran wide and turned too far"
+    assert not self.finishing(60.0, plans=-100.0), "the model wants to go straight on"
+    assert not self.finishing(90.0, signal=-60.0) and not self.finishing(90.0, signal=0.0), "without the signal nothing is paused"
+    assert not self.finishing(90.0, sees_route=False), "the usual driving model doesn't know where the road goes on"
+    Params().put_bool(FINISH_PARAM, False, block=True)
+    assert not self.finishing(90.0)
+
   def test_green_light_without_standing(self):
     never = (1, 0)
     assert self.at_a_corner(["signal"], gas=(500, 510), stands=never)
@@ -354,6 +381,7 @@ class TestTurnDesire(OpenpilotTestCase):
   def test_signal_is_not_for_a_lane_change(self):
     for param in (True, False):
       Params().put_bool(SPEED_PARAM, param, block=True)
+      Params().put_bool(FINISH_PARAM, False, block=True)
       drive = Drive(speed=11.0)
       desire, helper, states = TurnDesire(Params()), DesireHelper(), set()
       while drive.x < drive.at - 10:
