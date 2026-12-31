@@ -4,6 +4,7 @@ import tempfile
 import time
 import tracemalloc
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import numpy as np
@@ -77,7 +78,8 @@ class Car:
       nav.navRoute.coordinates = [{'longitude': lon, 'latitude': lat} for lon, lat in (at(*p) for p in route)]
       messages.append(nav.as_reader())
     self.sm.update_msgs(now - age, messages)
-    return self.mapinfo.update(self.sm)
+    with mock.patch.object(time, "monotonic", return_value=now):  # or the car drives on while a busy computer is slow
+      return self.mapinfo.update(self.sm)
 
 
 class MapTestCase(unittest.TestCase):

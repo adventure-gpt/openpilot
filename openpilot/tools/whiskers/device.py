@@ -42,6 +42,7 @@ KEYS = [home / ".ssh" / "whiskerspilot_3x" for home in HOMES]
 SETUP_KEY = REPO / "openpilot/common/hardware/comma/id_rsa"  # no secret: comma publishes it, and it works only during the setup
 ALIAS = "whiskerspilot-3x"
 
+AFTER_ROLLBACK = CONFIG / "after_rollback"  # one command line, see after_rollback()
 DONE = ("ok", "failed", "rolled back")
 JOB_TIMEOUT = 60 * 60
 CONNECTION_TIMEOUT = 6 * 60  # a reboot takes about one minute
@@ -168,6 +169,20 @@ def job(device: Device, args, *command: str) -> bool:
   return follow(device, args.verbose)
 
 
+def after_rollback() -> bool:
+  """Settings of a newer version can mean something else in an older one. AFTER_ROLLBACK holds one command line that sets them again."""
+  try:
+    command = AFTER_ROLLBACK.read_text(encoding="utf-8").strip()
+  except FileNotFoundError:
+    print(f"The settings are still the newer version's. Check them before driving, or put a command that sets them into {AFTER_ROLLBACK}")
+    return True
+  print(f"setting the settings: {command}", flush=True)
+  if subprocess.run(command, shell=True, stdin=subprocess.DEVNULL).returncode == 0:
+    return True
+  print("THE SETTINGS WEREN'T ALL SET. Check them before driving")
+  return False
+
+
 def git(*args: str) -> str | None:
   p = subprocess.run(["git", "-C", str(REPO), *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
   return p.stdout.strip() if p.returncode == 0 else None
@@ -249,7 +264,8 @@ def main() -> int:
     case "reset":
       return not job(device, args, "deploy", resolve(args.ref), *flags(True, True, args.keep_settings, args.erase_media, True))
     case "rollback":
-      return not job(device, args, "rollback", *flags(args.settings))
+      done = job(device, args, "rollback", *flags(args.settings))
+      return not (done and (args.settings or after_rollback()))  # with --settings they are those from before
     case "restart":
       return not job(device, args, "restart")
     case "reboot":

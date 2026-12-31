@@ -76,6 +76,9 @@ WhiskersPilot off, too; it says so if panda stops the steering; the car is told 
 **Tested on recorded drives:** drives 20 and 21 through this panda code, with the option and without. The speed control is allowed at exactly the same times, every
 steering message that was sent is accepted, and "steering only" follows each brake press while engaged and nothing else.
 
+**Nothing brakes then**, not for a car ahead, a sign or a light. When braking is needed, the screen says "Not Braking for the Car Ahead" or "Not Braking", and it chimes until
+you brake or the reason is gone. It can only tell about what the radar, the camera or the driving model sees, so look yourself.
+
 **First time:** an empty road. Brake lightly, let go, see "Steering Only" and feel that it steers. Set: the speed is back. Brake again, let go, then Cancel:
 steering must stop. Not driven in a car yet.
 

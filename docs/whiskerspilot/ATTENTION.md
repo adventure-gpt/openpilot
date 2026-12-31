@@ -1,7 +1,7 @@
 # Attention: "Are You There?", stopping when nobody answers, and the chimes at a stop
 
 Driver monitoring stays off. Nothing here uses the cabin camera. What counts is the wheel, the pedals and the buttons, as the car reports them.
-None of this has been tried in a car. The question off and the stop on are the operator's choice of
+None of this has been tried in a car. Both are off since 2026-12-30, the operator's choice. Before that, the question off and the stop on were the choice of
 2026-12-29. **With the question off, nothing notices a driver who falls asleep or is unwell while the car drives on normally.** The stop then only follows the
 steering limit warning.
 
@@ -10,7 +10,7 @@ steering limit warning.
 | Setting | Default | What it does |
 |---|---|---|
 | Are You There? (`WhiskersAttentionCheck`) | Off; or 10 min, 30 min, 1 h | Asks after that long engaged without any input |
-| Stop if Nobody Answers (`WhiskersUnansweredStop`) | On | Brings the car to a stop when a take-over alert goes unanswered: the steering limit warning, and Are You There? if it is on. Needs openpilot's speed control. Read when the drive starts |
+| Stop if Nobody Answers (`WhiskersUnansweredStop`) | Off (the operator's choice, 2026-12-30) | Brings the car to a stop when a take-over alert goes unanswered: the steering limit warning, and Are You There? if it is on. Needs openpilot's speed control. Read when the drive starts |
 | Green Light Chime (`WhiskersGreenLight`) | On | One quiet chime, "Light May Be Green" |
 | Car Ahead Has Left (`WhiskersLeadDeparture`) | On | One quiet chime, "Car Ahead Has Left" |
 
