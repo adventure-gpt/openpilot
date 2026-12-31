@@ -9,11 +9,15 @@ answers 7 with 3, "get ready again", and goes on with 4 and 5. That is what is d
 switched off. Nobody had tried torque after a 7 either, so it is watched: the car says whether it takes it (CF_Mdps_ToiActive). If not, openpilot
 disengages and tells the driver.
 
-The power steering only takes an angle while the engine computer's 0x366 says 0 km/h (it refused at 3 and at 12 to 69 km/h, 2026-12-31). So it is told 0 at any
-speed, from just before it is asked until angle steering ends for whatever reason: after each real message comes a copy of it with 0 km/h. The real ones go
-on, so it hears both in turn, and whether it stays in state 5 like that nobody had tried when this was written. If it doesn't, torque steers: it isn't asked
-again at speed after MAX_ROLLING times, because nothing steers for up to 0.3 s each time. The dash, the brakes and openpilot itself don't read 0x366.
-If this process stops, the false speed stops with it.
+The power steering only takes an angle while the engine computer's 0x366 says 0 km/h (it refused at 3 and at 12 to 69 km/h, 2026-12-31). So it is told 0
+while the car rolls, from just before it is asked until angle steering ends for whatever reason: after each real message comes a copy of it with 0 km/h. The
+real ones go on, so it hears both in turn, and whether it stays in state 5 like that nobody had tried when this was written. If it doesn't, torque steers: it
+isn't asked again at speed after MAX_ROLLING times, because nothing steers for up to 0.3 s each time. The dash, the brakes and openpilot itself don't read
+0x366. If this process stops, the false speed stops with it.
+
+Only up to 41 mph: two older Hyundai forks hand over at 41 and at 30 mph, one of them because the wheel wobbles faster than that, and no bend taken faster
+needs that much steering. Taken again below 38, so that it doesn't go back and forth, and both ways only after half a second of straight road: whoever steers
+finishes the bend. Only at 45 mph the usual torque takes over in a bend, too, and the driver is told. panda ends it at 47.
 
 panda checks by itself: hyundai_spas_tx_allowed and hyundai_false_speed_allowed in opendbc's safety/modes/hyundai.h.
 What happened, by speed: WhiskersSpasResult.
@@ -58,6 +62,11 @@ AFTER_PAUSE = round(0.2 / DT_CTRL)
 SILENT = round(0.3 / DT_CTRL)        # without MDPS11
 MAX_ROLLING = 3                      # times that it said no or let go while rolling, per start of the car. After that it is only asked at walking pace
 WALKING = 3.5                        # m/s, 8 mph
+TAKE_BELOW, GIVE_ABOVE = 38 * CV.MPH_TO_MS, 41 * CV.MPH_TO_MS  # between the two whoever steers goes on
+GIVE_ALWAYS = 45 * CV.MPH_TO_MS      # also in a bend
+PANDA_MPH = 45                       # its name in SPAS_CAPS: 21 m/s, 47 mph
+STRAIGHT = 0.5                       # m/s^2 sideways
+STRAIGHT_FOR = round(0.5 / DT_CTRL)  # an S-bend is straight for a moment, too
 FALSE_FIRST = round(0.1 / DT_CTRL)   # it hears 0 km/h for that long before it is asked. Torque still steers. panda: 0.5 s for this and the handshake
 HOLD_BELOW = 0.5                     # m/s. controlsd steers from 0.3 on
 NO_TORQUE = round(0.5 / DT_CTRL)     # torque asked for, and the car says it doesn't take it
@@ -88,7 +97,7 @@ def false_speed(dat: bytes) -> CanData:
 
 def create(CP, params):
   """For card, before anything reads CarParams. None if it's switched off, or for any other car"""
-  if not params.get(ON, return_default=True) or not allow_spas_test(CP, 90):
+  if not params.get(ON, return_default=True) or not allow_spas_test(CP, PANDA_MPH):
     return None
   cloudlog.event("spas steering on")
   return SpasSteering(CP, lambda result: params.put(RESULT, result))
@@ -109,6 +118,7 @@ class SpasSteering:
     self.max_speed = math.inf        # m/s, lower after the power steering said no or left by itself while rolling
     self.used = False
     self.dropped_times = self.faster = self.rolling = 0
+    self.straight = 0                # steps
     self.told_zero = 0               # steps for which it has heard 0 km/h before it is asked
     self.real_speed: bytes | None = None  # the engine computer's message of this step
     self.not_paused = 0
@@ -274,10 +284,20 @@ class SpasSteering:
     target = self.command
     if vp is not None and not slow:
       target = self.path(CS, CC.actuators.curvature, vp)
+    is_straight = abs(CS.steeringAngleDeg - target) < min(5.0, self.may_be_behind(CS, self.VM_limits)) and \
+                  abs(CC.actuators.curvature) * CS.vEgo ** 2 < STRAIGHT
+    self.straight = self.straight + 1 if is_straight else 0
+    too_fast = CS.vEgo > GIVE_ALWAYS
+    if self.state in ("ask", "steer") and want and (too_fast or (CS.vEgo > GIVE_ABOVE and self.straight >= STRAIGHT_FOR)):
+      self.note("tooFast" if too_fast and not is_straight else "handedOver", CS)
+      self.wait = WAIT_AFTER_REFUSED
+      self.go("cancel")
+      if too_fast and not is_straight:
+        self.warn = WARN             # torque begins from nothing in a bend
+      want = False
     if self.state == "off":          # nothing steers during the handshake: only where it is straight, and not while the driver moves the car by the gas pedal
       want = want and not slow and not self.wait and self.refused < MAX_REFUSED and \
-             not CS.gasPressed and abs(CS.steeringAngleDeg - target) < min(5.0, self.may_be_behind(CS, self.VM_limits)) and \
-             abs(CC.actuators.curvature) * CS.vEgo ** 2 < 0.5
+             not CS.gasPressed and CS.vEgo < TAKE_BELOW and self.straight >= (STRAIGHT_FOR if CS.vEgo > WALKING else 1)
       self.told_zero = self.told_zero + 1 if want else 0
       want = self.told_zero > FALSE_FIRST
     steered = self.state == "steer"

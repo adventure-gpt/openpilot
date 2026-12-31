@@ -7,12 +7,13 @@ written before, and says "not in a car yet" where that was so.
 Install URL: `github.com/adventure-gpt/openpilot/raw/installer/w`. Updating, rolling back and reinstalling without touching the screen:
 [docs/whiskerspilot/UNATTENDED.md](docs/whiskerspilot/UNATTENDED.md).
 
-## Steering by angle at any speed (home19, 2026-12-31), never driven
+## Steering by angle up to 41 mph (home19, 2026-12-31), never driven
 
 On by default (`WhiskersSpasSteering`). The Sonata's power steering takes parking steering messages (SPAS11) only while the engine computer's 0x366 says 0 km/h, seen
 twice with the car standing. So while openpilot asks for and steers by angle, it follows each real 0x366 with a copy that says 0. panda allows that only in Drive,
 rolling, with controls allowed, no foot on the brake, right after a real message, and only around steering by angle. Whatever ends it ends the false speed in the same
-step, and the usual torque steers on. After three failures at speed it is asked only below 8 mph until the car is switched off.
+step, and the usual torque steers on. Above 41 mph the usual torque steers, angle steering is taken again below 38, and both only after half a second of straight
+road, so whoever steers finishes the bend. Only at 45 mph torque takes over in a bend, too, with a warning. panda's own limit is 47 mph. After three failures at speed it is asked only below 8 mph until the car is switched off.
 
 **Not known:** whether the power steering stays in it, as it hears the real speed in between, 100 times a second (parked, with the two the other way round, it did not).
 How light the wheel gets when it believes 0 km/h at road speed. Whether it takes torque at once after angle steering at speed; if not, openpilot disengages and says so.
