@@ -129,7 +129,8 @@ class SeenStops:
         continue
       need = self._need(reason, v, ahead)
       planned = reason.target == 0.0 and any(abs(place - ahead) < SAME_STOP for place in self.planned_stops)
-      if need >= (START_PLANNED if planned else reason.start) and v > reason.target + 0.5:  # asked again each time: from afar the place may be told too near, or the car slows anyway
+      # asked again each time: from afar the place may be told too near, or the car slows anyway
+      if need >= (START_PLANNED if planned else reason.start) and v > reason.target + 0.5:
         reason.late = self._need(reason, v, ahead - DELAY * v) > (TOO_LATE_BOTH if reason.both else TOO_LATE) * reason.hardest
         reason.begun = not reason.late
 
