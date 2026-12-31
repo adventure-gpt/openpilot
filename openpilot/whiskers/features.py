@@ -238,9 +238,9 @@ FEATURES: tuple[Feature, ...] = (
     "and your hand is still stronger. The panda enforces it. If the wheel jerks, or the car ever shows a steering fault, turn it off. Try it in an empty " +
     "lot first."), next_drive=True, parked=True),
   Feature("WhiskersSpasSteering", Place.DRIVING, tr_noop("Steer by Angle at Low Speed"), tr_noop(
-    "Below 8 mph, on a straight stretch, WhiskersPilot asks the power steering for an angle, as a parking assistant does, instead of a limited force. That " +
-    "way it may turn the wheel much farther. Once it has begun it goes on as you speed up, for as long as the power steering lets it. Then the usual " +
-    "steering takes over. Holding the wheel or braking ends it. If the car ever shows a steering fault, turn it off."),
+    "While engaged at a stop, or just pulling away, WhiskersPilot asks the power steering for an angle, as a parking assistant does, instead of a " +
+    "limited force. That way it may turn the wheel much farther. Once it has begun it goes on as you speed up, for as long as the power steering lets " +
+    "it. Then the usual steering takes over. Holding the wheel or braking ends it until the next stop. If the car ever shows a steering fault, turn it off."),
     default=True, next_drive=True, parked=True),
 
   # *** Alerts ***

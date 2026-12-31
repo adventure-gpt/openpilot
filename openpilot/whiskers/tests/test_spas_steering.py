@@ -39,7 +39,9 @@ class Eps:
 
 
 class Car:
-  def __init__(self, eps=None, v=0.0):
+  """hears: km/h in 0x366. "speed": the car's own, which lags as the recorded one, None: the message is missing"""
+  def __init__(self, eps=None, v=0.0, hears=0):
+    self.hears = hears
     self.eps, self.saved, self.sent, self.refused = eps or Eps(), None, [], []
     self.angle, self.t, self.echo, self.hand, self.torque = 0.0, 0, [], 0.0, 0
     self.paused = False
@@ -79,6 +81,9 @@ class Car:
     can.append(self.rx(0x2B0, bytes([raw & 0xFF, raw >> 8, 0, 7, 0, 0])))
     can.append(self.rx(0x367, bytes([0, 0, 0, 0, 0x85, 0, 0, 0])))
     can.append(self.rx(0x381, bytes([(self.eps.stat & 1) << 7, 0x30 | self.eps.stat >> 1, 0x40, 0, 0, 0, 0, 5])))
+    if self.hears is not None:
+      kph = (0 if self.cs.vEgo < 0.6 else round(self.cs.vEgo * 3.6)) if self.hears == "speed" else self.hears
+      can.append((0x366, bytes([0, 0, 0, 0, 0, kph, 0]), 0))  # 7 bytes, as recorded
     self.rx(0x251, ((round(self.hand) + 1024) & 0x7FF).to_bytes(2, "little") + bytes(6))
     for side in (self.panda.safety_a.state, self.panda.safety_b.state):
       side.brake_pressed = self.cs.brakePressed
@@ -229,7 +234,7 @@ class TestSpasSteering(OpenpilotTestCase):
 
   def test_never_asked_at_speed(self):
     for mph in (8, 15, 30, 55, 80):
-      car = Car(v=mph * MPH).engage().run(120)
+      car = Car(v=mph * MPH, hears="speed").engage().run(120)
       assert not car.sent and not car.refused and car.torque > 11900, mph
     car = Car(v=30 * MPH).engage()
     for i in range(60000):                              # ten minutes between 15 and 80 mph
@@ -238,7 +243,7 @@ class TestSpasSteering(OpenpilotTestCase):
     assert not car.sent and not car.refused and car.torque == 60000
 
   def test_begun_slowly_it_goes_on(self):
-    car = Car(v=1 * MPH).engage().run(1.5)
+    car = Car(v=1 * MPH, hears="speed").engage().run(1.5)
     for _ in range(3000):
       car.cs.vEgo = min(car.cs.vEgo + 0.01, 60 * MPH)
       car.step()
@@ -248,9 +253,54 @@ class TestSpasSteering(OpenpilotTestCase):
     car.hand = 0.0
     car.run(120)
     assert car.spas.state == "off" and car.happened().count("ask") == 1
-    car.cs.vEgo = 7.5 * MPH
+    car.cs.vEgo = 2 * MPH
+    car.run(10)
+    assert car.spas.state == "off" and car.happened().count("ask") == 1
+    car.cs.vEgo = 0.0
     car.run(1)
     assert car.spas.state == "steer"
+
+  def test_asked_only_while_the_power_steering_hears_0(self):
+    for v in (0.0, 0.4, 1.0, 3.0):
+      for hears in (1, 2, 3, 12, 255, None):
+        car = Car(v=v, hears=hears).engage().run(20)
+        assert not car.sent and not car.refused, (v, hears)
+      car = Car(v=v).engage().run(0.5)      # hands are off for less than a second
+      car.hears = None
+      assert not car.run(5).sent, v         # what it heard is old
+
+  def test_begun_while_standing_it_drives_off(self):
+    for angle in (0.0, -40.0, 200.0):
+      car = Car(Eps(most=0.6), hears="speed")
+      car.angle = angle
+      car.cc.enabled = True                 # openpilot's own steering is off while the car stands
+      car.run(30)
+      assert car.spas.state == "steer" and abs(car.angle - angle) < 0.1 and not car.refused and not car.spas.take_over, angle
+      e = car.saved["events"][0]
+      assert (e["what"], e["heardKph"], e["refusedBefore"], e["mph"]) == ("ask", 0, 0, 0.0)
+      car.eps.most = 1000.0
+      for _ in range(1500):
+        car.cs.vEgo = min(car.cs.vEgo + 0.01, 13.0)
+        car.cc.latActive = car.cs.vEgo > 0.3
+        car.step()
+      assert car.spas.state == "steer" and car.happened() == ["ask", "steers"] and abs(car.angle) < 0.5 and not car.refused, angle
+
+  def test_standing_it_needs_an_engaged_car_without_foot_or_hand(self):
+    for change in ("off", "brake", "gas", "hand", "paused"):
+      car = Car(hears="speed")
+      car.cc.enabled = change != "off"
+      car.cs.brakePressed, car.cs.gasPressed, car.paused = change == "brake", change == "gas", change == "paused"
+      car.hand = 200.0 if change == "hand" else 0.0
+      assert not car.run(10).sent, change
+
+  def test_refused_while_standing(self):
+    car = Car(Eps(never=True), hears="speed")
+    car.cc.enabled = True
+    car.run(120)
+    assert car.happened().count("ask") == 3 and [e["refusedBefore"] for e in car.saved["events"] if e["what"] == "ask"] == [0, 1, 2]
+    car.cs.vEgo, car.cc.latActive = 10.0, True
+    car.run(5)
+    assert car.torque == 500 and not car.spas.take_over
 
   def test_never_again_after_a_cancel(self):
     # the power steering doesn't take 3 at Stat 7: torque for the rest of the drive, and only a few tries

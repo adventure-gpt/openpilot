@@ -9,7 +9,9 @@ answers 7 with 3, "get ready again", and goes on with 4 and 5. That is what is d
 switched off. Nobody had tried torque after a 7 either, so it is watched: the car says whether it takes it (CF_Mdps_ToiActive). If not, openpilot
 disengages and tells the driver.
 
-It is only asked below 8 mph, where it may take an angle, and goes on faster if the power steering lets it.
+It is only asked while the speed that the power steering hears, the engine computer's 0x366, is 0: it took the angle then, and refused it at 3 km/h and
+more (every try of 2026-12-31). So while the car stands, engaged, or in the first moment of driving off. Once taken it goes on as fast as the power
+steering lets it. After the driver's hand it begins again at the next stop.
 
 No speed is ever faked. panda checks by itself: hyundai_spas_tx_allowed in opendbc's safety/modes/hyundai.h. What happened, by speed: WhiskersSpasResult.
 """
@@ -26,7 +28,7 @@ from openpilot.common.swaglog import cloudlog
 
 ON, RESULT = "WhiskersSpasSteering", "WhiskersSpasResult"
 
-SPAS11, MDPS11 = 0x390, 0x381
+SPAS11, MDPS11, EMS_366 = 0x390, 0x381, 0x366
 SENT, BLOCKED = 128, 192             # what panda adds to the bus of a message it sent, or refused
 
 MAX_ANGLE = 420.0                    # degrees, the lock is at about 474
@@ -51,7 +53,8 @@ TRY_FASTER = round(60.0 / DT_CTRL)   # after that it may be asked at any speed a
 MAX_DROPPED = 2                      # after it has let go that often while rolling, it stays below that speed until the car is switched off
 AFTER_PAUSE = round(0.2 / DT_CTRL)
 SILENT = round(0.3 / DT_CTRL)        # without MDPS11
-ASK_BELOW = 3.5                      # m/s, 8 mph. Above 10 it said no 7 times out of 7 on 2026-12-31, each 0.3 s without steering. Begun here it may go on
+ASK_BELOW = 3.5                      # m/s, whatever 0x366 says
+HEARD_AGE = round(0.1 / DT_CTRL)     # 0x366 comes every 10 ms
 HOLD_BELOW = 0.5                     # m/s. controlsd steers from 0.3 on
 NO_TORQUE = round(0.5 / DT_CTRL)     # torque asked for, and the car says it doesn't take it
 TELL = round(2.0 / DT_CTRL)
@@ -93,6 +96,7 @@ class SpasSteering:
     self.answers = FIRST
     self.stat = self.lamp = -1
     self.silence = SILENT
+    self.heard, self.heard_age = -1, HEARD_AGE  # km/h in 0x366
     self.command = 0.0
     self.hands_off = 0
     self.refused = self.wait = 0
@@ -109,18 +113,22 @@ class SpasSteering:
 
   def read(self, can) -> None:
     self.silence += 1
+    self.heard_age += 1
     for address, dat, src in can:
       if address == MDPS11 and src == 0 and len(dat) == 8:
         v = int.from_bytes(dat, "little")
         self.stat, self.lamp = v >> 7 & 0xF, v & 3
         self.silence = 0
+      elif address == EMS_366 and src == 0 and len(dat) == 7:
+        self.heard, self.heard_age = dat[5], 0
       elif address == SPAS11:
         self.counts[{SENT: "sent", BLOCKED: "blocked"}.get(src, "fromOthers")] += 1
         self.blocked += src == BLOCKED
 
   def note(self, what: str, CS) -> None:
     self.events = [*self.events, {"t": round(self.frame * DT_CTRL, 2), "what": what, "mph": round(CS.vEgo * CV.MS_TO_MPH, 1), "stat": self.stat,
-                                  "angle": round(CS.steeringAngleDeg, 1), "command": round(self.command, 1), "hand": round(CS.steeringTorque)}][-100:]
+                                  "angle": round(CS.steeringAngleDeg, 1), "command": round(self.command, 1), "hand": round(CS.steeringTorque),
+                                  "heardKph": self.heard if self.heard_age < HEARD_AGE else None, "refusedBefore": self.refused}][-100:]
     cloudlog.event("spas steering", what=what, stat=self.stat, speed=CS.vEgo)
     self.publish()
 
@@ -247,15 +255,17 @@ class SpasSteering:
       self.no_torque, self.tell = 0, TELL
 
     self.hands_off = 0 if CS.steeringPressed else self.hands_off + 1
-    slow = self.state == "steer" and CS.vEgo < HOLD_BELOW  # it holds the wheel while the car stands, where openpilot's steering is off
+    slow = CS.vEgo < HOLD_BELOW  # it begins, and holds the wheel, while the car stands, where openpilot's steering is off
     healthy = CS.canValid and vp is not None and self.silence < SILENT and not (self.lamp or CS.steerFaultTemporary or CS.steerFaultPermanent)
     may_steer = (CC.latActive or slow) and CC.enabled and self.not_paused >= AFTER_PAUSE
     want = may_steer and healthy and self.hands_off >= HANDS_OFF and not CS.brakePressed and CS.vEgo < self.max_speed
     target = self.command
     if vp is not None and not slow:
       target = self.path(CS, CC.actuators.curvature, vp)
+    elif self.state != "steer":
+      target = CS.steeringAngleDeg
     if self.state == "off":          # nothing steers during the handshake: only where it is straight, and not while the driver moves the car by the gas pedal
-      want = want and not slow and not self.wait and self.refused < MAX_REFUSED and \
+      want = want and not self.wait and self.refused < MAX_REFUSED and self.heard == 0 and self.heard_age < HEARD_AGE and \
              not CS.gasPressed and CS.vEgo < ASK_BELOW and abs(CS.steeringAngleDeg - target) < 5.0 and \
              abs(CC.actuators.curvature) * CS.vEgo ** 2 < STRAIGHT_ACCEL
     steered = self.state == "steer"
