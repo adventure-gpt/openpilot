@@ -131,6 +131,9 @@ class TestProgress(unittest.TestCase):
     self.assertEqual(self.look()["next"]["commit"], homes[0][:9])
     failed = progress.look({homes[0]: {"state": "failed", "link": "x"}}, str, self.repo)
     self.assertEqual(failed["next"]["commit"], homes[1][:9])
+    self.items({"id": "soft", "commits": [homes[0][:9]]})
+    both = progress.look({c: {"state": "failed", "link": "x"} for c in homes}, str, self.repo)  # never nothing while a version waits
+    self.assertEqual((both["next"]["commit"], both["next"]["tests"]["state"], both["status"]["soft"]), (homes[0][:9], "failed", "next"))
     self.log(f"- 23:55Z INSTALLED {self.car[:9]} (every file verified)", f"- 01:10Z: {self.next[:9]} is good",
              f"- 01:20Z: NEVER INSTALL {homes[0][:9]}, {homes[1][:9]} or older: it is too fast. {self.next[:9]} instead")  # fmt: skip
     self.assertEqual(self.look()["next"]["commit"], self.next[:9])

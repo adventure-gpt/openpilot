@@ -379,7 +379,8 @@ def look(runs: dict[str, dict], text: Callable[[str], str] = str, cwd: Path = RE
   waiting = in_order(log, road, never, git_) if road else []
   if not waiting and road and (one := following(road, [c for c in named if c not in never], has)):
     waiting = [("", one)]
-  good = [c for _, c in waiting if (runs.get(c) or {}).get("state") != "failed"]
+  # a version whose tests failed is passed over for the one after it. When there is none it stays, and says so: they are often only run again
+  good = [c for _, c in waiting if (runs.get(c) or {}).get("state") != "failed"] or [c for _, c in waiting]
   after = good[0] if good else ""
   steps = [("car", car), ("back", road if road != car else ""), *(("next", c) for c in good)]
   listed = read_json(FOLDER / "improvements.json")
