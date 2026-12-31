@@ -19,7 +19,7 @@
    ],
    [
     "Photos of the steering cable under the dash",
-    "Engine off, nothing unplugged. Only if you want the steering box: it shows the plug and the label.",
+    "Engine off, nothing unplugged. They show the plug and the label, for an interceptor in your car.",
     "steering"
    ],
    [
@@ -48,6 +48,11 @@
     "How fast the 1 TB disk writes when it is nearly full",
     "On the PC, as soon as it is plugged in.",
     "storage"
+   ],
+   [
+    "The test version that asks the power steering",
+    "Reads it over CAN and tries parking steering, for your parked car.",
+    "steering"
    ]
   ]
  },
@@ -868,80 +873,23 @@
     }
    ]
   },
-  "listen": {
-   "title": "Steering sensor on a bench, listening only",
-   "note": "The first step after the driveway test, when you say so. On a bench, never first in the car.",
-   "project": "steering",
-   "source": "interceptor",
-   "lines": [
-    {
-     "item": "Used steering column 56310-L0010, with computer and motor",
-     "shop": "A&H",
-     "qty": 1,
-     "low": 175,
-     "expected": 175,
-     "high": 300,
-     "basis": "a listing, without shipping",
-     "link": "https://ahparts.com/buy-used/2020-hyundai-sonata-shaft-steering-column-assy-56310-l0010-56310l0010/437752-1"
-    },
-    {
-     "item": "Shipping of the column",
-     "shop": "any",
-     "qty": 1,
-     "low": 50,
-     "expected": 100,
-     "high": 200,
-     "basis": "estimate"
-    },
-    {
-     "item": "12 V: car battery with charger, or a used server supply",
-     "shop": "any",
-     "qty": 1,
-     "low": 60,
-     "expected": 100,
-     "high": 200,
-     "basis": "estimate"
-    },
-    {
-     "item": "Two-bus CAN board, ESP32-CAN-X2",
-     "shop": "Autosport Labs",
-     "qty": 1,
-     "low": 50,
-     "expected": 50,
-     "high": 50,
-     "basis": "seen in a search summary"
-    },
-    {
-     "item": "Multimeter, simple logic analyzer, one STM32G474 board",
-     "shop": "any",
-     "qty": 1,
-     "low": 55,
-     "expected": 66,
-     "high": 85,
-     "basis": "analyzer and board seen in search summaries, multimeter estimated"
-    },
-    {
-     "item": "Frame, clamps, fuses, emergency stop, torque wrench",
-     "shop": "any",
-     "qty": 1,
-     "low": 80,
-     "expected": 150,
-     "high": 300,
-     "basis": "estimate"
-    }
-   ]
-  },
   "interceptor": {
-   "title": "Torque interceptor, bench model",
-   "note": "After listening. For the bench, not for the car.",
+   "title": "Torque interceptor for your car",
+   "note": "Only if the free steps on your car don't get there. Which parts fit depends on the sensor's signal, which is read first. Nothing is ordered.",
    "project": "steering",
    "source": "interceptor",
-   "needs": [
-    "listen"
-   ],
    "lines": [
     {
-     "item": "Second sensor cable, to cut up (number for this car not confirmed)",
+     "item": "Multimeter and simple logic analyzer, to read the signal",
+     "shop": "any",
+     "qty": 1,
+     "low": 39,
+     "expected": 48,
+     "high": 65,
+     "basis": "analyzer seen in a search summary, multimeter estimated"
+    },
+    {
+     "item": "Second sensor cable, to cut up, so that the car's own stays whole (number for this car not confirmed)",
      "shop": "any",
      "qty": 1,
      "low": 46,
@@ -950,9 +898,9 @@
      "basis": "older Sonata's cable, seen in a search summary"
     },
     {
-     "item": "Second STM32G474 board",
+     "item": "STM32G474 boards, one per channel",
      "shop": "any",
-     "qty": 1,
+     "qty": 2,
      "low": 16,
      "expected": 18,
      "high": 20,
@@ -2146,30 +2094,59 @@
    "topic": "steering",
    "title": "Full steering strength",
    "status": "hold",
-   "parts": [
-    "listen",
+   "parts": [],
+   "more": [
     "interceptor"
    ],
-   "more": [],
    "sources": [
     "steering",
     "lot",
-    "interceptor"
+    "interceptor",
+    "rolling",
+    "recovery"
    ],
    "need": "Unlock the steering motor's full strength first: lock to lock, or enough for most turns.",
-   "gist": "Tested in your driveway on December 30: 409 is the limit, and that is already in the car. More only works with a box of our own, on a bench first.",
+   "gist": "409 is the limit of today's way, and it is in the car. Next we look for the rest on your car itself: first its parking steering, over the wires the 3X already has. No bench, nothing to buy.",
    "text": [
-    "**Done.** You ran the test standing still, at 9:02 PM on December 30. 409 passed to both sides. As the request reached the next step, 432, the power steering reported a fault for 0.14 seconds, and the test ended by itself. No permanent fault was recorded. The normal version was back on the 3X right after.",
-    "**So nothing above 409 goes into a version for driving.** The motor isn't the limit: it gave 15 at 409, 17 at the fault, and up to 100 when you turn the wheel yourself. What refuses is very probably a check in the power steering's computer on how much the 3X may ask for.",
-    "More strength now needs a way around that input: a small box between the steering sensor and that computer. That is a design on paper. Nothing is built or ordered."
+    "**We work and test on your car** (you, December 30). No used column, no bench, no orders.",
+    "**Parking steering is an open discovery.** In that mode the power steering would turn the wheel to an angle by itself, instead of taking a push from the 3X. In nine recorded minutes this car's unit reported the function as off. But nobody has asked it yet, so that doesn't settle it. We will try to switch it on and request an angle over CAN.",
+    "**Measured so far:** you ran the test standing still, at 9:02 PM on December 30. 409 passed to both sides. 432 brought a temporary steering fault 0.07 s after the request passed 409. It cleared after 0.14 s, and no permanent fault was recorded. **409 stands for driving.**",
+    "The motor isn't the limit: it gave 15 at 409, and up to 100 when you turn the wheel yourself. What refuses is very probably a check in the power steering's computer on how much the 3X may ask for."
    ],
    "tables": [
+    {
+     "title": "The discovery on your car, step by step",
+     "head": [
+      "Step",
+      "What we learn",
+      "Money"
+     ],
+     "rows": [
+      [
+       "**1. Read the power steering** over CAN, parked: its settings and version, and its program if it lets us",
+       "Whether parking steering is only switched off, and where the limit of 409 comes from",
+       "$0"
+      ],
+      [
+       "**2. Ask for parking steering,** parked: try to switch it on and request an angle",
+       "Whether the unit takes an angle, though it reports the function as off",
+       "$0"
+      ],
+      [
+       "**3. The interceptor in your car,** if 1 and 2 don't get there. First read the sensor's signal, then build the box",
+       "Which kind of box fits, then how much strength it adds",
+       "About $214, not ordered"
+      ]
+     ],
+     "note": "None of this has been run yet. Each step gets its own test version, goes in with the car parked and off, and comes out again at the end of the session. You are at the car for anything that can move the wheel."
+    },
     {
      "title": "What the test measured, standing in the driveway",
      "head": [
       "Step",
       "Side",
       "Motor output",
+      "Highest",
       "Wheel turned",
       "Result"
      ],
@@ -2178,32 +2155,36 @@
        "409",
        "Left",
        "15.3",
-       "9°",
+       "17.0",
+       "9.2°",
        "**Passed**"
       ],
       [
        "409",
        "Right",
        "15.1",
+       "17.1",
        "12.5°",
        "**Passed**"
       ],
       [
        "432",
        "Left",
-       "About 17",
-       "11°",
-       "**Fault**, 0.07 s after the request passed 409"
+       "16.7",
+       "17.6",
+       "10.6°",
+       "**Temporary fault**, 0.07 s after the request passed 409"
       ],
       [
        "432 right, 456, 480, 512",
        "",
        "",
        "",
+       "",
        "Not tried"
       ]
      ],
-     "note": "From the recording of that session. One run, standing only. The full 432 was never held: the fault came as the request reached it. Where between 409 and 432 the limit lies can't be told from one fault."
+     "note": "From the recording of that session. One run, standing only. The full 432 was never held: the fault came as the request reached it. The highest output was practically the same as at 409, so this shows no gain from 432. One fault can't tell where between 409 and 432 the limit lies."
     },
     {
      "title": "The options, in the order to try them",
@@ -2221,10 +2202,34 @@
        "**Keep. This is the limit.** On since December 30"
       ],
       [
-       "Asking for more than 409",
+       "Parking steering: the unit steers to an angle itself",
+       "Unknown. Perhaps the motor's full strength, and then no box is needed",
+       "$0",
+       "**Open. We try it on your car next**"
+      ],
+      [
+       "Settings and program of the power steering, read over CAN",
+       "Perhaps 1.5 to 3 times, if the limit can be changed (estimate)",
+       "$0 to read",
+       "**Open. Reading comes first,** on your car. Changing anything is a later decision"
+      ],
+      [
+       "Our own torque interceptor",
+       "Two to three times below 12 mph",
+       "About $214 (estimate)",
+       "**It goes in your car, if the two above don't get there**"
+      ],
+      [
+       "Asking for 432 while rolling",
+       "5.6% over 409 at most",
+       "$0",
+       "Designed, **probably skipped**. The fault looks like a check of the number, not of the load, and it needs an empty lot"
+      ],
+      [
+       "Asking for more than 409 standing still",
        "None: a fault at 432",
        "$0",
-       "**No.** Tested on December 30. 456 to 512 were not tried"
+       "**Done, no.** 456 to 512 were not tried"
       ],
       [
        "Quicker Steering Below 34 mph",
@@ -2239,21 +2244,15 @@
        "Do it if due anyway"
       ],
       [
-       "Firmware of the power steering, on a used column on a bench",
-       "Perhaps 1.5 to 3 times (estimate)",
-       "$175, up to about $900 with bench gear",
-       "Now possible to look at, as the car refuses more than 409. Bench only, **never in the car**"
+       "Column from a Sonata with parking assist",
+       "Full lock, at parking speed",
+       "$300 to $1,600 for the part",
+       "No parts now. The mode is tried on your own unit first"
       ],
       [
        "Rack from the N Line",
        "About 7% from the ratio at best",
        "About $2,500 to $5,000 (estimate)",
-       "No"
-      ],
-      [
-       "Parking-assist column or hack",
-       "Full lock, at parking speed only",
-       "$300 to $1,600 for the part",
        "No"
       ],
       [
@@ -2263,15 +2262,9 @@
        "No on the road. Closed test site only"
       ],
       [
-       "Our own torque interceptor",
-       "Two to three times below 12 mph",
-       "About $789 for a bench",
-       "**The way to more.** Bench first, not the car, and only when you say so"
-      ],
-      [
        "Own motor controller",
        "All of the motor",
-       "About $600 to $1,200, bench only (estimate)",
+       "About $600 to $1,200 (estimate)",
        "No. It takes the driver's power steering away"
       ],
       [
@@ -2287,51 +2280,7 @@
        "No kit exists"
       ]
      ],
-     "pick": 8
-    },
-    {
-     "title": "How much a corner needs",
-     "head": [
-      "",
-      "Against today's 384"
-     ],
-     "rows": [
-      [
-       "Hold the wheel in a corner, 7 to 15 mph",
-       "1.1 to 1.4 times"
-      ],
-      [
-       "Turn in as fast as you do",
-       "1.7 to 3.5 times"
-      ]
-     ],
-     "note": "An estimate, good to perhaps a quarter."
-    },
-    {
-     "title": "The bench, step by step",
-     "head": [
-      "Step",
-      "Money",
-      "Your time (estimate)"
-     ],
-     "rows": [
-      [
-       "**Before any money:** photos under the dash of the sensor cable, its plug and the label on the unit. Engine off, nothing unplugged. And ask a dealer's parts desk whether the sensor cable (56397) exists for your VIN",
-       "$0",
-       "About an hour"
-      ],
-      [
-       "**Listen:** wake up a used column on a bench and read its sensor. Nothing is changed",
-       "About $641",
-       "One or two weekends"
-      ],
-      [
-       "**Add a small faked hand,** then break the box on purpose to see that it fails safely",
-       "About $148 more",
-       "Some more weekends"
-      ]
-     ],
-     "note": "Never in the car without a check by somebody outside."
+     "pick": 1
     },
     {
      "title": "Our own torque interceptor",
@@ -2343,6 +2292,10 @@
       [
        "What it does",
        "Sits between the steering sensor and the power steering's computer and adds a small faked hand"
+      ],
+      [
+       "Where it goes",
+       "In your car, in the cable between the sensor and the power steering's computer. The car's own cable isn't cut: a second one is"
       ],
       [
        "Does it work?",
@@ -2365,30 +2318,80 @@
        "A fault that sends full strength is stronger than you. So the limit must be in the hardware, twice"
       ],
       [
-       "First experiment",
-       "Listen to the sensor of a used column on a bench, about $641"
+       "First step",
+       "Read the sensor's signal in your car: voltage or data packets. That decides which box fits"
       ],
       [
-       "For the road",
-       "No, not without an outside safety check. One was quoted at $50,000 to $150,000 for a similar project"
+       "Before driving with it",
+       "Our study asks for an outside safety check before the road. One was quoted at $50,000 to $150,000 for a similar project. Not decided"
       ]
      ]
+    },
+    {
+     "title": "The way back after every test",
+     "head": [
+      "What",
+      "How"
+     ],
+     "rows": [
+      [
+       "Restore point",
+       "**home12, feea26500.** In the car since December 30, clean, with all its settings saved"
+      ],
+      [
+       "After every session",
+       "The test version comes out, home12 goes back in, and version and settings are checked. The car is never left on a test version"
+      ],
+      [
+       "If going back fails",
+       "home12 is installed by its full number. Before it: home11, home10, and home6, which has been driven"
+      ],
+      [
+       "If a steering fault comes",
+       "Shift to Park, switch the car off, wait, start again. If a steering light stays on or the wheel feels heavy: don't drive"
+      ],
+      [
+       "Without the 3X",
+       "The car's own power steering works without it"
+      ]
+     ],
+     "note": "The full plan, with the commands, is the last document below."
+    },
+    {
+     "title": "How much a corner needs",
+     "head": [
+      "",
+      "Against today's 384"
+     ],
+     "rows": [
+      [
+       "Hold the wheel in a corner, 7 to 15 mph",
+       "1.1 to 1.4 times"
+      ],
+      [
+       "Turn in as fast as you do",
+       "1.7 to 3.5 times"
+      ]
+     ],
+     "note": "An estimate, good to perhaps a quarter."
     }
    ],
    "decided": [
+    "We work and test on your car: no bench, no used column, no orders (you, December 30).",
+    "Parking steering and the power steering's program are open discoveries, not closed doors (you, December 30).",
+    "409 stays for driving. 432 is not adopted, and the test standing still isn't repeated.",
     "First unlock the motor's strength. Other methods only if that isn't enough (you, December 30).",
-    "409 stays. 432 is not adopted, and the test standing still isn't repeated.",
     "There is no 180° limit on this car: the 3X steered with the wheel at up to 363°."
    ],
    "open": [
-    "**Do you want to go on with the bench?** The first step only listens to the sensor of a used column, about $641. Until you say so, nothing happens.",
-    "**Does a used unit wake up on a bench at all?** It may miss the car's other computers and stay in a fault. That is the biggest risk to the $641. After two weekends without success: stop, and sell the column.",
-    "More torque doesn't make the driving model choose the corner.",
-    "**How this car's steering sensor sends its signal** isn't known. That decides which interceptor is possible."
+    "**Does the unit take a request for an angle?** Which message switches the mode on isn't known for this car.",
+    "**Can its settings and program be read over CAN?** Not tried yet.",
+    "**How this car's steering sensor sends its signal** isn't known. That decides which interceptor is possible.",
+    "More torque doesn't make the driving model choose the corner."
    ],
    "needs": [
-    "The free steps first: photos under the dash, and a question to a dealer. Then your yes, before anything is bought.",
-    "A workbench and a used steering column. The car stays as it is."
+    "The test version for steps 1 and 2, ready and checked.",
+    "You at the car, parked. We say when, and for how long."
    ],
    "conditions": {
     "night": {
@@ -2420,8 +2423,8 @@
      "text": "Doesn't matter"
     },
     "order": {
-     "grade": "fair",
-     "text": "The free test is done: 409 is the limit. What comes next is a bench, and only when you say so"
+     "grade": "good",
+     "text": "Next: reading and asking the power steering, on your car. Nothing to buy"
     }
    }
   },
@@ -2954,6 +2957,18 @@
    "branch": "whiskerspilot-steering-hardware",
    "path": "docs/whiskerspilot/TORQUE-INTERCEPTOR.md",
    "blob": "4bb0dd392b68786dce652c8985def849e0890d1c"
+  },
+  "rolling": {
+   "title": "The rolling test at 432, a design",
+   "branch": "whiskerspilot-steering-rolling-test",
+   "path": "docs/whiskerspilot/STEERING-ROLLING-TEST.md",
+   "blob": "2416ef6a5138193c9f298a832912b9f60e8027be"
+  },
+  "recovery": {
+   "title": "The way back: restore point and recovery",
+   "branch": "whiskerspilot-agentsaccess",
+   "path": "docs/whiskerspilot/RECOVERY.md",
+   "blob": "3bae0e20ca81b149b0819cb4f0931b8b46ff360b"
   }
  },
  "coverage": {
