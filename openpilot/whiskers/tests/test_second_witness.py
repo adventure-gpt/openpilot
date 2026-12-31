@@ -339,6 +339,29 @@ class TestAlone(unittest.TestCase):
         self.approach(**how)
         self.assertIsNone(self.since)
 
+  def test_a_sign_under_a_car_that_the_model_follows(self):
+    """In WhiskersSim, 63 mph: the car ahead was out of the radar's sight, 0.7 mph slower than us for the model, and ours braked fully for a sign at 55 m"""
+    v = 28.1
+    for name, sure_for, prob, counts in (("followed for long", 60, 0.99, False), ("and less sure of it by now, it drives away", 60, 0.45, False),
+                                         ("the model has only just seen it", 0, 0.6, True)):
+      with self.subTest(name):
+        drive = Drive()
+        for i in range(sure_for):
+          drive.step(0.99, (108.0 + (-1) ** i, 0.0, 27.8), {}, v=v)
+        leads = [drive.step(prob, (108.0 + (-1) ** i, 0.0, 27.8), {1: (90.0 - v * DT_MDL * i, 0.0, 0.0)}, v=v) for i in range(25)]
+        self.assertEqual(any(lead.radar for lead in leads), counts)
+
+  def test_behind_a_car_that_pulls_out(self):
+    """What the model followed before says nothing about the car that stood in front of it"""
+    drive = Drive()
+    for _ in range(60):
+      drive.step(0.99, (40.0, 0.0, self.V), {9: (40.0, 0.0, self.V)}, v=self.V)
+    for i in range(25):
+      gap = 100.0 - self.V * DT_MDL * i
+      lead = drive.step(0.6, (1.45 * gap, 0.0, 21.0), {1: (gap, 0.0, 0.0)}, v=self.V)
+    self.assertTrue(lead.radar)
+    self.assertAlmostEqual(lead.vLead, 0.0, places=3)
+
 
 class TestHardBrake(unittest.TestCase):
   CP = sonata(strong=True)
