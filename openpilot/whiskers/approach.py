@@ -501,6 +501,12 @@ class Approach:
     known = any(line.kind == "stopSign" and line.sure and not line.learned and abs(line.distance - at) < MAP_NEAR for line in lines)
     return known or (v_ego < TAP_SPEED and at < TAP_NEAR)
 
+  @property
+  def stops(self) -> tuple[float, ...]:
+    """m to where it means to stand, also before it begins to brake for that: a stop sign on the map, and what the model plans. For seen_stops.py"""
+    sign = self.sign if self.on.stop and self.sign is not None and self.sign.sure and self.sign.kind == "stopSign" else None
+    return (*((sign.distance - SIGN_SHORT,) if sign is not None else ()), *((self.stop_at,) if self.stop_at is not None else ()))
+
   def _drive_on(self, v: float) -> None:
     driven = max(v, 0.0) * self.dt
     self.odometer += driven
@@ -1060,6 +1066,10 @@ class PlannerApproach:
   @property
   def hold(self) -> bool:
     return self.rule is not None and self.rule.hold
+
+  @property
+  def stops(self) -> tuple[float, ...]:
+    return self.rule.stops if self.rule is not None else ()
 
   def _failed(self) -> None:
     cloudlog.exception("the approach rule failed, and is off for this drive")

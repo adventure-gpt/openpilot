@@ -1,5 +1,6 @@
 """Stopping for signs and red lights: camera and map through signsd's logic and message to the planner's source and a car with lag, in one loop."""
 import math
+from unittest import mock
 
 import numpy as np
 
@@ -105,7 +106,7 @@ class Told:
     self.source, self.sm, self.v, self.x = SeenStops(None, DT_MDL), Messages(), speed, 0.0
     self.source.level, self.asked, self.frame = 2, [], 0
 
-  def run(self, seconds: float, *stops: tuple[float, dict]):
+  def run(self, seconds: float, *stops: tuple[float, dict], planned: float = 0.0):
     """stops: for each its place, and what differs from a red light that only the camera sees"""
     for _ in range(round(seconds / DT_MDL)):
       self.sm.updated = dict.fromkeys(SERVICES, False)
@@ -114,9 +115,9 @@ class Told:
         msg.whiskersRoadSigns.stops = [{"id": 5, "kind": "signal", "action": "stop", "camera": True, "distance": place - self.x, **stop}
                                        for place, stop in stops]
         self.sm.send(msg)
-      wanted = self.source.update(self.sm, self.v, 0.0, 0.0)
+      wanted = self.source.update(self.sm, self.v, 0.0, planned)
       self.asked.append(-min(wanted or 0.0, 0.0))
-      self.v = max(self.v + min(wanted or 0.0, 0.0) * DT_MDL, 0.0)
+      self.v = max(self.v + (planned if wanted is None else min(wanted, planned)) * DT_MDL, 0.0)
       self.x += self.v * DT_MDL
       self.frame += 1
     return self
@@ -165,6 +166,35 @@ class TestSeenStops(OpenpilotTestCase):
     booth = drive(13.0).run(30)
     self.assertLess(booth.v, 0.1)
     self.assertAlmostEqual(booth.at, 270.0 - LIGHT_TO_LINE, delta=5.0)
+
+  def test_a_light_that_is_nearer_than_it_looks(self):
+    """Its distance comes from its size: one without a plate behind it seems 17 % farther away until the car is close"""
+    line, hardest = 120.0, {}
+    for unsure in (0.0, seen_stops.UNSURE):
+      for speed in (12.0, 20.0):
+        told = Told(speed)
+        with mock.patch.object(seen_stops, "UNSURE", unsure):
+          for _ in range(100):
+            seems = told.x + (line + LIGHT_TO_LINE - told.x) * 1.17 - LIGHT_TO_LINE if line - told.x > 30.0 else line
+            told.run(0.25, (seems, {}))
+        hardest[unsure, speed] = told.x - line, max(told.asked)
+    self.assertGreater(hardest[0.0, 20.0][0], 1.0)  # over the line
+    self.assertLess(hardest[seen_stops.UNSURE, 20.0][0], 0.5)
+    self.assertAlmostEqual(hardest[0.0, 12.0][1], hardest[seen_stops.UNSURE, 12.0][1], delta=0.15)  # an easy stop stays as it is
+
+  def test_a_light_seen_late(self):
+    """45 mph, 115 m before the line: more than 2.2 m/s^2, and running a red light is worse than firm brakes. A sign and a yellow light stay as they were"""
+    light, yellow, sign = Told(20.0), Told(20.0), Told(20.0)
+    for told, kind, lamp in ((light, "signal", "red"), (yellow, "signal", "yellow"), (sign, "stopSign", "red")):
+      for _ in range(100):
+        # told too near from afar, as real lights are
+        told.run(0.25, (115.0 - (10.0 if told.x < 50.0 else 0.0), {"kind": kind, "lamp": lamp, "onMap": False}))
+    self.assertLess(light.v, 0.1)
+    self.assertLess(light.x, 115.5)
+    self.assertLess(max(light.asked), seen_stops.HARDEST_LIGHT + 0.01)
+    self.assertGreater(max(light.asked), HARDEST)
+    for told in (yellow, sign):
+      self.assertLess(max(told.asked), HARDEST + 0.01)
 
   def test_wrong_map(self):
     """No sign where the map has one, in a clear view: slower, but no stop"""
@@ -276,6 +306,80 @@ class TestSeenStops(OpenpilotTestCase):
       self.assertEqual(drive.v < 0.1, stands, then)
       self.assertEqual(drive.source.hold, stands, then)
 
+  def test_a_stop_that_approach_makes(self):
+    """Left to it, until that isn't enough, or until it doesn't mean to stop there anymore"""
+    sign = {"onMap": True, "kind": "stopSign"}
+
+    def drive_on(drive, seconds, planned):
+      for _ in range(round(seconds / DT_MDL)):
+        drive.source.planned_stops = (planned - drive.x,) if planned else ()
+        drive.run(DT_MDL, (130.0, sign))
+      return drive
+
+    for planned, begins in ((None, False), (70.0, False), (126.0, True), (150.0, True)):  # a stop somewhere else doesn't count. From afar the places may differ
+      drive = drive_on(Told(15.6), 4.0, planned)
+      self.assertEqual(max(drive.asked) == 0.0, begins, planned)
+    self.assertGreater(drive_on(drive, 0.3, None).asked[-1], 0.2)
+    drive_on(drive, 15.0, None)
+    self.assertTrue(drive.source.hold and 127.0 < drive.x < 131.0, drive.x)
+
+    never = drive_on(Told(15.6), 16.0, 128.0)  # approach.py means to stop and doesn't brake: too late for the line, but slow over it
+    self.assertTrue(0.0 < max(never.asked) < HARDEST + 0.01)
+    self.assertLess(never.v, 3.0)
+
+  @staticmethod
+  def _lead(drive, distance=None, speed=0.0):
+    msg = messaging.new_message('radarState', valid=True)
+    if distance is not None:
+      msg.radarState.leadOne.present, msg.radarState.leadOne.dRel, msg.radarState.leadOne.vLead = True, distance, speed
+    drive.sm.send(msg)
+
+  def test_queue_at_a_light(self):
+    """Behind a car at a red light the driver doesn't have to press the gas once it is green, also with the line told too near. First at the line, yes"""
+    red, green = (60.0, {"onMap": True}), (60.0, {"onMap": True, "action": "nothing"})
+    for lead, held in ((None, True), (5.0, False), (30.0, True)):
+      with self.subTest(lead=lead):
+        drive = Told(11.0)
+        self._lead(drive, lead)
+        drive.run(16.0, red)
+        self.assertLess(drive.v, 0.1)
+        self.assertEqual(drive.source.hold, held)
+        self._lead(drive, lead, 3.0)  # it drives off, and the light's change is told a little later
+        drive.run(1.0, red).run(1.5, green)
+        self.assertEqual(drive.source.hold, held)
+        self.assertEqual(drive.asked[-1] > 0.0, held)
+
+  def test_car_ahead_turns_right_on_red(self):
+    drive = Told(11.0)
+    self._lead(drive, 5.0)
+    drive.run(16.0, (60.0, {"onMap": True}))
+    self.assertFalse(drive.source.hold)
+    self._lead(drive)
+    drive.run(4.0, (60.0, {"onMap": True}))
+    self.assertTrue(drive.source.hold)
+    self.assertGreater(min(drive.asked[-60:]), 0.0)
+
+  def test_queue_at_a_stop_sign(self):
+    """Second in the queue it moves up once the car ahead has gone, and stops again at the line"""
+    sign = (30.0, {"kind": "stopSign", "onMap": True})
+    drive = Told(6.0)
+    drive.run(2.0, sign)
+    drive.x, drive.v = 23.0, 0.0  # the car ahead made it stop here, 7 m before the line
+    drive.source.odometer = drive.x
+    self._lead(drive, 5.0)
+    drive.run(3.0, sign)
+    self.assertFalse(drive.source.hold)
+    self._lead(drive, 7.0, 2.0)
+    drive.run(1.5, sign, planned=1.5)
+    self.assertGreater(drive.v, 0.3)
+    self._lead(drive)
+    drive.run(10.0, sign, planned=1.5)
+    self.assertLess(drive.v, 0.1)
+    self.assertGreater(drive.x, 28.0)
+    self.assertLess(drive.x, 31.0)
+    self.assertLess(max(drive.asked[-200:]), 1.8)
+    self.assertTrue(drive.source.hold)
+
   def test_signsd_ends(self):
     drive = Drive([sign()], [(250.0, "stopSign")]).run(until=200)
     self.assertTrue(drive.asked)
@@ -295,6 +399,8 @@ class TestSeenStops(OpenpilotTestCase):
     CP.openpilotLongitudinalControl = True
     down = slowdowns.Slowdowns(CP, DT_MDL)
     self.assertIn("seenStop", down.sources)
+    down.update(Messages(), 10.0, 0.0, 0.0, (40.0,))
+    self.assertEqual(down.sources["seenStop"].planned_stops, (40.0,))
     drive = Drive([sign()], [(250.0, "stopSign")]).run(until=215)
     down.sources["seenStop"] = drive.source
     self.assertLess(down.update(drive.sm, drive.v, drive.a, 0.0), -0.4)
