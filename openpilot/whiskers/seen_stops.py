@@ -37,6 +37,9 @@ TOO_LATE = 1.1       # times the hardest: a stop that takes more isn't begun...
 TOO_LATE_BOTH = 1.5  # ...or this, if map and camera agree, or for a red light or a sign that it sees: from afar the place is often told too near
 HARDEST_LIGHT = 3.4  # m/s^2, for a red light that the camera sees, when it is...
 NEAR = (40.0, 60.0)  # ...m away: by then its distance is known, and running it is worse than firm brakes
+TOO_LATE_YELLOW = 1.36  # ...for one that turned yellow, at any distance: it was looked at for a while as it was green, and there is no time to lose
+YELLOW_SEEN = 0.7    # s that it has been yellow when that is told first
+YELLOW_LEAST, YELLOW_REACTS, YELLOW_BRAKES = 3.0, 1.0, 3.05  # s, s, m/s^2: how long it lasts, by the formula that road engineers use
 HARDEST_SIGN = 3.0   # m/s^2, the same for a stop sign that the camera sees. Known 70 m ahead at 40 mph, HARDEST took the car over the line at 11 mph
 ENDS = ((0.0, 4.0), (0.9, 3.4))  # m/s, m/s^2 at most: a stop with 3 m/s^2 up to the end threw everybody back in the seat. This takes 0.1 m more
 ENDS_SOON = 0.3      # s that the brakes need to follow
@@ -79,8 +82,8 @@ class Reason:
   sign: bool = False       # a stop sign
   over: bool = False       # told, and there is nothing to stop for
   light: bool = False
-  latest: float = 0.0      # m/s^2, hardest near the line, for a red light or a sign that the camera sees. Not a yellow light: what can't stop for that
-                           # without hard braking is through in time
+  latest: float = 0.0      # m/s^2, hardest near the line, for a red light, a yellow one that will be red by then, or a sign that the camera sees
+  yellow: bool = False     # turned yellow, not red yet
 
 
 class SeenStops:
@@ -96,6 +99,7 @@ class SeenStops:
     self.active: Reason | None = None
     self.hold = False
     self.why = ""
+    self.yellow: dict[int, float] = {}  # s since each light was first told yellow
     self.queued = 0.0  # s left in which the car ahead counts as standing before the line
     self.moving_up = False
     self.planned_stops: tuple[float, ...] = ()  # m to where approach.py means to stand: Slowdowns.update
@@ -121,6 +125,7 @@ class SeenStops:
     ended = {stop.id for stop in message.stops if str(stop.action) == "nothing"} - {stop.id for stop in message.stops if str(stop.action) != "nothing"}
     for reason in self.reasons.values():
       reason.listed, reason.over = False, reason.id in ended
+    self.yellow = {stop.id: self.yellow.get(stop.id, YELLOW_SEEN) for stop in message.stops if str(stop.lamp) == "yellow"}
     for stop in sorted(filter(self._allowed, message.stops), key=lambda s: s.distance):
       reason = self.reasons.setdefault(stop.id, Reason(stop.id))
       if reason.listed:  # one junction can be told twice, as by the map's point and the camera's. The nearest one ahead was the right one each time
@@ -132,7 +137,8 @@ class SeenStops:
       reason.hardest = HARDEST if stop.camera else ALONE
       reason.listed, reason.light = True, stop.camera and str(stop.kind) == "signal"
       reason.latest = 0.0
-      if reason.light and str(stop.lamp) == "red":
+      reason.yellow = reason.light and stop.id in self.yellow
+      if reason.light and (str(stop.lamp) == "red" or reason.yellow):
         reason.latest = HARDEST_LIGHT
       elif reason.sign and stop.camera and reason.target == 0.0:
         reason.latest = HARDEST_SIGN
@@ -141,6 +147,10 @@ class SeenStops:
   @staticmethod
   def _need(reason: Reason, v: float, ahead: float) -> float:
     return max(v ** 2 - reason.target ** 2, 0.0) / (2 * max(ahead, 0.5))
+
+  def _red_by_then(self, reason: Reason, v: float, ahead: float) -> bool:
+    """Whether a yellow light will be red when a car that drives on gets to the line"""
+    return self.yellow.get(reason.id, YELLOW_SEEN) + ahead / max(v, 1.0) > max(YELLOW_REACTS + v / (2.0 * YELLOW_BRAKES), YELLOW_LEAST)
 
   def _follow(self, v: float) -> None:
     for reason in list(self.reasons.values()):
@@ -152,7 +162,7 @@ class SeenStops:
       if (reason.gone > GONE or ahead < PASSED) and not self._almost_stands(reason):
         del self.reasons[reason.id]
         continue
-      if reason.begun or reason.known < AGREED or (v > FAST and not reason.both):
+      if reason.begun or reason.known < (0.0 if reason.yellow else AGREED) or (v > FAST and not reason.both):
         continue
       same = [place for place in self.planned_stops if abs(place - ahead) < max(SAME_STOP[0], SAME_STOP[1] * place)] if reason.target == 0.0 else []
       planned = len(same) > 0
@@ -161,7 +171,10 @@ class SeenStops:
       need = self._need(reason, v, ahead)
       # asked again each time: from afar the place may be told too near, or the car slows anyway
       if need >= (START_PLANNED if planned else reason.start) and v > reason.target + 0.5:
-        reason.late = self._need(reason, v, ahead - DELAY * v) > (TOO_LATE_BOTH if reason.both or reason.latest else TOO_LATE) * reason.hardest
+        limit = TOO_LATE_YELLOW if reason.yellow else TOO_LATE_BOTH if reason.both or reason.latest else TOO_LATE
+        reason.late = self._need(reason, v, ahead - DELAY * v) > limit * reason.hardest
+        if reason.yellow and not self._red_by_then(reason, v, reason.place - self.odometer):
+          reason.late = True  # it is through in time: nobody brakes for that
         reason.begun = not reason.late
 
   @staticmethod
@@ -176,6 +189,7 @@ class SeenStops:
     v = self.v = max(v_ego, 0.0)
     self.odometer += v * self.dt
     self.age += self.dt
+    self.yellow = {stop: seconds + self.dt for stop, seconds in self.yellow.items()}
     self.queued = max(self.queued - self.dt, 0.0)
     if sm.updated['whiskersRoadSigns'] and sm.valid['whiskersRoadSigns']:
       self.age = 0.0
@@ -215,7 +229,7 @@ class SeenStops:
       need = 0.0
     hardest = self.active.hardest
     if self.active.latest:
-      hardest = float(np.interp(ahead, NEAR, (self.active.latest, hardest)))
+      hardest = self.active.latest if self.active.yellow else float(np.interp(ahead, NEAR, (self.active.latest, hardest)))
     if self.active.target == 0.0:
       hardest = min(hardest, float(np.interp(v + min(a_ego, 0.0) * ENDS_SOON, *ENDS)))
     self.moving_up = self.moving_up and self.active.sign and not self.hold and ahead > AT_IT and need < LAST

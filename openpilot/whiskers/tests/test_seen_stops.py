@@ -183,18 +183,36 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertAlmostEqual(hardest[0.0, 12.0][1], hardest[seen_stops.UNSURE, 12.0][1], delta=0.15)  # an easy stop stays as it is
 
   def test_a_light_seen_late(self):
-    """45 mph, 115 m before the line: more than 2.2 m/s^2, and running a red light or a sign is worse than firm brakes. A yellow light stays as it was"""
+    """45 mph, 115 m before the line: more than 2.2 m/s^2, and running a red light or a sign is worse than firm brakes. Also a yellow one that will be red"""
     light, yellow, sign = Told(20.0), Told(20.0), Told(20.0)
     for told, kind, lamp in ((light, "signal", "red"), (yellow, "signal", "yellow"), (sign, "stopSign", "red")):
       for _ in range(100):
         # told too near from afar, as real lights are
         told.run(0.25, (115.0 - (10.0 if told.x < 50.0 else 0.0), {"kind": kind, "lamp": lamp, "onMap": False}))
-    for told, hardest in ((light, seen_stops.HARDEST_LIGHT), (sign, seen_stops.HARDEST_SIGN)):
+    for told, hardest in ((light, seen_stops.HARDEST_LIGHT), (yellow, seen_stops.HARDEST_LIGHT), (sign, seen_stops.HARDEST_SIGN)):
       self.assertLess(told.v, 0.1)
       self.assertLess(told.x, 115.5)
       self.assertLess(max(told.asked), hardest + 0.01)
       self.assertGreater(max(told.asked), HARDEST)
-    self.assertLess(max(yellow.asked), HARDEST + 0.01)
+
+  def test_a_light_turns_yellow(self):
+    """At 40 mph: near the line the car is through before it is red, and nothing brakes. Farther away it stands before the line. In between, where it can do
+    neither, it drives on, and is never slowed and then in the junction"""
+    ends = {}
+    for first in range(10, 130, 5):
+      told, passed = Told(17.9), None
+      while told.v > 0.1 and told.x < first + 10.0:
+        seconds = len(told.asked) * DT_MDL
+        lamp = "yellow" if seconds < 3.4 else "red"
+        told.run(0.25, (float(first), {"kind": "signal", "lamp": lamp, "action": "stop" if seconds > 0.2 else "nothing", "onMap": False}))
+        passed = told.v if passed is None and told.x > first + 1.0 else passed
+      ends[first] = passed
+      if passed is not None:
+        self.assertLess(max(told.asked), 0.1, first)
+      else:
+        self.assertLess(max(told.asked), seen_stops.HARDEST_LIGHT + 0.01, first)
+    self.assertEqual([first for first, passed in ends.items() if passed is not None], list(range(10, min(f for f, p in ends.items() if p is None), 5)))
+    self.assertTrue(60 <= max(first for first, passed in ends.items() if passed is not None) <= 80, ends)
 
   def test_a_hard_stop_ends_gently(self):
     """The line turns out to be 10 m nearer at the last moment. The car brakes hard, but not down to standing: with 3 m/s^2 there everybody is thrown back"""

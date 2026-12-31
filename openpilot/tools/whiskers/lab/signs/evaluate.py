@@ -248,7 +248,7 @@ def replay(drive: Drive, settings: Settings) -> Iterator[Moment]:
       last = now
       stops = signs.decide(to_signs, now)
       told.updated['whiskersRoadSigns'] = True
-      told.data = Box(stops=[Box(id=s.id, action=s.action, kind=s.kind, distance=s.place - signs.odometer, onMap=s.on_map, camera=s.camera, why=s.why)
+      told.data = Box(stops=[Box(id=s.id, action=s.action, kind=s.kind, lamp=s.lamp, distance=s.place - signs.odometer, onMap=s.on_map, camera=s.camera, why=s.why)
                              for s in stops])
     want = source.update(to_planner, v, a, 0.5)
     if source.hold:  # the car didn't stop, so there is nothing to hold

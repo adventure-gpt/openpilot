@@ -107,7 +107,8 @@ BAR_LOOKS = 6                    # the last ones count, and two of them have to 
 CLEAR = (18.0, 45.0)             # m, a sign at this distance is large enough and still in the picture
 CLEAR_LOOKS = 7                  # that many looks at the place without a sign contradict the map
 CLEAR_SPEED = 1.5                # m/s
-RED_SECONDS = 0.6                # of red before it counts, or of yellow
+RED_SECONDS = 0.6                # of red before it counts
+YELLOW_SECONDS = 0.3             # of yellow after green. It lasts 3 to 5 s, and at 40 mph a stop that begins 0.3 s sooner takes 0.5 m/s^2 less
 WAS_GREEN = 6.0                  # s: a yellow that was green this long ago or less is about to be red. One that never was may flash all night
 BLIND = 1.5                      # s without a look, after which nobody knows a light's color any more. signsd pauses when the driving model needs the time
 STILL_RED = 2.0                  # s that a red light stays one while its color can't be made out: a wiper, spray, a car in front
@@ -841,7 +842,7 @@ class Stops:
     elif "yellow" in lamps:
       stop.lamp, stop.why = "yellow", "yellow"
       # it will be red before the car is there. seen_stops.py doesn't begin a stop that would take hard braking: then the car is through in time
-      clear = Stops._clear_lights(stop, [t for t in group if time - t.turned_yellow >= RED_SECONDS])
+      clear = Stops._clear_lights(stop, [t for t in group if time - t.turned_yellow >= YELLOW_SECONDS])
       if clear and stop.place - at <= REACH:
         Stops._stop_for(stop, clear, line)
         stop.why = "turned yellow, map and camera" if stop.on_map else "turned yellow, camera"
