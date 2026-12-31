@@ -402,10 +402,13 @@ Prices and stock:
 
 From the sensors session.
 
-- LiDAR: one network socket, 10 to 40 Mbit/s (estimate), 9 to 27 V, 6.5 W and up to 14 W below 0 °C (maker). Its power comes from the fuse block, not from the Jetson.
-- Thermal camera: one USB 2 socket kept free, 20 to 40 Mbit/s, about 1 W (estimate).
-- A LiDAR detector doesn't fit beside the big model on the Orin Nano: 39 ms published for a small one, and the big model already takes 25 of every 50 ms. Simple geometry on the processor does.
-- Keep about 30 W spare on the 12 V feed. Nothing goes on the car's own CAN.
+- No recommended sensor needs a special box: no car-camera (GMSL) socket and no second disk slot. A cold rating counts more than sockets.
+- LiDAR, last in the order: one ordinary network socket, about 22 Mbit/s for a Livox Mid-360 and 50 for a HAP (estimate), up to 23 GB an hour if all of it is kept.
+- Heat camera: one USB 2 connection, up to about 130 Mbit/s uncompressed. The Jetson kit's four USB-A sockets share one USB 2 link, so it can't run beside three webcams there: it or the webcams go on the USB-C socket.
+- Added radars: one USB adapter with only those radars on it. Nothing goes on the car's own CAN.
+- With every sensor the four USB-A sockets are full. More webcams need a hub with its own power on the USB-C socket.
+- Computing: no separate model for rain, snow or night is planned. The heat camera needs one small detector pass, shared with the webcams (not measured). A LiDAR detector doesn't fit beside the big model on the Orin Nano: 39 ms published for a small one. Simple geometry on the processor does.
+- Power: about 30 W on the 12 V feed beside the Jetson, up to 45 W at start. It comes from the fuse block, not from the Jetson.
 
 ## Still unchecked
 
