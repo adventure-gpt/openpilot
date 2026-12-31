@@ -484,6 +484,10 @@ def _row(t, s, d, ego: Ego, stack, thought, scene: Scene, pose: Pose, near: tupl
   one = radar.leadOne
   off = scene.world.off(pose)
   slowed = stack.mail["whiskersSpeedPlan"].slowedBy if stack.mail.seen["whiskersSpeedPlan"] else "nothing"
+  if stack.mail.seen["whiskersSpeedPlan"]:  # for the experiment only
+    ap = stack.mail["whiskersSpeedPlan"].approach
+    slowed = (f"{slowed}|{ap.reason} hold {int(ap.holding)} stopping {int(ap.stopping)} at {ap.stopDistance:.1f} sign {ap.signDistance:.1f} " +
+              f"asked even {ap.even:.2f} lead {ap.lead:.2f} stop {ap.stop:.2f} sign {ap.sign:.2f} cruise {float(model.velocity.x[-1]):.1f}")
   return j.Row(t, s, d, ego.v, ego.a, ego.curvature, 0.0, float(np.interp(s, scene.track.s, scene.track.curvature)), thought.accel_target,
                float(model.action.desiredAcceleration), 0.0, 0.0, thought.source, str(slowed), thought.should_stop, thought.warning,
                float(lead.prob), float(lead.x[0]), float(lead.v[0]),
