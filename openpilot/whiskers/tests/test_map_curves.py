@@ -129,6 +129,22 @@ class TestCurve(unittest.TestCase):
     self.check_gentle(drive)
     assert Drive(radius=300.0, length=400.0, speed=75 * MPH).until(x=950).speed_at(500) < 64 * MPH, "it still slows down for what is too fast"
 
+  def test_speeding_up_toward_a_curve(self):
+    """0x21, 10:21 to 10:27: 61 mph, set to 65, a ramp for 57. It went to 64, and from there down to 56 with all the braking it may do"""
+    target = math.sqrt(lateral(262.0) * 262.0)
+
+    def drive(speed, at, radius=262.0):
+      drive = Drive(at=float(at), radius=radius, length=340.0)
+      drive.v = speed * MPH
+      return drive.until(x=at + 340.0)
+    for speed, at in ((61, 230), (61, 150), (61, 120), (58, 180), (58, 300), (58, 500), (62, 100)):
+      ramp = drive(speed, at)
+      assert ramp.accels.min() > -0.9, (speed, at, ramp.accels.min())  # it was up to 1.5
+      assert abs(ramp.speed_at(at) - target) < 0.3, (speed, at, ramp.speed_at(at))
+      assert min(v for x, v, *_ in ramp.log if x < at + 340.0) > min(target, speed * MPH) - 0.2, "no slower than it has to be"
+    for speed in (30, 45, 55):  # hardly faster than the curve allows when it gets there: left alone, as before
+      assert not drive(speed, 230, radius=330.0).braked, speed
+
   def test_more_in_wide_bends(self):
     assert lateral(30.0) == lateral(120.0) == LATERAL, "corners and tight ramps as before"
     assert LATERAL < lateral(200.0) < lateral(300.0) == lateral(499.0) == LATERAL + WIDE[1][1] < MOST_LATERAL == MAX_LAT_ACCEL
