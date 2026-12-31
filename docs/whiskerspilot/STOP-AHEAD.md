@@ -57,8 +57,13 @@ driven with it: what it changes by being there can't be told from recordings.
 with one limit and one set speed for 15 s or more, he was over the limit on 28, at it on 13 and under it on one, and the middle one is 5 over. The set speed becomes the limit plus that number, and the plate under the sign says "Set 50" for 6 s.
 
 - A higher limit counts from its sign on, a lower one up to 8 s before it, and the car coasts down to it (Ease Down to the Set Speed).
-- **What you set with + and - stays until the limit changes**, also when you turn WhiskersPilot off and on again. If the map shows another limit for less than 20 s, as
-  at a crossing, your own speed comes back with the old limit.
+- **What you choose with Set, + or - stays until the limit changes**, above the limit and below it: Set at 25 in a 45 zone stays 25, and the limit is only offered, for one
+  press. Resume brings back an old speed, and that follows the limit. If the map shows another limit for less than 20 s, as at a crossing, your own speed comes back
+  with the old limit.
+- **A lower limit never raises the set speed.** And while you choose to drive 5 mph (8 km/h) or more below the limit, as in snow, new limits are only offered, higher and
+  lower ones, until you choose another speed.
+- Faster than 55 mph, a lower limit on a road with another name, as on a parallel road, is offered after 3 s, and taken only if it is still there after 12 s or the car is
+  slower by then. On the same road it counts after 1 s, as before.
 - A limit that is more than 20 mph below the set speed is only offered, for a press of -, while the car is fast and has no route: the map now and then takes the road
   beside a highway for yours. It is taken once the car is within 10 mph of it, as at the end of an exit. On a route it is taken at once.
 - A limit of 55 mph or more that is more than 20 mph above the set speed is only offered, for a press of +, until the car is within 20 mph of the new set speed: on a road beside a
