@@ -17,6 +17,10 @@ STEER_DELAY, STEER_LAG, STEER_GAIN = 0.34, 0.12, 0.95
 MOST_SIDE_ACCEL = 2.96     # m/s^2 at full torque, opendbc's value for this car
 GAS_JERK, BRAKE_JERK = 3.0, 5.0  # m/s^3, as in lead_scenarios.py
 HILL = 9.81
+# What this car gives of the gas it is asked for, by m/s, on five real drives (0000001a to 00000021). From a standstill less than MOVES doesn't move it.
+# In place of the pull in sonata_model.py, which comes from other people's drives and gives 109 % at the start
+GAS_BP, GAS_SHARE = (1.0, 2.2, 4.0, 6.5, 11.0), (0.74, 0.76, 0.80, 0.85, 0.92)
+MOVES = 0.5  # m/s^2
 
 
 @dataclass(frozen=True)
@@ -64,6 +68,11 @@ class Ego:
     target, lag = self.brakes.step(self.command, self.v)
     if target < 0:
       target *= self.diff.brake_gain
+    elif gas:
+      pass  # the driver's foot goes as far down as it takes
+    else:
+      asked = self.brakes.history[-1 - self.brakes.steps(self.brakes.model.regime(self.command))]  # what the target is for: the car answers late
+      target = 0.0 if self.v < 0.05 and asked < MOVES else max(asked, 0.0) * float(np.interp(self.v, GAS_BP, GAS_SHARE))
     target -= self.diff.slope if self.v > 0.1 else 0.0
     self.a += (target - self.a) * DT / (lag + DT)
     before, self.v = self.v, max(self.v + self.a * DT, 0.0)
