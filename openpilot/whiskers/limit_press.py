@@ -251,6 +251,8 @@ class LimitPress:
     just_set = self.auto and min(self.pressed, self.on_for if chose else math.inf) < JUST_SET_SECONDS
     if just_set:
       self.own, self.own_age = (limit, set_speed), 0.0
+    elif (by_set or self.pressed < math.inf) and self.own is not None and self.own[1] != set_speed:
+      self.own, self.kept = None, False  # they have just chosen another one, so the one from before is over
     if just_set or by_set or self.pressed < math.inf:
       self._note_low(limit, set_speed, metric)
       if lowest or min(self.pressed, self.on_for) >= JUST_SET_SECONDS:  # or it was chosen for the street before, of which the map knows no limit

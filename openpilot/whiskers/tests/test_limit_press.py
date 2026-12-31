@@ -679,6 +679,20 @@ class TestByItself(OpenpilotTestCase):
       d.go(3.0)
       self.assertEqual((d.speed, d.offer), (limit + 5, 0), f"{limit} {v}")
 
+  def test_set_again_doesnt_bring_an_older_speed_back(self):
+    for v, speed in ((21, 25), (42, 42)):  # the lowest one there is, and a little below the limit
+      d = self.on_the_road(50, v=26 * MPH)
+      d.set_to(26 if v > 25 else 15)
+      d.go(3.0)
+      d.go(2.0, enabled=False)
+      d.v = v * MPH
+      d.press_for_limit.last_on = 0.0
+      d.helper.v_cruise_kph = speed * 1.6
+      for _ in range(50):
+        d.go(0.1)
+        self.assertGreaterEqual(d.speed, speed)
+      self.assertEqual(d.speed, 55)
+
   def test_set_where_the_map_knows_no_limit(self):
     for seconds, speed, offer in ((1.0, 25, 50), (30.0, 50, 0)):  # just before the limit is known, or a while ago on another street
       d = self.turned_on(0, 25)
