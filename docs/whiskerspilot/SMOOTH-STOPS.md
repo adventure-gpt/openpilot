@@ -24,6 +24,9 @@ With the setting on, three things change in the request that goes to the car (`o
   controller grabs. Without the message the same 0.45 slows a car that rolls at 0.2 to 0.45 m/s by 0.22 m/s² (95 moments). It then rolls in for about 0.15 m more. It is told anyway after
   2.5 s or 0.45 m, when it gains 0.03 m/s downhill, at once uphill of more than 4 % (or it could roll back), and at once in every case below. The plan's stop also flickered in 4 of 5 stops while the car came to rest, for up to 0.6 s, and the brakes let go: the braking now goes on
   over that, for 0.7 s at most, unless the car ahead moves or the plan asks for more than 0.25 m/s².
+  Since 2026-12-31 also while it stands, however long and however close behind a car: there the flickers are 0.05 to 0.1 s long, and each let the brakes go from up to 2 m/s² to
+  nothing, with up to 2 s until they held as before (15 times in 206 s of standing on 0000000d and 0000000e). Bridged for 0.12 s at most, and not when the plan asks for 0.3 m/s² or more.
+  The plan of home18 on 180 recorded minutes, through its own speed control: 11 times before, once now. Never driven.
   In the tests' model of the measured brakes, the hardest braking of the last 0.4 m/s goes from 0.80 to 0.25 m/s² on the level, 0.08 m further, and from 0.97 to 0.69 on 1 % downhill;
   up to 0.38 m further where the light braking just holds the car's speed.
 
