@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 
 from openpilot.common.realtime import DT_MDL
-from openpilot.whiskers.lead_ease import LeadEase
+from openpilot.whiskers.lead_ease import SURE_SOON, LeadEase
 
 DELAY, FOLLOW = 0.5, 1.8
 
@@ -42,3 +42,12 @@ class TestLeadEase(unittest.TestCase):
     for _ in range(20):
       rule.update(33.0, 0.0, SimpleNamespace(dRel=100.0, **lead), False, FOLLOW, -0.8)
     assert rule.update(33.0, 0.0, SimpleNamespace(dRel=85.0, **lead), False, FOLLOW, -0.8) == -0.8
+
+  def test_a_car_that_the_camera_only_expects(self):
+    """Drive 0000001d, 39:47: nobody ahead, a radar object 110 m away with 51 mph that never came ahead, and 1.5 m/s^2 at 73 mph"""
+    lead = SimpleNamespace(present=True, radar=True, modelProb=0.57, dRel=113.0, vLead=22.8, aLeadK=0.0)
+    asks = {}
+    for sure in (0.9, SURE_SOON):
+      rule = LeadEase(DT_MDL, DELAY, sure)
+      asks[sure] = [rule.update(32.6, 0.0, lead, False, FOLLOW, -1.5) for _ in range(40)][-1]
+    assert asks[0.9] == -1.5 and -1.1 < asks[SURE_SOON] < -0.5, asks

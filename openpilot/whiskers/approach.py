@@ -272,6 +272,9 @@ CROWD_CATCH = 0.8        # 1/s, ...than for how much faster that car is
 CROWD_JERK = 1.0         # m/s^3
 CROWD_ABOVE = 4.0        # m/s. Slower than that it is pulling off, where every car is close
 LEAD_HISTORY = 25        # frames of distance, from which the closing speed is checked
+# ...where the camera can be wrong: far away. The radar measures the speed itself, and near a car that it says is no slower than ours the distance shrinks
+# because the camera goes over from one car to another that cuts in: 1.8 m/s^2 at 60 mph for one that was 2 mph faster (drive 0000001d, 11:41)
+LEAD_NEAR = 1.6          # s
 LEAD_NEAR_STOP = 10.0    # m, a car this close to where the car would stop is why it stops
 LEAD_OVER_LINE = 2.0     # m past our place at a sign, or, if it drives faster than this...
 LEAD_LEAVES = 2.5        # m/s
@@ -352,6 +355,7 @@ class World:
   yaw_rates: np.ndarray
   roll: float = 0.0
   leads: tuple = ()                 # (distance, speed) of the cars that radard is sure of
+  measured: bool = False            # the radar has the first of them, not only the camera
   lead_accels: tuple = ()           # m/s^2 of the same cars
   a: float = 0.0                    # our own
   hint: float = 0.0                 # the camera's certainty of a car ahead, before radard believes it
@@ -662,7 +666,7 @@ class Approach:
     need = 0.0
     self.lead_history = [*self.lead_history[-(LEAD_HISTORY - 1):], (w.leads[0][0], w.v)] if w.leads else []
     for i, (distance, speed) in enumerate(w.leads):
-      speed = max(min(speed, self._lead_speed(speed, w.v)) if i == 0 else speed, 0.0)
+      speed = max(min(speed, self._lead_speed(speed, w.v, w.measured)) if i == 0 else speed, 0.0)
       if speed < w.v:
         room, close = (distance - LEAD_GAP - max(w.follow + more, 0.5) * speed for more in (LEAD_ROOM, -LEAD_CLOSE))
         need = max(need, *(min((w.v - speed) ** 2 / (2 * max(left, 1.0)), most)
@@ -709,10 +713,10 @@ class Approach:
       return planned
     return self.pull
 
-  def _lead_speed(self, said: float, v_ego: float) -> float:
+  def _lead_speed(self, said: float, v_ego: float, measured: bool = False) -> float:
     """The camera takes a car that is far away to be faster than it is. How fast the distance shrinks says so too, once there is enough of it.
     Halfway between the two, and never more than a jump of the camera to another car explains."""
-    if len(self.lead_history) < LEAD_HISTORY:
+    if len(self.lead_history) < LEAD_HISTORY or measured or (said >= v_ego and self.lead_history[-1][0] < LEAD_NEAR * v_ego):
       return said
     distance = np.array([d for d, _ in self.lead_history])
     if np.abs(np.diff(distance)).max() > max(0.12 * distance.max(), 3.0):
@@ -1114,6 +1118,7 @@ class PlannerApproach:
     return World(
       v=v, a_model=model.action.desiredAcceleration, v_set=v_set, x=x, speeds=speeds, yaw_rates=yaw_rates, roll=sm['vehicleParameters'].roll,
       leads=tuple((lead.dRel, lead.vLead) for lead in (radar.leadOne, radar.leadTwo) if lead.present),
+      measured=radar.leadOne.present and radar.leadOne.radar,
       lead_accels=tuple(lead.aLeadK for lead in (radar.leadOne, radar.leadTwo) if lead.present), a=CS.aEgo,
       hint=model.leadsV3[0].prob if len(model.leadsV3) else 0.0, follow=follow,
       busy=CS.leftBlinker or CS.rightBlinker or CS.steeringPressed or CS.gasPressed or str(model.meta.laneChangeState) != 'off',
