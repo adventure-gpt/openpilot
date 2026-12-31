@@ -26,7 +26,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.whiskers import driving_mode, features
 from openpilot.whiskers.lead_braking import NOTHING, Seen, SourcesBraking
-from openpilot.whiskers.map_curves import MOST_LATERAL, WIDE, Slippery
+from openpilot.whiskers.map_curves import MOST_LATERAL, Slippery
 from openpilot.whiskers.seen_lights import SeenLights
 
 T = np.array(ModelConstants.T_IDXS)
@@ -53,7 +53,7 @@ LATERAL = np.interp(T, [1.5, 4.0], [1.9, 1.4])
 # of the two was right on average from 2 to 6 s ahead. Where the map has no bend, the model's own counts, without the allowance above
 LATERAL_MAP = 1.9
 LATERAL_NO_BEND = np.interp(T, [1.5, 4.0], [1.9, 2.1])
-# All of these are more in wide bends, as in map_curves.py: 67 to 59 mph for an interchange that was driven with 2.0 and no more (0000001d, 13:39)
+# All of these are more in wide bends, see WIDE: 67 to 59 mph for an interchange that was driven with 2.0 and no more (0000001d, 13:39)
 BEND_FROM = np.interp(T, [1.5, 3.0], [0.0, 1.0])  # nearer than this the model has it right by itself
 MODEL_AT_LEAST = 1.6     # times the model's bend, more is not taken from the map
 BEND_REACH = 8.0         # m either side of the map's bend
@@ -61,9 +61,8 @@ BEND_REACH = 8.0         # m either side of the map's bend
 # a bend farther ahead, and leaning the wrong way takes little. In full, it braked by 1.3 m/s^2 for a bend that took 2.2 sideways without any braking
 BANK_FROM = np.interp(T, [1.0, 3.0], [1.0, 0.0])
 BANK_SHARE = (0.92, 1.25)
-# The more in wide bends is there because they are banked. Farther ahead that is a guess, and where the car is it is measured: on a flat ramp of 300 m the
-# guess kept the steering above 0.9 of its power for 5 s at 61 mph, 0.2 m from the line. This much of the guess still counts there
-WIDE_HERE = 0.0
+# So wide bends get more ahead of the car, because ramps and highways are banked. Where the car is, the bank is measured, and this doesn't count
+WIDE = ((120.0, 250.0), (0.0, 0.5))  # m of radius, m/s^2 more
 # a little too fast is worth a little braking: m/s^2 at most, by the speed as a share of what the bend allows
 CURVE_WORTH = ((1.07, 1.15, 1.3), (0.4, 0.8, 1.5))
 CURVE_MARGIN = 1.0       # m/s too fast for a bend is no reason to brake in it
@@ -669,7 +668,7 @@ class Approach:
       curvature = np.where(known & (bend > 0.0), np.sign(curvature) * both, curvature)
       lateral = np.where(known, np.where(bend > 0.0, LATERAL_MAP, LATERAL_NO_BEND), LATERAL)
     if not w.slippery:
-      lateral = lateral + np.interp(1.0 / np.maximum(np.abs(curvature), 1e-5), *WIDE) * (1.0 - BANK_FROM * (1.0 - WIDE_HERE))
+      lateral = lateral + np.interp(1.0 / np.maximum(np.abs(curvature), 1e-5), *WIDE) * (1.0 - BANK_FROM)
     lateral = lateral - less
     banked = np.clip(lateral + np.sign(curvature) * ACCELERATION_DUE_TO_GRAVITY * w.roll * BANK_FROM, BANK_SHARE[0] * lateral, BANK_SHARE[1] * lateral)
     banked = np.minimum(banked, MOST_LATERAL)
