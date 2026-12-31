@@ -570,6 +570,33 @@ class TestArchive(Temporary):
       self.assertEqual(go(), (0, [name]))
     self.assertFalse(partial.exists() or (self.where / name).exists())
 
+  def test_a_broken_copy_goes_on_at_once(self):
+    name = "00000001--abc/files/0/fcamera.hevc"
+    host = mock.Mock()
+    host.name = "3x"
+    partial = (self.where / name).with_name("fcamera.hevc.partial")
+    partial.parent.mkdir(parents=True)
+    grows = []
+
+    def copy(host, names, there, where):
+      if not grows:
+        return 100, []
+      partial.write_bytes(b"x" * grows.pop(0))
+      raise hosts.Unreachable("gone")
+
+    def go(may=True):
+      return archive.patient_copy(host, [name], {name: (100, "x")}, self.where, lambda: may, lambda _: None)
+
+    with mock.patch.object(archive, "copy", copy), mock.patch.object(archive.time, "sleep"):
+      grows[:] = [30, 60]
+      self.assertEqual((go(), grows), ((100, []), []))
+      grows[:] = [70, 70, 90]  # nothing more came: it is really gone
+      with self.assertRaises(hosts.Unreachable):
+        go()
+      self.assertEqual(grows, [90])
+      with self.assertRaises(hosts.Unreachable):  # the time is over, or it is on cellular now
+        go(may=False)
+
   def test_what_a_broken_copy_leaves_is_said(self):
     where = self.fresh()
     device = mock.Mock(run=lambda command, timeout: "0")

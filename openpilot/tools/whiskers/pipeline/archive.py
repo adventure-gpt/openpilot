@@ -300,6 +300,20 @@ def copy(host: Host, names: list[str], there: dict[str, tuple[int, str]], where:
   return done, wrong
 
 
+def patient_copy(host: Host, names: list[str], there: dict[str, tuple[int, str]], where: Path, may: Callable[[], bool], say) -> tuple[int, list[str]]:
+  """copy(), and again at once when the connection broke, as long as each try brings more of the file. The next run is half an hour away."""
+  while True:
+    before = begun(host, names, there, where)
+    try:
+      return copy(host, names, there, where)
+    except Unreachable:
+      have = begun(host, names, there, where)
+      if have <= before or not may():
+        raise
+      say(f"{host.name}: broke off, {have / 1e6:.0f} of {there[names[0]][0] / 1e6:.0f} MB are here, it goes on")
+      time.sleep(5)
+
+
 def run(only: list[str] | None = None, limit: int = 0, minutes: float = 0, say=print, db=None, limits: Limits = LIMITS, paid: bool = False) -> dict:
   """With db, which knows what happened in the drives, the oldest full-size videos make room. Without it nothing is deleted. paid: also over the 3X's SIM
   card. Otherwise what is only on the 3X waits for Wi-Fi."""
@@ -351,7 +365,8 @@ def _run(only: list[str] | None, limit: int, minutes: float, say, db, limits: Li
         if not fits:
           result["stopped"] = "the archive's disk is full"
           break
-        done, wrong = copy(host, batch, there, where)
+        done, wrong = patient_copy(host, batch, there, where,
+                                   lambda host=host: not (minutes and time.monotonic() - began > minutes * 60) and (paid or not cellular(host)), say)
         room.came(done)
         result["copied"] += done
         result["files"] += len(batch) - len(wrong)
