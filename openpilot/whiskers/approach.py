@@ -141,6 +141,18 @@ GIVE_UP_FRAMES = 10      # ...for this long, as when a light turns green
 GO_PLANNED = 5.0         # m/s, the slowest point of a plan that goes
 LAST_METERS = 0.8        # m/s^2, at least, once the car should stand, or crawls...
 LAST_DISTANCE = 3.0      # ...this close to where it should
+# Second at a stop sign: once the car ahead has gone, ours moves up to the line and stops there. As it sets off, the slowest place of the plan is its own, which
+# was taken for the line: 2 m/s^2 of gas, then as much of the brakes, and it stood 5 to 14 m before the line. Or no stop began until it was 5 m away, at 10 mph
+# (simulated). The line is where the map has it, or a little past the bumper of the car that stood there, whatever is nearer
+UP_WITHIN = 25.0         # m to the sign, standing
+UP_LEAST = 1.0           # m, less is not worth it
+UP_OVER = 6.0            # m that the car ahead may stand past the sign, as the map has it
+UP_PAST_LEAD = 3.5       # m from the back of the car that stood ahead to where ours stands then
+UP_GAS = 1.0             # m/s^2
+UP_BRAKE = 1.0           # m/s^2
+UP_GAIN = 1.5            # 1/s
+UP_LAG = 0.4             # s until the car does what it is asked
+UP_WAITS = 6.0           # s of standing after that car has gone: then it is a stop like any other
 STANDING = 0.3           # m/s, as openpilot's own should_stop: held only from here on, or the brakes would clamp
 STOOD = 0.5              # s of standing without anybody ahead that is a stop as well
 TAP = 1.0                # s, a shorter press of the gas pedal while moving only moves the car up: the stop stays (0000000e, 17:11)...
@@ -452,6 +464,8 @@ class Approach:
     self.led_at = math.inf             # ...and m to it in the last frame
     self.known_for = 0.0               # the same, with jumps as large as the camera makes far away
     self.pulling = 0.0                 # s left of setting off behind it
+    self.up_to: float | None = None    # on the odometer, where the car stands next: it moves up to a stop sign's line
+    self.up_waits = 0.0                # s that it has stood meanwhile
     self.out: float | None = None      # what cap() asks for, also while it eases off
     self.reason = "nothing"
     self.curve_speed = 0.0
@@ -758,6 +772,28 @@ class Approach:
       return self.stop_at + SIGN_STEADY * off
     return self.stop_at + (max(SIGN_STEADY * off, -SIGN_NEARER) if self.stop_at < SIGN_CLOSE else SIGN_FOLLOW * off)
 
+  def _move_up(self, w: World) -> float | None:
+    """The most acceleration on the way from behind a car that stood at a stop sign to its line, or None"""
+    lead = w.leads[0] if w.leads else None
+    if w.v < STANDING and not self.holding and self.moved and self.past_line <= 0.0 and lead is not None and lead[1] < 1.0:
+      sign = min((line.distance for line in self._ahead(w) if line.kind == "stopSign" and line.sure), default=math.inf)
+      place = min(sign - SIGN_SHORT, lead[0] + UP_PAST_LEAD)
+      self.up_to = self.odometer + place if lead[0] - UP_OVER < sign < UP_WITHIN and place > UP_LEAST else None
+      self.up_waits = 0.0
+    if self.up_to is None:
+      return None
+    left = self.up_to - self.odometer
+    self.up_waits = self.up_waits + self.dt if w.v < STANDING else 0.0
+    if self.up_waits > UP_WAITS:
+      self.up_to = None
+      return None
+    if w.v < STANDING and left < 1.0:  # there. With a car still close ahead that isn't the first row yet: it stands again, and ours moves up once more
+      if lead is None or lead[0] > LEAD_NEAR_STOP:
+        self.up_to, self.holding = None, True
+      return -LAST_METERS
+    soon = max(w.v + max(w.a, 0.0) * UP_LAG, 0.0)
+    return max(min(UP_GAS, UP_GAIN * (math.sqrt(2 * UP_BRAKE * max(left - (soon - w.v) * UP_LAG, 0.0)) - soon) - UP_BRAKE), -HARDEST)
+
   def _stay(self, slowest: float) -> None:
     """Keeps the place of a stop from moving away with a plan that only rolls, unless the map is sure of a sign. A sign that it only expects, as where the road
     ends, is no reason: there it happened"""
@@ -918,10 +954,16 @@ class Approach:
       self.asked["lead"] = max(self.asked["lead"], FINISH)
     self._feel(w)
     self.demands["sign"].start = self._firm(w) - SIGN_SOON
+    up = self._move_up(w) if self.on.stop else None
+    if up is not None:
+      planned = min(planned, up)
+      self.stop_at, self.stop_seen, self.roll_seen, self.by_sign, self.unmapped, self.fixed = None, 0, 0, False, False, False
+      self.stood = 0.0
+      self.marks.clear()
     sign, lift = self._sign(w) if self.on.stop else (0.0, 0.0)
     self.asked["sign"] = min(self.demands["sign"].update(sign), HARDEST)
     self.asked["junction"] = self.demands["junction"].update(lift)
-    self.asked["stop"] = self._stop(w, planned) if self.on.stop else 0.0
+    self.asked["stop"] = max(-up, 0.0) if up is not None and not self.holding else self._stop(w, planned) if self.on.stop else 0.0
     if self.stop_at is not None and self.by_sign:
       self.asked["sign"] = 0.0  # the stop has it now, and may know the line better
 
