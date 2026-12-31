@@ -628,6 +628,7 @@ class TestPage(PageCase):
       self.skipTest("sensors.json is still empty")
     for view in ("Weather", "Review"):
       self.page.click(f".views a:has-text('{view}')")
+      self.page.wait_for_selector(f".views a[aria-current]:has-text('{view}')")  # the one before has a table too
       self.page.wait_for_selector(".matrix")
       row = self.page.locator(".matrix th[scope=row] button").last
       name = row.inner_text()

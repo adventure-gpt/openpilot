@@ -18,8 +18,8 @@
     "compute"
    ],
    [
-    "One session in an empty lot",
-    "The steering strength test. Approved, the test version is built.",
+    "One minute standing in the driveway",
+    "The steering strength test. Foot on the brake, about 3 feet clear around the front. The version is built, never tried in a car.",
     "steering"
    ],
    [
@@ -870,7 +870,7 @@
   },
   "listen": {
    "title": "Steering sensor on a bench, listening only",
-   "note": "Only if the empty-lot test isn't enough. Never first in the car.",
+   "note": "Only if the driveway test isn't enough. Never first in the car.",
    "project": "steering",
    "source": "interceptor",
    "lines": [
@@ -2131,10 +2131,10 @@
    ],
    "free": "$0",
    "need": "Unlock the steering motor's full strength first: lock to lock, or enough for most turns.",
-   "gist": "The motor is used to about a seventh. The next step is an empty lot, not a part.",
+   "gist": "The motor is used to about a seventh. The next step is a minute in the driveway, not a part.",
    "text": [
     "At its limit WhiskersPilot gets 14 to 15 from the motor. When you turn the wheel at parking speed, the same motor reports up to 100. The limit is the lane-keeping input of the power steering and the cap on it: 384, and 409 below 34 mph.",
-    "About 510 would hold most ordinary corners. Whether this car accepts that is unknown until the lot test: 409, 432, 456, 480, 512, one step at a time at 5 to 8 mph."
+    "About 510 would hold most ordinary corners. Whether this car accepts that is unknown until the driveway test: 409, 432, 456, 480, 512, one step at a time, standing still. The wheel may hardly move, because the tires scrub on the spot. What counts is whether the motor puts out more without a fault."
    ],
    "tables": [
     {
@@ -2153,7 +2153,7 @@
        "**Keep.** On since December 30"
       ],
       [
-       "**Find the real limit in an empty lot**",
+       "**Find the real limit, standing in the driveway**",
        "Up to 33% at 512, if the car accepts it",
        "$0",
        "**Do first.** Approved, test version built"
@@ -2162,7 +2162,7 @@
        "Quicker Steering Below 34 mph",
        "Full strength after 1.0 instead of 1.3 s",
        "$0",
-       "Tested together with the lot test"
+       "Built and ready to merge, not driven. Separate from the driveway test"
       ],
       [
        "Tire pressure and alignment",
@@ -2198,7 +2198,7 @@
        "Our own torque interceptor",
        "Two to three times below 12 mph",
        "About $790 for a bench",
-       "Only if the lot test isn't enough. **Bench, not the car**"
+       "Only if the driveway test isn't enough. **Bench, not the car**"
       ],
       [
        "Own motor controller",
@@ -2283,17 +2283,19 @@
    ],
    "decided": [
     "First unlock the motor's strength. Other methods only if that isn't enough (you, December 30).",
-    "The lot test is approved, for one session. Its version is never for ordinary driving and never merged.",
+    "The strength test is approved, for one session of about a minute. Its version is never for ordinary driving and never merged.",
     "There is no 180° limit on this car: the 3X steered with the wheel at up to 363°."
    ],
    "open": [
     "**Does the power steering accept 512?** A hope, not a finding.",
+    "**Does the motor answer at 0 mph?** The test shows it in its first two seconds. If not, it goes on rolling at 1 mph.",
     "If all steps pass, at most 480 to begin with. More for driving is a new decision of yours.",
     "More torque doesn't make the driving model choose the corner.",
     "**How this car's steering sensor sends its signal** isn't known. That decides which interceptor is possible."
    ],
    "needs": [
-    "A dry, flat, empty lot in daylight, about 200 by 200 feet. No hardware.",
+    "A level driveway or parking space with about 3 feet clear around the front of the car. About a minute, in Drive, foot on the brake. No hardware, no empty lot.",
+    "Only if the motor does nothing standing still: 20 feet of free room ahead, to roll at 1 mph.",
     "The ordinary version goes back on before the next drive."
    ]
   },
@@ -2310,7 +2312,7 @@
    ],
    "free": "$0",
    "need": "Find what else could be changed or pushed further at the panda, with the car as it is.",
-   "gist": "Two worth doing, one lot test, two parked tests. All software.",
+   "gist": "Two worth doing, one driveway test, two parked tests. All software.",
    "text": [
     "panda is the 3X's guard between the software and the car. Every option has a switch of its own and its own permission in panda. Without it, panda does what it did."
    ],
@@ -2334,13 +2336,13 @@
        "**Quicker Steering Below 34 mph**",
        "Full strength in 1.0 instead of 1.3 s. Behind by a tenth to a sixth less",
        "Low to medium",
-       "**Do it**, empty lot first"
+       "**Do it.** Built, not driven yet"
       ],
       [
        "More than 409 at very low speed",
        "Perhaps holds ordinary corners",
        "Medium: a steering fault in the turn",
-       "Lot test, see Full steering strength"
+       "Driveway test, see Full steering strength"
       ],
       [
        "The car's own warnings on its dash",
@@ -2786,10 +2788,10 @@
    "blob": "3466751e5405ab33bd96d47e2523fcf830db4253"
   },
   "lot": {
-   "title": "The empty-lot steering test",
-   "branch": "whiskerspilot-steering-lot-test",
+   "title": "The steering strength test",
+   "branch": "whiskerspilot-steering-lot-test2",
    "path": "docs/whiskerspilot/STEERING-LOT-TEST.md",
-   "blob": "519842b8a1c40a88fa4790f95e983b591e65ca78"
+   "blob": "cf11243e00987f645aba71e02fa89bc78e38b81f"
   },
   "panda": {
    "title": "What else could change at the panda",
