@@ -38,7 +38,10 @@ SAME_STOP = (12.0, 0.35)  # m between its place and this one's, or this share of
 HARDEST = 2.2
 ALONE = 1.7
 TOO_LATE = 1.1       # times the hardest: a stop that takes more isn't begun...
-TOO_LATE_BOTH = 1.5  # ...or this, if map and camera agree, or for a red light or a sign that it sees: from afar the place is often told too near
+TOO_LATE_BOTH = 1.5  # ...or this, if map and camera agree, or for a light that was yellow before: it was too late then, and red doesn't change that
+TOO_LATE_SEEN = 2.0  # ...or this, for a red light or a sign that the camera sees: from afar the place is often told too near (of two lights by half),
+                     # and else it drives over the line at full speed. With 2.5 it also began stops that crossed at 12 to 20 mph,
+                     # and the driving model ended them in the middle of the junction
 HARDEST_LIGHT = 3.4  # m/s^2, for a red light that the camera sees, when it is...
 NEAR = (40.0, 60.0)  # ...m away: by then its distance is known, and running it is worse than firm brakes
 TOO_LATE_YELLOW = 1.4  # ...for one that turned yellow, at any distance: it was looked at for a while as it was green, and there is no time to lose
@@ -114,6 +117,7 @@ class SeenStops:
     self.hold = False
     self.why = ""
     self.yellow: dict[int, float] = {}  # s since each light was first told yellow
+    self.was_yellow: set[int] = set()
     self.queued = 0.0  # s left in which the car ahead counts as standing before the line
     self.moving_up = False
     self.gas_for = 0.0  # s that the driver has pressed the gas pedal
@@ -188,6 +192,7 @@ class SeenStops:
     for reason in self.reasons.values():
       reason.listed, reason.over = False, reason.id in ended
     self.yellow = {stop.id: self.yellow.get(stop.id, YELLOW_SEEN) for stop in message.stops if str(stop.lamp) == "yellow"}
+    self.was_yellow |= self.yellow.keys()
     green = {stop.id: self.odometer + stop.distance for stop in message.stops if str(stop.lamp) == "green"}
     told = {stop.id for stop in message.stops}
     for reason in self.reasons.values():
@@ -242,7 +247,8 @@ class SeenStops:
       if need >= (START_PLANNED if planned else reason.start) and v > reason.target + 0.5:
         if reason.yellow:
           ahead = ahead + YELLOW_MAP if reason.both else ahead * (1.0 - YELLOW_ALONE)
-        limit = TOO_LATE_YELLOW if reason.yellow else TOO_LATE_BOTH if reason.both or reason.latest else TOO_LATE
+        seen = reason.latest > 0.0 and reason.id not in self.was_yellow
+        limit = TOO_LATE_YELLOW if reason.yellow else TOO_LATE_SEEN if seen else TOO_LATE_BOTH if reason.both or reason.latest else TOO_LATE
         reason.late = self._need(reason, v, ahead - DELAY * v) > limit * reason.hardest
         if reason.yellow and not self._red_by_then(reason, v, reason.place - self.odometer):
           reason.late = True  # it is through in time: nobody brakes for that
