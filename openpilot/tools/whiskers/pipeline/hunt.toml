@@ -22,12 +22,12 @@ why = "65 to 75 mph, where most of the operator's miles are"
 
 [[batch]]
 name = "snow-covered"
-sim = 'sweep "open road" "gentle curves" "curves 45 mph" "stopped car 35 mph" "stop sign known to the map" look=snow grip=2.5 speed=25mph,40mph'
+sim = 'sweep "open road" "gentle curves" "curves 45 mph" "stopped car 35 mph" "stop sign known to the map" look=snow grip=2.5 cold=-3 wipers=off speed=25mph,40mph'
 why = "no lines, only wheel tracks, and tires that give a third: does it find the lane, does it say so if not, and where does it stop"
 
 [[batch]]
 name = "snow-falling"
-sim = 'sweep "open road" "curves 45 mph" "stopped car 35 mph" "stop sign known to the map" look=snowfall,snowy grip=5'
+sim = 'sweep "open road" "curves 45 mph" "stopped car 35 mph" "stop sign known to the map" look=snowfall,snowy grip=5 cold=-1 wipers=low'
 why = "snow beside a wet road with lines, with and without flakes in the air"
 
 [[batch]]

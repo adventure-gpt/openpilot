@@ -311,7 +311,8 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
       near = scene.track.locate(pose.x, pose.y, near)[0]
       picture = images(pose, near, t, v)
       a = time.perf_counter()
-      senses = Senses(v, 0.0, curvature, scene.set_speed, engaged=False, bank=scene.bank, route=told(pose, near))
+      senses = Senses(v, 0.0, curvature, scene.set_speed, engaged=False, bank=scene.bank, route=told(pose, near),
+                      cold=scenario.cold, wipers=scenario.wipers)
       thought = stack.think(picture, senses, Eyes(scene, pose, near, t))
       spent["software"] += time.perf_counter() - a
     scene.before(0.0)
@@ -333,7 +334,8 @@ def _run(scenario: Scenario, model, options: Options) -> Run:
       picture = images(pose, s, t, ego.v)
       side = next((x for x, a, b, _ in scene.signals if a <= t < b), "")
       nudge = next(((1.0 if x == "left" else -1.0) for x, _, _, n in scene.signals if n >= 0 and n <= t < n + 0.5), 0.0)
-      senses = Senses(ego.v, ego.a, ego.curvature, scene.set_speed, True, side, nudge, any(a <= t < b for a, b in scene.presses), scene.bank)
+      senses = Senses(ego.v, ego.a, ego.curvature, scene.set_speed, True, side, nudge, any(a <= t < b for a, b in scene.presses), scene.bank,
+                      cold=scenario.cold, wipers=scenario.wipers)
       senses.steered = scenario.wheel == "recorded"
       senses.map = scene.map_ahead(pose, s) if scenario.map else None
       senses.route = told(pose, s)

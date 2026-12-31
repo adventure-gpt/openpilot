@@ -116,6 +116,8 @@ class Scenario:
   lane_width: float = 3.6           # m
   shoulder: float = 1.6             # m of pavement beside the outer lines
   grip: float | None = None         # m/s^2 that the tires can give, for brakes and bends together. Dry 8 or more, wet 5, packed snow 2 to 3, ice 1
+  cold: float | None = None         # degrees C outside, as the car reports it. Without it the car doesn't say, and the rules for snow and ice stay off
+  wipers: str = ""                  # off, intermittent, low or high, the same
   # ...or a recorded one
   drive: str = ""
   at: float = 0.0                   # s into the drive
@@ -186,8 +188,10 @@ def road_pieces(text: str) -> list[tuple[float, float]]:
 def _typed(key: str, value: Any) -> Any:
   if key in ("speed", "set_speed"):
     return number(value)
-  if key in ("seconds", "at", "offset", "heading", "disturb", "lane_width", "shoulder", "grip"):
+  if key in ("seconds", "at", "offset", "heading", "disturb", "lane_width", "shoulder", "grip", "cold"):
     return clock(value) if key == "at" else number(value)
+  if key == "wipers" and str(value) not in WIPERS:
+    raise ValueError(f"wipers can be {', '.join(WIPERS)}, not {value!r}")
   if key == "seed":
     return int(value)
   if key == "radar":
@@ -204,6 +208,7 @@ def _typed(key: str, value: Any) -> Any:
   return str(value)
 
 
+WIPERS = ("off", "intermittent", "low", "high")
 RADAR = 150.0  # m, a car's front radar
 SCENARIO_KEYS = tuple(Scenario.__dataclass_fields__)
 

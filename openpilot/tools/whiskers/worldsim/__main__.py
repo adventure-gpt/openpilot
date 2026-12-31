@@ -66,6 +66,8 @@ def _runs(p: argparse.ArgumentParser, one: bool = False) -> None:
                        ("look", "day, dusk, fog, snowfall (lines in sight), snowy (the same without flakes) or snow (road covered)"),
                        ("lanes", "ours+oncoming, as 2+0"),
                        ("grip", "m/s^2 that the tires can give: wet 5, packed snow 2.5"),
+                       ("cold", "degrees C outside, as the car reports it. Snow without it is driven as on a warm day"),
+                       ("wipers", "off, intermittent, low or high"),
                        ("lane-width", "3.6 m if you don't say"),
                        ("shoulder", "m of pavement beside the outer lines, 1.6 if you don't say"), ("speed", "at the start, as 45mph"),
                        ("set-speed", "what cruise control is set to"),
@@ -79,7 +81,7 @@ def _runs(p: argparse.ArgumentParser, one: bool = False) -> None:
     p.add_argument("--without", action="store_true", help="run it a second time with nothing added, to see what the added things changed")
 
 
-OWN = ("drive", "at", "road", "look", "lanes", "lane_width", "shoulder", "grip", "speed", "set_speed", "seconds", "offset",
+OWN = ("drive", "at", "road", "look", "lanes", "lane_width", "shoulder", "grip", "cold", "wipers", "speed", "set_speed", "seconds", "offset",
        "heading", "wheel", "personality", "name", "add", "expect")
 
 
