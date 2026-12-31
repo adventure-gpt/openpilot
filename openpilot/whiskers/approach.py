@@ -302,7 +302,8 @@ FLOOR_GAIN = 0.25        # 1/s
 FLOOR_ENOUGH = 0.7       # m/s under it is close enough
 FLOOR_JERK = 0.4         # m/s^3 on, and twice that off. With a reason to be slow it is off at once
 FLOOR_SPEED = 8.0        # m/s. From 5.5 on was tried on 50 recorded minutes: no faster, and it pushed just before braking for turns...
-FLOOR_SLOW, FLOOR_FAR = 6.5, 9.0  # m/s, ...but from here on where this much is missing: at 16 mph with 45 set the model stayed at 17 mph on an empty road (simulated)
+# ...but from FLOOR_SLOW on where FLOOR_FAR is missing: with 45 mph set the model stayed at 17 mph on an empty road (simulated)
+FLOOR_SLOW, FLOOR_FAR = 6.5, 9.0  # m/s
 FLOOR_CLEAR = 1.5        # s without any reason
 FLOOR_MODEL = -0.6       # m/s^2, a model that brakes more than this has a reason
 FLOOR_FADE = (-0.5, -0.2)  # m/s^2, over about a second: less push the more the model objects, and none at the first. A plain limit would surge
@@ -992,8 +993,9 @@ class Approach:
     target = min(w.v_set, curve, w.limit + OVER_LIMIT if w.limit > 0.0 else math.inf)
     planned = np.maximum(w.speeds, 0.0)
     self.feels += (w.a_model - self.feels) * self.dt / 1.0
+    slowest = FLOOR_SLOW if min(target, from_here) - w.v >= FLOOR_FAR else FLOOR_SPEED
     reasons = (
-      w.v < (FLOOR_SLOW if min(target, from_here) - w.v >= FLOOR_FAR else FLOOR_SPEED), w.reach < FLOOR_REACH * w.v, w.busy, any(distance < FLOOR_LEAD * w.v or speed < w.v for distance, speed in w.leads),
+      w.v < slowest, w.reach < FLOOR_REACH * w.v, w.busy, any(distance < FLOOR_LEAD * w.v or speed < w.v for distance, speed in w.leads),
       w.hint > FLOOR_HINT and not w.leads,
       w.turn < FLOOR_TURN, from_here < w.v,
       self.out is not None, self.stop_at is not None, self.holding, w.a_model < FLOOR_MODEL, bool(planned.min() < FLOOR_PLAN * w.v),
