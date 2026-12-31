@@ -61,6 +61,16 @@ sim = 'sweep "stopped car 35 mph" "slow car 55 mph" "curves 45 mph" "stop sign k
 why = "the same when it is hard to see"
 
 [[batch]]
+name = "night"
+sim = 'sweep "stopped car 55 mph" look=night speed=40mph,45mph,50mph,55mph --disturb 1 --seeds 2'
+why = "a road without lamps: up to which speed it stops for a standing car. home16 did up to 45 mph, and hit it 2 of 3 times at 50"
+
+[[batch]]
+name = "night-roads"
+sim = 'sweep "curves 45 mph" "slow car 55 mph" "stop sign known to the map" "red light" "person walks at the edge" "cyclist at the edge" look=night'
+why = "the rest of a drive in the dark"
+
+[[batch]]
 name = "other-cars"
 sim = "suite --disturb 1 --seeds 3"
 why = "whether a result was luck: three cars that brake and steer a little differently"
