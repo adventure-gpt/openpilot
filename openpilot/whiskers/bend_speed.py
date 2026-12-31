@@ -9,8 +9,9 @@ with 29 of 41, 100 m ahead. So on 2026-12-29 the car went into such bends with 3
 * Down to what the steering holds there and no further, early and evenly, so that nothing has to be braked in the bend. From its tightest place on the driving
   model decides again, without a leap.
 * It can only make the plan slower, never by more than HARDEST.
-* Once the car is in the bend the model's path counts, not the map's radius: there the model has it about right. In two bends that the map had as 58 and 87 m
-  the car drove 84 to 130 m, and was braked with 1.1 m/s^2 in the middle of them for 25 and 30 mph; in one of them the driver pressed the gas.
+* Once the car is in the bend the model's path counts, not the map's radius: there the model has it about right. The map had 58 m for a bend
+  of 84 to 110 m, and the car was braked with 1.1 m/s^2 in the middle of it for 25 mph.
+* And there a little too fast is worth a little braking: 3 mph too fast in a bend of 100 m took 1.1 m/s^2 as well, and the driver pressed the gas.
 """
 from __future__ import annotations
 
@@ -36,6 +37,7 @@ TIGHTEST = (0.35, 25.0)  # of the bend's length, and m at most, from its start: 
 IN_BEND = 8.0            # m into the bend, until there the model's radius takes over from the map's. Not before it: there the model often has half of it...
 MORE = 1.2               # ...with this much more bend than the model has, as it still has a little less than is driven...
 WIDEST = 0.5             # ...and never less than this share of the map's
+OVER = ((1.05, 1.2), (0.5, 1.1))  # m/s^2 at most in the bend, by the speed as a share of what it allows
 SLOWEST = 7.0            # m/s
 MIN_OVER = 1.0           # m/s too fast is no reason to brake
 START = 0.35             # m/s^2, begin when slowing down in time takes this much
@@ -118,7 +120,10 @@ class BendSpeed:
         bend.begun = False  # the road doesn't go there after all
       if not bend.begun:
         continue
-      want = -min(need, float(np.interp(share, AGREES, HARDEST))) if need > 0 else min((speed - v_ego) * 0.6, OUT)
+      most = float(np.interp(share, AGREES, HARDEST))
+      if bend.start < self.odometer:
+        most = min(most, float(np.interp(v_ego / speed, *OVER)))
+      want = -min(need, most) if need > 0 else min((speed - v_ego) * 0.6, OUT)
       if wanted is None or want < wanted:
         wanted, self.active, self.speed = want, bend, speed
     self.left = 0.0 if self.active is not None else self.left + self.dt
