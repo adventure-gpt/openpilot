@@ -8,6 +8,7 @@ WhiskersSpasMode 5  the engine computer's 0x366. If the power steering takes the
 Refused with the false speed, and taken without it right after: that is the message. Taken with it says less, as the real sender goes on with 0 in between.
 panda lets a false speed through only in Park, standing, with a foot on the brake, right after the real message, and 2 s of it per start: see
 hyundai_false_speed_allowed. It all ends at once with a new bus error, a lamp or fault that wasn't there before, or anything that `lost` looks at.
+The engine lamp isn't among them: this car sends EMS14 (0x545) on no bus that the 3X sees. The driver has to watch for it.
 The result is in WhiskersSpasResult under its number.
 
 5, 2026-12-31: 0x366 is it. Asked for 4 with false speeds in between, the power steering went to 4 only in a gap of 20 ms without one, and left it at the next.
@@ -21,7 +22,7 @@ from opendbc.car.can_definitions import CanData
 from openpilot.whiskers.spas_drive import ANSWERS, BLOCKED, SENT, SILENT, SpasDrive
 
 ENGINE, WHEELS = 5, 6
-EMS_366, WHL_SPD11, CLU11, TCS11, EMS14 = 0x366, 0x386, 0x4F1, 0x153, 0x545
+EMS_366, WHL_SPD11, CLU11, TCS11, TCS15 = 0x366, 0x386, 0x4F1, 0x153, 0x507
 KPH = 32
 NAMES = {EMS_366: "engine", WHL_SPD11: "wheels"}
 EACH_SECOND = {EMS_366: 100, WHL_SPD11: 50}
@@ -65,6 +66,7 @@ class SpeedTest(SpasDrive):
     self.passed_fakes, self.blocked_fakes = 0, 0
     self.dash = 0.0                    # the most the dash showed during the false speed, in its own unit
     self.lamps: dict[str, int] = {}
+    self.unheard = dict.fromkeys((TCS11, TCS15), SILENT * 10)  # steps since the last message
     self.lamps_before: dict[str, int] | None = None
     self.errors = self.errors_before = 0
     self.bus_bad = False
@@ -77,7 +79,10 @@ class SpeedTest(SpasDrive):
   def read(self, can) -> None:
     super().read(can)
     self.real = {}
+    self.unheard = {address: n + 1 for address, n in self.unheard.items()}
     for address, dat, src in can:
+      if src == 0 and address in self.unheard:
+        self.unheard[address] = 0
       if address in NAMES:
         if src == 0:
           self.real[address] = bytes(dat)
@@ -88,11 +93,15 @@ class SpeedTest(SpasDrive):
         self.dash = max(self.dash, shown if shown < 255 else 0.0)
       elif src == 0 and address == TCS11:
         self.lamps["stability"] = (dat[0] >> 6 & 3) | (dat[1] & 0x29) << 2 | (dat[2] & 0x24) << 8
-      elif src == 0 and address == EMS14:
-        self.lamps["checkEngine"] = dat[0] >> 1 & 1
+      elif src == 0 and address == TCS15:  # ABS, TCS, DBC, EBD, not the one for a stability control that is switched off. On for 2.5 s after the start
+        self.lamps["brakeLamps"] = (dat[0] & 0xF9) | (dat[3] & 4) << 6
+
+  def no_lamps(self) -> list[str]:
+    """Their messages come, and before it begins none is on"""
+    return (["lampMessages"] if max(self.unheard.values()) > SILENT else []) + (["lampIsOn"] if self.lamps_before is None and any(self.lamps.values()) else [])
 
   def lost(self, CS, CC) -> list[str]:
-    missing = super().lost(CS, CC)
+    missing = super().lost(CS, CC) + self.no_lamps()
     if self.bus_bad:
       missing.append("carNetwork")
     if self.script is not None and self.lamps_before is not None:
@@ -199,7 +208,7 @@ class LowSpeedTest(SpeedTest):
   def broken(self, CS) -> list[str]:
     checks = {"messages": CS.canValid and self.silence < SILENT, "fault": not (CS.steerFaultTemporary or CS.steerFaultPermanent or self.lamp > 0),
               "carNetwork": not self.bus_bad, "busError": self.lamps_before is None or self.errors == self.errors_before}
-    bad = [name for name, good in checks.items() if not good]
+    bad = [name for name, good in checks.items() if not good] + self.no_lamps()
     return bad + [name for name, value in self.lamps.items() if self.lamps_before is not None and value & ~self.lamps_before.get(name, 0)]
 
   def one_try(self, name: str):

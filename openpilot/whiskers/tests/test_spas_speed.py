@@ -48,7 +48,7 @@ class SpeedCar(Car):
   def step(self):
     self.n += 1
     real = [(EMS_366, bytes([self.n & 0xFF, *REAL[1:]]))] + ([(WHL_SPD11, self.wheels[self.n // 2 % 16])] if self.n % 2 else [])
-    real += [(0x153, bytes([0, 0, 0, 0, 0, 0, 0, 0])), (0x545, bytes([self.lamp << 1, 0, 0, 0, 0, 0, 0, 0])), (0x4F1, bytes([0, 0, 0, 0]))]
+    real += [(0x153, bytes([0, 0, 0, 0, 0, 0, 0, 0])), *([(0x507, bytes([self.lamp, 0, 0, 1]))] if self.lamp is not None else []), (0x4F1, bytes([0, 0, 0, 0]))]
     self.panda.set_timer((self.t + 10000 - self.late) % 2**32)
     extra = [self.rx(*m) for m in real]
     self.eps.speed = 0.0
@@ -192,7 +192,8 @@ class RollingCar(SpeedCar):
     self.n += 1
     v = round(self.cs.vEgo * 3.6)
     self.panda.set_timer((self.t + 8000) % 2**32)
-    extra = [self.rx(EMS_366, bytes([self.n & 0xFF, *REAL[1:5], v, 1])), self.rx(0x153, bytes(8)), self.rx(0x545, bytes([self.lamp << 1, *bytes(7)]))]
+    extra = [self.rx(EMS_366, bytes([self.n & 0xFF, *REAL[1:5], v, 1])), self.rx(0x153, bytes(8)),
+             *([self.rx(0x507, bytes([self.lamp, 0, 0, 1]))] if self.lamp is not None else [])]
     self.test.bus([SimpleNamespace(canState0=self.states)])
 
     def with_real(CS, CC, vp, can):
@@ -310,6 +311,31 @@ class TestLowSpeed(OpenpilotTestCase):
       n = len(car.fakes)
       car.run(10)
       assert len(car.fakes) <= n + 1 and car.saved["end"] == "interrupted" and car.result["stoppedBy"] and car.eps.stat in (6, 7) and car.test.take_over
+
+  def test_lamps(self):
+    for make in (lambda: SpeedCar(5, SpeedEps(EMS_366)), lambda: RollingCar(RollingEps(True))):
+      for lamp in (None, 0x01, 0x08, 0x10, 0x20, 0x40, 0x80):  # no message, or a lamp that is on from the start
+        car = make()
+        car.engage(isinstance(car, RollingCar))
+        car.lamp = lamp
+        car.run(12)
+        assert not car.sent and car.test.end is None, lamp
+        assert ("lampMessages" if lamp is None else "lampIsOn") in car.test.missing, (lamp, car.test.missing)
+      for lamp in (None, 0x01, 0x08, 0x20):  # it goes away, or comes on, in the middle
+        car = make()
+        car.engage(isinstance(car, RollingCar))
+        while not car.test.passed_fakes:
+          car.step()
+        car.lamp = lamp
+        car.run(5)
+        assert car.saved["end"] == "interrupted" and car.test.fake is None, lamp
+        assert car.result["stoppedBy"] == ["lampMessages" if lamp is None else "brakeLamps"], car.result
+
+  def test_lamps_as_recorded(self):
+    test = LowSpeedTest(SpeedCar(5, SpeedEps()).CP, 7, 12)
+    for dat, value in (("0b000005", 0x109), ("00000001", 0), ("02000001", 0), ("04000001", 0)):  # the engine starts, 2.5 s later, stability off
+      test.read([(0x507, bytes.fromhex(dat), 0)])
+      assert test.lamps["brakeLamps"] == value, dat
 
   def test_controls_that_stop(self):
     car = RollingCar(RollingEps(True))
