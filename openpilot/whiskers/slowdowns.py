@@ -76,10 +76,13 @@ class Slowdowns:
         cloudlog.exception(f"{field} failed, and is off for this drive")
         del self.sources[field]
 
-  def update(self, sm, v_ego: float, a_ego: float, planned: float) -> float:
+  def update(self, sm, v_ego: float, a_ego: float, planned: float, stops: tuple[float, ...] = ()) -> float:
+    """stops: m to where approach.py means to stand. A source with planned_stops leaves those to it for as long as that is enough"""
     self.slowed_by, self.hold, self.planned, accel = "nothing", False, float(planned), planned
     for field, source in list(self.sources.items()):
       try:
+        if hasattr(source, "planned_stops"):
+          source.planned_stops = stops
         wanted = source.update(sm, v_ego, a_ego, float(planned))
         if wanted is not None and wanted < accel:
           accel, self.slowed_by = max(float(wanted), min(ACCEL_MIN, float(planned))), field
