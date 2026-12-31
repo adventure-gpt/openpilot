@@ -122,6 +122,19 @@ class Told:
       self.frame += 1
     return self
 
+  def gas(self, seconds: float, accel: float = 1.0):
+    """The driver presses the gas pedal, as the planner tells it"""
+    CS = messaging.new_message('carState', valid=True)
+    CS.carState.gasPressed = True
+    self.sm.send(CS)
+    for _ in range(round(seconds / DT_MDL)):
+      self.source.watch(self.sm, self.v)
+      self.source.reset()
+      self.v += accel * DT_MDL
+      self.x += self.v * DT_MDL
+      self.frame += 1
+    return self
+
 
 class TestSeenStops(OpenpilotTestCase):
   def test_sign_on_the_map(self):
@@ -296,6 +309,44 @@ class TestSeenStops(OpenpilotTestCase):
           drive.asked.clear()
           drive.run(5.0, *two, planned=1.0)
           self.assertFalse(any(drive.asked) or drive.source.hold, (kind, farther, tap))
+
+  def test_a_tap_on_the_way_only_moves_it_up(self):
+    """Where map and camera agree, or close to the line. A longer press ends the stop, and so does a tap farther away for what only the camera sees"""
+    for kind in ("stopSign", "signal"):
+      for on_map, near, press, stops in ((True, False, 0.4, True), (True, False, 1.5, False), (False, False, 0.4, False),
+                                         (True, True, 0.4, True), (False, True, 0.4, True), (False, True, 1.5, False)):
+        with self.subTest(kind=kind, on_map=on_map, near=near, press=press):
+          drive, there = Told(11.0), (60.0, {"kind": kind, "lamp": "red", "onMap": on_map})
+          while drive.v > (2.0 if near else 8.0):
+            drive.run(DT_MDL, there)
+          drive.gas(press)
+          drive.asked.clear()
+          drive.run(20.0, there, planned=0.0 if stops else 1.0)
+          self.assertEqual(drive.source.hold, stops, drive.x)
+          if stops:
+            self.assertTrue(56.0 < drive.x < (62.0 if near else 61.0), drive.x)
+            self.assertLess(max(drive.asked), HARDEST + 0.5)
+          else:
+            self.assertFalse(any(drive.asked))
+
+  def test_a_tap_over_the_line_drives_on(self):
+    drive, there = Told(11.0), (60.0, {"kind": "stopSign", "onMap": True})
+    while drive.x < 59.0 and drive.v > 0.8:
+      drive.run(DT_MDL, there)
+    while drive.x < 60.2:
+      drive.gas(DT_MDL)
+    drive.asked.clear()
+    drive.run(5.0, there, planned=1.0)
+    self.assertFalse(any(drive.asked) or drive.source.hold)
+
+  def test_after_standing_a_tap_is_enough(self):
+    drive, there = Told(11.0), (60.0, {"kind": "stopSign", "onMap": True})
+    drive.run(20.0, there)
+    self.assertTrue(drive.source.hold)
+    drive.gas(0.2)
+    drive.asked.clear()
+    drive.run(5.0, there, planned=1.0)
+    self.assertFalse(any(drive.asked) or drive.source.hold)
 
   def test_the_next_sign_still_counts(self):
     """Driving on at one stop sign isn't driving on at the one at the next corner"""
