@@ -628,7 +628,6 @@ class TestSeenStops(OpenpilotTestCase):
     down.sources["seenStop"] = drive.source
     self.assertLess(down.update(drive.sm, drive.v, drive.a, 0.0), -0.4)
     self.assertEqual(down.slowed_by, "seenStop")
-    self.assertTrue(down.stopping, "approach.py has to know")
     plan = messaging.new_message('whiskersSpeedPlan')
     down.fill(plan.whiskersSpeedPlan)
     wish = plan.whiskersSpeedPlan.seenStop

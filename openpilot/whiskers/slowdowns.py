@@ -58,8 +58,6 @@ SOURCES: tuple[tuple[str, str, type[Source]], ...] = (  # the setting, the field
   ("WhiskersSignalTurn", "signalExit", SignalExit),
 )
 
-STOPS = ("seenStop", "learnedStop")
-
 
 class Slowdowns:
   def __init__(self, CP, dt: float, params: Params | None = None):
@@ -97,11 +95,6 @@ class Slowdowns:
         del self.sources[field]
     self.accel = float(accel)
     return accel
-
-  @property
-  def stopping(self) -> bool:
-    """Whether the plan is slower now for a stop that is known, for approach.py"""
-    return self.slowed_by in STOPS
 
   def fill(self, message) -> None:
     message.slowedBy, message.planned, message.accel = self.slowed_by, self.planned, self.accel

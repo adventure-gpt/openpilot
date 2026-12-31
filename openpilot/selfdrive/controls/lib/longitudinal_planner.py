@@ -201,7 +201,7 @@ class LongitudinalPlanner:
 
     # WhiskersPilot: one rule for stops, curves and the car ahead. It only ever makes the plan slower
     if self.approach.enabled and not reset_state:
-      self.output_a_target = self.approach.cap(float(self.output_a_target), self.slowdowns.stopping)
+      self.output_a_target = self.approach.cap(float(self.output_a_target))
       self.output_should_stop = self.output_should_stop or self.approach.hold
 
     # WhiskersPilot: no less than it takes to stay clear of a car ahead that brakes hard
