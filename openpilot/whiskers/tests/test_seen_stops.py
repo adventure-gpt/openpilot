@@ -231,6 +231,19 @@ class TestSeenStops(OpenpilotTestCase):
     self.assertEqual([first for first, passed in ends.items() if passed is not None], list(range(10, min(f for f, p in ends.items() if p is None), 5)))
     self.assertTrue(60 <= max(first for first, passed in ends.items() if passed is not None) <= 80, ends)
 
+  def test_yellow_turns_red_on_the_way(self):
+    """At 55 mph, still more than NEAR away: the brakes don't ease off just because it is red now"""
+    for first in (130.0, 140.0):
+      with self.subTest(first=first):
+        told = Told(24.6)
+        for lamp, seconds in (("yellow", 3.0), ("red", 0.0)):
+          while told.v > 0.1 and (lamp == "red" or len(told.asked) * DT_MDL < seconds):
+            told.run(0.25, (first, {"kind": "signal", "lamp": lamp, "onMap": True}))
+          if lamp == "yellow":
+            before, frames = told.asked[-1], len(told.asked)
+        self.assertGreater(min(told.asked[frames:frames + 12]), before - 0.15)
+        self.assertLess(told.x, first + 0.5)
+
   def test_a_green_light_looks_yellow(self):
     """Twice in a row, which is when signsd tells it. The brakes hardly come on, and go at once"""
     told = Told(17.9)

@@ -91,6 +91,7 @@ class Reason:
   light: bool = False
   latest: float = 0.0      # m/s^2, hardest near the line, for a red light, a yellow one that will be red by then, or a sign that the camera sees
   yellow: bool = False     # turned yellow, not red yet
+  turned: bool = False     # that, or red since then
   green: bool = False      # it is green after all
 
 
@@ -172,6 +173,7 @@ class SeenStops:
       reason.listed, reason.light = True, stop.camera and str(stop.kind) == "signal"
       reason.latest = 0.0
       reason.yellow = reason.light and stop.id in self.yellow
+      reason.turned = reason.turned or reason.yellow
       if reason.light and (str(stop.lamp) == "red" or reason.yellow):
         reason.latest = HARDEST_LIGHT
       elif reason.sign and stop.camera and reason.target == 0.0:
@@ -266,7 +268,7 @@ class SeenStops:
       need = 0.0
     hardest = self.active.hardest
     if self.active.latest:
-      hardest = self.active.latest if self.active.yellow else float(np.interp(ahead, NEAR, (self.active.latest, hardest)))
+      hardest = self.active.latest if self.active.turned else float(np.interp(ahead, NEAR, (self.active.latest, hardest)))
     if self.active.target == 0.0:
       hardest = min(hardest, float(np.interp(v + min(a_ego, 0.0) * ENDS_SOON, *ENDS)))
     self.moving_up = self.moving_up and self.active.sign and not self.hold and ahead > AT_IT and need < LAST
