@@ -12,15 +12,18 @@ By itself (WhiskersAutoSetSpeed, which the operator asked for on 2026-12-30): th
 * What the driver sets with the buttons stays until the limit changes, also when they turn WhiskersPilot off and on again in between, and it is back
   if the old limit is back within RETURN_SECONDS: at a crossing the map can take another road for the car's. A higher limit never lowers it either: who
   drives 79 where 55 is allowed doesn't want 70 because it is 65 now.
-* When WhiskersPilot is turned on, the limit of here counts, not the next one, and a speed taken with Set above it is the driver's own. One
-  press of - takes the limit then.
+* When WhiskersPilot is turned on, the limit of here counts, not the next one, and a speed taken with Set above it is the driver's own. So is one
+  set with + or - just before the limit is known, as at the end of a ramp: from 30 to 80, and the map would have made it 75 after 0.4 s. One press of -
+  takes the limit then.
 * A much lower one while the car is still fast is only offered, unless the car follows a route. The map takes the road beside a highway for the car's
   now and then, and nobody wants to brake from 70 to 35 there. It is taken once the car is nearly that slow, as at the end of an exit.
 * The other way around, too: on the road beside a highway its limit is only offered, and taken once the car is nearly that fast. On four recorded drives all
   five entries of a highway without a route were at 53 mph or more when the limit changed, and less than 20 mph below the new set speed.
-  A ramp that surely leads there isn't such a road, see below.
+  Not if the map had said that this road goes on with that limit: then it is no other road, and nobody has to help the car out of a village or a low zone.
+  And a ramp that surely leads there isn't such a road either, see below.
 * The low limit of a toll plaza, 65, then 35 for half a mile, then 65 again, is only offered, also on a route. On both recorded drives through one the map
-  had it where the cars were speeding up again: the driver went from 48 to 65 mph in it, and the set speed would have been 40 for 35 s.
+  had it where the cars were speeding up again: the driver went from 48 to 65 mph in it, and the set speed would have been 40 for 35 s. On I 95 it is 65, 25,
+  35, 65. Where a highway ends the limit is low, too, but doesn't rise again within the 1500 m that the map tells of.
 * Where the map knows no limit, the set speed stays.
 * On a ramp onto a highway the higher set speed of the highway is there as soon as the last tight curve is nearly over. The map has no limits for ramps, so
   the street's stayed. On all four such ramps of three recorded drives the driver took over the gas for more than half of the ramp, and pressed + up from
@@ -45,14 +48,16 @@ AHEAD_SECONDS = 8.0      # before the next limit. In the recorded drives often a
 SEEN_SECONDS = 0.5       # offered for this long when the button goes down: a press that was already on its way means what it always did
 LEAST = {True: 5, False: 3}  # by metric: a set speed this close is left alone
 JUST_SET = 2 * CV.MPH_TO_KPH         # a set speed this close to the car's as it is turned on comes from Set. Resume brings back an old one
-JUST_SET_SECONDS = 3.0               # that it may take until the limit is known
+JUST_SET_SECONDS = 3.0               # that it may take until the limit is known, also after a press of + or -
+TURNING_ON = 0.2                     # s in which the set speed changes because it is turned on, not for a button
 RETURN_SECONDS = 20.0    # that the driver's own speed for a limit is kept while the map shows another one
 MUCH_LOWER = {True: 32, False: 20}  # by metric, than what is set
 NEARLY = 10 * CV.MPH_TO_MS          # that the car may be faster than a much lower one when it is taken
 HIGHWAY = {True: 90, False: 55}     # by metric: limits from here on, when much higher than what is set, are for a car that is...
 ON_IT = 20 * CV.MPH_TO_MS           # ...at most this much slower
 TOLL_ROAD = {True: 105, False: 65}  # by metric: a limit from here on, then one at least...
-TOLL_ZONE = {True: 40, False: 25}   # ...this much lower, then one like the first again. Real ones go down in steps, and 55 mph roads lead through villages
+TOLL_ZONE = {True: 30, False: 20}   # ...this much lower, then a higher one again. Real ones go down in steps, and 55 mph roads lead through villages
+ANNOUNCED = (30.0, 2.5)  # m, and s at the car's speed: this close to the next limit, the new one is what the map had said
 TAKEN_SHOWN = 6.0        # s that the screen says so
 RAMP_CURVE_LEFT = 30.0   # m of a ramp's last tight curve that may be left. The driver began to speed up 30 to 70 m before its end
 RAMP_CURVE_LATERAL = 2.5  # m/s^2 to the side: a curve is tight...
@@ -68,7 +73,8 @@ class LimitPress:
     self.over = (int(features.value(params, OVER_PARAM)),) * 2 if self.auto else OVER.get(self.choice, (0, 0))
     self.own: tuple[int, float] | None = None  # the limit at which the driver chose a speed of their own, and that speed, km/h
     self.own_age = 0.0               # s that the map has shown another limit since
-    self.just_set = math.inf         # s since it was turned on with Set
+    self.on_for = self.pressed = math.inf  # s since it was turned on, and since the driver changed the set speed where no limit was known...
+    self.v_on = 0.0                  # ...and how fast the car was then, km/h
     self.asks = False                # what is offered is lower than that, and only for a press
     self.kept = False                # and it is still set, because that other limit is a higher one
     self.waits = 0.0                 # km/h, a much lower or higher set speed, to be taken once the car is nearly that slow or fast
@@ -81,6 +87,9 @@ class LimitPress:
     self.limit = self.last = 0       # in mph or km/h, as on the sign: the one that counts, and the one just read...
     self.settled = 0.0               # ...and since when, s
     self.here = self.before = 0      # the limit where the car is, and the one before it
+    self.toll = False                # and whether it is a toll plaza's
+    self.next: tuple[int, float] = (0, 0.0)  # what the map last said comes next, and how far away
+    self.announced = False           # it had said so of the one here
     self.set_speed = 0.0             # km/h, a moment ago
     self.engaged = False
 
@@ -94,7 +103,12 @@ class LimitPress:
     limit, following = road.speedLimit, road.nextSpeedLimit
     here = round(limit * unit)
     if here and here != self.here:
-      self.here, self.before = here, self.here
+      if not (self.toll and self._drops(self.before, here, metric)):  # else its next step
+        self.before = self.here
+      self.here = here
+      self.announced = self.next[0] == here and self.next[1] < ANNOUNCED[0] + ANNOUNCED[1] * v_ego
+    self.next = (round(following * unit), road.nextSpeedLimitDistance)
+    self.toll = self.auto and self.next[0] > self.here and self._drops(self.before, self.here, metric)
     # whether a much lower one is a toll plaza's can only be told once the car is there
     begins = not self.limit and here > 0
     if following > 0.0 and road.nextSpeedLimitDistance < AHEAD_SECONDS * v_ego and \
@@ -118,30 +132,28 @@ class LimitPress:
   def _drops(before: int, after: int, metric: bool) -> bool:
     return before >= TOLL_ROAD[metric] and 0 < after <= before - TOLL_ZONE[metric]
 
-  def _toll_zone(self, sm, limit: int, metric: bool) -> bool:
-    if not self.auto or not limit or limit != self.here:
-      return False
-    following = round(sm['whiskersMapInfo'].nextSpeedLimit * (CV.MS_TO_KPH if metric else CV.MS_TO_MPH))
-    return self._drops(self.before, limit, metric) and self._drops(following, limit, metric)
-
   def update(self, sm, v_ego: float, set_speed: float, enabled: bool, metric: bool) -> float | None:
     """Once a frame, before the buttons. set_speed: km/h, as in carState. Returns the one to take by itself now, or None."""
     if not self.choice and not self.auto:
       return None
     self.taken += DT_CTRL
-    self.just_set += DT_CTRL
+    self.on_for += DT_CTRL
+    self.pressed += DT_CTRL
     limit = self._read(sm, v_ego, metric)
     self.settled = self.settled + DT_CTRL if limit == self.last else 0.0
     self.last = limit
-    toll_zone = self._toll_zone(sm, limit, metric)
+    toll_zone = self.toll and limit == self.here
     began, self.engaged = enabled and not self.engaged, enabled
     chosen = enabled and set_speed != self.set_speed  # by the driver
     if not enabled or chosen:
       self.offer = self.waits = 0.0
-    if chosen and not began and self.limit:  # not what it starts with
+    if began:
+      self.limit, self.settled = 0, 0.0  # offer the limit of here, too, once the set speed is there
+      self.on_for, self.pressed, self.v_on = 0.0, math.inf, v_ego * CV.MS_TO_KPH
+    if chosen and self.limit:
       self.own, self.own_age, self.kept, self.taken = (self.limit, set_speed), 0.0, False, math.inf
-    elif chosen and not self.limit:
-      self.just_set = 0.0 if abs(set_speed - v_ego * CV.MS_TO_KPH) < JUST_SET else math.inf
+    elif chosen and self.on_for > TURNING_ON:
+      self.pressed = 0.0
     self.set_speed = set_speed
     if self.own is not None and limit and limit != self.own[0]:
       self.own_age += 0.0 if toll_zone else DT_CTRL
@@ -150,8 +162,6 @@ class LimitPress:
         self.kept = False
     elif limit:
       self.own_age = 0.0
-    if began:
-      self.limit, self.settled = 0, 0.0  # offer the limit of here, too, once the set speed is there
     on_ramp = self.auto and limit > 0 and self._speeds_up_for(sm['whiskersMapInfo'], metric)
     if enabled and limit and limit != self.limit and self.settled >= SETTLED_SECONDS:
       self.limit = limit
@@ -159,7 +169,7 @@ class LimitPress:
       if self.auto and self.offer and not self.asks and not (toll_zone and not self.up):
         away = MUCH_LOWER[metric] * (1.0 if metric else IMPERIAL_INCREMENT)
         much = self.offer < set_speed - away or (self.offer > set_speed + away and limit >= HIGHWAY[metric])
-        if not much or sm['whiskersMapInfo'].onRoute or self._nearly(self.offer, v_ego, on_ramp):
+        if not much or sm['whiskersMapInfo'].onRoute or (self.up and self.announced) or self._nearly(self.offer, v_ego, on_ramp):
           return self._take_by_itself(self.offer)
         self.waits = self.offer
     elif self.waits and not toll_zone and self._nearly(self.waits, v_ego, on_ramp) and (limit == self.limit or not self.up):
@@ -191,10 +201,11 @@ class LimitPress:
     if self.auto and self.own is not None and self.own[0] == limit:
       wanted = round(self.own[1] / unit)
     wanted = max(min(wanted, int(V_CRUISE_MAX / unit)), math.ceil(V_CRUISE_MIN / unit))
-    self.asks = self.auto and self.just_set < JUST_SET_SECONDS and max(wanted, limit) < round(set_speed / unit)
+    just_set = self.pressed < JUST_SET_SECONDS or (self.on_for < JUST_SET_SECONDS and abs(set_speed - self.v_on) < JUST_SET)
+    self.asks = self.auto and just_set and max(wanted, limit) < round(set_speed / unit)
     if self.asks:
       self.own, self.own_age = (limit, set_speed), 0.0
-    self.just_set = math.inf
+    self.on_for = self.pressed = math.inf
     # only what they set themselves: a set speed that is still there because a much lower limit was only offered is none of their choice
     self.kept = self.auto and self.own is not None and self.own[0] < limit and self.own[1] == set_speed and wanted < round(set_speed / unit)
     if self.kept:
