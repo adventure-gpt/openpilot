@@ -38,7 +38,7 @@ def there_is_one() -> bool:
 
 
 PERFECT = "perfect"
-SIZES = {"stop-sign": (0.381, 2.1, 2.862), "light": (0.19, 5.1, 6.17)}  # m: half the width, the lower and the upper end, as shapes.py draws them
+SIZES = {"stop-sign": (0.381, 2.1, 2.862), "light": (0.28, 5.01, 6.26)}  # m: half the width, the lower and the upper end, as shapes.py draws them
 
 
 @dataclass(frozen=True)
