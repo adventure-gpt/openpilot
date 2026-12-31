@@ -644,7 +644,9 @@ class TestRoute(MapTestCase):
       assert car.drive(74, 1168, bearing=-20, speed=8.0).stops[0].distance < 20, "its own, behind the fork"
 
   def test_a_fork_with_a_way_through(self):
-    """One branch leads somewhere else without a stop: maybe the car takes that one"""
+    """One branch leads somewhere else without a stop, or only yields: maybe the car takes that one"""
+    car = self.car(self.exit_that_splits("traffic_signals", "give_way"))
+    assert not any(car.drive(80, north, bearing=0, speed=20.0).stops for north in range(1005, 1140, 15))
     for control in ("stop", "traffic_signals"):
       town = self.exit_that_splits(control, control)
       town.road((80, 1150), (81, 1300), (80, 2000), highway="motorway_link", oneway="yes")

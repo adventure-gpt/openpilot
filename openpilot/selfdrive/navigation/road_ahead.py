@@ -427,8 +427,9 @@ def stop_past_fork(details: md.MapDetails, pieces: list[Piece], here: float = 0.
   """Where a ramp splits before the street, to the left and to the right, follow() ends: nobody knows which way the car goes. What it hears of
   behind the fork can come too late: on 0x20 a light 34 m behind it. In WhiskersSim a car told 26 m ahead stopped for a red light at the end of a ramp in 7
   of 12 runs, one told early in all 12.
-  * A light on one of the branches is told if the car has to slow down on each of the others as well: for a light, a stop sign, a yield or the end
-    of the road. Nothing brakes for a light because the map has it: it only helps the camera to be sure of what it sees.
+  * A light on one of the branches is told if the car has to stop on each of the others as well. Not beside a lane that yields: in WhiskersSim the car then
+    stopped there for its neighbors' red light in 12 of 12 runs, and in 3 without the map's word. Nothing brakes for a light because the map has it: it only
+    helps the camera to be sure of what it sees.
   * For a stop sign or the end of the road the car does brake, so that is only told if every branch has one within FORK_VIEW: the farthest, and only as
     sure as the least sure."""
   last = pieces[-1]
@@ -447,9 +448,8 @@ def stop_past_fork(details: md.MapDetails, pieces: list[Piece], here: float = 0.
       if not other.flags & md.LINK:
         return None  # the ramp is over, and the street's own signs are told
       way = follow(details, Match(other, d, 0.0 if d > 0 else other.length, 0.0), FORK_VIEW)
-      ahead = stops_on(way, 0.0, FORK_VIEW)
-      stop = next((s for s in ahead if s.faces_us or s.road_ends), None)
-      through = through or not (stop is not None or any(s.kind == md.YIELD for s in ahead))
+      stop = next((s for s in stops_on(way, 0.0, FORK_VIEW) if s.faces_us or s.road_ends), None)
+      through = through or stop is None or (stop.kind == md.YIELD and not stop.road_ends)
       stops.append(stop)
       if stop is not None and stop.kind == md.SIGNAL and stop.faces_us:
         lights.append(stop)
