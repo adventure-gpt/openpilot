@@ -22,8 +22,8 @@ and speed is a reason not to wait for that. Five rules, all only for the nearest
            stands. If it does so together with an object for 0.6 s, that object is the car.
            In the dark the model first puts a standing car 35 to 45% too far away and takes it for one that drives (simulated, 50 and 55 mph). But
            a car that drives there would be among the radar's objects. If none in our lane drives, and something stands in the path nearer than the
-           model says, that is the car (alone). HardBrake takes it at 50% once the model's distance falls faster than we drive: then the model is
-           correcting itself, see Rushes.
+           model says, that is the car (alone), unless it is a car that the model has been following (known). HardBrake takes it at 50% once the
+           model's distance falls faster than we drive: then the model is correcting itself, see Rushes.
 
 None acts on a sensor alone. Radars report bridges, signs and parked cars in the path, 74 an hour on public Sonata drives, and in Bryan's drives a
 car that was turning off lay in the path for two seconds while the model rightly saw nobody. The first two lead to ordinary braking only: a lead taken
@@ -73,6 +73,11 @@ ALONE_SIDE = 2.6       # m, a moving object this close to the middle of the path
                        # two of them: drive 00000020, 77:55, a car left our lane at 52 m, the next was at 143 m, the model said 103 m, and a bridge was there.
                        # And what a car ahead has just passed isn't in the way
 ALONE_STILL = 2.0      # m/s
+# But a car that the model has been following drives, and what stands in the path is something else. On an empty highway at 63 mph the car ahead went
+# out of the radar's sight at 103 m, the model had it 108 m away and 0.7 mph slower than us, that is as fast, and a sign at 55 m was taken for it: 6 m/s^2 of
+# braking for nothing (simulated, 2026-12-31). In the dark the model's certainty came up from nothing within a second, and never was above KNOWN_SURE this long
+KNOWN_SURE = 0.8
+KNOWN_FRAMES = 10      # 0.5 s of that, without its distance shrinking as for a car that stands (STANDS_SHARE)
 MERGE_FRAMES = 15      # 0.75 s of its way to the side
 MERGES = 0.4           # m/s toward the middle of the path...
 MERGE_SOON = 2.5       # s, ...so that it is in the path by then
@@ -158,6 +163,7 @@ class SecondWitness:
     self.followed_at = (0.0, 0.0)      # its distance and speed over ground
     self.model_distance = 0.0          # one frame ago
     self.distances: deque[float] = deque(maxlen=STANDS_FRAMES + 1)  # the model's, while it is the same car
+    self.known = 0                     # frames in a row that the model has followed a driving car, KNOWN_FRAMES from then on
 
   def choose(self, v_ego: float, model, tracks: Iterable[Any], lead: dict[str, Any]) -> dict[str, Any]:
     """For radard: its lead, or the one to take instead. tracks: radard's"""
@@ -213,8 +219,9 @@ class SecondWitness:
     if not same_car or prob < HINT:
       self.distances.clear()
     self.distances.append(seen[0])
+    self._know(v_ego, prob, same_car)
     sure = prob >= HINT if self.stands is not None else prob > ALONE_SURE and MOVING < seen[2] < ALONE_SLOWER * v_ego
-    alone = sure and v_ego > ALONE_ABOVE and not any(self._drives_there(t, path) for t in tracks)
+    alone = sure and self.known < KNOWN_FRAMES and v_ego > ALONE_ABOVE and not any(self._drives_there(t, path) for t in tracks)
     self.alone = self.alone + 1 if alone else 0
     look = matched is None and confirmed is None and (following is not None or self.alone >= ALONE_FRAMES)
     stands = self._nearest(t for t in tracks if self._stands(t, v_ego, seen, path)) if look else None
@@ -237,6 +244,19 @@ class SecondWitness:
 
   def _same_car(self, d_model: float) -> bool:
     return abs(d_model - self.model_distance) < max(JUMP[0], JUMP[1] * self.model_distance)
+
+  def _know(self, v_ego: float, prob: float, same_car: bool) -> None:
+    """Whether the model's car is one that it knows well and that drives. It stays known while the model becomes less sure of it, as of one that drives away."""
+    if not same_car or prob < HINT or self._shrinks() > STANDS_SHARE * v_ego:
+      self.known = 0
+    elif self.known < KNOWN_FRAMES:
+      self.known = self.known + 1 if prob > KNOWN_SURE and len(self.distances) > STANDS_FRAMES else 0
+
+  def _shrinks(self) -> float:
+    """m/s that the model's distance falls with, 0 until there is enough of it"""
+    if len(self.distances) <= STANDS_FRAMES or not np.isfinite(self.distances).all():
+      return 0.0
+    return -float(np.polyfit(np.arange(len(self.distances)) * DT_MDL, self.distances, 1)[0])
 
   def _confirms(self, t, prob: float) -> bool:
     if t.identifier == self.confirmed:
@@ -262,8 +282,7 @@ class SecondWitness:
       return True
     if t.cnt < STANDS_FRAMES or len(self.distances) <= STANDS_FRAMES or v_model > STANDS_SLOWER * v_ego:
       return False
-    shrinks = -float(np.polyfit(np.arange(len(self.distances)) * DT_MDL, self.distances, 1)[0])
-    return shrinks > STANDS_SHARE * v_ego
+    return self._shrinks() > STANDS_SHARE * v_ego
 
   def _is_nearer(self, t, v_ego: float, prob: float, following: float) -> bool:
     merges = self.merging.get(t.identifier, 0)
