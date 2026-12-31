@@ -316,6 +316,50 @@ class TestByItself(OpenpilotTestCase):
     d.go(3.0)
     self.assertEqual(d.speed, 35, "an old speed from another road")
 
+  def test_one_press_takes_the_raise_after_set_back(self):
+    """0x3d, 8:38: Set took 25 mph after a turn, the limit made it 35, and it took six presses to get back"""
+    d = self.turned_on(30, 25)
+    d.go(2.0)
+    self.assertEqual(d.speed, 35)
+    d.press(DOWN)
+    self.assertEqual(d.speed, 25)
+    d.press(DOWN)
+    self.assertEqual(d.speed, 24, "the next one is an ordinary press")
+    d.go(60.0)
+    self.assertEqual((d.speed, d.offer), (24, 0), "and it is their own speed")
+    d.limit = 45
+    d.go(2.5)
+    self.assertEqual(d.speed, 24 if d.offer else 50, "until the limit changes")
+
+  def test_a_held_press_takes_the_raise_after_set_back(self):
+    # as on 0x3d, where it was held for 0.7 s. Where the usual 5 of a held press are more than the raise, it does those
+    for limit, v, raised, end in ((30, 25, 35, 25), (35, 33, 40, 33), (35, 34, 40, 34), (35, 36, 36, 35)):
+      d = self.turned_on(limit, v)
+      d.go(2.0)
+      self.assertEqual(d.speed, raised)
+      d.press(DOWN, 0.7)
+      self.assertEqual(d.speed, end, f"{limit} {v}")
+
+  def test_what_is_no_raise_to_take_back(self):
+    for change, end in (("late", 34), ("up", 36), ("faster", 34), ("lowest", 34), ("resume", 34)):
+      d = self.turned_on(30, 5 if change == "lowest" else 25, last=28 if change == "resume" else 0)
+      if change == "lowest":
+        d.helper.v_cruise_kph = 40.0  # what Set gives a car that is starting
+      d.go(2.0)
+      self.assertEqual(d.speed, 35, change)
+      if change == "faster":
+        d.v = 32 * MPH
+      d.go(8.0 if change == "late" else 0.5)
+      d.press(UP if change == "up" else DOWN)
+      self.assertEqual(d.speed, end, change)
+
+  def test_a_new_limit_on_the_way_is_no_raise_after_set(self):
+    d = self.on_the_road()
+    d.limit = 50
+    d.go(2.5)
+    d.press(DOWN)
+    self.assertEqual(d.speed, 54)
+
   def test_turned_on_and_set_in_the_same_frame(self):
     # as in the logs, and with the same set speed as the last time
     for v, last, end in ((42, 42, 42), (32, 70, 35)):

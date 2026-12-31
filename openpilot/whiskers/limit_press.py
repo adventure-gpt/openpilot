@@ -19,6 +19,8 @@ By itself (WhiskersAutoSetSpeed, which the operator asked for on 2026-12-30): th
   0.4 s, or up to JUST_BEFORE before the map shows a higher one, whose sign they have seen by then. One set longer ago, where the map knows no limit,
   was for that street, and the next limit is taken. Resume brings back
   an old speed, maybe from another road, and that follows the limit.
+* One press of - right after the limit has raised what Set just took brings that speed back, and it is their own from then on. On 0x3d, 8:38, Set took
+  25 mph after a turn, the limit made it 35 a second later, and it took six presses to get back to 25.
 * A lower limit never raises the set speed. And who chose to drive BELOW_LIMIT or more under the limit, in snow or behind somebody, has a reason that
   doesn't end at the next sign: until they press a button for another speed, no limit takes it higher than that by itself, and a higher one is only
   offered. A limit below their speed still counts: 60 chosen where 70 is allowed is no speed for a 45 zone. After it their own speed is back.
@@ -74,6 +76,8 @@ TOLL_ROAD = {True: 105, False: 65}  # by metric: a limit from here on, then one 
 TOLL_ZONE = {True: 30, False: 20}   # ...this much lower, then a higher one again. Real ones go down in steps, and 55 mph roads lead through villages
 ANNOUNCED = (30.0, 2.5)  # m, and s at the car's speed: this close to the next limit, the new one is what the map had said
 TAKEN_SHOWN = 6.0        # s that the screen says so
+UNDO_AFTER_SET = 5.0     # s after Set in which a raise can be taken back with one press...
+UNDO_FASTER = 5 * CV.MPH_TO_KPH  # ...while the car is at most this much faster than that speed: it must not brake for it
 RAMP_CURVE_LEFT = 30.0   # m of a ramp's last tight curve that may be left. The driver began to speed up 30 to 70 m before its end
 RAMP_CURVE_LATERAL = 2.5  # m/s^2 to the side: a curve is tight...
 RAMP_CURVE_TIGHT = 0.7   # ...if that is reached below this share of the highway's limit
@@ -100,6 +104,9 @@ class LimitPress:
     self.kept = False                # and it is still set, because that other limit is a higher one
     self.waits = 0.0                 # km/h, a much lower or higher set speed, to be taken once the car is nearly that slow or fast
     self.taken = math.inf            # s since the last one was taken by itself
+    self.by_set = 0.0                # km/h, what Set has just taken, 0: nothing
+    self.undo = 0.0                  # km/h, what one press of - brings back, 0: it is an ordinary one
+    self.v_now = 0.0                 # km/h
     self.offer = 0.0                 # km/h, the set speed that a press takes, 0: none
     self.up = False                  # with + rather than with -
     self.shown = 0.0                 # s that it has been there, and...
@@ -161,6 +168,7 @@ class LimitPress:
     self.on_for += DT_CTRL
     self.pressed += DT_CTRL
     self.since_press += DT_CTRL
+    self.v_now = v_ego * CV.MS_TO_KPH
     limit = self._read(sm, v_ego, metric)
     self.settled = self.settled + DT_CTRL if limit == self.last else 0.0
     begins, self.last = limit != self.last, limit
@@ -168,7 +176,7 @@ class LimitPress:
     began, self.engaged = enabled and not self.engaged, enabled
     chosen = enabled and set_speed != self.set_speed  # by the driver
     if not enabled or chosen:
-      self.offer = self.waits = 0.0
+      self.offer = self.waits = self.undo = 0.0
     if began:
       self.limit, self.settled = 0, 0.0  # offer the limit of here, too, once the set speed is there
       self.on_for, self.pressed, self.v_on, self.old_speed = 0.0, math.inf, v_ego * CV.MS_TO_KPH, self.last_on
@@ -233,6 +241,8 @@ class LimitPress:
     return on_ramp or away >= -ON_IT if self.up else away <= NEARLY
 
   def _take_by_itself(self, speed: float) -> float:
+    self.undo = self.by_set if speed > self.by_set else 0.0
+    self.by_set = 0.0
     self.set_speed = self.last_on = speed  # so that it isn't taken for the driver's
     self.offer = self.waits = self.taken = 0.0
     return speed
@@ -248,6 +258,7 @@ class LimitPress:
     by_set = self.on_for < math.inf and (abs(set_speed - self.v_on) < JUST_SET or set_speed != self.old_speed or set_speed <= V_CRUISE_INITIAL)
     now = round(set_speed / unit)
     lowest = by_set and self.pressed == math.inf and set_speed <= V_CRUISE_INITIAL and self.v_on < STARTING
+    self.by_set = set_speed if self.auto and by_set and not lowest and self.on_for < UNDO_AFTER_SET else 0.0
     chose = by_set and not lowest and not 0 <= limit - now < BELOW_LIMIT[metric]
     just_set = self.auto and min(self.pressed, self.on_for if chose else math.inf) < JUST_SET_SECONDS
     if just_set:
@@ -272,13 +283,24 @@ class LimitPress:
     if self.kept:
       wanted = now
     away = wanted - now
+    self.undo = 0.0  # what is offered now comes first
     self.offer = round(wanted * unit, 1) if abs(away) >= (1 if self.auto else LEAST[metric]) else 0.0
     self.waits = 0.0
     self.up = away > 0
     self.shown = self.driven = 0.0
 
+  def take_back(self, up: bool, held: float) -> float | None:
+    """What Set had taken, for a press of -, short or held, right after the limit has raised it"""
+    if not self.undo or up or self.taken - held >= TAKEN_SHOWN or self.v_now >= self.undo + UNDO_FASTER:
+      return None
+    back, self.undo = self.undo, 0.0
+    return back
+
   def take(self, up: bool, held: float) -> float | None:
     """The set speed in km/h for a short press that was held for so many seconds, or None if it is an ordinary one."""
+    back = self.take_back(up, held)
+    if back is not None:
+      return back  # their own choice, as any other press
     if not self.offer or up != self.up or self.shown - held < SEEN_SECONDS:
       return None
     taken, self.offer, self.took = self.offer, 0.0, True
