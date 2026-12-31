@@ -20,7 +20,7 @@ class Car:
     self.cs = SimpleNamespace(gearShifter="park", standstill=True, vEgo=0.0, brakePressed=True, parkingBrake=True, seatbeltUnlatched=False, doorOpen=False,
                               steeringPressed=False, canValid=True, steerFaultTemporary=False, steerFaultPermanent=False, steeringTorqueEps=0.0)
     self.enabled = self.quiet = False
-    self.tuples = False  # the card hands (address, dat, src) tuples, not objects
+    self.tuples = True  # the card hands (address, dat, src) tuples, not objects
     self.panda = libsafety_py.libsafety
     self.panda.set_safety_hooks(CarParams.SafetyModel.hyundai, param)
     self.panda.init_tests()
@@ -40,7 +40,7 @@ class Car:
     can = [*self.echo]
     self.echo = []
     if not self.quiet:
-      can += [self.rx(SAS11, bytes([raw & 0xFF, raw >> 8, 0, 7, 0])), self.rx(0x367, bytes([0, 0, 0, 0, 0x80 | self.gear, 0, 0, 0]))]
+      can += [self.rx(SAS11, bytes([raw & 0xFF, raw >> 8, 0, 7, 0, 0])), self.rx(0x367, bytes([0, 0, 0, 0, 0x80 | self.gear, 0, 0, 0]))]
       can.append(self.rx(MDPS11, bytes([(self.stat & 1) << 7 | self.lamp, 0x30 | self.stat >> 1, 0x40, 0, 0, 0, 0, 5])))
     self.rx(0x386, bytes(8))
     if self.tuples:
