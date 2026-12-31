@@ -162,12 +162,14 @@ class Virtual:
 
   def same_place(self, x):
     """Where the driving model slows down, for a light, a bend or cars, is a place on the road, not a number of seconds from the car. Its plan is
-    stretched to it, and what it asks for becomes what that takes from here (after longfix's tm_fix.py). False if it doesn't slow down, or if this car has passed the place."""
+    stretched to it, and what it asks for becomes what that takes from here (after longfix's tm_fix.py). False if it
+    doesn't slow down, or if this car has passed the place."""
     v, d, t = np.maximum(x.velocity.x, 0.), np.maximum.accumulate(x.position.x), np.array(x.position.t)
     i, his, asked = int(v.argmin()), max(self.recorded, .05), float(x.action.desiredAcceleration)
     slow, at = float(v[i]), max(float(d[i]), .1)
     waits = his < 1.5 and slow < 1. and asked < .3  # the recorded car stands or is about to: its plan no longer tells how it got there
-    if not waits and not (i > 0 and slow < his - 1. and asked < .1) or at - self.ahead < -PASSED:
+    slows = waits or (i > 0 and slow < his - 1. and asked < .1)
+    if not slows or at - self.ahead < -PASSED:
       return False
     left = max(at - self.ahead, .1)
     needs, needed = max(self.v ** 2 - slow ** 2, 0.) / (2 * left), max(his ** 2 - slow ** 2, 0.) / (2 * at)
