@@ -38,6 +38,8 @@ TOO_LATE_BOTH = 1.5  # ...or this, if map and camera agree, or for a red light o
 HARDEST_LIGHT = 3.4  # m/s^2, for a red light that the camera sees, when it is...
 NEAR = (40.0, 60.0)  # ...m away: by then its distance is known, and running it is worse than firm brakes
 TOO_LATE_YELLOW = 1.4  # ...for one that turned yellow, at any distance: it was looked at for a while as it was green, and there is no time to lose
+YELLOW_MAP = 4.0     # m that the line of a yellow light on the map may be passed, as told: of two places the nearer one is told, up to 9 m too near...
+YELLOW_ALONE = 0.1   # ...and the share of the way that may be missing to one that only the camera sees
 YELLOW_SEEN = 0.7    # s that it has been yellow when that is told first
 YELLOW_LEAST, YELLOW_REACTS, YELLOW_BRAKES = 3.0, 1.0, 3.05  # s, s, m/s^2: how long it lasts, by the formula that road engineers use
 HARDEST_SIGN = 3.0   # m/s^2, the same for a stop sign that the camera sees. Known 70 m ahead at 40 mph, HARDEST took the car over the line at 11 mph
@@ -175,6 +177,8 @@ class SeenStops:
       need = self._need(reason, v, ahead)
       # asked again each time: from afar the place may be told too near, or the car slows anyway
       if need >= (START_PLANNED if planned else reason.start) and v > reason.target + 0.5:
+        if reason.yellow:
+          ahead = ahead + YELLOW_MAP if reason.both else ahead * (1.0 - YELLOW_ALONE)
         limit = TOO_LATE_YELLOW if reason.yellow else TOO_LATE_BOTH if reason.both or reason.latest else TOO_LATE
         reason.late = self._need(reason, v, ahead - DELAY * v) > limit * reason.hardest
         if reason.yellow and not self._red_by_then(reason, v, reason.place - self.odometer):
