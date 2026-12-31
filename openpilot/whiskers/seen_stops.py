@@ -36,7 +36,8 @@ SAME_STOP = (12.0, 0.35)  # m between its place and this one's, or this share of
 HARDEST = 2.2
 ALONE = 1.7
 TOO_LATE = 1.1       # times the hardest: a stop that takes more isn't begun...
-TOO_LATE_BOTH = 1.5  # ...or this, if map and camera agree, or for a red light or a sign that it sees: from afar the place is often told too near
+TOO_LATE_BOTH = 2.5  # ...or this, if map and camera agree, or for a red light or a sign that it sees: from afar the place is often told too near (of two lights
+                     # by half), and else it drives over the line at full speed. Slower is better, even over it
 HARDEST_LIGHT = 3.4  # m/s^2, for a red light that the camera sees, when it is...
 NEAR = (40.0, 60.0)  # ...m away: by then its distance is known, and running it is worse than firm brakes
 TOO_LATE_YELLOW = 1.4  # ...for one that turned yellow, at any distance: it was looked at for a while as it was green, and there is no time to lose
